@@ -1,4 +1,58 @@
-# Current Handoff — UI-REFRESH-001 (Direction A visual refresh — frontend implemented, not pushed, not merged)
+# Current Handoff — UI-REFRESH-001-FIGMA-ALIGN (Figma alignment on `feat/ui-refresh-001` — implemented, not committed, not pushed, not merged)
+
+Date: 2026-10-08. Branch: `feat/ui-refresh-001` (HEAD bc4f567, changes uncommitted in the worktree), worktree `Ideal-Tasty-Point-ERP-ui-refresh-001`. Track: PARALLEL TRACK — frontend only; no backend, API, migration, auth, business-rule or npm dependency change.
+Authority: owner brief UI-REFRESH-001-FIGMA-ALIGN (2026-10-08): align with Figma `N9KkqXIQuvCUj9NVAj6Cx4` Direction A frames; do not push or merge. It supersedes the earlier 2026-10-08 decision to leave Movements search/type and "Show inactive" for later (F-1, F-2). Same-provider review limitation applies (Codex/Antigravity paused, GOV-MANAGER-SUBAGENT-001).
+
+## What
+
+Details per screen: [ui-refresh-001-implementation.md](ui-refresh-001-implementation.md#ui-refresh-001-figma-align-2026-10-08).
+
+- **Movements (R6/R8):** item search + "All types" filter next to the location filter, browser-side; count "X of Y movements"; R6 footer without the G-2 sentence.
+- **Catalog Settings:** tabs "Units of measure" / "Pack variants"; "Show inactive" (unticked by default); footer "12 units · all active" pattern.
+- **Item Master:** "Show inactive" (unticked by default); footer "Showing X of Y · sorted by name · …"; tile notes "can be bought and moved", "raw · direct · finished".
+- **Wording:** Opening stock item and quantity hints (R3); Stock Locations tile notes (from real names) and footer "· deactivate is Owner only".
+
+**API gap (G-8, new):** `GET /api/inventory/stock/movements` accepts only `item_id` and `location_id`. There is no `search` or `movement_type` parameter, so the frontend filters the full list it already receives. That is complete today because the endpoint has no cap. It only needs a server-side filter if the endpoint is ever paginated. G-2 (no user, GRN or TRF number on movements) is still open; it is now recorded here and in the implementation note instead of the Movements footer.
+
+**Behaviour change to note:** Item Master and Units of measure now hide inactive rows by default, as in Figma, until "Show inactive" is ticked. The Item summary tiles still count every item.
+
+## Verification (cloud sandbox copy of the worktree, Node v22.22.0, `frontend/`, `npm ci` from the branch lockfile)
+
+Baseline before changes: vitest 33 files / 434 tests, typecheck and lint clean. After: typecheck exit 0 · lint exit 0 · vitest **33 files / 454 tests** (20 new) · build OK. Visual check: Playwright/Chromium with a mocked API, Light theme, 1440 px, compared with the Figma frames. Screenshots were sent to the owner in chat. Not yet re-run on the owner's Windows machine (Node 24).
+
+## Independent review (UI-REFRESH-001-FIGMA-ALIGN-QA)
+
+QA/Testing subagent with no implementation involvement, own copy, own `npm ci` and runs: **PASS**, 0 BLOCKER / 0 MAJOR. Figma frames checked with the Figma MCP for every screen; 15 of 16 mutants caught at first. Two MINORs, both fixed:
+- line endings: four originally CRLF files had been written back as LF, which made the diff noisy. CRLF was restored, and the diff is now the same with and without `--ignore-cr-at-eol`.
+- mobile Movements cards: no test covered the filters there. A test was added.
+
+NOTEs fixed: the doc test-count wording, and the tile type labels are now a `Record<PrimaryItemType, string>`. Focused re-review of the fixes (same QA subagent, fresh copy): **PASS**. Typecheck, lint and build exit 0, vitest 33 / 454, all 16 mutants caught.
+
+Remaining NOTEs:
+- `TILE_TYPE_ORDER` is not checked to be complete.
+- The "Units of measure" / "Pack variants" tabs wrap at 390 px but stay readable.
+- The Stores/Kitchens notes include inactive locations, the same as the tile counts.
+
+For the owner, from QA:
+- Item Master footer "Y" counts all loaded items, inactive included. Copying Figma's numbers literally would always read "N of N".
+- Hiding inactive rows by default is a behaviour change. The Figma frame contradicts itself here: the box is unticked, yet the inactive Sugar row is shown.
+- "can be bought and moved" states a purchasing rule (owner asked for this wording).
+
+## Waiting for owner decision (not changed)
+
+1. Brand column in Item Master (not in Figma): keep or remove?
+2. "Columns" button where Figma does not show it (Items, Locations, UOM, Balances): keep everywhere or only on the Ledger?
+3. Header branch switcher and Owner user menu: left out until login/branch backend exists, unless the owner says otherwise.
+4. NOTE: Chromium draws a second (native) clear "×" in every search box (`type="search"`). This is a small shared `SearchField` fix, not done because it is out of scope.
+
+## Next recommended action
+
+1. Owner reviews the screenshots and answers the three questions above.
+2. Owner authorises a commit on `feat/ui-refresh-001` (AGENTS.md: no commit without authorisation). Push and merge remain separate approvals.
+
+---
+
+## Previous handoff — UI-REFRESH-001 (Direction A visual refresh — frontend implemented, not pushed, not merged)
 
 Date: 2026-10-07. Branch: `feat/ui-refresh-001` (from main d77ac09 == origin/main), worktree `Ideal-Tasty-Point-ERP-ui-refresh-001`. Track: PARALLEL TRACK — frontend only; no backend, API, migration, auth, business-rule or npm dependency change.
 Authority: owner approved the design 2026-10-07 (Figma `N9KkqXIQuvCUj9NVAj6Cx4`, section `122:12606`) and gave the UI-REFRESH-001 brief, which authorises commits on this branch only; push/merge need owner approval. Same-provider review limitation applies (Codex/Antigravity paused, GOV-MANAGER-SUBAGENT-001).

@@ -16,7 +16,14 @@ import { listBalances, listLocations, listTransfers } from '../api';
 import { describeStockError } from '../format';
 import { locationPath } from '../locations-tree';
 import { isPositiveQuantity, isZeroQuantity, parseQuantity, toDecimalString } from '../quantity';
-import { LOCATION_TYPES, LOCATION_TYPE_LABELS, type StockBalance, type StockLocation, type StockMovement } from '../types';
+import {
+  LOCATION_TYPES,
+  LOCATION_TYPE_LABELS,
+  type MovementType,
+  type StockBalance,
+  type StockLocation,
+  type StockMovement,
+} from '../types';
 import { AdjustStockDialog } from './AdjustStockDialog';
 import { BalancesView, type BalancesState } from './BalancesView';
 import { MovementsView, type ItemFilter } from './MovementsView';
@@ -129,6 +136,9 @@ function StockLedgerContent({ now }: { now: Date | undefined }) {
   const [hideZero, setHideZero] = useState(true);
   const [movementLocation, setMovementLocation] = useState('');
   const [movementItem, setMovementItem] = useState<ItemFilter | null>(null);
+  // Movements tab: item search + type filter (browser-side, Figma R6).
+  const [movementSearch, setMovementSearch] = useState('');
+  const [movementType, setMovementType] = useState<MovementType | ''>('');
   const [reloadToken, setReloadToken] = useState(0);
   const [adjusting, setAdjusting] = useState<StockBalance | null>(null);
   const [opening, setOpening] = useState(false);
@@ -203,6 +213,8 @@ function StockLedgerContent({ now }: { now: Date | undefined }) {
   function openHistory(balance: StockBalance) {
     setMovementItem({ id: balance.item_id, label: `${balance.item_name} (${balance.item_code})` });
     setMovementLocation('');
+    setMovementSearch('');
+    setMovementType('');
     setTab('movements');
   }
 
@@ -331,6 +343,10 @@ function StockLedgerContent({ now }: { now: Date | undefined }) {
         onLocationChange={setMovementLocation}
         item={movementItem}
         onClearItem={() => setMovementItem(null)}
+        search={movementSearch}
+        onSearchChange={setMovementSearch}
+        movementType={movementType}
+        onMovementTypeChange={setMovementType}
         reloadToken={reloadToken}
         now={now}
       />

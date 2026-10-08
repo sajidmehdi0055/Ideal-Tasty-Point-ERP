@@ -5,6 +5,7 @@ export { Input } from './Input';
 export { Select } from './Select';
 export type { SelectOption } from './Select';
 export { SearchField } from './SearchField';
+export { Checkbox } from './Checkbox';
 export { Badge, ActiveStatusBadge } from './Badge';
 export type { BadgeTone } from './Badge';
 export { StatusBadge } from './StatusBadge';

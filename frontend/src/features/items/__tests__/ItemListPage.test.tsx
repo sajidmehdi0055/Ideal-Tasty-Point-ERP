@@ -204,7 +204,7 @@ describe('ItemListPage', () => {
     expect(within(tile('Active')).getByText('2')).toBeInTheDocument();
     expect(within(tile('Inactive')).getByText('1')).toBeInTheDocument();
     expect(within(tile('Primary types in use')).getByText('2')).toBeInTheDocument();
-    expect(within(tile('Primary types in use')).getByText('Raw material · Finished selling product')).toBeInTheDocument();
+    expect(within(tile('Primary types in use')).getByText('raw · finished')).toBeInTheDocument();
   });
 
   it('shows the base unit as a display label (kg, L) and keeps the stored code on hover', async () => {
@@ -273,6 +273,82 @@ describe('ItemListPage', () => {
 
       await userEvent.click(screen.getByRole('button', { name: 'Compact' }));
       expect(screen.getByText('ITM-000001').parentElement!.className).not.toContain('flex-col');
+    });
+  });
+
+  describe('Show inactive, footer and tile notes (UI-REFRESH-001-FIGMA-ALIGN, Figma 132:13622)', () => {
+    const sugar: Item = { ...item, id: '2', item_code: 'ITM-000002', item_name: 'Sugar', active: false };
+    const oil: Item = {
+      ...item,
+      id: '3',
+      item_code: 'ITM-000003',
+      item_name: 'Cooking Oil',
+      primary_item_type: 'DIRECT_PURCHASE_SALE',
+      base_uom: 'LITER',
+    };
+    const karahi: Item = {
+      ...item,
+      id: '4',
+      item_code: 'ITM-000004',
+      item_name: 'Chicken Karahi',
+      primary_item_type: 'FINISHED_SELLING_PRODUCT',
+    };
+    const FOOTER_TAIL = ' · sorted by name · base unit is set once and used for every stock quantity';
+
+    it('"Show inactive" starts unticked; ticking it shows inactive items without a new request', async () => {
+      vi.mocked(itemsApi.listItems).mockResolvedValue({ items: [item, sugar, oil], truncated: false });
+      renderPage();
+      await screen.findByText('Flour');
+
+      const box = screen.getByRole('checkbox', { name: 'Show inactive' });
+      expect(box).not.toBeChecked();
+      const table = screen.getByRole('table', { name: 'Items' });
+      expect(within(table).queryByText('Sugar')).not.toBeInTheDocument();
+      expect(screen.getByText('2 items')).toBeInTheDocument();
+      expect(screen.getByText(`Showing 2 of 3${FOOTER_TAIL}`)).toBeInTheDocument();
+
+      await userEvent.click(box);
+      expect(box).toBeChecked();
+      expect(within(table).getByText('Sugar')).toBeInTheDocument();
+      expect(within(table).getByText('Inactive')).toBeInTheDocument();
+      expect(screen.getByText('3 items')).toBeInTheDocument();
+      expect(screen.getByText(`Showing 3 of 3${FOOTER_TAIL}`)).toBeInTheDocument();
+      expect(itemsApi.listItems).toHaveBeenCalledTimes(1);
+    });
+
+    it('tiles keep counting every item while inactive ones are hidden; notes match Figma', async () => {
+      vi.mocked(itemsApi.listItems).mockResolvedValue({ items: [item, sugar, oil, karahi], truncated: false });
+      renderPage();
+
+      const summary = await screen.findByLabelText('Item summary');
+      const tile = (label: string) => within(summary).getByText(label).parentElement!;
+      expect(within(tile('Total items')).getByText('4')).toBeInTheDocument();
+      expect(within(tile('Total items')).getByText('in this branch')).toBeInTheDocument();
+      expect(within(tile('Active')).getByText('3')).toBeInTheDocument();
+      expect(within(tile('Active')).getByText('can be bought and moved')).toBeInTheDocument();
+      expect(within(tile('Inactive')).getByText('1')).toBeInTheDocument();
+      expect(within(tile('Inactive')).getByText('hidden from pickers')).toBeInTheDocument();
+      expect(within(tile('Primary types in use')).getByText('3')).toBeInTheDocument();
+      expect(within(tile('Primary types in use')).getByText('raw · direct · finished')).toBeInTheDocument();
+    });
+
+    it('when every loaded item is inactive, the empty state points to "Show inactive"', async () => {
+      vi.mocked(itemsApi.listItems).mockResolvedValue({ items: [sugar], truncated: false });
+      renderPage();
+      expect(await screen.findByText('No active items')).toBeInTheDocument();
+      expect(screen.getByText('Tick “Show inactive” to see the inactive items.')).toBeInTheDocument();
+      expect(screen.getByText(`Showing 0 of 1${FOOTER_TAIL}`)).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Show inactive' }));
+      expect(within(screen.getByRole('table', { name: 'Items' })).getByText('Sugar')).toBeInTheDocument();
+    });
+
+    it('a capped list says "of the first N" in the count and footer', async () => {
+      vi.mocked(itemsApi.listItems).mockResolvedValue({ items: [item, sugar], truncated: true });
+      renderPage();
+      await screen.findByText('Flour');
+      expect(screen.getByText('1 of the first 2 items')).toBeInTheDocument();
+      expect(screen.getByText(`Showing 1 of the first 2${FOOTER_TAIL}`)).toBeInTheDocument();
     });
   });
 });

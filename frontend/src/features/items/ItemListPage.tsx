@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  Checkbox,
   SearchField,
   LoadingState,
   ErrorState,
@@ -24,7 +25,7 @@ import { useDevSession } from '../../lib/session';
 import { ApiError } from '../../lib/api-client';
 import { listItems } from './api';
 import { ITEM_COLUMNS, ItemTable } from './components/ItemTable';
-import { PRIMARY_ITEM_TYPES, PRIMARY_ITEM_TYPE_LABELS, type Item } from './types';
+import type { Item, PrimaryItemType } from './types';
 
 type Status = 'loading' | 'live' | 'error' | 'forbidden';
 
@@ -34,22 +35,40 @@ export const ITEM_SEARCH_DEBOUNCE_MS = 300;
 const ITEM_SEARCH_MAX_LENGTH = 100;
 
 /**
+ * Short lowercase type names for the "Primary types in use" tile note, in the
+ * order the approved frame shows them (Figma 132:13622: "raw · direct ·
+ * finished"). Display only — the stored types and badge labels are unchanged.
+ */
+const TILE_TYPE_NOTE: Record<PrimaryItemType, string> = {
+  RAW_MATERIAL: 'raw',
+  WIP_SEMI_FINISHED: 'semi-finished',
+  DIRECT_PURCHASE_SALE: 'direct',
+  FINISHED_SELLING_PRODUCT: 'finished',
+};
+const TILE_TYPE_ORDER: readonly PrimaryItemType[] = [
+  'RAW_MATERIAL',
+  'WIP_SEMI_FINISHED',
+  'DIRECT_PURCHASE_SALE',
+  'FINISHED_SELLING_PRODUCT',
+];
+
+/**
  * Summary tiles are counted from the branch's full item list, so they are only
  * shown when the last unsearched load was complete (not X-Result-Truncated).
  * A capped list would make every count wrong, so no tiles beat misleading ones.
  */
 function buildTiles(items: Item[]): SummaryTile[] {
   const active = items.filter(item => item.active).length;
-  const typesInUse = PRIMARY_ITEM_TYPES.filter(type => items.some(item => item.primary_item_type === type));
+  const typesInUse = TILE_TYPE_ORDER.filter(type => items.some(item => item.primary_item_type === type));
   return [
     { id: 'total', label: 'Total items', value: items.length, note: 'in this branch' },
-    { id: 'active', label: 'Active', value: active, note: 'shown in item pickers' },
+    { id: 'active', label: 'Active', value: active, note: 'can be bought and moved' },
     { id: 'inactive', label: 'Inactive', value: items.length - active, note: 'hidden from pickers', tone: 'neutral' },
     {
       id: 'types',
       label: 'Primary types in use',
       value: typesInUse.length,
-      note: typesInUse.length ? typesInUse.map(type => PRIMARY_ITEM_TYPE_LABELS[type]).join(' · ') : 'none yet',
+      note: typesInUse.length ? typesInUse.map(type => TILE_TYPE_NOTE[type]).join(' · ') : 'none yet',
     },
   ];
 }
@@ -60,6 +79,9 @@ export function ItemListPage() {
   const [status, setStatus] = useState<Status>('loading');
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
+  // Figma 132:13622: "Show inactive" starts unticked. Applied in the browser to
+  // the loaded list, so the summary tiles keep counting every item.
+  const [showInactive, setShowInactive] = useState(false);
   // The search runs on the backend (name or code, branch-scoped), so items
   // beyond the list cap are still findable; this is the debounced term sent.
   const [appliedSearch, setAppliedSearch] = useState('');
@@ -114,6 +136,7 @@ export function ItemListPage() {
   }, [reloadToken, appliedSearch]);
 
   const tiles = useMemo(() => (branchItems ? buildTiles(branchItems) : null), [branchItems]);
+  const shownItems = useMemo(() => (showInactive ? items : items.filter(item => item.active)), [items, showInactive]);
 
   const newItemLink = (size: 'sm' | 'md') => (
     <Link to="/items/new" className={getButtonClassName({ variant: 'primary', size })}>
@@ -138,9 +161,22 @@ export function ItemListPage() {
     );
   }
 
-  const countText = truncated
-    ? `First ${items.length} items`
-    : `${items.length} ${items.length === 1 ? 'item' : 'items'}`;
+  const plural = (count: number) => `${count} ${count === 1 ? 'item' : 'items'}`;
+  let countText = plural(shownItems.length);
+  if (truncated) {
+    countText =
+      shownItems.length === items.length
+        ? `First ${items.length} items`
+        : `${shownItems.length} of the first ${items.length} items`;
+  }
+  // Figma footer: "Showing 8 of 124 · sorted by name · …". X = rows listed, Y =
+  // items loaded for this search (inactive ones included). The API orders by
+  // item name, then code (pg-item-repository).
+  const footerText = [
+    `Showing ${shownItems.length} of ${truncated ? 'the first ' : ''}${items.length}`,
+    'sorted by name',
+    'base unit is set once and used for every stock quantity',
+  ].join(' · ');
 
   return (
     <div className="flex flex-col gap-5">
@@ -151,17 +187,20 @@ export function ItemListPage() {
       <div className="rounded-card border border-line bg-canvas shadow-card">
         <DataTableToolbar
           start={
-            <SearchField
-              ref={searchRef}
-              shortcutHint="/"
-              label="Search items by name or code"
-              placeholder="Search item name or code"
-              value={search}
-              onChange={event => setSearch(event.target.value)}
-              onClear={() => setSearch('')}
-              maxLength={ITEM_SEARCH_MAX_LENGTH}
-              className="w-full max-w-[280px] [&_input]:h-9"
-            />
+            <>
+              <SearchField
+                ref={searchRef}
+                shortcutHint="/"
+                label="Search items by name or code"
+                placeholder="Search item name or code"
+                value={search}
+                onChange={event => setSearch(event.target.value)}
+                onClear={() => setSearch('')}
+                maxLength={ITEM_SEARCH_MAX_LENGTH}
+                className="w-full max-w-[280px] [&_input]:h-9"
+              />
+              <Checkbox label="Show inactive" checked={showInactive} onChange={setShowInactive} />
+            </>
           }
           end={
             <>
@@ -179,7 +218,12 @@ export function ItemListPage() {
         {status === 'error' ? <ErrorState message={error} onRetry={() => setReloadToken(token => token + 1)} /> : null}
 
         {status === 'live' ? (
-          items.length === 0 ? (
+          shownItems.length === 0 && items.length > 0 ? (
+            <EmptyState
+              title={appliedSearch ? 'No active items match your search' : 'No active items'}
+              message="Tick “Show inactive” to see the inactive items."
+            />
+          ) : items.length === 0 ? (
             <EmptyState
               title={appliedSearch ? 'No items match your search' : 'No items yet'}
               message={
@@ -192,8 +236,12 @@ export function ItemListPage() {
               action={!appliedSearch && canEditItems ? newItemLink('sm') : undefined}
             />
           ) : (
-            <ItemTable items={items} canEdit={canEditItems} settings={settings} />
+            <ItemTable items={shownItems} canEdit={canEditItems} settings={settings} />
           )
+        ) : null}
+
+        {status === 'live' && items.length > 0 ? (
+          <p className="border-t border-line px-4 py-3 text-xs text-ink-muted">{footerText}</p>
         ) : null}
       </div>
     </div>

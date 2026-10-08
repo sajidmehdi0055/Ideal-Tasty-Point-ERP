@@ -364,3 +364,31 @@ describe('Opening stock dialog — Direction A refresh (UI-REFRESH-001)', () => 
     expect(stockApi.createOpening).not.toHaveBeenCalled();
   });
 });
+
+describe('Opening stock dialog — Figma R3 wording (UI-REFRESH-001-FIGMA-ALIGN, 127:13694)', () => {
+  beforeEach(() => {
+    stubMatchMedia({ wide: true, hover: true });
+    vi.mocked(stockApi.listLocations).mockResolvedValue(LOCATIONS);
+    vi.mocked(stockApi.listBalances).mockResolvedValue(BALANCES);
+    vi.mocked(stockApi.listMovements).mockResolvedValue([]);
+    vi.mocked(itemsApi.listItems).mockResolvedValue({ items: ITEMS, truncated: false });
+  });
+
+  afterEach(() => {
+    window.localStorage.clear();
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it('item hint and quantity hint read as in Figma; the quantity hint names the chosen item and its unit', async () => {
+    const dialog = await openDialog();
+    expect(within(dialog).getByText('Search by item name or code. Only active items of this branch.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Unit comes from the chosen item. Above zero, up to 6 decimals.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Active locations only.')).toBeInTheDocument();
+
+    await pickItem(dialog, 'oil', 'Cooking Oil');
+    expect(
+      within(dialog).getByText('Unit comes from the chosen item (Cooking Oil → L). Above zero, up to 6 decimals.'),
+    ).toBeInTheDocument();
+  });
+});

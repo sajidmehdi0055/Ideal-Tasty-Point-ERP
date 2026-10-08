@@ -213,7 +213,7 @@ export function ItemPicker({ value, onChange, error, disabled = false }: ItemPic
         </p>
       ) : (
         <p id={hintId} className="text-[11px] text-ink-muted">
-          Active items only. Type part of the name or code.
+          Search by item name or code. Only active items of this branch.
         </p>
       )}
     </div>

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { EmptyState, ErrorState, LoadingState } from '../../../design-system/components';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { EmptyState, ErrorState, LoadingState, SearchField } from '../../../design-system/components';
 import {
   ColumnsMenu,
   DataCell,
@@ -9,19 +9,21 @@ import {
   DataTableToolbar,
   DensityToggle,
   ResultCount,
+  useSlashFocus,
   useTableSettings,
   type ColumnDef,
 } from '../../../design-system/data-table';
-import { InfoIcon, XIcon } from '../../../design-system/icons';
+import { XIcon } from '../../../design-system/icons';
 import { formatDateTime, formatDayGroupLabel, formatQuantity, formatTime, groupByKarachiDay, unitLabel } from '../../../lib/format';
 import { listBalances, listMovements } from '../api';
 import { MovementTypeTag } from '../components/Tags';
 import { describeStockError } from '../format';
 import { locationPath } from '../locations-tree';
 import { parseQuantity, toDecimalString } from '../quantity';
-import type { StockBalance, StockLocation, StockMovement } from '../types';
+import type { MovementType, StockBalance, StockLocation, StockMovement } from '../types';
 import { ItemNameCode, SignedQuantity } from './cells';
 import { LocationFilter } from './LocationFilter';
+import { MovementTypeFilter } from './MovementTypeFilter';
 
 export interface ItemFilter {
   id: string;
@@ -35,6 +37,12 @@ interface MovementsViewProps {
   onLocationChange: (locationId: string) => void;
   item: ItemFilter | null;
   onClearItem: () => void;
+  /** Item name / code search — applied in the browser (the movements API has no search parameter). */
+  search: string;
+  onSearchChange: (search: string) => void;
+  /** '' = all types — applied in the browser (the movements API has no type parameter). */
+  movementType: MovementType | '';
+  onMovementTypeChange: (type: MovementType | '') => void;
   reloadToken: number;
   /** "Now" for the Today / Yesterday day labels (tests pass a fixed time). */
   now?: Date | undefined;
@@ -90,14 +98,22 @@ function dayLabel(key: string, label: string): string {
  * base units come from the balances read with the same filter (every item
  * with a movement has a balance row there), and location names from the
  * locations list. No user / document number / running balance exists in the
- * API (G-2).
+ * API (G-2) — recorded in CURRENT-HANDOFF, not shown in the footer (Figma R6).
+ *
+ * Location and the History item are server filters. Item search and movement
+ * type are applied here, on the already-loaded list: the movements API accepts
+ * only `item_id` / `location_id` (strict query schema) and returns every
+ * matching movement (no cap), so filtering in the browser loses nothing.
  */
-export function MovementsView({ isWide, locations, locationId, onLocationChange, item, onClearItem, reloadToken, now }: MovementsViewProps) {
+export function MovementsView(props: MovementsViewProps) {
+  const { isWide, locations, locationId, onLocationChange, item, onClearItem, search, movementType, reloadToken, now } = props;
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [retryToken, setRetryToken] = useState(0);
   const itemId = item?.id ?? '';
   const key = `${locationId}|${itemId}`;
   const settings = useTableSettings(MOVEMENTS_SCREEN_ID, item ? COLUMNS_FOR_ONE_ITEM : COLUMNS_WITH_ITEM);
+  const searchRef = useRef<HTMLInputElement>(null);
+  useSlashFocus(searchRef, { onClear: () => props.onSearchChange('') });
 
   useEffect(() => {
     let ignore = false;
@@ -151,12 +167,43 @@ export function MovementsView({ isWide, locations, locationId, onLocationChange,
 
   const live = state.status === 'live' && state.key === key ? state : null;
 
+  const query = search.trim().toLowerCase();
+  const filtered = query !== '' || movementType !== '';
+  const shown = useMemo(() => {
+    if (!live) return [];
+    return live.movements.filter(movement => {
+      if (movementType && movement.movement_type !== movementType) return false;
+      if (!query) return true;
+      const info = items.get(movement.item_id);
+      return info ? info.name.toLowerCase().includes(query) || info.code.toLowerCase().includes(query) : false;
+    });
+  }, [live, items, query, movementType]);
+
+  // "9 movements" / "3 of 9 movements" (toolbar) — the footer uses the same numbers.
+  const total = live ? live.movements.length : 0;
+  const countText = `${filtered ? `${shown.length} of ` : ''}${total} ${total === 1 ? 'movement' : 'movements'}`;
+
   const filters = (
     <>
       <LocationFilter
         locations={locations}
         value={locationId}
         onChange={onLocationChange}
+        className={isWide ? 'h-9 w-[220px]' : 'h-11 w-full'}
+      />
+      <SearchField
+        ref={searchRef}
+        label="Search item name or code"
+        placeholder="Search item name or code"
+        value={search}
+        onChange={event => props.onSearchChange(event.target.value)}
+        onClear={() => props.onSearchChange('')}
+        {...(isWide ? { shortcutHint: '/' } : {})}
+        className={isWide ? 'w-[280px] [&_input]:h-9' : 'min-w-0 flex-1'}
+      />
+      <MovementTypeFilter
+        value={movementType}
+        onChange={props.onMovementTypeChange}
         className={isWide ? 'h-9 w-[220px]' : 'h-11 w-full'}
       />
       {item ? (
@@ -189,11 +236,7 @@ export function MovementsView({ isWide, locations, locationId, onLocationChange,
       end={
         <>
           {balanceNowText}
-          {live ? (
-            <ResultCount>
-              {live.movements.length} {live.movements.length === 1 ? 'movement' : 'movements'}
-            </ResultCount>
-          ) : null}
+          {live ? <ResultCount>{countText}</ResultCount> : null}
           <ColumnsMenu settings={settings} />
           <DensityToggle settings={settings} />
         </>
@@ -213,8 +256,14 @@ export function MovementsView({ isWide, locations, locationId, onLocationChange,
     body = <LoadingState label="Loading movements…" />;
   } else if (live.movements.length === 0) {
     body = <EmptyState title="No movements yet" message="No stock movements for this filter yet." />;
+  } else if (shown.length === 0) {
+    body = (
+      <p className="px-4 py-10 text-center text-[13px] text-ink-muted">
+        {query ? 'No movements match your search.' : 'No movements of this type.'}
+      </p>
+    );
   } else if (isWide) {
-    const groups = groupByKarachiDay(live.movements, movement => movement.created_at, now);
+    const groups = groupByKarachiDay(shown, movement => movement.created_at, now);
     body = (
       <DataTable settings={settings} ariaLabel="Stock movements" maxHeight="calc(100vh - 360px)">
         {groups.map(group => (
@@ -231,7 +280,7 @@ export function MovementsView({ isWide, locations, locationId, onLocationChange,
       </DataTable>
     );
   } else {
-    body = <MovementCards movements={live.movements} items={items} showItem={!item} locationName={locationName} />;
+    body = <MovementCards movements={shown} items={items} showItem={!item} locationName={locationName} />;
   }
 
   return (
@@ -239,13 +288,10 @@ export function MovementsView({ isWide, locations, locationId, onLocationChange,
       {toolbar}
       {body}
       {live ? (
-        <p className={`flex gap-1.5 text-xs text-ink-muted ${isWide ? 'border-t border-line px-4 py-3' : 'px-1'}`}>
-          <InfoIcon className="mt-px h-3.5 w-3.5 shrink-0" />
-          <span>
-            Showing {live.movements.length} {live.movements.length === 1 ? 'movement' : 'movements'}, newest first ·
-            quantities in each item&apos;s base unit · times in Pakistan time (PKT). Who made the entry and the GRN / TRF
-            number are not in the API yet (G-2).
-          </span>
+        // Figma R6 footer: one plain line, no icon. The G-2 API gap (no user /
+        // GRN / TRF number) is recorded in CURRENT-HANDOFF instead.
+        <p className={`text-xs text-ink-muted ${isWide ? 'border-t border-line px-4 py-3' : 'px-1'}`}>
+          Showing {countText}, newest first · quantities in each item’s base unit · times in Pakistan time (PKT)
         </p>
       ) : null}
     </div>

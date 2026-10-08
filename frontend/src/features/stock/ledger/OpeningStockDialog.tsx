@@ -189,10 +189,11 @@ export function OpeningStockDialog({ locations, onSaved, onClose }: OpeningStock
           autoComplete="off"
           value={quantity}
           onChange={event => setQuantity(event.target.value)}
+          // Figma R3 (127:13694): "Unit comes from the chosen item (Pizza Flour → kg). Above zero, up to 6 decimals."
           hint={
-            unit
-              ? `In the item's base unit (${unit}). Must be above zero. Up to 6 decimals.`
-              : 'Must be above zero. Up to 6 decimals.'
+            item && unit
+              ? `Unit comes from the chosen item (${item.item_name} → ${unit}). Above zero, up to 6 decimals.`
+              : 'Unit comes from the chosen item. Above zero, up to 6 decimals.'
           }
           error={errors.quantity}
           disabled={submitting}

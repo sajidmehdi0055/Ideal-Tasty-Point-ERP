@@ -383,9 +383,28 @@ describe('StockLedgerPage (UI-STOCK-002, mobile G7)', () => {
     await userEvent.click(menuButton);
     await userEvent.click(screen.getByRole('menuitem', { name: 'History' }));
     expect(stockApi.listMovements).toHaveBeenLastCalledWith({ item_id: OIL_LOWER.item_id });
-    expect(await screen.findByText('Transfer in')).toBeInTheDocument();
+    // Scoped to the cards: the "All types" select also lists "Transfer in".
+    const cards = await screen.findAllByRole('listitem');
+    expect(within(cards[0]!).getByText('Transfer in')).toBeInTheDocument();
     expect(screen.getByText('+10')).toBeInTheDocument();
     expect(OIL_MAIN.location_id).toBe(MAIN.id);
+  });
+
+  it('applies the movements search and type filter to the cards too (UI-REFRESH-001-FIGMA-ALIGN)', async () => {
+    renderPage();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Movements' }));
+    expect(await screen.findAllByRole('listitem')).toHaveLength(6);
+    expect(screen.getByText(/^Showing 6 movements, newest first/)).toBeInTheDocument();
+
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search item name or code' }), 'oil');
+    expect(screen.getAllByRole('listitem')).toHaveLength(5);
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Movement type' }), 'RECEIPT');
+    const cards = screen.getAllByRole('listitem');
+    expect(cards).toHaveLength(1);
+    expect(within(cards[0]!).getByText('Receipt')).toBeInTheDocument();
+    expect(within(cards[0]!).getByText('+32')).toBeInTheDocument();
+    expect(screen.getByText(/^Showing 1 of 6 movements, newest first/)).toBeInTheDocument();
   });
 });
 
@@ -616,5 +635,155 @@ describe('Stock Ledger — Direction A refresh (UI-REFRESH-001)', () => {
     expect(screen.getByText('Only Owner and Manager can see this page. Ask the owner for access.')).toBeInTheDocument();
     expect(stockApi.listLocations).not.toHaveBeenCalled();
     expect(stockApi.listTransfers).not.toHaveBeenCalled();
+  });
+});
+
+describe('Movements — item search and type filter (UI-REFRESH-001-FIGMA-ALIGN, Figma R6)', () => {
+  beforeEach(() => {
+    stubMatchMedia({ wide: true, hover: true });
+    vi.mocked(stockApi.listLocations).mockResolvedValue(LOCATIONS);
+    vi.mocked(stockApi.listBalances).mockImplementation(async query => filterBy(BALANCES, query));
+    vi.mocked(stockApi.listMovements).mockImplementation(async query => filterBy(MOVEMENTS, query));
+    vi.mocked(stockApi.listTransfers).mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    window.localStorage.clear();
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  async function openMovements() {
+    renderPage();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Movements' }));
+    return screen.findByRole('table', { name: 'Stock movements' });
+  }
+
+  function movementRows(table: HTMLElement) {
+    return within(table)
+      .getAllByRole('row')
+      .slice(1)
+      .filter(row => row.getAttribute('data-testid') !== 'movement-day');
+  }
+
+  it('shows location, search and "All types" filters, and the Figma footer without the G-2 sentence', async () => {
+    const table = await openMovements();
+    const toolbarControls = [
+      screen.getByRole('combobox', { name: 'Location' }),
+      screen.getByRole('searchbox', { name: 'Search item name or code' }),
+      screen.getByRole('combobox', { name: 'Movement type' }),
+    ];
+    // Same order as Figma R6: location, search, type.
+    expect(toolbarControls[0]!.compareDocumentPosition(toolbarControls[1]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(toolbarControls[1]!.compareDocumentPosition(toolbarControls[2]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('searchbox', { name: 'Search item name or code' })).toHaveAttribute(
+      'placeholder',
+      'Search item name or code',
+    );
+
+    const typeSelect = screen.getByRole('combobox', { name: 'Movement type' });
+    expect(typeSelect).toHaveValue('');
+    expect(within(typeSelect).getAllByRole('option').map(option => option.textContent)).toEqual([
+      'All types',
+      'Opening',
+      'Adjustment',
+      'Receipt',
+      'Transfer out',
+      'Transfer in',
+      'Transfer return',
+    ]);
+
+    expect(movementRows(table)).toHaveLength(6);
+    expect(screen.getByText('6 movements')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Showing 6 movements, newest first · quantities in each item’s base unit · times in Pakistan time (PKT)',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/G-2/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/GRN \/ TRF/)).not.toBeInTheDocument();
+  });
+
+  it('filters by item code or name in the browser (no extra API call) and updates the count and footer', async () => {
+    const table = await openMovements();
+    expect(stockApi.listMovements).toHaveBeenCalledTimes(1);
+    const search = screen.getByRole('searchbox', { name: 'Search item name or code' });
+
+    await userEvent.type(search, 'ch-0');
+    let rows = movementRows(table);
+    expect(rows).toHaveLength(1);
+    expect(within(rows[0]!).getByText('Chicken Breast')).toBeInTheDocument();
+    expect(screen.getByText('1 of 6 movements')).toBeInTheDocument();
+    expect(screen.getByText(/^Showing 1 of 6 movements, newest first/)).toBeInTheDocument();
+
+    await userEvent.clear(search);
+    await userEvent.type(search, 'COOKING');
+    rows = movementRows(table);
+    expect(rows).toHaveLength(5);
+    expect(rows.every(row => within(row).queryByText('Cooking Oil') !== null)).toBe(true);
+    expect(screen.getByText('5 of 6 movements')).toBeInTheDocument();
+    // Search and type are browser-side: the server was asked once, with no extra params.
+    expect(stockApi.listMovements).toHaveBeenCalledTimes(1);
+    expect(stockApi.listMovements).toHaveBeenLastCalledWith({});
+  });
+
+  it('filters by movement type, combines with the search, and explains an empty result', async () => {
+    const table = await openMovements();
+    const typeSelect = screen.getByRole('combobox', { name: 'Movement type' });
+
+    await userEvent.selectOptions(typeSelect, 'RECEIPT');
+    let rows = movementRows(table);
+    expect(rows).toHaveLength(1);
+    expect(within(rows[0]!).getByText('Receipt')).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('+32')).toBeInTheDocument();
+    expect(screen.getByText('1 of 6 movements')).toBeInTheDocument();
+
+    await userEvent.selectOptions(typeSelect, 'TRANSFER_RETURN');
+    rows = movementRows(table);
+    expect(rows).toHaveLength(1);
+    expect(within(rows[0]!).getByText('Chicken Breast')).toBeInTheDocument();
+
+    // Transfer return + "oil": nothing matches both.
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search item name or code' }), 'oil');
+    expect(screen.queryByRole('table', { name: 'Stock movements' })).not.toBeInTheDocument();
+    expect(screen.getByText('No movements match your search.')).toBeInTheDocument();
+    expect(screen.getByText('0 of 6 movements')).toBeInTheDocument();
+
+    // Type only, at a location without that type.
+    await userEvent.clear(screen.getByRole('searchbox', { name: 'Search item name or code' }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Location' }), LOWER.id);
+    expect(stockApi.listMovements).toHaveBeenLastCalledWith({ location_id: LOWER.id });
+    expect(await screen.findByText('No movements of this type.')).toBeInTheDocument();
+
+    await userEvent.selectOptions(typeSelect, '');
+    const lowerRows = movementRows(await screen.findByRole('table', { name: 'Stock movements' }));
+    expect(lowerRows).toHaveLength(1);
+    expect(screen.getByText('1 movement')).toBeInTheDocument();
+  });
+
+  it('"/" focuses the movements search and Esc clears it', async () => {
+    await openMovements();
+    const search = screen.getByRole('searchbox', { name: 'Search item name or code' });
+    (document.activeElement as HTMLElement | null)?.blur();
+    await userEvent.keyboard('/');
+    expect(search).toHaveFocus();
+    await userEvent.keyboard('sug');
+    expect(search).toHaveValue('sug');
+    await userEvent.keyboard('{Escape}');
+    expect(search).toHaveValue('');
+  });
+
+  it('History from Balances clears an earlier movements search and type filter', async () => {
+    await openMovements();
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search item name or code' }), 'chicken');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Movement type' }), 'TRANSFER_RETURN');
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Balances' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'History of Cooking Oil at Main Store' }));
+
+    expect(screen.getByRole('searchbox', { name: 'Search item name or code' })).toHaveValue('');
+    expect(screen.getByRole('combobox', { name: 'Movement type' })).toHaveValue('');
+    const table = await screen.findByRole('table', { name: 'Stock movements' });
+    expect(movementRows(table)).toHaveLength(5);
   });
 });

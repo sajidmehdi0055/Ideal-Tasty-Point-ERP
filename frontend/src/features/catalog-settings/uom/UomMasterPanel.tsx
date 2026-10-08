@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  Checkbox,
   SearchField,
   LoadingState,
   ErrorState,
@@ -46,6 +47,8 @@ export function UomMasterPanel({ tabs }: UomMasterPanelProps = {}) {
   const [status, setStatus] = useState<Status>('loading');
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
+  // Figma 132:14179: "Show inactive" starts unticked — inactive units are hidden until ticked.
+  const [showInactive, setShowInactive] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
   const [togglingId, setTogglingId] = useState<string>();
   const [toggleError, setToggleError] = useState<string>();
@@ -83,11 +86,13 @@ export function UomMasterPanel({ tabs }: UomMasterPanelProps = {}) {
     };
   }, [reloadToken]);
 
+  // Units the "Show inactive" box allows; the search narrows these further.
+  const listedUoms = useMemo(() => (showInactive ? uoms : uoms.filter(uom => uom.active)), [uoms, showInactive]);
   const filteredUoms = useMemo(() => {
     const query = search.trim().toLowerCase();
-    if (!query) return uoms;
-    return uoms.filter(uom => uom.name.toLowerCase().includes(query));
-  }, [uoms, search]);
+    if (!query) return listedUoms;
+    return listedUoms.filter(uom => uom.name.toLowerCase().includes(query));
+  }, [listedUoms, search]);
 
   function closeDialog() {
     setDialog(null);
@@ -160,7 +165,13 @@ export function UomMasterPanel({ tabs }: UomMasterPanelProps = {}) {
 
   const openCreate = () => setDialog({ mode: 'create' });
   const searching = search.trim() !== '';
-  const countText = searching ? `${filteredUoms.length} of ${uoms.length} units` : `${uoms.length} units`;
+  const unitsText = (count: number) => `${count} ${count === 1 ? 'unit' : 'units'}`;
+  const countText = searching ? `${filteredUoms.length} of ${unitsText(listedUoms.length)}` : unitsText(listedUoms.length);
+  const inactiveCount = uoms.length - uoms.filter(uom => uom.active).length;
+  // Footer (Figma: "12 units · all active") — counts every unit loaded, whatever the filters.
+  const footerText = `${unitsText(uoms.length)} · ${
+    inactiveCount === 0 ? 'all active' : `${inactiveCount} inactive${showInactive ? '' : ' hidden'}`
+  }`;
 
   return (
     <div className="flex flex-col gap-5">
@@ -178,16 +189,19 @@ export function UomMasterPanel({ tabs }: UomMasterPanelProps = {}) {
         {tabs}
         <DataTableToolbar
           start={
-            <SearchField
-              ref={searchRef}
-              shortcutHint="/"
-              label="Search units by name"
-              placeholder="Search units"
-              value={search}
-              onChange={event => setSearch(event.target.value)}
-              onClear={() => setSearch('')}
-              className="w-full max-w-[280px] [&_input]:h-9"
-            />
+            <>
+              <SearchField
+                ref={searchRef}
+                shortcutHint="/"
+                label="Search units by name"
+                placeholder="Search units"
+                value={search}
+                onChange={event => setSearch(event.target.value)}
+                onClear={() => setSearch('')}
+                className="w-full max-w-[280px] [&_input]:h-9"
+              />
+              <Checkbox label="Show inactive" checked={showInactive} onChange={setShowInactive} />
+            </>
           }
           end={
             <>
@@ -211,11 +225,13 @@ export function UomMasterPanel({ tabs }: UomMasterPanelProps = {}) {
         {status === 'live' ? (
           filteredUoms.length === 0 ? (
             <EmptyState
-              title={uoms.length === 0 ? 'No UOMs yet' : 'No units match your search'}
+              title={uoms.length === 0 ? 'No UOMs yet' : searching ? 'No units match your search' : 'No active units'}
               message={
                 uoms.length === 0
                   ? 'Add the units you use for items, for example KG, LITER or PACKET.'
-                  : 'Check the spelling or clear the search.'
+                  : searching
+                    ? 'Check the spelling or clear the search.'
+                    : 'Tick “Show inactive” to see the inactive units.'
               }
               action={
                 uoms.length === 0 ? (
@@ -234,6 +250,10 @@ export function UomMasterPanel({ tabs }: UomMasterPanelProps = {}) {
               togglingId={togglingId}
             />
           )
+        ) : null}
+
+        {status === 'live' && uoms.length > 0 ? (
+          <p className="border-t border-line px-4 py-3 text-xs text-ink-muted">{footerText}</p>
         ) : null}
       </div>
 

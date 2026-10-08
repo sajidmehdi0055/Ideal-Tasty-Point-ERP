@@ -10,10 +10,11 @@ interface LocationState {
   tab?: TabKey;
 }
 
+// Tab labels as in the approved Figma frame (132:14179).
 const TABS: { key: TabKey; label: string; pending: boolean }[] = [
-  { key: 'uom', label: 'UOM Master', pending: false },
+  { key: 'uom', label: 'Units of measure', pending: false },
   { key: 'brands', label: 'Brands', pending: true },
-  { key: 'pack-variants', label: 'Pack Variants', pending: true },
+  { key: 'pack-variants', label: 'Pack variants', pending: true },
 ];
 
 /** Brands and Pack Variants: backend is live, frontend integration not built yet (shown as Pending). */

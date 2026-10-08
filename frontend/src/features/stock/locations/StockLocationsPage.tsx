@@ -26,7 +26,7 @@ import { useMediaQuery } from '../../../lib/use-media-query';
 import { createLocation, listBalances, listLocations, updateLocation } from '../api';
 import { Checkbox } from '../components/Checkbox';
 import { describeActiveChangeError, describeStockError } from '../format';
-import { orderLocationTree } from '../locations-tree';
+import { locationNamesNote, orderLocationTree } from '../locations-tree';
 import { isPositiveQuantity } from '../quantity';
 import { LOCATION_TYPE_LABELS, type StockLocation } from '../types';
 import { CannotDeactivateDialog, DeactivateDialog, isBlockedReason, type BlockedReason } from './DeactivateDialogs';
@@ -55,8 +55,8 @@ function locationTiles(locations: StockLocation[]): SummaryTile[] {
   const ofType = (type: StockLocation['location_type']) => locations.filter(location => location.location_type === type).length;
   return [
     { id: 'locations', label: 'Locations', value: locations.length, note: `${inactive} inactive` },
-    { id: 'stores', label: 'Stores', value: ofType('STORE'), note: 'top-level storage areas' },
-    { id: 'kitchens', label: 'Kitchens', value: ofType('KITCHEN'), note: 'top-level kitchen areas' },
+    { id: 'stores', label: 'Stores', value: ofType('STORE'), note: locationNamesNote(locations, 'STORE') },
+    { id: 'kitchens', label: 'Kitchens', value: ofType('KITCHEN'), note: locationNamesNote(locations, 'KITCHEN') },
     { id: 'freezers', label: 'Freezers', value: ofType('FREEZER'), note: 'inside a store or kitchen', tone: 'info' },
   ];
 }
@@ -306,7 +306,7 @@ function StockLocationsContent({ isOwner }: { isOwner: boolean }) {
   const footer =
     status === 'live' && !isEmpty ? (
       <p className={`text-xs text-ink-muted ${isWide ? 'border-t border-line px-4 py-3' : 'px-1'}`}>
-        “Items in stock” = items with a balance above zero{isOwner ? ' · activate / deactivate is Owner only' : ''}
+        “Items in stock” = items with a balance above zero{isOwner ? ' · deactivate is Owner only' : ''}
       </p>
     ) : null;
 

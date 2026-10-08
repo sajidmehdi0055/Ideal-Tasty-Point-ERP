@@ -280,4 +280,65 @@ describe('UomMasterPanel', () => {
     expect(screen.getByRole('columnheader', { name: 'Unit' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Actions' })).toBeInTheDocument();
   });
+
+  describe('Show inactive and footer (UI-REFRESH-001-FIGMA-ALIGN, Figma 132:14179)', () => {
+    const tin: Uom = { ...kg, id: '3', name: 'TIN', unit_type: 'PACKAGING', active: false };
+    const crate: Uom = { ...kg, id: '4', name: 'CRATE', unit_type: 'PACKAGING', active: false };
+
+    it('"Show inactive" starts unticked: inactive units are hidden, and the footer says how many', async () => {
+      vi.mocked(uomApi.listUoms).mockResolvedValue([kg, liter, tin, crate]);
+      render(<UomMasterPanel />);
+      await screen.findByText('KG');
+
+      const box = screen.getByRole('checkbox', { name: 'Show inactive' });
+      expect(box).not.toBeChecked();
+      expect(screen.queryByText('TIN')).not.toBeInTheDocument();
+      expect(screen.queryByText('CRATE')).not.toBeInTheDocument();
+      expect(screen.getByText('2 units')).toBeInTheDocument();
+      expect(screen.getByText('4 units · 2 inactive hidden')).toBeInTheDocument();
+
+      await userEvent.click(box);
+      expect(box).toBeChecked();
+      expect(screen.getByText('TIN')).toBeInTheDocument();
+      expect(screen.getByText('CRATE')).toBeInTheDocument();
+      expect(screen.getByText('4 units')).toBeInTheDocument();
+      expect(screen.getByText('4 units · 2 inactive')).toBeInTheDocument();
+      expect(within(screen.getByRole('table')).getAllByText('Inactive')).toHaveLength(2);
+      // Browser-side filter: no reload.
+      expect(uomApi.listUoms).toHaveBeenCalledTimes(1);
+    });
+
+    it('footer reads "N units · all active" when nothing is inactive (Figma "12 units · all active")', async () => {
+      vi.mocked(uomApi.listUoms).mockResolvedValue([kg, liter]);
+      render(<UomMasterPanel />);
+      await screen.findByText('KG');
+      expect(screen.getByText('2 units · all active')).toBeInTheDocument();
+    });
+
+    it('search applies within the shown units; "1 of 2 units" counts only what Show inactive allows', async () => {
+      vi.mocked(uomApi.listUoms).mockResolvedValue([kg, liter, tin]);
+      render(<UomMasterPanel />);
+      await screen.findByText('KG');
+
+      await userEvent.type(screen.getByLabelText(/search units by name/i), 't');
+      expect(screen.getByText('LITER')).toBeInTheDocument();
+      expect(screen.queryByText('TIN')).not.toBeInTheDocument();
+      expect(screen.getByText('1 of 2 units')).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Show inactive' }));
+      expect(screen.getByText('TIN')).toBeInTheDocument();
+      expect(screen.getByText('2 of 3 units')).toBeInTheDocument();
+    });
+
+    it('when every unit is inactive, the empty state points to "Show inactive"', async () => {
+      vi.mocked(uomApi.listUoms).mockResolvedValue([tin]);
+      render(<UomMasterPanel />);
+      expect(await screen.findByText('No active units')).toBeInTheDocument();
+      expect(screen.getByText('Tick “Show inactive” to see the inactive units.')).toBeInTheDocument();
+      expect(screen.getByText('1 unit · 1 inactive hidden')).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Show inactive' }));
+      expect(screen.getByText('TIN')).toBeInTheDocument();
+    });
+  });
 });

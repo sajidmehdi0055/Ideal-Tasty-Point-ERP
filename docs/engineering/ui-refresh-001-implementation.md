@@ -45,14 +45,15 @@ Balances tiles: **Items in stock** = distinct items with a balance above zero in
 
 - Movements: no user, document number or running balance in the API (G-2).
 - Header branch switcher and user menu (Figma) not rendered — no real login/branch yet (G-7).
-- Item list: no total count, so tiles are hidden when the list is truncated and the Figma footer "Showing 8 of 124" is omitted.
+- Item list: no total count, so tiles are hidden when the list is truncated. The Figma footer "Showing 8 of 124" was omitted at first; since UI-REFRESH-001-FIGMA-ALIGN it shows loaded counts ("of the first N" when capped) — see below.
+- Movements (G-8): the API has no `search` or `movement_type` parameter (strict query schema: `item_id`, `location_id` only). The FIGMA-ALIGN search and type filter run in the browser; nothing is lost because the endpoint returns every matching movement (no cap). A server-side filter would only matter if the endpoint is ever paginated.
 
 ## Deviations from Figma (deliberate)
 
-- Movements toolbar search and "All types" filter, and "Show inactive" on Items/UOM, not built (not in the approved scope).
+- ~~Movements toolbar search and "All types" filter, and "Show inactive" on Items/UOM, not built (not in the approved scope).~~ Built in UI-REFRESH-001-FIGMA-ALIGN (owner brief 2026-10-08), see below.
 - Button `md` stays 40 px (matches inputs); table customisation incl. the density toggle hidden below 1024 px / touch.
-- Inactive location rows stay dimmed (existing tested behaviour; owner-approved 2026-10-08). Tab label "UOM Master" kept. History tooltip "History" (Figma "Movement history").
-- Resize line covers the header only; Items "Active" tile note avoids a purchasing rule that is not approved.
+- Inactive location rows stay dimmed (existing tested behaviour; owner-approved 2026-10-08). Tab label "UOM Master" kept (superseded 2026-10-08: now "Units of measure" / "Pack variants", FIGMA-ALIGN). History tooltip "History" (Figma "Movement history").
+- Resize line covers the header only; Items "Active" tile note avoided a purchasing rule that is not approved (superseded 2026-10-08: the owner's FIGMA-ALIGN brief asks for the Figma note "can be bought and moved").
 
 ## Visual check
 
@@ -102,9 +103,30 @@ Commits: acbabcc, plus the boundary tests and this note.
 
 ## Follow-up NOTEs (deliberate deviations, not built in this slice)
 
-- **NOTE F-1:** Movements toolbar search + "All types" filter (Figma R6).
-- **NOTE F-2:** "Show inactive" filter on Item Master and UOM Master (Figma). The Items API already supports `active`.
+- **NOTE F-1:** Movements toolbar search + "All types" filter (Figma R6). **Done** in UI-REFRESH-001-FIGMA-ALIGN.
+- **NOTE F-2:** "Show inactive" filter on Item Master and UOM Master (Figma). The Items API already supports `active`. **Done** in UI-REFRESH-001-FIGMA-ALIGN (browser-side, see below).
 
 ## Verification and independent review
 
 See [CURRENT-HANDOFF.md](CURRENT-HANDOFF.md) for the check results and the QA verdict (UI-REFRESH-001-REVIEW-001).
+
+## UI-REFRESH-001-FIGMA-ALIGN (2026-10-08)
+
+Owner brief 2026-10-08: align four screens with the approved Direction A frames in Figma `N9KkqXIQuvCUj9NVAj6Cx4`. Each frame was checked with the Figma MCP before the change. Frontend only: no backend, API, migration or dependency change.
+
+| Screen (Figma) | Change |
+|---|---|
+| Stock Ledger › Movements (R6 `134:15462`, R8 `136:16461`) | Toolbar now has location, "Search item name or code" (`/` shortcut, Esc clears) and an "All types" select, as in R6. Search matches item name or code (from the balances read). Both filters run in the browser (API gap above), so there is no extra request. Count: "9 movements" or "3 of 9 movements". Empty result: "No movements match your search." / "No movements of this type." Footer is the plain R6 line "Showing … movements, newest first · quantities in each item’s base unit · times in Pakistan time (PKT)". The G-2 sentence and info icon were removed from the footer; G-2 stays recorded under Contract gaps and in CURRENT-HANDOFF. History from Balances clears the search and type. Search/type state lives in `StockLedgerPage`, like the location filter. New file `ledger/MovementTypeFilter.tsx`. |
+| Catalog Settings (`132:14179`) | Tabs are "Units of measure", "Brands", "Pack variants". Added a "Show inactive" checkbox, unticked by default as in Figma, so inactive units are hidden until it is ticked. Added a footer with real counts: "12 units · all active", "12 units · 2 inactive hidden" (unticked) or "12 units · 2 inactive" (ticked). The toolbar count and search use only the units the checkbox allows. If every unit is inactive: "No active units" + "Tick “Show inactive” …". |
+| Item Master (`132:13622`) | Added a "Show inactive" checkbox, unticked by default. It filters the loaded list in the browser, so the summary tiles still count every item and no request is sent. Footer: "Showing X of Y · sorted by name · base unit is set once and used for every stock quantity". X = rows listed, Y = items loaded for the current search (inactive included); when the list is capped it says "of the first Y". "Sorted by name" is true: the API orders by `item_name, item_code`. Tile notes: Active "can be bought and moved"; Primary types "raw · direct · finished" (short display names, fixed order raw · semi-finished · direct · finished; "semi-finished" for WIP is not in Figma). If every loaded item is inactive: "No active items" + hint. |
+| Opening stock dialog (R3 `127:13694`) | Item hint: "Search by item name or code. Only active items of this branch." (`ItemPicker`, used only here). Quantity hint: "Unit comes from the chosen item (Pizza Flour → kg). Above zero, up to 6 decimals." Before an item is chosen: "Unit comes from the chosen item. Above zero, up to 6 decimals." |
+| Stock Locations (`132:14778`) | Footer: "“Items in stock” = items with a balance above zero · deactivate is Owner only" (Owner; a Manager sees the first part only, as before). Stores / Kitchens tile notes follow the Figma form ("main and rented", "upper and lower"). They are built from the real names, so they stay true when locations change (`locationNamesNote` in `locations-tree.ts`): the type word is dropped, names are lowercased and listed in list order (by name), and more than three become "a, b and N more". The real order is therefore "lower and upper"; Figma's "upper and lower" comes from its mock row order. Locations and Freezers notes already matched. |
+
+Shared: `Checkbox` moved from `features/stock/components` to `design-system/components`; the old path re-exports it, so Stock imports are unchanged. Item Master and Catalog Settings now use it.
+
+Not changed, waiting for an owner decision: the Brand column in Item Master (not in Figma), the "Columns" button where Figma does not show it, and the header branch switcher / Owner user menu (they need login and branch support in the backend).
+
+Noticed, not changed (out of scope): the shared `SearchField` uses `type="search"`, so Chromium also draws its own clear "×" next to ours when the box has text. This happens on every list screen.
+
+Tests added (20): Movements search by code and name, type filter, the two combined, empty messages, count and footer, no extra API call, `/` and Esc, History reset (5 tests), and the same filters on the mobile cards (1); UOM "Show inactive" + footer + search interplay + all-inactive empty state (4); Items "Show inactive" + footer + tile notes + capped list (4); Catalog tab labels (1); Opening stock hints (1); Locations tile notes + footer (2); `locationNamesNote` (2). Five existing tests (in four files) were updated for the intended wording changes (tab name, type note, a "Transfer in" query now scoped to the cards because the type select also lists it).
+
