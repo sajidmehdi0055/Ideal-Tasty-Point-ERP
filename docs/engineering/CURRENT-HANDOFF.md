@@ -1,6 +1,6 @@
-# Current Handoff — UI-REFRESH-001-FIGMA-ALIGN (Figma alignment on `feat/ui-refresh-001` — implemented, not committed, not pushed, not merged)
+# Current Handoff — UI-REFRESH-001-FIGMA-ALIGN (Figma alignment on `feat/ui-refresh-001` — committed locally, not pushed, not merged)
 
-Date: 2026-10-08. Branch: `feat/ui-refresh-001` (HEAD bc4f567, changes uncommitted in the worktree), worktree `Ideal-Tasty-Point-ERP-ui-refresh-001`. Track: PARALLEL TRACK — frontend only; no backend, API, migration, auth, business-rule or npm dependency change.
+Date: 2026-10-08. Branch: `feat/ui-refresh-001` — commits f15da3f (Figma align) + the follow-up commit for the owner decisions below, on top of bc4f567; not pushed, worktree `Ideal-Tasty-Point-ERP-ui-refresh-001`. Track: PARALLEL TRACK — frontend only; no backend, API, migration, auth, business-rule or npm dependency change.
 Authority: owner brief UI-REFRESH-001-FIGMA-ALIGN (2026-10-08): align with Figma `N9KkqXIQuvCUj9NVAj6Cx4` Direction A frames; do not push or merge. It supersedes the earlier 2026-10-08 decision to leave Movements search/type and "Show inactive" for later (F-1, F-2). Same-provider review limitation applies (Codex/Antigravity paused, GOV-MANAGER-SUBAGENT-001).
 
 ## What
@@ -38,7 +38,24 @@ For the owner, from QA:
 - Hiding inactive rows by default is a behaviour change. The Figma frame contradicts itself here: the box is unticked, yet the inactive Sugar row is shown.
 - "can be bought and moved" states a purchasing rule (owner asked for this wording).
 
-## Waiting for owner decision (not changed)
+## Owner decisions after review (2026-10-08) — follow-up commit
+
+The owner accepted these recommendations ("theek h") and authorised a local commit on `feat/ui-refresh-001`. Push and merge were not authorised.
+1. **Brand column (Item Master):** kept, but **hidden by default** (not in Figma). It can be shown from the Columns menu, and "Reset to default" hides it again. It also stays hidden where table settings are off (touch / < 1024 px). This uses a new `defaultHidden` column option in the shared DataTable. Its storage adds `shown: [...]` to the existing v1 record, so older records stay valid and the column stays hidden for them.
+2. **Columns button:** kept on every table.
+3. **Header branch switcher / Owner menu:** left out until the login / branch backend exists.
+4. **Double "×" in search boxes:** fixed in the shared `SearchField` (the browser's own cancel button is hidden).
+
+Checks after the follow-up: typecheck exit 0 · lint exit 0 · vitest **33 files / 459 tests** (5 new) · build OK. Chromium check: one ✕ in the search box, and Brand hidden with "Columns · 1 hidden". Focused QA (UI-REFRESH-001-FIGMA-ALIGN-QA-2, same independent QA subagent, fresh copy): **PASS**. No BLOCKER, MAJOR or MINOR.
+- Checks: 33 / 459 tests, build OK.
+- Storage back-compat was checked in Chromium.
+- 7 of 9 mutants were caught. The 2 survivors are sanitize-only and cannot change what is shown.
+- NOTEs:
+  - Two implementation-note lines were stale; they are now marked decided / fixed.
+  - Item Master's Columns button now shows "1 hidden" by default.
+  - Brand cannot be shown on touch screens or below 1024 px; it is still visible in the edit form.
+
+## Earlier open questions (now decided, see above)
 
 1. Brand column in Item Master (not in Figma): keep or remove?
 2. "Columns" button where Figma does not show it (Items, Locations, UOM, Balances): keep everywhere or only on the Ledger?
@@ -47,8 +64,8 @@ For the owner, from QA:
 
 ## Next recommended action
 
-1. Owner reviews the screenshots and answers the three questions above.
-2. Owner authorises a commit on `feat/ui-refresh-001` (AGENTS.md: no commit without authorisation). Push and merge remain separate approvals.
+1. Owner checks the screens on the Windows machine (`npm ci`, `npm test`, `npm run dev`).
+2. On owner approval: push `feat/ui-refresh-001` → controlled merge into main → post-merge verification.
 
 ---
 

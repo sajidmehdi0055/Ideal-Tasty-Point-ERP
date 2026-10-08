@@ -3,7 +3,10 @@ import { clampWidth, type ColumnDef, type Density } from './types';
 
 /**
  * Per-screen table preferences, one localStorage key per screen:
- *   itp-erp:table:<screenId>  →  {"v":1,"density":"compact","widths":{"item":240},"hidden":["reason"]}
+ *   itp-erp:table:<screenId>  →  {"v":1,"density":"compact","widths":{"item":240},"hidden":["reason"],"shown":["brand"]}
+ * `hidden` lists normal optional columns the user hid; `shown` lists
+ * `defaultHidden` columns the user turned on. Records without `shown` (older
+ * v1) stay valid: their default-hidden columns simply stay hidden.
  * A UI convenience only (never business data): every read/write is wrapped,
  * and anything unexpected (corrupt JSON, wrong version/types, unknown column
  * ids, a required column marked hidden) is dropped rather than trusted.
@@ -18,9 +21,10 @@ export interface StoredTableSettings {
   density: Density;
   widths: Record<string, number>;
   hidden: string[];
+  shown: string[];
 }
 
-export const EMPTY_TABLE_SETTINGS: StoredTableSettings = { density: 'comfortable', widths: {}, hidden: [] };
+export const EMPTY_TABLE_SETTINGS: StoredTableSettings = { density: 'comfortable', widths: {}, hidden: [], shown: [] };
 
 function getLocalStorage(): Storage | null {
   try {
@@ -55,11 +59,19 @@ export function sanitizeTableSettings(raw: unknown, columns: readonly ColumnDef[
   if (Array.isArray(raw.hidden)) {
     for (const id of raw.hidden) {
       const column = typeof id === 'string' ? byId.get(id) : undefined;
-      if (column && !column.required && !hidden.includes(column.id)) hidden.push(column.id);
+      if (column && !column.required && !column.defaultHidden && !hidden.includes(column.id)) hidden.push(column.id);
     }
   }
 
-  return { density, widths, hidden };
+  const shown: string[] = [];
+  if (Array.isArray(raw.shown)) {
+    for (const id of raw.shown) {
+      const column = typeof id === 'string' ? byId.get(id) : undefined;
+      if (column && !column.required && column.defaultHidden && !shown.includes(column.id)) shown.push(column.id);
+    }
+  }
+
+  return { density, widths, hidden, shown };
 }
 
 export function readTableSettings(screenId: string, columns: readonly ColumnDef[]): StoredTableSettings {

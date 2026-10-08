@@ -26,7 +26,8 @@ export function SearchField({ label, value, onClear, shortcutHint, className = '
         type="search"
         aria-label={label}
         value={value}
-        className="h-10 w-full rounded-control border border-line-strong bg-canvas py-2 pl-9 pr-8 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-muted focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
+        // The browser's own search clear button is hidden: the ✕ below is the only one (WebKit/Chromium draw a second one otherwise).
+        className="h-10 w-full rounded-control border border-line-strong bg-canvas py-2 pl-9 pr-8 text-[13px] text-ink outline-none transition-colors placeholder:text-ink-muted focus:border-primary-500 focus:ring-2 focus:ring-primary-100 [&::-webkit-search-cancel-button]:appearance-none"
         {...rest}
       />
       {showClear ? (

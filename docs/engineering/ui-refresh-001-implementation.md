@@ -124,9 +124,17 @@ Owner brief 2026-10-08: align four screens with the approved Direction A frames 
 
 Shared: `Checkbox` moved from `features/stock/components` to `design-system/components`; the old path re-exports it, so Stock imports are unchanged. Item Master and Catalog Settings now use it.
 
-Not changed, waiting for an owner decision: the Brand column in Item Master (not in Figma), the "Columns" button where Figma does not show it, and the header branch switcher / Owner user menu (they need login and branch support in the backend).
+(Decided 2026-10-08, see below.) Not changed, waiting for an owner decision: the Brand column in Item Master (not in Figma), the "Columns" button where Figma does not show it, and the header branch switcher / Owner user menu (they need login and branch support in the backend).
 
-Noticed, not changed (out of scope): the shared `SearchField` uses `type="search"`, so Chromium also draws its own clear "×" next to ours when the box has text. This happens on every list screen.
+(Fixed 2026-10-08, see below.) Noticed, not changed (out of scope): the shared `SearchField` uses `type="search"`, so Chromium also draws its own clear "×" next to ours when the box has text. This happens on every list screen.
 
 Tests added (20): Movements search by code and name, type filter, the two combined, empty messages, count and footer, no extra API call, `/` and Esc, History reset (5 tests), and the same filters on the mobile cards (1); UOM "Show inactive" + footer + search interplay + all-inactive empty state (4); Items "Show inactive" + footer + tile notes + capped list (4); Catalog tab labels (1); Opening stock hints (1); Locations tile notes + footer (2); `locationNamesNote` (2). Five existing tests (in four files) were updated for the intended wording changes (tab name, type note, a "Transfer in" query now scoped to the cards because the type select also lists it).
+
+### Owner decisions after FIGMA-ALIGN review (2026-10-08)
+
+- **Brand column:** kept and hidden by default. It uses the new `ColumnDef.defaultHidden` option (`design-system/data-table`). Visible means `enabled && shown.includes(id)`; the user's choice is stored as `shown` in the same v1 record as `hidden`. "Reset to default" clears both lists. A default-hidden column counts in the "N hidden" badge and stays hidden where table settings are off.
+- **Columns button:** kept everywhere.
+- **Header branch switcher / Owner menu:** still left out (G-7).
+- **Search boxes:** `SearchField` hides the browser's `::-webkit-search-cancel-button`, so only the component's own ✕ shows.
+- **Tests:** 5 new. Three DataTable tests: start hidden / show / remember / reset; old record without `shown`; touch. One SearchField test and one Item Master Brand test. The existing "locks required columns" test now hides "Primary type" instead of Brand.
 

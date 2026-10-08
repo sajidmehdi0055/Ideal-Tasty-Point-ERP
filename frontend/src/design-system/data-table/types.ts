@@ -7,6 +7,13 @@ export interface ColumnDef {
   label: string;
   /** Required columns can never be hidden (locked in the Columns menu; stored "hidden" values are ignored). */
   required?: boolean;
+  /**
+   * Optional column that starts hidden (e.g. Item Master "Brand", not in the
+   * approved Figma). The user can show it from the Columns menu; "Reset to
+   * default" hides it again. Where table settings are off (touch / < 1024 px)
+   * it stays hidden. Ignored on a required column.
+   */
+  defaultHidden?: boolean;
   /** Smallest width in px the user can drag/fit the column to, so text never disappears. */
   minWidth: number;
   /**

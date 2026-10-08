@@ -363,3 +363,85 @@ describe('search shortcuts and banner', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Showing the first 500 movements.');
   });
 });
+
+describe('default-hidden columns (defaultHidden, e.g. Item Master "Brand")', () => {
+  const WITH_NOTE: ColumnDef[] = [
+    { id: 'item', label: 'Item', required: true, minWidth: 160 },
+    { id: 'type', label: 'Type', minWidth: 90, defaultWidth: 120 },
+    { id: 'note', label: 'Note', minWidth: 90, defaultWidth: 120, defaultHidden: true },
+  ];
+
+  function NoteHarness() {
+    const settings = useTableSettings('note-screen', WITH_NOTE);
+    return (
+      <div>
+        <ColumnsMenu settings={settings} />
+        <DataTable settings={settings} ariaLabel="Notes">
+          <DataRow>
+            {settings.visibleColumns.map(column => (
+              <DataCell key={column.id}>{column.id}</DataCell>
+            ))}
+          </DataRow>
+        </DataTable>
+      </div>
+    );
+  }
+
+  it('starts hidden ("1 hidden"), can be shown and is remembered, and Reset to default hides it again', async () => {
+    stubMatchMedia({ hover: true });
+    const user = userEvent.setup();
+    const { unmount } = render(<NoteHarness />);
+    expect(screen.queryByRole('columnheader', { name: 'Note' })).not.toBeInTheDocument();
+    expect(columnsButton()).toHaveTextContent('1 hidden');
+
+    await user.click(columnsButton());
+    const box = screen.getByRole('checkbox', { name: /^Note/ });
+    expect(box).not.toBeChecked();
+    await user.click(box);
+    expect(screen.getByRole('columnheader', { name: 'Note' })).toBeInTheDocument();
+    expect(columnsButton()).not.toHaveTextContent('hidden');
+    expect(stored('note-screen')).toMatchObject({ hidden: [], shown: ['note'] });
+
+    unmount();
+    render(<NoteHarness />);
+    expect(screen.getByRole('columnheader', { name: 'Note' })).toBeInTheDocument();
+    await user.click(columnsButton());
+    await user.click(screen.getByRole('button', { name: 'Reset to default' }));
+    expect(screen.queryByRole('columnheader', { name: 'Note' })).not.toBeInTheDocument();
+    expect(stored('note-screen')).toMatchObject({ hidden: [], shown: [] });
+  });
+
+  it('an older stored record without "shown" keeps it hidden; a stray "hidden" entry for it is ignored', () => {
+    stubMatchMedia({ hover: true });
+    window.localStorage.setItem(
+      tableSettingsKey('note-screen'),
+      JSON.stringify({ v: 1, density: 'comfortable', widths: {}, hidden: ['type', 'note'] }),
+    );
+    render(<NoteHarness />);
+    expect(screen.queryByRole('columnheader', { name: 'Type' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Note' })).not.toBeInTheDocument();
+    expect(columnsButton()).toHaveTextContent('2 hidden');
+  });
+
+  it('stays hidden where table settings are off (touch / tablet), even if shown on a desktop before', () => {
+    window.localStorage.setItem(
+      tableSettingsKey('note-screen'),
+      JSON.stringify({ v: 1, density: 'comfortable', widths: {}, hidden: [], shown: ['note'] }),
+    );
+    stubMatchMedia({ hover: false });
+    render(<NoteHarness />);
+    expect(screen.getByRole('columnheader', { name: 'Type' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Note' })).not.toBeInTheDocument();
+  });
+});
+
+describe('SearchField', () => {
+  it('hides the browser\'s own search clear button so only one ✕ shows', () => {
+    render(<SearchField label="Search units" value="kg" onChange={() => {}} onClear={() => {}} />);
+    expect(screen.getByRole('searchbox', { name: 'Search units' }).className).toContain(
+      '[&::-webkit-search-cancel-button]:appearance-none',
+    );
+    expect(screen.getAllByRole('button', { name: 'Clear search' })).toHaveLength(1);
+  });
+});
+

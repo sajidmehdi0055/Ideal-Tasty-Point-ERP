@@ -256,12 +256,27 @@ describe('ItemListPage', () => {
         expect(box).toBeChecked();
         expect(box).toBeDisabled();
       }
-      const brand = screen.getByRole('checkbox', { name: /^Brand/ });
-      expect(brand).toBeEnabled();
-      await userEvent.click(brand);
-      expect(screen.queryByRole('columnheader', { name: 'Brand' })).not.toBeInTheDocument();
+      const type = screen.getByRole('checkbox', { name: /^Primary type/ });
+      expect(type).toBeEnabled();
+      await userEvent.click(type);
+      expect(screen.queryByRole('columnheader', { name: 'Primary type' })).not.toBeInTheDocument();
       expect(screen.getByRole('columnheader', { name: 'Item' })).toBeInTheDocument();
       expect(screen.getByRole('columnheader', { name: 'Actions' })).toBeInTheDocument();
+    });
+
+    it('hides Brand by default (not in Figma); it can be shown from the Columns menu', async () => {
+      stubMatchMedia({ hover: true, wide: true });
+      vi.mocked(itemsApi.listItems).mockResolvedValue({ items: [item], truncated: false });
+      renderPage();
+      await screen.findByText('Flour');
+      expect(screen.queryByRole('columnheader', { name: 'Brand' })).not.toBeInTheDocument();
+      expect(screen.queryByText('Generic / No Brand')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^Columns/ })).toHaveTextContent('1 hidden');
+
+      await userEvent.click(screen.getByRole('button', { name: /^Columns/ }));
+      await userEvent.click(screen.getByRole('checkbox', { name: /^Brand/ }));
+      expect(screen.getByRole('columnheader', { name: 'Brand' })).toBeInTheDocument();
+      expect(screen.getByText('Generic / No Brand')).toBeInTheDocument();
     });
 
     it('puts the item code under the name (comfortable) and on the same line (compact)', async () => {

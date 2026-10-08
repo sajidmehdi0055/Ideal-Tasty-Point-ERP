@@ -14,7 +14,7 @@ export interface TableSettings {
   screenId: string;
   /** Every column the screen defined, in display order. */
   columns: readonly ColumnDef[];
-  /** True on a fine-pointer desktop ≥1024px. When false, density is always comfortable, all columns show, no stored widths apply. */
+  /** True on a fine-pointer desktop ≥1024px. When false, density is always comfortable, all columns except `defaultHidden` ones show, no stored widths apply. */
   enabled: boolean;
   /** Effective density ('comfortable' whenever `enabled` is false). */
   density: Density;
@@ -22,7 +22,7 @@ export interface TableSettings {
   /** Columns to render, in order (required columns are always included). */
   visibleColumns: readonly ColumnDef[];
   isVisible: (id: string) => boolean;
-  /** Number of optional columns the user has hidden (0 when `enabled` is false). */
+  /** Number of optional columns currently hidden, default-hidden ones included (0 when `enabled` is false). */
   hiddenCount: number;
   /** Hide/show an optional column. Required columns are ignored. Only rendering changes — no data is touched. */
   toggleColumn: (id: string) => void;
@@ -32,7 +32,7 @@ export interface TableSettings {
   storedWidthOf: (id: string) => number | undefined;
   /** Stores a width for a column (clamped to its min/max). */
   setWidth: (id: string, px: number) => void;
-  /** "Reset to default": clears stored widths and hidden columns. Density is kept. */
+  /** "Reset to default": clears stored widths and hidden/shown columns (default-hidden ones hide again). Density is kept. */
   reset: () => void;
 }
 
@@ -60,9 +60,11 @@ export function useTableSettings(screenId: string, columns: readonly ColumnDef[]
     (id: string) => {
       const column = byId.get(id);
       if (!column) return false;
-      return !enabled || Boolean(column.required) || !stored.hidden.includes(id);
+      if (column.required) return true;
+      if (column.defaultHidden) return enabled && stored.shown.includes(id);
+      return !enabled || !stored.hidden.includes(id);
     },
-    [byId, enabled, stored.hidden],
+    [byId, enabled, stored.hidden, stored.shown],
   );
 
   const visibleColumns = useMemo(() => columns.filter(column => isVisible(column.id)), [columns, isVisible]);
@@ -71,6 +73,13 @@ export function useTableSettings(screenId: string, columns: readonly ColumnDef[]
     (id: string) => {
       const column = byId.get(id);
       if (!column || column.required) return;
+      if (column.defaultHidden) {
+        update(prev => ({
+          ...prev,
+          shown: prev.shown.includes(id) ? prev.shown.filter(s => s !== id) : [...prev.shown, id],
+        }));
+        return;
+      }
       update(prev => ({
         ...prev,
         hidden: prev.hidden.includes(id) ? prev.hidden.filter(h => h !== id) : [...prev.hidden, id],
@@ -109,7 +118,12 @@ export function useTableSettings(screenId: string, columns: readonly ColumnDef[]
     [update],
   );
 
-  const reset = useCallback(() => update(prev => ({ ...prev, widths: {}, hidden: [] })), [update]);
+  const reset = useCallback(() => update(prev => ({ ...prev, widths: {}, hidden: [], shown: [] })), [update]);
+
+  const hiddenCount = useMemo(
+    () => (enabled ? columns.filter(column => !column.required && !isVisible(column.id)).length : 0),
+    [columns, enabled, isVisible],
+  );
 
   return {
     screenId,
@@ -119,7 +133,7 @@ export function useTableSettings(screenId: string, columns: readonly ColumnDef[]
     setDensity,
     visibleColumns,
     isVisible,
-    hiddenCount: enabled ? stored.hidden.length : 0,
+    hiddenCount,
     toggleColumn,
     widthOf,
     storedWidthOf,

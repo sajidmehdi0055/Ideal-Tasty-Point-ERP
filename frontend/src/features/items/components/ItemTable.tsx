@@ -10,7 +10,8 @@ export const ITEM_COLUMNS: readonly ColumnDef[] = [
   { id: 'item', label: 'Item', required: true, minWidth: 220 },
   { id: 'type', label: 'Primary type', minWidth: 140, defaultWidth: 220 },
   { id: 'base_uom', label: 'Base unit', minWidth: 90, defaultWidth: 130 },
-  { id: 'brand', label: 'Brand', minWidth: 120, defaultWidth: 180 },
+  // Not in the approved Figma (132:13622): hidden until shown from the Columns menu (owner decision 2026-10-08).
+  { id: 'brand', label: 'Brand', minWidth: 120, defaultWidth: 180, defaultHidden: true },
   { id: 'status', label: 'Status', minWidth: 100, defaultWidth: 130 },
   { id: 'actions', label: 'Actions', required: true, minWidth: 96, defaultWidth: 120, align: 'right', resizable: false },
 ];
