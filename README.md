@@ -8,13 +8,13 @@ Inventory Slices S-01 (Item Master), S-02 (UOM, Brand & Pack Variant Masters), S
 
 An optional AI layer (AI-S01 — gateway, local/cloud provider abstraction, read-only Inventory tools, append-only AI audit log; OFF by default) is merged to main and verified — see [ADR-0012](docs/decisions/ADR-0012-ai-s01-foundation.md) and [AI architecture](docs/architecture/AI_ARCHITECTURE.md).
 
-The frontend UI foundation (ERP shell, sidebar, Item Master create/edit/list) is merged to main under `frontend/` (UI-MERGE-001, independently reviewed). Real login/session is not implemented yet; see `docs/engineering/CURRENT-HANDOFF.md` for known contract gaps.
+The frontend UI foundation (ERP shell, sidebar, Item Master create/edit/list) is merged to main under `frontend/` (UI-MERGE-001, independently reviewed). Also merged: Units of measure (Catalog Settings), Stock Locations, Stock Ledger with Opening stock, the AI Assistant panel, and the backend item list / get endpoints. Screens for Suppliers, Purchases, Purchase Orders, Goods Receiving and Stock Transfers are not built yet. Real login/session is not implemented yet; see `docs/engineering/CURRENT-HANDOFF.md` (older records: `docs/engineering/HANDOFF-ARCHIVE.md`) for known contract gaps.
 
-Development proceeds module by module. The TypeScript/Fastify/PostgreSQL backend uses an injected trusted AuthContext; a full login/session system and UI are not implemented. Stock is quantity-only (no costing/valuation); issues/transfers, counts, expiry, invoices/returns, Supplier Ledger/Payments and other ERP modules are not included yet. Current evidence is recorded in docs/engineering/CURRENT-HANDOFF.md.
+Development proceeds module by module. The TypeScript/Fastify/PostgreSQL backend uses an injected trusted AuthContext; a full login/session system and UI are not implemented. Stock is quantity-only (no costing/valuation); kitchen issues/requisitions, counts, expiry, invoices/returns, Supplier Ledger/Payments and other ERP modules are not included yet. Current evidence is recorded in docs/engineering/CURRENT-HANDOFF.md.
 
 ## Structure
 
-- AGENTS.md: Manager responsibilities, delegation, QA/review, and documentation rules.
+- AGENTS.md: Manager responsibilities, delegation, QA/review, and documentation rules. CLAUDE.md imports it so every Claude session loads it.
 - docs/requirements/inventory-module.md: Inventory & Store requirements, source references, integration boundaries, open decisions, and draft acceptance scenarios.
 - backend/: isolated Inventory backend (S-01 to S-07), plain SQL migrations, local PostgreSQL Compose file and tests.
 - docs/architecture/: approved architecture records and conceptual module-boundary drafts.

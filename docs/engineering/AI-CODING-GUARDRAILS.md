@@ -10,7 +10,7 @@ The Manager creates a bounded task brief: module or shared documentation scope, 
 
 - Use the smallest correct change. No unrelated cleanup or opportunistic cross-module refactors.
 - Respect approved boundaries and interfaces/events/APIs. No internal bypasses or duplicated cross-module business logic. Missing contracts block dependent work.
-- Justify dependencies before addition: need, alternatives, compatibility, security/maintenance, and affected scope. Current phase authorizes no installation.
+- Justify dependencies before addition: need, alternatives, compatibility, security/maintenance, and affected scope. A new dependency also needs approval under the dependency rules in MULTI-AGENT-OPERATING-MODEL.md.
 - Obtain explicit user approval for destructive DB/data operations, documenting exact impact and recovery. Never hard-delete historical stock, accounting, or audit records. Technical access or Owner permissions do not waive this rule.
 - Never commit secrets/API keys/passwords/tokens. Use non-secret examples and approved secret handling; inspect changes before staging.
 - Do not swallow errors silently or return success when an operation failed. Preserve actionable failure information and avoid sensitive logging.

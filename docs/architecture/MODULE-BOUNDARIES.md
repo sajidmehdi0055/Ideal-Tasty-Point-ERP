@@ -1,6 +1,6 @@
 # Module Boundaries Framework
 
-Status: Unfilled framework. No actual boundaries or interfaces are approved here.
+Status: Unfilled framework. No actual boundaries or interfaces are approved here. Update 2026-12-08: Inventory is the only module built so far; what was built is recorded in ADR-0002, ADR-0006 to ADR-0011 and the S-01 to S-07 implementation notes, and its boundary proposal (inventory-module-boundary.md) is still a DRAFT. Under the enforcement rule below, a boundary must be approved before work on a second module starts.
 
 Inventory, Purchasing, Production, POS, Accounts, HR, and other names from discussion are candidate labels only. This document assigns none of their entities, responsibilities, data, services, or business rules. Fill actual boundaries only from approved architecture and traceable decisions.
 

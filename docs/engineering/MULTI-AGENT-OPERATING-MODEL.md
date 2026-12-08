@@ -1,6 +1,6 @@
 # Multi-Agent Operating Model
 
-Authority: root AGENTS.md. This document is the single source of truth for how the Manager scales and names specialist agents, and for the project's external-tool priority order. It does not restate or relax the independence, handoff, review, branching, or completion rules already defined in AGENT-ROLES.md, TASK-HANDOFF-PROTOCOL.md, REVIEW-WORKFLOW.md, BRANCHING-AND-REVIEW.md, and DEFINITION-OF-DONE.md — those remain binding and are linked below rather than duplicated.
+Authority: root AGENTS.md. This document is the single source of truth for how the Manager scales and names specialist agents, and for the project's execution platform (Claude only). It does not restate or relax the independence, handoff, review, branching, or completion rules already defined in AGENT-ROLES.md, TASK-HANDOFF-PROTOCOL.md, REVIEW-WORKFLOW.md, BRANCHING-AND-REVIEW.md, and DEFINITION-OF-DONE.md — those remain binding and are linked below rather than duplicated.
 
 ## Operating principle
 
@@ -121,17 +121,11 @@ This aligns with, and does not relax, AGENTS.md guardrails 2, 6, 7, and 13.
 
 At the completion of a multi-agent task, the Manager gives the owner one consolidated Agent Execution Report covering: (1) Manager task summary, (2) agents used, (3) role of each agent, (4) work completed by each, (5) tests performed, (6) independent reviews performed, (7) conflicts/disagreements and how resolved, (8) files changed, (9) Git status, (10) remaining risks/issues, (11) final consolidated result, (12) recommended next step. This is the multi-agent-specific shape of the handoff fields already required by TASK-HANDOFF-PROTOCOL.md — it does not replace that protocol's per-agent handoff requirements, which still apply to each specialist's individual report to the Manager.
 
-## External tool priority (currently paused)
+## Execution platform: Claude only
 
-Standing order, for when Codex and/or Google Antigravity are available again:
+Owner decision, 2026-12-08 (docs/decisions/2026-12-08-claude-only-development.md): Claude is the only AI platform used on this project. Codex, Google Antigravity, ChatGPT and other AI tools have no role; the pause of 2026-09-25 is now permanent and the earlier three-tool priority order is withdrawn. Every role in the table above, including the reviewer role, is filled by a Claude subagent.
 
-1. **Claude Code** — primary manager-led implementation and multi-agent coordination platform.
-2. **Codex** — independent review, architecture input, debugging, and backup implementation.
-3. **Google Antigravity** — fallback implementation, review, or additional capacity.
-
-**Owner instruction, 2026-09-25: Codex and Google Antigravity are paused** (Codex ran out of usage capacity). Until the owner explicitly reactivates them, tool priority is Claude Code only — every role in the table above, including the reviewer role, is filled by a Claude Code subagent.
-
-This does not relax the independence rule in AGENT-ROLES.md and REVIEW-WORKFLOW.md: the reviewer must still be a genuinely separate agent from every implementer of the reviewed work — in practice, a fresh Claude Code QA/Testing (or Security & Code Review) subagent with no prior context of the implementation, that actually runs the checks rather than trusting the implementer's report. The Manager records in every completion report that review was performed in-house (no external tool available) so the owner can see the limitation. When Codex or Antigravity become available again, this section reverts to the numbered priority order above without any other change to this document.
+This does not relax the independence rule in AGENT-ROLES.md and REVIEW-WORKFLOW.md: the reviewer must still be a genuinely separate agent from every implementer of the reviewed work — in practice, a fresh Claude QA/Testing (or Security & Code Review) subagent with no prior context of the implementation, that actually runs the checks rather than trusting the implementer's report. The Manager records in every completion report that review was performed by a same-provider subagent so the owner can see the limitation.
 
 ## Token efficiency
 

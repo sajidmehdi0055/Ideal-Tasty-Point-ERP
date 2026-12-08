@@ -1,5 +1,25 @@
 # Inventory Implementation Plan — Approval-Gated Slices
 
+## Status update — 2026-12-08
+
+This plan was written before any code existed; the header and table below are kept as history. Application coding has since been authorized slice by slice. The slices actually built use different numbers from the proposed table:
+
+| Built slice (on main) | Content | Closest row in the proposed table below |
+|---|---|---|
+| S-01 | Item Master | proposed S-01 |
+| S-02 | UOM, Brand, Pack Variant (ADR-0007) | proposed S-02 |
+| S-03 | Supplier Master, Purchase Record, Rate Comparison | none |
+| S-04 | Stock Locations, Opening Stock, balances (ADR-0008) | proposed S-03 |
+| S-05 | direct Goods Receiving (ADR-0009) | receipt part of proposed S-04 |
+| S-06 | Purchase Order with optional receipt link (ADR-0010) | none |
+| S-07 | two-step Stock Transfer between locations (ADR-0011) | transfer part of proposed S-04 |
+
+No slice has been built yet for: kitchen issue / requisition (rest of proposed S-04), expiry and lots (proposed S-05), physical counts and variance (proposed S-06), archive and controlled duplicate merge (proposed S-07), reorder thresholds (proposed S-08).
+
+Everywhere else in this repository "S-0x" means the built slice in the left column.
+
+## Original plan (2026-09-17)
+
 Date: 2026-09-17. Status: documentation proposal; application coding NOT authorized. Branch: docs/inventory-implementation-readiness. Scope: Inventory & Store readiness only. Source authority: inventory-module.md v0.2, ADR-0001 and explicit owner instructions; criteria in inventory-acceptance-criteria.md; B decisions in inventory-open-decisions.md. Proposed boundary/model require approval and do not choose a stack.
 
 ## Entry and release gates

@@ -2,6 +2,10 @@
 
 Date: 2026-09-17 (updated). Status: decision register, not answers. Sources: inventory-module.md v0.2, ADR-0001/0002/0003, readiness request. BLOCKING means before coding the affected slice, not that every future decision blocks Item Master. B-01 and B-02 are now CLOSED (ADR-0002, ADR-0003). Approved technical architecture remains a universal implementation gate. No coding currently authorized.
 
+## Update 2026-12-08 (status wording)
+
+- The header sentence "No coding currently authorized" is historical. Coding is authorized slice by slice and S-01 to S-07 are built (README.md). Each open decision below still blocks only its own capability.
+
 ## Update 2026-09-27 (ADR-0011, owner decisions for S-07 Stock Transfer)
 
 - B-04: **partially closed** for location-to-location transfers — two-step (send takes stock out of the source, in transit until the destination receives); the receiver enters the actual quantity and a shortage is a variance with a mandatory reason (not returned anywhere); quantities in Base UOM; cancel with reason only before receipt (full quantity back to source), after receipt final. Still OPEN: kitchen demand/requisition (INV-24), production consumption, partial receipt over several days, excess on arrival (use an adjustment), who carries/confirms by role.

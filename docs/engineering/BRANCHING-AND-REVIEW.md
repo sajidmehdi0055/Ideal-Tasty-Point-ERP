@@ -10,7 +10,7 @@
 6. Fix findings and have changed parts re-reviewed. Any blocking finding or missing required check prevents completion/merge readiness.
 7. Report files, test results, DB changes, risks, open items, and Git status to the Manager. Commit and merge only when authorized; no force push or destructive history rewrite without explicit authorization.
 
-## Unborn repository bootstrap
+## Unborn repository bootstrap (historical — the baseline commit exists since 2026-09-16)
 
 Until the first authorized baseline commit, the repository has no commits; its foundation files may be untracked or explicitly staged for review. This user-requested guardrail documentation setup may be prepared in the existing checkout without an implicit initial commit, staging, branch switch, or worktree creation. This is a documentation bootstrap exception only, not permission for feature development on master/main.
 

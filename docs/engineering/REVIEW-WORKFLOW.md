@@ -11,7 +11,7 @@
 
 Final reviewer must be a different actual agent/person from all implementers of the reviewed work. A new role label, second self-review, or Manager sign-off cannot substitute. An implementing Manager needs independent review too. Reviewers return findings instead of silently fixing; if they implement a fix, another independent reviewer must review it and the affected final work. QA and independent code/security review are complementary gates.
 
-While Codex and Google Antigravity are paused (owner instruction, 2026-09-25; see MULTI-AGENT-OPERATING-MODEL.md), the independent reviewer is a fresh Claude Code QA/Testing or Security & Code Review subagent with no prior involvement in the implementation, actually executing the checks — not the implementing subagent under a different label. Completion reports note that review was in-house pending Codex/Antigravity's return.
+The project is Claude only (owner decision, 2026-12-08; see MULTI-AGENT-OPERATING-MODEL.md): the independent reviewer is a fresh Claude QA/Testing or Security & Code Review subagent with no prior involvement in the implementation, actually executing the checks — not the implementing subagent under a different label. Completion reports note that the review was done by a same-provider subagent.
 
 ## Review evidence
 
