@@ -285,6 +285,9 @@ describe('Identity 1A: users, login, sessions (real PostgreSQL)', () => {
     const latest = (await admin.query('SELECT refresh_token_hash FROM user_session WHERE id = $1', [sessionId[0].session_id])).rows[0];
     expect(latest.refresh_token_hash).toMatch(/^[0-9a-f]{64}$/);
     expect((await admin.query('SELECT revoked_at FROM user_session WHERE id = $1', [sessionId[0].session_id])).rows[0].revoked_at).toBeNull();
+    const grace = (await admin.query(`SELECT * FROM identity_audit WHERE event_type = 'REFRESH_GRACE_USED' AND details->>'session_id' = $1`, [sessionId[0].session_id])).rows;
+    expect(grace).toHaveLength(1);
+    expect(grace[0]).toMatchObject({ actor_user_id: ownerId, actor_role: 'OWNER', target_user_id: ownerId });
     // Whichever cookie the browser kept still works.
     const kept = await refreshWith(tabB.refresh);
     const keptOther = kept.response.statusCode === 200 ? kept : await refreshWith(tabA.refresh);
@@ -311,6 +314,23 @@ describe('Identity 1A: users, login, sessions (real PostgreSQL)', () => {
       expect(audit[0]).toMatchObject({ actor_user_id: null, actor_role: null, actor_branch_id: null, target_user_id: ownerId });
       expect((await admin.query('SELECT count(*)::int AS n FROM user_session_refresh_history WHERE session_id = $1', [sessionId])).rows[0].n).toBe(depth);
     }
+  });
+
+  it('the pre-change refresh token gets no grace: reusing it right after change-password revokes the session', async () => {
+    await createUser('nograce.manager', 'MANAGER');
+    const first = await login('nograce.manager', TEMP_PASSWORD);
+    const changed = await app.inject({ method: 'POST', url: '/api/auth/change-password', headers: bearer(first.token), payload: { current_password: TEMP_PASSWORD, new_password: NEW_PASSWORD } });
+    expect(changed.statusCode).toBe(200);
+    const sessionId = (await admin.query('SELECT session_id, grace_allowed FROM user_session_refresh_history h JOIN user_session s ON s.id = h.session_id JOIN app_user u ON u.id = s.user_id WHERE u.username = $1', ['nograce.manager'])).rows;
+    expect(sessionId).toEqual([{ session_id: expect.any(String), grace_allowed: false }]);
+    const reuse = await refreshWith(first.refresh);
+    expect(reuse.response.statusCode).toBe(401);
+    expect(reuse.response.json().error).toBe('SESSION_EXPIRED');
+    expect((await admin.query('SELECT revoked_reason FROM user_session WHERE id = $1', [sessionId[0].session_id])).rows[0].revoked_reason).toBe('REFRESH_REUSE');
+    const audit = (await admin.query(`SELECT details FROM identity_audit WHERE event_type = 'REFRESH_REUSE_DETECTED' AND details->>'session_id' = $1`, [sessionId[0].session_id])).rows;
+    expect(audit).toHaveLength(1);
+    expect(audit[0].details).toMatchObject({ grace_allowed: false, session_revoked: true });
+    expect((await app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(changed.json().access_token) })).statusCode).toBe(401);
   });
 
   it('change-password with a wrong current password counts toward the same lockout and revokes sessions on lock', async () => {
