@@ -455,6 +455,28 @@ describe('POST /api/auth/change-password', () => {
     expect((await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(changed.json().access_token) })).statusCode).toBe(401);
   });
 
+  it('gives no grace to a token rotated shortly before a password change', async () => {
+    const ctx = setup();
+    const { token, refresh: c0 } = await mustChangeUser(ctx);
+    const c1 = await ctx.app.inject({ method: 'POST', url: '/api/auth/refresh', headers: cookie(c0) });
+    expect(c1.statusCode).toBe(200);
+    ctx.clock.now = new Date(ctx.clock.now.getTime() + 5000);
+    const changed = await ctx.app.inject({
+      method: 'POST', url: '/api/auth/change-password', headers: bearer(token),
+      payload: { current_password: PASSWORD, new_password: 'brand-new-pass' },
+    });
+    expect(changed.statusCode).toBe(200);
+    ctx.clock.now = new Date(ctx.clock.now.getTime() + 5000);
+    const reuse = await ctx.app.inject({ method: 'POST', url: '/api/auth/refresh', headers: cookie(c0) });
+    expect(reuse.statusCode).toBe(401);
+    expect(reuse.json().error).toBe('SESSION_EXPIRED');
+    expect([...ctx.repository.sessions.values()].filter(s => s.revoked_reason === 'REFRESH_REUSE')).toHaveLength(1);
+    expect(ctx.repository.audit.filter(e => e.event_type === 'REFRESH_REUSE_DETECTED')).toEqual([
+      expect.objectContaining({ details: expect.objectContaining({ grace_allowed: false, token_age_seconds: 10 }) }),
+    ]);
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(changed.json().access_token) })).statusCode).toBe(401);
+  });
+
   it('answers 423 while locked without checking the password or extending the lock', async () => {
     const ctx = setup();
     const { user, token } = await mustChangeUser(ctx);

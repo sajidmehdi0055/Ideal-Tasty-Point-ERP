@@ -196,22 +196,27 @@ export class AuthService {
       const found = await tx.lockSessionByRefreshHash(presentedHash);
       if (!found) return null;
       const { session } = found;
+      const user = await tx.findUserById(session.user_id);
       let graceUsedSeconds: number | null = null;
       if (found.matched === 'HISTORY') {
         const age = now.getTime() - found.rotatedAt.getTime();
         graceUsedSeconds = Math.floor(age / 1000);
-        if (!found.graceAllowed || age >= this.config.refreshGraceSeconds * 1000) {
+        // No grace for a token replaced by a security rotation, or replaced
+        // before the latest password change (it belongs to the old password).
+        const changedAt = user?.password_changed_at ?? null;
+        const predatesPasswordChange = changedAt !== null && found.rotatedAt.getTime() <= changedAt.getTime();
+        const graceAllowed = found.graceAllowed && !predatesPasswordChange;
+        if (!graceAllowed || age >= this.config.refreshGraceSeconds * 1000) {
           // An old token came back: assume it was stolen and end the whole session.
           const revoked = await tx.revokeSession(session.id, 'REFRESH_REUSE', now);
           await tx.appendAudit({
             event_type: 'REFRESH_REUSE_DETECTED', actor: null, target_user_id: session.user_id,
-            ip: meta.ip, details: { session_id: session.id, session_revoked: revoked, token_age_seconds: Math.floor(age / 1000), grace_allowed: found.graceAllowed },
+            ip: meta.ip, details: { session_id: session.id, session_revoked: revoked, token_age_seconds: graceUsedSeconds, grace_allowed: graceAllowed },
           });
           return null;
         }
       }
       if (session.revoked_at || now >= session.idle_expires_at || now >= session.absolute_expires_at) return null;
-      const user = await tx.findUserById(session.user_id);
       if (!user || !user.active) return null;
       await tx.rotateRefreshToken(session.id, hashRefreshToken(refreshToken), now, this.idleExpiry(now, session.absolute_expires_at), true);
       if (graceUsedSeconds !== null) {
