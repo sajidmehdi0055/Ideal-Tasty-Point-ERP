@@ -1,4 +1,6 @@
-# Current Handoff — GOV-TEAM-001 (agent team, roadmap, owner-question log, Master merge authority)
+# Current Handoff — GOV-TEAM-001 (agent team, roadmap, owner-question log, Master merge authority) — fast-forwarded to main 0df1c57, NOT pushed
+
+Merge: 2026-12-09, main b33ee1a → 0df1c57 by fast-forward (tree identical to the reviewed commit). Basis: the owner's explicit answer "create the files and commit to main" — this change touches governance files, so the standing merge authority alone would not cover it. Branch `docs/team-and-roadmap` kept.
 
 Date: 2026-12-09. Branch: `docs/team-and-roadmap` (from main b33ee1a). Track: documentation and agent configuration only.
 Authority: owner instructions and answers in the Claude chat, 2026-12-09 — [decision record](../decisions/2026-12-09-team-roadmap-merge-authority.md): Store first; the Master merges after QA and review pass; create the team and plan files and commit them to main.
@@ -16,7 +18,7 @@ Documentation and governance reviewer (subagent, no part in writing the change; 
 - MAJOR: per-slice owner authorization was dropped silently → now recorded as an explicit interpretation of the owner's "start developing" instruction, reported to the owner; ARCHITECTURE.md aligned.
 - MINOR: approval overstated (roadmap details are proposals); Slice 2A needs Q-004; missing Q-025 / Q-026; empty review pointer; where the post-merge record is committed; owner approval for `npm run migrate` on `erp_local`; frontend agent's Figma pointer.
 - NOTEs: Q-016 now flags the ADR-0008 vs code mismatch on UOM / Brand deactivation; previous record's sub-headings demoted; archive header; GitHub account name removed from Q-001; D-10 added to Slice 3A.
-Focused re-review of 458b542: **PASS**, no BLOCKER / MAJOR; 3 MINOR left (Review re-check wording in AGENTS.md, owner approval for `erp_local` in this record, which parts of Slice 1A wait for answers) — fixed in the next commit and re-checked (see below). Reviewer note: this change touches governance files, so the standing merge authority does not cover it; its merge rests on the owner's explicit answer 4 ("create the files and commit to main").
+Focused re-review of 458b542: **PASS**, no BLOCKER / MAJOR; 3 MINOR left (Review re-check wording in AGENTS.md, owner approval for `erp_local` in this record, which parts of Slice 1A wait for answers) — fixed in 0df1c57. Final check of 0df1c57 (same reviewer): **PASS**; its last MINOR (this line was written before that check) is closed by this post-merge record, and its NOTE is accepted: this branch still edited the handoff files itself, because the rule forbidding that was introduced by this same change. Reviewer note: this change touches governance files, so the standing merge authority does not cover it; its merge rests on the owner's explicit answer 4 ("create the files and commit to main").
 
 ## Next recommended action
 
