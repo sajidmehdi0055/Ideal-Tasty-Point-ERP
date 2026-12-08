@@ -40,10 +40,10 @@ Field rules: `username` 3–50 characters, letters, digits, `.`, `_`, `-`, compa
 | Method and path | Body | Success | Errors |
 |---|---|---|---|
 | `POST /api/auth/login` | `{ username, password }` | 200 `LoginResult`, sets refresh cookie | 401 `INVALID_CREDENTIALS` (unknown user, wrong password or inactive user — same answer), 423 `ACCOUNT_LOCKED` `{ locked_until }` |
-| `POST /api/auth/refresh` | none (refresh cookie) | 200 `LoginResult`, sets a new refresh cookie | 401 `SESSION_EXPIRED` (missing, expired, revoked or reused cookie; the cookie is cleared) |
+| `POST /api/auth/refresh` | none (refresh cookie) | 200 `LoginResult`, sets a new refresh cookie | 401 `SESSION_EXPIRED` (missing, expired, revoked or reused cookie; the cookie is cleared). A cookie already rotated within the last `AUTH_REFRESH_GRACE_SECONDS` (default 30) is accepted once more (parallel tabs); an older rotated cookie revokes the whole session |
 | `POST /api/auth/logout` | none (refresh cookie; access token optional) | 204, cookie cleared | never fails |
 | `GET /api/auth/me` | access token | 200 `CurrentUser` | 401 `UNAUTHENTICATED` |
-| `POST /api/auth/change-password` | access token; `{ current_password, new_password }` | 200 `LoginResult` (fresh tokens; every other session of this user is revoked); `must_change_password` becomes false | 400 `VALIDATION_ERROR`, 400 `PASSWORD_TOO_SHORT`, 400 `PASSWORD_UNCHANGED` (new = current), 401 `INVALID_CREDENTIALS` (wrong current password) |
+| `POST /api/auth/change-password` | access token; `{ current_password, new_password }` | 200 `LoginResult` (fresh tokens; every other session of this user is revoked); `must_change_password` becomes false | 400 `VALIDATION_ERROR`, 400 `PASSWORD_TOO_SHORT`, 400 `PASSWORD_UNCHANGED` (new = current), 401 `INVALID_CREDENTIALS` (wrong current password; counts toward lockout like a failed login), 423 `ACCOUNT_LOCKED` `{ locked_until }` (lockout reached: all the user's sessions are revoked, the client signs out) |
 
 `/api/auth/me`, `/api/auth/change-password` and `/api/auth/logout` work while `must_change_password` is true. Every other API answers **403 `PASSWORD_CHANGE_REQUIRED`** until it is changed. A missing, invalid or expired access token on any protected API answers **401 `UNAUTHENTICATED`** (unchanged code).
 
@@ -56,7 +56,7 @@ Refresh cookie: name `itp_refresh`, `HttpOnly; SameSite=Strict; Path=/api/auth`,
 | `GET /api/users` | — | 200 `UserSummary[]` sorted by display_name | — |
 | `POST /api/users` | `{ username, display_name, role, branch_id?, temporary_password }` (`branch_id` defaults to the Owner's branch) | 201 `UserSummary` (`must_change_password: true`) | 400 `VALIDATION_ERROR` / `PASSWORD_TOO_SHORT`, 409 `USERNAME_TAKEN` |
 | `PATCH /api/users/:id` | any of `{ display_name, role, active }` | 200 `UserSummary`; `active: false` revokes all the user's sessions at once | 404 `USER_NOT_FOUND`, 409 `LAST_OWNER` (would leave no active Owner), 409 `CANNOT_CHANGE_SELF` (an Owner changing their own role or active flag) |
-| `POST /api/users/:id/reset-password` | `{ temporary_password }` | 200 `UserSummary`: password replaced, `must_change_password: true`, lock cleared, failed count 0, all sessions revoked | 404, 400 `PASSWORD_TOO_SHORT` |
+| `POST /api/users/:id/reset-password` | `{ temporary_password }` | 200 `UserSummary`: password replaced, `must_change_password: true`, lock cleared, failed count 0, all sessions revoked | 404, 400 `PASSWORD_TOO_SHORT`, 409 `CANNOT_RESET_SELF` (use change-password for your own account) |
 | `POST /api/users/:id/revoke-sessions` | — | 204, all sessions of that user revoked | 404 |
 
 Users are never deleted (history). There is no endpoint that returns a password or its hash.
