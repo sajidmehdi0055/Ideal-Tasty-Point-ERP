@@ -1,6 +1,6 @@
 import { Fragment, useLayoutEffect, useRef, type Ref } from 'react';
 import { NavLink } from 'react-router-dom';
-import { NAV_SECTIONS } from './nav-items';
+import type { NavSection } from './nav-items';
 import { Tooltip } from '../../design-system/components/Tooltip';
 import {
   ChevronDownIcon,
@@ -24,9 +24,11 @@ const focusRing =
   'focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sidebar-text-active';
 
 /** Flat index of each section's first item, so links can be addressed across groups. */
-const SECTION_OFFSETS = NAV_SECTIONS.map((_, sectionIndex) =>
-  NAV_SECTIONS.slice(0, sectionIndex).reduce((count, section) => count + section.items.length, 0),
-);
+function sectionOffsets(sections: readonly NavSection[]): number[] {
+  return sections.map((_, sectionIndex) =>
+    sections.slice(0, sectionIndex).reduce((count, section) => count + section.items.length, 0),
+  );
+}
 
 function groupId(prefix: string, label: string) {
   return `${prefix}-group-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
@@ -49,6 +51,8 @@ export type SidebarPanelVariant = 'pinned' | 'peek' | 'drawer';
 
 interface SidebarPanelProps {
   variant: SidebarPanelVariant;
+  /** The sections this user may see (see navSectionsFor). */
+  sections: readonly NavSection[];
   navLabel: string;
   collapsedGroups: ReadonlySet<string>;
   onToggleGroup: (group: string) => void;
@@ -66,6 +70,7 @@ interface SidebarPanelProps {
 
 export function SidebarPanel({
   variant,
+  sections,
   navLabel,
   collapsedGroups,
   onToggleGroup,
@@ -79,6 +84,7 @@ export function SidebarPanel({
   const rootRef = useRef<HTMLDivElement>(null);
   const linkRefs = useRef<(HTMLAnchorElement | null)[]>([]);
   const autoFocusIndexRef = useRef(autoFocusIndex);
+  const offsets = sectionOffsets(sections);
 
   // Layout effect (not a plain effect): when the peek opens from keyboard
   // focus on the rail, the rail becomes inert in the same commit, so focus
@@ -117,7 +123,7 @@ export function SidebarPanel({
       </div>
 
       <nav aria-label={navLabel} className="flex flex-1 flex-col overflow-y-auto px-3 pb-3 pt-1">
-        {NAV_SECTIONS.map((section, sectionIndex) => {
+        {sections.map((section, sectionIndex) => {
           const open = !collapsedGroups.has(section.label);
           const listId = groupId(`sidebar-${variant}`, section.label);
           return (
@@ -136,7 +142,7 @@ export function SidebarPanel({
               </button>
               <ul id={listId} hidden={!open} className="flex flex-col gap-0.5">
                 {section.items.map((item, itemIndex) => {
-                  const index = (SECTION_OFFSETS[sectionIndex] ?? 0) + itemIndex;
+                  const index = (offsets[sectionIndex] ?? 0) + itemIndex;
                   const Icon = item.icon;
                   return (
                     <li key={item.to}>
@@ -196,6 +202,7 @@ export function SidebarPanel({
 }
 
 interface SidebarRailProps {
+  sections: readonly NavSection[];
   /** Rail's bottom button: pins the sidebar (mouse) or opens it (touch). */
   onExpand: () => void;
   expandLabel: string;
@@ -204,7 +211,8 @@ interface SidebarRailProps {
   onLinkFocus?: ((index: number) => void) | undefined;
 }
 
-export function SidebarRail({ onExpand, expandLabel, expandRef, onLinkFocus }: SidebarRailProps) {
+export function SidebarRail({ sections, onExpand, expandLabel, expandRef, onLinkFocus }: SidebarRailProps) {
+  const offsets = sectionOffsets(sections);
   return (
     <div className="flex h-full w-16 flex-col items-center border-r border-sidebar-border bg-sidebar py-3">
       <span aria-hidden="true" className="mt-1 h-8 w-8 shrink-0 rounded-control bg-sidebar-border" />
@@ -215,11 +223,11 @@ export function SidebarRail({ onExpand, expandLabel, expandRef, onLinkFocus }: S
         aria-label="Primary"
         className="mt-3 flex w-full flex-1 flex-col items-center gap-1 border-t border-sidebar-border pt-3"
       >
-        {NAV_SECTIONS.map((section, sectionIndex) => (
+        {sections.map((section, sectionIndex) => (
           <Fragment key={section.label}>
             {sectionIndex > 0 ? <span aria-hidden="true" className="my-1.5 h-px w-6 shrink-0 bg-sidebar-border" /> : null}
             {section.items.map((item, itemIndex) => {
-              const index = (SECTION_OFFSETS[sectionIndex] ?? 0) + itemIndex;
+              const index = (offsets[sectionIndex] ?? 0) + itemIndex;
               const Icon = item.icon;
               return (
                 <NavLink

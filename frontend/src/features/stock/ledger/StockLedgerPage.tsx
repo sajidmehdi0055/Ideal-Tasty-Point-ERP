@@ -10,7 +10,8 @@ import {
   type SummaryTile,
 } from '../../../design-system/components';
 import { formatQuantity, formatSignedQuantity, unitLabel } from '../../../lib/format';
-import { useDevSession } from '../../../lib/session';
+import { useCurrentUser } from '../../../lib/auth';
+import { canEditInventory } from '../../../lib/auth-types';
 import { useMediaQuery } from '../../../lib/use-media-query';
 import { listBalances, listLocations, listTransfers } from '../api';
 import { describeStockError } from '../format';
@@ -58,8 +59,8 @@ interface StockLedgerPageProps {
 
 /** Stock Ledger screen (UI-STOCK-001 G1–G7, Direction A refresh UI-REFRESH-001). Owner / Manager only (G-5). */
 export function StockLedgerPage({ now }: StockLedgerPageProps = {}) {
-  const { canEditItems } = useDevSession();
-  if (!canEditItems) {
+  const { role } = useCurrentUser();
+  if (!canEditInventory(role)) {
     return <NoAccessState title="You don't have access to the Stock Ledger" who="Owner and Manager" />;
   }
   return <StockLedgerContent now={now} />;

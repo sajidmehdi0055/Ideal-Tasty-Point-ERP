@@ -15,16 +15,17 @@ import {
   LOWER_FREEZER_B,
   MAIN,
   renderWithSession,
-  setRole,
 } from './fixtures';
+import type { Role } from '../../../lib/auth-types';
 
 vi.mock('../api');
 
-function renderPage() {
+function renderPage(role: Role = 'OWNER') {
   return renderWithSession(
     <ToastProvider>
       <StockLocationsPage />
     </ToastProvider>,
+    role,
   );
 }
 
@@ -69,8 +70,7 @@ describe('StockLocationsPage (UI-STOCK-002, desktop)', () => {
   });
 
   it('hides Activate/Deactivate for a Manager (not shown disabled) and explains it once (L7)', async () => {
-    setRole('MANAGER');
-    renderPage();
+    renderPage('MANAGER');
     await screen.findByRole('table');
     expect(screen.getByText('Only the Owner can activate or deactivate locations')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^deactivate/i })).not.toBeInTheDocument();
@@ -80,8 +80,7 @@ describe('StockLocationsPage (UI-STOCK-002, desktop)', () => {
   });
 
   it('shows the access-denied state for roles other than Owner/Manager, without calling the API', () => {
-    setRole('STORE_KEEPER');
-    renderPage();
+    renderPage('STORE_KEEPER');
     expect(screen.getByText("You don't have access to Stock Locations")).toBeInTheDocument();
     expect(stockApi.listLocations).not.toHaveBeenCalled();
   });
@@ -345,8 +344,7 @@ describe('StockLocationsPage (UI-STOCK-002, mobile L8)', () => {
   });
 
   it('gives a Manager only Rename in the menu', async () => {
-    setRole('MANAGER');
-    renderPage();
+    renderPage('MANAGER');
     await userEvent.click(await screen.findByRole('button', { name: 'Actions for Main Store' }));
     expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Rename']);
   });
@@ -384,8 +382,7 @@ describe('Stock Locations — Figma wording (UI-REFRESH-001-FIGMA-ALIGN, 132:147
     ).toBeInTheDocument();
     unmount();
 
-    setRole('MANAGER');
-    renderPage();
+    renderPage('MANAGER');
     await screen.findByRole('table');
     expect(screen.getByText('“Items in stock” = items with a balance above zero')).toBeInTheDocument();
   });

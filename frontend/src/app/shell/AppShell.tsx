@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react';
 import { SidebarPanel, SidebarRail } from './Sidebar';
 import { Header } from './Header';
 import { useCollapsedGroups, useSidebarPinned } from './sidebar-prefs';
 import { useMediaQuery } from '../../lib/use-media-query';
+import { useCurrentUser } from '../../lib/auth';
+import { navSectionsFor } from './nav-items';
 
 /** Hover must rest this long on the rail before the peek opens (avoids accidental opens). */
 export const PEEK_OPEN_DELAY_MS = 150;
@@ -23,6 +25,8 @@ export const PEEK_CLOSE_DELAY_MS = 300;
  *        overlay with a scrim; tapping the scrim, a link or Esc closes it.
  */
 export function AppShell({ children }: { children: ReactNode }) {
+  const { role } = useCurrentUser();
+  const sections = useMemo(() => navSectionsFor(role), [role]);
   const isWide = useMediaQuery('(min-width: 768px)');
   const canHover = useMediaQuery('(hover: hover) and (pointer: fine)');
   const [pinned, setPinned] = useSidebarPinned();
@@ -195,6 +199,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <aside className="sticky top-0 h-screen shrink-0">
           <SidebarPanel
             variant="pinned"
+            sections={sections}
             navLabel="Primary"
             collapsedGroups={collapsedGroups}
             onToggleGroup={toggleGroup}
@@ -218,6 +223,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         >
           <div className="h-full" inert={showPeek}>
             <SidebarRail
+              sections={sections}
               onExpand={handleRailExpand}
               expandLabel={canHover ? 'Pin sidebar' : 'Expand navigation'}
               expandRef={railExpandRef}
@@ -235,6 +241,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               <SidebarPanel
                 variant="peek"
+                sections={sections}
                 navLabel="Primary (expanded)"
                 collapsedGroups={collapsedGroups}
                 onToggleGroup={toggleGroup}
@@ -259,6 +266,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         >
           <SidebarPanel
             variant="drawer"
+            sections={sections}
             navLabel="Primary"
             collapsedGroups={collapsedGroups}
             onToggleGroup={toggleGroup}

@@ -1,0 +1,450 @@
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { Button, Input, Modal, Select, type SelectOption } from '../../design-system/components';
+import { CircleAlertIcon } from '../../design-system/icons';
+import { ApiError } from '../../lib/api-client';
+import { PASSWORD_MIN_LENGTH, ROLE_LABELS, ROLES, type Role } from '../../lib/auth-types';
+import { describeUsersError, PASSWORD_TOO_SHORT_MESSAGE, validateTemporaryPassword } from './messages';
+import {
+  DISPLAY_NAME_MAX_LENGTH,
+  USERNAME_MAX_LENGTH,
+  USERNAME_MIN_LENGTH,
+  USERNAME_PATTERN,
+  type CreateUserInput,
+  type UpdateUserInput,
+  type UserSummary,
+} from './types';
+
+const ROLE_OPTIONS: SelectOption[] = ROLES.map(role => ({ value: role, label: ROLE_LABELS[role] }));
+
+function isRole(value: string): value is Role {
+  return (ROLES as readonly string[]).includes(value);
+}
+
+function DialogFormError({ children }: { children: ReactNode }) {
+  return (
+    <p
+      role="alert"
+      className="flex items-center gap-2 rounded-control border border-danger-50 bg-danger-50 px-3 py-2 text-sm font-medium text-danger-700"
+    >
+      <CircleAlertIcon className="h-4 w-4 shrink-0" />
+      {children}
+    </p>
+  );
+}
+
+/** The Owner types the temporary password (ADR-0014 Q-012); never prefilled. "Show" helps avoid typos. */
+function TemporaryPasswordField({
+  value,
+  onChange,
+  error,
+  disabled,
+  hint,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  error: string | undefined;
+  disabled: boolean;
+  hint: string;
+}) {
+  const showId = useId();
+  const [show, setShow] = useState(false);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Input
+        label="Temporary password"
+        type={show ? 'text' : 'password'}
+        value={value}
+        onChange={event => onChange(event.target.value)}
+        error={error}
+        hint={hint}
+        autoComplete="new-password"
+        spellCheck={false}
+        disabled={disabled}
+      />
+      <div className="flex items-center gap-2">
+        <input
+          id={showId}
+          type="checkbox"
+          checked={show}
+          onChange={event => setShow(event.target.checked)}
+          className="h-4 w-4 cursor-pointer rounded accent-action"
+        />
+        <label htmlFor={showId} className="cursor-pointer text-xs font-medium text-ink-secondary">
+          Show password
+        </label>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Add user / Edit user
+// ---------------------------------------------------------------------------
+
+interface UserFieldErrors {
+  username?: string;
+  display_name?: string;
+  role?: string;
+  active?: string;
+  temporary_password?: string;
+}
+
+const FIELD_NAMES = ['username', 'display_name', 'role', 'active', 'temporary_password'] as const;
+
+function mapUserFormError(error: unknown): { fields: UserFieldErrors; form?: string } {
+  if (error instanceof ApiError) {
+    switch (error.code) {
+      case 'USERNAME_TAKEN':
+        return { fields: { username: 'This username is already taken. Choose another one.' } };
+      case 'PASSWORD_TOO_SHORT':
+        return { fields: { temporary_password: PASSWORD_TOO_SHORT_MESSAGE } };
+      case 'LAST_OWNER':
+        return {
+          fields: {},
+          form: 'This change would leave no active Owner. Make another user an active Owner first.',
+        };
+      case 'CANNOT_CHANGE_SELF':
+        return {
+          fields: {},
+          form: "You can't change your own role or make yourself inactive. Another Owner has to do it.",
+        };
+      case 'VALIDATION_ERROR': {
+        const fields: UserFieldErrors = {};
+        for (const issue of error.issues ?? []) {
+          const field = issue.path[0];
+          const known = FIELD_NAMES.find(name => name === field);
+          if (known) fields[known] = issue.message;
+        }
+        if (Object.keys(fields).length > 0) return { fields };
+        return { fields: {}, form: error.message };
+      }
+    }
+  }
+  return { fields: {}, form: describeUsersError(error) };
+}
+
+interface UserFormDialogProps {
+  mode: 'create' | 'edit';
+  /** The user being edited (edit mode). */
+  user?: UserSummary | undefined;
+  /** The signed-in Owner is editing their own account: role and active cannot change (CANNOT_CHANGE_SELF). */
+  isSelf?: boolean;
+  onCreate: (input: CreateUserInput) => Promise<void>;
+  onUpdate: (patch: UpdateUserInput) => Promise<void>;
+  onClose: () => void;
+}
+
+export function UserFormDialog({ mode, user, isSelf = false, onCreate, onUpdate, onClose }: UserFormDialogProps) {
+  const activeId = useId();
+  const [username, setUsername] = useState(user?.username ?? '');
+  const [displayName, setDisplayName] = useState(user?.display_name ?? '');
+  const [role, setRole] = useState<Role | ''>(user?.role ?? '');
+  const [active, setActive] = useState(user?.active ?? true);
+  const [password, setPassword] = useState('');
+  const [errors, setErrors] = useState<UserFieldErrors>({});
+  const [formError, setFormError] = useState<string>();
+  const [submitting, setSubmitting] = useState(false);
+
+  function validate(): UserFieldErrors {
+    const next: UserFieldErrors = {};
+    if (mode === 'create') {
+      const name = username.trim();
+      if (!name) next.username = 'Enter a username.';
+      else if (name.length < USERNAME_MIN_LENGTH || name.length > USERNAME_MAX_LENGTH) {
+        next.username = `Use ${USERNAME_MIN_LENGTH} to ${USERNAME_MAX_LENGTH} characters.`;
+      } else if (!USERNAME_PATTERN.test(name)) {
+        next.username = 'Use only letters, digits, dot (.), underscore (_) or hyphen (-).';
+      }
+      const passwordError = validateTemporaryPassword(password);
+      if (passwordError) next.temporary_password = passwordError;
+    }
+    const display = displayName.trim();
+    if (!display) next.display_name = 'Enter the name.';
+    else if (display.length > DISPLAY_NAME_MAX_LENGTH) next.display_name = `Use at most ${DISPLAY_NAME_MAX_LENGTH} characters.`;
+    if (!role) next.role = 'Choose a role.';
+    return next;
+  }
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (submitting) return;
+    const clientErrors = validate();
+    setErrors(clientErrors);
+    setFormError(undefined);
+    if (Object.keys(clientErrors).length > 0 || !role) return;
+
+    let patch: UpdateUserInput = {};
+    if (mode === 'edit' && user) {
+      const display = displayName.trim();
+      if (display !== user.display_name) patch = { ...patch, display_name: display };
+      if (!isSelf && role !== user.role) patch = { ...patch, role };
+      if (!isSelf && active !== user.active) patch = { ...patch, active };
+      if (Object.keys(patch).length === 0) {
+        onClose();
+        return;
+      }
+    }
+
+    setSubmitting(true);
+    try {
+      if (mode === 'create') {
+        await onCreate({
+          username: username.trim(),
+          display_name: displayName.trim(),
+          role,
+          temporary_password: password,
+        });
+      } else {
+        await onUpdate(patch);
+      }
+    } catch (error) {
+      const mapped = mapUserFormError(error);
+      setErrors(mapped.fields);
+      setFormError(mapped.form);
+      setSubmitting(false);
+    }
+  }
+
+  const dirty =
+    mode === 'create'
+      ? username !== '' || displayName.trim() !== '' || role !== '' || password !== ''
+      : displayName.trim() !== (user?.display_name ?? '') || role !== user?.role || active !== user?.active;
+
+  return (
+    <Modal
+      open
+      size="small"
+      title={mode === 'create' ? 'Add user' : `Edit ${user?.display_name ?? 'user'}`}
+      onClose={onClose}
+      dismissible={!submitting}
+      dirty={dirty}
+      footer={({ requestClose }) => (
+        <>
+          <Button variant="secondary" onClick={requestClose} disabled={submitting}>
+            Cancel
+          </Button>
+          <Button type="submit" form="user-form" loading={submitting}>
+            {mode === 'create' ? 'Add user' : 'Save'}
+          </Button>
+        </>
+      )}
+    >
+      <form id="user-form" noValidate onSubmit={event => void handleSubmit(event)} className="flex flex-col gap-4">
+        {formError ? <DialogFormError>{formError}</DialogFormError> : null}
+
+        {mode === 'create' ? (
+          <Input
+            label="Username"
+            value={username}
+            onChange={event => setUsername(event.target.value)}
+            error={errors.username}
+            hint={`Used to sign in. ${USERNAME_MIN_LENGTH}–${USERNAME_MAX_LENGTH} letters, digits, dot, underscore or hyphen.`}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            disabled={submitting}
+          />
+        ) : (
+          <Input label="Username" value={user?.username ?? ''} readOnly disabled hint="Cannot be changed." />
+        )}
+
+        <Input
+          label="Display name"
+          value={displayName}
+          onChange={event => setDisplayName(event.target.value)}
+          error={errors.display_name}
+          hint="Shown in the header and in this list."
+          autoComplete="off"
+          maxLength={DISPLAY_NAME_MAX_LENGTH + 20}
+          disabled={submitting}
+        />
+
+        <Select
+          label="Role"
+          placeholder="Choose a role"
+          options={ROLE_OPTIONS}
+          value={role}
+          onChange={event => setRole(isRole(event.target.value) ? event.target.value : '')}
+          error={errors.role}
+          hint={isSelf ? "You can't change your own role." : undefined}
+          disabled={submitting || isSelf}
+        />
+
+        {mode === 'edit' ? (
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-2">
+              <input
+                id={activeId}
+                type="checkbox"
+                checked={active}
+                onChange={event => setActive(event.target.checked)}
+                disabled={submitting || isSelf}
+                aria-describedby={`${activeId}-hint`}
+                className="h-4 w-4 cursor-pointer rounded accent-action disabled:cursor-not-allowed"
+              />
+              <label htmlFor={activeId} className="text-[13px] font-semibold text-ink">
+                Active
+              </label>
+            </div>
+            <p id={`${activeId}-hint`} className="text-[11px] text-ink-muted">
+              {isSelf
+                ? "You can't make yourself inactive."
+                : 'An inactive user cannot sign in. Making a user inactive signs them out everywhere at once.'}
+            </p>
+            {errors.active ? (
+              <p role="alert" className="text-xs font-medium text-danger-600">
+                {errors.active}
+              </p>
+            ) : null}
+          </div>
+        ) : (
+          <TemporaryPasswordField
+            value={password}
+            onChange={setPassword}
+            error={errors.temporary_password}
+            disabled={submitting}
+            hint={`At least ${PASSWORD_MIN_LENGTH} characters. Give it to the user — they must change it when they first sign in.`}
+          />
+        )}
+      </form>
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Reset password
+// ---------------------------------------------------------------------------
+
+export function ResetPasswordDialog({
+  user,
+  onReset,
+  onClose,
+}: {
+  user: UserSummary;
+  onReset: (temporaryPassword: string) => Promise<void>;
+  onClose: () => void;
+}) {
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string>();
+  const [formError, setFormError] = useState<string>();
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (submitting) return;
+    const clientError = validateTemporaryPassword(password);
+    setError(clientError);
+    setFormError(undefined);
+    if (clientError) return;
+    setSubmitting(true);
+    try {
+      await onReset(password);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'PASSWORD_TOO_SHORT') setError(PASSWORD_TOO_SHORT_MESSAGE);
+      else if (err instanceof ApiError && err.code === 'VALIDATION_ERROR' && err.issues?.[0]?.path[0] === 'temporary_password') {
+        setError(err.issues[0].message);
+      } else setFormError(describeUsersError(err));
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      size="small"
+      title={`Reset password for ${user.display_name}`}
+      onClose={onClose}
+      dismissible={!submitting}
+      dirty={password !== ''}
+      footer={({ requestClose }) => (
+        <>
+          <Button variant="secondary" onClick={requestClose} disabled={submitting}>
+            Cancel
+          </Button>
+          <Button type="submit" form="reset-password-form" loading={submitting}>
+            Reset password
+          </Button>
+        </>
+      )}
+    >
+      <form id="reset-password-form" noValidate onSubmit={event => void handleSubmit(event)} className="flex flex-col gap-4">
+        {formError ? <DialogFormError>{formError}</DialogFormError> : null}
+        <p className="text-[13.5px] text-ink-secondary">
+          Type a temporary password for <span className="font-semibold text-ink">{user.display_name}</span> ({user.username}).
+          They must change it the next time they sign in. Resetting also unlocks the account and signs them out
+          everywhere.
+        </p>
+        <TemporaryPasswordField
+          value={password}
+          onChange={setPassword}
+          error={error}
+          disabled={submitting}
+          hint={`At least ${PASSWORD_MIN_LENGTH} characters. Give it to the user yourself.`}
+        />
+      </form>
+    </Modal>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Sign out everywhere
+// ---------------------------------------------------------------------------
+
+export function SignOutEverywhereDialog({
+  user,
+  isSelf,
+  onConfirm,
+  onClose,
+}: {
+  user: UserSummary;
+  isSelf: boolean;
+  onConfirm: () => Promise<void>;
+  onClose: () => void;
+}) {
+  const [formError, setFormError] = useState<string>();
+  const [submitting, setSubmitting] = useState(false);
+
+  async function confirm() {
+    setSubmitting(true);
+    setFormError(undefined);
+    try {
+      await onConfirm();
+    } catch (error) {
+      setFormError(describeUsersError(error));
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      size="small"
+      title={`Sign out ${user.display_name} everywhere?`}
+      onClose={onClose}
+      dismissible={!submitting}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={submitting}>
+            Cancel
+          </Button>
+          <Button variant="danger" onClick={() => void confirm()} loading={submitting}>
+            Sign out everywhere
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        {formError ? <DialogFormError>{formError}</DialogFormError> : null}
+        <p className="text-[13.5px] text-ink-secondary">
+          Every device where <span className="font-semibold text-ink">{user.display_name}</span> is signed in is signed
+          out now. The account stays active and they can sign in again with their password.
+        </p>
+        {isSelf ? (
+          <p className="text-[13.5px] font-medium text-warning-700">
+            This is your own account: this browser is signed out too, and you will need to sign in again.
+          </p>
+        ) : null}
+      </div>
+    </Modal>
+  );
+}

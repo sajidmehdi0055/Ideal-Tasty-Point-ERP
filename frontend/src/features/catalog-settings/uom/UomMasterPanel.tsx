@@ -28,10 +28,10 @@ type Status = 'loading' | 'live' | 'error';
 
 function describeUomError(error: ApiError): string {
   if (error.status === 401) {
-    return 'Not signed in — sign-in is not implemented yet. This is expected until the login/session system ships.';
+    return 'Not signed in — your session has ended. Sign in again.';
   }
   if (error.status === 403) {
-    return "Your current dev role doesn't have permission — only Owner or Manager can view or manage units of measure.";
+    return "Your role doesn't have permission — only Owner or Manager can view or manage units of measure.";
   }
   return error.message;
 }

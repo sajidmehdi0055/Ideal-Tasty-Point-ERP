@@ -1,16 +1,30 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import App from '../App';
 import * as uomApi from '../features/catalog-settings/uom/api';
 import * as stockApi from '../features/stock/api';
+import { clearSession } from '../lib/api-client';
+import { fakeLoginResult, jsonResponse } from '../test/auth';
 
 vi.mock('../features/catalog-settings/uom/api');
 vi.mock('../features/stock/api');
 
 describe('App routing (UI-UOM-001)', () => {
+  beforeEach(() => {
+    // Signed in as an Owner by the start-up refresh (Identity 1A).
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input) === '/api/auth/refresh' ? jsonResponse(fakeLoginResult()) : new Response('', { status: 500 }),
+      ),
+    );
+  });
+
   afterEach(() => {
     window.history.pushState({}, '', '/');
     vi.clearAllMocks();
+    vi.unstubAllGlobals();
+    clearSession();
   });
 
   it('redirects the old /uom route to Catalog Settings on the Units of measure tab', async () => {
