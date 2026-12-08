@@ -1,0 +1,110 @@
+# ERP Roadmap and Team Plan
+
+Date: 2026-12-09. Status: **APPROVED by the owner** (Claude chat, 2026-12-09): Store (Inventory) first; the Master merges to main after QA and independent review pass. Decision record: [2026-12-09-team-roadmap-merge-authority.md](../decisions/2026-12-09-team-roadmap-merge-authority.md).
+
+This roadmap fixes the order of work. It does not approve business rules: every phase lists the owner decisions it needs, and those are asked through [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md).
+
+## 1. First goal
+
+The Store Keeper runs the daily store work in the ERP: receiving goods, moving stock between stores, freezers and kitchens, and seeing correct balances, with each person logged in under their own account. POS and the other modules follow after that.
+
+## 2. Team
+
+| Agent | Defined in | Role |
+|---|---|---|
+| Master (Manager) | AGENTS.md (the main Claude session) | Talks to the owner in Roman Urdu, plans, writes task briefs, assigns agents, merges, reports |
+| Requirements Analyst | `.claude/agents/requirements-analyst.md` | Scope and acceptance criteria; drafts owner questions |
+| Architect / Database | `.claude/agents/architect-database.md` | Schema, migrations, grants, contracts, ADR drafts |
+| Backend Engineer | `.claude/agents/backend-engineer.md` | API, services, permissions, backend tests |
+| Frontend / UI Engineer | `.claude/agents/frontend-engineer.md` | Screens from the design system, frontend tests |
+| QA / Testing | `.claude/agents/qa-tester.md` | Independent verification in its own clone; runs every check |
+| Security / Review | `.claude/agents/security-reviewer.md` | Independent final review before merge |
+| Debugger | `.claude/agents/debugger.md` | Reproduces bugs, proves the cause with a failing test, smallest fix |
+
+The Master is the main session, not a subagent, because only the main session can ask the owner questions. Roles and independence rules: [AGENT-ROLES.md](AGENT-ROLES.md).
+
+## 3. How one task runs
+
+1. **Brief.** The Master writes the task brief (TASK-HANDOFF-PROTOCOL.md): objective, branch, allowed files, acceptance criteria, implementer, QA, reviewer. Unclear business behaviour goes to the Requirements Analyst first.
+2. **Design.** If tables, migrations or contracts change, the Architect goes first.
+3. **Build.** Backend and Frontend work in parallel on separate branches or worktrees when their files do not overlap; each commits on its own branch.
+4. **Verify.** QA runs every check in its own clone; Security/Review reviews the exact commit. Neither has worked on it.
+5. **Fix loop.** Findings go back to the implementer (or the Debugger); QA and Review re-check the fix.
+6. **Merge.** When both pass, the Master merges to main under AGENTS.md "Standing merge authority", records it in CURRENT-HANDOFF.md and reports to the owner in a few lines.
+
+**Owner questions.** A task that needs an owner decision stops at that point; the Master records the question in OWNER-QUESTIONS.md and moves on to work that is not blocked. When the owner answers, the Master records the decision in docs/decisions/ and the stopped task resumes from where it stopped. The Master collects questions and asks them together, in plain Roman Urdu, with a recommendation.
+
+**Where the team runs.** In a chat session the Master works while the owner's message is being handled; it does as much unblocked work as possible in one go and asks the collected questions at the end. Once GitHub is connected for the `sajidmehdi0055` account, the same team can run in a Claude Code project, where threads keep running when the owner's computer is off.
+
+## 4. Phases
+
+### Phase 0 — Setup
+
+| Task | Owner input |
+|---|---|
+| Team files, this roadmap, OWNER-QUESTIONS.md (done 2026-12-09) | — |
+| Post-merge checks on the owner's Windows machine; `npm run migrate` and runtime grants on `erp_local` (removes `ai_audit_log`) | Run on the owner's computer |
+| Push main to GitHub | Reconnect GitHub with the `sajidmehdi0055` account (Q-001) |
+| Clean up old branches and stale worktree folders | Q-002 |
+| Review the unmerged branch `chore/claude-code-permission-guardrails` (290-line `.claude/settings.json` of permission ask-rules) against the new merge authority, then propose keep / change / drop | Q-003 (after the review) |
+
+### Phase 1 — Login and roles (DEV TRACK)
+
+Approved baseline: ADR-0004 (JWT with refresh tokens, RBAC) and ADR-0005 (individual accounts, no shared logins, branch-scoped access, lockout, password reset, optional 2FA for Owners, audit, separate security log).
+
+| Slice | Content | Owner input |
+|---|---|---|
+| 1A Users and login | User table, strong password hashing, login / logout, access and refresh tokens, session list and revoke, failed-login lockout, password reset, a real AuthContext provider replacing the injected one, login screen, user menu, dev identity switch kept dev-only | Q-010 to Q-014 |
+| 1B Roles and permissions | Roles, permission checks for every existing Inventory action, per-user overrides (ADR-0005), user management screen for Owners (create, assign role, deactivate) | Q-015, Q-016 |
+| 1C Real users in records | Audit and movement records show the real user; closes Stock Ledger gap G-2 (no user on movements) where the data exists | — |
+
+Done when: every staff member logs in with an individual account; every API call uses the real identity; roles are enforced in the backend; QA and Review pass.
+
+### Phase 2 — Inventory screens (PARALLEL TRACK, can run alongside Phase 1)
+
+The backend for all of these is already on main (S-02 to S-07). Screens use the dev identity until Phase 1 is merged.
+
+| Slice | Screen | Backend | Owner input |
+|---|---|---|---|
+| 2A | Catalog Settings: Brands and Pack variants tabs | S-02 | None: the tabs follow the already approved Catalog Settings frame |
+| 2B | Suppliers | S-03 | Q-004 (Figma) |
+| 2C | Purchases and Rate comparison | S-03 | Q-004 |
+| 2D | Purchase Orders (create, edit before first receipt, cancel, close) | S-06 | Q-004 |
+| 2E | Goods Receiving (direct and against a PO); sends an `Idempotency-Key` so a retry cannot create a duplicate receipt | S-05, S-06 | Q-004 |
+| 2F | Stock Transfers (send, receive with variance, cancel) | S-07 | Q-004 |
+
+Done when: a Store Keeper can do every existing Inventory action from the screens; the owner approved each screen from screenshots or the live screen.
+
+### Phase 3 — Real data, backup and installation
+
+| Slice | Content | Owner input |
+|---|---|---|
+| 3A Import tools | Preview → column mapping → validation → duplicate check (including Urdu / English duplicates, INV-09) → error report → backup → import → audit, for items, units, brands, pack variants and suppliers | Q-021 (Candela export files) |
+| 3B Opening stock | Opening quantities per location, entered once (ADR-0008) | Physical count on the go-live day |
+| 3C Backup and restore | Scheduled PostgreSQL backup, restore procedure, restore test, retention | Q-022 |
+| 3D Installation | Running the ERP where staff can use it | Q-020 |
+
+### Go-live: Store pilot
+
+Store Keeper and Managers use the ERP for daily store work for one to two weeks. Problems go to the Debugger; feedback becomes small slices. Whether Candela keeps running in parallel during the pilot is Q-023.
+
+### Phase 4 — Inventory completion
+
+Each needs owner decisions already registered in [inventory-open-decisions.md](inventory-open-decisions.md):
+
+| Slice | Content | Open decisions |
+|---|---|---|
+| 4A | Kitchen issue / requisition (Store → Upper / Lower kitchen) | B-04 (rest), INV-24 |
+| 4B | Expiry and lots | B-07 |
+| 4C | Physical count and variance adjustments | B-06 |
+| 4D | Item archive and controlled duplicate merge | B-08 |
+| 4E | Minimum / reorder levels and suggestions | B-11 |
+| 4F | Stock valuation and costing | B-10 (costing method is an owner financial decision) |
+
+### Phase 5 — Next modules
+
+After the Store pilot the owner chooses the next module (POS, Kitchen display, Production, Accounts, HR, Delivery, CRM; see 00-PROJECT-MASTER.md section 24). For each module, in this order: requirements interview by the Requirements Analyst; module boundary approved in docs/architecture/MODULE-BOUNDARIES.md; then slices as above. The separate `restaurant-cash-control` repository (delivery system work) is taken into account here (Q-024).
+
+## 5. Not planned yet
+
+Offline / PWA mode, branch switching in the UI, barcode / QR, Figma-to-code synchronisation for every screen, CTI / call integration. They enter the roadmap only by owner decision.

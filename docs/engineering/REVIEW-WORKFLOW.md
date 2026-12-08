@@ -5,7 +5,7 @@
 3. QA verifies the integrated candidate against requirements with relevant unit, integration, regression, and acceptance checks, including affected failure/permission paths. Report actual results; required failed/unavailable checks block completion.
 4. Security & Code Review inspects the exact final candidate, including untracked files, for requirements, boundaries, contracts, permissions, secrets, data/history safety, destructive changes, dependencies, error handling, auditability, and test quality.
 5. Findings go to Manager with file/location, impact, correction, and blocking status. Manager assigns fixes; QA reruns affected checks and regressions; independent reviewer re-reviews fixes. Changes after review invalidate approval for affected portions.
-6. Manager checks every applicable DEFINITION-OF-DONE.md gate and reports to owner. A reviewed task does not authorize a commit, merge, push, deployment, or production-data operation.
+6. Manager checks every applicable DEFINITION-OF-DONE.md gate and reports to owner. Merge to main follows AGENTS.md "Standing merge authority"; a reviewed task never authorizes a push, deployment, or production-data operation.
 
 ## Independence
 

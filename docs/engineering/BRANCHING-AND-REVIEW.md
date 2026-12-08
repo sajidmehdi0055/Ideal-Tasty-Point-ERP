@@ -8,7 +8,7 @@
 4. Implement the smallest correct change and run required checks from DEFINITION-OF-DONE.md.
 5. An independent reviewer examines the final diff/new files, requirement traceability, boundaries, data/security implications, tests, and regression evidence. Record reviewer identity and findings. The implementer cannot be their own final reviewer.
 6. Fix findings and have changed parts re-reviewed. Any blocking finding or missing required check prevents completion/merge readiness.
-7. Report files, test results, DB changes, risks, open items, and Git status to the Manager. Commit and merge only when authorized; no force push or destructive history rewrite without explicit authorization.
+7. Report files, test results, DB changes, risks, open items, and Git status to the Manager. Commit on the task branch; merge to main only under AGENTS.md "Standing merge authority" or with owner approval; no push without owner approval; no force push or destructive history rewrite without explicit authorization.
 
 ## Unborn repository bootstrap (historical — the baseline commit exists since 2026-09-16)
 

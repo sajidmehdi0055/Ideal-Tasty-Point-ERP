@@ -9,7 +9,7 @@ A feature/fix is NOT complete until every applicable gate below is satisfied. Th
 5. Regression: validate affected existing workflows and contracts against the baseline; record results. Required unavailable checks remain BLOCKED; do not mark the feature complete.
 6. Independent review: a different agent/person reviews the final change and evidence. Record reviewer, scope, findings, resolution, and review of fixes. No reviewer means completion is blocked.
 7. Documentation: requirements traceability, decisions, contracts, and operational guidance reflect the change. Do not silently change unresolved requirements. Preserve history and approval status.
-8. Handoff: report files changed, checks and results, DB changes or none, independent review, risks, and unresolved items. Completion does not authorize a commit, merge, or deployment.
+8. Handoff: report files changed, checks and results, DB changes or none, independent review, risks, and unresolved items. Merge to main follows AGENTS.md "Standing merge authority"; completion never authorizes a push or deployment.
 
 ## Documentation-only applicability
 

@@ -14,10 +14,12 @@ Development proceeds module by module. The TypeScript/Fastify/PostgreSQL backend
 
 ## Structure
 
-- AGENTS.md: Manager responsibilities, delegation, QA/review, and documentation rules. CLAUDE.md imports it so every Claude session loads it.
+- AGENTS.md: Manager (Master) responsibilities, delegation, QA/review, merge authority and documentation rules. CLAUDE.md imports it so every Claude session loads it.
+- .claude/agents/: the specialist subagents (Requirements, Architect/Database, Backend, Frontend/UI, QA, Security/Review, Debug).
+- docs/engineering/ERP-ROADMAP.md: approved order of work; docs/engineering/OWNER-QUESTIONS.md: open owner decisions.
 - docs/requirements/inventory-module.md: Inventory & Store requirements, source references, integration boundaries, open decisions, and draft acceptance scenarios.
 - backend/: isolated Inventory backend (S-01 to S-07), plain SQL migrations, local PostgreSQL Compose file and tests.
 - docs/architecture/: approved architecture records and conceptual module-boundary drafts.
 - docs/decisions/: decision-record guidance and unresolved consistency observations.
 
-Engineering guardrails and completion/review rules are in docs/engineering/. Later slices need separate scope approval.
+Engineering guardrails and completion/review rules are in docs/engineering/. Work follows docs/engineering/ERP-ROADMAP.md; each slice gets a task brief.

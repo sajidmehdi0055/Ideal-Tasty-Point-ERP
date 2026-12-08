@@ -40,6 +40,8 @@ The ERP's own AI Assistant (ADR-0012) was a product feature and was not part of 
 
 ## Open items for the owner (not decided here)
 
+Update 2026-12-09: these items are now tracked in [OWNER-QUESTIONS.md](../engineering/OWNER-QUESTIONS.md) (Q-002, Q-004, Q-015, Q-016, Q-024; item 6 is resolved).
+
 1. Old `codex/*` and `cursor/*` branches and their stale worktree entries: delete or keep. `codex/docs-roman-urdu-figma-brief` is not merged to main.
 2. Figma as mandatory UI source of truth: keep or make optional.
 3. Roles: only Owner and Manager exist; Store Keeper and kitchen roles and the permission matrix are open (B-09).

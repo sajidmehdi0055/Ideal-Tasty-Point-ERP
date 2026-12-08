@@ -22,4 +22,4 @@ Run tests, lint/type checks, relevant integration tests, and regression checks. 
 
 A different agent/person must independently review the final change and evidence. Implementer self-review is useful but never final approval. The Manager coordinates fixes and re-review, then reports changed files, checks/results, DB changes, risks, and unresolved items. Do not claim completion with failed gates.
 
-Use BRANCHING-AND-REVIEW.md for feature/fix isolation. Never stage, commit, merge, or deploy solely because checks passed; follow user authorization.
+Use BRANCHING-AND-REVIEW.md for feature/fix isolation. Never merge or deploy solely because checks passed: merge only under AGENTS.md "Standing merge authority" (QA PASS and independent review PASS); push and deploy only with owner authorization.

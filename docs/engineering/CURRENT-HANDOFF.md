@@ -1,4 +1,21 @@
-# Current Handoff — MERGE-004 (AI-REMOVE-001 + UI-REFRESH-001 + GOV-CLAUDE-ONLY-001 fast-forwarded to main, NOT pushed)
+# Current Handoff — GOV-TEAM-001 (agent team, roadmap, owner-question log, Master merge authority)
+
+Date: 2026-12-09. Branch: `docs/team-and-roadmap` (from main b33ee1a). Track: documentation and agent configuration only.
+Authority: owner instructions and answers in the Claude chat, 2026-12-09 — [decision record](../decisions/2026-12-09-team-roadmap-merge-authority.md): Store first; the Master merges after QA and review pass; create the team and plan files and commit them to main.
+
+- New: `.claude/agents/` with seven subagents (requirements-analyst, architect-database, backend-engineer, frontend-engineer, qa-tester, security-reviewer, debugger); [ERP-ROADMAP.md](ERP-ROADMAP.md); [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md); the decision record.
+- AGENTS.md: Master = Manager (main session); owner questions are logged and only the affected task stops; new section "Standing merge authority". Matching merge wording in AGENT-ROLES, MULTI-AGENT-OPERATING-MODEL, BRANCHING-AND-REVIEW, REVIEW-WORKFLOW, TASK-HANDOFF-PROTOCOL, DEFINITION-OF-DONE, AI-CODING-GUARDRAILS; README structure.
+- Checks: documentation only — application tests, lint and type checks NOT APPLICABLE (no code, DB or dependency change). Agent files' YAML headers parsed and checked (name, description, tools, color).
+- Independent review: see below. DB changes: none.
+
+## Next recommended action
+
+1. Phase 0 (ERP-ROADMAP.md): post-merge checks and `npm run migrate` + grants on the owner's Windows machine; GitHub reconnect and push (Q-001); branch cleanup (Q-002); review of `chore/claude-code-permission-guardrails` (Q-003).
+2. Ask the owner the Phase 1 and Phase 2 questions (Q-004, Q-010 to Q-016) and start Slice 2A (Brands and Pack variants tabs), which needs no owner input.
+
+---
+
+## Previous handoff — MERGE-004 (AI-REMOVE-001 + UI-REFRESH-001 + GOV-CLAUDE-ONLY-001 fast-forwarded to main, NOT pushed)
 
 Merge: 2026-12-09, owner approval in the Claude chat ("han kr do"). `chore/remove-ai-assistant` (cb3fba5) was brought into the owner's repository from a bundle and main was fast-forwarded d77ac09 → cb3fba5 (no merge commit; tree identical to the reviewed candidate). The owner's uncommitted GOV-CLAUDE-ONLY-001 edits were backed up to `Claude outputs/pre-merge-backup-2026-12-09/` and replaced by the committed versions. After the merge: working tree clean, no AI file left, all worktrees kept. Post-merge checks on the owner's Windows machine (Node 24, Docker PostgreSQL 17, `npm run migrate` + grants on `erp_local`): NOT RUN. Push: not authorized (GitHub is connected to another account).
 
@@ -47,20 +64,6 @@ Focused re-review of the fix commit 95f893f (same QA subagent, own clone, all ch
 
 ---
 
-## Previous handoff — GOV-CLAUDE-ONLY-001 (Claude-only governance and plan corrections)
-
-Date: 2026-12-08. Committed on 2026-12-09 as 977d9c1 on `chore/remove-ai-assistant` (first written uncommitted in the owner's main working tree). Track: documentation only.
-Authority: owner instruction in the Claude chat, 2026-12-08: remove ChatGPT and the other AI tools from the plan and correct its mistakes.
-
-- Decision record with the full list of corrections: [2026-12-08-claude-only-development.md](../decisions/2026-12-08-claude-only-development.md).
-- Changed: AGENTS.md, README.md, MULTI-AGENT-OPERATING-MODEL.md, REVIEW-WORKFLOW.md, AGENT-ROLES.md, TASK-HANDOFF-PROTOCOL.md, AI-CODING-GUARDRAILS.md, BRANCHING-AND-REVIEW.md, inventory-implementation-plan.md, inventory-open-decisions.md, docs/architecture/MODULE-BOUNDARIES.md, this file. New: CLAUDE.md, HANDOFF-ARCHIVE.md, the decision record. Untracked 00-PROJECT-MASTER.md updated too (previous version in `Claude outputs/00-PROJECT-MASTER.backup-2026-12-08.md`).
-- Handoff records older than MERGE-003 were moved unchanged to HANDOFF-ARCHIVE.md (byte-identical to the previous tail of this file).
-- Not changed by this record: history, business rules, application code, branches and worktrees. (The ERP's own AI layer was removed afterwards — AI-REMOVE-001 above.)
-- Checks: documentation only — application tests, lint and type checks NOT APPLICABLE (no code, DB or dependency change). Independent review: not done separately for this record; the AI-REMOVE-001 review confirmed the commit is Markdown-only.
-- DB changes: none.
-
----
-
 ## Older handoffs
 
-All earlier records (2026-09-16 to 2026-10-08) are in [HANDOFF-ARCHIVE.md](HANDOFF-ARCHIVE.md), unchanged. Read them only when a task needs that history.
+All earlier records (2026-09-16 to 2026-12-08) are in [HANDOFF-ARCHIVE.md](HANDOFF-ARCHIVE.md), unchanged. Read them only when a task needs that history.

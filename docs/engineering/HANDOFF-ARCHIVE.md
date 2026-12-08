@@ -1,6 +1,20 @@
 # Handoff Archive
 
-Records moved unchanged from CURRENT-HANDOFF.md on 2026-12-08 to keep that file short (token/cost discipline, AGENTS.md). Newest first; they cover 2026-09-16 to 2026-10-08. These are history: do not edit them.
+Records moved unchanged from CURRENT-HANDOFF.md on 2026-12-08 to keep that file short (token/cost discipline, AGENTS.md). Newest first; they cover 2026-09-16 to 2026-12-08. These are history: do not edit them.
+
+---
+
+## Previous handoff — GOV-CLAUDE-ONLY-001 (Claude-only governance and plan corrections)
+
+Date: 2026-12-08. Committed on 2026-12-09 as 977d9c1 on `chore/remove-ai-assistant` (first written uncommitted in the owner's main working tree). Track: documentation only.
+Authority: owner instruction in the Claude chat, 2026-12-08: remove ChatGPT and the other AI tools from the plan and correct its mistakes.
+
+- Decision record with the full list of corrections: [2026-12-08-claude-only-development.md](../decisions/2026-12-08-claude-only-development.md).
+- Changed: AGENTS.md, README.md, MULTI-AGENT-OPERATING-MODEL.md, REVIEW-WORKFLOW.md, AGENT-ROLES.md, TASK-HANDOFF-PROTOCOL.md, AI-CODING-GUARDRAILS.md, BRANCHING-AND-REVIEW.md, inventory-implementation-plan.md, inventory-open-decisions.md, docs/architecture/MODULE-BOUNDARIES.md, this file. New: CLAUDE.md, HANDOFF-ARCHIVE.md, the decision record. Untracked 00-PROJECT-MASTER.md updated too (previous version in `Claude outputs/00-PROJECT-MASTER.backup-2026-12-08.md`).
+- Handoff records older than MERGE-003 were moved unchanged to HANDOFF-ARCHIVE.md (byte-identical to the previous tail of this file).
+- Not changed by this record: history, business rules, application code, branches and worktrees. (The ERP's own AI layer was removed afterwards — AI-REMOVE-001 above.)
+- Checks: documentation only — application tests, lint and type checks NOT APPLICABLE (no code, DB or dependency change). Independent review: not done separately for this record; the AI-REMOVE-001 review confirmed the commit is Markdown-only.
+- DB changes: none.
 
 ---
 

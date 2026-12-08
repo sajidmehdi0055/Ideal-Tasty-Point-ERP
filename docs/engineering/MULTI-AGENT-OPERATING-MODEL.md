@@ -21,7 +21,7 @@ Do not create agents merely to raise the count. A small task run by two agents (
 
 ## Specialist roles
 
-AGENT-ROLES.md defines the six core roles (Manager/Lead, Architecture & Database, Backend, Frontend/UI, QA/Testing, Security & Code Review) and the independence/assignment rules that apply to every agent regardless of title — those rules govern here unchanged. The following additional role labels may be used when a task genuinely calls for that specific specialization; the Manager assigns only the roles a task needs and may combine duties only where independence is preserved:
+AGENT-ROLES.md defines the core team (Manager/Master, Requirements, Architecture & Database, Backend, Frontend/UI, QA/Testing, Security & Code Review, Debug; subagent files in `.claude/agents/`) and the independence/assignment rules that apply to every agent regardless of title — those rules govern here unchanged. The following additional role labels may be used when a task genuinely calls for that specific specialization; the Manager assigns only the roles a task needs and may combine duties only where independence is preserved:
 
 | Role | When to use |
 |---|---|
@@ -73,11 +73,9 @@ Autonomous without owner approval:
 - Branch/worktree inspection (`git branch`, `git worktree list`, etc.)
 - Normal branch/worktree creation and handling already required by BRANCHING-AND-REVIEW.md for a bounded task already in progress (e.g. creating the separate branch/worktree AGENTS.md guardrail 13 requires before starting a feature/fix)
 
-Remain governed entirely by the existing authorization/handoff rules in AGENTS.md, TASK-HANDOFF-PROTOCOL.md, REVIEW-WORKFLOW.md, and BRANCHING-AND-REVIEW.md, and are **not** automatically authorized merely by this operating model existing:
-- Staging
-- Committing
+Committing on a task branch and merging to main under AGENTS.md "Standing merge authority" are authorized (owner decision 2026-12-09). Everything below remains governed by the authorization rules in AGENTS.md, TASK-HANDOFF-PROTOCOL.md, REVIEW-WORKFLOW.md, and BRANCHING-AND-REVIEW.md, and is **not** automatically authorized merely by this operating model existing:
 - Pushing
-- Merging
+- Merging outside AGENTS.md "Standing merge authority"
 - Force push
 - History rewrite/rebase where approval is required
 - Destructive reset
@@ -107,7 +105,7 @@ The Manager escalates to the owner only when a decision is materially important:
 - Architecture changes
 - Destructive database/data actions
 - Production deployment
-- Merge to main
+- Merge to main, except under AGENTS.md "Standing merge authority"
 - Force push or history rewrite
 - Branch deletion
 - Data loss risk
