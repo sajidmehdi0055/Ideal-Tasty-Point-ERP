@@ -1,0 +1,182 @@
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import type { AuthContext } from '../../auth/context.js';
+import { requireAuthenticated } from '../../auth/context.js';
+import { AppError } from '../../errors.js';
+import type { IdentityConfig } from '../config.js';
+import { hashPassword } from '../crypto/password.js';
+import {
+  branchIdSchema, createUserSchema, displayNameSchema, passwordFieldSchema, patchUserSchema, resetPasswordSchema,
+  toUserSummary, userIdSchema, usernameSchema, type Role, type UserRecord, type UserSummary,
+} from '../domain/user.js';
+import { planUserUpdate } from '../domain/user-rules.js';
+import { passwordTooShort, type RequestMeta } from './auth-service.js';
+import type { IdentityRepository, IdentityTransaction } from './identity-repository.js';
+
+/** User management is Owner-only (ADR-0014; 1B replaces this with the permission matrix). */
+export function requireOwner(value: unknown): AuthContext {
+  const context = requireAuthenticated(value);
+  if (context.role !== 'OWNER') throw new AppError(403, 'FORBIDDEN', 'User management requires Owner');
+  return context;
+}
+
+function userNotFound(): AppError {
+  return new AppError(404, 'USER_NOT_FOUND', 'User not found');
+}
+
+function usernameTaken(): AppError {
+  return new AppError(409, 'USERNAME_TAKEN', 'This username is already in use');
+}
+
+function parseUserId(id: unknown): string {
+  return userIdSchema.parse(id);
+}
+
+interface NewAccount {
+  username: string;
+  display_name: string;
+  role: Role;
+  branch_id: string;
+  must_change_password: boolean;
+}
+
+/** Shared by the API and the create-owner CLI: duplicate check, insert and USER_CREATED in one transaction. */
+async function insertAccount(
+  tx: IdentityTransaction, account: NewAccount, passwordHash: string, actorUserId: string | null,
+  meta: RequestMeta, source: 'api' | 'cli', now: Date,
+): Promise<UserRecord> {
+  if (await tx.findUserByUsername(account.username)) throw usernameTaken();
+  const user = await tx.insertUser({
+    id: randomUUID(), username: account.username, display_name: account.display_name, role: account.role,
+    branch_id: account.branch_id, password_hash: passwordHash, must_change_password: account.must_change_password,
+    password_changed_at: account.must_change_password ? null : now,
+  }, now);
+  await tx.appendAudit({
+    event_type: 'USER_CREATED', actor_user_id: actorUserId, target_user_id: user.id, ip: meta.ip,
+    details: { source, username: user.username, display_name: user.display_name, role: user.role, branch_id: user.branch_id },
+  });
+  return user;
+}
+
+export class UserService {
+  constructor(
+    private readonly repository: IdentityRepository,
+    private readonly config: IdentityConfig,
+    private readonly clock: () => Date,
+  ) {}
+
+  private checkLength(password: string): void {
+    if (password.length < this.config.passwordMinLength) throw passwordTooShort(this.config.passwordMinLength);
+  }
+
+  async list(context: unknown): Promise<UserSummary[]> {
+    requireOwner(context);
+    const now = this.clock();
+    const users = await this.repository.listUsers();
+    return users
+      .sort((a, b) => a.display_name.localeCompare(b.display_name) || a.username.localeCompare(b.username))
+      .map(user => toUserSummary(user, now));
+  }
+
+  async create(context: unknown, body: unknown, meta: RequestMeta): Promise<UserSummary> {
+    const actor = requireOwner(context);
+    const input = createUserSchema.parse(body);
+    this.checkLength(input.temporary_password);
+    const passwordHash = await hashPassword(input.temporary_password);
+    const now = this.clock();
+    const user = await this.repository.transaction(tx => insertAccount(tx, {
+      username: input.username, display_name: input.display_name, role: input.role,
+      branch_id: input.branch_id ?? actor.branchId, must_change_password: true,
+    }, passwordHash, actor.userId, meta, 'api', now));
+    return toUserSummary(user, now);
+  }
+
+  async update(context: unknown, id: unknown, body: unknown, meta: RequestMeta): Promise<UserSummary> {
+    const actor = requireOwner(context);
+    const userId = parseUserId(id);
+    const patch = patchUserSchema.parse(body);
+    const now = this.clock();
+    const user = await this.repository.transaction(async tx => {
+      // Owners are locked first, in one fixed order, so concurrent demotions cannot both succeed or deadlock.
+      const activeOwnerIds = await tx.lockActiveOwnerIds();
+      const before = await tx.lockUser(userId);
+      if (!before) throw userNotFound();
+      const changes = planUserUpdate(actor.userId, before, patch, activeOwnerIds);
+      if (Object.keys(changes).length === 0) return before;
+      const after = await tx.updateUser(userId, changes, now);
+      const sessionsRevoked = changes.active === false ? await tx.revokeUserSessions(userId, 'USER_DEACTIVATED', now) : 0;
+      const changed = Object.keys(changes) as (keyof typeof changes)[];
+      await tx.appendAudit({
+        event_type: 'USER_UPDATED', actor_user_id: actor.userId, target_user_id: userId, ip: meta.ip,
+        details: {
+          before: Object.fromEntries(changed.map(key => [key, before[key]])),
+          after: Object.fromEntries(changed.map(key => [key, after[key]])),
+          sessions_revoked: sessionsRevoked,
+        },
+      });
+      return after;
+    });
+    return toUserSummary(user, now);
+  }
+
+  async resetPassword(context: unknown, id: unknown, body: unknown, meta: RequestMeta): Promise<UserSummary> {
+    const actor = requireOwner(context);
+    const userId = parseUserId(id);
+    const input = resetPasswordSchema.parse(body);
+    this.checkLength(input.temporary_password);
+    const passwordHash = await hashPassword(input.temporary_password);
+    const now = this.clock();
+    const user = await this.repository.transaction(async tx => {
+      const before = await tx.lockUser(userId);
+      if (!before) throw userNotFound();
+      const after = await tx.updateUser(userId, {
+        password_hash: passwordHash, must_change_password: true, failed_login_count: 0, locked_until: null, password_changed_at: now,
+      }, now);
+      const sessionsRevoked = await tx.revokeUserSessions(userId, 'PASSWORD_RESET', now);
+      await tx.appendAudit({
+        event_type: 'PASSWORD_RESET', actor_user_id: actor.userId, target_user_id: userId, ip: meta.ip,
+        details: { was_locked: before.locked_until !== null && before.locked_until > now, sessions_revoked: sessionsRevoked },
+      });
+      return after;
+    });
+    return toUserSummary(user, now);
+  }
+
+  async revokeSessions(context: unknown, id: unknown, meta: RequestMeta): Promise<void> {
+    const actor = requireOwner(context);
+    const userId = parseUserId(id);
+    const now = this.clock();
+    await this.repository.transaction(async tx => {
+      if (!await tx.lockUser(userId)) throw userNotFound();
+      const sessionsRevoked = await tx.revokeUserSessions(userId, 'REVOKED_BY_OWNER', now);
+      await tx.appendAudit({
+        event_type: 'SESSIONS_REVOKED', actor_user_id: actor.userId, target_user_id: userId, ip: meta.ip,
+        details: { sessions_revoked: sessionsRevoked },
+      });
+    });
+  }
+}
+
+export const ownerAccountSchema = z.object({
+  username: usernameSchema,
+  display_name: displayNameSchema,
+  branch_id: branchIdSchema,
+  password: passwordFieldSchema,
+}).strict();
+
+/**
+ * Creates an active OWNER that does not have to change its password
+ * (`npm run user:create-owner`). Audited as USER_CREATED with no actor and
+ * source "cli". Refuses an existing username (409 USERNAME_TAKEN).
+ */
+export async function createOwnerAccount(
+  repository: IdentityRepository, input: unknown, passwordMinLength: number, now: Date,
+): Promise<UserRecord> {
+  const account = ownerAccountSchema.parse(input);
+  if (account.password.length < passwordMinLength) throw passwordTooShort(passwordMinLength);
+  const passwordHash = await hashPassword(account.password);
+  return repository.transaction(tx => insertAccount(tx, {
+    username: account.username, display_name: account.display_name, role: 'OWNER', branch_id: account.branch_id,
+    must_change_password: false,
+  }, passwordHash, null, { ip: null, userAgent: null }, 'cli', now));
+}

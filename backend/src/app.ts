@@ -35,6 +35,7 @@ import { registerPurchaseOrderRoutes } from './inventory/api/purchase-order-rout
 import type { StockTransferRepository } from './inventory/application/stock-transfer-repository.js';
 import { StockTransferService } from './inventory/application/stock-transfer-service.js';
 import { registerStockTransferRoutes } from './inventory/api/stock-transfer-routes.js';
+import { registerIdentity, type IdentityOptions } from './identity/api/register-identity.js';
 
 export interface AppOptions {
   repository: ItemRepository;
@@ -48,13 +49,16 @@ export interface AppOptions {
   goodsReceiptRepository: GoodsReceiptRepository;
   purchaseOrderRepository: PurchaseOrderRepository;
   stockTransferRepository: StockTransferRepository;
+  /** Injected trusted provider (tests). When absent and `identity` is given, the real login provider is used. */
   authProvider?: AuthContextProvider;
+  /** Registers /api/auth/* and /api/users/* (ADR-0014). */
+  identity?: IdentityOptions;
 }
 
 export function buildApp(options: AppOptions) {
   const app = Fastify({ logger: { redact: ['req.headers.authorization', 'req.headers.cookie'] } });
   app.setErrorHandler((error, request, reply) => {
-    if (error instanceof AppError) return reply.code(error.status).send({ error: error.code, message: error.message });
+    if (error instanceof AppError) return reply.code(error.status).send({ ...error.details, error: error.code, message: error.message });
     if (error instanceof ZodError) {
       return reply.code(400).send({ error: 'VALIDATION_ERROR', issues: error.issues.map(issue => ({ path: issue.path, message: issue.message })) });
     }
@@ -65,7 +69,8 @@ export function buildApp(options: AppOptions) {
     request.log.error({ requestId: request.id, errorName: error instanceof Error ? error.name : 'UnknownError' }, 'Item operation failed');
     return reply.code(500).send({ error: 'INTERNAL_ERROR', message: 'Operation failed' });
   });
-  const authProvider = options.authProvider ?? (async () => null);
+  const identityProvider = options.identity ? registerIdentity(app, options.identity) : undefined;
+  const authProvider = options.authProvider ?? identityProvider ?? (async () => null);
   const services = {
     items: new ItemService(options.repository),
     uoms: new UomService(options.uomRepository),

@@ -1,0 +1,67 @@
+import { randomUUID } from 'node:crypto';
+import { vi } from 'vitest';
+import { buildApp } from '../../../src/app.js';
+import type { IdentityConfig } from '../../../src/identity/config.js';
+import type { Role, UserRecord } from '../../../src/identity/domain/user.js';
+import type { ItemRepository } from '../../../src/inventory/application/item-repository.js';
+import type { UomRepository } from '../../../src/inventory/application/uom-repository.js';
+import type { BrandRepository } from '../../../src/inventory/application/brand-repository.js';
+import type { PackVariantRepository } from '../../../src/inventory/application/pack-variant-repository.js';
+import type { SupplierRepository } from '../../../src/inventory/application/supplier-repository.js';
+import type { PurchaseRecordRepository } from '../../../src/inventory/application/purchase-record-repository.js';
+import type { StockLocationRepository } from '../../../src/inventory/application/stock-location-repository.js';
+import type { StockRepository } from '../../../src/inventory/application/stock-repository.js';
+import type { GoodsReceiptRepository } from '../../../src/inventory/application/goods-receipt-repository.js';
+import type { PurchaseOrderRepository } from '../../../src/inventory/application/purchase-order-repository.js';
+import type { StockTransferRepository } from '../../../src/inventory/application/stock-transfer-repository.js';
+import { InMemoryIdentityRepository } from './in-memory-identity-repository.js';
+
+export const TEST_SECRET = 'unit-test-secret-0123456789abcdefghijklmnop';
+
+export const testConfig: IdentityConfig = {
+  jwtSecret: TEST_SECRET, passwordMinLength: 8, lockoutThreshold: 5, lockoutMinutes: 15,
+  accessTokenMinutes: 15, sessionIdleMinutes: 30, sessionMaxHours: 12, cookieSecure: false,
+};
+
+/** Builds the full app with a fake identity repository, a controllable clock and an Inventory supplier list. */
+export function identityApp(config: IdentityConfig = testConfig) {
+  const repository = new InMemoryIdentityRepository();
+  const clock = { now: new Date('2026-12-09T08:00:00.000Z') };
+  const supplierRepository: SupplierRepository = {
+    create: vi.fn(), update: vi.fn(), findActiveByName: vi.fn(),
+    list: vi.fn<SupplierRepository['list']>().mockResolvedValue([]),
+  };
+  const app = buildApp({
+    repository: { create: vi.fn(), update: vi.fn(), list: vi.fn(), get: vi.fn() } satisfies ItemRepository,
+    uomRepository: { create: vi.fn(), update: vi.fn(), list: vi.fn(), findActiveByName: vi.fn() } satisfies UomRepository,
+    brandRepository: { create: vi.fn(), update: vi.fn(), list: vi.fn(), findActiveByName: vi.fn() } satisfies BrandRepository,
+    packVariantRepository: { create: vi.fn(), update: vi.fn(), list: vi.fn() } satisfies PackVariantRepository,
+    supplierRepository,
+    purchaseRecordRepository: { create: vi.fn(), list: vi.fn(), getRateComparison: vi.fn() } satisfies PurchaseRecordRepository,
+    stockLocationRepository: { create: vi.fn(), update: vi.fn(), list: vi.fn() } satisfies StockLocationRepository,
+    stockRepository: { createOpening: vi.fn(), createAdjustment: vi.fn(), listBalances: vi.fn(), listMovements: vi.fn() } satisfies StockRepository,
+    goodsReceiptRepository: { create: vi.fn(), list: vi.fn(), get: vi.fn() } satisfies GoodsReceiptRepository,
+    purchaseOrderRepository: { create: vi.fn(), update: vi.fn(), cancel: vi.fn(), close: vi.fn(), list: vi.fn(), get: vi.fn() } satisfies PurchaseOrderRepository,
+    stockTransferRepository: { send: vi.fn(), receive: vi.fn(), cancel: vi.fn(), list: vi.fn(), get: vi.fn() } satisfies StockTransferRepository,
+    identity: { repository, config, clock: () => new Date(clock.now.getTime()) },
+  });
+  return { app, repository, clock, supplierRepository };
+}
+
+export function addUser(repository: InMemoryIdentityRepository, passwordHash: string, overrides: Partial<UserRecord> & { username: string; role?: Role }): UserRecord {
+  const now = new Date('2026-12-01T00:00:00.000Z');
+  const user: UserRecord = {
+    id: randomUUID(), display_name: overrides.username, role: 'OWNER', branch_id: 'branch-main', password_hash: passwordHash,
+    must_change_password: false, active: true, failed_login_count: 0, locked_until: null, last_login_at: null,
+    password_changed_at: null, created_at: now, updated_at: now, ...overrides,
+  };
+  repository.users.set(user.id, user);
+  return user;
+}
+
+export function refreshCookieOf(setCookie: string | string[] | number | undefined): string | undefined {
+  const header = Array.isArray(setCookie) ? setCookie[0] : setCookie;
+  if (typeof header !== 'string') return undefined;
+  const match = /^itp_refresh=([^;]*)/.exec(header);
+  return match?.[1] || undefined;
+}

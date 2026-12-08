@@ -35,7 +35,7 @@ describe('AI-REMOVE-001 migration (real PostgreSQL)', () => {
     await runAuthoritativeMigrate(connectionString, schema);
 
     expect(await aiObjects(admin)).toEqual({ audit_table: null, guard_function: null });
-    expect((await applied(admin)).at(-1)).toBe(AI_REMOVAL);
+    expect(await applied(admin)).toContain(AI_REMOVAL);
 
     await admin.query(`CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`);
     await expect(applyRuntimeGrants(admin, role, schema)).resolves.toBeUndefined();
@@ -53,7 +53,7 @@ describe('AI-REMOVE-001 migration (real PostgreSQL)', () => {
     await runAuthoritativeMigrate(connectionString, schema);
 
     expect(await aiObjects(admin)).toEqual({ audit_table: null, guard_function: null });
-    expect((await applied(admin)).at(-1)).toBe(AI_REMOVAL);
+    expect(await applied(admin)).toContain(AI_REMOVAL);
     // Inventory data is untouched (seeded UOMs are still there).
     expect((await admin.query('SELECT count(*)::int AS n FROM uom_master')).rows[0].n).toBe(itemsBefore);
   });
@@ -78,6 +78,6 @@ describe('AI-REMOVE-001 migration (real PostgreSQL)', () => {
     await admin.query('DROP TABLE ai_audit_log');
     await runAuthoritativeMigrate(connectionString, schema);
     expect(await aiObjects(admin)).toEqual({ audit_table: null, guard_function: null });
-    expect((await applied(admin)).at(-1)).toBe(AI_REMOVAL);
+    expect(await applied(admin)).toContain(AI_REMOVAL);
   });
 });

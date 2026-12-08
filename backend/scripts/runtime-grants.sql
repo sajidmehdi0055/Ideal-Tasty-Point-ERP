@@ -80,3 +80,18 @@ GRANT INSERT ON stock_transfer_audit TO :"runtime_role";
 
 -- Retry mappings are immutable; no UPDATE, DELETE or TRUNCATE.
 GRANT SELECT, INSERT ON goods_receipt_request TO :"runtime_role";
+
+-- Identity 1A (ADR-0014). Users and sessions are never deleted (no DELETE or
+-- TRUNCATE grant; triggers reject them too). username, id, branch_id and
+-- created_at are not updatable by the API. The security log is INSERT-only:
+-- the runtime role can neither read back nor change it.
+GRANT SELECT ON app_user, user_session TO :"runtime_role";
+GRANT INSERT (id, username, display_name, role, branch_id, password_hash, must_change_password, password_changed_at)
+  ON app_user TO :"runtime_role";
+GRANT UPDATE (display_name, role, active, password_hash, must_change_password, failed_login_count, locked_until,
+  last_login_at, password_changed_at, updated_at) ON app_user TO :"runtime_role";
+GRANT INSERT (id, user_id, refresh_token_hash, created_at, last_used_at, idle_expires_at, absolute_expires_at, user_agent, ip)
+  ON user_session TO :"runtime_role";
+GRANT UPDATE (refresh_token_hash, previous_refresh_token_hash, last_used_at, idle_expires_at, revoked_at, revoked_reason)
+  ON user_session TO :"runtime_role";
+GRANT INSERT ON identity_audit TO :"runtime_role";

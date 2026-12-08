@@ -13,11 +13,22 @@ import { PgStockRepository } from './inventory/persistence/pg-stock-repository.j
 import { PgGoodsReceiptRepository } from './inventory/persistence/pg-goods-receipt-repository.js';
 import { PgPurchaseOrderRepository } from './inventory/persistence/pg-purchase-order-repository.js';
 import { PgStockTransferRepository } from './inventory/persistence/pg-stock-transfer-repository.js';
+import { IdentityConfigError, loadIdentityConfig, type IdentityConfig } from './identity/config.js';
+import { PgIdentityRepository } from './identity/persistence/pg-identity-repository.js';
 
 const env = z.object({ DATABASE_URL: z.string().min(1), PORT: z.coerce.number().int().min(1).max(65535).default(3000) }).parse(process.env);
+let identityConfig: IdentityConfig;
+try {
+  identityConfig = loadIdentityConfig(process.env);
+} catch (error) {
+  if (!(error instanceof IdentityConfigError)) throw error;
+  // Refuse to start: without a strong AUTH_JWT_SECRET nobody could sign in safely.
+  console.error(`${error.message}\nThe API was not started. See backend/README.md, "Login and users (ADR-0014)".`);
+  process.exit(1);
+}
 const pool = new Pool({ connectionString: env.DATABASE_URL });
-// No development header-to-role shortcut: standalone server denies writes until
-// a trusted AuthContext provider is integrated through buildApp's composition boundary.
+// The real AuthContext provider (ADR-0014): Bearer access token -> session and
+// user loaded from the database on every request. No header-to-role shortcut.
 const app = buildApp({
   repository: new PgItemRepository(pool),
   uomRepository: new PgUomRepository(pool),
@@ -30,6 +41,7 @@ const app = buildApp({
   goodsReceiptRepository: new PgGoodsReceiptRepository(pool),
   purchaseOrderRepository: new PgPurchaseOrderRepository(pool),
   stockTransferRepository: new PgStockTransferRepository(pool),
+  identity: { repository: new PgIdentityRepository(pool), config: identityConfig },
 });
 app.addHook('onClose', async () => { await pool.end(); });
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { void app.close(); });
