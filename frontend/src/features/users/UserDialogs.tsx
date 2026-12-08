@@ -341,6 +341,9 @@ export function ResetPasswordDialog({
       await onReset(password);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'PASSWORD_TOO_SHORT') setError(PASSWORD_TOO_SHORT_MESSAGE);
+      else if (err instanceof ApiError && err.code === 'CANNOT_RESET_SELF') {
+        setFormError("You can't reset your own password here. Use Change password in your user menu.");
+      }
       else if (err instanceof ApiError && err.code === 'VALIDATION_ERROR' && err.issues?.[0]?.path[0] === 'temporary_password') {
         setError(err.issues[0].message);
       } else setFormError(describeUsersError(err));

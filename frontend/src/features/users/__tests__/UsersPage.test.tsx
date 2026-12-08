@@ -284,6 +284,19 @@ describe('UsersPage — Reset password', () => {
     expect(calls('POST', '/api/users/u-3/reset-password')).toHaveLength(0);
   });
 
+  it("disables Reset password on the Owner's own row and points to Change password", async () => {
+    await renderPage();
+    const own = screen.getByRole('button', { name: 'Reset password for Imran Ahmed' });
+    expect(own).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(own);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    own.focus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Use Change password in your user menu');
+    expect(own).toHaveAccessibleDescription('Use Change password in your user menu');
+    // Other rows keep the action.
+    expect(screen.getByRole('button', { name: 'Reset password for Bilal Khan' })).not.toHaveAttribute('aria-disabled');
+  });
+
   it('can show the typed password to check it', async () => {
     const dialog = within(await openReset());
     await userEvent.click(dialog.getByLabelText('Show password'));
@@ -305,6 +318,7 @@ describe('UsersPage — Reset password', () => {
   it.each([
     [400, 'PASSWORD_TOO_SHORT', 'This password is too short. Use at least 8 characters.'],
     [404, 'USER_NOT_FOUND', 'This user no longer exists. Close this dialog and refresh the list.'],
+    [409, 'CANNOT_RESET_SELF', "You can't reset your own password here. Use Change password in your user menu."],
   ])('shows %s %s inline', async (status, code, message) => {
     routes['POST /api/users/u-3/reset-password'] = () => errorResponse(status, code);
     const dialog = within(await openReset());

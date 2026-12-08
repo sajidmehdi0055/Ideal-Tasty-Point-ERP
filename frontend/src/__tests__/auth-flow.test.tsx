@@ -232,6 +232,19 @@ describe('must change password', () => {
     expect(screen.getByText('Password changed')).toBeInTheDocument();
   });
 
+  it('on 423 ACCOUNT_LOCKED signs out to the Login screen and says until when', async () => {
+    await openForced();
+    routes['POST /api/auth/change-password'] = () =>
+      errorResponse(423, 'ACCOUNT_LOCKED', { locked_until: '2026-12-09T10:15:00.000Z' });
+    await fillChange('wrong-pass', 'new-pass-123', 'new-pass-123');
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Too many wrong passwords. Your account is locked until 09 Dec 2026, 15:15. Sign in again after that.',
+    );
+    expect(calls('POST', '/api/auth/logout')).toHaveLength(0); // the server already ended every session
+  });
+
   it('can log out from the forced screen', async () => {
     await openForced();
     routes['POST /api/auth/logout'] = () => new Response(null, { status: 204 });
@@ -278,6 +291,30 @@ describe('signed in', () => {
     expect(await screen.findByText('Password changed')).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Change password' })).not.toBeInTheDocument();
     expect(calls('POST', '/api/auth/change-password')).toHaveLength(1);
+  });
+
+  it('a 423 ACCOUNT_LOCKED in the change-password dialog signs out to the Login screen', async () => {
+    routes['POST /api/auth/refresh'] = signedInAs(fakeUser('MANAGER'));
+    routes['POST /api/auth/change-password'] = () =>
+      errorResponse(423, 'ACCOUNT_LOCKED', { locked_until: '2026-12-09T10:15:00.000Z' });
+    routes['POST /api/auth/login'] = signedInAs(fakeUser('MANAGER'));
+    startApp();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'User menu: Bilal Khan, Manager' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Change password' }));
+    const dialog = screen.getByRole('dialog', { name: 'Change password' });
+    await userEvent.type(within(dialog).getByLabelText('Current password'), 'wrong-pass');
+    await userEvent.type(within(dialog).getByLabelText('New password'), 'new-pass-12');
+    await userEvent.type(within(dialog).getByLabelText('Repeat new password'), 'new-pass-12');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Change password' }));
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Your account is locked until 09 Dec 2026, 15:15.');
+    expect(screen.queryByRole('button', { name: /user menu/i })).not.toBeInTheDocument();
+
+    // The notice goes away once the user signs in again.
+    await fillLogin('bilal', 'pass-1234{Enter}');
+    expect(await screen.findByRole('button', { name: 'User menu: Bilal Khan, Manager' })).toBeInTheDocument();
   });
 
   it('shows the Login screen when a 401 cannot be fixed by a refresh', async () => {

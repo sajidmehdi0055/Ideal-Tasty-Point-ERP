@@ -1,6 +1,7 @@
 import { ApiError, SERVER_UNREACHABLE_MESSAGE } from '../../lib/api-client';
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '../../lib/auth-types';
 import { formatDateTime } from '../../lib/format';
+import { lockedOutNotice } from '../../lib/auth';
 
 /** Login screen errors (Identity 1A contract: 401 INVALID_CREDENTIALS, 423 ACCOUNT_LOCKED). */
 export function describeLoginError(error: unknown): string {
@@ -65,6 +66,9 @@ export function mapChangePasswordError(error: unknown): ChangePasswordErrors {
     }
     case 'NETWORK_ERROR':
       return { form: SERVER_UNREACHABLE_MESSAGE };
+    case 'ACCOUNT_LOCKED':
+      // The AuthProvider signs the user out and the Login screen explains it; this only shows if the form is still open.
+      return { form: lockedOutNotice(error.details?.locked_until) };
     default:
       return { form: error.message };
   }

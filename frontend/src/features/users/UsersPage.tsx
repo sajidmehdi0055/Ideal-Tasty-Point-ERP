@@ -7,6 +7,7 @@ import {
   LoadingState,
   NoAccessState,
   PageIntro,
+  Tooltip,
   useToast,
 } from '../../design-system/components';
 import {
@@ -195,14 +196,31 @@ function UsersContent({ currentUserId }: { currentUserId: string }) {
                     >
                       Edit
                     </Button>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      aria-label={`Reset password for ${user.display_name}`}
-                      onClick={() => setDialog({ kind: 'reset', user })}
-                    >
-                      Reset password
-                    </Button>
+                    {isSelf ? (
+                      // The server refuses a reset of your own account (409 CANNOT_RESET_SELF).
+                      // aria-disabled (not disabled) keeps it focusable so the tooltip can explain why.
+                      <Tooltip content="Use Change password in your user menu">
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          aria-label={`Reset password for ${user.display_name}`}
+                          aria-disabled="true"
+                          onClick={event => event.preventDefault()}
+                          className="cursor-not-allowed opacity-50 hover:bg-transparent"
+                        >
+                          Reset password
+                        </Button>
+                      </Tooltip>
+                    ) : (
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        aria-label={`Reset password for ${user.display_name}`}
+                        onClick={() => setDialog({ kind: 'reset', user })}
+                      >
+                        Reset password
+                      </Button>
+                    )}
                     <Button
                       size="xs"
                       variant="ghost"

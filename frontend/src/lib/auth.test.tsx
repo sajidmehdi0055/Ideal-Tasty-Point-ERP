@@ -161,6 +161,25 @@ describe('AuthProvider actions', () => {
     });
   });
 
+  it('changePassword answered 423 ACCOUNT_LOCKED signs out locally, forgets the token and sets a notice', async () => {
+    stubFetch(url =>
+      url === '/api/auth/refresh'
+        ? jsonResponse(fakeLoginResult())
+        : errorResponse(423, 'ACCOUNT_LOCKED', { locked_until: '2026-12-09T10:15:00.000Z' }),
+    );
+    renderProvider();
+    await waitFor(() => expect(probe()).toHaveTextContent('signed-in'));
+
+    await act(async () => {
+      await expect(current.api!.changePassword('wrong', 'new-pass-12')).rejects.toMatchObject({ code: 'ACCOUNT_LOCKED' });
+    });
+    expect(probe()).toHaveTextContent('signed-out');
+    expect(getAccessToken()).toBeNull();
+    expect(current.api!.notice).toBe(
+      'Too many wrong passwords. Your account is locked until 09 Dec 2026, 15:15. Sign in again after that.',
+    );
+  });
+
   it('signs out when an API 401 cannot be fixed by a refresh', async () => {
     let refreshes = 0;
     stubFetch(url => {

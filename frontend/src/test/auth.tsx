@@ -37,6 +37,7 @@ export function TestAuthProvider({
   const context: AuthContextValue = {
     status: user ? 'signed-in' : 'signed-out',
     user,
+    notice: null,
     login: async () => user ?? fakeUser(),
     logout: async () => {},
     changePassword: async () => user ?? fakeUser(),
