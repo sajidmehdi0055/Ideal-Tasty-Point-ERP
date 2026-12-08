@@ -75,6 +75,7 @@ describe('S-01 real PostgreSQL migration and persistence', () => {
       '202609270004_ai_s01_audit_log',
       '202610030001_inventory_receipt_idempotency',
       '202612090001_remove_ai_audit_log',
+      '202612090002_identity_users_sessions',
     ]);
     // Re-running the same authoritative command against an up-to-date schema
     // must be a genuine no-op: same migrations recorded, nothing duplicated.

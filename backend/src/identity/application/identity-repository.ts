@@ -1,0 +1,103 @@
+import type { Role, UserRecord } from '../domain/user.js';
+
+export const AUDIT_EVENTS = [
+  'LOGIN_SUCCEEDED', 'LOGIN_FAILED', 'ACCOUNT_LOCKED', 'LOGOUT', 'REFRESH_REUSE_DETECTED',
+  'PASSWORD_CHANGED', 'PASSWORD_RESET', 'USER_CREATED', 'USER_UPDATED', 'SESSIONS_REVOKED',
+] as const;
+export type AuditEventType = typeof AUDIT_EVENTS[number];
+
+export const REVOKE_REASONS = [
+  'LOGOUT', 'REFRESH_REUSE', 'PASSWORD_CHANGED', 'PASSWORD_RESET', 'USER_DEACTIVATED', 'REVOKED_BY_OWNER',
+] as const;
+export type RevokeReason = typeof REVOKE_REASONS[number];
+
+/** One security-log row. Must never contain a password, hash or token. */
+export interface AuditEvent {
+  event_type: AuditEventType;
+  actor_user_id: string | null;
+  target_user_id: string | null;
+  username_attempted?: string | null;
+  ip: string | null;
+  details?: Record<string, unknown> | null;
+}
+
+export interface SessionRecord {
+  id: string;
+  user_id: string;
+  created_at: Date;
+  last_used_at: Date;
+  idle_expires_at: Date;
+  absolute_expires_at: Date;
+  revoked_at: Date | null;
+  revoked_reason: RevokeReason | null;
+}
+
+export interface NewSession {
+  id: string;
+  user_id: string;
+  refresh_token_hash: string;
+  created_at: Date;
+  idle_expires_at: Date;
+  absolute_expires_at: Date;
+  user_agent: string | null;
+  ip: string | null;
+}
+
+export interface NewUser {
+  id: string;
+  username: string;
+  display_name: string;
+  role: Role;
+  branch_id: string;
+  password_hash: string;
+  must_change_password: boolean;
+  password_changed_at: Date | null;
+}
+
+export type UserChanges = Partial<Pick<UserRecord,
+  'display_name' | 'role' | 'active' | 'password_hash' | 'must_change_password' | 'failed_login_count'
+  | 'locked_until' | 'last_login_at' | 'password_changed_at'>>;
+
+export interface SessionChanges {
+  refresh_token_hash?: string;
+  previous_refresh_token_hash?: string | null;
+  last_used_at?: Date;
+  idle_expires_at?: Date;
+}
+
+/** Work inside one database transaction; row locks are held until it ends. */
+export interface IdentityTransaction {
+  /** SELECT ... FOR UPDATE. */
+  lockUser(id: string): Promise<UserRecord | null>;
+  /** Plain read without a lock (avoids lock-order deadlocks on the refresh path). */
+  findUserById(id: string): Promise<UserRecord | null>;
+  findUserByUsername(username: string): Promise<UserRecord | null>;
+  /** Locks every active Owner row (stable order) and returns their ids. */
+  lockActiveOwnerIds(): Promise<string[]>;
+  /** Throws AppError 409 USERNAME_TAKEN on a duplicate username. */
+  insertUser(user: NewUser, now: Date): Promise<UserRecord>;
+  updateUser(id: string, changes: UserChanges, now: Date): Promise<UserRecord>;
+  insertSession(session: NewSession): Promise<void>;
+  /** Locks the session whose current or previous refresh hash equals `hash`. */
+  lockSessionByRefreshHash(hash: string): Promise<{ session: SessionRecord; matched: 'CURRENT' | 'PREVIOUS' } | null>;
+  lockSession(id: string): Promise<SessionRecord | null>;
+  updateSession(id: string, changes: SessionChanges): Promise<void>;
+  /** Revokes one session if it is not revoked yet; returns whether it changed. */
+  revokeSession(id: string, reason: RevokeReason, now: Date): Promise<boolean>;
+  /** Revokes every unrevoked session of the user (except one, if given); returns the count. */
+  revokeUserSessions(userId: string, reason: RevokeReason, now: Date, exceptSessionId?: string): Promise<number>;
+  appendAudit(event: AuditEvent): Promise<void>;
+}
+
+export interface IdentityRepository {
+  transaction<T>(work: (tx: IdentityTransaction) => Promise<T>): Promise<T>;
+  findUserByUsername(username: string): Promise<UserRecord | null>;
+  findUserById(id: string): Promise<UserRecord | null>;
+  listUsers(): Promise<UserRecord[]>;
+  /** Session and its user in one query. */
+  findSessionWithUser(sessionId: string): Promise<{ session: SessionRecord; user: UserRecord } | null>;
+  /** Records activity on an unrevoked session (sliding idle expiry). */
+  touchSession(sessionId: string, now: Date, idleExpiresAt: Date): Promise<void>;
+  /** A standalone security-log row (e.g. a failed login for an unknown username). */
+  appendAudit(event: AuditEvent): Promise<void>;
+}

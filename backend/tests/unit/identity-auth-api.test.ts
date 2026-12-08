@@ -1,0 +1,390 @@
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { hashPassword } from '../../src/identity/crypto/password.js';
+import { signAccessToken } from '../../src/identity/crypto/jwt.js';
+import { addUser, identityApp, refreshCookieOf, TEST_SECRET, testConfig } from './helpers/identity-app.js';
+
+const PASSWORD = 'good-password-1';
+let passwordHash: string;
+const apps: FastifyInstance[] = [];
+
+beforeAll(async () => { passwordHash = await hashPassword(PASSWORD); });
+afterEach(async () => { await Promise.all(apps.splice(0).map(app => app.close())); });
+
+function setup() {
+  const context = identityApp();
+  apps.push(context.app);
+  const owner = addUser(context.repository, passwordHash, { username: 'owner.one', display_name: 'Owner One' });
+  return { ...context, owner };
+}
+
+type Ctx = ReturnType<typeof setup>;
+
+async function login(ctx: Ctx, username = 'owner.one', password = PASSWORD) {
+  return ctx.app.inject({ method: 'POST', url: '/api/auth/login', payload: { username, password }, headers: { 'user-agent': 'vitest' } });
+}
+
+async function signIn(ctx: Ctx, username = 'owner.one') {
+  const response = await login(ctx, username);
+  expect(response.statusCode).toBe(200);
+  return { token: response.json().access_token as string, refresh: refreshCookieOf(response.headers['set-cookie'])! };
+}
+
+const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+const cookie = (refresh: string) => ({ cookie: `itp_refresh=${refresh}` });
+
+describe('POST /api/auth/login', () => {
+  it('returns LoginResult, sets the refresh cookie and audits LOGIN_SUCCEEDED', async () => {
+    const ctx = setup();
+    const response = await login(ctx, '  OWNER.One ');
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    expect(body).toEqual({
+      access_token: expect.any(String), expires_in: 900,
+      user: { id: ctx.owner.id, username: 'owner.one', display_name: 'Owner One', role: 'OWNER', branch_id: 'branch-main', must_change_password: false },
+    });
+    expect(JSON.stringify(body)).not.toContain('password_hash');
+    const setCookie = String(response.headers['set-cookie']);
+    expect(setCookie).toMatch(/^itp_refresh=[A-Za-z0-9_-]{43}; HttpOnly; SameSite=Strict; Path=\/api\/auth; Max-Age=43200$/);
+    expect(ctx.repository.sessions.size).toBe(1);
+    expect(ctx.repository.audit.map(e => e.event_type)).toEqual(['LOGIN_SUCCEEDED']);
+    expect(ctx.repository.users.get(ctx.owner.id)!.last_login_at).toEqual(ctx.clock.now);
+  });
+
+  it('sets Secure on the cookie when AUTH_COOKIE_SECURE=true', async () => {
+    const context = identityApp({ ...testConfig, cookieSecure: true });
+    apps.push(context.app);
+    addUser(context.repository, passwordHash, { username: 'owner.one' });
+    const response = await context.app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'owner.one', password: PASSWORD } });
+    expect(String(response.headers['set-cookie'])).toMatch(/; Secure$/);
+  });
+
+  it.each([
+    ['unknown user', 'nobody', PASSWORD],
+    ['wrong password', 'owner.one', 'wrong-password'],
+  ])('answers 401 INVALID_CREDENTIALS for %s', async (_case, username, password) => {
+    const ctx = setup();
+    const response = await login(ctx, username, password);
+    expect(response.statusCode).toBe(401);
+    expect(response.json()).toEqual({ error: 'INVALID_CREDENTIALS', message: 'Username or password is incorrect' });
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(ctx.repository.audit.map(e => e.event_type)).toEqual(['LOGIN_FAILED']);
+  });
+
+  it('answers 401 INVALID_CREDENTIALS for an inactive user, even with the right password', async () => {
+    const ctx = setup();
+    addUser(ctx.repository, passwordHash, { username: 'gone', active: false });
+    const response = await login(ctx, 'gone');
+    expect(response.statusCode).toBe(401);
+    expect(response.json().error).toBe('INVALID_CREDENTIALS');
+    expect(ctx.repository.sessions.size).toBe(0);
+  });
+
+  it.each([{}, { username: 'a' }, { username: 'a', password: '' }, { username: 'a', password: 'x', extra: 1 }, { username: 'a', password: 'x'.repeat(201) }])(
+    'answers 400 VALIDATION_ERROR for body %j', async payload => {
+      const ctx = setup();
+      const response = await ctx.app.inject({ method: 'POST', url: '/api/auth/login', payload });
+      expect(response.statusCode).toBe(400);
+      expect(response.json().error).toBe('VALIDATION_ERROR');
+    });
+
+  it('locks after the threshold, answers 423 while locked without checking the password or extending the lock', async () => {
+    const ctx = setup();
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      expect((await login(ctx, 'owner.one', 'wrong-password')).statusCode).toBe(401);
+      expect(ctx.repository.users.get(ctx.owner.id)!.failed_login_count).toBe(attempt);
+    }
+    const fifth = await login(ctx, 'owner.one', 'wrong-password');
+    expect(fifth.statusCode).toBe(401);
+    const lockedUntil = new Date(ctx.clock.now.getTime() + 15 * 60_000);
+    expect(ctx.repository.users.get(ctx.owner.id)!.locked_until).toEqual(lockedUntil);
+    expect(ctx.repository.audit.filter(e => e.event_type === 'ACCOUNT_LOCKED')).toHaveLength(1);
+
+    ctx.clock.now = new Date(ctx.clock.now.getTime() + 60_000);
+    for (const password of [PASSWORD, 'wrong-password']) {
+      const response = await login(ctx, 'owner.one', password);
+      expect(response.statusCode).toBe(423);
+      expect(response.json()).toEqual({ error: 'ACCOUNT_LOCKED', message: expect.any(String), locked_until: lockedUntil.toISOString() });
+    }
+    expect(ctx.repository.users.get(ctx.owner.id)!.locked_until).toEqual(lockedUntil);
+    expect(ctx.repository.audit.filter(e => e.event_type === 'ACCOUNT_LOCKED')).toHaveLength(1);
+
+    ctx.clock.now = new Date(lockedUntil.getTime() + 1000);
+    expect((await login(ctx)).statusCode).toBe(200);
+    expect(ctx.repository.users.get(ctx.owner.id)).toMatchObject({ failed_login_count: 0, locked_until: null });
+  });
+
+  it('a successful login resets the failed count', async () => {
+    const ctx = setup();
+    await login(ctx, 'owner.one', 'wrong-password');
+    await login(ctx, 'owner.one', 'wrong-password');
+    expect(ctx.repository.users.get(ctx.owner.id)!.failed_login_count).toBe(2);
+    expect((await login(ctx)).statusCode).toBe(200);
+    expect(ctx.repository.users.get(ctx.owner.id)!.failed_login_count).toBe(0);
+  });
+});
+
+describe('GET /api/auth/me and Bearer handling', () => {
+  it('returns CurrentUser for a valid token', async () => {
+    const ctx = setup();
+    const { token } = await signIn(ctx);
+    const response = await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(token) });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ id: ctx.owner.id, username: 'owner.one', display_name: 'Owner One', role: 'OWNER', branch_id: 'branch-main', must_change_password: false });
+  });
+
+  it.each([
+    ['no header', {}],
+    ['not Bearer', { authorization: 'Basic abc' }],
+    ['garbage token', { authorization: 'Bearer not.a.jwt' }],
+    ['empty bearer', { authorization: 'Bearer ' }],
+  ])('answers 401 UNAUTHENTICATED with %s', async (_case, headers) => {
+    const ctx = setup();
+    const response = await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers });
+    expect(response.statusCode).toBe(401);
+    expect(response.json().error).toBe('UNAUTHENTICATED');
+  });
+
+  it('answers 401 for a token signed with another secret, an expired token or an unknown session', async () => {
+    const ctx = setup();
+    const { token } = await signIn(ctx);
+    const sessionId = [...ctx.repository.sessions.keys()][0]!;
+    const forged = signAccessToken({ sub: ctx.owner.id, sid: sessionId }, `${TEST_SECRET}-other`, ctx.clock.now, 900);
+    const unknown = signAccessToken({ sub: ctx.owner.id, sid: '00000000-0000-4000-8000-000000000000' }, TEST_SECRET, ctx.clock.now, 900);
+    for (const candidate of [forged, unknown]) {
+      expect((await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(candidate) })).statusCode).toBe(401);
+    }
+    ctx.clock.now = new Date(ctx.clock.now.getTime() + 16 * 60_000);
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(token) })).statusCode).toBe(401);
+  });
+
+  it('accepts a lower-case bearer scheme', async () => {
+    const ctx = setup();
+    const { token } = await signIn(ctx);
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: { authorization: `bearer ${token}` } })).statusCode).toBe(200);
+  });
+
+  it('rejects a revoked session, an inactive user and an idle-expired session at once', async () => {
+    const ctx = setup();
+    const { token } = await signIn(ctx);
+    const session = [...ctx.repository.sessions.values()][0]!;
+    ctx.repository.users.set(ctx.owner.id, { ...ctx.owner, active: false });
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(token) })).statusCode).toBe(401);
+    ctx.repository.users.set(ctx.owner.id, { ...ctx.owner, active: true });
+    ctx.repository.sessions.set(session.id, { ...session, revoked_at: ctx.clock.now, revoked_reason: 'REVOKED_BY_OWNER' });
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(token) })).statusCode).toBe(401);
+    ctx.repository.sessions.set(session.id, { ...session, idle_expires_at: new Date(ctx.clock.now.getTime() - 1) });
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(token) })).statusCode).toBe(401);
+  });
+
+  it('slides the idle expiry at most once per minute', async () => {
+    const ctx = setup();
+    const { token } = await signIn(ctx);
+    const sessionId = [...ctx.repository.sessions.keys()][0]!;
+    await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(token) });
+    expect(ctx.repository.touches).toBe(0);
+    ctx.clock.now = new Date(ctx.clock.now.getTime() + 61_000);
+    await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(token) });
+    await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(token) });
+    expect(ctx.repository.touches).toBe(1);
+    expect(ctx.repository.sessions.get(sessionId)!.idle_expires_at).toEqual(new Date(ctx.clock.now.getTime() + 30 * 60_000));
+  });
+
+  it('expires a session after 30 idle minutes', async () => {
+    const ctx = setup();
+    const { refresh } = await signIn(ctx);
+    ctx.clock.now = new Date(ctx.clock.now.getTime() + 31 * 60_000);
+    const response = await ctx.app.inject({ method: 'POST', url: '/api/auth/refresh', headers: cookie(refresh) });
+    expect(response.statusCode).toBe(401);
+    expect(response.json().error).toBe('SESSION_EXPIRED');
+  });
+
+  it('ends a session at the absolute maximum even when it stays active', async () => {
+    const ctx = setup();
+    let { refresh } = await signIn(ctx);
+    for (let step = 0; step < 12 * 3; step += 1) {
+      ctx.clock.now = new Date(ctx.clock.now.getTime() + 20 * 60_000);
+      const response = await ctx.app.inject({ method: 'POST', url: '/api/auth/refresh', headers: cookie(refresh) });
+      if (response.statusCode !== 200) {
+        expect(step).toBe(35);
+        expect(response.json().error).toBe('SESSION_EXPIRED');
+        return;
+      }
+      refresh = refreshCookieOf(response.headers['set-cookie'])!;
+    }
+    expect.unreachable('session should have ended at 12 hours');
+  });
+});
+
+describe('POST /api/auth/refresh', () => {
+  it('rotates the refresh token and returns a fresh LoginResult', async () => {
+    const ctx = setup();
+    const first = await signIn(ctx);
+    const response = await ctx.app.inject({ method: 'POST', url: '/api/auth/refresh', headers: cookie(first.refresh) });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ expires_in: 900, user: { id: ctx.owner.id } });
+    const rotated = refreshCookieOf(response.headers['set-cookie']);
+    expect(rotated).toBeDefined();
+    expect(rotated).not.toBe(first.refresh);
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(response.json().access_token) })).statusCode).toBe(200);
+  });
+
+  it('detects reuse of the previous token: revokes the session, audits, clears the cookie', async () => {
+    const ctx = setup();
+    const first = await signIn(ctx);
+    const rotatedResponse = await ctx.app.inject({ method: 'POST', url: '/api/auth/refresh', headers: cookie(first.refresh) });
+    const rotated = refreshCookieOf(rotatedResponse.headers['set-cookie'])!;
+    const reuse = await ctx.app.inject({ method: 'POST', url: '/api/auth/refresh', headers: cookie(first.refresh) });
+    expect(reuse.statusCode).toBe(401);
+    expect(reuse.json().error).toBe('SESSION_EXPIRED');
+    expect(String(reuse.headers['set-cookie'])).toContain('itp_refresh=; HttpOnly; SameSite=Strict; Path=/api/auth; Max-Age=0');
+    expect(ctx.repository.audit.map(e => e.event_type)).toContain('REFRESH_REUSE_DETECTED');
+    expect((await ctx.app.inject({ method: 'POST', url: '/api/auth/refresh', headers: cookie(rotated) })).statusCode).toBe(401);
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(first.token) })).statusCode).toBe(401);
+  });
+
+  it.each([undefined, 'itp_refresh=', 'itp_refresh=short', `itp_refresh=${'A'.repeat(43)}`])('answers 401 SESSION_EXPIRED for cookie %j', async header => {
+    const ctx = setup();
+    const response = await ctx.app.inject({ method: 'POST', url: '/api/auth/refresh', headers: header ? { cookie: header } : {} });
+    expect(response.statusCode).toBe(401);
+    expect(response.json()).toEqual({ error: 'SESSION_EXPIRED', message: expect.any(String) });
+    expect(String(response.headers['set-cookie'])).toContain('Max-Age=0');
+  });
+
+  it('refuses refresh for a deactivated user', async () => {
+    const ctx = setup();
+    const { refresh } = await signIn(ctx);
+    ctx.repository.users.set(ctx.owner.id, { ...ctx.owner, active: false });
+    expect((await ctx.app.inject({ method: 'POST', url: '/api/auth/refresh', headers: cookie(refresh) })).statusCode).toBe(401);
+  });
+});
+
+describe('POST /api/auth/logout', () => {
+  it('revokes the session named by the cookie, audits LOGOUT and clears the cookie', async () => {
+    const ctx = setup();
+    const { token, refresh } = await signIn(ctx);
+    const response = await ctx.app.inject({ method: 'POST', url: '/api/auth/logout', headers: cookie(refresh) });
+    expect(response.statusCode).toBe(204);
+    expect(String(response.headers['set-cookie'])).toContain('Max-Age=0');
+    expect(ctx.repository.audit.map(e => e.event_type)).toContain('LOGOUT');
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(token) })).statusCode).toBe(401);
+  });
+
+  it('revokes the session named by the access token alone', async () => {
+    const ctx = setup();
+    const { token, refresh } = await signIn(ctx);
+    expect((await ctx.app.inject({ method: 'POST', url: '/api/auth/logout', headers: bearer(token) })).statusCode).toBe(204);
+    expect((await ctx.app.inject({ method: 'POST', url: '/api/auth/refresh', headers: cookie(refresh) })).statusCode).toBe(401);
+  });
+
+  it('never fails without or with unknown credentials', async () => {
+    const ctx = setup();
+    for (const headers of [{}, { cookie: 'itp_refresh=nonsense' }, { authorization: 'Bearer x.y.z' }]) {
+      const response = await ctx.app.inject({ method: 'POST', url: '/api/auth/logout', headers });
+      expect(response.statusCode).toBe(204);
+    }
+    expect(ctx.repository.audit).toHaveLength(0);
+  });
+});
+
+describe('POST /api/auth/change-password', () => {
+  async function mustChangeUser(ctx: Ctx) {
+    const user = addUser(ctx.repository, passwordHash, { username: 'new.keeper', role: 'STORE_KEEPER', must_change_password: true });
+    return { user, ...(await signIn(ctx, 'new.keeper')) };
+  }
+
+  it('changes the password, clears must_change_password, returns fresh tokens and revokes other sessions', async () => {
+    const ctx = setup();
+    const { user, token } = await mustChangeUser(ctx);
+    const other = await signIn(ctx, 'new.keeper');
+    const response = await ctx.app.inject({
+      method: 'POST', url: '/api/auth/change-password', headers: bearer(token),
+      payload: { current_password: PASSWORD, new_password: 'brand-new-pass' },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ expires_in: 900, user: { id: user.id, must_change_password: false } });
+    expect(refreshCookieOf(response.headers['set-cookie'])).toBeDefined();
+    const stored = ctx.repository.users.get(user.id)!;
+    expect(stored.must_change_password).toBe(false);
+    expect(stored.password_hash).not.toBe(passwordHash);
+    expect(stored.password_changed_at).toEqual(ctx.clock.now);
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(other.token) })).statusCode).toBe(401);
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(response.json().access_token) })).statusCode).toBe(200);
+    expect((await ctx.app.inject({ method: 'POST', url: '/api/auth/refresh', headers: cookie(other.refresh) })).statusCode).toBe(401);
+    expect(ctx.repository.audit.filter(e => e.event_type === 'PASSWORD_CHANGED')).toHaveLength(1);
+    expect((await login(ctx, 'new.keeper', 'brand-new-pass')).statusCode).toBe(200);
+    expect((await login(ctx, 'new.keeper', PASSWORD)).statusCode).toBe(401);
+  });
+
+  it.each([
+    [{ current_password: PASSWORD, new_password: 'short' }, 400, 'PASSWORD_TOO_SHORT'],
+    [{ current_password: PASSWORD, new_password: PASSWORD }, 400, 'PASSWORD_UNCHANGED'],
+    [{ current_password: 'wrong-password', new_password: 'brand-new-pass' }, 401, 'INVALID_CREDENTIALS'],
+    [{ current_password: PASSWORD }, 400, 'VALIDATION_ERROR'],
+    [{ current_password: PASSWORD, new_password: 'x'.repeat(201) }, 400, 'VALIDATION_ERROR'],
+  ])('rejects %j with %i %s', async (payload, status, code) => {
+    const ctx = setup();
+    const { token } = await mustChangeUser(ctx);
+    const response = await ctx.app.inject({ method: 'POST', url: '/api/auth/change-password', headers: bearer(token), payload });
+    expect(response.statusCode).toBe(status);
+    expect(response.json().error).toBe(code);
+  });
+
+  it('requires an access token', async () => {
+    const ctx = setup();
+    const response = await ctx.app.inject({ method: 'POST', url: '/api/auth/change-password', payload: { current_password: PASSWORD, new_password: 'brand-new-pass' } });
+    expect(response.statusCode).toBe(401);
+    expect(response.json().error).toBe('UNAUTHENTICATED');
+  });
+});
+
+describe('PASSWORD_CHANGE_REQUIRED gate', () => {
+  it('blocks Inventory and user routes but not me/change-password/logout', async () => {
+    const ctx = setup();
+    addUser(ctx.repository, passwordHash, { username: 'temp.owner', must_change_password: true });
+    const { token } = await signIn(ctx, 'temp.owner');
+    for (const request of [
+      { method: 'GET' as const, url: '/api/inventory/suppliers' },
+      { method: 'POST' as const, url: '/api/inventory/items', payload: {} },
+      { method: 'GET' as const, url: '/api/users' },
+    ]) {
+      const response = await ctx.app.inject({ ...request, headers: bearer(token) });
+      expect(response.statusCode).toBe(403);
+      expect(response.json().error).toBe('PASSWORD_CHANGE_REQUIRED');
+    }
+    expect(ctx.supplierRepository.list).not.toHaveBeenCalled();
+    const me = await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(token) });
+    expect(me.statusCode).toBe(200);
+    expect(me.json().must_change_password).toBe(true);
+
+    const changed = await ctx.app.inject({
+      method: 'POST', url: '/api/auth/change-password', headers: bearer(token),
+      payload: { current_password: PASSWORD, new_password: 'brand-new-pass' },
+    });
+    expect(changed.statusCode).toBe(200);
+    const fresh = changed.json().access_token as string;
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/inventory/suppliers', headers: bearer(fresh) })).statusCode).toBe(200);
+    expect((await ctx.app.inject({ method: 'POST', url: '/api/auth/logout', headers: bearer(fresh) })).statusCode).toBe(204);
+  });
+
+  it('keeps Inventory permissions unchanged: Store Keeper 403 FORBIDDEN, no token 401', async () => {
+    const ctx = setup();
+    addUser(ctx.repository, passwordHash, { username: 'keeper', role: 'STORE_KEEPER' });
+    const { token } = await signIn(ctx, 'keeper');
+    const keeper = await ctx.app.inject({ method: 'GET', url: '/api/inventory/suppliers', headers: bearer(token) });
+    expect(keeper.statusCode).toBe(403);
+    expect(keeper.json().error).toBe('FORBIDDEN');
+    const anonymous = await ctx.app.inject({ method: 'GET', url: '/api/inventory/suppliers' });
+    expect(anonymous.statusCode).toBe(401);
+    expect(anonymous.json().error).toBe('UNAUTHENTICATED');
+    const owner = await signIn(ctx);
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/inventory/suppliers', headers: bearer(owner.token) })).statusCode).toBe(200);
+  });
+
+  it('reads role and branch from the database, not from the token', async () => {
+    const ctx = setup();
+    const { token } = await signIn(ctx);
+    ctx.repository.users.set(ctx.owner.id, { ...ctx.owner, role: 'STORE_KEEPER' });
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/inventory/suppliers', headers: bearer(token) })).statusCode).toBe(403);
+  });
+});
