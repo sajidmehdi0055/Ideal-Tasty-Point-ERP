@@ -54,7 +54,7 @@ Approved baseline: ADR-0004 (JWT with refresh tokens, RBAC) and ADR-0005 (indivi
 
 | Slice | Content | Owner input |
 |---|---|---|
-| 1A Users and login | User table, strong password hashing, login / logout, access and refresh tokens, session list and revoke, failed-login lockout, password reset, a real AuthContext provider replacing the injected one, login screen, user menu, dev identity switch kept dev-only | Q-010 to Q-014. Can start before the answers: thresholds and lengths are built as settings, and the answers set their values |
+| 1A Users and login | User table, strong password hashing, login / logout, access and refresh tokens, session list and revoke, failed-login lockout, password reset, a real AuthContext provider replacing the injected one, login screen, user menu, dev identity switch kept dev-only | Q-010 to Q-014. Can start before the answers: password length, lockout and session times are built as settings that the answers fill in. The password-reset method waits for Q-012; two-step login waits for Q-014 |
 | 1B Roles and permissions | Roles, permission checks for every existing Inventory action, per-user overrides (ADR-0005), user management screen for Owners (create, assign role, deactivate) | Q-015, Q-016 |
 | 1C Real users in records | Audit and movement records show the real user; closes Stock Ledger gap G-2 (no user on movements) where the data exists | — |
 

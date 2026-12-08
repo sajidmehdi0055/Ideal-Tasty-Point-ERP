@@ -37,14 +37,14 @@ These rules strengthen the policy above and apply to every agent and task.
 Record: docs/decisions/2026-12-09-team-roadmap-merge-authority.md. The Master may, without asking the owner each time:
 
 - create task branches and worktrees, and commit on them;
-- merge a task branch into main **by fast-forward only** (never force, rebase of shared history or reset), so main becomes exactly the commit that was verified. If main has moved, the Master first brings main into the task branch; QA re-runs on the new head commit, and Security / Review re-checks it if a conflict had to be resolved. Merge only when **all** of these hold:
+- merge a task branch into main **by fast-forward only** (never force, rebase of shared history or reset), so main becomes exactly the commit that was verified. If main has moved, the Master first brings main into the task branch; QA and Security / Review both re-check the new head commit (Review may limit itself to what changed since its last pass). Merge only when **all** of these hold:
   1. the change stays inside an approved roadmap slice or an owner instruction, and raises no unanswered business question;
   2. every required check actually ran and passed (DEFINITION-OF-DONE.md);
   3. an independent QA agent reported PASS on the exact commit that becomes main;
   4. an independent Security / Review agent reported PASS on that commit (for a documentation-only change — Markdown under docs/ or README files, none of the governance files named below — one independent reviewer may cover both gates);
   5. no BLOCKER or MAJOR finding is open, and fixes after review were re-checked;
   6. the change needs none of the owner approvals listed below.
-- After each merge the Master records it in docs/engineering/CURRENT-HANDOFF.md (and moves older records to HANDOFF-ARCHIVE.md) and reports to the owner in a few plain lines. This handoff record is the only commit allowed directly on main; it changes nothing but those two files.
+- After each merge the Master records it in docs/engineering/CURRENT-HANDOFF.md (and moves older records to HANDOFF-ARCHIVE.md) and reports to the owner in a few plain lines. This handoff record is the only commit allowed directly on main; it changes nothing but those two files. Task branches do not edit CURRENT-HANDOFF.md or HANDOFF-ARCHIVE.md, so they never conflict on them.
 
 Still needs explicit owner approval every time: changes to the governance and agent configuration (AGENTS.md, CLAUDE.md, anything under `.claude/`, and the process documents in docs/engineering/: AGENT-ROLES, MULTI-AGENT-OPERATING-MODEL, BRANCHING-AND-REVIEW, REVIEW-WORKFLOW, TASK-HANDOFF-PROTOCOL, DEFINITION-OF-DONE, AI-CODING-GUARDRAILS), including this section; pushing to GitHub; new or changed business rules, permissions, thresholds or approval policies; destructive database or data operations (guardrail 7); running migrations or imports on `erp_local` or any database with real data; new dependencies (guardrail 6); architecture or security-policy changes; branch deletion; deployment.
 

@@ -16,12 +16,12 @@ Documentation and governance reviewer (subagent, no part in writing the change; 
 - MAJOR: per-slice owner authorization was dropped silently → now recorded as an explicit interpretation of the owner's "start developing" instruction, reported to the owner; ARCHITECTURE.md aligned.
 - MINOR: approval overstated (roadmap details are proposals); Slice 2A needs Q-004; missing Q-025 / Q-026; empty review pointer; where the post-merge record is committed; owner approval for `npm run migrate` on `erp_local`; frontend agent's Figma pointer.
 - NOTEs: Q-016 now flags the ADR-0008 vs code mismatch on UOM / Brand deactivation; previous record's sub-headings demoted; archive header; GitHub account name removed from Q-001; D-10 added to Slice 3A.
-Focused re-review of the fixes: pending.
+Focused re-review of 458b542: **PASS**, no BLOCKER / MAJOR; 3 MINOR left (Review re-check wording in AGENTS.md, owner approval for `erp_local` in this record, which parts of Slice 1A wait for answers) — fixed in the next commit and re-checked (see below). Reviewer note: this change touches governance files, so the standing merge authority does not cover it; its merge rests on the owner's explicit answer 4 ("create the files and commit to main").
 
 ## Next recommended action
 
-1. Phase 0 (ERP-ROADMAP.md): post-merge checks and `npm run migrate` + grants on the owner's Windows machine; GitHub reconnect and push (Q-001); branch cleanup (Q-002); review of `chore/claude-code-permission-guardrails` (Q-003).
-2. Ask the owner the Phase 1 and Phase 2 questions (Q-004, Q-010 to Q-016). Slice 1A can start before the answers (thresholds as settings).
+1. Phase 0 (ERP-ROADMAP.md): post-merge checks on the owner's Windows machine, and `npm run migrate` + grants on `erp_local` (needs owner approval: it drops `ai_audit_log`); GitHub reconnect and push (Q-001); branch cleanup (Q-002); review of `chore/claude-code-permission-guardrails` (Q-003).
+2. Ask the owner the Phase 1 and Phase 2 questions (Q-004, Q-010 to Q-016). Slice 1A can start before the answers (lengths and times as settings); the password-reset method waits for Q-012 and two-step login for Q-014.
 
 ---
 
