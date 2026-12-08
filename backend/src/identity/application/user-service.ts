@@ -11,7 +11,7 @@ import {
 } from '../domain/user.js';
 import { planUserUpdate } from '../domain/user-rules.js';
 import { passwordTooShort, type RequestMeta } from './auth-service.js';
-import type { IdentityRepository, IdentityTransaction } from './identity-repository.js';
+import type { AuditActor, IdentityRepository, IdentityTransaction } from './identity-repository.js';
 
 /** User management is Owner-only (ADR-0014; 1B replaces this with the permission matrix). */
 export function requireOwner(value: unknown): AuthContext {
@@ -42,7 +42,7 @@ interface NewAccount {
 
 /** Shared by the API and the create-owner CLI: duplicate check, insert and USER_CREATED in one transaction. */
 async function insertAccount(
-  tx: IdentityTransaction, account: NewAccount, passwordHash: string, actorUserId: string | null,
+  tx: IdentityTransaction, account: NewAccount, passwordHash: string, actor: AuditActor | null,
   meta: RequestMeta, source: 'api' | 'cli', now: Date,
 ): Promise<UserRecord> {
   if (await tx.findUserByUsername(account.username)) throw usernameTaken();
@@ -52,7 +52,7 @@ async function insertAccount(
     password_changed_at: account.must_change_password ? null : now,
   }, now);
   await tx.appendAudit({
-    event_type: 'USER_CREATED', actor_user_id: actorUserId, target_user_id: user.id, ip: meta.ip,
+    event_type: 'USER_CREATED', actor, target_user_id: user.id, ip: meta.ip,
     details: { source, username: user.username, display_name: user.display_name, role: user.role, branch_id: user.branch_id },
   });
   return user;
@@ -87,7 +87,7 @@ export class UserService {
     const user = await this.repository.transaction(tx => insertAccount(tx, {
       username: input.username, display_name: input.display_name, role: input.role,
       branch_id: input.branch_id ?? actor.branchId, must_change_password: true,
-    }, passwordHash, actor.userId, meta, 'api', now));
+    }, passwordHash, actor, meta, 'api', now));
     return toUserSummary(user, now);
   }
 
@@ -107,7 +107,7 @@ export class UserService {
       const sessionsRevoked = changes.active === false ? await tx.revokeUserSessions(userId, 'USER_DEACTIVATED', now) : 0;
       const changed = Object.keys(changes) as (keyof typeof changes)[];
       await tx.appendAudit({
-        event_type: 'USER_UPDATED', actor_user_id: actor.userId, target_user_id: userId, ip: meta.ip,
+        event_type: 'USER_UPDATED', actor, target_user_id: userId, ip: meta.ip,
         details: {
           before: Object.fromEntries(changed.map(key => [key, before[key]])),
           after: Object.fromEntries(changed.map(key => [key, after[key]])),
@@ -122,6 +122,10 @@ export class UserService {
   async resetPassword(context: unknown, id: unknown, body: unknown, meta: RequestMeta): Promise<UserSummary> {
     const actor = requireOwner(context);
     const userId = parseUserId(id);
+    if (userId === actor.userId) {
+      // An Owner changes their own password with change-password, which checks the current one.
+      throw new AppError(409, 'CANNOT_RESET_SELF', 'Use "Change password" for your own account');
+    }
     const input = resetPasswordSchema.parse(body);
     this.checkLength(input.temporary_password);
     const passwordHash = await hashPassword(input.temporary_password);
@@ -134,7 +138,7 @@ export class UserService {
       }, now);
       const sessionsRevoked = await tx.revokeUserSessions(userId, 'PASSWORD_RESET', now);
       await tx.appendAudit({
-        event_type: 'PASSWORD_RESET', actor_user_id: actor.userId, target_user_id: userId, ip: meta.ip,
+        event_type: 'PASSWORD_RESET', actor, target_user_id: userId, ip: meta.ip,
         details: { was_locked: before.locked_until !== null && before.locked_until > now, sessions_revoked: sessionsRevoked },
       });
       return after;
@@ -150,7 +154,7 @@ export class UserService {
       if (!await tx.lockUser(userId)) throw userNotFound();
       const sessionsRevoked = await tx.revokeUserSessions(userId, 'REVOKED_BY_OWNER', now);
       await tx.appendAudit({
-        event_type: 'SESSIONS_REVOKED', actor_user_id: actor.userId, target_user_id: userId, ip: meta.ip,
+        event_type: 'SESSIONS_REVOKED', actor, target_user_id: userId, ip: meta.ip,
         details: { sessions_revoked: sessionsRevoked },
       });
     });

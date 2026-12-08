@@ -82,7 +82,7 @@ describe('POST /api/users', () => {
     expect(stored.password_hash).not.toContain('temp-pass-1');
     expect(await verifyPassword('temp-pass-1', stored.password_hash)).toBe(true);
     const audit = ctx.repository.audit.find(e => e.event_type === 'USER_CREATED')!;
-    expect(audit).toMatchObject({ actor_user_id: ctx.owner.id, target_user_id: body.id });
+    expect(audit).toMatchObject({ actor: { userId: ctx.owner.id, role: 'OWNER', branchId: 'branch-7' }, target_user_id: body.id });
     expect(JSON.stringify(audit)).not.toContain('temp-pass-1');
   });
 
@@ -219,12 +219,24 @@ describe('POST /api/users/:id/reset-password', () => {
     const login = await ctx.app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'keeper', password: 'temporary-1' } });
     expect(login.statusCode).toBe(200);
     expect(login.json().user.must_change_password).toBe(true);
-    expect(ctx.repository.audit.find(e => e.event_type === 'PASSWORD_RESET')).toMatchObject({ actor_user_id: ctx.owner.id, target_user_id: keeper.id });
+    expect(ctx.repository.audit.find(e => e.event_type === 'PASSWORD_RESET')).toMatchObject({ actor: { userId: ctx.owner.id }, target_user_id: keeper.id });
+  });
+
+  it('answers 409 CANNOT_RESET_SELF for the Owner\'s own account and changes nothing', async () => {
+    const ctx = await setup();
+    const before = ctx.repository.users.get(ctx.owner.id)!;
+    const response = await ctx.app.inject({ method: 'POST', url: `/api/users/${ctx.owner.id}/reset-password`, headers: ctx.ownerAuth, payload: { temporary_password: 'temporary-1' } });
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error).toBe('CANNOT_RESET_SELF');
+    expect(ctx.repository.users.get(ctx.owner.id)).toEqual(before);
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: ctx.ownerAuth })).statusCode).toBe(200);
+    expect(ctx.repository.audit.some(e => e.event_type === 'PASSWORD_RESET')).toBe(false);
   });
 
   it('answers 400 PASSWORD_TOO_SHORT and 404 USER_NOT_FOUND', async () => {
     const ctx = await setup();
-    const short = await ctx.app.inject({ method: 'POST', url: `/api/users/${ctx.owner.id}/reset-password`, headers: ctx.ownerAuth, payload: { temporary_password: 'abc' } });
+    const other = addUser(ctx.repository, passwordHash, { username: 'other.user', role: 'MANAGER' });
+    const short = await ctx.app.inject({ method: 'POST', url: `/api/users/${other.id}/reset-password`, headers: ctx.ownerAuth, payload: { temporary_password: 'abc' } });
     expect(short.statusCode).toBe(400);
     expect(short.json().error).toBe('PASSWORD_TOO_SHORT');
     const missing = await ctx.app.inject({ method: 'POST', url: `/api/users/${missingId}/reset-password`, headers: ctx.ownerAuth, payload: { temporary_password: 'temporary-1' } });
@@ -261,7 +273,7 @@ describe('createOwnerAccount (npm run user:create-owner)', () => {
     const owner = await createOwnerAccount(repository, { username: 'First.Owner', display_name: 'First', branch_id: 'branch-main', password: 'owner-password' }, 8, new Date());
     expect(owner).toMatchObject({ username: 'first.owner', role: 'OWNER', active: true, must_change_password: false, branch_id: 'branch-main' });
     expect(owner.password_changed_at).not.toBeNull();
-    expect(repository.audit).toEqual([expect.objectContaining({ event_type: 'USER_CREATED', actor_user_id: null, target_user_id: owner.id, details: expect.objectContaining({ source: 'cli' }) })]);
+    expect(repository.audit).toEqual([expect.objectContaining({ event_type: 'USER_CREATED', actor: null, target_user_id: owner.id, details: expect.objectContaining({ source: 'cli' }) })]);
     expect(JSON.stringify(repository.audit)).not.toContain('owner-password');
   });
 

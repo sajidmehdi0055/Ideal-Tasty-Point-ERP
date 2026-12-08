@@ -43,6 +43,9 @@ const app = buildApp({
   stockTransferRepository: new PgStockTransferRepository(pool),
   identity: { repository: new PgIdentityRepository(pool), config: identityConfig },
 });
+if (!identityConfig.cookieSecure) {
+  app.log.warn('AUTH_COOKIE_SECURE is false: the refresh cookie is sent without the Secure flag. Any deployment served over HTTPS must set AUTH_COOKIE_SECURE=true.');
+}
 app.addHook('onClose', async () => { await pool.end(); });
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { void app.close(); });
 await app.listen({ host: '127.0.0.1', port: env.PORT });

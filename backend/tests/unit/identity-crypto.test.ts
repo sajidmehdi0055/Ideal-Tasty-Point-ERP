@@ -113,32 +113,44 @@ describe('cookies', () => {
 });
 
 describe('identity settings', () => {
-  const secret = 'x'.repeat(32);
+  const secret = 'abcdefghij0123456789ABCDEFGHIJKL';
 
   it('applies the ADR-0014 defaults', () => {
     expect(loadIdentityConfig({ AUTH_JWT_SECRET: secret })).toEqual({
       jwtSecret: secret, passwordMinLength: 8, lockoutThreshold: 5, lockoutMinutes: 15, accessTokenMinutes: 15,
-      sessionIdleMinutes: 30, sessionMaxHours: 12, cookieSecure: false,
+      sessionIdleMinutes: 30, sessionMaxHours: 12, refreshGraceSeconds: 30, cookieSecure: false,
     });
   });
 
   it('reads every setting', () => {
     expect(loadIdentityConfig({
       AUTH_JWT_SECRET: secret, AUTH_PASSWORD_MIN_LENGTH: '10', AUTH_LOCKOUT_THRESHOLD: '3', AUTH_LOCKOUT_MINUTES: '60',
-      AUTH_ACCESS_TOKEN_MINUTES: '5', AUTH_SESSION_IDLE_MINUTES: '20', AUTH_SESSION_MAX_HOURS: '8', AUTH_COOKIE_SECURE: 'true',
-    })).toMatchObject({ passwordMinLength: 10, lockoutThreshold: 3, lockoutMinutes: 60, accessTokenMinutes: 5, sessionIdleMinutes: 20, sessionMaxHours: 8, cookieSecure: true });
+      AUTH_ACCESS_TOKEN_MINUTES: '5', AUTH_SESSION_IDLE_MINUTES: '20', AUTH_SESSION_MAX_HOURS: '8', AUTH_COOKIE_SECURE: 'true', AUTH_REFRESH_GRACE_SECONDS: '0',
+    })).toMatchObject({ passwordMinLength: 10, lockoutThreshold: 3, lockoutMinutes: 60, accessTokenMinutes: 5, sessionIdleMinutes: 20, sessionMaxHours: 8, refreshGraceSeconds: 0, cookieSecure: true });
   });
 
   it.each([
     [{}, /AUTH_JWT_SECRET is required/],
     [{ AUTH_JWT_SECRET: '' }, /AUTH_JWT_SECRET is required/],
-    [{ AUTH_JWT_SECRET: 'short-secret' }, /at least 32 characters/],
+    [{ AUTH_JWT_SECRET: 'short-secret' }, /at least 32 bytes/],
     [{ AUTH_JWT_SECRET: JWT_SECRET_PLACEHOLDER }, /placeholder/],
     [{ AUTH_JWT_SECRET: secret, AUTH_LOCKOUT_THRESHOLD: '0' }, /AUTH_LOCKOUT_THRESHOLD/],
     [{ AUTH_JWT_SECRET: secret, AUTH_COOKIE_SECURE: 'yes' }, /AUTH_COOKIE_SECURE/],
+    [{ AUTH_JWT_SECRET: 'x'.repeat(40) }, /at least 10 different characters/],
+    [{ AUTH_JWT_SECRET: 'abababababababababababababababababab' }, /at least 10 different characters/],
+    // 16 characters but 32 bytes: the length rule passes, the variety rule decides.
+    [{ AUTH_JWT_SECRET: 'éééééééééééééééé' }, /at least 10 different characters/],
+    [{ AUTH_JWT_SECRET: 'abcdefghij0123456789' }, /at least 32 bytes/],
+    [{ AUTH_JWT_SECRET: secret, AUTH_REFRESH_GRACE_SECONDS: '121' }, /AUTH_REFRESH_GRACE_SECONDS/],
+    [{ AUTH_JWT_SECRET: secret, AUTH_REFRESH_GRACE_SECONDS: '-1' }, /AUTH_REFRESH_GRACE_SECONDS/],
   ])('refuses invalid settings %#', (env, message) => {
     expect(() => loadIdentityConfig(env)).toThrow(IdentityConfigError);
     expect(() => loadIdentityConfig(env)).toThrow(message);
+  });
+
+  it('measures the secret in bytes: 16 distinct two-byte characters are accepted', () => {
+    expect(loadIdentityConfig({ AUTH_JWT_SECRET: 'αβγδεζηθικλμνξοπ' }).jwtSecret).toBe('αβγδεζηθικλμνξοπ');
+    expect(() => loadIdentityConfig({ AUTH_JWT_SECRET: 'αβγδεζηθικλμνξο' })).toThrow(/at least 32 bytes/);
   });
 
   it('never echoes the secret in the error', () => {

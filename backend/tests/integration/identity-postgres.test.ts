@@ -27,7 +27,7 @@ const TEMP_PASSWORD = 'temporary-password';
 const NEW_PASSWORD = 'my-own-new-password';
 const config: IdentityConfig = {
   jwtSecret: `integration-${randomUUID()}-secret`, passwordMinLength: 8, lockoutThreshold: 5, lockoutMinutes: 15,
-  accessTokenMinutes: 15, sessionIdleMinutes: 30, sessionMaxHours: 12, cookieSecure: false,
+  accessTokenMinutes: 15, sessionIdleMinutes: 30, sessionMaxHours: 12, refreshGraceSeconds: 30, cookieSecure: false,
 };
 
 describe('Identity 1A: users, login, sessions (real PostgreSQL)', () => {
@@ -37,13 +37,16 @@ describe('Identity 1A: users, login, sessions (real PostgreSQL)', () => {
   const admin = new Pool({ connectionString, options: `-c search_path=${schema}` });
   const runtime = new Pool({ connectionString, options: `-c search_path=${schema} -c role=${role}`, max: 12 });
   const identityRepository = new PgIdentityRepository(runtime);
+  // Only ever moves forward, to step past the refresh grace without sleeping.
+  let clockOffsetMs = 0;
+  const advance = (seconds: number) => { clockOffsetMs += seconds * 1000; };
   const app = buildApp({
     repository: new PgItemRepository(runtime), uomRepository: new PgUomRepository(runtime), brandRepository: new PgBrandRepository(runtime),
     packVariantRepository: new PgPackVariantRepository(runtime), supplierRepository: new PgSupplierRepository(runtime),
     purchaseRecordRepository: new PgPurchaseRecordRepository(runtime), stockLocationRepository: new PgStockLocationRepository(runtime),
     stockRepository: new PgStockRepository(runtime), goodsReceiptRepository: new PgGoodsReceiptRepository(runtime),
     purchaseOrderRepository: new PgPurchaseOrderRepository(runtime), stockTransferRepository: new PgStockTransferRepository(runtime),
-    identity: { repository: identityRepository, config },
+    identity: { repository: identityRepository, config, clock: () => new Date(Date.now() + clockOffsetMs) },
   });
   let ownerId: string;
   const plainPasswords = new Set([OWNER_PASSWORD, TEMP_PASSWORD, NEW_PASSWORD]);
@@ -101,7 +104,7 @@ describe('Identity 1A: users, login, sessions (real PostgreSQL)', () => {
     expect(row).toMatchObject({ username: 'first.owner', role: 'OWNER', active: true, must_change_password: false, branch_id: 'branch-main' });
     const audit = await auditOf(ownerId, 'USER_CREATED');
     expect(audit).toHaveLength(1);
-    expect(audit[0]).toMatchObject({ actor_user_id: null, details: expect.objectContaining({ source: 'cli' }) });
+    expect(audit[0]).toMatchObject({ actor_user_id: null, actor_role: null, actor_branch_id: null, details: expect.objectContaining({ source: 'cli' }) });
     await expect(createOwnerAccount(new PgIdentityRepository(admin), {
       username: 'first.owner', display_name: 'Again', branch_id: 'branch-main', password: OWNER_PASSWORD,
     }, 8, new Date())).rejects.toMatchObject({ code: 'USERNAME_TAKEN' });
@@ -126,6 +129,7 @@ describe('Identity 1A: users, login, sessions (real PostgreSQL)', () => {
     expect(rotated.refresh).not.toBe(first.refresh);
     const sessionId = (await admin.query('SELECT id FROM user_session WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1', [ownerId])).rows[0].id;
 
+    advance(31);
     const reuse = await refreshWith(first.refresh);
     expect(reuse.response.statusCode).toBe(401);
     expect(reuse.response.json().error).toBe('SESSION_EXPIRED');
@@ -173,6 +177,9 @@ describe('Identity 1A: users, login, sessions (real PostgreSQL)', () => {
 
   it('concurrent wrong-password logins never lose an increment and lock exactly once', async () => {
     const user = await activeUser('race.keeper', 'STORE_KEEPER');
+    const nul = await login('race\u0000keeper', 'wrong-password');
+    expect(nul.response.statusCode).toBe(401);
+    expect(nul.response.json().error).toBe('INVALID_CREDENTIALS');
     const four = await Promise.all(Array.from({ length: 4 }, () => login('race.keeper', 'wrong-password')));
     expect(four.map(r => r.response.statusCode)).toEqual([401, 401, 401, 401]);
     expect((await admin.query('SELECT failed_login_count FROM app_user WHERE id = $1', [user.id])).rows[0].failed_login_count).toBe(4);
@@ -182,6 +189,9 @@ describe('Identity 1A: users, login, sessions (real PostgreSQL)', () => {
     expect(await auditOf(user.id, 'ACCOUNT_LOCKED')).toHaveLength(1);
     expect((await admin.query('SELECT locked_until FROM app_user WHERE id = $1', [user.id])).rows[0].locked_until).not.toBeNull();
     expect(await auditOf(user.id, 'LOGIN_FAILED')).toHaveLength(10);
+    const malformed = (await admin.query(`SELECT * FROM identity_audit WHERE event_type = 'LOGIN_FAILED' AND details->>'username_format_invalid' = 'true'`)).rows;
+    expect(malformed.length).toBeGreaterThanOrEqual(1);
+    expect(malformed.every(r => r.username_attempted === null)).toBe(true);
   });
 
   it('deactivation cuts access immediately for an existing token and refresh cookie', async () => {
@@ -262,12 +272,96 @@ describe('Identity 1A: users, login, sessions (real PostgreSQL)', () => {
     expect(results.filter(r => r.statusCode === 409).every(r => r.json().error === 'USERNAME_TAKEN')).toBe(true);
   });
 
+  it('parallel refreshes with one cookie (several tabs) both succeed and the session stays valid', async () => {
+    const first = await login('first.owner', OWNER_PASSWORD);
+    const [tabA, tabB] = await Promise.all([refreshWith(first.refresh), refreshWith(first.refresh)]);
+    expect([tabA.response.statusCode, tabB.response.statusCode]).toEqual([200, 200]);
+    expect(tabA.refresh).not.toBe(tabB.refresh);
+    for (const tab of [tabA, tabB]) {
+      expect((await app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(tab.response.json().access_token) })).statusCode).toBe(200);
+    }
+    const sessionId = (await admin.query('SELECT session_id FROM user_session_refresh_history WHERE session_id IN (SELECT id FROM user_session WHERE user_id = $1) GROUP BY session_id HAVING count(*) = 2', [ownerId])).rows;
+    expect(sessionId).toHaveLength(1);
+    const latest = (await admin.query('SELECT refresh_token_hash FROM user_session WHERE id = $1', [sessionId[0].session_id])).rows[0];
+    expect(latest.refresh_token_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect((await admin.query('SELECT revoked_at FROM user_session WHERE id = $1', [sessionId[0].session_id])).rows[0].revoked_at).toBeNull();
+    // Whichever cookie the browser kept still works.
+    const kept = await refreshWith(tabB.refresh);
+    const keptOther = kept.response.statusCode === 200 ? kept : await refreshWith(tabA.refresh);
+    expect(keptOther.response.statusCode).toBe(200);
+  });
+
+  it('after the grace, the same cookie or one from three rotations ago revokes the session', async () => {
+    for (const depth of [1, 3]) {
+      const c0 = (await login('first.owner', OWNER_PASSWORD)).refresh;
+      let current = c0;
+      for (let step = 0; step < depth; step += 1) {
+        advance(31);
+        const next = await refreshWith(current);
+        expect(next.response.statusCode).toBe(200);
+        current = next.refresh;
+      }
+      advance(31);
+      const sessionId = (await admin.query('SELECT id FROM user_session WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1', [ownerId])).rows[0].id;
+      expect((await refreshWith(c0)).response.statusCode).toBe(401);
+      expect((await admin.query('SELECT revoked_reason FROM user_session WHERE id = $1', [sessionId])).rows[0].revoked_reason).toBe('REFRESH_REUSE');
+      expect((await refreshWith(current)).response.statusCode).toBe(401);
+      const audit = (await admin.query(`SELECT * FROM identity_audit WHERE event_type = 'REFRESH_REUSE_DETECTED' AND details->>'session_id' = $1`, [sessionId])).rows;
+      expect(audit).toHaveLength(1);
+      expect(audit[0]).toMatchObject({ actor_user_id: null, actor_role: null, actor_branch_id: null, target_user_id: ownerId });
+      expect((await admin.query('SELECT count(*)::int AS n FROM user_session_refresh_history WHERE session_id = $1', [sessionId])).rows[0].n).toBe(depth);
+    }
+  });
+
+  it('change-password with a wrong current password counts toward the same lockout and revokes sessions on lock', async () => {
+    const keeper = await activeUser('cp.keeper', 'STORE_KEEPER');
+    const other = await login('cp.keeper', NEW_PASSWORD);
+    const session = await login('cp.keeper', NEW_PASSWORD);
+    // Two wrong logins and three wrong current passwords share one counter.
+    for (let attempt = 0; attempt < 2; attempt += 1) expect((await login('cp.keeper', 'wrong-password')).response.statusCode).toBe(401);
+    const wrong = { current_password: 'wrong-password', new_password: 'another-new-password' };
+    const results = [];
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      results.push(await app.inject({ method: 'POST', url: '/api/auth/change-password', headers: bearer(session.token), payload: wrong }));
+    }
+    expect(results.map(r => r.statusCode)).toEqual([401, 401, 423]);
+    const row = (await admin.query('SELECT locked_until, failed_login_count FROM app_user WHERE id = $1', [keeper.id])).rows[0];
+    expect(results[2]!.json()).toMatchObject({ error: 'ACCOUNT_LOCKED', locked_until: row.locked_until.toISOString() });
+    expect(row.failed_login_count).toBe(0);
+    const open = (await admin.query('SELECT count(*)::int AS n FROM user_session WHERE user_id = $1 AND revoked_at IS NULL', [keeper.id])).rows[0].n;
+    expect(open).toBe(0);
+    expect((await app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(other.token) })).statusCode).toBe(401);
+    const failed = (await auditOf(keeper.id, 'LOGIN_FAILED')).filter(r => r.details.reason === 'WRONG_CURRENT_PASSWORD');
+    expect(failed).toHaveLength(3);
+    expect(failed[0]).toMatchObject({ actor_user_id: keeper.id, actor_role: 'STORE_KEEPER', actor_branch_id: 'branch-main' });
+    expect(await auditOf(keeper.id, 'ACCOUNT_LOCKED')).toHaveLength(1);
+  });
+
+  it('audit rows record the actor\'s role and branch; an Owner cannot reset their own password', async () => {
+    const headers = await ownerAuth();
+    const created = await createUser('audit.manager', 'MANAGER');
+    const row = (await auditOf(created.id, 'USER_CREATED'))[0];
+    expect(row).toMatchObject({ actor_user_id: ownerId, actor_role: 'OWNER', actor_branch_id: 'branch-main' });
+    const self = await app.inject({ method: 'POST', url: `/api/users/${ownerId}/reset-password`, headers, payload: { temporary_password: TEMP_PASSWORD } });
+    expect(self.statusCode).toBe(409);
+    expect(self.json().error).toBe('CANNOT_RESET_SELF');
+    expect(await auditOf(ownerId, 'PASSWORD_RESET')).toHaveLength(0);
+  });
+
   it('the runtime role cannot change or delete the security log, delete users or sessions', async () => {
     const auditId = (await admin.query('SELECT id FROM identity_audit LIMIT 1')).rows[0].id;
     await expect(runtime.query('UPDATE identity_audit SET details = NULL WHERE id = $1', [auditId])).rejects.toThrow(/permission denied/);
     await expect(runtime.query('DELETE FROM identity_audit WHERE id = $1', [auditId])).rejects.toThrow(/permission denied/);
     await expect(runtime.query('TRUNCATE identity_audit')).rejects.toThrow(/permission denied/);
     await expect(runtime.query('SELECT * FROM identity_audit')).rejects.toThrow(/permission denied/);
+    await expect(runtime.query(
+      `INSERT INTO identity_audit (id, occurred_at, event_type, ip) VALUES ($1, '2020-01-01T00:00:00Z', 'LOGOUT', 'x')`, [randomUUID()],
+    )).rejects.toThrow(/permission denied/);
+    const history = (await admin.query('SELECT token_hash FROM user_session_refresh_history LIMIT 1')).rows[0].token_hash;
+    await expect(runtime.query('UPDATE user_session_refresh_history SET rotated_at = now() WHERE token_hash = $1', [history])).rejects.toThrow(/permission denied/);
+    await expect(runtime.query('DELETE FROM user_session_refresh_history WHERE token_hash = $1', [history])).rejects.toThrow(/permission denied/);
+    await expect(admin.query('UPDATE user_session_refresh_history SET rotated_at = now() WHERE token_hash = $1', [history])).rejects.toThrow(/append-only/);
+    await expect(admin.query('DELETE FROM user_session_refresh_history WHERE token_hash = $1', [history])).rejects.toThrow(/append-only/);
     await expect(runtime.query('DELETE FROM app_user WHERE id = $1', [ownerId])).rejects.toThrow(/permission denied/);
     await expect(runtime.query('DELETE FROM user_session')).rejects.toThrow(/permission denied/);
     await expect(runtime.query(`UPDATE app_user SET username = 'renamed' WHERE id = $1`, [ownerId])).rejects.toThrow(/permission denied/);
@@ -287,13 +381,16 @@ describe('Identity 1A: users, login, sessions (real PostgreSQL)', () => {
     const tables = await admin.query(`
       SELECT (SELECT coalesce(string_agg(row_to_json(u)::text, ' '), '') FROM app_user u) AS users,
              (SELECT coalesce(string_agg(row_to_json(s)::text, ' '), '') FROM user_session s) AS sessions,
-             (SELECT coalesce(string_agg(row_to_json(a)::text, ' '), '') FROM identity_audit a) AS audit`);
-    const { users, sessions, audit } = tables.rows[0] as { users: string; sessions: string; audit: string };
+             (SELECT coalesce(string_agg(row_to_json(a)::text, ' '), '') FROM identity_audit a) AS audit,
+             (SELECT coalesce(string_agg(row_to_json(h)::text, ' '), '') FROM user_session_refresh_history h) AS history`);
+    const { users, sessions, audit, history } = tables.rows[0] as { users: string; sessions: string; audit: string; history: string };
+    expect(history.length).toBeGreaterThan(0);
     expect(issuedRefreshTokens.size).toBeGreaterThan(5);
     for (const secret of [...plainPasswords, 'wrong-password', ...issuedRefreshTokens]) {
       expect(users).not.toContain(secret);
       expect(sessions).not.toContain(secret);
       expect(audit).not.toContain(secret);
+      expect(history).not.toContain(secret);
     }
     expect(audit).not.toContain('scrypt$');
     const hashes = (await admin.query('SELECT password_hash FROM app_user')).rows.map(r => r.password_hash as string);

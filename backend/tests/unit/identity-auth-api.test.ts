@@ -71,6 +71,23 @@ describe('POST /api/auth/login', () => {
     expect(ctx.repository.audit.map(e => e.event_type)).toEqual(['LOGIN_FAILED']);
   });
 
+  it.each(['owner\u0000one', 'has space', 'ab', 'my-Secret-Pa$$word!'])('answers 401 for a malformed username %j and does not keep it', async username => {
+    const ctx = setup();
+    const response = await login(ctx, username, PASSWORD);
+    expect(response.statusCode).toBe(401);
+    expect(response.json().error).toBe('INVALID_CREDENTIALS');
+    expect(ctx.repository.audit).toEqual([expect.objectContaining({
+      event_type: 'LOGIN_FAILED', actor: null, username_attempted: null, details: expect.objectContaining({ username_format_invalid: true }),
+    })]);
+  });
+
+  it('keeps a well-formed attempted username in the log', async () => {
+    const ctx = setup();
+    await login(ctx, 'Nobody.Here', PASSWORD);
+    expect(ctx.repository.audit[0]).toMatchObject({ username_attempted: 'nobody.here', details: { reason: 'UNKNOWN_USER' } });
+    expect(ctx.repository.audit[0]!.details).not.toHaveProperty('username_format_invalid');
+  });
+
   it('answers 401 INVALID_CREDENTIALS for an inactive user, even with the right password', async () => {
     const ctx = setup();
     addUser(ctx.repository, passwordHash, { username: 'gone', active: false });
@@ -229,18 +246,78 @@ describe('POST /api/auth/refresh', () => {
     expect((await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(response.json().access_token) })).statusCode).toBe(200);
   });
 
-  it('detects reuse of the previous token: revokes the session, audits, clears the cookie', async () => {
+  const refreshOnce = async (ctx: Ctx, refresh: string) => {
+    const response = await ctx.app.inject({ method: 'POST', url: '/api/auth/refresh', headers: cookie(refresh) });
+    return { response, refresh: refreshCookieOf(response.headers['set-cookie']) ?? '' };
+  };
+  const later = (ctx: Ctx, seconds: number) => { ctx.clock.now = new Date(ctx.clock.now.getTime() + seconds * 1000); };
+
+  it('detects reuse of the previous token after the grace: revokes the session, audits, clears the cookie', async () => {
     const ctx = setup();
     const first = await signIn(ctx);
-    const rotatedResponse = await ctx.app.inject({ method: 'POST', url: '/api/auth/refresh', headers: cookie(first.refresh) });
-    const rotated = refreshCookieOf(rotatedResponse.headers['set-cookie'])!;
+    const rotated = await refreshOnce(ctx, first.refresh);
+    later(ctx, 30);
     const reuse = await ctx.app.inject({ method: 'POST', url: '/api/auth/refresh', headers: cookie(first.refresh) });
     expect(reuse.statusCode).toBe(401);
     expect(reuse.json().error).toBe('SESSION_EXPIRED');
     expect(String(reuse.headers['set-cookie'])).toContain('itp_refresh=; HttpOnly; SameSite=Strict; Path=/api/auth; Max-Age=0');
-    expect(ctx.repository.audit.map(e => e.event_type)).toContain('REFRESH_REUSE_DETECTED');
-    expect((await ctx.app.inject({ method: 'POST', url: '/api/auth/refresh', headers: cookie(rotated) })).statusCode).toBe(401);
-    expect((await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(first.token) })).statusCode).toBe(401);
+    expect(ctx.repository.audit.filter(e => e.event_type === 'REFRESH_REUSE_DETECTED')).toHaveLength(1);
+    expect([...ctx.repository.sessions.values()][0]!.revoked_reason).toBe('REFRESH_REUSE');
+    expect((await refreshOnce(ctx, rotated.refresh)).response.statusCode).toBe(401);
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(rotated.response.json().access_token) })).statusCode).toBe(401);
+  });
+
+  it('treats a token from several rotations ago as reuse (full rotation history)', async () => {
+    const ctx = setup();
+    const c0 = (await signIn(ctx)).refresh;
+    later(ctx, 60);
+    const c1 = await refreshOnce(ctx, c0);
+    later(ctx, 60);
+    const c2 = await refreshOnce(ctx, c1.refresh);
+    later(ctx, 60);
+    const c3 = await refreshOnce(ctx, c2.refresh);
+    expect(c3.response.statusCode).toBe(200);
+    later(ctx, 60);
+    expect((await refreshOnce(ctx, c0)).response.statusCode).toBe(401);
+    expect(ctx.repository.audit.filter(e => e.event_type === 'REFRESH_REUSE_DETECTED')).toHaveLength(1);
+    expect((await refreshOnce(ctx, c3.refresh)).response.statusCode).toBe(401);
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(c3.response.json().access_token) })).statusCode).toBe(401);
+  });
+
+  it('accepts a just-replaced token inside the grace (several tabs) and keeps the session valid', async () => {
+    const ctx = setup();
+    const first = await signIn(ctx);
+    const tabA = await refreshOnce(ctx, first.refresh);
+    later(ctx, 29);
+    const tabB = await refreshOnce(ctx, first.refresh);
+    expect(tabA.response.statusCode).toBe(200);
+    expect(tabB.response.statusCode).toBe(200);
+    expect(tabB.refresh).not.toBe(tabA.refresh);
+    expect(ctx.repository.audit.some(e => e.event_type === 'REFRESH_REUSE_DETECTED')).toBe(false);
+    for (const response of [tabA.response, tabB.response]) {
+      expect((await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(response.json().access_token) })).statusCode).toBe(200);
+    }
+    // tabA's cookie was replaced moments ago by tabB's refresh, so it is still inside the grace too.
+    expect((await refreshOnce(ctx, tabA.refresh)).response.statusCode).toBe(200);
+  });
+
+  it('never revives a revoked session through a token inside the grace', async () => {
+    const ctx = setup();
+    const first = await signIn(ctx);
+    const rotated = await refreshOnce(ctx, first.refresh);
+    expect((await ctx.app.inject({ method: 'POST', url: '/api/auth/logout', headers: cookie(rotated.refresh) })).statusCode).toBe(204);
+    expect((await refreshOnce(ctx, first.refresh)).response.statusCode).toBe(401);
+  });
+
+  it('with AUTH_REFRESH_GRACE_SECONDS=0 any earlier token is reuse at once', async () => {
+    const context = identityApp({ ...testConfig, refreshGraceSeconds: 0 });
+    apps.push(context.app);
+    addUser(context.repository, passwordHash, { username: 'owner.one' });
+    const ctx = { ...context, owner: [...context.repository.users.values()][0]! };
+    const first = await signIn(ctx);
+    expect((await refreshOnce(ctx, first.refresh)).response.statusCode).toBe(200);
+    expect((await refreshOnce(ctx, first.refresh)).response.statusCode).toBe(401);
+    expect(ctx.repository.audit.filter(e => e.event_type === 'REFRESH_REUSE_DETECTED')).toHaveLength(1);
   });
 
   it.each([undefined, 'itp_refresh=', 'itp_refresh=short', `itp_refresh=${'A'.repeat(43)}`])('answers 401 SESSION_EXPIRED for cookie %j', async header => {
@@ -328,6 +405,45 @@ describe('POST /api/auth/change-password', () => {
     const response = await ctx.app.inject({ method: 'POST', url: '/api/auth/change-password', headers: bearer(token), payload });
     expect(response.statusCode).toBe(status);
     expect(response.json().error).toBe(code);
+  });
+
+  it('counts wrong current passwords toward lockout: the 5th locks, revokes every session and answers 423', async () => {
+    const ctx = setup();
+    const { user, token } = await mustChangeUser(ctx);
+    const other = await signIn(ctx, 'new.keeper');
+    const wrong = { current_password: 'wrong-password', new_password: 'brand-new-pass' };
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      const response = await ctx.app.inject({ method: 'POST', url: '/api/auth/change-password', headers: bearer(token), payload: wrong });
+      expect(response.statusCode).toBe(401);
+      expect(ctx.repository.users.get(user.id)!.failed_login_count).toBe(attempt);
+    }
+    const failedAudit = ctx.repository.audit.filter(e => e.event_type === 'LOGIN_FAILED');
+    expect(failedAudit).toHaveLength(4);
+    expect(failedAudit[0]).toMatchObject({ actor: { userId: user.id, role: 'STORE_KEEPER' }, target_user_id: user.id, details: { reason: 'WRONG_CURRENT_PASSWORD' } });
+
+    const fifth = await ctx.app.inject({ method: 'POST', url: '/api/auth/change-password', headers: bearer(token), payload: wrong });
+    const lockedUntil = new Date(ctx.clock.now.getTime() + 15 * 60_000);
+    expect(fifth.statusCode).toBe(423);
+    expect(fifth.json()).toEqual({ error: 'ACCOUNT_LOCKED', message: expect.any(String), locked_until: lockedUntil.toISOString() });
+    expect(ctx.repository.users.get(user.id)).toMatchObject({ locked_until: lockedUntil, failed_login_count: 0 });
+    expect(ctx.repository.audit.filter(e => e.event_type === 'ACCOUNT_LOCKED')).toHaveLength(1);
+    expect([...ctx.repository.sessions.values()].filter(s => s.user_id === user.id).every(s => s.revoked_reason === 'ACCOUNT_LOCKED')).toBe(true);
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(other.token) })).statusCode).toBe(401);
+    expect((await ctx.app.inject({ method: 'POST', url: '/api/auth/refresh', headers: cookie(other.refresh) })).statusCode).toBe(401);
+    expect((await login(ctx, 'new.keeper')).statusCode).toBe(423);
+  });
+
+  it('answers 423 while locked without checking the password or extending the lock', async () => {
+    const ctx = setup();
+    const { user, token } = await mustChangeUser(ctx);
+    const lockedUntil = new Date(ctx.clock.now.getTime() + 5 * 60_000);
+    ctx.repository.users.set(user.id, { ...ctx.repository.users.get(user.id)!, locked_until: lockedUntil, failed_login_count: 0 });
+    for (const current of [PASSWORD, 'wrong-password']) {
+      const response = await ctx.app.inject({ method: 'POST', url: '/api/auth/change-password', headers: bearer(token), payload: { current_password: current, new_password: 'brand-new-pass' } });
+      expect(response.statusCode).toBe(423);
+      expect(response.json().locked_until).toBe(lockedUntil.toISOString());
+    }
+    expect(ctx.repository.users.get(user.id)).toMatchObject({ locked_until: lockedUntil, failed_login_count: 0, password_hash: passwordHash });
   });
 
   it('requires an access token', async () => {

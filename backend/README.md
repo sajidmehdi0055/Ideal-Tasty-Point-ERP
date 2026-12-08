@@ -24,24 +24,30 @@ The standalone server binds to 127.0.0.1. Since Identity 1A (ADR-0014) `server.t
 
 ## Login and users (ADR-0014)
 
-Endpoints, bodies and error codes: [docs/engineering/identity-1a-contract.md](../docs/engineering/identity-1a-contract.md). Code: `src/identity/`. Tables: `app_user`, `user_session`, `identity_audit` (migration `202612090002_identity_users_sessions`, additive).
+Endpoints, bodies and error codes: [docs/engineering/identity-1a-contract.md](../docs/engineering/identity-1a-contract.md). Code: `src/identity/`. Tables: `app_user`, `user_session`, `user_session_refresh_history`, `identity_audit` (migration `202612090002_identity_users_sessions`, additive).
 
 - Passwords: Node's built-in scrypt (N=32768, r=8, p=1, 16-byte salt), stored as `scrypt$N$r$p$salt$hash`. Plain passwords and refresh tokens are never stored, logged or returned; refresh tokens are stored only as SHA-256.
-- Access token: HS256 JWT signed with `AUTH_JWT_SECRET`; every request also checks the session and the user in the database, so a deactivated user or a revoked session loses access at once. Refresh token: `itp_refresh` cookie (`HttpOnly; SameSite=Strict; Path=/api/auth`), rotated on every refresh; presenting an already-rotated token ends the whole session.
+- Access token: HS256 JWT signed with `AUTH_JWT_SECRET`; every request also checks the session and the user in the database, so a deactivated user or a revoked session loses access at once. Refresh token: `itp_refresh` cookie (`HttpOnly; SameSite=Strict; Path=/api/auth`), rotated on every refresh. Every replaced token is kept (as SHA-256) in `user_session_refresh_history`.
+- Reuse and grace: presenting **any** earlier refresh token of a session that was replaced `AUTH_REFRESH_GRACE_SECONDS` (default 30) or more ago is treated as theft: the whole session is revoked and `REFRESH_REUSE_DETECTED` is logged. A token replaced less than that ago (several tabs refreshing at the same moment) is accepted and rotated again, still subject to idle/absolute expiry and revocation. `0` disables the grace.
 - A user created or reset by an Owner must change the password first: until then every API except `/api/auth/me`, `/api/auth/change-password` and `/api/auth/logout` answers `403 PASSWORD_CHANGE_REQUIRED`.
-- Lockout: after `AUTH_LOCKOUT_THRESHOLD` wrong passwords in a row the account is locked for `AUTH_LOCKOUT_MINUTES` (that attempt still answers 401; later attempts answer `423 ACCOUNT_LOCKED` without checking the password and without extending the lock). The counter restarts at zero once the lock is set; a correct login or an Owner's password reset clears it.
-- Security log: `identity_audit` is append-only (triggers reject UPDATE/DELETE/TRUNCATE; the API role can only INSERT into it). Users and sessions can never be deleted.
+- Lockout: after `AUTH_LOCKOUT_THRESHOLD` wrong passwords in a row the account is locked for `AUTH_LOCKOUT_MINUTES` (that login attempt still answers 401; later attempts answer `423 ACCOUNT_LOCKED` without checking the password and without extending the lock). The counter restarts at zero once the lock is set; a correct login, a successful password change or an Owner's password reset clears it.
+- A wrong `current_password` on `/api/auth/change-password` counts on the same counter (logged as `LOGIN_FAILED`, reason `WRONG_CURRENT_PASSWORD`). The attempt that reaches the threshold locks the account, revokes all the user's sessions and answers `423 ACCOUNT_LOCKED { locked_until }`; while locked, change-password answers 423 without checking.
+- An Owner cannot reset their own password (`409 CANNOT_RESET_SELF`); they use change-password, which checks the current one.
+- Login usernames that do not match the username format answer 401 and are not stored in the log (`username_attempted` null, `details.username_format_invalid: true`), so a password typed into the username field is not kept.
+- Security log: `identity_audit` is append-only (triggers reject UPDATE/DELETE/TRUNCATE; the API role can only INSERT, and not `occurred_at`, which the database stamps). Each row records the actor with their role and branch at that moment (`actor_role`, `actor_branch_id`; null when there is no actor, e.g. CLI, failed login, refresh reuse). Users and sessions can never be deleted.
+- Audited IP: the API does not configure Fastify `trustProxy`, so behind a reverse proxy the logged IP is the proxy's address until `trustProxy` is set for that deployment.
 
 Settings (in `backend/.env`; defaults are ADR-0014 defaults the owner may revise):
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `AUTH_JWT_SECRET` | none (required) | At least 32 random characters, e.g. `openssl rand -base64 48`. The API refuses to start without it, if it is shorter, or if it is the `.env.example` placeholder. Never commit it. |
+| `AUTH_JWT_SECRET` | none (required) | At least 32 bytes with at least 10 different characters, e.g. `openssl rand -base64 48`. The API refuses to start without it, if it is weaker, or if it is the `.env.example` placeholder. Never commit it. |
 | `AUTH_PASSWORD_MIN_LENGTH` | 8 | Minimum password length (maximum is always 200) |
 | `AUTH_LOCKOUT_THRESHOLD` / `AUTH_LOCKOUT_MINUTES` | 5 / 15 | Wrong passwords before a lock / lock duration |
 | `AUTH_ACCESS_TOKEN_MINUTES` | 15 | Access token lifetime |
 | `AUTH_SESSION_IDLE_MINUTES` / `AUTH_SESSION_MAX_HOURS` | 30 / 12 | Session ends after this much inactivity / at the latest after this long |
-| `AUTH_COOKIE_SECURE` | false | `true` only when the app is served over HTTPS |
+| `AUTH_REFRESH_GRACE_SECONDS` | 30 | 0–120. How long a just-replaced refresh token is still accepted (several tabs); older ones revoke the session |
+| `AUTH_COOKIE_SECURE` | false | Must be `true` when the app is served over HTTPS; the API logs a warning at startup while it is false |
 
 **First Owner:** `npm run user:create-owner` (from `backend/`, with `DATABASE_URL` set to the migration-owner connection, as for `npm run migrate`). It asks in the terminal for username, display name, branch id (default `branch-main`) and the password twice; the password is typed with hidden input (nothing is echoed) and is never accepted as a command-line argument. It creates an active OWNER that does not have to change the password, records `USER_CREATED` (source `cli`) in the security log, and refuses a username that already exists. It must be run in an interactive terminal.
 
@@ -49,7 +55,7 @@ Settings (in `backend/.env`; defaults are ADR-0014 defaults the owner may revise
 
 1. Stop the API.
 2. Run `npm run migrate` with the migration-owner `DATABASE_URL` (needs owner approval for `erp_local` or any database with real data).
-3. Re-run `scripts/runtime-grants.sql` for the runtime role (new grants on `app_user`, `user_session`, `identity_audit`).
+3. Re-run `scripts/runtime-grants.sql` for the runtime role (new grants on `app_user`, `user_session`, `user_session_refresh_history`, `identity_audit`).
 4. Add `AUTH_JWT_SECRET` (and any other `AUTH_*` setting you want to change) to `backend/.env`.
 5. Create the first Owner with `npm run user:create-owner`.
 6. Set `DATABASE_URL` back to the runtime login and start the API. Owners then add the other users in the app.

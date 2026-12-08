@@ -12,6 +12,8 @@ export interface IdentityConfig {
   accessTokenMinutes: number;
   sessionIdleMinutes: number;
   sessionMaxHours: number;
+  /** A just-rotated refresh token is still accepted this long (parallel tabs); older ones count as theft. */
+  refreshGraceSeconds: number;
   cookieSecure: boolean;
 }
 
@@ -21,7 +23,8 @@ export const passwordMinLengthSchema = int(1, PASSWORD_MAX_LENGTH, 8);
 
 const envSchema = z.object({
   AUTH_JWT_SECRET: z.string({ error: 'AUTH_JWT_SECRET is required' })
-    .min(32, 'AUTH_JWT_SECRET must be at least 32 characters')
+    .refine(value => Buffer.byteLength(value, 'utf8') >= 32, 'AUTH_JWT_SECRET must be at least 32 bytes long (e.g. openssl rand -base64 48)')
+    .refine(value => new Set(value).size >= 10, 'AUTH_JWT_SECRET is too simple: use at least 10 different characters (e.g. openssl rand -base64 48)')
     .refine(value => value !== JWT_SECRET_PLACEHOLDER, 'AUTH_JWT_SECRET still holds the .env.example placeholder; set a random secret'),
   AUTH_PASSWORD_MIN_LENGTH: passwordMinLengthSchema,
   AUTH_LOCKOUT_THRESHOLD: int(1, 1000, 5),
@@ -29,6 +32,7 @@ const envSchema = z.object({
   AUTH_ACCESS_TOKEN_MINUTES: int(1, 1440, 15),
   AUTH_SESSION_IDLE_MINUTES: int(1, 525600, 30),
   AUTH_SESSION_MAX_HOURS: int(1, 8760, 12),
+  AUTH_REFRESH_GRACE_SECONDS: int(0, 120, 30),
   AUTH_COOKIE_SECURE: z.enum(['true', 'false']).default('false'),
 });
 
@@ -57,6 +61,7 @@ export function loadIdentityConfig(env: Record<string, string | undefined>): Ide
     accessTokenMinutes: value.AUTH_ACCESS_TOKEN_MINUTES,
     sessionIdleMinutes: value.AUTH_SESSION_IDLE_MINUTES,
     sessionMaxHours: value.AUTH_SESSION_MAX_HOURS,
+    refreshGraceSeconds: value.AUTH_REFRESH_GRACE_SECONDS,
     cookieSecure: value.AUTH_COOKIE_SECURE === 'true',
   };
 }
