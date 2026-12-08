@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
+  ApiError,
   apiClient,
   clearSession,
   refreshSession,
@@ -7,6 +8,7 @@ import {
   setAuthSessionHooks,
 } from './api-client';
 import type { CurrentUser, LoginResult } from './auth-types';
+import { formatDateTime } from './format';
 
 /**
  * Real sign-in state (Identity 1A, ADR-0014; replaces the former DEV identity
@@ -23,6 +25,8 @@ export type AuthStatus = 'loading' | 'signed-out' | 'signed-in';
 export interface AuthContextValue {
   status: AuthStatus;
   user: CurrentUser | null;
+  /** Why the user was signed out (e.g. locked after wrong passwords); shown on the Login screen. */
+  notice: string | null;
   login: (username: string, password: string) => Promise<CurrentUser>;
   logout: () => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<CurrentUser>;
@@ -39,6 +43,16 @@ export const AUTH_PATHS = {
 interface State {
   status: AuthStatus;
   user: CurrentUser | null;
+  notice?: string | null;
+}
+
+/**
+ * Text for 423 `ACCOUNT_LOCKED` from `POST /api/auth/change-password`: too many
+ * wrong current passwords; the server has revoked every session of the user.
+ */
+export function lockedOutNotice(lockedUntil: unknown): string {
+  const until = typeof lockedUntil === 'string' && lockedUntil ? ` until ${formatDateTime(lockedUntil)}` : '';
+  return `Too many wrong passwords. Your account is locked${until}. Sign in again after that.`;
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -105,10 +119,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const changePassword = useCallback(
     async (currentPassword: string, newPassword: string) => {
-      const result = await apiClient.post<LoginResult>(AUTH_PATHS.changePassword, {
-        current_password: currentPassword,
-        new_password: newPassword,
-      });
+      let result: LoginResult;
+      try {
+        result = await apiClient.post<LoginResult>(AUTH_PATHS.changePassword, {
+          current_password: currentPassword,
+          new_password: newPassword,
+        });
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 'ACCOUNT_LOCKED') {
+          // The server already revoked all sessions: sign out here and say why on the Login screen.
+          clearSession();
+          setState({ status: 'signed-out', user: null, notice: lockedOutNotice(error.details?.locked_until) });
+        }
+        throw error;
+      }
       signIn(result);
       return result.user;
     },
@@ -116,7 +140,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<AuthContextValue>(
-    () => ({ status: state.status, user: state.user, login, logout, changePassword }),
+    () => ({ status: state.status, user: state.user, notice: state.notice ?? null, login, logout, changePassword }),
     [state, login, logout, changePassword],
   );
 

@@ -12,7 +12,7 @@ interface FieldErrors {
 
 /** Login screen (Identity 1A). Shown without the app shell whenever nobody is signed in. */
 export function LoginPage() {
-  const { login } = useAuth();
+  const { login, notice } = useAuth();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -43,7 +43,7 @@ export function LoginPage() {
   return (
     <AuthLayout title="Sign in" description="Sign in to Ideal Tasty Point ERP.">
       <form noValidate onSubmit={event => void handleSubmit(event)} className="flex flex-col gap-4">
-        {formError ? <FormAlert>{formError}</FormAlert> : null}
+        {formError || notice ? <FormAlert>{formError ?? notice}</FormAlert> : null}
         <Input
           label="Username"
           name="username"
