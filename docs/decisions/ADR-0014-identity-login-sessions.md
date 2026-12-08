@@ -30,7 +30,8 @@ Scope: Phase 1A of docs/engineering/ERP-ROADMAP.md. Shared identity module (`bac
 
 - **Passwords**: Node's built-in `crypto.scrypt` (memory-hard, adaptive), 16-byte random salt, stored as `scrypt$N$r$p$salt$hash`. No new dependency. Plain passwords are never stored, logged or returned.
 - **Access token**: JWT, HS256, signed with `AUTH_JWT_SECRET` (required, ≥ 32 bytes, from `.env`), written with `node:crypto` (no new dependency). Claims: `sub` (user id), `sid` (session id), `iat`, `exp`. Sent as `Authorization: Bearer`. Every request also checks in the database that the session and the user are still active, so a deactivated user or a revoked session loses access immediately (ADR-0005). Role and branch are read from the database on each request, not trusted from the token.
-- **Refresh token**: 32 random bytes, stored only as SHA-256, sent in an `HttpOnly; SameSite=Strict; Path=/api/auth` cookie (`Secure` when `AUTH_COOKIE_SECURE=true`). Rotated on every refresh; presenting an already-rotated token revokes the whole session (theft detection).
+- **Refresh token**: 32 random bytes, stored only as SHA-256, sent in an `HttpOnly; SameSite=Strict; Path=/api/auth` cookie (`Secure` when `AUTH_COOKIE_SECURE=true`; the server warns at startup when it is off). Rotated on every refresh; every rotated hash is kept. Presenting a token rotated more than `AUTH_REFRESH_GRACE_SECONDS` (default 30) ago revokes the whole session (theft detection); within the grace it is accepted once more, because several browser tabs can refresh at the same moment on plain HTTP, where the browser offers no cross-tab lock.
+- **Change password**: a wrong current password counts toward lockout like a failed login; reaching the limit locks the account and revokes all its sessions. An Owner cannot use reset-password on their own account (`CANNOT_RESET_SELF`).
 - **Must change password**: a user created or reset by an Owner has `must_change_password = true`; until changed, every non-auth endpoint answers `403 PASSWORD_CHANGE_REQUIRED`.
 - **Security log**: a separate append-only `identity_audit` table (ADR-0005 "security logs retained separately"), protected by triggers like the inventory audit tables. Records login success / failure, lockout, logout, refresh reuse, password change / reset, user create / update / deactivate, session revoke. Never stores passwords or tokens.
 - **First Owner**: created on the owner's computer with `npm run user:create-owner`, which asks for the username, name, branch and password in the terminal. No account or password is created by a migration.
@@ -39,6 +40,12 @@ Scope: Phase 1A of docs/engineering/ERP-ROADMAP.md. Shared identity module (`bac
 ## Database change
 
 New migration `202612090002_identity_users_sessions` (additive): `app_user`, `user_session`, `identity_audit`. No existing table changes. Running it on `erp_local` needs owner approval (AGENTS.md).
+
+## Review follow-ups not built in 1A (NOTE)
+
+- Re-authentication before an Owner resets another Owner's password (ADR-0005 allows it for critical actions).
+- `__Host-` cookie prefix and a mandatory `Secure` cookie: decided with the installation (Q-020).
+- Per-IP rate limiting and `trustProxy` behind a reverse proxy.
 
 ## Not in 1A
 
