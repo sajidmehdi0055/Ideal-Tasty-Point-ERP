@@ -2,16 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { AppShell } from '../app/shell/AppShell';
 import { ToastProvider } from '../design-system/components';
 import { UomMasterPanel } from '../features/catalog-settings/uom/UomMasterPanel';
-import { AiAssistantProvider } from '../features/ai-assistant/AiAssistantProvider';
 import { ItemFormPage } from '../features/items/ItemFormPage';
 import { StockLedgerPage } from '../features/stock/ledger/StockLedgerPage';
 import { renderWithProviders, setRole } from '../features/stock/__tests__/fixtures';
 import { SERVER_UNREACHABLE_MESSAGE } from '../lib/api-client';
 import { DevSessionProvider } from '../lib/session';
-import { ThemeProvider } from '../lib/theme';
 import { stubMatchMedia } from '../test/media';
 
 /*
@@ -34,8 +31,6 @@ function stubFetch(ok: Responder = () => undefined) {
     }),
   );
 }
-
-const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -87,35 +82,6 @@ describe('backend not reachable (empty 5xx from the dev proxy)', () => {
     renderWithProviders(<StockLedgerPage />);
 
     expect((await screen.findAllByText(SERVER_UNREACHABLE_MESSAGE)).length).toBeGreaterThan(0);
-    expect(screen.queryByText('Something went wrong.')).not.toBeInTheDocument();
-  });
-
-  it('AI panel: a failed question shows the server-unreachable message in the error card', async () => {
-    stubMatchMedia({ wide: true, hover: true });
-    stubFetch((url, method) =>
-      url.includes('/api/ai/status') && method === 'GET' ? json({ enabled: true, state: 'READY', available: true }) : undefined,
-    );
-    render(
-      <ThemeProvider>
-        <MemoryRouter initialEntries={['/items']}>
-          <DevSessionProvider>
-            <AiAssistantProvider>
-              <AppShell>
-                <Routes>
-                  <Route path="/items" element={<p>items</p>} />
-                </Routes>
-              </AppShell>
-            </AiAssistantProvider>
-          </DevSessionProvider>
-        </MemoryRouter>
-      </ThemeProvider>,
-    );
-
-    await userEvent.click(await screen.findByRole('button', { name: 'Ask AI' }));
-    await userEvent.type(screen.getByRole('textbox', { name: 'Message to the AI Assistant' }), 'How much oil?');
-    await userEvent.keyboard('{Enter}');
-
-    expect(await screen.findByText(SERVER_UNREACHABLE_MESSAGE)).toBeInTheDocument();
     expect(screen.queryByText('Something went wrong.')).not.toBeInTheDocument();
   });
 });

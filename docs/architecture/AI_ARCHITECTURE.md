@@ -1,5 +1,7 @@
 # AI Architecture (AI-S01)
 
+> **Withdrawn 2026-12-09.** The AI layer was removed from the ERP ([ADR-0013](../decisions/ADR-0013-remove-ai-layer.md)). This document is kept as history only; the code it describes no longer exists.
+
 Decision record: [ADR-0012](../decisions/ADR-0012-ai-s01-foundation.md). Code: `backend/src/ai/`.
 
 The AI layer is optional. With `AI_ENABLED=false` (the default), or if AI is misconfigured or its model server is down, every ERP endpoint behaves exactly as before. The AI endpoints then answer `503`.

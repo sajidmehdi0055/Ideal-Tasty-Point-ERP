@@ -35,10 +35,6 @@ import { registerPurchaseOrderRoutes } from './inventory/api/purchase-order-rout
 import type { StockTransferRepository } from './inventory/application/stock-transfer-repository.js';
 import { StockTransferService } from './inventory/application/stock-transfer-service.js';
 import { registerStockTransferRoutes } from './inventory/api/stock-transfer-routes.js';
-import type { AiAppOptions } from './ai/module.js';
-import { createAiRuntime } from './ai/module.js';
-import { registerAiRoutes } from './ai/routes.js';
-import { inventoryTools } from './ai/tools/inventory-tools.js';
 
 export interface AppOptions {
   repository: ItemRepository;
@@ -53,8 +49,6 @@ export interface AppOptions {
   purchaseOrderRepository: PurchaseOrderRepository;
   stockTransferRepository: StockTransferRepository;
   authProvider?: AuthContextProvider;
-  /** Optional AI layer (ADR-0012). Omitted or disabled → no effect on any ERP route. */
-  ai?: AiAppOptions;
 }
 
 export function buildApp(options: AppOptions) {
@@ -96,7 +90,5 @@ export function buildApp(options: AppOptions) {
   registerGoodsReceiptRoutes(app, services.goodsReceipts, authProvider);
   registerPurchaseOrderRoutes(app, services.purchaseOrders, authProvider);
   registerStockTransferRoutes(app, services.stockTransfers, authProvider);
-  // AI tools reuse the very same service instances (ADR-0012 D-01/D-06).
-  registerAiRoutes(app, createAiRuntime(options.ai, inventoryTools(services)), authProvider);
   return app;
 }

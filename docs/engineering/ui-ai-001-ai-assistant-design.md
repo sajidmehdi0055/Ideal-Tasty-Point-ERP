@@ -1,5 +1,7 @@
 # UI-AI-001 — AI Assistant screen (Figma design, owner-approved)
 
+> **Withdrawn 2026-12-09.** The AI layer was removed from the ERP ([ADR-0013](../decisions/ADR-0013-remove-ai-layer.md)). This document is kept as history only; the code it describes no longer exists.
+
 Date: 2026-09-30. Track: PARALLEL TRACK (design only — no frontend code, no backend/API/migration change).
 Authority: owner approved the Figma proposal "with the 2 small corrections" (2026-09-30); both corrections applied before this record.
 Backend contract: AI-S01 on main 5b39a3c — `GET /api/ai/status`, `POST /api/ai/chat` ([AI_ARCHITECTURE.md](../architecture/AI_ARCHITECTURE.md) §6).

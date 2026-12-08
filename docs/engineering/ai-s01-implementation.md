@@ -1,5 +1,7 @@
 # AI-S01 — AI Foundation: implementation traceability
 
+> **Withdrawn 2026-12-09.** The AI layer was removed from the ERP ([ADR-0013](../decisions/ADR-0013-remove-ai-layer.md)). This document is kept as history only; the code it describes no longer exists.
+
 Branch: `feat/ai-s01-foundation` (from main `a6660e5`; main `ec7833d` with S-07 merged into the branch in AI-S01-SYNC-001: ADR renumbered 0011 → 0012, migration renamed to `202609270004_ai_s01_audit_log`, shared files `app.ts`/`server.ts`/`runtime-grants.sql`/tests/READMEs/handoff reconciled). Decision: [ADR-0012](../decisions/ADR-0012-ai-s01-foundation.md). Architecture guide: [AI_ARCHITECTURE.md](../architecture/AI_ARCHITECTURE.md).
 
 ## Owner decisions

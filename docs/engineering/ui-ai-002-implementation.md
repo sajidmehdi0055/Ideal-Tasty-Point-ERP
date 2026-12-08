@@ -1,5 +1,7 @@
 # UI-AI-002 — AI Assistant panel (frontend implementation)
 
+> **Withdrawn 2026-12-09.** The AI layer was removed from the ERP ([ADR-0013](../decisions/ADR-0013-remove-ai-layer.md)). This document is kept as history only; the code it describes no longer exists.
+
 Date: 2026-10-03. Track: PARALLEL TRACK (frontend only — no backend, API, migration or auth change; no new npm dependency).
 Branch: `feat/ui-ai-002-assistant-panel` (from main 889a5e2). Status: implemented + independently reviewed; merged to main 2026-10-03 (fast-forward, UI-AI-002-MERGE-001).
 Design: [ui-ai-001-ai-assistant-design.md](ui-ai-001-ai-assistant-design.md) (UI-AI-001, Figma section `104:3226`, board `104:3288`). Contract: [AI_ARCHITECTURE.md](../architecture/AI_ARCHITECTURE.md) §6.

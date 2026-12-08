@@ -1,4 +1,4 @@
-# Inventory S-01/S-02/S-03/S-04/S-05/S-06/S-07 backend + AI-S01
+# Inventory S-01/S-02/S-03/S-04/S-05/S-06/S-07 backend
 
 Item Master create/edit (S-01), UOM/Brand/Pack Variant Masters (S-02), Supplier Master + Purchase Record + Rate Comparison (S-03), Stock Locations + Opening Stock + balances (S-04, quantity-only, ADR-0008), direct Goods Receiving (S-05, ADR-0009) Purchase Orders with optional receipt link (S-06, ADR-0010) and two-step Stock Transfers between locations (S-07, ADR-0011) are implemented. No login/session system, Redis, kitchen demand/consumption, counts, Supplier Ledger/Payments, or costing/valuation.
 
@@ -195,9 +195,9 @@ The ledger (`stock_movement`) is append-only: no edit/delete route, no runtime U
 - `GET /api/inventory/transfers[?status=SENT|RECEIVED|CANCELLED]` (`SENT` = in transit) and `GET /api/inventory/transfers/:id` (lines with sent/received/variance and movement links) -- branch-scoped via the source location.
 - Owner or Manager for every action. No edit/delete route; lines, settlements and audit are immutable; guard and commit-time triggers enforce the lifecycle and the movement links even for the schema owner. Every send/receive/cancel writes a `stock_transfer_audit` row with before/after snapshots, and every movement its own `stock_movement_audit` row.
 
-### AI layer (AI-S01, ADR-0012)
+### AI layer removed (AI-REMOVE-001, ADR-0013)
 
-Optional and OFF by default (`AI_ENABLED=false`). `GET /api/ai/status`, `POST /api/ai/chat` (authenticated; 503 while disabled). Ten read-only Inventory/Purchasing tools over the existing services, local OpenAI-compatible model first, cloud providers only with `AI_CLOUD_ENABLED=true`, append-only `ai_audit_log` (runtime role: INSERT only). Configuration, tools, limits and how to extend: [docs/architecture/AI_ARCHITECTURE.md](../docs/architecture/AI_ARCHITECTURE.md). After applying migration `202609270004_ai_s01_audit_log`, re-run `scripts/runtime-grants.sql` as usual.
+The optional AI layer of ADR-0012 (`/api/ai/*`, `AI_*` settings, `ai_audit_log`) was removed on 2026-12-09 by owner decision. Migration `202612090001_remove_ai_audit_log` drops the `ai_audit_log` table and its guard function; it stops with `ai_audit_log is not empty` if the table still holds rows (see [ADR-0013](../docs/decisions/ADR-0013-remove-ai-layer.md) for the manual step). After migrating, re-run `scripts/runtime-grants.sql` (it no longer grants anything on that table). Any `AI_*` lines left in a local `.env` are ignored and can be deleted.
 
 ### Receipt retry protection (ERP-REVIEW-FIX-002)
 
@@ -210,7 +210,3 @@ Optional and OFF by default (`AI_ENABLED=false`). `GET /api/ai/status`, `POST /a
 - **Limitation:** without the header (all current clients) every POST is a separate receipt, exactly as before. Protection exists only for a client that generates one key per intended delivery and re-sends that same key and body on retry. This is **not** supplier-bill de-duplication: `supplier_bill_no` stays optional free text (ADR-0009 O-08) and two receipts with the same bill number are still allowed.
 
 Migration `202610030001_inventory_receipt_idempotency` (additive): new table `goods_receipt_request` (branch, actor, key, SHA-256 of the parsed body, unique FK to `goods_receipt`), immutable via the existing `inventory_reject_history_mutation()` triggers; the down migration refuses. Runtime role: `SELECT, INSERT` only — re-run `scripts/runtime-grants.sql` after migrating. No existing table or row is changed.
-
-### AI provider redirects (ERP-REVIEW-FIX-002)
-
-All AI provider calls use `fetch(..., { redirect: 'error' })`: an HTTP 3xx from a model endpoint is never followed, so ERP data and API keys cannot be forwarded to a destination that the `AI_CLOUD_ENABLED` / local-address checks never saw (AI-O-02). The call fails as `PROVIDER_UNAVAILABLE`. Live AI settings are unchanged.

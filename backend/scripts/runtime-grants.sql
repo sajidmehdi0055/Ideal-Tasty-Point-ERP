@@ -78,9 +78,5 @@ GRANT INSERT (id, stock_transfer_id, line_no, item_id, sent_quantity, out_moveme
 GRANT INSERT (id, stock_transfer_line_id, kind, received_quantity, variance_quantity, variance_reason, movement_id) ON stock_transfer_settlement TO :"runtime_role";
 GRANT INSERT ON stock_transfer_audit TO :"runtime_role";
 
--- AI audit log (ADR-0012 D-07): insert-only for the runtime role. No SELECT,
--- UPDATE or DELETE: audit review uses an owner/admin connection.
-GRANT INSERT ON ai_audit_log TO :"runtime_role";
-
 -- Retry mappings are immutable; no UPDATE, DELETE or TRUNCATE.
 GRANT SELECT, INSERT ON goods_receipt_request TO :"runtime_role";

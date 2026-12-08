@@ -8,7 +8,7 @@
 
 Claude is the only AI used to plan, build, test and review this project. Codex, Google Antigravity, ChatGPT and any other AI tool have no role in development. The pause of Codex and Google Antigravity (owner instruction 2026-09-25, GOV-MANAGER-SUBAGENT-001) becomes permanent, and the earlier three-tool priority order is withdrawn.
 
-The ERP's own AI Assistant (ADR-0012) is a product feature and is not affected: its provider options (`local`, `openai`, `anthropic`; cloud off by default) stay as they are.
+The ERP's own AI Assistant (ADR-0012) was a product feature and was not part of this decision. Update 2026-12-09: the owner then decided to remove it as well — see [ADR-0013](ADR-0013-remove-ai-layer.md).
 
 ## Consequences
 
@@ -45,7 +45,7 @@ The ERP's own AI Assistant (ADR-0012) is a product feature and is not affected: 
 3. Roles: only Owner and Manager exist; Store Keeper and kitchen roles and the permission matrix are open (B-09).
 4. Approval of the Inventory module boundary, and boundaries for the next module.
 5. Order of the modules after Inventory; no requirements exist yet outside Inventory.
-6. Unmerged work: `feat/ui-refresh-001` (last two commits not pushed) and `feat/ai-s03-transfer-tools`.
+6. Unmerged work: `feat/ui-refresh-001` (last two commits not pushed) and `feat/ai-s03-transfer-tools`. Update 2026-12-09: `feat/ui-refresh-001` is merged on `chore/remove-ai-assistant`, and `feat/ai-s03-transfer-tools` is obsolete (ADR-0013).
 
 ## Supersedes
 
