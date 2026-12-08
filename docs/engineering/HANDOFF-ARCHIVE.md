@@ -1,6 +1,6 @@
 # Handoff Archive
 
-Records moved unchanged from CURRENT-HANDOFF.md on 2026-12-08 to keep that file short (token/cost discipline, AGENTS.md). Newest first; they cover 2026-09-16 to 2026-12-08. These are history: do not edit them.
+Records moved unchanged from CURRENT-HANDOFF.md (first on 2026-12-08, then whenever a new record is added) to keep that file short (token/cost discipline, AGENTS.md). Newest first; they cover 2026-09-16 to 2026-12-08. These are history: do not edit them.
 
 ---
 

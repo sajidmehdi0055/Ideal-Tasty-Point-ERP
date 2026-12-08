@@ -24,7 +24,7 @@ The Manager-only duties in AGENTS.md are not yours. Every guardrail in AGENTS.md
 
 - No backend change unless the brief allows it. No new npm dependency without a written justification for the Master.
 - Do not invent workflows, labels that state business rules, or permissions. Report them as OPEN.
-- Follow the owner's current rule on Figma (AGENTS.md / OWNER-QUESTIONS.md) for whether a design must be approved before coding.
+- Whether a screen needs an approved design (Figma or screenshots) before merge is owner question Q-004 in docs/engineering/OWNER-QUESTIONS.md. Until it is answered, ask the Master; do not assume either way.
 
 ## Report to the Master
 

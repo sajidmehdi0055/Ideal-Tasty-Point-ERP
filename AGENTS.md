@@ -1,6 +1,6 @@
 # Manager Agent Operating Policy
 
-- **Master = Manager.** The owner calls the Manager Agent the *Master*. It is the main Claude session the owner talks to, not a subagent, because only the main session can ask the owner questions. The specialist subagents are defined in `.claude/agents/`; roles in docs/engineering/AGENT-ROLES.md; order of work in docs/engineering/ERP-ROADMAP.md (owner-approved 2026-12-09). Do not confuse this with the restaurant's MANAGER role inside the software.
+- **Master = Manager.** The owner calls the Manager Agent the *Master*. It is the main Claude session the owner talks to, not a subagent, because only the main session can ask the owner questions. The specialist subagents are defined in `.claude/agents/`; roles in docs/engineering/AGENT-ROLES.md; order of work in docs/engineering/ERP-ROADMAP.md (phase order owner-approved 2026-12-09; slice details are the Master's proposals). Do not confuse this with the restaurant's MANAGER role inside the software.
 - The owner communicates only with the Manager in plain business language, preferably Urdu. The Manager translates requests into technical tasks, coordinates specialists, and reports results. Never require the owner to relay prompts between agents or copy/paste routine commands.
 - Read relevant approved requirements and recorded decisions before planning or implementation. Read draft context for continuity, but never treat draft proposals or unanswered questions as approval. Do not repeat questions already answered in the source discussion.
 - Divide bounded work among available specialists: Requirements, Architecture/Database, Backend, Frontend/UI, QA/Testing, Security/Review, and Debug. Supply scope, requirement IDs, dependencies, and acceptance criteria. The Manager integrates results and remains accountable. If an independent reviewer is unavailable, report the review as blocked; self-review cannot satisfy final review or completion.
@@ -12,7 +12,7 @@
 - Do not declare a task complete without QA and review appropriate to the change. For documentation, check source fidelity, contradictions, scope, and completeness. For application work, verify acceptance criteria and relevant tests. Fix findings and report actual evidence and remaining limitations.
 - Maintain auditability: requirements and source/approval references in docs/requirements/, design in docs/architecture/, and dated decisions with rationale in docs/decisions/. Preserve prior decisions and superseded history. Keep README current and report changed files and validation at handoff.
 - Work module by module, starting with Inventory & Store. Record other modules as integration dependencies without silently expanding scope.
-- Application coding follows docs/engineering/ERP-ROADMAP.md, whose order the owner approved on 2026-12-09. Each slice still gets a task brief, and every business decision it raises goes to the owner through docs/engineering/OWNER-QUESTIONS.md. The technology stack is approved (ADR-0004); do not replace it without explicit owner approval. Commits and merges follow "Standing merge authority" below.
+- Application coding follows docs/engineering/ERP-ROADMAP.md. The owner approved the phase order on 2026-12-09 and told the Master to start developing, so a slice listed in the roadmap may start without a separate owner approval; the Master tells the owner when it starts. Work outside the roadmap needs owner approval. Each slice gets a task brief, and every business decision it raises goes to the owner through docs/engineering/OWNER-QUESTIONS.md. The technology stack is approved (ADR-0004); do not replace it without explicit owner approval. Commits and merges follow "Standing merge authority" below.
 
 ## Non-negotiable engineering guardrails
 
@@ -37,16 +37,16 @@ These rules strengthen the policy above and apply to every agent and task.
 Record: docs/decisions/2026-12-09-team-roadmap-merge-authority.md. The Master may, without asking the owner each time:
 
 - create task branches and worktrees, and commit on them;
-- merge a task branch into main (fast-forward or `--no-ff`; never force, rebase of shared history or reset) when **all** of these hold:
+- merge a task branch into main **by fast-forward only** (never force, rebase of shared history or reset), so main becomes exactly the commit that was verified. If main has moved, the Master first brings main into the task branch; QA re-runs on the new head commit, and Security / Review re-checks it if a conflict had to be resolved. Merge only when **all** of these hold:
   1. the change stays inside an approved roadmap slice or an owner instruction, and raises no unanswered business question;
   2. every required check actually ran and passed (DEFINITION-OF-DONE.md);
-  3. an independent QA agent reported PASS on the exact commit;
-  4. an independent Security / Review agent reported PASS on the exact commit (for a documentation-only change one independent reviewer may cover both gates);
+  3. an independent QA agent reported PASS on the exact commit that becomes main;
+  4. an independent Security / Review agent reported PASS on that commit (for a documentation-only change — Markdown under docs/ or README files, none of the governance files named below — one independent reviewer may cover both gates);
   5. no BLOCKER or MAJOR finding is open, and fixes after review were re-checked;
   6. the change needs none of the owner approvals listed below.
-- After each merge the Master records it in docs/engineering/CURRENT-HANDOFF.md and reports to the owner in a few plain lines.
+- After each merge the Master records it in docs/engineering/CURRENT-HANDOFF.md (and moves older records to HANDOFF-ARCHIVE.md) and reports to the owner in a few plain lines. This handoff record is the only commit allowed directly on main; it changes nothing but those two files.
 
-Still needs explicit owner approval every time: pushing to GitHub; new or changed business rules, permissions, thresholds or approval policies; destructive database or data operations (guardrail 7); running migrations or imports on `erp_local` or any database with real data; new dependencies (guardrail 6); architecture or security-policy changes; branch deletion; deployment.
+Still needs explicit owner approval every time: changes to the governance and agent configuration (AGENTS.md, CLAUDE.md, anything under `.claude/`, and the process documents in docs/engineering/: AGENT-ROLES, MULTI-AGENT-OPERATING-MODEL, BRANCHING-AND-REVIEW, REVIEW-WORKFLOW, TASK-HANDOFF-PROTOCOL, DEFINITION-OF-DONE, AI-CODING-GUARDRAILS), including this section; pushing to GitHub; new or changed business rules, permissions, thresholds or approval policies; destructive database or data operations (guardrail 7); running migrations or imports on `erp_local` or any database with real data; new dependencies (guardrail 6); architecture or security-policy changes; branch deletion; deployment.
 
 ## Engineering reference documents
 

@@ -6,12 +6,22 @@ Authority: owner instructions and answers in the Claude chat, 2026-12-09 — [de
 - New: `.claude/agents/` with seven subagents (requirements-analyst, architect-database, backend-engineer, frontend-engineer, qa-tester, security-reviewer, debugger); [ERP-ROADMAP.md](ERP-ROADMAP.md); [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md); the decision record.
 - AGENTS.md: Master = Manager (main session); owner questions are logged and only the affected task stops; new section "Standing merge authority". Matching merge wording in AGENT-ROLES, MULTI-AGENT-OPERATING-MODEL, BRANCHING-AND-REVIEW, REVIEW-WORKFLOW, TASK-HANDOFF-PROTOCOL, DEFINITION-OF-DONE, AI-CODING-GUARDRAILS; README structure.
 - Checks: documentation only — application tests, lint and type checks NOT APPLICABLE (no code, DB or dependency change). Agent files' YAML headers parsed and checked (name, description, tools, color).
-- Independent review: see below. DB changes: none.
+- DB changes: none. Independent review: see "Independent review (GOV-TEAM-001-REVIEW)" below.
+
+## Independent review (GOV-TEAM-001-REVIEW)
+
+Documentation and governance reviewer (subagent, no part in writing the change; covers both gates for a documentation change), own clone, on d71c701: **FAIL**, 3 MAJOR / 7 MINOR / 5 NOTE. Fixed in the next commit:
+- MAJOR: merge loophole (a `--no-ff` merge result was never tested) → fast-forward only; QA re-runs when main moved; re-review after conflict resolution.
+- MAJOR: the Master could widen its own authority → governance and agent-configuration changes need owner approval; "documentation-only" defined.
+- MAJOR: per-slice owner authorization was dropped silently → now recorded as an explicit interpretation of the owner's "start developing" instruction, reported to the owner; ARCHITECTURE.md aligned.
+- MINOR: approval overstated (roadmap details are proposals); Slice 2A needs Q-004; missing Q-025 / Q-026; empty review pointer; where the post-merge record is committed; owner approval for `npm run migrate` on `erp_local`; frontend agent's Figma pointer.
+- NOTEs: Q-016 now flags the ADR-0008 vs code mismatch on UOM / Brand deactivation; previous record's sub-headings demoted; archive header; GitHub account name removed from Q-001; D-10 added to Slice 3A.
+Focused re-review of the fixes: pending.
 
 ## Next recommended action
 
 1. Phase 0 (ERP-ROADMAP.md): post-merge checks and `npm run migrate` + grants on the owner's Windows machine; GitHub reconnect and push (Q-001); branch cleanup (Q-002); review of `chore/claude-code-permission-guardrails` (Q-003).
-2. Ask the owner the Phase 1 and Phase 2 questions (Q-004, Q-010 to Q-016) and start Slice 2A (Brands and Pack variants tabs), which needs no owner input.
+2. Ask the owner the Phase 1 and Phase 2 questions (Q-004, Q-010 to Q-016). Slice 1A can start before the answers (thresholds as settings).
 
 ---
 
@@ -22,7 +32,7 @@ Merge: 2026-12-09, owner approval in the Claude chat ("han kr do"). `chore/remov
 Work record — Date: 2026-12-09. Branch: `chore/remove-ai-assistant` (from main d77ac09). Tracks: DEV TRACK + PARALLEL TRACK.
 Authority: owner decisions in the Claude chat, 2026-12-09: remove the AI Assistant from the UI and all code; merge `feat/ui-refresh-001` first; drop the `ai_audit_log` table. Push and merge to main: NOT authorized yet. Same-provider review limitation applies (project is Claude only).
 
-## What
+### What
 
 | Commit | Content |
 |---|---|
@@ -33,7 +43,7 @@ Authority: owner decisions in the Claude chat, 2026-12-09: remove the AI Assista
 
 DB change: migration `202612090001_remove_ai_audit_log` drops `ai_audit_log` and `ai_reject_audit_mutation()`. It locks the table and refuses to run if the table holds rows. NOT run on the owner's `erp_local`; it runs with the next `npm run migrate` there, followed by `scripts/runtime-grants.sql`.
 
-## Verification (cloud workspace, Node v24.23.0, disposable PostgreSQL 16 `erp_test`)
+### Verification (cloud workspace, Node v24.23.0, disposable PostgreSQL 16 `erp_test`)
 
 | Check | Backend | Frontend |
 |---|---|---|
@@ -43,7 +53,7 @@ DB change: migration `202612090001_remove_ai_audit_log` drops `ai_audit_log` and
 
 Baseline before the removal (872fa69): backend unit 16 / 587, integration 8 / 122, frontend 33 / 459. The drop equals the deleted AI tests (87 unit, 5 integration, 106 frontend) plus 3 new migration tests and 2 new `/api/ai/*` 404 tests. Not run: the owner's Windows / Docker PostgreSQL 17, and a browser check of the screens.
 
-## Independent review (AI-REMOVE-001-QA)
+### Independent review (AI-REMOVE-001-QA)
 
 QA/Testing subagent with no implementation involvement, own clone, own runs, on 73a8f52: **PASS**, 0 BLOCKER / 0 MAJOR / 2 MINOR / 5 NOTE. It re-ran every check and the baseline, confirmed no non-AI test or code was removed, probed the migration with and without `--schema` (fresh, empty, non-empty, manual step, re-run, grants) and caught 6 of 6 mutations.
 - MINOR-1 (fixed): a row inserted by a still-running old API could slip in between the emptiness check and the DROP — `LOCK TABLE … ACCESS EXCLUSIVE` added.
@@ -51,12 +61,12 @@ QA/Testing subagent with no implementation involvement, own clone, own runs, on 
 - NOTEs (all addressed): UI-REFRESH-001 note marks the AI panel as removed; unused `shell-root` test id removed; ADR-0013 states that `migrate:check` does not evaluate the guard and how guardrail 7 is respected; `/api/ai/*` 404 test added.
 Focused re-review of the fix commit 95f893f (same QA subagent, own clone, all checks re-run): **PASS**. The diff holds only the claimed items, no test was weakened, the lock closes the race (the migration now fails "not empty" and keeps the row), and every number in this record matched its runs. One remaining NOTE, accepted: no automated test covers the lock itself (removing the `LOCK TABLE` line still passes the three migration tests).
 
-## Open
+### Open
 
 - `feat/ai-s03-transfer-tools` is obsolete (ADR-0013); branch kept.
 - Open owner decisions: docs/decisions/2026-12-08-claude-only-development.md, "Open items".
 
-## Next recommended action
+### Next recommended action
 
 1. On the owner's Windows machine: backend and frontend checks, then `npm run migrate` and `scripts/runtime-grants.sql` on `erp_local`.
 2. Push main when the owner reconnects GitHub with the `sajidmehdi0055` account.

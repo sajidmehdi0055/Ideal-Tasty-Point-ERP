@@ -8,7 +8,7 @@ A recommendation is the Master's proposal, not an approved rule.
 
 ### Q-001 — GitHub account
 - Blocks: pushing main to GitHub (Phase 0); running the team in a Claude Code project.
-- Question: Claude's GitHub connection uses the `manasbilal` account, but the ERP repository belongs to `sajidmehdi0055`. Reconnect GitHub in Claude (claude.ai/customize/connectors) with `sajidmehdi0055` and give the Claude GitHub App access to `Ideal-Tasty-Point-ERP`?
+- Question: Claude's GitHub connection uses a different GitHub account, but the ERP repository belongs to `sajidmehdi0055`. Reconnect GitHub in Claude (claude.ai/customize/connectors) with `sajidmehdi0055` and give the Claude GitHub App access to `Ideal-Tasty-Point-ERP`?
 - Also: the repository is public; make it private?
 - Recommendation: reconnect with `sajidmehdi0055`, then make the repository private.
 
@@ -62,6 +62,7 @@ A recommendation is the Master's proposal, not an approved rule.
 ### Q-016 — Who may do what in Inventory
 - Blocks: Phase 1B (open decision B-09).
 - Already decided: Owners and Managers create and edit items, and only an Owner may deactivate / archive an item (ADR-0001; archive is not built yet, Phase 4D). In the current code only an Owner may deactivate a supplier or a stock location; every other Inventory action, viewing included, is open to Owner and Manager only, so a Store Keeper can do nothing yet.
+- Mismatch to settle at the same time: ADR-0008 D-01 says changing the active status of a unit (UOM) or a brand is Owner-only, but the code lets a Manager do it (pack variants too). Which is right?
 - Question: what may a Store Keeper do?
 - Proposal to confirm or change (based on current practice INV-01: the Store Keeper receives goods and manages stock in and out):
 
@@ -95,6 +96,16 @@ A recommendation is the Master's proposal, not an approved rule.
 ### Q-024 — The `restaurant-cash-control` repository
 - Blocks: Phase 5 planning only.
 - Question: is this (delivery counter, live board, rider app) a separate system that keeps running, or should it later become part of the ERP?
+
+### Q-025 — Inventory module boundary
+- Blocks: Phase 5 (a second module must not start before boundaries are approved, docs/architecture/MODULE-BOUNDARIES.md).
+- Question: approve the Inventory module boundary (draft: docs/architecture/inventory-module-boundary.md, to be updated by the Architect to match what S-01 to S-07 built)?
+- Recommendation: the Architect updates the draft during Phase 4; the owner approves it before Phase 5.
+
+### Q-026 — Next module after Inventory
+- Blocks: Phase 5.
+- Question: after the Store pilot, which module comes next: POS, Kitchen display, Production, Accounts, HR, Delivery or CRM?
+- Recommendation: ask after the pilot, together with Q-024.
 
 ## Answered
 

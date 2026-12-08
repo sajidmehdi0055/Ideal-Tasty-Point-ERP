@@ -1,6 +1,6 @@
 # ERP Roadmap and Team Plan
 
-Date: 2026-12-09. Status: **APPROVED by the owner** (Claude chat, 2026-12-09): Store (Inventory) first; the Master merges to main after QA and independent review pass. Decision record: [2026-12-09-team-roadmap-merge-authority.md](../decisions/2026-12-09-team-roadmap-merge-authority.md).
+Date: 2026-12-09. Status: the owner approved (Claude chat, 2026-12-09) **Store (Inventory) first**, the phase order below, the start of development, and the Master's merge rule. The split into slices, their contents and durations are the Master's proposals and may change. Decision record: [2026-12-09-team-roadmap-merge-authority.md](../decisions/2026-12-09-team-roadmap-merge-authority.md).
 
 This roadmap fixes the order of work. It does not approve business rules: every phase lists the owner decisions it needs, and those are asked through [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md).
 
@@ -43,7 +43,7 @@ The Master is the main session, not a subagent, because only the main session ca
 | Task | Owner input |
 |---|---|
 | Team files, this roadmap, OWNER-QUESTIONS.md (done 2026-12-09) | — |
-| Post-merge checks on the owner's Windows machine; `npm run migrate` and runtime grants on `erp_local` (removes `ai_audit_log`) | Run on the owner's computer |
+| Post-merge checks on the owner's Windows machine; `npm run migrate` and runtime grants on `erp_local` (drops `ai_audit_log`, ADR-0013) | Owner approval to run on `erp_local`; run on the owner's computer |
 | Push main to GitHub | Reconnect GitHub with the `sajidmehdi0055` account (Q-001) |
 | Clean up old branches and stale worktree folders | Q-002 |
 | Review the unmerged branch `chore/claude-code-permission-guardrails` (290-line `.claude/settings.json` of permission ask-rules) against the new merge authority, then propose keep / change / drop | Q-003 (after the review) |
@@ -54,7 +54,7 @@ Approved baseline: ADR-0004 (JWT with refresh tokens, RBAC) and ADR-0005 (indivi
 
 | Slice | Content | Owner input |
 |---|---|---|
-| 1A Users and login | User table, strong password hashing, login / logout, access and refresh tokens, session list and revoke, failed-login lockout, password reset, a real AuthContext provider replacing the injected one, login screen, user menu, dev identity switch kept dev-only | Q-010 to Q-014 |
+| 1A Users and login | User table, strong password hashing, login / logout, access and refresh tokens, session list and revoke, failed-login lockout, password reset, a real AuthContext provider replacing the injected one, login screen, user menu, dev identity switch kept dev-only | Q-010 to Q-014. Can start before the answers: thresholds and lengths are built as settings, and the answers set their values |
 | 1B Roles and permissions | Roles, permission checks for every existing Inventory action, per-user overrides (ADR-0005), user management screen for Owners (create, assign role, deactivate) | Q-015, Q-016 |
 | 1C Real users in records | Audit and movement records show the real user; closes Stock Ledger gap G-2 (no user on movements) where the data exists | — |
 
@@ -66,7 +66,7 @@ The backend for all of these is already on main (S-02 to S-07). Screens use the 
 
 | Slice | Screen | Backend | Owner input |
 |---|---|---|---|
-| 2A | Catalog Settings: Brands and Pack variants tabs | S-02 | None: the tabs follow the already approved Catalog Settings frame |
+| 2A | Catalog Settings: Brands and Pack variants tabs | S-02 | Q-004. Only the tab labels and the UOM tab are in an approved Figma frame; the content of these two tabs has no approved design yet |
 | 2B | Suppliers | S-03 | Q-004 (Figma) |
 | 2C | Purchases and Rate comparison | S-03 | Q-004 |
 | 2D | Purchase Orders (create, edit before first receipt, cancel, close) | S-06 | Q-004 |
@@ -79,14 +79,14 @@ Done when: a Store Keeper can do every existing Inventory action from the screen
 
 | Slice | Content | Owner input |
 |---|---|---|
-| 3A Import tools | Preview → column mapping → validation → duplicate check (including Urdu / English duplicates, INV-09) → error report → backup → import → audit, for items, units, brands, pack variants and suppliers | Q-021 (Candela export files) |
+| 3A Import tools | Preview → column mapping → validation → duplicate check (including Urdu / English duplicates, INV-09) → error report → backup → import → audit, for items, units, brands, pack variants and suppliers; mapping of Candela / Mahir data (open decision D-10) | Q-021 (Candela export files) |
 | 3B Opening stock | Opening quantities per location, entered once (ADR-0008) | Physical count on the go-live day |
 | 3C Backup and restore | Scheduled PostgreSQL backup, restore procedure, restore test, retention | Q-022 |
 | 3D Installation | Running the ERP where staff can use it | Q-020 |
 
 ### Go-live: Store pilot
 
-Store Keeper and Managers use the ERP for daily store work for one to two weeks. Problems go to the Debugger; feedback becomes small slices. Whether Candela keeps running in parallel during the pilot is Q-023.
+Store Keeper and Managers use the ERP for daily store work for a trial period (proposal: one to two weeks; the owner decides). Problems go to the Debugger; feedback becomes small slices. Whether Candela keeps running in parallel during the pilot is Q-023.
 
 ### Phase 4 — Inventory completion
 
@@ -103,7 +103,7 @@ Each needs owner decisions already registered in [inventory-open-decisions.md](i
 
 ### Phase 5 — Next modules
 
-After the Store pilot the owner chooses the next module (POS, Kitchen display, Production, Accounts, HR, Delivery, CRM; see 00-PROJECT-MASTER.md section 24). For each module, in this order: requirements interview by the Requirements Analyst; module boundary approved in docs/architecture/MODULE-BOUNDARIES.md; then slices as above. The separate `restaurant-cash-control` repository (delivery system work) is taken into account here (Q-024).
+After the Store pilot the owner chooses the next module (Q-026): POS, Kitchen display, Production, Accounts, HR, Delivery, CRM (module list: docs/requirements/inventory-module.md section 9 and the owner's project master file). For each module, in this order: requirements interview by the Requirements Analyst; module boundary approved in docs/architecture/MODULE-BOUNDARIES.md (the Inventory boundary first, Q-025); then slices as above. The separate `restaurant-cash-control` repository (delivery system work) is taken into account here (Q-024).
 
 ## 5. Not planned yet
 

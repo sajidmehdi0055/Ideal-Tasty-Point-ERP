@@ -1,8 +1,8 @@
 # Architecture Record
 
-Status: **Approved technology stack** (ADR-0004, 2026-09-17). Detailed component design pending per-slice implementation authorization.
+Status: **Approved technology stack** (ADR-0004, 2026-09-17). Detailed component design is done per slice.
 
-This file records approved architecture decisions and organizes future detailed design. It does not authorize application coding — each slice requires separate explicit authorization. Business authority comes from explicit user instructions, approved requirements, and recorded decisions.
+This file records approved architecture decisions and organizes future detailed design. It does not by itself authorize application coding: slices are authorized through docs/engineering/ERP-ROADMAP.md and AGENTS.md (owner decision 2026-12-09). Business authority comes from explicit user instructions, approved requirements, and recorded decisions.
 
 ## Approved technology stack (ADR-0004)
 
