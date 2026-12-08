@@ -1,17 +1,31 @@
-import { useEffect, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
+  Checkbox,
   SearchField,
   LoadingState,
   ErrorState,
   EmptyState,
+  NoAccessState,
+  PageIntro,
+  SummaryTiles,
   getButtonClassName,
+  type SummaryTile,
 } from '../../design-system/components';
+import {
+  ColumnsMenu,
+  DataTableToolbar,
+  DensityToggle,
+  ResultCount,
+  TruncationBanner,
+  useSlashFocus,
+  useTableSettings,
+} from '../../design-system/data-table';
 import { useDevSession } from '../../lib/session';
 import { ApiError } from '../../lib/api-client';
 import { listItems } from './api';
-import { ItemTable } from './components/ItemTable';
-import type { Item } from './types';
+import { ITEM_COLUMNS, ItemTable } from './components/ItemTable';
+import type { Item, PrimaryItemType } from './types';
 
 type Status = 'loading' | 'live' | 'error' | 'forbidden';
 
@@ -20,30 +34,65 @@ export const ITEM_SEARCH_DEBOUNCE_MS = 300;
 /** Backend limit for `search` (INV-ITEM-LIST-001). */
 const ITEM_SEARCH_MAX_LENGTH = 100;
 
-interface ListLocationState {
-  successMessage?: string;
+/**
+ * Short lowercase type names for the "Primary types in use" tile note, in the
+ * order the approved frame shows them (Figma 132:13622: "raw · direct ·
+ * finished"). Display only — the stored types and badge labels are unchanged.
+ */
+const TILE_TYPE_NOTE: Record<PrimaryItemType, string> = {
+  RAW_MATERIAL: 'raw',
+  WIP_SEMI_FINISHED: 'semi-finished',
+  DIRECT_PURCHASE_SALE: 'direct',
+  FINISHED_SELLING_PRODUCT: 'finished',
+};
+const TILE_TYPE_ORDER: readonly PrimaryItemType[] = [
+  'RAW_MATERIAL',
+  'WIP_SEMI_FINISHED',
+  'DIRECT_PURCHASE_SALE',
+  'FINISHED_SELLING_PRODUCT',
+];
+
+/**
+ * Summary tiles are counted from the branch's full item list, so they are only
+ * shown when the last unsearched load was complete (not X-Result-Truncated).
+ * A capped list would make every count wrong, so no tiles beat misleading ones.
+ */
+function buildTiles(items: Item[]): SummaryTile[] {
+  const active = items.filter(item => item.active).length;
+  const typesInUse = TILE_TYPE_ORDER.filter(type => items.some(item => item.primary_item_type === type));
+  return [
+    { id: 'total', label: 'Total items', value: items.length, note: 'in this branch' },
+    { id: 'active', label: 'Active', value: active, note: 'can be bought and moved' },
+    { id: 'inactive', label: 'Inactive', value: items.length - active, note: 'hidden from pickers', tone: 'neutral' },
+    {
+      id: 'types',
+      label: 'Primary types in use',
+      value: typesInUse.length,
+      note: typesInUse.length ? typesInUse.map(type => TILE_TYPE_NOTE[type]).join(' · ') : 'none yet',
+    },
+  ];
 }
 
 export function ItemListPage() {
   const { canEditItems } = useDevSession();
-  const location = useLocation();
   const [items, setItems] = useState<Item[]>([]);
   const [status, setStatus] = useState<Status>('loading');
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
+  // Figma 132:13622: "Show inactive" starts unticked. Applied in the browser to
+  // the loaded list, so the summary tiles keep counting every item.
+  const [showInactive, setShowInactive] = useState(false);
   // The search runs on the backend (name or code, branch-scoped), so items
   // beyond the list cap are still findable; this is the debounced term sent.
   const [appliedSearch, setAppliedSearch] = useState('');
   const [truncated, setTruncated] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
-  // location.state never changes again for as long as this component stays
-  // mounted, so reading successMessage from it directly showed the same
-  // banner on every re-render — including ones triggered by search/filter/
-  // retry, long after the create/edit it confirmed. `dismissed` makes it a
-  // true one-time confirmation: it goes away the moment the user does
-  // anything else on this page.
-  const [dismissed, setDismissed] = useState(false);
-  const successMessage = dismissed ? undefined : (location.state as ListLocationState | null)?.successMessage;
+  // Last complete, unsearched list — the only source the summary tiles use.
+  const [branchItems, setBranchItems] = useState<Item[] | null>(null);
+
+  const settings = useTableSettings('items', ITEM_COLUMNS);
+  const searchRef = useRef<HTMLInputElement>(null);
+  useSlashFocus(searchRef, { onClear: () => setSearch('') });
 
   useEffect(() => {
     const term = search.trim();
@@ -63,11 +112,13 @@ export function ItemListPage() {
         if (ignore) return;
         setItems(result.items);
         setTruncated(result.truncated);
+        if (!appliedSearch) setBranchItems(result.truncated ? null : result.items);
         setStatus('live');
       } catch (err) {
         if (ignore) return;
-        // No local fallback: a failed read is shown as an error with Retry,
+        // No local fallback: a failed read is shown as an error with Try again,
         // never replaced by cached or partial data.
+        if (!appliedSearch) setBranchItems(null);
         if (err instanceof ApiError && err.status === 403) {
           // The list endpoint is OWNER/MANAGER only (INV-11); retrying cannot help.
           setStatus('forbidden');
@@ -84,82 +135,115 @@ export function ItemListPage() {
     };
   }, [reloadToken, appliedSearch]);
 
+  const tiles = useMemo(() => (branchItems ? buildTiles(branchItems) : null), [branchItems]);
+  const shownItems = useMemo(() => (showInactive ? items : items.filter(item => item.active)), [items, showInactive]);
+
+  const newItemLink = (size: 'sm' | 'md') => (
+    <Link to="/items/new" className={getButtonClassName({ variant: 'primary', size })}>
+      New item
+    </Link>
+  );
+
+  const intro = (
+    <PageIntro
+      title="All items"
+      description="Every item the restaurant buys, makes or sells. Item code is given by the system and never changes."
+      actions={canEditItems && status !== 'forbidden' ? newItemLink('md') : undefined}
+    />
+  );
+
+  if (status === 'forbidden') {
+    return (
+      <div className="flex flex-col gap-5">
+        {intro}
+        <NoAccessState who="Owner or Manager" message="Only Owner or Manager can view items. Ask the owner for access." />
+      </div>
+    );
+  }
+
+  const plural = (count: number) => `${count} ${count === 1 ? 'item' : 'items'}`;
+  let countText = plural(shownItems.length);
+  if (truncated) {
+    countText =
+      shownItems.length === items.length
+        ? `First ${items.length} items`
+        : `${shownItems.length} of the first ${items.length} items`;
+  }
+  // Figma footer: "Showing 8 of 124 · sorted by name · …". X = rows listed, Y =
+  // items loaded for this search (inactive ones included). The API orders by
+  // item name, then code (pg-item-repository).
+  const footerText = [
+    `Showing ${shownItems.length} of ${truncated ? 'the first ' : ''}${items.length}`,
+    'sorted by name',
+    'base unit is set once and used for every stock quantity',
+  ].join(' · ');
+
   return (
-    <div className="flex flex-col gap-4">
-      {successMessage ? (
-        <p role="status" className="rounded-control border border-success-50 bg-success-50 px-3 py-2 text-sm text-success-700">
-          {successMessage}
-        </p>
-      ) : null}
+    <div className="flex flex-col gap-5">
+      {intro}
 
-      {status === 'live' && truncated ? (
-        <p role="status" className="rounded-control border border-line bg-canvas-muted px-3 py-2 text-sm text-ink-muted">
-          Showing the first {items.length} {appliedSearch ? 'matching items' : 'items'} (A–Z). More items exist — search by
-          name or code to narrow the list.
-        </p>
-      ) : null}
+      {tiles ? <SummaryTiles tiles={tiles} ariaLabel="Item summary" /> : null}
 
-      <div className="flex items-center justify-between gap-3">
-        <SearchField
-          label="Search items by name or code"
-          value={search}
-          onChange={event => {
-            setSearch(event.target.value);
-            setDismissed(true);
-          }}
-          onClear={() => setSearch('')}
-          maxLength={ITEM_SEARCH_MAX_LENGTH}
-          className="w-full max-w-sm"
+      <div className="rounded-card border border-line bg-canvas shadow-card">
+        <DataTableToolbar
+          start={
+            <>
+              <SearchField
+                ref={searchRef}
+                shortcutHint="/"
+                label="Search items by name or code"
+                placeholder="Search item name or code"
+                value={search}
+                onChange={event => setSearch(event.target.value)}
+                onClear={() => setSearch('')}
+                maxLength={ITEM_SEARCH_MAX_LENGTH}
+                className="w-full max-w-[280px] [&_input]:h-9"
+              />
+              <Checkbox label="Show inactive" checked={showInactive} onChange={setShowInactive} />
+            </>
+          }
+          end={
+            <>
+              {status === 'live' ? <ResultCount>{countText}</ResultCount> : null}
+              <ColumnsMenu settings={settings} />
+              <DensityToggle settings={settings} />
+            </>
+          }
         />
-        {canEditItems ? (
-          <Link to="/items/new" className={getButtonClassName({ variant: 'primary' })}>
-            New item
-          </Link>
+
+        {status === 'live' && truncated ? <TruncationBanner className="mx-4 mb-3" /> : null}
+
+        {status === 'loading' ? <LoadingState label="Loading items…" /> : null}
+
+        {status === 'error' ? <ErrorState message={error} onRetry={() => setReloadToken(token => token + 1)} /> : null}
+
+        {status === 'live' ? (
+          shownItems.length === 0 && items.length > 0 ? (
+            <EmptyState
+              title={appliedSearch ? 'No active items match your search' : 'No active items'}
+              message="Tick “Show inactive” to see the inactive items."
+            />
+          ) : items.length === 0 ? (
+            <EmptyState
+              title={appliedSearch ? 'No items match your search' : 'No items yet'}
+              message={
+                appliedSearch
+                  ? 'Check the spelling, or search by item code instead.'
+                  : canEditItems
+                    ? 'Create your first item to get started. Its item code is given automatically.'
+                    : 'Only Owner or Manager can create items.'
+              }
+              action={!appliedSearch && canEditItems ? newItemLink('sm') : undefined}
+            />
+          ) : (
+            <ItemTable items={shownItems} canEdit={canEditItems} settings={settings} />
+          )
+        ) : null}
+
+        {status === 'live' && items.length > 0 ? (
+          <p className="border-t border-line px-4 py-3 text-xs text-ink-muted">{footerText}</p>
         ) : null}
       </div>
-
-      {status === 'loading' ? <LoadingState label="Loading items…" /> : null}
-
-      {status === 'error' ? (
-        <ErrorState
-          message={error}
-          onRetry={() => {
-            setReloadToken(token => token + 1);
-            setDismissed(true);
-          }}
-        />
-      ) : null}
-
-      {status === 'forbidden' ? (
-        <ErrorState
-          title="No access to the item list"
-          message="Only Owner or Manager can view items (INV-11). Your current role does not have this permission."
-        />
-      ) : null}
-
-      {status === 'live' ? (
-        items.length === 0 ? (
-          <EmptyState
-            title={appliedSearch ? 'No items match your search' : 'No items yet'}
-            message={
-              !appliedSearch
-                ? canEditItems
-                  ? 'Create your first item to get started.'
-                  : 'Only Owner or Manager can create items (INV-11).'
-                : undefined
-            }
-            action={
-              !appliedSearch && canEditItems ? (
-                <Link to="/items/new" className={getButtonClassName({ variant: 'primary', size: 'sm' })}>
-                  New item
-                </Link>
-              ) : undefined
-            }
-          />
-        ) : (
-          <ItemTable items={items} canEdit={canEditItems} />
-        )
-      ) : null}
     </div>
   );
 }

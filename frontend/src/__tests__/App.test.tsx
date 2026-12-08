@@ -13,12 +13,12 @@ describe('App routing (UI-UOM-001)', () => {
     vi.clearAllMocks();
   });
 
-  it('redirects the old /uom route to Catalog Settings on the UOM Master tab', async () => {
+  it('redirects the old /uom route to Catalog Settings on the Units of measure tab', async () => {
     vi.mocked(uomApi.listUoms).mockResolvedValue([]);
     window.history.pushState({}, '', '/uom');
     render(<App />);
 
-    expect(await screen.findByRole('tab', { name: /uom master/i })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('tab', { name: /units of measure/i })).toHaveAttribute('aria-selected', 'true');
     expect(window.location.pathname).toBe('/catalog-settings');
   });
 
@@ -64,6 +64,6 @@ describe('App routing (UI-UOM-001)', () => {
     window.history.pushState({}, '', '/stock/ledger');
     render(<App />);
     expect(await screen.findByRole('tab', { name: 'Balances' })).toHaveAttribute('aria-selected', 'true');
-    expect(await screen.findByText('No stock recorded yet')).toBeInTheDocument();
+    expect(await screen.findByText('No stock in the ledger yet')).toBeInTheDocument();
   });
 });

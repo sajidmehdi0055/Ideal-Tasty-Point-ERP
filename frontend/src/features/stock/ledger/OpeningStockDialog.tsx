@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Button, Input, Modal, Select } from '../../../design-system/components';
 import { CircleAlertIcon, InfoIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
+import { unitLabel } from '../../../lib/format';
 import type { Item } from '../../items/types';
 import { createOpening } from '../api';
 import { codeSuffix, describeStockError } from '../format';
@@ -50,7 +51,7 @@ export function OpeningStockDialog({ locations, onSaved, onClose }: OpeningStock
   const activeRows = orderLocationTree(locations).filter(row => row.location.active);
   const location = byId.get(locationId);
   const locationLabel = location ? locationPath(location, byId) : '';
-  const unit = item?.base_uom;
+  const unit = item ? unitLabel(item.base_uom) : undefined;
   const trimmedQuantity = quantity.trim();
   const amount = QUANTITY_INPUT_PATTERN.test(trimmedQuantity) ? parseQuantity(trimmedQuantity) : null;
 
@@ -128,20 +129,21 @@ export function OpeningStockDialog({ locations, onSaved, onClose }: OpeningStock
   return (
     <Modal
       open
-      size="xl"
+      size="medium"
       title="Opening stock"
       onClose={onClose}
       dismissible={!submitting}
-      footer={
+      dirty={locationId !== '' || item !== null || quantity.trim() !== ''}
+      footer={({ requestClose }) => (
         <>
-          <Button variant="secondary" onClick={onClose} disabled={submitting}>
+          <Button variant="secondary" onClick={requestClose} disabled={submitting}>
             Cancel
           </Button>
           <Button type="submit" form="stock-opening-form" loading={submitting} className="font-semibold">
             Save opening stock
           </Button>
         </>
-      }
+      )}
     >
       <form id="stock-opening-form" noValidate onSubmit={event => void handleSubmit(event)} className="flex flex-col gap-4">
         {formError ? (
@@ -187,10 +189,11 @@ export function OpeningStockDialog({ locations, onSaved, onClose }: OpeningStock
           autoComplete="off"
           value={quantity}
           onChange={event => setQuantity(event.target.value)}
+          // Figma R3 (127:13694): "Unit comes from the chosen item (Pizza Flour → kg). Above zero, up to 6 decimals."
           hint={
-            unit
-              ? `In the item's base unit (${unit}). Must be above zero. Up to 6 decimals.`
-              : 'Must be above zero. Up to 6 decimals.'
+            item && unit
+              ? `Unit comes from the chosen item (${item.item_name} → ${unit}). Above zero, up to 6 decimals.`
+              : 'Unit comes from the chosen item. Above zero, up to 6 decimals.'
           }
           error={errors.quantity}
           disabled={submitting}

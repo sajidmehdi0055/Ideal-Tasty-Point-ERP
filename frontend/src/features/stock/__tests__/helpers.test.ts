@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../lib/api-client';
-import { createAdjustment, listBalances, listMovements, updateLocation } from '../api';
+import { createAdjustment, listBalances, listMovements, listTransfers, updateLocation } from '../api';
 import { codeSuffix, describeStockError, formatDateTime } from '../format';
-import { locationPath, orderLocationTree } from '../locations-tree';
+import { locationNamesNote, locationPath, orderLocationTree } from '../locations-tree';
 import {
   formatQuantity,
   formatQuantityValue,
@@ -153,5 +153,40 @@ describe('stock api', () => {
     });
     expect(fetchMock.mock.calls[1]?.[0]).toBe('/api/inventory/locations/a%2Fb');
     expect(fetchMock.mock.calls[1]?.[1].method).toBe('PATCH');
+  });
+
+  it('reads transfers in transit with only the status filter (strict server query)', async () => {
+    const fetchMock = stubFetch([]);
+    await expect(listTransfers({ status: 'SENT' })).resolves.toEqual([]);
+    await listTransfers();
+    expect(fetchMock.mock.calls.map(call => call[0])).toEqual(['/api/inventory/transfers?status=SENT', '/api/inventory/transfers']);
+    expect(fetchMock.mock.calls[0]?.[1]?.method ?? 'GET').toBe('GET');
+  });
+});
+
+describe('locationNamesNote (Stock Locations tile notes, Figma 132:14778)', () => {
+  it('gives the Figma form for the restaurant\'s stores and kitchens', () => {
+    const locations = [
+      loc('r', 'Rented Store', 'STORE'),
+      loc('m', 'Main Store', 'STORE'),
+      loc('f', 'Freezer 1', 'FREEZER', 'm'),
+      loc('u', 'Upper Kitchen', 'KITCHEN'),
+      loc('l', 'Lower Kitchen', 'KITCHEN'),
+    ];
+    expect(locationNamesNote(locations, 'STORE')).toBe('main and rented');
+    // Same order as the list (by name), so "lower and upper", not Figma's mock order.
+    expect(locationNamesNote(locations, 'KITCHEN')).toBe('lower and upper');
+  });
+
+  it('handles none, one, a name that is only the type word, and long lists', () => {
+    expect(locationNamesNote([], 'STORE')).toBe('none yet');
+    expect(locationNamesNote([loc('m', 'Main Store', 'STORE')], 'STORE')).toBe('main');
+    expect(locationNamesNote([loc('s', 'Store', 'STORE')], 'STORE')).toBe('store');
+    expect(locationNamesNote([loc('d', 'Dry Goods Room', 'STORE')], 'STORE')).toBe('dry goods room');
+    const three = [loc('a', 'A Store', 'STORE'), loc('b', 'B Store', 'STORE'), loc('c', 'C Store', 'STORE')];
+    expect(locationNamesNote(three, 'STORE')).toBe('a, b and c');
+    expect(locationNamesNote([...three, loc('d', 'D Store', 'STORE'), loc('e', 'E Store', 'STORE')], 'STORE')).toBe(
+      'a, b and 3 more',
+    );
   });
 });

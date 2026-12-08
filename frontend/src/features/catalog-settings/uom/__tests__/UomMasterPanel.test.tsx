@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '../../../../lib/api-client';
+import { ToastProvider } from '../../../../design-system/components';
+import { stubMatchMedia } from '../../../../test/media';
 import { UomMasterPanel } from '../UomMasterPanel';
 import * as uomApi from '../api';
 import type { Uom } from '../types';
@@ -28,6 +30,8 @@ const liter: Uom = {
 describe('UomMasterPanel', () => {
   afterEach(() => {
     vi.clearAllMocks();
+    vi.unstubAllGlobals();
+    window.localStorage.clear();
   });
 
   it('shows a loading state, then the live list once units resolve', async () => {
@@ -82,7 +86,7 @@ describe('UomMasterPanel', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /new unit/i }));
     await userEvent.type(screen.getByLabelText(/^name/i), 'PACKET');
-    await userEvent.selectOptions(screen.getByLabelText(/unit type/i), 'Packaging');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: /unit type/i }), 'Packaging');
     await userEvent.click(screen.getByRole('button', { name: /create unit/i }));
 
     await waitFor(() =>
@@ -101,7 +105,7 @@ describe('UomMasterPanel', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /new unit/i }));
     await userEvent.type(screen.getByLabelText(/^name/i), 'kg');
-    await userEvent.selectOptions(screen.getByLabelText(/unit type/i), 'Weight');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: /unit type/i }), 'Weight');
     await userEvent.click(screen.getByRole('button', { name: /create unit/i }));
 
     expect(await screen.findByText('Please fix the highlighted fields.')).toBeInTheDocument();
@@ -145,5 +149,196 @@ describe('UomMasterPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: /deactivate/i }));
     expect(await screen.findByText(/couldn't deactivate kg: boom/i)).toBeInTheDocument();
     expect(screen.getByText('KG')).toBeInTheDocument();
+  });
+
+  it('shows stored unit names exactly as saved (no display-label mapping)', async () => {
+    vi.mocked(uomApi.listUoms).mockResolvedValue([kg, liter]);
+    render(<UomMasterPanel />);
+
+    expect(await screen.findByText('LITER')).toBeInTheDocument();
+    expect(screen.queryByText('L')).not.toBeInTheDocument();
+    expect(screen.queryByText('kg')).not.toBeInTheDocument();
+  });
+
+  it('opens the unit dialog at the small (440px) size', async () => {
+    vi.mocked(uomApi.listUoms).mockResolvedValue([kg]);
+    render(<UomMasterPanel />);
+    await screen.findByText('KG');
+
+    await userEvent.click(screen.getByRole('button', { name: /new unit/i }));
+    expect(screen.getByRole('dialog', { name: 'New unit' })).toHaveAttribute('data-size', 'small');
+  });
+
+  it('closes an untouched dialog on Cancel straight away', async () => {
+    vi.mocked(uomApi.listUoms).mockResolvedValue([kg]);
+    render(<UomMasterPanel />);
+    await screen.findByText('KG');
+
+    await userEvent.click(screen.getByRole('button', { name: /new unit/i }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'New unit' })).not.toBeInTheDocument();
+  });
+
+  it('asks before discarding unsaved changes on Cancel (Keep editing keeps the values)', async () => {
+    vi.mocked(uomApi.listUoms).mockResolvedValue([kg]);
+    render(<UomMasterPanel />);
+    await screen.findByText('KG');
+
+    await userEvent.click(screen.getByRole('button', { name: /new unit/i }));
+    await userEvent.type(screen.getByLabelText(/^name/i), 'BOX');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.getByText('Discard unsaved changes?')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByLabelText(/^name/i)).toHaveValue('BOX');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(screen.queryByRole('dialog', { name: 'New unit' })).not.toBeInTheDocument();
+    expect(uomApi.createUom).not.toHaveBeenCalled();
+  });
+
+  it('shows a success toast after creating a unit (what happened + record, no codes)', async () => {
+    vi.mocked(uomApi.listUoms).mockResolvedValue([kg]);
+    vi.mocked(uomApi.createUom).mockResolvedValue({ ...liter, name: 'PACKET', unit_type: 'PACKAGING' });
+    render(
+      <ToastProvider>
+        <UomMasterPanel />
+      </ToastProvider>,
+    );
+    await screen.findByText('KG');
+
+    await userEvent.click(screen.getByRole('button', { name: /new unit/i }));
+    await userEvent.type(screen.getByLabelText(/^name/i), 'PACKET');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: /unit type/i }), 'Packaging');
+    await userEvent.click(screen.getByRole('button', { name: /create unit/i }));
+
+    const toast = await screen.findByRole('status');
+    expect(toast).toHaveTextContent('Unit created');
+    expect(toast).toHaveTextContent('PACKET was added as a packaging unit.');
+    expect(screen.queryByRole('dialog', { name: 'New unit' })).not.toBeInTheDocument();
+  });
+
+  it('shows a success toast after editing a unit, and keeps a failed save inline in the dialog', async () => {
+    vi.mocked(uomApi.listUoms).mockResolvedValue([kg]);
+    vi.mocked(uomApi.updateUom)
+      .mockRejectedValueOnce(new ApiError(500, 'INTERNAL_ERROR', 'boom'))
+      .mockResolvedValueOnce({ ...kg, name: 'KILOGRAM' });
+    render(
+      <ToastProvider>
+        <UomMasterPanel />
+      </ToastProvider>,
+    );
+    await screen.findByText('KG');
+
+    await userEvent.click(screen.getByRole('button', { name: /^edit$/i }));
+    const nameInput = screen.getByLabelText(/^name/i);
+    await userEvent.clear(nameInput);
+    await userEvent.type(nameInput, 'KILOGRAM');
+    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Edit unit' });
+    expect(await within(dialog).findByText('boom')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    const toast = await screen.findByRole('status');
+    expect(toast).toHaveTextContent('Unit updated');
+    expect(toast).toHaveTextContent('KILOGRAM was saved.');
+  });
+
+  it('shows a success toast after deactivating a unit from the row', async () => {
+    vi.mocked(uomApi.listUoms).mockResolvedValue([kg]);
+    vi.mocked(uomApi.updateUom).mockResolvedValue({ ...kg, active: false });
+    render(
+      <ToastProvider>
+        <UomMasterPanel />
+      </ToastProvider>,
+    );
+    await screen.findByText('KG');
+
+    await userEvent.click(screen.getByRole('button', { name: /deactivate/i }));
+    const toast = await screen.findByRole('status');
+    expect(toast).toHaveTextContent('Unit deactivated');
+    expect(toast).toHaveTextContent('KG is now inactive.');
+  });
+
+  it('locks the required Unit and Actions columns on a desktop; Unit type can be hidden', async () => {
+    stubMatchMedia({ hover: true, wide: true });
+    vi.mocked(uomApi.listUoms).mockResolvedValue([kg]);
+    render(<UomMasterPanel />);
+    await screen.findByText('KG');
+
+    await userEvent.click(screen.getByRole('button', { name: /^Columns/ }));
+    for (const name of ['Unit', 'Actions']) {
+      const box = screen.getByRole('checkbox', { name: `${name} (required, cannot be hidden)` });
+      expect(box).toBeChecked();
+      expect(box).toBeDisabled();
+    }
+    await userEvent.click(screen.getByRole('checkbox', { name: /^Unit type/ }));
+    expect(screen.queryByRole('columnheader', { name: 'Unit type' })).not.toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Unit' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Actions' })).toBeInTheDocument();
+  });
+
+  describe('Show inactive and footer (UI-REFRESH-001-FIGMA-ALIGN, Figma 132:14179)', () => {
+    const tin: Uom = { ...kg, id: '3', name: 'TIN', unit_type: 'PACKAGING', active: false };
+    const crate: Uom = { ...kg, id: '4', name: 'CRATE', unit_type: 'PACKAGING', active: false };
+
+    it('"Show inactive" starts unticked: inactive units are hidden, and the footer says how many', async () => {
+      vi.mocked(uomApi.listUoms).mockResolvedValue([kg, liter, tin, crate]);
+      render(<UomMasterPanel />);
+      await screen.findByText('KG');
+
+      const box = screen.getByRole('checkbox', { name: 'Show inactive' });
+      expect(box).not.toBeChecked();
+      expect(screen.queryByText('TIN')).not.toBeInTheDocument();
+      expect(screen.queryByText('CRATE')).not.toBeInTheDocument();
+      expect(screen.getByText('2 units')).toBeInTheDocument();
+      expect(screen.getByText('4 units · 2 inactive hidden')).toBeInTheDocument();
+
+      await userEvent.click(box);
+      expect(box).toBeChecked();
+      expect(screen.getByText('TIN')).toBeInTheDocument();
+      expect(screen.getByText('CRATE')).toBeInTheDocument();
+      expect(screen.getByText('4 units')).toBeInTheDocument();
+      expect(screen.getByText('4 units · 2 inactive')).toBeInTheDocument();
+      expect(within(screen.getByRole('table')).getAllByText('Inactive')).toHaveLength(2);
+      // Browser-side filter: no reload.
+      expect(uomApi.listUoms).toHaveBeenCalledTimes(1);
+    });
+
+    it('footer reads "N units · all active" when nothing is inactive (Figma "12 units · all active")', async () => {
+      vi.mocked(uomApi.listUoms).mockResolvedValue([kg, liter]);
+      render(<UomMasterPanel />);
+      await screen.findByText('KG');
+      expect(screen.getByText('2 units · all active')).toBeInTheDocument();
+    });
+
+    it('search applies within the shown units; "1 of 2 units" counts only what Show inactive allows', async () => {
+      vi.mocked(uomApi.listUoms).mockResolvedValue([kg, liter, tin]);
+      render(<UomMasterPanel />);
+      await screen.findByText('KG');
+
+      await userEvent.type(screen.getByLabelText(/search units by name/i), 't');
+      expect(screen.getByText('LITER')).toBeInTheDocument();
+      expect(screen.queryByText('TIN')).not.toBeInTheDocument();
+      expect(screen.getByText('1 of 2 units')).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Show inactive' }));
+      expect(screen.getByText('TIN')).toBeInTheDocument();
+      expect(screen.getByText('2 of 3 units')).toBeInTheDocument();
+    });
+
+    it('when every unit is inactive, the empty state points to "Show inactive"', async () => {
+      vi.mocked(uomApi.listUoms).mockResolvedValue([tin]);
+      render(<UomMasterPanel />);
+      expect(await screen.findByText('No active units')).toBeInTheDocument();
+      expect(screen.getByText('Tick “Show inactive” to see the inactive units.')).toBeInTheDocument();
+      expect(screen.getByText('1 unit · 1 inactive hidden')).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Show inactive' }));
+      expect(screen.getByText('TIN')).toBeInTheDocument();
+    });
   });
 });

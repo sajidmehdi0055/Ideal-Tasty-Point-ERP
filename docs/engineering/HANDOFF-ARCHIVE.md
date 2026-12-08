@@ -1,6 +1,141 @@
 # Handoff Archive
 
-Records moved unchanged from CURRENT-HANDOFF.md on 2026-12-08 to keep that file short (token/cost discipline, AGENTS.md). Newest first; they cover 2026-09-16 to 2026-10-06. These are history: do not edit them.
+Records moved unchanged from CURRENT-HANDOFF.md on 2026-12-08 to keep that file short (token/cost discipline, AGENTS.md). Newest first; they cover 2026-09-16 to 2026-10-08. These are history: do not edit them.
+
+---
+
+## Previous handoff — UI-REFRESH-001-FIGMA-ALIGN (Figma alignment on `feat/ui-refresh-001` — committed locally, not pushed, not merged)
+
+Date: 2026-10-08. Branch: `feat/ui-refresh-001` — commits f15da3f (Figma align) + the follow-up commit for the owner decisions below, on top of bc4f567; not pushed, worktree `Ideal-Tasty-Point-ERP-ui-refresh-001`. Track: PARALLEL TRACK — frontend only; no backend, API, migration, auth, business-rule or npm dependency change.
+Authority: owner brief UI-REFRESH-001-FIGMA-ALIGN (2026-10-08): align with Figma `N9KkqXIQuvCUj9NVAj6Cx4` Direction A frames; do not push or merge. It supersedes the earlier 2026-10-08 decision to leave Movements search/type and "Show inactive" for later (F-1, F-2). Same-provider review limitation applies (Codex/Antigravity paused, GOV-MANAGER-SUBAGENT-001).
+
+## What
+
+Details per screen: [ui-refresh-001-implementation.md](ui-refresh-001-implementation.md#ui-refresh-001-figma-align-2026-10-08).
+
+- **Movements (R6/R8):** item search + "All types" filter next to the location filter, browser-side; count "X of Y movements"; R6 footer without the G-2 sentence.
+- **Catalog Settings:** tabs "Units of measure" / "Pack variants"; "Show inactive" (unticked by default); footer "12 units · all active" pattern.
+- **Item Master:** "Show inactive" (unticked by default); footer "Showing X of Y · sorted by name · …"; tile notes "can be bought and moved", "raw · direct · finished".
+- **Wording:** Opening stock item and quantity hints (R3); Stock Locations tile notes (from real names) and footer "· deactivate is Owner only".
+
+**API gap (G-8, new):** `GET /api/inventory/stock/movements` accepts only `item_id` and `location_id`. There is no `search` or `movement_type` parameter, so the frontend filters the full list it already receives. That is complete today because the endpoint has no cap. It only needs a server-side filter if the endpoint is ever paginated. G-2 (no user, GRN or TRF number on movements) is still open; it is now recorded here and in the implementation note instead of the Movements footer.
+
+**Behaviour change to note:** Item Master and Units of measure now hide inactive rows by default, as in Figma, until "Show inactive" is ticked. The Item summary tiles still count every item.
+
+## Verification (cloud sandbox copy of the worktree, Node v22.22.0, `frontend/`, `npm ci` from the branch lockfile)
+
+Baseline before changes: vitest 33 files / 434 tests, typecheck and lint clean. After: typecheck exit 0 · lint exit 0 · vitest **33 files / 454 tests** (20 new) · build OK. Visual check: Playwright/Chromium with a mocked API, Light theme, 1440 px, compared with the Figma frames. Screenshots were sent to the owner in chat. Not yet re-run on the owner's Windows machine (Node 24).
+
+## Independent review (UI-REFRESH-001-FIGMA-ALIGN-QA)
+
+QA/Testing subagent with no implementation involvement, own copy, own `npm ci` and runs: **PASS**, 0 BLOCKER / 0 MAJOR. Figma frames checked with the Figma MCP for every screen; 15 of 16 mutants caught at first. Two MINORs, both fixed:
+- line endings: four originally CRLF files had been written back as LF, which made the diff noisy. CRLF was restored, and the diff is now the same with and without `--ignore-cr-at-eol`.
+- mobile Movements cards: no test covered the filters there. A test was added.
+
+NOTEs fixed: the doc test-count wording, and the tile type labels are now a `Record<PrimaryItemType, string>`. Focused re-review of the fixes (same QA subagent, fresh copy): **PASS**. Typecheck, lint and build exit 0, vitest 33 / 454, all 16 mutants caught.
+
+Remaining NOTEs:
+- `TILE_TYPE_ORDER` is not checked to be complete.
+- The "Units of measure" / "Pack variants" tabs wrap at 390 px but stay readable.
+- The Stores/Kitchens notes include inactive locations, the same as the tile counts.
+
+For the owner, from QA:
+- Item Master footer "Y" counts all loaded items, inactive included. Copying Figma's numbers literally would always read "N of N".
+- Hiding inactive rows by default is a behaviour change. The Figma frame contradicts itself here: the box is unticked, yet the inactive Sugar row is shown.
+- "can be bought and moved" states a purchasing rule (owner asked for this wording).
+
+## Owner decisions after review (2026-10-08) — follow-up commit
+
+The owner accepted these recommendations ("theek h") and authorised a local commit on `feat/ui-refresh-001`. Push and merge were not authorised.
+1. **Brand column (Item Master):** kept, but **hidden by default** (not in Figma). It can be shown from the Columns menu, and "Reset to default" hides it again. It also stays hidden where table settings are off (touch / < 1024 px). This uses a new `defaultHidden` column option in the shared DataTable. Its storage adds `shown: [...]` to the existing v1 record, so older records stay valid and the column stays hidden for them.
+2. **Columns button:** kept on every table.
+3. **Header branch switcher / Owner menu:** left out until the login / branch backend exists.
+4. **Double "×" in search boxes:** fixed in the shared `SearchField` (the browser's own cancel button is hidden).
+
+Checks after the follow-up: typecheck exit 0 · lint exit 0 · vitest **33 files / 459 tests** (5 new) · build OK. Chromium check: one ✕ in the search box, and Brand hidden with "Columns · 1 hidden". Focused QA (UI-REFRESH-001-FIGMA-ALIGN-QA-2, same independent QA subagent, fresh copy): **PASS**. No BLOCKER, MAJOR or MINOR.
+- Checks: 33 / 459 tests, build OK.
+- Storage back-compat was checked in Chromium.
+- 7 of 9 mutants were caught. The 2 survivors are sanitize-only and cannot change what is shown.
+- NOTEs:
+  - Two implementation-note lines were stale; they are now marked decided / fixed.
+  - Item Master's Columns button now shows "1 hidden" by default.
+  - Brand cannot be shown on touch screens or below 1024 px; it is still visible in the edit form.
+
+## Earlier open questions (now decided, see above)
+
+1. Brand column in Item Master (not in Figma): keep or remove?
+2. "Columns" button where Figma does not show it (Items, Locations, UOM, Balances): keep everywhere or only on the Ledger?
+3. Header branch switcher and Owner user menu: left out until login/branch backend exists, unless the owner says otherwise.
+4. NOTE: Chromium draws a second (native) clear "×" in every search box (`type="search"`). This is a small shared `SearchField` fix, not done because it is out of scope.
+
+## Next recommended action
+
+1. Owner checks the screens on the Windows machine (`npm ci`, `npm test`, `npm run dev`).
+2. On owner approval: push `feat/ui-refresh-001` → controlled merge into main → post-merge verification.
+
+---
+
+## Previous handoff — UI-REFRESH-001 (Direction A visual refresh — frontend implemented, not pushed, not merged)
+
+Date: 2026-10-07. Branch: `feat/ui-refresh-001` (from main d77ac09 == origin/main), worktree `Ideal-Tasty-Point-ERP-ui-refresh-001`. Track: PARALLEL TRACK — frontend only; no backend, API, migration, auth, business-rule or npm dependency change.
+Authority: owner approved the design 2026-10-07 (Figma `N9KkqXIQuvCUj9NVAj6Cx4`, section `122:12606`) and gave the UI-REFRESH-001 brief, which authorises commits on this branch only; push/merge need owner approval. Same-provider review limitation applies (Codex/Antigravity paused, GOV-MANAGER-SUBAGENT-001).
+
+## What
+
+Tokens (Light/Dark values, names unchanged), vendored Manrope (OFL), one format helper, shared components (PageIntro, SummaryTiles, Badge, Tooltip/IconButton, small buttons, dialog sizes 440/640 with unsaved-changes guard, Toast, states), DataTable features (density, sticky header, resize/fit, show/hide columns with locked required columns, per-screen storage, `/` shortcut, truncation banner), and the restyled Shell, Stock Ledger (Balances + Movements), Stock Locations, Item Master, Catalog Settings and AI panel width. Details, tiles, contract gaps and deviations: [ui-refresh-001-implementation.md](ui-refresh-001-implementation.md). Only new API call: `GET /api/inventory/transfers?status=SENT` (count for "Transfers in transit").
+
+## Verification (owner's Windows machine, Node v24.18.1, `frontend/`)
+
+`npm ci` OK · typecheck PASS · lint PASS · vitest **32 files / 423 tests** (main baseline 22 / 263) · build OK · `itp-erp:dev-identity` in dist: none · `git diff d77ac09 -- backend package.json package-lock.json frontend/package.json frontend/package-lock.json`: empty. Visual: Playwright/Chromium (scratchpad only) with mocked API, Light + Dark at 1440 / 1024 / 390, compared with the Figma frames; no horizontal page scroll at 390.
+
+## Independent review (UI-REFRESH-001-REVIEW-001)
+
+QA/Testing subagent with no implementation involvement, own clone `Ideal-Tasty-Point-ERP-qa-ui-refresh-001`, own runs on e93fcd3: **FAIL** — 1 MAJOR (required Actions column pushed out of view at 1024 px on Items / Locations / Movements), 3 MINOR (Modal native-close sync untested; locked-column accessible name missing a space; this handoff not yet written) + NOTEs. Tokens match the brief exactly; TZ-independence checked under UTC / New York / Kiritimati; 20+ mutations caught. All MAJOR/MINOR fixed in 1f8ee96 (+ NOTE focus-ring transition; toast wording in the doc). Focused re-review of 1f8ee96 + these docs (same QA subagent, own clone): **PASS**, no new findings — 32 files / 423 tests, Chromium Light + Dark at 1024 / 1440 on all five list screens with no inner or page horizontal scroll, user widths kept, new mutations caught. Remaining NOTEs: long Movements location paths truncate with an ellipsis at 1024; toast timer restarts (not resumes) after hover; the ledger "Locations" tile counts active locations while the Locations screen counts all; dev-identity select shortens the mobile title (dev only).
+
+## Owner decisions (2026-10-08)
+
+1. **Units:** the Adjust and Opening dialogs use display labels (L, kg, pcs), changed in a follow-up commit. The Movements "Balance now" line was changed the same way.
+2. **Not built in this slice:** Movements search/type filter and "Show inactive" on Items/UOM. Both are recorded as follow-up NOTEs F-1 and F-2. Dimmed inactive locations are approved.
+3. **Push:** approved for `feat/ui-refresh-001` only, and only if the focused QA of the units change passes. No merge to main.
+
+Units-change verification: typecheck exit 0, lint exit 0, vitest **32 files / 423 tests**, build OK, no `itp-erp:dev-identity` in dist. Focused QA (same independent QA subagent, own clone) on 817c095: **PASS**, with 1 MINOR: the item-picker option assertion was a substring match, so showing the raw code again went uncaught. Fixed in d085b59 (exact match plus a no-"LITER" check, and doc wording "no unit is sent"); confirmation **PASS** (mutation now caught, 32 / 423). Push: approved by the owner on this condition, done only after the owner confirms.
+
+## Owner bug fix (2026-10-08): backend not reachable
+
+**Bug.** While testing, the owner saw only "Something went wrong." on item create. The backend was down, and the Vite dev proxy answered with an empty 5xx body.
+
+**Fix (acbabcc).** In `api-client.ts`, a 5xx with an empty or non-JSON body is now `NETWORK_ERROR` with the text "Could not reach the server. Check that the backend is running, then try again." JSON error bodies are unchanged. Every screen passes this message through. Details: [ui-refresh-001-implementation.md](ui-refresh-001-implementation.md#owner-bug-fix-2026-10-08-backend-not-reachable).
+
+**Focused QA on acbabcc:** **PASS**. Same independent QA subagent, own clone, 33 / 431 tests. Two MINORs:
+- No regression tests for the empty-4xx / HTML-4xx / empty-2xx boundaries.
+- This fix was not yet in the docs.
+
+Both are fixed in the follow-up commit (boundary tests and these notes).
+
+**Chromium check with no backend:** item create, `/items`, `/catalog-settings`, `/stock/ledger` and `/stock/locations` show the new message.
+
+**Push:** the owner's latest instruction (2026-10-08) is no push or merge without the owner's explicit approval.
+
+## Next recommended action
+
+1. The owner checks the UI locally. A demo environment is proposed and awaits owner approval.
+2. Owner approval → push `feat/ui-refresh-001` → controlled merge into main → post-merge verification.
+
+---
+
+## Previous handoff — MERGE-003 (UI-STOCK-003 Opening stock dialog merged to main, c82d4ad)
+
+Date: 2026-10-07. Branch: main. Track: PARALLEL TRACK (frontend + docs only).
+Authority: owner approval 2026-10-07 (Option 1): merge UI-STOCK-003 with `--no-ff`, push main for this merge only, no branch/worktree deletion, UI-REFRESH-001 not started. Same-provider review limitation applies (Codex/Antigravity paused, GOV-MANAGER-SUBAGENT-001).
+
+- Pre-merge: feature review UI-STOCK-003-REVIEW-001 **PASS** (on 0ece37c + focused re-review of db70d0f). Branch already contained main bd121ce (merge 666d1d5); its conflict resolution plus docs commit 602ff99 got a separate focused review UI-STOCK-003-MERGE-REVIEW (QA/Testing subagent, own clone `Ideal-Tasty-Point-ERP-qa-ui-stock-003-merge`): **PASS**, 0 BLOCKER / 0 MAJOR / 0 MINOR, 2 NOTEs (demo script lives in untracked `Claude outputs/`; "no AuthContext → 401" claim not verified). QA run on 602ff99: npm ci OK, typecheck/lint/build exit 0, vitest 22 files / 263 tests, no `itp-erp:dev-identity` in dist, no backend/dependency diff vs bd121ce.
+- Merge: `git merge --no-ff feat/ui-stock-003-opening-stock` → **c82d4ad** (parents bd121ce, 602ff99; tree identical to 602ff99). Pushed: origin/main bd121ce → c82d4ad.
+- Post-merge on main (owner Windows, Node v24.18.1, `frontend/`): `npm ci` OK · typecheck PASS · lint PASS · vitest **22 files / 263 tests** PASS · build OK · `itp-erp:dev-identity` in dist: none. Backend unchanged by this merge (not re-run).
+- DB changes: none. Branch `feat/ui-stock-003-opening-stock` and its worktree are kept.
+
+## Next recommended action
+
+1. UI-REFRESH-001 (Direction A visual refresh, frontend only) in a new chat, from main c82d4ad.
 
 ---
 

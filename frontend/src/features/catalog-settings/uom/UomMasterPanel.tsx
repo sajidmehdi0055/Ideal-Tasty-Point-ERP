@@ -1,17 +1,27 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  Checkbox,
   SearchField,
   LoadingState,
   ErrorState,
   EmptyState,
   Button,
+  PageIntro,
+  useToast,
 } from '../../../design-system/components';
-import { PlusIcon } from '../../../design-system/icons';
+import {
+  ColumnsMenu,
+  DataTableToolbar,
+  DensityToggle,
+  ResultCount,
+  useSlashFocus,
+  useTableSettings,
+} from '../../../design-system/data-table';
 import { ApiError } from '../../../lib/api-client';
 import { listUoms, createUom, updateUom } from './api';
-import { UomTable } from './UomTable';
+import { UOM_COLUMNS, UomTable } from './UomTable';
 import { UomFormDialog } from './UomFormDialog';
-import type { Uom, UomInput } from './types';
+import { UNIT_TYPE_LABELS, type Uom, type UomInput } from './types';
 import type { UomFieldErrors } from './validation';
 
 type Status = 'loading' | 'live' | 'error';
@@ -26,11 +36,19 @@ function describeUomError(error: ApiError): string {
   return error.message;
 }
 
-export function UomMasterPanel() {
+interface UomMasterPanelProps {
+  /** Catalog Settings tab strip, shown at the top of the table card. */
+  tabs?: ReactNode;
+}
+
+export function UomMasterPanel({ tabs }: UomMasterPanelProps = {}) {
+  const toast = useToast();
   const [uoms, setUoms] = useState<Uom[]>([]);
   const [status, setStatus] = useState<Status>('loading');
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
+  // Figma 132:14179: "Show inactive" starts unticked — inactive units are hidden until ticked.
+  const [showInactive, setShowInactive] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
   const [togglingId, setTogglingId] = useState<string>();
   const [toggleError, setToggleError] = useState<string>();
@@ -39,6 +57,10 @@ export function UomMasterPanel() {
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string>();
   const [fieldErrors, setFieldErrors] = useState<UomFieldErrors>();
+
+  const settings = useTableSettings('uom', UOM_COLUMNS);
+  const searchRef = useRef<HTMLInputElement>(null);
+  useSlashFocus(searchRef, { onClear: () => setSearch('') });
 
   useEffect(() => {
     let ignore = false;
@@ -64,11 +86,13 @@ export function UomMasterPanel() {
     };
   }, [reloadToken]);
 
+  // Units the "Show inactive" box allows; the search narrows these further.
+  const listedUoms = useMemo(() => (showInactive ? uoms : uoms.filter(uom => uom.active)), [uoms, showInactive]);
   const filteredUoms = useMemo(() => {
     const query = search.trim().toLowerCase();
-    if (!query) return uoms;
-    return uoms.filter(uom => uom.name.toLowerCase().includes(query));
-  }, [uoms, search]);
+    if (!query) return listedUoms;
+    return listedUoms.filter(uom => uom.name.toLowerCase().includes(query));
+  }, [listedUoms, search]);
 
   function closeDialog() {
     setDialog(null);
@@ -83,13 +107,19 @@ export function UomMasterPanel() {
     setFieldErrors(undefined);
     try {
       if (dialog.mode === 'create') {
-        await createUom(values);
+        const created = await createUom(values);
+        toast.success({
+          title: 'Unit created',
+          detail: `${created.name} was added as a ${UNIT_TYPE_LABELS[created.unit_type].toLowerCase()} unit.`,
+        });
       } else {
-        await updateUom(dialog.uom!.id, values);
+        const updated = await updateUom(dialog.uom!.id, values);
+        toast.success({ title: 'Unit updated', detail: `${updated.name} was saved.` });
       }
       closeDialog();
       setReloadToken(token => token + 1);
     } catch (err) {
+      // Dialog errors stay inline in the dialog (never a toast).
       if (err instanceof ApiError && err.code === 'DUPLICATE_UOM_NAME') {
         setFieldErrors({ name: 'A UOM with this name already exists' });
         setServerError('Please fix the highlighted fields.');
@@ -116,6 +146,11 @@ export function UomMasterPanel() {
     setToggleError(undefined);
     try {
       await updateUom(uom.id, { active: !uom.active });
+      toast.success(
+        uom.active
+          ? { title: 'Unit deactivated', detail: `${uom.name} is now inactive.` }
+          : { title: 'Unit activated', detail: `${uom.name} is now active.` },
+      );
       setReloadToken(token => token + 1);
     } catch (err) {
       setToggleError(
@@ -128,62 +163,99 @@ export function UomMasterPanel() {
     }
   }
 
+  const openCreate = () => setDialog({ mode: 'create' });
+  const searching = search.trim() !== '';
+  const unitsText = (count: number) => `${count} ${count === 1 ? 'unit' : 'units'}`;
+  const countText = searching ? `${filteredUoms.length} of ${unitsText(listedUoms.length)}` : unitsText(listedUoms.length);
+  const inactiveCount = uoms.length - uoms.filter(uom => uom.active).length;
+  // Footer (Figma: "12 units · all active") — counts every unit loaded, whatever the filters.
+  const footerText = `${unitsText(uoms.length)} · ${
+    inactiveCount === 0 ? 'all active' : `${inactiveCount} inactive${showInactive ? '' : ' hidden'}`
+  }`;
+
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-3">
-        <SearchField
-          label="Search units by name"
-          value={search}
-          onChange={event => setSearch(event.target.value)}
-          onClear={() => setSearch('')}
-          className="w-full max-w-sm"
+    <div className="flex flex-col gap-5">
+      <PageIntro
+        title="Units of measure"
+        description="Units used for item base units, pack sizes and stock quantities. Names are unique."
+        actions={
+          <Button variant="primary" onClick={openCreate}>
+            New unit
+          </Button>
+        }
+      />
+
+      <div className="rounded-card border border-line bg-canvas shadow-card">
+        {tabs}
+        <DataTableToolbar
+          start={
+            <>
+              <SearchField
+                ref={searchRef}
+                shortcutHint="/"
+                label="Search units by name"
+                placeholder="Search units"
+                value={search}
+                onChange={event => setSearch(event.target.value)}
+                onClear={() => setSearch('')}
+                className="w-full max-w-[280px] [&_input]:h-9"
+              />
+              <Checkbox label="Show inactive" checked={showInactive} onChange={setShowInactive} />
+            </>
+          }
+          end={
+            <>
+              {status === 'live' ? <ResultCount>{countText}</ResultCount> : null}
+              <ColumnsMenu settings={settings} />
+              <DensityToggle settings={settings} />
+            </>
+          }
         />
-        <Button variant="dark" onClick={() => setDialog({ mode: 'create' })}>
-          <PlusIcon className="h-4 w-4" />
-          New unit
-        </Button>
-      </div>
 
-      {status === 'loading' ? <LoadingState label="Loading units…" /> : null}
+        {toggleError ? (
+          <p role="alert" className="mx-4 mb-3 rounded-control bg-danger-50 px-3.5 py-2.5 text-[13px] font-medium text-danger-700">
+            {toggleError}
+          </p>
+        ) : null}
 
-      {status === 'error' ? (
-        <ErrorState message={error} onRetry={() => setReloadToken(token => token + 1)} />
-      ) : null}
+        {status === 'loading' ? <LoadingState label="Loading units…" /> : null}
 
-      {toggleError ? (
-        <p role="alert" className="rounded-control border border-danger-50 bg-danger-50 px-3 py-2 text-sm text-danger-700">
-          {toggleError}
-        </p>
-      ) : null}
+        {status === 'error' ? <ErrorState message={error} onRetry={() => setReloadToken(token => token + 1)} /> : null}
 
-      {status === 'live' ? (
-        filteredUoms.length === 0 ? (
-          <EmptyState
-            title={uoms.length === 0 ? 'No UOMs yet' : 'No units match your search'}
-            message={
-              uoms.length === 0 ? 'Add the units you use for items, for example KG, LITER or PACKET.' : undefined
-            }
-            action={
-              uoms.length === 0 ? (
-                <Button variant="dark" size="sm" onClick={() => setDialog({ mode: 'create' })}>
-                  <PlusIcon className="h-4 w-4" />
-                  New unit
-                </Button>
-              ) : undefined
-            }
-          />
-        ) : (
-          <>
+        {status === 'live' ? (
+          filteredUoms.length === 0 ? (
+            <EmptyState
+              title={uoms.length === 0 ? 'No UOMs yet' : searching ? 'No units match your search' : 'No active units'}
+              message={
+                uoms.length === 0
+                  ? 'Add the units you use for items, for example KG, LITER or PACKET.'
+                  : searching
+                    ? 'Check the spelling or clear the search.'
+                    : 'Tick “Show inactive” to see the inactive units.'
+              }
+              action={
+                uoms.length === 0 ? (
+                  <Button variant="primary" size="sm" onClick={openCreate}>
+                    New unit
+                  </Button>
+                ) : undefined
+              }
+            />
+          ) : (
             <UomTable
               uoms={filteredUoms}
+              settings={settings}
               onEdit={uom => setDialog({ mode: 'edit', uom })}
               onToggleActive={uom => void handleToggleActive(uom)}
               togglingId={togglingId}
             />
-            <p className="text-xs text-ink-muted">{uoms.length} units</p>
-          </>
-        )
-      ) : null}
+          )
+        ) : null}
+
+        {status === 'live' && uoms.length > 0 ? (
+          <p className="border-t border-line px-4 py-3 text-xs text-ink-muted">{footerText}</p>
+        ) : null}
+      </div>
 
       {dialog ? (
         <UomFormDialog

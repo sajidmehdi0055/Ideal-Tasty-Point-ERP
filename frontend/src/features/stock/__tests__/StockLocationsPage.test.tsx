@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { ToastProvider } from '../../../design-system/components';
 import { ApiError } from '../../../lib/api-client';
 import { stubMatchMedia } from '../../../test/media';
 import * as stockApi from '../api';
@@ -20,7 +21,11 @@ import {
 vi.mock('../api');
 
 function renderPage() {
-  return renderWithSession(<StockLocationsPage />);
+  return renderWithSession(
+    <ToastProvider>
+      <StockLocationsPage />
+    </ToastProvider>,
+  );
 }
 
 function rowFor(name: string) {
@@ -52,7 +57,7 @@ describe('StockLocationsPage (UI-STOCK-002, desktop)', () => {
     expect(within(rowFor('Freezer 1')).getAllByRole('cell')[3]).toHaveTextContent('1');
     expect(within(rowFor('Freezer 2')).getAllByRole('cell')[3]).toHaveTextContent('0');
     expect(within(rowFor('Freezer 1')).getAllByRole('cell')[2]).toHaveTextContent('Main Store');
-    expect(screen.getByText('6 locations · 2 inactive')).toBeInTheDocument();
+    expect(screen.getByText('6 locations')).toBeInTheDocument();
   });
 
   it('gives the Owner Rename + Deactivate / Activate and no Owner-only note', async () => {
@@ -344,5 +349,44 @@ describe('StockLocationsPage (UI-STOCK-002, mobile L8)', () => {
     renderPage();
     await userEvent.click(await screen.findByRole('button', { name: 'Actions for Main Store' }));
     expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Rename']);
+  });
+});
+
+describe('Stock Locations — Figma wording (UI-REFRESH-001-FIGMA-ALIGN, 132:14778)', () => {
+  beforeEach(() => {
+    stubMatchMedia({ wide: true, hover: true });
+    vi.mocked(stockApi.listLocations).mockResolvedValue(LOCATIONS);
+    vi.mocked(stockApi.listBalances).mockResolvedValue(BALANCES);
+  });
+
+  afterEach(() => {
+    window.localStorage.clear();
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it('tile notes follow the Figma pattern, built from the real store / kitchen names', async () => {
+    renderPage();
+    const summary = await screen.findByLabelText('Locations summary');
+    const tile = (label: string) => within(summary).getByText(label).parentElement!;
+    expect(within(tile('Locations')).getByText('2 inactive')).toBeInTheDocument();
+    // Fixture: "Main Store" + "Old Store" → "main and old"; "Lower Kitchen" → "lower".
+    expect(within(tile('Stores')).getByText('main and old')).toBeInTheDocument();
+    expect(within(tile('Kitchens')).getByText('lower')).toBeInTheDocument();
+    expect(within(tile('Freezers')).getByText('inside a store or kitchen')).toBeInTheDocument();
+  });
+
+  it('footer reads exactly as in Figma for the Owner, without the Owner part for a Manager', async () => {
+    const { unmount } = renderPage();
+    await screen.findByRole('table');
+    expect(
+      screen.getByText('“Items in stock” = items with a balance above zero · deactivate is Owner only'),
+    ).toBeInTheDocument();
+    unmount();
+
+    setRole('MANAGER');
+    renderPage();
+    await screen.findByRole('table');
+    expect(screen.getByText('“Items in stock” = items with a balance above zero')).toBeInTheDocument();
   });
 });
