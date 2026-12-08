@@ -1,6 +1,8 @@
-# Current Handoff — AI-REMOVE-001 (AI layer removed; UI-REFRESH-001 merged; on branch `chore/remove-ai-assistant`, NOT on main, NOT pushed)
+# Current Handoff — MERGE-004 (AI-REMOVE-001 + UI-REFRESH-001 + GOV-CLAUDE-ONLY-001 fast-forwarded to main, NOT pushed)
 
-Date: 2026-12-09. Branch: `chore/remove-ai-assistant` (from main d77ac09). Tracks: DEV TRACK + PARALLEL TRACK.
+Merge: 2026-12-09, owner approval in the Claude chat ("han kr do"). `chore/remove-ai-assistant` (cb3fba5) was brought into the owner's repository from a bundle and main was fast-forwarded d77ac09 → cb3fba5 (no merge commit; tree identical to the reviewed candidate). The owner's uncommitted GOV-CLAUDE-ONLY-001 edits were backed up to `Claude outputs/pre-merge-backup-2026-12-09/` and replaced by the committed versions. After the merge: working tree clean, no AI file left, all worktrees kept. Post-merge checks on the owner's Windows machine (Node 24, Docker PostgreSQL 17, `npm run migrate` + grants on `erp_local`): NOT RUN. Push: not authorized (GitHub is connected to another account).
+
+Work record — Date: 2026-12-09. Branch: `chore/remove-ai-assistant` (from main d77ac09). Tracks: DEV TRACK + PARALLEL TRACK.
 Authority: owner decisions in the Claude chat, 2026-12-09: remove the AI Assistant from the UI and all code; merge `feat/ui-refresh-001` first; drop the `ai_audit_log` table. Push and merge to main: NOT authorized yet. Same-provider review limitation applies (project is Claude only).
 
 ## What
@@ -35,13 +37,13 @@ Focused re-review of the fix commit 95f893f (same QA subagent, own clone, all ch
 ## Open
 
 - `feat/ai-s03-transfer-tools` is obsolete (ADR-0013); branch kept.
-- The owner's main folder still holds the GOV-CLAUDE-ONLY-001 edits as uncommitted files; they are identical to 977d9c1 except this file and the decision record, which changed later on this branch.
 - Open owner decisions: docs/decisions/2026-12-08-claude-only-development.md, "Open items".
 
 ## Next recommended action
 
-1. Owner approval → bring `chore/remove-ai-assistant` into the owner's repository, fast-forward main, post-merge checks on Windows (incl. `npm run migrate` + grants on `erp_local`).
-2. Push when the owner reconnects GitHub.
+1. On the owner's Windows machine: backend and frontend checks, then `npm run migrate` and `scripts/runtime-grants.sql` on `erp_local`.
+2. Push main when the owner reconnects GitHub with the `sajidmehdi0055` account.
+3. Owner discussion of the open items in docs/decisions/2026-12-08-claude-only-development.md.
 
 ---
 
