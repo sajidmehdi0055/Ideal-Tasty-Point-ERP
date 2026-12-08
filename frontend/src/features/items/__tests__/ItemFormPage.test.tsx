@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
-import { DevSessionProvider } from '../../../lib/session';
-import { DEV_IDENTITY_STORAGE_KEY } from '../../../lib/dev-session';
+import type { Role } from '../../../lib/auth-types';
+import { TestAuthProvider, fakeUser } from '../../../test/auth';
 import { ApiError } from '../../../lib/api-client';
 import { ToastProvider } from '../../../design-system/components';
 import { ItemFormPage } from '../ItemFormPage';
@@ -25,9 +25,9 @@ const item: Item = {
   updated_at: '2026-09-17T00:00:00Z',
 };
 
-function renderAt(path: string, state?: unknown) {
+function renderAt(path: string, state?: unknown, role: Role = 'OWNER') {
   return render(
-    <DevSessionProvider>
+    <TestAuthProvider user={fakeUser(role)}>
       <ToastProvider>
         <MemoryRouter initialEntries={[{ pathname: path, state }]}>
           <Routes>
@@ -37,7 +37,7 @@ function renderAt(path: string, state?: unknown) {
           </Routes>
         </MemoryRouter>
       </ToastProvider>
-    </DevSessionProvider>,
+    </TestAuthProvider>,
   );
 }
 
@@ -73,7 +73,7 @@ describe('ItemFormPage', () => {
     await userEvent.type(screen.getByLabelText(/base uom/i), 'kg');
     await userEvent.click(screen.getByRole('button', { name: /create item/i }));
 
-    expect(await screen.findByText(/sign-in is not implemented yet/i)).toBeInTheDocument();
+    expect(await screen.findByText(/your session has ended/i)).toBeInTheDocument();
   });
 
   it('surfaces INVALID_BASE_UOM as a field-level error on Base UOM, not just a generic banner', async () => {
@@ -92,12 +92,8 @@ describe('ItemFormPage', () => {
     expect(screen.getByText('Please fix the highlighted fields.')).toBeInTheDocument();
   });
 
-  it('shows a not-permitted message instead of the form for a non-Owner/Manager identity (INV-11)', () => {
-    window.localStorage.setItem(
-      DEV_IDENTITY_STORAGE_KEY,
-      JSON.stringify({ userId: 'u', role: 'STAFF', branchId: 'branch-main' }),
-    );
-    renderAt('/items/new');
+  it('shows a not-permitted message instead of the form for a Store Keeper (INV-11)', () => {
+    renderAt('/items/new', undefined, 'STORE_KEEPER');
     expect(screen.getByText(/not permitted/i)).toBeInTheDocument();
     expect(screen.queryByLabelText(/item name/i)).not.toBeInTheDocument();
   });
@@ -130,7 +126,7 @@ describe('ItemFormPage', () => {
     vi.mocked(itemsApi.getItem).mockRejectedValue(new ApiError(401, 'UNAUTHENTICATED', 'no session'));
     renderAt('/items/1/edit');
 
-    expect(await screen.findByText(/sign-in is not implemented yet/i)).toBeInTheDocument();
+    expect(await screen.findByText(/your session has ended/i)).toBeInTheDocument();
   });
 
   it('shows the honest permission message when getItem 403s', async () => {
@@ -196,11 +192,11 @@ describe('ItemFormPage', () => {
     }
 
     render(
-      <DevSessionProvider>
+      <TestAuthProvider>
         <MemoryRouter initialEntries={['/items/1/edit']}>
           <TestHarness />
         </MemoryRouter>
-      </DevSessionProvider>,
+      </TestAuthProvider>,
     );
 
     expect(screen.getByText(/loading/i)).toBeInTheDocument();
@@ -234,11 +230,11 @@ describe('ItemFormPage', () => {
       }
 
       render(
-        <DevSessionProvider>
+        <TestAuthProvider>
           <MemoryRouter initialEntries={['/items/1/edit']}>
             <TestHarness />
           </MemoryRouter>
-        </DevSessionProvider>,
+        </TestAuthProvider>,
       );
 
       expect(await screen.findByDisplayValue('Flour')).toBeInTheDocument();
@@ -267,11 +263,11 @@ describe('ItemFormPage', () => {
       }
 
       render(
-        <DevSessionProvider>
+        <TestAuthProvider>
           <MemoryRouter initialEntries={['/items/new']}>
             <TestHarness />
           </MemoryRouter>
-        </DevSessionProvider>,
+        </TestAuthProvider>,
       );
 
       await userEvent.type(screen.getByLabelText(/item name/i), 'Draft Item');
@@ -307,11 +303,11 @@ describe('ItemFormPage', () => {
       }
 
       render(
-        <DevSessionProvider>
+        <TestAuthProvider>
           <MemoryRouter initialEntries={['/items/1/edit']}>
             <TestHarness />
           </MemoryRouter>
-        </DevSessionProvider>,
+        </TestAuthProvider>,
       );
 
       expect(await screen.findByDisplayValue('Flour')).toBeInTheDocument();
@@ -351,11 +347,11 @@ describe('ItemFormPage', () => {
       }
 
       render(
-        <DevSessionProvider>
+        <TestAuthProvider>
           <MemoryRouter initialEntries={['/items/1/edit']}>
             <TestHarness />
           </MemoryRouter>
-        </DevSessionProvider>,
+        </TestAuthProvider>,
       );
 
       expect(await screen.findByDisplayValue('Flour')).toBeInTheDocument();

@@ -17,8 +17,8 @@ import {
   OIL_MAIN,
   movement,
   renderWithProviders,
-  setRole,
 } from './fixtures';
+import type { Role } from '../../../lib/auth-types';
 
 vi.mock('../api');
 
@@ -37,8 +37,8 @@ function filterBy<T extends { item_id: string; location_id: string }>(rows: T[],
   );
 }
 
-function renderPage(now?: Date) {
-  return renderWithProviders(<StockLedgerPage now={now} />);
+function renderPage(now?: Date, role: Role = 'OWNER') {
+  return renderWithProviders(<StockLedgerPage now={now} />, role);
 }
 
 describe('StockLedgerPage (UI-STOCK-002, desktop)', () => {
@@ -183,8 +183,7 @@ describe('StockLedgerPage (UI-STOCK-002, desktop)', () => {
   });
 
   it('shows the access-denied state for other roles, and a 401 read as "not signed in"', async () => {
-    setRole('STAFF');
-    const { unmount } = renderPage();
+    const { unmount } = renderPage(undefined, 'STORE_KEEPER');
     expect(screen.getByText("You don't have access to the Stock Ledger")).toBeInTheDocument();
     expect(stockApi.listLocations).not.toHaveBeenCalled();
     unmount();
@@ -192,7 +191,7 @@ describe('StockLedgerPage (UI-STOCK-002, desktop)', () => {
     window.localStorage.clear();
     vi.mocked(stockApi.listLocations).mockRejectedValue(new ApiError(401, 'UNAUTHENTICATED', 'x'));
     renderPage();
-    expect(await screen.findByText(/not signed in — sign-in is not implemented yet/i)).toBeInTheDocument();
+    expect(await screen.findByText(/not signed in — your session has ended/i)).toBeInTheDocument();
   });
 
   it('shows a balances read error with Try again that re-reads', async () => {
@@ -630,8 +629,7 @@ describe('Stock Ledger — Direction A refresh (UI-REFRESH-001)', () => {
   });
 
   it('shows the no-access state (Owner and Manager only) without any API call', () => {
-    setRole('STAFF');
-    renderPage();
+    renderPage(undefined, 'STORE_KEEPER');
     expect(screen.getByText('Only Owner and Manager can see this page. Ask the owner for access.')).toBeInTheDocument();
     expect(stockApi.listLocations).not.toHaveBeenCalled();
     expect(stockApi.listTransfers).not.toHaveBeenCalled();

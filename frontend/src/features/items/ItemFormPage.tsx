@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Card, ErrorState, LoadingState, NoAccessState, useToast } from '../../design-system/components';
-import { useDevSession } from '../../lib/session';
+import { useCurrentUser } from '../../lib/auth';
+import { canEditInventory } from '../../lib/auth-types';
 import { ApiError } from '../../lib/api-client';
 import { createItem, getItem, updateItem } from './api';
 import { ItemForm } from './components/ItemForm';
@@ -15,10 +16,10 @@ type LoadStatus ='idle' | 'loading' | 'loaded' | 'error';
 
 function describeItemError(error: ApiError): string {
   if (error.status === 401) {
-    return 'Not signed in — sign-in is not implemented yet. This is expected until the login/session system ships.';
+    return 'Not signed in — your session has ended. Sign in again.';
   }
   if (error.status === 403) {
-    return "Your current dev role doesn't have permission — only Owner or Manager can create or edit items (INV-11).";
+    return "Your role doesn't have permission — only Owner or Manager can create or edit items (INV-11).";
   }
   if (error.status === 404) return 'Item not found for your branch.';
   return error.message;
@@ -28,7 +29,7 @@ export function ItemFormPage() {
   const { id } = useParams<{ id: string }>();
   const mode: 'create' | 'edit' = id ? 'edit' : 'create';
   const navigate = useNavigate();
-  const { canEditItems } = useDevSession();
+  const canEditItems = canEditInventory(useCurrentUser().role);
   const toast = useToast();
 
   const [item, setItem] = useState<Item | undefined>(undefined);
@@ -90,7 +91,7 @@ export function ItemFormPage() {
       <NoAccessState
         title="Not permitted"
         who="Owner or Manager"
-        message="Only Owner or Manager can create or edit items. Switch your dev identity in the header to try this screen."
+        message="Only Owner or Manager can create or edit items."
       />
     );
   }

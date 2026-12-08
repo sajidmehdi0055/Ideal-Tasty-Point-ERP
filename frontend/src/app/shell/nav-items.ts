@@ -5,8 +5,10 @@ import {
   ReceiptTextIcon,
   SlidersHorizontalIcon,
   TruckIcon,
+  UsersIcon,
   WarehouseIcon,
 } from '../../design-system/icons';
+import type { Role } from '../../lib/auth-types';
 
 export interface NavItem {
   to: string;
@@ -18,6 +20,8 @@ export interface NavItem {
 export interface NavSection {
   label: string;
   items: NavItem[];
+  /** Only rendered for these roles (Identity 1A: Administration is Owner only). Absent = everyone. */
+  roles?: readonly Role[];
 }
 
 // UI-UOM-001: sections match the approved Figma sidebar (node 4:2) — Item
@@ -46,4 +50,14 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: '/stock/ledger', label: 'Stock Ledger', pending: false, icon: BoxesIcon },
     ],
   },
+  {
+    label: 'Administration',
+    roles: ['OWNER'],
+    items: [{ to: '/admin/users', label: 'Users', pending: false, icon: UsersIcon }],
+  },
 ];
+
+/** The sections the signed-in user may see. */
+export function navSectionsFor(role: Role): NavSection[] {
+  return NAV_SECTIONS.filter(section => !section.roles || section.roles.includes(role));
+}

@@ -1,0 +1,194 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useEffect } from 'react';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import { AuthProvider, useAuth } from './auth';
+import { apiClient, clearSession, getAccessToken } from './api-client';
+import { errorResponse, fakeLoginResult, fakeUser, jsonResponse } from '../test/auth';
+
+type Handler = (url: string, init: RequestInit | undefined) => Response | Promise<Response>;
+
+function stubFetch(handler: Handler) {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => handler(String(input), init));
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+const current: { api: ReturnType<typeof useAuth> | null } = { api: null };
+
+function Probe() {
+  const api = useAuth();
+  useEffect(() => {
+    current.api = api;
+  });
+  return (
+    <p data-testid="probe">
+      {api.status}
+      {api.user ? ` · ${api.user.display_name} · ${api.user.role}${api.user.must_change_password ? ' · must change' : ''}` : ''}
+    </p>
+  );
+}
+
+function renderProvider() {
+  return render(
+    <AuthProvider>
+      <Probe />
+    </AuthProvider>,
+  );
+}
+
+const probe = () => screen.getByTestId('probe');
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  clearSession();
+});
+
+describe('AuthProvider start-up', () => {
+  it('is loading while POST /api/auth/refresh runs, then signed in with the returned user and token', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const fetchMock = stubFetch(async url => {
+      expect(url).toBe('/api/auth/refresh');
+      await gate;
+      return jsonResponse(fakeLoginResult(fakeUser('MANAGER'), 'start-token'));
+    });
+    renderProvider();
+    expect(probe()).toHaveTextContent('loading');
+
+    release();
+    await waitFor(() => expect(probe()).toHaveTextContent('signed-in · Bilal Khan · MANAGER'));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]![1]).toMatchObject({ method: 'POST', credentials: 'same-origin' });
+    expect(getAccessToken()).toBe('start-token');
+  });
+
+  it('is signed out when the refresh fails (no or expired cookie)', async () => {
+    stubFetch(() => errorResponse(401, 'SESSION_EXPIRED'));
+    renderProvider();
+    await waitFor(() => expect(probe()).toHaveTextContent('signed-out'));
+    expect(getAccessToken()).toBeNull();
+  });
+
+  it('is signed out when the server cannot be reached at start-up', async () => {
+    stubFetch(() => {
+      throw new TypeError('fetch failed');
+    });
+    renderProvider();
+    await waitFor(() => expect(probe()).toHaveTextContent('signed-out'));
+  });
+
+  it('keeps the access token out of localStorage and sessionStorage', async () => {
+    stubFetch(() => jsonResponse(fakeLoginResult(fakeUser(), 'secret-token')));
+    renderProvider();
+    await waitFor(() => expect(probe()).toHaveTextContent('signed-in'));
+    const stored = [
+      ...Object.keys(window.localStorage).map(key => window.localStorage.getItem(key)),
+      ...Object.keys(window.sessionStorage).map(key => window.sessionStorage.getItem(key)),
+    ].join('|');
+    expect(stored).not.toContain('secret-token');
+  });
+});
+
+describe('AuthProvider actions', () => {
+  it('login stores the token and user; later calls send it', async () => {
+    const fetchMock = stubFetch((url, init) => {
+      if (url === '/api/auth/refresh') return errorResponse(401, 'SESSION_EXPIRED');
+      if (url === '/api/auth/login') {
+        expect(JSON.parse(String(init?.body))).toEqual({ username: 'owner', password: 'pass-1234' });
+        return jsonResponse(fakeLoginResult(fakeUser(), 'login-token'));
+      }
+      return jsonResponse([]);
+    });
+    renderProvider();
+    await waitFor(() => expect(probe()).toHaveTextContent('signed-out'));
+
+    await act(() => current.api!.login('owner', 'pass-1234'));
+    expect(probe()).toHaveTextContent('signed-in · Imran Ahmed · OWNER');
+
+    await apiClient.get('/api/inventory/items');
+    const last = fetchMock.mock.calls.at(-1)!;
+    expect((last[1]?.headers as Record<string, string>).Authorization).toBe('Bearer login-token');
+  });
+
+  it('logout calls POST /api/auth/logout, forgets the token and signs out', async () => {
+    const fetchMock = stubFetch(url => {
+      if (url === '/api/auth/refresh') return jsonResponse(fakeLoginResult());
+      if (url === '/api/auth/logout') return new Response(null, { status: 204 });
+      return jsonResponse({});
+    });
+    renderProvider();
+    await waitFor(() => expect(probe()).toHaveTextContent('signed-in'));
+
+    await act(() => current.api!.logout());
+    expect(probe()).toHaveTextContent('signed-out');
+    expect(getAccessToken()).toBeNull();
+    const logoutCall = fetchMock.mock.calls.find(call => call[0] === '/api/auth/logout')!;
+    expect(logoutCall[1]).toMatchObject({ method: 'POST', credentials: 'same-origin' });
+    expect((logoutCall[1]?.headers as Record<string, string>).Authorization).toBe('Bearer token-1');
+  });
+
+  it('logout still signs out locally when the server cannot be reached', async () => {
+    stubFetch(url => {
+      if (url === '/api/auth/refresh') return jsonResponse(fakeLoginResult());
+      throw new TypeError('fetch failed');
+    });
+    renderProvider();
+    await waitFor(() => expect(probe()).toHaveTextContent('signed-in'));
+    await act(() => current.api!.logout());
+    expect(probe()).toHaveTextContent('signed-out');
+  });
+
+  it('changePassword sends current/new password and stores the fresh tokens and user', async () => {
+    const fetchMock = stubFetch((url, init) => {
+      if (url === '/api/auth/refresh') return jsonResponse(fakeLoginResult(fakeUser('OWNER', { must_change_password: true })));
+      if (url === '/api/auth/change-password') {
+        expect(JSON.parse(String(init?.body))).toEqual({ current_password: 'temp-pass', new_password: 'my-new-pass' });
+        return jsonResponse(fakeLoginResult(fakeUser(), 'fresh-token'));
+      }
+      return jsonResponse({});
+    });
+    renderProvider();
+    await waitFor(() => expect(probe()).toHaveTextContent('must change'));
+
+    await act(() => current.api!.changePassword('temp-pass', 'my-new-pass'));
+    expect(probe()).toHaveTextContent('signed-in · Imran Ahmed · OWNER');
+    expect(probe()).not.toHaveTextContent('must change');
+    expect(getAccessToken()).toBe('fresh-token');
+    expect(fetchMock.mock.calls.find(call => call[0] === '/api/auth/change-password')![1]).toMatchObject({
+      credentials: 'same-origin',
+    });
+  });
+
+  it('signs out when an API 401 cannot be fixed by a refresh', async () => {
+    let refreshes = 0;
+    stubFetch(url => {
+      if (url === '/api/auth/refresh') {
+        refreshes += 1;
+        return refreshes === 1 ? jsonResponse(fakeLoginResult()) : errorResponse(401, 'SESSION_EXPIRED');
+      }
+      return errorResponse(401, 'UNAUTHENTICATED');
+    });
+    renderProvider();
+    await waitFor(() => expect(probe()).toHaveTextContent('signed-in'));
+
+    await act(async () => {
+      await apiClient.get('/api/inventory/items').catch(() => undefined);
+    });
+    expect(probe()).toHaveTextContent('signed-out');
+  });
+
+  it('marks the user as must-change-password when an API answers 403 PASSWORD_CHANGE_REQUIRED', async () => {
+    stubFetch(url =>
+      url === '/api/auth/refresh' ? jsonResponse(fakeLoginResult()) : errorResponse(403, 'PASSWORD_CHANGE_REQUIRED'),
+    );
+    renderProvider();
+    await waitFor(() => expect(probe()).toHaveTextContent('signed-in'));
+
+    await act(async () => {
+      await apiClient.get('/api/inventory/items').catch(() => undefined);
+    });
+    expect(probe()).toHaveTextContent('must change');
+  });
+});

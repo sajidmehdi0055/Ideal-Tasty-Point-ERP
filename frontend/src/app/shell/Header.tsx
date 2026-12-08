@@ -1,13 +1,12 @@
-import type { RefObject } from 'react';
+import { useState, type RefObject } from 'react';
 import { useLocation } from 'react-router-dom';
-import { useDevSession, type DevRole } from '../../lib/session';
-// DEV-only import, used exclusively inside the `import.meta.env.DEV` branch
-// below — keep it that way so this stays tree-shaken out of production.
-import { DEV_ROLES } from '../../lib/dev-session';
+import { useAuth } from '../../lib/auth';
+import { ChangePasswordDialog } from '../../features/auth/ChangePassword';
 import { Tooltip } from '../../design-system/components/Tooltip';
 import { ChevronRightIcon, MenuIcon } from '../../design-system/icons';
 import { getBreadcrumb } from './breadcrumbs';
 import { ThemeToggle } from './ThemeToggle';
+import { UserMenu } from './UserMenu';
 
 interface HeaderProps {
   /** Mobile layout only: the button that opens the navigation drawer. */
@@ -17,15 +16,16 @@ interface HeaderProps {
 }
 
 /**
- * ERP Shell v2 header. The approved Figma also shows a branch switcher and a
- * user menu; both are intentionally NOT rendered yet because the backend has
- * no real session/auth or branch-name endpoint (see lib/session.tsx) — the UI
- * must not invent them. Until then the DEV-only identity switch stays here.
+ * ERP Shell v2 header with the signed-in user's menu (Identity 1A: name, role,
+ * "Change password", "Log out"). The approved Figma also shows a branch
+ * switcher; it is intentionally NOT rendered because switching branches is
+ * not built (ADR-0014 "Not in 1A") — the UI must not invent it.
  */
 export function Header({ showMenuButton, onOpenNav, triggerRef }: HeaderProps) {
   const location = useLocation();
   const { title, crumbs } = getBreadcrumb(location.pathname);
-  const { identity, setRole } = useDevSession();
+  const { logout } = useAuth();
+  const [changingPassword, setChangingPassword] = useState(false);
 
   return (
     <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center gap-2 border-b border-line bg-canvas px-2 md:gap-4 md:px-gutter">
@@ -63,27 +63,9 @@ export function Header({ showMenuButton, onOpenNav, triggerRef }: HeaderProps) {
       </div>
       <div className="flex shrink-0 items-center gap-2 md:gap-3">
         <ThemeToggle />
-        {/* Dev-only: there is no login/session system yet (see lib/session.tsx).
-            Stripped from production builds — import.meta.env.DEV is inlined at
-            build time, so this whole branch is dead code outside dev/test. */}
-        {import.meta.env.DEV ? (
-          <label className="flex items-center gap-2 text-xs text-ink-muted">
-            <span className="hidden lg:inline">Dev identity (placeholder, not real auth)</span>
-            <select
-              value={identity.role}
-              onChange={event => setRole(event.target.value as DevRole)}
-              aria-label="Dev identity role — placeholder, not real auth"
-              className="h-8 rounded-control border border-line bg-canvas px-2 text-xs text-ink"
-            >
-              {DEV_ROLES.map(role => (
-                <option key={role} value={role}>
-                  {role}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
+        <UserMenu onChangePassword={() => setChangingPassword(true)} onLogout={() => void logout()} />
       </div>
+      {changingPassword ? <ChangePasswordDialog onClose={() => setChangingPassword(false)} /> : null}
     </header>
   );
 }

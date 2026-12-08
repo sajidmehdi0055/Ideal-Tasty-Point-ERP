@@ -24,7 +24,7 @@ export function formatDateTime(iso: string): string {
 export function describeStockError(error: unknown): string {
   if (!(error instanceof ApiError)) return 'Something went wrong.';
   if (error.status === 401) {
-    return 'Not signed in — sign-in is not implemented yet. This is expected until the login/session system ships.';
+    return 'Not signed in — your session has ended. Sign in again.';
   }
   if (error.status === 403) {
     return "Your current role doesn't have permission — only Owner or Manager can view or manage stock.";

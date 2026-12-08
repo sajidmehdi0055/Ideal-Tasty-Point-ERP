@@ -21,7 +21,8 @@ import {
 } from '../../../design-system/data-table';
 import { LockIcon, WarehouseIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
-import { useDevSession } from '../../../lib/session';
+import { useCurrentUser } from '../../../lib/auth';
+import { canEditInventory } from '../../../lib/auth-types';
 import { useMediaQuery } from '../../../lib/use-media-query';
 import { createLocation, listBalances, listLocations, updateLocation } from '../api';
 import { Checkbox } from '../components/Checkbox';
@@ -63,11 +64,11 @@ function locationTiles(locations: StockLocation[]): SummaryTile[] {
 
 /** Stock Locations screen (UI-STOCK-001 L1–L8, Direction A refresh). Reads and writes are Owner / Manager; `active` is Owner only. */
 export function StockLocationsPage() {
-  const { canEditItems, identity } = useDevSession();
-  if (!canEditItems) {
+  const { role } = useCurrentUser();
+  if (!canEditInventory(role)) {
     return <NoAccessState title="You don't have access to Stock Locations" who="Owner and Manager" />;
   }
-  return <StockLocationsContent isOwner={identity.role === 'OWNER'} />;
+  return <StockLocationsContent isOwner={role === 'OWNER'} />;
 }
 
 function StockLocationsContent({ isOwner }: { isOwner: boolean }) {

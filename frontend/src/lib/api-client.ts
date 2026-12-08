@@ -1,9 +1,13 @@
+import type { LoginResult } from './auth-types';
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
     public readonly code: string,
     message: string,
     public readonly issues?: { path: (string | number)[]; message: string }[],
+    /** The whole JSON error body, for codes that carry extra fields (e.g. 423 `ACCOUNT_LOCKED` → `locked_until`). */
+    public readonly details?: Record<string, unknown>,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -33,16 +37,105 @@ function describeStatus(status: number): string {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  return (await requestWithHeaders<T>(path, init)).data;
+// ---------------------------------------------------------------------------
+// Session (Identity 1A, docs/engineering/identity-1a-contract.md "Frontend
+// behaviour"). The access token lives only in this module's memory — never in
+// localStorage/sessionStorage. The refresh token is an HttpOnly cookie the
+// browser sends to /api/auth/* by itself.
+// ---------------------------------------------------------------------------
+
+export const AUTH_PATH_PREFIX = '/api/auth/';
+export const REFRESH_PATH = '/api/auth/refresh';
+
+/** How the API client tells the AuthProvider about session changes it discovers. */
+export interface AuthSessionHooks {
+  /** A refresh succeeded (new token already stored here); update the signed-in user. */
+  onRefreshed: (result: LoginResult) => void;
+  /** A 401 could not be fixed by a refresh: show the Login screen. */
+  onSessionEnded: () => void;
+  /** Some API answered 403 `PASSWORD_CHANGE_REQUIRED`: show the change-password screen. */
+  onPasswordChangeRequired: () => void;
 }
 
-async function requestWithHeaders<T>(path: string, init?: RequestInit): Promise<{ data: T; headers: Headers }> {
+let accessToken: string | null = null;
+let hooks: AuthSessionHooks | null = null;
+let refreshInFlight: Promise<LoginResult> | null = null;
+/** Bumped on sign-out, so a refresh that was already running cannot sign the user back in. */
+let sessionEpoch = 0;
+
+export function setAuthSessionHooks(next: AuthSessionHooks | null): void {
+  hooks = next;
+}
+
+export function setAccessToken(token: string | null): void {
+  accessToken = token;
+}
+
+export function getAccessToken(): string | null {
+  return accessToken;
+}
+
+/** Forget the access token and cancel the effect of any refresh still running. */
+export function clearSession(): void {
+  accessToken = null;
+  sessionEpoch += 1;
+}
+
+/**
+ * `POST /api/auth/refresh`, shared: concurrent callers get the same request,
+ * so the rotating refresh cookie is presented only once. Stores the new
+ * access token and tells the AuthProvider. Rejects with the ApiError
+ * (401 `SESSION_EXPIRED`, or `NETWORK_ERROR` when the server is unreachable).
+ */
+export function refreshSession(): Promise<LoginResult> {
+  if (refreshInFlight) return refreshInFlight;
+  const epoch = sessionEpoch;
+  const attempt = (async () => {
+    const { data } = await withRefreshLock(() => send<LoginResult>(REFRESH_PATH, { method: 'POST' }, false));
+    if (epoch !== sessionEpoch) throw new ApiError(401, 'SESSION_EXPIRED', 'Signed out.');
+    accessToken = data.access_token;
+    hooks?.onRefreshed(data);
+    return data;
+  })();
+  const shared: Promise<LoginResult> = attempt.finally(() => {
+    if (refreshInFlight === shared) refreshInFlight = null;
+  });
+  refreshInFlight = shared;
+  return shared;
+}
+
+export const REFRESH_LOCK_NAME = 'itp-erp-auth-refresh';
+
+/**
+ * Refresh-token rotation ends the whole session when an old refresh cookie is
+ * used twice, and every tab shares the cookie jar. The Web Locks API makes
+ * tabs refresh one after another, so a second tab sends the cookie the first
+ * one already rotated. Without `navigator.locks` (old browsers, jsdom) only
+ * the in-tab single flight above applies.
+ */
+function withRefreshLock<T>(task: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+  if (locks && typeof locks.request === 'function') return locks.request(REFRESH_LOCK_NAME, () => task());
+  return task();
+}
+
+async function request<T>(path: string, init: RequestInit): Promise<T> {
+  return (await send<T>(path, init, true)).data;
+}
+
+async function send<T>(path: string, init: RequestInit, allowRefresh: boolean): Promise<{ data: T; headers: Headers }> {
+  const tokenUsed = accessToken;
+  const headers: Record<string, string> = {};
+  // Only when there is a body: Fastify rejects an empty body declared as JSON.
+  if (init.body !== undefined) headers['Content-Type'] = 'application/json';
+  if (tokenUsed) headers.Authorization = `Bearer ${tokenUsed}`;
   let response: Response;
   try {
     response = await fetch(path, {
       ...init,
-      headers: { 'Content-Type': 'application/json', ...init?.headers },
+      headers: { ...headers, ...(init.headers as Record<string, string> | undefined) },
+      // The refresh cookie is scoped to /api/auth; send it with those calls.
+      ...(path.startsWith(AUTH_PATH_PREFIX) ? { credentials: 'same-origin' as const } : {}),
     });
   } catch {
     throw new ApiError(0, 'NETWORK_ERROR', SERVER_UNREACHABLE_MESSAGE);
@@ -67,12 +160,31 @@ async function requestWithHeaders<T>(path: string, init?: RequestInit): Promise<
 
   if (!response.ok) {
     const errorBody = (body ?? {}) as Partial<ErrorBody>;
-    throw new ApiError(
+    const error = new ApiError(
       response.status,
       errorBody.error ?? 'UNKNOWN_ERROR',
       errorBody.message ?? describeStatus(response.status),
       errorBody.issues,
+      body !== null && typeof body === 'object' ? (body as Record<string, unknown>) : undefined,
     );
+
+    if (allowRefresh && error.status === 401 && error.code === 'UNAUTHENTICATED' && path !== REFRESH_PATH) {
+      // Another call already refreshed while this one was on the way: just repeat it.
+      if (accessToken && accessToken !== tokenUsed) return send<T>(path, init, false);
+      try {
+        await refreshSession();
+      } catch (refreshError) {
+        // Server unreachable: say so, and keep the user signed in (the cookie may still be valid).
+        if (refreshError instanceof ApiError && refreshError.code === 'NETWORK_ERROR') throw refreshError;
+        clearSession();
+        hooks?.onSessionEnded();
+        throw error;
+      }
+      return send<T>(path, init, false);
+    }
+
+    if (error.status === 403 && error.code === 'PASSWORD_CHANGE_REQUIRED') hooks?.onPasswordChangeRequired();
+    throw error;
   }
 
   return { data: body as T, headers: response.headers };
@@ -81,7 +193,9 @@ async function requestWithHeaders<T>(path: string, init?: RequestInit): Promise<
 export const apiClient = {
   get: <T>(path: string) => request<T>(path, { method: 'GET' }),
   /** Same as `get`, plus the response headers (e.g. `X-Result-Truncated` on capped lists). */
-  getWithHeaders: <T>(path: string) => requestWithHeaders<T>(path, { method: 'GET' }),
-  post: <T>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) }),
+  getWithHeaders: <T>(path: string) => send<T>(path, { method: 'GET' }, true),
+  /** `body` may be left out for endpoints that take none (e.g. `/api/auth/refresh`). */
+  post: <T>(path: string, body?: unknown) =>
+    request<T>(path, body === undefined ? { method: 'POST' } : { method: 'POST', body: JSON.stringify(body) }),
   patch: <T>(path: string, body: unknown) => request<T>(path, { method: 'PATCH', body: JSON.stringify(body) }),
 };

@@ -6,9 +6,9 @@ import { ToastProvider } from '../design-system/components';
 import { UomMasterPanel } from '../features/catalog-settings/uom/UomMasterPanel';
 import { ItemFormPage } from '../features/items/ItemFormPage';
 import { StockLedgerPage } from '../features/stock/ledger/StockLedgerPage';
-import { renderWithProviders, setRole } from '../features/stock/__tests__/fixtures';
+import { renderWithProviders } from '../features/stock/__tests__/fixtures';
 import { SERVER_UNREACHABLE_MESSAGE } from '../lib/api-client';
-import { DevSessionProvider } from '../lib/session';
+import { TestAuthProvider } from '../test/auth';
 import { stubMatchMedia } from '../test/media';
 
 /*
@@ -42,7 +42,7 @@ describe('backend not reachable (empty 5xx from the dev proxy)', () => {
   it('Item form: create shows the server-unreachable message, not "Something went wrong."', async () => {
     stubFetch();
     render(
-      <DevSessionProvider>
+      <TestAuthProvider>
         <ToastProvider>
           <MemoryRouter initialEntries={['/items/new']}>
             <Routes>
@@ -50,7 +50,7 @@ describe('backend not reachable (empty 5xx from the dev proxy)', () => {
             </Routes>
           </MemoryRouter>
         </ToastProvider>
-      </DevSessionProvider>,
+      </TestAuthProvider>,
     );
 
     await userEvent.type(screen.getByLabelText(/item name/i), 'Flour');
@@ -77,7 +77,6 @@ describe('backend not reachable (empty 5xx from the dev proxy)', () => {
 
   it('Stock Ledger: a failed load shows the server-unreachable message', async () => {
     stubMatchMedia({ wide: true, hover: true });
-    setRole('OWNER');
     stubFetch();
     renderWithProviders(<StockLedgerPage />);
 

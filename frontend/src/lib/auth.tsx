@@ -1,0 +1,137 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  apiClient,
+  clearSession,
+  refreshSession,
+  setAccessToken,
+  setAuthSessionHooks,
+} from './api-client';
+import type { CurrentUser, LoginResult } from './auth-types';
+
+/**
+ * Real sign-in state (Identity 1A, ADR-0014; replaces the former DEV identity
+ * switch). The access token is held in memory by the API client only; this
+ * provider holds the signed-in user and the sign-in / sign-out actions.
+ *
+ * `loading`  — the start-up `POST /api/auth/refresh` is still running.
+ * `signed-out` — show the Login screen.
+ * `signed-in`  — `user` is set; when `user.must_change_password` is true only
+ *                the change-password screen may be shown.
+ */
+export type AuthStatus = 'loading' | 'signed-out' | 'signed-in';
+
+export interface AuthContextValue {
+  status: AuthStatus;
+  user: CurrentUser | null;
+  login: (username: string, password: string) => Promise<CurrentUser>;
+  logout: () => Promise<void>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<CurrentUser>;
+}
+
+export const AuthContext = createContext<AuthContextValue | null>(null);
+
+export const AUTH_PATHS = {
+  login: '/api/auth/login',
+  logout: '/api/auth/logout',
+  changePassword: '/api/auth/change-password',
+} as const;
+
+interface State {
+  status: AuthStatus;
+  user: CurrentUser | null;
+}
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<State>({ status: 'loading', user: null });
+
+  const signIn = useCallback((result: LoginResult) => {
+    setAccessToken(result.access_token);
+    setState({ status: 'signed-in', user: result.user });
+  }, []);
+
+  const signOutLocally = useCallback(() => {
+    clearSession();
+    setState({ status: 'signed-out', user: null });
+  }, []);
+
+  useEffect(() => {
+    setAuthSessionHooks({
+      onRefreshed: result => setState({ status: 'signed-in', user: result.user }),
+      onSessionEnded: () => setState({ status: 'signed-out', user: null }),
+      onPasswordChangeRequired: () =>
+        setState(current =>
+          current.user && !current.user.must_change_password
+            ? { ...current, user: { ...current.user, must_change_password: true } }
+            : current,
+        ),
+    });
+    return () => setAuthSessionHooks(null);
+  }, []);
+
+  // Start-up: the refresh cookie (if any) decides whether the user is still signed in.
+  useEffect(() => {
+    let ignore = false;
+    refreshSession().then(
+      result => {
+        if (!ignore) signIn(result);
+      },
+      () => {
+        if (!ignore) setState({ status: 'signed-out', user: null });
+      },
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [signIn]);
+
+  const login = useCallback(
+    async (username: string, password: string) => {
+      const result = await apiClient.post<LoginResult>(AUTH_PATHS.login, { username, password });
+      signIn(result);
+      return result.user;
+    },
+    [signIn],
+  );
+
+  const logout = useCallback(async () => {
+    try {
+      // Never fails by contract; even if the server is unreachable the local session ends.
+      await apiClient.post<void>(AUTH_PATHS.logout);
+    } catch {
+      // The local sign-out below still happens; the cookie expires on its own.
+    }
+    signOutLocally();
+  }, [signOutLocally]);
+
+  const changePassword = useCallback(
+    async (currentPassword: string, newPassword: string) => {
+      const result = await apiClient.post<LoginResult>(AUTH_PATHS.changePassword, {
+        current_password: currentPassword,
+        new_password: newPassword,
+      });
+      signIn(result);
+      return result.user;
+    },
+    [signIn],
+  );
+
+  const value = useMemo<AuthContextValue>(
+    () => ({ status: state.status, user: state.user, login, logout, changePassword }),
+    [state, login, logout, changePassword],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthContextValue {
+  const context = useContext(AuthContext);
+  if (!context) throw new Error('useAuth must be used within AuthProvider');
+  return context;
+}
+
+/** The signed-in user. Only for screens rendered after sign-in (inside the app shell). */
+export function useCurrentUser(): CurrentUser {
+  const { user } = useAuth();
+  if (!user) throw new Error('useCurrentUser needs a signed-in user');
+  return user;
+}

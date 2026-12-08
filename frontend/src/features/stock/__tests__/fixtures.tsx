@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 import { render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ToastProvider } from '../../../design-system/components';
-import { DevSessionProvider, type DevRole } from '../../../lib/session';
-import { DEV_IDENTITY_STORAGE_KEY } from '../../../lib/dev-session';
+import type { Role } from '../../../lib/auth-types';
+import { TestAuthProvider, fakeUser } from '../../../test/auth';
 import type { StockBalance, StockLocation, StockMovement } from '../types';
 
 const T = '2026-09-26T00:00:00Z';
@@ -64,25 +64,22 @@ export function movement(
   return { id, item_id: itemId, location_id: loc.id, movement_type: type, quantity_delta: delta, reason, created_at: createdAt };
 }
 
-export function setRole(role: DevRole) {
-  window.localStorage.setItem(DEV_IDENTITY_STORAGE_KEY, JSON.stringify({ userId: 'u', role, branchId: 'branch-main' }));
-}
-
-export function renderWithSession(ui: ReactNode) {
+/** Renders as a fake signed-in user (default Owner) inside a router. */
+export function renderWithSession(ui: ReactNode, role: Role = 'OWNER') {
   return render(
-    <DevSessionProvider>
+    <TestAuthProvider user={fakeUser(role)}>
       <MemoryRouter>{ui}</MemoryRouter>
-    </DevSessionProvider>,
+    </TestAuthProvider>,
   );
 }
 
 /** Like renderWithSession, plus a ToastProvider so success toasts can be asserted (UI-REFRESH-001). */
-export function renderWithProviders(ui: ReactNode) {
+export function renderWithProviders(ui: ReactNode, role: Role = 'OWNER') {
   return render(
     <ToastProvider>
-      <DevSessionProvider>
+      <TestAuthProvider user={fakeUser(role)}>
         <MemoryRouter>{ui}</MemoryRouter>
-      </DevSessionProvider>
+      </TestAuthProvider>
     </ToastProvider>,
   );
 }

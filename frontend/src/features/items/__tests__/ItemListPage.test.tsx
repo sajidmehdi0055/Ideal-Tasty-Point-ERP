@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { DevSessionProvider } from '../../../lib/session';
-import { DEV_IDENTITY_STORAGE_KEY } from '../../../lib/dev-session';
+import type { Role } from '../../../lib/auth-types';
+import { TestAuthProvider, fakeUser } from '../../../test/auth';
 import { ApiError } from '../../../lib/api-client';
 import { TRUNCATION_MESSAGE } from '../../../design-system/data-table';
 import { stubMatchMedia } from '../../../test/media';
@@ -26,13 +26,13 @@ const item: Item = {
   updated_at: '2026-09-17T00:00:00Z',
 };
 
-function renderPage(state?: unknown) {
+function renderPage(state?: unknown, role: Role = 'OWNER') {
   return render(
-    <DevSessionProvider>
+    <TestAuthProvider user={fakeUser(role)}>
       <MemoryRouter initialEntries={[{ pathname: '/items', state }]}>
         <ItemListPage />
       </MemoryRouter>
-    </DevSessionProvider>,
+    </TestAuthProvider>,
   );
 }
 
@@ -126,15 +126,11 @@ describe('ItemListPage', () => {
     expect(await screen.findByText('boom')).toBeInTheDocument();
   });
 
-  it('shows a clear no-access message without Try again when the backend answers 403 (STAFF, INV-11)', async () => {
-    window.localStorage.setItem(
-      DEV_IDENTITY_STORAGE_KEY,
-      JSON.stringify({ userId: 'u', role: 'STAFF', branchId: 'branch-main' }),
-    );
+  it('shows a clear no-access message without Try again when the backend answers 403 (Store Keeper, INV-11)', async () => {
     vi.mocked(itemsApi.listItems).mockRejectedValue(
       new ApiError(403, 'FORBIDDEN', 'Item creation/editing requires Owner or Manager'),
     );
-    renderPage();
+    renderPage(undefined, 'STORE_KEEPER');
 
     expect(await screen.findByText(/only owner or manager can view items/i)).toBeInTheDocument();
     expect(screen.queryByText(/item creation\/editing requires/i)).not.toBeInTheDocument();
@@ -142,7 +138,7 @@ describe('ItemListPage', () => {
     expect(screen.queryByRole('link', { name: /new item/i })).not.toBeInTheDocument();
   });
 
-  it('shows the New item action for the default Owner dev identity', async () => {
+  it('shows the New item action for an Owner', async () => {
     vi.mocked(itemsApi.listItems).mockResolvedValue({ items: [], truncated: false });
     renderPage();
 
@@ -221,12 +217,12 @@ describe('ItemListPage', () => {
   it('"/" focuses the item search, but not while typing in another field', async () => {
     vi.mocked(itemsApi.listItems).mockResolvedValue({ items: [item], truncated: false });
     render(
-      <DevSessionProvider>
+      <TestAuthProvider>
         <MemoryRouter initialEntries={['/items']}>
           <input aria-label="Other field" />
           <ItemListPage />
         </MemoryRouter>
-      </DevSessionProvider>,
+      </TestAuthProvider>,
     );
     await screen.findByText('Flour');
     const searchBox = screen.getByLabelText(/search items/i);

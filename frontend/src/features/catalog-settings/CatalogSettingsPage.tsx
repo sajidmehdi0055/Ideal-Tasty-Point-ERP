@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Badge, NoAccessState, PageIntro } from '../../design-system/components';
-import { useDevSession } from '../../lib/session';
+import { useCurrentUser } from '../../lib/auth';
+import { canEditInventory } from '../../lib/auth-types';
 import { UomMasterPanel } from './uom/UomMasterPanel';
 
 type TabKey = 'uom' | 'brands' | 'pack-variants';
@@ -32,7 +33,7 @@ const PENDING_COPY: Record<Exclude<TabKey, 'uom'>, { title: string; message: str
 };
 
 export function CatalogSettingsPage() {
-  const { canEditItems } = useDevSession();
+  const canEditItems = canEditInventory(useCurrentUser().role);
   const location = useLocation();
   const initialTab = (location.state as LocationState | null)?.tab ?? 'uom';
   const [activeTab, setActiveTab] = useState<TabKey>(initialTab);
@@ -50,7 +51,7 @@ export function CatalogSettingsPage() {
       <NoAccessState
         title="You don't have access to Catalog Settings"
         who="Owner or Manager"
-        message="Your current dev role doesn't have permission — only Owner or Manager can view or manage units of measure."
+        message="Your role doesn't have permission — only Owner or Manager can view or manage units of measure."
       />
     );
   }

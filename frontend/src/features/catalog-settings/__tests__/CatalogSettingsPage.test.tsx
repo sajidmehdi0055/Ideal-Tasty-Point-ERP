@@ -2,20 +2,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { DevSessionProvider } from '../../../lib/session';
-import { DEV_IDENTITY_STORAGE_KEY } from '../../../lib/dev-session';
+import type { Role } from '../../../lib/auth-types';
+import { TestAuthProvider, fakeUser } from '../../../test/auth';
 import { CatalogSettingsPage } from '../CatalogSettingsPage';
 import * as uomApi from '../uom/api';
 
 vi.mock('../uom/api');
 
-function renderPage() {
+function renderPage(role: Role = 'OWNER') {
   return render(
-    <DevSessionProvider>
+    <TestAuthProvider user={fakeUser(role)}>
       <MemoryRouter initialEntries={['/catalog-settings']}>
         <CatalogSettingsPage />
       </MemoryRouter>
-    </DevSessionProvider>,
+    </TestAuthProvider>,
   );
 }
 
@@ -26,12 +26,8 @@ describe('CatalogSettingsPage', () => {
     vi.clearAllMocks();
   });
 
-  it('shows an access-denied card, with no tabs, for a non-Owner/Manager dev identity', () => {
-    window.localStorage.setItem(
-      DEV_IDENTITY_STORAGE_KEY,
-      JSON.stringify({ userId: 'u', role: 'STAFF', branchId: 'branch-main' }),
-    );
-    renderPage();
+  it('shows an access-denied card, with no tabs, for a Store Keeper', () => {
+    renderPage('STORE_KEEPER');
 
     expect(screen.getByText("You don't have access to Catalog Settings")).toBeInTheDocument();
     expect(
@@ -40,7 +36,7 @@ describe('CatalogSettingsPage', () => {
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
   });
 
-  it('shows the tabs and the live Units of measure panel for the default Owner dev identity', async () => {
+  it('shows the tabs and the live Units of measure panel for an Owner', async () => {
     vi.mocked(uomApi.listUoms).mockResolvedValue([]);
     renderPage();
 

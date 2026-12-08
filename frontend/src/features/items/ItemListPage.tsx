@@ -21,7 +21,8 @@ import {
   useSlashFocus,
   useTableSettings,
 } from '../../design-system/data-table';
-import { useDevSession } from '../../lib/session';
+import { useCurrentUser } from '../../lib/auth';
+import { canEditInventory } from '../../lib/auth-types';
 import { ApiError } from '../../lib/api-client';
 import { listItems } from './api';
 import { ITEM_COLUMNS, ItemTable } from './components/ItemTable';
@@ -74,7 +75,7 @@ function buildTiles(items: Item[]): SummaryTile[] {
 }
 
 export function ItemListPage() {
-  const { canEditItems } = useDevSession();
+  const canEditItems = canEditInventory(useCurrentUser().role);
   const [items, setItems] = useState<Item[]>([]);
   const [status, setStatus] = useState<Status>('loading');
   const [error, setError] = useState('');

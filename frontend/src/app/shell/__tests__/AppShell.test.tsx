@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { AppShell, PEEK_CLOSE_DELAY_MS, PEEK_OPEN_DELAY_MS } from '../AppShell';
-import { DevSessionProvider } from '../../../lib/session';
+import { TestAuthProvider } from '../../../test/auth';
 import { ThemeProvider } from '../../../lib/theme';
 import { SIDEBAR_COLLAPSED_GROUPS_KEY, SIDEBAR_PINNED_KEY } from '../sidebar-prefs';
 import { stubMatchMedia } from '../../../test/media';
@@ -12,9 +12,9 @@ function renderShell(path = '/items') {
   return render(
     <ThemeProvider>
       <MemoryRouter initialEntries={[path]}>
-        <DevSessionProvider>
+        <TestAuthProvider>
           <AppShell>content</AppShell>
-        </DevSessionProvider>
+        </TestAuthProvider>
       </MemoryRouter>
     </ThemeProvider>,
   );
