@@ -7,14 +7,18 @@ export const AUDIT_EVENTS = [
 export type AuditEventType = typeof AUDIT_EVENTS[number];
 
 export const REVOKE_REASONS = [
-  'LOGOUT', 'REFRESH_REUSE', 'PASSWORD_CHANGED', 'PASSWORD_RESET', 'USER_DEACTIVATED', 'REVOKED_BY_OWNER',
+  'LOGOUT', 'REFRESH_REUSE', 'PASSWORD_CHANGED', 'PASSWORD_RESET', 'USER_DEACTIVATED', 'REVOKED_BY_OWNER', 'ACCOUNT_LOCKED',
 ] as const;
 export type RevokeReason = typeof REVOKE_REASONS[number];
+
+/** Who acted, with role and branch as they were at that moment. */
+export interface AuditActor { userId: string; role: string; branchId: string }
 
 /** One security-log row. Must never contain a password, hash or token. */
 export interface AuditEvent {
   event_type: AuditEventType;
-  actor_user_id: string | null;
+  /** null when there is no actor (CLI, failed login, refresh reuse). */
+  actor: AuditActor | null;
   target_user_id: string | null;
   username_attempted?: string | null;
   ip: string | null;
@@ -58,12 +62,10 @@ export type UserChanges = Partial<Pick<UserRecord,
   'display_name' | 'role' | 'active' | 'password_hash' | 'must_change_password' | 'failed_login_count'
   | 'locked_until' | 'last_login_at' | 'password_changed_at'>>;
 
-export interface SessionChanges {
-  refresh_token_hash?: string;
-  previous_refresh_token_hash?: string | null;
-  last_used_at?: Date;
-  idle_expires_at?: Date;
-}
+export type RefreshTokenMatch =
+  | { session: SessionRecord; matched: 'CURRENT' }
+  /** An earlier token of the session; `rotatedAt` is when it was replaced. */
+  | { session: SessionRecord; matched: 'HISTORY'; rotatedAt: Date };
 
 /** Work inside one database transaction; row locks are held until it ends. */
 export interface IdentityTransaction {
@@ -78,10 +80,14 @@ export interface IdentityTransaction {
   insertUser(user: NewUser, now: Date): Promise<UserRecord>;
   updateUser(id: string, changes: UserChanges, now: Date): Promise<UserRecord>;
   insertSession(session: NewSession): Promise<void>;
-  /** Locks the session whose current or previous refresh hash equals `hash`. */
-  lockSessionByRefreshHash(hash: string): Promise<{ session: SessionRecord; matched: 'CURRENT' | 'PREVIOUS' } | null>;
+  /** Locks the session whose current refresh hash, or any earlier one, equals `hash`. */
+  lockSessionByRefreshHash(hash: string): Promise<RefreshTokenMatch | null>;
   lockSession(id: string): Promise<SessionRecord | null>;
-  updateSession(id: string, changes: SessionChanges): Promise<void>;
+  /**
+   * Moves the session's current refresh hash into the rotation history
+   * (rotated_at = now) and makes `newHash` current; records activity.
+   */
+  rotateRefreshToken(id: string, newHash: string, now: Date, idleExpiresAt: Date): Promise<void>;
   /** Revokes one session if it is not revoked yet; returns whether it changed. */
   revokeSession(id: string, reason: RevokeReason, now: Date): Promise<boolean>;
   /** Revokes every unrevoked session of the user (except one, if given); returns the count. */

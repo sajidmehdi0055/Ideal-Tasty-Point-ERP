@@ -18,7 +18,7 @@ export const branchIdSchema = z.string().trim().min(1).max(100).refine(noNul, 'N
 export const passwordFieldSchema = z.string().max(PASSWORD_MAX_LENGTH);
 
 export const loginSchema = z.object({
-  username: z.string().trim().toLowerCase().min(1).max(100),
+  username: z.string().trim().toLowerCase().min(1).max(200),
   password: z.string().min(1).max(PASSWORD_MAX_LENGTH),
 }).strict();
 

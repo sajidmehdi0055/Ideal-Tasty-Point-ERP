@@ -1,18 +1,17 @@
 import { AppError } from '../../../src/errors.js';
 import type {
-  AuditEvent, IdentityRepository, IdentityTransaction, NewSession, NewUser, RevokeReason, SessionChanges, SessionRecord, UserChanges,
+  AuditEvent, IdentityRepository, IdentityTransaction, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionRecord, UserChanges,
 } from '../../../src/identity/application/identity-repository.js';
 import type { UserRecord } from '../../../src/identity/domain/user.js';
 
 interface StoredSession extends SessionRecord {
   refresh_token_hash: string;
-  previous_refresh_token_hash: string | null;
 }
 
 const copyUser = (user: UserRecord): UserRecord => ({ ...user });
 const copySession = (session: StoredSession): SessionRecord => {
-  const { refresh_token_hash: _current, previous_refresh_token_hash: _previous, ...rest } = session;
-  void _current; void _previous;
+  const { refresh_token_hash: _current, ...rest } = session;
+  void _current;
   return { ...rest };
 };
 
@@ -21,6 +20,8 @@ export class InMemoryIdentityRepository implements IdentityRepository {
   users = new Map<string, UserRecord>();
   sessions = new Map<string, StoredSession>();
   audit: AuditEvent[] = [];
+  /** Rotation history: token hash -> session and rotation time. */
+  history = new Map<string, { sessionId: string; rotatedAt: Date }>();
   touches = 0;
 
   async transaction<T>(work: (tx: IdentityTransaction) => Promise<T>): Promise<T> {
@@ -28,6 +29,7 @@ export class InMemoryIdentityRepository implements IdentityRepository {
       users: new Map([...this.users].map(([id, user]) => [id, { ...user }])),
       sessions: new Map([...this.sessions].map(([id, session]) => [id, { ...session }])),
       audit: [...this.audit],
+      history: new Map(this.history),
     };
     try {
       return await work(this.tx());
@@ -35,6 +37,7 @@ export class InMemoryIdentityRepository implements IdentityRepository {
       this.users = snapshot.users;
       this.sessions = snapshot.sessions;
       this.audit = snapshot.audit;
+      this.history = snapshot.history;
       throw error;
     }
   }
@@ -70,21 +73,23 @@ export class InMemoryIdentityRepository implements IdentityRepository {
         this.sessions.set(session.id, {
           id: session.id, user_id: session.user_id, created_at: session.created_at, last_used_at: session.created_at,
           idle_expires_at: session.idle_expires_at, absolute_expires_at: session.absolute_expires_at,
-          revoked_at: null, revoked_reason: null, refresh_token_hash: session.refresh_token_hash, previous_refresh_token_hash: null,
+          revoked_at: null, revoked_reason: null, refresh_token_hash: session.refresh_token_hash,
         });
       },
-      lockSessionByRefreshHash: async (hash: string) => {
+      lockSessionByRefreshHash: async (hash: string): Promise<RefreshTokenMatch | null> => {
         for (const session of this.sessions.values()) {
-          if (session.refresh_token_hash === hash) return { session: copySession(session), matched: 'CURRENT' as const };
-          if (session.previous_refresh_token_hash === hash) return { session: copySession(session), matched: 'PREVIOUS' as const };
+          if (session.refresh_token_hash === hash) return { session: copySession(session), matched: 'CURRENT' };
         }
-        return null;
+        const old = this.history.get(hash);
+        const session = old ? this.sessions.get(old.sessionId) : undefined;
+        return old && session ? { session: copySession(session), matched: 'HISTORY', rotatedAt: old.rotatedAt } : null;
       },
       lockSession: async (id: string) => { const session = this.sessions.get(id); return session ? copySession(session) : null; },
-      updateSession: async (id: string, changes: SessionChanges) => {
+      rotateRefreshToken: async (id: string, newHash: string, now: Date, idleExpiresAt: Date) => {
         const session = this.sessions.get(id);
         if (!session) throw new Error('missing session');
-        this.sessions.set(id, { ...session, ...Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined)) });
+        this.history.set(session.refresh_token_hash, { sessionId: id, rotatedAt: now });
+        this.sessions.set(id, { ...session, refresh_token_hash: newHash, last_used_at: now, idle_expires_at: idleExpiresAt });
       },
       revokeSession: async (id: string, reason: RevokeReason, now: Date) => {
         const session = this.sessions.get(id);

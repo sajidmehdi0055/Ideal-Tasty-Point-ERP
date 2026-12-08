@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { AppError } from '../../errors.js';
 import type {
-  AuditEvent, IdentityRepository, IdentityTransaction, NewSession, NewUser, RevokeReason, SessionChanges, SessionRecord, UserChanges,
+  AuditEvent, IdentityRepository, IdentityTransaction, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionRecord, UserChanges,
 } from '../application/identity-repository.js';
 import type { UserRecord } from '../domain/user.js';
 
@@ -14,9 +14,6 @@ const UNIQUE_VIOLATION = '23505';
 const USER_UPDATABLE = new Set<keyof UserChanges>([
   'display_name', 'role', 'active', 'password_hash', 'must_change_password', 'failed_login_count',
   'locked_until', 'last_login_at', 'password_changed_at',
-]);
-const SESSION_UPDATABLE = new Set<keyof SessionChanges>([
-  'refresh_token_hash', 'previous_refresh_token_hash', 'last_used_at', 'idle_expires_at',
 ]);
 
 function isUniqueViolation(error: unknown): boolean {
@@ -38,10 +35,10 @@ function setClause<K extends string>(changes: Partial<Record<K, unknown>>, allow
 
 async function appendAudit(db: Pool | PoolClient, event: AuditEvent): Promise<void> {
   await db.query(
-    `INSERT INTO identity_audit (id, event_type, actor_user_id, target_user_id, username_attempted, ip, details)
-     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
-    [randomUUID(), event.event_type, event.actor_user_id, event.target_user_id,
-      event.username_attempted ?? null, event.ip, event.details ? JSON.stringify(event.details) : null],
+    `INSERT INTO identity_audit (id, event_type, actor_user_id, actor_role, actor_branch_id, target_user_id, username_attempted, ip, details)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)`,
+    [randomUUID(), event.event_type, event.actor?.userId ?? null, event.actor?.role ?? null, event.actor?.branchId ?? null,
+      event.target_user_id, event.username_attempted ?? null, event.ip, event.details ? JSON.stringify(event.details) : null],
   );
 }
 
@@ -109,17 +106,30 @@ class PgIdentityTransaction implements IdentityTransaction {
     );
   }
 
-  async lockSessionByRefreshHash(hash: string) {
-    const result = await this.client.query<SessionRecord & { refresh_token_hash: string }>(
-      `SELECT ${SESSION_COLUMNS}, refresh_token_hash FROM user_session
-       WHERE refresh_token_hash = $1 OR previous_refresh_token_hash = $1
-       ORDER BY created_at LIMIT 1 FOR UPDATE`,
+  async lockSessionByRefreshHash(hash: string): Promise<RefreshTokenMatch | null> {
+    // 1. Find the session without a lock. 2. Lock it by id (waits for a
+    // concurrent rotation). 3. Re-read in a new statement, which sees that
+    // rotation's commit: a single locking query would re-check its WHERE
+    // against the old snapshot and miss a token rotated in the meantime.
+    const candidate = await this.client.query<{ id: string }>(
+      `SELECT id FROM user_session WHERE refresh_token_hash = $1
+       UNION SELECT session_id FROM user_session_refresh_history WHERE token_hash = $1 LIMIT 1`,
       [hash],
     );
-    const row = result.rows[0];
+    const id = candidate.rows[0]?.id;
+    if (!id) return null;
+    const locked = await this.client.query<SessionRecord & { refresh_token_hash: string }>(
+      `SELECT ${SESSION_COLUMNS}, refresh_token_hash FROM user_session WHERE id = $1 FOR UPDATE`, [id],
+    );
+    const row = locked.rows[0];
     if (!row) return null;
     const { refresh_token_hash: current, ...session } = row;
-    return { session, matched: current === hash ? 'CURRENT' as const : 'PREVIOUS' as const };
+    if (current === hash) return { session, matched: 'CURRENT' };
+    const history = await this.client.query<{ rotated_at: Date }>(
+      'SELECT rotated_at FROM user_session_refresh_history WHERE token_hash = $1 AND session_id = $2', [hash, id],
+    );
+    const rotatedAt = history.rows[0]?.rotated_at;
+    return rotatedAt ? { session, matched: 'HISTORY', rotatedAt } : null;
   }
 
   async lockSession(id: string): Promise<SessionRecord | null> {
@@ -127,10 +137,17 @@ class PgIdentityTransaction implements IdentityTransaction {
     return result.rows[0] ?? null;
   }
 
-  async updateSession(id: string, changes: SessionChanges): Promise<void> {
-    const { columns, values } = setClause(changes, SESSION_UPDATABLE, 2);
-    if (columns.length === 0) return;
-    await this.client.query(`UPDATE user_session SET ${columns.join(', ')} WHERE id = $1`, [id, ...values]);
+  async rotateRefreshToken(id: string, newHash: string, now: Date, idleExpiresAt: Date): Promise<void> {
+    const history = await this.client.query(
+      `INSERT INTO user_session_refresh_history (token_hash, session_id, rotated_at)
+       SELECT refresh_token_hash, id, $2 FROM user_session WHERE id = $1`,
+      [id, now],
+    );
+    if (history.rowCount !== 1) throw new Error('Session to rotate does not exist');
+    await this.client.query(
+      'UPDATE user_session SET refresh_token_hash = $2, last_used_at = $3, idle_expires_at = $4 WHERE id = $1',
+      [id, newHash, now, idleExpiresAt],
+    );
   }
 
   async revokeSession(id: string, reason: RevokeReason, now: Date): Promise<boolean> {

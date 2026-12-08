@@ -20,7 +20,7 @@ export const TEST_SECRET = 'unit-test-secret-0123456789abcdefghijklmnop';
 
 export const testConfig: IdentityConfig = {
   jwtSecret: TEST_SECRET, passwordMinLength: 8, lockoutThreshold: 5, lockoutMinutes: 15,
-  accessTokenMinutes: 15, sessionIdleMinutes: 30, sessionMaxHours: 12, cookieSecure: false,
+  accessTokenMinutes: 15, sessionIdleMinutes: 30, sessionMaxHours: 12, refreshGraceSeconds: 30, cookieSecure: false,
 };
 
 /** Builds the full app with a fake identity repository, a controllable clock and an Inventory supplier list. */

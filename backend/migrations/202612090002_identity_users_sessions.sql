@@ -47,27 +47,26 @@ FOR EACH ROW EXECUTE FUNCTION identity_reject_mutation();
 CREATE TRIGGER app_user_no_truncate BEFORE TRUNCATE ON app_user
 FOR EACH STATEMENT EXECUTE FUNCTION identity_reject_mutation();
 
--- 2. Login sessions. Refresh tokens are stored only as SHA-256 hex.
+-- 2. Login sessions. Refresh tokens are stored only as SHA-256 hex. Every
+-- replaced token hash is kept in user_session_refresh_history, so presenting
+-- any earlier token of a session is recognised as reuse (theft detection).
 CREATE TABLE user_session (
   id uuid PRIMARY KEY,
   user_id uuid NOT NULL REFERENCES app_user(id) ON DELETE RESTRICT,
   refresh_token_hash text NOT NULL UNIQUE CHECK (refresh_token_hash ~ '^[0-9a-f]{64}$'),
-  previous_refresh_token_hash text CHECK (previous_refresh_token_hash ~ '^[0-9a-f]{64}$'),
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   last_used_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   idle_expires_at timestamptz NOT NULL,
   absolute_expires_at timestamptz NOT NULL,
   revoked_at timestamptz,
   revoked_reason text CHECK (revoked_reason IN
-    ('LOGOUT', 'REFRESH_REUSE', 'PASSWORD_CHANGED', 'PASSWORD_RESET', 'USER_DEACTIVATED', 'REVOKED_BY_OWNER')),
+    ('LOGOUT', 'REFRESH_REUSE', 'PASSWORD_CHANGED', 'PASSWORD_RESET', 'USER_DEACTIVATED', 'REVOKED_BY_OWNER', 'ACCOUNT_LOCKED')),
   user_agent text CHECK (char_length(user_agent) <= 300),
   ip text CHECK (char_length(ip) <= 100),
   CHECK ((revoked_at IS NULL) = (revoked_reason IS NULL)),
   CHECK (idle_expires_at <= absolute_expires_at)
 );
 CREATE INDEX user_session_user_idx ON user_session (user_id) WHERE revoked_at IS NULL;
-CREATE INDEX user_session_previous_hash_idx ON user_session (previous_refresh_token_hash)
-  WHERE previous_refresh_token_hash IS NOT NULL;
 
 CREATE FUNCTION identity_guard_session() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -90,6 +89,18 @@ FOR EACH ROW EXECUTE FUNCTION identity_reject_mutation();
 CREATE TRIGGER user_session_no_truncate BEFORE TRUNCATE ON user_session
 FOR EACH STATEMENT EXECUTE FUNCTION identity_reject_mutation();
 
+-- Rotation history: one row per replaced refresh token. Append-only.
+CREATE TABLE user_session_refresh_history (
+  token_hash text PRIMARY KEY CHECK (token_hash ~ '^[0-9a-f]{64}$'),
+  session_id uuid NOT NULL REFERENCES user_session(id) ON DELETE RESTRICT,
+  rotated_at timestamptz NOT NULL
+);
+CREATE INDEX user_session_refresh_history_session_idx ON user_session_refresh_history (session_id);
+CREATE TRIGGER user_session_refresh_history_immutable BEFORE UPDATE OR DELETE ON user_session_refresh_history
+FOR EACH ROW EXECUTE FUNCTION identity_reject_mutation();
+CREATE TRIGGER user_session_refresh_history_no_truncate BEFORE TRUNCATE ON user_session_refresh_history
+FOR EACH STATEMENT EXECUTE FUNCTION identity_reject_mutation();
+
 -- 3. Security log: append-only. Never holds passwords, hashes or tokens.
 CREATE TABLE identity_audit (
   id uuid PRIMARY KEY,
@@ -97,11 +108,17 @@ CREATE TABLE identity_audit (
   event_type text NOT NULL CHECK (event_type IN (
     'LOGIN_SUCCEEDED', 'LOGIN_FAILED', 'ACCOUNT_LOCKED', 'LOGOUT', 'REFRESH_REUSE_DETECTED',
     'PASSWORD_CHANGED', 'PASSWORD_RESET', 'USER_CREATED', 'USER_UPDATED', 'SESSIONS_REVOKED')),
+  -- The acting user with their role and branch at that moment; all null when
+  -- there is no actor (CLI, failed login, refresh reuse).
   actor_user_id uuid REFERENCES app_user(id) ON DELETE RESTRICT,
+  actor_role text CHECK (actor_role IN ('OWNER', 'MANAGER', 'STORE_KEEPER')),
+  actor_branch_id text CHECK (length(btrim(actor_branch_id)) > 0),
   target_user_id uuid REFERENCES app_user(id) ON DELETE RESTRICT,
   username_attempted text CHECK (char_length(username_attempted) <= 50),
   ip text CHECK (char_length(ip) <= 100),
-  details jsonb
+  details jsonb,
+  CHECK ((actor_user_id IS NULL AND actor_role IS NULL AND actor_branch_id IS NULL)
+      OR (actor_user_id IS NOT NULL AND actor_role IS NOT NULL AND actor_branch_id IS NOT NULL))
 );
 CREATE INDEX identity_audit_target_idx ON identity_audit (target_user_id, occurred_at);
 CREATE INDEX identity_audit_occurred_idx ON identity_audit (occurred_at);

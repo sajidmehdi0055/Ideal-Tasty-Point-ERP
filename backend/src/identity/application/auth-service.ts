@@ -5,9 +5,11 @@ import type { IdentityConfig } from '../config.js';
 import { signAccessToken, verifyAccessToken } from '../crypto/jwt.js';
 import { hashPassword, verifyDummy, verifyPassword } from '../crypto/password.js';
 import { hashRefreshToken, isWellFormedRefreshToken, newRefreshToken } from '../crypto/tokens.js';
-import { changePasswordSchema, isLocked, loginSchema, toCurrentUser, type LoginResult, type UserRecord } from '../domain/user.js';
+import {
+  changePasswordSchema, isLocked, loginSchema, toCurrentUser, USERNAME_PATTERN, type LoginResult, type UserRecord,
+} from '../domain/user.js';
 import { addMinutes, earliest } from '../domain/user-rules.js';
-import type { IdentityRepository, SessionRecord } from './identity-repository.js';
+import type { AuditActor, AuditEvent, IdentityRepository, SessionRecord } from './identity-repository.js';
 
 export interface RequestMeta { ip: string | null; userAgent: string | null }
 
@@ -42,16 +44,27 @@ export function passwordTooShort(minLength: number): AppError {
   return new AppError(400, 'PASSWORD_TOO_SHORT', `Password must be at least ${minLength} characters`);
 }
 
+export function actorOf(user: Pick<UserRecord, 'id' | 'role' | 'branch_id'>): AuditActor {
+  return { userId: user.id, role: user.role, branchId: user.branch_id };
+}
+
+/** Who a wrong-password attempt is recorded for, and how. */
+interface FailedAttempt {
+  userId: string;
+  reason: 'WRONG_PASSWORD' | 'WRONG_CURRENT_PASSWORD';
+  actor: AuditActor | null;
+  usernameAttempted: string | null;
+  source: 'login' | 'change-password';
+  /** When the attempt sets the lock, also end every session of the user. */
+  revokeSessionsOnLock: boolean;
+}
+
 export class AuthService {
   constructor(
     private readonly repository: IdentityRepository,
     private readonly config: IdentityConfig,
     private readonly clock: () => Date,
   ) {}
-
-  now(): Date {
-    return this.clock();
-  }
 
   private issue(user: UserRecord, session: Pick<SessionRecord, 'id' | 'absolute_expires_at'>, refreshToken: string, now: Date): IssuedSession {
     const lifetime = this.config.accessTokenMinutes * 60;
@@ -70,16 +83,52 @@ export class AuthService {
     return earliest(addMinutes(now, this.config.sessionIdleMinutes), absolute);
   }
 
+  /**
+   * One wrong password (login or change-password): the same atomic counter,
+   * threshold and lock. A locked account is never counted or extended.
+   */
+  private async recordWrongPassword(attempt: FailedAttempt, meta: RequestMeta, now: Date): Promise<{ lockedUntil: Date | null; newlyLocked: boolean }> {
+    const failed = (reason: string, extra: Record<string, unknown> = {}): AuditEvent => ({
+      event_type: 'LOGIN_FAILED', actor: attempt.actor, target_user_id: attempt.userId,
+      username_attempted: attempt.usernameAttempted, ip: meta.ip, details: { reason, source: attempt.source, ...extra },
+    });
+    return this.repository.transaction(async tx => {
+      const current = await tx.lockUser(attempt.userId);
+      if (!current) throw new Error('User disappeared during a password check');
+      if (isLocked(current, now) && current.locked_until) {
+        await tx.appendAudit(failed('ACCOUNT_LOCKED'));
+        return { lockedUntil: current.locked_until, newlyLocked: false };
+      }
+      const count = current.failed_login_count + 1;
+      await tx.appendAudit(failed(attempt.reason, { failed_login_count: count }));
+      if (count < this.config.lockoutThreshold) {
+        await tx.updateUser(current.id, { failed_login_count: count }, now);
+        return { lockedUntil: null, newlyLocked: false };
+      }
+      const lockedUntil = addMinutes(now, this.config.lockoutMinutes);
+      // The counter starts again from zero once the lock has been set.
+      await tx.updateUser(current.id, { failed_login_count: 0, locked_until: lockedUntil }, now);
+      const sessionsRevoked = attempt.revokeSessionsOnLock ? await tx.revokeUserSessions(current.id, 'ACCOUNT_LOCKED', now) : 0;
+      await tx.appendAudit({
+        event_type: 'ACCOUNT_LOCKED', actor: attempt.actor, target_user_id: current.id, username_attempted: attempt.usernameAttempted,
+        ip: meta.ip, details: { source: attempt.source, failed_attempts: count, locked_until: lockedUntil.toISOString(), sessions_revoked: sessionsRevoked },
+      });
+      return { lockedUntil, newlyLocked: true };
+    });
+  }
+
   async login(body: unknown, meta: RequestMeta): Promise<IssuedSession> {
     const input = loginSchema.parse(body);
     const now = this.clock();
-    const attempted = input.username.slice(0, 50);
-    const failed = (target: string | null, reason: string, extra: Record<string, unknown> = {}) => ({
-      event_type: 'LOGIN_FAILED' as const, actor_user_id: null, target_user_id: target,
-      username_attempted: attempted, ip: meta.ip, details: { reason, ...extra },
+    // Only a well-formed username is kept in the log: a password typed into the username field is not.
+    const formatValid = USERNAME_PATTERN.test(input.username);
+    const attempted = formatValid ? input.username : null;
+    const failed = (target: string | null, reason: string): AuditEvent => ({
+      event_type: 'LOGIN_FAILED', actor: null, target_user_id: target, username_attempted: attempted, ip: meta.ip,
+      details: formatValid ? { reason, source: 'login' } : { reason, source: 'login', username_format_invalid: true },
     });
 
-    const user = await this.repository.findUserByUsername(input.username);
+    const user = formatValid ? await this.repository.findUserByUsername(input.username) : null;
     if (!user || !user.active) {
       // Same work and same answer as a wrong password: do not reveal which usernames exist.
       await verifyDummy(input.password);
@@ -92,32 +141,12 @@ export class AuthService {
       throw accountLocked(user.locked_until);
     }
 
-    const passwordOk = await verifyPassword(input.password, user.password_hash);
-    if (!passwordOk) {
-      const outcome = await this.repository.transaction(async tx => {
-        const current = await tx.lockUser(user.id);
-        if (!current) throw new Error('User disappeared during login');
-        if (isLocked(current, now) && current.locked_until) {
-          await tx.appendAudit(failed(current.id, 'ACCOUNT_LOCKED'));
-          return { lockedUntil: current.locked_until };
-        }
-        const count = current.failed_login_count + 1;
-        await tx.appendAudit(failed(current.id, 'WRONG_PASSWORD', { failed_login_count: count }));
-        if (count >= this.config.lockoutThreshold) {
-          const lockedUntil = addMinutes(now, this.config.lockoutMinutes);
-          // The counter starts again from zero once the lock has been set.
-          await tx.updateUser(current.id, { failed_login_count: 0, locked_until: lockedUntil }, now);
-          await tx.appendAudit({
-            event_type: 'ACCOUNT_LOCKED', actor_user_id: null, target_user_id: current.id, username_attempted: attempted,
-            ip: meta.ip, details: { failed_attempts: count, locked_until: lockedUntil.toISOString() },
-          });
-        } else {
-          await tx.updateUser(current.id, { failed_login_count: count }, now);
-        }
-        return { lockedUntil: null };
-      });
+    if (!await verifyPassword(input.password, user.password_hash)) {
+      const outcome = await this.recordWrongPassword({
+        userId: user.id, reason: 'WRONG_PASSWORD', actor: null, usernameAttempted: attempted, source: 'login', revokeSessionsOnLock: false,
+      }, meta, now);
       // The attempt that sets the lock still answers like any wrong password.
-      if (outcome.lockedUntil) throw accountLocked(outcome.lockedUntil);
+      if (outcome.lockedUntil && !outcome.newlyLocked) throw accountLocked(outcome.lockedUntil);
       throw invalidCredentials();
     }
 
@@ -141,7 +170,7 @@ export class AuthService {
         user_agent: meta.userAgent, ip: meta.ip,
       });
       await tx.appendAudit({
-        event_type: 'LOGIN_SUCCEEDED', actor_user_id: current.id, target_user_id: current.id,
+        event_type: 'LOGIN_SUCCEEDED', actor: actorOf(current), target_user_id: current.id,
         username_attempted: attempted, ip: meta.ip, details: { session_id: sessionId },
       });
       return { kind: 'OK' as const, user: updated };
@@ -151,7 +180,13 @@ export class AuthService {
     return this.issue(outcome.user, { id: sessionId, absolute_expires_at: absolute }, refreshToken, now);
   }
 
-  /** Rotates the refresh token. Null means 401 SESSION_EXPIRED (missing, expired, revoked or reused). */
+  /**
+   * Rotates the refresh token. Null means 401 SESSION_EXPIRED (missing,
+   * expired, revoked or reused). Any earlier token of the session counts as
+   * reuse and ends the session, except one replaced less than
+   * AUTH_REFRESH_GRACE_SECONDS ago (several tabs refreshing at once): that one
+   * is rotated again like the current token.
+   */
   async refresh(presented: string | undefined, meta: RequestMeta): Promise<IssuedSession | null> {
     if (!presented || !isWellFormedRefreshToken(presented)) return null;
     const presentedHash = hashRefreshToken(presented);
@@ -161,22 +196,22 @@ export class AuthService {
       const found = await tx.lockSessionByRefreshHash(presentedHash);
       if (!found) return null;
       const { session } = found;
-      if (found.matched === 'PREVIOUS') {
-        // An already-rotated token came back: assume it was stolen and end the whole session.
-        const revoked = await tx.revokeSession(session.id, 'REFRESH_REUSE', now);
-        await tx.appendAudit({
-          event_type: 'REFRESH_REUSE_DETECTED', actor_user_id: null, target_user_id: session.user_id,
-          ip: meta.ip, details: { session_id: session.id, session_revoked: revoked },
-        });
-        return null;
+      if (found.matched === 'HISTORY') {
+        const age = now.getTime() - found.rotatedAt.getTime();
+        if (age >= this.config.refreshGraceSeconds * 1000) {
+          // An old token came back: assume it was stolen and end the whole session.
+          const revoked = await tx.revokeSession(session.id, 'REFRESH_REUSE', now);
+          await tx.appendAudit({
+            event_type: 'REFRESH_REUSE_DETECTED', actor: null, target_user_id: session.user_id,
+            ip: meta.ip, details: { session_id: session.id, session_revoked: revoked, token_age_seconds: Math.floor(age / 1000) },
+          });
+          return null;
+        }
       }
       if (session.revoked_at || now >= session.idle_expires_at || now >= session.absolute_expires_at) return null;
       const user = await tx.findUserById(session.user_id);
       if (!user || !user.active) return null;
-      await tx.updateSession(session.id, {
-        refresh_token_hash: hashRefreshToken(refreshToken), previous_refresh_token_hash: presentedHash,
-        last_used_at: now, idle_expires_at: this.idleExpiry(now, session.absolute_expires_at),
-      });
+      await tx.rotateRefreshToken(session.id, hashRefreshToken(refreshToken), now, this.idleExpiry(now, session.absolute_expires_at));
       return { user, session };
     });
     if (!outcome) return null;
@@ -190,7 +225,7 @@ export class AuthService {
       const sessions = new Map<string, SessionRecord>();
       if (presented && isWellFormedRefreshToken(presented)) {
         const found = await tx.lockSessionByRefreshHash(hashRefreshToken(presented));
-        if (found?.matched === 'CURRENT') sessions.set(found.session.id, found.session);
+        if (found) sessions.set(found.session.id, found.session);
       }
       if (resolved && !sessions.has(resolved.session.id)) {
         const session = await tx.lockSession(resolved.session.id);
@@ -198,8 +233,9 @@ export class AuthService {
       }
       for (const session of sessions.values()) {
         if (await tx.revokeSession(session.id, 'LOGOUT', now)) {
+          const user = await tx.findUserById(session.user_id);
           await tx.appendAudit({
-            event_type: 'LOGOUT', actor_user_id: session.user_id, target_user_id: session.user_id,
+            event_type: 'LOGOUT', actor: user ? actorOf(user) : null, target_user_id: session.user_id,
             ip: meta.ip, details: { session_id: session.id },
           });
         }
@@ -236,37 +272,53 @@ export class AuthService {
 
   async changePassword(resolved: ResolvedSession, body: unknown, meta: RequestMeta): Promise<IssuedSession> {
     const input = changePasswordSchema.parse(body);
-    if (input.new_password.length < this.config.passwordMinLength) throw passwordTooShort(this.config.passwordMinLength);
     const { user } = resolved;
-    if (!await verifyPassword(input.current_password, user.password_hash)) throw invalidCredentials();
+    const now = this.clock();
+    if (isLocked(user, now) && user.locked_until) {
+      // Answered without checking the password, like a login while locked.
+      await this.repository.appendAudit({
+        event_type: 'LOGIN_FAILED', actor: actorOf(user), target_user_id: user.id, ip: meta.ip,
+        details: { reason: 'ACCOUNT_LOCKED', source: 'change-password' },
+      });
+      throw accountLocked(user.locked_until);
+    }
+    if (input.new_password.length < this.config.passwordMinLength) throw passwordTooShort(this.config.passwordMinLength);
+    if (!await verifyPassword(input.current_password, user.password_hash)) {
+      const outcome = await this.recordWrongPassword({
+        userId: user.id, reason: 'WRONG_CURRENT_PASSWORD', actor: actorOf(user), usernameAttempted: null,
+        source: 'change-password', revokeSessionsOnLock: true,
+      }, meta, now);
+      if (outcome.lockedUntil) throw accountLocked(outcome.lockedUntil);
+      throw invalidCredentials();
+    }
     if (input.new_password === input.current_password) {
       throw new AppError(400, 'PASSWORD_UNCHANGED', 'The new password must differ from the current one');
     }
     const passwordHash = await hashPassword(input.new_password);
     const refreshToken = newRefreshToken();
-    const now = this.clock();
     const outcome = await this.repository.transaction(async tx => {
       const current = await tx.lockUser(user.id);
       if (!current || !current.active) return { kind: 'UNAUTHENTICATED' as const };
       // The password was replaced (e.g. reset) after it was verified above.
       if (current.password_hash !== user.password_hash) return { kind: 'INVALID' as const };
+      if (isLocked(current, now) && current.locked_until) return { kind: 'LOCKED' as const, lockedUntil: current.locked_until };
       const session = await tx.lockSession(resolved.session.id);
       if (!session || session.revoked_at || now >= session.idle_expires_at || now >= session.absolute_expires_at) {
         return { kind: 'UNAUTHENTICATED' as const };
       }
-      const updated = await tx.updateUser(current.id, { password_hash: passwordHash, must_change_password: false, password_changed_at: now }, now);
+      const updated = await tx.updateUser(current.id, {
+        password_hash: passwordHash, must_change_password: false, password_changed_at: now, failed_login_count: 0,
+      }, now);
       const revoked = await tx.revokeUserSessions(current.id, 'PASSWORD_CHANGED', now, session.id);
-      await tx.updateSession(session.id, {
-        refresh_token_hash: hashRefreshToken(refreshToken), previous_refresh_token_hash: null,
-        last_used_at: now, idle_expires_at: this.idleExpiry(now, session.absolute_expires_at),
-      });
+      await tx.rotateRefreshToken(session.id, hashRefreshToken(refreshToken), now, this.idleExpiry(now, session.absolute_expires_at));
       await tx.appendAudit({
-        event_type: 'PASSWORD_CHANGED', actor_user_id: current.id, target_user_id: current.id,
+        event_type: 'PASSWORD_CHANGED', actor: actorOf(current), target_user_id: current.id,
         ip: meta.ip, details: { session_id: session.id, other_sessions_revoked: revoked },
       });
       return { kind: 'OK' as const, user: updated, session };
     });
     if (outcome.kind === 'INVALID') throw invalidCredentials();
+    if (outcome.kind === 'LOCKED') throw accountLocked(outcome.lockedUntil);
     if (outcome.kind === 'UNAUTHENTICATED') throw new AppError(401, 'UNAUTHENTICATED', 'Valid authorization context required');
     return this.issue(outcome.user, outcome.session, refreshToken, now);
   }
