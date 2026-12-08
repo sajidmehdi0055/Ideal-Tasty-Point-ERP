@@ -95,6 +95,6 @@ GRANT INSERT (id, user_id, refresh_token_hash, created_at, last_used_at, idle_ex
   ON user_session TO :"runtime_role";
 GRANT UPDATE (refresh_token_hash, last_used_at, idle_expires_at, revoked_at, revoked_reason)
   ON user_session TO :"runtime_role";
-GRANT INSERT (token_hash, session_id, rotated_at) ON user_session_refresh_history TO :"runtime_role";
+GRANT INSERT (token_hash, session_id, rotated_at, grace_allowed) ON user_session_refresh_history TO :"runtime_role";
 GRANT INSERT (id, event_type, actor_user_id, actor_role, actor_branch_id, target_user_id, username_attempted, ip, details)
   ON identity_audit TO :"runtime_role";

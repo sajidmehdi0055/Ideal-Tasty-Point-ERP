@@ -196,14 +196,16 @@ export class AuthService {
       const found = await tx.lockSessionByRefreshHash(presentedHash);
       if (!found) return null;
       const { session } = found;
+      let graceUsedSeconds: number | null = null;
       if (found.matched === 'HISTORY') {
         const age = now.getTime() - found.rotatedAt.getTime();
-        if (age >= this.config.refreshGraceSeconds * 1000) {
+        graceUsedSeconds = Math.floor(age / 1000);
+        if (!found.graceAllowed || age >= this.config.refreshGraceSeconds * 1000) {
           // An old token came back: assume it was stolen and end the whole session.
           const revoked = await tx.revokeSession(session.id, 'REFRESH_REUSE', now);
           await tx.appendAudit({
             event_type: 'REFRESH_REUSE_DETECTED', actor: null, target_user_id: session.user_id,
-            ip: meta.ip, details: { session_id: session.id, session_revoked: revoked, token_age_seconds: Math.floor(age / 1000) },
+            ip: meta.ip, details: { session_id: session.id, session_revoked: revoked, token_age_seconds: Math.floor(age / 1000), grace_allowed: found.graceAllowed },
           });
           return null;
         }
@@ -211,7 +213,13 @@ export class AuthService {
       if (session.revoked_at || now >= session.idle_expires_at || now >= session.absolute_expires_at) return null;
       const user = await tx.findUserById(session.user_id);
       if (!user || !user.active) return null;
-      await tx.rotateRefreshToken(session.id, hashRefreshToken(refreshToken), now, this.idleExpiry(now, session.absolute_expires_at));
+      await tx.rotateRefreshToken(session.id, hashRefreshToken(refreshToken), now, this.idleExpiry(now, session.absolute_expires_at), true);
+      if (graceUsedSeconds !== null) {
+        await tx.appendAudit({
+          event_type: 'REFRESH_GRACE_USED', actor: actorOf(user), target_user_id: user.id,
+          ip: meta.ip, details: { session_id: session.id, token_age_seconds: graceUsedSeconds },
+        });
+      }
       return { user, session };
     });
     if (!outcome) return null;
@@ -310,7 +318,8 @@ export class AuthService {
         password_hash: passwordHash, must_change_password: false, password_changed_at: now, failed_login_count: 0,
       }, now);
       const revoked = await tx.revokeUserSessions(current.id, 'PASSWORD_CHANGED', now, session.id);
-      await tx.rotateRefreshToken(session.id, hashRefreshToken(refreshToken), now, this.idleExpiry(now, session.absolute_expires_at));
+      // Security rotation: the pre-change token gets no grace.
+      await tx.rotateRefreshToken(session.id, hashRefreshToken(refreshToken), now, this.idleExpiry(now, session.absolute_expires_at), false);
       await tx.appendAudit({
         event_type: 'PASSWORD_CHANGED', actor: actorOf(current), target_user_id: current.id,
         ip: meta.ip, details: { session_id: session.id, other_sessions_revoked: revoked },

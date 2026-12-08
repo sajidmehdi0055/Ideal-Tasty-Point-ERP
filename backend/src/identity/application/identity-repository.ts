@@ -2,7 +2,7 @@ import type { Role, UserRecord } from '../domain/user.js';
 
 export const AUDIT_EVENTS = [
   'LOGIN_SUCCEEDED', 'LOGIN_FAILED', 'ACCOUNT_LOCKED', 'LOGOUT', 'REFRESH_REUSE_DETECTED',
-  'PASSWORD_CHANGED', 'PASSWORD_RESET', 'USER_CREATED', 'USER_UPDATED', 'SESSIONS_REVOKED',
+  'PASSWORD_CHANGED', 'PASSWORD_RESET', 'USER_CREATED', 'USER_UPDATED', 'SESSIONS_REVOKED', 'REFRESH_GRACE_USED',
 ] as const;
 export type AuditEventType = typeof AUDIT_EVENTS[number];
 
@@ -64,8 +64,8 @@ export type UserChanges = Partial<Pick<UserRecord,
 
 export type RefreshTokenMatch =
   | { session: SessionRecord; matched: 'CURRENT' }
-  /** An earlier token of the session; `rotatedAt` is when it was replaced. */
-  | { session: SessionRecord; matched: 'HISTORY'; rotatedAt: Date };
+  /** An earlier token of the session; `rotatedAt` is when it was replaced; no grace when `graceAllowed` is false. */
+  | { session: SessionRecord; matched: 'HISTORY'; rotatedAt: Date; graceAllowed: boolean };
 
 /** Work inside one database transaction; row locks are held until it ends. */
 export interface IdentityTransaction {
@@ -86,8 +86,9 @@ export interface IdentityTransaction {
   /**
    * Moves the session's current refresh hash into the rotation history
    * (rotated_at = now) and makes `newHash` current; records activity.
+   * `graceAllowed: false` (security rotations) makes any later use of the replaced token reuse.
    */
-  rotateRefreshToken(id: string, newHash: string, now: Date, idleExpiresAt: Date): Promise<void>;
+  rotateRefreshToken(id: string, newHash: string, now: Date, idleExpiresAt: Date, graceAllowed: boolean): Promise<void>;
   /** Revokes one session if it is not revoked yet; returns whether it changed. */
   revokeSession(id: string, reason: RevokeReason, now: Date): Promise<boolean>;
   /** Revokes every unrevoked session of the user (except one, if given); returns the count. */

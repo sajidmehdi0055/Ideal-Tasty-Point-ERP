@@ -21,7 +21,7 @@ export class InMemoryIdentityRepository implements IdentityRepository {
   sessions = new Map<string, StoredSession>();
   audit: AuditEvent[] = [];
   /** Rotation history: token hash -> session and rotation time. */
-  history = new Map<string, { sessionId: string; rotatedAt: Date }>();
+  history = new Map<string, { sessionId: string; rotatedAt: Date; graceAllowed: boolean }>();
   touches = 0;
 
   async transaction<T>(work: (tx: IdentityTransaction) => Promise<T>): Promise<T> {
@@ -82,13 +82,13 @@ export class InMemoryIdentityRepository implements IdentityRepository {
         }
         const old = this.history.get(hash);
         const session = old ? this.sessions.get(old.sessionId) : undefined;
-        return old && session ? { session: copySession(session), matched: 'HISTORY', rotatedAt: old.rotatedAt } : null;
+        return old && session ? { session: copySession(session), matched: 'HISTORY', rotatedAt: old.rotatedAt, graceAllowed: old.graceAllowed } : null;
       },
       lockSession: async (id: string) => { const session = this.sessions.get(id); return session ? copySession(session) : null; },
-      rotateRefreshToken: async (id: string, newHash: string, now: Date, idleExpiresAt: Date) => {
+      rotateRefreshToken: async (id: string, newHash: string, now: Date, idleExpiresAt: Date, graceAllowed: boolean) => {
         const session = this.sessions.get(id);
         if (!session) throw new Error('missing session');
-        this.history.set(session.refresh_token_hash, { sessionId: id, rotatedAt: now });
+        this.history.set(session.refresh_token_hash, { sessionId: id, rotatedAt: now, graceAllowed });
         this.sessions.set(id, { ...session, refresh_token_hash: newHash, last_used_at: now, idle_expires_at: idleExpiresAt });
       },
       revokeSession: async (id: string, reason: RevokeReason, now: Date) => {

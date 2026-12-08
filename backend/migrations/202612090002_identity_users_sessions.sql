@@ -93,7 +93,10 @@ FOR EACH STATEMENT EXECUTE FUNCTION identity_reject_mutation();
 CREATE TABLE user_session_refresh_history (
   token_hash text PRIMARY KEY CHECK (token_hash ~ '^[0-9a-f]{64}$'),
   session_id uuid NOT NULL REFERENCES user_session(id) ON DELETE RESTRICT,
-  rotated_at timestamptz NOT NULL
+  rotated_at timestamptz NOT NULL,
+  -- false for rotations caused by a security action (password change): the
+  -- replaced token then gets no grace and any later use is reuse.
+  grace_allowed boolean NOT NULL DEFAULT true
 );
 CREATE INDEX user_session_refresh_history_session_idx ON user_session_refresh_history (session_id);
 CREATE TRIGGER user_session_refresh_history_immutable BEFORE UPDATE OR DELETE ON user_session_refresh_history
@@ -107,7 +110,7 @@ CREATE TABLE identity_audit (
   occurred_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   event_type text NOT NULL CHECK (event_type IN (
     'LOGIN_SUCCEEDED', 'LOGIN_FAILED', 'ACCOUNT_LOCKED', 'LOGOUT', 'REFRESH_REUSE_DETECTED',
-    'PASSWORD_CHANGED', 'PASSWORD_RESET', 'USER_CREATED', 'USER_UPDATED', 'SESSIONS_REVOKED')),
+    'PASSWORD_CHANGED', 'PASSWORD_RESET', 'USER_CREATED', 'USER_UPDATED', 'SESSIONS_REVOKED', 'REFRESH_GRACE_USED')),
   -- The acting user with their role and branch at that moment; all null when
   -- there is no actor (CLI, failed login, refresh reuse).
   actor_user_id uuid REFERENCES app_user(id) ON DELETE RESTRICT,

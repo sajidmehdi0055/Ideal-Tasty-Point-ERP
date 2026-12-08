@@ -125,11 +125,11 @@ class PgIdentityTransaction implements IdentityTransaction {
     if (!row) return null;
     const { refresh_token_hash: current, ...session } = row;
     if (current === hash) return { session, matched: 'CURRENT' };
-    const history = await this.client.query<{ rotated_at: Date }>(
-      'SELECT rotated_at FROM user_session_refresh_history WHERE token_hash = $1 AND session_id = $2', [hash, id],
+    const history = await this.client.query<{ rotated_at: Date; grace_allowed: boolean }>(
+      'SELECT rotated_at, grace_allowed FROM user_session_refresh_history WHERE token_hash = $1 AND session_id = $2', [hash, id],
     );
-    const rotatedAt = history.rows[0]?.rotated_at;
-    return rotatedAt ? { session, matched: 'HISTORY', rotatedAt } : null;
+    const old = history.rows[0];
+    return old ? { session, matched: 'HISTORY', rotatedAt: old.rotated_at, graceAllowed: old.grace_allowed } : null;
   }
 
   async lockSession(id: string): Promise<SessionRecord | null> {
@@ -137,11 +137,11 @@ class PgIdentityTransaction implements IdentityTransaction {
     return result.rows[0] ?? null;
   }
 
-  async rotateRefreshToken(id: string, newHash: string, now: Date, idleExpiresAt: Date): Promise<void> {
+  async rotateRefreshToken(id: string, newHash: string, now: Date, idleExpiresAt: Date, graceAllowed: boolean): Promise<void> {
     const history = await this.client.query(
-      `INSERT INTO user_session_refresh_history (token_hash, session_id, rotated_at)
-       SELECT refresh_token_hash, id, $2 FROM user_session WHERE id = $1`,
-      [id, now],
+      `INSERT INTO user_session_refresh_history (token_hash, session_id, rotated_at, grace_allowed)
+       SELECT refresh_token_hash, id, $2, $3 FROM user_session WHERE id = $1`,
+      [id, now, graceAllowed],
     );
     if (history.rowCount !== 1) throw new Error('Session to rotate does not exist');
     await this.client.query(
