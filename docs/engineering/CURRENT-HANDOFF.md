@@ -10,7 +10,7 @@ Authority: owner decisions in the Claude chat, 2026-12-09: remove the AI Assista
 | 977d9c1 | docs: Claude-only governance and plan corrections (GOV-CLAUDE-ONLY-001, record below) |
 | 872fa69 | merge of `feat/ui-refresh-001` (75437fe, incl. its two unpushed commits). Only conflict: this file. Frontend tree identical to 75437fe, backend identical to main |
 | 73a8f52 | AI layer removed from backend, frontend and database — [ADR-0013](../decisions/ADR-0013-remove-ai-layer.md) |
-| (this commit) | review fixes: table lock in the migration, `/api/ai/*` 404 test, docs, this record |
+| 95f893f | review fixes: table lock in the migration, `/api/ai/*` 404 test, docs, this record |
 
 DB change: migration `202612090001_remove_ai_audit_log` drops `ai_audit_log` and `ai_reject_audit_mutation()`. It locks the table and refuses to run if the table holds rows. NOT run on the owner's `erp_local`; it runs with the next `npm run migrate` there, followed by `scripts/runtime-grants.sql`.
 
@@ -30,7 +30,7 @@ QA/Testing subagent with no implementation involvement, own clone, own runs, on 
 - MINOR-1 (fixed): a row inserted by a still-running old API could slip in between the emptiness check and the DROP — `LOCK TABLE … ACCESS EXCLUSIVE` added.
 - MINOR-2 (fixed): this record was missing.
 - NOTEs (all addressed): UI-REFRESH-001 note marks the AI panel as removed; unused `shell-root` test id removed; ADR-0013 states that `migrate:check` does not evaluate the guard and how guardrail 7 is respected; `/api/ai/*` 404 test added.
-Focused re-review of the fixes: see the line added below when done.
+Focused re-review of the fix commit 95f893f (same QA subagent, own clone, all checks re-run): **PASS**. The diff holds only the claimed items, no test was weakened, the lock closes the race (the migration now fails "not empty" and keeps the row), and every number in this record matched its runs. One remaining NOTE, accepted: no automated test covers the lock itself (removing the `LOCK TABLE` line still passes the three migration tests).
 
 ## Open
 
