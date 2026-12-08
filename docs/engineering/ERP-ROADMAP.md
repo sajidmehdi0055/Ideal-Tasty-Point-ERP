@@ -54,8 +54,8 @@ Approved baseline: ADR-0004 (JWT with refresh tokens, RBAC) and ADR-0005 (indivi
 
 | Slice | Content | Owner input |
 |---|---|---|
-| 1A Users and login | User table, strong password hashing, login / logout, access and refresh tokens, session list and revoke, failed-login lockout, password reset, a real AuthContext provider replacing the injected one, login screen, user menu, dev identity switch kept dev-only | Q-010 to Q-014. Can start before the answers: password length, lockout and session times are built as settings that the answers fill in. The password-reset method waits for Q-012; two-step login waits for Q-014 |
-| 1B Roles and permissions | Roles, permission checks for every existing Inventory action, per-user overrides (ADR-0005), user management screen for Owners (create, assign role, deactivate) | Q-015, Q-016 |
+| 1A Users and login (ADR-0014) | User table, strong password hashing, login / logout, access and refresh tokens, session revoke, failed-login lockout, Owner password reset, user management for Owners, a real AuthContext provider, login and change-password screens, user menu; dev identity switch removed | Q-010, Q-012 answered (ADR-0014); lockout (Q-011) and session times (Q-013) are settings with defaults; two-step login waits for Q-014 |
+| 1B Roles and permissions | Owner-editable permission matrix (which role may do which action) and per-user overrides (ADR-0005), applied to every existing Inventory action; screen for Owners | Answered: the Owners assign permissions themselves (ADR-0014) |
 | 1C Real users in records | Audit and movement records show the real user; closes Stock Ledger gap G-2 (no user on movements) where the data exists | — |
 
 Done when: every staff member logs in with an individual account; every API call uses the real identity; roles are enforced in the backend; QA and Review pass.
@@ -66,12 +66,12 @@ The backend for all of these is already on main (S-02 to S-07). Screens use the 
 
 | Slice | Screen | Backend | Owner input |
 |---|---|---|---|
-| 2A | Catalog Settings: Brands and Pack variants tabs | S-02 | Q-004. Only the tab labels and the UOM tab are in an approved Figma frame; the content of these two tabs has no approved design yet |
-| 2B | Suppliers | S-03 | Q-004 (Figma) |
-| 2C | Purchases and Rate comparison | S-03 | Q-004 |
-| 2D | Purchase Orders (create, edit before first receipt, cancel, close) | S-06 | Q-004 |
-| 2E | Goods Receiving (direct and against a PO); sends an `Idempotency-Key` so a retry cannot create a duplicate receipt | S-05, S-06 | Q-004 |
-| 2F | Stock Transfers (send, receive with variance, cancel) | S-07 | Q-004 |
+| 2A | Catalog Settings: Brands and Pack variants tabs | S-02 | Owner approval from screenshots (Q-004 answered) |
+| 2B | Suppliers | S-03 | Owner approval from screenshots (Q-004 answered: no Figma) |
+| 2C | Purchases and Rate comparison | S-03 | Owner approval from screenshots |
+| 2D | Purchase Orders (create, edit before first receipt, cancel, close) | S-06 | Owner approval from screenshots |
+| 2E | Goods Receiving (direct and against a PO); sends an `Idempotency-Key` so a retry cannot create a duplicate receipt | S-05, S-06 | Owner approval from screenshots |
+| 2F | Stock Transfers (send, receive with variance, cancel) | S-07 | Owner approval from screenshots |
 
 Done when: a Store Keeper can do every existing Inventory action from the screens; the owner approved each screen from screenshots or the live screen.
 

@@ -21,28 +21,11 @@ A recommendation is the Master's proposal, not an approved rule.
 ### Q-003 — Claude Code permission rules branch
 - Status: not asked yet. The Master first reviews `chore/claude-code-permission-guardrails` against the new merge authority and then asks.
 
-### Q-004 — Figma for new screens
-- Blocks: Phase 2B to 2F.
-- Question: must every new screen first be designed and approved in Figma, or may screens be built directly from the existing design system and approved from screenshots or the live screen?
-- Recommendation: Figma optional. Build from the design system; the owner approves from screenshots. Use Figma only for a new kind of screen (for example the POS order screen).
-
-### Q-010 — Password rules
-- Blocks: Phase 1A.
-- Question: minimum password length and any other rules?
-- Options: (a) at least 8 characters, nothing else; (b) at least 10 with letters and numbers; (c) other.
-- Recommendation: (a), plus a block on very common passwords.
-
 ### Q-011 — Failed logins
 - Blocks: Phase 1A.
 - Question: after how many wrong passwords is an account locked, and how is it unlocked?
 - Options: (a) 5 tries, locked 15 minutes, then automatic; (b) 5 tries, locked until an Owner unlocks; (c) other.
 - Recommendation: (a) for staff; Owners can also unlock at once.
-
-### Q-012 — Forgotten password
-- Blocks: Phase 1A.
-- Question: how does a user who forgot the password get back in?
-- Options: (a) an Owner (or Manager) sets a temporary password, which must be changed at next login; (b) code by email; (c) code by SMS.
-- Recommendation: (a). It needs no email or SMS service.
 
 ### Q-013 — Staying logged in
 - Blocks: Phase 1A.
@@ -53,28 +36,6 @@ A recommendation is the Master's proposal, not an approved rule.
 - Blocks: nothing if postponed.
 - Question: add two-step login (an authenticator app code) for the three Owners now, or later?
 - Recommendation: later, after the Store pilot.
-
-### Q-015 — Roles in the first release
-- Blocks: Phase 1B.
-- Question: which roles are needed for the Store go-live?
-- Recommendation: Owner (three people, equal), Manager, Store Keeper. Kitchen, cashier, rider and other roles come with their modules.
-
-### Q-016 — Who may do what in Inventory
-- Blocks: Phase 1B (open decision B-09).
-- Already decided: Owners and Managers create and edit items, and only an Owner may deactivate / archive an item (ADR-0001; archive is not built yet, Phase 4D). In the current code only an Owner may deactivate a supplier or a stock location; every other Inventory action, viewing included, is open to Owner and Manager only, so a Store Keeper can do nothing yet.
-- Mismatch to settle at the same time: ADR-0008 D-01 says changing the active status of a unit (UOM) or a brand is Owner-only, but the code lets a Manager do it (pack variants too). Which is right?
-- Question: what may a Store Keeper do?
-- Proposal to confirm or change (based on current practice INV-01: the Store Keeper receives goods and manages stock in and out):
-
-| Action | Owner | Manager | Store Keeper (proposal) |
-|---|---|---|---|
-| View items, stock, movements, suppliers, rates | yes | yes | yes |
-| Receive goods (direct or against a PO) | yes | yes | yes |
-| Send and receive stock transfers | yes | yes | yes |
-| Cancel a transfer before receipt | yes | yes | no |
-| Create / edit purchase orders | yes | yes | no |
-| Stock adjustment, opening stock | yes | yes | no |
-| Create / edit items, units, brands, pack variants, suppliers, locations | yes | yes | no |
 
 ### Q-020 — Where the ERP runs
 - Blocks: Phase 3D.
@@ -111,6 +72,11 @@ A recommendation is the Master's proposal, not an approved rule.
 
 | ID | Decision | Date | Record |
 |---|---|---|---|
+| Q-004 | Figma optional: build screens from the design system; owner approves from screenshots or the live screen | 2026-12-09 | [ADR-0014](../decisions/ADR-0014-identity-login-sessions.md) |
+| Q-010 | Minimum password length 8 (owner's example); a setting | 2026-12-09 | ADR-0014 |
+| Q-012 | Owner sets a temporary password, changed at next login; the Owner types it (not stored in code) | 2026-12-09 | ADR-0014 |
+| Q-015 | Roles: Owner, Manager, Store Keeper | 2026-12-09 | ADR-0014 |
+| Q-016 | The Owners assign permissions themselves → Phase 1B builds an Owner-editable permission matrix. The ADR-0008 vs code mismatch on UOM / Brand deactivation is settled by that matrix | 2026-12-09 | ADR-0014 |
 | — | Development uses Claude only | 2026-12-08 | [2026-12-08-claude-only-development.md](../decisions/2026-12-08-claude-only-development.md) |
 | — | AI Assistant removed from the ERP; `ai_audit_log` dropped | 2026-12-09 | [ADR-0013](../decisions/ADR-0013-remove-ai-layer.md) |
 | — | Store (Inventory) first; Master merges after QA and review pass; team and roadmap files committed | 2026-12-09 | [2026-12-09-team-roadmap-merge-authority.md](../decisions/2026-12-09-team-roadmap-merge-authority.md) |
