@@ -333,6 +333,24 @@ describe('Identity 1A: users, login, sessions (real PostgreSQL)', () => {
     expect((await app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(changed.json().access_token) })).statusCode).toBe(401);
   });
 
+  it('a token rotated within the grace before a password change gets no grace afterwards', async () => {
+    await createUser('prechange.manager', 'MANAGER');
+    const first = await login('prechange.manager', TEMP_PASSWORD);
+    const c1 = await refreshWith(first.refresh);
+    expect(c1.response.statusCode).toBe(200);
+    const changed = await app.inject({ method: 'POST', url: '/api/auth/change-password', headers: bearer(first.token), payload: { current_password: TEMP_PASSWORD, new_password: NEW_PASSWORD } });
+    expect(changed.statusCode).toBe(200);
+    const sessionId = (await admin.query('SELECT s.id FROM user_session s JOIN app_user u ON u.id = s.user_id WHERE u.username = $1', ['prechange.manager'])).rows[0].id;
+    const reuse = await refreshWith(first.refresh);
+    expect(reuse.response.statusCode).toBe(401);
+    expect(reuse.response.json().error).toBe('SESSION_EXPIRED');
+    expect((await admin.query('SELECT revoked_reason FROM user_session WHERE id = $1', [sessionId])).rows[0].revoked_reason).toBe('REFRESH_REUSE');
+    const audit = (await admin.query(`SELECT details FROM identity_audit WHERE event_type = 'REFRESH_REUSE_DETECTED' AND details->>'session_id' = $1`, [sessionId])).rows;
+    expect(audit).toHaveLength(1);
+    expect(audit[0].details).toMatchObject({ grace_allowed: false, session_revoked: true });
+    expect((await app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(changed.json().access_token) })).statusCode).toBe(401);
+  });
+
   it('change-password with a wrong current password counts toward the same lockout and revokes sessions on lock', async () => {
     const keeper = await activeUser('cp.keeper', 'STORE_KEEPER');
     const other = await login('cp.keeper', NEW_PASSWORD);
