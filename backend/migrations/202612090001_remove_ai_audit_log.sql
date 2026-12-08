@@ -9,6 +9,9 @@
 -- connection, drop the table by hand, then run the migration again.
 DO $$ BEGIN
   IF to_regclass('ai_audit_log') IS NOT NULL THEN
+    -- Block writers first, so a row inserted by a still-running old API cannot
+    -- slip in between the emptiness check and the DROP.
+    LOCK TABLE ai_audit_log IN ACCESS EXCLUSIVE MODE;
     IF EXISTS (SELECT 1 FROM ai_audit_log) THEN
       RAISE EXCEPTION 'ai_audit_log is not empty: export its rows before removing the AI layer (ADR-0013)';
     END IF;

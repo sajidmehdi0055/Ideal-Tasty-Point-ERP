@@ -26,7 +26,8 @@ The old migration `202609270004_ai_s01_audit_log` stays in `backend/migrations/`
 
 - Operation: `DROP TABLE ai_audit_log; DROP FUNCTION ai_reject_audit_mutation();`
 - Data affected: AI audit rows only (who asked the AI, which tool ran). The table never stored message text or answers (ADR-0012 D-07). The AI layer was OFF by default, so the table is expected to be empty.
-- Guard: the migration stops with `ai_audit_log is not empty` if the table holds any row, and changes nothing. This keeps guardrail 7 of AGENTS.md (audit records are not destroyed silently).
+- Guard: the migration locks the table, then stops with `ai_audit_log is not empty` if it holds any row, and changes nothing. `npm run migrate:check` is a dry run and does not evaluate this guard: it exits 0 even when the table is not empty.
+- Guardrail 7 of AGENTS.md says audit records are never hard-deleted. Owner decision 3 above is the explicit exception for this one table; the guard and the export step below make sure no row is destroyed without a kept copy.
 - If the table is not empty: with an owner/admin connection, export the rows (for example `\copy (SELECT * FROM ai_audit_log) TO 'ai_audit_log_export.csv' CSV HEADER`), keep the file, run `DROP TABLE ai_audit_log;` by hand, then run `npm run migrate` again.
 - Recovery: there is no rollback (the down migration refuses). A future AI feature needs a new decision record and a new migration.
 - After migrating, re-run `scripts/runtime-grants.sql` for the runtime role.

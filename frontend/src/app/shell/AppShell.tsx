@@ -190,7 +190,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const contentInert = drawerIsOpen || peekIsModal;
 
   return (
-    <div className="flex min-h-screen bg-canvas-muted" data-testid="shell-root">
+    <div className="flex min-h-screen bg-canvas-muted">
       {isWide && pinned ? (
         <aside className="sticky top-0 h-screen shrink-0">
           <SidebarPanel

@@ -37,7 +37,7 @@ Authority: owner approved the design on 2026-10-07 (Figma file `N9KkqXIQuvCUj9NV
 | Stock Locations | PageIntro, tiles (Locations + inactive, Stores, Kitchens, Freezers), DataTable `stock-locations` (Location + Actions required), type badges, status badges, xs actions, New/Rename `medium`, Deactivate/Cannot `small`, toasts. |
 | Item Master | PageIntro, tiles (Total, Active, Inactive, Primary types — only from an untruncated, unsearched load), DataTable `items` (Item + Actions required), approved truncation banner, `unitLabel` for base unit, NoAccessState on 403, save toast from the form page. |
 | Catalog Settings | PageIntro, tabs with Brands / Pack Variants marked "Pending", UOM DataTable `uom` (Unit + Actions required, stored names unchanged), UOM dialog `small` with `dirty` guard, toasts. |
-| AI Assistant panel | Left edge drag 440–760 px, double-click resets to 440, width in `itp-erp:ai-panel-width`, keyboard (arrows ±16, Home/End); desktop side panel only; restyle only. |
+| AI Assistant panel | Left edge drag 440–760 px, double-click resets to 440, width in `itp-erp:ai-panel-width`, keyboard (arrows ±16, Home/End); desktop side panel only; restyle only. **Removed 2026-12-09 with the AI layer (ADR-0013).** |
 
 Balances tiles: **Items in stock** = distinct items with a balance above zero in the loaded balances (location filter applies); **Locations** = active locations with a type breakdown; **Zero balances** = zero rows (neutral); **Transfers in transit** = length of `GET /api/inventory/transfers?status=SENT` (the only new call; on failure "—" + "Could not load transfers").
 
