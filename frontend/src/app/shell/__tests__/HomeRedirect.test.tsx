@@ -13,8 +13,10 @@ describe('firstAllowedPath (Identity 1B home screen)', () => {
   });
 
   it('skips pending placeholder screens and returns null when nothing is viewable', () => {
-    expect(firstAllowedPath(['supplier.view', 'purchase.view', 'location.view'])).toBe('/stock/locations');
-    expect(firstAllowedPath(['supplier.view', 'purchase.view'])).toBeNull();
+    expect(firstAllowedPath(['purchase.view', 'location.view'])).toBe('/stock/locations');
+    expect(firstAllowedPath(['purchase.view'])).toBeNull();
+    // Suppliers is a live screen since 2B, between Catalog Settings and the Stock screens.
+    expect(firstAllowedPath(['supplier.view', 'location.view'])).toBe('/suppliers');
     expect(firstAllowedPath([])).toBeNull();
     expect(firstAllowedPath(['item.create', 'stock.adjust'])).toBeNull();
   });

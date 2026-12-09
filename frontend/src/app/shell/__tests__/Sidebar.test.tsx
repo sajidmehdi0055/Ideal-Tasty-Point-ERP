@@ -51,14 +51,13 @@ describe('SidebarPanel', () => {
     expect(screen.queryByRole('link', { name: 'Users' })).not.toBeInTheDocument();
   });
 
-  it('lists Item Master, Catalog Settings and the Stock screens as live, and the rest as pending', () => {
+  it('lists Item Master, Catalog Settings, Suppliers and the Stock screens as live, and Purchases & Rates as pending', () => {
     renderPanel('pinned');
-    for (const label of [/item master/i, /catalog settings/i, /stock locations/i, /stock ledger/i]) {
+    for (const label of [/item master/i, /catalog settings/i, /suppliers/i, /stock locations/i, /stock ledger/i]) {
       expect(screen.getByRole('link', { name: label })).not.toHaveTextContent('Pending');
     }
-    for (const label of [/suppliers/i, /purchases & rates/i]) {
-      expect(screen.getByRole('link', { name: label })).toHaveTextContent('Pending');
-    }
+    // Suppliers is live since 2B; Purchases & Rates is still pending.
+    expect(screen.getByRole('link', { name: /purchases & rates/i })).toHaveTextContent('Pending');
   });
 
   it('groups nav items under Inventory, Purchasing and Stock', () => {
@@ -99,7 +98,8 @@ describe('SidebarRail', () => {
     );
     expect(screen.getByRole('link', { name: 'Catalog Settings' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Stock Ledger' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Suppliers (pending)' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Suppliers' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Purchases & Rates (pending)' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Pin sidebar' })).toBeInTheDocument();
   });
 });
@@ -170,11 +170,15 @@ describe('Sidebar visibility by permission (Identity 1B)', () => {
     expect(linkNames()).toEqual(['Catalog Settings']);
   });
 
-  it('maps Stock Locations to location.view and keeps Purchasing entries pending but only with their view permission', () => {
-    renderWith(['location.view', 'supplier.view']);
-    expect(linkNames()).toEqual(['SuppliersPending', 'Stock Locations']);
-    expect(screen.getByRole('link', { name: /suppliers/i })).toHaveTextContent('Pending');
+  it('maps Stock Locations to location.view and Suppliers to supplier.view; Purchases & Rates stays pending behind purchase.view', () => {
+    const first = renderWith(['location.view', 'supplier.view']);
+    expect(linkNames()).toEqual(['Suppliers', 'Stock Locations']);
+    expect(screen.getByRole('link', { name: /suppliers/i })).not.toHaveTextContent('Pending');
     expect(screen.queryByRole('link', { name: /purchases & rates/i })).not.toBeInTheDocument();
+    first.unmount();
+
+    renderWith(['purchase.view']);
+    expect(linkNames()).toEqual(['Purchases & RatesPending']);
   });
 
   it('shows Administration → Users and Roles & permissions only with users.manage', () => {

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -6,8 +6,14 @@ import type { CurrentUser, Role } from '../../../lib/auth-types';
 import { TestAuthProvider, fakeUser, userWith } from '../../../test/auth';
 import { CatalogSettingsPage } from '../CatalogSettingsPage';
 import * as uomApi from '../uom/api';
+import * as brandsApi from '../brands/api';
+import * as packVariantsApi from '../pack-variants/api';
+import * as itemsApi from '../../items/api';
 
 vi.mock('../uom/api');
+vi.mock('../brands/api');
+vi.mock('../pack-variants/api');
+vi.mock('../../items/api');
 
 function renderPage(role: Role | CurrentUser = 'OWNER') {
   return render(
@@ -20,6 +26,12 @@ function renderPage(role: Role | CurrentUser = 'OWNER') {
 }
 
 describe('CatalogSettingsPage', () => {
+  beforeEach(() => {
+    vi.mocked(brandsApi.listBrands).mockResolvedValue([]);
+    vi.mocked(packVariantsApi.listPackVariants).mockResolvedValue([]);
+    vi.mocked(itemsApi.listItems).mockResolvedValue({ items: [], truncated: false });
+  });
+
   afterEach(() => {
     window.sessionStorage.clear();
     window.localStorage.clear();
@@ -45,29 +57,29 @@ describe('CatalogSettingsPage', () => {
     expect(await screen.findByText('No UOMs yet')).toBeInTheDocument();
   });
 
-  it('switches to the Brands tab and shows its pending placeholder', async () => {
+  it('switches to the Brands tab and shows the live brand list (2A)', async () => {
     vi.mocked(uomApi.listUoms).mockResolvedValue([]);
     renderPage();
 
     await userEvent.click(screen.getByRole('tab', { name: /brands/i }));
-    expect(screen.getByText(/pending frontend integration|isn't wired up yet/i)).toBeInTheDocument();
+    expect(await screen.findByText('No brands yet')).toBeInTheDocument();
+    expect(brandsApi.listBrands).toHaveBeenCalledTimes(1);
   });
 
-  it('marks Brands and Pack variants as Pending (Units of measure is not), and they offer no list or actions', async () => {
+  it('no tab is Pending any more; switching tabs keeps focus on the chosen tab and loads its live list (2A)', async () => {
     vi.mocked(uomApi.listUoms).mockResolvedValue([]);
     renderPage();
 
-    expect(within(screen.getByRole('tab', { name: /brands/i })).getByText('Pending')).toBeInTheDocument();
-    expect(within(screen.getByRole('tab', { name: /pack variants/i })).getByText('Pending')).toBeInTheDocument();
-    expect(within(screen.getByRole('tab', { name: /units of measure/i })).queryByText('Pending')).not.toBeInTheDocument();
+    for (const name of [/units of measure/i, /brands/i, /pack variants/i]) {
+      expect(within(screen.getByRole('tab', { name })).queryByText('Pending')).not.toBeInTheDocument();
+    }
     await screen.findByText('No UOMs yet');
 
     await userEvent.click(screen.getByRole('tab', { name: /pack variants/i }));
     expect(screen.getByRole('tab', { name: /pack variants/i })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: /pack variants/i })).toHaveFocus();
-    expect(screen.getByText(/pack variant's backend .* isn't wired up yet/i)).toBeInTheDocument();
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /new/i })).not.toBeInTheDocument();
+    expect(await screen.findByText('No pack variants yet')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'New pack variant' }).length).toBeGreaterThan(0);
 
     await userEvent.click(screen.getByRole('tab', { name: /units of measure/i }));
     expect(await screen.findByText('No UOMs yet')).toBeInTheDocument();
@@ -76,11 +88,7 @@ describe('CatalogSettingsPage', () => {
   it('uses the Figma tab labels: "Units of measure", "Brands", "Pack variants" (132:14179)', async () => {
     vi.mocked(uomApi.listUoms).mockResolvedValue([]);
     renderPage();
-    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([
-      'Units of measure',
-      'BrandsPending',
-      'Pack variantsPending',
-    ]);
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Units of measure', 'Brands', 'Pack variants']);
     await screen.findByText('No UOMs yet');
   });
 
@@ -111,7 +119,7 @@ describe('CatalogSettingsPage', () => {
 
   it('brand.view only: opens on the Brands tab, without the Units of measure tab and without loading units', () => {
     renderPage(userWith(['brand.view']));
-    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['BrandsPending']);
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Brands']);
     expect(screen.getByRole('tab', { name: /brands/i })).toHaveAttribute('aria-selected', 'true');
     expect(uomApi.listUoms).not.toHaveBeenCalled();
   });

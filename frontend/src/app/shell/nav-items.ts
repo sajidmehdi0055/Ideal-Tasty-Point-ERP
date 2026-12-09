@@ -46,7 +46,7 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     label: 'Purchasing',
     items: [
-      { to: '/suppliers', label: 'Suppliers', pending: true, icon: TruckIcon, permissions: ['supplier.view'] },
+      { to: '/suppliers', label: 'Suppliers', pending: false, icon: TruckIcon, permissions: ['supplier.view'] },
       {
         to: '/purchases',
         label: 'Purchases & Rates',

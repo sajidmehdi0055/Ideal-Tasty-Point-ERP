@@ -109,7 +109,8 @@ describe('AppShell — desktop with mouse (≥ 768px, hover)', () => {
     renderShell();
     const rail = screen.getByRole('navigation', { name: 'Primary' });
     expect(within(rail).getByRole('link', { name: 'Item Master' })).toBeInTheDocument();
-    expect(within(rail).getByRole('link', { name: 'Suppliers (pending)' })).toBeInTheDocument();
+    expect(within(rail).getByRole('link', { name: 'Suppliers' })).toBeInTheDocument();
+    expect(within(rail).getByRole('link', { name: 'Purchases & Rates (pending)' })).toBeInTheDocument();
     expect(screen.queryByTestId('sidebar-peek')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Open navigation' })).not.toBeInTheDocument();
   });
