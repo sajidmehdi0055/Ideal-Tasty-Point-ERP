@@ -85,6 +85,29 @@ describe('S-03 Supplier Master & Purchase Record (real PostgreSQL)', () => {
       } finally { await app.close(); }
     });
 
+    it('clears a contact with null or a blank string, keeps it when omitted, and stores blank on create as NULL', async () => {
+      const app = buildTestApp(owner);
+      try {
+        const created = await app.inject({ method: 'POST', url: '/api/inventory/suppliers', payload: { name: `Contact Co ${randomUUID()}`, contact: '0300-1', type: 'CASH' } });
+        const supplierId = created.json().id as string;
+        const stored = async () => (await admin.query('SELECT contact FROM supplier_master WHERE id = $1', [supplierId])).rows[0].contact;
+        expect((await app.inject({ method: 'PATCH', url: `/api/inventory/suppliers/${supplierId}`, payload: { type: 'CREDIT' } })).statusCode).toBe(200);
+        expect(await stored()).toBe('0300-1');
+        const cleared = await app.inject({ method: 'PATCH', url: `/api/inventory/suppliers/${supplierId}`, payload: { contact: null } });
+        expect(cleared.statusCode).toBe(200);
+        expect(cleared.json().contact).toBeNull();
+        expect(await stored()).toBeNull();
+        await app.inject({ method: 'PATCH', url: `/api/inventory/suppliers/${supplierId}`, payload: { contact: '0311-2' } });
+        expect((await app.inject({ method: 'PATCH', url: `/api/inventory/suppliers/${supplierId}`, payload: { contact: '   ' } })).json().contact).toBeNull();
+        expect(await stored()).toBeNull();
+        const audit = await admin.query('SELECT before_data, after_data FROM supplier_audit WHERE supplier_id = $1 ORDER BY occurred_at', [supplierId]);
+        expect(audit.rows.at(-1)).toMatchObject({ before_data: { contact: '0311-2' }, after_data: { contact: null } });
+        const blank = await app.inject({ method: 'POST', url: '/api/inventory/suppliers', payload: { name: `Blank Co ${randomUUID()}`, contact: '', type: 'CASH' } });
+        expect(blank.statusCode).toBe(201);
+        expect(blank.json().contact).toBeNull();
+      } finally { await app.close(); }
+    });
+
     it('rejects duplicate names case-insensitively/trimmed under concurrency, exactly one winner', async () => {
       const variants = ['Al Barkat Traders', 'al barkat traders', ' AL BARKAT TRADERS ', 'Al BaRkAt TrAdErS'];
       const results = await Promise.allSettled(variants.map(name => supplierRepository.create({ name, type: 'CASH' }, owner)));

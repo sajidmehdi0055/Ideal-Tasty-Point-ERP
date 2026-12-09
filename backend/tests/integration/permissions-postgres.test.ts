@@ -122,8 +122,15 @@ describe('Identity 1B: permission matrix (real PostgreSQL)', () => {
     expect(incomplete.json()).toMatchObject({ error: 'PERMISSION_REQUIRES', missing: [{ code: 'receipt.create', requires: ['receipt.view', 'po.view'] }] });
     expect((await admin.query(`SELECT count(*)::int AS n FROM role_permission WHERE role = 'STORE_KEEPER'`)).rows[0].n).toBe(0);
 
-    const receiving = ['receipt.create', 'receipt.view', 'po.view', 'supplier.view', 'item.view', 'location.view'];
-    const receivingInOrder = ['item.view', 'supplier.view', 'po.view', 'receipt.view', 'receipt.create', 'location.view'];
+    // Without pack_variant.view (and what it needs) the receiving list is still incomplete.
+    const withoutPacks = ['receipt.create', 'receipt.view', 'po.view', 'supplier.view', 'item.view', 'location.view'];
+    const noPacks = await app.inject({ method: 'PUT', url: '/api/permissions/roles/STORE_KEEPER', headers: await ownerAuth(), payload: { permissions: withoutPacks } });
+    expect(noPacks.statusCode).toBe(400);
+    expect(noPacks.json().missing).toEqual([
+      { code: 'po.view', requires: ['pack_variant.view'] }, { code: 'receipt.view', requires: ['pack_variant.view'] },
+    ]);
+    const receiving = [...withoutPacks, 'pack_variant.view', 'brand.view', 'uom.view'];
+    const receivingInOrder = ['item.view', 'uom.view', 'brand.view', 'pack_variant.view', 'supplier.view', 'po.view', 'receipt.view', 'receipt.create', 'location.view'];
     const edit = await app.inject({ method: 'PUT', url: '/api/permissions/roles/STORE_KEEPER', headers: await ownerAuth(), payload: { permissions: receiving } });
     expect(edit.statusCode).toBe(200);
     expect(edit.json().roles.STORE_KEEPER).toEqual(receivingInOrder);

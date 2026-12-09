@@ -75,6 +75,9 @@ describe('permission catalog (ADR-0015)', () => {
     expect(requiredBy('receipt.create')).toEqual(['receipt.view', 'po.view']);
     expect(requiredBy('pack_variant.view')).toEqual(['item.view', 'brand.view', 'uom.view']);
     expect(requiredBy('stock.view')).toEqual(['location.view', 'item.view']);
+    expect(requiredBy('purchase.view')).toEqual(['supplier.view', 'item.view', 'pack_variant.view']);
+    expect(requiredBy('po.view')).toEqual(['supplier.view', 'item.view', 'pack_variant.view']);
+    expect(requiredBy('receipt.view')).toEqual(['supplier.view', 'item.view', 'location.view', 'pack_variant.view']);
     expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(21);
     expect(missingRequirements(GRANTABLE_CODES)).toEqual([]);
     expect(closeUnderRequirements(GRANTABLE_CODES)).toEqual([...GRANTABLE_CODES]);
@@ -94,11 +97,14 @@ describe('permission catalog (ADR-0015)', () => {
   it('closure: GRANT receipt.create alone gives nothing; with its requirements it is effective', () => {
     expect(effectivePermissions('STORE_KEEPER', [], [{ code: 'receipt.create', effect: 'GRANT' }])).toEqual([]);
     expect(effectivePermissions('STORE_KEEPER', [], [{ code: 'receipt.create', effect: 'GRANT' }, { code: 'receipt.view', effect: 'GRANT' }])).toEqual([]);
-    const grants = ['receipt.create', 'receipt.view', 'po.view', 'supplier.view', 'item.view', 'location.view'];
+    const withoutPacks = ['receipt.create', 'receipt.view', 'po.view', 'supplier.view', 'item.view', 'location.view'];
+    expect(effectivePermissions('STORE_KEEPER', [], withoutPacks.map(code => ({ code, effect: 'GRANT' as const }))))
+      .toEqual(['item.view', 'supplier.view', 'location.view']);
+    const grants = [...withoutPacks, 'pack_variant.view', 'brand.view', 'uom.view'];
     expect(effectivePermissions('STORE_KEEPER', [], grants.map(code => ({ code, effect: 'GRANT' as const }))))
-      .toEqual(['item.view', 'supplier.view', 'po.view', 'receipt.view', 'receipt.create', 'location.view']);
+      .toEqual(['item.view', 'uom.view', 'brand.view', 'pack_variant.view', 'supplier.view', 'po.view', 'receipt.view', 'receipt.create', 'location.view']);
     expect(missingRequirements(['receipt.create', 'receipt.view'])).toEqual([
-      { code: 'receipt.view', requires: ['supplier.view', 'item.view', 'location.view'] },
+      { code: 'receipt.view', requires: ['supplier.view', 'item.view', 'location.view', 'pack_variant.view'] },
       { code: 'receipt.create', requires: ['po.view'] },
     ]);
   });
@@ -364,7 +370,7 @@ describe('GET /api/permissions and PUT /api/permissions/roles/:role', () => {
     expect(response.statusCode).toBe(400);
     expect(response.json()).toEqual({
       error: 'PERMISSION_REQUIRES', message: expect.any(String),
-      missing: [{ code: 'receipt.view', requires: ['supplier.view', 'location.view'] }, { code: 'receipt.create', requires: ['po.view'] }],
+      missing: [{ code: 'receipt.view', requires: ['supplier.view', 'location.view', 'pack_variant.view'] }, { code: 'receipt.create', requires: ['po.view'] }],
     });
     const manager = await ctx.app.inject({ method: 'PUT', url: '/api/permissions/roles/MANAGER', headers: owner, payload: { permissions: GRANTABLE_CODES.filter(c => c !== 'item.view') } });
     expect(manager.statusCode).toBe(400);
