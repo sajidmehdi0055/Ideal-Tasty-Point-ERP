@@ -1,4 +1,38 @@
-# Current Handoff — IDENTITY-1B (Owner-editable permission matrix) — fast-forwarded to main f13f105, NOT pushed
+# Current Handoff — INV-UI-PHASE2 (Inventory screens 2A–2F) — fast-forwarded to main ccb452f, NOT pushed
+
+Date: 2026-12-09. Branch: `feat/inv-ui-phase2` (from main 1882122), built from three parallel branches (`feat/inv-ui-2a`, `-2c`, `-2e`) plus `feat/inv-ui-phase2-backend`; merge conflicts in App routes, shell tests, nav items and icons resolved by the Master. Authority: roadmap Phase 2; owner answer Q-004 (no Figma). Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; no migration).
+
+## What
+
+- Catalog Settings: Brands and Pack variants tabs. Purchasing: Suppliers, Purchases & Rate comparison, Purchase Orders (create, edit before first receipt, cancel, close). Stock: Goods Receiving (direct and against a PO, `Idempotency-Key` per form), Stock Transfers (send, receive with shortage reason, cancel). Every screen, button and sidebar entry by ADR-0015 permission.
+- Backend: `purchase.view`, `po.view`, `receipt.view` now require `pack_variant.view` (ADR-0015 update); supplier contact null / blank clears it.
+
+## Verification
+
+Backend unit 16 / 672, integration 10 / 146; frontend 47 / 617; typecheck, lint, build clean (baseline 1882122: 16 / 665, 10 / 145, 37 / 512). Frontend bundle 739 kB (code splitting later).
+
+## Independent review
+
+- QA **PASS** on ccb452f: full Store day in Chromium against a real backend (setup, purchases, rate comparison, PO edit, partial + excess receipt against PO, direct receipt, transfer with shortage, cancel; balances and movements checked by hand); Store Keeper with only receipt / transfer-receive permissions (UI hidden, 18 other API actions 403); retry safety (double click and dropped response → one receipt); error paths; 1024 px and Dark; 12 mutations caught. 2 MINOR (Transfers table column widths at 1024 px; missing full stop in the PO reason dialog), 1 NOTE (saved roles need re-saving after the requires change).
+- Security **PASS** on ccb452f: no XSS sinks, ids encoded, Idempotency-Key from `crypto.randomUUID`, no dependency change; 2 NOTE (caller headers can override client headers in `api-client.ts`; requires change can only reduce access).
+- Follow-up: fix the 2 MINOR and the header-merge NOTE in a small slice.
+
+## Contract gaps reported by the screen agents (backend follow-ups, not built)
+
+List answers carry only ids (pack variants, purchases, PO lines, receipts, transfers), so screens load items / brands / units / suppliers separately; `GET /purchases` and `GET /receipts` have no filters or paging; line errors carry the line only in the message text.
+
+## Open owner questions
+
+Q-027; new from Phase 2: protect "Generic / No Brand"; block inactive items / suppliers in new records; empty "Received" fields on transfer receive.
+
+## Next recommended action
+
+1. Small follow-up slice for the review MINORs.
+2. Owner approval to run the identity migrations on `erp_local`, then Phase 3 (data import, backup, installation).
+
+---
+
+## Previous handoff — IDENTITY-1B (Owner-editable permission matrix) — fast-forwarded to main f13f105; on the owner's computer since 2026-12-09, NOT pushed
 
 Date: 2026-12-09. Branch: `feat/identity-1b` (from main 6c2afc6). Authority: roadmap Phase 1B; owner answer to Q-016 ("the Owners assign permissions themselves") — [ADR-0015](../decisions/ADR-0015-permission-matrix.md). Merge under AGENTS.md "Standing merge authority" (no governance file changed; no new dependency; additive migration not run on any real database).
 
@@ -25,44 +59,6 @@ Upgrading `erp_local` (owner approval needed): stop API → `npm run migrate` �
 
 1. Phase 2 Inventory screens (2A–2F), several in parallel; each checks its ADR-0015 permission codes.
 2. Owner: answer Q-027 when convenient; approve running the migrations on `erp_local` to start using login and permissions.
-
----
-
-## Previous handoff — IDENTITY-1A (login, sessions, user management) — fast-forwarded to main 614b6fd; on the owner's computer since 2026-12-09, NOT pushed
-
-Date: 2026-12-09. Branch: `feat/identity-1a` (from main d715bac). Tracks: DEV + PARALLEL (backend and frontend in parallel worktrees).
-Authority: roadmap Phase 1A (ERP-ROADMAP.md) and owner answers 2026-12-09 recorded in [ADR-0014](../decisions/ADR-0014-identity-login-sessions.md). Merge under AGENTS.md "Standing merge authority" (no governance file changed; no new dependency; additive migration not run on any real database).
-
-## What
-
-- Backend `backend/src/identity/`: users, scrypt passwords, HS256 access token, rotating refresh cookie with full history, 30 s grace for parallel tabs, lockout (login and change-password), must-change-password gate, Owner-only user management, append-only security log `identity_audit`, real AuthContext provider in `server.ts`, `npm run user:create-owner`. Migration `202612090002_identity_users_sessions` (additive).
-- Frontend: Login, forced and voluntary change password, user menu, Administration → Users (Owner only), 401 → refresh → retry with Web Locks, dev identity removed. Inventory permission rule unchanged (Owner / Manager; Store Keeper gets no access until 1B).
-- Contract: [identity-1a-contract.md](identity-1a-contract.md).
-
-## Verification (cloud workspace, Node 24.23, PostgreSQL 16)
-
-| Check | Backend | Frontend |
-|---|---|---|
-| typecheck / lint / build | PASS | PASS |
-| tests | unit 15 files / 622; integration 9 / 137 | 32 files / 441 |
-
-Baseline d715bac: backend unit 12 / 502, integration 8 / 120; frontend 28 / 353. End-to-end on a throwaway database with the real backend and the Vite frontend in Chromium: first Owner created through the real CLI (password not echoed), wrong-password message, login, reload keeps the session, add user, logout, Store Keeper forced password change, Store Keeper no-access screens, three tabs opened at once stay signed in.
-
-## Independent review
-
-- QA (own clone, live server, Playwright, mutations) on f942906: FAIL, 2 MAJOR (refresh theft detection covered one rotation only; parallel tabs over plain HTTP logged users out). Security on f942906: FAIL, 1 MAJOR (wrong current password on change-password not counted toward lockout) + 6 MINOR.
-- All fixed (full refresh history, 30 s grace, change-password lockout, NUL usernames, audit grant without `occurred_at`, actor role/branch in the log, no stored invalid usernames, `CANNOT_RESET_SELF`, secret checked in bytes, Secure-cookie warning). Security found two more MINOR edges in the grace window around password changes; both fixed.
-- Final: QA **PASS** on 614b6fd (all checks + live probes); Security **PASS** on 614b6fd. Deferred NOTEs in ADR-0014: Owner re-authentication before resetting another Owner, `__Host-` cookie prefix and mandatory Secure (with Q-020), per-IP rate limiting / `trustProxy`, retention of the refresh history.
-
-## Owner setup (not run)
-
-`erp_local` was not touched. To use login there (owner approval needed for the migration): stop the API → `npm run migrate` → re-run `scripts/runtime-grants.sql` → add `AUTH_JWT_SECRET` to `backend/.env` → `npm run user:create-owner` → start the API. Details: backend/README.md "Login and users (ADR-0014)".
-
-## Next recommended action
-
-1. Bring main 614b6fd onto the owner's computer (fast-forward from the bundle) when it is online.
-2. Phase 1B: Owner-editable permission matrix (ADR-0014, Q-016 answer).
-3. Phase 2 screens can start in parallel (Q-004 answered: no Figma).
 
 ---
 
