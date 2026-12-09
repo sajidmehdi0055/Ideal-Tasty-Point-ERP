@@ -194,9 +194,16 @@ export const apiClient = {
   get: <T>(path: string) => request<T>(path, { method: 'GET' }),
   /** Same as `get`, plus the response headers (e.g. `X-Result-Truncated` on capped lists). */
   getWithHeaders: <T>(path: string) => send<T>(path, { method: 'GET' }, true),
-  /** `body` may be left out for endpoints that take none (e.g. `/api/auth/refresh`). */
-  post: <T>(path: string, body?: unknown) =>
-    request<T>(path, body === undefined ? { method: 'POST' } : { method: 'POST', body: JSON.stringify(body) }),
+  /**
+   * `body` may be left out for endpoints that take none (e.g. `/api/auth/refresh`).
+   * `options.headers` adds request headers, e.g. `Idempotency-Key` on `POST /api/inventory/receipts`.
+   */
+  post: <T>(path: string, body?: unknown, options: { headers?: Record<string, string> } = {}) =>
+    request<T>(path, {
+      method: 'POST',
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(options.headers ? { headers: options.headers } : {}),
+    }),
   patch: <T>(path: string, body: unknown) => request<T>(path, { method: 'PATCH', body: JSON.stringify(body) }),
   put: <T>(path: string, body: unknown) => request<T>(path, { method: 'PUT', body: JSON.stringify(body) }),
 };

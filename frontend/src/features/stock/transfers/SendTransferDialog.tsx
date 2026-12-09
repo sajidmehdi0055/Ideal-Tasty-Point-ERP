@@ -1,0 +1,351 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Button, Input, Modal, Select } from '../../../design-system/components';
+import { ArrowRightIcon, CircleAlertIcon, InfoIcon, PlusIcon } from '../../../design-system/icons';
+import { ApiError } from '../../../lib/api-client';
+import { formatQuantity, unitLabel } from '../../../lib/format';
+import type { Item } from '../../items/types';
+import { listBalances } from '../api';
+import { codeSuffix, describeStockError } from '../format';
+import { ItemPicker } from '../ledger/ItemPicker';
+import { locationPath, orderLocationTree } from '../locations-tree';
+import { parseQuantity } from '../quantity';
+import { checkPositiveDecimal, lineIndexFromMessage } from '../receiving/helpers';
+import type { StockLocation } from '../types';
+import { sendTransfer } from './api';
+import { MAX_TRANSFER_LINES, type StockTransfer } from './types';
+
+interface Line {
+  key: string;
+  item: Item | null;
+  quantity: string;
+}
+
+interface LineErrors {
+  item?: string;
+  quantity?: string;
+}
+
+interface FieldErrors {
+  from?: string | undefined;
+  to?: string | undefined;
+  lines?: string | undefined;
+  line?: Record<string, LineErrors>;
+}
+
+type Available = { status: 'off' } | { status: 'loading' } | { status: 'live'; locationId: string; byItem: Map<string, string> };
+
+export interface TransferSent {
+  transfer: StockTransfer;
+  fromLabel: string;
+  toLabel: string;
+}
+
+interface SendTransferDialogProps {
+  locations: StockLocation[];
+  /** stock.view: show what is available at the source (a hint; the server checks the balance). */
+  canViewStock: boolean;
+  onSent: (sent: TransferSent) => void;
+  onClose: () => void;
+}
+
+let lineCounter = 0;
+function newLine(): Line {
+  lineCounter += 1;
+  return { key: `transfer-line-${lineCounter}`, item: null, quantity: '' };
+}
+
+const FORM_ID = 'send-transfer-form';
+
+/**
+ * Send transfer (ADR-0011 O-02): stock leaves the source at once and is in
+ * transit until the destination receives it. Both locations active and in
+ * the branch, different from each other; quantities in each item's Base UOM
+ * (O-04); 1–100 lines, each item once.
+ */
+export function SendTransferDialog({ locations, canViewStock, onSent, onClose }: SendTransferDialogProps) {
+  const [fromId, setFromId] = useState('');
+  const [toId, setToId] = useState('');
+  const [lines, setLines] = useState<Line[]>(() => [newLine()]);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [formError, setFormError] = useState<string>();
+  const [submitting, setSubmitting] = useState(false);
+  const [available, setAvailable] = useState<Available>({ status: 'off' });
+
+  const byId = useMemo(() => new Map(locations.map(location => [location.id, location])), [locations]);
+  const activeRows = orderLocationTree(locations).filter(row => row.location.active);
+  const options = activeRows.map(({ location, parent }) => ({
+    value: location.id,
+    label: parent ? `${location.name} · ${parent.name}` : location.name,
+  }));
+  const from = byId.get(fromId);
+  const to = byId.get(toId);
+  const fromLabel = from ? locationPath(from, byId) : '';
+  const toLabel = to ? locationPath(to, byId) : '';
+
+  useEffect(() => {
+    if (!canViewStock || !fromId) return;
+    let ignore = false;
+    listBalances({ location_id: fromId })
+      .then(balances => {
+        if (!ignore) {
+          setAvailable({ status: 'live', locationId: fromId, byItem: new Map(balances.map(balance => [balance.item_id, balance.quantity])) });
+        }
+      })
+      .catch(() => {
+        // Only a hint: without it the server's 409 INSUFFICIENT_STOCK still explains a shortfall.
+        if (!ignore) setAvailable({ status: 'off' });
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [canViewStock, fromId]);
+
+  const availableFor = (itemId: string): string | null => {
+    if (available.status !== 'live' || available.locationId !== fromId) return null;
+    return available.byItem.get(itemId) ?? '0';
+  };
+
+  const dirty = fromId !== '' || toId !== '' || lines.some(line => line.item !== null || line.quantity.trim() !== '');
+
+  function updateLine(key: string, patch: Partial<Line>) {
+    setLines(current => current.map(line => (line.key === key ? { ...line, ...patch } : line)));
+    setErrors(current => {
+      if (!current.line?.[key]) return current;
+      const next = { ...current.line };
+      delete next[key];
+      return { ...current, line: next };
+    });
+  }
+
+  function validate(): FieldErrors {
+    const next: FieldErrors = {};
+    const lineErrors: Record<string, LineErrors> = {};
+    if (!from) next.from = 'Choose the location sending the stock.';
+    if (!to) next.to = 'Choose the location receiving the stock.';
+    else if (toId === fromId) next.to = 'Choose a location different from the source.';
+    const seen = new Map<string, number>();
+    lines.forEach((line, index) => {
+      const errs: LineErrors = {};
+      if (!line.item) errs.item = 'Choose an item.';
+      else if (seen.has(line.item.id)) {
+        errs.item = `${line.item.item_name} is already on line ${(seen.get(line.item.id) ?? 0) + 1} — combine the quantities into one line.`;
+      } else seen.set(line.item.id, index);
+      const quantity = checkPositiveDecimal(line.quantity, 'Enter the quantity to send.');
+      if ('error' in quantity) errs.quantity = quantity.error;
+      if (Object.keys(errs).length > 0) lineErrors[line.key] = errs;
+    });
+    if (Object.keys(lineErrors).length > 0) next.line = lineErrors;
+    return next;
+  }
+
+  function handleServerError(error: unknown) {
+    if (!(error instanceof ApiError)) {
+      setFormError(describeStockError(error));
+      return;
+    }
+    const suffix = codeSuffix(error);
+    const index = lineIndexFromMessage(error.message);
+    const line = index === null ? undefined : lines[index];
+    switch (error.code) {
+      case 'INSUFFICIENT_STOCK': {
+        const amount = /only (\S+) available/.exec(error.message)?.[1];
+        const unit = line?.item ? unitLabel(line.item.base_uom) : '';
+        const text = `Not enough stock: only ${amount ? formatQuantity(amount).text : 'less'}${unit ? ` ${unit}` : ''} available at ${fromLabel}. ${suffix}`;
+        if (line) setErrors({ line: { [line.key]: { quantity: text } } });
+        else setFormError(text);
+        return;
+      }
+      case 'ITEM_INACTIVE':
+        if (line) setErrors({ line: { [line.key]: { item: `This item is inactive — it cannot be transferred. ${suffix}` } } });
+        else setFormError(`${error.message} ${suffix}`);
+        return;
+      case 'LOCATION_INACTIVE':
+        if (/sent from/.test(error.message)) setErrors({ from: `${fromLabel} is inactive — stock cannot be sent from it. ${suffix}` });
+        else setErrors({ to: `${toLabel} is inactive — stock cannot be sent to it. ${suffix}` });
+        return;
+    }
+    if (error.code === 'VALIDATION_ERROR' && error.issues?.length) {
+      const mapped: FieldErrors = {};
+      const lineMap: Record<string, LineErrors> = {};
+      for (const issue of error.issues) {
+        const [field, position, lineField] = issue.path;
+        if (field === 'from_location_id') mapped.from = issue.message;
+        else if (field === 'to_location_id') mapped.to = issue.message;
+        else if (field === 'lines' && typeof position === 'number' && lines[position]) {
+          const key = lines[position].key;
+          lineMap[key] = { ...lineMap[key], [lineField === 'item_id' ? 'item' : 'quantity']: issue.message };
+        } else if (field === 'lines') mapped.lines = issue.message;
+      }
+      if (Object.keys(lineMap).length > 0) mapped.line = lineMap;
+      if (Object.keys(mapped).length > 0) {
+        setErrors(mapped);
+        return;
+      }
+    }
+    if (error.status === 404) {
+      setFormError(`A location or item no longer exists in your branch — close this form, refresh and try again. ${suffix}`);
+      return;
+    }
+    setFormError(describeStockError(error));
+  }
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    const clientErrors = validate();
+    setErrors(clientErrors);
+    setFormError(undefined);
+    if (Object.keys(clientErrors).length > 0) return;
+    setSubmitting(true);
+    try {
+      const transfer = await sendTransfer({
+        from_location_id: fromId,
+        to_location_id: toId,
+        lines: lines.map(line => ({ item_id: line.item?.id ?? '', quantity: line.quantity.trim() })),
+      });
+      onSent({ transfer, fromLabel, toLabel });
+    } catch (error) {
+      setSubmitting(false);
+      handleServerError(error);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      size="medium"
+      title="Send transfer"
+      onClose={onClose}
+      dismissible={!submitting}
+      dirty={dirty}
+      footer={({ requestClose }) => (
+        <>
+          <Button variant="secondary" onClick={requestClose} disabled={submitting}>
+            Cancel
+          </Button>
+          <Button type="submit" form={FORM_ID} loading={submitting} className="font-semibold">
+            Send transfer
+          </Button>
+        </>
+      )}
+    >
+      <form id={FORM_ID} noValidate onSubmit={event => void handleSubmit(event)} className="flex flex-col gap-4">
+        {formError ? (
+          <p
+            role="alert"
+            className="flex items-start gap-2 rounded-control border border-danger-50 bg-danger-50 px-3 py-2 text-sm font-medium text-danger-700"
+          >
+            <CircleAlertIcon className="mt-0.5 h-4 w-4 shrink-0" />
+            {formError}
+          </p>
+        ) : null}
+
+        <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-[1fr_auto_1fr]">
+          <Select
+            label="From (source)"
+            placeholder={options.length > 0 ? 'Choose a location' : 'No active locations'}
+            options={options}
+            value={fromId}
+            onChange={event => {
+              setFromId(event.target.value);
+              setAvailable(canViewStock && event.target.value ? { status: 'loading' } : { status: 'off' });
+              setErrors(current => ({ ...current, from: undefined, to: undefined }));
+            }}
+            hint="Stock leaves here when you send."
+            error={errors.from}
+            disabled={submitting}
+          />
+          <ArrowRightIcon className="mt-9 hidden h-4 w-4 text-ink-muted sm:block" />
+          <Select
+            label="To (destination)"
+            placeholder={options.length > 0 ? 'Choose a location' : 'No active locations'}
+            options={options.filter(option => option.value !== fromId)}
+            value={toId === fromId ? '' : toId}
+            onChange={event => {
+              setToId(event.target.value);
+              setErrors(current => ({ ...current, to: undefined }));
+            }}
+            hint="Added here only when received."
+            error={errors.to}
+            disabled={submitting}
+          />
+        </div>
+
+        <section aria-label="Transfer lines" className="flex flex-col gap-2.5">
+          <div className="flex items-baseline justify-between gap-3">
+            <h3 className="text-xs font-semibold text-ink">
+              Lines <span className="ml-1 font-normal text-ink-muted">({lines.length})</span>
+            </h3>
+            <p className="text-[11px] text-ink-muted">Quantity in each item's base unit</p>
+          </div>
+          {errors.lines ? (
+            <p role="alert" className="text-xs font-medium text-danger-600">
+              {errors.lines}
+            </p>
+          ) : null}
+          {lines.map((line, index) => {
+            const unit = line.item ? unitLabel(line.item.base_uom) : '';
+            const have = line.item ? availableFor(line.item.id) : null;
+            const wanted = checkPositiveDecimal(line.quantity, '');
+            const haveValue = have !== null ? parseQuantity(have) : null;
+            const short = haveValue !== null && 'value' in wanted && wanted.value > haveValue;
+            let hint = unit ? `In ${unit}. Above zero, up to 6 decimals.` : 'In the item’s base unit.';
+            if (have !== null) hint = `${formatQuantity(have).text} ${unit} available at ${fromLabel}.`;
+            const lineError = errors.line?.[line.key];
+            return (
+              <fieldset key={line.key} aria-label={`Line ${index + 1}`} className="flex flex-col gap-3 rounded-control border border-line px-3.5 pb-3.5 pt-2.5">
+                <legend className="sr-only">Line {index + 1}</legend>
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">Line {index + 1}</span>
+                  {lines.length > 1 ? (
+                    <Button
+                      variant="danger-text"
+                      size="xs"
+                      onClick={() => setLines(current => current.filter(entry => entry.key !== line.key))}
+                      disabled={submitting}
+                      aria-label={`Remove line ${index + 1}`}
+                    >
+                      Remove
+                    </Button>
+                  ) : null}
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1.7fr_1fr]">
+                  <ItemPicker value={line.item} onChange={item => updateLine(line.key, { item })} error={lineError?.item} disabled={submitting} />
+                  <Input
+                    label={`Quantity${unit ? ` (${unit})` : ''}`}
+                    inputMode="decimal"
+                    autoComplete="off"
+                    value={line.quantity}
+                    onChange={event => updateLine(line.key, { quantity: event.target.value })}
+                    hint={short ? `More than the ${formatQuantity(have ?? '0').text} ${unit} available at ${fromLabel}.` : hint}
+                    error={lineError?.quantity}
+                    disabled={submitting}
+                  />
+                </div>
+              </fieldset>
+            );
+          })}
+          <div className="flex items-center justify-between gap-3">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setLines(current => (current.length >= MAX_TRANSFER_LINES ? current : [...current, newLine()]))}
+              disabled={submitting || lines.length >= MAX_TRANSFER_LINES}
+            >
+              <PlusIcon className="h-3.5 w-3.5" />
+              Add line
+            </Button>
+            {lines.length >= MAX_TRANSFER_LINES ? (
+              <p className="text-[11px] text-ink-muted">A transfer can have at most {MAX_TRANSFER_LINES} lines.</p>
+            ) : null}
+          </div>
+        </section>
+
+        <p className="flex gap-2 text-xs leading-[17px] text-ink-muted">
+          <InfoIcon className="mt-px h-3.5 w-3.5 shrink-0" />
+          The stock leaves {fromLabel || 'the source'} as soon as you send and shows as in transit until{' '}
+          {toLabel || 'the destination'} receives it. Until then the transfer can be cancelled with a reason.
+        </p>
+      </form>
+    </Modal>
+  );
+}
