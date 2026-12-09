@@ -364,7 +364,6 @@ describe('S-02 UOM/Brand/Pack Variant Masters (real PostgreSQL)', () => {
       const uom = await uomRepository.create({ name: 'Grant Proof Uom', unit_type: 'PACKAGING' }, owner);
       await uomRepository.update(uom.id, { active: false }, owner);
       const brand = await brandRepository.create({ name: 'Grant Proof Brand' }, owner);
-      await brandRepository.update(brand.id, { active: false }, owner);
       const item = await itemRepository.create(itemInput, owner);
       await itemRepository.update(item.id, { item_name: 'Grant Proof Item' }, owner);
       const tin = (await admin.query(`SELECT id FROM uom_master WHERE name='TIN'`)).rows[0];
@@ -372,6 +371,8 @@ describe('S-02 UOM/Brand/Pack Variant Masters (real PostgreSQL)', () => {
         { item_id: item.id, brand_id: brand.id, pack_uom_id: tin.id, conversion_factor: '9' }, owner,
       );
       await packVariantRepository.update(variant!.id, { active: false }, owner);
+      // Deactivated only now: since ADR-0016 D-02 a new pack variant cannot use an inactive brand.
+      await brandRepository.update(brand.id, { active: false }, owner);
       const list = await packVariantRepository.list(owner);
       expect(list.map(v => v.id)).toContain(variant!.id);
     });

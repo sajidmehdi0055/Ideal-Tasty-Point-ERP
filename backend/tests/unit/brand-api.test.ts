@@ -15,6 +15,8 @@ import type { GoodsReceiptRepository } from '../../src/inventory/application/goo
 import type { PurchaseOrderRepository } from '../../src/inventory/application/purchase-order-repository.js';
 import type { StockTransferRepository } from '../../src/inventory/application/stock-transfer-repository.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
+import { AppError } from '../../src/errors.js';
+import { assertBrandNameUnchanged } from '../../src/inventory/domain/brand.js';
 const unusedGoodsReceiptRepository: GoodsReceiptRepository = { create: vi.fn(), list: vi.fn(), get: vi.fn() };
 const unusedPurchaseOrderRepository: PurchaseOrderRepository = { create: vi.fn(), update: vi.fn(), cancel: vi.fn(), close: vi.fn(), list: vi.fn(), get: vi.fn() };
 const unusedStockTransferRepository: StockTransferRepository = { send: vi.fn(), receive: vi.fn(), cancel: vi.fn(), list: vi.fn(), get: vi.fn() };
@@ -88,11 +90,21 @@ describe('S-02 Brand Master duplicate-name protection', () => {
     expect(response.json()).toMatchObject({ error: 'DUPLICATE_BRAND_NAME' });
     expect(repository.create).not.toHaveBeenCalled();
   });
-  it('rejects rename to a name already used by a different brand', async () => {
+  it('passes a PATCH name to the repository, which decides under the row lock (no rename pre-check any more)', async () => {
     const { app, repository } = setup();
     repository.findActiveByName.mockResolvedValue({ ...saved, id: 'different-id' });
-    expect((await app.inject({ method: 'PATCH', url: `/api/inventory/brands/${id}`, payload: { name: 'Brand B' } })).statusCode).toBe(409);
-    expect(repository.update).not.toHaveBeenCalled();
+    repository.update.mockRejectedValue(new AppError(409, 'BRAND_NAME_LOCKED', 'A brand name cannot be changed; create a new brand and deactivate this one'));
+    const response = await app.inject({ method: 'PATCH', url: `/api/inventory/brands/${id}`, payload: { name: 'Brand B' } });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({ error: 'BRAND_NAME_LOCKED', message: expect.any(String) });
+    expect(repository.findActiveByName).not.toHaveBeenCalled();
+  });
+  it('ADR-0016 D-01: a different name is locked; the same name or no name is not a change', () => {
+    expect(() => assertBrandNameUnchanged('Brand A', { name: 'Brand B' })).toThrow(expect.objectContaining({ status: 409, code: 'BRAND_NAME_LOCKED' }));
+    expect(() => assertBrandNameUnchanged('Brand A', { name: 'brand a' })).toThrow(expect.objectContaining({ code: 'BRAND_NAME_LOCKED' }));
+    expect(() => assertBrandNameUnchanged('Brand A', { name: 'Brand A' })).not.toThrow();
+    expect(() => assertBrandNameUnchanged('Brand A', { active: false })).not.toThrow();
+    expect(() => assertBrandNameUnchanged('Generic / No Brand', { name: 'No Brand' })).toThrow(expect.objectContaining({ code: 'BRAND_NAME_LOCKED' }));
   });
 });
 

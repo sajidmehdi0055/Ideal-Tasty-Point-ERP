@@ -7,6 +7,7 @@ import type {
   PurchaseRecord, PurchaseRecordInput, RateComparisonQuery, RateComparisonResult, SupplierRateBreakdownEntry,
 } from '../domain/purchase-record.js';
 import { appendPurchaseRecordAudit } from './purchase-record-audit.js';
+import { assertPackBrandAndUnitActive } from './active-references.js';
 import { withTransaction } from './transaction.js';
 
 // purchase_date is formatted server-side via to_char(...) rather than left to
@@ -38,8 +39,8 @@ export class PgPurchaseRecordRepository implements PurchaseRecordRepository {
       return await withTransaction(this.pool, async (client) => {
         // Purchase Record carries no branch_id of its own; branch ownership is
         // enforced here via the referenced item, exactly like Pack Variant.
-        const itemCheck = await client.query<{ branch_id: string }>(
-          'SELECT branch_id FROM item_master WHERE id = $1',
+        const itemCheck = await client.query<{ branch_id: string; active: boolean }>(
+          'SELECT branch_id, active FROM item_master WHERE id = $1 FOR SHARE',
           [input.item_id],
         );
         const itemRow = itemCheck.rows[0];
@@ -48,14 +49,26 @@ export class PgPurchaseRecordRepository implements PurchaseRecordRepository {
         // The referenced pack variant must actually belong to the given
         // item_id + brand_id combination -- this is a business-rule check,
         // not merely a foreign key, so it is validated in application code.
-        const packVariantCheck = await client.query<{ item_id: string; brand_id: string }>(
-          'SELECT item_id, brand_id FROM pack_variant WHERE id = $1',
+        const packVariantCheck = await client.query<{ item_id: string; brand_id: string; active: boolean }>(
+          'SELECT item_id, brand_id, active FROM pack_variant WHERE id = $1 FOR SHARE',
           [input.pack_variant_id],
         );
         const packVariantRow = packVariantCheck.rows[0];
         if (!packVariantRow || packVariantRow.item_id !== input.item_id || packVariantRow.brand_id !== input.brand_id) {
           throw new AppError(400, 'INVALID_REFERENCE', 'pack_variant_id does not belong to the given item_id/brand_id combination');
         }
+
+        // ADR-0016 D-02: a new purchase record may not use an inactive
+        // supplier, item, pack variant, brand or pack unit.
+        const supplierCheck = await client.query<{ active: boolean }>(
+          'SELECT active FROM supplier_master WHERE id = $1 FOR SHARE', [input.supplier_id],
+        );
+        const supplierRow = supplierCheck.rows[0];
+        if (!supplierRow) throw new AppError(400, 'INVALID_REFERENCE', 'supplier_id does not reference an existing supplier');
+        if (!supplierRow.active) throw new AppError(409, 'SUPPLIER_INACTIVE', 'A purchase cannot be recorded with an inactive supplier');
+        if (!itemRow.active) throw new AppError(409, 'ITEM_INACTIVE', 'A purchase cannot be recorded for an inactive item');
+        if (!packVariantRow.active) throw new AppError(409, 'PACK_VARIANT_INACTIVE', 'A purchase cannot be recorded with an inactive pack variant');
+        await assertPackBrandAndUnitActive(client, [input.pack_variant_id]);
 
         const result = await client.query<PurchaseRecordRow>(
           `INSERT INTO purchase_record (id, supplier_id, item_id, brand_id, pack_variant_id, quantity, rate, purchase_date)

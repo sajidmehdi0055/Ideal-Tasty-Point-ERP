@@ -111,7 +111,7 @@ Twelve UOMs are seeded by the S-02 migration with fixed UUIDs: KG, GRAM, LITER, 
 ### Brand Master
 
 - `POST /api/inventory/brands` `{ "name": "Brand A" }` → 201.
-- `PATCH /api/inventory/brands/:id` — nonempty subset of `name`/`active`.
+- `PATCH /api/inventory/brands/:id` — nonempty subset of `name`/`active`. **The name is fixed once created (ADR-0016 D-01, every brand including "Generic / No Brand")**: a `name` different from the stored one (also only in letter case) answers `409 BRAND_NAME_LOCKED` and nothing is written; sending the stored name is not a change. `active` can still be changed. Correct a misspelt brand by creating the right one and deactivating the wrong one.
 - `GET /api/inventory/brands` — list, Owner/Manager only.
 
 Global, standalone catalog — not nested under Item. The S-02 migration seeds the approved non-branded sentinel `"Generic / No Brand"` (ADR-0003) so Pack Variant's `brand_id` can stay `NOT NULL`. Same case-insensitive/trimmed uniqueness as UOM.
@@ -123,6 +123,8 @@ Global, standalone catalog — not nested under Item. The S-02 migration seeds t
 - `GET /api/inventory/pack-variants` — list, Owner/Manager only.
 
 `conversion_factor` is transported as a **decimal string** end-to-end (e.g. `"16"`, `"16.5"`), never a JSON number, so the `NUMERIC(18,6)` "never float" guarantee holds at the API boundary too. Must be `> 0`; up to 6 fractional digits. Represents "1 of this pack = conversion_factor × the item's Base UOM" — it never redefines the item's Base UOM itself.
+
+A new pack variant needs an active item, brand and pack unit (ADR-0016 D-02): `409 ITEM_INACTIVE`, `409 BRAND_INACTIVE`, `409 UOM_INACTIVE`.
 
 Pack Variant carries no `branch_id` of its own; branch ownership is enforced through the referenced item — for create/update via the same item lookup, and for `GET`/list via a `JOIN` to `item_master` filtered by the caller's `AuthContext.branchId`, so listing only ever returns pack variants belonging to the caller's own branch. Creating or editing a variant for an item that does not belong to the caller's authorized branch returns the same 404 as a missing item (`ITEM_NOT_FOUND` / `PACK_VARIANT_NOT_FOUND`), never leaking cross-branch existence. A bogus `brand_id`/`pack_uom_id` returns `400 INVALID_REFERENCE`. An exact duplicate (same item + brand + pack UOM + conversion factor) returns `409 DUPLICATE_PACK_VARIANT` — including under concurrent duplicate creation attempts, where the database's unique constraint is the final race-safe protection (exactly one attempt succeeds); different conversion factors for the same item/brand/pack UOM are explicitly allowed (different pack sizes).
 
@@ -138,6 +140,8 @@ Global, standalone catalog -- not nested under a branch or another entity, same 
 
 - `POST /api/inventory/purchases` `{ "supplier_id": "...", "item_id": "...", "brand_id": "...", "pack_variant_id": "...", "quantity": "10", "rate": "12.5", "purchase_date": "2026-09-20" }` -> 201.
 - `GET /api/inventory/purchases` -- list, branch-scoped (via the referenced item, see below), Owner/Manager only.
+
+A new purchase record needs an active supplier, item, pack variant, brand and pack unit (ADR-0016 D-02): `409 SUPPLIER_INACTIVE`, `ITEM_INACTIVE`, `PACK_VARIANT_INACTIVE`, `BRAND_INACTIVE`, `UOM_INACTIVE`.
 
 **No PATCH/edit/void endpoint exists at all.** Once created, a purchase record is immutable in full (every field, not only identity columns) -- correcting or reversing a purchase record is an explicitly deferred, undecided business rule for a later slice, not something this API silently allows. This never touches stock/quantity-on-hand; there is no stock engine yet, and no Purchase Order/GRN/Supplier Ledger/Payments workflow in this slice -- it is purely a rate/history record.
 
@@ -171,6 +175,10 @@ For the given item + brand + pack-variant combination, returns:
 `current_rate`/`previous_rate` are the most recent and second-most-recent purchase (by `purchase_date`, then `created_at`, descending). `average_rate_last_3` averages up to the 3 most recent purchases (fewer if fewer exist). `current_rate_per_base_uom` is `current_rate / pack_variant.conversion_factor`. `percentage_change` is `(current - previous) / previous * 100`. All arithmetic is computed in PostgreSQL with `NUMERIC`, never JS floats, rounded to 6 decimal places. `supplier_breakdown` groups the **entire** purchase history for the combination by supplier (not only the last-3 window), so the owner can compare suppliers over time.
 
 **No custom date-range filtering in this slice** -- only the last-3-purchases default view (deferred to a later slice). When fewer than 3 (or 2, or 0) purchase records exist yet, the endpoint degrades gracefully: whatever cannot be computed is `null` (`records_considered: 0` returns nulls for every stat and an empty `supplier_breakdown`, not an error). A `pack_variant_id` that exists but does not belong to the given `item_id`/`brand_id` returns the same `400 INVALID_REFERENCE` as Purchase Record create.
+
+### Inactive masters in new records (ADR-0016 D-02)
+
+No new record may use an inactive item, supplier, brand, pack variant, pack unit or location; the answer is 409 with `ITEM_INACTIVE`, `SUPPLIER_INACTIVE`, `BRAND_INACTIVE`, `PACK_VARIANT_INACTIVE`, `UOM_INACTIVE` or `LOCATION_INACTIVE`, and nothing is written. Covered: purchase records, pack variants, purchase orders (create and edit), goods receipts (direct and against a PO), opening stock, sending a transfer. Brand and pack unit are checked through the pack variant and locked `FOR SHARE` while the record is written. Not changed: history, receiving or cancelling a transfer already in transit, and stock adjustments.
 
 ## Data and audit
 

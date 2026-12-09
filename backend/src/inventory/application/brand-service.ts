@@ -17,12 +17,8 @@ export class BrandService {
   async update(id: unknown, body: unknown, context: unknown) {
     const auth = requirePermission(context, 'brand.manage');
     const patch = brandPatchSchema.parse(body);
-    if (patch.name !== undefined) {
-      const existing = await this.repository.findActiveByName(patch.name);
-      if (existing && existing.id !== brandIdSchema.parse(id)) {
-        throw new AppError(409, 'DUPLICATE_BRAND_NAME', 'A brand with this name already exists');
-      }
-    }
+    // A different name is refused by the repository under the row lock
+    // (409 BRAND_NAME_LOCKED, ADR-0016 D-01); there is no rename any more.
     const brand = await this.repository.update(brandIdSchema.parse(id), patch, auth);
     if (!brand) throw new AppError(404, 'BRAND_NOT_FOUND', 'Brand not found');
     return brand;

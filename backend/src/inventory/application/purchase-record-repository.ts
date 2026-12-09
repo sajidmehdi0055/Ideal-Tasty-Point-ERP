@@ -6,7 +6,9 @@ export interface PurchaseRecordRepository {
    * Returns null when item_id does not exist in auth's branch (surfaced as
    * 404, never leaking cross-branch existence). Throws AppError(400,
    * INVALID_REFERENCE) when pack_variant_id does not exist, or exists but
-   * does not belong to the given item_id/brand_id combination.
+   * does not belong to the given item_id/brand_id combination, or the
+   * supplier does not exist. 409 SUPPLIER_INACTIVE / ITEM_INACTIVE /
+   * PACK_VARIANT_INACTIVE / BRAND_INACTIVE / UOM_INACTIVE (ADR-0016 D-02).
    */
   create(input: PurchaseRecordInput, auth: AuthContext): Promise<PurchaseRecord | null>;
   /** Scoped to purchase records whose item belongs to auth.branchId; never returns another branch's data. */

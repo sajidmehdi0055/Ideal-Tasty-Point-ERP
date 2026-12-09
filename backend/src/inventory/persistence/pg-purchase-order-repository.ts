@@ -8,6 +8,7 @@ import type {
   PurchaseOrderReceiptRef, PurchaseOrderStatus, PurchaseOrderSummary,
 } from '../domain/purchase-order.js';
 import { appendPurchaseOrderAudit } from './purchase-order-audit.js';
+import { assertPackBrandAndUnitActive } from './active-references.js';
 import { withTransaction } from './transaction.js';
 
 /** Business date for "order date not in the future" (ADR-0010 A-01, same as ADR-0009 A-01). */
@@ -137,6 +138,7 @@ async function checkLines(client: PoolClient, lines: PurchaseOrderLineInput[], a
     }
     if (!pack.active) throw new AppError(409, 'PACK_VARIANT_INACTIVE', `lines[${i}]: pack variant is inactive`);
   });
+  await assertPackBrandAndUnitActive(client, lines.map(l => l.pack_variant_id), i => `lines[${i}]: `);
   return true;
 }
 

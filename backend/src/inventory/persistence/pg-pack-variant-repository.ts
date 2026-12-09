@@ -29,12 +29,21 @@ export class PgPackVariantRepository implements PackVariantRepository {
       return await withTransaction(this.pool, async (client) => {
         // Pack Variant carries no branch_id of its own; branch ownership is
         // enforced here via the referenced item, never trusted from the client.
-        const itemCheck = await client.query<{ branch_id: string }>(
-          'SELECT branch_id FROM item_master WHERE id = $1',
+        const itemCheck = await client.query<{ branch_id: string; active: boolean }>(
+          'SELECT branch_id, active FROM item_master WHERE id = $1 FOR SHARE',
           [input.item_id],
         );
         const itemRow = itemCheck.rows[0];
         if (!itemRow || itemRow.branch_id !== auth.branchId) return null;
+        // ADR-0016 D-02: a new pack variant may not use an inactive item, brand or pack unit.
+        const brand = await client.query<{ active: boolean }>('SELECT active FROM brand_master WHERE id = $1 FOR SHARE', [input.brand_id]);
+        const uom = await client.query<{ active: boolean }>('SELECT active FROM uom_master WHERE id = $1 FOR SHARE', [input.pack_uom_id]);
+        if (!brand.rows[0] || !uom.rows[0]) {
+          throw new AppError(400, 'INVALID_REFERENCE', 'brand_id or pack_uom_id does not reference an existing row');
+        }
+        if (!itemRow.active) throw new AppError(409, 'ITEM_INACTIVE', 'A pack variant cannot be added to an inactive item');
+        if (!brand.rows[0].active) throw new AppError(409, 'BRAND_INACTIVE', 'A pack variant cannot use an inactive brand');
+        if (!uom.rows[0].active) throw new AppError(409, 'UOM_INACTIVE', 'A pack variant cannot use an inactive pack unit');
 
         const result = await client.query<PackVariantRow>(
           `INSERT INTO pack_variant (id, item_id, brand_id, pack_uom_id, conversion_factor)
