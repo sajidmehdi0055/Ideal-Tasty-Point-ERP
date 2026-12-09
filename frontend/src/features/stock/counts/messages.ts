@@ -26,6 +26,7 @@ export function describeCountError(error: unknown): string {
     case 'COUNT_ALREADY_OPEN':
     case 'PENDING_TRANSFERS_TO_LOCATION':
     case 'COUNT_ADJUSTMENT_NEGATIVE':
+    case 'APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY': // Q-046: names the items, not a missing permission
       return `${error.message}. ${codeSuffix(error)}`;
     case 'RECOUNT_LINES_REQUIRED':
       return `Tick at least one line to count again. ${codeSuffix(error)}`;

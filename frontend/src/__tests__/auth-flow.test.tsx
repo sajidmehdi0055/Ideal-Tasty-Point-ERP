@@ -410,7 +410,7 @@ describe('home screen by permission (Identity 1B)', () => {
   });
 
   it('shows a friendly page, with the user menu, when no screen is assigned', async () => {
-    routes['POST /api/auth/refresh'] = signedInAs(fakeUser('STORE_KEEPER'));
+    routes['POST /api/auth/refresh'] = signedInAs(fakeUser('STORE_KEEPER', { permissions: [] }));
     startApp('/');
     expect(
       await screen.findByText('No screens are assigned to you yet. Ask an Owner to give you permissions.'),

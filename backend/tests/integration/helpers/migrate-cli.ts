@@ -20,11 +20,15 @@ export interface MigrateCliResult { stdout: string; stderr: string }
  * realistic starting precondition (e.g. "as if only S-01 had ever been
  * applied") -- never to artificially split the actual S-02 migrations being
  * tested into separate invocations.
+ *
+ * `migrationsDir` (default `migrations`) lets an upgrade test first apply
+ * another branch's set of migration files (e.g. main's), exactly as that
+ * branch's `npm run migrate` would, before the real directory is applied.
  */
 export async function runAuthoritativeMigrate(
-  connectionString: string, schema: string, upTo?: string,
+  connectionString: string, schema: string, upTo?: string, migrationsDir = 'migrations',
 ): Promise<MigrateCliResult> {
-  const args = ['up', ...(upTo ? [upTo] : []), '-m', 'migrations', '--no-single-transaction',
+  const args = ['up', ...(upTo ? [upTo] : []), '-m', migrationsDir, '--no-single-transaction',
     '--schema', schema, '--migrations-schema', schema];
   return execFileAsync(process.execPath, [MIGRATE_BIN, ...args], {
     cwd: resolve('.'),

@@ -107,6 +107,19 @@ export class PgGoodsReceiptRepository implements GoodsReceiptRepository {
       input.lines.forEach((line, i) => {
         if (!itemById.get(line.item_id)?.active) throw new AppError(409, 'ITEM_INACTIVE', `lines[${i}]: item is inactive`);
       });
+      // ADR-0019 Q-037: an item that needs approval for a kitchen is received
+      // at a store, never directly at a kitchen or a kitchen freezer (trigger backstop).
+      const approvalAtKitchen = await client.query<{ line_no: number; item_id: string; item_code: string; item_name: string }>(
+        `SELECT t.n::int AS line_no, im.id::text AS item_id, im.item_code, im.item_name
+         FROM unnest($1::uuid[]) WITH ORDINALITY AS t(item_id, n) JOIN item_master im ON im.id = t.item_id
+         WHERE im.needs_kitchen_approval AND inventory_kitchen_of($2::uuid) IS NOT NULL ORDER BY t.n`,
+        [input.lines.map(l => l.item_id), input.location_id],
+      );
+      if (approvalAtKitchen.rows.length > 0) {
+        throw new AppError(409, 'APPROVAL_REQUIRED',
+          `${approvalAtKitchen.rows.map(r => r.item_name).join(', ')} needs approval for a kitchen: receive it at a store and send it from an approved demand`,
+          { lines: approvalAtKitchen.rows });
+      }
       const supplier = await client.query<{ active: boolean }>('SELECT active FROM supplier_master WHERE id = $1 FOR SHARE', [input.supplier_id]);
       if (!supplier.rows[0]) throw new AppError(400, 'INVALID_REFERENCE', 'supplier_id does not reference an existing supplier');
       if (!supplier.rows[0].active) throw new AppError(409, 'SUPPLIER_INACTIVE', 'Goods cannot be received from an inactive supplier');

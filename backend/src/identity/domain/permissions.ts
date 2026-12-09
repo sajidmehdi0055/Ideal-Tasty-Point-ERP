@@ -41,6 +41,11 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'transfer.receive': ['transfer.view'],
   'transfer.receive_excess': ['transfer.receive'],
   'transfer.cancel': ['transfer.view'],
+  'requisition.view': ['location.view', 'item.view'],
+  'requisition.create': ['requisition.view'],
+  'requisition.approve': ['requisition.view'],
+  'requisition.fulfil': ['requisition.view', 'transfer.send'],
+  'requisition.cancel': ['requisition.view'],
   // Stock count (ADR-0019 D-04, slice S3).
   'count.view': ['location.view', 'item.view'],
   'count.enter': ['count.view'],
@@ -78,6 +83,11 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Transfers', 'transfer.receive', 'Receive a transfer'),
   p('Transfers', 'transfer.receive_excess', 'Receive more than was sent'),
   p('Transfers', 'transfer.cancel', 'Cancel a transfer before receipt'),
+  p('Kitchen demands', 'requisition.view', 'List and open kitchen demands'),
+  p('Kitchen demands', 'requisition.create', 'Create a demand; cancel own demand while nothing is sent'),
+  p('Kitchen demands', 'requisition.approve', 'Approve or reject demand lines that need approval'),
+  p('Kitchen demands', 'requisition.fulfil', 'Send stock from a demand; close an open remainder'),
+  p('Kitchen demands', 'requisition.cancel', 'Cancel any demand while nothing is sent'),
   // Stock count (ADR-0019 D-04, slice S3; design section 2).
   p('Stock count', 'count.view', 'List and open stock counts (without book quantities)'),
   p('Stock count', 'count.enter', 'Start a count, enter counted quantities and submit'),
@@ -143,11 +153,23 @@ export function inCatalogOrder(codes: Iterable<string>): string[] {
 }
 
 /**
- * Kitchen starting permissions (ADR-0019 D-02, seeded by migration
- * 202612090020_identity_kitchen_role): view items and locations, view and
- * receive transfers (own kitchen only). Not receiving more than was sent.
+ * Kitchen starting permissions (ADR-0019 D-02, seeded by migrations
+ * 202612090020_identity_kitchen_role and 202612090050_inventory_kitchen_demand):
+ * view items and locations, view and receive transfers, view and create
+ * demands (own kitchen only). Not receiving more than was sent.
  */
-export const KITCHEN_STARTING_CODES: readonly string[] = Object.freeze(['item.view', 'location.view', 'transfer.view', 'transfer.receive']);
+export const KITCHEN_STARTING_CODES: readonly string[] = Object.freeze([
+  'item.view', 'location.view', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create',
+]);
+
+/**
+ * Store Keeper starting permissions for kitchen demands (ADR-0019 OQ-5, seeded
+ * by migration 202612090050_inventory_kitchen_demand, closed under `requires`):
+ * view demands and send from them / close a remainder, with what those require.
+ */
+export const STORE_KEEPER_DEMAND_CODES: readonly string[] = Object.freeze([
+  'item.view', 'location.view', 'transfer.view', 'transfer.send', 'requisition.view', 'requisition.fulfil',
+]);
 
 /**
  * Store Keeper starting permissions for the stock count (ADR-0019 OQ-5, seeded
@@ -156,16 +178,24 @@ export const KITCHEN_STARTING_CODES: readonly string[] = Object.freeze(['item.vi
 export const STORE_KEEPER_COUNT_CODES: readonly string[] = Object.freeze(['item.view', 'location.view', 'count.view', 'count.enter']);
 
 /**
+ * Store Keeper starting permissions (ADR-0019 OQ-5): what the S2 and S3
+ * migrations seed together, in catalog order.
+ */
+export const STORE_KEEPER_STARTING_CODES: readonly string[] = Object.freeze(
+  inCatalogOrder([...STORE_KEEPER_DEMAND_CODES, ...STORE_KEEPER_COUNT_CODES]),
+);
+
+/**
  * Starting values (ADR-0015, ADR-0019): Owner everything, Manager every
- * grantable code, Store Keeper nothing, Kitchen KITCHEN_STARTING_CODES. (The
- * migrations seed a database's Store Keeper with STORE_KEEPER_COUNT_CODES
- * since S3; injected test contexts keep none unless a test adds them.) Never applied implicitly at request time (contexts
+ * grantable code, Store Keeper STORE_KEEPER_STARTING_CODES (OQ-5), Kitchen
+ * KITCHEN_STARTING_CODES. Never applied implicitly at request time (contexts
  * without permissions get none); tests use it explicitly to build contexts.
  */
 export function defaultRolePermissions(role: string): readonly string[] {
   if (role === 'OWNER') return ALL_PERMISSION_CODES;
   if (role === 'MANAGER') return closeUnderRequirements(GRANTABLE_CODES);
   if (role === 'KITCHEN') return closeUnderRequirements(KITCHEN_STARTING_CODES);
+  if (role === 'STORE_KEEPER') return closeUnderRequirements(STORE_KEEPER_STARTING_CODES);
   return [];
 }
 

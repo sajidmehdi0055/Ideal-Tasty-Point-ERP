@@ -43,15 +43,17 @@ describe('fakeUser defaults follow ADR-0015 starting values', () => {
     expect(['supplier.deactivate', 'location.deactivate', 'users.manage'].every(code => !GRANTABLE_CODES.includes(code))).toBe(true);
   });
 
-  it('Store Keeper starts with nothing; tests can pass an explicit list', () => {
-    expect(fakeUser('STORE_KEEPER').permissions).toEqual([]);
+  it('Store Keeper starts with its ADR-0019 OQ-5 set; tests can pass an explicit list', () => {
+    expect(fakeUser('STORE_KEEPER').permissions).toEqual([
+      'item.view', 'location.view', 'transfer.view', 'transfer.send', 'requisition.view', 'requisition.fulfil', 'count.view', 'count.enter',
+    ]);
     expect(fakeUser('STORE_KEEPER', { permissions: ['stock.view'] }).permissions).toEqual(['stock.view']);
     expect(userWith(['item.view']).role).toBe('STORE_KEEPER');
   });
 
-  it('the catalog fixture has the 35 codes (ADR-0015 + stock.negative.view and transfer.receive_excess ADR-0018 + data.import ADR-0017 + count.* ADR-0019 S3), 4 of them Owner only', () => {
-    expect(ALL_CODES).toHaveLength(35);
-    expect(new Set(ALL_CODES).size).toBe(35);
+  it('the catalog fixture has the 40 codes (ADR-0015 + ADR-0018 + data.import ADR-0017 + 5 requisition codes and 3 count codes ADR-0019), 4 of them Owner only', () => {
+    expect(ALL_CODES).toHaveLength(40);
+    expect(new Set(ALL_CODES).size).toBe(40);
     expect(PERMISSION_CATALOG.filter(item => item.owner_only).map(item => item.code)).toEqual([
       'supplier.deactivate',
       'location.deactivate',

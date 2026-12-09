@@ -16,6 +16,8 @@ export const TRANSFER_COLUMNS: readonly ColumnDef[] = [
   { id: 'from', label: 'From', minWidth: 100 },
   { id: 'to', label: 'To', minWidth: 100, defaultWidth: 200 },
   { id: 'lines', label: 'Lines', minWidth: 64, defaultWidth: 76, align: 'right' },
+  // ADR-0019 D-03: the kitchen demand a transfer was sent from ("—" for a direct transfer).
+  { id: 'demand', label: 'Demand', minWidth: 100, defaultWidth: 120 },
   { id: 'status', label: 'Status', minWidth: 132, defaultWidth: 132 },
   { id: 'sent', label: 'Sent', minWidth: 108, defaultWidth: 160 },
   { id: 'updated', label: 'Received / cancelled', minWidth: 108, defaultWidth: 170 },
@@ -74,6 +76,11 @@ export function TransfersTable({ settings, rows, label, ...actions }: TransfersL
           lines: (
             <DataCell key="lines" numeric className="font-semibold">
               {transfer.line_count}
+            </DataCell>
+          ),
+          demand: (
+            <DataCell key="demand" className={transfer.requisition_number ? 'font-medium' : 'text-ink-muted'}>
+              {transfer.requisition_number ?? '—'}
             </DataCell>
           ),
           status: (
@@ -156,6 +163,7 @@ export function TransferCards({ rows, label, ...actions }: TransfersListProps) {
               </div>
               <span className="text-xs text-ink-muted">
                 {transfer.line_count} {transfer.line_count === 1 ? 'line' : 'lines'} · sent {formatDateTime(transfer.created_at)}
+                {transfer.requisition_number ? ` · ${transfer.requisition_number}` : ''}
               </span>
             </div>
             <ActionMenu label={`Actions for ${transfer.transfer_number}`} items={menu} />

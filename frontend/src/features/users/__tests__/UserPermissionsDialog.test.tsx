@@ -105,6 +105,7 @@ describe('Users → Permissions', () => {
       'Locations',
       'Stock',
       'Transfers',
+      'Kitchen demands',
       'Stock count',
     ]);
 

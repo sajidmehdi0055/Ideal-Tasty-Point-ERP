@@ -185,7 +185,8 @@ describe('Kitchen login and permissions', () => {
       payload: { permissions: [...KITCHEN_STARTING_CODES, 'transfer.receive_excess'] },
     });
     expect(saved.statusCode).toBe(200);
-    expect(saved.json().roles.KITCHEN).toEqual(['item.view', 'location.view', 'transfer.view', 'transfer.receive', 'transfer.receive_excess']);
+    expect(saved.json().roles.KITCHEN).toEqual(['item.view', 'location.view', 'transfer.view', 'transfer.receive', 'transfer.receive_excess',
+      'requisition.view', 'requisition.create']);
     expect(ctx.repository.audit.at(-1)).toMatchObject({ event_type: 'PERMISSIONS_CHANGED', details: { scope: 'ROLE', role: 'KITCHEN', added: ['transfer.receive_excess'] } });
     const owner = await ctx.app.inject({ method: 'PUT', url: '/api/permissions/roles/OWNER', headers: ctx.owner, payload: { permissions: [] } });
     expect(owner.json().error).toBe('ROLE_NOT_EDITABLE');

@@ -4,6 +4,7 @@ import {
   BoxesIcon,
   ClipboardCheckIcon,
   ClipboardListIcon,
+  ClipboardPenIcon,
   PackageCheckIcon,
   PackageIcon,
   ReceiptTextIcon,
@@ -90,6 +91,8 @@ export const NAV_SECTIONS: NavSection[] = [
       // Phase 2E / 2F: appended after the existing Stock entries.
       { to: '/receiving', label: 'Goods Receiving', pending: false, icon: PackageCheckIcon, permissions: ['receipt.view'] },
       { to: '/transfers', label: 'Stock Transfers', pending: false, icon: ArrowLeftRightIcon, permissions: ['transfer.view'] },
+      // ADR-0019 D-03.
+      { to: '/stock/demands', label: 'Kitchen demands', pending: false, icon: ClipboardPenIcon, permissions: ['requisition.view'] },
       // ADR-0018 D-03.
       { to: '/stock/negative', label: 'Minus stock', pending: false, icon: TrendingDownIcon, permissions: ['stock.negative.view'] },
       // ADR-0019 D-04 (S3). A Kitchen user sees it only if an Owner grants count.view (own kitchen only).

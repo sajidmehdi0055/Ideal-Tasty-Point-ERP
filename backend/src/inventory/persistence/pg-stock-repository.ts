@@ -6,6 +6,9 @@ import type { StockRepository } from '../application/stock-repository.js';
 import type {
   NegativeStockBalance, OpeningStockInput, StockAdjustmentInput, StockBalance, StockMovement, StockQuery,
 } from '../domain/stock.js';
+import {
+  APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY_MESSAGE, APPROVAL_ITEM_KITCHEN_STOCK_UP_ROLES,
+} from '../domain/stock.js';
 import { appendStockMovementAudit } from './stock-audit.js';
 import { readerFor, withTransaction } from './transaction.js';
 import { allowedLocationIds } from './kitchen-scope.js';
@@ -54,6 +57,25 @@ async function lockPair(client: PoolClient, itemId: string, locationId: string, 
   return true;
 }
 
+/**
+ * Q-046 (ADR-0019 update 3): only an Owner or Manager may raise the stock of
+ * an item that needs kitchen approval at a kitchen or its freezer (opening,
+ * positive adjustment). Called under the pair lock, with the item row held
+ * FOR SHARE, so the item's setting cannot change before commit. The
+ * database refuses the same on the movement's audit row (backstop).
+ */
+async function refuseApprovalItemStockUpAtKitchen(client: PoolClient, itemId: string, locationId: string, auth: AuthContext): Promise<void> {
+  if (APPROVAL_ITEM_KITCHEN_STOCK_UP_ROLES.includes(auth.role)) return;
+  const result = await client.query<{ guarded: boolean }>(
+    `SELECT im.needs_kitchen_approval AND inventory_kitchen_of($2::uuid) IS NOT NULL AS guarded
+     FROM item_master im WHERE im.id = $1`,
+    [itemId, locationId],
+  );
+  if (result.rows[0]?.guarded) {
+    throw new AppError(403, 'APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY', APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY_MESSAGE);
+  }
+}
+
 async function insertMovement(
   client: PoolClient, auth: AuthContext, itemId: string, locationId: string,
   type: 'OPENING' | 'ADJUSTMENT', quantityDelta: string, reason: string | null,
@@ -88,6 +110,7 @@ export class PgStockRepository implements StockRepository {
     try {
       return await withTransaction(this.pool, async (client) => {
         if (!await lockPair(client, input.item_id, input.location_id, auth)) return null;
+        await refuseApprovalItemStockUpAtKitchen(client, input.item_id, input.location_id, auth);
         const existing = await history(client, input.item_id, input.location_id);
         if (existing.opening) throw openingExists();
         // S-05 (ADR-0009 O-07): a receipt may be the first stock; an opening
@@ -106,6 +129,7 @@ export class PgStockRepository implements StockRepository {
   async createAdjustment(input: StockAdjustmentInput, auth: AuthContext): Promise<StockMovement | null> {
     return withTransaction(this.pool, async (client) => {
       if (!await lockPair(client, input.item_id, input.location_id, auth)) return null;
+      if (!input.quantity_delta.startsWith('-')) await refuseApprovalItemStockUpAtKitchen(client, input.item_id, input.location_id, auth);
       if (!(await history(client, input.item_id, input.location_id)).any) {
         throw new AppError(409, 'OPENING_REQUIRED', 'Record opening stock or a receipt for this item and location before adjusting it');
       }

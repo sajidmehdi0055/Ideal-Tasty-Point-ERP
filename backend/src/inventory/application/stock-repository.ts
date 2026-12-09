@@ -10,6 +10,9 @@ export interface StockRepository {
    * (ITEM_INACTIVE / LOCATION_INACTIVE), an existing opening entry
    * (OPENING_ALREADY_EXISTS), or other earlier entries such as receipts
    * (STOCK_HISTORY_EXISTS) -- opening must be the first entry (ADR-0009).
+   * Throws AppError(403, APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY) when a role
+   * other than Owner / Manager enters stock of an item that needs kitchen
+   * approval at a kitchen or its freezer (Q-046).
    */
   createOpening(input: OpeningStockInput, auth: AuthContext): Promise<StockMovement | null>;
   /**
@@ -17,6 +20,7 @@ export interface StockRepository {
    * OPENING_REQUIRED) when no opening or receipt exists yet for the item+location,
    * and AppError(409, NEGATIVE_BALANCE) when a negative adjustment would end
    * below zero (or lower a balance that is already below zero, ADR-0018).
+   * A positive adjustment has the same Q-046 rule as createOpening (403).
    */
   createAdjustment(input: StockAdjustmentInput, auth: AuthContext): Promise<StockMovement | null>;
   /** Branch-scoped current balances (sum of movements), optionally filtered. */

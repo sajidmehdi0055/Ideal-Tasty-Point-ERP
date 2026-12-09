@@ -7,7 +7,7 @@ import { buildApp } from '../../src/app.js';
 import type { AuthContext } from '../../src/auth/context.js';
 import { createOwnerAccount } from '../../src/identity/application/user-service.js';
 import {
-  closeUnderRequirements, GRANTABLE_CODES, KITCHEN_STARTING_CODES, STORE_KEEPER_COUNT_CODES,
+  closeUnderRequirements, GRANTABLE_CODES, KITCHEN_STARTING_CODES, STORE_KEEPER_COUNT_CODES, STORE_KEEPER_DEMAND_CODES, STORE_KEEPER_STARTING_CODES,
 } from '../../src/identity/domain/permissions.js';
 import { PgIdentityRepository } from '../../src/identity/persistence/pg-identity-repository.js';
 import { PgItemRepository } from '../../src/inventory/persistence/pg-item-repository.js';
@@ -25,7 +25,7 @@ import { PgStockCountRepository } from '../../src/inventory/persistence/pg-stock
 import { HIDDEN_FROM_COUNTER } from '../../src/inventory/domain/stock-count-view.js';
 import type { StockTransfer } from '../../src/inventory/domain/stock-transfer.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
@@ -37,7 +37,7 @@ const BEFORE_S3 = String(MIGRATIONS.indexOf(`${COUNT_MIGRATION}.sql`));
 const BRANCH = 'branch-main';
 const uniq = (label: string) => `${label} ${randomUUID().slice(0, 8)}`;
 
-type Who = 'owner' | 'manager' | 'keeper' | 'kitchen' | 'otherBranch';
+type Who = 'owner' | 'manager' | 'keeper' | 'kitchen' | 'otherBranch' | 'sender' | 'receiver' | 'keeperFinaliser';
 
 /** Every key at any depth of a JSON value. */
 function keysDeep(value: unknown, into = new Set<string>()): Set<string> {
@@ -115,7 +115,7 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
 
   beforeAll(async () => {
     await admin.query(`CREATE SCHEMA ${schema}`);
-    // Upgrade path: the S1 head with ledger history, then S3 on top.
+    // Upgrade path: the S1 head with ledger history, then S3 (and S2 after it) on top.
     await runAuthoritativeMigrate(connectionString, schema, BEFORE_S3);
     const created = await createOwnerAccount(new PgIdentityRepository(admin), {
       username: 'count.owner', display_name: 'Count Owner', branch_id: BRANCH, password: 'first-owner-password',
@@ -123,7 +123,10 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
     contexts.owner = { userId: created.id, role: 'OWNER', branchId: BRANCH, permissions: new Set([...GRANTABLE_CODES, 'users.manage', 'data.import', 'location.deactivate', 'supplier.deactivate']) };
     const legacyOwner = contexts.owner;
     legacyStore = (await new PgStockLocationRepository(admin).create({ name: uniq('Legacy Store'), location_type: 'STORE' }, legacyOwner)).id;
-    legacyItem = (await new PgItemRepository(admin).create({ item_name: uniq('Legacy Oil'), primary_item_type: 'RAW_MATERIAL', base_uom: 'kg', brand: 'Generic / No Brand' }, legacyOwner)).id;
+    // SQL, not the item API: the API now writes the S2 approval column, and S2 (…0050) comes after S3.
+    legacyItem = randomUUID();
+    await admin.query(`INSERT INTO item_master (id, branch_id, item_name, primary_item_type, base_uom_id, brand)
+      SELECT $1, $2, $3, 'RAW_MATERIAL', id, 'Generic / No Brand' FROM uom_master WHERE lower(btrim(name)) = 'kg' AND active`, [legacyItem, BRANCH, uniq('Legacy Oil')]);
     await new PgStockRepository(admin).createOpening({ item_id: legacyItem, location_id: legacyStore, quantity: '20' }, legacyOwner);
     await runAuthoritativeMigrate(connectionString, schema);
     await admin.query(`CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`);
@@ -141,13 +144,13 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
   });
   afterAll(async () => { await app.close(); await runtime.end(); await admin.end(); });
 
-  it('upgrade: seeds the count codes (Manager all three; Store Keeper view + enter and what they require; Kitchen none)', async () => {
+  it('upgrade: seeds the count codes (Manager all three; Store Keeper view + enter and what they require, with its S2 demand set; Kitchen none)', async () => {
     const rows = (await admin.query(`SELECT role, permission_code FROM role_permission
       WHERE permission_code LIKE 'count.%' OR (role = 'STORE_KEEPER') ORDER BY role, permission_code`)).rows;
     expect(rows).toEqual([
       { role: 'MANAGER', permission_code: 'count.enter' }, { role: 'MANAGER', permission_code: 'count.finalise' },
       { role: 'MANAGER', permission_code: 'count.view' },
-      ...[...STORE_KEEPER_COUNT_CODES].sort().map(code => ({ role: 'STORE_KEEPER', permission_code: code })),
+      ...[...STORE_KEEPER_STARTING_CODES].sort().map(code => ({ role: 'STORE_KEEPER', permission_code: code })),
     ]);
   });
 
@@ -615,7 +618,130 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
     await call('manager', 'POST', `/api/inventory/counts/${storeCount.id}/cancel`, { reason: 'Test only' });
   });
 
+  it('blind-count probe: while an open count covers the item at the source, a sender without stock.view gets the minus warning for any quantity', async () => {
+    // Store Keeper starting codes: transfer.send, no stock.view (QA S3 note).
+    contexts.sender = { userId: randomUUID(), role: 'STORE_KEEPER', branchId: BRANCH, permissions: new Set(STORE_KEEPER_STARTING_CODES) };
+    const store = await newStore();
+    const to = await newStore();
+    const [rice, salt] = [await newItem('Rice'), await newItem('Salt')];
+    await opening(rice, store, '50');
+    await opening(salt, store, '50');
+    const sendAs = (who: Who, item: string, quantity: string, confirm = false) => call(who, 'POST', '/api/inventory/transfers',
+      { from_location_id: store, to_location_id: to, ...(confirm ? { confirmNegative: true } : {}), lines: [{ item_id: item, quantity }] });
+    // Without a count: only a quantity above the balance warns (ADR-0018 as before).
+    const real = await sendAs('sender', rice, '60');
+    expect([real.statusCode, real.json().error]).toEqual([409, 'STOCK_WILL_GO_NEGATIVE']);
+    expect(JSON.stringify(real.json())).not.toMatch(/current_balance|balance_after/);
+    expect((await sendAs('sender', rice, '1')).statusCode).toBe(201);
+
+    const count = await start('keeper', store, [rice]);
+    const probe = async () => {
+      for (const quantity of ['0.5', '48', '49', '60']) {
+        const response = await sendAs('sender', rice, quantity);
+        expect({ quantity, status: response.statusCode, body: response.json() }).toEqual({ quantity, status: 409, body: real.json() });
+      }
+    };
+    await probe();
+    // Not on the count (SELECTED scope), or a caller with stock.view: unchanged.
+    expect((await sendAs('sender', salt, '1')).statusCode).toBe(201);
+    expect((await sendAs('manager', rice, '1')).statusCode).toBe(201);
+    // Confirming works as today: sent; no minus confirmation is stored when the balance stays at or above zero.
+    const confirmed = await sendAs('sender', rice, '1', true);
+    expect(confirmed.statusCode, confirmed.body).toBe(201);
+    const audit = (await admin.query(`SELECT after_data FROM stock_transfer_audit WHERE stock_transfer_id = $1`, [confirmed.json().id])).rows[0];
+    expect(audit.after_data.negative_stock_confirmation ?? null).toBeNull();
+    // SUBMITTED is still open.
+    await save('keeper', count.id, [{ line_id: count.lines[0].id, counted_quantity: '40' }]);
+    await submit('keeper', count.id);
+    await probe();
+    // Cancelled: back to normal. A count at another location changes nothing here.
+    await call('manager', 'POST', `/api/inventory/counts/${count.id}/cancel`, { reason: 'Test only' });
+    await opening(rice, to, '1');
+    const elsewhere = await start('keeper', to, [rice]);
+    expect((await sendAs('sender', rice, '1')).statusCode).toBe(201);
+    await call('manager', 'POST', `/api/inventory/counts/${elsewhere.id}/cancel`, { reason: 'Test only' });
+  });
+
+  it('blind-count probe on the excess part of a receive: the source side warns for any excess while a count covers it', async () => {
+    // Receives more than was sent (transfer.receive_excess), no stock.view.
+    contexts.receiver = { userId: randomUUID(), role: 'STORE_KEEPER', branchId: BRANCH,
+      permissions: new Set(closeUnderRequirements(['item.view', 'location.view', 'transfer.view', 'transfer.receive', 'transfer.receive_excess'])) };
+    const store = await newStore();
+    const to = await newStore();
+    const rice = await newItem('Rice');
+    await opening(rice, store, '50');
+    const sent = [await send(store, to, rice, '1'), await send(store, to, rice, '1'), await send(store, to, rice, '1')];
+    const receive = (transfer: StockTransfer, quantity: string, confirm = false) => call('receiver', 'POST', `/api/inventory/transfers/${transfer.id}/receive`, {
+      ...(confirm ? { confirmNegative: true } : {}),
+      lines: [{ line_id: transfer.lines[0]!.id, received_quantity: quantity, ...(quantity === '1' ? {} : { variance_reason: 'Extra found in the box' }) }],
+    });
+    // A real minus warning for comparison (excess 60 > the 47 left at the source).
+    const real = await receive(sent[0]!, '61');
+    expect([real.statusCode, real.json().error]).toEqual([409, 'STOCK_WILL_GO_NEGATIVE']);
+    expect(JSON.stringify(real.json())).not.toMatch(/current_balance|balance_after/);
+    const count = await start('keeper', store, [rice]);
+    for (const quantity of ['1.5', '2', '48']) {
+      const response = await receive(sent[0]!, quantity);
+      expect({ quantity, status: response.statusCode, body: response.json() }).toEqual({ quantity, status: 409, body: real.json() });
+    }
+    expect(await balance(rice, to)).toBe('0');
+    // Confirming works as today; no excess (received as sent) asks nothing.
+    const confirmed = await receive(sent[0]!, '2', true);
+    expect(confirmed.statusCode, confirmed.body).toBe(200);
+    expect(await balance(rice, store)).toBe('46.000000');
+    expect((await receive(sent[1]!, '1')).statusCode).toBe(200);
+    await call('manager', 'POST', `/api/inventory/counts/${count.id}/cancel`, { reason: 'Test only' });
+    // Count closed: a small excess passes without a warning again.
+    expect((await receive(sent[2]!, '2')).statusCode).toBe(200);
+  });
+
+  it('Q-046 covers count gains: a finaliser other than Owner / Manager gets 403 listing the approval-item gains at a kitchen; nothing written', async () => {
+    contexts.keeperFinaliser = { userId: randomUUID(), role: 'STORE_KEEPER', branchId: BRANCH,
+      permissions: new Set(closeUnderRequirements([...STORE_KEEPER_COUNT_CODES, 'stock.view', 'count.finalise'])) };
+    const chicken = await newItem('Chicken');
+    const mutton = await newItem('Mutton');
+    const rice = await newItem('Rice');
+    for (const item of [chicken, mutton]) await items.update(item, { needs_kitchen_approval: true }, contexts.owner);
+    try {
+      for (const item of [chicken, mutton, rice]) await opening(item, place.upperFreezer, '5');
+      const count = await start('manager', place.upperFreezer, [chicken, mutton, rice]);
+      const lineOf = (item: string) => count.lines.find((l: { item_id: string }) => l.item_id === item).id as string;
+      // Chicken gains (approval), mutton loses (approval), rice gains (normal item).
+      await save('manager', count.id, [{ line_id: lineOf(chicken), counted_quantity: '7' }, { line_id: lineOf(mutton), counted_quantity: '4' },
+        { line_id: lineOf(rice), counted_quantity: '6' }]);
+      await submit('manager', count.id);
+      const movements = Number((await admin.query('SELECT count(*) FROM stock_movement')).rows[0].count);
+      const refused = await call('keeperFinaliser', 'POST', `/api/inventory/counts/${count.id}/finalise`, { round: 1 });
+      expect(refused.statusCode).toBe(403);
+      expect(refused.json()).toMatchObject({
+        error: 'APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY',
+        lines: [{ line_id: lineOf(chicken), item_id: chicken, item_name: expect.stringContaining('Chicken') }],
+      });
+      expect(refused.json().lines).toHaveLength(1);
+      expect(refused.json().message).toMatch(/^Only an Owner or Manager can add stock of an item that needs approval at a kitchen or a kitchen freezer: Chicken/);
+      expect(Number((await admin.query('SELECT count(*) FROM stock_movement')).rows[0].count)).toBe(movements);
+      expect((await view('manager', count.id)).status).toBe('SUBMITTED');
+      // Owner / Manager finalise as today.
+      const done = await call('manager', 'POST', `/api/inventory/counts/${count.id}/finalise`, { round: 1 });
+      expect(done.statusCode, done.body).toBe(200);
+      expect([await balance(chicken, place.upperFreezer), await balance(mutton, place.upperFreezer), await balance(rice, place.upperFreezer)])
+        .toEqual(['7.000000', '4.000000', '6.000000']);
+      // Losses of an approval item stay open to that finaliser.
+      const loss = await start('manager', place.upperFreezer, [chicken]);
+      await save('manager', loss.id, [{ line_id: loss.lines[0].id, counted_quantity: '6' }]);
+      await submit('manager', loss.id);
+      const lossDone = await call('keeperFinaliser', 'POST', `/api/inventory/counts/${loss.id}/finalise`, { round: 1 });
+      expect(lossDone.statusCode, lossDone.body).toBe(200);
+      expect(await balance(chicken, place.upperFreezer)).toBe('6.000000');
+    } finally {
+      // The S2 Down (last test) refuses while an item needs approval.
+      for (const item of [chicken, mutton]) await items.update(item, { needs_kitchen_approval: false }, contexts.owner);
+    }
+  });
+
   it('migration Down refuses while stock counts exist and changes nothing', async () => {
+    // S2 (…0050, numbered after S3) rolls back first; it has no data of its own here.
+    await runAuthoritativeMigrateDownTo(connectionString, schema, COUNT_MIGRATION);
     await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/stock counts exist/);
     expect(Number((await admin.query('SELECT count(*) FROM pgmigrations WHERE name = $1', [COUNT_MIGRATION])).rows[0].count)).toBe(1);
     expect(Number((await admin.query(`SELECT count(*) FROM role_permission WHERE permission_code LIKE 'count.%'`)).rows[0].count)).toBe(5);
@@ -629,7 +755,9 @@ describe('ADR-0019 S3 migration Down on other data (real PostgreSQL)', () => {
     const bootstrap = new Pool({ connectionString });
     await bootstrap.query(`CREATE SCHEMA ${schema}`);
     await bootstrap.end();
-    await runAuthoritativeMigrate(connectionString!, schema, String(MIGRATIONS.indexOf(`${COUNT_MIGRATION}.sql`) + 1));
+    // Every migration, then the later S2 (…0050, no data here) rolls back, so Down targets S3 (Down order: S2, then S3).
+    await runAuthoritativeMigrate(connectionString!, schema);
+    await runAuthoritativeMigrateDownTo(connectionString!, schema, COUNT_MIGRATION);
     const pool = new Pool({ connectionString, options: `-c search_path=${schema}` });
     pools.push(pool);
     return { schema, pool };
@@ -655,9 +783,10 @@ describe('ADR-0019 S3 migration Down on other data (real PostgreSQL)', () => {
       (SELECT count(*)::int FROM information_schema.columns WHERE table_schema = $1 AND column_name = 'ledger_seq') AS c`, [schema])).rows[0];
     expect(present).toEqual({ t: null, s: null, c: 0 });
     expect(Number((await pool.query(`SELECT count(*) FROM role_permission WHERE permission_code LIKE 'count.%'`)).rows[0].count)).toBe(0);
-    // Store Keeper keeps item.view / location.view (valid codes an Owner may also have chosen).
+    // Store Keeper keeps item.view / location.view (valid codes an Owner may also have chosen) and the codes the
+    // S2 Down keeps (its demand set without the requisition.* codes).
     expect((await pool.query(`SELECT permission_code FROM role_permission WHERE role = 'STORE_KEEPER' ORDER BY 1`)).rows.map(r => r.permission_code))
-      .toEqual(['item.view', 'location.view']);
+      .toEqual([...STORE_KEEPER_DEMAND_CODES].filter(code => !code.startsWith('requisition.')).sort());
     await runAuthoritativeMigrate(connectionString!, schema);
     expect((await pool.query(`SELECT to_regclass('stock_count') IS NOT NULL AS ok`)).rows[0].ok).toBe(true);
   });

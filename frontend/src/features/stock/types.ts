@@ -110,6 +110,8 @@ export interface StockTransferSummary {
   to_location_id: string;
   to_location_name: string;
   status: StockTransferStatus;
+  /** ADR-0019 D-03: the kitchen demand it was sent from (REQ-…); null on a direct transfer (older servers: absent). */
+  requisition_number?: string | null;
   line_count: number;
   created_at: string;
   updated_at: string;

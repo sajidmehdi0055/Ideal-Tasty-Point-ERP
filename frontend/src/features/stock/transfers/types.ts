@@ -31,6 +31,8 @@ export interface StockTransferLine {
   /** ADR-0018: received − sent when more arrived than was sent (taken out of the source); null otherwise. */
   excess_quantity: string | null;
   excess_movement_id: string | null;
+  /** ADR-0019 D-03: the demand line this line was sent for; null on a direct transfer. */
+  stock_requisition_line_id?: string | null;
 }
 
 export interface StockTransfer {
@@ -41,6 +43,9 @@ export interface StockTransfer {
   to_location_id: string;
   status: StockTransferStatus;
   status_reason: string | null;
+  /** ADR-0019 D-03: the kitchen demand this transfer was sent from; null on a direct transfer (older servers: absent). */
+  stock_requisition_id?: string | null;
+  requisition_number?: string | null;
   created_at: string;
   updated_at: string;
   lines: StockTransferLine[];
