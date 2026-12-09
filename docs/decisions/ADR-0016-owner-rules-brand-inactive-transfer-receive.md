@@ -22,7 +22,7 @@ Scope: Inventory (S-02 brands, S-03 purchase records, S-02 pack variants, S-04 o
 ### D-02 Inactive masters cannot be chosen in new records
 
 - No **new** record may use an inactive item, supplier, brand, pack variant, unit (as pack unit) or location. This already held for purchase orders (ADR-0010 A-02), goods receipts (ADR-0009 A-02) and new transfers (ADR-0011 A-02). It now also holds for: new **purchase records** (supplier, pack variant and its item), new **pack variants** (item, brand, pack unit), and **opening stock** (item, location). The answer is 409 with the existing codes (`ITEM_INACTIVE`, `SUPPLIER_INACTIVE`, `PACK_VARIANT_INACTIVE`, `LOCATION_INACTIVE`) and new `BRAND_INACTIVE`, `UOM_INACTIVE` where needed.
-- Not changed: history and existing records; receiving or cancelling a transfer already in transit (ADR-0011 A-02); **stock adjustments**, which correct existing stock and therefore may still name an inactive item (an inactive item can still hold stock that must be corrected).
+- Not changed: history and existing records; receiving or cancelling a transfer already in transit (ADR-0011 A-02); **stock adjustments**, which already refuse an inactive item or location (they share the opening-stock check; found by the backend agent on 2026-12-09, consistent with the owner's rule). To correct stock left on an inactive item, the Owner reactivates it, makes the adjustment and deactivates it again; both steps are audited.
 - Pickers in the UI list active records only.
 
 ### D-03 Transfer receive form
