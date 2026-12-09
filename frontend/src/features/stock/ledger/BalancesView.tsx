@@ -1,4 +1,4 @@
-import { useMemo, useRef, type ReactNode } from 'react';
+import { memo, useMemo, useRef, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Button,
@@ -266,43 +266,67 @@ function GroupRows({ group, density, onHistory, onAdjust }: { group: Group; dens
         <GroupHeading group={group} />
       </DataGroupRow>
       {group.balances.map(balance => (
-        <DataRow key={`${balance.location_id}:${balance.item_id}`}>
-          <DataCell>
-            <ItemNameCode name={balance.item_name} code={balance.item_code} density={density} />
-          </DataCell>
-          <DataCell numeric>
-            <QuantityText value={balance.quantity} unit={balance.base_uom} />
-          </DataCell>
-          {/* `wrap` so the History tooltip is not clipped by the cell's overflow. */}
-          <DataCell align="right" wrap>
-            <span className="flex items-center justify-end gap-1.5">
-              <IconButton
-                label={`History of ${balance.item_name} at ${group.label}`}
-                tooltip="History"
-                tooltipSide="left"
-                icon={<HistoryIcon />}
-                onClick={() => onHistory(balance)}
-                // Figma R1 / R4: 30px icon button, 24px tall in Compact.
-                className={density === 'compact' ? 'h-6! w-[30px]!' : 'h-[30px]! w-[30px]!'}
-              />
-              {onAdjust ? (
-                <Button
-                  size="xs"
-                  variant="secondary"
-                  className={density === 'compact' ? 'h-[25px]!' : ''}
-                  aria-label={`Adjust ${balance.item_name} at ${group.label}`}
-                  onClick={() => onAdjust(balance)}
-                >
-                  Adjust
-                </Button>
-              ) : null}
-            </span>
-          </DataCell>
-        </DataRow>
+        <BalanceRow
+          key={`${balance.location_id}:${balance.item_id}`}
+          balance={balance}
+          groupLabel={group.label}
+          density={density}
+          onHistory={onHistory}
+          onAdjust={onAdjust}
+        />
       ))}
     </>
   );
 }
+
+/**
+ * One balance row, memoised (ADR-0021 D-03 "save on screen < 300 ms"): after an
+ * adjustment only the patched row (a new balance object) renders again, not
+ * the whole table. The callbacks from the page must be stable.
+ */
+const BalanceRow = memo(function BalanceRow({
+  balance,
+  groupLabel,
+  density,
+  onHistory,
+  onAdjust,
+}: { balance: StockBalance; groupLabel: string; density: Density } & RowActions) {
+  return (
+    <DataRow>
+      <DataCell>
+        <ItemNameCode name={balance.item_name} code={balance.item_code} density={density} />
+      </DataCell>
+      <DataCell numeric>
+        <QuantityText value={balance.quantity} unit={balance.base_uom} />
+      </DataCell>
+      {/* `wrap` so the History tooltip is not clipped by the cell's overflow. */}
+      <DataCell align="right" wrap>
+        <span className="flex items-center justify-end gap-1.5">
+          <IconButton
+            label={`History of ${balance.item_name} at ${groupLabel}`}
+            tooltip="History"
+            tooltipSide="left"
+            icon={<HistoryIcon />}
+            onClick={() => onHistory(balance)}
+            // Figma R1 / R4: 30px icon button, 24px tall in Compact.
+            className={density === 'compact' ? 'h-6! w-[30px]!' : 'h-[30px]! w-[30px]!'}
+          />
+          {onAdjust ? (
+            <Button
+              size="xs"
+              variant="secondary"
+              className={density === 'compact' ? 'h-[25px]!' : ''}
+              aria-label={`Adjust ${balance.item_name} at ${groupLabel}`}
+              onClick={() => onAdjust(balance)}
+            >
+              Adjust
+            </Button>
+          ) : null}
+        </span>
+      </DataCell>
+    </DataRow>
+  );
+});
 
 function BalanceCards({ groups, onHistory, onAdjust }: { groups: Group[] } & RowActions) {
   return (

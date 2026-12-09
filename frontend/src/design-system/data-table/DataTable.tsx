@@ -4,6 +4,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -72,6 +73,10 @@ export function DataTable({ settings, ariaLabel, caption, children, maxHeight, c
     return () => observer.disconnect();
   }, [enabled]);
 
+  // A stable context value: memoised rows (e.g. Stock Ledger balances) are not re-rendered by a new object.
+  const visibleCount = visibleColumns.length;
+  const contextValue = useMemo(() => ({ density, visibleCount }), [density, visibleCount]);
+
   const fitted = enabled ? fitColumnWidths(visibleColumns, storedWidthOf, available) : undefined;
   const widthOf = (id: string) => fitted?.get(id);
 
@@ -108,7 +113,7 @@ export function DataTable({ settings, ariaLabel, caption, children, maxHeight, c
   };
 
   return (
-    <DataTableContext.Provider value={{ density, visibleCount: visibleColumns.length }}>
+    <DataTableContext.Provider value={contextValue}>
       <div ref={scrollRef} className={`overflow-auto ${className}`} style={maxHeight === undefined ? undefined : { maxHeight }}>
         <table
           ref={tableRef}

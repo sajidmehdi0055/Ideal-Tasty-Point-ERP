@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Button,
@@ -251,13 +251,14 @@ function StockLedgerContent({
   // The approved G2 frame (115:11417) shows History as the item across all
   // locations ("All locations", "Balance now … (2 locations)"); the location
   // select stays available to narrow it to one location.
-  function openHistory(balance: StockBalance) {
+  // Stable (only state setters): the memoised balance rows keep it between renders.
+  const openHistory = useCallback((balance: StockBalance) => {
     setMovementItem({ id: balance.item_id, label: `${balance.item_name} (${balance.item_code})` });
     setMovementLocation('');
     setMovementSearch('');
     setMovementType('');
     setTab('movements');
-  }
+  }, []);
 
   /**
    * ADR-0021 D-01.1: a save changes only its own balance row — to the balance
