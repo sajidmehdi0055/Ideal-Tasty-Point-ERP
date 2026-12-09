@@ -73,22 +73,22 @@ A recommendation is the Master's proposal, not an approved rule.
 - Question: deactivating a supplier and deactivating a stock location are Owner-only by earlier decisions, so the permission matrix keeps them locked. Should the Owners be able to give these two to a Manager or Store Keeper too?
 - Recommendation: keep them Owner-only for now.
 
-### Q-028 — "Generic / No Brand"
-- Question: should the default brand "Generic / No Brand" (ADR-0003) be protected from renaming and deactivation? Today both are allowed.
-- Recommendation: protect it.
+### Q-031 — More received than sent on a transfer
+- Blocks: receiving a transfer with a larger quantity than was sent (today refused; ADR-0011 A-04).
+- Question: when more arrives at the kitchen than the store sent (the store sent more than it recorded), what should happen? Options: (a) allow it: the extra is also taken out of the sending store's stock at the moment of receiving, with a reason; (b) keep refusing it: the store first corrects its stock with an adjustment, then the receiver enters the actual quantity.
+- Recommendation: (a), with a mandatory reason and only if the sending store has that much stock.
 
-### Q-029 — Inactive items, brands, packs and suppliers in new records
-- Question: the backend accepts inactive suppliers, pack variants and items in new purchases, pack variants and receipts (shown as "(inactive)"). Block them?
-- Recommendation: block inactive masters in new records; history stays as it is.
-
-### Q-030 — Transfer receive form
-- Question: should the "Received" quantity start empty (the receiver counts and types it) instead of pre-filled with the sent quantity?
-- Recommendation: start empty, so nothing is confirmed without counting.
+### Q-028 (remainder) — Deactivating "Generic / No Brand"
+- Question: brand names can no longer be changed (answered). May "Generic / No Brand" still be deactivated?
+- Recommendation: no, keep it always active, because items without a brand use it.
 
 ## Answered
 
 | ID | Decision | Date | Record |
 |---|---|---|---|
+| Q-028 | Brand names can never be changed after creation (all brands) | 2026-12-09 | [ADR-0016](../decisions/ADR-0016-owner-rules-brand-inactive-transfer-receive.md) |
+| Q-029 | Inactive items and suppliers (and other inactive masters) cannot be chosen in new records | 2026-12-09 | ADR-0016 |
+| Q-030 | Transfer receive: received quantity filled in automatically, plus a field the Store Keeper changes; reason when different | 2026-12-09 | ADR-0016 |
 | Q-004 | Figma optional: build screens from the design system; owner approves from screenshots or the live screen | 2026-12-09 | [ADR-0014](../decisions/ADR-0014-identity-login-sessions.md) |
 | Q-010 | Minimum password length 8 (owner's example); a setting | 2026-12-09 | ADR-0014 |
 | Q-012 | Owner sets a temporary password, changed at next login; the Owner types it (not stored in code) | 2026-12-09 | ADR-0014 |
