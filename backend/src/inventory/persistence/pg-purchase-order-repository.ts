@@ -3,9 +3,11 @@ import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import type { PurchaseOrderRepository } from '../application/purchase-order-repository.js';
+import { likePattern, toPage, withoutCursorText, type Page } from '../domain/paging.js';
+import { PURCHASE_ORDER_STATUSES } from '../domain/purchase-order.js';
 import type {
-  PurchaseOrder, PurchaseOrderInput, PurchaseOrderLine, PurchaseOrderLineInput, PurchaseOrderListQuery, PurchaseOrderPatch,
-  PurchaseOrderReceiptRef, PurchaseOrderStatus, PurchaseOrderSummary,
+  PurchaseOrder, PurchaseOrderInput, PurchaseOrderLine, PurchaseOrderLineInput, PurchaseOrderLineView, PurchaseOrderListQuery,
+  PurchaseOrderPatch, PurchaseOrderReceiptRef, PurchaseOrderStatus, PurchaseOrderStatusCounts, PurchaseOrderSummary, PurchaseOrderView,
 } from '../domain/purchase-order.js';
 import { appendPurchaseOrderAudit } from './purchase-order-audit.js';
 import { assertPackBrandAndUnitActive } from './active-references.js';
@@ -68,6 +70,36 @@ export async function loadPurchaseOrderDetail(client: Queryable, header: Purchas
     updated_at: header.updated_at.toISOString(),
     lines: lines.rows,
     receipts: receipts.rows.map(r => ({ ...r, created_at: r.created_at.toISOString() })),
+  };
+}
+
+/**
+ * Adds the display fields to a loaded detail (ADR-0021 D-01.2): supplier name
+ * and, per line, item code / name / base unit, brand and pack unit. Only API
+ * responses carry them; audit snapshots keep the plain detail.
+ */
+export async function withPurchaseOrderLabels(client: Queryable, order: PurchaseOrder): Promise<PurchaseOrderView> {
+  const supplier = await client.query<{ name: string }>('SELECT name FROM supplier_master WHERE id = $1', [order.supplier_id]);
+  const labels = await client.query<Omit<PurchaseOrderLineView, keyof PurchaseOrderLine> & { pack_variant_id: string }>(
+    `SELECT pv.id AS pack_variant_id, im.item_code, im.item_name, bu.name AS base_uom, b.name AS brand_name,
+            pu.name AS pack_uom_name, pv.conversion_factor
+     FROM pack_variant pv
+     JOIN item_master im ON im.id = pv.item_id
+     JOIN uom_master bu ON bu.id = im.base_uom_id
+     JOIN brand_master b ON b.id = pv.brand_id
+     JOIN uom_master pu ON pu.id = pv.pack_uom_id
+     WHERE pv.id = ANY($1::uuid[])`,
+    [[...new Set(order.lines.map(line => line.pack_variant_id))]],
+  );
+  const byPack = new Map(labels.rows.map(({ pack_variant_id, ...label }) => [pack_variant_id, label]));
+  return {
+    ...order,
+    supplier_name: supplier.rows[0]?.name ?? '',
+    lines: order.lines.map(line => {
+      const label = byPack.get(line.pack_variant_id);
+      if (!label) throw new Error('Purchase order line references a missing pack variant');
+      return { ...line, ...label };
+    }),
   };
 }
 
@@ -156,7 +188,7 @@ async function insertLines(client: PoolClient, orderId: string, revision: number
 export class PgPurchaseOrderRepository implements PurchaseOrderRepository {
   constructor(private readonly pool: Pool) {}
 
-  async create(input: PurchaseOrderInput, auth: AuthContext): Promise<PurchaseOrder | null> {
+  async create(input: PurchaseOrderInput, auth: AuthContext): Promise<PurchaseOrderView | null> {
     return withTransaction(this.pool, async (client) => {
       if (!await checkLines(client, input.lines, auth)) return null;
       await assertSupplierUsable(client, input.supplier_id);
@@ -171,11 +203,11 @@ export class PgPurchaseOrderRepository implements PurchaseOrderRepository {
       await insertLines(client, header.id, header.revision, input.lines);
       const order = await loadPurchaseOrderDetail(client, header);
       await appendPurchaseOrderAudit(client, auth, 'CREATE', null, order);
-      return order;
+      return withPurchaseOrderLabels(client, order);
     });
   }
 
-  async update(id: string, patch: PurchaseOrderPatch, auth: AuthContext): Promise<PurchaseOrder | null> {
+  async update(id: string, patch: PurchaseOrderPatch, auth: AuthContext): Promise<PurchaseOrderView | null> {
     return withTransaction(this.pool, async (client) => {
       const header = await selectPurchaseOrderHeader(client, id, auth.branchId, true);
       if (!header) return null;
@@ -199,16 +231,16 @@ export class PgPurchaseOrderRepository implements PurchaseOrderRepository {
       if (patch.lines) await insertLines(client, id, revision, patch.lines);
       const after = await loadPurchaseOrderDetail(client, updatedHeader);
       await appendPurchaseOrderAudit(client, auth, 'UPDATE', before, after);
-      return after;
+      return withPurchaseOrderLabels(client, after);
     });
   }
 
-  async cancel(id: string, reason: string, auth: AuthContext): Promise<PurchaseOrder | null> {
+  async cancel(id: string, reason: string, auth: AuthContext): Promise<PurchaseOrderView | null> {
     return this.finish(id, reason, auth, 'ISSUED', 'CANCELLED', 'CANCEL',
       'Only a purchase order without receipts (ISSUED) can be cancelled; a partly received one is closed instead');
   }
 
-  async close(id: string, reason: string, auth: AuthContext): Promise<PurchaseOrder | null> {
+  async close(id: string, reason: string, auth: AuthContext): Promise<PurchaseOrderView | null> {
     return this.finish(id, reason, auth, 'PARTIALLY_RECEIVED', 'CLOSED', 'CLOSE',
       'Only a partly received purchase order can be closed; one without receipts is cancelled instead');
   }
@@ -216,7 +248,7 @@ export class PgPurchaseOrderRepository implements PurchaseOrderRepository {
   private async finish(
     id: string, reason: string, auth: AuthContext,
     from: PurchaseOrderStatus, to: PurchaseOrderStatus, action: 'CANCEL' | 'CLOSE', conflictMessage: string,
-  ): Promise<PurchaseOrder | null> {
+  ): Promise<PurchaseOrderView | null> {
     return withTransaction(this.pool, async (client) => {
       const header = await selectPurchaseOrderHeader(client, id, auth.branchId, true);
       if (!header) return null;
@@ -231,26 +263,54 @@ export class PgPurchaseOrderRepository implements PurchaseOrderRepository {
       );
       const after = await loadPurchaseOrderDetail(client, updated.rows[0]!);
       await appendPurchaseOrderAudit(client, auth, action, before, after);
-      return after;
+      return withPurchaseOrderLabels(client, after);
     });
   }
 
-  async list(query: PurchaseOrderListQuery, auth: AuthContext): Promise<PurchaseOrderSummary[]> {
-    const result = await this.pool.query<Omit<PurchaseOrderSummary, 'created_at' | 'updated_at'> & { created_at: Date; updated_at: Date }>(
+  async list(query: Omit<PurchaseOrderListQuery, 'summary'>, auth: AuthContext): Promise<Page<PurchaseOrderSummary>> {
+    const limit = query.limit;
+    const cursor = query.cursor ?? null;
+    const result = await this.pool.query<Omit<PurchaseOrderSummary, 'created_at' | 'updated_at'> & {
+      created_at: Date; updated_at: Date; created_at_text: string;
+    }>(
       `SELECT po.id, po.po_number, po.supplier_id, sm.name AS supplier_name, to_char(po.order_date, 'YYYY-MM-DD') AS order_date,
               po.status,
               (SELECT count(*) FROM purchase_order_line l WHERE l.purchase_order_id = po.id AND l.revision = po.revision)::int AS line_count,
               (SELECT count(*) FROM goods_receipt gr WHERE gr.purchase_order_id = po.id)::int AS receipt_count,
-              po.created_at, po.updated_at
+              po.created_at, po.updated_at, po.created_at::text AS created_at_text
        FROM purchase_order po JOIN supplier_master sm ON sm.id = po.supplier_id
        WHERE po.branch_id = $1 AND ($2::text IS NULL OR po.status = $2)
-       ORDER BY po.order_date DESC, po.created_at DESC`,
-      [auth.branchId, query.status ?? null],
+         AND ($3::uuid IS NULL OR po.supplier_id = $3)
+         AND ($4::date IS NULL OR po.order_date >= $4::date) AND ($5::date IS NULL OR po.order_date <= $5::date)
+         AND ($6::text IS NULL OR po.po_number ILIKE $6 OR sm.name ILIKE $6)
+         AND ($7::date IS NULL OR (po.order_date, po.created_at, po.id) < ($7::date, $8::timestamptz, $9::uuid))
+       ORDER BY po.order_date DESC, po.created_at DESC, po.id DESC
+       LIMIT $10`,
+      [
+        auth.branchId, query.status ?? null, query.supplier_id ?? null, query.date_from ?? null, query.date_to ?? null,
+        query.search ? likePattern(query.search) : null,
+        cursor?.[0] ?? null, cursor?.[1] ?? null, cursor?.[2] ?? null, limit === undefined ? null : limit + 1,
+      ],
     );
-    return result.rows.map(r => ({ ...r, created_at: r.created_at.toISOString(), updated_at: r.updated_at.toISOString() }));
+    const map = (row: (typeof result.rows)[number]): PurchaseOrderSummary => {
+      const r = withoutCursorText(row);
+      return { ...r, created_at: r.created_at.toISOString(), updated_at: r.updated_at.toISOString() };
+    };
+    if (limit === undefined) return { rows: result.rows.map(map), next_cursor: null };
+    return toPage(result.rows, limit, row => [row.order_date, row.created_at_text, row.id], map);
   }
 
-  async get(id: string, auth: AuthContext): Promise<PurchaseOrder | null> {
+  async statusCounts(auth: AuthContext): Promise<PurchaseOrderStatusCounts> {
+    const result = await this.pool.query<{ status: PurchaseOrderStatus; n: number }>(
+      'SELECT status, count(*)::int AS n FROM purchase_order WHERE branch_id = $1 GROUP BY status',
+      [auth.branchId],
+    );
+    const counts = Object.fromEntries(PURCHASE_ORDER_STATUSES.map(status => [status, 0])) as PurchaseOrderStatusCounts;
+    for (const row of result.rows) counts[row.status] = row.n;
+    return counts;
+  }
+
+  async get(id: string, auth: AuthContext): Promise<PurchaseOrderView | null> {
     // One snapshot for header, lines and receipts, so a concurrent receipt or
     // edit can never produce a mixed view.
     const client = await this.pool.connect();
@@ -258,7 +318,7 @@ export class PgPurchaseOrderRepository implements PurchaseOrderRepository {
     try {
       await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
       const header = await selectPurchaseOrderHeader(client, id, auth.branchId, false);
-      const order = header ? await loadPurchaseOrderDetail(client, header) : null;
+      const order = header ? await withPurchaseOrderLabels(client, await loadPurchaseOrderDetail(client, header)) : null;
       await client.query('COMMIT');
       return order;
     } catch (error) {

@@ -14,7 +14,7 @@ import type { StockRepository } from '../../src/inventory/application/stock-repo
 import type { GoodsReceiptRepository } from '../../src/inventory/application/goods-receipt-repository.js';
 import type { PurchaseOrderRepository } from '../../src/inventory/application/purchase-order-repository.js';
 import type { StockTransferRepository } from '../../src/inventory/application/stock-transfer-repository.js';
-import type { PurchaseOrder } from '../../src/inventory/domain/purchase-order.js';
+import type { PurchaseOrderView } from '../../src/inventory/domain/purchase-order.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
 
 const poId = 'b1b1b1b1-1111-4111-8111-111111111111';
@@ -27,11 +27,12 @@ const owner: AuthContext = withRoleDefaults({ userId: 'owner-1', role: 'OWNER', 
 const manager: AuthContext = withRoleDefaults({ userId: 'manager-1', role: 'MANAGER', branchId: 'branch-1' });
 const line = { item_id: itemId, brand_id: brandId, pack_variant_id: packId, ordered_quantity: '10', rate: '1500' };
 const input = { supplier_id: supplierId, order_date: '2026-09-20', lines: [line] };
-const saved: PurchaseOrder = {
-  id: poId, po_number: 'PO-000001', branch_id: 'branch-1', supplier_id: supplierId, order_date: '2026-09-20',
+const saved: PurchaseOrderView = {
+  id: poId, po_number: 'PO-000001', branch_id: 'branch-1', supplier_id: supplierId, supplier_name: 'Metro', order_date: '2026-09-20',
   status: 'ISSUED', status_reason: null, revision: 1, created_at: '2026-09-20T00:00:00Z', updated_at: '2026-09-20T00:00:00Z',
   lines: [{ id: 'l1', line_no: 1, item_id: itemId, brand_id: brandId, pack_variant_id: packId, ordered_quantity: '10.000000', rate: '1500.000000',
-    received_quantity: '0.000000', pending_quantity: '10.000000', excess_quantity: '0.000000' }],
+    received_quantity: '0.000000', pending_quantity: '10.000000', excess_quantity: '0.000000',
+    item_code: 'ITM-000001', item_name: 'Ghee', base_uom: 'kg', brand_name: 'Dalda', pack_uom_name: 'TIN', conversion_factor: '16.000000' }],
   receipts: [],
 };
 
@@ -55,7 +56,7 @@ function setup(auth: AuthContext | null = owner) {
     update: vi.fn<PurchaseOrderRepository['update']>().mockResolvedValue(saved),
     cancel: vi.fn<PurchaseOrderRepository['cancel']>().mockResolvedValue({ ...saved, status: 'CANCELLED', status_reason: 'x' }),
     close: vi.fn<PurchaseOrderRepository['close']>().mockResolvedValue({ ...saved, status: 'CLOSED', status_reason: 'x' }),
-    list: vi.fn<PurchaseOrderRepository['list']>().mockResolvedValue([]),
+    list: vi.fn<PurchaseOrderRepository['list']>().mockResolvedValue({ rows: [], next_cursor: null }),
     get: vi.fn<PurchaseOrderRepository['get']>().mockResolvedValue(saved),
   } satisfies PurchaseOrderRepository;
   const app = buildApp({ ...unused, purchaseOrderRepository: orders, authProvider: async () => withRoleDefaults(auth) });

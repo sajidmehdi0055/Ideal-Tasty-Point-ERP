@@ -19,6 +19,19 @@ import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate } from './helpers/migrate-cli.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
 
+/** Audit snapshots keep the plain PO detail; API responses add display fields (ADR-0021 D-01.2). */
+const LINE_LABELS = ['item_code', 'item_name', 'base_uom', 'brand_name', 'pack_uom_name', 'conversion_factor'];
+function plain<T extends { supplier_name?: string; lines: object[] }>(order: T): Record<string, unknown> {
+  const header: Record<string, unknown> = { ...order };
+  delete header.supplier_name;
+  header.lines = order.lines.map(line => {
+    const copy: Record<string, unknown> = { ...line };
+    for (const key of LINE_LABELS) delete copy[key];
+    return copy;
+  });
+  return header;
+}
+
 const connectionString = process.env.TEST_DATABASE_URL;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
 
@@ -109,7 +122,7 @@ describe('S-06 Purchase Order (real PostgreSQL)', () => {
       expect([await count('purchase_record'), await count('stock_movement')]).toEqual(before);
       const audit = await admin.query('SELECT * FROM purchase_order_audit WHERE purchase_order_id=$1', [po.id]);
       expect(audit.rows).toHaveLength(1);
-      expect(audit.rows[0]).toMatchObject({ action: 'CREATE', before_data: null, after_data: po, actor_id: 'manager-a', actor_role: 'MANAGER', branch_id: 'branch-a', goods_receipt_id: null });
+      expect(audit.rows[0]).toMatchObject({ action: 'CREATE', before_data: null, after_data: plain(po), actor_id: 'manager-a', actor_role: 'MANAGER', branch_id: 'branch-a', goods_receipt_id: null });
       expect((await app.inject({ method: 'GET', url: `/api/inventory/purchase-orders/${po.id}` })).json()).toEqual(po);
       const list = (await app.inject({ method: 'GET', url: '/api/inventory/purchase-orders' })).json();
       expect(list.find((r: { id: string }) => r.id === po.id)).toMatchObject({ po_number: po.po_number, supplier_name: sup.name, status: 'ISSUED', line_count: 2, receipt_count: 0 });
@@ -160,8 +173,8 @@ describe('S-06 Purchase Order (real PostgreSQL)', () => {
     expect(await count('purchase_order_line', 'purchase_order_id=$1 AND revision=2', [po.id])).toBe(2);
     const audit = (await admin.query(`SELECT * FROM purchase_order_audit WHERE purchase_order_id=$1 AND action='UPDATE'`, [po.id])).rows;
     expect(audit).toHaveLength(1);
-    expect(audit[0].before_data).toEqual(po);
-    expect(audit[0].after_data).toEqual(edited);
+    expect(audit[0].before_data).toEqual(plain(po));
+    expect(audit[0].after_data).toEqual(plain(edited));
     expect(audit[0]).toMatchObject({ actor_role: 'MANAGER' });
     // Header-only edit keeps the revision.
     expect(await pos.update(po.id, { order_date: await businessDate(-1) }, owner)).toMatchObject({ revision: 2, order_date: await businessDate(-1) });
@@ -225,9 +238,9 @@ describe('S-06 Purchase Order (real PostgreSQL)', () => {
       expect(audit.map(r => r.action)).toEqual(['CREATE', 'RECEIPT', 'RECEIPT']);
       expect(audit[1]).toMatchObject({ goods_receipt_id: r1.id, actor_role: 'MANAGER' });
       expect(audit[1].before_data).toMatchObject({ status: 'ISSUED', lines: [{ received_quantity: '0.000000' }, { received_quantity: '0.000000' }], receipts: [] });
-      expect(audit[1].after_data).toEqual(afterFirst);
+      expect(audit[1].after_data).toEqual(plain(afterFirst));
       expect(audit[2]).toMatchObject({ goods_receipt_id: r2.id });
-      expect(audit[2].after_data).toEqual(done);
+      expect(audit[2].after_data).toEqual(plain(done));
 
       // Direct receiving without a PO still works (O-02); the receipt list shows the PO number only for PO receipts.
       const direct = (await receipts.create({ supplier_id: sup.id, location_id: loc.id, receipt_date: date, lines: [rLine(a)] }, owner))!;
@@ -280,7 +293,7 @@ describe('S-06 Purchase Order (real PostgreSQL)', () => {
     await expect(pos.cancel(p1.id, 'again', owner)).rejects.toMatchObject({ status: 409, code: 'PO_STATUS_CONFLICT' });
     const cancelAudit = (await admin.query(`SELECT * FROM purchase_order_audit WHERE purchase_order_id=$1 AND action='CANCEL'`, [p1.id])).rows;
     expect(cancelAudit).toHaveLength(1);
-    expect(cancelAudit[0]).toMatchObject({ actor_role: 'MANAGER', before_data: { status: 'ISSUED' }, after_data: cancelled });
+    expect(cancelAudit[0]).toMatchObject({ actor_role: 'MANAGER', before_data: { status: 'ISSUED' }, after_data: plain(cancelled) });
 
     const { po: p2 } = await issuedPo([poLine(a, '10')], sup);
     await receipts.create({ supplier_id: sup.id, location_id: loc.id, receipt_date: date, purchase_order_id: p2.id, lines: [rLine(a, p2.lines[0]!.id, '3')] }, owner);
@@ -292,8 +305,9 @@ describe('S-06 Purchase Order (real PostgreSQL)', () => {
       .rejects.toMatchObject({ status: 409, code: 'PO_NOT_OPEN' });
     await expect(pos.close(p2.id, 'again', owner)).rejects.toMatchObject({ status: 409, code: 'PO_STATUS_CONFLICT' });
     const closeAudit = (await admin.query(`SELECT * FROM purchase_order_audit WHERE purchase_order_id=$1 AND action='CLOSE'`, [p2.id])).rows;
-    expect(closeAudit[0]).toMatchObject({ actor_role: 'MANAGER', before_data: { status: 'PARTIALLY_RECEIVED' }, after_data: closed });
-    expect((await pos.list({ status: 'CLOSED' }, owner)).map(r => r.id)).toContain(p2.id);
+    expect(closeAudit[0]).toMatchObject({ actor_role: 'MANAGER', before_data: { status: 'PARTIALLY_RECEIVED' }, after_data: plain(closed) });
+    expect(closeAudit[0].after_data.lines[0]).not.toHaveProperty('item_name');
+    expect((await pos.list({ status: 'CLOSED' }, owner)).rows.map(r => r.id)).toContain(p2.id);
   });
 
   it('isolates branches: another branch cannot read, list, edit, cancel, close or receive against a PO (404, nothing written)', async () => {
@@ -301,7 +315,7 @@ describe('S-06 Purchase Order (real PostgreSQL)', () => {
     const { po, sup } = await issuedPo([poLine(pA)]);
     const locB = await store(managerB);
     await expect(pos.get(po.id, managerB)).resolves.toBeNull();
-    expect((await pos.list({}, managerB)).map(r => r.id)).not.toContain(po.id);
+    expect((await pos.list({}, managerB)).rows.map(r => r.id)).not.toContain(po.id);
     await expect(pos.update(po.id, { order_date: await businessDate(0) }, managerB)).resolves.toBeNull();
     await expect(pos.cancel(po.id, 'x', managerB)).resolves.toBeNull();
     await expect(pos.close(po.id, 'x', managerB)).resolves.toBeNull();

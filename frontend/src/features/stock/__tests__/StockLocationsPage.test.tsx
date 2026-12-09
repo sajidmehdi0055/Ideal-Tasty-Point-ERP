@@ -146,7 +146,8 @@ describe('StockLocationsPage (UI-STOCK-002, desktop)', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create location' }));
     expect(stockApi.createLocation).toHaveBeenCalledWith({ name: 'Freezer 3', location_type: 'FREEZER', parent_id: MAIN.id });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(stockApi.listLocations).toHaveBeenCalledTimes(2);
+    // ADR-0021 D-01.1: the new row comes from the save answer; the list is not read again.
+    expect(stockApi.listLocations).toHaveBeenCalledTimes(1);
   });
 
   it('creates a store without parent_id and shows a 409 duplicate name inline', async () => {

@@ -10,9 +10,8 @@ interface MovementTypeFilterProps {
 }
 
 /**
- * "All types" select on the Movements tab (Figma R6 134:15825). The movements
- * API has no type parameter (only item_id / location_id), so the list is
- * filtered in the browser — see MovementsView.
+ * "All types" select on the Movements tab (Figma R6 134:15825). The choice is
+ * a server filter (`movement_type`) — see MovementsView.
  */
 export function MovementTypeFilter({ value, onChange, className = '' }: MovementTypeFilterProps) {
   return (

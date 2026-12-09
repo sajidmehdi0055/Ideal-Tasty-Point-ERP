@@ -1,4 +1,35 @@
-# Current Handoff — ADR-0019 slice S2 kitchen demand and approval setting — fast-forwarded to main 0f52b50, NOT pushed
+# Current Handoff — ADR-0021 speed first + speed batch 1 — fast-forwarded to main d61c48f, NOT pushed
+
+Date: 2026-12-09. Branch `perf/batch-1` (from `docs/speed-principles` = main 2edabfa + ADR-0021 + performance audit; merged with main d61ad34). Authority: owner instruction "speed first" ([ADR-0021](../decisions/ADR-0021-speed-first.md), Q-045). Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; additive migration `202612090060_perf_list_indexes` — indexes only, not run on any real database).
+
+## What
+
+- ADR-0021 rules and targets; docs/engineering/performance-audit-2026-12.md (before / after numbers); contract docs/engineering/perf-batch-1-contract.md.
+- Stock Ledger movements paged by `ledger_seq` cursor (`X-Next-Cursor`, server filters, Load more); balances and minus-stock queries rewritten; six indexes.
+- Purchases, POs, pack variants: display fields, optional paging and server search (no `limit` = full list as before).
+- Row-level updates after saves (purchases, pack variants, brands, units, suppliers, locations, ledger balances with `balance_after` from the save transaction); Load more de-duplicates.
+- ETag / 304 on master lists (`private, no-cache`); gzip / brotli with node:zlib for bodies ≥ 1 KB, never `text/event-stream` or `/api/auth/`.
+- Measured: movements 13.2 MB / 87 s on a slowed phone → 5.3 KB / 0.7 s; every endpoint p95 < 200 ms at 50k–100k ledger rows; saves p95 ≤ 128 ms.
+- **Deploy backend and frontend together** (movements now page by default).
+
+## Verification
+
+Backend unit 863, integration 308; frontend 776; backup tests 64 / 0; reference docs up to date; upgrade from main d61ad34 with demo data, Down / Up verified; 21 endpoints backward compatible (old and new API on one database).
+
+## Independent review
+
+- QA **PASS WITH NOTES** on bbf699d (duplicate row on Load more, balance after save, search tests, sort) → fixed in d61c48f, re-checked **PASS**.
+- Security **PASS WITH NOTES** on bbf699d (forged cursor 500, pack-variant cursor branch, no compression on auth) → fixed, re-checked **PASS** (`balance_after` only with `stock.view`).
+
+## Next recommended action
+
+1. Notifications P1a (`feat/notifications-p1a`, in progress) — merge main first.
+2. Speed batch 2 (transfers, receipts, demands, code splitting, frontend master-data cache) — now unblocked.
+3. Record the ADR-0014 update for approval-phone sessions (design §16) before P1b.
+
+---
+
+## Previous handoff — ADR-0019 slice S2 kitchen demand and approval setting — fast-forwarded to main 0f52b50, NOT pushed
 
 Date: 2026-12-09. Branch `feat/kitchen-s2` (from 574e142, merged with main 2edabfa; the first builder was stopped unexpectedly and a second engineer finished it). Authority: owner answers Q-032 to Q-038, Q-046, Q-047 ([ADR-0019](../decisions/ADR-0019-kitchen-demand-and-stock-count.md) and its update sections); design docs/engineering/phase4-kitchen-demand-count-design.md rev 2. Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; additive migration `202612090050_inventory_kitchen_demand`, not run on any real database).
 
@@ -25,34 +56,6 @@ Backend unit 26 / 849, integration 17 / 296; frontend 55 / 763; backup script te
 1. Speed batch 1 (`perf/batch-1`, in progress) → review → merge; then speed slices for transfers, receipts and demands.
 2. Notifications P1: design ready (`feat/notifications-design`, owner answers in §15) → security design review → build P1a.
 3. Owner runs `Claude outputs/ITP-upgrade-erp_local.ps1` when ready (now includes 0040 and 0050).
-
----
-
-## Previous handoff — ADR-0019 slice S3 stock count — fast-forwarded to main f6ba1f7, NOT pushed
-
-Date: 2026-12-09. Branch `feat/kitchen-s3-count` (from main 1f3bc44, merged with main a41d326; reference docs regenerated). Authority: owner answers Q-035, Q-036 (OQ-6 blind count, OQ-7 cut-off, OQ-8 block, OQ-9 recount, OQ-10 ALL / SELECTED) in [ADR-0019](../decisions/ADR-0019-kitchen-demand-and-stock-count.md); design docs/engineering/phase4-kitchen-demand-count-design.md revision 2. Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; additive migration `202612090040_inventory_stock_count`, not run on any real database).
-
-## What
-
-- Stock count per location (whole location or chosen items): Store Keeper starts, counts (no book quantity anywhere for callers without `stock.view`), submits; Manager / Owner reviews book at count, book now, movements since count and difference, sends chosen lines back for recount, finalises → one ADJUSTMENT per difference with reason "Stock count CNT-…" (reserved; manual use refused).
-- Cut-off by a ledger sequence number drawn after the item+location lock; `book_at_count` set only by trigger; finalise blocked by pending transfers into the location (`PENDING_TRANSFERS_TO_LOCATION`) and by adjustments that would lower a minus balance (`COUNT_ADJUSTMENT_NEGATIVE`).
-- Permissions `count.view`, `count.enter`, `count.finalise`; Store Keeper seeded with view / enter plus `item.view`, `location.view` (OQ-5). Contract: docs/engineering/stock-count-contract.md.
-- **Upgrade:** re-run `runtime-grants.sql` after the migration (new ledger sequence grant), or every stock movement fails.
-
-## Verification
-
-Backend unit 25 / 817, integration 16 / 249; frontend 53 / 728; backup script tests 64 / 0; reference docs up to date.
-
-## Independent review
-
-- Security **PASS WITH NOTES** on f6ba1f7 (blind count, finalise integrity, reserved reason, scoping, seeds, Down verified). Notes: counter sees which lines were sent back (inherent); API role can call `nextval` on the ledger sequence (gaps only); Store Keepers get `item.view` / `location.view` on upgrade (owner-approved).
-- QA **PASS WITH NOTES** on f6ba1f7 (live demo database, 5 / 5 mutations). Notes for a follow-up: a counter who also holds `transfer.send` could probe the book quantity through the minus warning; review table column titles cut at 1024 px; `LOCATION_HAS_OPEN_COUNT` covered only by automated tests.
-
-## Next recommended action
-
-1. Kitchen demand S2 (in progress) — merge after S3 (conflicts expected in permissions, grants and migration-list tests).
-2. Notifications design P1 (in progress).
-3. Follow-up: minus-warning probe during an open count; 1024 px review titles.
 
 ---
 

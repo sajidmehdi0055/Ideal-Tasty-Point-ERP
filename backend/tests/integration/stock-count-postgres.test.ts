@@ -741,7 +741,7 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
   });
 
   it('migration Down refuses while stock counts exist and changes nothing', async () => {
-    // S2 (…0050, numbered after S3) rolls back first; it has no data of its own here.
+    // Later migrations (S2 …0050, perf indexes …0060; no data of their own here) roll back first.
     // P1a (newer) holds outbox events written by the producer hooks here; remove them so its Down passes and this one is tested.
     await removeNotificationRowsForDownTest(admin);
     await runAuthoritativeMigrateDownTo(connectionString, schema, COUNT_MIGRATION);

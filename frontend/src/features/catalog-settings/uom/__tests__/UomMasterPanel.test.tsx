@@ -78,7 +78,7 @@ describe('UomMasterPanel', () => {
     expect(screen.getByText('No units match your search')).toBeInTheDocument();
   });
 
-  it('creates a new unit and reloads the list', async () => {
+  it('creates a new unit and adds its row from the save answer, without a reload', async () => {
     vi.mocked(uomApi.listUoms).mockResolvedValue([kg]);
     vi.mocked(uomApi.createUom).mockResolvedValue({ ...liter, name: 'PACKET', unit_type: 'PACKAGING' });
     render(<UomMasterPanel />);
@@ -92,7 +92,24 @@ describe('UomMasterPanel', () => {
     await waitFor(() =>
       expect(uomApi.createUom).toHaveBeenCalledWith({ name: 'PACKET', unit_type: 'PACKAGING' }),
     );
-    await waitFor(() => expect(uomApi.listUoms).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('PACKET')).toBeInTheDocument();
+    expect(uomApi.listUoms).toHaveBeenCalledTimes(1);
+  });
+
+  it('places loaded and saved units by the same order (byName), so a saved row lands where a reload puts it', async () => {
+    // The server's order (database collation) may differ; the panel orders both the same way.
+    vi.mocked(uomApi.listUoms).mockResolvedValue([liter, kg]);
+    vi.mocked(uomApi.createUom).mockResolvedValue({ ...liter, id: 'u-new', name: 'gram', unit_type: 'WEIGHT' });
+    render(<UomMasterPanel />);
+    await screen.findByText('KG');
+    const names = () => screen.getAllByRole('row').slice(1).map(row => within(row).getAllByRole('cell')[0]!.textContent);
+    expect(names()).toEqual(['KG', 'LITER']);
+    await userEvent.click(screen.getByRole('button', { name: /new unit/i }));
+    await userEvent.type(screen.getByLabelText(/^name/i), 'gram');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: /unit type/i }), 'Weight');
+    await userEvent.click(screen.getByRole('button', { name: /create unit/i }));
+    await screen.findByText('gram');
+    expect(names()).toEqual(['gram', 'KG', 'LITER']);
   });
 
   it('shows a field-level error and banner on a 409 duplicate name', async () => {

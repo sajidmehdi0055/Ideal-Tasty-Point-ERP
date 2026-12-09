@@ -6,7 +6,8 @@ import { unitLabel } from '../../../lib/format';
 import { createAdjustment } from '../api';
 import { codeSuffix, describeStockError } from '../format';
 import { formatQuantity, formatQuantityValue, parseQuantity, QUANTITY_INPUT_PATTERN } from '../quantity';
-import type { StockBalance, StockMovement } from '../types';
+import type { SavedStockMovement } from '../api';
+import type { StockBalance } from '../types';
 
 export const MAX_REASON_CHARS = 500;
 
@@ -22,7 +23,7 @@ interface AdjustStockDialogProps {
   balance: StockBalance;
   /** "Main Store › Freezer 1" for the summary. */
   locationLabel: string;
-  onSaved: (movement: StockMovement) => void;
+  onSaved: (movement: SavedStockMovement) => void;
   onClose: () => void;
 }
 

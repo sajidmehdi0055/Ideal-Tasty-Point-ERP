@@ -8,7 +8,7 @@ import type { Item } from '../../items/types';
 import * as stockApi from '../api';
 import { ITEM_PICKER_LIMIT } from '../ledger/ItemPicker';
 import { StockLedgerPage } from '../ledger/StockLedgerPage';
-import { BALANCES, FREEZER_2, LOCATIONS, movement, renderWithProviders } from './fixtures';
+import { BALANCES, FREEZER_2, LOCATIONS, movement, renderWithProviders, saved } from './fixtures';
 
 vi.mock('../api');
 vi.mock('../../items/api');
@@ -92,7 +92,7 @@ describe('Opening stock dialog (UI-STOCK-003, G4)', () => {
 
   it('searches active items on the server (search, active=true, limit) and picks one with the keyboard', async () => {
     vi.mocked(stockApi.createOpening).mockResolvedValue(
-      movement('new', OIL.id, FREEZER_2, 'OPENING', '5.000000', null, '2026-10-05T08:00:00Z'),
+      saved(movement('new', OIL.id, FREEZER_2, 'OPENING', '5.000000', null, '2026-10-05T08:00:00Z'), '5.000000'),
     );
     const dialog = await openDialog();
     // Location and quantity are filled, so a form submit would really save — Enter in the picker must not.
@@ -209,9 +209,9 @@ describe('Opening stock dialog (UI-STOCK-003, G4)', () => {
     expect(stockApi.createOpening).not.toHaveBeenCalled();
   });
 
-  it('saves a decimal-string quantity, closes, re-reads balances and confirms in one line', async () => {
+  it('saves a decimal-string quantity, closes, adds the new balance row without a reload and confirms in one line', async () => {
     vi.mocked(stockApi.createOpening).mockResolvedValue(
-      movement('new', OIL.id, FREEZER_2, 'OPENING', '12.500000', null, '2026-10-05T08:00:00Z'),
+      saved(movement('new', OIL.id, FREEZER_2, 'OPENING', '12.500000', null, '2026-10-05T08:00:00Z'), '12.500000'),
     );
     const dialog = await openDialog();
     await fillForm(dialog, ' 12.5 ');
@@ -223,7 +223,9 @@ describe('Opening stock dialog (UI-STOCK-003, G4)', () => {
     const toast = screen.getByRole('status');
     expect(toast).toHaveTextContent('Opening stock saved');
     expect(toast).toHaveTextContent('Cooking Oil · Main Store › Freezer 2 · +12.5 L');
-    await waitFor(() => expect(stockApi.listBalances).toHaveBeenCalledTimes(2));
+    // ADR-0021 D-01.1: the new balance appears from the saved movement; balances are not read again.
+    expect(await screen.findByRole('button', { name: 'Adjust Cooking Oil at Main Store › Freezer 2' })).toBeInTheDocument();
+    expect(stockApi.listBalances).toHaveBeenCalledTimes(1);
   });
 
   const serverErrors: [string, ApiError, 'Item' | 'Location' | 'Quantity' | 'form', RegExp][] = [
@@ -301,7 +303,7 @@ describe('Opening stock dialog (UI-STOCK-003, G4)', () => {
   });
 
   it('cannot be dismissed while saving', async () => {
-    let resolve: (value: ReturnType<typeof movement>) => void = () => undefined;
+    let resolve: (value: ReturnType<typeof saved>) => void = () => undefined;
     vi.mocked(stockApi.createOpening).mockReturnValue(new Promise(done => (resolve = done)));
     const dialog = await openDialog();
     await fillForm(dialog);
@@ -309,7 +311,7 @@ describe('Opening stock dialog (UI-STOCK-003, G4)', () => {
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled();
     expect(within(dialog).getByRole('button', { name: 'Close dialog' })).toBeDisabled();
     expect(within(dialog).getByRole('combobox', { name: 'Item' })).toBeDisabled();
-    resolve(movement('new', OIL.id, FREEZER_2, 'OPENING', '12.000000', null, '2026-10-05T08:00:00Z'));
+    resolve(saved(movement('new', OIL.id, FREEZER_2, 'OPENING', '12.000000', null, '2026-10-05T08:00:00Z'), '12.000000'));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 

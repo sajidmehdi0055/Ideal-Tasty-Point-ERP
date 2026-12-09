@@ -10,7 +10,18 @@ import type { Uom } from '../../catalog-settings/uom/types';
 import * as itemsApi from '../../items/api';
 import type { Item } from '../../items/types';
 import * as api from '../api';
-import type { Brand, PackVariant, PurchaseOrder, PurchaseOrderSummary, PurchaseRecord, Supplier } from '../types';
+import type {
+  Brand,
+  PackVariantView,
+  PurchaseOrder,
+  PurchaseOrderLine,
+  PurchaseOrderLineView,
+  PurchaseOrderSummary,
+  PurchaseOrderView,
+  PurchaseRecordView,
+  PurchaseSummary,
+  Supplier,
+} from '../types';
 
 const T = '2026-11-01T05:00:00Z';
 /** 09 Dec 2026, 15:00 in Karachi. */
@@ -46,16 +57,31 @@ export const DALDA = brand('brand-dalda', 'Dalda');
 export const GENERIC = brand('brand-generic', 'Generic / No Brand');
 export const BRANDS = [GUARD, DALDA, GENERIC];
 
-const pack = (id: string, itemId: string, brandId: string, uomId: string, factor: string, active = true): PackVariant => ({
-  id,
-  item_id: itemId,
-  brand_id: brandId,
-  pack_uom_id: uomId,
-  conversion_factor: factor,
-  active,
-  created_at: T,
-  updated_at: T,
-});
+const ALL_BRANDS: Record<string, string> = { 'brand-guard': 'Guard', 'brand-dalda': 'Dalda', 'brand-generic': 'Generic / No Brand', 'brand-old': 'Old Brand' };
+const ALL_UNITS: Record<string, string> = { 'uom-kg': 'KG', 'uom-bag': 'BAG', 'uom-tin': 'TIN', 'uom-old-sack': 'OLD SACK' };
+
+/** A pack variant as the API sends it (ADR-0021: with item, brand and unit names). */
+const pack = (id: string, itemId: string, brandId: string, uomId: string, factor: string, active = true): PackVariantView => {
+  const owner = ITEMS.find(entry => entry.id === itemId)!;
+  return {
+    id,
+    item_id: itemId,
+    brand_id: brandId,
+    pack_uom_id: uomId,
+    conversion_factor: factor,
+    active,
+    created_at: T,
+    updated_at: T,
+    item_code: owner.item_code,
+    item_name: owner.item_name,
+    base_uom: owner.base_uom,
+    item_active: owner.active,
+    brand_name: ALL_BRANDS[brandId] ?? 'Brand',
+    brand_active: brandId !== 'brand-old',
+    pack_uom_name: ALL_UNITS[uomId] ?? 'PACK',
+    pack_uom_active: uomId !== 'uom-old-sack',
+  };
+};
 export const RICE_GUARD_BAG = pack('pv-rice-guard', 'item-rice', 'brand-guard', 'uom-bag', '25.000000');
 export const RICE_GENERIC_BAG = pack('pv-rice-generic', 'item-rice', 'brand-generic', 'uom-bag', '50.000000', false);
 export const GHEE_DALDA_TIN = pack('pv-ghee-dalda', 'item-ghee', 'brand-dalda', 'uom-tin', '16.000000');
@@ -84,11 +110,11 @@ export const SUPPLIERS = [AL_REHMAN, KARACHI_WHOLESALE, OLD_SUPPLIER];
 export function record(
   id: string,
   supplierId: string,
-  packVariant: PackVariant,
+  packVariant: PackVariantView,
   quantity: string,
   rate: string,
   date: string,
-): PurchaseRecord {
+): PurchaseRecordView {
   return {
     id,
     supplier_id: supplierId,
@@ -99,6 +125,13 @@ export function record(
     rate,
     purchase_date: date,
     created_at: `${date}T06:00:00Z`,
+    supplier_name: SUPPLIERS.find(entry => entry.id === supplierId)?.name ?? 'Supplier',
+    item_code: packVariant.item_code,
+    item_name: packVariant.item_name,
+    base_uom: packVariant.base_uom,
+    brand_name: packVariant.brand_name,
+    pack_uom_name: packVariant.pack_uom_name,
+    conversion_factor: packVariant.conversion_factor,
   };
 }
 
@@ -107,6 +140,28 @@ export const RECORDS = [
   record('pr-2', 'sup-khi', GHEE_DALDA_TIN, '2.000000', '8950.000000', '2026-12-05'),
   record('pr-1', 'sup-khi', RICE_GUARD_BAG, '6.000000', '7500.000000', '2026-11-28'),
 ];
+
+/** What `GET /purchases` answers over `rows` for a query (server filters and search; one page; summary when asked). */
+export function purchasePage(
+  rows: PurchaseRecordView[],
+  query: { supplier_id?: string; search?: string; summary?: boolean } = {},
+): { rows: PurchaseRecordView[]; nextCursor: string | null; summary: PurchaseSummary | null } {
+  const term = query.search?.toLowerCase();
+  const matching = rows.filter(
+    row =>
+      (!query.supplier_id || row.supplier_id === query.supplier_id) &&
+      (!term ||
+        [row.item_name, row.item_code, row.supplier_name, row.brand_name, row.pack_uom_name].some(text => text.toLowerCase().includes(term))),
+  );
+  const summary: PurchaseSummary = {
+    record_count: rows.length,
+    item_count: new Set(rows.map(row => row.item_id)).size,
+    pack_variant_count: new Set(rows.map(row => row.pack_variant_id)).size,
+    supplier_count: new Set(rows.map(row => row.supplier_id)).size,
+    latest: rows[0] ? { purchase_date: rows[0].purchase_date, rate: rows[0].rate } : null,
+  };
+  return { rows: matching, nextCursor: null, summary: query.summary ? summary : null };
+}
 
 export function summary(id: string, number: string, status: PurchaseOrderSummary['status'], lines = 2, receipts = 0): PurchaseOrderSummary {
   return {
@@ -129,13 +184,28 @@ export const SUMMARIES = [
   summary('po-1', 'PO-000001', 'CANCELLED', 1, 0),
 ];
 
-export function order(status: PurchaseOrder['status'], overrides: Partial<PurchaseOrder> = {}): PurchaseOrder {
+/** The names the API adds to a PO line (ADR-0021). */
+export function labelLine(line: PurchaseOrderLine): PurchaseOrderLineView {
+  const packVariant = [...PACKS, RICE_OLD_BRAND_TIN, RICE_GUARD_OLD_UNIT].find(entry => entry.id === line.pack_variant_id)!;
+  return {
+    ...line,
+    item_code: packVariant.item_code,
+    item_name: packVariant.item_name,
+    base_uom: packVariant.base_uom,
+    brand_name: packVariant.brand_name,
+    pack_uom_name: packVariant.pack_uom_name,
+    conversion_factor: packVariant.conversion_factor,
+  };
+}
+
+export function order(status: PurchaseOrder['status'], overrides: Partial<PurchaseOrderView> = {}): PurchaseOrderView {
   const received = status === 'ISSUED' || status === 'CANCELLED' ? '0.000000' : '4.000000';
   return {
     id: 'po-3',
     po_number: 'PO-000003',
     branch_id: 'branch-main',
     supplier_id: 'sup-alrehman',
+    supplier_name: 'Al-Rehman Traders',
     order_date: '2026-12-01',
     status,
     status_reason: null,
@@ -143,7 +213,7 @@ export function order(status: PurchaseOrder['status'], overrides: Partial<Purcha
     created_at: T,
     updated_at: T,
     lines: [
-      {
+      labelLine({
         id: 'pol-1',
         line_no: 1,
         item_id: 'item-rice',
@@ -154,8 +224,8 @@ export function order(status: PurchaseOrder['status'], overrides: Partial<Purcha
         received_quantity: received,
         pending_quantity: status === 'ISSUED' || status === 'CANCELLED' ? '10.000000' : '6.000000',
         excess_quantity: '0.000000',
-      },
-      {
+      }),
+      labelLine({
         id: 'pol-2',
         line_no: 2,
         item_id: 'item-ghee',
@@ -166,7 +236,7 @@ export function order(status: PurchaseOrder['status'], overrides: Partial<Purcha
         received_quantity: status === 'ISSUED' || status === 'CANCELLED' ? '0.000000' : '3.000000',
         pending_quantity: status === 'ISSUED' || status === 'CANCELLED' ? '2.000000' : '0.000000',
         excess_quantity: status === 'ISSUED' || status === 'CANCELLED' ? '0.000000' : '1.000000',
-      },
+      }),
     ],
     receipts:
       status === 'ISSUED' || status === 'CANCELLED'

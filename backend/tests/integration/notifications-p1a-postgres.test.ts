@@ -381,9 +381,17 @@ describe('P1a live notifications (real PostgreSQL)', () => {
       expect(stream.response.headers.get('content-type')).toMatch(/^text\/event-stream/);
       expect(stream.response.headers.get('content-encoding')).toBeNull();
       expect(stream.response.headers.get('cache-control')).toBe('no-cache, no-transform');
+      expect(stream.response.headers.get('x-accel-buffering')).toBe('no');
+      expect(stream.response.headers.get('etag')).toBeNull();
       const hello = await stream.waitFor(e => e.event === 'hello');
       expect(hello.data).toMatchObject({ node: 'main' });
+      // Not buffered: hello is read while the response is still open.
+      expect(stream.ended()).toBe(false);
       stream.close();
+      // The ADR-0021 compression hook (main, src/http/performance-hooks.ts) is active in this same app.
+      const json = await fetch(`${baseUrl}/api/permissions`, { headers: { authorization: `Bearer ${users.owner!.token}`, 'accept-encoding': 'gzip' } });
+      expect(json.status).toBe(200);
+      expect(json.headers.get('content-encoding')).toBe('gzip');
     });
 
     it('closes with reauth when the access token expires', async () => {

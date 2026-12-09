@@ -2,6 +2,7 @@ import Fastify from 'fastify';
 import { ZodError } from 'zod';
 import type { AuthContextProvider } from './auth/context.js';
 import { AppError } from './errors.js';
+import { registerHttpPerformanceHooks } from './http/performance-hooks.js';
 import type { ItemRepository } from './inventory/application/item-repository.js';
 import { ItemService } from './inventory/application/item-service.js';
 import type { UomRepository } from './inventory/application/uom-repository.js';
@@ -96,6 +97,8 @@ export function notificationRuntimeOf(app: object): NotificationRuntime | undefi
 
 export function buildApp(options: AppOptions) {
   const app = Fastify({ logger: { redact: ['req.headers.authorization', 'req.headers.cookie'] } });
+  // ADR-0021: ETag / 304 on master-data lists and gzip / brotli compression (node:zlib, no dependency).
+  registerHttpPerformanceHooks(app);
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof AppError) return reply.code(error.status).send({ ...error.details, error: error.code, message: error.message });
     if (error instanceof ZodError) {

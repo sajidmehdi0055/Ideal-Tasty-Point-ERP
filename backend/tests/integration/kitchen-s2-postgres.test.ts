@@ -988,6 +988,7 @@ describe('ADR-0019 S2 migration: seeds and Down on other data (real PostgreSQL)'
     // S2's files; later slices such as P1a 202612100010 did not exist yet).
     const mainDir = mkdtempSync(join(tmpdir(), 'erp-main-migrations-'));
     try {
+      // (Later migrations, e.g. the perf indexes …0060, did not exist at that main either.)
       const mainFiles = MIGRATIONS.filter(f => f < `${S2_MIGRATION}.sql`);
       expect(mainFiles.at(-1)).toBe('202612090040_inventory_stock_count.sql');
       for (const f of mainFiles) copyFileSync(resolve('migrations', f), join(mainDir, f));

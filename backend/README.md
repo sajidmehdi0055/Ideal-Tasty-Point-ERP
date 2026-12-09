@@ -175,6 +175,8 @@ npm run demo:load -- --owner <owner username>
 
 ## API contract
 
+**Speed (ADR-0021, performance batch 1):** paged lists (`limit` / `cursor`, `X-Next-Cursor`), display fields on purchase, PO and pack-variant answers, server filters and search, `ETag` / `304` on master-data lists and gzip / brotli compression above 1 KB. Full contract: [docs/engineering/perf-batch-1-contract.md](../docs/engineering/perf-batch-1-contract.md). Migration `202612090060_perf_list_indexes` adds six indexes only.
+
 - `POST /api/inventory/items`: returns 201 and the persisted item after item and audit transaction commit.
 - `PATCH /api/inventory/items/:id`: returns 200 and the updated item; at least one editable field required. ID is a system-generated UUID.
 - `GET /api/inventory/items` (INV-ITEM-LIST-001): 200 and a plain JSON array of items (same shape as create/edit) from the caller's branch only, ordered by `item_name`, then `item_code`. Optional query, strict (unknown parameters → 400): `search` (trimmed, at most 100 characters; case-insensitive substring match on `item_name` OR `item_code`; `%`, `_` and `\` are matched literally; blank = no filter), `active=true|false` (exact lowercase), `limit` (integer 1–500, default 200). If more items match than `limit`, the first `limit` are returned and the response carries the header `X-Result-Truncated: true`; the header is absent otherwise. A repeated parameter is rejected with 400.
@@ -217,7 +219,7 @@ Global, standalone catalog — not nested under Item. The S-02 migration seeds t
 
 - `POST /api/inventory/pack-variants` `{ "item_id": "...", "brand_id": "...", "pack_uom_id": "...", "conversion_factor": "16" }` → 201.
 - `PATCH /api/inventory/pack-variants/:id` — nonempty subset of `conversion_factor`/`active` only; `item_id`/`brand_id`/`pack_uom_id` are immutable once created (a different combination is a different variant, not an edit).
-- `GET /api/inventory/pack-variants` — list, Owner/Manager only.
+- `GET /api/inventory/pack-variants` — list, Owner/Manager only. Every pack variant answer names its item, brand and units; optional `item_id` / `brand_id` / `active` / `search` filters and paging (ADR-0021, see the batch-1 contract).
 
 `conversion_factor` is transported as a **decimal string** end-to-end (e.g. `"16"`, `"16.5"`), never a JSON number, so the `NUMERIC(18,6)` "never float" guarantee holds at the API boundary too. Must be `> 0`; up to 6 fractional digits. Represents "1 of this pack = conversion_factor × the item's Base UOM" — it never redefines the item's Base UOM itself.
 
@@ -236,7 +238,7 @@ Global, standalone catalog -- not nested under a branch or another entity, same 
 ### Purchase Record
 
 - `POST /api/inventory/purchases` `{ "supplier_id": "...", "item_id": "...", "brand_id": "...", "pack_variant_id": "...", "quantity": "10", "rate": "12.5", "purchase_date": "2026-09-20" }` -> 201.
-- `GET /api/inventory/purchases` -- list, branch-scoped (via the referenced item, see below), Owner/Manager only.
+- `GET /api/inventory/purchases` -- list, branch-scoped (via the referenced item, see below), Owner/Manager only. Rows and the create answer carry supplier, item, brand and pack names; optional `supplier_id` / `item_id` / `date_from` / `date_to` / `search` filters, paging, and `summary=true` (`X-Purchase-Summary`) (ADR-0021, see the batch-1 contract).
 
 A new purchase record needs an active supplier, item, pack variant, brand and pack unit (ADR-0016 D-02): `409 SUPPLIER_INACTIVE`, `ITEM_INACTIVE`, `PACK_VARIANT_INACTIVE`, `BRAND_INACTIVE`, `UOM_INACTIVE`.
 
@@ -351,7 +353,7 @@ Integration tests require TEST_DATABASE_URL for an isolated test PostgreSQL data
 - `POST /api/inventory/stock/opening` `{ "item_id", "location_id", "quantity": "12.5" }` -> 201. Quantity in the item's Base UOM, decimal string, > 0. One opening per item + location (`409 OPENING_ALREADY_EXISTS`).
 - `POST /api/inventory/stock/adjustments` `{ "item_id", "location_id", "quantity_delta": "-2.5", "reason": "..." }` -> 201. Corrects opening stock or a receipt without editing it; requires an earlier opening or receipt (`409 OPENING_REQUIRED`); a negative adjustment can never end below zero nor lower a balance that is already below zero (`409 NEGATIVE_BALANCE`); since ADR-0018 a positive adjustment is always allowed, also when the result is still below zero. Since S-05, opening must be the first entry for an item+location (`409 STOCK_HISTORY_EXISTS` if receipts already exist).
 - Owner decision Q-046 (ADR-0019 update 3): opening stock, a positive adjustment or a stock-count gain (see Stock count) of an item that needs kitchen approval at a kitchen or a freezer under a kitchen is for Owner / Manager only, even if another role holds `stock.opening` / `stock.adjust` / `count.finalise`: `403 APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY`, nothing written. Database backstops: a `BEFORE INSERT` trigger on `stock_movement_audit` (the actor's role is known to the database only there) refuses the audit row of such a movement by another role, and a deferred `SECURITY DEFINER` check on `stock_movement` refuses at commit such a movement without an Owner / Manager audit row. On the ledger, a `RECEIPT` of an approval item at a kitchen is refused and every `RECEIPT` must belong to a goods receipt line (`RECEIPT_NOT_LINKED`, at commit). A forged `actor_role` written with the runtime credential is out of scope (the database catches application bugs, not stolen credentials). Negative adjustments, other items and other locations are unchanged.
-- `GET /api/inventory/stock/balances` and `GET /api/inventory/stock/movements` -- optional `item_id` / `location_id` filters, branch-scoped.
+- `GET /api/inventory/stock/balances` and `GET /api/inventory/stock/movements` -- optional `item_id` / `location_id` filters, branch-scoped. Since ADR-0021 the movements list is **paged** (100 newest by `ledger_seq` unless `limit` 1–500 is given; `X-Next-Cursor`), takes `movement_type`, `date_from`, `date_to` and `search` too, and names item, unit and location on every row (see the batch-1 contract).
 
 The ledger (`stock_movement`) is append-only: no edit/delete route, no runtime UPDATE/DELETE grant, and database triggers reject changes even from the schema owner. Balances are always `SUM(quantity_delta)`; there is no stored balance. Quantity-only: no value or costing.
 
@@ -367,7 +369,7 @@ The ledger (`stock_movement`) is append-only: no edit/delete route, no runtime U
 ### Purchase Orders (S-06, ADR-0010)
 
 - `POST /api/inventory/purchase-orders` `{ "supplier_id", "order_date": "2026-09-27", "lines": [{ "item_id", "brand_id", "pack_variant_id", "ordered_quantity": "10", "rate"?: "1500" }] }` -> 201 with a system `po_number` (`PO-000001`) and status `ISSUED` (no approval step). 1–100 lines, one pack variant at most once; `ordered_quantity` in packs; `rate` optional (estimate). `order_date` today or earlier (Asia/Karachi), backdating allowed.
-- `GET /api/inventory/purchase-orders[?status=ISSUED|PARTIALLY_RECEIVED|RECEIVED|CLOSED|CANCELLED]` and `GET /api/inventory/purchase-orders/:id` (current lines with `received_quantity`, `pending_quantity`, `excess_quantity`, plus linked receipts) -- branch-scoped.
+- `GET /api/inventory/purchase-orders[?status=ISSUED|PARTIALLY_RECEIVED|RECEIVED|CLOSED|CANCELLED]` and `GET /api/inventory/purchase-orders/:id` (current lines with `received_quantity`, `pending_quantity`, `excess_quantity`, plus linked receipts) -- branch-scoped. Since ADR-0021 every detail answer carries `supplier_name` and line item / brand / pack names, and the list takes `supplier_id` / `date_from` / `date_to` / `search`, paging and `summary=true` (`X-Purchase-Order-Summary`) (see the batch-1 contract).
 - `PATCH /api/inventory/purchase-orders/:id` -- nonempty subset of `supplier_id`/`order_date`/`lines`, only while the PO has no receipt (`409 PO_NOT_EDITABLE`). `lines` replaces the whole set as a new revision; earlier revisions are kept, never deleted.
 - `POST .../:id/cancel` `{ "reason" }` (only without receipts) and `POST .../:id/close` `{ "reason" }` (only after a partial receipt) -- Owner or Manager; otherwise `409 PO_STATUS_CONFLICT`.
 - Receiving against a PO: `purchase_order_id` + per-line `purchase_order_line_id` (same item/brand/pack variant; `400 PO_LINE_MISMATCH`), same supplier (`400 PO_SUPPLIER_MISMATCH`), PO open (`409 PO_NOT_OPEN`), receipt date not before the order date (`409 RECEIPT_BEFORE_ORDER`). Partial and excess receipts are allowed; the PO becomes `PARTIALLY_RECEIVED`, or `RECEIVED` automatically once every line is fully received.

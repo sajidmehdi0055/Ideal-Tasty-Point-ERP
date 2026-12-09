@@ -5,7 +5,7 @@ import { ApiError } from '../../../lib/api-client';
 import { stubMatchMedia } from '../../../test/media';
 import * as stockApi from '../api';
 import { StockLedgerPage } from '../ledger/StockLedgerPage';
-import type { StockMovement, StockQuery, StockTransferSummary } from '../types';
+import type { MovementType, StockQuery, StockTransferSummary } from '../types';
 import {
   BALANCES,
   CHICKEN_F1,
@@ -16,6 +16,8 @@ import {
   OIL_LOWER,
   OIL_MAIN,
   movement,
+  movementPage,
+  saved,
   renderWithProviders,
 } from './fixtures';
 import type { Role } from '../../../lib/auth-types';
@@ -46,7 +48,7 @@ describe('StockLedgerPage (UI-STOCK-002, desktop)', () => {
     stubMatchMedia({ wide: true, hover: true });
     vi.mocked(stockApi.listLocations).mockResolvedValue(LOCATIONS);
     vi.mocked(stockApi.listBalances).mockImplementation(async query => filterBy(BALANCES, query));
-    vi.mocked(stockApi.listMovements).mockImplementation(async query => filterBy(MOVEMENTS, query));
+    vi.mocked(stockApi.listMovementPage).mockImplementation(async query => movementPage(MOVEMENTS, query));
   });
 
   afterEach(() => {
@@ -118,7 +120,7 @@ describe('StockLedgerPage (UI-STOCK-002, desktop)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'History of Cooking Oil at Main Store' }));
 
     expect(screen.getByRole('tab', { name: 'Movements' })).toHaveAttribute('aria-selected', 'true');
-    expect(stockApi.listMovements).toHaveBeenLastCalledWith({ item_id: 'item-oil' });
+    expect(stockApi.listMovementPage).toHaveBeenLastCalledWith({ item_id: 'item-oil' });
     expect(await screen.findByText('Cooking Oil (CO-001)')).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Location' })).toHaveValue('');
     expect(await screen.findByText('Balance now: 86.5 L (2 locations)')).toBeInTheDocument();
@@ -140,7 +142,7 @@ describe('StockLedgerPage (UI-STOCK-002, desktop)', () => {
     expect(within(rows[4]!).getByText('Opening')).toBeInTheDocument();
 
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Location' }), MAIN.id);
-    expect(stockApi.listMovements).toHaveBeenLastCalledWith({ item_id: 'item-oil', location_id: MAIN.id });
+    expect(stockApi.listMovementPage).toHaveBeenLastCalledWith({ item_id: 'item-oil', location_id: MAIN.id });
     expect(await screen.findByText('Balance now: 72 L (1 location)')).toBeInTheDocument();
   });
 
@@ -150,7 +152,7 @@ describe('StockLedgerPage (UI-STOCK-002, desktop)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'History of Chicken Breast at Main Store › Freezer 1' }));
     await screen.findByText('Chicken Breast (CH-003)');
     await userEvent.click(screen.getByRole('button', { name: 'Clear item filter' }));
-    expect(stockApi.listMovements).toHaveBeenLastCalledWith({});
+    expect(stockApi.listMovementPage).toHaveBeenLastCalledWith({});
 
     const table = await screen.findByRole('table');
     await within(table).findByText('Transfer return');
@@ -208,7 +210,7 @@ describe('Adjust stock dialog (G3 / G5)', () => {
     stubMatchMedia({ wide: true, hover: true });
     vi.mocked(stockApi.listLocations).mockResolvedValue(LOCATIONS);
     vi.mocked(stockApi.listBalances).mockImplementation(async query => filterBy(BALANCES, query));
-    vi.mocked(stockApi.listMovements).mockImplementation(async query => filterBy(MOVEMENTS, query));
+    vi.mocked(stockApi.listMovementPage).mockImplementation(async query => movementPage(MOVEMENTS, query));
   });
 
   afterEach(() => {
@@ -278,7 +280,7 @@ describe('Adjust stock dialog (G3 / G5)', () => {
 
   it('counts the reason after trimming, like the server (500 + trailing spaces is allowed)', async () => {
     vi.mocked(stockApi.createAdjustment).mockResolvedValue(
-      movement('new', 'item-oil', MAIN, 'ADJUSTMENT', '1.000000', 'x', '2026-10-05T08:00:00Z'),
+      saved(movement('new', 'item-oil', MAIN, 'ADJUSTMENT', '1.000000', 'x', '2026-10-05T08:00:00Z'), '73.000000'),
     );
     const dialog = await openAdjust();
     await userEvent.click(within(dialog).getByRole('radio', { name: 'Increase' }));
@@ -290,9 +292,10 @@ describe('Adjust stock dialog (G3 / G5)', () => {
     expect(stockApi.createAdjustment).toHaveBeenCalledWith(expect.objectContaining({ reason: 'y'.repeat(500) }));
   });
 
-  it('sends a signed decimal-string delta and a trimmed reason, then reloads and confirms', async () => {
+  it('sends a signed decimal-string delta and a trimmed reason, then updates only that row and confirms (no reload)', async () => {
     vi.mocked(stockApi.createAdjustment).mockResolvedValue(
-      movement('new', 'item-oil', MAIN, 'ADJUSTMENT', '-2.500000', 'Spilled tin', '2026-10-05T08:00:00Z'),
+      // Someone else added 1.5 L meanwhile: the server's balance after the save is 71, not 72 − 2.5.
+      saved(movement('new', 'item-oil', MAIN, 'ADJUSTMENT', '-2.500000', 'Spilled tin', '2026-10-05T08:00:00Z'), '71.000000'),
     );
     const dialog = await openAdjust();
     await userEvent.click(within(dialog).getByRole('radio', { name: 'Decrease' }));
@@ -310,8 +313,13 @@ describe('Adjust stock dialog (G3 / G5)', () => {
     // Success feedback is a toast (Figma R5): what happened + record and change, no codes.
     const toast = screen.getByRole('status');
     expect(toast).toHaveTextContent('Adjustment saved');
-    expect(toast).toHaveTextContent('Cooking Oil · Main Store · 72 → 69.5 L');
-    await waitFor(() => expect(stockApi.listBalances).toHaveBeenCalledTimes(2));
+    expect(toast).toHaveTextContent('Cooking Oil · Main Store · 72 → 71 L');
+    // ADR-0021 D-01.1: the row shows the server's balance after the save (other users' movements
+    // included), not "old + delta"; the list is not read again.
+    const row = screen.getByRole('button', { name: 'Adjust Cooking Oil at Main Store' }).closest('tr')!;
+    expect(within(row).getByText('71')).toBeInTheDocument();
+    expect(within(row).queryByText('69.5')).not.toBeInTheDocument();
+    expect(stockApi.listBalances).toHaveBeenCalledTimes(1);
   });
 
   it('shows 409 NEGATIVE_BALANCE inline under Quantity (G5)', async () => {
@@ -363,7 +371,7 @@ describe('StockLedgerPage (UI-STOCK-002, mobile G7)', () => {
     stubMatchMedia({ wide: false });
     vi.mocked(stockApi.listLocations).mockResolvedValue(LOCATIONS);
     vi.mocked(stockApi.listBalances).mockImplementation(async query => filterBy(BALANCES, query));
-    vi.mocked(stockApi.listMovements).mockImplementation(async query => filterBy(MOVEMENTS, query));
+    vi.mocked(stockApi.listMovementPage).mockImplementation(async query => movementPage(MOVEMENTS, query));
   });
 
   afterEach(() => {
@@ -381,7 +389,7 @@ describe('StockLedgerPage (UI-STOCK-002, mobile G7)', () => {
 
     await userEvent.click(menuButton);
     await userEvent.click(screen.getByRole('menuitem', { name: 'History' }));
-    expect(stockApi.listMovements).toHaveBeenLastCalledWith({ item_id: OIL_LOWER.item_id });
+    expect(stockApi.listMovementPage).toHaveBeenLastCalledWith({ item_id: OIL_LOWER.item_id });
     // Scoped to the cards: the "All types" select also lists "Transfer in".
     const cards = await screen.findAllByRole('listitem');
     expect(within(cards[0]!).getByText('Transfer in')).toBeInTheDocument();
@@ -396,14 +404,15 @@ describe('StockLedgerPage (UI-STOCK-002, mobile G7)', () => {
     expect(screen.getByText(/^Showing 6 movements, newest first/)).toBeInTheDocument();
 
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search item name or code' }), 'oil');
-    expect(screen.getAllByRole('listitem')).toHaveLength(5);
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(5));
+    expect(stockApi.listMovementPage).toHaveBeenLastCalledWith({ search: 'oil' });
 
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Movement type' }), 'RECEIPT');
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(1));
     const cards = screen.getAllByRole('listitem');
-    expect(cards).toHaveLength(1);
     expect(within(cards[0]!).getByText('Receipt')).toBeInTheDocument();
     expect(within(cards[0]!).getByText('+32')).toBeInTheDocument();
-    expect(screen.getByText(/^Showing 1 of 6 movements, newest first/)).toBeInTheDocument();
+    expect(screen.getByText(/^Showing 1 movement, newest first/)).toBeInTheDocument();
   });
 });
 
@@ -425,7 +434,7 @@ describe('Stock Ledger — Direction A refresh (UI-REFRESH-001)', () => {
     stubMatchMedia({ wide: true, hover: true });
     vi.mocked(stockApi.listLocations).mockResolvedValue(LOCATIONS);
     vi.mocked(stockApi.listBalances).mockImplementation(async query => filterBy(BALANCES, query));
-    vi.mocked(stockApi.listMovements).mockImplementation(async query => filterBy(MOVEMENTS, query));
+    vi.mocked(stockApi.listMovementPage).mockImplementation(async query => movementPage(MOVEMENTS, query));
     vi.mocked(stockApi.listTransfers).mockResolvedValue([transfer('1'), transfer('2')]);
   });
 
@@ -526,12 +535,12 @@ describe('Stock Ledger — Direction A refresh (UI-REFRESH-001)', () => {
 
   it('groups movements by Asia/Karachi day: Today / Yesterday / older, split at Karachi midnight', async () => {
     const now = new Date('2026-10-07T10:00:00Z'); // 15:00 in Karachi, Wed 07 Oct
-    vi.mocked(stockApi.listMovements).mockResolvedValue([
+    vi.mocked(stockApi.listMovementPage).mockResolvedValue({ nextCursor: null, rows: [
       movement('a', 'item-oil', MAIN, 'ADJUSTMENT', '-2.500000', 'Spilled tin', '2026-10-07T09:32:00Z'), // 14:32 PKT
       movement('b', 'item-oil', MAIN, 'RECEIPT', '1000.000000', null, '2026-10-06T19:00:00Z'), // 00:00 PKT 07 Oct
       movement('c', 'item-oil', MAIN, 'TRANSFER_OUT', '-6.000000', null, '2026-10-06T18:59:00Z'), // 23:59 PKT 06 Oct
       movement('d', 'item-oil', MAIN, 'OPENING', '52.500000', null, '2026-10-05T05:00:00Z'), // 10:00 PKT 05 Oct
-    ]);
+    ] });
     renderPage(now);
     await screen.findByRole('table');
     await userEvent.click(screen.getByRole('tab', { name: 'Movements' }));
@@ -557,10 +566,10 @@ describe('Stock Ledger — Direction A refresh (UI-REFRESH-001)', () => {
   });
 
   it('shows signed, coloured quantities with the unit after, and type badges with the approved tones', async () => {
-    vi.mocked(stockApi.listMovements).mockResolvedValue([
+    vi.mocked(stockApi.listMovementPage).mockResolvedValue({ nextCursor: null, rows: [
       ...MOVEMENTS,
-      movement('m7', 'item-oil', MAIN, 'WRITE_OFF' as StockMovement['movement_type'], '-1.000000', null, '2026-09-24T04:00:00Z'),
-    ]);
+      movement('m7', 'item-oil', MAIN, 'WRITE_OFF' as MovementType, '-1.000000', null, '2026-09-24T04:00:00Z'),
+    ] });
     renderPage();
     await screen.findByRole('table');
     await userEvent.click(screen.getByRole('tab', { name: 'Movements' }));
@@ -643,7 +652,7 @@ describe('Movements — item search and type filter (UI-REFRESH-001-FIGMA-ALIGN,
     stubMatchMedia({ wide: true, hover: true });
     vi.mocked(stockApi.listLocations).mockResolvedValue(LOCATIONS);
     vi.mocked(stockApi.listBalances).mockImplementation(async query => filterBy(BALANCES, query));
-    vi.mocked(stockApi.listMovements).mockImplementation(async query => filterBy(MOVEMENTS, query));
+    vi.mocked(stockApi.listMovementPage).mockImplementation(async query => movementPage(MOVEMENTS, query));
     vi.mocked(stockApi.listTransfers).mockResolvedValue([]);
   });
 
@@ -705,61 +714,96 @@ describe('Movements — item search and type filter (UI-REFRESH-001-FIGMA-ALIGN,
     expect(screen.queryByText(/GRN \/ TRF/)).not.toBeInTheDocument();
   });
 
-  it('filters by item code or name in the browser (no extra API call) and updates the count and footer', async () => {
+  it('sends the item search to the server once typing pauses, and shows its answer', async () => {
     const table = await openMovements();
-    expect(stockApi.listMovements).toHaveBeenCalledTimes(1);
+    expect(stockApi.listMovementPage).toHaveBeenCalledTimes(1);
+    expect(stockApi.listMovementPage).toHaveBeenLastCalledWith({});
     const search = screen.getByRole('searchbox', { name: 'Search item name or code' });
 
     await userEvent.type(search, 'ch-0');
-    let rows = movementRows(table);
-    expect(rows).toHaveLength(1);
+    await waitFor(() => expect(stockApi.listMovementPage).toHaveBeenLastCalledWith({ search: 'ch-0' }));
+    // One request for the whole word, not one per letter.
+    expect(stockApi.listMovementPage).toHaveBeenCalledTimes(2);
+    let rows = movementRows(await screen.findByRole('table', { name: 'Stock movements' }));
+    await waitFor(() => expect(movementRows(screen.getByRole('table', { name: 'Stock movements' }))).toHaveLength(1));
+    rows = movementRows(screen.getByRole('table', { name: 'Stock movements' }));
     expect(within(rows[0]!).getByText('Chicken Breast')).toBeInTheDocument();
-    expect(screen.getByText('1 of 6 movements')).toBeInTheDocument();
-    expect(screen.getByText(/^Showing 1 of 6 movements, newest first/)).toBeInTheDocument();
+    expect(screen.getByText('1 movement')).toBeInTheDocument();
+    expect(screen.getByText(/^Showing 1 movement, newest first/)).toBeInTheDocument();
 
     await userEvent.clear(search);
     await userEvent.type(search, 'COOKING');
-    rows = movementRows(table);
-    expect(rows).toHaveLength(5);
+    await waitFor(() => expect(stockApi.listMovementPage).toHaveBeenLastCalledWith({ search: 'COOKING' }));
+    await waitFor(() => expect(movementRows(screen.getByRole('table', { name: 'Stock movements' }))).toHaveLength(5));
+    rows = movementRows(screen.getByRole('table', { name: 'Stock movements' }));
     expect(rows.every(row => within(row).queryByText('Cooking Oil') !== null)).toBe(true);
-    expect(screen.getByText('5 of 6 movements')).toBeInTheDocument();
-    // Search and type are browser-side: the server was asked once, with no extra params.
-    expect(stockApi.listMovements).toHaveBeenCalledTimes(1);
-    expect(stockApi.listMovements).toHaveBeenLastCalledWith({});
+    expect(screen.getByText('5 movements')).toBeInTheDocument();
+    expect(table).toBeTruthy();
   });
 
-  it('filters by movement type, combines with the search, and explains an empty result', async () => {
-    const table = await openMovements();
+  it('filters by movement type on the server, combines with the search, and explains an empty result', async () => {
+    await openMovements();
     const typeSelect = screen.getByRole('combobox', { name: 'Movement type' });
 
     await userEvent.selectOptions(typeSelect, 'RECEIPT');
-    let rows = movementRows(table);
-    expect(rows).toHaveLength(1);
+    expect(stockApi.listMovementPage).toHaveBeenLastCalledWith({ movement_type: 'RECEIPT' });
+    await waitFor(() => expect(movementRows(screen.getByRole('table', { name: 'Stock movements' }))).toHaveLength(1));
+    let rows = movementRows(screen.getByRole('table', { name: 'Stock movements' }));
     expect(within(rows[0]!).getByText('Receipt')).toBeInTheDocument();
     expect(within(rows[0]!).getByText('+32')).toBeInTheDocument();
-    expect(screen.getByText('1 of 6 movements')).toBeInTheDocument();
+    expect(screen.getByText('1 movement')).toBeInTheDocument();
 
     await userEvent.selectOptions(typeSelect, 'TRANSFER_RETURN');
-    rows = movementRows(table);
-    expect(rows).toHaveLength(1);
-    expect(within(rows[0]!).getByText('Chicken Breast')).toBeInTheDocument();
+    await waitFor(() => expect(within(movementRows(screen.getByRole('table', { name: 'Stock movements' }))[0]!).queryByText('Chicken Breast')).not.toBeNull());
 
     // Transfer return + "oil": nothing matches both.
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search item name or code' }), 'oil');
+    expect(await screen.findByText('No movements match your search.')).toBeInTheDocument();
+    expect(stockApi.listMovementPage).toHaveBeenLastCalledWith({ movement_type: 'TRANSFER_RETURN', search: 'oil' });
     expect(screen.queryByRole('table', { name: 'Stock movements' })).not.toBeInTheDocument();
-    expect(screen.getByText('No movements match your search.')).toBeInTheDocument();
-    expect(screen.getByText('0 of 6 movements')).toBeInTheDocument();
+    expect(screen.getByText('0 movements')).toBeInTheDocument();
 
     // Type only, at a location without that type.
     await userEvent.clear(screen.getByRole('searchbox', { name: 'Search item name or code' }));
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Location' }), LOWER.id);
-    expect(stockApi.listMovements).toHaveBeenLastCalledWith({ location_id: LOWER.id });
     expect(await screen.findByText('No movements of this type.')).toBeInTheDocument();
+    expect(stockApi.listMovementPage).toHaveBeenLastCalledWith({ location_id: LOWER.id, movement_type: 'TRANSFER_RETURN' });
 
     await userEvent.selectOptions(typeSelect, '');
     const lowerRows = movementRows(await screen.findByRole('table', { name: 'Stock movements' }));
     expect(lowerRows).toHaveLength(1);
     expect(screen.getByText('1 movement')).toBeInTheDocument();
+    rows = lowerRows;
+    expect(rows).toHaveLength(1);
+  });
+
+  it('loads the next page with the cursor and appends it, keeping the rows already shown', async () => {
+    const first = MOVEMENTS.slice(0, 4);
+    const second = MOVEMENTS.slice(4);
+    vi.mocked(stockApi.listMovementPage).mockImplementation(async query =>
+      query?.cursor === 'c2' ? { rows: second, nextCursor: null } : { rows: first, nextCursor: 'c2' },
+    );
+    const table = await openMovements();
+    expect(movementRows(table)).toHaveLength(4);
+    expect(screen.getByText('4+ movements')).toBeInTheDocument();
+    expect(screen.getByText(/^Showing the newest 4 movements, newest first/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Load more movements' }));
+    await waitFor(() => expect(movementRows(screen.getByRole('table', { name: 'Stock movements' }))).toHaveLength(6));
+    expect(stockApi.listMovementPage).toHaveBeenLastCalledWith({ cursor: 'c2' });
+    expect(screen.queryByRole('button', { name: 'Load more movements' })).not.toBeInTheDocument();
+    expect(screen.getByText('6 movements')).toBeInTheDocument();
+  });
+
+  it('a failed next page keeps the rows and offers Try again', async () => {
+    vi.mocked(stockApi.listMovementPage).mockImplementation(async query => {
+      if (query?.cursor) throw new ApiError(500, 'INTERNAL_ERROR', 'Operation failed');
+      return { rows: MOVEMENTS.slice(0, 2), nextCursor: 'c2' };
+    });
+    const table = await openMovements();
+    await userEvent.click(screen.getByRole('button', { name: 'Load more movements' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load more movements.');
+    expect(movementRows(table)).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
   });
 
   it('"/" focuses the movements search and Esc clears it', async () => {
@@ -794,10 +838,10 @@ describe('StockLedgerPage: count adjustments (ADR-0019 D-04)', () => {
     stubMatchMedia({ wide: true, hover: true });
     vi.mocked(stockApi.listLocations).mockResolvedValue(LOCATIONS);
     vi.mocked(stockApi.listBalances).mockImplementation(async query => filterBy(BALANCES, query));
-    vi.mocked(stockApi.listMovements).mockResolvedValue([
+    vi.mocked(stockApi.listMovementPage).mockResolvedValue({ nextCursor: null, rows: [
       movement('mc', 'item-oil', MAIN, 'ADJUSTMENT', '-2.000000', 'Stock count CNT-000007', '2026-12-10T07:00:00Z'),
       movement('mm', 'item-oil', MAIN, 'ADJUSTMENT', '-1.000000', 'Spilled tin', '2026-12-10T06:00:00Z'),
-    ]);
+    ] });
   });
   afterEach(() => {
     window.localStorage.clear();

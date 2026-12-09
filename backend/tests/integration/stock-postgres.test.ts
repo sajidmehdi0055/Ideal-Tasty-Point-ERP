@@ -183,7 +183,11 @@ describe('S-04 Stock Locations & Opening Stock (real PostgreSQL)', () => {
         expect(movement).toMatchObject({ movement_type: 'OPENING', quantity_delta: '12.500000', reason: null });
         const audit = await admin.query('SELECT * FROM stock_movement_audit WHERE stock_movement_id=$1', [movement.id]);
         expect(audit.rows).toHaveLength(1);
-        expect(audit.rows[0]).toMatchObject({ action: 'CREATE', before_data: null, after_data: movement, actor_role: 'MANAGER' });
+        // The answer adds the balance after the save (ADR-0021); the audit keeps the plain movement.
+        const { balance_after: balanceAfter, ...plainMovement } = movement;
+        expect(balanceAfter).toBe('12.500000');
+        expect(audit.rows[0]).toMatchObject({ action: 'CREATE', before_data: null, after_data: plainMovement, actor_role: 'MANAGER' });
+        expect(audit.rows[0].after_data).not.toHaveProperty('balance_after');
         const balances = await app.inject({ method: 'GET', url: `/api/inventory/stock/balances?item_id=${item.id}` });
         expect(balances.json()).toEqual([{
           item_id: item.id, item_code: item.item_code, item_name: item.item_name, base_uom: item.base_uom,
@@ -309,12 +313,12 @@ describe('S-04 Stock Locations & Opening Stock (real PostgreSQL)', () => {
       await stockRepository.createOpening({ item_id: a.item.id, location_id: a.location.id, quantity: '7' }, owner);
       await stockRepository.createOpening({ item_id: b.item.id, location_id: b.location.id, quantity: '9' }, managerB);
       const balancesB = await stockRepository.listBalances({}, managerB);
-      const movementsB = await stockRepository.listMovements({}, managerB);
+      const movementsB = (await stockRepository.listMovements({ limit: 100 }, managerB)).rows;
       expect(balancesB.map(r => r.item_id)).toContain(b.item.id);
       expect(balancesB.map(r => r.item_id)).not.toContain(a.item.id);
       expect(movementsB.map(r => r.item_id)).not.toContain(a.item.id);
       expect(await stockRepository.listBalances({ item_id: a.item.id }, managerB)).toEqual([]);
-      expect(await stockRepository.listMovements({ location_id: a.location.id }, managerB)).toEqual([]);
+      expect(await stockRepository.listMovements({ location_id: a.location.id, limit: 100 }, managerB)).toEqual({ rows: [], next_cursor: null });
     });
   });
 });

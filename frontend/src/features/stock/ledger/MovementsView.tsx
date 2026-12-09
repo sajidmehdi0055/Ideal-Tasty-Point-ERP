@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { COUNT_REASON_PATTERN } from '../counts/types';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { EmptyState, ErrorState, LoadingState, SearchField } from '../../../design-system/components';
+import { EmptyState, ErrorState, LoadingState, LoadMore, SearchField } from '../../../design-system/components';
 import {
   ColumnsMenu,
   DataCell,
@@ -17,12 +17,13 @@ import {
 } from '../../../design-system/data-table';
 import { XIcon } from '../../../design-system/icons';
 import { formatDateTime, formatDayGroupLabel, formatQuantity, formatTime, groupByKarachiDay, unitLabel } from '../../../lib/format';
-import { listBalances, listMovements } from '../api';
+import { useDebouncedValue, usePagedList } from '../../../lib/paging';
+import { listBalances, listMovementPage, type MovementQuery, type StockMovementRow } from '../api';
 import { MovementTypeTag } from '../components/Tags';
 import { describeStockError } from '../format';
 import { locationPath } from '../locations-tree';
 import { parseQuantity, toDecimalString } from '../quantity';
-import type { MovementType, StockBalance, StockLocation, StockMovement } from '../types';
+import type { MovementType, StockBalance, StockLocation } from '../types';
 import { ItemNameCode, SignedQuantity } from './cells';
 import { LocationFilter } from './LocationFilter';
 import { MovementTypeFilter } from './MovementTypeFilter';
@@ -39,27 +40,20 @@ interface MovementsViewProps {
   onLocationChange: (locationId: string) => void;
   item: ItemFilter | null;
   onClearItem: () => void;
-  /** Item name / code search — applied in the browser (the movements API has no search parameter). */
+  /** Item name / code search — a server filter, sent once typing pauses. */
   search: string;
   onSearchChange: (search: string) => void;
-  /** '' = all types — applied in the browser (the movements API has no type parameter). */
+  /** '' = all types — a server filter. */
   movementType: MovementType | '';
   onMovementTypeChange: (type: MovementType | '') => void;
-  reloadToken: number;
   /** "Now" for the Today / Yesterday day labels (tests pass a fixed time). */
   now?: Date | undefined;
 }
 
-interface ItemInfo {
-  name: string;
-  code: string;
-  unit: string;
-}
+/** Typing pause before the search is sent to the server. */
+export const MOVEMENT_SEARCH_DEBOUNCE_MS = 300;
 
-type LoadState =
-  | { status: 'loading' }
-  | { status: 'error'; message: string }
-  | { status: 'live'; key: string; movements: StockMovement[]; balances: StockBalance[] };
+type BalanceState = { key: string; balances: StockBalance[] } | null;
 
 export const MOVEMENTS_SCREEN_ID = 'stock-movements';
 
@@ -96,60 +90,57 @@ function dayLabel(key: string, label: string): string {
 
 /**
  * Figma R6 (UI-REFRESH-001) over G2 — movements, newest first (server order),
- * grouped by Asia/Karachi day. The API returns ids only, so item names and
- * base units come from the balances read with the same filter (every item
- * with a movement has a balance row there), and location names from the
- * locations list. No user / document number / running balance exists in the
- * API (G-2) — recorded in CURRENT-HANDOFF, not shown in the footer (Figma R6).
- *
- * Location and the History item are server filters. Item search and movement
- * type are applied here, on the already-loaded list: the movements API accepts
- * only `item_id` / `location_id` (strict query schema) and returns every
- * matching movement (no cap), so filtering in the browser loses nothing.
+ * grouped by Asia/Karachi day. ADR-0021 (audit slice A1): the server pages the
+ * ledger (100 rows a page, "Load more" appends the next page) and applies every
+ * filter — location, History item, type and item search — so the whole ledger
+ * is never loaded. Each row carries its item name, code and base unit and its
+ * location name. "Balance now" (History of one item) reads that item's
+ * balances only.
  */
 export function MovementsView(props: MovementsViewProps) {
-  const { isWide, locations, locationId, onLocationChange, item, onClearItem, search, movementType, reloadToken, now } = props;
-  const [state, setState] = useState<LoadState>({ status: 'loading' });
-  const [retryToken, setRetryToken] = useState(0);
+  const { isWide, locations, locationId, onLocationChange, item, onClearItem, search, movementType, now } = props;
   const itemId = item?.id ?? '';
-  const key = `${locationId}|${itemId}`;
+  const appliedSearch = useDebouncedValue(search.trim(), MOVEMENT_SEARCH_DEBOUNCE_MS);
+  const query: MovementQuery = {
+    ...(itemId ? { item_id: itemId } : {}),
+    ...(locationId ? { location_id: locationId } : {}),
+    ...(movementType ? { movement_type: movementType } : {}),
+    ...(appliedSearch ? { search: appliedSearch } : {}),
+  };
+  const key = JSON.stringify(query);
+  const { state, loadMore, retry } = usePagedList<StockMovementRow>(
+    key,
+    cursor => listMovementPage(cursor ? { ...query, cursor } : query),
+    describeStockError,
+  );
   const settings = useTableSettings(MOVEMENTS_SCREEN_ID, item ? COLUMNS_FOR_ONE_ITEM : COLUMNS_WITH_ITEM);
   const searchRef = useRef<HTMLInputElement>(null);
   useSlashFocus(searchRef, { onClear: () => props.onSearchChange('') });
 
+  // "Balance now" for the History item: its balances with the same location filter (one small read).
+  const balanceKey = `${itemId}|${locationId}`;
+  const [balanceState, setBalanceState] = useState<BalanceState>(null);
   useEffect(() => {
+    if (!itemId) return;
     let ignore = false;
-    async function load() {
-      setState(current => (current.status === 'live' && current.key === key ? current : { status: 'loading' }));
-      const query = { ...(itemId ? { item_id: itemId } : {}), ...(locationId ? { location_id: locationId } : {}) };
-      try {
-        const [movements, balances] = await Promise.all([listMovements(query), listBalances(query)]);
-        if (!ignore) setState({ status: 'live', key, movements, balances });
-      } catch (error) {
-        if (!ignore) setState({ status: 'error', message: describeStockError(error) });
-      }
-    }
-    void load();
+    listBalances({ item_id: itemId, ...(locationId ? { location_id: locationId } : {}) })
+      .then(balances => {
+        if (!ignore) setBalanceState({ key: `${itemId}|${locationId}`, balances });
+      })
+      .catch(() => {
+        // Only the "Balance now" note is left out; the movements still show.
+        if (!ignore) setBalanceState({ key: `${itemId}|${locationId}`, balances: [] });
+      });
     return () => {
       ignore = true;
     };
-  }, [key, itemId, locationId, reloadToken, retryToken]);
+  }, [itemId, locationId]);
 
   const byId = useMemo(() => new Map(locations.map(location => [location.id, location])), [locations]);
 
-  const items = useMemo(() => {
-    const map = new Map<string, ItemInfo>();
-    if (state.status === 'live') {
-      for (const balance of state.balances) {
-        map.set(balance.item_id, { name: balance.item_name, code: balance.item_code, unit: balance.base_uom });
-      }
-    }
-    return map;
-  }, [state]);
-
   const balanceNow = useMemo(() => {
-    if (state.status !== 'live' || !item) return null;
-    const rows = state.balances.filter(balance => balance.item_id === item.id);
+    if (!item || balanceState?.key !== balanceKey) return null;
+    const rows = balanceState.balances;
     if (rows.length === 0) return null;
     let total = 0n;
     let places = 0;
@@ -160,30 +151,21 @@ export function MovementsView(props: MovementsViewProps) {
       if (value !== 0n) places += 1;
     }
     return { text: `${formatQuantity(toDecimalString(total)).text} ${rows[0] ? unitLabel(rows[0].base_uom) : ''}`, places };
-  }, [state, item]);
+  }, [balanceState, balanceKey, item]);
 
-  const locationName = (id: string) => {
-    const location = byId.get(id);
-    return location ? locationPath(location, byId) : 'Unknown location';
+  const locationName = (movement: StockMovementRow) => {
+    const location = byId.get(movement.location_id);
+    return location ? locationPath(location, byId) : movement.location_name;
   };
 
-  const live = state.status === 'live' && state.key === key ? state : null;
+  const live = state.status === 'live' ? state : null;
+  const shown = live ? live.rows : [];
+  const filtered = appliedSearch !== '' || movementType !== '';
+  const more = live?.nextCursor ? live.more : null;
 
-  const query = search.trim().toLowerCase();
-  const filtered = query !== '' || movementType !== '';
-  const shown = useMemo(() => {
-    if (!live) return [];
-    return live.movements.filter(movement => {
-      if (movementType && movement.movement_type !== movementType) return false;
-      if (!query) return true;
-      const info = items.get(movement.item_id);
-      return info ? info.name.toLowerCase().includes(query) || info.code.toLowerCase().includes(query) : false;
-    });
-  }, [live, items, query, movementType]);
-
-  // "9 movements" / "3 of 9 movements" (toolbar) — the footer uses the same numbers.
-  const total = live ? live.movements.length : 0;
-  const countText = `${filtered ? `${shown.length} of ` : ''}${total} ${total === 1 ? 'movement' : 'movements'}`;
+  // "9 movements" (toolbar) — the footer uses the same number; "+" while more pages exist.
+  const total = shown.length;
+  const countText = `${total}${more ? '+' : ''} ${total === 1 && !more ? 'movement' : 'movements'}`;
 
   const filters = (
     <>
@@ -253,15 +235,15 @@ export function MovementsView(props: MovementsViewProps) {
 
   let body: ReactNode;
   if (state.status === 'error') {
-    body = <ErrorState message={state.message} onRetry={() => setRetryToken(token => token + 1)} />;
+    body = <ErrorState message={state.message} onRetry={retry} />;
   } else if (!live) {
     body = <LoadingState label="Loading movements…" />;
-  } else if (live.movements.length === 0) {
+  } else if (shown.length === 0 && !filtered) {
     body = <EmptyState title="No movements yet" message="No stock movements for this filter yet." />;
   } else if (shown.length === 0) {
     body = (
       <p className="px-4 py-10 text-center text-[13px] text-ink-muted">
-        {query ? 'No movements match your search.' : 'No movements of this type.'}
+        {appliedSearch ? 'No movements match your search.' : 'No movements of this type.'}
       </p>
     );
   } else if (isWide) {
@@ -273,7 +255,6 @@ export function MovementsView(props: MovementsViewProps) {
             key={group.key}
             label={dayLabel(group.key, group.label)}
             movements={group.rows}
-            items={items}
             locationName={locationName}
             isVisible={settings.isVisible}
             density={settings.density}
@@ -282,26 +263,28 @@ export function MovementsView(props: MovementsViewProps) {
       </DataTable>
     );
   } else {
-    body = <MovementCards movements={shown} items={items} showItem={!item} locationName={locationName} />;
+    body = <MovementCards movements={shown} showItem={!item} locationName={locationName} />;
   }
 
   return (
     <div className={isWide ? '' : 'flex flex-col gap-3'}>
       {toolbar}
       {body}
+      {more && shown.length > 0 ? <LoadMore noun="movements" state={more} onLoadMore={loadMore} /> : null}
       {live ? (
         // Figma R6 footer: one plain line, no icon. The G-2 API gap (no user /
         // GRN / TRF number) is recorded in CURRENT-HANDOFF instead.
         <p className={`text-xs text-ink-muted ${isWide ? 'border-t border-line px-4 py-3' : 'px-1'}`}>
-          Showing {countText}, newest first · quantities in each item’s base unit · times in Pakistan time (PKT)
+          Showing {more ? `the newest ${total} movements` : countText}, newest first · quantities in each item’s base unit · times in
+          Pakistan time (PKT)
         </p>
       ) : null}
     </div>
   );
 }
 
-function itemLabel(info: ItemInfo | undefined) {
-  return info ? `${info.name} (${info.code})` : 'Unknown item';
+function itemLabel(movement: StockMovementRow) {
+  return `${movement.item_name} (${movement.item_code})`;
 }
 
 function Reason({ reason }: { reason: string | null }) {
@@ -320,21 +303,19 @@ function Reason({ reason }: { reason: string | null }) {
 
 interface MovementGroupProps {
   label: string;
-  movements: StockMovement[];
-  items: Map<string, ItemInfo>;
-  locationName: (id: string) => string;
+  movements: StockMovementRow[];
+  locationName: (movement: StockMovementRow) => string;
   isVisible: (id: string) => boolean;
   density: 'comfortable' | 'compact';
 }
 
-function MovementGroup({ label, movements, items, locationName, isVisible, density }: MovementGroupProps) {
+function MovementGroup({ label, movements, locationName, isVisible, density }: MovementGroupProps) {
   return (
     <>
       <DataGroupRow data-testid="movement-day">
         <span className="text-[12.5px] font-bold text-ink-secondary">{label}</span>
       </DataGroupRow>
       {movements.map(movement => {
-        const info = items.get(movement.item_id);
         return (
           <DataRow key={movement.id}>
             {isVisible('time') ? (
@@ -344,11 +325,11 @@ function MovementGroup({ label, movements, items, locationName, isVisible, densi
             ) : null}
             {isVisible('item') ? (
               <DataCell>
-                {info ? <ItemNameCode name={info.name} code={info.code} density={density} large /> : 'Unknown item'}
+                <ItemNameCode name={movement.item_name} code={movement.item_code} density={density} large />
               </DataCell>
             ) : null}
             {isVisible('location') ? (
-              <DataCell className="text-[13.5px]! font-medium text-ink-secondary">{locationName(movement.location_id)}</DataCell>
+              <DataCell className="text-[13.5px]! font-medium text-ink-secondary">{locationName(movement)}</DataCell>
             ) : null}
             {isVisible('type') ? (
               <DataCell>
@@ -357,7 +338,7 @@ function MovementGroup({ label, movements, items, locationName, isVisible, densi
             ) : null}
             {isVisible('quantity') ? (
               <DataCell numeric>
-                <SignedQuantity value={movement.quantity_delta} unit={info?.unit} />
+                <SignedQuantity value={movement.quantity_delta} unit={movement.base_uom} />
               </DataCell>
             ) : null}
             {isVisible('reason') ? (
@@ -373,28 +354,26 @@ function MovementGroup({ label, movements, items, locationName, isVisible, densi
 }
 
 interface CardsProps {
-  movements: StockMovement[];
-  items: Map<string, ItemInfo>;
+  movements: StockMovementRow[];
   showItem: boolean;
-  locationName: (id: string) => string;
+  locationName: (movement: StockMovementRow) => string;
 }
 
 /** Mobile (< 768 px): cards as before (G7), restyled with tokens. */
-function MovementCards({ movements, items, showItem, locationName }: CardsProps) {
+function MovementCards({ movements, showItem, locationName }: CardsProps) {
   return (
     <ul className="flex flex-col gap-2">
       {movements.map(movement => {
-        const info = items.get(movement.item_id);
         return (
           <li key={movement.id} className="flex flex-col gap-1.5 rounded-card border border-line bg-canvas px-4 py-3 shadow-card">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs text-ink-secondary">{formatDateTime(movement.created_at)}</span>
               <MovementTypeTag type={movement.movement_type} />
             </div>
-            {showItem ? <span className="text-[15px] font-semibold text-ink">{itemLabel(info)}</span> : null}
+            {showItem ? <span className="text-[15px] font-semibold text-ink">{itemLabel(movement)}</span> : null}
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[13px] text-ink">{locationName(movement.location_id)}</span>
-              <SignedQuantity value={movement.quantity_delta} unit={info?.unit} />
+              <span className="text-[13px] text-ink">{locationName(movement)}</span>
+              <SignedQuantity value={movement.quantity_delta} unit={movement.base_uom} />
             </div>
             {movement.reason ? (
               <p className="break-words text-[13px] text-ink-secondary">

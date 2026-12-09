@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { PackVariantsPanel } from '../PackVariantsPanel';
 import { conversionFactorError, plainDecimal } from '../PackVariantFormDialog';
-import type { PackVariant } from '../types';
+import type { PackVariantView } from '../types';
 import type { Brand } from '../../brands/types';
 import type { Uom } from '../../uom/types';
 import type { Item } from '../../../items/types';
@@ -44,7 +44,8 @@ const uom = (id: string, name: string, unit_type: Uom['unit_type'] = 'PACKAGING'
 const TIN = uom('u-tin', 'TIN');
 const BAG = uom('u-bag', 'BAG');
 const CARTON = uom('u-carton', 'CARTON', 'PACKAGING', false);
-const variant = (id: string, i: Item, b: Brand, u: Uom, factor: string, active = true): PackVariant => ({
+/** A pack variant as the API sends it (ADR-0021: with item, brand and unit names). */
+const variant = (id: string, i: Item, b: Brand, u: Uom, factor: string, active = true): PackVariantView => ({
   id,
   item_id: i.id,
   brand_id: b.id,
@@ -53,6 +54,14 @@ const variant = (id: string, i: Item, b: Brand, u: Uom, factor: string, active =
   active,
   created_at: T,
   updated_at: T,
+  item_code: i.item_code,
+  item_name: i.item_name,
+  base_uom: i.base_uom,
+  item_active: i.active,
+  brand_name: b.name,
+  brand_active: b.active,
+  pack_uom_name: u.name,
+  pack_uom_active: u.active,
 });
 const GHEE_TIN = variant('pv-1', GHEE, DALDA, TIN, '16.000000');
 const RICE_BAG = variant('pv-2', RICE, GUARD, BAG, '25.000000');
@@ -67,12 +76,9 @@ beforeEach(() => {
     'GET /api/inventory/pack-variants': () => json([RICE_BAG, OIL_OLD, GHEE_TIN]),
     'GET /api/inventory/brands': () => json([GUARD, DALDA, OLD]),
     'GET /api/inventory/uoms': () => json([TIN, BAG, CARTON]),
-    // The big lookup page misses Cooking Oil, which is then read on its own.
+    // Only the item picker of the New dialog searches items.
     'GET /api/inventory/items': ({ url }) =>
-      url.searchParams.get('limit') === '500'
-        ? json([GHEE, RICE])
-        : json([GHEE, RICE, OIL].filter(i => i.item_name.toLowerCase().includes((url.searchParams.get('search') ?? '').toLowerCase()))),
-    'GET /api/inventory/items/i-3': () => json(OIL),
+      json([GHEE, RICE, OIL].filter(i => i.item_name.toLowerCase().includes((url.searchParams.get('search') ?? '').toLowerCase()))),
   };
   api = stubApi(routes);
 });
@@ -114,16 +120,15 @@ describe('Pack variants — helpers', () => {
 });
 
 describe('Pack variants — list', () => {
-  it('names each variant from the item, brand and UOM lists and shows "1 pack = factor × base unit"', async () => {
+  it('shows the names each variant carries and "1 pack = factor × base unit", from one request', async () => {
     await renderPanel();
     expect(rows()).toEqual([
       ['Basmati RiceITM-000002', 'Guard', 'BAG', '1 BAG = 25 kg', 'Active', 'EditDeactivate'],
       ['GheeITM-000001', 'Dalda', 'TIN', '1 TIN = 16 kg', 'Active', 'EditDeactivate'],
     ]);
     expect(screen.getByText('3 pack variants · 1 inactive hidden · 1 pack = conversion factor × the item\'s base unit')).toBeInTheDocument();
-    // Items missing from the lookup page are read one by one.
-    expect(api.calls('GET', '/api/inventory/items/i-3')).toHaveLength(1);
-    expect(api.calls('GET', '/api/inventory/items')[0]?.url.searchParams.get('limit')).toBe('500');
+    // ADR-0021: one request; no item, brand or unit lists until a dialog opens.
+    expect(api.fetchMock).toHaveBeenCalledTimes(1);
 
     await userEvent.click(screen.getByLabelText('Show inactive'));
     expect(rows()[1]).toEqual(['Cooking OilITM-000003', 'Dalda', 'TIN', '1 TIN = 4.5 L', 'Inactive', 'EditActivate']);
@@ -189,7 +194,8 @@ describe('Pack variants — create', () => {
   });
 
   it('checks the fields first, then sends exactly item, brand, pack unit and the factor string', async () => {
-    routes['POST /api/inventory/pack-variants'] = ({ body }) => json({ ...GHEE_TIN, id: 'pv-9', ...(body as object) }, 201);
+    routes['POST /api/inventory/pack-variants'] = ({ body }) =>
+      json({ ...GHEE_TIN, id: 'pv-9', ...(body as object), brand_name: 'Dalda', pack_uom_name: 'BAG' }, 201);
     const dialog = await openCreate();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create pack variant' }));
     expect(within(dialog).getByText('Choose an item.')).toBeInTheDocument();
@@ -208,7 +214,9 @@ describe('Pack variants — create', () => {
       pack_uom_id: 'u-bag',
       conversion_factor: '25.5',
     });
-    await waitFor(() => expect(api.calls('GET', '/api/inventory/pack-variants')).toHaveLength(2));
+    // ADR-0021 D-01.1: the new row comes from the save answer; the list is not read again.
+    await waitFor(() => expect(rows().map(row => row[3])).toContain('1 BAG = 25.5 kg'));
+    expect(api.calls('GET', '/api/inventory/pack-variants')).toHaveLength(1);
   });
 
   it('rejects a factor the backend would refuse without sending it', async () => {
@@ -261,6 +269,8 @@ describe('Pack variants — edit and activate', () => {
     expect(await screen.findByText('Pack variant updated')).toBeInTheDocument();
     expect(api.calls('PATCH', '/api/inventory/pack-variants/pv-1')[0]?.body).toEqual({ conversion_factor: '18' });
     expect(screen.getByText('Ghee · 1 TIN = 16 kg → 1 TIN = 18 kg')).toBeInTheDocument();
+    expect(rows()[1]?.[3]).toBe('1 TIN = 18 kg');
+    expect(api.calls('GET', '/api/inventory/pack-variants')).toHaveLength(1);
   });
 
   it('treats "16.0" as the same factor as the stored "16.000000" (no request)', async () => {
@@ -289,5 +299,8 @@ describe('Pack variants — edit and activate', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Deactivate Basmati Rice · BAG' }));
     expect(await screen.findByText('Pack variant deactivated')).toBeInTheDocument();
     expect(api.calls('PATCH', '/api/inventory/pack-variants/pv-2')[0]?.body).toEqual({ active: false });
+    // The row turns inactive in place (hidden while "Show inactive" is off); no reload.
+    await waitFor(() => expect(rows().map(row => row[0])).toEqual(['GheeITM-000001']));
+    expect(api.calls('GET', '/api/inventory/pack-variants')).toHaveLength(1);
   });
 });

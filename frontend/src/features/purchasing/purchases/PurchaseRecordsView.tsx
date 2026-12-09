@@ -1,5 +1,5 @@
-import { useMemo, useRef, type ReactNode } from 'react';
-import { Button, EmptyState, ErrorState, LoadingState, SearchField } from '../../../design-system/components';
+import { useRef, type ReactNode } from 'react';
+import { Button, EmptyState, ErrorState, LoadingState, LoadMore, SearchField } from '../../../design-system/components';
 import {
   ColumnsMenu,
   DataCell,
@@ -14,31 +14,28 @@ import {
 } from '../../../design-system/data-table';
 import { ChevronDownIcon, InfoIcon, ReceiptTextIcon, TruckIcon } from '../../../design-system/icons';
 import { formatDateTime } from '../../../lib/format';
-import type { Item } from '../../items/types';
+import type { PagedState } from '../../../lib/paging';
 import { TextAction } from '../../stock/components/TextAction';
 import { ItemNameCode } from '../../stock/ledger/cells';
 import { PackQuantity, RateText } from '../cells';
-import { formatBusinessDate } from '../format';
-import { describePackVariant, type CatalogState } from '../lookups';
-import type { PurchaseRecord, Supplier } from '../types';
+import { formatBusinessDate, packSizeLabel } from '../format';
+import type { PurchaseRecordView, Supplier } from '../types';
 
-export type RecordsState =
-  | { status: 'loading' }
-  | { status: 'error'; message: string }
-  | { status: 'live'; records: PurchaseRecord[] };
+export type RecordsState = PagedState<PurchaseRecordView>;
 
 interface PurchaseRecordsViewProps {
   isWide: boolean;
   state: RecordsState;
   onRetry: () => void;
+  onLoadMore: () => void;
+  /** A search or supplier filter is applied (an empty answer is "no match", not "nothing yet"). */
+  filtered: boolean;
   suppliers: Supplier[];
-  catalog: CatalogState;
-  items: Map<string, Item>;
   search: string;
   onSearchChange: (search: string) => void;
   supplierId: string;
   onSupplierChange: (supplierId: string) => void;
-  onCompare: (record: PurchaseRecord) => void;
+  onCompare: (record: PurchaseRecordView) => void;
   /** Omitted without purchase.record: the empty state then offers no button. */
   onRecord?: (() => void) | undefined;
 }
@@ -56,65 +53,26 @@ const COLUMNS: ColumnDef[] = [
 
 export const PURCHASES_SCREEN_ID = 'purchases-records';
 
-interface Row {
-  record: PurchaseRecord;
-  item: Item | undefined;
-  supplierName: string;
-  packLabel: string | null;
-  packUnit: string | undefined;
+function packLabelOf(record: PurchaseRecordView): string {
+  return `${record.brand_name} · ${packSizeLabel(record.pack_uom_name, record.conversion_factor, record.base_uom)}`;
 }
 
 /**
- * Purchase records, newest purchase date first (server order). The list
- * endpoint takes no filters, so search and the supplier filter work on the
- * loaded list in the browser. Records are permanent: there is no edit or void.
+ * Purchase records, newest purchase date first (server order). ADR-0021: the
+ * server sends one page at a time with every name on the row; search and the
+ * supplier filter run on the server ("Load more" appends the next page).
+ * Records are permanent: there is no edit or void.
  */
 export function PurchaseRecordsView(props: PurchaseRecordsViewProps) {
-  const { isWide, state, suppliers, catalog, items, search, supplierId } = props;
+  const { isWide, state, suppliers, search, supplierId, filtered } = props;
   const settings = useTableSettings(PURCHASES_SCREEN_ID, COLUMNS);
   const searchRef = useRef<HTMLInputElement>(null);
   useSlashFocus(searchRef, { onClear: () => props.onSearchChange('') });
 
-  const supplierNames = useMemo(() => new Map(suppliers.map(supplier => [supplier.id, supplier.name])), [suppliers]);
-  const catalogData = catalog.status === 'live' ? catalog.data : null;
-
-  const rows = useMemo<Row[]>(() => {
-    if (state.status !== 'live') return [];
-    return state.records.map(record => {
-      const item = items.get(record.item_id);
-      const pack = catalogData?.packsById.get(record.pack_variant_id);
-      const described = pack && catalogData ? describePackVariant(catalogData, pack, item?.base_uom) : null;
-      return {
-        record,
-        item,
-        supplierName: supplierNames.get(record.supplier_id) ?? 'Unknown supplier',
-        packLabel: described?.label ?? null,
-        packUnit: pack ? catalogData?.uomsById.get(pack.pack_uom_id)?.name : undefined,
-      };
-    });
-  }, [state, items, catalogData, supplierNames]);
-
-  // Suppliers that appear in the history, for the filter.
-  const usedSuppliers = useMemo(() => {
-    const ids = new Set(rows.map(row => row.record.supplier_id));
-    return [...ids]
-      .map(id => ({ id, name: supplierNames.get(id) ?? 'Unknown supplier' }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [rows, supplierNames]);
-
-  const query = search.trim().toLowerCase();
-  const shown = rows.filter(row => {
-    if (supplierId && row.record.supplier_id !== supplierId) return false;
-    if (!query) return true;
-    return (
-      (row.item?.item_name.toLowerCase().includes(query) ?? false) ||
-      (row.item?.item_code.toLowerCase().includes(query) ?? false) ||
-      row.supplierName.toLowerCase().includes(query) ||
-      (row.packLabel?.toLowerCase().includes(query) ?? false)
-    );
-  });
-
-  const nothingYet = state.status === 'live' && state.records.length === 0;
+  const shown = state.status === 'live' ? state.rows : [];
+  const more = state.status === 'live' && state.nextCursor ? state.more : null;
+  const nothingYet = state.status === 'live' && shown.length === 0 && !filtered;
+  const supplierOptions = [...suppliers].sort((a, b) => a.name.localeCompare(b.name));
 
   const filters = !nothingYet ? (
     <>
@@ -137,7 +95,7 @@ export function PurchaseRecordsView(props: PurchaseRecordsViewProps) {
           className="h-full w-full appearance-none truncate rounded-control border border-line-strong bg-canvas py-0 pl-8 pr-8 text-[13px] font-medium text-ink outline-none transition-colors focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
         >
           <option value="">All suppliers</option>
-          {usedSuppliers.map(supplier => (
+          {supplierOptions.map(supplier => (
             <option key={supplier.id} value={supplier.id}>
               {supplier.name}
             </option>
@@ -151,8 +109,8 @@ export function PurchaseRecordsView(props: PurchaseRecordsViewProps) {
   const resultCount =
     state.status === 'live' && !nothingYet ? (
       <ResultCount>
-        {shown.length} {shown.length === 1 ? 'purchase' : 'purchases'}
-        {shown.length !== state.records.length ? ` of ${state.records.length}` : ''}
+        {shown.length}
+        {more ? '+' : ''} {shown.length === 1 && !more ? 'purchase' : 'purchases'}
       </ResultCount>
     ) : null;
 
@@ -191,44 +149,35 @@ export function PurchaseRecordsView(props: PurchaseRecordsViewProps) {
   } else {
     body = (
       <DataTable settings={settings} ariaLabel="Purchase records" maxHeight="calc(100vh - 360px)">
-        {shown.map(row => (
-          <DataRow key={row.record.id}>
-            {settings.isVisible('date') ? <DataCell className="tabular-nums">{formatBusinessDate(row.record.purchase_date)}</DataCell> : null}
+        {shown.map(record => (
+          <DataRow key={record.id}>
+            {settings.isVisible('date') ? <DataCell className="tabular-nums">{formatBusinessDate(record.purchase_date)}</DataCell> : null}
             {settings.isVisible('item') ? (
               <DataCell>
-                {row.item ? (
-                  <ItemNameCode name={row.item.item_name} code={row.item.item_code} density={settings.density} />
-                ) : (
-                  <span className="text-ink-muted">Unknown item</span>
-                )}
+                <ItemNameCode name={record.item_name} code={record.item_code} density={settings.density} />
               </DataCell>
             ) : null}
-            {settings.isVisible('pack') ? (
-              <DataCell title={row.packLabel ?? undefined}>
-                {row.packLabel ?? <span className="text-ink-muted">—</span>}
-              </DataCell>
-            ) : null}
-            {settings.isVisible('supplier') ? <DataCell title={row.supplierName}>{row.supplierName}</DataCell> : null}
+            {settings.isVisible('pack') ? <DataCell title={packLabelOf(record)}>{packLabelOf(record)}</DataCell> : null}
+            {settings.isVisible('supplier') ? <DataCell title={record.supplier_name}>{record.supplier_name}</DataCell> : null}
             {settings.isVisible('quantity') ? (
               <DataCell numeric>
-                <PackQuantity value={row.record.quantity} unit={row.packUnit} />
+                <PackQuantity value={record.quantity} unit={record.pack_uom_name} />
               </DataCell>
             ) : null}
             {settings.isVisible('rate') ? (
               <DataCell numeric>
-                <RateText value={row.record.rate} unit={row.packUnit} />
+                <RateText value={record.rate} unit={record.pack_uom_name} />
               </DataCell>
             ) : null}
             {settings.isVisible('recorded') ? (
-              <DataCell className="text-ink-secondary tabular-nums">{formatDateTime(row.record.created_at)}</DataCell>
+              <DataCell className="text-ink-secondary tabular-nums">{formatDateTime(record.created_at)}</DataCell>
             ) : null}
             {settings.isVisible('actions') ? (
               <DataCell align="right" wrap>
                 <TextAction
                   tone="info"
-                  aria-label={`Compare rates for ${row.item?.item_name ?? 'this item'}${row.packLabel ? ` (${row.packLabel})` : ''}`}
-                  onClick={() => props.onCompare(row.record)}
-                  disabled={!row.item}
+                  aria-label={`Compare rates for ${record.item_name} (${packLabelOf(record)})`}
+                  onClick={() => props.onCompare(record)}
                 >
                   Compare rates
                 </TextAction>
@@ -244,10 +193,7 @@ export function PurchaseRecordsView(props: PurchaseRecordsViewProps) {
     state.status === 'live' && !nothingYet ? (
       <p className={`flex gap-1.5 text-xs text-ink-muted ${isWide ? 'border-t border-line px-4 py-3' : 'px-1'}`}>
         <InfoIcon className="mt-px h-3.5 w-3.5 shrink-0" />
-        <span>
-          Purchase records are permanent — they cannot be edited or voided. Quantity is in packs; rate is per pack.
-          {catalog.status === 'not-allowed' ? ' Brand and pack names need the “List pack variants” permission.' : ''}
-        </span>
+        <span>Purchase records are permanent — they cannot be edited or voided. Quantity is in packs; rate is per pack.</span>
       </p>
     ) : null;
 
@@ -255,6 +201,7 @@ export function PurchaseRecordsView(props: PurchaseRecordsViewProps) {
     <div className={isWide ? '' : 'flex flex-col gap-3'}>
       {toolbar}
       {body}
+      {more && shown.length > 0 ? <LoadMore noun="purchases" state={more} onLoadMore={props.onLoadMore} /> : null}
       {footer}
     </div>
   );

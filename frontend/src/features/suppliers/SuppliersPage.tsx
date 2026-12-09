@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { upsertRow } from '../../lib/paging';
 import {
   ActiveStatusBadge,
   Badge,
@@ -113,6 +114,8 @@ function SuppliersContent({ canManage, canChangeActive }: Permissions) {
   }, [reloadToken]);
 
   const reload = () => setReloadToken(token => token + 1);
+  /** ADR-0021 D-01.1: a save puts its own row (the server answer) in place; the list is not read again. */
+  const putSupplier = (saved: Supplier) => setSuppliers(current => upsertRow(current, saved).sort(byName));
   const listed = useMemo(() => (showInactive ? suppliers : suppliers.filter(s => s.active)), [suppliers, showInactive]);
   const shown = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -131,6 +134,7 @@ function SuppliersContent({ canManage, canChangeActive }: Permissions) {
       if (values.contact !== undefined) changes.push('contact changed');
       if (values.active !== undefined) changes.push(updated.active ? 'Inactive → Active' : 'Active → Inactive');
       toast.success({ title: 'Supplier updated', detail: `${updated.name} · ${changes.join(' · ')}` });
+      putSupplier(updated);
     } else {
       const created = await createSupplier({
         name: values.name ?? '',
@@ -138,22 +142,22 @@ function SuppliersContent({ canManage, canChangeActive }: Permissions) {
         ...(values.contact ? { contact: values.contact } : {}),
       });
       toast.success({ title: 'Supplier created', detail: `${created.name} · ${SUPPLIER_TYPE_LABELS[created.type]}` });
+      putSupplier(created);
     }
     setDialog(null);
-    reload();
   }
 
   async function toggleActive(supplier: Supplier) {
     setTogglingId(supplier.id);
     setToggleError(undefined);
     try {
-      await updateSupplier(supplier.id, { active: !supplier.active });
+      const updated = await updateSupplier(supplier.id, { active: !supplier.active });
       toast.success(
         supplier.active
           ? { title: 'Supplier deactivated', detail: `${supplier.name} · Active → Inactive` }
           : { title: 'Supplier activated', detail: `${supplier.name} · Inactive → Active` },
       );
-      reload();
+      putSupplier(updated);
     } catch (err) {
       setToggleError(`Couldn't ${supplier.active ? 'deactivate' : 'activate'} ${supplier.name}: ${describeMasterError(err)}`);
     } finally {

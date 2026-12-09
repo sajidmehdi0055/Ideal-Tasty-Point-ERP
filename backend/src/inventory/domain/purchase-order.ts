@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { isValidCalendarDate } from './purchase-record.js';
+import { isValidCalendarDate } from './calendar-date.js';
+import { cursorParam, dateParam, limitParam, searchParam, timestampText } from './paging.js';
 
 // ADR-0010 (owner decisions 2026-09-27). Quantities and rates travel as
 // decimal strings end to end (never JSON numbers), matching NUMERIC(18,6).
@@ -60,9 +61,27 @@ export const purchaseOrderReasonSchema = z.object({
     .refine(value => !value.includes('\u0000'), 'NUL characters are invalid'),
 }).strict();
 
+/**
+ * GET /api/inventory/purchase-orders. ADR-0021 (audit slice A3): optional
+ * supplier / order-date / search filters and paging (limit / cursor ->
+ * X-Next-Cursor). Without limit and cursor every matching PO is returned, as
+ * before (the receive-goods dialog still reads the whole list).
+ */
 export const purchaseOrderListQuerySchema = z.object({
   status: z.enum(PURCHASE_ORDER_STATUSES).optional(),
-}).strict();
+  supplier_id: z.uuid().optional(),
+  date_from: dateParam.optional(),
+  date_to: dateParam.optional(),
+  /** PO number or supplier name (case-insensitive substring). */
+  search: searchParam.optional(),
+  limit: limitParam.optional(),
+  cursor: cursorParam(z.tuple([dateParam, timestampText, z.uuid()])).optional(),
+  /** `true`: also send the branch's PO count per status in the X-Purchase-Order-Summary header (the screen's tiles). */
+  summary: z.enum(['true', 'false']).transform(value => value === 'true').optional(),
+}).strict().refine(
+  value => !value.date_from || !value.date_to || value.date_from <= value.date_to,
+  { message: 'date_from must not be after date_to', path: ['date_from'] },
+);
 
 export const purchaseOrderIdSchema = z.uuid();
 export type PurchaseOrderInput = z.infer<typeof purchaseOrderInputSchema>;
@@ -82,6 +101,16 @@ export interface PurchaseOrderLine {
   received_quantity: string;
   pending_quantity: string;
   excess_quantity: string;
+}
+
+/** A PO line with the display fields the screens need (ADR-0021 D-01.2). */
+export interface PurchaseOrderLineView extends PurchaseOrderLine {
+  item_code: string;
+  item_name: string;
+  base_uom: string;
+  brand_name: string;
+  pack_uom_name: string;
+  conversion_factor: string;
 }
 
 export interface PurchaseOrderReceiptRef {
@@ -104,6 +133,16 @@ export interface PurchaseOrder {
   updated_at: string;
   lines: PurchaseOrderLine[];
   receipts: PurchaseOrderReceiptRef[];
+}
+
+export const PURCHASE_ORDER_SUMMARY_HEADER = 'x-purchase-order-summary';
+/** `X-Purchase-Order-Summary` (JSON): number of the branch's POs in each status, every status present. */
+export type PurchaseOrderStatusCounts = Record<PurchaseOrderStatus, number>;
+
+/** Every PO detail response (get, create, edit, cancel, close) carries the supplier name and line labels. */
+export interface PurchaseOrderView extends Omit<PurchaseOrder, 'lines'> {
+  supplier_name: string;
+  lines: PurchaseOrderLineView[];
 }
 
 export interface PurchaseOrderSummary {

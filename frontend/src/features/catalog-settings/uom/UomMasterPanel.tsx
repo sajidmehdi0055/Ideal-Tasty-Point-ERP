@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { upsertRow } from '../../../lib/paging';
+import { byName } from '../shared';
 import {
   Checkbox,
   SearchField,
@@ -74,7 +76,8 @@ export function UomMasterPanel({ tabs, canManage = true }: UomMasterPanelProps =
       try {
         const result = await listUoms();
         if (ignore) return;
-        setUoms(result);
+        // One order for loaded and saved rows (byName), so a saved unit lands where a reload puts it.
+        setUoms([...result].sort(byName));
         setStatus('live');
       } catch (err) {
         if (ignore) return;
@@ -97,6 +100,11 @@ export function UomMasterPanel({ tabs, canManage = true }: UomMasterPanelProps =
     return listedUoms.filter(uom => uom.name.toLowerCase().includes(query));
   }, [listedUoms, search]);
 
+  /** ADR-0021 D-01.1: a save puts its own row (the server answer) in place, in the list's order (byName); no reload. */
+  function putUom(saved: Uom) {
+    setUoms(current => upsertRow(current, saved).sort(byName));
+  }
+
   function closeDialog() {
     setDialog(null);
     setServerError(undefined);
@@ -115,12 +123,13 @@ export function UomMasterPanel({ tabs, canManage = true }: UomMasterPanelProps =
           title: 'Unit created',
           detail: `${created.name} was added as a ${UNIT_TYPE_LABELS[created.unit_type].toLowerCase()} unit.`,
         });
+        putUom(created);
       } else {
         const updated = await updateUom(dialog.uom!.id, values);
         toast.success({ title: 'Unit updated', detail: `${updated.name} was saved.` });
+        putUom(updated);
       }
       closeDialog();
-      setReloadToken(token => token + 1);
     } catch (err) {
       // Dialog errors stay inline in the dialog (never a toast).
       if (err instanceof ApiError && err.code === 'DUPLICATE_UOM_NAME') {
@@ -148,13 +157,13 @@ export function UomMasterPanel({ tabs, canManage = true }: UomMasterPanelProps =
     setTogglingId(uom.id);
     setToggleError(undefined);
     try {
-      await updateUom(uom.id, { active: !uom.active });
+      const updated = await updateUom(uom.id, { active: !uom.active });
       toast.success(
         uom.active
           ? { title: 'Unit deactivated', detail: `${uom.name} is now inactive.` }
           : { title: 'Unit activated', detail: `${uom.name} is now active.` },
       );
-      setReloadToken(token => token + 1);
+      putUom(updated);
     } catch (err) {
       setToggleError(
         `Couldn't ${uom.active ? 'deactivate' : 'activate'} ${uom.name}: ${

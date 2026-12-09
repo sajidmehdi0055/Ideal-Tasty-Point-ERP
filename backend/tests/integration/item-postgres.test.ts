@@ -83,6 +83,7 @@ describe('S-01 real PostgreSQL migration and persistence', () => {
       '202612090020_identity_kitchen_role',
       '202612090040_inventory_stock_count',
       '202612090050_inventory_kitchen_demand',
+      '202612090060_perf_list_indexes',
       '202612100010_platform_notifications',
     ]);
     // Re-running the same authoritative command against an up-to-date schema

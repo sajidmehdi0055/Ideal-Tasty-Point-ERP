@@ -10,7 +10,7 @@ import { createPurchase } from '../api';
 import { todayBusinessDate, validateBusinessDate, validatePositiveDecimal } from '../format';
 import { packOptionsFor, type CatalogState, type LoadState } from '../lookups';
 import { SupplierSelect } from '../SupplierPicker';
-import type { PurchaseRecord, Supplier } from '../types';
+import type { PurchaseRecordView, Supplier } from '../types';
 
 interface FieldErrors {
   supplier?: string;
@@ -22,7 +22,7 @@ interface FieldErrors {
 }
 
 export interface PurchaseSaved {
-  record: PurchaseRecord;
+  record: PurchaseRecordView;
   item: Item;
   supplierName: string;
   packLabel: string;

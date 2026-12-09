@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { BrandsPanel } from '../BrandsPanel';
 import type { Brand } from '../types';
@@ -81,7 +81,7 @@ describe('Brands — list', () => {
 });
 
 describe('Brands — create and edit', () => {
-  it('creates a brand with the trimmed name, shows a toast and reloads', async () => {
+  it('creates a brand with the trimmed name, shows a toast and adds the row without a reload', async () => {
     routes['POST /api/inventory/brands'] = ({ body }) => json({ ...brand('b-9', (body as { name: string }).name) }, 201);
     await renderPanel();
     await userEvent.click(screen.getByRole('button', { name: 'New brand' }));
@@ -95,7 +95,8 @@ describe('Brands — create and edit', () => {
 
     expect(await screen.findByText('Brand created')).toBeInTheDocument();
     expect(api.calls('POST', '/api/inventory/brands')[0]?.body).toEqual({ name: 'Mehran' });
-    await waitFor(() => expect(api.calls('GET', '/api/inventory/brands')).toHaveLength(2));
+    expect(await screen.findByText('Mehran')).toBeInTheDocument();
+    expect(api.calls('GET', '/api/inventory/brands')).toHaveLength(1);
   });
 
   it('maps 409 DUPLICATE_BRAND_NAME to the Name field and keeps the dialog open', async () => {

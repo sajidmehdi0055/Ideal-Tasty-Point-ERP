@@ -4,14 +4,14 @@ import { CircleAlertIcon, TriangleAlertIcon } from '../../../design-system/icons
 import { ApiError } from '../../../lib/api-client';
 import { codeSuffix, describeStockError } from '../../stock/format';
 import { cancelPurchaseOrder, closePurchaseOrder } from '../api';
-import { REASON_MAX_LENGTH, type PurchaseOrder } from '../types';
+import { REASON_MAX_LENGTH, type PurchaseOrderView } from '../types';
 
 export type ReasonAction = 'cancel' | 'close';
 
 interface ReasonDialogProps {
   action: ReasonAction;
-  order: PurchaseOrder;
-  onDone: (order: PurchaseOrder) => void;
+  order: PurchaseOrderView;
+  onDone: (order: PurchaseOrderView) => void;
   onClose: () => void;
 }
 

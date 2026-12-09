@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../src/app.js';
 import type { AuthContext } from '../../src/auth/context.js';
 import type { PackVariantRepository } from '../../src/inventory/application/pack-variant-repository.js';
-import type { PackVariant } from '../../src/inventory/domain/pack-variant.js';
+import type { PackVariantView } from '../../src/inventory/domain/pack-variant.js';
 import type { ItemRepository } from '../../src/inventory/application/item-repository.js';
 import type { UomRepository } from '../../src/inventory/application/uom-repository.js';
 import type { BrandRepository } from '../../src/inventory/application/brand-repository.js';
@@ -27,7 +27,10 @@ const brandId = '22222222-2222-4222-8222-222222222222';
 const packUomId = '33333333-3333-4333-8333-333333333333';
 const input = { item_id: itemId, brand_id: brandId, pack_uom_id: packUomId, conversion_factor: '16' };
 const owner: AuthContext = withRoleDefaults({ userId: 'owner-1', role: 'OWNER', branchId: 'branch-2' });
-const saved: PackVariant = { id, item_id: itemId, brand_id: brandId, pack_uom_id: packUomId, conversion_factor: '16.000000', active: true, created_at: '2026-09-18T00:00:00Z', updated_at: '2026-09-18T00:00:00Z' };
+const saved: PackVariantView = {
+  id, item_id: itemId, brand_id: brandId, pack_uom_id: packUomId, conversion_factor: '16.000000', active: true, created_at: '2026-09-18T00:00:00Z', updated_at: '2026-09-18T00:00:00Z',
+  item_code: 'ITM-000001', item_name: 'Ghee', base_uom: 'kg', item_active: true, brand_name: 'Dalda', brand_active: true, pack_uom_name: 'TIN', pack_uom_active: true,
+};
 const apps: FastifyInstance[] = [];
 const unusedItemRepository: ItemRepository = { create: vi.fn(), update: vi.fn(), list: vi.fn(), get: vi.fn() };
 const unusedUomRepository: UomRepository = { create: vi.fn(), update: vi.fn(), list: vi.fn(), findActiveByName: vi.fn() };
@@ -132,7 +135,7 @@ describe('S-02 Pack Variant list is branch-scoped (BLOCKER 1)', () => {
     const manager: AuthContext = withRoleDefaults({ userId: 'manager-9', role: 'MANAGER', branchId: 'branch-9' });
     const { app, repository } = setup(manager);
     expect((await app.inject({ method: 'GET', url: '/api/inventory/pack-variants' })).statusCode).toBe(200);
-    expect(repository.list).toHaveBeenCalledWith(manager);
+    expect(repository.list).toHaveBeenCalledWith(manager, {});
     expect(repository.list).toHaveBeenCalledTimes(1);
   });
 
@@ -143,8 +146,8 @@ describe('S-02 Pack Variant list is branch-scoped (BLOCKER 1)', () => {
     const { app: appB, repository: repoB } = setup(branchB);
     await appA.inject({ method: 'GET', url: '/api/inventory/pack-variants' });
     await appB.inject({ method: 'GET', url: '/api/inventory/pack-variants' });
-    expect(repoA.list).toHaveBeenCalledWith(branchA);
-    expect(repoB.list).toHaveBeenCalledWith(branchB);
+    expect(repoA.list).toHaveBeenCalledWith(branchA, {});
+    expect(repoB.list).toHaveBeenCalledWith(branchB, {});
   });
 
   it('service.list forwards auth even when called directly, bypassing HTTP', async () => {
@@ -152,7 +155,7 @@ describe('S-02 Pack Variant list is branch-scoped (BLOCKER 1)', () => {
     const { PackVariantService } = await import('../../src/inventory/application/pack-variant-service.js');
     const service = new PackVariantService(repository);
     const branchC: AuthContext = withRoleDefaults({ userId: 'user-c', role: 'MANAGER', branchId: 'branch-c' });
-    await service.list(branchC);
-    expect(repository.list).toHaveBeenCalledWith(branchC);
+    await service.list(undefined, branchC);
+    expect(repository.list).toHaveBeenCalledWith(branchC, {});
   });
 });

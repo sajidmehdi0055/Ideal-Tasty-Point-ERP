@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import {
+  bigintText, cursorParam, dateParam, enumListParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText,
+} from './paging.js';
 
 // Quantities are always in the item's Base UOM and travel as decimal strings
 // end to end (never JSON numbers), matching NUMERIC(18,6) storage.
@@ -49,6 +52,30 @@ export type StockAdjustmentInput = z.infer<typeof stockAdjustmentInputSchema>;
 export type StockQuery = z.infer<typeof stockQuerySchema>;
 export const STOCK_MOVEMENT_TYPES = ['OPENING', 'ADJUSTMENT', 'RECEIPT', 'TRANSFER_OUT', 'TRANSFER_IN', 'TRANSFER_RETURN', 'TRANSFER_EXCESS_OUT'] as const;
 
+/**
+ * GET /api/inventory/stock/movements (ADR-0021, audit slice A1): newest first
+ * by ledger_seq, paged (default 100, at most 500), filters on the server.
+ * Cursor: ['s', ledger_seq] while numbered rows remain, then
+ * ['t', created_at, id] for rows written before ledger_seq existed.
+ */
+export const movementListQuerySchema = z.object({
+  item_id: z.uuid().optional(),
+  location_id: z.uuid().optional(),
+  movement_type: enumListParam(STOCK_MOVEMENT_TYPES).optional(),
+  date_from: dateParam.optional(),
+  date_to: dateParam.optional(),
+  search: searchParam.optional(),
+  limit: limitParam.default(PAGE_DEFAULT_LIMIT),
+  cursor: cursorParam(z.union([
+    z.tuple([z.literal('s'), bigintText]),
+    z.tuple([z.literal('t'), timestampText, z.uuid()]),
+  ])).optional(),
+}).strict().refine(
+  value => !value.date_from || !value.date_to || value.date_from <= value.date_to,
+  { message: 'date_from must not be after date_to', path: ['date_from'] },
+);
+export type MovementListQuery = z.infer<typeof movementListQuerySchema>;
+
 export interface StockMovement {
   id: string;
   item_id: string;
@@ -57,6 +84,26 @@ export interface StockMovement {
   quantity_delta: string;
   reason: string | null;
   created_at: string;
+}
+
+/**
+ * Answer of opening stock and adjustments (ADR-0021 D-01.1): the movement plus
+ * the item + location balance right after it, read in the same transaction
+ * under the pair lock, so a screen can show the true new balance (including
+ * movements by other users) without reading the list again.
+ */
+export interface SavedStockMovement extends StockMovement {
+  balance_after: string;
+}
+
+/** A ledger row with the display fields the screen needs (one request per page). */
+export interface StockMovementListRow extends StockMovement {
+  /** Ledger order number as a string (bigint); null for rows written before migration 202612090040. */
+  ledger_seq: string | null;
+  item_code: string;
+  item_name: string;
+  base_uom: string;
+  location_name: string;
 }
 
 export interface StockBalance {

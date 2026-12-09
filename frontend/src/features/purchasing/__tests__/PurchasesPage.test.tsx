@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { ApiError } from '../../../lib/api-client';
 import { stubMatchMedia } from '../../../test/media';
 import * as uomApi from '../../catalog-settings/uom/api';
+import * as itemsApi from '../../items/api';
 import * as api from '../api';
 import { PurchasesPage } from '../purchases/PurchasesPage';
 import type { RateComparisonResult } from '../types';
@@ -21,6 +22,7 @@ import {
   RICE_OLD_BRAND_TIN,
   UOMS,
   mockMasters,
+  purchasePage,
   record,
   renderAt,
   userWith,
@@ -76,7 +78,7 @@ describe('Purchases & Rates (Phase 2C)', () => {
   beforeEach(() => {
     stubMatchMedia({ wide: true, hover: true });
     mockMasters();
-    vi.mocked(api.listPurchases).mockResolvedValue(RECORDS);
+    vi.mocked(api.listPurchasePage).mockImplementation(async query => purchasePage(RECORDS, query));
     vi.mocked(api.getRateComparison).mockResolvedValue(COMPARISON);
   });
 
@@ -89,7 +91,7 @@ describe('Purchases & Rates (Phase 2C)', () => {
   it('shows the no-access state without purchase.view and requests nothing', () => {
     renderAt(<PurchasesPage now={NOW} />, { user: userWith(['supplier.view', 'item.view']) });
     expect(screen.getByText("You don't have access to Purchases & Rates")).toBeInTheDocument();
-    expect(api.listPurchases).not.toHaveBeenCalled();
+    expect(api.listPurchasePage).not.toHaveBeenCalled();
   });
 
   it('lists purchase records with item, brand · pack, supplier, quantity and rate, newest first', async () => {
@@ -109,19 +111,52 @@ describe('Purchases & Rates (Phase 2C)', () => {
     const tiles = screen.getByLabelText('Purchases summary');
     expect(within(tiles).getByText('Purchase records').nextElementSibling).toHaveTextContent('3');
     expect(within(tiles).getByText('Suppliers used').nextElementSibling).toHaveTextContent('2');
+    // ADR-0021: one request for the rows (names included) and the tiles; the pack catalog and items are not read.
+    expect(api.listPurchasePage).toHaveBeenCalledTimes(1);
+    expect(api.listPurchasePage).toHaveBeenCalledWith({ limit: 100, summary: true });
+    expect(api.listPackVariants).not.toHaveBeenCalled();
+    expect(api.listBrands).not.toHaveBeenCalled();
+    expect(itemsApi.listItems).not.toHaveBeenCalled();
   });
 
-  it('filters by search text and supplier in the browser (the list endpoint takes no filters)', async () => {
+  it('pages: Load more asks for the next page with the cursor and appends it', async () => {
+    vi.mocked(api.listPurchasePage).mockImplementation(async query =>
+      query?.cursor === 'p2'
+        ? { rows: RECORDS.slice(2), nextCursor: null, summary: null }
+        : { ...purchasePage(RECORDS, query), rows: RECORDS.slice(0, 2), nextCursor: 'p2' },
+    );
     await renderPage();
     const table = screen.getByRole('table', { name: 'Purchase records' });
-    await waitFor(() => expect(within(table).getAllByText('Basmati Rice')).toHaveLength(2));
+    expect(within(table).getAllByRole('row').slice(1)).toHaveLength(2);
+    expect(screen.getByText('2+ purchases')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Load more purchases' }));
+    await waitFor(() => expect(within(table).getAllByRole('row').slice(1)).toHaveLength(3));
+    expect(api.listPurchasePage).toHaveBeenLastCalledWith({ limit: 100, cursor: 'p2' });
+    expect(screen.getByText('3 purchases')).toBeInTheDocument();
+  });
+
+  it('sends the search (after typing pauses) and the supplier filter to the server', async () => {
+    await renderPage();
+    const table = () => screen.getByRole('table', { name: 'Purchase records' });
+    await waitFor(() => expect(within(table()).getAllByText('Basmati Rice')).toHaveLength(2));
     await userEvent.type(screen.getByRole('searchbox', { name: /search item, supplier or brand/i }), 'ghee');
-    expect(within(table).getAllByRole('row').slice(1)).toHaveLength(1);
+    await waitFor(() => expect(api.listPurchasePage).toHaveBeenLastCalledWith({ search: 'ghee', limit: 100, summary: true }));
+    await waitFor(() => expect(within(table()).getAllByRole('row').slice(1)).toHaveLength(1));
+    // One request for the word, not one per letter.
+    expect(api.listPurchasePage).toHaveBeenCalledTimes(2);
     await userEvent.clear(screen.getByRole('searchbox', { name: /search item, supplier or brand/i }));
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Supplier' }), 'sup-khi');
-    expect(within(table).getAllByRole('row').slice(1)).toHaveLength(2);
-    expect(api.listPurchases).toHaveBeenCalledTimes(1);
-    expect(api.listPurchases).toHaveBeenCalledWith();
+    await waitFor(() => expect(api.listPurchasePage).toHaveBeenLastCalledWith({ supplier_id: 'sup-khi', limit: 100, summary: true }));
+    await waitFor(() => expect(within(table()).getAllByRole('row').slice(1)).toHaveLength(2));
+    // The supplier filter offers every supplier of the branch.
+    expect(within(screen.getByRole('combobox', { name: 'Supplier' })).getAllByRole('option')).toHaveLength(4);
+  });
+
+  it('says so when the search matches nothing', async () => {
+    await renderPage();
+    await userEvent.type(screen.getByRole('searchbox', { name: /search item, supplier or brand/i }), 'zzz');
+    expect(await screen.findByText('No purchases match your search or filter.')).toBeInTheDocument();
+    expect(screen.queryByText('No purchases recorded yet')).not.toBeInTheDocument();
   });
 
   it('hides Record purchase without purchase.record', async () => {
@@ -130,13 +165,13 @@ describe('Purchases & Rates (Phase 2C)', () => {
   });
 
   it('shows the empty state with Record purchase when nothing was purchased yet', async () => {
-    vi.mocked(api.listPurchases).mockResolvedValue([]);
+    vi.mocked(api.listPurchasePage).mockImplementation(async query => purchasePage([], query));
     renderAt(<PurchasesPage now={NOW} />, { user: userWith([...VIEW, 'purchase.record']) });
     expect(await screen.findByText('No purchases recorded yet')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Record purchase' })).toHaveLength(2);
   });
 
-  it('records a purchase with decimal strings and the Karachi date, then reloads and confirms', async () => {
+  it('records a purchase with decimal strings and the Karachi date, then shows the saved row without a reload', async () => {
     const saved = record('pr-new', AL_REHMAN.id, RICE_GUARD_BAG, '4', '7800', '2026-12-09');
     vi.mocked(api.createPurchase).mockResolvedValue(saved);
     const dialog = await openRecordDialog();
@@ -157,7 +192,13 @@ describe('Purchases & Rates (Phase 2C)', () => {
     );
     expect(await screen.findByText('Purchase recorded')).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Record purchase' })).not.toBeInTheDocument();
-    await waitFor(() => expect(api.listPurchases).toHaveBeenCalledTimes(2));
+    // ADR-0021 D-01.1: the saved record (from the save answer) is the first row; the list is not read again.
+    const rows = within(screen.getByRole('table', { name: 'Purchase records' })).getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(4);
+    expect(within(rows[0]!).getByText('09 Dec 2026')).toBeInTheDocument();
+    expect(api.listPurchasePage).toHaveBeenCalledTimes(1);
+    const tiles = screen.getByLabelText('Purchases summary');
+    expect(within(tiles).getByText('Purchase records').nextElementSibling).toHaveTextContent('4');
   });
 
   it('checks the form before sending: required fields, future date, year 0000, invalid numbers', async () => {
@@ -227,13 +268,14 @@ describe('Purchases & Rates (Phase 2C)', () => {
     expect(within(packSelect).queryByRole('option', { name: /OLD SACK/ })).not.toBeInTheDocument();
   });
 
-  it('explains that choosing a pack needs pack_variant.view, and shows no pack names without it', async () => {
+  it('explains that choosing a pack needs pack_variant.view; the list still shows the names', async () => {
     await renderPage([...VIEW, 'purchase.record']);
     expect(api.listPackVariants).not.toHaveBeenCalled();
-    expect(screen.getByText(/Brand and pack names need the “List pack variants” permission/)).toBeInTheDocument();
+    expect(screen.getAllByText('Guard · BAG of 25 kg')).toHaveLength(2);
     await userEvent.click(screen.getByRole('button', { name: 'Record purchase' }));
     const dialog = screen.getByRole('dialog', { name: 'Record purchase' });
     expect(within(dialog).getByText(/needs the “List pack variants” permission/)).toBeInTheDocument();
+    expect(api.listPackVariants).not.toHaveBeenCalled();
   });
 
   it('opens the rate comparison for a row and shows exactly the server figures, highlighting an increase', async () => {
