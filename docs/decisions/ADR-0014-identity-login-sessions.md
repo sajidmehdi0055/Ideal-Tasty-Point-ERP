@@ -50,3 +50,27 @@ New migration `202612090002_identity_users_sessions` (additive): `app_user`, `us
 ## Not in 1A
 
 Permission matrix and per-user overrides (1B); user names on stock movements (1C); 2FA; branch switching; per-IP rate limiting.
+
+## Update 2026-12-09 (Q-044 / NQ-8): approval-phone sessions
+
+Status: **APPROVED (owner Q-044, 2026-12-09)**. Design: [phase-p1-notifications-design.md](../engineering/phase-p1-notifications-design.md) §4.5 (this text is its §16). Built in slice P1b, not yet implemented. Everything in this ADR above stays in force; this section adds one session class.
+
+- **Owner's decision (2026-12-09, ~19:00, recorded in phase-p1-notifications-design.md §15.1):** Owner / Manager phones with notifications switched on ("approval phones") keep the session for up to 12 hours of inactivity and at most 7 days. The Owner can end any phone's session at once from Users. All other devices keep the 30-minute idle / 12-hour rule (Q-013 defaults, kept by NQ-7). The refresh-token rules of this ADR apply unchanged.
+- **Session class.** `user_session.session_class` is `STANDARD` (default) or `APPROVAL_PHONE`, set only by the server. A session is `APPROVAL_PHONE` only while **all** of these hold:
+  - the user is active, needs no password change, and has the role `OWNER` or `MANAGER`;
+  - the user's effective permissions include `requisition.approve`;
+  - an active push subscription bound to **this** session has the screen-lock acknowledgement.
+
+  The class is granted by `POST /api/auth/session/approval-phone`, which needs the access token and the same session's refresh cookie, and rotates the refresh token so that the cookie gets the longer `Max-Age`.
+- **Lifetimes.** `APPROVAL_PHONE`: idle 12 hours (`AUTH_APPROVAL_PHONE_IDLE_HOURS`), absolute 7 days from login (`AUTH_APPROVAL_PHONE_MAX_DAYS`). Both may be set lower, never higher; the database enforces the maximums. Access token 15 minutes, rotation on every refresh, 30-second grace, reuse detection (revokes the whole session), and rotation without grace on password change are **unchanged**.
+- **Fallback.** When any condition stops holding (subscription disabled or moved to another login, acknowledgement removed, role or permission changed), the session returns to `STANDARD` in the same transaction: idle becomes at most last use + 30 minutes and absolute at most login + 12 hours, so it ends at once if the standard rule would already have ended it. Every refresh, touch and lock-screen action re-checks eligibility as a backstop.
+- **Owner control.** `GET /api/users/:id/sessions` and `POST /api/users/:id/sessions/:sessionId/revoke` (`users.manage`) list a user's logins and end one device's session (`REVOKED_BY_OWNER`; its push subscription is disabled). "Revoke all sessions" stays.
+- **Security log.** New `identity_audit` event types: `APPROVAL_PHONE_STARTED`, `APPROVAL_PHONE_ENDED` (with the reason), `SESSION_REVOKED` (a single session ended by an Owner). No token or hash is ever logged.
+- **Database.** Migration `202612100020_identity_approval_phone_session` adds the class columns. It changes the session guard as follows:
+  - `absolute_expires_at` may only go down, except when a session enters `APPROVAL_PHONE`, and then never beyond login + 7 days;
+  - an `APPROVAL_PHONE` session's idle expiry may never be later than last use + 12 hours;
+  - only an Owner or Manager may enter the class.
+
+  The runtime role gets `UPDATE (session_class, class_changed_at, absolute_expires_at)` on `user_session`. The down migration refuses while any session has ever been an approval phone.
+- **Accepted risk.** A web app cannot check that the phone has a screen lock, so the acknowledgement is a promise (Owner policy, NQ-5). A lost approval phone stays logged in until it has been unused for 12 hours, until 7 days after login, or until an Owner ends it from Users.
+- **Errors.** `403 APPROVAL_PHONE_NOT_ELIGIBLE` (a condition above does not hold), `403 SESSION_MISMATCH` (refresh cookie and access token of different sessions), `404 SESSION_NOT_FOUND` (Owner "end session" with an unknown, foreign or ended session).

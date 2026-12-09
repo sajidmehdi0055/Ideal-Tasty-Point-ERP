@@ -1,4 +1,24 @@
-# Current Handoff — Phase P1a live notifications (+ notifications design rev 3) — fast-forwarded to main 9bc25aa, NOT pushed
+# Current Handoff — live data events design (ADR-0021 D-02) + ADR-0014 approval-phone session update — fast-forwarded to main 472a480, NOT pushed
+
+Date: 2026-12-09. Branch `docs/live-data-events` (from main 145db6a). Docs only. Authority: owner instruction "speed first" (ADR-0021, Q-045) and owner answer Q-044 (approval-phone session). Merge under AGENTS.md "Standing merge authority" (no governance file; no code, no dependency, no migration).
+
+## What
+
+- `docs/engineering/live-data-events-design.md`: data-change events over the P1a SSE stream (`data_change` table, one row per record, per-branch commit-order sequence, per-record version, send-time filtering by permission / branch / Kitchen scope / `stock.view`, counts never carry quantities); `identity_changed` closes streams within 1 s on end session / logout / revoke-all / password change or reset / lock; slices L1 (transfers, demands, identity events) and L2 (counts, minus stock, ledger) after speed batch 2.
+- `docs/decisions/ADR-0014-identity-login-sessions.md`: approval-phone session update (Owner / Manager + push subscription with screen-lock acknowledgement; 12 h idle, 7 days absolute; fallback; Owner can end one session).
+
+## Independent review
+
+Security design review PASS WITH NOTES on 009d330 (5 notes) → fixed in 472a480, re-review **PASS**. No QA run (documents only).
+
+## Next recommended action
+
+1. Speed batch 2 (`perf/batch-2`, in progress) → review → merge; then L1.
+2. P1b (phone push, lock-screen approve) per the notifications design and the ADR-0014 update; real phones need P3 HTTPS.
+
+---
+
+## Previous handoff — Phase P1a live notifications (+ notifications design rev 3) — fast-forwarded to main 9bc25aa, NOT pushed
 
 Date: 2026-12-09. Branch `feat/notifications-p1a` (from `feat/notifications-design` 21f188d = main d61ad34 + design rev 3; merged with main f045661). Authority: owner decisions Q-042, Q-044 ([ADR-0020](../decisions/ADR-0020-plan-v2-platform-modules-purchaser-app.md), design docs/engineering/phase-p1-notifications-design.md §15 / §15.1); ADR-0021 latency target. Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; additive migration `202612100010_platform_notifications`, not run on any real database).
 
@@ -25,37 +45,6 @@ Backend unit 883, integration 349 (incl. server shutdown); frontend 808; backup 
 1. Record the ADR-0014 update (approval-phone session, design §16), then P1b (phone push, lock-screen approve) — real phones need P3 HTTPS.
 2. Speed batch 2 (transfers, receipts, demands, code splitting, live data-change events over this stream).
 3. Owner runs `Claude outputs/ITP-upgrade-erp_local.ps1` when ready.
-
----
-
-## Previous handoff — ADR-0021 speed first + speed batch 1 — fast-forwarded to main d61c48f, NOT pushed
-
-Date: 2026-12-09. Branch `perf/batch-1` (from `docs/speed-principles` = main 2edabfa + ADR-0021 + performance audit; merged with main d61ad34). Authority: owner instruction "speed first" ([ADR-0021](../decisions/ADR-0021-speed-first.md), Q-045). Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; additive migration `202612090060_perf_list_indexes` — indexes only, not run on any real database).
-
-## What
-
-- ADR-0021 rules and targets; docs/engineering/performance-audit-2026-12.md (before / after numbers); contract docs/engineering/perf-batch-1-contract.md.
-- Stock Ledger movements paged by `ledger_seq` cursor (`X-Next-Cursor`, server filters, Load more); balances and minus-stock queries rewritten; six indexes.
-- Purchases, POs, pack variants: display fields, optional paging and server search (no `limit` = full list as before).
-- Row-level updates after saves (purchases, pack variants, brands, units, suppliers, locations, ledger balances with `balance_after` from the save transaction); Load more de-duplicates.
-- ETag / 304 on master lists (`private, no-cache`); gzip / brotli with node:zlib for bodies ≥ 1 KB, never `text/event-stream` or `/api/auth/`.
-- Measured: movements 13.2 MB / 87 s on a slowed phone → 5.3 KB / 0.7 s; every endpoint p95 < 200 ms at 50k–100k ledger rows; saves p95 ≤ 128 ms.
-- **Deploy backend and frontend together** (movements now page by default).
-
-## Verification
-
-Backend unit 863, integration 308; frontend 776; backup tests 64 / 0; reference docs up to date; upgrade from main d61ad34 with demo data, Down / Up verified; 21 endpoints backward compatible (old and new API on one database).
-
-## Independent review
-
-- QA **PASS WITH NOTES** on bbf699d (duplicate row on Load more, balance after save, search tests, sort) → fixed in d61c48f, re-checked **PASS**.
-- Security **PASS WITH NOTES** on bbf699d (forged cursor 500, pack-variant cursor branch, no compression on auth) → fixed, re-checked **PASS** (`balance_after` only with `stock.view`).
-
-## Next recommended action
-
-1. Notifications P1a (`feat/notifications-p1a`, in progress) — merge main first.
-2. Speed batch 2 (transfers, receipts, demands, code splitting, frontend master-data cache) — now unblocked.
-3. Record the ADR-0014 update for approval-phone sessions (design §16) before P1b.
 
 ---
 
