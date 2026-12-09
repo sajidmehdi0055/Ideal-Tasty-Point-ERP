@@ -24,7 +24,7 @@ export interface GoodsReceiptRepository {
    */
   list(query: Omit<GoodsReceiptListQuery, 'summary'>, auth: AuthContext): Promise<Page<GoodsReceiptSummary>>;
   /** Tile numbers (`?summary=true`). Optional so light test doubles may leave it out. */
-  counts?(auth: AuthContext): Promise<GoodsReceiptCounts>;
+  counts?(auth: AuthContext, now?: Date): Promise<GoodsReceiptCounts>;
   /** Null when missing or in another branch. */
   get(id: string, auth: AuthContext): Promise<GoodsReceiptView | null>;
 }

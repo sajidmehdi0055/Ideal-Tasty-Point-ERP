@@ -7,6 +7,7 @@ import type {
   GoodsReceipt, GoodsReceiptCounts, GoodsReceiptInput, GoodsReceiptLine, GoodsReceiptLineView, GoodsReceiptListQuery, GoodsReceiptSummary,
   GoodsReceiptView,
 } from '../domain/goods-receipt.js';
+import { karachiMonthStart } from '../domain/calendar-date.js';
 import { likePattern, toPage, withoutCursorText, type Page } from '../domain/paging.js';
 import type { PurchaseRecord } from '../domain/purchase-record.js';
 import type { StockMovement } from '../domain/stock.js';
@@ -293,7 +294,8 @@ export class PgGoodsReceiptRepository implements GoodsReceiptRepository {
     return toPage(result.rows, limit, row => [row.receipt_date, row.created_at_text, row.id], map);
   }
 
-  async counts(auth: AuthContext): Promise<GoodsReceiptCounts> {
+  /** `now`: test seam for the Asia/Karachi month boundary of `this_month`. */
+  async counts(auth: AuthContext, now: Date = new Date()): Promise<GoodsReceiptCounts> {
     const result = await this.pool.query<{
       total: number; this_month: number; against_po: number; suppliers: number;
       latest_date: string | null; latest_supplier: string | null;
@@ -302,14 +304,14 @@ export class PgGoodsReceiptRepository implements GoodsReceiptRepository {
          SELECT gr.* FROM goods_receipt gr JOIN stock_location sl ON sl.id = gr.location_id WHERE sl.branch_id = $1
        )
        SELECT count(*)::int AS total,
-              count(*) FILTER (WHERE receipt_date >= date_trunc('month', now() AT TIME ZONE 'Asia/Karachi')::date)::int AS this_month,
+              count(*) FILTER (WHERE receipt_date >= $2::date)::int AS this_month,
               count(purchase_order_id)::int AS against_po,
               count(DISTINCT supplier_id)::int AS suppliers,
               (SELECT m.receipt_date::text FROM mine m ORDER BY m.receipt_date DESC, m.created_at DESC, m.id DESC LIMIT 1) AS latest_date,
               (SELECT sm.name FROM mine m JOIN supplier_master sm ON sm.id = m.supplier_id
                 ORDER BY m.receipt_date DESC, m.created_at DESC, m.id DESC LIMIT 1) AS latest_supplier
        FROM mine`,
-      [auth.branchId],
+      [auth.branchId, karachiMonthStart(now)],
     );
     const row = result.rows[0]!;
     return {

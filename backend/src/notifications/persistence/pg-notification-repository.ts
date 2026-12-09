@@ -103,10 +103,15 @@ export class PgNotificationRepository implements NotificationRepository {
   }
 
   async markDelivered(viewer: Viewer, ids: string[]): Promise<void> {
-    await this.pool.query(
-      `UPDATE notification n SET live_delivered_at = clock_timestamp() WHERE ${VISIBLE} AND n.id = ANY($6::uuid[])`,
-      [...viewerParams(viewer), ids],
-    );
+    if (ids.length === 0) return;
+    // Lock order (cursor.ts): the viewer's cursor before any notification row.
+    await withTransaction(this.pool, async (client) => {
+      await lockCursors(client, [viewer.userId]);
+      await client.query(
+        `UPDATE notification n SET live_delivered_at = clock_timestamp() WHERE ${VISIBLE} AND n.id = ANY($6::uuid[])`,
+        [...viewerParams(viewer), ids],
+      );
+    });
   }
 
   async summary(viewer: Viewer) {
@@ -122,7 +127,27 @@ export class PgNotificationRepository implements NotificationRepository {
     return result.rows.map(row => ({ seq: Number(row.change_seq), notification: row.visible ? toNotification(row) : null }));
   }
 
+  /**
+   * One notification_action row (and acted_at for APPLIED), in the lock order
+   * of every notification transaction (cursor.ts): the user's cursor FIRST,
+   * then the notification row, and only then the insert (its foreign key
+   * takes KEY SHARE on that row, already held). The old order (insert, then
+   * cursor) deadlocked with the worker resolving the same notification
+   * (40P01, QA 2026-12-10). A deadlock or serialization failure is retried,
+   * so the row is not lost; after the last attempt the error reaches the
+   * caller, which logs NOTIFICATION_ACTION_NOT_RECORDED.
+   */
   async recordAction(record: ActionRecord): Promise<'WRITTEN' | 'IGNORED'> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.recordActionOnce(record);
+      } catch (error) {
+        if (attempt >= RECORD_ACTION_ATTEMPTS || !isRetryable(error)) throw error;
+      }
+    }
+  }
+
+  private async recordActionOnce(record: ActionRecord): Promise<'WRITTEN' | 'IGNORED'> {
     return withTransaction(this.pool, async (client) => {
       const target = await client.query<{ recipient_user_id: string; entity_type: string; entity_id: string }>(
         'SELECT recipient_user_id, entity_type, entity_id FROM notification WHERE id = $1', [record.notificationId],
@@ -131,24 +156,30 @@ export class PgNotificationRepository implements NotificationRepository {
       if (!row || row.recipient_user_id !== record.userId || row.entity_type !== record.entityType || row.entity_id !== record.entityId) {
         return 'IGNORED' as const;
       }
+      // Lock order: 1. the user's cursor, 2. the notification row, 3. the action row.
+      await lockCursors(client, [record.userId]);
+      const locked = await client.query<{ acted_at: Date | null }>('SELECT acted_at FROM notification WHERE id = $1 FOR UPDATE', [record.notificationId]);
       await client.query(
         `INSERT INTO notification_action (id, notification_id, user_id, actor_role, action, channel, entity_type, entity_id, outcome, http_status, error_code)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
         [randomUUID(), record.notificationId, record.userId, record.role, record.action, record.channel, record.entityType, record.entityId,
           record.outcome, record.httpStatus, record.errorCode],
       );
-      if (record.outcome === 'APPLIED') {
-        // Same lock order as the worker (5.3): the user's cursor, then the row.
-        await lockCursors(client, [record.userId]);
-        const locked = await client.query<{ acted_at: Date | null }>('SELECT acted_at FROM notification WHERE id = $1 FOR UPDATE', [record.notificationId]);
-        if (locked.rows[0] && locked.rows[0].acted_at === null) {
-          const seq = await drawSeqs(client, record.userId);
-          await client.query('UPDATE notification SET acted_at = clock_timestamp(), change_seq = $2, updated_at = clock_timestamp() WHERE id = $1',
-            [record.notificationId, seq]);
-          await notifyUsers(client, [record.userId]);
-        }
+      if (record.outcome === 'APPLIED' && locked.rows[0] && locked.rows[0].acted_at === null) {
+        const seq = await drawSeqs(client, record.userId);
+        await client.query('UPDATE notification SET acted_at = clock_timestamp(), change_seq = $2, updated_at = clock_timestamp() WHERE id = $1',
+          [record.notificationId, seq]);
+        await notifyUsers(client, [record.userId]);
       }
       return 'WRITTEN' as const;
     });
   }
+}
+
+/** recordAction: attempts in all when PostgreSQL reports a deadlock (40P01) or serialization failure (40001). */
+export const RECORD_ACTION_ATTEMPTS = 3;
+
+function isRetryable(error: unknown): boolean {
+  const code = typeof error === 'object' && error !== null && 'code' in error ? (error as { code?: unknown }).code : undefined;
+  return code === '40P01' || code === '40001';
 }

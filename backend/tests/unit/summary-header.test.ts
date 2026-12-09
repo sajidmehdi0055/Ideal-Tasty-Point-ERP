@@ -35,3 +35,12 @@ describe('jsonHeaderValue / setSummaryHeader', () => {
     await app.close();
   });
 });
+
+describe('karachiMonthStart (X-Receipt-Summary this_month)', () => {
+  it('switches month at midnight Asia/Karachi (UTC+5), not at midnight UTC', async () => {
+    const { karachiMonthStart } = await import('../../src/inventory/domain/calendar-date.js');
+    expect(karachiMonthStart(new Date('2026-11-30T18:59:59Z'))).toBe('2026-11-01');
+    expect(karachiMonthStart(new Date('2026-11-30T19:00:00Z'))).toBe('2026-12-01');
+    expect(karachiMonthStart(new Date('2026-12-31T19:00:00Z'))).toBe('2027-01-01');
+  });
+});

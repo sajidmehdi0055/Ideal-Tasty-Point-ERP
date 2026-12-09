@@ -247,6 +247,48 @@ describe('Performance batch 2 (real PostgreSQL)', () => {
         .toBe(all.length);
     });
 
+    it('waiting_approval lists and counts only open demands: a cancelled demand with a waiting line is left out', async () => {
+      const item = await items.create({ item_name: uniq('Approval Item'), primary_item_type: 'RAW_MATERIAL', base_uom: 'kg',
+        brand: 'Generic / No Brand', needs_kitchen_approval: true }, owner);
+      const open = (await requisitions.create({ kitchen_location_id: place.kitchen, lines: [{ item_id: item.id, quantity: '2' }] }, owner))!;
+      const gone = (await requisitions.create({ kitchen_location_id: place.kitchen, lines: [{ item_id: item.id, quantity: '2' }] }, owner))!;
+      const waiting = async () => {
+        const answer = await get('/api/inventory/requisitions?waiting_approval=true&limit=500&summary=true');
+        return { ids: (answer.json() as { id: string }[]).map(r => r.id), count: JSON.parse(String(answer.headers['x-requisition-summary'])).waiting_approval };
+      };
+      const before = await waiting();
+      expect(before.ids).toEqual(expect.arrayContaining([open.id, gone.id]));
+      await requisitions.cancel(gone.id, 'made twice', owner, false);
+      // The line itself is still WAITING (nobody decided it); only the demand's status changed.
+      expect((await admin.query(`SELECT approval_state FROM stock_requisition_line_progress WHERE stock_requisition_id = $1`, [gone.id])).rows)
+        .toEqual([{ approval_state: 'WAITING' }]);
+      const after = await waiting();
+      expect(after.ids).toContain(open.id);
+      expect(after.ids).not.toContain(gone.id);
+      expect(after.count).toBe(before.count - 1);
+      expect(after.count).toBe(after.ids.length);
+    });
+
+    it('X-Receipt-Summary this_month follows the Asia/Karachi month, not UTC', async () => {
+      const p = await product(uniq('Month Item'));
+      const sup = await suppliers.create({ name: uniq('Month Supplier'), type: 'CASH' }, owner);
+      for (const date of ['2026-11-30', '2026-12-01']) {
+        const created = await app.inject({ method: 'POST', url: '/api/inventory/receipts', payload: {
+          supplier_id: sup.id, location_id: place.store2, receipt_date: date,
+          lines: [{ item_id: p.item.id, brand_id: p.brand.id, pack_variant_id: p.pack.id, pack_quantity: '1', rate: '10' }],
+        } });
+        expect(created.statusCode, created.body).toBe(201);
+      }
+      const since = async (day: string) => Number((await admin.query(
+        `SELECT count(*) FROM goods_receipt gr JOIN stock_location sl ON sl.id = gr.location_id WHERE sl.branch_id = $1 AND gr.receipt_date >= $2::date`,
+        [BRANCH, day])).rows[0].count);
+      // 2026-11-30T19:30Z is 1 December 00:30 in Karachi (UTC+5): December already.
+      expect((await receipts.counts(owner, new Date('2026-11-30T19:30:00Z'))).this_month).toBe(await since('2026-12-01'));
+      // 2026-11-30T18:30Z is 30 November 23:30 in Karachi: still November.
+      expect((await receipts.counts(owner, new Date('2026-11-30T18:30:00Z'))).this_month).toBe(await since('2026-11-01'));
+      expect(await since('2026-11-01')).toBeGreaterThan(await since('2026-12-01'));
+    });
+
     it('the rewritten progress view returns exactly the rows of the 0050 definition', async () => {
       const source = (await import('node:fs')).readFileSync('migrations/202612090050_inventory_kitchen_demand.sql', 'utf8');
       const original = source.slice(source.indexOf('CREATE VIEW stock_requisition_line_progress AS'), source.indexOf('-- Demand status derived from its lines'))

@@ -4,8 +4,16 @@ import type { PoolClient } from 'pg';
  * Per-user change counters (P1 notifications design 3.1). Each user's
  * notification changes get a gap-free number drawn under the cursor row lock,
  * held until commit, so numbers commit in order and a reconnecting stream can
- * never skip a change. Lock order (5.3): cursors in user-id order, then
- * notification rows.
+ * never skip a change.
+ *
+ * LOCK ORDER (5.3) — every transaction that locks a notification row, in the
+ * worker AND in the API: 1. user cursors (this function, user-id order),
+ * 2. notification rows (FOR UPDATE, or an UPDATE), 3. rows that reference a
+ * notification (an insert into notification_action takes KEY SHARE on its
+ * notification through the foreign key). Never take a notification row lock,
+ * or insert a referencing row, before the cursor: that order deadlocked with
+ * the worker (40P01). The worker additionally takes its outbox event rows
+ * before the cursors (notification-worker.ts).
  */
 export async function lockCursors(client: Pick<PoolClient, 'query'>, userIds: string[]): Promise<void> {
   if (userIds.length === 0) return;

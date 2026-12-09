@@ -25,6 +25,7 @@ import { PgSupplierRepository } from '../../src/inventory/persistence/pg-supplie
 import { PgUomRepository } from '../../src/inventory/persistence/pg-uom-repository.js';
 import { runInSharedTransaction } from '../../src/inventory/persistence/transaction.js';
 import { linkSchema } from '../../src/notifications/domain/templates.js';
+import { lockCursors } from '../../src/notifications/persistence/cursor.js';
 import { NotificationEventProcessor, type ClaimedEvent } from '../../src/notifications/persistence/notification-worker.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
@@ -664,6 +665,64 @@ describe('P1a live notifications (real PostgreSQL)', () => {
         expect(await actionsOf(row.id)).toEqual([{ outcome: 'ALREADY_DONE', http_status: 409, error_code: code, channel: 'CENTRE', action: 'APPROVE' }]);
       }
     });
+  });
+
+  describe('7c. lock order under load (QA 2026-12-10: 40P01 between recordAction and the worker)', () => {
+    it('100 times: recording an applied action while a worker resolves the same notification — no deadlock, no lost row, acted_at set', async () => {
+      const { PgNotificationRepository } = await import('../../src/notifications/persistence/pg-notification-repository.js');
+      const repo = new PgNotificationRepository(runtime);
+      const item = await newItem('Stress Chicken', true, '1000');
+      const demands: Requisition[] = [];
+      for (let i = 0; i < 100; i += 1) demands.push(await createDemand('upperCook', [{ item_id: item.id, quantity: '1' }]));
+      await drained(30000);
+      const rowOf = new Map<string, string>();
+      for (const n of (await admin.query(
+        `SELECT id, entity_id FROM notification WHERE event_type = 'requisition.approval_needed' AND recipient_user_id = $1 AND entity_id = ANY($2::uuid[])`,
+        [users.manager!.id, demands.map(d => d.id)],
+      )).rows) rowOf.set(n.entity_id, n.id);
+      expect(rowOf.size).toBe(100);
+      // The background worker is paused. A dedicated worker, right after claiming the resolve event, already holds the
+      // approvers' cursors (as it does a moment later anyway) when the action is recorded for the same notification;
+      // then it goes on to lock the notification rows. With the old order (action row first, then the cursor) this
+      // is the 40P01 cycle every time; with cursor-first the recording waits and then completes.
+      await runtimeState().runner.stop();
+      let recording: Promise<unknown> = Promise.resolve();
+      let current: Requisition | null = null;
+      const record = (demand: Requisition) => repo.recordAction({
+        notificationId: rowOf.get(demand.id)!, userId: users.manager!.id, role: 'MANAGER', action: 'APPROVE', channel: 'LIVE',
+        entityType: 'REQUISITION', entityId: demand.id, outcome: 'APPLIED', httpStatus: 200, errorCode: null,
+      });
+      const worker = new NotificationEventProcessor(runtime2, identityRepository, 'main', silentLog, {
+        afterClaim: async (event, client) => {
+          if (event.event_type !== 'requisition.approval_resolved' || !current || event.entity_id !== current.id) return;
+          const holders = (await client.query(
+            `SELECT DISTINCT recipient_user_id FROM notification WHERE entity_id = $1 AND resolved_at IS NULL`, [event.entity_id])).rows;
+          await lockCursors(client, holders.map(h => h.recipient_user_id as string).sort());
+          recording = record(current).then(() => 'ok', (error: { code?: string }) => error.code ?? String(error));
+          await sleep(30);
+        },
+      });
+      const failures: unknown[] = [];
+      try {
+        for (const demand of demands) {
+          current = demand;
+          await requisitions.decide(demand.id, { lines: [{ line_id: demand.lines[0]!.id, decision: 'APPROVE', approved_quantity: '1' }] }, users.manager!.ctx);
+          while (await worker.processOne()) { /* the resolve event (and its retry after a deadlock) */ }
+          const outcome = await recording;
+          if (outcome !== 'ok') failures.push(outcome);
+        }
+      } finally {
+        runtimeState().runner.start();
+      }
+      await drained(30000);
+      expect(failures).toEqual([]);
+      const ids = [...rowOf.values()];
+      expect((await admin.query(
+        `SELECT count(*) FILTER (WHERE a.outcome = 'APPLIED')::int AS applied, count(DISTINCT n.id) FILTER (WHERE n.acted_at IS NOT NULL)::int AS acted,
+                count(DISTINCT n.id) FILTER (WHERE n.resolved_at IS NOT NULL)::int AS resolved
+         FROM notification n LEFT JOIN notification_action a ON a.notification_id = n.id WHERE n.id = ANY($1::uuid[])`, [ids])).rows[0])
+        .toEqual({ applied: 100, acted: 100, resolved: 100 });
+    }, 180000);
   });
 
   describe('8a/8b. ordering by entity_seq and the S2 hooks', () => {
