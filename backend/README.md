@@ -147,6 +147,16 @@ Endpoints, events, the stream and error codes: [docs/engineering/notifications-p
 
 **Upgrading to P1a (notifications):** stop the API, run `npm run migrate` with the migration-owner `DATABASE_URL` (owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (every demand, transfer and count change now writes `outbox_event` and draws `outbox_entity_seq`: without the new grants **those changes fail** with a permission error), then start the new build and the new frontend together.
 
+## Live data events (ADR-0021 D-02, slice L1)
+
+Contract: [docs/engineering/live-data-events-contract.md](../docs/engineering/live-data-events-contract.md). Design: [live-data-events-design.md](../docs/engineering/live-data-events-design.md). Code: `src/platform/outbox/{data-change-writer,record-locks}.ts`, `src/platform/live/`, `src/inventory/persistence/live-changes.ts`, the hub in `src/notifications/application/stream-hub.ts`.
+
+- Transfers and demands carry `live_version`; every change writes one `data_change` row per record in the business transaction (writer called last, records must be locked by the transaction, `FOR UPDATE NOWAIT` backstop) and `NOTIFY data_change`. The stream sends `data` / `data_reset` only to clients that send `X-Live-Topics`, filtered at send time by branch, view permission and Kitchen set; P1a clients are unchanged.
+- Identity changes (`NOTIFY identity_changed`: end session, logout, revoke all, password change or reset, lock, role / permissions / Kitchen link) re-check the affected streams at once: `revoked` within 1 second, data and notifications alike.
+- Settings: `LIVE_MAX_EVENTS_PER_SECOND` (50), `LIVE_RESET_THRESHOLD` (200), `LIVE_CATCH_UP_LIMIT` (500), `LIVE_RING_SIZE` (2000).
+
+**Upgrading to L1 (live data):** stop the API, run `npm run migrate` with the migration-owner `DATABASE_URL` (owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (every transfer and demand change now writes `data_change` and bumps `live_version`: without the new grants **those changes fail** with a permission error), then start the new build and the new frontend together.
+
 ## Import and demo data (ADR-0017 D-01, D-02)
 
 Endpoints, statuses and error codes: [docs/engineering/import-contract.md](../docs/engineering/import-contract.md). File format and columns: [import-templates/README.md](import-templates/README.md). Code: `src/data-import/`.
