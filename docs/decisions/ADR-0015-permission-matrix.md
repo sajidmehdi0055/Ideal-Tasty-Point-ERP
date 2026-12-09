@@ -1,0 +1,58 @@
+# ADR-0015: Identity slice 1B — Owner-editable permission matrix
+
+Date: 2026-12-09
+Status: **APPROVED** — owner answer to Q-016 (2026-12-09): "akhtiyarat ham khod assign karenge" — the Owners assign permissions themselves. Technical design by the Master.
+Scope: Phase 1B of docs/engineering/ERP-ROADMAP.md. Identity module and the permission checks of every existing Inventory action. No Inventory business rule changes other than who may do an action.
+
+## Decision
+
+- Every Inventory action has a permission code (catalog below). Each request is allowed only if the caller's **effective permissions** contain the code.
+- **Owner**: always has every permission. The Owner row cannot be edited (three equal Super Admins, ADR-0005).
+- **Manager** and **Store Keeper**: the Owners tick their permissions on a matrix screen.
+- **Per-user overrides** (ADR-0005): for a non-Owner user an Owner can set a permission to *Allow* or *Block*, on top of the role. Effective = (role permissions ∪ Allow) − Block.
+- **Owner-only actions** stay Owner-only and cannot be granted, because earlier owner decisions say so: deactivating / reactivating a **supplier** (S-03) and a **stock location** (ADR-0008 D-01); managing users and permissions (ADR-0014). Whether the Owners want to make the first two grantable is asked as Q-027.
+- **Starting values** keep today's behaviour exactly: Manager has every grantable permission; Store Keeper has none. Nothing changes for anyone until an Owner edits the matrix.
+- Changing UOM, Brand or Pack variant active status is part of "manage" for that master, as the code allows today. ADR-0008 D-01's remark that this is Owner-only was never built; the matrix now lets the Owners decide (closes the mismatch noted under Q-016).
+- Every matrix or override change is written to the security log `identity_audit` (`PERMISSIONS_CHANGED`) with the before and after lists.
+- A removed permission takes effect on the next request (permissions are read from the database on each request, like role and branch in ADR-0014).
+
+## Permission catalog
+
+| Group | Code | Allows | Grantable |
+|---|---|---|---|
+| Items | `item.view` | List and open items | yes |
+| | `item.create` | Create items | yes |
+| | `item.edit` | Edit items | yes |
+| Catalog | `uom.view` / `uom.manage` | List units / create, edit, activate, deactivate units | yes |
+| | `brand.view` / `brand.manage` | Same for brands | yes |
+| | `pack_variant.view` / `pack_variant.manage` | Same for pack variants | yes |
+| Suppliers | `supplier.view` | List suppliers | yes |
+| | `supplier.manage` | Create and edit suppliers (not active status) | yes |
+| | `supplier.deactivate` | Change a supplier's active status | **Owner only** |
+| Purchases | `purchase.view` | List purchase records and rate comparison | yes |
+| | `purchase.record` | Create a purchase record | yes |
+| Purchase orders | `po.view` | List and open purchase orders | yes |
+| | `po.manage` | Create, edit, cancel, close purchase orders | yes |
+| Receiving | `receipt.view` | List and open goods receipts | yes |
+| | `receipt.create` | Receive goods (direct or against a PO) | yes |
+| Locations | `location.view` | List stock locations | yes |
+| | `location.manage` | Create and edit locations (not active status) | yes |
+| | `location.deactivate` | Change a location's active status | **Owner only** |
+| Stock | `stock.view` | Balances and movements | yes |
+| | `stock.opening` | Enter opening stock | yes |
+| | `stock.adjust` | Stock adjustments | yes |
+| Transfers | `transfer.view` | List and open transfers | yes |
+| | `transfer.send` | Send a transfer | yes |
+| | `transfer.receive` | Receive a transfer | yes |
+| | `transfer.cancel` | Cancel a transfer before receipt | yes |
+| Administration | `users.manage` | Users, password resets, permissions | **Owner only** |
+
+New Inventory actions added later must get a code in this catalog in the same change.
+
+## Database change
+
+New migration `202612090003_identity_permissions` (additive): `role_permission` (role, permission_code; MANAGER seeded with every grantable code) and `user_permission_override` (user_id, permission_code, effect `GRANT` / `DENY`). Rows are replaced, not deleted silently: every change is audited. Running it on `erp_local` needs owner approval.
+
+## Not in 1B
+
+Branch-specific permissions; approval workflows (who approves an adjustment, B-06 / B-09); permissions for modules not built yet.

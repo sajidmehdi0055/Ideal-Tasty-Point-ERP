@@ -1,0 +1,58 @@
+# Identity 1B — permission matrix API contract
+
+Decision: [ADR-0015](../decisions/ADR-0015-permission-matrix.md). Builds on [identity-1a-contract.md](identity-1a-contract.md); error shape unchanged. Backend and frontend both follow this file; changes need the Master.
+
+## Types
+
+```ts
+type PermissionCode = string;          // one of the catalog codes in ADR-0015
+type EditableRole = 'MANAGER' | 'STORE_KEEPER';
+
+interface PermissionInfo {
+  code: PermissionCode;
+  group: string;                       // 'Items', 'Catalog', 'Suppliers', ... (ADR-0015 order)
+  label: string;                       // English, e.g. 'Create items'
+  owner_only: boolean;                 // true → never grantable
+}
+
+interface PermissionMatrix {
+  catalog: PermissionInfo[];           // in ADR-0015 order
+  roles: { OWNER: PermissionCode[]; MANAGER: PermissionCode[]; STORE_KEEPER: PermissionCode[] };
+}
+
+interface UserPermissions {
+  user_id: string;
+  role: 'OWNER' | 'MANAGER' | 'STORE_KEEPER';
+  role_permissions: PermissionCode[];
+  overrides: { code: PermissionCode; effect: 'GRANT' | 'DENY' }[];
+  effective: PermissionCode[];
+}
+```
+
+`CurrentUser` (1A) gains `permissions: PermissionCode[]` — the caller's effective permissions — in `POST /api/auth/login`, `POST /api/auth/refresh`, `POST /api/auth/change-password` and `GET /api/auth/me`. For an Owner it is the full catalog.
+
+## Endpoints (Owner only; others 403 `FORBIDDEN`)
+
+| Method and path | Body | Success | Errors |
+|---|---|---|---|
+| `GET /api/permissions` | — | 200 `PermissionMatrix` | — |
+| `PUT /api/permissions/roles/:role` | `{ permissions: PermissionCode[] }` (the complete new list for that role) | 200 `PermissionMatrix` | 400 `VALIDATION_ERROR`, 400 `UNKNOWN_PERMISSION` `{ codes }`, 400 `OWNER_ONLY_PERMISSION` `{ codes }`, 409 `ROLE_NOT_EDITABLE` (`:role` = OWNER or unknown) |
+| `GET /api/users/:id/permissions` | — | 200 `UserPermissions` | 404 `USER_NOT_FOUND` |
+| `PUT /api/users/:id/permissions` | `{ overrides: { code, effect }[] }` (the complete new list; empty clears all) | 200 `UserPermissions` | 400 `VALIDATION_ERROR` (duplicate code), 400 `UNKNOWN_PERMISSION`, 400 `OWNER_ONLY_PERMISSION` (GRANT of an owner-only code; DENY of it is also refused), 404, 409 `OWNER_PERMISSIONS_FIXED` (target is an Owner) |
+
+A PUT that changes nothing answers 200 and writes no audit row. Every change writes one `PERMISSIONS_CHANGED` row (details: `scope` 'ROLE' or 'USER', role or target user, `added`, `removed`).
+
+## Enforcement
+
+- Every Inventory route checks one code (ADR-0015 catalog; e.g. `GET /api/inventory/items` → `item.view`, `POST` → `item.create`, `PATCH /items/:id` → `item.edit`; `PATCH /suppliers/:id` with `active` also needs `supplier.deactivate`, likewise locations with `location.deactivate`). Missing → 403 `FORBIDDEN` (unchanged code and shape).
+- `/api/users*` and `/api/permissions*` need `users.manage` (Owner only).
+- Request-time: effective permissions are read with the session check; a change applies to the next request.
+
+## Frontend behaviour
+
+- Use `CurrentUser.permissions` for every show / hide decision (no role checks for Inventory any more).
+- Sidebar items appear only when the user has that screen's view permission; Administration only for Owners.
+- Screens hide create / edit / action buttons the user lacks; a page opened without its view permission shows the existing no-access state.
+- New screen Administration → **Roles & permissions** (`/admin/permissions`): permissions grouped as in the catalog; columns Owner (all ticked, locked), Manager, Store Keeper (tick boxes); owner-only rows locked with "Owner only"; one Save that sends a PUT for each changed role; unsaved-changes guard; toast on success.
+- Users screen: a **Permissions** action for non-Owner users opens a dialog listing every grantable permission with its role default (✓ / –) and a choice *Role default* / *Allow* / *Block*; shows the resulting effective value; Save sends the PUT.
+- After an Owner saves, the Owner's own view does not change (Owner has everything); other users see the change after their next request or page reload.

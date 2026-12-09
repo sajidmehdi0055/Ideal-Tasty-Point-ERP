@@ -54,8 +54,8 @@ Approved baseline: ADR-0004 (JWT with refresh tokens, RBAC) and ADR-0005 (indivi
 
 | Slice | Content | Owner input |
 |---|---|---|
-| 1A Users and login (ADR-0014) | User table, strong password hashing, login / logout, access and refresh tokens, session revoke, failed-login lockout, Owner password reset, user management for Owners, a real AuthContext provider, login and change-password screens, user menu; dev identity switch removed | Q-010, Q-012 answered (ADR-0014); lockout (Q-011) and session times (Q-013) are settings with defaults; two-step login waits for Q-014 |
-| 1B Roles and permissions | Owner-editable permission matrix (which role may do which action) and per-user overrides (ADR-0005), applied to every existing Inventory action; screen for Owners | Answered: the Owners assign permissions themselves (ADR-0014) |
+| 1A Users and login (ADR-0014) — **done, on main 2026-12-09** | User table, strong password hashing, login / logout, access and refresh tokens, session revoke, failed-login lockout, Owner password reset, user management for Owners, a real AuthContext provider, login and change-password screens, user menu; dev identity switch removed | Q-010, Q-012 answered (ADR-0014); lockout (Q-011) and session times (Q-013) are settings with defaults; two-step login waits for Q-014 |
+| 1B Roles and permissions (ADR-0015) | Owner-editable permission matrix (which role may do which action) and per-user overrides (ADR-0005), applied to every existing Inventory action; screen for Owners | Answered: the Owners assign permissions themselves (ADR-0014) |
 | 1C Real users in records | Audit and movement records show the real user; closes Stock Ledger gap G-2 (no user on movements) where the data exists | — |
 
 Done when: every staff member logs in with an individual account; every API call uses the real identity; roles are enforced in the backend; QA and Review pass.

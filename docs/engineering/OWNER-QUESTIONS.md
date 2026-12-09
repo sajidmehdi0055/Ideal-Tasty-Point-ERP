@@ -68,6 +68,11 @@ A recommendation is the Master's proposal, not an approved rule.
 - Question: after the Store pilot, which module comes next: POS, Kitchen display, Production, Accounts, HR, Delivery or CRM?
 - Recommendation: ask after the pilot, together with Q-024.
 
+### Q-027 — Owner-only actions in the permission matrix
+- Blocks: nothing (defaults keep today's rule).
+- Question: deactivating a supplier and deactivating a stock location are Owner-only by earlier decisions, so the permission matrix keeps them locked. Should the Owners be able to give these two to a Manager or Store Keeper too?
+- Recommendation: keep them Owner-only for now.
+
 ## Answered
 
 | ID | Decision | Date | Record |
