@@ -1,6 +1,6 @@
 # Inventory S-01/S-02/S-03/S-04/S-05/S-06/S-07 backend
 
-Item Master create/edit (S-01), UOM/Brand/Pack Variant Masters (S-02), Supplier Master + Purchase Record + Rate Comparison (S-03), Stock Locations + Opening Stock + balances (S-04, quantity-only, ADR-0008), direct Goods Receiving (S-05, ADR-0009) Purchase Orders with optional receipt link (S-06, ADR-0010) and two-step Stock Transfers between locations (S-07, ADR-0011) are implemented, plus staff login, sessions and user management (Identity 1A, ADR-0014). No Redis, kitchen demand/consumption, counts, Supplier Ledger/Payments, or costing/valuation.
+Item Master create/edit (S-01), UOM/Brand/Pack Variant Masters (S-02), Supplier Master + Purchase Record + Rate Comparison (S-03), Stock Locations + Opening Stock + balances (S-04, quantity-only, ADR-0008), direct Goods Receiving (S-05, ADR-0009) Purchase Orders with optional receipt link (S-06, ADR-0010) and two-step Stock Transfers between locations (S-07, ADR-0011) are implemented, plus staff login, sessions and user management (Identity 1A, ADR-0014), the permission matrix (ADR-0015) and the CSV import tool with demo data (ADR-0017). No Redis, kitchen demand/consumption, counts, Supplier Ledger/Payments, or costing/valuation.
 
 ## Foundation
 
@@ -64,7 +64,7 @@ Settings (in `backend/.env`; defaults are ADR-0014 defaults the owner may revise
 
 Endpoints and error codes: [docs/engineering/identity-1b-contract.md](../docs/engineering/identity-1b-contract.md). Catalog (codes, groups, labels, Owner-only flags): `src/identity/domain/permissions.ts`, the single source of truth.
 
-- Every Inventory action checks one permission code (e.g. `item.view`, `receipt.create`, `stock.adjust`); missing → `403 FORBIDDEN`. Changing a supplier's or location's `active` status additionally needs `supplier.deactivate` / `location.deactivate`, which stay Owner-only, as does `users.manage` (all of `/api/users*` and `/api/permissions*`).
+- Every Inventory action checks one permission code (e.g. `item.view`, `receipt.create`, `stock.adjust`); missing → `403 FORBIDDEN`. Changing a supplier's or location's `active` status additionally needs `supplier.deactivate` / `location.deactivate`, which stay Owner-only, as does `users.manage` (all of `/api/users*` and `/api/permissions*`) and `data.import` (the import tool, ADR-0017).
 - Required permissions: each code lists what it `requires` (ADR-0015 table, returned in `GET /api/permissions`). A role list must include everything its codes require (otherwise `400 PERMISSION_REQUIRES { missing }`), and a code is effective only while everything it requires is effective.
 - Effective permissions = (role permissions ∪ per-user Allow) − per-user Block, then codes whose requirements are missing are dropped (repeatedly). Owners always have every code and cannot be edited. They are read from the database with the session on every request, so a change applies to the next request; `CurrentUser.permissions` (login, refresh, change-password, me) lists them.
 - Changing a user's role (`PATCH /api/users/:id`) clears that user's personal Allow/Block settings in the same transaction (recorded as `overrides_cleared` in the `USER_UPDATED` row); the user then has exactly the new role's permissions.
@@ -75,6 +75,32 @@ Endpoints and error codes: [docs/engineering/identity-1b-contract.md](../docs/en
 - Runtime grants: SELECT/INSERT/DELETE on the two permission tables only (rows are replaced; every change is audited); no UPDATE, no TRUNCATE (also blocked by triggers).
 
 **Upgrading to 1B:** stop the API, run `npm run migrate` with the migration-owner `DATABASE_URL` (owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql`, start the API. Nothing changes for anyone until an Owner edits the matrix.
+
+## Import and demo data (ADR-0017 D-01, D-02)
+
+Endpoints, statuses and error codes: [docs/engineering/import-contract.md](../docs/engineering/import-contract.md). File format and columns: [import-templates/README.md](import-templates/README.md). Code: `src/data-import/`.
+
+- `POST /api/admin/imports/preview` and `POST /api/admin/imports/commit`, JSON body `{ kind, file_name, csv, checksum?, confirmed_rows? }`, permission `data.import` (Owner only, group Administration; checked before the body is read). Body limit 6 MB on these two routes only (1 MB elsewhere); the CSV itself at most 5 MB and 20 000 rows.
+- Kinds, imported one file at a time in this order: `units`, `brands`, `suppliers`, `locations`, `items`, `pack_variants`, `opening_stock`. Templates (header row only) in `import-templates/<kind>.csv`. References are names or item codes, never ids.
+- CSV parser written for this (no new dependency, `src/data-import/domain/csv.ts`): RFC 4180 quoting, CRLF / LF / CR, UTF-8 BOM removed, strict errors with the line number; non-UTF-8 text, unknown / missing / repeated columns are refused for the whole file.
+- Row statuses `NEW`, `ALREADY_EXISTS` (skipped, never overwritten), `DUPLICATE_IN_FILE` (skipped), `POSSIBLE_DUPLICATE` (same name apart from case, spaces, punctuation; imported only when confirmed), `ERROR` (field + message). Values are checked with the screens' own Zod schemas; inactive references are errors (ADR-0016); opening stock once per item + location (ADR-0008).
+- Preview returns a `checksum` = SHA-256 of (kind, branch, file SHA-256, the database records the kind depends on). Commit takes a database advisory lock (one import commit at a time), recomputes it and answers `409 IMPORT_PREVIEW_STALE` on any difference, `422` while any row is `ERROR` or an unconfirmed `POSSIBLE_DUPLICATE`, then creates every new row **through the screens' services** (same rules, same audit rows, the Owner as actor) and appends one `import_batch` row — all in **one transaction**. A row the service refuses at that point rolls everything back (`422 IMPORT_ROW_FAILED` with the row). Two commits of the same file: the second waits for the lock, then gets 409; nothing is inserted twice.
+- One transaction through the services: `runInSharedTransaction` (`src/inventory/persistence/transaction.ts`) opens a transaction and keeps it in an `AsyncLocalStorage`; every repository `withTransaction` call on the **same pool** inside it joins it instead of opening its own (a repository on another pool is refused, so nothing can commit separately). Outside an import nothing changes. `buildApp`'s `importRepository` must therefore use the pool of the Inventory repositories (as `server.ts` does).
+- `import_batch` (migration `202612090004_data_import_batch`, additive): id, branch, kind, file name, file SHA-256, rows total / new / skipped, actor user id and role, `created_at` stamped by the database. Append-only: UPDATE / DELETE / TRUNCATE rejected by triggers, runtime role has SELECT and INSERT (without `created_at`) only. Its Down migration drops the table only while it is empty and stops otherwise.
+- Importing into `erp_local` or any database with real data still needs owner approval (AGENTS.md).
+
+**Demo data** (`demo-data/*.csv`, template format): an invented data set for a Pakistani restaurant — 13 units (5 already seeded), 15 brands incl. "Generic / No Brand" (already seeded), 11 suppliers with invented names and placeholder phone numbers `0300-00000xx`, 8 locations (Main Store, Second Store, Upper / Lower Kitchen, 4 freezers / chillers), 65 items, 46 pack variants, 52 opening-stock rows; some names in Urdu. Nothing in it is real business data.
+
+```text
+npm run demo:load -- --owner <owner username>
+```
+
+- `DATABASE_URL` must point to a database whose name ends in **`_demo` or `_test`** (checked with `current_database()` before anything else); otherwise the script prints `Refused: …`, exits with code 2 and changes nothing — it can never touch `erp_local`.
+- It needs an existing **active Owner** in that database (create one first with `npm run user:create-owner`). That Owner is the actor in every audit row and `import_batch` row — the honest record of who loaded the data; there is no hidden system user.
+- It loads the seven files in order through the import service (preview, then commit with the preview's checksum), prints the counts per file, skips files with nothing new and stops at the first file with errors or possible duplicates. Running it again changes nothing (every row `ALREADY_EXISTS`).
+- Use the migration-owner connection (as for `npm run migrate`) or the runtime login after `runtime-grants.sql`.
+
+**Upgrading to ADR-0017 import:** stop the API, run `npm run migrate` with the migration-owner `DATABASE_URL` (owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (new grants on `import_batch`; without them every commit fails with a permission error after creating nothing), start the API. The new permission needs no database change: Owner-only codes are never stored.
 
 ## API contract
 
