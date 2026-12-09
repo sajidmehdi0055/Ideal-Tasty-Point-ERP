@@ -73,6 +73,18 @@ A recommendation is the Master's proposal, not an approved rule.
 - Question: deactivating a supplier and deactivating a stock location are Owner-only by earlier decisions, so the permission matrix keeps them locked. Should the Owners be able to give these two to a Manager or Store Keeper too?
 - Recommendation: keep them Owner-only for now.
 
+### Q-028 — "Generic / No Brand"
+- Question: should the default brand "Generic / No Brand" (ADR-0003) be protected from renaming and deactivation? Today both are allowed.
+- Recommendation: protect it.
+
+### Q-029 — Inactive items, brands, packs and suppliers in new records
+- Question: the backend accepts inactive suppliers, pack variants and items in new purchases, pack variants and receipts (shown as "(inactive)"). Block them?
+- Recommendation: block inactive masters in new records; history stays as it is.
+
+### Q-030 — Transfer receive form
+- Question: should the "Received" quantity start empty (the receiver counts and types it) instead of pre-filled with the sent quantity?
+- Recommendation: start empty, so nothing is confirmed without counting.
+
 ## Answered
 
 | ID | Decision | Date | Record |
