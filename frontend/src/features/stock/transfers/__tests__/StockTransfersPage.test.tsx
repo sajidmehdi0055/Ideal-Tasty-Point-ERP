@@ -496,6 +496,21 @@ describe('Stock Transfers — kitchen demand and approval items (ADR-0019 S2)', 
     expect(within(screen.getByTestId('transfer-row-trf-2')).getByText('—', { selector: 'td' })).toBeInTheDocument();
   });
 
+  it('filters by demand (from a demand / direct) and finds a transfer by its demand number', async () => {
+    renderPage();
+    await screen.findByTestId('transfer-row-trf-3');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Demand' }), 'demand');
+    expect(screen.getByText('1 of 3 transfers')).toBeInTheDocument();
+    expect(screen.queryByTestId('transfer-row-trf-2')).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Demand' }), 'direct');
+    expect(screen.getByText('2 of 3 transfers')).toBeInTheDocument();
+    expect(screen.queryByTestId('transfer-row-trf-3')).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Demand' }), 'all');
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search transfers' }), 'req-000007');
+    expect(screen.getByText('1 of 3 transfers')).toBeInTheDocument();
+    expect(screen.getByTestId('transfer-row-trf-3')).toBeInTheDocument();
+  });
+
   it('a direct send of an approval item to a kitchen shows APPROVAL_REQUIRED with a link to create a demand', async () => {
     vi.mocked(api.sendTransfer).mockRejectedValue(new ApiError(409, 'APPROVAL_REQUIRED', 'Chicken needs approval', undefined, {
       lines: [{ line_no: 1, item_id: CHICKEN.id, item_code: CHICKEN.item_code, item_name: CHICKEN.item_name }],

@@ -53,6 +53,15 @@ const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
   { value: 'CANCELLED', label: TRANSFER_STATUS_LABELS.CANCELLED },
 ];
 
+/** ADR-0019 D-03 (design 4): transfers sent from a kitchen demand, or direct ones. */
+type DemandFilter = 'all' | 'demand' | 'direct';
+
+const DEMAND_OPTIONS: { value: DemandFilter; label: string }[] = [
+  { value: 'all', label: 'Demand or direct' },
+  { value: 'demand', label: 'From a demand' },
+  { value: 'direct', label: 'Direct transfers' },
+];
+
 type DialogState =
   | { kind: 'send' }
   | { kind: 'detail'; summary: StockTransferSummary }
@@ -114,6 +123,7 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
   const [reloadToken, setReloadToken] = useState(0);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [demandFilter, setDemandFilter] = useState<DemandFilter>('all');
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [busyId, setBusyId] = useState<string>();
   const [actionError, setActionError] = useState<string>();
@@ -157,12 +167,14 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
     const query = search.trim().toLowerCase();
     return transfers.filter(transfer => {
       if (statusFilter !== 'all' && transfer.status !== statusFilter) return false;
+      if (demandFilter === 'demand' && !transfer.requisition_number) return false;
+      if (demandFilter === 'direct' && transfer.requisition_number) return false;
       if (!query) return true;
-      return [transfer.transfer_number, transfer.from_location_name, transfer.to_location_name].some(text =>
+      return [transfer.transfer_number, transfer.from_location_name, transfer.to_location_name, transfer.requisition_number ?? ''].some(text =>
         text.toLowerCase().includes(query),
       );
     });
-  }, [transfers, search, statusFilter]);
+  }, [transfers, search, statusFilter, demandFilter]);
 
   /** Receive / Cancel from a list row: the dialog needs the lines, so the transfer is read first. */
   async function openAction(summary: StockTransferSummary, kind: 'receive' | 'cancel') {
@@ -238,7 +250,7 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
     <SearchField
       ref={searchRef}
       label="Search transfers"
-      placeholder={isWide ? 'Search transfer no. or location' : 'Search transfers'}
+      placeholder={isWide ? 'Search transfer no., demand or location' : 'Search transfers'}
       value={search}
       onChange={event => setSearch(event.target.value)}
       onClear={() => setSearch('')}
@@ -249,6 +261,9 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
   const statusSelect = !isEmpty ? (
     <ToolbarSelect label="Status" value={statusFilter} options={STATUS_OPTIONS} onChange={setStatusFilter} className="w-[160px]" />
   ) : null;
+  const demandSelect = !isEmpty ? (
+    <ToolbarSelect label="Demand" value={demandFilter} options={DEMAND_OPTIONS} onChange={setDemandFilter} className="w-[170px]" />
+  ) : null;
 
   const toolbar = isWide ? (
     <DataTableToolbar
@@ -256,6 +271,7 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
         <>
           {searchField}
           {statusSelect}
+          {demandSelect}
         </>
       }
       end={
@@ -271,6 +287,7 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
       {searchField}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1">
         {statusSelect}
+        {demandSelect}
         {resultCount ? (
           <span className="ml-auto">
             <ResultCount>{resultCount}</ResultCount>
