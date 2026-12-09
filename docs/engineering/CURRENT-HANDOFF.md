@@ -1,4 +1,34 @@
-# Current Handoff — ADR-0016 owner rules + ADR-0017 backup/restore — fast-forwarded to main ed1b625, NOT pushed
+# Current Handoff — ADR-0018 negative stock on transfers + ADR-0017 import tool and demo data — fast-forwarded to main 9ef3a24, NOT pushed
+
+Date: 2026-12-09. Branch `integ/phase3-adr18` (c47ba10) = `feat/negative-stock` (ADR-0018) + `fix/qa-notes-adr16` (96ab6d0, QA notes on ed1b625) + `feat/data-import` / `feat/data-import-ui` (ADR-0017 D-01/D-02), then `fix/import-sec-r4` (9ef3a24). Authority: owner answer to Q-031 ([ADR-0018](../decisions/ADR-0018-negative-stock-transfers.md)); owner instruction "dummy data" ([ADR-0017](../decisions/ADR-0017-data-import-demo-data-backup.md)). Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; two additive migrations, not run on any real database).
+
+## What
+
+- Negative stock on transfers: send and receive-with-excess may take the source below zero (`TRANSFER_EXCESS_OUT`), `409 STOCK_WILL_GO_NEGATIVE` until `confirmNegative`, `409 NO_STOCK_RECORD`, every other movement still non-negative; `stock.negative.view` (Owner, Manager) and the Minus stock screen; negatives in red. Migration `202612090010_inventory_negative_stock_transfers`.
+- Import tool (Owner-only `data.import`): CSV templates, preview / commit, row statuses, stale checksum, all-or-nothing, `import_batch` log, `409 IMPORT_BUSY`, 100-column / 20 000-row / 5 MB limits; Data import screen. Migration `202612090004_data_import_batch`. Demo data set and `npm run demo:load -- --owner <user>` (only `*_demo` / `*_test` databases holding nothing but demo data).
+- QA notes on ed1b625 fixed: pack pickers hide packs of inactive brands / units, POs of inactive suppliers disabled, adjustment-inactive tests, ADR-0016 wording, backup checksum atomic.
+
+## Verification
+
+Backend unit 21 / 773, integration 13 / 202; frontend 51 / 685; backup script tests 64 / 0; typecheck, lint, build clean.
+
+## Independent review
+
+- QA **PASS WITH NOTES** on c47ba10 (live demo database, import through the UI, a Store day with minus stock, 9 / 9 mutations) and **PASS** on 9ef3a24 (IMPORT_BUSY, column limit, demo guard live). Open: MINOR the 409 STOCK_WILL_GO_NEGATIVE shows balances to callers without `stock.view` (being fixed in Kitchen slice S1); NOTE route `/api/stock/negative-balances` is outside `/api/inventory`; NOTE items import accepts a brand not in Brand Master (same as the Item screen).
+- Security **PASS WITH NOTES** on c47ba10 (2 MINOR fixed in 9ef3a24, re-reviewed **PASS**). Open: MINOR demo-load guard checks only the Owner's branch, not units / brands / other branches (test databases only); NOTE no upper limit on excess receive — owner decided none (Q-038), excess now needs `transfer.receive_excess` (Kitchen slice S1).
+
+## Owner setup
+
+`Claude outputs/ITP-upgrade-erp_local.ps1` (backup, migrations, grants, `AUTH_JWT_SECRET`, first Owner) now also applies `202612090004` and `202612090010`; not yet run.
+
+## Next recommended action
+
+1. Kitchen slice S1 (Kitchen login) on `feat/kitchen-s1`, then S2 (approval setting + demand) and S3 (stock count) per docs/engineering/phase4-kitchen-demand-count-design.md and ADR-0019.
+2. Follow-up: demo-load guard across branches, units and brands.
+
+---
+
+## Previous handoff — ADR-0016 owner rules + ADR-0017 backup/restore — fast-forwarded to main ed1b625, NOT pushed
 
 Date: 2026-12-09. Branches: `feat/owner-rules-q028-030` (from main 3fd2990; merges `feat/adr16-backend`, `feat/adr16-frontend`, `feat/backup-restore`) and `fix/review-minors-r3` (ed1b625). Authority: owner answers Q-028, Q-029, Q-030 ([ADR-0016](../decisions/ADR-0016-owner-rules-brand-inactive-transfer-receive.md)); owner instruction to continue Phase 3 with dummy data ([ADR-0017](../decisions/ADR-0017-data-import-demo-data-backup.md), only D-03 in this merge). Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; no migration).
 
@@ -26,39 +56,6 @@ Q-028 remainder (Generic / No Brand), Q-027, Q-020 to Q-026; kitchen requisition
 1. Follow-up branch for the QA notes above.
 2. Owner runs `Claude outputs/ITP-upgrade-erp_local.ps1` (backup, migrations, grants, first Owner) — approved by the owner, not yet run.
 3. Merge the import tool (ADR-0017 D-01/D-02) and negative stock on transfers (ADR-0018) after their reviews.
-
----
-
-## Previous handoff — INV-UI-PHASE2 (Inventory screens 2A–2F) — fast-forwarded to main ccb452f, NOT pushed
-
-Date: 2026-12-09. Branch: `feat/inv-ui-phase2` (from main 1882122), built from three parallel branches (`feat/inv-ui-2a`, `-2c`, `-2e`) plus `feat/inv-ui-phase2-backend`; merge conflicts in App routes, shell tests, nav items and icons resolved by the Master. Authority: roadmap Phase 2; owner answer Q-004 (no Figma). Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; no migration).
-
-## What
-
-- Catalog Settings: Brands and Pack variants tabs. Purchasing: Suppliers, Purchases & Rate comparison, Purchase Orders (create, edit before first receipt, cancel, close). Stock: Goods Receiving (direct and against a PO, `Idempotency-Key` per form), Stock Transfers (send, receive with shortage reason, cancel). Every screen, button and sidebar entry by ADR-0015 permission.
-- Backend: `purchase.view`, `po.view`, `receipt.view` now require `pack_variant.view` (ADR-0015 update); supplier contact null / blank clears it.
-
-## Verification
-
-Backend unit 16 / 672, integration 10 / 146; frontend 47 / 617; typecheck, lint, build clean (baseline 1882122: 16 / 665, 10 / 145, 37 / 512). Frontend bundle 739 kB (code splitting later).
-
-## Independent review
-
-- QA **PASS** on ccb452f: full Store day in Chromium against a real backend (setup, purchases, rate comparison, PO edit, partial + excess receipt against PO, direct receipt, transfer with shortage, cancel; balances and movements checked by hand); Store Keeper with only receipt / transfer-receive permissions (UI hidden, 18 other API actions 403); retry safety (double click and dropped response → one receipt); error paths; 1024 px and Dark; 12 mutations caught. 2 MINOR (Transfers table column widths at 1024 px; missing full stop in the PO reason dialog), 1 NOTE (saved roles need re-saving after the requires change).
-- Security **PASS** on ccb452f: no XSS sinks, ids encoded, Idempotency-Key from `crypto.randomUUID`, no dependency change; 2 NOTE (caller headers can override client headers in `api-client.ts`; requires change can only reduce access).
-- Follow-up `fix/phase2-review-minors` (446361e, fast-forwarded to main): both MINORs and the header-merge NOTE fixed; Q-028 to Q-030 added to OWNER-QUESTIONS.md. QA + code review (one reviewer for a small frontend change): **PASS** (frontend 47 / 618, 1024 px layout checked in Chromium, Idempotency-Key and header override checked live, 3 of 3 mutations caught).
-
-## Contract gaps reported by the screen agents (backend follow-ups, not built)
-
-List answers carry only ids (pack variants, purchases, PO lines, receipts, transfers), so screens load items / brands / units / suppliers separately; `GET /purchases` and `GET /receipts` have no filters or paging; line errors carry the line only in the message text.
-
-## Open owner questions
-
-Q-027; new from Phase 2: protect "Generic / No Brand"; block inactive items / suppliers in new records; empty "Received" fields on transfer receive.
-
-## Next recommended action
-
-1. Owner approval to run the identity migrations on `erp_local`, then Phase 3 (data import, backup, installation).
 
 ---
 
