@@ -2225,3 +2225,33 @@ Q-028 remainder (Generic / No Brand), Q-027, Q-020 to Q-026; kitchen requisition
 1. Follow-up branch for the QA notes above.
 2. Owner runs `Claude outputs/ITP-upgrade-erp_local.ps1` (backup, migrations, grants, first Owner) — approved by the owner, not yet run.
 3. Merge the import tool (ADR-0017 D-01/D-02) and negative stock on transfers (ADR-0018) after their reviews.
+
+---
+
+## Handoff — ADR-0018 negative stock on transfers + ADR-0017 import tool and demo data — fast-forwarded to main 9ef3a24, NOT pushed
+
+Date: 2026-12-09. Branch `integ/phase3-adr18` (c47ba10) = `feat/negative-stock` (ADR-0018) + `fix/qa-notes-adr16` (96ab6d0, QA notes on ed1b625) + `feat/data-import` / `feat/data-import-ui` (ADR-0017 D-01/D-02), then `fix/import-sec-r4` (9ef3a24). Authority: owner answer to Q-031 ([ADR-0018](../decisions/ADR-0018-negative-stock-transfers.md)); owner instruction "dummy data" ([ADR-0017](../decisions/ADR-0017-data-import-demo-data-backup.md)). Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; two additive migrations, not run on any real database).
+
+## What
+
+- Negative stock on transfers: send and receive-with-excess may take the source below zero (`TRANSFER_EXCESS_OUT`), `409 STOCK_WILL_GO_NEGATIVE` until `confirmNegative`, `409 NO_STOCK_RECORD`, every other movement still non-negative; `stock.negative.view` (Owner, Manager) and the Minus stock screen; negatives in red. Migration `202612090010_inventory_negative_stock_transfers`.
+- Import tool (Owner-only `data.import`): CSV templates, preview / commit, row statuses, stale checksum, all-or-nothing, `import_batch` log, `409 IMPORT_BUSY`, 100-column / 20 000-row / 5 MB limits; Data import screen. Migration `202612090004_data_import_batch`. Demo data set and `npm run demo:load -- --owner <user>` (only `*_demo` / `*_test` databases holding nothing but demo data).
+- QA notes on ed1b625 fixed: pack pickers hide packs of inactive brands / units, POs of inactive suppliers disabled, adjustment-inactive tests, ADR-0016 wording, backup checksum atomic.
+
+## Verification
+
+Backend unit 21 / 773, integration 13 / 202; frontend 51 / 685; backup script tests 64 / 0; typecheck, lint, build clean.
+
+## Independent review
+
+- QA **PASS WITH NOTES** on c47ba10 (live demo database, import through the UI, a Store day with minus stock, 9 / 9 mutations) and **PASS** on 9ef3a24 (IMPORT_BUSY, column limit, demo guard live). Open: MINOR the 409 STOCK_WILL_GO_NEGATIVE shows balances to callers without `stock.view` (being fixed in Kitchen slice S1); NOTE route `/api/stock/negative-balances` is outside `/api/inventory`; NOTE items import accepts a brand not in Brand Master (same as the Item screen).
+- Security **PASS WITH NOTES** on c47ba10 (2 MINOR fixed in 9ef3a24, re-reviewed **PASS**). Open: MINOR demo-load guard checks only the Owner's branch, not units / brands / other branches (test databases only); NOTE no upper limit on excess receive — owner decided none (Q-038), excess now needs `transfer.receive_excess` (Kitchen slice S1).
+
+## Owner setup
+
+`Claude outputs/ITP-upgrade-erp_local.ps1` (backup, migrations, grants, `AUTH_JWT_SECRET`, first Owner) now also applies `202612090004` and `202612090010`; not yet run.
+
+## Next recommended action
+
+1. Kitchen slice S1 (Kitchen login) on `feat/kitchen-s1`, then S2 (approval setting + demand) and S3 (stock count) per docs/engineering/phase4-kitchen-demand-count-design.md and ADR-0019.
+2. Follow-up: demo-load guard across branches, units and brands.
