@@ -51,13 +51,11 @@ describe('SidebarPanel', () => {
     expect(screen.queryByRole('link', { name: 'Users' })).not.toBeInTheDocument();
   });
 
-  it('lists Item Master, Catalog Settings, Suppliers and the Stock screens as live, and Purchases & Rates as pending', () => {
+  it('lists every Inventory, Purchasing and Stock screen as live (Phase 2)', () => {
     renderPanel('pinned');
-    for (const label of [/item master/i, /catalog settings/i, /suppliers/i, /stock locations/i, /stock ledger/i]) {
+    for (const label of [/item master/i, /catalog settings/i, /suppliers/i, /purchases & rates/i, /purchase orders/i, /stock locations/i, /stock ledger/i]) {
       expect(screen.getByRole('link', { name: label })).not.toHaveTextContent('Pending');
     }
-    // Suppliers is live since 2B; Purchases & Rates is still pending.
-    expect(screen.getByRole('link', { name: /purchases & rates/i })).toHaveTextContent('Pending');
   });
 
   it('groups nav items under Inventory, Purchasing and Stock', () => {
@@ -99,7 +97,7 @@ describe('SidebarRail', () => {
     expect(screen.getByRole('link', { name: 'Catalog Settings' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Stock Ledger' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Suppliers' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Purchases & Rates (pending)' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Purchases & Rates' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Pin sidebar' })).toBeInTheDocument();
   });
 });
@@ -170,7 +168,7 @@ describe('Sidebar visibility by permission (Identity 1B)', () => {
     expect(linkNames()).toEqual(['Catalog Settings']);
   });
 
-  it('maps Stock Locations to location.view and Suppliers to supplier.view; Purchases & Rates stays pending behind purchase.view', () => {
+  it('maps Stock Locations to location.view, Suppliers to supplier.view and Purchases & Rates to purchase.view', () => {
     const first = renderWith(['location.view', 'supplier.view']);
     expect(linkNames()).toEqual(['Suppliers', 'Stock Locations']);
     expect(screen.getByRole('link', { name: /suppliers/i })).not.toHaveTextContent('Pending');
@@ -178,7 +176,12 @@ describe('Sidebar visibility by permission (Identity 1B)', () => {
     first.unmount();
 
     renderWith(['purchase.view']);
-    expect(linkNames()).toEqual(['Purchases & RatesPending']);
+    expect(linkNames()).toEqual(['Purchases & Rates']);
+  });
+
+  it('shows Purchases & Rates with purchase.view and Purchase Orders (after it) with po.view (Phase 2C/2D)', () => {
+    renderWith(['supplier.view', 'item.view', 'purchase.view', 'po.view']);
+    expect(linkNames()).toEqual(['Item Master', 'Suppliers', 'Purchases & Rates', 'Purchase Orders']);
   });
 
   it('shows Administration → Users and Roles & permissions only with users.manage', () => {

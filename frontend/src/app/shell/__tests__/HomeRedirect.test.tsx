@@ -12,10 +12,14 @@ describe('firstAllowedPath (Identity 1B home screen)', () => {
     expect(firstAllowedPath(['users.manage'])).toBe('/admin/users');
   });
 
-  it('skips pending placeholder screens and returns null when nothing is viewable', () => {
-    expect(firstAllowedPath(['purchase.view', 'location.view'])).toBe('/stock/locations');
-    expect(firstAllowedPath(['purchase.view'])).toBeNull();
-    // Suppliers is a live screen since 2B, between Catalog Settings and the Stock screens.
+  it('lands on the first live Purchasing screen in sidebar order (Phase 2B/2C/2D)', () => {
+    expect(firstAllowedPath(['supplier.view', 'item.view', 'purchase.view', 'location.view'])).toBe('/items');
+    expect(firstAllowedPath(['supplier.view', 'purchase.view', 'location.view'])).toBe('/suppliers');
+    expect(firstAllowedPath(['purchase.view', 'location.view'])).toBe('/purchases');
+    expect(firstAllowedPath(['po.view', 'location.view'])).toBe('/purchase-orders');
+  });
+
+  it('follows sidebar order and returns null when nothing is viewable', () => {
     expect(firstAllowedPath(['supplier.view', 'location.view'])).toBe('/suppliers');
     expect(firstAllowedPath([])).toBeNull();
     expect(firstAllowedPath(['item.create', 'stock.adjust'])).toBeNull();

@@ -1,0 +1,537 @@
+import { useState, type FormEvent } from 'react';
+import { Button, Input, Modal, Select } from '../../../design-system/components';
+import { CircleAlertIcon, InfoIcon, PlusIcon, XIcon } from '../../../design-system/icons';
+import { ApiError } from '../../../lib/api-client';
+import type { Item } from '../../items/types';
+import { ItemPicker } from '../../stock/ledger/ItemPicker';
+import { codeSuffix, describeStockError } from '../../stock/format';
+import { parseQuantity, toDecimalString } from '../../stock/quantity';
+import { createPurchaseOrder, updatePurchaseOrder } from '../api';
+import { todayBusinessDate, validateBusinessDate, validatePositiveDecimal } from '../format';
+import { describePackVariant, packOptionsFor, type CatalogState, type LoadState } from '../lookups';
+import { SupplierSelect } from '../SupplierPicker';
+import {
+  MAX_PURCHASE_ORDER_LINES,
+  type PurchaseOrder,
+  type PurchaseOrderLineInput,
+  type PurchaseOrderPatch,
+  type Supplier,
+} from '../types';
+
+interface LineDraft {
+  key: string;
+  itemId: string;
+  itemName: string;
+  itemCode: string;
+  brandId: string;
+  packId: string;
+  packLabel: string;
+  packUnit: string | undefined;
+  quantity: string;
+  rate: string;
+}
+
+interface LineErrors {
+  quantity?: string;
+  rate?: string;
+  general?: string;
+}
+
+interface FormErrors {
+  supplier?: string | undefined;
+  date?: string | undefined;
+  lines?: string | undefined;
+  add?: string | undefined;
+}
+
+interface PurchaseOrderFormDialogProps {
+  /** Edit an ISSUED order (no receipts yet); omitted = create. */
+  order?: PurchaseOrder | undefined;
+  /** Items of the order's lines (edit), for their names. */
+  items?: Map<string, Item> | undefined;
+  suppliers: LoadState<Supplier[]>;
+  onRetrySuppliers: () => void;
+  catalog: CatalogState;
+  onRetryCatalog: () => void;
+  onSaved: (order: PurchaseOrder) => void;
+  onClose: () => void;
+  now?: Date | undefined;
+}
+
+/** "10.000000" → "10", so a server value and the same typed value compare equal. */
+function normalise(value: string): string {
+  const parsed = parseQuantity(value.trim());
+  return parsed === null ? value.trim() : toDecimalString(parsed);
+}
+
+function linesSignature(lines: { itemId: string; brandId: string; packId: string; quantity: string; rate: string }[]): string {
+  return JSON.stringify(lines.map(line => [line.itemId, line.brandId, line.packId, normalise(line.quantity), line.rate.trim() ? normalise(line.rate) : '']));
+}
+
+let keySeed = 0;
+const nextKey = () => `line-${++keySeed}`;
+
+function initialLines(order: PurchaseOrder | undefined, items: Map<string, Item> | undefined, catalog: CatalogState): LineDraft[] {
+  if (!order) return [];
+  const catalogData = catalog.status === 'live' ? catalog.data : null;
+  return order.lines.map(line => {
+    const item = items?.get(line.item_id);
+    const pack = catalogData?.packsById.get(line.pack_variant_id);
+    const described = pack && catalogData ? describePackVariant(catalogData, pack, item?.base_uom) : null;
+    return {
+      key: nextKey(),
+      itemId: line.item_id,
+      itemName: item?.item_name ?? 'Unknown item',
+      itemCode: item?.item_code ?? '',
+      brandId: line.brand_id,
+      packId: line.pack_variant_id,
+      packLabel: described?.label ?? 'Pack details unavailable',
+      packUnit: pack ? catalogData?.uomsById.get(pack.pack_uom_id)?.name : undefined,
+      quantity: normalise(line.ordered_quantity),
+      rate: line.rate === null ? '' : normalise(line.rate),
+    };
+  });
+}
+
+/**
+ * Create / edit a purchase order (ADR-0010; po.manage). Saved orders are
+ * final and open for receiving (ISSUED) — there is no draft or approval.
+ * Editing is allowed only before the first receipt; saving new lines replaces
+ * the whole line set as a new revision. Order date: today or earlier on the
+ * Asia/Karachi date. 1–100 lines, one pack variant at most once; the rate is
+ * an optional estimate.
+ */
+export function PurchaseOrderFormDialog({
+  order,
+  items,
+  suppliers,
+  onRetrySuppliers,
+  catalog,
+  onRetryCatalog,
+  onSaved,
+  onClose,
+  now,
+}: PurchaseOrderFormDialogProps) {
+  const editing = order !== undefined;
+  const [today] = useState(() => todayBusinessDate(now));
+  const [original] = useState(() => initialLines(order, items, catalog));
+  const [supplierId, setSupplierId] = useState(order?.supplier_id ?? '');
+  const [date, setDate] = useState(order?.order_date ?? today);
+  const [dateUnreadable, setDateUnreadable] = useState(false);
+  const [lines, setLines] = useState<LineDraft[]>(original);
+  const [addItem, setAddItem] = useState<Item | null>(null);
+  const [addPackId, setAddPackId] = useState('');
+  const [pickerKey, setPickerKey] = useState(0);
+  const [errors, setErrors] = useState<FormErrors>({});
+  const [lineErrors, setLineErrors] = useState<Record<string, LineErrors>>({});
+  const [formError, setFormError] = useState<string>();
+  const [submitting, setSubmitting] = useState(false);
+
+  const catalogData = catalog.status === 'live' ? catalog.data : null;
+  const usedPacks = new Set(lines.map(line => line.packId));
+  // Inactive pack variants cannot go on an order (ADR-0010 A-02); one pack variant at most once (A-03).
+  const addOptions =
+    catalogData && addItem
+      ? packOptionsFor(catalogData, addItem.id, addItem.base_uom, true).filter(option => !usedPacks.has(option.pack.id))
+      : [];
+  const full = lines.length >= MAX_PURCHASE_ORDER_LINES;
+
+  const supplierChanged = supplierId !== (order?.supplier_id ?? '');
+  const dateChanged = date !== (order?.order_date ?? today);
+  const linesChanged = linesSignature(lines) !== linesSignature(original);
+  const dirty = supplierChanged || dateChanged || linesChanged || addItem !== null;
+
+  function addLine() {
+    if (!addItem || !catalogData) {
+      setErrors(current => ({ ...current, add: 'Choose an item first.' }));
+      return;
+    }
+    const option = addOptions.find(entry => entry.pack.id === addPackId);
+    if (!option) {
+      setErrors(current => ({ ...current, add: 'Choose the brand and pack.' }));
+      return;
+    }
+    const line: LineDraft = {
+      key: nextKey(),
+      itemId: addItem.id,
+      itemName: addItem.item_name,
+      itemCode: addItem.item_code,
+      brandId: option.pack.brand_id,
+      packId: option.pack.id,
+      packLabel: option.label,
+      packUnit: catalogData.uomsById.get(option.pack.pack_uom_id)?.name,
+      quantity: '',
+      rate: '',
+    };
+    setLines(current => [...current, line]);
+    setAddItem(null);
+    setAddPackId('');
+    setPickerKey(value => value + 1);
+    setErrors(current => ({ ...current, add: undefined, lines: undefined }));
+  }
+
+  function updateLine(key: string, patch: Partial<Pick<LineDraft, 'quantity' | 'rate'>>) {
+    setLines(current => current.map(line => (line.key === key ? { ...line, ...patch } : line)));
+  }
+
+  function removeLine(key: string) {
+    setLines(current => current.filter(line => line.key !== key));
+    setLineErrors(current => {
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+  }
+
+  function validate(): { form: FormErrors; perLine: Record<string, LineErrors> } {
+    const form: FormErrors = {};
+    if (!supplierId) form.supplier = 'Choose a supplier.';
+    const dateError = dateUnreadable ? 'Enter a real calendar date (year 0001 or later).' : validateBusinessDate(date, today);
+    if (dateError) form.date = dateError;
+    if (lines.length === 0) form.lines = 'Add at least one line.';
+    const perLine: Record<string, LineErrors> = {};
+    for (const line of lines) {
+      const quantity = validatePositiveDecimal(line.quantity, 'quantity');
+      const rate = validatePositiveDecimal(line.rate, 'rate', false);
+      if (quantity || rate) perLine[line.key] = { ...(quantity ? { quantity } : {}), ...(rate ? { rate } : {}) };
+    }
+    return { form, perLine };
+  }
+
+  function toInput(line: LineDraft): PurchaseOrderLineInput {
+    const rate = line.rate.trim();
+    return {
+      item_id: line.itemId,
+      brand_id: line.brandId,
+      pack_variant_id: line.packId,
+      ordered_quantity: line.quantity.trim(),
+      ...(rate ? { rate } : {}),
+    };
+  }
+
+  function showServerError(error: unknown) {
+    if (!(error instanceof ApiError)) {
+      setFormError(describeStockError(error));
+      return;
+    }
+    const lineAt = (index: number) => lines[index]?.key;
+    if (error.code === 'VALIDATION_ERROR' && error.issues?.length) {
+      const form: FormErrors = {};
+      const perLine: Record<string, LineErrors> = {};
+      for (const issue of error.issues) {
+        const [first, index, field] = issue.path;
+        if (first === 'supplier_id') form.supplier = issue.message;
+        else if (first === 'order_date') form.date = issue.message;
+        else if (first === 'lines' && typeof index === 'number') {
+          const key = lineAt(index);
+          if (!key) continue;
+          const entry = (perLine[key] ??= {});
+          if (field === 'ordered_quantity') entry.quantity = issue.message;
+          else if (field === 'rate') entry.rate = issue.message;
+          else entry.general = issue.message;
+        } else if (first === 'lines') form.lines = issue.message;
+        else setFormError(issue.message);
+      }
+      setErrors(form);
+      setLineErrors(perLine);
+      return;
+    }
+    const lineMatch = /^lines\[(\d+)\]: (.*)$/.exec(error.message);
+    if (lineMatch) {
+      const key = lineAt(Number(lineMatch[1]));
+      const reason = error.code === 'ITEM_INACTIVE' ? 'This item is inactive' : error.code === 'PACK_VARIANT_INACTIVE' ? 'This pack variant is inactive' : lineMatch[2];
+      if (key) {
+        setLineErrors({ [key]: { general: `${reason} — remove the line or choose another pack. ${codeSuffix(error)}` } });
+        return;
+      }
+    }
+    switch (error.code) {
+      case 'SUPPLIER_INACTIVE':
+        setErrors({ supplier: `This supplier is inactive — an order cannot be placed with it. ${codeSuffix(error)}` });
+        return;
+      case 'INVALID_ORDER_DATE':
+        setErrors({ date: `The order date cannot be in the future (Asia/Karachi date). ${codeSuffix(error)}` });
+        return;
+      case 'INVALID_REFERENCE':
+        setErrors({ supplier: `${error.message} ${codeSuffix(error)}` });
+        return;
+      case 'PO_NOT_EDITABLE':
+        setFormError(`${error.message}. Close this dialog and refresh the order. ${codeSuffix(error)}`);
+        return;
+    }
+    if (error.status === 404) {
+      setFormError(
+        error.code === 'PURCHASE_ORDER_NOT_FOUND'
+          ? `This purchase order no longer exists for your branch. ${codeSuffix(error)}`
+          : `An item on this order no longer exists for your branch — remove it and try again. ${codeSuffix(error)}`,
+      );
+      return;
+    }
+    setFormError(describeStockError(error));
+  }
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    const { form, perLine } = validate();
+    setErrors(form);
+    setLineErrors(perLine);
+    setFormError(undefined);
+    if (Object.keys(form).length > 0 || Object.keys(perLine).length > 0) return;
+
+    let request: Promise<PurchaseOrder>;
+    if (order) {
+      const patch: PurchaseOrderPatch = {
+        ...(supplierChanged ? { supplier_id: supplierId } : {}),
+        ...(dateChanged ? { order_date: date.trim() } : {}),
+        ...(linesChanged ? { lines: lines.map(toInput) } : {}),
+      };
+      if (Object.keys(patch).length === 0) {
+        setFormError('Nothing has changed yet.');
+        return;
+      }
+      request = updatePurchaseOrder(order.id, patch);
+    } else {
+      request = createPurchaseOrder({ supplier_id: supplierId, order_date: date.trim(), lines: lines.map(toInput) });
+    }
+    setSubmitting(true);
+    try {
+      onSaved(await request);
+    } catch (error) {
+      setSubmitting(false);
+      showServerError(error);
+    }
+  }
+
+  let addHint: string | undefined;
+  if (catalog.status === 'not-allowed') addHint = 'Choosing a brand and pack needs the “List pack variants” permission. Ask an Owner.';
+  else if (catalog.status === 'error') addHint = catalog.message;
+  else if (catalogData && addItem && addOptions.length === 0) {
+    addHint = packOptionsFor(catalogData, addItem.id, addItem.base_uom, true).length > 0
+      ? 'Every active pack of this item is already on the order — change that line’s quantity instead.'
+      : 'This item has no active pack variant — add one in Catalog Settings first.';
+  }
+
+  return (
+    <Modal
+      open
+      size="medium"
+      title={order ? `Edit ${order.po_number}` : 'New purchase order'}
+      onClose={onClose}
+      dismissible={!submitting}
+      dirty={dirty}
+      footer={({ requestClose }) => (
+        <>
+          <Button variant="secondary" onClick={requestClose} disabled={submitting}>
+            Cancel
+          </Button>
+          <Button type="submit" form="purchase-order-form" loading={submitting} className="font-semibold">
+            {editing ? 'Save changes' : 'Issue order'}
+          </Button>
+        </>
+      )}
+    >
+      <form id="purchase-order-form" noValidate onSubmit={event => void handleSubmit(event)} className="flex flex-col gap-4">
+        {formError ? (
+          <p
+            role="alert"
+            className="flex items-center gap-2 rounded-control border border-danger-50 bg-danger-50 px-3 py-2 text-sm font-medium text-danger-700"
+          >
+            <CircleAlertIcon className="h-4 w-4 shrink-0" />
+            {formError}
+          </p>
+        ) : null}
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <SupplierSelect
+            value={supplierId}
+            onChange={id => setSupplierId(id)}
+            activeOnly
+            state={suppliers}
+            onRetry={onRetrySuppliers}
+            hint="Active suppliers only."
+            error={errors.supplier}
+            disabled={submitting}
+          />
+          <Input
+            label="Order date"
+            type="date"
+            required
+            max={today}
+            value={date}
+            onChange={event => {
+              setDate(event.target.value);
+              setDateUnreadable(event.target.validity?.badInput ?? false);
+            }}
+            hint="Asia/Karachi date. Today or earlier."
+            error={errors.date}
+            disabled={submitting}
+          />
+        </div>
+
+        <fieldset className="flex flex-col gap-2.5 rounded-card border border-line p-3">
+          <legend className="px-1 text-xs font-semibold text-ink">Add a line</legend>
+          <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-[1fr_1fr_auto]">
+            <ItemPicker
+              key={pickerKey}
+              value={addItem}
+              onChange={next => {
+                setAddItem(next);
+                setAddPackId('');
+                setErrors(current => ({ ...current, add: undefined }));
+              }}
+              disabled={submitting || full}
+            />
+            <Select
+              label="Brand and pack"
+              placeholder={!addItem ? 'Choose an item first' : addOptions.length > 0 ? 'Choose brand and pack' : 'No pack available'}
+              options={addOptions.map(option => ({ value: option.pack.id, label: option.label }))}
+              value={addPackId}
+              onChange={event => {
+                setAddPackId(event.target.value);
+                setErrors(current => ({ ...current, add: undefined }));
+              }}
+              disabled={submitting || full || !addItem || catalog.status !== 'live'}
+            />
+            <Button variant="secondary" onClick={addLine} disabled={submitting || full} className="md:mt-[22px]">
+              <PlusIcon className="h-4 w-4" />
+              Add line
+            </Button>
+          </div>
+          {errors.add ? (
+            <p role="alert" className="text-xs font-medium text-danger-600">
+              {errors.add}
+            </p>
+          ) : addHint ? (
+            <p className="text-[11px] text-ink-muted">{addHint}</p>
+          ) : null}
+          {catalog.status === 'error' ? (
+            <button type="button" onClick={onRetryCatalog} className="self-start text-xs font-semibold text-action hover:underline">
+              Retry loading packs
+            </button>
+          ) : null}
+          {full ? (
+            <p className="text-[11px] text-ink-muted">A purchase order holds at most {MAX_PURCHASE_ORDER_LINES} lines.</p>
+          ) : null}
+        </fieldset>
+
+        <section aria-label="Order lines" className="flex flex-col gap-2">
+          <h3 className="text-xs font-semibold text-ink">
+            Lines <span className="font-normal text-ink-muted">({lines.length})</span>
+          </h3>
+          {errors.lines ? (
+            <p role="alert" className="text-xs font-medium text-danger-600">
+              {errors.lines}
+            </p>
+          ) : null}
+          {lines.length === 0 ? (
+            <p className="rounded-control border border-dashed border-line-strong px-3 py-5 text-center text-[13px] text-ink-muted">
+              No lines yet — choose an item and its pack above, then Add line.
+            </p>
+          ) : (
+            <div className="overflow-x-auto rounded-control border border-line">
+              <table className="w-full table-fixed text-[13px]">
+                <colgroup>
+                  <col />
+                  <col className="w-[110px]" />
+                  <col className="w-[120px]" />
+                  <col className="w-10" />
+                </colgroup>
+                <thead className="bg-canvas-sunken text-left text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
+                  <tr>
+                    <th scope="col" className="px-3 py-2">Item · brand · pack</th>
+                    <th scope="col" className="px-2 py-2 text-right">Quantity</th>
+                    <th scope="col" className="px-2 py-2 text-right">Rate (estimate)</th>
+                    <th scope="col" className="px-1 py-2">
+                      <span className="sr-only">Remove</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {lines.map(line => {
+                    const lineError = lineErrors[line.key];
+                    return (
+                      <tr key={line.key} className="align-top">
+                        <td className="px-3 py-2">
+                          <span className="block truncate font-semibold text-ink" title={line.itemName}>
+                            {line.itemName}
+                            {line.itemCode ? <span className="ml-1.5 text-xs font-medium text-ink-muted">{line.itemCode}</span> : null}
+                          </span>
+                          <span className="block truncate text-xs text-ink-secondary" title={line.packLabel}>
+                            {line.packLabel}
+                          </span>
+                          {lineError?.general ? (
+                            <span role="alert" className="mt-1 block text-xs font-medium text-danger-600">
+                              {lineError.general}
+                            </span>
+                          ) : null}
+                        </td>
+                        <td className="px-2 py-2">
+                          <input
+                            aria-label={`Quantity of ${line.itemName}${line.packUnit ? ` (${line.packUnit})` : ''}`}
+                            inputMode="decimal"
+                            autoComplete="off"
+                            placeholder={line.packUnit ?? 'packs'}
+                            value={line.quantity}
+                            disabled={submitting}
+                            aria-invalid={lineError?.quantity ? true : undefined}
+                            onChange={event => updateLine(line.key, { quantity: event.target.value })}
+                            className={`h-9 w-full rounded-control border bg-canvas px-2 text-right text-[13px] tabular-nums text-ink outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100 ${
+                              lineError?.quantity ? 'border-danger-600' : 'border-line-strong'
+                            }`}
+                          />
+                          {lineError?.quantity ? (
+                            <span role="alert" className="mt-1 block text-[11px] font-medium text-danger-600">
+                              {lineError.quantity}
+                            </span>
+                          ) : null}
+                        </td>
+                        <td className="px-2 py-2">
+                          <input
+                            aria-label={`Rate of ${line.itemName} (optional)`}
+                            inputMode="decimal"
+                            autoComplete="off"
+                            placeholder="optional"
+                            value={line.rate}
+                            disabled={submitting}
+                            aria-invalid={lineError?.rate ? true : undefined}
+                            onChange={event => updateLine(line.key, { rate: event.target.value })}
+                            className={`h-9 w-full rounded-control border bg-canvas px-2 text-right text-[13px] tabular-nums text-ink outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100 ${
+                              lineError?.rate ? 'border-danger-600' : 'border-line-strong'
+                            }`}
+                          />
+                          {lineError?.rate ? (
+                            <span role="alert" className="mt-1 block text-[11px] font-medium text-danger-600">
+                              {lineError.rate}
+                            </span>
+                          ) : null}
+                        </td>
+                        <td className="px-1 py-2 text-center">
+                          <button
+                            type="button"
+                            aria-label={`Remove ${line.itemName}`}
+                            onClick={() => removeLine(line.key)}
+                            disabled={submitting}
+                            className="mt-1.5 rounded-control p-1 text-ink-muted hover:bg-canvas-hover hover:text-danger-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50"
+                          >
+                            <XIcon className="h-4 w-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        <p className="flex gap-2 text-xs text-ink-muted">
+          <InfoIcon className="mt-px h-3.5 w-3.5 shrink-0" />
+          {editing
+            ? 'Changing lines saves them as a new revision; earlier revisions are kept. An order can be edited only until its first receipt.'
+            : 'The order is final and open for receiving as soon as it is saved — there is no draft or approval step. Quantity is in packs; the rate is an optional estimate (the bill rate is entered when goods are received).'}
+        </p>
+      </form>
+    </Modal>
+  );
+}

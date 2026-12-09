@@ -104,13 +104,13 @@ describe('AppShell — mobile drawer (< 768px)', () => {
 });
 
 describe('AppShell — desktop with mouse (≥ 768px, hover)', () => {
-  it('starts as an icons-only rail with named links and pending markers', () => {
+  it('starts as an icons-only rail with named links', () => {
     stubMatchMedia({ wide: true, hover: true });
     renderShell();
     const rail = screen.getByRole('navigation', { name: 'Primary' });
     expect(within(rail).getByRole('link', { name: 'Item Master' })).toBeInTheDocument();
     expect(within(rail).getByRole('link', { name: 'Suppliers' })).toBeInTheDocument();
-    expect(within(rail).getByRole('link', { name: 'Purchases & Rates (pending)' })).toBeInTheDocument();
+    expect(within(rail).getByRole('link', { name: 'Purchases & Rates' })).toBeInTheDocument();
     expect(screen.queryByTestId('sidebar-peek')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Open navigation' })).not.toBeInTheDocument();
   });
