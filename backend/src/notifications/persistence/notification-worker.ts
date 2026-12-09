@@ -52,6 +52,10 @@ export class NotificationEventProcessor {
   /** Claims and processes one due event of this node; false when none is due. */
   async processOne(): Promise<boolean> {
     const client = await this.pool.connect();
+    // A connection lost while checked out (server restart, terminated backend) must
+    // fail this attempt, not crash the process with an unhandled 'error' event.
+    const onError = () => { broken = true; };
+    client.on('error', onError);
     let broken = false;
     try {
       await client.query('BEGIN');
@@ -93,6 +97,7 @@ export class NotificationEventProcessor {
       try { await client.query('ROLLBACK'); } catch { /* connection already gone */ }
       throw error;
     } finally {
+      client.off('error', onError);
       client.release(broken);
     }
   }

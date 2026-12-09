@@ -23,6 +23,7 @@ import { PgStockTransferRepository } from '../../src/inventory/persistence/pg-st
 import type { StockTransfer } from '../../src/inventory/domain/stock-transfer.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
+import { removeNotificationRowsForDownTest } from './helpers/notification-rows.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
@@ -335,6 +336,8 @@ describe('ADR-0019 S1: Kitchen login, link and scoping (real PostgreSQL)', () =>
 
   it('migration Down refuses while a Kitchen user exists and changes nothing', async () => {
     // Later slices (no data of their own here) roll back first.
+    // P1a (newer) holds outbox events written by the producer hooks here; remove them so its Down passes and this one is tested.
+    await removeNotificationRowsForDownTest(admin);
     await runAuthoritativeMigrateDownTo(connectionString, schema, KITCHEN_MIGRATION);
     await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/Kitchen users exist/);
     expect(await count('pgmigrations', 'name = $1', [KITCHEN_MIGRATION])).toBe(1);

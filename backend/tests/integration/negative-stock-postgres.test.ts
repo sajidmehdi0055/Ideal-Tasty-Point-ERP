@@ -18,6 +18,7 @@ import { PgStockTransferRepository } from '../../src/inventory/persistence/pg-st
 import type { StockTransfer } from '../../src/inventory/domain/stock-transfer.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
+import { removeNotificationRowsForDownTest } from './helpers/notification-rows.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
@@ -382,6 +383,8 @@ describe('ADR-0018 negative stock on transfers (real PostgreSQL)', () => {
   it('migration Down refuses while ADR-0018 data exists (excess rows, negative balances) and changes nothing', async () => {
     // This schema has TRANSFER_EXCESS_OUT rows and negative balances by now.
     // The later ADR-0019 migrations (no data of their own here) roll back first.
+    // P1a (newer) holds outbox events written by the producer hooks here; remove them so its Down passes and this one is tested.
+    await removeNotificationRowsForDownTest(admin);
     await runAuthoritativeMigrateDownTo(connectionString, schema, '202612090010_inventory_negative_stock_transfers');
     expect(await count('pgmigrations', `name = '202612090050_inventory_kitchen_demand'`)).toBe(0);
     expect(await count('pgmigrations', `name = '202612090020_identity_kitchen_role'`)).toBe(0);
@@ -427,6 +430,8 @@ describe('ADR-0018 migration Down on other data (real PostgreSQL)', () => {
     const to = await repos.locations.create({ name: 'Upper Kitchen', location_type: 'KITCHEN' }, owner);
     await repos.stock.createOpening({ item_id: i.id, location_id: from.id, quantity: '1' }, owner);
     await repos.transfers.send({ from_location_id: from.id, to_location_id: to.id, confirmNegative: true, lines: [{ item_id: i.id, quantity: '2' }] }, owner);
+    // P1a (newer) holds outbox events written by the producer hooks here; remove them so its Down passes and this one is tested.
+    await removeNotificationRowsForDownTest(pool);
     await downToAdr18(schema);
     await expect(runAuthoritativeMigrateDown(connectionString!, schema)).rejects.toThrow(/below zero/);
     expect(Number((await pool.query(`SELECT count(*) FROM pgmigrations WHERE name = '202612090010_inventory_negative_stock_transfers'`)).rows[0].count)).toBe(1);

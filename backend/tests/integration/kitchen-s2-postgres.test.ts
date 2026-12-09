@@ -26,6 +26,7 @@ import type { Requisition } from '../../src/inventory/domain/requisition.js';
 import type { StockTransfer } from '../../src/inventory/domain/stock-transfer.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
+import { removeNotificationRowsForDownTest } from './helpers/notification-rows.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
 import { hashPassword } from '../../src/identity/crypto/password.js';
 
@@ -957,6 +958,8 @@ describe('ADR-0019 S2: approval setting and kitchen demand (real PostgreSQL)', (
     });
 
     it('migration Down refuses while demands exist and changes nothing', async () => {
+      // P1a (newer) holds outbox events written by the producer hooks here; remove them so its Down passes and this one is tested.
+      await removeNotificationRowsForDownTest(admin);
       await expect(migrateDownS2(connectionString, schema)).rejects.toThrow(/demands exist/);
       expect(await count('pgmigrations', 'name = $1', [S2_MIGRATION])).toBe(1);
       expect(await count('role_permission', `permission_code LIKE 'requisition.%'`)).toBeGreaterThan(0);
@@ -981,10 +984,11 @@ describe('ADR-0019 S2 migration: seeds and Down on other data (real PostgreSQL)'
   afterAll(async () => { await Promise.all(pools.map(pool => pool.end())); });
 
   it('upgrade from main (S3 head …0040, no S2) to this branch applies S2 after S3; node-pg-migrate order check passes', async () => {
-    // main's migration files: everything here except S2 (main has none of S2's files).
+    // main's migration files at that time: everything before S2 except S2 (main had none of
+    // S2's files; later slices such as P1a 202612100010 did not exist yet).
     const mainDir = mkdtempSync(join(tmpdir(), 'erp-main-migrations-'));
     try {
-      const mainFiles = MIGRATIONS.filter(f => f !== `${S2_MIGRATION}.sql`);
+      const mainFiles = MIGRATIONS.filter(f => f < `${S2_MIGRATION}.sql`);
       expect(mainFiles.at(-1)).toBe('202612090040_inventory_stock_count.sql');
       for (const f of mainFiles) copyFileSync(resolve('migrations', f), join(mainDir, f));
       // A database migrated at main: `npm run migrate` with main's directory.
@@ -999,11 +1003,12 @@ describe('ADR-0019 S2 migration: seeds and Down on other data (real PostgreSQL)'
       // "Not run migration … is preceding already run migration".
       await runAuthoritativeMigrate(connectionString!, schema);
       const after = (await pool.query('SELECT name FROM pgmigrations ORDER BY run_on, id')).rows.map(r => r.name as string);
-      expect(after).toEqual([...atMain, S2_MIGRATION]);
+      expect(after).toEqual([...atMain, S2_MIGRATION, ...MIGRATIONS.filter(f => f > `${S2_MIGRATION}.sql`).map(f => f.replace(/\.sql$/, ''))]);
       expect((await pool.query(`SELECT needs_kitchen_approval FROM item_master`)).rows).toEqual([{ needs_kitchen_approval: false }]);
       expect(await roleCodes(pool, 'STORE_KEEPER')).toEqual([...STORE_KEEPER_STARTING_CODES].sort());
       expect(await roleCodes(pool, 'MANAGER')).toEqual([...GRANTABLE_CODES].sort());
-      // Down order is now S2, then S3: one step down removes S2 only.
+      // Down order is now S2, then S3: one step down (after the newer slices) removes S2 only.
+      await runAuthoritativeMigrateDownTo(connectionString!, schema, S2_MIGRATION);
       await runAuthoritativeMigrateDown(connectionString!, schema);
       const downOne = (await pool.query('SELECT name FROM pgmigrations ORDER BY run_on, id')).rows.map(r => r.name as string);
       expect(downOne).toEqual(atMain);

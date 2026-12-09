@@ -26,6 +26,7 @@ import { HIDDEN_FROM_COUNTER } from '../../src/inventory/domain/stock-count-view
 import type { StockTransfer } from '../../src/inventory/domain/stock-transfer.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
+import { removeNotificationRowsForDownTest } from './helpers/notification-rows.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
@@ -741,6 +742,8 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
 
   it('migration Down refuses while stock counts exist and changes nothing', async () => {
     // S2 (…0050, numbered after S3) rolls back first; it has no data of its own here.
+    // P1a (newer) holds outbox events written by the producer hooks here; remove them so its Down passes and this one is tested.
+    await removeNotificationRowsForDownTest(admin);
     await runAuthoritativeMigrateDownTo(connectionString, schema, COUNT_MIGRATION);
     await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/stock counts exist/);
     expect(Number((await admin.query('SELECT count(*) FROM pgmigrations WHERE name = $1', [COUNT_MIGRATION])).rows[0].count)).toBe(1);
