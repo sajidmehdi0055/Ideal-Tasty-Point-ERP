@@ -2370,3 +2370,34 @@ Backend unit 26 / 849, integration 17 / 296; frontend 55 / 763; backup script te
 1. Speed batch 1 (`perf/batch-1`, in progress) → review → merge; then speed slices for transfers, receipts and demands.
 2. Notifications P1: design ready (`feat/notifications-design`, owner answers in §15) → security design review → build P1a.
 3. Owner runs `Claude outputs/ITP-upgrade-erp_local.ps1` when ready (now includes 0040 and 0050).
+
+---
+
+## Handoff — ADR-0021 speed first + speed batch 1 — fast-forwarded to main d61c48f, NOT pushed
+
+Date: 2026-12-09. Branch `perf/batch-1` (from `docs/speed-principles` = main 2edabfa + ADR-0021 + performance audit; merged with main d61ad34). Authority: owner instruction "speed first" ([ADR-0021](../decisions/ADR-0021-speed-first.md), Q-045). Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; additive migration `202612090060_perf_list_indexes` — indexes only, not run on any real database).
+
+## What
+
+- ADR-0021 rules and targets; docs/engineering/performance-audit-2026-12.md (before / after numbers); contract docs/engineering/perf-batch-1-contract.md.
+- Stock Ledger movements paged by `ledger_seq` cursor (`X-Next-Cursor`, server filters, Load more); balances and minus-stock queries rewritten; six indexes.
+- Purchases, POs, pack variants: display fields, optional paging and server search (no `limit` = full list as before).
+- Row-level updates after saves (purchases, pack variants, brands, units, suppliers, locations, ledger balances with `balance_after` from the save transaction); Load more de-duplicates.
+- ETag / 304 on master lists (`private, no-cache`); gzip / brotli with node:zlib for bodies ≥ 1 KB, never `text/event-stream` or `/api/auth/`.
+- Measured: movements 13.2 MB / 87 s on a slowed phone → 5.3 KB / 0.7 s; every endpoint p95 < 200 ms at 50k–100k ledger rows; saves p95 ≤ 128 ms.
+- **Deploy backend and frontend together** (movements now page by default).
+
+## Verification
+
+Backend unit 863, integration 308; frontend 776; backup tests 64 / 0; reference docs up to date; upgrade from main d61ad34 with demo data, Down / Up verified; 21 endpoints backward compatible (old and new API on one database).
+
+## Independent review
+
+- QA **PASS WITH NOTES** on bbf699d (duplicate row on Load more, balance after save, search tests, sort) → fixed in d61c48f, re-checked **PASS**.
+- Security **PASS WITH NOTES** on bbf699d (forged cursor 500, pack-variant cursor branch, no compression on auth) → fixed, re-checked **PASS** (`balance_after` only with `stock.view`).
+
+## Next recommended action
+
+1. Notifications P1a (`feat/notifications-p1a`, in progress) — merge main first.
+2. Speed batch 2 (transfers, receipts, demands, code splitting, frontend master-data cache) — now unblocked.
+3. Record the ADR-0014 update for approval-phone sessions (design §16) before P1b.
