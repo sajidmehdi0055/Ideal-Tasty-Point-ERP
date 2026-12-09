@@ -37,11 +37,12 @@ describe('ADR-0016: fixed brand names, inactive masters blocked in new records (
   const stock = new PgStockRepository(runtime);
   const receipts = new PgGoodsReceiptRepository(runtime);
   const orders = new PgPurchaseOrderRepository(runtime);
+  const transfers = new PgStockTransferRepository(runtime);
   const owner: AuthContext = withRoleDefaults({ userId: 'owner-a', role: 'OWNER', branchId: 'branch-a' });
   const app = buildApp({
     repository: items, uomRepository: uoms, brandRepository: brands, packVariantRepository: packs, supplierRepository: suppliers,
     purchaseRecordRepository: purchases, stockLocationRepository: locations, stockRepository: stock, goodsReceiptRepository: receipts,
-    purchaseOrderRepository: orders, stockTransferRepository: new PgStockTransferRepository(runtime), authProvider: async () => owner,
+    purchaseOrderRepository: orders, stockTransferRepository: transfers, authProvider: async () => owner,
   });
   const uniq = (label: string) => `${label} ${randomUUID().slice(0, 8)}`;
   const count = async (table: string) => Number((await admin.query(`SELECT count(*) FROM ${table}`)).rows[0].count);
@@ -201,6 +202,82 @@ describe('ADR-0016: fixed brand names, inactive masters blocked in new records (
         supplier_id: supplier.id, location_id: store.id, receipt_date: date, purchase_order_id: po.id,
         lines: [{ ...line(p), pack_quantity: '1', rate: '50', purchase_order_line_id: po.lines[0]!.id }],
       }, owner)).rejects.toMatchObject({ status: 409, code: 'BRAND_INACTIVE' });
+    });
+  });
+
+  describe('D-02 an item deactivated while a new record is being written', () => {
+    /**
+     * Holds an uncommitted deactivation of the item, starts `write`, proves the
+     * write waits on that row lock (its FOR SHARE), then commits the
+     * deactivation. Without FOR SHARE the write would read the old, still
+     * active row and succeed alongside the deactivation.
+     */
+    async function raceDeactivation<T>(itemId: string, write: () => Promise<T>): Promise<PromiseSettledResult<T>> {
+      const deactivator = await admin.connect();
+      let committed = false;
+      try {
+        await deactivator.query('BEGIN');
+        await deactivator.query('UPDATE item_master SET active = false WHERE id = $1', [itemId]);
+        const pid = (await deactivator.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]!.pid;
+        let settled = false;
+        const pending = Promise.allSettled([write()]).then(([result]) => { settled = true; return result!; });
+        let waiting = false;
+        for (let tries = 0; tries < 250 && !waiting && !settled; tries += 1) {
+          await new Promise(resolve => setTimeout(resolve, 20));
+          waiting = (await admin.query<{ n: number }>(
+            'SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))', [pid])).rows[0]!.n > 0;
+        }
+        expect(waiting, 'the write must wait for the uncommitted item deactivation').toBe(true);
+        await deactivator.query('COMMIT');
+        committed = true;
+        return await pending;
+      } finally {
+        if (!committed) await deactivator.query('ROLLBACK');
+        deactivator.release();
+      }
+    }
+    const refused = (result: PromiseSettledResult<unknown>) => {
+      expect(result.status).toBe('rejected');
+      expect((result as PromiseRejectedResult).reason).toMatchObject({ status: 409, code: 'ITEM_INACTIVE' });
+    };
+
+    it('a direct goods receipt waits and is then refused', async () => {
+      const p = await product();
+      const supplier = await suppliers.create({ name: uniq('Supplier'), type: 'CREDIT' }, owner);
+      const store = await locations.create({ name: uniq('Store'), location_type: 'STORE' }, owner);
+      const before = await count('goods_receipt');
+      refused(await raceDeactivation(p.item.id, () => receipts.create({
+        supplier_id: supplier.id, location_id: store.id, receipt_date: date, lines: [{ ...line(p), pack_quantity: '1', rate: '50' }],
+      }, owner)));
+      expect(await count('goods_receipt')).toBe(before);
+    });
+
+    it('a purchase order waits and is then refused', async () => {
+      const p = await product();
+      const supplier = await suppliers.create({ name: uniq('Supplier'), type: 'CREDIT' }, owner);
+      const before = await count('purchase_order');
+      refused(await raceDeactivation(p.item.id, () =>
+        orders.create({ supplier_id: supplier.id, order_date: date, lines: [{ ...line(p), ordered_quantity: '3' }] }, owner)));
+      expect(await count('purchase_order')).toBe(before);
+    });
+
+    it('opening stock waits and is then refused', async () => {
+      const p = await product();
+      const store = await locations.create({ name: uniq('Store'), location_type: 'STORE' }, owner);
+      const before = await count('stock_movement');
+      refused(await raceDeactivation(p.item.id, () => stock.createOpening({ item_id: p.item.id, location_id: store.id, quantity: '1' }, owner)));
+      expect(await count('stock_movement')).toBe(before);
+    });
+
+    it('a stock transfer send waits and is then refused', async () => {
+      const p = await product();
+      const from = await locations.create({ name: uniq('Store'), location_type: 'STORE' }, owner);
+      const to = await locations.create({ name: uniq('Kitchen'), location_type: 'STORE' }, owner);
+      await stock.createOpening({ item_id: p.item.id, location_id: from.id, quantity: '5' }, owner);
+      const before = await count('stock_transfer');
+      refused(await raceDeactivation(p.item.id, () =>
+        transfers.send({ from_location_id: from.id, to_location_id: to.id, lines: [{ item_id: p.item.id, quantity: '1' }] }, owner)));
+      expect(await count('stock_transfer')).toBe(before);
     });
   });
 

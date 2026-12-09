@@ -18,6 +18,12 @@
 # Run it soon after the backup: rows added to the source since the backup show
 # up as differences.
 # Exit code 0 = PASS; anything else = FAIL.
+#
+# TRUST BOUNDARY: restore only backups from the owner's own protected backup
+# folder (or the owner's own off-site copy). pg_restore runs as the database
+# superuser, so a changed dump can do anything in the database server. The
+# .sha256 file only detects accidental damage; whoever can change the dump can
+# also change its .sha256 file.
 set -euo pipefail
 export LC_ALL=C  # predictable character ranges in the name checks
 
@@ -37,7 +43,7 @@ fail() {
 }
 
 usage() {
-  sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [[ $# -gt 0 ]]; do

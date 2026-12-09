@@ -13,6 +13,12 @@
   Run it soon after the backup: rows added to the source since the backup show up as
   differences. Exit code 0 = PASS, 1 = FAIL.
 
+  TRUST BOUNDARY: restore only backups from the owner's own protected backup folder
+  (or the owner's own off-site copy). pg_restore runs as the database superuser, so a
+  changed dump can do anything in the database server. The .sha256 file only detects
+  accidental damage; whoever can change the dump can also change its .sha256 file.
+  This script writes no files; it only reads the dump.
+
 .PARAMETER DumpFile
   The .dump file to check. Its .sha256 file must be next to it.
 

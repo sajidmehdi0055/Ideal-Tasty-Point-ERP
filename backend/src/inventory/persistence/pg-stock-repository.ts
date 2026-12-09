@@ -32,17 +32,18 @@ const openingExists = () => new AppError(409, 'OPENING_ALREADY_EXISTS',
  * Returns false when either reference is missing or in another branch.
  */
 async function lockPair(client: PoolClient, itemId: string, locationId: string, auth: AuthContext): Promise<boolean> {
-  const item = await client.query<{ branch_id: string; active: boolean }>(
-    'SELECT branch_id, active FROM item_master WHERE id = $1', [itemId],
-  );
-  const itemRow = item.rows[0];
-  if (!itemRow || itemRow.branch_id !== auth.branchId) return false;
-  // FOR SHARE: a location cannot be deactivated while a movement into it is in flight.
+  // FOR SHARE: neither the location nor the item can be deactivated while a
+  // movement is in flight. Location before item, the same order as receipts and transfers.
   const location = await client.query<{ branch_id: string; active: boolean }>(
     'SELECT branch_id, active FROM stock_location WHERE id = $1 FOR SHARE', [locationId],
   );
   const locationRow = location.rows[0];
   if (!locationRow || locationRow.branch_id !== auth.branchId) return false;
+  const item = await client.query<{ branch_id: string; active: boolean }>(
+    'SELECT branch_id, active FROM item_master WHERE id = $1 FOR SHARE', [itemId],
+  );
+  const itemRow = item.rows[0];
+  if (!itemRow || itemRow.branch_id !== auth.branchId) return false;
   if (!itemRow.active) throw new AppError(409, 'ITEM_INACTIVE', 'Stock cannot be recorded for an inactive item');
   if (!locationRow.active) throw new AppError(409, 'LOCATION_INACTIVE', 'Stock cannot be recorded in an inactive location');
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text || ':' || $2::text, 0))", [itemId, locationId]);

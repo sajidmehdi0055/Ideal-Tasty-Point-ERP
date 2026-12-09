@@ -70,8 +70,9 @@ export class PgGoodsReceiptRepository implements GoodsReceiptRepository {
       const locationRow = location.rows[0];
       if (!locationRow || locationRow.branch_id !== auth.branchId) return null;
       const itemIds = [...new Set(input.lines.map(l => l.item_id))].sort();
+      // FOR SHARE (in id order, after the location): an item cannot be deactivated while this receipt is in flight.
       const items = await client.query<{ id: string; branch_id: string; active: boolean }>(
-        'SELECT id, branch_id, active FROM item_master WHERE id = ANY($1::uuid[])', [itemIds],
+        'SELECT id, branch_id, active FROM item_master WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE', [itemIds],
       );
       const itemById = new Map(items.rows.map(r => [r.id, r]));
       if (itemIds.some(id => itemById.get(id)?.branch_id !== auth.branchId)) return null;
