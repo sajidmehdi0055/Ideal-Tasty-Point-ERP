@@ -12,7 +12,7 @@ import * as api from '../api';
 import { GoodsReceivingPage } from '../GoodsReceivingPage';
 import { todayKarachi } from '../helpers';
 import { IDEMPOTENCY_KEY_PATTERN } from '../idempotency';
-import type { GoodsReceipt } from '../types';
+import type { GoodsReceipt, GoodsReceiptSummary } from '../types';
 import {
   AL_REHMAN,
   BRANDS,
@@ -44,6 +44,27 @@ const VIEW_ONLY = ['receipt.view', 'supplier.view', 'item.view', 'location.view'
 const RECEIVER = [...VIEW_ONLY, 'receipt.create', 'po.view', 'pack_variant.view', 'brand.view', 'uom.view'];
 
 const SAVED: GoodsReceipt = { ...RECEIPT_DIRECT_DETAIL, id: 'rcpt-new', lines: [RECEIPT_DIRECT_DETAIL.lines[0]!] };
+
+/** A fake of `GET /api/inventory/receipts` (ADR-0021 batch 2): origin and search "on the server"; counts on the first page. */
+function serveReceipts(all: GoodsReceiptSummary[]) {
+  vi.mocked(api.listReceiptPage).mockImplementation(async (query = {}) => {
+    const term = (query.search ?? '').toLowerCase();
+    const rows = all.filter(
+      entry =>
+        (!query.origin || (query.origin === 'po') === (entry.purchase_order_id !== null)) &&
+        (!term || [entry.supplier_name, entry.supplier_bill_no ?? '', entry.po_number ?? ''].some(text => text.toLowerCase().includes(term))),
+    );
+    const latest = all[0];
+    const counts = {
+      total: all.length,
+      this_month: all.filter(entry => entry.receipt_date.slice(0, 7) === todayKarachi().slice(0, 7)).length,
+      against_po: all.filter(entry => entry.purchase_order_id !== null).length,
+      suppliers: new Set(all.map(entry => entry.supplier_id)).size,
+      latest: latest ? { receipt_date: latest.receipt_date, supplier_name: latest.supplier_name } : null,
+    };
+    return { rows, nextCursor: null, counts: query.summary ? counts : null };
+  });
+}
 
 function renderPage(options: { permissions?: string[]; route?: string } = {}) {
   return renderWithAuth(<GoodsReceivingPage />, {
@@ -86,7 +107,7 @@ const directBody = () => ({
 describe('Goods Receiving (Phase 2E, ADR-0009 / ADR-0010)', () => {
   beforeEach(() => {
     stubMatchMedia({ wide: true, hover: true });
-    vi.mocked(api.listReceipts).mockResolvedValue(RECEIPTS);
+    serveReceipts(RECEIPTS);
     vi.mocked(api.getReceipt).mockResolvedValue(RECEIPT_DIRECT_DETAIL);
     vi.mocked(api.listSuppliers).mockResolvedValue(SUPPLIERS);
     vi.mocked(api.listPurchaseOrders).mockResolvedValue(PURCHASE_ORDERS);
@@ -115,7 +136,7 @@ describe('Goods Receiving (Phase 2E, ADR-0009 / ADR-0010)', () => {
   it('shows the no-access state without receipt.view and requests nothing', () => {
     renderPage({ permissions: ['item.view', 'stock.view', 'location.view'] });
     expect(screen.getByText("You don't have access to Goods Receiving")).toBeInTheDocument();
-    expect(api.listReceipts).not.toHaveBeenCalled();
+    expect(api.listReceiptPage).not.toHaveBeenCalled();
   });
 
   it('lists receipts with tiles; a view-only user has no Receive goods button and no pack lookups', async () => {
@@ -137,7 +158,8 @@ describe('Goods Receiving (Phase 2E, ADR-0009 / ADR-0010)', () => {
     expect(screen.getByText('2 receipts')).toBeInTheDocument();
 
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Receipt type' }), 'po');
-    expect(screen.getByText('1 of 2 receipts')).toBeInTheDocument();
+    expect(await screen.findByText('1 receipt')).toBeInTheDocument();
+    expect(api.listReceiptPage).toHaveBeenLastCalledWith({ origin: 'po', limit: 50, summary: true });
     expect(screen.queryByTestId(`receipt-row-${RECEIPT_DIRECT.id}`)).not.toBeInTheDocument();
   });
 
@@ -157,6 +179,29 @@ describe('Goods Receiving (Phase 2E, ADR-0009 / ADR-0010)', () => {
     expect(api.getReceipt).toHaveBeenCalledWith(RECEIPT_DIRECT.id);
     // No edit or delete anywhere: receipts are create-only.
     expect(within(dialog).queryByRole('button', { name: /edit|delete/i })).not.toBeInTheDocument();
+  });
+
+  it('ADR-0021: a receipt answered with names shows them without reading items or packs one by one', async () => {
+    vi.mocked(api.getReceipt).mockResolvedValue({
+      ...RECEIPT_DIRECT_DETAIL,
+      supplier_name: RECEIPT_DIRECT.supplier_name,
+      lines: RECEIPT_DIRECT_DETAIL.lines.map((line, index) => ({
+        ...line,
+        item_code: `IT-${index}`,
+        item_name: index === 0 ? 'Ghee (answer)' : 'Rice (answer)',
+        base_uom: 'KG',
+        brand_name: index === 0 ? 'Dalda' : 'Guard',
+        pack_uom_name: index === 0 ? 'Tin' : 'Bag',
+      })),
+    });
+    renderPage({ permissions: RECEIVER });
+    await screen.findByRole('table', { name: 'Goods receipts' });
+    await userEvent.click(screen.getByRole('button', { name: 'View receipt from Al-Rehman Traders, 08 Dec 2026' }));
+    const lines = await within(screen.getByRole('dialog')).findByRole('table', { name: 'Receipt lines' });
+    expect(within(lines).getByText('Ghee (answer)')).toBeInTheDocument();
+    expect(within(lines).getByText('Dalda · Tin of 16 kg')).toBeInTheDocument();
+    expect(itemsApi.getItem).not.toHaveBeenCalled();
+    expect(api.listPackVariants).not.toHaveBeenCalled();
   });
 
   it('saves a direct receipt with an Idempotency-Key and the exact contract body', async () => {
@@ -179,7 +224,11 @@ describe('Goods Receiving (Phase 2E, ADR-0009 / ADR-0010)', () => {
     expect(key).toMatch(IDEMPOTENCY_KEY_PATTERN);
     expect(await screen.findByText('Goods received')).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Receive goods' })).not.toBeInTheDocument();
-    expect(api.listReceipts).toHaveBeenCalledTimes(2);
+    // E (ADR-0021): the saved receipt is the first row and counted; the list is not read again.
+    expect(api.listReceiptPage).toHaveBeenCalledTimes(1);
+    const rows = within(screen.getByRole('table', { name: 'Goods receipts' })).getAllByTestId(/^receipt-row-/);
+    expect(rows[0]).toHaveAttribute('data-testid', 'receipt-row-rcpt-new');
+    expect(screen.getByLabelText('Receiving summary')).toHaveTextContent('Receipts3');
   });
 
   it('re-sends the same key and body when the user retries after a lost answer; a new form gets a new key', async () => {

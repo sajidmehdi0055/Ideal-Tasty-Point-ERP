@@ -1,6 +1,6 @@
 import type { AuthContext } from '../../auth/context.js';
 import type { Page } from '../domain/paging.js';
-import type { GoodsReceiptInput, GoodsReceiptListQuery, GoodsReceiptSummary, GoodsReceiptView } from '../domain/goods-receipt.js';
+import type { GoodsReceiptCounts, GoodsReceiptInput, GoodsReceiptListQuery, GoodsReceiptSummary, GoodsReceiptView } from '../domain/goods-receipt.js';
 
 export interface GoodsReceiptRepository {
   /**
@@ -22,7 +22,9 @@ export interface GoodsReceiptRepository {
    * Branch-scoped (via location), newest receipt date first; optional filters.
    * One page when `query.limit` or `query.cursor` is set, otherwise every match.
    */
-  list(query: GoodsReceiptListQuery, auth: AuthContext): Promise<Page<GoodsReceiptSummary>>;
+  list(query: Omit<GoodsReceiptListQuery, 'summary'>, auth: AuthContext): Promise<Page<GoodsReceiptSummary>>;
+  /** Tile numbers (`?summary=true`). Optional so light test doubles may leave it out. */
+  counts?(auth: AuthContext): Promise<GoodsReceiptCounts>;
   /** Null when missing or in another branch. */
   get(id: string, auth: AuthContext): Promise<GoodsReceiptView | null>;
 }

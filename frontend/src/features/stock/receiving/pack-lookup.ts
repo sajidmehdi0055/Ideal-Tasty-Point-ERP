@@ -20,7 +20,9 @@ export type PackLookupState =
  * `uom.view` (ADR-0015), so one permission decides all three reads.
  */
 export function usePackLookup(allowed: boolean) {
-  const [state, setState] = useState<PackLookupState>(allowed ? { status: 'loading' } : { status: 'not-allowed' });
+  const [loaded, setState] = useState<PackLookupState>({ status: 'loading' });
+  // `allowed` may turn true later (read only when the receive form first opens, ADR-0021 batch 2).
+  const state = useMemo<PackLookupState>(() => (allowed ? loaded : { status: 'not-allowed' }), [allowed, loaded]);
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {

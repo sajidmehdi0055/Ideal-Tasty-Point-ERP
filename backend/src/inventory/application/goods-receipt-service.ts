@@ -22,9 +22,12 @@ export class GoodsReceiptService {
 
   async list(query: unknown, context: unknown) {
     const auth = requirePermission(context, 'receipt.view');
-    const parsed = goodsReceiptListQuerySchema.parse(query ?? {});
+    const { summary: wantSummary, ...parsed } = goodsReceiptListQuerySchema.parse(query ?? {});
     // A cursor without a limit pages with the default size.
-    return this.repository.list(parsed.cursor && parsed.limit === undefined ? { ...parsed, limit: PAGE_DEFAULT_LIMIT } : parsed, auth);
+    const page = await this.repository.list(parsed.cursor && parsed.limit === undefined ? { ...parsed, limit: PAGE_DEFAULT_LIMIT } : parsed, auth);
+    if (!wantSummary) return { page, summary: null };
+    if (!this.repository.counts) throw new Error('Receipt counts are not available in this repository');
+    return { page, summary: await this.repository.counts(auth) };
   }
 
   async get(id: unknown, context: unknown) {

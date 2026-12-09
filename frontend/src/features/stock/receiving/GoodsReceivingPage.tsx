@@ -4,6 +4,7 @@ import {
   Button,
   EmptyState,
   ErrorState,
+  LoadMore,
   LoadingState,
   NoAccessState,
   PageIntro,
@@ -23,6 +24,7 @@ import {
 import { PackageCheckIcon } from '../../../design-system/icons';
 import { useCan } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
+import { upsertRow, useDebouncedValue, usePagedList } from '../../../lib/paging';
 import { useMediaQuery } from '../../../lib/use-media-query';
 import { listLocations } from '../api';
 import { ToolbarSelect } from '../components/ToolbarSelect';
@@ -30,18 +32,17 @@ import { describeStockError } from '../format';
 import { useItemLookup } from '../item-lookup';
 import { locationPath } from '../locations-tree';
 import type { StockLocation } from '../types';
-import { listReceipts } from './api';
+import { listReceiptPage } from './api';
 import { formatPlainDate, todayKarachi } from './helpers';
 import { usePackLookup } from './pack-lookup';
 import { ReceiptDetailDialog } from './ReceiptDetailDialog';
 import { RECEIPT_COLUMNS, ReceiptCards, ReceiptsTable } from './ReceiptsList';
 import { ReceiveGoodsDialog, type ReceiptSaved } from './ReceiveGoodsDialog';
-import type { GoodsReceiptSummary } from './types';
+import type { GoodsReceipt, GoodsReceiptCounts, GoodsReceiptListQuery, GoodsReceiptSummary } from './types';
 
-type LoadState =
-  | { status: 'loading' }
-  | { status: 'error'; message: string }
-  | { status: 'live'; receipts: GoodsReceiptSummary[]; locations: StockLocation[] };
+/** ADR-0021 (batch 2): one server page at a time; the type filter and the search run on the server. */
+export const RECEIPTS_PAGE_SIZE = 50;
+export const RECEIPTS_SEARCH_DEBOUNCE_MS = 250;
 
 type SourceFilter = 'all' | 'po' | 'direct';
 
@@ -59,38 +60,46 @@ function plural(count: number, one: string, many: string) {
   return `${count} ${count === 1 ? one : many}`;
 }
 
-/** Tiles from the loaded receipt list only (no other numbers exist for receipts). */
-function receiptTiles(receipts: GoodsReceiptSummary[], today: string): SummaryTile[] {
-  const month = today.slice(0, 7);
-  const thisMonth = receipts.filter(receipt => receipt.receipt_date.startsWith(month)).length;
-  const againstPo = receipts.filter(receipt => receipt.purchase_order_id !== null).length;
-  const suppliers = new Set(receipts.map(receipt => receipt.supplier_id)).size;
-  const latest = receipts.reduce<GoodsReceiptSummary | null>(
-    (best, receipt) =>
-      !best ||
-      receipt.receipt_date > best.receipt_date ||
-      (receipt.receipt_date === best.receipt_date && receipt.created_at > best.created_at)
-        ? receipt
-        : best,
-    null,
-  );
+/** Tiles from `X-Receipt-Summary` (the whole branch, whatever the filters); "—" until it arrives. */
+function receiptTiles(counts: GoodsReceiptCounts | null): SummaryTile[] {
+  if (!counts) {
+    return [
+      { id: 'receipts', label: 'Receipts', value: '—', note: 'dated this month' },
+      { id: 'po', label: 'Against a purchase order', value: '—', note: 'direct receipts' },
+      { id: 'suppliers', label: 'Suppliers', value: '—', note: 'delivered in these receipts', tone: 'neutral' },
+      { id: 'latest', label: 'Latest receipt', value: '—', note: 'none yet', tone: 'info' },
+    ];
+  }
   return [
-    { id: 'receipts', label: 'Receipts', value: receipts.length, note: `${thisMonth} dated this month` },
+    { id: 'receipts', label: 'Receipts', value: counts.total, note: `${counts.this_month} dated this month` },
     {
       id: 'po',
       label: 'Against a purchase order',
-      value: againstPo,
-      note: `${plural(receipts.length - againstPo, 'direct receipt', 'direct receipts')}`,
+      value: counts.against_po,
+      note: `${plural(counts.total - counts.against_po, 'direct receipt', 'direct receipts')}`,
     },
-    { id: 'suppliers', label: 'Suppliers', value: suppliers, note: 'delivered in these receipts', tone: 'neutral' },
+    { id: 'suppliers', label: 'Suppliers', value: counts.suppliers, note: 'delivered in these receipts', tone: 'neutral' },
     {
       id: 'latest',
       label: 'Latest receipt',
-      value: latest ? formatPlainDate(latest.receipt_date) : '—',
-      note: latest ? latest.supplier_name : 'none yet',
+      value: counts.latest ? formatPlainDate(counts.latest.receipt_date) : '—',
+      note: counts.latest ? counts.latest.supplier_name : 'none yet',
       tone: 'info',
     },
   ];
+}
+
+/** Counts after a receipt was saved on this screen (no second read of the tiles). */
+function countSaved(counts: GoodsReceiptCounts | null, receipt: GoodsReceipt, supplierName: string, today: string, newSupplier: boolean) {
+  if (!counts) return counts;
+  const newer = !counts.latest || receipt.receipt_date >= counts.latest.receipt_date;
+  return {
+    total: counts.total + 1,
+    this_month: counts.this_month + (receipt.receipt_date.slice(0, 7) === today.slice(0, 7) ? 1 : 0),
+    against_po: counts.against_po + (receipt.purchase_order_id ? 1 : 0),
+    suppliers: counts.suppliers + (newSupplier ? 1 : 0),
+    latest: newer ? { receipt_date: receipt.receipt_date, supplier_name: supplierName } : counts.latest,
+  };
 }
 
 /**
@@ -128,9 +137,11 @@ function GoodsReceivingContent({ canCreate, canViewPurchaseOrders, canViewPacks 
   const settings = useTableSettings('goods-receipts', RECEIPT_COLUMNS);
   const searchRef = useRef<HTMLInputElement>(null);
   const items = useItemLookup();
-  const packs = usePackLookup(canViewPacks);
-  const [state, setState] = useState<LoadState>({ status: 'loading' });
-  const [reloadToken, setReloadToken] = useState(0);
+  const [locations, setLocations] = useState<StockLocation[]>([]);
+  const [counts, setCounts] = useState<GoodsReceiptCounts | null>(null);
+  // Pack variants, brands and units are read when the receive form first opens (not for the list).
+  const [packsWanted, setPacksWanted] = useState(false);
+  const packs = usePackLookup(canViewPacks && packsWanted);
   const [search, setSearch] = useState('');
   const [source, setSource] = useState<SourceFilter>('all');
   const [today] = useState(() => todayKarachi());
@@ -138,45 +149,50 @@ function GoodsReceivingContent({ canCreate, canViewPurchaseOrders, canViewPacks 
   // `/receiving?po=<id>` opens the form on that order; the dialog state is derived from the URL so a link always works.
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const activeDialog: DialogState | null = poParam && canCreate ? { kind: 'receive', poId: poParam } : dialog;
+  if (activeDialog?.kind === 'receive' && !packsWanted) setPacksWanted(true);
 
   useSlashFocus(searchRef, { onClear: () => setSearch('') });
 
   useEffect(() => {
     let ignore = false;
-    async function load() {
-      setState(current => (current.status === 'live' ? current : { status: 'loading' }));
-      try {
-        const [receipts, locations] = await Promise.all([listReceipts(), listLocations()]);
-        if (!ignore) setState({ status: 'live', receipts, locations });
-      } catch (error) {
-        if (!ignore) setState({ status: 'error', message: describeStockError(error) });
-      }
-    }
-    void load();
+    listLocations()
+      .then(list => {
+        if (!ignore) setLocations(list);
+      })
+      .catch(() => undefined);
     return () => {
       ignore = true;
     };
-  }, [reloadToken]);
+  }, []);
 
-  const reload = () => setReloadToken(token => token + 1);
-  const locations = useMemo(() => (state.status === 'live' ? state.locations : []), [state]);
+  const appliedSearch = useDebouncedValue(search.trim(), RECEIPTS_SEARCH_DEBOUNCE_MS);
+  const listQuery: GoodsReceiptListQuery = {
+    ...(source !== 'all' ? { origin: source } : {}),
+    ...(appliedSearch ? { search: appliedSearch } : {}),
+  };
+  const list = usePagedList<GoodsReceiptSummary>(
+    JSON.stringify(listQuery),
+    async cursor => {
+      const page = await listReceiptPage(
+        cursor ? { ...listQuery, limit: RECEIPTS_PAGE_SIZE, cursor } : { ...listQuery, limit: RECEIPTS_PAGE_SIZE, summary: true },
+      );
+      if (page.counts) setCounts(page.counts);
+      return page;
+    },
+    describeStockError,
+  );
+  const state = list.state;
+  const reload = list.retry;
+  const filtered = source !== 'all' || appliedSearch !== '';
+
   const locationById = useMemo(() => new Map(locations.map(location => [location.id, location])), [locations]);
   const locationLabel = (receipt: GoodsReceiptSummary) => {
     const location = locationById.get(receipt.location_id);
     return location ? locationPath(location, locationById) : receipt.location_name;
   };
 
-  const receipts = useMemo(() => (state.status === 'live' ? state.receipts : []), [state]);
-  const rows = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return receipts.filter(receipt => {
-      if (source === 'po' && receipt.purchase_order_id === null) return false;
-      if (source === 'direct' && receipt.purchase_order_id !== null) return false;
-      if (!query) return true;
-      return [receipt.supplier_name, receipt.location_name, receipt.supplier_bill_no ?? '', receipt.po_number ?? '']
-        .some(text => text.toLowerCase().includes(query));
-    });
-  }, [receipts, search, source]);
+  const receipts = useMemo(() => (state.status === 'live' ? state.rows : []), [state]);
+  const rows = receipts;
 
   function closeDialog() {
     setDialog(null);
@@ -189,7 +205,25 @@ function GoodsReceivingContent({ canCreate, canViewPurchaseOrders, canViewPacks 
 
   function handleSaved({ receipt, supplierName, locationLabel: where, poNumber }: ReceiptSaved) {
     closeDialog();
-    reload();
+    // E (ADR-0021 D-01.1): the saved receipt becomes the first row and the tiles count it; nothing is read again.
+    const row: GoodsReceiptSummary = {
+      id: receipt.id,
+      supplier_id: receipt.supplier_id,
+      supplier_name: receipt.supplier_name ?? supplierName,
+      location_id: receipt.location_id,
+      location_name: receipt.location_name ?? where,
+      receipt_date: receipt.receipt_date,
+      supplier_bill_no: receipt.supplier_bill_no,
+      purchase_order_id: receipt.purchase_order_id,
+      po_number: receipt.po_number ?? poNumber,
+      line_count: receipt.lines.length,
+      created_at: receipt.created_at,
+    };
+    const fits = !appliedSearch && (source === 'all' || (source === 'po') === (receipt.purchase_order_id !== null));
+    const newSupplier = !receipts.some(entry => entry.supplier_id === receipt.supplier_id);
+    if (fits) list.patch(current => upsertRow(current, row));
+    // A new supplier is counted only when no shown receipt has it; with more pages the server's count is kept.
+    setCounts(current => countSaved(current, receipt, row.supplier_name, today, newSupplier && !(state.status === 'live' && state.nextCursor)));
     toast.success({
       title: 'Goods received',
       detail: `${supplierName} · ${plural(receipt.lines.length, 'line', 'lines')} · ${where}${poNumber ? ` · ${poNumber}` : ''}`,
@@ -197,20 +231,17 @@ function GoodsReceivingContent({ canCreate, canViewPurchaseOrders, canViewPacks 
   }
 
   const openReceive = () => setDialog({ kind: 'receive' });
-  const isEmpty = state.status === 'live' && receipts.length === 0;
+  const isEmpty = state.status === 'live' && !filtered && receipts.length === 0;
+  const more = state.status === 'live' && state.nextCursor ? state.more : null;
 
   const resultCount =
-    state.status === 'live'
-      ? rows.length === receipts.length
-        ? plural(receipts.length, 'receipt', 'receipts')
-        : `${rows.length} of ${plural(receipts.length, 'receipt', 'receipts')}`
-      : null;
+    state.status === 'live' ? `${rows.length}${more ? '+' : ''} ${rows.length === 1 && !more ? 'receipt' : 'receipts'}` : null;
 
   const searchField = (
     <SearchField
       ref={searchRef}
       label="Search receipts"
-      placeholder={isWide ? 'Search supplier, bill no., order or location' : 'Search receipts'}
+      placeholder={isWide ? 'Search supplier, bill no. or order' : 'Search receipts'}
       value={search}
       onChange={event => setSearch(event.target.value)}
       onClear={() => setSearch('')}
@@ -293,17 +324,19 @@ function GoodsReceivingContent({ canCreate, canViewPurchaseOrders, canViewPacks 
       />
       {noCreateNote}
 
-      {state.status === 'live' ? <SummaryTiles tiles={receiptTiles(receipts, today)} ariaLabel="Receiving summary" /> : null}
+      {state.status === 'live' ? <SummaryTiles tiles={receiptTiles(counts)} ariaLabel="Receiving summary" /> : null}
 
       {isWide ? (
         <section aria-label="Goods receipts" className="rounded-card border border-line bg-canvas shadow-card">
           {toolbar}
           {body}
+          {more && rows.length > 0 ? <LoadMore noun="receipts" state={more} onLoadMore={list.loadMore} /> : null}
         </section>
       ) : (
         <section aria-label="Goods receipts" className="flex flex-col gap-3">
           {toolbar}
           {state.status === 'error' || isEmpty ? <div className="rounded-card border border-line bg-canvas">{body}</div> : body}
+          {more && rows.length > 0 ? <LoadMore noun="receipts" state={more} onLoadMore={list.loadMore} /> : null}
         </section>
       )}
 
@@ -325,6 +358,7 @@ function GoodsReceivingContent({ canCreate, canViewPurchaseOrders, canViewPacks 
           locationLabel={locationLabel(activeDialog.receipt)}
           items={items}
           packs={packs}
+          onUnlabelled={() => setPacksWanted(true)}
           onClose={closeDialog}
         />
       ) : null}

@@ -40,6 +40,12 @@ export interface GoodsReceiptLine {
   purchase_record_id: string;
   stock_movement_id: string;
   purchase_order_line_id: string | null;
+  /** ADR-0021 (batch 2) display fields; absent from older servers. */
+  item_code?: string;
+  item_name?: string;
+  base_uom?: string;
+  brand_name?: string;
+  pack_uom_name?: string;
 }
 
 export interface GoodsReceipt {
@@ -49,6 +55,10 @@ export interface GoodsReceipt {
   receipt_date: string;
   supplier_bill_no: string | null;
   purchase_order_id: string | null;
+  /** ADR-0021 (batch 2) display fields; absent from older servers. */
+  supplier_name?: string;
+  location_name?: string;
+  po_number?: string | null;
   created_at: string;
   lines: GoodsReceiptLine[];
 }
@@ -146,4 +156,22 @@ export interface PackVariant {
   pack_uom_id: string;
   conversion_factor: string;
   active: boolean;
+}
+
+/** `X-Receipt-Summary` (first page with `summary=true`): the branch's receipts for the tiles. */
+export interface GoodsReceiptCounts {
+  total: number;
+  this_month: number;
+  against_po: number;
+  suppliers: number;
+  latest: { receipt_date: string; supplier_name: string } | null;
+}
+
+/** Server filters of `GET /api/inventory/receipts` (ADR-0021 batch 2). */
+export interface GoodsReceiptListQuery {
+  origin?: 'po' | 'direct';
+  search?: string;
+  limit?: number;
+  cursor?: string;
+  summary?: boolean;
 }

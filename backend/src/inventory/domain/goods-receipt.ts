@@ -124,14 +124,32 @@ export const goodsReceiptListQuerySchema = z.object({
   supplier_id: z.uuid().optional(),
   location_id: z.uuid().optional(),
   purchase_order_id: z.uuid().optional(),
+  /** ADR-0021 batch 2: received against a purchase order, or direct. */
+  origin: z.enum(['po', 'direct']).optional(),
   date_from: dateParam.optional(),
   date_to: dateParam.optional(),
   /** Supplier name, bill number or PO number (case-insensitive substring). */
   search: searchParam.optional(),
   limit: limitParam.optional(),
   cursor: cursorParam(z.tuple([dateParam, timestampText, z.uuid()])).optional(),
+  /** `true` adds `X-Receipt-Summary` (tiles) to the answer. */
+  summary: z.enum(['true', 'false']).transform(value => value === 'true').optional(),
 }).strict().refine(
   value => !value.date_from || !value.date_to || value.date_from <= value.date_to,
   { message: 'date_from must not be after date_to', path: ['date_from'] },
 );
 export type GoodsReceiptListQuery = z.infer<typeof goodsReceiptListQuerySchema>;
+
+export const RECEIPT_SUMMARY_HEADER = 'x-receipt-summary';
+/**
+ * `X-Receipt-Summary` (JSON, `?summary=true`): the branch's receipts for the
+ * Goods Receiving tiles, whatever the filters. `this_month` uses the
+ * Asia/Karachi calendar month of today.
+ */
+export interface GoodsReceiptCounts {
+  total: number;
+  this_month: number;
+  against_po: number;
+  suppliers: number;
+  latest: { receipt_date: string; supplier_name: string } | null;
+}

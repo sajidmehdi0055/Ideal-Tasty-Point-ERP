@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { AuthContextProvider } from '../../auth/context.js';
 import { requireAuthenticated } from '../../auth/context.js';
 import type { GoodsReceiptService } from '../application/goods-receipt-service.js';
+import { RECEIPT_SUMMARY_HEADER } from '../domain/goods-receipt.js';
 import { sendPage } from './paging-reply.js';
 
 export function registerGoodsReceiptRoutes(app: FastifyInstance, service: GoodsReceiptService, authProvider: AuthContextProvider) {
@@ -12,10 +13,13 @@ export function registerGoodsReceiptRoutes(app: FastifyInstance, service: GoodsR
 
   // Receipts are create-only: no PATCH/DELETE. A wrong quantity is corrected
   // with a stock ADJUSTMENT carrying a reason (owner decision, ADR-0009 O-04).
-  // ADR-0021 (A5): optional paging (limit / cursor -> X-Next-Cursor) and server filters.
+  // ADR-0021 (A5): optional paging (limit / cursor -> X-Next-Cursor) and server filters;
+  // summary=true adds X-Receipt-Summary (tiles).
   app.get('/api/inventory/receipts', async (request, reply) => {
     const context = requireAuthenticated(await authProvider(request));
-    return sendPage(reply, await service.list(request.query, context));
+    const { page, summary } = await service.list(request.query, context);
+    if (summary) reply.header(RECEIPT_SUMMARY_HEADER, JSON.stringify(summary));
+    return sendPage(reply, page);
   });
 
   app.get<{ Params: { id: string } }>('/api/inventory/receipts/:id', async request => {

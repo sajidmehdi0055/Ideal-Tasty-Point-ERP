@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Badge, Button, ErrorState, LoadingState, Modal } from '../../../design-system/components';
 import { InfoIcon } from '../../../design-system/icons';
 import { formatDateTime, formatQuantity } from '../../../lib/format';
-import type { ItemLookup } from '../item-lookup';
+import { lineName, lineUnit, unlabelledIds, type ItemLookup } from '../item-lookup';
 import { describeStockError } from '../format';
 import { getReceipt } from './api';
 import { formatPlainDate } from './helpers';
@@ -17,14 +17,20 @@ interface ReceiptDetailDialogProps {
   locationLabel: string;
   items: ItemLookup;
   packs: PackLookup;
+  /** An older server sent lines without names: the page then reads the pack lookups for the labels. */
+  onUnlabelled?: () => void;
   onClose: () => void;
 }
 
 /** Read-only receipt with its lines (`GET /api/inventory/receipts/:id`). Receipts are never edited (ADR-0009 O-04). */
-export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onClose }: ReceiptDetailDialogProps) {
+export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUnlabelled, onClose }: ReceiptDetailDialogProps) {
   const [state, setState] = useState<DetailState>({ status: 'loading' });
   const [retry, setRetry] = useState(0);
   const ensureItems = items.ensure;
+  const unlabelledRef = useRef(onUnlabelled);
+  useEffect(() => {
+    unlabelledRef.current = onUnlabelled;
+  });
 
   useEffect(() => {
     let ignore = false;
@@ -32,7 +38,9 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onCl
       .then(receipt => {
         if (ignore) return;
         setState({ status: 'live', receipt });
-        ensureItems(receipt.lines.map(line => line.item_id));
+        const unlabelled = unlabelledIds(receipt.lines);
+        ensureItems(unlabelled);
+        if (unlabelled.length > 0) unlabelledRef.current?.();
       })
       .catch((error: unknown) => {
         if (!ignore) setState({ status: 'error', message: describeStockError(error) });
@@ -102,14 +110,16 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onCl
             </thead>
             <tbody className="divide-y divide-line">
               {receipt.lines.map(line => {
-                const unit = items.unitOf(line.item_id);
+                const unit = lineUnit(line, items);
                 return (
                   <tr key={line.id}>
                     <td className="px-3 py-2 tabular-nums text-ink-muted">{line.line_no}</td>
                     <td className="max-w-0 px-3 py-2">
-                      <span className="block truncate text-[13px] font-semibold text-ink">{items.nameOf(line.item_id)}</span>
+                      <span className="block truncate text-[13px] font-semibold text-ink">{lineName(line, items)}</span>
                       <span className="block truncate text-ink-muted">
-                        {packs.state.status === 'live'
+                        {line.brand_name && line.pack_uom_name
+                          ? `${line.brand_name} · ${line.pack_uom_name} of ${formatQuantity(line.conversion_factor).text}${unit ? ` ${unit}` : ''}`
+                          : packs.state.status === 'live'
                           ? packs.packLabel(line.pack_variant_id, unit)
                           : `1 pack = ${formatQuantity(line.conversion_factor).text}${unit ? ` ${unit}` : ''}`}
                       </span>

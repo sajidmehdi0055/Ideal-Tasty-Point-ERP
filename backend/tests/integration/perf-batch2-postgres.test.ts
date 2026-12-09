@@ -124,6 +124,20 @@ describe('Performance batch 2 (real PostgreSQL)', () => {
       // Without limit / cursor: every receipt, no cursor header.
       expect((await get('/api/inventory/receipts')).headers['x-next-cursor']).toBeUndefined();
       expect((await app.inject({ method: 'GET', url: '/api/inventory/receipts?limit=0' })).statusCode).toBe(400);
+      // origin: all three are direct.
+      expect((await get(`${url}&origin=direct`)).json()).toHaveLength(3);
+      expect((await get(`${url}&origin=po`)).json()).toHaveLength(0);
+      // summary=true: tile numbers for the whole branch, whatever the filters.
+      const withSummary = await get(`${url}&limit=1&summary=true`);
+      expect(withSummary.json()).toHaveLength(1);
+      const counts = JSON.parse(String(withSummary.headers['x-receipt-summary']));
+      const truth = (await admin.query(
+        `SELECT count(*)::int AS total, count(gr.purchase_order_id)::int AS against_po, count(DISTINCT gr.supplier_id)::int AS suppliers
+         FROM goods_receipt gr JOIN stock_location sl ON sl.id = gr.location_id WHERE sl.branch_id = $1`, [BRANCH],
+      )).rows[0];
+      expect(counts).toMatchObject(truth);
+      expect(counts.latest).toEqual(expect.objectContaining({ receipt_date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) }));
+      expect((await get(url)).headers['x-receipt-summary']).toBeUndefined();
     });
   });
 

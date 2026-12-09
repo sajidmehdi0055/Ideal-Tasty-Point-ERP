@@ -1,8 +1,11 @@
 import { apiClient } from '../../../lib/api-client';
 import { getMaster } from '../../../lib/master-data';
+import { getPage, queryString, type PageResult } from '../../../lib/paging';
 import type {
   Brand,
   GoodsReceipt,
+  GoodsReceiptCounts,
+  GoodsReceiptListQuery,
   GoodsReceiptInput,
   GoodsReceiptSummary,
   PackVariant,
@@ -17,6 +20,18 @@ const PURCHASE_ORDERS_PATH = '/api/inventory/purchase-orders';
 /** `GET /api/inventory/receipts` — branch-scoped summaries, newest receipt date first (receipt.view). */
 export function listReceipts(): Promise<GoodsReceiptSummary[]> {
   return apiClient.get<GoodsReceiptSummary[]>(RECEIPTS_PATH);
+}
+
+/**
+ * `GET /api/inventory/receipts` — one page with server filters and search
+ * (ADR-0021 batch 2). `summary: true` adds the tile numbers.
+ */
+export async function listReceiptPage(
+  query: GoodsReceiptListQuery = {},
+): Promise<PageResult<GoodsReceiptSummary> & { counts: GoodsReceiptCounts | null }> {
+  const page = await getPage<GoodsReceiptSummary>(`${RECEIPTS_PATH}${queryString({ ...query })}`);
+  const header = page.headers.get('X-Receipt-Summary');
+  return { rows: page.rows, nextCursor: page.nextCursor, counts: header ? (JSON.parse(header) as GoodsReceiptCounts) : null };
 }
 
 /** `GET /api/inventory/receipts/:id` — the receipt with its lines (receipt.view). */

@@ -4,7 +4,8 @@ import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import type { GoodsReceiptRepository } from '../application/goods-receipt-repository.js';
 import type {
-  GoodsReceipt, GoodsReceiptInput, GoodsReceiptLine, GoodsReceiptLineView, GoodsReceiptListQuery, GoodsReceiptSummary, GoodsReceiptView,
+  GoodsReceipt, GoodsReceiptCounts, GoodsReceiptInput, GoodsReceiptLine, GoodsReceiptLineView, GoodsReceiptListQuery, GoodsReceiptSummary,
+  GoodsReceiptView,
 } from '../domain/goods-receipt.js';
 import { likePattern, toPage, withoutCursorText, type Page } from '../domain/paging.js';
 import type { PurchaseRecord } from '../domain/purchase-record.js';
@@ -277,17 +278,47 @@ export class PgGoodsReceiptRepository implements GoodsReceiptRepository {
          AND ($5::date IS NULL OR gr.receipt_date >= $5::date) AND ($6::date IS NULL OR gr.receipt_date <= $6::date)
          AND ($7::text IS NULL OR sm.name ILIKE $7 OR gr.supplier_bill_no ILIKE $7 OR po.po_number ILIKE $7)
          AND ($8::date IS NULL OR (gr.receipt_date, gr.created_at, gr.id) < ($8::date, $9::timestamptz, $10::uuid))
+         AND ($12::text IS NULL OR ($12 = 'po') = (gr.purchase_order_id IS NOT NULL))
        ORDER BY gr.receipt_date DESC, gr.created_at DESC, gr.id DESC
        LIMIT $11`,
       [
         auth.branchId, query.supplier_id ?? null, query.location_id ?? null, query.purchase_order_id ?? null,
         query.date_from ?? null, query.date_to ?? null, query.search ? likePattern(query.search) : null,
         cursor?.[0] ?? null, cursor?.[1] ?? null, cursor?.[2] ?? null, limit === undefined ? null : limit + 1,
+        query.origin ?? null,
       ],
     );
     const map = (row: (typeof result.rows)[number]): GoodsReceiptSummary => iso(withoutCursorText(row));
     if (limit === undefined) return { rows: result.rows.map(map), next_cursor: null };
     return toPage(result.rows, limit, row => [row.receipt_date, row.created_at_text, row.id], map);
+  }
+
+  async counts(auth: AuthContext): Promise<GoodsReceiptCounts> {
+    const result = await this.pool.query<{
+      total: number; this_month: number; against_po: number; suppliers: number;
+      latest_date: string | null; latest_supplier: string | null;
+    }>(
+      `WITH mine AS (
+         SELECT gr.* FROM goods_receipt gr JOIN stock_location sl ON sl.id = gr.location_id WHERE sl.branch_id = $1
+       )
+       SELECT count(*)::int AS total,
+              count(*) FILTER (WHERE receipt_date >= date_trunc('month', now() AT TIME ZONE 'Asia/Karachi')::date)::int AS this_month,
+              count(purchase_order_id)::int AS against_po,
+              count(DISTINCT supplier_id)::int AS suppliers,
+              (SELECT m.receipt_date::text FROM mine m ORDER BY m.receipt_date DESC, m.created_at DESC, m.id DESC LIMIT 1) AS latest_date,
+              (SELECT sm.name FROM mine m JOIN supplier_master sm ON sm.id = m.supplier_id
+                ORDER BY m.receipt_date DESC, m.created_at DESC, m.id DESC LIMIT 1) AS latest_supplier
+       FROM mine`,
+      [auth.branchId],
+    );
+    const row = result.rows[0]!;
+    return {
+      total: row.total,
+      this_month: row.this_month,
+      against_po: row.against_po,
+      suppliers: row.suppliers,
+      latest: row.latest_date && row.latest_supplier ? { receipt_date: row.latest_date, supplier_name: row.latest_supplier } : null,
+    };
   }
 
   async get(id: string, auth: AuthContext): Promise<GoodsReceiptView | null> {
