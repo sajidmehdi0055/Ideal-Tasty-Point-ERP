@@ -14,7 +14,15 @@ interface BrandFormDialogProps {
 
 const NUL = String.fromCharCode(0);
 
-/** New brand / Edit brand (name, and Active when editing) — same layout as the UOM dialog. */
+/** ADR-0016 D-01: shown under the read-only name when editing. */
+export const BRAND_NAME_LOCKED_HINT =
+  'Brand names cannot be changed after creation (they appear in reports). To correct a spelling, create the right brand and deactivate this one.';
+
+/**
+ * New brand / Edit brand — same layout as the UOM dialog. Editing changes
+ * Active only: a brand's name is fixed once created (ADR-0016 D-01), so the
+ * name is read-only and never sent on edit.
+ */
 export function BrandFormDialog({ mode, brand, onSubmit, onClose }: BrandFormDialogProps) {
   const [name, setName] = useState(brand?.name ?? '');
   const [active, setActive] = useState(brand?.active ?? true);
@@ -22,18 +30,18 @@ export function BrandFormDialog({ mode, brand, onSubmit, onClose }: BrandFormDia
   const [formError, setFormError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
 
-  const dirty = name !== (brand?.name ?? '') || active !== (brand?.active ?? true);
+  const dirty = mode === 'edit' ? active !== (brand?.active ?? true) : name !== '';
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (submitting) return;
     const trimmed = name.trim();
     setFormError(undefined);
-    if (!trimmed) {
+    if (mode === 'create' && !trimmed) {
       setNameError('Required');
       return;
     }
-    if (trimmed.includes(NUL)) {
+    if (mode === 'create' && trimmed.includes(NUL)) {
       setNameError('NUL characters are invalid');
       return;
     }
@@ -42,7 +50,6 @@ export function BrandFormDialog({ mode, brand, onSubmit, onClose }: BrandFormDia
     let values: BrandPatch = { name: trimmed };
     if (mode === 'edit' && brand) {
       values = {};
-      if (trimmed !== brand.name) values.name = trimmed;
       if (active !== brand.active) values.active = active;
       if (Object.keys(values).length === 0) {
         onClose();
@@ -54,7 +61,9 @@ export function BrandFormDialog({ mode, brand, onSubmit, onClose }: BrandFormDia
     try {
       await onSubmit(values);
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'DUPLICATE_BRAND_NAME') {
+      if (error instanceof ApiError && error.code === 'BRAND_NAME_LOCKED') {
+        setFormError(`${BRAND_NAME_LOCKED_HINT} (409 · BRAND_NAME_LOCKED)`);
+      } else if (error instanceof ApiError && error.code === 'DUPLICATE_BRAND_NAME') {
         setNameError('A brand with this name already exists.');
         setFormError('Please fix the highlighted fields.');
       } else if (error instanceof ApiError && error.code === 'BRAND_NOT_FOUND') {
@@ -91,17 +100,21 @@ export function BrandFormDialog({ mode, brand, onSubmit, onClose }: BrandFormDia
     >
       <form id="brand-form" noValidate onSubmit={event => void handleSubmit(event)} className="flex flex-col gap-4">
         {formError ? <DialogFormError>{formError}</DialogFormError> : null}
-        <Input
-          label="Name"
-          required
-          placeholder="e.g. Dalda"
-          hint="Must be unique. Capital/small letters and spaces at the start or end are ignored (Dalda = dalda)."
-          value={name}
-          onChange={event => setName(event.target.value)}
-          error={nameError}
-          autoComplete="off"
-          disabled={submitting}
-        />
+        {mode === 'edit' ? (
+          <Input label="Name" value={brand?.name ?? ''} readOnly disabled hint={BRAND_NAME_LOCKED_HINT} />
+        ) : (
+          <Input
+            label="Name"
+            required
+            placeholder="e.g. Dalda"
+            hint="Must be unique. Capital/small letters and spaces at the start or end are ignored (Dalda = dalda). The name cannot be changed later."
+            value={name}
+            onChange={event => setName(event.target.value)}
+            error={nameError}
+            autoComplete="off"
+            disabled={submitting}
+          />
+        )}
         {mode === 'edit' ? (
           <ActiveSwitch
             checked={active}

@@ -151,7 +151,7 @@ describe('Purchase Orders list (Phase 2D)', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add line' }));
     await userEvent.type(within(dialog).getByRole('textbox', { name: 'Quantity of Basmati Rice (BAG)' }), '10');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Issue order' }));
-    expect(await within(dialog).findByText(/This pack variant is inactive — remove the line/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/This pack variant is inactive and cannot be used for new records\. Remove the line or choose another pack\./)).toBeInTheDocument();
   });
 });
 

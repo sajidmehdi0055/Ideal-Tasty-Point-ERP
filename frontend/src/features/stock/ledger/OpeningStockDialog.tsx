@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Button, Input, Modal, Select } from '../../../design-system/components';
 import { CircleAlertIcon, InfoIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
+import { INACTIVE_MASTER_MESSAGES } from '../../../lib/inactive-masters';
 import { unitLabel } from '../../../lib/format';
 import type { Item } from '../../items/types';
 import { createOpening } from '../api';
@@ -99,10 +100,10 @@ export function OpeningStockDialog({ locations, onSaved, onClose }: OpeningStock
           });
           return;
         case 'ITEM_INACTIVE':
-          setErrors({ item: `${item.item_name} is inactive — stock cannot be recorded for it. ${codeSuffix(error)}` });
+          setErrors({ item: `${INACTIVE_MASTER_MESSAGES.ITEM_INACTIVE} ${codeSuffix(error)}` });
           return;
         case 'LOCATION_INACTIVE':
-          setErrors({ location: `${locationLabel} is inactive — stock cannot be recorded there. ${codeSuffix(error)}` });
+          setErrors({ location: `${INACTIVE_MASTER_MESSAGES.LOCATION_INACTIVE} ${codeSuffix(error)}` });
           return;
       }
       if (error.code === 'VALIDATION_ERROR' && error.issues?.length) {

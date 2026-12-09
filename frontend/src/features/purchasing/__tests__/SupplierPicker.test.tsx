@@ -14,7 +14,7 @@ describe('SupplierPicker', () => {
     vi.clearAllMocks();
   });
 
-  it('offers active suppliers only in server order, keeping an inactive current choice visible', async () => {
+  it('offers active suppliers only in server order; an inactive current value is shown but cannot be chosen (ADR-0016 D-02)', async () => {
     vi.mocked(api.listSuppliers).mockResolvedValue(SUPPLIERS);
     const onChange = vi.fn();
     const { rerender } = render(<SupplierPicker value="" onChange={onChange} activeOnly />);
@@ -26,7 +26,9 @@ describe('SupplierPicker', () => {
     expect(onChange).toHaveBeenCalledWith(AL_REHMAN.id, AL_REHMAN);
 
     rerender(<SupplierPicker value={OLD_SUPPLIER.id} onChange={onChange} activeOnly />);
-    expect(within(select).getByRole('option', { name: 'Old Mandi Supplier · Cash (inactive)' })).toBeInTheDocument();
+    const current = within(select).getByRole('option', { name: 'Old Mandi Supplier — inactive, choose an active supplier to change it' });
+    expect(current).toBeDisabled();
+    expect(within(select).queryByRole('option', { name: /\(inactive\)/ })).not.toBeInTheDocument();
   });
 
   it('reports a load failure with Retry', async () => {

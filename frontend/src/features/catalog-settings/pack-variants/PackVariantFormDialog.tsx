@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Button, Input, Modal, Select, type SelectOption } from '../../../design-system/components';
 import { ApiError } from '../../../lib/api-client';
+import { INACTIVE_MASTER_MESSAGES } from '../../../lib/inactive-masters';
 import { formatQuantity, unitLabel } from '../../../lib/format';
 import type { Item } from '../../items/types';
 import { ItemPicker, itemLabel } from '../../stock/ledger/ItemPicker';
@@ -27,8 +28,9 @@ export function conversionFactorError(raw: string): string | undefined {
   return undefined;
 }
 
-function options<T extends { id: string; name: string; active: boolean }>(rows: readonly T[]): SelectOption[] {
-  return [...rows].sort(byName).map(row => ({ value: row.id, label: row.active ? row.name : `${row.name} (inactive)` }));
+/** ADR-0016 D-02: a new pack variant may use active brands and units only. */
+function activeOptions<T extends { id: string; name: string; active: boolean }>(rows: readonly T[]): SelectOption[] {
+  return [...rows].filter(row => row.active).sort(byName).map(row => ({ value: row.id, label: row.name }));
 }
 
 interface PackVariantFormDialogProps {
@@ -141,15 +143,16 @@ export function PackVariantFormDialog({
 
         {mode === 'create' ? (
           <>
-            <ItemPicker value={item} onChange={setItem} error={errors.item} disabled={submitting} includeInactive />
+            <ItemPicker value={item} onChange={setItem} error={errors.item} disabled={submitting} />
             <div className="grid gap-4 md:grid-cols-2">
               <Select
                 label="Brand"
                 required
                 placeholder="Select brand"
-                options={options(brands)}
+                options={activeOptions(brands)}
                 value={brandId}
                 onChange={event => setBrandId(event.target.value)}
+                hint="Active brands only."
                 error={errors.brand_id}
                 disabled={submitting}
               />
@@ -157,11 +160,11 @@ export function PackVariantFormDialog({
                 label="Pack unit"
                 required
                 placeholder="Select pack unit"
-                options={options(uoms)}
+                options={activeOptions(uoms)}
                 value={packUomId}
                 onChange={event => setPackUomId(event.target.value)}
                 error={errors.pack_uom_id}
-                hint="The unit you buy in, e.g. BAG, TIN or CARTON."
+                hint="The unit you buy in, e.g. BAG, TIN or CARTON. Active units only."
                 disabled={submitting}
               />
             </div>
@@ -219,6 +222,12 @@ export function PackVariantFormDialog({
 function mapError(error: unknown): { fields: FieldErrors; form?: string } {
   if (error instanceof ApiError) {
     switch (error.code) {
+      case 'ITEM_INACTIVE':
+        return { fields: { item: `${INACTIVE_MASTER_MESSAGES.ITEM_INACTIVE} (409 · ITEM_INACTIVE)` } };
+      case 'BRAND_INACTIVE':
+        return { fields: { brand_id: `${INACTIVE_MASTER_MESSAGES.BRAND_INACTIVE} (409 · BRAND_INACTIVE)` } };
+      case 'UOM_INACTIVE':
+        return { fields: { pack_uom_id: `${INACTIVE_MASTER_MESSAGES.UOM_INACTIVE} (409 · UOM_INACTIVE)` } };
       case 'DUPLICATE_PACK_VARIANT':
         return {
           fields: {},

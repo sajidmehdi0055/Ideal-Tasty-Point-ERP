@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Button, Input, Modal, Select } from '../../../design-system/components';
 import { CircleAlertIcon, InfoIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
+import { inactiveMasterMessage } from '../../../lib/inactive-masters';
 import type { Item } from '../../items/types';
 import { ItemPicker } from '../../stock/ledger/ItemPicker';
 import { codeSuffix, describeStockError } from '../../stock/format';
@@ -76,8 +77,8 @@ export function RecordPurchaseDialog({
   const [submitting, setSubmitting] = useState(false);
 
   const catalogData = catalog.status === 'live' ? catalog.data : null;
-  // The endpoint accepts inactive pack variants (historical entries); inactive ones are marked.
-  const packOptions = catalogData && item ? packOptionsFor(catalogData, item.id, item.base_uom, false) : [];
+  // ADR-0016 D-02: a new purchase record may use active pack variants only.
+  const packOptions = catalogData && item ? packOptionsFor(catalogData, item.id, item.base_uom, true) : [];
   const chosenPack = packOptions.find(option => option.pack.id === packId);
   const packUnit = chosenPack ? (catalogData?.uomsById.get(chosenPack.pack.pack_uom_id)?.name ?? 'pack') : null;
   const supplierList = suppliers.status === 'live' ? suppliers.data : [];
@@ -134,6 +135,14 @@ export function RecordPurchaseDialog({
           setErrors(mapped);
           return;
         }
+      }
+      const inactive = inactiveMasterMessage(error);
+      if (inactive) {
+        const text = `${inactive} ${codeSuffix(error)}`;
+        if (error.code === 'SUPPLIER_INACTIVE') setErrors({ supplier: text });
+        else if (error.code === 'ITEM_INACTIVE') setErrors({ item: text });
+        else setErrors({ pack: text });
+        return;
       }
       if (error.code === 'INVALID_REFERENCE') {
         setFormError(
@@ -202,7 +211,7 @@ export function RecordPurchaseDialog({
           <SupplierSelect
             value={supplierId}
             onChange={id => setSupplierId(id)}
-            activeOnly={false}
+            activeOnly
             state={suppliers}
             onRetry={onRetrySuppliers}
             error={errors.supplier}
@@ -241,7 +250,7 @@ export function RecordPurchaseDialog({
             placeholder={packPlaceholder}
             options={packOptions.map(option => ({
               value: option.pack.id,
-              label: option.pack.active ? option.label : `${option.label} (inactive)`,
+              label: option.label,
             }))}
             value={packId}
             onChange={event => setPackId(event.target.value)}

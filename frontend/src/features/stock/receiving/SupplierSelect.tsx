@@ -15,15 +15,18 @@ interface SupplierSelectProps {
 
 /**
  * Supplier choice for a receipt, over `GET /api/inventory/suppliers`. Only
- * active suppliers are offered (an inactive one is refused with 409
- * SUPPLIER_INACTIVE); a PO's supplier is shown even when inactive so the
- * server's answer can be explained.
+ * active suppliers are offered (ADR-0009 A-02, ADR-0016 D-02; the server
+ * answers 409 SUPPLIER_INACTIVE). In PO mode the field is locked to the PO's
+ * supplier; if that supplier has become inactive its name is still shown
+ * there (it cannot be chosen anywhere) so the refusal can be explained.
  */
 export function SupplierSelect({ suppliers, state, value, onChange, locked = false, hint, error, disabled = false }: SupplierSelectProps) {
   const options = suppliers
-    .filter(supplier => supplier.active || supplier.id === value)
+    .filter(supplier => supplier.active)
     .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }))
-    .map(supplier => ({ value: supplier.id, label: supplier.active ? supplier.name : `${supplier.name} (inactive)` }));
+    .map(supplier => ({ value: supplier.id, label: supplier.name }));
+  const lockedInactive = locked ? suppliers.find(supplier => supplier.id === value && !supplier.active) : undefined;
+  if (lockedInactive) options.unshift({ value: lockedInactive.id, label: `${lockedInactive.name} — inactive` });
 
   let placeholder = 'Choose a supplier';
   if (state === 'loading') placeholder = 'Loading suppliers…';

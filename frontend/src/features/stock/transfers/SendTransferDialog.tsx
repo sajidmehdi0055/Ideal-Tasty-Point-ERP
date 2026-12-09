@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Button, Input, Modal, Select } from '../../../design-system/components';
 import { ArrowRightIcon, CircleAlertIcon, InfoIcon, PlusIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
+import { INACTIVE_MASTER_MESSAGES } from '../../../lib/inactive-masters';
 import { formatQuantity, unitLabel } from '../../../lib/format';
 import type { Item } from '../../items/types';
 import { listBalances } from '../api';
@@ -156,12 +157,12 @@ export function SendTransferDialog({ locations, canViewStock, onSent, onClose }:
         return;
       }
       case 'ITEM_INACTIVE':
-        if (line) setErrors({ line: { [line.key]: { item: `This item is inactive — it cannot be transferred. ${suffix}` } } });
+        if (line) setErrors({ line: { [line.key]: { item: `${INACTIVE_MASTER_MESSAGES.ITEM_INACTIVE} ${suffix}` } } });
         else setFormError(`${error.message} ${suffix}`);
         return;
       case 'LOCATION_INACTIVE':
-        if (/sent from/.test(error.message)) setErrors({ from: `${fromLabel} is inactive — stock cannot be sent from it. ${suffix}` });
-        else setErrors({ to: `${toLabel} is inactive — stock cannot be sent to it. ${suffix}` });
+        if (/sent from/.test(error.message)) setErrors({ from: `${INACTIVE_MASTER_MESSAGES.LOCATION_INACTIVE} ${suffix}` });
+        else setErrors({ to: `${INACTIVE_MASTER_MESSAGES.LOCATION_INACTIVE} ${suffix}` });
         return;
     }
     if (error.code === 'VALIDATION_ERROR' && error.issues?.length) {

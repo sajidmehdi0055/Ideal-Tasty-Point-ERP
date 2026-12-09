@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Badge, Button, Input, Modal } from '../../../design-system/components';
+import { Button, Input, Modal } from '../../../design-system/components';
 import { CircleAlertIcon, InfoIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
 import { formatQuantity } from '../../../lib/format';
@@ -7,7 +7,7 @@ import type { ItemLookup } from '../item-lookup';
 import { codeSuffix, describeStockError } from '../format';
 import { formatQuantityValue, parseQuantity, QUANTITY_INPUT_PATTERN } from '../quantity';
 import { receiveTransfer } from './api';
-import { MAX_TRANSFER_REASON_CHARS, type StockTransfer, type StockTransferReceiveInput } from './types';
+import { MAX_TRANSFER_REASON_CHARS, type StockTransfer, type StockTransferLine, type StockTransferReceiveInput } from './types';
 
 interface LineInput {
   received: string;
@@ -32,24 +32,34 @@ interface ReceiveTransferDialogProps {
 
 const FORM_ID = 'receive-transfer-form';
 
-/** Shortage in millionths when `received` is a valid quantity below `sent`; 0n when equal; null when not computable. */
-function shortageOf(sent: string, received: string): bigint | null {
+/** ADR-0016 D-03 / Q-031: receiving more than was sent is not allowed until the owner decides. */
+export const EXCESS_NOT_ALLOWED_MESSAGE =
+  'More than was sent cannot be received yet. Record the extra with a stock adjustment, or ask an Owner (pending decision).';
+
+/** Received − sent in millionths, or null while the received text is not a valid quantity. */
+export function differenceOf(sent: string, received: string): bigint | null {
   const trimmed = received.trim();
   if (!QUANTITY_INPUT_PATTERN.test(trimmed)) return null;
   const sentValue = parseQuantity(sent);
   const receivedValue = parseQuantity(trimmed);
-  if (sentValue === null || receivedValue === null || receivedValue > sentValue) return null;
-  return sentValue - receivedValue;
+  if (sentValue === null || receivedValue === null) return null;
+  return receivedValue - sentValue;
+}
+
+/** "−2", "+1.5" or "0" — the difference as shown on the line. */
+function differenceText(difference: bigint): string {
+  return difference === 0n ? '0' : formatQuantityValue(difference, { signed: true });
 }
 
 /**
- * Receive a transfer (ADR-0011 O-03, A-03, A-04): one action for every line.
- * The receiver enters what actually arrived (0 ≤ received ≤ sent); a shortage
- * is recorded as variance with a mandatory reason and does not return to any
- * location. Excess on arrival is a separate adjustment at the destination.
+ * Receive a transfer (ADR-0011 O-03/A-04, ADR-0016 D-03): one action for every
+ * line. Each line shows the Sent quantity (read-only), a Received field that
+ * starts at the sent quantity, the Difference, and a Reason that is required
+ * whenever the difference is not 0. A shortage is recorded as variance and does
+ * not return to any location. Receiving more than was sent is refused for now
+ * (Q-031): the line says so and Save stays disabled.
  */
 export function ReceiveTransferDialog({ transfer, fromLabel, toLabel, items, onReceived, onStale, onClose }: ReceiveTransferDialogProps) {
-  // Starts at the sent quantity; the receiver changes the lines where less arrived.
   const [inputs, setInputs] = useState<Record<string, LineInput>>(() =>
     Object.fromEntries(transfer.lines.map(line => [line.id, { received: formatQuantity(line.sent_quantity).full.replace(/,/g, ''), reason: '' }])),
   );
@@ -57,9 +67,16 @@ export function ReceiveTransferDialog({ transfer, fromLabel, toLabel, items, onR
   const [formError, setFormError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
 
+  const inputOf = (line: StockTransferLine): LineInput => inputs[line.id] ?? { received: '', reason: '' };
+  const excessLines = transfer.lines.filter(line => {
+    const difference = differenceOf(line.sent_quantity, inputOf(line).received);
+    return difference !== null && difference > 0n;
+  });
+  const hasExcess = excessLines.length > 0;
+
   const dirty = transfer.lines.some(line => {
-    const input = inputs[line.id];
-    return input !== undefined && (parseQuantity(input.received.trim()) !== parseQuantity(line.sent_quantity) || input.reason.trim() !== '');
+    const input = inputOf(line);
+    return differenceOf(line.sent_quantity, input.received) !== 0n || input.reason.trim() !== '';
   });
 
   function setInput(lineId: string, patch: Partial<LineInput>) {
@@ -75,17 +92,15 @@ export function ReceiveTransferDialog({ transfer, fromLabel, toLabel, items, onR
   function validate(): Record<string, LineErrors> {
     const next: Record<string, LineErrors> = {};
     for (const line of transfer.lines) {
-      const input = inputs[line.id] ?? { received: '', reason: '' };
+      const input = inputOf(line);
       const errs: LineErrors = {};
       const trimmed = input.received.trim();
-      const value = QUANTITY_INPUT_PATTERN.test(trimmed) ? parseQuantity(trimmed) : null;
-      const sent = parseQuantity(line.sent_quantity);
+      const difference = differenceOf(line.sent_quantity, trimmed);
       if (!trimmed) errs.received = 'Enter the quantity that arrived (0 if nothing arrived).';
-      else if (value === null) errs.received = 'Use a plain number with up to 12 digits and up to 6 decimals, e.g. 9.5.';
-      else if (sent !== null && value > sent) {
-        errs.received = `Cannot be more than the ${formatQuantity(line.sent_quantity).text} sent. Extra stock on arrival is a separate adjustment at ${toLabel}.`;
-      } else if (sent !== null && value < sent) {
-        if (!input.reason.trim()) errs.reason = 'A reason is required when less arrived than was sent.';
+      else if (difference === null) errs.received = 'Use a plain number with up to 12 digits and up to 6 decimals, e.g. 9.5.';
+      else if (difference > 0n) errs.received = EXCESS_NOT_ALLOWED_MESSAGE;
+      else if (difference < 0n) {
+        if (!input.reason.trim()) errs.reason = 'A reason is required when the difference is not 0.';
         else if (input.reason.trim().length > MAX_TRANSFER_REASON_CHARS) errs.reason = `Use at most ${MAX_TRANSFER_REASON_CHARS} characters.`;
       }
       if (Object.keys(errs).length > 0) next[line.id] = errs;
@@ -110,15 +125,15 @@ export function ReceiveTransferDialog({ transfer, fromLabel, toLabel, items, onR
         setFormError(`The transfer's lines have changed since this dialog opened. Close it and open the transfer again. ${suffix}`);
         return;
       case 'RECEIVED_EXCEEDS_SENT':
-        if (line) setErrors({ [line.id]: { received: `Cannot be more than the ${formatQuantity(line.sent_quantity).text} sent. ${suffix}` } });
-        else setFormError(`${error.message} ${suffix}`);
+        if (line) setErrors({ [line.id]: { received: `${EXCESS_NOT_ALLOWED_MESSAGE} ${suffix}` } });
+        else setFormError(`${EXCESS_NOT_ALLOWED_MESSAGE} ${suffix}`);
         return;
       case 'VARIANCE_REASON_REQUIRED':
-        if (line) setErrors({ [line.id]: { reason: `A reason is required when less arrived than was sent. ${suffix}` } });
+        if (line) setErrors({ [line.id]: { reason: `A reason is required when the difference is not 0. ${suffix}` } });
         else setFormError(`${error.message} ${suffix}`);
         return;
       case 'VARIANCE_REASON_NOT_ALLOWED':
-        if (line) setErrors({ [line.id]: { reason: `A reason is only kept when less arrived than was sent. ${suffix}` } });
+        if (line) setErrors({ [line.id]: { reason: `A reason is only kept when the difference is not 0. ${suffix}` } });
         else setFormError(`${error.message} ${suffix}`);
         return;
     }
@@ -143,19 +158,20 @@ export function ReceiveTransferDialog({ transfer, fromLabel, toLabel, items, onR
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    if (hasExcess) return;
     const clientErrors = validate();
     setErrors(clientErrors);
     setFormError(undefined);
     if (Object.keys(clientErrors).length > 0) return;
     const body: StockTransferReceiveInput = {
       lines: transfer.lines.map(line => {
-        const input = inputs[line.id] ?? { received: '', reason: '' };
-        const shortage = shortageOf(line.sent_quantity, input.received);
+        const input = inputOf(line);
+        const difference = differenceOf(line.sent_quantity, input.received);
         return {
           line_id: line.id,
           received_quantity: input.received.trim(),
-          // Only with a shortage: otherwise the server refuses it (400 VARIANCE_REASON_NOT_ALLOWED).
-          ...(shortage !== null && shortage > 0n ? { variance_reason: input.reason.trim() } : {}),
+          // Only with a difference: otherwise the server refuses it (400 VARIANCE_REASON_NOT_ALLOWED).
+          ...(difference !== null && difference !== 0n ? { variance_reason: input.reason.trim() } : {}),
         };
       }),
     };
@@ -181,7 +197,7 @@ export function ReceiveTransferDialog({ transfer, fromLabel, toLabel, items, onR
           <Button variant="secondary" onClick={requestClose} disabled={submitting}>
             Cancel
           </Button>
-          <Button type="submit" form={FORM_ID} loading={submitting} className="font-semibold">
+          <Button type="submit" form={FORM_ID} loading={submitting} disabled={hasExcess} className="font-semibold">
             Receive transfer
           </Button>
         </>
@@ -207,50 +223,67 @@ export function ReceiveTransferDialog({ transfer, fromLabel, toLabel, items, onR
 
         <ul className="flex flex-col gap-2.5" aria-label="Transfer lines">
           {transfer.lines.map(line => {
-            const input = inputs[line.id] ?? { received: '', reason: '' };
+            const input = inputOf(line);
             const unit = items.unitOf(line.item_id);
             const name = items.nameOf(line.item_id);
-            const shortage = shortageOf(line.sent_quantity, input.received);
+            const difference = differenceOf(line.sent_quantity, input.received);
+            const excess = difference !== null && difference > 0n;
+            const needsReason = difference !== null && difference < 0n;
             const lineErrors = errors[line.id];
+            const receivedError = excess ? EXCESS_NOT_ALLOWED_MESSAGE : lineErrors?.received;
             return (
               <li key={line.id} aria-label={`Line ${line.line_no}: ${name}`} className="flex flex-col gap-3 rounded-control border border-line px-3.5 py-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="truncate text-[13px] font-semibold text-ink">{name}</span>
-                  <span className="text-xs text-ink-muted tabular-nums">
-                    Sent <span className="font-semibold text-ink">{formatQuantity(line.sent_quantity).text}</span> {unit}
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1.6fr]">
+                <span className="truncate text-[13px] font-semibold text-ink">{name}</span>
+                <div className="grid grid-cols-2 items-start gap-3 sm:grid-cols-[92px_112px_92px_1fr]">
+                  <Input
+                    label={`Sent${unit ? ` (${unit})` : ''}`}
+                    value={formatQuantity(line.sent_quantity).text}
+                    readOnly
+                    disabled
+                    hint="From the transfer."
+                  />
                   <Input
                     label={`Received${unit ? ` (${unit})` : ''}`}
                     inputMode="decimal"
                     autoComplete="off"
                     value={input.received}
                     onChange={event => setInput(line.id, { received: event.target.value })}
-                    hint="What actually arrived; 0 if nothing."
-                    error={lineErrors?.received}
+                    hint="Change if the count differs."
+                    error={excess ? undefined : receivedError}
                     disabled={submitting}
                   />
-                  {shortage !== null && shortage > 0n ? (
-                    <Input
-                      label="Reason for the shortage"
-                      autoComplete="off"
-                      maxLength={MAX_TRANSFER_REASON_CHARS + 50}
-                      value={input.reason}
-                      onChange={event => setInput(line.id, { reason: event.target.value })}
-                      hint="Required. e.g. Bag torn, spilled on the way."
-                      error={lineErrors?.reason}
-                      disabled={submitting}
-                    />
-                  ) : (
-                    <div className="flex items-end pb-6">
-                      {shortage === 0n ? <Badge tone="success">Full quantity</Badge> : null}
-                    </div>
-                  )}
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-xs font-semibold text-ink">Difference</span>
+                    <output
+                      aria-label={`Difference for ${name}`}
+                      className={`flex h-10 items-center rounded-control bg-canvas-sunken px-3 text-[13px] font-semibold tabular-nums ${
+                        difference === null || difference === 0n ? 'text-ink-secondary' : difference < 0n ? 'text-warning-700' : 'text-danger-700'
+                      }`}
+                    >
+                      {difference === null ? '—' : `${differenceText(difference)}${difference !== 0n && unit ? ` ${unit}` : ''}`}
+                    </output>
+                  </div>
+                  <Input
+                    label="Reason"
+                    autoComplete="off"
+                    maxLength={MAX_TRANSFER_REASON_CHARS + 50}
+                    value={needsReason ? input.reason : ''}
+                    onChange={event => setInput(line.id, { reason: event.target.value })}
+                    placeholder={needsReason ? 'e.g. Bag torn on the way' : 'Not needed'}
+                    hint={needsReason ? 'Required: the difference is not 0.' : 'Required only when the difference is not 0.'}
+                    error={lineErrors?.reason}
+                    disabled={submitting || !needsReason}
+                  />
                 </div>
-                {shortage !== null && shortage > 0n ? (
+                {excess ? (
+                  <p role="alert" className="flex items-start gap-2 rounded-control bg-danger-50 px-3 py-2 text-xs font-medium text-danger-700">
+                    <CircleAlertIcon className="mt-px h-3.5 w-3.5 shrink-0" />
+                    {EXCESS_NOT_ALLOWED_MESSAGE}
+                  </p>
+                ) : needsReason ? (
                   <p className="text-xs text-warning-700">
-                    Shortage {formatQuantityValue(shortage)} {unit} — recorded on the transfer; it does not go back to any location.
+                    Shortage of {formatQuantityValue(-(difference ?? 0n))} {unit} — recorded on the transfer; it does not go back to
+                    any location.
                   </p>
                 ) : null}
               </li>
