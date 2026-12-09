@@ -584,3 +584,74 @@ All from the existing design system; English labels on screen, as the rest of th
 - **No new code for receiving notifications.** Recipients are chosen by the codes that already allow the action (6.1: `requisition.approve`, `requisition.fulfil`, `stock.negative.view`, `transfer.receive`, `count.finalise`). An Owner who changes the matrix changes who is told, with no second list to keep in line. Everyone may read their own notifications and manage their own devices.
 - **New (P1c):** `notification.settings` — group Administration, label "Notification settings and escalation", **Owner only** (the brief: escalation is "configurable by the Owner", like `users.manage`; whether Owners want to make it grantable can be asked later, as Q-027 did). Requires nothing. Added to `PERMISSION_CATALOG` and ADR-0015's catalog in the same change; not seeded (Owners have every code).
 - Escalation never grants anything: every step is filtered by the event's own code (5.1).
+
+---
+
+## 11. Migration plan
+
+### 11.1 Migrations
+
+One migration per slice, timestamped after the current head (`202612090040_inventory_stock_count`; S2's `202612090030_inventory_kitchen_demand` merges before P1a). All additive: new tables, indexes, triggers and functions only; no existing table or row changes.
+
+| Migration | Up | Down |
+|---|---|---|
+| `202612100010_platform_notifications.sql` (P1a) | `outbox_event`, `notification_user_cursor`, `notification`, `notification_action`; `platform_reject_history_mutation()`; the update guards of 2.2 (fixed columns, set-once times, growing `change_seq` / `last_seq`); the no-update / no-delete triggers on `notification_action` | **Refuses** while any row exists in any of the four tables; otherwise drops them and the functions |
+| `202612100020_platform_push.sql` (P1b) | `push_subscription`, `push_delivery`, their guards (no delete; `push_delivery` fixed except status fields) | **Refuses** while any row exists; otherwise drops them |
+| `202612100030_platform_notification_escalation.sql` (P1c) | `notification_rule`, `notification_escalation_step` (with the deferred "times increase" check), `notification_escalation_timer`, `notification_settings_audit` (append-only) | **Refuses** while any rule, timer or audit row exists; otherwise drops them |
+
+`notification.settings` is a catalog entry in code, not a seeded row (Owner-only codes are never stored, ADR-0015). Each migration is proved on a disposable PostgreSQL database: fresh run, re-run is a no-op, upgrade from the previous head with demo data, down refused when data exists, clean down when empty, runtime grants applied. **Never on `erp_local` without owner approval.** After upgrading, `runtime-grants.sql` must be re-run (as for S3).
+
+### 11.2 Runtime grants (`backend/scripts/runtime-grants.sql` additions)
+
+```sql
+-- P1a
+GRANT SELECT, INSERT ON outbox_event, notification_user_cursor, notification, notification_action TO :"runtime_role";
+GRANT UPDATE (processed_at, resolved_at, attempts, next_attempt_at, lease_until, last_error) ON outbox_event TO :"runtime_role";
+GRANT UPDATE (last_seq) ON notification_user_cursor TO :"runtime_role";
+GRANT UPDATE (event_id, title, body, payload, occurrences, escalation_step, change_seq, updated_at,
+              read_at, live_delivered_at, acted_at, resolved_at, resolution) ON notification TO :"runtime_role";
+-- P1b
+GRANT SELECT, INSERT ON push_subscription, push_delivery TO :"runtime_role";
+GRANT UPDATE (device_label, last_success_at, failure_count, disabled_at, disabled_reason) ON push_subscription TO :"runtime_role";
+GRANT UPDATE (status, attempts, next_attempt_at, lease_until, http_status, sent_at) ON push_delivery TO :"runtime_role";
+-- P1c (settings rows are replaced like role_permission, every change audited)
+GRANT SELECT, INSERT, DELETE ON notification_rule, notification_escalation_step TO :"runtime_role";
+GRANT UPDATE (first_roles, updated_by, updated_at) ON notification_rule TO :"runtime_role";
+GRANT SELECT, INSERT ON notification_escalation_timer TO :"runtime_role";
+GRANT UPDATE (status, fired_at) ON notification_escalation_timer TO :"runtime_role";
+GRANT INSERT ON notification_settings_audit TO :"runtime_role";
+```
+
+No `DELETE` or `TRUNCATE` on any notification, outbox, push or timer table, and none on `notification_action`. `LISTEN` / `pg_notify` need no grant. The LISTEN connection uses the same runtime role.
+
+### 11.3 Configuration (`backend/.env`, documented in backend/README.md; no secret in the repository)
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `NODE_ID` | `main` | home node name (section 7) |
+| `NOTIFICATION_WORKER` | `on` | `off` disables the worker in this process |
+| `NOTIFICATION_MAX_STREAMS` | 500 | open SSE streams per process |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | none (push off) | P1b; the private key is a secret |
+| `PUSH_ENDPOINT_HOSTS` | the four push services of 3.2 | SSRF allow-list |
+| `PUSH_DELAY_SECONDS` | 3 | wait for a live confirmation before pushing |
+
+The 3 seconds, the TTLs and the retry back-off are technical settings, not business rules; changing them needs no owner decision.
+
+---
+
+## 12. Risks
+
+| Risk | Effect | Mitigation |
+|---|---|---|
+| Hand-written Web Push crypto (no `web-push` dependency) | Pushes silently undecryptable | RFC 8291 Appendix A byte-for-byte test, round-trip test, a manual check on a real Android phone and iPhone in P3; fallback: ask the owner for the `web-push` dependency |
+| Push needs HTTPS; iOS needs Home Screen install | Phones get no push before P3 hosting; iPhone users who skip "Add to Home Screen" get none | P1b is built and tested on localhost; real-phone acceptance happens with P3; the opt-in page explains the iPhone step |
+| No push during an internet outage (platform limit) | A closed app inside the restaurant misses alerts until the line is back | Live stream through the local server (P4); store / kitchen tablets keep the app open with sound (NQ-7) |
+| Idle logout (Q-013 default 30 minutes) pauses the live stream on untouched devices | Tablet left alone stops live alerts | Push keeps working; "paused" indicator; owner decision NQ-7 |
+| Lock-screen and stored text leaking data | Balances or blind-count figures seen by the wrong person | 2.3 allow-list per event type with tests; balances never in any notification; NQ-4 for item names on the lock screen |
+| Too many alerts (three Owners receive everything at once) | Alert fatigue, ignored notifications | Collapse (2.5), crossing-only minus alerts (6.1), escalation tiers when the owner wants them (NQ-2) |
+| SSRF through a forged push endpoint | Server makes requests to internal addresses | Host allow-list, HTTPS only, no redirects (3.2) |
+| A producer path that forgets its hook | A person is not told | Integration test per hook (13); lists stay the source of truth (6.2) |
+| Lost `NOTIFY` or LISTEN connection | Delay | Polling every 5 s (worker) / 30 s (stream) and catch-up by `change_seq` |
+| HTTP/1.1 limit of 6 connections per origin | A seventh tab of the ERP stalls | One stream per tab; HTTP/2 at the P3 proxy; a "one stream shared by all tabs" (BroadcastChannel) improvement later if needed |
+| Worker in every API process | Duplicate work | `SKIP LOCKED`, leases, unique indexes; push duplicates collapse by `Topic` / `tag` (5.3) |
+| Local server and hosted server on different origins (P4) | Two logins and two subscriptions per phone | Constraint 7.4: same hostname inside and outside |
