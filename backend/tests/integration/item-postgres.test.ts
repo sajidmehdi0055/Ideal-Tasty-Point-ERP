@@ -85,6 +85,7 @@ describe('S-01 real PostgreSQL migration and persistence', () => {
       '202612090050_inventory_kitchen_demand',
       '202612090060_perf_list_indexes',
       '202612100010_platform_notifications',
+      '202612100020_perf_batch2_indexes_demand_progress',
     ]);
     // Re-running the same authoritative command against an up-to-date schema
     // must be a genuine no-op: same migrations recorded, nothing duplicated.

@@ -1,32 +1,15 @@
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { createBrowserRouter, Navigate, Route, RouterProvider, Routes } from 'react-router-dom';
 import { AppShell } from './app/shell/AppShell';
 import { HomeRedirect } from './app/shell/HomeRedirect';
 import { AuthProvider, useAuth } from './lib/auth';
 import { ThemeProvider } from './lib/theme';
-import { ToastProvider } from './design-system/components';
-import { ItemListPage } from './features/items/ItemListPage';
-import { ItemFormPage } from './features/items/ItemFormPage';
-import { CatalogSettingsPage } from './features/catalog-settings/CatalogSettingsPage';
-import { StockLedgerPage, StockLocationsPage } from './features/stock';
-import { GoodsReceivingPage } from './features/stock/receiving/GoodsReceivingPage';
-import { StockTransfersPage } from './features/stock/transfers/StockTransfersPage';
-import { MinusStockPage } from './features/stock/negative/MinusStockPage';
-import { DemandsPage } from './features/stock/demands/DemandsPage';
-import { DemandDetailPage } from './features/stock/demands/DemandDetailPage';
-import { StockCountsPage } from './features/stock/counts/StockCountsPage';
-import { StockCountPage } from './features/stock/counts/StockCountPage';
+import { LoadingState, ToastProvider } from './design-system/components';
 import { FullPageLoading } from './features/auth/AuthLayout';
 import { LoginPage } from './features/auth/LoginPage';
 import { ChangePasswordPage } from './features/auth/ChangePassword';
-import { UsersPage } from './features/users/UsersPage';
-import { RolesPermissionsPage } from './features/permissions/RolesPermissionsPage';
-import { SuppliersPage } from './features/suppliers/SuppliersPage';
-import { PurchaseOrderDetailPage, PurchaseOrdersPage, PurchasesPage } from './features/purchasing';
-import { DataImportPage } from './features/data-import/DataImportPage';
 import { NotificationsProvider } from './features/notifications/NotificationsProvider';
-import { NotificationCentrePage } from './features/notifications/NotificationCentrePage';
-import { NotificationPage } from './features/notifications/NotificationPage';
+import { Screens } from './app/routes';
 
 export default function App() {
   // A data router (not <BrowserRouter>) so screens can guard unsaved changes
@@ -63,13 +46,15 @@ function SignedInApp() {
     // P1a live notifications: one stream per tab for the signed-in user (bell, toasts, centre).
     <NotificationsProvider>
       <AppShell>
+        {/* ADR-0021 D-01.4: each screen's code loads when it is opened (app/routes.ts). */}
+        <Suspense fallback={<LoadingState label="Loading…" />}>
         <Routes>
           <Route path="/" element={<HomeRedirect />} />
-          <Route path="/items" element={<ItemListPage />} />
-          <Route path="/items/new" element={<ItemFormPage />} />
-          <Route path="/items/:id/edit" element={<ItemFormPage />} />
+          <Route path="/items" element={<Screens.ItemListPage />} />
+          <Route path="/items/new" element={<Screens.ItemFormPage />} />
+          <Route path="/items/:id/edit" element={<Screens.ItemFormPage />} />
 
-          <Route path="/catalog-settings" element={<CatalogSettingsPage />} />
+          <Route path="/catalog-settings" element={<Screens.CatalogSettingsPage />} />
           {/* Pre-UI-UOM-001 routes, kept as redirects so old links/bookmarks still land on the right tab. */}
           <Route path="/uom" element={<Navigate to="/catalog-settings" state={{ tab: 'uom' }} replace />} />
           <Route path="/brands" element={<Navigate to="/catalog-settings" state={{ tab: 'brands' }} replace />} />
@@ -78,28 +63,29 @@ function SignedInApp() {
             element={<Navigate to="/catalog-settings" state={{ tab: 'pack-variants' }} replace />}
           />
 
-          <Route path="/suppliers" element={<SuppliersPage />} />
-          <Route path="/purchases" element={<PurchasesPage />} />
-          <Route path="/purchase-orders" element={<PurchaseOrdersPage />} />
-          <Route path="/purchase-orders/:id" element={<PurchaseOrderDetailPage />} />
-          <Route path="/stock/locations" element={<StockLocationsPage />} />
-          <Route path="/stock/ledger" element={<StockLedgerPage />} />
-          <Route path="/receiving" element={<GoodsReceivingPage />} />
-          <Route path="/transfers" element={<StockTransfersPage />} />
-          <Route path="/stock/negative" element={<MinusStockPage />} />
-          <Route path="/stock/demands" element={<DemandsPage />} />
-          <Route path="/stock/demands/:id" element={<DemandDetailPage />} />
-          <Route path="/stock/counts" element={<StockCountsPage />} />
-          <Route path="/stock/counts/:id" element={<StockCountPage />} />
-          <Route path="/admin/users" element={<UsersPage />} />
-          <Route path="/admin/permissions" element={<RolesPermissionsPage />} />
-          <Route path="/admin/import" element={<DataImportPage />} />
+          <Route path="/suppliers" element={<Screens.SuppliersPage />} />
+          <Route path="/purchases" element={<Screens.PurchasesPage />} />
+          <Route path="/purchase-orders" element={<Screens.PurchaseOrdersPage />} />
+          <Route path="/purchase-orders/:id" element={<Screens.PurchaseOrderDetailPage />} />
+          <Route path="/stock/locations" element={<Screens.StockLocationsPage />} />
+          <Route path="/stock/ledger" element={<Screens.StockLedgerPage />} />
+          <Route path="/receiving" element={<Screens.GoodsReceivingPage />} />
+          <Route path="/transfers" element={<Screens.StockTransfersPage />} />
+          <Route path="/stock/negative" element={<Screens.MinusStockPage />} />
+          <Route path="/stock/demands" element={<Screens.DemandsPage />} />
+          <Route path="/stock/demands/:id" element={<Screens.DemandDetailPage />} />
+          <Route path="/stock/counts" element={<Screens.StockCountsPage />} />
+          <Route path="/stock/counts/:id" element={<Screens.StockCountPage />} />
+          <Route path="/admin/users" element={<Screens.UsersPage />} />
+          <Route path="/admin/permissions" element={<Screens.RolesPermissionsPage />} />
+          <Route path="/admin/import" element={<Screens.DataImportPage />} />
 
-          <Route path="/notifications" element={<NotificationCentrePage />} />
-          <Route path="/notifications/:id" element={<NotificationPage />} />
+          <Route path="/notifications" element={<Screens.NotificationCentrePage />} />
+          <Route path="/notifications/:id" element={<Screens.NotificationPage />} />
 
           <Route path="*" element={<HomeRedirect />} />
         </Routes>
+        </Suspense>
       </AppShell>
     </NotificationsProvider>
   );

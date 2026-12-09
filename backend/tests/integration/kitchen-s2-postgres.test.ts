@@ -374,7 +374,7 @@ describe('ADR-0019 S2: approval setting and kitchen demand (real PostgreSQL)', (
       const ownerList = (await call('owner', 'GET', '/api/inventory/requisitions')).json() as { id: string }[];
       expect(ownerList.map(r => r.id)).toEqual(expect.arrayContaining([lowerDemand.id, upperDemand.id]));
       // Fail closed: a Kitchen context without a link sees nothing.
-      expect(await requisitions.list({}, withRoleDefaults({ userId: 'k-x', role: 'KITCHEN', branchId: BRANCH }))).toEqual([]);
+      expect((await requisitions.list({}, withRoleDefaults({ userId: 'k-x', role: 'KITCHEN', branchId: BRANCH }))).rows).toEqual([]);
     });
 
     it('approve full / lower / reject; decisions are final; lines that need no approval cannot be decided', async () => {

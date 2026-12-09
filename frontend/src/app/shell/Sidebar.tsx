@@ -1,5 +1,6 @@
 import { Fragment, useLayoutEffect, useRef, type Ref } from 'react';
 import { NavLink } from 'react-router-dom';
+import { preloadRoute } from '../routes';
 import type { NavSection } from './nav-items';
 import { Tooltip } from '../../design-system/components/Tooltip';
 import {
@@ -156,6 +157,8 @@ export function SidebarPanel({
                         }}
                         to={item.to}
                         onClick={onNavigate}
+                        onMouseEnter={() => preloadRoute(item.to)}
+                        onFocus={() => preloadRoute(item.to)}
                         className={({ isActive }) =>
                           `relative flex h-9 items-center gap-2.5 rounded-control pl-3 pr-2 text-[13px] transition-colors ${focusRing} ${
                             isActive
@@ -234,7 +237,11 @@ export function SidebarRail({ sections, onExpand, expandLabel, expandRef, onLink
                   key={item.to}
                   to={item.to}
                   aria-label={item.pending ? `${item.label} (pending)` : item.label}
-                  onFocus={onLinkFocus ? () => onLinkFocus(index) : undefined}
+                  onMouseEnter={() => preloadRoute(item.to)}
+                  onFocus={() => {
+                    preloadRoute(item.to);
+                    onLinkFocus?.(index);
+                  }}
                   className={({ isActive }) =>
                     `group relative flex h-10 w-10 shrink-0 items-center justify-center rounded-control transition-colors ${focusRing} ${
                       isActive

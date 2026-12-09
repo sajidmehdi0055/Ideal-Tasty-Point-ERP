@@ -1,0 +1,93 @@
+import { lazy, type ComponentType } from 'react';
+
+/**
+ * ADR-0021 D-01.4 (audit slice C): each screen's code loads when the screen
+ * is opened. `preloadRoute(path)` starts loading a screen's chunk early (a
+ * sidebar link is hovered or focused), so the click usually finds it ready.
+ */
+type Loader = () => Promise<unknown>;
+
+const loaders = {
+  items: () => import('../features/items/ItemListPage'),
+  itemForm: () => import('../features/items/ItemFormPage'),
+  catalog: () => import('../features/catalog-settings/CatalogSettingsPage'),
+  suppliers: () => import('../features/suppliers/SuppliersPage'),
+  purchasing: () => import('../features/purchasing'),
+  locations: () => import('../features/stock/locations/StockLocationsPage'),
+  ledger: () => import('../features/stock/ledger/StockLedgerPage'),
+  receiving: () => import('../features/stock/receiving/GoodsReceivingPage'),
+  transfers: () => import('../features/stock/transfers/StockTransfersPage'),
+  negative: () => import('../features/stock/negative/MinusStockPage'),
+  demands: () => import('../features/stock/demands/DemandsPage'),
+  demandDetail: () => import('../features/stock/demands/DemandDetailPage'),
+  counts: () => import('../features/stock/counts/StockCountsPage'),
+  count: () => import('../features/stock/counts/StockCountPage'),
+  users: () => import('../features/users/UsersPage'),
+  permissions: () => import('../features/permissions/RolesPermissionsPage'),
+  dataImport: () => import('../features/data-import/DataImportPage'),
+  notificationCentre: () => import('../features/notifications/NotificationCentrePage'),
+  notification: () => import('../features/notifications/NotificationPage'),
+} satisfies Record<string, Loader>;
+
+type LoaderKey = keyof typeof loaders;
+
+function screen<K extends LoaderKey>(key: K, name: string) {
+  return lazy(async () => {
+    const module = (await loaders[key]()) as unknown as Record<string, ComponentType>;
+    const component = module[name];
+    if (!component) throw new Error(`Screen ${name} is missing from its chunk`);
+    return { default: component };
+  });
+}
+
+export const Screens = {
+  ItemListPage: screen('items', 'ItemListPage'),
+  ItemFormPage: screen('itemForm', 'ItemFormPage'),
+  CatalogSettingsPage: screen('catalog', 'CatalogSettingsPage'),
+  SuppliersPage: screen('suppliers', 'SuppliersPage'),
+  PurchasesPage: screen('purchasing', 'PurchasesPage'),
+  PurchaseOrdersPage: screen('purchasing', 'PurchaseOrdersPage'),
+  PurchaseOrderDetailPage: screen('purchasing', 'PurchaseOrderDetailPage'),
+  StockLocationsPage: screen('locations', 'StockLocationsPage'),
+  StockLedgerPage: screen('ledger', 'StockLedgerPage'),
+  GoodsReceivingPage: screen('receiving', 'GoodsReceivingPage'),
+  StockTransfersPage: screen('transfers', 'StockTransfersPage'),
+  MinusStockPage: screen('negative', 'MinusStockPage'),
+  DemandsPage: screen('demands', 'DemandsPage'),
+  DemandDetailPage: screen('demandDetail', 'DemandDetailPage'),
+  StockCountsPage: screen('counts', 'StockCountsPage'),
+  StockCountPage: screen('count', 'StockCountPage'),
+  UsersPage: screen('users', 'UsersPage'),
+  RolesPermissionsPage: screen('permissions', 'RolesPermissionsPage'),
+  DataImportPage: screen('dataImport', 'DataImportPage'),
+  NotificationCentrePage: screen('notificationCentre', 'NotificationCentrePage'),
+  NotificationPage: screen('notification', 'NotificationPage'),
+};
+
+/** Sidebar path → the chunk to preload (the first path segment decides). */
+const PRELOAD: [RegExp, LoaderKey][] = [
+  [/^\/items/, 'items'],
+  [/^\/catalog-settings/, 'catalog'],
+  [/^\/suppliers/, 'suppliers'],
+  [/^\/(purchases|purchase-orders)/, 'purchasing'],
+  [/^\/stock\/locations/, 'locations'],
+  [/^\/stock\/ledger/, 'ledger'],
+  [/^\/receiving/, 'receiving'],
+  [/^\/transfers/, 'transfers'],
+  [/^\/stock\/negative/, 'negative'],
+  [/^\/stock\/demands/, 'demands'],
+  [/^\/stock\/counts/, 'counts'],
+  [/^\/admin\/users/, 'users'],
+  [/^\/admin\/permissions/, 'permissions'],
+  [/^\/admin\/import/, 'dataImport'],
+  [/^\/notifications/, 'notificationCentre'],
+];
+
+const started = new Set<LoaderKey>();
+export function preloadRoute(path: string): void {
+  const match = PRELOAD.find(([pattern]) => pattern.test(path));
+  if (!match || started.has(match[1])) return;
+  started.add(match[1]);
+  // A failed preload is ignored: the click loads the chunk again and shows any error then.
+  loaders[match[1]]().catch(() => started.delete(match[1]));
+}

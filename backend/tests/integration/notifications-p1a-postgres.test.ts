@@ -27,7 +27,7 @@ import { runInSharedTransaction } from '../../src/inventory/persistence/transact
 import { linkSchema } from '../../src/notifications/domain/templates.js';
 import { NotificationEventProcessor, type ClaimedEvent } from '../../src/notifications/persistence/notification-worker.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
@@ -940,19 +940,22 @@ describe('P1a live notifications (real PostgreSQL)', () => {
         await runAuthoritativeMigrate(connectionString, other);
         expect(Number((await otherAdmin.query('SELECT count(*) FROM pgmigrations WHERE name = $1', [P1A_MIGRATION])).rows[0].count)).toBe(1);
         expect(Number((await otherAdmin.query('SELECT count(*) FROM stock_location')).rows[0].count)).toBe(1);
-        // Clean Down while empty, then Up again.
+        // Clean Down while empty (later migrations, e.g. the perf batch-2 …0020, first), then Up again.
+        await runAuthoritativeMigrateDownTo(connectionString, other, P1A_MIGRATION);
         await runAuthoritativeMigrateDown(connectionString, other);
         expect((await otherAdmin.query(`SELECT to_regclass('outbox_event') AS t`)).rows[0].t).toBeNull();
         await runAuthoritativeMigrate(connectionString, other);
         await otherAdmin.query(`INSERT INTO outbox_event (id, event_type, home_node, branch_id, entity_type, entity_id, facts, dedupe_key, entity_seq)
           VALUES ($1, 'count.submitted', 'main', $2, 'COUNT', $1, '{}', 'k', 1)`, [randomUUID(), BRANCH]);
+        await runAuthoritativeMigrateDownTo(connectionString, other, P1A_MIGRATION);
         await expect(runAuthoritativeMigrateDown(connectionString, other)).rejects.toThrow(/outbox events or notifications exist/);
         expect(Number((await otherAdmin.query('SELECT count(*) FROM pgmigrations WHERE name = $1', [P1A_MIGRATION])).rows[0].count)).toBe(1);
       } finally {
         await otherAdmin.query(`DROP SCHEMA ${other} CASCADE`);
         await otherAdmin.end();
       }
-      // This schema has data: Down refuses and changes nothing.
+      // This schema has data: Down refuses and changes nothing (after the later migrations roll back).
+      await runAuthoritativeMigrateDownTo(connectionString, schema, P1A_MIGRATION);
       await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/outbox events or notifications exist/);
       expect(await count('pgmigrations', 'name = $1', [P1A_MIGRATION])).toBe(1);
     });

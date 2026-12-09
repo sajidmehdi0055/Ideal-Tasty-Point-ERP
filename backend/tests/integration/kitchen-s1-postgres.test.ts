@@ -300,7 +300,7 @@ describe('ADR-0019 S1: Kitchen login, link and scoping (real PostgreSQL)', () =>
 
   it('fails closed: a Kitchen context without a kitchen link sees no transfers', async () => {
     const unlinked = withRoleDefaults({ userId: 'k-x', role: 'KITCHEN', branchId: BRANCH });
-    expect(await transfers.list({}, unlinked)).toEqual([]);
+    expect((await transfers.list({}, unlinked)).rows).toEqual([]);
     expect(await stock.listBalances({}, { ...unlinked, permissions: new Set(['stock.view']) })).toEqual([]);
     expect((await transfers.list({}, owner)).rows.length).toBeGreaterThan(0);
   });
