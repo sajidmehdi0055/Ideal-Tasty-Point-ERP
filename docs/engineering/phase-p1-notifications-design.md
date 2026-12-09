@@ -1,9 +1,9 @@
 # Phase P1 — Notifications design
 
 Date: 2026-12-09. Author: Architect / Database (design only, no code). Branch: `feat/notifications-design`.
-Status: **DRAFT design for the Master**, revision 2: the owner's answers to NQ-1 … NQ-7 (section 15) are worked in. The biggest change is NQ-5, approving straight from the lock-screen notification (new 4.4). Nothing here is built or migrated.
+Status: **DRAFT design for the Master**, revision 3. Revision 2 worked in the owner's answers to NQ-1 … NQ-7 (section 15), the biggest being NQ-5, approving straight from the lock-screen notification (4.4). Revision 3 fixes the findings of the independent security design review of c8f4ffa (PASS WITH NOTES): the approval-phone session of 15.1 is designed (new 4.5, proposed ADR-0014 update in section 16); escalation timers lock in the same order as resolve (5.3); resolve events are ordered by a per-record sequence (2.6); the lock-screen approval runs under a SAVEPOINT (4.4 step 7); a re-sent push gets a fresh token (4.4); S2 error codes and the Q-047 hook follow the merged code (4.2, 6.2); `link` cannot leave the ERP (2.2, 3.2); the push-actions route is rate-limited and the endpoint allow-list refuses ports and user names (3.2, 4.4). Nothing here is built or migrated.
 
-Contents: 1 Scope and sources · 2 Event model · 3 Delivery · 4 Actions from a notification (4.4 lock-screen approval) · 5 Escalation · 6 First events and producer hooks · 7 Offline constraints for P4 · 8 API contract · 9 Screens · 10 Permission codes · 11 Migration plan · 12 Risks · 13 Slice plan and acceptance criteria · 14 Owner questions
+Contents: 1 Scope and sources · 2 Event model · 3 Delivery · 4 Actions from a notification (4.4 lock-screen approval, 4.5 approval-phone session) · 5 Escalation · 6 First events and producer hooks · 7 Offline constraints for P4 · 8 API contract · 9 Screens · 10 Permission codes · 11 Migration plan · 12 Risks · 13 Slice plan and acceptance criteria · 14 Owner questions · 15 Owner answers · 16 Proposed ADR-0014 update
 
 ## 1. Scope and sources
 
@@ -15,7 +15,7 @@ Contents: 1 Scope and sources · 2 Event model · 3 Delivery · 4 Actions from a
 
 **PROPOSED in ADR-0020, now answered by the owner** (section 15, 2026-12-09): the six first events are confirmed (NQ-1). Every authorised person is told at once (NQ-2). Escalation is built but starts switched off (NQ-3). The lock screen shows short text (NQ-4). Approvers can **approve directly from the lock screen** (NQ-5, 4.4). WhatsApp / SMS comes later (NQ-6). The 30-minute logout stays (NQ-7).
 
-**Checked against:** ADR-0014 (access token: HS256 JWT, 15 minutes, `Authorization: Bearer`, session and user re-read from the database on every request; refresh cookie on `/api/auth`), ADR-0015 (effective permissions = role ∪ Allow − Block, `requires`, Owner has everything), ADR-0018 (minus stock, `stock.negative.view`, balances hidden without `stock.view`), ADR-0019 and [phase4-kitchen-demand-count-design.md](phase4-kitchen-demand-count-design.md) revision 2 (demand approvals, Kitchen scoping that fails closed, blind count 5.6), [stock-count-contract.md](stock-count-contract.md), the code on main 2edabfa (`backend/src/app.ts`, `server.ts`, `auth/context.ts`, `identity/*`, `inventory/persistence/transaction.ts`) and branch `feat/kitchen-s2` (migration `202612090030_inventory_kitchen_demand.sql`, `pg-requisition-repository.ts`).
+**Checked against:** ADR-0014 (access token: HS256 JWT, 15 minutes, `Authorization: Bearer`, session and user re-read from the database on every request; refresh cookie `itp_refresh` on `Path=/api/auth` with `Max-Age` = the session's remaining absolute life; rotation on every refresh with reuse detection), ADR-0015 (effective permissions = role ∪ Allow − Block, `requires`, Owner has everything), ADR-0018 (minus stock, `stock.negative.view`, balances hidden without `stock.view`), ADR-0019 with its Q-046 and Q-047 updates and [phase4-kitchen-demand-count-design.md](phase4-kitchen-demand-count-design.md) revision 2 (demand approvals, lock order 1.6, Kitchen scoping that fails closed, blind count 5.6), ADR-0021 (speed first; D-02: this SSE channel will also carry data-change events, see 3.1), [stock-count-contract.md](stock-count-contract.md), and the code on main d61ad34: kitchen demand S2 (migration `202612090050_inventory_kitchen_demand.sql`, view `stock_requisition_line_progress`, `pg-requisition-repository.ts`, `pg-stock-transfer-repository.ts` cancel with Q-047), stock count S3 (migration `202612090040_inventory_stock_count.sql`, `pg-stock-count-repository.ts`), `identity/*` (`auth-service.ts` refresh / `resolveAccess`, `api/cookies.ts`, migration `202612090002` `user_session` and its guard), `inventory/persistence/transaction.ts` (`withTransaction` joins a `runInSharedTransaction` without a savepoint of its own).
 
 **Not in P1:** WhatsApp / SMS (only the adapter seam), notifications for POS / delivery events (they come with those modules), per-user mute settings, email.
 
@@ -49,6 +49,9 @@ The business change and its event commit or roll back together (transactional ou
 All follow the project rules (phase4 design 1.1): server time `clock_timestamp()`, `uuid` ids generated by the API, no `DELETE` / `TRUNCATE` (trigger `platform_reject_history_mutation()`, same body as the inventory one), fixed columns guarded by a `BEFORE UPDATE` trigger, the runtime role gets only the column grants listed in 11.2.
 
 ```sql
+-- Per-record order of events (2.6). Drawn by the writer while the record's own lock is held (6.2).
+CREATE SEQUENCE outbox_entity_seq AS bigint START WITH 1 NO CYCLE;
+
 -- The outbox. One row per business event, written in the business transaction.
 CREATE TABLE outbox_event (
   id uuid PRIMARY KEY,
@@ -61,6 +64,7 @@ CREATE TABLE outbox_event (
   facts jsonb NOT NULL CHECK (jsonb_typeof(facts) = 'object' AND octet_length(facts::text) <= 4096),
   dedupe_key text NOT NULL UNIQUE CHECK (length(dedupe_key) <= 200),
   actor_id text,                               -- who caused it (excluded from recipients, 2.4)
+  entity_seq bigint NOT NULL,                  -- nextval('outbox_entity_seq') under the record's lock (2.6)
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   -- processing state (worker only)
   processed_at timestamptz,
@@ -71,7 +75,7 @@ CREATE TABLE outbox_event (
   last_error text CHECK (last_error IS NULL OR length(last_error) <= 200)   -- an error CODE, never data
 );
 CREATE INDEX outbox_event_due_idx ON outbox_event (next_attempt_at) WHERE processed_at IS NULL;
-CREATE INDEX outbox_event_entity_idx ON outbox_event (entity_type, entity_id, event_type) WHERE resolved_at IS NULL;
+CREATE INDEX outbox_event_entity_idx ON outbox_event (entity_type, entity_id, event_type, entity_seq) WHERE resolved_at IS NULL;
 
 -- Per-user change counter: gives each user's notification changes a gap-free, commit-ordered number.
 CREATE TABLE notification_user_cursor (
@@ -90,13 +94,14 @@ CREATE TABLE notification (
   entity_type text NOT NULL,
   entity_id uuid NOT NULL,
   location_id uuid,
+  entity_seq bigint NOT NULL,                  -- entity_seq of the event folded in last (2.5, 2.6)
   required_permission text NOT NULL,           -- re-checked on every read and every delivery (2.4)
   kind text NOT NULL CHECK (kind IN ('ACTION','INFO')),
   actions text[] NOT NULL DEFAULT '{}' CHECK (actions <@ ARRAY['APPROVE','REJECT']::text[]),
   title text NOT NULL CHECK (length(title) BETWEEN 1 AND 120),
   body text NOT NULL CHECK (length(body) <= 400),
   payload jsonb NOT NULL CHECK (octet_length(payload::text) <= 2048),      -- ids and display params, rule 2.3
-  link text NOT NULL CHECK (link ~ '^/[A-Za-z0-9/_?=&.-]*$'),             -- in-app path, never an external URL
+  link text NOT NULL CHECK (link ~ '^/(?!/)[A-Za-z0-9/_?=&.-]*$'),       -- in-app path only (2.2 rule on links)
   occurrences integer NOT NULL DEFAULT 1 CHECK (occurrences > 0),
   escalation_step integer NOT NULL DEFAULT 0 CHECK (escalation_step >= 0),
   change_seq bigint NOT NULL,                  -- from notification_user_cursor; bumped on every change
@@ -137,10 +142,12 @@ CREATE INDEX notification_action_notification_idx ON notification_action (notifi
 ```
 
 Database backstops:
-1. `outbox_event` update: only `processed_at`, `resolved_at`, `attempts`, `next_attempt_at`, `lease_until`, `last_error` may change; `processed_at` and `resolved_at` are set once (never back to NULL, never changed).
-2. `notification` update: only `event_id`, `title`, `body`, `payload`, `occurrences`, `escalation_step`, `change_seq`, `updated_at`, `read_at`, `live_delivered_at`, `acted_at`, `resolved_at`, `resolution` may change. `change_seq` must grow. `read_at`, `acted_at`, `resolved_at` are set once. A resolved notification is frozen except `read_at`.
+1. `outbox_event` update: only `processed_at`, `resolved_at`, `attempts`, `next_attempt_at`, `lease_until`, `last_error` may change (`entity_seq` is fixed); `processed_at` and `resolved_at` are set once (never back to NULL, never changed).
+2. `notification` update: only `event_id`, `entity_seq`, `title`, `body`, `payload`, `occurrences`, `escalation_step`, `change_seq`, `updated_at`, `read_at`, `live_delivered_at`, `acted_at`, `resolved_at`, `resolution` may change. `change_seq` must grow; `entity_seq` must not go down. `read_at`, `acted_at`, `resolved_at` are set once. A resolved notification is frozen except `read_at`.
 3. `notification_action`: `BEFORE UPDATE / DELETE / TRUNCATE` reject, even for the schema owner (same as the inventory audit tables). The runtime role has INSERT only.
 4. `notification_user_cursor`: `last_seq` only grows.
+
+**Links stay inside the ERP.** `link` is a path on the ERP's own origin: it starts with exactly one `/` (`^/(?!/)`, so `//evil.example` is refused; PostgreSQL regular expressions support the `(?!…)` lookahead) and uses only the characters in the class above (no `\`, `:`, `@`, `%` or spaces). The same regular expression is the zod rule in `notifications/domain/templates.ts`, so a bad link fails the worker's transaction before it reaches the table (the event is retried and then reported as stuck, 5.3). Links are built only by the templates from ids, never copied from user input. The service worker checks again before it opens anything (3.2), because the push payload is the one place a link leaves the server.
 
 **Module placement.** `outbox_event` and its writer are platform code (`backend/src/platform/outbox/`), not Notifications code, because P4 sync may later read the same outbox. Each producing module defines its own event types and fact schemas (`backend/src/inventory/domain/events.ts`, zod). The Notifications module (`backend/src/notifications/{api,application,domain,persistence}`) consumes events. It never reads inventory tables: everything it shows comes from `facts` (2.3), and resolution comes from resolve events (2.6). It reads identity only through one new identity repository method (2.4).
 
@@ -175,8 +182,8 @@ If nobody is left, the event is processed with no notification and the worker lo
 ### 2.5 Dedupe and collapse
 
 - **Event level:** `outbox_event.dedupe_key` is UNIQUE and built from the business fact that caused it, e.g. `requisition.approval_needed:<requisition_id>:create`, `stock.went_negative:<item>:<location>:<ledger_seq>`. The writer uses `INSERT … ON CONFLICT (dedupe_key) DO NOTHING`, so a repeated producer call (or, in P4, a replayed sync batch) cannot create a second event. A rolled-back business transaction removes its event with it.
-- **Recipient level:** the same record can raise the same need twice (e.g. more lines become waiting, OQ-2), which would give a person two open alerts for one demand. The partial unique index `notification_one_open_action` allows **one open actionable notification per recipient, event type and record**. For a second event of the same kind on the same record, the worker:
-  - if the open row is still **unread**: updates it in place (new `event_id`, new text, `occurrences + 1`, new `change_seq`) and queues a new push;
+- **Recipient level:** the same record can raise the same need twice (e.g. more lines become waiting, OQ-2), which would give a person two open alerts for one demand. The partial unique index `notification_one_open_action` allows **one open actionable notification per recipient, event type and record**. For a second event of the same kind on the same record, the worker first compares `entity_seq`: an event whose `entity_seq` is lower than the open notification's (two need events processed out of order) changes nothing, because the newer one already shows the current state. Otherwise it:
+  - if the open row is still **unread**: updates it in place (new `event_id` and `entity_seq`, new text, `occurrences + 1`, new `change_seq`) and queues a new push;
   - if it was **already read**: resolves it with outcome `SUPERSEDED` and inserts a fresh unread row (the index allows it because the old one is resolved). This keeps `read_at` set-once and still alerts the person again.
 
   INFO notifications are not collapsed; their dedupe is at event level only.
@@ -184,10 +191,15 @@ If nobody is left, the event is processed with no notification and the worker lo
 
 ### 2.6 Resolution (stale notifications)
 
-Each actionable event type has a matching **resolve** event, written by the producer in the same transaction as the change that ends the need (6.2), e.g. `requisition.approval_resolved` when no line is WAITING any more (decided, closed, or the demand cancelled). The worker then, in one transaction:
-- sets `resolved_at` on the open `outbox_event` rows of that record and type;
-- sets `resolved_at` and `resolution` (`outcome`, `by_name`, `at` from the resolve event's facts) on every open notification of that record and type, bumping each `change_seq`;
-- cancels pending escalation timers (section 5);
+Each actionable event type has a matching **resolve** event, written by the producer in the same transaction as the change that ends the need (6.2), e.g. `requisition.approval_resolved` when no line needs approval any more (decided, closed, no longer needing approval, or the demand cancelled). A need can come back after it was resolved (a line becomes WAITING again: OQ-2 setting switched on, or a Q-047 transfer cancel reopens a closed waiting line, 6.2). The worker may process events out of order (retries, several processes), so "resolve everything open on this record" could close a newer need. Events of one record are therefore **ordered**:
+
+- **The order number.** `appendOutboxEvent` sets `entity_seq = nextval('outbox_entity_seq')`. Every producer calls it while it holds the record's own lock until commit: the demand header `FOR UPDATE` for `requisition.*`, the transfer header for `transfer.*`, the count header for `count.*` (lock order 1.6 of the phase4 design; a newly inserted transfer is invisible to others until commit, which is as good as a lock). Two events of one record are therefore numbered in the order their transactions committed, whichever process handles them later. The sequence is global; only the order within one record matters.
+- **What a resolve event resolves.** Only need events and notifications of its record and paired type whose `entity_seq` is **lower** than its own. It ignores a higher one: that need arose after the resolve and is still current.
+
+The worker then, in one transaction:
+- locks, `FOR UPDATE` and in `entity_seq` order, the open need events of that record and paired type with `entity_seq` < the resolve event's, and sets their `resolved_at` (a need event not yet processed is then skipped when its turn comes: it creates nothing);
+- sets `resolved_at` and `resolution` (`outcome`, `by_name`, `at` from the resolve event's facts) on every open notification of that record and type with `entity_seq` < the resolve event's, bumping each `change_seq`;
+- cancels the pending escalation timers of the need events it resolved (section 5; same lock order as the timer transaction, 5.3);
 - `pg_notify` for each affected user, so open apps update at once (4.3).
 
 ### 2.7 Retention
