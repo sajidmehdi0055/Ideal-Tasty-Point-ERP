@@ -15,7 +15,7 @@ Backend unit 16 / 672, integration 10 / 146; frontend 47 / 617; typecheck, lint,
 
 - QA **PASS** on ccb452f: full Store day in Chromium against a real backend (setup, purchases, rate comparison, PO edit, partial + excess receipt against PO, direct receipt, transfer with shortage, cancel; balances and movements checked by hand); Store Keeper with only receipt / transfer-receive permissions (UI hidden, 18 other API actions 403); retry safety (double click and dropped response → one receipt); error paths; 1024 px and Dark; 12 mutations caught. 2 MINOR (Transfers table column widths at 1024 px; missing full stop in the PO reason dialog), 1 NOTE (saved roles need re-saving after the requires change).
 - Security **PASS** on ccb452f: no XSS sinks, ids encoded, Idempotency-Key from `crypto.randomUUID`, no dependency change; 2 NOTE (caller headers can override client headers in `api-client.ts`; requires change can only reduce access).
-- Follow-up: fix the 2 MINOR and the header-merge NOTE in a small slice.
+- Follow-up `fix/phase2-review-minors` (446361e, fast-forwarded to main): both MINORs and the header-merge NOTE fixed; Q-028 to Q-030 added to OWNER-QUESTIONS.md. QA + code review (one reviewer for a small frontend change): **PASS** (frontend 47 / 618, 1024 px layout checked in Chromium, Idempotency-Key and header override checked live, 3 of 3 mutations caught).
 
 ## Contract gaps reported by the screen agents (backend follow-ups, not built)
 
@@ -27,8 +27,7 @@ Q-027; new from Phase 2: protect "Generic / No Brand"; block inactive items / su
 
 ## Next recommended action
 
-1. Small follow-up slice for the review MINORs.
-2. Owner approval to run the identity migrations on `erp_local`, then Phase 3 (data import, backup, installation).
+1. Owner approval to run the identity migrations on `erp_local`, then Phase 3 (data import, backup, installation).
 
 ---
 
