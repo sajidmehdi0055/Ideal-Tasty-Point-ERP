@@ -38,6 +38,9 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   'transfer.receive': ['transfer.view'],
   'transfer.receive_excess': ['transfer.receive'],
   'transfer.cancel': ['transfer.view'],
+  'count.view': ['location.view', 'item.view'],
+  'count.enter': ['count.view'],
+  'count.finalise': ['count.view', 'stock.view'],
 };
 
 const entry = (group: string, code: string, label: string, owner_only = false): CatalogEntry => ({
@@ -79,6 +82,9 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Transfers', 'transfer.receive', 'Receive a transfer'),
   entry('Transfers', 'transfer.receive_excess', 'Receive more than was sent'),
   entry('Transfers', 'transfer.cancel', 'Cancel a transfer before receipt'),
+  entry('Stock count', 'count.view', 'List and open stock counts (without book quantities)'),
+  entry('Stock count', 'count.enter', 'Start a count, enter counted quantities and submit'),
+  entry('Stock count', 'count.finalise', 'See book quantities and differences; finalise, send back for recount or cancel a count'),
   entry('Administration', 'users.manage', 'Users, password resets, permissions', true),
   entry('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
 ];

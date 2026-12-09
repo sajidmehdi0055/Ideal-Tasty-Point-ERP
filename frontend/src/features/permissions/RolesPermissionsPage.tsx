@@ -319,6 +319,10 @@ function MatrixContent() {
           Kitchen users only ever see their own kitchen (and its freezers) in transfers and stock. Other screens given to a
           Kitchen user, such as receipts or purchase orders, show the whole branch.
         </p>
+        <p className="mx-4 mb-3 rounded-control bg-info-50 px-3.5 py-2 text-[12.5px] text-info-700" data-testid="count-note">
+          Stock count is blind: counters do not see the system quantity. Someone who also has “Balances and movements” (stock.view) can
+          still see balances on the stock screens, so do not give it to a counter who should count blind.
+        </p>
         {saveError ? (
           <p role="alert" className="mx-4 mb-3 rounded-control bg-danger-50 px-3.5 py-2.5 text-[13px] font-medium text-danger-700">
             {saveError}

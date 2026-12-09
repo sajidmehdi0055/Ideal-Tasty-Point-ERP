@@ -21,6 +21,8 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/receiving') return { title: 'Goods Receiving', crumbs: ['Stock', 'Goods Receiving'] };
   if (pathname === '/transfers') return { title: 'Stock Transfers', crumbs: ['Stock', 'Stock Transfers'] };
   if (pathname === '/stock/negative') return { title: 'Minus stock', crumbs: ['Stock', 'Minus stock'] };
+  if (pathname === '/stock/counts') return { title: 'Stock counts', crumbs: ['Stock', 'Stock counts'] };
+  if (/^\/stock\/counts\/[^/]+$/.test(pathname)) return { title: 'Stock count', crumbs: ['Stock', 'Stock counts', 'Stock count'] };
   if (pathname === '/admin/users') return { title: 'Users', crumbs: ['Administration', 'Users'] };
   if (pathname === '/admin/permissions') {
     return { title: 'Roles & permissions', crumbs: ['Administration', 'Roles & permissions'] };

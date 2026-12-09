@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom';
+import { COUNT_REASON_PATTERN } from '../counts/types';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { EmptyState, ErrorState, LoadingState, SearchField } from '../../../design-system/components';
 import {
@@ -303,7 +305,17 @@ function itemLabel(info: ItemInfo | undefined) {
 }
 
 function Reason({ reason }: { reason: string | null }) {
-  return reason ? <span title={reason} className="text-ink-muted">{reason}</span> : <span className="text-ink-muted">—</span>;
+  if (!reason) return <span className="text-ink-muted">—</span>;
+  // ADR-0019 D-04 (design 4, Stock ledger): a count adjustment links to its count.
+  const count = COUNT_REASON_PATTERN.exec(reason);
+  if (count) {
+    return (
+      <Link to={`/stock/counts?q=${encodeURIComponent(count[1]!)}`} title="Open the stock count" className="font-medium text-ink underline-offset-2 hover:underline">
+        {reason}
+      </Link>
+    );
+  }
+  return <span title={reason} className="text-ink-muted">{reason}</span>;
 }
 
 interface MovementGroupProps {
@@ -384,7 +396,11 @@ function MovementCards({ movements, items, showItem, locationName }: CardsProps)
               <span className="text-[13px] text-ink">{locationName(movement.location_id)}</span>
               <SignedQuantity value={movement.quantity_delta} unit={info?.unit} />
             </div>
-            {movement.reason ? <p className="break-words text-[13px] text-ink-secondary">{movement.reason}</p> : null}
+            {movement.reason ? (
+              <p className="break-words text-[13px] text-ink-secondary">
+                <Reason reason={movement.reason} />
+              </p>
+            ) : null}
           </li>
         );
       })}
