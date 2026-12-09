@@ -1,4 +1,4 @@
-import { requireItemEditor } from '../../auth/context.js';
+import { requirePermission } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { brandIdSchema, brandInputSchema, brandPatchSchema } from '../domain/brand.js';
 import type { BrandRepository } from './brand-repository.js';
@@ -7,7 +7,7 @@ export class BrandService {
   constructor(private readonly repository: BrandRepository) {}
 
   async create(body: unknown, context: unknown) {
-    const auth = requireItemEditor(context);
+    const auth = requirePermission(context, 'brand.manage');
     const input = brandInputSchema.parse(body);
     const existing = await this.repository.findActiveByName(input.name);
     if (existing) throw new AppError(409, 'DUPLICATE_BRAND_NAME', 'A brand with this name already exists');
@@ -15,7 +15,7 @@ export class BrandService {
   }
 
   async update(id: unknown, body: unknown, context: unknown) {
-    const auth = requireItemEditor(context);
+    const auth = requirePermission(context, 'brand.manage');
     const patch = brandPatchSchema.parse(body);
     if (patch.name !== undefined) {
       const existing = await this.repository.findActiveByName(patch.name);
@@ -29,7 +29,7 @@ export class BrandService {
   }
 
   async list(context: unknown) {
-    requireItemEditor(context);
+    requirePermission(context, 'brand.view');
     return this.repository.list();
   }
 }

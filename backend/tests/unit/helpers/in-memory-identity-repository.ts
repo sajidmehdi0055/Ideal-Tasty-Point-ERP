@@ -1,8 +1,9 @@
 import { AppError } from '../../../src/errors.js';
 import type {
-  AuditEvent, IdentityRepository, IdentityTransaction, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionRecord, UserChanges,
+  AuditEvent, IdentityRepository, PermissionGrants, IdentityTransaction, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionRecord, UserChanges,
 } from '../../../src/identity/application/identity-repository.js';
-import type { UserRecord } from '../../../src/identity/domain/user.js';
+import type { Role, UserRecord } from '../../../src/identity/domain/user.js';
+import { GRANTABLE_CODES, type EditableRole, type PermissionOverride } from '../../../src/identity/domain/permissions.js';
 
 interface StoredSession extends SessionRecord {
   refresh_token_hash: string;
@@ -23,6 +24,16 @@ export class InMemoryIdentityRepository implements IdentityRepository {
   /** Rotation history: token hash -> session and rotation time. */
   history = new Map<string, { sessionId: string; rotatedAt: Date; graceAllowed: boolean }>();
   touches = 0;
+  /** Seeded like the migration: Manager every grantable code, Store Keeper none. */
+  rolePermissions: Record<EditableRole, Set<string>> = { MANAGER: new Set(GRANTABLE_CODES), STORE_KEEPER: new Set() };
+  overrides = new Map<string, PermissionOverride[]>();
+
+  grantsOf(userId: string, role: Role): PermissionGrants {
+    return {
+      rolePermissions: role === 'OWNER' ? [] : [...this.rolePermissions[role]],
+      overrides: (this.overrides.get(userId) ?? []).map(o => ({ ...o })),
+    };
+  }
 
   async transaction<T>(work: (tx: IdentityTransaction) => Promise<T>): Promise<T> {
     const snapshot = {
@@ -30,6 +41,8 @@ export class InMemoryIdentityRepository implements IdentityRepository {
       sessions: new Map([...this.sessions].map(([id, session]) => [id, { ...session }])),
       audit: [...this.audit],
       history: new Map(this.history),
+      rolePermissions: { MANAGER: new Set(this.rolePermissions.MANAGER), STORE_KEEPER: new Set(this.rolePermissions.STORE_KEEPER) },
+      overrides: new Map(this.overrides),
     };
     try {
       return await work(this.tx());
@@ -38,6 +51,8 @@ export class InMemoryIdentityRepository implements IdentityRepository {
       this.sessions = snapshot.sessions;
       this.audit = snapshot.audit;
       this.history = snapshot.history;
+      this.rolePermissions = snapshot.rolePermissions;
+      this.overrides = snapshot.overrides;
       throw error;
     }
   }
@@ -108,6 +123,18 @@ export class InMemoryIdentityRepository implements IdentityRepository {
         return count;
       },
       appendAudit: async (event: AuditEvent) => { this.audit.push(event); },
+      lockRolePermissions: async (role: EditableRole) => [...this.rolePermissions[role]],
+      setRolePermissions: async (role: EditableRole, added: string[], removed: string[]) => {
+        const next = new Set(this.rolePermissions[role]);
+        for (const code of removed) next.delete(code);
+        for (const code of added) next.add(code);
+        this.rolePermissions = { ...this.rolePermissions, [role]: next };
+      },
+      findOverrides: async (userId: string) => (this.overrides.get(userId) ?? []).map(o => ({ ...o })),
+      setOverrides: async (userId: string, removedCodes: string[], added: PermissionOverride[]) => {
+        const kept = (this.overrides.get(userId) ?? []).filter(o => !removedCodes.includes(o.code));
+        this.overrides.set(userId, [...kept, ...added.map(o => ({ ...o }))]);
+      },
     };
   }
 
@@ -117,7 +144,11 @@ export class InMemoryIdentityRepository implements IdentityRepository {
   async findSessionWithUser(sessionId: string) {
     const session = this.sessions.get(sessionId);
     const user = session ? this.users.get(session.user_id) : undefined;
-    return session && user ? { session: copySession(session), user: copyUser(user) } : null;
+    return session && user ? { session: copySession(session), user: copyUser(user), grants: this.grantsOf(user.id, user.role) } : null;
+  }
+  async findPermissionGrants(userId: string, role: Role) { return this.grantsOf(userId, role); }
+  async listRolePermissions() {
+    return { MANAGER: [...this.rolePermissions.MANAGER], STORE_KEEPER: [...this.rolePermissions.STORE_KEEPER] };
   }
   async touchSession(sessionId: string, now: Date, idleExpiresAt: Date) {
     const session = this.sessions.get(sessionId);

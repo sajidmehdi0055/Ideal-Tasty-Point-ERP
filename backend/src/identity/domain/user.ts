@@ -65,7 +65,8 @@ export interface UserRecord {
   updated_at: Date;
 }
 
-export interface CurrentUser {
+/** The user fields shared by CurrentUser and UserSummary. */
+export interface UserBasics {
   id: string;
   username: string;
   display_name: string;
@@ -74,7 +75,12 @@ export interface CurrentUser {
   must_change_password: boolean;
 }
 
-export interface UserSummary extends CurrentUser {
+/** The signed-in user; `permissions` = effective codes in catalog order (ADR-0015). */
+export interface CurrentUser extends UserBasics {
+  permissions: string[];
+}
+
+export interface UserSummary extends UserBasics {
   active: boolean;
   locked_until: string | null;
   last_login_at: string | null;
@@ -88,11 +94,15 @@ export interface LoginResult {
   user: CurrentUser;
 }
 
-export function toCurrentUser(user: UserRecord): CurrentUser {
+function toUserBasics(user: UserRecord): UserBasics {
   return {
     id: user.id, username: user.username, display_name: user.display_name, role: user.role,
     branch_id: user.branch_id, must_change_password: user.must_change_password,
   };
+}
+
+export function toCurrentUser(user: UserRecord, permissions: Iterable<string>): CurrentUser {
+  return { ...toUserBasics(user), permissions: [...permissions] };
 }
 
 export function isLocked(user: Pick<UserRecord, 'locked_until'>, now: Date): boolean {
@@ -101,7 +111,7 @@ export function isLocked(user: Pick<UserRecord, 'locked_until'>, now: Date): boo
 
 export function toUserSummary(user: UserRecord, now: Date): UserSummary {
   return {
-    ...toCurrentUser(user),
+    ...toUserBasics(user),
     active: user.active,
     locked_until: isLocked(user, now) && user.locked_until ? user.locked_until.toISOString() : null,
     last_login_at: user.last_login_at ? user.last_login_at.toISOString() : null,

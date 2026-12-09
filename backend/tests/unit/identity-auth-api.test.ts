@@ -2,6 +2,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { hashPassword } from '../../src/identity/crypto/password.js';
 import { signAccessToken } from '../../src/identity/crypto/jwt.js';
+import { ALL_PERMISSION_CODES } from '../../src/identity/domain/permissions.js';
 import { addUser, identityApp, refreshCookieOf, TEST_SECRET, testConfig } from './helpers/identity-app.js';
 
 const PASSWORD = 'good-password-1';
@@ -41,7 +42,7 @@ describe('POST /api/auth/login', () => {
     const body = response.json();
     expect(body).toEqual({
       access_token: expect.any(String), expires_in: 900,
-      user: { id: ctx.owner.id, username: 'owner.one', display_name: 'Owner One', role: 'OWNER', branch_id: 'branch-main', must_change_password: false },
+      user: { id: ctx.owner.id, username: 'owner.one', display_name: 'Owner One', role: 'OWNER', branch_id: 'branch-main', must_change_password: false, permissions: [...ALL_PERMISSION_CODES] },
     });
     expect(JSON.stringify(body)).not.toContain('password_hash');
     const setCookie = String(response.headers['set-cookie']);
@@ -147,7 +148,7 @@ describe('GET /api/auth/me and Bearer handling', () => {
     const { token } = await signIn(ctx);
     const response = await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers: bearer(token) });
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ id: ctx.owner.id, username: 'owner.one', display_name: 'Owner One', role: 'OWNER', branch_id: 'branch-main', must_change_password: false });
+    expect(response.json()).toEqual({ id: ctx.owner.id, username: 'owner.one', display_name: 'Owner One', role: 'OWNER', branch_id: 'branch-main', must_change_password: false, permissions: [...ALL_PERMISSION_CODES] });
   });
 
   it.each([

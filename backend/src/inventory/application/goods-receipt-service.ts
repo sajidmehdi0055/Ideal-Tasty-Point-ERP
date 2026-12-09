@@ -1,4 +1,4 @@
-import { requireItemEditor } from '../../auth/context.js';
+import { requirePermission } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { goodsReceiptIdSchema, goodsReceiptInputSchema } from '../domain/goods-receipt.js';
 import type { GoodsReceiptRepository } from './goods-receipt-repository.js';
@@ -7,7 +7,7 @@ export class GoodsReceiptService {
   constructor(private readonly repository: GoodsReceiptRepository) {}
 
   async create(body: unknown, context: unknown, idempotencyKey?: unknown) {
-    const auth = requireItemEditor(context);
+    const auth = requirePermission(context, 'receipt.create');
     if (idempotencyKey !== undefined && (typeof idempotencyKey !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(idempotencyKey))) {
       throw new AppError(400, 'INVALID_IDEMPOTENCY_KEY', 'Idempotency-Key must be 1–128 letters, digits, underscores or hyphens');
     }
@@ -20,11 +20,11 @@ export class GoodsReceiptService {
   }
 
   async list(context: unknown) {
-    return this.repository.list(requireItemEditor(context));
+    return this.repository.list(requirePermission(context, 'receipt.view'));
   }
 
   async get(id: unknown, context: unknown) {
-    const auth = requireItemEditor(context);
+    const auth = requirePermission(context, 'receipt.view');
     const receipt = await this.repository.get(goodsReceiptIdSchema.parse(id), auth);
     if (!receipt) throw new AppError(404, 'RECEIPT_NOT_FOUND', 'Goods receipt not found');
     return receipt;

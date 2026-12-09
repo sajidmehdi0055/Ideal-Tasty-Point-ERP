@@ -1,8 +1,20 @@
 import { z } from 'zod';
 import type { FastifyRequest } from 'fastify';
 import { AppError } from '../errors.js';
+import { defaultRolePermissions, isKnownPermission } from '../identity/domain/permissions.js';
 
-export interface AuthContext { userId: string; role: string; branchId: string }
+export interface AuthContext {
+  userId: string;
+  role: string;
+  branchId: string;
+  /**
+   * Effective permission codes (ADR-0015), loaded from the database with the
+   * session. Absent for trusted contexts injected without one (tests): then
+   * the role's starting permissions apply (Owner all, Manager every grantable
+   * code, others none).
+   */
+  permissions?: ReadonlySet<string>;
+}
 
 /** Trusted composition boundary. Never populate this from unverified client headers. */
 export type AuthContextProvider = (request: FastifyRequest) => Promise<AuthContext | null>;
@@ -11,20 +23,27 @@ const contextSchema = z.object({
   userId: z.string().trim().min(1),
   role: z.string().min(1),
   branchId: z.string().trim().min(1),
+  permissions: z.custom<ReadonlySet<string>>(value => value instanceof Set).optional(),
 }).strict();
 
-/** Any valid, trusted AuthContext (401 otherwise). Role checks stay with each feature's own guard. */
+/** Any valid, trusted AuthContext (401 otherwise). Permission checks use requirePermission. */
 export function requireAuthenticated(value: unknown): AuthContext {
   const result = contextSchema.safeParse(value);
   if (!result.success) throw new AppError(401, 'UNAUTHENTICATED', 'Valid authorization context required');
-  return result.data;
+  const { permissions, ...rest } = result.data;
+  return permissions === undefined ? rest : { ...rest, permissions };
 }
 
-export function requireItemEditor(value: unknown): AuthContext {
-  const result = contextSchema.safeParse(value);
-  if (!result.success) throw new AppError(401, 'UNAUTHENTICATED', 'Valid authorization context required');
-  if (result.data.role !== 'OWNER' && result.data.role !== 'MANAGER') {
-    throw new AppError(403, 'FORBIDDEN', 'Item creation/editing requires Owner or Manager');
+export function hasPermission(context: AuthContext, code: string): boolean {
+  return context.permissions ? context.permissions.has(code) : defaultRolePermissions(context.role).includes(code);
+}
+
+/** 401 without a valid context; 403 FORBIDDEN unless the caller's effective permissions contain `code`. */
+export function requirePermission(value: unknown, code: string): AuthContext {
+  if (!isKnownPermission(code)) throw new Error(`Unknown permission code ${code}`);
+  const context = requireAuthenticated(value);
+  if (!hasPermission(context, code)) {
+    throw new AppError(403, 'FORBIDDEN', `This action needs the permission "${code}"`);
   }
-  return result.data;
+  return context;
 }

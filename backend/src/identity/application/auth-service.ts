@@ -9,7 +9,8 @@ import {
   changePasswordSchema, isLocked, loginSchema, toCurrentUser, USERNAME_PATTERN, type LoginResult, type UserRecord,
 } from '../domain/user.js';
 import { addMinutes, earliest } from '../domain/user-rules.js';
-import type { AuditActor, AuditEvent, IdentityRepository, SessionRecord } from './identity-repository.js';
+import { effectivePermissions } from '../domain/permissions.js';
+import type { AuditActor, AuditEvent, IdentityRepository, PermissionGrants, SessionRecord } from './identity-repository.js';
 
 export interface RequestMeta { ip: string | null; userAgent: string | null }
 
@@ -24,7 +25,13 @@ export interface IssuedSession {
 export interface ResolvedSession {
   user: UserRecord;
   session: SessionRecord;
+  /** Effective permission codes in catalog order (ADR-0015). */
+  permissions: string[];
   context: AuthContext;
+}
+
+export function permissionsOf(user: Pick<UserRecord, 'role'>, grants: PermissionGrants): string[] {
+  return effectivePermissions(user.role, grants.rolePermissions, grants.overrides);
 }
 
 /** Activity on a session is written at most once per minute. */
@@ -66,13 +73,14 @@ export class AuthService {
     private readonly clock: () => Date,
   ) {}
 
-  private issue(user: UserRecord, session: Pick<SessionRecord, 'id' | 'absolute_expires_at'>, refreshToken: string, now: Date): IssuedSession {
+  private async issue(user: UserRecord, session: Pick<SessionRecord, 'id' | 'absolute_expires_at'>, refreshToken: string, now: Date): Promise<IssuedSession> {
     const lifetime = this.config.accessTokenMinutes * 60;
+    const permissions = permissionsOf(user, await this.repository.findPermissionGrants(user.id, user.role));
     return {
       result: {
         access_token: signAccessToken({ sub: user.id, sid: session.id }, this.config.jwtSecret, now, lifetime),
         expires_in: lifetime,
-        user: toCurrentUser(user),
+        user: toCurrentUser(user, permissions),
       },
       refreshToken,
       refreshMaxAgeSeconds: Math.floor((session.absolute_expires_at.getTime() - now.getTime()) / 1000),
@@ -270,7 +278,7 @@ export class AuthService {
     if (!claims) return null;
     const found = await this.repository.findSessionWithUser(claims.sid);
     if (!found) return null;
-    const { session, user } = found;
+    const { session, user, grants } = found;
     if (session.user_id !== claims.sub || session.revoked_at) return null;
     if (now >= session.idle_expires_at || now >= session.absolute_expires_at) return null;
     if (!user.active) return null;
@@ -280,7 +288,11 @@ export class AuthService {
       session.last_used_at = now;
       session.idle_expires_at = idle;
     }
-    return { user, session, context: { userId: user.id, role: user.role, branchId: user.branch_id } };
+    const permissions = permissionsOf(user, grants);
+    return {
+      user, session, permissions,
+      context: { userId: user.id, role: user.role, branchId: user.branch_id, permissions: new Set(permissions) },
+    };
   }
 
   async changePassword(resolved: ResolvedSession, body: unknown, meta: RequestMeta): Promise<IssuedSession> {

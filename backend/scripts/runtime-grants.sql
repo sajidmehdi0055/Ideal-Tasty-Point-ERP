@@ -98,3 +98,12 @@ GRANT UPDATE (refresh_token_hash, last_used_at, idle_expires_at, revoked_at, rev
 GRANT INSERT (token_hash, session_id, rotated_at, grace_allowed) ON user_session_refresh_history TO :"runtime_role";
 GRANT INSERT (id, event_type, actor_user_id, actor_role, actor_branch_id, target_user_id, username_attempted, ip, details)
   ON identity_audit TO :"runtime_role";
+
+-- Identity 1B (ADR-0015): permission matrix. DELETE is granted on these two
+-- tables only: a permission change replaces rows, and every change writes a
+-- PERMISSIONS_CHANGED row (before/after added and removed codes) to the
+-- append-only identity_audit in the same transaction. Never on audit tables;
+-- TRUNCATE is rejected by triggers. granted_at/set_at are set by the API.
+GRANT SELECT, DELETE ON role_permission, user_permission_override TO :"runtime_role";
+GRANT INSERT (role, permission_code, granted_at, granted_by) ON role_permission TO :"runtime_role";
+GRANT INSERT (user_id, permission_code, effect, set_at, set_by) ON user_permission_override TO :"runtime_role";

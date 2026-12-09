@@ -50,7 +50,7 @@ export function registerAuthRoutes(app: FastifyInstance, auth: AuthService, reso
   app.get('/api/auth/me', async request => {
     const resolved = await resolveSession(request);
     if (!resolved) throw unauthenticated();
-    return toCurrentUser(resolved.user);
+    return toCurrentUser(resolved.user, resolved.permissions);
   });
 
   app.post('/api/auth/change-password', async (request, reply) => {

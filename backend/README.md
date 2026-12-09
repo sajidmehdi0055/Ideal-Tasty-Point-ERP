@@ -60,6 +60,19 @@ Settings (in `backend/.env`; defaults are ADR-0014 defaults the owner may revise
 5. Create the first Owner with `npm run user:create-owner`.
 6. Set `DATABASE_URL` back to the runtime login and start the API. Owners then add the other users in the app.
 
+## Permissions (ADR-0015)
+
+Endpoints and error codes: [docs/engineering/identity-1b-contract.md](../docs/engineering/identity-1b-contract.md). Catalog (codes, groups, labels, Owner-only flags): `src/identity/domain/permissions.ts`, the single source of truth.
+
+- Every Inventory action checks one permission code (e.g. `item.view`, `receipt.create`, `stock.adjust`); missing → `403 FORBIDDEN`. Changing a supplier's or location's `active` status additionally needs `supplier.deactivate` / `location.deactivate`, which stay Owner-only, as does `users.manage` (all of `/api/users*` and `/api/permissions*`).
+- Required permissions: each code lists what it `requires` (ADR-0015 table, returned in `GET /api/permissions`). A role list must include everything its codes require (otherwise `400 PERMISSION_REQUIRES { missing }`), and a code is effective only while everything it requires is effective.
+- Effective permissions = (role permissions ∪ per-user Allow) − per-user Block, then codes whose requirements are missing are dropped (repeatedly). Owners always have every code and cannot be edited. They are read from the database with the session on every request, so a change applies to the next request; `CurrentUser.permissions` (login, refresh, change-password, me) lists them.
+- Starting values keep the earlier behaviour: Manager has every grantable code, Store Keeper none. Where the sections below say "Owner/Manager", that describes these starting values; the Owners can now change them.
+- Tables (migration `202612090003_identity_permissions`, additive): `role_permission` (MANAGER seeded) and `user_permission_override`. Each change replaces rows in one transaction with a `PERMISSIONS_CHANGED` row in `identity_audit` (added and removed codes); a change that changes nothing writes no row. The migration also widens the Inventory audit tables' `actor_role` check to include `STORE_KEEPER`, so a Store Keeper who is granted an action can be recorded as its actor.
+- Runtime grants: SELECT/INSERT/DELETE on the two permission tables only (rows are replaced; every change is audited); no UPDATE, no TRUNCATE (also blocked by triggers).
+
+**Upgrading to 1B:** stop the API, run `npm run migrate` with the migration-owner `DATABASE_URL` (owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql`, start the API. Nothing changes for anyone until an Owner edits the matrix.
+
 ## API contract
 
 - `POST /api/inventory/items`: returns 201 and the persisted item after item and audit transaction commit.

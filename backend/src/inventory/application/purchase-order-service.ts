@@ -1,4 +1,4 @@
-import { requireItemEditor } from '../../auth/context.js';
+import { requirePermission } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import {
   purchaseOrderIdSchema, purchaseOrderInputSchema, purchaseOrderListQuerySchema, purchaseOrderPatchSchema, purchaseOrderReasonSchema,
@@ -11,14 +11,14 @@ export class PurchaseOrderService {
   constructor(private readonly repository: PurchaseOrderRepository) {}
 
   async create(body: unknown, context: unknown) {
-    const auth = requireItemEditor(context);
+    const auth = requirePermission(context, 'po.manage');
     const order = await this.repository.create(purchaseOrderInputSchema.parse(body), auth);
     if (!order) throw new AppError(404, 'NOT_FOUND', 'Referenced item not found');
     return order;
   }
 
   async update(id: unknown, body: unknown, context: unknown) {
-    const auth = requireItemEditor(context);
+    const auth = requirePermission(context, 'po.manage');
     const orderId = purchaseOrderIdSchema.parse(id);
     const order = await this.repository.update(orderId, purchaseOrderPatchSchema.parse(body), auth);
     if (!order) throw notFound();
@@ -26,7 +26,7 @@ export class PurchaseOrderService {
   }
 
   async cancel(id: unknown, body: unknown, context: unknown) {
-    const auth = requireItemEditor(context);
+    const auth = requirePermission(context, 'po.manage');
     const orderId = purchaseOrderIdSchema.parse(id);
     const order = await this.repository.cancel(orderId, purchaseOrderReasonSchema.parse(body).reason, auth);
     if (!order) throw notFound();
@@ -34,7 +34,7 @@ export class PurchaseOrderService {
   }
 
   async close(id: unknown, body: unknown, context: unknown) {
-    const auth = requireItemEditor(context);
+    const auth = requirePermission(context, 'po.manage');
     const orderId = purchaseOrderIdSchema.parse(id);
     const order = await this.repository.close(orderId, purchaseOrderReasonSchema.parse(body).reason, auth);
     if (!order) throw notFound();
@@ -42,12 +42,12 @@ export class PurchaseOrderService {
   }
 
   async list(query: unknown, context: unknown) {
-    const auth = requireItemEditor(context);
+    const auth = requirePermission(context, 'po.view');
     return this.repository.list(purchaseOrderListQuerySchema.parse(query ?? {}), auth);
   }
 
   async get(id: unknown, context: unknown) {
-    const auth = requireItemEditor(context);
+    const auth = requirePermission(context, 'po.view');
     const order = await this.repository.get(purchaseOrderIdSchema.parse(id), auth);
     if (!order) throw notFound();
     return order;
