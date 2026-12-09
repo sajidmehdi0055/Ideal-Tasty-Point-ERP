@@ -86,6 +86,7 @@ A recommendation is the Master's proposal, not an approved rule.
 
 | ID | Decision | Date | Record |
 |---|---|---|---|
+| Q-036 | Kitchen demand and count details OQ-1 to OQ-11 (kitchen freezers count as kitchen, blind count, partial counts, approvals final, Store Keeper starting permissions, etc.) — all as recommended | 2026-12-09 | ADR-0019 (update) |
 | Q-032 | Kitchen demand: items carry a yes/no "needs approval" setting; approval items go to a kitchen only through an approved demand, others can be sent directly | 2026-12-09 | [ADR-0019](../decisions/ADR-0019-kitchen-demand-and-stock-count.md) |
 | Q-033 | Demands are created by a new Kitchen login; Manager or Owner approves | 2026-12-09 | ADR-0019 |
 | Q-034 | Store sends what is available; the rest of a demand stays open | 2026-12-09 | ADR-0019 |

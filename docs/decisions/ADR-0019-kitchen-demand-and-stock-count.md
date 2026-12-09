@@ -41,3 +41,23 @@ Roadmap: Phase 4A (kitchen issue / requisition, B-04 rest, INV-24) and 4C (physi
 
 1. Architect: data model, API contract and screens for D-01 to D-04 (docs only), checked against ADR-0011, ADR-0015, ADR-0018.
 2. Build after ADR-0018 (negative stock on transfers) is merged, because both change transfers.
+
+## Update 2026-12-09 (Asia/Karachi ~13:45): owner answers to the design questions
+
+The Architect's design (docs/engineering/phase4-kitchen-demand-count-design.md, section 7) listed OQ-1 to OQ-11. The owner answered in the question form; every answer is the recommendation:
+
+| OQ | Decision |
+|---|---|
+| OQ-1 | A freezer under a kitchen counts as that kitchen; Upper → Lower Kitchen is also "to a kitchen" (approval items need a demand). |
+| OQ-2 | Switching an item's approval setting **on** applies at once to open demand lines not yet decided; switching it **off** does not release lines already waiting. |
+| OQ-3 | Cancelling a transfer made from a demand makes that quantity open again on the demand. |
+| OQ-4 | A short receipt in the kitchen does not reopen the demand; the kitchen makes a new demand. |
+| OQ-5 | Store Keeper starts with: view demands, send from demand / close remainder, view counts, enter counts, plus what they need (view items, view locations, view transfers, send transfers). Owners can untick. |
+| OQ-6 | Blind count: the counter does not see the system quantity; only the Manager / Owner finalising does. |
+| OQ-7 | Cut-off: anything entered after an item was counted counts as after the count; pending receipts and transfers are entered before counting. |
+| OQ-8 | Finalising is blocked for an item while stock sent to that location is still waiting to be received. |
+| OQ-9 | If a count adjustment would lower a balance that is already below zero, the line goes back for recount (ADR-0018 unchanged). |
+| OQ-10 | A count may cover the whole location or chosen items only; items not on the count are untouched. |
+| OQ-11 | Approval and rejection are final; more need → new demand. |
+
+Status of D-01 to D-04 DEFAULT points: D-01 store-to-store/freezer not affected (except kitchen freezers, OQ-1) and D-02 one kitchen per Kitchen user are kept; the owner did not change them.
