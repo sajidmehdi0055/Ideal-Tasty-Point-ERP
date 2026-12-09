@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Card, ErrorState, LoadingState, NoAccessState, useToast } from '../../design-system/components';
-import { useCurrentUser } from '../../lib/auth';
-import { canEditInventory } from '../../lib/auth-types';
+import { useCan } from '../../lib/auth';
+import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
 import { ApiError } from '../../lib/api-client';
 import { createItem, getItem, updateItem } from './api';
 import { ItemForm } from './components/ItemForm';
@@ -19,7 +19,7 @@ function describeItemError(error: ApiError): string {
     return 'Not signed in — your session has ended. Sign in again.';
   }
   if (error.status === 403) {
-    return "Your role doesn't have permission — only Owner or Manager can create or edit items (INV-11).";
+    return NO_PERMISSION_MESSAGE;
   }
   if (error.status === 404) return 'Item not found for your branch.';
   return error.message;
@@ -29,7 +29,9 @@ export function ItemFormPage() {
   const { id } = useParams<{ id: string }>();
   const mode: 'create' | 'edit' = id ? 'edit' : 'create';
   const navigate = useNavigate();
-  const canEditItems = canEditInventory(useCurrentUser().role);
+  const can = useCan();
+  // Create needs item.create; edit needs item.edit (and item.view to load the item) — ADR-0015.
+  const canEditItems = mode === 'create' ? can('item.create') : can('item.edit') && can('item.view');
   const toast = useToast();
 
   const [item, setItem] = useState<Item | undefined>(undefined);
@@ -90,8 +92,8 @@ export function ItemFormPage() {
     return (
       <NoAccessState
         title="Not permitted"
-        who="Owner or Manager"
-        message="Only Owner or Manager can create or edit items."
+        who=""
+        message={`You don't have permission to ${mode === 'create' ? 'create' : 'edit'} items. An Owner can give it to you in Administration → Roles & permissions.`}
       />
     );
   }

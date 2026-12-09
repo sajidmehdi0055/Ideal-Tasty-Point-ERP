@@ -10,8 +10,8 @@ import {
   type SummaryTile,
 } from '../../../design-system/components';
 import { formatQuantity, formatSignedQuantity, unitLabel } from '../../../lib/format';
-import { useCurrentUser } from '../../../lib/auth';
-import { canEditInventory } from '../../../lib/auth-types';
+import { useCan } from '../../../lib/auth';
+import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { useMediaQuery } from '../../../lib/use-media-query';
 import { listBalances, listLocations, listTransfers } from '../api';
 import { describeStockError } from '../format';
@@ -57,13 +57,16 @@ interface StockLedgerPageProps {
   now?: Date | undefined;
 }
 
-/** Stock Ledger screen (UI-STOCK-001 G1–G7, Direction A refresh UI-REFRESH-001). Owner / Manager only (G-5). */
+/**
+ * Stock Ledger screen (UI-STOCK-001 G1–G7, Direction A refresh UI-REFRESH-001). ADR-0015: needs `stock.view`;
+ * Opening stock needs `stock.opening`, Adjust needs `stock.adjust`.
+ */
 export function StockLedgerPage({ now }: StockLedgerPageProps = {}) {
-  const { role } = useCurrentUser();
-  if (!canEditInventory(role)) {
-    return <NoAccessState title="You don't have access to the Stock Ledger" who="Owner and Manager" />;
+  const can = useCan();
+  if (!can('stock.view')) {
+    return <NoAccessState title="You don't have access to the Stock Ledger" who="" message={NO_PERMISSION_MESSAGE} />;
   }
-  return <StockLedgerContent now={now} />;
+  return <StockLedgerContent now={now} canOpening={can('stock.opening')} canAdjust={can('stock.adjust')} />;
 }
 
 function plural(count: number, one: string, many: string) {
@@ -122,7 +125,15 @@ function buildTiles(balances: BalancesState, locations: StockLocation[], hideZer
   ];
 }
 
-function StockLedgerContent({ now }: { now: Date | undefined }) {
+function StockLedgerContent({
+  now,
+  canOpening,
+  canAdjust,
+}: {
+  now: Date | undefined;
+  canOpening: boolean;
+  canAdjust: boolean;
+}) {
   const isWide = useMediaQuery('(min-width: 768px)');
   const toast = useToast();
   const tabsId = useId();
@@ -254,7 +265,7 @@ function StockLedgerContent({ now }: { now: Date | undefined }) {
 
   // G4: Opening stock uses the item list/search endpoint (D-1); not shown on mobile (G7).
   const openingStock =
-    isWide && ready ? (
+    isWide && ready && canOpening ? (
       <Button onClick={() => setOpening(true)} className="font-semibold">
         Opening stock
       </Button>
@@ -332,9 +343,9 @@ function StockLedgerContent({ now }: { now: Date | undefined }) {
         onHideZeroChange={setHideZero}
         state={balancesState}
         onRetry={() => setBalancesRetry(token => token + 1)}
-        onAddOpening={isWide ? () => setOpening(true) : undefined}
+        onAddOpening={isWide && canOpening ? () => setOpening(true) : undefined}
         onHistory={openHistory}
-        onAdjust={setAdjusting}
+        onAdjust={canAdjust ? setAdjusting : undefined}
       />
     ) : (
       <MovementsView

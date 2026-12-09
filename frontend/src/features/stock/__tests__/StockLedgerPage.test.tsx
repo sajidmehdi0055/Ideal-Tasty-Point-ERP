@@ -628,9 +628,11 @@ describe('Stock Ledger — Direction A refresh (UI-REFRESH-001)', () => {
     expect(stockApi.listLocations).toHaveBeenCalledTimes(2);
   });
 
-  it('shows the no-access state (Owner and Manager only) without any API call', () => {
+  it('shows the no-access state without stock.view (Store Keeper default), without any API call', () => {
     renderPage(undefined, 'STORE_KEEPER');
-    expect(screen.getByText('Only Owner and Manager can see this page. Ask the owner for access.')).toBeInTheDocument();
+    expect(
+      screen.getByText("You don't have permission for this. An Owner can give it to you in Administration → Roles & permissions."),
+    ).toBeInTheDocument();
     expect(stockApi.listLocations).not.toHaveBeenCalled();
     expect(stockApi.listTransfers).not.toHaveBeenCalled();
   });

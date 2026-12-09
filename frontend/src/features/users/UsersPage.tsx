@@ -23,12 +23,13 @@ import {
 } from '../../design-system/data-table';
 import { UsersIcon } from '../../design-system/icons';
 import { useCurrentUser } from '../../lib/auth';
-import { ROLE_LABELS } from '../../lib/auth-types';
+import { can, ROLE_LABELS } from '../../lib/auth-types';
 import { formatDateTime } from '../../lib/format';
 import { createUser, listUsers, resetUserPassword, revokeUserSessions, updateUser } from './api';
 import { describeUsersError, userStatus } from './messages';
 import type { CreateUserInput, UpdateUserInput, UserSummary } from './types';
 import { ResetPasswordDialog, SignOutEverywhereDialog, UserFormDialog } from './UserDialogs';
+import { UserPermissionsDialog } from './UserPermissionsDialog';
 
 type Status = 'loading' | 'live' | 'error';
 
@@ -36,7 +37,8 @@ type DialogState =
   | { kind: 'create' }
   | { kind: 'edit'; user: UserSummary }
   | { kind: 'reset'; user: UserSummary }
-  | { kind: 'revoke'; user: UserSummary };
+  | { kind: 'revoke'; user: UserSummary }
+  | { kind: 'permissions'; user: UserSummary };
 
 /** Users table columns (screenId 'admin-users'). Name and Actions can never be hidden. */
 export const USER_COLUMNS: readonly ColumnDef[] = [
@@ -45,13 +47,14 @@ export const USER_COLUMNS: readonly ColumnDef[] = [
   { id: 'role', label: 'Role', minWidth: 100, defaultWidth: 130 },
   { id: 'status', label: 'Status', minWidth: 150, defaultWidth: 250 },
   { id: 'last_login', label: 'Last login', minWidth: 130, defaultWidth: 160 },
-  { id: 'actions', label: 'Actions', required: true, minWidth: 350, defaultWidth: 370, align: 'right', resizable: false },
+  { id: 'actions', label: 'Actions', required: true, minWidth: 450, defaultWidth: 470, align: 'right', resizable: false },
 ];
 
-/** Users screen (Identity 1A, `/admin/users`). Owner only; others see the no-access state and no API call is made. */
+/** Users screen (Identity 1A, `/admin/users`). Needs `users.manage` (Owner only); others see the no-access state and no API call is made. */
 export function UsersPage() {
   const user = useCurrentUser();
-  if (user.role !== 'OWNER') {
+  // users.manage is Owner only (ADR-0015).
+  if (!can(user, 'users.manage')) {
     return <NoAccessState title="You don't have access to Users" who="an Owner" />;
   }
   return <UsersContent currentUserId={user.id} />;
@@ -196,6 +199,17 @@ function UsersContent({ currentUserId }: { currentUserId: string }) {
                     >
                       Edit
                     </Button>
+                    {user.role !== 'OWNER' ? (
+                      // Owners always have every permission (409 OWNER_PERMISSIONS_FIXED), so only other roles get this.
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        aria-label={`Permissions of ${user.display_name}`}
+                        onClick={() => setDialog({ kind: 'permissions', user })}
+                      >
+                        Permissions
+                      </Button>
+                    ) : null}
                     {isSelf ? (
                       // The server refuses a reset of your own account (409 CANNOT_RESET_SELF).
                       // aria-disabled (not disabled) keeps it focusable so the tooltip can explain why.
@@ -275,6 +289,21 @@ function UsersContent({ currentUserId }: { currentUserId: string }) {
         <ResetPasswordDialog
           user={dialog.user}
           onReset={password => handleReset(dialog.user, password)}
+          onClose={closeDialog}
+        />
+      ) : null}
+      {dialog?.kind === 'permissions' ? (
+        <UserPermissionsDialog
+          user={dialog.user}
+          onSaved={result => {
+            const allowed = result.overrides.filter(override => override.effect === 'GRANT').length;
+            const blocked = result.overrides.length - allowed;
+            toast.success({
+              title: 'Permissions saved',
+              detail: `${dialog.user.display_name}: ${allowed} allowed, ${blocked} blocked on top of the ${ROLE_LABELS[dialog.user.role]} role. They see it on their next action.`,
+            });
+            closeDialog();
+          }}
           onClose={closeDialog}
         />
       ) : null}

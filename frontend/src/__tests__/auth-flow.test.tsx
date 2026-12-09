@@ -365,3 +365,33 @@ describe('signed in', () => {
     expect(calls('GET', '/api/users')).toHaveLength(0);
   });
 });
+
+describe('permissions from the session (Identity 1B)', () => {
+  it('opens Roles & permissions for an Owner from Administration', async () => {
+    routes['POST /api/auth/refresh'] = signedInAs(fakeUser('OWNER'));
+    routes['GET /api/permissions'] = () => jsonResponse({ catalog: [], roles: { OWNER: [], MANAGER: [], STORE_KEEPER: [] } });
+    startApp('/admin/permissions');
+    expect(await screen.findByRole('heading', { name: 'Roles & permissions', level: 2 })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Roles & permissions' })).toBeInTheDocument();
+  });
+
+  it('gives a Manager no Roles & permissions link and the no-access state, without an API call', async () => {
+    routes['POST /api/auth/refresh'] = signedInAs(fakeUser('MANAGER'));
+    startApp('/admin/permissions');
+    expect(await screen.findByText("You don't have access to Roles & permissions")).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Roles & permissions' })).not.toBeInTheDocument();
+    expect(calls('GET', '/api/permissions')).toHaveLength(0);
+  });
+
+  it('builds the sidebar from the permissions in the session answer', async () => {
+    routes['POST /api/auth/refresh'] = signedInAs(fakeUser('STORE_KEEPER', { permissions: ['item.view', 'stock.view'] }));
+    startApp('/items');
+    await screen.findByRole('button', { name: 'User menu: Asad Ali, Store Keeper' });
+    const rail = screen.getByRole('navigation', { name: 'Primary' });
+    expect(within(rail).getAllByRole('link').map(link => link.getAttribute('aria-label'))).toEqual([
+      'Item Master',
+      'Stock Ledger',
+    ]);
+  });
+});
+

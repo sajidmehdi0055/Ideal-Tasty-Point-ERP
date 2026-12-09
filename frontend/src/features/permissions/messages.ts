@@ -1,0 +1,36 @@
+import { ApiError, SERVER_UNREACHABLE_MESSAGE } from '../../lib/api-client';
+import type { PermissionInfo } from './types';
+
+function listOf(codes: unknown, catalog: readonly PermissionInfo[]): string {
+  if (!Array.isArray(codes) || codes.length === 0) return 'some permissions';
+  return codes
+    .map(code => {
+      const known = catalog.find(item => item.code === code);
+      return `“${known ? known.label : String(code)}”`;
+    })
+    .join(', ');
+}
+
+/** Message for a failed permission read or save (role matrix or a user's overrides). */
+export function describePermissionError(error: unknown, catalog: readonly PermissionInfo[] = []): string {
+  if (!(error instanceof ApiError)) return 'Something went wrong.';
+  switch (error.code) {
+    case 'NETWORK_ERROR':
+      return SERVER_UNREACHABLE_MESSAGE;
+    case 'UNKNOWN_PERMISSION':
+      return `The server does not know ${listOf(error.details?.codes, catalog)}. Reload the page and try again.`;
+    case 'OWNER_ONLY_PERMISSION':
+      return `${listOf(error.details?.codes, catalog)} can only belong to Owners and cannot be given or blocked here.`;
+    case 'ROLE_NOT_EDITABLE':
+      return 'The Owner role always has every permission and cannot be changed.';
+    case 'OWNER_PERMISSIONS_FIXED':
+      return 'An Owner always has every permission, so their permissions cannot be changed.';
+    case 'USER_NOT_FOUND':
+      return 'This user no longer exists. Close this dialog and refresh the list.';
+    case 'VALIDATION_ERROR':
+      return error.issues?.[0]?.message ?? error.message;
+  }
+  if (error.status === 401) return 'Not signed in — your session has ended. Sign in again.';
+  if (error.status === 403) return 'Only an Owner can change permissions.';
+  return error.message;
+}

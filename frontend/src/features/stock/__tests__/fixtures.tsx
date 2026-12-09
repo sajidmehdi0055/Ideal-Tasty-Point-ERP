@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ToastProvider } from '../../../design-system/components';
-import type { Role } from '../../../lib/auth-types';
+import type { CurrentUser, Role } from '../../../lib/auth-types';
 import { TestAuthProvider, fakeUser } from '../../../test/auth';
 import type { StockBalance, StockLocation, StockMovement } from '../types';
 
@@ -64,20 +64,24 @@ export function movement(
   return { id, item_id: itemId, location_id: loc.id, movement_type: type, quantity_delta: delta, reason, created_at: createdAt };
 }
 
+/** A role (with its ADR-0015 default permissions) or a full fake user (explicit permissions). */
+export type Who = Role | CurrentUser;
+const asUser = (who: Who) => (typeof who === 'string' ? fakeUser(who) : who);
+
 /** Renders as a fake signed-in user (default Owner) inside a router. */
-export function renderWithSession(ui: ReactNode, role: Role = 'OWNER') {
+export function renderWithSession(ui: ReactNode, role: Who = 'OWNER') {
   return render(
-    <TestAuthProvider user={fakeUser(role)}>
+    <TestAuthProvider user={asUser(role)}>
       <MemoryRouter>{ui}</MemoryRouter>
     </TestAuthProvider>,
   );
 }
 
 /** Like renderWithSession, plus a ToastProvider so success toasts can be asserted (UI-REFRESH-001). */
-export function renderWithProviders(ui: ReactNode, role: Role = 'OWNER') {
+export function renderWithProviders(ui: ReactNode, role: Who = 'OWNER') {
   return render(
     <ToastProvider>
-      <TestAuthProvider user={fakeUser(role)}>
+      <TestAuthProvider user={asUser(role)}>
         <MemoryRouter>{ui}</MemoryRouter>
       </TestAuthProvider>
     </ToastProvider>,

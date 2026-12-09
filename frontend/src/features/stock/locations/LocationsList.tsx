@@ -16,6 +16,9 @@ export const LOCATION_COLUMNS: readonly ColumnDef[] = [
   { id: 'actions', label: 'Actions', required: true, minWidth: 200, defaultWidth: 230, align: 'right', resizable: false },
 ];
 
+/** Without location.manage and location.deactivate there are no row actions, so no Actions column. */
+export const LOCATION_COLUMNS_READ_ONLY: readonly ColumnDef[] = LOCATION_COLUMNS.filter(column => column.id !== 'actions');
+
 /** Location type pill: Store / Kitchen neutral, Freezer info (as in the Direction A Locations frame). */
 export function LocationTypeBadge({ type }: { type: LocationType }) {
   return <Badge tone={type === 'FREEZER' ? 'info' : 'neutral'}>{LOCATION_TYPE_LABELS[type]}</Badge>;
@@ -23,8 +26,12 @@ export function LocationTypeBadge({ type }: { type: LocationType }) {
 
 interface LocationsListProps {
   rows: LocationRow[];
-  itemsInStock: Map<string, number>;
-  isOwner: boolean;
+  /** null when the user may not read stock balances (no `stock.view`): the count is shown as —. */
+  itemsInStock: Map<string, number> | null;
+  /** `location.manage` (ADR-0015): Rename. */
+  canManage: boolean;
+  /** `location.deactivate` (Owner only, ADR-0015): Activate / Deactivate. */
+  canDeactivate: boolean;
   busyId: string | undefined;
   onRename: (location: StockLocation) => void;
   onDeactivate: (location: StockLocation) => void;
@@ -40,7 +47,8 @@ export function LocationsTable({
   settings,
   rows,
   itemsInStock,
-  isOwner,
+  canManage,
+  canDeactivate,
   busyId,
   onRename,
   onDeactivate,
@@ -49,7 +57,7 @@ export function LocationsTable({
   return (
     <DataTable settings={settings} ariaLabel="Stock locations" maxHeight="max(320px, calc(100dvh - 400px))">
       {rows.map(({ location, depth, parent }) => {
-        const count = itemsInStock.get(location.id) ?? 0;
+        const count = itemsInStock ? (itemsInStock.get(location.id) ?? 0) : null;
         const cells: Record<string, ReactNode> = {
           location: (
             <DataCell key="location" title={location.name}>
@@ -71,7 +79,7 @@ export function LocationsTable({
           ),
           items: (
             <DataCell key="items" numeric className="text-sm! font-bold">
-              {count}
+              {count ?? '—'}
             </DataCell>
           ),
           status: (
@@ -82,10 +90,12 @@ export function LocationsTable({
           actions: (
             <DataCell key="actions" align="right">
               <span className="flex items-center justify-end gap-1.5">
-                <Button variant="secondary" size="xs" onClick={() => onRename(location)} aria-label={`Rename ${location.name}`}>
-                  Rename
-                </Button>
-                {isOwner ? (
+                {canManage ? (
+                  <Button variant="secondary" size="xs" onClick={() => onRename(location)} aria-label={`Rename ${location.name}`}>
+                    Rename
+                  </Button>
+                ) : null}
+                {canDeactivate ? (
                   location.active ? (
                     <Button
                       variant="danger-text"
@@ -126,14 +136,23 @@ export function LocationsTable({
 }
 
 /** L8 mobile cards: actions in a ⋮ menu. */
-export function LocationCards({ rows, itemsInStock, isOwner, busyId, onRename, onDeactivate, onActivate }: LocationsListProps) {
+export function LocationCards({
+  rows,
+  itemsInStock,
+  canManage,
+  canDeactivate,
+  busyId,
+  onRename,
+  onDeactivate,
+  onActivate,
+}: LocationsListProps) {
   return (
     <ul className="flex flex-col gap-2.5">
       {rows.map(({ location, depth }) => {
-        const count = itemsInStock.get(location.id) ?? 0;
-        const items: ActionMenuItem[] = [{ label: 'Rename', onSelect: () => onRename(location) }];
+        const count = itemsInStock ? (itemsInStock.get(location.id) ?? 0) : null;
+        const items: ActionMenuItem[] = canManage ? [{ label: 'Rename', onSelect: () => onRename(location) }] : [];
         // While an activation is in flight the item is left out, so a double tap cannot send it twice.
-        if (isOwner && busyId !== location.id) {
+        if (canDeactivate && busyId !== location.id) {
           items.push(
             location.active
               ? { label: 'Deactivate', tone: 'danger', onSelect: () => onDeactivate(location) }
@@ -154,7 +173,7 @@ export function LocationCards({ rows, itemsInStock, isOwner, busyId, onRename, o
                 <LocationTypeBadge type={location.location_type} />
               </div>
               <div className="flex items-center gap-2 text-[13px] text-ink-secondary">
-                <span className="tabular-nums">{count > 0 ? `${count} ${count === 1 ? 'item' : 'items'}` : 'No stock'}</span>
+                <span className="tabular-nums">{count === null ? '' : count > 0 ? `${count} ${count === 1 ? 'item' : 'items'}` : 'No stock'}</span>
                 <ActiveStatusBadge active={location.active} />
               </div>
             </div>

@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import type { Role } from '../../../lib/auth-types';
-import { TestAuthProvider, fakeUser } from '../../../test/auth';
+import type { CurrentUser, Role } from '../../../lib/auth-types';
+import { TestAuthProvider, fakeUser, userWith } from '../../../test/auth';
 import { ApiError } from '../../../lib/api-client';
 import { TRUNCATION_MESSAGE } from '../../../design-system/data-table';
 import { stubMatchMedia } from '../../../test/media';
@@ -26,9 +26,9 @@ const item: Item = {
   updated_at: '2026-09-17T00:00:00Z',
 };
 
-function renderPage(state?: unknown, role: Role = 'OWNER') {
+function renderPage(state?: unknown, who: Role | CurrentUser = 'OWNER') {
   return render(
-    <TestAuthProvider user={fakeUser(role)}>
+    <TestAuthProvider user={typeof who === 'string' ? fakeUser(who) : who}>
       <MemoryRouter initialEntries={[{ pathname: '/items', state }]}>
         <ItemListPage />
       </MemoryRouter>
@@ -126,16 +126,47 @@ describe('ItemListPage', () => {
     expect(await screen.findByText('boom')).toBeInTheDocument();
   });
 
-  it('shows a clear no-access message without Try again when the backend answers 403 (Store Keeper, INV-11)', async () => {
+  it('shows a clear no-access message without Try again when the backend answers 403 (INV-11)', async () => {
     vi.mocked(itemsApi.listItems).mockRejectedValue(
       new ApiError(403, 'FORBIDDEN', 'Item creation/editing requires Owner or Manager'),
     );
-    renderPage(undefined, 'STORE_KEEPER');
+    // The client thinks item.view is granted, the server disagrees (e.g. changed a moment ago).
+    renderPage(undefined, userWith(['item.view', 'item.create']));
 
-    expect(await screen.findByText(/only owner or manager can view items/i)).toBeInTheDocument();
+    expect(await screen.findByText(/you don't have permission for this/i)).toBeInTheDocument();
     expect(screen.queryByText(/item creation\/editing requires/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /new item/i })).not.toBeInTheDocument();
+  });
+
+  it('shows the no-access state without calling the API when the user lacks item.view (Store Keeper default)', () => {
+    renderPage(undefined, 'STORE_KEEPER');
+    expect(screen.getByText("You don't have access to Item Master")).toBeInTheDocument();
+    expect(itemsApi.listItems).not.toHaveBeenCalled();
+  });
+
+  it('with item.view only: lists items but offers neither New item nor Edit', async () => {
+    vi.mocked(itemsApi.listItems).mockResolvedValue({ items: [item], truncated: false });
+    renderPage(undefined, userWith(['item.view']));
+
+    expect(await screen.findByText('Flour')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /new item/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(screen.getByText('View only')).toBeInTheDocument();
+  });
+
+  it('New item follows item.create and Edit follows item.edit, independently', async () => {
+    vi.mocked(itemsApi.listItems).mockResolvedValue({ items: [item], truncated: false });
+    const first = renderPage(undefined, userWith(['item.view', 'item.create']));
+    expect(await screen.findByText('Flour')).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /new item/i }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument();
+    first.unmount();
+
+    renderPage(undefined, userWith(['item.view', 'item.edit']));
+    expect(await screen.findByText('Flour')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /new item/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Edit' })).toHaveAttribute('href', '/items/1/edit');
   });
 
   it('shows the New item action for an Owner', async () => {

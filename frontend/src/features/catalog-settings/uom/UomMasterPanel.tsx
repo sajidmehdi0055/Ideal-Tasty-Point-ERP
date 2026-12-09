@@ -18,8 +18,9 @@ import {
   useTableSettings,
 } from '../../../design-system/data-table';
 import { ApiError } from '../../../lib/api-client';
+import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { listUoms, createUom, updateUom } from './api';
-import { UOM_COLUMNS, UomTable } from './UomTable';
+import { UOM_COLUMNS, UOM_COLUMNS_READ_ONLY, UomTable } from './UomTable';
 import { UomFormDialog } from './UomFormDialog';
 import { UNIT_TYPE_LABELS, type Uom, type UomInput } from './types';
 import type { UomFieldErrors } from './validation';
@@ -31,7 +32,7 @@ function describeUomError(error: ApiError): string {
     return 'Not signed in — your session has ended. Sign in again.';
   }
   if (error.status === 403) {
-    return "Your role doesn't have permission — only Owner or Manager can view or manage units of measure.";
+    return NO_PERMISSION_MESSAGE;
   }
   return error.message;
 }
@@ -39,9 +40,11 @@ function describeUomError(error: ApiError): string {
 interface UomMasterPanelProps {
   /** Catalog Settings tab strip, shown at the top of the table card. */
   tabs?: ReactNode;
+  /** `uom.manage` (ADR-0015): New unit, Edit, Activate / Deactivate. Without it the list is read-only. */
+  canManage?: boolean;
 }
 
-export function UomMasterPanel({ tabs }: UomMasterPanelProps = {}) {
+export function UomMasterPanel({ tabs, canManage = true }: UomMasterPanelProps = {}) {
   const toast = useToast();
   const [uoms, setUoms] = useState<Uom[]>([]);
   const [status, setStatus] = useState<Status>('loading');
@@ -58,7 +61,7 @@ export function UomMasterPanel({ tabs }: UomMasterPanelProps = {}) {
   const [serverError, setServerError] = useState<string>();
   const [fieldErrors, setFieldErrors] = useState<UomFieldErrors>();
 
-  const settings = useTableSettings('uom', UOM_COLUMNS);
+  const settings = useTableSettings('uom', canManage ? UOM_COLUMNS : UOM_COLUMNS_READ_ONLY);
   const searchRef = useRef<HTMLInputElement>(null);
   useSlashFocus(searchRef, { onClear: () => setSearch('') });
 
@@ -179,9 +182,11 @@ export function UomMasterPanel({ tabs }: UomMasterPanelProps = {}) {
         title="Units of measure"
         description="Units used for item base units, pack sizes and stock quantities. Names are unique."
         actions={
-          <Button variant="primary" onClick={openCreate}>
-            New unit
-          </Button>
+          canManage ? (
+            <Button variant="primary" onClick={openCreate}>
+              New unit
+            </Button>
+          ) : undefined
         }
       />
 
@@ -234,7 +239,7 @@ export function UomMasterPanel({ tabs }: UomMasterPanelProps = {}) {
                     : 'Tick “Show inactive” to see the inactive units.'
               }
               action={
-                uoms.length === 0 ? (
+                uoms.length === 0 && canManage ? (
                   <Button variant="primary" size="sm" onClick={openCreate}>
                     New unit
                   </Button>
@@ -245,8 +250,8 @@ export function UomMasterPanel({ tabs }: UomMasterPanelProps = {}) {
             <UomTable
               uoms={filteredUoms}
               settings={settings}
-              onEdit={uom => setDialog({ mode: 'edit', uom })}
-              onToggleActive={uom => void handleToggleActive(uom)}
+              onEdit={canManage ? uom => setDialog({ mode: 'edit', uom }) : undefined}
+              onToggleActive={canManage ? uom => void handleToggleActive(uom) : undefined}
               togglingId={togglingId}
             />
           )
