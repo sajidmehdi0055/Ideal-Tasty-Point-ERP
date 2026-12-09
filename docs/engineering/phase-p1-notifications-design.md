@@ -655,3 +655,74 @@ The 3 seconds, the TTLs and the retry back-off are technical settings, not busin
 | HTTP/1.1 limit of 6 connections per origin | A seventh tab of the ERP stalls | One stream per tab; HTTP/2 at the P3 proxy; a "one stream shared by all tabs" (BroadcastChannel) improvement later if needed |
 | Worker in every API process | Duplicate work | `SKIP LOCKED`, leases, unique indexes; push duplicates collapse by `Topic` / `tag` (5.3) |
 | Local server and hosted server on different origins (P4) | Two logins and two subscriptions per phone | Constraint 7.4: same hostname inside and outside |
+
+---
+
+## 13. Slice plan and acceptance criteria
+
+**Prerequisites:** ADR-0019 S2 (kitchen demand) merged to main, because P1a hooks into its repository and extends its `ALREADY_DECIDED` body. S3 (counts) is already on main. P1a needs the owner's answer to NQ-1 (event list) before merge; until then it may be built with the six events, since each is a separate hook that can be left out.
+
+### P1a — Live notifications, bell and centre, first events, in-app Approve / Reject
+
+Scope: migration `202612100010`; `platform/outbox`; `notifications` module (worker, recipient resolution via a new identity method, templates, SSE, REST); producer hooks of 6.2; decisions route headers and `ALREADY_DECIDED` body; bell, toast, centre, notification page; matrix note.
+
+Acceptance:
+1. Each of the six events (as confirmed in NQ-1) is written in the **same transaction** as its business change: a forced rollback of the business call leaves no event (integration test per hook).
+2. Recipients are exactly the active users of the branch holding the required code at processing time; the actor is excluded; a Kitchen user gets only events of their kitchen set; a Kitchen context without a link gets nothing; a per-user Block of `requisition.approve` stops approval alerts.
+3. A Manager's open app shows a new demand approval in **under one second** after the Kitchen user's save (measured in an integration test from commit to stream write, local database).
+4. No notification, stream message or API response contains a balance, book quantity or count difference: a test per event type checks the facts / payload keys against the 2.3 allow-list, and a counter-role test opens every notification endpoint.
+5. Stream: refuses without a valid token; closes with `reauth` at token expiry and with `revoked` within 60 s of session revoke or user deactivation; a reconnect with `Last-Event-ID` receives every missed change in order and nothing twice (test with two concurrent worker transactions committing out of start order).
+6. Two API processes running the worker process each event exactly once (`processed_at` set once, one notification per recipient); killing one mid-event leaves no partial notifications.
+7. Approve from the bell: one tap approves the waiting lines through the normal decisions API; a second tap or a second approver gets the outcome ("Already approved by …") instead of an error; a user whose permission was removed gets 403 and no change; each attempt writes one `notification_action` row with the right outcome; a foreign or wrong `X-Notification-Id` is ignored and does not affect the decision.
+8. When one approver acts, every other approver's notification shows the outcome within a second (resolve event), and a need event processed after its resolve event creates nothing.
+9. Collapse: a second approval need on the same demand updates an unread notification in place, or supersedes a read one; at most one open actionable notification per person, type and record (database index).
+10. `notification_action` rejects UPDATE / DELETE / TRUNCATE even for the schema owner; `read_at`, `acted_at`, `resolved_at` cannot be changed once set.
+11. Migration proof (11.1); `docs/reference/` regenerated; all existing tests green.
+
+### P1b — Phone push (Web Push, VAPID, no new dependency)
+
+Scope: migration `202612100020`; `notifications/push` (VAPID, RFC 8291 encryption, sender, delivery loop); subscription API; service worker and manifest; phone-notifications page; identity hooks that disable subscriptions (deactivate, revoke all, password reset, logout).
+
+Acceptance:
+1. The RFC 8291 Appendix A example is reproduced byte for byte; encrypt → decrypt round trip; the VAPID token verifies with the public key and has `aud`, `exp` ≤ 12 h, `sub`.
+2. `package.json` dependencies are unchanged.
+3. A subscription to a host outside `PUSH_ENDPOINT_HOSTS`, or not HTTPS, is refused; redirects are not followed (test with a local fake push service allowed only in test configuration).
+4. 201 → SENT; 410 → subscription disabled `GONE`; 429 / 500 → retried with back-off; the same endpoint subscribed by another user disables the first; logout, deactivation, revoke-all and password reset disable the user's subscriptions.
+5. A notification confirmed live by a visible app within `PUSH_DELAY_SECONDS` is not pushed; a resolved one is not pushed; a lease lost after sending re-sends with the same `Topic` and the service worker shows it once (`tag`).
+6. On Chrome (localhost): turning on, receiving a push with the app closed, Approve opening the app at the confirm sheet, and a stale push showing the outcome. Real Android and iPhone checks are listed as **BLOCKED until P3 HTTPS** in the QA report, not PASS.
+7. Without VAPID keys the API starts, push is reported off, and everything in P1a works.
+
+### P1c — Escalation (only after the owner confirms NQ-2 / NQ-3)
+
+Scope: migration `202612100030`; `notification.settings`; settings API and screen; timers in the worker; health panel.
+
+Acceptance:
+1. With no rule, behaviour is exactly P1a (everyone authorised at once).
+2. With "first: Managers; after N minutes: Owners", a demand not decided in N minutes reaches the Owners (and reminds Managers if set); deciding before N cancels the step; nobody without `requisition.approve` is ever notified.
+3. Timers fire once with two worker processes; due times use the database clock.
+4. Only Owners can read or change the settings; every change writes a settings audit row with before and after; invalid steps are refused.
+5. Migration proof as in P1a.
+
+### Later (not P1)
+
+- WhatsApp / SMS adapter (3.3), after the owner chooses (NQ-6).
+- Events of POS, Purchaser, Delivery modules, added by those modules through the same outbox.
+- P4 work listed in section 7.
+
+---
+
+## 14. Owner questions
+
+For the Master to put to the owner (suggested numbers Q-044 …). Each has a recommendation; none is a decision until the owner answers. **NQ-1, NQ-2, NQ-3 and NQ-6 are the ADR-0020 D-03 items marked PROPOSED** and need confirmation; NQ-4, NQ-5 and NQ-7 are new business choices raised by this design.
+
+| # | Question (plain words) | Options | Recommendation | Blocks |
+|---|---|---|---|---|
+| NQ-1 (PROPOSED item) | Which events send a notification first, and to whom? Proposed six: approval needed (to approvers), demand ready to send (Store Keeper), stock went below zero (minus-list people), more received than sent (minus-list people), transfer coming to a kitchen (that kitchen's login only), count submitted for review (finalisers). "New order / order ready / rider assigned" come with POS and Delivery. | confirm, remove some, add others | **Confirm all six as listed.** Minus alert only when a balance first goes below zero, not for every further movement. | P1a merge |
+| NQ-2 (PROPOSED item) | When a demand needs approval, who gets it **first**? | (a) every authorised person at once (Managers and all three Owners); (b) Managers first, Owners only if nobody acts in time | **(a) for now** — your words were "fauran authorize person ke paas". You can switch to (b) later from the Notifications settings screen without new work, once P1c is built. | P1c only |
+| NQ-3 (PROPOSED item) | Do you want **escalation** ("if nobody acts in N minutes, also tell …")? If yes, for which events, after how many minutes, and to whom? | build it (P1c) / not now | **Build it, starting switched off**; you set the minutes and people on the settings screen for "approval needed" first. We do not choose the minutes for you. | P1c |
+| NQ-4 | What may a phone's **lock screen** show? | (a) full: items and quantities ("Chicken 12 kg, Mutton 5 kg"); (b) short: "REQ-000042 Upper Kitchen: 2 items need approval" | **(b) short** — anyone near the phone can read a lock screen; the details appear one tap later. Stock balances are never shown either way. | P1b |
+| NQ-5 | **Approve from a phone notification:** directly on the lock screen, or open the app and tap Approve once? | (a) directly; (b) open, then one tap | **(b)** — a lock-screen button would let anyone holding the phone approve meat or ghee; (b) still takes about two seconds and uses the person's own login. | P1b |
+| NQ-6 (PROPOSED item) | **WhatsApp / SMS** for urgent alerts? It costs money per message and needs a provider. | now / later / never | **Later**: start with app + phone notifications; decide after the store pilot if anything was missed. P1 only keeps the door open. | nothing in P1 |
+| NQ-7 | **Internet down:** phones with the app closed get nothing until the line is back (a phone-system limit). Store and kitchen tablets can keep the ERP open on WiFi to get live alerts with sound — but today a login ends after 30 minutes without use (Q-013). Should those tablets stay logged in? | (a) keep the 30-minute logout everywhere; (b) store / kitchen tablets stay logged in during the shift | **(a) for the pilot**, decided together with Q-013; phone notifications still arrive while the internet works. Revisit with P4. | nothing in P1 (P4 / Q-013) |
+
+Not asked (technical, decided in this design): SSE instead of WebSocket; Web Push with `node:crypto` (no new dependency); the outbox and worker in PostgreSQL; collapse and dedupe; nothing deleted; actor not notified of their own action; the 3-second push delay, TTLs and retries.
