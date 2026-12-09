@@ -233,13 +233,13 @@ The browser `EventSource` object is **not** used, because it cannot send the `Au
   | Event | Data | When |
   |---|---|---|
   | `hello` | `{ node, last_seq, unread_count, action_count }` | first message of every connection |
-  | `notification` (with `id: <node>:<change_seq>`) | the `Notification` object of section 8 | a notification was created or changed (new, updated, read on another device, resolved) |
+  | `notification` (with `id: v1:<node>:<change_seq>`) | the `Notification` object of section 8 | a notification was created or changed (new, updated, read on another device, resolved) |
   | `reset` | `{}` | the catch-up gap is too large (more than 200 changes) or the `Last-Event-ID` belongs to another node (P4); the client reloads the list with `GET /api/notifications` |
   | `reauth` | `{}` | the access token used to open the stream expires; the server closes the stream after sending it |
   | `revoked` | `{}` | the session or user is no longer active; the client goes to the login screen |
   | comment `: ping` | — | every 25 seconds, so proxies and phones keep the connection open |
 
-- **Catch-up:** the client sends `Last-Event-ID: <node>:<seq>` (header) when it reconnects. The server sends, in order, every notification of this user with `change_seq > seq` (latest state of each row), then switches to live. Because a user's `change_seq` is drawn from `notification_user_cursor` under a row lock held until commit, numbers commit in order and a reconnect can never skip a change (the same reasoning as the ledger sequence in the count design 1.5).
+- **Catch-up:** the client sends `Last-Event-ID: v1:<node>:<seq>` (header) when it reconnects. The server sends, in order, every notification of this user with `change_seq > seq` (latest state of each row), then switches to live. Because a user's `change_seq` is drawn from `notification_user_cursor` under a row lock held until commit, numbers commit in order and a reconnect can never skip a change (the same reasoning as the ledger sequence in the count design 1.5).
 - **Fan-out across API processes:** each API process keeps **one** dedicated PostgreSQL connection with `LISTEN notification_user`. The worker calls `pg_notify('notification_user', <user_id>)` in the transaction that changes a notification, so the message arrives only after commit, on every process. A process that holds streams of that user reads the rows with `change_seq` above what each stream has sent and writes them. The `NOTIFY` payload is the user id only, never content. If the LISTEN connection drops, the process reconnects and every stream does a catch-up query; as a safety net each stream also polls every 30 seconds.
 - **Security while open:** the stream is authorised when it opens, then:
   - it is closed with `reauth` when the access token's `exp` passes (at most 15 minutes, ADR-0014);
@@ -247,6 +247,13 @@ The browser `EventSource` object is **not** used, because it cannot send the `Au
   - at most 5 open streams per user per process (the oldest is closed), against runaway tabs.
 - **Idle logout is kept (ADR-0014, Q-013).** An open stream is not "activity": the stream never extends the session. On `reauth` the client calls the normal refresh only if the person used the page (key, click, touch) since the last refresh; otherwise it stops and shows "Live alerts paused, tap to continue". Phone push (3.2) does not depend on the session and keeps working. Owner answer NQ-7: the 30-minute logout stays everywhere for the pilot, including store and kitchen tablets; revisit with P4 / Q-013.
 - **Client behaviour:** reconnect with back-off (1, 2, 5, 10, 30 seconds), and at once when the page becomes visible or the network comes back. One stream per tab. New ACTION notifications show a toast with the buttons and an optional sound (a per-device setting in the browser, off by default).
+- **Room for data-change events (ADR-0021 D-02).** The same stream will later carry data-change events (entity type, id, version, branch, minimal fields) so screens patch rows in place. P1 keeps that possible without a redesign:
+  - message types are open: the client ignores an event name it does not know, so a later `data` event needs no client upgrade first;
+  - the SSE `id` is versioned, `v1:<node>:<seq>`; a later version can add a data-change cursor (`v2:<node>:<seq>:<data seq>`) and the server answers `reset` to an id version it does not know;
+  - the permission and scope re-check of every delivery (2.4) and the 60-second session re-check below are per message, not per notification, so data events reuse them (Kitchen scope, blind count, `stock.view`);
+  - the `LISTEN` fan-out carries only ids, so a second channel (`data_change`) can be added beside `notification_user`.
+
+  P1 sends no data-change events.
 - **Latency budget:** business commit → `NOTIFY outbox` → worker claims and writes notifications (one short transaction) → `NOTIFY notification_user` → stream write. Each step is milliseconds on one database; the target "under a second" (D-03) is met with room. The worker's 5-second poll only matters if a `NOTIFY` is lost.
 
 ### 3.2 Phone push for closed apps: Web Push with VAPID (slice P1b)
@@ -272,7 +279,8 @@ About 200 lines in `backend/src/notifications/push/` (`vapid.ts`, `encrypt.ts`, 
 CREATE TABLE push_subscription (
   id uuid PRIMARY KEY,
   user_id uuid NOT NULL REFERENCES app_user(id) ON DELETE RESTRICT,
-  endpoint text NOT NULL CHECK (endpoint ~ '^https://' AND length(endpoint) <= 1024),
+  endpoint text NOT NULL CHECK (endpoint ~ '^https://[a-z0-9.-]+/' AND length(endpoint) <= 1024),
+                                                                     -- no user name, no port: see the allow-list rule
   p256dh text NOT NULL CHECK (p256dh ~ '^[A-Za-z0-9_-]{87}$'),        -- browser public key (65 bytes)
   auth_secret text NOT NULL CHECK (auth_secret ~ '^[A-Za-z0-9_-]{22}$'),  -- 16 bytes; never returned by any API
   device_label text CHECK (device_label IS NULL OR length(device_label) <= 80),
@@ -306,21 +314,31 @@ CREATE INDEX push_delivery_due_idx ON push_delivery (next_attempt_at) WHERE stat
 ```
 
 Rules:
-- **Endpoint allow-list (SSRF guard).** The server POSTs to a URL the browser gave it, so the endpoint host must match `PUSH_ENDPOINT_HOSTS` (default: `fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.notify.windows.com`, `web.push.apple.com`); otherwise `400 PUSH_ENDPOINT_NOT_ALLOWED`. Redirects are not followed.
+- **Endpoint allow-list (SSRF guard).** The server POSTs to a URL the browser gave it. The endpoint is parsed with the WHATWG `URL` parser and stored in its normalised form (`url.href`). It is accepted only if **all** of these hold; otherwise `400 PUSH_ENDPOINT_NOT_ALLOWED`:
+  - the scheme is `https:`;
+  - **no user name or password** (`url.username` and `url.password` empty), so `https://fcm.googleapis.com@10.0.0.5/` is refused;
+  - **the default port** (`url.port` empty; an explicit `:443` is normalised away, any other port such as `:8443` or `:22` is refused);
+  - the host is a name, not an IP address literal, and matches `PUSH_ENDPOINT_HOSTS` exactly or, for a `*.` entry, as a whole-label suffix (`*.push.services.mozilla.com` matches `updates.push.services.mozilla.com`, never `evilpush.services.mozilla.com`). Default list: `fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.notify.windows.com`, `web.push.apple.com`;
+  - no fragment, at most 1024 characters.
+
+  The `CHECK` on `push_subscription.endpoint` (`^https://[a-z0-9.-]+/`) is the database backstop: it refuses `@` and `:` in the authority. The sender checks the stored endpoint again against the current allow-list before every POST (the setting may have changed), sends with `redirect: 'error'` (redirects are never followed), and a 10-second timeout.
 - **One active owner per device.** Subscribing an endpoint that is active for another user disables the old row (`REPLACED`): on a shared tablet only the person logged in last gets pushes. Logging out disables the device's subscription (`LOGGED_OUT`), so a shared device stops receiving the previous user's notifications.
 - **Security events disable subscriptions:** user deactivated, Owner "revoke all sessions", password reset → all that user's subscriptions are disabled in the same transaction (identity service calls the Notifications port). The person opts in again after logging in.
 - **Linked to the session that turned it on, without depending on it for plain alerts.**
   - `push_subscription.session_id` is the login session that created the subscription, or most recently renewed it: the app re-sends the subscription after every login on that phone.
   - The subscription keeps receiving alerts after that session ends, so an Owner's phone still hears about approvals.
   - The **lock-screen Approve button** (4.4) is offered and accepted only while that session is still active (NQ-5: "only on a phone where the approver's own login is active").
-  - Revoking that session disables the subscription (`SESSIONS_REVOKED`).
+  - Revoking that session (logout, Owner "end session", revoke all) disables the subscription (`SESSIONS_REVOKED`).
+  - The subscription is what makes the session an **approval-phone session** (4.5): disabling it, moving it to another session, or removing its screen-lock acknowledgement ends that session class in the same transaction.
+- **Screen-lock acknowledgement** (`lock_screen_ack_at`) is set when the user ticks the box (4.4) and **cleared** when they untick it (`POST …/subscriptions/:id/lock-screen-ack`, 8.3). It is the only field of an active subscription that may go back to NULL; each change is written to `identity_audit` through the approval-phone port (4.5).
 - **Push service answers:** 201 → `SENT`, `last_success_at`; 404 / 410 → `GONE`, subscription disabled; 413 → payload too large, logged as a bug; 429 / 5xx / network → retry with back-off (honouring `Retry-After`) up to 5 attempts within the TTL, then `FAILED`; 10 failures in a row disable the subscription (`TOO_MANY_FAILURES`).
+- **Re-send after a lost lease** (5.3): the payload is encrypted again from the stored notification version. An action token cannot be re-sent, because only its hash is stored; the delivery gets a **new** token and the old one is revoked (4.4, "Re-send").
 - **Headers:** `TTL` 4 hours for ACTION and 1 hour for INFO (an approval that arrives a day late is noise; it stays in the centre); `Urgency: high` for ACTION, `normal` for INFO; `Topic` = the notification id compressed to 22 base64url characters, so the push service replaces an undelivered older version.
 - **Payload** (encrypted, ≤ 2 KB): `{ id, seq, kind, title, body, link, actions }`, the same fields as the in-app notification under the 2.3 rule. Lock-screen text is **short** (owner NQ-4): document number, kitchen and number of items, without item names or quantities ("REQ-000042 Upper Kitchen: 2 items need approval"). The details appear after one tap, behind the login. For an approval notification eligible for 4.4, the payload also carries `action_token` (single-use, short-lived, 4.4).
 - **No double alert on a phone that has the app open.** A push is queued with `not_before = now + PUSH_DELAY_SECONDS` (technical setting, default 3). A visible app that receives a notification live confirms it (`POST /api/notifications/delivered`), which sets `live_delivered_at`; deliveries still PENDING for that version are then marked `SKIPPED`. The service worker also uses `tag = notification id`, so a duplicate replaces rather than adds.
 - **Resolved before sent:** a delivery whose notification is resolved (or no longer permitted, 2.4) by `not_before` is `SKIPPED`.
 
-**Browser side.** A small hand-written service worker `frontend/public/sw.js` and a web app manifest (no build plugin, no dependency): on `push` it shows the notification (`requireInteraction` for ACTION; Android Chrome shows up to two action buttons "Approve" / "Reject"); on `notificationclick` it focuses or opens the app at `link` with `?via=push&do=approve|reject`. P2 moves these files into the apps structure.
+**Browser side.** A small hand-written service worker `frontend/public/sw.js` and a web app manifest (no build plugin, no dependency): on `push` it shows the notification (`requireInteraction` for ACTION; Android Chrome shows up to two action buttons "Approve" / "Reject"); on `notificationclick` it focuses or opens the app at `link` with `?via=push&do=approve|reject`. Before opening, it builds `new URL(link, self.location.origin)` and checks that the result's `origin` equals `self.location.origin`, that `link` matches the same `^/(?!/)` rule as the database (2.2), and that it has no `\`; otherwise it opens `/notifications` instead. So even a forged or corrupted payload cannot send a tap to another site. P2 moves these files into the apps structure.
 
 **Platform limits (for the owner and P3):**
 - Push needs an **HTTPS** origin (localhost is the only exception), so on real phones it works once P3 hosting is up; P1b is built and tested on localhost.
@@ -605,7 +623,7 @@ ADR-0020 D-02: a local server in the restaurant with its own database copy, the 
    - Ids are UUIDs created on the home node; dedupe keys are unique per home; sync applies rows by id (insert-if-absent), so a replayed batch changes nothing.
    - `outbox_event` is the home node's work queue; the other node never processes an event it did not create (a synced copy, if P4 syncs it at all, arrives with `processed_at` set).
    - `notification` rows sync to the other node so the Owner outside sees restaurant alerts in the centre. The fields a person changes elsewhere are **set-once** (`read_at`, `acted_at`, `resolved_at`): merge rule "keep the earliest non-null", which never conflicts.
-   - `change_seq` is node-local and is not synced; each node numbers changes as it applies them. The SSE id is `<node>:<seq>`; a client whose `Last-Event-ID` names the other node gets `reset` and reloads the list.
+   - `change_seq` is node-local and is not synced; each node numbers changes as it applies them. The SSE id is `v1:<node>:<seq>`; a client whose `Last-Event-ID` names the other node gets `reset` and reloads the list.
    - `notification_action` rows sync one way to the other node (append-only, insert-if-absent).
 7. **Actions go to the home node.** Approving a demand homed on the local server is a write on the local server. When the Owner outside approves while the restaurant is offline, the hosted server must not apply it (that would fork the record); it answers a clear error (proposed `503 HOME_NODE_UNREACHABLE`, "The restaurant server is offline; try again when it is back"). Whether such actions may be queued and applied later is a P4 decision.
 8. **Escalation timers run on the home node**, with its database clock. During an outage, steps that reach people outside the restaurant only arrive by push once the internet is back.
@@ -640,7 +658,7 @@ JSON bodies; the usual error shape `{ "error": CODE, "message": "…", …detail
 |---|---|---|
 | `GET /api/notifications` | `?filter=all\|unread\|action` (default all; `action` = ACTION and not resolved), `?before_id=` (paging, newest first), `?limit=` (1–100, default 50), `?days=` (default 30) | 200 `{ items: Notification[], unread_count, action_count, last_seq, node }` |
 | `GET /api/notifications/:id` | — | 200 `Notification` (the push landing page uses it) |
-| `GET /api/notifications/stream` | header `Last-Event-ID: <node>:<seq>` (optional) | 200 `text/event-stream` (3.1) |
+| `GET /api/notifications/stream` | header `Last-Event-ID: v1:<node>:<seq>` (optional) | 200 `text/event-stream` (3.1) |
 | `POST /api/notifications/read` | `{ ids: uuid[] }` or `{ all: true }` | 200 `{ unread_count }` (sets `read_at` once; bumps `change_seq` so other devices update) |
 | `POST /api/notifications/delivered` | `{ ids: uuid[] }` — sent only by a **visible** page | 204 (sets `live_delivered_at`; pending pushes for that version are skipped, 3.2) |
 
