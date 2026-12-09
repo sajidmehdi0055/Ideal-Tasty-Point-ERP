@@ -46,7 +46,7 @@ No quantities, balances, prices or reasons. The rows equal the list APIs' rows (
 
 ### Who receives what (send-time filter, `src/platform/live/visibility.ts`)
 
-A change is sent to a stream only when, **at send time**: same branch; the type is among the stream's topics; the user holds the type's view permission in the stream's current access (re-read on every identity change, see below); for a Kitchen user, the change touches their kitchen set (transfer: from or to location; demand: its kitchen), failing closed when the set is empty. A view permission granted while the stream is open takes effect at the next connect (topics are fixed at connect).
+A change is sent to a stream only when, **at send time**: same branch; the type is among the stream's topics; the user holds the type's view permission in the stream's current access (re-read on every identity change, see below); for a Kitchen user, the change touches their kitchen set (transfer: from or to location; demand: its kitchen), failing closed when the set is empty. The topics are recomputed from the request's `X-Live-Topics` on every re-check: a lost view permission drops its type at once (sending checks it too); a granted one adds its type without reconnecting, with a `data_reset` for the added types.
 
 ### Delivery, catch-up, limits
 
@@ -64,7 +64,7 @@ Identity writes send `NOTIFY identity_changed` in their own transaction (deliver
 |---|---|---|
 | Owner ends a session; logout | `session:<id>` | that session's streams get `revoked` |
 | Revoke all sessions; password change or reset; account lock or deactivation | `user:<id>` | every stream of the user is re-checked; revoked sessions get `revoked`, the others stay |
-| Role, Kitchen link, per-user permission (Allow / Block) | `user:<id>` | access and the Kitchen set are re-read; a removed view permission stops that type at once |
+| Role, Kitchen link, per-user permission (Allow / Block) | `user:<id>` | access, topics and the Kitchen set are re-read; a removed view permission stops that type at once, a granted one adds it (`data_reset` for it) |
 | Role permission matrix | `role:<ROLE>` | every stream of that role is re-checked |
 
 ## Frontend
@@ -93,3 +93,20 @@ Identity writes send `NOTIFY identity_changed` in their own transaction (deliver
 - Writer (`src/platform/outbox/data-change-writer.ts`): called at the end of the business method, after the business writes; refuses any record this transaction has not locked (`DATA_CHANGE_RECORD_NOT_LOCKED`, a programming error) and locks with `FOR UPDATE NOWAIT` as a backstop; bumps `live_version`, draws the seqs, upserts the rows and `NOTIFY data_change` with the branch id, all in **one** named statement. The list row of a change is built from the save's own answer (same columns and rules as the list SQL, compared by a test for every route), so a save runs no list query.
 - Down refuses while any data change or non-zero `live_version` exists; otherwise it restores the previous guards and drops the tables and columns.
 - Runtime grants (re-run `scripts/runtime-grants.sql`): `SELECT, INSERT` and column `UPDATE` on `data_change`, `data_change_cursor`; `UPDATE (live_version)` on the three headers. **Without them every transfer and demand change fails** with a permission error.
+
+## Save time (acceptance 6, measured 2026-12-10)
+
+`backend/scripts/perf/time-live-saves.mjs` against the main build (9648e09) and the L1 build, each on its own fresh `_test` database with the demo data, alternating, localhost, HTTP incl. COMMIT. Median of the per-round p95 over 4 rounds × 60 saves (ms):
+
+| Route | main | L1 |
+|---|---:|---:|
+| Transfer send, 2 lines | 33.8 | 37.8 |
+| Transfer receive, 2 lines | 29.0 | 28.9 |
+| Transfer cancel | 27.8 | 28.7 |
+| Demand create, 3 lines | 28.5 | 28.6 |
+| Demand decide | 33.4 | 31.1 |
+| Demand send, 3 lines | 53.1 | 52.2 |
+| Demand close lines (3 × 150 saves) | 35.6 | 37.2 |
+| Demand cancel | 23.7 | 24.5 |
+
+The writer statement alone: about 1.1 ms p50. Commit → open stream: p95 about 11 ms (integration test); a send on one browser shows on the other's Transfers list in about 120 ms, with no list request.

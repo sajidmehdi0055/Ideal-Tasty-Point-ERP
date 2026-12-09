@@ -62,6 +62,8 @@ interface LiveStream {
   principal: StreamPrincipal;
   context: AuthContext;
   lastSeq: number;
+  /** The X-Live-Topics header as sent; the accepted topics are recomputed from it on every re-check. */
+  askedTopics: string | undefined;
   /** Data part (only with topics). */
   topics: ReadonlySet<string>;
   dataSeq: number;
@@ -160,7 +162,7 @@ export class NotificationStreamHub {
     });
     const stream: LiveStream = {
       id: randomUUID(), userId: principal.context.userId, principal, context: principal.context, lastSeq: start,
-      topics: new Set(topics), dataSeq, kitchenSet, window: { second: 0, sent: 0 },
+      askedTopics: this.live ? headerValue(request.headers['x-live-topics']) : undefined, topics: new Set(topics), dataSeq, kitchenSet, window: { second: 0, sent: 0 },
       raw, timers: [], chain: Promise.resolve(), closed: false,
     };
     this.write(stream, 'hello', {
@@ -182,7 +184,7 @@ export class NotificationStreamHub {
     stream.timers.push(setInterval(() => { void this.recheck(stream); }, this.opts.recheckMs));
     stream.timers.push(setInterval(() => {
       this.pump(stream);
-      if (live) this.dataChanged(stream.context.branchId);
+      if (stream.topics.size > 0) this.dataChanged(stream.context.branchId);
     }, this.opts.pollMs));
     for (const timer of stream.timers) timer.unref();
     this.pump(stream);
@@ -405,7 +407,18 @@ export class NotificationStreamHub {
         return;
       }
       stream.context = context;
-      if (stream.topics.size > 0 && this.live) stream.kitchenSet = await this.live.kitchenSet(context);
+      if (!this.live) return;
+      // Topics follow the permissions in force now: a lost view permission
+      // drops its type (sending also checks it); a granted one adds it, with
+      // a data_reset for the added types so the screen reloads what it missed.
+      const accepted = acceptedTopics(stream.askedTopics, context);
+      const added = accepted.filter(topic => !stream.topics.has(topic));
+      const wasLive = stream.topics.size > 0;
+      if (accepted.length > 0) stream.kitchenSet = await this.live.kitchenSet(context);
+      if (!wasLive && accepted.length > 0) stream.dataSeq = await this.live.lastSeq(context.branchId);
+      if (stream.closed) return;
+      stream.topics = new Set(accepted);
+      if (added.length > 0) this.write(stream, 'data_reset', { types: added }, this.idOf(stream));
     } catch {
       // A database hiccup is not a revoke: try again at the next check.
     }

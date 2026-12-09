@@ -153,6 +153,54 @@ describe('stream hub data delivery (design 6, 8)', () => {
     expect(source.lastSeq).not.toHaveBeenCalled();
   });
 
+  it('a re-check recomputes the topics: a granted view permission adds its type (with data_reset), a lost one drops it', async () => {
+    const keeperOnly = ctx('STORE_KEEPER', ['transfer.view']);
+    let current = keeperOnly;
+    const rows: LiveChange[] = [];
+    const source: LiveDataSource = {
+      lastSeq: vi.fn(async () => rows.at(-1)?.seq ?? 0),
+      changesSince: vi.fn(async (_b, seq: number, limit: number) => rows.filter(r => r.seq > seq).slice(0, limit)),
+      kitchenSet: vi.fn(async () => null),
+    };
+    const hub = new NotificationStreamHub(repository, {
+      open: async () => ({ context: keeperOnly, sessionId: 's-1', expiresAt: new Date(Date.now() + 60_000) }), recheck: async () => current,
+    }, { node: 'main', pingMs: 60_000, pollMs: 60_000, recheckMs: 60_000 }, source);
+    const app = Fastify();
+    app.get('/stream', (request, reply) => hub.handle(request, reply));
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    const address = app.server.address();
+    const controller = new AbortController();
+    const response = await fetch(`http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}/stream`, {
+      signal: controller.signal, headers: { 'x-live-topics': 'TRANSFER,REQUISITION' },
+    });
+    const reader = response.body!.getReader();
+    let text = '';
+    const until = async (needle: string) => {
+      while (!text.includes(needle)) text += new TextDecoder().decode((await reader.read()).value);
+    };
+    await until('event: hello');
+    expect(text).toContain('"topics":["TRANSFER"]');
+
+    current = ctx('STORE_KEEPER', ['transfer.view', 'requisition.view']);
+    hub.identityChanged(`user:${keeperOnly.userId}`);
+    await until('event: data_reset');
+    expect(text).toContain('"types":["REQUISITION"]');
+    rows.push(change({ seq: 1, type: 'REQUISITION', id: id(61), view_permission: 'requisition.view', location_ids: [UPPER] }));
+    hub.dataChanged('b1');
+    await until(id(61));
+
+    current = ctx('STORE_KEEPER', ['requisition.view']);
+    hub.identityChanged(`user:${keeperOnly.userId}`);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    rows.push(change({ seq: 2, id: id(62) }));
+    rows.push(change({ seq: 3, type: 'REQUISITION', id: id(63), view_permission: 'requisition.view', location_ids: [UPPER] }));
+    hub.dataChanged('b1');
+    await until(id(63));
+    expect(text).not.toContain(id(62));
+    controller.abort();
+    await app.close();
+  });
+
   it('identity_changed re-checks only the matching streams at once', async () => {
     const recheck = vi.fn(async () => null);
     const hub = new NotificationStreamHub(repository, {
