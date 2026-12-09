@@ -1,7 +1,9 @@
 import { apiClient } from '../../../lib/api-client';
+import { getPage, queryString, type PageResult } from '../../../lib/paging';
 import type { StockTransfer } from '../transfers/types';
 import type {
-  Requisition, RequisitionCreateInput, RequisitionDecisionInput, RequisitionSendInput, RequisitionSummary,
+  Requisition, RequisitionCounts, RequisitionCreateInput, RequisitionDecisionInput, RequisitionListQuery, RequisitionSendInput,
+  RequisitionSummary,
 } from './types';
 
 const PATH = '/api/inventory/requisitions';
@@ -10,6 +12,18 @@ const demandPath = (id: string) => `${PATH}/${encodeURIComponent(id)}`;
 /** `GET /api/inventory/requisitions` — newest first; a Kitchen user gets only their kitchen (requisition.view). */
 export function listDemands(): Promise<RequisitionSummary[]> {
   return apiClient.get<RequisitionSummary[]>(PATH);
+}
+
+/**
+ * `GET /api/inventory/requisitions` — one page of a tab, filtered on the server
+ * (ADR-0021 batch 2). `summary: true` adds the tab counts.
+ */
+export async function listDemandPage(
+  query: RequisitionListQuery = {},
+): Promise<PageResult<RequisitionSummary> & { counts: RequisitionCounts | null }> {
+  const page = await getPage<RequisitionSummary>(`${PATH}${queryString({ ...query })}`);
+  const header = page.headers.get('X-Requisition-Summary');
+  return { rows: page.rows, nextCursor: page.nextCursor, counts: header ? (JSON.parse(header) as RequisitionCounts) : null };
 }
 
 /** `GET /api/inventory/requisitions/:id` — lines with derived progress and the linked transfers (requisition.view). */

@@ -141,3 +141,23 @@ export interface RequisitionSendInput {
   confirmNegative?: boolean;
   lines: { line_id: string; quantity: string }[];
 }
+
+/** `X-Requisition-Summary` (first page with `summary=true`): the tab counts within the caller's scope. */
+export interface RequisitionCounts {
+  open: number;
+  waiting_approval: number;
+  can_send: number;
+  total: number;
+}
+
+/** Server filters of `GET /api/inventory/requisitions` (ADR-0021 batch 2). */
+export interface RequisitionListQuery {
+  /** Comma-separated statuses, e.g. `OPEN,PARTLY_SENT`. */
+  status?: string;
+  waiting_approval?: true;
+  can_send?: true;
+  search?: string;
+  limit?: number;
+  cursor?: string;
+  summary?: boolean;
+}

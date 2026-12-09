@@ -1,24 +1,27 @@
-import { useEffect, useId, useMemo, useState, type KeyboardEvent } from 'react';
+import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Button,
   EmptyState,
   ErrorState,
+  LoadMore,
   LoadingState,
   NoAccessState,
   PageIntro,
+  SearchField,
   SummaryTiles,
   type SummaryTile,
 } from '../../../design-system/components';
-import { DataCell, DataRow, DataTable, useTableSettings, type ColumnDef } from '../../../design-system/data-table';
+import { DataCell, DataRow, DataTable, useSlashFocus, useTableSettings, type ColumnDef } from '../../../design-system/data-table';
 import { useCan, useCurrentUser } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
+import { useDebouncedValue, usePagedList } from '../../../lib/paging';
 import { useMediaQuery } from '../../../lib/use-media-query';
 import { describeStockError, formatDateTime } from '../format';
-import { listDemands } from './api';
+import { listDemandPage } from './api';
 import { DemandStatusBadge } from './badges';
 import { NewDemandDialog } from './NewDemandDialog';
-import { isOpenStatus, type RequisitionSummary } from './types';
+import { isOpenStatus, type RequisitionCounts, type RequisitionListQuery, type RequisitionSummary } from './types';
 
 export type DemandTab = 'waiting' | 'ready' | 'open' | 'all';
 
@@ -37,6 +40,20 @@ export function rowsForTab(rows: RequisitionSummary[], tab: DemandTab): Requisit
   return rows;
 }
 
+/** ADR-0021 (batch 2): each tab is a server filter, one page at a time. */
+export const DEMANDS_PAGE_SIZE = 50;
+export const DEMANDS_SEARCH_DEBOUNCE_MS = 250;
+const OPEN_STATUSES = 'OPEN,PARTLY_SENT';
+
+export function queryForTab(tab: DemandTab): RequisitionListQuery {
+  if (tab === 'waiting') return { status: OPEN_STATUSES, waiting_approval: true };
+  if (tab === 'ready') return { status: OPEN_STATUSES, can_send: true };
+  if (tab === 'open') return { status: OPEN_STATUSES };
+  return {};
+}
+
+const COUNT_OF: Record<DemandTab, keyof RequisitionCounts> = { waiting: 'waiting_approval', ready: 'can_send', open: 'open', all: 'total' };
+
 const COLUMNS: readonly ColumnDef[] = [
   { id: 'number', label: 'Demand', required: true, minWidth: 120, defaultWidth: 130 },
   { id: 'kitchen', label: 'Kitchen', minWidth: 120, defaultWidth: 170 },
@@ -50,8 +67,6 @@ const COLUMNS: readonly ColumnDef[] = [
 ];
 /** A Kitchen user sees only their own kitchen, so no Kitchen column (design section 4). */
 const COLUMNS_KITCHEN = COLUMNS.filter(column => column.id !== 'kitchen');
-
-type LoadState = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; rows: RequisitionSummary[] };
 
 /**
  * Kitchen demands (`/stock/demands`, ADR-0019 D-03). Needs requisition.view.
@@ -78,37 +93,36 @@ function DemandsContent({ canApprove, canFulfil, canCreate }: { canApprove: bool
     [canApprove, canFulfil],
   );
   const [tab, setTab] = useState<DemandTab>(tabs[0]!);
-  const [state, setState] = useState<LoadState>({ status: 'loading' });
-  const [reloadToken, setReloadToken] = useState(0);
   const [creating, setCreating] = useState(false);
+  const [search, setSearch] = useState('');
+  const [tabCounts, setTabCounts] = useState<RequisitionCounts | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  useSlashFocus(searchRef, { onClear: () => setSearch('') });
   const settings = useTableSettings(isKitchen ? 'stock-demands-kitchen' : 'stock-demands', isKitchen ? COLUMNS_KITCHEN : COLUMNS);
 
-  useEffect(() => {
-    let ignore = false;
-    async function load() {
-      setState(current => (current.status === 'live' ? current : { status: 'loading' }));
-      try {
-        const rows = await listDemands();
-        if (!ignore) setState({ status: 'live', rows });
-      } catch (error) {
-        if (!ignore) setState({ status: 'error', message: describeStockError(error) });
-      }
-    }
-    void load();
-    return () => {
-      ignore = true;
-    };
-  }, [reloadToken]);
-
-  const rows = state.status === 'live' ? state.rows : [];
-  const counts = Object.fromEntries(tabs.map(entry => [entry, rowsForTab(rows, entry).length])) as Record<DemandTab, number>;
-  const visible = rowsForTab(rows, tab);
+  const appliedSearch = useDebouncedValue(search.trim(), DEMANDS_SEARCH_DEBOUNCE_MS);
+  const listQuery: RequisitionListQuery = { ...queryForTab(tab), ...(appliedSearch ? { search: appliedSearch } : {}) };
+  const list = usePagedList<RequisitionSummary>(
+    JSON.stringify(listQuery),
+    async cursor => {
+      const page = await listDemandPage(
+        cursor ? { ...listQuery, limit: DEMANDS_PAGE_SIZE, cursor } : { ...listQuery, limit: DEMANDS_PAGE_SIZE, summary: true },
+      );
+      if (page.counts) setTabCounts(page.counts);
+      return page;
+    },
+    describeStockError,
+  );
+  const state = list.state;
+  const visible = state.status === 'live' ? state.rows : [];
+  const more = state.status === 'live' && state.nextCursor ? state.more : null;
+  const countOf = (entry: DemandTab): number | '—' => (tabCounts ? tabCounts[COUNT_OF[entry]] : '—');
 
   const tiles: SummaryTile[] = [
-    { id: 'waiting', label: 'Waiting approval', value: rowsForTab(rows, 'waiting').length, note: 'demands with lines to decide', tone: 'info' },
-    { id: 'ready', label: 'Ready to send', value: rowsForTab(rows, 'ready').length, note: 'demands with lines to send', tone: 'info' },
-    { id: 'open', label: 'Open', value: rowsForTab(rows, 'open').length, note: 'open or partly sent' },
-    { id: 'all', label: 'Demands', value: rows.length, note: isKitchen ? `for ${user.kitchen_location?.name ?? 'your kitchen'}` : 'all kitchens' },
+    { id: 'waiting', label: 'Waiting approval', value: countOf('waiting'), note: 'demands with lines to decide', tone: 'info' },
+    { id: 'ready', label: 'Ready to send', value: countOf('ready'), note: 'demands with lines to send', tone: 'info' },
+    { id: 'open', label: 'Open', value: countOf('open'), note: 'open or partly sent' },
+    { id: 'all', label: 'Demands', value: countOf('all'), note: isKitchen ? `for ${user.kitchen_location?.name ?? 'your kitchen'}` : 'all kitchens' },
   ];
 
   function handleTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -124,8 +138,10 @@ function DemandsContent({ canApprove, canFulfil, canCreate }: { canApprove: bool
 
   let body;
   if (state.status === 'loading') body = <LoadingState label="Loading demands…" />;
-  else if (state.status === 'error') body = <ErrorState message={state.message} onRetry={() => setReloadToken(token => token + 1)} />;
-  else if (visible.length === 0) {
+  else if (state.status === 'error') body = <ErrorState message={state.message} onRetry={list.retry} />;
+  else if (visible.length === 0 && appliedSearch) {
+    body = <p className="px-4 py-10 text-center text-[13px] text-ink-muted">No demands match your search.</p>;
+  } else if (visible.length === 0) {
     body = (
       <EmptyState
         title={tab === 'all' ? 'No demands yet' : `Nothing in “${TAB_LABELS[tab]}”`}
@@ -229,22 +245,35 @@ function DemandsContent({ canApprove, canFulfil, canCreate }: { canApprove: bool
                 }
               >
                 {TAB_LABELS[entry]}
-                {state.status === 'live' && entry !== 'all' ? (
+                {tabCounts && entry !== 'all' ? (
                   <span
-                    aria-label={`${counts[entry]} demands`}
+                    aria-label={`${countOf(entry)} demands`}
                     className={`rounded-full px-1.5 text-[11px] font-semibold ${
-                      entry === 'waiting' && counts[entry] > 0 ? 'bg-warning-50 text-warning-700' : 'bg-canvas-sunken text-ink-muted'
+                      entry === 'waiting' && tabCounts.waiting_approval > 0 ? 'bg-warning-50 text-warning-700' : 'bg-canvas-sunken text-ink-muted'
                     }`}
                   >
-                    {counts[entry]}
+                    {countOf(entry)}
                   </span>
                 ) : null}
               </button>
             );
           })}
         </div>
+        <div className={isWide ? 'border-b border-line px-4 py-3' : ''}>
+          <SearchField
+            ref={searchRef}
+            label="Search demands"
+            placeholder={isWide ? 'Search demand no. or kitchen' : 'Search demands'}
+            value={search}
+            onChange={event => setSearch(event.target.value)}
+            onClear={() => setSearch('')}
+            {...(isWide ? { shortcutHint: '/' } : {})}
+            className={isWide ? 'w-[280px] [&_input]:h-9' : 'w-full'}
+          />
+        </div>
         <div id={`${tabsId}-${tab}-panel`} role="tabpanel" aria-labelledby={`${tabsId}-${tab}-tab`}>
           {body}
+          {more && visible.length > 0 ? <LoadMore noun="demands" state={more} onLoadMore={list.loadMore} /> : null}
         </div>
       </section>
       {creating ? (

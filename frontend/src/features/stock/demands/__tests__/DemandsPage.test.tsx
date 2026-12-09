@@ -12,6 +12,7 @@ import * as stockApi from '../../api';
 import { CHICKEN, RICE } from '../../receiving/__tests__/fixtures';
 import * as api from '../api';
 import { DemandsPage, rowsForTab } from '../DemandsPage';
+import type { RequisitionSummary } from '../types';
 import { DEMAND, DEMAND_LOCATIONS, LOWER, SUMMARIES } from './fixtures';
 
 vi.mock('../api');
@@ -24,6 +25,24 @@ const ITEMS = [RICE, CHICKEN_APPROVAL];
 function render(role: 'OWNER' | 'MANAGER' | 'STORE_KEEPER' | 'KITCHEN', permissions?: string[]) {
   return renderWithAuth(<DemandsPage />, { route: '/stock/demands', user: fakeUser(role, permissions ? { permissions } : {}) });
 }
+/** A fake of `GET /api/inventory/requisitions` (ADR-0021 batch 2): the tab filters "on the server", counts on the first page. */
+function serveDemands(all: RequisitionSummary[]) {
+  vi.mocked(api.listDemandPage).mockImplementation(async (query = {}) => {
+    const tab = query.waiting_approval ? 'waiting' : query.can_send ? 'ready' : query.status ? 'open' : 'all';
+    const term = (query.search ?? '').toLowerCase();
+    const rows = rowsForTab(all, tab).filter(
+      row => !term || row.requisition_number.toLowerCase().includes(term) || row.kitchen_location_name.toLowerCase().includes(term),
+    );
+    const counts = {
+      waiting_approval: rowsForTab(all, 'waiting').length,
+      can_send: rowsForTab(all, 'ready').length,
+      open: rowsForTab(all, 'open').length,
+      total: all.length,
+    };
+    return { rows, nextCursor: null, counts: query.summary ? counts : null };
+  });
+}
+
 const tabNames = () => screen.getAllByRole('tab').map(tab => tab.textContent?.replace(/\d+$/, '').trim());
 
 async function pickItem(scope: HTMLElement, search: string, name: string) {
@@ -34,7 +53,7 @@ async function pickItem(scope: HTMLElement, search: string, name: string) {
 describe('Kitchen demands list (ADR-0019 D-03)', () => {
   beforeEach(() => {
     stubMatchMedia({ wide: true, hover: true });
-    vi.mocked(api.listDemands).mockResolvedValue(SUMMARIES);
+    serveDemands(SUMMARIES);
     vi.mocked(api.createDemand).mockResolvedValue(DEMAND);
     vi.mocked(stockApi.listLocations).mockResolvedValue(DEMAND_LOCATIONS);
     vi.mocked(itemsApi.listItems).mockImplementation(async query => {
@@ -51,7 +70,7 @@ describe('Kitchen demands list (ADR-0019 D-03)', () => {
   it('shows the no-access state without requisition.view and requests nothing', () => {
     render('STORE_KEEPER', ['item.view']);
     expect(screen.getByText("You don't have access to Kitchen demands")).toBeInTheDocument();
-    expect(api.listDemands).not.toHaveBeenCalled();
+    expect(api.listDemandPage).not.toHaveBeenCalled();
   });
 
   it('a Manager gets Waiting approval first, with counts, and every kitchen', async () => {
@@ -63,8 +82,10 @@ describe('Kitchen demands list (ADR-0019 D-03)', () => {
     const rows = within(screen.getByRole('table', { name: 'Kitchen demands' })).getAllByRole('link').map(link => link.textContent);
     expect(rows).toEqual(['REQ-000007']);
     expect(screen.getByRole('columnheader', { name: /Kitchen/ })).toBeInTheDocument();
+    expect(api.listDemandPage).toHaveBeenCalledWith({ status: 'OPEN,PARTLY_SENT', waiting_approval: true, limit: 50, summary: true });
     await userEvent.click(screen.getByRole('tab', { name: /^All/ }));
-    expect(within(screen.getByRole('table', { name: 'Kitchen demands' })).getAllByRole('link')).toHaveLength(4);
+    await waitFor(() => expect(within(screen.getByRole('table', { name: 'Kitchen demands' })).getAllByRole('link')).toHaveLength(4));
+    expect(api.listDemandPage).toHaveBeenLastCalledWith({ limit: 50, summary: true });
     expect(screen.getByText(LOWER.name)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'REQ-000007' })).toHaveAttribute('href', '/stock/demands/req-7');
     expect(screen.getByRole('button', { name: 'New demand' })).toBeInTheDocument();
@@ -85,16 +106,25 @@ describe('Kitchen demands list (ADR-0019 D-03)', () => {
     expect(screen.queryByRole('columnheader', { name: /^Kitchen$/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'New demand' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('tab', { name: /^All/ }));
-    expect(screen.getByText('Cancelled')).toBeInTheDocument();
+    expect(await screen.findByText('Cancelled')).toBeInTheDocument();
   });
 
   it('shows an empty state per tab and an error with retry', async () => {
-    vi.mocked(api.listDemands).mockRejectedValueOnce(new ApiError(500, 'INTERNAL_ERROR', 'Operation failed'));
+    vi.mocked(api.listDemandPage).mockRejectedValueOnce(new ApiError(500, 'INTERNAL_ERROR', 'Operation failed'));
     render('MANAGER');
     expect(await screen.findByText('Operation failed')).toBeInTheDocument();
-    vi.mocked(api.listDemands).mockResolvedValueOnce([]);
+    vi.mocked(api.listDemandPage).mockResolvedValueOnce({ rows: [], nextCursor: null, counts: { open: 0, waiting_approval: 0, can_send: 0, total: 0 } });
     await userEvent.click(screen.getByRole('button', { name: /try again/i }));
     expect(await screen.findByText('Nothing in “Waiting approval”')).toBeInTheDocument();
+  });
+
+  it('ADR-0021: search asks the server for the demand number or kitchen', async () => {
+    render('MANAGER');
+    await screen.findByRole('table', { name: 'Kitchen demands' });
+    await userEvent.click(screen.getByRole('tab', { name: /^All/ }));
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search demands' }), 'req-000006');
+    await waitFor(() => expect(within(screen.getByRole('table', { name: 'Kitchen demands' })).getAllByRole('link').map(l => l.textContent)).toEqual(['REQ-000006']));
+    expect(api.listDemandPage).toHaveBeenLastCalledWith({ search: 'req-000006', limit: 50, summary: true });
   });
 
   it('rowsForTab follows the derived figures and never lists a cancelled demand as open', () => {
