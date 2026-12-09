@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/app.js';
 import type { AuthContext } from '../../src/auth/context.js';
 import { PgImportRepository } from '../../src/data-import/persistence/pg-import-repository.js';
-import { assertDemoDatabaseName, DemoLoadRefused, loadDemoData } from '../../src/data-import/demo-load.js';
+import { assertDemoDatabaseName, assertOnlyDemoData, DemoLoadRefused, loadDemoData } from '../../src/data-import/demo-load.js';
 import { hashPassword } from '../../src/identity/crypto/password.js';
 import { effectivePermissions, GRANTABLE_CODES } from '../../src/identity/domain/permissions.js';
 import { PgItemRepository } from '../../src/inventory/persistence/pg-item-repository.js';
@@ -499,19 +499,53 @@ describe('ADR-0017 D-02 demo data (fresh databases)', () => {
     expect(Number((await demo.query('SELECT count(*) FROM import_batch')).rows[0].count)).toBe(7);
   }, 120_000);
 
-  it('refuses a database that holds business data the demo set did not create, and changes nothing', async () => {
+  it('after the clean load the guard passes: demo rows and the units / brand the migrations seed are allowed', async () => {
+    // PACKET, BOX, BAG, TIN, CARTON, CRATE, BOTTLE are seeded by the migrations but not in demo-data/units.csv.
+    expect(Number((await demo.query(`SELECT count(*) FROM uom_master WHERE name IN ('PACKET', 'BOX', 'BOTTLE')`)).rows[0].count)).toBe(3);
+    await expect(assertOnlyDemoData(demo, demoName, resolve('demo-data'))).resolves.toBeUndefined();
+  });
+
+  describe('refuses any record the demo set did not create (each case in a rolled-back transaction)', () => {
+    const KG = 'a0000000-0000-4000-8000-000000000001';
+    const cases: { name: string; sql: string; params: () => unknown[]; message: string }[] = [
+      { name: 'an item in the Owner\'s branch', sql: `INSERT INTO item_master (id, item_name, primary_item_type, base_uom_id, brand, branch_id) VALUES ($1, 'Real Chicken Karahi Mix', 'RAW_MATERIAL', $2, 'Generic / No Brand', 'branch-main')`,
+        params: () => [randomUUID(), KG], message: 'item "Real Chicken Karahi Mix" (branch branch-main)' },
+      { name: 'an item in another branch', sql: `INSERT INTO item_master (id, item_name, primary_item_type, base_uom_id, brand, branch_id) VALUES ($1, 'Other Branch Flour', 'RAW_MATERIAL', $2, 'Generic / No Brand', 'branch-other')`,
+        params: () => [randomUUID(), KG], message: 'item "Other Branch Flour" (branch branch-other)' },
+      { name: 'a location in another branch', sql: `INSERT INTO stock_location (id, branch_id, name, location_type) VALUES ($1, 'branch-other', 'Other Branch Store', 'STORE')`,
+        params: () => [randomUUID()], message: 'location "Other Branch Store" (branch branch-other)' },
+      { name: 'a supplier', sql: `INSERT INTO supplier_master (id, name, type) VALUES ($1, 'Real Traders Pvt', 'CASH')`,
+        params: () => [randomUUID()], message: 'supplier "Real Traders Pvt"' },
+      { name: 'a unit that is neither demo nor seeded', sql: `INSERT INTO uom_master (id, name, unit_type) VALUES ($1, 'MAUND', 'WEIGHT')`,
+        params: () => [randomUUID()], message: 'unit "MAUND"' },
+      { name: 'a brand that is neither demo nor seeded', sql: `INSERT INTO brand_master (id, name) VALUES ($1, 'Real Brand Foods')`,
+        params: () => [randomUUID()], message: 'brand "Real Brand Foods"' },
+    ];
+    for (const testCase of cases) {
+      it(`${testCase.name}`, async () => {
+        const client = await demo.connect();
+        try {
+          await client.query('BEGIN');
+          await client.query(testCase.sql, testCase.params());
+          const refused = assertOnlyDemoData(client, demoName, resolve('demo-data'));
+          await expect(refused).rejects.toThrow(DemoLoadRefused);
+          await expect(refused).rejects.toThrow(`already holds records that are not demo data (1: ${testCase.message})`);
+        } finally {
+          await client.query('ROLLBACK');
+          client.release();
+        }
+      });
+    }
+  });
+
+  it('npm run demo:load path: refuses another branch\'s location and a supplier, and changes nothing', async () => {
     // Runs after the clean load: the database holds only demo data so far.
     await demo.query(`INSERT INTO stock_location (id, branch_id, name, location_type) VALUES ($1, 'branch-other', 'Other Branch Store', 'STORE')`, [randomUUID()]);
-    // Another branch's location does not count: still only demo data in the Owner's branch.
-    const again = await loadDemoData({ pool: demo, ownerUsername: 'demo.owner', dataDir: resolve('demo-data') });
-    expect(again.every(result => result.new === 0)).toBe(true);
-
     await demo.query(`INSERT INTO supplier_master (id, name, type) VALUES ($1, 'Real Traders Pvt', 'CASH')`, [randomUUID()]);
-    await demo.query(`INSERT INTO stock_location (id, branch_id, name, location_type) VALUES ($1, 'branch-main', 'Real Back Store', 'STORE')`, [randomUUID()]);
     const before = (await demo.query(`SELECT (SELECT count(*) FROM import_batch)::int AS batches, (SELECT count(*) FROM supplier_audit)::int AS audits`)).rows[0];
     const refused = loadDemoData({ pool: demo, ownerUsername: 'demo.owner', dataDir: resolve('demo-data') });
     await expect(refused).rejects.toThrow(DemoLoadRefused);
-    await expect(refused).rejects.toThrow(/already holds records that are not demo data \(2: supplier "Real Traders Pvt", location "Real Back Store"\)/);
+    await expect(refused).rejects.toThrow(/already holds records that are not demo data \(2: location "Other Branch Store" \(branch branch-other\), supplier "Real Traders Pvt"\)/);
     expect((await demo.query(`SELECT (SELECT count(*) FROM import_batch)::int AS batches, (SELECT count(*) FROM supplier_audit)::int AS audits`)).rows[0]).toEqual(before);
   }, 60_000);
 });
