@@ -5,6 +5,8 @@ import { FormField } from './FormField';
 export interface SelectOption {
   value: string;
   label: string;
+  /** Shown but not choosable (e.g. an order whose supplier is inactive). */
+  disabled?: boolean;
 }
 
 interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, 'id'> {
@@ -35,7 +37,7 @@ export function Select({ label, options, placeholder, error, hint, required, cla
               </option>
             ) : null}
             {options.map(option => (
-              <option key={option.value} value={option.value}>
+              <option key={option.value} value={option.value} disabled={option.disabled}>
                 {option.label}
               </option>
             ))}

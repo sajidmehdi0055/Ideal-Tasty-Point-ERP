@@ -1,6 +1,8 @@
-import { Select } from '../../../design-system/components';
+import { Select, type SelectOption } from '../../../design-system/components';
 import { formatPlainDate } from './helpers';
 import { PURCHASE_ORDER_STATUS_LABELS, type PurchaseOrder, type PurchaseOrderSummary } from './types';
+
+const NO_IDS: ReadonlySet<string> = new Set();
 
 interface PurchaseOrderSelectProps {
   /** Open orders only (ISSUED or PARTIALLY_RECEIVED). */
@@ -14,6 +16,12 @@ interface PurchaseOrderSelectProps {
   onChange: (id: string) => void;
   error?: string | undefined;
   disabled?: boolean;
+  /**
+   * Suppliers that are inactive: their orders are shown but cannot be chosen,
+   * because a receipt cannot use an inactive supplier (409 SUPPLIER_INACTIVE,
+   * ADR-0016 D-02).
+   */
+  inactiveSupplierIds?: ReadonlySet<string>;
 }
 
 export function purchaseOrderOptionLabel(order: Pick<PurchaseOrderSummary, 'po_number' | 'supplier_name' | 'order_date' | 'status'>) {
@@ -24,6 +32,8 @@ export function purchaseOrderOptionLabel(order: Pick<PurchaseOrderSummary, 'po_n
  * Purchase order choice for a receipt (`GET /api/inventory/purchase-orders`,
  * po.view). The receipt transaction accepts an order that is Issued or
  * Partially received (otherwise 409 PO_NOT_OPEN), so only those are offered.
+ * An order of an inactive supplier stays in the list, disabled and labelled
+ * "(supplier inactive)", so staff can see why it cannot be chosen.
  */
 export function PurchaseOrderSelect({
   orders,
@@ -35,8 +45,14 @@ export function PurchaseOrderSelect({
   onChange,
   error,
   disabled = false,
+  inactiveSupplierIds = NO_IDS,
 }: PurchaseOrderSelectProps) {
-  const options = orders.map(order => ({ value: order.id, label: purchaseOrderOptionLabel(order) }));
+  const options: SelectOption[] = orders.map(order =>
+    inactiveSupplierIds.has(order.supplier_id)
+      ? { value: order.id, label: `${purchaseOrderOptionLabel(order)} (supplier inactive)`, disabled: true }
+      : { value: order.id, label: purchaseOrderOptionLabel(order) },
+  );
+  const someBlocked = orders.some(order => inactiveSupplierIds.has(order.supplier_id));
   if (value && !options.some(option => option.value === value)) {
     // A preset (?po=) order that is not in the open list: keep it selectable so the message about it makes sense.
     options.unshift({ value, label: current ? `${current.po_number} · ${PURCHASE_ORDER_STATUS_LABELS[current.status]}` : 'Selected purchase order' });
@@ -58,7 +74,7 @@ export function PurchaseOrderSelect({
         hint={
           state === 'live'
             ? orders.length > 0
-              ? 'Open orders only: issued or partially received.'
+              ? `Open orders only: issued or partially received.${someBlocked ? ' An order of an inactive supplier cannot be received.' : ''}`
               : 'No order is waiting for goods. Use a direct receipt.'
             : undefined
         }

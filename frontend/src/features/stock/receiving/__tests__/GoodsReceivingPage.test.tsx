@@ -22,6 +22,7 @@ import {
   PACKS,
   PO_12,
   PO_12_DETAIL,
+  PO_OLD_SUPPLIER,
   PO_9,
   PO_9_DETAIL,
   PURCHASE_ORDERS,
@@ -318,6 +319,21 @@ describe('Goods Receiving (Phase 2E, ADR-0009 / ADR-0010)', () => {
     expect(await screen.findByText('Goods received')).toBeInTheDocument();
   });
 
+  it('shows an open order of an inactive supplier disabled and labelled, so it cannot be chosen (ADR-0016 D-02)', async () => {
+    vi.mocked(api.listPurchaseOrders).mockResolvedValue([...PURCHASE_ORDERS, PO_OLD_SUPPLIER]);
+    renderPage({ permissions: RECEIVER });
+    const dialog = await openForm();
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Against a purchase order' }));
+    const poSelect = within(dialog).getByRole('combobox', { name: 'Purchase order' });
+    await waitFor(() => expect(within(poSelect).getAllByRole('option')).toHaveLength(4));
+    const blocked = within(poSelect).getByRole('option', {
+      name: 'PO-000011 · Old Supplier · 01 Dec 2026 · Issued (supplier inactive)',
+    });
+    expect(blocked).toBeDisabled();
+    expect(within(poSelect).getByRole('option', { name: /PO-000012/ })).toBeEnabled();
+    expect(within(dialog).getByText(/An order of an inactive supplier cannot be received\./)).toBeInTheDocument();
+  });
+
   it('needs at least one PO line with a quantity, and a rate wherever a quantity is entered', async () => {
     renderPage({ permissions: RECEIVER });
     const dialog = await openForm();
@@ -382,5 +398,23 @@ describe('Goods Receiving (Phase 2E, ADR-0009 / ADR-0010)', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove line 2' }));
     expect(within(dialog).queryByRole('group', { name: 'Line 2' })).not.toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: 'Remove line 1' })).not.toBeInTheDocument();
+  });
+
+  it('offers only packs whose brand and pack unit are active (ADR-0016 D-02)', async () => {
+    const oldBrand = { id: 'brand-old', name: 'Old Brand', active: false };
+    const oldTin = { ...UOMS[0]!, id: 'uom-old-tin', name: 'Old Tin', active: false };
+    vi.mocked(api.listBrands).mockResolvedValue([...BRANDS, oldBrand]);
+    vi.mocked(uomApi.listUoms).mockResolvedValue([...UOMS, oldTin]);
+    vi.mocked(api.listPackVariants).mockResolvedValue([
+      ...PACKS,
+      { ...RICE_BAG, id: 'pack-rice-old-brand', brand_id: oldBrand.id, conversion_factor: '5.000000' },
+      { ...RICE_BAG, id: 'pack-rice-old-tin', pack_uom_id: oldTin.id, conversion_factor: '20.000000' },
+    ]);
+    renderPage({ permissions: RECEIVER });
+    const dialog = await openForm();
+    const line = within(dialog).getByRole('group', { name: 'Line 1' });
+    await pickItem(line, 'rice', 'Basmati Rice');
+    const packOptions = within(within(line).getByRole('combobox', { name: 'Pack' })).getAllByRole('option');
+    expect(packOptions.map(option => option.textContent)).toEqual(['Choose a pack', 'Guard · Bag of 25 kg', 'Guard · Bag of 10 kg']);
   });
 });

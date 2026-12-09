@@ -100,16 +100,34 @@ export function describePackVariant(catalog: PackCatalog, pack: PackVariant, bas
   return { pack, brandName, sizeLabel, label: `${brandName} · ${sizeLabel}` };
 }
 
-/** Brand/pack choices for one item, in the server's order; `activeOnly` drops inactive variants. */
+/**
+ * True when a new record may use this pack variant (ADR-0016 D-02): the pack
+ * variant, its brand and its pack unit are all active. A brand or unit missing
+ * from the catalog counts as not usable.
+ */
+export function isPackUsable(catalog: PackCatalog, pack: PackVariant): boolean {
+  return (
+    pack.active &&
+    catalog.brandsById.get(pack.brand_id)?.active === true &&
+    catalog.uomsById.get(pack.pack_uom_id)?.active === true
+  );
+}
+
+/**
+ * Brand/pack choices for one item, in the server's order. `activeOnly` offers
+ * nothing for an inactive item and drops pack variants whose variant, brand or
+ * pack unit is inactive (the server answers 409 PACK_VARIANT_INACTIVE,
+ * BRAND_INACTIVE or UOM_INACTIVE, ADR-0016 D-02).
+ */
 export function packOptionsFor(
   catalog: PackCatalog,
-  itemId: string,
-  baseUom: string | undefined,
+  item: Pick<Item, 'id' | 'base_uom' | 'active'>,
   activeOnly: boolean,
 ): PackOption[] {
+  if (activeOnly && !item.active) return [];
   return catalog.packs
-    .filter(pack => pack.item_id === itemId && (!activeOnly || pack.active))
-    .map(pack => describePackVariant(catalog, pack, baseUom));
+    .filter(pack => pack.item_id === item.id && (!activeOnly || isPackUsable(catalog, pack)))
+    .map(pack => describePackVariant(catalog, pack, item.base_uom));
 }
 
 /** Server page cap for `GET /items` (INV-ITEM-LIST-001: limit 1–500). */

@@ -190,6 +190,38 @@ check "docker-mode restore test PASS" "[[ \$? -eq 0 ]] && grep -qE '^t +77 +77 +
 check "placeholder POSTGRES_PASSWORD given to docker" "[[ -s '$WORK/docker-pw-seen' ]]"
 check "check database dropped" "! db_exists $CHECK_DB"
 
+echo "12. A dump is never left without its .sha256"
+REAL_PG_DUMP="$(command -v pg_dump)"
+REAL_MV="$(command -v mv)"
+before="$(ls -A "$OUT" | sort)"
+cat > "$SHIMS/pg_dump" <<EOF
+#!/usr/bin/env bash
+# Real pg_dump, then a folder where the temporary checksum file would go, so writing it fails.
+"$REAL_PG_DUMP" "\$@" || exit \$?
+while [[ \$# -gt 0 ]]; do [[ "\$1" == "-f" ]] && out="\$2"; shift; done
+mkdir -- "\$out.sha256"
+EOF
+chmod +x "$SHIMS/pg_dump"
+sleep 1
+PATH="$SHIMS:$PATH" "$BACKUP" --mode local --database "$DB" --folder "$OUT" >"$WORK/sha-write.log" 2>&1
+check "checksum cannot be written: non-zero exit" "[[ \$? -ne 0 ]]"
+check "checksum cannot be written: clear message" "grep -q 'BACKUP FAILED: could not write checksum file' '$WORK/sha-write.log'"
+rmdir -- "$OUT"/.itp-erp-"$DB"-*.dump.partial.sha256
+check "checksum cannot be written: no dump published, temporary dump removed" "[[ \"\$(ls -A '$OUT' | sort)\" == \"\$before\" ]]"
+rm -f "$SHIMS/pg_dump"
+cat > "$SHIMS/mv" <<EOF
+#!/usr/bin/env bash
+# Fake mv: renaming a .sha256 file fails; everything else is the real mv.
+[[ "\${@: -2:1}" == *.sha256 ]] && { echo "mv: simulated failure" >&2; exit 1; }
+exec "$REAL_MV" "\$@"
+EOF
+chmod +x "$SHIMS/mv"
+sleep 1
+PATH="$SHIMS:$PATH" "$BACKUP" --mode local --database "$DB" --folder "$OUT" >"$WORK/sha-move.log" 2>&1
+check "checksum cannot be published: non-zero exit" "[[ \$? -ne 0 ]]"
+check "checksum cannot be published: says the dump was removed" "grep -q 'BACKUP FAILED: could not write .*sha256; the dump was removed' '$WORK/sha-move.log'"
+check "checksum cannot be published: folder unchanged (no dump without .sha256, no temporary files)" "[[ \"\$(ls -A '$OUT' | sort)\" == \"\$before\" ]]"
+rm -f "$SHIMS/mv"
 echo
 echo "passed: $passed, failed: $failed"
 [[ $failed -eq 0 ]]

@@ -61,6 +61,11 @@ export const RICE_GENERIC_BAG = pack('pv-rice-generic', 'item-rice', 'brand-gene
 export const GHEE_DALDA_TIN = pack('pv-ghee-dalda', 'item-ghee', 'brand-dalda', 'uom-tin', '16.000000');
 export const CHICKEN_KG = pack('pv-chicken-kg', 'item-chicken', 'brand-generic', 'uom-kg', '1.000000');
 export const PACKS = [RICE_GUARD_BAG, RICE_GENERIC_BAG, GHEE_DALDA_TIN, CHICKEN_KG];
+/** Inactive brand / pack unit (ADR-0016 D-02), not in the default masters. */
+export const OLD_BRAND: Brand = { ...brand('brand-old', 'Old Brand'), active: false };
+export const OLD_UOM: Uom = { ...uom('uom-old-sack', 'OLD SACK', 'PACKAGING'), active: false };
+export const RICE_OLD_BRAND_TIN = pack('pv-rice-old-brand', 'item-rice', 'brand-old', 'uom-tin', '20.000000');
+export const RICE_GUARD_OLD_UNIT = pack('pv-rice-old-unit', 'item-rice', 'brand-guard', 'uom-old-sack', '40.000000');
 
 const supplier = (id: string, name: string, type: Supplier['type'], active = true): Supplier => ({
   id,

@@ -198,6 +198,10 @@ export function ReceiveGoodsDialog({
   const locationById = useMemo(() => new Map(locations.map(location => [location.id, location])), [locations]);
   const activeLocationRows = orderLocationTree(locations).filter(row => row.location.active);
   const supplierList = suppliers.status === 'live' ? suppliers.value : [];
+  const inactiveSupplierIds = useMemo(
+    () => new Set(suppliers.status === 'live' ? suppliers.value.filter(entry => !entry.active).map(entry => entry.id) : []),
+    [suppliers],
+  );
   const openOrders = useMemo(
     () => (orders.status === 'live' ? orders.value.filter(order => OPEN_PO_STATUSES.includes(order.status)) : []),
     [orders],
@@ -248,7 +252,7 @@ export function ReceiveGoodsDialog({
   }
 
   function chooseItem(key: string, item: Item | null) {
-    const choices = item ? packs.activePacksFor(item.id) : [];
+    const choices = item ? packs.activePacksFor(item) : [];
     // One active pack variant: nothing to choose, so it is preset.
     updateDirectLine(key, { item, packId: choices.length === 1 && choices[0] ? choices[0].id : '' });
   }
@@ -580,6 +584,7 @@ export function ReceiveGoodsDialog({
             onChange={choosePo}
             error={errors.po}
             disabled={submitting}
+            inactiveSupplierIds={inactiveSupplierIds}
           />
         ) : null}
 
@@ -782,7 +787,7 @@ interface DirectLineRowProps {
 
 function DirectLineRow({ index, line, packs, errors, canRemove, disabled, onItem, onChange, onRemove }: DirectLineRowProps) {
   const unit = line.item ? unitLabel(line.item.base_uom) : '';
-  const choices = line.item ? packs.activePacksFor(line.item.id) : [];
+  const choices = line.item ? packs.activePacksFor(line.item) : [];
   const pack = choices.find(candidate => candidate.id === line.packId);
   const quantity = checkPositiveDecimal(line.quantity, '');
   const factor = pack ? parseQuantity(pack.conversion_factor) : null;
