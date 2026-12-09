@@ -7,13 +7,13 @@ import type { GoodsReceiptSummary } from './types';
 
 /** Columns of the Goods Receiving table (screenId `goods-receipts`). Supplier + View can never be hidden. */
 export const RECEIPT_COLUMNS: readonly ColumnDef[] = [
-  { id: 'date', label: 'Receipt date', minWidth: 104, defaultWidth: 130 },
+  { id: 'date', label: 'Receipt date', minWidth: 112, defaultWidth: 130 },
   { id: 'supplier', label: 'Supplier', required: true, minWidth: 160 },
-  { id: 'location', label: 'Received at', minWidth: 120, defaultWidth: 190 },
+  { id: 'location', label: 'Received at', minWidth: 112, defaultWidth: 190 },
   { id: 'bill', label: 'Bill no.', minWidth: 84, defaultWidth: 130 },
-  { id: 'po', label: 'Purchase order', minWidth: 104, defaultWidth: 150 },
-  { id: 'lines', label: 'Lines', minWidth: 60, defaultWidth: 80, align: 'right' },
-  { id: 'recorded', label: 'Recorded', minWidth: 130, defaultWidth: 170 },
+  { id: 'po', label: 'Purchase order', minWidth: 112, defaultWidth: 150 },
+  { id: 'lines', label: 'Lines', minWidth: 64, defaultWidth: 80, align: 'right' },
+  { id: 'recorded', label: 'Recorded', minWidth: 108, defaultWidth: 170 },
   { id: 'actions', label: 'Actions', required: true, minWidth: 84, defaultWidth: 96, align: 'right', resizable: false, hideLabel: true },
 ];
 
@@ -68,7 +68,7 @@ export function ReceiptsTable({ settings, rows, locationLabel, onView }: Receipt
             </DataCell>
           ),
           recorded: (
-            <DataCell key="recorded" className="text-ink-muted">
+            <DataCell key="recorded" wrap className="py-1.5 leading-tight text-ink-muted">
               {formatDateTime(receipt.created_at)}
             </DataCell>
           ),

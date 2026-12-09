@@ -123,6 +123,14 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
   return (await send<T>(path, init, true)).data;
 }
 
+/** Names the client always sets itself; a caller can never replace them (any letter case). */
+const CLIENT_OWNED_HEADERS = new Set(['authorization', 'content-type']);
+
+function callerHeaders(extra: Record<string, string> | undefined): Record<string, string> {
+  if (!extra) return {};
+  return Object.fromEntries(Object.entries(extra).filter(([name]) => !CLIENT_OWNED_HEADERS.has(name.toLowerCase())));
+}
+
 async function send<T>(path: string, init: RequestInit, allowRefresh: boolean): Promise<{ data: T; headers: Headers }> {
   const tokenUsed = accessToken;
   const headers: Record<string, string> = {};
@@ -133,7 +141,8 @@ async function send<T>(path: string, init: RequestInit, allowRefresh: boolean): 
   try {
     response = await fetch(path, {
       ...init,
-      headers: { ...headers, ...(init.headers as Record<string, string> | undefined) },
+      // Caller headers first, without Authorization / Content-Type: the client's own values always win.
+      headers: { ...callerHeaders(init.headers as Record<string, string> | undefined), ...headers },
       // The refresh cookie is scoped to /api/auth; send it with those calls.
       ...(path.startsWith(AUTH_PATH_PREFIX) ? { credentials: 'same-origin' as const } : {}),
     });

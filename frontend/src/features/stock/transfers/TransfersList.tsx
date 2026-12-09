@@ -7,15 +7,18 @@ import { ActionMenu, type ActionMenuItem } from '../components/ActionMenu';
 import { TransferStatusBadge } from './TransferStatusBadge';
 import type { StockTransferSummary } from './types';
 
-/** Columns of the Stock Transfers table (screenId `stock-transfers`). Transfer + Actions can never be hidden. */
+/**
+ * Columns of the Stock Transfers table (screenId `stock-transfers`). Transfer + Actions can never be hidden.
+ * Minimums fit "TRF-000006" and the widest status badge at 1024 px; the date columns shrink and wrap instead.
+ */
 export const TRANSFER_COLUMNS: readonly ColumnDef[] = [
-  { id: 'number', label: 'Transfer', required: true, minWidth: 108, defaultWidth: 130 },
-  { id: 'from', label: 'From', minWidth: 110 },
-  { id: 'to', label: 'To', minWidth: 110, defaultWidth: 200 },
-  { id: 'lines', label: 'Lines', minWidth: 60, defaultWidth: 76, align: 'right' },
-  { id: 'status', label: 'Status', minWidth: 104, defaultWidth: 130 },
-  { id: 'sent', label: 'Sent', minWidth: 124, defaultWidth: 160 },
-  { id: 'updated', label: 'Received / cancelled', minWidth: 124, defaultWidth: 170 },
+  { id: 'number', label: 'Transfer', required: true, minWidth: 128, defaultWidth: 130 },
+  { id: 'from', label: 'From', minWidth: 100 },
+  { id: 'to', label: 'To', minWidth: 100, defaultWidth: 200 },
+  { id: 'lines', label: 'Lines', minWidth: 64, defaultWidth: 76, align: 'right' },
+  { id: 'status', label: 'Status', minWidth: 132, defaultWidth: 132 },
+  { id: 'sent', label: 'Sent', minWidth: 108, defaultWidth: 160 },
+  { id: 'updated', label: 'Received / cancelled', minWidth: 108, defaultWidth: 170 },
   { id: 'actions', label: 'Actions', required: true, minWidth: 150, defaultWidth: 170, align: 'right', resizable: false, hideLabel: true },
 ];
 
@@ -79,12 +82,12 @@ export function TransfersTable({ settings, rows, label, ...actions }: TransfersL
             </DataCell>
           ),
           sent: (
-            <DataCell key="sent" className="text-ink-secondary">
+            <DataCell key="sent" wrap className="py-1.5 leading-tight text-ink-secondary">
               {formatDateTime(transfer.created_at)}
             </DataCell>
           ),
           updated: (
-            <DataCell key="updated" className="text-ink-secondary">
+            <DataCell key="updated" wrap className="py-1.5 leading-tight text-ink-secondary">
               {inTransit ? '—' : formatDateTime(transfer.updated_at)}
             </DataCell>
           ),

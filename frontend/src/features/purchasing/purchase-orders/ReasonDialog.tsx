@@ -66,7 +66,7 @@ export function ReasonDialog({ action, order, onDone, onClose }: ReasonDialogPro
         return;
       }
       if (error instanceof ApiError && error.code === 'PO_STATUS_CONFLICT') {
-        setFormError(`${error.message} Close this dialog and refresh the order. ${codeSuffix(error)}`);
+        setFormError(`${error.message}${/[.!?]$/.test(error.message) ? '' : '.'} Close this dialog and refresh the order. ${codeSuffix(error)}`);
         return;
       }
       setFormError(describeStockError(error));

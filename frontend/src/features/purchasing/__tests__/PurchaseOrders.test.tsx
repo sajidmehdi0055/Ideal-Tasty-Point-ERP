@@ -246,7 +246,7 @@ describe('Purchase order detail (Phase 2D)', () => {
     const dialog = screen.getByRole('dialog', { name: 'Close PO-000003?' });
     await userEvent.type(within(dialog).getByLabelText(/Reason/), 'Rest will not come');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Close order' }));
-    expect(await within(dialog).findByText(/is RECEIVED\. Only a partly received.*\(409 · PO_STATUS_CONFLICT\)/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/is RECEIVED\. Only a partly received.*cancelled instead\. Close this dialog.*\(409 · PO_STATUS_CONFLICT\)/)).toBeInTheDocument();
   });
 
   it('edits only what changed: a new quantity sends the whole line set; nothing changed sends nothing', async () => {

@@ -165,6 +165,26 @@ describe('apiClient session handling (Identity 1A)', () => {
     expect(headersOf(fetchMock.mock.calls[1]!)).toMatchObject({ Authorization: 'Bearer abc' });
   });
 
+  it('caller headers cannot replace Authorization or Content-Type (any case); other headers such as Idempotency-Key pass', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => json({}));
+    vi.stubGlobal('fetch', fetchMock);
+    setAccessToken('abc');
+    await apiClient.post('/api/x', { a: 1 }, {
+      headers: {
+        Authorization: 'Bearer forged',
+        'content-type': 'text/plain',
+        AUTHORIZATION: 'Basic x',
+        'Idempotency-Key': 'key-1',
+      },
+    });
+    const sent = headersOf(fetchMock.mock.calls[0]!);
+    expect(sent).toEqual({ 'Content-Type': 'application/json', Authorization: 'Bearer abc', 'Idempotency-Key': 'key-1' });
+
+    clearSession();
+    await apiClient.post('/api/x', undefined, { headers: { authorization: 'Bearer forged' } });
+    expect(headersOf(fetchMock.mock.calls[1]!)).toEqual({});
+  });
+
   it('sends the refresh cookie with /api/auth/* calls (credentials: same-origin) and JSON content type only with a body', async () => {
     const fetchMock = vi.fn().mockImplementation(async () => json({}));
     vi.stubGlobal('fetch', fetchMock);
