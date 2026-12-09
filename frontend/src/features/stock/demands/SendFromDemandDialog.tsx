@@ -173,7 +173,7 @@ export function SendFromDemandDialog({ demand, onSent, onStale, onClose }: SendF
   return (
     <Modal
       open
-      size="lg"
+      size="medium"
       title={`Send from ${demand.requisition_number}`}
       onClose={onClose}
       dismissible={!submitting}

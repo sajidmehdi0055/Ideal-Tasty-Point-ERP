@@ -200,7 +200,7 @@ export function NewDemandDialog({ onCreated, onClose }: NewDemandDialogProps) {
   return (
     <Modal
       open
-      size="lg"
+      size="medium"
       title="New demand"
       onClose={onClose}
       dismissible={!submitting}

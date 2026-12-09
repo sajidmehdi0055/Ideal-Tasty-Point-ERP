@@ -427,6 +427,17 @@ describe('Roles & permissions — receive more than was sent (ADR-0018 update, S
     expect(box('Receive a transfer', 'Store Keeper').checked).toBe(true);
   });
 
+  it('the same for the Manager: ticking "Receive a transfer" pre-ticks "Receive more than was sent"', async () => {
+    server = matrix({ MANAGER: ['item.view', 'location.view', 'transfer.view'] });
+    await renderPage();
+    expect(box('Receive more than was sent', 'Manager').checked).toBe(false);
+    await userEvent.click(box('Receive a transfer', 'Manager'));
+    expect(box('Receive more than was sent', 'Manager').checked).toBe(true);
+    await userEvent.click(box('Receive more than was sent', 'Manager'));
+    expect(box('Receive more than was sent', 'Manager').checked).toBe(false);
+    expect(box('Receive a transfer', 'Manager').checked).toBe(true);
+  });
+
   it('does not pre-tick it for the Kitchen role, and says it is not meant for Kitchen users', async () => {
     server = matrix({ KITCHEN: ['item.view', 'location.view', 'transfer.view'] });
     await renderPage();

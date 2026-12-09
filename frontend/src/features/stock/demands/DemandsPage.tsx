@@ -105,8 +105,8 @@ function DemandsContent({ canApprove, canFulfil, canCreate }: { canApprove: bool
   const visible = rowsForTab(rows, tab);
 
   const tiles: SummaryTile[] = [
-    { id: 'waiting', label: 'Waiting approval', value: rowsForTab(rows, 'waiting').length, note: 'lines a Manager must decide', tone: 'info' },
-    { id: 'ready', label: 'Ready to send', value: rowsForTab(rows, 'ready').length, note: 'something can be sent now', tone: 'info' },
+    { id: 'waiting', label: 'Waiting approval', value: rowsForTab(rows, 'waiting').length, note: 'demands with lines to decide', tone: 'info' },
+    { id: 'ready', label: 'Ready to send', value: rowsForTab(rows, 'ready').length, note: 'demands with lines to send', tone: 'info' },
     { id: 'open', label: 'Open', value: rowsForTab(rows, 'open').length, note: 'open or partly sent' },
     { id: 'all', label: 'Demands', value: rows.length, note: isKitchen ? `for ${user.kitchen_location?.name ?? 'your kitchen'}` : 'all kitchens' },
   ];

@@ -122,7 +122,7 @@ export function ApproveLinesDialog({ demand, onDone, onStale, onClose }: Approve
   return (
     <Modal
       open
-      size="lg"
+      size="medium"
       title={`Approve lines — ${demand.requisition_number}`}
       onClose={onClose}
       dismissible={!submitting}

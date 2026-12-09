@@ -168,9 +168,10 @@ function MatrixContent() {
       const next = new Set(current[role]);
       if (checked) {
         for (const code of withRequirements(codes, catalog)) if (!ownerOnly.has(code)) next.add(code);
-        // ADR-0018 update: giving a Store Keeper "Receive a transfer" also pre-ticks
+        // ADR-0018 update: giving a role "Receive a transfer" also pre-ticks
         // "Receive more than was sent" (the Owner can untick it before saving).
-        if (role === 'STORE_KEEPER' && codes.includes(RECEIVE) && !current[role].has(RECEIVE)
+        // Not for Kitchen: its starting set leaves it out (design 1.4a).
+        if (role !== 'KITCHEN' && codes.includes(RECEIVE) && !current[role].has(RECEIVE)
           && catalog.some(item => item.code === RECEIVE_EXCESS)) {
           next.add(RECEIVE_EXCESS);
         }
@@ -333,7 +334,7 @@ function MatrixContent() {
           Kitchen users only ever see their own kitchen (and its freezers) in demands, transfers and stock. Other screens given
           to a Kitchen user, such as receipts or purchase orders, show the whole branch. “Receive more than was sent” is meant
           for the store and Managers, not for Kitchen users (an Owner may still give it). Ticking “Receive a transfer” for the
-          Store Keeper also ticks “Receive more than was sent”; untick it if not wanted.
+          Manager or Store Keeper also ticks “Receive more than was sent”; untick it if not wanted.
         </p>
         {saveError ? (
           <p role="alert" className="mx-4 mb-3 rounded-control bg-danger-50 px-3.5 py-2.5 text-[13px] font-medium text-danger-700">
