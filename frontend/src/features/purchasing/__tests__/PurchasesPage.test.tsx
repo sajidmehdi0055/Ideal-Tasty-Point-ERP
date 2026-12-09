@@ -182,15 +182,28 @@ describe('Purchases & Rates (Phase 2C)', () => {
     expect(screen.getByRole('dialog', { name: 'Record purchase' })).toBeInTheDocument();
   });
 
-  it('marks inactive suppliers and pack variants (the endpoint accepts them for historical entries)', async () => {
+  it.each([
+    ['SUPPLIER_INACTIVE', 'This supplier is inactive and cannot be used for new records. (409 · SUPPLIER_INACTIVE)'],
+    ['ITEM_INACTIVE', 'This item is inactive and cannot be used for new records. (409 · ITEM_INACTIVE)'],
+    ['PACK_VARIANT_INACTIVE', 'This pack variant is inactive and cannot be used for new records. (409 · PACK_VARIANT_INACTIVE)'],
+  ])('ADR-0016 D-02: maps 409 %s to a clear field message', async (code, text) => {
+    vi.mocked(api.createPurchase).mockRejectedValue(new ApiError(409, code, `${code} message`));
+    const dialog = await openRecordDialog();
+    await fillValidForm(dialog);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save purchase' }));
+    expect(await within(dialog).findByText(text)).toBeInTheDocument();
+  });
+
+  it('ADR-0016 D-02: offers active suppliers and pack variants only', async () => {
     const dialog = await openRecordDialog();
     const supplier = within(dialog).getByRole('combobox', { name: /supplier/i });
     await waitFor(() => expect(supplier).toBeEnabled());
-    expect(within(supplier).getByRole('option', { name: /Old Mandi Supplier · Cash \(inactive\)/ })).toBeInTheDocument();
+    expect(within(supplier).queryByRole('option', { name: /Old Mandi Supplier/ })).not.toBeInTheDocument();
     await userEvent.type(within(dialog).getByRole('combobox', { name: 'Item' }), 'rice');
     await userEvent.click(await within(dialog).findByRole('option', { name: /Basmati Rice/ }));
     const packSelect = within(dialog).getByRole('combobox', { name: /brand and pack/i });
-    expect(within(packSelect).getByRole('option', { name: 'Generic / No Brand · BAG of 50 kg (inactive)' })).toBeInTheDocument();
+    expect(within(packSelect).queryByRole('option', { name: /BAG of 50 kg/ })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('option', { name: /\(inactive\)/ })).not.toBeInTheDocument();
   });
 
   it('explains that choosing a pack needs pack_variant.view, and shows no pack names without it', async () => {

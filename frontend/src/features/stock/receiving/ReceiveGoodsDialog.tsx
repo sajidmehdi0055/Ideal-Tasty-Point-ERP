@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import { Badge, Button, Input, Modal, Select } from '../../../design-system/components';
 import { CircleAlertIcon, InfoIcon, PlusIcon } from '../../../design-system/icons';
 import { ApiError, SERVER_UNREACHABLE_MESSAGE } from '../../../lib/api-client';
+import { INACTIVE_MASTER_MESSAGES, inactiveMasterMessage } from '../../../lib/inactive-masters';
 import { formatQuantity, unitLabel } from '../../../lib/format';
 import type { Item } from '../../items/types';
 import type { ItemLookup } from '../item-lookup';
@@ -404,16 +405,18 @@ export function ReceiveGoodsDialog({
         return;
       }
       case 'LOCATION_INACTIVE':
-        setErrors({ location: `${locationLabel} is inactive — goods cannot be received there. ${suffix}` });
+        setErrors({ location: `${INACTIVE_MASTER_MESSAGES.LOCATION_INACTIVE} ${suffix}` });
         return;
       case 'SUPPLIER_INACTIVE':
-        setErrors({ supplier: `${supplierName(supplierId)} is inactive — goods cannot be received from them. ${suffix}` });
+        setErrors({ supplier: `${INACTIVE_MASTER_MESSAGES.SUPPLIER_INACTIVE} ${suffix}` });
         return;
       case 'ITEM_INACTIVE':
-        atLine(index, 'item', 'This item is inactive — it cannot be received.');
+        atLine(index, 'item', INACTIVE_MASTER_MESSAGES.ITEM_INACTIVE);
         return;
       case 'PACK_VARIANT_INACTIVE':
-        atLine(index, 'pack', 'This pack variant is inactive — it cannot be received.');
+      case 'BRAND_INACTIVE':
+      case 'UOM_INACTIVE':
+        atLine(index, 'pack', inactiveMasterMessage(error) ?? error.message);
         return;
       case 'INVALID_REFERENCE':
         if (index !== null) atLine(index, 'pack', 'This pack variant does not belong to the chosen item.');

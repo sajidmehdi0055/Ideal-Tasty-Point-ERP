@@ -109,20 +109,42 @@ describe('Brands — create and edit', () => {
     expect(within(dialog).getByLabelText(/name/i)).toHaveAttribute('aria-invalid', 'true');
   });
 
-  it('edit sends only the changed fields (rename; active from the switch)', async () => {
+  it('ADR-0016 D-01: the name is read-only when editing, with the reason; only Active is sent', async () => {
     routes['PATCH /api/inventory/brands/b-1'] = ({ body }) => json({ ...DALDA, ...(body as object) });
     await renderPanel();
     await userEvent.click(screen.getByRole('button', { name: 'Edit Dalda' }));
     const dialog = screen.getByRole('dialog', { name: 'Edit brand' });
     const name = within(dialog).getByLabelText(/name/i);
-    await userEvent.clear(name);
-    await userEvent.type(name, 'Dalda Cooking');
+    expect(name).toHaveValue('Dalda');
+    expect(name).toHaveAttribute('readonly');
+    expect(name).toBeDisabled();
+    expect(
+      within(dialog).getByText(
+        'Brand names cannot be changed after creation (they appear in reports). To correct a spelling, create the right brand and deactivate this one.',
+      ),
+    ).toBeInTheDocument();
+    await userEvent.type(name, ' Cooking');
+    expect(name).toHaveValue('Dalda');
     await userEvent.click(within(dialog).getByRole('switch', { name: 'Active' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
 
     expect(await screen.findByText('Brand updated')).toBeInTheDocument();
-    expect(api.calls('PATCH', '/api/inventory/brands/b-1')[0]?.body).toEqual({ name: 'Dalda Cooking', active: false });
-    expect(screen.getByText('Dalda → Dalda Cooking · Active → Inactive')).toBeInTheDocument();
+    const body = api.calls('PATCH', '/api/inventory/brands/b-1')[0]?.body;
+    expect(body).toEqual({ active: false });
+    expect(body).not.toHaveProperty('name');
+    expect(screen.getByText('Active → Inactive')).toBeInTheDocument();
+  });
+
+  it('maps 409 BRAND_NAME_LOCKED to the same explanation', async () => {
+    routes['PATCH /api/inventory/brands/b-2'] = () => apiError(409, 'BRAND_NAME_LOCKED');
+    await renderPanel();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Shan' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit brand' });
+    await userEvent.click(within(dialog).getByRole('switch', { name: 'Active' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Brand names cannot be changed after creation (they appear in reports). To correct a spelling, create the right brand and deactivate this one. (409 · BRAND_NAME_LOCKED)',
+    );
   });
 
   it('edit without changes closes without a request', async () => {
@@ -138,7 +160,7 @@ describe('Brands — create and edit', () => {
     await renderPanel();
     await userEvent.click(screen.getByRole('button', { name: 'Edit Shan' }));
     const dialog = screen.getByRole('dialog', { name: 'Edit brand' });
-    await userEvent.type(within(dialog).getByLabelText(/name/i), ' Foods');
+    await userEvent.click(within(dialog).getByRole('switch', { name: 'Active' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('This brand no longer exists.');
   });

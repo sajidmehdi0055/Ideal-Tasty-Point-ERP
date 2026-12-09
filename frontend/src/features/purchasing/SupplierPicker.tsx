@@ -8,9 +8,9 @@ interface SupplierPickerProps {
   value: string;
   onChange: (supplierId: string, supplier: Supplier | null) => void;
   /**
-   * `true` offers active suppliers only (a purchase order rejects an inactive
-   * supplier, ADR-0010 A-02). `false` lists every supplier and marks inactive
-   * ones, for screens whose endpoint accepts them.
+   * `true` offers active suppliers only — every picker for a new record
+   * (ADR-0010 A-02, ADR-0016 D-02). `false` lists every supplier, for filters
+   * over existing records.
    */
   activeOnly: boolean;
   label?: string;
@@ -49,8 +49,10 @@ export function SupplierSelect({
   onRetry,
 }: SupplierSelectProps) {
   const suppliers = state.status === 'live' ? state.data : [];
-  // The current choice stays visible even when it has become inactive (e.g. editing an older order).
-  const offered = suppliers.filter(supplier => !activeOnly || supplier.active || supplier.id === value);
+  const offered = suppliers.filter(supplier => !activeOnly || supplier.active);
+  // Editing an existing order whose supplier has since become inactive: its name stays visible as the
+  // current value, but as a disabled option — it cannot be chosen again (ADR-0016 D-02).
+  const current = activeOnly ? suppliers.find(supplier => supplier.id === value && !supplier.active) : undefined;
   const byId = new Map(suppliers.map(supplier => [supplier.id, supplier]));
 
   let placeholder = 'Choose a supplier';
@@ -80,6 +82,11 @@ export function SupplierSelect({
               <option value="" disabled>
                 {placeholder}
               </option>
+              {current ? (
+                <option value={current.id} disabled>
+                  {current.name} — inactive, choose an active supplier to change it
+                </option>
+              ) : null}
               {offered.map(supplier => (
                 <option key={supplier.id} value={supplier.id}>
                   {supplier.name}

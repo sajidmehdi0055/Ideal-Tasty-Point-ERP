@@ -242,7 +242,7 @@ describe('Goods Receiving (Phase 2E, ADR-0009 / ADR-0010)', () => {
 
     await userEvent.click(save);
     const line = within(dialog).getByRole('group', { name: 'Line 1' });
-    expect(await within(line).findByText('This item is inactive — it cannot be received. (409 · ITEM_INACTIVE)')).toBeInTheDocument();
+    expect(await within(line).findByText('This item is inactive and cannot be used for new records. (409 · ITEM_INACTIVE)')).toBeInTheDocument();
 
     await userEvent.click(save);
     expect(
@@ -253,6 +253,19 @@ describe('Goods Receiving (Phase 2E, ADR-0009 / ADR-0010)', () => {
 
     await userEvent.click(save);
     expect(await within(dialog).findByText(/This form already saved a receipt with different details/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['SUPPLIER_INACTIVE', 'Goods cannot be received from an inactive supplier', 'This supplier is inactive and cannot be used for new records. (409 · SUPPLIER_INACTIVE)'],
+    ['LOCATION_INACTIVE', 'Stock cannot be received into an inactive location', 'This location is inactive and cannot be used for new records. (409 · LOCATION_INACTIVE)'],
+    ['BRAND_INACTIVE', 'lines[0]: brand is inactive', 'This brand is inactive and cannot be used for new records. (409 · BRAND_INACTIVE)'],
+  ])('ADR-0016 D-02: maps 409 %s to a clear message', async (code, message, text) => {
+    vi.mocked(api.createReceipt).mockRejectedValue(new ApiError(409, code, message));
+    renderPage({ permissions: RECEIVER });
+    const dialog = await openForm();
+    await fillDirectReceipt(dialog);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save receipt' }));
+    expect(await within(dialog).findByText(text)).toBeInTheDocument();
   });
 
   it('receives against an open purchase order: PO supplier, PO lines only, partial and excess shown', async () => {

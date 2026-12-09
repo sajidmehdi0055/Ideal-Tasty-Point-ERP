@@ -164,15 +164,28 @@ async function fillCreate(dialog: HTMLElement, factor: string) {
 }
 
 describe('Pack variants — create', () => {
-  it('offers inactive brands and units labelled "(inactive)" and items of any status', async () => {
+  it('ADR-0016 D-02: offers active brands, units and items only', async () => {
     const dialog = within(await openCreate());
-    expect(dialog.getByRole('option', { name: 'Old Mills (inactive)' })).toBeInTheDocument();
-    expect(dialog.getByRole('option', { name: 'CARTON (inactive)' })).toBeInTheDocument();
+    expect(dialog.queryByRole('option', { name: /Old Mills/ })).not.toBeInTheDocument();
+    expect(dialog.queryByRole('option', { name: /CARTON/ })).not.toBeInTheDocument();
+    expect(dialog.queryByRole('option', { name: /\(inactive\)/ })).not.toBeInTheDocument();
     await userEvent.type(dialog.getByRole('combobox', { name: 'Item' }), 'oil');
     await dialog.findByRole('option', { name: /Cooking Oil/ });
     const search = api.calls('GET', '/api/inventory/items').at(-1)!.url.searchParams;
     expect(search.get('search')).toBe('oil');
-    expect(search.has('active')).toBe(false);
+    expect(search.get('active')).toBe('true');
+  });
+
+  it.each([
+    ['ITEM_INACTIVE', 'This item is inactive and cannot be used for new records. (409 · ITEM_INACTIVE)'],
+    ['BRAND_INACTIVE', 'This brand is inactive and cannot be used for new records. (409 · BRAND_INACTIVE)'],
+    ['UOM_INACTIVE', 'This unit is inactive and cannot be used for new records. (409 · UOM_INACTIVE)'],
+  ])('maps 409 %s to its field', async (code, text) => {
+    routes['POST /api/inventory/pack-variants'] = () => apiError(409, code);
+    const dialog = await openCreate();
+    await fillCreate(dialog, '25');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create pack variant' }));
+    expect(await within(dialog).findByText(text)).toBeInTheDocument();
   });
 
   it('checks the fields first, then sends exactly item, brand, pack unit and the factor string', async () => {

@@ -217,7 +217,26 @@ describe('Stock Transfers (Phase 2F, ADR-0011)', () => {
     ).toBeInTheDocument();
   });
 
-  it('receives every line at once: a shortage needs a reason, received cannot exceed sent', async () => {
+  it('ADR-0016 D-02: an inactive destination is explained on its field', async () => {
+    vi.mocked(api.sendTransfer).mockRejectedValue(new ApiError(409, 'LOCATION_INACTIVE', 'Stock cannot be sent to an inactive location'));
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: 'Send transfer' }));
+    const dialog = screen.getByRole('dialog', { name: 'Send transfer' });
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'From (source)' }), MAIN.id);
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'To (destination)' }), LOWER.id);
+    const first = within(dialog).getByRole('group', { name: 'Line 1' });
+    await pickItem(first, 'rice', 'Basmati Rice');
+    await userEvent.type(within(first).getByLabelText('Quantity (kg)'), '5');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Send transfer' }));
+    expect(
+      await within(dialog).findByText('This location is inactive and cannot be used for new records. (409 · LOCATION_INACTIVE)'),
+    ).toBeInTheDocument();
+    // Only active locations are offered (the inactive Old Store is not).
+    const options = within(within(dialog).getByRole('combobox', { name: 'From (source)' })).getAllByRole('option');
+    expect(options.map(option => option.textContent)).not.toContain('Old Store');
+  });
+
+  it('ADR-0016 D-03: Sent read-only, Received pre-filled, Difference computed, Reason required when not 0', async () => {
     vi.mocked(api.receiveTransfer).mockResolvedValue({ ...TRF_2_DETAIL, id: TRF_3.id, transfer_number: TRF_3.transfer_number });
     renderPage();
     await screen.findByRole('table', { name: 'Stock transfers' });
@@ -225,32 +244,55 @@ describe('Stock Transfers (Phase 2F, ADR-0011)', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Receive TRF-000003' });
     const rice = await within(dialog).findByRole('listitem', { name: 'Line 1: Basmati Rice' });
     const chicken = within(dialog).getByRole('listitem', { name: 'Line 2: Chicken' });
-    // Starts at the sent quantity.
+    await waitFor(() => expect(within(rice).getByLabelText('Sent (kg)')).toHaveValue('25'));
+    expect(within(rice).getByLabelText('Sent (kg)')).toHaveAttribute('readonly');
     expect(within(rice).getByLabelText('Received (kg)')).toHaveValue('25');
     expect(within(chicken).getByLabelText('Received (kg)')).toHaveValue('10.5');
+    expect(within(rice).getByRole('status', { name: 'Difference for Basmati Rice' })).toHaveTextContent('0');
+    expect(within(rice).getByLabelText('Reason')).toBeDisabled();
 
-    await userEvent.clear(within(rice).getByLabelText('Received (kg)'));
-    await userEvent.type(within(rice).getByLabelText('Received (kg)'), '26');
     await userEvent.clear(within(chicken).getByLabelText('Received (kg)'));
-    await userEvent.type(within(chicken).getByLabelText('Received (kg)'), '9.5');
-    expect(within(chicken).getByText(/Shortage 1 kg/)).toBeInTheDocument();
+    await userEvent.type(within(chicken).getByLabelText('Received (kg)'), '8.5');
+    expect(within(chicken).getByRole('status', { name: 'Difference for Chicken' })).toHaveTextContent('−2 kg');
+    expect(within(chicken).getByLabelText('Reason')).toBeEnabled();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Receive transfer' }));
-    expect(within(rice).getByText(/Cannot be more than the 25 sent/)).toBeInTheDocument();
-    expect(within(chicken).getByText('A reason is required when less arrived than was sent.')).toBeInTheDocument();
+    expect(within(chicken).getByText('A reason is required when the difference is not 0.')).toBeInTheDocument();
     expect(api.receiveTransfer).not.toHaveBeenCalled();
 
-    await userEvent.clear(within(rice).getByLabelText('Received (kg)'));
-    await userEvent.type(within(rice).getByLabelText('Received (kg)'), '25');
-    await userEvent.type(within(chicken).getByLabelText('Reason for the shortage'), '  Bag torn ');
+    await userEvent.type(within(chicken).getByLabelText('Reason'), '  Bag torn ');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Receive transfer' }));
     await waitFor(() => expect(api.receiveTransfer).toHaveBeenCalledTimes(1));
     expect(api.receiveTransfer).toHaveBeenCalledWith(TRF_3.id, {
       lines: [
         { line_id: 'tl-rice', received_quantity: '25' },
-        { line_id: 'tl-chicken', received_quantity: '9.5', variance_reason: 'Bag torn' },
+        { line_id: 'tl-chicken', received_quantity: '8.5', variance_reason: 'Bag torn' },
       ],
     });
     expect(await screen.findByText('TRF-000003 received')).toBeInTheDocument();
+  });
+
+  it('ADR-0016 D-03 / Q-031: more than sent shows the pending-decision message and keeps Save disabled', async () => {
+    renderPage();
+    await screen.findByRole('table', { name: 'Stock transfers' });
+    await userEvent.click(screen.getByRole('button', { name: 'Receive TRF-000003' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Receive TRF-000003' });
+    const rice = await within(dialog).findByRole('listitem', { name: 'Line 1: Basmati Rice' });
+    await userEvent.clear(within(rice).getByLabelText('Received (kg)'));
+    await userEvent.type(within(rice).getByLabelText('Received (kg)'), '26');
+    expect(within(rice).getByRole('status', { name: 'Difference for Basmati Rice' })).toHaveTextContent('+1 kg');
+    expect(
+      within(rice).getByText(
+        'More than was sent cannot be received yet. Record the extra with a stock adjustment, or ask an Owner (pending decision).',
+      ),
+    ).toBeInTheDocument();
+    const save = within(dialog).getByRole('button', { name: 'Receive transfer' });
+    expect(save).toBeDisabled();
+    await userEvent.click(save);
+    expect(api.receiveTransfer).not.toHaveBeenCalled();
+
+    await userEvent.clear(within(rice).getByLabelText('Received (kg)'));
+    await userEvent.type(within(rice).getByLabelText('Received (kg)'), '25');
+    expect(save).toBeEnabled();
   });
 
   it('cancels with a mandatory reason; a transfer already settled elsewhere reloads the list', async () => {

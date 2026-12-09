@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Button, Input, Modal, Select } from '../../../design-system/components';
 import { CircleAlertIcon, InfoIcon, PlusIcon, XIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
+import { INACTIVE_MASTER_MESSAGES, inactiveMasterMessage } from '../../../lib/inactive-masters';
 import type { Item } from '../../items/types';
 import { ItemPicker } from '../../stock/ledger/ItemPicker';
 import { codeSuffix, describeStockError } from '../../stock/format';
@@ -239,15 +240,21 @@ export function PurchaseOrderFormDialog({
     const lineMatch = /^lines\[(\d+)\]: (.*)$/.exec(error.message);
     if (lineMatch) {
       const key = lineAt(Number(lineMatch[1]));
-      const reason = error.code === 'ITEM_INACTIVE' ? 'This item is inactive' : error.code === 'PACK_VARIANT_INACTIVE' ? 'This pack variant is inactive' : lineMatch[2];
+      const inactive = inactiveMasterMessage(error);
       if (key) {
-        setLineErrors({ [key]: { general: `${reason} — remove the line or choose another pack. ${codeSuffix(error)}` } });
+        setLineErrors({
+          [key]: {
+            general: inactive
+              ? `${inactive} Remove the line or choose another pack. ${codeSuffix(error)}`
+              : `${lineMatch[2]} — remove the line or choose another pack. ${codeSuffix(error)}`,
+          },
+        });
         return;
       }
     }
     switch (error.code) {
       case 'SUPPLIER_INACTIVE':
-        setErrors({ supplier: `This supplier is inactive — an order cannot be placed with it. ${codeSuffix(error)}` });
+        setErrors({ supplier: `${INACTIVE_MASTER_MESSAGES.SUPPLIER_INACTIVE} ${codeSuffix(error)}` });
         return;
       case 'INVALID_ORDER_DATE':
         setErrors({ date: `The order date cannot be in the future (Asia/Karachi date). ${codeSuffix(error)}` });

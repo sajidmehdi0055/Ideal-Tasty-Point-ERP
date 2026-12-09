@@ -243,13 +243,13 @@ describe('Opening stock dialog (UI-STOCK-003, G4)', () => {
       '409 ITEM_INACTIVE',
       new ApiError(409, 'ITEM_INACTIVE', 'x'),
       'Item',
-      /Cooking Oil is inactive — stock cannot be recorded for it\. \(409 · ITEM_INACTIVE\)/,
+      /This item is inactive and cannot be used for new records\. \(409 · ITEM_INACTIVE\)/,
     ],
     [
       '409 LOCATION_INACTIVE',
       new ApiError(409, 'LOCATION_INACTIVE', 'x'),
       'Location',
-      /Main Store › Freezer 2 is inactive — stock cannot be recorded there\. \(409 · LOCATION_INACTIVE\)/,
+      /This location is inactive and cannot be used for new records\. \(409 · LOCATION_INACTIVE\)/,
     ],
     [
       '400 VALIDATION_ERROR',
