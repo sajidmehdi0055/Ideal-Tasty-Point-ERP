@@ -166,7 +166,7 @@ export class PgRequisitionRepository implements RequisitionRepository {
       await emitRequisitionEvents(client, auth, null, requisition, { key: 'create', approvalOutcome: 'CLOSED', readyOutcome: 'CLOSED' });
       // Live data (L1): the new row is invisible to others until commit, as good as its lock.
       markRecordLocked(client, 'REQUISITION', id);
-      return withLiveVersion(requisition, await writeLiveChanges(client, auth, { requisitions: [id] }));
+      return withLiveVersion(requisition, await writeLiveChanges(client, auth, { requisitions: [requisition] }));
     });
   }
 
@@ -290,7 +290,7 @@ export class PgRequisitionRepository implements RequisitionRepository {
       const after = await finishChange(client, auth, header, 'DECIDE', before);
       await emitRequisitionEvents(client, auth, before, after,
         { key: `decision:${decisionIds[0]}`, approvalOutcome: decisionOutcome(input.lines), readyOutcome: 'CLOSED' });
-      return withLiveVersion(after, await writeLiveChanges(client, auth, { requisitions: [after.id] }));
+      return withLiveVersion(after, await writeLiveChanges(client, auth, { requisitions: [after] }));
     });
   }
 
@@ -360,8 +360,9 @@ export class PgRequisitionRepository implements RequisitionRepository {
         { sent_transfer: { id: result.id, transfer_number: result.transfer_number } });
       await emitRequisitionEvents(client, auth, before, requisition,
         { key: `send:${result.id}`, approvalOutcome: 'CLOSED', readyOutcome: 'SENT' });
-      const versions = await writeLiveChanges(client, auth, { requisitions: [requisition.id], transfers: [result.id] });
-      return { requisition: withLiveVersion(requisition, versions), transfer: withLiveVersion(await withTransferLabels(client, result), versions) };
+      const labelled = await withTransferLabels(client, result);
+      const versions = await writeLiveChanges(client, auth, { requisitions: [requisition], transfers: [labelled] });
+      return { requisition: withLiveVersion(requisition, versions), transfer: withLiveVersion(labelled, versions) };
     });
   }
 
@@ -391,7 +392,7 @@ export class PgRequisitionRepository implements RequisitionRepository {
       const after = await finishChange(client, auth, header, 'CLOSE_LINES', before);
       await emitRequisitionEvents(client, auth, before, after,
         { key: `close:${closureIds[0]}`, approvalOutcome: 'CLOSED', readyOutcome: 'CLOSED' });
-      return withLiveVersion(after, await writeLiveChanges(client, auth, { requisitions: [after.id] }));
+      return withLiveVersion(after, await writeLiveChanges(client, auth, { requisitions: [after] }));
     });
   }
 
@@ -415,7 +416,7 @@ export class PgRequisitionRepository implements RequisitionRepository {
       const after = await requisitionDetail(client, fresh);
       await appendRequisitionAudit(client, auth, 'CANCEL', before, after);
       await emitRequisitionEvents(client, auth, before, after, { key: 'cancel', approvalOutcome: 'CANCELLED', readyOutcome: 'CANCELLED' });
-      return withLiveVersion(after, await writeLiveChanges(client, auth, { requisitions: [after.id] }));
+      return withLiveVersion(after, await writeLiveChanges(client, auth, { requisitions: [after] }));
     });
   }
 }

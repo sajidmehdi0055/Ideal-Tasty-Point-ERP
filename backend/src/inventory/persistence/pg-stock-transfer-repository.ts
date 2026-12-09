@@ -404,7 +404,8 @@ export class PgStockTransferRepository implements StockTransferRepository {
     return withTransaction(this.pool, async client => {
       const transfer = await sendTransfer(client, input, auth, null);
       if (!transfer) return null;
-      return withLiveVersion(await withTransferLabels(client, transfer), await writeLiveChanges(client, auth, { transfers: [transfer.id] }));
+      const labelled = await withTransferLabels(client, transfer);
+      return withLiveVersion(labelled, await writeLiveChanges(client, auth, { transfers: [labelled] }));
     });
   }
 
@@ -506,7 +507,8 @@ export class PgStockTransferRepository implements StockTransferRepository {
         return check ? [{ item_name: check.item_name, sent_quantity: line.sent_quantity, received_quantity: entry.received_quantity, unit: check.base_uom }] : [];
       }));
       await emitWentNegative(client, auth, excessChecks.map(c => ({ ...c, movementId: excessMovementIds.get(c.line_no)! })), after.transfer_number);
-      return withLiveVersion(await withTransferLabels(client, after), await writeLiveChanges(client, auth, { transfers: [after.id] }));
+      const labelled = await withTransferLabels(client, after);
+      return withLiveVersion(labelled, await writeLiveChanges(client, auth, { transfers: [labelled] }));
     });
   }
 
@@ -547,8 +549,9 @@ export class PgStockTransferRepository implements StockTransferRepository {
         await emitRequisitionEvents(client, auth, demandBefore, demandAfter,
           { key: `transfer_cancel:${after.id}`, approvalOutcome: 'CLOSED', readyOutcome: 'CLOSED' });
       }
-      const versions = await writeLiveChanges(client, auth, { transfers: [after.id], requisitions: demandBefore ? [demandBefore.id] : [] });
-      return withLiveVersion(await withTransferLabels(client, after), versions);
+      const labelled = await withTransferLabels(client, after);
+      const versions = await writeLiveChanges(client, auth, { transfers: [labelled], requisitions: demandBefore ? [demandBefore.id] : [] });
+      return withLiveVersion(labelled, versions);
     });
   }
 

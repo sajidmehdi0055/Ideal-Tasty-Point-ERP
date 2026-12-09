@@ -198,6 +198,23 @@ export class NotificationStreamHub {
   /** A NOTIFY data_change '<branch>' arrived: one read for the branch, then every stream of it. */
   dataChanged(branchId: string): void {
     if (!this.live) return;
+    // No live stream of the branch in this process: nothing to read now (a
+    // stream that opens later catches up from the table). Keeps the business
+    // transactions' commits free of this process's reads (design 8.3, 8.4).
+    let anyStream = false;
+    for (const stream of this.streamsOfBranch(branchId)) {
+      if (stream.topics.size > 0) {
+        anyStream = true;
+        break;
+      }
+    }
+    if (!anyStream) {
+      const idle = this.feeds.get(branchId);
+      // A read in flight finishes and comes back here; an idle feed would go stale, so it goes.
+      if (idle?.running) idle.again = true;
+      else this.feeds.delete(branchId);
+      return;
+    }
     let feed = this.feeds.get(branchId);
     if (!feed) {
       feed = { fetched: -1, base: -1, ring: [], running: null, again: false };
