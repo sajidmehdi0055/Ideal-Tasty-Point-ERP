@@ -167,9 +167,10 @@ export function MovementsView(props: MovementsViewProps) {
    * Live data (design 9, Stock ledger movements): rows are never pushed in
    * while the person reads (the list would jump). A change of a pair inside
    * the item / location filter with a ledger number above the newest row
-   * shown counts as new; a bar "N new movements — Show" loads the newest page
-   * head (one request). N counts changed item + location pairs (one save may
-   * write more than one movement on a pair). A data_reset shows the bar too.
+   * shown counts as new; a bar "N new changes — Show" loads the newest page
+   * head (one request). N counts changed item + location pairs, which is why
+   * it says "changes", not "movements" (one save may write several movements
+   * on a pair). A data_reset shows "New movements — Show".
    */
   const newest = useMemo(
     () => shown.reduce<string | undefined>((max, row) => (row.ledger_seq && isNewer(row.ledger_seq, max) ? row.ledger_seq : max), undefined),
@@ -207,7 +208,7 @@ export function MovementsView(props: MovementsViewProps) {
       role="status"
       className={`flex items-center justify-between gap-3 border-b border-info-50 bg-info-50 px-4 py-2 text-[13px] font-medium text-info-700 ${isWide ? '' : 'rounded-control border'}`}
     >
-      <span>{freshCount > 0 ? `${freshCount} new ${freshCount === 1 ? 'movement' : 'movements'}` : 'New movements'}</span>
+      <span>{freshCount > 0 ? `${freshCount} new ${freshCount === 1 ? 'change' : 'changes'}` : 'New movements'}</span>
       <Button size="sm" variant="secondary" onClick={showFresh}>
         Show
       </Button>

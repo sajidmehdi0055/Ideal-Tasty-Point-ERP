@@ -91,7 +91,7 @@ Identity writes send `NOTIFY identity_changed` in their own transaction (deliver
 - **Count page** (`/stock/counts/:id`, L2): a newer COUNT reads the count again through the count API 300 ms later, unless quantities are being entered (the editable sheet) or a Send back / Finalise / Cancel form is open: then the bar "Changed by someone else — reload" shows, and Reload gives fresh forms on fresh data.
 - **Minus stock** (`/stock/negative`, L2): a newer position at or above zero removes the pair's row; below zero, the screen reads that one pair's row (`?item_id&location_id`) and puts it at its place (it brings the names, "below zero since" and the last movement).
 - **Stock ledger, Balances** (L2): a newer position patches the row's quantity; a pair not shown yet (inside the location filter) is read on its own (`/stock/balances?item_id&location_id`) and inserted.
-- **Stock ledger, Movements** (L2): rows are never pushed in under the reader. A change of a pair inside the item / location filter with a ledger number above the newest row shown counts; a bar "N new movements — Show" reads the newest page head (one request). N counts changed item + location pairs. A `data_reset` shows the bar too.
+- **Stock ledger, Movements** (L2): rows are never pushed in under the reader. A change of a pair inside the item / location filter with a ledger number above the newest row shown counts; a bar "N new changes — Show" reads the newest page head (one request). N counts changed item + location pairs (one save may write several movements on a pair), hence "changes". A `data_reset` shows "New movements — Show".
 - `data_reset` reloads the visible page (list) or the record (detail), debounced 500 ms in the browser.
 
 ## Settings (`backend/.env`, technical)

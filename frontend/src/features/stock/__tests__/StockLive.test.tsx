@@ -60,7 +60,7 @@ describe('Stock ledger — live balances and the new movements bar (live data L2
     await waitFor(() => expect(stockApi.listBalances).toHaveBeenLastCalledWith({}));
   });
 
-  it('Movements: changes newer than the newest row show "N new movements" (rows are never pushed in); Show reads the page head', async () => {
+  it('Movements: changes newer than the newest row show "N new changes" (changed item + location pairs; rows are never pushed in); Show reads the page head', async () => {
     const rows = [
       { ...movement('m2', 'item-oil', MAIN, 'TRANSFER_OUT', '-10.000000', null, '2026-12-10T05:05:00Z'), ledger_seq: '20' },
       { ...movement('m1', 'item-oil', MAIN, 'OPENING', '82.000000', null, '2026-12-10T04:00:00Z'), ledger_seq: '19' },
@@ -70,15 +70,16 @@ describe('Stock ledger — live balances and the new movements bar (live data L2
     await userEvent.click(await screen.findByRole('tab', { name: 'Movements' }));
     await screen.findByRole('table', { name: 'Stock movements' });
     position('item-oil', MAIN.id, '70.000000', '18');
-    expect(screen.queryByText(/new movement/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/new change|new movement/i)).not.toBeInTheDocument();
     position('item-oil', MAIN.id, '70.000000', '25');
     position('item-oil', MAIN.id, '69.000000', '26');
     position('item-rice', LOWER.id, '5.000000', '27');
-    expect(screen.getByText('2 new movements')).toBeInTheDocument();
+    // Two pairs changed (oil at Main twice, rice at Lower once): 2 changes, not 3 movements.
+    expect(screen.getByText('2 new changes')).toBeInTheDocument();
     expect(stockApi.listMovementPage).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByRole('button', { name: 'Show' }));
     await waitFor(() => expect(stockApi.listMovementPage).toHaveBeenCalledTimes(2));
-    expect(screen.queryByText(/new movement/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/new change|new movement/i)).not.toBeInTheDocument();
   });
 });
 
