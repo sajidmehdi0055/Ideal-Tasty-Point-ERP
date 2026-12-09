@@ -5,7 +5,7 @@ import { ApiError } from '../../../lib/api-client';
 import { stubMatchMedia } from '../../../test/media';
 import * as stockApi from '../api';
 import { StockLedgerPage } from '../ledger/StockLedgerPage';
-import type { MovementType, StockQuery, StockTransferSummary } from '../types';
+import type { MovementType, StockQuery } from '../types';
 import {
   BALANCES,
   CHICKEN_F1,
@@ -417,25 +417,12 @@ describe('StockLedgerPage (UI-STOCK-002, mobile G7)', () => {
 });
 
 describe('Stock Ledger — Direction A refresh (UI-REFRESH-001)', () => {
-  const transfer = (id: string): StockTransferSummary => ({
-    id,
-    transfer_number: `TRF-${id}`,
-    from_location_id: MAIN.id,
-    from_location_name: MAIN.name,
-    to_location_id: LOWER.id,
-    to_location_name: LOWER.name,
-    status: 'SENT',
-    line_count: 1,
-    created_at: '2026-10-06T05:00:00Z',
-    updated_at: '2026-10-06T05:00:00Z',
-  });
-
   beforeEach(() => {
     stubMatchMedia({ wide: true, hover: true });
     vi.mocked(stockApi.listLocations).mockResolvedValue(LOCATIONS);
     vi.mocked(stockApi.listBalances).mockImplementation(async query => filterBy(BALANCES, query));
     vi.mocked(stockApi.listMovementPage).mockImplementation(async query => movementPage(MOVEMENTS, query));
-    vi.mocked(stockApi.listTransfers).mockResolvedValue([transfer('1'), transfer('2')]);
+    vi.mocked(stockApi.countTransfersInTransit).mockResolvedValue(2);
   });
 
   afterEach(() => {
@@ -462,8 +449,7 @@ describe('Stock Ledger — Direction A refresh (UI-REFRESH-001)', () => {
     await waitFor(() =>
       expect(tile('Transfers in transit')).toHaveTextContent('Transfers in transit2not counted until received'),
     );
-    expect(stockApi.listTransfers).toHaveBeenCalledWith({ status: 'SENT' });
-    expect(stockApi.listTransfers).toHaveBeenCalledTimes(1);
+        expect(stockApi.countTransfersInTransit).toHaveBeenCalledTimes(1);
 
     await userEvent.click(screen.getByRole('checkbox', { name: 'Hide zero balances' }));
     expect(tile('Zero balances')).toHaveTextContent('Zero balances1shown in the list');
@@ -471,7 +457,7 @@ describe('Stock Ledger — Direction A refresh (UI-REFRESH-001)', () => {
   });
 
   it('shows "—" for transfers in transit when that read fails, without breaking the page', async () => {
-    vi.mocked(stockApi.listTransfers).mockRejectedValue(new ApiError(500, 'INTERNAL_ERROR', 'x'));
+    vi.mocked(stockApi.countTransfersInTransit).mockRejectedValue(new ApiError(500, 'INTERNAL_ERROR', 'x'));
     renderPage();
     await screen.findByRole('table');
     await waitFor(() =>
@@ -643,7 +629,7 @@ describe('Stock Ledger — Direction A refresh (UI-REFRESH-001)', () => {
       screen.getByText("You don't have permission for this. An Owner can give it to you in Administration → Roles & permissions."),
     ).toBeInTheDocument();
     expect(stockApi.listLocations).not.toHaveBeenCalled();
-    expect(stockApi.listTransfers).not.toHaveBeenCalled();
+    expect(stockApi.countTransfersInTransit).not.toHaveBeenCalled();
   });
 });
 
@@ -653,7 +639,7 @@ describe('Movements — item search and type filter (UI-REFRESH-001-FIGMA-ALIGN,
     vi.mocked(stockApi.listLocations).mockResolvedValue(LOCATIONS);
     vi.mocked(stockApi.listBalances).mockImplementation(async query => filterBy(BALANCES, query));
     vi.mocked(stockApi.listMovementPage).mockImplementation(async query => movementPage(MOVEMENTS, query));
-    vi.mocked(stockApi.listTransfers).mockResolvedValue([]);
+    vi.mocked(stockApi.countTransfersInTransit).mockResolvedValue(0);
   });
 
   afterEach(() => {

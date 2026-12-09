@@ -102,6 +102,28 @@ const NEGATIVE_BODY = { error: 'STOCK_WILL_GO_NEGATIVE', message: 'Stock at Main
 const VIEW_ONLY = ['transfer.view', 'location.view', 'item.view'];
 const ALL = [...VIEW_ONLY, 'transfer.send', 'transfer.receive', 'transfer.receive_excess', 'transfer.cancel', 'stock.view'];
 
+/**
+ * A fake of `GET /api/inventory/transfers` (ADR-0021 batch 2): status, origin
+ * and search run "on the server"; the first page carries the counts.
+ */
+function serveTransfers(all: StockTransferSummary[]) {
+  vi.mocked(api.listTransferPage).mockImplementation(async (query = {}) => {
+    const term = (query.search ?? '').toLowerCase();
+    const rows = all.filter(
+      entry =>
+        (!query.status || entry.status === query.status) &&
+        (!query.origin || (query.origin === 'demand') === Boolean(entry.requisition_number)) &&
+        (!term ||
+          [entry.transfer_number, entry.from_location_name, entry.to_location_name, entry.requisition_number ?? ''].some(text =>
+            text.toLowerCase().includes(term),
+          )),
+    );
+    const counts = { SENT: 0, RECEIVED: 0, CANCELLED: 0 };
+    for (const entry of all) counts[entry.status] += 1;
+    return { rows, nextCursor: null, counts: query.summary ? counts : null };
+  });
+}
+
 function renderPage(permissions: string[] = ALL) {
   return renderWithAuth(<StockTransfersPage />, { route: '/transfers', permissions });
 }
@@ -114,7 +136,7 @@ async function pickItem(scope: HTMLElement, search: string, name: string) {
 describe('Stock Transfers (Phase 2F, ADR-0011)', () => {
   beforeEach(() => {
     stubMatchMedia({ wide: true, hover: true });
-    vi.mocked(api.listTransfers).mockResolvedValue(TRANSFERS);
+    serveTransfers(TRANSFERS);
     vi.mocked(api.getTransfer).mockImplementation(async id => (id === TRF_2.id ? TRF_2_DETAIL : TRF_3_DETAIL));
     vi.mocked(stockApi.listLocations).mockResolvedValue(LOCATIONS);
     vi.mocked(stockApi.listBalances).mockResolvedValue([
@@ -137,7 +159,7 @@ describe('Stock Transfers (Phase 2F, ADR-0011)', () => {
   it('shows the no-access state without transfer.view and requests nothing', () => {
     renderPage(['stock.view', 'location.view', 'item.view']);
     expect(screen.getByText("You don't have access to Stock Transfers")).toBeInTheDocument();
-    expect(api.listTransfers).not.toHaveBeenCalled();
+    expect(api.listTransferPage).not.toHaveBeenCalled();
   });
 
   it('lists transfers with the three backend statuses, tiles and a status filter; view-only has no actions', async () => {
@@ -155,8 +177,9 @@ describe('Stock Transfers (Phase 2F, ADR-0011)', () => {
     expect(screen.queryByRole('button', { name: 'Cancel TRF-000003' })).not.toBeInTheDocument();
 
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'SENT');
-    expect(screen.getByText('1 of 3 transfers')).toBeInTheDocument();
+    expect(await screen.findByText('1 transfer')).toBeInTheDocument();
     expect(screen.queryByTestId('transfer-row-trf-2')).not.toBeInTheDocument();
+    expect(api.listTransferPage).toHaveBeenLastCalledWith({ status: 'SENT', limit: 50, summary: true });
   });
 
   it('shows Receive / Cancel only for in-transit transfers and only with their permission', async () => {
@@ -458,7 +481,7 @@ describe('Stock Transfers (Phase 2F, ADR-0011)', () => {
     await userEvent.type(within(dialog).getByLabelText('Reason (required)'), ' Wrong kitchen ');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel transfer' }));
     expect(await within(dialog).findByText(/Someone else has already received or cancelled it/)).toBeInTheDocument();
-    await waitFor(() => expect(api.listTransfers).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(api.listTransferPage).toHaveBeenCalledTimes(2));
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel transfer' }));
     await waitFor(() => expect(api.cancelTransfer).toHaveBeenLastCalledWith(TRF_3.id, 'Wrong kitchen'));
@@ -475,10 +498,102 @@ describe('Stock Transfers (Phase 2F, ADR-0011)', () => {
   });
 });
 
+describe('Stock Transfers — server pages and row updates (ADR-0021 batch 2)', () => {
+  const LABELLED: StockTransfer = {
+    ...TRF_3_DETAIL,
+    from_location_name: MAIN.name,
+    to_location_name: LOWER.name,
+    lines: TRF_3_DETAIL.lines.map(entry => ({
+      ...entry,
+      item_code: entry.item_id === RICE.id ? RICE.item_code : CHICKEN.item_code,
+      item_name: entry.item_id === RICE.id ? 'Rice (from the answer)' : 'Chicken (from the answer)',
+      base_uom: 'KG',
+    })),
+  };
+
+  beforeEach(() => {
+    stubMatchMedia({ wide: true, hover: true });
+    serveTransfers(TRANSFERS);
+    vi.mocked(api.getTransfer).mockResolvedValue(LABELLED);
+    vi.mocked(stockApi.listLocations).mockResolvedValue(LOCATIONS);
+    vi.mocked(itemsApi.getItem).mockImplementation(async id => ITEMS.find(entry => entry.id === id)!);
+  });
+  afterEach(() => {
+    window.localStorage.clear();
+    vi.clearAllMocks();
+  });
+
+  it('asks for one page with the tile counts, and shows Load more when the server has more', async () => {
+    vi.mocked(api.listTransferPage).mockImplementation(async query =>
+      query?.cursor
+        ? { rows: [TRF_1], nextCursor: null, counts: null }
+        : { rows: [TRF_3, TRF_2], nextCursor: 'c1', counts: { SENT: 1, RECEIVED: 1, CANCELLED: 1 } },
+    );
+    renderPage(VIEW_ONLY);
+    await screen.findByTestId('transfer-row-trf-2');
+    expect(api.listTransferPage).toHaveBeenCalledWith({ limit: 50, summary: true });
+    expect(screen.getByText('2+ transfers')).toBeInTheDocument();
+    expect(screen.getByLabelText('Transfers summary')).toHaveTextContent('Transfers3');
+    await userEvent.click(screen.getByRole('button', { name: 'Load more transfers' }));
+    expect(await screen.findByTestId('transfer-row-trf-1')).toBeInTheDocument();
+    expect(api.listTransferPage).toHaveBeenLastCalledWith({ limit: 50, cursor: 'c1' });
+    expect(screen.queryByRole('button', { name: 'Load more transfers' })).not.toBeInTheDocument();
+  });
+
+  it('the detail uses the names on the lines: no item is read one by one', async () => {
+    renderPage();
+    await screen.findByRole('table', { name: 'Stock transfers' });
+    await userEvent.click(screen.getByRole('button', { name: 'View TRF-000003' }));
+    const lines = await within(screen.getByRole('dialog', { name: 'Transfer TRF-000003' })).findByRole('table', { name: 'Transfer lines' });
+    expect(within(lines).getByText('Rice (from the answer)')).toBeInTheDocument();
+    expect(itemsApi.getItem).not.toHaveBeenCalled();
+  });
+
+  it('receive updates its own row and the tiles from the answer, without reading the list again', async () => {
+    vi.mocked(api.receiveTransfer).mockResolvedValue({
+      ...LABELLED,
+      status: 'RECEIVED',
+      updated_at: '2026-12-09T09:00:00Z',
+      lines: LABELLED.lines.map(entry => ({ ...entry, received_quantity: entry.sent_quantity, variance_quantity: '0.000000' })),
+    });
+    renderPage();
+    await screen.findByRole('table', { name: 'Stock transfers' });
+    await userEvent.click(screen.getByRole('button', { name: 'Receive TRF-000003' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Receive TRF-000003' });
+    await userEvent.click(within(dialog).getByRole('button', { name: /Confirm receipt|Receive/ }));
+    expect(await screen.findByText('TRF-000003 received')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('transfer-row-trf-3')).toHaveTextContent('Received'));
+    const tiles = screen.getByLabelText('Transfers summary');
+    expect(tiles).toHaveTextContent('In transit0');
+    expect(tiles).toHaveTextContent('Received2');
+    expect(api.listTransferPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('a sent transfer is put first and counted in transit, without reading the list again', async () => {
+    vi.mocked(stockApi.listBalances).mockResolvedValue([balance(RICE.id, RICE.item_name, RICE.item_code, 'KG', MAIN, '120.000000')]);
+    vi.mocked(itemsApi.listItems).mockResolvedValue({ items: ITEMS, truncated: false });
+    vi.mocked(api.sendTransfer).mockResolvedValue({ ...LABELLED, id: 'trf-4', transfer_number: 'TRF-000004' });
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: 'Send transfer' }));
+    const dialog = screen.getByRole('dialog', { name: 'Send transfer' });
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'From (source)' }), MAIN.id);
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'To (destination)' }), LOWER.id);
+    const first = within(dialog).getByRole('group', { name: 'Line 1' });
+    await pickItem(first, 'Bas', RICE.item_name);
+    await userEvent.type(within(first).getByRole('textbox', { name: /Quantity/ }), '5');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Send transfer' }));
+    expect(await screen.findByText('TRF-000004 sent')).toBeInTheDocument();
+    const rows = within(screen.getByRole('table', { name: 'Stock transfers' })).getAllByTestId(/^transfer-row-/);
+    expect(rows[0]).toHaveAttribute('data-testid', 'transfer-row-trf-4');
+    expect(screen.getByLabelText('Transfers summary')).toHaveTextContent('In transit2');
+    expect(api.listTransferPage).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('Stock Transfers — kitchen demand and approval items (ADR-0019 S2)', () => {
   beforeEach(() => {
     stubMatchMedia({ wide: true, hover: true });
-    vi.mocked(api.listTransfers).mockResolvedValue([{ ...TRF_3, requisition_number: 'REQ-000007' }, TRF_2, TRF_1]);
+    serveTransfers([{ ...TRF_3, requisition_number: 'REQ-000007' }, TRF_2, TRF_1]);
     vi.mocked(api.getTransfer).mockImplementation(async id => (id === TRF_2.id ? TRF_2_DETAIL : TRF_3_DETAIL));
     vi.mocked(stockApi.listLocations).mockResolvedValue(LOCATIONS);
     vi.mocked(stockApi.listBalances).mockResolvedValue([]);
@@ -508,15 +623,16 @@ describe('Stock Transfers — kitchen demand and approval items (ADR-0019 S2)', 
     renderPage();
     await screen.findByTestId('transfer-row-trf-3');
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Demand' }), 'demand');
-    expect(screen.getByText('1 of 3 transfers')).toBeInTheDocument();
+    expect(await screen.findByText('1 transfer')).toBeInTheDocument();
     expect(screen.queryByTestId('transfer-row-trf-2')).not.toBeInTheDocument();
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Demand' }), 'direct');
-    expect(screen.getByText('2 of 3 transfers')).toBeInTheDocument();
+    expect(await screen.findByText('2 transfers')).toBeInTheDocument();
     expect(screen.queryByTestId('transfer-row-trf-3')).not.toBeInTheDocument();
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Demand' }), 'all');
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search transfers' }), 'req-000007');
-    expect(screen.getByText('1 of 3 transfers')).toBeInTheDocument();
+    expect(await screen.findByText('1 transfer')).toBeInTheDocument();
     expect(screen.getByTestId('transfer-row-trf-3')).toBeInTheDocument();
+    expect(api.listTransferPage).toHaveBeenLastCalledWith({ search: 'req-000007', limit: 50, summary: true });
   });
 
   it('a direct send of an approval item to a kitchen shows APPROVAL_REQUIRED with a link to create a demand', async () => {

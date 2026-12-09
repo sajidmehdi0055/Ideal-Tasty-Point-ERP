@@ -106,6 +106,20 @@ export function createOpening(input: OpeningStockInput): Promise<SavedStockMovem
 }
 
 /**
+ * Stock Ledger "Transfers in transit" tile (ADR-0021 batch 2): one row and the
+ * `X-Transfer-Summary` count header instead of every transfer in transit. An
+ * older server without the header answers the full SENT list; its length is used.
+ */
+export async function countTransfersInTransit(): Promise<number> {
+  const { data, headers } = await apiClient.getWithHeaders<StockTransferSummary[]>(`${TRANSFERS_PATH}?status=SENT&limit=1&summary=true`);
+  if (!Array.isArray(data)) throw new Error('Unexpected transfers response');
+  const header = headers.get('X-Transfer-Summary');
+  if (header) return (JSON.parse(header) as Record<StockTransferStatus, number>).SENT ?? 0;
+  if (headers.get('X-Next-Cursor')) throw new Error('No transfer counts');
+  return data.length;
+}
+
+/**
  * `GET /api/inventory/transfers?status=…` — array of transfer summaries
  * (Owner/Manager, ADR-0011). The server query schema is strict: only `status` is sent.
  */

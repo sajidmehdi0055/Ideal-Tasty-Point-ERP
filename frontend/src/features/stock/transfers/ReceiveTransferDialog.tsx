@@ -4,7 +4,7 @@ import { CircleAlertIcon, InfoIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
 import { useCan } from '../../../lib/auth';
 import { formatQuantity } from '../../../lib/format';
-import type { ItemLookup } from '../item-lookup';
+import { lineName, lineUnit, type ItemLookup } from '../item-lookup';
 import { codeSuffix, describeStockError } from '../format';
 import { formatQuantityValue, parseQuantity, QUANTITY_INPUT_PATTERN } from '../quantity';
 import { receiveTransfer } from './api';
@@ -260,8 +260,8 @@ export function ReceiveTransferDialog({
         <ul className="flex flex-col gap-2.5" aria-label="Transfer lines">
           {transfer.lines.map(line => {
             const input = inputOf(line);
-            const unit = items.unitOf(line.item_id);
-            const name = items.nameOf(line.item_id);
+            const unit = lineUnit(line, items);
+            const name = lineName(line, items);
             const difference = differenceOf(line.sent_quantity, input.received);
             const excess = difference !== null && difference > 0n;
             const needsReason = difference !== null && difference !== 0n;

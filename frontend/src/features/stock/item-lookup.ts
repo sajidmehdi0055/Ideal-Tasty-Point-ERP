@@ -61,3 +61,27 @@ export function useItemLookup() {
 }
 
 export type ItemLookup = ReturnType<typeof useItemLookup>;
+
+/**
+ * ADR-0021 (batch 2): receipt, transfer and demand answers now carry the item's
+ * code, name and Base UOM on each line. These read the labels from the line
+ * and fall back to the lookup only for an older server that sends ids only.
+ */
+export interface LabelledLine {
+  item_id: string;
+  item_name?: string;
+  base_uom?: string;
+}
+
+export function lineName(line: LabelledLine, items: ItemLookup): string {
+  return line.item_name ?? items.nameOf(line.item_id);
+}
+
+export function lineUnit(line: LabelledLine, items: ItemLookup): string {
+  return line.base_uom ? unitLabel(line.base_uom) : items.unitOf(line.item_id);
+}
+
+/** Item ids whose lines came without labels (only these are read one by one). */
+export function unlabelledIds(lines: readonly LabelledLine[]): string[] {
+  return lines.filter(line => line.item_name === undefined).map(line => line.item_id);
+}

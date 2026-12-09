@@ -5,6 +5,19 @@ import type { StockTransferStatus } from '../types';
 
 export type { StockTransferStatus, StockTransferSummary } from '../types';
 
+/** `X-Transfer-Summary` (first page with `summary=true`): visible transfers per status, Kitchen scope applied. */
+export type StockTransferStatusCounts = Record<StockTransferStatus, number>;
+
+/** Server filters of `GET /api/inventory/transfers` (ADR-0021 batch 2). */
+export interface StockTransferListQuery {
+  status?: StockTransferStatus;
+  origin?: 'demand' | 'direct';
+  search?: string;
+  limit?: number;
+  cursor?: string;
+  summary?: boolean;
+}
+
 export const MAX_TRANSFER_LINES = 100;
 /** reason / variance_reason: trimmed, 1–500 characters. */
 export const MAX_TRANSFER_REASON_CHARS = 500;
@@ -33,6 +46,10 @@ export interface StockTransferLine {
   excess_movement_id: string | null;
   /** ADR-0019 D-03: the demand line this line was sent for; null on a direct transfer. */
   stock_requisition_line_id?: string | null;
+  /** ADR-0021 (batch 2) display fields; absent from older servers. */
+  item_code?: string;
+  item_name?: string;
+  base_uom?: string;
 }
 
 export interface StockTransfer {
@@ -46,6 +63,9 @@ export interface StockTransfer {
   /** ADR-0019 D-03: the kitchen demand this transfer was sent from; null on a direct transfer (older servers: absent). */
   stock_requisition_id?: string | null;
   requisition_number?: string | null;
+  /** ADR-0021 (batch 2) display fields; absent from older servers. */
+  from_location_name?: string;
+  to_location_name?: string;
   created_at: string;
   updated_at: string;
   lines: StockTransferLine[];

@@ -14,7 +14,7 @@ import { formatQuantity, formatSignedQuantity, unitLabel } from '../../../lib/fo
 import { useCan } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { useMediaQuery } from '../../../lib/use-media-query';
-import { listBalances, listLocations, listTransfers, type SavedStockMovement } from '../api';
+import { countTransfersInTransit, listBalances, listLocations, type SavedStockMovement } from '../api';
 import { describeStockError } from '../format';
 import { locationPath } from '../locations-tree';
 import { isPositiveQuantity, isZeroQuantity } from '../quantity';
@@ -229,9 +229,8 @@ function StockLedgerContent({
     let ignore = false;
     async function load() {
       try {
-        const sent = await listTransfers({ status: 'SENT' });
-        if (!Array.isArray(sent)) throw new Error('Unexpected transfers response');
-        if (!ignore) setTransfers({ status: 'live', count: sent.length });
+        const count = await countTransfersInTransit();
+        if (!ignore) setTransfers({ status: 'live', count });
       } catch {
         if (!ignore) setTransfers({ status: 'error' });
       }

@@ -56,7 +56,7 @@ describe('Goods Receiving and Stock Transfers in the shell (Phase 2E / 2F)', () 
     vi.mocked(stockApi.listLocations).mockResolvedValue(LOCATIONS);
     vi.mocked(stockApi.listBalances).mockResolvedValue([]);
     vi.mocked(stockApi.listMovements).mockResolvedValue([]);
-    vi.mocked(stockApi.listTransfers).mockResolvedValue([]);
+    vi.mocked(stockApi.countTransfersInTransit).mockResolvedValue(0);
     renderWithAuth(<StockLedgerPage />, { permissions: ['stock.view', 'location.view', 'item.view', 'transfer.view'] });
     await waitFor(() => expect(screen.getByRole('link', { name: '0' })).toHaveAttribute('href', '/transfers'));
   });

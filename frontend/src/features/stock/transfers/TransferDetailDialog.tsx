@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Button, ErrorState, LoadingState, Modal } from '../../../design-system/components';
 import { ArrowRightIcon, InfoIcon } from '../../../design-system/icons';
 import { formatDateTime, formatQuantity } from '../../../lib/format';
-import type { ItemLookup } from '../item-lookup';
+import { lineName, lineUnit, unlabelledIds, type ItemLookup } from '../item-lookup';
 import { describeStockError } from '../format';
 import { parseQuantity } from '../quantity';
 import { getTransfer } from './api';
@@ -46,7 +46,7 @@ export function TransferDetailDialog({
       .then(transfer => {
         if (ignore) return;
         setState({ status: 'live', transfer });
-        ensureItems(transfer.lines.map(line => line.item_id));
+        ensureItems(unlabelledIds(transfer.lines));
       })
       .catch((error: unknown) => {
         if (!ignore) setState({ status: 'error', message: describeStockError(error) });
@@ -145,7 +145,7 @@ export function TransferDetailDialog({
             </thead>
             <tbody className="divide-y divide-line">
               {detail.lines.map(line => {
-                const unit = items.unitOf(line.item_id);
+                const unit = lineUnit(line, items);
                 // Received − sent: a shortage (variance) is negative, an extra (ADR-0018) positive.
                 const shortage = line.variance_quantity !== null && (parseQuantity(line.variance_quantity) ?? 0n) > 0n;
                 const extra = line.excess_quantity !== null && (parseQuantity(line.excess_quantity) ?? 0n) > 0n;
@@ -158,7 +158,7 @@ export function TransferDetailDialog({
                 return (
                   <tr key={line.id}>
                     <td className="px-3 py-2 tabular-nums text-ink-muted">{line.line_no}</td>
-                    <td className="max-w-0 truncate px-3 py-2 text-[13px] font-semibold text-ink">{items.nameOf(line.item_id)}</td>
+                    <td className="max-w-0 truncate px-3 py-2 text-[13px] font-semibold text-ink">{lineName(line, items)}</td>
                     <td className="px-3 py-2 text-right tabular-nums text-ink">
                       {formatQuantity(line.sent_quantity).text} {unit}
                     </td>

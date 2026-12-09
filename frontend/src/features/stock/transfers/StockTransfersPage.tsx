@@ -4,6 +4,7 @@ import {
   Button,
   EmptyState,
   ErrorState,
+  LoadMore,
   LoadingState,
   NoAccessState,
   PageIntro,
@@ -23,27 +24,35 @@ import {
 import { ArrowLeftRightIcon } from '../../../design-system/icons';
 import { useCan } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
+import { upsertRow, useDebouncedValue, usePagedList } from '../../../lib/paging';
 import { useMediaQuery } from '../../../lib/use-media-query';
 import { listLocations } from '../api';
 import { ToolbarSelect } from '../components/ToolbarSelect';
 import { describeStockError } from '../format';
-import { useItemLookup } from '../item-lookup';
+import { unlabelledIds, useItemLookup } from '../item-lookup';
 import { locationPath } from '../locations-tree';
 import { isZeroQuantity } from '../quantity';
 import type { StockLocation } from '../types';
-import { getTransfer, listTransfers } from './api';
+import { getTransfer, listTransferPage } from './api';
+import { transferSummaryOf } from './summary';
 import { isIntoKitchen } from '../demands/helpers';
 import { CancelTransferDialog } from './CancelTransferDialog';
 import { ReceiveTransferDialog } from './ReceiveTransferDialog';
 import { SendTransferDialog, type TransferSent } from './SendTransferDialog';
 import { TransferDetailDialog } from './TransferDetailDialog';
 import { TRANSFER_COLUMNS, TRANSFER_COLUMNS_READ_ONLY, TransferCards, TransfersTable } from './TransfersList';
-import { TRANSFER_STATUS_LABELS, type StockTransfer, type StockTransferStatus, type StockTransferSummary } from './types';
+import {
+  TRANSFER_STATUS_LABELS,
+  type StockTransfer,
+  type StockTransferListQuery,
+  type StockTransferStatus,
+  type StockTransferStatusCounts,
+  type StockTransferSummary,
+} from './types';
 
-type LoadState =
-  | { status: 'loading' }
-  | { status: 'error'; message: string }
-  | { status: 'live'; transfers: StockTransferSummary[]; locations: StockLocation[] };
+/** ADR-0021 (batch 2): one server page at a time; filters and search run on the server. */
+export const TRANSFERS_PAGE_SIZE = 50;
+export const TRANSFERS_SEARCH_DEBOUNCE_MS = 250;
 
 type StatusFilter = StockTransferStatus | 'all';
 
@@ -77,14 +86,23 @@ function plural(count: number, one: string, many: string) {
   return `${count} ${count === 1 ? one : many}`;
 }
 
-function transferTiles(transfers: StockTransferSummary[]): SummaryTile[] {
-  const count = (status: StockTransferStatus) => transfers.filter(transfer => transfer.status === status).length;
+function transferTiles(counts: StockTransferStatusCounts | null): SummaryTile[] {
+  const count = (status: StockTransferStatus) => (counts ? (counts[status] ?? 0) : '—');
+  const total = counts ? Object.values(counts).reduce((sum, value) => sum + value, 0) : '—';
   return [
     { id: 'transit', label: 'In transit', value: count('SENT'), note: 'sent, waiting to be received', tone: 'info' },
     { id: 'received', label: 'Received', value: count('RECEIVED'), note: 'final' },
     { id: 'cancelled', label: 'Cancelled', value: count('CANCELLED'), note: 'stock went back to the source', tone: 'neutral' },
-    { id: 'total', label: 'Transfers', value: transfers.length, note: 'all statuses' },
+    { id: 'total', label: 'Transfers', value: total, note: 'all statuses' },
   ];
+}
+
+/** Counts after a save moved one transfer from one status to another (null: a new one). */
+function moveCount(counts: StockTransferStatusCounts | null, from: StockTransferStatus | null, to: StockTransferStatus) {
+  if (!counts) return counts;
+  const next = { ...counts, [to]: (counts[to] ?? 0) + 1 };
+  if (from) next[from] = Math.max(0, (next[from] ?? 0) - 1);
+  return next;
 }
 
 /**
@@ -120,8 +138,9 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
   const settings = useTableSettings('stock-transfers', canReceive || canCancel ? TRANSFER_COLUMNS : TRANSFER_COLUMNS_READ_ONLY);
   const searchRef = useRef<HTMLInputElement>(null);
   const items = useItemLookup();
-  const [state, setState] = useState<LoadState>({ status: 'loading' });
-  const [reloadToken, setReloadToken] = useState(0);
+  const [locations, setLocations] = useState<StockLocation[]>([]);
+  const [counts, setCounts] = useState<StockTransferStatusCounts | null>(null);
+  const [linked, setLinked] = useState<StockTransferSummary | null>(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [demandFilter, setDemandFilter] = useState<DemandFilter>('all');
@@ -145,51 +164,86 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
     }
   };
 
+  // Locations (session master store, ADR-0021 D): full path labels, the Send
+  // dialog and the "into a kitchen" check. Names on the rows come with the list.
   useEffect(() => {
     let ignore = false;
-    async function load() {
-      setState(current => (current.status === 'live' ? current : { status: 'loading' }));
-      try {
-        const [transfers, locations] = await Promise.all([listTransfers(), listLocations()]);
-        if (!ignore) setState({ status: 'live', transfers, locations });
-      } catch (error) {
-        if (!ignore) setState({ status: 'error', message: describeStockError(error) });
-      }
-    }
-    void load();
+    listLocations()
+      .then(list => {
+        if (!ignore) setLocations(list);
+      })
+      .catch(() => undefined);
     return () => {
       ignore = true;
     };
-  }, [reloadToken]);
+  }, []);
 
-  const reload = () => setReloadToken(token => token + 1);
-  const locations = useMemo(() => (state.status === 'live' ? state.locations : []), [state]);
+  const appliedSearch = useDebouncedValue(search.trim(), TRANSFERS_SEARCH_DEBOUNCE_MS);
+  const listQuery: StockTransferListQuery = {
+    ...(statusFilter !== 'all' ? { status: statusFilter } : {}),
+    ...(demandFilter !== 'all' ? { origin: demandFilter } : {}),
+    ...(appliedSearch ? { search: appliedSearch } : {}),
+  };
+  const list = usePagedList<StockTransferSummary>(
+    JSON.stringify(listQuery),
+    async cursor => {
+      const page = await listTransferPage(
+        cursor ? { ...listQuery, limit: TRANSFERS_PAGE_SIZE, cursor } : { ...listQuery, limit: TRANSFERS_PAGE_SIZE, summary: true },
+      );
+      if (page.counts) setCounts(page.counts);
+      return page;
+    },
+    describeStockError,
+  );
+  const state = list.state;
+  const reload = list.retry;
+  const filtered = statusFilter !== 'all' || demandFilter !== 'all' || appliedSearch !== '';
+
   const locationById = useMemo(() => new Map(locations.map(location => [location.id, location])), [locations]);
   const label = (locationId: string, fallback: string) => {
     const location = locationById.get(locationId);
     return location ? locationPath(location, locationById) : fallback;
   };
+  const transfers = useMemo(() => (state.status === 'live' ? state.rows : []), [state]);
   const labelsOf = (transfer: StockTransfer | StockTransferSummary) => {
-    const summary = state.status === 'live' ? state.transfers.find(entry => entry.id === transfer.id) : undefined;
+    const summary = transfers.find(entry => entry.id === transfer.id);
     return {
-      fromLabel: label(transfer.from_location_id, summary?.from_location_name ?? ''),
-      toLabel: label(transfer.to_location_id, summary?.to_location_name ?? ''),
+      fromLabel: label(transfer.from_location_id, transfer.from_location_name ?? summary?.from_location_name ?? ''),
+      toLabel: label(transfer.to_location_id, transfer.to_location_name ?? summary?.to_location_name ?? ''),
     };
   };
+  const rows = transfers;
 
-  const transfers = useMemo(() => (state.status === 'live' ? state.transfers : []), [state]);
-  const rows = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return transfers.filter(transfer => {
-      if (statusFilter !== 'all' && transfer.status !== statusFilter) return false;
-      if (demandFilter === 'demand' && !transfer.requisition_number) return false;
-      if (demandFilter === 'direct' && transfer.requisition_number) return false;
-      if (!query) return true;
-      return [transfer.transfer_number, transfer.from_location_name, transfer.to_location_name, transfer.requisition_number ?? ''].some(text =>
-        text.toLowerCase().includes(query),
-      );
-    });
-  }, [transfers, search, statusFilter, demandFilter]);
+  // `?open=<id>` for a transfer not on the first page: read it on its own.
+  useEffect(() => {
+    if (!openId || state.status !== 'live' || transfers.some(transfer => transfer.id === openId)) return;
+    if (linked?.id === openId) return;
+    let ignore = false;
+    getTransfer(openId)
+      .then(transfer => {
+        if (!ignore) setLinked(transferSummaryOf(transfer, { fromLabel: '', toLabel: '' }));
+      })
+      .catch(() => undefined);
+    return () => {
+      ignore = true;
+    };
+  }, [openId, state.status, transfers, linked]);
+
+  /**
+   * E (ADR-0021 D-01.1): a save updates its own row and the tile counts from
+   * the save's answer — the list is not read again. A new transfer is put
+   * first only when it matches the filters on screen.
+   */
+  function applySaved(transfer: StockTransfer, before: StockTransferStatus | null) {
+    const row = transferSummaryOf(transfer, labelsOf(transfer));
+    const fits =
+      (statusFilter === 'all' || statusFilter === row.status) &&
+      (demandFilter === 'all' || (demandFilter === 'demand') === Boolean(row.requisition_number)) &&
+      !appliedSearch;
+    list.patch(current => (current.some(entry => entry.id === row.id) || fits ? upsertRow(current, row) : current));
+    if (linked?.id === row.id) setLinked(row);
+    setCounts(current => moveCount(current, before, row.status));
+  }
 
   /** Receive / Cancel from a list row: the dialog needs the lines, so the transfer is read first. */
   async function openAction(summary: StockTransferSummary, kind: 'receive' | 'cancel') {
@@ -197,12 +251,14 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
     setBusyId(summary.id);
     try {
       const transfer = await getTransfer(summary.id);
-      items.ensure(transfer.lines.map(line => line.item_id));
+      const intoKitchen = isIntoKitchen(transfer.from_location_id, transfer.to_location_id, locationById);
+      // Names come on the lines; items are read only for the kitchen-approval flag (or an older server).
+      items.ensure(intoKitchen ? transfer.lines.map(line => line.item_id) : unlabelledIds(transfer.lines));
       if (transfer.status !== 'SENT') {
         setActionError(
-          `${transfer.transfer_number} is already ${TRANSFER_STATUS_LABELS[transfer.status].toLowerCase()} — the list has been refreshed.`,
+          `${transfer.transfer_number} is already ${TRANSFER_STATUS_LABELS[transfer.status].toLowerCase()} — its row has been updated.`,
         );
-        reload();
+        applySaved(transfer, summary.status);
         return;
       }
       setDialog({ kind, transfer });
@@ -215,7 +271,7 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
 
   function handleSent({ transfer, fromLabel, toLabel }: TransferSent) {
     setDialog(null);
-    reload();
+    applySaved(transfer, null);
     toast.success({
       title: `${transfer.transfer_number} sent`,
       detail: `${fromLabel} → ${toLabel} · ${plural(transfer.lines.length, 'line', 'lines')} · in transit until received`,
@@ -224,7 +280,7 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
 
   function handleReceived(transfer: StockTransfer) {
     setDialog(null);
-    reload();
+    applySaved(transfer, 'SENT');
     const short = transfer.lines.filter(line => line.variance_quantity !== null && !isZeroQuantity(line.variance_quantity)).length;
     const extra = transfer.lines.filter(line => line.excess_quantity != null && !isZeroQuantity(line.excess_quantity)).length;
     const notes = [
@@ -241,7 +297,7 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
 
   function handleCancelled(transfer: StockTransfer) {
     setDialog(null);
-    reload();
+    applySaved(transfer, 'SENT');
     toast.success({
       title: `${transfer.transfer_number} cancelled`,
       detail: `Stock returned to ${labelsOf(transfer).fromLabel}`,
@@ -252,16 +308,14 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
     setActionError(undefined);
     setDialog({ kind: 'send' });
   };
-  const isEmpty = state.status === 'live' && transfers.length === 0;
-  const openFromLink = !dialog && openId ? transfers.find(transfer => transfer.id === openId) : undefined;
+  const isEmpty = state.status === 'live' && !filtered && transfers.length === 0;
+  const more = state.status === 'live' && state.nextCursor ? state.more : null;
+  const openFromLink =
+    !dialog && openId ? (transfers.find(transfer => transfer.id === openId) ?? (linked?.id === openId ? linked : undefined)) : undefined;
   const detailShown = dialog?.kind === 'detail' ? dialog.summary : openFromLink;
 
   const resultCount =
-    state.status === 'live'
-      ? rows.length === transfers.length
-        ? plural(transfers.length, 'transfer', 'transfers')
-        : `${rows.length} of ${plural(transfers.length, 'transfer', 'transfers')}`
-      : null;
+    state.status === 'live' ? `${rows.length}${more ? '+' : ''} ${rows.length === 1 && !more ? 'transfer' : 'transfers'}` : null;
 
   const searchField = (
     <SearchField
@@ -371,19 +425,21 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
         }
       />
 
-      {state.status === 'live' ? <SummaryTiles tiles={transferTiles(transfers)} ariaLabel="Transfers summary" /> : null}
+      {state.status === 'live' ? <SummaryTiles tiles={transferTiles(counts)} ariaLabel="Transfers summary" /> : null}
 
       {isWide ? (
         <section aria-label="Stock transfers" className="rounded-card border border-line bg-canvas shadow-card">
           {toolbar}
           {errorBanner}
           {body}
+          {more && rows.length > 0 ? <LoadMore noun="transfers" state={more} onLoadMore={list.loadMore} /> : null}
         </section>
       ) : (
         <section aria-label="Stock transfers" className="flex flex-col gap-3">
           {toolbar}
           {errorBanner}
           {state.status === 'error' || isEmpty ? <div className="rounded-card border border-line bg-canvas">{body}</div> : body}
+          {more && rows.length > 0 ? <LoadMore noun="transfers" state={more} onLoadMore={list.loadMore} /> : null}
         </section>
       )}
 
