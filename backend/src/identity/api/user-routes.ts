@@ -22,6 +22,15 @@ export function registerUserRoutes(app: FastifyInstance, users: UserService, aut
     return users.resetPassword(context, request.params.id, request.body, requestMeta(request));
   });
 
+  // Devices and logins (P1 notifications design 4.5): list, and end one device's login.
+  app.get<{ Params: { id: string } }>('/api/users/:id/sessions', async request => users.listSessions(await authProvider(request), request.params.id));
+
+  app.post<{ Params: { id: string; sessionId: string } }>('/api/users/:id/sessions/:sessionId/revoke', async (request, reply) => {
+    const context = await authProvider(request);
+    await users.revokeSession(context, request.params.id, request.params.sessionId, requestMeta(request));
+    return reply.code(204).send();
+  });
+
   app.post<{ Params: { id: string } }>('/api/users/:id/revoke-sessions', async (request, reply) => {
     const context = await authProvider(request);
     await users.revokeSessions(context, request.params.id, requestMeta(request));

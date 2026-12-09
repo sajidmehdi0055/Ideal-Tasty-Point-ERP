@@ -78,6 +78,8 @@ export function registerIdentity(app: FastifyInstance, options: IdentityOptions)
 
   registerAuthRoutes(app, auth, resolveSession, options.config.cookieSecure);
   registerUserRoutes(app, users, provider);
-  registerPermissionRoutes(app, new PermissionService(options.repository, clock), provider);
+  registerPermissionRoutes(app, new PermissionService(options.repository, clock, {
+    idleMinutes: options.config.sessionIdleMinutes, maxHours: options.config.sessionMaxHours,
+  }), provider);
   return { provider, streamAuth };
 }

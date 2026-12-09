@@ -1,10 +1,12 @@
 import type { EditableRole, PermissionOverride } from '../domain/permissions.js';
+import type { ApprovalPhoneEndReason, SessionClass } from '../domain/session-class.js';
 import type { Role, UserRecord } from '../domain/user.js';
+import type { ApprovalDevice, SessionDevice } from './push-device-port.js';
 
 export const AUDIT_EVENTS = [
   'LOGIN_SUCCEEDED', 'LOGIN_FAILED', 'ACCOUNT_LOCKED', 'LOGOUT', 'REFRESH_REUSE_DETECTED',
   'PASSWORD_CHANGED', 'PASSWORD_RESET', 'USER_CREATED', 'USER_UPDATED', 'SESSIONS_REVOKED', 'REFRESH_GRACE_USED',
-  'PERMISSIONS_CHANGED',
+  'PERMISSIONS_CHANGED', 'APPROVAL_PHONE_STARTED', 'APPROVAL_PHONE_ENDED', 'SESSION_REVOKED',
 ] as const;
 export type AuditEventType = typeof AUDIT_EVENTS[number];
 
@@ -36,7 +38,27 @@ export interface SessionRecord {
   absolute_expires_at: Date;
   revoked_at: Date | null;
   revoked_reason: RevokeReason | null;
+  /** ADR-0014 update (approval phones): STANDARD or APPROVAL_PHONE, set by the server only. */
+  session_class: SessionClass;
+  class_changed_at: Date | null;
 }
+
+/** One active login for the Owner's "Devices and logins" (design 4.5). Never a token or hash. */
+export interface SessionListRow {
+  id: string;
+  session_class: SessionClass;
+  device_label: string | null;
+  push_on: boolean;
+  lock_screen_ack: boolean;
+  user_agent: string | null;
+  created_at: Date;
+  last_used_at: Date;
+  idle_expires_at: Date;
+  absolute_expires_at: Date;
+}
+
+/** The standard lifetimes an approval phone falls back to. */
+export interface StandardLifetimes { idleMinutes: number; maxHours: number }
 
 export interface NewSession {
   id: string;
@@ -124,6 +146,17 @@ export interface IdentityTransaction {
   /** Current overrides of a user (call after lockUser, which serialises changes). */
   findOverrides(userId: string): Promise<PermissionOverride[]>;
   setOverrides(userId: string, removedCodes: string[], added: PermissionOverride[], actorUserId: string, now: Date): Promise<void>;
+  /** The active push subscription with the screen-lock tick bound to this session (through the Notifications port). */
+  approvalDeviceOf(sessionId: string): Promise<ApprovalDevice | null>;
+  /**
+   * Enters APPROVAL_PHONE (design 4.5 step 4) in ONE update: class, longer
+   * absolute life and idle, and a rotated refresh token (history row with grace).
+   */
+  enterApprovalPhone(sessionId: string, newHash: string, now: Date, absoluteExpiresAt: Date, idleExpiresAt: Date): Promise<void>;
+  /** Falls an approval phone back to the standard rule in place, with audit; false when it was not one. */
+  endApprovalPhone(sessionId: string, reason: ApprovalPhoneEndReason, now: Date, standard: StandardLifetimes): Promise<boolean>;
+  /** Re-checks every unrevoked approval phone of a user or a role after a role / permission change; ends the ineligible ones. */
+  endIneligibleApprovalPhones(scope: { userId: string } | { role: string }, reason: ApprovalPhoneEndReason, now: Date, standard: StandardLifetimes): Promise<number>;
 }
 
 export interface IdentityRepository {
@@ -146,4 +179,12 @@ export interface IdentityRepository {
    * identity read of the Notifications module (P1 design 2.4).
    */
   listUsersWithPermission(branchId: string, code: string): Promise<{ userId: string; role: Role; kitchenLocationId: string | null }[]>;
+  /** Approval-phone device of a session (outside a transaction: the per-use check). */
+  approvalDeviceOf(sessionId: string): Promise<ApprovalDevice | null>;
+  /** Falls an approval phone back in its own transaction (per-use backstop). */
+  endApprovalPhone(sessionId: string, reason: ApprovalPhoneEndReason, now: Date, standard: StandardLifetimes): Promise<boolean>;
+  /** The user's active (unrevoked, unexpired) sessions with their push device. */
+  listActiveSessions(userId: string, now: Date): Promise<SessionListRow[]>;
 }
+
+export type { SessionDevice };

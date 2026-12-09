@@ -2,10 +2,14 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { AppError } from '../../errors.js';
 import type {
-  PermissionGrants, AuditEvent, IdentityRepository, IdentityTransaction, KitchenLinkLocation, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionRecord, UserChanges,
+  PermissionGrants, AuditEvent, IdentityRepository, IdentityTransaction, KitchenLinkLocation, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionListRow, SessionRecord, StandardLifetimes, UserChanges,
 } from '../application/identity-repository.js';
 import { effectivePermissions, type EditableRole, type PermissionOverride } from '../domain/permissions.js';
 import type { Role, UserRecord } from '../domain/user.js';
+import { approvalPhoneUserEligible, type ApprovalPhoneEndReason } from '../domain/session-class.js';
+import type { ApprovalDevice, PushDevicePort } from '../application/push-device-port.js';
+import { pushDeviceSql } from '../../notifications/persistence/push-device-sql.js';
+import { endApprovalPhoneSql } from './approval-phone-sql.js';
 
 // kitchen_location_name: the linked kitchen's name (ADR-0019 D-02); the unqualified
 // kitchen_location_id inside the subquery is app_user's column.
@@ -13,7 +17,7 @@ const USER_COLUMNS = `id, username, display_name, role, branch_id, kitchen_locat
   (SELECT sl.name FROM stock_location sl WHERE sl.id = kitchen_location_id) AS kitchen_location_name,
   password_hash, must_change_password, active,
   failed_login_count, locked_until, last_login_at, password_changed_at, created_at, updated_at`;
-const SESSION_COLUMNS = 'id, user_id, created_at, last_used_at, idle_expires_at, absolute_expires_at, revoked_at, revoked_reason';
+const SESSION_COLUMNS = 'id, user_id, created_at, last_used_at, idle_expires_at, absolute_expires_at, revoked_at, revoked_reason, session_class, class_changed_at';
 const UNIQUE_VIOLATION = '23505';
 
 /** Role codes and per-user overrides of user `u` (used in the session query and on their own). */
@@ -60,8 +64,14 @@ async function appendAudit(db: Pool | PoolClient, event: AuditEvent): Promise<vo
 /** User fields whose change can end or narrow a user's live streams (live data design 6.4). */
 const STREAM_RELEVANT: readonly (keyof UserChanges)[] = ['role', 'active', 'kitchen_location_id', 'password_hash', 'must_change_password', 'locked_until'];
 
+/** A revoke reason -> why the session's push subscriptions are disabled (design 3.2). */
+const DEVICE_REASON: Record<RevokeReason, 'LOGGED_OUT' | 'SESSIONS_REVOKED' | 'PASSWORD_RESET' | 'USER_DEACTIVATED'> = {
+  LOGOUT: 'LOGGED_OUT', REFRESH_REUSE: 'SESSIONS_REVOKED', PASSWORD_CHANGED: 'SESSIONS_REVOKED', PASSWORD_RESET: 'PASSWORD_RESET',
+  USER_DEACTIVATED: 'USER_DEACTIVATED', REVOKED_BY_OWNER: 'SESSIONS_REVOKED', ACCOUNT_LOCKED: 'SESSIONS_REVOKED',
+};
+
 class PgIdentityTransaction implements IdentityTransaction {
-  constructor(private readonly client: PoolClient) {}
+  constructor(private readonly client: PoolClient, private readonly devices: PushDevicePort) {}
 
   /**
    * NOTIFY identity_changed '<kind>:<id>' in this transaction (delivered at
@@ -190,22 +200,76 @@ class PgIdentityTransaction implements IdentityTransaction {
       'UPDATE user_session SET revoked_at = $2, revoked_reason = $3 WHERE id = $1 AND revoked_at IS NULL',
       [id, now, reason],
     );
-    if ((result.rowCount ?? 0) > 0) await this.identityChanged(`session:${id}`);
+    if ((result.rowCount ?? 0) > 0) {
+      // Revoking a session disables its phone notifications in the same transaction (design 3.2).
+      await this.devices.disableForSessions(this.client, [id], DEVICE_REASON[reason]);
+      await this.identityChanged(`session:${id}`);
+    }
     return (result.rowCount ?? 0) > 0;
   }
 
   async revokeUserSessions(userId: string, reason: RevokeReason, now: Date, exceptSessionId?: string): Promise<number> {
     const result = await this.client.query(
       `UPDATE user_session SET revoked_at = $2, revoked_reason = $3
-       WHERE user_id = $1 AND revoked_at IS NULL AND ($4::uuid IS NULL OR id <> $4::uuid)`,
+       WHERE user_id = $1 AND revoked_at IS NULL AND ($4::uuid IS NULL OR id <> $4::uuid)
+       RETURNING id`,
       [userId, now, reason, exceptSessionId ?? null],
     );
+    // Phone notifications (design 3.2): deactivation, reset and "revoke all" disable every device of
+    // the user; revoking the other sessions (password change) disables only theirs.
+    if (exceptSessionId) await this.devices.disableForSessions(this.client, result.rows.map(row => (row as { id: string }).id), DEVICE_REASON[reason]);
+    else await this.devices.disableForUser(this.client, userId, DEVICE_REASON[reason]);
     if ((result.rowCount ?? 0) > 0) await this.identityChanged(`user:${userId}`);
     return result.rowCount ?? 0;
   }
 
   async appendAudit(event: AuditEvent): Promise<void> {
     await appendAudit(this.client, event);
+  }
+
+  approvalDeviceOf(sessionId: string): Promise<ApprovalDevice | null> {
+    return this.devices.approvalDeviceOf(this.client, sessionId);
+  }
+
+  async enterApprovalPhone(sessionId: string, newHash: string, now: Date, absoluteExpiresAt: Date, idleExpiresAt: Date): Promise<void> {
+    const history = await this.client.query(
+      `INSERT INTO user_session_refresh_history (token_hash, session_id, rotated_at, grace_allowed)
+       SELECT refresh_token_hash, id, $2, true FROM user_session WHERE id = $1`,
+      [sessionId, now],
+    );
+    if (history.rowCount !== 1) throw new Error('Session to rotate does not exist');
+    await this.client.query(
+      `UPDATE user_session SET session_class = 'APPROVAL_PHONE', class_changed_at = $3, absolute_expires_at = $4,
+         last_used_at = $3, idle_expires_at = $5, refresh_token_hash = $2
+       WHERE id = $1 AND revoked_at IS NULL`,
+      [sessionId, newHash, now, absoluteExpiresAt, idleExpiresAt],
+    );
+  }
+
+  endApprovalPhone(sessionId: string, reason: ApprovalPhoneEndReason, now: Date, standard: StandardLifetimes): Promise<boolean> {
+    return endApprovalPhoneSql(this.client, sessionId, reason, now, standard);
+  }
+
+  async endIneligibleApprovalPhones(
+    scope: { userId: string } | { role: string }, reason: ApprovalPhoneEndReason, now: Date, standard: StandardLifetimes,
+  ): Promise<number> {
+    const byUser = 'userId' in scope;
+    const result = await this.client.query<{
+      session_id: string; active: boolean; must_change_password: boolean; role: Role; role_permissions: string[]; overrides: PermissionOverride[];
+    }>(
+      `SELECT s.id AS session_id, u.active, u.must_change_password, u.role, ${GRANTS_SELECT}
+       FROM user_session s JOIN app_user u ON u.id = s.user_id
+       WHERE s.session_class = 'APPROVAL_PHONE' AND s.revoked_at IS NULL AND ${byUser ? 'u.id = $1::uuid' : 'u.role = $1'}
+       ORDER BY s.id FOR UPDATE OF s`,
+      [byUser ? scope.userId : scope.role],
+    );
+    let ended = 0;
+    for (const row of result.rows) {
+      const permissions = effectivePermissions(row.role, toGrants(row, row.role).rolePermissions, row.overrides);
+      if (approvalPhoneUserEligible(row, permissions)) continue;
+      if (await endApprovalPhoneSql(this.client, row.session_id, reason, now, standard)) ended += 1;
+    }
+    return ended;
   }
 
   async lockRolePermissions(role: EditableRole): Promise<string[]> {
@@ -254,14 +318,14 @@ class PgIdentityTransaction implements IdentityTransaction {
 }
 
 export class PgIdentityRepository implements IdentityRepository {
-  constructor(private readonly pool: Pool) {}
+  constructor(private readonly pool: Pool, private readonly devices: PushDevicePort = pushDeviceSql) {}
 
   async transaction<T>(work: (tx: IdentityTransaction) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
     let rollbackFailed = false;
     try {
       await client.query('BEGIN');
-      const result = await work(new PgIdentityTransaction(client));
+      const result = await work(new PgIdentityTransaction(client, this.devices));
       await client.query('COMMIT');
       return result;
     } catch (error) {
@@ -337,6 +401,33 @@ export class PgIdentityRepository implements IdentityRepository {
     await appendAudit(this.pool, event);
   }
 
+  approvalDeviceOf(sessionId: string): Promise<ApprovalDevice | null> {
+    return this.devices.approvalDeviceOf(this.pool, sessionId);
+  }
+
+  endApprovalPhone(sessionId: string, reason: ApprovalPhoneEndReason, now: Date, standard: StandardLifetimes): Promise<boolean> {
+    return this.transaction(tx => tx.endApprovalPhone(sessionId, reason, now, standard));
+  }
+
+  async listActiveSessions(userId: string, now: Date): Promise<SessionListRow[]> {
+    const result = await this.pool.query<{
+      id: string; session_class: SessionListRow['session_class']; user_agent: string | null; created_at: Date; last_used_at: Date;
+      idle_expires_at: Date; absolute_expires_at: Date;
+    }>(
+      `SELECT id, session_class, user_agent, created_at, last_used_at, idle_expires_at, absolute_expires_at FROM user_session
+       WHERE user_id = $1 AND revoked_at IS NULL AND idle_expires_at > $2 AND absolute_expires_at > $2
+       ORDER BY last_used_at DESC`,
+      [userId, now],
+    );
+    const devices = await this.devices.devicesOf(this.pool, result.rows.map(row => row.id));
+    return result.rows.map(row => {
+      const device = devices.get(row.id);
+      return {
+        ...row, device_label: device?.deviceLabel ?? null, push_on: device !== undefined, lock_screen_ack: device?.lockScreenAck ?? false,
+      };
+    });
+  }
+
   async listUsersWithPermission(branchId: string, code: string): Promise<{ userId: string; role: Role; kitchenLocationId: string | null }[]> {
     const result = await this.pool.query<{ id: string; role: Role; kitchen_location_id: string | null; role_permissions: string[]; overrides: PermissionOverride[] }>(
       `SELECT u.id, u.role, u.kitchen_location_id, ${GRANTS_SELECT}
@@ -357,6 +448,7 @@ function reviveSession(raw: Record<string, unknown>): SessionRecord {
     id: String(raw.id), user_id: String(raw.user_id), created_at: date(raw.created_at), last_used_at: date(raw.last_used_at),
     idle_expires_at: date(raw.idle_expires_at), absolute_expires_at: date(raw.absolute_expires_at),
     revoked_at: nullableDate(raw.revoked_at), revoked_reason: (raw.revoked_reason ?? null) as SessionRecord['revoked_reason'],
+    session_class: (raw.session_class ?? 'STANDARD') as SessionRecord['session_class'], class_changed_at: nullableDate(raw.class_changed_at),
   };
 }
 

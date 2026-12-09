@@ -32,7 +32,7 @@ describe('Web Push encryption, RFC 8291 (node:crypto only)', () => {
   it('the Appendix A message decrypts with the user agent key; any changed byte fails', () => {
     expect(decryptPayload(b(RFC8291.message), b(RFC8291.uaPrivate), b(RFC8291.auth)).toString()).toBe(RFC8291.plaintext);
     const broken = b(RFC8291.message);
-    broken[100] ^= 1;
+    broken[100] = (broken[100] ?? 0) ^ 1;
     expect(() => decryptPayload(broken, b(RFC8291.uaPrivate), b(RFC8291.auth))).toThrow();
   });
 

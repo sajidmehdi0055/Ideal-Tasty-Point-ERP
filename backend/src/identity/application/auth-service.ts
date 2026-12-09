@@ -10,7 +10,8 @@ import {
 } from '../domain/user.js';
 import { addMinutes, earliest } from '../domain/user-rules.js';
 import { effectivePermissions } from '../domain/permissions.js';
-import type { AuditActor, AuditEvent, IdentityRepository, PermissionGrants, SessionRecord } from './identity-repository.js';
+import { approvalPhoneEligible, APPROVAL_PHONE_MAX_DAYS, APPROVAL_PHONE_MAX_IDLE_HOURS, type SessionClass } from '../domain/session-class.js';
+import type { AuditActor, AuditEvent, IdentityRepository, PermissionGrants, SessionRecord, StandardLifetimes } from './identity-repository.js';
 
 export interface RequestMeta { ip: string | null; userAgent: string | null }
 
@@ -32,12 +33,21 @@ export interface ResolvedSession {
   accessExpiresAt: Date;
 }
 
+/** A session checked by id (lock-screen action, design 4.4 step 5): the caller's own context, or why not. */
+export type SessionById =
+  | { ok: true; user: UserRecord; session: SessionRecord; permissions: string[]; context: AuthContext }
+  | { ok: false };
+
 export function permissionsOf(user: Pick<UserRecord, 'role'>, grants: PermissionGrants): string[] {
   return effectivePermissions(user.role, grants.rolePermissions, grants.overrides);
 }
 
 /** Activity on a session is written at most once per minute. */
 const TOUCH_INTERVAL_MS = 60_000;
+
+function sessionMismatch(): AppError {
+  return new AppError(403, 'SESSION_MISMATCH', 'The login cookie and the access token belong to different logins');
+}
 
 export function invalidCredentials(): AppError {
   return new AppError(401, 'INVALID_CREDENTIALS', 'Username or password is incorrect');
@@ -89,8 +99,31 @@ export class AuthService {
     };
   }
 
-  private idleExpiry(now: Date, absolute: Date): Date {
+  /** Idle expiry after use: 30 min (setting) for a standard session, 12 h (setting, at most 12) for an approval phone. */
+  private idleExpiry(now: Date, absolute: Date, sessionClass: SessionClass = 'STANDARD'): Date {
+    if (sessionClass === 'APPROVAL_PHONE') {
+      const hours = Math.min(this.config.approvalPhoneIdleHours ?? APPROVAL_PHONE_MAX_IDLE_HOURS, APPROVAL_PHONE_MAX_IDLE_HOURS);
+      return earliest(new Date(now.getTime() + hours * 3_600_000), absolute);
+    }
     return earliest(addMinutes(now, this.config.sessionIdleMinutes), absolute);
+  }
+
+  private get standard(): StandardLifetimes {
+    return { idleMinutes: this.config.sessionIdleMinutes, maxHours: this.config.sessionMaxHours };
+  }
+
+  /**
+   * The per-use backstop of 4.5: an APPROVAL_PHONE session that is no longer
+   * eligible falls back to the standard rule now (in place, audited); the
+   * caller then judges it by the returned (possibly shortened) lifetimes.
+   */
+  private async approvalPhoneAtUse(session: SessionRecord, user: UserRecord, permissions: string[], now: Date): Promise<SessionRecord> {
+    if (session.session_class !== 'APPROVAL_PHONE' || session.revoked_at) return session;
+    if (approvalPhoneEligible(user, permissions, await this.repository.approvalDeviceOf(session.id))) return session;
+    await this.repository.endApprovalPhone(session.id, 'NOT_ELIGIBLE_AT_USE', now, this.standard);
+    const absolute = earliest(session.absolute_expires_at, new Date(session.created_at.getTime() + this.config.sessionMaxHours * 3_600_000));
+    const idle = earliest(earliest(session.idle_expires_at, addMinutes(session.last_used_at, this.config.sessionIdleMinutes)), absolute);
+    return { ...session, session_class: 'STANDARD', class_changed_at: now, absolute_expires_at: absolute, idle_expires_at: idle };
   }
 
   /**
@@ -226,16 +259,25 @@ export class AuthService {
           return null;
         }
       }
-      if (session.revoked_at || now >= session.idle_expires_at || now >= session.absolute_expires_at) return null;
+      let current = session;
+      if (user && current.session_class === 'APPROVAL_PHONE' && !current.revoked_at) {
+        // 4.5: re-checked at every refresh; an ineligible approval phone is judged by the standard rule from now on.
+        const permissions = permissionsOf(user, await this.repository.findPermissionGrants(user.id, user.role));
+        if (!approvalPhoneEligible(user, permissions, await tx.approvalDeviceOf(current.id))) {
+          await tx.endApprovalPhone(current.id, 'NOT_ELIGIBLE_AT_USE', now, this.standard);
+          current = (await tx.lockSession(current.id)) ?? current;
+        }
+      }
+      if (current.revoked_at || now >= current.idle_expires_at || now >= current.absolute_expires_at) return null;
       if (!user || !user.active) return null;
-      await tx.rotateRefreshToken(session.id, hashRefreshToken(refreshToken), now, this.idleExpiry(now, session.absolute_expires_at), true);
+      await tx.rotateRefreshToken(current.id, hashRefreshToken(refreshToken), now, this.idleExpiry(now, current.absolute_expires_at, current.session_class), true);
       if (graceUsedSeconds !== null) {
         await tx.appendAudit({
           event_type: 'REFRESH_GRACE_USED', actor: actorOf(user), target_user_id: user.id,
           ip: meta.ip, details: { session_id: session.id, token_age_seconds: graceUsedSeconds },
         });
       }
-      return { user, session };
+      return { user, session: current };
     });
     if (!outcome) return null;
     return this.issue(outcome.user, outcome.session, refreshToken, now);
@@ -294,17 +336,21 @@ export class AuthService {
     if (!claims) return null;
     const found = await this.repository.findSessionWithUser(claims.sid);
     if (!found) return null;
-    const { session, user, grants } = found;
+    const { user, grants } = found;
+    let session = found.session;
     if (session.user_id !== claims.sub || session.revoked_at) return null;
+    const permissions = permissionsOf(user, grants);
+    if (touch && session.session_class === 'APPROVAL_PHONE' && now.getTime() - session.last_used_at.getTime() >= TOUCH_INTERVAL_MS) {
+      session = await this.approvalPhoneAtUse(session, user, permissions, now);
+    }
     if (now >= session.idle_expires_at || now >= session.absolute_expires_at) return null;
     if (!user.active) return null;
     if (touch && now.getTime() - session.last_used_at.getTime() >= TOUCH_INTERVAL_MS) {
-      const idle = this.idleExpiry(now, session.absolute_expires_at);
+      const idle = this.idleExpiry(now, session.absolute_expires_at, session.session_class);
       await this.repository.touchSession(session.id, now, idle);
       session.last_used_at = now;
       session.idle_expires_at = idle;
     }
-    const permissions = permissionsOf(user, grants);
     return {
       user, session, permissions, accessExpiresAt: new Date(claims.exp * 1000),
       context: {
@@ -312,6 +358,85 @@ export class AuthService {
         kitchenLocationId: user.kitchen_location_id,
       },
     };
+  }
+
+  /**
+   * A session by id, without an access token (lock-screen Approve, design 4.4
+   * step 5): the same checks as resolveAccess — not revoked, not past idle or
+   * absolute expiry, user active and not obliged to change the password,
+   * permissions read fresh, the approval-phone rule re-checked first — and,
+   * like every authenticated request, it touches the session.
+   */
+  async resolveSessionById(sessionId: string): Promise<SessionById> {
+    const found = await this.repository.findSessionWithUser(sessionId);
+    if (!found) return { ok: false };
+    const { user, grants } = found;
+    const now = this.clock();
+    const permissions = permissionsOf(user, grants);
+    if (found.session.revoked_at) return { ok: false };
+    const session = await this.approvalPhoneAtUse(found.session, user, permissions, now);
+    if (now >= session.idle_expires_at || now >= session.absolute_expires_at) return { ok: false };
+    if (!user.active || user.must_change_password) return { ok: false };
+    if (now.getTime() - session.last_used_at.getTime() >= TOUCH_INTERVAL_MS) {
+      const idle = this.idleExpiry(now, session.absolute_expires_at, session.session_class);
+      await this.repository.touchSession(session.id, now, idle);
+    }
+    return {
+      ok: true, user, session, permissions,
+      context: {
+        userId: user.id, role: user.role, branchId: user.branch_id, permissions: new Set(permissions), kitchenLocationId: user.kitchen_location_id,
+      },
+    };
+  }
+
+  /**
+   * POST /api/auth/session/approval-phone (design 4.5): this login becomes an
+   * approval phone. Needs the access token AND the same session's refresh
+   * cookie; a rotated-away cookie is handled exactly as in refresh (reuse
+   * detection, grace). In one transaction: eligibility, then one UPDATE with
+   * the class, login + 7 days, idle last use + 12 h and a rotated refresh
+   * token (the cookie must get the longer Max-Age), and the audit row.
+   * Calling it again on an approval phone is a plain refresh.
+   */
+  async approvalPhone(resolved: ResolvedSession, presented: string | undefined, meta: RequestMeta): Promise<IssuedSession & { sessionClass: SessionClass }> {
+    if (!presented || !isWellFormedRefreshToken(presented)) throw sessionMismatch();
+    const now = this.clock();
+    const refreshToken = newRefreshToken();
+    const outcome = await this.repository.transaction(async tx => {
+      const found = await tx.lockSessionByRefreshHash(hashRefreshToken(presented));
+      if (!found) return { kind: 'MISMATCH' as const };
+      if (found.session.id !== resolved.session.id) return { kind: 'MISMATCH' as const };
+      if (found.matched === 'HISTORY') return { kind: 'REFRESH' as const };
+      const session = found.session;
+      if (session.revoked_at || now >= session.idle_expires_at || now >= session.absolute_expires_at) return { kind: 'MISMATCH' as const };
+      if (session.session_class === 'APPROVAL_PHONE') return { kind: 'REFRESH' as const };
+      const user = await tx.findUserById(session.user_id);
+      if (!user) return { kind: 'MISMATCH' as const };
+      const permissions = permissionsOf(user, await this.repository.findPermissionGrants(user.id, user.role));
+      const device = await tx.approvalDeviceOf(session.id);
+      if (!approvalPhoneEligible(user, permissions, device)) return { kind: 'NOT_ELIGIBLE' as const };
+      const days = Math.min(this.config.approvalPhoneMaxDays ?? APPROVAL_PHONE_MAX_DAYS, APPROVAL_PHONE_MAX_DAYS);
+      const absolute = new Date(session.created_at.getTime() + days * 86_400_000);
+      const idle = this.idleExpiry(now, absolute, 'APPROVAL_PHONE');
+      await tx.enterApprovalPhone(session.id, hashRefreshToken(refreshToken), now, absolute, idle);
+      await tx.appendAudit({
+        event_type: 'APPROVAL_PHONE_STARTED', actor: actorOf(user), target_user_id: user.id, ip: meta.ip,
+        details: { session_id: session.id, subscription_id: device?.subscriptionId ?? null, device_label: device?.deviceLabel ?? null },
+      });
+      return { kind: 'OK' as const, user, session: { ...session, session_class: 'APPROVAL_PHONE' as const, absolute_expires_at: absolute } };
+    });
+    if (outcome.kind === 'MISMATCH') throw sessionMismatch();
+    if (outcome.kind === 'NOT_ELIGIBLE') {
+      throw new AppError(403, 'APPROVAL_PHONE_NOT_ELIGIBLE',
+        'This phone cannot stay logged in longer: it needs an Owner or Manager who can approve demands, with phone notifications and the screen-lock tick on this login');
+    }
+    if (outcome.kind === 'REFRESH') {
+      const refreshed = await this.refresh(presented, meta);
+      if (!refreshed) throw sessionMismatch();
+      const again = await this.repository.findSessionWithUser(resolved.session.id);
+      return { ...refreshed, sessionClass: again?.session.session_class ?? 'STANDARD' };
+    }
+    return { ...(await this.issue(outcome.user, outcome.session, refreshToken, now)), sessionClass: 'APPROVAL_PHONE' };
   }
 
   /**
@@ -374,7 +499,7 @@ export class AuthService {
       }, now);
       const revoked = await tx.revokeUserSessions(current.id, 'PASSWORD_CHANGED', now, session.id);
       // Security rotation: the pre-change token gets no grace.
-      await tx.rotateRefreshToken(session.id, hashRefreshToken(refreshToken), now, this.idleExpiry(now, session.absolute_expires_at), false);
+      await tx.rotateRefreshToken(session.id, hashRefreshToken(refreshToken), now, this.idleExpiry(now, session.absolute_expires_at, session.session_class), false);
       await tx.appendAudit({
         event_type: 'PASSWORD_CHANGED', actor: actorOf(current), target_user_id: current.id,
         ip: meta.ip, details: { session_id: session.id, other_sessions_revoked: revoked },
