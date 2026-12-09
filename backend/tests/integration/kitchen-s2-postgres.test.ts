@@ -295,6 +295,11 @@ describe('ADR-0019 S2: approval setting and kitchen demand (real PostgreSQL)', (
           await audit(await movement(chicken.id, place.upper, 'OPENING', '3', null), 'MANAGER');
           await audit(await movement(chicken.id, place.upper, 'ADJUSTMENT', '1', 'Found'), 'STORE_KEEPER');
         })).toMatch(new RegExp(`^${Q046}:`));
+        // A count-reason gain is covered too (the audit trigger fires before the count-link check at commit).
+        expect(await attempt(async () => {
+          await audit(await movement(chicken.id, place.upper, 'OPENING', '3', null), 'MANAGER');
+          await audit(await movement(chicken.id, place.upper, 'ADJUSTMENT', '1', 'Stock count CNT-999999'), 'STORE_KEEPER');
+        })).toMatch(new RegExp(`^${Q046}:`));
         for (const ok of [
           async () => audit(await movement(chicken.id, place.upper, 'OPENING', '3', null), 'OWNER'),
           async () => audit(await movement(chicken.id, place.store, 'OPENING', '3', null), 'STORE_KEEPER'),

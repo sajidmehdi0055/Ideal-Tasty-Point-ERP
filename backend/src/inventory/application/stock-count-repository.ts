@@ -31,7 +31,9 @@ export interface StockCountRepository {
   /**
    * SUBMITTED -> FINALISED in one transaction (lock order of design 1.6):
    * 409 COUNT_CHANGED, LOCATION_INACTIVE, ITEM_INACTIVE, PENDING_TRANSFERS_TO_LOCATION,
-   * COUNT_ADJUSTMENT_NEGATIVE.
+   * COUNT_ADJUSTMENT_NEGATIVE; 403 APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY
+   * (Q-046) when a finaliser other than Owner / Manager would write a gain of
+   * an approval item at a kitchen or its freezer.
    */
   finalise(id: string, input: StockCountFinaliseInput, auth: AuthContext): Promise<StockCountRecord | null>;
   cancel(id: string, reason: string, auth: AuthContext): Promise<StockCountRecord | null>;

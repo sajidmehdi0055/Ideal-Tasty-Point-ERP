@@ -6,7 +6,9 @@ import type { StockRepository } from '../application/stock-repository.js';
 import type {
   NegativeStockBalance, OpeningStockInput, StockAdjustmentInput, StockBalance, StockMovement, StockQuery,
 } from '../domain/stock.js';
-import { APPROVAL_ITEM_KITCHEN_STOCK_UP_ROLES } from '../domain/stock.js';
+import {
+  APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY_MESSAGE, APPROVAL_ITEM_KITCHEN_STOCK_UP_ROLES,
+} from '../domain/stock.js';
 import { appendStockMovementAudit } from './stock-audit.js';
 import { readerFor, withTransaction } from './transaction.js';
 import { allowedLocationIds } from './kitchen-scope.js';
@@ -70,8 +72,7 @@ async function refuseApprovalItemStockUpAtKitchen(client: PoolClient, itemId: st
     [itemId, locationId],
   );
   if (result.rows[0]?.guarded) {
-    throw new AppError(403, 'APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY',
-      'Only an Owner or Manager can add stock of an item that needs approval at a kitchen or a kitchen freezer');
+    throw new AppError(403, 'APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY', APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY_MESSAGE);
   }
 }
 

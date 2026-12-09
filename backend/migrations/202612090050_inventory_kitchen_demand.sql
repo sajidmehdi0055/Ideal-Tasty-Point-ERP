@@ -5,7 +5,7 @@
 -- approval, send-from-demand linked to ADR-0011 transfers, the approval guard
 -- on transfers, receipts and excess receipts into a kitchen (Q-037, Q-038),
 -- the requisition.* permission codes, and (Q-046) opening / positive
--- adjustment of an approval item at a kitchen for Owner / Manager only.
+-- adjustment / count gain of an approval item at a kitchen for Owner / Manager only.
 -- Numbered after 202612090040_inventory_stock_count (already on main) so a
 -- database migrated at main upgrades; Down therefore runs before S3's Down.
 -- Additive: one new column on item_master (false for every existing item, as
@@ -607,15 +607,14 @@ BEGIN
 END $$;
 
 -- 19. Q-046 (owner, 2026-12-09, ADR-0019 update 3, "Sirf Owner/Manager"):
--- opening stock or a positive adjustment of an item that needs approval at a
--- kitchen or a freezer under a kitchen is for an Owner or Manager only, even
--- if another role holds stock.opening / stock.adjust (the API answers 403
--- APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY first). The actor's role is known
--- to the database only on the movement's audit row, written in the same
+-- opening stock, a positive adjustment or a stock-count gain (an adjustment
+-- written by finalise) of an item that needs approval at a kitchen or a
+-- freezer under a kitchen is for an Owner or Manager only, even if another
+-- role holds stock.opening / stock.adjust / count.finalise (the API answers
+-- 403 APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY first). The actor's role is
+-- known to the database only on the movement's audit row, written in the same
 -- transaction by every writer, so the check runs on that insert (the runtime
--- role may insert audit rows but never read them). Count adjustments are a
--- separate path (count.finalise): a "Stock count CNT-" adjustment must belong
--- to a finalised count (S3 trigger stock_movement_count_reason).
+-- role may insert audit rows but never read them).
 CREATE FUNCTION inventory_refuse_approval_item_kitchen_stock_up() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE mv record;
 BEGIN
@@ -625,7 +624,7 @@ BEGIN
   SELECT m.movement_type, m.location_id, m.quantity_delta, m.reason, im.needs_kitchen_approval INTO mv
     FROM stock_movement m JOIN item_master im ON im.id = m.item_id WHERE m.id = NEW.stock_movement_id;
   IF mv.needs_kitchen_approval AND mv.quantity_delta > 0
-    AND (mv.movement_type = 'OPENING' OR (mv.movement_type = 'ADJUSTMENT' AND btrim(mv.reason) NOT ILIKE 'stock count cnt-%'))
+    AND mv.movement_type IN ('OPENING', 'ADJUSTMENT')
     AND inventory_kitchen_of(mv.location_id) IS NOT NULL THEN
     RAISE EXCEPTION 'APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY: only an Owner or Manager can add stock of an item that needs approval at a kitchen or a kitchen freezer';
   END IF;

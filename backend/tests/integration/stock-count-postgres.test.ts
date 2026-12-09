@@ -37,7 +37,7 @@ const BEFORE_S3 = String(MIGRATIONS.indexOf(`${COUNT_MIGRATION}.sql`));
 const BRANCH = 'branch-main';
 const uniq = (label: string) => `${label} ${randomUUID().slice(0, 8)}`;
 
-type Who = 'owner' | 'manager' | 'keeper' | 'kitchen' | 'otherBranch' | 'sender' | 'keeperFinaliser';
+type Who = 'owner' | 'manager' | 'keeper' | 'kitchen' | 'otherBranch' | 'sender' | 'receiver' | 'keeperFinaliser';
 
 /** Every key at any depth of a JSON value. */
 function keysDeep(value: unknown, into = new Set<string>()): Set<string> {
@@ -662,27 +662,80 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
     await call('manager', 'POST', `/api/inventory/counts/${elsewhere.id}/cancel`, { reason: 'Test only' });
   });
 
-  it('Q-046 leaves the count alone: finalising a gain of an approval item at a kitchen works (count.finalise decides, also if granted to another role)', async () => {
+  it('blind-count probe on the excess part of a receive: the source side warns for any excess while a count covers it', async () => {
+    // Receives more than was sent (transfer.receive_excess), no stock.view.
+    contexts.receiver = { userId: randomUUID(), role: 'STORE_KEEPER', branchId: BRANCH,
+      permissions: new Set(closeUnderRequirements(['item.view', 'location.view', 'transfer.view', 'transfer.receive', 'transfer.receive_excess'])) };
+    const store = await newStore();
+    const to = await newStore();
+    const rice = await newItem('Rice');
+    await opening(rice, store, '50');
+    const sent = [await send(store, to, rice, '1'), await send(store, to, rice, '1'), await send(store, to, rice, '1')];
+    const receive = (transfer: StockTransfer, quantity: string, confirm = false) => call('receiver', 'POST', `/api/inventory/transfers/${transfer.id}/receive`, {
+      ...(confirm ? { confirmNegative: true } : {}),
+      lines: [{ line_id: transfer.lines[0]!.id, received_quantity: quantity, ...(quantity === '1' ? {} : { variance_reason: 'Extra found in the box' }) }],
+    });
+    // A real minus warning for comparison (excess 60 > the 47 left at the source).
+    const real = await receive(sent[0]!, '61');
+    expect([real.statusCode, real.json().error]).toEqual([409, 'STOCK_WILL_GO_NEGATIVE']);
+    expect(JSON.stringify(real.json())).not.toMatch(/current_balance|balance_after/);
+    const count = await start('keeper', store, [rice]);
+    for (const quantity of ['1.5', '2', '48']) {
+      const response = await receive(sent[0]!, quantity);
+      expect({ quantity, status: response.statusCode, body: response.json() }).toEqual({ quantity, status: 409, body: real.json() });
+    }
+    expect(await balance(rice, to)).toBe('0');
+    // Confirming works as today; no excess (received as sent) asks nothing.
+    const confirmed = await receive(sent[0]!, '2', true);
+    expect(confirmed.statusCode, confirmed.body).toBe(200);
+    expect(await balance(rice, store)).toBe('46.000000');
+    expect((await receive(sent[1]!, '1')).statusCode).toBe(200);
+    await call('manager', 'POST', `/api/inventory/counts/${count.id}/cancel`, { reason: 'Test only' });
+    // Count closed: a small excess passes without a warning again.
+    expect((await receive(sent[2]!, '2')).statusCode).toBe(200);
+  });
+
+  it('Q-046 covers count gains: a finaliser other than Owner / Manager gets 403 listing the approval-item gains at a kitchen; nothing written', async () => {
     contexts.keeperFinaliser = { userId: randomUUID(), role: 'STORE_KEEPER', branchId: BRANCH,
       permissions: new Set(closeUnderRequirements([...STORE_KEEPER_COUNT_CODES, 'stock.view', 'count.finalise'])) };
     const chicken = await newItem('Chicken');
-    await items.update(chicken, { needs_kitchen_approval: true }, contexts.owner);
+    const mutton = await newItem('Mutton');
+    const rice = await newItem('Rice');
+    for (const item of [chicken, mutton]) await items.update(item, { needs_kitchen_approval: true }, contexts.owner);
     try {
-      await opening(chicken, place.upperFreezer, '5');
-      const count = await start('manager', place.upperFreezer, [chicken]);
-      await save('manager', count.id, [{ line_id: count.lines[0].id, counted_quantity: '7' }]);
+      for (const item of [chicken, mutton, rice]) await opening(item, place.upperFreezer, '5');
+      const count = await start('manager', place.upperFreezer, [chicken, mutton, rice]);
+      const lineOf = (item: string) => count.lines.find((l: { item_id: string }) => l.item_id === item).id as string;
+      // Chicken gains (approval), mutton loses (approval), rice gains (normal item).
+      await save('manager', count.id, [{ line_id: lineOf(chicken), counted_quantity: '7' }, { line_id: lineOf(mutton), counted_quantity: '4' },
+        { line_id: lineOf(rice), counted_quantity: '6' }]);
       await submit('manager', count.id);
-      const done = await call('keeperFinaliser', 'POST', `/api/inventory/counts/${count.id}/finalise`, { round: 1 });
+      const movements = Number((await admin.query('SELECT count(*) FROM stock_movement')).rows[0].count);
+      const refused = await call('keeperFinaliser', 'POST', `/api/inventory/counts/${count.id}/finalise`, { round: 1 });
+      expect(refused.statusCode).toBe(403);
+      expect(refused.json()).toMatchObject({
+        error: 'APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY',
+        lines: [{ line_id: lineOf(chicken), item_id: chicken, item_name: expect.stringContaining('Chicken') }],
+      });
+      expect(refused.json().lines).toHaveLength(1);
+      expect(refused.json().message).toMatch(/^Only an Owner or Manager can add stock of an item that needs approval at a kitchen or a kitchen freezer: Chicken/);
+      expect(Number((await admin.query('SELECT count(*) FROM stock_movement')).rows[0].count)).toBe(movements);
+      expect((await view('manager', count.id)).status).toBe('SUBMITTED');
+      // Owner / Manager finalise as today.
+      const done = await call('manager', 'POST', `/api/inventory/counts/${count.id}/finalise`, { round: 1 });
       expect(done.statusCode, done.body).toBe(200);
-      expect(await balance(chicken, place.upperFreezer)).toBe('7.000000');
-      // The same gain as a manual adjustment by that role is refused (Q-046).
-      contexts.keeperFinaliser = { ...contexts.keeperFinaliser, permissions: new Set([...contexts.keeperFinaliser.permissions!, 'stock.adjust']) };
-      const manual = await call('keeperFinaliser', 'POST', '/api/inventory/stock/adjustments',
-        { item_id: chicken, location_id: place.upperFreezer, quantity_delta: '1', reason: 'Found' });
-      expect([manual.statusCode, manual.json().error]).toEqual([403, 'APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY']);
+      expect([await balance(chicken, place.upperFreezer), await balance(mutton, place.upperFreezer), await balance(rice, place.upperFreezer)])
+        .toEqual(['7.000000', '4.000000', '6.000000']);
+      // Losses of an approval item stay open to that finaliser.
+      const loss = await start('manager', place.upperFreezer, [chicken]);
+      await save('manager', loss.id, [{ line_id: loss.lines[0].id, counted_quantity: '6' }]);
+      await submit('manager', loss.id);
+      const lossDone = await call('keeperFinaliser', 'POST', `/api/inventory/counts/${loss.id}/finalise`, { round: 1 });
+      expect(lossDone.statusCode, lossDone.body).toBe(200);
+      expect(await balance(chicken, place.upperFreezer)).toBe('6.000000');
     } finally {
       // The S2 Down (last test) refuses while an item needs approval.
-      await items.update(chicken, { needs_kitchen_approval: false }, contexts.owner);
+      for (const item of [chicken, mutton]) await items.update(item, { needs_kitchen_approval: false }, contexts.owner);
     }
   });
 

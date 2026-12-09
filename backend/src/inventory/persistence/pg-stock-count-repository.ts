@@ -9,7 +9,10 @@ import {
   type StockCountListQuery, type StockCountMovementSince, type StockCountRecord, type StockCountSendBackInput,
   type StockCountStartInput, type StockCountSummary,
 } from '../domain/stock-count.js';
-import type { StockMovement } from '../domain/stock.js';
+import {
+  APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY_MESSAGE, APPROVAL_ITEM_KITCHEN_STOCK_UP_ROLES,
+  type StockMovement,
+} from '../domain/stock.js';
 import { allowedLocationIds } from './kitchen-scope.js';
 import { appendStockMovementAudit } from './stock-audit.js';
 import { appendStockCountAudit, type StockCountAuditAction } from './stock-count-audit.js';
@@ -447,6 +450,25 @@ export class PgStockCountRepository implements StockCountRepository {
       if (inactive.length > 0) {
         throw new AppError(409, 'ITEM_INACTIVE', `Inactive items cannot be adjusted: ${inactive.map(i => i.item_name).join(', ')}`,
           { item_ids: inactive.map(i => i.id) });
+      }
+      // 2b. Q-046 (ADR-0019 update 3): a count gain of an item that needs kitchen
+      // approval at a kitchen or its freezer is for an Owner / Manager finaliser
+      // only, whoever holds count.finalise. Under the item locks (setting fixed);
+      // the difference is fixed on the line. Database backstop: the audit-row trigger.
+      if (!APPROVAL_ITEM_KITCHEN_STOCK_UP_ROLES.includes(auth.role)) {
+        const gains = await client.query<{ line_id: string; item_id: string; item_name: string }>(
+          `SELECT l.id AS line_id, l.item_id, im.item_name
+           FROM stock_count_line l JOIN item_master im ON im.id = l.item_id
+           WHERE l.stock_count_id = $1 AND l.counted_quantity - l.book_at_count > 0
+             AND im.needs_kitchen_approval AND inventory_kitchen_of($2::uuid) IS NOT NULL
+           ORDER BY l.line_no`,
+          [header.id, header.location_id],
+        );
+        if (gains.rows.length > 0) {
+          throw new AppError(403, 'APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY',
+            `${APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY_MESSAGE}: ${gains.rows.map(r => r.item_name).join(', ')}`,
+            { lines: gains.rows });
+        }
       }
       // 3. OQ-8: blocked while stock sent to this location is still waiting to be received.
       const pending = await client.query<{ line_id: string; item_name: string; transfer_numbers: string[] }>(
