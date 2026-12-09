@@ -1,0 +1,377 @@
+import { gunzipSync, gzipSync } from 'node:zlib';
+import Fastify from 'fastify';
+import { describe, expect, it, vi } from 'vitest';
+import { AppError } from '../../src/errors.js';
+import type { AuthContext } from '../../src/auth/context.js';
+import { INVENTORY_EVENTS, trimQuantity } from '../../src/inventory/domain/events.js';
+import { decisionOutcome, linesNeedingApproval, linesReadyToSend } from '../../src/inventory/persistence/outbox-events.js';
+import type { Requisition, RequisitionLine } from '../../src/inventory/domain/requisition.js';
+import { registerActionAudit } from '../../src/notifications/api/action-audit.js';
+import type { ActionRecord, NotificationRepository, StreamAuthenticator } from '../../src/notifications/application/ports.js';
+import { NotificationStreamHub } from '../../src/notifications/application/stream-hub.js';
+import { NotificationWorkerRunner } from '../../src/notifications/application/worker-runner.js';
+import { formatEventId, parseEventId } from '../../src/notifications/domain/notification.js';
+import {
+  EVENT_DEFINITIONS, LINK_PATTERN, linkSchema, MAX_PAYLOAD_BYTES, PAYLOAD_ALLOW_LIST,
+} from '../../src/notifications/domain/templates.js';
+import { nodeId } from '../../src/platform/node.js';
+
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const AT = '2026-12-10T03:10:01.120Z';
+
+/** One valid facts object per Inventory event type (2.3: what the producers write). */
+const SAMPLE_FACTS: Record<string, Record<string, unknown>> = {
+  'requisition.approval_needed': {
+    requisition_id: id(1), requisition_number: 'REQ-000042', kitchen_name: 'Upper Kitchen', created_by_name: 'Upper Kitchen Login', needed_by: null,
+    waiting_lines: [{ line_id: id(2), item_code: 'ITM-000001', item_name: 'Chicken', requested_quantity: '12', unit: 'kg' },
+      { line_id: id(3), item_code: 'ITM-000002', item_name: 'Mutton', requested_quantity: '5', unit: 'kg' }],
+    waiting_count: 2,
+  },
+  'requisition.approval_resolved': { requisition_id: id(1), requisition_number: 'REQ-000042', outcome: 'APPROVED', by_name: 'Ali', at: AT },
+  'requisition.ready_to_send': { requisition_id: id(1), requisition_number: 'REQ-000042', kitchen_name: 'Upper Kitchen', lines_ready: 3, needed_by: AT },
+  'requisition.ready_resolved': { requisition_id: id(1), requisition_number: 'REQ-000042', outcome: 'SENT', by_name: 'Store', at: AT },
+  'stock.went_negative': { item_id: id(4), item_code: 'ITM-000003', item_name: 'Chicken', location_id: id(5), location_name: 'Main Store', document_number: 'TRF-000311' },
+  'transfer.excess_received': {
+    transfer_id: id(6), transfer_number: 'TRF-000311', from_name: 'Main Store', to_name: 'Upper Kitchen', received_by_name: 'Cook',
+    lines: [{ item_name: 'Onion', sent_quantity: '3', received_quantity: '4', unit: 'kg' }], excess_line_count: 1,
+  },
+  'transfer.arrived': { transfer_id: id(6), transfer_number: 'TRF-000312', from_name: 'Main Store', to_name: 'Upper Kitchen', requisition_number: 'REQ-000042', line_count: 2 },
+  'transfer.arrival_resolved': { transfer_id: id(6), transfer_number: 'TRF-000312', outcome: 'RECEIVED', by_name: 'Cook', at: AT },
+  'count.submitted': { count_id: id(7), count_number: 'CNT-000007', location_name: 'Main Store', round: 1, line_count: 12, submitted_by_name: 'Keeper' },
+  'count.review_resolved': { count_id: id(7), count_number: 'CNT-000007', outcome: 'FINALISED', by_name: 'Manager', at: AT },
+};
+
+function keysOf(value: unknown, prefix = ''): string[] {
+  if (Array.isArray(value)) return [...new Set(value.flatMap(v => keysOf(v, prefix)))];
+  if (value && typeof value === 'object') {
+    return Object.entries(value).flatMap(([k, v]) => [`${prefix}${k}`, ...keysOf(v, `${prefix}${k}.`)]);
+  }
+  return [];
+}
+
+describe('P1a event and template rules (2.3, 6.1)', () => {
+  it('every Inventory event type has a notification definition, and every schema refuses unknown keys such as a balance', () => {
+    expect(Object.keys(EVENT_DEFINITIONS).sort()).toEqual(Object.keys(INVENTORY_EVENTS).sort());
+    for (const [type, definition] of Object.entries(INVENTORY_EVENTS)) {
+      expect(definition.facts.safeParse(SAMPLE_FACTS[type]).success).toBe(true);
+      for (const extra of ['balance_after', 'current_balance', 'book_quantity', 'counted_quantity', 'difference_quantity']) {
+        expect({ type, extra, ok: definition.facts.safeParse({ ...SAMPLE_FACTS[type], [extra]: '1' }).success }).toEqual({ type, extra, ok: false });
+      }
+    }
+  });
+
+  it('each template only puts allow-listed keys in the payload; titles, bodies and links obey the limits', () => {
+    for (const [type, definition] of Object.entries(EVENT_DEFINITIONS)) {
+      if (definition.role === 'RESOLVE') {
+        expect(definition.resolution(SAMPLE_FACTS[type])).toEqual({ outcome: expect.any(String), by_name: expect.any(String), at: AT });
+        expect(EVENT_DEFINITIONS[definition.resolves]?.role).toBe('NEED');
+        continue;
+      }
+      const rendered = definition.render(SAMPLE_FACTS[type]);
+      const allowed = new Set(PAYLOAD_ALLOW_LIST[type]);
+      expect({ type, extra: keysOf(rendered.payload).filter(k => !allowed.has(k)) }).toEqual({ type, extra: [] });
+      expect(rendered.title.length).toBeGreaterThan(0);
+      expect(rendered.title.length).toBeLessThanOrEqual(120);
+      expect(rendered.body.length).toBeLessThanOrEqual(400);
+      expect(rendered.link).toMatch(LINK_PATTERN);
+      expect(Buffer.byteLength(JSON.stringify(rendered.payload))).toBeLessThanOrEqual(MAX_PAYLOAD_BYTES);
+    }
+  });
+
+  it('texts are short and lock-screen safe (NQ-4); only approval_needed has buttons', () => {
+    const approval = EVENT_DEFINITIONS['requisition.approval_needed']!;
+    if (approval.role === 'RESOLVE') throw new Error('unexpected');
+    const rendered = approval.render(SAMPLE_FACTS['requisition.approval_needed']);
+    expect(rendered).toMatchObject({
+      title: 'Approval needed: REQ-000042 (Upper Kitchen)', body: '2 items waiting · by Upper Kitchen Login',
+      link: `/stock/demands/${id(1)}`, actions: ['APPROVE', 'REJECT'],
+    });
+    expect(rendered.title + rendered.body).not.toMatch(/Chicken|12/);
+    for (const [type, d] of Object.entries(EVENT_DEFINITIONS)) {
+      if (d.role !== 'RESOLVE' && type !== 'requisition.approval_needed') expect(d.render(SAMPLE_FACTS[type]).actions).toEqual([]);
+    }
+    expect((EVENT_DEFINITIONS['transfer.arrived'] as { kitchenOnly: boolean }).kitchenOnly).toBe(true);
+  });
+
+  it('more than 10 waiting lines, or a payload over the limit, gives "Open" only (no buttons)', () => {
+    const approval = EVENT_DEFINITIONS['requisition.approval_needed']!;
+    if (approval.role === 'RESOLVE') throw new Error('unexpected');
+    const base = SAMPLE_FACTS['requisition.approval_needed']!;
+    expect(approval.render({ ...base, waiting_count: 11 }).actions).toEqual([]);
+    const longLines = Array.from({ length: 10 }, (_, i) => ({ line_id: id(100 + i), item_code: `ITM-${String(i).padStart(6, '0')}`,
+      item_name: 'X'.repeat(120), requested_quantity: '123456789012.123456', unit: 'U'.repeat(40) }));
+    const big = approval.render({ ...base, waiting_lines: longLines, waiting_count: 10 });
+    expect(Buffer.byteLength(JSON.stringify(big.payload))).toBeLessThanOrEqual(MAX_PAYLOAD_BYTES);
+    expect(big.actions).toEqual([]);
+  });
+
+  it('links: only in-app paths (2.2)', () => {
+    for (const bad of ['//evil.example', '/\\evil', 'https://evil.example/', '/a b', 'javascript:alert(1)', 'stock', '/a@b', '/%2F%2Fevil']) {
+      expect({ bad, ok: linkSchema.safeParse(bad).success }).toEqual({ bad, ok: false });
+    }
+    for (const good of ['/stock/demands/abc', '/transfers?open=abc', '/stock/negative']) expect(linkSchema.safeParse(good).success).toBe(true);
+  });
+
+  it('SSE ids are v1:<node>:<seq>; anything else is not a v1 id', () => {
+    expect(formatEventId('main', 42)).toBe('v1:main:42');
+    expect(parseEventId('v1:main:42')).toEqual({ node: 'main', seq: 42 });
+    for (const bad of [undefined, '', '42', 'v2:main:42:1', 'v1:main:-1', 'v1:ma in:4']) expect(parseEventId(bad)).toBeNull();
+  });
+
+  it('NODE_ID defaults to main and must be a short safe name', () => {
+    expect(nodeId({})).toBe('main');
+    expect(nodeId({ NODE_ID: 'local-1' })).toBe('local-1');
+    expect(() => nodeId({ NODE_ID: 'bad node' })).toThrow(/NODE_ID/);
+  });
+
+  it('producer helpers: what needs approval, what can be sent, the decide outcome, quantities', () => {
+    const line = (over: Partial<RequisitionLine>): RequisitionLine => ({
+      id: id(Math.floor(Math.random() * 1e6)), line_no: 1, item_id: id(9), item_code: 'ITM-000001', item_name: 'X', base_uom: 'kg',
+      requested_quantity: '1', note: null, approval_state: 'WAITING', approved_quantity: null, decision_reason: null, decided_by: null,
+      decided_by_name: null, decided_at: null, allowed_quantity: '0', sent_quantity: '0', closed_quantity: '0', closed: false,
+      close_reason: null, can_send_quantity: '0.000000', open_quantity: '1', ...over,
+    });
+    const demand = (status: Requisition['status'], lines: RequisitionLine[]) => ({ status, lines }) as unknown as Requisition;
+    const lines = [line({}), line({ closed: true }), line({ approval_state: 'APPROVED', can_send_quantity: '2.500000' })];
+    expect(linesNeedingApproval(demand('OPEN', lines))).toHaveLength(1);
+    expect(linesNeedingApproval(demand('CANCELLED', lines))).toHaveLength(0);
+    expect(linesReadyToSend(demand('PARTLY_SENT', lines))).toHaveLength(1);
+    expect(linesNeedingApproval(null)).toEqual([]);
+    expect(decisionOutcome([{ decision: 'APPROVE' }, { decision: 'APPROVE' }])).toBe('APPROVED');
+    expect(decisionOutcome([{ decision: 'REJECT' }])).toBe('REJECTED');
+    expect(decisionOutcome([{ decision: 'APPROVE' }, { decision: 'REJECT' }])).toBe('MIXED');
+    expect(trimQuantity('12.000000')).toBe('12');
+    expect(trimQuantity('12.500000')).toBe('12.5');
+    expect(trimQuantity('0.000000')).toBe('0');
+  });
+});
+
+const context: AuthContext = { userId: id(50), role: 'MANAGER', branchId: 'branch-main', permissions: new Set(['requisition.approve']) };
+
+function fakeRepository(over: Partial<NotificationRepository> = {}): NotificationRepository {
+  return {
+    list: vi.fn(), get: vi.fn(), markRead: vi.fn(), markDelivered: vi.fn(),
+    summary: vi.fn(async () => ({ lastSeq: 7, unreadCount: 2, actionCount: 1 })),
+    changesSince: vi.fn(async () => []),
+    recordAction: vi.fn(async () => 'WRITTEN' as const),
+    ...over,
+  };
+}
+
+/** A stream whose access token has already expired: the hub answers hello (+ catch-up), then reauth, and ends. */
+function streamApp(repository: NotificationRepository, auth: Partial<StreamAuthenticator> = {}, compress = false) {
+  const app = Fastify();
+  if (compress) {
+    // Like the ADR-0021 compression hook of perf/batch-1: compresses every body it is given.
+    app.addHook('onSend', async (_request, reply, payload) => {
+      if (typeof payload !== 'string') return payload;
+      reply.header('content-encoding', 'gzip');
+      return gzipSync(payload);
+    });
+  }
+  const hub = new NotificationStreamHub(repository, {
+    open: async () => ({ context, sessionId: null, expiresAt: new Date(Date.now() + 30) }),
+    recheck: async () => context,
+    ...auth,
+  }, { node: 'main', recheckMs: 10, pollMs: 1000, pingMs: 1000 });
+  app.get('/stream', (request, reply) => hub.handle(request, reply));
+  app.get('/json', async () => ({ big: 'x'.repeat(2000) }));
+  return { app, hub };
+}
+
+function frames(body: string) {
+  return body.split('\n\n').filter(Boolean).filter(f => !f.startsWith(':')).map((frame) => {
+    const fields = Object.fromEntries(frame.split('\n').map(l => [l.slice(0, l.indexOf(': ')), l.slice(l.indexOf(': ') + 2)]));
+    return { id: fields.id, event: fields.event, data: JSON.parse(fields.data ?? '{}') };
+  });
+}
+
+describe('P1a notification stream hub (3.1)', () => {
+  it('sends hello first, then the caller\'s changes after Last-Event-ID in order, skipping hidden rows, then reauth at token expiry', async () => {
+    const notification = (seq: number) => ({ id: id(seq), seq, title: `n${seq}` }) as never;
+    const repository = fakeRepository({
+      changesSince: vi.fn(async (_viewer, seq: number) => (seq === 4 ? [
+        { seq: 5, notification: notification(5) }, { seq: 6, notification: null }, { seq: 7, notification: notification(7) },
+      ] : [])),
+    });
+    const { app } = streamApp(repository);
+    const response = await app.inject({ method: 'GET', url: '/stream', headers: { 'last-event-id': 'v1:main:4' } });
+    expect(response.headers['content-type']).toMatch(/^text\/event-stream/);
+    expect(response.headers['cache-control']).toBe('no-cache, no-transform');
+    expect(response.headers['x-accel-buffering']).toBe('no');
+    const got = frames(response.body);
+    expect(got.map(f => f.event)).toEqual(['hello', 'notification', 'notification', 'reauth']);
+    expect(got[0]!.data).toEqual({ node: 'main', last_seq: 7, unread_count: 2, action_count: 1 });
+    expect(got.slice(1, 3).map(f => f.id)).toEqual(['v1:main:5', 'v1:main:7']);
+    expect(vi.mocked(repository.changesSince).mock.calls[0]![0]).toMatchObject({ userId: context.userId, permissions: ['requisition.approve'] });
+    await app.close();
+  });
+
+  it('answers reset for an id of another node, a malformed id, or a gap of more than 200 changes', async () => {
+    for (const lastId of ['v1:cloud:3', 'garbage', 'v1:main:9']) {
+      const { app } = streamApp(fakeRepository({ summary: vi.fn(async () => ({ lastSeq: lastId === 'v1:main:9' ? 500 : 7, unreadCount: 0, actionCount: 0 })) }));
+      const response = await app.inject({ method: 'GET', url: '/stream', headers: { 'last-event-id': lastId } });
+      expect({ lastId, events: frames(response.body).map(f => f.event) }).toEqual({ lastId, events: ['hello', 'reset', 'reauth'] });
+      await app.close();
+    }
+  });
+
+  it('closes with revoked when the session re-check fails', async () => {
+    const { app } = streamApp(fakeRepository(), {
+      open: async () => ({ context, sessionId: 's', expiresAt: new Date(Date.now() + 60_000) }),
+      recheck: async () => null,
+    });
+    const response = await app.inject({ method: 'GET', url: '/stream' });
+    expect(frames(response.body).map(f => f.event)).toEqual(['hello', 'revoked']);
+    await app.close();
+  });
+
+  it('refuses before streaming when the caller is not authenticated', async () => {
+    const { app } = streamApp(fakeRepository(), { open: async () => { throw new AppError(401, 'UNAUTHENTICATED', 'no'); } });
+    app.setErrorHandler((error, _request, reply) => reply.code((error as AppError).status).send({ error: (error as AppError).code }));
+    const response = await app.inject({ method: 'GET', url: '/stream' });
+    expect(response.statusCode).toBe(401);
+    expect(response.json()).toEqual({ error: 'UNAUTHENTICATED' });
+    await app.close();
+  });
+
+  it('a response-compression onSend hook never touches the stream (hijacked), while it still compresses JSON', async () => {
+    const { app } = streamApp(fakeRepository(), {}, true);
+    const stream = await app.inject({ method: 'GET', url: '/stream', headers: { 'accept-encoding': 'gzip, br' } });
+    expect(stream.headers['content-encoding']).toBeUndefined();
+    expect(stream.body.startsWith('event: hello\n')).toBe(true);
+    const json = await app.inject({ method: 'GET', url: '/json', headers: { 'accept-encoding': 'gzip' } });
+    expect(json.headers['content-encoding']).toBe('gzip');
+    expect(JSON.parse(gunzipSync(json.rawPayload).toString()).big).toHaveLength(2000);
+    await app.close();
+  });
+
+  it('keeps at most 5 streams per user (the oldest is closed) and refuses over the process limit', async () => {
+    const repository = fakeRepository();
+    const hub = new NotificationStreamHub(repository, {
+      open: async () => ({ context, sessionId: null, expiresAt: new Date(Date.now() + 60_000) }), recheck: async () => context,
+    }, { node: 'main', maxStreams: 6, pingMs: 60_000 });
+    const app = Fastify();
+    app.get('/stream', (request, reply) => hub.handle(request, reply));
+    app.setErrorHandler((error, _request, reply) => reply.code((error as AppError).status).send({ error: (error as AppError).code }));
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    const address = app.server.address();
+    const url = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}/stream`;
+    const controllers = Array.from({ length: 6 }, () => new AbortController());
+    const responses = [];
+    for (const c of controllers) responses.push(await fetch(url, { signal: c.signal }));
+    await new Promise(r => setTimeout(r, 50));
+    expect(hub.openStreams).toBe(5);
+    expect((await responses[0]!.text()).startsWith('event: hello')).toBe(true);
+    hub.closeAll();
+    expect(hub.openStreams).toBe(0);
+    controllers.forEach(c => c.abort());
+    await app.close();
+  });
+});
+
+describe('P1a action link on the decisions route (4.2)', () => {
+  function decisionsApp(answer: () => unknown, callerContext: AuthContext | null = context) {
+    const app = Fastify({ logger: false });
+    app.setErrorHandler((error, _request, reply) => {
+      if (error instanceof AppError) return reply.code(error.status).send({ error: error.code });
+      return reply.code(500).send({ error: 'INTERNAL_ERROR' });
+    });
+    const records: ActionRecord[] = [];
+    const repository = fakeRepository({ recordAction: vi.fn(async (r: ActionRecord) => { records.push(r); return 'WRITTEN' as const; }) });
+    registerActionAudit(app, repository, async () => callerContext);
+    app.post('/api/inventory/requisitions/:id/decisions', async () => answer());
+    app.post('/api/inventory/requisitions/:id/send', async () => ({ ok: true }));
+    return { app, records, repository };
+  }
+  const notificationId = id(77);
+  const demandId = id(78);
+  const post = (app: ReturnType<typeof Fastify>, headers: Record<string, string>, decision = 'APPROVE', url = `/api/inventory/requisitions/${demandId}/decisions`) =>
+    app.inject({ method: 'POST', url, headers, payload: { lines: [{ line_id: id(1), decision }] } });
+  const link = { 'x-notification-id': notificationId, 'x-notification-channel': 'CENTRE' };
+
+  it('maps 2xx to APPLIED, the four "already handled" codes to ALREADY_DONE and any other 4xx to REFUSED', async () => {
+    const cases: [() => unknown, string, number, string | null][] = [
+      [() => ({ ok: true }), 'APPLIED', 200, null],
+      ...['ALREADY_DECIDED', 'LINE_ALREADY_CLOSED', 'APPROVAL_NOT_NEEDED', 'REQUISITION_STATUS_CONFLICT'].map(code =>
+        [() => { throw new AppError(409, code, 'x'); }, 'ALREADY_DONE', 409, code] as [() => unknown, string, number, string]),
+      [() => { throw new AppError(403, 'FORBIDDEN', 'x'); }, 'REFUSED', 403, 'FORBIDDEN'],
+      [() => { throw new AppError(404, 'REQUISITION_NOT_FOUND', 'x'); }, 'REFUSED', 404, 'REQUISITION_NOT_FOUND'],
+    ];
+    for (const [answer, outcome, status, code] of cases) {
+      const { app, records } = decisionsApp(answer);
+      const response = await post(app, link);
+      expect(response.statusCode).toBe(status);
+      await new Promise(r => setTimeout(r, 10));
+      expect(records).toEqual([{ notificationId, userId: context.userId, role: 'MANAGER', action: 'APPROVE', channel: 'CENTRE',
+        entityType: 'REQUISITION', entityId: demandId, outcome, httpStatus: status, errorCode: code }]);
+      await app.close();
+    }
+  });
+
+  it('ignores calls without the headers, with a malformed id or channel, mixed decisions, other routes, or no caller; never changes the answer', async () => {
+    const { app, records } = decisionsApp(() => ({ ok: true }));
+    expect((await post(app, {})).statusCode).toBe(200);
+    expect((await post(app, { ...link, 'x-notification-id': 'nope' })).statusCode).toBe(200);
+    expect((await post(app, { ...link, 'x-notification-channel': 'LOCK_SCREEN' })).statusCode).toBe(200);
+    expect((await post(app, link, 'MAYBE')).statusCode).toBe(200);
+    expect((await post(app, link, 'APPROVE', `/api/inventory/requisitions/${demandId}/send`)).statusCode).toBe(200);
+    await new Promise(r => setTimeout(r, 10));
+    expect(records).toEqual([]);
+    await app.close();
+    const anonymous = decisionsApp(() => ({ ok: true }), null);
+    await post(anonymous.app, link);
+    await new Promise(r => setTimeout(r, 10));
+    expect(anonymous.records).toEqual([]);
+    await anonymous.app.close();
+  });
+
+  it('a failure to write the row does not change the business response', async () => {
+    const { app, repository } = decisionsApp(() => ({ ok: true }));
+    vi.mocked(repository.recordAction).mockRejectedValue(new Error('db down'));
+    const response = await post(app, link);
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ ok: true });
+    await app.close();
+  });
+});
+
+describe('P1a worker runner (5.3)', () => {
+  it('drains until no event is due, coalesces wake-ups during a drain, and stops cleanly', async () => {
+    let due = 3;
+    const processOne = vi.fn(async () => {
+      await new Promise(r => setTimeout(r, 2));
+      if (due === 0) return false;
+      due -= 1;
+      return true;
+    });
+    const runner = new NotificationWorkerRunner({ processOne }, { error: vi.fn() }, 60_000);
+    runner.start();
+    runner.wake();
+    runner.wake();
+    await runner.idle();
+    expect(due).toBe(0);
+    due = 2;
+    runner.wake();
+    await runner.idle();
+    expect(due).toBe(0);
+    await runner.stop();
+    due = 5;
+    runner.wake();
+    await runner.idle();
+    expect(due).toBe(5);
+  });
+
+  it('logs and keeps running when a drain throws', async () => {
+    const error = vi.fn();
+    let calls = 0;
+    const runner = new NotificationWorkerRunner({ processOne: async () => { calls += 1; if (calls === 1) throw new Error('boom'); return false; } }, { error }, 60_000);
+    runner.start();
+    await runner.idle();
+    expect(error).toHaveBeenCalledWith({ errorName: 'Error' }, 'NOTIFICATION_WORKER_FAILED');
+    runner.wake();
+    await runner.idle();
+    expect(calls).toBe(2);
+    await runner.stop();
+  });
+});
