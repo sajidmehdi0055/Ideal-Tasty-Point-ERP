@@ -50,7 +50,12 @@ const INTRO: Record<Tab, { title: string; description: string }> = {
 };
 
 type LocationsState = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; locations: StockLocation[] };
-type TransfersState = { status: 'loading' } | { status: 'error' } | { status: 'live'; count: number };
+type TransfersState =
+  | { status: 'loading' }
+  | { status: 'error' }
+  | { status: 'live'; count: number }
+  /** No transfer.view: the tile is left out and nothing is requested. */
+  | { status: 'not-allowed' };
 
 interface StockLedgerPageProps {
   /** "Now" for the Movements day labels (Today / Yesterday); tests pass a fixed time. */
@@ -66,7 +71,14 @@ export function StockLedgerPage({ now }: StockLedgerPageProps = {}) {
   if (!can('stock.view')) {
     return <NoAccessState title="You don't have access to the Stock Ledger" who="" message={NO_PERMISSION_MESSAGE} />;
   }
-  return <StockLedgerContent now={now} canOpening={can('stock.opening')} canAdjust={can('stock.adjust')} />;
+  return (
+    <StockLedgerContent
+      now={now}
+      canOpening={can('stock.opening')}
+      canAdjust={can('stock.adjust')}
+      canViewTransfers={can('transfer.view')}
+    />
+  );
 }
 
 function plural(count: number, one: string, many: string) {
@@ -105,7 +117,7 @@ function buildTiles(balances: BalancesState, locations: StockLocation[], hideZer
     else itemsNote = live.length === 0 ? 'no opening stock yet' : 'every balance is zero';
   }
 
-  return [
+  const tiles: SummaryTile[] = [
     { id: 'items', label: 'Items in stock', value: live ? itemCount : '—', note: itemsNote },
     { id: 'locations', label: 'Locations', value: active.length, note: locationTypesNote(active) },
     {
@@ -123,16 +135,19 @@ function buildTiles(balances: BalancesState, locations: StockLocation[], hideZer
       note: transfers.status === 'error' ? 'Could not load transfers' : 'not counted until received',
     },
   ];
+  return transfers.status === 'not-allowed' ? tiles.filter(tile => tile.id !== 'transit') : tiles;
 }
 
 function StockLedgerContent({
   now,
   canOpening,
   canAdjust,
+  canViewTransfers,
 }: {
   now: Date | undefined;
   canOpening: boolean;
   canAdjust: boolean;
+  canViewTransfers: boolean;
 }) {
   const isWide = useMediaQuery('(min-width: 768px)');
   const toast = useToast();
@@ -141,7 +156,9 @@ function StockLedgerContent({
   const [locationsToken, setLocationsToken] = useState(0);
   const [balancesState, setBalancesState] = useState<BalancesState>({ status: 'loading' });
   const [balancesRetry, setBalancesRetry] = useState(0);
-  const [transfers, setTransfers] = useState<TransfersState>({ status: 'loading' });
+  const [transfers, setTransfers] = useState<TransfersState>(
+    canViewTransfers ? { status: 'loading' } : { status: 'not-allowed' },
+  );
   const [tab, setTab] = useState<Tab>('balances');
   const [balanceLocation, setBalanceLocation] = useState('');
   const [search, setSearch] = useState('');
@@ -195,7 +212,9 @@ function StockLedgerContent({
   }, [balanceLocation, reloadToken, balancesRetry]);
 
   // Transfers in transit (tile only). A failure shows "—" and never blocks the page.
+  // Only requested with transfer.view (ADR-0015); otherwise the tile is left out.
   useEffect(() => {
+    if (!canViewTransfers) return;
     let ignore = false;
     async function load() {
       try {
@@ -210,7 +229,7 @@ function StockLedgerContent({
     return () => {
       ignore = true;
     };
-  }, []);
+  }, [canViewTransfers]);
 
   const locations = useMemo(() => (locationsState.status === 'live' ? locationsState.locations : []), [locationsState]);
   const byId = useMemo(() => new Map(locations.map(location => [location.id, location])), [locations]);

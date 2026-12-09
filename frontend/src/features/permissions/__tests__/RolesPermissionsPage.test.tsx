@@ -10,7 +10,8 @@ import { SERVER_UNREACHABLE_MESSAGE } from '../../../lib/api-client';
 
 /* Roles & permissions (Identity 1B) against docs/engineering/identity-1b-contract.md: only fetch is stubbed. */
 
-const KEEPER_START = ['item.view', 'stock.view'];
+// Closed under ADR-0015 requirements (stock.view needs item.view and location.view).
+const KEEPER_START = ['item.view', 'location.view', 'stock.view'];
 
 function matrix(roles: Partial<PermissionMatrix['roles']> = {}): PermissionMatrix {
   return {
@@ -132,7 +133,7 @@ describe('Roles & permissions — the matrix', () => {
     expect(puts()).toHaveLength(1);
     expect(calls('PUT', '/api/permissions/roles/STORE_KEEPER')).toHaveLength(1);
     expect(bodyOf(calls('PUT', '/api/permissions/roles/STORE_KEEPER')[0]!)).toEqual({
-      permissions: ['item.view', 'item.create', 'stock.view', 'stock.adjust'],
+      permissions: ['item.view', 'item.create', 'location.view', 'stock.view', 'stock.adjust'],
     });
     expect(screen.getByText(/Store Keeper: 2 added, 0 removed/)).toBeInTheDocument();
     expect(screen.getByText('No unsaved changes')).toBeInTheDocument();
@@ -141,7 +142,7 @@ describe('Roles & permissions — the matrix', () => {
   it('sends a PUT per changed role when both changed; a removal sends the shorter full list', async () => {
     await renderPage();
     await userEvent.click(box('Create items', 'Manager')); // untick
-    await userEvent.click(box('Receive goods', 'Store Keeper')); // tick
+    await userEvent.click(box('List suppliers', 'Store Keeper')); // tick
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await screen.findByText('Permissions saved');
 
@@ -154,7 +155,8 @@ describe('Roles & permissions — the matrix', () => {
     );
     expect(bodyOf(calls('PUT', '/api/permissions/roles/STORE_KEEPER')[0]!).permissions).toEqual([
       'item.view',
-      'receipt.create',
+      'supplier.view',
+      'location.view',
       'stock.view',
     ]);
   });
@@ -186,6 +188,74 @@ describe('Roles & permissions — the matrix', () => {
     expect(box('Create items', 'Manager')).toBeChecked();
     expect(screen.getByText('No unsaved changes')).toBeInTheDocument();
     expect(puts()).toHaveLength(0);
+  });
+});
+
+describe('Roles & permissions — required permissions (ADR-0015)', () => {
+  it('explains the rule in a short note', async () => {
+    await renderPage();
+    expect(screen.getByTestId('requires-note')).toHaveTextContent(/ticking one also ticks what it needs/);
+    expect(screen.getByTestId('requires-note')).toHaveTextContent(/unticking one also unticks everything that needs it/);
+  });
+
+  it('ticking a code also ticks what it requires, transitively', async () => {
+    await renderPage();
+    expect(box('List suppliers', 'Store Keeper')).not.toBeChecked();
+    // receipt.create → receipt.view, po.view → supplier.view (+ item.view, location.view already ticked)
+    await userEvent.click(box('Receive goods', 'Store Keeper'));
+    for (const label of ['Receive goods', 'List and open goods receipts', 'List and open purchase orders', 'List suppliers']) {
+      expect(box(label, 'Store Keeper')).toBeChecked();
+    }
+    expect(box('Create, edit, cancel, close purchase orders', 'Store Keeper')).not.toBeChecked();
+    expect(screen.getByText('4 unsaved changes')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await screen.findByText('Permissions saved');
+    expect(bodyOf(calls('PUT', '/api/permissions/roles/STORE_KEEPER')[0]!).permissions).toEqual([
+      'item.view',
+      'supplier.view',
+      'po.view',
+      'receipt.view',
+      'receipt.create',
+      'location.view',
+      'stock.view',
+    ]);
+  });
+
+  it('unticking a code also unticks every code that requires it, transitively', async () => {
+    await renderPage();
+    await userEvent.click(box('List and open items', 'Manager'));
+    for (const label of [
+      'Create items',
+      'Edit items',
+      'List pack variants',
+      'Create, edit, activate, deactivate pack variants',
+      'List purchase records and rate comparison',
+      'Create a purchase record',
+      'Receive goods',
+      'Balances and movements',
+      'Stock adjustments',
+      'Send a transfer',
+    ]) {
+      expect(box(label, 'Manager')).not.toBeChecked();
+    }
+    // Codes that do not need item.view stay.
+    for (const label of ['List units', 'List brands', 'List suppliers', 'List stock locations', 'Create and edit locations']) {
+      expect(box(label, 'Manager')).toBeChecked();
+    }
+  });
+
+  it('maps 400 PERMISSION_REQUIRES to the codes and what they need, by label', async () => {
+    routes['PUT /api/permissions/roles/STORE_KEEPER'] = () =>
+      errorResponse(400, 'PERMISSION_REQUIRES', {
+        missing: [{ code: 'stock.adjust', requires: ['stock.view'] }, { code: 'item.create', requires: ['item.view'] }],
+      });
+    await renderPage();
+    await userEvent.click(box('Create items', 'Store Keeper'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Couldn't save the Store Keeper permissions: “Stock adjustments” needs “Balances and movements”; “Create items” needs “List and open items”. Tick what they need and try again.",
+    );
   });
 });
 

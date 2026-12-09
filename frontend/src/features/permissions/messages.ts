@@ -21,6 +21,12 @@ export function describePermissionError(error: unknown, catalog: readonly Permis
       return `The server does not know ${listOf(error.details?.codes, catalog)}. Reload the page and try again.`;
     case 'OWNER_ONLY_PERMISSION':
       return `${listOf(error.details?.codes, catalog)} can only belong to Owners and cannot be given or blocked here.`;
+    case 'PERMISSION_REQUIRES': {
+      const missing = Array.isArray(error.details?.missing) ? (error.details.missing as { code?: unknown; requires?: unknown }[]) : [];
+      if (missing.length === 0) return 'Some permissions need others that are not ticked. Tick what they need and try again.';
+      const parts = missing.map(entry => `${listOf([entry.code], catalog)} needs ${listOf(entry.requires, catalog)}`);
+      return `${parts.join('; ')}. Tick what they need and try again.`;
+    }
     case 'ROLE_NOT_EDITABLE':
       return 'The Owner role always has every permission and cannot be changed.';
     case 'OWNER_PERMISSIONS_FIXED':

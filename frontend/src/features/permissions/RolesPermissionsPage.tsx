@@ -23,6 +23,7 @@ import { useCan } from '../../lib/auth';
 import { ROLE_LABELS, type PermissionCode } from '../../lib/auth-types';
 import { getPermissionMatrix, putRolePermissions } from './api';
 import { describePermissionError } from './messages';
+import { withDependents, withRequirements } from './requires';
 import { EDITABLE_ROLES, groupCatalog, type EditableRole, type PermissionInfo, type PermissionMatrix } from './types';
 
 type Draft = Record<EditableRole, ReadonlySet<PermissionCode>>;
@@ -148,12 +149,19 @@ function MatrixContent() {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [dirty]);
 
+  /**
+   * ADR-0015 "Required permissions": ticking also ticks what the codes require;
+   * unticking also unticks every code that requires them (both transitively).
+   * Owner-only codes are never ticked for a role.
+   */
   function setCodes(role: EditableRole, codes: readonly PermissionCode[], checked: boolean) {
+    const ownerOnly = new Set(catalog.filter(item => item.owner_only).map(item => item.code));
     setDraft(current => {
       const next = new Set(current[role]);
-      for (const code of codes) {
-        if (checked) next.add(code);
-        else next.delete(code);
+      if (checked) {
+        for (const code of withRequirements(codes, catalog)) if (!ownerOnly.has(code)) next.add(code);
+      } else {
+        for (const code of withDependents(codes, catalog)) next.delete(code);
       }
       return { ...current, [role]: next };
     });
@@ -298,6 +306,10 @@ function MatrixContent() {
             ) : null
           }
         />
+        <p className="mx-4 mb-3 rounded-control bg-info-50 px-3.5 py-2 text-[12.5px] text-info-700" data-testid="requires-note">
+          Some permissions need others: ticking one also ticks what it needs (for example, stock adjustments also tick
+          balances, stock locations and items), and unticking one also unticks everything that needs it.
+        </p>
         {saveError ? (
           <p role="alert" className="mx-4 mb-3 rounded-control bg-danger-50 px-3.5 py-2.5 text-[13px] font-medium text-danger-700">
             {saveError}

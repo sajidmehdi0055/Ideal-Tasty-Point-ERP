@@ -137,21 +137,43 @@ describe('Users → Permissions', () => {
     await openFor('Asad Ali');
     expect(row('stock.view').getByTestId('role-default')).toHaveTextContent('Role default: not allowed');
     await userEvent.click(choice('Balances and movements', 'Allow'));
+    // stock.view also needs location.view, so it is not effective yet.
+    expect(row('stock.view').getByTestId('effective')).toHaveTextContent('Result: not allowed');
+    expect(row('stock.view').getByTestId('needs-hint')).toHaveTextContent('needs List stock locations');
+    await userEvent.click(choice('List stock locations', 'Allow'));
     await userEvent.click(choice('Create items', 'Allow'));
-    await userEvent.click(choice('List and open items', 'Block'));
     expect(row('stock.view').getByTestId('effective')).toHaveTextContent('Result: allowed');
-    expect(row('item.view').getByTestId('effective')).toHaveTextContent('Result: not allowed');
+    expect(row('stock.view').queryByTestId('needs-hint')).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Permissions saved');
     const [put] = calls('PUT', '/api/users/u-3/permissions');
     expect(JSON.parse(String((put![1] as RequestInit).body))).toEqual({
       overrides: [
-        { code: 'item.view', effect: 'DENY' },
         { code: 'item.create', effect: 'GRANT' },
+        { code: 'location.view', effect: 'GRANT' },
         { code: 'stock.view', effect: 'GRANT' },
       ],
     });
+  });
+
+  it('a Block of item.view also switches off what needs it, with a "needs" hint (ADR-0015 closure)', async () => {
+    await openFor('Bilal Khan');
+    await userEvent.click(choice('List and open items', 'Block'));
+
+    expect(row('item.view').getByTestId('effective')).toHaveTextContent('Result: not allowed');
+    expect(row('item.view').queryByTestId('needs-hint')).not.toBeInTheDocument(); // blocked itself, not by a requirement
+    for (const code of ['item.create', 'item.edit', 'stock.view', 'transfer.view']) {
+      expect(row(code).getByTestId('effective')).toHaveTextContent('Result: not allowed');
+      expect(row(code).getByTestId('role-default')).toHaveTextContent('Role default: allowed');
+    }
+    expect(row('item.create').getByTestId('needs-hint')).toHaveTextContent('needs List and open items');
+    // Transitively: stock.adjust needs stock.view, which is now off.
+    expect(row('stock.opening').getByTestId('effective')).toHaveTextContent('Result: not allowed');
+    expect(row('stock.opening').getByTestId('needs-hint')).toHaveTextContent('needs Balances and movements');
+    // Unrelated codes keep their value.
+    expect(row('location.view').getByTestId('effective')).toHaveTextContent('Result: allowed');
+    expect(row('uom.view').getByTestId('effective')).toHaveTextContent('Result: allowed');
   });
 
   it('closes without a request when nothing changed', async () => {

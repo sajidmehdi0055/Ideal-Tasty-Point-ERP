@@ -9,6 +9,8 @@ export interface PermissionInfo {
   group: string;
   label: string;
   owner_only: boolean;
+  /** ADR-0015 "Required permissions": codes this one only works with. */
+  requires: PermissionCode[];
 }
 
 export interface PermissionMatrix {

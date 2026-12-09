@@ -4,6 +4,7 @@ import { CheckIcon, CircleAlertIcon, MinusIcon } from '../../design-system/icons
 import { ROLE_LABELS, type PermissionCode } from '../../lib/auth-types';
 import { getPermissionMatrix, getUserPermissions, putUserPermissions } from '../permissions/api';
 import { describePermissionError } from '../permissions/messages';
+import { closeUnderRequirements, missingRequirements } from '../permissions/requires';
 import {
   groupCatalog,
   type OverrideEffect,
@@ -166,6 +167,15 @@ export function UserPermissionsDialog({
     }
   }
 
+  // Effective = (role ∪ Allow) − Block, then drop codes whose requirements are missing (ADR-0015 closure rule).
+  const beforeClosure = new Set(roleDefaults);
+  for (const override of nextOverrides) {
+    if (override.effect === 'GRANT') beforeClosure.add(override.code);
+    else beforeClosure.delete(override.code);
+  }
+  const effectiveSet = closeUnderRequirements(beforeClosure, catalog);
+  const labelOf = (code: PermissionCode) => catalog.find(item => item.code === code)?.label ?? code;
+
   const allowed = nextOverrides.filter(override => override.effect === 'GRANT').length;
   const blocked = nextOverrides.length - allowed;
   const roleLabel = ROLE_LABELS[user.role];
@@ -214,10 +224,19 @@ export function UserPermissionsDialog({
               {items.map(item => {
                 const choice: Choice = choices.get(item.code) ?? 'DEFAULT';
                 const byRole = roleDefaults.has(item.code);
-                const effective = choice === 'GRANT' ? true : choice === 'DENY' ? false : byRole;
+                const effective = effectiveSet.has(item.code);
+                // Allowed by role or choice, but switched off because something it needs is not allowed.
+                const missing = beforeClosure.has(item.code) && !effective ? missingRequirements(item.code, effectiveSet, catalog) : [];
                 return (
                   <tr key={item.code} className="border-b border-line last:border-b-0" data-testid={`user-permission-${item.code}`}>
-                    <td className="py-1.5 pr-2 text-ink">{item.label}</td>
+                    <td className="py-1.5 pr-2 text-ink">
+                      {item.label}
+                      {missing.length > 0 ? (
+                        <span className="block text-[11px] text-warning-700" data-testid="needs-hint">
+                          needs {missing.map(labelOf).join(', ')}
+                        </span>
+                      ) : null}
+                    </td>
                     <td className="px-1 py-1.5 text-center" data-testid="role-default">
                       <YesNo yes={byRole} yesText="Role default: allowed" noText="Role default: not allowed" />
                     </td>
