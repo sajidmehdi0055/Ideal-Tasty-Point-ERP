@@ -31,3 +31,8 @@ A store keeper may physically send or hand over goods before the matching goods 
 ## Not in this ADR
 
 Negative stock for sales, production or recipe consumption (later phases), automatic correction entries, valuation of negative stock.
+
+## Update 2026-12-09 (security design review, ADR-0019 S1)
+
+- Receiving more than was sent needs the permission `transfer.receive_excess` ("Receive more than was sent", requires `transfer.receive`); without it the receive answers `403 EXCESS_NOT_ALLOWED` and nothing is written. Defaults: Owner always; Manager yes; Store Keeper yes wherever it already holds `transfer.receive` (a code is never seeded without its requirement); Kitchen no. No upper limit on the excess (owner, Q-038).
+- `409 STOCK_WILL_GO_NEGATIVE` omits `current_balance` / `balance_after` for a caller without `stock.view` (keeps item, location and `will_go_negative: true`), so a blind counter (ADR-0019 OQ-6) never sees book balances.
