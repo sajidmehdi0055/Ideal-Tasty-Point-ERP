@@ -666,7 +666,7 @@ ADR-0020 D-03 proposed "demand approval, minus stock, excess receipt, new order,
 
 | Event type | Kind, buttons | Recipients: required permission and scope (2.4) | Facts (2.3; never balances) | Opens | Resolved by |
 |---|---|---|---|---|---|
-| `requisition.approval_needed` — demand line needs approval | ACTION, Approve / Reject | `requisition.approve`; location = the demand's kitchen (Kitchen users only if that kitchen is theirs) | requisition id and number, kitchen name, created by name, needed by, waiting lines `[{ line_id, item_code, item_name, requested_quantity, unit }]` (at most 10; more → no buttons, "Open" only), total waiting count | `/stock/demands/:id` | `requisition.approval_resolved`: no line WAITING any more (decided, closed, or demand cancelled) |
+| `requisition.approval_needed` — demand line needs approval | ACTION, Approve / Reject | `requisition.approve`; location = the demand's kitchen (Kitchen users only if that kitchen is theirs) | requisition id and number, kitchen name, created by name, needed by, waiting lines `[{ line_id, item_code, item_name, requested_quantity, unit }]` (at most 10; more → no buttons, "Open" only), total waiting count | `/stock/demands/:id` | `requisition.approval_resolved`: no line needs approval any more (decided, closed, item no longer needs approval, or demand cancelled); a later need (Q-047, OQ-2) is a new event with a higher `entity_seq` (2.6) |
 | `requisition.ready_to_send` — demand ready to send (Store Keeper) | ACTION, no buttons ("Open" → Send from demand) | `requisition.fulfil`; location = the demand's kitchen | requisition id and number, kitchen name, number of lines that can be sent, needed by | `/stock/demands/:id` | `requisition.ready_resolved`: nothing left that can be sent (all sent, closed or cancelled) |
 | `stock.went_negative` — stock went below zero | INFO | `stock.negative.view` (requires `stock.view`); location = where it went below zero | item code and name, location name, the document that did it (`TRF-…`) — **no balance**; the Minus stock screen shows it to people allowed to see it | `/stock/negative` | — (information) |
 | `transfer.excess_received` — more received than sent | INFO | `stock.negative.view` (the people who watch the minus list, ADR-0018 D-03); location = the sending location | transfer number, from / to names, received-by name, lines `[{ item_name, sent_quantity, received_quantity, unit }]` (transfer quantities, not balances) | `/transfers?open=:id` (new query parameter that opens the transfer detail) | — (information) |
@@ -772,7 +772,7 @@ JSON bodies; the usual error shape `{ "error": CODE, "message": "…", …detail
   "resolved_at": null, "resolution": null }
 ```
 
-`title` and `body` are short and safe for a lock screen (3.2, owner NQ-4); the in-app panel may also show `payload` details, which only the logged-in recipient sees. A resolved one carries `"resolution": { "outcome": "APPROVED", "by_name": "Ali", "at": "2026-12-10T03:14:40.000Z" }` and `"actions": []` in responses. Outcomes: `APPROVED`, `REJECTED`, `MIXED`, `SENT`, `CLOSED`, `CANCELLED`, `RECEIVED`, `SENT_BACK`, `FINALISED`, `SUPERSEDED`.
+`title` and `body` are short and safe for a lock screen (3.2, owner NQ-4); the in-app panel may also show `payload` details, which only the logged-in recipient sees. A resolved one carries `"resolution": { "outcome": "APPROVED", "by_name": "Ali", "at": "2026-12-10T03:14:40.000Z" }` and `"actions": []` in responses. Outcomes: `APPROVED`, `REJECTED`, `MIXED`, `NOT_NEEDED`, `SENT`, `CLOSED`, `CANCELLED`, `RECEIVED`, `SENT_BACK`, `FINALISED`, `SUPERSEDED`.
 
 ### 8.2 Endpoints (P1a)
 
@@ -793,11 +793,20 @@ Changed (S2 routes, P1a):
 | Method and path | Body | Success |
 |---|---|---|
 | `GET /api/notifications/push/config` | — | 200 `{ enabled: boolean, public_key: string \| null }` |
-| `POST /api/notifications/push/subscriptions` | `{ endpoint, keys: { p256dh, auth }, device_label?, lock_screen_ack?: boolean }` (the browser's `PushSubscription.toJSON()` plus a label such as "Ali's phone"; `lock_screen_ack` = the screen-lock tick of 4.4) | 201 `{ id, device_label, endpoint_host, lock_screen_approve: boolean, created_at }`; an endpoint already active for this user returns the same row (200) with `session_id` moved to the current session |
+| `POST /api/notifications/push/subscriptions` | `{ endpoint, keys: { p256dh, auth }, device_label?, lock_screen_ack?: boolean }` (the browser's `PushSubscription.toJSON()` plus a label such as "Ali's phone"; `lock_screen_ack` = the screen-lock tick of 4.4; the endpoint must pass the 3.2 allow-list) | 201 `{ id, device_label, endpoint_host, lock_screen_approve: boolean, approval_phone_eligible: boolean, created_at }`; an endpoint already active for this user returns the same row (200) with `session_id` moved to the current session (an approval-phone class on the old session ends, `DEVICE_MOVED`, 4.5). `approval_phone_eligible` tells the app to call `POST /api/auth/session/approval-phone` next |
+| `POST /api/notifications/push/subscriptions/:id/lock-screen-ack` | `{ ack: boolean }`, only for a subscription of mine bound to my current session | 200 the subscription; `ack: false` clears `lock_screen_ack_at` and ends the approval-phone class of its session in the same transaction (`ACK_REMOVED`, 4.5); `ack: true` sets it (then the app may call the approval-phone route) |
 | `GET /api/notifications/push/subscriptions` | — | 200 my active devices `[{ id, device_label, endpoint_host, created_at, last_success_at }]` (never the keys or the full endpoint) |
 | `POST /api/notifications/push/subscriptions/:id/disable` | — | 200 (`USER_TURNED_OFF`, or `LOGGED_OUT` when called by the logout flow with `{ reason: "LOGGED_OUT" }`) |
 | `POST /api/notifications/push/test` | — | 202; sends "Test notification" to my active devices; at most once a minute |
-| `POST /api/notifications/push-actions` | `{ token, endpoint }`; **no Authorization header**, authorised only by the action token (4.4) | 200 `{ outcome: "APPLIED" \| "ALREADY_DONE" \| "REFUSED", message, requisition_number, resolution? }` (a repeated token returns the first answer); errors below |
+| `POST /api/notifications/push-actions` | `{ token, endpoint }`; **no Authorization header**, authorised only by the action token (4.4); rate-limited per IP (4.4 step 0) | 200 `{ outcome: "APPLIED" \| "ALREADY_DONE", message, requisition_number, resolution?, still_waiting? }`; `REFUSED` answers the status of its error with the same body shape (a repeated token returns the first answer and status); errors below |
+
+### 8.3a Sessions (P1b, identity module; 4.5)
+
+| Method and path | Who | Body | Success |
+|---|---|---|---|
+| `POST /api/auth/session/approval-phone` | the session itself: Bearer access token **and** its refresh cookie | — | 200 the login answer `{ access_token, expires_in, user }` plus `session_class: "APPROVAL_PHONE"`, with a rotated refresh cookie whose `Max-Age` is the new remaining life (up to 7 days) |
+| `GET /api/users/:id/sessions` | `users.manage` (Owner) | — | 200 `[{ id, session_class, device_label, push_on, lock_screen_ack, user_agent, created_at, last_used_at, idle_expires_at, absolute_expires_at }]` (active sessions only; never a token or hash) |
+| `POST /api/users/:id/sessions/:sessionId/revoke` | `users.manage` (Owner) | — | 204; that session revoked (`REVOKED_BY_OWNER`), its push subscription disabled, audit `SESSION_REVOKED` |
 
 ### 8.4 Settings (P1c, `notification.settings`, Owner only)
 
@@ -820,6 +829,13 @@ Changed (S2 routes, P1a):
 | 403 `ACTION_TOKEN_DEVICE_MISMATCH` | the token is used from another device or subscription, or the subscription was disabled |
 | 401 `SESSION_ENDED` | the approver's session on that phone has ended or was revoked, or the user was deactivated ("Log in on this phone to approve") |
 | 409 `NOTIFICATION_CHANGED` | the notification was updated after this push (the person did not see the current lines) |
+| 409 `ACTION_TOKEN_REPLACED` | the push was re-sent with a new token after a lost lease; this one was revoked (4.4) |
+| 429 `PUSH_ACTION_RATE_LIMITED` | too many lock-screen actions, or too many unknown tokens, from one IP (4.4 step 0); `Retry-After` set |
+| 503 `PUSH_ACTION_RETRY` | a database serialization failure or deadlock twice in a row; the token was not used, retry |
+| 403 `APPROVAL_PHONE_NOT_ELIGIBLE` | approval-phone request without Owner / Manager role, `requisition.approve`, or an active subscription with the screen-lock tick on this session (4.5) |
+| 403 `SESSION_MISMATCH` | the refresh cookie and the access token belong to different sessions |
+| 404 `SESSION_NOT_FOUND` | Owner "end session" with an unknown session, or one that is not that user's, or already ended |
+| 409 `ITEM_BUSY` | the "Needs approval" setting could not be saved because demands of that item were being saved at the same moment, three times in a row (6.2); try again |
 | 404 `EVENT_TYPE_UNKNOWN` / 400 `EVENT_TYPE_NOT_ACTIONABLE` | settings for an unknown or an INFO event type |
 | 400 `ESCALATION_STEPS_INVALID` | step times not strictly increasing, a step without roles, more than 3 steps |
 | 403 `FORBIDDEN` | settings without `notification.settings` |
@@ -838,8 +854,9 @@ All from the existing design system; English labels on screen, as the rest of th
 | **Toast** (new) | Bottom right on desktop, top on a phone | A new ACTION notification appears with its buttons and stays until dismissed; INFO disappears after 10 seconds. Optional sound (per device, off by default, set on the phone-notifications page). |
 | **Notification centre** (new) | `/notifications` | Tabs **Needs action** (count), **Unread**, **All**. Rows: icon by type, title, body, time, status (open / outcome). Clicking a row opens its record and marks it read. "Load older" pages back beyond 30 days. |
 | **Notification page** (new) | `/notifications/:id` | Landing page for a tapped push: the current state of the notification, the outcome if resolved, the buttons if still open (with `?do=approve` it shows the fresh waiting lines and one **Approve** button, 4.2), and "Open demand / transfer / count". |
-| **Phone notifications** (new, P1b, every user) | User menu → "Phone notifications" (`/settings/notifications`) | State of this device: On / Off / Blocked in browser settings (with how to unblock) / Not supported / "iPhone: add to Home Screen first, then open it from there". **Turn on** (the browser permission prompt appears only after this tap), **Send test**, **Turn off**. "My devices" list with Turn off for each. Sound for live alerts on this device.<br>For users who can approve demands, there is an extra box under **Turn on** (4.4). Text: "**Approve from the lock screen.** The Approve button on a phone notification works only while you are logged in on this phone. **Your phone must have a screen lock (PIN, pattern or fingerprint). This is the Owner's rule; the ERP cannot check it.** Anyone who holds your unlocked phone, or on some Android phones even the locked phone, may be able to press Approve. Every approval made this way is recorded with this phone's name." Checkbox: "My phone has a screen lock." Without the tick the phone still gets notifications; Approve then opens the app. On an iPhone the box says lock-screen buttons are not available and approval takes one tap in the app. |
+| **Phone notifications** (new, P1b, every user) | User menu → "Phone notifications" (`/settings/notifications`) | State of this device: On / Off / Blocked in browser settings (with how to unblock) / Not supported / "iPhone: add to Home Screen first, then open it from there". **Turn on** (the browser permission prompt appears only after this tap), **Send test**, **Turn off**. "My devices" list with Turn off for each. Sound for live alerts on this device.<br>For users who can approve demands, there is an extra box under **Turn on** (4.4). Text: "**Approve from the lock screen.** The Approve button on a phone notification works only while you are logged in on this phone. **Your phone must have a screen lock (PIN, pattern or fingerprint). This is the Owner's rule; the ERP cannot check it.** Anyone who holds your unlocked phone, or on some Android phones even the locked phone, may be able to press Approve. Every approval made this way is recorded with this phone's name." Checkbox: "My phone has a screen lock." Without the tick the phone still gets notifications; Approve then opens the app. For an Owner or Manager the box adds: "**Approval phone:** with the tick, this phone stays logged in for up to 12 hours without use (at most 7 days). Untick it, or turn notifications off, and the normal 30-minute logout applies again. An Owner can end this phone's login from Users." Unticking asks for confirmation. On an iPhone the box says lock-screen buttons are not available and approval takes one tap in the app; the tick (and the approval-phone login) is still offered there, because the longer login is what the screen lock protects. |
 | **Notification settings** (new, P1c, Owner) | Administration → "Notifications" (`/admin/notifications`) | One card per event type: what it is, who receives it now (required permission, roles that hold it). For actionable types, the escalation rule (owner NQ-3: off until the Owner sets it): first recipients (role checkboxes, default "everyone authorised"), up to 3 steps "after [N] minutes also notify [roles]", "remind earlier recipients" switch; Save. A health panel: events waiting, stuck, failed pushes, devices with push on. |
+| **Users** (changed, P1b, Owner) | `/admin/users` → a user → "Devices and logins" | The user's active logins: device name (from the push subscription, else the browser), "Approval phone" badge, notifications on / off, screen-lock tick, last used, logged out at (idle and latest). **End session** on each row (confirmation: "Log this device out now? It also stops its phone notifications."), next to the existing "Revoke all sessions". |
 | **Roles & permissions** (changed) | `/admin/permissions` | Note under the matrix: "These permissions also decide who receives notifications: Approve demands → approval alerts; Send from demand → ready-to-send alerts; Minus stock → below-zero and excess alerts; Receive transfers (Kitchen) → arriving transfers; Finalise counts → counts to review." |
 
 ---
@@ -856,13 +873,14 @@ All from the existing design system; English labels on screen, as the rest of th
 
 ### 11.1 Migrations
 
-One migration per slice, timestamped after the current head (`202612090040_inventory_stock_count`; S2's `202612090030_inventory_kitchen_demand` merges before P1a). All additive: new tables, indexes, triggers and functions only; no existing table or row changes.
+One migration per slice (two in P1b), timestamped after the current head on main, `202612090050_inventory_kitchen_demand` (S2, merged after S3's `202612090040_inventory_stock_count`). All additive: new tables, columns, indexes, triggers and functions; no existing row changes. The one changed rule is the `user_session` guard of P1b (4.5), which is widened only for the approval-phone class and keeps every ADR-0014 property.
 
 | Migration | Up | Down |
 |---|---|---|
-| `202612100010_platform_notifications.sql` (P1a) | `outbox_event`, `notification_user_cursor`, `notification`, `notification_action`; `platform_reject_history_mutation()`; the update guards of 2.2 (fixed columns, set-once times, growing `change_seq` / `last_seq`); the no-update / no-delete triggers on `notification_action` | **Refuses** while any row exists in any of the four tables; otherwise drops them and the functions |
-| `202612100020_platform_push.sql` (P1b) | `push_subscription` (with `session_id` → `user_session`, `user_agent`, `lock_screen_ack_at`), `push_delivery`, `notification_action_token` (4.4) and their guards (no delete; fixed except status fields; token `used_at` / `outcome` set once); `notification_action` gains `subscription_id`, `session_id`, `device_label`, `user_agent` (nullable, additive) | **Refuses** while any row exists in the new tables or any `notification_action` row has a device; otherwise drops them and the added columns |
-| `202612100030_platform_notification_escalation.sql` (P1c) | `notification_rule`, `notification_escalation_step` (with the deferred "times increase" check), `notification_escalation_timer`, `notification_settings_audit` (append-only) | **Refuses** while any rule, timer or audit row exists; otherwise drops them |
+| `202612100010_platform_notifications.sql` (P1a) | sequence `outbox_entity_seq`; `outbox_event`, `notification_user_cursor`, `notification`, `notification_action`; `platform_reject_history_mutation()`; the update guards of 2.2 (fixed columns, set-once times, growing `change_seq` / `last_seq`); the no-update / no-delete triggers on `notification_action` | **Refuses** while any row exists in any of the four tables; otherwise drops them and the functions |
+| `202612100020_identity_approval_phone_session.sql` (P1b) | `user_session` gains `session_class text NOT NULL DEFAULT 'STANDARD'` and `class_changed_at`; `identity_guard_session()` replaced by the 4.5 version (absolute life only goes down except on entering the class, 7-day and 12-hour caps, Owner / Manager role on entry); `identity_audit_event_type_check` re-created with `APPROVAL_PHONE_STARTED`, `APPROVAL_PHONE_ENDED`, `SESSION_REVOKED` added (CHECK widened only) | **Refuses** while any session is `APPROVAL_PHONE` or has `class_changed_at`, or any audit row uses a new event type; otherwise restores the ADR-0014 guard and constraint and drops the columns |
+| `202612100030_platform_push.sql` (P1b) | `push_subscription` (with `session_id` → `user_session`, `user_agent`, `lock_screen_ack_at`, the endpoint `CHECK` of 3.2), `push_delivery`, `notification_action_token` (4.4, partial unique live token per delivery) and their guards (no delete; fixed except status fields; token `used_at` / `outcome` / `http_status` / `error_code` set once; `lock_screen_ack_at` may be set and cleared while the subscription is active); `notification_action` gains `subscription_id`, `session_id`, `device_label`, `user_agent` (nullable, additive) | **Refuses** while any row exists in the new tables or any `notification_action` row has a device; otherwise drops them and the added columns |
+| `202612100040_platform_notification_escalation.sql` (P1c) | `notification_rule`, `notification_escalation_step` (with the deferred "times increase" check), `notification_escalation_timer`, `notification_settings_audit` (append-only) | **Refuses** while any rule, timer or audit row exists; otherwise drops them |
 
 `notification.settings` is a catalog entry in code, not a seeded row (Owner-only codes are never stored, ADR-0015). Each migration is proved on a disposable PostgreSQL database: fresh run, re-run is a no-op, upgrade from the previous head with demo data, down refused when data exists, clean down when empty, runtime grants applied. **Never on `erp_local` without owner approval.** After upgrading, `runtime-grants.sql` must be re-run (as for S3).
 
@@ -873,13 +891,16 @@ One migration per slice, timestamped after the current head (`202612090040_inven
 GRANT SELECT, INSERT ON outbox_event, notification_user_cursor, notification, notification_action TO :"runtime_role";
 GRANT UPDATE (processed_at, resolved_at, attempts, next_attempt_at, lease_until, last_error) ON outbox_event TO :"runtime_role";
 GRANT UPDATE (last_seq) ON notification_user_cursor TO :"runtime_role";
-GRANT UPDATE (event_id, title, body, payload, occurrences, escalation_step, change_seq, updated_at,
+GRANT UPDATE (event_id, entity_seq, title, body, payload, occurrences, escalation_step, change_seq, updated_at,
               read_at, live_delivered_at, acted_at, resolved_at, resolution) ON notification TO :"runtime_role";
--- P1b
+GRANT USAGE ON SEQUENCE outbox_entity_seq TO :"runtime_role";
+-- P1b: identity (4.5); the guard trigger limits what these columns may become
+GRANT UPDATE (session_class, class_changed_at, absolute_expires_at) ON user_session TO :"runtime_role";
+-- P1b: push
 GRANT SELECT, INSERT ON push_subscription, push_delivery TO :"runtime_role";
 GRANT UPDATE (device_label, session_id, user_agent, lock_screen_ack_at, last_success_at, failure_count, disabled_at, disabled_reason) ON push_subscription TO :"runtime_role";
 GRANT SELECT, INSERT ON notification_action_token TO :"runtime_role";
-GRANT UPDATE (used_at, outcome, error_code) ON notification_action_token TO :"runtime_role";
+GRANT UPDATE (used_at, outcome, http_status, error_code) ON notification_action_token TO :"runtime_role";
 GRANT UPDATE (status, attempts, next_attempt_at, lease_until, http_status, sent_at) ON push_delivery TO :"runtime_role";
 -- P1c (settings rows are replaced like role_permission, every change audited)
 GRANT SELECT, INSERT, DELETE ON notification_rule, notification_escalation_step TO :"runtime_role";
@@ -902,8 +923,12 @@ No `DELETE` or `TRUNCATE` on any notification, outbox, push or timer table, and 
 | `PUSH_ENDPOINT_HOSTS` | the four push services of 3.2 | SSRF allow-list |
 | `PUSH_ACTION_TOKEN_MINUTES` | 15 | life of a lock-screen action token (4.4); a security setting the Master may show the owner, capped by the push TTL and the session |
 | `PUSH_DELAY_SECONDS` | 3 | wait for a live confirmation before pushing |
+| `PUSH_ACTION_RATE_PER_MINUTE` | 20 | lock-screen actions per IP per minute per process (4.4 step 0) |
+| `PUSH_ACTION_INVALID_PER_10_MIN` | 10 | unknown-token answers per IP in 10 minutes before that IP is refused for 10 minutes |
+| `AUTH_APPROVAL_PHONE_IDLE_HOURS` | 12 | approval-phone idle life (owner 15.1; the database refuses more than 12) |
+| `AUTH_APPROVAL_PHONE_MAX_DAYS` | 7 | approval-phone absolute life (owner 15.1; the database refuses more than 7) |
 
-The 3 seconds, the TTLs and the retry back-off are technical settings, not business rules; changing them needs no owner decision.
+The 3 seconds, the TTLs, the retry back-off and the rate limits are technical settings, not business rules; changing them needs no owner decision. The two approval-phone lifetimes are the owner's maximums (15.1): they may be lowered, not raised, without asking him.
 
 ---
 
@@ -916,12 +941,17 @@ The 3 seconds, the TTLs and the retry back-off are technical settings, not busin
 | No push during an internet outage (platform limit) | A closed app inside the restaurant misses alerts until the line is back | Live stream through the local server (P4); store / kitchen tablets keep the app open with sound, within the 30-minute logout (NQ-7) |
 | **Lock-screen approval on a phone held by someone else** (owner NQ-5) | Meat or ghee approved by whoever holds the phone; on some Android phones possibly without unlocking (4.4) | The owner accepted this with safeguards. The token is single-use, exact (the lines and quantities shown), 15 minutes, and bound to the user, session and device. It needs the approver's active session. It needs the screen-lock tick. The device is recorded in the business audit. Session revoke or logout disables it. The phone-lock rule is a policy the ERP cannot verify, and the screen says so. |
 | Action token in the push payload | A token copied from the phone could approve | It is encrypted end to end (RFC 8291), approves only the exact stored decision, works once, expires in 15 minutes, needs the device's own endpoint too, and stops working when the session ends |
-| Lock-screen approval rarely available because of the 30-minute logout (NQ-7) | The owner expects one-tap approval but often gets "log in on this phone" | Stated in 4.4. The button is not offered when the session is already over. A longer phone session is a Q-013 decision for the owner, flagged to the Master |
+| Lock-screen approval rarely available because of the 30-minute logout (NQ-7) | The owner expects one-tap approval but often gets "log in on this phone" | Solved by the owner's approval-phone decision (15.1, designed in 4.5); other devices keep the 30-minute rule and the tap-to-open path |
+| **Approval phone lost, stolen or handed over** (15.1) | A logged-in Owner / Manager phone stays usable for up to 12 hours without use (at most 7 days): the app is open to whoever holds it, and possibly the lock-screen Approve button | Only Owner / Manager, only with `requisition.approve`, only with an active subscription and the screen-lock tick on that same session (4.5). The class is re-checked at every use and falls back at once when any condition goes. The Owner ends that one device from Users (`REVOKED_BY_OWNER`, subscription disabled). Refresh rotation and reuse detection (ADR-0014) are unchanged, so a copied cookie used twice ends the session. Database caps of 12 h / 7 days. `APPROVAL_PHONE_STARTED` / `_ENDED` / `SESSION_REVOKED` are in the security log. Every lock-screen approval records the device |
 | Android lock-screen behaviour differs by phone | Inconsistent experience | Recorded per phone in P3 acceptance; the design is safe in the worst case |
 | Idle logout (Q-013 default 30 minutes, kept by NQ-7) pauses the live stream on untouched devices | Tablet left alone stops live alerts | Push keeps working; "paused" indicator |
 | Lock-screen and stored text leaking data | Balances or blind-count figures seen by the wrong person | 2.3 allow-list per event type with tests; balances never in any notification; short lock-screen text without item names (NQ-4) |
 | Too many alerts (three Owners receive everything at once) | Alert fatigue, ignored notifications | Collapse (2.5), crossing-only minus alerts (6.1), escalation tiers when the Owner switches them on (NQ-2, NQ-3) |
-| SSRF through a forged push endpoint | Server makes requests to internal addresses | Host allow-list, HTTPS only, no redirects (3.2) |
+| SSRF through a forged push endpoint | Server makes requests to internal addresses or ports | Host allow-list on the parsed URL with whole-label matching, HTTPS only, default port only, no user name, no IP literal, no redirects, checked again before every send; database `CHECK` as a backstop (3.2) |
+| A notification link leading off the ERP | A tap opens a phishing page that looks like the ERP login | `link` must match `^/(?!/)` with a fixed character class, in the database and in zod; links are built only by templates; the service worker checks the resolved origin before opening (2.2, 3.2) |
+| Flood of the unauthenticated push-actions route | Database load, token guessing | Per-IP limits before any database work, unknown-token budget, 256-bit tokens (4.4 step 0) |
+| Out-of-order processing closes a new need, or an escalation timer adds buttons after a resolve | An approver is not told, or sees an Approve button for something already handled | Per-record `entity_seq` drawn under the record lock; a resolve resolves only lower numbers (2.6); the timer locks the need event first, in resolve's order (5.3) |
+| Two approvers tap Approve at the same moment | One of them sees an error | The approval runs under a savepoint inside the token's transaction; the loser gets ALREADY_DONE (4.4 step 7) |
 | A producer path that forgets its hook | A person is not told | Integration test per hook (13); lists stay the source of truth (6.2) |
 | Lost `NOTIFY` or LISTEN connection | Delay | Polling every 5 s (worker) / 30 s (stream) and catch-up by `change_seq` |
 | HTTP/1.1 limit of 6 connections per origin | A seventh tab of the ERP stalls | One stream per tab; HTTP/2 at the P3 proxy; a "one stream shared by all tabs" (BroadcastChannel) improvement later if needed |
@@ -936,7 +966,7 @@ The 3 seconds, the TTLs and the retry back-off are technical settings, not busin
 
 ### P1a — Live notifications, bell and centre, first events, in-app Approve / Reject
 
-Scope: migration `202612100010`; `platform/outbox`; `notifications` module (worker, recipient resolution via a new identity method, templates, SSE, REST); producer hooks of 6.2; decisions route headers and `ALREADY_DECIDED` body; bell, toast, centre, notification page; matrix note.
+Scope: migration `202612100010`; `platform/outbox`; `notifications` module (worker, recipient resolution via a new identity method, templates, SSE, REST); producer hooks of 6.2, including the item-setting demand locks; decisions route headers and `ALREADY_DECIDED` body; bell, toast, centre, notification page; matrix note.
 
 Acceptance:
 1. Each of the six events (confirmed, NQ-1) is written in the **same transaction** as its business change: a forced rollback of the business call leaves no event (integration test per hook).
@@ -947,20 +977,23 @@ Acceptance:
 6. Two API processes running the worker process each event exactly once (`processed_at` set once, one notification per recipient); killing one mid-event leaves no partial notifications.
 7. Approve from the bell: one tap approves the waiting lines through the normal decisions API; a second tap or a second approver gets the outcome ("Already approved by …") instead of an error; a user whose permission was removed gets 403 and no change; each attempt writes one `notification_action` row with the right outcome; a foreign or wrong `X-Notification-Id` is ignored and does not affect the decision.
 8. When one approver acts, every other approver's notification shows the outcome within a second (resolve event), and a need event processed after its resolve event creates nothing.
+8a. **Ordering (2.6).** With the worker paused, write need → resolve → need (Q-047 transfer cancel, or the OQ-2 setting) on one demand, then process them in every order (including newest first, and with two processes): the newest need is always open at the end, the older one resolved. Each event's `entity_seq` is drawn under the demand lock (integration test with two concurrent writers on one demand). The `ALREADY_DONE` mapping covers `ALREADY_DECIDED`, `LINE_ALREADY_CLOSED`, `APPROVAL_NOT_NEEDED` and `REQUISITION_STATUS_CONFLICT` (one test each).
+8b. **Hooks of S2 as merged:** a Q-047 transfer cancel that reopens a closed waiting line raises `requisition.approval_needed`; switching "Needs approval" off resolves the demands left with no waiting line; a concurrent demand create during the switch makes the item update retry, and after three tries answer `ITEM_BUSY`, with no deadlock.
+8c. **Links:** `//evil.example`, `/\evil`, `https://…`, `/a b` and `javascript:…` are refused by the database `CHECK` and by zod; the service worker opens `/notifications` for a forged payload link (unit test of its URL check).
 9. Collapse: a second approval need on the same demand updates an unread notification in place, or supersedes a read one; at most one open actionable notification per person, type and record (database index).
 10. `notification_action` rejects UPDATE / DELETE / TRUNCATE even for the schema owner; `read_at`, `acted_at`, `resolved_at` cannot be changed once set.
 11. Migration proof (11.1); `docs/reference/` regenerated; all existing tests green.
 
 ### P1b — Phone push (Web Push, VAPID, no new dependency)
 
-Scope: migration `202612100020`; `notifications/push` (VAPID, RFC 8291 encryption, sender, delivery loop); subscription API; **lock-screen Approve** (action tokens, `POST /api/notifications/push-actions`, identity `resolveSessionById`, `origin` on `RequisitionService.decide()`, 4.4); service worker and manifest; phone-notifications page with the screen-lock acknowledgement; identity hooks that disable subscriptions (deactivate, revoke all, single session revoke, password reset, logout).
+Scope: migrations `202612100020` (identity, 4.5) and `202612100030` (push); `notifications/push` (VAPID, RFC 8291 encryption, sender, delivery loop); subscription API; **lock-screen Approve** (action tokens, `POST /api/notifications/push-actions`, identity `resolveSessionById`, `origin` on `RequisitionService.decide()`, 4.4); service worker and manifest; phone-notifications page with the screen-lock acknowledgement; identity hooks that disable subscriptions (deactivate, revoke all, single session revoke, password reset, logout); **approval-phone session class** (4.5: eligibility, `POST /api/auth/session/approval-phone`, fallbacks, Owner "Devices and logins" with End session, guard and audit events); per-IP rate limit on push-actions.
 
 Acceptance:
 1. The RFC 8291 Appendix A example is reproduced byte for byte; encrypt → decrypt round trip; the VAPID token verifies with the public key and has `aud`, `exp` ≤ 12 h, `sub`.
 2. `package.json` dependencies are unchanged.
-3. A subscription to a host outside `PUSH_ENDPOINT_HOSTS`, or not HTTPS, is refused; redirects are not followed (test with a local fake push service allowed only in test configuration).
+3. A subscription to a host outside `PUSH_ENDPOINT_HOSTS`, or not HTTPS, is refused, and so are an explicit non-default port (`:8443`), a user name or password (`https://fcm.googleapis.com@10.0.0.5/…`), an IP literal and a look-alike suffix (`evilpush.services.mozilla.com`); the database `CHECK` refuses `@` and `:` even if the API is bypassed; redirects are not followed (test with a local fake push service allowed only in test configuration).
 4. 201 → SENT; 410 → subscription disabled `GONE`; 429 / 500 → retried with back-off; the same endpoint subscribed by another user disables the first; logout, deactivation, revoke-all and password reset disable the user's subscriptions.
-5. A notification confirmed live by a visible app within `PUSH_DELAY_SECONDS` is not pushed; a resolved one is not pushed; a lease lost after sending re-sends with the same `Topic` and the service worker shows it once (`tag`).
+5. A notification confirmed live by a visible app within `PUSH_DELAY_SECONDS` is not pushed; a resolved one is not pushed; a lease lost after sending re-sends with the same `Topic`, the service worker shows it once (`tag`), the first token answers `ACTION_TOKEN_REPLACED` and the new one works; at no moment are two unused tokens live for one delivery; a re-send after an APPLIED token is skipped.
 6. On Chrome (localhost):
    - turning on;
    - receiving a push with the app closed;
@@ -977,19 +1010,27 @@ Acceptance:
    - another device's endpoint, or a disabled subscription (`ACTION_TOKEN_DEVICE_MISMATCH`);
    - a notification updated after the push (`NOTIFICATION_CHANGED`);
    - the lines already decided by someone else (`ALREADY_DONE`, with who decided).
-9. **Action token, idempotent and single-use.** Two concurrent redemptions of one token and a replay after success give one decision and the same answer (integration test with two connections). The token cannot be used on any other route. The database holds only its hash, and no API response or log contains it.
+9. **Action token, idempotent and single-use.** Two concurrent redemptions of one token and a replay after success give one decision and the same answer (integration test with two connections). **Two tokens of two approvers redeemed at the same moment** give one APPLIED and one 200 ALREADY_DONE, never a 5xx (integration test with two connections; also with a forced unique violation and a forced `40P01` inside the savepoint, which must leave the outer transaction usable, or roll back with the token unused and `PUSH_ACTION_RETRY`). The token cannot be used on any other route. The database holds only its hash, and no API response or log contains it.
+9a. **Rate limit.** Request 21 within a minute from one IP gets 429 `PUSH_ACTION_RATE_LIMITED` with `Retry-After` and does not touch the token; 11 unknown tokens in 10 minutes block that IP; another IP is unaffected.
 10. **Audit.** Every lock-screen attempt writes one `notification_action` row with channel `LOCK_SCREEN`, subscription, session, device label and user agent. An applied one also has `via` in `stock_requisition_audit.after_data`, written in the same transaction as the decision, and the demand detail shows "from phone notification (<device>)".
 11. **When the button is offered.** It is never offered on a device without the screen-lock acknowledgement, when the bound session is no longer active at send time, for more than 10 waiting lines, or on iOS. Those pushes open the app instead.
 12. The Phone notifications screen shows the 4.4 text, including that the screen-lock rule cannot be checked by the ERP.
+13. **Approval-phone session (4.5).**
+    - Granted only to an Owner or Manager holding `requisition.approve`, with an active subscription and the tick on that session; refused (`APPROVAL_PHONE_NOT_ELIGIBLE`) for a Store Keeper, a Kitchen user, a Manager with `requisition.approve` blocked, no subscription, no tick, or another session's subscription; `SESSION_MISMATCH` when cookie and token differ.
+    - After the grant: the refresh cookie's `Max-Age` covers the new life; the session survives 11 hours idle and ends after 12; it ends 7 days after login even if used; refresh rotation, the 30-second grace and reuse detection behave exactly as for a standard session (the ADR-0014 tests re-run on an approval-phone session).
+    - Fallback in the same transaction, with `APPROVAL_PHONE_ENDED` and the right reason, for: subscription turned off, logout, `GONE`, `REPLACED`, tick removed, subscription moved to a newer login, role changed, `requisition.approve` removed by the matrix and by a per-user Block; a phone idle for more than 30 minutes, or logged in more than 12 hours ago, then gets 401 on its next request; the per-use backstop catches an ineligible session whose eager fallback was skipped (test by changing the data directly).
+    - The guard refuses: raising `absolute_expires_at` without entering the class, entering it beyond `created_at + 7 days` or idle beyond `last_used_at + 12 hours`, entering it for a Store Keeper.
+    - Owner **End session** of one device: that device's next request gets 401, its stream closes within 60 seconds, its action tokens answer `SESSION_ENDED`, its subscription is disabled, other devices of the user are untouched; `SESSION_REVOKED` is audited; a non-Owner gets 403 and another user's session id 404.
 
 ### P1c — Escalation (owner NQ-3: build it, starting switched off)
 
-Scope: migration `202612100030`; `notification.settings`; settings API and screen; timers in the worker; health panel.
+Scope: migration `202612100040`; `notification.settings`; settings API and screen; timers in the worker; health panel.
 
 Acceptance:
 1. With no rule, behaviour is exactly P1a (everyone authorised at once).
 2. With "first: Managers; after N minutes: Owners", a demand not decided in N minutes reaches the Owners (and reminds Managers if set); deciding before N cancels the step; nobody without `requisition.approve` is ever notified.
 3. Timers fire once with two worker processes; due times use the database clock.
+3a. A resolve and a due timer of the same need event, started together in every order (two connections, pausing each after its first lock): no notification created by the timer is left open with buttons after the resolve commits; no deadlock.
 4. Only Owners can read or change the settings; every change writes a settings audit row with before and after; invalid steps are refused.
 5. Migration proof as in P1a.
 
