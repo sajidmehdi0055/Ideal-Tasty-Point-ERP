@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {
-  cursorParam, dateParam, enumListParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText,
+  bigintText, cursorParam, dateParam, enumListParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText,
 } from './paging.js';
 
 // Quantities are always in the item's Base UOM and travel as decimal strings
@@ -67,7 +67,7 @@ export const movementListQuerySchema = z.object({
   search: searchParam.optional(),
   limit: limitParam.default(PAGE_DEFAULT_LIMIT),
   cursor: cursorParam(z.union([
-    z.tuple([z.literal('s'), z.string().regex(/^[0-9]{1,19}$/)]),
+    z.tuple([z.literal('s'), bigintText]),
     z.tuple([z.literal('t'), timestampText, z.uuid()]),
   ])).optional(),
 }).strict().refine(

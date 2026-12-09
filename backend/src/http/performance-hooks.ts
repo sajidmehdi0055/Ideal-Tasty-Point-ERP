@@ -15,7 +15,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
  * 2. Compression: brotli or gzip by `Accept-Encoding`, only for JSON / text
  *    bodies of at least COMPRESS_MIN_BYTES that are already in memory. Never
  *    for streams (Server-Sent Events, files) or `text/event-stream`, never
- *    twice, never for 204 / 304 / HEAD.
+ *    twice, never for 204 / 304 / HEAD, never for `/api/auth/` answers.
  */
 
 /** Master-data list routes that answer with an ETag (slice D). */
@@ -102,6 +102,8 @@ async function conditionalGet(request: FastifyRequest, reply: FastifyReply, payl
 async function compress(request: FastifyRequest, reply: FastifyReply, payload: Payload): Promise<Payload> {
   const status = reply.statusCode;
   if (request.method === 'HEAD' || status === 204 || status === 304 || status < 200) return payload;
+  // Defence in depth: login, refresh and session answers (tokens) are never compressed.
+  if (request.url.startsWith('/api/auth/')) return payload;
   if (reply.getHeader('content-encoding')) return payload;
   const type = reply.getHeader('content-type');
   if (typeof type !== 'string' || !COMPRESSIBLE_TYPE.test(type)) return payload;

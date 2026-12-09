@@ -6,7 +6,7 @@ import { z } from 'zod';
 import {
   chooseEncoding, COMPRESS_MIN_BYTES, ETAG_ROUTES, ifNoneMatchHits, registerHttpPerformanceHooks, weakEtag,
 } from '../../src/http/performance-hooks.js';
-import { cursorParam, encodeCursor, likePattern, limitParam, toPage } from '../../src/inventory/domain/paging.js';
+import { bigintText, cursorParam, encodeCursor, likePattern, limitParam, timestampText, toPage } from '../../src/inventory/domain/paging.js';
 import { movementListQuerySchema } from '../../src/inventory/domain/stock.js';
 
 const apps: ReturnType<typeof Fastify>[] = [];
@@ -21,6 +21,7 @@ function app() {
   instance.get('/api/inventory/brands', async () => [{ id: 1 }]);
   instance.get('/api/other', async () => big);
   instance.get('/api/small', async () => ({ ok: true }));
+  instance.post('/api/auth/login', async () => big);
   instance.post('/api/inventory/uoms', async (_request, reply) => reply.code(201).send(big));
   instance.get('/api/stream', async (_request, reply) => {
     reply.header('content-type', 'text/event-stream');
@@ -119,6 +120,13 @@ describe('Compression with node:zlib (ADR-0021 D-01.3, slice G)', () => {
     expect(sse.body.startsWith('id: 1\nevent: data_change\n')).toBe(true);
   });
 
+  it('never compresses /api/auth/ answers (defence in depth)', async () => {
+    const server = app();
+    const login = await server.inject({ method: 'POST', url: '/api/auth/login', headers: { 'accept-encoding': 'gzip, br' } });
+    expect(login.headers['content-encoding']).toBeUndefined();
+    expect(login.json()).toEqual(big);
+  });
+
   it('leaves small bodies, HEAD, streams and text/event-stream alone', async () => {
     const server = app();
     const small = await server.inject({ method: 'GET', url: '/api/small', headers: { 'accept-encoding': 'br' } });
@@ -154,6 +162,21 @@ describe('Paging helpers', () => {
     expect(limitParam.parse('500')).toBe(500);
     for (const bad of ['0', '501', '1.5', '-1', 'ten']) expect(limitParam.safeParse(bad).success).toBe(false);
     expect(likePattern('50%_a\\b')).toBe('%50\\%\\_a\\\\b%');
+  });
+
+  it('a forged cursor with a bad timestamp or a ledger number beyond bigint is a validation error, never a database error', () => {
+    for (const good of ['2026-12-09 10:00:00.123456+00', '2026-12-09 15:00:00+05', '2026-02-28 23:59:59.5-03:30']) {
+      expect(timestampText.safeParse(good).success, good).toBe(true);
+    }
+    for (const bad of ['2026-13-40 99:99:99+00', '2026-02-30 10:00:00+00', '1-1-1', '2026-12-09T10:00:00Z', '2026-12-09 24:00:00+00', ':::', '']) {
+      expect(timestampText.safeParse(bad).success, bad).toBe(false);
+    }
+    expect(bigintText.safeParse('9223372036854775807').success).toBe(true);
+    expect(bigintText.safeParse('9223372036854775808').success).toBe(false);
+    expect(bigintText.safeParse('9999999999999999999').success).toBe(false);
+    for (const cursor of [encodeCursor(['s', '9999999999999999999']), encodeCursor(['t', '2026-13-40 99:99:99+00', '11111111-1111-4111-8111-111111111111'])]) {
+      expect(movementListQuerySchema.safeParse({ cursor }).success, cursor).toBe(false);
+    }
   });
 
   it('movement query: default limit 100, type list, date order', () => {

@@ -10,7 +10,7 @@ Every change is **additive** (new fields, new optional query parameters, new res
 - Query `limit` (integer 1–500) and `cursor` (opaque; copy it from the previous answer).
 - When more rows follow, the answer carries `X-Next-Cursor: <cursor>` and `X-Result-Truncated: true` (the header of INV-ITEM-LIST-001). On the last page both are absent.
 - Keyset paging, never OFFSET: a row added after page 1 was read appears on a reload at the top and never shifts or repeats rows inside the following pages.
-- A cursor this server did not write, or a cursor of another list, is `400 VALIDATION_ERROR`.
+- A cursor this server did not write, or a cursor of another list, is `400 VALIDATION_ERROR` (also a forged timestamp or ledger number out of range). A pack-variant cursor naming a row of another branch gives an empty page.
 - `search` is trimmed, at most 100 characters, case-insensitive substring, `%` `_` `\` matched literally; blank = no filter. Dates are plain `YYYY-MM-DD` business dates (Asia/Karachi); `date_from` after `date_to` is 400.
 
 ## A1 `GET /api/inventory/stock/movements` (stock.view)
@@ -48,7 +48,7 @@ Every change is **additive** (new fields, new optional query parameters, new res
 
 ## G Compression
 
-JSON and text bodies of at least 1 KB are sent with `Content-Encoding: br` (quality 5) or `gzip` (level 6) when the request's `Accept-Encoding` allows it (q-values honoured; brotli preferred), with `Vary: Accept-Encoding`. Never for 204 / 304 / HEAD, never twice, never for streams (Server-Sent Events, files) or `text/event-stream`. Node's own `zlib` in an `onSend` hook (`src/http/performance-hooks.ts`), asynchronous (thread pool). No dependency. A reverse proxy (P3) may take this over later.
+JSON and text bodies of at least 1 KB are sent with `Content-Encoding: br` (quality 5) or `gzip` (level 6) when the request's `Accept-Encoding` allows it (q-values honoured; brotli preferred), with `Vary: Accept-Encoding`. Never for 204 / 304 / HEAD or `/api/auth/` answers, never twice, never for streams (Server-Sent Events, files) or `text/event-stream`. Node's own `zlib` in an `onSend` hook (`src/http/performance-hooks.ts`), asynchronous (thread pool). No dependency. A reverse proxy (P3) may take this over later.
 
 ## Indexes (migration `202612090060_perf_list_indexes`)
 

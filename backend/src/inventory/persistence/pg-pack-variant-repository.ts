@@ -120,14 +120,17 @@ export class PgPackVariantRepository implements PackVariantRepository {
     // Pack Variant carries no branch_id of its own; scope the read the same
     // way create/update do, via the referenced item's branch, so no cross-
     // branch pack variant can be listed. Paging is keyset on (created_at, id)
-    // after the row `after_id` (an unknown id gives an empty page).
+    // after the row `after_id` of the caller's branch (an unknown id or one of
+    // another branch gives an empty page).
     const result = await readerFor(this.pool).query<PackVariantViewRow>(
       `${VIEW_SELECT}
        WHERE im.branch_id = $1
          AND ($2::uuid IS NULL OR pv.item_id = $2) AND ($3::uuid IS NULL OR pv.brand_id = $3)
          AND ($4::boolean IS NULL OR pv.active = $4)
          AND ($5::text IS NULL OR im.item_name ILIKE $5 OR im.item_code ILIKE $5 OR b.name ILIKE $5 OR pu.name ILIKE $5)
-         AND ($6::uuid IS NULL OR (pv.created_at, pv.id) > (SELECT a.created_at, a.id FROM pack_variant a WHERE a.id = $6))
+         AND ($6::uuid IS NULL OR (pv.created_at, pv.id) > (
+           SELECT a.created_at, a.id FROM pack_variant a JOIN item_master ai ON ai.id = a.item_id
+           WHERE a.id = $6 AND ai.branch_id = $1))
        ORDER BY pv.created_at, pv.id
        LIMIT $7`,
       [

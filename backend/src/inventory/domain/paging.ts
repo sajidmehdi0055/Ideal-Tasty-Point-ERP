@@ -70,7 +70,18 @@ export function cursorParam<T extends z.ZodType>(shape: T) {
 }
 
 /** A PostgreSQL timestamptz as text, as written into cursors (keeps microseconds). */
-export const timestampText = z.string().min(1).max(64).regex(/^[0-9 :.+\-T]+$/);
+const TIMESTAMP_TEXT = /^(\d{4}-\d{2}-\d{2}) (\d{2}):(\d{2}):(\d{2})(\.\d{1,6})?[+-](\d{2})(:\d{2})?$/;
+export const timestampText = z.string().max(64).refine(value => {
+  // Exactly PostgreSQL's timestamptz text ("2026-12-09 10:00:00.123456+00"), and a real
+  // date and time, so a forged cursor never reaches the database as an invalid cast (400, not 500).
+  const match = TIMESTAMP_TEXT.exec(value);
+  if (!match) return false;
+  return isValidCalendarDate(match[1]!) && Number(match[2]) < 24 && Number(match[3]) < 60 && Number(match[4]) < 60
+    && Number(match[6]) < 16;
+}, 'invalid timestamp');
+
+/** A PostgreSQL bigint as decimal text (0 … 9223372036854775807). */
+export const bigintText = z.string().refine(value => /^[0-9]{1,19}$/.test(value) && BigInt(value) <= 9223372036854775807n, 'must be a bigint (0 … 9223372036854775807)');
 
 /** ILIKE pattern for a literal substring match. */
 export function likePattern(search: string): string {
