@@ -17,6 +17,7 @@ import { allowedLocationIds } from './kitchen-scope.js';
 import { appendStockMovementAudit } from './stock-audit.js';
 import { appendStockCountAudit, type StockCountAuditAction } from './stock-count-audit.js';
 import { readerFor, withTransaction } from './transaction.js';
+import { emitCountReviewResolved, emitCountSubmitted } from './outbox-events.js';
 
 type Queryable = Pick<PoolClient, 'query'>;
 
@@ -392,6 +393,8 @@ export class PgStockCountRepository implements StockCountRepository {
       );
       const after = await refreshed(client, header.id, auth);
       await audit(client, auth, 'SUBMIT', header.id, before, await snapshot(client, after));
+      const lineCount = await client.query<{ n: number }>('SELECT count(*)::int AS n FROM stock_count_line WHERE stock_count_id = $1', [header.id]);
+      await emitCountSubmitted(client, auth, header, lineCount.rows[0]!.n);
       return record(client, after);
     });
   }
@@ -425,6 +428,7 @@ export class PgStockCountRepository implements StockCountRepository {
       const after = await refreshed(client, header.id, auth);
       await audit(client, auth, 'SEND_BACK', header.id, before,
         { ...(await snapshot(client, after)), recount_line_ids: input.line_ids, reason: input.reason });
+      await emitCountReviewResolved(client, auth, header, 'SENT_BACK');
       return record(client, after);
     });
   }
@@ -539,6 +543,7 @@ export class PgStockCountRepository implements StockCountRepository {
       );
       await audit(client, auth, 'FINALISE', header.id, before,
         { ...(await snapshot(client, after)), results: results.rows, note: input.note ?? null });
+      await emitCountReviewResolved(client, auth, header, 'FINALISED');
       return record(client, after);
     });
   }
@@ -553,6 +558,7 @@ export class PgStockCountRepository implements StockCountRepository {
       );
       const after = await refreshed(client, header.id, auth);
       await audit(client, auth, 'CANCEL', header.id, before, await snapshot(client, after));
+      await emitCountReviewResolved(client, auth, header, 'CANCELLED');
       return record(client, after);
     });
   }

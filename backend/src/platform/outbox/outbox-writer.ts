@@ -1,0 +1,46 @@
+import { randomUUID } from 'node:crypto';
+import type { PoolClient } from 'pg';
+import { nodeId } from '../node.js';
+
+/**
+ * Transactional outbox (P1 notifications design 2.1, 2.2, 6.2). Platform code,
+ * not Notifications code: P4 sync may read the same outbox later.
+ */
+export const ENTITY_TYPES = ['REQUISITION', 'TRANSFER', 'COUNT', 'STOCK_POSITION'] as const;
+export type OutboxEntityType = typeof ENTITY_TYPES[number];
+
+export interface OutboxEventInput {
+  eventType: string;
+  branchId: string;
+  entityType: OutboxEntityType;
+  /** STOCK_POSITION: the item id; the location is in locationId. */
+  entityId: string;
+  /** Used for Kitchen / location scoping of recipients (2.4); null = none. */
+  locationId: string | null;
+  /** Already validated by the producer's zod schema (2.3: never balances). */
+  facts: Record<string, unknown>;
+  /** UNIQUE: a repeated producer call (or a replayed sync batch) adds nothing (2.5). */
+  dedupeKey: string;
+  /** Who caused it; never notified of their own action (2.4). */
+  actorId: string | null;
+}
+
+/**
+ * Appends one event in the caller's business transaction, so the event exists
+ * if and only if the change commits. Must be called while the record's own row
+ * lock is held (2.6): `entity_seq` is drawn here, so two events of one record
+ * are numbered in commit order. `pg_notify` is delivered at COMMIT only.
+ * Returns false when an event with the same dedupe key already exists.
+ */
+export async function appendOutboxEvent(client: Pick<PoolClient, 'query'>, event: OutboxEventInput): Promise<boolean> {
+  const inserted = await client.query(
+    `INSERT INTO outbox_event (id, event_type, home_node, branch_id, entity_type, entity_id, location_id, facts, dedupe_key, actor_id, entity_seq)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, nextval('outbox_entity_seq'))
+     ON CONFLICT (dedupe_key) DO NOTHING`,
+    [randomUUID(), event.eventType, nodeId(), event.branchId, event.entityType, event.entityId, event.locationId,
+      JSON.stringify(event.facts), event.dedupeKey, event.actorId],
+  );
+  if ((inserted.rowCount ?? 0) === 0) return false;
+  await client.query("SELECT pg_notify('outbox', '')");
+  return true;
+}

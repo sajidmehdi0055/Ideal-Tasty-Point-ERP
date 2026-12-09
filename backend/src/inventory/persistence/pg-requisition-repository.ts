@@ -9,6 +9,7 @@ import type {
 } from '../domain/requisition.js';
 import type { StockTransfer } from '../domain/stock-transfer.js';
 import { allowedLocationIds } from './kitchen-scope.js';
+import { decisionOutcome, emitRequisitionEvents } from './outbox-events.js';
 import { sendTransfer } from './pg-stock-transfer-repository.js';
 import {
   appendRequisitionAudit, loadRequisitionLines, refreshRequisitionStatus, requisitionDetail, selectRequisitionHeader,
@@ -32,6 +33,17 @@ function linesOf(before: Requisition, lineIds: string[]): RequisitionLine[] {
     if (!line) throw new AppError(400, 'LINE_NOT_ON_REQUISITION', `lines[${i}]: line_id is not a line of demand ${before.requisition_number}`);
     return line;
   });
+}
+
+/** The decisions already taken on `lines` (409 ALREADY_DECIDED body, P1 notifications design 4.3). */
+function existingDecisions(lines: RequisitionLine[]) {
+  return lines.filter(l => l.approval_state === 'APPROVED' || l.approval_state === 'REJECTED').map(l => ({
+    line_id: l.id,
+    decision: l.approval_state === 'APPROVED' ? 'APPROVE' : 'REJECT',
+    approved_quantity: l.approved_quantity,
+    decided_by_name: l.decided_by_name,
+    decided_at: l.decided_at,
+  }));
 }
 
 /**
@@ -111,6 +123,7 @@ export class PgRequisitionRepository implements RequisitionRepository {
       const header = (await selectRequisitionHeader(client, id, auth.branchId, null, false))!;
       const requisition = await requisitionDetail(client, header);
       await appendRequisitionAudit(client, auth, 'CREATE', null, requisition);
+      await emitRequisitionEvents(client, auth, null, requisition, { key: 'create', approvalOutcome: 'CLOSED', readyOutcome: 'CLOSED' });
       return requisition;
     });
   }
@@ -165,7 +178,10 @@ export class PgRequisitionRepository implements RequisitionRepository {
         const ref = `line ${line.line_no} (${line.item_name})`;
         if (line.approval_state === 'NOT_NEEDED') throw new AppError(409, 'APPROVAL_NOT_NEEDED', `${ref} does not need approval`);
         if (line.approval_state !== 'WAITING') {
-          throw new AppError(409, 'ALREADY_DECIDED', `${ref} was already ${line.approval_state.toLowerCase()}; a decision is final`);
+          // P1 notifications design 4.3: the body lists the existing decisions of the
+          // requested lines, so a notification can say "Already approved by Ali at 10:42".
+          throw new AppError(409, 'ALREADY_DECIDED', `${ref} was already ${line.approval_state.toLowerCase()}; a decision is final`,
+            { lines: existingDecisions(lines) });
         }
         if (line.closed) throw new AppError(409, 'LINE_ALREADY_CLOSED', `${ref} was closed and cannot be decided`);
         if (entry.decision === 'REJECT' && entry.reason === undefined) {
@@ -186,14 +202,18 @@ export class PgRequisitionRepository implements RequisitionRepository {
             `line ${line.line_no} (${line.item_name}): approve more than 0, at least what was already sent (${line.sent_quantity}) and at most the requested ${line.requested_quantity}`);
         }
       });
+      const decisionIds = input.lines.map(() => randomUUID());
       for (const [i, entry] of input.lines.entries()) {
         await client.query(
           `INSERT INTO stock_requisition_decision (id, stock_requisition_line_id, decision, approved_quantity, reason, decided_by)
            VALUES ($1, $2, $3, $4::numeric, $5, $6)`,
-          [randomUUID(), entry.line_id, entry.decision, approvals[i], entry.reason ?? null, auth.userId],
+          [decisionIds[i], entry.line_id, entry.decision, approvals[i], entry.reason ?? null, auth.userId],
         );
       }
-      return finishChange(client, auth, header, 'DECIDE', before);
+      const after = await finishChange(client, auth, header, 'DECIDE', before);
+      await emitRequisitionEvents(client, auth, before, after,
+        { key: `decision:${decisionIds[0]}`, approvalOutcome: decisionOutcome(input.lines), readyOutcome: 'CLOSED' });
+      return after;
     });
   }
 
@@ -261,6 +281,8 @@ export class PgRequisitionRepository implements RequisitionRepository {
       if (!result) throw new AppError(404, 'NOT_FOUND', 'Referenced location or item not found');
       const requisition = await finishChange(client, auth, header, 'SEND', before,
         { sent_transfer: { id: result.id, transfer_number: result.transfer_number } });
+      await emitRequisitionEvents(client, auth, before, requisition,
+        { key: `send:${result.id}`, approvalOutcome: 'CLOSED', readyOutcome: 'SENT' });
       return { requisition, transfer: result };
     });
   }
@@ -281,13 +303,17 @@ export class PgRequisitionRepository implements RequisitionRepository {
         if (line.closed) throw new AppError(409, 'LINE_ALREADY_CLOSED', `${ref} is already closed`);
         if (!open.rows[i]!.open) throw new AppError(409, 'NOTHING_OPEN', `${ref} has nothing open to close`);
       });
-      for (const entry of input.lines) {
+      const closureIds = input.lines.map(() => randomUUID());
+      for (const [i, entry] of input.lines.entries()) {
         await client.query(
           'INSERT INTO stock_requisition_line_closure (id, stock_requisition_line_id, reason, closed_by) VALUES ($1, $2, $3, $4)',
-          [randomUUID(), entry.line_id, entry.reason, auth.userId],
+          [closureIds[i], entry.line_id, entry.reason, auth.userId],
         );
       }
-      return finishChange(client, auth, header, 'CLOSE_LINES', before);
+      const after = await finishChange(client, auth, header, 'CLOSE_LINES', before);
+      await emitRequisitionEvents(client, auth, before, after,
+        { key: `close:${closureIds[0]}`, approvalOutcome: 'CLOSED', readyOutcome: 'CLOSED' });
+      return after;
     });
   }
 
@@ -310,6 +336,7 @@ export class PgRequisitionRepository implements RequisitionRepository {
       const fresh = (await selectRequisitionHeader(client, header.id, auth.branchId, null, false))!;
       const after = await requisitionDetail(client, fresh);
       await appendRequisitionAudit(client, auth, 'CANCEL', before, after);
+      await emitRequisitionEvents(client, auth, before, after, { key: 'cancel', approvalOutcome: 'CANCELLED', readyOutcome: 'CANCELLED' });
       return after;
     });
   }

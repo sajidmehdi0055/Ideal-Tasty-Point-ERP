@@ -13,6 +13,9 @@ import { appendStockTransferAudit, type NegativeStockConfirmation } from './stoc
 import { withTransaction } from './transaction.js';
 import { allowedLocationIds } from './kitchen-scope.js';
 import { appendRequisitionAudit, loadRequisition, refreshRequisitionStatus } from './requisition-store.js';
+import {
+  emitArrivalResolved, emitExcessReceived, emitRequisitionEvents, emitTransferArrived, emitWentNegative,
+} from './outbox-events.js';
 
 type Queryable = Pool | PoolClient;
 type HeaderRow = Omit<StockTransfer, 'created_at' | 'updated_at' | 'lines'> & { created_at: Date; updated_at: Date };
@@ -313,8 +316,10 @@ export async function sendTransfer(
     [randomUUID(), input.from_location_id, input.to_location_id, demand?.requisitionId ?? null],
   );
   const transferId = inserted.rows[0]!.id;
+  const movementIds: string[] = [];
   for (const [i, line] of input.lines.entries()) {
     const movement = await insertMovement(client, auth, line.item_id, input.from_location_id, 'TRANSFER_OUT', `-${line.quantity}`);
+    movementIds.push(movement.id);
     await client.query(
       `INSERT INTO stock_transfer_line (id, stock_transfer_id, line_no, item_id, sent_quantity, out_movement_id, stock_requisition_line_id)
        VALUES ($1, $2, $3, $4, $5::numeric, $6, $7)`,
@@ -324,6 +329,9 @@ export async function sendTransfer(
   const header = await selectHeader(client, transferId, auth.branchId, false);
   const transfer = await detail(client, header!);
   await appendStockTransferAudit(client, auth, 'CREATE', null, transfer, confirmation);
+  // P1 notifications 6.2: the new transfer is invisible to others until commit (as good as its lock).
+  await emitTransferArrived(client, auth, transfer, transfer.lines.length);
+  await emitWentNegative(client, auth, checks.map((c, i) => ({ ...c, movementId: movementIds[i]! })), transfer.transfer_number);
   return transfer;
 }
 
@@ -409,9 +417,11 @@ export class PgStockTransferRepository implements StockTransferRepository {
         ...ordered.map(({ line }) => ({ itemId: line.item_id, locationId: header.to_location_id })),
         ...excessLines.map(l => ({ itemId: l.itemId, locationId: header.from_location_id })),
       ]);
+      const excessChecks = excessLines.length > 0 ? await outgoingBalances(client, header.from_location_id, excessLines) : [];
       const confirmation = excessLines.length > 0
-        ? await confirmNegative(client, await outgoingBalances(client, header.from_location_id, excessLines), input.confirmNegative, auth)
+        ? await confirmNegative(client, excessChecks, input.confirmNegative, auth)
         : null;
+      const excessMovementIds = new Map<number, string>();
       for (const [i, { line, entry }] of ordered.entries()) {
         const q = quantities.rows[i]!;
         const movement = q.positive
@@ -420,6 +430,7 @@ export class PgStockTransferRepository implements StockTransferRepository {
         const excessMovement = q.has_excess
           ? await insertMovement(client, auth, line.item_id, header.from_location_id, 'TRANSFER_EXCESS_OUT', `-${q.excess}`)
           : null;
+        if (excessMovement) excessMovementIds.set(line.line_no, excessMovement.id);
         await insertSettlement(client, line.id, 'RECEIVE', {
           received: entry.received_quantity, variance: q.variance, reason: q.differs ? entry.variance_reason! : null,
           movementId: movement?.id ?? null, excess: excessMovement ? q.excess : null, excessMovementId: excessMovement?.id ?? null,
@@ -428,6 +439,14 @@ export class PgStockTransferRepository implements StockTransferRepository {
       await finish(client, id, 'RECEIVED', null);
       const after = await detail(client, (await selectHeader(client, id, auth.branchId, false))!);
       await appendStockTransferAudit(client, auth, 'RECEIVE', before, after, confirmation);
+      // P1 notifications 6.2, under the transfer lock: arrival resolved, excess, crossing below zero at the source.
+      await emitArrivalResolved(client, auth, after, 'RECEIVED');
+      const excessByLine = new Map(excessChecks.map(c => [c.line_no, c]));
+      await emitExcessReceived(client, auth, after, ordered.flatMap(({ line, entry }) => {
+        const check = excessByLine.get(line.line_no);
+        return check ? [{ item_name: check.item_name, sent_quantity: line.sent_quantity, received_quantity: entry.received_quantity, unit: check.base_uom }] : [];
+      }));
+      await emitWentNegative(client, auth, excessChecks.map(c => ({ ...c, movementId: excessMovementIds.get(c.line_no)! })), after.transfer_number);
       return after;
     });
   }
@@ -456,12 +475,17 @@ export class PgStockTransferRepository implements StockTransferRepository {
       await finish(client, id, 'CANCELLED', reason);
       const after = await detail(client, (await selectHeader(client, id, auth.branchId, false))!);
       await appendStockTransferAudit(client, auth, 'CANCEL', before, after);
+      await emitArrivalResolved(client, auth, after, 'CANCELLED');
       if (demandBefore) {
         // OQ-3: the cancelled quantity is open again on the demand.
         await refreshRequisitionStatus(client, demandBefore.id);
         const demandAfter = (await loadRequisition(client, demandBefore.id, auth.branchId, null))!;
         await appendRequisitionAudit(client, auth, 'TRANSFER_CANCELLED', demandBefore, demandAfter,
           { cancelled_transfer: { id: after.id, transfer_number: after.transfer_number, reason } });
+        // P1 notifications 6.2 / Q-047: something to send again, or a closed waiting line
+        // open (and waiting) again. The demand lock is held (taken first).
+        await emitRequisitionEvents(client, auth, demandBefore, demandAfter,
+          { key: `transfer_cancel:${after.id}`, approvalOutcome: 'CLOSED', readyOutcome: 'CLOSED' });
       }
       return after;
     });
