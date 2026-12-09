@@ -1,4 +1,34 @@
-# Current Handoff — live data events design (ADR-0021 D-02) + ADR-0014 approval-phone session update — fast-forwarded to main 472a480, NOT pushed
+# Current Handoff — speed batch 2 + P1a notification deadlock fix — fast-forwarded to main b30f0a8, NOT pushed
+
+Date: 2026-12-10. Branch `perf/batch-2` (from main 145db6a, merged with main 3af96ca). Authority: owner instruction "speed first" (ADR-0021, Q-045). Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; additive migration `202612100020_perf_batch2_lists` — four indexes and a per-line rewrite of the demand progress view, verified row-for-row; not run on any real database).
+
+## What
+
+- Receipts, transfers, demands: server filters, search, paging, display fields, summary headers (`X-…-Summary`, all non-ASCII escaped so Urdu names work); backward compatible without the new parameters; `waiting_approval=true` / `can_send=true` return only open demands.
+- Route code splitting (first screen ≈ 133 KB gzip, was 242 KB), vendor chunk, hover preload; stale-chunk handling after a deploy (one reload, then "The app was updated — Reload").
+- Session master-data cache with ETag (cleared on logout / failed refresh; Item Master drops its copy on 401 / 403); row updates after transfer send / receive / cancel, receipts, Item Master; memoised balance table.
+- **P1a fix (MAJOR, was on main):** notification lock order cursor → notification → action insert everywhere (deadlock with the worker lost "from notification" audit rows); action recording retried on 40P01 / 40001; stress test 100 / 100 deadlocks before, 0 after.
+- P1b / P1c migration numbers moved to 202612100030 / 0040 / 0050 in the design and ADR-0014.
+- Measured (4× slowed CPU): Transfers open 6.3 s → 0.79 s, Receiving 1.75 s → 0.77 s, saves 154–243 ms, endpoints p95 ≤ 152 ms on a bulk DB. Known gap: click-to-screen 327–484 ms on the slowed CPU (audit §7).
+
+## Verification
+
+Backend unit 890, integration 358; frontend 834; backup tests 64 / 0; reference docs up to date; upgrade from main 3af96ca with 150 demands (Q-047 closures and reopens) — demand view identical before / after; Down / Up verified.
+
+## Independent review
+
+- Security PASS WITH NOTES on d11c40a (Urdu header 500, Item Master cache, migration number) → fixed, **PASS** on 21503b1 and b30f0a8.
+- QA PASS WITH NOTES on d11c40a (MAJOR deadlock in P1a on main, stale chunks, flaky test, double read, test gaps) → fixed, **PASS** on b30f0a8 (240 parallel approvals: 0 deadlocks, 0 lost rows; real redeploy; Urdu supplier).
+
+## Next recommended action
+
+1. Live data events slice L1 (transfers, demands, identity_changed closes streams within 1 s) per docs/engineering/live-data-events-design.md.
+2. P1b (phone push, lock-screen approve, approval-phone session migration 202612100030) — real phones need P3 HTTPS.
+3. Owner runs `Claude outputs/ITP-upgrade-erp_local.ps1` when ready.
+
+---
+
+## Previous handoff — live data events design (ADR-0021 D-02) + ADR-0014 approval-phone session update — fast-forwarded to main 472a480, NOT pushed
 
 Date: 2026-12-09. Branch `docs/live-data-events` (from main 145db6a). Docs only. Authority: owner instruction "speed first" (ADR-0021, Q-045) and owner answer Q-044 (approval-phone session). Merge under AGENTS.md "Standing merge authority" (no governance file; no code, no dependency, no migration).
 
@@ -15,36 +45,6 @@ Security design review PASS WITH NOTES on 009d330 (5 notes) → fixed in 472a480
 
 1. Speed batch 2 (`perf/batch-2`, in progress) → review → merge; then L1.
 2. P1b (phone push, lock-screen approve) per the notifications design and the ADR-0014 update; real phones need P3 HTTPS.
-
----
-
-## Previous handoff — Phase P1a live notifications (+ notifications design rev 3) — fast-forwarded to main 9bc25aa, NOT pushed
-
-Date: 2026-12-09. Branch `feat/notifications-p1a` (from `feat/notifications-design` 21f188d = main d61ad34 + design rev 3; merged with main f045661). Authority: owner decisions Q-042, Q-044 ([ADR-0020](../decisions/ADR-0020-plan-v2-platform-modules-purchaser-app.md), design docs/engineering/phase-p1-notifications-design.md §15 / §15.1); ADR-0021 latency target. Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; additive migration `202612100010_platform_notifications`, not run on any real database).
-
-## What
-
-- Transactional outbox for the six first events (demand line needs approval, demand ready to send, stock first below zero, excess receipt, transfer arriving at a kitchen, count submitted); worker in the API process (SKIP LOCKED, own node, partial index); recipients from permissions + Kitchen scope + branch at send time, actor excluded; no balances or count figures in any payload.
-- SSE stream over fetch with Bearer (no session touch on open, permission re-check every 60 s, catch-up from last id limited to the caller's rows, never compressed); bell with counts (also loaded by a normal request), notification centre, in-app Approve / Reject through the normal API; S2 `ALREADY_DECIDED` body lists who decided.
-- Hooks: Q-047 transfer cancel; the "needs approval" switch locks affected demands first (one query, 1 s lock waits, `ITEM_BUSY` after three tries).
-- Ordered shutdown on SIGTERM / SIGINT (streams, worker, listener, pool; 10 s hard exit).
-- Contract: docs/engineering/notifications-p1a-contract.md. **Upgrade:** re-run `runtime-grants.sql`; signal the server process itself, not an `npx` wrapper.
-- Measured: save → open stream 10–110 ms (target < 1 s); switch with 50 open demands 108–167 ms.
-
-## Verification
-
-Backend unit 883, integration 349 (incl. server shutdown); frontend 808; backup tests 64 / 0; reference docs up to date; upgrade from main f045661 with demo data, Down / Up verified.
-
-## Independent review
-
-- Security: design rev 3 **PASS**; P1a PASS WITH NOTES on 2ed51ab (stream open touched the session; double auth lookup) → fixed, **PASS** on 41f3253 and 9bc25aa (shutdown cannot half-commit).
-- QA: PASS WITH NOTES on 2ed51ab (switch slow with many demands, bell empty without stream, worker index) → fixed; FAIL on 41f3253 (API hung on SIGTERM) → fixed, **PASS** on 9bc25aa (16 live shutdown runs, no lost or duplicate notifications).
-
-## Next recommended action
-
-1. Record the ADR-0014 update (approval-phone session, design §16), then P1b (phone push, lock-screen approve) — real phones need P3 HTTPS.
-2. Speed batch 2 (transfers, receipts, demands, code splitting, live data-change events over this stream).
-3. Owner runs `Claude outputs/ITP-upgrade-erp_local.ps1` when ready.
 
 ---
 
