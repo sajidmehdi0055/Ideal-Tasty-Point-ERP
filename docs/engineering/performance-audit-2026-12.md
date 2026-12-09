@@ -506,7 +506,7 @@ From `backend/`:
    - `VACUUM ANALYZE` (as the migration owner)
    - `node scripts/perf/time-endpoints.mjs`
    - `node scripts/perf/time-saves.mjs` (this one writes data)
-7. Build the frontend, then run `npx vite preview --port <port>` and `python3 -I scripts/perf/screen-requests.py` with `UI_URL` set.
+7. Build the frontend, then run `npx vite preview --port <port>` and `python3 -I scripts/perf/screen-requests.py` with `UI_URL` set. It writes data in its last section (two saves, 5 runs each; `ONLY_SAVES=1` runs only that section).
 8. Stop the processes, drop the database and the roles, and delete `frontend/dist`.
 
 Never run these against `erp_local` or any database with real data.
@@ -575,3 +575,74 @@ First screen after login (T3, phone stand-in): WiFi 603 ms / warm reload 614 ms;
 - Transfers, Receiving, Users (E), A5–A7, C: after S2 merges, as planned in section 4.
 - The Pack variants tab keeps the whole (small, ETag-cached) catalogue and filters it in the browser, because its footer counts every variant; the server paging and search of A4 are there for larger catalogues and other callers.
 - Old frontends: the Movements tab of an older frontend would show only the newest 100 rows. Deploy backend and frontend together (the README upgrade rule).
+
+## 7. Batch 2 results (branch `perf/batch-2`, 2026-12-10)
+
+Built: **A5** receipts, **A6** transfers, **A7** demands (display fields, server filters and search, paging, tile headers; backward compatible), the S2 demand progress view, **C** route code splitting + vendor chunk, the frontend half of **D** (session master-data store with `If-None-Match`), **E** on Transfers (send / receive / cancel), Receiving and Item Master (session list store), and the Stock Ledger adjustment save. Not built: **F** (live data-change events; needs a design addendum). Contract: [perf-batch-2-contract.md](perf-batch-2-contract.md). Migration `202612100020_perf_batch2_indexes_demand_progress` (four list indexes, the view rewrite).
+
+**Method.** A fresh `erp_perf2_bulk_test` (own roles, demo data, `seed-bulk.mjs` with `--demands 300`: 50 000 ledger rows, 2 450 transfers of which 1 350 demand-linked lines, 600 receipts, 300 demands; `VACUUM ANALYZE`). **Before** = main `145db6a` (backend; and its frontend build served beside the new one) on that database. **After** = this branch on the same database after `npm run migrate`. API: 30–40 calls per endpoint, localhost, 2 vCPU VM. Screens: `screen-requests.py`, production builds of both frontends against the same (new, backward-compatible) API, CPU 4× slower, WiFi profile.
+
+### 7.1 API (p50 / p95 ms; T1 target p95 < 200 ms)
+
+| Endpoint | Before | After |
+|---|---|---|
+| Transfers screen list | all 2 450 rows: 44.2 / 68.9 ms, 972 KB (84.6 KB on the wire) | page + counts: **8.0 / 9.4 ms**, 39.8 KB (3.5 KB) for 100 rows; next page 6.1 / 7.5; search 11.5 / 13.8 |
+| Stock Ledger "in transit" tile | every SENT transfer, 250 rows: 9.4 / 17.2 ms, 98.6 KB | one row + count header: **5.2 / 6.5 ms**, 0.4 KB |
+| Receiving screen list | all 600: 12.6 / 28.6 ms, 218 KB | page + counts: **5.9 / 7.4 ms**, 36 KB (100 rows) |
+| Demands screen list | all 300: 12.1 / 19.1 ms, 126 KB (tabs filtered in the browser) | page of 50 + tab counts: **11.8 / 15.5 ms** (second run 15.0 / 23.3), 21 KB |
+| Demand detail | 10.1 / 11.8 ms | **6.9 / 8.3 ms** |
+| Progress view, one demand (SQL only) | 1.44 ms (groups all 1 350 demand-linked transfer lines on every read) | **0.148 ms** (only that demand's lines); identical rows (test) |
+
+The unpaged lists still answer as before for older callers: transfers 48.8 / 79.3 ms, receipts 13.1 / 22.8 ms; the unpaged demand list got slower (12.1 → 20.2 / 32.2 ms p50 / p95: the per-line view does one index lookup per line instead of one hash aggregate) — no screen uses it any more, and it stays far inside T1. Every endpoint a screen calls: p95 ≤ 28 ms.
+
+### 7.2 Screens (CPU 4× slower, WiFi; same API and data)
+
+| Screen | Before (main build) | After |
+|---|---|---|
+| Stock Transfers, open → rows | 6 336 ms, 2 450 rows, 974 KB of API data | **768–793 ms**, 50 rows ("Load more"), 21 KB |
+| Goods Receiving, open → rows | 1 752 ms, 600 rows, 6 requests (pack variants, brands, units read on open), 248 KB | **767–769 ms**, 50 rows, 3 requests, 20 KB (pack lookups only when the form opens) |
+| Kitchen demands → All | 620 ms, 300 rows | **474–479 ms**, 50 rows |
+| Stock Ledger, API bytes on open | 161 KB | 64 KB (the tile reads one row) |
+
+**First screen (T3 < 2 s warm, phone stand-in):** asset bytes received on a cold load up to the Item Master rows (the script's count): 552 KB → **336 KB**. WiFi: login form 756 → 609–618 ms, sign in → Item Master rows 912 → 874–956 ms, warm reload 886 → 564–674 ms. 4G: 1 351 → 914–945 / 806 → 932–1 223 / 1 142 → 1 158–1 246 ms. **Met** (worst 1.25 s). On 4G the warm reload does not improve: the split build revalidates more files at 80 ms latency; the bytes are smaller.
+
+**Bundle per chunk (C)** — raw / gzip KB; before: one `index` file of 867 / 242 KB.
+
+| Chunk | Raw | gzip | Loaded |
+|---|---:|---:|---|
+| vendor (React, React DOM, React Router) | 306.9 | 95.7 | first screen |
+| index (shell, auth, routes) | 57.3 | 17.6 | first screen |
+| components (design system) | 37.1 | 11.1 | first screen |
+| CSS | 42.5 | 9.0 | first screen |
+| data-table | 13.9 | 5.1 | first list screen |
+| ItemListPage / ItemFormPage | 6.7 / 6.0 | 2.8 / 2.7 | Item Master |
+| schemas (zod) | 76.3 | 21.6 | forms that validate |
+| purchasing | 56.1 | 15.6 | Purchases, POs |
+| GoodsReceivingPage | 37.8 | 11.7 | Receiving |
+| StockTransfersPage | 36.2 | 11.1 | Transfers |
+| StockLedgerPage | 33.7 | 10.4 | Stock Ledger |
+| CatalogSettingsPage | 29.3 | 8.7 | Catalog settings |
+| DemandDetailPage / DemandsPage | 25.7 / 14.9 | 7.5 / 5.7 | Demands |
+| StockCountPage / StockCountsPage | 24.7 / 12.9 | 7.4 / 4.8 | Stock counts |
+| UsersPage / RolesPermissionsPage | 23.1 / 8.6 | 7.5 / 3.5 | Administration |
+| DataImportPage | 20.9 | 7.2 | Import |
+| StockLocationsPage | 18.2 | 6.2 | Locations |
+| SuppliersPage, MinusStockPage, notifications, small shared chunks | < 10 each | < 4.1 each | on use |
+
+First screen JS: about **133 KB gzip** (runtime + vendor + index + components + data-table + Item Master list), was 242 KB.
+
+**Saves (T2 < 300 ms on screen).** New method (section 5): timed inside the page from the click on Save until the toast is shown, the dialog is closed and the next frame is painted; Playwright waits with a 250 ms poll so its own locator polling does not load the throttled main thread (the batch-1 figure of 448–816 ms used Playwright locators and included that load). 5 runs each, same API and data.
+
+| Save | Before (main build, new method) | After |
+|---|---|---|
+| Stock adjustment → toast, patched balance | 223–337 ms, 0 GETs | **154–243 ms**, 0 GETs. **Met** |
+| Receive transfer → toast, row "Received", tiles | 227–432 ms and 8 GETs with the list filtered to "In transit" (250 rows); 1.1–2.2 s with the whole 2 450-row list | **174–240 ms**, 0 GETs; the first save after opening 318 ms |
+
+What the adjustment cost was: React re-rendered all ~280 balance rows (fixed: memoised rows, stable callbacks, a memoised DataTable context), and closing the modal makes the browser recompute the style of the whole page (5 600 elements: ~100 ms of style recalculation at 4× slowdown). Fixed by rendering the first 100 balances and 100 more as the table is scrolled (all rows stay loaded; 2 200 elements).
+
+### 7.3 Open after batch 2
+
+- **F** live data-change events: needs a design addendum (owner / Master), as instructed.
+- The first transfer receive after opening the screen is ~320 ms (cold code paths); later ones 174–240 ms.
+- The unpaged demand list is slower than before (12 → 20 ms p50); only older callers use it.
+- Users screen row-level update (E) was not in this batch.
