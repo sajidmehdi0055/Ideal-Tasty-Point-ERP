@@ -1,4 +1,4 @@
-import { requireItemEditor } from '../../auth/context.js';
+import { requirePermission } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { uomIdSchema, uomInputSchema, uomPatchSchema } from '../domain/uom.js';
 import type { UomRepository } from './uom-repository.js';
@@ -7,7 +7,7 @@ export class UomService {
   constructor(private readonly repository: UomRepository) {}
 
   async create(body: unknown, context: unknown) {
-    const auth = requireItemEditor(context);
+    const auth = requirePermission(context, 'uom.manage');
     const input = uomInputSchema.parse(body);
     const existing = await this.repository.findActiveByName(input.name);
     if (existing) throw new AppError(409, 'DUPLICATE_UOM_NAME', 'A UOM with this name already exists');
@@ -15,7 +15,7 @@ export class UomService {
   }
 
   async update(id: unknown, body: unknown, context: unknown) {
-    const auth = requireItemEditor(context);
+    const auth = requirePermission(context, 'uom.manage');
     const patch = uomPatchSchema.parse(body);
     if (patch.name !== undefined) {
       const existing = await this.repository.findActiveByName(patch.name);
@@ -29,7 +29,7 @@ export class UomService {
   }
 
   async list(context: unknown) {
-    requireItemEditor(context);
+    requirePermission(context, 'uom.view');
     return this.repository.list();
   }
 }

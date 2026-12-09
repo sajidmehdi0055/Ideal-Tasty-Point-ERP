@@ -2,14 +2,25 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { AppError } from '../../errors.js';
 import type {
-  AuditEvent, IdentityRepository, IdentityTransaction, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionRecord, UserChanges,
+  PermissionGrants, AuditEvent, IdentityRepository, IdentityTransaction, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionRecord, UserChanges,
 } from '../application/identity-repository.js';
-import type { UserRecord } from '../domain/user.js';
+import type { EditableRole, PermissionOverride } from '../domain/permissions.js';
+import type { Role, UserRecord } from '../domain/user.js';
 
 const USER_COLUMNS = `id, username, display_name, role, branch_id, password_hash, must_change_password, active,
   failed_login_count, locked_until, last_login_at, password_changed_at, created_at, updated_at`;
 const SESSION_COLUMNS = 'id, user_id, created_at, last_used_at, idle_expires_at, absolute_expires_at, revoked_at, revoked_reason';
 const UNIQUE_VIOLATION = '23505';
+
+/** Role codes and per-user overrides of user `u` (used in the session query and on their own). */
+const GRANTS_SELECT = `
+  (SELECT coalesce(array_agg(rp.permission_code ORDER BY rp.permission_code), '{}') FROM role_permission rp WHERE rp.role = u.role) AS role_permissions,
+  (SELECT coalesce(json_agg(json_build_object('code', o.permission_code, 'effect', o.effect) ORDER BY o.permission_code), '[]')
+     FROM user_permission_override o WHERE o.user_id = u.id) AS overrides`;
+
+function toGrants(row: { role_permissions: string[]; overrides: PermissionOverride[] }, role: string): PermissionGrants {
+  return { rolePermissions: role === 'OWNER' ? [] : row.role_permissions, overrides: row.overrides };
+}
 
 const USER_UPDATABLE = new Set<keyof UserChanges>([
   'display_name', 'role', 'active', 'password_hash', 'must_change_password', 'failed_login_count',
@@ -170,6 +181,48 @@ class PgIdentityTransaction implements IdentityTransaction {
   async appendAudit(event: AuditEvent): Promise<void> {
     await appendAudit(this.client, event);
   }
+
+  async lockRolePermissions(role: EditableRole): Promise<string[]> {
+    // Transaction-scoped advisory lock: concurrent edits of one role run one after the other.
+    await this.client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`identity.role_permission.${role}`]);
+    const result = await this.client.query<{ permission_code: string }>(
+      'SELECT permission_code FROM role_permission WHERE role = $1 ORDER BY permission_code', [role],
+    );
+    return result.rows.map(row => row.permission_code);
+  }
+
+  async setRolePermissions(role: EditableRole, added: string[], removed: string[], actorUserId: string, now: Date): Promise<void> {
+    if (removed.length > 0) {
+      await this.client.query('DELETE FROM role_permission WHERE role = $1 AND permission_code = ANY($2::text[])', [role, removed]);
+    }
+    if (added.length > 0) {
+      await this.client.query(
+        `INSERT INTO role_permission (role, permission_code, granted_at, granted_by)
+         SELECT $1, code, $3, $4 FROM unnest($2::text[]) AS code`,
+        [role, added, now, actorUserId],
+      );
+    }
+  }
+
+  async findOverrides(userId: string): Promise<PermissionOverride[]> {
+    const result = await this.client.query<PermissionOverride>(
+      'SELECT permission_code AS code, effect FROM user_permission_override WHERE user_id = $1 ORDER BY permission_code', [userId],
+    );
+    return result.rows;
+  }
+
+  async setOverrides(userId: string, removedCodes: string[], added: PermissionOverride[], actorUserId: string, now: Date): Promise<void> {
+    if (removedCodes.length > 0) {
+      await this.client.query('DELETE FROM user_permission_override WHERE user_id = $1 AND permission_code = ANY($2::text[])', [userId, removedCodes]);
+    }
+    if (added.length > 0) {
+      await this.client.query(
+        `INSERT INTO user_permission_override (user_id, permission_code, effect, set_at, set_by)
+         SELECT $1, code, effect, $4, $5 FROM unnest($2::text[], $3::text[]) AS t(code, effect)`,
+        [userId, added.map(o => o.code), added.map(o => o.effect), now, actorUserId],
+      );
+    }
+  }
 }
 
 export class PgIdentityRepository implements IdentityRepository {
@@ -211,16 +264,37 @@ export class PgIdentityRepository implements IdentityRepository {
     return result.rows;
   }
 
-  async findSessionWithUser(sessionId: string): Promise<{ session: SessionRecord; user: UserRecord } | null> {
-    const result = await this.pool.query<{ session: Record<string, unknown>; account: Record<string, unknown> }>(
-      `SELECT row_to_json(s) AS session, row_to_json(u) AS account
+  async findSessionWithUser(sessionId: string): Promise<{ session: SessionRecord; user: UserRecord; grants: PermissionGrants } | null> {
+    const result = await this.pool.query<{
+      session: Record<string, unknown>; account: Record<string, unknown>; role_permissions: string[]; overrides: PermissionOverride[];
+    }>(
+      `SELECT row_to_json(s) AS session, row_to_json(u) AS account, ${GRANTS_SELECT}
        FROM (SELECT ${SESSION_COLUMNS} FROM user_session WHERE id = $1) s
        JOIN (SELECT ${USER_COLUMNS} FROM app_user) u ON u.id = s.user_id`,
       [sessionId],
     );
     const row = result.rows[0];
     if (!row) return null;
-    return { session: reviveSession(row.session), user: reviveUser(row.account) };
+    const user = reviveUser(row.account);
+    return { session: reviveSession(row.session), user, grants: toGrants(row, user.role) };
+  }
+
+  async findPermissionGrants(userId: string, role: Role): Promise<PermissionGrants> {
+    const result = await this.pool.query<{ role_permissions: string[]; overrides: PermissionOverride[] }>(
+      `SELECT ${GRANTS_SELECT} FROM (SELECT $1::uuid AS id, $2::text AS role) u`, [userId, role],
+    );
+    const row = result.rows[0];
+    if (!row) throw new Error('Permission query returned no row');
+    return toGrants(row, role);
+  }
+
+  async listRolePermissions(): Promise<Record<EditableRole, string[]>> {
+    const result = await this.pool.query<{ role: EditableRole; permission_code: string }>(
+      'SELECT role, permission_code FROM role_permission ORDER BY role, permission_code',
+    );
+    const roles: Record<EditableRole, string[]> = { MANAGER: [], STORE_KEEPER: [] };
+    for (const row of result.rows) roles[row.role].push(row.permission_code);
+    return roles;
   }
 
   async touchSession(sessionId: string, now: Date, idleExpiresAt: Date): Promise<void> {

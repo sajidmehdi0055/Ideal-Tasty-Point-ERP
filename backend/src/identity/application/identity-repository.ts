@@ -1,8 +1,10 @@
+import type { EditableRole, PermissionOverride } from '../domain/permissions.js';
 import type { Role, UserRecord } from '../domain/user.js';
 
 export const AUDIT_EVENTS = [
   'LOGIN_SUCCEEDED', 'LOGIN_FAILED', 'ACCOUNT_LOCKED', 'LOGOUT', 'REFRESH_REUSE_DETECTED',
   'PASSWORD_CHANGED', 'PASSWORD_RESET', 'USER_CREATED', 'USER_UPDATED', 'SESSIONS_REVOKED', 'REFRESH_GRACE_USED',
+  'PERMISSIONS_CHANGED',
 ] as const;
 export type AuditEventType = typeof AUDIT_EVENTS[number];
 
@@ -67,6 +69,13 @@ export type RefreshTokenMatch =
   /** An earlier token of the session; `rotatedAt` is when it was replaced; no grace when `graceAllowed` is false. */
   | { session: SessionRecord; matched: 'HISTORY'; rotatedAt: Date; graceAllowed: boolean };
 
+/** What a user's effective permissions are computed from (ADR-0015). */
+export interface PermissionGrants {
+  /** Stored codes of the user's role (empty for OWNER, who always has everything). */
+  rolePermissions: string[];
+  overrides: PermissionOverride[];
+}
+
 /** Work inside one database transaction; row locks are held until it ends. */
 export interface IdentityTransaction {
   /** SELECT ... FOR UPDATE. */
@@ -94,6 +103,12 @@ export interface IdentityTransaction {
   /** Revokes every unrevoked session of the user (except one, if given); returns the count. */
   revokeUserSessions(userId: string, reason: RevokeReason, now: Date, exceptSessionId?: string): Promise<number>;
   appendAudit(event: AuditEvent): Promise<void>;
+  /** Serialises changes to one role's permissions and returns its current codes. */
+  lockRolePermissions(role: EditableRole): Promise<string[]>;
+  setRolePermissions(role: EditableRole, added: string[], removed: string[], actorUserId: string, now: Date): Promise<void>;
+  /** Current overrides of a user (call after lockUser, which serialises changes). */
+  findOverrides(userId: string): Promise<PermissionOverride[]>;
+  setOverrides(userId: string, removedCodes: string[], added: PermissionOverride[], actorUserId: string, now: Date): Promise<void>;
 }
 
 export interface IdentityRepository {
@@ -101,8 +116,11 @@ export interface IdentityRepository {
   findUserByUsername(username: string): Promise<UserRecord | null>;
   findUserById(id: string): Promise<UserRecord | null>;
   listUsers(): Promise<UserRecord[]>;
-  /** Session and its user in one query. */
-  findSessionWithUser(sessionId: string): Promise<{ session: SessionRecord; user: UserRecord } | null>;
+  /** Session, its user and the user's permission grants in one query. */
+  findSessionWithUser(sessionId: string): Promise<{ session: SessionRecord; user: UserRecord; grants: PermissionGrants } | null>;
+  findPermissionGrants(userId: string, role: Role): Promise<PermissionGrants>;
+  /** Stored permissions of every editable role. */
+  listRolePermissions(): Promise<Record<EditableRole, string[]>>;
   /** Records activity on an unrevoked session (sliding idle expiry). */
   touchSession(sessionId: string, now: Date, idleExpiresAt: Date): Promise<void>;
   /** A standalone security-log row (e.g. a failed login for an unknown username). */

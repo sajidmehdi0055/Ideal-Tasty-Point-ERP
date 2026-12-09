@@ -4,9 +4,11 @@ import { AppError } from '../../errors.js';
 import { AuthService, type ResolvedSession } from '../application/auth-service.js';
 import type { IdentityRepository } from '../application/identity-repository.js';
 import { UserService } from '../application/user-service.js';
+import { PermissionService } from '../application/permission-service.js';
 import type { IdentityConfig } from '../config.js';
 import { registerAuthRoutes } from './auth-routes.js';
 import { registerUserRoutes } from './user-routes.js';
+import { registerPermissionRoutes } from './permission-routes.js';
 
 export interface IdentityOptions {
   repository: IdentityRepository;
@@ -15,7 +17,7 @@ export interface IdentityOptions {
 }
 
 /**
- * Registers /api/auth/* and /api/users/* and returns the real AuthContext
+ * Registers /api/auth/*, /api/users/* and /api/permissions* and returns the real AuthContext
  * provider. That provider is the one central place that enforces
  * must_change_password: for such a user it answers 403
  * PASSWORD_CHANGE_REQUIRED on every route that uses it (all Inventory and
@@ -49,5 +51,6 @@ export function registerIdentity(app: FastifyInstance, options: IdentityOptions)
 
   registerAuthRoutes(app, auth, resolveSession, options.config.cookieSecure);
   registerUserRoutes(app, users, provider);
+  registerPermissionRoutes(app, new PermissionService(options.repository, clock), provider);
   return provider;
 }

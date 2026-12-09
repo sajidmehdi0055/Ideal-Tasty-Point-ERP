@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { AuthContext } from '../../auth/context.js';
-import { requireAuthenticated } from '../../auth/context.js';
+import { requirePermission } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import type { IdentityConfig } from '../config.js';
 import { hashPassword } from '../crypto/password.js';
@@ -13,11 +13,9 @@ import { planUserUpdate } from '../domain/user-rules.js';
 import { passwordTooShort, type RequestMeta } from './auth-service.js';
 import type { AuditActor, IdentityRepository, IdentityTransaction } from './identity-repository.js';
 
-/** User management is Owner-only (ADR-0014; 1B replaces this with the permission matrix). */
-export function requireOwner(value: unknown): AuthContext {
-  const context = requireAuthenticated(value);
-  if (context.role !== 'OWNER') throw new AppError(403, 'FORBIDDEN', 'User management requires Owner');
-  return context;
+/** Users and permissions need `users.manage`, which only Owners have (ADR-0015). */
+export function requireUserManager(value: unknown): AuthContext {
+  return requirePermission(value, 'users.manage');
 }
 
 function userNotFound(): AppError {
@@ -70,7 +68,7 @@ export class UserService {
   }
 
   async list(context: unknown): Promise<UserSummary[]> {
-    requireOwner(context);
+    requireUserManager(context);
     const now = this.clock();
     const users = await this.repository.listUsers();
     return users
@@ -79,7 +77,7 @@ export class UserService {
   }
 
   async create(context: unknown, body: unknown, meta: RequestMeta): Promise<UserSummary> {
-    const actor = requireOwner(context);
+    const actor = requireUserManager(context);
     const input = createUserSchema.parse(body);
     this.checkLength(input.temporary_password);
     const passwordHash = await hashPassword(input.temporary_password);
@@ -92,7 +90,7 @@ export class UserService {
   }
 
   async update(context: unknown, id: unknown, body: unknown, meta: RequestMeta): Promise<UserSummary> {
-    const actor = requireOwner(context);
+    const actor = requireUserManager(context);
     const userId = parseUserId(id);
     const patch = patchUserSchema.parse(body);
     const now = this.clock();
@@ -120,7 +118,7 @@ export class UserService {
   }
 
   async resetPassword(context: unknown, id: unknown, body: unknown, meta: RequestMeta): Promise<UserSummary> {
-    const actor = requireOwner(context);
+    const actor = requireUserManager(context);
     const userId = parseUserId(id);
     if (userId === actor.userId) {
       // An Owner changes their own password with change-password, which checks the current one.
@@ -147,7 +145,7 @@ export class UserService {
   }
 
   async revokeSessions(context: unknown, id: unknown, meta: RequestMeta): Promise<void> {
-    const actor = requireOwner(context);
+    const actor = requireUserManager(context);
     const userId = parseUserId(id);
     const now = this.clock();
     await this.repository.transaction(async tx => {
