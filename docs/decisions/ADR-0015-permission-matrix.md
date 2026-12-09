@@ -51,7 +51,7 @@ New Inventory actions added later must get a code in this catalog in the same ch
 
 ## Database change
 
-New migration `202612090003_identity_permissions` (additive): `role_permission` (role, permission_code; MANAGER seeded with every grantable code) and `user_permission_override` (user_id, permission_code, effect `GRANT` / `DENY`). Rows are replaced, not deleted silently: every change is audited. Running it on `erp_local` needs owner approval.
+New migration `202612090003_identity_permissions` (additive): `role_permission` (role, permission_code; MANAGER seeded with every grantable code) and `user_permission_override` (user_id, permission_code, effect `GRANT` / `DENY`). Rows are replaced, not deleted silently: every change is audited. Running it on `erp_local` needs owner approval. The same migration widens the `actor_role` check of the 11 Inventory audit tables to accept `STORE_KEEPER`; without it, a Store Keeper given a write permission would fail when the audit row is written. It only allows a new value; no existing row changes.
 
 ## Not in 1B
 
