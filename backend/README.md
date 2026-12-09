@@ -110,6 +110,7 @@ npm run demo:load -- --owner <owner username>
 ```
 
 - `DATABASE_URL` must point to a database whose name ends in **`_demo` or `_test`** (checked with `current_database()` before anything else); otherwise the script prints `Refused: …`, exits with code 2 and changes nothing — it can never touch `erp_local`.
+- It also refuses (exit code 2, nothing changed) unless the database is empty or holds only demo data: every item and location of **every** branch, every supplier, every unit and every brand must have a name (case and surrounding spaces ignored) that is in `demo-data/`; units and brands may also be the ones the migrations seed (`KG` … `BOTTLE`, `Generic / No Brand`; listed in `MIGRATION_SEEDED_UNITS` / `MIGRATION_SEEDED_BRANDS` in `src/data-import/demo-load.ts`, which a unit test compares with the migrations).
 - It needs an existing **active Owner** in that database (create one first with `npm run user:create-owner`). That Owner is the actor in every audit row and `import_batch` row — the honest record of who loaded the data; there is no hidden system user.
 - It loads the seven files in order through the import service (preview, then commit with the preview's checksum), prints the counts per file, skips files with nothing new and stops at the first file with errors or possible duplicates. Running it again changes nothing (every row `ALREADY_EXISTS`).
 - Use the migration-owner connection (as for `npm run migrate`) or the runtime login after `runtime-grants.sql`.
@@ -250,6 +251,28 @@ See `tests/integration/uom-brand-pack-postgres.test.ts`'s "base_uom migration sa
 ## Backup and restore (ADR-0017 D-03)
 
 Scripts in `scripts/backup/` (PowerShell for Windows, bash for Linux): `backup` writes a `pg_dump -Fc` file with a SHA-256 and removes old backups after the retention period; `restore-test` restores a backup into a separate check database, compares row counts and drops it. Step-by-step instructions, scheduling and the manual full restore: [docs/engineering/BACKUP-RESTORE.md](../docs/engineering/BACKUP-RESTORE.md). Keep the backup folder outside this repository: backups contain password hashes and business data.
+
+## Reference docs (generated)
+
+`docs/reference/` holds three files generated from the code and the real schema; never edit them by hand.
+
+| File | Generated from |
+|---|---|
+| [DATABASE.md](../docs/reference/DATABASE.md) | the PostgreSQL catalog of a freshly migrated database: tables, columns (type, null, default), primary / foreign / unique / check constraints, indexes (unique, partial), triggers, comments, sequences, functions, applied migrations |
+| [PERMISSIONS.md](../docs/reference/PERMISSIONS.md) | `src/identity/domain/permissions.ts`: code, group, label, requires, Owner-only, starting roles |
+| [ERROR-CODES.md](../docs/reference/ERROR-CODES.md) | `new AppError(<status>, '<CODE>'` in `src/` (code, status, files), plus the codes routes send directly |
+
+**Regenerate them in the same change whenever a migration, a permission or an error code is added or changed:**
+
+```text
+createdb <name>_test                      # any fresh database whose name ends in _test or _demo
+DATABASE_URL=postgres://.../<name>_test npm run migrate
+DATABASE_URL=postgres://.../<name>_test npm run db:reference
+npm run db:reference -- --no-db           # only PERMISSIONS.md and ERROR-CODES.md, no database needed
+npm run db:reference -- --check           # writes nothing; exit 1 if a file is out of date
+```
+
+`npm run db:reference` (`scripts/gen-db-reference.ts`) reads schema `public` in a read-only session and refuses (exit 2) unless the database name ends in `_test` or `_demo`, so it never reads `erp_local`. Output is sorted and has no timestamps; the only line that changes with the schema history is "Generated from migrations up to …". `tests/unit/reference-docs.test.ts` fails while PERMISSIONS.md or ERROR-CODES.md is stale; `tests/integration/db-reference-postgres.test.ts` migrates a fresh schema and fails while DATABASE.md is stale.
 
 ## Verification
 
