@@ -147,6 +147,8 @@ export const PO_10 = poSummary('po-10', 'PO-000010', KARACHI_MEAT, 'PARTIALLY_RE
 export const PO_9 = poSummary('po-9', 'PO-000009', AL_REHMAN, 'RECEIVED', '2026-11-01');
 export const PO_8 = poSummary('po-8', 'PO-000008', AL_REHMAN, 'CANCELLED', '2026-10-01');
 export const PURCHASE_ORDERS = [PO_12, PO_10, PO_9, PO_8];
+/** An open order whose supplier has since been deactivated (ADR-0016 D-02). */
+export const PO_OLD_SUPPLIER = poSummary('po-11', 'PO-000011', OLD_SUPPLIER, 'ISSUED', '2026-12-01');
 
 export const PO_12_DETAIL: PurchaseOrder = {
   id: PO_12.id,

@@ -296,4 +296,38 @@ describe('ADR-0016: fixed brand names, inactive masters blocked in new records (
       expect(location.json().error).toBe('LOCATION_INACTIVE');
     });
   });
+
+  describe('D-02 stock adjustments (already enforced, kept)', () => {
+    const adjust = (itemId: string, locationId: string, delta: string) => app.inject({
+      method: 'POST', url: '/api/inventory/stock/adjustments',
+      payload: { item_id: itemId, location_id: locationId, quantity_delta: delta, reason: 'Recount' },
+    });
+
+    it('refuses an inactive item and writes nothing', async () => {
+      const p = await product();
+      const store = await locations.create({ name: uniq('Store'), location_type: 'STORE' }, owner);
+      await stock.createOpening({ item_id: p.item.id, location_id: store.id, quantity: '5' }, owner);
+      // Items have no deactivate action in the app yet (Phase 4D, B-08), so the row is changed directly.
+      await admin.query('UPDATE item_master SET active = false WHERE id = $1', [p.item.id]);
+      const before = await count('stock_movement');
+      const response = await adjust(p.item.id, store.id, '-1');
+      expect(response.statusCode).toBe(409);
+      expect(response.json().error).toBe('ITEM_INACTIVE');
+      expect(await count('stock_movement')).toBe(before);
+    });
+
+    it('refuses an inactive location and writes nothing', async () => {
+      const p = await product();
+      const store = await locations.create({ name: uniq('Store'), location_type: 'STORE' }, owner);
+      await stock.createOpening({ item_id: p.item.id, location_id: store.id, quantity: '1' }, owner);
+      // A location holding stock cannot be deactivated, so its balance is brought to zero first.
+      expect((await adjust(p.item.id, store.id, '-1')).statusCode).toBe(201);
+      await locations.update(store.id, { active: false }, owner);
+      const before = await count('stock_movement');
+      const response = await adjust(p.item.id, store.id, '1');
+      expect(response.statusCode).toBe(409);
+      expect(response.json().error).toBe('LOCATION_INACTIVE');
+      expect(await count('stock_movement')).toBe(before);
+    });
+  });
 });

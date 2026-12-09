@@ -3,15 +3,23 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '../../../lib/api-client';
 import { stubMatchMedia } from '../../../test/media';
+import * as uomApi from '../../catalog-settings/uom/api';
 import * as api from '../api';
 import { PurchasesPage } from '../purchases/PurchasesPage';
 import type { RateComparisonResult } from '../types';
 import {
   AL_REHMAN,
+  BRANDS,
   GHEE_DALDA_TIN,
   NOW,
+  OLD_BRAND,
+  OLD_UOM,
+  PACKS,
   RECORDS,
   RICE_GUARD_BAG,
+  RICE_GUARD_OLD_UNIT,
+  RICE_OLD_BRAND_TIN,
+  UOMS,
   mockMasters,
   record,
   renderAt,
@@ -204,6 +212,19 @@ describe('Purchases & Rates (Phase 2C)', () => {
     const packSelect = within(dialog).getByRole('combobox', { name: /brand and pack/i });
     expect(within(packSelect).queryByRole('option', { name: /BAG of 50 kg/ })).not.toBeInTheDocument();
     expect(within(dialog).queryByRole('option', { name: /\(inactive\)/ })).not.toBeInTheDocument();
+  });
+
+  it('ADR-0016 D-02: does not offer a pack variant whose brand or pack unit is inactive', async () => {
+    vi.mocked(api.listBrands).mockResolvedValue([...BRANDS, OLD_BRAND]);
+    vi.mocked(uomApi.listUoms).mockResolvedValue([...UOMS, OLD_UOM]);
+    vi.mocked(api.listPackVariants).mockResolvedValue([...PACKS, RICE_OLD_BRAND_TIN, RICE_GUARD_OLD_UNIT]);
+    const dialog = await openRecordDialog();
+    await userEvent.type(within(dialog).getByRole('combobox', { name: 'Item' }), 'rice');
+    await userEvent.click(await within(dialog).findByRole('option', { name: /Basmati Rice/ }));
+    const packSelect = within(dialog).getByRole('combobox', { name: /brand and pack/i });
+    await waitFor(() => expect(within(packSelect).getByRole('option', { name: /Guard · BAG of 25 kg/ })).toBeInTheDocument());
+    expect(within(packSelect).queryByRole('option', { name: /Old Brand/ })).not.toBeInTheDocument();
+    expect(within(packSelect).queryByRole('option', { name: /OLD SACK/ })).not.toBeInTheDocument();
   });
 
   it('explains that choosing a pack needs pack_variant.view, and shows no pack names without it', async () => {

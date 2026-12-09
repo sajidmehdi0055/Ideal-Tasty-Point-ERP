@@ -119,7 +119,12 @@ fi
 HASH="$(sha256sum -- "$TMP" | cut -d' ' -f1)" || fail "could not compute SHA-256"
 printf '%s  %s\n' "$HASH" "$BASE" > "$TMP.sha256" || fail "could not write checksum file"
 mv -- "$TMP" "$FINAL" || fail "could not rename temporary file to $FINAL"
-mv -- "$TMP.sha256" "$FINAL.sha256" || fail "could not write $FINAL.sha256"
+# Never leave a dump under its final name without its .sha256: if the checksum
+# cannot be published, this run's dump is removed again.
+if ! mv -- "$TMP.sha256" "$FINAL.sha256"; then
+  rm -f -- "$FINAL"
+  fail "could not write $FINAL.sha256; the dump was removed, no backup was written"
+fi
 SIZE="$(stat -c %s -- "$FINAL")"
 echo "Backup written: $FINAL ($SIZE bytes)"
 echo "SHA-256: $HASH"

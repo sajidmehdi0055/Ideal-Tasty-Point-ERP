@@ -87,7 +87,7 @@ export function RateComparisonView({ isWide, catalog, target, onTargetChange }: 
 
   const catalogData = catalog.status === 'live' ? catalog.data : null;
   // Rate history may exist for a pack variant that is now inactive, so every variant is offered (inactive marked).
-  const options = catalogData && target.item ? packOptionsFor(catalogData, target.item.id, target.item.base_uom, false) : [];
+  const options = catalogData && target.item ? packOptionsFor(catalogData, target.item, false) : [];
   const chosenPack = catalogData?.packsById.get(target.packId);
   const chosen = chosenPack && catalogData ? describePackVariant(catalogData, chosenPack, target.item?.base_uom) : null;
   const packUnit = chosenPack ? catalogData?.uomsById.get(chosenPack.pack_uom_id)?.name : undefined;

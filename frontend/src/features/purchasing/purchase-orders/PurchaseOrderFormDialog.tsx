@@ -130,10 +130,10 @@ export function PurchaseOrderFormDialog({
 
   const catalogData = catalog.status === 'live' ? catalog.data : null;
   const usedPacks = new Set(lines.map(line => line.packId));
-  // Inactive pack variants cannot go on an order (ADR-0010 A-02); one pack variant at most once (A-03).
+  // Inactive pack variants (or their brand / pack unit) cannot go on an order (ADR-0010 A-02, ADR-0016 D-02); one pack variant at most once (A-03).
   const addOptions =
     catalogData && addItem
-      ? packOptionsFor(catalogData, addItem.id, addItem.base_uom, true).filter(option => !usedPacks.has(option.pack.id))
+      ? packOptionsFor(catalogData, addItem, true).filter(option => !usedPacks.has(option.pack.id))
       : [];
   const full = lines.length >= MAX_PURCHASE_ORDER_LINES;
 
@@ -313,7 +313,7 @@ export function PurchaseOrderFormDialog({
   if (catalog.status === 'not-allowed') addHint = 'Choosing a brand and pack needs the “List pack variants” permission. Ask an Owner.';
   else if (catalog.status === 'error') addHint = catalog.message;
   else if (catalogData && addItem && addOptions.length === 0) {
-    addHint = packOptionsFor(catalogData, addItem.id, addItem.base_uom, true).length > 0
+    addHint = packOptionsFor(catalogData, addItem, true).length > 0
       ? 'Every active pack of this item is already on the order — change that line’s quantity instead.'
       : 'This item has no active pack variant — add one in Catalog Settings first.';
   }

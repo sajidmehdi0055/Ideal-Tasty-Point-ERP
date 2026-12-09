@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { formatQuantity } from '../../../lib/format';
 import { listUoms } from '../../catalog-settings/uom/api';
 import type { Uom } from '../../catalog-settings/uom/types';
+import type { Item } from '../../items/types';
 import { describeStockError } from '../format';
 import { listBrands, listPackVariants } from './api';
 import type { Brand, PackVariant } from './types';
@@ -48,9 +49,22 @@ export function usePackLookup(allowed: boolean) {
     [state],
   );
 
-  /** Active pack variants of one item (an inactive one cannot be received, 409 PACK_VARIANT_INACTIVE). */
+  /**
+   * Pack variants of one active item that can be received: the variant, its
+   * brand and its pack unit are all active (otherwise 409
+   * PACK_VARIANT_INACTIVE / BRAND_INACTIVE / UOM_INACTIVE, ADR-0016 D-02).
+   */
   const activePacksFor = useCallback(
-    (itemId: string) => (state.status === 'live' ? state.packs.filter(pack => pack.item_id === itemId && pack.active) : []),
+    (item: Pick<Item, 'id' | 'active'>) => {
+      if (state.status !== 'live' || !item.active) return [];
+      return state.packs.filter(
+        pack =>
+          pack.item_id === item.id &&
+          pack.active &&
+          state.brands.get(pack.brand_id)?.active === true &&
+          state.uoms.get(pack.pack_uom_id)?.active === true,
+      );
+    },
     [state],
   );
 

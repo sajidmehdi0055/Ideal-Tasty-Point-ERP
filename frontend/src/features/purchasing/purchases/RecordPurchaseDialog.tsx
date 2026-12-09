@@ -77,8 +77,8 @@ export function RecordPurchaseDialog({
   const [submitting, setSubmitting] = useState(false);
 
   const catalogData = catalog.status === 'live' ? catalog.data : null;
-  // ADR-0016 D-02: a new purchase record may use active pack variants only.
-  const packOptions = catalogData && item ? packOptionsFor(catalogData, item.id, item.base_uom, true) : [];
+  // ADR-0016 D-02: a new purchase record may use only a pack variant whose variant, brand and pack unit are active.
+  const packOptions = catalogData && item ? packOptionsFor(catalogData, item, true) : [];
   const chosenPack = packOptions.find(option => option.pack.id === packId);
   const packUnit = chosenPack ? (catalogData?.uomsById.get(chosenPack.pack.pack_uom_id)?.name ?? 'pack') : null;
   const supplierList = suppliers.status === 'live' ? suppliers.data : [];

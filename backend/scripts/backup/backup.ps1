@@ -154,6 +154,11 @@ function Resolve-RealPath([string]$Path) {
 }
 
 $tmpPath = $null
+# Checksum written under a temporary name before anything is published.
+$shaTmpPath = $null
+# Set only while this run's dump is under its final name but its .sha256 is not yet:
+# if publishing the checksum fails, that dump is removed so no dump stays without it.
+$publishedPath = $null
 $exitCode = 1
 try {
     # --- Validate parameters --------------------------------------------------
@@ -255,12 +260,28 @@ try {
     }
 
     # --- Checksum, then publish under the final name ------------------------------
+    # The checksum is written under a temporary name first; only then are both renamed.
+    # A dump is never left under its final name without its .sha256.
     $hash = (Get-FileHash -LiteralPath $tmpPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $shaText = "$hash  $baseName`n"
+    # Owner-only before the text goes in; marked as this run's own only once created.
+    New-OwnerOnlyFile "$partialPath.sha256"
+    $shaTmpPath = "$partialPath.sha256"
+    try {
+        [System.IO.File]::WriteAllText($shaTmpPath, $shaText, (New-Object System.Text.UTF8Encoding($false)))
+    } catch {
+        throw "could not write the checksum file; no backup was written: $($_.Exception.Message)"
+    }
     [System.IO.File]::Move($tmpPath, $finalPath)
     $tmpPath = $null
-    $shaText = "$hash  $baseName`n"
-    New-OwnerOnlyFile "$finalPath.sha256"
-    [System.IO.File]::WriteAllText("$finalPath.sha256", $shaText, (New-Object System.Text.UTF8Encoding($false)))
+    $publishedPath = $finalPath
+    try {
+        [System.IO.File]::Move($shaTmpPath, "$finalPath.sha256")
+    } catch {
+        throw "could not write $finalPath.sha256; the dump was removed, no backup was written: $($_.Exception.Message)"
+    }
+    $shaTmpPath = $null
+    $publishedPath = $null
     Write-Host ("Backup written: {0} ({1} bytes)" -f $finalPath, (Get-Item -LiteralPath $finalPath).Length)
     Write-Host "SHA-256: $hash"
 
@@ -292,9 +313,12 @@ try {
     [Console]::Error.WriteLine('BACKUP FAILED: ' + $_.Exception.Message)
     $exitCode = 1
 } finally {
-    # Removes only this run's own temporary file.
-    if ($tmpPath -and (Test-Path -LiteralPath $tmpPath)) {
-        Remove-Item -LiteralPath $tmpPath -Force -ErrorAction SilentlyContinue
+    # Removes only this run's own files: the temporary dump and checksum, and a dump
+    # this run published whose checksum could not be published.
+    foreach ($own in @($tmpPath, $shaTmpPath, $publishedPath)) {
+        if ($own -and (Test-Path -LiteralPath $own -PathType Leaf)) {
+            Remove-Item -LiteralPath $own -Force -ErrorAction SilentlyContinue
+        }
     }
 }
 exit $exitCode
