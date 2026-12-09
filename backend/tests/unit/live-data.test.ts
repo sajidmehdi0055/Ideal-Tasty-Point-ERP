@@ -1,7 +1,7 @@
 import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthContext } from '../../src/auth/context.js';
-import { requisitionLiveFields, transferLiveFields } from '../../src/inventory/domain/live-rows.js';
+import { countLiveFields, requisitionLiveFields, stockPositionLiveFields, transferLiveFields } from '../../src/inventory/domain/live-rows.js';
 import type { NotificationRepository } from '../../src/notifications/application/ports.js';
 import { NotificationStreamHub, parseV2EventId, type LiveDataSource } from '../../src/notifications/application/stream-hub.js';
 import { acceptedTopics, canSeeChange, type LiveChange } from '../../src/platform/live/visibility.js';
@@ -69,6 +69,38 @@ function frames(body: string) {
   });
 }
 
+describe('L2 types: COUNT and STOCK_POSITION (design 5.1, 5.3, 5.6)', () => {
+  const position = change({ type: 'STOCK_POSITION', id: `${id(7)}:${UPPER}`, location_ids: [UPPER], view_permission: 'stock.view' });
+  const count = change({ type: 'COUNT', id: id(8), location_ids: [UPPER_FREEZER], view_permission: 'count.view' });
+
+  it('STOCK_POSITION only to holders of stock.view, a counter (count.view only) never gets one; COUNT to count.view', () => {
+    const counter = ctx('STORE_KEEPER', ['count.view', 'count.enter']);
+    expect(canSeeChange(counter, null, position)).toBe(false);
+    expect(canSeeChange(counter, null, count)).toBe(true);
+    expect(acceptedTopics('COUNT,STOCK_POSITION', counter)).toEqual(['COUNT']);
+    expect(canSeeChange(ctx('MANAGER', ['stock.view']), null, position)).toBe(true);
+    const cook = ctx('KITCHEN', ['stock.view', 'count.view'], { kitchenLocationId: UPPER });
+    expect(canSeeChange(cook, [UPPER, UPPER_FREEZER], position)).toBe(true);
+    expect(canSeeChange(cook, [UPPER, UPPER_FREEZER], count)).toBe(true);
+    expect(canSeeChange(cook, [LOWER], position)).toBe(false);
+    expect(canSeeChange(cook, [UPPER], change({ type: 'BULK', op: 'BULK', location_ids: [], view_permission: 'stock.view' }))).toBe(false);
+  });
+
+  it('COUNT fields: the list row and no figure of any kind; STOCK_POSITION exactly item, location, balance and ledger number', () => {
+    const row = { id: id(1), count_number: 'CNT-000001', location_id: id(2), location_name: 'Store', scope: 'ALL', status: 'COUNTING', round: 1,
+      line_count: 3, counted_line_count: 1, started_by: 'u', started_by_name: null, created_at: '2026-12-10T00:00:00.000Z',
+      updated_at: '2026-12-10T00:00:00.000Z', submitted_at: null, finalised_at: null, live_version: '9' };
+    expect(countLiveFields.safeParse(row).success).toBe(true);
+    for (const extra of ['counted_quantity', 'book_at_count', 'difference_quantity', 'balance_after_finalise', 'book_now', 'note', 'lines']) {
+      expect(countLiveFields.safeParse({ ...row, [extra]: '1' }).success).toBe(false);
+    }
+    const p = { item_id: id(3), location_id: id(4), quantity: '-2.500000', ledger_seq: '81', live_version: '81' };
+    expect(stockPositionLiveFields.safeParse(p).success).toBe(true);
+    expect(stockPositionLiveFields.safeParse({ ...p, rate: '10' }).success).toBe(false);
+    expect(stockPositionLiveFields.safeParse({ ...p, quantity: 'lots' }).success).toBe(false);
+  });
+});
+
 describe('stream hub data delivery (design 6, 8)', () => {
   const manager = ctx('MANAGER', ['transfer.view', 'requisition.view']);
   const repository: NotificationRepository = {
@@ -126,6 +158,15 @@ describe('stream hub data delivery (design 6, 8)', () => {
       expect(got.some(f => f.event === 'data')).toBe(false);
       await h.app.close();
     }
+  });
+
+  it('a BULK row (an import) becomes a data_reset for its type, never a data event', async () => {
+    const bulk = t(5, { type: 'BULK', op: 'BULK', id: 'REQUISITION', location_ids: [], view_permission: 'requisition.view', fields: { entity_type: 'REQUISITION' } });
+    const { app } = hubApp([t(4), bulk], { lifeMs: 1200 });
+    const got = frames((await app.inject({ method: 'GET', url: '/stream', headers: { 'x-live-topics': 'TRANSFER,REQUISITION', 'last-event-id': 'v2:main:3:3' } })).body);
+    expect(got.filter(f => f.event === 'data').map(f => f.data.type)).toEqual(['TRANSFER']);
+    expect(got.filter(f => f.event === 'data_reset').map(f => f.data)).toEqual([{ types: ['REQUISITION'] }]);
+    await app.close();
   });
 
   it('caps: more than the reset threshold of one type, or over the per-second cap, becomes one data_reset', async () => {
