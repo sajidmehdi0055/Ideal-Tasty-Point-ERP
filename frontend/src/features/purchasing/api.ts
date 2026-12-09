@@ -1,4 +1,5 @@
 import { apiClient } from '../../lib/api-client';
+import { getMaster } from '../../lib/master-data';
 import { getPage, queryString, type PageResult } from '../../lib/paging';
 import type {
   Brand,
@@ -19,20 +20,18 @@ import type {
   Supplier,
 } from './types';
 
-const SUPPLIERS_PATH = '/api/inventory/suppliers';
-const BRANDS_PATH = '/api/inventory/brands';
 const PACK_VARIANTS_PATH = '/api/inventory/pack-variants';
 const PURCHASES_PATH = '/api/inventory/purchases';
 const PURCHASE_ORDERS_PATH = '/api/inventory/purchase-orders';
 
 /** `GET /api/inventory/suppliers` — every supplier (active and inactive), ordered by name (supplier.view). */
 export function listSuppliers(): Promise<Supplier[]> {
-  return apiClient.get<Supplier[]>(SUPPLIERS_PATH);
+  return getMaster<Supplier[]>('suppliers');
 }
 
 /** `GET /api/inventory/brands` (brand.view). */
 export function listBrands(): Promise<Brand[]> {
-  return apiClient.get<Brand[]>(BRANDS_PATH);
+  return getMaster<Brand[]>('brands');
 }
 
 /** `GET /api/inventory/pack-variants` — every pack variant of the branch, with names (pack_variant.view). */

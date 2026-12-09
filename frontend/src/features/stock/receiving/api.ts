@@ -1,4 +1,5 @@
 import { apiClient } from '../../../lib/api-client';
+import { getMaster } from '../../../lib/master-data';
 import type {
   Brand,
   GoodsReceipt,
@@ -46,7 +47,7 @@ export function getPurchaseOrder(id: string): Promise<PurchaseOrder> {
 
 /** `GET /api/inventory/suppliers` (supplier.view, required by receipt.view). */
 export function listSuppliers(): Promise<Supplier[]> {
-  return apiClient.get<Supplier[]>('/api/inventory/suppliers');
+  return getMaster<Supplier[]>('suppliers');
 }
 
 /** `GET /api/inventory/pack-variants` — branch-scoped (pack_variant.view). */
@@ -56,5 +57,5 @@ export function listPackVariants(): Promise<PackVariant[]> {
 
 /** `GET /api/inventory/brands` (brand.view). */
 export function listBrands(): Promise<Brand[]> {
-  return apiClient.get<Brand[]>('/api/inventory/brands');
+  return getMaster<Brand[]>('brands');
 }

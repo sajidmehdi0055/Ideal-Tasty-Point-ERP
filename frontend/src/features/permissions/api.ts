@@ -1,16 +1,20 @@
 import { apiClient } from '../../lib/api-client';
+import { forgetMaster, getMaster } from '../../lib/master-data';
 import type { PermissionCode } from '../../lib/auth-types';
 import type { EditableRole, PermissionMatrix, PermissionOverride, UserPermissions } from './types';
 
 /** Identity 1B permission endpoints (Owner only) — docs/engineering/identity-1b-contract.md. */
 
+/** Session-cached, revalidated with its ETag on every read (ADR-0021 D, lib/master-data.ts). */
 export function getPermissionMatrix(): Promise<PermissionMatrix> {
-  return apiClient.get<PermissionMatrix>('/api/permissions');
+  return getMaster<PermissionMatrix>('permissions');
 }
 
 /** Sends the complete new list for the role. */
-export function putRolePermissions(role: EditableRole, permissions: PermissionCode[]): Promise<PermissionMatrix> {
-  return apiClient.put<PermissionMatrix>(`/api/permissions/roles/${role}`, { permissions });
+export async function putRolePermissions(role: EditableRole, permissions: PermissionCode[]): Promise<PermissionMatrix> {
+  const matrix = await apiClient.put<PermissionMatrix>(`/api/permissions/roles/${role}`, { permissions });
+  forgetMaster('permissions');
+  return matrix;
 }
 
 export function getUserPermissions(userId: string): Promise<UserPermissions> {

@@ -228,7 +228,7 @@ describe('must change password', () => {
       new_password: 'new-pass-123',
     });
     // The Store Keeper still has no Inventory edit rights (rule unchanged until 1B).
-    expect(screen.getByText("You don't have access to the Stock Ledger")).toBeInTheDocument();
+    expect(await screen.findByText("You don't have access to the Stock Ledger")).toBeInTheDocument(); // the screen's chunk loads on open (ADR-0021 C)
     expect(screen.getByText('Password changed')).toBeInTheDocument();
   });
 

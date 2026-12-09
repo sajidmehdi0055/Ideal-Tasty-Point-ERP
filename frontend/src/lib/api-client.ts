@@ -75,6 +75,11 @@ export function getAccessToken(): string | null {
   return accessToken;
 }
 
+/** Changes on every sign-out: session caches (lib/master-data.ts) drop what an earlier session read. */
+export function getSessionEpoch(): number {
+  return sessionEpoch;
+}
+
 /** Forget the access token and cancel the effect of any refresh still running. */
 export function clearSession(): void {
   accessToken = null;
@@ -131,7 +136,7 @@ function callerHeaders(extra: Record<string, string> | undefined): Record<string
   return Object.fromEntries(Object.entries(extra).filter(([name]) => !CLIENT_OWNED_HEADERS.has(name.toLowerCase())));
 }
 
-async function send<T>(path: string, init: RequestInit, allowRefresh: boolean): Promise<{ data: T; headers: Headers }> {
+async function send<T>(path: string, init: RequestInit, allowRefresh: boolean): Promise<{ data: T; headers: Headers; status: number }> {
   const tokenUsed = accessToken;
   const headers: Record<string, string> = {};
   // Only when there is a body: Fastify rejects an empty body declared as JSON.
@@ -150,7 +155,9 @@ async function send<T>(path: string, init: RequestInit, allowRefresh: boolean): 
     throw new ApiError(0, 'NETWORK_ERROR', SERVER_UNREACHABLE_MESSAGE);
   }
 
-  if (response.status === 204) return { data: undefined as T, headers: response.headers };
+  if (response.status === 204) return { data: undefined as T, headers: response.headers, status: 204 };
+  // A conditional GET (If-None-Match, lib/master-data.ts) whose copy is still current: no body.
+  if (response.status === 304) return { data: undefined as T, headers: response.headers, status: 304 };
 
   const text = await response.text();
   let body: unknown;
@@ -196,13 +203,20 @@ async function send<T>(path: string, init: RequestInit, allowRefresh: boolean): 
     throw error;
   }
 
-  return { data: body as T, headers: response.headers };
+  return { data: body as T, headers: response.headers, status: response.status };
 }
 
 export const apiClient = {
   get: <T>(path: string) => request<T>(path, { method: 'GET' }),
   /** Same as `get`, plus the response headers (e.g. `X-Result-Truncated` on capped lists). */
   getWithHeaders: <T>(path: string) => send<T>(path, { method: 'GET' }, true),
+  /**
+   * Conditional GET (ADR-0021 D): with the ETag of the copy held, the server
+   * answers `304` (no body) while that copy is current. `data` is undefined
+   * on a 304.
+   */
+  getConditional: <T>(path: string, etag: string | null) =>
+    send<T>(path, { method: 'GET', ...(etag ? { headers: { 'If-None-Match': etag } } : {}) }, true),
   /**
    * `body` may be left out for endpoints that take none (e.g. `/api/auth/refresh`).
    * `options.headers` adds request headers, e.g. `Idempotency-Key` on `POST /api/inventory/receipts`.
