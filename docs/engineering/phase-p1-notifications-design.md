@@ -373,15 +373,26 @@ The one exception to "use the normal API call" is the lock-screen Approve (4.4).
 
 The buttons are shown only if the user's current permissions (from `/api/auth/me`) include the notification's `required_permission`; otherwise only "Open".
 
+**"Already handled" answers of the S2 decisions route (as merged).** `PgRequisitionRepository.decide` checks each line in this order and refuses the whole call with the first failure. Four answers mean "nobody needs to act on this any more". The notification UI and the lock-screen route (4.4) treat them as **ALREADY_DONE**, never as an error:
+
+| S2 answer | Why it happens | Shown as |
+|---|---|---|
+| 409 `ALREADY_DECIDED` | another approver (or the same person's earlier tap) decided the line; a decision is final | "Already approved by Ali · 10:42" (from the 4.3 body) |
+| 409 `LINE_ALREADY_CLOSED` | the Store Keeper closed the line's open quantity (ADR-0019 OQ-4 / Q-047) | "Line closed by the store" |
+| 409 `APPROVAL_NOT_NEEDED` | an Owner switched off "Needs approval" for the item (OQ-2), so the line no longer waits | "No longer needs approval" |
+| 409 `REQUISITION_STATUS_CONFLICT` | the demand is no longer Open or Partly sent (`CANCELLED`, `SENT`, `CLOSED`) | "Demand cancelled" / "Demand sent" / "Demand closed" |
+
+After an ALREADY_DONE answer the app reloads the demand. If other lines of it still wait, it says so and offers "Open" (an all-or-nothing decide call may have been refused because only one of its lines was handled). Any other 4xx (`FORBIDDEN`, `REQUISITION_NOT_FOUND` after a scope change, `APPROVED_QUANTITY_INVALID`, `VALIDATION_ERROR`) is REFUSED and shown with its message.
+
 **Linking the action to the notification (audit).** The notification UI adds two optional headers to the normal call: `X-Notification-Id: <uuid>` and `X-Notification-Channel: LIVE | CENTRE | PUSH`. A Fastify `onResponse` hook of the Notifications module, enabled only on routes registered as notification actions (in P1: the decisions route), then writes one `notification_action` row in its own short transaction:
 - only if the notification exists, belongs to the caller and points to the same record as the route; otherwise the headers are ignored (log `NOTIFICATION_LINK_IGNORED`, ids only) and the business call is unaffected;
 - `action` = APPROVE or REJECT (from the body; the notification UI never mixes them);
-- `outcome`: 2xx → `APPLIED` (and `acted_at` set on that notification); 409 `ALREADY_DECIDED` or a 409 status conflict → `ALREADY_DONE`; any other 4xx → `REFUSED`; with `http_status` and `error_code`;
+- `outcome`: 2xx → `APPLIED` (and `acted_at` set on that notification); an "already handled" answer → `ALREADY_DONE`; any other 4xx → `REFUSED`; with `http_status` and `error_code`;
 - a failure to write it is logged and does not change the business response. The authoritative business record stays `stock_requisition_audit`; `notification_action` records that the decision came through a notification, on which channel, and failed attempts.
 
 ### 4.3 Idempotent, and stale notifications show the outcome
 
-- **Double tap, retry after a lost answer, two approvers at once:** a line has at most one decision (ADR-0019 OQ-11, UNIQUE in the database), so the second call is refused with 409 `ALREADY_DECIDED` and nothing changes twice. The button is disabled while a call is in flight.
+- **Double tap, retry after a lost answer, two approvers at once:** a line has at most one decision (ADR-0019 OQ-11, UNIQUE in the database), and both calls lock the demand first (lock order 1.6), so the second call waits, sees the decision and is refused with 409 `ALREADY_DECIDED`; nothing changes twice, and the app shows it as ALREADY_DONE (4.2). The button is disabled while a call is in flight.
 - **Contract addition to S2** (small, in slice P1a): the 409 `ALREADY_DECIDED` body lists the existing decisions, `lines: [{ line_id, decision, approved_quantity, decided_by_name, decided_at }]` (the caller holds `requisition.approve`, which requires `requisition.view`, so nothing new is revealed). The app shows "Already approved by Ali at 10:42"; if it was the same user with the same decision (their own retry) it simply shows "Approved".
 - **Someone else acted first:** the producer writes the resolve event in that same transaction (2.6); every other approver's notification is resolved within a second and their bell, toast and centre replace the buttons with the outcome ("Approved by Ali · 10:42", "Rejected by Owner", "Demand cancelled", "Superseded"). A push already on a lock screen cannot be recalled reliably; tapping it opens the notification, which shows the outcome and a link to the record.
 - **Permission removed meanwhile:** the API answers 403; the app shows "You can no longer approve this" and the notification disappears at the next refresh (2.4).
