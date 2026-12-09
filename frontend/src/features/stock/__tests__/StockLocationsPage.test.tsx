@@ -17,11 +17,12 @@ import {
   MAIN,
   renderWithSession,
 } from './fixtures';
-import type { Role } from '../../../lib/auth-types';
+import type { CurrentUser, Role } from '../../../lib/auth-types';
+import { fakeUser } from '../../../test/auth';
 
 vi.mock('../api');
 
-function renderPage(role: Role = 'OWNER') {
+function renderPage(role: Role | CurrentUser = 'OWNER') {
   return renderWithSession(
     <ToastProvider>
       <StockLocationsPage />
@@ -80,8 +81,8 @@ describe('StockLocationsPage (UI-STOCK-002, desktop)', () => {
     expect(screen.getByRole('button', { name: 'New location' })).toBeInTheDocument();
   });
 
-  it('shows the access-denied state for roles other than Owner/Manager, without calling the API', () => {
-    renderPage('STORE_KEEPER');
+  it('shows the access-denied state without location.view, without calling the API', () => {
+    renderPage(fakeUser('STORE_KEEPER', { permissions: [] }));
     expect(screen.getByText("You don't have access to Stock Locations")).toBeInTheDocument();
     expect(stockApi.listLocations).not.toHaveBeenCalled();
   });

@@ -36,6 +36,12 @@ interface ReceiveTransferDialogProps {
   /** 409 TRANSFER_STATUS_CONFLICT: someone else received or cancelled it; the list should reload. */
   onStale: () => void;
   onClose: () => void;
+  /**
+   * ADR-0019 1.4a: the transfer goes into a kitchen (not kitchen ↔ its own
+   * freezer). Then more than was sent is refused for every role on lines whose
+   * item needs approval.
+   */
+  intoKitchen?: boolean;
 }
 
 const FORM_ID = 'receive-transfer-form';
@@ -43,6 +49,10 @@ const FORM_ID = 'receive-transfer-form';
 /** Shown when a user without transfer.receive_excess enters more than was sent (server: 403 EXCESS_NOT_ALLOWED). */
 export const EXCESS_NOT_ALLOWED_MESSAGE =
   'Receiving more than was sent needs a Manager. Enter the quantity sent and report the difference.';
+
+/** Shown for an item that needs approval going into a kitchen (server: 409 EXCESS_NOT_ALLOWED_APPROVAL_ITEM). */
+export const APPROVAL_EXCESS_MESSAGE =
+  'This item needs approval for a kitchen: no more than was sent can be received. Enter the quantity sent and report the difference.';
 
 /** Received − sent in millionths, or null while the received text is not a valid quantity. */
 export function differenceOf(sent: string, received: string): bigint | null {
@@ -68,7 +78,9 @@ function differenceText(difference: bigint): string {
  * extra is taken out of the sending location; if that takes its balance below
  * zero the server asks first (409 STOCK_WILL_GO_NEGATIVE → warning → save anyway).
  */
-export function ReceiveTransferDialog({ transfer, fromLabel, toLabel, items, onReceived, onStale, onClose }: ReceiveTransferDialogProps) {
+export function ReceiveTransferDialog({
+  transfer, fromLabel, toLabel, items, onReceived, onStale, onClose, intoKitchen = false,
+}: ReceiveTransferDialogProps) {
   const [inputs, setInputs] = useState<Record<string, LineInput>>(() =>
     Object.fromEntries(transfer.lines.map(line => [line.id, { received: formatQuantity(line.sent_quantity).full.replace(/,/g, ''), reason: '' }])),
   );
@@ -106,6 +118,7 @@ export function ReceiveTransferDialog({ transfer, fromLabel, toLabel, items, onR
       if (!trimmed) errs.received = 'Enter the quantity that arrived (0 if nothing arrived).';
       else if (difference === null) errs.received = 'Use a plain number with up to 12 digits and up to 6 decimals, e.g. 9.5.';
       else if (difference > 0n && !mayReceiveExcess) errs.received = EXCESS_NOT_ALLOWED_MESSAGE;
+      else if (difference > 0n && intoKitchen && items.itemOf(line.item_id)?.needs_kitchen_approval) errs.received = APPROVAL_EXCESS_MESSAGE;
       else if (difference !== 0n) {
         if (!input.reason.trim()) errs.reason = 'A reason is required when the difference is not 0.';
         else if (input.reason.trim().length > MAX_TRANSFER_REASON_CHARS) errs.reason = `Use at most ${MAX_TRANSFER_REASON_CHARS} characters.`;
@@ -143,6 +156,9 @@ export function ReceiveTransferDialog({ transfer, fromLabel, toLabel, items, onR
         return;
       case 'EXCESS_NOT_ALLOWED':
         setFormError(`${EXCESS_NOT_ALLOWED_MESSAGE} ${suffix}`);
+        return;
+      case 'EXCESS_NOT_ALLOWED_APPROVAL_ITEM':
+        setFormError(`${APPROVAL_EXCESS_MESSAGE} ${suffix}`);
         return;
       case 'VARIANCE_REASON_NOT_ALLOWED':
         if (line) setErrors({ [line.id]: { reason: `A reason is only kept when the difference is not 0. ${suffix}` } });

@@ -31,6 +31,7 @@ import { locationPath } from '../locations-tree';
 import { isZeroQuantity } from '../quantity';
 import type { StockLocation } from '../types';
 import { getTransfer, listTransfers } from './api';
+import { isIntoKitchen } from '../demands/helpers';
 import { CancelTransferDialog } from './CancelTransferDialog';
 import { ReceiveTransferDialog } from './ReceiveTransferDialog';
 import { SendTransferDialog, type TransferSent } from './SendTransferDialog';
@@ -372,6 +373,7 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
           transfer={dialog.transfer}
           {...labelsOf(dialog.transfer)}
           items={items}
+          intoKitchen={isIntoKitchen(dialog.transfer.from_location_id, dialog.transfer.to_location_id, locationById)}
           onReceived={handleReceived}
           onStale={reload}
           onClose={() => setDialog(null)}

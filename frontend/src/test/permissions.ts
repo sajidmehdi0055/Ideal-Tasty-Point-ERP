@@ -38,6 +38,11 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   'transfer.receive': ['transfer.view'],
   'transfer.receive_excess': ['transfer.receive'],
   'transfer.cancel': ['transfer.view'],
+  'requisition.view': ['location.view', 'item.view'],
+  'requisition.create': ['requisition.view'],
+  'requisition.approve': ['requisition.view'],
+  'requisition.fulfil': ['requisition.view', 'transfer.send'],
+  'requisition.cancel': ['requisition.view'],
 };
 
 const entry = (group: string, code: string, label: string, owner_only = false): CatalogEntry => ({
@@ -79,6 +84,11 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Transfers', 'transfer.receive', 'Receive a transfer'),
   entry('Transfers', 'transfer.receive_excess', 'Receive more than was sent'),
   entry('Transfers', 'transfer.cancel', 'Cancel a transfer before receipt'),
+  entry('Kitchen demands', 'requisition.view', 'List and open kitchen demands'),
+  entry('Kitchen demands', 'requisition.create', 'Create a demand; cancel own demand while nothing is sent'),
+  entry('Kitchen demands', 'requisition.approve', 'Approve or reject demand lines that need approval'),
+  entry('Kitchen demands', 'requisition.fulfil', 'Send stock from a demand; close an open remainder'),
+  entry('Kitchen demands', 'requisition.cancel', 'Cancel any demand while nothing is sent'),
   entry('Administration', 'users.manage', 'Users, password resets, permissions', true),
   entry('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
 ];
@@ -86,13 +96,21 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
 export const ALL_CODES: PermissionCode[] = PERMISSION_CATALOG.map(item => item.code);
 export const GRANTABLE_CODES: PermissionCode[] = PERMISSION_CATALOG.filter(item => !item.owner_only).map(item => item.code);
 
-/** ADR-0019 D-02 Kitchen starting values (migration 202612090020). */
-export const KITCHEN_CODES: PermissionCode[] = ['item.view', 'location.view', 'transfer.view', 'transfer.receive'];
+/** ADR-0019 D-02 Kitchen starting values (migrations 202612090020 + 202612090030). */
+export const KITCHEN_CODES: PermissionCode[] = [
+  'item.view', 'location.view', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create',
+];
 
-/** Starting values: Owner everything, Manager every grantable code, Store Keeper none, Kitchen KITCHEN_CODES. */
+/** ADR-0019 OQ-5 Store Keeper starting values (migration 202612090030). */
+export const STORE_KEEPER_CODES: PermissionCode[] = [
+  'item.view', 'location.view', 'transfer.view', 'transfer.send', 'requisition.view', 'requisition.fulfil',
+];
+
+/** Starting values: Owner everything, Manager every grantable code, Store Keeper STORE_KEEPER_CODES, Kitchen KITCHEN_CODES. */
 export function defaultPermissions(role: Role): PermissionCode[] {
   if (role === 'OWNER') return [...ALL_CODES];
   if (role === 'MANAGER') return [...GRANTABLE_CODES];
   if (role === 'KITCHEN') return [...KITCHEN_CODES];
+  if (role === 'STORE_KEEPER') return [...STORE_KEEPER_CODES];
   return [];
 }

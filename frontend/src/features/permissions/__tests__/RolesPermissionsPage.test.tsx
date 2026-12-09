@@ -98,6 +98,7 @@ describe('Roles & permissions — the matrix', () => {
       'Locations',
       'Stock',
       'Transfers',
+      'Kitchen demands',
       'Administration',
     ]);
 
@@ -410,5 +411,28 @@ describe('Roles & permissions — Kitchen column (ADR-0019 D-02)', () => {
     server = { catalog: PERMISSION_CATALOG, roles };
     await renderPage();
     expect(box('List and open items', 'Kitchen').checked).toBe(false);
+  });
+});
+
+describe('Roles & permissions — receive more than was sent (ADR-0018 update, S1 QA)', () => {
+  it('ticking "Receive a transfer" for the Store Keeper pre-ticks "Receive more than was sent", which can be unticked', async () => {
+    server = matrix({ STORE_KEEPER: ['item.view', 'location.view', 'transfer.view'] });
+    await renderPage();
+    expect(box('Receive more than was sent', 'Store Keeper').checked).toBe(false);
+    await userEvent.click(box('Receive a transfer', 'Store Keeper'));
+    expect(box('Receive a transfer', 'Store Keeper').checked).toBe(true);
+    expect(box('Receive more than was sent', 'Store Keeper').checked).toBe(true);
+    await userEvent.click(box('Receive more than was sent', 'Store Keeper'));
+    expect(box('Receive more than was sent', 'Store Keeper').checked).toBe(false);
+    expect(box('Receive a transfer', 'Store Keeper').checked).toBe(true);
+  });
+
+  it('does not pre-tick it for the Kitchen role, and says it is not meant for Kitchen users', async () => {
+    server = matrix({ KITCHEN: ['item.view', 'location.view', 'transfer.view'] });
+    await renderPage();
+    await userEvent.click(box('Receive a transfer', 'Kitchen'));
+    expect(box('Receive more than was sent', 'Kitchen').checked).toBe(false);
+    expect(screen.getByTestId('receive-excess-kitchen-hint')).toHaveTextContent('Not meant for Kitchen users');
+    expect(screen.getByTestId('kitchen-note')).toHaveTextContent(/not for Kitchen users/);
   });
 });

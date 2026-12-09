@@ -12,6 +12,8 @@ import { StockLedgerPage, StockLocationsPage } from './features/stock';
 import { GoodsReceivingPage } from './features/stock/receiving/GoodsReceivingPage';
 import { StockTransfersPage } from './features/stock/transfers/StockTransfersPage';
 import { MinusStockPage } from './features/stock/negative/MinusStockPage';
+import { DemandsPage } from './features/stock/demands/DemandsPage';
+import { DemandDetailPage } from './features/stock/demands/DemandDetailPage';
 import { FullPageLoading } from './features/auth/AuthLayout';
 import { LoginPage } from './features/auth/LoginPage';
 import { ChangePasswordPage } from './features/auth/ChangePassword';
@@ -78,6 +80,8 @@ function SignedInApp() {
         <Route path="/receiving" element={<GoodsReceivingPage />} />
         <Route path="/transfers" element={<StockTransfersPage />} />
         <Route path="/stock/negative" element={<MinusStockPage />} />
+        <Route path="/stock/demands" element={<DemandsPage />} />
+        <Route path="/stock/demands/:id" element={<DemandDetailPage />} />
         <Route path="/admin/users" element={<UsersPage />} />
         <Route path="/admin/permissions" element={<RolesPermissionsPage />} />
         <Route path="/admin/import" element={<DataImportPage />} />

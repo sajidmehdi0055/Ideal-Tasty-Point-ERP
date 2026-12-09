@@ -28,7 +28,16 @@ export interface ItemInput {
   primary_item_type: PrimaryItemType;
   base_uom: string;
   brand: string;
+  /**
+   * ADR-0019 D-01 "Needs approval before sending to a kitchen" (default No).
+   * Sent only by a user with item.edit; left out otherwise.
+   */
+  needs_kitchen_approval?: boolean;
 }
+
+/** ADR-0019 D-01: on-screen label and the owner's Urdu wording (help text). */
+export const KITCHEN_APPROVAL_LABEL = 'Needs approval before sending to a kitchen';
+export const KITCHEN_APPROVAL_HELP_URDU = 'Kitchen ko bhejne ke liye manzoori chahiye';
 
 export interface Item extends ItemInput {
   id: string;
