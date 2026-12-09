@@ -731,3 +731,15 @@ For the Master to put to the owner (suggested numbers Q-044 …). Each has a rec
 | NQ-7 | **Internet down:** phones with the app closed get nothing until the line is back (a phone-system limit). Store and kitchen tablets can keep the ERP open on WiFi to get live alerts with sound — but today a login ends after 30 minutes without use (Q-013). Should those tablets stay logged in? | (a) keep the 30-minute logout everywhere; (b) store / kitchen tablets stay logged in during the shift | **(a) for the pilot**, decided together with Q-013; phone notifications still arrive while the internet works. Revisit with P4. | nothing in P1 (P4 / Q-013) |
 
 Not asked (technical, decided in this design): SSE instead of WebSocket; Web Push with `node:crypto` (no new dependency); the outbox and worker in PostgreSQL; collapse and dedupe; nothing deleted; actor not notified of their own action; the 3-second push delay, TTLs and retries.
+
+## 15. Owner answers (2026-12-09, Asia/Karachi ~18:20, question form)
+
+| # | Answer |
+|---|---|
+| NQ-1 | Confirmed: the six first events as listed (minus alert only when a balance first goes below zero). |
+| NQ-2 | (a) every authorised person at once. |
+| NQ-3 | Build escalation, starting switched off; the Owner sets minutes and people on the settings screen. |
+| NQ-4 | (b) short text on the lock screen; details one tap later. |
+| NQ-5 | **(a) approve directly from the lock-screen notification**, with the owner-accepted safeguards: only on a phone where the approver's own login is active (the push subscription belongs to that user and session), the phone must have its own PIN / fingerprint lock (an Owner policy — a web app cannot verify it), and every such approval is recorded as "from notification" with the device. |
+| NQ-6 | WhatsApp / SMS later (after the store pilot). |
+| NQ-7 | (a) keep the 30-minute logout everywhere for the pilot; revisit with P4 / Q-013. |
