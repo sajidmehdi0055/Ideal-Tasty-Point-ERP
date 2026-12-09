@@ -314,3 +314,101 @@ Not built in P1; no provider is chosen (cost and provider are the owner's choice
 - a `DeliveryChannel` interface in `notifications/application/channels.ts` with the push sender as its first implementation: `deliver(notification, recipient) → SENT | SKIPPED | RETRY | GONE`;
 - a later adapter adds a `channel_delivery` table shaped like `push_delivery` (per notification, per channel, unique per version), a per-event-type switch ("critical only") in the settings of section 5, and the recipient's phone number (not stored today);
 - the same 2.3 privacy rule applies, and more strictly: a WhatsApp / SMS text is stored by a third party in clear, so it carries the document number and a link, never quantities.
+
+---
+
+## 4. Actions from a notification
+
+### 4.1 The rule: a notification is never trusted
+
+An Approve or Reject button is a shortcut to the **normal API call** the person could make from the record's own screen. The notification gives the record id; everything else is decided by the API as usual: session, `requisition.approve`, branch and Kitchen scope, the record's current state, the ADR-0019 rules (decisions final, reason required to reject). A forged, old or foreign notification can therefore do nothing the user could not do anyway. There is no "notification action" endpoint that changes business data, and no capability token in a push.
+
+### 4.2 Approve / Reject for `requisition.approval_needed`
+
+| Where | Approve | Reject |
+|---|---|---|
+| In-app (toast, bell panel, centre) | The app fetches the demand fresh (`GET /api/inventory/requisitions/:id`). If the lines now WAITING are exactly the ones named in the notification, it sends `POST /api/inventory/requisitions/:id/decisions` with every one of them `APPROVE` at the requested quantity: **one tap**. If they differ (someone decided some, or a setting change made more wait, OQ-2), it shows the fresh list and one "Approve these" button instead. | Opens a small dialog: reason (required, ADR-0019), applies to every waiting line; "Reject" sends the decisions. |
+| Phone push (P1b) | Opens the app at the notification (`?via=push&do=approve`). After login if the session has ended, the app shows the fresh waiting lines and one **Approve** button (NQ-5). | Same, with the reason dialog. |
+| Approve a lower quantity, or decide lines differently | "Open" → the demand detail screen (S2 Approve lines dialog). | |
+
+The buttons are shown only if the user's current permissions (from `/api/auth/me`) include the notification's `required_permission`; otherwise only "Open".
+
+**Linking the action to the notification (audit).** The notification UI adds two optional headers to the normal call: `X-Notification-Id: <uuid>` and `X-Notification-Channel: LIVE | CENTRE | PUSH`. A Fastify `onResponse` hook of the Notifications module, enabled only on routes registered as notification actions (in P1: the decisions route), then writes one `notification_action` row in its own short transaction:
+- only if the notification exists, belongs to the caller and points to the same record as the route; otherwise the headers are ignored (log `NOTIFICATION_LINK_IGNORED`, ids only) and the business call is unaffected;
+- `action` = APPROVE or REJECT (from the body; the notification UI never mixes them);
+- `outcome`: 2xx → `APPLIED` (and `acted_at` set on that notification); 409 `ALREADY_DECIDED` or a 409 status conflict → `ALREADY_DONE`; any other 4xx → `REFUSED`; with `http_status` and `error_code`;
+- a failure to write it is logged and does not change the business response. The authoritative business record stays `stock_requisition_audit`; `notification_action` records that the decision came through a notification, on which channel, and failed attempts.
+
+### 4.3 Idempotent, and stale notifications show the outcome
+
+- **Double tap, retry after a lost answer, two approvers at once:** a line has at most one decision (ADR-0019 OQ-11, UNIQUE in the database), so the second call is refused with 409 `ALREADY_DECIDED` and nothing changes twice. The button is disabled while a call is in flight.
+- **Contract addition to S2** (small, in slice P1a): the 409 `ALREADY_DECIDED` body lists the existing decisions, `lines: [{ line_id, decision, approved_quantity, decided_by_name, decided_at }]` (the caller holds `requisition.approve`, which requires `requisition.view`, so nothing new is revealed). The app shows "Already approved by Ali at 10:42"; if it was the same user with the same decision (their own retry) it simply shows "Approved".
+- **Someone else acted first:** the producer writes the resolve event in that same transaction (2.6); every other approver's notification is resolved within a second and their bell, toast and centre replace the buttons with the outcome ("Approved by Ali · 10:42", "Rejected by Owner", "Demand cancelled", "Superseded"). A push already on a lock screen cannot be recalled reliably; tapping it opens the notification, which shows the outcome and a link to the record.
+- **Permission removed meanwhile:** the API answers 403; the app shows "You can no longer approve this" and the notification disappears at the next refresh (2.4).
+- **Future action types** with no natural one-decision rule must accept an `Idempotency-Key` header (the goods-receipt pattern) before they get a button.
+
+---
+
+## 5. Escalation (PROPOSED — needs the owner's confirmation, NQ-2 / NQ-3)
+
+### 5.1 Behaviour
+
+- **Off by default.** Until an Owner sets a rule, every authorised person gets an actionable notification at once (2.4, the owner's words). No timeout or tier is invented here.
+- An Owner can set, per branch and per actionable event type (6.1):
+  - **First recipients:** which roles get it first (default "everyone authorised"; e.g. "Managers only").
+  - **Up to three steps:** "if still not done after N minutes, also notify roles …" (e.g. Owners), with "remind the earlier recipients again" on or off. N is 1 … 1440 minutes.
+- Escalation only ever reaches people who **hold the event's permission** (2.4 is applied to every step). It widens the circle; it never gives anyone a new right.
+- "Not done" = the event is not resolved (2.6). Approving, rejecting, closing or cancelling stops every pending step at once.
+- A rule change applies to events created after it; steps already scheduled keep their times.
+
+### 5.2 Tables (migration P1c)
+
+```sql
+CREATE TABLE notification_rule (
+  branch_id text NOT NULL,
+  event_type text NOT NULL,
+  first_roles text[],                                   -- NULL = everyone authorised
+  updated_by text NOT NULL, updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (branch_id, event_type),
+  CHECK (first_roles IS NULL OR (cardinality(first_roles) > 0 AND first_roles <@ ARRAY['OWNER','MANAGER','STORE_KEEPER','KITCHEN']))
+);
+CREATE TABLE notification_escalation_step (
+  branch_id text NOT NULL,
+  event_type text NOT NULL,
+  step_no integer NOT NULL CHECK (step_no BETWEEN 1 AND 3),
+  after_minutes integer NOT NULL CHECK (after_minutes BETWEEN 1 AND 1440),
+  add_roles text[] NOT NULL CHECK (cardinality(add_roles) > 0 AND add_roles <@ ARRAY['OWNER','MANAGER','STORE_KEEPER','KITCHEN']),
+  remind_earlier boolean NOT NULL DEFAULT false,
+  PRIMARY KEY (branch_id, event_type, step_no),
+  FOREIGN KEY (branch_id, event_type) REFERENCES notification_rule ON DELETE RESTRICT
+);
+-- step N+1 must wait longer than step N (deferred check at commit)
+CREATE TABLE notification_escalation_timer (
+  id uuid PRIMARY KEY,
+  event_id uuid NOT NULL REFERENCES outbox_event(id) ON DELETE RESTRICT,
+  step_no integer NOT NULL,
+  due_at timestamptz NOT NULL,                          -- event.created_at + after_minutes, database clock
+  status text NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','FIRED','CANCELLED')),
+  fired_at timestamptz,
+  UNIQUE (event_id, step_no)
+);
+CREATE INDEX notification_escalation_timer_due_idx ON notification_escalation_timer (due_at) WHERE status = 'PENDING';
+CREATE TABLE notification_settings_audit ( …standard audit shape (phase4 design 1.1)…,
+  action text NOT NULL CHECK (action IN ('RULE_SET','RULE_REMOVED')) );   -- before / after of rule + steps
+```
+
+Settings are configuration, not history: an Owner may replace or remove a rule (rows replaced like `role_permission`, ADR-0015), and every change is written to the append-only `notification_settings_audit` with before and after. Timers are never deleted (FIRED / CANCELLED).
+
+### 5.3 Job runner without new infrastructure
+
+One **notification worker** runs inside every API process (`startNotificationWorker()` in `server.ts`; `NOTIFICATION_WORKER=off` turns it off, e.g. for a read-only instance or unit tests). It needs no Redis, queue server or cron: PostgreSQL is the queue.
+
+| Work | Claim | Processing | Safe with several processes because |
+|---|---|---|---|
+| Outbox events | `SELECT … FROM outbox_event WHERE processed_at IS NULL AND next_attempt_at <= clock_timestamp() ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 20` | Inside the same transaction (database work only): recipients, notification upserts, push_delivery rows, timers, `processed_at` | A row is locked by one process; a crash rolls everything back and another process takes it. `UNIQUE` indexes stop doubles even if a bug processes twice. |
+| Escalation timers | `… FROM notification_escalation_timer WHERE status = 'PENDING' AND due_at <= clock_timestamp() FOR UPDATE SKIP LOCKED` | Same transaction: event resolved → `CANCELLED`; else notify the step's recipients (`escalation_step = n`, title "Still waiting: …"), queue pushes, `FIRED` | Same as above; times come from the database clock, so server clocks do not matter. |
+| Push deliveries | `… FROM push_delivery WHERE status = 'PENDING' AND not_before <= now AND next_attempt_at <= now AND (lease_until IS NULL OR lease_until < now) FOR UPDATE SKIP LOCKED`, set `lease_until = now + 60 s`, commit | The HTTPS call happens **outside** any transaction; the result is written in a second short transaction | A crash after sending and before recording ends the lease and the push is sent again: the same `Topic` and `tag` make the phone show it once. |
+
+- **Wake-up:** producers `pg_notify('outbox')` in the business transaction; the worker also polls every 5 seconds (outbox, push) and 15 seconds (timers). Polling is a single indexed query, negligible load.
+- **Order per record:** processing a resolve event locks the open need events of that record (`FOR UPDATE`, not SKIP LOCKED), so it waits for a need event that is being processed at that moment and then resolves its fresh notifications. A need event processed **after** its resolve event finds `resolved_at` already set and creates nothing. User cursors are always locked in user-id order, so two worker transactions cannot deadlock on them.
+- **Failures:** an event that throws gets `attempts + 1`, `last_error` (a code), and `next_attempt_at` with back-off (5 s, 30 s, 2 min, 10 min, then hourly). After 10 attempts the worker logs `NOTIFICATION_EVENT_STUCK` (event id and type only) at error level on every further attempt. The Owner's settings screen shows the number of stuck events and failed pushes (8.4).
