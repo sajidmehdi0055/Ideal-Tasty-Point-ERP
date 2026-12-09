@@ -46,3 +46,12 @@ A phone app for the purchaser (new role **Purchaser**), built **after POS / Wait
 - Q-042 Notifications before the store pilot (recommended: right after kitchen demand).
 - Q-043 What the Recovery app does (credit customers or rider cash).
 - Q-020 is partly answered: hosted server; the local-server part is Q-040.
+
+## Update 2026-12-09 (Asia/Karachi ~15:40): owner answers Q-040 to Q-043
+
+| Q | Decision |
+|---|---|
+| Q-040 | **Local server in the restaurant + hosted server, with two-way sync** (D-02 proposal approved). |
+| Q-041 | Phone apps start as **installable web apps**; a store app for customers later if needed. |
+| Q-042 | **Notifications right after kitchen demand**, before the store pilot (Phase P1 next after ADR-0019 S2). |
+| Q-043 | The **Recovery app collects money from credit (udhaar) customers**. Rider cash is collected by the **POS / counter person**, not by the Recovery app ("Rider say cash POS wala wasool kray ga") — part of the POS + Delivery modules. |

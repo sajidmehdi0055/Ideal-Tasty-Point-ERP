@@ -107,10 +107,10 @@ Owner decisions: [ADR-0020](../decisions/ADR-0020-plan-v2-platform-modules-purch
 
 | Slice | Content | Owner input |
 |---|---|---|
-| P1 Notifications | Live in-app notifications with Approve / Reject, phone push, escalation, notification centre; first events: demand approval, minus stock, excess receipt | Q-042 (timing) |
-| P2 Apps structure | One repository: `backend/`, `apps/erp-web`, `apps/*`, `shared/`; installable web apps for phones | Q-041 |
+| P1 Notifications | Live in-app notifications with Approve / Reject, phone push, escalation, notification centre; first events: demand approval, minus stock, excess receipt | Next after ADR-0019 S2 (Q-042) |
+| P2 Apps structure | One repository: `backend/`, `apps/erp-web`, `apps/*`, `shared/`; installable web apps for phones | Installable web apps (Q-041) |
 | P3 Hosting | Cloud server, HTTPS, off-site backup, monitoring | Q-020 (hosted: answered), Q-022 |
-| P4 Offline work | Local server in the restaurant + two-way sync, one home per record, online ordering pauses offline — design first, then in steps | Q-040 |
+| P4 Offline work | Local server in the restaurant + two-way sync, one home per record, online ordering pauses offline — design first, then in steps | Local server + hosted, sync (Q-040) |
 
 ### Phase 5 — Next modules (order: ADR-0020 D-04)
 
@@ -122,7 +122,7 @@ For each module, in this order: requirements interview (module discussion chat o
 | 2 | Purchaser app | ADR-0020 D-05: assigned POs only, no stock, last two prices (permission), records rate / quantity / shop / bill photo, advance cash account |
 | 3 | Delivery + Rider app | Q-024 (`restaurant-cash-control`) |
 | 4 | Customer app + Website | Separate customer login and narrow API; needs P3 / P4 |
-| 5 | Recovery app | Q-043 |
+| 5 | Recovery app | Collects from credit customers (Q-043); rider cash is collected at the POS counter |
 | 6 | Production / recipes, Accounts, HR, CRM | Production links Upper Kitchen preparation to Inventory (INV-02, INV-21, INV-34) |
 
 ## 5. Not planned yet

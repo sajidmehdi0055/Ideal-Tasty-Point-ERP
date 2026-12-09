@@ -73,25 +73,6 @@ A recommendation is the Master's proposal, not an approved rule.
 - Question: deactivating a supplier and deactivating a stock location are Owner-only by earlier decisions, so the permission matrix keeps them locked. Should the Owners be able to give these two to a Manager or Store Keeper too?
 - Recommendation: keep them Owner-only for now.
 
-### Q-040 — Working without internet
-- Blocks: Phase P4.
-- Question: keep a small local server in the restaurant (works on WiFi without internet, syncs with the hosted server), or run everything only on the hosted server (inside work stops when the internet is down)?
-- Recommendation: local server + hosted server with sync.
-
-### Q-041 — Phone apps
-- Blocks: Phase P2.
-- Question: start with installable web apps (installed from the browser, updated instantly), or store apps (Play Store) from the start?
-- Recommendation: installable web apps first; a store app for customers later if needed.
-
-### Q-042 — When notifications come
-- Blocks: Phase P1 timing.
-- Question: build notifications right after kitchen demand, before the store pilot?
-- Recommendation: yes, approvals depend on them.
-
-### Q-043 — Recovery app
-- Blocks: Phase 5 item 5.
-- Question: what does the Recovery app do — collect money from credit customers, collect cash from riders, or both?
-
 ### Q-028 (remainder) — Deactivating "Generic / No Brand"
 - Question: brand names can no longer be changed (answered). May "Generic / No Brand" still be deactivated?
 - Recommendation: no, keep it always active, because items without a brand use it.
@@ -100,6 +81,10 @@ A recommendation is the Master's proposal, not an approved rule.
 
 | ID | Decision | Date | Record |
 |---|---|---|---|
+| Q-043 | Recovery app collects from credit customers; rider cash is collected at the POS counter | 2026-12-09 | ADR-0020 (update) |
+| Q-042 | Notifications right after kitchen demand, before the store pilot | 2026-12-09 | ADR-0020 (update) |
+| Q-041 | Phone apps start as installable web apps | 2026-12-09 | ADR-0020 (update) |
+| Q-040 | Local server in the restaurant + hosted server with two-way sync | 2026-12-09 | ADR-0020 (update) |
 | Q-039 | Plan v2: hosted server with offline work, fastest notifications with approvals, POS + Waiter + Kitchen screen first, Purchaser app (assigned POs, no stock, last two prices by permission, rate / qty / shop / bill photo, advance cash), built after POS / Waiter | 2026-12-09 | [ADR-0020](../decisions/ADR-0020-plan-v2-platform-modules-purchaser-app.md) |
 | Q-038 | No upper limit on receiving more than was sent on a transfer (permission, reason, confirmation, audit) | 2026-12-09 | ADR-0019 (update 2) |
 | Q-037 | Approval items cannot be received from a supplier directly at a kitchen; received at a store, then demand | 2026-12-09 | ADR-0019 (update 2) |
