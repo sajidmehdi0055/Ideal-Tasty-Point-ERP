@@ -35,7 +35,7 @@ const record: StockCountRecord = {
   id: COUNT_ID, count_number: 'CNT-000007', branch_id: 'branch-1', location_id: LOCATION_ID, location_name: 'Main Store',
   scope: 'ALL', status: 'SUBMITTED', round: 2, status_reason: null, recount_reason: 'Count rice again', note: null,
   started_by: 'keeper-1', started_by_name: 'Asad', submitted_by: 'keeper-1', submitted_by_name: 'Asad', submitted_at: '2026-12-10T05:20:00.000Z',
-  finalised_by: null, finalised_by_name: null, finalised_at: null, created_at: '2026-12-10T05:00:00.000Z', updated_at: '2026-12-10T05:20:00.000Z',
+  finalised_by: null, finalised_by_name: null, finalised_at: null, created_at: '2026-12-10T05:00:00.000Z', updated_at: '2026-12-10T05:20:00.000Z', live_version: '4',
   lines: [{
     id: LINE_ID, line_no: 1, item_id: ITEM_ID, item_code: 'ITM-000021', item_name: 'Rice Sella', base_uom: 'kg',
     counted_quantity: '48.000000', counted_at: '2026-12-10T05:12:40.000Z', counted_by: 'keeper-1', counted_by_name: 'Asad', note: null,
