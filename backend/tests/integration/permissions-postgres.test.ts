@@ -96,7 +96,7 @@ describe('Identity 1B: permission matrix (real PostgreSQL)', () => {
     expect(rows.every(r => r.granted_by === null)).toBe(true);
     const matrix = await app.inject({ method: 'GET', url: '/api/permissions', headers: await ownerAuth() });
     expect(matrix.json().roles.MANAGER).toEqual([...GRANTABLE_CODES]);
-    expect((await login('first.owner', OWNER_PASSWORD)).user.permissions).toHaveLength(31);
+    expect((await login('first.owner', OWNER_PASSWORD)).user.permissions).toHaveLength(32);
   });
 
   it('a Store Keeper allowed receipt.create can receive goods but cannot adjust stock', async () => {

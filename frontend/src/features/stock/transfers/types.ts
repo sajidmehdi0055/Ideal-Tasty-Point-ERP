@@ -71,6 +71,8 @@ export interface NegativeStockLine {
   base_uom: string;
   location_id: string;
   location_name: string;
-  current_balance: string;
-  balance_after: string;
+  /** Left out (with `will_go_negative: true`) for a caller without `stock.view` (security review 2026-12-09). */
+  current_balance?: string;
+  balance_after?: string;
+  will_go_negative?: true;
 }

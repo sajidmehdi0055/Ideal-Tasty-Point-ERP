@@ -255,6 +255,17 @@ describe('StockLocationsPage (UI-STOCK-002, desktop)', () => {
     expect(within(dialog).getByText('409 · LOCATION_HAS_PENDING_TRANSFERS')).toBeInTheDocument();
   });
 
+  it('turns a server 409 LOCATION_HAS_KITCHEN_USERS (ADR-0019 D-02) into the Cannot deactivate dialog', async () => {
+    vi.mocked(stockApi.updateLocation).mockRejectedValue(new ApiError(409, 'LOCATION_HAS_KITCHEN_USERS', 'x'));
+    renderPage();
+    await screen.findByRole('table');
+    await userEvent.click(screen.getByRole('button', { name: 'Deactivate Freezer 2' }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Deactivate' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Cannot deactivate “Freezer 2”' });
+    expect(within(dialog).getByText(/Kitchen users work in this kitchen/)).toBeInTheDocument();
+    expect(within(dialog).getByText('409 · LOCATION_HAS_KITCHEN_USERS')).toBeInTheDocument();
+  });
+
   it('activates directly and reports 409 PARENT_INACTIVE in a banner', async () => {
     vi.mocked(stockApi.updateLocation).mockRejectedValue(new ApiError(409, 'PARENT_INACTIVE', 'x'));
     renderPage();

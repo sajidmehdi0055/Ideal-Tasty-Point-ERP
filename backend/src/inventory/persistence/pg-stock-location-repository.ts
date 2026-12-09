@@ -84,6 +84,12 @@ export class PgStockLocationRepository implements StockLocationRepository {
             [id],
           );
           if (stock.rowCount) throw new AppError(409, 'LOCATION_HAS_STOCK', 'A location that still holds stock cannot be deactivated');
+          // ADR-0019 D-02: a kitchen an active Kitchen user works in stays active (trigger backstop too).
+          const kitchenUsers = await client.query('SELECT 1 FROM app_user WHERE kitchen_location_id = $1 AND active LIMIT 1', [id]);
+          if (kitchenUsers.rowCount) {
+            throw new AppError(409, 'LOCATION_HAS_KITCHEN_USERS',
+              'Kitchen users work in this kitchen; link them to another kitchen or make them inactive first');
+          }
           const children = await client.query('SELECT 1 FROM stock_location WHERE parent_id = $1 AND active LIMIT 1', [id]);
           if (children.rowCount) {
             throw new AppError(409, 'LOCATION_HAS_ACTIVE_CHILDREN', 'Deactivate the freezer locations under this location first');

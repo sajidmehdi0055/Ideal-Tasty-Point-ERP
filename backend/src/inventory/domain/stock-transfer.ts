@@ -121,6 +121,14 @@ export interface NegativeStockLine {
   balance_after: string;
 }
 
+/**
+ * The line of a 409 STOCK_WILL_GO_NEGATIVE as the caller sees it: without
+ * `stock.view` the balances are left out and `will_go_negative: true` says
+ * only that the balance goes below zero (security review 2026-12-09).
+ */
+export type NegativeStockWarningLine = NegativeStockLine
+  | (Omit<NegativeStockLine, 'current_balance' | 'balance_after'> & { will_go_negative: true });
+
 export interface StockTransfer {
   id: string;
   transfer_number: string;

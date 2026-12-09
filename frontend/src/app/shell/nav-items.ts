@@ -14,7 +14,7 @@ import {
   UsersIcon,
   WarehouseIcon,
 } from '../../design-system/icons';
-import { canAny, type PermissionCode } from '../../lib/auth-types';
+import { canAny, type PermissionCode, type Role } from '../../lib/auth-types';
 
 export interface NavItem {
   to: string;
@@ -23,6 +23,12 @@ export interface NavItem {
   icon: ComponentType<SVGProps<SVGSVGElement>>;
   /** Identity 1B: shown only when the user has at least one of these (the screen's view permission). */
   permissions: readonly PermissionCode[];
+  /**
+   * ADR-0019 D-02 / design section 4: not offered to a Kitchen user in the
+   * sidebar. Their view permission is held only because transfers require it
+   * (item and location names); the page itself stays permission-checked.
+   */
+  hiddenForKitchen?: boolean;
 }
 
 export interface NavSection {
@@ -38,7 +44,7 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     label: 'Inventory',
     items: [
-      { to: '/items', label: 'Item Master', pending: false, icon: PackageIcon, permissions: ['item.view'] },
+      { to: '/items', label: 'Item Master', pending: false, icon: PackageIcon, permissions: ['item.view'], hiddenForKitchen: true },
       {
         to: '/catalog-settings',
         label: 'Catalog Settings',
@@ -77,6 +83,7 @@ export const NAV_SECTIONS: NavSection[] = [
         pending: false,
         icon: WarehouseIcon,
         permissions: ['location.view'],
+        hiddenForKitchen: true,
       },
       { to: '/stock/ledger', label: 'Stock Ledger', pending: false, icon: BoxesIcon, permissions: ['stock.view'] },
       // Phase 2E / 2F: appended after the existing Stock entries.
@@ -104,9 +111,10 @@ export const NAV_SECTIONS: NavSection[] = [
 ];
 
 /** The entries the signed-in user may see; a section with none left is not shown. */
-export function navSectionsFor(permissions: readonly PermissionCode[]): NavSection[] {
+export function navSectionsFor(permissions: readonly PermissionCode[], role?: Role): NavSection[] {
   const user = { permissions: [...permissions] };
-  return NAV_SECTIONS.map(section => ({ ...section, items: section.items.filter(item => canAny(user, item.permissions)) })).filter(
+  const visible = (item: NavItem) => canAny(user, item.permissions) && !(role === 'KITCHEN' && item.hiddenForKitchen);
+  return NAV_SECTIONS.map(section => ({ ...section, items: section.items.filter(visible) })).filter(
     section => section.items.length > 0,
   );
 }

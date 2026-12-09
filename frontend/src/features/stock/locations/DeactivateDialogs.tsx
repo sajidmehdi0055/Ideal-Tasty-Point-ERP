@@ -4,12 +4,17 @@ import { CircleAlertIcon, PowerIcon, TriangleAlertIcon } from '../../../design-s
 import { describeActiveChangeError } from '../format';
 import type { StockLocation } from '../types';
 
-export type BlockedReason = 'LOCATION_HAS_STOCK' | 'LOCATION_HAS_ACTIVE_CHILDREN' | 'LOCATION_HAS_PENDING_TRANSFERS';
+export type BlockedReason =
+  | 'LOCATION_HAS_STOCK'
+  | 'LOCATION_HAS_ACTIVE_CHILDREN'
+  | 'LOCATION_HAS_PENDING_TRANSFERS'
+  | 'LOCATION_HAS_KITCHEN_USERS';
 
 export const BLOCKED_REASONS: readonly BlockedReason[] = [
   'LOCATION_HAS_STOCK',
   'LOCATION_HAS_ACTIVE_CHILDREN',
   'LOCATION_HAS_PENDING_TRANSFERS',
+  'LOCATION_HAS_KITCHEN_USERS',
 ];
 
 export function isBlockedReason(code: string): code is BlockedReason {
@@ -90,12 +95,15 @@ const PRIMARY_TEXT: Record<BlockedReason, (itemsInStock: number | undefined) => 
     'Active freezers still sit under this location. Deactivate those freezers first, then try again.',
   LOCATION_HAS_PENDING_TRANSFERS: () =>
     'A sent transfer to or from this location is not yet received. Receive or cancel it first, then try again.',
+  LOCATION_HAS_KITCHEN_USERS: () =>
+    'Kitchen users work in this kitchen. Link them to another kitchen or make them inactive under Administration → Users first, then try again.',
 };
 
 const OTHER_TEXT: Record<BlockedReason, string> = {
   LOCATION_HAS_STOCK: 'the location still holds stock',
   LOCATION_HAS_ACTIVE_CHILDREN: 'active freezers still sit under it',
   LOCATION_HAS_PENDING_TRANSFERS: 'a sent transfer to or from it is not yet received',
+  LOCATION_HAS_KITCHEN_USERS: 'an active Kitchen user works in it',
 };
 
 interface CannotDeactivateDialogProps {

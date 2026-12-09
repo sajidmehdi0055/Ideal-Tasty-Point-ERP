@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Button, Input, Modal } from '../../../design-system/components';
 import { CircleAlertIcon, InfoIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
+import { useCan } from '../../../lib/auth';
 import { formatQuantity } from '../../../lib/format';
 import type { ItemLookup } from '../item-lookup';
 import { codeSuffix, describeStockError } from '../format';
@@ -39,6 +40,10 @@ interface ReceiveTransferDialogProps {
 
 const FORM_ID = 'receive-transfer-form';
 
+/** Shown when a user without transfer.receive_excess enters more than was sent (server: 403 EXCESS_NOT_ALLOWED). */
+export const EXCESS_NOT_ALLOWED_MESSAGE =
+  'Receiving more than was sent needs a Manager. Enter the quantity sent and report the difference.';
+
 /** Received − sent in millionths, or null while the received text is not a valid quantity. */
 export function differenceOf(sent: string, received: string): bigint | null {
   const trimmed = received.trim();
@@ -71,6 +76,8 @@ export function ReceiveTransferDialog({ transfer, fromLabel, toLabel, items, onR
   const [formError, setFormError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
   const [negative, setNegative] = useState<NegativeStockLine[] | null>(null);
+  // ADR-0018 addition (security review 2026-12-09): more than sent needs transfer.receive_excess.
+  const mayReceiveExcess = useCan()('transfer.receive_excess');
 
   const inputOf = (line: StockTransferLine): LineInput => inputs[line.id] ?? { received: '', reason: '' };
 
@@ -98,6 +105,7 @@ export function ReceiveTransferDialog({ transfer, fromLabel, toLabel, items, onR
       const difference = differenceOf(line.sent_quantity, trimmed);
       if (!trimmed) errs.received = 'Enter the quantity that arrived (0 if nothing arrived).';
       else if (difference === null) errs.received = 'Use a plain number with up to 12 digits and up to 6 decimals, e.g. 9.5.';
+      else if (difference > 0n && !mayReceiveExcess) errs.received = EXCESS_NOT_ALLOWED_MESSAGE;
       else if (difference !== 0n) {
         if (!input.reason.trim()) errs.reason = 'A reason is required when the difference is not 0.';
         else if (input.reason.trim().length > MAX_TRANSFER_REASON_CHARS) errs.reason = `Use at most ${MAX_TRANSFER_REASON_CHARS} characters.`;
@@ -132,6 +140,9 @@ export function ReceiveTransferDialog({ transfer, fromLabel, toLabel, items, onR
       case 'VARIANCE_REASON_REQUIRED':
         if (line) setErrors({ [line.id]: { reason: `A reason is required when the difference is not 0. ${suffix}` } });
         else setFormError(`${error.message} ${suffix}`);
+        return;
+      case 'EXCESS_NOT_ALLOWED':
+        setFormError(`${EXCESS_NOT_ALLOWED_MESSAGE} ${suffix}`);
         return;
       case 'VARIANCE_REASON_NOT_ALLOWED':
         if (line) setErrors({ [line.id]: { reason: `A reason is only kept when the difference is not 0. ${suffix}` } });
@@ -256,7 +267,7 @@ export function ReceiveTransferDialog({ transfer, fromLabel, toLabel, items, onR
                     autoComplete="off"
                     value={input.received}
                     onChange={event => setInput(line.id, { received: event.target.value })}
-                    hint="Change if the count differs."
+                    hint={mayReceiveExcess ? 'Change if the count differs.' : 'At most the sent quantity.'}
                     error={lineErrors?.received}
                     disabled={submitting}
                   />
@@ -283,12 +294,12 @@ export function ReceiveTransferDialog({ transfer, fromLabel, toLabel, items, onR
                     disabled={submitting || !needsReason}
                   />
                 </div>
-                {excess ? (
+                {excess && mayReceiveExcess ? (
                   <p className="text-xs text-info-700">
                     Extra of {formatQuantityValue(difference ?? 0n)} {unit} — taken out of {fromLabel}; its balance may go below
                     zero.
                   </p>
-                ) : needsReason ? (
+                ) : needsReason && !excess ? (
                   <p className="text-xs text-warning-700">
                     Shortage of {formatQuantityValue(-(difference ?? 0n))} {unit} — recorded on the transfer; it does not go back to
                     any location.

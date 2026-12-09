@@ -1,16 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
-import type { AuthContext } from '../../auth/context.js';
+import { hasPermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import type { StockTransferRepository } from '../application/stock-transfer-repository.js';
 import type {
-  NegativeStockLine, StockTransfer, StockTransferInput, StockTransferLine, StockTransferListQuery, StockTransferReceiveInput,
+  NegativeStockLine, NegativeStockWarningLine, StockTransfer, StockTransferInput, StockTransferLine, StockTransferListQuery, StockTransferReceiveInput,
   StockTransferSummary,
 } from '../domain/stock-transfer.js';
 import type { StockMovement } from '../domain/stock.js';
 import { appendStockMovementAudit } from './stock-audit.js';
 import { appendStockTransferAudit, type NegativeStockConfirmation } from './stock-transfer-audit.js';
 import { withTransaction } from './transaction.js';
+import { allowedLocationIds } from './kitchen-scope.js';
 
 type Queryable = Pool | PoolClient;
 type HeaderRow = Omit<StockTransfer, 'created_at' | 'updated_at' | 'lines'> & { created_at: Date; updated_at: Date };
@@ -73,11 +74,20 @@ const warningLine = (c: BalanceCheck): NegativeStockLine => ({
   location_id: c.location_id, location_name: c.location_name, current_balance: c.current_balance, balance_after: c.balance_after,
 });
 
+/** The warning line for the caller: balances only with `stock.view` (security review 2026-12-09). */
+function warningFor(line: NegativeStockLine, auth: AuthContext): NegativeStockWarningLine {
+  if (hasPermission(auth, 'stock.view')) return line;
+  const { current_balance: _current, balance_after: _after, ...rest } = line;
+  void _current;
+  void _after;
+  return { ...rest, will_go_negative: true };
+}
+
 /**
  * ADR-0018 D-02: without confirmNegative, a line that would leave a balance
  * below zero stops the request with 409 STOCK_WILL_GO_NEGATIVE (nothing is
  * written: the caller's transaction rolls back). With it, returns what the
- * audit row records; null when no line goes below zero.
+ * audit row records (always with the balances); null when no line goes below zero.
  */
 function confirmNegative(checks: BalanceCheck[], confirmed: boolean | undefined, auth: AuthContext): NegativeStockConfirmation | null {
   const negative = checks.filter(c => c.negative).map(warningLine);
@@ -85,17 +95,24 @@ function confirmNegative(checks: BalanceCheck[], confirmed: boolean | undefined,
   if (confirmed !== true) {
     const places = [...new Set(negative.map(l => l.location_name))].join(', ');
     throw new AppError(409, 'STOCK_WILL_GO_NEGATIVE',
-      `Stock at ${places} will go below zero; send again with confirmNegative: true to save anyway`, { lines: negative });
+      `Stock at ${places} will go below zero; send again with confirmNegative: true to save anyway`,
+      { lines: negative.map(line => warningFor(line, auth)) });
   }
   return { confirmed_by: auth.userId, confirmed_role: auth.role, lines: negative };
 }
 
-/** Branch-scoped header (branch inherited from the source location); optionally row-locked. */
-async function selectHeader(client: Queryable, id: string, branchId: string, lock: boolean): Promise<HeaderRow | null> {
+/**
+ * Branch-scoped header (branch inherited from the source location); optionally
+ * row-locked. `scope` (Kitchen users, ADR-0019 D-02): only a transfer whose
+ * destination is in the kitchen set is found; null = no limit.
+ */
+async function selectHeader(
+  client: Queryable, id: string, branchId: string, lock: boolean, scope: string[] | null = null,
+): Promise<HeaderRow | null> {
   const result = await client.query<HeaderRow>(
     `SELECT ${HEADER_COLUMNS} FROM stock_transfer st JOIN stock_location sl ON sl.id = st.from_location_id
-     WHERE st.id = $1 AND sl.branch_id = $2${lock ? ' FOR UPDATE OF st' : ''}`,
-    [id, branchId],
+     WHERE st.id = $1 AND sl.branch_id = $2 AND ($3::uuid[] IS NULL OR st.to_location_id = ANY($3::uuid[]))${lock ? ' FOR UPDATE OF st' : ''}`,
+    [id, branchId, scope],
   );
   return result.rows[0] ?? null;
 }
@@ -176,6 +193,9 @@ export class PgStockTransferRepository implements StockTransferRepository {
       const from = locationById.get(input.from_location_id);
       const to = locationById.get(input.to_location_id);
       if (!from || !to || from.branch_id !== auth.branchId || to.branch_id !== auth.branchId) return null;
+      // A Kitchen user (if ever granted transfer.send) sends only from their kitchen set (ADR-0019 D-02).
+      const scope = await allowedLocationIds(client, auth);
+      if (scope && !scope.includes(from.id)) return null;
       const itemIds = [...new Set(input.lines.map(l => l.item_id))].sort();
       // FOR SHARE (in id order, after the location): an item cannot be deactivated while this send is in flight.
       const items = await client.query<{ id: string; branch_id: string; active: boolean }>(
@@ -229,7 +249,8 @@ export class PgStockTransferRepository implements StockTransferRepository {
   async receive(id: string, input: StockTransferReceiveInput, auth: AuthContext): Promise<StockTransfer | null> {
     return withTransaction(this.pool, async (client) => {
       // Row lock first: a concurrent receive/cancel of this transfer waits here.
-      const header = await selectHeader(client, id, auth.branchId, true);
+      const scope = await allowedLocationIds(client, auth);
+      const header = await selectHeader(client, id, auth.branchId, true, scope);
       if (!header) return null;
       if (header.status !== 'SENT') throw statusConflict(header, 'received');
       const before = await detail(client, header);
@@ -256,6 +277,11 @@ export class PgStockTransferRepository implements StockTransferRepository {
           throw new AppError(400, 'VARIANCE_REASON_NOT_ALLOWED', `${ref}: variance_reason is only allowed when the received quantity differs from the sent quantity`);
         }
       });
+      // Receiving more than was sent needs transfer.receive_excess (ADR-0018 addition, security review 2026-12-09).
+      if (quantities.rows.some(q => q.has_excess) && !hasPermission(auth, 'transfer.receive_excess')) {
+        throw new AppError(403, 'EXCESS_NOT_ALLOWED',
+          'Receiving more than was sent needs a Manager; enter the quantity sent and report the difference');
+      }
       const excessLines = ordered.flatMap(({ line }, i) => (quantities.rows[i]!.has_excess
         ? [{ lineNo: line.line_no, itemId: line.item_id, quantity: quantities.rows[i]!.excess }] : []));
 
@@ -290,7 +316,7 @@ export class PgStockTransferRepository implements StockTransferRepository {
 
   async cancel(id: string, reason: string, auth: AuthContext): Promise<StockTransfer | null> {
     return withTransaction(this.pool, async (client) => {
-      const header = await selectHeader(client, id, auth.branchId, true);
+      const header = await selectHeader(client, id, auth.branchId, true, await allowedLocationIds(client, auth));
       if (!header) return null;
       if (header.status !== 'SENT') throw statusConflict(header, 'cancelled');
       const before = await detail(client, header);
@@ -317,14 +343,15 @@ export class PgStockTransferRepository implements StockTransferRepository {
        JOIN stock_location sl ON sl.id = st.from_location_id
        JOIN stock_location tl ON tl.id = st.to_location_id
        WHERE sl.branch_id = $1 AND tl.branch_id = $1 AND ($2::text IS NULL OR st.status = $2)
+         AND ($3::uuid[] IS NULL OR st.to_location_id = ANY($3::uuid[]))
        ORDER BY st.created_at DESC, st.id`,
-      [auth.branchId, query.status ?? null],
+      [auth.branchId, query.status ?? null, await allowedLocationIds(this.pool, auth)],
     );
     return result.rows.map(r => isoHeader(r));
   }
 
   async get(id: string, auth: AuthContext): Promise<StockTransfer | null> {
-    const header = await selectHeader(this.pool, id, auth.branchId, false);
+    const header = await selectHeader(this.pool, id, auth.branchId, false, await allowedLocationIds(this.pool, auth));
     return header ? detail(this.pool, header) : null;
   }
 }

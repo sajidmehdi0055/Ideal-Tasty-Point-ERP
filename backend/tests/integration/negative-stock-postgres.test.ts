@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { Pool } from 'pg';
 import type { PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -20,6 +22,10 @@ import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
 
+/** node-pg-migrate's `up N` counts migrations: N = migrations up to and including ADR-0018. */
+const UP_TO_ADR18 = String(readdirSync(resolve('migrations')).filter(f => f.endsWith('.sql')).sort()
+  .indexOf('202612090010_inventory_negative_stock_transfers.sql') + 1);
+
 const connectionString = process.env.TEST_DATABASE_URL;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
 
@@ -37,10 +43,10 @@ function repositories(pool: Pool) {
   };
 }
 
-const owner: AuthContext = { userId: 'owner-a', role: 'OWNER', branchId: 'branch-a' };
-const managerA: AuthContext = { userId: 'manager-a', role: 'MANAGER', branchId: 'branch-a' };
-const managerB: AuthContext = { userId: 'manager-b', role: 'MANAGER', branchId: 'branch-b' };
-const keeperA: AuthContext = { userId: 'keeper-a', role: 'STORE_KEEPER', branchId: 'branch-a' };
+const owner: AuthContext = withRoleDefaults({ userId: 'owner-a', role: 'OWNER', branchId: 'branch-a' });
+const managerA: AuthContext = withRoleDefaults({ userId: 'manager-a', role: 'MANAGER', branchId: 'branch-a' });
+const managerB: AuthContext = withRoleDefaults({ userId: 'manager-b', role: 'MANAGER', branchId: 'branch-b' });
+const keeperA: AuthContext = withRoleDefaults({ userId: 'keeper-a', role: 'STORE_KEEPER', branchId: 'branch-a' });
 const uniq = (label: string) => `${label} ${randomUUID().slice(0, 8)}`;
 
 describe('ADR-0018 negative stock on transfers (real PostgreSQL)', () => {
@@ -381,9 +387,13 @@ describe('ADR-0018 negative stock on transfers (real PostgreSQL)', () => {
 
   it('migration Down refuses while ADR-0018 data exists (excess rows, negative balances) and changes nothing', async () => {
     // This schema has TRANSFER_EXCESS_OUT rows and negative balances by now.
+    // The later ADR-0019 S1 migration (no Kitchen data here) rolls back first.
+    await runAuthoritativeMigrateDown(connectionString, schema);
+    expect(await count('pgmigrations', `name = '202612090020_identity_kitchen_role'`)).toBe(0);
     await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/TRANSFER_EXCESS_OUT stock movements exist/);
     expect(await count('pgmigrations', `name = '202612090010_inventory_negative_stock_transfers'`)).toBe(1);
     expect(await count('role_permission', `permission_code = 'stock.negative.view'`)).toBe(1);
+    await runAuthoritativeMigrate(connectionString, schema);
     const { i, from, to } = await stocked('1');
     await expect(send(from.id, to.id, i.id, '2', true)).resolves.toMatchObject({ status: 'SENT' });
   });
@@ -398,7 +408,8 @@ describe('ADR-0018 migration Down on other data (real PostgreSQL)', () => {
     await bootstrap.query(`CREATE SCHEMA ${schema}`);
     await bootstrap.end();
     created.push(schema);
-    await runAuthoritativeMigrate(connectionString!, schema);
+    // Up to ADR-0018 only: Down then rolls back exactly that migration.
+    await runAuthoritativeMigrate(connectionString!, schema, UP_TO_ADR18);
     const pool = new Pool({ connectionString, options: `-c search_path=${schema}` });
     admins.push(pool);
     return { schema, pool, repos: repositories(pool) };

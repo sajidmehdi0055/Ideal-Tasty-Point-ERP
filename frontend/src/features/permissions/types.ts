@@ -1,8 +1,8 @@
 import type { PermissionCode, Role } from '../../lib/auth-types';
 
 /** Types from docs/engineering/identity-1b-contract.md. */
-export type EditableRole = 'MANAGER' | 'STORE_KEEPER';
-export const EDITABLE_ROLES: readonly EditableRole[] = ['MANAGER', 'STORE_KEEPER'];
+export type EditableRole = 'MANAGER' | 'STORE_KEEPER' | 'KITCHEN';
+export const EDITABLE_ROLES: readonly EditableRole[] = ['MANAGER', 'STORE_KEEPER', 'KITCHEN'];
 
 export interface PermissionInfo {
   code: PermissionCode;
@@ -15,7 +15,8 @@ export interface PermissionInfo {
 
 export interface PermissionMatrix {
   catalog: PermissionInfo[];
-  roles: Record<Role, PermissionCode[]>;
+  /** KITCHEN is missing from a server older than ADR-0019 S1; treated as an empty list. */
+  roles: Record<Exclude<Role, 'KITCHEN'>, PermissionCode[]> & { KITCHEN?: PermissionCode[] };
 }
 
 export type OverrideEffect = 'GRANT' | 'DENY';

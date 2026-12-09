@@ -2,12 +2,16 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { AppError } from '../../errors.js';
 import type {
-  PermissionGrants, AuditEvent, IdentityRepository, IdentityTransaction, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionRecord, UserChanges,
+  PermissionGrants, AuditEvent, IdentityRepository, IdentityTransaction, KitchenLinkLocation, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionRecord, UserChanges,
 } from '../application/identity-repository.js';
 import type { EditableRole, PermissionOverride } from '../domain/permissions.js';
 import type { Role, UserRecord } from '../domain/user.js';
 
-const USER_COLUMNS = `id, username, display_name, role, branch_id, password_hash, must_change_password, active,
+// kitchen_location_name: the linked kitchen's name (ADR-0019 D-02); the unqualified
+// kitchen_location_id inside the subquery is app_user's column.
+const USER_COLUMNS = `id, username, display_name, role, branch_id, kitchen_location_id,
+  (SELECT sl.name FROM stock_location sl WHERE sl.id = kitchen_location_id) AS kitchen_location_name,
+  password_hash, must_change_password, active,
   failed_login_count, locked_until, last_login_at, password_changed_at, created_at, updated_at`;
 const SESSION_COLUMNS = 'id, user_id, created_at, last_used_at, idle_expires_at, absolute_expires_at, revoked_at, revoked_reason';
 const UNIQUE_VIOLATION = '23505';
@@ -23,7 +27,7 @@ function toGrants(row: { role_permissions: string[]; overrides: PermissionOverri
 }
 
 const USER_UPDATABLE = new Set<keyof UserChanges>([
-  'display_name', 'role', 'active', 'password_hash', 'must_change_password', 'failed_login_count',
+  'display_name', 'role', 'active', 'kitchen_location_id', 'password_hash', 'must_change_password', 'failed_login_count',
   'locked_until', 'last_login_at', 'password_changed_at',
 ]);
 
@@ -71,6 +75,13 @@ class PgIdentityTransaction implements IdentityTransaction {
     return result.rows[0] ?? null;
   }
 
+  async lockKitchenLinkLocation(id: string): Promise<KitchenLinkLocation | null> {
+    const result = await this.client.query<KitchenLinkLocation>(
+      'SELECT id, name, branch_id, location_type, active FROM stock_location WHERE id = $1 FOR SHARE', [id],
+    );
+    return result.rows[0] ?? null;
+  }
+
   async lockActiveOwnerIds(): Promise<string[]> {
     const result = await this.client.query<{ id: string }>(
       `SELECT id FROM app_user WHERE role = 'OWNER' AND active ORDER BY id FOR UPDATE`,
@@ -83,9 +94,9 @@ class PgIdentityTransaction implements IdentityTransaction {
       // created_at/updated_at come from the column defaults (no INSERT grant on them).
       void now;
       const result = await this.client.query<UserRecord>(
-        `INSERT INTO app_user (id, username, display_name, role, branch_id, password_hash, must_change_password, password_changed_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${USER_COLUMNS}`,
-        [user.id, user.username, user.display_name, user.role, user.branch_id, user.password_hash,
+        `INSERT INTO app_user (id, username, display_name, role, branch_id, kitchen_location_id, password_hash, must_change_password, password_changed_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${USER_COLUMNS}`,
+        [user.id, user.username, user.display_name, user.role, user.branch_id, user.kitchen_location_id, user.password_hash,
           user.must_change_password, user.password_changed_at],
       );
       const row = result.rows[0];
@@ -292,7 +303,7 @@ export class PgIdentityRepository implements IdentityRepository {
     const result = await this.pool.query<{ role: EditableRole; permission_code: string }>(
       'SELECT role, permission_code FROM role_permission ORDER BY role, permission_code',
     );
-    const roles: Record<EditableRole, string[]> = { MANAGER: [], STORE_KEEPER: [] };
+    const roles: Record<EditableRole, string[]> = { MANAGER: [], STORE_KEEPER: [], KITCHEN: [] };
     for (const row of result.rows) roles[row.role].push(row.permission_code);
     return roles;
   }
@@ -324,7 +335,10 @@ function reviveSession(raw: Record<string, unknown>): SessionRecord {
 function reviveUser(raw: Record<string, unknown>): UserRecord {
   return {
     id: String(raw.id), username: String(raw.username), display_name: String(raw.display_name),
-    role: raw.role as UserRecord['role'], branch_id: String(raw.branch_id), password_hash: String(raw.password_hash),
+    role: raw.role as UserRecord['role'], branch_id: String(raw.branch_id),
+    kitchen_location_id: raw.kitchen_location_id == null ? null : String(raw.kitchen_location_id),
+    kitchen_location_name: raw.kitchen_location_name == null ? null : String(raw.kitchen_location_name),
+    password_hash: String(raw.password_hash),
     must_change_password: raw.must_change_password === true, active: raw.active === true,
     failed_login_count: Number(raw.failed_login_count), locked_until: nullableDate(raw.locked_until),
     last_login_at: nullableDate(raw.last_login_at), password_changed_at: nullableDate(raw.password_changed_at),

@@ -44,7 +44,7 @@ type DialogState =
 export const USER_COLUMNS: readonly ColumnDef[] = [
   { id: 'name', label: 'Name', required: true, minWidth: 180 },
   { id: 'username', label: 'Username', minWidth: 110, defaultWidth: 150 },
-  { id: 'role', label: 'Role', minWidth: 100, defaultWidth: 130 },
+  { id: 'role', label: 'Role', minWidth: 100, defaultWidth: 230 },
   { id: 'status', label: 'Status', minWidth: 150, defaultWidth: 250 },
   { id: 'last_login', label: 'Last login', minWidth: 130, defaultWidth: 160 },
   { id: 'actions', label: 'Actions', required: true, minWidth: 450, defaultWidth: 470, align: 'right', resizable: false },
@@ -113,6 +113,7 @@ function UsersContent({ currentUserId }: { currentUserId: string }) {
     if (patch.display_name !== undefined) changes.push(`name → ${updated.display_name}`);
     if (patch.role !== undefined) changes.push(`${ROLE_LABELS[target.role]} → ${ROLE_LABELS[updated.role]}`);
     if (patch.active !== undefined) changes.push(updated.active ? 'Inactive → Active' : 'Active → Inactive');
+    if (patch.kitchen_location_id && updated.kitchen_location) changes.push(`kitchen → ${updated.kitchen_location.name}`);
     // The backend clears a user's personal Allow / Block settings when the role changes (Identity 1B).
     const cleared = patch.role !== undefined ? '. Personal Allow / Block permission settings were cleared' : '';
     toast.success({ title: 'User updated', detail: `${target.display_name} · ${changes.join(' · ')}${cleared}` });
@@ -172,7 +173,13 @@ function UsersContent({ currentUserId }: { currentUserId: string }) {
               {show('username') ? <DataCell>{user.username}</DataCell> : null}
               {show('role') ? (
                 <DataCell>
-                  <Badge>{ROLE_LABELS[user.role]}</Badge>
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <Badge>{ROLE_LABELS[user.role]}</Badge>
+                    {user.kitchen_location ? (
+                      // ADR-0019 D-02: the kitchen a Kitchen user works in, next to the role.
+                      <span className="truncate text-xs text-ink-secondary">{user.kitchen_location.name}</span>
+                    ) : null}
+                  </span>
                 </DataCell>
               ) : null}
               {show('status') ? (

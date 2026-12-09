@@ -25,8 +25,8 @@ export const PEEK_CLOSE_DELAY_MS = 300;
  *        overlay with a scrim; tapping the scrim, a link or Esc closes it.
  */
 export function AppShell({ children }: { children: ReactNode }) {
-  const { permissions } = useCurrentUser();
-  const sections = useMemo(() => navSectionsFor(permissions ?? []), [permissions]);
+  const { permissions, role } = useCurrentUser();
+  const sections = useMemo(() => navSectionsFor(permissions ?? [], role), [permissions, role]);
   const isWide = useMediaQuery('(min-width: 768px)');
   const canHover = useMediaQuery('(hover: hover) and (pointer: fine)');
   const [pinned, setPinned] = useSidebarPinned();

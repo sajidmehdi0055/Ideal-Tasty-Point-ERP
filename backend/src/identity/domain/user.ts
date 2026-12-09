@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const ROLES = ['OWNER', 'MANAGER', 'STORE_KEEPER'] as const;
+export const ROLES = ['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN'] as const;
 export type Role = typeof ROLES[number];
 
 /** Hard upper bound for every password field (identity-1a-contract.md). */
@@ -32,6 +32,8 @@ export const createUserSchema = z.object({
   display_name: displayNameSchema,
   role: z.enum(ROLES),
   branch_id: branchIdSchema.optional(),
+  /** ADR-0019 D-02: required for KITCHEN, refused for other roles (null = not sent). */
+  kitchen_location_id: z.uuid().nullable().optional(),
   temporary_password: passwordFieldSchema,
 }).strict();
 
@@ -39,6 +41,8 @@ export const patchUserSchema = z.object({
   display_name: displayNameSchema.optional(),
   role: z.enum(ROLES).optional(),
   active: z.boolean().optional(),
+  /** ADR-0019 D-02: the Kitchen user's kitchen; null is only meaningful for a non-Kitchen role (no link). */
+  kitchen_location_id: z.uuid().nullable().optional(),
 }).strict().refine(value => Object.values(value).some(field => field !== undefined), 'At least one editable field is required');
 
 export const resetPasswordSchema = z.object({ temporary_password: passwordFieldSchema }).strict();
@@ -54,6 +58,10 @@ export interface UserRecord {
   display_name: string;
   role: Role;
   branch_id: string;
+  /** ADR-0019 D-02: set exactly for KITCHEN users. */
+  kitchen_location_id: string | null;
+  /** Name of that location (read-only, joined). */
+  kitchen_location_name: string | null;
   password_hash: string;
   must_change_password: boolean;
   active: boolean;
@@ -72,6 +80,8 @@ export interface UserBasics {
   display_name: string;
   role: Role;
   branch_id: string;
+  /** ADR-0019 D-02: the Kitchen user's kitchen, null for every other role. */
+  kitchen_location: { id: string; name: string } | null;
   must_change_password: boolean;
 }
 
@@ -97,7 +107,9 @@ export interface LoginResult {
 function toUserBasics(user: UserRecord): UserBasics {
   return {
     id: user.id, username: user.username, display_name: user.display_name, role: user.role,
-    branch_id: user.branch_id, must_change_password: user.must_change_password,
+    branch_id: user.branch_id,
+    kitchen_location: user.kitchen_location_id ? { id: user.kitchen_location_id, name: user.kitchen_location_name ?? '' } : null,
+    must_change_password: user.must_change_password,
   };
 }
 

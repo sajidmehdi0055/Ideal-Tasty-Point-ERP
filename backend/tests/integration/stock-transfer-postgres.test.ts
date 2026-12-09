@@ -33,9 +33,9 @@ describe('S-07 Stock Transfer (real PostgreSQL)', () => {
   const locations = new PgStockLocationRepository(runtime);
   const stock = new PgStockRepository(runtime);
   const transfers = new PgStockTransferRepository(runtime);
-  const owner: AuthContext = { userId: 'owner-a', role: 'OWNER', branchId: 'branch-a' };
-  const managerA: AuthContext = { userId: 'manager-a', role: 'MANAGER', branchId: 'branch-a' };
-  const managerB: AuthContext = { userId: 'manager-b', role: 'MANAGER', branchId: 'branch-b' };
+  const owner: AuthContext = withRoleDefaults({ userId: 'owner-a', role: 'OWNER', branchId: 'branch-a' });
+  const managerA: AuthContext = withRoleDefaults({ userId: 'manager-a', role: 'MANAGER', branchId: 'branch-a' });
+  const managerB: AuthContext = withRoleDefaults({ userId: 'manager-b', role: 'MANAGER', branchId: 'branch-b' });
   const uniq = (label: string) => `${label} ${randomUUID().slice(0, 8)}`;
 
   function buildTestApp(auth: AuthContext) {

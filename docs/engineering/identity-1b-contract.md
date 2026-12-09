@@ -6,7 +6,7 @@ Decision: [ADR-0015](../decisions/ADR-0015-permission-matrix.md). Builds on [ide
 
 ```ts
 type PermissionCode = string;          // one of the catalog codes in ADR-0015
-type EditableRole = 'MANAGER' | 'STORE_KEEPER';
+type EditableRole = 'MANAGER' | 'STORE_KEEPER' | 'KITCHEN';   // KITCHEN: ADR-0019 D-02 (S1)
 
 interface PermissionInfo {
   code: PermissionCode;
@@ -18,12 +18,12 @@ interface PermissionInfo {
 
 interface PermissionMatrix {
   catalog: PermissionInfo[];           // in ADR-0015 order
-  roles: { OWNER: PermissionCode[]; MANAGER: PermissionCode[]; STORE_KEEPER: PermissionCode[] };
+  roles: { OWNER: PermissionCode[]; MANAGER: PermissionCode[]; STORE_KEEPER: PermissionCode[]; KITCHEN: PermissionCode[] };
 }
 
 interface UserPermissions {
   user_id: string;
-  role: 'OWNER' | 'MANAGER' | 'STORE_KEEPER';
+  role: 'OWNER' | 'MANAGER' | 'STORE_KEEPER' | 'KITCHEN';
   role_permissions: PermissionCode[];
   overrides: { code: PermissionCode; effect: 'GRANT' | 'DENY' }[];
   effective: PermissionCode[];
@@ -47,6 +47,8 @@ A PUT that changes nothing answers 200 and writes no audit row. Every change wri
 
 - Every Inventory route checks one code (ADR-0015 catalog; e.g. `GET /api/inventory/items` → `item.view`, `POST` → `item.create`, `PATCH /items/:id` → `item.edit`; `PATCH /suppliers/:id` with `active` also needs `supplier.deactivate`, likewise locations with `location.deactivate`). Missing → 403 `FORBIDDEN` (unchanged code and shape).
 - `/api/users*` and `/api/permissions*` need `users.manage` (Owner only).
+- Kitchen (ADR-0019 D-02, S1): starting permissions `item.view`, `location.view`, `transfer.view`, `transfer.receive` (seeded). A Kitchen user is limited to their kitchen set (their kitchen and the freezers under it) in transfers (list / open / receive / cancel: transfers to the set; send: from the set) and stock views; anything outside answers 404. Other screens granted to a Kitchen user show the whole branch.
+- `transfer.receive_excess` ("Receive more than was sent", requires `transfer.receive`; ADR-0018 addition): a receive with any line above the sent quantity without it answers 403 `EXCESS_NOT_ALLOWED`. `409 STOCK_WILL_GO_NEGATIVE` lines carry `current_balance` / `balance_after` only for a caller with `stock.view`; otherwise `will_go_negative: true`.
 - Request-time: effective permissions are read with the session check; a change applies to the next request.
 - Effective permissions = (role ∪ GRANT) − DENY, then repeatedly drop any code whose `requires` are not all effective. Overrides themselves are not rejected for missing requirements; the closure rule handles them, and `UserPermissions.effective` shows the result.
 
@@ -55,6 +57,6 @@ A PUT that changes nothing answers 200 and writes no audit row. Every change wri
 - Use `CurrentUser.permissions` for every show / hide decision (no role checks for Inventory any more).
 - Sidebar items appear only when the user has that screen's view permission; Administration only for Owners.
 - Screens hide create / edit / action buttons the user lacks; a page opened without its view permission shows the existing no-access state.
-- New screen Administration → **Roles & permissions** (`/admin/permissions`): permissions grouped as in the catalog; columns Owner (all ticked, locked), Manager, Store Keeper (tick boxes); owner-only rows locked with "Owner only"; ticking a permission also ticks what it requires, and unticking a permission also unticks the permissions that require it (say so in a short note); one Save that sends a PUT for each changed role; unsaved-changes guard; toast on success.
+- New screen Administration → **Roles & permissions** (`/admin/permissions`): permissions grouped as in the catalog; columns Owner (all ticked, locked), Manager, Store Keeper, Kitchen (tick boxes); owner-only rows locked with "Owner only"; ticking a permission also ticks what it requires, and unticking a permission also unticks the permissions that require it (say so in a short note); one Save that sends a PUT for each changed role; unsaved-changes guard; toast on success.
 - Users screen: a **Permissions** action for non-Owner users opens a dialog listing every grantable permission with its role default (✓ / –) and a choice *Role default* / *Allow* / *Block*; shows the resulting effective value; Save sends the PUT.
 - After an Owner saves, the Owner's own view does not change (Owner has everything); other users see the change after their next request or page reload.

@@ -63,7 +63,7 @@ describe('GET /api/users', () => {
     expect(response.statusCode).toBe(200);
     const users = response.json();
     expect(users.map((u: { display_name: string }) => u.display_name)).toEqual(['Asif', 'Bilal', 'Zara Owner']);
-    expect(Object.keys(users[0]).sort()).toEqual(['active', 'branch_id', 'created_at', 'display_name', 'id', 'last_login_at', 'locked_until', 'must_change_password', 'role', 'updated_at', 'username']);
+    expect(Object.keys(users[0]).sort()).toEqual(['active', 'branch_id', 'created_at', 'display_name', 'id', 'kitchen_location', 'last_login_at', 'locked_until', 'must_change_password', 'role', 'updated_at', 'username']);
     expect(users[0].locked_until).toBeNull();
     expect(users[1].locked_until).toBe('2030-01-01T00:00:00.000Z');
     expect(users[2].last_login_at).not.toBeNull();
@@ -193,7 +193,8 @@ describe('LAST_OWNER rule (service level)', () => {
     const { planUserUpdate } = await import('../../src/identity/domain/user-rules.js');
     const now = new Date();
     const target = {
-      id: 'target', username: 'owner.two', display_name: 'Two', role: 'OWNER' as const, branch_id: 'b', password_hash: 'h',
+      id: 'target', username: 'owner.two', display_name: 'Two', role: 'OWNER' as const, branch_id: 'b',
+      kitchen_location_id: null, kitchen_location_name: null, password_hash: 'h',
       must_change_password: false, active: true, failed_login_count: 0, locked_until: null, last_login_at: null,
       password_changed_at: null, created_at: now, updated_at: now,
     };

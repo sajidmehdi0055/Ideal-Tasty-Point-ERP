@@ -55,13 +55,23 @@ export interface NewUser {
   display_name: string;
   role: Role;
   branch_id: string;
+  kitchen_location_id: string | null;
   password_hash: string;
   must_change_password: boolean;
   password_changed_at: Date | null;
 }
 
+/** A stock location as the kitchen-link check sees it (ADR-0019 D-02). */
+export interface KitchenLinkLocation {
+  id: string;
+  name: string;
+  branch_id: string;
+  location_type: string;
+  active: boolean;
+}
+
 export type UserChanges = Partial<Pick<UserRecord,
-  'display_name' | 'role' | 'active' | 'password_hash' | 'must_change_password' | 'failed_login_count'
+  'display_name' | 'role' | 'active' | 'kitchen_location_id' | 'password_hash' | 'must_change_password' | 'failed_login_count'
   | 'locked_until' | 'last_login_at' | 'password_changed_at'>>;
 
 export type RefreshTokenMatch =
@@ -85,6 +95,11 @@ export interface IdentityTransaction {
   findUserByUsername(username: string): Promise<UserRecord | null>;
   /** Locks every active Owner row (stable order) and returns their ids. */
   lockActiveOwnerIds(): Promise<string[]>;
+  /**
+   * The location a Kitchen user is (to be) linked to, locked FOR SHARE so it
+   * cannot be deactivated before this transaction ends. Null when missing.
+   */
+  lockKitchenLinkLocation(id: string): Promise<KitchenLinkLocation | null>;
   /** Throws AppError 409 USERNAME_TAKEN on a duplicate username. */
   insertUser(user: NewUser, now: Date): Promise<UserRecord>;
   updateUser(id: string, changes: UserChanges, now: Date): Promise<UserRecord>;

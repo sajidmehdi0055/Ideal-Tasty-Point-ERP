@@ -89,9 +89,11 @@ GRANT SELECT, INSERT ON goods_receipt_request TO :"runtime_role";
 -- security log are append-only; the log is INSERT-only for the API (it can
 -- neither read it back nor set occurred_at, which the database stamps).
 GRANT SELECT ON app_user, user_session, user_session_refresh_history TO :"runtime_role";
-GRANT INSERT (id, username, display_name, role, branch_id, password_hash, must_change_password, password_changed_at)
+-- ADR-0019 D-02: kitchen_location_id links a Kitchen user to their kitchen
+-- (checked by the app_user_kitchen_link trigger and check constraint).
+GRANT INSERT (id, username, display_name, role, branch_id, kitchen_location_id, password_hash, must_change_password, password_changed_at)
   ON app_user TO :"runtime_role";
-GRANT UPDATE (display_name, role, active, password_hash, must_change_password, failed_login_count, locked_until,
+GRANT UPDATE (display_name, role, active, kitchen_location_id, password_hash, must_change_password, failed_login_count, locked_until,
   last_login_at, password_changed_at, updated_at) ON app_user TO :"runtime_role";
 GRANT INSERT (id, user_id, refresh_token_hash, created_at, last_used_at, idle_expires_at, absolute_expires_at, user_agent, ip)
   ON user_session TO :"runtime_role";

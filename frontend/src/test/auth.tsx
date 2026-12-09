@@ -18,9 +18,10 @@ export function fakeUser(role: Role = 'OWNER', overrides: Partial<CurrentUser> =
   return {
     id: `user-${role.toLowerCase()}`,
     username: role.toLowerCase().replace('_', '.'),
-    display_name: { OWNER: 'Imran Ahmed', MANAGER: 'Bilal Khan', STORE_KEEPER: 'Asad Ali' }[role],
+    display_name: { OWNER: 'Imran Ahmed', MANAGER: 'Bilal Khan', STORE_KEEPER: 'Asad Ali', KITCHEN: 'Upper Kitchen Login' }[role],
     role,
     branch_id: 'branch-main',
+    ...(role === 'KITCHEN' ? { kitchen_location: { id: 'loc-upper-kitchen', name: 'Upper Kitchen' } } : {}),
     must_change_password: false,
     permissions: defaultPermissions(role),
     ...overrides,

@@ -39,6 +39,7 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'transfer.view': ['location.view', 'item.view'],
   'transfer.send': ['transfer.view'],
   'transfer.receive': ['transfer.view'],
+  'transfer.receive_excess': ['transfer.receive'],
   'transfer.cancel': ['transfer.view'],
 };
 
@@ -71,6 +72,7 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Transfers', 'transfer.view', 'List and open transfers'),
   p('Transfers', 'transfer.send', 'Send a transfer'),
   p('Transfers', 'transfer.receive', 'Receive a transfer'),
+  p('Transfers', 'transfer.receive_excess', 'Receive more than was sent'),
   p('Transfers', 'transfer.cancel', 'Cancel a transfer before receipt'),
   p('Administration', 'users.manage', 'Users, password resets, permissions', true),
   p('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
@@ -82,7 +84,7 @@ export const OWNER_ONLY_CODES: ReadonlySet<string> = new Set(PERMISSION_CATALOG.
 export const GRANTABLE_CODES: readonly string[] = Object.freeze(ALL_PERMISSION_CODES.filter(code => !OWNER_ONLY_CODES.has(code)));
 const KNOWN_CODES: ReadonlySet<string> = new Set(ALL_PERMISSION_CODES);
 
-export const EDITABLE_ROLES = ['MANAGER', 'STORE_KEEPER'] as const;
+export const EDITABLE_ROLES = ['MANAGER', 'STORE_KEEPER', 'KITCHEN'] as const;
 export type EditableRole = typeof EDITABLE_ROLES[number];
 export const OVERRIDE_EFFECTS = ['GRANT', 'DENY'] as const;
 export type OverrideEffect = typeof OVERRIDE_EFFECTS[number];
@@ -133,13 +135,21 @@ export function inCatalogOrder(codes: Iterable<string>): string[] {
 }
 
 /**
- * Starting values (ADR-0015): Owner everything, Manager every grantable code,
- * Store Keeper nothing. Never applied implicitly at request time (contexts
+ * Kitchen starting permissions (ADR-0019 D-02, seeded by migration
+ * 202612090020_identity_kitchen_role): view items and locations, view and
+ * receive transfers (own kitchen only). Not receiving more than was sent.
+ */
+export const KITCHEN_STARTING_CODES: readonly string[] = Object.freeze(['item.view', 'location.view', 'transfer.view', 'transfer.receive']);
+
+/**
+ * Starting values (ADR-0015, ADR-0019): Owner everything, Manager every
+ * grantable code, Store Keeper nothing, Kitchen KITCHEN_STARTING_CODES. Never applied implicitly at request time (contexts
  * without permissions get none); tests use it explicitly to build contexts.
  */
 export function defaultRolePermissions(role: string): readonly string[] {
   if (role === 'OWNER') return ALL_PERMISSION_CODES;
   if (role === 'MANAGER') return closeUnderRequirements(GRANTABLE_CODES);
+  if (role === 'KITCHEN') return closeUnderRequirements(KITCHEN_STARTING_CODES);
   return [];
 }
 

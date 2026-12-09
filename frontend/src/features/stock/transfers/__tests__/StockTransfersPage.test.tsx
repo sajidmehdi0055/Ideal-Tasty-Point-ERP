@@ -100,7 +100,7 @@ const NEGATIVE_LINE = {
 const NEGATIVE_BODY = { error: 'STOCK_WILL_GO_NEGATIVE', message: 'Stock at Main Store will go below zero', lines: [NEGATIVE_LINE] };
 
 const VIEW_ONLY = ['transfer.view', 'location.view', 'item.view'];
-const ALL = [...VIEW_ONLY, 'transfer.send', 'transfer.receive', 'transfer.cancel', 'stock.view'];
+const ALL = [...VIEW_ONLY, 'transfer.send', 'transfer.receive', 'transfer.receive_excess', 'transfer.cancel', 'stock.view'];
 
 function renderPage(permissions: string[] = ALL) {
   return renderWithAuth(<StockTransfersPage />, { route: '/transfers', permissions });
@@ -371,6 +371,52 @@ describe('Stock Transfers (Phase 2F, ADR-0011)', () => {
     });
     expect(await screen.findByText('TRF-000003 received')).toBeInTheDocument();
     expect(screen.getByText(/1 line extra/)).toBeInTheDocument();
+  });
+
+  it('without transfer.receive_excess the Received field is capped at Sent, with a hint; nothing is sent', async () => {
+    renderPage(ALL.filter(code => code !== 'transfer.receive_excess'));
+    await screen.findByRole('table', { name: 'Stock transfers' });
+    await userEvent.click(screen.getByRole('button', { name: 'Receive TRF-000003' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Receive TRF-000003' });
+    const rice = await within(dialog).findByRole('listitem', { name: 'Line 1: Basmati Rice' });
+    expect(within(rice).getByText('At most the sent quantity.')).toBeInTheDocument();
+    await userEvent.clear(within(rice).getByLabelText('Received (kg)'));
+    await userEvent.type(within(rice).getByLabelText('Received (kg)'), '26');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Receive transfer' }));
+    expect(within(rice).getByText('Receiving more than was sent needs a Manager. Enter the quantity sent and report the difference.')).toBeInTheDocument();
+    expect(api.receiveTransfer).not.toHaveBeenCalled();
+  });
+
+  it('maps a server 403 EXCESS_NOT_ALLOWED to a plain message', async () => {
+    vi.mocked(api.receiveTransfer).mockRejectedValueOnce(new ApiError(403, 'EXCESS_NOT_ALLOWED', 'Receiving more than was sent needs a Manager'));
+    renderPage();
+    await screen.findByRole('table', { name: 'Stock transfers' });
+    await userEvent.click(screen.getByRole('button', { name: 'Receive TRF-000003' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Receive TRF-000003' });
+    await within(dialog).findByRole('listitem', { name: 'Line 1: Basmati Rice' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Receive transfer' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Receiving more than was sent needs a Manager. Enter the quantity sent and report the difference.');
+  });
+
+  it('a minus-stock warning without balances (caller without stock.view) says only where stock goes below zero', async () => {
+    const hidden = { ...NEGATIVE_LINE } as Record<string, unknown>;
+    delete hidden.current_balance;
+    delete hidden.balance_after;
+    const body = { lines: [{ ...hidden, item_id: RICE.id, item_name: RICE.item_name, item_code: RICE.item_code, will_go_negative: true }] };
+    vi.mocked(api.receiveTransfer).mockRejectedValueOnce(new ApiError(409, 'STOCK_WILL_GO_NEGATIVE', 'Stock at Main Store will go below zero', undefined, body));
+    renderPage();
+    await screen.findByRole('table', { name: 'Stock transfers' });
+    await userEvent.click(screen.getByRole('button', { name: 'Receive TRF-000003' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Receive TRF-000003' });
+    const rice = await within(dialog).findByRole('listitem', { name: 'Line 1: Basmati Rice' });
+    await userEvent.clear(within(rice).getByLabelText('Received (kg)'));
+    await userEvent.type(within(rice).getByLabelText('Received (kg)'), '26');
+    await userEvent.type(within(rice).getByLabelText('Reason'), 'One extra bag');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Receive transfer' }));
+    const warning = await screen.findByRole('dialog', { name: 'Stock will go below zero' });
+    expect(within(warning).getByText('Stock at Main Store will go below zero.')).toBeInTheDocument();
+    expect(within(warning).queryByRole('table', { name: 'Balances below zero' })).not.toBeInTheDocument();
+    expect(within(warning).getByRole('button', { name: 'Save anyway' })).toBeInTheDocument();
   });
 
   it('shows an extra on a received transfer as a positive difference', async () => {

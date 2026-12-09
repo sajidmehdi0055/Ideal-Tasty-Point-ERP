@@ -33,10 +33,15 @@ const COLUMNS: readonly ColumnDef[] = [
   { id: 'OWNER', label: 'Owner', required: true, minWidth: 110, defaultWidth: 130, resizable: false },
   { id: 'MANAGER', label: 'Manager', required: true, minWidth: 120, defaultWidth: 150, resizable: false },
   { id: 'STORE_KEEPER', label: 'Store Keeper', required: true, minWidth: 130, defaultWidth: 160, resizable: false },
+  { id: 'KITCHEN', label: 'Kitchen', required: true, minWidth: 110, defaultWidth: 140, resizable: false },
 ];
 
 function draftFrom(matrix: PermissionMatrix): Draft {
-  return { MANAGER: new Set(matrix.roles.MANAGER), STORE_KEEPER: new Set(matrix.roles.STORE_KEEPER) };
+  return {
+    MANAGER: new Set(matrix.roles.MANAGER),
+    STORE_KEEPER: new Set(matrix.roles.STORE_KEEPER),
+    KITCHEN: new Set(matrix.roles.KITCHEN ?? []),
+  };
 }
 
 function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
@@ -99,7 +104,7 @@ function MatrixContent() {
   const [loadError, setLoadError] = useState('');
   const [reloadToken, setReloadToken] = useState(0);
   const [matrix, setMatrix] = useState<PermissionMatrix | null>(null);
-  const [draft, setDraft] = useState<Draft>({ MANAGER: new Set(), STORE_KEEPER: new Set() });
+  const [draft, setDraft] = useState<Draft>({ MANAGER: new Set(), STORE_KEEPER: new Set(), KITCHEN: new Set() });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string>();
 
@@ -295,7 +300,7 @@ function MatrixContent() {
         <DataTableToolbar
           start={
             <p className="text-[13px] text-ink-secondary">
-              Tick what Managers and Store Keepers may do. “Owner only” rows cannot be given to other roles.
+              Tick what Managers, Store Keepers and Kitchen users may do. “Owner only” rows cannot be given to other roles.
             </p>
           }
           end={
@@ -309,6 +314,10 @@ function MatrixContent() {
         <p className="mx-4 mb-3 rounded-control bg-info-50 px-3.5 py-2 text-[12.5px] text-info-700" data-testid="requires-note">
           Some permissions need others: ticking one also ticks what it needs (for example, stock adjustments also tick
           balances, stock locations and items), and unticking one also unticks everything that needs it.
+        </p>
+        <p className="mx-4 mb-3 rounded-control bg-info-50 px-3.5 py-2 text-[12.5px] text-info-700" data-testid="kitchen-note">
+          Kitchen users only ever see their own kitchen (and its freezers) in transfers and stock. Other screens given to a
+          Kitchen user, such as receipts or purchase orders, show the whole branch.
         </p>
         {saveError ? (
           <p role="alert" className="mx-4 mb-3 rounded-control bg-danger-50 px-3.5 py-2.5 text-[13px] font-medium text-danger-700">

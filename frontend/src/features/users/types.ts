@@ -16,6 +16,8 @@ export interface CreateUserInput {
   username: string;
   display_name: string;
   role: Role;
+  /** ADR-0019 D-02: required for a Kitchen user, never sent for other roles. */
+  kitchen_location_id?: string;
   temporary_password: string;
 }
 
@@ -23,6 +25,8 @@ export interface UpdateUserInput {
   display_name?: string;
   role?: Role;
   active?: boolean;
+  /** ADR-0019 D-02: the Kitchen user's kitchen (required when the role changes to Kitchen). */
+  kitchen_location_id?: string;
 }
 
 /** Contract field rules: username 3–50 of letters, digits, `.`, `_`, `-`; display name 1–100 (trimmed). */

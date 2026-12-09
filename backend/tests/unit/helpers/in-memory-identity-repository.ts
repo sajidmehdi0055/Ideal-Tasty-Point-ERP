@@ -1,9 +1,9 @@
 import { AppError } from '../../../src/errors.js';
 import type {
-  AuditEvent, IdentityRepository, PermissionGrants, IdentityTransaction, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionRecord, UserChanges,
+  AuditEvent, IdentityRepository, PermissionGrants, IdentityTransaction, KitchenLinkLocation, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionRecord, UserChanges,
 } from '../../../src/identity/application/identity-repository.js';
 import type { Role, UserRecord } from '../../../src/identity/domain/user.js';
-import { GRANTABLE_CODES, type EditableRole, type PermissionOverride } from '../../../src/identity/domain/permissions.js';
+import { GRANTABLE_CODES, KITCHEN_STARTING_CODES, type EditableRole, type PermissionOverride } from '../../../src/identity/domain/permissions.js';
 
 interface StoredSession extends SessionRecord {
   refresh_token_hash: string;
@@ -24,8 +24,17 @@ export class InMemoryIdentityRepository implements IdentityRepository {
   /** Rotation history: token hash -> session and rotation time. */
   history = new Map<string, { sessionId: string; rotatedAt: Date; graceAllowed: boolean }>();
   touches = 0;
-  /** Seeded like the migration: Manager every grantable code, Store Keeper none. */
-  rolePermissions: Record<EditableRole, Set<string>> = { MANAGER: new Set(GRANTABLE_CODES), STORE_KEEPER: new Set() };
+  /** Seeded like the migrations: Manager every grantable code, Store Keeper none, Kitchen its starting codes. */
+  rolePermissions: Record<EditableRole, Set<string>> = {
+    MANAGER: new Set(GRANTABLE_CODES), STORE_KEEPER: new Set(), KITCHEN: new Set(KITCHEN_STARTING_CODES),
+  };
+  /** Stock locations the kitchen-link check can see (ADR-0019 D-02). */
+  locations = new Map<string, KitchenLinkLocation>();
+
+  /** The joined kitchen_location_name, as the Pg repository returns it. */
+  private withLocationName(user: UserRecord): UserRecord {
+    return { ...user, kitchen_location_name: user.kitchen_location_id ? this.locations.get(user.kitchen_location_id)?.name ?? null : null };
+  }
   overrides = new Map<string, PermissionOverride[]>();
 
   grantsOf(userId: string, role: Role): PermissionGrants {
@@ -41,7 +50,10 @@ export class InMemoryIdentityRepository implements IdentityRepository {
       sessions: new Map([...this.sessions].map(([id, session]) => [id, { ...session }])),
       audit: [...this.audit],
       history: new Map(this.history),
-      rolePermissions: { MANAGER: new Set(this.rolePermissions.MANAGER), STORE_KEEPER: new Set(this.rolePermissions.STORE_KEEPER) },
+      rolePermissions: {
+        MANAGER: new Set(this.rolePermissions.MANAGER), STORE_KEEPER: new Set(this.rolePermissions.STORE_KEEPER),
+        KITCHEN: new Set(this.rolePermissions.KITCHEN),
+      },
       overrides: new Map(this.overrides),
     };
     try {
@@ -67,19 +79,23 @@ export class InMemoryIdentityRepository implements IdentityRepository {
       lockUser,
       findUserById: lockUser,
       findUserByUsername: async username => { const user = this.byUsername(username); return user ? copyUser(user) : null; },
+      lockKitchenLinkLocation: async (id: string) => { const location = this.locations.get(id); return location ? { ...location } : null; },
       lockActiveOwnerIds: async () => [...this.users.values()].filter(u => u.role === 'OWNER' && u.active).map(u => u.id).sort(),
       insertUser: async (user: NewUser, now: Date) => {
         if (this.byUsername(user.username)) throw new AppError(409, 'USERNAME_TAKEN', 'This username is already in use');
-        const record: UserRecord = {
-          ...user, active: true, failed_login_count: 0, locked_until: null, last_login_at: null, created_at: now, updated_at: now,
-        };
+        const record: UserRecord = this.withLocationName({
+          ...user, kitchen_location_name: null, active: true, failed_login_count: 0, locked_until: null, last_login_at: null,
+          created_at: now, updated_at: now,
+        });
         this.users.set(record.id, record);
         return copyUser(record);
       },
       updateUser: async (id: string, changes: UserChanges, now: Date) => {
         const user = this.users.get(id);
         if (!user) throw new Error('missing user');
-        const updated = { ...user, ...Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined)), updated_at: now };
+        const updated = this.withLocationName({
+          ...user, ...Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined)), updated_at: now,
+        });
         this.users.set(id, updated);
         return copyUser(updated);
       },
@@ -148,7 +164,10 @@ export class InMemoryIdentityRepository implements IdentityRepository {
   }
   async findPermissionGrants(userId: string, role: Role) { return this.grantsOf(userId, role); }
   async listRolePermissions() {
-    return { MANAGER: [...this.rolePermissions.MANAGER], STORE_KEEPER: [...this.rolePermissions.STORE_KEEPER] };
+    return {
+      MANAGER: [...this.rolePermissions.MANAGER], STORE_KEEPER: [...this.rolePermissions.STORE_KEEPER],
+      KITCHEN: [...this.rolePermissions.KITCHEN],
+    };
   }
   async touchSession(sessionId: string, now: Date, idleExpiresAt: Date) {
     const session = this.sessions.get(sessionId);

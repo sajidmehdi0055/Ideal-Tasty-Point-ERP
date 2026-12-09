@@ -32,7 +32,7 @@ const puts = () => fetchMock.mock.calls.filter(call => (call[1] as RequestInit |
 const bodyOf = (call: unknown[]) => JSON.parse(String((call[1] as RequestInit).body)) as { permissions: string[] };
 
 /** A PUT that the "server" accepts: stores the list and answers the whole matrix. */
-const acceptPut = (role: 'MANAGER' | 'STORE_KEEPER'): Handler => init => {
+const acceptPut = (role: 'MANAGER' | 'STORE_KEEPER' | 'KITCHEN'): Handler => init => {
   server = { ...server, roles: { ...server.roles, [role]: (JSON.parse(String(init?.body)) as { permissions: string[] }).permissions } };
   return jsonResponse(server);
 };
@@ -64,7 +64,7 @@ async function renderPage() {
   return view;
 }
 
-const box = (label: string, role: 'Owner' | 'Manager' | 'Store Keeper') =>
+const box = (label: string, role: 'Owner' | 'Manager' | 'Store Keeper' | 'Kitchen') =>
   screen.getByRole('checkbox', { name: `${label} — ${role}` }) as HTMLInputElement;
 
 describe('Roles & permissions — access and loading', () => {
@@ -367,5 +367,48 @@ describe('Roles & permissions — save errors', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await screen.findByText('Permissions saved');
     expect(calls('PUT', '/api/permissions/roles/MANAGER')).toHaveLength(1); // not sent again
+  });
+});
+
+describe('Roles & permissions — Kitchen column (ADR-0019 D-02)', () => {
+  const KITCHEN_START = ['item.view', 'location.view', 'transfer.view', 'transfer.receive'];
+
+  beforeEach(() => {
+    server = matrix({ KITCHEN: KITCHEN_START });
+    routes['GET /api/permissions'] = () => jsonResponse(server);
+    routes['PUT /api/permissions/roles/KITCHEN'] = acceptPut('KITCHEN');
+  });
+
+  it('shows a Kitchen column with the seeded Kitchen permissions ticked, and the kitchen note', async () => {
+    await renderPage();
+    expect(screen.getByRole('columnheader', { name: 'Kitchen' })).toBeInTheDocument();
+    for (const item of PERMISSION_CATALOG.filter(entry => !entry.owner_only)) {
+      expect({ code: item.code, ticked: box(item.label, 'Kitchen').checked }).toEqual({ code: item.code, ticked: KITCHEN_START.includes(item.code) });
+    }
+    expect(box('Receive more than was sent', 'Kitchen').checked).toBe(false);
+    expect(box('Receive more than was sent', 'Manager').checked).toBe(true);
+    expect(box('Users, password resets, permissions', 'Kitchen')).toBeDisabled();
+    expect(screen.getByTestId('kitchen-note')).toHaveTextContent('Kitchen users only ever see their own kitchen');
+  });
+
+  it('ticking for Kitchen also ticks what it requires, and Save sends PUT /roles/KITCHEN only', async () => {
+    await renderPage();
+    await userEvent.click(box('Balances and movements', 'Kitchen'));
+    expect(box('Balances and movements', 'Kitchen').checked).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(calls('PUT', '/api/permissions/roles/KITCHEN')).toHaveLength(1);
+    expect(bodyOf(calls('PUT', '/api/permissions/roles/KITCHEN')[0]!).permissions).toEqual(
+      ['item.view', 'location.view', 'stock.view', 'transfer.view', 'transfer.receive'],
+    );
+    expect(await screen.findByText('Permissions saved')).toBeInTheDocument();
+  });
+
+  it('an older server without roles.KITCHEN shows the column empty instead of failing', async () => {
+    const { KITCHEN: _kitchen, ...roles } = matrix().roles as PermissionMatrix['roles'];
+    void _kitchen;
+    server = { catalog: PERMISSION_CATALOG, roles };
+    await renderPage();
+    expect(box('List and open items', 'Kitchen').checked).toBe(false);
   });
 });

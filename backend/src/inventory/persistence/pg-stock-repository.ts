@@ -8,6 +8,7 @@ import type {
 } from '../domain/stock.js';
 import { appendStockMovementAudit } from './stock-audit.js';
 import { withTransaction } from './transaction.js';
+import { allowedLocationIds } from './kitchen-scope.js';
 
 const MOVEMENT_COLUMNS = 'id, item_id, location_id, movement_type, quantity_delta, reason, created_at';
 const UNIQUE_VIOLATION = '23505';
@@ -39,6 +40,9 @@ async function lockPair(client: PoolClient, itemId: string, locationId: string, 
   );
   const locationRow = location.rows[0];
   if (!locationRow || locationRow.branch_id !== auth.branchId) return false;
+  // Kitchen users (if ever granted these actions) only reach their kitchen set (ADR-0019 D-02).
+  const scope = await allowedLocationIds(client, auth);
+  if (scope && !scope.includes(locationId)) return false;
   const item = await client.query<{ branch_id: string; active: boolean }>(
     'SELECT branch_id, active FROM item_master WHERE id = $1 FOR SHARE', [itemId],
   );
@@ -131,9 +135,10 @@ export class PgStockRepository implements StockRepository {
        JOIN uom_master um ON um.id = im.base_uom_id
        WHERE sl.branch_id = $1 AND im.branch_id = $1
          AND ($2::uuid IS NULL OR sm.item_id = $2) AND ($3::uuid IS NULL OR sm.location_id = $3)
+         AND ($4::uuid[] IS NULL OR sm.location_id = ANY($4::uuid[]))
        GROUP BY sm.item_id, im.item_code, im.item_name, um.name, sm.location_id, sl.name
        ORDER BY sl.name, im.item_name`,
-      [auth.branchId, query.item_id ?? null, query.location_id ?? null],
+      [auth.branchId, query.item_id ?? null, query.location_id ?? null, await allowedLocationIds(this.pool, auth)],
     );
     return result.rows;
   }
@@ -152,6 +157,7 @@ export class PgStockRepository implements StockRepository {
          JOIN stock_location sl ON sl.id = sm.location_id
          JOIN item_master im ON im.id = sm.item_id
          WHERE sl.branch_id = $1 AND im.branch_id = $1
+           AND ($2::uuid[] IS NULL OR sm.location_id = ANY($2::uuid[]))
          WINDOW w AS (PARTITION BY sm.item_id, sm.location_id ORDER BY sm.created_at, sm.id)
        ), pair AS (
          SELECT item_id, location_id, max(seq) AS last_seq,
@@ -169,7 +175,7 @@ export class PgStockRepository implements StockRepository {
        JOIN stock_location sl ON sl.id = p.location_id
        WHERE last.running < 0
        ORDER BY first_neg.created_at, sl.name, im.item_name`,
-      [auth.branchId],
+      [auth.branchId, await allowedLocationIds(this.pool, auth)],
     );
     return result.rows.map(({ negative_since, last_id, last_type, last_delta, last_at, ...balance }) => ({
       ...balance,
@@ -184,8 +190,9 @@ export class PgStockRepository implements StockRepository {
        FROM stock_movement sm JOIN stock_location sl ON sl.id = sm.location_id
        WHERE sl.branch_id = $1
          AND ($2::uuid IS NULL OR sm.item_id = $2) AND ($3::uuid IS NULL OR sm.location_id = $3)
+         AND ($4::uuid[] IS NULL OR sm.location_id = ANY($4::uuid[]))
        ORDER BY sm.created_at DESC, sm.id`,
-      [auth.branchId, query.item_id ?? null, query.location_id ?? null],
+      [auth.branchId, query.item_id ?? null, query.location_id ?? null, await allowedLocationIds(this.pool, auth)],
     );
     return result.rows.map(toMovement);
   }

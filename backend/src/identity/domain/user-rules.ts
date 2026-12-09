@@ -1,7 +1,47 @@
 import { AppError } from '../../errors.js';
 import type { PatchUserInput, UserRecord } from './user.js';
 
-export type UserPatchPlan = Partial<Pick<UserRecord, 'display_name' | 'role' | 'active'>>;
+export type UserPatchPlan = Partial<Pick<UserRecord, 'display_name' | 'role' | 'active' | 'kitchen_location_id'>>;
+
+export const kitchenLocationRequired = () =>
+  new AppError(400, 'KITCHEN_LOCATION_REQUIRED', 'Choose the kitchen this Kitchen user works in');
+export const kitchenLocationNotAllowed = () =>
+  new AppError(400, 'KITCHEN_LOCATION_NOT_ALLOWED', 'Only a Kitchen user is linked to a kitchen');
+
+/**
+ * ADR-0019 D-02 on create: a Kitchen user needs a kitchen; any other role
+ * must not send one (null counts as not sent).
+ */
+export function checkKitchenLinkOnCreate(role: string, kitchenLocationId: string | null | undefined): string | null {
+  const id = kitchenLocationId ?? null;
+  if (role === 'KITCHEN' && id === null) throw kitchenLocationRequired();
+  if (role !== 'KITCHEN' && id !== null) throw kitchenLocationNotAllowed();
+  return id;
+}
+
+/**
+ * ADR-0019 D-02 on PATCH, after planUserUpdate: adds the kitchen link change to
+ * `changes` and returns the location that must be checked (a new link, or the
+ * existing one when a Kitchen user is reactivated), or null.
+ * - becoming (or staying) KITCHEN: a new role needs a kitchen; null is refused;
+ * - any other role: sending a kitchen is refused; an existing link is cleared.
+ */
+export function planKitchenLink(before: UserRecord, patch: PatchUserInput, changes: UserPatchPlan): string | null {
+  const role = changes.role ?? before.role;
+  const requested = patch.kitchen_location_id;
+  if (role !== 'KITCHEN') {
+    if (typeof requested === 'string') throw kitchenLocationNotAllowed();
+    if (before.kitchen_location_id !== null) changes.kitchen_location_id = null;
+    return null;
+  }
+  if (requested === null) throw kitchenLocationRequired();
+  if (requested === undefined && before.role !== 'KITCHEN') throw kitchenLocationRequired();
+  if (requested !== undefined && requested !== before.kitchen_location_id) changes.kitchen_location_id = requested;
+  if (changes.kitchen_location_id) return changes.kitchen_location_id;
+  // Reactivating a Kitchen user: their kitchen must still be active.
+  if (changes.active === true && before.kitchen_location_id) return before.kitchen_location_id;
+  return null;
+}
 
 /**
  * Decides what an Owner's PATCH actually changes (contract rules):

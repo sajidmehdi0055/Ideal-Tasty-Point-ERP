@@ -7,7 +7,7 @@ All bodies are JSON. Errors use the existing shape `{ "error": CODE, "message": 
 ## Types
 
 ```ts
-type Role = 'OWNER' | 'MANAGER' | 'STORE_KEEPER';
+type Role = 'OWNER' | 'MANAGER' | 'STORE_KEEPER' | 'KITCHEN';   // KITCHEN: ADR-0019 D-02 (S1)
 
 interface CurrentUser {
   id: string;            // uuid
@@ -15,6 +15,7 @@ interface CurrentUser {
   display_name: string;
   role: Role;
   branch_id: string;
+  kitchen_location: { id: string; name: string } | null;   // ADR-0019 D-02: set exactly for KITCHEN users
   must_change_password: boolean;
 }
 
@@ -54,8 +55,8 @@ Refresh cookie: name `itp_refresh`, `HttpOnly; SameSite=Strict; Path=/api/auth`,
 | Method and path | Body | Success | Errors |
 |---|---|---|---|
 | `GET /api/users` | — | 200 `UserSummary[]` sorted by display_name | — |
-| `POST /api/users` | `{ username, display_name, role, branch_id?, temporary_password }` (`branch_id` defaults to the Owner's branch) | 201 `UserSummary` (`must_change_password: true`) | 400 `VALIDATION_ERROR` / `PASSWORD_TOO_SHORT`, 409 `USERNAME_TAKEN` |
-| `PATCH /api/users/:id` | any of `{ display_name, role, active }` | 200 `UserSummary`; `active: false` revokes all the user's sessions at once | 404 `USER_NOT_FOUND`, 409 `LAST_OWNER` (would leave no active Owner), 409 `CANNOT_CHANGE_SELF` (an Owner changing their own role or active flag) |
+| `POST /api/users` | `{ username, display_name, role, branch_id?, kitchen_location_id?, temporary_password }` (`branch_id` defaults to the Owner's branch; `kitchen_location_id` required for `KITCHEN`, refused for other roles, `null` = not sent) | 201 `UserSummary` (`must_change_password: true`) | 400 `VALIDATION_ERROR` / `PASSWORD_TOO_SHORT`, 409 `USERNAME_TAKEN`; Kitchen link (ADR-0019 D-02): 400 `KITCHEN_LOCATION_REQUIRED`, 400 `KITCHEN_LOCATION_NOT_ALLOWED`, 409 `KITCHEN_LOCATION_INVALID` (not a KITCHEN location of the user's branch), 409 `LOCATION_INACTIVE` |
+| `PATCH /api/users/:id` | any of `{ display_name, role, active, kitchen_location_id }` | 200 `UserSummary`; `active: false` revokes all the user's sessions at once; changing the role to `KITCHEN` needs `kitchen_location_id`, changing it away clears the link | 404 `USER_NOT_FOUND`, 409 `LAST_OWNER` (would leave no active Owner), 409 `CANNOT_CHANGE_SELF` (an Owner changing their own role or active flag); the Kitchen link errors as for POST, and 409 `LOCATION_INACTIVE` when a Kitchen user is reactivated while their kitchen is inactive |
 | `POST /api/users/:id/reset-password` | `{ temporary_password }` | 200 `UserSummary`: password replaced, `must_change_password: true`, lock cleared, failed count 0, all sessions revoked | 404, 400 `PASSWORD_TOO_SHORT`, 409 `CANNOT_RESET_SELF` (use change-password for your own account) |
 | `POST /api/users/:id/revoke-sessions` | — | 204, all sessions of that user revoked | 404 |
 

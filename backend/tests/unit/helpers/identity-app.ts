@@ -57,7 +57,8 @@ export function identityApp(config: IdentityConfig = testConfig, authProvider?: 
 export function addUser(repository: InMemoryIdentityRepository, passwordHash: string, overrides: Partial<UserRecord> & { username: string; role?: Role }): UserRecord {
   const now = new Date('2026-12-01T00:00:00.000Z');
   const user: UserRecord = {
-    id: randomUUID(), display_name: overrides.username, role: 'OWNER', branch_id: 'branch-main', password_hash: passwordHash,
+    id: randomUUID(), display_name: overrides.username, role: 'OWNER', branch_id: 'branch-main',
+    kitchen_location_id: null, kitchen_location_name: null, password_hash: passwordHash,
     must_change_password: false, active: true, failed_login_count: 0, locked_until: null, last_login_at: null,
     password_changed_at: null, created_at: now, updated_at: now, ...overrides,
   };

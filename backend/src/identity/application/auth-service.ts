@@ -291,7 +291,10 @@ export class AuthService {
     const permissions = permissionsOf(user, grants);
     return {
       user, session, permissions,
-      context: { userId: user.id, role: user.role, branchId: user.branch_id, permissions: new Set(permissions) },
+      context: {
+        userId: user.id, role: user.role, branchId: user.branch_id, permissions: new Set(permissions),
+        kitchenLocationId: user.kitchen_location_id,
+      },
     };
   }
 

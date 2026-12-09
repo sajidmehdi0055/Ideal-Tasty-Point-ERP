@@ -9,7 +9,7 @@ import {
   branchIdSchema, createUserSchema, displayNameSchema, passwordFieldSchema, patchUserSchema, resetPasswordSchema,
   toUserSummary, userIdSchema, usernameSchema, type Role, type UserRecord, type UserSummary,
 } from '../domain/user.js';
-import { planUserUpdate } from '../domain/user-rules.js';
+import { checkKitchenLinkOnCreate, planKitchenLink, planUserUpdate } from '../domain/user-rules.js';
 import { passwordTooShort, type RequestMeta } from './auth-service.js';
 import type { AuditActor, IdentityRepository, IdentityTransaction } from './identity-repository.js';
 
@@ -35,7 +35,22 @@ interface NewAccount {
   display_name: string;
   role: Role;
   branch_id: string;
+  kitchen_location_id: string | null;
   must_change_password: boolean;
+}
+
+/**
+ * ADR-0019 D-02: the kitchen of a Kitchen user is a KITCHEN location of the
+ * user's branch (409 KITCHEN_LOCATION_INVALID, also for an unknown id) and
+ * active (409 LOCATION_INACTIVE). Locked FOR SHARE until the transaction ends,
+ * so it cannot be deactivated meanwhile.
+ */
+async function checkKitchenLocation(tx: IdentityTransaction, locationId: string, branchId: string): Promise<void> {
+  const location = await tx.lockKitchenLinkLocation(locationId);
+  if (!location || location.location_type !== 'KITCHEN' || location.branch_id !== branchId) {
+    throw new AppError(409, 'KITCHEN_LOCATION_INVALID', 'The kitchen must be a Kitchen location of the same branch');
+  }
+  if (!location.active) throw new AppError(409, 'LOCATION_INACTIVE', `${location.name} is inactive; choose an active kitchen`);
 }
 
 /** Shared by the API and the create-owner CLI: duplicate check, insert and USER_CREATED in one transaction. */
@@ -44,14 +59,18 @@ async function insertAccount(
   meta: RequestMeta, source: 'api' | 'cli', now: Date,
 ): Promise<UserRecord> {
   if (await tx.findUserByUsername(account.username)) throw usernameTaken();
+  if (account.kitchen_location_id) await checkKitchenLocation(tx, account.kitchen_location_id, account.branch_id);
   const user = await tx.insertUser({
     id: randomUUID(), username: account.username, display_name: account.display_name, role: account.role,
-    branch_id: account.branch_id, password_hash: passwordHash, must_change_password: account.must_change_password,
+    branch_id: account.branch_id, kitchen_location_id: account.kitchen_location_id, password_hash: passwordHash, must_change_password: account.must_change_password,
     password_changed_at: account.must_change_password ? null : now,
   }, now);
   await tx.appendAudit({
     event_type: 'USER_CREATED', actor, target_user_id: user.id, ip: meta.ip,
-    details: { source, username: user.username, display_name: user.display_name, role: user.role, branch_id: user.branch_id },
+    details: {
+      source, username: user.username, display_name: user.display_name, role: user.role, branch_id: user.branch_id,
+      ...(user.kitchen_location_id ? { kitchen_location_id: user.kitchen_location_id } : {}),
+    },
   });
   return user;
 }
@@ -79,12 +98,13 @@ export class UserService {
   async create(context: unknown, body: unknown, meta: RequestMeta): Promise<UserSummary> {
     const actor = requireUserManager(context);
     const input = createUserSchema.parse(body);
+    const kitchenLocationId = checkKitchenLinkOnCreate(input.role, input.kitchen_location_id);
     this.checkLength(input.temporary_password);
     const passwordHash = await hashPassword(input.temporary_password);
     const now = this.clock();
     const user = await this.repository.transaction(tx => insertAccount(tx, {
       username: input.username, display_name: input.display_name, role: input.role,
-      branch_id: input.branch_id ?? actor.branchId, must_change_password: true,
+      branch_id: input.branch_id ?? actor.branchId, kitchen_location_id: kitchenLocationId, must_change_password: true,
     }, passwordHash, actor, meta, 'api', now));
     return toUserSummary(user, now);
   }
@@ -100,6 +120,8 @@ export class UserService {
       const before = await tx.lockUser(userId);
       if (!before) throw userNotFound();
       const changes = planUserUpdate(actor.userId, before, patch, activeOwnerIds);
+      const linkToCheck = planKitchenLink(before, patch, changes);
+      if (linkToCheck) await checkKitchenLocation(tx, linkToCheck, before.branch_id);
       if (Object.keys(changes).length === 0) return before;
       const after = await tx.updateUser(userId, changes, now);
       const sessionsRevoked = changes.active === false ? await tx.revokeUserSessions(userId, 'USER_DEACTIVATED', now) : 0;
@@ -183,6 +205,6 @@ export async function createOwnerAccount(
   const passwordHash = await hashPassword(account.password);
   return repository.transaction(tx => insertAccount(tx, {
     username: account.username, display_name: account.display_name, role: 'OWNER', branch_id: account.branch_id,
-    must_change_password: false,
+    kitchen_location_id: null, must_change_password: false,
   }, passwordHash, null, { ip: null, userAgent: null }, 'cli', now));
 }

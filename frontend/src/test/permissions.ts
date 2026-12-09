@@ -36,6 +36,7 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   'transfer.view': ['location.view', 'item.view'],
   'transfer.send': ['transfer.view'],
   'transfer.receive': ['transfer.view'],
+  'transfer.receive_excess': ['transfer.receive'],
   'transfer.cancel': ['transfer.view'],
 };
 
@@ -76,6 +77,7 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Transfers', 'transfer.view', 'List and open transfers'),
   entry('Transfers', 'transfer.send', 'Send a transfer'),
   entry('Transfers', 'transfer.receive', 'Receive a transfer'),
+  entry('Transfers', 'transfer.receive_excess', 'Receive more than was sent'),
   entry('Transfers', 'transfer.cancel', 'Cancel a transfer before receipt'),
   entry('Administration', 'users.manage', 'Users, password resets, permissions', true),
   entry('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
@@ -84,9 +86,13 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
 export const ALL_CODES: PermissionCode[] = PERMISSION_CATALOG.map(item => item.code);
 export const GRANTABLE_CODES: PermissionCode[] = PERMISSION_CATALOG.filter(item => !item.owner_only).map(item => item.code);
 
-/** ADR-0015 starting values: Owner everything, Manager every grantable code, Store Keeper none. */
+/** ADR-0019 D-02 Kitchen starting values (migration 202612090020). */
+export const KITCHEN_CODES: PermissionCode[] = ['item.view', 'location.view', 'transfer.view', 'transfer.receive'];
+
+/** Starting values: Owner everything, Manager every grantable code, Store Keeper none, Kitchen KITCHEN_CODES. */
 export function defaultPermissions(role: Role): PermissionCode[] {
   if (role === 'OWNER') return [...ALL_CODES];
   if (role === 'MANAGER') return [...GRANTABLE_CODES];
+  if (role === 'KITCHEN') return [...KITCHEN_CODES];
   return [];
 }

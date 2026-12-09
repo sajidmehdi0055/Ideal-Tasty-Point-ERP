@@ -1,8 +1,10 @@
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Button, Input, Modal, Select, type SelectOption } from '../../design-system/components';
 import { CircleAlertIcon } from '../../design-system/icons';
 import { ApiError } from '../../lib/api-client';
 import { PASSWORD_MIN_LENGTH, ROLE_LABELS, ROLES, type Role } from '../../lib/auth-types';
+import { listLocations } from '../stock/api';
+import type { StockLocation } from '../stock/types';
 import { describeUsersError, PASSWORD_TOO_SHORT_MESSAGE, validateTemporaryPassword } from './messages';
 import {
   DISPLAY_NAME_MAX_LENGTH,
@@ -87,9 +89,37 @@ interface UserFieldErrors {
   role?: string;
   active?: string;
   temporary_password?: string;
+  kitchen_location_id?: string;
 }
 
-const FIELD_NAMES = ['username', 'display_name', 'role', 'active', 'temporary_password'] as const;
+const FIELD_NAMES = ['username', 'display_name', 'role', 'active', 'temporary_password', 'kitchen_location_id'] as const;
+
+/** ADR-0019 D-02: the active KITCHEN locations a Kitchen user can be linked to, loaded when the role is Kitchen. */
+type KitchenOptions = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; kitchens: StockLocation[] };
+
+function useKitchenOptions(needed: boolean): KitchenOptions {
+  const [state, setState] = useState<KitchenOptions | null>(null);
+  const shouldLoad = needed && state === null;
+  useEffect(() => {
+    if (!shouldLoad) return;
+    let ignore = false;
+    listLocations()
+      .then(locations => {
+        if (ignore) return;
+        const kitchens = locations
+          .filter(location => location.location_type === 'KITCHEN' && location.active)
+          .sort((a, b) => a.name.localeCompare(b.name));
+        setState({ status: 'live', kitchens });
+      })
+      .catch((error: unknown) => {
+        if (!ignore) setState({ status: 'error', message: describeUsersError(error) });
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [shouldLoad]);
+  return state ?? { status: 'loading' };
+}
 
 function mapUserFormError(error: unknown): { fields: UserFieldErrors; form?: string } {
   if (error instanceof ApiError) {
@@ -103,6 +133,14 @@ function mapUserFormError(error: unknown): { fields: UserFieldErrors; form?: str
           fields: {},
           form: 'This change would leave no active Owner. Make another user an active Owner first.',
         };
+      case 'KITCHEN_LOCATION_REQUIRED':
+        return { fields: { kitchen_location_id: 'Choose the kitchen this user works in.' } };
+      case 'KITCHEN_LOCATION_INVALID':
+        return { fields: { kitchen_location_id: 'Choose a Kitchen location of this branch.' } };
+      case 'LOCATION_INACTIVE':
+        return { fields: { kitchen_location_id: 'This kitchen is inactive. Choose an active kitchen.' } };
+      case 'KITCHEN_LOCATION_NOT_ALLOWED':
+        return { fields: {}, form: 'Only a Kitchen user is linked to a kitchen.' };
       case 'CANNOT_CHANGE_SELF':
         return {
           fields: {},
@@ -140,6 +178,8 @@ export function UserFormDialog({ mode, user, isSelf = false, onCreate, onUpdate,
   const [displayName, setDisplayName] = useState(user?.display_name ?? '');
   const [role, setRole] = useState<Role | ''>(user?.role ?? '');
   const [active, setActive] = useState(user?.active ?? true);
+  const [kitchenId, setKitchenId] = useState(user?.kitchen_location?.id ?? '');
+  const kitchenOptions = useKitchenOptions(role === 'KITCHEN');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<UserFieldErrors>({});
   const [formError, setFormError] = useState<string>();
@@ -162,6 +202,7 @@ export function UserFormDialog({ mode, user, isSelf = false, onCreate, onUpdate,
     if (!display) next.display_name = 'Enter the name.';
     else if (display.length > DISPLAY_NAME_MAX_LENGTH) next.display_name = `Use at most ${DISPLAY_NAME_MAX_LENGTH} characters.`;
     if (!role) next.role = 'Choose a role.';
+    if (role === 'KITCHEN' && !kitchenId) next.kitchen_location_id = 'Choose the kitchen this user works in.';
     return next;
   }
 
@@ -179,6 +220,7 @@ export function UserFormDialog({ mode, user, isSelf = false, onCreate, onUpdate,
       if (display !== user.display_name) patch = { ...patch, display_name: display };
       if (!isSelf && role !== user.role) patch = { ...patch, role };
       if (!isSelf && active !== user.active) patch = { ...patch, active };
+      if (role === 'KITCHEN' && kitchenId !== (user.kitchen_location?.id ?? '')) patch = { ...patch, kitchen_location_id: kitchenId };
       if (Object.keys(patch).length === 0) {
         onClose();
         return;
@@ -192,6 +234,7 @@ export function UserFormDialog({ mode, user, isSelf = false, onCreate, onUpdate,
           username: username.trim(),
           display_name: displayName.trim(),
           role,
+          ...(role === 'KITCHEN' ? { kitchen_location_id: kitchenId } : {}),
           temporary_password: password,
         });
       } else {
@@ -207,8 +250,27 @@ export function UserFormDialog({ mode, user, isSelf = false, onCreate, onUpdate,
 
   const dirty =
     mode === 'create'
-      ? username !== '' || displayName.trim() !== '' || role !== '' || password !== ''
-      : displayName.trim() !== (user?.display_name ?? '') || role !== user?.role || active !== user?.active;
+      ? username !== '' || displayName.trim() !== '' || role !== '' || password !== '' || kitchenId !== ''
+      : displayName.trim() !== (user?.display_name ?? '') ||
+        role !== user?.role ||
+        active !== user?.active ||
+        (role === 'KITCHEN' && kitchenId !== (user?.kitchen_location?.id ?? ''));
+
+  let kitchenSelectOptions: SelectOption[] = [];
+  if (kitchenOptions.status === 'live') {
+    kitchenSelectOptions = kitchenOptions.kitchens.map(kitchen => ({ value: kitchen.id, label: kitchen.name }));
+    // A Kitchen user linked to a kitchen that is no longer active keeps it visible until moved.
+    const current = user?.kitchen_location;
+    if (current && !kitchenSelectOptions.some(option => option.value === current.id)) {
+      kitchenSelectOptions = [{ value: current.id, label: `${current.name} (inactive)` }, ...kitchenSelectOptions];
+    }
+  }
+  let kitchenHint = 'A Kitchen user sees and receives only the transfers to this kitchen and its freezers.';
+  if (kitchenOptions.status === 'loading') kitchenHint = 'Loading kitchens…';
+  else if (kitchenOptions.status === 'error') kitchenHint = `Couldn't load the kitchens: ${kitchenOptions.message}`;
+  else if (kitchenOptions.status === 'live' && kitchenOptions.kitchens.length === 0) {
+    kitchenHint = 'There is no active Kitchen location yet. Add one under Stock → Stock Locations first.';
+  }
 
   return (
     <Modal
@@ -269,6 +331,20 @@ export function UserFormDialog({ mode, user, isSelf = false, onCreate, onUpdate,
           hint={isSelf ? "You can't change your own role." : undefined}
           disabled={submitting || isSelf}
         />
+
+        {role === 'KITCHEN' ? (
+          <Select
+            label="Kitchen"
+            required
+            placeholder={kitchenOptions.status === 'loading' ? 'Loading kitchens…' : 'Choose a kitchen'}
+            options={kitchenSelectOptions}
+            value={kitchenSelectOptions.some(option => option.value === kitchenId) ? kitchenId : ''}
+            onChange={event => setKitchenId(event.target.value)}
+            error={errors.kitchen_location_id}
+            hint={kitchenHint}
+            disabled={submitting || kitchenOptions.status !== 'live'}
+          />
+        ) : null}
 
         {mode === 'edit' ? (
           <div className="flex flex-col gap-1.5">

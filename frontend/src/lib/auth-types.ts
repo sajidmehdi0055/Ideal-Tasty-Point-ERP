@@ -3,14 +3,15 @@
  * Kept in their own file so both the API client and the AuthProvider can use
  * them without importing each other.
  */
-export type Role = 'OWNER' | 'MANAGER' | 'STORE_KEEPER';
+export type Role = 'OWNER' | 'MANAGER' | 'STORE_KEEPER' | 'KITCHEN';
 
-export const ROLES: readonly Role[] = ['OWNER', 'MANAGER', 'STORE_KEEPER'];
+export const ROLES: readonly Role[] = ['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN'];
 
 export const ROLE_LABELS: Record<Role, string> = {
   OWNER: 'Owner',
   MANAGER: 'Manager',
   STORE_KEEPER: 'Store Keeper',
+  KITCHEN: 'Kitchen',
 };
 
 /** A permission code from the ADR-0015 catalog, e.g. 'item.create'. */
@@ -22,6 +23,8 @@ export interface CurrentUser {
   display_name: string;
   role: Role;
   branch_id: string;
+  /** ADR-0019 D-02: the kitchen a Kitchen user works in; null for every other role (older servers: absent). */
+  kitchen_location?: { id: string; name: string } | null;
   must_change_password: boolean;
   /** Effective permissions (Identity 1B): role permissions plus Allow, minus Block. Full catalog for an Owner. */
   permissions: PermissionCode[];
