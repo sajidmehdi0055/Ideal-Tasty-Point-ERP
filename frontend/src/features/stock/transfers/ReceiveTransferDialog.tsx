@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { Button, Input, Modal } from '../../../design-system/components';
 import { CircleAlertIcon, InfoIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
@@ -35,6 +35,8 @@ interface ReceiveTransferDialogProps {
   onReceived: (transfer: StockTransfer) => void;
   /** 409 TRANSFER_STATUS_CONFLICT: someone else received or cancelled it; the list should reload. */
   onStale: () => void;
+  /** Live data: shown above the form when the transfer changed elsewhere (design 7.3). */
+  notice?: ReactNode;
   onClose: () => void;
   /**
    * ADR-0019 1.4a: the transfer goes into a kitchen (not kitchen ↔ its own
@@ -79,7 +81,7 @@ function differenceText(difference: bigint): string {
  * zero the server asks first (409 STOCK_WILL_GO_NEGATIVE → warning → save anyway).
  */
 export function ReceiveTransferDialog({
-  transfer, fromLabel, toLabel, items, onReceived, onStale, onClose, intoKitchen = false,
+  transfer, fromLabel, toLabel, items, onReceived, onStale, onClose, intoKitchen = false, notice,
 }: ReceiveTransferDialogProps) {
   const [inputs, setInputs] = useState<Record<string, LineInput>>(() =>
     Object.fromEntries(transfer.lines.map(line => [line.id, { received: formatQuantity(line.sent_quantity).full.replace(/,/g, ''), reason: '' }])),
@@ -224,6 +226,7 @@ export function ReceiveTransferDialog({
       title={`Receive ${transfer.transfer_number}`}
       onClose={onClose}
       dismissible={!submitting}
+      notice={notice}
       dirty={dirty}
       footer={({ requestClose }) => (
         <>

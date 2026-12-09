@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button, Input, Modal } from '../../../design-system/components';
 import { CircleAlertIcon, InfoIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
@@ -22,6 +22,8 @@ interface RowErrors {
 }
 
 interface ApproveLinesDialogProps {
+  /** Live data: shown above the form when the demand changed elsewhere (design 7.3). */
+  notice?: ReactNode;
   demand: Requisition;
   onDone: (demand: Requisition) => void;
   /** 409: the demand changed meanwhile (decided, closed, cancelled); the page reloads. */
@@ -37,7 +39,7 @@ const plain = (value: string) => formatQuantity(value).full.replace(/,/g, '');
  * required), or leave it for later. "Approve all" approves every row in full.
  * Decisions are final. One Save.
  */
-export function ApproveLinesDialog({ demand, onDone, onStale, onClose }: ApproveLinesDialogProps) {
+export function ApproveLinesDialog({ demand, onDone, onStale, onClose, notice }: ApproveLinesDialogProps) {
   const lines = demand.lines.filter(line => line.approval_state === 'WAITING' && !line.closed);
   const [rows, setRows] = useState<Record<string, Row>>(() =>
     Object.fromEntries(lines.map(line => [line.id, { choice: 'later' as Choice, quantity: plain(line.requested_quantity), reason: '' }])),
@@ -126,6 +128,7 @@ export function ApproveLinesDialog({ demand, onDone, onStale, onClose }: Approve
       title={`Approve lines — ${demand.requisition_number}`}
       onClose={onClose}
       dismissible={!submitting}
+      notice={notice}
       dirty={dirty}
       footer={({ requestClose }) => (
         <>

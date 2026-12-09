@@ -14,5 +14,6 @@ export function transferSummaryOf(transfer: StockTransfer, fallback: { fromLabel
     line_count: transfer.lines.length,
     created_at: transfer.created_at,
     updated_at: transfer.updated_at,
+    ...(transfer.live_version !== undefined ? { live_version: transfer.live_version } : {}),
   };
 }

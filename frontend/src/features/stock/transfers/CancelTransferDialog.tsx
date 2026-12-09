@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Button, Modal } from '../../../design-system/components';
 import { CircleAlertIcon, TriangleAlertIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
@@ -13,6 +13,8 @@ interface CancelTransferDialogProps {
   onCancelled: (transfer: StockTransfer) => void;
   /** 409 TRANSFER_STATUS_CONFLICT: already received or cancelled; the list should reload. */
   onStale: () => void;
+  /** Live data: shown above the form when the transfer changed elsewhere (design 7.3). */
+  notice?: ReactNode;
   onClose: () => void;
 }
 
@@ -22,7 +24,7 @@ const FORM_ID = 'cancel-transfer-form';
  * Cancel a transfer before it is received (ADR-0011 O-05): a reason is
  * required and the full sent quantity goes back to the source. Final.
  */
-export function CancelTransferDialog({ transfer, fromLabel, toLabel, onCancelled, onStale, onClose }: CancelTransferDialogProps) {
+export function CancelTransferDialog({ transfer, fromLabel, toLabel, onCancelled, onStale, onClose, notice }: CancelTransferDialogProps) {
   const reasonId = useId();
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string>();
@@ -68,6 +70,7 @@ export function CancelTransferDialog({ transfer, fromLabel, toLabel, onCancelled
       icon={<TriangleAlertIcon className="h-[18px] w-[18px] text-danger-600" />}
       onClose={onClose}
       dismissible={!submitting}
+      notice={notice}
       dirty={trimmed !== ''}
       footer={({ requestClose }) => (
         <>

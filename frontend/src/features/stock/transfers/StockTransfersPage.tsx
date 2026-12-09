@@ -24,9 +24,11 @@ import {
 import { ArrowLeftRightIcon } from '../../../design-system/icons';
 import { useCan } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
-import { upsertRow, useDebouncedValue, usePagedList } from '../../../lib/paging';
+import { applyLiveRow, isNewer, LiveRowMemo, matchesSearch, useLiveRows } from '../../../lib/live';
+import { useDebouncedValue, usePagedList } from '../../../lib/paging';
 import { useMediaQuery } from '../../../lib/use-media-query';
 import { listLocations } from '../api';
+import { ChangedElsewhereBar } from '../components/ChangedElsewhereBar';
 import { ToolbarSelect } from '../components/ToolbarSelect';
 import { describeStockError } from '../format';
 import { unlabelledIds, useItemLookup } from '../item-lookup';
@@ -147,6 +149,9 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [busyId, setBusyId] = useState<string>();
   const [actionError, setActionError] = useState<string>();
+  const [reloadingDialog, setReloadingDialog] = useState(false);
+  // Live data (design 7.2): the newest row applied per transfer, from any source.
+  const [memo] = useState(() => new LiveRowMemo<StockTransferSummary>());
 
   useSlashFocus(searchRef, { onClear: () => setSearch('') });
 
@@ -179,6 +184,11 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
   }, []);
 
   const appliedSearch = useDebouncedValue(search.trim(), TRANSFERS_SEARCH_DEBOUNCE_MS);
+  /** Does a row belong on screen with the filters and search shown (the list API's rules)? */
+  const fits = (row: StockTransferSummary) =>
+    (statusFilter === 'all' || statusFilter === row.status) &&
+    (demandFilter === 'all' || (demandFilter === 'demand') === Boolean(row.requisition_number)) &&
+    matchesSearch(appliedSearch, [row.transfer_number, row.requisition_number, row.from_location_name, row.to_location_name]);
   const listQuery: StockTransferListQuery = {
     ...(statusFilter !== 'all' ? { status: statusFilter } : {}),
     ...(demandFilter !== 'all' ? { origin: demandFilter } : {}),
@@ -191,7 +201,12 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
         cursor ? { ...listQuery, limit: TRANSFERS_PAGE_SIZE, cursor } : { ...listQuery, limit: TRANSFERS_PAGE_SIZE, summary: true },
       );
       if (page.counts) setCounts(page.counts);
-      return page;
+      // An event applied while this page was loading is newer than the page's row (design 7.2).
+      const rows = page.rows.flatMap(row => {
+        const fresher = memo.fresher(row);
+        return fresher === row || fits(fresher) ? [fresher] : [];
+      });
+      return { ...page, rows };
     },
     describeStockError,
   );
@@ -213,6 +228,14 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
     };
   };
   const rows = transfers;
+  const rowsRef = useRef(transfers);
+  const linkedRef = useRef(linked);
+  const moreRef = useRef(false);
+  useEffect(() => {
+    rowsRef.current = transfers;
+    linkedRef.current = linked;
+    moreRef.current = state.status === 'live' && state.nextCursor !== null;
+  });
 
   // `?open=<id>` for a transfer not on the first page: read it on its own.
   useEffect(() => {
@@ -230,19 +253,56 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
   }, [openId, state.status, transfers, linked]);
 
   /**
-   * E (ADR-0021 D-01.1): a save updates its own row and the tile counts from
-   * the save's answer — the list is not read again. A new transfer is put
-   * first only when it matches the filters on screen.
+   * E (ADR-0021 D-01.1) and live data (design 7.3): a save's answer, a refetch
+   * or another person's change (event) updates its own row and the tile counts
+   * — the list is not read again. A row that is not newer than the one shown
+   * is dropped; a new one is put at its place only when it matches the filters
+   * and sorts inside the loaded rows; one that no longer matches leaves.
    */
-  function applySaved(transfer: StockTransfer, before: StockTransferStatus | null) {
-    const row = transferSummaryOf(transfer, labelsOf(transfer));
-    const fits =
-      (statusFilter === 'all' || statusFilter === row.status) &&
-      (demandFilter === 'all' || (demandFilter === 'demand') === Boolean(row.requisition_number)) &&
-      !appliedSearch;
-    list.patch(current => (current.some(entry => entry.id === row.id) || fits ? upsertRow(current, row) : current));
-    if (linked?.id === row.id) setLinked(row);
-    setCounts(current => moveCount(current, before, row.status));
+  function applyRow(row: StockTransferSummary) {
+    const shown = rowsRef.current.find(entry => entry.id === row.id) ?? (linkedRef.current?.id === row.id ? linkedRef.current : undefined);
+    const accepted = memo.accept(row, shown);
+    if (!accepted) return;
+    // Transfers are created SENT and only leave SENT: an unseen, already updated one was in transit.
+    const before = accepted.before ? accepted.before.status : row.created_at === row.updated_at ? null : 'SENT';
+    list.patch(current => applyLiveRow(current, row, { fits, complete: !moreRef.current }));
+    setLinked(current => (current?.id === row.id ? row : current));
+    if (before !== row.status) setCounts(current => moveCount(current, before, row.status));
+  }
+
+  function applySaved(transfer: StockTransfer) {
+    applyRow(transferSummaryOf(transfer, labelsOf(transfer)));
+  }
+
+  useLiveRows('TRANSFER', {
+    onData: event => applyRow(event.fields as unknown as StockTransferSummary),
+    // Changes may have been missed: reload the visible page (one request, from the start).
+    onReset: reload,
+  });
+
+  /** Reads one transfer again and applies it (a 409, or a live change under an open dialog). */
+  async function refreshOne(id: string): Promise<StockTransfer | null> {
+    try {
+      const transfer = await getTransfer(id);
+      applySaved(transfer);
+      return transfer;
+    } catch {
+      return null;
+    }
+  }
+
+  /** "Reload" on an open Receive / Cancel dialog: a final transfer closes it, one still in transit is shown afresh. */
+  async function reloadDialog(kind: 'receive' | 'cancel', id: string) {
+    setReloadingDialog(true);
+    const transfer = await refreshOne(id);
+    setReloadingDialog(false);
+    if (!transfer) return;
+    if (transfer.status !== 'SENT') {
+      setDialog(null);
+      setActionError(`${transfer.transfer_number} is already ${TRANSFER_STATUS_LABELS[transfer.status].toLowerCase()} — its row has been updated.`);
+    } else {
+      setDialog({ kind, transfer });
+    }
   }
 
   /** Receive / Cancel from a list row: the dialog needs the lines, so the transfer is read first. */
@@ -258,7 +318,7 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
         setActionError(
           `${transfer.transfer_number} is already ${TRANSFER_STATUS_LABELS[transfer.status].toLowerCase()} — its row has been updated.`,
         );
-        applySaved(transfer, summary.status);
+        applySaved(transfer);
         return;
       }
       setDialog({ kind, transfer });
@@ -271,7 +331,7 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
 
   function handleSent({ transfer, fromLabel, toLabel }: TransferSent) {
     setDialog(null);
-    applySaved(transfer, null);
+    applySaved(transfer);
     toast.success({
       title: `${transfer.transfer_number} sent`,
       detail: `${fromLabel} → ${toLabel} · ${plural(transfer.lines.length, 'line', 'lines')} · in transit until received`,
@@ -280,7 +340,7 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
 
   function handleReceived(transfer: StockTransfer) {
     setDialog(null);
-    applySaved(transfer, 'SENT');
+    applySaved(transfer);
     const short = transfer.lines.filter(line => line.variance_quantity !== null && !isZeroQuantity(line.variance_quantity)).length;
     const extra = transfer.lines.filter(line => line.excess_quantity != null && !isZeroQuantity(line.excess_quantity)).length;
     const notes = [
@@ -297,7 +357,7 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
 
   function handleCancelled(transfer: StockTransfer) {
     setDialog(null);
-    applySaved(transfer, 'SENT');
+    applySaved(transfer);
     toast.success({
       title: `${transfer.transfer_number} cancelled`,
       detail: `Stock returned to ${labelsOf(transfer).fromLabel}`,
@@ -312,7 +372,16 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
   const more = state.status === 'live' && state.nextCursor ? state.more : null;
   const openFromLink =
     !dialog && openId ? (transfers.find(transfer => transfer.id === openId) ?? (linked?.id === openId ? linked : undefined)) : undefined;
-  const detailShown = dialog?.kind === 'detail' ? dialog.summary : openFromLink;
+  // The detail follows its row (patched by events), so it refetches when the row becomes newer.
+  const detailShown =
+    dialog?.kind === 'detail' ? (memo.latest(dialog.summary.id, transfers.find(entry => entry.id === dialog.summary.id)) ?? dialog.summary) : openFromLink;
+  const actionTransfer = dialog?.kind === 'receive' || dialog?.kind === 'cancel' ? dialog.transfer : null;
+  const changedElsewhere =
+    actionTransfer !== null && isNewer(memo.latest(actionTransfer.id)?.live_version, actionTransfer.live_version ?? null);
+  const changedNotice =
+    changedElsewhere && actionTransfer && (dialog?.kind === 'receive' || dialog?.kind === 'cancel') ? (
+      <ChangedElsewhereBar reloading={reloadingDialog} onReload={() => void reloadDialog(dialog.kind as 'receive' | 'cancel', actionTransfer.id)} />
+    ) : undefined;
 
   const resultCount =
     state.status === 'live' ? `${rows.length}${more ? '+' : ''} ${rows.length === 1 && !more ? 'transfer' : 'transfers'}` : null;
@@ -465,7 +534,8 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
           items={items}
           intoKitchen={isIntoKitchen(dialog.transfer.from_location_id, dialog.transfer.to_location_id, locationById)}
           onReceived={handleReceived}
-          onStale={reload}
+          onStale={() => void refreshOne(dialog.transfer.id)}
+          notice={changedNotice}
           onClose={() => setDialog(null)}
         />
       ) : null}
@@ -474,7 +544,8 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
           transfer={dialog.transfer}
           {...labelsOf(dialog.transfer)}
           onCancelled={handleCancelled}
-          onStale={reload}
+          onStale={() => void refreshOne(dialog.transfer.id)}
+          notice={changedNotice}
           onClose={() => setDialog(null)}
         />
       ) : null}

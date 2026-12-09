@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button, Input, Modal } from '../../../design-system/components';
 import { CircleAlertIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
@@ -10,6 +10,8 @@ import { ApprovalBadge } from './badges';
 import { MAX_REASON_CHARS, type Requisition } from './types';
 
 interface CloseRemainderDialogProps {
+  /** Live data: shown above the form when the demand changed elsewhere (design 7.3). */
+  notice?: ReactNode;
   demand: Requisition;
   onDone: (demand: Requisition) => void;
   onStale: () => void;
@@ -21,7 +23,7 @@ interface CloseRemainderDialogProps {
  * with an open quantity; one reason (required) is kept on each ticked line.
  * Closing is final for that line.
  */
-export function CloseRemainderDialog({ demand, onDone, onStale, onClose }: CloseRemainderDialogProps) {
+export function CloseRemainderDialog({ demand, onDone, onStale, onClose, notice }: CloseRemainderDialogProps) {
   const lines = demand.lines.filter(line => !line.closed && isPositiveQuantity(line.open_quantity));
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [reason, setReason] = useState('');
@@ -64,6 +66,7 @@ export function CloseRemainderDialog({ demand, onDone, onStale, onClose }: Close
       title={`Close remainder — ${demand.requisition_number}`}
       onClose={onClose}
       dismissible={!submitting}
+      notice={notice}
       dirty={picked.size > 0 || reason.trim() !== ''}
       footer={({ requestClose }) => (
         <>

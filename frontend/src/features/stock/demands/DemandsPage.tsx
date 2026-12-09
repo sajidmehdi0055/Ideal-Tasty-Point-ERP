@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Button,
@@ -15,6 +15,7 @@ import {
 import { DataCell, DataRow, DataTable, useSlashFocus, useTableSettings, type ColumnDef } from '../../../design-system/data-table';
 import { useCan, useCurrentUser } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
+import { applyLiveRow, LiveRowMemo, matchesSearch, useLiveRows } from '../../../lib/live';
 import { useDebouncedValue, usePagedList } from '../../../lib/paging';
 import { useMediaQuery } from '../../../lib/use-media-query';
 import { describeStockError, formatDateTime } from '../format';
@@ -50,6 +51,30 @@ export function queryForTab(tab: DemandTab): RequisitionListQuery {
   if (tab === 'ready') return { status: OPEN_STATUSES, can_send: true };
   if (tab === 'open') return { status: OPEN_STATUSES };
   return {};
+}
+
+/** Which tab counts a demand row is part of (the server's counts, ADR-0021 batch 2). */
+export function countsOf(row: RequisitionSummary): RequisitionCounts {
+  const open = isOpenStatus(row.status);
+  return { open: open ? 1 : 0, waiting_approval: open && row.lines_waiting > 0 ? 1 : 0, can_send: open && row.lines_ready > 0 ? 1 : 0, total: 1 };
+}
+
+/**
+ * Tab counts after a demand changed (live data, design 7.3): `before` is the
+ * row the screen knew, null for a new demand. A change of a demand the screen
+ * never saw cannot be counted exactly and leaves the counts as they are; the
+ * next page load brings the server's counts.
+ */
+export function moveDemandCounts(counts: RequisitionCounts | null, before: RequisitionSummary | null, after: RequisitionSummary): RequisitionCounts | null {
+  if (!counts) return counts;
+  const was = before ? countsOf(before) : { open: 0, waiting_approval: 0, can_send: 0, total: 0 };
+  const now = countsOf(after);
+  return {
+    open: Math.max(0, counts.open + now.open - was.open),
+    waiting_approval: Math.max(0, counts.waiting_approval + now.waiting_approval - was.waiting_approval),
+    can_send: Math.max(0, counts.can_send + now.can_send - was.can_send),
+    total: Math.max(0, counts.total + now.total - was.total),
+  };
 }
 
 const COUNT_OF: Record<DemandTab, keyof RequisitionCounts> = { waiting: 'waiting_approval', ready: 'can_send', open: 'open', all: 'total' };
@@ -101,6 +126,10 @@ function DemandsContent({ canApprove, canFulfil, canCreate }: { canApprove: bool
   const settings = useTableSettings(isKitchen ? 'stock-demands-kitchen' : 'stock-demands', isKitchen ? COLUMNS_KITCHEN : COLUMNS);
 
   const appliedSearch = useDebouncedValue(search.trim(), DEMANDS_SEARCH_DEBOUNCE_MS);
+  // Live data (design 7.2): the newest row applied per demand.
+  const [memo] = useState(() => new LiveRowMemo<RequisitionSummary>());
+  const fits = (row: RequisitionSummary) =>
+    rowsForTab([row], tab).length === 1 && matchesSearch(appliedSearch, [row.requisition_number, row.kitchen_location_name]);
   const listQuery: RequisitionListQuery = { ...queryForTab(tab), ...(appliedSearch ? { search: appliedSearch } : {}) };
   const list = usePagedList<RequisitionSummary>(
     JSON.stringify(listQuery),
@@ -109,13 +138,39 @@ function DemandsContent({ canApprove, canFulfil, canCreate }: { canApprove: bool
         cursor ? { ...listQuery, limit: DEMANDS_PAGE_SIZE, cursor } : { ...listQuery, limit: DEMANDS_PAGE_SIZE, summary: true },
       );
       if (page.counts) setTabCounts(page.counts);
-      return page;
+      // An event applied while this page was loading is newer than the page's row.
+      const rows = page.rows.flatMap(row => {
+        const fresher = memo.fresher(row);
+        return fresher === row || fits(fresher) ? [fresher] : [];
+      });
+      return { ...page, rows };
     },
     describeStockError,
   );
   const state = list.state;
   const visible = state.status === 'live' ? state.rows : [];
   const more = state.status === 'live' && state.nextCursor ? state.more : null;
+  const rowsRef = useRef(visible);
+  const moreRef = useRef(false);
+  useEffect(() => {
+    rowsRef.current = visible;
+    moreRef.current = state.status === 'live' && state.nextCursor !== null;
+  });
+
+  /** Another person's change (design 7.3): patch, insert at its place, or leave the tab; the counts follow. */
+  function applyRow(row: RequisitionSummary) {
+    const accepted = memo.accept(row, rowsRef.current.find(entry => entry.id === row.id));
+    if (!accepted) return;
+    list.patch(current => applyLiveRow(current, row, { fits, complete: !moreRef.current }));
+    const before = accepted.before ?? (row.created_at === row.updated_at ? null : undefined);
+    if (before !== undefined) setTabCounts(current => moveDemandCounts(current, before, row));
+  }
+
+  useLiveRows('REQUISITION', {
+    onData: event => applyRow(event.fields as unknown as RequisitionSummary),
+    onReset: list.retry,
+  });
+
   const countOf = (entry: DemandTab): number | '—' => (tabCounts ? tabCounts[COUNT_OF[entry]] : '—');
 
   const tiles: SummaryTile[] = [

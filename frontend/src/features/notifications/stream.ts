@@ -1,4 +1,5 @@
 import { getAccessToken, refreshSession } from '../../lib/api-client';
+import { LIVE_TOPICS, dispatchLiveData, dispatchLiveReset, type LiveEvent } from '../../lib/live';
 import type { Notification } from './types';
 
 /**
@@ -13,13 +14,21 @@ import type { Notification } from './types';
  * - `revoked`: the session ended; `onRevoked` sends the app to Login.
  * - errors: reconnect with back-off 1, 2, 5, 10, 30 s, and at once when the
  *   page becomes visible or the network comes back.
+ * - live data (design live-data-events 7.1): the same stream asks for
+ *   `X-Live-Topics`; `data` and `data_reset` go to lib/live, and the
+ *   Last-Event-ID becomes `v2:<node>:<notification seq>:<data seq>` so a
+ *   reconnect resumes both.
  */
 export const STREAM_PATH = '/api/notifications/stream';
 export const BACKOFF_MS = [1000, 2000, 5000, 10_000, 30_000];
 
 export type StreamStatus = 'connecting' | 'live' | 'paused' | 'offline';
 
-export interface Hello { node: string; last_seq: number; unread_count: number; action_count: number }
+export interface Hello {
+  node: string; last_seq: number; unread_count: number; action_count: number;
+  /** Only when the server accepted live topics. */
+  data_seq?: number; topics?: string[];
+}
 
 export interface StreamHandlers {
   /** `fresh`: no Last-Event-ID was sent (first connect or after a reset): reload the list. */
@@ -28,6 +37,10 @@ export interface StreamHandlers {
   onReset: () => void;
   onStatus: (status: StreamStatus) => void;
   onRevoked: () => void;
+  /** Live data change; default: lib/live's dispatcher. */
+  onData?: (event: LiveEvent) => void;
+  /** Live data of these types may have been missed: reload the visible page. Default: lib/live. */
+  onDataReset?: (types: string[]) => void;
 }
 
 export interface StreamOptions {
@@ -36,6 +49,8 @@ export interface StreamOptions {
   /** Called after this stream refreshed the session (resets the activity mark). */
   onRefreshed?: () => void;
   fetchImpl?: typeof fetch;
+  /** Live data topics to ask for (default TRANSFER, REQUISITION; empty: notifications only). */
+  topics?: readonly string[];
 }
 
 export interface StreamController {
@@ -71,6 +86,9 @@ export function parseFrames(buffer: string): { frames: Frame[]; rest: string } {
 
 export function startNotificationStream(handlers: StreamHandlers, options: StreamOptions): StreamController {
   const fetchImpl = options.fetchImpl ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
+  const topics = options.topics ?? LIVE_TOPICS;
+  const onData = handlers.onData ?? dispatchLiveData;
+  const onDataReset = handlers.onDataReset ?? dispatchLiveReset;
   let lastEventId: string | null = null;
   let stopped = false;
   let paused = false;
@@ -127,6 +145,7 @@ export function startNotificationStream(handlers: StreamHandlers, options: Strea
           Accept: 'text/event-stream',
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
           ...(sentId ? { 'Last-Event-ID': sentId } : {}),
+          ...(topics.length > 0 ? { 'X-Live-Topics': topics.join(',') } : {}),
         },
         cache: 'no-store',
         signal: controller.signal,
@@ -145,22 +164,28 @@ export function startNotificationStream(handlers: StreamHandlers, options: Strea
           const parsed = parseFrames(buffer);
           buffer = parsed.rest;
           for (const frame of parsed.frames) {
-            // Unknown event names are ignored (later data-change events, design 3.1).
+            // Unknown event names are ignored (design 3.1).
             let data: unknown;
             try { data = frame.data ? JSON.parse(frame.data) : {}; } catch { continue; }
             if (frame.event === 'hello') {
               hello = data as Hello;
               attempt = 0;
               const fresh = sentId === null;
-              if (fresh) lastEventId = `v1:${hello.node}:${hello.last_seq}`;
+              if (fresh) lastEventId = cursorId(hello, hello.last_seq, hello.data_seq ?? 0);
               handlers.onStatus('live');
               handlers.onHello(hello, fresh);
             } else if (frame.event === 'notification') {
               if (frame.id) lastEventId = frame.id;
               handlers.onNotification(data as Notification);
             } else if (frame.event === 'reset') {
-              if (hello) lastEventId = `v1:${hello.node}:${hello.last_seq}`;
+              if (hello) lastEventId = cursorId(hello, hello.last_seq, dataSeqOf(lastEventId) ?? hello.data_seq ?? 0);
               handlers.onReset();
+            } else if (frame.event === 'data') {
+              if (frame.id) lastEventId = frame.id;
+              onData(data as LiveEvent);
+            } else if (frame.event === 'data_reset') {
+              if (frame.id) lastEventId = frame.id;
+              onDataReset((data as { types?: string[] }).types ?? [...topics]);
             } else if (frame.event === 'reauth') {
               outcome = 'reauth';
             } else if (frame.event === 'revoked') {
@@ -209,6 +234,16 @@ export function startNotificationStream(handlers: StreamHandlers, options: Strea
     },
     resume,
   };
+}
+
+/** v2 when the server accepted live topics (hello names them), otherwise the P1a v1 id. */
+function cursorId(hello: Hello, seq: number, dataSeq: number): string {
+  return hello.topics && hello.topics.length > 0 ? `v2:${hello.node}:${seq}:${dataSeq}` : `v1:${hello.node}:${seq}`;
+}
+
+function dataSeqOf(id: string | null): number | null {
+  const match = id ? /^v2:[^:]+:\d+:(\d+)$/.exec(id) : null;
+  return match ? Number(match[1]) : null;
 }
 
 /** After a pause the token has usually expired: refresh first (the person just tapped), then reconnect. */

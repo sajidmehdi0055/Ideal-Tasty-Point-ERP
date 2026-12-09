@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button, Input, Modal } from '../../../design-system/components';
 import { CircleAlertIcon, TriangleAlertIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
@@ -7,13 +7,15 @@ import { cancelDemand } from './api';
 import { MAX_REASON_CHARS, type Requisition } from './types';
 
 interface CancelDemandDialogProps {
+  /** Live data: shown above the form when the demand changed elsewhere (design 7.3). */
+  notice?: ReactNode;
   demand: Requisition;
   onDone: (demand: Requisition) => void;
   onClose: () => void;
 }
 
 /** Cancel a demand (ADR-0019 D-03): only while nothing is sent, with a reason; final. */
-export function CancelDemandDialog({ demand, onDone, onClose }: CancelDemandDialogProps) {
+export function CancelDemandDialog({ demand, onDone, onClose, notice }: CancelDemandDialogProps) {
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string>();
   const [formError, setFormError] = useState<string>();
@@ -52,6 +54,7 @@ export function CancelDemandDialog({ demand, onDone, onClose }: CancelDemandDial
       icon={<TriangleAlertIcon className="h-4 w-4 shrink-0 text-warning-700" />}
       onClose={onClose}
       dismissible={!submitting}
+      notice={notice}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={submitting}>

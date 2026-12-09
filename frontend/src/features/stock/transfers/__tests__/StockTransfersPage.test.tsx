@@ -465,7 +465,7 @@ describe('Stock Transfers (Phase 2F, ADR-0011)', () => {
     expect(within(lines).getByText('Two extra bags')).toBeInTheDocument();
   });
 
-  it('cancels with a mandatory reason; a transfer already settled elsewhere reloads the list', async () => {
+  it('cancels with a mandatory reason; a transfer already settled elsewhere reads that one transfer again', async () => {
     vi.mocked(api.cancelTransfer)
       .mockRejectedValueOnce(new ApiError(409, 'TRANSFER_STATUS_CONFLICT', 'Transfer TRF-000003 is RECEIVED and cannot be cancelled'))
       .mockResolvedValueOnce({ ...TRF_3_DETAIL, status: 'CANCELLED', status_reason: 'Wrong kitchen' });
@@ -481,7 +481,10 @@ describe('Stock Transfers (Phase 2F, ADR-0011)', () => {
     await userEvent.type(within(dialog).getByLabelText('Reason (required)'), ' Wrong kitchen ');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel transfer' }));
     expect(await within(dialog).findByText(/Someone else has already received or cancelled it/)).toBeInTheDocument();
-    await waitFor(() => expect(api.listTransferPage).toHaveBeenCalledTimes(2));
+    // Live data (design 7.3): one record is read again, never the whole list.
+    await waitFor(() => expect(api.getTransfer).toHaveBeenCalledTimes(2));
+    expect(api.getTransfer).toHaveBeenLastCalledWith(TRF_3.id);
+    expect(api.listTransferPage).toHaveBeenCalledTimes(1);
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel transfer' }));
     await waitFor(() => expect(api.cancelTransfer).toHaveBeenLastCalledWith(TRF_3.id, 'Wrong kitchen'));

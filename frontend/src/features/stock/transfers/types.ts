@@ -68,6 +68,8 @@ export interface StockTransfer {
   to_location_name?: string;
   created_at: string;
   updated_at: string;
+  /** Live data (live-data-events design 4.3): bumped on every change of the record; newer wins. Absent from older servers. */
+  live_version?: string;
   lines: StockTransferLine[];
 }
 

@@ -60,6 +60,11 @@ interface ModalProps {
    * (Keep editing / Discard) instead of closing straight away.
    */
   dirty?: boolean | undefined;
+  /**
+   * A bar above the body, e.g. "Changed by someone else — reload" when a live
+   * event changed the record under an open form (live-data-events design 7.3).
+   */
+  notice?: ReactNode;
 }
 
 /**
@@ -79,6 +84,7 @@ export function Modal({
   size = 'md',
   dismissible = true,
   dirty = false,
+  notice,
 }: ModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const keepEditingRef = useRef<HTMLButtonElement>(null);
@@ -199,7 +205,10 @@ export function Modal({
               <XIcon className="h-[18px] w-[18px]" />
             </button>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-1">{children}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-1">
+            {notice ? <div className="mb-3">{notice}</div> : null}
+            {children}
+          </div>
           {showConfirm ? (
             <div
               role="alertdialog"

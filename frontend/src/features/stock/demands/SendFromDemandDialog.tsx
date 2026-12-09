@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Button, Input, Modal, Select } from '../../../design-system/components';
 import { ArrowRightIcon, CircleAlertIcon, InfoIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
@@ -18,6 +18,8 @@ import { kitchenOf } from './helpers';
 import type { Requisition, RequisitionLine } from './types';
 
 interface SendFromDemandDialogProps {
+  /** Live data: shown above the form when the demand changed elsewhere (design 7.3). */
+  notice?: ReactNode;
   demand: Requisition;
   onSent: (result: { requisition: Requisition; transfer: StockTransfer }) => void;
   /** The demand changed meanwhile (approval, another send, cancel); the page reloads it. */
@@ -34,7 +36,7 @@ const plain = (value: string) => formatQuantity(value).full.replace(/,/g, '');
  * and can only be lowered (0 leaves the line out); waiting or rejected lines
  * are shown read-only. The minus-stock warning appears when needed.
  */
-export function SendFromDemandDialog({ demand, onSent, onStale, onClose }: SendFromDemandDialogProps) {
+export function SendFromDemandDialog({ demand, onSent, onStale, onClose, notice }: SendFromDemandDialogProps) {
   const canViewStock = useCan()('stock.view');
   const [locations, setLocations] = useState<StockLocation[] | 'loading' | 'error'>('loading');
   const [fromId, setFromId] = useState('');
@@ -177,6 +179,7 @@ export function SendFromDemandDialog({ demand, onSent, onStale, onClose }: SendF
       title={`Send from ${demand.requisition_number}`}
       onClose={onClose}
       dismissible={!submitting}
+      notice={notice}
       dirty={dirty}
       footer={({ requestClose }) => (
         <>

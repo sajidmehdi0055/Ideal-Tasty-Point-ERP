@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   Badge,
@@ -17,8 +17,10 @@ import { ApiError } from '../../../lib/api-client';
 import { useCan, useCurrentUser } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { formatQuantity, unitLabel } from '../../../lib/format';
+import { isNewer, LIVE_REFETCH_DEBOUNCE_MS, useLiveRows } from '../../../lib/live';
 import { useMediaQuery } from '../../../lib/use-media-query';
 import { describeStockError, formatDateTime } from '../format';
+import { ChangedElsewhereBar } from '../components/ChangedElsewhereBar';
 import { ItemNameCode } from '../ledger/cells';
 import { isPositiveQuantity } from '../quantity';
 import { TransferStatusBadge } from '../transfers/TransferStatusBadge';
@@ -29,6 +31,7 @@ import { CancelDemandDialog } from './CancelDemandDialog';
 import { CloseRemainderDialog } from './CloseRemainderDialog';
 import { SendFromDemandDialog } from './SendFromDemandDialog';
 import { isOpenStatus, type Requisition, type RequisitionLine } from './types';
+import type { StockTransferStatus } from '../transfers/types';
 
 type DemandState = { status: 'loading' } | { status: 'error'; message: string; notFound: boolean } | { status: 'live'; demand: Requisition };
 type DialogKind = 'approve' | 'send' | 'close' | 'cancel';
@@ -98,6 +101,12 @@ function DemandDetail({ id }: { id: string }) {
   const [state, setState] = useState<DemandState>({ status: 'loading' });
   const [reloadToken, setReloadToken] = useState(0);
   const [dialog, setDialog] = useState<DialogKind | null>(null);
+  // Live data (design 7.3): the newest version announced for this demand, and
+  // a new key for an open dialog after "Reload" (a fresh form on fresh data).
+  const [announced, setAnnounced] = useState<string | undefined>();
+  const [dialogEpoch, setDialogEpoch] = useState(0);
+  const [reloading, setReloading] = useState(false);
+  const transferVersions = useRef(new Map<string, string>());
 
   useEffect(() => {
     let ignore = false;
@@ -105,7 +114,8 @@ function DemandDetail({ id }: { id: string }) {
       setState(current => (current.status === 'live' ? current : { status: 'loading' }));
       try {
         const demand = await getDemand(id);
-        if (!ignore) setState({ status: 'live', demand });
+        // An older answer never replaces a newer demand on screen (design 7.2).
+        if (!ignore) setState(current => (current.status === 'live' && isNewer(current.demand.live_version, demand.live_version) ? current : { status: 'live', demand }));
       } catch (error) {
         if (ignore) return;
         const notFound = error instanceof ApiError && (error.status === 404 || error.status === 400);
@@ -117,6 +127,53 @@ function DemandDetail({ id }: { id: string }) {
       ignore = true;
     };
   }, [id, reloadToken]);
+
+  const shownVersion = state.status === 'live' ? state.demand.live_version : undefined;
+  const changed = state.status === 'live' && isNewer(announced, shownVersion);
+  // No dialog open: read this one demand again, debounced. With a dialog open
+  // the form is not changed under the person: a bar offers "Reload" instead.
+  useEffect(() => {
+    if (!changed || dialog) return;
+    const timer = setTimeout(() => setReloadToken(token => token + 1), LIVE_REFETCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [changed, dialog, announced]);
+
+  useLiveRows('REQUISITION', {
+    onData: event => {
+      if (event.id === id) setAnnounced(current => (isNewer(event.version, current) ? event.version : current));
+    },
+    onReset: () => setReloadToken(token => token + 1),
+  });
+  // Its transfers' rows patch in place from TRANSFER events (status, received or cancelled).
+  useLiveRows('TRANSFER', {
+    onData: event => {
+      const seen = transferVersions.current.get(event.id);
+      if (seen !== undefined && !isNewer(event.version, seen)) return;
+      const status = event.fields.status as StockTransferStatus | undefined;
+      setState(current => {
+        if (current.status !== 'live' || !status || !current.demand.transfers.some(transfer => transfer.id === event.id)) return current;
+        transferVersions.current.set(event.id, event.version);
+        return {
+          ...current,
+          demand: { ...current.demand, transfers: current.demand.transfers.map(transfer => (transfer.id === event.id ? { ...transfer, status } : transfer)) },
+        };
+      });
+    },
+  });
+
+  async function reloadUnderDialog() {
+    setReloading(true);
+    try {
+      const fresh = await getDemand(id);
+      setState(current => (current.status === 'live' && isNewer(current.demand.live_version, fresh.live_version) ? current : { status: 'live', demand: fresh }));
+      if (!isOpenStatus(fresh.status)) setDialog(null);
+      setDialogEpoch(epoch => epoch + 1);
+    } catch {
+      // The bar stays; the person can try again.
+    } finally {
+      setReloading(false);
+    }
+  }
 
   const backLink = (
     <Link to="/stock/demands" className="self-start text-[13px] font-medium text-ink-secondary hover:text-ink hover:underline">
@@ -190,9 +247,11 @@ function DemandDetail({ id }: { id: string }) {
     { id: 'open', label: 'Lines still open', value: openLines.length, note: openLines.length === 0 ? 'nothing more is owed' : 'not yet sent or closed' },
   ];
 
+  const notice = changed && dialog ? <ChangedElsewhereBar reloading={reloading} onReload={() => void reloadUnderDialog()} /> : undefined;
+
   function done(updated: Requisition, title: string, detail?: string) {
     setDialog(null);
-    setState({ status: 'live', demand: updated });
+    setState(current => (current.status === 'live' && isNewer(current.demand.live_version, updated.live_version) ? current : { status: 'live', demand: updated }));
     toast.success({ title, detail: detail ?? `${updated.requisition_number} · ${updated.kitchen_location_name}` });
   }
 
@@ -317,6 +376,8 @@ function DemandDetail({ id }: { id: string }) {
 
       {dialog === 'approve' ? (
         <ApproveLinesDialog
+          key={dialogEpoch}
+          notice={notice}
           demand={demand}
           onDone={updated => done(updated, 'Decisions saved')}
           onStale={() => setReloadToken(token => token + 1)}
@@ -325,6 +386,8 @@ function DemandDetail({ id }: { id: string }) {
       ) : null}
       {dialog === 'send' ? (
         <SendFromDemandDialog
+          key={dialogEpoch}
+          notice={notice}
           demand={demand}
           onSent={({ requisition, transfer }) => done(requisition, 'Transfer sent', `${transfer.transfer_number} from ${requisition.requisition_number}`)}
           onStale={() => setReloadToken(token => token + 1)}
@@ -333,6 +396,8 @@ function DemandDetail({ id }: { id: string }) {
       ) : null}
       {dialog === 'close' ? (
         <CloseRemainderDialog
+          key={dialogEpoch}
+          notice={notice}
           demand={demand}
           onDone={updated => done(updated, 'Remainder closed')}
           onStale={() => setReloadToken(token => token + 1)}
@@ -340,7 +405,7 @@ function DemandDetail({ id }: { id: string }) {
         />
       ) : null}
       {dialog === 'cancel' ? (
-        <CancelDemandDialog demand={demand} onDone={updated => done(updated, 'Demand cancelled')} onClose={() => setDialog(null)} />
+        <CancelDemandDialog key={dialogEpoch} notice={notice} demand={demand} onDone={updated => done(updated, 'Demand cancelled')} onClose={() => setDialog(null)} />
       ) : null}
     </div>
   );

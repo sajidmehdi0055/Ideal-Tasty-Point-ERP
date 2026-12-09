@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Button, ErrorState, LoadingState, Modal } from '../../../design-system/components';
 import { ArrowRightIcon, InfoIcon } from '../../../design-system/icons';
 import { formatDateTime, formatQuantity } from '../../../lib/format';
+import { isNewer, LIVE_REFETCH_DEBOUNCE_MS } from '../../../lib/live';
 import { lineName, lineUnit, unlabelledIds, type ItemLookup } from '../item-lookup';
 import { describeStockError } from '../format';
 import { parseQuantity } from '../quantity';
@@ -45,7 +46,12 @@ export function TransferDetailDialog({
     getTransfer(summary.id)
       .then(transfer => {
         if (ignore) return;
-        setState({ status: 'live', transfer });
+        // An older answer never replaces a newer transfer on screen (design 7.2).
+        setState(current =>
+          current.status === 'live' && current.transfer.id === transfer.id && isNewer(current.transfer.live_version, transfer.live_version)
+            ? current
+            : { status: 'live', transfer },
+        );
         ensureItems(unlabelledIds(transfer.lines));
       })
       .catch((error: unknown) => {
@@ -55,6 +61,16 @@ export function TransferDetailDialog({
       ignore = true;
     };
   }, [summary.id, retry, ensureItems]);
+
+  // Live data (design 7.3): the list row became newer than the transfer shown
+  // (someone received or cancelled it): read this one transfer again, debounced.
+  const shownVersion = state.status === 'live' ? state.transfer.live_version : undefined;
+  const stale = state.status === 'live' && isNewer(summary.live_version, shownVersion);
+  useEffect(() => {
+    if (!stale) return;
+    const timer = setTimeout(() => setRetry(token => token + 1), LIVE_REFETCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [stale, summary.live_version]);
 
   const transfer = state.status === 'live' ? state.transfer : null;
   const inTransit = transfer?.status === 'SENT';
