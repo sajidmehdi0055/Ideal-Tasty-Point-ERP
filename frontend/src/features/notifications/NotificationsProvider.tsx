@@ -59,11 +59,16 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     setById(next);
   }, []);
 
+  // The change number the last list read covers, and the read on mount (in flight or done).
+  const listedSeqRef = useRef<number | null>(null);
+  const mountReadRef = useRef<Promise<void> | null>(null);
+
   const reload = useCallback(async () => {
     try {
       const list = await listNotifications({ limit: LIST_SIZE });
       apply(list.items, true);
       setCounts({ unread: list.unread_count, action: list.action_count });
+      listedSeqRef.current = list.last_seq;
     } catch {
       // Offline or the server is down: the stream's back-off brings it back.
     }
@@ -105,11 +110,21 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     activityRef.current.lastRefresh = Date.now();
     // A normal request on mount: the bell is right even when the stream cannot connect (QA note).
-    void Promise.resolve().then(reload);
+    mountReadRef.current = Promise.resolve().then(reload);
     const controller = startNotificationStream({
       // Every (re)connect: the counts from hello, and the list again (what changed while offline).
-      onHello: (hello) => {
+      // The first hello after the mount read does not read the list a second time when that read
+      // already covers it (QA 2026-12-10: two identical list reads on every page load).
+      onHello: (hello, fresh) => {
         setCounts({ unread: hello.unread_count, action: hello.action_count });
+        const mountRead = mountReadRef.current;
+        mountReadRef.current = null;
+        if (fresh && mountRead) {
+          void mountRead.then(() => {
+            if (listedSeqRef.current === null || listedSeqRef.current < hello.last_seq) void reload();
+          });
+          return;
+        }
         void reload();
       },
       onNotification,

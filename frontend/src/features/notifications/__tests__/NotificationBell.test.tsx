@@ -63,6 +63,25 @@ describe('Notification bell, toasts and centre (design 9)', () => {
     expect(screen.getByTestId('bell-count')).toHaveTextContent('9+');
   });
 
+  it('a page load reads the list once: the first hello is covered by the read on mount (QA 2026-12-10)', async () => {
+    renderApp();
+    await waitFor(() => expect(api.listNotifications).toHaveBeenCalledTimes(1));
+    await hello(); // last_seq 20 = the list's last_seq
+    await act(async () => { await Promise.resolve(); });
+    expect(api.listNotifications).toHaveBeenCalledTimes(1);
+    // A reconnect (Last-Event-ID) reads again, as before.
+    await hello(false);
+    await waitFor(() => expect(api.listNotifications).toHaveBeenCalledTimes(2));
+  });
+
+  it('a change between the read on mount and the first hello is not missed: the list is read again', async () => {
+    vi.mocked(api.listNotifications).mockResolvedValueOnce(list([approvalNotification()], { last_seq: 19 }));
+    renderApp();
+    await waitFor(() => expect(api.listNotifications).toHaveBeenCalledTimes(1));
+    await hello(); // hello says 20: one change after the read
+    await waitFor(() => expect(api.listNotifications).toHaveBeenCalledTimes(2));
+  });
+
   it('the panel lists "Needs action" first with the buttons, then the latest; Mark all read and See all', async () => {
     const { router } = renderApp();
     await hello();

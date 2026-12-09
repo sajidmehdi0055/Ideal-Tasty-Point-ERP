@@ -9,6 +9,13 @@ import { clearSession } from '../lib/api-client';
 import { fakeLoginResult, fakeUser, jsonResponse } from '../test/auth';
 
 vi.mock('../features/catalog-settings/uom/api');
+
+/**
+ * Screens load their code on first use (ADR-0021 slice C, React.lazy). On a busy
+ * test machine the first import of a screen's module can take longer than
+ * findBy's default 1 s, so these waits allow 10 s (they end as soon as the screen shows).
+ */
+const LAZY_SCREEN = { timeout: 10_000 };
 vi.mock('../features/stock/api');
 vi.mock('../features/suppliers/api');
 vi.mock('../features/purchasing/api');
@@ -36,7 +43,7 @@ describe('App routing (UI-UOM-001)', () => {
     window.history.pushState({}, '', '/uom');
     render(<App />);
 
-    expect(await screen.findByRole('tab', { name: /units of measure/i })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('tab', { name: /units of measure/i }, LAZY_SCREEN)).toHaveAttribute('aria-selected', 'true');
     expect(window.location.pathname).toBe('/catalog-settings');
   });
 
@@ -45,7 +52,7 @@ describe('App routing (UI-UOM-001)', () => {
     window.history.pushState({}, '', '/brands');
     render(<App />);
 
-    expect(await screen.findByRole('tab', { name: /brands/i })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('tab', { name: /brands/i }, LAZY_SCREEN)).toHaveAttribute('aria-selected', 'true');
     expect(window.location.pathname).toBe('/catalog-settings');
   });
 
@@ -54,7 +61,7 @@ describe('App routing (UI-UOM-001)', () => {
     window.history.pushState({}, '', '/pack-variants');
     render(<App />);
 
-    expect(await screen.findByRole('tab', { name: /pack variants/i })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('tab', { name: /pack variants/i }, LAZY_SCREEN)).toHaveAttribute('aria-selected', 'true');
     expect(window.location.pathname).toBe('/catalog-settings');
   });
 
@@ -62,7 +69,7 @@ describe('App routing (UI-UOM-001)', () => {
     vi.mocked(suppliersApi.listSuppliers).mockResolvedValue([]);
     window.history.pushState({}, '', '/suppliers');
     const suppliers = render(<App />);
-    expect(await screen.findByText('No suppliers yet')).toBeInTheDocument();
+    expect(await screen.findByText('No suppliers yet', undefined, LAZY_SCREEN)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Suppliers', level: 2 })).toBeInTheDocument();
     suppliers.unmount();
 
@@ -76,12 +83,12 @@ describe('App routing (UI-UOM-001)', () => {
 
     window.history.pushState({}, '', '/purchases');
     const first = render(<App />);
-    expect(await screen.findByText('No purchases recorded yet')).toBeInTheDocument();
+    expect(await screen.findByText('No purchases recorded yet', undefined, LAZY_SCREEN)).toBeInTheDocument();
     first.unmount();
 
     window.history.pushState({}, '', '/purchase-orders');
     render(<App />);
-    expect(await screen.findByText('No purchase orders yet')).toBeInTheDocument();
+    expect(await screen.findByText('No purchase orders yet', undefined, LAZY_SCREEN)).toBeInTheDocument();
   });
 
   it('routes /stock/locations and /stock/ledger to the live stock screens (UI-STOCK-002)', async () => {
@@ -90,19 +97,19 @@ describe('App routing (UI-UOM-001)', () => {
 
     window.history.pushState({}, '', '/stock/locations');
     const first = render(<App />);
-    expect(await screen.findByText('No stock locations yet')).toBeInTheDocument();
+    expect(await screen.findByText('No stock locations yet', undefined, LAZY_SCREEN)).toBeInTheDocument();
     first.unmount();
 
     window.history.pushState({}, '', '/stock/ledger');
     render(<App />);
-    expect(await screen.findByRole('tab', { name: 'Balances' })).toHaveAttribute('aria-selected', 'true');
-    expect(await screen.findByText('No stock in the ledger yet')).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: 'Balances' }, LAZY_SCREEN)).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByText('No stock in the ledger yet', undefined, LAZY_SCREEN)).toBeInTheDocument();
   });
 
   it('routes /admin/import to Data import for an Owner, with the Administration sidebar entry (ADR-0017)', async () => {
     window.history.pushState({}, '', '/admin/import');
     render(<App />);
-    expect(await screen.findByRole('heading', { name: 'Data import', level: 2 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Data import', level: 2 }, LAZY_SCREEN)).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'Data import' })[0]).toHaveAttribute('href', '/admin/import');
   });
 
@@ -117,7 +124,7 @@ describe('App routing (UI-UOM-001)', () => {
     );
     window.history.pushState({}, '', '/admin/import');
     render(<App />);
-    expect(await screen.findByText("You don't have access to Data import")).toBeInTheDocument();
+    expect(await screen.findByText("You don't have access to Data import", undefined, LAZY_SCREEN)).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Data import' })).not.toBeInTheDocument();
   });
 });

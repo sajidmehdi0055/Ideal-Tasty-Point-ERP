@@ -10,11 +10,12 @@ import { LoginPage } from './features/auth/LoginPage';
 import { ChangePasswordPage } from './features/auth/ChangePassword';
 import { NotificationsProvider } from './features/notifications/NotificationsProvider';
 import { Screens } from './app/routes';
+import { RouteError } from './app/RouteError';
 
 export default function App() {
   // A data router (not <BrowserRouter>) so screens can guard unsaved changes
   // with useBlocker (Roles & permissions). The app's own routes stay in <Routes> below.
-  const [router] = useState(() => createBrowserRouter([{ path: '*', element: <AuthGate /> }]));
+  const [router] = useState(() => createBrowserRouter([{ path: '*', element: <AuthGate />, errorElement: <RouteError /> }]));
   return (
     <ThemeProvider>
       {/* Toasts (UI-REFRESH-001): any screen can call useToast(). */}
