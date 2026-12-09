@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Requisition, RequisitionSummary } from './requisition.js';
 import type { StockTransferSummary, StockTransferView } from './stock-transfer.js';
+import { STOCK_COUNT_STATUSES, type StockCountRecord, type StockCountSummary } from './stock-count.js';
 
 /**
  * Fields of the Inventory live data changes (ADR-0021 D-02; design 5.3): the
@@ -25,6 +26,39 @@ export const requisitionLiveFields = z.object({
   line_count: z.number().int().min(0), lines_waiting: z.number().int().min(0), lines_ready: z.number().int().min(0),
   created_by: z.string(), created_by_name: z.string().nullable(), created_at: at, updated_at: at, live_version: version,
 }).strict();
+
+/**
+ * COUNT (design 5.3, blind count 5.6): the Counts list row. **No quantity of
+ * any kind** (counted, book, difference, balance): `counted_line_count` is
+ * how many lines have a value, not a value. Every holder of `count.view` in
+ * scope may see it, counters included.
+ */
+export const countLiveFields = z.object({
+  id, count_number: z.string(), location_id: id, location_name: z.string(), scope: z.enum(['ALL', 'SELECTED']),
+  status: z.enum(STOCK_COUNT_STATUSES), round: z.number().int().min(1), line_count: z.number().int().min(0),
+  counted_line_count: z.number().int().min(0), started_by: z.string(), started_by_name: z.string().nullable(),
+  created_at: at, updated_at: at, submitted_at: at.nullable(), finalised_at: at.nullable(), live_version: version,
+}).strict();
+
+/**
+ * STOCK_POSITION (design 4.2, 5.3; `stock.view` only): built in SQL by the
+ * writer from the pair's final state; this schema documents and tests it.
+ */
+export const stockPositionLiveFields = z.object({
+  item_id: id, location_id: id, quantity: z.string().regex(/^-?\d+(\.\d+)?$/), ledger_seq: version, live_version: version,
+}).strict();
+
+/** The Counts list row of a count from its answer (read in this transaction after its writes), without a query. */
+export function countRowOf(count: StockCountRecord): StockCountSummary {
+  return {
+    id: count.id, count_number: count.count_number, location_id: count.location_id, location_name: count.location_name,
+    scope: count.scope, status: count.status, round: count.round, line_count: count.lines.length,
+    counted_line_count: count.lines.filter(line => line.counted_quantity !== null).length,
+    started_by: count.started_by, started_by_name: count.started_by_name, created_at: count.created_at,
+    updated_at: count.updated_at, submitted_at: count.submitted_at, finalised_at: count.finalised_at,
+    live_version: count.live_version,
+  };
+}
 
 const OPEN_STATUSES = new Set(['OPEN', 'PARTLY_SENT']);
 const positive = (quantity: string) => Number(quantity) > 0;

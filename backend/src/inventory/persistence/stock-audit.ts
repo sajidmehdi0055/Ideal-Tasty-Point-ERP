@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import type { StockLocation } from '../domain/stock-location.js';
 import type { StockMovement } from '../domain/stock.js';
+import { markPairMoved } from '../../platform/outbox/record-locks.js';
 
 export async function appendStockLocationAudit(
   client: PoolClient,
@@ -20,8 +21,13 @@ export async function appendStockLocationAudit(
   );
 }
 
-/** Stock movements are append-only, so this only ever records action 'CREATE'. */
+/**
+ * Stock movements are append-only, so this only ever records action 'CREATE'.
+ * Every movement writer calls it: it also marks the pair as moved, so the
+ * transaction writes one STOCK_POSITION for it at its end (live data design 4.2).
+ */
 export async function appendStockMovementAudit(client: PoolClient, auth: AuthContext, after: StockMovement): Promise<void> {
+  markPairMoved(client, auth.branchId, after.item_id, after.location_id);
   await client.query(
     `INSERT INTO stock_movement_audit
        (id, stock_movement_id, branch_id, actor_id, actor_role, action, before_data, after_data)

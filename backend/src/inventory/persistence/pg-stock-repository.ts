@@ -14,6 +14,7 @@ import {
 import { appendStockMovementAudit } from './stock-audit.js';
 import { readerFor, withTransaction } from './transaction.js';
 import { allowedLocationIds } from './kitchen-scope.js';
+import { lockStockPair } from './pair-lock.js';
 
 const MOVEMENT_COLUMNS = 'id, item_id, location_id, movement_type, quantity_delta, reason, created_at';
 const UNIQUE_VIOLATION = '23505';
@@ -73,7 +74,7 @@ async function lockPair(client: PoolClient, itemId: string, locationId: string, 
   if (!itemRow || itemRow.branch_id !== auth.branchId) return false;
   if (!itemRow.active) throw new AppError(409, 'ITEM_INACTIVE', 'Stock cannot be recorded for an inactive item');
   if (!locationRow.active) throw new AppError(409, 'LOCATION_INACTIVE', 'Stock cannot be recorded in an inactive location');
-  await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text || ':' || $2::text, 0))", [itemId, locationId]);
+  await lockStockPair(client, itemId, locationId);
   return true;
 }
 

@@ -9,7 +9,7 @@ import type { StockCountLineRecord, StockCountRecord } from './stock-count.js';
 export const COUNTER_HEADER_KEYS = [
   'id', 'count_number', 'branch_id', 'location_id', 'location_name', 'scope', 'status', 'round', 'status_reason',
   'recount_reason', 'note', 'started_by', 'started_by_name', 'submitted_by', 'submitted_by_name', 'submitted_at',
-  'finalised_by', 'finalised_by_name', 'finalised_at', 'created_at', 'updated_at', 'lines',
+  'finalised_by', 'finalised_by_name', 'finalised_at', 'created_at', 'updated_at', 'live_version', 'lines',
 ] as const;
 
 export const COUNTER_LINE_KEYS = [
@@ -63,6 +63,6 @@ export function serializeStockCount(record: StockCountRecord, finaliser: boolean
     started_by: record.started_by, started_by_name: record.started_by_name, submitted_by: record.submitted_by,
     submitted_by_name: record.submitted_by_name, submitted_at: record.submitted_at, finalised_by: record.finalised_by,
     finalised_by_name: record.finalised_by_name, finalised_at: record.finalised_at, created_at: record.created_at,
-    updated_at: record.updated_at, lines,
+    updated_at: record.updated_at, live_version: record.live_version, lines,
   };
 }

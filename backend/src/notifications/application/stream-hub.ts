@@ -388,6 +388,11 @@ export class NotificationStreamHub {
       const perType = new Map<string, number>();
       for (const row of visible) perType.set(row.type, (perType.get(row.type) ?? 0) + 1);
       const resetTypes = new Set([...perType].filter(([, n]) => n > this.opts.resetThreshold).map(([type]) => type));
+      // BULK (imports, design 4.3): the screens of that type reload their visible page.
+      for (const row of rows) {
+        const bulkType = row.op === 'BULK' ? row.fields.entity_type : undefined;
+        if (typeof bulkType === 'string' && stream.topics.has(bulkType) && canSeeChange(stream.context, stream.kitchenSet, row)) resetTypes.add(bulkType);
+      }
       const now = Date.now();
       const second = Math.floor(now / 1000);
       if (stream.window.second !== second) stream.window = { second, sent: 0 };

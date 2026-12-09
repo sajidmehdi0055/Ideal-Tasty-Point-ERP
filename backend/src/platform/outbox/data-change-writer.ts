@@ -1,19 +1,25 @@
 import type { PoolClient } from 'pg';
 import { nodeId } from '../node.js';
-import { isRecordLocked, type LockedRecordType } from './record-locks.js';
+import { isPairLocked, isRecordLocked, type LockedRecordType, type StockPair } from './record-locks.js';
 
 /**
  * Live data changes (ADR-0021 D-02; design docs/engineering/live-data-events-design.md
- * 3, 4.1). Called once per business transaction, at its end, with every
- * document it changed. Platform code, next to the outbox writer.
+ * 3, 4.1 – 4.3). Called once per business transaction, at its end, with every
+ * document it changed and every stock pair it moved. Platform code, next to
+ * the outbox writer.
  */
-export type DataChangeType = 'TRANSFER' | 'REQUISITION';
+export type DataChangeType = 'TRANSFER' | 'REQUISITION' | 'COUNT';
+
+/** The view permission of each type (design 5.1), also used for BULK rows. */
+export const VIEW_PERMISSION: Record<DataChangeType | 'STOCK_POSITION', string> = {
+  TRANSFER: 'transfer.view', REQUISITION: 'requisition.view', COUNT: 'count.view', STOCK_POSITION: 'stock.view',
+};
 
 export interface DataChangeInput {
   entityType: DataChangeType;
   /** The document id. */
   entityId: string;
-  /** For Kitchen scope (5.2): transfer from + to, the demand's kitchen. */
+  /** For Kitchen scope (5.2): transfer from + to, the demand's kitchen, the counted location. */
   locationIds: string[];
   /** The list API's view permission (5.1). */
   viewPermission: string;
@@ -21,7 +27,7 @@ export interface DataChangeInput {
   fields: Record<string, unknown>;
 }
 
-const HEADER_TABLE: Record<DataChangeType, string> = { TRANSFER: 'stock_transfer', REQUISITION: 'stock_requisition' };
+const HEADER_TABLE: Record<DataChangeType, string> = { TRANSFER: 'stock_transfer', REQUISITION: 'stock_requisition', COUNT: 'stock_count' };
 
 export class DataChangeLockError extends Error {
   constructor() {
@@ -29,68 +35,127 @@ export class DataChangeLockError extends Error {
   }
 }
 
+const bump = (alias: string, type: DataChangeType, param: number) => `locked_${alias} AS (
+       SELECT id FROM ${HEADER_TABLE[type]} WHERE id = ANY($${param}::uuid[]) ORDER BY id FOR UPDATE NOWAIT
+     ), bumped_${alias} AS (
+       UPDATE ${HEADER_TABLE[type]} h SET live_version = nextval('outbox_entity_seq') FROM locked_${alias} l WHERE h.id = l.id
+       RETURNING h.id, h.live_version
+     )`;
+
 /**
- * 0. every document must already be locked by this transaction (programming
- *    error otherwise), with a FOR UPDATE NOWAIT backstop so a missed lock
- *    fails at once instead of waiting out of order;
+ * 0. every document and every moved stock pair must already be locked by this
+ *    transaction (programming error otherwise), with backstops that fail at
+ *    once instead of waiting out of order: FOR UPDATE NOWAIT on the headers,
+ *    pg_try_advisory_xact_lock on the pairs (re-entrant for the holder);
  * 1. bumps each header's live_version (bump-only UPDATE, guard first block);
- * 2. draws one data seq per change from the branch counter (upsert), held to
+ * 2. builds each STOCK_POSITION from the pair's final state after all the
+ *    transaction's movements (design 4.2): the balance (same sum as the
+ *    balances API) and live_version = ledger_seq = the highest ledger number;
+ * 3. draws one data seq per change from the branch counter (upsert), held to
  *    COMMIT, so seqs become visible in commit order. The only lock in this
- *    statement that can wait is the counter's: the documents are already
- *    locked by the transaction, and NOWAIT fails instead of waiting;
- * 3. upserts every row; 4. NOTIFY data_change '<branch>'.
- * All of it is ONE statement (one round trip; live data design 8.4: + 5 ms).
+ *    statement that can wait is the counter's;
+ * 4. upserts every row; 5. NOTIFY data_change '<branch>'.
+ * All of it is ONE named statement (one round trip; design 8.4: + 5 ms).
  * Returns the new live_version of every document (decimal strings).
  */
-export async function appendDataChanges(client: PoolClient, branchId: string, changes: DataChangeInput[]): Promise<Map<string, string>> {
+export async function appendDataChanges(
+  client: PoolClient, branchId: string, changes: DataChangeInput[], pairs: StockPair[] = [],
+): Promise<Map<string, string>> {
   const unique = [...new Map(changes.map(c => [`${c.entityType}:${c.entityId}`, c])).values()];
+  const uniquePairs = [...new Map(pairs.map(p => [`${p.itemId}:${p.locationId}`, p])).values()];
   const versions = new Map<string, string>();
-  if (unique.length === 0) return versions;
+  if (unique.length === 0 && uniquePairs.length === 0) return versions;
   for (const change of unique) {
     if (!isRecordLocked(client, change.entityType as LockedRecordType, change.entityId)) throw new DataChangeLockError();
+  }
+  for (const pair of uniquePairs) {
+    if (!isPairLocked(client, pair.itemId, pair.locationId)) throw new DataChangeLockError();
   }
   const idsOf = (type: DataChangeType) => unique.filter(c => c.entityType === type).map(c => c.entityId).sort();
   const rows = unique.map((change, i) => ({
     ord: i + 1, entity_type: change.entityType, entity_key: change.entityId, entity_id: change.entityId,
     location_ids: change.locationIds, view_permission: change.viewPermission, fields: change.fields,
   }));
+  const total = unique.length + uniquePairs.length;
   // A named statement: planned once per connection, not on every save.
-  const result = await client.query<{ id: string; live_version: string }>({
-    name: 'live-data-change-writer',
-    text: `WITH locked_t AS (
-       SELECT id FROM ${HEADER_TABLE.TRANSFER} WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE NOWAIT
-     ), bumped_t AS (
-       UPDATE ${HEADER_TABLE.TRANSFER} h SET live_version = nextval('outbox_entity_seq') FROM locked_t l WHERE h.id = l.id
-       RETURNING h.id, h.live_version
-     ), locked_r AS (
-       SELECT id FROM ${HEADER_TABLE.REQUISITION} WHERE id = ANY($2::uuid[]) ORDER BY id FOR UPDATE NOWAIT
-     ), bumped_r AS (
-       UPDATE ${HEADER_TABLE.REQUISITION} h SET live_version = nextval('outbox_entity_seq') FROM locked_r l WHERE h.id = l.id
-       RETURNING h.id, h.live_version
-     ), bumped AS (
+  const result = await client.query<{ entity_type: string; id: string | null; live_version: string }>({
+    name: 'live-data-change-writer-v2',
+    text: `WITH ${bump('t', 'TRANSFER', 1)}, ${bump('r', 'REQUISITION', 2)}, ${bump('c', 'COUNT', 9)},
+     bumped AS (
        SELECT 'TRANSFER'::text AS entity_type, id, live_version FROM bumped_t
        UNION ALL SELECT 'REQUISITION'::text, id, live_version FROM bumped_r
+       UNION ALL SELECT 'COUNT'::text, id, live_version FROM bumped_c
+     ), pairs AS (
+       SELECT p.item_id, p.location_id, pg_try_advisory_xact_lock(hashtextextended(p.item_id::text || ':' || p.location_id::text, 0)) AS held
+       FROM unnest($7::uuid[], $8::uuid[]) AS p(item_id, location_id)
+     ), positions AS (
+       SELECT sm.item_id, sm.location_id, sum(sm.quantity_delta)::text AS quantity, COALESCE(max(sm.ledger_seq), 0) AS ledger_seq,
+              row_number() OVER (ORDER BY sm.item_id, sm.location_id) AS n
+       FROM pairs p JOIN stock_movement sm ON sm.item_id = p.item_id AND sm.location_id = p.location_id
+       WHERE p.held
+       GROUP BY sm.item_id, sm.location_id
      ), drawn AS (
        INSERT INTO data_change_cursor AS c (branch_id, last_seq) VALUES ($3, $4)
        ON CONFLICT (branch_id) DO UPDATE SET last_seq = c.last_seq + $4
        RETURNING last_seq
-     ), written AS (
-       INSERT INTO data_change AS d (branch_id, entity_type, entity_key, entity_id, location_ids, view_permission, live_version, seq, op, fields, home_node)
-       SELECT $3, r.entity_type, r.entity_key, r.entity_id, r.location_ids, r.view_permission, b.live_version,
-              drawn.last_seq - $4 + r.ord, 'UPSERT', r.fields || jsonb_build_object('live_version', b.live_version::text), $6
+     ), incoming AS (
+       SELECT r.entity_type, r.entity_key, r.entity_id, r.location_ids, r.view_permission, b.live_version, r.ord::bigint AS ord,
+              r.fields || jsonb_build_object('live_version', b.live_version::text) AS fields
        FROM jsonb_to_recordset($5::jsonb) AS r(ord int, entity_type text, entity_key text, entity_id uuid, location_ids uuid[],
                                               view_permission text, fields jsonb)
        JOIN bumped b ON b.entity_type = r.entity_type AND b.id = r.entity_id
-       CROSS JOIN drawn
+       UNION ALL
+       SELECT 'STOCK_POSITION', p.item_id::text || ':' || p.location_id::text, NULL::uuid, ARRAY[p.location_id], 'stock.view',
+              p.ledger_seq, $10::bigint + p.n,
+              jsonb_build_object('item_id', p.item_id, 'location_id', p.location_id, 'quantity', p.quantity,
+                                 'ledger_seq', p.ledger_seq::text, 'live_version', p.ledger_seq::text)
+       FROM positions p
+     ), written AS (
+       INSERT INTO data_change AS d (branch_id, entity_type, entity_key, entity_id, location_ids, view_permission, live_version, seq, op, fields, home_node)
+       SELECT $3, i.entity_type, i.entity_key, i.entity_id, i.location_ids, i.view_permission, i.live_version,
+              drawn.last_seq - $4 + i.ord, 'UPSERT', i.fields, $6
+       FROM incoming i CROSS JOIN drawn
        ON CONFLICT (branch_id, entity_type, entity_key) DO UPDATE SET
          location_ids = EXCLUDED.location_ids, view_permission = EXCLUDED.view_permission, live_version = EXCLUDED.live_version,
          seq = EXCLUDED.seq, op = EXCLUDED.op, fields = EXCLUDED.fields, home_node = EXCLUDED.home_node, changed_at = clock_timestamp()
-       RETURNING d.entity_id, d.live_version
+       RETURNING d.entity_type, d.entity_id, d.live_version
      )
-     SELECT w.entity_id::text AS id, w.live_version::text AS live_version, pg_notify('data_change', $3) AS notified FROM written w`,
-    values: [idsOf('TRANSFER'), idsOf('REQUISITION'), branchId, unique.length, JSON.stringify(rows), nodeId()],
+     SELECT w.entity_type, w.entity_id::text AS id, w.live_version::text AS live_version, pg_notify('data_change', $3) AS notified FROM written w`,
+    values: [
+      idsOf('TRANSFER'), idsOf('REQUISITION'), branchId, total, JSON.stringify(rows), nodeId(),
+      uniquePairs.map(p => p.itemId), uniquePairs.map(p => p.locationId), idsOf('COUNT'), unique.length,
+    ],
   });
-  if (result.rows.length !== unique.length) throw new Error('A changed document was not found to bump');
-  for (const row of result.rows) versions.set(row.id, row.live_version);
+  // A missing document, a pair without movements or a pair another transaction holds: refuse (rolls back).
+  if (result.rows.length !== total) throw new DataChangeLockError();
+  for (const row of result.rows) if (row.id !== null) versions.set(row.id, row.live_version);
   return versions;
+}
+
+/**
+ * Imports (design 4.3): one BULK row per entity type the shared transaction
+ * touched, drawn once from the counter at its end. Screens showing the type
+ * reload their visible page; Kitchen users (no location) reload on next open.
+ */
+export async function appendBulkChanges(client: PoolClient, branchId: string, types: string[]): Promise<void> {
+  if (types.length === 0) return;
+  await client.query({
+    name: 'live-data-bulk-writer',
+    text: `WITH drawn AS (
+       INSERT INTO data_change_cursor AS c (branch_id, last_seq) VALUES ($1, $2)
+       ON CONFLICT (branch_id) DO UPDATE SET last_seq = c.last_seq + $2
+       RETURNING last_seq
+     ), written AS (
+       INSERT INTO data_change AS d (branch_id, entity_type, entity_key, entity_id, location_ids, view_permission, live_version, seq, op, fields, home_node)
+       SELECT $1, 'BULK', t.type, NULL, '{}'::uuid[], t.permission, drawn.last_seq - $2 + t.ord, drawn.last_seq - $2 + t.ord, 'BULK',
+              jsonb_build_object('entity_type', t.type), $5
+       FROM unnest($3::text[], $4::text[]) WITH ORDINALITY AS t(type, permission, ord) CROSS JOIN drawn
+       ON CONFLICT (branch_id, entity_type, entity_key) DO UPDATE SET
+         live_version = EXCLUDED.live_version, seq = EXCLUDED.seq, op = EXCLUDED.op, fields = EXCLUDED.fields,
+         home_node = EXCLUDED.home_node, changed_at = clock_timestamp()
+       RETURNING d.seq
+     )
+     SELECT count(*) AS n, pg_notify('data_change', $1) FROM written`,
+    values: [branchId, types.length, types, types.map(type => VIEW_PERMISSION[type as DataChangeType] ?? 'stock.view'), nodeId()],
+  });
 }

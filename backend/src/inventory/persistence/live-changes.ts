@@ -1,7 +1,9 @@
 import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { appendDataChanges, type DataChangeInput } from '../../platform/outbox/data-change-writer.js';
-import { requisitionLiveFields, requisitionRowOf, transferLiveFields, transferRowOf } from '../domain/live-rows.js';
+import { addBulkType, isBulkMode, takeMovedPairs } from '../../platform/outbox/record-locks.js';
+import type { StockCountRecord } from '../domain/stock-count.js';
+import { countLiveFields, countRowOf, requisitionLiveFields, requisitionRowOf, transferLiveFields, transferRowOf } from '../domain/live-rows.js';
 import type { StockTransferView } from '../domain/stock-transfer.js';
 import type { Requisition } from '../domain/requisition.js';
 import { requisitionRowsByIds } from './pg-requisition-repository.js';
@@ -15,12 +17,30 @@ import { transferRowsByIds } from './pg-stock-transfer-repository.js';
  * new live_version per document id, for the method's own answer (7.2).
  * A document given as its full answer (read in this transaction, after its
  * writes; a transfer with its labels) gives its row without a query; one
- * given by id is read.
+ * given by id is read. Every stock pair the transaction moved goes in the
+ * same call as a STOCK_POSITION (design 4.2); a transaction with movements
+ * but no document gets them at COMMIT (live-flush.ts). In an import (bulk
+ * mode, 4.3) only the touched types are collected.
  */
 export async function writeLiveChanges(
-  client: PoolClient, auth: AuthContext, docs: { transfers?: (string | StockTransferView)[]; requisitions?: (string | Requisition)[] },
+  client: PoolClient, auth: AuthContext,
+  docs: { transfers?: (string | StockTransferView)[]; requisitions?: (string | Requisition)[]; counts?: StockCountRecord[] },
 ): Promise<Map<string, string>> {
+  if (isBulkMode(client)) {
+    if ((docs.transfers ?? []).length > 0) addBulkType(client, auth.branchId, 'TRANSFER');
+    if ((docs.requisitions ?? []).length > 0) addBulkType(client, auth.branchId, 'REQUISITION');
+    if ((docs.counts ?? []).length > 0) addBulkType(client, auth.branchId, 'COUNT');
+    if (takeMovedPairs(client, auth.branchId).length > 0) addBulkType(client, auth.branchId, 'STOCK_POSITION');
+    return new Map();
+  }
   const changes: DataChangeInput[] = [];
+  for (const count of docs.counts ?? []) {
+    const row = countRowOf(count);
+    changes.push({
+      entityType: 'COUNT', entityId: row.id, locationIds: [row.location_id], viewPermission: 'count.view',
+      fields: countLiveFields.parse(row),
+    });
+  }
   const labelled = (docs.transfers ?? []).filter((doc): doc is StockTransferView => typeof doc !== 'string');
   const labelledIds = new Set(labelled.map(doc => doc.id));
   const transferIds = [...new Set((docs.transfers ?? []).filter((doc): doc is string => typeof doc === 'string'))].filter(id => !labelledIds.has(id));
@@ -57,7 +77,7 @@ export async function writeLiveChanges(
       });
     }
   }
-  return appendDataChanges(client, auth.branchId, changes);
+  return appendDataChanges(client, auth.branchId, changes, takeMovedPairs(client, auth.branchId));
 }
 
 /** The answer of a save carries the version its change got (design 7.2: the own event is then dropped as not newer). */

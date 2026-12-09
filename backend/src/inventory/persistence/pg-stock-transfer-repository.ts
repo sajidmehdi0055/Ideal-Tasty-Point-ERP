@@ -18,6 +18,7 @@ import { allowedLocationIds } from './kitchen-scope.js';
 import { appendRequisitionAudit, loadRequisition, refreshRequisitionStatus } from './requisition-store.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { withLiveVersion, writeLiveChanges } from './live-changes.js';
+import { lockStockPair } from './pair-lock.js';
 import {
   emitArrivalResolved, emitExcessReceived, emitRequisitionEvents, emitTransferArrived, emitWentNegative,
 } from './outbox-events.js';
@@ -38,8 +39,7 @@ function isoHeader<T extends { created_at: Date; updated_at: Date }>(row: T) {
   return { ...row, created_at: row.created_at.toISOString(), updated_at: row.updated_at.toISOString() };
 }
 
-const advisoryLock = (client: PoolClient, itemId: string, locationId: string) =>
-  client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text || ':' || $2::text, 0))", [itemId, locationId]);
+const advisoryLock = lockStockPair;
 
 /**
  * Takes the per item+location advisory locks in one global order (item, then

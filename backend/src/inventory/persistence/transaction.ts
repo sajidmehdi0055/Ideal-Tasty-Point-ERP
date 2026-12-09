@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Pool, PoolClient } from 'pg';
-import { clearRecordLocks } from '../../platform/outbox/record-locks.js';
+import { flushPendingLiveChanges } from '../../platform/outbox/live-flush.js';
+import { clearRecordLocks, setBulkMode } from '../../platform/outbox/record-locks.js';
 
 interface SharedTransaction { pool: Pool; client: PoolClient }
 
@@ -27,6 +28,8 @@ export async function withTransaction<T>(pool: Pool, work: (client: PoolClient) 
     // Live data (design 4.1): what this transaction locked starts empty.
     clearRecordLocks(client);
     const result = await work(client);
+    // Live data (design 4.2, 4.3): positions of stock moved without a writer call, or an import's BULK rows.
+    await flushPendingLiveChanges(client);
     await client.query('COMMIT');
     return result;
   } catch (error) {
@@ -63,5 +66,9 @@ export function readerFor(pool: Pool): Pick<PoolClient, 'query'> {
  */
 export async function runInSharedTransaction<T>(pool: Pool, work: (client: PoolClient) => Promise<T>): Promise<T> {
   if (shared.getStore()) throw new Error('A shared transaction is already open');
-  return withTransaction(pool, client => shared.run({ pool, client }, () => work(client)));
+  return withTransaction(pool, client => {
+    // Live data (design 4.3): the import's changes are collected and written as one BULK row per type at its end.
+    setBulkMode(client);
+    return shared.run({ pool, client }, () => work(client));
+  });
 }

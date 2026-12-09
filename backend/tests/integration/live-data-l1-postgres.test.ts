@@ -293,10 +293,16 @@ describe('Live data L1: transfers and demands (real PostgreSQL)', () => {
       expect(tRow).toEqual((await change('TRANSFER', directSent.id)).fields);
     });
 
-    it('fields never carry a balance, price or reason (strict schemas)', async () => {
-      const all = (await admin.query('SELECT fields FROM data_change')).rows;
+    it('fields never carry a balance, price or reason (strict schemas); only STOCK_POSITION has a balance, for stock.view', async () => {
+      const all = (await admin.query("SELECT fields FROM data_change WHERE entity_type <> 'STOCK_POSITION'")).rows;
       for (const row of all) {
         expect(Object.keys(row.fields).filter(k => /balance|price|rate|cost|reason|quantity/.test(k))).toEqual([]);
+      }
+      const positions = (await admin.query("SELECT view_permission, fields FROM data_change WHERE entity_type = 'STOCK_POSITION'")).rows;
+      expect(positions.length).toBeGreaterThan(0);
+      for (const row of positions) {
+        expect(row.view_permission).toBe('stock.view');
+        expect(Object.keys(row.fields).sort()).toEqual(['item_id', 'ledger_seq', 'live_version', 'location_id', 'quantity']);
       }
     });
 

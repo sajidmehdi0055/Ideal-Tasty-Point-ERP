@@ -20,6 +20,7 @@ import {
   loadPurchaseOrderDetail, refreshPurchaseOrderAfterReceipt, selectPurchaseOrderHeader,
 } from './pg-purchase-order-repository.js';
 import type { PurchaseOrder } from '../domain/purchase-order.js';
+import { lockStockPair } from './pair-lock.js';
 
 /**
  * Business date for "not in the future" and "not before opening stock"
@@ -203,7 +204,7 @@ export class PgGoodsReceiptRepository implements GoodsReceiptRepository {
       // 5. Serialise against every other writer of these item+location pairs
       // (same advisory lock as S-04 and the ledger trigger), in a fixed order.
       for (const itemId of itemIds) {
-        await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text || ':' || $2::text, 0))", [itemId, input.location_id]);
+        await lockStockPair(client, itemId, input.location_id);
       }
       const openings = await client.query<{ item_id: string; opening_date: string }>(
         `SELECT item_id, to_char((created_at AT TIME ZONE '${BUSINESS_TIME_ZONE}')::date, 'YYYY-MM-DD') AS opening_date

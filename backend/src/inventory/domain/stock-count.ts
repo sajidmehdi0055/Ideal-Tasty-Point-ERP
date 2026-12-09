@@ -158,6 +158,8 @@ export interface StockCountRecord {
   finalised_at: string | null;
   created_at: string;
   updated_at: string;
+  /** ADR-0021 D-02 (live data L2): grows with every change; a screen drops an event or answer that is not newer. */
+  live_version: string;
   lines: StockCountLineRecord[];
 }
 
@@ -177,6 +179,8 @@ export interface StockCountSummary {
   updated_at: string;
   submitted_at: string | null;
   finalised_at: string | null;
+  /** Live data (L2): see StockCountRecord.live_version. */
+  live_version: string;
 }
 
 /** A movement on the item + location after the line was counted (finaliser only). */

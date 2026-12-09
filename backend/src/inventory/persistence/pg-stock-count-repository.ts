@@ -18,6 +18,9 @@ import { appendStockMovementAudit } from './stock-audit.js';
 import { appendStockCountAudit, type StockCountAuditAction } from './stock-count-audit.js';
 import { readerFor, withTransaction } from './transaction.js';
 import { emitCountReviewResolved, emitCountSubmitted } from './outbox-events.js';
+import { lockStockPair } from './pair-lock.js';
+import { markRecordLocked } from '../../platform/outbox/record-locks.js';
+import { withLiveVersion, writeLiveChanges } from './live-changes.js';
 
 type Queryable = Pick<PoolClient, 'query'>;
 
@@ -26,7 +29,7 @@ interface HeaderRow {
   scope: StockCountRecord['scope']; status: StockCountRecord['status']; round: number; status_reason: string | null;
   recount_reason: string | null; note: string | null; started_by: string; started_by_name: string | null;
   submitted_by: string | null; submitted_by_name: string | null; submitted_at: Date | null;
-  finalised_by: string | null; finalised_by_name: string | null; finalised_at: Date | null; created_at: Date; updated_at: Date;
+  finalised_by: string | null; finalised_by_name: string | null; finalised_at: Date | null; created_at: Date; updated_at: Date; live_version: string;
 }
 
 const iso = (value: Date | null) => (value === null ? null : value.toISOString());
@@ -46,7 +49,8 @@ async function selectHeader(db: Queryable, id: string, auth: AuthContext, scope:
     `SELECT sc.id, sc.count_number, sl.branch_id, sc.location_id, sl.name AS location_name, sc.scope, sc.status, sc.round,
             sc.status_reason, sc.recount_reason, sc.note, sc.started_by, us.display_name AS started_by_name,
             sc.submitted_by, ub.display_name AS submitted_by_name, sc.submitted_at,
-            sc.finalised_by, uf.display_name AS finalised_by_name, sc.finalised_at, sc.created_at, sc.updated_at
+            sc.finalised_by, uf.display_name AS finalised_by_name, sc.finalised_at, sc.created_at, sc.updated_at,
+            sc.live_version::text AS live_version
      FROM stock_count sc
      JOIN stock_location sl ON sl.id = sc.location_id
      LEFT JOIN app_user us ON us.id::text = sc.started_by
@@ -209,8 +213,7 @@ const alreadyOpen = (open: { id: string; count_number: string }) => new AppError
   `Count ${open.count_number} is still open for this location; finish or cancel it first`,
   { count_id: open.id, count_number: open.count_number });
 
-const advisoryLock = (client: PoolClient, itemId: string, locationId: string) =>
-  client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text || ':' || $2::text, 0))", [itemId, locationId]);
+const advisoryLock = lockStockPair;
 
 type MovementRow = Omit<StockMovement, 'created_at'> & { created_at: Date };
 
@@ -228,6 +231,16 @@ async function insertAdjustment(client: PoolClient, auth: AuthContext, itemId: s
   return movement;
 }
 
+/**
+ * Live data (design 4.2): the count's COUNT change (its list row, no
+ * quantity) and a STOCK_POSITION for every pair the transaction moved (a
+ * finalise's adjustments), in one writer call at the end; the answer carries
+ * the new live_version.
+ */
+async function liveRecord(client: PoolClient, auth: AuthContext, count: StockCountRecord): Promise<StockCountRecord> {
+  return withLiveVersion(count, await writeLiveChanges(client, auth, { counts: [count] }));
+}
+
 export class PgStockCountRepository implements StockCountRepository {
   constructor(private readonly pool: Pool) {}
 
@@ -236,6 +249,7 @@ export class PgStockCountRepository implements StockCountRepository {
     return withTransaction(this.pool, async (client) => {
       const header = await selectHeader(client, id, auth, await allowedLocationIds(client, auth), true);
       if (!header) return null;
+      markRecordLocked(client, 'COUNT', header.id);
       return work(client, header);
     });
   }
@@ -276,9 +290,11 @@ export class PgStockCountRepository implements StockCountRepository {
           [id, location.id, input.item_ids ? 'SELECTED' : 'ALL', input.note ?? null, auth.userId],
         );
         await insertLines(client, id, 1, items.map(i => i.id));
+        // Live data: the new count is invisible to others until commit, as good as its lock.
+        markRecordLocked(client, 'COUNT', id);
         const header = await refreshed(client, id, auth);
         await audit(client, auth, 'START', id, null, await snapshot(client, header));
-        return record(client, header);
+        return liveRecord(client, auth, await record(client, header));
       });
     } catch (error) {
       // Two starts for the same location at the same moment: the unique index decides.
@@ -297,7 +313,8 @@ export class PgStockCountRepository implements StockCountRepository {
       `SELECT sc.id, sc.count_number, sc.location_id, sl.name AS location_name, sc.scope, sc.status, sc.round,
               (SELECT count(*) FROM stock_count_line l WHERE l.stock_count_id = sc.id)::int AS line_count,
               (SELECT count(*) FROM stock_count_line l WHERE l.stock_count_id = sc.id AND l.counted_quantity IS NOT NULL)::int AS counted_line_count,
-              sc.started_by, u.display_name AS started_by_name, sc.created_at, sc.updated_at, sc.submitted_at, sc.finalised_at
+              sc.started_by, u.display_name AS started_by_name, sc.created_at, sc.updated_at, sc.submitted_at, sc.finalised_at,
+              sc.live_version::text AS live_version
        FROM stock_count sc
        JOIN stock_location sl ON sl.id = sc.location_id
        LEFT JOIN app_user u ON u.id::text = sc.started_by
@@ -337,7 +354,7 @@ export class PgStockCountRepository implements StockCountRepository {
       await insertLines(client, header.id, (existing.rows[0]?.max ?? 0) + 1, items.map(i => i.id));
       const after = await refreshed(client, header.id, auth);
       await audit(client, auth, 'ADD_LINES', header.id, before, { ...(await snapshot(client, after)), added_item_ids: items.map(i => i.id) });
-      return record(client, after);
+      return liveRecord(client, auth, await record(client, after));
     });
   }
 
@@ -372,7 +389,7 @@ export class PgStockCountRepository implements StockCountRepository {
       await audit(client, auth, 'SAVE', header.id,
         { count_number: header.count_number, round: header.round, lines: before },
         { count_number: header.count_number, round: header.round, lines: await rawLines(client, header.id, touched) });
-      return record(client, header);
+      return liveRecord(client, auth, await record(client, header));
     });
   }
 
@@ -395,7 +412,7 @@ export class PgStockCountRepository implements StockCountRepository {
       await audit(client, auth, 'SUBMIT', header.id, before, await snapshot(client, after));
       const lineCount = await client.query<{ n: number }>('SELECT count(*)::int AS n FROM stock_count_line WHERE stock_count_id = $1', [header.id]);
       await emitCountSubmitted(client, auth, header, lineCount.rows[0]!.n);
-      return record(client, after);
+      return liveRecord(client, auth, await record(client, after));
     });
   }
 
@@ -429,7 +446,7 @@ export class PgStockCountRepository implements StockCountRepository {
       await audit(client, auth, 'SEND_BACK', header.id, before,
         { ...(await snapshot(client, after)), recount_line_ids: input.line_ids, reason: input.reason });
       await emitCountReviewResolved(client, auth, header, 'SENT_BACK');
-      return record(client, after);
+      return liveRecord(client, auth, await record(client, after));
     });
   }
 
@@ -544,7 +561,7 @@ export class PgStockCountRepository implements StockCountRepository {
       await audit(client, auth, 'FINALISE', header.id, before,
         { ...(await snapshot(client, after)), results: results.rows, note: input.note ?? null });
       await emitCountReviewResolved(client, auth, header, 'FINALISED');
-      return record(client, after);
+      return liveRecord(client, auth, await record(client, after));
     });
   }
 
@@ -559,7 +576,7 @@ export class PgStockCountRepository implements StockCountRepository {
       const after = await refreshed(client, header.id, auth);
       await audit(client, auth, 'CANCEL', header.id, before, await snapshot(client, after));
       await emitCountReviewResolved(client, auth, header, 'CANCELLED');
-      return record(client, after);
+      return liveRecord(client, auth, await record(client, after));
     });
   }
 

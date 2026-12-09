@@ -13,7 +13,7 @@ export interface LiveChange {
   fields: Record<string, unknown>;
 }
 
-/** Entity types a client may ask for in X-Live-Topics (L1 produces TRANSFER and REQUISITION). */
+/** Entity types a client may ask for in X-Live-Topics. */
 export const LIVE_TOPICS = ['TRANSFER', 'REQUISITION', 'COUNT', 'STOCK_POSITION'] as const;
 export const TOPIC_PERMISSION: Record<string, string> = {
   TRANSFER: 'transfer.view', REQUISITION: 'requisition.view', COUNT: 'count.view', STOCK_POSITION: 'stock.view',
