@@ -1,6 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { readdirSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { Pool } from 'pg';
 import type { PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -21,10 +19,6 @@ import type { StockTransfer } from '../../src/inventory/domain/stock-transfer.js
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
-
-/** node-pg-migrate's `up N` counts migrations: N = migrations up to and including ADR-0018. */
-const UP_TO_ADR18 = String(readdirSync(resolve('migrations')).filter(f => f.endsWith('.sql')).sort()
-  .indexOf('202612090010_inventory_negative_stock_transfers.sql') + 1);
 
 const connectionString = process.env.TEST_DATABASE_URL;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
@@ -387,13 +381,17 @@ describe('ADR-0018 negative stock on transfers (real PostgreSQL)', () => {
 
   it('migration Down refuses while ADR-0018 data exists (excess rows, negative balances) and changes nothing', async () => {
     // This schema has TRANSFER_EXCESS_OUT rows and negative balances by now.
-    // The later ADR-0019 S1 migration (no Kitchen data here) rolls back first.
+    // The later ADR-0019 S2 and S1 migrations (no demand / Kitchen data here) roll back first.
+    await runAuthoritativeMigrateDown(connectionString, schema);
+    expect(await count('pgmigrations', `name = '202612090030_inventory_kitchen_demand'`)).toBe(0);
     await runAuthoritativeMigrateDown(connectionString, schema);
     expect(await count('pgmigrations', `name = '202612090020_identity_kitchen_role'`)).toBe(0);
     await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/TRANSFER_EXCESS_OUT stock movements exist/);
     expect(await count('pgmigrations', `name = '202612090010_inventory_negative_stock_transfers'`)).toBe(1);
     expect(await count('role_permission', `permission_code = 'stock.negative.view'`)).toBe(1);
     await runAuthoritativeMigrate(connectionString, schema);
+    // The re-applied S2 adds a column (item_master.needs_kitchen_approval): grant it again, as a deployment would.
+    await applyRuntimeGrants(admin, role, schema);
     const { i, from, to } = await stocked('1');
     await expect(send(from.id, to.id, i.id, '2', true)).resolves.toMatchObject({ status: 'SENT' });
   });
@@ -408,13 +406,20 @@ describe('ADR-0018 migration Down on other data (real PostgreSQL)', () => {
     await bootstrap.query(`CREATE SCHEMA ${schema}`);
     await bootstrap.end();
     created.push(schema);
-    // Up to ADR-0018 only: Down then rolls back exactly that migration.
-    await runAuthoritativeMigrate(connectionString!, schema, UP_TO_ADR18);
+    // Up to the head, so the current repositories can write the data; the
+    // newer ADR-0019 S2 and S1 migrations (no demand / Kitchen data) are
+    // rolled back by downToAdr18 before the ADR-0018 Down under test.
+    await runAuthoritativeMigrate(connectionString!, schema);
     const pool = new Pool({ connectionString, options: `-c search_path=${schema}` });
     admins.push(pool);
     return { schema, pool, repos: repositories(pool) };
   }
   afterAll(async () => { await Promise.all(admins.map(pool => pool.end())); });
+  /** Rolls back ADR-0019 S2 and S1 (both newer than ADR-0018), leaving ADR-0018 as the latest migration. */
+  async function downToAdr18(schema: string) {
+    await runAuthoritativeMigrateDown(connectionString!, schema);
+    await runAuthoritativeMigrateDown(connectionString!, schema);
+  }
 
   it('refuses while a balance is below zero, even without excess rows', async () => {
     const { schema, pool, repos } = await freshSchema();
@@ -423,6 +428,7 @@ describe('ADR-0018 migration Down on other data (real PostgreSQL)', () => {
     const to = await repos.locations.create({ name: 'Upper Kitchen', location_type: 'KITCHEN' }, owner);
     await repos.stock.createOpening({ item_id: i.id, location_id: from.id, quantity: '1' }, owner);
     await repos.transfers.send({ from_location_id: from.id, to_location_id: to.id, confirmNegative: true, lines: [{ item_id: i.id, quantity: '2' }] }, owner);
+    await downToAdr18(schema);
     await expect(runAuthoritativeMigrateDown(connectionString!, schema)).rejects.toThrow(/below zero/);
     expect(Number((await pool.query(`SELECT count(*) FROM pgmigrations WHERE name = '202612090010_inventory_negative_stock_transfers'`)).rows[0].count)).toBe(1);
   });
@@ -432,6 +438,7 @@ describe('ADR-0018 migration Down on other data (real PostgreSQL)', () => {
     const i = await repos.items.create({ item_name: 'Rice', primary_item_type: 'RAW_MATERIAL', base_uom: 'kg', brand: 'Generic / No Brand' }, owner);
     const from = await repos.locations.create({ name: 'Main Store', location_type: 'STORE' }, owner);
     await repos.stock.createOpening({ item_id: i.id, location_id: from.id, quantity: '1' }, owner);
+    await downToAdr18(schema);
     await runAuthoritativeMigrateDown(connectionString!, schema);
     expect(Number((await pool.query(`SELECT count(*) FROM role_permission WHERE permission_code = 'stock.negative.view'`)).rows[0].count)).toBe(0);
     expect((await pool.query(`SELECT count(*) FROM information_schema.columns WHERE table_schema = $1 AND column_name = 'excess_quantity'`, [schema])).rows[0].count).toBe('0');

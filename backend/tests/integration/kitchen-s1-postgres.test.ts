@@ -32,6 +32,9 @@ const KITCHEN_MIGRATION = '202612090020_identity_kitchen_role';
 /** node-pg-migrate's `up N` counts migrations: N = migrations up to and including ADR-0018. */
 const UP_TO_ADR18 = String(readdirSync(resolve('migrations')).filter(f => f.endsWith('.sql')).sort()
   .indexOf('202612090010_inventory_negative_stock_transfers.sql') + 1);
+/** Up to and including S1, so that a Down rolls back exactly S1 (S2 comes after it). */
+const UP_TO_S1 = String(readdirSync(resolve('migrations')).filter(f => f.endsWith('.sql')).sort()
+  .indexOf(`${KITCHEN_MIGRATION}.sql`) + 1);
 const AUDIT_TABLES = [
   'inventory_audit', 'uom_audit', 'brand_audit', 'pack_variant_audit', 'supplier_audit', 'purchase_record_audit',
   'stock_location_audit', 'stock_movement_audit', 'goods_receipt_audit', 'purchase_order_audit', 'stock_transfer_audit',
@@ -331,9 +334,13 @@ describe('ADR-0019 S1: Kitchen login, link and scoping (real PostgreSQL)', () =>
   });
 
   it('migration Down refuses while a Kitchen user exists and changes nothing', async () => {
+    // The later S2 migration (no demand data here) rolls back first.
+    await runAuthoritativeMigrateDown(connectionString, schema);
+    expect(await count('pgmigrations', `name = '202612090030_inventory_kitchen_demand'`)).toBe(0);
     await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/Kitchen users exist/);
     expect(await count('pgmigrations', 'name = $1', [KITCHEN_MIGRATION])).toBe(1);
-    expect(await count('role_permission', "role = 'KITCHEN'")).toBe(KITCHEN_STARTING_CODES.length);
+    // The four S1 starting codes (S2's requisition codes went with the S2 Down).
+    expect(await count('role_permission', "role = 'KITCHEN'")).toBe(4);
   });
 });
 
@@ -346,7 +353,7 @@ describe('ADR-0019 S1 migration Down on other data (real PostgreSQL)', () => {
     await bootstrap.query(`CREATE SCHEMA ${schema}`);
     await bootstrap.end();
     created.push(schema);
-    await runAuthoritativeMigrate(connectionString!, schema);
+    await runAuthoritativeMigrate(connectionString!, schema, UP_TO_S1);
     const pool = new Pool({ connectionString, options: `-c search_path=${schema}` });
     pools.push(pool);
     return { schema, pool };

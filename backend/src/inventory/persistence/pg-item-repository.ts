@@ -13,8 +13,8 @@ type ItemRow = Omit<Item, 'created_at' | 'updated_at'> & {
 };
 
 const ITEM_SELECT_COLUMNS = `im.id, im.item_code, im.branch_id, im.item_name, im.primary_item_type,
-  um.name AS base_uom, im.brand, im.active, im.created_at, im.updated_at`;
-const ITEM_RETURNING_COLUMNS = `id, item_code, branch_id, item_name, primary_item_type, brand, active, created_at, updated_at`;
+  um.name AS base_uom, im.brand, im.needs_kitchen_approval, im.active, im.created_at, im.updated_at`;
+const ITEM_RETURNING_COLUMNS = `id, item_code, branch_id, item_name, primary_item_type, brand, needs_kitchen_approval, active, created_at, updated_at`;
 
 function toItem(row: ItemRow): Item {
   return { ...row, created_at: row.created_at.toISOString(), updated_at: row.updated_at.toISOString() };
@@ -44,9 +44,9 @@ export class PgItemRepository implements ItemRepository {
     return withTransaction(this.pool, async (client) => {
       const uom = await this.resolveActiveUom(client, input.base_uom);
       const result = await client.query<Omit<ItemRow, 'base_uom'>>(
-        `INSERT INTO item_master (id, branch_id, item_name, primary_item_type, base_uom_id, brand)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${ITEM_RETURNING_COLUMNS}`,
-        [randomUUID(), auth.branchId, input.item_name, input.primary_item_type, uom.id, input.brand],
+        `INSERT INTO item_master (id, branch_id, item_name, primary_item_type, base_uom_id, brand, needs_kitchen_approval)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ${ITEM_RETURNING_COLUMNS}`,
+        [randomUUID(), auth.branchId, input.item_name, input.primary_item_type, uom.id, input.brand, input.needs_kitchen_approval ?? false],
       );
       const row = result.rows[0];
       if (!row) throw new Error('Item insert did not return a record');
@@ -69,11 +69,11 @@ export class PgItemRepository implements ItemRepository {
       const newUom = input.base_uom === undefined ? null : await this.resolveActiveUom(client, input.base_uom);
       const result = await client.query<Omit<ItemRow, 'base_uom'>>(
         `UPDATE item_master SET item_name = $3, primary_item_type = $4,
-          base_uom_id = COALESCE($5, base_uom_id), brand = $6, updated_at = clock_timestamp()
+          base_uom_id = COALESCE($5, base_uom_id), brand = $6, needs_kitchen_approval = $7, updated_at = clock_timestamp()
          WHERE id = $1 AND branch_id = $2 RETURNING ${ITEM_RETURNING_COLUMNS}`,
         [id, auth.branchId, input.item_name ?? before.item_name,
           input.primary_item_type ?? before.primary_item_type, newUom?.id ?? null,
-          input.brand ?? before.brand],
+          input.brand ?? before.brand, input.needs_kitchen_approval ?? before.needs_kitchen_approval],
       );
       const updated = result.rows[0];
       if (!updated) throw new Error('Locked item update did not return a record');

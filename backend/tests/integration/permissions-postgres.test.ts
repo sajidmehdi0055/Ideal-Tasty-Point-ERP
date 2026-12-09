@@ -5,7 +5,7 @@ import { buildApp } from '../../src/app.js';
 import type { AuthContext } from '../../src/auth/context.js';
 import type { IdentityConfig } from '../../src/identity/config.js';
 import { createOwnerAccount } from '../../src/identity/application/user-service.js';
-import { GRANTABLE_CODES } from '../../src/identity/domain/permissions.js';
+import { ALL_PERMISSION_CODES, GRANTABLE_CODES, STORE_KEEPER_STARTING_CODES } from '../../src/identity/domain/permissions.js';
 import { PgIdentityRepository } from '../../src/identity/persistence/pg-identity-repository.js';
 import { PgItemRepository } from '../../src/inventory/persistence/pg-item-repository.js';
 import { PgUomRepository } from '../../src/inventory/persistence/pg-uom-repository.js';
@@ -89,17 +89,20 @@ describe('Identity 1B: permission matrix (real PostgreSQL)', () => {
 
   afterAll(async () => { await app.close(); await runtime.end(); await admin.end(); });
 
-  it('seeds MANAGER with every grantable code and STORE_KEEPER with none', async () => {
+  it('seeds MANAGER with every grantable code and STORE_KEEPER with its ADR-0019 OQ-5 set', async () => {
     const rows = (await admin.query('SELECT role, permission_code, granted_by FROM role_permission ORDER BY role, permission_code')).rows;
     expect(rows.filter(r => r.role === 'MANAGER').map(r => r.permission_code)).toEqual([...GRANTABLE_CODES].sort());
-    expect(rows.filter(r => r.role === 'STORE_KEEPER')).toEqual([]);
+    expect(rows.filter(r => r.role === 'STORE_KEEPER').map(r => r.permission_code)).toEqual([...STORE_KEEPER_STARTING_CODES].sort());
     expect(rows.every(r => r.granted_by === null)).toBe(true);
     const matrix = await app.inject({ method: 'GET', url: '/api/permissions', headers: await ownerAuth() });
     expect(matrix.json().roles.MANAGER).toEqual([...GRANTABLE_CODES]);
-    expect((await login('first.owner', OWNER_PASSWORD)).user.permissions).toHaveLength(32);
+    expect((await login('first.owner', OWNER_PASSWORD)).user.permissions).toHaveLength(ALL_PERMISSION_CODES.length);
   });
 
   it('a Store Keeper allowed receipt.create can receive goods but cannot adjust stock', async () => {
+    // Start from a Store Keeper without any permission (the OQ-5 seed is removed by an Owner here).
+    const cleared = await app.inject({ method: 'PUT', url: '/api/permissions/roles/STORE_KEEPER', headers: await ownerAuth(), payload: { permissions: [] } });
+    expect(cleared.statusCode).toBe(200);
     const keeper = await activeUser('perm.keeper', 'STORE_KEEPER');
     expect(keeper.permissions).toEqual([]);
     const item = await items.create({ item_name: `Ghee ${suffix.slice(0, 6)}`, primary_item_type: 'RAW_MATERIAL', base_uom: 'kg', brand: 'Generic / No Brand' }, owner);

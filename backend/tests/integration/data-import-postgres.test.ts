@@ -385,10 +385,11 @@ describe('ADR-0017 D-01 data import (real PostgreSQL)', () => {
 });
 
 describe('migration 202612090004_data_import_batch down', () => {
-  // `down 3`: 202612090020 (Kitchen role, ADR-0019 S1) and 202612090010 (negative stock, ADR-0018) are newer and are rolled back first.
+  // `down 4`: 202612090030 (kitchen demand, ADR-0019 S2), 202612090020 (Kitchen role, ADR-0019 S1) and
+  // 202612090010 (negative stock, ADR-0018) are newer and are rolled back first.
   const schema = `import_down_${randomUUID().replaceAll('-', '')}`;
   const admin = new Pool({ connectionString, options: `-c search_path=${schema}` });
-  const down = () => execFileAsync(process.execPath, [resolve('node_modules/node-pg-migrate/bin/node-pg-migrate.js'), 'down', '3', '-m', 'migrations',
+  const down = () => execFileAsync(process.execPath, [resolve('node_modules/node-pg-migrate/bin/node-pg-migrate.js'), 'down', '4', '-m', 'migrations',
     '--no-single-transaction', '--schema', schema, '--migrations-schema', schema], { cwd: resolve('.'), env: { ...process.env, DATABASE_URL: connectionString } });
   const tableExists = async () => (await admin.query(`SELECT to_regclass('${schema}.import_batch') IS NOT NULL AS present`)).rows[0].present;
   beforeAll(async () => { await admin.query(`CREATE SCHEMA ${schema}`); await runAuthoritativeMigrate(connectionString, schema); });

@@ -11,6 +11,9 @@ export const itemInputSchema = z.object({
   base_uom: requiredText,
   // Explicit "Generic / No Brand" is the approved non-branded value.
   brand: requiredText,
+  // ADR-0019 D-01 "Needs approval before sending to a kitchen" (default No).
+  // Setting it needs item.edit, also on create (checked by the service).
+  needs_kitchen_approval: z.boolean().optional(),
 }).strict();
 
 export const itemPatchSchema = itemInputSchema.partial().refine(
@@ -33,7 +36,8 @@ export const itemListQuerySchema = z.object({
 }).strict();
 export type ItemListQuery = z.infer<typeof itemListQuerySchema>;
 export type ItemInput = z.infer<typeof itemInputSchema>;
-export interface Item extends ItemInput {
+export interface Item extends Omit<ItemInput, 'needs_kitchen_approval'> {
+  needs_kitchen_approval: boolean;
   id: string;
   item_code: string;
   branch_id: string;

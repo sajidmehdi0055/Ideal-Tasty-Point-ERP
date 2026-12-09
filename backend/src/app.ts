@@ -35,6 +35,9 @@ import { registerPurchaseOrderRoutes } from './inventory/api/purchase-order-rout
 import type { StockTransferRepository } from './inventory/application/stock-transfer-repository.js';
 import { StockTransferService } from './inventory/application/stock-transfer-service.js';
 import { registerStockTransferRoutes } from './inventory/api/stock-transfer-routes.js';
+import type { RequisitionRepository } from './inventory/application/requisition-repository.js';
+import { RequisitionService } from './inventory/application/requisition-service.js';
+import { registerRequisitionRoutes } from './inventory/api/requisition-routes.js';
 import { registerIdentity, type IdentityOptions } from './identity/api/register-identity.js';
 import type { ImportRepository } from './data-import/application/import-repository.js';
 import { ImportService } from './data-import/application/import-service.js';
@@ -52,6 +55,12 @@ export interface AppOptions {
   goodsReceiptRepository: GoodsReceiptRepository;
   purchaseOrderRepository: PurchaseOrderRepository;
   stockTransferRepository: StockTransferRepository;
+  /**
+   * Registers /api/inventory/requisitions/* (ADR-0019 D-03, kitchen demands).
+   * Must use the same pool as stockTransferRepository: a send from a demand
+   * writes the transfer in the demand's transaction.
+   */
+  requisitionRepository?: RequisitionRepository;
   /**
    * Registers /api/admin/imports/* (ADR-0017). Must use the same pool as the
    * Inventory repositories: imported rows are written through their services
@@ -104,6 +113,9 @@ export function buildApp(options: AppOptions) {
   registerGoodsReceiptRoutes(app, services.goodsReceipts, authProvider);
   registerPurchaseOrderRoutes(app, services.purchaseOrders, authProvider);
   registerStockTransferRoutes(app, services.stockTransfers, authProvider);
+  if (options.requisitionRepository) {
+    registerRequisitionRoutes(app, new RequisitionService(options.requisitionRepository), authProvider);
+  }
   if (options.importRepository) {
     registerImportRoutes(app, new ImportService(options.importRepository, services), authProvider);
   }
