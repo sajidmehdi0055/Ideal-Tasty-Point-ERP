@@ -42,7 +42,7 @@ Words used below:
 | Where are changes written? | In the **business transaction**, by the platform outbox module (`platform/outbox/data-change-writer.ts`, next to `appendOutboxEvent`), into a table `data_change` | The change exists if and only if the business change commits, exactly like outbox events (3, 4). |
 | Through the notification worker? | **No.** The stream reads `data_change` directly | The worker adds a second transaction and a second `NOTIFY` hop for nothing: a data change has no per-recipient work to do. Speed first (4.4). |
 | One row per change or per entity? | **One row per entity**, overwritten by each change (upsert) | Collapse is built in. A reconnect gets each changed entity once, in its latest state. The table never grows beyond the number of entities, so no clean-up or deletion is needed (3.2, 8). |
-| Order for catch-up | A per-branch **data seq** drawn from a counter row (`data_change_cursor`) as the last statement of the transaction | Gap-free and commit-ordered, the same pattern as `notification_user_cursor` in P1a, so a reconnect can never skip a change (3.3). |
+| Order for catch-up | A per-branch **data seq** drawn from a counter row (`data_change_cursor`) after every other lock the transaction needs | Gap-free and commit-ordered, the same pattern as `notification_user_cursor` in P1a, so a reconnect can never skip a change (3.3). |
 | Stale events | Each entity has a **live version**: `live_version` on the document headers, `ledger_seq` for stock positions. REST rows carry the same number | A screen drops an event whose version is not newer than the row it shows, whichever arrived first, the event or an HTTP answer (7.2). |
 | Filtering | **Per stream, in memory, at delivery**, with the stream's current permissions and Kitchen set; one view permission and a location list per change row | The same predicates as the list APIs. Nothing is stored per recipient (5). |
 | Blind count and balances | COUNT changes carry **no quantities at all**; STOCK_POSITION changes go **only to holders of `stock.view`** | The safe default: there is no field-level filtering to get wrong (5.3). |
@@ -63,7 +63,35 @@ ALTER TABLE stock_count       ADD COLUMN live_version bigint NOT NULL DEFAULT 0 
 
 - **Set by the data-change writer only** (4.1): `UPDATE <header> SET live_version = nextval('outbox_entity_seq') WHERE id = $1 RETURNING live_version`. This runs while the record's own lock is held (lock order 1.6: demand, transfer or count header `FOR UPDATE`; the writer is called at the end of the method that took it). Two changes of one record are therefore numbered in commit order. The P1a sequence `outbox_entity_seq` is reused: it already has exactly this meaning, so an entity's `live_version` and the `entity_seq` of its notification events come from one sequence.
 - Adding a `NOT NULL DEFAULT 0` column rewrites no table (PostgreSQL 11+). Existing rows start at version 0; their first change gives them a real number.
-- **Guards.** Each header's existing `BEFORE UPDATE` guard learns one rule: `live_version` may only **grow**. It may grow even on a header that is otherwise frozen (a FINALISED or CANCELLED count, a RECEIVED or CANCELLED transfer, a cancelled demand), because the bump of the finishing transaction runs after the status change. No other column becomes updatable.
+- **Guards: a version bump is its own kind of update.** The bump is always a separate `UPDATE` that changes `live_version` and nothing else, and it runs after the transaction's business updates. The existing guards would refuse it in three places on main:
+  - `inventory_guard_stock_transfer_update()`: any update of a transfer that is not SENT raises "final", and SENT → SENT raises "can only become RECEIVED or CANCELLED";
+  - `inventory_guard_stock_requisition_update()`: any update of a CANCELLED demand raises;
+  - `inventory_guard_stock_count_update()`: any update of a FINALISED or CANCELLED count raises.
+
+  Each of the three functions therefore gets the **same new first block**, before every existing check:
+
+  ```sql
+  IF NEW.live_version IS DISTINCT FROM OLD.live_version THEN
+    -- A bump: only live_version may change, and only upward.
+    IF NEW.live_version <= OLD.live_version THEN
+      RAISE EXCEPTION 'live_version only grows';
+    END IF;
+    IF (to_jsonb(NEW) - 'live_version') IS DISTINCT FROM (to_jsonb(OLD) - 'live_version') THEN
+      RAISE EXCEPTION 'A live_version bump changes nothing else';
+    END IF;
+    RETURN NEW;                       -- frozen or not: nothing else changed
+  END IF;
+  -- every existing check follows unchanged; a business update keeps live_version as it is
+  ```
+
+  - **Nothing else can change alongside a bump.** The whole row except `live_version` is compared, so a status, a reason or a time cannot ride along on a bump to slip past the frozen-row checks.
+  - **A business update cannot touch the version.** It keeps `live_version` equal and goes through the existing checks exactly as today.
+  - **The other UPDATE triggers still fire on a bump**, and they are kept as they are:
+    - the deferred status check `stock_requisition_derived_status` (demand);
+    - `stock_transfer_requisition_derived_status` for a cancelled demand-linked transfer;
+    - `stock_count_results_complete` (count).
+
+    They re-check unchanged data and pass. Their commit-time cost is part of the save measurement (8.4). The AFTER trigger `stock_transfer_requisition_refresh` does not fire, because its `WHEN` needs a status change.
 - **Stock positions** need no new column: their version is the `ledger_seq` of the latest movement of the pair. It is drawn under the pair's advisory lock (count design 1.5), so it already grows in commit order per item and location.
 
 ### 3.2 The change table
@@ -106,9 +134,12 @@ CREATE TABLE data_change_cursor (
 ```
 
 - The writer draws `n` numbers at once: `UPDATE data_change_cursor SET last_seq = last_seq + $n WHERE branch_id = $1 RETURNING last_seq` (the row is inserted on first use with `ON CONFLICT DO NOTHING`).
-- This happens as the **last statement before COMMIT** (4.2). The row lock is held only from that statement to the commit, a millisecond or two, so writers of one branch queue there only briefly.
+- This happens **after every other lock the transaction needs** (4.1). Only the upsert of its own rows and the `pg_notify` follow. The row lock is held from that statement to the commit, a few milliseconds including the deferred checks at COMMIT (8.4), so writers of one branch queue there only briefly.
 - Because the lock is held to commit, numbers become visible in order. A stream that has sent everything up to seq N can safely continue from N: no transaction can later commit a number ≤ N. This is the reasoning of P1a's per-user cursor and of the ledger sequence (count design 1.5).
-- **No deadlock:** the counter is always the last lock a transaction takes, and it takes no other lock after it.
+- **No deadlock: the counter is the last lock that can make a transaction wait.**
+  - Every header the writer bumps must **already** be locked by the caller (lock order 1.6), and every pair whose position it writes must already hold its advisory lock. The writer asserts this (4.1), so its bumps never wait and never take a lock out of order.
+  - After drawing the counter, the transaction takes only row locks on its own `data_change` rows. Only the counter holder of a branch upserts that branch's rows, so those locks never wait for anyone.
+  - So no transaction holding the counter ever waits for another lock. A cycle through the counter is impossible.
 
 ---
 
@@ -131,12 +162,14 @@ appendDataChanges(client: PoolClient, branchId: string, changes: DataChangeInput
 ```
 
 One call per transaction, at its end (after the business writes and the P1a outbox events), with every entity the transaction changed. Shared helpers that write for several callers (e.g. `sendTransfer`, used by a direct send and by a send from a demand) do not call the writer: they return their change descriptors to the repository method that owns the transaction, which makes the single call. The call:
-1. bumps the header `live_version` of each document (in id order);
-2. draws `changes.length` data seqs (3.3);
-3. upserts all rows in **one** statement (`INSERT … SELECT FROM unnest(…) ON CONFLICT (branch_id, entity_type, entity_key) DO UPDATE …`);
-4. calls `pg_notify('data_change', '<branch_id>')`, delivered at COMMIT. The payload is the branch only, never content.
+0. **asserts that every record is already locked by this transaction.** The lock helpers record what they locked in the transaction's context: `lockDemand`, `selectHeader(…, lock = true)` for transfers and counts, `withLockedCount`, `lockPairs`. The writer refuses any document or pair not in that set with `Error('DATA_CHANGE_RECORD_NOT_LOCKED')`, a programming error that fails the business call in tests and in production. As a runtime backstop, the bump below uses `FOR UPDATE NOWAIT` semantics (`SELECT … FOR UPDATE NOWAIT` on the ids first), so a missed lock fails at once instead of waiting out of order;
+1. bumps the header `live_version` of each document (in id order; a bump-only `UPDATE`, 3.1);
+2. builds the STOCK_POSITION rows from the pairs' **final** state (4.2);
+3. draws `changes.length` data seqs (3.3), the last lock that can wait;
+4. upserts all rows in **one** statement (`INSERT … SELECT FROM unnest(…) ON CONFLICT (branch_id, entity_type, entity_key) DO UPDATE …`);
+5. calls `pg_notify('data_change', '<branch_id>')`, delivered at COMMIT. The payload is the branch only, never content.
 
-That is four short statements per business transaction, whatever the number of entities. A goods receipt of 30 lines writes 30 position rows in one upsert.
+That is about five short statements per business transaction, whatever the number of entities. A goods receipt of 30 lines writes 30 position rows in one upsert.
 
 ### 4.2 Where it is called (the first types)
 
@@ -151,7 +184,19 @@ The fields are the **list-row fields of the screen**, built by the **same SQL ro
 | Opening stock, adjustments (`PgStockRepository`) | STOCK_POSITION |
 | `PgGoodsReceiptRepository` (receipts) | STOCK_POSITION for each received pair. A RECEIPT entity type comes later (slice L3) |
 
-**Balances in a STOCK_POSITION change** are the values the transaction already computes under the pair lock (ADR-0018 send / receive checks, `balance_after` of batch 1, `balance_after_finalise` of a count). If a path does not have it, it is read under the lock it holds (one indexed sum on the pair). No path reads it without the pair lock.
+**A STOCK_POSITION change is built from the pair's final state in the transaction**, never from a value computed part-way. A transaction can write several movements on one pair (for example a receipt line and an excess on the same item and location, or two lines of one item). The balance after the first of them would be stale by the time of commit. So the writer reads, once, after all the transaction's movements and under the pair locks the transaction holds:
+
+```sql
+SELECT item_id, location_id, sum(quantity_delta) AS quantity, max(ledger_seq) AS ledger_seq
+FROM stock_movement
+WHERE (item_id, location_id) IN (SELECT * FROM unnest($1::uuid[], $2::uuid[]))
+GROUP BY item_id, location_id;
+```
+
+- `quantity` is the balance the screen shows, the same sum the balances API computes.
+- `live_version` = `ledger_seq` = the **highest** ledger number of the pair. It is the transaction's own last movement there, because the pair lock is held and every later movement gets a larger number (count design 1.5).
+- One statement for all pairs of the transaction. It uses the pair index `(item_id, location_id, ledger_seq)`; its cost grows with the pair's history, like the balances API (audit slice B1; the B3 balance table would make it constant).
+- The values that paths already compute (`balance_after` of batch 1, the ADR-0018 checks) are not reused for events, because they are not always final.
 
 **A path that forgets the call** is caught by a table-driven integration test over every write route (15). The screens also stay correct without the event: the next open or a reconnect `data_reset` reloads them. A missed event delays a screen; it never shows wrong data permanently.
 
@@ -226,6 +271,8 @@ The kitchen set is computed when the stream opens and at every re-check, with th
 | **`data`** (`id: v2:<node>:<nseq>:<dseq>`) | `{ type, id, location_id?, version, op: "UPSERT", fields }` | an entity the user may see changed |
 | **`data_reset`** | `{ types: [...] }` | more changes than the catch-up limit, a `BULK` change, a burst over the rate cap (8.2), or a data cursor of another node: the screens of those types reload their visible page |
 
+**What `data_seq` reveals (accepted).** The data seq is per branch, and every stream sees it (in `hello` and in each id). It also moves past changes the user may not see. So a user can learn **how many** changes happened in their branch in a period, though never which records or what changed. This is accepted as low risk: staff of one restaurant branch, no content, and a per-user numbering would lose the single gap-free order that makes catch-up exact (3.3). It is recorded here so the reviewer and the Master can see it.
+
 **Ids.** Every message after `hello` carries both cursors, `v2:<node>:<notification seq>:<data seq>`, so `Last-Event-ID` resumes both. A `v1:<node>:<seq>` id (an app from before this slice) resumes notifications and starts data at "now". An unknown version gets P1a's `reset` and `data_reset` for all topics. The notification part keeps every P1a rule: per-user gap-free, 200-change limit, `reset`.
 
 ### 6.2 Topics
@@ -242,12 +289,19 @@ The app sends `X-Live-Topics: TRANSFER,REQUISITION,COUNT,STOCK_POSITION` when it
 ### 6.4 Access, re-checks and the session
 
 - The stream's existing rules hold unchanged: opened like any route; `reauth` at token expiry; no session touch; at most 5 streams per user per process; never compressed.
-- **Identity changes take effect at once** (new, also helps notifications). The identity services call `pg_notify('identity_changed', …)` in the transaction that changes:
-  - a user's role, active flag or kitchen link;
-  - their per-user overrides;
-  - the role matrix (payload `role:<ROLE>`).
+- **Identity and session changes take effect at once** (new in slice L1). They also tighten P1a: today a stream finds out within 60 seconds. The identity services call `pg_notify('identity_changed', '<kind>:<id>')` in the transaction that makes the change. The payload holds ids only:
 
-  Every process re-checks the matching streams at once instead of waiting up to 60 seconds. A stream that loses `view_permission` gets no more changes of that type. A deactivated user gets `revoked`.
+  | Change | Payload | Streams affected |
+  |---|---|---|
+  | a user's role, active flag or kitchen link; their per-user overrides | `user:<user id>` | that user's streams are re-checked: new permissions and kitchen set, or `revoked` |
+  | the role matrix | `role:<ROLE>` | every stream of that role is re-checked |
+  | **session revoke** (Owner "end session", ADR-0014 update), **logout** | `session:<session id>` | streams opened with that session get `revoked` and close |
+  | **revoke all sessions**, **password change**, **password reset**, account lock, refresh-token reuse | `user:<user id>` | every stream of that user is re-checked; those whose session is revoked get `revoked` |
+
+  - Every process re-checks the matching streams at once instead of waiting up to 60 seconds; the 60-second re-check stays as the safety net.
+  - A revoked session stops receiving **both** data changes and notifications immediately (target: under 1 second).
+  - A stream that loses a `view_permission` gets no more changes of that type.
+  - The re-check reads the session without touching it, as in P1a.
 - Data events never touch the session and never count as activity (ADR-0014, NQ-7). An approval phone (ADR-0014 update, Q-044) behaves the same.
 
 ---
@@ -309,7 +363,11 @@ A `data` message is about 300–500 bytes. A busy hour of a restaurant (a few hu
 
 ### 8.4 Cost on the business transaction and the worker
 
-- **Business transaction:** the writer adds four statements per transaction (4.1), expected under 2 ms. It holds the branch counter only from its last statement to COMMIT. QA measures save p95 before and after with `time-saves.mjs`; the acceptance is no more than **+5 ms p95**, and T2 (save shown < 300 ms) still holds.
+- **Business transaction:** the writer adds about five statements per transaction (4.1), expected under 2 ms. Two more costs come at COMMIT and are counted too:
+  - **S2 / S3 commit-time checks fired by the bump** (3.1): the deferred demand status check (`stock_requisition_derived_status`, and `stock_transfer_requisition_derived_status` for a cancelled demand transfer) and the count results check (`stock_count_results_complete`);
+  - the counter, held from its statement to COMMIT, including those deferred checks.
+
+  QA measures save p95, **end to end including COMMIT**, before and after with `time-saves.mjs`, for every write route of 4.2 (demand decide, send, close, cancel; transfer send, receive, cancel; count save, submit, send back, finalise; opening, adjustment, receipt). The acceptance is no more than **+5 ms p95** per route, and T2 (save shown < 300 ms) still holds. If a deferred check pushes a route over, the fix is a `WHEN` clause that skips bump-only updates on that trigger (the bump changes nothing the check reads, 3.1). That change goes to review, not in silently.
 - **Notification worker:** **no extra cost**. It never reads `data_change`. Its queue, claim index and timing are unchanged.
 
 ---
@@ -386,7 +444,7 @@ The contract document `docs/engineering/live-data-events-contract.md` is written
 - **Up:**
   - `data_change_cursor` and `data_change` (3.2, 3.3), with their guards: `seq` and `live_version` grow; key columns fixed; no `DELETE` / `TRUNCATE`;
   - `live_version` on `stock_transfer`, `stock_requisition`, `stock_count`;
-  - the three header guards widened to allow `live_version` to grow and to refuse any decrease;
+  - the three header guards (`inventory_guard_stock_transfer_update`, `inventory_guard_stock_requisition_update`, `inventory_guard_stock_count_update`) re-created with the bump block of 3.1 in front of their existing checks: only `live_version` may change, only upward, nothing else with it; every existing check unchanged for business updates;
   - the `entity_type` CHECK lists the types above.
 
   Additive only, no data rewrite (the defaults are constants).
@@ -414,7 +472,10 @@ GRANT UPDATE (live_version) ON stock_transfer, stock_requisition, stock_count TO
 | Risk | Effect | Mitigation |
 |---|---|---|
 | A write path without a writer call | One screen not live for that action | Table-driven test over every write route (15); screens reload on open and on `data_reset` |
-| Counter row contention per branch | Saves queue for a millisecond each | Drawn last, held only to COMMIT; measured (+5 ms p95 cap, 8.4); imports write once at the end (4.3) |
+| Counter row contention per branch | Saves queue for a few milliseconds each | Drawn after every other lock, held only to COMMIT (deferred checks included); measured per route (+5 ms p95 cap, 8.4); imports write once at the end (4.3) |
+| A bump used to change a frozen record | A final transfer, demand or count altered | Guard bump block: only `live_version`, only upward, whole-row comparison (3.1); tests per column and status |
+| A writer call on a record the caller did not lock | Out-of-order locks, deadlock | Lock assertion and NOWAIT backstop (4.1) |
+| Branch-wide `data_seq` | A user can infer how many changes happened in the branch | Accepted, low risk, no content (6.1) |
 | A field leaking a figure | Blind count or balance seen by the wrong person | COUNT carries no quantities at all; STOCK_POSITION only for `stock.view`; zod schemas with allowed-key tests per type; one visibility function tested against the list APIs |
 | Permission change not seen for up to 60 s | A few changes sent after the right was removed | `identity_changed` NOTIFY makes it at once (6.4) |
 | Row shapes drift from batch 2 | Events patch rows with missing fields | The writer uses the list row builders; L1 after A6 / A7 |
@@ -428,6 +489,7 @@ GRANT UPDATE (live_version) ON stock_transfer, stock_requisition, stock_count TO
 ## 15. Tests
 
 - **Unit:**
+  - the writer refuses a document or pair the transaction did not lock (`DATA_CHANGE_RECORD_NOT_LOCKED`), and a header held by another transaction fails at once (NOWAIT) instead of waiting;
   - `canSeeChange` for every type × role × scope, including a Kitchen user without a link, a per-user Block of the view permission, and BULK;
   - a zod allowed-keys test per type (COUNT has no quantity key; STOCK_POSITION requires `stock.view`);
   - id parsing (`v1`, `v2`, foreign node, malformed);
@@ -440,7 +502,16 @@ GRANT UPDATE (live_version) ON stock_transfer, stock_requisition, stock_count TO
   - privacy and scope: a counter's stream during a count finalise receives COUNT changes without any quantity and no STOCK_POSITION; a Store Keeper without `stock.view` receives no STOCK_POSITION; a Kitchen user receives transfers of their kitchen set only; another branch receives nothing;
   - `identity_changed`: removing `transfer.view` stops TRANSFER changes within 1 second;
   - import: one BULK per type, and the counter is drawn once;
-  - guards: `live_version` and `seq` cannot go down; `DELETE` / `TRUNCATE` refused;
+  - guards on `data_change`: `seq` and `live_version` cannot go down; `DELETE` / `TRUNCATE` refused;
+  - **header guards (3.1)**, for each of transfer, demand and count, in every status including the frozen ones (RECEIVED / CANCELLED transfer, a SENT → SENT bump, CANCELLED demand, FINALISED / CANCELLED count):
+    - a bump-only update passes;
+    - a lower or equal `live_version` is refused;
+    - a bump that also changes any other column (status, reason, round, times, locations) is refused, one test per column, run as the schema owner too;
+    - a business update that changes `live_version` is refused;
+    - every existing guard test still passes;
+  - the deferred S2 / S3 checks still run and pass after a bump (a bump on a demand whose stored status disagrees with its lines still fails at COMMIT);
+  - **final balance:** a transaction with two movements on one pair (receipt plus excess, two lines of one item) writes one STOCK_POSITION with the sum after both and the higher `ledger_seq`;
+  - **session events:** Owner "end session", logout, revoke all, password change and password reset each close the affected streams with `revoked` within 1 second; other sessions of the user (revoke of one session) keep streaming; notifications and data both stop;
   - the P1a notification tests stay green (v1 ids, catch-up, reset).
 - **Performance** (`backend/scripts/perf/`): `time-saves.mjs` before and after (≤ +5 ms p95); a new `time-live.mjs` measuring commit on client A → patched row on client B (T4) and a burst of 300 changes (one `data_reset`, no stall).
 - **Frontend** (Vitest and Playwright): two browser contexts. A transfer sent in one appears on the other's Transfers tab; a demand decided in one updates the other's list and detail; after taking the network down for a minute, the other context catches up without a page reload.
@@ -456,7 +527,9 @@ GRANT UPDATE (live_version) ON stock_transfer, stock_requisition, stock_count TO
 **Scope:**
 - migration `202612110010`, grants, settings;
 - `platform/outbox/data-change-writer.ts` and `platform/live/visibility.ts`;
-- the hub's `data_change` listener, ring and delivery, v2 ids, topics, `identity_changed`;
+- the hub's `data_change` listener, ring and delivery, v2 ids, topics;
+- `identity_changed` for permission, role, kitchen-link and **session** changes (6.4), also applied to notifications;
+- the bump block in the three header guards (3.1) and the writer's lock assertion;
 - writer calls in the requisition, transfer and item-setting paths;
 - `live_version` in transfer and demand rows;
 - `lib/live.ts` and the row store;
@@ -468,8 +541,10 @@ GRANT UPDATE (live_version) ON stock_transfer, stock_requisition, stock_count TO
 2. No list request is sent on device B for these changes (Playwright request count); a detail refetches only its one record.
 3. Stale and duplicate events are dropped (own save, reconnect replay, an event that arrived before an older answer); rows never go back to an older state.
 4. A Kitchen user receives only transfers and demands of their kitchen set; another branch receives nothing; removing `transfer.view` or `requisition.view` stops the events within 1 second.
+4a. Ending a session (Owner end session, logout, revoke all, password change or reset) sends `revoked` to its streams within 1 second; no data change or notification reaches them afterwards.
+4b. The header guard tests of section 15 pass: a bump changes `live_version` only, upward only, in every status.
 5. After a 1-minute disconnect the screen catches up without a full reload; beyond the catch-up limit it reloads only the visible page.
-6. Saves: p95 + ≤ 5 ms; T2 holds. The notification worker's timings are unchanged.
+6. Saves: p95 + ≤ 5 ms per write route, measured end to end including COMMIT and the S2 / S3 deferred checks (8.4); T2 holds. The notification worker's timings are unchanged.
 7. P1a clients (no topics header, v1 ids) behave exactly as before.
 8. Migration proof (13.1); `docs/reference/` regenerated; all existing tests green.
 
@@ -479,6 +554,7 @@ GRANT UPDATE (live_version) ON stock_transfer, stock_requisition, stock_count TO
 
 **Acceptance:**
 1. T4 as in L1 for each screen.
+1a. STOCK_POSITION carries the pair's final balance and highest `ledger_seq` after the whole transaction (section 15 test).
 2. **Blind count:** a counter's stream never contains a quantity of any count, before or after finalise (test listens through a whole count). No stream without `stock.view` ever contains a STOCK_POSITION.
 3. Minus stock: a pair going below zero appears in under 1 second on another device, and disappears when it is back at zero or above.
 4. A count finalise of 300 pairs gives each open ledger screen one `data_reset` and one page reload, not 300 events.
