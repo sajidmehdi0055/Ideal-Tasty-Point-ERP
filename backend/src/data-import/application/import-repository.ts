@@ -28,7 +28,8 @@ export interface ImportRepository {
   loadSnapshot(kind: ImportKind, auth: AuthContext): Promise<ImportSnapshot>;
   /**
    * Runs `work` in ONE transaction that holds the import lock (one commit at a
-   * time). Every Inventory repository call made inside it joins this
+   * time; while another commit holds it, fails at once with 409 IMPORT_BUSY
+   * instead of waiting). Every Inventory repository call made inside it joins this
    * transaction, so the rows, their audit rows and the import_batch row are
    * committed together or not at all.
    */

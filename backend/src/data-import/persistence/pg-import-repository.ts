@@ -1,14 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
+import { AppError } from '../../errors.js';
 import { runInSharedTransaction } from '../../inventory/persistence/transaction.js';
 import type { ImportBatch, ImportBatchInput, ImportRepository, ImportTransaction } from '../application/import-repository.js';
 import { SNAPSHOT_PARTS, type ImportKind, type ImportSnapshot } from '../domain/kinds.js';
 
 type Queryable = Pick<Pool, 'query'> | Pick<PoolClient, 'query'>;
 
-/** One import commit at a time (any kind, any branch): a second commit waits, then sees the first one's rows. */
-const IMPORT_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtextextended('itp:data-import', 0))";
+/**
+ * One import commit at a time (any kind, any branch). A second commit does not
+ * wait for the lock (waiting would hold a pool connection and could starve the
+ * API): it is refused at once with 409 IMPORT_BUSY.
+ */
+const IMPORT_LOCK_SQL = "SELECT pg_try_advisory_xact_lock(hashtextextended('itp:data-import', 0)) AS locked";
 
 /** Every part ordered by id so the checksum does not depend on row order. */
 const PART_QUERIES: Record<keyof ImportSnapshot, string> = {
@@ -46,7 +51,10 @@ export class PgImportRepository implements ImportRepository {
 
   inImportTransaction<T>(work: (tx: ImportTransaction) => Promise<T>): Promise<T> {
     return runInSharedTransaction(this.pool, async (client) => {
-      await client.query(IMPORT_LOCK_SQL);
+      const lock = await client.query<{ locked: boolean }>(IMPORT_LOCK_SQL);
+      if (lock.rows[0]?.locked !== true) {
+        throw new AppError(409, 'IMPORT_BUSY', 'Another import is running; try again in a moment');
+      }
       return work({
         loadSnapshot: (kind, auth) => loadSnapshot(client, kind, auth),
         insertBatch: (batch, auth) => insertBatch(client, batch, auth),

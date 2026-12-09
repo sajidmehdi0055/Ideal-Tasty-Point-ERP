@@ -265,6 +265,16 @@ describe('Data import — preview', () => {
     expect(screen.queryByRole('table', { name: 'Preview rows' })).not.toBeInTheDocument();
   });
 
+  it('explains a header with too many columns in plain words', async () => {
+    routes[`POST ${PREVIEW_URL}`] = () => errorResponse(400, 'IMPORT_TOO_MANY_COLUMNS', { max_columns: 100 });
+    renderPage();
+    await chooseFile(csvFile('name\nKG\n', 'units.csv'));
+    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(
+      await screen.findByText('The first row has too many columns. Start from the Units template and keep only its columns.'),
+    ).toBeInTheDocument();
+  });
+
   it('explains a file that is not UTF-8', async () => {
     routes[`POST ${PREVIEW_URL}`] = () => errorResponse(400, 'IMPORT_NOT_UTF8');
     renderPage();
@@ -370,6 +380,22 @@ describe('Data import — commit refused', () => {
     await userEvent.click(importButton());
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Import' }));
   }
+
+  it('409 busy: says another import is running and "Try again" sends the same commit again', async () => {
+    await commitWith(() => errorResponse(409, 'IMPORT_BUSY'));
+    expect(
+      await screen.findByText('Another import is running right now, so nothing was imported yet — try again in a moment.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Preview again' })).not.toBeInTheDocument();
+    expect(importButton()).toBeEnabled();
+
+    routes[`POST ${COMMIT_URL}`] = () => jsonResponse(BATCH, 201);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Brands imported: 3 brands added, 2 rows skipped')).toBeInTheDocument();
+    expect(calls(COMMIT_URL)).toHaveLength(2);
+    expect(bodyOf(COMMIT_URL, 1)).toEqual(bodyOf(COMMIT_URL, 0));
+    expect(calls(PREVIEW_URL)).toHaveLength(1);
+  });
 
   it('409 stale: explains it in one sentence and "Preview again" previews the same text again', async () => {
     await commitWith(() => errorResponse(409, 'IMPORT_PREVIEW_STALE'));

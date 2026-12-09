@@ -5,7 +5,7 @@ import { AppError } from '../../errors.js';
 import type { PackVariantRepository } from '../application/pack-variant-repository.js';
 import type { PackVariant, PackVariantInput, PackVariantPatch } from '../domain/pack-variant.js';
 import { appendPackVariantAudit } from './pack-variant-audit.js';
-import { withTransaction } from './transaction.js';
+import { readerFor, withTransaction } from './transaction.js';
 
 const PACK_VARIANT_COLUMNS = 'id, item_id, brand_id, pack_uom_id, conversion_factor, active, created_at, updated_at';
 const UNIQUE_VIOLATION = '23505';
@@ -102,7 +102,7 @@ export class PgPackVariantRepository implements PackVariantRepository {
     // Pack Variant carries no branch_id of its own; scope the read the same
     // way create/update do, via the referenced item's branch, so no cross-
     // branch pack variant can be listed.
-    const result = await this.pool.query<PackVariantRow>(
+    const result = await readerFor(this.pool).query<PackVariantRow>(
       `SELECT ${PACK_VARIANT_COLUMNS.split(', ').map(c => `pv.${c}`).join(', ')}
        FROM pack_variant pv JOIN item_master im ON im.id = pv.item_id
        WHERE im.branch_id = $1 ORDER BY pv.created_at`,

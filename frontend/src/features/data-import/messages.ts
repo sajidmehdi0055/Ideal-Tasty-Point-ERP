@@ -48,6 +48,8 @@ export function describePreviewError(error: unknown, kind: ImportKind): string {
     }
     case 'IMPORT_EMPTY_FILE':
       return 'The file is empty. Start from the template: its first row holds the column names.';
+    case 'IMPORT_TOO_MANY_COLUMNS':
+      return `The first row has too many columns. Start from the ${label} template and keep only its columns.`;
     case 'IMPORT_DUPLICATE_COLUMNS':
       return `These columns appear twice: ${list(detail(error, 'columns'))}. Keep each column once.`;
     case 'IMPORT_UNKNOWN_COLUMNS':
@@ -66,6 +68,7 @@ export function describePreviewError(error: unknown, kind: ImportKind): string {
 }
 
 export type CommitProblem =
+  | { type: 'busy'; message: string }
   | { type: 'stale'; message: string }
   | { type: 'row-failed'; message: string; reason: string }
   | { type: 'rows'; message: string }
@@ -73,14 +76,16 @@ export type CommitProblem =
 
 /**
  * `POST /api/admin/imports/commit` failures. In every case nothing was
- * written (contract "Errors"); stale / row-failed / row problems all end in
- * "Preview again".
+ * written (contract "Errors"); busy ends in "Try again" (same commit), stale /
+ * row-failed / row problems all end in "Preview again".
  */
 export function describeCommitError(error: unknown, kind: ImportKind): CommitProblem {
   const shared = common(error);
   if (shared !== undefined || !(error instanceof ApiError)) return { type: 'other', message: shared ?? 'Something went wrong.' };
   const rows = list(detail(error, 'rows'));
   switch (error.code) {
+    case 'IMPORT_BUSY':
+      return { type: 'busy', message: 'Another import is running right now, so nothing was imported yet — try again in a moment.' };
     case 'IMPORT_PREVIEW_STALE':
       return {
         type: 'stale',

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AppError } from '../../src/errors.js';
 import {
-  MAX_DATA_ROWS, MAX_FILE_BYTES, assertCsvText, decodeUtf8, parseCsv, readCsvTable,
+  MAX_COLUMNS, MAX_DATA_ROWS, MAX_FILE_BYTES, assertCsvText, csvRecords, decodeUtf8, parseCsv, readCsvTable,
 } from '../../src/data-import/domain/csv.js';
 import { KIND_COLUMNS } from '../../src/data-import/domain/kinds.js';
 
@@ -170,6 +170,51 @@ describe('readCsvTable (template columns)', () => {
     expect(readCsvTable(header + body(MAX_DATA_ROWS), units).rows).toHaveLength(MAX_DATA_ROWS);
     const error = appError(() => readCsvTable(header + body(MAX_DATA_ROWS + 1), units));
     expect([error.code, error.details]).toEqual(['IMPORT_TOO_MANY_ROWS', { max_rows: MAX_DATA_ROWS }]);
+  });
+
+  it('refuses more than 100 header columns before any per-column check', () => {
+    const header = (n: number) => Array.from({ length: n }, (_, i) => `c${i}`).join(',');
+    expect(appError(() => readCsvTable(`${header(MAX_COLUMNS)}\nx\n`, units)).code).toBe('IMPORT_UNKNOWN_COLUMNS');
+    const error = appError(() => readCsvTable(`${header(MAX_COLUMNS + 1)}\nx\n`, units));
+    expect([error.status, error.code, error.details]).toEqual([400, 'IMPORT_TOO_MANY_COLUMNS', { max_columns: MAX_COLUMNS }]);
+    expect(error.message).toMatch(/101 columns; an import file has at most 100/);
+  });
+
+  it('answers a very wide header (60 000 columns) quickly instead of comparing every pair', () => {
+    // The old indexOf-based duplicate check took several seconds on this header.
+    const text = `${Array.from({ length: 60_000 }, (_, i) => `c${i}`).join(',')}\nx\n`;
+    const started = performance.now();
+    expect(appError(() => readCsvTable(text, units)).code).toBe('IMPORT_TOO_MANY_COLUMNS');
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it('still names each duplicate column once', () => {
+    const error = appError(() => readCsvTable('name,unit_type,NAME, name ,unit_type\nx,y,z,w,v\n', units));
+    expect([error.code, error.details]).toEqual(['IMPORT_DUPLICATE_COLUMNS', { columns: ['name', 'unit_type'] }]);
+  });
+
+  it('stops parsing at the first row over the limit (the rest of the file is never read)', () => {
+    // 650 000 rows (5 MB) and then an unterminated quote: had the whole file been parsed first,
+    // the answer would be IMPORT_CSV_MALFORMED, and it took over a second.
+    const text = `name,unit_type\n${'U,COUNT\n'.repeat(650_000)}"open`;
+    const started = performance.now();
+    const error = appError(() => readCsvTable(text, units));
+    expect([error.code, error.details]).toEqual(['IMPORT_TOO_MANY_ROWS', { max_rows: MAX_DATA_ROWS }]);
+    expect(performance.now() - started).toBeLessThan(750);
+  });
+
+  it('passes over millions of blank lines quickly without keeping them', () => {
+    // 5 000 000 blank lines: the old parser built a record for each and took several seconds.
+    const text = `name,unit_type\nKG,WEIGHT\n${'\n'.repeat(5_000_000)}ML,VOLUME\n`;
+    const started = performance.now();
+    const table = readCsvTable(text, units);
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(table.rows.map(r => [r.row, r.values.name])).toEqual([[2, 'KG'], [5_000_003, 'ML']]);
+  });
+
+  it('csvRecords can skip empty lines after the first record and keeps the numbering', () => {
+    const records = [...csvRecords('\nh\n\n\r\n,\nx', { skipEmptyLinesAfterFirst: true })];
+    expect(records.map(r => [r.record, r.line, r.fields])).toEqual([[1, 1, ['']], [2, 2, ['h']], [5, 5, ['', '']], [6, 6, ['x']]]);
   });
 
   it('checks size and encoding before parsing', () => {

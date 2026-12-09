@@ -36,15 +36,16 @@ describe('ADR-0017 D-01 data import (real PostgreSQL)', () => {
   const admin = new Pool({ connectionString, options: `-c search_path=${schema}` });
   const runtime = new Pool({ connectionString, options: `-c search_path=${schema} -c role=${role}`, max: 8 });
   let current: AuthContext | null = null;
-  const app = buildApp({
-    repository: new PgItemRepository(runtime), uomRepository: new PgUomRepository(runtime), brandRepository: new PgBrandRepository(runtime),
-    packVariantRepository: new PgPackVariantRepository(runtime), supplierRepository: new PgSupplierRepository(runtime),
-    purchaseRecordRepository: new PgPurchaseRecordRepository(runtime), stockLocationRepository: new PgStockLocationRepository(runtime),
-    stockRepository: new PgStockRepository(runtime), goodsReceiptRepository: new PgGoodsReceiptRepository(runtime),
-    purchaseOrderRepository: new PgPurchaseOrderRepository(runtime), stockTransferRepository: new PgStockTransferRepository(runtime),
-    importRepository: new PgImportRepository(runtime),
+  const appOn = (pool: Pool) => buildApp({
+    repository: new PgItemRepository(pool), uomRepository: new PgUomRepository(pool), brandRepository: new PgBrandRepository(pool),
+    packVariantRepository: new PgPackVariantRepository(pool), supplierRepository: new PgSupplierRepository(pool),
+    purchaseRecordRepository: new PgPurchaseRecordRepository(pool), stockLocationRepository: new PgStockLocationRepository(pool),
+    stockRepository: new PgStockRepository(pool), goodsReceiptRepository: new PgGoodsReceiptRepository(pool),
+    purchaseOrderRepository: new PgPurchaseOrderRepository(pool), stockTransferRepository: new PgStockTransferRepository(pool),
+    importRepository: new PgImportRepository(pool),
     authProvider: async () => current,
   });
+  const app = appOn(runtime);
   const ownerIn = (branchId: string) => withRoleDefaults({ userId: `owner-${branchId}`, role: 'OWNER', branchId });
   const count = async (table: string, where = 'true', params: unknown[] = []) =>
     Number((await admin.query(`SELECT count(*) FROM ${table} WHERE ${where}`, params)).rows[0].count);
@@ -283,6 +284,104 @@ describe('ADR-0017 D-01 data import (real PostgreSQL)', () => {
     )).rejects.toThrow(/permission denied/);
     expect(await count('import_batch', 'id = $1', [id])).toBe(1);
   });
+
+  describe('availability: commits never wait holding a connection (IMPORT_BUSY)', () => {
+    const LOCK_KEY = "hashtextextended('itp:data-import', 0)";
+    /** Fails the test instead of hanging when the API stops answering. */
+    function answerWithin<T>(ms: number, work: Promise<T>): Promise<T> {
+      let timer: NodeJS.Timeout | undefined;
+      const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`no answer within ${ms} ms`)), ms); });
+      return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+    }
+    const smallPool = (max: number) => new Pool({ connectionString, options: `-c search_path=${schema} -c role=${role}`, max });
+    const commitOn = (target: ReturnType<typeof appOn>, kind: string, csv: string, checksum: string) =>
+      target.inject({ method: 'POST', url: '/api/admin/imports/commit', payload: { kind, file_name: `${kind}.csv`, csv, checksum } });
+
+    it('an import on a one-connection pool finishes: its reads (findActiveByName) use the import transaction', async () => {
+      const pool = smallPool(1);
+      const small = appOn(pool);
+      try {
+        const t = tag();
+        current = ownerIn(`branch-one-${t}`);
+        const csv = `name,contact,type\nOne Conn ${t},,CASH\nTwo Conn ${t},,CREDIT\n`;
+        const preview = await answerWithin(10_000, small.inject({ method: 'POST', url: '/api/admin/imports/preview', payload: { kind: 'suppliers', file_name: 'suppliers.csv', csv } }));
+        expect(preview.statusCode, preview.body).toBe(200);
+        const committed = await answerWithin(10_000, commitOn(small, 'suppliers', csv, preview.json().checksum));
+        expect(committed.statusCode, committed.body).toBe(201);
+        expect(await count('supplier_master', 'name = ANY($1)', [[`One Conn ${t}`, `Two Conn ${t}`]])).toBe(2);
+      } finally {
+        await small.close();
+        await pool.end();
+      }
+    }, 30_000);
+
+    it('while another import holds the lock, every commit gets 409 IMPORT_BUSY at once and the API keeps answering', async () => {
+      const pool = smallPool(3);
+      const small = appOn(pool);
+      const holder = await admin.connect();
+      try {
+        const t = tag();
+        const owner = ownerIn(`branch-busy-${t}`);
+        current = owner;
+        const csv = `name,unit_type\nBusy ${t},COUNT\n`;
+        const preview = await previewAs(owner, 'units', csv);
+        expect(preview.statusCode, preview.body).toBe(200);
+        await holder.query(`SELECT pg_advisory_lock(${LOCK_KEY})`);
+        current = owner;
+        const commits = Array.from({ length: 8 }, () => commitOn(small, 'units', csv, preview.json().checksum));
+        const list = small.inject({ method: 'GET', url: '/api/inventory/uoms' });
+        const answers = await answerWithin(10_000, Promise.all(commits));
+        for (const answer of answers) {
+          expect(answer.statusCode, answer.body).toBe(409);
+          expect(answer.json()).toMatchObject({ error: 'IMPORT_BUSY', message: 'Another import is running; try again in a moment' });
+        }
+        expect((await answerWithin(10_000, list)).statusCode).toBe(200);
+        expect(await count('uom_master', 'name = $1', [`Busy ${t}`])).toBe(0);
+
+        await holder.query(`SELECT pg_advisory_unlock(${LOCK_KEY})`);
+        const retried = await answerWithin(10_000, commitOn(small, 'units', csv, preview.json().checksum));
+        expect(retried.statusCode, retried.body).toBe(201);
+        expect(await count('uom_master', 'name = $1', [`Busy ${t}`])).toBe(1);
+      } finally {
+        await holder.query(`SELECT pg_advisory_unlock_all()`);
+        holder.release();
+        await small.close();
+        await pool.end();
+      }
+    }, 30_000);
+
+    it('more concurrent commits than pool connections all finish (no hang) and a normal request still answers', async () => {
+      const pool = smallPool(3);
+      const small = appOn(pool);
+      try {
+        const t = tag();
+        const owner = ownerIn(`branch-race-${t}`);
+        const files = Array.from({ length: 8 }, (_, i) => `name,contact,type\nRace ${t} ${i},,CASH\n`);
+        const checksums: string[] = [];
+        for (const csv of files) {
+          const preview = await previewAs(owner, 'suppliers', csv);
+          expect(preview.statusCode, preview.body).toBe(200);
+          checksums.push(preview.json().checksum);
+        }
+        current = owner;
+        const commits = files.map((csv, i) => commitOn(small, 'suppliers', csv, checksums[i]!));
+        const list = small.inject({ method: 'GET', url: '/api/inventory/uoms' });
+        const answers = await answerWithin(15_000, Promise.all(commits));
+        expect((await answerWithin(10_000, list)).statusCode).toBe(200);
+
+        const outcomes = answers.map(answer => answer.statusCode === 201 ? 'CREATED' : `${answer.statusCode} ${answer.json().error}`);
+        for (const outcome of outcomes) expect(['CREATED', '409 IMPORT_BUSY', '409 IMPORT_PREVIEW_STALE']).toContain(outcome);
+        const created = outcomes.filter(outcome => outcome === 'CREATED').length;
+        expect(created).toBeGreaterThanOrEqual(1);
+        // Exactly the committed files' suppliers exist; nothing was half-imported.
+        expect(await count('supplier_master', 'name LIKE $1', [`Race ${t} %`])).toBe(created);
+        expect(await count('import_batch', 'branch_id = $1', [owner.branchId])).toBe(created);
+      } finally {
+        await small.close();
+        await pool.end();
+      }
+    }, 30_000);
+  });
 });
 
 describe('migration 202612090004_data_import_batch down', () => {
@@ -396,4 +495,20 @@ describe('ADR-0017 D-02 demo data (fresh databases)', () => {
     }
     expect(Number((await demo.query('SELECT count(*) FROM import_batch')).rows[0].count)).toBe(7);
   }, 120_000);
+
+  it('refuses a database that holds business data the demo set did not create, and changes nothing', async () => {
+    // Runs after the clean load: the database holds only demo data so far.
+    await demo.query(`INSERT INTO stock_location (id, branch_id, name, location_type) VALUES ($1, 'branch-other', 'Other Branch Store', 'STORE')`, [randomUUID()]);
+    // Another branch's location does not count: still only demo data in the Owner's branch.
+    const again = await loadDemoData({ pool: demo, ownerUsername: 'demo.owner', dataDir: resolve('demo-data') });
+    expect(again.every(result => result.new === 0)).toBe(true);
+
+    await demo.query(`INSERT INTO supplier_master (id, name, type) VALUES ($1, 'Real Traders Pvt', 'CASH')`, [randomUUID()]);
+    await demo.query(`INSERT INTO stock_location (id, branch_id, name, location_type) VALUES ($1, 'branch-main', 'Real Back Store', 'STORE')`, [randomUUID()]);
+    const before = (await demo.query(`SELECT (SELECT count(*) FROM import_batch)::int AS batches, (SELECT count(*) FROM supplier_audit)::int AS audits`)).rows[0];
+    const refused = loadDemoData({ pool: demo, ownerUsername: 'demo.owner', dataDir: resolve('demo-data') });
+    await expect(refused).rejects.toThrow(DemoLoadRefused);
+    await expect(refused).rejects.toThrow(/already holds records that are not demo data \(2: supplier "Real Traders Pvt", location "Real Back Store"\)/);
+    expect((await demo.query(`SELECT (SELECT count(*) FROM import_batch)::int AS batches, (SELECT count(*) FROM supplier_audit)::int AS audits`)).rows[0]).toEqual(before);
+  }, 60_000);
 });

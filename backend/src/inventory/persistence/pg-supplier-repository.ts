@@ -5,7 +5,7 @@ import { AppError } from '../../errors.js';
 import type { SupplierRepository } from '../application/supplier-repository.js';
 import type { Supplier, SupplierInput, SupplierPatch } from '../domain/supplier.js';
 import { appendSupplierAudit } from './supplier-audit.js';
-import { withTransaction } from './transaction.js';
+import { readerFor, withTransaction } from './transaction.js';
 
 const SUPPLIER_COLUMNS = 'id, name, contact, type, active, created_at, updated_at';
 const UNIQUE_VIOLATION = '23505';
@@ -70,12 +70,12 @@ export class PgSupplierRepository implements SupplierRepository {
   }
 
   async list(): Promise<Supplier[]> {
-    const result = await this.pool.query<SupplierRow>(`SELECT ${SUPPLIER_COLUMNS} FROM supplier_master ORDER BY name`);
+    const result = await readerFor(this.pool).query<SupplierRow>(`SELECT ${SUPPLIER_COLUMNS} FROM supplier_master ORDER BY name`);
     return result.rows.map(toSupplier);
   }
 
   async findActiveByName(name: string): Promise<Supplier | null> {
-    const result = await this.pool.query<SupplierRow>(
+    const result = await readerFor(this.pool).query<SupplierRow>(
       `SELECT ${SUPPLIER_COLUMNS} FROM supplier_master WHERE lower(btrim(name)) = lower(btrim($1)) AND active = true`,
       [name],
     );

@@ -9,7 +9,7 @@ One CSV file per kind. Each template here holds only the header row; copy it, fi
 - Column names: exactly the template names (letter case and surrounding spaces do not matter, order does not matter). An unknown or repeated column refuses the file; a required column must be present; an optional column may be left out.
 - Values: spaces around a value are ignored. A required value may not be empty. Fixed choices (`unit_type`, `type`, `location_type`, `primary_item_type`) accept any letter case (`weight` = `WEIGHT`).
 - Rows whose cells are all empty are ignored. Row numbers in the preview are spreadsheet row numbers (the header is row 1).
-- Limits: 5 MB and 20 000 rows per file. Split larger files.
+- Limits: 5 MB, 20 000 rows and 100 columns per file. Split larger files.
 - Urdu text is fine anywhere a name is expected.
 
 ## Order and references
