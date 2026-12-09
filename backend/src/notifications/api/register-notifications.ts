@@ -91,7 +91,9 @@ export function registerNotifications(
     await listener.start();
     if (options.worker !== false) runner.start();
   });
-  // Before the server waits for open connections: end every stream.
+  // Shutdown order: before the server waits for open connections, end every
+  // stream; then stop the worker (an event in flight commits or rolls back) and
+  // release the LISTEN connection, so the owner of the pool can end it.
   app.addHook('preClose', async () => { hub.closeAll(); });
   app.addHook('onClose', async () => {
     await runner.stop();

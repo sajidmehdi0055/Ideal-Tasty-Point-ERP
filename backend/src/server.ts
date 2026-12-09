@@ -65,6 +65,35 @@ const app = buildApp({
 if (!identityConfig.cookieSecure) {
   app.log.warn('AUTH_COOKIE_SECURE is false: the refresh cookie is sent without the Secure flag. Any deployment served over HTTPS must set AUTH_COOKIE_SECURE=true.');
 }
-app.addHook('onClose', async () => { await pool.end(); });
-for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { void app.close(); });
+/** Longest a shutdown may take; then the process exits non-zero instead of hanging. */
+const SHUTDOWN_TIMEOUT_MS = 10_000;
+let shuttingDown = false;
+
+/**
+ * Ordered shutdown on SIGTERM / SIGINT: app.close() stops accepting
+ * connections and (preClose) ends every open notification stream, then
+ * (onClose) stops the notification worker, letting an event in flight commit
+ * or roll back, and UNLISTENs and releases the LISTEN connection. Only then is
+ * the pool ended (it waits for every client to be released). Exit 0 when all
+ * of it finished, exit 1 if anything is still hanging after 10 s.
+ */
+async function shutdown(signal: string): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  const hard = setTimeout(() => {
+    console.error(`Shutdown after ${signal} did not finish within ${SHUTDOWN_TIMEOUT_MS / 1000} s; exiting.`);
+    process.exit(1);
+  }, SHUTDOWN_TIMEOUT_MS);
+  hard.unref();
+  try {
+    await app.close();
+    await pool.end();
+    clearTimeout(hard);
+    process.exit(0);
+  } catch {
+    console.error(`Shutdown after ${signal} failed; exiting.`);
+    process.exit(1);
+  }
+}
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { void shutdown(signal); });
 await app.listen({ host: '127.0.0.1', port: env.PORT });
