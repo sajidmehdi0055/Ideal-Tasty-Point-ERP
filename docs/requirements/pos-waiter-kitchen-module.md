@@ -88,10 +88,10 @@ Through approved contracts only (MODULE-BOUNDARIES.md enforcement; inventory-mod
 | ID | Status | Requirement | Source / decide |
 |---|---|---|---|
 | POS-06 | PROPOSED | Menu categories and menu items with English and Urdu names, photo optional, active/inactive. A menu item with any sale is never hard-deleted, only made inactive (the INV-11 principle for products with sales history, CONFIRMED there). | INV-11; PQ-01 |
-| POS-07 | CURRENT / PROPOSED | Sizes exist (pizza Medium / Large / XL, CURRENT). PROPOSED: a menu item may have variants (size), each with its own price. | INV §9; PQ-02 |
-| POS-08 | PROPOSED | Add-ons with a price (e.g. extra cheese) and free kitchen instructions (e.g. "no onion") that reach the kitchen ticket. | PQ-02 |
-| POS-09 | PROPOSED | Deals / combos: one fixed price; each component goes to its own station; choices limited to options defined in the deal. | PQ-03 |
-| POS-10 | PROPOSED | One price per item to start; separate prices per order type only if the owner wants it. Changing a price needs a permission (proposed: Owner); every change audited; a bill keeps the price at which it was made. | PQ-04 |
+| POS-07 | CONFIRMED | A menu item may have sizes (e.g. pizza Medium / Large / XL), each with its own price. | Owner, PQ-02 (2026-12-09) |
+| POS-08 | CONFIRMED | Add-ons with a price (e.g. extra cheese) and kitchen instructions (e.g. "no onion") that reach the kitchen ticket. | Owner, PQ-02 (2026-12-09) |
+| POS-09 | CONFIRMED / PROPOSED | CONFIRMED: deals / combos have one fixed price, and the customer may choose only among options defined in the deal (e.g. drink flavour). PROPOSED: each component goes to its own kitchen station (not asked yet; PQ-09). | Owner, PQ-03 (2026-12-09); PQ-09 |
+| POS-10 | CONFIRMED / PROPOSED | CONFIRMED: one price for dine-in, takeaway and delivery; Owner and Manager may change prices. PROPOSED: a permission code for price changes (default Owner + Manager), every change audited, a bill keeps the price at which it was made. | Owner, PQ-04 (2026-12-09) |
 | POS-11 | PROPOSED | Kitchen or Manager can mark an item "finished for today"; POS and Waiter app then cannot order it until it is switched back. | PQ-11 |
 
 ### 2.3 Counters, halls and tables
@@ -414,5 +414,5 @@ In: shift open with float, cash in/out with reason, blind cash count, Manager/Ow
 |---|---|---|
 | PQ-01 | The current software can export the products list. | Menu import from the export (ADR-0017 import tool pattern); which software and who exports: ask when slice 1 starts. |
 | PQ-02 | Sizes with their own prices: **yes**. Paid add-ons: **yes**. Kitchen instructions ("no onion") reach the kitchen: **yes**. | POS-07, POS-08 → CONFIRMED. |
-| PQ-03 | Deals: **fixed price + a few predefined choices** (e.g. drink flavour). | POS-09 → CONFIRMED. |
+| PQ-03 | Deals: **fixed price + a few predefined choices** (e.g. drink flavour). | POS-09 price and choices → CONFIRMED; station routing of components stays PROPOSED (PQ-09). |
 | PQ-04 | **One price** for dine-in, takeaway and delivery; **Manager may also change prices** (with the permission; every change audited; a bill keeps its price). | POS-10 → CONFIRMED with Manager allowed (permission code, default Owner + Manager). |

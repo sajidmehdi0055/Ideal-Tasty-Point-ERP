@@ -1,7 +1,7 @@
 # ADR-0020: Plan v2 — hosting with offline work, fast notifications, module order, Purchaser app
 
 Date: 2026-12-09
-Status: **APPROVED (owner decisions)**; the technical approach for offline work and notifications is the Master's proposal, recorded for the owner to confirm (see "Still open").
+Status: **APPROVED (owner decisions)**. The local server + hosted design (D-02) was confirmed by the owner (Q-040, update below). In D-03, live and push notifications with approval buttons follow the owner's words; escalation, the WhatsApp / SMS fallback and the first-event list are the Master's **proposals**, to be confirmed with the notifications design (Phase P1).
 Source: owner messages in the Claude chat, 2026-12-09, Asia/Karachi 15:04–15:25:
 - "hamne isko hosting leke us par rakhna hai, to ye offline bhi chalega, online bhi chalega" and fast notifications: "kisi cheez ki approval leni hai to fauran wo authorize person ke paas uska notification jayega … fastest tareeqe se".
 - Restaurant flow overview: "ye theek ho gaya" (the end-to-end flow — store → Upper Kitchen preparation → Lower Kitchen live cooking → orders by waiter / counter / online → rider → closing — matches the restaurant).
@@ -21,10 +21,10 @@ All apps (ERP web, Waiter, Kitchen screen, POS counter, Purchaser, Rider, Custom
 
 - In-app live notifications (under a second) while an app is open, with action buttons (Approve / Reject) for approvals.
 - Phone push notifications when the app is closed.
-- Optional WhatsApp / SMS fallback for critical events (cost).
-- Escalation: if the authorised person does not act within a set time, the next authorised person is notified.
+- PROPOSED: optional WhatsApp / SMS fallback for critical events (cost).
+- PROPOSED: escalation — if the authorised person does not act within a set time, the next authorised person is notified.
 - Inside the restaurant, notifications keep working over WiFi through the local server when the internet is down.
-- First events: demand approval, minus stock, excess receipt, new order, order ready, rider assigned.
+- PROPOSED first events: demand approval, minus stock, excess receipt, new order, order ready, rider assigned.
 
 ## D-04 Module order
 
