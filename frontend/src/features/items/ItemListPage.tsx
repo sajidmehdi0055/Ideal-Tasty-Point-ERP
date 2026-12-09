@@ -25,6 +25,7 @@ import { useCan } from '../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
 import { ApiError } from '../../lib/api-client';
 import { listItems } from './api';
+import { heldItemList, holdItemList } from './list-store';
 import { ITEM_COLUMNS, ItemTable } from './components/ItemTable';
 import type { Item, PrimaryItemType } from './types';
 
@@ -84,8 +85,10 @@ export function ItemListPage() {
 }
 
 function ItemListContent({ canCreate, canEdit }: { canCreate: boolean; canEdit: boolean }) {
-  const [items, setItems] = useState<Item[]>([]);
-  const [status, setStatus] = useState<Status>('loading');
+  // ADR-0021 (E): the session's last list (with a save patched in) is shown at once and read again behind it.
+  const [held] = useState(() => heldItemList());
+  const [items, setItems] = useState<Item[]>(held?.items ?? []);
+  const [status, setStatus] = useState<Status>(held ? 'live' : 'loading');
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   // Figma 132:13622: "Show inactive" starts unticked. Applied in the browser to
@@ -94,10 +97,11 @@ function ItemListContent({ canCreate, canEdit }: { canCreate: boolean; canEdit: 
   // The search runs on the backend (name or code, branch-scoped), so items
   // beyond the list cap are still findable; this is the debounced term sent.
   const [appliedSearch, setAppliedSearch] = useState('');
-  const [truncated, setTruncated] = useState(false);
+  const [truncated, setTruncated] = useState(held?.truncated ?? false);
   const [reloadToken, setReloadToken] = useState(0);
   // Last complete, unsearched list — the only source the summary tiles use.
-  const [branchItems, setBranchItems] = useState<Item[] | null>(null);
+  const [branchItems, setBranchItems] = useState<Item[] | null>(held && !held.truncated ? held.items : null);
+  const shownHeld = useRef(held !== null);
 
   const settings = useTableSettings('items', ITEM_COLUMNS);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -114,14 +118,20 @@ function ItemListContent({ canCreate, canEdit }: { canCreate: boolean; canEdit: 
     let ignore = false;
 
     async function load() {
-      setStatus('loading');
+      // The held list stays on screen while the first read runs behind it.
+      const behindHeld = shownHeld.current && !appliedSearch;
+      shownHeld.current = false;
+      if (!behindHeld) setStatus('loading');
       setError('');
       try {
         const result = await listItems(appliedSearch ? { search: appliedSearch } : {});
         if (ignore) return;
         setItems(result.items);
         setTruncated(result.truncated);
-        if (!appliedSearch) setBranchItems(result.truncated ? null : result.items);
+        if (!appliedSearch) {
+          setBranchItems(result.truncated ? null : result.items);
+          holdItemList(result.items, result.truncated);
+        }
         setStatus('live');
       } catch (err) {
         if (ignore) return;

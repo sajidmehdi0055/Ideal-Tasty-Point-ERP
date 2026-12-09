@@ -5,6 +5,7 @@ import { useCan } from '../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
 import { ApiError } from '../../lib/api-client';
 import { createItem, getItem, updateItem } from './api';
+import { patchItemList } from './list-store';
 import { ItemForm } from './components/ItemForm';
 import type { Item, ItemInput } from './types';
 import type { ItemFieldErrors } from './validation';
@@ -124,6 +125,8 @@ export function ItemFormPage() {
     setFieldErrors(undefined);
     try {
       const saved = mode === 'create' ? await createItem(values) : await updateItem(item!.id, values);
+      // ADR-0021 (E): All items shows the saved row at once (and reads the list again behind it).
+      patchItemList(saved);
       // The route may have changed (or the page unmounted) while this request
       // was in flight. A late success must never redirect whatever the user
       // is now looking at.
