@@ -190,3 +190,127 @@ Each actionable event type has a matching **resolve** event, written by the prod
 ### 2.7 Retention
 
 Nothing is deleted in P1. Notifications are not stock or accounting history, but `notification_action` is an audit table and references them, and the volume is small (estimate: a few hundred notifications a day for one restaurant, about 100 000 rows a year, a few tens of MB). Lists read only recent rows through `notification_inbox_idx` (the centre shows 30 days by default and pages further back on request). Processed outbox rows are kept for the same reason. If archiving is ever needed, it is a separate change with the owner's approval (AGENTS.md guardrail 7). Push subscriptions are disabled, never deleted (3.2).
+
+---
+
+## 3. Delivery
+
+### 3.1 Live channel to open apps: Server-Sent Events (SSE)
+
+**Choice: SSE over a `fetch()` stream, not WebSocket.**
+
+| Point | SSE | WebSocket |
+|---|---|---|
+| Direction needed | Server → app only. Actions (Approve / Reject, mark read) go through the normal REST API with its permission checks, which section 4 requires anyway. | Two-way, which we do not need, and a second way to send commands would need its own permission layer. |
+| Dependency | None. Fastify 5 can stream a response (`reply.hijack()` and write to `reply.raw`); the browser reads it with `fetch()` and `ReadableStream`. | Fastify has no built-in WebSocket server; it needs `@fastify/websocket` / `ws`, a **new dependency** (owner approval, guardrail 6). |
+| Auth with the existing token | `fetch()` sends `Authorization: Bearer <access token>` exactly like every other call (frontend `api-client.ts` keeps the token in memory). No token in the URL, so none in logs. | The browser WebSocket API cannot set headers; the token would go in the URL or a first message. |
+| Proxies, local server, hosting | Plain HTTP response; works through nginx / Caddy / a cloud load balancer with buffering off and a heartbeat. Same code on the local server (P4). | Needs `Upgrade` support at every hop. |
+| Reconnect and catch-up | Built into the format: every message has an `id`; the client resends the last one (`Last-Event-ID`). | Must be built by hand. |
+| Limits | Under HTTP/1.1 a browser allows 6 connections per origin; one stream per tab is fine for staff devices. HTTP/2 at the hosting proxy (P3) removes the limit. | — |
+
+The browser `EventSource` object is **not** used, because it cannot send the `Authorization` header; the frontend reads the stream with `fetch()` (about 60 lines, no library).
+
+**Endpoint.** `GET /api/notifications/stream` (no permission code; any logged-in user, through the normal `AuthContextProvider`, so `PASSWORD_CHANGE_REQUIRED` and deactivated users are refused like everywhere else).
+
+- Response headers: `Content-Type: text/event-stream`, `Cache-Control: no-cache, no-transform`, `X-Accel-Buffering: no`, `Connection: keep-alive`.
+- Messages:
+
+  | Event | Data | When |
+  |---|---|---|
+  | `hello` | `{ node, last_seq, unread_count, action_count }` | first message of every connection |
+  | `notification` (with `id: <node>:<change_seq>`) | the `Notification` object of section 8 | a notification was created or changed (new, updated, read on another device, resolved) |
+  | `reset` | `{}` | the catch-up gap is too large (more than 200 changes) or the `Last-Event-ID` belongs to another node (P4); the client reloads the list with `GET /api/notifications` |
+  | `reauth` | `{}` | the access token used to open the stream expires; the server closes the stream after sending it |
+  | `revoked` | `{}` | the session or user is no longer active; the client goes to the login screen |
+  | comment `: ping` | — | every 25 seconds, so proxies and phones keep the connection open |
+
+- **Catch-up:** the client sends `Last-Event-ID: <node>:<seq>` (header) when it reconnects. The server sends, in order, every notification of this user with `change_seq > seq` (latest state of each row), then switches to live. Because a user's `change_seq` is drawn from `notification_user_cursor` under a row lock held until commit, numbers commit in order and a reconnect can never skip a change (the same reasoning as the ledger sequence in the count design 1.5).
+- **Fan-out across API processes:** each API process keeps **one** dedicated PostgreSQL connection with `LISTEN notification_user`. The worker calls `pg_notify('notification_user', <user_id>)` in the transaction that changes a notification, so the message arrives only after commit, on every process. A process that holds streams of that user reads the rows with `change_seq` above what each stream has sent and writes them. The `NOTIFY` payload is the user id only, never content. If the LISTEN connection drops, the process reconnects and every stream does a catch-up query; as a safety net each stream also polls every 30 seconds.
+- **Security while open:** the stream is authorised when it opens, then:
+  - it is closed with `reauth` when the access token's `exp` passes (at most 15 minutes, ADR-0014);
+  - every 60 seconds the process re-reads the session and the user (a read that does **not** touch `last_used_at`) and the effective permissions; revoked, expired or deactivated → `revoked` and close; changed permissions are used for the next deliveries (2.4);
+  - at most 5 open streams per user per process (the oldest is closed), against runaway tabs.
+- **Idle logout is kept (ADR-0014, Q-013).** An open stream is not "activity": the stream never extends the session. On `reauth` the client calls the normal refresh only if the person used the page (key, click, touch) since the last refresh; otherwise it stops and shows "Live alerts paused, tap to continue". Phone push (3.2) does not depend on the session and keeps working. Kitchen and store tablets that must stay live with nobody touching them are an owner choice tied to Q-013 (question NQ-7).
+- **Client behaviour:** reconnect with back-off (1, 2, 5, 10, 30 seconds), and at once when the page becomes visible or the network comes back. One stream per tab. New ACTION notifications show a toast with the buttons and an optional sound (a per-device setting in the browser, off by default).
+- **Latency budget:** business commit → `NOTIFY outbox` → worker claims and writes notifications (one short transaction) → `NOTIFY notification_user` → stream write. Each step is milliseconds on one database; the target "under a second" (D-03) is met with room. The worker's 5-second poll only matters if a `NOTIFY` is lost.
+
+### 3.2 Phone push for closed apps: Web Push with VAPID (slice P1b)
+
+Installable web apps (Q-041) receive push through the browser's push service (Google FCM for Chrome / Android, Mozilla for Firefox, Apple for Safari / iOS). The standard is Web Push: RFC 8030 (protocol), RFC 8291 (payload encryption, `aes128gcm`), RFC 8292 (VAPID server identification).
+
+**No new npm dependency: it can be done with `node:crypto` and the built-in `fetch`.** Every primitive is in Node 24:
+
+| Step | `node:crypto` / Node built-in |
+|---|---|
+| VAPID key pair (P-256) | `generateKeyPairSync('ec', { namedCurve: 'prime256v1' })`; the public key is exported as the 65-byte uncompressed point (from the JWK `x`, `y`) for the browser's `applicationServerKey` |
+| VAPID token (ES256 JWT, `aud` = push service origin, `exp` ≤ 12 h, `sub` = `VAPID_SUBJECT`) | `sign('sha256', data, { key, dsaEncoding: 'ieee-p1363' })` — the JWT layout is the same small code as `identity/crypto/jwt.ts` |
+| Encryption (RFC 8291): ephemeral ECDH, two HKDF steps, AES-128-GCM, the 86-byte header | `createECDH('prime256v1')`, `hkdfSync('sha256', …)`, `createCipheriv('aes-128-gcm', …)`, `randomBytes(16)` |
+| Sending | global `fetch(endpoint, { method: 'POST', headers: { TTL, Urgency, Topic, 'Content-Encoding': 'aes128gcm', Authorization: 'vapid t=…, k=…' }, body })` |
+
+About 200 lines in `backend/src/notifications/push/` (`vapid.ts`, `encrypt.ts`, `send.ts`). The alternative, the `web-push` npm package, brings its own dependencies (`http_ece`, `asn1.js`, `jws`, an HTTPS proxy agent) for code this small, and would need owner approval. **Recommendation: `node:crypto`**, made safe by tests: the RFC 8291 Appendix A example must be reproduced byte for byte (fixed keys and salt), a decrypt round trip, and a VAPID token verified with the public key. If the review finds the crypto risky, the fallback is to ask the owner for `web-push`.
+
+**Keys and settings** (`backend/.env`, never committed): `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (a `mailto:` or `https:` contact of the restaurant), `PUSH_ENDPOINT_HOSTS` (allow-list, below). A script `npm run push:keys` prints a new pair. Without the keys, push is off (`GET /api/notifications/push/config` answers `enabled: false`) and everything else works. Changing the key pair invalidates every subscription (devices must opt in again), so the pair is generated once per installation (P3) and backed up with the other secrets.
+
+**Subscriptions** (migration P1b):
+
+```sql
+CREATE TABLE push_subscription (
+  id uuid PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES app_user(id) ON DELETE RESTRICT,
+  endpoint text NOT NULL CHECK (endpoint ~ '^https://' AND length(endpoint) <= 1024),
+  p256dh text NOT NULL CHECK (p256dh ~ '^[A-Za-z0-9_-]{87}$'),        -- browser public key (65 bytes)
+  auth_secret text NOT NULL CHECK (auth_secret ~ '^[A-Za-z0-9_-]{22}$'),  -- 16 bytes; never returned by any API
+  device_label text CHECK (device_label IS NULL OR length(device_label) <= 80),
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  last_success_at timestamptz,
+  failure_count integer NOT NULL DEFAULT 0 CHECK (failure_count >= 0),
+  disabled_at timestamptz,
+  disabled_reason text CHECK (disabled_reason IN
+    ('USER_TURNED_OFF','LOGGED_OUT','REPLACED','GONE','USER_DEACTIVATED','SESSIONS_REVOKED','PASSWORD_RESET','TOO_MANY_FAILURES')),
+  CHECK ((disabled_at IS NULL) = (disabled_reason IS NULL))
+);
+CREATE UNIQUE INDEX push_subscription_active_endpoint ON push_subscription (endpoint) WHERE disabled_at IS NULL;
+CREATE INDEX push_subscription_user_idx ON push_subscription (user_id) WHERE disabled_at IS NULL;
+
+CREATE TABLE push_delivery (
+  id uuid PRIMARY KEY,
+  notification_id uuid NOT NULL REFERENCES notification(id) ON DELETE RESTRICT,
+  subscription_id uuid NOT NULL REFERENCES push_subscription(id) ON DELETE RESTRICT,
+  change_seq bigint NOT NULL,                       -- the notification version being pushed
+  status text NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','SENT','SKIPPED','FAILED','GONE')),
+  attempts integer NOT NULL DEFAULT 0,
+  not_before timestamptz NOT NULL,                  -- created_at + PUSH_DELAY_SECONDS
+  next_attempt_at timestamptz NOT NULL,
+  lease_until timestamptz,
+  http_status integer,
+  sent_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  UNIQUE (notification_id, subscription_id, change_seq)
+);
+CREATE INDEX push_delivery_due_idx ON push_delivery (next_attempt_at) WHERE status = 'PENDING';
+```
+
+Rules:
+- **Endpoint allow-list (SSRF guard).** The server POSTs to a URL the browser gave it, so the endpoint host must match `PUSH_ENDPOINT_HOSTS` (default: `fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.notify.windows.com`, `web.push.apple.com`); otherwise `400 PUSH_ENDPOINT_NOT_ALLOWED`. Redirects are not followed.
+- **One active owner per device.** Subscribing an endpoint that is active for another user disables the old row (`REPLACED`): on a shared tablet only the person logged in last gets pushes. Logging out disables the device's subscription (`LOGGED_OUT`), so a shared device stops receiving the previous user's notifications.
+- **Security events disable subscriptions:** user deactivated, Owner "revoke all sessions", password reset → all that user's subscriptions are disabled in the same transaction (identity service calls the Notifications port). The person opts in again after logging in.
+- **Not tied to the session:** an active subscription keeps receiving after the 12-hour session ends, so an Owner's phone gets approvals even when the app was not opened today. Tapping it opens the app, which asks for login if needed; no action is ever taken without a valid session (section 4).
+- **Push service answers:** 201 → `SENT`, `last_success_at`; 404 / 410 → `GONE`, subscription disabled; 413 → payload too large, logged as a bug; 429 / 5xx / network → retry with back-off (honouring `Retry-After`) up to 5 attempts within the TTL, then `FAILED`; 10 failures in a row disable the subscription (`TOO_MANY_FAILURES`).
+- **Headers:** `TTL` 4 hours for ACTION and 1 hour for INFO (an approval that arrives a day late is noise; it stays in the centre); `Urgency: high` for ACTION, `normal` for INFO; `Topic` = the notification id compressed to 22 base64url characters, so the push service replaces an undelivered older version.
+- **Payload** (encrypted, ≤ 2 KB): `{ id, seq, kind, title, body, link, actions }`, the same fields as the in-app notification under the 2.3 rule. The lock-screen detail level is an owner choice (NQ-4); until answered the body has the document number, kitchen and number of items, without item names or quantities.
+- **No double alert on a phone that has the app open.** A push is queued with `not_before = now + PUSH_DELAY_SECONDS` (technical setting, default 3). A visible app that receives a notification live confirms it (`POST /api/notifications/delivered`), which sets `live_delivered_at`; deliveries still PENDING for that version are then marked `SKIPPED`. The service worker also uses `tag = notification id`, so a duplicate replaces rather than adds.
+- **Resolved before sent:** a delivery whose notification is resolved (or no longer permitted, 2.4) by `not_before` is `SKIPPED`.
+
+**Browser side.** A small hand-written service worker `frontend/public/sw.js` and a web app manifest (no build plugin, no dependency): on `push` it shows the notification (`requireInteraction` for ACTION; Android Chrome shows up to two action buttons "Approve" / "Reject"); on `notificationclick` it focuses or opens the app at `link` with `?via=push&do=approve|reject`. P2 moves these files into the apps structure.
+
+**Platform limits (for the owner and P3):**
+- Push needs an **HTTPS** origin (localhost is the only exception), so on real phones it works once P3 hosting is up; P1b is built and tested on localhost.
+- **iPhone / iPad:** web push works only after the app is added to the Home Screen (iOS 16.4 or later); the opt-in must come from a tap. Action buttons are not shown on iOS; a tap opens the app.
+- Android: works in Chrome, installed or not; installed is recommended.
+
+### 3.3 WhatsApp / SMS (PROPOSED, later adapter only)
+
+Not built in P1; no provider is chosen (cost and provider are the owner's choice, NQ-6). The seam is ready:
+- a `DeliveryChannel` interface in `notifications/application/channels.ts` with the push sender as its first implementation: `deliver(notification, recipient) → SENT | SKIPPED | RETRY | GONE`;
+- a later adapter adds a `channel_delivery` table shaped like `push_delivery` (per notification, per channel, unique per version), a per-event-type switch ("critical only") in the settings of section 5, and the recipient's phone number (not stored today);
+- the same 2.3 privacy rule applies, and more strictly: a WhatsApp / SMS text is stored by a third party in clear, so it carries the document number and a link, never quantities.
