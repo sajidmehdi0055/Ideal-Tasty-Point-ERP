@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useState, type KeyboardEvent } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Button,
   ErrorState,
@@ -130,7 +131,19 @@ function buildTiles(balances: BalancesState, locations: StockLocation[], hideZer
     {
       id: 'transit',
       label: 'Transfers in transit',
-      value: transfers.status === 'live' ? transfers.count : '—',
+      // Phase 2F: the count opens the Stock Transfers screen (only shown with transfer.view).
+      value:
+        transfers.status === 'live' ? (
+          <Link
+            to="/transfers"
+            title="Open Stock Transfers"
+            className="rounded-control hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+          >
+            {transfers.count}
+          </Link>
+        ) : (
+          '—'
+        ),
       tone: transfers.status === 'live' ? 'info' : 'neutral',
       note: transfers.status === 'error' ? 'Could not load transfers' : 'not counted until received',
     },

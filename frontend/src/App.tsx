@@ -9,6 +9,8 @@ import { ItemListPage } from './features/items/ItemListPage';
 import { ItemFormPage } from './features/items/ItemFormPage';
 import { CatalogSettingsPage } from './features/catalog-settings/CatalogSettingsPage';
 import { StockLedgerPage, StockLocationsPage } from './features/stock';
+import { GoodsReceivingPage } from './features/stock/receiving/GoodsReceivingPage';
+import { StockTransfersPage } from './features/stock/transfers/StockTransfersPage';
 import { FullPageLoading } from './features/auth/AuthLayout';
 import { LoginPage } from './features/auth/LoginPage';
 import { ChangePasswordPage } from './features/auth/ChangePassword';
@@ -71,6 +73,8 @@ function SignedInApp() {
         <Route path="/purchase-orders/:id" element={<PurchaseOrderDetailPage />} />
         <Route path="/stock/locations" element={<StockLocationsPage />} />
         <Route path="/stock/ledger" element={<StockLedgerPage />} />
+        <Route path="/receiving" element={<GoodsReceivingPage />} />
+        <Route path="/transfers" element={<StockTransfersPage />} />
         <Route path="/admin/users" element={<UsersPage />} />
         <Route path="/admin/permissions" element={<RolesPermissionsPage />} />
 

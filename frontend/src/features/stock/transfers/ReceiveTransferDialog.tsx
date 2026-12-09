@@ -1,0 +1,269 @@
+import { useState, type FormEvent } from 'react';
+import { Badge, Button, Input, Modal } from '../../../design-system/components';
+import { CircleAlertIcon, InfoIcon } from '../../../design-system/icons';
+import { ApiError } from '../../../lib/api-client';
+import { formatQuantity } from '../../../lib/format';
+import type { ItemLookup } from '../item-lookup';
+import { codeSuffix, describeStockError } from '../format';
+import { formatQuantityValue, parseQuantity, QUANTITY_INPUT_PATTERN } from '../quantity';
+import { receiveTransfer } from './api';
+import { MAX_TRANSFER_REASON_CHARS, type StockTransfer, type StockTransferReceiveInput } from './types';
+
+interface LineInput {
+  received: string;
+  reason: string;
+}
+
+interface LineErrors {
+  received?: string;
+  reason?: string;
+}
+
+interface ReceiveTransferDialogProps {
+  transfer: StockTransfer;
+  fromLabel: string;
+  toLabel: string;
+  items: ItemLookup;
+  onReceived: (transfer: StockTransfer) => void;
+  /** 409 TRANSFER_STATUS_CONFLICT: someone else received or cancelled it; the list should reload. */
+  onStale: () => void;
+  onClose: () => void;
+}
+
+const FORM_ID = 'receive-transfer-form';
+
+/** Shortage in millionths when `received` is a valid quantity below `sent`; 0n when equal; null when not computable. */
+function shortageOf(sent: string, received: string): bigint | null {
+  const trimmed = received.trim();
+  if (!QUANTITY_INPUT_PATTERN.test(trimmed)) return null;
+  const sentValue = parseQuantity(sent);
+  const receivedValue = parseQuantity(trimmed);
+  if (sentValue === null || receivedValue === null || receivedValue > sentValue) return null;
+  return sentValue - receivedValue;
+}
+
+/**
+ * Receive a transfer (ADR-0011 O-03, A-03, A-04): one action for every line.
+ * The receiver enters what actually arrived (0 ≤ received ≤ sent); a shortage
+ * is recorded as variance with a mandatory reason and does not return to any
+ * location. Excess on arrival is a separate adjustment at the destination.
+ */
+export function ReceiveTransferDialog({ transfer, fromLabel, toLabel, items, onReceived, onStale, onClose }: ReceiveTransferDialogProps) {
+  // Starts at the sent quantity; the receiver changes the lines where less arrived.
+  const [inputs, setInputs] = useState<Record<string, LineInput>>(() =>
+    Object.fromEntries(transfer.lines.map(line => [line.id, { received: formatQuantity(line.sent_quantity).full.replace(/,/g, ''), reason: '' }])),
+  );
+  const [errors, setErrors] = useState<Record<string, LineErrors>>({});
+  const [formError, setFormError] = useState<string>();
+  const [submitting, setSubmitting] = useState(false);
+
+  const dirty = transfer.lines.some(line => {
+    const input = inputs[line.id];
+    return input !== undefined && (parseQuantity(input.received.trim()) !== parseQuantity(line.sent_quantity) || input.reason.trim() !== '');
+  });
+
+  function setInput(lineId: string, patch: Partial<LineInput>) {
+    setInputs(current => ({ ...current, [lineId]: { received: '', reason: '', ...current[lineId], ...patch } }));
+    setErrors(current => {
+      if (!current[lineId]) return current;
+      const next = { ...current };
+      delete next[lineId];
+      return next;
+    });
+  }
+
+  function validate(): Record<string, LineErrors> {
+    const next: Record<string, LineErrors> = {};
+    for (const line of transfer.lines) {
+      const input = inputs[line.id] ?? { received: '', reason: '' };
+      const errs: LineErrors = {};
+      const trimmed = input.received.trim();
+      const value = QUANTITY_INPUT_PATTERN.test(trimmed) ? parseQuantity(trimmed) : null;
+      const sent = parseQuantity(line.sent_quantity);
+      if (!trimmed) errs.received = 'Enter the quantity that arrived (0 if nothing arrived).';
+      else if (value === null) errs.received = 'Use a plain number with up to 12 digits and up to 6 decimals, e.g. 9.5.';
+      else if (sent !== null && value > sent) {
+        errs.received = `Cannot be more than the ${formatQuantity(line.sent_quantity).text} sent. Extra stock on arrival is a separate adjustment at ${toLabel}.`;
+      } else if (sent !== null && value < sent) {
+        if (!input.reason.trim()) errs.reason = 'A reason is required when less arrived than was sent.';
+        else if (input.reason.trim().length > MAX_TRANSFER_REASON_CHARS) errs.reason = `Use at most ${MAX_TRANSFER_REASON_CHARS} characters.`;
+      }
+      if (Object.keys(errs).length > 0) next[line.id] = errs;
+    }
+    return next;
+  }
+
+  function handleServerError(error: unknown) {
+    if (!(error instanceof ApiError)) {
+      setFormError(describeStockError(error));
+      return;
+    }
+    const suffix = codeSuffix(error);
+    const lineNo = /^line (\d+):/.exec(error.message)?.[1];
+    const line = lineNo ? transfer.lines.find(entry => entry.line_no === Number(lineNo)) : undefined;
+    switch (error.code) {
+      case 'TRANSFER_STATUS_CONFLICT':
+        setFormError(`${error.message}. Someone else has already received or cancelled it — close this dialog to see the latest. ${suffix}`);
+        onStale();
+        return;
+      case 'RECEIVE_LINES_MISMATCH':
+        setFormError(`The transfer's lines have changed since this dialog opened. Close it and open the transfer again. ${suffix}`);
+        return;
+      case 'RECEIVED_EXCEEDS_SENT':
+        if (line) setErrors({ [line.id]: { received: `Cannot be more than the ${formatQuantity(line.sent_quantity).text} sent. ${suffix}` } });
+        else setFormError(`${error.message} ${suffix}`);
+        return;
+      case 'VARIANCE_REASON_REQUIRED':
+        if (line) setErrors({ [line.id]: { reason: `A reason is required when less arrived than was sent. ${suffix}` } });
+        else setFormError(`${error.message} ${suffix}`);
+        return;
+      case 'VARIANCE_REASON_NOT_ALLOWED':
+        if (line) setErrors({ [line.id]: { reason: `A reason is only kept when less arrived than was sent. ${suffix}` } });
+        else setFormError(`${error.message} ${suffix}`);
+        return;
+    }
+    if (error.code === 'VALIDATION_ERROR' && error.issues?.length) {
+      const mapped: Record<string, LineErrors> = {};
+      for (const issue of error.issues) {
+        const [field, position, lineField] = issue.path;
+        const target = field === 'lines' && typeof position === 'number' ? transfer.lines[position] : undefined;
+        if (target) mapped[target.id] = { ...mapped[target.id], [lineField === 'variance_reason' ? 'reason' : 'received']: issue.message };
+      }
+      if (Object.keys(mapped).length > 0) {
+        setErrors(mapped);
+        return;
+      }
+    }
+    if (error.status === 404) {
+      setFormError(`This transfer no longer exists in your branch. ${suffix}`);
+      return;
+    }
+    setFormError(describeStockError(error));
+  }
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    const clientErrors = validate();
+    setErrors(clientErrors);
+    setFormError(undefined);
+    if (Object.keys(clientErrors).length > 0) return;
+    const body: StockTransferReceiveInput = {
+      lines: transfer.lines.map(line => {
+        const input = inputs[line.id] ?? { received: '', reason: '' };
+        const shortage = shortageOf(line.sent_quantity, input.received);
+        return {
+          line_id: line.id,
+          received_quantity: input.received.trim(),
+          // Only with a shortage: otherwise the server refuses it (400 VARIANCE_REASON_NOT_ALLOWED).
+          ...(shortage !== null && shortage > 0n ? { variance_reason: input.reason.trim() } : {}),
+        };
+      }),
+    };
+    setSubmitting(true);
+    try {
+      onReceived(await receiveTransfer(transfer.id, body));
+    } catch (error) {
+      setSubmitting(false);
+      handleServerError(error);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      size="medium"
+      title={`Receive ${transfer.transfer_number}`}
+      onClose={onClose}
+      dismissible={!submitting}
+      dirty={dirty}
+      footer={({ requestClose }) => (
+        <>
+          <Button variant="secondary" onClick={requestClose} disabled={submitting}>
+            Cancel
+          </Button>
+          <Button type="submit" form={FORM_ID} loading={submitting} className="font-semibold">
+            Receive transfer
+          </Button>
+        </>
+      )}
+    >
+      <form id={FORM_ID} noValidate onSubmit={event => void handleSubmit(event)} className="flex flex-col gap-4">
+        <dl className="grid grid-cols-[110px_1fr] gap-x-2 gap-y-2 rounded-control bg-canvas-sunken px-3.5 py-3 text-xs leading-[normal]">
+          <dt className="text-ink-muted">From</dt>
+          <dd className="text-[13px] font-medium text-ink">{fromLabel}</dd>
+          <dt className="text-ink-muted">To</dt>
+          <dd className="text-[13px] font-semibold text-ink">{toLabel}</dd>
+        </dl>
+
+        {formError ? (
+          <p
+            role="alert"
+            className="flex items-start gap-2 rounded-control border border-danger-50 bg-danger-50 px-3 py-2 text-sm font-medium text-danger-700"
+          >
+            <CircleAlertIcon className="mt-0.5 h-4 w-4 shrink-0" />
+            {formError}
+          </p>
+        ) : null}
+
+        <ul className="flex flex-col gap-2.5" aria-label="Transfer lines">
+          {transfer.lines.map(line => {
+            const input = inputs[line.id] ?? { received: '', reason: '' };
+            const unit = items.unitOf(line.item_id);
+            const name = items.nameOf(line.item_id);
+            const shortage = shortageOf(line.sent_quantity, input.received);
+            const lineErrors = errors[line.id];
+            return (
+              <li key={line.id} aria-label={`Line ${line.line_no}: ${name}`} className="flex flex-col gap-3 rounded-control border border-line px-3.5 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="truncate text-[13px] font-semibold text-ink">{name}</span>
+                  <span className="text-xs text-ink-muted tabular-nums">
+                    Sent <span className="font-semibold text-ink">{formatQuantity(line.sent_quantity).text}</span> {unit}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1.6fr]">
+                  <Input
+                    label={`Received${unit ? ` (${unit})` : ''}`}
+                    inputMode="decimal"
+                    autoComplete="off"
+                    value={input.received}
+                    onChange={event => setInput(line.id, { received: event.target.value })}
+                    hint="What actually arrived; 0 if nothing."
+                    error={lineErrors?.received}
+                    disabled={submitting}
+                  />
+                  {shortage !== null && shortage > 0n ? (
+                    <Input
+                      label="Reason for the shortage"
+                      autoComplete="off"
+                      maxLength={MAX_TRANSFER_REASON_CHARS + 50}
+                      value={input.reason}
+                      onChange={event => setInput(line.id, { reason: event.target.value })}
+                      hint="Required. e.g. Bag torn, spilled on the way."
+                      error={lineErrors?.reason}
+                      disabled={submitting}
+                    />
+                  ) : (
+                    <div className="flex items-end pb-6">
+                      {shortage === 0n ? <Badge tone="success">Full quantity</Badge> : null}
+                    </div>
+                  )}
+                </div>
+                {shortage !== null && shortage > 0n ? (
+                  <p className="text-xs text-warning-700">
+                    Shortage {formatQuantityValue(shortage)} {unit} — recorded on the transfer; it does not go back to any location.
+                  </p>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+
+        <p className="flex gap-2 text-xs leading-[17px] text-ink-muted">
+          <InfoIcon className="mt-px h-3.5 w-3.5 shrink-0" />
+          All lines are received together. After receiving, the transfer is final — a mistake is corrected with a reverse
+          transfer or a stock adjustment.
+        </p>
+      </form>
+    </Modal>
+  );
+}

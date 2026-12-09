@@ -458,3 +458,28 @@ export function TrendingDownIcon(props: IconProps) {
     </svg>
   );
 }
+
+// Phase 2E Goods Receiving — lucide icons/package-check.svg (ISC), path data copied unchanged.
+export function PackageCheckIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M12 22V12" />
+      <path d="m16 17 2 2 4-4" />
+      <path d="M21 11.127V8a2 2 0 0 0-1-1.729l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.729l7 4a2 2 0 0 0 1.32.25" />
+      <path d="M3.29 7 12 12l8.71-5" />
+      <path d="m7.5 4.27 9 5.15" />
+    </svg>
+  );
+}
+
+// Phase 2F Stock Transfers — lucide icons/arrow-left-right.svg (ISC), path data copied unchanged.
+export function ArrowLeftRightIcon(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M8 3 4 7l4 4" />
+      <path d="M4 7h16" />
+      <path d="m16 21 4-4-4-4" />
+      <path d="M20 17H4" />
+    </svg>
+  );
+}

@@ -1,7 +1,9 @@
 import type { ComponentType, SVGProps } from 'react';
 import {
+  ArrowLeftRightIcon,
   BoxesIcon,
   ClipboardListIcon,
+  PackageCheckIcon,
   PackageIcon,
   ReceiptTextIcon,
   SlidersHorizontalIcon,
@@ -75,6 +77,9 @@ export const NAV_SECTIONS: NavSection[] = [
         permissions: ['location.view'],
       },
       { to: '/stock/ledger', label: 'Stock Ledger', pending: false, icon: BoxesIcon, permissions: ['stock.view'] },
+      // Phase 2E / 2F: appended after the existing Stock entries.
+      { to: '/receiving', label: 'Goods Receiving', pending: false, icon: PackageCheckIcon, permissions: ['receipt.view'] },
+      { to: '/transfers', label: 'Stock Transfers', pending: false, icon: ArrowLeftRightIcon, permissions: ['transfer.view'] },
     ],
   },
   {
