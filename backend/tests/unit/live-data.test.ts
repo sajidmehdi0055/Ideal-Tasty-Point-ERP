@@ -141,6 +141,18 @@ describe('stream hub data delivery (design 6, 8)', () => {
     await rate.app.close();
   });
 
+  it('a data change with no live stream of the branch in this process reads nothing (design 8.4)', async () => {
+    const { source } = hubApp([t(5)]);
+    const hub = new NotificationStreamHub(repository, {
+      open: async () => ({ context: manager, sessionId: null, expiresAt: new Date(Date.now() + 40) }), recheck: async () => manager,
+    }, { node: 'main', pingMs: 60_000, pollMs: 60_000, recheckMs: 60_000 }, source);
+    hub.dataChanged('branch-main');
+    hub.dataChanged('branch-main');
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(source.changesSince).not.toHaveBeenCalled();
+    expect(source.lastSeq).not.toHaveBeenCalled();
+  });
+
   it('identity_changed re-checks only the matching streams at once', async () => {
     const recheck = vi.fn(async () => null);
     const hub = new NotificationStreamHub(repository, {
