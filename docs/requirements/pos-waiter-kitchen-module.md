@@ -407,3 +407,12 @@ In: shift open with float, cash in/out with reason, blind cash count, Manager/Ow
 - Stock deduction from sales (PQ-29 to PQ-32), starting with direct-sale items; menu recipes with the Production module.
 - Live tax integration if PQ-15 requires it (may need to come before go-live).
 - Delivery + Rider module (Q-024), Customer app and online orders (cloud home, paused offline).
+
+## Owner answers, 2026-12-09 (Asia/Karachi ~15:50, question form)
+
+| PQ | Answer | Effect |
+|---|---|---|
+| PQ-01 | The current software can export the products list. | Menu import from the export (ADR-0017 import tool pattern); which software and who exports: ask when slice 1 starts. |
+| PQ-02 | Sizes with their own prices: **yes**. Paid add-ons: **yes**. Kitchen instructions ("no onion") reach the kitchen: **yes**. | POS-07, POS-08 → CONFIRMED. |
+| PQ-03 | Deals: **fixed price + a few predefined choices** (e.g. drink flavour). | POS-09 → CONFIRMED. |
+| PQ-04 | **One price** for dine-in, takeaway and delivery; **Manager may also change prices** (with the permission; every change audited; a bill keeps its price). | POS-10 → CONFIRMED with Manager allowed (permission code, default Owner + Manager). |
