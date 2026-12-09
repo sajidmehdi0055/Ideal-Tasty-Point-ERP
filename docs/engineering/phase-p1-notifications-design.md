@@ -426,8 +426,8 @@ ADR-0020 D-03 proposed "demand approval, minus stock, excess receipt, new order,
 | `requisition.approval_needed` — demand line needs approval | ACTION, Approve / Reject | `requisition.approve`; location = the demand's kitchen (Kitchen users only if that kitchen is theirs) | requisition id and number, kitchen name, created by name, needed by, waiting lines `[{ line_id, item_code, item_name, requested_quantity, unit }]` (at most 20; more → no buttons, "Open" only), total waiting count | `/stock/demands/:id` | `requisition.approval_resolved`: no line WAITING any more (decided, closed, or demand cancelled) |
 | `requisition.ready_to_send` — demand ready to send (Store Keeper) | ACTION, no buttons ("Open" → Send from demand) | `requisition.fulfil`; location = the demand's kitchen | requisition id and number, kitchen name, number of lines that can be sent, needed by | `/stock/demands/:id` | `requisition.ready_resolved`: nothing left that can be sent (all sent, closed or cancelled) |
 | `stock.went_negative` — stock went below zero | INFO | `stock.negative.view` (requires `stock.view`); location = where it went below zero | item code and name, location name, the document that did it (`TRF-…`) — **no balance**; the Minus stock screen shows it to people allowed to see it | `/stock/negative` | — (information) |
-| `transfer.excess_received` — more received than sent | INFO | `stock.negative.view` (PROPOSED: the people who watch the minus list, ADR-0018 D-03); location = the sending location | transfer number, from / to names, received-by name, lines `[{ item_name, sent_quantity, received_quantity, unit }]` (transfer quantities, not balances) | `/stock/transfers?open=:id` | — (information) |
-| `transfer.arrived` — transfer sent to a kitchen, waiting to be received | ACTION, no buttons ("Open" → Receive) | `transfer.receive`, **and only users linked to that kitchen** (Kitchen role), location = the destination; Store Keepers and Managers are not told about every kitchen transfer (PROPOSED) | transfer number, from location name, to location name, demand number if any, number of lines | `/stock/transfers?open=:id` | `transfer.arrival_resolved`: received or cancelled |
+| `transfer.excess_received` — more received than sent | INFO | `stock.negative.view` (PROPOSED: the people who watch the minus list, ADR-0018 D-03); location = the sending location | transfer number, from / to names, received-by name, lines `[{ item_name, sent_quantity, received_quantity, unit }]` (transfer quantities, not balances) | `/transfers?open=:id` (new query parameter that opens the transfer detail) | — (information) |
+| `transfer.arrived` — transfer sent to a kitchen, waiting to be received | ACTION, no buttons ("Open" → Receive) | `transfer.receive`, **and only users linked to that kitchen** (Kitchen role), location = the destination; Store Keepers and Managers are not told about every kitchen transfer (PROPOSED) | transfer number, from location name, to location name, demand number if any, number of lines | `/transfers?open=:id` | `transfer.arrival_resolved`: received or cancelled |
 | `count.submitted` — count submitted for review | ACTION, no buttons ("Open" → Review) | `count.finalise`; location = the counted location | count number, location name, round, number of lines, submitted by name — **no counted or book quantities, no differences** (blind count 5.6) | `/stock/counts/:id` | `count.review_resolved`: finalised, sent back for recount, or cancelled |
 
 Titles (English on screen, as the rest of the ERP): "Approval needed: REQ-000042 (Upper Kitchen)", "Ready to send: REQ-000042", "Below zero: Chicken at Main Store", "More received than sent: TRF-000311", "Transfer arriving: TRF-000312 from Main Store", "Count to review: CNT-000007 (Main Store)". Texts are built in one place (`notifications/domain/templates.ts`) from the facts.
@@ -491,3 +491,96 @@ ADR-0020 D-02: a local server in the restaurant with its own database copy, the 
    - `notification_action` rows sync one way to the other node (append-only, insert-if-absent).
 7. **Actions go to the home node.** Approving a demand homed on the local server is a write on the local server. When the Owner outside approves while the restaurant is offline, the hosted server must not apply it (that would fork the record); it answers a clear error (proposed `503 HOME_NODE_UNREACHABLE`, "The restaurant server is offline; try again when it is back"). Whether such actions may be queued and applied later is a P4 decision.
 8. **Escalation timers run on the home node**, with its database clock. During an outage, steps that reach people outside the restaurant only arrive by push once the internet is back.
+
+---
+
+## 8. API contract
+
+JSON bodies; the usual error shape `{ "error": CODE, "message": "…", …details }`; `400 VALIDATION_ERROR` with `issues`. Every route uses the normal `AuthContextProvider` (401 `UNAUTHENTICATED`, 403 `PASSWORD_CHANGE_REQUIRED`). A user only ever reaches **their own** notifications and devices; anything else answers 404. Max 100 ids per request.
+
+### 8.1 Notification object
+
+```json
+{ "id": "9b2e…", "seq": 1842, "event_type": "requisition.approval_needed", "kind": "ACTION",
+  "title": "Approval needed: REQ-000042 (Upper Kitchen)", "body": "2 items waiting · by Upper Kitchen Login",
+  "link": "/stock/demands/6f1c…", "actions": ["APPROVE", "REJECT"],
+  "entity_type": "REQUISITION", "entity_id": "6f1c…",
+  "payload": { "requisition_number": "REQ-000042", "waiting_line_ids": ["l2", "l5"] },
+  "occurrences": 1, "escalation_step": 0,
+  "created_at": "2026-12-10T03:10:01.120Z", "updated_at": "2026-12-10T03:10:01.120Z",
+  "read_at": null, "acted_at": null,
+  "resolved_at": null, "resolution": null }
+```
+
+A resolved one carries `"resolution": { "outcome": "APPROVED", "by_name": "Ali", "at": "2026-12-10T03:14:40.000Z" }` and `"actions": []` in responses. Outcomes: `APPROVED`, `REJECTED`, `MIXED`, `SENT`, `CLOSED`, `CANCELLED`, `RECEIVED`, `SENT_BACK`, `FINALISED`, `SUPERSEDED`.
+
+### 8.2 Endpoints (P1a)
+
+| Method and path | Body / query | Success |
+|---|---|---|
+| `GET /api/notifications` | `?filter=all\|unread\|action` (default all; `action` = ACTION and not resolved), `?before_id=` (paging, newest first), `?limit=` (1–100, default 50), `?days=` (default 30) | 200 `{ items: Notification[], unread_count, action_count, last_seq, node }` |
+| `GET /api/notifications/:id` | — | 200 `Notification` (the push landing page uses it) |
+| `GET /api/notifications/stream` | header `Last-Event-ID: <node>:<seq>` (optional) | 200 `text/event-stream` (3.1) |
+| `POST /api/notifications/read` | `{ ids: uuid[] }` or `{ all: true }` | 200 `{ unread_count }` (sets `read_at` once; bumps `change_seq` so other devices update) |
+| `POST /api/notifications/delivered` | `{ ids: uuid[] }` — sent only by a **visible** page | 204 (sets `live_delivered_at`; pending pushes for that version are skipped, 3.2) |
+
+Changed (S2 routes, P1a):
+- `POST /api/inventory/requisitions/:id/decisions` accepts the optional headers `X-Notification-Id` and `X-Notification-Channel` (4.2). Nothing else about the route changes.
+- `409 ALREADY_DECIDED` gains `lines: [{ line_id, decision, approved_quantity, decided_by_name, decided_at }]` (4.3).
+
+### 8.3 Push (P1b)
+
+| Method and path | Body | Success |
+|---|---|---|
+| `GET /api/notifications/push/config` | — | 200 `{ enabled: boolean, public_key: string \| null }` |
+| `POST /api/notifications/push/subscriptions` | `{ endpoint, keys: { p256dh, auth }, device_label? }` (the browser's `PushSubscription.toJSON()` plus a label such as "Ali's phone") | 201 `{ id, device_label, endpoint_host, created_at }`; an endpoint already active for this user returns the same row (200) |
+| `GET /api/notifications/push/subscriptions` | — | 200 my active devices `[{ id, device_label, endpoint_host, created_at, last_success_at }]` (never the keys or the full endpoint) |
+| `POST /api/notifications/push/subscriptions/:id/disable` | — | 200 (`USER_TURNED_OFF`, or `LOGGED_OUT` when called by the logout flow with `{ reason: "LOGGED_OUT" }`) |
+| `POST /api/notifications/push/test` | — | 202; sends "Test notification" to my active devices; at most once a minute |
+
+### 8.4 Settings (P1c, `notification.settings`, Owner only)
+
+| Method and path | Body | Success |
+|---|---|---|
+| `GET /api/notifications/settings` | — | 200 `{ event_types: [{ event_type, label, kind, required_permission, rule: { first_roles, steps: [{ step_no, after_minutes, add_roles, remind_earlier }] } \| null }], health: { events_waiting_over_1_min, events_stuck, pushes_failed_24h, active_devices } }` |
+| `PUT /api/notifications/settings/:eventType` | `{ rule: null }` (escalation off) or `{ rule: { first_roles: Role[] \| null, steps: [...] } }` | 200 the event type entry; one `notification_settings_audit` row |
+
+### 8.5 Errors
+
+| Code | When |
+|---|---|
+| 404 `NOTIFICATION_NOT_FOUND` | unknown id, someone else's, or hidden because the recipient no longer holds its permission (2.4) |
+| 429 `TOO_MANY_STREAMS` | not used for the user (the oldest stream is closed instead); answered when one process holds more than `NOTIFICATION_MAX_STREAMS` (default 500) |
+| 503 `PUSH_NOT_CONFIGURED` | subscribe or test while the VAPID keys are not set |
+| 400 `PUSH_ENDPOINT_NOT_ALLOWED` | the endpoint host is not on `PUSH_ENDPOINT_HOSTS` |
+| 404 `PUSH_SUBSCRIPTION_NOT_FOUND` | unknown or someone else's device |
+| 429 `PUSH_TEST_TOO_SOON` | a second test within a minute |
+| 404 `EVENT_TYPE_UNKNOWN` / 400 `EVENT_TYPE_NOT_ACTIONABLE` | settings for an unknown or an INFO event type |
+| 400 `ESCALATION_STEPS_INVALID` | step times not strictly increasing, a step without roles, more than 3 steps |
+| 403 `FORBIDDEN` | settings without `notification.settings` |
+
+All new codes go into `docs/reference/ERROR-CODES.md` through `npm run db:reference`.
+
+---
+
+## 9. Screens
+
+All from the existing design system; English labels on screen, as the rest of the ERP.
+
+| Screen | Where | What it does |
+|---|---|---|
+| **Bell** (new, every user) | Header, next to the user menu | Badge with the unread count ("9+" above nine). Click → panel: "Needs action" first, then the latest; up to 10 rows with title, body, time ("2 min ago") and the buttons (4.2); resolved rows show the outcome chip instead ("Approved by Ali · 10:42"). Footer: "Mark all read", "See all". A small dot shows when live alerts are paused (3.1) or offline. |
+| **Toast** (new) | Bottom right on desktop, top on a phone | A new ACTION notification appears with its buttons and stays until dismissed; INFO disappears after 10 seconds. Optional sound (per device, off by default, set on the phone-notifications page). |
+| **Notification centre** (new) | `/notifications` | Tabs **Needs action** (count), **Unread**, **All**. Rows: icon by type, title, body, time, status (open / outcome). Clicking a row opens its record and marks it read. "Load older" pages back beyond 30 days. |
+| **Notification page** (new) | `/notifications/:id` | Landing page for a tapped push: the current state of the notification, the outcome if resolved, the buttons if still open (with `?do=approve` it shows the fresh waiting lines and one **Approve** button, 4.2), and "Open demand / transfer / count". |
+| **Phone notifications** (new, P1b, every user) | User menu → "Phone notifications" (`/settings/notifications`) | State of this device: On / Off / Blocked in browser settings (with how to unblock) / Not supported / "iPhone: add to Home Screen first, then open it from there". **Turn on** (the browser permission prompt appears only after this tap), **Send test**, **Turn off**. "My devices" list with Turn off for each. Sound for live alerts on this device. |
+| **Notification settings** (new, P1c, Owner) | Administration → "Notifications" (`/admin/notifications`) | One card per event type: what it is, who receives it now (required permission, roles that hold it). For actionable types, the escalation rule (PROPOSED, NQ-3): first recipients (role checkboxes, default "everyone authorised"), up to 3 steps "after [N] minutes also notify [roles]", "remind earlier recipients" switch; Save. A health panel: events waiting, stuck, failed pushes, devices with push on. |
+| **Roles & permissions** (changed) | `/admin/permissions` | Note under the matrix: "These permissions also decide who receives notifications: Approve demands → approval alerts; Send from demand → ready-to-send alerts; Minus stock → below-zero and excess alerts; Receive transfers (Kitchen) → arriving transfers; Finalise counts → counts to review." |
+
+---
+
+## 10. Permission codes
+
+- **No new code for receiving notifications.** Recipients are chosen by the codes that already allow the action (6.1: `requisition.approve`, `requisition.fulfil`, `stock.negative.view`, `transfer.receive`, `count.finalise`). An Owner who changes the matrix changes who is told, with no second list to keep in line. Everyone may read their own notifications and manage their own devices.
+- **New (P1c):** `notification.settings` — group Administration, label "Notification settings and escalation", **Owner only** (the brief: escalation is "configurable by the Owner", like `users.manage`; whether Owners want to make it grantable can be asked later, as Q-027 did). Requires nothing. Added to `PERMISSION_CATALOG` and ADR-0015's catalog in the same change; not seeded (Owners have every code).
+- Escalation never grants anything: every step is filtered by the event's own code (5.1).
