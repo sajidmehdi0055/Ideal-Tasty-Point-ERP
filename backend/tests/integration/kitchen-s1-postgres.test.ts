@@ -302,7 +302,7 @@ describe('ADR-0019 S1: Kitchen login, link and scoping (real PostgreSQL)', () =>
     const unlinked = withRoleDefaults({ userId: 'k-x', role: 'KITCHEN', branchId: BRANCH });
     expect(await transfers.list({}, unlinked)).toEqual([]);
     expect(await stock.listBalances({}, { ...unlinked, permissions: new Set(['stock.view']) })).toEqual([]);
-    expect((await transfers.list({}, owner)).length).toBeGreaterThan(0);
+    expect((await transfers.list({}, owner)).rows.length).toBeGreaterThan(0);
   });
 
   it('a kitchen with an active Kitchen user cannot be deactivated (API 409 and trigger); reactivation needs an active kitchen', async () => {

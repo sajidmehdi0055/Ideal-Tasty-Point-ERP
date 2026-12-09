@@ -2,7 +2,9 @@ import { requirePermission } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import {
   stockTransferCancelSchema, stockTransferIdSchema, stockTransferInputSchema, stockTransferListQuerySchema, stockTransferReceiveSchema,
+  type StockTransferStatusCounts, type StockTransferSummary,
 } from '../domain/stock-transfer.js';
+import { PAGE_DEFAULT_LIMIT, type Page } from '../domain/paging.js';
 import type { StockTransferRepository } from './stock-transfer-repository.js';
 
 const notFound = () => new AppError(404, 'TRANSFER_NOT_FOUND', 'Stock transfer not found');
@@ -33,9 +35,14 @@ export class StockTransferService {
     return transfer;
   }
 
-  async list(query: unknown, context: unknown) {
+  async list(query: unknown, context: unknown): Promise<{ page: Page<StockTransferSummary>; summary: StockTransferStatusCounts | null }> {
     const auth = requirePermission(context, 'transfer.view');
-    return this.repository.list(stockTransferListQuerySchema.parse(query ?? {}), auth);
+    const { summary: wantSummary, ...parsed } = stockTransferListQuerySchema.parse(query ?? {});
+    // A cursor without a limit pages with the default size.
+    const page = await this.repository.list(parsed.cursor && parsed.limit === undefined ? { ...parsed, limit: PAGE_DEFAULT_LIMIT } : parsed, auth);
+    if (!wantSummary) return { page, summary: null };
+    if (!this.repository.statusCounts) throw new Error('Transfer counts are not available in this repository');
+    return { page, summary: await this.repository.statusCounts(auth) };
   }
 
   async get(id: unknown, context: unknown) {

@@ -246,7 +246,7 @@ describe('S-06 Purchase Order (real PostgreSQL)', () => {
       const direct = (await receipts.create({ supplier_id: sup.id, location_id: loc.id, receipt_date: date, lines: [rLine(a)] }, owner))!;
       expect(direct.purchase_order_id).toBeNull();
       expect(direct.lines[0]!.purchase_order_line_id).toBeNull();
-      const list = await receipts.list(owner);
+      const list = (await receipts.list({}, owner)).rows;
       expect(list.find(r => r.id === r1.id)).toMatchObject({ purchase_order_id: po.id, po_number: po.po_number });
       expect(list.find(r => r.id === direct.id)).toMatchObject({ purchase_order_id: null, po_number: null });
       expect((await pos.get(po.id, owner))!.lines[0]!.received_quantity).toBe('11.000000');

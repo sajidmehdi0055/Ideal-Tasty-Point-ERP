@@ -1,6 +1,8 @@
 import type { AuthContext } from '../../auth/context.js';
+import type { Page } from '../domain/paging.js';
 import type {
-  StockTransfer, StockTransferInput, StockTransferListQuery, StockTransferReceiveInput, StockTransferSummary,
+  StockTransferInput, StockTransferListQuery, StockTransferReceiveInput, StockTransferStatusCounts, StockTransferSummary,
+  StockTransferView,
 } from '../domain/stock-transfer.js';
 
 export interface StockTransferRepository {
@@ -12,7 +14,7 @@ export interface StockTransferRepository {
    * source, and 409 STOCK_WILL_GO_NEGATIVE (details `lines`) when a line would
    * leave the source below zero and `confirmNegative` is not true (ADR-0018).
    */
-  send(input: StockTransferInput, auth: AuthContext): Promise<StockTransfer | null>;
+  send(input: StockTransferInput, auth: AuthContext): Promise<StockTransferView | null>;
   /**
    * SENT -> RECEIVED (O-02/O-03). Null when missing/other branch. Throws 409
    * TRANSFER_STATUS_CONFLICT, 400 RECEIVE_LINES_MISMATCH (lines must cover every
@@ -20,11 +22,13 @@ export interface StockTransferRepository {
    * More than sent is allowed (ADR-0018): the extra leaves the source as
    * TRANSFER_EXCESS_OUT; 409 STOCK_WILL_GO_NEGATIVE as for send.
    */
-  receive(id: string, input: StockTransferReceiveInput, auth: AuthContext): Promise<StockTransfer | null>;
+  receive(id: string, input: StockTransferReceiveInput, auth: AuthContext): Promise<StockTransferView | null>;
   /** SENT -> CANCELLED with reason, sent quantity back to the source (O-05). Null when missing/other branch; 409 TRANSFER_STATUS_CONFLICT otherwise. */
-  cancel(id: string, reason: string, auth: AuthContext): Promise<StockTransfer | null>;
+  cancel(id: string, reason: string, auth: AuthContext): Promise<StockTransferView | null>;
   /** Branch-scoped, newest first; optional status filter (SENT = in transit). */
-  list(query: StockTransferListQuery, auth: AuthContext): Promise<StockTransferSummary[]>;
+  list(query: Omit<StockTransferListQuery, 'summary'>, auth: AuthContext): Promise<Page<StockTransferSummary>>;
+  /** The caller's visible transfers per status (tiles, `?summary=true`). Optional so light test doubles may leave it out. */
+  statusCounts?(auth: AuthContext): Promise<StockTransferStatusCounts>;
   /** Null when missing or in another branch. */
-  get(id: string, auth: AuthContext): Promise<StockTransfer | null>;
+  get(id: string, auth: AuthContext): Promise<StockTransferView | null>;
 }

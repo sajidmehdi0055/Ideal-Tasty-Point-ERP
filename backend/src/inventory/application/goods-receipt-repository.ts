@@ -1,5 +1,6 @@
 import type { AuthContext } from '../../auth/context.js';
-import type { GoodsReceipt, GoodsReceiptInput, GoodsReceiptSummary } from '../domain/goods-receipt.js';
+import type { Page } from '../domain/paging.js';
+import type { GoodsReceiptInput, GoodsReceiptListQuery, GoodsReceiptSummary, GoodsReceiptView } from '../domain/goods-receipt.js';
 
 export interface GoodsReceiptRepository {
   /**
@@ -16,9 +17,12 @@ export interface GoodsReceiptRepository {
    * 409 PO_NOT_OPEN, 400 PO_SUPPLIER_MISMATCH, 400 PO_LINE_MISMATCH,
    * 409 RECEIPT_BEFORE_ORDER; the PO status is updated in the same transaction.
    */
-  create(input: GoodsReceiptInput, auth: AuthContext, idempotencyKey?: string): Promise<GoodsReceipt | null>;
-  /** Branch-scoped (via location), newest receipt date first. */
-  list(auth: AuthContext): Promise<GoodsReceiptSummary[]>;
+  create(input: GoodsReceiptInput, auth: AuthContext, idempotencyKey?: string): Promise<GoodsReceiptView | null>;
+  /**
+   * Branch-scoped (via location), newest receipt date first; optional filters.
+   * One page when `query.limit` or `query.cursor` is set, otherwise every match.
+   */
+  list(query: GoodsReceiptListQuery, auth: AuthContext): Promise<Page<GoodsReceiptSummary>>;
   /** Null when missing or in another branch. */
-  get(id: string, auth: AuthContext): Promise<GoodsReceipt | null>;
+  get(id: string, auth: AuthContext): Promise<GoodsReceiptView | null>;
 }

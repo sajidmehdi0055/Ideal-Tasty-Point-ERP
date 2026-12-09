@@ -710,13 +710,13 @@ describe('ADR-0019 S2: approval setting and kitchen demand (real PostgreSQL)', (
       await stock.createOpening({ item_id: onion.id, location_id: place.upper, quantity: '5' }, owner);
       const sender: AuthContext = { ...upperCook, permissions: new Set([...KITCHEN_STARTING_CODES, 'transfer.send']) };
       const out = (await transfers.send({ from_location_id: place.upper, to_location_id: place.store, lines: [{ item_id: onion.id, quantity: '1' }] }, sender))!;
-      expect((await transfers.list({}, sender)).map(t => t.id)).toContain(out.id);
+      expect((await transfers.list({}, sender)).rows.map(t => t.id)).toContain(out.id);
       expect((await transfers.get(out.id, sender))!.id).toBe(out.id);
       expect(await transfers.receive(out.id, { lines: [{ line_id: out.lines[0]!.id, received_quantity: '1' }] }, sender)).toBeNull();
       expect(await transfers.cancel(out.id, 'x', { ...sender, permissions: new Set([...sender.permissions!, 'transfer.cancel']) })).toBeNull();
       // Lower Kitchen sees none of it.
       expect(await transfers.get(out.id, lowerCook)).toBeNull();
-      expect((await transfers.list({}, lowerCook)).map(t => t.id)).not.toContain(out.id);
+      expect((await transfers.list({}, lowerCook)).rows.map(t => t.id)).not.toContain(out.id);
     });
   });
 

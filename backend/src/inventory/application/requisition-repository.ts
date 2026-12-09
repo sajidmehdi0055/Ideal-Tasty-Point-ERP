@@ -1,7 +1,8 @@
 import type { AuthContext } from '../../auth/context.js';
+import type { Page } from '../domain/paging.js';
 import type {
   Requisition, RequisitionCloseLinesInput, RequisitionCreateInput, RequisitionDecisionInput, RequisitionListQuery,
-  RequisitionSendInput, RequisitionSummary,
+  RequisitionCounts, RequisitionSendInput, RequisitionSummary,
 } from '../domain/requisition.js';
 import type { StockTransfer } from '../domain/stock-transfer.js';
 
@@ -14,7 +15,10 @@ import type { StockTransfer } from '../domain/stock-transfer.js';
 export interface RequisitionRepository {
   /** Null when the kitchen or an item is missing / in another branch. */
   create(input: RequisitionCreateInput, auth: AuthContext): Promise<Requisition | null>;
-  list(query: RequisitionListQuery, auth: AuthContext): Promise<RequisitionSummary[]>;
+  /** Newest first; one page when `limit` or `cursor` is set, otherwise every match. */
+  list(query: Omit<RequisitionListQuery, 'summary'>, auth: AuthContext): Promise<Page<RequisitionSummary>>;
+  /** Tab counts (`?summary=true`); optional so light test doubles may leave it out. */
+  counts?(auth: AuthContext): Promise<RequisitionCounts>;
   get(id: string, auth: AuthContext): Promise<Requisition | null>;
   decide(id: string, input: RequisitionDecisionInput, auth: AuthContext): Promise<Requisition | null>;
   /** Null when the demand is not found; throws 404 NOT_FOUND for a location outside the branch. */

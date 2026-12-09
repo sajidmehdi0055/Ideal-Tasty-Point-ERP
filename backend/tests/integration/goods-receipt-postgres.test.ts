@@ -183,8 +183,8 @@ describe('S-05 Goods Receiving (real PostgreSQL)', () => {
     expect(await count('goods_receipt')).toBe(before);
     const mine = await receipts.create({ supplier_id: sup.id, location_id: locA.id, receipt_date: date, lines: [lineOf(pA)] }, owner);
     await expect(receipts.get(mine!.id, managerB)).resolves.toBeNull();
-    expect((await receipts.list(managerB)).map(r => r.id)).not.toContain(mine!.id);
-    expect((await receipts.list(owner)).map(r => r.id)).toContain(mine!.id);
+    expect((await receipts.list({}, managerB)).rows.map(r => r.id)).not.toContain(mine!.id);
+    expect((await receipts.list({}, owner)).rows.map(r => r.id)).toContain(mine!.id);
   });
 
   it('stays consistent under concurrency: parallel receipts add up, opposite line order does not deadlock, opening stays first', async () => {

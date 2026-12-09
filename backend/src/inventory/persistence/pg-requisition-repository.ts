@@ -5,16 +5,17 @@ import { AppError } from '../../errors.js';
 import type { RequisitionRepository } from '../application/requisition-repository.js';
 import type {
   Requisition, RequisitionCloseLinesInput, RequisitionCreateInput, RequisitionDecisionInput, RequisitionLine, RequisitionListQuery,
-  RequisitionSendInput, RequisitionSummary,
+  RequisitionCounts, RequisitionSendInput, RequisitionSummary,
 } from '../domain/requisition.js';
 import type { StockTransfer } from '../domain/stock-transfer.js';
 import { allowedLocationIds } from './kitchen-scope.js';
 import { decisionOutcome, emitRequisitionEvents } from './outbox-events.js';
-import { sendTransfer } from './pg-stock-transfer-repository.js';
+import { sendTransfer, withTransferLabels } from './pg-stock-transfer-repository.js';
 import {
   appendRequisitionAudit, loadRequisitionLines, refreshRequisitionStatus, requisitionDetail, selectRequisitionHeader,
 } from './requisition-store.js';
 import { readerFor, withTransaction } from './transaction.js';
+import { likePattern, toPage, withoutCursorText, type Page } from '../domain/paging.js';
 
 type SummaryRow = Omit<RequisitionSummary, 'needed_by' | 'created_at' | 'updated_at'>
   & { needed_by: Date | null; created_at: Date; updated_at: Date };
@@ -128,36 +129,81 @@ export class PgRequisitionRepository implements RequisitionRepository {
     });
   }
 
-  async list(query: RequisitionListQuery, auth: AuthContext): Promise<RequisitionSummary[]> {
+  async list(query: Omit<RequisitionListQuery, 'summary'>, auth: AuthContext): Promise<Page<RequisitionSummary>> {
     const db = readerFor(this.pool);
     const scope = await allowedLocationIds(this.pool, auth);
-    const result = await db.query<SummaryRow>(
-      `SELECT r.id, r.requisition_number, r.kitchen_location_id, k.name AS kitchen_location_name, r.needed_by, r.status,
+    const limit = query.limit;
+    const cursor = query.cursor ?? null;
+    // ADR-0021 (A7): the page of demands is chosen first (index on created_at, id), then only
+    // those demands' lines are read through the progress view.
+    const result = await db.query<SummaryRow & { created_at_text: string }>(
+      `WITH page AS (
+         SELECT r.id FROM stock_requisition r JOIN stock_location k ON k.id = r.kitchen_location_id
+         WHERE k.branch_id = $1
+           AND ($2::text[] IS NULL OR r.status = ANY($2::text[]))
+           AND ($3::uuid IS NULL OR r.kitchen_location_id = $3)
+           AND ($4::uuid[] IS NULL OR r.kitchen_location_id = ANY($4::uuid[]))
+           AND ($7::text IS NULL OR r.requisition_number ILIKE $7 OR k.name ILIKE $7)
+           AND ($8::timestamptz IS NULL OR (r.created_at, r.id) < ($8::timestamptz, $9::uuid))
+           AND ($5::boolean IS NULL OR EXISTS (SELECT 1 FROM stock_requisition_line_progress p
+                 WHERE p.stock_requisition_id = r.id AND r.status IN ('OPEN', 'PARTLY_SENT') AND p.approval_state = 'WAITING' AND NOT p.closed))
+           AND ($6::boolean IS NULL OR EXISTS (SELECT 1 FROM stock_requisition_line_progress p
+                 WHERE p.stock_requisition_id = r.id AND r.status IN ('OPEN', 'PARTLY_SENT') AND p.can_send_quantity > 0))
+         ORDER BY r.created_at DESC, r.id DESC
+         LIMIT $10
+       )
+       SELECT r.id, r.requisition_number, r.kitchen_location_id, k.name AS kitchen_location_name, r.needed_by, r.status,
               count(*)::int AS line_count,
               count(*) FILTER (WHERE r.status IN ('OPEN', 'PARTLY_SENT') AND p.approval_state = 'WAITING' AND NOT p.closed)::int AS lines_waiting,
               count(*) FILTER (WHERE r.status IN ('OPEN', 'PARTLY_SENT') AND p.can_send_quantity > 0)::int AS lines_ready,
-              r.created_by, u.display_name AS created_by_name, r.created_at, r.updated_at
-       FROM stock_requisition r
+              r.created_by, u.display_name AS created_by_name, r.created_at, r.updated_at, r.created_at::text AS created_at_text
+       FROM page
+       JOIN stock_requisition r ON r.id = page.id
        JOIN stock_location k ON k.id = r.kitchen_location_id
        JOIN stock_requisition_line_progress p ON p.stock_requisition_id = r.id
        LEFT JOIN app_user u ON u.id::text = r.created_by
-       WHERE k.branch_id = $1
-         AND ($2::text[] IS NULL OR r.status = ANY($2::text[]))
-         AND ($3::uuid IS NULL OR r.kitchen_location_id = $3)
-         AND ($4::uuid[] IS NULL OR r.kitchen_location_id = ANY($4::uuid[]))
        GROUP BY r.id, k.name, u.display_name
-       HAVING ($5::boolean IS NULL OR count(*) FILTER (WHERE r.status IN ('OPEN', 'PARTLY_SENT') AND p.approval_state = 'WAITING' AND NOT p.closed) > 0)
-          AND ($6::boolean IS NULL OR count(*) FILTER (WHERE r.status IN ('OPEN', 'PARTLY_SENT') AND p.can_send_quantity > 0) > 0)
-       ORDER BY r.created_at DESC, r.id`,
+       ORDER BY r.created_at DESC, r.id DESC`,
       [auth.branchId, query.status ?? null, query.kitchen_location_id ?? null, scope,
-        query.waiting_approval ?? null, query.can_send ?? null],
+        query.waiting_approval ?? null, query.can_send ?? null, query.search ? likePattern(query.search) : null,
+        cursor?.[0] ?? null, cursor?.[1] ?? null, limit === undefined ? null : limit + 1],
     );
-    return result.rows.map(row => ({
-      ...row,
-      needed_by: row.needed_by ? row.needed_by.toISOString() : null,
-      created_at: row.created_at.toISOString(),
-      updated_at: row.updated_at.toISOString(),
-    }));
+    const map = (row: (typeof result.rows)[number]): RequisitionSummary => {
+      const plain = withoutCursorText(row);
+      return {
+        ...plain,
+        needed_by: plain.needed_by ? plain.needed_by.toISOString() : null,
+        created_at: plain.created_at.toISOString(),
+        updated_at: plain.updated_at.toISOString(),
+      };
+    };
+    if (limit === undefined) return { rows: result.rows.map(map), next_cursor: null };
+    return toPage(result.rows, limit, row => [row.created_at_text, row.id], map);
+  }
+
+  async counts(auth: AuthContext): Promise<RequisitionCounts> {
+    const db = readerFor(this.pool);
+    const scope = await allowedLocationIds(this.pool, auth);
+    // Open demands only go through the progress view (few); the total is a plain count.
+    const result = await db.query<RequisitionCounts>(
+      `WITH mine AS (
+         SELECT r.id, r.status FROM stock_requisition r JOIN stock_location k ON k.id = r.kitchen_location_id
+         WHERE k.branch_id = $1 AND ($2::uuid[] IS NULL OR r.kitchen_location_id = ANY($2::uuid[]))
+       ), open_demands AS (
+         SELECT m.id,
+                bool_or(p.approval_state = 'WAITING' AND NOT p.closed) AS waiting,
+                bool_or(p.can_send_quantity > 0) AS ready
+         FROM mine m JOIN stock_requisition_line_progress p ON p.stock_requisition_id = m.id
+         WHERE m.status IN ('OPEN', 'PARTLY_SENT')
+         GROUP BY m.id
+       )
+       SELECT (SELECT count(*) FROM open_demands)::int AS open,
+              (SELECT count(*) FROM open_demands WHERE waiting)::int AS waiting_approval,
+              (SELECT count(*) FROM open_demands WHERE ready)::int AS can_send,
+              (SELECT count(*) FROM mine)::int AS total`,
+      [auth.branchId, scope],
+    );
+    return result.rows[0]!;
   }
 
   async get(id: string, auth: AuthContext): Promise<Requisition | null> {
@@ -283,7 +329,7 @@ export class PgRequisitionRepository implements RequisitionRepository {
         { sent_transfer: { id: result.id, transfer_number: result.transfer_number } });
       await emitRequisitionEvents(client, auth, before, requisition,
         { key: `send:${result.id}`, approvalOutcome: 'CLOSED', readyOutcome: 'SENT' });
-      return { requisition, transfer: result };
+      return { requisition, transfer: await withTransferLabels(client, result) };
     });
   }
 

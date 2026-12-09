@@ -3,10 +3,13 @@ import type { Pool, PoolClient } from 'pg';
 import { hasPermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import type { StockTransferRepository } from '../application/stock-transfer-repository.js';
-import type {
-  NegativeStockLine, NegativeStockWarningLine, StockTransfer, StockTransferInput, StockTransferLine, StockTransferListQuery, StockTransferReceiveInput,
-  StockTransferSummary,
+import {
+  STOCK_TRANSFER_STATUSES,
+  type NegativeStockLine, type NegativeStockWarningLine, type StockTransfer, type StockTransferInput, type StockTransferLine,
+  type StockTransferLineView, type StockTransferListQuery, type StockTransferReceiveInput, type StockTransferStatus,
+  type StockTransferStatusCounts, type StockTransferSummary, type StockTransferView,
 } from '../domain/stock-transfer.js';
+import { likePattern, toPage, withoutCursorText, type Page } from '../domain/paging.js';
 import type { StockMovement } from '../domain/stock.js';
 import { appendStockMovementAudit } from './stock-audit.js';
 import { appendStockTransferAudit, type NegativeStockConfirmation } from './stock-transfer-audit.js';
@@ -335,6 +338,32 @@ export async function sendTransfer(
   return transfer;
 }
 
+/**
+ * ADR-0021 (A6): location and line item names for API answers (send from a
+ * demand included). Audit snapshots and outbox events keep the plain transfer.
+ */
+export async function withTransferLabels(client: Queryable, transfer: StockTransfer): Promise<StockTransferView> {
+  const names = await client.query<{ id: string; name: string }>('SELECT id, name FROM stock_location WHERE id = ANY($1::uuid[])',
+    [[transfer.from_location_id, transfer.to_location_id]]);
+  const nameOf = new Map(names.rows.map(row => [row.id, row.name]));
+  const items = await client.query<{ id: string; item_code: string; item_name: string; base_uom: string }>(
+    `SELECT im.id, im.item_code, im.item_name, um.name AS base_uom
+     FROM item_master im JOIN uom_master um ON um.id = im.base_uom_id WHERE im.id = ANY($1::uuid[])`,
+    [[...new Set(transfer.lines.map(line => line.item_id))]],
+  );
+  const itemOf = new Map(items.rows.map(({ id, ...item }) => [id, item]));
+  return {
+    ...transfer,
+    from_location_name: nameOf.get(transfer.from_location_id) ?? '',
+    to_location_name: nameOf.get(transfer.to_location_id) ?? '',
+    lines: transfer.lines.map((line): StockTransferLineView => {
+      const item = itemOf.get(line.item_id);
+      if (!item) throw new Error('Transfer line references a missing item');
+      return { ...line, ...item };
+    }),
+  };
+}
+
 /** Locks the demand row (first in the lock order) and returns its snapshot for the audit. */
 async function lockAndLoadRequisition(client: PoolClient, requisitionId: string, branchId: string) {
   await client.query('SELECT 1 FROM stock_requisition WHERE id = $1 FOR UPDATE', [requisitionId]);
@@ -346,11 +375,14 @@ async function lockAndLoadRequisition(client: PoolClient, requisitionId: string,
 export class PgStockTransferRepository implements StockTransferRepository {
   constructor(private readonly pool: Pool) {}
 
-  async send(input: StockTransferInput, auth: AuthContext): Promise<StockTransfer | null> {
-    return withTransaction(this.pool, client => sendTransfer(client, input, auth, null));
+  async send(input: StockTransferInput, auth: AuthContext): Promise<StockTransferView | null> {
+    return withTransaction(this.pool, async client => {
+      const transfer = await sendTransfer(client, input, auth, null);
+      return transfer ? withTransferLabels(client, transfer) : null;
+    });
   }
 
-  async receive(id: string, input: StockTransferReceiveInput, auth: AuthContext): Promise<StockTransfer | null> {
+  async receive(id: string, input: StockTransferReceiveInput, auth: AuthContext): Promise<StockTransferView | null> {
     return withTransaction(this.pool, async (client) => {
       // Row lock first: a concurrent receive/cancel of this transfer waits here.
       const scope = await allowedLocationIds(client, auth);
@@ -447,11 +479,11 @@ export class PgStockTransferRepository implements StockTransferRepository {
         return check ? [{ item_name: check.item_name, sent_quantity: line.sent_quantity, received_quantity: entry.received_quantity, unit: check.base_uom }] : [];
       }));
       await emitWentNegative(client, auth, excessChecks.map(c => ({ ...c, movementId: excessMovementIds.get(c.line_no)! })), after.transfer_number);
-      return after;
+      return withTransferLabels(client, after);
     });
   }
 
-  async cancel(id: string, reason: string, auth: AuthContext): Promise<StockTransfer | null> {
+  async cancel(id: string, reason: string, auth: AuthContext): Promise<StockTransferView | null> {
     return withTransaction(this.pool, async (client) => {
       const scope = await allowedLocationIds(client, auth);
       // ADR-0019 lock order (design 1.6): a transfer sent from a demand locks
@@ -487,16 +519,18 @@ export class PgStockTransferRepository implements StockTransferRepository {
         await emitRequisitionEvents(client, auth, demandBefore, demandAfter,
           { key: `transfer_cancel:${after.id}`, approvalOutcome: 'CLOSED', readyOutcome: 'CLOSED' });
       }
-      return after;
+      return withTransferLabels(client, after);
     });
   }
 
-  async list(query: StockTransferListQuery, auth: AuthContext): Promise<StockTransferSummary[]> {
-    const result = await this.pool.query<SummaryRow>(
+  async list(query: Omit<StockTransferListQuery, 'summary'>, auth: AuthContext): Promise<Page<StockTransferSummary>> {
+    const limit = query.limit;
+    const cursor = query.cursor ?? null;
+    const result = await this.pool.query<SummaryRow & { created_at_text: string }>(
       `SELECT st.id, st.transfer_number, st.from_location_id, sl.name AS from_location_name,
               st.to_location_id, tl.name AS to_location_name, st.status, rq.requisition_number,
               (SELECT count(*) FROM stock_transfer_line l WHERE l.stock_transfer_id = st.id)::int AS line_count,
-              st.created_at, st.updated_at
+              st.created_at, st.updated_at, st.created_at::text AS created_at_text
        FROM stock_transfer st
        JOIN stock_location sl ON sl.id = st.from_location_id
        JOIN stock_location tl ON tl.id = st.to_location_id
@@ -504,15 +538,41 @@ export class PgStockTransferRepository implements StockTransferRepository {
        WHERE sl.branch_id = $1 AND tl.branch_id = $1 AND ($2::text IS NULL OR st.status = $2)
          AND ($3::uuid[] IS NULL OR st.to_location_id = ANY($3::uuid[]) OR st.from_location_id = ANY($3::uuid[]))
          AND ($4::uuid IS NULL OR st.stock_requisition_id = $4)
-       ORDER BY st.created_at DESC, st.id`,
-      [auth.branchId, query.status ?? null, await allowedLocationIds(this.pool, auth), query.requisition_id ?? null],
+         AND ($5::text IS NULL OR ($5 = 'demand') = (st.stock_requisition_id IS NOT NULL))
+         AND ($6::text IS NULL OR st.transfer_number ILIKE $6 OR rq.requisition_number ILIKE $6 OR sl.name ILIKE $6 OR tl.name ILIKE $6)
+         AND ($7::timestamptz IS NULL OR (st.created_at, st.id) < ($7::timestamptz, $8::uuid))
+       ORDER BY st.created_at DESC, st.id DESC
+       LIMIT $9`,
+      [
+        auth.branchId, query.status ?? null, await allowedLocationIds(this.pool, auth), query.requisition_id ?? null,
+        query.origin ?? null, query.search ? likePattern(query.search) : null,
+        cursor?.[0] ?? null, cursor?.[1] ?? null, limit === undefined ? null : limit + 1,
+      ],
     );
-    return result.rows.map(r => isoHeader(r));
+    const map = (row: (typeof result.rows)[number]): StockTransferSummary => isoHeader(withoutCursorText(row));
+    if (limit === undefined) return { rows: result.rows.map(map), next_cursor: null };
+    return toPage(result.rows, limit, row => [row.created_at_text, row.id], map);
   }
 
-  async get(id: string, auth: AuthContext): Promise<StockTransfer | null> {
+  async statusCounts(auth: AuthContext): Promise<StockTransferStatusCounts> {
+    const result = await this.pool.query<{ status: StockTransferStatus; n: number }>(
+      `SELECT st.status, count(*)::int AS n
+       FROM stock_transfer st
+       JOIN stock_location sl ON sl.id = st.from_location_id
+       JOIN stock_location tl ON tl.id = st.to_location_id
+       WHERE sl.branch_id = $1 AND tl.branch_id = $1
+         AND ($2::uuid[] IS NULL OR st.to_location_id = ANY($2::uuid[]) OR st.from_location_id = ANY($2::uuid[]))
+       GROUP BY st.status`,
+      [auth.branchId, await allowedLocationIds(this.pool, auth)],
+    );
+    const counts = Object.fromEntries(STOCK_TRANSFER_STATUSES.map(status => [status, 0])) as StockTransferStatusCounts;
+    for (const row of result.rows) counts[row.status] = row.n;
+    return counts;
+  }
+
+  async get(id: string, auth: AuthContext): Promise<StockTransferView | null> {
     // Kitchen users open transfers into or out of their kitchen set (design 1.3).
     const header = await selectHeader(this.pool, id, auth.branchId, false, await allowedLocationIds(this.pool, auth), 'EITHER');
-    return header ? detail(this.pool, header) : null;
+    return header ? withTransferLabels(this.pool, await detail(this.pool, header)) : null;
   }
 }

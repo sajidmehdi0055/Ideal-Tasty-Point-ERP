@@ -251,8 +251,8 @@ describe('S-07 Stock Transfer (real PostgreSQL)', () => {
     const bLoc = await loc('KITCHEN', managerB);
     const bItem = await item(managerB);
     expect(await transfers.get(t.id, managerB)).toBeNull();
-    expect((await transfers.list({}, managerB)).some(x => x.id === t.id)).toBe(false);
-    expect((await transfers.list({}, owner)).some(x => x.id === t.id)).toBe(true);
+    expect((await transfers.list({}, managerB)).rows.some(x => x.id === t.id)).toBe(false);
+    expect((await transfers.list({}, owner)).rows.some(x => x.id === t.id)).toBe(true);
     const app = buildTestApp(managerB);
     try {
       for (const req of [

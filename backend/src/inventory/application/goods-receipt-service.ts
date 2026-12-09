@@ -1,6 +1,7 @@
 import { requirePermission } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
-import { goodsReceiptIdSchema, goodsReceiptInputSchema } from '../domain/goods-receipt.js';
+import { goodsReceiptIdSchema, goodsReceiptInputSchema, goodsReceiptListQuerySchema } from '../domain/goods-receipt.js';
+import { PAGE_DEFAULT_LIMIT } from '../domain/paging.js';
 import type { GoodsReceiptRepository } from './goods-receipt-repository.js';
 
 export class GoodsReceiptService {
@@ -19,8 +20,11 @@ export class GoodsReceiptService {
     return receipt;
   }
 
-  async list(context: unknown) {
-    return this.repository.list(requirePermission(context, 'receipt.view'));
+  async list(query: unknown, context: unknown) {
+    const auth = requirePermission(context, 'receipt.view');
+    const parsed = goodsReceiptListQuerySchema.parse(query ?? {});
+    // A cursor without a limit pages with the default size.
+    return this.repository.list(parsed.cursor && parsed.limit === undefined ? { ...parsed, limit: PAGE_DEFAULT_LIMIT } : parsed, auth);
   }
 
   async get(id: unknown, context: unknown) {

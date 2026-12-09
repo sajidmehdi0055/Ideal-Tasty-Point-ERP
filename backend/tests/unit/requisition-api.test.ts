@@ -54,7 +54,7 @@ const unused = {
 function setup(auth: AuthContext | null = owner) {
   const requisitions = {
     create: vi.fn<RequisitionRepository['create']>().mockResolvedValue(saved),
-    list: vi.fn<RequisitionRepository['list']>().mockResolvedValue([]),
+    list: vi.fn<RequisitionRepository['list']>().mockResolvedValue({ rows: [], next_cursor: null }),
     get: vi.fn<RequisitionRepository['get']>().mockResolvedValue(saved),
     decide: vi.fn<RequisitionRepository['decide']>().mockResolvedValue(saved),
     send: vi.fn<RequisitionRepository['send']>().mockResolvedValue(null),

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { cursorParam, limitParam, searchParam, timestampText } from './paging.js';
 
 // ADR-0011 (owner decisions 2026-09-27). Quantities are in the item's Base
 // UOM and travel as decimal strings end to end (never JSON numbers),
@@ -76,11 +77,27 @@ export const stockTransferReceiveSchema = z.object({
 
 export const stockTransferCancelSchema = z.object({ reason: reasonSchema }).strict();
 
+/**
+ * GET /api/inventory/transfers. ADR-0021 (audit A6): optional `origin`
+ * (`demand` / `direct`), `search` (transfer or demand number, source or
+ * destination name), paging (`limit` / `cursor` -> X-Next-Cursor; order
+ * created_at, id, newest first) and `summary=true` (count per status in
+ * X-Transfer-Summary). Without limit / cursor every match, as before.
+ */
 export const stockTransferListQuerySchema = z.object({
   status: z.enum(STOCK_TRANSFER_STATUSES).optional(),
   /** ADR-0019 D-03: only the transfers sent from this kitchen demand. */
   requisition_id: idSchema.optional(),
+  origin: z.enum(['demand', 'direct']).optional(),
+  search: searchParam.optional(),
+  limit: limitParam.optional(),
+  cursor: cursorParam(z.tuple([timestampText, z.uuid()])).optional(),
+  summary: z.enum(['true', 'false']).transform(value => value === 'true').optional(),
 }).strict();
+
+export const TRANSFER_SUMMARY_HEADER = 'x-transfer-summary';
+/** `X-Transfer-Summary` (JSON): the caller's visible transfers per status (Kitchen scope applies). */
+export type StockTransferStatusCounts = Record<StockTransferStatus, number>;
 
 export const stockTransferIdSchema = idSchema;
 
@@ -147,6 +164,19 @@ export interface StockTransfer {
   created_at: string;
   updated_at: string;
   lines: StockTransferLine[];
+}
+
+/** ADR-0021 (A6): every transfer answer (get, send, receive, cancel) names its locations and line items. */
+export interface StockTransferLineView extends StockTransferLine {
+  item_code: string;
+  item_name: string;
+  base_uom: string;
+}
+
+export interface StockTransferView extends Omit<StockTransfer, 'lines'> {
+  from_location_name: string;
+  to_location_name: string;
+  lines: StockTransferLineView[];
 }
 
 export interface StockTransferSummary {

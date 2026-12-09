@@ -3,7 +3,10 @@ import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import type { GoodsReceiptRepository } from '../application/goods-receipt-repository.js';
-import type { GoodsReceipt, GoodsReceiptInput, GoodsReceiptLine, GoodsReceiptSummary } from '../domain/goods-receipt.js';
+import type {
+  GoodsReceipt, GoodsReceiptInput, GoodsReceiptLine, GoodsReceiptLineView, GoodsReceiptListQuery, GoodsReceiptSummary, GoodsReceiptView,
+} from '../domain/goods-receipt.js';
+import { likePattern, toPage, withoutCursorText, type Page } from '../domain/paging.js';
 import type { PurchaseRecord } from '../domain/purchase-record.js';
 import type { StockMovement } from '../domain/stock.js';
 import { appendGoodsReceiptAudit } from './goods-receipt-audit.js';
@@ -41,10 +44,46 @@ async function loadLines(client: Pool | PoolClient, receiptId: string): Promise<
   return result.rows;
 }
 
+/**
+ * ADR-0021 (A5): supplier, location, PO number and per-line item / brand /
+ * pack names for API answers. Audit snapshots keep the plain receipt.
+ */
+async function withReceiptLabels(client: Pool | PoolClient, receipt: GoodsReceipt): Promise<GoodsReceiptView> {
+  const header = await client.query<{ supplier_name: string; location_name: string; po_number: string | null }>(
+    `SELECT sm.name AS supplier_name, sl.name AS location_name, po.po_number
+     FROM supplier_master sm, stock_location sl LEFT JOIN purchase_order po ON po.id = $3
+     WHERE sm.id = $1 AND sl.id = $2`,
+    [receipt.supplier_id, receipt.location_id, receipt.purchase_order_id],
+  );
+  const labels = await client.query<Omit<GoodsReceiptLineView, keyof GoodsReceiptLine> & { id: string }>(
+    `SELECT l.id, im.item_code, im.item_name, bu.name AS base_uom, b.name AS brand_name, pu.name AS pack_uom_name
+     FROM goods_receipt_line l
+     JOIN item_master im ON im.id = l.item_id
+     JOIN uom_master bu ON bu.id = im.base_uom_id
+     JOIN brand_master b ON b.id = l.brand_id
+     JOIN pack_variant pv ON pv.id = l.pack_variant_id
+     JOIN uom_master pu ON pu.id = pv.pack_uom_id
+     WHERE l.goods_receipt_id = $1`,
+    [receipt.id],
+  );
+  const byLine = new Map(labels.rows.map(({ id, ...label }) => [id, label]));
+  const names = header.rows[0];
+  if (!names) throw new Error('Goods receipt references a missing supplier or location');
+  return {
+    ...receipt,
+    ...names,
+    lines: receipt.lines.map(line => {
+      const label = byLine.get(line.id);
+      if (!label) throw new Error('Goods receipt line could not be labelled');
+      return { ...line, ...label };
+    }),
+  };
+}
+
 export class PgGoodsReceiptRepository implements GoodsReceiptRepository {
   constructor(private readonly pool: Pool) {}
 
-  async create(input: GoodsReceiptInput, auth: AuthContext, idempotencyKey?: string): Promise<GoodsReceipt | null> {
+  async create(input: GoodsReceiptInput, auth: AuthContext, idempotencyKey?: string): Promise<GoodsReceiptView | null> {
     return withTransaction(this.pool, async (client) => {
       // Serialize retry keys before mutable PO/status checks. Mapping commits with receipt.
       const requestHash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
@@ -60,7 +99,7 @@ export class PgGoodsReceiptRepository implements GoodsReceiptRepository {
             `SELECT ${HEADER_COLUMNS} FROM goods_receipt gr JOIN stock_location sl ON sl.id=gr.location_id WHERE gr.id=$1 AND sl.branch_id=$2`, [saved.receipt_id, auth.branchId]);
           const row = result.rows[0];
           if (!row) throw new Error('Committed receipt request has no branch-visible receipt');
-          return { ...iso(row), lines: await loadLines(client, row.id) };
+          return withReceiptLabels(client, { ...iso(row), lines: await loadLines(client, row.id) });
         }
       }
       // 1. Branch ownership first (404 before any other signal, nothing leaked).
@@ -218,26 +257,40 @@ export class PgGoodsReceiptRepository implements GoodsReceiptRepository {
         await client.query('INSERT INTO goods_receipt_request (branch_id, actor_id, request_key, request_hash, receipt_id) VALUES ($1,$2,$3,$4,$5)',
           [auth.branchId, auth.userId, idempotencyKey, requestHash, receipt.id]);
       }
-      return receipt;
+      return withReceiptLabels(client, receipt);
     });
   }
 
-  async list(auth: AuthContext): Promise<GoodsReceiptSummary[]> {
-    const result = await this.pool.query<SummaryRow>(
-      `SELECT ${HEADER_COLUMNS}, sm.name AS supplier_name, sl.name AS location_name, po.po_number,
+  async list(query: GoodsReceiptListQuery, auth: AuthContext): Promise<Page<GoodsReceiptSummary>> {
+    const limit = query.limit;
+    const cursor = query.cursor ?? null;
+    const result = await this.pool.query<SummaryRow & { created_at_text: string }>(
+      `SELECT ${HEADER_COLUMNS}, gr.created_at::text AS created_at_text, sm.name AS supplier_name, sl.name AS location_name, po.po_number,
               (SELECT count(*) FROM goods_receipt_line l WHERE l.goods_receipt_id = gr.id)::int AS line_count
        FROM goods_receipt gr
        JOIN stock_location sl ON sl.id = gr.location_id
        JOIN supplier_master sm ON sm.id = gr.supplier_id
        LEFT JOIN purchase_order po ON po.id = gr.purchase_order_id
        WHERE sl.branch_id = $1
-       ORDER BY gr.receipt_date DESC, gr.created_at DESC`,
-      [auth.branchId],
+         AND ($2::uuid IS NULL OR gr.supplier_id = $2) AND ($3::uuid IS NULL OR gr.location_id = $3)
+         AND ($4::uuid IS NULL OR gr.purchase_order_id = $4)
+         AND ($5::date IS NULL OR gr.receipt_date >= $5::date) AND ($6::date IS NULL OR gr.receipt_date <= $6::date)
+         AND ($7::text IS NULL OR sm.name ILIKE $7 OR gr.supplier_bill_no ILIKE $7 OR po.po_number ILIKE $7)
+         AND ($8::date IS NULL OR (gr.receipt_date, gr.created_at, gr.id) < ($8::date, $9::timestamptz, $10::uuid))
+       ORDER BY gr.receipt_date DESC, gr.created_at DESC, gr.id DESC
+       LIMIT $11`,
+      [
+        auth.branchId, query.supplier_id ?? null, query.location_id ?? null, query.purchase_order_id ?? null,
+        query.date_from ?? null, query.date_to ?? null, query.search ? likePattern(query.search) : null,
+        cursor?.[0] ?? null, cursor?.[1] ?? null, cursor?.[2] ?? null, limit === undefined ? null : limit + 1,
+      ],
     );
-    return result.rows.map(r => iso(r));
+    const map = (row: (typeof result.rows)[number]): GoodsReceiptSummary => iso(withoutCursorText(row));
+    if (limit === undefined) return { rows: result.rows.map(map), next_cursor: null };
+    return toPage(result.rows, limit, row => [row.receipt_date, row.created_at_text, row.id], map);
   }
 
-  async get(id: string, auth: AuthContext): Promise<GoodsReceipt | null> {
+  async get(id: string, auth: AuthContext): Promise<GoodsReceiptView | null> {
     const result = await this.pool.query<HeaderRow>(
       `SELECT ${HEADER_COLUMNS} FROM goods_receipt gr JOIN stock_location sl ON sl.id = gr.location_id
        WHERE gr.id = $1 AND sl.branch_id = $2`,
@@ -245,6 +298,6 @@ export class PgGoodsReceiptRepository implements GoodsReceiptRepository {
     );
     const row = result.rows[0];
     if (!row) return null;
-    return { ...iso(row), lines: await loadLines(this.pool, row.id) };
+    return withReceiptLabels(this.pool, { ...iso(row), lines: await loadLines(this.pool, row.id) });
   }
 }

@@ -14,7 +14,7 @@ import type { StockRepository } from '../../src/inventory/application/stock-repo
 import type { GoodsReceiptRepository } from '../../src/inventory/application/goods-receipt-repository.js';
 import type { PurchaseOrderRepository } from '../../src/inventory/application/purchase-order-repository.js';
 import type { StockTransferRepository } from '../../src/inventory/application/stock-transfer-repository.js';
-import type { StockTransfer } from '../../src/inventory/domain/stock-transfer.js';
+import type { StockTransferView } from '../../src/inventory/domain/stock-transfer.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
 
 const transferId = 'e1e1e1e1-1111-4111-8111-111111111111';
@@ -26,13 +26,15 @@ const lineId = 'f1f1f1f1-1111-4111-8111-111111111111';
 const owner: AuthContext = withRoleDefaults({ userId: 'owner-1', role: 'OWNER', branchId: 'branch-1' });
 const manager: AuthContext = withRoleDefaults({ userId: 'manager-1', role: 'MANAGER', branchId: 'branch-1' });
 const input = { from_location_id: fromId, to_location_id: toId, lines: [{ item_id: itemId, quantity: '10' }] };
-const saved: StockTransfer = {
+const saved: StockTransferView = {
   id: transferId, transfer_number: 'TRF-000001', branch_id: 'branch-1', from_location_id: fromId, to_location_id: toId,
+  from_location_name: 'Main Store', to_location_name: 'Lower Kitchen',
   status: 'SENT', status_reason: null, stock_requisition_id: null, requisition_number: null,
   created_at: '2026-09-27T00:00:00Z', updated_at: '2026-09-27T00:00:00Z',
   lines: [{ id: lineId, line_no: 1, item_id: itemId, sent_quantity: '10.000000', out_movement_id: 'd4d4d4d4-4444-4444-8444-444444444444',
     received_quantity: null, variance_quantity: null, variance_reason: null, in_movement_id: null, return_movement_id: null,
-    excess_quantity: null, excess_movement_id: null, stock_requisition_line_id: null }],
+    excess_quantity: null, excess_movement_id: null, stock_requisition_line_id: null,
+    item_code: 'ITM-000001', item_name: 'Ghee', base_uom: 'KG' }],
 };
 
 const apps: FastifyInstance[] = [];
@@ -54,7 +56,7 @@ function setup(auth: AuthContext | null = owner) {
     send: vi.fn<StockTransferRepository['send']>().mockResolvedValue(saved),
     receive: vi.fn<StockTransferRepository['receive']>().mockResolvedValue({ ...saved, status: 'RECEIVED' }),
     cancel: vi.fn<StockTransferRepository['cancel']>().mockResolvedValue({ ...saved, status: 'CANCELLED', status_reason: 'x' }),
-    list: vi.fn<StockTransferRepository['list']>().mockResolvedValue([]),
+    list: vi.fn<StockTransferRepository['list']>().mockResolvedValue({ rows: [], next_cursor: null }),
     get: vi.fn<StockTransferRepository['get']>().mockResolvedValue(saved),
   } satisfies StockTransferRepository;
   const app = buildApp({ ...unused, stockTransferRepository: transfers, authProvider: async () => withRoleDefaults(auth) });

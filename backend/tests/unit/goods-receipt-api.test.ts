@@ -14,7 +14,7 @@ import type { StockRepository } from '../../src/inventory/application/stock-repo
 import type { GoodsReceiptRepository } from '../../src/inventory/application/goods-receipt-repository.js';
 import type { PurchaseOrderRepository } from '../../src/inventory/application/purchase-order-repository.js';
 import type { StockTransferRepository } from '../../src/inventory/application/stock-transfer-repository.js';
-import type { GoodsReceipt } from '../../src/inventory/domain/goods-receipt.js';
+import type { GoodsReceiptView } from '../../src/inventory/domain/goods-receipt.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
 
 const receiptId = 'f1f1f1f1-1111-4111-8111-111111111111';
@@ -27,10 +27,12 @@ const owner: AuthContext = withRoleDefaults({ userId: 'owner-1', role: 'OWNER', 
 const manager: AuthContext = withRoleDefaults({ userId: 'manager-1', role: 'MANAGER', branchId: 'branch-1' });
 const line = { item_id: itemId, brand_id: brandId, pack_variant_id: packId, pack_quantity: '2.5', rate: '1500' };
 const input = { supplier_id: supplierId, location_id: locationId, receipt_date: '2026-09-20', supplier_bill_no: 'INV-778', lines: [line] };
-const saved: GoodsReceipt = {
+const saved: GoodsReceiptView = {
   id: receiptId, supplier_id: supplierId, location_id: locationId, receipt_date: '2026-09-20', supplier_bill_no: 'INV-778', purchase_order_id: null,
+  supplier_name: 'Metro', location_name: 'Main Store', po_number: null,
   created_at: '2026-09-20T00:00:00Z',
-  lines: [{ id: 'l1', line_no: 1, ...line, pack_quantity: '2.500000', rate: '1500.000000', conversion_factor: '16.000000', base_quantity: '40.000000', purchase_record_id: 'p1', stock_movement_id: 'm1', purchase_order_line_id: null }],
+  lines: [{ id: 'l1', line_no: 1, ...line, pack_quantity: '2.500000', rate: '1500.000000', conversion_factor: '16.000000', base_quantity: '40.000000', purchase_record_id: 'p1', stock_movement_id: 'm1', purchase_order_line_id: null,
+    item_code: 'ITM-000001', item_name: 'Ghee', base_uom: 'KG', brand_name: 'Dalda', pack_uom_name: 'TIN' }],
 };
 
 const apps: FastifyInstance[] = [];
@@ -50,7 +52,7 @@ const unused = {
 function setup(auth: AuthContext | null = owner) {
   const receipts = {
     create: vi.fn<GoodsReceiptRepository['create']>().mockResolvedValue(saved),
-    list: vi.fn<GoodsReceiptRepository['list']>().mockResolvedValue([]),
+    list: vi.fn<GoodsReceiptRepository['list']>().mockResolvedValue({ rows: [], next_cursor: null }),
     get: vi.fn<GoodsReceiptRepository['get']>().mockResolvedValue(saved),
   } satisfies GoodsReceiptRepository;
   const app = buildApp({ ...unused, goodsReceiptRepository: receipts, authProvider: async () => withRoleDefaults(auth) });

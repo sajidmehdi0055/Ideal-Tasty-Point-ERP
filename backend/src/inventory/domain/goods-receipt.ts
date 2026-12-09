@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { cursorParam, dateParam, limitParam, searchParam, timestampText } from './paging.js';
 import { isValidCalendarDate } from './purchase-record.js';
 
 // ADR-0009 (owner decisions 2026-09-27). Quantities and rates travel as
@@ -97,3 +98,40 @@ export interface GoodsReceiptSummary {
   line_count: number;
   created_at: string;
 }
+
+/** ADR-0021 (audit A5): names on every receipt answer (get, create), so the screen needs no item / pack lookups. */
+export interface GoodsReceiptLineView extends GoodsReceiptLine {
+  item_code: string;
+  item_name: string;
+  base_uom: string;
+  brand_name: string;
+  pack_uom_name: string;
+}
+
+export interface GoodsReceiptView extends Omit<GoodsReceipt, 'lines'> {
+  supplier_name: string;
+  location_name: string;
+  po_number: string | null;
+  lines: GoodsReceiptLineView[];
+}
+
+/**
+ * GET /api/inventory/receipts (ADR-0021, A5). Without `limit` / `cursor`
+ * every receipt as before; with either, one page (default 100) and
+ * X-Next-Cursor. Order: receipt_date, created_at, id, newest first.
+ */
+export const goodsReceiptListQuerySchema = z.object({
+  supplier_id: z.uuid().optional(),
+  location_id: z.uuid().optional(),
+  purchase_order_id: z.uuid().optional(),
+  date_from: dateParam.optional(),
+  date_to: dateParam.optional(),
+  /** Supplier name, bill number or PO number (case-insensitive substring). */
+  search: searchParam.optional(),
+  limit: limitParam.optional(),
+  cursor: cursorParam(z.tuple([dateParam, timestampText, z.uuid()])).optional(),
+}).strict().refine(
+  value => !value.date_from || !value.date_to || value.date_from <= value.date_to,
+  { message: 'date_from must not be after date_to', path: ['date_from'] },
+);
+export type GoodsReceiptListQuery = z.infer<typeof goodsReceiptListQuerySchema>;

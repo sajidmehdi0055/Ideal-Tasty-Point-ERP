@@ -3,7 +3,11 @@
 // passes the same services, triggers and audit as real use.
 //
 //   API_URL=http://127.0.0.1:3917 PERF_USER=... PERF_PASSWORD=... \
-//     node scripts/perf/seed-bulk.mjs [--receipts 600] [--pos 300] [--transfers 2000] [--ledger 50000]
+//     node scripts/perf/seed-bulk.mjs [--receipts 600] [--pos 300] [--transfers 2000] [--demands 0] [--ledger 50000]
+//
+// --demands N (batch 2): N kitchen demands of 3 lines from a KITCHEN location, each
+// sent from Main Store in two parts (2/3 now, the rest received later for every
+// second demand), so demand-linked transfer lines exist for the S2 progress view.
 //
 // Load the demo data first (`npm run demo:load -- --owner <user>`). Needs an
 // Owner login. No dependency beyond Node 24 (fetch). Never point it at
@@ -26,6 +30,7 @@ const RECEIPTS = Number(args.receipts ?? 600);
 const POS = Number(args.pos ?? 300);
 const TRANSFERS = Number(args.transfers ?? 2000);
 const LEDGER_TARGET = Number(args.ledger ?? 50000);
+const DEMANDS = Number(args.demands ?? 0);
 const CONCURRENCY = Number(args.concurrency ?? 4);
 
 let token = '';
@@ -137,6 +142,28 @@ await pool(TRANSFERS, async i => {
     await call('POST', `/api/inventory/transfers/${transfer.id}/receive`, {
       confirmNegative: true,
       lines: transfer.lines.map(line => ({ line_id: line.id, received_quantity: line.sent_quantity })),
+    });
+  }
+});
+
+const kitchenLocations = locations.filter(l => l.active && l.location_type === 'KITCHEN');
+console.log(`Kitchen demands: ${DEMANDS} x 3 lines (each sent in two parts)`);
+if (DEMANDS > 0 && kitchenLocations.length === 0) throw new Error('No KITCHEN location for demands.');
+await pool(DEMANDS, async i => {
+  const items = pickSome(receivableItems, 3);
+  const demand = await call('POST', '/api/inventory/requisitions', {
+    kitchen_location_id: pick(kitchenLocations).id,
+    lines: items.map(item_id => ({ item_id, quantity: '3' })),
+  });
+  const first = await call('POST', `/api/inventory/requisitions/${demand.id}/send`, {
+    from_location_id: mainStore.id, confirmNegative: true, lines: demand.lines.map(line => ({ line_id: line.id, quantity: '2' })),
+  });
+  await call('POST', `/api/inventory/transfers/${first.transfer.id}/receive`, {
+    confirmNegative: true, lines: first.transfer.lines.map(line => ({ line_id: line.id, received_quantity: line.sent_quantity })),
+  });
+  if (i % 2 === 0) {
+    await call('POST', `/api/inventory/requisitions/${demand.id}/send`, {
+      from_location_id: mainStore.id, confirmNegative: true, lines: demand.lines.map(line => ({ line_id: line.id, quantity: '1' })),
     });
   }
 });

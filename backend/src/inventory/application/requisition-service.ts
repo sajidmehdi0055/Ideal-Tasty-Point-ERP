@@ -5,6 +5,7 @@ import {
   requisitionListQuerySchema, requisitionSendSchema,
 } from '../domain/requisition.js';
 import type { RequisitionRepository } from './requisition-repository.js';
+import { PAGE_DEFAULT_LIMIT } from '../domain/paging.js';
 
 const notFound = () => new AppError(404, 'REQUISITION_NOT_FOUND', 'Demand not found');
 
@@ -21,7 +22,12 @@ export class RequisitionService {
 
   async list(query: unknown, context: unknown) {
     const auth = requirePermission(context, 'requisition.view');
-    return this.repository.list(requisitionListQuerySchema.parse(query ?? {}), auth);
+    const { summary: wantSummary, ...parsed } = requisitionListQuerySchema.parse(query ?? {});
+    // A cursor without a limit pages with the default size.
+    const page = await this.repository.list(parsed.cursor && parsed.limit === undefined ? { ...parsed, limit: PAGE_DEFAULT_LIMIT } : parsed, auth);
+    if (!wantSummary) return { page, summary: null };
+    if (!this.repository.counts) throw new Error('Demand counts are not available in this repository');
+    return { page, summary: await this.repository.counts(auth) };
   }
 
   async get(id: unknown, context: unknown) {

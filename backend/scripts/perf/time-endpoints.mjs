@@ -68,6 +68,7 @@ const orders = await json('/api/inventory/purchase-orders');
 const items = await json('/api/inventory/items?limit=1');
 const locations = await json('/api/inventory/locations');
 const counts = await json('/api/inventory/counts');
+const demands = await json('/api/inventory/requisitions');
 const biggestTransfer = transfers.find(t => t.status === 'RECEIVED') ?? transfers[0];
 const mainStore = locations.find(l => l.name === 'Main Store') ?? locations[0];
 const packs = await json('/api/inventory/pack-variants');
@@ -101,8 +102,14 @@ const endpoints = [
   ['negative balances', '/api/stock/negative-balances'],
   ['transfers (all, unpaged)', '/api/inventory/transfers'],
   ['transfers SENT', '/api/inventory/transfers?status=SENT'],
+  ['transfers page 100 + summary', '/api/inventory/transfers?limit=100&summary=true'],
+  ['transfers page 100, next page', await withCursor('/api/inventory/transfers?limit=100')],
+  ['transfers search "TRF-0001"', '/api/inventory/transfers?limit=100&search=TRF-0001'],
+  ['transfers in transit count (ledger tile)', '/api/inventory/transfers?status=SENT&limit=1&summary=true'],
   ['transfer detail', biggestTransfer && `/api/inventory/transfers/${biggestTransfer.id}`],
   ['receipts (all, unpaged)', '/api/inventory/receipts'],
+  ['receipts page 100', '/api/inventory/receipts?limit=100'],
+  ['receipts page 100, next page', await withCursor('/api/inventory/receipts?limit=100')],
   ['receipt detail', receipts[0] && `/api/inventory/receipts/${receipts[0].id}`],
   ['purchases (all, unpaged)', '/api/inventory/purchases'],
   ['purchases page 100 + summary', '/api/inventory/purchases?limit=100&summary=true'],
@@ -113,6 +120,10 @@ const endpoints = [
   ['purchase orders page 100 + summary', '/api/inventory/purchase-orders?limit=100&summary=true'],
   ['pack-variants page 20', '/api/inventory/pack-variants?limit=20'],
   ['purchase order detail', orders[0] && `/api/inventory/purchase-orders/${orders[0].id}`],
+  ['demands (all, unpaged)', '/api/inventory/requisitions'],
+  ['demands open tab', '/api/inventory/requisitions?status=OPEN,PARTLY_SENT'],
+  ['demands page 50 + summary', '/api/inventory/requisitions?limit=50&summary=true'],
+  ['demand detail', Array.isArray(demands) && demands[0] && `/api/inventory/requisitions/${demands[0].id}`],
   ['counts', '/api/inventory/counts'],
   ['count detail', counts[0] && `/api/inventory/counts/${counts[0].id}`],
   ['users', '/api/users'],

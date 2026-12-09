@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { cursorParam, limitParam, searchParam, timestampText } from './paging.js';
 import type { StockTransfer } from './stock-transfer.js';
 
 // ADR-0019 D-03 (kitchen demand = requisition) and the design
@@ -83,7 +84,27 @@ export const requisitionListQuerySchema = z.object({
   kitchen_location_id: idSchema.optional(),
   waiting_approval: z.literal('true').transform(() => true).optional(),
   can_send: z.literal('true').transform(() => true).optional(),
+  /** ADR-0021 (A7): demand number or kitchen name (case-insensitive substring). */
+  search: searchParam.optional(),
+  /** Paging (`limit` / `cursor` -> X-Next-Cursor), newest first; without them every match, as before. */
+  limit: limitParam.optional(),
+  cursor: cursorParam(z.tuple([timestampText, z.uuid()])).optional(),
+  /** `true`: the counts of the screen's tabs in X-Requisition-Summary. */
+  summary: z.enum(['true', 'false']).transform(value => value === 'true').optional(),
 }).strict();
+
+export const REQUISITION_SUMMARY_HEADER = 'x-requisition-summary';
+/**
+ * `X-Requisition-Summary` (JSON), within the caller's scope: demands still open
+ * (OPEN / PARTLY_SENT), those with a line waiting for a decision, those with
+ * something ready to send, and all demands.
+ */
+export interface RequisitionCounts {
+  open: number;
+  waiting_approval: number;
+  can_send: number;
+  total: number;
+}
 
 export const requisitionIdSchema = idSchema;
 

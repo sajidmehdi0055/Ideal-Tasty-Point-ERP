@@ -2,6 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import type { AuthContextProvider } from '../../auth/context.js';
 import { requireAuthenticated } from '../../auth/context.js';
 import type { RequisitionService } from '../application/requisition-service.js';
+import { REQUISITION_SUMMARY_HEADER } from '../domain/requisition.js';
+import { sendPage } from './paging-reply.js';
 
 // ADR-0019 D-03: kitchen demands. No PATCH/DELETE route: a demand is never
 // edited after saving (cancel and make it again) and never deleted.
@@ -11,9 +13,12 @@ export function registerRequisitionRoutes(app: FastifyInstance, service: Requisi
     return reply.code(201).send(await service.create(request.body, context));
   });
 
-  app.get('/api/inventory/requisitions', async request => {
+  // ADR-0021 (A7): optional search / paging; summary=true adds X-Requisition-Summary (tab counts).
+  app.get('/api/inventory/requisitions', async (request, reply) => {
     const context = requireAuthenticated(await authProvider(request));
-    return service.list(request.query, context);
+    const { page, summary } = await service.list(request.query, context);
+    if (summary) reply.header(REQUISITION_SUMMARY_HEADER, JSON.stringify(summary));
+    return sendPage(reply, page);
   });
 
   app.get<{ Params: { id: string } }>('/api/inventory/requisitions/:id', async request => {
