@@ -128,7 +128,7 @@ Pack Variant carries no `branch_id` of its own; branch ownership is enforced thr
 
 ### Supplier Master
 
-- `POST /api/inventory/suppliers` `{ "name": "Al Barkat Traders", "contact": "0300-1234567", "type": "CASH" }` -> 201. `contact` is optional free text. `type` is one of `CASH`, `CREDIT`.
+- `POST /api/inventory/suppliers` `{ "name": "Al Barkat Traders", "contact": "0300-1234567", "type": "CASH" }` -> 201. `contact` is optional free text; `null`, `""` or only spaces mean no contact and are stored as NULL (on PATCH this clears it; omitting it leaves it unchanged). `type` is one of `CASH`, `CREDIT`.
 - `PATCH /api/inventory/suppliers/:id` -- nonempty subset of `name`/`contact`/`type`/`active`. Editing `name`/`contact`/`type` requires Owner or Manager, same as every other master; changing `active` (deactivate/reactivate) requires **Owner only** -- a Manager attempting to include `active` in the same PATCH, alone or bundled with another field, gets `403 FORBIDDEN` and nothing is written, even the other fields in that request.
 - `GET /api/inventory/suppliers` -- list, Owner/Manager only.
 

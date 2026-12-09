@@ -71,6 +71,24 @@ describe('S-03 Supplier Master mandatory fields', () => {
     expect((await app.inject({ method: 'POST', url: '/api/inventory/suppliers', payload: withoutContact })).statusCode).toBe(201);
     expect(repository.create).toHaveBeenCalledWith(withoutContact, owner);
   });
+  it.each([null, '', '   '])('stores no contact (null) when created with contact %j', async contact => {
+    const { app, repository } = setup();
+    expect((await app.inject({ method: 'POST', url: '/api/inventory/suppliers', payload: { ...input, contact } })).statusCode).toBe(201);
+    expect(repository.create).toHaveBeenCalledWith({ name: input.name, type: input.type, contact: null }, owner);
+  });
+  it.each([null, '', '   '])('PATCH with contact %j clears the contact (null)', async contact => {
+    const { app, repository } = setup();
+    expect((await app.inject({ method: 'PATCH', url: `/api/inventory/suppliers/${id}`, payload: { contact } })).statusCode).toBe(200);
+    expect(repository.update).toHaveBeenCalledWith(id, { contact: null }, owner);
+  });
+  it('PATCH trims a contact and still rejects one longer than 500 characters or a non-string', async () => {
+    const { app, repository } = setup();
+    expect((await app.inject({ method: 'PATCH', url: `/api/inventory/suppliers/${id}`, payload: { contact: '  0300-1  ' } })).statusCode).toBe(200);
+    expect(repository.update).toHaveBeenCalledWith(id, { contact: '0300-1' }, owner);
+    for (const contact of ['x'.repeat(501), 42, 'a\u0000b']) {
+      expect((await app.inject({ method: 'PATCH', url: `/api/inventory/suppliers/${id}`, payload: { contact } })).statusCode).toBe(400);
+    }
+  });
   it.each(['id', 'created_at', 'active', 'unexpected'])('rejects override %s on create', async field => {
     const { app, repository } = setup();
     expect((await app.inject({ method: 'POST', url: '/api/inventory/suppliers', payload: { ...input, [field]: 'override' } })).statusCode).toBe(400);

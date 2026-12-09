@@ -55,7 +55,7 @@ export class PgSupplierRepository implements SupplierRepository {
         const result = await client.query<SupplierRow>(
           `UPDATE supplier_master SET name = $2, contact = $3, type = $4, active = $5, updated_at = clock_timestamp()
            WHERE id = $1 RETURNING ${SUPPLIER_COLUMNS}`,
-          [id, input.name ?? before.name, input.contact ?? before.contact, input.type ?? before.type, input.active ?? before.active],
+          [id, input.name ?? before.name, input.contact === undefined ? before.contact : input.contact, input.type ?? before.type, input.active ?? before.active],
         );
         const updated = result.rows[0];
         if (!updated) throw new Error('Locked supplier update did not return a record');

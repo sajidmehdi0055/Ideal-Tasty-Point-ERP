@@ -3,7 +3,10 @@ import { z } from 'zod';
 export const SUPPLIER_TYPES = ['CASH', 'CREDIT'] as const;
 
 const requiredText = z.string().trim().min(1).refine(value => !value.includes('\u0000'), 'NUL characters are invalid');
-const optionalText = z.string().trim().max(500).refine(value => !value.includes('\u0000'), 'NUL characters are invalid').optional();
+// Optional free text. null, an empty or a whitespace-only string all mean
+// "no contact" and are stored as NULL; on PATCH this clears the contact.
+const optionalText = z.string().trim().max(500).refine(value => !value.includes('\u0000'), 'NUL characters are invalid')
+  .nullable().transform(value => (value === '' ? null : value)).optional();
 
 export const supplierInputSchema = z.object({
   name: requiredText,
