@@ -17,6 +17,7 @@ import { PgStockTransferRepository } from '../../src/inventory/persistence/pg-st
 import type { ItemInput } from '../../src/inventory/domain/item.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate } from './helpers/migrate-cli.js';
+import { withRoleDefaults } from '../helpers/role-defaults.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
@@ -39,7 +40,7 @@ describe('S-04 Stock Locations & Opening Stock (real PostgreSQL)', () => {
       repository: itemRepository, uomRepository: new PgUomRepository(runtime), brandRepository: new PgBrandRepository(runtime),
       packVariantRepository: new PgPackVariantRepository(runtime), supplierRepository: new PgSupplierRepository(runtime),
       purchaseRecordRepository: new PgPurchaseRecordRepository(runtime), stockLocationRepository: locationRepository,
-      stockRepository, goodsReceiptRepository: new PgGoodsReceiptRepository(runtime), purchaseOrderRepository: new PgPurchaseOrderRepository(runtime), stockTransferRepository: new PgStockTransferRepository(runtime), authProvider: async () => auth,
+      stockRepository, goodsReceiptRepository: new PgGoodsReceiptRepository(runtime), purchaseOrderRepository: new PgPurchaseOrderRepository(runtime), stockTransferRepository: new PgStockTransferRepository(runtime), authProvider: async () => withRoleDefaults(auth),
     });
   }
   const itemInput = (name: string): ItemInput => ({ item_name: name, primary_item_type: 'RAW_MATERIAL', base_uom: 'kg', brand: 'Generic / No Brand' });

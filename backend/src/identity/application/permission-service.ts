@@ -87,11 +87,13 @@ export class PermissionService {
       const after = new Set(input.permissions);
       const added = inCatalogOrder([...after].filter(code => !before.has(code)));
       const removed = inCatalogOrder([...before].filter(code => !after.has(code)));
-      if (added.length === 0 && removed.length === 0) return;
-      await tx.setRolePermissions(role, added, removed, actor.userId, now);
+      // Stored codes no longer in the catalog are dropped on save and named in the audit row.
+      const removedUnknown = [...before].filter(code => !isKnownPermission(code)).sort();
+      if (added.length === 0 && removed.length === 0 && removedUnknown.length === 0) return;
+      await tx.setRolePermissions(role, added, [...removed, ...removedUnknown], actor.userId, now);
       await tx.appendAudit({
         event_type: 'PERMISSIONS_CHANGED', actor: actorOf(actor), target_user_id: null, ip: meta.ip,
-        details: { scope: 'ROLE', role, added, removed },
+        details: { scope: 'ROLE', role, added, removed, ...(removedUnknown.length > 0 ? { removed_unknown: removedUnknown } : {}) },
       });
     });
     return this.readMatrix();
@@ -133,12 +135,17 @@ export class PermissionService {
       const beforeKeys = new Set(before.map(key));
       const afterKeys = new Set(input.overrides.map(key));
       const added = overrideOrder(input.overrides.filter(o => !beforeKeys.has(key(o))));
-      const removed = overrideOrder(before.filter(o => !afterKeys.has(key(o))));
-      if (added.length > 0 || removed.length > 0) {
-        await tx.setOverrides(userId, removed.map(o => o.code), added, actor.userId, now);
+      const removed = overrideOrder(before.filter(o => isKnownPermission(o.code) && !afterKeys.has(key(o))));
+      // Stored overrides of codes no longer in the catalog are dropped on save and named in the audit row.
+      const removedUnknown = before.filter(o => !isKnownPermission(o.code)).sort((a, b) => a.code.localeCompare(b.code));
+      if (added.length > 0 || removed.length > 0 || removedUnknown.length > 0) {
+        await tx.setOverrides(userId, [...removed, ...removedUnknown].map(o => o.code), added, actor.userId, now);
         await tx.appendAudit({
           event_type: 'PERMISSIONS_CHANGED', actor: actorOf(actor), target_user_id: userId, ip: meta.ip,
-          details: { scope: 'USER', user_id: userId, role: target.role, added, removed },
+          details: {
+            scope: 'USER', user_id: userId, role: target.role, added, removed,
+            ...(removedUnknown.length > 0 ? { removed_unknown: removedUnknown } : {}),
+          },
         });
       }
       return target;

@@ -17,6 +17,7 @@ import { PgStockTransferRepository } from '../../src/inventory/persistence/pg-st
 import type { PurchaseOrderLineInput } from '../../src/inventory/domain/purchase-order.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate } from './helpers/migrate-cli.js';
+import { withRoleDefaults } from '../helpers/role-defaults.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
@@ -46,7 +47,7 @@ describe('S-06 Purchase Order (real PostgreSQL)', () => {
     return buildApp({
       repository: items, uomRepository: new PgUomRepository(runtime), brandRepository: brands, packVariantRepository: packs,
       supplierRepository: suppliers, purchaseRecordRepository: purchases, stockLocationRepository: locations,
-      stockRepository: stock, goodsReceiptRepository: receipts, purchaseOrderRepository: pos, stockTransferRepository: new PgStockTransferRepository(runtime), authProvider: async () => auth,
+      stockRepository: stock, goodsReceiptRepository: receipts, purchaseOrderRepository: pos, stockTransferRepository: new PgStockTransferRepository(runtime), authProvider: async () => withRoleDefaults(auth),
     });
   }
   type Product = Awaited<ReturnType<typeof product>>;

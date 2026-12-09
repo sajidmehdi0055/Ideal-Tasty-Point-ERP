@@ -18,6 +18,7 @@ import { PgStockTransferRepository } from '../../src/inventory/persistence/pg-st
 import type { StockTransfer } from '../../src/inventory/domain/stock-transfer.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate } from './helpers/migrate-cli.js';
+import { withRoleDefaults } from '../helpers/role-defaults.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
@@ -44,7 +45,7 @@ describe('S-07 Stock Transfer (real PostgreSQL)', () => {
       purchaseRecordRepository: new PgPurchaseRecordRepository(runtime), stockLocationRepository: locations,
       stockRepository: stock, goodsReceiptRepository: new PgGoodsReceiptRepository(runtime),
       purchaseOrderRepository: new PgPurchaseOrderRepository(runtime), stockTransferRepository: transfers,
-      authProvider: async () => auth,
+      authProvider: async () => withRoleDefaults(auth),
     });
   }
   const item = (auth: AuthContext = owner) =>

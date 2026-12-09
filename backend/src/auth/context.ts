@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { FastifyRequest } from 'fastify';
 import { AppError } from '../errors.js';
-import { defaultRolePermissions, isKnownPermission } from '../identity/domain/permissions.js';
+import { isKnownPermission } from '../identity/domain/permissions.js';
 
 export interface AuthContext {
   userId: string;
@@ -9,9 +9,8 @@ export interface AuthContext {
   branchId: string;
   /**
    * Effective permission codes (ADR-0015), loaded from the database with the
-   * session. Absent for trusted contexts injected without one (tests): then
-   * the role's starting permissions apply (Owner all, Manager every grantable
-   * code, others none).
+   * session. Fail closed: a context without this set has no permissions at
+   * all, whatever its role.
    */
   permissions?: ReadonlySet<string>;
 }
@@ -35,7 +34,7 @@ export function requireAuthenticated(value: unknown): AuthContext {
 }
 
 export function hasPermission(context: AuthContext, code: string): boolean {
-  return context.permissions ? context.permissions.has(code) : defaultRolePermissions(context.role).includes(code);
+  return context.permissions?.has(code) ?? false;
 }
 
 /** 401 without a valid context; 403 FORBIDDEN unless the caller's effective permissions contain `code`. */

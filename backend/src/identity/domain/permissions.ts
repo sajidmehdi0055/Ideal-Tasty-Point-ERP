@@ -131,8 +131,8 @@ export function inCatalogOrder(codes: Iterable<string>): string[] {
 
 /**
  * Starting values (ADR-0015): Owner everything, Manager every grantable code,
- * Store Keeper nothing. Used for the migration seed check and for trusted
- * contexts that carry no permission set (tests injecting a context).
+ * Store Keeper nothing. Never applied implicitly at request time (contexts
+ * without permissions get none); tests use it explicitly to build contexts.
  */
 export function defaultRolePermissions(role: string): readonly string[] {
   if (role === 'OWNER') return ALL_PERMISSION_CODES;

@@ -16,6 +16,7 @@ import { PgPurchaseOrderRepository } from '../../src/inventory/persistence/pg-pu
 import { PgStockTransferRepository } from '../../src/inventory/persistence/pg-stock-transfer-repository.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate } from './helpers/migrate-cli.js';
+import { withRoleDefaults } from '../helpers/role-defaults.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
@@ -44,7 +45,7 @@ describe('S-05 Goods Receiving (real PostgreSQL)', () => {
     return buildApp({
       repository: items, uomRepository: new PgUomRepository(runtime), brandRepository: brands, packVariantRepository: packs,
       supplierRepository: suppliers, purchaseRecordRepository: purchases, stockLocationRepository: locations,
-      stockRepository: stock, goodsReceiptRepository: receipts, purchaseOrderRepository: new PgPurchaseOrderRepository(runtime), stockTransferRepository: new PgStockTransferRepository(runtime), authProvider: async () => auth,
+      stockRepository: stock, goodsReceiptRepository: receipts, purchaseOrderRepository: new PgPurchaseOrderRepository(runtime), stockTransferRepository: new PgStockTransferRepository(runtime), authProvider: async () => withRoleDefaults(auth),
     });
   }
   /** Item (base KG) + brand + pack variant with the given factor, in auth's branch. */
