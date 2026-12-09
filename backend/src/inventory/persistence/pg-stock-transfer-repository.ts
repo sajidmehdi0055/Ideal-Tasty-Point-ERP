@@ -85,20 +85,48 @@ function warningFor(line: NegativeStockLine, auth: AuthContext): NegativeStockWa
 }
 
 /**
+ * Items of `itemIds` that an open stock count (COUNTING / SUBMITTED) at
+ * `locationId` covers. Blind count (OQ-6, QA S3 note): while such a count is
+ * open, a caller without `stock.view` must not learn the book quantity by
+ * trying sends of different sizes and watching for the minus warning.
+ */
+async function itemsUnderOpenCount(client: PoolClient, locationId: string, itemIds: string[]): Promise<Set<string>> {
+  const result = await client.query<{ item_id: string }>(
+    `SELECT DISTINCT l.item_id::text AS item_id
+     FROM stock_count c JOIN stock_count_line l ON l.stock_count_id = c.id
+     WHERE c.location_id = $1 AND c.status IN ('COUNTING', 'SUBMITTED') AND l.item_id = ANY($2::uuid[])`,
+    [locationId, itemIds],
+  );
+  return new Set(result.rows.map(r => r.item_id));
+}
+
+/**
  * ADR-0018 D-02: without confirmNegative, a line that would leave a balance
  * below zero stops the request with 409 STOCK_WILL_GO_NEGATIVE (nothing is
  * written: the caller's transaction rolls back). With it, returns what the
  * audit row records (always with the balances); null when no line goes below zero.
+ * Blind count (ADR-0018 update): for a caller without `stock.view`, a line
+ * whose item an open count covers at the source gets the same warning
+ * (without numbers) for any quantity, so the warning reveals nothing;
+ * confirming works as for any warning.
  */
-function confirmNegative(checks: BalanceCheck[], confirmed: boolean | undefined, auth: AuthContext): NegativeStockConfirmation | null {
+async function confirmNegative(
+  client: PoolClient, checks: BalanceCheck[], confirmed: boolean | undefined, auth: AuthContext,
+): Promise<NegativeStockConfirmation | null> {
   const negative = checks.filter(c => c.negative).map(warningLine);
-  if (negative.length === 0) return null;
   if (confirmed !== true) {
-    const places = [...new Set(negative.map(l => l.location_name))].join(', ');
+    let warned = negative;
+    if (!hasPermission(auth, 'stock.view') && checks.length > 0) {
+      const blind = await itemsUnderOpenCount(client, checks[0]!.location_id, checks.map(c => c.item_id));
+      if (blind.size > 0) warned = checks.filter(c => c.negative || blind.has(c.item_id)).map(warningLine);
+    }
+    if (warned.length === 0) return null;
+    const places = [...new Set(warned.map(l => l.location_name))].join(', ');
     throw new AppError(409, 'STOCK_WILL_GO_NEGATIVE',
       `Stock at ${places} will go below zero; send again with confirmNegative: true to save anyway`,
-      { lines: negative.map(line => warningFor(line, auth)) });
+      { lines: warned.map(line => warningFor(line, auth)) });
   }
+  if (negative.length === 0) return null;
   return { confirmed_by: auth.userId, confirmed_role: auth.role, lines: negative };
 }
 
@@ -277,7 +305,7 @@ export async function sendTransfer(
         { lines: [{ line_no: check.line_no, item_id: check.item_id, location_id: check.location_id }] });
     }
   });
-  const confirmation = confirmNegative(checks, input.confirmNegative, auth);
+  const confirmation = await confirmNegative(client, checks, input.confirmNegative, auth);
 
   // 4. Header, then per line: TRANSFER_OUT movement (audited) + line.
   const inserted = await client.query<{ id: string }>(
@@ -378,7 +406,7 @@ export class PgStockTransferRepository implements StockTransferRepository {
         ...excessLines.map(l => ({ itemId: l.itemId, locationId: header.from_location_id })),
       ]);
       const confirmation = excessLines.length > 0
-        ? confirmNegative(await outgoingBalances(client, header.from_location_id, excessLines), input.confirmNegative, auth)
+        ? await confirmNegative(client, await outgoingBalances(client, header.from_location_id, excessLines), input.confirmNegative, auth)
         : null;
       for (const [i, { line, entry }] of ordered.entries()) {
         const q = quantities.rows[i]!;

@@ -524,7 +524,7 @@ describe('S-02 base_uom migration safety refinement (real authoritative CLI comm
         '202612090003_identity_permissions',
         '202612090004_data_import_batch',
         '202612090010_inventory_negative_stock_transfers',
-        '202612090020_identity_kitchen_role', '202612090030_inventory_kitchen_demand', '202612090040_inventory_stock_count',
+        '202612090020_identity_kitchen_role', '202612090040_inventory_stock_count', '202612090050_inventory_kitchen_demand',
       ]);
 
       // Step i: confirm successful backfill, FK, preserved legacy text, Pack Variant structures, and valid Item behavior.

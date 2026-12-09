@@ -383,7 +383,7 @@ describe('ADR-0018 negative stock on transfers (real PostgreSQL)', () => {
     // This schema has TRANSFER_EXCESS_OUT rows and negative balances by now.
     // The later ADR-0019 migrations (no data of their own here) roll back first.
     await runAuthoritativeMigrateDownTo(connectionString, schema, '202612090010_inventory_negative_stock_transfers');
-    expect(await count('pgmigrations', `name = '202612090030_inventory_kitchen_demand'`)).toBe(0);
+    expect(await count('pgmigrations', `name = '202612090050_inventory_kitchen_demand'`)).toBe(0);
     expect(await count('pgmigrations', `name = '202612090020_identity_kitchen_role'`)).toBe(0);
     await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/TRANSFER_EXCESS_OUT stock movements exist/);
     expect(await count('pgmigrations', `name = '202612090010_inventory_negative_stock_transfers'`)).toBe(1);

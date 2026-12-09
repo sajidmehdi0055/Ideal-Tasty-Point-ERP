@@ -81,6 +81,7 @@ A recommendation is the Master's proposal, not an approved rule.
 
 | ID | Decision | Date | Record |
 |---|---|---|---|
+| Q-046 | Opening stock or a plus adjustment of an approval item at a kitchen or kitchen freezer: "Sirf Owner/Manager" (other roles refused even with the permissions; stock count finalise unchanged) | 2026-12-09 | ADR-0019 (update 3) |
 | Q-043 | Recovery app collects from credit customers; rider cash is collected at the POS counter | 2026-12-09 | ADR-0020 (update) |
 | Q-042 | Notifications right after kitchen demand, before the store pilot | 2026-12-09 | ADR-0020 (update) |
 | Q-041 | Phone apps start as installable web apps | 2026-12-09 | ADR-0020 (update) |

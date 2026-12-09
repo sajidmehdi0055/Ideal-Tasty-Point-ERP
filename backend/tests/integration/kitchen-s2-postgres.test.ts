@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { readdirSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { copyFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyRequest } from 'fastify';
@@ -31,7 +32,7 @@ import { hashPassword } from '../../src/identity/crypto/password.js';
 const connectionString = process.env.TEST_DATABASE_URL;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
 
-const S2_MIGRATION = '202612090030_inventory_kitchen_demand';
+const S2_MIGRATION = '202612090050_inventory_kitchen_demand';
 const MIGRATIONS = readdirSync(resolve('migrations')).filter(f => f.endsWith('.sql')).sort();
 /** node-pg-migrate's `up N`: every migration up to and including S1 (the one before S2). */
 const UP_TO_S1 = String(MIGRATIONS.indexOf('202612090020_identity_kitchen_role.sql') + 1);
@@ -220,6 +221,90 @@ describe('ADR-0019 S2: approval setting and kitchen demand (real PostgreSQL)', (
          VALUES ($1, $2, 9, $3, $4, $5, 1, 10, 10, 100, $6, $7)`,
         [randomUUID(), atKitchen.json().id, chicken.id, brand.id, chickenPack.id, randomUUID(), randomUUID()],
       )).rejects.toThrow(/APPROVAL_REQUIRED/);
+    });
+  });
+
+  describe('Q-046: stock of an approval item at a kitchen goes up only by Owner / Manager', () => {
+    const Q046 = 'APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY';
+    const Q046_MESSAGE = 'Only an Owner or Manager can add stock of an item that needs approval at a kitchen or a kitchen freezer';
+    const opening = (who: string, item: string, location: string) =>
+      call(who, 'POST', '/api/inventory/stock/opening', { item_id: item, location_id: location, quantity: '5' });
+    const adjust = (who: string, item: string, location: string, delta: string) =>
+      call(who, 'POST', '/api/inventory/stock/adjustments', { item_id: item, location_id: location, quantity_delta: delta, reason: 'Physical check' });
+    beforeAll(() => {
+      // Even with stock.opening / stock.adjust granted (Q-046: the role decides, not the permission).
+      const granted = (ctx: AuthContext): AuthContext =>
+        ({ ...ctx, permissions: new Set([...(ctx.permissions ?? []), 'stock.view', 'stock.opening', 'stock.adjust']) });
+      Object.assign(as, { keeperStock: granted(keeper), cookStock: granted(upperCook) });
+    });
+
+    it('opening or a positive adjustment at a kitchen or its freezer: 403 for Store Keeper / Kitchen with the permissions, nothing written', async () => {
+      const chicken = await newItem('Chicken', true);
+      await stock.createOpening({ item_id: chicken.id, location_id: place.upper, quantity: '10' }, manager);
+      await stock.createOpening({ item_id: chicken.id, location_id: place.upperFreezer, quantity: '10' }, owner);
+      const fresh = await newItem('Mutton', true, '0');
+      const before = [await count('stock_movement'), await count('stock_movement_audit')];
+      for (const [who, location] of [['keeperStock', place.upper], ['keeperStock', place.upperFreezer], ['cookStock', place.upper], ['cookStock', place.upperFreezer]]) {
+        const open = await opening(who!, fresh.id, location!);
+        expect({ who, location, status: open.statusCode, error: open.json().error, message: open.json().message })
+          .toEqual({ who, location, status: 403, error: Q046, message: Q046_MESSAGE });
+        const up = await adjust(who!, chicken.id, location!, '1');
+        expect({ who, location, status: up.statusCode, error: up.json().error }).toEqual({ who, location, status: 403, error: Q046 });
+      }
+      expect([await count('stock_movement'), await count('stock_movement_audit')]).toEqual(before);
+    });
+
+    it('Owner and Manager may; a negative adjustment, a normal item, or a store location are unchanged for the Store Keeper', async () => {
+      const chicken = await newItem('Chicken', true);
+      const onion = await newItem('Onion', false, '0');
+      expect((await opening('manager', chicken.id, place.upper)).statusCode).toBe(201);
+      expect((await opening('owner', chicken.id, place.upperFreezer)).statusCode).toBe(201);
+      expect((await adjust('manager', chicken.id, place.upperFreezer, '2')).statusCode).toBe(201);
+      expect((await adjust('owner', chicken.id, place.upper, '2')).statusCode).toBe(201);
+      expect((await adjust('keeperStock', chicken.id, place.upper, '-1')).statusCode).toBe(201);
+      expect((await adjust('cookStock', chicken.id, place.upperFreezer, '-1')).statusCode).toBe(201);
+      expect((await opening('keeperStock', onion.id, place.upper)).statusCode).toBe(201);
+      expect((await adjust('keeperStock', onion.id, place.upper, '1')).statusCode).toBe(201);
+      expect((await opening('keeperStock', chicken.id, place.store2)).statusCode).toBe(201);
+      expect((await adjust('keeperStock', chicken.id, place.store, '1')).statusCode).toBe(201);
+      expect((await opening('keeperStock', chicken.id, place.storeFreezer)).statusCode).toBe(201);
+      const roles = (await admin.query(`SELECT a.actor_role, m.location_id, m.quantity_delta::text AS q FROM stock_movement_audit a
+        JOIN stock_movement m ON m.id = a.stock_movement_id WHERE m.item_id = $1 AND m.location_id = ANY($2::uuid[]) AND m.quantity_delta > 0
+        ORDER BY a.occurred_at`, [chicken.id, [place.upper, place.upperFreezer]])).rows.map(r => r.actor_role);
+      expect(roles).toEqual(['MANAGER', 'OWNER', 'MANAGER', 'OWNER']);
+    });
+
+    it('database backstop: the audit row of such a movement by another role is refused by the trigger (schema owner, no API)', async () => {
+      const chicken = await newItem('Chicken', true, '0');
+      const onion = await newItem('Onion', false, '0');
+      const client = await admin.connect();
+      const audit = (movementId: string, actorRole: string) => client.query(`INSERT INTO stock_movement_audit
+        (id, stock_movement_id, branch_id, actor_id, actor_role, action, before_data, after_data) VALUES ($1, $2, $3, 'x', $4, 'CREATE', NULL, '{}'::jsonb)`,
+      [randomUUID(), movementId, BRANCH, actorRole]);
+      const movement = async (item: string, location: string, type: string, delta: string, reason: string | null) =>
+        (await client.query(`INSERT INTO stock_movement (id, item_id, location_id, movement_type, quantity_delta, reason) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+          [randomUUID(), item, location, type, delta, reason])).rows[0].id as string;
+      const attempt = async (body: () => Promise<unknown>) => {
+        await client.query('BEGIN');
+        try { await body(); return 'ok'; } catch (error) { return (error as Error).message; } finally { await client.query('ROLLBACK'); }
+      };
+      try {
+        expect(await attempt(async () => audit(await movement(chicken.id, place.upperFreezer, 'OPENING', '3', null), 'STORE_KEEPER'))).toMatch(new RegExp(`^${Q046}:`));
+        expect(await attempt(async () => audit(await movement(chicken.id, place.upper, 'OPENING', '3', null), 'KITCHEN'))).toMatch(new RegExp(`^${Q046}:`));
+        expect(await attempt(async () => {
+          await audit(await movement(chicken.id, place.upper, 'OPENING', '3', null), 'MANAGER');
+          await audit(await movement(chicken.id, place.upper, 'ADJUSTMENT', '1', 'Found'), 'STORE_KEEPER');
+        })).toMatch(new RegExp(`^${Q046}:`));
+        for (const ok of [
+          async () => audit(await movement(chicken.id, place.upper, 'OPENING', '3', null), 'OWNER'),
+          async () => audit(await movement(chicken.id, place.store, 'OPENING', '3', null), 'STORE_KEEPER'),
+          async () => audit(await movement(onion.id, place.upper, 'OPENING', '3', null), 'KITCHEN'),
+          async () => {
+            await audit(await movement(chicken.id, place.upper, 'OPENING', '3', null), 'MANAGER');
+            await audit(await movement(chicken.id, place.upper, 'ADJUSTMENT', '-1', 'Spoilt'), 'STORE_KEEPER');
+          },
+        ]) expect(await attempt(ok)).toBe('ok');
+      } finally { client.release(); }
     });
   });
 
@@ -757,12 +842,12 @@ describe('ADR-0019 S2: approval setting and kitchen demand (real PostgreSQL)', (
 
 describe('ADR-0019 S2 migration: seeds and Down on other data (real PostgreSQL)', () => {
   const pools: Pool[] = [];
-  async function freshSchema(upTo?: string) {
+  async function freshSchema(upTo?: string, migrationsDir?: string) {
     const schema = `kitchen_s2_m_${randomUUID().replaceAll('-', '')}`;
     const bootstrap = new Pool({ connectionString });
     await bootstrap.query(`CREATE SCHEMA ${schema}`);
     await bootstrap.end();
-    await runAuthoritativeMigrate(connectionString!, schema, upTo);
+    await runAuthoritativeMigrate(connectionString!, schema, upTo, migrationsDir);
     const pool = new Pool({ connectionString, options: `-c search_path=${schema}` });
     pools.push(pool);
     return { schema, pool };
@@ -770,6 +855,40 @@ describe('ADR-0019 S2 migration: seeds and Down on other data (real PostgreSQL)'
   const roleCodes = async (pool: Pool, roleName: string) =>
     (await pool.query('SELECT permission_code FROM role_permission WHERE role = $1 ORDER BY permission_code', [roleName])).rows.map(r => r.permission_code as string);
   afterAll(async () => { await Promise.all(pools.map(pool => pool.end())); });
+
+  it('upgrade from main (S3 head …0040, no S2) to this branch applies S2 after S3; node-pg-migrate order check passes', async () => {
+    // main's migration files: everything here except S2 (main has none of S2's files).
+    const mainDir = mkdtempSync(join(tmpdir(), 'erp-main-migrations-'));
+    try {
+      const mainFiles = MIGRATIONS.filter(f => f !== `${S2_MIGRATION}.sql`);
+      expect(mainFiles.at(-1)).toBe('202612090040_inventory_stock_count.sql');
+      for (const f of mainFiles) copyFileSync(resolve('migrations', f), join(mainDir, f));
+      // A database migrated at main: `npm run migrate` with main's directory.
+      const { schema, pool } = await freshSchema(undefined, mainDir);
+      const atMain = (await pool.query('SELECT name FROM pgmigrations ORDER BY run_on, id')).rows.map(r => r.name as string);
+      expect(atMain.at(-1)).toBe('202612090040_inventory_stock_count');
+      expect(atMain).not.toContain(S2_MIGRATION);
+      const uom = (await pool.query(`SELECT id FROM uom_master LIMIT 1`)).rows[0].id;
+      await pool.query(`INSERT INTO item_master (id, branch_id, item_name, primary_item_type, base_uom_id, brand) VALUES ($1, $2, 'Main item', 'RAW_MATERIAL', $3, 'Generic / No Brand')`,
+        [randomUUID(), BRANCH, uom]);
+      // The upgrade: this branch's directory. With S2 numbered before …0040 this failed with
+      // "Not run migration … is preceding already run migration".
+      await runAuthoritativeMigrate(connectionString!, schema);
+      const after = (await pool.query('SELECT name FROM pgmigrations ORDER BY run_on, id')).rows.map(r => r.name as string);
+      expect(after).toEqual([...atMain, S2_MIGRATION]);
+      expect((await pool.query(`SELECT needs_kitchen_approval FROM item_master`)).rows).toEqual([{ needs_kitchen_approval: false }]);
+      expect(await roleCodes(pool, 'STORE_KEEPER')).toEqual([...STORE_KEEPER_STARTING_CODES].sort());
+      expect(await roleCodes(pool, 'MANAGER')).toEqual([...GRANTABLE_CODES].sort());
+      // Down order is now S2, then S3: one step down removes S2 only.
+      await runAuthoritativeMigrateDown(connectionString!, schema);
+      const downOne = (await pool.query('SELECT name FROM pgmigrations ORDER BY run_on, id')).rows.map(r => r.name as string);
+      expect(downOne).toEqual(atMain);
+      expect((await pool.query(`SELECT to_regclass('stock_requisition') IS NULL AS gone, to_regclass('stock_count') IS NOT NULL AS kept`)).rows[0])
+        .toEqual({ gone: true, kept: true });
+    } finally {
+      rmSync(mainDir, { recursive: true, force: true });
+    }
+  });
 
   it('upgrade from S1: seeds Kitchen, Store Keeper (OQ-5) and Manager, each closed under requires; existing items stay No', async () => {
     const { schema, pool } = await freshSchema(UP_TO_S1);

@@ -102,12 +102,12 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
 export const ALL_CODES: PermissionCode[] = PERMISSION_CATALOG.map(item => item.code);
 export const GRANTABLE_CODES: PermissionCode[] = PERMISSION_CATALOG.filter(item => !item.owner_only).map(item => item.code);
 
-/** ADR-0019 D-02 Kitchen starting values (migrations 202612090020 + 202612090030). */
+/** ADR-0019 D-02 Kitchen starting values (migrations 202612090020 + 202612090050). */
 export const KITCHEN_CODES: PermissionCode[] = [
   'item.view', 'location.view', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create',
 ];
 
-/** ADR-0019 OQ-5 Store Keeper starting values (migrations 202612090030 demands + 202612090040 counts). */
+/** ADR-0019 OQ-5 Store Keeper starting values (migrations 202612090040 counts + 202612090050 demands). */
 export const STORE_KEEPER_CODES: PermissionCode[] = [
   'item.view', 'location.view', 'transfer.view', 'transfer.send', 'requisition.view', 'requisition.fulfil', 'count.view', 'count.enter',
 ];

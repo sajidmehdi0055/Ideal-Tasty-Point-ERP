@@ -74,26 +74,26 @@ describe('permission catalog (ADR-0015)', () => {
     expect(up).not.toMatch(/\('KITCHEN'/);
   });
 
-  it('the Kitchen seeds (migrations 202612090020 + 202612090030) equal KITCHEN_STARTING_CODES and are closed under requires', () => {
-    const seeded = seededFor('KITCHEN', ['202612090020_identity_kitchen_role.sql', '202612090030_inventory_kitchen_demand.sql']);
+  it('the Kitchen seeds (migrations 202612090020 + 202612090050) equal KITCHEN_STARTING_CODES and are closed under requires', () => {
+    const seeded = seededFor('KITCHEN', ['202612090020_identity_kitchen_role.sql', '202612090050_inventory_kitchen_demand.sql']);
     expect(seeded.sort()).toEqual([...KITCHEN_STARTING_CODES].sort());
     expect(missingRequirements(KITCHEN_STARTING_CODES)).toEqual([]);
   });
 
-  it('the Store Keeper demand seed (migration 202612090030, OQ-5) equals STORE_KEEPER_DEMAND_CODES and is closed under requires', () => {
-    const seeded = seededFor('STORE_KEEPER', ['202612090030_inventory_kitchen_demand.sql']);
+  it('the Store Keeper demand seed (migration 202612090050, OQ-5) equals STORE_KEEPER_DEMAND_CODES and is closed under requires', () => {
+    const seeded = seededFor('STORE_KEEPER', ['202612090050_inventory_kitchen_demand.sql']);
     expect(seeded.sort()).toEqual([...STORE_KEEPER_DEMAND_CODES].sort());
     expect(missingRequirements(STORE_KEEPER_DEMAND_CODES)).toEqual([]);
   });
 
   it('STORE_KEEPER_STARTING_CODES is what the S2 and S3 seeds give together, closed under requires', () => {
-    const seeded = seededFor('STORE_KEEPER', ['202612090030_inventory_kitchen_demand.sql', '202612090040_inventory_stock_count.sql']);
+    const seeded = seededFor('STORE_KEEPER', ['202612090040_inventory_stock_count.sql', '202612090050_inventory_kitchen_demand.sql']);
     expect(seeded.sort()).toEqual([...STORE_KEEPER_STARTING_CODES].sort());
     expect(missingRequirements(STORE_KEEPER_STARTING_CODES)).toEqual([]);
   });
 
-  it('every requires list written in the 202612090030 seed steps matches the catalog', () => {
-    const up = readFileSync(resolve('migrations', '202612090030_inventory_kitchen_demand.sql'), 'utf8').split('-- Down Migration')[0]!;
+  it('every requires list written in the 202612090050 seed steps matches the catalog', () => {
+    const up = readFileSync(resolve('migrations', '202612090050_inventory_kitchen_demand.sql'), 'utf8').split('-- Down Migration')[0]!;
     const steps = [...up.matchAll(/\(\d+, '([A-Z_]+)', '([a-z_.]+)', ARRAY\[([^\]]*)\]/g)];
     expect(steps.length).toBe(15);
     for (const [, role, code, list] of steps) {
@@ -102,9 +102,9 @@ describe('permission catalog (ADR-0015)', () => {
     }
   });
 
-  it('the migrations seed MANAGER with exactly the grantable codes (1B seed + ADR-0018 + S1 + S2 requisition codes + S3 count codes)', () => {
+  it('the migrations seed MANAGER with exactly the grantable codes (1B seed + ADR-0018 + S1 + S3 count codes + S2 requisition codes)', () => {
     const seeded = seededFor('MANAGER', ['202612090003_identity_permissions.sql', '202612090010_inventory_negative_stock_transfers.sql',
-      '202612090020_identity_kitchen_role.sql', '202612090030_inventory_kitchen_demand.sql', '202612090040_inventory_stock_count.sql']);
+      '202612090020_identity_kitchen_role.sql', '202612090040_inventory_stock_count.sql', '202612090050_inventory_kitchen_demand.sql']);
     expect(seeded.sort()).toEqual([...GRANTABLE_CODES].sort());
   });
 

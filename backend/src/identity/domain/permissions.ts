@@ -154,7 +154,7 @@ export function inCatalogOrder(codes: Iterable<string>): string[] {
 
 /**
  * Kitchen starting permissions (ADR-0019 D-02, seeded by migrations
- * 202612090020_identity_kitchen_role and 202612090030_inventory_kitchen_demand):
+ * 202612090020_identity_kitchen_role and 202612090050_inventory_kitchen_demand):
  * view items and locations, view and receive transfers, view and create
  * demands (own kitchen only). Not receiving more than was sent.
  */
@@ -164,7 +164,7 @@ export const KITCHEN_STARTING_CODES: readonly string[] = Object.freeze([
 
 /**
  * Store Keeper starting permissions for kitchen demands (ADR-0019 OQ-5, seeded
- * by migration 202612090030_inventory_kitchen_demand, closed under `requires`):
+ * by migration 202612090050_inventory_kitchen_demand, closed under `requires`):
  * view demands and send from them / close a remainder, with what those require.
  */
 export const STORE_KEEPER_DEMAND_CODES: readonly string[] = Object.freeze([
