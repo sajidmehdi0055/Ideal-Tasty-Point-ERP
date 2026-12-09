@@ -136,10 +136,11 @@ export class NotificationStreamHub {
       else start = parsed.seq;
     }
     let dataSeq = 0;
+    let lastData = 0;
     let dataReset = false;
     let kitchenSet: string[] | null = null;
     if (live && this.live) {
-      const lastData = await this.live.lastSeq(principal.context.branchId);
+      lastData = await this.live.lastSeq(principal.context.branchId);
       dataSeq = lastData;
       kitchenSet = await this.live.kitchenSet(principal.context);
       if (header !== undefined && !(parsed && !v2 && parsed.node === this.opts.node)) {
@@ -164,7 +165,7 @@ export class NotificationStreamHub {
     };
     this.write(stream, 'hello', {
       node: this.opts.node, last_seq: summary.lastSeq, unread_count: summary.unreadCount, action_count: summary.actionCount,
-      ...(live ? { data_seq: dataSeq, topics } : {}),
+      ...(live ? { data_seq: lastData, topics } : {}),
     });
     if (reset) this.write(stream, 'reset', {});
     if (dataReset) this.write(stream, 'data_reset', { types: topics }, this.idOf(stream));

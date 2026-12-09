@@ -1,0 +1,167 @@
+import Fastify from 'fastify';
+import { describe, expect, it, vi } from 'vitest';
+import type { AuthContext } from '../../src/auth/context.js';
+import { requisitionLiveFields, transferLiveFields } from '../../src/inventory/domain/live-rows.js';
+import type { NotificationRepository } from '../../src/notifications/application/ports.js';
+import { NotificationStreamHub, parseV2EventId, type LiveDataSource } from '../../src/notifications/application/stream-hub.js';
+import { acceptedTopics, canSeeChange, type LiveChange } from '../../src/platform/live/visibility.js';
+
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const UPPER = id(1);
+const UPPER_FREEZER = id(2);
+const LOWER = id(3);
+const STORE = id(4);
+const ctx = (role: string, permissions: string[], extra: Partial<AuthContext> = {}): AuthContext =>
+  ({ userId: id(90), role, branchId: 'b1', permissions: new Set(permissions), ...extra });
+const change = (over: Partial<LiveChange> = {}): LiveChange => ({
+  branch_id: 'b1', type: 'TRANSFER', id: id(50), location_ids: [STORE, UPPER_FREEZER], view_permission: 'transfer.view',
+  version: '10', seq: 1, op: 'UPSERT', fields: { id: id(50) }, ...over,
+});
+
+describe('canSeeChange: the one visibility rule (live data design 5)', () => {
+  it('needs the same branch and the view permission of the list API', () => {
+    expect(canSeeChange(ctx('MANAGER', ['transfer.view']), null, change())).toBe(true);
+    expect(canSeeChange(ctx('MANAGER', ['transfer.view'], { branchId: 'b2' }), null, change())).toBe(false);
+    expect(canSeeChange(ctx('MANAGER', ['requisition.view']), null, change())).toBe(false);
+    // a per-user Block removes the code from the effective set
+    expect(canSeeChange(ctx('STORE_KEEPER', []), null, change())).toBe(false);
+  });
+
+  it('Kitchen: at least one location in the kitchen set; no link, no set or no location never matches (fails closed)', () => {
+    const cook = ctx('KITCHEN', ['transfer.view', 'requisition.view'], { kitchenLocationId: UPPER });
+    expect(canSeeChange(cook, [UPPER, UPPER_FREEZER], change())).toBe(true);
+    expect(canSeeChange(cook, [UPPER, UPPER_FREEZER], change({ location_ids: [STORE, LOWER] }))).toBe(false);
+    expect(canSeeChange(cook, [], change())).toBe(false);
+    expect(canSeeChange(cook, null, change())).toBe(false);
+    expect(canSeeChange(cook, [UPPER], change({ type: 'BULK', location_ids: [] }))).toBe(false);
+    expect(canSeeChange(ctx('MANAGER', ['transfer.view']), null, change({ location_ids: [] }))).toBe(true);
+  });
+
+  it('topics: unknown values dropped, only types whose view permission the caller holds', () => {
+    const manager = ctx('MANAGER', ['transfer.view', 'requisition.view']);
+    expect(acceptedTopics('transfer, REQUISITION,POS,STOCK_POSITION', manager)).toEqual(['TRANSFER', 'REQUISITION']);
+    expect(acceptedTopics(undefined, manager)).toEqual([]);
+    expect(acceptedTopics('STOCK_POSITION', ctx('MANAGER', ['stock.view']))).toEqual(['STOCK_POSITION']);
+  });
+
+  it('ids: v2:<node>:<notification seq>:<data seq>; anything else is not a v2 id', () => {
+    expect(parseV2EventId('v2:main:4:17')).toEqual({ node: 'main', seq: 4, dataSeq: 17 });
+    for (const bad of [undefined, 'v1:main:4', 'v2:main:4', 'v2:ma in:1:2', 'v2:main:-1:2']) expect(parseV2EventId(bad)).toBeNull();
+  });
+
+  it('fields schemas are strict: no balance, quantity or reason key can pass', () => {
+    const t = { id: id(1), transfer_number: 'TRF-000001', status: 'SENT', from_location_id: id(2), from_location_name: 'A', to_location_id: id(3),
+      to_location_name: 'B', requisition_number: null, line_count: 1, created_at: '2026-12-10T00:00:00.000Z', updated_at: '2026-12-10T00:00:00.000Z', live_version: '5' };
+    expect(transferLiveFields.safeParse(t).success).toBe(true);
+    for (const extra of ['balance_after', 'sent_quantity', 'status_reason', 'price']) expect(transferLiveFields.safeParse({ ...t, [extra]: '1' }).success).toBe(false);
+    const r = { id: id(1), requisition_number: 'REQ-000001', status: 'OPEN', kitchen_location_id: id(2), kitchen_location_name: 'K', needed_by: null,
+      line_count: 1, lines_waiting: 1, lines_ready: 0, created_by: 'u', created_by_name: null, created_at: '2026-12-10T00:00:00.000Z',
+      updated_at: '2026-12-10T00:00:00.000Z', live_version: '5' };
+    expect(requisitionLiveFields.safeParse(r).success).toBe(true);
+    for (const extra of ['note', 'requested_quantity', 'status_reason']) expect(requisitionLiveFields.safeParse({ ...r, [extra]: 'x' }).success).toBe(false);
+  });
+});
+
+function frames(body: string) {
+  return body.split('\n\n').filter(Boolean).filter(f => !f.startsWith(':')).map((frame) => {
+    const fields = Object.fromEntries(frame.split('\n').map(l => [l.slice(0, l.indexOf(': ')), l.slice(l.indexOf(': ') + 2)]));
+    return { id: fields.id, event: fields.event, data: JSON.parse(fields.data ?? '{}') };
+  });
+}
+
+describe('stream hub data delivery (design 6, 8)', () => {
+  const manager = ctx('MANAGER', ['transfer.view', 'requisition.view']);
+  const repository: NotificationRepository = {
+    list: vi.fn(), get: vi.fn(), markRead: vi.fn(), markDelivered: vi.fn(), recordAction: vi.fn(),
+    summary: vi.fn(async () => ({ lastSeq: 3, unreadCount: 0, actionCount: 0 })), changesSince: vi.fn(async () => []),
+  };
+  function hubApp(rows: LiveChange[], options: { lastSeq?: number; maxEventsPerSecond?: number; resetThreshold?: number; dataCatchUpLimit?: number } = {}) {
+    const source: LiveDataSource = {
+      lastSeq: vi.fn(async () => options.lastSeq ?? rows.at(-1)?.seq ?? 0),
+      changesSince: vi.fn(async (_b, seq: number, limit: number) => rows.filter(r => r.seq > seq).slice(0, limit)),
+      kitchenSet: vi.fn(async () => null),
+    };
+    const hub = new NotificationStreamHub(repository, {
+      open: async () => ({ context: manager, sessionId: null, expiresAt: new Date(Date.now() + 40) }), recheck: async () => manager,
+    }, { node: 'main', maxEventsPerSecond: options.maxEventsPerSecond ?? 50, resetThreshold: options.resetThreshold ?? 200,
+      dataCatchUpLimit: options.dataCatchUpLimit ?? 500, pingMs: 60_000, pollMs: 60_000, recheckMs: 60_000 }, source);
+    const app = Fastify();
+    app.get('/stream', (request, reply) => hub.handle(request, reply));
+    return { app, source };
+  }
+  const t = (seq: number, over: Partial<LiveChange> = {}) => change({ seq, id: id(100 + seq), version: String(seq), ...over });
+
+  it('with X-Live-Topics: hello has data_seq and topics; catch-up from a v2 id, each entity once at its latest version, v2 ids', async () => {
+    const rows = [t(5), t(6, { id: id(105), version: '60' }), t(7, { type: 'REQUISITION', view_permission: 'requisition.view' }), t(8, { branch_id: 'b2' })];
+    const { app } = hubApp(rows);
+    const response = await app.inject({ method: 'GET', url: '/stream', headers: { 'x-live-topics': 'TRANSFER,REQUISITION', 'last-event-id': 'v2:main:3:4' } });
+    const got = frames(response.body);
+    expect(got[0]).toMatchObject({ event: 'hello', data: { data_seq: 8, topics: ['TRANSFER', 'REQUISITION'] } });
+    const data = got.filter(f => f.event === 'data');
+    expect(data.map(f => [f.data.id, f.data.version])).toEqual([[id(105), '60'], [id(107), '7']]);
+    expect(data.map(f => f.id)).toEqual(['v2:main:3:6', 'v2:main:3:7']);
+    await app.close();
+  });
+
+  it('without X-Live-Topics (a P1a client): no data, v1 ids, hello as before', async () => {
+    const { app } = hubApp([t(5)]);
+    const got = frames((await app.inject({ method: 'GET', url: '/stream', headers: { 'last-event-id': 'v1:main:3' } })).body);
+    expect(got[0]!.data).toEqual({ node: 'main', last_seq: 3, unread_count: 0, action_count: 0 });
+    expect(got.some(f => f.event === 'data' || f.event === 'data_reset')).toBe(false);
+    await app.close();
+  });
+
+  it('a v1 id resumes notifications and starts data at now; another node or too far behind gives data_reset', async () => {
+    const rows = Array.from({ length: 12 }, (_, i) => t(i + 1));
+    const v1 = hubApp(rows);
+    const fromV1 = frames((await v1.app.inject({ method: 'GET', url: '/stream', headers: { 'x-live-topics': 'TRANSFER', 'last-event-id': 'v1:main:3' } })).body);
+    expect(fromV1.some(f => f.event === 'data' || f.event === 'data_reset')).toBe(false);
+    await v1.app.close();
+    for (const lastId of ['v2:cloud:3:1', 'v2:main:3:1']) {
+      const h = hubApp(rows, { dataCatchUpLimit: 5 });
+      const got = frames((await h.app.inject({ method: 'GET', url: '/stream', headers: { 'x-live-topics': 'TRANSFER', 'last-event-id': lastId } })).body);
+      expect({ lastId, reset: got.find(f => f.event === 'data_reset')?.data }).toEqual({ lastId, reset: { types: ['TRANSFER'] } });
+      expect(got.some(f => f.event === 'data')).toBe(false);
+      await h.app.close();
+    }
+  });
+
+  it('caps: more than the reset threshold of one type, or over the per-second cap, becomes one data_reset', async () => {
+    const many = Array.from({ length: 6 }, (_, i) => t(i + 1));
+    const threshold = hubApp(many, { resetThreshold: 5 });
+    const a = frames((await threshold.app.inject({ method: 'GET', url: '/stream', headers: { 'x-live-topics': 'TRANSFER', 'last-event-id': 'v2:main:3:0' } })).body);
+    expect(a.filter(f => f.event === 'data')).toHaveLength(0);
+    expect(a.filter(f => f.event === 'data_reset').map(f => f.data)).toEqual([{ types: ['TRANSFER'] }]);
+    await threshold.app.close();
+    const rate = hubApp(many, { maxEventsPerSecond: 4 });
+    const b = frames((await rate.app.inject({ method: 'GET', url: '/stream', headers: { 'x-live-topics': 'TRANSFER', 'last-event-id': 'v2:main:3:0' } })).body);
+    expect(b.filter(f => f.event === 'data')).toHaveLength(4);
+    expect(b.filter(f => f.event === 'data_reset').map(f => f.data)).toEqual([{ types: ['TRANSFER'] }]);
+    expect(b.at(-2)!.id).toBe('v2:main:3:6');
+    await rate.app.close();
+  });
+
+  it('identity_changed re-checks only the matching streams at once', async () => {
+    const recheck = vi.fn(async () => null);
+    const hub = new NotificationStreamHub(repository, {
+      open: async () => ({ context: manager, sessionId: 's-1', expiresAt: new Date(Date.now() + 60_000) }), recheck,
+    }, { node: 'main', pingMs: 60_000, pollMs: 60_000, recheckMs: 60_000 });
+    const app = Fastify();
+    app.get('/stream', (request, reply) => hub.handle(request, reply));
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    const address = app.server.address();
+    const controller = new AbortController();
+    const response = await fetch(`http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}/stream`, { signal: controller.signal });
+    expect(response.status).toBe(200);
+    hub.identityChanged('user:someone-else');
+    hub.identityChanged('session:s-2');
+    hub.identityChanged('role:KITCHEN');
+    expect(recheck).not.toHaveBeenCalled();
+    hub.identityChanged('session:s-1');
+    await vi.waitFor(() => expect(hub.openStreams).toBe(0));
+    expect(recheck).toHaveBeenCalledTimes(1);
+    expect(await response.text()).toContain('event: revoked');
+    controller.abort();
+    await app.close();
+  });
+});
