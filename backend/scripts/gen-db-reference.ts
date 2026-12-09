@@ -6,7 +6,7 @@
  * DATABASE.md is read from the schema `public` of the database in
  * DATABASE_URL, which must be a freshly migrated test or demo database: the
  * script refuses (exit 2) unless its name ends in _test or _demo, and only
- * reads (read-only session). Regenerate after every migration, permission or
+ * reads (inside a READ ONLY transaction, checked with SHOW transaction_read_only). Regenerate after every migration, permission or
  * error-code change; tests/unit/reference-docs.test.ts and
  * tests/integration/db-reference-postgres.test.ts fail while a file is stale.
  */
@@ -26,12 +26,25 @@ const USAGE = 'Usage: npm run db:reference [-- --no-db] [-- --check]';
 async function renderDatabase(): Promise<string> {
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) throw new ReferenceRefused('DATABASE_URL is not set. Point it at a freshly migrated database whose name ends in _test or _demo (or use --no-db).');
-  const pool = new Pool({ connectionString: databaseUrl, max: 1, options: '-c search_path=public -c default_transaction_read_only=on' });
+  const pool = new Pool({ connectionString: databaseUrl, max: 1 });
+  const client = await pool.connect();
   try {
-    const database = (await pool.query<{ name: string }>('SELECT current_database() AS name')).rows[0]?.name ?? '';
+    const database = (await client.query<{ name: string }>('SELECT current_database() AS name')).rows[0]?.name ?? '';
     assertReferenceDatabaseName(database);
-    return await renderDatabaseReference(pool, 'public');
+    // Enforced here, not through connection options: a connection string can
+    // override `options` (e.g. ?options=-c default_transaction_read_only=off).
+    await client.query('BEGIN TRANSACTION READ ONLY');
+    await client.query('SET LOCAL search_path = public');
+    const readOnly = (await client.query<{ transaction_read_only: string }>('SHOW transaction_read_only')).rows[0]?.transaction_read_only;
+    if (readOnly !== 'on') throw new ReferenceRefused('Could not open a read-only transaction; nothing was read.');
+    const text = await renderDatabaseReference(client, 'public');
+    await client.query('COMMIT');
+    return text;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
   } finally {
+    client.release();
     await pool.end();
   }
 }
