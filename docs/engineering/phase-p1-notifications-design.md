@@ -876,3 +876,7 @@ Not asked (technical, decided in this design): SSE instead of WebSocket; Web Pus
 | NQ-5 | **(a) approve directly from the lock-screen notification**, with the owner-accepted safeguards: only on a phone where the approver's own login is active (the push subscription belongs to that user and session), the phone must have its own PIN / fingerprint lock (an Owner policy — a web app cannot verify it), and every such approval is recorded as "from notification" with the device. |
 | NQ-6 | WhatsApp / SMS later (after the store pilot). |
 | NQ-7 | (a) keep the 30-minute logout everywhere for the pilot; revisit with P4 / Q-013. |
+
+### 15.1 Owner answer: phone session for approvers (2026-12-09, ~19:00)
+
+NQ-8 (raised by section 4.4: lock-screen Approve needs a live session): **longer login on approval phones**. Only Owner / Manager phones with notifications switched on ("approval phones") keep the session for up to **12 hours of inactivity, at most 7 days**; the Owner can end any phone's session at once from Users. All other devices keep the 30-minute rule (NQ-7, Q-013). Implementation: a per-device session class set when the user enables push on that phone, audited; the refresh-token rules of ADR-0014 (rotation, reuse detection, password change) apply unchanged.
