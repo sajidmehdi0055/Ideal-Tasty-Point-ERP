@@ -695,7 +695,7 @@ It is called inside the existing `withTransaction(pool, client => …)` blocks o
 
 | Where (repository method) | Condition, checked on the state after the change, in the same transaction | Event(s); dedupe key |
 |---|---|---|
-| `PgRequisitionRepository.create` | some line WAITING | `requisition.approval_needed`; `req:<id>:approval:create` |
+| `PgRequisitionRepository.create` | some line needs approval | `requisition.approval_needed`; `req:<id>:approval:create` |
 | | some line has `can_send_quantity > 0` | `requisition.ready_to_send`; `req:<id>:ready:create` |
 | `PgRequisitionRepository.decide` | no line needs approval any more | `requisition.approval_resolved` (outcome APPROVED / REJECTED / MIXED, by name); `req:<id>:approval:resolved:<first decision id>` |
 | | some lines still need approval, but fewer than before | `requisition.approval_needed` with the remaining lines (a new version: unread notifications update, 2.5; tokens of the old version answer `NOTIFICATION_CHANGED`); `req:<id>:approval:decision:<first decision id>` |
