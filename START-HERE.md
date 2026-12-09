@@ -9,6 +9,7 @@ The first file every new chat or agent reads. It is a map, not the rules: the fu
 - **The owner** decides every business rule. He talks only to the **Master** (the main Claude session, the Manager Agent), in **Roman Urdu** and plain business language. Specialist agents never talk to him.
 - Stack (approved, ADR-0004): TypeScript on Node 24, Fastify, Zod, PostgreSQL with plain SQL migrations (node-pg-migrate), Vitest; React web frontend in `frontend/`. Development is Claude only (no other AI tools).
 - One backend, one database, many apps (ADR-0020 D-01); hosted server plus a local server in the restaurant with two-way sync (ADR-0020 D-02).
+- **Speed first (ADR-0021, owner):** fastest data and notifications; screens never reload whole — only what changed updates; one request per screen view with display fields, server paging, cached master data, code splitting, indexes; measured targets in ADR-0021 D-03.
 
 ## 2. The rules in one screen
 

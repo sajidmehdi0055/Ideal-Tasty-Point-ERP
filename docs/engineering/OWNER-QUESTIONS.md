@@ -81,6 +81,7 @@ A recommendation is the Master's proposal, not an approved rule.
 
 | ID | Decision | Date | Record |
 |---|---|---|---|
+| Q-045 | Speed first: fastest data and notifications; screens update only what changed | 2026-12-09 | [ADR-0021](../decisions/ADR-0021-speed-first.md) |
 | Q-043 | Recovery app collects from credit customers; rider cash is collected at the POS counter | 2026-12-09 | ADR-0020 (update) |
 | Q-042 | Notifications right after kitchen demand, before the store pilot | 2026-12-09 | ADR-0020 (update) |
 | Q-041 | Phone apps start as installable web apps | 2026-12-09 | ADR-0020 (update) |
