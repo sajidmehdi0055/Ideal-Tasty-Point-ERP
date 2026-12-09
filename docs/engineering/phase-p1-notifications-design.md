@@ -3,6 +3,8 @@
 Date: 2026-12-09. Author: Architect / Database (design only, no code). Branch: `feat/notifications-design`.
 Status: **DRAFT design for the Master.** Nothing here is built, migrated or approved beyond what ADR-0020 already records.
 
+Contents: 1 Scope and sources · 2 Event model · 3 Delivery · 4 Actions from a notification · 5 Escalation (PROPOSED) · 6 First events and producer hooks · 7 Offline constraints for P4 · 8 API contract · 9 Screens · 10 Permission codes · 11 Migration plan · 12 Risks · 13 Slice plan and acceptance criteria · 14 Owner questions
+
 ## 1. Scope and sources
 
 **Binding owner decisions** ([ADR-0020](../decisions/ADR-0020-plan-v2-platform-modules-purchaser-app.md)):
@@ -161,7 +163,7 @@ The worker resolves recipients when it processes the event, from the permissions
 1. Candidate users: `app_user.active` in the event's `branch_id`.
 2. Effective permissions computed exactly like login (ADR-0015: role ∪ Allow − Block, `requires`, Owner = all), by a new identity repository method `listUsersWithPermission(branchId, code): {userId, role, kitchenLocationId}[]` that reuses `effectivePermissions()` from `identity/domain/permissions.ts`, so there is one rule.
 3. Keep users holding the event type's `required_permission` (table in 6.1).
-4. **Location scope** (phase4 design 1.3, same helper `allowedLocationIds`): a Kitchen user is kept only when the event's `location_id` is in their kitchen set; a Kitchen user without a link is never kept (fails closed). Events of a kitchen's demand use the demand's kitchen as `location_id`.
+4. **Location scope** (phase4 design 1.3): a Kitchen user is kept only when the event's `location_id` is in their kitchen set, tested in the same query with the S2 SQL function `inventory_kitchen_of(location_id) = app_user.kitchen_location_id` (the same rule as the `allowedLocationIds` helper in `inventory/persistence/kitchen-scope.ts`, so there is still one definition of a kitchen set); a Kitchen user without a link, or an event without a location, never matches (fails closed). Other roles are not location-limited, as today. Events of a kitchen's demand use the demand's kitchen as `location_id`.
 5. Drop the actor (`actor_id`): nobody is notified of their own action.
 6. If an Owner has set escalation tiers for this event type (section 5, PROPOSED), keep only the first-tier roles; otherwise everybody left gets it at once (the owner's words: "fauran … authorize person").
 
@@ -172,7 +174,7 @@ If nobody is left, the event is processed with no notification and the worker lo
 ### 2.5 Dedupe and collapse
 
 - **Event level:** `outbox_event.dedupe_key` is UNIQUE and built from the business fact that caused it, e.g. `requisition.approval_needed:<requisition_id>:create`, `stock.went_negative:<item>:<location>:<ledger_seq>`. The writer uses `INSERT … ON CONFLICT (dedupe_key) DO NOTHING`, so a repeated producer call (or, in P4, a replayed sync batch) cannot create a second event. A rolled-back business transaction removes its event with it.
-- **Recipient level:** `UNIQUE (event_id, recipient)` is not enough when the same record raises the same need twice (e.g. new lines become waiting, OQ-2). The partial unique index `notification_one_open_action` allows **one open actionable notification per recipient, event type and record**. For a second event of the same kind on the same record, the worker:
+- **Recipient level:** the same record can raise the same need twice (e.g. more lines become waiting, OQ-2), which would give a person two open alerts for one demand. The partial unique index `notification_one_open_action` allows **one open actionable notification per recipient, event type and record**. For a second event of the same kind on the same record, the worker:
   - if the open row is still **unread**: updates it in place (new `event_id`, new text, `occurrences + 1`, new `change_seq`) and queues a new push;
   - if it was **already read**: resolves it with outcome `SUPERSEDED` and inserts a fresh unread row (the index allows it because the old one is resolved). This keeps `read_at` set-once and still alerts the person again.
 
@@ -405,12 +407,13 @@ One **notification worker** runs inside every API process (`startNotificationWor
 
 | Work | Claim | Processing | Safe with several processes because |
 |---|---|---|---|
-| Outbox events | `SELECT … FROM outbox_event WHERE processed_at IS NULL AND next_attempt_at <= clock_timestamp() ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 20` | Inside the same transaction (database work only): recipients, notification upserts, push_delivery rows, timers, `processed_at` | A row is locked by one process; a crash rolls everything back and another process takes it. `UNIQUE` indexes stop doubles even if a bug processes twice. |
+| Outbox events | `SELECT … FROM outbox_event WHERE processed_at IS NULL AND next_attempt_at <= clock_timestamp() ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1`, one event per transaction, in a loop until none is due | Inside the same transaction (database work only): recipients, notification upserts, push_delivery rows, timers, `processed_at` | A row is locked by one process; a crash rolls everything back and another process takes it. `UNIQUE` indexes stop doubles even if a bug processes twice. |
 | Escalation timers | `… FROM notification_escalation_timer WHERE status = 'PENDING' AND due_at <= clock_timestamp() FOR UPDATE SKIP LOCKED` | Same transaction: event resolved → `CANCELLED`; else notify the step's recipients (`escalation_step = n`, title "Still waiting: …"), queue pushes, `FIRED` | Same as above; times come from the database clock, so server clocks do not matter. |
 | Push deliveries | `… FROM push_delivery WHERE status = 'PENDING' AND not_before <= now AND next_attempt_at <= now AND (lease_until IS NULL OR lease_until < now) FOR UPDATE SKIP LOCKED`, set `lease_until = now + 60 s`, commit | The HTTPS call happens **outside** any transaction; the result is written in a second short transaction | A crash after sending and before recording ends the lease and the push is sent again: the same `Topic` and `tag` make the phone show it once. |
 
 - **Wake-up:** producers `pg_notify('outbox')` in the business transaction; the worker also polls every 5 seconds (outbox, push) and 15 seconds (timers). Polling is a single indexed query, negligible load.
-- **Order per record:** processing a resolve event locks the open need events of that record (`FOR UPDATE`, not SKIP LOCKED), so it waits for a need event that is being processed at that moment and then resolves its fresh notifications. A need event processed **after** its resolve event finds `resolved_at` already set and creates nothing. User cursors are always locked in user-id order, so two worker transactions cannot deadlock on them.
+- **Order per record:** processing a resolve event locks the open need events of that record (`FOR UPDATE`, not SKIP LOCKED), so it waits for a need event that is being processed at that moment and then resolves its fresh notifications. A need event processed **after** its resolve event finds `resolved_at` already set and creates nothing.
+- **Lock order, no deadlocks:** a worker transaction holds one claimed event, then (resolve events only) the need events of that record, then user cursors in user-id order. Because each transaction claims a single event and a need event never waits for another event, no cycle can form. A batch of several events per transaction is deliberately not used: two batches could each hold the need event the other's resolve event waits for.
 - **Failures:** an event that throws gets `attempts + 1`, `last_error` (a code), and `next_attempt_at` with back-off (5 s, 30 s, 2 min, 10 min, then hourly). After 10 attempts the worker logs `NOTIFICATION_EVENT_STUCK` (event id and type only) at error level on every further attempt. The Owner's settings screen shows the number of stuck events and failed pushes (8.4).
 
 ---
@@ -423,7 +426,7 @@ ADR-0020 D-03 proposed "demand approval, minus stock, excess receipt, new order,
 
 | Event type | Kind, buttons | Recipients: required permission and scope (2.4) | Facts (2.3; never balances) | Opens | Resolved by |
 |---|---|---|---|---|---|
-| `requisition.approval_needed` — demand line needs approval | ACTION, Approve / Reject | `requisition.approve`; location = the demand's kitchen (Kitchen users only if that kitchen is theirs) | requisition id and number, kitchen name, created by name, needed by, waiting lines `[{ line_id, item_code, item_name, requested_quantity, unit }]` (at most 20; more → no buttons, "Open" only), total waiting count | `/stock/demands/:id` | `requisition.approval_resolved`: no line WAITING any more (decided, closed, or demand cancelled) |
+| `requisition.approval_needed` — demand line needs approval | ACTION, Approve / Reject | `requisition.approve`; location = the demand's kitchen (Kitchen users only if that kitchen is theirs) | requisition id and number, kitchen name, created by name, needed by, waiting lines `[{ line_id, item_code, item_name, requested_quantity, unit }]` (at most 10; more → no buttons, "Open" only), total waiting count | `/stock/demands/:id` | `requisition.approval_resolved`: no line WAITING any more (decided, closed, or demand cancelled) |
 | `requisition.ready_to_send` — demand ready to send (Store Keeper) | ACTION, no buttons ("Open" → Send from demand) | `requisition.fulfil`; location = the demand's kitchen | requisition id and number, kitchen name, number of lines that can be sent, needed by | `/stock/demands/:id` | `requisition.ready_resolved`: nothing left that can be sent (all sent, closed or cancelled) |
 | `stock.went_negative` — stock went below zero | INFO | `stock.negative.view` (requires `stock.view`); location = where it went below zero | item code and name, location name, the document that did it (`TRF-…`) — **no balance**; the Minus stock screen shows it to people allowed to see it | `/stock/negative` | — (information) |
 | `transfer.excess_received` — more received than sent | INFO | `stock.negative.view` (PROPOSED: the people who watch the minus list, ADR-0018 D-03); location = the sending location | transfer number, from / to names, received-by name, lines `[{ item_name, sent_quantity, received_quantity, unit }]` (transfer quantities, not balances) | `/transfers?open=:id` (new query parameter that opens the transfer detail) | — (information) |
@@ -505,14 +508,16 @@ JSON bodies; the usual error shape `{ "error": CODE, "message": "…", …detail
   "title": "Approval needed: REQ-000042 (Upper Kitchen)", "body": "2 items waiting · by Upper Kitchen Login",
   "link": "/stock/demands/6f1c…", "actions": ["APPROVE", "REJECT"],
   "entity_type": "REQUISITION", "entity_id": "6f1c…",
-  "payload": { "requisition_number": "REQ-000042", "waiting_line_ids": ["l2", "l5"] },
+  "payload": { "requisition_number": "REQ-000042", "kitchen_name": "Upper Kitchen",
+               "waiting_lines": [ { "line_id": "l2", "item_name": "Chicken", "requested_quantity": "12", "unit": "kg" },
+                                  { "line_id": "l5", "item_name": "Mutton", "requested_quantity": "5", "unit": "kg" } ] },
   "occurrences": 1, "escalation_step": 0,
   "created_at": "2026-12-10T03:10:01.120Z", "updated_at": "2026-12-10T03:10:01.120Z",
   "read_at": null, "acted_at": null,
   "resolved_at": null, "resolution": null }
 ```
 
-A resolved one carries `"resolution": { "outcome": "APPROVED", "by_name": "Ali", "at": "2026-12-10T03:14:40.000Z" }` and `"actions": []` in responses. Outcomes: `APPROVED`, `REJECTED`, `MIXED`, `SENT`, `CLOSED`, `CANCELLED`, `RECEIVED`, `SENT_BACK`, `FINALISED`, `SUPERSEDED`.
+`title` and `body` are short and safe for a lock screen (3.2, NQ-4); the in-app panel may also show `payload` details, which only the logged-in recipient sees. A resolved one carries `"resolution": { "outcome": "APPROVED", "by_name": "Ali", "at": "2026-12-10T03:14:40.000Z" }` and `"actions": []` in responses. Outcomes: `APPROVED`, `REJECTED`, `MIXED`, `SENT`, `CLOSED`, `CANCELLED`, `RECEIVED`, `SENT_BACK`, `FINALISED`, `SUPERSEDED`.
 
 ### 8.2 Endpoints (P1a)
 
