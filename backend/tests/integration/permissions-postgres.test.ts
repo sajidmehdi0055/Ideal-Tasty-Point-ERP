@@ -5,7 +5,7 @@ import { buildApp } from '../../src/app.js';
 import type { AuthContext } from '../../src/auth/context.js';
 import type { IdentityConfig } from '../../src/identity/config.js';
 import { createOwnerAccount } from '../../src/identity/application/user-service.js';
-import { GRANTABLE_CODES } from '../../src/identity/domain/permissions.js';
+import { GRANTABLE_CODES, STORE_KEEPER_COUNT_CODES } from '../../src/identity/domain/permissions.js';
 import { PgIdentityRepository } from '../../src/identity/persistence/pg-identity-repository.js';
 import { PgItemRepository } from '../../src/inventory/persistence/pg-item-repository.js';
 import { PgUomRepository } from '../../src/inventory/persistence/pg-uom-repository.js';
@@ -89,19 +89,20 @@ describe('Identity 1B: permission matrix (real PostgreSQL)', () => {
 
   afterAll(async () => { await app.close(); await runtime.end(); await admin.end(); });
 
-  it('seeds MANAGER with every grantable code and STORE_KEEPER with none', async () => {
+  it('seeds MANAGER with every grantable code and STORE_KEEPER with the S3 count set only (ADR-0019 OQ-5)', async () => {
     const rows = (await admin.query('SELECT role, permission_code, granted_by FROM role_permission ORDER BY role, permission_code')).rows;
     expect(rows.filter(r => r.role === 'MANAGER').map(r => r.permission_code)).toEqual([...GRANTABLE_CODES].sort());
-    expect(rows.filter(r => r.role === 'STORE_KEEPER')).toEqual([]);
+    expect(rows.filter(r => r.role === 'STORE_KEEPER').map(r => r.permission_code)).toEqual([...STORE_KEEPER_COUNT_CODES].sort());
     expect(rows.every(r => r.granted_by === null)).toBe(true);
     const matrix = await app.inject({ method: 'GET', url: '/api/permissions', headers: await ownerAuth() });
     expect(matrix.json().roles.MANAGER).toEqual([...GRANTABLE_CODES]);
-    expect((await login('first.owner', OWNER_PASSWORD)).user.permissions).toHaveLength(32);
+    expect((await login('first.owner', OWNER_PASSWORD)).user.permissions).toHaveLength(35);
   });
 
   it('a Store Keeper allowed receipt.create can receive goods but cannot adjust stock', async () => {
     const keeper = await activeUser('perm.keeper', 'STORE_KEEPER');
-    expect(keeper.permissions).toEqual([]);
+    // Since S3 the Store Keeper starts with the count codes (and what they require) only.
+    expect(keeper.permissions).toEqual([...STORE_KEEPER_COUNT_CODES]);
     const item = await items.create({ item_name: `Ghee ${suffix.slice(0, 6)}`, primary_item_type: 'RAW_MATERIAL', base_uom: 'kg', brand: 'Generic / No Brand' }, owner);
     const brand = await brands.create({ name: `Brand ${suffix.slice(0, 6)}` }, owner);
     const tin = (await admin.query(`SELECT id FROM uom_master WHERE name = 'TIN'`)).rows[0].id;
@@ -120,7 +121,7 @@ describe('Identity 1B: permission matrix (real PostgreSQL)', () => {
     const incomplete = await app.inject({ method: 'PUT', url: '/api/permissions/roles/STORE_KEEPER', headers: await ownerAuth(), payload: { permissions: ['receipt.create'] } });
     expect(incomplete.statusCode).toBe(400);
     expect(incomplete.json()).toMatchObject({ error: 'PERMISSION_REQUIRES', missing: [{ code: 'receipt.create', requires: ['receipt.view', 'po.view'] }] });
-    expect((await admin.query(`SELECT count(*)::int AS n FROM role_permission WHERE role = 'STORE_KEEPER'`)).rows[0].n).toBe(0);
+    expect((await admin.query(`SELECT count(*)::int AS n FROM role_permission WHERE role = 'STORE_KEEPER'`)).rows[0].n).toBe(STORE_KEEPER_COUNT_CODES.length);
 
     // Without pack_variant.view (and what it needs) the receiving list is still incomplete.
     const withoutPacks = ['receipt.create', 'receipt.view', 'po.view', 'supplier.view', 'item.view', 'location.view'];
@@ -158,7 +159,9 @@ describe('Identity 1B: permission matrix (real PostgreSQL)', () => {
     const rows = await permissionAudit();
     expect(rows.at(-1)).toMatchObject({
       actor_user_id: ownerId, actor_role: 'OWNER', actor_branch_id: 'branch-main', target_user_id: null,
-      details: { scope: 'ROLE', role: 'STORE_KEEPER', added: receivingInOrder, removed: [] },
+      // The seeded count set (S3) is replaced: item.view / location.view stay, the count codes go.
+      details: { scope: 'ROLE', role: 'STORE_KEEPER', added: receivingInOrder.filter(c => c !== 'item.view' && c !== 'location.view'),
+        removed: ['count.view', 'count.enter'] },
     });
   });
 

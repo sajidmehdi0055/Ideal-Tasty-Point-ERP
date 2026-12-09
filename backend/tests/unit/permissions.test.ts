@@ -6,7 +6,7 @@ import { hasPermission, requirePermission } from '../../src/auth/context.js';
 import { hashPassword } from '../../src/identity/crypto/password.js';
 import {
   ALL_PERMISSION_CODES, closeUnderRequirements, defaultRolePermissions, effectivePermissions, GRANTABLE_CODES, missingRequirements,
-  KITCHEN_STARTING_CODES, OWNER_ONLY_CODES, PERMISSION_CATALOG, requiredBy,
+  KITCHEN_STARTING_CODES, OWNER_ONLY_CODES, PERMISSION_CATALOG, requiredBy, STORE_KEEPER_COUNT_CODES,
 } from '../../src/identity/domain/permissions.js';
 
 /** The code plus everything it requires, transitively. */
@@ -31,7 +31,7 @@ const ADR_ORDER = [
   'pack_variant.manage', 'supplier.view', 'supplier.manage', 'supplier.deactivate', 'purchase.view', 'purchase.record',
   'po.view', 'po.manage', 'receipt.view', 'receipt.create', 'location.view', 'location.manage', 'location.deactivate',
   'stock.view', 'stock.opening', 'stock.adjust', 'stock.negative.view', 'transfer.view', 'transfer.send', 'transfer.receive',
-  'transfer.receive_excess', 'transfer.cancel', 'users.manage', 'data.import',
+  'transfer.receive_excess', 'transfer.cancel', 'count.view', 'count.enter', 'count.finalise', 'users.manage', 'data.import',
 ];
 
 describe('permission catalog (ADR-0015)', () => {
@@ -39,13 +39,13 @@ describe('permission catalog (ADR-0015)', () => {
     expect(ALL_PERMISSION_CODES).toEqual(ADR_ORDER);
     expect(new Set(ALL_PERMISSION_CODES).size).toBe(ALL_PERMISSION_CODES.length);
     const groups = PERMISSION_CATALOG.map(d => d.group).filter((group, i, all) => i === 0 || all[i - 1] !== group);
-    expect(groups).toEqual(['Items', 'Catalog', 'Suppliers', 'Purchases', 'Purchase orders', 'Receiving', 'Locations', 'Stock', 'Transfers', 'Administration']);
+    expect(groups).toEqual(['Items', 'Catalog', 'Suppliers', 'Purchases', 'Purchase orders', 'Receiving', 'Locations', 'Stock', 'Transfers', 'Stock count', 'Administration']);
     expect(PERMISSION_CATALOG.every(d => d.label.length > 0 && /^[a-z_]+(\.[a-z_]+)+$/.test(d.code))).toBe(true);
   });
 
   it('marks exactly the four Owner-only codes', () => {
     expect([...OWNER_ONLY_CODES].sort()).toEqual(['data.import', 'location.deactivate', 'supplier.deactivate', 'users.manage']);
-    expect(GRANTABLE_CODES).toHaveLength(28);
+    expect(GRANTABLE_CODES).toHaveLength(31);
   });
 
   it('starting values: Owner all, Manager every grantable code, Store Keeper none, Kitchen its ADR-0019 D-02 set', () => {
@@ -56,6 +56,15 @@ describe('permission catalog (ADR-0015)', () => {
     expect(defaultRolePermissions('KITCHEN')).not.toContain('transfer.receive_excess');
   });
 
+  it('the Store Keeper count seed (migration 202612090040) equals STORE_KEEPER_COUNT_CODES and is closed under requires; Kitchen gets no count code', () => {
+    const up = readFileSync(resolve('migrations', '202612090040_inventory_stock_count.sql'), 'utf8').split('-- Down Migration')[0]!;
+    const seeded = [...up.matchAll(/\('STORE_KEEPER', '([a-z_.]+)'\)/g)].map(m => m[1]);
+    expect(seeded.sort()).toEqual([...STORE_KEEPER_COUNT_CODES].sort());
+    expect(missingRequirements(STORE_KEEPER_COUNT_CODES)).toEqual([]);
+    expect(STORE_KEEPER_COUNT_CODES).not.toContain('count.finalise');
+    expect(up).not.toMatch(/\('KITCHEN'/);
+  });
+
   it('the Kitchen seed (migration 202612090020) equals KITCHEN_STARTING_CODES and is closed under requires', () => {
     const up = readFileSync(resolve('migrations', '202612090020_identity_kitchen_role.sql'), 'utf8').split('-- Down Migration')[0]!;
     const seeded = [...up.matchAll(/\('KITCHEN', '([a-z_.]+)'\)/g)].map(m => m[1]);
@@ -63,9 +72,9 @@ describe('permission catalog (ADR-0015)', () => {
     expect(missingRequirements(KITCHEN_STARTING_CODES)).toEqual([]);
   });
 
-  it('the migrations seed MANAGER with exactly the grantable codes (1B seed + ADR-0018 stock.negative.view + transfer.receive_excess)', () => {
+  it('the migrations seed MANAGER with exactly the grantable codes (1B seed + ADR-0018 stock.negative.view + transfer.receive_excess + S3 count codes)', () => {
     const seeded = ['202612090003_identity_permissions.sql', '202612090010_inventory_negative_stock_transfers.sql',
-      '202612090020_identity_kitchen_role.sql'].flatMap(file => {
+      '202612090020_identity_kitchen_role.sql', '202612090040_inventory_stock_count.sql'].flatMap(file => {
       const up = readFileSync(resolve('migrations', file), 'utf8').split('-- Down Migration')[0]!;
       return [...up.matchAll(/\('MANAGER', '([a-z_.]+)'\)/g)].map(m => m[1]);
     });
@@ -92,7 +101,10 @@ describe('permission catalog (ADR-0015)', () => {
     expect(requiredBy('receipt.view')).toEqual(['supplier.view', 'item.view', 'location.view', 'pack_variant.view']);
     expect(requiredBy('stock.negative.view')).toEqual(['stock.view']);
     expect(requiredBy('transfer.receive_excess')).toEqual(['transfer.receive']);
-    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(23);
+    expect(requiredBy('count.view')).toEqual(['location.view', 'item.view']);
+    expect(requiredBy('count.enter')).toEqual(['count.view']);
+    expect(requiredBy('count.finalise')).toEqual(['count.view', 'stock.view']);
+    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(26);
     expect(missingRequirements(GRANTABLE_CODES)).toEqual([]);
     expect(closeUnderRequirements(GRANTABLE_CODES)).toEqual([...GRANTABLE_CODES]);
     expect(defaultRolePermissions('MANAGER')).toEqual(GRANTABLE_CODES);
@@ -152,7 +164,8 @@ describe('permission catalog (ADR-0015)', () => {
 });
 
 /** Every Inventory route and the one code it needs. */
-const INVENTORY_ROUTES: { method: 'GET' | 'POST' | 'PATCH'; url: string; code: string }[] = [
+const LINE_ID = '3b1e8a52-6a0f-4a5f-9a43-1f7d2b6c9e10';
+const INVENTORY_ROUTES: { method: 'GET' | 'POST' | 'PATCH' | 'PUT'; url: string; code: string }[] = [
   { method: 'GET', url: '/api/inventory/items', code: 'item.view' },
   { method: 'GET', url: `/api/inventory/items/${ID}`, code: 'item.view' },
   { method: 'POST', url: '/api/inventory/items', code: 'item.create' },
@@ -194,6 +207,17 @@ const INVENTORY_ROUTES: { method: 'GET' | 'POST' | 'PATCH'; url: string; code: s
   { method: 'POST', url: '/api/inventory/transfers', code: 'transfer.send' },
   { method: 'POST', url: `/api/inventory/transfers/${ID}/receive`, code: 'transfer.receive' },
   { method: 'POST', url: `/api/inventory/transfers/${ID}/cancel`, code: 'transfer.cancel' },
+  { method: 'GET', url: '/api/inventory/counts', code: 'count.view' },
+  { method: 'GET', url: `/api/inventory/counts/${ID}`, code: 'count.view' },
+  { method: 'GET', url: '/api/inventory/counts/pending-transfers', code: 'count.enter' },
+  { method: 'POST', url: '/api/inventory/counts', code: 'count.enter' },
+  { method: 'POST', url: `/api/inventory/counts/${ID}/lines`, code: 'count.enter' },
+  { method: 'PUT', url: `/api/inventory/counts/${ID}/entries`, code: 'count.enter' },
+  { method: 'POST', url: `/api/inventory/counts/${ID}/submit`, code: 'count.enter' },
+  { method: 'GET', url: `/api/inventory/counts/${ID}/lines/${LINE_ID}/movements`, code: 'count.finalise' },
+  { method: 'POST', url: `/api/inventory/counts/${ID}/send-back`, code: 'count.finalise' },
+  { method: 'POST', url: `/api/inventory/counts/${ID}/finalise`, code: 'count.finalise' },
+  { method: 'POST', url: `/api/inventory/counts/${ID}/cancel`, code: 'count.finalise' },
 ];
 
 async function setup() {
@@ -220,7 +244,7 @@ describe('Inventory enforcement', () => {
         registered.add(`${match[1]!.toUpperCase()} ${match[2]}`);
       }
     }
-    const mapped = new Set(INVENTORY_ROUTES.map(r => `${r.method} ${r.url.replace(ID, ':id')}`));
+    const mapped = new Set(INVENTORY_ROUTES.map(r => `${r.method} ${r.url.replace(ID, ':id').replace(LINE_ID, ':lineId')}`));
     expect(mapped.size).toBe(INVENTORY_ROUTES.length);
     expect([...registered].sort()).toEqual([...mapped].sort());
     // transfer.receive_excess is checked inside a receive (403 EXCESS_NOT_ALLOWED), not on a route of its own.

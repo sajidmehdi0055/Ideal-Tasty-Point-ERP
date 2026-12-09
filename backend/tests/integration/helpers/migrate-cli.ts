@@ -44,3 +44,23 @@ export async function runAuthoritativeMigrateDown(connectionString: string, sche
     env: { ...process.env, DATABASE_URL: connectionString },
   });
 }
+
+/**
+ * Rolls back, one at a time, every migration applied after `name`, so the
+ * next `runAuthoritativeMigrateDown` targets `name` itself. Later migrations
+ * must have no data of their own (their Down refuses otherwise). Keeps a
+ * test of an older migration's Down independent of how many slices follow it.
+ */
+export async function runAuthoritativeMigrateDownTo(connectionString: string, schema: string, name: string): Promise<void> {
+  const { Pool } = await import('pg');
+  const pool = new Pool({ connectionString, options: `-c search_path=${schema}` });
+  try {
+    for (;;) {
+      const latest = (await pool.query<{ name: string }>('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 1')).rows[0];
+      if (!latest || latest.name === name) return;
+      await runAuthoritativeMigrateDown(connectionString, schema);
+    }
+  } finally {
+    await pool.end();
+  }
+}

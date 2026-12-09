@@ -90,6 +90,11 @@ export class PgStockLocationRepository implements StockLocationRepository {
             throw new AppError(409, 'LOCATION_HAS_KITCHEN_USERS',
               'Kitchen users work in this kitchen; link them to another kitchen or make them inactive first');
           }
+          // ADR-0019 D-04: a location being counted stays active until the count is finalised or cancelled (trigger backstop too).
+          const openCount = await client.query(`SELECT 1 FROM stock_count WHERE location_id = $1 AND status IN ('COUNTING', 'SUBMITTED') LIMIT 1`, [id]);
+          if (openCount.rowCount) {
+            throw new AppError(409, 'LOCATION_HAS_OPEN_COUNT', 'A stock count of this location is still open; finalise or cancel it first');
+          }
           const children = await client.query('SELECT 1 FROM stock_location WHERE parent_id = $1 AND active LIMIT 1', [id]);
           if (children.rowCount) {
             throw new AppError(409, 'LOCATION_HAS_ACTIVE_CHILDREN', 'Deactivate the freezer locations under this location first');

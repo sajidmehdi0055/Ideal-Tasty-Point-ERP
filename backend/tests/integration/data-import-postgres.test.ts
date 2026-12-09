@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { Pool } from 'pg';
@@ -385,10 +386,12 @@ describe('ADR-0017 D-01 data import (real PostgreSQL)', () => {
 });
 
 describe('migration 202612090004_data_import_batch down', () => {
-  // `down 3`: 202612090020 (Kitchen role, ADR-0019 S1) and 202612090010 (negative stock, ADR-0018) are newer and are rolled back first.
+  // `down N`: every newer migration (ADR-0018, ADR-0019 S1, S3, …; none has data here) is rolled back first.
+  const DOWN_COUNT = String(readdirSync(resolve('migrations')).filter(f => f.endsWith('.sql')).sort()
+    .filter(f => f >= '202612090004_data_import_batch.sql').length);
   const schema = `import_down_${randomUUID().replaceAll('-', '')}`;
   const admin = new Pool({ connectionString, options: `-c search_path=${schema}` });
-  const down = () => execFileAsync(process.execPath, [resolve('node_modules/node-pg-migrate/bin/node-pg-migrate.js'), 'down', '3', '-m', 'migrations',
+  const down = () => execFileAsync(process.execPath, [resolve('node_modules/node-pg-migrate/bin/node-pg-migrate.js'), 'down', DOWN_COUNT, '-m', 'migrations',
     '--no-single-transaction', '--schema', schema, '--migrations-schema', schema], { cwd: resolve('.'), env: { ...process.env, DATABASE_URL: connectionString } });
   const tableExists = async () => (await admin.query(`SELECT to_regclass('${schema}.import_batch') IS NOT NULL AS present`)).rows[0].present;
   beforeAll(async () => { await admin.query(`CREATE SCHEMA ${schema}`); await runAuthoritativeMigrate(connectionString, schema); });

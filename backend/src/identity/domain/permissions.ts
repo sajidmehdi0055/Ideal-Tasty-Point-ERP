@@ -41,6 +41,10 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'transfer.receive': ['transfer.view'],
   'transfer.receive_excess': ['transfer.receive'],
   'transfer.cancel': ['transfer.view'],
+  // Stock count (ADR-0019 D-04, slice S3).
+  'count.view': ['location.view', 'item.view'],
+  'count.enter': ['count.view'],
+  'count.finalise': ['count.view', 'stock.view'],
 };
 
 export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze([
@@ -74,6 +78,10 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Transfers', 'transfer.receive', 'Receive a transfer'),
   p('Transfers', 'transfer.receive_excess', 'Receive more than was sent'),
   p('Transfers', 'transfer.cancel', 'Cancel a transfer before receipt'),
+  // Stock count (ADR-0019 D-04, slice S3; design section 2).
+  p('Stock count', 'count.view', 'List and open stock counts (without book quantities)'),
+  p('Stock count', 'count.enter', 'Start a count, enter counted quantities and submit'),
+  p('Stock count', 'count.finalise', 'See book quantities and differences; finalise, send back for recount or cancel a count'),
   p('Administration', 'users.manage', 'Users, password resets, permissions', true),
   p('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
 ].map(definition => Object.freeze({ ...definition, requires: Object.freeze([...definition.requires]) })));
@@ -142,8 +150,16 @@ export function inCatalogOrder(codes: Iterable<string>): string[] {
 export const KITCHEN_STARTING_CODES: readonly string[] = Object.freeze(['item.view', 'location.view', 'transfer.view', 'transfer.receive']);
 
 /**
+ * Store Keeper starting permissions for the stock count (ADR-0019 OQ-5, seeded
+ * by migration 202612090040_inventory_stock_count, closed under `requires`).
+ */
+export const STORE_KEEPER_COUNT_CODES: readonly string[] = Object.freeze(['item.view', 'location.view', 'count.view', 'count.enter']);
+
+/**
  * Starting values (ADR-0015, ADR-0019): Owner everything, Manager every
- * grantable code, Store Keeper nothing, Kitchen KITCHEN_STARTING_CODES. Never applied implicitly at request time (contexts
+ * grantable code, Store Keeper nothing, Kitchen KITCHEN_STARTING_CODES. (The
+ * migrations seed a database's Store Keeper with STORE_KEEPER_COUNT_CODES
+ * since S3; injected test contexts keep none unless a test adds them.) Never applied implicitly at request time (contexts
  * without permissions get none); tests use it explicitly to build contexts.
  */
 export function defaultRolePermissions(role: string): readonly string[] {

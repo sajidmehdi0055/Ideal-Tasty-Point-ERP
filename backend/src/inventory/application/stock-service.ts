@@ -1,5 +1,6 @@
 import { requirePermission } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
+import { isReservedCountReason } from '../domain/stock-count.js';
 import { openingStockInputSchema, stockAdjustmentInputSchema, stockQuerySchema } from '../domain/stock.js';
 import type { StockRepository } from './stock-repository.js';
 
@@ -15,7 +16,12 @@ export class StockService {
 
   async createAdjustment(body: unknown, context: unknown) {
     const auth = requirePermission(context, 'stock.adjust');
-    const movement = await this.repository.createAdjustment(stockAdjustmentInputSchema.parse(body), auth);
+    const input = stockAdjustmentInputSchema.parse(body);
+    // Design 1.5 item 6: "Stock count CNT-…" is written only by finalising a count.
+    if (isReservedCountReason(input.reason)) {
+      throw new AppError(400, 'RESERVED_REASON', 'Reasons starting with "Stock count CNT-" are written only by a finalised stock count');
+    }
+    const movement = await this.repository.createAdjustment(input, auth);
     if (!movement) throw new AppError(404, 'NOT_FOUND', 'Referenced item or location not found');
     return movement;
   }

@@ -19,7 +19,7 @@ import { PgPurchaseOrderRepository } from '../../src/inventory/persistence/pg-pu
 import { PgStockTransferRepository } from '../../src/inventory/persistence/pg-stock-transfer-repository.js';
 import type { StockTransfer } from '../../src/inventory/domain/stock-transfer.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
 
 /** node-pg-migrate's `up N` counts migrations: N = migrations up to and including ADR-0018. */
@@ -387,13 +387,15 @@ describe('ADR-0018 negative stock on transfers (real PostgreSQL)', () => {
 
   it('migration Down refuses while ADR-0018 data exists (excess rows, negative balances) and changes nothing', async () => {
     // This schema has TRANSFER_EXCESS_OUT rows and negative balances by now.
-    // The later ADR-0019 S1 migration (no Kitchen data here) rolls back first.
-    await runAuthoritativeMigrateDown(connectionString, schema);
+    // The later ADR-0019 migrations (no data of their own here) roll back first.
+    await runAuthoritativeMigrateDownTo(connectionString, schema, '202612090010_inventory_negative_stock_transfers');
     expect(await count('pgmigrations', `name = '202612090020_identity_kitchen_role'`)).toBe(0);
     await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/TRANSFER_EXCESS_OUT stock movements exist/);
     expect(await count('pgmigrations', `name = '202612090010_inventory_negative_stock_transfers'`)).toBe(1);
     expect(await count('role_permission', `permission_code = 'stock.negative.view'`)).toBe(1);
     await runAuthoritativeMigrate(connectionString, schema);
+    // Re-applied migrations recreate objects (e.g. the S3 ledger sequence): re-run the grants, as the README upgrade steps say.
+    await applyRuntimeGrants(admin, role, schema);
     const { i, from, to } = await stocked('1');
     await expect(send(from.id, to.id, i.id, '2', true)).resolves.toMatchObject({ status: 'SENT' });
   });
