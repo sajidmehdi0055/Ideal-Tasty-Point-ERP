@@ -2,7 +2,7 @@
 
 Date: 2026-12-10. Branch `perf/batch-2`. Binding: [ADR-0021](../decisions/ADR-0021-speed-first.md) D-01 / D-03; plan: [performance-audit-2026-12.md](performance-audit-2026-12.md) section 4 (A5, A6, A7, C, the frontend half of D, E); measurements: section 7 of the audit. Batch 1: [perf-batch-1-contract.md](perf-batch-1-contract.md) (paging rules, cursor errors, search rules: unchanged and used here).
 
-Every change is **additive**: new optional query parameters, new response headers, new fields in answers. Without `limit` / `cursor` / `summary` every list answers exactly the rows it answered before (older frontends keep working). Error shapes are unchanged; a bad paging or filter parameter is `400 VALIDATION_ERROR`. Audit snapshots (`goods_receipt_audit`, `stock_transfer_audit`) keep the plain objects without the display fields.
+Every change is **additive**: new optional query parameters, new response headers, new fields in answers. Without `limit` / `cursor` / `summary` every list answers exactly the rows it answered before (older frontends keep working). Error shapes are unchanged; a bad paging or filter parameter is `400 VALIDATION_ERROR`. **Summary headers** (`X-Receipt-Summary`, `X-Transfer-Summary`, `X-Requisition-Summary`, and batch 1's `X-Purchase-Summary`, `X-Purchase-Order-Summary`) are JSON written in ASCII only: every character outside printable ASCII is a `\uXXXX` escape, so a name in Urdu cannot break the header; `JSON.parse` restores it (security review 2026-12-10). Audit snapshots (`goods_receipt_audit`, `stock_transfer_audit`) keep the plain objects without the display fields.
 
 ## A5 `GET /api/inventory/receipts` (receipt.view)
 

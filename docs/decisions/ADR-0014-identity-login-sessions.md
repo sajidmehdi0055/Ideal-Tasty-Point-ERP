@@ -66,7 +66,7 @@ Status: **APPROVED (owner Q-044, 2026-12-09)**. Design: [phase-p1-notifications-
 - **Fallback.** When any condition stops holding (subscription disabled or moved to another login, acknowledgement removed, role or permission changed), the session returns to `STANDARD` in the same transaction: idle becomes at most last use + 30 minutes and absolute at most login + 12 hours, so it ends at once if the standard rule would already have ended it. Every refresh, touch and lock-screen action re-checks eligibility as a backstop.
 - **Owner control.** `GET /api/users/:id/sessions` and `POST /api/users/:id/sessions/:sessionId/revoke` (`users.manage`) list a user's logins and end one device's session (`REVOKED_BY_OWNER`; its push subscription is disabled). "Revoke all sessions" stays.
 - **Security log.** New `identity_audit` event types: `APPROVAL_PHONE_STARTED`, `APPROVAL_PHONE_ENDED` (with the reason), `SESSION_REVOKED` (a single session ended by an Owner). No token or hash is ever logged.
-- **Database.** Migration `202612100020_identity_approval_phone_session` adds the class columns. It changes the session guard as follows:
+- **Database.** Migration `202612100030_identity_approval_phone_session` adds the class columns. It changes the session guard as follows:
   - `absolute_expires_at` may only go down, except when a session enters `APPROVAL_PHONE`, and then never beyond login + 7 days;
   - an `APPROVAL_PHONE` session's idle expiry may never be later than last use + 12 hours;
   - only an Owner or Manager may enter the class.

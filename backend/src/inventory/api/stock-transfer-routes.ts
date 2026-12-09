@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { AuthContextProvider } from '../../auth/context.js';
 import { requireAuthenticated } from '../../auth/context.js';
 import { TRANSFER_SUMMARY_HEADER } from '../domain/stock-transfer.js';
-import { sendPage } from './paging-reply.js';
+import { sendPage, setSummaryHeader } from './paging-reply.js';
 import type { StockTransferService } from '../application/stock-transfer-service.js';
 
 // ADR-0011: Owner/Manager only (existing pattern). No PATCH/DELETE route: a
@@ -17,7 +17,7 @@ export function registerStockTransferRoutes(app: FastifyInstance, service: Stock
   app.get('/api/inventory/transfers', async (request, reply) => {
     const context = requireAuthenticated(await authProvider(request));
     const { page, summary } = await service.list(request.query, context);
-    if (summary) reply.header(TRANSFER_SUMMARY_HEADER, JSON.stringify(summary));
+    if (summary) setSummaryHeader(reply, TRANSFER_SUMMARY_HEADER, summary);
     return sendPage(reply, page);
   });
 

@@ -141,6 +141,37 @@ describe('Performance batch 2 (real PostgreSQL)', () => {
     });
   });
 
+  describe('summary headers with non-Latin-1 names (security review 2026-12-10)', () => {
+    it('X-…-Summary headers are ASCII-only JSON; an Urdu supplier name comes back intact', async () => {
+      const ascii = /^[\x20-\x7e]*$/;
+      const urdu = `دال والا ٹریڈرز ${uniq('')}`;
+      const p = await product(uniq('Urdu Receipt Item'));
+      const sup = await suppliers.create({ name: urdu, type: 'CASH' }, owner);
+      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi' }).format(new Date());
+      const created = await app.inject({ method: 'POST', url: '/api/inventory/receipts', payload: {
+        supplier_id: sup.id, location_id: place.store2, receipt_date: today,
+        lines: [{ item_id: p.item.id, brand_id: p.brand.id, pack_variant_id: p.pack.id, pack_quantity: '1', rate: '10' }],
+      } });
+      expect(created.statusCode, created.body).toBe(201);
+      const receipts = await get('/api/inventory/receipts?limit=1&summary=true');
+      const header = String(receipts.headers['x-receipt-summary']);
+      expect(header).toMatch(ascii);
+      expect(JSON.parse(header).latest).toEqual({ receipt_date: today, supplier_name: urdu });
+      const term = encodeURIComponent('دال والا');
+      expect((await get(`/api/inventory/receipts?search=${term}&summary=true`)).json().map((r: { id: string }) => r.id)).toContain(created.json().id);
+      for (const [url, name] of [
+        [`/api/inventory/transfers?search=${term}&summary=true`, 'x-transfer-summary'],
+        [`/api/inventory/requisitions?search=${term}&summary=true`, 'x-requisition-summary'],
+        [`/api/inventory/purchases?search=${term}&limit=5&summary=true`, 'x-purchase-summary'],
+        [`/api/inventory/purchase-orders?search=${term}&limit=5&summary=true`, 'x-purchase-order-summary'],
+      ] as const) {
+        const value = String((await get(url)).headers[name]);
+        expect(value, url).toMatch(ascii);
+        expect(() => JSON.parse(value), url).not.toThrow();
+      }
+    });
+  });
+
   describe('A6 transfers', () => {
     it('names locations and items on send / receive / cancel / detail; pages, filters, searches and counts', async () => {
       const p = await product(uniq('Transfer Item'));

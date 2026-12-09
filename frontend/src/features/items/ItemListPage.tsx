@@ -25,7 +25,7 @@ import { useCan } from '../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
 import { ApiError } from '../../lib/api-client';
 import { listItems } from './api';
-import { heldItemList, holdItemList } from './list-store';
+import { forgetItemList, heldItemList, holdItemList } from './list-store';
 import { ITEM_COLUMNS, ItemTable } from './components/ItemTable';
 import type { Item, PrimaryItemType } from './types';
 
@@ -136,8 +136,14 @@ function ItemListContent({ canCreate, canEdit }: { canCreate: boolean; canEdit: 
       } catch (err) {
         if (ignore) return;
         // No local fallback: a failed read is shown as an error with Try again,
-        // never replaced by cached or partial data.
+        // never replaced by cached or partial data. The rows read before are
+        // dropped from the screen; on 401 / 403 (signed out, or the permission
+        // was taken away) the session copy is dropped too, so it is never shown
+        // again before a successful read (security review 2026-12-10).
+        setItems([]);
+        setTruncated(false);
         if (!appliedSearch) setBranchItems(null);
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) forgetItemList();
         if (err instanceof ApiError && err.status === 403) {
           // The list endpoint is OWNER/MANAGER only (INV-11); retrying cannot help.
           setStatus('forbidden');

@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { AuthContextProvider } from '../../auth/context.js';
 import { requireAuthenticated } from '../../auth/context.js';
 import type { PurchaseOrderService } from '../application/purchase-order-service.js';
-import { sendPage } from './paging-reply.js';
+import { sendPage, setSummaryHeader } from './paging-reply.js';
 import { PURCHASE_ORDER_SUMMARY_HEADER } from '../domain/purchase-order.js';
 
 // ADR-0010: Owner/Manager only (existing pattern). No DELETE route: a PO is
@@ -18,7 +18,7 @@ export function registerPurchaseOrderRoutes(app: FastifyInstance, service: Purch
   app.get('/api/inventory/purchase-orders', async (request, reply) => {
     const context = requireAuthenticated(await authProvider(request));
     const { page, summary } = await service.list(request.query, context);
-    if (summary) reply.header(PURCHASE_ORDER_SUMMARY_HEADER, JSON.stringify(summary));
+    if (summary) setSummaryHeader(reply, PURCHASE_ORDER_SUMMARY_HEADER, summary);
     return sendPage(reply, page);
   });
 

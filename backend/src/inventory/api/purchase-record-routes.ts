@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { AuthContextProvider } from '../../auth/context.js';
 import { requireAuthenticated } from '../../auth/context.js';
 import type { PurchaseRecordService } from '../application/purchase-record-service.js';
-import { sendPage } from './paging-reply.js';
+import { sendPage, setSummaryHeader } from './paging-reply.js';
 import { PURCHASE_SUMMARY_HEADER } from '../domain/purchase-record.js';
 
 export function registerPurchaseRecordRoutes(app: FastifyInstance, service: PurchaseRecordService, authProvider: AuthContextProvider) {
@@ -20,7 +20,7 @@ export function registerPurchaseRecordRoutes(app: FastifyInstance, service: Purc
   app.get('/api/inventory/purchases', async (request, reply) => {
     const context = requireAuthenticated(await authProvider(request));
     const { page, summary } = await service.list(request.query, context);
-    if (summary) reply.header(PURCHASE_SUMMARY_HEADER, JSON.stringify(summary));
+    if (summary) setSummaryHeader(reply, PURCHASE_SUMMARY_HEADER, summary);
     return sendPage(reply, page);
   });
 

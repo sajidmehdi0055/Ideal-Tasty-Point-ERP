@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { clearSession } from '../../../lib/api-client';
+import { ApiError, clearSession } from '../../../lib/api-client';
 import { TestAuthProvider, fakeUser } from '../../../test/auth';
 import { stubMatchMedia } from '../../../test/media';
 import * as itemsApi from '../api';
@@ -71,5 +71,26 @@ describe('Item Master list store', () => {
     answer({ items: [item('1', 'Flour'), item('2', 'Rice')], truncated: false });
     expect(await screen.findByText('Rice')).toBeInTheDocument();
     expect(screen.queryByText('Rice (just saved)')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [401, 'SESSION_EXPIRED'],
+    [403, 'FORBIDDEN'],
+  ])('a %s while reading again behind the held list drops it from the screen and from the session', async (code, error) => {
+    stubMatchMedia({ wide: true, hover: true });
+    holdItemList([item('1', 'Flour (held)')], false);
+    let fail: (reason: unknown) => void = () => undefined;
+    vi.mocked(itemsApi.listItems).mockReturnValue(new Promise((_resolve, reject) => (fail = reject)));
+    render(
+      <TestAuthProvider user={fakeUser('OWNER')}>
+        <MemoryRouter initialEntries={['/items']}>
+          <ItemListPage />
+        </MemoryRouter>
+      </TestAuthProvider>,
+    );
+    expect(screen.getByText('Flour (held)')).toBeInTheDocument();
+    fail(new ApiError(code, error, 'No.'));
+    await waitFor(() => expect(screen.queryByText('Flour (held)')).not.toBeInTheDocument());
+    expect(heldItemList()).toBeNull();
   });
 });

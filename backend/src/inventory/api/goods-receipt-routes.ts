@@ -3,7 +3,7 @@ import type { AuthContextProvider } from '../../auth/context.js';
 import { requireAuthenticated } from '../../auth/context.js';
 import type { GoodsReceiptService } from '../application/goods-receipt-service.js';
 import { RECEIPT_SUMMARY_HEADER } from '../domain/goods-receipt.js';
-import { sendPage } from './paging-reply.js';
+import { sendPage, setSummaryHeader } from './paging-reply.js';
 
 export function registerGoodsReceiptRoutes(app: FastifyInstance, service: GoodsReceiptService, authProvider: AuthContextProvider) {
   app.post('/api/inventory/receipts', async (request, reply) => {
@@ -18,7 +18,7 @@ export function registerGoodsReceiptRoutes(app: FastifyInstance, service: GoodsR
   app.get('/api/inventory/receipts', async (request, reply) => {
     const context = requireAuthenticated(await authProvider(request));
     const { page, summary } = await service.list(request.query, context);
-    if (summary) reply.header(RECEIPT_SUMMARY_HEADER, JSON.stringify(summary));
+    if (summary) setSummaryHeader(reply, RECEIPT_SUMMARY_HEADER, summary);
     return sendPage(reply, page);
   });
 

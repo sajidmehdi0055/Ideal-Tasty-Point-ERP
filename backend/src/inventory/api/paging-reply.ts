@@ -13,3 +13,19 @@ export function sendPage<T>(reply: FastifyReply, page: Page<T>): T[] {
   }
   return page.rows;
 }
+
+/**
+ * A JSON value for a response header, ASCII only (security review 2026-12-10):
+ * every character outside printable ASCII is written as a JSON `\uXXXX`
+ * escape, so a name in Urdu (or any non-Latin-1 text) can never make Node
+ * refuse the header (ERR_INVALID_CHAR -> 500). `JSON.parse` on the client
+ * gives back the original text.
+ */
+export function jsonHeaderValue(value: unknown): string {
+  return JSON.stringify(value).replace(/[^\x20-\x7e]/g, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}
+
+/** Sets a summary header (`X-…-Summary`) as ASCII-safe JSON. */
+export function setSummaryHeader(reply: FastifyReply, name: string, value: unknown): void {
+  reply.header(name, jsonHeaderValue(value));
+}
