@@ -20,6 +20,12 @@ import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeM
 import { removeNotificationRowsForDownTest } from './helpers/notification-rows.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
 
+/** Live data L2 added live_version to balance rows; the earlier queries do not have it. */
+const withoutVersion = <T extends { live_version: string }>(row: T): Omit<T, 'live_version'> => {
+  const copy: Partial<T> = { ...row };
+  delete copy.live_version;
+  return copy as Omit<T, 'live_version'>;
+};
 const connectionString = process.env.TEST_DATABASE_URL;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
 
@@ -315,7 +321,9 @@ describe('Performance batch 1 (real PostgreSQL)', () => {
       for (const [itemId, locationId] of [[null, null], [a.item.id, null], [null, from.id], [b.item.id, kitchen.id]]) {
         const old = (await admin.query(OLD_BALANCES, [owner.branchId, itemId, locationId])).rows;
         const now = await stock.listBalances({ ...(itemId ? { item_id: itemId } : {}), ...(locationId ? { location_id: locationId } : {}) }, owner);
-        expect(now).toEqual(old);
+        // Live data L2 adds live_version (the pair's highest ledger number); the other columns are unchanged.
+        expect(now.map(row => withoutVersion(row))).toEqual(old);
+        expect(now.every(row => /^\d+$/.test(row.live_version))).toBe(true);
       }
       const oldNegative = (await admin.query(OLD_NEGATIVE, [owner.branchId])).rows.map(
         ({ negative_since, last_id, last_type, last_delta, last_at, ...balance }) => ({
@@ -324,7 +332,7 @@ describe('Performance batch 1 (real PostgreSQL)', () => {
         }),
       );
       const negative = await stock.listNegativeBalances(owner);
-      expect(negative).toEqual(oldNegative);
+      expect(negative.map(row => withoutVersion(row))).toEqual(oldNegative);
       const mine = negative.find(row => row.item_id === a.item.id);
       expect(mine).toMatchObject({ location_id: from.id, quantity: '-1.000000', last_movement: { movement_type: 'TRANSFER_OUT', quantity_delta: '-4.000000' } });
       expect(negative.map(row => row.item_id)).not.toContain(other.item.id);

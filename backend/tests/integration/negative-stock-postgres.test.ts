@@ -18,7 +18,7 @@ import { PgStockTransferRepository } from '../../src/inventory/persistence/pg-st
 import type { StockTransfer } from '../../src/inventory/domain/stock-transfer.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
-import { removeNotificationRowsForDownTest } from './helpers/notification-rows.js';
+import { removeLiveDataRowsForDownTest, removeNotificationRowsForDownTest } from './helpers/notification-rows.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
@@ -442,6 +442,8 @@ describe('ADR-0018 migration Down on other data (real PostgreSQL)', () => {
     const i = await repos.items.create({ item_name: 'Rice', primary_item_type: 'RAW_MATERIAL', base_uom: 'kg', brand: 'Generic / No Brand' }, owner);
     const from = await repos.locations.create({ name: 'Main Store', location_type: 'STORE' }, owner);
     await repos.stock.createOpening({ item_id: i.id, location_id: from.id, quantity: '1' }, owner);
+    // L1 live data (newer) holds the opening's stock position; remove it so its Down passes and this one is tested.
+    await removeLiveDataRowsForDownTest(pool);
     await downToAdr18(schema);
     await runAuthoritativeMigrateDown(connectionString!, schema);
     expect(Number((await pool.query(`SELECT count(*) FROM role_permission WHERE permission_code = 'stock.negative.view'`)).rows[0].count)).toBe(0);

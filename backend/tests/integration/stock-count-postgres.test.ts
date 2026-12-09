@@ -128,7 +128,9 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
     legacyItem = randomUUID();
     await admin.query(`INSERT INTO item_master (id, branch_id, item_name, primary_item_type, base_uom_id, brand)
       SELECT $1, $2, $3, 'RAW_MATERIAL', id, 'Generic / No Brand' FROM uom_master WHERE lower(btrim(name)) = 'kg' AND active`, [legacyItem, BRANCH, uniq('Legacy Oil')]);
-    await new PgStockRepository(admin).createOpening({ item_id: legacyItem, location_id: legacyStore, quantity: '20' }, legacyOwner);
+    // SQL as well: the repositories now write live data (202612110010, newer than this schema).
+    await admin.query(`INSERT INTO stock_movement (id, item_id, location_id, movement_type, quantity_delta) VALUES ($1, $2, $3, 'OPENING', 20)`,
+      [randomUUID(), legacyItem, legacyStore]);
     await runAuthoritativeMigrate(connectionString, schema);
     await admin.query(`CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`);
     await applyRuntimeGrants(admin, role, schema);

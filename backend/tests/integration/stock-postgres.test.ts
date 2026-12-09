@@ -192,6 +192,7 @@ describe('S-04 Stock Locations & Opening Stock (real PostgreSQL)', () => {
         expect(balances.json()).toEqual([{
           item_id: item.id, item_code: item.item_code, item_name: item.item_name, base_uom: item.base_uom,
           location_id: location.id, location_name: location.name, quantity: '12.500000',
+          live_version: (await admin.query('SELECT max(ledger_seq)::text AS v FROM stock_movement WHERE item_id = $1', [item.id])).rows[0].v,
         }]);
       } finally { await app.close(); }
     });

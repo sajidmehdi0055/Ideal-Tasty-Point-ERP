@@ -47,7 +47,6 @@ describe('Live data L2: counts and stock positions (real PostgreSQL)', () => {
   const admin = new Pool({ connectionString, options: `-c search_path=${schema}`, max: 6 });
   const runtimeOptions = { connectionString, options: `-c search_path=${schema} -c role=${role}` };
   const runtime = new Pool({ ...runtimeOptions, max: 20 });
-  const runtimeB = new Pool({ ...runtimeOptions, max: 6 });
   const identityRepository = new PgIdentityRepository(runtime);
   const items = new PgItemRepository(runtime);
   const locations = new PgStockLocationRepository(runtime);
@@ -64,7 +63,7 @@ describe('Live data L2: counts and stock positions (real PostgreSQL)', () => {
     jwtSecret: 'l2-integration-secret-0123456789abcdefghijklmnop', passwordMinLength: 8, lockoutThreshold: 3, lockoutMinutes: 15,
     accessTokenMinutes: 15, sessionIdleMinutes: 30, sessionMaxHours: 12, refreshGraceSeconds: 30, cookieSecure: false,
   };
-  /** One API process; `b` is a second process (own pool, own LISTEN connection) on the same database. */
+  /** One API process. */
   const makeApp = (pool: Pool, idRepo: PgIdentityRepository, worker: boolean) => buildApp({
     repository: new PgItemRepository(pool), uomRepository: new PgUomRepository(pool), brandRepository: new PgBrandRepository(pool),
     packVariantRepository: new PgPackVariantRepository(pool), supplierRepository: new PgSupplierRepository(pool),
@@ -79,9 +78,7 @@ describe('Live data L2: counts and stock positions (real PostgreSQL)', () => {
     },
   });
   const app = makeApp(runtime, identityRepository, true);
-  const appB = makeApp(runtimeB, new PgIdentityRepository(runtimeB), false);
   let baseUrl = '';
-  let baseUrlB = '';
 
   const place = { store: '', upper: '', upperFreezer: '', lower: '', otherStore: '' };
   interface User { id: string; username: string; ctx: AuthContext; token: string }
@@ -111,8 +108,6 @@ describe('Live data L2: counts and stock positions (real PostgreSQL)', () => {
     users[key] = { id, username, ctx: await contextOf(id), token: await login(username) };
     return users[key]!;
   }
-  const call = (who: string, method: 'GET' | 'POST' | 'PATCH' | 'PUT', url: string, payload?: object, token?: string) =>
-    app.inject({ method, url, headers: { authorization: `Bearer ${token ?? users[who]!.token}` }, ...(payload ? { payload } : {}) });
 
   async function newItem(name: string, approval: boolean) {
     const item = await items.create({ item_name: uniq(name), primary_item_type: 'RAW_MATERIAL', base_uom: 'kg', brand: 'Generic / No Brand',
@@ -125,7 +120,6 @@ describe('Live data L2: counts and stock positions (real PostgreSQL)', () => {
   const change = async (type: string, id: string) => (await admin.query(
     `SELECT entity_type, entity_id, location_ids, view_permission, live_version::text AS live_version, seq::int AS seq, fields
      FROM data_change WHERE entity_type = $1 AND entity_key = $2`, [type, id])).rows[0];
-  const header = async (table: string, id: string) => (await admin.query(`SELECT live_version::text AS v FROM ${table} WHERE id = $1`, [id])).rows[0].v as string;
 
   async function openStream(token: string, options: { topics?: string | null; lastEventId?: string | undefined; base?: string } = {}) {
     const controller = new AbortController();
@@ -200,15 +194,11 @@ describe('Live data L2: counts and stock positions (real PostgreSQL)', () => {
       VALUES ($1, $2, 'Far', 'MANAGER', 'branch-other', $3, false)`, [farId, `far.${suffix.slice(0, 6)}`, await hashPassword(PASSWORD)]);
     users.Far = { id: farId, username: `far.${suffix.slice(0, 6)}`, ctx: await contextOf(farId), token: await login(`far.${suffix.slice(0, 6)}`) };
     await app.listen({ host: '127.0.0.1', port: 0 });
-    await appB.listen({ host: '127.0.0.1', port: 0 });
     const port = (a: typeof app) => { const address = a.server.address(); return typeof address === 'object' && address ? address.port : 0; };
     baseUrl = `http://127.0.0.1:${port(app)}`;
-    baseUrlB = `http://127.0.0.1:${port(appB)}`;
   });
   afterAll(async () => {
     await app.close();
-    await appB.close();
-    await runtimeB.end();
     await runtime.end();
     await admin.end();
   });
