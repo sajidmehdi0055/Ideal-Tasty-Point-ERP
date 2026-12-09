@@ -154,3 +154,19 @@ GRANT UPDATE (counted_quantity, counted_by, note, recount_round, updated_at) ON 
 GRANT INSERT (id, stock_count_line_id, counted_quantity, book_at_count, ledger_seq_at_count, book_at_finalise, difference_quantity, adjustment_movement_id)
   ON stock_count_result TO :"runtime_role";
 GRANT INSERT ON stock_count_audit TO :"runtime_role";
+
+-- Notifications P1a (ADR-0020 D-03, migration 202612100010_platform_notifications,
+-- design phase-p1-notifications-design.md 11.2). The outbox is written in the
+-- business transaction and processed by the worker in the API process; only
+-- the processing-state columns are updatable (the guard trigger keeps the
+-- event itself fixed and processed_at / resolved_at set once). Notifications
+-- are updatable only in the columns a collapse, read, action or resolve
+-- changes (guard trigger: change_seq grows, set-once times, frozen when
+-- resolved). notification_action is INSERT-only. No DELETE or TRUNCATE on
+-- any of them (also rejected by triggers). LISTEN / pg_notify need no grant.
+GRANT SELECT, INSERT ON outbox_event, notification_user_cursor, notification, notification_action TO :"runtime_role";
+GRANT UPDATE (processed_at, resolved_at, attempts, next_attempt_at, lease_until, last_error) ON outbox_event TO :"runtime_role";
+GRANT UPDATE (last_seq) ON notification_user_cursor TO :"runtime_role";
+GRANT UPDATE (event_id, entity_seq, title, body, payload, occurrences, escalation_step, change_seq, updated_at,
+              read_at, live_delivered_at, acted_at, resolved_at, resolution) ON notification TO :"runtime_role";
+GRANT USAGE ON SEQUENCE outbox_entity_seq TO :"runtime_role";
