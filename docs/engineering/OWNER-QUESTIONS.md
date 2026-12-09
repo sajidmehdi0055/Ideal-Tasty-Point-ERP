@@ -73,11 +73,6 @@ A recommendation is the Master's proposal, not an approved rule.
 - Question: deactivating a supplier and deactivating a stock location are Owner-only by earlier decisions, so the permission matrix keeps them locked. Should the Owners be able to give these two to a Manager or Store Keeper too?
 - Recommendation: keep them Owner-only for now.
 
-### Q-031 — More received than sent on a transfer
-- Blocks: receiving a transfer with a larger quantity than was sent (today refused; ADR-0011 A-04).
-- Question: when more arrives at the kitchen than the store sent (the store sent more than it recorded), what should happen? Options: (a) allow it: the extra is also taken out of the sending store's stock at the moment of receiving, with a reason; (b) keep refusing it: the store first corrects its stock with an adjustment, then the receiver enters the actual quantity.
-- Recommendation: (a), with a mandatory reason and only if the sending store has that much stock.
-
 ### Q-028 (remainder) — Deactivating "Generic / No Brand"
 - Question: brand names can no longer be changed (answered). May "Generic / No Brand" still be deactivated?
 - Recommendation: no, keep it always active, because items without a brand use it.
@@ -86,6 +81,7 @@ A recommendation is the Master's proposal, not an approved rule.
 
 | ID | Decision | Date | Record |
 |---|---|---|---|
+| Q-031 | Stock may go below zero on transfer send and when more is received than sent; warning before saving; minus list for Owner/Manager | 2026-12-09 | [ADR-0018](../decisions/ADR-0018-negative-stock-transfers.md) |
 | Q-028 | Brand names can never be changed after creation (all brands) | 2026-12-09 | [ADR-0016](../decisions/ADR-0016-owner-rules-brand-inactive-transfer-receive.md) |
 | Q-029 | Inactive items and suppliers (and other inactive masters) cannot be chosen in new records | 2026-12-09 | ADR-0016 |
 | Q-030 | Transfer receive: received quantity filled in automatically, plus a field the Store Keeper changes; reason when different | 2026-12-09 | ADR-0016 |
