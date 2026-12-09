@@ -350,6 +350,11 @@ export class NotificationStreamHub {
         }
       }
       if (rows.length === 0) return;
+      // Collapse (design 8.1): each entity once per pump, at its latest version (the ring keeps every snapshot).
+      const latest = new Map<string, LiveChange>();
+      for (const row of rows) latest.set(`${row.type}:${row.id ?? ''}`, row);
+      const lastSeq = rows[rows.length - 1]!.seq;
+      rows = rows.filter(row => latest.get(`${row.type}:${row.id ?? ''}`) === row);
       const visible = rows.filter(row => stream.topics.has(row.type) && canSeeChange(stream.context, stream.kitchenSet, row));
       const perType = new Map<string, number>();
       for (const row of visible) perType.set(row.type, (perType.get(row.type) ?? 0) + 1);
@@ -366,6 +371,7 @@ export class NotificationStreamHub {
         stream.window.sent += 1;
         this.write(stream, 'data', { type: row.type, id: row.id, version: row.version, op: row.op, fields: row.fields }, this.idOf(stream));
       }
+      stream.dataSeq = lastSeq;
       if (resetTypes.size > 0) this.write(stream, 'data_reset', { types: [...resetTypes] }, this.idOf(stream));
     }).catch(() => this.close(stream));
   }
