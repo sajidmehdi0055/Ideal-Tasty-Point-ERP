@@ -163,6 +163,8 @@ export interface StockTransfer {
   requisition_number: string | null;
   created_at: string;
   updated_at: string;
+  /** ADR-0021 D-02 (live data L1): grows with every change; a screen drops an event or answer that is not newer. */
+  live_version: string;
   lines: StockTransferLine[];
 }
 
@@ -191,4 +193,5 @@ export interface StockTransferSummary {
   line_count: number;
   created_at: string;
   updated_at: string;
+  live_version: string;
 }

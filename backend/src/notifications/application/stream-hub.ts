@@ -3,16 +3,24 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
+import { acceptedTopics, canSeeChange, type LiveChange } from '../../platform/live/visibility.js';
 import { formatEventId, parseEventId } from '../domain/notification.js';
 import type { NotificationRepository, StreamAuthenticator, StreamPrincipal } from './ports.js';
 import { viewerOf } from './ports.js';
 
 /**
- * Live notifications to open apps over Server-Sent Events read with fetch()
- * (P1 notifications design 3.1). Authorised when it opens like any route,
- * then closed with `reauth` when the access token expires, re-checked every
- * minute without touching the session (`revoked` and close when it ended).
- * Catch-up from `Last-Event-ID` sends only the caller's rows, in change order.
+ * Live notifications (P1 notifications design 3.1) and live data changes
+ * (ADR-0021 D-02, live data design 6) to open apps over Server-Sent Events
+ * read with fetch(). Authorised when it opens like any route, then closed
+ * with `reauth` when the access token expires, re-checked every minute — and
+ * at once on an identity change (`identity_changed`) — without touching the
+ * session (`revoked` and close when it ended). Catch-up from `Last-Event-ID`
+ * sends only the caller's notification rows, and only the data changes the
+ * caller may see now (one rule: canSeeChange).
+ *
+ * A client that sends `X-Live-Topics` gets `data` / `data_reset` and ids
+ * `v2:<node>:<notification seq>:<data seq>`; one without it is a P1a client
+ * and gets exactly the P1a stream (`v1` ids, no data).
  *
  * The response is hijacked and written to the raw socket, so no `onSend` hook
  * (ETag, compression) ever sees it; `Cache-Control: no-transform` also asks
@@ -27,9 +35,25 @@ export interface StreamHubOptions {
   pingMs?: number;
   recheckMs?: number;
   pollMs?: number;
-  /** More missed changes than this → `reset` (the client reloads the list). */
+  /** More missed notification changes than this → `reset` (the client reloads the list). */
   catchUpLimit?: number;
+  /** LIVE_CATCH_UP_LIMIT: more missed data changes than this → `data_reset` for every topic. */
+  dataCatchUpLimit?: number;
+  /** LIVE_MAX_EVENTS_PER_SECOND per stream; the rest of a pump becomes one `data_reset`. */
+  maxEventsPerSecond?: number;
+  /** LIVE_RESET_THRESHOLD: more changes of one type in one pump → `data_reset` for that type. */
+  resetThreshold?: number;
+  /** LIVE_RING_SIZE: recent changes kept per branch per process. */
+  ringSize?: number;
   now?: () => Date;
+}
+
+/** Where live data changes come from (data_change, data_change_cursor) and the Kitchen set of a caller. */
+export interface LiveDataSource {
+  lastSeq(branchId: string): Promise<number>;
+  changesSince(branchId: string, seq: number, limit: number): Promise<LiveChange[]>;
+  /** allowedLocationIds: null for roles other than Kitchen. */
+  kitchenSet(context: AuthContext): Promise<string[] | null>;
 }
 
 interface LiveStream {
@@ -38,26 +62,56 @@ interface LiveStream {
   principal: StreamPrincipal;
   context: AuthContext;
   lastSeq: number;
+  /** Data part (only with topics). */
+  topics: ReadonlySet<string>;
+  dataSeq: number;
+  kitchenSet: string[] | null;
+  window: { second: number; sent: number };
   raw: ServerResponse;
   timers: NodeJS.Timeout[];
   chain: Promise<void>;
   closed: boolean;
 }
 
+interface BranchFeed {
+  /** Highest data seq read into the ring. */
+  fetched: number;
+  /** Every change with a seq above this is in the ring (up to `fetched`). */
+  base: number;
+  ring: LiveChange[];
+  running: Promise<void> | null;
+  again: boolean;
+}
+
 const PAGE = 200;
+const DATA_PAGE = 500;
 
 function headerValue(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
 
+/** `v2:<node>:<notification seq>:<data seq>`; null when not a v2 id. */
+export function parseV2EventId(value: string | undefined): { node: string; seq: number; dataSeq: number } | null {
+  if (!value) return null;
+  const match = /^v2:([A-Za-z0-9_-]{1,40}):(\d{1,15}):(\d{1,15})$/.exec(value.trim());
+  return match ? { node: match[1]!, seq: Number(match[2]), dataSeq: Number(match[3]) } : null;
+}
+
 export class NotificationStreamHub {
   private readonly byUser = new Map<string, LiveStream[]>();
+  private readonly feeds = new Map<string, BranchFeed>();
   private total = 0;
   private readonly opts: Required<StreamHubOptions>;
 
-  constructor(private readonly repository: NotificationRepository, private readonly auth: StreamAuthenticator, options: StreamHubOptions) {
+  constructor(
+    private readonly repository: NotificationRepository,
+    private readonly auth: StreamAuthenticator,
+    options: StreamHubOptions,
+    private readonly live: LiveDataSource | null = null,
+  ) {
     this.opts = {
-      maxStreams: 500, perUser: 5, pingMs: 25_000, recheckMs: 60_000, pollMs: 30_000, catchUpLimit: 200, now: () => new Date(), ...options,
+      maxStreams: 500, perUser: 5, pingMs: 25_000, recheckMs: 60_000, pollMs: 30_000, catchUpLimit: 200,
+      dataCatchUpLimit: 500, maxEventsPerSecond: 50, resetThreshold: 200, ringSize: 2000, now: () => new Date(), ...options,
     };
   }
 
@@ -70,13 +124,29 @@ export class NotificationStreamHub {
     if (this.total >= this.opts.maxStreams) throw new AppError(429, 'TOO_MANY_STREAMS', 'Too many live connections on this server; try again shortly');
     const viewer = viewerOf(principal.context);
     const summary = await this.repository.summary(viewer);
+    const topics = this.live ? acceptedTopics(headerValue(request.headers['x-live-topics']), principal.context) : [];
+    const live = topics.length > 0;
     const header = headerValue(request.headers['last-event-id']);
-    const parsed = parseEventId(header);
+    const v2 = parseV2EventId(header);
+    const parsed = v2 ?? parseEventId(header);
     let start = summary.lastSeq;
     let reset = false;
     if (header !== undefined) {
       if (!parsed || parsed.node !== this.opts.node || parsed.seq > summary.lastSeq || summary.lastSeq - parsed.seq > this.opts.catchUpLimit) reset = true;
       else start = parsed.seq;
+    }
+    let dataSeq = 0;
+    let dataReset = false;
+    let kitchenSet: string[] | null = null;
+    if (live && this.live) {
+      const lastData = await this.live.lastSeq(principal.context.branchId);
+      dataSeq = lastData;
+      kitchenSet = await this.live.kitchenSet(principal.context);
+      if (header !== undefined && !(parsed && !v2 && parsed.node === this.opts.node)) {
+        // A v1 id resumes notifications only, data from now; a v2 id resumes both.
+        if (v2 && v2.node === this.opts.node && v2.dataSeq <= lastData && lastData - v2.dataSeq <= this.opts.dataCatchUpLimit) dataSeq = v2.dataSeq;
+        else dataReset = true;
+      }
     }
 
     reply.hijack();
@@ -88,11 +158,16 @@ export class NotificationStreamHub {
       Connection: 'keep-alive',
     });
     const stream: LiveStream = {
-      id: randomUUID(), userId: principal.context.userId, principal, context: principal.context, lastSeq: start, raw,
-      timers: [], chain: Promise.resolve(), closed: false,
+      id: randomUUID(), userId: principal.context.userId, principal, context: principal.context, lastSeq: start,
+      topics: new Set(topics), dataSeq, kitchenSet, window: { second: 0, sent: 0 },
+      raw, timers: [], chain: Promise.resolve(), closed: false,
     };
-    this.write(stream, 'hello', { node: this.opts.node, last_seq: summary.lastSeq, unread_count: summary.unreadCount, action_count: summary.actionCount });
+    this.write(stream, 'hello', {
+      node: this.opts.node, last_seq: summary.lastSeq, unread_count: summary.unreadCount, action_count: summary.actionCount,
+      ...(live ? { data_seq: dataSeq, topics } : {}),
+    });
     if (reset) this.write(stream, 'reset', {});
+    if (dataReset) this.write(stream, 'data_reset', { types: topics }, this.idOf(stream));
     this.register(stream);
     request.raw.on('close', () => this.close(stream));
     raw.on('close', () => this.close(stream));
@@ -104,9 +179,13 @@ export class NotificationStreamHub {
     }, untilExpiry));
     stream.timers.push(setInterval(() => { if (!stream.closed) raw.write(': ping\n\n'); }, this.opts.pingMs));
     stream.timers.push(setInterval(() => { void this.recheck(stream); }, this.opts.recheckMs));
-    stream.timers.push(setInterval(() => this.pump(stream), this.opts.pollMs));
+    stream.timers.push(setInterval(() => {
+      this.pump(stream);
+      if (live) this.dataChanged(stream.context.branchId);
+    }, this.opts.pollMs));
     for (const timer of stream.timers) timer.unref();
     this.pump(stream);
+    if (live) this.pumpData(stream);
     return reply;
   }
 
@@ -115,13 +194,84 @@ export class NotificationStreamHub {
     for (const stream of this.byUser.get(userId) ?? []) this.pump(stream);
   }
 
+  /** A NOTIFY data_change '<branch>' arrived: one read for the branch, then every stream of it. */
+  dataChanged(branchId: string): void {
+    if (!this.live) return;
+    let feed = this.feeds.get(branchId);
+    if (!feed) {
+      feed = { fetched: -1, base: -1, ring: [], running: null, again: false };
+      this.feeds.set(branchId, feed);
+    }
+    if (feed.running) {
+      feed.again = true;
+      return;
+    }
+    const f = feed;
+    f.running = this.refreshFeed(branchId, f).catch(() => undefined).finally(() => {
+      f.running = null;
+      for (const stream of this.streamsOfBranch(branchId)) this.pumpData(stream);
+      if (f.again) {
+        f.again = false;
+        this.dataChanged(branchId);
+      }
+    });
+  }
+
+  /**
+   * An identity change (NOTIFY identity_changed, live data design 6.4):
+   * `user:<id>`, `role:<ROLE>` or `session:<id>`. The matching streams are
+   * re-checked at once: new permissions and Kitchen set, or `revoked`.
+   */
+  identityChanged(payload: string): void {
+    const [kind, value] = [payload.slice(0, payload.indexOf(':')), payload.slice(payload.indexOf(':') + 1)];
+    for (const streams of this.byUser.values()) {
+      for (const stream of streams) {
+        const hit = (kind === 'user' && stream.userId === value) || (kind === 'role' && stream.context.role === value)
+          || (kind === 'session' && stream.principal.sessionId === value);
+        if (hit) void this.recheck(stream);
+      }
+    }
+  }
+
   /** After the LISTEN connection came back: every stream catches up. */
   notifyAll(): void {
-    for (const streams of this.byUser.values()) for (const stream of streams) this.pump(stream);
+    const branches = new Set<string>();
+    for (const streams of this.byUser.values()) {
+      for (const stream of streams) {
+        this.pump(stream);
+        if (stream.topics.size > 0) branches.add(stream.context.branchId);
+      }
+    }
+    for (const branch of branches) this.dataChanged(branch);
   }
 
   closeAll(): void {
     for (const streams of [...this.byUser.values()]) for (const stream of [...streams]) this.close(stream);
+  }
+
+  private *streamsOfBranch(branchId: string): Iterable<LiveStream> {
+    for (const streams of this.byUser.values()) {
+      for (const stream of streams) if (stream.topics.size > 0 && stream.context.branchId === branchId) yield stream;
+    }
+  }
+
+  private async refreshFeed(branchId: string, feed: BranchFeed): Promise<void> {
+    if (feed.fetched < 0) {
+      // First use in this process: start at the current end; streams read older rows from the table.
+      feed.fetched = await this.live!.lastSeq(branchId);
+      feed.base = feed.fetched;
+      return;
+    }
+    for (;;) {
+      const rows = await this.live!.changesSince(branchId, feed.fetched, DATA_PAGE);
+      for (const row of rows) feed.ring.push(row);
+      if (rows.length > 0) feed.fetched = rows[rows.length - 1]!.seq;
+      if (feed.ring.length > this.opts.ringSize) {
+        const dropped = feed.ring.splice(0, feed.ring.length - this.opts.ringSize);
+        feed.base = dropped[dropped.length - 1]!.seq;
+      }
+      if (rows.length < DATA_PAGE) return;
+    }
   }
 
   private register(stream: LiveStream): void {
@@ -149,12 +299,16 @@ export class NotificationStreamHub {
     if (!stream.raw.writableEnded) stream.raw.end();
   }
 
+  private idOf(stream: LiveStream, seq = stream.lastSeq): string {
+    return stream.topics.size > 0 ? `v2:${this.opts.node}:${seq}:${stream.dataSeq}` : formatEventId(this.opts.node, seq);
+  }
+
   private write(stream: LiveStream, event: string, data: unknown, id?: string): void {
     if (stream.closed || stream.raw.writableEnded) return;
     stream.raw.write(`${id ? `id: ${id}\n` : ''}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   }
 
-  /** Sends every change after the stream's last sequence, in order, one pump at a time per stream. */
+  /** Sends every notification change after the stream's last sequence, in order, one pump at a time per stream. */
   private pump(stream: LiveStream): void {
     if (stream.closed) return;
     stream.chain = stream.chain.then(async () => {
@@ -162,16 +316,61 @@ export class NotificationStreamHub {
         if (stream.closed) return;
         const changes = await this.repository.changesSince(viewerOf(stream.context), stream.lastSeq, PAGE);
         for (const change of changes) {
-          // Hidden rows (permission or scope lost, 2.4) only move the cursor.
-          if (change.notification) this.write(stream, 'notification', change.notification, formatEventId(this.opts.node, change.seq));
           stream.lastSeq = change.seq;
+          // Hidden rows (permission or scope lost, 2.4) only move the cursor.
+          if (change.notification) this.write(stream, 'notification', change.notification, this.idOf(stream, change.seq));
         }
         if (changes.length < PAGE) return;
       }
     }).catch(() => this.close(stream));
   }
 
-  /** 3.1: every minute, session and user re-read (no touch); permissions used for the next deliveries. */
+  /**
+   * Sends the data changes after the stream's data cursor that it may see now,
+   * in seq order, from the branch ring (or from the table when the cursor is
+   * older than the ring). The cursor moves past every row, sent or not.
+   * Caps (design 8.2): a type with more than `resetThreshold` changes in one
+   * pump, and anything over `maxEventsPerSecond`, become one `data_reset`.
+   */
+  private pumpData(stream: LiveStream): void {
+    if (stream.closed || stream.topics.size === 0 || !this.live) return;
+    const live = this.live;
+    stream.chain = stream.chain.then(async () => {
+      if (stream.closed) return;
+      const feed = this.feeds.get(stream.context.branchId);
+      let rows: LiveChange[];
+      if (feed && feed.base >= 0 && stream.dataSeq >= feed.base) {
+        rows = feed.ring.filter(row => row.seq > stream.dataSeq);
+      } else {
+        rows = await live.changesSince(stream.context.branchId, stream.dataSeq, this.opts.dataCatchUpLimit + 1);
+        if (rows.length > this.opts.dataCatchUpLimit) {
+          stream.dataSeq = await live.lastSeq(stream.context.branchId);
+          this.write(stream, 'data_reset', { types: [...stream.topics] }, this.idOf(stream));
+          return;
+        }
+      }
+      if (rows.length === 0) return;
+      const visible = rows.filter(row => stream.topics.has(row.type) && canSeeChange(stream.context, stream.kitchenSet, row));
+      const perType = new Map<string, number>();
+      for (const row of visible) perType.set(row.type, (perType.get(row.type) ?? 0) + 1);
+      const resetTypes = new Set([...perType].filter(([, n]) => n > this.opts.resetThreshold).map(([type]) => type));
+      const second = Math.floor(Date.now() / 1000);
+      if (stream.window.second !== second) stream.window = { second, sent: 0 };
+      for (const row of rows) {
+        stream.dataSeq = row.seq;
+        if (!visible.includes(row) || resetTypes.has(row.type)) continue;
+        if (stream.window.sent >= this.opts.maxEventsPerSecond) {
+          resetTypes.add(row.type);
+          continue;
+        }
+        stream.window.sent += 1;
+        this.write(stream, 'data', { type: row.type, id: row.id, version: row.version, op: row.op, fields: row.fields }, this.idOf(stream));
+      }
+      if (resetTypes.size > 0) this.write(stream, 'data_reset', { types: [...resetTypes] }, this.idOf(stream));
+    }).catch(() => this.close(stream));
+  }
+
+  /** 3.1 / 6.4: session and user re-read (no touch); permissions and Kitchen set used for the next deliveries. */
   private async recheck(stream: LiveStream): Promise<void> {
     if (stream.closed) return;
     try {
@@ -182,6 +381,7 @@ export class NotificationStreamHub {
         return;
       }
       stream.context = context;
+      if (stream.topics.size > 0 && this.live) stream.kitchenSet = await this.live.kitchenSet(context);
     } catch {
       // A database hiccup is not a revoke: try again at the next check.
     }

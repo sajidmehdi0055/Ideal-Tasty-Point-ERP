@@ -7,6 +7,8 @@ import type { Item, ItemInput, ItemListQuery } from '../domain/item.js';
 import { appendItemAudit } from './item-audit.js';
 import { emitRequisitionEvents, type RequisitionSnapshot } from './outbox-events.js';
 import { loadRequisitionSnapshots } from './requisition-store.js';
+import { writeLiveChanges } from './live-changes.js';
+import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { readerFor, withTransaction } from './transaction.js';
 
 type ItemRow = Omit<Item, 'created_at' | 'updated_at'> & {
@@ -118,6 +120,7 @@ export class PgItemRepository implements ItemRepository {
           const demandIds = await demandsAffectedByItem(client, id, auth.branchId);
           if (demandIds.length > 0) {
             await client.query('SELECT 1 FROM stock_requisition WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE', [demandIds]);
+            for (const demandId of demandIds) markRecordLocked(client, 'REQUISITION', demandId);
           }
           const snapshots = await loadRequisitionSnapshots(client, demandIds, auth.branchId);
           const before = demandIds.flatMap(demandId => snapshots.get(demandId) ?? []);
@@ -174,6 +177,8 @@ export class PgItemRepository implements ItemRepository {
         const demandAfter = afterById.get(demandBefore.id)!;
         await emitRequisitionEvents(client, auth, demandBefore, demandAfter, { key: cause, approvalOutcome: 'NOT_NEEDED', readyOutcome: 'NOT_NEEDED' });
       }
+      // Live data (L1): approval states change the demands' list rows (lines_waiting, lines_ready).
+      await writeLiveChanges(client, auth, { requisitions: demands.before.map(d => d.id) });
     }
     return after;
   }

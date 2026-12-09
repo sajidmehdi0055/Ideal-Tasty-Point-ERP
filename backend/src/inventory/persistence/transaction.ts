@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Pool, PoolClient } from 'pg';
+import { clearRecordLocks } from '../../platform/outbox/record-locks.js';
 
 interface SharedTransaction { pool: Pool; client: PoolClient }
 
@@ -23,6 +24,8 @@ export async function withTransaction<T>(pool: Pool, work: (client: PoolClient) 
   let rollbackFailed = false;
   try {
     await client.query('BEGIN');
+    // Live data (design 4.1): what this transaction locked starts empty.
+    clearRecordLocks(client);
     const result = await work(client);
     await client.query('COMMIT');
     return result;
@@ -35,6 +38,7 @@ export async function withTransaction<T>(pool: Pool, work: (client: PoolClient) 
     }
     throw error;
   } finally {
+    clearRecordLocks(client);
     client.release(rollbackFailed);
   }
 }

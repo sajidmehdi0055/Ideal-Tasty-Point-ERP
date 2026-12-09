@@ -26,6 +26,11 @@ const env = z.object({
   // P1 notifications (design 11.3): technical settings, not business rules.
   NOTIFICATION_WORKER: z.enum(['on', 'off']).default('on'),
   NOTIFICATION_MAX_STREAMS: z.coerce.number().int().min(1).max(100_000).default(500),
+  // Live data (ADR-0021 D-02, design 8.2 / 13.3): technical caps.
+  LIVE_MAX_EVENTS_PER_SECOND: z.coerce.number().int().min(1).max(10_000).default(50),
+  LIVE_RESET_THRESHOLD: z.coerce.number().int().min(1).max(100_000).default(200),
+  LIVE_CATCH_UP_LIMIT: z.coerce.number().int().min(1).max(100_000).default(500),
+  LIVE_RING_SIZE: z.coerce.number().int().min(10).max(1_000_000).default(2000),
 }).parse(Object.fromEntries(Object.entries(process.env).filter(([, value]) => value !== '')));
 let identityConfig: IdentityConfig;
 try {
@@ -59,7 +64,10 @@ const app = buildApp({
   // ADR-0020 D-03 / P1a: live notifications; the worker runs in this process unless NOTIFICATION_WORKER=off.
   notifications: {
     pool, directory: identityRepository, node: nodeId(), worker: env.NOTIFICATION_WORKER === 'on',
-    stream: { maxStreams: env.NOTIFICATION_MAX_STREAMS },
+    stream: {
+      maxStreams: env.NOTIFICATION_MAX_STREAMS, maxEventsPerSecond: env.LIVE_MAX_EVENTS_PER_SECOND,
+      resetThreshold: env.LIVE_RESET_THRESHOLD, dataCatchUpLimit: env.LIVE_CATCH_UP_LIMIT, ringSize: env.LIVE_RING_SIZE,
+    },
   },
 });
 if (!identityConfig.cookieSecure) {

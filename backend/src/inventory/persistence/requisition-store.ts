@@ -29,7 +29,7 @@ export async function selectRequisitionHeader(
   const result = await db.query<HeaderRow>(
     `SELECT r.id, r.requisition_number, k.branch_id, r.kitchen_location_id, k.name AS kitchen_location_name,
             r.needed_by, r.note, r.status, r.status_reason, r.created_by, u.display_name AS created_by_name,
-            r.created_at, r.updated_at
+            r.created_at, r.updated_at, r.live_version::text AS live_version
      FROM stock_requisition r
      JOIN stock_location k ON k.id = r.kitchen_location_id
      LEFT JOIN app_user u ON u.id::text = r.created_by

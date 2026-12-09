@@ -16,6 +16,8 @@ import { appendStockTransferAudit, type NegativeStockConfirmation } from './stoc
 import { withTransaction } from './transaction.js';
 import { allowedLocationIds } from './kitchen-scope.js';
 import { appendRequisitionAudit, loadRequisition, refreshRequisitionStatus } from './requisition-store.js';
+import { markRecordLocked } from '../../platform/outbox/record-locks.js';
+import { withLiveVersion, writeLiveChanges } from './live-changes.js';
 import {
   emitArrivalResolved, emitExcessReceived, emitRequisitionEvents, emitTransferArrived, emitWentNegative,
 } from './outbox-events.js';
@@ -26,7 +28,8 @@ type SummaryRow = Omit<StockTransferSummary, 'created_at' | 'updated_at'> & { cr
 type MovementRow = Omit<StockMovement, 'created_at'> & { created_at: Date };
 
 const HEADER_COLUMNS = `st.id, st.transfer_number, sl.branch_id, st.from_location_id, st.to_location_id,
-  st.status, st.status_reason, st.stock_requisition_id, rq.requisition_number, st.created_at, st.updated_at`;
+  st.status, st.status_reason, st.stock_requisition_id, rq.requisition_number, st.created_at, st.updated_at,
+  st.live_version::text AS live_version`;
 
 const statusConflict = (header: HeaderRow, action: string) => new AppError(409, 'TRANSFER_STATUS_CONFLICT',
   `Transfer ${header.transfer_number} is ${header.status} and cannot be ${action}`);
@@ -319,6 +322,8 @@ export async function sendTransfer(
     [randomUUID(), input.from_location_id, input.to_location_id, demand?.requisitionId ?? null],
   );
   const transferId = inserted.rows[0]!.id;
+  // Live data (L1): a new row is invisible to others until commit, as good as its lock.
+  markRecordLocked(client, 'TRANSFER', transferId);
   const movementIds: string[] = [];
   for (const [i, line] of input.lines.entries()) {
     const movement = await insertMovement(client, auth, line.item_id, input.from_location_id, 'TRANSFER_OUT', `-${line.quantity}`);
@@ -364,9 +369,29 @@ export async function withTransferLabels(client: Queryable, transfer: StockTrans
   };
 }
 
+/**
+ * The transfer list row (ADR-0021 A6), one definition for the list API and
+ * for live data events (design 4.2: an event row and a list row never differ).
+ */
+const TRANSFER_ROW_COLUMNS = `st.id, st.transfer_number, st.from_location_id, sl.name AS from_location_name,
+  st.to_location_id, tl.name AS to_location_name, st.status, rq.requisition_number,
+  (SELECT count(*) FROM stock_transfer_line l WHERE l.stock_transfer_id = st.id)::int AS line_count,
+  st.created_at, st.updated_at, st.live_version::text AS live_version`;
+const TRANSFER_ROW_FROM = `FROM stock_transfer st
+  JOIN stock_location sl ON sl.id = st.from_location_id
+  JOIN stock_location tl ON tl.id = st.to_location_id
+  LEFT JOIN stock_requisition rq ON rq.id = st.stock_requisition_id`;
+
+/** List rows of the given transfers (live data events). */
+export async function transferRowsByIds(db: Queryable, ids: string[]): Promise<StockTransferSummary[]> {
+  const result = await db.query<SummaryRow>(`SELECT ${TRANSFER_ROW_COLUMNS} ${TRANSFER_ROW_FROM} WHERE st.id = ANY($1::uuid[]) ORDER BY st.id`, [ids]);
+  return result.rows.map(row => isoHeader(row));
+}
+
 /** Locks the demand row (first in the lock order) and returns its snapshot for the audit. */
 async function lockAndLoadRequisition(client: PoolClient, requisitionId: string, branchId: string) {
   await client.query('SELECT 1 FROM stock_requisition WHERE id = $1 FOR UPDATE', [requisitionId]);
+  markRecordLocked(client, 'REQUISITION', requisitionId);
   const demand = await loadRequisition(client, requisitionId, branchId, null);
   if (!demand) throw new Error('A demand transfer has no demand in its branch');
   return demand;
@@ -378,7 +403,8 @@ export class PgStockTransferRepository implements StockTransferRepository {
   async send(input: StockTransferInput, auth: AuthContext): Promise<StockTransferView | null> {
     return withTransaction(this.pool, async client => {
       const transfer = await sendTransfer(client, input, auth, null);
-      return transfer ? withTransferLabels(client, transfer) : null;
+      if (!transfer) return null;
+      return withLiveVersion(await withTransferLabels(client, transfer), await writeLiveChanges(client, auth, { transfers: [transfer.id] }));
     });
   }
 
@@ -388,6 +414,7 @@ export class PgStockTransferRepository implements StockTransferRepository {
       const scope = await allowedLocationIds(client, auth);
       const header = await selectHeader(client, id, auth.branchId, true, scope);
       if (!header) return null;
+      markRecordLocked(client, 'TRANSFER', header.id);
       if (header.status !== 'SENT') throw statusConflict(header, 'received');
       const before = await detail(client, header);
 
@@ -479,7 +506,7 @@ export class PgStockTransferRepository implements StockTransferRepository {
         return check ? [{ item_name: check.item_name, sent_quantity: line.sent_quantity, received_quantity: entry.received_quantity, unit: check.base_uom }] : [];
       }));
       await emitWentNegative(client, auth, excessChecks.map(c => ({ ...c, movementId: excessMovementIds.get(c.line_no)! })), after.transfer_number);
-      return withTransferLabels(client, after);
+      return withLiveVersion(await withTransferLabels(client, after), await writeLiveChanges(client, auth, { transfers: [after.id] }));
     });
   }
 
@@ -496,6 +523,7 @@ export class PgStockTransferRepository implements StockTransferRepository {
         : null;
       const header = await selectHeader(client, id, auth.branchId, true, scope);
       if (!header) return null;
+      markRecordLocked(client, 'TRANSFER', header.id);
       if (header.status !== 'SENT') throw statusConflict(header, 'cancelled');
       const before = await detail(client, header);
       await client.query('SELECT 1 FROM stock_location WHERE id = $1 FOR SHARE', [header.from_location_id]);
@@ -519,7 +547,8 @@ export class PgStockTransferRepository implements StockTransferRepository {
         await emitRequisitionEvents(client, auth, demandBefore, demandAfter,
           { key: `transfer_cancel:${after.id}`, approvalOutcome: 'CLOSED', readyOutcome: 'CLOSED' });
       }
-      return withTransferLabels(client, after);
+      const versions = await writeLiveChanges(client, auth, { transfers: [after.id], requisitions: demandBefore ? [demandBefore.id] : [] });
+      return withLiveVersion(await withTransferLabels(client, after), versions);
     });
   }
 
@@ -527,14 +556,8 @@ export class PgStockTransferRepository implements StockTransferRepository {
     const limit = query.limit;
     const cursor = query.cursor ?? null;
     const result = await this.pool.query<SummaryRow & { created_at_text: string }>(
-      `SELECT st.id, st.transfer_number, st.from_location_id, sl.name AS from_location_name,
-              st.to_location_id, tl.name AS to_location_name, st.status, rq.requisition_number,
-              (SELECT count(*) FROM stock_transfer_line l WHERE l.stock_transfer_id = st.id)::int AS line_count,
-              st.created_at, st.updated_at, st.created_at::text AS created_at_text
-       FROM stock_transfer st
-       JOIN stock_location sl ON sl.id = st.from_location_id
-       JOIN stock_location tl ON tl.id = st.to_location_id
-       LEFT JOIN stock_requisition rq ON rq.id = st.stock_requisition_id
+      `SELECT ${TRANSFER_ROW_COLUMNS}, st.created_at::text AS created_at_text
+       ${TRANSFER_ROW_FROM}
        WHERE sl.branch_id = $1 AND tl.branch_id = $1 AND ($2::text IS NULL OR st.status = $2)
          AND ($3::uuid[] IS NULL OR st.to_location_id = ANY($3::uuid[]) OR st.from_location_id = ANY($3::uuid[]))
          AND ($4::uuid IS NULL OR st.stock_requisition_id = $4)

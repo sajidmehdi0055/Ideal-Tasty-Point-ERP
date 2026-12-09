@@ -166,6 +166,8 @@ export interface Requisition {
   created_by_name: string | null;
   created_at: string;
   updated_at: string;
+  /** ADR-0021 D-02 (live data L1): grows with every change; a screen drops an event or answer that is not newer. */
+  live_version: string;
   lines: RequisitionLine[];
   transfers: RequisitionTransferRef[];
 }
@@ -186,4 +188,5 @@ export interface RequisitionSummary {
   created_by_name: string | null;
   created_at: string;
   updated_at: string;
+  live_version: string;
 }

@@ -32,7 +32,7 @@ const kitchen = withRoleDefaults({ userId: 'kitchen-1', role: 'KITCHEN', branchI
 const saved: Requisition = {
   id: reqId, requisition_number: 'REQ-000001', branch_id: 'branch-1', kitchen_location_id: kitchenId, kitchen_location_name: 'Upper Kitchen',
   needed_by: null, note: null, status: 'OPEN', status_reason: null, created_by: 'kitchen-1', created_by_name: 'Upper Kitchen Login',
-  created_at: '2026-12-09T00:00:00.000Z', updated_at: '2026-12-09T00:00:00.000Z', lines: [], transfers: [],
+  created_at: '2026-12-09T00:00:00.000Z', updated_at: '2026-12-09T00:00:00.000Z', live_version: '3', lines: [], transfers: [],
 };
 
 const apps: FastifyInstance[] = [];

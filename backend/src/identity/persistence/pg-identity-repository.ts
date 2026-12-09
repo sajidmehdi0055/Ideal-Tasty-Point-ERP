@@ -57,8 +57,20 @@ async function appendAudit(db: Pool | PoolClient, event: AuditEvent): Promise<vo
   );
 }
 
+/** User fields whose change can end or narrow a user's live streams (live data design 6.4). */
+const STREAM_RELEVANT: readonly (keyof UserChanges)[] = ['role', 'active', 'kitchen_location_id', 'password_hash', 'must_change_password', 'locked_until'];
+
 class PgIdentityTransaction implements IdentityTransaction {
   constructor(private readonly client: PoolClient) {}
+
+  /**
+   * NOTIFY identity_changed '<kind>:<id>' in this transaction (delivered at
+   * COMMIT): every API process re-checks the matching open streams at once
+   * instead of within 60 s. Ids only, never content.
+   */
+  private async identityChanged(payload: string): Promise<void> {
+    await this.client.query("SELECT pg_notify('identity_changed', $1)", [payload]);
+  }
 
   async lockUser(id: string): Promise<UserRecord | null> {
     const result = await this.client.query<UserRecord>(`SELECT ${USER_COLUMNS} FROM app_user WHERE id = $1 FOR UPDATE`, [id]);
@@ -116,6 +128,7 @@ class PgIdentityTransaction implements IdentityTransaction {
     );
     const row = result.rows[0];
     if (!row) throw new Error('User update did not return a record');
+    if (STREAM_RELEVANT.some(key => changes[key] !== undefined)) await this.identityChanged(`user:${id}`);
     return row;
   }
 
@@ -177,6 +190,7 @@ class PgIdentityTransaction implements IdentityTransaction {
       'UPDATE user_session SET revoked_at = $2, revoked_reason = $3 WHERE id = $1 AND revoked_at IS NULL',
       [id, now, reason],
     );
+    if ((result.rowCount ?? 0) > 0) await this.identityChanged(`session:${id}`);
     return (result.rowCount ?? 0) > 0;
   }
 
@@ -186,6 +200,7 @@ class PgIdentityTransaction implements IdentityTransaction {
        WHERE user_id = $1 AND revoked_at IS NULL AND ($4::uuid IS NULL OR id <> $4::uuid)`,
       [userId, now, reason, exceptSessionId ?? null],
     );
+    if ((result.rowCount ?? 0) > 0) await this.identityChanged(`user:${userId}`);
     return result.rowCount ?? 0;
   }
 
@@ -203,6 +218,7 @@ class PgIdentityTransaction implements IdentityTransaction {
   }
 
   async setRolePermissions(role: EditableRole, added: string[], removed: string[], actorUserId: string, now: Date): Promise<void> {
+    if (added.length > 0 || removed.length > 0) await this.identityChanged(`role:${role}`);
     if (removed.length > 0) {
       await this.client.query('DELETE FROM role_permission WHERE role = $1 AND permission_code = ANY($2::text[])', [role, removed]);
     }
@@ -223,6 +239,7 @@ class PgIdentityTransaction implements IdentityTransaction {
   }
 
   async setOverrides(userId: string, removedCodes: string[], added: PermissionOverride[], actorUserId: string, now: Date): Promise<void> {
+    if (removedCodes.length > 0 || added.length > 0) await this.identityChanged(`user:${userId}`);
     if (removedCodes.length > 0) {
       await this.client.query('DELETE FROM user_permission_override WHERE user_id = $1 AND permission_code = ANY($2::text[])', [userId, removedCodes]);
     }

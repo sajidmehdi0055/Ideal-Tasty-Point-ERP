@@ -10,6 +10,8 @@ import type {
 import type { StockTransfer } from '../domain/stock-transfer.js';
 import { allowedLocationIds } from './kitchen-scope.js';
 import { decisionOutcome, emitRequisitionEvents } from './outbox-events.js';
+import { withLiveVersion, writeLiveChanges } from './live-changes.js';
+import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { sendTransfer, withTransferLabels } from './pg-stock-transfer-repository.js';
 import {
   appendRequisitionAudit, loadRequisitionLines, refreshRequisitionStatus, requisitionDetail, selectRequisitionHeader,
@@ -48,12 +50,49 @@ function existingDecisions(lines: RequisitionLine[]) {
 }
 
 /**
+ * The demand list row (ADR-0021 A7) over a CTE `page(id)`: one definition for
+ * the list API and for live data events (design 4.2).
+ */
+const REQUISITION_ROW_SELECT = `SELECT r.id, r.requisition_number, r.kitchen_location_id, k.name AS kitchen_location_name, r.needed_by, r.status,
+    count(*)::int AS line_count,
+    count(*) FILTER (WHERE r.status IN ('OPEN', 'PARTLY_SENT') AND p.approval_state = 'WAITING' AND NOT p.closed)::int AS lines_waiting,
+    count(*) FILTER (WHERE r.status IN ('OPEN', 'PARTLY_SENT') AND p.can_send_quantity > 0)::int AS lines_ready,
+    r.created_by, u.display_name AS created_by_name, r.created_at, r.updated_at, r.live_version::text AS live_version,
+    r.created_at::text AS created_at_text
+  FROM page
+  JOIN stock_requisition r ON r.id = page.id
+  JOIN stock_location k ON k.id = r.kitchen_location_id
+  JOIN stock_requisition_line_progress p ON p.stock_requisition_id = r.id
+  LEFT JOIN app_user u ON u.id::text = r.created_by
+  GROUP BY r.id, k.name, u.display_name`;
+
+function toSummary(row: SummaryRow & { created_at_text: string }): RequisitionSummary {
+  const { created_at_text: _cursor, ...plain } = row;
+  void _cursor;
+  return {
+    ...plain,
+    needed_by: plain.needed_by ? plain.needed_by.toISOString() : null,
+    created_at: plain.created_at.toISOString(),
+    updated_at: plain.updated_at.toISOString(),
+  };
+}
+
+/** List rows of the given demands (live data events). */
+export async function requisitionRowsByIds(db: Pick<PoolClient, 'query'>, ids: string[]): Promise<RequisitionSummary[]> {
+  const result = await db.query<SummaryRow & { created_at_text: string }>(
+    `WITH page AS (SELECT unnest($1::uuid[]) AS id) ${REQUISITION_ROW_SELECT} ORDER BY r.id`, [ids],
+  );
+  return result.rows.map(toSummary);
+}
+
+/**
  * Locks the demand (first in the lock order, design 1.6) within the caller's
  * branch and kitchen set, and returns it with its lines and progress.
  */
 async function lockDemand(client: PoolClient, id: string, auth: AuthContext): Promise<{ header: Header; before: Requisition } | null> {
   const header = await selectRequisitionHeader(client, id, auth.branchId, await allowedLocationIds(client, auth), true);
   if (!header) return null;
+  markRecordLocked(client, 'REQUISITION', header.id);
   return { header, before: await requisitionDetail(client, header) };
 }
 
@@ -125,7 +164,9 @@ export class PgRequisitionRepository implements RequisitionRepository {
       const requisition = await requisitionDetail(client, header);
       await appendRequisitionAudit(client, auth, 'CREATE', null, requisition);
       await emitRequisitionEvents(client, auth, null, requisition, { key: 'create', approvalOutcome: 'CLOSED', readyOutcome: 'CLOSED' });
-      return requisition;
+      // Live data (L1): the new row is invisible to others until commit, as good as its lock.
+      markRecordLocked(client, 'REQUISITION', id);
+      return withLiveVersion(requisition, await writeLiveChanges(client, auth, { requisitions: [id] }));
     });
   }
 
@@ -152,17 +193,7 @@ export class PgRequisitionRepository implements RequisitionRepository {
          ORDER BY r.created_at DESC, r.id DESC
          LIMIT $10
        )
-       SELECT r.id, r.requisition_number, r.kitchen_location_id, k.name AS kitchen_location_name, r.needed_by, r.status,
-              count(*)::int AS line_count,
-              count(*) FILTER (WHERE r.status IN ('OPEN', 'PARTLY_SENT') AND p.approval_state = 'WAITING' AND NOT p.closed)::int AS lines_waiting,
-              count(*) FILTER (WHERE r.status IN ('OPEN', 'PARTLY_SENT') AND p.can_send_quantity > 0)::int AS lines_ready,
-              r.created_by, u.display_name AS created_by_name, r.created_at, r.updated_at, r.created_at::text AS created_at_text
-       FROM page
-       JOIN stock_requisition r ON r.id = page.id
-       JOIN stock_location k ON k.id = r.kitchen_location_id
-       JOIN stock_requisition_line_progress p ON p.stock_requisition_id = r.id
-       LEFT JOIN app_user u ON u.id::text = r.created_by
-       GROUP BY r.id, k.name, u.display_name
+       ${REQUISITION_ROW_SELECT}
        ORDER BY r.created_at DESC, r.id DESC`,
       [auth.branchId, query.status ?? null, query.kitchen_location_id ?? null, scope,
         query.waiting_approval ?? null, query.can_send ?? null, query.search ? likePattern(query.search) : null,
@@ -259,7 +290,7 @@ export class PgRequisitionRepository implements RequisitionRepository {
       const after = await finishChange(client, auth, header, 'DECIDE', before);
       await emitRequisitionEvents(client, auth, before, after,
         { key: `decision:${decisionIds[0]}`, approvalOutcome: decisionOutcome(input.lines), readyOutcome: 'CLOSED' });
-      return after;
+      return withLiveVersion(after, await writeLiveChanges(client, auth, { requisitions: [after.id] }));
     });
   }
 
@@ -329,7 +360,8 @@ export class PgRequisitionRepository implements RequisitionRepository {
         { sent_transfer: { id: result.id, transfer_number: result.transfer_number } });
       await emitRequisitionEvents(client, auth, before, requisition,
         { key: `send:${result.id}`, approvalOutcome: 'CLOSED', readyOutcome: 'SENT' });
-      return { requisition, transfer: await withTransferLabels(client, result) };
+      const versions = await writeLiveChanges(client, auth, { requisitions: [requisition.id], transfers: [result.id] });
+      return { requisition: withLiveVersion(requisition, versions), transfer: withLiveVersion(await withTransferLabels(client, result), versions) };
     });
   }
 
@@ -359,7 +391,7 @@ export class PgRequisitionRepository implements RequisitionRepository {
       const after = await finishChange(client, auth, header, 'CLOSE_LINES', before);
       await emitRequisitionEvents(client, auth, before, after,
         { key: `close:${closureIds[0]}`, approvalOutcome: 'CLOSED', readyOutcome: 'CLOSED' });
-      return after;
+      return withLiveVersion(after, await writeLiveChanges(client, auth, { requisitions: [after.id] }));
     });
   }
 
@@ -383,7 +415,7 @@ export class PgRequisitionRepository implements RequisitionRepository {
       const after = await requisitionDetail(client, fresh);
       await appendRequisitionAudit(client, auth, 'CANCEL', before, after);
       await emitRequisitionEvents(client, auth, before, after, { key: 'cancel', approvalOutcome: 'CANCELLED', readyOutcome: 'CANCELLED' });
-      return after;
+      return withLiveVersion(after, await writeLiveChanges(client, auth, { requisitions: [after.id] }));
     });
   }
 }

@@ -8,6 +8,7 @@ import { NotificationStreamHub, type StreamHubOptions } from '../application/str
 import { NotificationWorkerRunner } from '../application/worker-runner.js';
 import { NotificationEventProcessor, type WorkerHooks } from '../persistence/notification-worker.js';
 import { PgChannelListener } from '../persistence/pg-listener.js';
+import { PgLiveDataSource } from '../../platform/live/pg-live-source.js';
 import { PgNotificationRepository } from '../persistence/pg-notification-repository.js';
 import { registerActionAudit } from './action-audit.js';
 
@@ -56,12 +57,15 @@ export function registerNotifications(
   const repository = new PgNotificationRepository(options.pool);
   const service = new NotificationService(repository, node);
   const hub = new NotificationStreamHub(repository, options.streamAuth ?? identityStreamAuth ?? providerStreamAuth(authProvider),
-    { ...options.stream, node });
+    { ...options.stream, node }, new PgLiveDataSource(options.pool));
   const processor = new NotificationEventProcessor(options.pool, options.directory, node, app.log, options.workerHooks);
   const runner = new NotificationWorkerRunner(processor, app.log, options.workerPollMs);
-  const listener = new PgChannelListener(options.pool, ['outbox', 'notification_user'], (channel, payload) => {
+  // Live data (ADR-0021 D-02): data_change '<branch>' and identity_changed '<kind>:<id>' on the same connection.
+  const listener = new PgChannelListener(options.pool, ['outbox', 'notification_user', 'data_change', 'identity_changed'], (channel, payload) => {
     if (channel === 'outbox') runner.wake();
-    else hub.notifyUser(payload);
+    else if (channel === 'notification_user') hub.notifyUser(payload);
+    else if (channel === 'data_change') hub.dataChanged(payload);
+    else if (channel === 'identity_changed') hub.identityChanged(payload);
   }, () => {
     hub.notifyAll();
     runner.wake();
