@@ -116,9 +116,17 @@ describe('Identity 1B: permission matrix (real PostgreSQL)', () => {
     expect(refused.statusCode).toBe(403);
     expect(refused.json().error).toBe('FORBIDDEN');
 
-    const edit = await app.inject({ method: 'PUT', url: '/api/permissions/roles/STORE_KEEPER', headers: await ownerAuth(), payload: { permissions: ['receipt.create'] } });
+    // receipt.create alone is refused: it needs the lists the receiving screen shows.
+    const incomplete = await app.inject({ method: 'PUT', url: '/api/permissions/roles/STORE_KEEPER', headers: await ownerAuth(), payload: { permissions: ['receipt.create'] } });
+    expect(incomplete.statusCode).toBe(400);
+    expect(incomplete.json()).toMatchObject({ error: 'PERMISSION_REQUIRES', missing: [{ code: 'receipt.create', requires: ['receipt.view', 'po.view'] }] });
+    expect((await admin.query(`SELECT count(*)::int AS n FROM role_permission WHERE role = 'STORE_KEEPER'`)).rows[0].n).toBe(0);
+
+    const receiving = ['receipt.create', 'receipt.view', 'po.view', 'supplier.view', 'item.view', 'location.view'];
+    const receivingInOrder = ['item.view', 'supplier.view', 'po.view', 'receipt.view', 'receipt.create', 'location.view'];
+    const edit = await app.inject({ method: 'PUT', url: '/api/permissions/roles/STORE_KEEPER', headers: await ownerAuth(), payload: { permissions: receiving } });
     expect(edit.statusCode).toBe(200);
-    expect(edit.json().roles.STORE_KEEPER).toEqual(['receipt.create']);
+    expect(edit.json().roles.STORE_KEEPER).toEqual(receivingInOrder);
 
     // Same access token: the change applies on the next request.
     const received = await app.inject({ method: 'POST', url: '/api/inventory/receipts', headers: keeper.headers, payload: receipt });
@@ -135,14 +143,15 @@ describe('Identity 1B: permission matrix (real PostgreSQL)', () => {
       payload: { item_id: item.id, location_id: store.id, quantity_delta: '-1', reason: 'Spilled' },
     });
     expect(adjust.statusCode).toBe(403);
-    expect((await app.inject({ method: 'GET', url: '/api/inventory/receipts', headers: keeper.headers })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'GET', url: '/api/inventory/stock/balances', headers: keeper.headers })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'GET', url: '/api/inventory/receipts', headers: keeper.headers })).statusCode).toBe(200);
     const me = await app.inject({ method: 'GET', url: '/api/auth/me', headers: keeper.headers });
-    expect(me.json().permissions).toEqual(['receipt.create']);
+    expect(me.json().permissions).toEqual(receivingInOrder);
 
     const rows = await permissionAudit();
     expect(rows.at(-1)).toMatchObject({
       actor_user_id: ownerId, actor_role: 'OWNER', actor_branch_id: 'branch-main', target_user_id: null,
-      details: { scope: 'ROLE', role: 'STORE_KEEPER', added: ['receipt.create'], removed: [] },
+      details: { scope: 'ROLE', role: 'STORE_KEEPER', added: receivingInOrder, removed: [] },
     });
   });
 
@@ -162,6 +171,13 @@ describe('Identity 1B: permission matrix (real PostgreSQL)', () => {
     expect(denied.json().error).toBe('FORBIDDEN');
     expect((await app.inject({ method: 'GET', url: '/api/inventory/items', headers: managerB.headers })).statusCode).toBe(200);
     expect((await app.inject({ method: 'GET', url: '/api/inventory/suppliers', headers: managerA.headers })).statusCode).toBe(200);
+    // Closure through the real provider: whatever needs item.view goes too.
+    expect(put.json().effective).not.toEqual(expect.arrayContaining(['item.create']));
+    for (const code of ['item.create', 'item.edit', 'stock.view', 'stock.adjust', 'receipt.create', 'transfer.send']) expect(put.json().effective).not.toContain(code);
+    expect((await app.inject({ method: 'GET', url: '/api/inventory/stock/balances', headers: managerA.headers })).statusCode).toBe(403);
+    const meA = await app.inject({ method: 'GET', url: '/api/auth/me', headers: managerA.headers });
+    expect(meA.json().permissions).toEqual(['uom.view', 'uom.manage', 'brand.view', 'brand.manage', 'supplier.view', 'supplier.manage', 'location.view', 'location.manage']);
+    expect((await app.inject({ method: 'GET', url: '/api/inventory/stock/balances', headers: managerB.headers })).statusCode).toBe(200);
     expect((await admin.query('SELECT effect, set_by FROM user_permission_override WHERE user_id = $1', [managerA.id])).rows).toEqual([{ effect: 'DENY', set_by: ownerId }]);
     expect((await permissionAudit()).at(-1)).toMatchObject({
       target_user_id: managerA.id, details: { scope: 'USER', added: [{ code: 'item.view', effect: 'DENY' }], removed: [] },

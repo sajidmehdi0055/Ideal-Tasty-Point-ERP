@@ -5,8 +5,17 @@ import type { FastifyInstance } from 'fastify';
 import { hasPermission, requirePermission } from '../../src/auth/context.js';
 import { hashPassword } from '../../src/identity/crypto/password.js';
 import {
-  ALL_PERMISSION_CODES, defaultRolePermissions, effectivePermissions, GRANTABLE_CODES, OWNER_ONLY_CODES, PERMISSION_CATALOG,
+  ALL_PERMISSION_CODES, closeUnderRequirements, defaultRolePermissions, effectivePermissions, GRANTABLE_CODES, missingRequirements,
+  OWNER_ONLY_CODES, PERMISSION_CATALOG, requiredBy,
 } from '../../src/identity/domain/permissions.js';
+
+/** The code plus everything it requires, transitively. */
+function withRequirements(code: string): Set<string> {
+  const result = new Set<string>();
+  const visit = (c: string) => { if (result.has(c)) return; result.add(c); requiredBy(c).forEach(visit); };
+  visit(code);
+  return result;
+}
 import { addUser, identityApp } from './helpers/identity-app.js';
 
 const PASSWORD = 'good-password-1';
@@ -50,10 +59,54 @@ describe('permission catalog (ADR-0015)', () => {
     expect(seeded).toEqual([...GRANTABLE_CODES]);
   });
 
+  it('requires: only existing grantable codes, no cycles, ADR table, Manager seed closed', () => {
+    for (const definition of PERMISSION_CATALOG) {
+      for (const required of definition.requires) {
+        expect(ALL_PERMISSION_CODES).toContain(required);
+        expect(OWNER_ONLY_CODES.has(required)).toBe(false);
+      }
+      // No cycles: a code never (transitively) requires itself.
+      const reachable = new Set<string>();
+      const visit = (c: string) => { for (const r of requiredBy(c)) if (!reachable.has(r)) { reachable.add(r); visit(r); } };
+      visit(definition.code);
+      expect(reachable.has(definition.code)).toBe(false);
+    }
+    expect(requiredBy('receipt.create')).toEqual(['receipt.view', 'po.view']);
+    expect(requiredBy('pack_variant.view')).toEqual(['item.view', 'brand.view', 'uom.view']);
+    expect(requiredBy('stock.view')).toEqual(['location.view', 'item.view']);
+    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(21);
+    expect(missingRequirements(GRANTABLE_CODES)).toEqual([]);
+    expect(closeUnderRequirements(GRANTABLE_CODES)).toEqual([...GRANTABLE_CODES]);
+    expect(defaultRolePermissions('MANAGER')).toEqual(GRANTABLE_CODES);
+  });
+
+  it('closure: a DENY of item.view drops everything that needs it', () => {
+    const effective = effectivePermissions('MANAGER', GRANTABLE_CODES, [{ code: 'item.view', effect: 'DENY' }]);
+    for (const dropped of ['item.view', 'item.create', 'item.edit', 'pack_variant.view', 'pack_variant.manage', 'purchase.view', 'purchase.record',
+      'po.view', 'po.manage', 'receipt.view', 'receipt.create', 'stock.view', 'stock.opening', 'stock.adjust',
+      'transfer.view', 'transfer.send', 'transfer.receive', 'transfer.cancel']) {
+      expect(effective).not.toContain(dropped);
+    }
+    expect(effective).toEqual(['uom.view', 'uom.manage', 'brand.view', 'brand.manage', 'supplier.view', 'supplier.manage', 'location.view', 'location.manage']);
+  });
+
+  it('closure: GRANT receipt.create alone gives nothing; with its requirements it is effective', () => {
+    expect(effectivePermissions('STORE_KEEPER', [], [{ code: 'receipt.create', effect: 'GRANT' }])).toEqual([]);
+    expect(effectivePermissions('STORE_KEEPER', [], [{ code: 'receipt.create', effect: 'GRANT' }, { code: 'receipt.view', effect: 'GRANT' }])).toEqual([]);
+    const grants = ['receipt.create', 'receipt.view', 'po.view', 'supplier.view', 'item.view', 'location.view'];
+    expect(effectivePermissions('STORE_KEEPER', [], grants.map(code => ({ code, effect: 'GRANT' as const }))))
+      .toEqual(['item.view', 'supplier.view', 'po.view', 'receipt.view', 'receipt.create', 'location.view']);
+    expect(missingRequirements(['receipt.create', 'receipt.view'])).toEqual([
+      { code: 'receipt.view', requires: ['supplier.view', 'item.view', 'location.view'] },
+      { code: 'receipt.create', requires: ['po.view'] },
+    ]);
+  });
+
   it('effective = (role ∪ GRANT) − DENY; Owner always everything; Owner-only never for others', () => {
-    expect(effectivePermissions('STORE_KEEPER', ['item.view'], [{ code: 'receipt.create', effect: 'GRANT' }, { code: 'item.view', effect: 'DENY' }]))
-      .toEqual(['receipt.create']);
-    expect(effectivePermissions('MANAGER', ['stock.adjust', 'item.view'], [])).toEqual(['item.view', 'stock.adjust']);
+    expect(effectivePermissions('STORE_KEEPER', ['item.view'], [{ code: 'supplier.view', effect: 'GRANT' }, { code: 'item.view', effect: 'DENY' }]))
+      .toEqual(['supplier.view']);
+    expect(effectivePermissions('MANAGER', ['stock.adjust', 'item.view'], [])).toEqual(['item.view']);
+    expect(effectivePermissions('MANAGER', ['stock.adjust', 'stock.view', 'location.view', 'item.view'], [])).toEqual(['item.view', 'location.view', 'stock.view', 'stock.adjust']);
     expect(effectivePermissions('OWNER', [], [{ code: 'item.view', effect: 'DENY' }])).toEqual(ALL_PERMISSION_CODES);
     expect(effectivePermissions('MANAGER', ['users.manage'], [{ code: 'supplier.deactivate', effect: 'GRANT' }])).toEqual([]);
   });
@@ -145,17 +198,28 @@ describe('Inventory enforcement', () => {
     expect(new Set(INVENTORY_ROUTES.map(r => r.code))).toEqual(new Set(GRANTABLE_CODES));
   });
 
-  it('a Store Keeper holding exactly one permission can call only the matching routes', async () => {
+  it('a Store Keeper holding one permission (and what it requires) can call only the matching routes', async () => {
     const ctx = await setup();
     const headers = await ctx.tokenFor('keeper.one');
     for (const code of GRANTABLE_CODES) {
-      ctx.repository.rolePermissions = { ...ctx.repository.rolePermissions, STORE_KEEPER: new Set([code]) };
+      const granted = withRequirements(code);
+      ctx.repository.rolePermissions = { ...ctx.repository.rolePermissions, STORE_KEEPER: granted };
       for (const route of INVENTORY_ROUTES) {
         const response = await ctx.app.inject({ method: route.method, url: route.url, headers, ...(route.method === 'GET' ? {} : { payload: {} }) });
         const forbidden = response.statusCode === 403 && response.json().error === 'FORBIDDEN';
-        expect({ code, route: `${route.method} ${route.url}`, forbidden }).toEqual({ code, route: `${route.method} ${route.url}`, forbidden: route.code !== code });
+        expect({ code, route: `${route.method} ${route.url}`, forbidden }).toEqual({ code, route: `${route.method} ${route.url}`, forbidden: !granted.has(route.code) });
       }
     }
+  });
+
+  it('a stored code without its requirements is not effective (closure at request time)', async () => {
+    const ctx = await setup();
+    const headers = await ctx.tokenFor('keeper.one');
+    ctx.repository.rolePermissions = { ...ctx.repository.rolePermissions, STORE_KEEPER: new Set(['stock.view']) };
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/inventory/stock/balances', headers })).statusCode).toBe(403);
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers })).json().permissions).toEqual([]);
+    ctx.repository.rolePermissions = { ...ctx.repository.rolePermissions, STORE_KEEPER: new Set(['stock.view', 'item.view', 'location.view']) };
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/inventory/stock/balances', headers })).statusCode).not.toBe(403);
   });
 
   it('with no permissions a Store Keeper is refused everywhere with the unchanged 403 shape', async () => {
@@ -175,7 +239,9 @@ describe('Inventory enforcement', () => {
       expect(response.json().message).toMatch(/(supplier|location)\.deactivate/);
     }
     ctx.repository.rolePermissions = { ...ctx.repository.rolePermissions, STORE_KEEPER: new Set(['supplier.deactivate', 'location.deactivate']) };
-    ctx.repository.overrides.set(ctx.keeper.id, [{ code: 'supplier.manage', effect: 'GRANT' }, { code: 'supplier.deactivate', effect: 'GRANT' }]);
+    ctx.repository.overrides.set(ctx.keeper.id, [
+      { code: 'supplier.view', effect: 'GRANT' }, { code: 'supplier.manage', effect: 'GRANT' }, { code: 'supplier.deactivate', effect: 'GRANT' },
+    ]);
     const keeper = await ctx.tokenFor('keeper.one');
     const refused = await ctx.app.inject({ method: 'PATCH', url: `/api/inventory/suppliers/${ID}`, headers: keeper, payload: { active: false } });
     expect(refused.statusCode).toBe(403);
@@ -199,7 +265,8 @@ describe('GET /api/permissions and PUT /api/permissions/roles/:role', () => {
     expect(response.statusCode).toBe(200);
     const body = response.json();
     expect(body.catalog.map((d: { code: string }) => d.code)).toEqual(ADR_ORDER);
-    expect(body.catalog[0]).toEqual({ code: 'item.view', group: 'Items', label: 'List and open items', owner_only: false });
+    expect(body.catalog[0]).toEqual({ code: 'item.view', group: 'Items', label: 'List and open items', owner_only: false, requires: [] });
+    expect(body.catalog.find((d: { code: string }) => d.code === 'receipt.create').requires).toEqual(['receipt.view', 'po.view']);
     expect(body.catalog.find((d: { code: string }) => d.code === 'users.manage').owner_only).toBe(true);
     expect(body.roles).toEqual({ OWNER: ADR_ORDER, MANAGER: [...GRANTABLE_CODES], STORE_KEEPER: [] });
   });
@@ -271,6 +338,22 @@ describe('GET /api/permissions and PUT /api/permissions/roles/:role', () => {
     expect(response.json().error).toBe(code);
   });
 
+  it('refuses a role list that lacks required codes with PERMISSION_REQUIRES', async () => {
+    const ctx = await setup();
+    const owner = await ctx.tokenFor('owner.one');
+    const response = await ctx.app.inject({ method: 'PUT', url: '/api/permissions/roles/STORE_KEEPER', headers: owner, payload: { permissions: ['receipt.create', 'receipt.view', 'item.view'] } });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: 'PERMISSION_REQUIRES', message: expect.any(String),
+      missing: [{ code: 'receipt.view', requires: ['supplier.view', 'location.view'] }, { code: 'receipt.create', requires: ['po.view'] }],
+    });
+    const manager = await ctx.app.inject({ method: 'PUT', url: '/api/permissions/roles/MANAGER', headers: owner, payload: { permissions: GRANTABLE_CODES.filter(c => c !== 'item.view') } });
+    expect(manager.statusCode).toBe(400);
+    expect(manager.json().missing.map((m: { code: string }) => m.code)).toEqual(expect.arrayContaining(['item.create', 'item.edit', 'stock.view', 'pack_variant.view']));
+    expect(ctx.repository.rolePermissions.MANAGER.size).toBe(GRANTABLE_CODES.length);
+    expect(ctx.repository.audit.some(e => e.event_type === 'PERMISSIONS_CHANGED')).toBe(false);
+  });
+
   it('refuses unknown and Owner-only codes with the offending codes', async () => {
     const ctx = await setup();
     const owner = await ctx.tokenFor('owner.one');
@@ -297,7 +380,7 @@ describe('GET/PUT /api/users/:id/permissions', () => {
     expect(response.json()).toEqual({
       user_id: ctx.manager.id, role: 'MANAGER', role_permissions: [...GRANTABLE_CODES],
       overrides: [{ code: 'item.view', effect: 'DENY' }, { code: 'stock.view', effect: 'DENY' }],
-      effective: GRANTABLE_CODES.filter(code => code !== 'item.view' && code !== 'stock.view'),
+      effective: closeUnderRequirements(GRANTABLE_CODES.filter(code => code !== 'item.view' && code !== 'stock.view')),
     });
     expect((await ctx.app.inject({ method: 'GET', url: '/api/inventory/items', headers: manager })).statusCode).toBe(403);
     expect((await ctx.app.inject({ method: 'GET', url: '/api/inventory/suppliers', headers: manager })).statusCode).toBe(200);

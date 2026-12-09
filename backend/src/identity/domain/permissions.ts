@@ -9,10 +9,37 @@ export interface PermissionDefinition {
   label: string;
   /** Never grantable: only Owners have it. */
   owner_only: boolean;
+  /** Codes that must also be effective for this one to count (ADR-0015 "Required permissions"). */
+  requires: readonly string[];
 }
 
 const p = (group: string, code: string, label: string, ownerOnly = false): PermissionDefinition =>
-  ({ code, group, label, owner_only: ownerOnly });
+  ({ code, group, label, owner_only: ownerOnly, requires: REQUIRES[code] ?? [] });
+
+/** ADR-0015 "Required permissions" table. */
+const REQUIRES: Readonly<Record<string, readonly string[]>> = {
+  'item.create': ['item.view'],
+  'item.edit': ['item.view'],
+  'uom.manage': ['uom.view'],
+  'brand.manage': ['brand.view'],
+  'pack_variant.view': ['item.view', 'brand.view', 'uom.view'],
+  'pack_variant.manage': ['pack_variant.view'],
+  'supplier.manage': ['supplier.view'],
+  'purchase.view': ['supplier.view', 'item.view'],
+  'purchase.record': ['purchase.view'],
+  'po.view': ['supplier.view', 'item.view'],
+  'po.manage': ['po.view'],
+  'receipt.view': ['supplier.view', 'item.view', 'location.view'],
+  'receipt.create': ['receipt.view', 'po.view'],
+  'location.manage': ['location.view'],
+  'stock.view': ['location.view', 'item.view'],
+  'stock.opening': ['stock.view'],
+  'stock.adjust': ['stock.view'],
+  'transfer.view': ['location.view', 'item.view'],
+  'transfer.send': ['transfer.view'],
+  'transfer.receive': ['transfer.view'],
+  'transfer.cancel': ['transfer.view'],
+};
 
 export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze([
   p('Items', 'item.view', 'List and open items'),
@@ -44,7 +71,7 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Transfers', 'transfer.receive', 'Receive a transfer'),
   p('Transfers', 'transfer.cancel', 'Cancel a transfer before receipt'),
   p('Administration', 'users.manage', 'Users, password resets, permissions', true),
-].map(definition => Object.freeze(definition)));
+].map(definition => Object.freeze({ ...definition, requires: Object.freeze([...definition.requires]) })));
 
 export type PermissionCode = string;
 export const ALL_PERMISSION_CODES: readonly string[] = Object.freeze(PERMISSION_CATALOG.map(d => d.code));
@@ -57,6 +84,36 @@ export type EditableRole = typeof EDITABLE_ROLES[number];
 export const OVERRIDE_EFFECTS = ['GRANT', 'DENY'] as const;
 export type OverrideEffect = typeof OVERRIDE_EFFECTS[number];
 export interface PermissionOverride { code: string; effect: OverrideEffect }
+
+const REQUIRES_BY_CODE: ReadonlyMap<string, readonly string[]> = new Map(PERMISSION_CATALOG.map(d => [d.code, d.requires]));
+
+export function requiredBy(code: string): readonly string[] {
+  return REQUIRES_BY_CODE.get(code) ?? [];
+}
+
+/** For a role list: each code (catalog order) whose required codes are not all in the list, with the missing ones (in its `requires` order). */
+export function missingRequirements(codes: Iterable<string>): { code: string; requires: string[] }[] {
+  const set = new Set(codes);
+  return inCatalogOrder(set)
+    .map(code => ({ code, requires: requiredBy(code).filter(required => !set.has(required)) }))
+    .filter(entry => entry.requires.length > 0);
+}
+
+/** Repeatedly drops codes whose required codes are not all present. */
+export function closeUnderRequirements(codes: Iterable<string>): string[] {
+  const result = new Set(codes);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const code of [...result]) {
+      if (requiredBy(code).some(required => !result.has(required))) {
+        result.delete(code);
+        changed = true;
+      }
+    }
+  }
+  return inCatalogOrder(result);
+}
 
 export function isKnownPermission(code: string): boolean {
   return KNOWN_CODES.has(code);
@@ -79,13 +136,14 @@ export function inCatalogOrder(codes: Iterable<string>): string[] {
  */
 export function defaultRolePermissions(role: string): readonly string[] {
   if (role === 'OWNER') return ALL_PERMISSION_CODES;
-  if (role === 'MANAGER') return GRANTABLE_CODES;
+  if (role === 'MANAGER') return closeUnderRequirements(GRANTABLE_CODES);
   return [];
 }
 
 /**
- * Effective = (role permissions ∪ GRANT) − DENY; Owner always has every code.
- * Owner-only codes are never effective for anyone else, whatever is stored.
+ * Effective = (role permissions ∪ GRANT) − DENY, then codes whose required
+ * codes are not all effective are dropped, repeatedly; Owner always has every
+ * code. Owner-only codes are never effective for anyone else, whatever is stored.
  */
 export function effectivePermissions(role: string, rolePermissions: Iterable<string>, overrides: Iterable<PermissionOverride>): string[] {
   if (role === 'OWNER') return [...ALL_PERMISSION_CODES];
@@ -93,5 +151,5 @@ export function effectivePermissions(role: string, rolePermissions: Iterable<str
   const list = [...overrides];
   for (const override of list) if (override.effect === 'GRANT') result.add(override.code);
   for (const override of list) if (override.effect === 'DENY') result.delete(override.code);
-  return inCatalogOrder([...result].filter(code => !OWNER_ONLY_CODES.has(code)));
+  return closeUnderRequirements([...result].filter(code => !OWNER_ONLY_CODES.has(code)));
 }

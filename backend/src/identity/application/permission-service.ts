@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import {
-  ALL_PERMISSION_CODES, EDITABLE_ROLES, effectivePermissions, inCatalogOrder, isKnownPermission, isOwnerOnly,
+  ALL_PERMISSION_CODES, EDITABLE_ROLES, effectivePermissions, inCatalogOrder, isKnownPermission, isOwnerOnly, missingRequirements,
   OVERRIDE_EFFECTS, PERMISSION_CATALOG, type EditableRole, type PermissionDefinition, type PermissionOverride,
 } from '../domain/permissions.js';
 import { userIdSchema, type Role } from '../domain/user.js';
@@ -64,7 +64,7 @@ export class PermissionService {
   private async readMatrix(): Promise<PermissionMatrix> {
     const roles = await this.repository.listRolePermissions();
     return {
-      catalog: PERMISSION_CATALOG.map(definition => ({ ...definition })),
+      catalog: PERMISSION_CATALOG.map(definition => ({ ...definition, requires: [...definition.requires] })),
       roles: { OWNER: [...ALL_PERMISSION_CODES], MANAGER: inCatalogOrder(roles.MANAGER), STORE_KEEPER: inCatalogOrder(roles.STORE_KEEPER) },
     };
   }
@@ -77,6 +77,10 @@ export class PermissionService {
     const role = roleParam as EditableRole;
     const input = rolePermissionsSchema.parse(body);
     checkCodes(input.permissions);
+    const missing = missingRequirements(input.permissions);
+    if (missing.length > 0) {
+      throw new AppError(400, 'PERMISSION_REQUIRES', 'Some permissions need others that are not in the list', { missing });
+    }
     const now = this.clock();
     await this.repository.transaction(async tx => {
       const before = new Set(await tx.lockRolePermissions(role));
