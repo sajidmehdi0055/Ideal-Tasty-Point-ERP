@@ -28,10 +28,11 @@ const manager: AuthContext = withRoleDefaults({ userId: 'manager-1', role: 'MANA
 const input = { from_location_id: fromId, to_location_id: toId, lines: [{ item_id: itemId, quantity: '10' }] };
 const saved: StockTransfer = {
   id: transferId, transfer_number: 'TRF-000001', branch_id: 'branch-1', from_location_id: fromId, to_location_id: toId,
-  status: 'SENT', status_reason: null, created_at: '2026-09-27T00:00:00Z', updated_at: '2026-09-27T00:00:00Z',
+  status: 'SENT', status_reason: null, stock_requisition_id: null, requisition_number: null,
+  created_at: '2026-09-27T00:00:00Z', updated_at: '2026-09-27T00:00:00Z',
   lines: [{ id: lineId, line_no: 1, item_id: itemId, sent_quantity: '10.000000', out_movement_id: 'd4d4d4d4-4444-4444-8444-444444444444',
     received_quantity: null, variance_quantity: null, variance_reason: null, in_movement_id: null, return_movement_id: null,
-    excess_quantity: null, excess_movement_id: null }],
+    excess_quantity: null, excess_movement_id: null, stock_requisition_line_id: null }],
 };
 
 const apps: FastifyInstance[] = [];

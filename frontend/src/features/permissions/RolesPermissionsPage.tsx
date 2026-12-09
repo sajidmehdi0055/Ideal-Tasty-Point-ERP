@@ -28,6 +28,9 @@ import { EDITABLE_ROLES, groupCatalog, type EditableRole, type PermissionInfo, t
 
 type Draft = Record<EditableRole, ReadonlySet<PermissionCode>>;
 
+const RECEIVE = 'transfer.receive';
+const RECEIVE_EXCESS = 'transfer.receive_excess';
+
 const COLUMNS: readonly ColumnDef[] = [
   { id: 'permission', label: 'Permission', required: true, minWidth: 260 },
   { id: 'OWNER', label: 'Owner', required: true, minWidth: 110, defaultWidth: 130, resizable: false },
@@ -165,6 +168,13 @@ function MatrixContent() {
       const next = new Set(current[role]);
       if (checked) {
         for (const code of withRequirements(codes, catalog)) if (!ownerOnly.has(code)) next.add(code);
+        // ADR-0018 update: giving a role "Receive a transfer" also pre-ticks
+        // "Receive more than was sent" (the Owner can untick it before saving).
+        // Not for Kitchen: its starting set leaves it out (design 1.4a).
+        if (role !== 'KITCHEN' && codes.includes(RECEIVE) && !current[role].has(RECEIVE)
+          && catalog.some(item => item.code === RECEIVE_EXCESS)) {
+          next.add(RECEIVE_EXCESS);
+        }
       } else {
         for (const code of withDependents(codes, catalog)) next.delete(code);
       }
@@ -220,6 +230,11 @@ function MatrixContent() {
                 <Badge tone="warning" className="shrink-0">
                   Owner only
                 </Badge>
+              ) : null}
+              {item.code === RECEIVE_EXCESS ? (
+                <span className="shrink-0 text-[11px] text-ink-muted" data-testid="receive-excess-kitchen-hint">
+                  Not meant for Kitchen users
+                </span>
               ) : null}
             </span>
           </DataCell>
@@ -316,8 +331,10 @@ function MatrixContent() {
           balances, stock locations and items), and unticking one also unticks everything that needs it.
         </p>
         <p className="mx-4 mb-3 rounded-control bg-info-50 px-3.5 py-2 text-[12.5px] text-info-700" data-testid="kitchen-note">
-          Kitchen users only ever see their own kitchen (and its freezers) in transfers and stock. Other screens given to a
-          Kitchen user, such as receipts or purchase orders, show the whole branch.
+          Kitchen users only ever see their own kitchen (and its freezers) in demands, transfers and stock. Other screens given
+          to a Kitchen user, such as receipts or purchase orders, show the whole branch. “Receive more than was sent” is meant
+          for the store and Managers, not for Kitchen users (an Owner may still give it). Ticking “Receive a transfer” for the
+          Manager or Store Keeper also ticks “Receive more than was sent”; untick it if not wanted.
         </p>
         <p className="mx-4 mb-3 rounded-control bg-info-50 px-3.5 py-2 text-[12.5px] text-info-700" data-testid="count-note">
           Stock count is blind: counters do not see the system quantity. Someone who also has “Balances and movements” (stock.view) can

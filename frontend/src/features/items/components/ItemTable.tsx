@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ActiveStatusBadge, getButtonClassName } from '../../../design-system/components';
+import { ActiveStatusBadge, Badge, getButtonClassName } from '../../../design-system/components';
 import { DataCell, DataRow, DataTable, type ColumnDef, type TableSettings } from '../../../design-system/data-table';
 import { unitLabel } from '../../../lib/format';
 import { PrimaryTypeBadge } from './PrimaryTypeBadge';
@@ -12,6 +12,8 @@ export const ITEM_COLUMNS: readonly ColumnDef[] = [
   { id: 'base_uom', label: 'Base unit', minWidth: 90, defaultWidth: 130 },
   // Not in the approved Figma (132:13622): hidden until shown from the Columns menu (owner decision 2026-10-08).
   { id: 'brand', label: 'Brand', minWidth: 120, defaultWidth: 180, defaultHidden: true },
+  // ADR-0019 D-01 (design section 4: optional "Approval" tag column).
+  { id: 'approval', label: 'Kitchen approval', minWidth: 120, defaultWidth: 150 },
   { id: 'status', label: 'Status', minWidth: 100, defaultWidth: 130 },
   { id: 'actions', label: 'Actions', required: true, minWidth: 96, defaultWidth: 120, align: 'right', resizable: false },
 ];
@@ -50,6 +52,11 @@ export function ItemTable({ items, canEdit, settings }: ItemTableProps) {
             </DataCell>
           ) : null}
           {show('brand') ? <DataCell title={item.brand}>{item.brand}</DataCell> : null}
+          {show('approval') ? (
+            <DataCell>
+              {item.needs_kitchen_approval ? <Badge tone="warning">Needs approval</Badge> : <span className="text-ink-muted">—</span>}
+            </DataCell>
+          ) : null}
           {show('status') ? (
             <DataCell>
               <ActiveStatusBadge active={item.active} />

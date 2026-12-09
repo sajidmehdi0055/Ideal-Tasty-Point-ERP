@@ -78,6 +78,7 @@ The fields are picked by one allow-list serializer (`src/inventory/domain/stock-
 | 400 `RECOUNT_LINES_REQUIRED` | send-back without `line_ids` (or empty) |
 | 409 `COUNT_CHANGED` | finalise with a `round` that is no longer current; body `{ round }` |
 | 409 `PENDING_TRANSFERS_TO_LOCATION` | finalise while an item on the count has a SENT transfer to this location; body `{ lines: [{ line_id, item_name, transfer_numbers }] }` |
+| 403 `APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY` | Q-046 (ADR-0019 update 3): the finaliser is not Owner / Manager and a line has a positive difference for an item that needs kitchen approval at a kitchen or its freezer; body `{ lines: [{ line_id, item_id, item_name }] }`; nothing written |
 | 409 `COUNT_ADJUSTMENT_NEGATIVE` | finalise would write an adjustment that takes the balance below zero; body `{ lines: [{ line_id, item_name, book_now, difference_quantity }] }` — send those lines back for recount |
 | 400 `RESERVED_REASON` | manual adjustment with a "Stock count CNT-…" reason |
 | 409 `LOCATION_HAS_OPEN_COUNT` | `PATCH /api/inventory/locations/:id { active: false }` while the location has an open count |

@@ -170,6 +170,7 @@ export function ItemFormPage() {
           serverError={serverError}
           serverFieldErrors={fieldErrors}
           onSubmit={values => void handleSubmit(values)}
+          canSetKitchenApproval={can('item.edit')}
           onCancel={() => navigate('/items')}
         />
       ) : null}

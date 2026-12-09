@@ -351,6 +351,19 @@ describe('Stock counts (ADR-0019 D-04, slice S3)', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent('Chicken — waiting: TRF-000311');
     });
 
+    it('Q-046: 403 APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY shows the rule and the items, not "no permission"', async () => {
+      vi.mocked(api.getCount).mockResolvedValue(SUBMITTED);
+      vi.mocked(api.finaliseCount).mockRejectedValue(new ApiError(403, 'APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY',
+        'Only an Owner or Manager can add stock of an item that needs approval at a kitchen or a kitchen freezer: Chicken', undefined,
+        { lines: [{ line_id: 'l-chicken', item_id: 'i-chicken', item_name: 'Chicken' }] }));
+      renderCount(FINALISER);
+      await userEvent.click(await screen.findByRole('button', { name: 'Finalise' }));
+      await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Finalise' }));
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('Only an Owner or Manager can add stock of an item that needs approval at a kitchen or a kitchen freezer: Chicken. (403 · APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY)');
+      expect(alert).not.toHaveTextContent(/don't have permission/i);
+    });
+
     it('finalised: shows the result read-only (book at finalise, adjusted lines), no actions', async () => {
       vi.mocked(api.getCount).mockResolvedValue(count('FINALISED', [
         { ...SUBMITTED.lines[0]!, result: { book_at_finalise: '40.000000', difference_quantity: '-2.000000', adjustment_movement_id: 'mv-1', created_at: T } },

@@ -90,6 +90,13 @@ export class PgStockLocationRepository implements StockLocationRepository {
             throw new AppError(409, 'LOCATION_HAS_KITCHEN_USERS',
               'Kitchen users work in this kitchen; link them to another kitchen or make them inactive first');
           }
+          // ADR-0019 D-03: a kitchen with an open demand stays active (trigger backstop too).
+          const demands = await client.query(
+            `SELECT 1 FROM stock_requisition WHERE kitchen_location_id = $1 AND status IN ('OPEN', 'PARTLY_SENT') LIMIT 1`, [id],
+          );
+          if (demands.rowCount) {
+            throw new AppError(409, 'LOCATION_HAS_OPEN_REQUISITIONS', 'This kitchen has open demands; send, close or cancel them first');
+          }
           // ADR-0019 D-04: a location being counted stays active until the count is finalised or cancelled (trigger backstop too).
           const openCount = await client.query(`SELECT 1 FROM stock_count WHERE location_id = $1 AND status IN ('COUNTING', 'SUBMITTED') LIMIT 1`, [id]);
           if (openCount.rowCount) {

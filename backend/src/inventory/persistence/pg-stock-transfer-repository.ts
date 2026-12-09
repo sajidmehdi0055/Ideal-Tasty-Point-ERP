@@ -12,6 +12,7 @@ import { appendStockMovementAudit } from './stock-audit.js';
 import { appendStockTransferAudit, type NegativeStockConfirmation } from './stock-transfer-audit.js';
 import { withTransaction } from './transaction.js';
 import { allowedLocationIds } from './kitchen-scope.js';
+import { appendRequisitionAudit, loadRequisition, refreshRequisitionStatus } from './requisition-store.js';
 
 type Queryable = Pool | PoolClient;
 type HeaderRow = Omit<StockTransfer, 'created_at' | 'updated_at' | 'lines'> & { created_at: Date; updated_at: Date };
@@ -19,7 +20,7 @@ type SummaryRow = Omit<StockTransferSummary, 'created_at' | 'updated_at'> & { cr
 type MovementRow = Omit<StockMovement, 'created_at'> & { created_at: Date };
 
 const HEADER_COLUMNS = `st.id, st.transfer_number, sl.branch_id, st.from_location_id, st.to_location_id,
-  st.status, st.status_reason, st.created_at, st.updated_at`;
+  st.status, st.status_reason, st.stock_requisition_id, rq.requisition_number, st.created_at, st.updated_at`;
 
 const statusConflict = (header: HeaderRow, action: string) => new AppError(409, 'TRANSFER_STATUS_CONFLICT',
   `Transfer ${header.transfer_number} is ${header.status} and cannot be ${action}`);
@@ -84,34 +85,73 @@ function warningFor(line: NegativeStockLine, auth: AuthContext): NegativeStockWa
 }
 
 /**
+ * Items of `itemIds` that an open stock count (COUNTING / SUBMITTED) at
+ * `locationId` covers. Blind count (OQ-6, QA S3 note): while such a count is
+ * open, a caller without `stock.view` must not learn the book quantity by
+ * trying sends of different sizes and watching for the minus warning.
+ */
+async function itemsUnderOpenCount(client: PoolClient, locationId: string, itemIds: string[]): Promise<Set<string>> {
+  const result = await client.query<{ item_id: string }>(
+    `SELECT DISTINCT l.item_id::text AS item_id
+     FROM stock_count c JOIN stock_count_line l ON l.stock_count_id = c.id
+     WHERE c.location_id = $1 AND c.status IN ('COUNTING', 'SUBMITTED') AND l.item_id = ANY($2::uuid[])`,
+    [locationId, itemIds],
+  );
+  return new Set(result.rows.map(r => r.item_id));
+}
+
+/**
  * ADR-0018 D-02: without confirmNegative, a line that would leave a balance
  * below zero stops the request with 409 STOCK_WILL_GO_NEGATIVE (nothing is
  * written: the caller's transaction rolls back). With it, returns what the
  * audit row records (always with the balances); null when no line goes below zero.
+ * Blind count (ADR-0018 update): for a caller without `stock.view`, a line
+ * whose item an open count covers at the source gets the same warning
+ * (without numbers) for any quantity, so the warning reveals nothing;
+ * confirming works as for any warning.
  */
-function confirmNegative(checks: BalanceCheck[], confirmed: boolean | undefined, auth: AuthContext): NegativeStockConfirmation | null {
+async function confirmNegative(
+  client: PoolClient, checks: BalanceCheck[], confirmed: boolean | undefined, auth: AuthContext,
+): Promise<NegativeStockConfirmation | null> {
   const negative = checks.filter(c => c.negative).map(warningLine);
-  if (negative.length === 0) return null;
   if (confirmed !== true) {
-    const places = [...new Set(negative.map(l => l.location_name))].join(', ');
+    let warned = negative;
+    if (!hasPermission(auth, 'stock.view') && checks.length > 0) {
+      const blind = await itemsUnderOpenCount(client, checks[0]!.location_id, checks.map(c => c.item_id));
+      if (blind.size > 0) warned = checks.filter(c => c.negative || blind.has(c.item_id)).map(warningLine);
+    }
+    if (warned.length === 0) return null;
+    const places = [...new Set(warned.map(l => l.location_name))].join(', ');
     throw new AppError(409, 'STOCK_WILL_GO_NEGATIVE',
       `Stock at ${places} will go below zero; send again with confirmNegative: true to save anyway`,
-      { lines: negative.map(line => warningFor(line, auth)) });
+      { lines: warned.map(line => warningFor(line, auth)) });
   }
+  if (negative.length === 0) return null;
   return { confirmed_by: auth.userId, confirmed_role: auth.role, lines: negative };
 }
 
 /**
+ * Which end of a transfer must be in a Kitchen user's kitchen set (ADR-0019
+ * D-02, design 1.3): to list and open, the source **or** the destination; to
+ * receive or cancel, the destination.
+ */
+type ScopeEnd = 'EITHER' | 'DESTINATION';
+
+/**
  * Branch-scoped header (branch inherited from the source location); optionally
- * row-locked. `scope` (Kitchen users, ADR-0019 D-02): only a transfer whose
- * destination is in the kitchen set is found; null = no limit.
+ * row-locked. `scope` (Kitchen users, ADR-0019 D-02): only a transfer with the
+ * `end` in the kitchen set is found; null = no limit.
  */
 async function selectHeader(
-  client: Queryable, id: string, branchId: string, lock: boolean, scope: string[] | null = null,
+  client: Queryable, id: string, branchId: string, lock: boolean, scope: string[] | null = null, end: ScopeEnd = 'DESTINATION',
 ): Promise<HeaderRow | null> {
+  const scoped = end === 'EITHER'
+    ? '(st.to_location_id = ANY($3::uuid[]) OR st.from_location_id = ANY($3::uuid[]))'
+    : 'st.to_location_id = ANY($3::uuid[])';
   const result = await client.query<HeaderRow>(
     `SELECT ${HEADER_COLUMNS} FROM stock_transfer st JOIN stock_location sl ON sl.id = st.from_location_id
-     WHERE st.id = $1 AND sl.branch_id = $2 AND ($3::uuid[] IS NULL OR st.to_location_id = ANY($3::uuid[]))${lock ? ' FOR UPDATE OF st' : ''}`,
+     LEFT JOIN stock_requisition rq ON rq.id = st.stock_requisition_id
+     WHERE st.id = $1 AND sl.branch_id = $2 AND ($3::uuid[] IS NULL OR ${scoped})${lock ? ' FOR UPDATE OF st' : ''}`,
     [id, branchId, scope],
   );
   return result.rows[0] ?? null;
@@ -123,7 +163,7 @@ async function loadLines(client: Queryable, transferId: string): Promise<StockTr
             s.received_quantity, s.variance_quantity, s.variance_reason,
             CASE WHEN s.kind = 'RECEIVE' THEN s.movement_id END AS in_movement_id,
             CASE WHEN s.kind = 'CANCEL' THEN s.movement_id END AS return_movement_id,
-            s.excess_quantity, s.excess_movement_id
+            s.excess_quantity, s.excess_movement_id, l.stock_requisition_line_id
      FROM stock_transfer_line l LEFT JOIN stock_transfer_settlement s ON s.stock_transfer_line_id = l.id
      WHERE l.stock_transfer_id = $1 ORDER BY l.line_no`,
     [transferId],
@@ -178,72 +218,128 @@ async function finish(client: PoolClient, id: string, status: 'RECEIVED' | 'CANC
   );
 }
 
+/** What a send from a kitchen demand adds to the ADR-0011 / ADR-0018 send path (ADR-0019 D-03). */
+export interface DemandSend {
+  requisitionId: string;
+  /** item id -> demand line id, for every line sent. */
+  lineIdByItem: Map<string, string>;
+  /** Runs under the location and item locks, before the stock checks; throws the demand errors. */
+  validate: () => Promise<void>;
+}
+
+/**
+ * ADR-0019 D-01: items that need approval may not go into a kitchen on a
+ * direct transfer (the database trigger refuses it as well).
+ */
+async function refuseApprovalItemsIntoKitchen(client: PoolClient, input: StockTransferInput): Promise<void> {
+  const blocked = await client.query<{ line_no: number; item_id: string; item_code: string; item_name: string }>(
+    `SELECT t.n::int AS line_no, im.id::text AS item_id, im.item_code, im.item_name
+     FROM unnest($1::uuid[]) WITH ORDINALITY AS t(item_id, n)
+     JOIN item_master im ON im.id = t.item_id
+     WHERE im.needs_kitchen_approval AND inventory_is_into_kitchen($2::uuid, $3::uuid)
+     ORDER BY t.n`,
+    [input.lines.map(l => l.item_id), input.from_location_id, input.to_location_id],
+  );
+  if (blocked.rows.length === 0) return;
+  const names = blocked.rows.map(r => r.item_name).join(', ');
+  throw new AppError(409, 'APPROVAL_REQUIRED',
+    `${names} ${blocked.rows.length === 1 ? 'needs' : 'need'} approval before it can be sent to a kitchen. Send it from an approved demand.`,
+    { lines: blocked.rows });
+}
+
+/**
+ * The ADR-0011 / ADR-0018 send path inside the caller's transaction: a direct
+ * transfer (`demand` null) or a send from a kitchen demand, whose row lock the
+ * caller already holds (lock order 1.6: demand, locations, items, pairs).
+ * Returns null when a location or item is missing or outside the caller's
+ * branch / kitchen set (404, nothing leaked).
+ */
+export async function sendTransfer(
+  client: PoolClient, input: StockTransferInput, auth: AuthContext, demand: DemandSend | null,
+): Promise<StockTransfer | null> {
+  // 1. Branch ownership first (404 before any other signal, nothing leaked).
+  // FOR SHARE: neither location can be deactivated while this send is in flight.
+  const locations = await client.query<{ id: string; branch_id: string; active: boolean }>(
+    'SELECT id, branch_id, active FROM stock_location WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE',
+    [[input.from_location_id, input.to_location_id]],
+  );
+  const locationById = new Map(locations.rows.map(r => [r.id, r]));
+  const from = locationById.get(input.from_location_id);
+  const to = locationById.get(input.to_location_id);
+  if (!from || !to || from.branch_id !== auth.branchId || to.branch_id !== auth.branchId) return null;
+  // A Kitchen user (if ever granted transfer.send) sends only from their kitchen set (ADR-0019 D-02).
+  const scope = await allowedLocationIds(client, auth);
+  if (scope && !scope.includes(from.id)) return null;
+  const itemIds = [...new Set(input.lines.map(l => l.item_id))].sort();
+  // FOR SHARE (in id order, after the location): an item cannot be deactivated while this send is in flight.
+  const items = await client.query<{ id: string; branch_id: string; active: boolean }>(
+    'SELECT id, branch_id, active FROM item_master WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE', [itemIds],
+  );
+  const itemById = new Map(items.rows.map(r => [r.id, r]));
+  if (itemIds.some(id => itemById.get(id)?.branch_id !== auth.branchId)) return null;
+
+  // 2. Status checks (ADR-0011 A-02).
+  if (!from.active) throw new AppError(409, 'LOCATION_INACTIVE', 'Stock cannot be sent from an inactive location');
+  if (!to.active) throw new AppError(409, 'LOCATION_INACTIVE', 'Stock cannot be sent to an inactive location');
+  input.lines.forEach((line, i) => {
+    if (!itemById.get(line.item_id)?.active) throw new AppError(409, 'ITEM_INACTIVE', `lines[${i}]: item is inactive`);
+  });
+
+  // 2b. ADR-0019 D-01, under the item locks (a concurrent change of the
+  // setting has committed or waits): a demand send checks its lines against
+  // what may still be sent; a direct transfer of an item that needs
+  // approval into a kitchen is refused, for every role (409 APPROVAL_REQUIRED),
+  // before any minus-stock question is asked.
+  if (demand) await demand.validate();
+  else await refuseApprovalItemsIntoKitchen(client, input);
+
+  // 3. Serialise with every other writer of these item+source pairs (same
+  // advisory lock as S-04/S-05 and the ledger trigger), in a fixed order,
+  // then check the source ledger (ADR-0018 D-01 / D-02).
+  await lockPairs(client, itemIds.map(itemId => ({ itemId, locationId: input.from_location_id })));
+  const checks = await outgoingBalances(client, input.from_location_id,
+    input.lines.map((l, i) => ({ lineNo: i + 1, itemId: l.item_id, quantity: l.quantity })));
+  checks.forEach((check, i) => {
+    if (!check.has_entry) {
+      throw new AppError(409, 'NO_STOCK_RECORD', `lines[${i}]: Enter opening stock for this item at this location first`,
+        { lines: [{ line_no: check.line_no, item_id: check.item_id, location_id: check.location_id }] });
+    }
+  });
+  const confirmation = await confirmNegative(client, checks, input.confirmNegative, auth);
+
+  // 4. Header, then per line: TRANSFER_OUT movement (audited) + line.
+  const inserted = await client.query<{ id: string }>(
+    'INSERT INTO stock_transfer (id, from_location_id, to_location_id, stock_requisition_id) VALUES ($1, $2, $3, $4) RETURNING id',
+    [randomUUID(), input.from_location_id, input.to_location_id, demand?.requisitionId ?? null],
+  );
+  const transferId = inserted.rows[0]!.id;
+  for (const [i, line] of input.lines.entries()) {
+    const movement = await insertMovement(client, auth, line.item_id, input.from_location_id, 'TRANSFER_OUT', `-${line.quantity}`);
+    await client.query(
+      `INSERT INTO stock_transfer_line (id, stock_transfer_id, line_no, item_id, sent_quantity, out_movement_id, stock_requisition_line_id)
+       VALUES ($1, $2, $3, $4, $5::numeric, $6, $7)`,
+      [randomUUID(), transferId, i + 1, line.item_id, line.quantity, movement.id, demand?.lineIdByItem.get(line.item_id) ?? null],
+    );
+  }
+  const header = await selectHeader(client, transferId, auth.branchId, false);
+  const transfer = await detail(client, header!);
+  await appendStockTransferAudit(client, auth, 'CREATE', null, transfer, confirmation);
+  return transfer;
+}
+
+/** Locks the demand row (first in the lock order) and returns its snapshot for the audit. */
+async function lockAndLoadRequisition(client: PoolClient, requisitionId: string, branchId: string) {
+  await client.query('SELECT 1 FROM stock_requisition WHERE id = $1 FOR UPDATE', [requisitionId]);
+  const demand = await loadRequisition(client, requisitionId, branchId, null);
+  if (!demand) throw new Error('A demand transfer has no demand in its branch');
+  return demand;
+}
+
 export class PgStockTransferRepository implements StockTransferRepository {
   constructor(private readonly pool: Pool) {}
 
   async send(input: StockTransferInput, auth: AuthContext): Promise<StockTransfer | null> {
-    return withTransaction(this.pool, async (client) => {
-      // 1. Branch ownership first (404 before any other signal, nothing leaked).
-      // FOR SHARE: neither location can be deactivated while this send is in flight.
-      const locations = await client.query<{ id: string; branch_id: string; active: boolean }>(
-        'SELECT id, branch_id, active FROM stock_location WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE',
-        [[input.from_location_id, input.to_location_id]],
-      );
-      const locationById = new Map(locations.rows.map(r => [r.id, r]));
-      const from = locationById.get(input.from_location_id);
-      const to = locationById.get(input.to_location_id);
-      if (!from || !to || from.branch_id !== auth.branchId || to.branch_id !== auth.branchId) return null;
-      // A Kitchen user (if ever granted transfer.send) sends only from their kitchen set (ADR-0019 D-02).
-      const scope = await allowedLocationIds(client, auth);
-      if (scope && !scope.includes(from.id)) return null;
-      const itemIds = [...new Set(input.lines.map(l => l.item_id))].sort();
-      // FOR SHARE (in id order, after the location): an item cannot be deactivated while this send is in flight.
-      const items = await client.query<{ id: string; branch_id: string; active: boolean }>(
-        'SELECT id, branch_id, active FROM item_master WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE', [itemIds],
-      );
-      const itemById = new Map(items.rows.map(r => [r.id, r]));
-      if (itemIds.some(id => itemById.get(id)?.branch_id !== auth.branchId)) return null;
-
-      // 2. Status checks (ADR-0011 A-02).
-      if (!from.active) throw new AppError(409, 'LOCATION_INACTIVE', 'Stock cannot be sent from an inactive location');
-      if (!to.active) throw new AppError(409, 'LOCATION_INACTIVE', 'Stock cannot be sent to an inactive location');
-      input.lines.forEach((line, i) => {
-        if (!itemById.get(line.item_id)?.active) throw new AppError(409, 'ITEM_INACTIVE', `lines[${i}]: item is inactive`);
-      });
-
-      // 3. Serialise with every other writer of these item+source pairs (same
-      // advisory lock as S-04/S-05 and the ledger trigger), in a fixed order,
-      // then check the source ledger (ADR-0018 D-01 / D-02).
-      await lockPairs(client, itemIds.map(itemId => ({ itemId, locationId: input.from_location_id })));
-      const checks = await outgoingBalances(client, input.from_location_id,
-        input.lines.map((l, i) => ({ lineNo: i + 1, itemId: l.item_id, quantity: l.quantity })));
-      checks.forEach((check, i) => {
-        if (!check.has_entry) {
-          throw new AppError(409, 'NO_STOCK_RECORD', `lines[${i}]: Enter opening stock for this item at this location first`,
-            { lines: [{ line_no: check.line_no, item_id: check.item_id, location_id: check.location_id }] });
-        }
-      });
-      const confirmation = confirmNegative(checks, input.confirmNegative, auth);
-
-      // 4. Header, then per line: TRANSFER_OUT movement (audited) + line.
-      const inserted = await client.query<{ id: string }>(
-        'INSERT INTO stock_transfer (id, from_location_id, to_location_id) VALUES ($1, $2, $3) RETURNING id',
-        [randomUUID(), input.from_location_id, input.to_location_id],
-      );
-      const transferId = inserted.rows[0]!.id;
-      for (const [i, line] of input.lines.entries()) {
-        const movement = await insertMovement(client, auth, line.item_id, input.from_location_id, 'TRANSFER_OUT', `-${line.quantity}`);
-        await client.query(
-          `INSERT INTO stock_transfer_line (id, stock_transfer_id, line_no, item_id, sent_quantity, out_movement_id)
-           VALUES ($1, $2, $3, $4, $5::numeric, $6)`,
-          [randomUUID(), transferId, i + 1, line.item_id, line.quantity, movement.id],
-        );
-      }
-      const header = await selectHeader(client, transferId, auth.branchId, false);
-      const transfer = await detail(client, header!);
-      await appendStockTransferAudit(client, auth, 'CREATE', null, transfer, confirmation);
-      return transfer;
-    });
+    return withTransaction(this.pool, client => sendTransfer(client, input, auth, null));
   }
 
   async receive(id: string, input: StockTransferReceiveInput, auth: AuthContext): Promise<StockTransfer | null> {
@@ -282,17 +378,39 @@ export class PgStockTransferRepository implements StockTransferRepository {
         throw new AppError(403, 'EXCESS_NOT_ALLOWED',
           'Receiving more than was sent needs a Manager; enter the quantity sent and report the difference');
       }
+      // Locations FOR SHARE, then the items FOR SHARE in id order (the send's
+      // order): the approval setting read below cannot change before commit.
+      await client.query('SELECT 1 FROM stock_location WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE',
+        [[header.from_location_id, header.to_location_id]]);
+      await client.query('SELECT 1 FROM item_master WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE',
+        [[...new Set(ordered.map(o => o.line.item_id))].sort()]);
+      // ADR-0019 1.4a / Q-038: for an item that needs approval going into a
+      // kitchen, nothing beyond what was sent (and so approved) is received,
+      // whoever receives (database trigger as backstop). Current setting applies.
+      const excessLineIds = ordered.filter((_, i) => quantities.rows[i]!.has_excess).map(o => o.line.id);
+      if (excessLineIds.length > 0) {
+        const approvalExcess = await client.query<{ line_id: string; item_code: string; item_name: string; sent_quantity: string }>(
+          `SELECT l.id::text AS line_id, im.item_code, im.item_name, l.sent_quantity::text AS sent_quantity
+           FROM stock_transfer_line l JOIN item_master im ON im.id = l.item_id
+           WHERE l.id = ANY($1::uuid[]) AND im.needs_kitchen_approval AND inventory_is_into_kitchen($2::uuid, $3::uuid)
+           ORDER BY l.line_no`,
+          [excessLineIds, header.from_location_id, header.to_location_id],
+        );
+        if (approvalExcess.rows.length > 0) {
+          throw new AppError(409, 'EXCESS_NOT_ALLOWED_APPROVAL_ITEM',
+            `${approvalExcess.rows.map(r => r.item_name).join(', ')} needs approval for a kitchen: no more than was sent can be received. Enter the quantity sent and report the difference`,
+            { lines: approvalExcess.rows });
+        }
+      }
       const excessLines = ordered.flatMap(({ line }, i) => (quantities.rows[i]!.has_excess
         ? [{ lineNo: line.line_no, itemId: line.item_id, quantity: quantities.rows[i]!.excess }] : []));
 
-      await client.query('SELECT 1 FROM stock_location WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE',
-        [[header.from_location_id, header.to_location_id]]);
       await lockPairs(client, [
         ...ordered.map(({ line }) => ({ itemId: line.item_id, locationId: header.to_location_id })),
         ...excessLines.map(l => ({ itemId: l.itemId, locationId: header.from_location_id })),
       ]);
       const confirmation = excessLines.length > 0
-        ? confirmNegative(await outgoingBalances(client, header.from_location_id, excessLines), input.confirmNegative, auth)
+        ? await confirmNegative(client, await outgoingBalances(client, header.from_location_id, excessLines), input.confirmNegative, auth)
         : null;
       for (const [i, { line, entry }] of ordered.entries()) {
         const q = quantities.rows[i]!;
@@ -316,7 +434,16 @@ export class PgStockTransferRepository implements StockTransferRepository {
 
   async cancel(id: string, reason: string, auth: AuthContext): Promise<StockTransfer | null> {
     return withTransaction(this.pool, async (client) => {
-      const header = await selectHeader(client, id, auth.branchId, true, await allowedLocationIds(client, auth));
+      const scope = await allowedLocationIds(client, auth);
+      // ADR-0019 lock order (design 1.6): a transfer sent from a demand locks
+      // the demand first, then the transfer. The link never changes, so it is
+      // read without a lock.
+      const link = await selectHeader(client, id, auth.branchId, false, scope);
+      if (!link) return null;
+      const demandBefore = link.stock_requisition_id
+        ? await lockAndLoadRequisition(client, link.stock_requisition_id, auth.branchId)
+        : null;
+      const header = await selectHeader(client, id, auth.branchId, true, scope);
       if (!header) return null;
       if (header.status !== 'SENT') throw statusConflict(header, 'cancelled');
       const before = await detail(client, header);
@@ -329,6 +456,13 @@ export class PgStockTransferRepository implements StockTransferRepository {
       await finish(client, id, 'CANCELLED', reason);
       const after = await detail(client, (await selectHeader(client, id, auth.branchId, false))!);
       await appendStockTransferAudit(client, auth, 'CANCEL', before, after);
+      if (demandBefore) {
+        // OQ-3: the cancelled quantity is open again on the demand.
+        await refreshRequisitionStatus(client, demandBefore.id);
+        const demandAfter = (await loadRequisition(client, demandBefore.id, auth.branchId, null))!;
+        await appendRequisitionAudit(client, auth, 'TRANSFER_CANCELLED', demandBefore, demandAfter,
+          { cancelled_transfer: { id: after.id, transfer_number: after.transfer_number, reason } });
+      }
       return after;
     });
   }
@@ -336,22 +470,25 @@ export class PgStockTransferRepository implements StockTransferRepository {
   async list(query: StockTransferListQuery, auth: AuthContext): Promise<StockTransferSummary[]> {
     const result = await this.pool.query<SummaryRow>(
       `SELECT st.id, st.transfer_number, st.from_location_id, sl.name AS from_location_name,
-              st.to_location_id, tl.name AS to_location_name, st.status,
+              st.to_location_id, tl.name AS to_location_name, st.status, rq.requisition_number,
               (SELECT count(*) FROM stock_transfer_line l WHERE l.stock_transfer_id = st.id)::int AS line_count,
               st.created_at, st.updated_at
        FROM stock_transfer st
        JOIN stock_location sl ON sl.id = st.from_location_id
        JOIN stock_location tl ON tl.id = st.to_location_id
+       LEFT JOIN stock_requisition rq ON rq.id = st.stock_requisition_id
        WHERE sl.branch_id = $1 AND tl.branch_id = $1 AND ($2::text IS NULL OR st.status = $2)
-         AND ($3::uuid[] IS NULL OR st.to_location_id = ANY($3::uuid[]))
+         AND ($3::uuid[] IS NULL OR st.to_location_id = ANY($3::uuid[]) OR st.from_location_id = ANY($3::uuid[]))
+         AND ($4::uuid IS NULL OR st.stock_requisition_id = $4)
        ORDER BY st.created_at DESC, st.id`,
-      [auth.branchId, query.status ?? null, await allowedLocationIds(this.pool, auth)],
+      [auth.branchId, query.status ?? null, await allowedLocationIds(this.pool, auth), query.requisition_id ?? null],
     );
     return result.rows.map(r => isoHeader(r));
   }
 
   async get(id: string, auth: AuthContext): Promise<StockTransfer | null> {
-    const header = await selectHeader(this.pool, id, auth.branchId, false, await allowedLocationIds(this.pool, auth));
+    // Kitchen users open transfers into or out of their kitchen set (design 1.3).
+    const header = await selectHeader(this.pool, id, auth.branchId, false, await allowedLocationIds(this.pool, auth), 'EITHER');
     return header ? detail(this.pool, header) : null;
   }
 }

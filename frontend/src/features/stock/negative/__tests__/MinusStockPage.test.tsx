@@ -108,7 +108,7 @@ describe('Minus stock (ADR-0018 D-03)', () => {
     expect(stock(['stock.view', 'location.view', 'item.view'])).not.toContain('Minus stock');
     expect(stock(defaultPermissions('MANAGER'))).toContain('Minus stock');
     expect(stock(defaultPermissions('OWNER'))).toContain('Minus stock');
-    expect(stock(defaultPermissions('STORE_KEEPER'))).toEqual([]);
+    expect(stock(defaultPermissions('STORE_KEEPER'))).not.toContain('Minus stock');
     expect(getBreadcrumb('/stock/negative')).toEqual({ title: 'Minus stock', crumbs: ['Stock', 'Minus stock'] });
   });
 });

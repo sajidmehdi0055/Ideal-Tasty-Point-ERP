@@ -1,4 +1,4 @@
-import { requirePermission } from '../../auth/context.js';
+import { hasPermission, requirePermission } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { itemIdSchema, itemInputSchema, itemListQuerySchema, itemPatchSchema } from '../domain/item.js';
 import type { ItemInput } from '../domain/item.js';
@@ -9,7 +9,13 @@ export class ItemService {
 
   async create(body: unknown, context: unknown) {
     const auth = requirePermission(context, 'item.create');
-    return this.repository.create(itemInputSchema.parse(body), auth);
+    const input = itemInputSchema.parse(body);
+    // ADR-0019 D-01: the approval setting is changed only with item.edit; a
+    // creator without it may leave it out or send false (the default).
+    if (input.needs_kitchen_approval === true && !hasPermission(auth, 'item.edit')) {
+      throw new AppError(403, 'FORBIDDEN', 'Setting "Needs approval before sending to a kitchen" needs the permission "item.edit"');
+    }
+    return this.repository.create(input, auth);
   }
 
   async update(id: unknown, body: unknown, context: unknown) {
@@ -20,6 +26,7 @@ export class ItemService {
     if (parsed.primary_item_type !== undefined) patch.primary_item_type = parsed.primary_item_type;
     if (parsed.base_uom !== undefined) patch.base_uom = parsed.base_uom;
     if (parsed.brand !== undefined) patch.brand = parsed.brand;
+    if (parsed.needs_kitchen_approval !== undefined) patch.needs_kitchen_approval = parsed.needs_kitchen_approval;
     const item = await this.repository.update(itemIdSchema.parse(id), patch, auth);
     if (!item) throw new AppError(404, 'ITEM_NOT_FOUND', 'Item not found');
     return item;

@@ -13,6 +13,7 @@ import { PgStockRepository } from './inventory/persistence/pg-stock-repository.j
 import { PgGoodsReceiptRepository } from './inventory/persistence/pg-goods-receipt-repository.js';
 import { PgPurchaseOrderRepository } from './inventory/persistence/pg-purchase-order-repository.js';
 import { PgStockTransferRepository } from './inventory/persistence/pg-stock-transfer-repository.js';
+import { PgRequisitionRepository } from './inventory/persistence/pg-requisition-repository.js';
 import { IdentityConfigError, loadIdentityConfig, type IdentityConfig } from './identity/config.js';
 import { PgIdentityRepository } from './identity/persistence/pg-identity-repository.js';
 import { PgStockCountRepository } from './inventory/persistence/pg-stock-count-repository.js';
@@ -43,6 +44,7 @@ const app = buildApp({
   goodsReceiptRepository: new PgGoodsReceiptRepository(pool),
   purchaseOrderRepository: new PgPurchaseOrderRepository(pool),
   stockTransferRepository: new PgStockTransferRepository(pool),
+  requisitionRepository: new PgRequisitionRepository(pool),
   importRepository: new PgImportRepository(pool),
   stockCountRepository: new PgStockCountRepository(pool),
   identity: { repository: new PgIdentityRepository(pool), config: identityConfig },

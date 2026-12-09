@@ -139,8 +139,8 @@ describe('ItemListPage', () => {
     expect(screen.queryByRole('link', { name: /new item/i })).not.toBeInTheDocument();
   });
 
-  it('shows the no-access state without calling the API when the user lacks item.view (Store Keeper default)', () => {
-    renderPage(undefined, 'STORE_KEEPER');
+  it('shows the no-access state without calling the API when the user lacks item.view', () => {
+    renderPage(undefined, fakeUser('STORE_KEEPER', { permissions: [] }));
     expect(screen.getByText("You don't have access to Item Master")).toBeInTheDocument();
     expect(itemsApi.listItems).not.toHaveBeenCalled();
   });

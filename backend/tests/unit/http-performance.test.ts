@@ -27,6 +27,11 @@ function app() {
     return reply.send(Readable.from(['data: one\n\n', 'data: two\n\n'.repeat(500)]));
   });
   instance.get('/api/event-text', async (_request, reply) => reply.header('content-type', 'text/event-stream').send('x'.repeat(5000)));
+  // As the P1a notifications stream will answer: SSE headers, charset, a long-lived stream body.
+  instance.get('/api/notifications/stream', async (_request, reply) => {
+    reply.header('content-type', 'text/event-stream; charset=utf-8').header('cache-control', 'no-cache').header('x-accel-buffering', 'no');
+    return reply.send(Readable.from([`id: 1\nevent: data_change\ndata: ${'y'.repeat(4000)}\n\n`]));
+  });
   instance.get('/api/missing', async (_request, reply) => reply.code(404).send({ error: 'NOT_FOUND', detail: 'y'.repeat(5000) }));
   apps.push(instance);
   return instance;
@@ -102,6 +107,16 @@ describe('Compression with node:zlib (ADR-0021 D-01.3, slice G)', () => {
     const error = await server.inject({ method: 'GET', url: '/api/missing', headers: { 'accept-encoding': 'gzip' } });
     expect(error.statusCode).toBe(404);
     expect(JSON.parse(gunzipSync(error.rawPayload).toString()).error).toBe('NOT_FOUND');
+  });
+
+  it('never compresses or buffers a Server-Sent Events stream (text/event-stream), even when the client accepts br / gzip', async () => {
+    const server = app();
+    const sse = await server.inject({ method: 'GET', url: '/api/notifications/stream', headers: { 'accept-encoding': 'gzip, deflate, br' } });
+    expect(sse.statusCode).toBe(200);
+    expect(sse.headers['content-encoding']).toBeUndefined();
+    expect(sse.headers.vary).toBeUndefined();
+    expect(sse.headers['content-type']).toBe('text/event-stream; charset=utf-8');
+    expect(sse.body.startsWith('id: 1\nevent: data_change\n')).toBe(true);
   });
 
   it('leaves small bodies, HEAD, streams and text/event-stream alone', async () => {

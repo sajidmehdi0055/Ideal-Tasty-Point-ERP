@@ -35,6 +35,18 @@ export const stockQuerySchema = z.object({
   location_id: z.uuid().optional(),
 }).strict();
 
+/**
+ * Owner decision Q-046 (2026-12-09, ADR-0019 update 3, "Sirf Owner/Manager"):
+ * raising the stock of an item that needs kitchen approval at a kitchen or a
+ * freezer under a kitchen, by opening stock, a positive adjustment or a count
+ * gain at finalise, is for these roles only, whatever permissions another
+ * role was granted (count.finalise included).
+ */
+export const APPROVAL_ITEM_KITCHEN_STOCK_UP_ROLES: readonly string[] = Object.freeze(['OWNER', 'MANAGER']);
+/** Message of 403 APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY (the code stays a literal at each throw for docs/reference). */
+export const APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY_MESSAGE =
+  'Only an Owner or Manager can add stock of an item that needs approval at a kitchen or a kitchen freezer';
+
 export type OpeningStockInput = z.infer<typeof openingStockInputSchema>;
 export type StockAdjustmentInput = z.infer<typeof stockAdjustmentInputSchema>;
 export type StockQuery = z.infer<typeof stockQuerySchema>;

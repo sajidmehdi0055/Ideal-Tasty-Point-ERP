@@ -27,7 +27,7 @@ const unusedStockRepository: StockRepository = { createOpening: vi.fn(), createA
 const id = 'e0a8f673-2a55-4c83-8831-a6c4b6358245';
 const input: ItemInput = { item_name: 'Flour', primary_item_type: 'RAW_MATERIAL', base_uom: 'kg', brand: 'Generic / No Brand' };
 const owner: AuthContext = withRoleDefaults({ userId: 'owner-1', role: 'OWNER', branchId: 'branch-2' });
-const saved: Item = { ...input, id, item_code: 'ITM-000001', branch_id: owner.branchId, active: true, created_at: '2026-09-17T00:00:00Z', updated_at: '2026-09-17T00:00:00Z' };
+const saved: Item = { ...input, needs_kitchen_approval: false, id, item_code: 'ITM-000001', branch_id: owner.branchId, active: true, created_at: '2026-09-17T00:00:00Z', updated_at: '2026-09-17T00:00:00Z' };
 const apps: FastifyInstance[] = [];
 // S-02 unrelated to item behavior: buildApp now also wires UOM/Brand/Pack Variant,
 // but item-repository's own contract (base_uom stays a plain string) is unchanged,
@@ -149,13 +149,14 @@ describe('INV-ITEM-LIST-001 item list and get-by-id', () => {
     expect(repository.list).not.toHaveBeenCalled(); expect(repository.get).not.toHaveBeenCalled();
   };
   for (const read of reads) {
-    it.each(['OWNER', 'MANAGER'])(`${read.url} permits %s and passes the trusted AuthContext`, async role => {
+    it.each(['OWNER', 'MANAGER', 'STORE_KEEPER'])(`${read.url} permits %s and passes the trusted AuthContext`, async role => {
       const auth = withRoleDefaults({ ...owner, role, branchId: 'trusted-branch' }); const { app, repository } = setup(auth);
       expect((await app.inject({ ...read, headers: { 'x-branch-id': 'attacker-branch' } })).statusCode).toBe(200);
       if (read.url === '/api/inventory/items') expect(repository.list).toHaveBeenCalledWith({ limit: ITEM_LIST_DEFAULT_LIMIT }, auth);
       else expect(repository.get).toHaveBeenCalledWith(id, auth);
     });
-    it.each(['STAFF', 'STORE_KEEPER', 'owner', 'UNKNOWN'])(`${read.url} denies %s with 403`, async role => {
+    // A Store Keeper starts with item.view since ADR-0019 OQ-5 (permits it like OWNER / MANAGER).
+    it.each(['STAFF', 'owner', 'UNKNOWN'])(`${read.url} denies %s with 403`, async role => {
       const { app, repository } = setup(withRoleDefaults({ ...owner, role })); expect((await app.inject(read)).statusCode).toBe(403); noRepositoryCall(repository);
     });
     it(`${read.url} rejects missing/spoofed identity with 401`, async () => {
@@ -233,5 +234,48 @@ describe('INV-ITEM-LIST-001 item list and get-by-id', () => {
     noRepositoryCall(repository);
     await expect(service.list(undefined, owner)).resolves.toEqual({ items: [saved], truncated: false });
     expect(repository.list).toHaveBeenCalledWith({ limit: ITEM_LIST_DEFAULT_LIMIT }, owner);
+  });
+});
+
+describe('ADR-0019 D-01 item setting "Needs approval before sending to a kitchen"', () => {
+  const creator = (codes: string[]): AuthContext => ({ userId: 'c-1', role: 'STORE_KEEPER', branchId: 'branch-2', permissions: new Set(codes) });
+  it('is accepted on create and on edit, and passed to the repository', async () => {
+    const { app, repository } = setup();
+    expect((await app.inject({ method: 'POST', url: '/api/inventory/items', payload: { ...input, needs_kitchen_approval: true } })).statusCode).toBe(201);
+    expect(repository.create).toHaveBeenCalledWith({ ...input, needs_kitchen_approval: true }, owner);
+    expect((await app.inject({ method: 'PATCH', url: `/api/inventory/items/${id}`, payload: { needs_kitchen_approval: false } })).statusCode).toBe(200);
+    expect(repository.update).toHaveBeenCalledWith(id, { needs_kitchen_approval: false }, owner);
+  });
+  it('must be a boolean', async () => {
+    const { app, repository } = setup();
+    for (const value of ['yes', 1, null]) {
+      expect((await app.inject({ method: 'PATCH', url: `/api/inventory/items/${id}`, payload: { needs_kitchen_approval: value } })).statusCode).toBe(400);
+    }
+    expect(repository.update).not.toHaveBeenCalled();
+  });
+  it('a creator without item.edit may leave it out or send false, never true (403)', async () => {
+    const repository = { create: vi.fn<ItemRepository['create']>().mockResolvedValue(saved), update: vi.fn(), list: vi.fn(), get: vi.fn() } satisfies ItemRepository;
+    // An exact permission set (setup() would apply the role defaults).
+    const app = buildApp({
+      repository, uomRepository: unusedUomRepository, brandRepository: unusedBrandRepository,
+      packVariantRepository: unusedPackVariantRepository, supplierRepository: unusedSupplierRepository,
+      purchaseRecordRepository: unusedPurchaseRecordRepository, stockLocationRepository: unusedStockLocationRepository, stockRepository: unusedStockRepository,
+      goodsReceiptRepository: unusedGoodsReceiptRepository, purchaseOrderRepository: unusedPurchaseOrderRepository, stockTransferRepository: unusedStockTransferRepository,
+      authProvider: async () => creator(['item.view', 'item.create']),
+    });
+    apps.push(app);
+    const ctx = { app, repository };
+    const refused = await ctx.app.inject({ method: 'POST', url: '/api/inventory/items', payload: { ...input, needs_kitchen_approval: true } });
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toMatchObject({ error: 'FORBIDDEN', message: expect.stringContaining('item.edit') });
+    expect(ctx.repository.create).not.toHaveBeenCalled();
+    expect((await ctx.app.inject({ method: 'POST', url: '/api/inventory/items', payload: { ...input, needs_kitchen_approval: false } })).statusCode).toBe(201);
+    expect((await ctx.app.inject({ method: 'POST', url: '/api/inventory/items', payload: input })).statusCode).toBe(201);
+  });
+  it('editing it needs item.edit', async () => {
+    const { app, repository } = setup(withRoleDefaults({ ...owner, role: 'STORE_KEEPER' }));
+    const response = await app.inject({ method: 'PATCH', url: `/api/inventory/items/${id}`, payload: { needs_kitchen_approval: true } });
+    expect(response.statusCode).toBe(403);
+    expect(repository.update).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,8 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { useId, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Button, Input, Select, type SelectOption } from '../../../design-system/components';
-import { PRIMARY_ITEM_TYPES, PRIMARY_ITEM_TYPE_LABELS, GENERIC_BRAND, type ItemInput } from '../types';
+import {
+  PRIMARY_ITEM_TYPES, PRIMARY_ITEM_TYPE_LABELS, GENERIC_BRAND, KITCHEN_APPROVAL_HELP_URDU, KITCHEN_APPROVAL_LABEL, type ItemInput,
+} from '../types';
 import { validateItemForm, type ItemFieldErrors } from '../validation';
 
 const TYPE_OPTIONS: SelectOption[] = PRIMARY_ITEM_TYPES.map(type => ({
@@ -16,6 +18,8 @@ interface ItemFormProps {
   serverFieldErrors?: ItemFieldErrors | undefined;
   onSubmit: (values: ItemInput) => void;
   onCancel: () => void;
+  /** ADR-0019 D-01: only item.edit may change "Needs approval before sending to a kitchen" (disabled otherwise). */
+  canSetKitchenApproval?: boolean;
 }
 
 export function ItemForm({
@@ -26,7 +30,10 @@ export function ItemForm({
   serverFieldErrors,
   onSubmit,
   onCancel,
+  canSetKitchenApproval = false,
 }: ItemFormProps) {
+  const approvalId = useId();
+  const [needsApproval, setNeedsApproval] = useState(initialValues?.needs_kitchen_approval ?? false);
   const [values, setValues] = useState({
     item_name: initialValues?.item_name ?? '',
     primary_item_type: initialValues?.primary_item_type ?? '',
@@ -49,7 +56,8 @@ export function ItemForm({
     const { data, errors } = validateItemForm(values);
     setClientErrors(errors);
     if (!data) return;
-    onSubmit(data);
+    // The setting is sent only by someone allowed to change it (the server refuses true without item.edit).
+    onSubmit(canSetKitchenApproval ? { ...data, needs_kitchen_approval: needsApproval } : data);
   }
 
   return (
@@ -95,6 +103,27 @@ export function ItemForm({
         error={fieldErrors.brand}
         disabled={submitting}
       />
+      <div className="flex flex-col gap-1">
+        <div className="flex items-start gap-2.5">
+          <input
+            id={approvalId}
+            type="checkbox"
+            checked={needsApproval}
+            onChange={event => setNeedsApproval(event.target.checked)}
+            disabled={submitting || !canSetKitchenApproval}
+            aria-describedby={`${approvalId}-help`}
+            className="mt-0.5 h-4 w-4 cursor-pointer rounded accent-action focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed"
+          />
+          <label htmlFor={approvalId} className="cursor-pointer text-[13px] font-semibold text-ink">
+            {KITCHEN_APPROVAL_LABEL}
+          </label>
+        </div>
+        <p id={`${approvalId}-help`} className="pl-[26px] text-xs leading-[17px] text-ink-muted">
+          {KITCHEN_APPROVAL_HELP_URDU}. A Manager or Owner approves the kitchen&apos;s demand first; then the store sends it from that
+          demand. Store-to-store moves are not affected.
+          {canSetKitchenApproval ? '' : ' Only someone who may edit items can change this.'}
+        </p>
+      </div>
       <div className="flex justify-end gap-2 pt-2">
         <Button type="button" variant="secondary" onClick={onCancel} disabled={submitting}>
           Cancel

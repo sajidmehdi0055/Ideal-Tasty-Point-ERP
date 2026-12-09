@@ -13,9 +13,10 @@ GRANT USAGE ON SCHEMA :"schema_name" TO :"runtime_role";
 
 GRANT SELECT ON item_master, uom_master, brand_master, pack_variant, supplier_master, purchase_record, stock_location, stock_movement, goods_receipt, goods_receipt_line, purchase_order, purchase_order_line TO :"runtime_role";
 
-GRANT INSERT (id, branch_id, item_name, primary_item_type, base_uom_id, brand)
+-- needs_kitchen_approval: ADR-0019 D-01 "Needs approval before sending to a kitchen".
+GRANT INSERT (id, branch_id, item_name, primary_item_type, base_uom_id, brand, needs_kitchen_approval)
   ON item_master TO :"runtime_role";
-GRANT UPDATE (item_name, primary_item_type, base_uom_id, brand, updated_at)
+GRANT UPDATE (item_name, primary_item_type, base_uom_id, brand, needs_kitchen_approval, updated_at)
   ON item_master TO :"runtime_role";
 GRANT INSERT ON inventory_audit TO :"runtime_role";
 GRANT USAGE ON SEQUENCE item_code_seq TO :"runtime_role";
@@ -71,14 +72,30 @@ GRANT INSERT ON purchase_order_audit TO :"runtime_role";
 -- insert-only; transfer_number comes from the sequence via trigger. Each
 -- send/receive/cancel also inserts stock_movement rows through the grants above.
 GRANT SELECT ON stock_transfer, stock_transfer_line, stock_transfer_settlement TO :"runtime_role";
-GRANT INSERT (id, from_location_id, to_location_id) ON stock_transfer TO :"runtime_role";
+-- stock_requisition_id / stock_requisition_line_id: a transfer sent from a kitchen demand (ADR-0019 D-03).
+GRANT INSERT (id, from_location_id, to_location_id, stock_requisition_id) ON stock_transfer TO :"runtime_role";
 GRANT UPDATE (status, status_reason, updated_at) ON stock_transfer TO :"runtime_role";
 GRANT USAGE ON SEQUENCE stock_transfer_no_seq TO :"runtime_role";
-GRANT INSERT (id, stock_transfer_id, line_no, item_id, sent_quantity, out_movement_id) ON stock_transfer_line TO :"runtime_role";
+GRANT INSERT (id, stock_transfer_id, line_no, item_id, sent_quantity, out_movement_id, stock_requisition_line_id) ON stock_transfer_line TO :"runtime_role";
 -- ADR-0018: excess_quantity / excess_movement_id record more received than sent
 -- (the extra leaves the source as a TRANSFER_EXCESS_OUT movement).
 GRANT INSERT (id, stock_transfer_line_id, kind, received_quantity, variance_quantity, variance_reason, movement_id, excess_quantity, excess_movement_id) ON stock_transfer_settlement TO :"runtime_role";
 GRANT INSERT ON stock_transfer_audit TO :"runtime_role";
+
+-- Kitchen demands (ADR-0019 D-03): the header changes only its status (as the
+-- guard trigger and the commit-time status check allow); lines, decisions and
+-- closures are insert-only; requisition_number comes from the sequence via
+-- trigger. needs_approval and closed_quantity are set by triggers only (no
+-- column grant). No DELETE or TRUNCATE anywhere.
+GRANT SELECT ON stock_requisition, stock_requisition_line, stock_requisition_decision,
+  stock_requisition_line_closure, stock_requisition_line_progress TO :"runtime_role";
+GRANT INSERT (id, kitchen_location_id, needed_by, note, created_by) ON stock_requisition TO :"runtime_role";
+GRANT UPDATE (status, status_reason, updated_at) ON stock_requisition TO :"runtime_role";
+GRANT USAGE ON SEQUENCE stock_requisition_no_seq TO :"runtime_role";
+GRANT INSERT (id, stock_requisition_id, line_no, item_id, requested_quantity, note) ON stock_requisition_line TO :"runtime_role";
+GRANT INSERT (id, stock_requisition_line_id, decision, approved_quantity, reason, decided_by) ON stock_requisition_decision TO :"runtime_role";
+GRANT INSERT (id, stock_requisition_line_id, reason, closed_by) ON stock_requisition_line_closure TO :"runtime_role";
+GRANT INSERT ON stock_requisition_audit TO :"runtime_role";
 
 -- Retry mappings are immutable; no UPDATE, DELETE or TRUNCATE.
 GRANT SELECT, INSERT ON goods_receipt_request TO :"runtime_role";

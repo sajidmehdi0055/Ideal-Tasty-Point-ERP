@@ -78,6 +78,8 @@ export const stockTransferCancelSchema = z.object({ reason: reasonSchema }).stri
 
 export const stockTransferListQuerySchema = z.object({
   status: z.enum(STOCK_TRANSFER_STATUSES).optional(),
+  /** ADR-0019 D-03: only the transfers sent from this kitchen demand. */
+  requisition_id: idSchema.optional(),
 }).strict();
 
 export const stockTransferIdSchema = idSchema;
@@ -102,6 +104,8 @@ export interface StockTransferLine {
   excess_quantity: string | null;
   /** The TRANSFER_EXCESS_OUT movement at the source for excess_quantity; null when there is none. */
   excess_movement_id: string | null;
+  /** ADR-0019 D-03: the kitchen demand line this line was sent for; null on a direct transfer. */
+  stock_requisition_line_id: string | null;
 }
 
 /**
@@ -137,6 +141,9 @@ export interface StockTransfer {
   to_location_id: string;
   status: StockTransferStatus;
   status_reason: string | null;
+  /** ADR-0019 D-03: the kitchen demand this transfer was sent from; null on a direct transfer. */
+  stock_requisition_id: string | null;
+  requisition_number: string | null;
   created_at: string;
   updated_at: string;
   lines: StockTransferLine[];
@@ -150,6 +157,7 @@ export interface StockTransferSummary {
   to_location_id: string;
   to_location_name: string;
   status: StockTransferStatus;
+  requisition_number: string | null;
   line_count: number;
   created_at: string;
   updated_at: string;

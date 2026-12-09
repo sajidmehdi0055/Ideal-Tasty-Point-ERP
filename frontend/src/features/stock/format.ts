@@ -27,6 +27,10 @@ export function describeStockError(error: unknown): string {
   if (error.status === 401) {
     return 'Not signed in — your session has ended. Sign in again.';
   }
+  if (error.status === 403 && error.code === 'APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY') {
+    // Owner decision Q-046: a rule for every role but Owner / Manager, not a missing permission.
+    return `Only an Owner or Manager can add stock of an item that needs approval at a kitchen or a kitchen freezer. ${codeSuffix(error)}`;
+  }
   if (error.status === 403) {
     return NO_PERMISSION_MESSAGE;
   }

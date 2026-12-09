@@ -15,6 +15,7 @@ import type { StockRepository } from '../../../src/inventory/application/stock-r
 import type { GoodsReceiptRepository } from '../../../src/inventory/application/goods-receipt-repository.js';
 import type { PurchaseOrderRepository } from '../../../src/inventory/application/purchase-order-repository.js';
 import type { StockTransferRepository } from '../../../src/inventory/application/stock-transfer-repository.js';
+import type { RequisitionRepository } from '../../../src/inventory/application/requisition-repository.js';
 import type { StockCountRepository } from '../../../src/inventory/application/stock-count-repository.js';
 import { InMemoryIdentityRepository } from './in-memory-identity-repository.js';
 
@@ -49,6 +50,9 @@ export function identityApp(config: IdentityConfig = testConfig, authProvider?: 
     goodsReceiptRepository: { create: vi.fn(), list: vi.fn(), get: vi.fn() } satisfies GoodsReceiptRepository,
     purchaseOrderRepository: { create: vi.fn(), update: vi.fn(), cancel: vi.fn(), close: vi.fn(), list: vi.fn(), get: vi.fn() } satisfies PurchaseOrderRepository,
     stockTransferRepository: { send: vi.fn(), receive: vi.fn(), cancel: vi.fn(), list: vi.fn(), get: vi.fn() } satisfies StockTransferRepository,
+    requisitionRepository: {
+      create: vi.fn(), list: vi.fn(), get: vi.fn(), decide: vi.fn(), send: vi.fn(), closeLines: vi.fn(), cancel: vi.fn(),
+    } satisfies RequisitionRepository,
     stockCountRepository: {
       start: vi.fn(), list: vi.fn(), get: vi.fn(), addLines: vi.fn(), saveEntries: vi.fn(), submit: vi.fn(), sendBack: vi.fn(),
       finalise: vi.fn(), cancel: vi.fn(), movementsSince: vi.fn(), pendingTransfersIn: vi.fn(),

@@ -398,7 +398,7 @@ describe('Stock Transfers (Phase 2F, ADR-0011)', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Receiving more than was sent needs a Manager. Enter the quantity sent and report the difference.');
   });
 
-  it('a minus-stock warning without balances (caller without stock.view) says only where stock goes below zero', async () => {
+  it('a minus-stock warning without balances (caller without stock.view) names the location and the items, no quantities', async () => {
     const hidden = { ...NEGATIVE_LINE } as Record<string, unknown>;
     delete hidden.current_balance;
     delete hidden.balance_after;
@@ -414,8 +414,9 @@ describe('Stock Transfers (Phase 2F, ADR-0011)', () => {
     await userEvent.type(within(rice).getByLabelText('Reason'), 'One extra bag');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Receive transfer' }));
     const warning = await screen.findByRole('dialog', { name: 'Stock will go below zero' });
-    expect(within(warning).getByText('Stock at Main Store will go below zero.')).toBeInTheDocument();
+    expect(within(warning).getByText('Stock at Main Store will go below zero for: Basmati Rice.')).toBeInTheDocument();
     expect(within(warning).queryByRole('table', { name: 'Balances below zero' })).not.toBeInTheDocument();
+    expect(warning.textContent).not.toMatch(/\d+(\.\d+)?\s*kg/);
     expect(within(warning).getByRole('button', { name: 'Save anyway' })).toBeInTheDocument();
   });
 
@@ -463,5 +464,97 @@ describe('Stock Transfers (Phase 2F, ADR-0011)', () => {
     const detail = screen.getByRole('dialog', { name: 'Transfer TRF-000003' });
     await userEvent.click(await within(detail).findByRole('button', { name: 'Receive' }));
     expect(await screen.findByRole('dialog', { name: 'Receive TRF-000003' })).toBeInTheDocument();
+  });
+});
+
+describe('Stock Transfers — kitchen demand and approval items (ADR-0019 S2)', () => {
+  beforeEach(() => {
+    stubMatchMedia({ wide: true, hover: true });
+    vi.mocked(api.listTransfers).mockResolvedValue([{ ...TRF_3, requisition_number: 'REQ-000007' }, TRF_2, TRF_1]);
+    vi.mocked(api.getTransfer).mockImplementation(async id => (id === TRF_2.id ? TRF_2_DETAIL : TRF_3_DETAIL));
+    vi.mocked(stockApi.listLocations).mockResolvedValue(LOCATIONS);
+    vi.mocked(stockApi.listBalances).mockResolvedValue([]);
+    vi.mocked(itemsApi.getItem).mockImplementation(async id => {
+      const found = ITEMS.find(entry => entry.id === id)!;
+      return id === CHICKEN.id ? { ...found, needs_kitchen_approval: true } : found;
+    });
+    vi.mocked(itemsApi.listItems).mockImplementation(async query => {
+      const term = (query?.search ?? '').toLowerCase();
+      return { items: ITEMS.filter(entry => entry.item_name.toLowerCase().includes(term)), truncated: false };
+    });
+  });
+  afterEach(() => {
+    window.localStorage.clear();
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it('shows the demand a transfer was sent from', async () => {
+    renderPage();
+    const row = await screen.findByTestId('transfer-row-trf-3');
+    expect(within(row).getByText('REQ-000007')).toBeInTheDocument();
+    expect(within(screen.getByTestId('transfer-row-trf-2')).getByText('—', { selector: 'td' })).toBeInTheDocument();
+  });
+
+  it('filters by demand (from a demand / direct) and finds a transfer by its demand number', async () => {
+    renderPage();
+    await screen.findByTestId('transfer-row-trf-3');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Demand' }), 'demand');
+    expect(screen.getByText('1 of 3 transfers')).toBeInTheDocument();
+    expect(screen.queryByTestId('transfer-row-trf-2')).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Demand' }), 'direct');
+    expect(screen.getByText('2 of 3 transfers')).toBeInTheDocument();
+    expect(screen.queryByTestId('transfer-row-trf-3')).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Demand' }), 'all');
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search transfers' }), 'req-000007');
+    expect(screen.getByText('1 of 3 transfers')).toBeInTheDocument();
+    expect(screen.getByTestId('transfer-row-trf-3')).toBeInTheDocument();
+  });
+
+  it('a direct send of an approval item to a kitchen shows APPROVAL_REQUIRED with a link to create a demand', async () => {
+    vi.mocked(api.sendTransfer).mockRejectedValue(new ApiError(409, 'APPROVAL_REQUIRED', 'Chicken needs approval', undefined, {
+      lines: [{ line_no: 1, item_id: CHICKEN.id, item_code: CHICKEN.item_code, item_name: CHICKEN.item_name }],
+    }));
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: 'Send transfer' }));
+    const dialog = screen.getByRole('dialog', { name: 'Send transfer' });
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'From (source)' }), MAIN.id);
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'To (destination)' }), LOWER.id);
+    const first = within(dialog).getByRole('group', { name: 'Line 1' });
+    await pickItem(first, 'chi', 'Chicken');
+    await userEvent.type(within(first).getByLabelText('Quantity (kg)'), '5');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Send transfer' }));
+    const alert = await within(dialog).findByText(/Chicken needs approval before it can be sent to a kitchen/);
+    expect(alert).toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: 'Create a demand' })).toHaveAttribute('href', '/stock/demands');
+  });
+
+  it('receiving more than was sent of an approval item into a kitchen is refused inline, for everyone', async () => {
+    renderPage();
+    await screen.findByRole('table', { name: 'Stock transfers' });
+    await userEvent.click(screen.getByRole('button', { name: 'Receive TRF-000003' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Receive TRF-000003' });
+    const chicken = await within(dialog).findByRole('listitem', { name: 'Line 2: Chicken' });
+    await userEvent.clear(within(chicken).getByLabelText('Received (kg)'));
+    await userEvent.type(within(chicken).getByLabelText('Received (kg)'), '11');
+    await userEvent.type(within(chicken).getByLabelText('Reason'), 'Extra pack');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Receive transfer' }));
+    expect(await within(chicken).findByText(/needs approval for a kitchen: no more than was sent/)).toBeInTheDocument();
+    expect(api.receiveTransfer).not.toHaveBeenCalled();
+  });
+
+  it('maps a server 409 EXCESS_NOT_ALLOWED_APPROVAL_ITEM to the same message', async () => {
+    vi.mocked(itemsApi.getItem).mockImplementation(async id => ITEMS.find(entry => entry.id === id)!);
+    vi.mocked(api.receiveTransfer).mockRejectedValue(new ApiError(409, 'EXCESS_NOT_ALLOWED_APPROVAL_ITEM', 'x'));
+    renderPage();
+    await screen.findByRole('table', { name: 'Stock transfers' });
+    await userEvent.click(screen.getByRole('button', { name: 'Receive TRF-000003' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Receive TRF-000003' });
+    const rice = await within(dialog).findByRole('listitem', { name: 'Line 1: Basmati Rice' });
+    await userEvent.clear(within(rice).getByLabelText('Received (kg)'));
+    await userEvent.type(within(rice).getByLabelText('Received (kg)'), '26');
+    await userEvent.type(within(rice).getByLabelText('Reason'), 'Extra bag');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Receive transfer' }));
+    expect(await within(dialog).findByText(/needs approval for a kitchen: no more than was sent.*409 · EXCESS_NOT_ALLOWED_APPROVAL_ITEM/)).toBeInTheDocument();
   });
 });

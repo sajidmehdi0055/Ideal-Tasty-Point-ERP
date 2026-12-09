@@ -338,7 +338,8 @@ describe('ADR-0019 S1: Kitchen login, link and scoping (real PostgreSQL)', () =>
     await runAuthoritativeMigrateDownTo(connectionString, schema, KITCHEN_MIGRATION);
     await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/Kitchen users exist/);
     expect(await count('pgmigrations', 'name = $1', [KITCHEN_MIGRATION])).toBe(1);
-    expect(await count('role_permission', "role = 'KITCHEN'")).toBe(KITCHEN_STARTING_CODES.length);
+    // The four S1 starting codes (S2's requisition codes went with the S2 Down).
+    expect(await count('role_permission', "role = 'KITCHEN'")).toBe(4);
   });
 });
 

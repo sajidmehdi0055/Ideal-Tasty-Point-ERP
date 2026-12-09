@@ -35,7 +35,7 @@ interface NegativeStockDialogProps {
 /**
  * ADR-0018 D-02 warning before saving: which balances would go below zero,
  * with the numbers when the server sent them (only to users with stock.view;
- * otherwise just "Stock at <location> will go below zero"). "Go back"
+ * otherwise "Stock at <location> will go below zero for: <items>", names only). "Go back"
  * returns to the form unchanged; "Save anyway" resends the same request with
  * `confirmNegative: true`.
  */
@@ -64,7 +64,8 @@ export function NegativeStockDialog({ lines, saving, onBack, onConfirm }: Negati
       <div className="flex flex-col gap-3 text-[13px] text-ink-secondary">
         {places.map(place => (
           <p key={place} className="font-semibold text-ink">
-            Stock at {place} will go below zero.
+            Stock at {place} will go below zero
+            {showBalances ? '.' : ` for: ${[...new Set(lines.filter(line => line.location_name === place).map(line => line.item_name))].join(', ')}.`}
           </p>
         ))}
         {showBalances ? (

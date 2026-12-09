@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { Button, Input, Modal, Select } from '../../../design-system/components';
 import { ArrowRightIcon, CircleAlertIcon, InfoIcon, PlusIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
@@ -74,6 +75,8 @@ export function SendTransferDialog({ locations, canViewStock, onSent, onClose }:
   const [available, setAvailable] = useState<Available>({ status: 'off' });
   /** ADR-0018 D-02: lines of a 409 STOCK_WILL_GO_NEGATIVE, shown before saving anyway. */
   const [negative, setNegative] = useState<NegativeStockLine[] | null>(null);
+  /** ADR-0019 D-01: items refused with 409 APPROVAL_REQUIRED (they go to a kitchen only from an approved demand). */
+  const [approvalItems, setApprovalItems] = useState<string[] | null>(null);
 
   const byId = useMemo(() => new Map(locations.map(location => [location.id, location])), [locations]);
   const activeRows = orderLocationTree(locations).filter(row => row.location.active);
@@ -152,6 +155,13 @@ export function SendTransferDialog({ locations, canViewStock, onSent, onClose }:
     const index = lineIndexFromMessage(error.message);
     const line = index === null ? undefined : lines[index];
     switch (error.code) {
+      case 'APPROVAL_REQUIRED': {
+        const names = Array.isArray(error.details?.lines)
+          ? (error.details.lines as { item_name?: unknown }[]).map(entry => String(entry.item_name ?? '')).filter(Boolean)
+          : [];
+        setApprovalItems(names.length > 0 ? names : ['An item']);
+        return;
+      }
       case 'NO_STOCK_RECORD': {
         // ADR-0018 D-01: one plain sentence, on the line it concerns.
         const text = `Enter opening stock for this item at ${fromLabel || 'the source'} first.`;
@@ -221,6 +231,7 @@ export function SendTransferDialog({ locations, canViewStock, onSent, onClose }:
     const clientErrors = validate();
     setErrors(clientErrors);
     setFormError(undefined);
+    setApprovalItems(null);
     if (Object.keys(clientErrors).length > 0) return;
     void send(false);
   }
@@ -248,6 +259,20 @@ export function SendTransferDialog({ locations, canViewStock, onSent, onClose }:
         <NegativeStockDialog lines={negative} saving={submitting} onBack={() => setNegative(null)} onConfirm={() => void send(true)} />
       ) : null}
       <form id={FORM_ID} noValidate onSubmit={handleSubmit} className="flex flex-col gap-4">
+        {approvalItems ? (
+          <div role="alert" className="flex items-start gap-2 rounded-control border border-warning-50 bg-warning-50 px-3 py-2 text-sm text-warning-700">
+            <CircleAlertIcon className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              <span className="font-semibold">
+                {approvalItems.join(', ')} {approvalItems.length === 1 ? 'needs' : 'need'} approval before it can be sent to a kitchen.
+              </span>{' '}
+              Send it from an approved demand, or remove it from this transfer.{' '}
+              <Link to="/stock/demands" className="font-semibold underline underline-offset-2">
+                Create a demand
+              </Link>
+            </span>
+          </div>
+        ) : null}
         {formError ? (
           <p
             role="alert"

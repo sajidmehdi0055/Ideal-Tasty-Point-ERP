@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { Button, ErrorState, LoadingState, Modal } from '../../../design-system/components';
 import { ArrowRightIcon, InfoIcon } from '../../../design-system/icons';
@@ -87,6 +88,20 @@ export function TransferDetailDialog({
             <ArrowRightIcon className="h-3.5 w-3.5 text-ink-muted" />
             {toLabel}
           </dd>
+          {detail.requisition_number ? (
+            <>
+              <dt className="text-ink-muted">Demand</dt>
+              <dd className="text-[13px] font-medium text-ink">
+                {detail.stock_requisition_id ? (
+                  <Link to={`/stock/demands/${detail.stock_requisition_id}`} className="underline-offset-2 hover:underline">
+                    {detail.requisition_number}
+                  </Link>
+                ) : (
+                  detail.requisition_number
+                )}
+              </dd>
+            </>
+          ) : null}
           <dt className="text-ink-muted">Sent</dt>
           <dd className="text-[13px] font-medium text-ink">{formatDateTime(detail.created_at)}</dd>
           {final ? (
