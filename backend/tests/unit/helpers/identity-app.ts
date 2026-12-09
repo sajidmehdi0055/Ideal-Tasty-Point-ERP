@@ -32,13 +32,17 @@ export function identityApp(config: IdentityConfig = testConfig, authProvider?: 
     create: vi.fn(), update: vi.fn(), findActiveByName: vi.fn(),
     list: vi.fn<SupplierRepository['list']>().mockResolvedValue([]),
   };
+  // Exposed so a test can make one repository method reject or resolve as needed.
+  const repositories = {
+    brandRepository: { create: vi.fn(), update: vi.fn(), list: vi.fn(), findActiveByName: vi.fn() } satisfies BrandRepository,
+    packVariantRepository: { create: vi.fn(), update: vi.fn(), list: vi.fn() } satisfies PackVariantRepository,
+    purchaseRecordRepository: { create: vi.fn(), list: vi.fn(), getRateComparison: vi.fn() } satisfies PurchaseRecordRepository,
+  };
   const app = buildApp({
     repository: { create: vi.fn(), update: vi.fn(), list: vi.fn(), get: vi.fn() } satisfies ItemRepository,
     uomRepository: { create: vi.fn(), update: vi.fn(), list: vi.fn(), findActiveByName: vi.fn() } satisfies UomRepository,
-    brandRepository: { create: vi.fn(), update: vi.fn(), list: vi.fn(), findActiveByName: vi.fn() } satisfies BrandRepository,
-    packVariantRepository: { create: vi.fn(), update: vi.fn(), list: vi.fn() } satisfies PackVariantRepository,
+    ...repositories,
     supplierRepository,
-    purchaseRecordRepository: { create: vi.fn(), list: vi.fn(), getRateComparison: vi.fn() } satisfies PurchaseRecordRepository,
     stockLocationRepository: { create: vi.fn(), update: vi.fn(), list: vi.fn() } satisfies StockLocationRepository,
     stockRepository: { createOpening: vi.fn(), createAdjustment: vi.fn(), listBalances: vi.fn(), listMovements: vi.fn() } satisfies StockRepository,
     goodsReceiptRepository: { create: vi.fn(), list: vi.fn(), get: vi.fn() } satisfies GoodsReceiptRepository,
@@ -47,7 +51,7 @@ export function identityApp(config: IdentityConfig = testConfig, authProvider?: 
     identity: { repository, config, clock: () => new Date(clock.now.getTime()) },
     ...(authProvider ? { authProvider } : {}),
   });
-  return { app, repository, clock, supplierRepository };
+  return { app, repository, clock, supplierRepository, repositories };
 }
 
 export function addUser(repository: InMemoryIdentityRepository, passwordHash: string, overrides: Partial<UserRecord> & { username: string; role?: Role }): UserRecord {

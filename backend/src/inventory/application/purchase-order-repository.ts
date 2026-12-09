@@ -9,7 +9,7 @@ export interface PurchaseOrderRepository {
    * Returns null when any line's item is missing or in another branch (404, no leak).
    * Throws AppError: 400 INVALID_REFERENCE (unknown supplier, pack variant not
    * matching item+brand), 400 INVALID_ORDER_DATE (future business date),
-   * 409 SUPPLIER_INACTIVE / ITEM_INACTIVE / PACK_VARIANT_INACTIVE.
+   * 409 SUPPLIER_INACTIVE / ITEM_INACTIVE / PACK_VARIANT_INACTIVE / BRAND_INACTIVE / UOM_INACTIVE.
    */
   create(input: PurchaseOrderInput, auth: AuthContext): Promise<PurchaseOrder | null>;
   /**

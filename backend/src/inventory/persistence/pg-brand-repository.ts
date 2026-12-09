@@ -3,7 +3,7 @@ import type { Pool } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import type { BrandRepository } from '../application/brand-repository.js';
-import type { Brand, BrandInput, BrandPatch } from '../domain/brand.js';
+import { assertBrandNameUnchanged, type Brand, type BrandInput, type BrandPatch } from '../domain/brand.js';
 import { appendBrandAudit } from './brand-audit.js';
 import { withTransaction } from './transaction.js';
 
@@ -52,6 +52,8 @@ export class PgBrandRepository implements BrandRepository {
         const row = existing.rows[0];
         if (!row) return null;
         const before = toBrand(row);
+        // Checked under the row lock: the stored name is authoritative.
+        assertBrandNameUnchanged(before.name, input);
         const result = await client.query<BrandRow>(
           `UPDATE brand_master SET name = $2, active = $3, updated_at = clock_timestamp()
            WHERE id = $1 RETURNING ${BRAND_COLUMNS}`,

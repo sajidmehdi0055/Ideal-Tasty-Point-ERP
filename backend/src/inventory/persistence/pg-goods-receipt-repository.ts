@@ -9,6 +9,7 @@ import type { StockMovement } from '../domain/stock.js';
 import { appendGoodsReceiptAudit } from './goods-receipt-audit.js';
 import { appendPurchaseRecordAudit } from './purchase-record-audit.js';
 import { appendStockMovementAudit } from './stock-audit.js';
+import { assertPackBrandAndUnitActive } from './active-references.js';
 import { withTransaction } from './transaction.js';
 import {
   loadPurchaseOrderDetail, refreshPurchaseOrderAfterReceipt, selectPurchaseOrderHeader,
@@ -121,6 +122,7 @@ export class PgGoodsReceiptRepository implements GoodsReceiptRepository {
         if (!pack.active) throw new AppError(409, 'PACK_VARIANT_INACTIVE', `lines[${i}]: pack variant is inactive`);
         return pack.conversion_factor;
       });
+      await assertPackBrandAndUnitActive(client, input.lines.map(l => l.pack_variant_id), i => `lines[${i}]: `);
 
       // 3. Receipt date: not after today's business date.
       const dateCheck = await client.query<{ future: boolean }>(
