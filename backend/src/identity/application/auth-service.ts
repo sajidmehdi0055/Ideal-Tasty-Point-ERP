@@ -272,6 +272,20 @@ export class AuthService {
    * user is inactive. Role and branch always come from the database.
    */
   async resolveAccess(authorization: string | undefined): Promise<ResolvedSession | null> {
+    return this.verifyAccess(authorization, true);
+  }
+
+  /**
+   * The same checks as resolveAccess (token signature and expiry, session,
+   * user, fresh permissions) WITHOUT touching the session: for opening a
+   * notification stream, which is never activity (P1 design 3.1, ADR-0014
+   * idle logout), so a reconnecting tab cannot stretch the idle life.
+   */
+  async resolveStreamAccess(authorization: string | undefined): Promise<ResolvedSession | null> {
+    return this.verifyAccess(authorization, false);
+  }
+
+  private async verifyAccess(authorization: string | undefined, touch: boolean): Promise<ResolvedSession | null> {
     if (!authorization) return null;
     const match = /^Bearer[ ]+([A-Za-z0-9_.-]+)$/i.exec(authorization.trim());
     if (!match?.[1]) return null;
@@ -284,7 +298,7 @@ export class AuthService {
     if (session.user_id !== claims.sub || session.revoked_at) return null;
     if (now >= session.idle_expires_at || now >= session.absolute_expires_at) return null;
     if (!user.active) return null;
-    if (now.getTime() - session.last_used_at.getTime() >= TOUCH_INTERVAL_MS) {
+    if (touch && now.getTime() - session.last_used_at.getTime() >= TOUCH_INTERVAL_MS) {
       const idle = this.idleExpiry(now, session.absolute_expires_at);
       await this.repository.touchSession(session.id, now, idle);
       session.last_used_at = now;

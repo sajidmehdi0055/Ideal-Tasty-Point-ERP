@@ -394,6 +394,21 @@ describe('P1a live notifications (real PostgreSQL)', () => {
       expect(json.headers.get('content-encoding')).toBe('gzip');
     });
 
+    it('opening a stream does not touch the session (not activity, ADR-0014 idle logout); a normal call does', async () => {
+      const lastUsed = async () => (await admin.query('SELECT last_used_at FROM user_session WHERE user_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1',
+        [users.keeper!.id])).rows[0].last_used_at.toISOString();
+      await admin.query(`UPDATE user_session SET last_used_at = last_used_at - interval '5 minutes' WHERE user_id = $1 AND revoked_at IS NULL`, [users.keeper!.id]);
+      const before = await lastUsed();
+      for (let i = 0; i < 3; i += 1) {
+        const stream = await openStream(users.keeper!.token);
+        await stream.waitFor(e => e.event === 'hello');
+        stream.close();
+      }
+      expect(await lastUsed()).toBe(before);
+      expect((await call('keeper', 'GET', '/api/notifications')).statusCode).toBe(200);
+      expect(await lastUsed()).not.toBe(before);
+    });
+
     it('closes with reauth when the access token expires', async () => {
       skewMs = -(15 * 60_000 - 1500);
       const token = await login(users.keeper!.username);

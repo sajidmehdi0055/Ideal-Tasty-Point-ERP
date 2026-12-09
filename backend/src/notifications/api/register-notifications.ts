@@ -1,6 +1,6 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
-import { requireAuthenticated, type AuthContextProvider } from '../../auth/context.js';
+import { requireAuthenticated, type AuthContext, type AuthContextProvider } from '../../auth/context.js';
 import { nodeId } from '../../platform/node.js';
 import { NotificationService } from '../application/notification-service.js';
 import type { RecipientDirectory, StreamAuthenticator } from '../application/ports.js';
@@ -49,7 +49,8 @@ function providerStreamAuth(authProvider: AuthContextProvider): StreamAuthentica
  * worker when the app is ready (5.3); stops them when it closes.
  */
 export function registerNotifications(
-  app: FastifyInstance, options: NotificationModuleOptions, authProvider: AuthContextProvider, identityStreamAuth?: StreamAuthenticator,
+  app: FastifyInstance, options: NotificationModuleOptions, authProvider: AuthContextProvider,
+  contextOf: (request: FastifyRequest) => AuthContext | null | undefined, identityStreamAuth?: StreamAuthenticator,
 ): NotificationRuntime {
   const node = options.node ?? nodeId();
   const repository = new PgNotificationRepository(options.pool);
@@ -84,7 +85,7 @@ export function registerNotifications(
     await service.markDelivered(request.body, context);
     return reply.code(204).send();
   });
-  registerActionAudit(app, repository, authProvider);
+  registerActionAudit(app, repository, contextOf);
 
   app.addHook('onReady', async () => {
     await listener.start();

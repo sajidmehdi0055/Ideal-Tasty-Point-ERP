@@ -1,6 +1,6 @@
 import Fastify from 'fastify';
 import { ZodError } from 'zod';
-import type { AuthContextProvider } from './auth/context.js';
+import { rememberContexts, type AuthContextProvider } from './auth/context.js';
 import { AppError } from './errors.js';
 import { registerHttpPerformanceHooks } from './http/performance-hooks.js';
 import type { ItemRepository } from './inventory/application/item-repository.js';
@@ -112,7 +112,9 @@ export function buildApp(options: AppOptions) {
     return reply.code(500).send({ error: 'INTERNAL_ERROR', message: 'Operation failed' });
   });
   const identity = options.identity ? registerIdentity(app, options.identity) : undefined;
-  const authProvider = options.authProvider ?? identity?.provider ?? (async () => null);
+  // Remembered per request so the notification action link reuses the route's own context (no second lookup).
+  const remembered = rememberContexts(options.authProvider ?? identity?.provider ?? (async () => null));
+  const authProvider = remembered.provider;
   const services = {
     items: new ItemService(options.repository),
     uoms: new UomService(options.uomRepository),
@@ -149,7 +151,7 @@ export function buildApp(options: AppOptions) {
   if (options.notifications) {
     // With an injected test provider the identity stream check would not know its users.
     const streamAuth = options.authProvider ? undefined : identity?.streamAuth;
-    runtimes.set(app, registerNotifications(app, options.notifications, authProvider, streamAuth));
+    runtimes.set(app, registerNotifications(app, options.notifications, authProvider, remembered.contextOf, streamAuth));
   }
   return app;
 }

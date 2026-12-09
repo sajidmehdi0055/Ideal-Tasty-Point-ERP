@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { ZodError } from 'zod';
-import type { AuthContextProvider } from '../../auth/context.js';
+import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { ALREADY_DONE_CODES, NOTIFICATION_CHANNELS } from '../domain/notification.js';
 import type { ActionRecord, NotificationRepository } from '../application/ports.js';
@@ -44,7 +44,10 @@ function actionOf(body: unknown): 'APPROVE' | 'REJECT' | null {
   return decision === 'APPROVE' || decision === 'REJECT' ? decision : null;
 }
 
-export function registerActionAudit(app: FastifyInstance, repository: NotificationRepository, authProvider: AuthContextProvider): void {
+/** `contextOf`: the AuthContext the route itself resolved for this request (never a second lookup). */
+export function registerActionAudit(
+  app: FastifyInstance, repository: NotificationRepository, contextOf: (request: FastifyRequest) => AuthContext | null | undefined,
+): void {
   const errorCodes = new WeakMap<FastifyRequest, string>();
 
   app.addHook('onError', async (request, _reply, error) => {
@@ -67,8 +70,7 @@ export function registerActionAudit(app: FastifyInstance, repository: Notificati
       if (!notificationId || !UUID.test(notificationId) || !UUID.test(entityId)) return ignore('INVALID_ID');
       if (!channel || !(NOTIFICATION_CHANNELS as readonly string[]).includes(channel)) return ignore('INVALID_CHANNEL');
       if (!action) return ignore('NO_ACTION');
-      let context;
-      try { context = await authProvider(request); } catch { context = null; }
+      const context = contextOf(request);
       if (!context) return ignore('NO_CALLER');
       const status = reply.statusCode;
       const code = errorCodes.get(request) ?? null;

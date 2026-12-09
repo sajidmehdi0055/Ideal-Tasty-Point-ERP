@@ -64,11 +64,14 @@ export function registerIdentity(app: FastifyInstance, options: IdentityOptions)
   };
 
   const streamAuth: StreamSessionAuth = {
+    // Opening a stream is not activity: the token and session are checked without touching the session.
     open: async request => {
-      const context = await provider(request);
-      const session = await resolveSession(request);
-      if (!context || !session) throw new AppError(401, 'UNAUTHENTICATED', 'Valid authorization context required');
-      return { context, sessionId: session.session.id, expiresAt: session.accessExpiresAt };
+      const session = await auth.resolveStreamAccess(request.headers.authorization);
+      if (!session) throw new AppError(401, 'UNAUTHENTICATED', 'Valid authorization context required');
+      if (session.user.must_change_password) {
+        throw new AppError(403, 'PASSWORD_CHANGE_REQUIRED', 'Change your password before continuing');
+      }
+      return { context: session.context, sessionId: session.session.id, expiresAt: session.accessExpiresAt };
     },
     recheck: async session => (session.sessionId ? auth.recheckSession(session.sessionId) : null),
   };

@@ -57,3 +57,24 @@ export function requirePermission(value: unknown, code: string): AuthContext {
   }
   return context;
 }
+
+/**
+ * Wraps a provider so the context it gave for a request can be read again
+ * later in that request (e.g. an onResponse hook) without asking the provider
+ * a second time. `contextOf` is undefined when the route never authenticated
+ * (or the provider threw).
+ */
+export function rememberContexts(provider: AuthContextProvider): {
+  provider: AuthContextProvider;
+  contextOf: (request: FastifyRequest) => AuthContext | null | undefined;
+} {
+  const seen = new WeakMap<FastifyRequest, AuthContext | null>();
+  return {
+    provider: async request => {
+      const context = await provider(request);
+      seen.set(request, context);
+      return context;
+    },
+    contextOf: request => seen.get(request),
+  };
+}

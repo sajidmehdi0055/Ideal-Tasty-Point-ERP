@@ -2,7 +2,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 import { AppError } from '../../src/errors.js';
-import type { AuthContext } from '../../src/auth/context.js';
+import { rememberContexts, type AuthContext } from '../../src/auth/context.js';
 import { INVENTORY_EVENTS, trimQuantity } from '../../src/inventory/domain/events.js';
 import { decisionOutcome, linesNeedingApproval, linesReadyToSend } from '../../src/inventory/persistence/outbox-events.js';
 import type { Requisition, RequisitionLine } from '../../src/inventory/domain/requisition.js';
@@ -279,10 +279,13 @@ describe('P1a action link on the decisions route (4.2)', () => {
     });
     const records: ActionRecord[] = [];
     const repository = fakeRepository({ recordAction: vi.fn(async (r: ActionRecord) => { records.push(r); return 'WRITTEN' as const; }) });
-    registerActionAudit(app, repository, async () => callerContext);
-    app.post('/api/inventory/requisitions/:id/decisions', async () => answer());
+    // As in buildApp: the route authenticates through the remembering provider; the hook reads what it got.
+    const lookups = vi.fn(async () => callerContext);
+    const remembered = rememberContexts(lookups);
+    registerActionAudit(app, repository, remembered.contextOf);
+    app.post('/api/inventory/requisitions/:id/decisions', async (request) => { await remembered.provider(request); return answer(); });
     app.post('/api/inventory/requisitions/:id/send', async () => ({ ok: true }));
-    return { app, records, repository };
+    return { app, records, repository, lookups };
   }
   const notificationId = id(77);
   const demandId = id(78);
@@ -307,6 +310,15 @@ describe('P1a action link on the decisions route (4.2)', () => {
         entityType: 'REQUISITION', entityId: demandId, outcome, httpStatus: status, errorCode: code }]);
       await app.close();
     }
+  });
+
+  it('reuses the route\'s own auth context: the provider is asked once per request, never again by the hook', async () => {
+    const { app, records, lookups } = decisionsApp(() => ({ ok: true }));
+    await post(app, link);
+    await new Promise(r => setTimeout(r, 10));
+    expect(records).toHaveLength(1);
+    expect(lookups).toHaveBeenCalledTimes(1);
+    await app.close();
   });
 
   it('ignores calls without the headers, with a malformed id or channel, mixed decisions, other routes, or no caller; never changes the answer', async () => {
