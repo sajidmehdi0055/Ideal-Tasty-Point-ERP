@@ -60,8 +60,8 @@ function setup(auth: AuthContext | null = owner) {
     list: vi.fn<StockLocationRepository['list']>().mockResolvedValue([location]),
   } satisfies StockLocationRepository;
   const stock = {
-    createOpening: vi.fn<StockRepository['createOpening']>().mockResolvedValue(movement),
-    createAdjustment: vi.fn<StockRepository['createAdjustment']>().mockResolvedValue({ ...movement, movement_type: 'ADJUSTMENT', quantity_delta: '-2.500000', reason: adjustment.reason }),
+    createOpening: vi.fn<StockRepository['createOpening']>().mockResolvedValue({ ...movement, balance_after: '10.000000' }),
+    createAdjustment: vi.fn<StockRepository['createAdjustment']>().mockResolvedValue({ ...movement, movement_type: 'ADJUSTMENT', quantity_delta: '-2.500000', reason: adjustment.reason, balance_after: '7.500000' }),
     listBalances: vi.fn<StockRepository['listBalances']>().mockResolvedValue([]),
     listMovements: vi.fn<StockRepository['listMovements']>().mockResolvedValue({ rows: [listRow], next_cursor: null }),
     listNegativeBalances: vi.fn<StockRepository['listNegativeBalances']>().mockResolvedValue([negative]),

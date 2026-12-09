@@ -9,7 +9,8 @@ import { createOpening } from '../api';
 import { codeSuffix, describeStockError } from '../format';
 import { locationPath, orderLocationTree } from '../locations-tree';
 import { parseQuantity, QUANTITY_INPUT_PATTERN } from '../quantity';
-import type { StockLocation, StockMovement } from '../types';
+import type { SavedStockMovement } from '../api';
+import type { StockLocation } from '../types';
 import { ItemPicker } from './ItemPicker';
 
 interface FieldErrors {
@@ -19,7 +20,7 @@ interface FieldErrors {
 }
 
 export interface OpeningSaved {
-  movement: StockMovement;
+  movement: SavedStockMovement;
   item: Item;
   /** "Main Store › Freezer 2", as in the Adjust status line. */
   locationLabel: string;

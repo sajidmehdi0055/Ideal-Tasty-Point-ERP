@@ -274,10 +274,15 @@ function recordMatches(record: PurchaseRecordView, term: string): boolean {
   );
 }
 
-/** Server order: purchase date, then time recorded, newest first. */
+/**
+ * The server's sort key exactly (purchase_date, created_at, id, newest first).
+ * Dates, ISO times and ids compare the same in any collation, so a saved
+ * record lands where a reload would put it.
+ */
 function sortRecords(rows: PurchaseRecordView[]): PurchaseRecordView[] {
+  const desc = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
   return [...rows].sort(
-    (a, b) => b.purchase_date.localeCompare(a.purchase_date) || b.created_at.localeCompare(a.created_at),
+    (a, b) => desc(a.purchase_date, b.purchase_date) || desc(a.created_at, b.created_at) || desc(a.id, b.id),
   );
 }
 

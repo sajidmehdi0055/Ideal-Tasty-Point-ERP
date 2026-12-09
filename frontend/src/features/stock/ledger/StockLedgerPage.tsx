@@ -14,17 +14,16 @@ import { formatQuantity, formatSignedQuantity, unitLabel } from '../../../lib/fo
 import { useCan } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { useMediaQuery } from '../../../lib/use-media-query';
-import { listBalances, listLocations, listTransfers } from '../api';
+import { listBalances, listLocations, listTransfers, type SavedStockMovement } from '../api';
 import { describeStockError } from '../format';
 import { locationPath } from '../locations-tree';
-import { isPositiveQuantity, isZeroQuantity, parseQuantity, toDecimalString } from '../quantity';
+import { isPositiveQuantity, isZeroQuantity } from '../quantity';
 import {
   LOCATION_TYPES,
   LOCATION_TYPE_LABELS,
   type MovementType,
   type StockBalance,
   type StockLocation,
-  type StockMovement,
 } from '../types';
 import { AdjustStockDialog } from './AdjustStockDialog';
 import { BalancesView, type BalancesState } from './BalancesView';
@@ -212,7 +211,7 @@ function StockLedgerContent({
       );
       try {
         const balances = await listBalances(balanceLocation ? { location_id: balanceLocation } : {});
-        if (!ignore) setBalancesState({ status: 'live', balances, locationId: balanceLocation });
+        if (!ignore) setBalancesState({ status: 'live', balances: sortBalances(balances), locationId: balanceLocation });
       } catch (error) {
         if (!ignore) setBalancesState({ status: 'error', message: describeStockError(error) });
       }
@@ -262,47 +261,38 @@ function StockLedgerContent({
   }
 
   /**
-   * ADR-0021 D-01.1: a save changes only its own balance row, from the saved
-   * movement — no reload of the balances list. (The Movements tab reads its
-   * first page again whenever it is opened.)
+   * ADR-0021 D-01.1: a save changes only its own balance row — to the balance
+   * the server read right after the save (`balance_after`, which includes
+   * movements by other users meanwhile), never "old + delta" and never by
+   * reading the balances list again. (The Movements tab reads its first page
+   * again whenever it is opened.)
    */
-  function patchBalance(itemId: string, locationId: string, delta: string, create: () => StockBalance) {
+  function patchBalance(itemId: string, locationId: string, balanceAfter: string, create: () => StockBalance) {
     setBalancesState(current => {
       if (current.status !== 'live') return current;
       if (current.locationId && current.locationId !== locationId) return current;
       const index = current.balances.findIndex(row => row.item_id === itemId && row.location_id === locationId);
-      if (index === -1) {
-        const added = [...current.balances, create()].sort(
-          (a, b) => a.location_name.localeCompare(b.location_name) || a.item_name.localeCompare(b.item_name),
-        );
-        return { ...current, balances: added };
-      }
-      const row = current.balances[index]!;
-      const before = parseQuantity(row.quantity);
-      const change = parseQuantity(delta);
-      if (before === null || change === null) return current;
+      if (index === -1) return { ...current, balances: sortBalances([...current.balances, { ...create(), quantity: balanceAfter }]) };
       const balances = current.balances.slice();
-      balances[index] = { ...row, quantity: toDecimalString(before + change) };
+      balances[index] = { ...current.balances[index]!, quantity: balanceAfter };
       return { ...current, balances };
     });
   }
 
-  function handleSaved(balance: StockBalance, movement: StockMovement) {
+  function handleSaved(balance: StockBalance, movement: SavedStockMovement) {
     setAdjusting(null);
-    patchBalance(balance.item_id, balance.location_id, movement.quantity_delta, () => balance);
+    patchBalance(balance.item_id, balance.location_id, movement.balance_after, () => balance);
     const unit = unitLabel(balance.base_uom);
-    const before = parseQuantity(balance.quantity);
-    const delta = parseQuantity(movement.quantity_delta);
-    const change =
-      before !== null && delta !== null
-        ? `${formatQuantity(balance.quantity).text} → ${formatQuantity(toDecimalString(before + delta)).text} ${unit}`
-        : `${formatSignedQuantity(movement.quantity_delta).text} ${unit}`;
+    // The new balance is the server's (balance_after), so a change by someone else meanwhile is included.
+    const change = movement.balance_after
+      ? `${formatQuantity(balance.quantity).text} → ${formatQuantity(movement.balance_after).text} ${unit}`
+      : `${formatSignedQuantity(movement.quantity_delta).text} ${unit}`;
     toast.success({ title: 'Adjustment saved', detail: `${balance.item_name} · ${labelFor(balance)} · ${change}` });
   }
 
   function handleOpeningSaved({ movement, item, locationLabel }: OpeningSaved) {
     setOpening(false);
-    patchBalance(item.id, movement.location_id, movement.quantity_delta, () => ({
+    patchBalance(item.id, movement.location_id, movement.balance_after, () => ({
       item_id: item.id,
       item_code: item.item_code,
       item_name: item.item_name,
@@ -454,4 +444,14 @@ function StockLedgerContent({
       ) : null}
     </div>
   );
+}
+
+/**
+ * One order for loaded and locally added balance rows: location name, then
+ * item name, with the same comparator as the location and catalogue lists
+ * (`byName`), so a saved row lands where a reload would put it.
+ */
+function sortBalances(balances: StockBalance[]): StockBalance[] {
+  const compare = (a: string, b: string) => a.localeCompare(b, 'en', { sensitivity: 'base' });
+  return [...balances].sort((a, b) => compare(a.location_name, b.location_name) || compare(a.item_name, b.item_name));
 }

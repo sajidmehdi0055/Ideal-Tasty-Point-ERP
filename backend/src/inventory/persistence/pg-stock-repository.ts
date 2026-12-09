@@ -5,8 +5,8 @@ import { AppError } from '../../errors.js';
 import type { StockRepository } from '../application/stock-repository.js';
 import { likePattern, toPage, withoutCursorText, type Page } from '../domain/paging.js';
 import type {
-  MovementListQuery, NegativeStockBalance, OpeningStockInput, StockAdjustmentInput, StockBalance, StockMovement,
-  StockMovementListRow, StockQuery,
+  MovementListQuery, NegativeStockBalance, OpeningStockInput, SavedStockMovement, StockAdjustmentInput, StockBalance,
+  StockMovement, StockMovementListRow, StockQuery,
 } from '../domain/stock.js';
 import {
   APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY_MESSAGE, APPROVAL_ITEM_KITCHEN_STOCK_UP_ROLES,
@@ -112,6 +112,15 @@ async function insertMovement(
   return movement;
 }
 
+/** The pair's balance right after `movement`, read under the pair lock in the same transaction. */
+async function withBalance(client: PoolClient, movement: StockMovement): Promise<SavedStockMovement> {
+  const result = await client.query<{ balance: string }>(
+    'SELECT COALESCE(sum(quantity_delta), 0)::text AS balance FROM stock_movement WHERE item_id = $1 AND location_id = $2',
+    [movement.item_id, movement.location_id],
+  );
+  return { ...movement, balance_after: result.rows[0]!.balance };
+}
+
 /** What already exists in the ledger for this item+location (called under the pair lock). */
 async function history(client: PoolClient, itemId: string, locationId: string): Promise<{ opening: boolean; any: boolean }> {
   const result = await client.query<{ opening: boolean; any: boolean }>(
@@ -126,7 +135,7 @@ async function history(client: PoolClient, itemId: string, locationId: string): 
 export class PgStockRepository implements StockRepository {
   constructor(private readonly pool: Pool) {}
 
-  async createOpening(input: OpeningStockInput, auth: AuthContext): Promise<StockMovement | null> {
+  async createOpening(input: OpeningStockInput, auth: AuthContext): Promise<SavedStockMovement | null> {
     try {
       return await withTransaction(this.pool, async (client) => {
         if (!await lockPair(client, input.item_id, input.location_id, auth)) return null;
@@ -138,7 +147,7 @@ export class PgStockRepository implements StockRepository {
         if (existing.any) {
           throw new AppError(409, 'STOCK_HISTORY_EXISTS', 'Opening stock must be the first entry; this item already has stock entries at this location');
         }
-        return insertMovement(client, auth, input.item_id, input.location_id, 'OPENING', input.quantity, null);
+        return withBalance(client, await insertMovement(client, auth, input.item_id, input.location_id, 'OPENING', input.quantity, null));
       });
     } catch (error) {
       if (isUniqueViolation(error)) throw openingExists();
@@ -146,7 +155,7 @@ export class PgStockRepository implements StockRepository {
     }
   }
 
-  async createAdjustment(input: StockAdjustmentInput, auth: AuthContext): Promise<StockMovement | null> {
+  async createAdjustment(input: StockAdjustmentInput, auth: AuthContext): Promise<SavedStockMovement | null> {
     return withTransaction(this.pool, async (client) => {
       if (!await lockPair(client, input.item_id, input.location_id, auth)) return null;
       if (!input.quantity_delta.startsWith('-')) await refuseApprovalItemStockUpAtKitchen(client, input.item_id, input.location_id, auth);
@@ -165,7 +174,7 @@ export class PgStockRepository implements StockRepository {
       if (check.rows[0]?.negative) {
         throw new AppError(409, 'NEGATIVE_BALANCE', 'This adjustment would make the stock balance negative');
       }
-      return insertMovement(client, auth, input.item_id, input.location_id, 'ADJUSTMENT', input.quantity_delta, input.reason);
+      return withBalance(client, await insertMovement(client, auth, input.item_id, input.location_id, 'ADJUSTMENT', input.quantity_delta, input.reason));
     });
   }
 

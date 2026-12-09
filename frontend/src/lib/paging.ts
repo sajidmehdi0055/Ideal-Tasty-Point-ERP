@@ -100,7 +100,7 @@ export function usePagedList<T>(
         if (keyRef.current !== forKey) return;
         setState(current =>
           current?.status === 'live' && current.key === forKey
-            ? { ...current, rows: [...current.rows, ...page.rows], nextCursor: page.nextCursor, more: 'idle' }
+            ? { ...current, rows: appendNew(current.rows, page.rows), nextCursor: page.nextCursor, more: 'idle' }
             : current,
         );
       })
@@ -127,6 +127,17 @@ export function useDebouncedValue<T>(value: T, delayMs: number): T {
     return () => window.clearTimeout(timer);
   }, [value, settled, delayMs]);
   return settled;
+}
+
+/**
+ * Appends a next page without the rows already shown (same id). A row saved
+ * on this screen and put into the list (`patch`) can come again in a later
+ * page; it must not be shown twice.
+ */
+export function appendNew<T>(shown: T[], page: T[]): T[] {
+  const idOf = (row: T): unknown => (row as { id?: unknown }).id;
+  const seen = new Set<unknown>(shown.map(idOf).filter(id => id !== undefined));
+  return [...shown, ...page.filter(row => idOf(row) === undefined || !seen.has(idOf(row)))];
 }
 
 /** Replaces the row with the same id, or puts a new one first (a save answered by the server). */

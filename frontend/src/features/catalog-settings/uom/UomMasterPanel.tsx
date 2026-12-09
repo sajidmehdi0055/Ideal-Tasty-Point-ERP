@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { upsertRow } from '../../../lib/paging';
+import { byName } from '../shared';
 import {
   Checkbox,
   SearchField,
@@ -75,7 +76,8 @@ export function UomMasterPanel({ tabs, canManage = true }: UomMasterPanelProps =
       try {
         const result = await listUoms();
         if (ignore) return;
-        setUoms(result);
+        // One order for loaded and saved rows (byName), so a saved unit lands where a reload puts it.
+        setUoms([...result].sort(byName));
         setStatus('live');
       } catch (err) {
         if (ignore) return;
@@ -98,9 +100,9 @@ export function UomMasterPanel({ tabs, canManage = true }: UomMasterPanelProps =
     return listedUoms.filter(uom => uom.name.toLowerCase().includes(query));
   }, [listedUoms, search]);
 
-  /** ADR-0021 D-01.1: a save puts its own row (the server answer) in place, in the server's name order; no reload. */
+  /** ADR-0021 D-01.1: a save puts its own row (the server answer) in place, in the list's order (byName); no reload. */
   function putUom(saved: Uom) {
-    setUoms(current => upsertRow(current, saved).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)));
+    setUoms(current => upsertRow(current, saved).sort(byName));
   }
 
   function closeDialog() {

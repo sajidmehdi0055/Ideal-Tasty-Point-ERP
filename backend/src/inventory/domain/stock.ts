@@ -86,6 +86,16 @@ export interface StockMovement {
   created_at: string;
 }
 
+/**
+ * Answer of opening stock and adjustments (ADR-0021 D-01.1): the movement plus
+ * the item + location balance right after it, read in the same transaction
+ * under the pair lock, so a screen can show the true new balance (including
+ * movements by other users) without reading the list again.
+ */
+export interface SavedStockMovement extends StockMovement {
+  balance_after: string;
+}
+
 /** A ledger row with the display fields the screen needs (one request per page). */
 export interface StockMovementListRow extends StockMovement {
   /** Ledger order number as a string (bigint); null for rows written before migration 202612090040. */

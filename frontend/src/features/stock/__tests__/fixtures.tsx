@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { ToastProvider } from '../../../design-system/components';
 import type { CurrentUser, Role } from '../../../lib/auth-types';
 import { TestAuthProvider, fakeUser } from '../../../test/auth';
-import type { StockMovementRow } from '../api';
+import type { SavedStockMovement, StockMovementRow } from '../api';
 import type { StockBalance, StockLocation, StockMovement } from '../types';
 
 const T = '2026-09-26T00:00:00Z';
@@ -83,6 +83,11 @@ export function movement(
     ...item,
     location_name: loc.name,
   };
+}
+
+/** An opening / adjustment answer: the movement and the balance the server read right after it. */
+export function saved(row: StockMovementRow, balanceAfter: string): SavedStockMovement {
+  return { ...row, balance_after: balanceAfter };
 }
 
 /** What the paged movements endpoint answers for `query`, over `rows` (server filters, one page). */

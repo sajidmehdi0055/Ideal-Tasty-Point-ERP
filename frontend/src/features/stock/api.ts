@@ -85,13 +85,18 @@ export function listNegativeBalances(): Promise<NegativeStockBalance[]> {
   return apiClient.get<NegativeStockBalance[]>('/api/stock/negative-balances');
 }
 
-export function createAdjustment(input: StockAdjustmentInput): Promise<StockMovement> {
-  return apiClient.post<StockMovement>(`${STOCK_PATH}/adjustments`, input);
+/** Opening / adjustment answer: the movement and the item + location balance right after it (ADR-0021). */
+export interface SavedStockMovement extends StockMovement {
+  balance_after: string;
+}
+
+export function createAdjustment(input: StockAdjustmentInput): Promise<SavedStockMovement> {
+  return apiClient.post<SavedStockMovement>(`${STOCK_PATH}/adjustments`, input);
 }
 
 /** Opening stock must be the first entry for an item + location (ADR-0008 D-03, S-05 O-07). */
-export function createOpening(input: OpeningStockInput): Promise<StockMovement> {
-  return apiClient.post<StockMovement>(`${STOCK_PATH}/opening`, input);
+export function createOpening(input: OpeningStockInput): Promise<SavedStockMovement> {
+  return apiClient.post<SavedStockMovement>(`${STOCK_PATH}/opening`, input);
 }
 
 /**

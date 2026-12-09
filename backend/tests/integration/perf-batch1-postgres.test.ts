@@ -200,6 +200,60 @@ describe('Performance batch 1 (real PostgreSQL)', () => {
     });
   });
 
+  describe('E: opening and adjustment answers carry the balance after the save', () => {
+    it('balance_after includes movements written by others in between (read under the pair lock)', async () => {
+      const app = buildTestApp(owner);
+      try {
+        const { item } = await product(uniq('Balance After'));
+        const location = await store();
+        const opened = await app.inject({ method: 'POST', url: '/api/inventory/stock/opening', payload: { item_id: item.id, location_id: location.id, quantity: '5' } });
+        expect(opened.json()).toMatchObject({ quantity_delta: '5.000000', balance_after: '5.000000' });
+        // Someone else adds 2 meanwhile (this screen still shows 5).
+        await stock.createAdjustment({ item_id: item.id, location_id: location.id, quantity_delta: '2', reason: 'Other device' }, owner);
+        const adjusted = await app.inject({ method: 'POST', url: '/api/inventory/stock/adjustments', payload: { item_id: item.id, location_id: location.id, quantity_delta: '-1', reason: 'Spilled' } });
+        expect(adjusted.statusCode, adjusted.body).toBe(201);
+        expect(adjusted.json()).toMatchObject({ quantity_delta: '-1.000000', balance_after: '6.000000' });
+        expect((await stock.listBalances({ item_id: item.id, location_id: location.id }, owner))[0]?.quantity).toBe('6.000000');
+      } finally { await app.close(); }
+    });
+  });
+
+  describe('search matches %, _ and \\ literally (purchases, purchase orders, pack variants)', () => {
+    it('a search for "%" or "_" finds only names that contain that character', async () => {
+      const app = buildTestApp(owner);
+      try {
+        const tag = randomUUID().slice(0, 6);
+        const special = await product(`Lit${tag} 50% Ghee_A`);
+        const plain = await product(`Lit${tag} 50 Ghee A`);
+        const supSpecial = await suppliers.create({ name: `Sup${tag} 10%_off`, type: 'CASH' }, owner);
+        const supPlain = await suppliers.create({ name: `Sup${tag} 10 off`, type: 'CASH' }, owner);
+        for (const [p, sup] of [[special, supSpecial], [plain, supPlain]] as const) {
+          const res = await app.inject({ method: 'POST', url: '/api/inventory/purchases', payload: {
+            supplier_id: sup.id, item_id: p.item.id, brand_id: p.brand.id, pack_variant_id: p.pack.id, quantity: '1', rate: '10', purchase_date: '2026-03-01',
+          } });
+          expect(res.statusCode, res.body).toBe(201);
+          const po = await app.inject({ method: 'POST', url: '/api/inventory/purchase-orders', payload: {
+            supplier_id: sup.id, order_date: '2026-03-01', lines: [{ item_id: p.item.id, brand_id: p.brand.id, pack_variant_id: p.pack.id, ordered_quantity: '1' }],
+          } });
+          expect(po.statusCode, po.body).toBe(201);
+        }
+        const names = async (url: string, field: string) =>
+          ((await app.inject({ method: 'GET', url })).json() as Record<string, string>[]).map(row => row[field]);
+        for (const term of [`${tag} 50%`, `${tag} 50% Ghee_`, `Ghee_A`]) {
+          const q = encodeURIComponent(term);
+          expect(await names(`/api/inventory/purchases?search=${q}`, 'item_name'), term).toEqual([special.item.item_name]);
+          expect(await names(`/api/inventory/pack-variants?search=${q}`, 'item_name'), term).toEqual([special.item.item_name]);
+        }
+        for (const term of [`${tag} 10%`, `10%_off`, `${tag} 10%_`]) {
+          expect(await names(`/api/inventory/purchase-orders?search=${encodeURIComponent(term)}`, 'supplier_name'), term).toEqual([supSpecial.name]);
+        }
+        // Without escaping, "%" and "_" would be wildcards and also match the plain names.
+        expect(await names(`/api/inventory/purchases?search=${encodeURIComponent(`Lit${tag}`)}`, 'item_name')).toHaveLength(2);
+        expect(await names(`/api/inventory/purchases?search=${encodeURIComponent('\\')}&item_id=${plain.item.id}`, 'item_name')).toEqual([]);
+      } finally { await app.close(); }
+    });
+  });
+
   describe('B1 balance and minus-stock queries return exactly the rows of the earlier queries', () => {
     // The pre-B1 SQL, kept here as the reference (performance audit 3.2 Q2 / Q3).
     const OLD_BALANCES = `SELECT sm.item_id, im.item_code, im.item_name, um.name AS base_uom,

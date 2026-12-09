@@ -13,6 +13,10 @@ Every change is **additive** (new fields, new optional query parameters, new res
 - A cursor this server did not write, or a cursor of another list, is `400 VALIDATION_ERROR` (also a forged timestamp or ledger number out of range). A pack-variant cursor naming a row of another branch gives an empty page.
 - `search` is trimmed, at most 100 characters, case-insensitive substring, `%` `_` `\` matched literally; blank = no filter. Dates are plain `YYYY-MM-DD` business dates (Asia/Karachi); `date_from` after `date_to` is 400.
 
+## Opening stock and adjustments
+
+`POST /api/inventory/stock/opening` and `POST /api/inventory/stock/adjustments` add `balance_after` (decimal string) to the movement they answer.
+
 ## A1 `GET /api/inventory/stock/movements` (stock.view)
 
 - Newest first by `ledger_seq` (the ledger order number of slice S3). Rows written before migration `202612090040` have no `ledger_seq`; they come after all numbered rows, newest `created_at` first.
@@ -41,6 +45,12 @@ Every change is **additive** (new fields, new optional query parameters, new res
 
 - Without `limit` / `cursor` the whole catalogue, as before (purchase, PO and receiving forms read it). Filters `item_id`, `brand_id`, `active=true|false`, `search` (item name or code, brand, pack unit); paging ordered by `created_at`, `id`.
 - Every row and the `POST` / `PATCH` answers add `item_code`, `item_name`, `base_uom`, `item_active`, `brand_name`, `brand_active`, `pack_uom_name`, `pack_uom_active`.
+
+## E row-level updates (screens)
+
+- Opening stock and adjustments answer with `balance_after` (the item + location balance read right after the save, in the same transaction under the pair lock). The Stock Ledger puts exactly that value in the row, so a movement by another user meanwhile is included.
+- "Load more" never shows a row twice: rows of a next page whose id is already shown (e.g. a record saved on this screen) are dropped.
+- Order of saved rows: each screen orders loaded and saved rows with **one** comparator — masters, locations, pack variants and balances by name with `localeCompare('en', { sensitivity: 'base' })` (`byName`) on load and after a save; purchases by the server's own key (purchase date, created time, id, newest first), which compares the same in every collation. The order of the server's answer (database collation) is therefore never mixed with a different client order.
 
 ## D Conditional GET on master-data lists
 

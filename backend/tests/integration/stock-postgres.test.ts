@@ -183,7 +183,11 @@ describe('S-04 Stock Locations & Opening Stock (real PostgreSQL)', () => {
         expect(movement).toMatchObject({ movement_type: 'OPENING', quantity_delta: '12.500000', reason: null });
         const audit = await admin.query('SELECT * FROM stock_movement_audit WHERE stock_movement_id=$1', [movement.id]);
         expect(audit.rows).toHaveLength(1);
-        expect(audit.rows[0]).toMatchObject({ action: 'CREATE', before_data: null, after_data: movement, actor_role: 'MANAGER' });
+        // The answer adds the balance after the save (ADR-0021); the audit keeps the plain movement.
+        const { balance_after: balanceAfter, ...plainMovement } = movement;
+        expect(balanceAfter).toBe('12.500000');
+        expect(audit.rows[0]).toMatchObject({ action: 'CREATE', before_data: null, after_data: plainMovement, actor_role: 'MANAGER' });
+        expect(audit.rows[0].after_data).not.toHaveProperty('balance_after');
         const balances = await app.inject({ method: 'GET', url: `/api/inventory/stock/balances?item_id=${item.id}` });
         expect(balances.json()).toEqual([{
           item_id: item.id, item_code: item.item_code, item_name: item.item_name, base_uom: item.base_uom,

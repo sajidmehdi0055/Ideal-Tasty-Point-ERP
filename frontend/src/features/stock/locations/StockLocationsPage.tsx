@@ -149,8 +149,8 @@ function StockLocationsContent({ canManage, canDeactivate, canViewStock }: Permi
    * the list is not read again (stock counts do not change by a rename, a new
    * location or an activation). A refused deactivation (409) still re-reads.
    */
-  const putLocation = (saved: StockLocation) =>
-    setLocations(current => upsertRow(current, saved).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)));
+  // The tree (orderLocationTree) orders loaded and saved rows alike, by byName.
+  const putLocation = (saved: StockLocation) => setLocations(current => upsertRow(current, saved));
 
   const rows = useMemo(() => {
     const query = search.trim().toLowerCase();

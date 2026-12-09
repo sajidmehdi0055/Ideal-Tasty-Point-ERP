@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { queryString, upsertRow, useDebouncedValue, usePagedList, type PageResult } from './paging';
+import { appendNew, queryString, upsertRow, useDebouncedValue, usePagedList, type PageResult } from './paging';
 
 describe('paging helpers (ADR-0021)', () => {
   it('queryString sends only defined, non-empty values', () => {
@@ -13,6 +13,24 @@ describe('paging helpers (ADR-0021)', () => {
     expect(upsertRow(rows, { id: 'b', v: 3 })).toEqual([{ id: 'a', v: 1 }, { id: 'b', v: 3 }]);
     expect(upsertRow(rows, { id: 'c', v: 4 })).toEqual([{ id: 'c', v: 4 }, ...rows]);
     expect(rows[1]).toEqual({ id: 'b', v: 2 });
+  });
+
+  it('appendNew drops rows of the next page that are already shown', () => {
+    expect(appendNew([{ id: 'a' }, { id: 'saved' }], [{ id: 'b' }, { id: 'saved' }])).toEqual([{ id: 'a' }, { id: 'saved' }, { id: 'b' }]);
+  });
+
+  it('Load more after a locally saved row never shows that row twice', async () => {
+    const pages: Record<string, PageResult<{ id: string }>> = {
+      '': { rows: [{ id: '1' }, { id: '2' }], nextCursor: 'c2' },
+      c2: { rows: [{ id: 'saved-earlier' }, { id: '3' }], nextCursor: null },
+    };
+    const { result } = renderHook(() => usePagedList('k', async cursor => pages[cursor ?? '']!, () => 'failed'));
+    await waitFor(() => expect(result.current.state.status).toBe('live'));
+    // A purchase dated earlier than the loaded rows was recorded here and put into the list.
+    act(() => result.current.patch(rows => [{ id: 'saved-earlier' }, ...rows]));
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.state).toMatchObject({ nextCursor: null }));
+    expect(result.current.state).toMatchObject({ rows: [{ id: 'saved-earlier' }, { id: '1' }, { id: '2' }, { id: '3' }] });
   });
 
   it('useDebouncedValue settles after the delay', async () => {

@@ -17,6 +17,7 @@ import {
   OIL_MAIN,
   movement,
   movementPage,
+  saved,
   renderWithProviders,
 } from './fixtures';
 import type { Role } from '../../../lib/auth-types';
@@ -279,7 +280,7 @@ describe('Adjust stock dialog (G3 / G5)', () => {
 
   it('counts the reason after trimming, like the server (500 + trailing spaces is allowed)', async () => {
     vi.mocked(stockApi.createAdjustment).mockResolvedValue(
-      movement('new', 'item-oil', MAIN, 'ADJUSTMENT', '1.000000', 'x', '2026-10-05T08:00:00Z'),
+      saved(movement('new', 'item-oil', MAIN, 'ADJUSTMENT', '1.000000', 'x', '2026-10-05T08:00:00Z'), '73.000000'),
     );
     const dialog = await openAdjust();
     await userEvent.click(within(dialog).getByRole('radio', { name: 'Increase' }));
@@ -293,7 +294,8 @@ describe('Adjust stock dialog (G3 / G5)', () => {
 
   it('sends a signed decimal-string delta and a trimmed reason, then updates only that row and confirms (no reload)', async () => {
     vi.mocked(stockApi.createAdjustment).mockResolvedValue(
-      movement('new', 'item-oil', MAIN, 'ADJUSTMENT', '-2.500000', 'Spilled tin', '2026-10-05T08:00:00Z'),
+      // Someone else added 1.5 L meanwhile: the server's balance after the save is 71, not 72 − 2.5.
+      saved(movement('new', 'item-oil', MAIN, 'ADJUSTMENT', '-2.500000', 'Spilled tin', '2026-10-05T08:00:00Z'), '71.000000'),
     );
     const dialog = await openAdjust();
     await userEvent.click(within(dialog).getByRole('radio', { name: 'Decrease' }));
@@ -311,10 +313,12 @@ describe('Adjust stock dialog (G3 / G5)', () => {
     // Success feedback is a toast (Figma R5): what happened + record and change, no codes.
     const toast = screen.getByRole('status');
     expect(toast).toHaveTextContent('Adjustment saved');
-    expect(toast).toHaveTextContent('Cooking Oil · Main Store · 72 → 69.5 L');
-    // ADR-0021 D-01.1: the row shows the new balance from the saved movement; the list is not read again.
+    expect(toast).toHaveTextContent('Cooking Oil · Main Store · 72 → 71 L');
+    // ADR-0021 D-01.1: the row shows the server's balance after the save (other users' movements
+    // included), not "old + delta"; the list is not read again.
     const row = screen.getByRole('button', { name: 'Adjust Cooking Oil at Main Store' }).closest('tr')!;
-    expect(within(row).getByText('69.5')).toBeInTheDocument();
+    expect(within(row).getByText('71')).toBeInTheDocument();
+    expect(within(row).queryByText('69.5')).not.toBeInTheDocument();
     expect(stockApi.listBalances).toHaveBeenCalledTimes(1);
   });
 
