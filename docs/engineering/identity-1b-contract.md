@@ -13,6 +13,7 @@ interface PermissionInfo {
   group: string;                       // 'Items', 'Catalog', 'Suppliers', ... (ADR-0015 order)
   label: string;                       // English, e.g. 'Create items'
   owner_only: boolean;                 // true → never grantable
+  requires: PermissionCode[];          // ADR-0015 "Required permissions"
 }
 
 interface PermissionMatrix {
@@ -36,7 +37,7 @@ interface UserPermissions {
 | Method and path | Body | Success | Errors |
 |---|---|---|---|
 | `GET /api/permissions` | — | 200 `PermissionMatrix` | — |
-| `PUT /api/permissions/roles/:role` | `{ permissions: PermissionCode[] }` (the complete new list for that role) | 200 `PermissionMatrix` | 400 `VALIDATION_ERROR`, 400 `UNKNOWN_PERMISSION` `{ codes }`, 400 `OWNER_ONLY_PERMISSION` `{ codes }`, 409 `ROLE_NOT_EDITABLE` (`:role` = OWNER or unknown) |
+| `PUT /api/permissions/roles/:role` | `{ permissions: PermissionCode[] }` (the complete new list for that role) | 200 `PermissionMatrix` | 400 `VALIDATION_ERROR`, 400 `UNKNOWN_PERMISSION` `{ codes }`, 400 `OWNER_ONLY_PERMISSION` `{ codes }`, 400 `PERMISSION_REQUIRES` `{ missing: { code, requires }[] }` (the list must include everything its codes require), 409 `ROLE_NOT_EDITABLE` (`:role` = OWNER or unknown) |
 | `GET /api/users/:id/permissions` | — | 200 `UserPermissions` | 404 `USER_NOT_FOUND` |
 | `PUT /api/users/:id/permissions` | `{ overrides: { code, effect }[] }` (the complete new list; empty clears all) | 200 `UserPermissions` | 400 `VALIDATION_ERROR` (duplicate code), 400 `UNKNOWN_PERMISSION`, 400 `OWNER_ONLY_PERMISSION` (GRANT of an owner-only code; DENY of it is also refused), 404, 409 `OWNER_PERMISSIONS_FIXED` (target is an Owner) |
 
@@ -47,12 +48,13 @@ A PUT that changes nothing answers 200 and writes no audit row. Every change wri
 - Every Inventory route checks one code (ADR-0015 catalog; e.g. `GET /api/inventory/items` → `item.view`, `POST` → `item.create`, `PATCH /items/:id` → `item.edit`; `PATCH /suppliers/:id` with `active` also needs `supplier.deactivate`, likewise locations with `location.deactivate`). Missing → 403 `FORBIDDEN` (unchanged code and shape).
 - `/api/users*` and `/api/permissions*` need `users.manage` (Owner only).
 - Request-time: effective permissions are read with the session check; a change applies to the next request.
+- Effective permissions = (role ∪ GRANT) − DENY, then repeatedly drop any code whose `requires` are not all effective. Overrides themselves are not rejected for missing requirements; the closure rule handles them, and `UserPermissions.effective` shows the result.
 
 ## Frontend behaviour
 
 - Use `CurrentUser.permissions` for every show / hide decision (no role checks for Inventory any more).
 - Sidebar items appear only when the user has that screen's view permission; Administration only for Owners.
 - Screens hide create / edit / action buttons the user lacks; a page opened without its view permission shows the existing no-access state.
-- New screen Administration → **Roles & permissions** (`/admin/permissions`): permissions grouped as in the catalog; columns Owner (all ticked, locked), Manager, Store Keeper (tick boxes); owner-only rows locked with "Owner only"; one Save that sends a PUT for each changed role; unsaved-changes guard; toast on success.
+- New screen Administration → **Roles & permissions** (`/admin/permissions`): permissions grouped as in the catalog; columns Owner (all ticked, locked), Manager, Store Keeper (tick boxes); owner-only rows locked with "Owner only"; ticking a permission also ticks what it requires, and unticking a permission also unticks the permissions that require it (say so in a short note); one Save that sends a PUT for each changed role; unsaved-changes guard; toast on success.
 - Users screen: a **Permissions** action for non-Owner users opens a dialog listing every grantable permission with its role default (✓ / –) and a choice *Role default* / *Allow* / *Block*; shows the resulting effective value; Save sends the PUT.
 - After an Owner saves, the Owner's own view does not change (Owner has everything); other users see the change after their next request or page reload.

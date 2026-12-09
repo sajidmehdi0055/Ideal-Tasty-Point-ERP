@@ -49,9 +49,33 @@ Scope: Phase 1B of docs/engineering/ERP-ROADMAP.md. Identity module and the perm
 
 New Inventory actions added later must get a code in this catalog in the same change.
 
+## Required permissions
+
+Some permissions only work together with others (a screen needs the lists it shows). Each code lists what it **requires**; ticking it in the matrix ticks those too, and a code counts as effective only when everything it requires is effective (a per-user *Block* of `item.view` therefore also removes `item.create`).
+
+| Code | Requires |
+|---|---|
+| `item.create`, `item.edit` | `item.view` |
+| `uom.manage` | `uom.view` |
+| `brand.manage` | `brand.view` |
+| `pack_variant.view` | `item.view`, `brand.view`, `uom.view` |
+| `pack_variant.manage` | `pack_variant.view` |
+| `supplier.manage` | `supplier.view` |
+| `purchase.view` | `supplier.view`, `item.view` |
+| `purchase.record` | `purchase.view` |
+| `po.view` | `supplier.view`, `item.view` |
+| `po.manage` | `po.view` |
+| `receipt.view` | `supplier.view`, `item.view`, `location.view` |
+| `receipt.create` | `receipt.view`, `po.view` |
+| `location.manage` | `location.view` |
+| `stock.view` | `location.view`, `item.view` |
+| `stock.opening`, `stock.adjust` | `stock.view` |
+| `transfer.view` | `location.view`, `item.view` |
+| `transfer.send`, `transfer.receive`, `transfer.cancel` | `transfer.view` |
+
 ## Database change
 
-New migration `202612090003_identity_permissions` (additive): `role_permission` (role, permission_code; MANAGER seeded with every grantable code) and `user_permission_override` (user_id, permission_code, effect `GRANT` / `DENY`). Rows are replaced, not deleted silently: every change is audited. Running it on `erp_local` needs owner approval.
+New migration `202612090003_identity_permissions` (additive): `role_permission` (role, permission_code; MANAGER seeded with every grantable code) and `user_permission_override` (user_id, permission_code, effect `GRANT` / `DENY`). Rows are replaced, not deleted silently: every change is audited. Running it on `erp_local` needs owner approval. The same migration widens the `actor_role` check of the 11 Inventory audit tables to accept `STORE_KEEPER`; without it, a Store Keeper given a write permission would fail when the audit row is written. It only allows a new value; no existing row changes.
 
 ## Not in 1B
 
