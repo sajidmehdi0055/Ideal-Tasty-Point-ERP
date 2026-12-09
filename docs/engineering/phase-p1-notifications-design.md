@@ -685,31 +685,46 @@ Producers call one function with the transaction's own client:
 // backend/src/platform/outbox/outbox-writer.ts
 appendOutboxEvent(client: PoolClient, event: {
   id, eventType, branchId, entityType, entityId, locationId, facts, dedupeKey, actorId,
-}): Promise<void>   // INSERT … ON CONFLICT (dedupe_key) DO NOTHING; then SELECT pg_notify('outbox', '')
+}): Promise<void>   // INSERT … (entity_seq = nextval('outbox_entity_seq')) ON CONFLICT (dedupe_key) DO NOTHING;
+                     // then SELECT pg_notify('outbox', '')
 ```
 
-It is called inside the existing `withTransaction(pool, client => …)` blocks of the Inventory repositories, **after** the business writes, so the event exists if and only if the change committed. The facts are validated by the producer's zod schema before the insert (an invalid event is a programming error and fails the business call in tests, never silently).
+It is called inside the existing `withTransaction(pool, client => …)` blocks of the Inventory repositories, **after** the business writes, so the event exists if and only if the change committed. It is always called **while the record's own lock is held** (demand, transfer or count header `FOR UPDATE`; 2.6), which every hook below already holds at that point; the one exception that needs a change, the item setting, is described under the table.
+
+**"Needs approval" on S2 as merged** means: a line of an Open or Partly sent demand whose `approval_state` is `WAITING` and that is **not** `closed` in the view `stock_requisition_line_progress` (migration `202612090050`). `approval_state` follows the line's snapshot **or** the item's current setting (OQ-2). `closed` means "something was closed and nothing is open", so a Q-047 transfer cancel can make a closed waiting line open, and waiting, again. The facts are validated by the producer's zod schema before the insert (an invalid event is a programming error and fails the business call in tests, never silently).
 
 | Where (repository method) | Condition, checked on the state after the change, in the same transaction | Event(s); dedupe key |
 |---|---|---|
 | `PgRequisitionRepository.create` | some line WAITING | `requisition.approval_needed`; `req:<id>:approval:create` |
 | | some line has `can_send_quantity > 0` | `requisition.ready_to_send`; `req:<id>:ready:create` |
-| `PgRequisitionRepository.decide` | no line WAITING any more | `requisition.approval_resolved` (outcome APPROVED / REJECTED / MIXED, by name); `req:<id>:approval:resolved:<first decision id>` |
+| `PgRequisitionRepository.decide` | no line needs approval any more | `requisition.approval_resolved` (outcome APPROVED / REJECTED / MIXED, by name); `req:<id>:approval:resolved:<first decision id>` |
+| | some lines still need approval, but fewer than before | `requisition.approval_needed` with the remaining lines (a new version: unread notifications update, 2.5; tokens of the old version answer `NOTIFICATION_CHANGED`); `req:<id>:approval:decision:<first decision id>` |
 | | an APPROVE made `can_send_quantity > 0` | `requisition.ready_to_send`; `req:<id>:ready:decision:<first decision id>` |
 | `PgRequisitionRepository.send` | nothing left to send | `requisition.ready_resolved` (outcome SENT); `req:<id>:ready:resolved:<transfer id>` |
 | | always (it is a transfer into a kitchen) | `transfer.arrived`; `trf:<transfer id>:sent` |
 | | a line's source balance crossed below zero | `stock.went_negative`; `neg:<item>:<location>:<movement id>` |
-| `PgRequisitionRepository.closeLines` / `cancel` | no line WAITING / nothing left to send | `requisition.approval_resolved` / `requisition.ready_resolved` (outcome CLOSED / CANCELLED); keyed by the closure or `cancel` |
+| `PgRequisitionRepository.closeLines` / `cancel` | no line needs approval / nothing left to send | `requisition.approval_resolved` / `requisition.ready_resolved` (outcome CLOSED / CANCELLED); keyed by the first closure id or `cancel` |
 | `PgStockTransferRepository.send` (direct) | destination is a kitchen or kitchen freezer and the source is not that kitchen (`inventory_is_into_kitchen`) | `transfer.arrived`; `trf:<id>:sent` |
 | | crossing below zero | `stock.went_negative` |
 | `PgStockTransferRepository.receive` | always for a transfer that raised `transfer.arrived` | `transfer.arrival_resolved` (RECEIVED, by name); `trf:<id>:arrival:resolved` |
 | | some line received above sent | `transfer.excess_received`; `trf:<id>:excess` |
 | | the `TRANSFER_EXCESS_OUT` crossed the source below zero | `stock.went_negative` |
 | `PgStockTransferRepository.cancel` | transfer had raised `transfer.arrived` | `transfer.arrival_resolved` (CANCELLED) |
-| | linked to a demand and the quantity came back (OQ-3) | `requisition.ready_to_send`; `req:<id>:ready:transfer_cancel:<transfer id>` |
-| `PgItemRepository.update` | `needs_kitchen_approval` switched on and undecided lines of open demands became WAITING (OQ-2) | `requisition.approval_needed` per affected demand; `req:<id>:approval:item:<item id>:<audit id>` |
+| | linked to a demand and an approved or no-approval line has something to send again (OQ-3, Q-047) | `requisition.ready_to_send`; `req:<id>:ready:transfer_cancel:<transfer id>` |
+| | linked to a demand and a line that needs approval became open again (**Q-047**: a waiting line whose remainder was closed is open again after the cancel), compared on the demand before and after, which the method already loads for its `TRANSFER_CANCELLED` audit | `requisition.approval_needed` with the lines that now need approval; `req:<id>:approval:transfer_cancel:<transfer id>`. The demand is locked first (S2 lock order), so `entity_seq` is drawn under it |
+| `PgItemRepository.update` | `needs_kitchen_approval` switched **on** and undecided lines of open demands became WAITING (OQ-2) | `requisition.approval_needed` per affected demand; `req:<id>:approval:item:<item id>:<audit id>` |
+| | switched **off** and an affected demand no longer has a line that needs approval (its WAITING lines became NOT_NEEDED; S2 then answers `APPROVAL_NOT_NEEDED`) | `requisition.approval_resolved` (outcome `NOT_NEEDED`) per such demand; `req:<id>:approval:resolved:item:<item id>:<audit id>`. Otherwise (some lines still wait) `requisition.approval_needed` with the remaining lines |
 | `PgStockCountRepository.submit` | always | `count.submitted`; `cnt:<id>:submitted:<round>` |
 | `PgStockCountRepository.sendBack` / `finalise` / `cancel` | always | `count.review_resolved` (SENT_BACK / FINALISED / CANCELLED); `cnt:<id>:review:resolved:<round>` |
+
+**The item-setting hook needs demand locks (S2 change, in slice P1a).** On S2 as merged, `PgItemRepository.update` locks only the item row, while every demand writer locks the demand first and the items after it (lock order 1.6, rules 1 and 5). The events of this hook belong to demands, so their `entity_seq` must be drawn under each demand's lock (2.6). When `needs_kitchen_approval` changes, the update therefore:
+1. reads, without a lock, the Open / Partly sent demands of its branch that have an undecided, unclosed line of this item;
+2. locks those demand headers `FOR UPDATE` in id order (rule 1);
+3. only then locks and updates the item row (rule 5). No new demand with this item can commit after that point, because demand create locks the item `FOR SHARE`;
+4. reads the set again. If a demand appeared between 1 and 3 (it committed in that gap), the transaction rolls back and the service retries the whole update, at most 3 times; after that it answers `409 ITEM_BUSY` ("Demands are being saved for this item; try again").
+5. writes the events, one demand at a time, under the locks it holds.
+
+Without the setting change, an item update stays as it is today. This also closes a race of S2 itself: a decide (demand lock only) running at the same moment as the switch could otherwise miss a line that became WAITING.
 
 The "crossed below zero" test uses the balance before and after that the ADR-0018 send / receive path already computes under the item+location lock for its warning, so it adds no query and no race.
 
