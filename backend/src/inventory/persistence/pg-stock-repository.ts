@@ -4,7 +4,7 @@ import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import type { StockRepository } from '../application/stock-repository.js';
 import type {
-  OpeningStockInput, StockAdjustmentInput, StockBalance, StockMovement, StockQuery,
+  NegativeStockBalance, OpeningStockInput, StockAdjustmentInput, StockBalance, StockMovement, StockQuery,
 } from '../domain/stock.js';
 import { appendStockMovementAudit } from './stock-audit.js';
 import { withTransaction } from './transaction.js';
@@ -104,9 +104,12 @@ export class PgStockRepository implements StockRepository {
       if (!(await history(client, input.item_id, input.location_id)).any) {
         throw new AppError(409, 'OPENING_REQUIRED', 'Record opening stock or a receipt for this item and location before adjusting it');
       }
-      // NUMERIC arithmetic in PostgreSQL, never JS floats.
+      // NUMERIC arithmetic in PostgreSQL, never JS floats. ADR-0018 D-01: a
+      // positive adjustment is always allowed (it brings a negative balance
+      // back up); a negative one may not end below zero, nor lower a balance
+      // that is already below zero.
       const check = await client.query<{ negative: boolean }>(
-        `SELECT (COALESCE(sum(quantity_delta), 0) + $3::numeric) < 0 AS negative
+        `SELECT $3::numeric < 0 AND (COALESCE(sum(quantity_delta), 0) + $3::numeric) < 0 AS negative
          FROM stock_movement WHERE item_id = $1 AND location_id = $2`,
         [input.item_id, input.location_id, input.quantity_delta],
       );
@@ -132,6 +135,46 @@ export class PgStockRepository implements StockRepository {
       [auth.branchId, query.item_id ?? null, query.location_id ?? null],
     );
     return result.rows;
+  }
+
+  async listNegativeBalances(auth: AuthContext): Promise<NegativeStockBalance[]> {
+    // Running balance per item + location in ledger order; the current run of
+    // negative balances starts right after the last movement that left the
+    // balance at zero or above.
+    const result = await this.pool.query<Omit<NegativeStockBalance, 'negative_since' | 'last_movement'> & {
+      negative_since: Date; last_id: string; last_type: StockMovement['movement_type']; last_delta: string; last_at: Date;
+    }>(
+      `WITH m AS (
+         SELECT sm.id, sm.item_id, sm.location_id, sm.movement_type, sm.quantity_delta, sm.created_at,
+                sum(sm.quantity_delta) OVER w AS running, row_number() OVER w AS seq
+         FROM stock_movement sm
+         JOIN stock_location sl ON sl.id = sm.location_id
+         JOIN item_master im ON im.id = sm.item_id
+         WHERE sl.branch_id = $1 AND im.branch_id = $1
+         WINDOW w AS (PARTITION BY sm.item_id, sm.location_id ORDER BY sm.created_at, sm.id)
+       ), pair AS (
+         SELECT item_id, location_id, max(seq) AS last_seq,
+                COALESCE(max(seq) FILTER (WHERE running >= 0), 0) AS last_ok_seq
+         FROM m GROUP BY item_id, location_id
+       )
+       SELECT p.item_id, im.item_code, im.item_name, um.name AS base_uom, p.location_id, sl.name AS location_name,
+              last.running::text AS quantity, first_neg.created_at AS negative_since,
+              last.id AS last_id, last.movement_type AS last_type, last.quantity_delta::text AS last_delta, last.created_at AS last_at
+       FROM pair p
+       JOIN m last ON last.item_id = p.item_id AND last.location_id = p.location_id AND last.seq = p.last_seq
+       JOIN m first_neg ON first_neg.item_id = p.item_id AND first_neg.location_id = p.location_id AND first_neg.seq = p.last_ok_seq + 1
+       JOIN item_master im ON im.id = p.item_id
+       JOIN uom_master um ON um.id = im.base_uom_id
+       JOIN stock_location sl ON sl.id = p.location_id
+       WHERE last.running < 0
+       ORDER BY first_neg.created_at, sl.name, im.item_name`,
+      [auth.branchId],
+    );
+    return result.rows.map(({ negative_since, last_id, last_type, last_delta, last_at, ...balance }) => ({
+      ...balance,
+      negative_since: negative_since.toISOString(),
+      last_movement: { id: last_id, movement_type: last_type, quantity_delta: last_delta, created_at: last_at.toISOString() },
+    }));
   }
 
   async listMovements(query: StockQuery, auth: AuthContext): Promise<StockMovement[]> {

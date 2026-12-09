@@ -1,5 +1,7 @@
 import type { AuthContext } from '../../auth/context.js';
-import type { OpeningStockInput, StockAdjustmentInput, StockBalance, StockMovement, StockQuery } from '../domain/stock.js';
+import type {
+  NegativeStockBalance, OpeningStockInput, StockAdjustmentInput, StockBalance, StockMovement, StockQuery,
+} from '../domain/stock.js';
 
 export interface StockRepository {
   /**
@@ -13,11 +15,14 @@ export interface StockRepository {
   /**
    * Same not-found/inactive handling as createOpening. Throws AppError(409,
    * OPENING_REQUIRED) when no opening or receipt exists yet for the item+location,
-   * and AppError(409, NEGATIVE_BALANCE) when the balance would go below zero.
+   * and AppError(409, NEGATIVE_BALANCE) when a negative adjustment would end
+   * below zero (or lower a balance that is already below zero, ADR-0018).
    */
   createAdjustment(input: StockAdjustmentInput, auth: AuthContext): Promise<StockMovement | null>;
   /** Branch-scoped current balances (sum of movements), optionally filtered. */
   listBalances(query: StockQuery, auth: AuthContext): Promise<StockBalance[]>;
+  /** ADR-0018 D-03: branch-scoped item + location pairs below zero, oldest first. */
+  listNegativeBalances(auth: AuthContext): Promise<NegativeStockBalance[]>;
   /** Branch-scoped movement history, newest first, optionally filtered. */
   listMovements(query: StockQuery, auth: AuthContext): Promise<StockMovement[]>;
 }

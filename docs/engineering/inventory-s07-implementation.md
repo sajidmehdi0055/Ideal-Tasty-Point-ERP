@@ -46,3 +46,16 @@ Migration `202609270003_inventory_s07_stock_transfer.sql` (additive): `stock_mov
 ## Verification (Cowork VM, clean clone)
 
 npm ci PASS · typecheck PASS · lint PASS · build PASS · unit 440/440 (10 files; 401 + 39 new) · integration 107/107 (7 files; 96 + 11 new) on PostgreSQL 17.10 with the authoritative migrate CLI and shipped runtime grants.
+
+## Update 2026-12-09 — ADR-0018 negative stock on transfers
+
+[ADR-0018](../decisions/ADR-0018-negative-stock-transfers.md) changes this contract; the rows above are kept as the S-07 history. Full details in `backend/README.md`, section "Negative stock on transfers (ADR-0018)".
+
+| Endpoint | Change |
+|---|---|
+| `POST /api/inventory/transfers` | Optional `confirmNegative: boolean`. `409 INSUFFICIENT_STOCK` is replaced by `409 NO_STOCK_RECORD` (no ledger entry for the item at the source) and `409 STOCK_WILL_GO_NEGATIVE { lines: [{ line_no, item_id, item_code, item_name, base_uom, location_id, location_name, current_balance, balance_after }] }` unless `confirmNegative: true`. |
+| `POST /api/inventory/transfers/:id/receive` | Optional `confirmNegative`. Received may exceed sent: `TRANSFER_IN` for the full received quantity plus `TRANSFER_EXCESS_OUT` (received − sent) at the source; `variance_reason` required whenever received ≠ sent; `400 RECEIVED_EXCEEDS_SENT` no longer returned; `409 STOCK_WILL_GO_NEGATIVE` as for send. |
+| Transfer line (all reads) | New `excess_quantity`, `excess_movement_id` (null unless more arrived than was sent). |
+| `GET /api/stock/negative-balances` | New, permission `stock.negative.view`. |
+
+Database: migration `202612090010_inventory_negative_stock_transfers`; re-run `scripts/runtime-grants.sql` after it. Cancel is unchanged.

@@ -8,13 +8,17 @@ export interface StockTransferRepository {
    * Sends a transfer (ADR-0011 O-02): TRANSFER_OUT at the source for every
    * line, status SENT. Returns null when a location or item is missing or in
    * another branch (404, no leak). Throws AppError 409 LOCATION_INACTIVE /
-   * ITEM_INACTIVE, 409 INSUFFICIENT_STOCK when a line exceeds the source balance.
+   * ITEM_INACTIVE, 409 NO_STOCK_RECORD when an item has no ledger entry at the
+   * source, and 409 STOCK_WILL_GO_NEGATIVE (details `lines`) when a line would
+   * leave the source below zero and `confirmNegative` is not true (ADR-0018).
    */
   send(input: StockTransferInput, auth: AuthContext): Promise<StockTransfer | null>;
   /**
    * SENT -> RECEIVED (O-02/O-03). Null when missing/other branch. Throws 409
    * TRANSFER_STATUS_CONFLICT, 400 RECEIVE_LINES_MISMATCH (lines must cover every
-   * transfer line once), 400 RECEIVED_EXCEEDS_SENT, 400 VARIANCE_REASON_REQUIRED.
+   * transfer line once), 400 VARIANCE_REASON_REQUIRED / VARIANCE_REASON_NOT_ALLOWED.
+   * More than sent is allowed (ADR-0018): the extra leaves the source as
+   * TRANSFER_EXCESS_OUT; 409 STOCK_WILL_GO_NEGATIVE as for send.
    */
   receive(id: string, input: StockTransferReceiveInput, auth: AuthContext): Promise<StockTransfer | null>;
   /** SENT -> CANCELLED with reason, sent quantity back to the source (O-05). Null when missing/other branch; 409 TRANSFER_STATUS_CONFLICT otherwise. */

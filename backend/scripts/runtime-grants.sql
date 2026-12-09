@@ -75,7 +75,9 @@ GRANT INSERT (id, from_location_id, to_location_id) ON stock_transfer TO :"runti
 GRANT UPDATE (status, status_reason, updated_at) ON stock_transfer TO :"runtime_role";
 GRANT USAGE ON SEQUENCE stock_transfer_no_seq TO :"runtime_role";
 GRANT INSERT (id, stock_transfer_id, line_no, item_id, sent_quantity, out_movement_id) ON stock_transfer_line TO :"runtime_role";
-GRANT INSERT (id, stock_transfer_line_id, kind, received_quantity, variance_quantity, variance_reason, movement_id) ON stock_transfer_settlement TO :"runtime_role";
+-- ADR-0018: excess_quantity / excess_movement_id record more received than sent
+-- (the extra leaves the source as a TRANSFER_EXCESS_OUT movement).
+GRANT INSERT (id, stock_transfer_line_id, kind, received_quantity, variance_quantity, variance_reason, movement_id, excess_quantity, excess_movement_id) ON stock_transfer_settlement TO :"runtime_role";
 GRANT INSERT ON stock_transfer_audit TO :"runtime_role";
 
 -- Retry mappings are immutable; no UPDATE, DELETE or TRUNCATE.

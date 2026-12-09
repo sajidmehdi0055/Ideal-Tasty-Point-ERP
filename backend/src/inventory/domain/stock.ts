@@ -35,7 +35,7 @@ export const stockQuerySchema = z.object({
 export type OpeningStockInput = z.infer<typeof openingStockInputSchema>;
 export type StockAdjustmentInput = z.infer<typeof stockAdjustmentInputSchema>;
 export type StockQuery = z.infer<typeof stockQuerySchema>;
-export const STOCK_MOVEMENT_TYPES = ['OPENING', 'ADJUSTMENT', 'RECEIPT', 'TRANSFER_OUT', 'TRANSFER_IN', 'TRANSFER_RETURN'] as const;
+export const STOCK_MOVEMENT_TYPES = ['OPENING', 'ADJUSTMENT', 'RECEIPT', 'TRANSFER_OUT', 'TRANSFER_IN', 'TRANSFER_RETURN', 'TRANSFER_EXCESS_OUT'] as const;
 
 export interface StockMovement {
   id: string;
@@ -55,4 +55,19 @@ export interface StockBalance {
   location_id: string;
   location_name: string;
   quantity: string;
+}
+
+/**
+ * ADR-0018 D-03: an item + location of the branch whose balance is below zero,
+ * with the time it went below zero (start of the current run of negative
+ * balances) and its latest movement.
+ */
+export interface NegativeStockBalance extends StockBalance {
+  negative_since: string;
+  last_movement: {
+    id: string;
+    movement_type: StockMovement['movement_type'];
+    quantity_delta: string;
+    created_at: string;
+  };
 }

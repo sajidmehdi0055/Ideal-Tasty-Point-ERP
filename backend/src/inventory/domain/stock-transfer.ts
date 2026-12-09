@@ -29,9 +29,16 @@ export const stockTransferLineInputSchema = z.object({
   quantity: sentQuantitySchema,
 }).strict();
 
+/**
+ * ADR-0018 D-02: set only after the user saw the 409 STOCK_WILL_GO_NEGATIVE
+ * warning and chose "save anyway". The ADR names the field `confirmNegative`.
+ */
+const confirmNegativeSchema = z.boolean().optional();
+
 export const stockTransferInputSchema = z.object({
   from_location_id: idSchema,
   to_location_id: idSchema,
+  confirmNegative: confirmNegativeSchema,
   lines: z.array(stockTransferLineInputSchema)
     .min(1, 'A transfer needs at least one line')
     .max(MAX_TRANSFER_LINES)
@@ -56,6 +63,7 @@ export const stockTransferReceiveLineSchema = z.object({
 
 /** Receive covers every line of the transfer exactly once (ADR-0011 A-04). */
 export const stockTransferReceiveSchema = z.object({
+  confirmNegative: confirmNegativeSchema,
   lines: z.array(stockTransferReceiveLineSchema).min(1).max(MAX_TRANSFER_LINES)
     .superRefine((lines, ctx) => {
       const seen = new Set<string>();
@@ -90,6 +98,27 @@ export interface StockTransferLine {
   variance_reason: string | null;
   in_movement_id: string | null;
   return_movement_id: string | null;
+  /** ADR-0018: received - sent when more arrived than was sent (taken out of the source); null otherwise. */
+  excess_quantity: string | null;
+  /** The TRANSFER_EXCESS_OUT movement at the source for excess_quantity; null when there is none. */
+  excess_movement_id: string | null;
+}
+
+/**
+ * ADR-0018 D-02: one line of the 409 STOCK_WILL_GO_NEGATIVE warning, and of
+ * the confirmation stored in the transfer audit row. `line_no` is the
+ * transfer line number (1-based position in the request for a send).
+ */
+export interface NegativeStockLine {
+  line_no: number;
+  item_id: string;
+  item_code: string;
+  item_name: string;
+  base_uom: string;
+  location_id: string;
+  location_name: string;
+  current_balance: string;
+  balance_after: string;
 }
 
 export interface StockTransfer {

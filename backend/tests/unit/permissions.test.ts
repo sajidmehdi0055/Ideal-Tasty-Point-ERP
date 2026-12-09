@@ -30,7 +30,7 @@ const ADR_ORDER = [
   'item.view', 'item.create', 'item.edit', 'uom.view', 'uom.manage', 'brand.view', 'brand.manage', 'pack_variant.view',
   'pack_variant.manage', 'supplier.view', 'supplier.manage', 'supplier.deactivate', 'purchase.view', 'purchase.record',
   'po.view', 'po.manage', 'receipt.view', 'receipt.create', 'location.view', 'location.manage', 'location.deactivate',
-  'stock.view', 'stock.opening', 'stock.adjust', 'transfer.view', 'transfer.send', 'transfer.receive', 'transfer.cancel',
+  'stock.view', 'stock.opening', 'stock.adjust', 'stock.negative.view', 'transfer.view', 'transfer.send', 'transfer.receive', 'transfer.cancel',
   'users.manage',
 ];
 
@@ -40,12 +40,12 @@ describe('permission catalog (ADR-0015)', () => {
     expect(new Set(ALL_PERMISSION_CODES).size).toBe(ALL_PERMISSION_CODES.length);
     const groups = PERMISSION_CATALOG.map(d => d.group).filter((group, i, all) => i === 0 || all[i - 1] !== group);
     expect(groups).toEqual(['Items', 'Catalog', 'Suppliers', 'Purchases', 'Purchase orders', 'Receiving', 'Locations', 'Stock', 'Transfers', 'Administration']);
-    expect(PERMISSION_CATALOG.every(d => d.label.length > 0 && /^[a-z_]+\.[a-z_]+$/.test(d.code))).toBe(true);
+    expect(PERMISSION_CATALOG.every(d => d.label.length > 0 && /^[a-z_]+(\.[a-z_]+)+$/.test(d.code))).toBe(true);
   });
 
   it('marks exactly the three Owner-only codes', () => {
     expect([...OWNER_ONLY_CODES].sort()).toEqual(['location.deactivate', 'supplier.deactivate', 'users.manage']);
-    expect(GRANTABLE_CODES).toHaveLength(26);
+    expect(GRANTABLE_CODES).toHaveLength(27);
   });
 
   it('starting values: Owner all, Manager every grantable code, Store Keeper none', () => {
@@ -54,10 +54,12 @@ describe('permission catalog (ADR-0015)', () => {
     expect(defaultRolePermissions('STORE_KEEPER')).toEqual([]);
   });
 
-  it('the migration seeds MANAGER with exactly the grantable codes', () => {
-    const sql = readFileSync(resolve('migrations/202612090003_identity_permissions.sql'), 'utf8');
-    const seeded = [...sql.matchAll(/\('MANAGER', '([a-z_.]+)'\)/g)].map(m => m[1]);
-    expect(seeded).toEqual([...GRANTABLE_CODES]);
+  it('the migrations seed MANAGER with exactly the grantable codes (1B seed + ADR-0018 stock.negative.view)', () => {
+    const seeded = ['202612090003_identity_permissions.sql', '202612090010_inventory_negative_stock_transfers.sql'].flatMap(file => {
+      const up = readFileSync(resolve('migrations', file), 'utf8').split('-- Down Migration')[0]!;
+      return [...up.matchAll(/\('MANAGER', '([a-z_.]+)'\)/g)].map(m => m[1]);
+    });
+    expect(seeded.sort()).toEqual([...GRANTABLE_CODES].sort());
   });
 
   it('requires: only existing grantable codes, no cycles, ADR table, Manager seed closed', () => {
@@ -78,7 +80,8 @@ describe('permission catalog (ADR-0015)', () => {
     expect(requiredBy('purchase.view')).toEqual(['supplier.view', 'item.view', 'pack_variant.view']);
     expect(requiredBy('po.view')).toEqual(['supplier.view', 'item.view', 'pack_variant.view']);
     expect(requiredBy('receipt.view')).toEqual(['supplier.view', 'item.view', 'location.view', 'pack_variant.view']);
-    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(21);
+    expect(requiredBy('stock.negative.view')).toEqual(['stock.view']);
+    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(22);
     expect(missingRequirements(GRANTABLE_CODES)).toEqual([]);
     expect(closeUnderRequirements(GRANTABLE_CODES)).toEqual([...GRANTABLE_CODES]);
     expect(defaultRolePermissions('MANAGER')).toEqual(GRANTABLE_CODES);
@@ -174,6 +177,7 @@ const INVENTORY_ROUTES: { method: 'GET' | 'POST' | 'PATCH'; url: string; code: s
   { method: 'GET', url: '/api/inventory/stock/movements', code: 'stock.view' },
   { method: 'POST', url: '/api/inventory/stock/opening', code: 'stock.opening' },
   { method: 'POST', url: '/api/inventory/stock/adjustments', code: 'stock.adjust' },
+  { method: 'GET', url: '/api/stock/negative-balances', code: 'stock.negative.view' },
   { method: 'GET', url: '/api/inventory/transfers', code: 'transfer.view' },
   { method: 'GET', url: `/api/inventory/transfers/${ID}`, code: 'transfer.view' },
   { method: 'POST', url: '/api/inventory/transfers', code: 'transfer.send' },

@@ -4,11 +4,12 @@ import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import type { StockTransferRepository } from '../application/stock-transfer-repository.js';
 import type {
-  StockTransfer, StockTransferInput, StockTransferLine, StockTransferListQuery, StockTransferReceiveInput, StockTransferSummary,
+  NegativeStockLine, StockTransfer, StockTransferInput, StockTransferLine, StockTransferListQuery, StockTransferReceiveInput,
+  StockTransferSummary,
 } from '../domain/stock-transfer.js';
 import type { StockMovement } from '../domain/stock.js';
 import { appendStockMovementAudit } from './stock-audit.js';
-import { appendStockTransferAudit } from './stock-transfer-audit.js';
+import { appendStockTransferAudit, type NegativeStockConfirmation } from './stock-transfer-audit.js';
 import { withTransaction } from './transaction.js';
 
 type Queryable = Pool | PoolClient;
@@ -29,6 +30,66 @@ function isoHeader<T extends { created_at: Date; updated_at: Date }>(row: T) {
 const advisoryLock = (client: PoolClient, itemId: string, locationId: string) =>
   client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text || ':' || $2::text, 0))", [itemId, locationId]);
 
+/**
+ * Takes the per item+location advisory locks in one global order (item, then
+ * location), the order every transfer writer uses, so a receive that also
+ * writes at the source cannot deadlock with a send or another receive.
+ */
+async function lockPairs(client: PoolClient, pairs: { itemId: string; locationId: string }[]): Promise<void> {
+  const keys = [...new Map(pairs.map(p => [`${p.itemId}:${p.locationId}`, p])).values()]
+    .sort((a, b) => (a.itemId === b.itemId ? (a.locationId < b.locationId ? -1 : 1) : (a.itemId < b.itemId ? -1 : 1)));
+  for (const pair of keys) await advisoryLock(client, pair.itemId, pair.locationId);
+}
+
+interface OutgoingLine { lineNo: number; itemId: string; quantity: string }
+interface BalanceCheck extends NegativeStockLine { has_entry: boolean; negative: boolean }
+
+/**
+ * Current balance and balance after taking `quantity` out of `locationId` for
+ * each line, in PostgreSQL NUMERIC (never JS floats). Called under the pair locks.
+ */
+async function outgoingBalances(client: PoolClient, locationId: string, lines: OutgoingLine[]): Promise<BalanceCheck[]> {
+  const result = await client.query<BalanceCheck>(
+    `SELECT t.line_no::int AS line_no, t.item_id::text AS item_id, im.item_code, im.item_name, um.name AS base_uom,
+            sl.id::text AS location_id, sl.name AS location_name,
+            b.item_id IS NOT NULL AS has_entry,
+            COALESCE(b.balance, 0)::text AS current_balance,
+            (COALESCE(b.balance, 0) - t.q::numeric)::text AS balance_after,
+            COALESCE(b.balance, 0) - t.q::numeric < 0 AS negative
+     FROM unnest($2::int[], $3::uuid[], $4::text[]) WITH ORDINALITY AS t(line_no, item_id, q, n)
+     JOIN item_master im ON im.id = t.item_id
+     JOIN uom_master um ON um.id = im.base_uom_id
+     JOIN stock_location sl ON sl.id = $1
+     LEFT JOIN (SELECT item_id, sum(quantity_delta) AS balance FROM stock_movement
+                WHERE location_id = $1 AND item_id = ANY($3::uuid[]) GROUP BY item_id) b ON b.item_id = t.item_id
+     ORDER BY t.n`,
+    [locationId, lines.map(l => l.lineNo), lines.map(l => l.itemId), lines.map(l => l.quantity)],
+  );
+  return result.rows;
+}
+
+const warningLine = (c: BalanceCheck): NegativeStockLine => ({
+  line_no: c.line_no, item_id: c.item_id, item_code: c.item_code, item_name: c.item_name, base_uom: c.base_uom,
+  location_id: c.location_id, location_name: c.location_name, current_balance: c.current_balance, balance_after: c.balance_after,
+});
+
+/**
+ * ADR-0018 D-02: without confirmNegative, a line that would leave a balance
+ * below zero stops the request with 409 STOCK_WILL_GO_NEGATIVE (nothing is
+ * written: the caller's transaction rolls back). With it, returns what the
+ * audit row records; null when no line goes below zero.
+ */
+function confirmNegative(checks: BalanceCheck[], confirmed: boolean | undefined, auth: AuthContext): NegativeStockConfirmation | null {
+  const negative = checks.filter(c => c.negative).map(warningLine);
+  if (negative.length === 0) return null;
+  if (confirmed !== true) {
+    const places = [...new Set(negative.map(l => l.location_name))].join(', ');
+    throw new AppError(409, 'STOCK_WILL_GO_NEGATIVE',
+      `Stock at ${places} will go below zero; send again with confirmNegative: true to save anyway`, { lines: negative });
+  }
+  return { confirmed_by: auth.userId, confirmed_role: auth.role, lines: negative };
+}
+
 /** Branch-scoped header (branch inherited from the source location); optionally row-locked. */
 async function selectHeader(client: Queryable, id: string, branchId: string, lock: boolean): Promise<HeaderRow | null> {
   const result = await client.query<HeaderRow>(
@@ -44,7 +105,8 @@ async function loadLines(client: Queryable, transferId: string): Promise<StockTr
     `SELECT l.id, l.line_no, l.item_id, l.sent_quantity, l.out_movement_id,
             s.received_quantity, s.variance_quantity, s.variance_reason,
             CASE WHEN s.kind = 'RECEIVE' THEN s.movement_id END AS in_movement_id,
-            CASE WHEN s.kind = 'CANCEL' THEN s.movement_id END AS return_movement_id
+            CASE WHEN s.kind = 'CANCEL' THEN s.movement_id END AS return_movement_id,
+            s.excess_quantity, s.excess_movement_id
      FROM stock_transfer_line l LEFT JOIN stock_transfer_settlement s ON s.stock_transfer_line_id = l.id
      WHERE l.stock_transfer_id = $1 ORDER BY l.line_no`,
     [transferId],
@@ -58,7 +120,7 @@ async function detail(client: Queryable, header: HeaderRow): Promise<StockTransf
 
 async function insertMovement(
   client: PoolClient, auth: AuthContext, itemId: string, locationId: string,
-  type: 'TRANSFER_OUT' | 'TRANSFER_IN' | 'TRANSFER_RETURN', quantityDelta: string,
+  type: 'TRANSFER_OUT' | 'TRANSFER_IN' | 'TRANSFER_RETURN' | 'TRANSFER_EXCESS_OUT', quantityDelta: string,
 ): Promise<StockMovement> {
   const result = await client.query<MovementRow>(
     `INSERT INTO stock_movement (id, item_id, location_id, movement_type, quantity_delta, reason)
@@ -73,15 +135,22 @@ async function insertMovement(
   return movement;
 }
 
-async function insertSettlement(
-  client: PoolClient, lineId: string, kind: 'RECEIVE' | 'CANCEL', received: string | null,
-  variance: string | null, reason: string | null, movementId: string | null,
-): Promise<void> {
+interface Settlement {
+  received: string | null;
+  variance: string | null;
+  reason: string | null;
+  movementId: string | null;
+  excess?: string | null;
+  excessMovementId?: string | null;
+}
+
+async function insertSettlement(client: PoolClient, lineId: string, kind: 'RECEIVE' | 'CANCEL', s: Settlement): Promise<void> {
   await client.query(
     `INSERT INTO stock_transfer_settlement
-       (id, stock_transfer_line_id, kind, received_quantity, variance_quantity, variance_reason, movement_id)
-     VALUES ($1, $2, $3, $4::numeric, $5::numeric, $6, $7)`,
-    [randomUUID(), lineId, kind, received, variance, reason, movementId],
+       (id, stock_transfer_line_id, kind, received_quantity, variance_quantity, variance_reason, movement_id,
+        excess_quantity, excess_movement_id)
+     VALUES ($1, $2, $3, $4::numeric, $5::numeric, $6, $7, $8::numeric, $9)`,
+    [randomUUID(), lineId, kind, s.received, s.variance, s.reason, s.movementId, s.excess ?? null, s.excessMovementId ?? null],
   );
 }
 
@@ -123,21 +192,17 @@ export class PgStockTransferRepository implements StockTransferRepository {
 
       // 3. Serialise with every other writer of these item+source pairs (same
       // advisory lock as S-04/S-05 and the ledger trigger), in a fixed order,
-      // then check the source balance in PostgreSQL NUMERIC.
-      for (const itemId of itemIds) await advisoryLock(client, itemId, input.from_location_id);
-      const balances = await client.query<{ ok: boolean; available: string }>(
-        `SELECT COALESCE(b.balance, 0) >= t.q::numeric AS ok, COALESCE(b.balance, 0)::text AS available
-         FROM unnest($2::uuid[], $3::text[]) WITH ORDINALITY AS t(item_id, q, n)
-         LEFT JOIN (SELECT item_id, sum(quantity_delta) AS balance FROM stock_movement
-                    WHERE location_id = $1 AND item_id = ANY($2::uuid[]) GROUP BY item_id) b ON b.item_id = t.item_id
-         ORDER BY t.n`,
-        [input.from_location_id, input.lines.map(l => l.item_id), input.lines.map(l => l.quantity)],
-      );
-      balances.rows.forEach((row, i) => {
-        if (!row.ok) {
-          throw new AppError(409, 'INSUFFICIENT_STOCK', `lines[${i}]: only ${row.available} available at the source location`);
+      // then check the source ledger (ADR-0018 D-01 / D-02).
+      await lockPairs(client, itemIds.map(itemId => ({ itemId, locationId: input.from_location_id })));
+      const checks = await outgoingBalances(client, input.from_location_id,
+        input.lines.map((l, i) => ({ lineNo: i + 1, itemId: l.item_id, quantity: l.quantity })));
+      checks.forEach((check, i) => {
+        if (!check.has_entry) {
+          throw new AppError(409, 'NO_STOCK_RECORD', `lines[${i}]: Enter opening stock for this item at this location first`,
+            { lines: [{ line_no: check.line_no, item_id: check.item_id, location_id: check.location_id }] });
         }
       });
+      const confirmation = confirmNegative(checks, input.confirmNegative, auth);
 
       // 4. Header, then per line: TRANSFER_OUT movement (audited) + line.
       const inserted = await client.query<{ id: string }>(
@@ -155,7 +220,7 @@ export class PgStockTransferRepository implements StockTransferRepository {
       }
       const header = await selectHeader(client, transferId, auth.branchId, false);
       const transfer = await detail(client, header!);
-      await appendStockTransferAudit(client, auth, 'CREATE', null, transfer);
+      await appendStockTransferAudit(client, auth, 'CREATE', null, transfer, confirmation);
       return transfer;
     });
   }
@@ -173,38 +238,51 @@ export class PgStockTransferRepository implements StockTransferRepository {
         throw new AppError(400, 'RECEIVE_LINES_MISMATCH', 'lines must list every line of the transfer exactly once');
       }
       const ordered = before.lines.map(l => ({ line: l, entry: inputById.get(l.id)! }));
-      const quantities = await client.query<{ exceeds: boolean; variance: string; has_variance: boolean; positive: boolean }>(
-        `SELECT r::numeric > s::numeric AS exceeds, (s::numeric - r::numeric)::text AS variance,
-                s::numeric - r::numeric > 0 AS has_variance, r::numeric > 0 AS positive
+      // ADR-0018 D-01: more than sent is allowed; the extra leaves the source.
+      const quantities = await client.query<{ variance: string; excess: string; differs: boolean; positive: boolean; has_excess: boolean }>(
+        `SELECT GREATEST(s::numeric - r::numeric, 0)::text AS variance, GREATEST(r::numeric - s::numeric, 0)::text AS excess,
+                r::numeric <> s::numeric AS differs, r::numeric > 0 AS positive, r::numeric > s::numeric AS has_excess
          FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS t(r, s, n) ORDER BY n`,
         [ordered.map(o => o.entry.received_quantity), ordered.map(o => o.line.sent_quantity)],
       );
       ordered.forEach(({ line, entry }, i) => {
         const q = quantities.rows[i]!;
         const ref = `line ${line.line_no}`;
-        if (q.exceeds) throw new AppError(400, 'RECEIVED_EXCEEDS_SENT', `${ref}: received_quantity cannot be more than the sent quantity (${line.sent_quantity})`);
-        if (q.has_variance && entry.variance_reason === undefined) {
-          throw new AppError(400, 'VARIANCE_REASON_REQUIRED', `${ref}: variance_reason is required when less than the sent quantity is received`);
+        if (q.differs && entry.variance_reason === undefined) {
+          throw new AppError(400, 'VARIANCE_REASON_REQUIRED', `${ref}: variance_reason is required when the received quantity differs from the sent quantity`);
         }
-        if (!q.has_variance && entry.variance_reason !== undefined) {
-          throw new AppError(400, 'VARIANCE_REASON_NOT_ALLOWED', `${ref}: variance_reason is only allowed when less than the sent quantity is received`);
+        if (!q.differs && entry.variance_reason !== undefined) {
+          throw new AppError(400, 'VARIANCE_REASON_NOT_ALLOWED', `${ref}: variance_reason is only allowed when the received quantity differs from the sent quantity`);
         }
       });
+      const excessLines = ordered.flatMap(({ line }, i) => (quantities.rows[i]!.has_excess
+        ? [{ lineNo: line.line_no, itemId: line.item_id, quantity: quantities.rows[i]!.excess }] : []));
 
-      await client.query('SELECT 1 FROM stock_location WHERE id = $1 FOR SHARE', [header.to_location_id]);
-      const sorted = [...ordered].sort((a, b) => (a.line.item_id < b.line.item_id ? -1 : 1));
-      for (const { line } of sorted) await advisoryLock(client, line.item_id, header.to_location_id);
+      await client.query('SELECT 1 FROM stock_location WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE',
+        [[header.from_location_id, header.to_location_id]]);
+      await lockPairs(client, [
+        ...ordered.map(({ line }) => ({ itemId: line.item_id, locationId: header.to_location_id })),
+        ...excessLines.map(l => ({ itemId: l.itemId, locationId: header.from_location_id })),
+      ]);
+      const confirmation = excessLines.length > 0
+        ? confirmNegative(await outgoingBalances(client, header.from_location_id, excessLines), input.confirmNegative, auth)
+        : null;
       for (const [i, { line, entry }] of ordered.entries()) {
         const q = quantities.rows[i]!;
         const movement = q.positive
           ? await insertMovement(client, auth, line.item_id, header.to_location_id, 'TRANSFER_IN', entry.received_quantity)
           : null;
-        await insertSettlement(client, line.id, 'RECEIVE', entry.received_quantity, q.variance,
-          q.has_variance ? entry.variance_reason! : null, movement?.id ?? null);
+        const excessMovement = q.has_excess
+          ? await insertMovement(client, auth, line.item_id, header.from_location_id, 'TRANSFER_EXCESS_OUT', `-${q.excess}`)
+          : null;
+        await insertSettlement(client, line.id, 'RECEIVE', {
+          received: entry.received_quantity, variance: q.variance, reason: q.differs ? entry.variance_reason! : null,
+          movementId: movement?.id ?? null, excess: excessMovement ? q.excess : null, excessMovementId: excessMovement?.id ?? null,
+        });
       }
       await finish(client, id, 'RECEIVED', null);
       const after = await detail(client, (await selectHeader(client, id, auth.branchId, false))!);
-      await appendStockTransferAudit(client, auth, 'RECEIVE', before, after);
+      await appendStockTransferAudit(client, auth, 'RECEIVE', before, after, confirmation);
       return after;
     });
   }
@@ -216,10 +294,10 @@ export class PgStockTransferRepository implements StockTransferRepository {
       if (header.status !== 'SENT') throw statusConflict(header, 'cancelled');
       const before = await detail(client, header);
       await client.query('SELECT 1 FROM stock_location WHERE id = $1 FOR SHARE', [header.from_location_id]);
-      for (const itemId of before.lines.map(l => l.item_id).sort()) await advisoryLock(client, itemId, header.from_location_id);
+      await lockPairs(client, before.lines.map(l => ({ itemId: l.item_id, locationId: header.from_location_id })));
       for (const line of before.lines) {
         const movement = await insertMovement(client, auth, line.item_id, header.from_location_id, 'TRANSFER_RETURN', line.sent_quantity);
-        await insertSettlement(client, line.id, 'CANCEL', null, null, null, movement.id);
+        await insertSettlement(client, line.id, 'CANCEL', { received: null, variance: null, reason: null, movementId: movement.id });
       }
       await finish(client, id, 'CANCELLED', reason);
       const after = await detail(client, (await selectHeader(client, id, auth.branchId, false))!);

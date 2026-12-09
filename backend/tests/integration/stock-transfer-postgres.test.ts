@@ -159,7 +159,8 @@ describe('S-07 Stock Transfer (real PostgreSQL)', () => {
     const movementsBefore = await count('stock_movement');
     const bad = [
       [{ lines: [{ line_id: l1!.id, received_quantity: '7' }, { line_id: l2!.id, received_quantity: '0', variance_reason: 'broken' }] }, 'VARIANCE_REASON_REQUIRED'],
-      [{ lines: [{ line_id: l1!.id, received_quantity: '10.5', variance_reason: 'x' }, { line_id: l2!.id, received_quantity: '2' }] }, 'RECEIVED_EXCEEDS_SENT'],
+      // ADR-0018: more than sent is allowed, but needs a reason like a shortage.
+      [{ lines: [{ line_id: l1!.id, received_quantity: '10.5' }, { line_id: l2!.id, received_quantity: '2' }] }, 'VARIANCE_REASON_REQUIRED'],
       [{ lines: [{ line_id: l1!.id, received_quantity: '10', variance_reason: 'x' }, { line_id: l2!.id, received_quantity: '2' }] }, 'VARIANCE_REASON_NOT_ALLOWED'],
       [{ lines: [{ line_id: l1!.id, received_quantity: '10' }] }, 'RECEIVE_LINES_MISMATCH'],
       [{ lines: [{ line_id: l1!.id, received_quantity: '10' }, { line_id: randomUUID(), received_quantity: '2' }] }, 'RECEIVE_LINES_MISMATCH'],
@@ -209,16 +210,18 @@ describe('S-07 Stock Transfer (real PostgreSQL)', () => {
     } finally { await app.close(); }
   });
 
-  it('refuses insufficient stock, inactive item/location, and writes nothing (all-or-nothing, A-02)', async () => {
+  it('warns before going below zero, refuses an item without a ledger entry, inactive item/location, and writes nothing (all-or-nothing, A-02, ADR-0018)', async () => {
     const { i, from, to } = await stocked('10');
     const other = await item();
     await stock.createOpening({ item_id: other.id, location_id: from.id, quantity: '1' }, owner);
     const before = [await count('stock_transfer'), await count('stock_movement'), await count('stock_transfer_audit')];
     await expect(transfers.send({ from_location_id: from.id, to_location_id: to.id, lines: [{ item_id: i.id, quantity: '5' }, { item_id: other.id, quantity: '1.000001' }] }, owner))
-      .rejects.toMatchObject({ status: 409, code: 'INSUFFICIENT_STOCK', message: expect.stringContaining('lines[1]') });
+      .rejects.toMatchObject({ status: 409, code: 'STOCK_WILL_GO_NEGATIVE', details: { lines: [expect.objectContaining({ line_no: 2, item_id: other.id, current_balance: '1.000000', balance_after: '-0.000001' })] } });
     const noStock = await item();
     await expect(transfers.send({ from_location_id: from.id, to_location_id: to.id, lines: [{ item_id: noStock.id, quantity: '1' }] }, owner))
-      .rejects.toMatchObject({ status: 409, code: 'INSUFFICIENT_STOCK' });
+      .rejects.toMatchObject({ status: 409, code: 'NO_STOCK_RECORD' });
+    await expect(transfers.send({ from_location_id: from.id, to_location_id: to.id, confirmNegative: true, lines: [{ item_id: noStock.id, quantity: '1' }] }, owner))
+      .rejects.toMatchObject({ status: 409, code: 'NO_STOCK_RECORD' });
     const inactive = await item();
     await stock.createOpening({ item_id: inactive.id, location_id: from.id, quantity: '3' }, owner);
     await admin.query('UPDATE item_master SET active=false WHERE id=$1', [inactive.id]);
@@ -279,14 +282,14 @@ describe('S-07 Stock Transfer (real PostgreSQL)', () => {
     expect(await balance(i.id, from.id)).toBe('6.000000');
   });
 
-  it('stays consistent under concurrency: parallel sends never overdraw, receive vs cancel has one winner, numbers unique, send vs deactivation never both succeed', async () => {
-    // (a) 6 parallel sends of 3 from a balance of 10: exactly 3 succeed.
+  it('stays consistent under concurrency: unconfirmed parallel sends never overdraw, receive vs cancel has one winner, numbers unique, send vs deactivation never both succeed', async () => {
+    // (a) 6 parallel unconfirmed sends of 3 from a balance of 10: exactly 3 succeed, the others get the warning.
     const { i, from, to } = await stocked('10');
     const sends = await Promise.allSettled(Array.from({ length: 6 }, () =>
       transfers.send({ from_location_id: from.id, to_location_id: to.id, lines: [{ item_id: i.id, quantity: '3' }] }, owner)));
     expect(sends.filter(r => r.status === 'fulfilled')).toHaveLength(3);
     for (const r of sends.filter(r => r.status === 'rejected')) {
-      expect((r as PromiseRejectedResult).reason).toMatchObject({ status: 409, code: 'INSUFFICIENT_STOCK' });
+      expect((r as PromiseRejectedResult).reason).toMatchObject({ status: 409, code: 'STOCK_WILL_GO_NEGATIVE' });
     }
     expect(await balance(i.id, from.id)).toBe('1.000000');
     const numbers = sends.filter(r => r.status === 'fulfilled').map(r => (r as PromiseFulfilledResult<StockTransfer>).value.transfer_number);
@@ -381,7 +384,7 @@ describe('S-07 Stock Transfer (real PostgreSQL)', () => {
       const mv = randomUUID();
       await c.query(`INSERT INTO stock_movement (id, item_id, location_id, movement_type, quantity_delta) VALUES ($1, $2, $3, 'TRANSFER_IN', 3)`, [mv, i.id, to.id]);
       await c.query(`INSERT INTO stock_transfer_settlement (id, stock_transfer_line_id, kind, received_quantity, variance_quantity, movement_id) VALUES ($1, $2, 'RECEIVE', 3, 0, $3)`, [randomUUID(), lineId, mv]);
-    })).rejects.toThrow(/between 0 and the sent quantity/);
+    })).rejects.toThrow(/sent - variance \+ excess/);
     await expect(inTx(async c => {
       const mv = randomUUID();
       await c.query(`INSERT INTO stock_movement (id, item_id, location_id, movement_type, quantity_delta) VALUES ($1, $2, $3, 'TRANSFER_IN', 2)`, [mv, i.id, from.id]);
@@ -427,11 +430,11 @@ describe('S-07 Stock Transfer (real PostgreSQL)', () => {
       const mv = await insertIn(c, '2');
       await c.query(`INSERT INTO stock_transfer_settlement (id, stock_transfer_line_id, kind, received_quantity, variance_quantity, movement_id) VALUES ($1, $2, 'RECEIVE', 2, 0, $3)`, [randomUUID(), lineId, mv]);
     })).rejects.toThrow(/requires the transfer to be RECEIVED/);
-    // M8: received + variance must equal sent.
+    // M8: received + variance (- excess) must equal sent.
     await expect(inTx(admin, async c => {
       const mv = await insertIn(c, '1');
       await c.query(`INSERT INTO stock_transfer_settlement (id, stock_transfer_line_id, kind, received_quantity, variance_quantity, movement_id) VALUES ($1, $2, 'RECEIVE', 1, 0, $3)`, [randomUUID(), lineId, mv]);
-    })).rejects.toThrow(/variance = sent - received/);
+    })).rejects.toThrow(/sent - variance \+ excess/);
     // M16: a TRANSFER_RETURN of the wrong quantity cannot be linked.
     await expect(inTx(admin, async c => {
       const mv = randomUUID();

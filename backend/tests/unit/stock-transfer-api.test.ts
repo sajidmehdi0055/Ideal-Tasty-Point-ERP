@@ -30,7 +30,8 @@ const saved: StockTransfer = {
   id: transferId, transfer_number: 'TRF-000001', branch_id: 'branch-1', from_location_id: fromId, to_location_id: toId,
   status: 'SENT', status_reason: null, created_at: '2026-09-27T00:00:00Z', updated_at: '2026-09-27T00:00:00Z',
   lines: [{ id: lineId, line_no: 1, item_id: itemId, sent_quantity: '10.000000', out_movement_id: 'd4d4d4d4-4444-4444-8444-444444444444',
-    received_quantity: null, variance_quantity: null, variance_reason: null, in_movement_id: null, return_movement_id: null }],
+    received_quantity: null, variance_quantity: null, variance_reason: null, in_movement_id: null, return_movement_id: null,
+    excess_quantity: null, excess_movement_id: null }],
 };
 
 const apps: FastifyInstance[] = [];
@@ -42,7 +43,7 @@ const unused = {
   supplierRepository: { create: vi.fn(), update: vi.fn(), list: vi.fn(), findActiveByName: vi.fn() } satisfies SupplierRepository,
   purchaseRecordRepository: { create: vi.fn(), list: vi.fn(), getRateComparison: vi.fn() } satisfies PurchaseRecordRepository,
   stockLocationRepository: { create: vi.fn(), update: vi.fn(), list: vi.fn() } satisfies StockLocationRepository,
-  stockRepository: { createOpening: vi.fn(), createAdjustment: vi.fn(), listBalances: vi.fn(), listMovements: vi.fn() } satisfies StockRepository,
+  stockRepository: { createOpening: vi.fn(), createAdjustment: vi.fn(), listBalances: vi.fn(), listMovements: vi.fn(), listNegativeBalances: vi.fn() } satisfies StockRepository,
   goodsReceiptRepository: { create: vi.fn(), list: vi.fn(), get: vi.fn() } satisfies GoodsReceiptRepository,
   purchaseOrderRepository: { create: vi.fn(), update: vi.fn(), cancel: vi.fn(), close: vi.fn(), list: vi.fn(), get: vi.fn() } satisfies PurchaseOrderRepository,
 };
@@ -199,6 +200,41 @@ describe('S-07 Stock Transfer receive / cancel validation', () => {
     expect(transfers.receive).not.toHaveBeenCalled();
     expect(transfers.cancel).not.toHaveBeenCalled();
     expect(transfers.get).not.toHaveBeenCalled();
+  });
+});
+
+describe('ADR-0018 negative stock on send / receive', () => {
+  const warning = {
+    line_no: 1, item_id: itemId, item_code: 'ITM-000001', item_name: 'Ghee', base_uom: 'KG', location_id: fromId,
+    location_name: 'Main Store', current_balance: '3.000000', balance_after: '-7.000000',
+  };
+  it('passes confirmNegative (boolean only) to the repository on send and receive', async () => {
+    const { app, transfers } = setup();
+    expect((await post(app, { ...input, confirmNegative: true })).statusCode).toBe(201);
+    expect(transfers.send).toHaveBeenLastCalledWith({ ...input, confirmNegative: true }, owner);
+    expect((await post(app, { ...input, confirmNegative: false })).statusCode).toBe(201);
+    for (const bad of ['true', 1, null]) expect((await post(app, { ...input, confirmNegative: bad })).statusCode).toBe(400);
+    expect((await post(app, { ...input, confirm_negative: true })).statusCode).toBe(400);
+    const body = { confirmNegative: true, lines: [{ line_id: lineId, received_quantity: '12', variance_reason: 'Two extra bags' }] };
+    expect((await act(app, 'receive', body)).statusCode).toBe(200);
+    expect(transfers.receive).toHaveBeenLastCalledWith(transferId, body, owner);
+    expect((await act(app, 'receive', { ...body, confirmNegative: 'yes' })).statusCode).toBe(400);
+    expect(transfers.receive).toHaveBeenCalledTimes(1);
+  });
+  it('returns 409 STOCK_WILL_GO_NEGATIVE with the affected lines, and 409 NO_STOCK_RECORD', async () => {
+    const { app, transfers } = setup();
+    transfers.send.mockRejectedValueOnce(new AppError(409, 'STOCK_WILL_GO_NEGATIVE', 'Stock at Main Store will go below zero', { lines: [warning] }));
+    const res = await post(app, input);
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: 'STOCK_WILL_GO_NEGATIVE', message: 'Stock at Main Store will go below zero', lines: [warning] });
+    transfers.receive.mockRejectedValueOnce(new AppError(409, 'STOCK_WILL_GO_NEGATIVE', 'x', { lines: [warning] }));
+    const recv = await act(app, 'receive', receiveBody([{ line_id: lineId, received_quantity: '20', variance_reason: 'extra' }]));
+    expect(recv.statusCode).toBe(409);
+    expect(recv.json().lines).toEqual([warning]);
+    transfers.send.mockRejectedValueOnce(new AppError(409, 'NO_STOCK_RECORD', 'lines[0]: Enter opening stock for this item at this location first'));
+    const none = await post(app, input);
+    expect(none.statusCode).toBe(409);
+    expect(none.json()).toMatchObject({ error: 'NO_STOCK_RECORD', message: expect.stringContaining('Enter opening stock') });
   });
 });
 

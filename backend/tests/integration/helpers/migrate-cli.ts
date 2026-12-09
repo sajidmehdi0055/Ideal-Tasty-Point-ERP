@@ -31,3 +31,16 @@ export async function runAuthoritativeMigrate(
     env: { ...process.env, DATABASE_URL: connectionString },
   });
 }
+
+/**
+ * Rolls back the latest migration with the same CLI and arguments as
+ * runAuthoritativeMigrate (`down` = one migration). Used to prove a Down
+ * migration refuses while its data exists, and restores the schema otherwise.
+ */
+export async function runAuthoritativeMigrateDown(connectionString: string, schema: string): Promise<MigrateCliResult> {
+  const args = ['down', '-m', 'migrations', '--no-single-transaction', '--schema', schema, '--migrations-schema', schema];
+  return execFileAsync(process.execPath, [MIGRATE_BIN, ...args], {
+    cwd: resolve('.'),
+    env: { ...process.env, DATABASE_URL: connectionString },
+  });
+}

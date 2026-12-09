@@ -12,7 +12,7 @@ import type { PurchaseRecordRepository } from '../../src/inventory/application/p
 import type { StockLocationRepository } from '../../src/inventory/application/stock-location-repository.js';
 import type { StockRepository } from '../../src/inventory/application/stock-repository.js';
 import type { StockLocation } from '../../src/inventory/domain/stock-location.js';
-import type { StockMovement } from '../../src/inventory/domain/stock.js';
+import type { NegativeStockBalance, StockMovement } from '../../src/inventory/domain/stock.js';
 import type { GoodsReceiptRepository } from '../../src/inventory/application/goods-receipt-repository.js';
 import type { PurchaseOrderRepository } from '../../src/inventory/application/purchase-order-repository.js';
 import type { StockTransferRepository } from '../../src/inventory/application/stock-transfer-repository.js';
@@ -33,6 +33,11 @@ const location: StockLocation = {
 const movement: StockMovement = {
   id: 'd4d4d4d4-4444-4444-8444-444444444444', item_id: itemId, location_id: locationId,
   movement_type: 'OPENING', quantity_delta: '10.000000', reason: null, created_at: '2026-09-26T00:00:00Z',
+};
+const negative: NegativeStockBalance = {
+  item_id: itemId, item_code: 'ITM-000001', item_name: 'Ghee', base_uom: 'KG', location_id: locationId, location_name: 'Main Store',
+  quantity: '-2.000000', negative_since: '2026-12-09T05:00:00.000Z',
+  last_movement: { id: movement.id, movement_type: 'TRANSFER_OUT', quantity_delta: '-5.000000', created_at: '2026-12-09T05:00:00.000Z' },
 };
 const opening = { item_id: itemId, location_id: locationId, quantity: '10' };
 const adjustment = { item_id: itemId, location_id: locationId, quantity_delta: '-2.5', reason: 'Counted wrong at opening' };
@@ -56,6 +61,7 @@ function setup(auth: AuthContext | null = owner) {
     createAdjustment: vi.fn<StockRepository['createAdjustment']>().mockResolvedValue({ ...movement, movement_type: 'ADJUSTMENT', quantity_delta: '-2.500000', reason: adjustment.reason }),
     listBalances: vi.fn<StockRepository['listBalances']>().mockResolvedValue([]),
     listMovements: vi.fn<StockRepository['listMovements']>().mockResolvedValue([movement]),
+    listNegativeBalances: vi.fn<StockRepository['listNegativeBalances']>().mockResolvedValue([negative]),
   } satisfies StockRepository;
   const app = buildApp({
     repository: unusedItemRepository, uomRepository: unusedUomRepository,
@@ -230,6 +236,31 @@ describe('S-04 authorization', () => {
   it.each(reads)('GET %s requires Owner/Manager', async url => {
     expect((await setup(owner).app.inject({ method: 'GET', url })).statusCode).toBe(200);
     expect((await setup(withRoleDefaults({ ...owner, role: 'STAFF' })).app.inject({ method: 'GET', url })).statusCode).toBe(403);
+    expect((await setup(null).app.inject({ method: 'GET', url })).statusCode).toBe(401);
+  });
+});
+
+describe('ADR-0018 D-03 minus list: GET /api/stock/negative-balances', () => {
+  const url = '/api/stock/negative-balances';
+  it('returns the branch-scoped list for Owner and Manager (default roles)', async () => {
+    for (const auth of [owner, manager]) {
+      const { app, stock } = setup(auth);
+      const res = await app.inject({ method: 'GET', url });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual([negative]);
+      expect(stock.listNegativeBalances).toHaveBeenCalledWith(auth);
+    }
+  });
+  it('is refused for a Store Keeper (no default permission); 401 without a session', async () => {
+    const keeper = withRoleDefaults({ userId: 'keeper-1', role: 'STORE_KEEPER', branchId: 'branch-1' });
+    
+    for (const auth of [keeper]) {
+      const { app, stock } = setup(auth);
+      const res = await app.inject({ method: 'GET', url });
+      expect(res.statusCode).toBe(403);
+      expect(res.json()).toMatchObject({ error: 'FORBIDDEN', message: expect.stringContaining('stock.negative.view') });
+      expect(stock.listNegativeBalances).not.toHaveBeenCalled();
+    }
     expect((await setup(null).app.inject({ method: 'GET', url })).statusCode).toBe(401);
   });
 });

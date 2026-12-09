@@ -25,6 +25,11 @@ export class StockService {
     return this.repository.listBalances(stockQuerySchema.parse(query ?? {}), auth);
   }
 
+  async listNegativeBalances(context: unknown) {
+    const auth = requirePermission(context, 'stock.negative.view');
+    return this.repository.listNegativeBalances(auth);
+  }
+
   async listMovements(query: unknown, context: unknown) {
     const auth = requirePermission(context, 'stock.view');
     return this.repository.listMovements(stockQuerySchema.parse(query ?? {}), auth);
