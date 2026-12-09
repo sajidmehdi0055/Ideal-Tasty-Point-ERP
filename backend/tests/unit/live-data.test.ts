@@ -75,19 +75,19 @@ describe('stream hub data delivery (design 6, 8)', () => {
     list: vi.fn(), get: vi.fn(), markRead: vi.fn(), markDelivered: vi.fn(), recordAction: vi.fn(),
     summary: vi.fn(async () => ({ lastSeq: 3, unreadCount: 0, actionCount: 0 })), changesSince: vi.fn(async () => []),
   };
-  function hubApp(rows: LiveChange[], options: { lastSeq?: number; maxEventsPerSecond?: number; resetThreshold?: number; dataCatchUpLimit?: number } = {}) {
+  function hubApp(rows: LiveChange[], options: { lastSeq?: number; maxEventsPerSecond?: number; resetThreshold?: number; dataCatchUpLimit?: number; lifeMs?: number } = {}) {
     const source: LiveDataSource = {
       lastSeq: vi.fn(async () => options.lastSeq ?? rows.at(-1)?.seq ?? 0),
       changesSince: vi.fn(async (_b, seq: number, limit: number) => rows.filter(r => r.seq > seq).slice(0, limit)),
       kitchenSet: vi.fn(async () => null),
     };
     const hub = new NotificationStreamHub(repository, {
-      open: async () => ({ context: manager, sessionId: null, expiresAt: new Date(Date.now() + 40) }), recheck: async () => manager,
+      open: async () => ({ context: manager, sessionId: null, expiresAt: new Date(Date.now() + (options.lifeMs ?? 40)) }), recheck: async () => manager,
     }, { node: 'main', maxEventsPerSecond: options.maxEventsPerSecond ?? 50, resetThreshold: options.resetThreshold ?? 200,
       dataCatchUpLimit: options.dataCatchUpLimit ?? 500, pingMs: 60_000, pollMs: 60_000, recheckMs: 60_000 }, source);
     const app = Fastify();
     app.get('/stream', (request, reply) => hub.handle(request, reply));
-    return { app, source };
+    return { app, source, hub };
   }
   const t = (seq: number, over: Partial<LiveChange> = {}) => change({ seq, id: id(100 + seq), version: String(seq), ...over });
 
@@ -111,11 +111,13 @@ describe('stream hub data delivery (design 6, 8)', () => {
     await app.close();
   });
 
-  it('a v1 id resumes notifications and starts data at now; another node or too far behind gives data_reset', async () => {
+  it('a v1 id resumes notifications and starts data at now with a data_reset; another node or too far behind gives data_reset', async () => {
     const rows = Array.from({ length: 12 }, (_, i) => t(i + 1));
     const v1 = hubApp(rows);
     const fromV1 = frames((await v1.app.inject({ method: 'GET', url: '/stream', headers: { 'x-live-topics': 'TRANSFER', 'last-event-id': 'v1:main:3' } })).body);
-    expect(fromV1.some(f => f.event === 'data' || f.event === 'data_reset')).toBe(false);
+    expect(fromV1.some(f => f.event === 'data')).toBe(false);
+    expect(fromV1.filter(f => f.event === 'data_reset').map(f => f.data)).toEqual([{ types: ['TRANSFER'] }]);
+    expect(fromV1.find(f => f.event === 'data_reset')!.id).toBe('v2:main:3:12');
     await v1.app.close();
     for (const lastId of ['v2:cloud:3:1', 'v2:main:3:1']) {
       const h = hubApp(rows, { dataCatchUpLimit: 5 });
@@ -128,17 +130,48 @@ describe('stream hub data delivery (design 6, 8)', () => {
 
   it('caps: more than the reset threshold of one type, or over the per-second cap, becomes one data_reset', async () => {
     const many = Array.from({ length: 6 }, (_, i) => t(i + 1));
-    const threshold = hubApp(many, { resetThreshold: 5 });
+    const threshold = hubApp(many, { resetThreshold: 5, lifeMs: 1200 });
     const a = frames((await threshold.app.inject({ method: 'GET', url: '/stream', headers: { 'x-live-topics': 'TRANSFER', 'last-event-id': 'v2:main:3:0' } })).body);
     expect(a.filter(f => f.event === 'data')).toHaveLength(0);
     expect(a.filter(f => f.event === 'data_reset').map(f => f.data)).toEqual([{ types: ['TRANSFER'] }]);
     await threshold.app.close();
-    const rate = hubApp(many, { maxEventsPerSecond: 4 });
+    const rate = hubApp(many, { maxEventsPerSecond: 4, lifeMs: 1200 });
     const b = frames((await rate.app.inject({ method: 'GET', url: '/stream', headers: { 'x-live-topics': 'TRANSFER', 'last-event-id': 'v2:main:3:0' } })).body);
     expect(b.filter(f => f.event === 'data')).toHaveLength(4);
     expect(b.filter(f => f.event === 'data_reset').map(f => f.data)).toEqual([{ types: ['TRANSFER'] }]);
     expect(b.at(-2)!.id).toBe('v2:main:3:6');
     await rate.app.close();
+  });
+
+  it('over the cap, a flood of commits gives ONE data_reset per window, sent after the window, not one per commit', async () => {
+    const rows: LiveChange[] = [t(1)];
+    const { app, hub } = hubApp(rows, { maxEventsPerSecond: 2, lifeMs: 60_000 });
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    const address = app.server.address();
+    const controller = new AbortController();
+    const response = await fetch(`http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}/stream`, {
+      signal: controller.signal, headers: { 'x-live-topics': 'TRANSFER', 'last-event-id': 'v2:main:3:1' },
+    });
+    const reader = response.body!.getReader();
+    let text = '';
+    const read = (async () => { for (;;) { const { done, value } = await reader.read(); if (done) return; text += new TextDecoder().decode(value); } })().catch(() => undefined);
+    await vi.waitFor(() => expect(text).toContain('event: hello'));
+    // Wait for the start of a fresh second so the whole flood falls in one window.
+    await new Promise(resolve => setTimeout(resolve, 1000 - (Date.now() % 1000) + 5));
+    for (let seq = 2; seq <= 30; seq += 1) {
+      rows.push(t(seq));
+      hub.dataChanged('b1');
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    await vi.waitFor(() => expect(text).toContain('event: data_reset'), { timeout: 2000 });
+    await new Promise(resolve => setTimeout(resolve, 100));
+    const got = frames(text);
+    expect(got.filter(f => f.event === 'data')).toHaveLength(2);
+    expect(got.filter(f => f.event === 'data_reset')).toHaveLength(1);
+    expect(got.find(f => f.event === 'data_reset')!.id).toBe('v2:main:3:30');
+    controller.abort();
+    await read;
+    await app.close();
   });
 
   it('a data change with no live stream of the branch in this process reads nothing (design 8.4)', async () => {

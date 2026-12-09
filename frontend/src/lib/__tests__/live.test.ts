@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { applyLiveRow, dispatchLiveData, dispatchLiveReset, isNewer, LiveRowMemo, matchesSearch, subscribeLive } from '../live';
+import { describe, expect, it, vi } from 'vitest';
+import { renderHook } from '@testing-library/react';
+import {
+  applyLiveRow, dispatchLiveData, dispatchLiveReset, isNewer, LIVE_RESET_DEBOUNCE_MS, LiveRowMemo, matchesSearch, subscribeLive, useLiveRows,
+} from '../live';
 
 interface Row { id: string; live_version?: string; created_at: string; status: string }
 const row = (id: string, version: string, created: string, status = 'SENT'): Row => ({ id, live_version: version, created_at: created, status });
@@ -61,5 +64,26 @@ describe('live rows (live-data-events design 7.2, 7.3)', () => {
     off();
     dispatchLiveData({ type: 'TRANSFER', id: 't2', version: '2', op: 'UPSERT', fields: {} });
     expect(log).toEqual(['data:t1', 'reset']);
+  });
+
+  it('useLiveRows: a burst of data_reset reloads once, after the burst; nothing after unmount', () => {
+    vi.useFakeTimers();
+    try {
+      const onReset = vi.fn();
+      const { unmount } = renderHook(() => useLiveRows('TRANSFER', { onReset }));
+      for (let i = 0; i < 5; i += 1) {
+        dispatchLiveReset(['TRANSFER']);
+        vi.advanceTimersByTime(200);
+      }
+      expect(onReset).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(LIVE_RESET_DEBOUNCE_MS);
+      expect(onReset).toHaveBeenCalledTimes(1);
+      dispatchLiveReset(['TRANSFER']);
+      unmount();
+      vi.advanceTimersByTime(LIVE_RESET_DEBOUNCE_MS * 2);
+      expect(onReset).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

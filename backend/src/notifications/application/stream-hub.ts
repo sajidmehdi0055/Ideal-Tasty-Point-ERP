@@ -68,7 +68,14 @@ interface LiveStream {
   topics: ReadonlySet<string>;
   dataSeq: number;
   kitchenSet: string[] | null;
+  /**
+   * Rate window (design 8.2): events sent this second, and the types whose
+   * changes over the caps wait for ONE data_reset at the end of the window
+   * (sent after every change of the window, so the reload covers them all).
+   */
   window: { second: number; sent: number };
+  pendingReset: Set<string>;
+  resetTimer: NodeJS.Timeout | null;
   raw: ServerResponse;
   timers: NodeJS.Timeout[];
   chain: Promise<void>;
@@ -145,8 +152,9 @@ export class NotificationStreamHub {
       lastData = await this.live.lastSeq(principal.context.branchId);
       dataSeq = lastData;
       kitchenSet = await this.live.kitchenSet(principal.context);
-      if (header !== undefined && !(parsed && !v2 && parsed.node === this.opts.node)) {
-        // A v1 id resumes notifications only, data from now; a v2 id resumes both.
+      if (header !== undefined) {
+        // A v1 id resumes notifications only: data starts now, with a data_reset
+        // (the screens reload what they may have missed); a v2 id resumes both.
         if (v2 && v2.node === this.opts.node && v2.dataSeq <= lastData && lastData - v2.dataSeq <= this.opts.dataCatchUpLimit) dataSeq = v2.dataSeq;
         else dataReset = true;
       }
@@ -162,7 +170,7 @@ export class NotificationStreamHub {
     });
     const stream: LiveStream = {
       id: randomUUID(), userId: principal.context.userId, principal, context: principal.context, lastSeq: start,
-      askedTopics: this.live ? headerValue(request.headers['x-live-topics']) : undefined, topics: new Set(topics), dataSeq, kitchenSet, window: { second: 0, sent: 0 },
+      askedTopics: this.live ? headerValue(request.headers['x-live-topics']) : undefined, topics: new Set(topics), dataSeq, kitchenSet, window: { second: 0, sent: 0 }, pendingReset: new Set(), resetTimer: null,
       raw, timers: [], chain: Promise.resolve(), closed: false,
     };
     this.write(stream, 'hello', {
@@ -307,6 +315,7 @@ export class NotificationStreamHub {
     if (stream.closed) return;
     stream.closed = true;
     for (const timer of stream.timers) clearTimeout(timer);
+    if (stream.resetTimer) clearTimeout(stream.resetTimer);
     const list = this.byUser.get(stream.userId);
     if (list) {
       const index = list.indexOf(stream);
@@ -379,21 +388,39 @@ export class NotificationStreamHub {
       const perType = new Map<string, number>();
       for (const row of visible) perType.set(row.type, (perType.get(row.type) ?? 0) + 1);
       const resetTypes = new Set([...perType].filter(([, n]) => n > this.opts.resetThreshold).map(([type]) => type));
-      const second = Math.floor(Date.now() / 1000);
+      const now = Date.now();
+      const second = Math.floor(now / 1000);
       if (stream.window.second !== second) stream.window = { second, sent: 0 };
+      for (const type of resetTypes) stream.pendingReset.add(type);
       for (const row of rows) {
         stream.dataSeq = row.seq;
-        if (!visible.includes(row) || resetTypes.has(row.type)) continue;
+        // A type already waiting for this window's reset sends nothing more: the reload covers it.
+        if (!visible.includes(row) || stream.pendingReset.has(row.type)) continue;
         if (stream.window.sent >= this.opts.maxEventsPerSecond) {
-          resetTypes.add(row.type);
+          stream.pendingReset.add(row.type);
           continue;
         }
         stream.window.sent += 1;
         this.write(stream, 'data', { type: row.type, id: row.id, version: row.version, op: row.op, fields: row.fields }, this.idOf(stream));
       }
       stream.dataSeq = lastSeq;
-      if (resetTypes.size > 0) this.write(stream, 'data_reset', { types: [...resetTypes] }, this.idOf(stream));
+      if (stream.pendingReset.size > 0 && !stream.resetTimer) {
+        // At most one data_reset per stream and window, at the window's end (design 8.2, 15).
+        stream.resetTimer = setTimeout(() => this.flushReset(stream), (second + 1) * 1000 - now);
+        stream.resetTimer.unref();
+      }
     }).catch(() => this.close(stream));
+  }
+
+  /** Sends the window's one data_reset, after the changes already queued on the stream. */
+  private flushReset(stream: LiveStream): void {
+    stream.resetTimer = null;
+    stream.chain = stream.chain.then(() => {
+      if (stream.closed || stream.pendingReset.size === 0) return;
+      const types = [...stream.pendingReset];
+      stream.pendingReset = new Set();
+      this.write(stream, 'data_reset', { types }, this.idOf(stream));
+    });
   }
 
   /** 3.1 / 6.4: session and user re-read (no touch); permissions and Kitchen set used for the next deliveries. */

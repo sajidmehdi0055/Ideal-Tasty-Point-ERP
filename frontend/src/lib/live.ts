@@ -48,16 +48,36 @@ export function dispatchLiveReset(types: readonly string[]): void {
   for (const type of types) for (const subscriber of [...(subscribers.get(type) ?? [])]) subscriber.onReset?.();
 }
 
-/** Subscribes for the life of the component; the latest handlers are always used. */
+/** A burst of `data_reset` (one per second at most from the server) gives one reload, this long after the last. */
+export const LIVE_RESET_DEBOUNCE_MS = 500;
+
+/**
+ * Subscribes for the life of the component; the latest handlers are always
+ * used. `onReset` is debounced (LIVE_RESET_DEBOUNCE_MS): a flood of changes
+ * reloads the visible page once, not once per reset.
+ */
 export function useLiveRows(type: LiveType, handlers: Subscriber): void {
   const ref = useRef(handlers);
   useEffect(() => {
     ref.current = handlers;
   });
-  useEffect(() => subscribeLive(type, {
-    onData: event => ref.current.onData?.(event),
-    onReset: () => ref.current.onReset?.(),
-  }), [type]);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const off = subscribeLive(type, {
+      onData: event => ref.current.onData?.(event),
+      onReset: () => {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => {
+          timer = null;
+          ref.current.onReset?.();
+        }, LIVE_RESET_DEBOUNCE_MS);
+      },
+    });
+    return () => {
+      off();
+      if (timer) clearTimeout(timer);
+    };
+  }, [type]);
 }
 
 /** Versions compare as integers; a missing version is older than any. */

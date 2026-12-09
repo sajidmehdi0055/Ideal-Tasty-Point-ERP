@@ -53,7 +53,7 @@ A change is sent to a stream only when, **at send time**: same branch; the type 
 - **Order:** each branch has a gap-free data seq drawn last in the business transaction under the branch counter's lock (`data_change_cursor`), so seqs become visible in commit order; a stream that has sent up to N never misses a later commit ≤ N.
 - **One row per record:** `data_change` keeps the latest change of each record (`(branch, type, key)` primary key). Catch-up from the table therefore gives each changed record **once, at its latest version**. Within one delivery round the hub also sends each record only once (collapse).
 - **Catch-up after reconnect:** from the v2 id's data seq, up to `LIVE_CATCH_UP_LIMIT` changes; beyond it, or for another node, a malformed id or a seq ahead of the server: `data_reset` for all topics.
-- **Caps per stream:** more than `LIVE_RESET_THRESHOLD` changes of one type in one round → one `data_reset` for that type; more than `LIVE_MAX_EVENTS_PER_SECOND` events in a second → the rest of that round becomes one `data_reset`.
+- **Caps per stream:** more than `LIVE_RESET_THRESHOLD` changes of one type in one round, or more than `LIVE_MAX_EVENTS_PER_SECOND` events in a second, put the type on hold for the rest of that one-second window: no more events of it, and **one** `data_reset` for every held type at the end of the window (after all its changes, so the reload covers them). A flood therefore gives at most one reset per stream per second, and the browser debounces the reload (500 ms after the last reset).
 - Data events never touch the session and never count as activity.
 
 ### `identity_changed`: access changes close streams within 1 second
@@ -80,7 +80,7 @@ Identity writes send `NOTIFY identity_changed` in their own transaction (deliver
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `LIVE_MAX_EVENTS_PER_SECOND` | 50 | per stream; the excess becomes one `data_reset` |
+| `LIVE_MAX_EVENTS_PER_SECOND` | 50 | per stream; the excess becomes one `data_reset` at the end of the second |
 | `LIVE_RESET_THRESHOLD` | 200 | changes of one type in one round above this → `data_reset` for that type |
 | `LIVE_CATCH_UP_LIMIT` | 500 | missed changes after a reconnect above this → `data_reset` |
 | `LIVE_RING_SIZE` | 2000 | recent changes kept in memory per branch and process |

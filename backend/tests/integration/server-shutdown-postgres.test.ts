@@ -48,8 +48,21 @@ describe('API shutdown with live notifications (real PostgreSQL, spawned server)
     await admin.end();
   });
 
+  /**
+   * Ports below the Linux ephemeral range (32768-60999), so an outgoing
+   * connection never holds the one picked; still retried on EADDRINUSE.
+   */
   async function start(kind: 'built' | 'tsx', worker: 'on' | 'off'): Promise<Running> {
-    const port = 41000 + Math.floor(Math.random() * 9000);
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await startOn(kind, worker, 20000 + Math.floor(Math.random() * 10000));
+      } catch (error) {
+        if (attempt >= 5 || !(error instanceof Error) || !error.message.includes('EADDRINUSE')) throw error;
+      }
+    }
+  }
+
+  async function startOn(kind: 'built' | 'tsx', worker: 'on' | 'off', port: number): Promise<Running> {
     const args = kind === 'built' ? [resolve(BUILD_DIR, 'server.js')] : [resolve('node_modules/tsx/dist/cli.mjs'), 'src/server.ts'];
     const child = spawn(process.execPath, args, {
       cwd: resolve('.'),
@@ -60,12 +73,19 @@ describe('API shutdown with live notifications (real PostgreSQL, spawned server)
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(r => child.once('exit', (code, signal) => r({ code, signal })));
+    let output = '';
     await new Promise<void>((ready, fail) => {
       const timer = setTimeout(() => fail(new Error('server did not start')), 30_000);
       child.stdout!.on('data', (chunk: Buffer) => {
+        output += chunk.toString();
         if (chunk.toString().includes('Server listening')) { clearTimeout(timer); ready(); }
       });
-      child.once('exit', () => fail(new Error('server exited while starting')));
+      child.stderr!.on('data', (chunk: Buffer) => { output += chunk.toString(); });
+      child.once('exit', () => {
+        clearTimeout(timer);
+        // Let the last output arrive, then name the cause (EADDRINUSE is retried by start()).
+        setTimeout(() => fail(new Error(`server exited while starting: ${output.slice(-500)}`)), 50);
+      });
     });
     return { child, port, exited };
   }
