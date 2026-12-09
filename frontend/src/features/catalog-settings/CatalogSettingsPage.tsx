@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Badge, NoAccessState, PageIntro } from '../../design-system/components';
-import { useCurrentUser } from '../../lib/auth';
-import { canEditInventory } from '../../lib/auth-types';
+import { useCan } from '../../lib/auth';
+import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
 import { UomMasterPanel } from './uom/UomMasterPanel';
 
 type TabKey = 'uom' | 'brands' | 'pack-variants';
@@ -12,10 +12,11 @@ interface LocationState {
 }
 
 // Tab labels as in the approved Figma frame (132:14179).
-const TABS: { key: TabKey; label: string; pending: boolean }[] = [
-  { key: 'uom', label: 'Units of measure', pending: false },
-  { key: 'brands', label: 'Brands', pending: true },
-  { key: 'pack-variants', label: 'Pack variants', pending: true },
+// Identity 1B: each tab needs its master's view permission (ADR-0015).
+const TABS: { key: TabKey; label: string; pending: boolean; view: string }[] = [
+  { key: 'uom', label: 'Units of measure', pending: false, view: 'uom.view' },
+  { key: 'brands', label: 'Brands', pending: true, view: 'brand.view' },
+  { key: 'pack-variants', label: 'Pack variants', pending: true, view: 'pack_variant.view' },
 ];
 
 /** Brands and Pack Variants: backend is live, frontend integration not built yet (shown as Pending). */
@@ -33,9 +34,12 @@ const PENDING_COPY: Record<Exclude<TabKey, 'uom'>, { title: string; message: str
 };
 
 export function CatalogSettingsPage() {
-  const canEditItems = canEditInventory(useCurrentUser().role);
+  const can = useCan();
+  const visibleTabs = TABS.filter(tab => can(tab.view));
   const location = useLocation();
-  const initialTab = (location.state as LocationState | null)?.tab ?? 'uom';
+  const requestedTab = (location.state as LocationState | null)?.tab;
+  const initialTab =
+    visibleTabs.find(tab => tab.key === requestedTab)?.key ?? visibleTabs[0]?.key ?? 'uom';
   const [activeTab, setActiveTab] = useState<TabKey>(initialTab);
   // The UOM tab and the pending tabs render different layouts, so the tab
   // strip remounts on a switch; put focus back on the chosen tab.
@@ -46,19 +50,13 @@ export function CatalogSettingsPage() {
     document.getElementById(`catalog-tab-${activeTab}`)?.focus();
   }, [activeTab]);
 
-  if (!canEditItems) {
-    return (
-      <NoAccessState
-        title="You don't have access to Catalog Settings"
-        who="Owner or Manager"
-        message="Your role doesn't have permission — only Owner or Manager can view or manage units of measure."
-      />
-    );
+  if (visibleTabs.length === 0) {
+    return <NoAccessState title="You don't have access to Catalog Settings" who="" message={NO_PERMISSION_MESSAGE} />;
   }
 
   const tabs = (
     <div role="tablist" aria-label="Catalog Settings" className="flex gap-6 border-b border-line px-4">
-      {TABS.map(tab => {
+      {visibleTabs.map(tab => {
         const selected = activeTab === tab.key;
         return (
           <button
@@ -83,7 +81,7 @@ export function CatalogSettingsPage() {
     </div>
   );
 
-  if (activeTab === 'uom') return <UomMasterPanel tabs={tabs} />;
+  if (activeTab === 'uom') return <UomMasterPanel tabs={tabs} canManage={can('uom.manage')} />;
 
   const pending = PENDING_COPY[activeTab];
   return (

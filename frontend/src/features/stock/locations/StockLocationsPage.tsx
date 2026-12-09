@@ -21,8 +21,8 @@ import {
 } from '../../../design-system/data-table';
 import { LockIcon, WarehouseIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
-import { useCurrentUser } from '../../../lib/auth';
-import { canEditInventory } from '../../../lib/auth-types';
+import { useCan } from '../../../lib/auth';
+import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { useMediaQuery } from '../../../lib/use-media-query';
 import { createLocation, listBalances, listLocations, updateLocation } from '../api';
 import { Checkbox } from '../components/Checkbox';
@@ -32,7 +32,7 @@ import { isPositiveQuantity } from '../quantity';
 import { LOCATION_TYPE_LABELS, type StockLocation } from '../types';
 import { CannotDeactivateDialog, DeactivateDialog, isBlockedReason, type BlockedReason } from './DeactivateDialogs';
 import { LocationFormDialog, type LocationFormValues } from './LocationFormDialog';
-import { LOCATION_COLUMNS, LocationCards, LocationsTable } from './LocationsList';
+import { LOCATION_COLUMNS, LOCATION_COLUMNS_READ_ONLY, LocationCards, LocationsTable } from './LocationsList';
 
 type Status = 'loading' | 'live' | 'error';
 
@@ -62,22 +62,41 @@ function locationTiles(locations: StockLocation[]): SummaryTile[] {
   ];
 }
 
-/** Stock Locations screen (UI-STOCK-001 L1–L8, Direction A refresh). Reads and writes are Owner / Manager; `active` is Owner only. */
-export function StockLocationsPage() {
-  const { role } = useCurrentUser();
-  if (!canEditInventory(role)) {
-    return <NoAccessState title="You don't have access to Stock Locations" who="Owner and Manager" />;
-  }
-  return <StockLocationsContent isOwner={role === 'OWNER'} />;
+interface Permissions {
+  canManage: boolean;
+  canDeactivate: boolean;
+  /** Balances ("Items in stock") need stock.view. */
+  canViewStock: boolean;
 }
 
-function StockLocationsContent({ isOwner }: { isOwner: boolean }) {
+/**
+ * Stock Locations screen (UI-STOCK-001 L1–L8, Direction A refresh). ADR-0015: needs `location.view`;
+ * New location / Rename need `location.manage`; Activate / Deactivate need `location.deactivate` (Owner only).
+ */
+export function StockLocationsPage() {
+  const can = useCan();
+  if (!can('location.view')) {
+    return <NoAccessState title="You don't have access to Stock Locations" who="" message={NO_PERMISSION_MESSAGE} />;
+  }
+  return (
+    <StockLocationsContent
+      canManage={can('location.manage')}
+      canDeactivate={can('location.deactivate')}
+      canViewStock={can('stock.view')}
+    />
+  );
+}
+
+function StockLocationsContent({ canManage, canDeactivate, canViewStock }: Permissions) {
   const isWide = useMediaQuery('(min-width: 768px)');
   const toast = useToast();
-  const settings = useTableSettings('stock-locations', LOCATION_COLUMNS);
+  const settings = useTableSettings(
+    'stock-locations',
+    canManage || canDeactivate ? LOCATION_COLUMNS : LOCATION_COLUMNS_READ_ONLY,
+  );
   const searchRef = useRef<HTMLInputElement>(null);
   const [locations, setLocations] = useState<StockLocation[]>([]);
-  const [itemsInStock, setItemsInStock] = useState<Map<string, number>>(new Map());
+  const [itemsInStock, setItemsInStock] = useState<Map<string, number> | null>(canViewStock ? new Map() : null);
   const [status, setStatus] = useState<Status>('loading');
   const [loadError, setLoadError] = useState('');
   const [reloadToken, setReloadToken] = useState(0);
@@ -95,12 +114,16 @@ function StockLocationsContent({ isOwner }: { isOwner: boolean }) {
     async function load() {
       setStatus(current => (current === 'live' ? 'live' : 'loading'));
       try {
-        const [locationList, balances] = await Promise.all([listLocations(), listBalances()]);
+        // Without stock.view the balances call would be refused, so it is not made.
+        const [locationList, balances] = await Promise.all([listLocations(), canViewStock ? listBalances() : null]);
         if (ignore) return;
-        const counts = new Map<string, number>();
-        for (const balance of balances) {
-          if (isPositiveQuantity(balance.quantity)) {
-            counts.set(balance.location_id, (counts.get(balance.location_id) ?? 0) + 1);
+        let counts: Map<string, number> | null = null;
+        if (balances) {
+          counts = new Map<string, number>();
+          for (const balance of balances) {
+            if (isPositiveQuantity(balance.quantity)) {
+              counts.set(balance.location_id, (counts.get(balance.location_id) ?? 0) + 1);
+            }
           }
         }
         setLocations(locationList);
@@ -116,7 +139,7 @@ function StockLocationsContent({ isOwner }: { isOwner: boolean }) {
     return () => {
       ignore = true;
     };
-  }, [reloadToken]);
+  }, [reloadToken, canViewStock]);
 
   const reload = () => setReloadToken(token => token + 1);
 
@@ -150,7 +173,7 @@ function StockLocationsContent({ isOwner }: { isOwner: boolean }) {
     setActionError(undefined);
     // Known from the loaded data: say so straight away instead of a confirmation
     // that would claim the location is empty. The server stays the final guard.
-    if ((itemsInStock.get(location.id) ?? 0) > 0) {
+    if ((itemsInStock?.get(location.id) ?? 0) > 0) {
       setDialog({ kind: 'blocked', location, reason: 'LOCATION_HAS_STOCK' });
     } else if (locations.some(child => child.parent_id === location.id && child.active)) {
       setDialog({ kind: 'blocked', location, reason: 'LOCATION_HAS_ACTIVE_CHILDREN' });
@@ -202,7 +225,8 @@ function StockLocationsContent({ isOwner }: { isOwner: boolean }) {
   const listProps = {
     rows,
     itemsInStock,
-    isOwner,
+    canManage,
+    canDeactivate,
     busyId,
     onRename: (location: StockLocation) => {
       setActionError(undefined);
@@ -214,7 +238,7 @@ function StockLocationsContent({ isOwner }: { isOwner: boolean }) {
 
   const isEmpty = status === 'live' && locations.length === 0;
 
-  const ownerNote = !isOwner ? (
+  const ownerNote = !canDeactivate ? (
     <p className="flex items-center gap-1.5 text-xs text-ink-muted">
       <LockIcon className="h-3.5 w-3.5 shrink-0" />
       Only the Owner can activate or deactivate locations
@@ -288,9 +312,11 @@ function StockLocationsContent({ isOwner }: { isOwner: boolean }) {
         title="No stock locations yet"
         message="Add your main store first, then kitchens and the freezers inside them. Stock can only be recorded against a location."
         action={
-          <Button onClick={openCreate}>
-            New location
-          </Button>
+          canManage ? (
+            <Button onClick={openCreate}>
+              New location
+            </Button>
+          ) : undefined
         }
       />
     );
@@ -307,7 +333,7 @@ function StockLocationsContent({ isOwner }: { isOwner: boolean }) {
   const footer =
     status === 'live' && !isEmpty ? (
       <p className={`text-xs text-ink-muted ${isWide ? 'border-t border-line px-4 py-3' : 'px-1'}`}>
-        “Items in stock” = items with a balance above zero{isOwner ? ' · deactivate is Owner only' : ''}
+        “Items in stock” = items with a balance above zero{canDeactivate ? ' · deactivate is Owner only' : ''}
       </p>
     ) : null;
 
@@ -326,9 +352,11 @@ function StockLocationsContent({ isOwner }: { isOwner: boolean }) {
         title={PAGE_TITLE}
         description={PAGE_DESCRIPTION}
         actions={
-          <Button onClick={openCreate} className="font-semibold">
-            New location
-          </Button>
+          canManage ? (
+            <Button onClick={openCreate} className="font-semibold">
+              New location
+            </Button>
+          ) : undefined
         }
       />
 
@@ -370,7 +398,7 @@ function StockLocationsContent({ isOwner }: { isOwner: boolean }) {
         <CannotDeactivateDialog
           location={dialog.location}
           reason={dialog.reason}
-          itemsInStock={itemsInStock.get(dialog.location.id)}
+          itemsInStock={itemsInStock?.get(dialog.location.id)}
           onClose={() => setDialog(null)}
         />
       ) : null}

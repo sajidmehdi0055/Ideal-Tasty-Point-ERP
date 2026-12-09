@@ -88,7 +88,7 @@ describe('StockLocationsPage (UI-STOCK-002, desktop)', () => {
   it('shows a 403 from the server as a permission message with Try again', async () => {
     vi.mocked(stockApi.listLocations).mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'Forbidden'));
     renderPage();
-    expect(await screen.findByText(/only owner or manager can view or manage stock/i)).toBeInTheDocument();
+    expect(await screen.findByText(/you don't have permission for this\. an owner can give it to you in administration → roles & permissions/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 

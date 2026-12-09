@@ -108,7 +108,7 @@ describe('format', () => {
   });
 
   it('maps errors to page messages without leaking internals', () => {
-    expect(describeStockError(new ApiError(403, 'FORBIDDEN', 'x'))).toMatch(/only owner or manager/i);
+    expect(describeStockError(new ApiError(403, 'FORBIDDEN', 'x'))).toMatch(/you don't have permission for this\. an owner can give it to you in administration → roles & permissions/i);
     expect(describeStockError(new ApiError(401, 'UNAUTHENTICATED', 'x'))).toMatch(/not signed in/i);
     expect(describeStockError(new ApiError(404, 'NOT_FOUND', 'x'))).toMatch(/no longer exists — refresh/i);
     expect(describeStockError(new ApiError(500, 'INTERNAL_ERROR', 'Operation failed'))).toBe('Operation failed');

@@ -10,11 +10,15 @@ export const UOM_COLUMNS: readonly ColumnDef[] = [
   { id: 'actions', label: 'Actions', required: true, minWidth: 180, defaultWidth: 220, align: 'right', resizable: false },
 ];
 
+/** Without `uom.manage` there are no row actions, so no Actions column. */
+export const UOM_COLUMNS_READ_ONLY: readonly ColumnDef[] = UOM_COLUMNS.filter(column => column.id !== 'actions');
+
 interface UomTableProps {
   uoms: Uom[];
   settings: TableSettings;
-  onEdit: (uom: Uom) => void;
-  onToggleActive: (uom: Uom) => void;
+  /** Leave out (with onToggleActive) for a read-only list. */
+  onEdit?: ((uom: Uom) => void) | undefined;
+  onToggleActive?: ((uom: Uom) => void) | undefined;
   togglingId?: string | undefined;
 }
 
@@ -36,7 +40,7 @@ export function UomTable({ uoms, settings, onEdit, onToggleActive, togglingId }:
               <ActiveStatusBadge active={uom.active} />
             </DataCell>
           ) : null}
-          {show('actions') ? (
+          {show('actions') && onEdit && onToggleActive ? (
             <DataCell align="right">
               <div className="flex justify-end gap-1.5">
                 <Button size="xs" variant="secondary" onClick={() => onEdit(uom)}>

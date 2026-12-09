@@ -1,7 +1,10 @@
 import type { CurrentUser, Role } from '../../lib/auth-types';
 
-/** `UserSummary` from docs/engineering/identity-1a-contract.md. */
-export interface UserSummary extends CurrentUser {
+/**
+ * `UserSummary` from docs/engineering/identity-1a-contract.md. The 1B contract
+ * adds `permissions` only to the auth answers, so it is not expected here.
+ */
+export interface UserSummary extends Omit<CurrentUser, 'permissions'> {
   active: boolean;
   locked_until: string | null;
   last_login_at: string | null;

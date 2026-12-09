@@ -21,8 +21,8 @@ import {
   useSlashFocus,
   useTableSettings,
 } from '../../design-system/data-table';
-import { useCurrentUser } from '../../lib/auth';
-import { canEditInventory } from '../../lib/auth-types';
+import { useCan } from '../../lib/auth';
+import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
 import { ApiError } from '../../lib/api-client';
 import { listItems } from './api';
 import { ITEM_COLUMNS, ItemTable } from './components/ItemTable';
@@ -74,8 +74,16 @@ function buildTiles(items: Item[]): SummaryTile[] {
   ];
 }
 
+/** Item Master list. Needs `item.view`; New item needs `item.create`, row Edit needs `item.edit` (ADR-0015). */
 export function ItemListPage() {
-  const canEditItems = canEditInventory(useCurrentUser().role);
+  const can = useCan();
+  if (!can('item.view')) {
+    return <NoAccessState title="You don't have access to Item Master" who="" message={NO_PERMISSION_MESSAGE} />;
+  }
+  return <ItemListContent canCreate={can('item.create')} canEdit={can('item.edit')} />;
+}
+
+function ItemListContent({ canCreate, canEdit }: { canCreate: boolean; canEdit: boolean }) {
   const [items, setItems] = useState<Item[]>([]);
   const [status, setStatus] = useState<Status>('loading');
   const [error, setError] = useState('');
@@ -149,7 +157,7 @@ export function ItemListPage() {
     <PageIntro
       title="All items"
       description="Every item the restaurant buys, makes or sells. Item code is given by the system and never changes."
-      actions={canEditItems && status !== 'forbidden' ? newItemLink('md') : undefined}
+      actions={canCreate && status !== 'forbidden' ? newItemLink('md') : undefined}
     />
   );
 
@@ -157,7 +165,7 @@ export function ItemListPage() {
     return (
       <div className="flex flex-col gap-5">
         {intro}
-        <NoAccessState who="Owner or Manager" message="Only Owner or Manager can view items. Ask the owner for access." />
+        <NoAccessState who="" message={NO_PERMISSION_MESSAGE} />
       </div>
     );
   }
@@ -230,14 +238,14 @@ export function ItemListPage() {
               message={
                 appliedSearch
                   ? 'Check the spelling, or search by item code instead.'
-                  : canEditItems
+                  : canCreate
                     ? 'Create your first item to get started. Its item code is given automatically.'
-                    : 'Only Owner or Manager can create items.'
+                    : 'Items appear here once someone with permission to create items adds them.'
               }
-              action={!appliedSearch && canEditItems ? newItemLink('sm') : undefined}
+              action={!appliedSearch && canCreate ? newItemLink('sm') : undefined}
             />
           ) : (
-            <ItemTable items={shownItems} canEdit={canEditItems} settings={settings} />
+            <ItemTable items={shownItems} canEdit={canEdit} settings={settings} />
           )
         ) : null}
 

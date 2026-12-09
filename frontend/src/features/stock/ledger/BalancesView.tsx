@@ -54,7 +54,8 @@ interface BalancesViewProps {
   /** Opens the Opening stock dialog from the empty state; omitted where Opening stock is not offered (mobile, G7). */
   onAddOpening?: (() => void) | undefined;
   onHistory: (balance: StockBalance) => void;
-  onAdjust: (balance: StockBalance) => void;
+  /** Omitted without `stock.adjust` (ADR-0015): no Adjust action is shown. */
+  onAdjust?: ((balance: StockBalance) => void) | undefined;
 }
 
 interface Group {
@@ -245,7 +246,7 @@ function GroupHeading({ group }: { group: Group }) {
 
 interface RowActions {
   onHistory: (balance: StockBalance) => void;
-  onAdjust: (balance: StockBalance) => void;
+  onAdjust?: ((balance: StockBalance) => void) | undefined;
 }
 
 function BalancesTable({ groups, settings, onHistory, onAdjust }: { groups: Group[]; settings: TableSettings } & RowActions) {
@@ -284,15 +285,17 @@ function GroupRows({ group, density, onHistory, onAdjust }: { group: Group; dens
                 // Figma R1 / R4: 30px icon button, 24px tall in Compact.
                 className={density === 'compact' ? 'h-6! w-[30px]!' : 'h-[30px]! w-[30px]!'}
               />
-              <Button
-                size="xs"
-                variant="secondary"
-                className={density === 'compact' ? 'h-[25px]!' : ''}
-                aria-label={`Adjust ${balance.item_name} at ${group.label}`}
-                onClick={() => onAdjust(balance)}
-              >
-                Adjust
-              </Button>
+              {onAdjust ? (
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  className={density === 'compact' ? 'h-[25px]!' : ''}
+                  aria-label={`Adjust ${balance.item_name} at ${group.label}`}
+                  onClick={() => onAdjust(balance)}
+                >
+                  Adjust
+                </Button>
+              ) : null}
             </span>
           </DataCell>
         </DataRow>
@@ -324,7 +327,7 @@ function BalanceCards({ groups, onHistory, onAdjust }: { groups: Group[] } & Row
                   label={`Actions for ${balance.item_name} at ${group.label}`}
                   items={[
                     { label: 'History', onSelect: () => onHistory(balance) },
-                    { label: 'Adjust', onSelect: () => onAdjust(balance) },
+                    ...(onAdjust ? [{ label: 'Adjust', onSelect: () => onAdjust(balance) }] : []),
                   ]}
                 />
               </li>

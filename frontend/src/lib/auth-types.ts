@@ -13,6 +13,9 @@ export const ROLE_LABELS: Record<Role, string> = {
   STORE_KEEPER: 'Store Keeper',
 };
 
+/** A permission code from the ADR-0015 catalog, e.g. 'item.create'. */
+export type PermissionCode = string;
+
 export interface CurrentUser {
   id: string;
   username: string;
@@ -20,6 +23,8 @@ export interface CurrentUser {
   role: Role;
   branch_id: string;
   must_change_password: boolean;
+  /** Effective permissions (Identity 1B): role permissions plus Allow, minus Block. Full catalog for an Owner. */
+  permissions: PermissionCode[];
 }
 
 export interface LoginResult {
@@ -35,7 +40,20 @@ export interface LoginResult {
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 200;
 
-/** Inventory permission rule kept until slice 1B: Owner and Manager can edit; Store Keeper cannot. */
-export function canEditInventory(role: Role): boolean {
-  return role === 'OWNER' || role === 'MANAGER';
+/**
+ * Identity 1B: every show / hide decision uses the user's effective
+ * permissions, never the role. A user object without the field (an older
+ * server answer) has no permissions.
+ */
+export function can(user: Pick<CurrentUser, 'permissions'> | null | undefined, code: PermissionCode): boolean {
+  return Array.isArray(user?.permissions) && user.permissions.includes(code);
 }
+
+/** True when the user has at least one of the codes. */
+export function canAny(user: Pick<CurrentUser, 'permissions'> | null | undefined, codes: readonly PermissionCode[]): boolean {
+  return codes.some(code => can(user, code));
+}
+
+/** Text for a 403 FORBIDDEN, or a page opened without its view permission. */
+export const NO_PERMISSION_MESSAGE =
+  "You don't have permission for this. An Owner can give it to you in Administration → Roles & permissions.";

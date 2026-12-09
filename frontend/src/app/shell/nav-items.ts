@@ -4,24 +4,25 @@ import {
   PackageIcon,
   ReceiptTextIcon,
   SlidersHorizontalIcon,
+  ShieldCheckIcon,
   TruckIcon,
   UsersIcon,
   WarehouseIcon,
 } from '../../design-system/icons';
-import type { Role } from '../../lib/auth-types';
+import { canAny, type PermissionCode } from '../../lib/auth-types';
 
 export interface NavItem {
   to: string;
   label: string;
   pending: boolean;
   icon: ComponentType<SVGProps<SVGSVGElement>>;
+  /** Identity 1B: shown only when the user has at least one of these (the screen's view permission). */
+  permissions: readonly PermissionCode[];
 }
 
 export interface NavSection {
   label: string;
   items: NavItem[];
-  /** Only rendered for these roles (Identity 1A: Administration is Owner only). Absent = everyone. */
-  roles?: readonly Role[];
 }
 
 // UI-UOM-001: sections match the approved Figma sidebar (node 4:2) — Item
@@ -32,32 +33,61 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     label: 'Inventory',
     items: [
-      { to: '/items', label: 'Item Master', pending: false, icon: PackageIcon },
-      { to: '/catalog-settings', label: 'Catalog Settings', pending: false, icon: SlidersHorizontalIcon },
+      { to: '/items', label: 'Item Master', pending: false, icon: PackageIcon, permissions: ['item.view'] },
+      {
+        to: '/catalog-settings',
+        label: 'Catalog Settings',
+        pending: false,
+        icon: SlidersHorizontalIcon,
+        permissions: ['uom.view', 'brand.view', 'pack_variant.view'],
+      },
     ],
   },
   {
     label: 'Purchasing',
     items: [
-      { to: '/suppliers', label: 'Suppliers', pending: true, icon: TruckIcon },
-      { to: '/purchases', label: 'Purchases & Rates', pending: true, icon: ReceiptTextIcon },
+      { to: '/suppliers', label: 'Suppliers', pending: true, icon: TruckIcon, permissions: ['supplier.view'] },
+      {
+        to: '/purchases',
+        label: 'Purchases & Rates',
+        pending: true,
+        icon: ReceiptTextIcon,
+        permissions: ['purchase.view'],
+      },
     ],
   },
   {
     label: 'Stock',
     items: [
-      { to: '/stock/locations', label: 'Stock Locations', pending: false, icon: WarehouseIcon },
-      { to: '/stock/ledger', label: 'Stock Ledger', pending: false, icon: BoxesIcon },
+      {
+        to: '/stock/locations',
+        label: 'Stock Locations',
+        pending: false,
+        icon: WarehouseIcon,
+        permissions: ['location.view'],
+      },
+      { to: '/stock/ledger', label: 'Stock Ledger', pending: false, icon: BoxesIcon, permissions: ['stock.view'] },
     ],
   },
   {
     label: 'Administration',
-    roles: ['OWNER'],
-    items: [{ to: '/admin/users', label: 'Users', pending: false, icon: UsersIcon }],
+    items: [
+      { to: '/admin/users', label: 'Users', pending: false, icon: UsersIcon, permissions: ['users.manage'] },
+      {
+        to: '/admin/permissions',
+        label: 'Roles & permissions',
+        pending: false,
+        icon: ShieldCheckIcon,
+        permissions: ['users.manage'],
+      },
+    ],
   },
 ];
 
-/** The sections the signed-in user may see. */
-export function navSectionsFor(role: Role): NavSection[] {
-  return NAV_SECTIONS.filter(section => !section.roles || section.roles.includes(role));
+/** The entries the signed-in user may see; a section with none left is not shown. */
+export function navSectionsFor(permissions: readonly PermissionCode[]): NavSection[] {
+  const user = { permissions: [...permissions] };
+  return NAV_SECTIONS.map(section => ({ ...section, items: section.items.filter(item => canAny(user, item.permissions)) })).filter(
+    section => section.items.length > 0,
+  );
 }

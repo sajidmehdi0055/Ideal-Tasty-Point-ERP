@@ -1,4 +1,5 @@
 import { ApiError } from '../../lib/api-client';
+import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
 
 // Times are shown in the restaurant's zone regardless of the device's zone
 // (UI-STOCK-001: "Times shown in Asia/Karachi").
@@ -27,7 +28,7 @@ export function describeStockError(error: unknown): string {
     return 'Not signed in — your session has ended. Sign in again.';
   }
   if (error.status === 403) {
-    return "Your current role doesn't have permission — only Owner or Manager can view or manage stock.";
+    return NO_PERMISSION_MESSAGE;
   }
   if (error.status === 404) return 'This record no longer exists — refresh the page.';
   return error.message;

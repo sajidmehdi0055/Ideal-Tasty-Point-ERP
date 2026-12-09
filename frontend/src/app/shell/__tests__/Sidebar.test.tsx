@@ -4,13 +4,14 @@ import { MemoryRouter } from 'react-router-dom';
 import { SidebarPanel, SidebarRail, type SidebarPanelVariant } from '../Sidebar';
 import { navSectionsFor } from '../nav-items';
 import type { Role } from '../../../lib/auth-types';
+import { defaultPermissions } from '../../../test/permissions';
 
 function renderPanel(variant: SidebarPanelVariant, collapsed: string[] = [], role: Role = 'MANAGER') {
   return render(
     <MemoryRouter initialEntries={['/items']}>
       <SidebarPanel
         variant={variant}
-        sections={navSectionsFor(role)}
+        sections={navSectionsFor(defaultPermissions(role))}
         navLabel="Primary"
         collapsedGroups={new Set(collapsed)}
         onToggleGroup={vi.fn()}
@@ -37,14 +38,14 @@ describe('SidebarPanel', () => {
   it('shows the Users link in the icon rail for an Owner only', () => {
     const { unmount } = render(
       <MemoryRouter>
-        <SidebarRail sections={navSectionsFor('OWNER')} onExpand={vi.fn()} expandLabel="Pin sidebar" />
+        <SidebarRail sections={navSectionsFor(defaultPermissions('OWNER'))} onExpand={vi.fn()} expandLabel="Pin sidebar" />
       </MemoryRouter>,
     );
     expect(screen.getByRole('link', { name: 'Users' })).toBeInTheDocument();
     unmount();
     render(
       <MemoryRouter>
-        <SidebarRail sections={navSectionsFor('MANAGER')} onExpand={vi.fn()} expandLabel="Pin sidebar" />
+        <SidebarRail sections={navSectionsFor(defaultPermissions('MANAGER'))} onExpand={vi.fn()} expandLabel="Pin sidebar" />
       </MemoryRouter>,
     );
     expect(screen.queryByRole('link', { name: 'Users' })).not.toBeInTheDocument();
@@ -93,7 +94,7 @@ describe('SidebarRail', () => {
   it('labels every icon link and its expand button', () => {
     render(
       <MemoryRouter initialEntries={['/catalog-settings']}>
-        <SidebarRail sections={navSectionsFor('MANAGER')} onExpand={vi.fn()} expandLabel="Pin sidebar" />
+        <SidebarRail sections={navSectionsFor(defaultPermissions('MANAGER'))} onExpand={vi.fn()} expandLabel="Pin sidebar" />
       </MemoryRouter>,
     );
     expect(screen.getByRole('link', { name: 'Catalog Settings' })).toHaveAttribute('aria-current', 'page');
@@ -116,7 +117,7 @@ describe('Active item styling (UI-REFRESH-001, Direction A)', () => {
   it('the active rail icon is tinted and has the left indicator bar', () => {
     render(
       <MemoryRouter initialEntries={['/stock/ledger']}>
-        <SidebarRail sections={navSectionsFor('MANAGER')} onExpand={vi.fn()} expandLabel="Pin sidebar" />
+        <SidebarRail sections={navSectionsFor(defaultPermissions('MANAGER'))} onExpand={vi.fn()} expandLabel="Pin sidebar" />
       </MemoryRouter>,
     );
     const active = screen.getByRole('link', { name: 'Stock Ledger' });
@@ -130,5 +131,58 @@ describe('Active item styling (UI-REFRESH-001, Direction A)', () => {
     const html = container.innerHTML;
     expect(html).not.toMatch(/#[0-9a-f]{3,6}\b/i);
     expect(html).not.toMatch(/\b(bg|text|border)-(white|black|slate|gray|zinc|neutral|red|blue|amber|green)\b/);
+  });
+});
+
+describe('Sidebar visibility by permission (Identity 1B)', () => {
+  function renderWith(permissions: string[]) {
+    return render(
+      <MemoryRouter initialEntries={['/items']}>
+        <SidebarPanel
+          variant="pinned"
+          sections={navSectionsFor(permissions)}
+          navLabel="Primary"
+          collapsedGroups={new Set()}
+          onToggleGroup={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+  }
+  const linkNames = () => screen.queryAllByRole('link').map(link => link.textContent);
+
+  it('shows a Store Keeper with item.view and stock.view only Item Master and Stock Ledger', () => {
+    renderWith(['item.view', 'item.create', 'stock.view', 'stock.adjust']);
+    expect(linkNames()).toEqual(['Item Master', 'Stock Ledger']);
+    expect(screen.getByRole('button', { name: 'Inventory' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stock' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Purchasing' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Administration' })).not.toBeInTheDocument();
+  });
+
+  it('shows nothing (and no sections) without any view permission', () => {
+    renderWith(['item.create', 'stock.adjust']);
+    expect(linkNames()).toEqual([]);
+    expect(screen.queryByRole('button', { name: 'Inventory' })).not.toBeInTheDocument();
+  });
+
+  it.each([['uom.view'], ['brand.view'], ['pack_variant.view']])('shows Catalog Settings with %s alone', code => {
+    renderWith([code]);
+    expect(linkNames()).toEqual(['Catalog Settings']);
+  });
+
+  it('maps Stock Locations to location.view and keeps Purchasing entries pending but only with their view permission', () => {
+    renderWith(['location.view', 'supplier.view']);
+    expect(linkNames()).toEqual(['SuppliersPending', 'Stock Locations']);
+    expect(screen.getByRole('link', { name: /suppliers/i })).toHaveTextContent('Pending');
+    expect(screen.queryByRole('link', { name: /purchases & rates/i })).not.toBeInTheDocument();
+  });
+
+  it('shows Administration → Users and Roles & permissions only with users.manage', () => {
+    const { unmount } = renderWith(defaultPermissions('MANAGER'));
+    expect(screen.queryByRole('link', { name: 'Roles & permissions' })).not.toBeInTheDocument();
+    unmount();
+    renderWith(['users.manage']);
+    expect(linkNames()).toEqual(['Users', 'Roles & permissions']);
+    expect(screen.getByRole('link', { name: 'Roles & permissions' })).toHaveAttribute('href', '/admin/permissions');
   });
 });

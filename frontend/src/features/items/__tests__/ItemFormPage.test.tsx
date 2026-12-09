@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
-import type { Role } from '../../../lib/auth-types';
-import { TestAuthProvider, fakeUser } from '../../../test/auth';
+import type { CurrentUser, Role } from '../../../lib/auth-types';
+import { TestAuthProvider, fakeUser, userWith } from '../../../test/auth';
 import { ApiError } from '../../../lib/api-client';
 import { ToastProvider } from '../../../design-system/components';
 import { ItemFormPage } from '../ItemFormPage';
@@ -25,9 +25,9 @@ const item: Item = {
   updated_at: '2026-09-17T00:00:00Z',
 };
 
-function renderAt(path: string, state?: unknown, role: Role = 'OWNER') {
+function renderAt(path: string, state?: unknown, role: Role | CurrentUser = 'OWNER') {
   return render(
-    <TestAuthProvider user={fakeUser(role)}>
+    <TestAuthProvider user={typeof role === 'string' ? fakeUser(role) : role}>
       <ToastProvider>
         <MemoryRouter initialEntries={[{ pathname: path, state }]}>
           <Routes>
@@ -98,6 +98,21 @@ describe('ItemFormPage', () => {
     expect(screen.queryByLabelText(/item name/i)).not.toBeInTheDocument();
   });
 
+  it('create needs item.create and edit needs item.edit (Identity 1B)', async () => {
+    const first = renderAt('/items/new', undefined, userWith(['item.view', 'item.edit']));
+    expect(screen.getByText(/you don't have permission to create items/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/item name/i)).not.toBeInTheDocument();
+    first.unmount();
+
+    const second = renderAt('/items/1/edit', undefined, userWith(['item.view', 'item.create']));
+    expect(screen.getByText(/you don't have permission to edit items/i)).toBeInTheDocument();
+    expect(itemsApi.getItem).not.toHaveBeenCalled();
+    second.unmount();
+
+    renderAt('/items/new', undefined, userWith(['item.create']));
+    expect(screen.getByLabelText(/item name/i)).toBeInTheDocument();
+  });
+
   it('fetches the item by id on a direct navigation with no router state, showing loading then the prefilled form', async () => {
     let resolveGetItem!: (value: Item) => void;
     vi.mocked(itemsApi.getItem).mockReturnValue(
@@ -133,7 +148,7 @@ describe('ItemFormPage', () => {
     vi.mocked(itemsApi.getItem).mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'no permission'));
     renderAt('/items/1/edit');
 
-    expect(await screen.findByText(/only owner or manager can create or edit items/i)).toBeInTheDocument();
+    expect(await screen.findByText(/you don't have permission for this\. an owner can give it to you in administration → roles & permissions/i)).toBeInTheDocument();
   });
 
   it('reloads the item when the user clicks Try again after a failed load', async () => {

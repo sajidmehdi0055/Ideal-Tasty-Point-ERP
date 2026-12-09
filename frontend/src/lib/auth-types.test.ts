@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import { can, canAny } from './auth-types';
+import { fakeUser, userWith } from '../test/auth';
+import { ALL_CODES, GRANTABLE_CODES, PERMISSION_CATALOG } from '../test/permissions';
+
+describe('can / canAny (Identity 1B)', () => {
+  it('checks the effective permission list, not the role', () => {
+    const keeper = userWith(['item.view', 'stock.adjust']);
+    expect(can(keeper, 'item.view')).toBe(true);
+    expect(can(keeper, 'stock.adjust')).toBe(true);
+    expect(can(keeper, 'item.create')).toBe(false);
+    // A Manager whose list lacks a code cannot do it, whatever the role.
+    expect(can(fakeUser('MANAGER', { permissions: ['item.view'] }), 'item.edit')).toBe(false);
+  });
+
+  it('is false without a user or without a permissions field (older server answer)', () => {
+    expect(can(null, 'item.view')).toBe(false);
+    expect(can(undefined, 'item.view')).toBe(false);
+    expect(can({} as { permissions: string[] }, 'item.view')).toBe(false);
+  });
+
+  it('canAny is true when one of the codes is held', () => {
+    const user = userWith(['brand.view']);
+    expect(canAny(user, ['uom.view', 'brand.view'])).toBe(true);
+    expect(canAny(user, ['uom.view', 'pack_variant.view'])).toBe(false);
+    expect(canAny(user, [])).toBe(false);
+  });
+});
+
+describe('fakeUser defaults follow ADR-0015 starting values', () => {
+  it('Owner has the whole catalog, including the Owner-only codes', () => {
+    expect(fakeUser('OWNER').permissions).toEqual(ALL_CODES);
+    expect(can(fakeUser('OWNER'), 'users.manage')).toBe(true);
+    expect(can(fakeUser('OWNER'), 'location.deactivate')).toBe(true);
+  });
+
+  it('Manager has every grantable code and none of the Owner-only ones', () => {
+    const manager = fakeUser('MANAGER');
+    expect(manager.permissions).toEqual(GRANTABLE_CODES);
+    for (const ownerOnly of PERMISSION_CATALOG.filter(item => item.owner_only)) {
+      expect(can(manager, ownerOnly.code)).toBe(false);
+    }
+    expect(['supplier.deactivate', 'location.deactivate', 'users.manage'].every(code => !GRANTABLE_CODES.includes(code))).toBe(true);
+  });
+
+  it('Store Keeper starts with nothing; tests can pass an explicit list', () => {
+    expect(fakeUser('STORE_KEEPER').permissions).toEqual([]);
+    expect(fakeUser('STORE_KEEPER', { permissions: ['stock.view'] }).permissions).toEqual(['stock.view']);
+    expect(userWith(['item.view']).role).toBe('STORE_KEEPER');
+  });
+
+  it('the catalog fixture has the 29 ADR-0015 codes, 3 of them Owner only', () => {
+    expect(ALL_CODES).toHaveLength(29);
+    expect(new Set(ALL_CODES).size).toBe(29);
+    expect(PERMISSION_CATALOG.filter(item => item.owner_only).map(item => item.code)).toEqual([
+      'supplier.deactivate',
+      'location.deactivate',
+      'users.manage',
+    ]);
+  });
+});

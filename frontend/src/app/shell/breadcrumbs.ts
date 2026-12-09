@@ -15,5 +15,8 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/stock/locations') return { title: 'Stock Locations', crumbs: ['Stock', 'Stock Locations'] };
   if (pathname === '/stock/ledger') return { title: 'Stock Ledger', crumbs: ['Stock', 'Stock Ledger'] };
   if (pathname === '/admin/users') return { title: 'Users', crumbs: ['Administration', 'Users'] };
+  if (pathname === '/admin/permissions') {
+    return { title: 'Roles & permissions', crumbs: ['Administration', 'Roles & permissions'] };
+  }
   return { title: 'Ideal Tasty Point ERP', crumbs: [] };
 }

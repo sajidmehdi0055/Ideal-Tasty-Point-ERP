@@ -1,4 +1,5 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { useState } from 'react';
+import { createBrowserRouter, Navigate, Route, RouterProvider, Routes } from 'react-router-dom';
 import { AppShell } from './app/shell/AppShell';
 import { AuthProvider, useAuth } from './lib/auth';
 import { ThemeProvider } from './lib/theme';
@@ -12,16 +13,18 @@ import { FullPageLoading } from './features/auth/AuthLayout';
 import { LoginPage } from './features/auth/LoginPage';
 import { ChangePasswordPage } from './features/auth/ChangePassword';
 import { UsersPage } from './features/users/UsersPage';
+import { RolesPermissionsPage } from './features/permissions/RolesPermissionsPage';
 
 export default function App() {
+  // A data router (not <BrowserRouter>) so screens can guard unsaved changes
+  // with useBlocker (Roles & permissions). The app's own routes stay in <Routes> below.
+  const [router] = useState(() => createBrowserRouter([{ path: '*', element: <AuthGate /> }]));
   return (
     <ThemeProvider>
       {/* Toasts (UI-REFRESH-001): any screen can call useToast(). */}
       <ToastProvider>
         <AuthProvider>
-          <BrowserRouter>
-            <AuthGate />
-          </BrowserRouter>
+          <RouterProvider router={router} />
         </AuthProvider>
       </ToastProvider>
     </ThemeProvider>
@@ -81,6 +84,7 @@ function SignedInApp() {
         <Route path="/stock/locations" element={<StockLocationsPage />} />
         <Route path="/stock/ledger" element={<StockLedgerPage />} />
         <Route path="/admin/users" element={<UsersPage />} />
+        <Route path="/admin/permissions" element={<RolesPermissionsPage />} />
 
         <Route path="*" element={<Navigate to="/items" replace />} />
       </Routes>

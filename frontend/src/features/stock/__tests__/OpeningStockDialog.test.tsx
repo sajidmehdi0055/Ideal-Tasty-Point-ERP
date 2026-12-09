@@ -258,7 +258,7 @@ describe('Opening stock dialog (UI-STOCK-003, G4)', () => {
       /quantity must be greater than 0/,
     ],
     ['401', new ApiError(401, 'UNAUTHENTICATED', 'x'), 'form', /Not signed in/],
-    ['403', new ApiError(403, 'FORBIDDEN', 'x'), 'form', /only Owner or Manager/],
+    ['403', new ApiError(403, 'FORBIDDEN', 'x'), 'form', /you don't have permission for this\. an owner can give it to you in administration → roles & permissions/i],
     [
       '404 NOT_FOUND',
       new ApiError(404, 'NOT_FOUND', 'x'),

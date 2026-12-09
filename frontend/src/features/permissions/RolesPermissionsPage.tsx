@@ -1,0 +1,344 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useBlocker } from 'react-router-dom';
+import {
+  Badge,
+  Button,
+  ErrorState,
+  LoadingState,
+  Modal,
+  NoAccessState,
+  PageIntro,
+  useToast,
+} from '../../design-system/components';
+import {
+  DataCell,
+  DataRow,
+  DataTable,
+  DataTableToolbar,
+  ResultCount,
+  useTableSettings,
+  type ColumnDef,
+} from '../../design-system/data-table';
+import { useCan } from '../../lib/auth';
+import { ROLE_LABELS, type PermissionCode } from '../../lib/auth-types';
+import { getPermissionMatrix, putRolePermissions } from './api';
+import { describePermissionError } from './messages';
+import { withDependents, withRequirements } from './requires';
+import { EDITABLE_ROLES, groupCatalog, type EditableRole, type PermissionInfo, type PermissionMatrix } from './types';
+
+type Draft = Record<EditableRole, ReadonlySet<PermissionCode>>;
+
+const COLUMNS: readonly ColumnDef[] = [
+  { id: 'permission', label: 'Permission', required: true, minWidth: 260 },
+  { id: 'OWNER', label: 'Owner', required: true, minWidth: 110, defaultWidth: 130, resizable: false },
+  { id: 'MANAGER', label: 'Manager', required: true, minWidth: 120, defaultWidth: 150, resizable: false },
+  { id: 'STORE_KEEPER', label: 'Store Keeper', required: true, minWidth: 130, defaultWidth: 160, resizable: false },
+];
+
+function draftFrom(matrix: PermissionMatrix): Draft {
+  return { MANAGER: new Set(matrix.roles.MANAGER), STORE_KEEPER: new Set(matrix.roles.STORE_KEEPER) };
+}
+
+function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  return a.size === b.size && [...a].every(code => b.has(code));
+}
+
+/** Plain checkbox with an accessible name and an optional "some ticked" state. */
+function MatrixCheckbox({
+  label,
+  checked,
+  indeterminate = false,
+  disabled = false,
+  changed = false,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  indeterminate?: boolean;
+  disabled?: boolean;
+  changed?: boolean;
+  onChange?: (checked: boolean) => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = indeterminate;
+  }, [indeterminate]);
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <input
+        ref={ref}
+        type="checkbox"
+        aria-label={label}
+        checked={checked}
+        disabled={disabled}
+        onChange={event => onChange?.(event.target.checked)}
+        className="h-4 w-4 cursor-pointer rounded accent-action focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-60"
+      />
+      {changed ? (
+        <span className="text-[11px] font-semibold text-warning-700" aria-hidden="true">
+          changed
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/** Administration → Roles & permissions (`/admin/permissions`, Identity 1B). Needs `users.manage` (Owner only). */
+export function RolesPermissionsPage() {
+  const can = useCan();
+  if (!can('users.manage')) {
+    return <NoAccessState title="You don't have access to Roles & permissions" who="an Owner" />;
+  }
+  return <MatrixContent />;
+}
+
+function MatrixContent() {
+  const toast = useToast();
+  const settings = useTableSettings('admin-permissions', COLUMNS);
+  const [status, setStatus] = useState<'loading' | 'live' | 'error'>('loading');
+  const [loadError, setLoadError] = useState('');
+  const [reloadToken, setReloadToken] = useState(0);
+  const [matrix, setMatrix] = useState<PermissionMatrix | null>(null);
+  const [draft, setDraft] = useState<Draft>({ MANAGER: new Set(), STORE_KEEPER: new Set() });
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string>();
+
+  useEffect(() => {
+    let ignore = false;
+    async function load() {
+      setStatus('loading');
+      try {
+        const result = await getPermissionMatrix();
+        if (ignore) return;
+        setMatrix(result);
+        setDraft(draftFrom(result));
+        setStatus('live');
+      } catch (error) {
+        if (ignore) return;
+        setLoadError(describePermissionError(error));
+        setStatus('error');
+      }
+    }
+    void load();
+    return () => {
+      ignore = true;
+    };
+  }, [reloadToken]);
+
+  const catalog = useMemo(() => matrix?.catalog ?? [], [matrix]);
+  const groups = useMemo(() => groupCatalog(catalog), [catalog]);
+  const saved = useMemo(() => (matrix ? draftFrom(matrix) : null), [matrix]);
+  const changedRoles = saved ? EDITABLE_ROLES.filter(role => !sameSet(draft[role], saved[role])) : [];
+  const changeCount = saved
+    ? EDITABLE_ROLES.reduce(
+        (count, role) =>
+          count + catalog.filter(item => draft[role].has(item.code) !== saved[role].has(item.code)).length,
+        0,
+      )
+    : 0;
+  const dirty = changedRoles.length > 0;
+
+  // Unsaved-changes guard: in-app navigation asks first; a reload or tab close gets the browser's prompt.
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [dirty]);
+
+  /**
+   * ADR-0015 "Required permissions": ticking also ticks what the codes require;
+   * unticking also unticks every code that requires them (both transitively).
+   * Owner-only codes are never ticked for a role.
+   */
+  function setCodes(role: EditableRole, codes: readonly PermissionCode[], checked: boolean) {
+    const ownerOnly = new Set(catalog.filter(item => item.owner_only).map(item => item.code));
+    setDraft(current => {
+      const next = new Set(current[role]);
+      if (checked) {
+        for (const code of withRequirements(codes, catalog)) if (!ownerOnly.has(code)) next.add(code);
+      } else {
+        for (const code of withDependents(codes, catalog)) next.delete(code);
+      }
+      return { ...current, [role]: next };
+    });
+  }
+
+  function discard() {
+    if (saved) setDraft(saved);
+    setSaveError(undefined);
+  }
+
+  async function save() {
+    if (!saved || !dirty) return;
+    setSaving(true);
+    setSaveError(undefined);
+    const summary: string[] = [];
+    try {
+      for (const role of changedRoles) {
+        // The complete new list for the role, in catalog order.
+        const list = catalog.filter(item => draft[role].has(item.code)).map(item => item.code);
+        const added = list.filter(code => !saved[role].has(code)).length;
+        const removed = [...saved[role]].filter(code => !draft[role].has(code)).length;
+        try {
+          const result = await putRolePermissions(role, list);
+          setMatrix(result);
+        } catch (error) {
+          setSaveError(`Couldn't save the ${ROLE_LABELS[role]} permissions: ${describePermissionError(error, catalog)}`);
+          return;
+        }
+        summary.push(`${ROLE_LABELS[role]}: ${added} added, ${removed} removed`);
+      }
+      toast.success({
+        title: 'Permissions saved',
+        detail: `${summary.join(' · ')}. People see the change on their next action.`,
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const show = settings.isVisible;
+
+  function permissionRow(item: PermissionInfo) {
+    return (
+      <DataRow key={item.code} data-testid={`permission-row-${item.code}`}>
+        {show('permission') ? (
+          <DataCell>
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="truncate font-medium">{item.label}</span>
+              <span className="shrink-0 font-mono text-[11px] text-ink-muted">{item.code}</span>
+              {item.owner_only ? (
+                <Badge tone="warning" className="shrink-0">
+                  Owner only
+                </Badge>
+              ) : null}
+            </span>
+          </DataCell>
+        ) : null}
+        <DataCell>
+          <MatrixCheckbox label={`${item.label} — Owner`} checked disabled />
+        </DataCell>
+        {EDITABLE_ROLES.map(role => (
+          <DataCell key={role}>
+            <MatrixCheckbox
+              label={`${item.label} — ${ROLE_LABELS[role]}`}
+              checked={!item.owner_only && draft[role].has(item.code)}
+              disabled={item.owner_only || saving}
+              changed={!!saved && draft[role].has(item.code) !== saved[role].has(item.code)}
+              onChange={checked => setCodes(role, [item.code], checked)}
+            />
+          </DataCell>
+        ))}
+      </DataRow>
+    );
+  }
+
+  let body;
+  if (status === 'loading') body = <LoadingState label="Loading permissions…" rows={8} />;
+  else if (status === 'error') {
+    body = <ErrorState title="Couldn't load permissions" message={loadError} onRetry={() => setReloadToken(t => t + 1)} />;
+  } else {
+    body = (
+      <DataTable settings={settings} ariaLabel="Permissions by role" maxHeight="calc(100vh - 300px)">
+        {groups.map(({ group, items }) => {
+          const grantable = items.filter(item => !item.owner_only).map(item => item.code);
+          return [
+            <DataRow key={`group-${group}`} className="bg-canvas-sunken hover:bg-canvas-sunken" data-testid={`group-${group}`}>
+              <DataCell className="text-xs! font-semibold uppercase tracking-wide text-ink-secondary!">{group}</DataCell>
+              <DataCell />
+              {EDITABLE_ROLES.map(role => {
+                const ticked = grantable.filter(code => draft[role].has(code)).length;
+                return (
+                  <DataCell key={role}>
+                    {grantable.length > 0 ? (
+                      <MatrixCheckbox
+                        label={`All ${group} permissions — ${ROLE_LABELS[role]}`}
+                        checked={ticked === grantable.length}
+                        indeterminate={ticked > 0 && ticked < grantable.length}
+                        disabled={saving}
+                        onChange={checked => setCodes(role, grantable, checked)}
+                      />
+                    ) : null}
+                  </DataCell>
+                );
+              })}
+            </DataRow>,
+            ...items.map(permissionRow),
+          ];
+        })}
+      </DataTable>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      <PageIntro
+        title="Roles & permissions"
+        description="What each role may do. Owners always have every permission. Exceptions for one person are set under Users → Permissions."
+        actions={
+          <>
+            <Button variant="secondary" onClick={discard} disabled={!dirty || saving}>
+              Discard
+            </Button>
+            <Button onClick={() => void save()} disabled={!dirty} loading={saving}>
+              Save changes
+            </Button>
+          </>
+        }
+      />
+
+      <section aria-label="Roles & permissions" className="rounded-card border border-line bg-canvas shadow-card">
+        <DataTableToolbar
+          start={
+            <p className="text-[13px] text-ink-secondary">
+              Tick what Managers and Store Keepers may do. “Owner only” rows cannot be given to other roles.
+            </p>
+          }
+          end={
+            status === 'live' ? (
+              <ResultCount>
+                {dirty ? `${changeCount} unsaved ${changeCount === 1 ? 'change' : 'changes'}` : 'No unsaved changes'}
+              </ResultCount>
+            ) : null
+          }
+        />
+        <p className="mx-4 mb-3 rounded-control bg-info-50 px-3.5 py-2 text-[12.5px] text-info-700" data-testid="requires-note">
+          Some permissions need others: ticking one also ticks what it needs (for example, stock adjustments also tick
+          balances, stock locations and items), and unticking one also unticks everything that needs it.
+        </p>
+        {saveError ? (
+          <p role="alert" className="mx-4 mb-3 rounded-control bg-danger-50 px-3.5 py-2.5 text-[13px] font-medium text-danger-700">
+            {saveError}
+          </p>
+        ) : null}
+        {body}
+      </section>
+
+      <Modal
+        open={blocker.state === 'blocked'}
+        size="small"
+        title="Leave without saving?"
+        onClose={() => blocker.reset?.()}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => blocker.reset?.()}>
+              Keep editing
+            </Button>
+            <Button variant="danger" onClick={() => blocker.proceed?.()}>
+              Discard changes
+            </Button>
+          </>
+        }
+      >
+        <p className="text-[13.5px] text-ink-secondary">
+          You have {changeCount} unsaved permission {changeCount === 1 ? 'change' : 'changes'}. If you leave now, they are
+          lost.
+        </p>
+      </Modal>
+    </div>
+  );
+}

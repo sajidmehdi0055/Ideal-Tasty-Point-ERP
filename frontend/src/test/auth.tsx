@@ -1,13 +1,18 @@
 import type { ReactNode } from 'react';
 import { render } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { ToastProvider } from '../design-system/components';
 import { AuthContext, type AuthContextValue } from '../lib/auth';
-import type { CurrentUser, LoginResult, Role } from '../lib/auth-types';
+import type { CurrentUser, LoginResult, PermissionCode, Role } from '../lib/auth-types';
+import { defaultPermissions } from './permissions';
 
 /**
  * Test double for the AuthProvider: renders screens as a given fake signed-in
  * user (replaces the removed DEV identity switch in tests). No network.
+ *
+ * `permissions` defaults to the role's ADR-0015 starting values (Owner all,
+ * Manager every grantable code, Store Keeper none); pass an explicit list in
+ * `overrides.permissions` to test anything else.
  */
 export function fakeUser(role: Role = 'OWNER', overrides: Partial<CurrentUser> = {}): CurrentUser {
   return {
@@ -17,6 +22,7 @@ export function fakeUser(role: Role = 'OWNER', overrides: Partial<CurrentUser> =
     role,
     branch_id: 'branch-main',
     must_change_password: false,
+    permissions: defaultPermissions(role),
     ...overrides,
   };
 }
@@ -46,22 +52,44 @@ export function TestAuthProvider({
   return <AuthContext.Provider value={context}>{children}</AuthContext.Provider>;
 }
 
+/** A Store Keeper (or any role) with exactly these permissions. */
+export function userWith(permissions: PermissionCode[], role: Role = 'STORE_KEEPER'): CurrentUser {
+  return fakeUser(role, { permissions });
+}
+
 export interface RenderWithAuthOptions {
   role?: Role;
+  /** Shorthand for `user: userWith(permissions, role)`. */
+  permissions?: PermissionCode[];
   user?: CurrentUser;
   route?: string;
   auth?: Partial<AuthContextValue>;
 }
 
 /** Renders `ui` with a fake signed-in user, a router and toasts. Defaults to an Owner. */
-export function renderWithAuth(ui: ReactNode, { role = 'OWNER', user, route = '/', auth }: RenderWithAuthOptions = {}) {
-  return render(
-    <ToastProvider>
-      <TestAuthProvider user={user ?? fakeUser(role)} {...(auth ? { value: auth } : {})}>
-        <MemoryRouter initialEntries={[route]}>{ui}</MemoryRouter>
-      </TestAuthProvider>
-    </ToastProvider>,
+export function renderWithAuth(
+  ui: ReactNode,
+  { role = 'OWNER', permissions, user, route = '/', auth }: RenderWithAuthOptions = {},
+) {
+  const signedIn = user ?? (permissions ? userWith(permissions, role) : fakeUser(role));
+  // A data router, so screens using useBlocker (unsaved-changes guard) work as in the app.
+  const router = createMemoryRouter(
+    [
+      { path: '*', element: ui },
+      { path: '/elsewhere', element: <p>Elsewhere page</p> },
+    ],
+    { initialEntries: [route] },
   );
+  return {
+    router,
+    ...render(
+      <ToastProvider>
+        <TestAuthProvider user={signedIn} {...(auth ? { value: auth } : {})}>
+          <RouterProvider router={router} />
+        </TestAuthProvider>
+      </ToastProvider>,
+    ),
+  };
 }
 
 /** JSON `Response` helper for fetch stubs. */

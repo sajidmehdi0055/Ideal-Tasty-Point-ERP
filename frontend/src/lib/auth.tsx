@@ -7,7 +7,7 @@ import {
   setAccessToken,
   setAuthSessionHooks,
 } from './api-client';
-import type { CurrentUser, LoginResult } from './auth-types';
+import { can as hasPermission, type CurrentUser, type LoginResult, type PermissionCode } from './auth-types';
 import { formatDateTime } from './format';
 
 /**
@@ -158,4 +158,10 @@ export function useCurrentUser(): CurrentUser {
   const { user } = useAuth();
   if (!user) throw new Error('useCurrentUser needs a signed-in user');
   return user;
+}
+
+/** `can('item.create')` for the signed-in user (Identity 1B). */
+export function useCan(): (code: PermissionCode) => boolean {
+  const { user } = useAuth();
+  return useCallback((code: PermissionCode) => hasPermission(user, code), [user]);
 }
