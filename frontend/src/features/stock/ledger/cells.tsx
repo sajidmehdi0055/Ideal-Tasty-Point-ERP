@@ -1,5 +1,6 @@
 import type { Density } from '../../../design-system/data-table';
 import { formatQuantity, formatSignedQuantity, unitLabel } from '../../../lib/format';
+import { isNegativeQuantity } from '../quantity';
 
 /**
  * Item name + code. Comfortable: code on its own line under the name;
@@ -34,14 +35,18 @@ export function ItemNameCode({
   );
 }
 
-/** "125 kg": number (≤ 3 decimals, full value in the title when rounded) then the unit label. */
+/**
+ * "125 kg": number (≤ 3 decimals, full value in the title when rounded) then
+ * the unit label. A balance below zero (ADR-0018) is shown in red.
+ */
 export function QuantityText({ value, unit, large = false }: { value: string; unit: string | undefined; large?: boolean }) {
   const quantity = formatQuantity(value);
+  const negative = isNegativeQuantity(value);
   return (
-    <span className="inline-flex items-baseline gap-1 whitespace-nowrap tabular-nums">
+    <span className="inline-flex items-baseline gap-1 whitespace-nowrap tabular-nums" data-negative={negative || undefined}>
       <span
         title={quantity.full !== quantity.text ? quantity.full : undefined}
-        className={`font-semibold text-ink ${large ? 'text-[15px]' : ''}`}
+        className={`font-semibold ${negative ? 'text-danger-700' : 'text-ink'} ${large ? 'text-[15px]' : ''}`}
       >
         {quantity.text}
       </span>

@@ -121,7 +121,7 @@ export function TransferDetailDialog({
                   {detail.status === 'CANCELLED' ? 'Returned' : 'Received'}
                 </th>
                 <th scope="col" className="px-3 py-2 text-right">
-                  Shortage
+                  Difference
                 </th>
                 <th scope="col" className="px-3 py-2">
                   Reason
@@ -131,7 +131,9 @@ export function TransferDetailDialog({
             <tbody className="divide-y divide-line">
               {detail.lines.map(line => {
                 const unit = items.unitOf(line.item_id);
+                // Received − sent: a shortage (variance) is negative, an extra (ADR-0018) positive.
                 const shortage = line.variance_quantity !== null && (parseQuantity(line.variance_quantity) ?? 0n) > 0n;
+                const extra = line.excess_quantity !== null && (parseQuantity(line.excess_quantity) ?? 0n) > 0n;
                 const settled =
                   detail.status === 'CANCELLED'
                     ? formatQuantity(line.sent_quantity).text
@@ -149,8 +151,16 @@ export function TransferDetailDialog({
                       {settled}
                       {settled !== '—' ? ` ${unit}` : ''}
                     </td>
-                    <td className={`px-3 py-2 text-right tabular-nums ${shortage ? 'font-semibold text-warning-700' : 'text-ink-muted'}`}>
-                      {shortage && line.variance_quantity ? `${formatQuantity(line.variance_quantity).text} ${unit}` : '—'}
+                    <td
+                      className={`px-3 py-2 text-right tabular-nums ${
+                        shortage ? 'font-semibold text-warning-700' : extra ? 'font-semibold text-info-700' : 'text-ink-muted'
+                      }`}
+                    >
+                      {shortage && line.variance_quantity
+                        ? `−${formatQuantity(line.variance_quantity).text} ${unit}`
+                        : extra && line.excess_quantity
+                          ? `+${formatQuantity(line.excess_quantity).text} ${unit}`
+                          : '—'}
                     </td>
                     <td className="max-w-0 truncate px-3 py-2 text-ink-secondary" title={line.variance_reason ?? undefined}>
                       {line.variance_reason ?? '—'}
@@ -167,7 +177,7 @@ export function TransferDetailDialog({
           {detail.status === 'SENT'
             ? `In transit: the stock has left ${fromLabel} and is added to ${toLabel} only when received.`
             : detail.status === 'RECEIVED'
-              ? 'Received transfers are final. A shortage does not go back to any location; mistakes are corrected with a reverse transfer or a stock adjustment.'
+              ? 'Received transfers are final. A shortage does not go back to any location; an extra was taken out of the sending location. Mistakes are corrected with a reverse transfer or a stock adjustment.'
               : `Cancelled: the full sent quantity went back to ${fromLabel}. Cancelled transfers are final.`}
         </p>
       </div>

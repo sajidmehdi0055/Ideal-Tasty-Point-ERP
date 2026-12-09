@@ -28,7 +28,7 @@ import { createLocation, listBalances, listLocations, updateLocation } from '../
 import { Checkbox } from '../components/Checkbox';
 import { describeActiveChangeError, describeStockError } from '../format';
 import { locationNamesNote, orderLocationTree } from '../locations-tree';
-import { isPositiveQuantity } from '../quantity';
+import { isZeroQuantity } from '../quantity';
 import { LOCATION_TYPE_LABELS, type StockLocation } from '../types';
 import { CannotDeactivateDialog, DeactivateDialog, isBlockedReason, type BlockedReason } from './DeactivateDialogs';
 import { LocationFormDialog, type LocationFormValues } from './LocationFormDialog';
@@ -121,7 +121,8 @@ function StockLocationsContent({ canManage, canDeactivate, canViewStock }: Permi
         if (balances) {
           counts = new Map<string, number>();
           for (const balance of balances) {
-            if (isPositiveQuantity(balance.quantity)) {
+            // ADR-0018 D-01: a balance below zero also counts as holding stock.
+            if (!isZeroQuantity(balance.quantity)) {
               counts.set(balance.location_id, (counts.get(balance.location_id) ?? 0) + 1);
             }
           }

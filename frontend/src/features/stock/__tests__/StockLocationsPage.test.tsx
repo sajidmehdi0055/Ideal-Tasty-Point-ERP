@@ -8,6 +8,7 @@ import * as stockApi from '../api';
 import { StockLocationsPage } from '../locations/StockLocationsPage';
 import {
   BALANCES,
+  balance,
   FREEZER_1,
   FREEZER_2,
   LOCATIONS,
@@ -212,6 +213,16 @@ describe('StockLocationsPage (UI-STOCK-002, desktop)', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Deactivate' }));
     expect(stockApi.updateLocation).toHaveBeenCalledWith(FREEZER_2.id, { active: false });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('ADR-0018 D-01: a balance below zero counts as holding stock (no deactivate request)', async () => {
+    vi.mocked(stockApi.listBalances).mockResolvedValue([balance('item-ghee', 'Ghee', 'GH-001', 'KG', FREEZER_2, '-2.000000')]);
+    renderPage();
+    await screen.findByRole('table');
+    await userEvent.click(screen.getByRole('button', { name: 'Deactivate Freezer 2' }));
+    const dialog = screen.getByRole('dialog', { name: 'Cannot deactivate “Freezer 2”' });
+    expect(within(dialog).getByText(/still holds stock \(1 item\)/i)).toBeInTheDocument();
+    expect(stockApi.updateLocation).not.toHaveBeenCalled();
   });
 
   it('explains straight away when the loaded data shows stock (L5) — no confirmation, no request', async () => {

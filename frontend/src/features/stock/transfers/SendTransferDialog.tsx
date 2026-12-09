@@ -13,7 +13,8 @@ import { parseQuantity } from '../quantity';
 import { checkPositiveDecimal, lineIndexFromMessage } from '../receiving/helpers';
 import type { StockLocation } from '../types';
 import { sendTransfer } from './api';
-import { MAX_TRANSFER_LINES, type StockTransfer } from './types';
+import { NegativeStockDialog, negativeStockLines } from './NegativeStockDialog';
+import { MAX_TRANSFER_LINES, type NegativeStockLine, type StockTransfer } from './types';
 
 interface Line {
   key: string;
@@ -71,6 +72,8 @@ export function SendTransferDialog({ locations, canViewStock, onSent, onClose }:
   const [formError, setFormError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
   const [available, setAvailable] = useState<Available>({ status: 'off' });
+  /** ADR-0018 D-02: lines of a 409 STOCK_WILL_GO_NEGATIVE, shown before saving anyway. */
+  const [negative, setNegative] = useState<NegativeStockLine[] | null>(null);
 
   const byId = useMemo(() => new Map(locations.map(location => [location.id, location])), [locations]);
   const activeRows = orderLocationTree(locations).filter(row => row.location.active);
@@ -93,7 +96,7 @@ export function SendTransferDialog({ locations, canViewStock, onSent, onClose }:
         }
       })
       .catch(() => {
-        // Only a hint: without it the server's 409 INSUFFICIENT_STOCK still explains a shortfall.
+        // Only a hint: the server still checks (409 NO_STOCK_RECORD / STOCK_WILL_GO_NEGATIVE).
         if (!ignore) setAvailable({ status: 'off' });
       });
     return () => {
@@ -101,9 +104,10 @@ export function SendTransferDialog({ locations, canViewStock, onSent, onClose }:
     };
   }, [canViewStock, fromId]);
 
-  const availableFor = (itemId: string): string | null => {
+  /** The source balance for the hint; 'none' when the item has no stock entry there yet. */
+  const availableFor = (itemId: string): string | 'none' | null => {
     if (available.status !== 'live' || available.locationId !== fromId) return null;
-    return available.byItem.get(itemId) ?? '0';
+    return available.byItem.get(itemId) ?? 'none';
   };
 
   const dirty = fromId !== '' || toId !== '' || lines.some(line => line.item !== null || line.quantity.trim() !== '');
@@ -148,12 +152,17 @@ export function SendTransferDialog({ locations, canViewStock, onSent, onClose }:
     const index = lineIndexFromMessage(error.message);
     const line = index === null ? undefined : lines[index];
     switch (error.code) {
-      case 'INSUFFICIENT_STOCK': {
-        const amount = /only (\S+) available/.exec(error.message)?.[1];
-        const unit = line?.item ? unitLabel(line.item.base_uom) : '';
-        const text = `Not enough stock: only ${amount ? formatQuantity(amount).text : 'less'}${unit ? ` ${unit}` : ''} available at ${fromLabel}. ${suffix}`;
-        if (line) setErrors({ line: { [line.key]: { quantity: text } } });
+      case 'NO_STOCK_RECORD': {
+        // ADR-0018 D-01: one plain sentence, on the line it concerns.
+        const text = `Enter opening stock for this item at ${fromLabel || 'the source'} first.`;
+        if (line) setErrors({ line: { [line.key]: { item: text } } });
         else setFormError(text);
+        return;
+      }
+      case 'STOCK_WILL_GO_NEGATIVE': {
+        const negativeLines = negativeStockLines(error);
+        if (negativeLines) setNegative(negativeLines);
+        else setFormError(`${error.message} ${suffix}`);
         return;
       }
       case 'ITEM_INACTIVE':
@@ -190,15 +199,11 @@ export function SendTransferDialog({ locations, canViewStock, onSent, onClose }:
     setFormError(describeStockError(error));
   }
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    const clientErrors = validate();
-    setErrors(clientErrors);
-    setFormError(undefined);
-    if (Object.keys(clientErrors).length > 0) return;
+  async function send(confirmNegative: boolean) {
     setSubmitting(true);
     try {
       const transfer = await sendTransfer({
+        ...(confirmNegative ? { confirmNegative: true } : {}),
         from_location_id: fromId,
         to_location_id: toId,
         lines: lines.map(line => ({ item_id: line.item?.id ?? '', quantity: line.quantity.trim() })),
@@ -206,8 +211,18 @@ export function SendTransferDialog({ locations, canViewStock, onSent, onClose }:
       onSent({ transfer, fromLabel, toLabel });
     } catch (error) {
       setSubmitting(false);
+      setNegative(null);
       handleServerError(error);
     }
+  }
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    const clientErrors = validate();
+    setErrors(clientErrors);
+    setFormError(undefined);
+    if (Object.keys(clientErrors).length > 0) return;
+    void send(false);
   }
 
   return (
@@ -229,7 +244,10 @@ export function SendTransferDialog({ locations, canViewStock, onSent, onClose }:
         </>
       )}
     >
-      <form id={FORM_ID} noValidate onSubmit={event => void handleSubmit(event)} className="flex flex-col gap-4">
+      {negative ? (
+        <NegativeStockDialog lines={negative} saving={submitting} onBack={() => setNegative(null)} onConfirm={() => void send(true)} />
+      ) : null}
+      <form id={FORM_ID} noValidate onSubmit={handleSubmit} className="flex flex-col gap-4">
         {formError ? (
           <p
             role="alert"
@@ -287,10 +305,11 @@ export function SendTransferDialog({ locations, canViewStock, onSent, onClose }:
             const unit = line.item ? unitLabel(line.item.base_uom) : '';
             const have = line.item ? availableFor(line.item.id) : null;
             const wanted = checkPositiveDecimal(line.quantity, '');
-            const haveValue = have !== null ? parseQuantity(have) : null;
+            const haveValue = have !== null && have !== 'none' ? parseQuantity(have) : null;
             const short = haveValue !== null && 'value' in wanted && wanted.value > haveValue;
             let hint = unit ? `In ${unit}. Above zero, up to 6 decimals.` : 'In the item’s base unit.';
-            if (have !== null) hint = `${formatQuantity(have).text} ${unit} available at ${fromLabel}.`;
+            if (have === 'none') hint = `No stock entry at ${fromLabel} yet.`;
+            else if (have !== null) hint = `${formatQuantity(have).text} ${unit} available at ${fromLabel}.`;
             const lineError = errors.line?.[line.key];
             return (
               <fieldset key={line.key} aria-label={`Line ${index + 1}`} className="flex flex-col gap-3 rounded-control border border-line px-3.5 pb-3.5 pt-2.5">
@@ -317,7 +336,11 @@ export function SendTransferDialog({ locations, canViewStock, onSent, onClose }:
                     autoComplete="off"
                     value={line.quantity}
                     onChange={event => updateLine(line.key, { quantity: event.target.value })}
-                    hint={short ? `More than the ${formatQuantity(have ?? '0').text} ${unit} available at ${fromLabel}.` : hint}
+                    hint={
+                      short
+                        ? `More than the ${formatQuantity(have ?? '0').text} ${unit} at ${fromLabel}: its balance will go below zero.`
+                        : hint
+                    }
                     error={lineError?.quantity}
                     disabled={submitting}
                   />

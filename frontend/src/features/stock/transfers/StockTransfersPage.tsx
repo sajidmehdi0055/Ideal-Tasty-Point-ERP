@@ -198,10 +198,15 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
     setDialog(null);
     reload();
     const short = transfer.lines.filter(line => line.variance_quantity !== null && !isZeroQuantity(line.variance_quantity)).length;
+    const extra = transfer.lines.filter(line => line.excess_quantity != null && !isZeroQuantity(line.excess_quantity)).length;
+    const notes = [
+      ...(short > 0 ? [`${plural(short, 'line', 'lines')} short`] : []),
+      ...(extra > 0 ? [`${plural(extra, 'line', 'lines')} extra`] : []),
+    ];
     toast.success({
       title: `${transfer.transfer_number} received`,
-      detail: `${labelsOf(transfer).toLabel} · ${plural(transfer.lines.length, 'line', 'lines')}${
-        short > 0 ? ` · ${plural(short, 'line', 'lines')} short` : ' · full quantity'
+      detail: `${labelsOf(transfer).toLabel} · ${plural(transfer.lines.length, 'line', 'lines')} · ${
+        notes.length > 0 ? notes.join(' · ') : 'full quantity'
       }`,
     });
   }

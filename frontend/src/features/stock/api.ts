@@ -1,5 +1,6 @@
 import { apiClient } from '../../lib/api-client';
 import type {
+  NegativeStockBalance,
   OpeningStockInput,
   StockAdjustmentInput,
   StockBalance,
@@ -43,6 +44,11 @@ export function listBalances(query: StockQuery = {}): Promise<StockBalance[]> {
 
 export function listMovements(query: StockQuery = {}): Promise<StockMovement[]> {
   return apiClient.get<StockMovement[]>(`${STOCK_PATH}/movements${toQueryString(query)}`);
+}
+
+/** ADR-0018 D-03: items + locations of the branch below zero (`stock.negative.view`). Path as named in the ADR. */
+export function listNegativeBalances(): Promise<NegativeStockBalance[]> {
+  return apiClient.get<NegativeStockBalance[]>('/api/stock/negative-balances');
 }
 
 export function createAdjustment(input: StockAdjustmentInput): Promise<StockMovement> {

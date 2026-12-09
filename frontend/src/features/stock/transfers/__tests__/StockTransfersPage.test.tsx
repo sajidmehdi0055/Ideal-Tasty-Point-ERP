@@ -50,6 +50,8 @@ function line(id: string, no: number, itemId: string, sent: string, settled: Par
     variance_reason: null,
     in_movement_id: null,
     return_movement_id: null,
+    excess_quantity: null,
+    excess_movement_id: null,
     ...settled,
   };
 }
@@ -83,6 +85,19 @@ const TRF_2_DETAIL: StockTransfer = {
     }),
   ],
 };
+
+const NEGATIVE_LINE = {
+  line_no: 1,
+  item_id: GHEE.id,
+  item_code: GHEE.item_code,
+  item_name: GHEE.item_name,
+  base_uom: 'KG',
+  location_id: MAIN.id,
+  location_name: 'Main Store',
+  current_balance: '3.000000',
+  balance_after: '-2.000000',
+};
+const NEGATIVE_BODY = { error: 'STOCK_WILL_GO_NEGATIVE', message: 'Stock at Main Store will go below zero', lines: [NEGATIVE_LINE] };
 
 const VIEW_ONLY = ['transfer.view', 'location.view', 'item.view'];
 const ALL = [...VIEW_ONLY, 'transfer.send', 'transfer.receive', 'transfer.cancel', 'stock.view'];
@@ -159,7 +174,7 @@ describe('Stock Transfers (Phase 2F, ADR-0011)', () => {
     const dialog = screen.getByRole('dialog', { name: 'Transfer TRF-000002' });
     const lines = await within(dialog).findByRole('table', { name: 'Transfer lines' });
     await waitFor(() => expect(within(lines).getByText('Chicken')).toBeInTheDocument());
-    expect(within(lines).getByText('1 kg')).toBeInTheDocument();
+    expect(within(lines).getByText('−1 kg')).toBeInTheDocument();
     expect(within(lines).getByText('Bag torn')).toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: 'Receive' })).not.toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: 'Cancel transfer' })).not.toBeInTheDocument();
@@ -190,31 +205,72 @@ describe('Stock Transfers (Phase 2F, ADR-0011)', () => {
     expect(await screen.findByText('TRF-000004 sent')).toBeInTheDocument();
   });
 
-  it('refuses the same item twice and maps 409 INSUFFICIENT_STOCK to its line', async () => {
+  it('refuses the same item twice and maps 409 NO_STOCK_RECORD to its line in one plain sentence (ADR-0018)', async () => {
     vi.mocked(api.sendTransfer).mockRejectedValue(
-      new ApiError(409, 'INSUFFICIENT_STOCK', 'lines[0]: only 3.000000 available at the source location'),
+      new ApiError(409, 'NO_STOCK_RECORD', 'lines[0]: Enter opening stock for this item at this location first'),
     );
     renderPage();
     await userEvent.click(await screen.findByRole('button', { name: 'Send transfer' }));
     const dialog = screen.getByRole('dialog', { name: 'Send transfer' });
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'From (source)' }), MAIN.id);
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'To (destination)' }), LOWER.id);
-    await pickItem(within(dialog).getByRole('group', { name: 'Line 1' }), 'ghee', 'Ghee');
+    await pickItem(within(dialog).getByRole('group', { name: 'Line 1' }), 'chicken', 'Chicken');
+    expect(await within(dialog).findByText('No stock entry at Main Store yet.')).toBeInTheDocument();
     await userEvent.type(within(within(dialog).getByRole('group', { name: 'Line 1' })).getByLabelText('Quantity (kg)'), '5');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add line' }));
     const second = within(dialog).getByRole('group', { name: 'Line 2' });
-    await pickItem(second, 'ghee', 'Ghee');
+    await pickItem(second, 'chicken', 'Chicken');
     await userEvent.type(within(second).getByLabelText('Quantity (kg)'), '1');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Send transfer' }));
-    expect(within(second).getByText('Ghee is already on line 1 — combine the quantities into one line.')).toBeInTheDocument();
+    expect(within(second).getByText('Chicken is already on line 1 — combine the quantities into one line.')).toBeInTheDocument();
     expect(api.sendTransfer).not.toHaveBeenCalled();
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove line 2' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Send transfer' }));
     const first = within(dialog).getByRole('group', { name: 'Line 1' });
-    expect(
-      await within(first).findByText('Not enough stock: only 3 kg available at Main Store. (409 · INSUFFICIENT_STOCK)'),
-    ).toBeInTheDocument();
+    expect(await within(first).findByText('Enter opening stock for this item at Main Store first.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Stock will go below zero' })).not.toBeInTheDocument();
+  });
+
+  it('ADR-0018 D-02: a send below zero shows the warning; Go back keeps the form, Save anyway resends with confirmNegative', async () => {
+    vi.mocked(api.sendTransfer)
+      .mockRejectedValueOnce(new ApiError(409, 'STOCK_WILL_GO_NEGATIVE', 'Stock at Main Store will go below zero', undefined, NEGATIVE_BODY))
+      .mockRejectedValueOnce(new ApiError(409, 'STOCK_WILL_GO_NEGATIVE', 'Stock at Main Store will go below zero', undefined, NEGATIVE_BODY))
+      .mockResolvedValueOnce({ ...TRF_3_DETAIL, id: 'trf-5', transfer_number: 'TRF-000005' });
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: 'Send transfer' }));
+    const dialog = screen.getByRole('dialog', { name: 'Send transfer' });
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'From (source)' }), MAIN.id);
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'To (destination)' }), LOWER.id);
+    const first = within(dialog).getByRole('group', { name: 'Line 1' });
+    await pickItem(first, 'ghee', 'Ghee');
+    await userEvent.type(within(first).getByLabelText('Quantity (kg)'), '5');
+    expect(await within(first).findByText('More than the 3 kg at Main Store: its balance will go below zero.')).toBeInTheDocument();
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Send transfer' }));
+    let warning = await screen.findByRole('dialog', { name: 'Stock will go below zero' });
+    expect(within(warning).getByText('Stock at Main Store will go below zero.')).toBeInTheDocument();
+    const table = within(warning).getByRole('table', { name: 'Balances below zero' });
+    expect(within(table).getByText('Ghee')).toBeInTheDocument();
+    expect(within(table).getByText('3 kg')).toBeInTheDocument();
+    expect(within(table).getByText('−2 kg')).toHaveClass('text-danger-700');
+    await userEvent.click(within(warning).getByRole('button', { name: 'Go back' }));
+    expect(screen.queryByRole('dialog', { name: 'Stock will go below zero' })).not.toBeInTheDocument();
+    expect(within(first).getByLabelText('Quantity (kg)')).toHaveValue('5');
+    expect(api.sendTransfer).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Send transfer' }));
+    warning = await screen.findByRole('dialog', { name: 'Stock will go below zero' });
+    await userEvent.click(within(warning).getByRole('button', { name: 'Save anyway' }));
+    await waitFor(() => expect(api.sendTransfer).toHaveBeenCalledTimes(3));
+    expect(api.sendTransfer).toHaveBeenLastCalledWith({
+      confirmNegative: true,
+      from_location_id: MAIN.id,
+      to_location_id: LOWER.id,
+      lines: [{ item_id: GHEE.id, quantity: '5' }],
+    });
+    expect(vi.mocked(api.sendTransfer).mock.calls[0]?.[0]).not.toHaveProperty('confirmNegative');
+    expect(await screen.findByText('TRF-000005 sent')).toBeInTheDocument();
   });
 
   it('ADR-0016 D-02: an inactive destination is explained on its field', async () => {
@@ -271,7 +327,18 @@ describe('Stock Transfers (Phase 2F, ADR-0011)', () => {
     expect(await screen.findByText('TRF-000003 received')).toBeInTheDocument();
   });
 
-  it('ADR-0016 D-03 / Q-031: more than sent shows the pending-decision message and keeps Save disabled', async () => {
+  it('ADR-0018: more than sent shows a positive Difference, needs a reason, and confirms a minus source before saving', async () => {
+    const receiveWarning = { lines: [{ ...NEGATIVE_LINE, item_id: RICE.id, item_name: RICE.item_name, item_code: RICE.item_code, current_balance: '0.000000', balance_after: '-1.000000' }] };
+    vi.mocked(api.receiveTransfer)
+      .mockRejectedValueOnce(new ApiError(409, 'STOCK_WILL_GO_NEGATIVE', 'Stock at Main Store will go below zero', undefined, receiveWarning))
+      .mockResolvedValueOnce({
+        ...TRF_3_DETAIL,
+        status: 'RECEIVED',
+        lines: [
+          line('tl-rice', 1, RICE.id, '25.000000', { received_quantity: '26.000000', variance_quantity: '0.000000', variance_reason: 'One extra bag', excess_quantity: '1.000000', excess_movement_id: 'mv-ex' }),
+          line('tl-chicken', 2, CHICKEN.id, '10.500000', { received_quantity: '10.500000', variance_quantity: '0.000000' }),
+        ],
+      });
     renderPage();
     await screen.findByRole('table', { name: 'Stock transfers' });
     await userEvent.click(screen.getByRole('button', { name: 'Receive TRF-000003' }));
@@ -280,19 +347,44 @@ describe('Stock Transfers (Phase 2F, ADR-0011)', () => {
     await userEvent.clear(within(rice).getByLabelText('Received (kg)'));
     await userEvent.type(within(rice).getByLabelText('Received (kg)'), '26');
     expect(within(rice).getByRole('status', { name: 'Difference for Basmati Rice' })).toHaveTextContent('+1 kg');
-    expect(
-      within(rice).getByText(
-        'More than was sent cannot be received yet. Record the extra with a stock adjustment, or ask an Owner (pending decision).',
-      ),
-    ).toBeInTheDocument();
+    expect(within(rice).getByText(/Extra of 1 kg — taken out of Main Store; its balance may go below zero/)).toBeInTheDocument();
+    expect(within(rice).queryByText(/cannot be received yet/)).not.toBeInTheDocument();
     const save = within(dialog).getByRole('button', { name: 'Receive transfer' });
-    expect(save).toBeDisabled();
+    expect(save).toBeEnabled();
     await userEvent.click(save);
+    expect(within(rice).getByText('A reason is required when the difference is not 0.')).toBeInTheDocument();
     expect(api.receiveTransfer).not.toHaveBeenCalled();
 
-    await userEvent.clear(within(rice).getByLabelText('Received (kg)'));
-    await userEvent.type(within(rice).getByLabelText('Received (kg)'), '25');
-    expect(save).toBeEnabled();
+    await userEvent.type(within(rice).getByLabelText('Reason'), 'One extra bag');
+    await userEvent.click(save);
+    const warning = await screen.findByRole('dialog', { name: 'Stock will go below zero' });
+    expect(within(warning).getByText('Stock at Main Store will go below zero.')).toBeInTheDocument();
+    expect(within(warning).getByText('−1 kg')).toBeInTheDocument();
+    await userEvent.click(within(warning).getByRole('button', { name: 'Save anyway' }));
+    await waitFor(() => expect(api.receiveTransfer).toHaveBeenCalledTimes(2));
+    expect(api.receiveTransfer).toHaveBeenLastCalledWith(TRF_3.id, {
+      confirmNegative: true,
+      lines: [
+        { line_id: 'tl-rice', received_quantity: '26', variance_reason: 'One extra bag' },
+        { line_id: 'tl-chicken', received_quantity: '10.5' },
+      ],
+    });
+    expect(await screen.findByText('TRF-000003 received')).toBeInTheDocument();
+    expect(screen.getByText(/1 line extra/)).toBeInTheDocument();
+  });
+
+  it('shows an extra on a received transfer as a positive difference', async () => {
+    vi.mocked(api.getTransfer).mockResolvedValue({
+      ...TRF_2_DETAIL,
+      lines: [line('tl-a', 1, RICE.id, '25.000000', { received_quantity: '27.000000', variance_quantity: '0.000000', variance_reason: 'Two extra bags', excess_quantity: '2.000000', excess_movement_id: 'mv-ex', in_movement_id: 'mv-in-a' })],
+    });
+    renderPage();
+    await screen.findByRole('table', { name: 'Stock transfers' });
+    await userEvent.click(screen.getByRole('button', { name: 'View TRF-000002' }));
+    const dialog = screen.getByRole('dialog', { name: 'Transfer TRF-000002' });
+    const lines = await within(dialog).findByRole('table', { name: 'Transfer lines' });
+    await waitFor(() => expect(within(lines).getByText('+2 kg')).toBeInTheDocument());
+    expect(within(lines).getByText('Two extra bags')).toBeInTheDocument();
   });
 
   it('cancels with a mandatory reason; a transfer already settled elsewhere reloads the list', async () => {

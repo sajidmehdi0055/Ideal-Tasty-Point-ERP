@@ -28,6 +28,9 @@ export interface StockTransferLine {
   variance_reason: string | null;
   in_movement_id: string | null;
   return_movement_id: string | null;
+  /** ADR-0018: received − sent when more arrived than was sent (taken out of the source); null otherwise. */
+  excess_quantity: string | null;
+  excess_movement_id: string | null;
 }
 
 export interface StockTransfer {
@@ -44,11 +47,30 @@ export interface StockTransfer {
 }
 
 export interface StockTransferInput {
+  /** ADR-0018 D-02: only after the user chose "Save anyway" on the below-zero warning. */
+  confirmNegative?: boolean;
   from_location_id: string;
   to_location_id: string;
   lines: { item_id: string; quantity: string }[];
 }
 
 export interface StockTransferReceiveInput {
+  confirmNegative?: boolean;
   lines: { line_id: string; received_quantity: string; variance_reason?: string }[];
+}
+
+/**
+ * ADR-0018 D-02: one line of `409 STOCK_WILL_GO_NEGATIVE` (`lines` in the error
+ * body). Mirrors NegativeStockLine in backend/src/inventory/domain/stock-transfer.ts.
+ */
+export interface NegativeStockLine {
+  line_no: number;
+  item_id: string;
+  item_code: string;
+  item_name: string;
+  base_uom: string;
+  location_id: string;
+  location_name: string;
+  current_balance: string;
+  balance_after: string;
 }

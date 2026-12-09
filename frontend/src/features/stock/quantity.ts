@@ -62,3 +62,9 @@ export function isPositiveQuantity(text: string): boolean {
   const value = parseQuantity(text);
   return value !== null && value > 0n;
 }
+
+/** ADR-0018: a balance below zero (only transfers can cause one). */
+export function isNegativeQuantity(text: string): boolean {
+  const value = parseQuantity(text);
+  return value !== null && value < 0n;
+}

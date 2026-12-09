@@ -40,6 +40,8 @@ export const MOVEMENT_TYPES = [
   'TRANSFER_OUT',
   'TRANSFER_IN',
   'TRANSFER_RETURN',
+  // ADR-0018: the extra received over the sent quantity, taken out of the sending location.
+  'TRANSFER_EXCESS_OUT',
 ] as const;
 export type MovementType = (typeof MOVEMENT_TYPES)[number];
 
@@ -61,6 +63,18 @@ export interface StockBalance {
   location_id: string;
   location_name: string;
   quantity: string;
+}
+
+/** ADR-0018 D-03: `GET /api/stock/negative-balances` row (permission `stock.negative.view`). */
+export interface NegativeStockBalance extends StockBalance {
+  /** When the current run below zero started. */
+  negative_since: string;
+  last_movement: {
+    id: string;
+    movement_type: MovementType;
+    quantity_delta: string;
+    created_at: string;
+  };
 }
 
 export interface StockQuery {
