@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { createBrowserRouter, Navigate, Route, RouterProvider, Routes } from 'react-router-dom';
 import { AppShell } from './app/shell/AppShell';
+import { HomeRedirect } from './app/shell/HomeRedirect';
 import { AuthProvider, useAuth } from './lib/auth';
 import { ThemeProvider } from './lib/theme';
 import { ToastProvider } from './design-system/components';
@@ -49,7 +50,7 @@ function SignedInApp() {
   return (
     <AppShell>
       <Routes>
-        <Route path="/" element={<Navigate to="/items" replace />} />
+        <Route path="/" element={<HomeRedirect />} />
         <Route path="/items" element={<ItemListPage />} />
         <Route path="/items/new" element={<ItemFormPage />} />
         <Route path="/items/:id/edit" element={<ItemFormPage />} />
@@ -86,7 +87,7 @@ function SignedInApp() {
         <Route path="/admin/users" element={<UsersPage />} />
         <Route path="/admin/permissions" element={<RolesPermissionsPage />} />
 
-        <Route path="*" element={<Navigate to="/items" replace />} />
+        <Route path="*" element={<HomeRedirect />} />
       </Routes>
     </AppShell>
   );

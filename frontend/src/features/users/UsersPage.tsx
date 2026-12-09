@@ -113,7 +113,9 @@ function UsersContent({ currentUserId }: { currentUserId: string }) {
     if (patch.display_name !== undefined) changes.push(`name → ${updated.display_name}`);
     if (patch.role !== undefined) changes.push(`${ROLE_LABELS[target.role]} → ${ROLE_LABELS[updated.role]}`);
     if (patch.active !== undefined) changes.push(updated.active ? 'Inactive → Active' : 'Active → Inactive');
-    toast.success({ title: 'User updated', detail: `${target.display_name} · ${changes.join(' · ')}` });
+    // The backend clears a user's personal Allow / Block settings when the role changes (Identity 1B).
+    const cleared = patch.role !== undefined ? '. Personal Allow / Block permission settings were cleared' : '';
+    toast.success({ title: 'User updated', detail: `${target.display_name} · ${changes.join(' · ')}${cleared}` });
     closeDialog();
     reload();
   }

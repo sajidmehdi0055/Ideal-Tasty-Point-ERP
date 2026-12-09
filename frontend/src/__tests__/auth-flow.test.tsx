@@ -395,3 +395,29 @@ describe('permissions from the session (Identity 1B)', () => {
   });
 });
 
+describe('home screen by permission (Identity 1B)', () => {
+  it.each([
+    ['an Owner', fakeUser('OWNER'), '/', '/items'],
+    ['a Store Keeper with location.view only', fakeUser('STORE_KEEPER', { permissions: ['location.view'] }), '/', '/stock/locations'],
+    ['a Store Keeper with uom.view, on an unknown URL', fakeUser('STORE_KEEPER', { permissions: ['uom.view'] }), '/nope', '/catalog-settings'],
+  ])('sends %s from %s to the first screen they may view', async (_who, user, from, to) => {
+    routes['POST /api/auth/refresh'] = signedInAs(user);
+    routes['GET /api/inventory/locations'] = () => jsonResponse([]);
+    routes['GET /api/inventory/uoms'] = () => jsonResponse([]);
+    startApp(from);
+    await waitFor(() => expect(window.location.pathname).toBe(to));
+    expect(screen.queryByText(/You don't have access/)).not.toBeInTheDocument();
+  });
+
+  it('shows a friendly page, with the user menu, when no screen is assigned', async () => {
+    routes['POST /api/auth/refresh'] = signedInAs(fakeUser('STORE_KEEPER'));
+    startApp('/');
+    expect(
+      await screen.findByText('No screens are assigned to you yet. Ask an Owner to give you permissions.'),
+    ).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/');
+    expect(screen.getByRole('button', { name: 'User menu: Asad Ali, Store Keeper' })).toBeInTheDocument();
+    expect(screen.queryByText(/You don't have access/)).not.toBeInTheDocument();
+  });
+});
+
