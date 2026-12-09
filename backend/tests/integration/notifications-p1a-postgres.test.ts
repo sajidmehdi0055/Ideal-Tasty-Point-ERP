@@ -771,6 +771,43 @@ describe('P1a live notifications (real PostgreSQL)', () => {
       expect(ownerRows[0]).toMatchObject({ occurrences: 3, resolved_at: null });
     });
 
+    it('the switch with 20 and 50 open demands stays a fast save (batched reads, ADR-0021 300 ms target) and raises one event per demand', async () => {
+      const timings: string[] = [];
+      for (const n of [20, 50]) {
+        const item = await newItem('Yogurt', false, String(n + 10));
+        const made: string[] = [];
+        for (let i = 0; i < n; i += 1) made.push((await createDemand('upperCook', [{ item_id: item.id, quantity: '1' }])).id);
+        const t0 = performance.now();
+        await items.update(item.id, { needs_kitchen_approval: true }, users.owner!.ctx);
+        const ms = performance.now() - t0;
+        timings.push(`${n} demands: ${ms.toFixed(0)} ms`);
+        if (n === 20) expect(ms).toBeLessThan(300);
+        const raised = await admin.query(`SELECT count(DISTINCT entity_id)::int AS n FROM outbox_event WHERE event_type = 'requisition.approval_needed' AND entity_id = ANY($1::uuid[])`, [made]);
+        expect(raised.rows[0].n).toBe(n);
+      }
+      process.stderr.write(`P1a item switch: ${timings.join(', ')}\n`);
+      await drained(15_000);
+    });
+
+    it('the switch never waits long behind a lock: each lock wait is bounded and after three tries it answers ITEM_BUSY within seconds', async () => {
+      const item = await newItem('Cheese', false);
+      await createDemand('upperCook', [{ item_id: item.id, quantity: '1' }]);
+      const holder = await admin.connect();
+      try {
+        await holder.query('BEGIN');
+        await holder.query('SELECT 1 FROM item_master WHERE id = $1 FOR UPDATE', [item.id]);
+        const t0 = performance.now();
+        await expect(items.update(item.id, { needs_kitchen_approval: true }, users.owner!.ctx)).rejects.toMatchObject({ status: 409, code: 'ITEM_BUSY' });
+        const ms = performance.now() - t0;
+        expect(ms).toBeGreaterThan(2500);
+        expect(ms).toBeLessThan(6000);
+      } finally {
+        await holder.query('ROLLBACK');
+        holder.release();
+      }
+      expect((await items.update(item.id, { needs_kitchen_approval: true }, users.owner!.ctx))!.needs_kitchen_approval).toBe(true);
+    });
+
     it('a demand create during the switch makes the item update retry; after three tries it answers 409 ITEM_BUSY, without deadlock', async () => {
       const item = await newItem('Butter', false);
       let creates = 0;

@@ -33,14 +33,15 @@ export interface OutboxEventInput {
  * Returns false when an event with the same dedupe key already exists.
  */
 export async function appendOutboxEvent(client: Pick<PoolClient, 'query'>, event: OutboxEventInput): Promise<boolean> {
+  // One round trip: the insert, and the wake-up only when a row was inserted.
   const inserted = await client.query(
-    `INSERT INTO outbox_event (id, event_type, home_node, branch_id, entity_type, entity_id, location_id, facts, dedupe_key, actor_id, entity_seq)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, nextval('outbox_entity_seq'))
-     ON CONFLICT (dedupe_key) DO NOTHING`,
+    `WITH ins AS (
+       INSERT INTO outbox_event (id, event_type, home_node, branch_id, entity_type, entity_id, location_id, facts, dedupe_key, actor_id, entity_seq)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, nextval('outbox_entity_seq'))
+       ON CONFLICT (dedupe_key) DO NOTHING RETURNING 1)
+     SELECT pg_notify('outbox', '') FROM ins`,
     [randomUUID(), event.eventType, nodeId(), event.branchId, event.entityType, event.entityId, event.locationId,
       JSON.stringify(event.facts), event.dedupeKey, event.actorId],
   );
-  if ((inserted.rowCount ?? 0) === 0) return false;
-  await client.query("SELECT pg_notify('outbox', '')");
-  return true;
+  return (inserted.rowCount ?? 0) > 0;
 }

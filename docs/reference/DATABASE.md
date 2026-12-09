@@ -784,6 +784,7 @@ Generated from migrations up to `202612100010_platform_notifications` (20 applie
 | `outbox_event_dedupe_key_key` | unique, backs constraint `outbox_event_dedupe_key_key` | `USING btree (dedupe_key)` |
 | `outbox_event_due_idx` | index, partial | `USING btree (next_attempt_at) WHERE (processed_at IS NULL)` |
 | `outbox_event_entity_idx` | index, partial | `USING btree (entity_type, entity_id, event_type, entity_seq) WHERE (resolved_at IS NULL)` |
+| `outbox_event_pending_order_idx` | index, partial | `USING btree (created_at, entity_seq) WHERE (processed_at IS NULL)` |
 | `outbox_event_pkey` | primary key | `USING btree (id)` |
 
 **Triggers**

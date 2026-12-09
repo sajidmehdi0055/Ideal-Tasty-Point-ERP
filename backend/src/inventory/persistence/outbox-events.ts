@@ -31,29 +31,44 @@ export async function emitInventoryEvent<T extends InventoryEventType>(
   });
 }
 
-/** The display name of the acting user (null for a context that is not a stored user, e.g. a CLI). */
-export async function actorName(client: Client, auth: AuthContext): Promise<string | null> {
-  const result = await client.query<{ display_name: string }>('SELECT display_name FROM app_user WHERE id::text = $1', [auth.userId]);
-  const value = result.rows[0]?.display_name;
-  return value ? clip(value) : null;
+const actorNames = new WeakMap<AuthContext, Promise<string | null>>();
+
+/** The display name of the acting user (null for a context that is not a stored user, e.g. a CLI); read once per request context. */
+export function actorName(client: Client, auth: AuthContext): Promise<string | null> {
+  let name = actorNames.get(auth);
+  if (!name) {
+    name = client.query<{ display_name: string }>('SELECT display_name FROM app_user WHERE id::text = $1', [auth.userId])
+      .then(result => (result.rows[0]?.display_name ? clip(result.rows[0].display_name) : null));
+    actorNames.set(auth, name);
+  }
+  return name;
 }
 
 const nowIso = () => new Date().toISOString();
-const isOpen = (r: Requisition) => r.status === 'OPEN' || r.status === 'PARTLY_SENT';
+
+/** What the demand events need of a demand: a full Requisition, or the batched snapshot of the item-setting hook. */
+export type RequisitionLineSnapshot = Pick<RequisitionLine,
+  'id' | 'item_code' | 'item_name' | 'base_uom' | 'requested_quantity' | 'approval_state' | 'closed' | 'can_send_quantity'>;
+export interface RequisitionSnapshot extends Pick<Requisition,
+  'id' | 'requisition_number' | 'kitchen_location_id' | 'kitchen_location_name' | 'needed_by' | 'status' | 'created_by_name'> {
+  lines: RequisitionLineSnapshot[];
+}
+
+const isOpen = (r: RequisitionSnapshot) => r.status === 'OPEN' || r.status === 'PARTLY_SENT';
 
 /** "Needs approval" on S2 as merged: WAITING and not closed, on an Open / Partly sent demand (6.2). */
-export function linesNeedingApproval(r: Requisition | null): RequisitionLine[] {
+export function linesNeedingApproval(r: RequisitionSnapshot | null): RequisitionLineSnapshot[] {
   if (!r || !isOpen(r)) return [];
   return r.lines.filter(l => l.approval_state === 'WAITING' && !l.closed);
 }
 
 /** Lines the Store Keeper can send now. */
-export function linesReadyToSend(r: Requisition | null): RequisitionLine[] {
+export function linesReadyToSend(r: RequisitionSnapshot | null): RequisitionLineSnapshot[] {
   if (!r || !isOpen(r)) return [];
   return r.lines.filter(l => Number(l.can_send_quantity) > 0);
 }
 
-const idSet = (lines: RequisitionLine[]) => new Set(lines.map(l => l.id));
+const idSet = (lines: RequisitionLineSnapshot[]) => new Set(lines.map(l => l.id));
 const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every(v => b.has(v));
 
 export interface RequisitionEventCause {
@@ -75,7 +90,7 @@ export interface RequisitionEventCause {
  *   nothing can be sent any more → `requisition.ready_resolved`.
  */
 export async function emitRequisitionEvents(
-  client: Client, auth: AuthContext, before: Requisition | null, after: Requisition, cause: RequisitionEventCause,
+  client: Client, auth: AuthContext, before: RequisitionSnapshot | null, after: RequisitionSnapshot, cause: RequisitionEventCause,
 ): Promise<void> {
   const needBefore = idSet(linesNeedingApproval(before));
   const needLines = linesNeedingApproval(after);
@@ -83,8 +98,7 @@ export async function emitRequisitionEvents(
   const readyBefore = idSet(linesReadyToSend(before));
   const readyLines = linesReadyToSend(after);
   const base = `req:${after.id}`;
-  let byName: string | null | undefined;
-  const by = async () => (byName === undefined ? (byName = await actorName(client, auth)) : byName);
+  const by = () => actorName(client, auth);
 
   if (needAfter.size > 0 && !sameSet(needBefore, needAfter)) {
     await emitInventoryEvent(client, auth, 'requisition.approval_needed', {

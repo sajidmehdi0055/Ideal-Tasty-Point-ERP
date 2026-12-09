@@ -4,10 +4,9 @@ import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import type { ItemListResult, ItemRepository } from '../application/item-repository.js';
 import type { Item, ItemInput, ItemListQuery } from '../domain/item.js';
-import type { Requisition } from '../domain/requisition.js';
 import { appendItemAudit } from './item-audit.js';
-import { emitRequisitionEvents } from './outbox-events.js';
-import { loadRequisition } from './requisition-store.js';
+import { emitRequisitionEvents, type RequisitionSnapshot } from './outbox-events.js';
+import { loadRequisitionSnapshots } from './requisition-store.js';
 import { readerFor, withTransaction } from './transaction.js';
 
 type ItemRow = Omit<Item, 'created_at' | 'updated_at'> & {
@@ -33,6 +32,13 @@ class DemandSetChanged extends Error {}
 
 /** Attempts of the item-setting change before 409 ITEM_BUSY (P1 notifications design 6.2). */
 export const ITEM_SETTING_ATTEMPTS = 3;
+/** Longest wait for one lock in one attempt; with three attempts the save answers within a few seconds at worst. */
+export const ITEM_SETTING_LOCK_TIMEOUT_MS = 1000;
+
+/** 55P03 lock_not_available: lock_timeout reached. */
+function isLockTimeout(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === '55P03';
+}
 
 export interface PgItemRepositoryOptions {
   /** Test seam: runs after the demands are locked and before the item row is locked. */
@@ -106,19 +112,21 @@ export class PgItemRepository implements ItemRepository {
           const setting = current.rows[0]?.needs_kitchen_approval;
           if (setting === undefined) return null;
           if (setting === input.needs_kitchen_approval) return this.updateLocked(client, id, input, auth, { setting, demandIds: [] });
-          // 1-2. The demands this change touches, locked in id order (rule 1).
+          // A bounded wait for every lock of this attempt (QA note: never minutes behind a queue of writers).
+          await client.query(`SET LOCAL lock_timeout = '${ITEM_SETTING_LOCK_TIMEOUT_MS}ms'`);
+          // 1-2. The demands this change touches, locked in id order with one query (rule 1), read in two.
           const demandIds = await demandsAffectedByItem(client, id, auth.branchId);
           if (demandIds.length > 0) {
             await client.query('SELECT 1 FROM stock_requisition WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE', [demandIds]);
           }
-          const before = [];
-          for (const demandId of demandIds) before.push((await loadRequisition(client, demandId, auth.branchId, null))!);
+          const snapshots = await loadRequisitionSnapshots(client, demandIds, auth.branchId);
+          const before = demandIds.flatMap(demandId => snapshots.get(demandId) ?? []);
           await this.options.beforeItemLock?.();
           // 3-5. The item (rule 5), the re-check, the update and the events under the demand locks.
           return this.updateLocked(client, id, input, auth, { setting, demandIds, before });
         });
       } catch (error) {
-        if (!(error instanceof DemandSetChanged)) throw error;
+        if (!(error instanceof DemandSetChanged) && !isLockTimeout(error)) throw error;
         if (attempt >= ITEM_SETTING_ATTEMPTS) {
           throw new AppError(409, 'ITEM_BUSY', 'Demands are being saved for this item; try again');
         }
@@ -128,7 +136,7 @@ export class PgItemRepository implements ItemRepository {
 
   private async updateLocked(
     client: PoolClient, id: string, input: Partial<ItemInput>, auth: AuthContext,
-    demands: { setting: boolean; demandIds: string[]; before?: Requisition[] } | null,
+    demands: { setting: boolean; demandIds: string[]; before?: RequisitionSnapshot[] } | null,
   ): Promise<Item | null> {
     const existing = await client.query<ItemRow>(
       `SELECT ${ITEM_SELECT_COLUMNS} FROM item_master im JOIN uom_master um ON um.id = im.base_uom_id
@@ -159,10 +167,11 @@ export class PgItemRepository implements ItemRepository {
     if (!updated) throw new Error('Locked item update did not return a record');
     const after = toItem({ ...updated, base_uom: newUom?.name ?? before.base_uom });
     await appendItemAudit(client, auth, 'UPDATE', before, after);
-    if (demands?.before) {
+    if (demands?.before && demands.before.length > 0) {
       const cause = `item:${id}:${randomUUID()}`;
+      const afterById = await loadRequisitionSnapshots(client, demands.before.map(d => d.id), auth.branchId);
       for (const demandBefore of demands.before) {
-        const demandAfter = (await loadRequisition(client, demandBefore.id, auth.branchId, null))!;
+        const demandAfter = afterById.get(demandBefore.id)!;
         await emitRequisitionEvents(client, auth, demandBefore, demandAfter, { key: cause, approvalOutcome: 'NOT_NEEDED', readyOutcome: 'NOT_NEEDED' });
       }
     }

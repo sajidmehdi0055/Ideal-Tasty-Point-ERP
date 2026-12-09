@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import type { Requisition, RequisitionLine, RequisitionTransferRef } from '../domain/requisition.js';
+import type { RequisitionLineSnapshot, RequisitionSnapshot } from './outbox-events.js';
 
 /**
  * Shared reads and writes of a kitchen demand (ADR-0019 D-03), used by the
@@ -120,4 +121,38 @@ export async function appendRequisitionAudit(
     [randomUUID(), after.id, auth.branchId, auth.userId, auth.role, action,
       before === null ? null : JSON.stringify(before), JSON.stringify({ ...after, ...extra })],
   );
+}
+
+/**
+ * The demand snapshots the notification events need (P1 design 6.2), for many
+ * demands in two queries (headers, then all their lines): the item-setting
+ * hook reads every affected demand before and after the change this way.
+ */
+export async function loadRequisitionSnapshots(db: Queryable, ids: string[], branchId: string): Promise<Map<string, RequisitionSnapshot>> {
+  if (ids.length === 0) return new Map();
+  const headers = await db.query<Omit<RequisitionSnapshot, 'lines' | 'needed_by'> & { needed_by: Date | null }>(
+    `SELECT r.id, r.requisition_number, r.kitchen_location_id, k.name AS kitchen_location_name, r.needed_by, r.status,
+            u.display_name AS created_by_name
+     FROM stock_requisition r JOIN stock_location k ON k.id = r.kitchen_location_id
+     LEFT JOIN app_user u ON u.id::text = r.created_by
+     WHERE r.id = ANY($1::uuid[]) AND k.branch_id = $2`,
+    [ids, branchId],
+  );
+  const lines = await db.query<RequisitionLineSnapshot & { stock_requisition_id: string }>(
+    `SELECT l.stock_requisition_id, l.id, im.item_code, im.item_name, um.name AS base_uom, ${Q('l.requested_quantity', 'requested_quantity')},
+            p.approval_state, p.closed, ${Q('p.can_send_quantity', 'can_send_quantity')}
+     FROM stock_requisition_line l
+     JOIN stock_requisition_line_progress p ON p.line_id = l.id
+     JOIN item_master im ON im.id = l.item_id
+     JOIN uom_master um ON um.id = im.base_uom_id
+     WHERE l.stock_requisition_id = ANY($1::uuid[])
+     ORDER BY l.stock_requisition_id, l.line_no`,
+    [ids],
+  );
+  const result = new Map<string, RequisitionSnapshot>();
+  for (const header of headers.rows) {
+    result.set(header.id, { ...header, needed_by: header.needed_by ? header.needed_by.toISOString() : null, lines: [] });
+  }
+  for (const { stock_requisition_id: demandId, ...line } of lines.rows) result.get(demandId)?.lines.push(line);
+  return result;
 }

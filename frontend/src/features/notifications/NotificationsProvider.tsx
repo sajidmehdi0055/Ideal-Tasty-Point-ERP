@@ -104,10 +104,13 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     activityRef.current.lastRefresh = Date.now();
+    // A normal request on mount: the bell is right even when the stream cannot connect (QA note).
+    void Promise.resolve().then(reload);
     const controller = startNotificationStream({
-      onHello: (hello, fresh) => {
+      // Every (re)connect: the counts from hello, and the list again (what changed while offline).
+      onHello: (hello) => {
         setCounts({ unread: hello.unread_count, action: hello.action_count });
-        if (fresh) void reload();
+        void reload();
       },
       onNotification,
       onReset: () => void reload(),

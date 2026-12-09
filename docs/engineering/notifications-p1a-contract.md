@@ -71,7 +71,7 @@ The buttons call the normal `POST /api/inventory/requisitions/:id/decisions` (al
 
 ## Item setting (changed S2 route)
 
-`PATCH /api/inventory/items/:id` with a changed `needs_kitchen_approval` now locks the affected open demands first (S2 lock order) so their events are numbered under each demand's lock. If a demand of that item was saved at the same moment, the change is retried; after three tries it answers **`409 ITEM_BUSY`** ("Demands are being saved for this item; try again"). Nothing is saved then.
+`PATCH /api/inventory/items/:id` with a changed `needs_kitchen_approval` now locks the affected open demands first (S2 lock order) so their events are numbered under each demand's lock. If a demand of that item was saved at the same moment, or a lock is not free within 1 second, the change is retried; after three tries (a few seconds at most) it answers **`409 ITEM_BUSY`** ("Demands are being saved for this item; try again"). Nothing is saved then.
 
 ## Settings (`backend/.env`, technical, not business rules)
 

@@ -58,6 +58,7 @@ describe('Notification bell, toasts and centre (design 9)', () => {
     await waitFor(() => expect(screen.getByTestId('bell-count')).toHaveTextContent('2'));
     expect(screen.getByRole('button', { name: 'Notifications: 2 unread, 1 need action' })).toBeInTheDocument();
     expect(api.listNotifications).toHaveBeenCalledWith({ limit: 50 });
+    vi.mocked(api.listNotifications).mockResolvedValue(list([approvalNotification(), infoNotification()], { unread_count: 12, action_count: 3 }));
     await hello(false, { unread_count: 12, action_count: 3 });
     expect(screen.getByTestId('bell-count')).toHaveTextContent('9+');
   });
@@ -128,10 +129,11 @@ describe('Notification bell, toasts and centre (design 9)', () => {
   });
 
   it('the centre shows an empty state and an error state with retry', async () => {
-    vi.mocked(api.listNotifications).mockResolvedValueOnce(list([]));
+    // The provider loads the bell list too; only the centre's "Needs action" tab is empty here.
+    vi.mocked(api.listNotifications).mockImplementation(async options => (options?.filter === 'action' ? list([]) : list([infoNotification()])));
     renderApp('/notifications');
     expect(await screen.findByText('Nothing needs your action')).toBeInTheDocument();
-    vi.mocked(api.listNotifications).mockRejectedValueOnce(new Error('down'));
+    vi.mocked(api.listNotifications).mockRejectedValue(new Error('down'));
     await userEvent.click(screen.getByRole('tab', { name: 'Unread' }));
     expect(await screen.findByText("Couldn't load notifications")).toBeInTheDocument();
   });
@@ -147,6 +149,21 @@ describe('Notification bell, toasts and centre (design 9)', () => {
     vi.mocked(api.getNotification).mockRejectedValueOnce(new ApiError(404, 'NOTIFICATION_NOT_FOUND', 'Notification not found'));
     renderApp('/notifications/other');
     expect(await screen.findByText('This notification does not exist or is no longer for you.')).toBeInTheDocument();
+  });
+
+  it('shows the unread count from a normal request on mount even when the stream never connects', async () => {
+    renderApp();
+    await act(() => handlers.onStatus('offline'));
+    await waitFor(() => expect(screen.getByTestId('bell-count')).toHaveTextContent('2'));
+    expect(screen.getByTestId('bell-paused')).toBeInTheDocument();
+    expect(api.listNotifications).toHaveBeenCalledWith({ limit: 50 });
+  });
+
+  it('reloads the list on every reconnect (hello)', async () => {
+    renderApp();
+    await waitFor(() => expect(api.listNotifications).toHaveBeenCalledTimes(1));
+    await hello(false);
+    await waitFor(() => expect(api.listNotifications).toHaveBeenCalledTimes(2));
   });
 
   it('renders nothing outside the provider (screens rendered alone)', () => {

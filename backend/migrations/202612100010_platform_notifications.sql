@@ -43,6 +43,9 @@ CREATE TABLE outbox_event (
   last_error text CHECK (last_error IS NULL OR length(last_error) <= 200)
 );
 CREATE INDEX outbox_event_due_idx ON outbox_event (next_attempt_at) WHERE processed_at IS NULL;
+-- The worker's claim order (ORDER BY created_at, entity_seq ... LIMIT 1): with a
+-- 20 000-event backlog the claim takes about 0.07 ms instead of 8 ms (QA note).
+CREATE INDEX outbox_event_pending_order_idx ON outbox_event (created_at, entity_seq) WHERE processed_at IS NULL;
 CREATE INDEX outbox_event_entity_idx ON outbox_event (entity_type, entity_id, event_type, entity_seq) WHERE resolved_at IS NULL;
 
 -- Backstop 1 (2.2): the business fact is fixed; only the processing state
