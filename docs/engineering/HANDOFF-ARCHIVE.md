@@ -2283,3 +2283,32 @@ Backend unit 22 / 787, integration 14 / 217; frontend 52 / 703; backup script te
 1. Slice S2 (approval setting + kitchen demand) on `feat/kitchen-s2`, including the notes above; then S3 (stock count).
 2. Owner runs `Claude outputs/ITP-upgrade-erp_local.ps1` when ready (now also needs the Kitchen migration; script to be refreshed).
 3. Module discussion chats (owner, 2026-12-09): one chat per future module for requirements only; summaries come back to this Master chat.
+
+---
+
+## Handoff — plan v2 (ADR-0020), START-HERE, module folders, POS requirements draft, generated reference docs — fast-forwarded to main a299024, NOT pushed
+
+Date: 2026-12-09. Branch `integ/docs-ref` = `chore/start-here-dbref` (375d3a1) + `docs/pos-requirements` + `docs/plan-v2`, then fixes 29bee06, c042484, a299024. Authority: owner decisions Q-039 to Q-043 and POS answers PQ-01 to PQ-04 ([ADR-0020](../decisions/ADR-0020-plan-v2-platform-modules-purchaser-app.md)); owner request for a "read this first" structure and per-module folders (2026-12-09). Merge under AGENTS.md "Standing merge authority" (no governance file changed — AGENTS.md / CLAUDE.md untouched; no new dependency; no migration).
+
+## What
+
+- Plan v2: hosted server + restaurant local server with sync, installable web apps, notifications right after kitchen demand, module order (POS + Waiter + Kitchen screen first, then Purchaser app, Delivery / Rider, Customer app + Website, Recovery app, then Production / Accounts / HR / CRM), Purchaser app rules; ERP-ROADMAP Phase P and Phase 5 rewritten.
+- `START-HERE.md` (read first) and `docs/modules/<module>/` stubs for ten modules.
+- `docs/requirements/pos-waiter-kitchen-module.md`: POS-01..61, double-counting risks, owner interview guide PQ-01..35 (PQ-01..04 answered), four-slice proposal.
+- `npm run db:reference` generates `docs/reference/DATABASE.md`, `PERMISSIONS.md`, `ERROR-CODES.md` (`--check` for drift; only `_test` / `_demo` databases; READ ONLY transaction).
+- demo-load guard covers every branch, units and brands.
+
+## Verification
+
+Backend unit 24 / 797, integration 15 / 227; frontend 52 / 703; generator deterministic and `--check` catches drift; 155 relative links resolve.
+
+## Independent review
+
+- Security **PASS WITH NOTES** on 8488b03 (MINOR: read-only could be switched off via the connection string) → fixed in 29bee06, re-checked **PASS**.
+- QA **PASS WITH NOTES** on 29bee06 and c042484 (doc wording: POS rows and ADR-0020 now mark only owner-stated points as confirmed). The last QA note (answers table vs POS-10) was a one-line wording fix applied by the Master in a299024, not re-reviewed.
+
+## Next recommended action
+
+1. Kitchen demand S2 (in progress), stock count S3 (in progress), notifications design P1 (in progress).
+2. Owner runs `Claude outputs/ITP-upgrade-erp_local.ps1` when ready.
+3. Remaining POS interview questions (PQ-05 onwards) in small batches.
