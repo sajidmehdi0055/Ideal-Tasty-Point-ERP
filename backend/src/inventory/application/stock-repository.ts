@@ -28,7 +28,7 @@ export interface StockRepository {
   /** Branch-scoped current balances (sum of movements), optionally filtered. */
   listBalances(query: StockQuery, auth: AuthContext): Promise<StockBalance[]>;
   /** ADR-0018 D-03: branch-scoped item + location pairs below zero, oldest first. */
-  listNegativeBalances(auth: AuthContext): Promise<NegativeStockBalance[]>;
+  listNegativeBalances(auth: AuthContext, query?: StockQuery): Promise<NegativeStockBalance[]>;
   /**
    * Branch-scoped (and Kitchen-scoped) movement history, newest first by
    * ledger_seq, one page of `query.limit` rows with display fields.

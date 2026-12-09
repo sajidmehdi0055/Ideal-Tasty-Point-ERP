@@ -31,9 +31,10 @@ export class StockService {
     return this.repository.listBalances(stockQuerySchema.parse(query ?? {}), auth);
   }
 
-  async listNegativeBalances(context: unknown) {
+  /** Optional `item_id` + `location_id` (live data L2): the one pair's row, to refetch it after a change. */
+  async listNegativeBalances(query: unknown, context: unknown) {
     const auth = requirePermission(context, 'stock.negative.view');
-    return this.repository.listNegativeBalances(auth);
+    return this.repository.listNegativeBalances(auth, stockQuerySchema.parse(query ?? {}));
   }
 
   async listMovements(query: unknown, context: unknown) {

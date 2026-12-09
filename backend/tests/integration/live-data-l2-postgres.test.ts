@@ -424,10 +424,17 @@ describe('Live data L2: counts and stock positions (real PostgreSQL)', () => {
       const negative = await watcher.waitFor(e => e.event === 'data' && e.data.type === 'STOCK_POSITION' && e.data.id === `${item.id}:${place.store}`);
       expect(negative.at - t0).toBeLessThan(1000);
       expect(Number((negative.data.fields as { quantity: string }).quantity)).toBe(-3);
+      // The REST rows carry the same version, and the minus list reads one pair again.
+      const pair = { item_id: item.id, location_id: place.store };
+      const [minusRow] = await stock.listNegativeBalances(users.Manager2!.ctx, pair);
+      expect(minusRow).toMatchObject({ ...pair, live_version: negative.data.version, quantity: (negative.data.fields as { quantity: string }).quantity });
+      expect((await stock.listBalances(pair, users.Manager2!.ctx))[0]).toMatchObject({ live_version: negative.data.version });
+      expect(await stock.listNegativeBalances(users.Manager2!.ctx, { item_id: item.id, location_id: place.lower })).toEqual([]);
       await stock.createAdjustment({ item_id: item.id, location_id: place.store, quantity_delta: '3', reason: 'Found' }, owner());
       const back = await watcher.waitFor(e => e.event === 'data' && e.data.type === 'STOCK_POSITION' && e.data.id === `${item.id}:${place.store}` && e !== negative);
       expect(Number((back.data.fields as { quantity: string }).quantity)).toBe(0);
       expect(BigInt(back.data.version as string) > BigInt(negative.data.version as string)).toBe(true);
+      expect(await stock.listNegativeBalances(users.Manager2!.ctx, pair)).toEqual([]);
       watcher.close();
     });
 

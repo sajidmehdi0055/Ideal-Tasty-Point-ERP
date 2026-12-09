@@ -185,7 +185,7 @@ export class PgStockRepository implements StockRepository {
     // and order as before; no wide sort that spills to disk.
     const result = await readerFor(this.pool).query<StockBalance>(
       `WITH b AS (
-         SELECT sm.item_id, sm.location_id, sum(sm.quantity_delta) AS quantity
+         SELECT sm.item_id, sm.location_id, sum(sm.quantity_delta) AS quantity, COALESCE(max(sm.ledger_seq), 0) AS live_version
          FROM stock_movement sm
          WHERE sm.location_id = ANY(ARRAY(SELECT id FROM stock_location WHERE branch_id = $1))
            AND ($2::uuid IS NULL OR sm.item_id = $2) AND ($3::uuid IS NULL OR sm.location_id = $3)
@@ -193,7 +193,7 @@ export class PgStockRepository implements StockRepository {
          GROUP BY sm.item_id, sm.location_id
        )
        SELECT b.item_id, im.item_code, im.item_name, um.name AS base_uom,
-              b.location_id, sl.name AS location_name, b.quantity::text AS quantity
+              b.location_id, sl.name AS location_name, b.quantity::text AS quantity, b.live_version::text AS live_version
        FROM b
        JOIN stock_location sl ON sl.id = b.location_id
        JOIN item_master im ON im.id = b.item_id
@@ -205,7 +205,7 @@ export class PgStockRepository implements StockRepository {
     return result.rows;
   }
 
-  async listNegativeBalances(auth: AuthContext): Promise<NegativeStockBalance[]> {
+  async listNegativeBalances(auth: AuthContext, query: StockQuery = {}): Promise<NegativeStockBalance[]> {
     // Audit 2026-12 B1: find the pairs whose balance is below zero first (one
     // hash aggregate), then walk only those pairs' movements in ledger order
     // through the (location_id, item_id, created_at) index. The current run of
@@ -220,13 +220,14 @@ export class PgStockRepository implements StockRepository {
          FROM stock_movement sm
          WHERE sm.location_id = ANY(ARRAY(SELECT id FROM stock_location WHERE branch_id = $1))
            AND ($2::uuid[] IS NULL OR sm.location_id = ANY($2::uuid[]))
+           AND ($3::uuid IS NULL OR sm.item_id = $3) AND ($4::uuid IS NULL OR sm.location_id = $4)
          GROUP BY sm.item_id, sm.location_id
          HAVING sum(sm.quantity_delta) < 0
        ), m AS (
-         SELECT n.item_id, n.location_id, r.id, r.movement_type, r.quantity_delta, r.created_at, r.running, r.seq
+         SELECT n.item_id, n.location_id, r.id, r.movement_type, r.quantity_delta, r.created_at, r.running, r.seq, r.ledger_seq
          FROM neg n
          CROSS JOIN LATERAL (
-           SELECT x.id, x.movement_type, x.quantity_delta, x.created_at,
+           SELECT x.id, x.movement_type, x.quantity_delta, x.created_at, x.ledger_seq,
                   sum(x.quantity_delta) OVER w AS running, row_number() OVER w AS seq
            FROM stock_movement x
            WHERE x.location_id = n.location_id AND x.item_id = n.item_id
@@ -234,11 +235,11 @@ export class PgStockRepository implements StockRepository {
          ) r
        ), pair AS (
          SELECT item_id, location_id, max(seq) AS last_seq,
-                COALESCE(max(seq) FILTER (WHERE running >= 0), 0) AS last_ok_seq
+                COALESCE(max(seq) FILTER (WHERE running >= 0), 0) AS last_ok_seq, COALESCE(max(ledger_seq), 0) AS live_version
          FROM m GROUP BY item_id, location_id
        )
        SELECT p.item_id, im.item_code, im.item_name, um.name AS base_uom, p.location_id, sl.name AS location_name,
-              last.running::text AS quantity, first_neg.created_at AS negative_since,
+              last.running::text AS quantity, p.live_version::text AS live_version, first_neg.created_at AS negative_since,
               last.id AS last_id, last.movement_type AS last_type, last.quantity_delta::text AS last_delta, last.created_at AS last_at
        FROM pair p
        JOIN m last ON last.item_id = p.item_id AND last.location_id = p.location_id AND last.seq = p.last_seq
@@ -248,7 +249,7 @@ export class PgStockRepository implements StockRepository {
        JOIN stock_location sl ON sl.id = p.location_id
        WHERE last.running < 0 AND sl.branch_id = $1 AND im.branch_id = $1
        ORDER BY first_neg.created_at, sl.name, im.item_name`,
-      [auth.branchId, await allowedLocationIds(this.pool, auth)],
+      [auth.branchId, await allowedLocationIds(this.pool, auth), query.item_id ?? null, query.location_id ?? null],
     );
     return result.rows.map(({ negative_since, last_id, last_type, last_delta, last_at, ...balance }) => ({
       ...balance,

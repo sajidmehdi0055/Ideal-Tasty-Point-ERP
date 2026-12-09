@@ -39,7 +39,7 @@ const listRow: StockMovementListRow = {
 };
 const negative: NegativeStockBalance = {
   item_id: itemId, item_code: 'ITM-000001', item_name: 'Ghee', base_uom: 'KG', location_id: locationId, location_name: 'Main Store',
-  quantity: '-2.000000', negative_since: '2026-12-09T05:00:00.000Z',
+  quantity: '-2.000000', live_version: '41', negative_since: '2026-12-09T05:00:00.000Z',
   last_movement: { id: movement.id, movement_type: 'TRANSFER_OUT', quantity_delta: '-5.000000', created_at: '2026-12-09T05:00:00.000Z' },
 };
 const opening = { item_id: itemId, location_id: locationId, quantity: '10' };
@@ -251,8 +251,15 @@ describe('ADR-0018 D-03 minus list: GET /api/stock/negative-balances', () => {
       const res = await app.inject({ method: 'GET', url });
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual([negative]);
-      expect(stock.listNegativeBalances).toHaveBeenCalledWith(auth);
+      expect(stock.listNegativeBalances).toHaveBeenCalledWith(auth, {});
     }
+  });
+  it('takes one pair (item_id + location_id) to read that row again after a live change; other parameters are refused', async () => {
+    const { app, stock } = setup(owner);
+    const res = await app.inject({ method: 'GET', url: `${url}?item_id=${itemId}&location_id=${locationId}` });
+    expect(res.statusCode).toBe(200);
+    expect(stock.listNegativeBalances).toHaveBeenCalledWith(owner, { item_id: itemId, location_id: locationId });
+    expect((await app.inject({ method: 'GET', url: `${url}?sort=x` })).statusCode).toBe(400);
   });
   it('is refused for a Store Keeper (no default permission); 401 without a session', async () => {
     const keeper = withRoleDefaults({ userId: 'keeper-1', role: 'STORE_KEEPER', branchId: 'branch-1' });

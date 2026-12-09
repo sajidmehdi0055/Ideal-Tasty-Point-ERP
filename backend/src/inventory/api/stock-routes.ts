@@ -25,7 +25,7 @@ export function registerStockRoutes(app: FastifyInstance, service: StockService,
   // ADR-0018 D-03: the path is the one the ADR names.
   app.get('/api/stock/negative-balances', async request => {
     const context = requireAuthenticated(await authProvider(request));
-    return service.listNegativeBalances(context);
+    return service.listNegativeBalances(request.query, context);
   });
 
   // Paged (ADR-0021): one page in the body, X-Next-Cursor when more follow.

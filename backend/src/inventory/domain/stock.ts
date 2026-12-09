@@ -114,6 +114,11 @@ export interface StockBalance {
   location_id: string;
   location_name: string;
   quantity: string;
+  /**
+   * Live data (L2): the pair's highest ledger number (= its STOCK_POSITION
+   * live_version, decimal string); a screen drops an event that is not newer.
+   */
+  live_version: string;
 }
 
 /**
