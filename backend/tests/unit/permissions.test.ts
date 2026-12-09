@@ -31,7 +31,7 @@ const ADR_ORDER = [
   'pack_variant.manage', 'supplier.view', 'supplier.manage', 'supplier.deactivate', 'purchase.view', 'purchase.record',
   'po.view', 'po.manage', 'receipt.view', 'receipt.create', 'location.view', 'location.manage', 'location.deactivate',
   'stock.view', 'stock.opening', 'stock.adjust', 'transfer.view', 'transfer.send', 'transfer.receive', 'transfer.cancel',
-  'users.manage',
+  'users.manage', 'data.import',
 ];
 
 describe('permission catalog (ADR-0015)', () => {
@@ -43,8 +43,8 @@ describe('permission catalog (ADR-0015)', () => {
     expect(PERMISSION_CATALOG.every(d => d.label.length > 0 && /^[a-z_]+\.[a-z_]+$/.test(d.code))).toBe(true);
   });
 
-  it('marks exactly the three Owner-only codes', () => {
-    expect([...OWNER_ONLY_CODES].sort()).toEqual(['location.deactivate', 'supplier.deactivate', 'users.manage']);
+  it('marks exactly the four Owner-only codes', () => {
+    expect([...OWNER_ONLY_CODES].sort()).toEqual(['data.import', 'location.deactivate', 'supplier.deactivate', 'users.manage']);
     expect(GRANTABLE_CODES).toHaveLength(26);
   });
 

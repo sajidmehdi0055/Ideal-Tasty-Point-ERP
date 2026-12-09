@@ -46,6 +46,7 @@ Scope: Phase 1B of docs/engineering/ERP-ROADMAP.md. Identity module and the perm
 | | `transfer.receive` | Receive a transfer | yes |
 | | `transfer.cancel` | Cancel a transfer before receipt | yes |
 | Administration | `users.manage` | Users, password resets, permissions | **Owner only** |
+| | `data.import` | Import master data and opening stock from CSV files (added by ADR-0017 D-01) | **Owner only** |
 
 New Inventory actions added later must get a code in this catalog in the same change.
 

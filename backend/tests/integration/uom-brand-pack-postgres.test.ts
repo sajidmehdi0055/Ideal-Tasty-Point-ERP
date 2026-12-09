@@ -522,6 +522,7 @@ describe('S-02 base_uom migration safety refinement (real authoritative CLI comm
         '202612090001_remove_ai_audit_log',
         '202612090002_identity_users_sessions',
         '202612090003_identity_permissions',
+        '202612090004_data_import_batch',
       ]);
 
       // Step i: confirm successful backfill, FK, preserved legacy text, Pack Variant structures, and valid Item behavior.
