@@ -1,6 +1,6 @@
 # Current Handoff — speed batch 2 + P1a notification deadlock fix — fast-forwarded to main b30f0a8, NOT pushed
 
-Date: 2026-12-10. Branch `perf/batch-2` (from main 145db6a, merged with main 3af96ca). Authority: owner instruction "speed first" (ADR-0021, Q-045). Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; additive migration `202612100020_perf_batch2_lists` — four indexes and a per-line rewrite of the demand progress view, verified row-for-row; not run on any real database).
+Date: 2026-12-10. Branch `perf/batch-2` (from main 145db6a, merged with main 3af96ca). Authority: owner instruction "speed first" (ADR-0021, Q-045). Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; additive migration `202612100020_perf_batch2_indexes_demand_progress` — four indexes and a per-line rewrite of the demand progress view, verified row-for-row; not run on any real database).
 
 ## What
 
