@@ -207,6 +207,10 @@ If any legacy `base_uom` value has **no** match, Migration B halts with a clear 
 
 See `tests/integration/uom-brand-pack-postgres.test.ts`'s "base_uom migration safety refinement" describe block for the automated proof, driven entirely through the real CLI binary (not a bespoke runner invocation): successful backfill, Migration A surviving a Migration B halt, and the complete start-from-S-01 → run → halt → verify → classify → rerun-the-same-command → succeed → verify recovery sequence end to end against real PostgreSQL.
 
+## Backup and restore (ADR-0017 D-03)
+
+Scripts in `scripts/backup/` (PowerShell for Windows, bash for Linux): `backup` writes a `pg_dump -Fc` file with a SHA-256 and removes old backups after the retention period; `restore-test` restores a backup into a separate check database, compares row counts and drops it. Step-by-step instructions, scheduling and the manual full restore: [docs/engineering/BACKUP-RESTORE.md](../docs/engineering/BACKUP-RESTORE.md). Keep the backup folder outside this repository: backups contain password hashes and business data.
+
 ## Verification
 
 ```text
