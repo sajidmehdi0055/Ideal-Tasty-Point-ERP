@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { Badge, Button, Modal, SummaryTiles, useToast, type SummaryTile } from '../../../design-system/components';
 import { DataCell, DataRow, DataTable, useTableSettings, type ColumnDef } from '../../../design-system/data-table';
 import { CircleAlertIcon, InfoIcon } from '../../../design-system/icons';
@@ -49,6 +49,8 @@ interface CountReviewProps {
   onChanged: (count: StockCount) => void;
   /** 409 COUNT_STATUS_CONFLICT / COUNT_CHANGED: someone else changed the count. */
   onStale: () => void;
+  /** Live data: true while a Send back / Finalise dialog is open (the page then shows a bar instead of reloading). */
+  onBusyChange?: (busy: boolean) => void;
 }
 
 /**
@@ -59,7 +61,7 @@ interface CountReviewProps {
  * again — none are pre-selected (Master decision 2) — or finalises, which
  * writes one adjustment "Stock count CNT-…" per line with a difference.
  */
-export function CountReview({ count, onChanged, onStale }: CountReviewProps) {
+export function CountReview({ count, onChanged, onStale, onBusyChange }: CountReviewProps) {
   const toast = useToast();
   const reviewing = count.status === 'SUBMITTED';
   const settings = useTableSettings(reviewing ? 'stock-count-review' : 'stock-count-result', reviewing ? REVIEW_COLUMNS : FINAL_COLUMNS);
@@ -67,6 +69,9 @@ export function CountReview({ count, onChanged, onStale }: CountReviewProps) {
   const [dialog, setDialog] = useState<'send-back' | 'finalise' | null>(null);
   const [movementsOf, setMovementsOf] = useState<StockCountLine | null>(null);
   const [failure, setFailure] = useState<FinaliseFailure | null>(null);
+  useEffect(() => {
+    onBusyChange?.(dialog !== null);
+  }, [dialog, onBusyChange]);
 
   const withDifference = count.lines.filter(line => sign(line.result?.difference_quantity ?? line.difference_quantity) !== 0);
   const waiting = count.lines.filter(line => (line.incoming_transfers_pending ?? 0) > 0);

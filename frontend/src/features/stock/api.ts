@@ -86,9 +86,12 @@ export function listMovements(query: StockQuery = {}): Promise<StockMovementRow[
   return apiClient.get<StockMovementRow[]>(`${STOCK_PATH}/movements${toQueryString(query)}`);
 }
 
-/** ADR-0018 D-03: items + locations of the branch below zero (`stock.negative.view`). Path as named in the ADR. */
-export function listNegativeBalances(): Promise<NegativeStockBalance[]> {
-  return apiClient.get<NegativeStockBalance[]>('/api/stock/negative-balances');
+/**
+ * ADR-0018 D-03: items + locations of the branch below zero (`stock.negative.view`). Path as named in the ADR.
+ * With `item_id` + `location_id` (live data L2): only that pair's row (empty when it is not below zero).
+ */
+export function listNegativeBalances(pair: StockQuery = {}): Promise<NegativeStockBalance[]> {
+  return apiClient.get<NegativeStockBalance[]>(`/api/stock/negative-balances${toQueryString(pair)}`);
 }
 
 /** Opening / adjustment answer: the movement and the item + location balance right after it (ADR-0021). */

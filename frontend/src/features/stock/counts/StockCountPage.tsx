@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { isNewer, LIVE_REFETCH_DEBOUNCE_MS, useLiveRows } from '../../../lib/live';
+import { ChangedElsewhereBar } from '../components/ChangedElsewhereBar';
 import { Link, useParams } from 'react-router-dom';
 import { Button, ErrorState, LoadingState, NoAccessState, PageIntro, useToast } from '../../../design-system/components';
 import { TriangleAlertIcon } from '../../../design-system/icons';
@@ -36,12 +38,32 @@ function StockCountDetail({ id, canEnter, canFinalise }: { id: string; canEnter:
   const [state, setState] = useState<State>({ status: 'loading' });
   const [reloadToken, setReloadToken] = useState(0);
   const [cancelling, setCancelling] = useState(false);
+  // Live data (design 7.3, 9): the newest version announced for this count, and whether a form is open on it.
+  const [announced, setAnnounced] = useState<string | undefined>();
+  const [reviewBusy, setReviewBusy] = useState(false);
+  // "Reload" from the bar shows fresh forms on fresh data (a new key remounts the sheet / review).
+  const [epoch, setEpoch] = useState(0);
+  const [reloading, setReloading] = useState(false);
+  async function reloadFresh() {
+    setReloading(true);
+    try {
+      const fresh = await getCount(id);
+      setState(current => (current.status === 'live' && isNewer(current.count.live_version, fresh.live_version) ? current : { status: 'live', count: fresh }));
+      setCancelling(false);
+      setEpoch(value => value + 1);
+    } catch {
+      // The bar stays; the person can try again.
+    } finally {
+      setReloading(false);
+    }
+  }
 
   useEffect(() => {
     let ignore = false;
     getCount(id)
       .then(count => {
-        if (!ignore) setState({ status: 'live', count });
+        // An older answer never replaces a newer count on screen (design 7.2).
+        if (!ignore) setState(current => (current.status === 'live' && isNewer(current.count.live_version, count.live_version) ? current : { status: 'live', count }));
       })
       .catch(error => {
         if (ignore) return;
@@ -54,6 +76,24 @@ function StockCountDetail({ id, canEnter, canFinalise }: { id: string; canEnter:
   }, [id, reloadToken]);
 
   const reload = () => setReloadToken(token => token + 1);
+
+  useLiveRows('COUNT', {
+    onData: event => {
+      if (event.id === id) setAnnounced(current => (isNewer(event.version, current) ? event.version : current));
+    },
+    onReset: reload,
+  });
+  const shownVersion = state.status === 'live' ? state.count.live_version : undefined;
+  const changed = state.status === 'live' && isNewer(announced, shownVersion);
+  // Read again through the count API (which hides book figures from counters), unless the person is entering
+  // quantities or has a Send back / Finalise / Cancel form open: then a bar offers "Reload" (no silent change).
+  const sheetEditable = state.status === 'live' && state.count.status === 'COUNTING' && canEnter;
+  const editing = sheetEditable || reviewBusy || cancelling;
+  useEffect(() => {
+    if (!changed || editing) return;
+    const timer = setTimeout(reload, LIVE_REFETCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [changed, editing, announced]);
   const backLink = (
     <Link to="/stock/counts" className="self-start text-[13px] font-medium text-ink-secondary hover:text-ink hover:underline">
       ← Stock counts
@@ -128,11 +168,12 @@ function StockCountDetail({ id, canEnter, canFinalise }: { id: string; canEnter:
         </p>
       ) : null}
 
+      {changed && editing ? <ChangedElsewhereBar reloading={reloading} onReload={() => void reloadFresh()} /> : null}
       {review ? (
-        <CountReview key={`${count.id}:${count.round}:${count.status}`} count={count} onChanged={setCount} onStale={reload} />
+        <CountReview key={`${count.id}:${count.round}:${count.status}:${epoch}`} count={count} onChanged={setCount} onStale={reload} onBusyChange={setReviewBusy} />
       ) : (
         <CountSheet
-          key={`${count.id}:${count.round}:${count.status}`}
+          key={`${count.id}:${count.round}:${count.status}:${epoch}`}
           count={count}
           editable={count.status === 'COUNTING' && canEnter}
           onChanged={setCount}

@@ -64,8 +64,24 @@ async function renderPage() {
   return view;
 }
 
-const box = (label: string, role: 'Owner' | 'Manager' | 'Store Keeper' | 'Kitchen') =>
-  screen.getByRole('checkbox', { name: `${label} — ${role}` }) as HTMLInputElement;
+/**
+ * Tick boxes by their accessible name (the matrix sets it with aria-label).
+ * One DOM query over the ~200 boxes instead of getByRole, which computes the
+ * role and accessible name of every element on each lookup (QA: this file
+ * made ~84 such lookups and was the slowest of the suite). A name must match
+ * exactly one box.
+ */
+const queryBoxNamed = (name: string): HTMLInputElement | null => {
+  const found = [...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].filter(input => input.getAttribute('aria-label') === name);
+  if (found.length > 1) throw new Error(`More than one tick box is named "${name}"`);
+  return found[0] ?? null;
+};
+const boxNamed = (name: string): HTMLInputElement => {
+  const found = queryBoxNamed(name);
+  if (!found) throw new Error(`No tick box is named "${name}"`);
+  return found;
+};
+const box = (label: string, role: 'Owner' | 'Manager' | 'Store Keeper' | 'Kitchen') => boxNamed(`${label} — ${role}`);
 
 describe('Roles & permissions — access and loading', () => {
   it.each(['MANAGER', 'STORE_KEEPER'] as const)('shows the no-access state to a %s without users.manage, no API call', role => {
@@ -167,7 +183,7 @@ describe('Roles & permissions — the matrix', () => {
 
   it('a group tick box sets every grantable permission of the group for that role, and shows "some" when mixed', async () => {
     await renderPage();
-    const groupBox = screen.getByRole('checkbox', { name: 'All Stock permissions — Store Keeper' }) as HTMLInputElement;
+    const groupBox = boxNamed('All Stock permissions — Store Keeper');
     expect(groupBox.indeterminate).toBe(true); // only stock.view is ticked
     await userEvent.click(groupBox);
     expect(box('Enter opening stock', 'Store Keeper')).toBeChecked();
@@ -176,9 +192,9 @@ describe('Roles & permissions — the matrix', () => {
     expect(groupBox.indeterminate).toBe(false);
 
     // A group with only Owner-only codes has no group box.
-    expect(screen.queryByRole('checkbox', { name: 'All Administration permissions — Manager' })).not.toBeInTheDocument();
+    expect(queryBoxNamed('All Administration permissions — Manager')).not.toBeInTheDocument();
     // Locations: the group box only covers the grantable codes.
-    await userEvent.click(screen.getByRole('checkbox', { name: 'All Locations permissions — Store Keeper' }));
+    await userEvent.click(boxNamed('All Locations permissions — Store Keeper'));
     expect(box('List stock locations', 'Store Keeper')).toBeChecked();
     expect(box("Change a location's active status", 'Store Keeper')).not.toBeChecked();
   });
@@ -198,10 +214,10 @@ describe('Roles & permissions — the matrix', () => {
     // Both Administration rows sit together after the group row, which has no group tick box.
     const order = screen.getAllByTestId(/^(group|permission-row)-/).map(element => element.getAttribute('data-testid'));
     expect(order.slice(-3)).toEqual(['group-Administration', 'permission-row-users.manage', 'permission-row-data.import']);
-    expect(screen.queryByRole('checkbox', { name: 'All Administration permissions — Store Keeper' })).not.toBeInTheDocument();
+    expect(queryBoxNamed('All Administration permissions — Store Keeper')).not.toBeInTheDocument();
 
     // Saving another change never sends data.import for a role.
-    await userEvent.click(screen.getByRole('checkbox', { name: 'All Stock permissions — Store Keeper' }));
+    await userEvent.click(boxNamed('All Stock permissions — Store Keeper'));
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await screen.findByText('Permissions saved');
     expect(bodyOf(calls('PUT', '/api/permissions/roles/STORE_KEEPER')[0]!).permissions).not.toContain('data.import');

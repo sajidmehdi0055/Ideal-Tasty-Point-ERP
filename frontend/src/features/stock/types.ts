@@ -63,6 +63,8 @@ export interface StockBalance {
   location_id: string;
   location_name: string;
   quantity: string;
+  /** Live data (L2): the pair's highest ledger number = its STOCK_POSITION version; absent from older servers. */
+  live_version?: string;
 }
 
 /** ADR-0018 D-03: `GET /api/stock/negative-balances` row (permission `stock.negative.view`). */

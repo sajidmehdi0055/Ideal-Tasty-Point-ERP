@@ -78,6 +78,8 @@ export interface StockCount {
   finalised_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Live data (L2): bumped on every change of the count; newer wins. Absent from older servers. */
+  live_version?: string;
   lines: StockCountLine[];
 }
 
@@ -95,6 +97,8 @@ export interface StockCountSummary {
   started_by_name: string | null;
   created_at: string;
   updated_at: string;
+  /** Live data (L2): bumped on every change of the count; newer wins. Absent from older servers. */
+  live_version?: string;
   submitted_at: string | null;
   finalised_at: string | null;
 }

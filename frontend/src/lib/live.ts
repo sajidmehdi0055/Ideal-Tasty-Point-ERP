@@ -6,7 +6,7 @@ import { useEffect, useRef } from 'react';
  * `data` and `data_reset` here; screens subscribe to the entity types they
  * show and patch their rows in place. No dependency, shell chunk.
  */
-export const LIVE_TOPICS = ['TRANSFER', 'REQUISITION'] as const;
+export const LIVE_TOPICS = ['TRANSFER', 'REQUISITION', 'COUNT', 'STOCK_POSITION'] as const;
 export type LiveType = (typeof LIVE_TOPICS)[number];
 
 export interface LiveEvent {
@@ -166,5 +166,26 @@ export class LiveRowMemo<T extends { id: string; live_version?: string }> {
   fresher(row: T): T {
     const memo = this.rows.get(row.id);
     return memo && isNewer(memo.live_version, row.live_version) ? memo : row;
+  }
+}
+
+/**
+ * The newest version a screen has applied per key, for rows without an `id`
+ * (stock positions: `item:location`). `accept` returns false for a version
+ * that is not newer than the one remembered or the one shown.
+ */
+export class VersionMemo {
+  private readonly versions = new Map<string, string>();
+
+  latest(key: string): string | undefined {
+    return this.versions.get(key);
+  }
+
+  accept(key: string, version: string, shown?: string): boolean {
+    const known = this.versions.get(key);
+    if (known !== undefined && !isNewer(version, known)) return false;
+    if (shown !== undefined && !isNewer(version, shown)) return false;
+    this.versions.set(key, version);
+    return true;
   }
 }

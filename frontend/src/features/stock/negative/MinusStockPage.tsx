@@ -15,8 +15,10 @@ import {
 import { CircleCheckIcon, InfoIcon } from '../../../design-system/icons';
 import { useCan } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
+import { isNewer, useLiveRows, VersionMemo } from '../../../lib/live';
 import { useMediaQuery } from '../../../lib/use-media-query';
 import { listNegativeBalances } from '../api';
+import { isBelowZero, pairKey, positionOf } from '../live-positions';
 import { MovementTypeTag } from '../components/Tags';
 import { describeStockError, formatDateTime } from '../format';
 import { ItemNameCode, QuantityText, SignedQuantity } from '../ledger/cells';
@@ -50,6 +52,24 @@ export function MinusStockPage() {
   return <MinusStockContent />;
 }
 
+/** The list's order (server): below zero since, then location, then item. */
+function byMinusOrder(a: NegativeStockBalance, b: NegativeStockBalance) {
+  return a.negative_since.localeCompare(b.negative_since) || a.location_name.localeCompare(b.location_name) || a.item_name.localeCompare(b.item_name);
+}
+
+/**
+ * Live data (design 9, L2 acceptance 3): a newer STOCK_POSITION of a pair at
+ * or above zero removes its row; one below zero reads that one pair's row
+ * again (its names, "below zero since" and last movement come with it) and
+ * puts it at its place. Not newer than what is shown: dropped.
+ */
+export function applyMinusRow(rows: NegativeStockBalance[], itemId: string, locationId: string, next: NegativeStockBalance | null) {
+  const index = rows.findIndex(row => row.item_id === itemId && row.location_id === locationId);
+  if (index >= 0 && next && !isNewer(next.live_version, rows[index]!.live_version)) return rows;
+  const rest = index >= 0 ? rows.filter((_, i) => i !== index) : rows;
+  return next ? [...rest, next].sort(byMinusOrder) : rest;
+}
+
 function MinusStockContent() {
   const isWide = useMediaQuery('(min-width: 768px)');
   const settings = useTableSettings('stock-negative', MINUS_STOCK_COLUMNS);
@@ -77,6 +97,36 @@ function MinusStockContent() {
     setState({ status: 'loading' });
     setReloadToken(token => token + 1);
   };
+
+  const [memo] = useState(() => new VersionMemo());
+  const rowsRef = useRef<NegativeStockBalance[]>([]);
+  useEffect(() => {
+    rowsRef.current = state.status === 'live' ? state.rows : [];
+  });
+  useLiveRows('STOCK_POSITION', {
+    onData: event => {
+      const position = positionOf(event);
+      if (!position) return;
+      const key = pairKey(position.item_id, position.location_id);
+      const shown = rowsRef.current.find(row => row.item_id === position.item_id && row.location_id === position.location_id);
+      if (!memo.accept(key, position.live_version, shown?.live_version)) return;
+      if (!isBelowZero(position.quantity)) {
+        if (shown) setState(current => (current.status === 'live' ? { ...current, rows: applyMinusRow(current.rows, position.item_id, position.location_id, null) } : current));
+        return;
+      }
+      // Below zero: read this one pair's row (never the whole list).
+      listNegativeBalances({ item_id: position.item_id, location_id: position.location_id })
+        .then(found => {
+          const next = found[0] ?? null;
+          // An answer older than a change applied meanwhile is dropped.
+          if (next && memo.latest(key) !== undefined && isNewer(memo.latest(key), next.live_version)) return;
+          setState(current => (current.status === 'live' ? { ...current, rows: applyMinusRow(current.rows, position.item_id, position.location_id, next) } : current));
+        })
+        .catch(() => undefined);
+    },
+    // Changes may have been missed: read the list again, keeping the rows on screen meanwhile.
+    onReset: () => setReloadToken(token => token + 1),
+  });
 
   const all = useMemo(() => (state.status === 'live' ? state.rows : []), [state]);
   const rows = useMemo(() => {

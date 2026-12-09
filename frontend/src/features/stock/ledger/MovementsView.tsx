@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { COUNT_REASON_PATTERN } from '../counts/types';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { EmptyState, ErrorState, LoadingState, LoadMore, SearchField } from '../../../design-system/components';
+import { Button, EmptyState, ErrorState, LoadingState, LoadMore, SearchField } from '../../../design-system/components';
 import {
   ColumnsMenu,
   DataCell,
@@ -17,7 +17,9 @@ import {
 } from '../../../design-system/data-table';
 import { XIcon } from '../../../design-system/icons';
 import { formatDateTime, formatDayGroupLabel, formatQuantity, formatTime, groupByKarachiDay, unitLabel } from '../../../lib/format';
+import { isNewer, useLiveRows } from '../../../lib/live';
 import { useDebouncedValue, usePagedList } from '../../../lib/paging';
+import { positionOf } from '../live-positions';
 import { listBalances, listMovementPage, type MovementQuery, type StockMovementRow } from '../api';
 import { MovementTypeTag } from '../components/Tags';
 import { describeStockError } from '../format';
@@ -159,7 +161,58 @@ export function MovementsView(props: MovementsViewProps) {
   };
 
   const live = state.status === 'live' ? state : null;
-  const shown = live ? live.rows : [];
+  const shown = useMemo(() => (state.status === 'live' ? state.rows : []), [state]);
+
+  /**
+   * Live data (design 9, Stock ledger movements): rows are never pushed in
+   * while the person reads (the list would jump). A change of a pair inside
+   * the item / location filter with a ledger number above the newest row
+   * shown counts as new; a bar "N new movements — Show" loads the newest page
+   * head (one request). N counts changed item + location pairs (one save may
+   * write more than one movement on a pair). A data_reset shows the bar too.
+   */
+  const newest = useMemo(
+    () => shown.reduce<string | undefined>((max, row) => (row.ledger_seq && isNewer(row.ledger_seq, max) ? row.ledger_seq : max), undefined),
+    [shown],
+  );
+  const [fresh, setFresh] = useState<{ key: string; newest: string | undefined; seen: string[]; reset: boolean }>({ key: '', newest: undefined, seen: [], reset: false });
+  const watch = useRef({ key, newest, itemId, locationId, live: live !== null });
+  useEffect(() => {
+    watch.current = { key, newest, itemId, locationId, live: live !== null };
+  });
+  const sameView = (current: typeof fresh) => current.key === watch.current.key && current.newest === watch.current.newest;
+  useLiveRows('STOCK_POSITION', {
+    onData: event => {
+      const position = positionOf(event);
+      const view = watch.current;
+      if (!position || !view.live) return;
+      if ((view.itemId && position.item_id !== view.itemId) || (view.locationId && position.location_id !== view.locationId)) return;
+      if (!isNewer(position.ledger_seq, view.newest)) return;
+      const change = `${position.item_id}:${position.location_id}`;
+      setFresh(current => {
+        const base = sameView(current) ? current : { key: view.key, newest: view.newest, seen: [], reset: false };
+        return base.seen.includes(change) ? base : { ...base, seen: [...base.seen, change] };
+      });
+    },
+    onReset: () => setFresh(current => ({ ...(sameView(current) ? current : { key: watch.current.key, newest: watch.current.newest, seen: [] }), reset: true })),
+  });
+  const freshCount = fresh.key === key && fresh.newest === newest ? fresh.seen.length : 0;
+  const freshShown = live !== null && fresh.key === key && fresh.newest === newest && (freshCount > 0 || fresh.reset);
+  const showFresh = () => {
+    setFresh({ key: '', newest: undefined, seen: [], reset: false });
+    retry();
+  };
+  const freshBar = freshShown ? (
+    <div
+      role="status"
+      className={`flex items-center justify-between gap-3 border-b border-info-50 bg-info-50 px-4 py-2 text-[13px] font-medium text-info-700 ${isWide ? '' : 'rounded-control border'}`}
+    >
+      <span>{freshCount > 0 ? `${freshCount} new ${freshCount === 1 ? 'movement' : 'movements'}` : 'New movements'}</span>
+      <Button size="sm" variant="secondary" onClick={showFresh}>
+        Show
+      </Button>
+    </div>
+  ) : null;
   const filtered = appliedSearch !== '' || movementType !== '';
   const more = live?.nextCursor ? live.more : null;
 
@@ -269,6 +322,7 @@ export function MovementsView(props: MovementsViewProps) {
   return (
     <div className={isWide ? '' : 'flex flex-col gap-3'}>
       {toolbar}
+      {freshBar}
       {body}
       {more && shown.length > 0 ? <LoadMore noun="movements" state={more} onLoadMore={loadMore} /> : null}
       {live ? (

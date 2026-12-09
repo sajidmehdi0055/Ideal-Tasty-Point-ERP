@@ -27,6 +27,7 @@ import { ClipboardListIcon } from '../../../design-system/icons';
 import { useAuth, useCan } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { formatDateTime } from '../../../lib/format';
+import { applyLiveRow, LiveRowMemo, useLiveRows } from '../../../lib/live';
 import { useMediaQuery } from '../../../lib/use-media-query';
 import { listLocations } from '../api';
 import { ToolbarSelect } from '../components/ToolbarSelect';
@@ -105,13 +106,37 @@ function StockCountsContent({ canEnter }: { canEnter: boolean }) {
 
   useSlashFocus(searchRef, { onClear: () => setSearch('') });
 
+  /**
+   * Live data (design 9, L2): another person's change of a count patches its
+   * row (status, round, lines counted: never a quantity); a new count comes in
+   * at its place. The whole list is on screen and filtered here, so every row
+   * is kept. Not newer than what is shown: dropped.
+   */
+  const [memo] = useState(() => new LiveRowMemo<StockCountSummary>());
+  const stateRef = useRef(state);
+  useEffect(() => {
+    stateRef.current = state;
+  });
+  useLiveRows('COUNT', {
+    onData: event => {
+      const row = event.fields as unknown as StockCountSummary;
+      const shown = stateRef.current.status === 'live' ? stateRef.current.counts.find(count => count.id === row.id) : undefined;
+      if (!memo.accept(row, shown)) return;
+      setState(current => (current.status === 'live'
+        ? { ...current, counts: applyLiveRow(current.counts, row, { fits: () => true, complete: true }) }
+        : current));
+    },
+    onReset: () => setReloadToken(token => token + 1),
+  });
+
   useEffect(() => {
     let ignore = false;
     async function load() {
       setState(current => (current.status === 'live' ? current : { status: 'loading' }));
       try {
         const [counts, locations] = await Promise.all([listCounts(), listLocations()]);
-        if (!ignore) setState({ status: 'live', counts, locations });
+        // An event applied while the list was loading is newer than the list's row (live data design 7.2).
+        if (!ignore) setState({ status: 'live', counts: counts.map(count => memo.fresher(count)), locations });
       } catch (error) {
         if (!ignore) setState({ status: 'error', message: describeStockError(error) });
       }
@@ -120,7 +145,7 @@ function StockCountsContent({ canEnter }: { canEnter: boolean }) {
     return () => {
       ignore = true;
     };
-  }, [reloadToken]);
+  }, [reloadToken, memo]);
 
   const locations = useMemo(() => (state.status === 'live' ? state.locations : []), [state]);
   const byId = useMemo(() => new Map(locations.map(location => [location.id, location])), [locations]);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Button,
@@ -13,7 +13,9 @@ import {
 import { formatQuantity, formatSignedQuantity, unitLabel } from '../../../lib/format';
 import { useCan } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
+import { isNewer, useLiveRows, VersionMemo } from '../../../lib/live';
 import { useMediaQuery } from '../../../lib/use-media-query';
+import { pairKey, positionOf, type StockPosition } from '../live-positions';
 import { countTransfersInTransit, listBalances, listLocations, type SavedStockMovement } from '../api';
 import { describeStockError } from '../format';
 import { locationPath } from '../locations-tree';
@@ -278,6 +280,61 @@ function StockLedgerContent({
       return { ...current, balances };
     });
   }
+
+  /**
+   * Live data (design 9, L2): another person's change of a pair patches its
+   * balance row in place (quantity and version). A pair the screen does not
+   * show yet, inside the location filter, is read on its own (one row) and put
+   * at its place. Not newer than what is shown: dropped. data_reset: the
+   * balances are read again with the current filter.
+   */
+  const [positions] = useState(() => new VersionMemo());
+  const balancesRef = useRef(balancesState);
+  useEffect(() => {
+    balancesRef.current = balancesState;
+  });
+  function applyPosition(position: StockPosition) {
+    const current = balancesRef.current;
+    if (current.status !== 'live' || (current.locationId && current.locationId !== position.location_id)) return;
+    const key = pairKey(position.item_id, position.location_id);
+    const shown = current.balances.find(row => row.item_id === position.item_id && row.location_id === position.location_id);
+    if (!positions.accept(key, position.live_version, shown?.live_version)) return;
+    if (shown) {
+      setBalancesState(state => {
+        if (state.status !== 'live') return state;
+        const balances = state.balances.map(row =>
+          row.item_id === position.item_id && row.location_id === position.location_id && isNewer(position.live_version, row.live_version)
+            ? { ...row, quantity: position.quantity, live_version: position.live_version }
+            : row,
+        );
+        return { ...state, balances };
+      });
+      return;
+    }
+    listBalances({ item_id: position.item_id, location_id: position.location_id })
+      .then(([row]) => {
+        if (!row) return;
+        setBalancesState(state => {
+          if (state.status !== 'live' || (state.locationId && state.locationId !== row.location_id)) return state;
+          const index = state.balances.findIndex(entry => entry.item_id === row.item_id && entry.location_id === row.location_id);
+          if (index >= 0) {
+            if (!isNewer(row.live_version, state.balances[index]!.live_version)) return state;
+            const balances = state.balances.slice();
+            balances[index] = row;
+            return { ...state, balances };
+          }
+          return { ...state, balances: sortBalances([...state.balances, row]) };
+        });
+      })
+      .catch(() => undefined);
+  }
+  useLiveRows('STOCK_POSITION', {
+    onData: event => {
+      const position = positionOf(event);
+      if (position) applyPosition(position);
+    },
+    onReset: () => setBalancesRetry(token => token + 1),
+  });
 
   function handleSaved(balance: StockBalance, movement: SavedStockMovement) {
     setAdjusting(null);
