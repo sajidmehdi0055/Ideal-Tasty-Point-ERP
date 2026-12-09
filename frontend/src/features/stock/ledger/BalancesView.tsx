@@ -25,6 +25,7 @@ import {
   type TableSettings,
 } from '../../../design-system/data-table';
 import { HistoryIcon, InfoIcon, MapPinIcon, PackageIcon } from '../../../design-system/icons';
+import { useProgressiveRows } from '../../../lib/use-progressive-rows';
 import { ActionMenu } from '../components/ActionMenu';
 import { Checkbox } from '../components/Checkbox';
 import { LocationTypeBadge } from '../components/Tags';
@@ -63,6 +64,8 @@ interface Group {
   label: string;
   location: StockLocation | undefined;
   balances: StockBalance[];
+  /** Set when only the first rows of the group are rendered (progressive rendering). */
+  total?: number;
 }
 
 /** Stable column set (design-system/data-table). All three are required: nothing on this table can be hidden. */
@@ -117,6 +120,18 @@ export function BalancesView(props: BalancesViewProps) {
   }, [state, search, hideZero, locations, byId]);
 
   const noStockAtAll = view !== null && view.total === 0 && !locationId;
+
+  // The first 100 balances are in the DOM, more as the list is scrolled (all loaded already).
+  const { count: renderCount, more: renderMore, setSentinel } = useProgressiveRows(view?.shown ?? 0, `${locationId}|${search}|${hideZero}`);
+  const renderedGroups = useMemo(() => (view ? firstRows(view.groups, renderCount) : []), [view, renderCount]);
+  const sentinel = renderMore ? <span ref={setSentinel} aria-hidden="true" data-testid="balances-more" className="block h-px" /> : null;
+  const sentinelRow = sentinel ? (
+    <tr aria-hidden="true">
+      <td colSpan={COLUMNS.length} className="p-0">
+        {sentinel}
+      </td>
+    </tr>
+  ) : null;
 
   const locationFilter = (
     <LocationFilter
@@ -203,9 +218,12 @@ export function BalancesView(props: BalancesViewProps) {
     body = <p className="px-4 py-10 text-center text-[13px] text-ink-muted">{message}</p>;
   } else {
     body = isWide ? (
-      <BalancesTable groups={view.groups} settings={settings} onHistory={props.onHistory} onAdjust={props.onAdjust} />
+      <BalancesTable groups={renderedGroups} settings={settings} onHistory={props.onHistory} onAdjust={props.onAdjust} after={sentinelRow} />
     ) : (
-      <BalanceCards groups={view.groups} onHistory={props.onHistory} onAdjust={props.onAdjust} />
+      <>
+        <BalanceCards groups={renderedGroups} onHistory={props.onHistory} onAdjust={props.onAdjust} />
+        {sentinel}
+      </>
     );
   }
 
@@ -230,8 +248,20 @@ export function BalancesView(props: BalancesViewProps) {
   );
 }
 
+/** The groups cut after the first `count` balances (a group keeps its full item count in the heading). */
+function firstRows(groups: Group[], count: number): Group[] {
+  const result: Group[] = [];
+  let left = count;
+  for (const group of groups) {
+    if (left <= 0) break;
+    result.push(group.balances.length <= left ? group : { ...group, balances: group.balances.slice(0, left), total: group.balances.length });
+    left -= group.balances.length;
+  }
+  return result;
+}
+
 function GroupHeading({ group }: { group: Group }) {
-  const count = group.balances.length;
+  const count = group.total ?? group.balances.length;
   return (
     <span className={`flex min-w-0 items-center gap-2 ${group.location?.parent_id ? 'pl-6' : ''}`}>
       <MapPinIcon className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
@@ -249,12 +279,19 @@ interface RowActions {
   onAdjust?: ((balance: StockBalance) => void) | undefined;
 }
 
-function BalancesTable({ groups, settings, onHistory, onAdjust }: { groups: Group[]; settings: TableSettings } & RowActions) {
+function BalancesTable({
+  groups,
+  settings,
+  onHistory,
+  onAdjust,
+  after,
+}: { groups: Group[]; settings: TableSettings; after: ReactNode } & RowActions) {
   return (
     <DataTable settings={settings} ariaLabel="Stock balances" maxHeight="calc(100vh - 360px)">
       {groups.map(group => (
         <GroupRows key={group.locationId} group={group} density={settings.density} onHistory={onHistory} onAdjust={onAdjust} />
       ))}
+      {after}
     </DataTable>
   );
 }
