@@ -167,6 +167,14 @@ describe('Stock Transfers (Phase 2F, ADR-0011)', () => {
     expect(screen.queryByRole('button', { name: 'Receive TRF-000002' })).not.toBeInTheDocument();
   });
 
+  it('P1 notifications: /transfers?open=<id> opens that transfer\'s detail, and closing it drops the parameter', async () => {
+    const { router } = renderWithAuth(<StockTransfersPage />, { route: '/transfers?open=trf-2', permissions: ALL });
+    const dialog = await screen.findByRole('dialog', { name: 'Transfer TRF-000002' });
+    await userEvent.click(within(dialog).getAllByRole('button', { name: /close/i })[0]!);
+    await waitFor(() => expect(router.state.location.search).toBe(''));
+    expect(screen.queryByRole('dialog', { name: 'Transfer TRF-000002' })).not.toBeInTheDocument();
+  });
+
   it('opens a received transfer with its shortage and reason', async () => {
     renderPage();
     await screen.findByRole('table', { name: 'Stock transfers' });

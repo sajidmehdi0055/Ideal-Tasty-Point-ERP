@@ -81,6 +81,8 @@ describe('Roles & permissions — access and loading', () => {
     routes['GET /api/permissions'] = () => jsonResponse(server);
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('table', { name: 'Permissions by role' })).toBeInTheDocument();
+    // P1 notifications (design 9): the matrix also decides who is told.
+    expect(screen.getByTestId('notifications-matrix-note')).toHaveTextContent('These permissions also decide who receives notifications');
   });
 });
 
