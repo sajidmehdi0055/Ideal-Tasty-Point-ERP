@@ -409,23 +409,23 @@ The design below makes the button work without putting a lasting credential on t
 
 **The action token.**
 - 32 random bytes, sent only inside the encrypted push payload. The database keeps only its SHA-256 hash, as with the refresh tokens of ADR-0014.
-- It is **single-use** and **short-lived**: `PUSH_ACTION_TOKEN_MINUTES`, default 15. Its life never runs past the push TTL or the session's absolute expiry.
+- It is **single-use** and **short-lived**: `PUSH_ACTION_TOKEN_MINUTES`, default 15. Its life never runs past the push TTL of the delivery or the session's absolute expiry.
 - It is **bound** to one user, one login session, one push subscription (device), one notification version, and the **exact** decision: these line ids, APPROVE, at the requested quantities.
 - A random token stored as a hash gives everything a signed token would: it cannot be forged, and it carries no claims because the binding lives in the database row. It can also be cancelled at once by marking it used, which a signed token cannot.
-- It is created by the push worker when that device's push is sent. One token per device per version: another device, an older version or another action never shares it.
-- It is offered only when all of the following hold. Otherwise the push goes out without the Approve button (tap → app):
+- It is **minted by the push worker** in the claim transaction of that device's delivery (5.3), just before the HTTPS call. The plaintext exists only in that process's memory and inside the encrypted payload; it is never logged. At most one live token per delivery: another device, an older version or another action never shares it.
+- It is offered only when all of the following hold at mint time. Otherwise the push goes out without the Approve button (tap → app):
   - the notification is `requisition.approval_needed` with at most 10 waiting lines;
   - the subscription's session is active at send time;
-  - the device was turned on with the lock-screen acknowledgement (below).
+  - the device was turned on with the lock-screen acknowledgement (below), and it is still set.
 
 ```sql
--- migration P1b
+-- migration P1b (platform_push)
 CREATE TABLE notification_action_token (
   id uuid PRIMARY KEY,
   token_hash bytea NOT NULL UNIQUE CHECK (octet_length(token_hash) = 32),
   notification_id uuid NOT NULL REFERENCES notification(id) ON DELETE RESTRICT,
   change_seq bigint NOT NULL,                                  -- the notification version it was sent with
-  push_delivery_id uuid NOT NULL UNIQUE REFERENCES push_delivery(id) ON DELETE RESTRICT,
+  push_delivery_id uuid NOT NULL REFERENCES push_delivery(id) ON DELETE RESTRICT,   -- several per delivery after re-sends
   user_id uuid NOT NULL REFERENCES app_user(id) ON DELETE RESTRICT,
   session_id uuid NOT NULL REFERENCES user_session(id) ON DELETE RESTRICT,
   subscription_id uuid NOT NULL REFERENCES push_subscription(id) ON DELETE RESTRICT,
@@ -436,33 +436,54 @@ CREATE TABLE notification_action_token (
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   expires_at timestamptz NOT NULL,
   used_at timestamptz,
-  outcome text CHECK (outcome IN ('APPLIED','ALREADY_DONE','REFUSED','EXPIRED')),
+  outcome text CHECK (outcome IN ('APPLIED','ALREADY_DONE','REFUSED','EXPIRED','REVOKED')),
+  http_status integer,                                         -- the answer given, replayed for a repeated tap
   error_code text CHECK (error_code IS NULL OR length(error_code) <= 60),
   CHECK (expires_at > created_at),
   CHECK ((used_at IS NULL) = (outcome IS NULL))
 );
--- guards: only used_at / outcome / error_code may change, once; no DELETE / TRUNCATE.
+CREATE UNIQUE INDEX notification_action_token_live ON notification_action_token (push_delivery_id) WHERE used_at IS NULL;
+-- guards: only used_at / outcome / http_status / error_code may change, once; no DELETE / TRUNCATE.
 ```
+
+**Re-send after a lost lease: revoke and mint a new token (chosen).** A push whose lease ran out before its result was recorded is sent again (5.3). The first payload's token cannot be put in the second one: only its hash is stored. Two options were weighed:
+- *Send the re-send without the Approve button.* Rejected. The re-send has the same `tag` and `Topic`, so on the phone it **replaces** the first notification. If the first one did arrive, its working button would disappear exactly when delivery was flaky, and whether the owner gets one-tap approval would depend on a worker crash.
+- *Revoke and mint (chosen).* In the re-send's claim transaction the worker:
+  1. marks every unused token of that delivery `REVOKED` (`used_at` set);
+  2. checks the offer conditions again: the session is still active, the acknowledgement is still set, the notification is still open at the same `change_seq`, and none of this delivery's tokens is `APPLIED` (if one is, the delivery is `SKIPPED`: that version was already acted on);
+  3. inserts a new token (a new random value, a fresh `expires_at` within the same caps);
+  4. commits, then encrypts the payload with the new plaintext and sends it.
+
+  The partial unique index keeps **at most one usable token per delivery**, so a re-send never doubles the approval power on the phone. A tap on the replaced notification (if the phone still shows it) answers `409 ACTION_TOKEN_REPLACED` ("A newer alert replaced this one"), and the service worker shows "Not approved — tap to open". The replacement normally arrives within seconds. Token and re-send race safely: both lock the token row, so either the tap wins (APPLIED; the re-send sees it and is skipped) or the revoke wins (the tap gets ACTION_TOKEN_REPLACED).
 
 **On the phone.** The service worker's `notificationclick` with `event.action === 'approve'` posts `{ token, endpoint }` to `POST /api/notifications/push-actions` from inside `event.waitUntil(...)`. The endpoint is its own `PushSubscription` endpoint. The request carries no Authorization header and no cookie. The service worker then replaces the notification (same `tag`) with the answer: "Approved: REQ-000042 (2 items)", or "Not approved: <reason> — tap to open". A network failure shows "Could not reach the ERP — tap to open". Retrying the same token is safe (below).
 
-**On the server**, `POST /api/notifications/push-actions`:
-1. Hash the token and lock its row `FOR UPDATE`. Unknown token → 404 `ACTION_TOKEN_INVALID`. The answer is the same for every unknown token, and the token is too long to guess.
-2. **Already used:** return the stored outcome, with 200 and the same body as the first time. A repeated tap or a retry after a lost answer never approves twice. It also cannot turn a refusal into an approval.
+**On the server**, `POST /api/notifications/push-actions`. Steps 1–8 run in **one** transaction, opened with `runInSharedTransaction` (ADR-0017) so that the S2 code called in step 7 joins it. The token row lock is held from step 1 to the commit.
+0. **Rate limit per IP, before any database work.** An in-process limiter keyed by `request.ip`:
+   - at most `PUSH_ACTION_RATE_PER_MINUTE` requests per IP per minute (default 20);
+   - at most `PUSH_ACTION_INVALID_PER_10_MIN` answers `ACTION_TOKEN_INVALID` per IP in 10 minutes (default 10), after which that IP is refused for 10 minutes.
+
+   Over the limit → `429 PUSH_ACTION_RATE_LIMITED` with `Retry-After`. The token is not looked up, so it is not used up. No new dependency (a `Map` with fixed windows, swept every minute, capped at 10 000 IPs). The limit is per process; with N processes an IP gets N times the budget, which is acceptable because a token is 256 random bits. Behind the P3 reverse proxy, `request.ip` is the phone's address only if Fastify `trustProxy` names that proxy (the ADR-0014 follow-up); until then all phones share the proxy's bucket, so the defaults are generous. The limits are technical settings.
+1. Validate the body (token: 43 base64url characters; endpoint: as 3.2). Hash the token and lock its row `FOR UPDATE`. Unknown token → 404 `ACTION_TOKEN_INVALID`. The answer is the same for every unknown token, and the token is too long to guess.
+2. **Already used:** return the stored outcome with the stored `http_status` and the same body as the first time. A repeated tap, or a retry after a lost answer, never approves twice and cannot turn a refusal into an approval. A `REVOKED` token answers 409 `ACTION_TOKEN_REPLACED`.
 3. **Expired:** mark it `EXPIRED` → 410 `ACTION_TOKEN_EXPIRED`.
 4. **Device check:** the posted endpoint must equal the bound subscription's endpoint. The subscription must still be active and still belong to the bound user and session. Otherwise mark `REFUSED` → 403 `ACTION_TOKEN_DEVICE_MISMATCH`.
 5. **Session check:** a new identity method `resolveSessionById(sessionId)` runs the same checks as `resolveAccess` (ADR-0014) without the JWT step:
    - session not revoked and not past its idle or absolute expiry;
    - user active and not `must_change_password`;
-   - effective permissions read fresh from the database.
+   - effective permissions read fresh from the database;
+   - for an approval-phone session, the eligibility check of 4.5 (a session that is no longer eligible falls back to the standard rule first, and is then judged by it).
 
    Any failure → `REFUSED`, 401 `SESSION_ENDED` ("Log in on this phone to approve"). Like every authenticated request, a successful check touches the session.
-6. **Version check:** the notification must still be open and at the token's `change_seq`. If it was resolved → `ALREADY_DONE`, with its `resolution`. If it was updated → `REFUSED`, 409 `NOTIFICATION_CHANGED`. Nothing is approved that the person did not see.
-7. **The business call:** run `RequisitionService.decide(entity_id, { lines: token.decision as APPROVE }, context)` with the AuthContext of step 5.
-   - This is the same code as `POST …/decisions`, so it applies the same checks: `requisition.approve`, branch and Kitchen scope, every line still WAITING, quantities, and one decision per line (OQ-11).
-   - It runs inside `runInSharedTransaction` (ADR-0017), so these commit or roll back together: the decision, its `stock_requisition_audit` row, the token marked `APPLIED`, the `notification_action` row, and `acted_at` on the notification.
-   - If the decision is refused (`ALREADY_DECIDED`, `FORBIDDEN`, status conflict), that transaction rolls back. A second short transaction then marks the token `ALREADY_DONE` or `REFUSED` and writes the `notification_action` row. The answer has the same codes as the normal route, and for `ALREADY_DECIDED` it says who decided (4.3).
-8. Answer: `{ outcome, message, requisition_number, resolution? }`.
+6. **Version check:** the notification must still be open and at the token's `change_seq`. If it was resolved → `ALREADY_DONE` (200), with its `resolution`. If it was updated → `REFUSED`, 409 `NOTIFICATION_CHANGED`. Nothing is approved that the person did not see.
+7. **The business call, under a savepoint.** `SAVEPOINT push_action`, then `RequisitionService.decide(entity_id, { lines: token.decision as APPROVE }, context, origin)` with the AuthContext of step 5:
+   - This is the same code as `POST …/decisions`, so it applies the same checks: `requisition.approve`, branch and Kitchen scope, demand status, every line still WAITING and not closed, quantities, and one decision per line (OQ-11). It locks the demand first (lock order 1.6).
+   - **Success:** `RELEASE SAVEPOINT`; the token is marked `APPLIED`; the `notification_action` row is written; `acted_at` is set on the notification (taking the recipient's `notification_user_cursor` row first, then the notification row: the same order as the worker, 3.1 / 5.3). The decision, its `stock_requisition_audit` row (with `via`), the outbox events of 6.2, the token and the audit commit together.
+   - **Refused by S2** (an `AppError`): `ROLLBACK TO SAVEPOINT push_action` undoes only the business part. The token row stays locked, and the same transaction marks it `ALREADY_DONE` for the four "already handled" answers of 4.2 (`ALREADY_DECIDED`, `LINE_ALREADY_CLOSED`, `APPROVAL_NOT_NEEDED`, `REQUISITION_STATUS_CONFLICT`) and `REFUSED` for anything else (`FORBIDDEN`, `REQUISITION_NOT_FOUND`, …), writes the `notification_action` row, and commits.
+   - **A database error inside the savepoint** is also rolled back to the savepoint, so the outer transaction stays usable. A unique violation on `stock_requisition_decision` counts as `ALREADY_DECIDED`. A serialization failure or deadlock (`40001`, `40P01`) is retried once from the savepoint. If it fails again, the whole transaction rolls back: the token stays **unused**, the answer is 503 `PUSH_ACTION_RETRY`, and the service worker retries once after 2 seconds.
+
+   Result: **two approvers tapping at the same moment** (two tokens, two phones) both get a clean answer. The first to lock the demand approves. The second waits on the demand lock, gets `ALREADY_DECIDED` inside its savepoint, and answers 200 `ALREADY_DONE` "Already approved by Ali". **One token tapped twice** waits on the token row and replays the first answer (step 2). Neither case ever produces an error.
+8. Answer: `{ outcome, message, requisition_number, resolution?, still_waiting? }`. `APPLIED` and `ALREADY_DONE` answer 200; `REFUSED` answers the status of its error. `still_waiting` is the number of the demand's lines that still wait after an ALREADY_DONE, so the phone can say "Already approved by Ali — 1 more item waiting, tap to open".
 
 **What the server does not do.** It never takes a decision from the request body: the decision is the one stored with the token. It never trusts the endpoint on its own: the token is required too. It never accepts the token as a login for anything else: the route can only redeem tokens.
 
@@ -474,10 +495,10 @@ CREATE TABLE notification_action_token (
 
 **The phone-lock rule cannot be checked by the ERP.** A web app has no way to know whether a phone has a PIN, pattern or fingerprint lock. The owner's safeguard 2 is therefore a **policy**, made visible in three places:
 1. the ADR;
-2. the Phone notifications screen (9), where a user who holds `requisition.approve` must tick "My phone has a screen lock (PIN, pattern or fingerprint)" before the Approve button is offered on that phone;
+2. the Phone notifications screen (9), where a user who holds `requisition.approve` must tick "My phone has a screen lock (PIN, pattern or fingerprint)" before the Approve button is offered on that phone, and before an Owner's or Manager's phone can become an approval phone with the longer login (4.5);
 3. the Owner's device list, which shows when each device was acknowledged.
 
-The tick is a promise, not a check. Without it, the phone gets the same alerts, and Approve opens the app.
+The tick is a promise, not a check. Without it, the phone gets the same alerts, Approve opens the app, and the 30-minute logout applies. Unticking it later ends the approval-phone session class at once (4.5).
 
 **What the phones actually do (stated honestly; verified on the restaurant's phones in P3).**
 
@@ -487,11 +508,79 @@ The tick is a promise, not a check. Without it, the phone gets the same alerts, 
 | iPhone / iPad (Home Screen web app) | **No.** iOS web push shows no action buttons | — Tap opens the app (Face ID / passcode as the phone requires), then one tap on Approve (4.2). |
 | Windows / macOS desktop browsers | Yes (Chrome, Edge) | The computer's own lock applies. |
 
-**Interaction with the 30-minute logout (NQ-7).**
+**Interaction with the 30-minute logout (NQ-7) and the approval phone (15.1).**
 - The token works only while the approver's session on that phone is active (safeguard 1).
-- Today a session ends after 30 minutes without use (Q-013 default, kept by NQ-7).
-- So lock-screen Approve works only if the approver used the ERP on that phone within the last 30 minutes, and within the 12-hour maximum. Otherwise the button is not offered, or answers "Log in on this phone to approve", and the tap-to-open path applies.
-- This follows directly from the owner's two answers. If he wants lock-screen approval to work for longer, that needs a longer session for phones, which is a Q-013 decision. It is flagged for the Master; this design does not change it.
+- On an ordinary device a session ends after 30 minutes without use (Q-013 default, kept by NQ-7), so lock-screen Approve would rarely work. The owner therefore decided (15.1) that Owner / Manager phones with notifications on become **approval phones**: their session lasts up to 12 hours without use and at most 7 days. Section 4.5 designs this.
+- Every other device, and every user who is not an Owner or Manager, keeps the 30-minute rule. There, the button is offered only while the session is active at send time, and the tap-to-open path applies otherwise.
+
+### 4.5 Approval-phone session (owner 15.1; proposed ADR-0014 update in section 16)
+
+The owner decided: "Only Owner / Manager phones with notifications switched on ('approval phones') keep the session for up to 12 hours of inactivity, at most 7 days; the Owner can end any phone's session at once from Users. All other devices keep the 30-minute rule. … the refresh-token rules of ADR-0014 (rotation, reuse detection, password change) apply unchanged."
+
+**A server-side session class.** `user_session` gains `session_class` (`STANDARD` or `APPROVAL_PHONE`, default `STANDARD`) and `class_changed_at`. The class is decided and stored only by the server; nothing the browser sends can set it.
+
+**Eligibility.** A session may be, and stay, `APPROVAL_PHONE` only while **all** of these hold. One function in `identity/domain/session-class.ts` decides it, so there is one rule:
+1. the user is active, does not have to change their password, and their **role** is `OWNER` or `MANAGER` (15.1: "Only Owner / Manager phones");
+2. their effective permissions (ADR-0015) include `requisition.approve`. The lock-screen acknowledgement is offered only to approvers (4.4), so this follows from condition 3; it is checked explicitly so a later Block takes the class away;
+3. an **active push subscription bound to this session** exists (`push_subscription.session_id` = this session, `disabled_at` NULL) **with the screen-lock acknowledgement** set (`lock_screen_ack_at` NOT NULL). The binding to the session is what makes it "that device": the refresh cookie and the push subscription live in the same browser.
+
+Identity reads condition 3 through a Notifications port, `approvalDeviceOf(sessionId): { subscriptionId, deviceLabel } | null` (one indexed query). It never reads notification tables itself (2.2 module placement).
+
+**Lifetimes.**
+
+| | STANDARD (every other device) | APPROVAL_PHONE |
+|---|---|---|
+| Idle | 30 min (`AUTH_SESSION_IDLE_MINUTES`) | **12 h** (`AUTH_APPROVAL_PHONE_IDLE_HOURS`) |
+| Absolute, from login | 12 h (`AUTH_SESSION_MAX_HOURS`) | **7 days** (`AUTH_APPROVAL_PHONE_MAX_DAYS`) |
+| Refresh-cookie `Max-Age` | remaining absolute life (as today) | remaining absolute life, so up to 7 days |
+| Access token | 15 min | 15 min (unchanged) |
+| Rotation on every refresh, 30-second grace, reuse detection revokes the whole session, password change rotates without grace | ADR-0014 | **unchanged** |
+
+The settings may be set lower, never higher. The database caps the owner's maximums (below).
+
+**Becoming an approval phone.** `POST /api/auth/session/approval-phone` (identity route, Bearer access token **and** the refresh cookie, which `Path=/api/auth` sends only to this path family). The app calls it after the subscription with the acknowledgement is saved (8.3 answers `approval_phone_eligible: true`), and again after every login on that phone. In one transaction:
+1. lock the session by the presented refresh token (`lockSessionByRefreshHash`, the refresh path). A rotated-away token is handled exactly as in `refresh`: reuse detection, grace and `REFRESH_REUSE` revocation are unchanged;
+2. the session must be the access token's `sid`; otherwise 403 `SESSION_MISMATCH`;
+3. check eligibility; if it fails → 403 `APPROVAL_PHONE_NOT_ELIGIBLE`, nothing changes;
+4. in **one** `UPDATE`: set `session_class = 'APPROVAL_PHONE'`, `class_changed_at = now`, `absolute_expires_at = created_at + 7 days`, `last_used_at = now`, `idle_expires_at = least(now + 12 h, absolute)`, and **rotate the refresh token** (new hash, plus the usual history row with grace). The new cookie goes out with the longer `Max-Age`. A rotation is required because the browser's cookie must get the longer life, and the plaintext of the old token is not stored;
+5. write `identity_audit` `APPROVAL_PHONE_STARTED` (details: `session_id`, `subscription_id`, `device_label`; never a token).
+
+The answer is the normal login answer (`access_token`, `expires_in`, `user`) plus `session_class`. Calling it again on an approval phone is a plain refresh.
+
+**Re-checked at every use.** Each refresh, each session touch (`resolveAccess` touches at most once a minute) and each `resolveSessionById` (4.4 step 5) of an `APPROVAL_PHONE` session runs the eligibility check first. That adds one indexed query per touch, at most once a minute per device. Only if the session is still eligible does a touch extend idle to 12 h.
+
+**Falling back to the 30-minute rule.** A session that is no longer eligible is **downgraded in place**:
+- `session_class = 'STANDARD'`;
+- `idle_expires_at = least(idle_expires_at, last_used_at + 30 min)`;
+- `absolute_expires_at = least(absolute_expires_at, created_at + 12 h)`.
+
+So it is judged exactly as if it had always been standard. A phone unused for more than 30 minutes, or logged in more than 12 hours ago, is logged out at its next request (401, then the normal login screen). The downgrade writes `identity_audit` `APPROVAL_PHONE_ENDED` with a `reason`. It happens **in the same transaction** as the change that causes it, and the per-use check above catches anything missed:
+
+| Cause | Where | `reason` |
+|---|---|---|
+| Subscription disabled for any reason (turned off, logout, `REPLACED` by another user, `GONE`, `TOO_MANY_FAILURES`, deactivation, revoke, password reset) | subscription disable path (3.2) calls the identity port `endApprovalPhone(sessionId, reason)` | `SUBSCRIPTION_DISABLED` |
+| Screen-lock acknowledgement removed | `POST …/lock-screen-ack { ack: false }` (8.3) | `ACK_REMOVED` |
+| Subscription re-sent from a newer login (its `session_id` moves) | subscription upsert (8.3) | `DEVICE_MOVED` |
+| Role changed away from Owner / Manager | `UserService.update` | `ROLE_CHANGED` |
+| `requisition.approve` lost through a role matrix change or a per-user Block | `PermissionService.setRole` / `setUserOverrides`: re-check every `APPROVAL_PHONE` session of the affected users | `PERMISSION_CHANGED` |
+| Found ineligible at use (backstop) | refresh / touch / `resolveSessionById` | `NOT_ELIGIBLE_AT_USE` |
+
+User deactivation, password change or reset, account lock, "revoke all sessions", logout and refresh-token reuse **revoke** the session as today (ADR-0014). A revoked session needs no downgrade.
+
+**The Owner ends a device's session (Users screen).** `users.manage` (Owner only) gets:
+- `GET /api/users/:id/sessions`: the user's active sessions, each with `id`, `session_class`, `device_label` and `push_on` / `lock_screen_ack` (through the port), `user_agent`, `created_at`, `last_used_at`, `idle_expires_at`, `absolute_expires_at`. Never a token or hash.
+- `POST /api/users/:id/sessions/:sessionId/revoke` (204): revokes that one session (`revoked_reason = 'REVOKED_BY_OWNER'`, an existing value) and disables its subscription (`SESSIONS_REVOKED`) in the same transaction. Its access token stops working at the next request (the session is re-read on every request), its open stream closes within 60 seconds (3.1), and its action tokens fail the session check (4.4 step 5). Audit `SESSION_REVOKED` (details: `session_id`, `session_class`, `device_label`). An unknown id, or another user's session, answers 404 `SESSION_NOT_FOUND`.
+- The existing "revoke all sessions" stays.
+
+**Database backstops** (identity migration of P1b, changing the ADR-0014 guard `identity_guard_session()`):
+- `session_class` ∈ (`STANDARD`, `APPROVAL_PHONE`); `class_changed_at` is NULL exactly while the class was never changed.
+- `absolute_expires_at` is no longer frozen, but it may only **go down** (the fallback). The one exception is the UPDATE that changes `session_class` from `STANDARD` to `APPROVAL_PHONE`, where it may grow, and even then never beyond `created_at + interval '7 days'`, the owner's maximum.
+- While `APPROVAL_PHONE`: `NEW.idle_expires_at <= NEW.last_used_at + interval '12 hours'`. While `STANDARD`, idle is limited by the application setting as today.
+- Entering `APPROVAL_PHONE` is refused unless the user's current `app_user.role` is `OWNER` or `MANAGER`. Permissions and the device are application checks: they live in other tables and modules.
+- A revoked session stays frozen (as today).
+- The runtime role gets `UPDATE (session_class, class_changed_at, absolute_expires_at)` on `user_session` (11.2). The trigger is what makes that column grant safe.
+
+**What it does not change.** Login, the access token, the stream's `reauth` rule (an open stream never extends a session, 3.1), the lockout, and the 30-minute rule on every other device. An approval phone that is used is not logged out for 12 hours; one that is lost is ended by the Owner from Users, or by any of the security actions above.
 
 ---
 
