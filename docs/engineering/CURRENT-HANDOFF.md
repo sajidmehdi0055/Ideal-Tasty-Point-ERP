@@ -1,4 +1,34 @@
-# Current Handoff — ADR-0021 speed first + speed batch 1 — fast-forwarded to main d61c48f, NOT pushed
+# Current Handoff — Phase P1a live notifications (+ notifications design rev 3) — fast-forwarded to main 9bc25aa, NOT pushed
+
+Date: 2026-12-09. Branch `feat/notifications-p1a` (from `feat/notifications-design` 21f188d = main d61ad34 + design rev 3; merged with main f045661). Authority: owner decisions Q-042, Q-044 ([ADR-0020](../decisions/ADR-0020-plan-v2-platform-modules-purchaser-app.md), design docs/engineering/phase-p1-notifications-design.md §15 / §15.1); ADR-0021 latency target. Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; additive migration `202612100010_platform_notifications`, not run on any real database).
+
+## What
+
+- Transactional outbox for the six first events (demand line needs approval, demand ready to send, stock first below zero, excess receipt, transfer arriving at a kitchen, count submitted); worker in the API process (SKIP LOCKED, own node, partial index); recipients from permissions + Kitchen scope + branch at send time, actor excluded; no balances or count figures in any payload.
+- SSE stream over fetch with Bearer (no session touch on open, permission re-check every 60 s, catch-up from last id limited to the caller's rows, never compressed); bell with counts (also loaded by a normal request), notification centre, in-app Approve / Reject through the normal API; S2 `ALREADY_DECIDED` body lists who decided.
+- Hooks: Q-047 transfer cancel; the "needs approval" switch locks affected demands first (one query, 1 s lock waits, `ITEM_BUSY` after three tries).
+- Ordered shutdown on SIGTERM / SIGINT (streams, worker, listener, pool; 10 s hard exit).
+- Contract: docs/engineering/notifications-p1a-contract.md. **Upgrade:** re-run `runtime-grants.sql`; signal the server process itself, not an `npx` wrapper.
+- Measured: save → open stream 10–110 ms (target < 1 s); switch with 50 open demands 108–167 ms.
+
+## Verification
+
+Backend unit 883, integration 349 (incl. server shutdown); frontend 808; backup tests 64 / 0; reference docs up to date; upgrade from main f045661 with demo data, Down / Up verified.
+
+## Independent review
+
+- Security: design rev 3 **PASS**; P1a PASS WITH NOTES on 2ed51ab (stream open touched the session; double auth lookup) → fixed, **PASS** on 41f3253 and 9bc25aa (shutdown cannot half-commit).
+- QA: PASS WITH NOTES on 2ed51ab (switch slow with many demands, bell empty without stream, worker index) → fixed; FAIL on 41f3253 (API hung on SIGTERM) → fixed, **PASS** on 9bc25aa (16 live shutdown runs, no lost or duplicate notifications).
+
+## Next recommended action
+
+1. Record the ADR-0014 update (approval-phone session, design §16), then P1b (phone push, lock-screen approve) — real phones need P3 HTTPS.
+2. Speed batch 2 (transfers, receipts, demands, code splitting, live data-change events over this stream).
+3. Owner runs `Claude outputs/ITP-upgrade-erp_local.ps1` when ready.
+
+---
+
+## Previous handoff — ADR-0021 speed first + speed batch 1 — fast-forwarded to main d61c48f, NOT pushed
 
 Date: 2026-12-09. Branch `perf/batch-1` (from `docs/speed-principles` = main 2edabfa + ADR-0021 + performance audit; merged with main d61ad34). Authority: owner instruction "speed first" ([ADR-0021](../decisions/ADR-0021-speed-first.md), Q-045). Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; additive migration `202612090060_perf_list_indexes` — indexes only, not run on any real database).
 
@@ -26,36 +56,6 @@ Backend unit 863, integration 308; frontend 776; backup tests 64 / 0; reference 
 1. Notifications P1a (`feat/notifications-p1a`, in progress) — merge main first.
 2. Speed batch 2 (transfers, receipts, demands, code splitting, frontend master-data cache) — now unblocked.
 3. Record the ADR-0014 update for approval-phone sessions (design §16) before P1b.
-
----
-
-## Previous handoff — ADR-0019 slice S2 kitchen demand and approval setting — fast-forwarded to main 0f52b50, NOT pushed
-
-Date: 2026-12-09. Branch `feat/kitchen-s2` (from 574e142, merged with main 2edabfa; the first builder was stopped unexpectedly and a second engineer finished it). Authority: owner answers Q-032 to Q-038, Q-046, Q-047 ([ADR-0019](../decisions/ADR-0019-kitchen-demand-and-stock-count.md) and its update sections); design docs/engineering/phase4-kitchen-demand-count-design.md rev 2. Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; additive migration `202612090050_inventory_kitchen_demand`, not run on any real database).
-
-## What
-
-- Item setting "needs approval before sending to a kitchen"; Kitchen users create demands (`REQ-…`) for their kitchen; approval lines wait for Manager / Owner (final), others are ready; Store Keeper sends from the demand (cap = approved − sent − closed), closes remainders with a reason (several closures per line); a cancelled transfer reopens its quantity (Q-047); derived status checked at commit.
-- Approval items reach a kitchen or its freezers only through an approved demand: direct transfers, kitchen→kitchen, supplier receipts at a kitchen (Q-037) and excess receipts refused; kitchen ↔ own freezer is internal.
-- Q-046: opening, positive adjustment and count-finalise gains of an approval item at a kitchen only by Owner / Manager (`403 APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY`); ledger backstops (RECEIPT must link to a goods-receipt line; approval-item RECEIPT at a kitchen refused; Owner / Manager audit row required at commit for kitchen gains). A forged role with the runtime credential is out of scope.
-- Blind-count probe closed: during an open count, callers without `stock.view` get the minus warning for any quantity.
-- S1 notes: Kitchen transfer list by source or destination; `import_batch` accepts KITCHEN; matrix pre-ticks `transfer.receive_excess` with `transfer.receive` (Manager, Store Keeper); minus warning without numbers names the items. Store Keeper now starts with demand, transfer send and count permissions (OQ-5).
-- **Upgrade:** re-run `runtime-grants.sql` after the migration.
-
-## Verification
-
-Backend unit 26 / 849, integration 17 / 296; frontend 55 / 763; backup script tests 64 / 0; reference docs up to date; upgrade from main 2edabfa with demo data, Down and Up verified.
-
-## Independent review
-
-- QA: FAIL on 84dd827 (migration order) → fixed; PASS WITH NOTES on 7126ff0 (Q-047 needed an owner answer) → fixed; **PASS** on 0f52b50 (live repro, receipts, opening, imports, counts, DB backstops, mutations).
-- Security: PASS WITH NOTES on 84dd827 and 7126ff0 (two MINORs: ledger-level backstops, receive locking) → fixed; **PASS** on 0f52b50. Open notes: the S2 seed re-adds some Store Keeper / Kitchen permissions if an Owner had removed them (only matters for an edited live database); a database that ran the branch's old migration 0030 cannot upgrade (none exists outside test databases); a counter can still probe a quantity before starting a count (accepted, ADR-0018 update 2).
-
-## Next recommended action
-
-1. Speed batch 1 (`perf/batch-1`, in progress) → review → merge; then speed slices for transfers, receipts and demands.
-2. Notifications P1: design ready (`feat/notifications-design`, owner answers in §15) → security design review → build P1a.
-3. Owner runs `Claude outputs/ITP-upgrade-erp_local.ps1` when ready (now includes 0040 and 0050).
 
 ---
 
