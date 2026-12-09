@@ -15,6 +15,8 @@ Scripts are in `backend/scripts/backup/`:
 - Keep backups only on this computer, on your own USB drive, or in your own private cloud folder.
 - Never email a backup, never put it in a shared folder, never send it in WhatsApp.
 - The backup folder must be **outside the project folder**. The scripts refuse a folder inside the project.
+- `backup.ps1` makes the backup files (and the backup folder, if the script creates it) readable only by your Windows user. The backup folder must be on a normal NTFS drive (like `C:` or `D:` inside the computer).
+- **Restore or test only backups from your own backup folder or your own USB copy.** Never restore a backup file someone sent you or that was in a shared place. A restore runs with full database administrator rights, so a changed backup file could do anything in the database. The `.sha256` file only finds accidental damage (a broken copy); whoever can change a backup can also change its `.sha256` file.
 
 In the steps below:
 
@@ -131,14 +133,29 @@ Use these steps only when the real database is broken or lost. Commands are type
 cd "PROJECT\backend"
 ```
 
-If a `docker compose` command below says `POSTGRES_PASSWORD` is missing, first type the line below once in this window. These commands do not use the value; Compose only wants the name to be set.
+Compose wants the database password even for the commands below. Best: if the file `backend\.env.docker` (with your real local database password) is on this computer, write `--env-file .env.docker` right after `docker compose` in every `docker compose` command below, for example:
+
+```powershell
+docker compose --env-file .env.docker exec -T postgres psql -U postgres -d postgres -c "SELECT 1"
+```
+
+Only if that file is not there and a `docker compose` command says `POSTGRES_PASSWORD` is missing, type the line below once in this window. These commands do not use the value; Compose only wants the name to be set.
 
 ```powershell
 $env:POSTGRES_PASSWORD = 'not-used-by-compose-exec'
 ```
 
+While this placeholder is set:
+
+- **Never run `docker compose up` in this window.** If the database storage were empty (for example on a new computer), Compose would create a new database administrator with this publicly known password.
+- When the restore is finished, remove it with the line below, or simply close the PowerShell window:
+
+  ```powershell
+  Remove-Item Env:POSTGRES_PASSWORD
+  ```
+
 1. **Approval.** The owner approves the restore and names the backup file, for example `D:\ITP-ERP-Backups\itp-erp-erp_local-20261209-233000.dump`. Write down date, time and reason.
-2. **Check the backup file.** Compare `Get-FileHash` of the file with its `.sha256` file (as in section 5, step 3). They must be the same. If possible, also run the restore test (section 4) on this file; differences in counts are expected here because the real database changed.
+2. **Check the backup file.** Use only a backup from your own backup folder or your own USB copy (see "Read this first"). Compare `Get-FileHash` of the file with its `.sha256` file (as in section 5, step 3). They must be the same. If possible, also run the restore test (section 4) on this file; differences in counts are expected here because the real database changed.
 3. **Stop the API.** Close the window where the ERP API runs (or press Ctrl+C in it). Tell all users to stop using the ERP.
 4. **Back up the current database first**, even if it looks broken (section 2). This is the way back if something goes wrong. Wait for `BACKUP OK`.
 5. **Drop and recreate the database:**

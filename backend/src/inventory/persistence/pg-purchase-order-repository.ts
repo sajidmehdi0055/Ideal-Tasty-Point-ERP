@@ -118,8 +118,9 @@ async function assertSupplierUsable(client: PoolClient, supplierId: string): Pro
  */
 async function checkLines(client: PoolClient, lines: PurchaseOrderLineInput[], auth: AuthContext): Promise<boolean> {
   const itemIds = [...new Set(lines.map(l => l.item_id))];
+  // FOR SHARE (in id order): an item cannot be deactivated while this order is written.
   const items = await client.query<{ id: string; branch_id: string; active: boolean }>(
-    'SELECT id, branch_id, active FROM item_master WHERE id = ANY($1::uuid[])', [itemIds],
+    'SELECT id, branch_id, active FROM item_master WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE', [itemIds],
   );
   const itemById = new Map(items.rows.map(r => [r.id, r]));
   if (itemIds.some(id => itemById.get(id)?.branch_id !== auth.branchId)) return false;

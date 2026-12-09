@@ -12,8 +12,11 @@
   directly in -BackupFolder whose name is exactly itp-erp-<Database>-<8 digits>-<6 digits>.dump
   (and their .sha256 file) are ever removed. Nothing else is touched.
 
-  The backup folder must be outside the Git working tree of the project: backups
-  contain password hashes and business data.
+  The backup folder must be outside the Git working tree of the project (also after
+  resolving junctions and symbolic links): backups contain password hashes and business
+  data. The .dump and .sha256 files, and the backup folder when this script creates it,
+  get owner-only permissions (current user and SYSTEM, nothing inherited), like
+  'umask 077' in backup.sh; the folder must be on an NTFS drive.
 
 .PARAMETER BackupFolder
   Required. For example D:\ITP-ERP-Backups. Created if it does not exist.
@@ -58,6 +61,98 @@ function ConvertTo-ProcessArgument([string]$Value) {
     return '"' + $escaped + '"'
 }
 
+# Owner-only access, like 'umask 077' in backup.sh: full control for the current
+# Windows user and SYSTEM only, inherited permissions removed. Backups hold password
+# hashes and business data. Throws if the permissions cannot be set (for example on
+# a FAT/exFAT drive, which has no permissions): no backup is better than an open one.
+function Set-OwnerOnlyAcl([string]$Path, [switch]$Directory) {
+    $userSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+    $systemSid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')
+    if ($Directory) {
+        $acl = New-Object System.Security.AccessControl.DirectorySecurity
+        $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    } else {
+        $acl = New-Object System.Security.AccessControl.FileSecurity
+        $inherit = [System.Security.AccessControl.InheritanceFlags]::None
+    }
+    $acl.SetAccessRuleProtection($true, $false)
+    foreach ($sid in @($userSid, $systemSid)) {
+        $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($sid,
+            [System.Security.AccessControl.FileSystemRights]::FullControl, $inherit,
+            [System.Security.AccessControl.PropagationFlags]::None,
+            [System.Security.AccessControl.AccessControlType]::Allow)
+        $acl.AddAccessRule($rule)
+    }
+    try {
+        Set-Acl -LiteralPath $Path -AclObject $acl
+    } catch {
+        throw "cannot restrict access to '$Path' to the current user (is the drive NTFS?): $($_.Exception.Message)"
+    }
+}
+
+# Creates a new, empty file that only the current user (and SYSTEM) can open,
+# before any data is written into it. Removes it again if that fails.
+function New-OwnerOnlyFile([string]$Path) {
+    $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::CreateNew,
+        [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+    $stream.Dispose()
+    try {
+        Set-OwnerOnlyAcl $Path
+    } catch {
+        Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+        throw
+    }
+}
+
+# Target of a junction or symbolic link, as an ordinary path, or $null.
+# PowerShell 7 has LinkTarget; Windows PowerShell 5.1 has Target.
+function Get-ReparseTarget($Item) {
+    foreach ($name in @('LinkTarget', 'Target')) {
+        $prop = $Item.PSObject.Properties[$name]
+        $value = $null
+        if ($prop) { try { $value = $prop.Value } catch { $value = $null } }
+        if ($value) {
+            $target = [string](@($value)[0])
+            if ($target -match '^(\\\?\?\\|\\\\\?\\)(UNC\\)?(.*)$') {
+                if ($Matches[2]) { $target = '\\' + $Matches[3] } else { $target = $Matches[3] }
+            }
+            if ($target) { return $target }
+        }
+    }
+    return $null
+}
+
+# Real path of $Path: each existing part that is a junction or symbolic link is
+# replaced by its target (also links inside the target), so a link cannot hide that
+# a folder is inside the project. Parts that do not exist yet are kept as they are.
+function Resolve-RealPath([string]$Path) {
+    $pending = [System.IO.Path]::GetFullPath($Path)
+    for ($hops = 0; $hops -le 32; $hops++) {
+        $root = [System.IO.Path]::GetPathRoot($pending)
+        $parts = @($pending.Substring($root.Length).Split([char[]]@('\', '/'),
+                [System.StringSplitOptions]::RemoveEmptyEntries))
+        $current = $root
+        $relinked = $false
+        for ($i = 0; $i -lt $parts.Count; $i++) {
+            $current = [System.IO.Path]::Combine($current, $parts[$i])
+            $item = Get-Item -LiteralPath $current -Force -ErrorAction SilentlyContinue
+            if (-not $item) { break }
+            if (-not ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) { continue }
+            $target = Get-ReparseTarget $item
+            if (-not $target) { continue }
+            # A relative target is relative to the folder that holds the link.
+            $pending = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine(
+                    [System.IO.Path]::GetDirectoryName($current), $target))
+            $rest = @($parts | Select-Object -Skip ($i + 1))
+            if ($rest.Count -gt 0) { $pending = [System.IO.Path]::Combine($pending, ($rest -join '\')) }
+            $relinked = $true
+            break
+        }
+        if (-not $relinked) { return $pending }
+    }
+    throw "'$Path' has too many links (more than 32)"
+}
+
 $tmpPath = $null
 $exitCode = 1
 try {
@@ -75,14 +170,17 @@ try {
     # --- Backup folder: never inside a Git working tree -------------------------
     # Absolute path relative to the current PowerShell location; may not exist yet.
     $folderAbs = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BackupFolder)
-    $dir = $folderAbs
-    while ($dir) {
-        if (Test-Path -LiteralPath (Join-Path $dir '.git')) {
-            throw "backup folder '$folderAbs' is inside the Git working tree '$dir'. Backups contain password hashes and business data; choose a folder outside the project."
+    # Checked as typed and with every junction / symbolic link resolved.
+    foreach ($start in @($folderAbs, (Resolve-RealPath $folderAbs))) {
+        $dir = $start
+        while ($dir) {
+            if (Test-Path -LiteralPath (Join-Path $dir '.git')) {
+                throw "backup folder '$folderAbs' is inside the Git working tree '$dir'. Backups contain password hashes and business data; choose a folder outside the project."
+            }
+            $parent = [System.IO.Path]::GetDirectoryName($dir)
+            if (-not $parent -or $parent -eq $dir) { break }
+            $dir = $parent
         }
-        $parent = [System.IO.Path]::GetDirectoryName($dir)
-        if (-not $parent -or $parent -eq $dir) { break }
-        $dir = $parent
     }
     if (-not (Test-Path -LiteralPath $folderAbs -PathType Container)) {
         try {
@@ -90,17 +188,21 @@ try {
         } catch {
             throw "backup folder '$folderAbs' does not exist and cannot be created: $($_.Exception.Message)"
         }
-        Write-Host "Created backup folder $folderAbs"
+        Set-OwnerOnlyAcl $folderAbs -Directory
+        Write-Host "Created backup folder $folderAbs (only the current user can open it)"
     }
 
     # --- Dump -------------------------------------------------------------------
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $baseName = "itp-erp-$Database-$stamp.dump"
     $finalPath = Join-Path $folderAbs $baseName
-    $tmpPath = Join-Path $folderAbs ".$baseName.partial"
+    $partialPath = Join-Path $folderAbs ".$baseName.partial"
     if (Test-Path -LiteralPath $finalPath) {
         throw "'$finalPath' already exists (another backup in the same second?)"
     }
+    # Owner-only before any data goes in; pg_dump and the copy below keep these permissions.
+    New-OwnerOnlyFile $partialPath
+    $tmpPath = $partialPath
 
     Write-Host "Backing up database '$Database' ($Mode mode) to $finalPath"
     if ($Mode -eq 'docker') {
@@ -124,7 +226,7 @@ try {
         if (-not $env:POSTGRES_PASSWORD) {
             $psi.EnvironmentVariables['POSTGRES_PASSWORD'] = 'not-used-by-compose-exec'
         }
-        $out = [System.IO.File]::Open($tmpPath, [System.IO.FileMode]::CreateNew,
+        $out = [System.IO.File]::Open($tmpPath, [System.IO.FileMode]::Truncate,
             [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
         try {
             $proc = [System.Diagnostics.Process]::Start($psi)
@@ -157,6 +259,7 @@ try {
     [System.IO.File]::Move($tmpPath, $finalPath)
     $tmpPath = $null
     $shaText = "$hash  $baseName`n"
+    New-OwnerOnlyFile "$finalPath.sha256"
     [System.IO.File]::WriteAllText("$finalPath.sha256", $shaText, (New-Object System.Text.UTF8Encoding($false)))
     Write-Host ("Backup written: {0} ({1} bytes)" -f $finalPath, (Get-Item -LiteralPath $finalPath).Length)
     Write-Host "SHA-256: $hash"
