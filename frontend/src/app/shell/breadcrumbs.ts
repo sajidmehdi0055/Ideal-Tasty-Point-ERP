@@ -12,6 +12,10 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/catalog-settings') return { title: 'Catalog Settings', crumbs: ['Inventory', 'Catalog Settings'] };
   if (pathname === '/suppliers') return { title: 'Suppliers', crumbs: ['Purchasing', 'Suppliers'] };
   if (pathname === '/purchases') return { title: 'Purchases & Rates', crumbs: ['Purchasing', 'Purchases & Rates'] };
+  if (pathname === '/purchase-orders') return { title: 'Purchase Orders', crumbs: ['Purchasing', 'Purchase Orders'] };
+  if (/^\/purchase-orders\/[^/]+$/.test(pathname)) {
+    return { title: 'Purchase order', crumbs: ['Purchasing', 'Purchase Orders', 'Purchase order'] };
+  }
   if (pathname === '/stock/locations') return { title: 'Stock Locations', crumbs: ['Stock', 'Stock Locations'] };
   if (pathname === '/stock/ledger') return { title: 'Stock Ledger', crumbs: ['Stock', 'Stock Ledger'] };
   if (pathname === '/admin/users') return { title: 'Users', crumbs: ['Administration', 'Users'] };

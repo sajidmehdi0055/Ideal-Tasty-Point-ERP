@@ -15,6 +15,7 @@ import { LoginPage } from './features/auth/LoginPage';
 import { ChangePasswordPage } from './features/auth/ChangePassword';
 import { UsersPage } from './features/users/UsersPage';
 import { RolesPermissionsPage } from './features/permissions/RolesPermissionsPage';
+import { PurchaseOrderDetailPage, PurchaseOrdersPage, PurchasesPage } from './features/purchasing';
 
 export default function App() {
   // A data router (not <BrowserRouter>) so screens can guard unsaved changes
@@ -73,15 +74,9 @@ function SignedInApp() {
             />
           }
         />
-        <Route
-          path="/purchases"
-          element={
-            <PlaceholderPage
-              title="Purchases & Rates"
-              description="Purchase Record and Rate Comparison's backend is live on main (S-03). This screen isn't wired up yet — frontend integration is pending."
-            />
-          }
-        />
+        <Route path="/purchases" element={<PurchasesPage />} />
+        <Route path="/purchase-orders" element={<PurchaseOrdersPage />} />
+        <Route path="/purchase-orders/:id" element={<PurchaseOrderDetailPage />} />
         <Route path="/stock/locations" element={<StockLocationsPage />} />
         <Route path="/stock/ledger" element={<StockLedgerPage />} />
         <Route path="/admin/users" element={<UsersPage />} />

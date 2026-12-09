@@ -51,14 +51,12 @@ describe('SidebarPanel', () => {
     expect(screen.queryByRole('link', { name: 'Users' })).not.toBeInTheDocument();
   });
 
-  it('lists Item Master, Catalog Settings and the Stock screens as live, and the rest as pending', () => {
+  it('lists Item Master, Catalog Settings, Purchases & Rates, Purchase Orders and the Stock screens as live, and the rest as pending', () => {
     renderPanel('pinned');
-    for (const label of [/item master/i, /catalog settings/i, /stock locations/i, /stock ledger/i]) {
+    for (const label of [/item master/i, /catalog settings/i, /purchases & rates/i, /purchase orders/i, /stock locations/i, /stock ledger/i]) {
       expect(screen.getByRole('link', { name: label })).not.toHaveTextContent('Pending');
     }
-    for (const label of [/suppliers/i, /purchases & rates/i]) {
-      expect(screen.getByRole('link', { name: label })).toHaveTextContent('Pending');
-    }
+    expect(screen.getByRole('link', { name: /suppliers/i })).toHaveTextContent('Pending');
   });
 
   it('groups nav items under Inventory, Purchasing and Stock', () => {
@@ -175,6 +173,11 @@ describe('Sidebar visibility by permission (Identity 1B)', () => {
     expect(linkNames()).toEqual(['SuppliersPending', 'Stock Locations']);
     expect(screen.getByRole('link', { name: /suppliers/i })).toHaveTextContent('Pending');
     expect(screen.queryByRole('link', { name: /purchases & rates/i })).not.toBeInTheDocument();
+  });
+
+  it('shows Purchases & Rates with purchase.view and Purchase Orders (after it) with po.view (Phase 2C/2D)', () => {
+    renderWith(['supplier.view', 'item.view', 'purchase.view', 'po.view']);
+    expect(linkNames()).toEqual(['Item Master', 'SuppliersPending', 'Purchases & Rates', 'Purchase Orders']);
   });
 
   it('shows Administration → Users and Roles & permissions only with users.manage', () => {

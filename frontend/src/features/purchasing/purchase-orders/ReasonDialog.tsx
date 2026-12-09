@@ -1,0 +1,140 @@
+import { useId, useState } from 'react';
+import { Button, Modal } from '../../../design-system/components';
+import { CircleAlertIcon, TriangleAlertIcon } from '../../../design-system/icons';
+import { ApiError } from '../../../lib/api-client';
+import { codeSuffix, describeStockError } from '../../stock/format';
+import { cancelPurchaseOrder, closePurchaseOrder } from '../api';
+import { REASON_MAX_LENGTH, type PurchaseOrder } from '../types';
+
+export type ReasonAction = 'cancel' | 'close';
+
+interface ReasonDialogProps {
+  action: ReasonAction;
+  order: PurchaseOrder;
+  onDone: (order: PurchaseOrder) => void;
+  onClose: () => void;
+}
+
+const COPY: Record<ReasonAction, { title: (po: string) => string; confirm: string; explain: string }> = {
+  cancel: {
+    title: po => `Cancel ${po}?`,
+    confirm: 'Cancel order',
+    explain:
+      'Use this when the order will not be delivered at all. Only an order without any receipt can be cancelled. A cancelled order is final — it cannot be edited or received against.',
+  },
+  close: {
+    title: po => `Close ${po}?`,
+    confirm: 'Close order',
+    explain:
+      'Use this when the remaining goods will not come. Goods already received stay as they are; nothing more can be received against this order. A closed order is final.',
+  },
+};
+
+/**
+ * ADR-0010 O-07: cancel (only while no receipt exists) and close (after a
+ * partial receipt) both need a reason (1–500 characters) and are audited.
+ * The server decides whether the status still allows it (409 PO_STATUS_CONFLICT).
+ */
+export function ReasonDialog({ action, order, onDone, onClose }: ReasonDialogProps) {
+  const reasonId = useId();
+  const [reason, setReason] = useState('');
+  const [reasonError, setReasonError] = useState<string>();
+  const [formError, setFormError] = useState<string>();
+  const [submitting, setSubmitting] = useState(false);
+  const copy = COPY[action];
+
+  async function handleConfirm() {
+    const trimmed = reason.trim();
+    setFormError(undefined);
+    if (!trimmed) {
+      setReasonError('Enter a reason.');
+      return;
+    }
+    if (trimmed.length > REASON_MAX_LENGTH) {
+      setReasonError(`Keep the reason to ${REASON_MAX_LENGTH} characters or fewer.`);
+      return;
+    }
+    setReasonError(undefined);
+    setSubmitting(true);
+    try {
+      const updated = action === 'cancel' ? await cancelPurchaseOrder(order.id, trimmed) : await closePurchaseOrder(order.id, trimmed);
+      onDone(updated);
+    } catch (error) {
+      setSubmitting(false);
+      if (error instanceof ApiError && error.code === 'VALIDATION_ERROR' && error.issues?.length) {
+        setReasonError(error.issues[0]?.message);
+        return;
+      }
+      if (error instanceof ApiError && error.code === 'PO_STATUS_CONFLICT') {
+        setFormError(`${error.message} Close this dialog and refresh the order. ${codeSuffix(error)}`);
+        return;
+      }
+      setFormError(describeStockError(error));
+    }
+  }
+
+  return (
+    <Modal
+      open
+      size="small"
+      title={copy.title(order.po_number)}
+      icon={<TriangleAlertIcon className="h-4 w-4 shrink-0 text-danger-700" />}
+      onClose={onClose}
+      dismissible={!submitting}
+      dirty={reason.trim() !== ''}
+      footer={({ requestClose }) => (
+        <>
+          <Button variant="secondary" onClick={requestClose} disabled={submitting}>
+            Keep order
+          </Button>
+          <Button variant="danger" onClick={() => void handleConfirm()} loading={submitting}>
+            {copy.confirm}
+          </Button>
+        </>
+      )}
+    >
+      <div className="flex flex-col gap-3 text-[13px] text-ink-secondary">
+        {formError ? (
+          <p
+            role="alert"
+            className="flex items-center gap-2 rounded-control border border-danger-50 bg-danger-50 px-3 py-2 text-sm font-medium text-danger-700"
+          >
+            <CircleAlertIcon className="h-4 w-4 shrink-0" />
+            {formError}
+          </p>
+        ) : null}
+        <p>{copy.explain}</p>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={reasonId} className="text-xs font-semibold text-ink">
+            Reason<span className="ml-0.5 text-danger-600">*</span>
+          </label>
+          <textarea
+            id={reasonId}
+            rows={3}
+            value={reason}
+            maxLength={REASON_MAX_LENGTH}
+            onChange={event => setReason(event.target.value)}
+            disabled={submitting}
+            aria-invalid={reasonError ? true : undefined}
+            aria-describedby={`${reasonId}-hint`}
+            className={`resize-y rounded-control border px-3 py-2 text-[13px] leading-5 text-ink outline-none transition-colors focus:border-primary-500 focus:ring-2 focus:ring-primary-100 disabled:bg-canvas-muted ${
+              reasonError ? 'border-danger-600' : 'border-line-strong'
+            }`}
+          />
+          <div id={`${reasonId}-hint`} className="flex items-start justify-between gap-3 text-[11px]">
+            {reasonError ? (
+              <span role="alert" className="text-xs font-medium text-danger-600">
+                {reasonError}
+              </span>
+            ) : (
+              <span className="text-ink-muted">Required. Saved with the order’s history.</span>
+            )}
+            <span className="shrink-0 text-ink-muted tabular-nums">
+              {reason.length} / {REASON_MAX_LENGTH}
+            </span>
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}

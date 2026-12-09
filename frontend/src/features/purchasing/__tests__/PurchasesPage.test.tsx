@@ -1,0 +1,287 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { ApiError } from '../../../lib/api-client';
+import { stubMatchMedia } from '../../../test/media';
+import * as api from '../api';
+import { PurchasesPage } from '../purchases/PurchasesPage';
+import type { RateComparisonResult } from '../types';
+import {
+  AL_REHMAN,
+  GHEE_DALDA_TIN,
+  NOW,
+  RECORDS,
+  RICE_GUARD_BAG,
+  mockMasters,
+  record,
+  renderAt,
+  userWith,
+} from './fixtures';
+
+vi.mock('../api');
+vi.mock('../../items/api');
+vi.mock('../../catalog-settings/uom/api');
+
+const VIEW = ['purchase.view', 'supplier.view', 'item.view'];
+const CATALOG = ['pack_variant.view', 'brand.view', 'uom.view'];
+
+const COMPARISON: RateComparisonResult = {
+  item_id: 'item-rice',
+  brand_id: 'brand-guard',
+  pack_variant_id: 'pv-rice-guard',
+  records_considered: 2,
+  current_rate: '7800.000000',
+  previous_rate: '7500.000000',
+  average_rate_last_3: '7650.000000',
+  current_rate_per_base_uom: '312.000000',
+  percentage_change: '4.000000',
+  supplier_breakdown: [
+    { supplier_id: 'sup-alrehman', supplier_name: 'Al-Rehman Traders', purchase_count: 1, latest_rate: '7800.000000', average_rate: '7800.000000' },
+    { supplier_id: 'sup-khi', supplier_name: 'Karachi Wholesale', purchase_count: 1, latest_rate: '7500.000000', average_rate: '7500.000000' },
+  ],
+};
+
+async function renderPage(permissions: string[] = [...VIEW, ...CATALOG, 'purchase.record']) {
+  const result = renderAt(<PurchasesPage now={NOW} />, { user: userWith(permissions) });
+  await screen.findByRole('table', { name: 'Purchase records' });
+  return result;
+}
+
+async function openRecordDialog() {
+  await renderPage();
+  await userEvent.click(screen.getByRole('button', { name: 'Record purchase' }));
+  return screen.getByRole('dialog', { name: 'Record purchase' });
+}
+
+async function fillValidForm(dialog: HTMLElement) {
+  const supplier = within(dialog).getByRole('combobox', { name: /supplier/i });
+  await waitFor(() => expect(supplier).toBeEnabled());
+  await userEvent.selectOptions(supplier, AL_REHMAN.id);
+  await userEvent.type(within(dialog).getByRole('combobox', { name: 'Item' }), 'rice');
+  await userEvent.click(await within(dialog).findByRole('option', { name: /Basmati Rice/ }));
+  await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: /brand and pack/i }), RICE_GUARD_BAG.id);
+  await userEvent.type(within(dialog).getByLabelText(/Quantity \(BAG\)/), '4');
+  await userEvent.type(within(dialog).getByLabelText(/Rate per BAG/), '7800');
+}
+
+describe('Purchases & Rates (Phase 2C)', () => {
+  beforeEach(() => {
+    stubMatchMedia({ wide: true, hover: true });
+    mockMasters();
+    vi.mocked(api.listPurchases).mockResolvedValue(RECORDS);
+    vi.mocked(api.getRateComparison).mockResolvedValue(COMPARISON);
+  });
+
+  afterEach(() => {
+    window.localStorage.clear();
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the no-access state without purchase.view and requests nothing', () => {
+    renderAt(<PurchasesPage now={NOW} />, { user: userWith(['supplier.view', 'item.view']) });
+    expect(screen.getByText("You don't have access to Purchases & Rates")).toBeInTheDocument();
+    expect(api.listPurchases).not.toHaveBeenCalled();
+  });
+
+  it('lists purchase records with item, brand · pack, supplier, quantity and rate, newest first', async () => {
+    await renderPage();
+    const table = screen.getByRole('table', { name: 'Purchase records' });
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(3);
+    await waitFor(() => expect(within(rows[0]!).getByText('Basmati Rice')).toBeInTheDocument());
+    expect(within(rows[0]!).getByText('08 Dec 2026')).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('Guard · BAG of 25 kg')).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('Al-Rehman Traders')).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('7,800')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('Dalda · TIN of 16 kg')).toBeInTheDocument();
+    // No edit or void anywhere: records are permanent.
+    expect(screen.queryByRole('button', { name: /edit|void|delete/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/cannot be edited or voided/)).toBeInTheDocument();
+    const tiles = screen.getByLabelText('Purchases summary');
+    expect(within(tiles).getByText('Purchase records').nextElementSibling).toHaveTextContent('3');
+    expect(within(tiles).getByText('Suppliers used').nextElementSibling).toHaveTextContent('2');
+  });
+
+  it('filters by search text and supplier in the browser (the list endpoint takes no filters)', async () => {
+    await renderPage();
+    const table = screen.getByRole('table', { name: 'Purchase records' });
+    await waitFor(() => expect(within(table).getAllByText('Basmati Rice')).toHaveLength(2));
+    await userEvent.type(screen.getByRole('searchbox', { name: /search item, supplier or brand/i }), 'ghee');
+    expect(within(table).getAllByRole('row').slice(1)).toHaveLength(1);
+    await userEvent.clear(screen.getByRole('searchbox', { name: /search item, supplier or brand/i }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Supplier' }), 'sup-khi');
+    expect(within(table).getAllByRole('row').slice(1)).toHaveLength(2);
+    expect(api.listPurchases).toHaveBeenCalledTimes(1);
+    expect(api.listPurchases).toHaveBeenCalledWith();
+  });
+
+  it('hides Record purchase without purchase.record', async () => {
+    await renderPage([...VIEW, ...CATALOG]);
+    expect(screen.queryByRole('button', { name: 'Record purchase' })).not.toBeInTheDocument();
+  });
+
+  it('shows the empty state with Record purchase when nothing was purchased yet', async () => {
+    vi.mocked(api.listPurchases).mockResolvedValue([]);
+    renderAt(<PurchasesPage now={NOW} />, { user: userWith([...VIEW, 'purchase.record']) });
+    expect(await screen.findByText('No purchases recorded yet')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Record purchase' })).toHaveLength(2);
+  });
+
+  it('records a purchase with decimal strings and the Karachi date, then reloads and confirms', async () => {
+    const saved = record('pr-new', AL_REHMAN.id, RICE_GUARD_BAG, '4', '7800', '2026-12-09');
+    vi.mocked(api.createPurchase).mockResolvedValue(saved);
+    const dialog = await openRecordDialog();
+    expect(within(dialog).getByLabelText(/Purchase date/)).toHaveValue('2026-12-09');
+    await fillValidForm(dialog);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save purchase' }));
+
+    await waitFor(() =>
+      expect(api.createPurchase).toHaveBeenCalledWith({
+        supplier_id: AL_REHMAN.id,
+        item_id: 'item-rice',
+        brand_id: 'brand-guard',
+        pack_variant_id: 'pv-rice-guard',
+        quantity: '4',
+        rate: '7800',
+        purchase_date: '2026-12-09',
+      }),
+    );
+    expect(await screen.findByText('Purchase recorded')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Record purchase' })).not.toBeInTheDocument();
+    await waitFor(() => expect(api.listPurchases).toHaveBeenCalledTimes(2));
+  });
+
+  it('checks the form before sending: required fields, future date, year 0000, invalid numbers', async () => {
+    const dialog = await openRecordDialog();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save purchase' }));
+    expect(within(dialog).getByText('Choose a supplier.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Choose an item.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Enter the quantity.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Enter the rate.')).toBeInTheDocument();
+
+    const date = within(dialog).getByLabelText(/Purchase date/);
+    fireEvent.change(date, { target: { value: '2026-12-10' } });
+    await userEvent.type(within(dialog).getByLabelText(/Quantity/), '0');
+    await userEvent.type(within(dialog).getByLabelText(/Rate per/), '12.1234567');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save purchase' }));
+    expect(within(dialog).getByText('The date cannot be in the future (Asia/Karachi date).')).toBeInTheDocument();
+    expect(within(dialog).getByText('The quantity must be above zero.')).toBeInTheDocument();
+    expect(within(dialog).getByText(/up to 6 decimals, e\.g\. 2\.5/)).toBeInTheDocument();
+    expect(api.createPurchase).not.toHaveBeenCalled();
+  });
+
+  it('shows the server’s field message (e.g. a future date by the server clock) next to the field', async () => {
+    vi.mocked(api.createPurchase).mockRejectedValue(
+      new ApiError(400, 'VALIDATION_ERROR', 'Invalid', [{ path: ['purchase_date'], message: 'purchase_date cannot be in the future' }]),
+    );
+    const dialog = await openRecordDialog();
+    await fillValidForm(dialog);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save purchase' }));
+    expect(await within(dialog).findByText('purchase_date cannot be in the future')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Record purchase' })).toBeInTheDocument();
+  });
+
+  it('marks inactive suppliers and pack variants (the endpoint accepts them for historical entries)', async () => {
+    const dialog = await openRecordDialog();
+    const supplier = within(dialog).getByRole('combobox', { name: /supplier/i });
+    await waitFor(() => expect(supplier).toBeEnabled());
+    expect(within(supplier).getByRole('option', { name: /Old Mandi Supplier · Cash \(inactive\)/ })).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByRole('combobox', { name: 'Item' }), 'rice');
+    await userEvent.click(await within(dialog).findByRole('option', { name: /Basmati Rice/ }));
+    const packSelect = within(dialog).getByRole('combobox', { name: /brand and pack/i });
+    expect(within(packSelect).getByRole('option', { name: 'Generic / No Brand · BAG of 50 kg (inactive)' })).toBeInTheDocument();
+  });
+
+  it('explains that choosing a pack needs pack_variant.view, and shows no pack names without it', async () => {
+    await renderPage([...VIEW, 'purchase.record']);
+    expect(api.listPackVariants).not.toHaveBeenCalled();
+    expect(screen.getByText(/Brand and pack names need the “List pack variants” permission/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Record purchase' }));
+    const dialog = screen.getByRole('dialog', { name: 'Record purchase' });
+    expect(within(dialog).getByText(/needs the “List pack variants” permission/)).toBeInTheDocument();
+  });
+
+  it('opens the rate comparison for a row and shows exactly the server figures, highlighting an increase', async () => {
+    await renderPage();
+    const table = screen.getByRole('table', { name: 'Purchase records' });
+    await waitFor(() => expect(within(table).getAllByText('Basmati Rice')).toHaveLength(2));
+    await userEvent.click(within(table).getAllByRole('button', { name: /Compare rates for Basmati Rice/ })[0]!);
+
+    expect(screen.getByRole('tab', { name: 'Rate comparison' })).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() =>
+      expect(api.getRateComparison).toHaveBeenCalledWith({ item_id: 'item-rice', brand_id: 'brand-guard', pack_variant_id: 'pv-rice-guard' }),
+    );
+    const stats = await screen.findByLabelText('Rate figures');
+    expect(within(stats).getByText('7,800')).toBeInTheDocument();
+    expect(within(stats).getByText('7,500')).toBeInTheDocument();
+    expect(within(stats).getByText('7,650')).toBeInTheDocument();
+    expect(within(stats).getByText('Rate per kg')).toBeInTheDocument();
+    expect(within(stats).getByText('312')).toBeInTheDocument();
+    expect(within(stats).getByText('+4%')).toBeInTheDocument();
+    expect(within(stats).getByText(/rate increased/)).toBeInTheDocument();
+
+    const breakdown = screen.getByRole('table', { name: 'Rates by supplier' });
+    const names = within(breakdown)
+      .getAllByRole('row')
+      .slice(1)
+      .map(row => row.querySelector('td')?.textContent);
+    // Server order (by name) is kept: the screen never ranks or recommends a supplier.
+    expect(names).toEqual(['Al-Rehman Traders', 'Karachi Wholesale']);
+    expect(screen.getByText(/does not choose or recommend a supplier/)).toBeInTheDocument();
+    expect(screen.queryByText(/best|cheapest|recommended supplier/i)).not.toBeInTheDocument();
+  });
+
+  it('shows "—" for figures the server cannot compute yet and no highlight for a decrease', async () => {
+    vi.mocked(api.getRateComparison).mockResolvedValue({
+      ...COMPARISON,
+      records_considered: 1,
+      previous_rate: null,
+      percentage_change: null,
+      average_rate_last_3: '7800.000000',
+      supplier_breakdown: [COMPARISON.supplier_breakdown[0]!],
+    });
+    await renderPage();
+    await userEvent.click(screen.getByRole('tab', { name: 'Rate comparison' }));
+    await userEvent.type(screen.getByRole('combobox', { name: 'Item' }), 'rice');
+    await userEvent.click(await screen.findByRole('option', { name: /Basmati Rice/ }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: /brand and pack/i }), RICE_GUARD_BAG.id);
+    const stats = await screen.findByLabelText('Rate figures');
+    expect(within(stats).getAllByText('needs 2 purchases')).toHaveLength(2);
+    expect(within(stats).queryByText(/rate increased/)).not.toBeInTheDocument();
+  });
+
+  it('shows a decrease without the increase highlight', async () => {
+    vi.mocked(api.getRateComparison).mockResolvedValue({ ...COMPARISON, percentage_change: '-3.846154' });
+    await renderPage();
+    const table = screen.getByRole('table', { name: 'Purchase records' });
+    await waitFor(() => expect(within(table).getAllByText('Basmati Rice')).toHaveLength(2));
+    await userEvent.click(within(table).getAllByRole('button', { name: /Compare rates for Basmati Rice/ })[0]!);
+    const stats = await screen.findByLabelText('Rate figures');
+    expect(within(stats).getByText('−3.846%')).toBeInTheDocument();
+    expect(within(stats).getByText(/rate decreased/)).toBeInTheDocument();
+    expect(within(stats).queryByText(/rate increased/)).not.toBeInTheDocument();
+  });
+
+  it('says so when a brand and pack has no purchases yet', async () => {
+    vi.mocked(api.getRateComparison).mockResolvedValue({
+      item_id: 'item-ghee',
+      brand_id: 'brand-dalda',
+      pack_variant_id: GHEE_DALDA_TIN.id,
+      records_considered: 0,
+      current_rate: null,
+      previous_rate: null,
+      average_rate_last_3: null,
+      current_rate_per_base_uom: null,
+      percentage_change: null,
+      supplier_breakdown: [],
+    });
+    await renderPage();
+    await userEvent.click(screen.getByRole('tab', { name: 'Rate comparison' }));
+    expect(screen.getByText('Choose an item and pack')).toBeInTheDocument();
+    await userEvent.type(screen.getByRole('combobox', { name: 'Item' }), 'ghee');
+    await userEvent.click(await screen.findByRole('option', { name: /Ghee/ }));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: /brand and pack/i }), GHEE_DALDA_TIN.id);
+    expect(await screen.findByText('No purchases yet')).toBeInTheDocument();
+  });
+});

@@ -3,11 +3,13 @@ import { render, screen } from '@testing-library/react';
 import App from '../App';
 import * as uomApi from '../features/catalog-settings/uom/api';
 import * as stockApi from '../features/stock/api';
+import * as purchasingApi from '../features/purchasing/api';
 import { clearSession } from '../lib/api-client';
 import { fakeLoginResult, jsonResponse } from '../test/auth';
 
 vi.mock('../features/catalog-settings/uom/api');
 vi.mock('../features/stock/api');
+vi.mock('../features/purchasing/api');
 
 describe('App routing (UI-UOM-001)', () => {
   beforeEach(() => {
@@ -54,16 +56,28 @@ describe('App routing (UI-UOM-001)', () => {
     expect(window.location.pathname).toBe('/catalog-settings');
   });
 
-  it('renders the placeholder screens for Suppliers and Purchases', async () => {
-    for (const [path, title] of [
-      ['/suppliers', 'Suppliers'],
-      ['/purchases', 'Purchases & Rates'],
-    ] as const) {
-      window.history.pushState({}, '', path);
-      const { unmount } = render(<App />);
-      expect(await screen.findByRole('heading', { name: title, level: 3 })).toBeInTheDocument();
-      unmount();
-    }
+  it('renders the placeholder screen for Suppliers', async () => {
+    window.history.pushState({}, '', '/suppliers');
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Suppliers', level: 3 })).toBeInTheDocument();
+  });
+
+  it('routes /purchases and /purchase-orders to the live purchasing screens (Phase 2C/2D)', async () => {
+    vi.mocked(purchasingApi.listPurchases).mockResolvedValue([]);
+    vi.mocked(purchasingApi.listSuppliers).mockResolvedValue([]);
+    vi.mocked(purchasingApi.listPackVariants).mockResolvedValue([]);
+    vi.mocked(purchasingApi.listBrands).mockResolvedValue([]);
+    vi.mocked(uomApi.listUoms).mockResolvedValue([]);
+    vi.mocked(purchasingApi.listPurchaseOrders).mockResolvedValue([]);
+
+    window.history.pushState({}, '', '/purchases');
+    const first = render(<App />);
+    expect(await screen.findByText('No purchases recorded yet')).toBeInTheDocument();
+    first.unmount();
+
+    window.history.pushState({}, '', '/purchase-orders');
+    render(<App />);
+    expect(await screen.findByText('No purchase orders yet')).toBeInTheDocument();
   });
 
   it('routes /stock/locations and /stock/ledger to the live stock screens (UI-STOCK-002)', async () => {

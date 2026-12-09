@@ -12,9 +12,15 @@ describe('firstAllowedPath (Identity 1B home screen)', () => {
     expect(firstAllowedPath(['users.manage'])).toBe('/admin/users');
   });
 
+  it('lands on Purchases & Rates or Purchase Orders once they are live (Phase 2C/2D)', () => {
+    expect(firstAllowedPath(['supplier.view', 'item.view', 'purchase.view', 'location.view'])).toBe('/items');
+    expect(firstAllowedPath(['supplier.view', 'purchase.view', 'location.view'])).toBe('/purchases');
+    expect(firstAllowedPath(['supplier.view', 'po.view'])).toBe('/purchase-orders');
+  });
+
   it('skips pending placeholder screens and returns null when nothing is viewable', () => {
-    expect(firstAllowedPath(['supplier.view', 'purchase.view', 'location.view'])).toBe('/stock/locations');
-    expect(firstAllowedPath(['supplier.view', 'purchase.view'])).toBeNull();
+    expect(firstAllowedPath(['supplier.view', 'location.view'])).toBe('/stock/locations');
+    expect(firstAllowedPath(['supplier.view'])).toBeNull();
     expect(firstAllowedPath([])).toBeNull();
     expect(firstAllowedPath(['item.create', 'stock.adjust'])).toBeNull();
   });

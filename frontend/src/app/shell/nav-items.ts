@@ -1,6 +1,7 @@
 import type { ComponentType, SVGProps } from 'react';
 import {
   BoxesIcon,
+  ClipboardListIcon,
   PackageIcon,
   ReceiptTextIcon,
   SlidersHorizontalIcon,
@@ -50,9 +51,16 @@ export const NAV_SECTIONS: NavSection[] = [
       {
         to: '/purchases',
         label: 'Purchases & Rates',
-        pending: true,
+        pending: false,
         icon: ReceiptTextIcon,
         permissions: ['purchase.view'],
+      },
+      {
+        to: '/purchase-orders',
+        label: 'Purchase Orders',
+        pending: false,
+        icon: ClipboardListIcon,
+        permissions: ['po.view'],
       },
     ],
   },
