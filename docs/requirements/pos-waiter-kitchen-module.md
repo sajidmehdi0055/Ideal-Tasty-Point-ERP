@@ -1,0 +1,418 @@
+# POS + Waiter App + Kitchen Screen — Requirements Draft
+
+Version: 0.1 | Date: 2026-12-09 | Author: Requirements Analyst (for the Master)
+Status: **DRAFT for the owner interview.** Nothing here is approved unless marked CONFIRMED with a source. Application coding is not authorised by this document; slices start only after the owner answers the questions that block them (section 3) and the POS module boundary is approved (section 1.6).
+
+## 0. Reading rules and sources
+
+- **CONFIRMED**: the owner said it; the source is given.
+- **CURRENT**: how the restaurant works today, as already documented; it does not by itself approve a new software rule.
+- **PROPOSED**: the analyst's or Master's proposal. Not a rule until the owner answers the linked question (`PQ-xx`, section 3).
+
+Do not promote a PROPOSED item to CONFIRMED because the owner did not object. Example numbers are not settings.
+
+Source keys:
+
+| Key | Source |
+|---|---|
+| FLOW | Owner confirmation of the end-to-end flow, 2026-12-09: "ye theek ho gaya" (ADR-0020, Source). Steps as relayed in the Master's brief of 2026-12-09: supplier → store → demand/transfer to Upper Kitchen (batch preparation) → transfer to Lower Kitchen (live cooking, frying, assembly) → orders from Waiter app (dine-in), POS counter (takeaway, phone orders), later online → Kitchen screen → ready → serve / rider → payment (cash, card, online; credit customers; rider cash collected at the POS counter) → sale reduces stock by recipe without double counting → daily closing, wastage, counts → owner reports and approvals by notification. Only the **flow** is confirmed; the rules inside each step are not. |
+| ADR-0020 | D-01 one backend/many apps, D-02 hosting + offline, D-03 notifications, D-04 module order; answers Q-040 to Q-043 |
+| INV-xx | docs/requirements/inventory-module.md (with its own status) |
+| ADR-0005 / 0014 / 0015 / 0018 / 0019 | Identity baseline, login and roles, permission matrix, negative stock, Kitchen role and demand |
+| NOTES | Owner's master notes (`00-PROJECT-MASTER.md`, POS/KDS planning list). A **scope reference only**, not business rules. |
+
+## 1. Scope and boundaries
+
+### 1.1 Purpose
+
+Take every in-restaurant order in one system, send it to the right kitchen station at once, bill and collect payment correctly, control discounts and cancellations through approvals, and give the owners a reliable daily sales and cash picture. CONFIRMED as the first module after Inventory and the platform pieces (ADR-0020 D-04).
+
+### 1.2 In scope of this module (proposed boundary)
+
+| Part | Users | What it does |
+|---|---|---|
+| POS counter | Cashier, Manager | Takeaway and phone orders; dine-in orders and bills for tables; payments; shift and cash drawer; rider cash collection (ADR-0020 Q-043) |
+| Waiter app | Waiter | Dine-in orders at the table on a phone (installable web app, ADR-0020 Q-041); "order ready" notifications; bill request |
+| Kitchen screen | Lower Kitchen stations | Shows tickets per station, marks items ready, shows cancellations |
+| Menu and settings | Owner, Manager | Categories, menu items, variants, add-ons, deals, prices, halls and tables, stations, counters, printers |
+| Approvals | Manager, Owner | Void, discount, refund, credit sale approvals through the notification system (ADR-0020 D-03, Phase P1) |
+| Reports | Owner, Manager | Daily sales, payments, discounts, voids, cash short/excess |
+
+### 1.3 Later modules (out of scope here)
+
+| Module | Owns | Touch point with this module |
+|---|---|---|
+| Delivery + Rider app (D-04 #3) | Rider assignment, trips, rider app, rider ledger, live board; decision on `restaurant-cash-control` (Q-024) | This module records delivery orders and the cash a rider hands in at the counter (Q-043). How much delivery detail comes first: PQ-07. |
+| Customer app + Website (#4) | Online ordering, customer login | Online orders arrive in this module's order flow; their "home" is the cloud server and online ordering pauses while the restaurant is offline (ADR-0020 D-02). |
+| Recovery app (#5) | Collecting money from credit customers (Q-043) | This module records the credit sale; the balance and collection are not here. |
+| Production / recipes (#6) | Batch recipes, Upper Kitchen production, WIP output, menu recipes, recipe approval (INV §9) | Stock deduction by recipe needs recipes from here (section 2.13). |
+| Accounts (#6) | Cash book, bank, expenses, P&L, owner cash handover ledger | Receives the day's sales and cash totals. |
+| CRM | Customer history, addresses, complaints | Phone order customer name/number only, here. |
+
+### 1.4 What this module needs from Inventory
+
+Through approved contracts only (MODULE-BOUNDARIES.md enforcement; inventory-module-boundary.md, POS/KDS row):
+
+1. Read item references for direct-sale items (e.g. cold drinks) and for recipe lines, with units.
+2. Read location references (Lower Kitchen, its freezers, counter/fridge locations).
+3. A **stock-effect request**: "consume these quantities from this location for sale document X", idempotent (same order cannot deduct twice), with a reversal request linked to the original. Not needed for slices 1–4 if PQ-29 is answered "record only first".
+4. Optionally, availability information later (not required for the first slices; "item finished" is marked manually, POS-09).
+
+### 1.5 What this module must not do
+
+- Write Inventory tables, change balances, post adjustments, run counts, or decide costing (inventory-module-boundary.md).
+- Treat a transfer to a kitchen as consumption (INV-22 CONFIRMED).
+- Deduct the same material twice (FLOW; INV §8 note; section 2.13).
+- Own recipes or batch production (Production module), rider ledgers (Delivery), customer balances (Recovery/Accounts).
+- Hard-delete any order, bill, payment or audit record (AGENTS.md guardrail 7; INV-11 principle).
+
+### 1.6 Preconditions before slice 1
+
+- POS module boundary approved in docs/architecture/MODULE-BOUNDARIES.md, and the Inventory boundary (Q-025), as the roadmap requires before a second module starts (ERP-ROADMAP Phase 5).
+- Phase P2 (apps structure). Phase P1 (notifications) for approvals in slice 2. Phase P4 (local server + sync) before go-live, not before development.
+
+## 2. Draft requirements
+
+### 2.1 Flow and channels
+
+| ID | Status | Requirement | Source / decide |
+|---|---|---|---|
+| POS-01 | CONFIRMED | The system follows the end-to-end flow in FLOW; this module covers order → kitchen → ready → serve/hand over → payment, and records rider cash at the counter. | FLOW; ADR-0020 D-04 |
+| POS-02 | CONFIRMED | Order sources: Waiter app (dine-in), POS counter (takeaway, phone orders), online later. | FLOW |
+| POS-03 | CURRENT | Upper Kitchen prepares items by batch recipes; Lower Kitchen finishes, fries, assembles and serves. Pizza pans are prepared upstairs by size; toppings are added downstairs on order. | INV-02, INV-21, INV §9 (pizza example CONFIRMED) |
+| POS-04 | CURRENT | Sales are made today in existing software (Candela; Mahir online software also used); software sales are reconciled manually with production at closing. | INV-04, INV-33 |
+| POS-05 | PROPOSED | Keep daily entry minimal: one entry per order, no re-typing between waiter, counter and kitchen. | INV-05 (CONFIRMED principle) |
+
+### 2.2 Menu, prices, variants, add-ons, deals
+
+| ID | Status | Requirement | Source / decide |
+|---|---|---|---|
+| POS-06 | PROPOSED | Menu categories and menu items with English and Urdu names, photo optional, active/inactive. A menu item with any sale is never hard-deleted, only made inactive (the INV-11 principle for products with sales history, CONFIRMED there). | INV-11; PQ-01 |
+| POS-07 | CURRENT / PROPOSED | Sizes exist (pizza Medium / Large / XL, CURRENT). PROPOSED: a menu item may have variants (size), each with its own price. | INV §9; PQ-02 |
+| POS-08 | PROPOSED | Add-ons with a price (e.g. extra cheese) and free kitchen instructions (e.g. "no onion") that reach the kitchen ticket. | PQ-02 |
+| POS-09 | PROPOSED | Deals / combos: one fixed price; each component goes to its own station; choices limited to options defined in the deal. | PQ-03 |
+| POS-10 | PROPOSED | One price per item to start; separate prices per order type only if the owner wants it. Changing a price needs a permission (proposed: Owner); every change audited; a bill keeps the price at which it was made. | PQ-04 |
+| POS-11 | PROPOSED | Kitchen or Manager can mark an item "finished for today"; POS and Waiter app then cannot order it until it is switched back. | PQ-11 |
+
+### 2.3 Counters, halls and tables
+
+| ID | Status | Requirement | Source / decide |
+|---|---|---|---|
+| POS-12 | CURRENT (unclear) | "Five counters and connected sections" were mentioned in earlier discussion; what they are is not documented. | INV §9; PQ-05 |
+| POS-13 | PROPOSED | Owner/Manager set up counters (each cash counter has its own drawer and receipt printer), halls/areas and tables. | PQ-05, PQ-06 |
+| POS-14 | PROPOSED | Table status: free → occupied → bill requested → paid/free. Move an order to another table and merge tables, both audited. Guest count optional. | PQ-06 |
+
+### 2.4 Order types and numbering
+
+| ID | Status | Requirement | Source / decide |
+|---|---|---|---|
+| POS-15 | CONFIRMED | Order types: dine-in, takeaway, phone order; online later. | FLOW |
+| POS-16 | PROPOSED | A phone order is either pickup or delivery. Delivery orders record customer name, phone, address and (manually) rider name; assignment, trips and the rider app wait for the Delivery module. | PQ-07; Q-024 |
+| POS-17 | CURRENT / PROPOSED | Tokens are used today (a replacement gets another token, CURRENT). PROPOSED: every order gets a number unique per branch; takeaway and phone orders also get a daily token starting at 1 after day close. Numbers must stay unique when the local and cloud servers sync (Architect). | INV §9; PQ-08, PQ-24 |
+
+### 2.5 Order lifecycle and statuses
+
+| ID | Status | Requirement | Source / decide |
+|---|---|---|---|
+| POS-18 | CONFIRMED | Steps: order → Kitchen screen → ready → serve or rider → payment. | FLOW |
+| POS-19 | PROPOSED | Order status: Open (being taken) → Sent to kitchen → Ready (all items) → Served / Handed over / With rider → Billed → Paid → Closed; or Cancelled. Item status on the kitchen side: New → Preparing (optional) → Ready; or Cancelled. | PQ-11 |
+| POS-20 | PROPOSED | Adding items to an open order sends only the new items as a new ticket. Items already sent change only through POS-31 (void). | PQ-20 |
+| POS-21 | CURRENT / PROPOSED | Today a burnt or unusable item is wastage; a correct item of the wrong variant may be used for a matching order; a replacement gets a new token (CURRENT). PROPOSED: a remake is linked to the original order with a reason, is not charged again, and is recorded so wastage can be counted later. | INV §9; PQ-20 |
+
+### 2.6 Kitchen routing and kitchen screen
+
+| ID | Status | Requirement | Source / decide |
+|---|---|---|---|
+| POS-22 | CONFIRMED | Orders go to a Kitchen screen; "new order" and "order ready" are among the first notification events. | FLOW; ADR-0020 D-03 |
+| POS-23 | PROPOSED | Each menu item (and deal component) is linked to one Lower Kitchen station; an order is split into one ticket per station. Upper Kitchen receives no order tickets (it prepares by batch). | INV-02, INV-21; PQ-09 |
+| POS-24 | PROPOSED | Screen: a new ticket appears within about a second with a sound; shows order number/token, type, table or customer, waiter, items with variant, add-ons and notes, and the minutes since it arrived (colour changes when late; time limit is a setting the owner sets). Touch an item or ticket to mark Ready; recall the last ticket marked by mistake. | ADR-0020 D-03; PQ-11 |
+| POS-25 | PROPOSED | A cancelled item stays on screen struck through, with an alert, until the station acknowledges it. | PQ-20 |
+| POS-26 | CURRENT / PROPOSED | The current system supports "Ready to Serve" and delivery handover (CURRENT). PROPOSED: when every item of an order is ready, the waiter (dine-in) or counter (takeaway/delivery) is notified at once. Whether a pass/expo screen is needed: PQ-11. | INV §9; ADR-0020 D-03 |
+| POS-27 | PROPOSED | A ticket printer per station is optional (backup when a screen fails). | PQ-10 |
+
+### 2.7 Bills, receipts and printing
+
+| ID | Status | Requirement | Source / decide |
+|---|---|---|---|
+| POS-28 | PROPOSED | The bill shows: restaurant name, address, tax number if any; bill number, date/time, order type, table/token, waiter and cashier; items with variants/add-ons, quantity, price; subtotal, discount, tax lines, service or delivery charge if any, total; payment method(s), change; tax-authority invoice number/QR if integrated. Reprints are marked "Duplicate" and audited. | PQ-15, PQ-16, PQ-35 |
+| POS-29 | PROPOSED | A paid bill is never edited; a correction is a void (and new bill) or refund under POS-31/32. | NOTES ("bill correction permissions"); PQ-21 |
+| POS-30 | PROPOSED | Thermal receipt printer per cash counter; takeaway token slip; printing keeps working through the local server without internet. | ADR-0020 D-02; PQ-10 |
+
+### 2.8 Discounts, voids, refunds and approvals
+
+| ID | Status | Requirement | Source / decide |
+|---|---|---|---|
+| POS-31 | PROPOSED | Void / cancel: before an item is sent to the kitchen, the person taking the order may remove it. After it is sent, a reason is required and a Manager or Owner approves through a notification with Approve / Reject; the kitchen screen shows the cancellation; food already made is recorded as wastage (reason). | ADR-0020 D-03 (mechanism CONFIRMED); PQ-20 |
+| POS-32 | PROPOSED | Refund after payment: only with a permission (proposed: Manager/Owner), reason required, linked to the original bill. | PQ-21 |
+| POS-33 | PROPOSED | Discounts: percent or amount, on an item or the bill; complimentary (free) orders; a reason is always required. Who may give how much is set by the Owners per role on the permission matrix; above the limit an approval request goes to a Manager/Owner. **No limits are set until the owner answers.** | ADR-0015; NOTES; PQ-19 |
+| POS-34 | CONFIRMED | Approvals reach the authorised person immediately (in-app with Approve/Reject, phone push when the app is closed); if no action within a set time, the next authorised person is notified. | ADR-0020 D-03 |
+| POS-35 | PROPOSED | Escalation time for POS approvals is a setting; its value comes from the owner. | PQ-22 |
+| POS-36 | PROPOSED | Every void, discount, complimentary order, refund, reprint, price change and approval is audited (who, when, what, reason, approver) and listed in an owner report. | AGENTS.md audit principle; PQ-34 |
+
+### 2.9 Taxes (do not assume)
+
+| ID | Status | Requirement | Source / decide |
+|---|---|---|---|
+| POS-37 | PROPOSED | No tax rule is built until the owner (with the restaurant's tax advisor) answers PQ-15: which authority the restaurant is registered with (a provincial authority such as PRA, SRB, KPRA, BRA, or FBR in Islamabad), whether each bill must be reported to it in real time with an invoice number/QR on the bill, whether prices include tax, and whether the rate differs by payment method. Real-time reporting, if required, works with the local-server offline design (queued and sent when the internet returns; the Architect checks the authority's rules). | PQ-15 |
+
+### 2.10 Payments and split bills
+
+| ID | Status | Requirement | Source / decide |
+|---|---|---|---|
+| POS-38 | CONFIRMED | Payment by cash, card, online; credit customers exist. | FLOW |
+| POS-39 | PROPOSED | One bill can be paid with more than one method (part cash, part card); cash shows change due; card and online payments record a reference number. No card-machine connection in this module. | PQ-17, PQ-18 |
+| POS-40 | PROPOSED | A dine-in bill can be split by items or into equal parts. | PQ-17 |
+| POS-41 | PROPOSED | Whether a waiter may collect payment, or only the cashier. | PQ-14 |
+
+### 2.11 Shifts, cash drawer, day close, rider cash, credit customers
+
+| ID | Status | Requirement | Source / decide |
+|---|---|---|---|
+| POS-42 | PROPOSED | A cashier opens a shift on a counter with the opening cash (float); cash in/out during the shift with a reason; at the end the cashier counts the cash without seeing the expected amount; a Manager/Owner sees expected vs counted and closes it with short/excess recorded. (Same "blind count" idea the owner approved for stock, ADR-0019 OQ-6; here only a proposal.) | PQ-23, PQ-26 |
+| POS-43 | PROPOSED | Day close: all shifts closed and every open order paid, moved or cancelled; the business day may run past midnight; the day report goes to the owners' phones. | PQ-24, PQ-34 |
+| POS-44 | CONFIRMED | Rider cash is collected by the POS / counter person (not by the Recovery app). | ADR-0020 Q-043 |
+| POS-45 | PROPOSED | At the counter, the cashier records cash received from a rider against each delivery order; delivery orders not yet settled are listed per rider for the Manager/Owner. The full rider ledger and trips belong to the Delivery module. | PQ-25; Q-024 |
+| POS-46 | CONFIRMED | Credit (udhaar) customers exist; the Recovery app collects from them later. | FLOW; ADR-0020 Q-043 |
+| POS-47 | PROPOSED | A bill can be settled "on credit" only to a customer on the credit list, by a user with the permission; limit and approval per PQ-27. The customer balance is owned by Accounts/Recovery, not this module. | PQ-27, PQ-28 |
+
+### 2.12 Offline, devices, roles and permissions
+
+| ID | Status | Requirement | Source / decide |
+|---|---|---|---|
+| POS-48 | CONFIRMED | Work inside the restaurant continues without internet: local server in the restaurant + hosted server, two-way sync; online ordering pauses while offline. | ADR-0020 D-02, Q-040 |
+| POS-49 | PROPOSED | POS, Waiter app and Kitchen screens talk only to the local server over WiFi; orders, bills, payments and shifts have their "home" on the local server; online orders' home is the cloud. | ADR-0020 D-01, D-02 |
+| POS-50 | PROPOSED | If the local server or WiFi itself fails: a paper bill book fallback and later entry by a Manager. | PQ-33 |
+| POS-51 | CONFIRMED | All apps use the existing login and permissions with new roles per app; the Owners assign permissions themselves; individual accounts, no shared logins. | ADR-0020 D-01; ADR-0015; ADR-0005 |
+| POS-52 | PROPOSED | New roles **Cashier** and **Waiter**. Kitchen screens use either the existing **Kitchen** role (ADR-0019 D-02, today linked to one kitchen location) with new permissions, or a station device login. Every POS action gets a permission code in the catalog, as ADR-0015 requires for new actions. | PQ-12, PQ-13 |
+| POS-53 | PROPOSED, **conflict to decide** | Kitchen station screens are shared by several cooks; ADR-0005 forbids shared logins. Proposal: a "station device" login that can only view and mark tickets of its station (no money, no approvals), every action stamped with the device. Needs an owner decision and a security review. | ADR-0005; PQ-13 |
+| POS-54 | PROPOSED | Starting permissions (Owners can change on the matrix): Cashier — take orders, bills, payments, own shift, rider cash, reprint; Waiter — take dine-in orders for tables, see own orders, request bill; Kitchen station — see and mark own station tickets; Manager — everything above plus approvals, menu (prices only if granted), reports; Owner — all. | ADR-0015; PQ-12 |
+
+### 2.13 How a sale reduces stock (design with the owner)
+
+| ID | Status | Requirement | Source / decide |
+|---|---|---|---|
+| POS-55 | CONFIRMED | A sale reduces stock by recipe without double counting. | FLOW; ERP-ROADMAP Phase 5 |
+| POS-56 | CONFIRMED / CURRENT | Store → kitchen is a transfer of responsibility, not consumption (INV-22, CONFIRMED). Partial batches and leftovers carry forward (INV-34, CONFIRMED). Lower Kitchen is counted/weighed almost daily (INV-32, CURRENT); closing reconciles production, software sales, leftovers and wastage (INV-33, CURRENT). | INV-22, 32, 33, 34 |
+| POS-57 | PROPOSED | One deduction per material, at one point in the chain: (1) Upper Kitchen production (Production module) converts raw materials into WIP by actual output; (2) WIP moves to Lower Kitchen by transfer (no consumption); (3) a sale deducts only its **menu recipe at Lower Kitchen** — WIP items plus materials used downstairs (oil, toppings, packaging) — from the Lower Kitchen location; direct-sale items deduct from the location they are sold from; (4) the daily count shows the difference between recipe deduction and what is physically there, corrected by the approved count flow (ADR-0019 D-04). | PQ-29 to PQ-32 |
+| POS-58 | PROPOSED | Until menu recipes exist, POS records sales only and deducts nothing; the sales-by-item report supports today's manual closing. | PQ-29 |
+| POS-59 | PROPOSED | When deduction starts: deduct at "Ready" (food actually made); a void before Ready deducts nothing; after Ready it is wastage, not a reversal; a remake deducts again as wastage. A sale is never blocked because the system shows no stock; it goes to the minus list (as ADR-0018 does for transfers). | PQ-30, PQ-32 |
+
+**Double-counting risks the design must close:**
+
+1. A raw material deducted at Upper Kitchen production **and** again by the menu recipe at sale (the menu recipe must use the WIP item, not its raw ingredients).
+2. A transfer to a kitchen treated as consumption **and** the sale deducting too (INV-22 forbids the first).
+3. A direct-sale item (cold drink) issued to the counter as "used" **and** deducted at sale.
+4. Recipe deduction at sale **plus** a count adjustment that writes the same consumption again (the count must post only the difference).
+5. A deal deducting both the deal and its components.
+6. A void or replacement deducting twice, or reversing food that was actually made.
+7. An order synced twice between the local and cloud servers (idempotent stock-effect request, section 1.4).
+
+**Decisions needed:** PQ-29 (record only first?), PQ-30 (deduction point), PQ-31 (direct-sale items and their location), PQ-32 (never block a sale?); and from the Production module: who keeps menu recipes and approves cost-changing changes (INV §9 says cost-changing recipe changes need owner approval).
+
+### 2.14 Reports
+
+| ID | Status | Requirement | Source / decide |
+|---|---|---|---|
+| POS-60 | CONFIRMED | Owner reports and approvals by notification. | FLOW; ADR-0020 D-03 |
+| POS-61 | PROPOSED | First reports: daily sales by order type, payment method, category and item; per cashier and waiter; discounts, complimentary, voids and refunds with approver; cash short/excess per shift; rider cash pending; credit sales; kitchen preparation times. Owner sees them on the phone. | PQ-34 |
+
+### 2.15 Open technical points for the Architect (not owner questions)
+
+- Is a menu item the same record as Inventory's "finished/selling product" (INV-12) or a separate POS record linked to it?
+- Order and bill numbering that stays unique across local and cloud servers; idempotent order submission from phones on flaky WiFi.
+- Print service on the local server; station device login vs ADR-0005; notification delivery over local WiFi (ADR-0020 D-03).
+- Tax-authority integration and offline queueing, once PQ-15 is answered.
+
+## 3. Owner interview guide (Roman Urdu)
+
+Order: groups A–D block slice 1 and are asked first; E–F block slice 2; G–H block slice 4; I–J block later work or go-live only. **[S1]** = jawab ke baghair slice 1 shuru nahi ho sakta.
+
+### A. Menu aur qeemat
+
+**PQ-01** — Aaj bill kis software pe bante hain, Candela ya Mahir? Kya us se menu ki list (cheez, category, qeemat) Excel mein nikal sakti hai, aur kaun nikalega?
+Mashwara: haan, wahi list import karein. Kyun: menu dobara haath se nahi likhna parega, ghalti kam hogi. *(S1 ko tez karta hai, rokta nahi)*
+
+**PQ-02** — Pizza ke Medium / Large / XL ki tarah aur kin cheezon ke size hain? Extra cheese jaisi paise wali add-on cheezen hain? "Piyaz ke baghair" jaisi hidayat kitchen tak jani chahiye?
+Mashwara: har size ki alag qeemat; add-on apni qeemat ke saath; muft hidayat ticket pe note. Kyun: bill aur kitchen dono ko sahi cheez pata chale. **[S1]**
+
+**PQ-03** — Deals / combo (kai cheezen aik qeemat mein) bechte hain? Customer deal ke andar cheez badal sakta hai (maslan drink ka flavour)?
+Mashwara: deal aik fixed qeemat; har cheez apne station pe jaye; badal sirf deal mein likhe options tak. Kyun: qeemat aur kitchen dono control mein rahen. **[S1]**
+
+**PQ-04** — Dine-in, takeaway aur delivery ki qeemat aik hai ya alag? Qeemat kaun badal sakta hai?
+Mashwara: aik qeemat se shuru; badalna sirf Owner (ya jisay Owner permission de), har tabdeeli ka record, purana bill purani qeemat pe. Kyun: qeemat sab se hassas cheez hai. **[S1]**
+
+### B. Counter, table aur order ki qisam
+
+**PQ-05** — Pehle "paanch counters" ka zikr hua tha. Ye kaun kaun se hain (billing, takeaway, delivery, drinks…)? Kin counters pe cash drawer hai?
+Mashwara: har cash counter = aik POS + apna drawer + receipt printer. Kyun: har counter ke cash ki zimmedari alag rahe. **[S1]**
+
+**PQ-06** — Kitne hall / hisse hain (family, gents, upar wala hall…) aur kitni tables? Table numbers fix hain?
+Mashwara: Owner/Manager khud hall aur tables bana saken; table move aur merge record ke saath. Kyun: tables badalti rehti hain, har dafa developer ki zaroorat na ho. **[S1]**
+
+**PQ-07** — Phone order zyada delivery hota hai ya customer khud le jata hai? Delivery ka hisaab abhi "restaurant-cash-control" (delivery counter, live board, rider app) pe chalta hai — kya woh Delivery module aane tak chalta rahe?
+Mashwara: is module mein phone order pe customer ka naam, number, pata aur rider ka naam; rider assign aur trips Delivery module mein. Kyun: pehla module jaldi chale, delivery ka poora kaam baad mein theek se. **[S1 jazvi: delivery order ki shakal]**
+
+**PQ-08** — Takeaway pe token number diya jata hai? Har din 1 se shuru ho?
+Mashwara: haan, har day close ke baad 1 se. Kyun: kitchen aur customer dono ke liye aasaan. **[S1]**
+
+### C. Kitchen screen
+
+**PQ-09** — Neeche (Lower) kitchen mein kaun kaun se stations hain jahan alag screen chahiye (fryer, pizza, BBQ/tandoor, drinks, assembly/pass…)? Har menu cheez kis station pe banti hai? Upar (Upper) kitchen ko order jana chahiye ya nahi?
+Mashwara: har station ki aik screen, har menu cheez aik station se juri; Upper kitchen ko order nahi jayega kyun ke woh batch mein tayyari karta hai. **[S1]**
+
+**PQ-10** — Screen ke saath kitchen mein slip print bhi chahiye? Counters pe kaun se printer hain?
+Mashwara: screen asal; har station pe aik printer backup ke liye jab screen band ho. Kyun: pilot ke dauran order kabhi gum na ho. **[S1, hardware]**
+
+**PQ-11** — "Ready" kaun dabaye — station ka cook ya pass pe khara banda? Ready hone par waiter ko phone pe notification jaye? Kitne minute baad ticket late (laal) dikhe? "Cheez khatam" kaun mark kare?
+Mashwara: station cook apni cheez ready kare; poora order ready hone par waiter/counter ko fauran notification; late time aap batayen (setting); khatam Kitchen ya Manager mark kare. **[S1]**
+
+### D. Login, roles aur devices
+
+**PQ-12** — Naye roles Cashier aur Waiter banayen? Kya "Hall Manager / Captain" bhi chahiye jo tables aur cancellations dekhe?
+Mashwara: abhi sirf Cashier aur Waiter; baqi kaam Manager kare; permissions aap matrix pe khud den. Kyun: kam roles, kam uljhan. **[S1]**
+
+**PQ-13** — Kitchen screen pe kai cook kaam karte hain. Pehle faisla hai ke har banda apna login (shared login nahi). Kitchen screen ke liye "station login" theek hai jo sirf us station ke ticket dekh aur ready kar sake (paise ya approval ka koi kaam nahi)?
+Mashwara: haan, station login; POS pe har cashier apna login. Kyun: kitchen mein waqt kam hota hai, aur paise wala har kaam naam se ho. **[S1, security faisla]**
+
+**PQ-14** — Waiter apne phone istemal karenge ya restaurant ke phone? Kya waiter paise wasool kar sakta hai ya sirf cashier?
+Mashwara: restaurant ke phone; paise sirf cashier wasool kare. Kyun: WiFi aur data control mein, aur cash ki zimmedari aik jagah. *(S3; paise wala hissa S2)*
+
+### E. Bill, payment aur tax
+
+**PQ-15** — Restaurant kis tax idaray ke saath registered hai — PRA, SRB, KPRA, BRA ya FBR? Kya aaj bill pe tax invoice number / QR aata hai? Qeemat mein tax shamil hai ya upar se? Card aur cash pe tax alag hai?
+Mashwara: apne tax consultant se tasdeeq karke batayen; zaroori ho to live tax integration bill wale slice ke saath. Kyun: kai idaray restaurant ke POS ko apne system se jorna lazmi karte hain, ghalat bill pe jurmana ho sakta hai. **[S2 aur go-live]**
+
+**PQ-16** — Service charge ya delivery charge lagta hai? Kitna aur kin orders pe?
+Mashwara: setting, shuru mein band. Kyun: aap jab chahen on karen. **[S2]**
+
+**PQ-17** — Aik bill do tareeqon se (kuch cash, kuch card) ada ho sakta hai? Aik table ka bill alag alag logon mein (cheezon ke hisaab se ya barabar) taqseem hota hai?
+Mashwara: dono haan. Kyun: dono aam hain aur baad mein jorna mushkil hota hai. **[S2]**
+
+**PQ-18** — "Online payment" se kya murad hai — bank transfer, JazzCash, Easypaisa, Raast QR? Reference number likhna zaroori ho?
+Mashwara: har tareeqa alag naam se, reference number lazmi; card machine se direct connection baad mein. Kyun: din ke aakhir mein bank se milana aasaan. **[S2]**
+
+### F. Discount, cancel aur approval
+
+**PQ-19** — Discount kaun de sakta hai aur kitna? Muft (complimentary) khana kaun de sakta hai? Had se zyada ho to notification kisko jaye?
+Mashwara: shuru mein Cashier ko koi discount nahi; har discount aur complimentary Manager/Owner ki approval se, wajah lazmi; baad mein aap har role ki had khud set karen. Kyun: discount sab se zyada nuqsan wali jagah hai. **[S2]**
+
+**PQ-20** — Order kitchen jaane ke baad cancel ya kam karna ho to approval kis ki? Bana hua khana wastage likha jaye? Remake (dobara banana) ka record kaise ho?
+Mashwara: kitchen se pehle order lene wala khud hata sake; baad mein Manager/Owner phone pe Approve/Reject kare; bana hua khana wastage; remake asal order se jura, dobara charge nahi. **[S2]**
+
+**PQ-21** — Paid bill mein ghalti (ghalat cheez, ghalat payment method) ho to kaun theek kare?
+Mashwara: paid bill kabhi edit nahi; void + naya bill, sirf Manager/Owner, wajah ke saath. Kyun: bill ki tabdeeli chori ka sab se aam rasta hai. **[S2]**
+
+**PQ-22** — Manager kitne minute tak approval na de to request Owner ko chali jaye?
+Mashwara: 2 minute (setting, aap badal saken). Kyun: customer counter pe intezar kar raha hota hai. **[S2]**
+
+### G. Cash, shift, day close aur rider
+
+**PQ-23** — Cashier ki shift kaise chalti hai — shuru mein khula cash (float) diya jata hai? Shift ke aakhir mein cash kaun ginta hai aur kisko deta hai?
+Mashwara: float record ho; cashier bina expected amount dekhe gine; Manager/Owner farq dekh kar band kare (stock count ki tarah). Kyun: short/excess ka saaf record. **[S4]**
+
+**PQ-24** — Restaurant raat 12 baje ke baad bhi khula rehta hai? Din kab band hota hai aur day close kaun karta hai?
+Mashwara: kaarobari din day close tak chale (raat 12 ke baad ki sale usi din mein); Manager day close kare, report Owners ke phone pe. Kyun: tareekh badalne se sale do din mein na bate. **[S4; token reset S1 mein isi se]**
+
+**PQ-25** — Rider wapas aa kar counter pe cash har order ka alag deta hai ya shift ke aakhir mein ikattha? Rider ko pehle khula (change) diya jata hai?
+Mashwara: har delivery order pe counter "cash wasool" kare; jis rider ka baqaya ho uski list Manager/Owner ko dikhe. Kyun: rider cash aaj ki sab se bari risk wali jagah ho sakti hai. **[S4]**
+
+**PQ-26** — Counter ke drawer se koi kharcha diya jata hai (chhoti khareed, rider ka petrol waghera)?
+Mashwara: haan to "cash out" wajah ke saath record ho aur Manager/Owner approve kare; kharche ka poora hisaab Accounts module mein. Kyun: drawer ka farq samajh aaye. **[S4]**
+
+### H. Udhaar (credit) customers
+
+**PQ-27** — Udhaar kin customers ko milta hai? List kaun banata hai? Har customer ki had (limit) hai?
+Mashwara: list mein sirf Owner shamil kare; har customer ki had; had se upar Owner ki approval. Kyun: udhaar wapas na aaye to seedha nuqsan. **[S4]**
+
+**PQ-28** — Purana udhaar abhi kahan likha hai (Candela ya register)? Kya woh ERP mein laana hai?
+Mashwara: Recovery app ke saath purane baqaye import karein. Kyun: do jagah hisaab na rahe. *(S4 ko nahi rokta)*
+
+### I. Sale se stock kam hona
+
+**PQ-29** — Pehle module mein sale se stock kam ho, ya sirf sale record ho aur closing aaj ki tarah ho?
+Mashwara: pehle sirf record; recipe se stock kam karna recipes (Production) ke saath. Kyun: recipe ke baghair stock ghalat dikhega aur dohri kami ka khatra hai. *(S1–S4 ko nahi rokta)*
+
+**PQ-30** — Jab shuru ho: stock kab kam ho — kitchen ko order jaane par, Ready par, ya payment par?
+Mashwara: Ready par, neeche (Lower) kitchen se; Ready se pehle cancel = kuch kam nahi, baad mein = wastage. Kyun: tab cheez waqai ban chuki hoti hai.
+
+**PQ-31** — Seedhi bikne wali cheezen (cold drink, pani…) kahan rakhi jati hain aur kahan se kam hon?
+Mashwara: inse shuru karein, us counter/fridge location se jahan se bikti hain. Kyun: recipe ki zaroorat nahi, faida fauran.
+
+**PQ-32** — System mein stock na ho (minus) to sale rok di jaye?
+Mashwara: kabhi na roken; sale ho aur cheez minus list mein aaye (transfer ki tarah, ADR-0018). Kyun: customer ko inkaar nahi, aur system ka stock ghalat bhi ho sakta hai.
+
+### J. Offline, bill ki shakal aur reports
+
+**PQ-33** — Agar restaurant ka local server ya WiFi hi band ho jaye to kaghaz ki bill book backup rakhein aur baad mein Manager ERP mein entry kare?
+Mashwara: haan. Kyun: restaurant kabhi na ruke. *(go-live)*
+
+**PQ-34** — Roz Owner ko phone pe kaun si 3–5 reports chahiyen?
+Mashwara: din ki sale (order type aur payment ke hisaab se); discount/void/complimentary list approver ke naam ke saath; cash short/excess; rider ka baqaya; sab se zyada bikne wali cheezen. *(nahi rokta)*
+
+**PQ-35** — Bill pe English ho ya Urdu bhi? Logo, pata, phone, tax number?
+Mashwara: English, menu cheez ka Urdu naam optional. *(S2)*
+## 4. Proposed first slices
+
+Each slice: Architect first (data model, contracts, screens), then Backend and Frontend, then independent QA and Review (ERP-ROADMAP section 3). The POS can pilot after slices 1, 2 and 4 (and P4 offline); slice 3 can pilot alongside.
+
+### Slice 1 — Menu → order → Kitchen screen
+
+Needs: PQ-02 to PQ-06, PQ-08, PQ-09, PQ-11, PQ-12, PQ-13 (PQ-07 for the delivery order shape); boundary approval (1.6); P2.
+In: menu setup (categories, items, variants, add-ons, deals, prices with history); counters, halls, tables, stations; roles Cashier and Kitchen station login; POS counter order entry for dine-in, takeaway and phone orders; tickets split by station; Kitchen screen with live tickets, Ready, recall, "item finished"; "order ready" notification to the counter. Out: payment, discount, void after sending (blocked in the UI), waiter app, stock.
+
+1. Given a menu item with variants and add-ons, when a cashier adds it to an order, then the price comes from the chosen variant and add-ons and the ticket shows the variant, add-ons and note.
+2. Given an order with items of two stations, when it is sent, then each station's screen shows only its own items within about a second, and the Upper Kitchen gets nothing.
+3. Given a deal, when it is sent, then each component appears on its own station and the order shows one deal price.
+4. Given a sent order, when the cashier adds an item, then only the new item is sent as a new ticket.
+5. Given every item is marked Ready, then the order becomes Ready and the counter is notified; a ticket marked by mistake can be recalled.
+6. Given a station login, when it tries any action other than viewing and marking its own tickets, then the server refuses (403) and audits it.
+7. Given a price change by an authorised user, then the change is audited and orders already taken keep their price; a user without the permission is refused.
+8. Given an item marked "finished", then POS cannot add it until it is switched back.
+
+### Slice 2 — Bill, payment, discounts, voids with approvals
+
+Needs: PQ-15 to PQ-22; P1 notifications.
+In: bill and receipt printing (reprint marked Duplicate), payments cash/card/online with split payment and split bill, change due, service/delivery charge if answered, discounts and complimentary with role limits and approval requests, void after sending with approval and kitchen alert, refund, tax lines per PQ-15 (live tax integration as its own slice if required).
+
+1. Given a bill of 2 methods, when the parts equal the total, then it is Paid; otherwise it cannot be closed.
+2. Given a cashier above their discount limit, when they apply a discount, then an approval request reaches a Manager/Owner with Approve/Reject, escalates after the set time, and the bill waits.
+3. Given an item already sent, when a void is requested, then it needs reason + approval; on approval the station screen shows it struck through until acknowledged; the record is kept, not deleted.
+4. Given a paid bill, then it cannot be edited; a correction is a void + new bill or a refund by a permitted user, linked to the original.
+5. Given a reprint, then it says "Duplicate" and is audited.
+6. Given tax settings from PQ-15, then each bill shows the tax lines exactly as the owner and tax advisor specified (no tax logic before that answer).
+
+### Slice 3 — Waiter app
+
+Needs: PQ-14; slice 1.
+In: installable web app on phones; table map with status; take and send orders for tables; add items; "order ready" push; request bill; move/merge tables (audited).
+
+1. Given a waiter logged in on a phone, when they open a free table and send items, then the tickets reach the stations as in slice 1 and the table becomes occupied.
+2. Given the order is Ready, then the waiter who took it gets a notification within about a second (push when the app is closed).
+3. Given a waiter, then they cannot take payment, give discounts or void sent items unless the Owners granted that permission.
+4. Given WiFi drops briefly while sending, then the order is not created twice when the phone retries.
+
+### Slice 4 — Shift, cash drawer, day close, rider cash, credit sale
+
+Needs: PQ-23 to PQ-27; slice 2.
+In: shift open with float, cash in/out with reason, blind cash count, Manager/Owner close with short/excess; rider cash collection per delivery order with pending list per rider; credit sale to listed customers with limit/approval; day close with checks; owner day report on phone.
+
+1. Given an open shift, when the cashier counts cash, then they do not see the expected amount; the Manager/Owner sees expected vs counted and the short/excess is recorded.
+2. Given a delivery order with a rider, when the cashier records the cash received, then it leaves the rider's pending list and is counted in that shift's cash.
+3. Given a customer not on the credit list, then a credit settlement is refused; above the limit it needs approval.
+4. Given open orders or open shifts, then day close is refused with the list of what is open.
+5. Given day close, then the owners receive the day report (PQ-34 contents) and tokens restart.
+
+### After these slices
+
+- Stock deduction from sales (PQ-29 to PQ-32), starting with direct-sale items; menu recipes with the Production module.
+- Live tax integration if PQ-15 requires it (may need to come before go-live).
+- Delivery + Rider module (Q-024), Customer app and online orders (cloud home, paused offline).
+
+## Owner answers, 2026-12-09 (Asia/Karachi ~15:50, question form)
+
+| PQ | Answer | Effect |
+|---|---|---|
+| PQ-01 | The current software can export the products list. | Menu import from the export (ADR-0017 import tool pattern); which software and who exports: ask when slice 1 starts. |
+| PQ-02 | Sizes with their own prices: **yes**. Paid add-ons: **yes**. Kitchen instructions ("no onion") reach the kitchen: **yes**. | POS-07, POS-08 → CONFIRMED. |
+| PQ-03 | Deals: **fixed price + a few predefined choices** (e.g. drink flavour). | POS-09 → CONFIRMED. |
+| PQ-04 | **One price** for dine-in, takeaway and delivery; **Manager may also change prices** (with the permission; every change audited; a bill keeps its price). | POS-10 → CONFIRMED with Manager allowed (permission code, default Owner + Manager). |
