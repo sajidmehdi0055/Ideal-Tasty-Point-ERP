@@ -25,7 +25,7 @@ import { PgStockCountRepository } from '../../src/inventory/persistence/pg-stock
 import { HIDDEN_FROM_COUNTER } from '../../src/inventory/domain/stock-count-view.js';
 import type { StockTransfer } from '../../src/inventory/domain/stock-transfer.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
@@ -616,6 +616,8 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
   });
 
   it('migration Down refuses while stock counts exist and changes nothing', async () => {
+    // Later migrations (no data of their own here) roll back first.
+    await runAuthoritativeMigrateDownTo(connectionString, schema, COUNT_MIGRATION);
     await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/stock counts exist/);
     expect(Number((await admin.query('SELECT count(*) FROM pgmigrations WHERE name = $1', [COUNT_MIGRATION])).rows[0].count)).toBe(1);
     expect(Number((await admin.query(`SELECT count(*) FROM role_permission WHERE permission_code LIKE 'count.%'`)).rows[0].count)).toBe(5);

@@ -1,7 +1,7 @@
 import { requirePermission } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { isReservedCountReason } from '../domain/stock-count.js';
-import { openingStockInputSchema, stockAdjustmentInputSchema, stockQuerySchema } from '../domain/stock.js';
+import { movementListQuerySchema, openingStockInputSchema, stockAdjustmentInputSchema, stockQuerySchema } from '../domain/stock.js';
 import type { StockRepository } from './stock-repository.js';
 
 export class StockService {
@@ -38,6 +38,6 @@ export class StockService {
 
   async listMovements(query: unknown, context: unknown) {
     const auth = requirePermission(context, 'stock.view');
-    return this.repository.listMovements(stockQuerySchema.parse(query ?? {}), auth);
+    return this.repository.listMovements(movementListQuerySchema.parse(query ?? {}), auth);
   }
 }

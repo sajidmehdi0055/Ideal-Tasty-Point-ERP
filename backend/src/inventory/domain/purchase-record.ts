@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { isValidCalendarDate } from './calendar-date.js';
+import { cursorParam, dateParam, limitParam, searchParam, timestampText } from './paging.js';
 
 // Transported as decimal strings end-to-end (never JSON numbers), same as
 // Pack Variant's conversion_factor, so the NUMERIC(18,6) "never float"
@@ -13,24 +15,7 @@ function todayBusinessDateString(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 }
 
-function isLeapYear(year: number): boolean {
-  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-}
-
-// Date.parse/`new Date(...)` silently roll over an out-of-range day (e.g.
-// "2026-02-30" becomes March 2) instead of rejecting it, so calendar
-// validity is checked manually against the actual days-in-month/leap-year
-// rules rather than relying on JS Date parsing.
-export function isValidCalendarDate(value: string): boolean {
-  const parts = value.split('-').map(Number);
-  const year = parts[0]; const month = parts[1]; const day = parts[2];
-  if (year === undefined || month === undefined || day === undefined) return false;
-  if (year < 1 || year > 9999 || month < 1 || month > 12) return false;
-  const daysInMonth = [31, isLeapYear(year) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  const days = daysInMonth[month - 1];
-  if (days === undefined) return false;
-  return day >= 1 && day <= days;
-}
+export { isValidCalendarDate } from './calendar-date.js';
 
 const purchaseDateSchema = z.string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'purchase_date must be a plain calendar date string, e.g. "2026-09-20"')
@@ -60,6 +45,50 @@ export interface PurchaseRecord {
   rate: string;
   purchase_date: string;
   created_at: string;
+}
+
+/**
+ * GET /api/inventory/purchases (ADR-0021, audit slice A2). Without `limit` and
+ * `cursor` the whole history is returned as before; with either, one page
+ * (default 100, at most 500) and X-Next-Cursor when more follow. Filters and
+ * search always run on the server. Order: purchase_date, created_at, id, newest first.
+ */
+export const purchaseListQuerySchema = z.object({
+  supplier_id: z.uuid().optional(),
+  item_id: z.uuid().optional(),
+  date_from: dateParam.optional(),
+  date_to: dateParam.optional(),
+  /** Item name or code, supplier name, brand name or pack unit name (case-insensitive substring). */
+  search: searchParam.optional(),
+  limit: limitParam.optional(),
+  cursor: cursorParam(z.tuple([dateParam, timestampText, z.uuid()])).optional(),
+  /** `true`: also send the whole-history figures in the X-Purchase-Summary header (the screen's tiles). */
+  summary: z.enum(['true', 'false']).transform(value => value === 'true').optional(),
+}).strict().refine(
+  value => !value.date_from || !value.date_to || value.date_from <= value.date_to,
+  { message: 'date_from must not be after date_to', path: ['date_from'] },
+);
+export type PurchaseListQuery = z.infer<typeof purchaseListQuerySchema>;
+
+/** Display fields on every purchase record response (list and create), so a screen needs no lookups. */
+export interface PurchaseRecordView extends PurchaseRecord {
+  supplier_name: string;
+  item_code: string;
+  item_name: string;
+  base_uom: string;
+  brand_name: string;
+  pack_uom_name: string;
+  conversion_factor: string;
+}
+
+/** `X-Purchase-Summary` header (JSON) of GET /api/inventory/purchases?summary=true: whole-history figures of the branch. */
+export const PURCHASE_SUMMARY_HEADER = 'x-purchase-summary';
+export interface PurchaseSummary {
+  record_count: number;
+  item_count: number;
+  pack_variant_count: number;
+  supplier_count: number;
+  latest: { purchase_date: string; rate: string } | null;
 }
 
 export const rateComparisonQuerySchema = z.object({

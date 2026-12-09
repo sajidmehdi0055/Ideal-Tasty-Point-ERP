@@ -259,8 +259,8 @@ describe('S-03 Supplier Master & Purchase Record (real PostgreSQL)', () => {
       );
       expect(recordB).not.toBeNull();
 
-      const forOwner = await purchaseRecordRepository.list(owner);
-      const forManager = await purchaseRecordRepository.list(manager);
+      const forOwner = (await purchaseRecordRepository.list({}, owner)).rows;
+      const forManager = (await purchaseRecordRepository.list({}, manager)).rows;
       expect(forOwner.map(r => r.id)).toContain(recordA!.id);
       expect(forOwner.map(r => r.id)).not.toContain(recordB!.id);
       expect(forManager.map(r => r.id)).toContain(recordB!.id);
@@ -305,7 +305,7 @@ describe('S-03 Supplier Master & Purchase Record (real PostgreSQL)', () => {
       const record = await purchaseRecordRepository.create(
         { supplier_id: supplier.id, item_id: item.id, brand_id: brand.id, pack_variant_id: packVariant.id, quantity: '2', rate: '75', purchase_date: '2026-01-01' }, owner,
       );
-      const list = await purchaseRecordRepository.list(owner);
+      const list = (await purchaseRecordRepository.list({}, owner)).rows;
       expect(list.map(r => r.id)).toContain(record!.id);
     });
   });

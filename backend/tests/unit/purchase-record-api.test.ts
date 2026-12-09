@@ -4,7 +4,7 @@ import { buildApp } from '../../src/app.js';
 import type { AuthContext } from '../../src/auth/context.js';
 import { AppError } from '../../src/errors.js';
 import type { PurchaseRecordRepository } from '../../src/inventory/application/purchase-record-repository.js';
-import type { PurchaseRecord, RateComparisonResult } from '../../src/inventory/domain/purchase-record.js';
+import type { PurchaseRecordView, RateComparisonResult } from '../../src/inventory/domain/purchase-record.js';
 import type { ItemRepository } from '../../src/inventory/application/item-repository.js';
 import type { UomRepository } from '../../src/inventory/application/uom-repository.js';
 import type { BrandRepository } from '../../src/inventory/application/brand-repository.js';
@@ -29,7 +29,10 @@ const brandId = '22222222-2222-4222-8222-222222222222';
 const packVariantId = '33333333-3333-4333-8333-333333333333';
 const input = { supplier_id: supplierId, item_id: itemId, brand_id: brandId, pack_variant_id: packVariantId, quantity: '10', rate: '12.5', purchase_date: '2026-09-20' };
 const owner: AuthContext = withRoleDefaults({ userId: 'owner-1', role: 'OWNER', branchId: 'branch-2' });
-const saved: PurchaseRecord = { id, ...input, quantity: '10.000000', rate: '12.500000', created_at: '2026-09-20T00:00:00Z' };
+const saved: PurchaseRecordView = {
+  id, ...input, quantity: '10.000000', rate: '12.500000', created_at: '2026-09-20T00:00:00Z',
+  supplier_name: 'Metro', item_code: 'ITM-000001', item_name: 'Ghee', base_uom: 'kg', brand_name: 'Dalda', pack_uom_name: 'TIN', conversion_factor: '16.000000',
+};
 const apps: FastifyInstance[] = [];
 const unusedItemRepository: ItemRepository = { create: vi.fn(), update: vi.fn(), list: vi.fn(), get: vi.fn() };
 const unusedUomRepository: UomRepository = { create: vi.fn(), update: vi.fn(), list: vi.fn(), findActiveByName: vi.fn() };
@@ -40,7 +43,7 @@ const unusedSupplierRepository: SupplierRepository = { create: vi.fn(), update: 
 function setup(auth: AuthContext | null = owner, defaultProvider = false) {
   const repository = {
     create: vi.fn<PurchaseRecordRepository['create']>().mockResolvedValue(saved),
-    list: vi.fn<PurchaseRecordRepository['list']>().mockResolvedValue([saved]),
+    list: vi.fn<PurchaseRecordRepository['list']>().mockResolvedValue({ rows: [saved], next_cursor: null }),
     getRateComparison: vi.fn<PurchaseRecordRepository['getRateComparison']>(),
   } satisfies PurchaseRecordRepository;
   const app = buildApp({
@@ -159,7 +162,7 @@ describe('S-03 Purchase Record authorization', () => {
     const manager: AuthContext = withRoleDefaults({ userId: 'manager-9', role: 'MANAGER', branchId: 'branch-9' });
     const { app: allowed, repository } = setup(manager);
     expect((await allowed.inject({ method: 'GET', url: '/api/inventory/purchases' })).statusCode).toBe(200);
-    expect(repository.list).toHaveBeenCalledWith(manager);
+    expect(repository.list).toHaveBeenCalledWith({}, manager);
     const { app: denied } = setup(withRoleDefaults({ ...owner, role: 'STAFF' }));
     expect((await denied.inject({ method: 'GET', url: '/api/inventory/purchases' })).statusCode).toBe(403);
   });

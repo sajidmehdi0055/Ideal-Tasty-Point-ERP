@@ -1,5 +1,8 @@
 import type { AuthContext } from '../../auth/context.js';
-import type { PurchaseRecord, PurchaseRecordInput, RateComparisonQuery, RateComparisonResult } from '../domain/purchase-record.js';
+import type { Page } from '../domain/paging.js';
+import type {
+  PurchaseListQuery, PurchaseRecordInput, PurchaseRecordView, PurchaseSummary, RateComparisonQuery, RateComparisonResult,
+} from '../domain/purchase-record.js';
 
 export interface PurchaseRecordRepository {
   /**
@@ -10,9 +13,15 @@ export interface PurchaseRecordRepository {
    * supplier does not exist. 409 SUPPLIER_INACTIVE / ITEM_INACTIVE /
    * PACK_VARIANT_INACTIVE / BRAND_INACTIVE / UOM_INACTIVE (ADR-0016 D-02).
    */
-  create(input: PurchaseRecordInput, auth: AuthContext): Promise<PurchaseRecord | null>;
-  /** Scoped to purchase records whose item belongs to auth.branchId; never returns another branch's data. */
-  list(auth: AuthContext): Promise<PurchaseRecord[]>;
+  create(input: PurchaseRecordInput, auth: AuthContext): Promise<PurchaseRecordView | null>;
+  /**
+   * Scoped to purchase records whose item belongs to auth.branchId; never
+   * returns another branch's data. One page when `query.limit` or
+   * `query.cursor` is set, otherwise every matching record (next_cursor null).
+   */
+  list(query: Omit<PurchaseListQuery, 'summary'>, auth: AuthContext): Promise<Page<PurchaseRecordView>>;
+  /** Whole-history figures of the branch (the screen's tiles, `?summary=true`). Optional so light test doubles may leave it out. */
+  summary?(auth: AuthContext): Promise<PurchaseSummary>;
   /**
    * Returns null when item_id does not exist in auth's branch (surfaced as
    * 404). Throws AppError(400, INVALID_REFERENCE) for the same pack-variant

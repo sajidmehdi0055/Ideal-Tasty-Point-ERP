@@ -2,6 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import type { AuthContextProvider } from '../../auth/context.js';
 import { requireAuthenticated } from '../../auth/context.js';
 import type { PurchaseRecordService } from '../application/purchase-record-service.js';
+import { sendPage } from './paging-reply.js';
+import { PURCHASE_SUMMARY_HEADER } from '../domain/purchase-record.js';
 
 export function registerPurchaseRecordRoutes(app: FastifyInstance, service: PurchaseRecordService, authProvider: AuthContextProvider) {
   app.post('/api/inventory/purchases', async (request, reply) => {
@@ -11,9 +13,15 @@ export function registerPurchaseRecordRoutes(app: FastifyInstance, service: Purc
 
   // Read-only, create-only entity: no PATCH route exists. Correcting/reversing
   // a purchase record is an explicitly deferred, undecided business rule.
-  app.get('/api/inventory/purchases', async request => {
+  // ADR-0021: display fields on every row; optional paging (limit / cursor ->
+  // X-Next-Cursor) and server filters. Without limit / cursor: whole history,
+  // as before. `summary=true` adds the tiles' figures as an X-Purchase-Summary
+  // header, so the screen needs one request.
+  app.get('/api/inventory/purchases', async (request, reply) => {
     const context = requireAuthenticated(await authProvider(request));
-    return service.list(context);
+    const { page, summary } = await service.list(request.query, context);
+    if (summary) reply.header(PURCHASE_SUMMARY_HEADER, JSON.stringify(summary));
+    return sendPage(reply, page);
   });
 
   app.get('/api/inventory/purchases/rate-comparison', async request => {

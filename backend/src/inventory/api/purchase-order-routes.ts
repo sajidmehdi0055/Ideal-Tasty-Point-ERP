@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { AuthContextProvider } from '../../auth/context.js';
 import { requireAuthenticated } from '../../auth/context.js';
 import type { PurchaseOrderService } from '../application/purchase-order-service.js';
+import { sendPage } from './paging-reply.js';
 
 // ADR-0010: Owner/Manager only (existing pattern). No DELETE route: a PO is
 // cancelled (no receipt yet) or closed (after receipts), never deleted.
@@ -11,9 +12,9 @@ export function registerPurchaseOrderRoutes(app: FastifyInstance, service: Purch
     return reply.code(201).send(await service.create(request.body, context));
   });
 
-  app.get('/api/inventory/purchase-orders', async request => {
+  app.get('/api/inventory/purchase-orders', async (request, reply) => {
     const context = requireAuthenticated(await authProvider(request));
-    return service.list(request.query, context);
+    return sendPage(reply, await service.list(request.query, context));
   });
 
   app.get<{ Params: { id: string } }>('/api/inventory/purchase-orders/:id', async request => {

@@ -1,6 +1,9 @@
 import { requirePermission } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
-import { purchaseRecordInputSchema, rateComparisonQuerySchema } from '../domain/purchase-record.js';
+import { PAGE_DEFAULT_LIMIT, type Page } from '../domain/paging.js';
+import {
+  purchaseListQuerySchema, purchaseRecordInputSchema, rateComparisonQuerySchema, type PurchaseRecordView, type PurchaseSummary,
+} from '../domain/purchase-record.js';
 import type { PurchaseRecordRepository } from './purchase-record-repository.js';
 
 export class PurchaseRecordService {
@@ -14,9 +17,14 @@ export class PurchaseRecordService {
     return record;
   }
 
-  async list(context: unknown) {
+  async list(query: unknown, context: unknown): Promise<{ page: Page<PurchaseRecordView>; summary: PurchaseSummary | null }> {
     const auth = requirePermission(context, 'purchase.view');
-    return this.repository.list(auth);
+    const { summary: wantSummary, ...parsed } = purchaseListQuerySchema.parse(query ?? {});
+    // A cursor without a limit pages with the default size.
+    const page = await this.repository.list(parsed.cursor && parsed.limit === undefined ? { ...parsed, limit: PAGE_DEFAULT_LIMIT } : parsed, auth);
+    if (!wantSummary) return { page, summary: null };
+    if (!this.repository.summary) throw new Error('Purchase summary is not available in this repository');
+    return { page, summary: await this.repository.summary(auth) };
   }
 
   async rateComparison(query: unknown, context: unknown) {

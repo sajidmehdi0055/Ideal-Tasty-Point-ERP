@@ -309,12 +309,12 @@ describe('S-04 Stock Locations & Opening Stock (real PostgreSQL)', () => {
       await stockRepository.createOpening({ item_id: a.item.id, location_id: a.location.id, quantity: '7' }, owner);
       await stockRepository.createOpening({ item_id: b.item.id, location_id: b.location.id, quantity: '9' }, managerB);
       const balancesB = await stockRepository.listBalances({}, managerB);
-      const movementsB = await stockRepository.listMovements({}, managerB);
+      const movementsB = (await stockRepository.listMovements({ limit: 100 }, managerB)).rows;
       expect(balancesB.map(r => r.item_id)).toContain(b.item.id);
       expect(balancesB.map(r => r.item_id)).not.toContain(a.item.id);
       expect(movementsB.map(r => r.item_id)).not.toContain(a.item.id);
       expect(await stockRepository.listBalances({ item_id: a.item.id }, managerB)).toEqual([]);
-      expect(await stockRepository.listMovements({ location_id: a.location.id }, managerB)).toEqual([]);
+      expect(await stockRepository.listMovements({ location_id: a.location.id, limit: 100 }, managerB)).toEqual({ rows: [], next_cursor: null });
     });
   });
 });

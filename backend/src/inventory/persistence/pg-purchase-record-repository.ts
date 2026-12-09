@@ -3,12 +3,14 @@ import type { Pool } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import type { PurchaseRecordRepository } from '../application/purchase-record-repository.js';
+import { likePattern, toPage, withoutCursorText, type Page } from '../domain/paging.js';
 import type {
-  PurchaseRecord, PurchaseRecordInput, RateComparisonQuery, RateComparisonResult, SupplierRateBreakdownEntry,
+  PurchaseListQuery, PurchaseRecord, PurchaseRecordInput, PurchaseRecordView, PurchaseSummary, RateComparisonQuery,
+  RateComparisonResult, SupplierRateBreakdownEntry,
 } from '../domain/purchase-record.js';
 import { appendPurchaseRecordAudit } from './purchase-record-audit.js';
 import { assertPackBrandAndUnitActive } from './active-references.js';
-import { withTransaction } from './transaction.js';
+import { readerFor, withTransaction } from './transaction.js';
 
 // purchase_date is formatted server-side via to_char(...) rather than left to
 // node-postgres's default DATE parsing, to avoid any local-timezone-shift
@@ -18,10 +20,27 @@ const INSERT_RETURNING_COLUMNS =
   `id, supplier_id, item_id, brand_id, pack_variant_id, quantity, rate, to_char(purchase_date, 'YYYY-MM-DD') AS purchase_date, created_at`;
 const LIST_COLUMNS =
   `pr.id, pr.supplier_id, pr.item_id, pr.brand_id, pr.pack_variant_id, pr.quantity, pr.rate, to_char(pr.purchase_date, 'YYYY-MM-DD') AS purchase_date, pr.created_at`;
+/** Display fields (ADR-0021 D-01.2): one request per screen, no lookups. */
+const VIEW_COLUMNS = `${LIST_COLUMNS}, pr.created_at::text AS created_at_text,
+  sm.name AS supplier_name, im.item_code, im.item_name, bu.name AS base_uom, b.name AS brand_name,
+  pu.name AS pack_uom_name, pv.conversion_factor`;
+const VIEW_FROM = `purchase_record pr
+  JOIN item_master im ON im.id = pr.item_id
+  JOIN uom_master bu ON bu.id = im.base_uom_id
+  JOIN supplier_master sm ON sm.id = pr.supplier_id
+  JOIN brand_master b ON b.id = pr.brand_id
+  JOIN pack_variant pv ON pv.id = pr.pack_variant_id
+  JOIN uom_master pu ON pu.id = pv.pack_uom_id`;
 
 const FOREIGN_KEY_VIOLATION = '23503';
 
 type PurchaseRecordRow = Omit<PurchaseRecord, 'created_at'> & { created_at: Date };
+type PurchaseViewRow = Omit<PurchaseRecordView, 'created_at'> & { created_at: Date; created_at_text: string };
+
+function toView(viewRow: PurchaseViewRow): PurchaseRecordView {
+  const { created_at, ...row } = withoutCursorText(viewRow);
+  return { ...row, created_at: created_at.toISOString() };
+}
 
 function toPurchaseRecord(row: PurchaseRecordRow): PurchaseRecord {
   return { ...row, created_at: row.created_at.toISOString() };
@@ -34,7 +53,7 @@ function hasCode(error: unknown, code: string): boolean {
 export class PgPurchaseRecordRepository implements PurchaseRecordRepository {
   constructor(private readonly pool: Pool) {}
 
-  async create(input: PurchaseRecordInput, auth: AuthContext): Promise<PurchaseRecord | null> {
+  async create(input: PurchaseRecordInput, auth: AuthContext): Promise<PurchaseRecordView | null> {
     try {
       return await withTransaction(this.pool, async (client) => {
         // Purchase Record carries no branch_id of its own; branch ownership is
@@ -79,7 +98,9 @@ export class PgPurchaseRecordRepository implements PurchaseRecordRepository {
         if (!row) throw new Error('Purchase record insert did not return a record');
         const record = toPurchaseRecord(row);
         await appendPurchaseRecordAudit(client, auth, record);
-        return record;
+        // The saved row with its display fields, so the screen inserts it without a reload (ADR-0021 D-01.1).
+        const view = await client.query<PurchaseViewRow>(`SELECT ${VIEW_COLUMNS} FROM ${VIEW_FROM} WHERE pr.id = $1`, [record.id]);
+        return toView(view.rows[0]!);
       });
     } catch (error) {
       if (hasCode(error, FOREIGN_KEY_VIOLATION)) {
@@ -89,14 +110,49 @@ export class PgPurchaseRecordRepository implements PurchaseRecordRepository {
     }
   }
 
-  async list(auth: AuthContext): Promise<PurchaseRecord[]> {
-    const result = await this.pool.query<PurchaseRecordRow>(
-      `SELECT ${LIST_COLUMNS}
+  async list(query: Omit<PurchaseListQuery, 'summary'>, auth: AuthContext): Promise<Page<PurchaseRecordView>> {
+    const limit = query.limit;
+    const cursor = query.cursor ?? null;
+    const result = await readerFor(this.pool).query<PurchaseViewRow>(
+      `SELECT ${VIEW_COLUMNS}
+       FROM ${VIEW_FROM}
+       WHERE im.branch_id = $1
+         AND ($2::uuid IS NULL OR pr.supplier_id = $2) AND ($3::uuid IS NULL OR pr.item_id = $3)
+         AND ($4::date IS NULL OR pr.purchase_date >= $4::date) AND ($5::date IS NULL OR pr.purchase_date <= $5::date)
+         AND ($6::text IS NULL OR im.item_name ILIKE $6 OR im.item_code ILIKE $6 OR sm.name ILIKE $6
+              OR b.name ILIKE $6 OR pu.name ILIKE $6)
+         AND ($7::date IS NULL OR (pr.purchase_date, pr.created_at, pr.id) < ($7::date, $8::timestamptz, $9::uuid))
+       ORDER BY pr.purchase_date DESC, pr.created_at DESC, pr.id DESC
+       LIMIT $10`,
+      [
+        auth.branchId, query.supplier_id ?? null, query.item_id ?? null, query.date_from ?? null, query.date_to ?? null,
+        query.search ? likePattern(query.search) : null,
+        cursor?.[0] ?? null, cursor?.[1] ?? null, cursor?.[2] ?? null, limit === undefined ? null : limit + 1,
+      ],
+    );
+    if (limit === undefined) return { rows: result.rows.map(toView), next_cursor: null };
+    return toPage(result.rows, limit, row => [row.purchase_date, row.created_at_text, row.id], toView);
+  }
+
+  async summary(auth: AuthContext): Promise<PurchaseSummary> {
+    const result = await readerFor(this.pool).query<{
+      record_count: number; item_count: number; pack_variant_count: number; supplier_count: number;
+      latest_date: string | null; latest_rate: string | null;
+    }>(
+      `SELECT count(*)::int AS record_count, count(DISTINCT pr.item_id)::int AS item_count,
+              count(DISTINCT pr.pack_variant_id)::int AS pack_variant_count, count(DISTINCT pr.supplier_id)::int AS supplier_count,
+              (array_agg(to_char(pr.purchase_date, 'YYYY-MM-DD') ORDER BY pr.purchase_date DESC, pr.created_at DESC, pr.id DESC))[1] AS latest_date,
+              (array_agg(pr.rate::text ORDER BY pr.purchase_date DESC, pr.created_at DESC, pr.id DESC))[1] AS latest_rate
        FROM purchase_record pr JOIN item_master im ON im.id = pr.item_id
-       WHERE im.branch_id = $1 ORDER BY pr.purchase_date DESC, pr.created_at DESC`,
+       WHERE im.branch_id = $1`,
       [auth.branchId],
     );
-    return result.rows.map(toPurchaseRecord);
+    const row = result.rows[0]!;
+    return {
+      record_count: row.record_count, item_count: row.item_count,
+      pack_variant_count: row.pack_variant_count, supplier_count: row.supplier_count,
+      latest: row.latest_date !== null && row.latest_rate !== null ? { purchase_date: row.latest_date, rate: row.latest_rate } : null,
+    };
   }
 
   async getRateComparison(query: RateComparisonQuery, auth: AuthContext): Promise<RateComparisonResult | null> {

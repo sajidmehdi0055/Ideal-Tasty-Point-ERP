@@ -4,6 +4,7 @@ import {
   purchaseOrderIdSchema, purchaseOrderInputSchema, purchaseOrderListQuerySchema, purchaseOrderPatchSchema, purchaseOrderReasonSchema,
 } from '../domain/purchase-order.js';
 import type { PurchaseOrderRepository } from './purchase-order-repository.js';
+import { PAGE_DEFAULT_LIMIT } from '../domain/paging.js';
 
 const notFound = () => new AppError(404, 'PURCHASE_ORDER_NOT_FOUND', 'Purchase order not found');
 
@@ -43,7 +44,9 @@ export class PurchaseOrderService {
 
   async list(query: unknown, context: unknown) {
     const auth = requirePermission(context, 'po.view');
-    return this.repository.list(purchaseOrderListQuerySchema.parse(query ?? {}), auth);
+    const parsed = purchaseOrderListQuerySchema.parse(query ?? {});
+    // A cursor without a limit pages with the default size.
+    return this.repository.list(parsed.cursor && parsed.limit === undefined ? { ...parsed, limit: PAGE_DEFAULT_LIMIT } : parsed, auth);
   }
 
   async get(id: unknown, context: unknown) {

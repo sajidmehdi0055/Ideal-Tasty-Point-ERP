@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import type { PackVariantRepository } from '../application/pack-variant-repository.js';
-import type { PackVariant, PackVariantInput, PackVariantPatch } from '../domain/pack-variant.js';
+import { likePattern } from '../domain/paging.js';
+import type {
+  PackVariant, PackVariantInput, PackVariantListFilter, PackVariantPatch, PackVariantView,
+} from '../domain/pack-variant.js';
 import { appendPackVariantAudit } from './pack-variant-audit.js';
 import { readerFor, withTransaction } from './transaction.js';
 
@@ -12,6 +15,21 @@ const UNIQUE_VIOLATION = '23505';
 const FOREIGN_KEY_VIOLATION = '23503';
 
 type PackVariantRow = Omit<PackVariant, 'created_at' | 'updated_at'> & { created_at: Date; updated_at: Date };
+type PackVariantViewRow = Omit<PackVariantView, 'created_at' | 'updated_at'> & { created_at: Date; updated_at: Date };
+
+/** Display fields (ADR-0021 D-01.2): item, base unit, brand and pack unit names with their active flags. */
+const VIEW_SELECT = `SELECT pv.id, pv.item_id, pv.brand_id, pv.pack_uom_id, pv.conversion_factor, pv.active, pv.created_at, pv.updated_at,
+         im.item_code, im.item_name, bu.name AS base_uom, im.active AS item_active,
+         b.name AS brand_name, b.active AS brand_active, pu.name AS pack_uom_name, pu.active AS pack_uom_active
+  FROM pack_variant pv
+  JOIN item_master im ON im.id = pv.item_id
+  JOIN uom_master bu ON bu.id = im.base_uom_id
+  JOIN brand_master b ON b.id = pv.brand_id
+  JOIN uom_master pu ON pu.id = pv.pack_uom_id`;
+
+function toView({ created_at, updated_at, ...row }: PackVariantViewRow): PackVariantView {
+  return { ...row, created_at: created_at.toISOString(), updated_at: updated_at.toISOString() };
+}
 
 function toPackVariant(row: PackVariantRow): PackVariant {
   return { ...row, created_at: row.created_at.toISOString(), updated_at: row.updated_at.toISOString() };
@@ -24,7 +42,7 @@ function hasCode(error: unknown, code: string): boolean {
 export class PgPackVariantRepository implements PackVariantRepository {
   constructor(private readonly pool: Pool) {}
 
-  async create(input: PackVariantInput, auth: AuthContext): Promise<PackVariant | null> {
+  async create(input: PackVariantInput, auth: AuthContext): Promise<PackVariantView | null> {
     try {
       return await withTransaction(this.pool, async (client) => {
         // Pack Variant carries no branch_id of its own; branch ownership is
@@ -54,7 +72,7 @@ export class PgPackVariantRepository implements PackVariantRepository {
         if (!row) throw new Error('Pack variant insert did not return a record');
         const packVariant = toPackVariant(row);
         await appendPackVariantAudit(client, auth, 'CREATE', null, packVariant);
-        return packVariant;
+        return this.view(client, packVariant.id);
       });
     } catch (error) {
       if (hasCode(error, UNIQUE_VIOLATION)) {
@@ -67,7 +85,7 @@ export class PgPackVariantRepository implements PackVariantRepository {
     }
   }
 
-  async update(id: string, input: PackVariantPatch, auth: AuthContext): Promise<PackVariant | null> {
+  async update(id: string, input: PackVariantPatch, auth: AuthContext): Promise<PackVariantView | null> {
     try {
       return await withTransaction(this.pool, async (client) => {
         const existing = await client.query<PackVariantRow>(
@@ -88,7 +106,7 @@ export class PgPackVariantRepository implements PackVariantRepository {
         if (!updated) throw new Error('Locked pack variant update did not return a record');
         const after = toPackVariant(updated);
         await appendPackVariantAudit(client, auth, 'UPDATE', before, after);
-        return after;
+        return this.view(client, after.id);
       });
     } catch (error) {
       if (hasCode(error, UNIQUE_VIOLATION)) {
@@ -98,16 +116,32 @@ export class PgPackVariantRepository implements PackVariantRepository {
     }
   }
 
-  async list(auth: AuthContext): Promise<PackVariant[]> {
+  async list(auth: AuthContext, filter: PackVariantListFilter = {}): Promise<PackVariantView[]> {
     // Pack Variant carries no branch_id of its own; scope the read the same
     // way create/update do, via the referenced item's branch, so no cross-
-    // branch pack variant can be listed.
-    const result = await readerFor(this.pool).query<PackVariantRow>(
-      `SELECT ${PACK_VARIANT_COLUMNS.split(', ').map(c => `pv.${c}`).join(', ')}
-       FROM pack_variant pv JOIN item_master im ON im.id = pv.item_id
-       WHERE im.branch_id = $1 ORDER BY pv.created_at`,
-      [auth.branchId],
+    // branch pack variant can be listed. Paging is keyset on (created_at, id)
+    // after the row `after_id` (an unknown id gives an empty page).
+    const result = await readerFor(this.pool).query<PackVariantViewRow>(
+      `${VIEW_SELECT}
+       WHERE im.branch_id = $1
+         AND ($2::uuid IS NULL OR pv.item_id = $2) AND ($3::uuid IS NULL OR pv.brand_id = $3)
+         AND ($4::boolean IS NULL OR pv.active = $4)
+         AND ($5::text IS NULL OR im.item_name ILIKE $5 OR im.item_code ILIKE $5 OR b.name ILIKE $5 OR pu.name ILIKE $5)
+         AND ($6::uuid IS NULL OR (pv.created_at, pv.id) > (SELECT a.created_at, a.id FROM pack_variant a WHERE a.id = $6))
+       ORDER BY pv.created_at, pv.id
+       LIMIT $7`,
+      [
+        auth.branchId, filter.item_id ?? null, filter.brand_id ?? null, filter.active ?? null,
+        filter.search ? likePattern(filter.search) : null, filter.after_id ?? null, filter.max_rows ?? null,
+      ],
     );
-    return result.rows.map(toPackVariant);
+    return result.rows.map(toView);
+  }
+
+  private async view(client: Pick<PoolClient, 'query'>, id: string): Promise<PackVariantView> {
+    const result = await client.query<PackVariantViewRow>(`${VIEW_SELECT} WHERE pv.id = $1`, [id]);
+    const row = result.rows[0];
+    if (!row) throw new Error('Saved pack variant could not be read back');
+    return toView(row);
   }
 }

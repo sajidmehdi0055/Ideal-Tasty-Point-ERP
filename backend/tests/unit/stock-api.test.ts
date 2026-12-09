@@ -12,7 +12,7 @@ import type { PurchaseRecordRepository } from '../../src/inventory/application/p
 import type { StockLocationRepository } from '../../src/inventory/application/stock-location-repository.js';
 import type { StockRepository } from '../../src/inventory/application/stock-repository.js';
 import type { StockLocation } from '../../src/inventory/domain/stock-location.js';
-import type { NegativeStockBalance, StockMovement } from '../../src/inventory/domain/stock.js';
+import type { NegativeStockBalance, StockMovement, StockMovementListRow } from '../../src/inventory/domain/stock.js';
 import type { GoodsReceiptRepository } from '../../src/inventory/application/goods-receipt-repository.js';
 import type { PurchaseOrderRepository } from '../../src/inventory/application/purchase-order-repository.js';
 import type { StockTransferRepository } from '../../src/inventory/application/stock-transfer-repository.js';
@@ -33,6 +33,9 @@ const location: StockLocation = {
 const movement: StockMovement = {
   id: 'd4d4d4d4-4444-4444-8444-444444444444', item_id: itemId, location_id: locationId,
   movement_type: 'OPENING', quantity_delta: '10.000000', reason: null, created_at: '2026-09-26T00:00:00Z',
+};
+const listRow: StockMovementListRow = {
+  ...movement, ledger_seq: '1', item_code: 'ITM-000001', item_name: 'Ghee', base_uom: 'KG', location_name: 'Main Store',
 };
 const negative: NegativeStockBalance = {
   item_id: itemId, item_code: 'ITM-000001', item_name: 'Ghee', base_uom: 'KG', location_id: locationId, location_name: 'Main Store',
@@ -60,7 +63,7 @@ function setup(auth: AuthContext | null = owner) {
     createOpening: vi.fn<StockRepository['createOpening']>().mockResolvedValue(movement),
     createAdjustment: vi.fn<StockRepository['createAdjustment']>().mockResolvedValue({ ...movement, movement_type: 'ADJUSTMENT', quantity_delta: '-2.500000', reason: adjustment.reason }),
     listBalances: vi.fn<StockRepository['listBalances']>().mockResolvedValue([]),
-    listMovements: vi.fn<StockRepository['listMovements']>().mockResolvedValue([movement]),
+    listMovements: vi.fn<StockRepository['listMovements']>().mockResolvedValue({ rows: [listRow], next_cursor: null }),
     listNegativeBalances: vi.fn<StockRepository['listNegativeBalances']>().mockResolvedValue([negative]),
   } satisfies StockRepository;
   const app = buildApp({

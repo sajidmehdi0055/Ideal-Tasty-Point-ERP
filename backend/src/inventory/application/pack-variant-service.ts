@@ -1,6 +1,9 @@
 import { requirePermission } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
-import { packVariantIdSchema, packVariantInputSchema, packVariantPatchSchema } from '../domain/pack-variant.js';
+import { encodeCursor, PAGE_DEFAULT_LIMIT, type Page } from '../domain/paging.js';
+import {
+  packVariantIdSchema, packVariantInputSchema, packVariantListQuerySchema, packVariantPatchSchema, type PackVariantView,
+} from '../domain/pack-variant.js';
 import type { PackVariantRepository } from './pack-variant-repository.js';
 
 export class PackVariantService {
@@ -22,8 +25,15 @@ export class PackVariantService {
     return packVariant;
   }
 
-  async list(context: unknown) {
+  async list(query: unknown, context: unknown): Promise<Page<PackVariantView>> {
     const auth = requirePermission(context, 'pack_variant.view');
-    return this.repository.list(auth);
+    const { limit: askedLimit, cursor, ...filters } = packVariantListQuerySchema.parse(query ?? {});
+    // Without limit and cursor: the whole catalogue, as before. A cursor without a limit pages with the default size.
+    const limit = askedLimit ?? (cursor ? PAGE_DEFAULT_LIMIT : undefined);
+    if (limit === undefined) return { rows: await this.repository.list(auth, filters), next_cursor: null };
+    const rows = await this.repository.list(auth, { ...filters, after_id: cursor?.[0], max_rows: limit + 1 });
+    const kept = rows.slice(0, limit);
+    const last = kept.at(-1);
+    return { rows: kept, next_cursor: rows.length > limit && last ? encodeCursor([last.id]) : null };
   }
 }

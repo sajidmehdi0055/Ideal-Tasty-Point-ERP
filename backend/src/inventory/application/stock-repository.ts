@@ -1,6 +1,8 @@
 import type { AuthContext } from '../../auth/context.js';
+import type { Page } from '../domain/paging.js';
 import type {
-  NegativeStockBalance, OpeningStockInput, StockAdjustmentInput, StockBalance, StockMovement, StockQuery,
+  MovementListQuery, NegativeStockBalance, OpeningStockInput, StockAdjustmentInput, StockBalance, StockMovement,
+  StockMovementListRow, StockQuery,
 } from '../domain/stock.js';
 
 export interface StockRepository {
@@ -23,6 +25,9 @@ export interface StockRepository {
   listBalances(query: StockQuery, auth: AuthContext): Promise<StockBalance[]>;
   /** ADR-0018 D-03: branch-scoped item + location pairs below zero, oldest first. */
   listNegativeBalances(auth: AuthContext): Promise<NegativeStockBalance[]>;
-  /** Branch-scoped movement history, newest first, optionally filtered. */
-  listMovements(query: StockQuery, auth: AuthContext): Promise<StockMovement[]>;
+  /**
+   * Branch-scoped (and Kitchen-scoped) movement history, newest first by
+   * ledger_seq, one page of `query.limit` rows with display fields.
+   */
+  listMovements(query: MovementListQuery, auth: AuthContext): Promise<Page<StockMovementListRow>>;
 }

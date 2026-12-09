@@ -3,8 +3,10 @@ import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import type { StockRepository } from '../application/stock-repository.js';
+import { likePattern, toPage, withoutCursorText, type Page } from '../domain/paging.js';
 import type {
-  NegativeStockBalance, OpeningStockInput, StockAdjustmentInput, StockBalance, StockMovement, StockQuery,
+  MovementListQuery, NegativeStockBalance, OpeningStockInput, StockAdjustmentInput, StockBalance, StockMovement,
+  StockMovementListRow, StockQuery,
 } from '../domain/stock.js';
 import { appendStockMovementAudit } from './stock-audit.js';
 import { readerFor, withTransaction } from './transaction.js';
@@ -14,6 +16,24 @@ const MOVEMENT_COLUMNS = 'id, item_id, location_id, movement_type, quantity_delt
 const UNIQUE_VIOLATION = '23505';
 
 type MovementRow = Omit<StockMovement, 'created_at'> & { created_at: Date };
+type MovementListRow = Omit<StockMovementListRow, 'created_at'> & { created_at: Date; created_at_text: string };
+
+/** Ledger page query up to the cursor condition; dates are Asia/Karachi business days. */
+const MOVEMENT_LIST_SELECT = `
+  SELECT sm.id, sm.item_id, sm.location_id, sm.movement_type, sm.quantity_delta, sm.reason, sm.created_at,
+         sm.created_at::text AS created_at_text, sm.ledger_seq::text AS ledger_seq,
+         im.item_code, im.item_name, um.name AS base_uom, sl.name AS location_name
+  FROM stock_movement sm
+  JOIN stock_location sl ON sl.id = sm.location_id
+  JOIN item_master im ON im.id = sm.item_id
+  JOIN uom_master um ON um.id = im.base_uom_id
+  WHERE sl.branch_id = $1
+    AND ($2::uuid IS NULL OR sm.item_id = $2) AND ($3::uuid IS NULL OR sm.location_id = $3)
+    AND ($4::uuid[] IS NULL OR sm.location_id = ANY($4::uuid[]))
+    AND ($5::text[] IS NULL OR sm.movement_type = ANY($5::text[]))
+    AND ($6::date IS NULL OR sm.created_at >= ($6::date::timestamp AT TIME ZONE 'Asia/Karachi'))
+    AND ($7::date IS NULL OR sm.created_at < (($7::date + 1)::timestamp AT TIME ZONE 'Asia/Karachi'))
+    AND ($8::text IS NULL OR im.item_name ILIKE $8 OR im.item_code ILIKE $8)`;
 
 function toMovement(row: MovementRow): StockMovement {
   return { ...row, created_at: row.created_at.toISOString() };
@@ -126,17 +146,25 @@ export class PgStockRepository implements StockRepository {
   }
 
   async listBalances(query: StockQuery, auth: AuthContext): Promise<StockBalance[]> {
+    // Audit 2026-12 B1 (Q2c): sum per item + location first (a hash aggregate
+    // of narrow rows), then join the names to the few hundred pairs. Same rows
+    // and order as before; no wide sort that spills to disk.
     const result = await readerFor(this.pool).query<StockBalance>(
-      `SELECT sm.item_id, im.item_code, im.item_name, um.name AS base_uom,
-              sm.location_id, sl.name AS location_name, sum(sm.quantity_delta)::text AS quantity
-       FROM stock_movement sm
-       JOIN stock_location sl ON sl.id = sm.location_id
-       JOIN item_master im ON im.id = sm.item_id
+      `WITH b AS (
+         SELECT sm.item_id, sm.location_id, sum(sm.quantity_delta) AS quantity
+         FROM stock_movement sm
+         WHERE sm.location_id = ANY(ARRAY(SELECT id FROM stock_location WHERE branch_id = $1))
+           AND ($2::uuid IS NULL OR sm.item_id = $2) AND ($3::uuid IS NULL OR sm.location_id = $3)
+           AND ($4::uuid[] IS NULL OR sm.location_id = ANY($4::uuid[]))
+         GROUP BY sm.item_id, sm.location_id
+       )
+       SELECT b.item_id, im.item_code, im.item_name, um.name AS base_uom,
+              b.location_id, sl.name AS location_name, b.quantity::text AS quantity
+       FROM b
+       JOIN stock_location sl ON sl.id = b.location_id
+       JOIN item_master im ON im.id = b.item_id
        JOIN uom_master um ON um.id = im.base_uom_id
        WHERE sl.branch_id = $1 AND im.branch_id = $1
-         AND ($2::uuid IS NULL OR sm.item_id = $2) AND ($3::uuid IS NULL OR sm.location_id = $3)
-         AND ($4::uuid[] IS NULL OR sm.location_id = ANY($4::uuid[]))
-       GROUP BY sm.item_id, im.item_code, im.item_name, um.name, sm.location_id, sl.name
        ORDER BY sl.name, im.item_name`,
       [auth.branchId, query.item_id ?? null, query.location_id ?? null, await allowedLocationIds(this.pool, auth)],
     );
@@ -144,21 +172,32 @@ export class PgStockRepository implements StockRepository {
   }
 
   async listNegativeBalances(auth: AuthContext): Promise<NegativeStockBalance[]> {
-    // Running balance per item + location in ledger order; the current run of
+    // Audit 2026-12 B1: find the pairs whose balance is below zero first (one
+    // hash aggregate), then walk only those pairs' movements in ledger order
+    // through the (location_id, item_id, created_at) index. The current run of
     // negative balances starts right after the last movement that left the
-    // balance at zero or above.
+    // balance at zero or above. Same rows and order as the earlier
+    // whole-ledger window query.
     const result = await readerFor(this.pool).query<Omit<NegativeStockBalance, 'negative_since' | 'last_movement'> & {
       negative_since: Date; last_id: string; last_type: StockMovement['movement_type']; last_delta: string; last_at: Date;
     }>(
-      `WITH m AS (
-         SELECT sm.id, sm.item_id, sm.location_id, sm.movement_type, sm.quantity_delta, sm.created_at,
-                sum(sm.quantity_delta) OVER w AS running, row_number() OVER w AS seq
+      `WITH neg AS (
+         SELECT sm.item_id, sm.location_id
          FROM stock_movement sm
-         JOIN stock_location sl ON sl.id = sm.location_id
-         JOIN item_master im ON im.id = sm.item_id
-         WHERE sl.branch_id = $1 AND im.branch_id = $1
+         WHERE sm.location_id = ANY(ARRAY(SELECT id FROM stock_location WHERE branch_id = $1))
            AND ($2::uuid[] IS NULL OR sm.location_id = ANY($2::uuid[]))
-         WINDOW w AS (PARTITION BY sm.item_id, sm.location_id ORDER BY sm.created_at, sm.id)
+         GROUP BY sm.item_id, sm.location_id
+         HAVING sum(sm.quantity_delta) < 0
+       ), m AS (
+         SELECT n.item_id, n.location_id, r.id, r.movement_type, r.quantity_delta, r.created_at, r.running, r.seq
+         FROM neg n
+         CROSS JOIN LATERAL (
+           SELECT x.id, x.movement_type, x.quantity_delta, x.created_at,
+                  sum(x.quantity_delta) OVER w AS running, row_number() OVER w AS seq
+           FROM stock_movement x
+           WHERE x.location_id = n.location_id AND x.item_id = n.item_id
+           WINDOW w AS (ORDER BY x.created_at, x.id)
+         ) r
        ), pair AS (
          SELECT item_id, location_id, max(seq) AS last_seq,
                 COALESCE(max(seq) FILTER (WHERE running >= 0), 0) AS last_ok_seq
@@ -173,7 +212,7 @@ export class PgStockRepository implements StockRepository {
        JOIN item_master im ON im.id = p.item_id
        JOIN uom_master um ON um.id = im.base_uom_id
        JOIN stock_location sl ON sl.id = p.location_id
-       WHERE last.running < 0
+       WHERE last.running < 0 AND sl.branch_id = $1 AND im.branch_id = $1
        ORDER BY first_neg.created_at, sl.name, im.item_name`,
       [auth.branchId, await allowedLocationIds(this.pool, auth)],
     );
@@ -184,16 +223,45 @@ export class PgStockRepository implements StockRepository {
     }));
   }
 
-  async listMovements(query: StockQuery, auth: AuthContext): Promise<StockMovement[]> {
-    const result = await readerFor(this.pool).query<MovementRow>(
-      `SELECT sm.id, sm.item_id, sm.location_id, sm.movement_type, sm.quantity_delta, sm.reason, sm.created_at
-       FROM stock_movement sm JOIN stock_location sl ON sl.id = sm.location_id
-       WHERE sl.branch_id = $1
-         AND ($2::uuid IS NULL OR sm.item_id = $2) AND ($3::uuid IS NULL OR sm.location_id = $3)
-         AND ($4::uuid[] IS NULL OR sm.location_id = ANY($4::uuid[]))
-       ORDER BY sm.created_at DESC, sm.id`,
-      [auth.branchId, query.item_id ?? null, query.location_id ?? null, await allowedLocationIds(this.pool, auth)],
+  async listMovements(query: MovementListQuery, auth: AuthContext): Promise<Page<StockMovementListRow>> {
+    const reader = readerFor(this.pool);
+    const want = query.limit + 1;
+    // $1 branch, $2 item, $3 location, $4 kitchen set, $5 types, $6 from, $7 to, $8 search, $9.. cursor / limit.
+    const filters = [
+      auth.branchId, query.item_id ?? null, query.location_id ?? null, await allowedLocationIds(this.pool, auth),
+      query.movement_type ?? null, query.date_from ?? null, query.date_to ?? null,
+      query.search ? likePattern(query.search) : null,
+    ];
+    const rows: MovementListRow[] = [];
+    const cursor = query.cursor;
+    if (!cursor || cursor[0] === 's') {
+      // Numbered rows: walk the ledger_seq indexes backwards (audit Q6b / Q6c).
+      const numbered = await reader.query<MovementListRow>(
+        `${MOVEMENT_LIST_SELECT}
+         AND sm.ledger_seq IS NOT NULL AND ($9::bigint IS NULL OR sm.ledger_seq < $9::bigint)
+         ORDER BY sm.ledger_seq DESC LIMIT $10`,
+        [...filters, cursor ? cursor[1] : null, want],
+      );
+      rows.push(...numbered.rows);
+    }
+    if (rows.length < want) {
+      // Rows from before ledger_seq existed (migration 202612090040) are older than all numbered rows.
+      const legacy = await reader.query<MovementListRow>(
+        `${MOVEMENT_LIST_SELECT}
+         AND sm.ledger_seq IS NULL
+         AND ($9::timestamptz IS NULL OR (sm.created_at, sm.id) < ($9::timestamptz, $10::uuid))
+         ORDER BY sm.created_at DESC, sm.id DESC LIMIT $11`,
+        [...filters, cursor?.[0] === 't' ? cursor[1] : null, cursor?.[0] === 't' ? cursor[2] : null, want - rows.length],
+      );
+      rows.push(...legacy.rows);
+    }
+    return toPage(
+      rows, query.limit,
+      row => (row.ledger_seq !== null ? ['s', row.ledger_seq] : ['t', row.created_at_text, row.id]),
+      listRow => {
+        const { created_at, ...row } = withoutCursorText(listRow);
+        return { ...row, created_at: created_at.toISOString() };
+      },
     );
-    return result.rows.map(toMovement);
   }
 }

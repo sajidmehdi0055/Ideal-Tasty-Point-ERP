@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { AuthContextProvider } from '../../auth/context.js';
 import { requireAuthenticated } from '../../auth/context.js';
 import type { StockService } from '../application/stock-service.js';
+import { sendPage } from './paging-reply.js';
 
 export function registerStockRoutes(app: FastifyInstance, service: StockService, authProvider: AuthContextProvider) {
   app.post('/api/inventory/stock/opening', async (request, reply) => {
@@ -27,8 +28,9 @@ export function registerStockRoutes(app: FastifyInstance, service: StockService,
     return service.listNegativeBalances(context);
   });
 
-  app.get('/api/inventory/stock/movements', async request => {
+  // Paged (ADR-0021): one page in the body, X-Next-Cursor when more follow.
+  app.get('/api/inventory/stock/movements', async (request, reply) => {
     const context = requireAuthenticated(await authProvider(request));
-    return service.listMovements(request.query, context);
+    return sendPage(reply, await service.listMovements(request.query, context));
   });
 }
