@@ -26,6 +26,11 @@ interface ItemPickerProps {
   onChange: (item: Item | null) => void;
   error?: string | undefined;
   disabled?: boolean;
+  /**
+   * Also offer inactive items (labelled "inactive"). For screens whose backend
+   * accepts an inactive item, e.g. Pack variants; stock screens keep the default.
+   */
+  includeInactive?: boolean;
 }
 
 export function itemLabel(item: Item): string {
@@ -37,7 +42,7 @@ export function itemLabel(item: Item): string {
  * Only active items are offered (stock cannot be recorded for an inactive
  * item); the server stays the final guard (409 ITEM_INACTIVE).
  */
-export function ItemPicker({ value, onChange, error, disabled = false }: ItemPickerProps) {
+export function ItemPicker({ value, onChange, error, disabled = false, includeInactive = false }: ItemPickerProps) {
   const inputId = useId();
   const listId = useId();
   const hintId = useId();
@@ -59,7 +64,7 @@ export function ItemPicker({ value, onChange, error, disabled = false }: ItemPic
     if (!open) return;
     let ignore = false;
     const timer = window.setTimeout(() => {
-      listItems({ search: term, active: true, limit: ITEM_PICKER_LIMIT })
+      listItems(includeInactive ? { search: term, limit: ITEM_PICKER_LIMIT } : { search: term, active: true, limit: ITEM_PICKER_LIMIT })
         .then(page => {
           if (!ignore) setAnswer({ key: requestKey, results: { status: 'live', items: page.items, truncated: page.truncated } });
         })
@@ -71,7 +76,7 @@ export function ItemPicker({ value, onChange, error, disabled = false }: ItemPic
       ignore = true;
       window.clearTimeout(timer);
     };
-  }, [open, term, requestKey]);
+  }, [open, term, requestKey, includeInactive]);
 
   const items = results.status === 'live' ? results.items : [];
 
@@ -114,7 +119,8 @@ export function ItemPicker({ value, onChange, error, disabled = false }: ItemPic
   if (results.status === 'loading') statusText = 'Searching items…';
   else if (results.status === 'error') statusText = `Could not load items: ${results.message}`;
   else if (results.items.length === 0) {
-    statusText = term ? `No active item matches “${term}”.` : 'No active items yet — add items in Item Master first.';
+    const kind = includeInactive ? '' : 'active ';
+    statusText = term ? `No ${kind}item matches “${term}”.` : `No ${kind}items yet — add items in Item Master first.`;
   } else if (results.truncated) {
     statusText = `Showing the first ${results.items.length} matches — type more of the name or code to narrow the search.`;
   }
@@ -178,6 +184,7 @@ export function ItemPicker({ value, onChange, error, disabled = false }: ItemPic
                   <span className="truncate font-medium text-ink">{item.item_name}</span>
                   <span className="shrink-0 text-xs text-ink-muted">
                     {item.item_code} · {unitLabel(item.base_uom)}
+                    {includeInactive && !item.active ? ' · inactive' : ''}
                   </span>
                 </li>
               ))}
@@ -213,7 +220,7 @@ export function ItemPicker({ value, onChange, error, disabled = false }: ItemPic
         </p>
       ) : (
         <p id={hintId} className="text-[11px] text-ink-muted">
-          Search by item name or code. Only active items of this branch.
+          {includeInactive ? 'Search by item name or code. Items of this branch.' : 'Search by item name or code. Only active items of this branch.'}
         </p>
       )}
     </div>

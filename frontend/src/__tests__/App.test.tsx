@@ -3,11 +3,13 @@ import { render, screen } from '@testing-library/react';
 import App from '../App';
 import * as uomApi from '../features/catalog-settings/uom/api';
 import * as stockApi from '../features/stock/api';
+import * as suppliersApi from '../features/suppliers/api';
 import { clearSession } from '../lib/api-client';
 import { fakeLoginResult, jsonResponse } from '../test/auth';
 
 vi.mock('../features/catalog-settings/uom/api');
 vi.mock('../features/stock/api');
+vi.mock('../features/suppliers/api');
 
 describe('App routing (UI-UOM-001)', () => {
   beforeEach(() => {
@@ -54,16 +56,17 @@ describe('App routing (UI-UOM-001)', () => {
     expect(window.location.pathname).toBe('/catalog-settings');
   });
 
-  it('renders the placeholder screens for Suppliers and Purchases', async () => {
-    for (const [path, title] of [
-      ['/suppliers', 'Suppliers'],
-      ['/purchases', 'Purchases & Rates'],
-    ] as const) {
-      window.history.pushState({}, '', path);
-      const { unmount } = render(<App />);
-      expect(await screen.findByRole('heading', { name: title, level: 3 })).toBeInTheDocument();
-      unmount();
-    }
+  it('renders the placeholder screen for Purchases and the live Suppliers screen (2B)', async () => {
+    window.history.pushState({}, '', '/purchases');
+    const { unmount } = render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Purchases & Rates', level: 3 })).toBeInTheDocument();
+    unmount();
+
+    vi.mocked(suppliersApi.listSuppliers).mockResolvedValue([]);
+    window.history.pushState({}, '', '/suppliers');
+    render(<App />);
+    expect(await screen.findByText('No suppliers yet')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Suppliers', level: 2 })).toBeInTheDocument();
   });
 
   it('routes /stock/locations and /stock/ledger to the live stock screens (UI-STOCK-002)', async () => {

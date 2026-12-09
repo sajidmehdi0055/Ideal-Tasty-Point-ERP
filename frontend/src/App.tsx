@@ -15,6 +15,7 @@ import { LoginPage } from './features/auth/LoginPage';
 import { ChangePasswordPage } from './features/auth/ChangePassword';
 import { UsersPage } from './features/users/UsersPage';
 import { RolesPermissionsPage } from './features/permissions/RolesPermissionsPage';
+import { SuppliersPage } from './features/suppliers/SuppliersPage';
 
 export default function App() {
   // A data router (not <BrowserRouter>) so screens can guard unsaved changes
@@ -64,15 +65,7 @@ function SignedInApp() {
           element={<Navigate to="/catalog-settings" state={{ tab: 'pack-variants' }} replace />}
         />
 
-        <Route
-          path="/suppliers"
-          element={
-            <PlaceholderPage
-              title="Suppliers"
-              description="Supplier Master's backend is live on main (S-03). This screen isn't wired up yet — frontend integration is pending."
-            />
-          }
-        />
+        <Route path="/suppliers" element={<SuppliersPage />} />
         <Route
           path="/purchases"
           element={
