@@ -633,6 +633,64 @@ END $$;
 CREATE TRIGGER stock_movement_audit_approval_kitchen_stock_up BEFORE INSERT ON stock_movement_audit
 FOR EACH ROW EXECUTE FUNCTION inventory_refuse_approval_item_kitchen_stock_up();
 
+-- 20. Ledger-level backstops (security review of S2). The database catches
+-- application bugs, not stolen credentials: someone holding the runtime
+-- credential can still write an audit row with a forged actor_role; that is
+-- out of scope here.
+-- 20a. Q-037 on the ledger itself: no RECEIPT of an approval item at a
+-- kitchen or a kitchen freezer, whatever wrote it.
+CREATE FUNCTION inventory_refuse_approval_item_receipt_movement() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF (SELECT needs_kitchen_approval FROM item_master WHERE id = NEW.item_id)
+    AND inventory_kitchen_of(NEW.location_id) IS NOT NULL THEN
+    RAISE EXCEPTION 'APPROVAL_REQUIRED: an item that needs approval is received at a store and sent to a kitchen from an approved demand';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER stock_movement_receipt_kitchen_approval BEFORE INSERT ON stock_movement
+FOR EACH ROW WHEN (NEW.movement_type = 'RECEIPT')
+EXECUTE FUNCTION inventory_refuse_approval_item_receipt_movement();
+
+-- 20b. Every RECEIPT movement belongs to a goods receipt line (S-05 writes
+-- the movement first, then the line that references it; checked at commit).
+CREATE FUNCTION inventory_check_receipt_movement_linked() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM goods_receipt_line WHERE stock_movement_id = NEW.id) THEN
+    RAISE EXCEPTION 'RECEIPT_NOT_LINKED: a RECEIPT stock movement must belong to a goods receipt line';
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER stock_movement_receipt_linked AFTER INSERT ON stock_movement
+DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.movement_type = 'RECEIPT')
+EXECUTE FUNCTION inventory_check_receipt_movement_linked();
+
+-- 20c. Q-046 at the ledger: at commit, every OPENING or positive ADJUSTMENT
+-- (count adjustments included) of an approval item at a kitchen or kitchen
+-- freezer has an audit row by an Owner or Manager. A movement with no audit
+-- row at all is refused too (section 19 checks the role only when an audit
+-- row is written). SECURITY DEFINER because the runtime role may never read
+-- audit tables; owned by the migration owner, with a fixed search_path (this
+-- schema, then pg_temp) set below, and no EXECUTE for PUBLIC.
+CREATE FUNCTION inventory_check_approval_item_kitchen_stock_up_audited() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER AS $$
+BEGIN
+  IF (SELECT needs_kitchen_approval FROM item_master WHERE id = NEW.item_id)
+    AND inventory_kitchen_of(NEW.location_id) IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM stock_movement_audit
+                    WHERE stock_movement_id = NEW.id AND actor_role IN ('OWNER', 'MANAGER')) THEN
+    RAISE EXCEPTION 'APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY: stock of an item that needs approval at a kitchen or a kitchen freezer was added without an audit row by an Owner or Manager';
+  END IF;
+  RETURN NULL;
+END $$;
+DO $$ BEGIN
+  EXECUTE format('ALTER FUNCTION inventory_check_approval_item_kitchen_stock_up_audited() SET search_path = %I, pg_temp', current_schema());
+END $$;
+REVOKE ALL ON FUNCTION inventory_check_approval_item_kitchen_stock_up_audited() FROM PUBLIC;
+CREATE CONSTRAINT TRIGGER stock_movement_approval_kitchen_stock_up_audited AFTER INSERT ON stock_movement
+DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+WHEN (NEW.movement_type = 'OPENING' OR (NEW.movement_type = 'ADJUSTMENT' AND NEW.quantity_delta > 0))
+EXECUTE FUNCTION inventory_check_approval_item_kitchen_stock_up_audited();
+
 -- Down Migration
 -- Refuses (and changes nothing) while S2 data exists: a demand, an item with
 -- the approval setting on, an import log row by a Kitchen user, or a per-user
@@ -659,6 +717,12 @@ DO $$ BEGIN
 END $$;
 
 DELETE FROM role_permission WHERE permission_code LIKE 'requisition.%';
+DROP TRIGGER stock_movement_approval_kitchen_stock_up_audited ON stock_movement;
+DROP FUNCTION inventory_check_approval_item_kitchen_stock_up_audited();
+DROP TRIGGER stock_movement_receipt_linked ON stock_movement;
+DROP FUNCTION inventory_check_receipt_movement_linked();
+DROP TRIGGER stock_movement_receipt_kitchen_approval ON stock_movement;
+DROP FUNCTION inventory_refuse_approval_item_receipt_movement();
 DROP TRIGGER stock_movement_audit_approval_kitchen_stock_up ON stock_movement_audit;
 DROP FUNCTION inventory_refuse_approval_item_kitchen_stock_up();
 ALTER TABLE import_batch DROP CONSTRAINT import_batch_actor_role_check;

@@ -777,6 +777,33 @@ describe('ADR-0019 S2: approval setting and kitchen demand (real PostgreSQL)', (
       expect((await reload(r)).status).toBe('OPEN');
     });
 
+    it('receive locks the items before the approval check: a setting switched on while the receive waits is seen (409, not excess of an approval item)', async () => {
+      const onion = await newItem('Onion', false);
+      const transfer = (await transfers.send({ from_location_id: place.store, to_location_id: place.upper,
+        lines: [{ item_id: onion.id, quantity: '2' }] }, owner))!;
+      // An item edit (switching approval on) holds the item row, as the item API does (FOR UPDATE), not yet committed.
+      const editor = await admin.connect();
+      try {
+        await editor.query('BEGIN');
+        await editor.query('SELECT 1 FROM item_master WHERE id = $1 FOR UPDATE', [onion.id]);
+        await editor.query('UPDATE item_master SET needs_kitchen_approval = true WHERE id = $1', [onion.id]);
+        const receiving = settle(transfers.receive(transfer.id, { confirmNegative: true,
+          lines: [{ line_id: transfer.lines[0]!.id, received_quantity: '3', variance_reason: 'One extra bag' }] }, owner));
+        let done = false;
+        void receiving.then(() => { done = true; });
+        await sleep(300);
+        expect(done).toBe(false); // waits for the item row
+        await editor.query('COMMIT');
+        const result = await receiving;
+        expect(result.ok).toBe(false);
+        expect(codeOf(!result.ok && result.error)).toBe('EXCESS_NOT_ALLOWED_APPROVAL_ITEM');
+      } finally {
+        editor.release();
+        await admin.query('UPDATE item_master SET needs_kitchen_approval = false WHERE id = $1', [onion.id]);
+      }
+      expect((await transfers.get(transfer.id, owner))!.status).toBe('SENT');
+    });
+
     it('the commit-time check refuses a stored status that does not match the lines, and a demand without lines', async () => {
       const onion = await newItem('Onion', false);
       const r = await createDemand(upperCook, [{ item_id: onion.id, quantity: '4' }]);
@@ -791,6 +818,56 @@ describe('ADR-0019 S2: approval setting and kitchen demand (real PostgreSQL)', (
   });
 
   describe('database guards and grants', () => {
+    it('ledger backstops (security review): RECEIPT of an approval item at a kitchen, unlinked RECEIPT, and an unaudited stock-up are refused', async () => {
+      const chicken = await newItem('Chicken', true, '0');
+      const onion = await newItem('Onion', false, '0');
+      const insertMovement = (client: { query: Pool['query'] }, item: string, location: string, type: string, delta: string) =>
+        client.query(`INSERT INTO stock_movement (id, item_id, location_id, movement_type, quantity_delta, reason) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+          [randomUUID(), item, location, type, delta, type === 'ADJUSTMENT' ? 'Physical check' : null]);
+      // Each case in its own transaction, committed: the deferred checks run at COMMIT.
+      const inTransaction = async (pool: Pool, body: (client: { query: Pool['query'] }) => Promise<unknown>) => {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          await body(client);
+          await client.query('COMMIT');
+          return 'committed';
+        } catch (error) {
+          await client.query('ROLLBACK');
+          return (error as Error).message;
+        } finally { client.release(); }
+      };
+      const before = await count('stock_movement');
+      // 20a: immediate, even for the schema owner, at a kitchen and at a kitchen freezer.
+      for (const location of [place.upper, place.upperFreezer]) {
+        expect(await inTransaction(admin, c => insertMovement(c, chicken.id, location, 'RECEIPT', '1'))).toMatch(/^APPROVAL_REQUIRED:/);
+      }
+      // 20b: a RECEIPT without its goods receipt line, at commit.
+      expect(await inTransaction(runtime, c => insertMovement(c, onion.id, place.store, 'RECEIPT', '1'))).toMatch(/^RECEIPT_NOT_LINKED:/);
+      // 20c: the runtime role writes an OPENING / positive ADJUSTMENT of an approval item at a kitchen without any audit row.
+      expect(await inTransaction(runtime, c => insertMovement(c, chicken.id, place.upperFreezer, 'OPENING', '2')))
+        .toMatch(/^APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY:/);
+      expect(await count('stock_movement')).toBe(before);
+      // With an Owner / Manager audit row it commits; a normal item or a store needs none.
+      const audited = async (c: { query: Pool['query'] }, item: string, location: string, type: string, delta: string, role: string) => {
+        const id = (await insertMovement(c, item, location, type, delta)).rows[0].id;
+        await c.query(`INSERT INTO stock_movement_audit (id, stock_movement_id, branch_id, actor_id, actor_role, action, before_data, after_data)
+          VALUES ($1, $2, $3, 'x', $4, 'CREATE', NULL, '{}'::jsonb)`, [randomUUID(), id, BRANCH, role]);
+      };
+      expect(await inTransaction(runtime, c => audited(c, chicken.id, place.upperFreezer, 'OPENING', '2', 'MANAGER'))).toBe('committed');
+      expect(await inTransaction(runtime, c => insertMovement(c, chicken.id, place.upperFreezer, 'ADJUSTMENT', '1')))
+        .toMatch(/^APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY:/);
+      expect(await inTransaction(runtime, c => audited(c, chicken.id, place.upperFreezer, 'ADJUSTMENT', '1', 'OWNER'))).toBe('committed');
+      expect(await inTransaction(runtime, c => insertMovement(c, chicken.id, place.upperFreezer, 'ADJUSTMENT', '-1'))).toBe('committed');
+      expect(await inTransaction(runtime, c => insertMovement(c, onion.id, place.upper, 'OPENING', '1'))).toBe('committed');
+      expect(await inTransaction(runtime, c => insertMovement(c, chicken.id, place.store2, 'OPENING', '1'))).toBe('committed');
+      // The runtime role still cannot read the audit table; the checking function is SECURITY DEFINER with a fixed search_path.
+      await expect(runtime.query('SELECT 1 FROM stock_movement_audit LIMIT 1')).rejects.toThrow(/permission denied/);
+      const fn = (await admin.query(`SELECT p.prosecdef, p.proconfig, pg_get_userbyid(p.proowner) AS owner, has_function_privilege('public', p.oid, 'EXECUTE') AS public_exec
+        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = $1 AND p.proname = 'inventory_check_approval_item_kitchen_stock_up_audited'`, [schema])).rows[0];
+      expect(fn).toEqual({ prosecdef: true, proconfig: [`search_path=${schema}, pg_temp`], owner: (await admin.query('SELECT current_user AS u')).rows[0].u, public_exec: false });
+    });
+
     it('needs_approval is set by the trigger from the item whatever the writer sends; the runtime role cannot write it', async () => {
       const chicken = await newItem('Chicken', true);
       const client = await admin.connect();

@@ -378,6 +378,12 @@ export class PgStockTransferRepository implements StockTransferRepository {
         throw new AppError(403, 'EXCESS_NOT_ALLOWED',
           'Receiving more than was sent needs a Manager; enter the quantity sent and report the difference');
       }
+      // Locations FOR SHARE, then the items FOR SHARE in id order (the send's
+      // order): the approval setting read below cannot change before commit.
+      await client.query('SELECT 1 FROM stock_location WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE',
+        [[header.from_location_id, header.to_location_id]]);
+      await client.query('SELECT 1 FROM item_master WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE',
+        [[...new Set(ordered.map(o => o.line.item_id))].sort()]);
       // ADR-0019 1.4a / Q-038: for an item that needs approval going into a
       // kitchen, nothing beyond what was sent (and so approved) is received,
       // whoever receives (database trigger as backstop). Current setting applies.
@@ -399,8 +405,6 @@ export class PgStockTransferRepository implements StockTransferRepository {
       const excessLines = ordered.flatMap(({ line }, i) => (quantities.rows[i]!.has_excess
         ? [{ lineNo: line.line_no, itemId: line.item_id, quantity: quantities.rows[i]!.excess }] : []));
 
-      await client.query('SELECT 1 FROM stock_location WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE',
-        [[header.from_location_id, header.to_location_id]]);
       await lockPairs(client, [
         ...ordered.map(({ line }) => ({ itemId: line.item_id, locationId: header.to_location_id })),
         ...excessLines.map(l => ({ itemId: l.itemId, locationId: header.from_location_id })),

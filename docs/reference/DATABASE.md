@@ -1303,7 +1303,9 @@ Generated from migrations up to `202612090050_inventory_kitchen_demand` (18 appl
 
 **Constraint triggers**
 
+- `stock_movement_approval_kitchen_stock_up_audited`: `TRIGGER DEFERRABLE INITIALLY DEFERRED`
 - `stock_movement_count_reason`: `TRIGGER DEFERRABLE INITIALLY DEFERRED`
+- `stock_movement_receipt_linked`: `TRIGGER DEFERRABLE INITIALLY DEFERRED`
 - `stock_movement_transfer_linked`: `TRIGGER DEFERRABLE INITIALLY DEFERRED`
 
 **Indexes**
@@ -1321,10 +1323,13 @@ Generated from migrations up to `202612090050_inventory_kitchen_demand` (18 appl
 
 | Name | Definition |
 | --- | --- |
+| `stock_movement_approval_kitchen_stock_up_audited` | `AFTER INSERT DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (new.movement_type = 'OPENING'::text OR new.movement_type = 'ADJUSTMENT'::text AND new.quantity_delta > 0::numeric) EXECUTE FUNCTION inventory_check_approval_item_kitchen_stock_up_audited()` |
 | `stock_movement_count_reason` | `AFTER INSERT DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (new.movement_type = 'ADJUSTMENT'::text AND btrim(new.reason) ~~* 'stock count cnt-%'::text) EXECUTE FUNCTION inventory_check_count_adjustment_linked()` |
 | `stock_movement_no_delete` | `BEFORE DELETE FOR EACH ROW EXECUTE FUNCTION inventory_reject_history_mutation()` |
 | `stock_movement_no_truncate` | `BEFORE TRUNCATE FOR EACH STATEMENT EXECUTE FUNCTION inventory_reject_history_mutation()` |
 | `stock_movement_no_update` | `BEFORE UPDATE FOR EACH ROW EXECUTE FUNCTION inventory_reject_history_mutation()` |
+| `stock_movement_receipt_kitchen_approval` | `BEFORE INSERT FOR EACH ROW WHEN (new.movement_type = 'RECEIPT'::text) EXECUTE FUNCTION inventory_refuse_approval_item_receipt_movement()` |
+| `stock_movement_receipt_linked` | `AFTER INSERT DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (new.movement_type = 'RECEIPT'::text) EXECUTE FUNCTION inventory_check_receipt_movement_linked()` |
 | `stock_movement_transfer_linked` | `AFTER INSERT DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (new.movement_type = ANY (ARRAY['TRANSFER_OUT'::text, 'TRANSFER_IN'::text, 'TRANSFER_RETURN'::text, 'TRANSFER_EXCESS_OUT'::text])) EXECUTE FUNCTION inventory_check_transfer_movement_linked()` |
 | `stock_movement_validate` | `BEFORE INSERT FOR EACH ROW EXECUTE FUNCTION inventory_validate_stock_movement()` |
 | `stock_movement_zz_ledger_seq` | `BEFORE INSERT FOR EACH ROW EXECUTE FUNCTION inventory_stamp_ledger_seq()` |
@@ -2175,7 +2180,9 @@ Bodies are in the migration files.
 | `inventory_block_deactivation_with_open_count` |  | `trigger` | plpgsql |
 | `inventory_block_deactivation_with_open_requisitions` |  | `trigger` | plpgsql |
 | `inventory_block_deactivation_with_pending_transfers` |  | `trigger` | plpgsql |
+| `inventory_check_approval_item_kitchen_stock_up_audited` |  | `trigger` | plpgsql |
 | `inventory_check_count_adjustment_linked` |  | `trigger` | plpgsql |
+| `inventory_check_receipt_movement_linked` |  | `trigger` | plpgsql |
 | `inventory_check_requisition_status` | `p_id uuid` | `void` | plpgsql |
 | `inventory_check_requisition_status_trigger` |  | `trigger` | plpgsql |
 | `inventory_check_settlement_finalised` |  | `trigger` | plpgsql |
@@ -2201,6 +2208,7 @@ Bodies are in the migration files.
 | `inventory_refuse_approval_item_excess` |  | `trigger` | plpgsql |
 | `inventory_refuse_approval_item_kitchen_stock_up` |  | `trigger` | plpgsql |
 | `inventory_refuse_approval_item_receipt_at_kitchen` |  | `trigger` | plpgsql |
+| `inventory_refuse_approval_item_receipt_movement` |  | `trigger` | plpgsql |
 | `inventory_reject_history_mutation` |  | `trigger` | plpgsql |
 | `inventory_requisition_derived_status` | `p_id uuid` | `text` | sql |
 | `inventory_stamp_ledger_seq` |  | `trigger` | plpgsql |
