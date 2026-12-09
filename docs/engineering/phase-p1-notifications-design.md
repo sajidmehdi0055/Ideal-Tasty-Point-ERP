@@ -412,3 +412,82 @@ One **notification worker** runs inside every API process (`startNotificationWor
 - **Wake-up:** producers `pg_notify('outbox')` in the business transaction; the worker also polls every 5 seconds (outbox, push) and 15 seconds (timers). Polling is a single indexed query, negligible load.
 - **Order per record:** processing a resolve event locks the open need events of that record (`FOR UPDATE`, not SKIP LOCKED), so it waits for a need event that is being processed at that moment and then resolves its fresh notifications. A need event processed **after** its resolve event finds `resolved_at` already set and creates nothing. User cursors are always locked in user-id order, so two worker transactions cannot deadlock on them.
 - **Failures:** an event that throws gets `attempts + 1`, `last_error` (a code), and `next_attempt_at` with back-off (5 s, 30 s, 2 min, 10 min, then hourly). After 10 attempts the worker logs `NOTIFICATION_EVENT_STUCK` (event id and type only) at error level on every further attempt. The Owner's settings screen shows the number of stuck events and failed pushes (8.4).
+
+---
+
+## 6. First events and producer hooks (event list PROPOSED — NQ-1)
+
+ADR-0020 D-03 proposed "demand approval, minus stock, excess receipt, new order, order ready, rider assigned". The last three belong to POS and Delivery and come with those modules. For the store pilot the Master's brief proposes the six Inventory events below.
+
+### 6.1 Event types, recipients and what they carry
+
+| Event type | Kind, buttons | Recipients: required permission and scope (2.4) | Facts (2.3; never balances) | Opens | Resolved by |
+|---|---|---|---|---|---|
+| `requisition.approval_needed` — demand line needs approval | ACTION, Approve / Reject | `requisition.approve`; location = the demand's kitchen (Kitchen users only if that kitchen is theirs) | requisition id and number, kitchen name, created by name, needed by, waiting lines `[{ line_id, item_code, item_name, requested_quantity, unit }]` (at most 20; more → no buttons, "Open" only), total waiting count | `/stock/demands/:id` | `requisition.approval_resolved`: no line WAITING any more (decided, closed, or demand cancelled) |
+| `requisition.ready_to_send` — demand ready to send (Store Keeper) | ACTION, no buttons ("Open" → Send from demand) | `requisition.fulfil`; location = the demand's kitchen | requisition id and number, kitchen name, number of lines that can be sent, needed by | `/stock/demands/:id` | `requisition.ready_resolved`: nothing left that can be sent (all sent, closed or cancelled) |
+| `stock.went_negative` — stock went below zero | INFO | `stock.negative.view` (requires `stock.view`); location = where it went below zero | item code and name, location name, the document that did it (`TRF-…`) — **no balance**; the Minus stock screen shows it to people allowed to see it | `/stock/negative` | — (information) |
+| `transfer.excess_received` — more received than sent | INFO | `stock.negative.view` (PROPOSED: the people who watch the minus list, ADR-0018 D-03); location = the sending location | transfer number, from / to names, received-by name, lines `[{ item_name, sent_quantity, received_quantity, unit }]` (transfer quantities, not balances) | `/stock/transfers?open=:id` | — (information) |
+| `transfer.arrived` — transfer sent to a kitchen, waiting to be received | ACTION, no buttons ("Open" → Receive) | `transfer.receive`, **and only users linked to that kitchen** (Kitchen role), location = the destination; Store Keepers and Managers are not told about every kitchen transfer (PROPOSED) | transfer number, from location name, to location name, demand number if any, number of lines | `/stock/transfers?open=:id` | `transfer.arrival_resolved`: received or cancelled |
+| `count.submitted` — count submitted for review | ACTION, no buttons ("Open" → Review) | `count.finalise`; location = the counted location | count number, location name, round, number of lines, submitted by name — **no counted or book quantities, no differences** (blind count 5.6) | `/stock/counts/:id` | `count.review_resolved`: finalised, sent back for recount, or cancelled |
+
+Titles (English on screen, as the rest of the ERP): "Approval needed: REQ-000042 (Upper Kitchen)", "Ready to send: REQ-000042", "Below zero: Chicken at Main Store", "More received than sent: TRF-000311", "Transfer arriving: TRF-000312 from Main Store", "Count to review: CNT-000007 (Main Store)". Texts are built in one place (`notifications/domain/templates.ts`) from the facts.
+
+`stock.went_negative` is raised only when a balance **crosses** from zero or above to below zero, not for every further movement while it is already negative (the minus list already shows those). PROPOSED with NQ-1.
+
+### 6.2 Producer hooks (transactional outbox)
+
+Producers call one function with the transaction's own client:
+
+```ts
+// backend/src/platform/outbox/outbox-writer.ts
+appendOutboxEvent(client: PoolClient, event: {
+  id, eventType, branchId, entityType, entityId, locationId, facts, dedupeKey, actorId,
+}): Promise<void>   // INSERT … ON CONFLICT (dedupe_key) DO NOTHING; then SELECT pg_notify('outbox', '')
+```
+
+It is called inside the existing `withTransaction(pool, client => …)` blocks of the Inventory repositories, **after** the business writes, so the event exists if and only if the change committed. The facts are validated by the producer's zod schema before the insert (an invalid event is a programming error and fails the business call in tests, never silently).
+
+| Where (repository method) | Condition, checked on the state after the change, in the same transaction | Event(s); dedupe key |
+|---|---|---|
+| `PgRequisitionRepository.create` | some line WAITING | `requisition.approval_needed`; `req:<id>:approval:create` |
+| | some line has `can_send_quantity > 0` | `requisition.ready_to_send`; `req:<id>:ready:create` |
+| `PgRequisitionRepository.decide` | no line WAITING any more | `requisition.approval_resolved` (outcome APPROVED / REJECTED / MIXED, by name); `req:<id>:approval:resolved:<first decision id>` |
+| | an APPROVE made `can_send_quantity > 0` | `requisition.ready_to_send`; `req:<id>:ready:decision:<first decision id>` |
+| `PgRequisitionRepository.send` | nothing left to send | `requisition.ready_resolved` (outcome SENT); `req:<id>:ready:resolved:<transfer id>` |
+| | always (it is a transfer into a kitchen) | `transfer.arrived`; `trf:<transfer id>:sent` |
+| | a line's source balance crossed below zero | `stock.went_negative`; `neg:<item>:<location>:<movement id>` |
+| `PgRequisitionRepository.closeLines` / `cancel` | no line WAITING / nothing left to send | `requisition.approval_resolved` / `requisition.ready_resolved` (outcome CLOSED / CANCELLED); keyed by the closure or `cancel` |
+| `PgStockTransferRepository.send` (direct) | destination is a kitchen or kitchen freezer and the source is not that kitchen (`inventory_is_into_kitchen`) | `transfer.arrived`; `trf:<id>:sent` |
+| | crossing below zero | `stock.went_negative` |
+| `PgStockTransferRepository.receive` | always for a transfer that raised `transfer.arrived` | `transfer.arrival_resolved` (RECEIVED, by name); `trf:<id>:arrival:resolved` |
+| | some line received above sent | `transfer.excess_received`; `trf:<id>:excess` |
+| | the `TRANSFER_EXCESS_OUT` crossed the source below zero | `stock.went_negative` |
+| `PgStockTransferRepository.cancel` | transfer had raised `transfer.arrived` | `transfer.arrival_resolved` (CANCELLED) |
+| | linked to a demand and the quantity came back (OQ-3) | `requisition.ready_to_send`; `req:<id>:ready:transfer_cancel:<transfer id>` |
+| `PgItemRepository.update` | `needs_kitchen_approval` switched on and undecided lines of open demands became WAITING (OQ-2) | `requisition.approval_needed` per affected demand; `req:<id>:approval:item:<item id>:<audit id>` |
+| `PgStockCountRepository.submit` | always | `count.submitted`; `cnt:<id>:submitted:<round>` |
+| `PgStockCountRepository.sendBack` / `finalise` / `cancel` | always | `count.review_resolved` (SENT_BACK / FINALISED / CANCELLED); `cnt:<id>:review:resolved:<round>` |
+
+The "crossed below zero" test uses the balance before and after that the ADR-0018 send / receive path already computes under the item+location lock for its warning, so it adds no query and no race.
+
+**Why explicit calls, not database triggers.** Triggers would also catch writes that bypass the repositories, but events need context the database does not have cleanly (actor name, which kitchen, the outcome wording), and TypeScript producers are easier to test. A notification is a convenience, not a control: the rules themselves stay enforced by the existing triggers, and the demand, transfer, count and minus lists remain the source of truth, so a missed notification can delay a person but never break a rule. Each hook gets an integration test (section 13). Data imports (ADR-0017) produce no events.
+
+---
+
+## 7. Offline constraints for P4 (local server) — constraints, not the sync design
+
+ADR-0020 D-02: a local server in the restaurant with its own database copy, the hosted server in the cloud, two-way sync, one home per record. D-03: inside the restaurant notifications keep working over WiFi through the local server when the internet is down. P1 is built for one server; these rules keep P4 possible without redesign:
+
+1. **Notifications are produced on the home node of the record that changed.** Restaurant operations (demands, transfers, counts, stock) are homed on the local server, so their outbox events and notifications are created there, by the same worker code. Online orders (later) are homed in the cloud. `outbox_event.home_node` and `notification.home_node` carry the `NODE_ID` setting from P1 on ('main' until P4).
+2. **Live alerts inside the restaurant need no internet.** Phones and tablets on the restaurant WiFi hold their SSE stream to the local server, which runs the worker and `LISTEN` against its own database. Demand created in the kitchen → Manager's phone on WiFi gets it in under a second with the internet down.
+3. **Phone push needs the internet.** Push services (Google, Apple, Mozilla) are on the internet; with the line down, a phone whose app is closed receives nothing until it is back. Devices that must alert during an outage (store and kitchen tablets) keep the app open on WiFi with sound on (NQ-7). This is a platform limit, not a design choice.
+4. **One origin for staff apps.** A web app's login, service worker and push subscription belong to one origin (scheme + host + port). If the local and hosted servers had different addresses, every phone would have two separate apps. Recommended for P4: the **same hostname** inside and outside (restaurant router / DNS points it to the local server, the internet to the hosted one), with a valid HTTPS certificate on both. Then one subscription works with both nodes.
+5. **One push sender per notification: its home node**, using the **same VAPID key pair** on both nodes (installed as a secret on each). The local server sends pushes itself whenever it has internet (fastest; no wait for sync). `push_delivery` rows are node-local and are **never synced**; the hosted server never pushes a notification whose `home_node` is the local server. After an outage the local server sends what is still pending, but skips anything resolved or older than its TTL (3.2), so a backlog does not flood phones.
+6. **Sync without duplicates.**
+   - Ids are UUIDs created on the home node; dedupe keys are unique per home; sync applies rows by id (insert-if-absent), so a replayed batch changes nothing.
+   - `outbox_event` is the home node's work queue; the other node never processes an event it did not create (a synced copy, if P4 syncs it at all, arrives with `processed_at` set).
+   - `notification` rows sync to the other node so the Owner outside sees restaurant alerts in the centre. The fields a person changes elsewhere are **set-once** (`read_at`, `acted_at`, `resolved_at`): merge rule "keep the earliest non-null", which never conflicts.
+   - `change_seq` is node-local and is not synced; each node numbers changes as it applies them. The SSE id is `<node>:<seq>`; a client whose `Last-Event-ID` names the other node gets `reset` and reloads the list.
+   - `notification_action` rows sync one way to the other node (append-only, insert-if-absent).
+7. **Actions go to the home node.** Approving a demand homed on the local server is a write on the local server. When the Owner outside approves while the restaurant is offline, the hosted server must not apply it (that would fork the record); it answers a clear error (proposed `503 HOME_NODE_UNREACHABLE`, "The restaurant server is offline; try again when it is back"). Whether such actions may be queued and applied later is a P4 decision.
+8. **Escalation timers run on the home node**, with its database clock. During an outage, steps that reach people outside the restaurant only arrive by push once the internet is back.
