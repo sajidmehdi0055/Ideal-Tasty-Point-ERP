@@ -1,4 +1,32 @@
-# Current Handoff — ADR-0018 negative stock on transfers + ADR-0017 import tool and demo data — fast-forwarded to main 9ef3a24, NOT pushed
+# Current Handoff — ADR-0019 slice S1 Kitchen login (+ ADR-0018 update) — fast-forwarded to main 574e142, NOT pushed
+
+Date: 2026-12-09. Branch `feat/kitchen-s1` (from c47ba10, merged with main 2aa20d7 and `feat/kitchen-demand-design`). Authority: owner answers Q-032 to Q-038 ([ADR-0019](../decisions/ADR-0019-kitchen-demand-and-stock-count.md) with two update sections); design docs/engineering/phase4-kitchen-demand-count-design.md (revision 2, security design review PASS WITH NOTES, findings folded in). Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; additive migration `202612090020_identity_kitchen_role`, not run on any real database).
+
+## What
+
+- Role **Kitchen**: every role check (users, security log, permission matrix, 11 inventory audit tables); `app_user.kitchen_location_id` (required for Kitchen, an active KITCHEN location of the branch; kitchen cannot be deactivated while linked; reactivation re-checks). Kitchen starting permissions: item / location / transfer view, transfer receive.
+- Kitchen scoping: a Kitchen user reaches only transfers to their kitchen and its freezers (others 404), stock views limited to that set; fail closed without a link. Sidebar shows only Stock Transfers for Kitchen.
+- ADR-0018 update: `transfer.receive_excess` (Owner, Manager, Store Keeper where it holds `transfer.receive`; not Kitchen) and `403 EXCESS_NOT_ALLOWED`; `409 STOCK_WILL_GO_NEGATIVE` hides balances from callers without `stock.view`.
+- Design and decision docs for kitchen demand and stock count (S2, S3 not built yet).
+
+## Verification
+
+Backend unit 22 / 787, integration 14 / 217; frontend 52 / 703; backup script tests 64 / 0; typecheck, lint, build clean.
+
+## Independent review
+
+- Security **PASS WITH NOTES** on 574e142 (Kitchen IDOR, fail-closed, audit roles, migration Down, seeding verified on PostgreSQL). Notes, all assigned to S2: transfer scope by destination only (design says source or destination); `import_batch.actor_role` lacks KITCHEN; non-location screens stay branch-wide if granted to Kitchen (as designed).
+- QA **PASS WITH NOTES** on 574e142 (live demo database, 8 / 8 mutations). Notes: granting `transfer.receive` later on the matrix does not add `transfer.receive_excess`; an Owner can grant `transfer.receive_excess` to Kitchen; the warning without numbers names only the location, not the items.
+
+## Next recommended action
+
+1. Slice S2 (approval setting + kitchen demand) on `feat/kitchen-s2`, including the notes above; then S3 (stock count).
+2. Owner runs `Claude outputs/ITP-upgrade-erp_local.ps1` when ready (now also needs the Kitchen migration; script to be refreshed).
+3. Module discussion chats (owner, 2026-12-09): one chat per future module for requirements only; summaries come back to this Master chat.
+
+---
+
+## Previous handoff — ADR-0018 negative stock on transfers + ADR-0017 import tool and demo data — fast-forwarded to main 9ef3a24, NOT pushed
 
 Date: 2026-12-09. Branch `integ/phase3-adr18` (c47ba10) = `feat/negative-stock` (ADR-0018) + `fix/qa-notes-adr16` (96ab6d0, QA notes on ed1b625) + `feat/data-import` / `feat/data-import-ui` (ADR-0017 D-01/D-02), then `fix/import-sec-r4` (9ef3a24). Authority: owner answer to Q-031 ([ADR-0018](../decisions/ADR-0018-negative-stock-transfers.md)); owner instruction "dummy data" ([ADR-0017](../decisions/ADR-0017-data-import-demo-data-backup.md)). Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; two additive migrations, not run on any real database).
 
@@ -25,37 +53,6 @@ Backend unit 21 / 773, integration 13 / 202; frontend 51 / 685; backup script te
 
 1. Kitchen slice S1 (Kitchen login) on `feat/kitchen-s1`, then S2 (approval setting + demand) and S3 (stock count) per docs/engineering/phase4-kitchen-demand-count-design.md and ADR-0019.
 2. Follow-up: demo-load guard across branches, units and brands.
-
----
-
-## Previous handoff — ADR-0016 owner rules + ADR-0017 backup/restore — fast-forwarded to main ed1b625, NOT pushed
-
-Date: 2026-12-09. Branches: `feat/owner-rules-q028-030` (from main 3fd2990; merges `feat/adr16-backend`, `feat/adr16-frontend`, `feat/backup-restore`) and `fix/review-minors-r3` (ed1b625). Authority: owner answers Q-028, Q-029, Q-030 ([ADR-0016](../decisions/ADR-0016-owner-rules-brand-inactive-transfer-receive.md)); owner instruction to continue Phase 3 with dummy data ([ADR-0017](../decisions/ADR-0017-data-import-demo-data-backup.md), only D-03 in this merge). Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; no migration).
-
-## What
-
-- Brand names fixed after creation (`409 BRAND_NAME_LOCKED`); inactive item, supplier, brand, pack variant, pack unit and location refused in new purchases, pack variants, POs, receipts, opening stock, adjustments and transfer send (`BRAND_INACTIVE`, `UOM_INACTIVE` new); pickers show active records only; transfer receive form with Sent / Received (pre-filled, editable) / Difference / Reason.
-- Item rows read `FOR SHARE` in receipt, PO, stock and transfer writes, so a concurrent deactivation cannot slip in (security review fix).
-- Backup / restore-test scripts (bash + PowerShell) and docs/engineering/BACKUP-RESTORE.md; owner-only ACL and junction check on Windows.
-
-## Verification
-
-Backend unit 17 / 682, integration 11 / 169; frontend 47 / 630; backup script tests 58 / 0; typecheck, lint, build clean. PowerShell scripts not executed (no Windows in the workspace).
-
-## Independent review
-
-- Security **PASS WITH NOTES** on f41aa29 (3 MINOR, 2 NOTE), all fixed in ed1b625 and re-reviewed: **PASS**, no deadlock risk from the new shared locks.
-- QA **PASS WITH NOTES** on ed1b625 (live API + Chromium, real backup and restore-test, 15 / 15 mutations caught). Open for a follow-up: (1) MINOR pack pickers in Record purchase / Receive goods still list packs whose brand or pack unit is inactive; (2) MINOR "Against a purchase order" lists open POs of an inactive supplier; (3) NOTE no integration test for an adjustment refusing an inactive item/location; (4) NOTE ADR-0016 says "the Owner reactivates" an item, but items have no active toggle yet; (5) NOTE `backup.ps1` leaves a `.dump` without `.sha256` if writing the checksum fails.
-
-## Open owner questions
-
-Q-028 remainder (Generic / No Brand), Q-027, Q-020 to Q-026; kitchen requisition details (being asked).
-
-## Next recommended action
-
-1. Follow-up branch for the QA notes above.
-2. Owner runs `Claude outputs/ITP-upgrade-erp_local.ps1` (backup, migrations, grants, first Owner) — approved by the owner, not yet run.
-3. Merge the import tool (ADR-0017 D-01/D-02) and negative stock on transfers (ADR-0018) after their reviews.
 
 ---
 

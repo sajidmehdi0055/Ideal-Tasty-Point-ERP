@@ -2194,3 +2194,34 @@ Q-027; new from Phase 2: protect "Generic / No Brand"; block inactive items / su
 ## Next recommended action
 
 1. Owner approval to run the identity migrations on `erp_local`, then Phase 3 (data import, backup, installation).
+
+---
+
+## Handoff — ADR-0016 owner rules + ADR-0017 backup/restore — fast-forwarded to main ed1b625, NOT pushed
+
+Date: 2026-12-09. Branches: `feat/owner-rules-q028-030` (from main 3fd2990; merges `feat/adr16-backend`, `feat/adr16-frontend`, `feat/backup-restore`) and `fix/review-minors-r3` (ed1b625). Authority: owner answers Q-028, Q-029, Q-030 ([ADR-0016](../decisions/ADR-0016-owner-rules-brand-inactive-transfer-receive.md)); owner instruction to continue Phase 3 with dummy data ([ADR-0017](../decisions/ADR-0017-data-import-demo-data-backup.md), only D-03 in this merge). Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; no migration).
+
+## What
+
+- Brand names fixed after creation (`409 BRAND_NAME_LOCKED`); inactive item, supplier, brand, pack variant, pack unit and location refused in new purchases, pack variants, POs, receipts, opening stock, adjustments and transfer send (`BRAND_INACTIVE`, `UOM_INACTIVE` new); pickers show active records only; transfer receive form with Sent / Received (pre-filled, editable) / Difference / Reason.
+- Item rows read `FOR SHARE` in receipt, PO, stock and transfer writes, so a concurrent deactivation cannot slip in (security review fix).
+- Backup / restore-test scripts (bash + PowerShell) and docs/engineering/BACKUP-RESTORE.md; owner-only ACL and junction check on Windows.
+
+## Verification
+
+Backend unit 17 / 682, integration 11 / 169; frontend 47 / 630; backup script tests 58 / 0; typecheck, lint, build clean. PowerShell scripts not executed (no Windows in the workspace).
+
+## Independent review
+
+- Security **PASS WITH NOTES** on f41aa29 (3 MINOR, 2 NOTE), all fixed in ed1b625 and re-reviewed: **PASS**, no deadlock risk from the new shared locks.
+- QA **PASS WITH NOTES** on ed1b625 (live API + Chromium, real backup and restore-test, 15 / 15 mutations caught). Open for a follow-up: (1) MINOR pack pickers in Record purchase / Receive goods still list packs whose brand or pack unit is inactive; (2) MINOR "Against a purchase order" lists open POs of an inactive supplier; (3) NOTE no integration test for an adjustment refusing an inactive item/location; (4) NOTE ADR-0016 says "the Owner reactivates" an item, but items have no active toggle yet; (5) NOTE `backup.ps1` leaves a `.dump` without `.sha256` if writing the checksum fails.
+
+## Open owner questions
+
+Q-028 remainder (Generic / No Brand), Q-027, Q-020 to Q-026; kitchen requisition details (being asked).
+
+## Next recommended action
+
+1. Follow-up branch for the QA notes above.
+2. Owner runs `Claude outputs/ITP-upgrade-erp_local.ps1` (backup, migrations, grants, first Owner) — approved by the owner, not yet run.
+3. Merge the import tool (ADR-0017 D-01/D-02) and negative stock on transfers (ADR-0018) after their reviews.
