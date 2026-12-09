@@ -3,7 +3,7 @@ import type {
   AuditEvent, IdentityRepository, PermissionGrants, IdentityTransaction, KitchenLinkLocation, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionRecord, UserChanges,
 } from '../../../src/identity/application/identity-repository.js';
 import type { Role, UserRecord } from '../../../src/identity/domain/user.js';
-import { GRANTABLE_CODES, KITCHEN_STARTING_CODES, type EditableRole, type PermissionOverride } from '../../../src/identity/domain/permissions.js';
+import { effectivePermissions, GRANTABLE_CODES, KITCHEN_STARTING_CODES, type EditableRole, type PermissionOverride } from '../../../src/identity/domain/permissions.js';
 
 interface StoredSession extends SessionRecord {
   refresh_token_hash: string;
@@ -176,4 +176,11 @@ export class InMemoryIdentityRepository implements IdentityRepository {
     this.sessions.set(sessionId, { ...session, last_used_at: now, idle_expires_at: idleExpiresAt });
   }
   async appendAudit(event: AuditEvent) { this.audit.push(event); }
+  async listUsersWithPermission(branchId: string, code: string) {
+    return [...this.users.values()]
+      .filter(u => u.active && u.branch_id === branchId)
+      .filter(u => { const g = this.grantsOf(u.id, u.role); return effectivePermissions(u.role, g.rolePermissions, g.overrides).includes(code); })
+      .map(u => ({ userId: u.id, role: u.role, kitchenLocationId: u.kitchen_location_id }))
+      .sort((a, b) => (a.userId < b.userId ? -1 : 1));
+  }
 }

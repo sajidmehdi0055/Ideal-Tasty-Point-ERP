@@ -45,6 +45,9 @@ import { registerImportRoutes } from './data-import/api/import-routes.js';
 import type { StockCountRepository } from './inventory/application/stock-count-repository.js';
 import { StockCountService } from './inventory/application/stock-count-service.js';
 import { registerStockCountRoutes } from './inventory/api/stock-count-routes.js';
+import {
+  registerNotifications, type NotificationModuleOptions, type NotificationRuntime,
+} from './notifications/api/register-notifications.js';
 
 export interface AppOptions {
   repository: ItemRepository;
@@ -76,6 +79,19 @@ export interface AppOptions {
   authProvider?: AuthContextProvider;
   /** Registers /api/auth/* and /api/users/* (ADR-0014). */
   identity?: IdentityOptions;
+  /**
+   * Registers /api/notifications* and runs the notification worker in this
+   * process (ADR-0020 D-03, P1a). Must use the same pool as the Inventory
+   * repositories: their transactions write the outbox.
+   */
+  notifications?: NotificationModuleOptions;
+}
+
+const runtimes = new WeakMap<object, NotificationRuntime>();
+
+/** The notification worker, listener and stream hub of an app built with `notifications` (tests, server). */
+export function notificationRuntimeOf(app: object): NotificationRuntime | undefined {
+  return runtimes.get(app);
 }
 
 export function buildApp(options: AppOptions) {
@@ -92,8 +108,8 @@ export function buildApp(options: AppOptions) {
     request.log.error({ requestId: request.id, errorName: error instanceof Error ? error.name : 'UnknownError' }, 'Item operation failed');
     return reply.code(500).send({ error: 'INTERNAL_ERROR', message: 'Operation failed' });
   });
-  const identityProvider = options.identity ? registerIdentity(app, options.identity) : undefined;
-  const authProvider = options.authProvider ?? identityProvider ?? (async () => null);
+  const identity = options.identity ? registerIdentity(app, options.identity) : undefined;
+  const authProvider = options.authProvider ?? identity?.provider ?? (async () => null);
   const services = {
     items: new ItemService(options.repository),
     uoms: new UomService(options.uomRepository),
@@ -126,6 +142,11 @@ export function buildApp(options: AppOptions) {
   }
   if (options.importRepository) {
     registerImportRoutes(app, new ImportService(options.importRepository, services), authProvider);
+  }
+  if (options.notifications) {
+    // With an injected test provider the identity stream check would not know its users.
+    const streamAuth = options.authProvider ? undefined : identity?.streamAuth;
+    runtimes.set(app, registerNotifications(app, options.notifications, authProvider, streamAuth));
   }
   return app;
 }

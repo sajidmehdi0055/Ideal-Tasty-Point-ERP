@@ -18,8 +18,15 @@ import { IdentityConfigError, loadIdentityConfig, type IdentityConfig } from './
 import { PgIdentityRepository } from './identity/persistence/pg-identity-repository.js';
 import { PgStockCountRepository } from './inventory/persistence/pg-stock-count-repository.js';
 import { PgImportRepository } from './data-import/persistence/pg-import-repository.js';
+import { nodeId } from './platform/node.js';
 
-const env = z.object({ DATABASE_URL: z.string().min(1), PORT: z.coerce.number().int().min(1).max(65535).default(3000) }).parse(process.env);
+const env = z.object({
+  DATABASE_URL: z.string().min(1),
+  PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  // P1 notifications (design 11.3): technical settings, not business rules.
+  NOTIFICATION_WORKER: z.enum(['on', 'off']).default('on'),
+  NOTIFICATION_MAX_STREAMS: z.coerce.number().int().min(1).max(100_000).default(500),
+}).parse(Object.fromEntries(Object.entries(process.env).filter(([, value]) => value !== '')));
 let identityConfig: IdentityConfig;
 try {
   identityConfig = loadIdentityConfig(process.env);
@@ -30,6 +37,7 @@ try {
   process.exit(1);
 }
 const pool = new Pool({ connectionString: env.DATABASE_URL });
+const identityRepository = new PgIdentityRepository(pool);
 // The real AuthContext provider (ADR-0014): Bearer access token -> session and
 // user loaded from the database on every request. No header-to-role shortcut.
 const app = buildApp({
@@ -47,7 +55,12 @@ const app = buildApp({
   requisitionRepository: new PgRequisitionRepository(pool),
   importRepository: new PgImportRepository(pool),
   stockCountRepository: new PgStockCountRepository(pool),
-  identity: { repository: new PgIdentityRepository(pool), config: identityConfig },
+  identity: { repository: identityRepository, config: identityConfig },
+  // ADR-0020 D-03 / P1a: live notifications; the worker runs in this process unless NOTIFICATION_WORKER=off.
+  notifications: {
+    pool, directory: identityRepository, node: nodeId(), worker: env.NOTIFICATION_WORKER === 'on',
+    stream: { maxStreams: env.NOTIFICATION_MAX_STREAMS },
+  },
 });
 if (!identityConfig.cookieSecure) {
   app.log.warn('AUTH_COOKIE_SECURE is false: the refresh cookie is sent without the Secure flag. Any deployment served over HTTPS must set AUTH_COOKIE_SECURE=true.');

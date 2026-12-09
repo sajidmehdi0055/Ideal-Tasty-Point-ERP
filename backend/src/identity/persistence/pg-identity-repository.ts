@@ -4,7 +4,7 @@ import { AppError } from '../../errors.js';
 import type {
   PermissionGrants, AuditEvent, IdentityRepository, IdentityTransaction, KitchenLinkLocation, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionRecord, UserChanges,
 } from '../application/identity-repository.js';
-import type { EditableRole, PermissionOverride } from '../domain/permissions.js';
+import { effectivePermissions, type EditableRole, type PermissionOverride } from '../domain/permissions.js';
 import type { Role, UserRecord } from '../domain/user.js';
 
 // kitchen_location_name: the linked kitchen's name (ADR-0019 D-02); the unqualified
@@ -318,6 +318,17 @@ export class PgIdentityRepository implements IdentityRepository {
 
   async appendAudit(event: AuditEvent): Promise<void> {
     await appendAudit(this.pool, event);
+  }
+
+  async listUsersWithPermission(branchId: string, code: string): Promise<{ userId: string; role: Role; kitchenLocationId: string | null }[]> {
+    const result = await this.pool.query<{ id: string; role: Role; kitchen_location_id: string | null; role_permissions: string[]; overrides: PermissionOverride[] }>(
+      `SELECT u.id, u.role, u.kitchen_location_id, ${GRANTS_SELECT}
+       FROM app_user u WHERE u.active AND u.branch_id = $1 ORDER BY u.id`,
+      [branchId],
+    );
+    return result.rows
+      .filter(row => effectivePermissions(row.role, toGrants(row, row.role).rolePermissions, row.overrides).includes(code))
+      .map(row => ({ userId: row.id, role: row.role, kitchenLocationId: row.kitchen_location_id }));
   }
 }
 

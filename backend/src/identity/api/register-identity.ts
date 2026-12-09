@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { AuthContextProvider } from '../../auth/context.js';
+import type { AuthContext, AuthContextProvider } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { AuthService, type ResolvedSession } from '../application/auth-service.js';
 import type { IdentityRepository } from '../application/identity-repository.js';
@@ -16,6 +16,20 @@ export interface IdentityOptions {
   clock?: () => Date;
 }
 
+/** Who opened a live stream and until when its access token is valid (used by the notification stream). */
+export interface StreamSession { context: AuthContext; sessionId: string | null; expiresAt: Date }
+
+/** Authenticates a long-lived stream and re-checks it later without touching the session. */
+export interface StreamSessionAuth {
+  open(request: FastifyRequest): Promise<StreamSession>;
+  recheck(session: StreamSession): Promise<AuthContext | null>;
+}
+
+export interface RegisteredIdentity {
+  provider: AuthContextProvider;
+  streamAuth: StreamSessionAuth;
+}
+
 /**
  * Registers /api/auth/*, /api/users/* and /api/permissions* and returns the real AuthContext
  * provider. That provider is the one central place that enforces
@@ -24,7 +38,7 @@ export interface IdentityOptions {
  * user-management routes). Only /api/auth/me, change-password and logout
  * bypass it, through the ungated session resolver.
  */
-export function registerIdentity(app: FastifyInstance, options: IdentityOptions): AuthContextProvider {
+export function registerIdentity(app: FastifyInstance, options: IdentityOptions): RegisteredIdentity {
   const clock = options.clock ?? (() => new Date());
   const auth = new AuthService(options.repository, options.config, clock);
   const users = new UserService(options.repository, options.config, clock);
@@ -49,8 +63,18 @@ export function registerIdentity(app: FastifyInstance, options: IdentityOptions)
     return session.context;
   };
 
+  const streamAuth: StreamSessionAuth = {
+    open: async request => {
+      const context = await provider(request);
+      const session = await resolveSession(request);
+      if (!context || !session) throw new AppError(401, 'UNAUTHENTICATED', 'Valid authorization context required');
+      return { context, sessionId: session.session.id, expiresAt: session.accessExpiresAt };
+    },
+    recheck: async session => (session.sessionId ? auth.recheckSession(session.sessionId) : null),
+  };
+
   registerAuthRoutes(app, auth, resolveSession, options.config.cookieSecure);
   registerUserRoutes(app, users, provider);
   registerPermissionRoutes(app, new PermissionService(options.repository, clock), provider);
-  return provider;
+  return { provider, streamAuth };
 }

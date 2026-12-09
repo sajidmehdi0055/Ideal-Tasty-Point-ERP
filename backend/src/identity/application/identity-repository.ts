@@ -140,4 +140,10 @@ export interface IdentityRepository {
   touchSession(sessionId: string, now: Date, idleExpiresAt: Date): Promise<void>;
   /** A standalone security-log row (e.g. a failed login for an unknown username). */
   appendAudit(event: AuditEvent): Promise<void>;
+  /**
+   * Active users of the branch whose effective permissions (ADR-0015, the
+   * same `effectivePermissions()` as login) include `code`, read now. The one
+   * identity read of the Notifications module (P1 design 2.4).
+   */
+  listUsersWithPermission(branchId: string, code: string): Promise<{ userId: string; role: Role; kitchenLocationId: string | null }[]>;
 }

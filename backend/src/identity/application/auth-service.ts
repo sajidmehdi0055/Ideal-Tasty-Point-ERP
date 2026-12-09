@@ -28,6 +28,8 @@ export interface ResolvedSession {
   /** Effective permission codes in catalog order (ADR-0015). */
   permissions: string[];
   context: AuthContext;
+  /** When the presented access token expires (an open notification stream closes with `reauth` then). */
+  accessExpiresAt: Date;
 }
 
 export function permissionsOf(user: Pick<UserRecord, 'role'>, grants: PermissionGrants): string[] {
@@ -290,11 +292,30 @@ export class AuthService {
     }
     const permissions = permissionsOf(user, grants);
     return {
-      user, session, permissions,
+      user, session, permissions, accessExpiresAt: new Date(claims.exp * 1000),
       context: {
         userId: user.id, role: user.role, branchId: user.branch_id, permissions: new Set(permissions),
         kitchenLocationId: user.kitchen_location_id,
       },
+    };
+  }
+
+  /**
+   * Re-checks an open session for a notification stream (P1 notifications
+   * design 3.1): session not revoked or expired, user active and not obliged
+   * to change the password, permissions read fresh. Does NOT touch the session:
+   * an open stream is not activity and never extends the idle life.
+   */
+  async recheckSession(sessionId: string): Promise<AuthContext | null> {
+    const found = await this.repository.findSessionWithUser(sessionId);
+    if (!found) return null;
+    const { session, user, grants } = found;
+    const now = this.clock();
+    if (session.revoked_at || now >= session.idle_expires_at || now >= session.absolute_expires_at) return null;
+    if (!user.active || user.must_change_password) return null;
+    return {
+      userId: user.id, role: user.role, branchId: user.branch_id, permissions: new Set(permissionsOf(user, grants)),
+      kitchenLocationId: user.kitchen_location_id,
     };
   }
 
