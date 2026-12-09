@@ -1,5 +1,5 @@
-// Live data L1 acceptance 6 (design 8.4): server time of every transfer and
-// demand write route, p50 / p95 over N calls, end to end over HTTP incl. COMMIT
+// Live data acceptance (L1 6, L2; design 8.4): server time of every transfer,
+// demand, count and stock write route, p50 / p95 over N calls, end to end over HTTP incl. COMMIT
 // and the deferred checks. Run it against the build before and after L1, each
 // on its own fresh disposable *_test / *_demo database with the demo data, and
 // compare p95 per route (budget: + 5 ms). WRITES DATA.
@@ -108,6 +108,81 @@ await measure('Demand cancel', async () => {
   const demand = await createDemand();
   return (await call('POST', `/api/inventory/requisitions/${demand.id}/cancel`, { reason: 'Perf audit' })).ms;
 });
+// ---- L2: stock writes (STOCK_POSITION) and counts (COUNT, finalise also STOCK_POSITION) ----
+const balancesNow = (await call('GET', '/api/inventory/stock/balances')).data;
+const suppliers = (await call('GET', '/api/inventory/suppliers')).data.filter(x => x.active);
+const packs = (await call('GET', '/api/inventory/pack-variants')).data.filter(x => x.active);
+const today = new Date(Date.now() + 5 * 3600 * 1000).toISOString().slice(0, 10);
+await measure('Stock adjustment', async () => (await call('POST', '/api/inventory/stock/adjustments', {
+  item_id: plain[0].id, location_id: main.id, quantity_delta: '1', reason: 'Perf audit',
+})).ms);
+const fresh = (await call('GET', '/api/inventory/items?active=true&limit=500')).data.filter(i => !balancesNow.some(b => b.item_id === i.id && b.location_id === kitchen.id) && !i.needs_kitchen_approval);
+let freshIndex = 0;
+await measure('Opening stock', async () => {
+  // A pair without history (opening must come first): items not yet stocked at the kitchen, then other locations.
+  const others = locations.filter(l => l.active && l.id !== main.id);
+  for (;;) {
+    const item = fresh[freshIndex % fresh.length];
+    const location = others[Math.floor(freshIndex / fresh.length) % others.length];
+    freshIndex += 1;
+    try {
+      return (await call('POST', '/api/inventory/stock/opening', { item_id: item.id, location_id: location.id, quantity: '5' })).ms;
+    } catch (error) {
+      if (!String(error).includes('409')) throw error;
+    }
+  }
+});
+const twoPacks = packs.filter((x, i, all) => all.findIndex(y => y.item_id === x.item_id) === i).slice(0, 2);
+await measure('Goods receipt, 2 lines', async () => (await call('POST', '/api/inventory/receipts', {
+  supplier_id: suppliers[0].id, location_id: main.id, receipt_date: today,
+  lines: twoPacks.map(x => ({ item_id: x.item_id, brand_id: x.brand_id, pack_variant_id: x.id, pack_quantity: '2', rate: '100' })),
+})).ms);
+// Counts at the store with the most stocked items other than the Main Store (one open count per location).
+const countAt = locations.filter(l => l.active && l.id !== main.id)
+  .map(l => ({ l, items: balancesNow.filter(b => b.location_id === l.id).map(b => b.item_id) }))
+  .sort((a, b) => b.items.length - a.items.length)[0];
+const countItems = countAt.items.slice(0, 3);
+const startCount = async () => (await call('POST', '/api/inventory/counts', { location_id: countAt.l.id, item_ids: countItems }));
+const enter = (c, quantity) => call('PUT', `/api/inventory/counts/${c.id}/entries`, { entries: c.lines.map(l => ({ line_id: l.id, counted_quantity: quantity })) });
+await measure('Count start, 3 lines', async () => {
+  const r = await startCount();
+  await call('POST', `/api/inventory/counts/${r.data.id}/cancel`, { reason: 'Perf audit' });
+  return r.ms;
+});
+await measure('Count save entries, 3 lines', async () => {
+  const c = (await startCount()).data;
+  const r = await enter(c, '7');
+  await call('POST', `/api/inventory/counts/${c.id}/cancel`, { reason: 'Perf audit' });
+  return r.ms;
+});
+await measure('Count submit', async () => {
+  const c = (await startCount()).data;
+  await enter(c, '7');
+  const r = await call('POST', `/api/inventory/counts/${c.id}/submit`, {});
+  await call('POST', `/api/inventory/counts/${c.id}/cancel`, { reason: 'Perf audit' });
+  return r.ms;
+});
+await measure('Count send back, 1 line', async () => {
+  const c = (await startCount()).data;
+  await enter(c, '7');
+  await call('POST', `/api/inventory/counts/${c.id}/submit`, {});
+  const r = await call('POST', `/api/inventory/counts/${c.id}/send-back`, { reason: 'Perf audit', line_ids: [c.lines[0].id] });
+  await call('POST', `/api/inventory/counts/${c.id}/cancel`, { reason: 'Perf audit' });
+  return r.ms;
+});
+let flip = 0;
+await measure('Count finalise, 3 adjusted lines', async () => {
+  const c = (await startCount()).data;
+  flip += 1;
+  await enter(c, String(1000 + flip));
+  await call('POST', `/api/inventory/counts/${c.id}/submit`, {});
+  return (await call('POST', `/api/inventory/counts/${c.id}/finalise`, { round: 1 })).ms;
+});
+await measure('Count cancel', async () => {
+  const c = (await startCount()).data;
+  return (await call('POST', `/api/inventory/counts/${c.id}/cancel`, { reason: 'Perf audit' })).ms;
+});
+
 if (process.env.PERF_JSON) {
   const { writeFile } = await import('node:fs/promises');
   await writeFile(process.env.PERF_JSON, JSON.stringify(results, null, 2));

@@ -155,6 +155,8 @@ Contract: [docs/engineering/live-data-events-contract.md](../docs/engineering/li
 - Identity changes (`NOTIFY identity_changed`: end session, logout, revoke all, password change or reset, lock, role / permissions / Kitchen link) re-check the affected streams at once: `revoked` within 1 second, data and notifications alike.
 - Settings: `LIVE_MAX_EVENTS_PER_SECOND` (50), `LIVE_RESET_THRESHOLD` (200), `LIVE_CATCH_UP_LIMIT` (500), `LIVE_RING_SIZE` (2000).
 
+- **L2:** counts (COUNT, never a figure), stock positions (STOCK_POSITION, the pair's final balance and highest ledger number, `stock.view` only) for every movement writer (opening, adjustment, receipt, transfers, demand send, count finalise), and one BULK row per type for imports. Balance and minus-stock rows carry `live_version`; `GET /api/stock/negative-balances?item_id&location_id` reads one pair. No migration (L1 created everything L2 uses).
+
 **Upgrading to L1 (live data):** stop the API, run `npm run migrate` with the migration-owner `DATABASE_URL` (owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (every transfer and demand change now writes `data_change` and bumps `live_version`: without the new grants **those changes fail** with a permission error), then start the new build and the new frontend together.
 
 ## Import and demo data (ADR-0017 D-01, D-02)

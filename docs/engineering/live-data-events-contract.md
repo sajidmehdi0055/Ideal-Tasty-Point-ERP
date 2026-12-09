@@ -1,16 +1,20 @@
-# Live data events contract (ADR-0021 D-02, slice L1)
+# Live data events contract (ADR-0021 D-02, slices L1 and L2)
 
-Status: implemented on branch `feat/live-data-l1` (migration `202612110010_platform_live_data`).
+Status: L1 on main (migration `202612110010_platform_live_data`); L2 implemented on branch `feat/live-data-l2` (no new migration: L1 already created the columns, tables and grants it uses).
 Design: [live-data-events-design.md](live-data-events-design.md) (sections 3–8, 12, 13, 16 L1). Builds on the P1a stream ([notifications-p1a-contract.md](notifications-p1a-contract.md)) and the batch 2 list rows ([perf-batch-2-contract.md](perf-batch-2-contract.md)).
 
-L1 covers **transfers and kitchen demands**. Counts and stock positions (COUNT, STOCK_POSITION) come with L2; the server ignores those topics until then.
+L1 covers **transfers and kitchen demands**; L2 adds **stock counts** (COUNT), **stock positions** (STOCK_POSITION: balances, minus stock, the ledger) and **imports** (BULK).
 
 ## REST: `live_version` (additive)
 
 Every transfer and demand answer now carries `live_version`, a decimal string (a bigint, like other sequence numbers):
 
 - `GET /api/inventory/transfers` rows, `GET /api/inventory/transfers/:id`, and the answers of send, receive and cancel;
-- `GET /api/inventory/requisitions` rows, `GET /api/inventory/requisitions/:id`, and the answers of create, decide, send, close lines and cancel.
+- `GET /api/inventory/requisitions` rows, `GET /api/inventory/requisitions/:id`, and the answers of create, decide, send, close lines and cancel;
+- (L2) `GET /api/inventory/counts` rows, `GET /api/inventory/counts/:id` and every count answer (start, add lines, entries, submit, send back, finalise, cancel), for counters too (it is not a figure);
+- (L2) `GET /api/inventory/stock/balances` and `GET /api/stock/negative-balances` rows: the pair's **highest ledger number** (`ledger_seq`), which is also the version of its STOCK_POSITION.
+
+`GET /api/stock/negative-balances?item_id=…&location_id=…` (L2, additive) answers only that pair's row (empty when it is not below zero): the Minus stock screen reads one row again after a change instead of the list.
 
 It grows on every committed change of the record (drawn from `outbox_entity_seq` under the record's lock) and never goes down. A client keeps per row the highest `live_version` it has shown, whatever brought it (list, own save, refetch, event), and **drops anything not newer**. Compare as integers (`BigInt`), not as strings. Versions are comparable only within one node (`NODE_ID`).
 
@@ -20,7 +24,7 @@ Same route, auth and behaviour as P1a. Live data is opt-in per stream:
 
 | Request header | Meaning |
 |---|---|
-| `X-Live-Topics: TRANSFER,REQUISITION` | Types the app may show. Unknown names are ignored. The server keeps only the types whose view permission the user holds now: TRANSFER needs `transfer.view`, REQUISITION `requisition.view`. |
+| `X-Live-Topics: TRANSFER,REQUISITION,COUNT,STOCK_POSITION` | Types the app may show. Unknown names are ignored. The server keeps only the types whose view permission the user holds now: TRANSFER needs `transfer.view`, REQUISITION `requisition.view`, COUNT `count.view`, STOCK_POSITION `stock.view`. |
 | `Last-Event-ID: v2:<node>:<notification seq>:<data seq>` | Resume both notifications and data. A v1 id (`v1:<node>:<seq>`) resumes notifications only and starts data from now with a `data_reset`. |
 
 **Without `X-Live-Topics` nothing changes**: no `data` / `data_reset`, `hello` without `data_seq` / `topics`, v1 ids (P1a clients are unchanged).
@@ -42,11 +46,20 @@ With topics accepted, `notification` messages also carry v2 ids, so the last id 
 | TRANSFER | `id`, `transfer_number`, `status`, `from_location_id`, `from_location_name`, `to_location_id`, `to_location_name`, `requisition_number`, `line_count`, `created_at`, `updated_at`, `live_version` |
 | REQUISITION | `id`, `requisition_number`, `status`, `kitchen_location_id`, `kitchen_location_name`, `needed_by`, `line_count`, `lines_waiting`, `lines_ready`, `created_by`, `created_by_name`, `created_at`, `updated_at`, `live_version` |
 
-No quantities, balances, prices or reasons. The rows equal the list APIs' rows (built from the save's answer, or by `transferRowsByIds` / `requisitionRowsByIds` where no answer is at hand, e.g. the item setting) and validated by strict zod schemas (`src/inventory/domain/live-rows.ts`); an unknown key fails the business call in tests and production. `created_by` is included because the list row has it (the Cancel rule for creators); it is a user id, not personal data beyond what the list already shows.
+| COUNT (L2) | `id`, `count_number`, `location_id`, `location_name`, `scope`, `status`, `round`, `line_count`, `counted_line_count`, `started_by`, `started_by_name`, `created_at`, `updated_at`, `submitted_at`, `finalised_at`, `live_version` |
+| STOCK_POSITION (L2, `stock.view` only) | `item_id`, `location_id`, `quantity` (the balance), `ledger_seq`, `live_version` (= `ledger_seq`); the event `id` is `<item_id>:<location_id>` |
+
+**Blind count (design 5.6):** a COUNT change carries **no figure of any kind** (counted, book, difference, balance): `counted_line_count` is how many lines have a value. A counter (`count.view` / `count.enter` without `stock.view`) is never offered STOCK_POSITION as a topic and never receives one; a screen showing a count reads it again through the count API, which hides book figures from counters.
+
+**STOCK_POSITION is the pair's final state after the whole transaction** (design 4.2): every stock movement marks its pair (in `appendStockMovementAudit`, the one call every movement writer makes), the pair lock helper (`lockStockPair`) marks the lock, and the writer reads once, after all movements and under the pair locks, `sum(quantity_delta)` (the same sum as the balances API) and `max(ledger_seq)`. Two movements on one pair in one save (two receipt lines of one item) give one change with the balance after both. A moved pair the transaction did not lock fails the business call (`DATA_CHANGE_RECORD_NOT_LOCKED`; a pair another transaction holds fails at once). Saves without a document of their own (opening stock, adjustments, receipts) get their positions right before COMMIT.
+
+**Imports (BULK, design 4.3):** inside an import's shared transaction nothing is written per row; at its end one `BULK` row per touched type (`entity_key` = the type, `fields {"entity_type": …}`, no location) is drawn once from the counter. A stream turns it into one `data_reset` for that type (Kitchen users, having no location in it, reload on their next open).
+
+No quantities, balances, prices or reasons outside STOCK_POSITION. The rows equal the list APIs' rows (built from the save's answer, or by `transferRowsByIds` / `requisitionRowsByIds` where no answer is at hand, e.g. the item setting) and validated by strict zod schemas (`src/inventory/domain/live-rows.ts`); an unknown key fails the business call in tests and production. `created_by` is included because the list row has it (the Cancel rule for creators); it is a user id, not personal data beyond what the list already shows.
 
 ### Who receives what (send-time filter, `src/platform/live/visibility.ts`)
 
-A change is sent to a stream only when, **at send time**: same branch; the type is among the stream's topics; the user holds the type's view permission in the stream's current access (re-read on every identity change, see below); for a Kitchen user, the change touches their kitchen set (transfer: from or to location; demand: its kitchen), failing closed when the set is empty. The topics are recomputed from the request's `X-Live-Topics` on every re-check: a lost view permission drops its type at once (sending checks it too); a granted one adds its type without reconnecting, with a `data_reset` for the added types.
+A change is sent to a stream only when, **at send time**: same branch; the type is among the stream's topics; the user holds the type's view permission in the stream's current access (re-read on every identity change, see below); for a Kitchen user, the change touches their kitchen set (transfer: from or to location; demand: its kitchen; count and position: their location), failing closed when the set is empty. The topics are recomputed from the request's `X-Live-Topics` on every re-check: a lost view permission drops its type at once (sending checks it too); a granted one adds its type without reconnecting, with a `data_reset` for the added types.
 
 ### Delivery, catch-up, limits
 
@@ -69,12 +82,17 @@ Identity writes send `NOTIFY identity_changed` in their own transaction (deliver
 
 ## Frontend
 
-- `frontend/src/lib/live.ts`: `useLiveRows(type, { onData, onReset })`, `isNewer`, `applyLiveRow`, `LiveRowMemo`, `matchesSearch`. The one stream (`features/notifications/stream.ts`) sends `X-Live-Topics: TRANSFER,REQUISITION` and keeps the v2 cursor.
+- `frontend/src/lib/live.ts`: `useLiveRows(type, { onData, onReset })`, `isNewer`, `applyLiveRow`, `LiveRowMemo`, `VersionMemo`, `matchesSearch`. The one stream (`features/notifications/stream.ts`) sends `X-Live-Topics: TRANSFER,REQUISITION,COUNT,STOCK_POSITION` and keeps the v2 cursor.
 - Row rules (design 7.3): a newer row replaces the shown one; a row that no longer fits the tab / filter / search leaves; a new row that fits and sorts inside the loaded rows is inserted at its place (newest first); beyond the loaded rows it is ignored ("Load more" brings it); a list answer older than an event already applied keeps the event's row.
 - **Transfers** (`/transfers`): rows and tiles patch in place. Tile counts move from the known previous status; a transfer the screen never saw is new when `created_at = updated_at`, otherwise it was in transit (transfers only leave SENT). The open detail (incl. `?open=`) refetches its one transfer 300 ms after a newer event. An open Receive / Cancel form is not changed: a bar "Changed by someone else — reload" reads the one transfer again (a final transfer closes the form with a message). A `409` reads the one transfer again instead of the list.
 - **Demands** (`/stock/demands`): rows patch, move between tabs and appear on top; tab counts follow for demands the screen knows and for new ones. A change of a demand the screen never saw (not loaded, not new) leaves the counts until the next page load.
 - **Demand detail** (`/stock/demands/:id`): refetches its one demand 300 ms after a newer REQUISITION event; its sent transfers' status patches from TRANSFER events; an open Approve / Send / Close / Cancel form gets the bar instead, and "Reload" shows a fresh form on fresh data.
-- `data_reset` reloads the visible page (list) or the record (detail).
+- **Counts** (`/stock/counts`, L2): rows patch (status, round, lines counted) and a new count comes in at its place; the tiles follow.
+- **Count page** (`/stock/counts/:id`, L2): a newer COUNT reads the count again through the count API 300 ms later, unless quantities are being entered (the editable sheet) or a Send back / Finalise / Cancel form is open: then the bar "Changed by someone else — reload" shows, and Reload gives fresh forms on fresh data.
+- **Minus stock** (`/stock/negative`, L2): a newer position at or above zero removes the pair's row; below zero, the screen reads that one pair's row (`?item_id&location_id`) and puts it at its place (it brings the names, "below zero since" and the last movement).
+- **Stock ledger, Balances** (L2): a newer position patches the row's quantity; a pair not shown yet (inside the location filter) is read on its own (`/stock/balances?item_id&location_id`) and inserted.
+- **Stock ledger, Movements** (L2): rows are never pushed in under the reader. A change of a pair inside the item / location filter with a ledger number above the newest row shown counts; a bar "N new movements — Show" reads the newest page head (one request). N counts changed item + location pairs. A `data_reset` shows the bar too.
+- `data_reset` reloads the visible page (list) or the record (detail), debounced 500 ms in the browser.
 
 ## Settings (`backend/.env`, technical)
 
@@ -110,3 +128,20 @@ Identity writes send `NOTIFY identity_changed` in their own transaction (deliver
 | Demand cancel | 23.7 | 24.5 |
 
 The writer statement alone: about 1.1 ms p50. Commit → open stream: p95 about 11 ms (integration test); a send on one browser shows on the other's Transfers list in about 120 ms, with no list request.
+
+### L2 save time (measured 2026-12-10)
+
+Same method: main (d480c84, L1) against the L2 build, alternating, 4 rounds × 60 saves; median of the per-round p95 (ms). Every route's p95 stays within + 5 ms.
+
+| Route | main | L2 |
+|---|---:|---:|
+| Transfer send / receive / cancel | 29.5 / 24.7 / 23.9 | 30.7 / 25.7 / 24.1 |
+| Demand create / decide / send / close / cancel | 25.5 / 29.2 / 47.6 / 27.6 / 22.2 | 28.2 / 28.7 / 50.5 / 30.9 / 23.1 |
+| Stock adjustment | 8.7 | 10.9 |
+| Opening stock | 5.8 | 8.1 |
+| Goods receipt, 2 lines (3 × 150 saves) | 19.7 | 23.4 |
+| Count start / submit / send back / cancel | 14.7 / 14.9 / 15.0 / 12.2 | 17.7 / 15.8 / 16.4 / 13.3 |
+| Count save entries, 3 lines (3 × 150 saves) | 13.7 | 16.9 |
+| Count finalise, 3 adjusted lines | 25.1 | 28.1 |
+
+The writer with two positions takes about 2.3 ms; the position sum reads the pair's history through `stock_movement_pair_seq_idx` (about 0.5 ms for a pair with 1 500 movements). In the broad run the receipt showed + 5.3 ms; the focused 3 × 150 run gave + 3.7 ms.
