@@ -49,13 +49,14 @@ describe('fakeUser defaults follow ADR-0015 starting values', () => {
     expect(userWith(['item.view']).role).toBe('STORE_KEEPER');
   });
 
-  it('the catalog fixture has the 30 codes (ADR-0015 + ADR-0018 stock.negative.view), 3 of them Owner only', () => {
-    expect(ALL_CODES).toHaveLength(30);
-    expect(new Set(ALL_CODES).size).toBe(30);
+  it('the catalog fixture has the 31 codes (ADR-0015 + stock.negative.view ADR-0018 + data.import ADR-0017), 4 of them Owner only', () => {
+    expect(ALL_CODES).toHaveLength(31);
+    expect(new Set(ALL_CODES).size).toBe(31);
     expect(PERMISSION_CATALOG.filter(item => item.owner_only).map(item => item.code)).toEqual([
       'supplier.deactivate',
       'location.deactivate',
       'users.manage',
+      'data.import',
     ]);
   });
 });

@@ -10,6 +10,7 @@ import {
   ShieldCheckIcon,
   TrendingDownIcon,
   TruckIcon,
+  UploadIcon,
   UsersIcon,
   WarehouseIcon,
 } from '../../design-system/icons';
@@ -96,6 +97,8 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: ShieldCheckIcon,
         permissions: ['users.manage'],
       },
+      // ADR-0017 D-01: Owner only.
+      { to: '/admin/import', label: 'Data import', pending: false, icon: UploadIcon, permissions: ['data.import'] },
     ],
   },
 ];

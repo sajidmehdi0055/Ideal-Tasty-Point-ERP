@@ -6,7 +6,7 @@ import * as stockApi from '../features/stock/api';
 import * as suppliersApi from '../features/suppliers/api';
 import * as purchasingApi from '../features/purchasing/api';
 import { clearSession } from '../lib/api-client';
-import { fakeLoginResult, jsonResponse } from '../test/auth';
+import { fakeLoginResult, fakeUser, jsonResponse } from '../test/auth';
 
 vi.mock('../features/catalog-settings/uom/api');
 vi.mock('../features/stock/api');
@@ -96,5 +96,27 @@ describe('App routing (UI-UOM-001)', () => {
     render(<App />);
     expect(await screen.findByRole('tab', { name: 'Balances' })).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByText('No stock in the ledger yet')).toBeInTheDocument();
+  });
+
+  it('routes /admin/import to Data import for an Owner, with the Administration sidebar entry (ADR-0017)', async () => {
+    window.history.pushState({}, '', '/admin/import');
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Data import', level: 2 })).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Data import' })[0]).toHaveAttribute('href', '/admin/import');
+  });
+
+  it.each(['MANAGER', 'STORE_KEEPER'] as const)('a %s opening /admin/import gets no sidebar entry and the no-access state', async role => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input) === '/api/auth/refresh'
+          ? jsonResponse(fakeLoginResult(fakeUser(role)))
+          : new Response('', { status: 500 }),
+      ),
+    );
+    window.history.pushState({}, '', '/admin/import');
+    render(<App />);
+    expect(await screen.findByText("You don't have access to Data import")).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Data import' })).not.toBeInTheDocument();
   });
 });

@@ -109,3 +109,11 @@ GRANT INSERT (id, event_type, actor_user_id, actor_role, actor_branch_id, target
 GRANT SELECT, DELETE ON role_permission, user_permission_override TO :"runtime_role";
 GRANT INSERT (role, permission_code, granted_at, granted_by) ON role_permission TO :"runtime_role";
 GRANT INSERT (user_id, permission_code, effect, set_at, set_by) ON user_permission_override TO :"runtime_role";
+
+-- Data import (ADR-0017 D-01): the import log is append-only. The API inserts
+-- one row per committed file (created_at is stamped by the database) and may
+-- read it back; no UPDATE, DELETE or TRUNCATE (also rejected by triggers).
+-- The imported rows themselves are written through the grants above.
+GRANT SELECT ON import_batch TO :"runtime_role";
+GRANT INSERT (id, branch_id, kind, file_name, file_sha256, rows_total, rows_new, rows_skipped, actor_user_id, actor_role)
+  ON import_batch TO :"runtime_role";

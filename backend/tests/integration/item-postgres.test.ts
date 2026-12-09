@@ -78,6 +78,7 @@ describe('S-01 real PostgreSQL migration and persistence', () => {
       '202612090001_remove_ai_audit_log',
       '202612090002_identity_users_sessions',
       '202612090003_identity_permissions',
+      '202612090004_data_import_batch',
       '202612090010_inventory_negative_stock_transfers',
     ]);
     // Re-running the same authoritative command against an up-to-date schema

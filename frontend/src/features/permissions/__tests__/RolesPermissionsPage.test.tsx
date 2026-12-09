@@ -111,7 +111,7 @@ describe('Roles & permissions — the matrix', () => {
     expect(box("Change a location's active status", 'Manager')).toBeDisabled();
     expect(box("Change a location's active status", 'Manager')).not.toBeChecked();
     expect(box('Users, password resets, permissions', 'Store Keeper')).toBeDisabled();
-    expect(screen.getAllByText('Owner only')).toHaveLength(3);
+    expect(screen.getAllByText('Owner only')).toHaveLength(4);
 
     expect(box('Create items', 'Manager')).toBeChecked();
     expect(box('List and open items', 'Store Keeper')).toBeChecked();
@@ -177,6 +177,30 @@ describe('Roles & permissions — the matrix', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: 'All Locations permissions — Store Keeper' }));
     expect(box('List stock locations', 'Store Keeper')).toBeChecked();
     expect(box("Change a location's active status", 'Store Keeper')).not.toBeChecked();
+  });
+
+  it('shows data.import (ADR-0017) under Administration as Owner only, like users.manage: never grantable', async () => {
+    await renderPage();
+    const row = within(screen.getByTestId('permission-row-data.import'));
+    expect(row.getByText('Import master data and opening stock from CSV files')).toBeInTheDocument();
+    expect(row.getByText('Owner only')).toBeInTheDocument();
+    const label = 'Import master data and opening stock from CSV files';
+    expect(box(label, 'Owner')).toBeChecked();
+    expect(box(label, 'Owner')).toBeDisabled();
+    for (const role of ['Manager', 'Store Keeper'] as const) {
+      expect(box(label, role)).not.toBeChecked();
+      expect(box(label, role)).toBeDisabled();
+    }
+    // Both Administration rows sit together after the group row, which has no group tick box.
+    const order = screen.getAllByTestId(/^(group|permission-row)-/).map(element => element.getAttribute('data-testid'));
+    expect(order.slice(-3)).toEqual(['group-Administration', 'permission-row-users.manage', 'permission-row-data.import']);
+    expect(screen.queryByRole('checkbox', { name: 'All Administration permissions — Store Keeper' })).not.toBeInTheDocument();
+
+    // Saving another change never sends data.import for a role.
+    await userEvent.click(screen.getByRole('checkbox', { name: 'All Stock permissions — Store Keeper' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await screen.findByText('Permissions saved');
+    expect(bodyOf(calls('PUT', '/api/permissions/roles/STORE_KEEPER')[0]!).permissions).not.toContain('data.import');
   });
 
   it('Discard puts every box back', async () => {

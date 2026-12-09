@@ -16,7 +16,8 @@
     "migrate:check": "node --env-file-if-exists=.env node_modules/node-pg-migrate/bin/node-pg-migrate.js up -m migrations --dry-run --no-single-transaction",
     "test:unit": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",
-    "user:create-owner": "tsx scripts/create-owner.ts"
+    "user:create-owner": "tsx scripts/create-owner.ts",
+    "demo:load": "tsx scripts/demo-load.ts"
   },
   "dependencies": {
     "dotenv": "^17.4.2",

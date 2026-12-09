@@ -36,6 +36,9 @@ import type { StockTransferRepository } from './inventory/application/stock-tran
 import { StockTransferService } from './inventory/application/stock-transfer-service.js';
 import { registerStockTransferRoutes } from './inventory/api/stock-transfer-routes.js';
 import { registerIdentity, type IdentityOptions } from './identity/api/register-identity.js';
+import type { ImportRepository } from './data-import/application/import-repository.js';
+import { ImportService } from './data-import/application/import-service.js';
+import { registerImportRoutes } from './data-import/api/import-routes.js';
 
 export interface AppOptions {
   repository: ItemRepository;
@@ -49,6 +52,12 @@ export interface AppOptions {
   goodsReceiptRepository: GoodsReceiptRepository;
   purchaseOrderRepository: PurchaseOrderRepository;
   stockTransferRepository: StockTransferRepository;
+  /**
+   * Registers /api/admin/imports/* (ADR-0017). Must use the same pool as the
+   * Inventory repositories: imported rows are written through their services
+   * inside the import transaction.
+   */
+  importRepository?: ImportRepository;
   /** Injected trusted provider (tests). When absent and `identity` is given, the real login provider is used. */
   authProvider?: AuthContextProvider;
   /** Registers /api/auth/* and /api/users/* (ADR-0014). */
@@ -95,5 +104,8 @@ export function buildApp(options: AppOptions) {
   registerGoodsReceiptRoutes(app, services.goodsReceipts, authProvider);
   registerPurchaseOrderRoutes(app, services.purchaseOrders, authProvider);
   registerStockTransferRoutes(app, services.stockTransfers, authProvider);
+  if (options.importRepository) {
+    registerImportRoutes(app, new ImportService(options.importRepository, services), authProvider);
+  }
   return app;
 }

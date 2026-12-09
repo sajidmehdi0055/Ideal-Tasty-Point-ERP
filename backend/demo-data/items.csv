@@ -1,0 +1,66 @@
+item_name,primary_item_type,base_uom,brand
+Basmati Rice (Sella),RAW_MATERIAL,KG,Pak Basmati Mills
+Basmati Rice Super Kernel,RAW_MATERIAL,KG,Pak Basmati Mills
+Wheat Flour (Atta),RAW_MATERIAL,KG,Lahori Atta Chakki
+Fine Flour (Maida),RAW_MATERIAL,KG,Lahori Atta Chakki
+Gram Flour (Besan),RAW_MATERIAL,KG,Generic / No Brand
+Daal Chana,RAW_MATERIAL,KG,Generic / No Brand
+Daal Mash,RAW_MATERIAL,KG,Generic / No Brand
+Daal Masoor,RAW_MATERIAL,KG,Generic / No Brand
+Sugar,RAW_MATERIAL,KG,Generic / No Brand
+Salt (Iodised),RAW_MATERIAL,KG,Thar Salt
+Banaspati Ghee,RAW_MATERIAL,KG,Sunehra Ghee
+Cooking Oil,RAW_MATERIAL,LITER,Golden Harvest Oil
+Desi Ghee,RAW_MATERIAL,KG,Dairy Fresh Valley
+Chicken (Whole),RAW_MATERIAL,KG,Generic / No Brand
+Chicken Boneless,RAW_MATERIAL,KG,Generic / No Brand
+Mutton,RAW_MATERIAL,KG,Generic / No Brand
+Beef Boneless,RAW_MATERIAL,KG,Generic / No Brand
+Fish (Rohu),RAW_MATERIAL,KG,Generic / No Brand
+Eggs,RAW_MATERIAL,PCS,Generic / No Brand
+Red Chilli Powder,RAW_MATERIAL,KG,Zaiqa Masala
+Turmeric Powder (Haldi),RAW_MATERIAL,KG,Zaiqa Masala
+Coriander Powder,RAW_MATERIAL,KG,Zaiqa Masala
+Garam Masala,RAW_MATERIAL,KG,Shahi Spices
+Cumin Seeds (Zeera),RAW_MATERIAL,KG,Generic / No Brand
+Black Pepper,RAW_MATERIAL,KG,Generic / No Brand
+Biryani Masala,RAW_MATERIAL,KG,مہک مصالحہ
+Karahi Masala,RAW_MATERIAL,KG,مہک مصالحہ
+Onion,RAW_MATERIAL,KG,Generic / No Brand
+Tomato,RAW_MATERIAL,KG,Generic / No Brand
+Potato,RAW_MATERIAL,KG,Generic / No Brand
+Ginger,RAW_MATERIAL,KG,Generic / No Brand
+Garlic,RAW_MATERIAL,KG,Generic / No Brand
+Green Chilli,RAW_MATERIAL,KG,Generic / No Brand
+ہرا دھنیا,RAW_MATERIAL,BUNCH,Generic / No Brand
+پودینہ,RAW_MATERIAL,BUNCH,Generic / No Brand
+Lemon,RAW_MATERIAL,KG,Generic / No Brand
+Cucumber,RAW_MATERIAL,KG,Generic / No Brand
+Milk,RAW_MATERIAL,LITER,Dairy Fresh Valley
+Yogurt (Dahi),RAW_MATERIAL,KG,Dairy Fresh Valley
+Cream,RAW_MATERIAL,LITER,Dairy Fresh Valley
+Butter,RAW_MATERIAL,KG,Dairy Fresh Valley
+Cheese (Mozzarella),RAW_MATERIAL,KG,Dairy Fresh Valley
+Mineral Water 1.5 Litre,DIRECT_PURCHASE_SALE,PCS,Chashma Water
+Mineral Water 500 ml,DIRECT_PURCHASE_SALE,PCS,Chashma Water
+Cola Can 345 ml,DIRECT_PURCHASE_SALE,PCS,Fizzi Cola
+Lemon-Lime Soda 1.5 Litre,DIRECT_PURCHASE_SALE,PCS,Fizzi Cola
+Tea Leaves (Patti),RAW_MATERIAL,KG,Kohistan Tea
+Green Tea Bags,RAW_MATERIAL,PCS,Kohistan Tea
+Vinegar,RAW_MATERIAL,LITER,Generic / No Brand
+Tomato Ketchup,RAW_MATERIAL,KG,Generic / No Brand
+Mayonnaise,RAW_MATERIAL,KG,Generic / No Brand
+اچار (مکس),RAW_MATERIAL,KG,Generic / No Brand
+Charcoal (Koyla),RAW_MATERIAL,KG,Generic / No Brand
+Biryani Base Gravy,WIP_SEMI_FINISHED,KG,Generic / No Brand
+"Takeaway Box, Large",RAW_MATERIAL,PCS,Pack Master
+"Takeaway Box, Small",RAW_MATERIAL,PCS,Pack Master
+Aluminium Foil,RAW_MATERIAL,ROLL,Pack Master
+Plastic Carry Bag,RAW_MATERIAL,PCS,Pack Master
+Paper Napkins,RAW_MATERIAL,PCS,Pack Master
+Disposable Glass,RAW_MATERIAL,PCS,Pack Master
+Dishwash Liquid,RAW_MATERIAL,LITER,Saaf Suthra
+Floor Cleaner (Phenyl),RAW_MATERIAL,LITER,Saaf Suthra
+Detergent Powder,RAW_MATERIAL,KG,Saaf Suthra
+Hand Wash,RAW_MATERIAL,LITER,Saaf Suthra
+Garbage Bags,RAW_MATERIAL,PCS,Saaf Suthra

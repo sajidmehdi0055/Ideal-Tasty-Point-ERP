@@ -73,6 +73,7 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Transfers', 'transfer.receive', 'Receive a transfer'),
   p('Transfers', 'transfer.cancel', 'Cancel a transfer before receipt'),
   p('Administration', 'users.manage', 'Users, password resets, permissions', true),
+  p('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
 ].map(definition => Object.freeze({ ...definition, requires: Object.freeze([...definition.requires]) })));
 
 export type PermissionCode = string;
