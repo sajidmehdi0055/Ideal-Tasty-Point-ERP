@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Button,
@@ -152,7 +152,7 @@ function DemandsContent({ canApprove, canFulfil, canCreate }: { canApprove: bool
   const more = state.status === 'live' && state.nextCursor ? state.more : null;
   const rowsRef = useRef(visible);
   const moreRef = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     rowsRef.current = visible;
     moreRef.current = state.status === 'live' && state.nextCursor !== null;
   });

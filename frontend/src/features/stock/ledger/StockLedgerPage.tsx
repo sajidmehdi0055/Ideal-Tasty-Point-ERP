@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Button,
@@ -290,7 +290,7 @@ function StockLedgerContent({
    */
   const [positions] = useState(() => new VersionMemo());
   const balancesRef = useRef(balancesState);
-  useEffect(() => {
+  useLayoutEffect(() => {
     balancesRef.current = balancesState;
   });
   function applyPosition(position: StockPosition) {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { EmptyState, ErrorState, LoadingState, NoAccessState, PageIntro, SearchField } from '../../../design-system/components';
 import {
   ColumnsMenu,
@@ -100,7 +100,7 @@ function MinusStockContent() {
 
   const [memo] = useState(() => new VersionMemo());
   const rowsRef = useRef<NegativeStockBalance[]>([]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     rowsRef.current = state.status === 'live' ? state.rows : [];
   });
   useLiveRows('STOCK_POSITION', {

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
 /**
  * Live data events (ADR-0021 D-02; design docs/engineering/live-data-events-design.md
@@ -58,7 +58,7 @@ export const LIVE_RESET_DEBOUNCE_MS = 500;
  */
 export function useLiveRows(type: LiveType, handlers: Subscriber): void {
   const ref = useRef(handlers);
-  useEffect(() => {
+  useLayoutEffect(() => {
     ref.current = handlers;
   });
   useEffect(() => {

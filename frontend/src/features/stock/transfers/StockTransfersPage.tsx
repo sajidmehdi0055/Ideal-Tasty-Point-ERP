@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Button,
@@ -231,7 +231,7 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
   const rowsRef = useRef(transfers);
   const linkedRef = useRef(linked);
   const moreRef = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     rowsRef.current = transfers;
     linkedRef.current = linked;
     moreRef.current = state.status === 'live' && state.nextCursor !== null;

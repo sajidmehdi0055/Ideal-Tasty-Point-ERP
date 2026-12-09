@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Button,
@@ -114,7 +114,7 @@ function StockCountsContent({ canEnter }: { canEnter: boolean }) {
    */
   const [memo] = useState(() => new LiveRowMemo<StockCountSummary>());
   const stateRef = useRef(state);
-  useEffect(() => {
+  useLayoutEffect(() => {
     stateRef.current = state;
   });
   useLiveRows('COUNT', {

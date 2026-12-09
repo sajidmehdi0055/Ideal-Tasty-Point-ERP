@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { COUNT_REASON_PATTERN } from '../counts/types';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button, EmptyState, ErrorState, LoadingState, LoadMore, SearchField } from '../../../design-system/components';
 import {
   ColumnsMenu,
@@ -177,7 +177,7 @@ export function MovementsView(props: MovementsViewProps) {
   );
   const [fresh, setFresh] = useState<{ key: string; newest: string | undefined; seen: string[]; reset: boolean }>({ key: '', newest: undefined, seen: [], reset: false });
   const watch = useRef({ key, newest, itemId, locationId, live: live !== null });
-  useEffect(() => {
+  useLayoutEffect(() => {
     watch.current = { key, newest, itemId, locationId, live: live !== null };
   });
   const sameView = (current: typeof fresh) => current.key === watch.current.key && current.newest === watch.current.newest;
