@@ -14,6 +14,7 @@ import type { StockRepository } from '../../src/inventory/application/stock-repo
 import type { GoodsReceiptRepository } from '../../src/inventory/application/goods-receipt-repository.js';
 import type { PurchaseOrderRepository } from '../../src/inventory/application/purchase-order-repository.js';
 import type { StockTransferRepository } from '../../src/inventory/application/stock-transfer-repository.js';
+import { withRoleDefaults } from '../helpers/role-defaults.js';
 const unusedGoodsReceiptRepository: GoodsReceiptRepository = { create: vi.fn(), list: vi.fn(), get: vi.fn() };
 const unusedPurchaseOrderRepository: PurchaseOrderRepository = { create: vi.fn(), update: vi.fn(), cancel: vi.fn(), close: vi.fn(), list: vi.fn(), get: vi.fn() };
 const unusedStockTransferRepository: StockTransferRepository = { send: vi.fn(), receive: vi.fn(), cancel: vi.fn(), list: vi.fn(), get: vi.fn() };
@@ -22,7 +23,7 @@ const unusedStockRepository: StockRepository = { createOpening: vi.fn(), createA
 
 const id = 'e0a8f673-2a55-4c83-8831-a6c4b6358245';
 const input = { name: 'Supplier A', contact: '0300-1234567', type: 'CASH' as const };
-const owner: AuthContext = { userId: 'owner-1', role: 'OWNER', branchId: 'branch-2' };
+const owner: AuthContext = withRoleDefaults({ userId: 'owner-1', role: 'OWNER', branchId: 'branch-2' });
 const saved: Supplier = { ...input, id, active: true, created_at: '2026-09-25T00:00:00Z', updated_at: '2026-09-25T00:00:00Z' };
 const apps: FastifyInstance[] = [];
 const unusedItemRepository: ItemRepository = { create: vi.fn(), update: vi.fn(), list: vi.fn(), get: vi.fn() };
@@ -42,7 +43,7 @@ function setup(auth: AuthContext | null = owner, defaultProvider = false) {
     repository: unusedItemRepository, uomRepository: unusedUomRepository,
     brandRepository: unusedBrandRepository, packVariantRepository: unusedPackVariantRepository,
     supplierRepository: repository, purchaseRecordRepository: unusedPurchaseRecordRepository, stockLocationRepository: unusedStockLocationRepository, stockRepository: unusedStockRepository, goodsReceiptRepository: unusedGoodsReceiptRepository, purchaseOrderRepository: unusedPurchaseOrderRepository, stockTransferRepository: unusedStockTransferRepository,
-    ...(defaultProvider ? {} : { authProvider: async () => auth }),
+    ...(defaultProvider ? {} : { authProvider: async () => withRoleDefaults(auth) }),
   });
   apps.push(app); return { app, repository };
 }
@@ -102,12 +103,12 @@ describe('S-03 Supplier Master duplicate-name protection', () => {
 
 describe('S-03 Supplier Master Owner-only deactivate rule', () => {
   it('allows OWNER to change active', async () => {
-    const { app, repository } = setup({ ...owner, role: 'OWNER' });
+    const { app, repository } = setup(withRoleDefaults({ ...owner, role: 'OWNER' }));
     expect((await app.inject({ method: 'PATCH', url: `/api/inventory/suppliers/${id}`, payload: { active: false } })).statusCode).toBe(200);
     expect(repository.update).toHaveBeenCalledWith(id, { active: false }, expect.objectContaining({ role: 'OWNER' }));
   });
   it('denies MANAGER changing active, even though Manager may edit other fields', async () => {
-    const { app, repository } = setup({ ...owner, role: 'MANAGER' });
+    const { app, repository } = setup(withRoleDefaults({ ...owner, role: 'MANAGER' }));
     const activeResponse = await app.inject({ method: 'PATCH', url: `/api/inventory/suppliers/${id}`, payload: { active: false } });
     expect(activeResponse.statusCode).toBe(403);
     expect(activeResponse.json()).toMatchObject({ error: 'FORBIDDEN' });
@@ -117,7 +118,7 @@ describe('S-03 Supplier Master Owner-only deactivate rule', () => {
     expect(otherFieldResponse.statusCode).toBe(200);
   });
   it('denies MANAGER changing active even bundled with another field in the same request', async () => {
-    const { app, repository } = setup({ ...owner, role: 'MANAGER' });
+    const { app, repository } = setup(withRoleDefaults({ ...owner, role: 'MANAGER' }));
     const response = await app.inject({ method: 'PATCH', url: `/api/inventory/suppliers/${id}`, payload: { contact: 'x', active: true } });
     expect(response.statusCode).toBe(403);
     expect(repository.update).not.toHaveBeenCalled();
@@ -127,12 +128,12 @@ describe('S-03 Supplier Master Owner-only deactivate rule', () => {
 describe('S-03 Supplier Master authorization', () => {
   for (const endpoint of endpoints) {
     it.each(['OWNER', 'MANAGER'])(`${endpoint.method} permits %s (non-active fields)`, async role => {
-      const { app } = setup({ ...owner, role });
+      const { app } = setup(withRoleDefaults({ ...owner, role }));
       const payload = endpoint.method === 'POST' ? input : { contact: 'updated' };
       expect((await app.inject({ ...endpoint, payload })).statusCode).toBe(endpoint.method === 'POST' ? 201 : 200);
     });
     it.each(['STAFF', 'STORE_KEEPER', 'owner', 'UNKNOWN'])(`${endpoint.method} denies %s`, async role => {
-      const { app, repository } = setup({ ...owner, role });
+      const { app, repository } = setup(withRoleDefaults({ ...owner, role }));
       const payload = endpoint.method === 'POST' ? input : { contact: 'updated' };
       expect((await app.inject({ ...endpoint, payload })).statusCode).toBe(403);
       expect(repository.create).not.toHaveBeenCalled(); expect(repository.update).not.toHaveBeenCalled();
@@ -150,7 +151,7 @@ describe('S-03 Supplier Master authorization', () => {
   it('GET /api/inventory/suppliers requires Owner/Manager', async () => {
     const { app: allowed } = setup(owner);
     expect((await allowed.inject({ method: 'GET', url: '/api/inventory/suppliers' })).statusCode).toBe(200);
-    const { app: denied } = setup({ ...owner, role: 'STAFF' });
+    const { app: denied } = setup(withRoleDefaults({ ...owner, role: 'STAFF' }));
     expect((await denied.inject({ method: 'GET', url: '/api/inventory/suppliers' })).statusCode).toBe(403);
   });
 });

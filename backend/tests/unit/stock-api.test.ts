@@ -16,6 +16,7 @@ import type { StockMovement } from '../../src/inventory/domain/stock.js';
 import type { GoodsReceiptRepository } from '../../src/inventory/application/goods-receipt-repository.js';
 import type { PurchaseOrderRepository } from '../../src/inventory/application/purchase-order-repository.js';
 import type { StockTransferRepository } from '../../src/inventory/application/stock-transfer-repository.js';
+import { withRoleDefaults } from '../helpers/role-defaults.js';
 const unusedGoodsReceiptRepository: GoodsReceiptRepository = { create: vi.fn(), list: vi.fn(), get: vi.fn() };
 const unusedPurchaseOrderRepository: PurchaseOrderRepository = { create: vi.fn(), update: vi.fn(), cancel: vi.fn(), close: vi.fn(), list: vi.fn(), get: vi.fn() };
 const unusedStockTransferRepository: StockTransferRepository = { send: vi.fn(), receive: vi.fn(), cancel: vi.fn(), list: vi.fn(), get: vi.fn() };
@@ -23,8 +24,8 @@ const unusedStockTransferRepository: StockTransferRepository = { send: vi.fn(), 
 const locationId = 'a1a1a1a1-1111-4111-8111-111111111111';
 const parentId = 'b2b2b2b2-2222-4222-8222-222222222222';
 const itemId = 'c3c3c3c3-3333-4333-8333-333333333333';
-const owner: AuthContext = { userId: 'owner-1', role: 'OWNER', branchId: 'branch-1' };
-const manager: AuthContext = { userId: 'manager-1', role: 'MANAGER', branchId: 'branch-1' };
+const owner: AuthContext = withRoleDefaults({ userId: 'owner-1', role: 'OWNER', branchId: 'branch-1' });
+const manager: AuthContext = withRoleDefaults({ userId: 'manager-1', role: 'MANAGER', branchId: 'branch-1' });
 const location: StockLocation = {
   id: locationId, branch_id: 'branch-1', name: 'Main Store', location_type: 'STORE', parent_id: null,
   active: true, created_at: '2026-09-26T00:00:00Z', updated_at: '2026-09-26T00:00:00Z',
@@ -60,7 +61,7 @@ function setup(auth: AuthContext | null = owner) {
     repository: unusedItemRepository, uomRepository: unusedUomRepository,
     brandRepository: unusedBrandRepository, packVariantRepository: unusedPackVariantRepository,
     supplierRepository: unusedSupplierRepository, purchaseRecordRepository: unusedPurchaseRecordRepository,
-    stockLocationRepository: locations, stockRepository: stock, goodsReceiptRepository: unusedGoodsReceiptRepository, purchaseOrderRepository: unusedPurchaseOrderRepository, stockTransferRepository: unusedStockTransferRepository, authProvider: async () => auth,
+    stockLocationRepository: locations, stockRepository: stock, goodsReceiptRepository: unusedGoodsReceiptRepository, purchaseOrderRepository: unusedPurchaseOrderRepository, stockTransferRepository: unusedStockTransferRepository, authProvider: async () => withRoleDefaults(auth),
   });
   apps.push(app); return { app, locations, stock };
 }
@@ -217,7 +218,7 @@ describe('S-04 authorization', () => {
       expect((await setup(owner).app.inject(request)).statusCode).toBeLessThan(300);
       expect((await setup(manager).app.inject(request)).statusCode).toBeLessThan(300);
       for (const role of ['STAFF', 'STORE_KEEPER', 'owner']) {
-        const { app, locations, stock } = setup({ ...owner, role });
+        const { app, locations, stock } = setup(withRoleDefaults({ ...owner, role }));
         expect((await app.inject(request)).statusCode).toBe(403);
         expect(locations.create).not.toHaveBeenCalled(); expect(locations.update).not.toHaveBeenCalled();
         expect(stock.createOpening).not.toHaveBeenCalled(); expect(stock.createAdjustment).not.toHaveBeenCalled();
@@ -228,7 +229,7 @@ describe('S-04 authorization', () => {
   }
   it.each(reads)('GET %s requires Owner/Manager', async url => {
     expect((await setup(owner).app.inject({ method: 'GET', url })).statusCode).toBe(200);
-    expect((await setup({ ...owner, role: 'STAFF' }).app.inject({ method: 'GET', url })).statusCode).toBe(403);
+    expect((await setup(withRoleDefaults({ ...owner, role: 'STAFF' })).app.inject({ method: 'GET', url })).statusCode).toBe(403);
     expect((await setup(null).app.inject({ method: 'GET', url })).statusCode).toBe(401);
   });
 });

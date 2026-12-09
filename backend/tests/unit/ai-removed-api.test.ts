@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp, type AppOptions } from '../../src/app.js';
+import { withRoleDefaults } from '../helpers/role-defaults.js';
 
 // ADR-0013: the AI layer was removed. These routes must not exist, whoever asks.
 const repositories: Omit<AppOptions, 'authProvider'> = {
@@ -24,7 +25,7 @@ describe('AI layer removed (ADR-0013)', () => {
     { method: 'GET' as const, url: '/api/ai/status' },
     { method: 'POST' as const, url: '/api/ai/chat' },
   ])('$method $url is not a route (404), also for an Owner', async ({ method, url }) => {
-    const app = buildApp({ ...repositories, authProvider: async () => ({ userId: 'owner-1', role: 'OWNER', branchId: 'branch-1' }) });
+    const app = buildApp({ ...repositories, authProvider: async () => withRoleDefaults({ userId: 'owner-1', role: 'OWNER', branchId: 'branch-1' }) });
     apps.push(app);
     const response = await app.inject({ method, url, ...(method === 'POST' ? { payload: { message: 'How much oil?' } } : {}) });
     expect(response.statusCode).toBe(404);

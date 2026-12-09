@@ -18,6 +18,7 @@ import type { ItemInput } from '../../src/inventory/domain/item.js';
 import type { PurchaseRecordInput } from '../../src/inventory/domain/purchase-record.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate } from './helpers/migrate-cli.js';
+import { withRoleDefaults } from '../helpers/role-defaults.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
@@ -43,7 +44,7 @@ describe('S-03 Supplier Master & Purchase Record (real PostgreSQL)', () => {
   function buildTestApp(auth: AuthContext) {
     return buildApp({
       repository: itemRepository, uomRepository, brandRepository, packVariantRepository,
-      supplierRepository, purchaseRecordRepository, stockLocationRepository, stockRepository, goodsReceiptRepository: new PgGoodsReceiptRepository(runtime), purchaseOrderRepository: new PgPurchaseOrderRepository(runtime), stockTransferRepository: new PgStockTransferRepository(runtime), authProvider: async () => auth,
+      supplierRepository, purchaseRecordRepository, stockLocationRepository, stockRepository, goodsReceiptRepository: new PgGoodsReceiptRepository(runtime), purchaseOrderRepository: new PgPurchaseOrderRepository(runtime), stockTransferRepository: new PgStockTransferRepository(runtime), authProvider: async () => withRoleDefaults(auth),
     });
   }
 

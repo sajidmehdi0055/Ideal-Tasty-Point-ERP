@@ -15,6 +15,7 @@ import type { GoodsReceiptRepository } from '../../src/inventory/application/goo
 import type { PurchaseOrderRepository } from '../../src/inventory/application/purchase-order-repository.js';
 import type { StockTransferRepository } from '../../src/inventory/application/stock-transfer-repository.js';
 import type { GoodsReceipt } from '../../src/inventory/domain/goods-receipt.js';
+import { withRoleDefaults } from '../helpers/role-defaults.js';
 
 const receiptId = 'f1f1f1f1-1111-4111-8111-111111111111';
 const supplierId = '44444444-4444-4444-8444-444444444444';
@@ -22,8 +23,8 @@ const locationId = 'a1a1a1a1-1111-4111-8111-111111111111';
 const itemId = '11111111-1111-4111-8111-111111111111';
 const brandId = '22222222-2222-4222-8222-222222222222';
 const packId = '33333333-3333-4333-8333-333333333333';
-const owner: AuthContext = { userId: 'owner-1', role: 'OWNER', branchId: 'branch-1' };
-const manager: AuthContext = { userId: 'manager-1', role: 'MANAGER', branchId: 'branch-1' };
+const owner: AuthContext = withRoleDefaults({ userId: 'owner-1', role: 'OWNER', branchId: 'branch-1' });
+const manager: AuthContext = withRoleDefaults({ userId: 'manager-1', role: 'MANAGER', branchId: 'branch-1' });
 const line = { item_id: itemId, brand_id: brandId, pack_variant_id: packId, pack_quantity: '2.5', rate: '1500' };
 const input = { supplier_id: supplierId, location_id: locationId, receipt_date: '2026-09-20', supplier_bill_no: 'INV-778', lines: [line] };
 const saved: GoodsReceipt = {
@@ -52,7 +53,7 @@ function setup(auth: AuthContext | null = owner) {
     list: vi.fn<GoodsReceiptRepository['list']>().mockResolvedValue([]),
     get: vi.fn<GoodsReceiptRepository['get']>().mockResolvedValue(saved),
   } satisfies GoodsReceiptRepository;
-  const app = buildApp({ ...unused, goodsReceiptRepository: receipts, authProvider: async () => auth });
+  const app = buildApp({ ...unused, goodsReceiptRepository: receipts, authProvider: async () => withRoleDefaults(auth) });
   apps.push(app); return { app, receipts };
 }
 afterEach(async () => { await Promise.all(apps.splice(0).map(app => app.close())); });
@@ -145,7 +146,7 @@ describe('S-05 Goods Receipt authorization', () => {
     expect((await post(setup(owner).app, input)).statusCode).toBe(201);
     expect((await post(setup(manager).app, input)).statusCode).toBe(201);
     for (const role of ['STAFF', 'STORE_KEEPER', 'owner']) {
-      const { app, receipts } = setup({ ...owner, role });
+      const { app, receipts } = setup(withRoleDefaults({ ...owner, role }));
       expect((await post(app, input)).statusCode).toBe(403);
       expect((await app.inject({ method: 'GET', url: '/api/inventory/receipts' })).statusCode).toBe(403);
       expect(receipts.create).not.toHaveBeenCalled();

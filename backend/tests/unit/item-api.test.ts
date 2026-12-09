@@ -18,6 +18,7 @@ import type { StockRepository } from '../../src/inventory/application/stock-repo
 import type { GoodsReceiptRepository } from '../../src/inventory/application/goods-receipt-repository.js';
 import type { PurchaseOrderRepository } from '../../src/inventory/application/purchase-order-repository.js';
 import type { StockTransferRepository } from '../../src/inventory/application/stock-transfer-repository.js';
+import { withRoleDefaults } from '../helpers/role-defaults.js';
 const unusedGoodsReceiptRepository: GoodsReceiptRepository = { create: vi.fn(), list: vi.fn(), get: vi.fn() };
 const unusedPurchaseOrderRepository: PurchaseOrderRepository = { create: vi.fn(), update: vi.fn(), cancel: vi.fn(), close: vi.fn(), list: vi.fn(), get: vi.fn() };
 const unusedStockTransferRepository: StockTransferRepository = { send: vi.fn(), receive: vi.fn(), cancel: vi.fn(), list: vi.fn(), get: vi.fn() };
@@ -25,7 +26,7 @@ const unusedStockLocationRepository: StockLocationRepository = { create: vi.fn()
 const unusedStockRepository: StockRepository = { createOpening: vi.fn(), createAdjustment: vi.fn(), listBalances: vi.fn(), listMovements: vi.fn() };
 const id = 'e0a8f673-2a55-4c83-8831-a6c4b6358245';
 const input: ItemInput = { item_name: 'Flour', primary_item_type: 'RAW_MATERIAL', base_uom: 'kg', brand: 'Generic / No Brand' };
-const owner: AuthContext = { userId: 'owner-1', role: 'OWNER', branchId: 'branch-2' };
+const owner: AuthContext = withRoleDefaults({ userId: 'owner-1', role: 'OWNER', branchId: 'branch-2' });
 const saved: Item = { ...input, id, item_code: 'ITM-000001', branch_id: owner.branchId, active: true, created_at: '2026-09-17T00:00:00Z', updated_at: '2026-09-17T00:00:00Z' };
 const apps: FastifyInstance[] = [];
 // S-02 unrelated to item behavior: buildApp now also wires UOM/Brand/Pack Variant,
@@ -45,7 +46,7 @@ function setup(auth: AuthContext | null = owner, defaultProvider = false) {
     repository, uomRepository: unusedUomRepository, brandRepository: unusedBrandRepository,
     packVariantRepository: unusedPackVariantRepository, supplierRepository: unusedSupplierRepository,
     purchaseRecordRepository: unusedPurchaseRecordRepository, stockLocationRepository: unusedStockLocationRepository, stockRepository: unusedStockRepository, goodsReceiptRepository: unusedGoodsReceiptRepository, purchaseOrderRepository: unusedPurchaseOrderRepository, stockTransferRepository: unusedStockTransferRepository,
-    ...(defaultProvider ? {} : { authProvider: async () => auth }),
+    ...(defaultProvider ? {} : { authProvider: async () => withRoleDefaults(auth) }),
   });
   apps.push(app); return { app, repository };
 }
@@ -97,12 +98,12 @@ describe('S-01 ADR-0002/0003 mandatory fields and single type', () => {
 describe('S-01 INV-11 and ADR-0006 authorization', () => {
   for (const endpoint of endpoints) {
     it.each(['OWNER', 'MANAGER'])(`${endpoint.method} permits %s with trusted branch`, async role => {
-      const auth = { ...owner, role, branchId: 'different-branch' }; const { app, repository } = setup(auth);
+      const auth = withRoleDefaults({ ...owner, role, branchId: 'different-branch' }); const { app, repository } = setup(auth);
       expect((await app.inject({ ...endpoint, payload: input, headers: { 'x-branch-id': 'attacker-branch' } })).statusCode).toBe(endpoint.method === 'POST' ? 201 : 200);
       if (endpoint.method === 'POST') expect(repository.create).toHaveBeenCalledWith(input, auth); else expect(repository.update).toHaveBeenCalledWith(id, input, auth);
     });
     it.each(['STAFF', 'STORE_KEEPER', 'owner', 'SUPER_ADMIN', 'UNKNOWN'])(`${endpoint.method} denies %s`, async role => {
-      const { app, repository } = setup({ ...owner, role }); expect((await app.inject({ ...endpoint, payload: input })).statusCode).toBe(403);
+      const { app, repository } = setup(withRoleDefaults({ ...owner, role })); expect((await app.inject({ ...endpoint, payload: input })).statusCode).toBe(403);
       expect(repository.create).not.toHaveBeenCalled(); expect(repository.update).not.toHaveBeenCalled();
     });
     it(`${endpoint.method} rejects spoofed identity by default`, async () => {
@@ -117,7 +118,7 @@ describe('S-01 INV-11 and ADR-0006 authorization', () => {
   }
   it('defends service calls bypassing HTTP', async () => {
     const { repository } = setup(); const service = new ItemService(repository);
-    await expect(service.create(input, { ...owner, role: 'STAFF' })).rejects.toMatchObject({ status: 403 });
+    await expect(service.create(input, withRoleDefaults({ ...owner, role: 'STAFF' }))).rejects.toMatchObject({ status: 403 });
     await expect(service.update(id, input, null)).rejects.toMatchObject({ status: 401 });
     await expect(service.create({}, owner)).rejects.toThrow(); await expect(service.update(id, { item_code: 'ITM-999999' }, owner)).rejects.toThrow();
     expect(repository.create).not.toHaveBeenCalled(); expect(repository.update).not.toHaveBeenCalled();
@@ -149,13 +150,13 @@ describe('INV-ITEM-LIST-001 item list and get-by-id', () => {
   };
   for (const read of reads) {
     it.each(['OWNER', 'MANAGER'])(`${read.url} permits %s and passes the trusted AuthContext`, async role => {
-      const auth = { ...owner, role, branchId: 'trusted-branch' }; const { app, repository } = setup(auth);
+      const auth = withRoleDefaults({ ...owner, role, branchId: 'trusted-branch' }); const { app, repository } = setup(auth);
       expect((await app.inject({ ...read, headers: { 'x-branch-id': 'attacker-branch' } })).statusCode).toBe(200);
       if (read.url === '/api/inventory/items') expect(repository.list).toHaveBeenCalledWith({ limit: ITEM_LIST_DEFAULT_LIMIT }, auth);
       else expect(repository.get).toHaveBeenCalledWith(id, auth);
     });
     it.each(['STAFF', 'STORE_KEEPER', 'owner', 'UNKNOWN'])(`${read.url} denies %s with 403`, async role => {
-      const { app, repository } = setup({ ...owner, role }); expect((await app.inject(read)).statusCode).toBe(403); noRepositoryCall(repository);
+      const { app, repository } = setup(withRoleDefaults({ ...owner, role })); expect((await app.inject(read)).statusCode).toBe(403); noRepositoryCall(repository);
     });
     it(`${read.url} rejects missing/spoofed identity with 401`, async () => {
       const { app, repository } = setup(null, true);
@@ -225,7 +226,7 @@ describe('INV-ITEM-LIST-001 item list and get-by-id', () => {
   });
   it('defends list/get service calls bypassing HTTP', async () => {
     const { repository } = setup(); const service = new ItemService(repository);
-    await expect(service.list({}, { ...owner, role: 'STAFF' })).rejects.toMatchObject({ status: 403 });
+    await expect(service.list({}, withRoleDefaults({ ...owner, role: 'STAFF' }))).rejects.toMatchObject({ status: 403 });
     await expect(service.list({}, null)).rejects.toMatchObject({ status: 401 });
     await expect(service.get(id, null)).rejects.toMatchObject({ status: 401 });
     await expect(service.list({ limit: 'x' }, owner)).rejects.toThrow();

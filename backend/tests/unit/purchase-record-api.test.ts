@@ -15,6 +15,7 @@ import type { StockRepository } from '../../src/inventory/application/stock-repo
 import type { GoodsReceiptRepository } from '../../src/inventory/application/goods-receipt-repository.js';
 import type { PurchaseOrderRepository } from '../../src/inventory/application/purchase-order-repository.js';
 import type { StockTransferRepository } from '../../src/inventory/application/stock-transfer-repository.js';
+import { withRoleDefaults } from '../helpers/role-defaults.js';
 const unusedGoodsReceiptRepository: GoodsReceiptRepository = { create: vi.fn(), list: vi.fn(), get: vi.fn() };
 const unusedPurchaseOrderRepository: PurchaseOrderRepository = { create: vi.fn(), update: vi.fn(), cancel: vi.fn(), close: vi.fn(), list: vi.fn(), get: vi.fn() };
 const unusedStockTransferRepository: StockTransferRepository = { send: vi.fn(), receive: vi.fn(), cancel: vi.fn(), list: vi.fn(), get: vi.fn() };
@@ -27,7 +28,7 @@ const itemId = '11111111-1111-4111-8111-111111111111';
 const brandId = '22222222-2222-4222-8222-222222222222';
 const packVariantId = '33333333-3333-4333-8333-333333333333';
 const input = { supplier_id: supplierId, item_id: itemId, brand_id: brandId, pack_variant_id: packVariantId, quantity: '10', rate: '12.5', purchase_date: '2026-09-20' };
-const owner: AuthContext = { userId: 'owner-1', role: 'OWNER', branchId: 'branch-2' };
+const owner: AuthContext = withRoleDefaults({ userId: 'owner-1', role: 'OWNER', branchId: 'branch-2' });
 const saved: PurchaseRecord = { id, ...input, quantity: '10.000000', rate: '12.500000', created_at: '2026-09-20T00:00:00Z' };
 const apps: FastifyInstance[] = [];
 const unusedItemRepository: ItemRepository = { create: vi.fn(), update: vi.fn(), list: vi.fn(), get: vi.fn() };
@@ -46,7 +47,7 @@ function setup(auth: AuthContext | null = owner, defaultProvider = false) {
     repository: unusedItemRepository, uomRepository: unusedUomRepository,
     brandRepository: unusedBrandRepository, packVariantRepository: unusedPackVariantRepository,
     supplierRepository: unusedSupplierRepository, purchaseRecordRepository: repository, stockLocationRepository: unusedStockLocationRepository, stockRepository: unusedStockRepository, goodsReceiptRepository: unusedGoodsReceiptRepository, purchaseOrderRepository: unusedPurchaseOrderRepository, stockTransferRepository: unusedStockTransferRepository,
-    ...(defaultProvider ? {} : { authProvider: async () => auth }),
+    ...(defaultProvider ? {} : { authProvider: async () => withRoleDefaults(auth) }),
   });
   apps.push(app); return { app, repository };
 }
@@ -138,11 +139,11 @@ describe('S-03 Purchase Record not-found / invalid-reference handling', () => {
 
 describe('S-03 Purchase Record authorization', () => {
   it.each(['OWNER', 'MANAGER'])('POST permits %s', async role => {
-    const { app } = setup({ ...owner, role });
+    const { app } = setup(withRoleDefaults({ ...owner, role }));
     expect((await app.inject({ method: 'POST', url: '/api/inventory/purchases', payload: input })).statusCode).toBe(201);
   });
   it.each(['STAFF', 'STORE_KEEPER', 'owner', 'UNKNOWN'])('POST denies %s', async role => {
-    const { app, repository } = setup({ ...owner, role });
+    const { app, repository } = setup(withRoleDefaults({ ...owner, role }));
     expect((await app.inject({ method: 'POST', url: '/api/inventory/purchases', payload: input })).statusCode).toBe(403);
     expect(repository.create).not.toHaveBeenCalled();
   });
@@ -155,11 +156,11 @@ describe('S-03 Purchase Record authorization', () => {
     expect(missingRepo.create).not.toHaveBeenCalled();
   });
   it('GET /api/inventory/purchases requires Owner/Manager and forwards branch-scoped auth', async () => {
-    const manager: AuthContext = { userId: 'manager-9', role: 'MANAGER', branchId: 'branch-9' };
+    const manager: AuthContext = withRoleDefaults({ userId: 'manager-9', role: 'MANAGER', branchId: 'branch-9' });
     const { app: allowed, repository } = setup(manager);
     expect((await allowed.inject({ method: 'GET', url: '/api/inventory/purchases' })).statusCode).toBe(200);
     expect(repository.list).toHaveBeenCalledWith(manager);
-    const { app: denied } = setup({ ...owner, role: 'STAFF' });
+    const { app: denied } = setup(withRoleDefaults({ ...owner, role: 'STAFF' }));
     expect((await denied.inject({ method: 'GET', url: '/api/inventory/purchases' })).statusCode).toBe(403);
   });
 });
@@ -167,7 +168,7 @@ describe('S-03 Purchase Record authorization', () => {
 describe('S-03 Rate Comparison', () => {
   const query = `item_id=${itemId}&brand_id=${brandId}&pack_variant_id=${packVariantId}`;
   it('requires Owner/Manager', async () => {
-    const { app } = setup({ ...owner, role: 'STAFF' });
+    const { app } = setup(withRoleDefaults({ ...owner, role: 'STAFF' }));
     expect((await app.inject({ method: 'GET', url: `/api/inventory/purchases/rate-comparison?${query}` })).statusCode).toBe(403);
   });
   it('rejects missing/malformed query parameters', async () => {

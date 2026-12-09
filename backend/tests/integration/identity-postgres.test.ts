@@ -18,6 +18,7 @@ import { PgPurchaseOrderRepository } from '../../src/inventory/persistence/pg-pu
 import { PgStockTransferRepository } from '../../src/inventory/persistence/pg-stock-transfer-repository.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate } from './helpers/migrate-cli.js';
+import { withRoleDefaults } from '../helpers/role-defaults.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
@@ -248,9 +249,9 @@ describe('Identity 1A: users, login, sessions (real PostgreSQL)', () => {
     // A stale Owner context (already deactivated) cannot remove the remaining Owner.
     const survivor = activeOwners[0].id as string;
     const loser = survivor === ownerId ? second.id : ownerId;
-    await expect(users.update({ userId: loser, role: 'OWNER', branchId: 'branch-main' }, survivor, { active: false }, meta))
+    await expect(users.update(withRoleDefaults({ userId: loser, role: 'OWNER', branchId: 'branch-main' }), survivor, { active: false }, meta))
       .rejects.toMatchObject({ code: 'LAST_OWNER', status: 409 });
-    await expect(users.update({ userId: loser, role: 'OWNER', branchId: 'branch-main' }, survivor, { role: 'MANAGER' }, meta))
+    await expect(users.update(withRoleDefaults({ userId: loser, role: 'OWNER', branchId: 'branch-main' }), survivor, { role: 'MANAGER' }, meta))
       .rejects.toMatchObject({ code: 'LAST_OWNER', status: 409 });
 
     // Restore the first Owner for the remaining tests.

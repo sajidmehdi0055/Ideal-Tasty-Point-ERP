@@ -103,6 +103,9 @@ export class UserService {
       if (Object.keys(changes).length === 0) return before;
       const after = await tx.updateUser(userId, changes, now);
       const sessionsRevoked = changes.active === false ? await tx.revokeUserSessions(userId, 'USER_DEACTIVATED', now) : 0;
+      // A new role starts from that role's permissions: personal Allow/Block settings are cleared.
+      const overridesCleared = changes.role !== undefined ? await tx.findOverrides(userId) : [];
+      if (overridesCleared.length > 0) await tx.setOverrides(userId, overridesCleared.map(o => o.code), [], actor.userId, now);
       const changed = Object.keys(changes) as (keyof typeof changes)[];
       await tx.appendAudit({
         event_type: 'USER_UPDATED', actor, target_user_id: userId, ip: meta.ip,
@@ -110,6 +113,7 @@ export class UserService {
           before: Object.fromEntries(changed.map(key => [key, before[key]])),
           after: Object.fromEntries(changed.map(key => [key, after[key]])),
           sessions_revoked: sessionsRevoked,
+          ...(changes.role !== undefined ? { overrides_cleared: overridesCleared } : {}),
         },
       });
       return after;

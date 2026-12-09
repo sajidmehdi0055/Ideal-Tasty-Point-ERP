@@ -15,6 +15,7 @@ import type { GoodsReceiptRepository } from '../../src/inventory/application/goo
 import type { PurchaseOrderRepository } from '../../src/inventory/application/purchase-order-repository.js';
 import type { StockTransferRepository } from '../../src/inventory/application/stock-transfer-repository.js';
 import type { PurchaseOrder } from '../../src/inventory/domain/purchase-order.js';
+import { withRoleDefaults } from '../helpers/role-defaults.js';
 
 const poId = 'b1b1b1b1-1111-4111-8111-111111111111';
 const supplierId = '44444444-4444-4444-8444-444444444444';
@@ -22,8 +23,8 @@ const itemId = '11111111-1111-4111-8111-111111111111';
 const brandId = '22222222-2222-4222-8222-222222222222';
 const packId = '33333333-3333-4333-8333-333333333333';
 const packId2 = '33333333-3333-4333-8333-333333333334';
-const owner: AuthContext = { userId: 'owner-1', role: 'OWNER', branchId: 'branch-1' };
-const manager: AuthContext = { userId: 'manager-1', role: 'MANAGER', branchId: 'branch-1' };
+const owner: AuthContext = withRoleDefaults({ userId: 'owner-1', role: 'OWNER', branchId: 'branch-1' });
+const manager: AuthContext = withRoleDefaults({ userId: 'manager-1', role: 'MANAGER', branchId: 'branch-1' });
 const line = { item_id: itemId, brand_id: brandId, pack_variant_id: packId, ordered_quantity: '10', rate: '1500' };
 const input = { supplier_id: supplierId, order_date: '2026-09-20', lines: [line] };
 const saved: PurchaseOrder = {
@@ -57,7 +58,7 @@ function setup(auth: AuthContext | null = owner) {
     list: vi.fn<PurchaseOrderRepository['list']>().mockResolvedValue([]),
     get: vi.fn<PurchaseOrderRepository['get']>().mockResolvedValue(saved),
   } satisfies PurchaseOrderRepository;
-  const app = buildApp({ ...unused, purchaseOrderRepository: orders, authProvider: async () => auth });
+  const app = buildApp({ ...unused, purchaseOrderRepository: orders, authProvider: async () => withRoleDefaults(auth) });
   apps.push(app); return { app, orders };
 }
 afterEach(async () => { await Promise.all(apps.splice(0).map(app => app.close())); });
@@ -211,7 +212,7 @@ describe('S-06 Purchase Order authorization (O-01, O-07: Owner and Manager)', ()
   });
   it('denies other roles (403) and missing/blank identity (401) before touching the repository', async () => {
     for (const role of ['STAFF', 'STORE_KEEPER', 'owner']) {
-      const { app, orders } = setup({ ...owner, role });
+      const { app, orders } = setup(withRoleDefaults({ ...owner, role }));
       expect((await post(app, input)).statusCode).toBe(403);
       expect((await patch(app, { order_date: '2026-09-21' })).statusCode).toBe(403);
       expect((await act(app, 'cancel', { reason: 'x' })).statusCode).toBe(403);

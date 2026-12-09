@@ -17,6 +17,7 @@ function withRequirements(code: string): Set<string> {
   return result;
 }
 import { addUser, identityApp } from './helpers/identity-app.js';
+import { withRoleDefaults } from '../helpers/role-defaults.js';
 
 const PASSWORD = 'good-password-1';
 const ID = 'e0a8f673-2a55-4c83-8831-a6c4b6358245';
@@ -111,12 +112,18 @@ describe('permission catalog (ADR-0015)', () => {
     expect(effectivePermissions('MANAGER', ['users.manage'], [{ code: 'supplier.deactivate', effect: 'GRANT' }])).toEqual([]);
   });
 
-  it('requirePermission: 401 without context, role defaults without a set, the set when present', () => {
+  it('requirePermission: 401 without context; fail closed without a permission set, whatever the role; the set when present', () => {
     expect(() => requirePermission(null, 'item.view')).toThrow(expect.objectContaining({ status: 401, code: 'UNAUTHENTICATED' }));
-    const manager = { userId: 'm', role: 'MANAGER', branchId: 'b' };
+    for (const role of ['OWNER', 'MANAGER', 'STORE_KEEPER']) {
+      const bare = { userId: 'u', role, branchId: 'b' };
+      expect(hasPermission(bare, 'item.view')).toBe(false);
+      expect(() => requirePermission(bare, 'item.view')).toThrow(expect.objectContaining({ status: 403, code: 'FORBIDDEN' }));
+    }
+    const manager = withRoleDefaults({ userId: 'm', role: 'MANAGER', branchId: 'b' });
     expect(requirePermission(manager, 'item.view')).toEqual(manager);
     expect(() => requirePermission(manager, 'supplier.deactivate')).toThrow(expect.objectContaining({ status: 403, code: 'FORBIDDEN' }));
-    expect(() => requirePermission({ userId: 'k', role: 'STORE_KEEPER', branchId: 'b' }, 'item.view')).toThrow(expect.objectContaining({ status: 403 }));
+    expect(() => requirePermission(withRoleDefaults({ userId: 'k', role: 'STORE_KEEPER', branchId: 'b' }), 'item.view')).toThrow(expect.objectContaining({ status: 403 }));
+    expect(requirePermission(withRoleDefaults({ userId: 'o', role: 'OWNER', branchId: 'b' }), 'users.manage').userId).toBe('o');
     const keeper = { userId: 'k', role: 'STORE_KEEPER', branchId: 'b', permissions: new Set(['receipt.create']) };
     expect(hasPermission(keeper, 'receipt.create')).toBe(true);
     expect(() => requirePermission({ ...manager, permissions: new Set<string>() }, 'item.view')).toThrow(expect.objectContaining({ status: 403 }));
@@ -220,6 +227,18 @@ describe('Inventory enforcement', () => {
     expect((await ctx.app.inject({ method: 'GET', url: '/api/auth/me', headers })).json().permissions).toEqual([]);
     ctx.repository.rolePermissions = { ...ctx.repository.rolePermissions, STORE_KEEPER: new Set(['stock.view', 'item.view', 'location.view']) };
     expect((await ctx.app.inject({ method: 'GET', url: '/api/inventory/stock/balances', headers })).statusCode).not.toBe(403);
+  });
+
+  it('fails closed: an injected context without a permission set is refused, even an Owner', async () => {
+    const bare = identityApp(undefined, async () => ({ userId: 'owner-x', role: 'OWNER', branchId: 'branch-main' }));
+    apps.push(bare.app);
+    for (const route of INVENTORY_ROUTES) {
+      const response = await bare.app.inject({ method: route.method, url: route.url, ...(route.method === 'GET' ? {} : { payload: {} }) });
+      expect(response.statusCode === 403 && response.json().error === 'FORBIDDEN' ? 'refused' : `${route.method} ${route.url}`).toBe('refused');
+    }
+    const withDefaults = identityApp(undefined, async () => withRoleDefaults({ userId: 'owner-x', role: 'OWNER', branchId: 'branch-main' }));
+    apps.push(withDefaults.app);
+    expect((await withDefaults.app.inject({ method: 'GET', url: '/api/inventory/suppliers' })).statusCode).toBe(200);
   });
 
   it('with no permissions a Store Keeper is refused everywhere with the unchanged 403 shape', async () => {
@@ -354,6 +373,21 @@ describe('GET /api/permissions and PUT /api/permissions/roles/:role', () => {
     expect(ctx.repository.audit.some(e => e.event_type === 'PERMISSIONS_CHANGED')).toBe(false);
   });
 
+  it('drops stored codes no longer in the catalog when a role is saved, and names them in the audit row', async () => {
+    const ctx = await setup();
+    const owner = await ctx.tokenFor('owner.one');
+    ctx.repository.rolePermissions = { ...ctx.repository.rolePermissions, MANAGER: new Set([...GRANTABLE_CODES, 'item.retired', 'old.code']) };
+    const response = await ctx.app.inject({ method: 'PUT', url: '/api/permissions/roles/MANAGER', headers: owner, payload: { permissions: [...GRANTABLE_CODES] } });
+    expect(response.statusCode).toBe(200);
+    expect([...ctx.repository.rolePermissions.MANAGER].sort()).toEqual([...GRANTABLE_CODES].sort());
+    expect(ctx.repository.audit.filter(e => e.event_type === 'PERMISSIONS_CHANGED').map(e => e.details)).toEqual([
+      { scope: 'ROLE', role: 'MANAGER', added: [], removed: [], removed_unknown: ['item.retired', 'old.code'] },
+    ]);
+    // Saved again: nothing left to change, no audit row.
+    await ctx.app.inject({ method: 'PUT', url: '/api/permissions/roles/MANAGER', headers: owner, payload: { permissions: [...GRANTABLE_CODES] } });
+    expect(ctx.repository.audit.filter(e => e.event_type === 'PERMISSIONS_CHANGED')).toHaveLength(1);
+  });
+
   it('refuses unknown and Owner-only codes with the offending codes', async () => {
     const ctx = await setup();
     const owner = await ctx.tokenFor('owner.one');
@@ -401,6 +435,41 @@ describe('GET/PUT /api/users/:id/permissions', () => {
     const cleared = await ctx.app.inject({ method: 'PUT', url: `/api/users/${ctx.manager.id}/permissions`, headers: owner, payload: { overrides: [] } });
     expect(cleared.json().overrides).toEqual([]);
     expect((await ctx.app.inject({ method: 'GET', url: '/api/inventory/items', headers: manager })).statusCode).not.toBe(403);
+  });
+
+  it('drops stored overrides of codes no longer in the catalog when a user is saved', async () => {
+    const ctx = await setup();
+    const owner = await ctx.tokenFor('owner.one');
+    ctx.repository.overrides.set(ctx.manager.id, [{ code: 'old.code', effect: 'GRANT' }, { code: 'item.view', effect: 'DENY' }]);
+    const response = await ctx.app.inject({ method: 'PUT', url: `/api/users/${ctx.manager.id}/permissions`, headers: owner, payload: { overrides: [{ code: 'item.view', effect: 'DENY' }] } });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().overrides).toEqual([{ code: 'item.view', effect: 'DENY' }]);
+    expect(ctx.repository.overrides.get(ctx.manager.id)).toEqual([{ code: 'item.view', effect: 'DENY' }]);
+    expect(ctx.repository.audit.at(-1)!.details).toEqual({
+      scope: 'USER', user_id: ctx.manager.id, role: 'MANAGER', added: [], removed: [], removed_unknown: [{ code: 'old.code', effect: 'GRANT' }],
+    });
+  });
+
+  it('changing a user\'s role clears their personal Allow/Block settings and records it', async () => {
+    const ctx = await setup();
+    const owner = await ctx.tokenFor('owner.one');
+    ctx.repository.overrides.set(ctx.manager.id, [{ code: 'item.view', effect: 'DENY' }]);
+    const renamed = await ctx.app.inject({ method: 'PATCH', url: `/api/users/${ctx.manager.id}`, headers: owner, payload: { display_name: 'Renamed' } });
+    expect(renamed.statusCode).toBe(200);
+    expect(ctx.repository.overrides.get(ctx.manager.id)).toEqual([{ code: 'item.view', effect: 'DENY' }]);
+    expect(ctx.repository.audit.at(-1)!.details).not.toHaveProperty('overrides_cleared');
+
+    const response = await ctx.app.inject({ method: 'PATCH', url: `/api/users/${ctx.manager.id}`, headers: owner, payload: { role: 'STORE_KEEPER' } });
+    expect(response.statusCode).toBe(200);
+    expect(ctx.repository.overrides.get(ctx.manager.id) ?? []).toEqual([]);
+    expect(ctx.repository.audit.at(-1)).toMatchObject({
+      event_type: 'USER_UPDATED', details: { before: { role: 'MANAGER' }, after: { role: 'STORE_KEEPER' }, overrides_cleared: [{ code: 'item.view', effect: 'DENY' }] },
+    });
+    const read = await ctx.app.inject({ method: 'GET', url: `/api/users/${ctx.manager.id}/permissions`, headers: owner });
+    expect(read.json()).toMatchObject({ role: 'STORE_KEEPER', overrides: [], effective: [] });
+    // Role change without overrides still records an empty list.
+    await ctx.app.inject({ method: 'PATCH', url: `/api/users/${ctx.manager.id}`, headers: owner, payload: { role: 'MANAGER' } });
+    expect(ctx.repository.audit.at(-1)!.details).toMatchObject({ overrides_cleared: [] });
   });
 
   it('a GRANT gives a Store Keeper one action', async () => {

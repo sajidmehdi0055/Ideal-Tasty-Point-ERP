@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { vi } from 'vitest';
 import { buildApp } from '../../../src/app.js';
+import type { AuthContextProvider } from '../../../src/auth/context.js';
 import type { IdentityConfig } from '../../../src/identity/config.js';
 import type { Role, UserRecord } from '../../../src/identity/domain/user.js';
 import type { ItemRepository } from '../../../src/inventory/application/item-repository.js';
@@ -24,7 +25,7 @@ export const testConfig: IdentityConfig = {
 };
 
 /** Builds the full app with a fake identity repository, a controllable clock and an Inventory supplier list. */
-export function identityApp(config: IdentityConfig = testConfig) {
+export function identityApp(config: IdentityConfig = testConfig, authProvider?: AuthContextProvider) {
   const repository = new InMemoryIdentityRepository();
   const clock = { now: new Date('2026-12-09T08:00:00.000Z') };
   const supplierRepository: SupplierRepository = {
@@ -44,6 +45,7 @@ export function identityApp(config: IdentityConfig = testConfig) {
     purchaseOrderRepository: { create: vi.fn(), update: vi.fn(), cancel: vi.fn(), close: vi.fn(), list: vi.fn(), get: vi.fn() } satisfies PurchaseOrderRepository,
     stockTransferRepository: { send: vi.fn(), receive: vi.fn(), cancel: vi.fn(), list: vi.fn(), get: vi.fn() } satisfies StockTransferRepository,
     identity: { repository, config, clock: () => new Date(clock.now.getTime()) },
+    ...(authProvider ? { authProvider } : {}),
   });
   return { app, repository, clock, supplierRepository };
 }

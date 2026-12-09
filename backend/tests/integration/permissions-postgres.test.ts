@@ -209,6 +209,53 @@ describe('Identity 1B: permission matrix (real PostgreSQL)', () => {
     expect((await app.inject({ method: 'GET', url: '/api/permissions', headers: manager.headers })).statusCode).toBe(403);
   });
 
+  it('fails closed: an injected context without permissions is refused even for an Owner', async () => {
+    const bare = buildApp({
+      repository: items, uomRepository: new PgUomRepository(runtime), brandRepository: brands, packVariantRepository: packs,
+      supplierRepository: suppliers, purchaseRecordRepository: new PgPurchaseRecordRepository(runtime), stockLocationRepository: locations,
+      stockRepository: new PgStockRepository(runtime), goodsReceiptRepository: new PgGoodsReceiptRepository(runtime),
+      purchaseOrderRepository: new PgPurchaseOrderRepository(runtime), stockTransferRepository: new PgStockTransferRepository(runtime),
+      authProvider: async () => ({ userId: ownerId, role: 'OWNER', branchId: 'branch-main' }),
+    });
+    try {
+      const response = await bare.inject({ method: 'GET', url: '/api/inventory/suppliers' });
+      expect(response.statusCode).toBe(403);
+      expect(response.json().error).toBe('FORBIDDEN');
+    } finally { await bare.close(); }
+  });
+
+  it('saving drops stored codes no longer in the catalog (role and user) and audits them', async () => {
+    const keeper = await activeUser('legacy.keeper', 'STORE_KEEPER');
+    await admin.query(`INSERT INTO role_permission (role, permission_code) VALUES ('STORE_KEEPER', 'legacy.code')`);
+    await admin.query(`INSERT INTO user_permission_override (user_id, permission_code, effect, set_by) VALUES ($1, 'legacy.other', 'GRANT', $2)`, [keeper.id, ownerId]);
+    const current = (await app.inject({ method: 'GET', url: '/api/permissions', headers: await ownerAuth() })).json().roles.STORE_KEEPER as string[];
+    const role = await app.inject({ method: 'PUT', url: '/api/permissions/roles/STORE_KEEPER', headers: await ownerAuth(), payload: { permissions: current } });
+    expect(role.statusCode).toBe(200);
+    expect((await admin.query(`SELECT count(*)::int AS n FROM role_permission WHERE permission_code = 'legacy.code'`)).rows[0].n).toBe(0);
+    expect((await permissionAudit()).at(-1).details).toEqual({ scope: 'ROLE', role: 'STORE_KEEPER', added: [], removed: [], removed_unknown: ['legacy.code'] });
+
+    const user = await app.inject({ method: 'PUT', url: `/api/users/${keeper.id}/permissions`, headers: await ownerAuth(), payload: { overrides: [] } });
+    expect(user.statusCode).toBe(200);
+    expect((await admin.query('SELECT count(*)::int AS n FROM user_permission_override WHERE user_id = $1', [keeper.id])).rows[0].n).toBe(0);
+    expect((await permissionAudit()).at(-1)).toMatchObject({
+      target_user_id: keeper.id, details: { scope: 'USER', added: [], removed: [], removed_unknown: [{ code: 'legacy.other', effect: 'GRANT' }] },
+    });
+  });
+
+  it('changing a user\'s role clears their overrides in the same transaction and records it', async () => {
+    const manager = await activeUser('role.change', 'MANAGER');
+    const headers = await ownerAuth();
+    await app.inject({ method: 'PUT', url: `/api/users/${manager.id}/permissions`, headers, payload: { overrides: [{ code: 'stock.adjust', effect: 'DENY' }] } });
+    expect((await admin.query('SELECT count(*)::int AS n FROM user_permission_override WHERE user_id = $1', [manager.id])).rows[0].n).toBe(1);
+    const patch = await app.inject({ method: 'PATCH', url: `/api/users/${manager.id}`, headers, payload: { role: 'STORE_KEEPER' } });
+    expect(patch.statusCode).toBe(200);
+    expect((await admin.query('SELECT count(*)::int AS n FROM user_permission_override WHERE user_id = $1', [manager.id])).rows[0].n).toBe(0);
+    const audit = (await admin.query(`SELECT details FROM identity_audit WHERE event_type = 'USER_UPDATED' AND target_user_id = $1 ORDER BY occurred_at DESC LIMIT 1`, [manager.id])).rows[0];
+    expect(audit.details).toMatchObject({ before: { role: 'MANAGER' }, after: { role: 'STORE_KEEPER' }, overrides_cleared: [{ code: 'stock.adjust', effect: 'DENY' }] });
+    const me = await app.inject({ method: 'GET', url: '/api/auth/me', headers: manager.headers });
+    expect(me.json()).toMatchObject({ role: 'STORE_KEEPER' });
+  });
+
   it('runtime role: replaces permission rows but cannot UPDATE or TRUNCATE them, nor touch the security log', async () => {
     await expect(runtime.query(`UPDATE role_permission SET permission_code = 'item.edit' WHERE role = 'MANAGER' AND permission_code = 'item.view'`)).rejects.toThrow(/permission denied/);
     await expect(runtime.query('TRUNCATE role_permission')).rejects.toThrow(/permission denied/);

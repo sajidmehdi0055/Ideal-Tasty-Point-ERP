@@ -15,6 +15,7 @@ import type { GoodsReceiptRepository } from '../../src/inventory/application/goo
 import type { PurchaseOrderRepository } from '../../src/inventory/application/purchase-order-repository.js';
 import type { StockTransferRepository } from '../../src/inventory/application/stock-transfer-repository.js';
 import type { StockTransfer } from '../../src/inventory/domain/stock-transfer.js';
+import { withRoleDefaults } from '../helpers/role-defaults.js';
 
 const transferId = 'e1e1e1e1-1111-4111-8111-111111111111';
 const fromId = 'a1a1a1a1-1111-4111-8111-111111111111';
@@ -22,8 +23,8 @@ const toId = 'a2a2a2a2-2222-4222-8222-222222222222';
 const itemId = 'c3c3c3c3-3333-4333-8333-333333333333';
 const itemId2 = 'c3c3c3c3-3333-4333-8333-333333333334';
 const lineId = 'f1f1f1f1-1111-4111-8111-111111111111';
-const owner: AuthContext = { userId: 'owner-1', role: 'OWNER', branchId: 'branch-1' };
-const manager: AuthContext = { userId: 'manager-1', role: 'MANAGER', branchId: 'branch-1' };
+const owner: AuthContext = withRoleDefaults({ userId: 'owner-1', role: 'OWNER', branchId: 'branch-1' });
+const manager: AuthContext = withRoleDefaults({ userId: 'manager-1', role: 'MANAGER', branchId: 'branch-1' });
 const input = { from_location_id: fromId, to_location_id: toId, lines: [{ item_id: itemId, quantity: '10' }] };
 const saved: StockTransfer = {
   id: transferId, transfer_number: 'TRF-000001', branch_id: 'branch-1', from_location_id: fromId, to_location_id: toId,
@@ -54,7 +55,7 @@ function setup(auth: AuthContext | null = owner) {
     list: vi.fn<StockTransferRepository['list']>().mockResolvedValue([]),
     get: vi.fn<StockTransferRepository['get']>().mockResolvedValue(saved),
   } satisfies StockTransferRepository;
-  const app = buildApp({ ...unused, stockTransferRepository: transfers, authProvider: async () => auth });
+  const app = buildApp({ ...unused, stockTransferRepository: transfers, authProvider: async () => withRoleDefaults(auth) });
   apps.push(app); return { app, transfers };
 }
 afterEach(async () => { await Promise.all(apps.splice(0).map(app => app.close())); });
