@@ -1,0 +1,63 @@
+# ADR-0019: Kitchen demand (requisition), Kitchen login and stock count — owner decisions
+
+Date: 2026-12-09
+Status: **APPROVED (owner decisions)**; points marked DEFAULT are the Master's proposal, recorded for the owner to revise.
+Source: owner answers in the Claude chat, 2026-12-09, Asia/Karachi 12:52–13:10 (question forms):
+- "Kuch chezon ki demand bnti ha kuch ki ni" and "Kuch chezon ki manzoori chahiye, kuch jo har thori deer bad jati han in ki ni".
+- "Kaya ays na kren k har item save krty waqt is ma setting ho k approval chahiye?" — the owner's simpler version of the Master's proposal; adopted.
+- Who creates a demand: **a new Kitchen login**. Who approves: **Manager or Owner**.
+- Store cannot give everything: **send what is available, the rest stays open**.
+- Stock count: **Store Keeper counts, Manager / Owner finalises the difference**.
+Roadmap: Phase 4A (kitchen issue / requisition, B-04 rest, INV-24) and 4C (physical count, B-06). Builds on ADR-0011 (transfers), ADR-0015 (permissions), ADR-0016, ADR-0018 (negative stock on transfers).
+
+## D-01 Item setting "Needs approval to send to kitchen"
+
+- One yes/no setting on every item, shown on the item form when the item is saved: **"Kitchen ko bhejne ke liye manzoori chahiye"** (English label on screen: "Needs approval before sending to a kitchen"). Default **No** for new and existing items.
+- Who may change it: Owner and anyone with the item edit permission (ADR-0015 `item.edit`); every change is audited.
+- **No** (everyday items: onions, tomatoes, oil, spices): the Store Keeper may send them to a kitchen directly with a transfer (as today), with or without a demand.
+- **Yes** (expensive or controlled items, e.g. meat, chicken, desi ghee, dry fruit): they go to a **kitchen** location only against a demand line approved by a Manager or Owner. A direct transfer of such an item to a kitchen location is refused (`409 APPROVAL_REQUIRED`). DEFAULT: store-to-store and store-to-freezer transfers are not affected.
+
+## D-02 Kitchen login
+
+- New role **Kitchen** (next to Owner, Manager, Store Keeper; ADR-0014/0015). Starting permissions: create and view own kitchen's demands, view transfers coming to its kitchen, receive them. Owners can change them on the permission matrix.
+- DEFAULT: each Kitchen user is linked to one kitchen location (Upper Kitchen or Lower Kitchen); their demands are always for that kitchen and they see only that kitchen's demands and incoming transfers. An Owner sets the link when creating the user.
+
+## D-03 Demand (requisition)
+
+- A Kitchen user (also Manager / Owner on behalf of a kitchen) creates a demand: kitchen, lines (item, quantity in base unit, optional note), optional "needed by" time. Number `REQ-000001`.
+- Lines of items that **need approval** wait for a Manager or Owner to approve (whole line or a lower quantity) or reject with a reason. Lines of other items are ready at once. One demand may mix both; the ready lines can be sent without waiting.
+- The Store Keeper sends a transfer **from a demand**: the transfer lines are filled from the ready / approved quantities and can be lowered. Negative stock rules of ADR-0018 apply to the send.
+- **Partial:** whatever is not sent stays open on the demand line. The Store Keeper closes an open remainder with a reason, or sends more later. The kitchen receives transfers as today (ADR-0016 D-03).
+- Status per demand: Open → Partly sent → Sent / Closed; Cancelled by its creator or Manager / Owner before anything is sent. Everything audited; nothing deleted.
+
+## D-04 Stock count
+
+- The Store Keeper (or anyone with the count permission) starts a count for one location, enters counted quantities, and submits.
+- A **Manager or Owner** reviews the differences (system vs counted) and finalises; only then are adjustment entries written, each with the reason "Stock count REF". Until then nothing changes in stock. The finaliser may send the count back for recount.
+- DEFAULT: the system quantity shown to the finaliser is the balance at the moment of finalising, and movements during the count are listed next to it so the difference is fair; details are designed by the Architect and shown to the owner with screenshots before the slice is merged.
+- Negative balances (ADR-0018) are corrected by a count like any other difference.
+
+## Order of work
+
+1. Architect: data model, API contract and screens for D-01 to D-04 (docs only), checked against ADR-0011, ADR-0015, ADR-0018.
+2. Build after ADR-0018 (negative stock on transfers) is merged, because both change transfers.
+
+## Update 2026-12-09 (Asia/Karachi ~13:45): owner answers to the design questions
+
+The Architect's design (docs/engineering/phase4-kitchen-demand-count-design.md, section 7) listed OQ-1 to OQ-11. The owner answered in the question form; every answer is the recommendation:
+
+| OQ | Decision |
+|---|---|
+| OQ-1 | A freezer under a kitchen counts as that kitchen; Upper → Lower Kitchen is also "to a kitchen" (approval items need a demand). |
+| OQ-2 | Switching an item's approval setting **on** applies at once to open demand lines not yet decided; switching it **off** does not release lines already waiting. |
+| OQ-3 | Cancelling a transfer made from a demand makes that quantity open again on the demand. |
+| OQ-4 | A short receipt in the kitchen does not reopen the demand; the kitchen makes a new demand. |
+| OQ-5 | Store Keeper starts with: view demands, send from demand / close remainder, view counts, enter counts, plus what they need (view items, view locations, view transfers, send transfers). Owners can untick. |
+| OQ-6 | Blind count: the counter does not see the system quantity; only the Manager / Owner finalising does. |
+| OQ-7 | Cut-off: anything entered after an item was counted counts as after the count; pending receipts and transfers are entered before counting. |
+| OQ-8 | Finalising is blocked for an item while stock sent to that location is still waiting to be received. |
+| OQ-9 | If a count adjustment would lower a balance that is already below zero, the line goes back for recount (ADR-0018 unchanged). |
+| OQ-10 | A count may cover the whole location or chosen items only; items not on the count are untouched. |
+| OQ-11 | Approval and rejection are final; more need → new demand. |
+
+Status of D-01 to D-04 DEFAULT points: D-01 store-to-store/freezer not affected (except kitchen freezers, OQ-1) and D-02 one kitchen per Kitchen user are kept; the owner did not change them.
