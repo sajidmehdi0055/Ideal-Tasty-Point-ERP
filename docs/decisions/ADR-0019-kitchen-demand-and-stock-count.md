@@ -61,3 +61,9 @@ The Architect's design (docs/engineering/phase4-kitchen-demand-count-design.md, 
 | OQ-11 | Approval and rejection are final; more need → new demand. |
 
 Status of D-01 to D-04 DEFAULT points: D-01 store-to-store/freezer not affected (except kitchen freezers, OQ-1) and D-02 one kitchen per Kitchen user are kept; the owner did not change them.
+
+## Update 2026-12-09 (Asia/Karachi ~14:15): security design review and two more owner answers
+
+- Master decisions after the security design review (technical, enforcing D-01 and OQ-6): receiving more than was sent needs the new permission `transfer.receive_excess` (Owner, Manager, Store Keeper; not Kitchen); excess is refused for approval items going into a kitchen; `409 STOCK_WILL_GO_NEGATIVE` omits balances for callers without `stock.view`; transfers between a kitchen and a freezer under that same kitchen are internal (no approval), a demand may deliver to the kitchen or one of its freezers.
+- **OQ-12 (owner):** a supplier delivery of an approval item may **not** be received directly at a kitchen; it is received at a store and goes to the kitchen through a demand.
+- **Excess limit (owner):** no upper limit on receiving more than was sent; only people with the permission may do it, with reason and confirmation, audited and visible on the Minus stock list.
