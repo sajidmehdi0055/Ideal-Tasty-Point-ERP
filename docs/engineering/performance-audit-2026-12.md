@@ -510,3 +510,68 @@ From `backend/`:
 8. Stop the processes, drop the database and the roles, and delete `frontend/dist`.
 
 Never run these against `erp_local` or any database with real data.
+
+## 6. Batch 1 results (branch `perf/batch-1`, 2026-12-09)
+
+Built: the "start now" slices **A1, A2, A3, A4, B1, B2 (the A1–A3 indexes), D (backend), E (screens outside S2), G (option: Node `zlib` hook, no dependency)**. Contract: [perf-batch-1-contract.md](perf-batch-1-contract.md). Not built here (they share files with S2 or wait for it): A5, A6, A7, C, D frontend store, E for Transfers / Receiving / Users, and E for Item Master (see "Open" below).
+
+**Method.** Same scripts and setup as section 1, on a fresh `erp_perf_bulk_test` (own roles, demo data, `seed-bulk.mjs`: 300 POs, 600 receipts, 2 000 transfers, 50 000 ledger rows, `VACUUM ANALYZE`). **Before** = the code of `c7d16ba` (main + audit) on that database. **After** = this branch on the same database after `npm run migrate` (indexes only). Then the ledger was doubled to **100 000** rows (`seed-bulk.mjs --receipts 0 --pos 0 --transfers 0 --ledger 100000`) and measured again. 30 calls per endpoint, localhost, 2 vCPU VM. "Wire KB" is what was actually sent for `Accept-Encoding: br, gzip` (new column of `time-endpoints.mjs`); before, the API compressed nothing, so the wire size was the plain size.
+
+### 6.1 API (p50 / p95 ms; T1 target p95 < 200 ms)
+
+| Endpoint, before → after | Rows | Before, 50 k | After, 50 k | After, 100 k | KB before (plain = wire) | Wire KB after |
+|---|---:|---:|---:|---:|---:|---:|
+| Movements: all, unpaged → first page | 50 000 → 100 | 325.9 / 436.6 | 5.9 / 7.6 | 5.8 / 11.8 | 13 193 | 5.3 |
+| Movements, next page (cursor) | 100 | — | 5.7 / 11.8 | 5.9 / 14.9 | — | 5.3 |
+| Movements, Main Store | 15 175 → 100 | 100.2 / 125.0 | 5.5 / 8.9 | 5.7 / 18.8 | 3 949 | 4.9 |
+| Movements, one item | 1 592 → 100 | 15.5 / 33.1 | 5.8 / 9.7 | 6.6 / 23.0 | 418 | 3.6 |
+| Movements, type / search filter | 100 | (browser only) | 5.3–5.5 / 7.2–10.5 | 5.0 / 5.8–6.7 | — | 4.0–5.3 |
+| Balances, all | 240 | 75.7 / 111.0 | 20.1 / 24.1 | 24.4 / 32.7 | 55.1 | 4.1 |
+| Balances, Main Store | 43 | 19.0 / 33.3 | 9.6 / 16.3 | 14.3 / 25.6 | 9.6 | 1.9 |
+| Negative balances (0 rows) | 0 | 145.7 / 201.1 | 14.5 / 17.2 | 87.4 / 109.5 | 0 | 0 |
+| Purchases: all → page 100 + summary header | 2 400 → 100 | 21.9 / 49.7 | 13.5 / 15.8 | 12.7 / 22.1 | 862 | 7.1 |
+| Purchases, search "rice" (server) | 100 | (browser only) | 26.9 / 29.6 | 22.1 / 29.1 | — | 4.3 |
+| POs: all → page 100 + status counts | 300 → 100 | 6.9 / 10.8 | 5.1 / 7.5 | 5.2 / 14.9 | 94.1 | 4.0 |
+| PO detail (now with labels) | 3 lines | 2.9 / 8.9 | 5.3 / 9.1 | 3.8 / 7.4 | 1.3 | 0.7 |
+| Pack variants (now with names) | 46 | 3.0 / 6.2 | 4.9 / 7.4 | 4.6 / 21.5 | 14.5 | 3.8 |
+| Transfers, all (unchanged; A6 after S2) | 2 000 | 27.1 / 62.9 | 39.6 / 58.8 | 42.1 / 64.3 | 742 | 67.6 |
+| Receipts, all (unchanged; A5 after S2) | 600 | 9.5 / 21.2 | 13.8 / 24.1 | 11.7 / 29.3 | 218 | 17.1 |
+
+- **The same SQL at 100 000 rows, old vs new** (query only, median of 7): balances 180.5 ms old (the new endpoint: 24.4 ms p50); negative balances 268.7 ms old (new endpoint 87.4 ms); all movements 260.9 ms old (+ 26 MB of JSON) vs one page 5.8 ms.
+- **B1 at 100 000 rows:** the negative-balances aggregate crosses PostgreSQL's parallel-scan threshold; on this 2-vCPU VM starting the parallel worker costs about 30–60 ms of the 87 ms (the aggregate itself runs in 22 ms). Still inside T1 with room; B3 (maintained balance table) stays "only if needed".
+- **EXPLAIN:** the first movements page is an `Index Scan Backward` on `stock_movement_ledger_seq_key`, 101 rows, 0.43 ms; no sort, no seq scan of `stock_movement` for a paged list.
+- **D:** every master list (items, uoms, brands, suppliers, locations, pack variants, permissions) answers a repeat with its `ETag` as `304` with 0 bytes.
+- **G:** every JSON answer ≥ 1 KB went out brotli-compressed: 7–13× fewer bytes (transfers 742 → 68 KB, balances 55 → 4 KB). Cost: compressing a very large body takes CPU (transfers p50 27 → 40 ms); the paged lists are small, so it is negligible there.
+- The old full purchases list (no `limit`) now costs 69 ms p50 because of the joins for the names and 1.3 MB of JSON. No screen uses it any more.
+
+### 6.2 Screens (after, on the 100 000-row data; production build, Playwright)
+
+| Screen | Requests on open, before (3.x) → after | API bytes on open, before → after (decompressed) |
+|---|---|---:|
+| Purchases & Rates | 6 (+N item reads) → **2** (page with tiles, suppliers for the filter) | 1 161 KB → 57 KB |
+| Purchase Orders | 2 → **1** | 96 KB → 31 KB |
+| PO detail | 6+ → **1** | ~40 KB → ~2 KB |
+| Catalog settings → Pack variants tab | 4 (+N) → **1** | 36 KB → 23 KB |
+| Stock Ledger → Movements tab | +2 (all movements + balances) → **+1** (one page) | 13.2 MB → 39 KB |
+| Item Master, Units, Suppliers, Users, Permissions | 1 → 1 | unchanged |
+
+| Big list, CPU 4× slower, WiFi profile | Before (2.4, 50 k data) | After (100 k data) |
+|---|---:|---:|
+| Stock Ledger → Movements tab, open → rows shown | 87 304 ms (52 122 rows) | **688 ms** (first 100 rows, "Load more") |
+| Purchases & Rates | 5 435 ms (3 122 rows) | **872 ms** (100 rows) |
+| Purchase Orders | (not measured) | 829 ms (100 rows) |
+| Pack variants tab | (not measured) | 447 ms (46 rows) |
+
+First screen after login (T3, phone stand-in): WiFi 603 ms / warm reload 614 ms; 4G 686 / 984 ms — unchanged (C, code splitting, comes after S2). D-03 "< 2 s warm" still met.
+
+**Saves (T2 < 300 ms, CPU 4×, WiFi, 5 runs each, Playwright):** after a save no list is read again (0 GETs counted in every run).
+
+- New brand → row shown: 222–278 ms. **Met.**
+- Stock adjustment → toast and patched balance: 448–816 ms. **Missed on the phone stand-in.** The server part is small (section 3.4); the time is React re-rendering the whole 240-row balances table under 4× CPU slowdown. Fix: memoised rows in BalancesView (a small follow-up, or with F).
+
+### 6.3 Open after batch 1
+
+- **Item Master row-level return** (E): the item form is its own page; going back re-opens the list (one request, ETag). A row-level return needs a session list store; it belongs with the frontend half of D (after S2), because ItemFormPage and the Item Master tests are S2 files.
+- Transfers, Receiving, Users (E), A5–A7, C: after S2 merges, as planned in section 4.
+- The Pack variants tab keeps the whole (small, ETag-cached) catalogue and filters it in the browser, because its footer counts every variant; the server paging and search of A4 are there for larger catalogues and other callers.
+- Old frontends: the Movements tab of an older frontend would show only the newest 100 rows. Deploy backend and frontend together (the README upgrade rule).

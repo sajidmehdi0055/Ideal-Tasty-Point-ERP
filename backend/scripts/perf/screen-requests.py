@@ -114,6 +114,47 @@ def run():
             warm = (time.perf_counter() - started) * 1000
             print(f'| {label} | {to_login:.0f} | {cold:.0f} | {warm:.0f} | {sum(asset_bytes) // 1024} KB |')
             ctx.close()
+
+        # 3. Big lists (ADR-0021 batch 1): CPU 4x slower, WiFi profile, from opening the
+        # screen (signed in) until its first rows are in the DOM, and the rows shown.
+        print()
+        print('| Big list (CPU 4x slower, WiFi) | Open -> first rows ms | Rows in the DOM | API requests |')
+        print('|---|---:|---:|---:|')
+        ctx = browser.new_context(viewport={'width': 1440, 'height': 900})
+        page = ctx.new_page()
+        cdp = ctx.new_cdp_session(page)
+        cdp.send('Network.enable')
+        cdp.send('Network.emulateNetworkConditions', dict(offline=False, latency=20, downloadThroughput=20e6 / 8, uploadThroughput=10e6 / 8))
+        cdp.send('Emulation.setCPUThrottlingRate', {'rate': 4})
+        page.route('**/api/**', forward)
+        page.goto(UI + '/items')
+        sign_in(page)
+        page.wait_for_function("document.querySelectorAll('tbody tr').length > 0", timeout=60000)
+        lists = [
+            ('Stock Ledger -> Movements tab', '/stock/ledger', "Movements", 'Stock movements'),
+            ('Purchases & Rates', '/purchases', None, 'Purchase records'),
+            ('Purchase Orders', '/purchase-orders', None, 'Purchase orders'),
+            ('Catalog settings -> Pack variants', '/catalog-settings', 'Pack variants', 'Pack variants'),
+        ]
+        for label, path, tab, table in lists:
+            page.goto(UI + path)
+            page.wait_for_load_state('networkidle')
+            calls = []
+            listener = lambda response, calls=calls: calls.append(response.url) if '/api/' in response.url and '/api/auth/' not in response.url else None
+            page.on('response', listener)
+            started = time.perf_counter()
+            if tab:
+                page.get_by_role('tab', name=tab).click()
+            else:
+                page.reload()
+            selector = f'table[aria-label="{table}"] tbody tr'
+            page.wait_for_function(f"document.querySelectorAll('{selector}').length > 0", timeout=180000)
+            elapsed = (time.perf_counter() - started) * 1000
+            page.wait_for_load_state('networkidle')
+            page.remove_listener('response', listener)
+            rows = page.evaluate(f"document.querySelectorAll('{selector}').length")
+            print(f'| {label} | {elapsed:.0f} | {rows} | {len(calls)} |')
+        ctx.close()
         browser.close()
 
 

@@ -39,6 +39,22 @@ async function login() {
   tokenAt = Date.now();
 }
 
+/** Every movement, following X-Next-Cursor pages (ADR-0021 paging; an older unpaged API answers in one go). */
+async function countMovements() {
+  let count = 0;
+  let cursor = '';
+  for (;;) {
+    if (Date.now() - tokenAt > 8 * 60 * 1000) await login();
+    const res = await fetch(`${API}/api/inventory/stock/movements?limit=500${cursor ? `&cursor=${cursor}` : ''}`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error(`movements -> ${res.status}`);
+    count += (await res.json()).length;
+    cursor = res.headers.get('x-next-cursor') ?? '';
+    if (!cursor) return count;
+  }
+}
+
 async function call(method, path, body) {
   if (Date.now() - tokenAt > 8 * 60 * 1000) await login();
   const res = await fetch(`${API}${path}`, {
@@ -127,7 +143,7 @@ await pool(TRANSFERS, async i => {
 
 const balances = await call('GET', '/api/inventory/stock/balances');
 const pairs = balances.map(b => ({ item_id: b.item_id, location_id: b.location_id }));
-const movementCount = (await call('GET', '/api/inventory/stock/movements')).length;
+const movementCount = await countMovements();
 const gap = Math.max(0, LEDGER_TARGET - movementCount);
 console.log(`Ledger has ${movementCount} movements over ${pairs.length} item/location pairs; adding ${gap} positive adjustments`);
 await pool(gap, async () => {

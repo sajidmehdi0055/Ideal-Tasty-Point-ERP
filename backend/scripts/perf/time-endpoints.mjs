@@ -7,8 +7,14 @@
 //     node scripts/perf/time-endpoints.mjs [--runs 30] [--json out.json]
 //
 // Point it only at an API running on a disposable *_test / *_demo database.
-// No dependency beyond Node 24 (fetch, zlib).
+// No dependency beyond Node 24 (fetch, http, zlib).
+//
+// ADR-0021 batch 1 additions: the paged list endpoints (first page and a
+// next page), "Wire KB" = bytes actually sent for `Accept-Encoding: br, gzip`
+// (read with node:http, which does not decompress), and "304" = whether a
+// repeat request with the ETag answers 304 Not Modified.
 
+import { request as httpRequest } from 'node:http';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { writeFileSync } from 'node:fs';
 
@@ -37,6 +43,23 @@ async function get(path) {
   return { ms: performance.now() - started, status: res.status, body, encoding: res.headers.get('content-encoding'), etag: res.headers.get('etag'), cache: res.headers.get('cache-control') };
 }
 const json = async path => JSON.parse((await get(path)).body.toString());
+/** Raw bytes on the wire (no decompression), status and headers. */
+function wire(path, extraHeaders = {}) {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(`${API}${path}`, { headers: { authorization: `Bearer ${token}`, 'accept-encoding': 'br, gzip', ...extraHeaders } }, res => {
+      let bytes = 0;
+      res.on('data', chunk => { bytes += chunk.length; });
+      res.on('end', () => resolve({ status: res.statusCode, bytes, headers: res.headers }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+async function nextCursorOf(path) {
+  const res = await fetch(`${API}${path}`, { headers: { authorization: `Bearer ${token}` } });
+  await res.arrayBuffer();
+  return res.headers.get('x-next-cursor');
+}
 
 // Ids for the detail endpoints, taken from the lists.
 const transfers = await json('/api/inventory/transfers');
@@ -49,6 +72,11 @@ const biggestTransfer = transfers.find(t => t.status === 'RECEIVED') ?? transfer
 const mainStore = locations.find(l => l.name === 'Main Store') ?? locations[0];
 const packs = await json('/api/inventory/pack-variants');
 const pack = packs[0];
+const separator = path => (path.includes('?') ? '&' : '?');
+const withCursor = async path => {
+  const cursor = await nextCursorOf(path);
+  return cursor ? `${path}${separator(path)}cursor=${cursor}` : null;
+};
 
 const endpoints = [
   ['auth/me (auth overhead only)', '/api/auth/me'],
@@ -63,9 +91,13 @@ const endpoints = [
   ['locations', '/api/inventory/locations'],
   ['stock balances (all)', '/api/inventory/stock/balances'],
   ['stock balances (Main Store)', mainStore && `/api/inventory/stock/balances?location_id=${mainStore.id}`],
-  ['stock movements (all, unpaged)', '/api/inventory/stock/movements'],
+  ['stock movements (first page / all if unpaged)', '/api/inventory/stock/movements'],
+  ['stock movements, next page', await withCursor('/api/inventory/stock/movements')],
   ['stock movements (Main Store)', mainStore && `/api/inventory/stock/movements?location_id=${mainStore.id}`],
+  ['stock movements (Main Store), next page', mainStore && await withCursor(`/api/inventory/stock/movements?location_id=${mainStore.id}`)],
   ['stock movements (one item)', items[0] && `/api/inventory/stock/movements?item_id=${items[0].id}`],
+  ['stock movements, type ADJUSTMENT', '/api/inventory/stock/movements?movement_type=ADJUSTMENT'],
+  ['stock movements, search "ri"', '/api/inventory/stock/movements?search=ri'],
   ['negative balances', '/api/stock/negative-balances'],
   ['transfers (all, unpaged)', '/api/inventory/transfers'],
   ['transfers SENT', '/api/inventory/transfers?status=SENT'],
@@ -73,8 +105,13 @@ const endpoints = [
   ['receipts (all, unpaged)', '/api/inventory/receipts'],
   ['receipt detail', receipts[0] && `/api/inventory/receipts/${receipts[0].id}`],
   ['purchases (all, unpaged)', '/api/inventory/purchases'],
+  ['purchases page 100 + summary', '/api/inventory/purchases?limit=100&summary=true'],
+  ['purchases page 100, next page', await withCursor('/api/inventory/purchases?limit=100')],
+  ['purchases search "rice"', '/api/inventory/purchases?limit=100&search=rice'],
   ['rate comparison', pack && `/api/inventory/purchases/rate-comparison?item_id=${pack.item_id}&brand_id=${pack.brand_id}&pack_variant_id=${pack.id}`],
   ['purchase orders (all)', '/api/inventory/purchase-orders'],
+  ['purchase orders page 100 + summary', '/api/inventory/purchase-orders?limit=100&summary=true'],
+  ['pack-variants page 20', '/api/inventory/pack-variants?limit=20'],
   ['purchase order detail', orders[0] && `/api/inventory/purchase-orders/${orders[0].id}`],
   ['counts', '/api/inventory/counts'],
   ['count detail', counts[0] && `/api/inventory/counts/${counts[0].id}`],
@@ -94,6 +131,8 @@ for (const [name, path] of endpoints) {
     times.push(last.ms);
   }
   times.sort((a, b) => a - b);
+  const sent = await wire(path);
+  const repeat = sent.headers.etag ? await wire(path, { 'if-none-match': sent.headers.etag }) : null;
   const parsed = (() => { try { return JSON.parse(last.body.toString()); } catch { return null; } })();
   rows.push({
     name, path, status: last.status,
@@ -101,13 +140,14 @@ for (const [name, path] of endpoints) {
     p50: +pct(times, 50).toFixed(1), p95: +pct(times, 95).toFixed(1), max: +times.at(-1).toFixed(1),
     bytes: last.body.length, gzip: gzipSync(last.body).length, br: brotliCompressSync(last.body).length,
     encoding: last.encoding ?? 'none', etag: last.etag ?? '-', cache: last.cache ?? '-',
+    wire: sent.bytes, notModified: repeat ? repeat.status === 304 : false, notModifiedBytes: repeat?.bytes ?? null,
   });
 }
 
 const kb = n => (n / 1024).toFixed(1);
-console.log(`| Endpoint | Rows | p50 ms | p95 ms | max ms | Size KB | gzip KB | br KB | Sent encoding | ETag |`);
-console.log(`|---|---:|---:|---:|---:|---:|---:|---:|---|---|`);
+console.log(`| Endpoint | Rows | p50 ms | p95 ms | max ms | Size KB | gzip KB | br KB | Sent encoding | Wire KB | ETag | 304 |`);
+console.log(`|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---|---|`);
 for (const r of rows) {
-  console.log(`| ${r.name} | ${r.rows ?? '-'} | ${r.p50} | ${r.p95} | ${r.max} | ${kb(r.bytes)} | ${kb(r.gzip)} | ${kb(r.br)} | ${r.encoding} | ${r.etag === '-' ? 'no' : 'yes'} |`);
+  console.log(`| ${r.name} | ${r.rows ?? '-'} | ${r.p50} | ${r.p95} | ${r.max} | ${kb(r.bytes)} | ${kb(r.gzip)} | ${kb(r.br)} | ${r.encoding} | ${kb(r.wire)} | ${r.etag === '-' ? 'no' : 'yes'} | ${r.notModified ? 'yes' : 'no'} |`);
 }
 if (JSON_OUT) writeFileSync(JSON_OUT, JSON.stringify(rows, null, 2));
