@@ -16,7 +16,8 @@ import { PgGoodsReceiptRepository } from '../../src/inventory/persistence/pg-goo
 import { PgPurchaseOrderRepository } from '../../src/inventory/persistence/pg-purchase-order-repository.js';
 import { PgStockTransferRepository } from '../../src/inventory/persistence/pg-stock-transfer-repository.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
+import { removeNotificationRowsForDownTest } from './helpers/notification-rows.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
@@ -476,11 +477,14 @@ describe('Performance batch 1 (real PostgreSQL)', () => {
     });
   });
 
-  it('the index migration is the latest and rolls back and forward cleanly', async () => {
+  it('the index migration rolls back (after the later P1a migration) and forward cleanly', async () => {
     const names = ['stock_movement_location_seq_idx', 'stock_movement_item_seq_idx', 'stock_movement_legacy_order_idx',
       'purchase_record_list_idx', 'purchase_record_supplier_list_idx', 'purchase_order_branch_status_list_idx'];
     const present = async () => (await admin.query(`SELECT indexname FROM pg_indexes WHERE schemaname = $1 AND indexname = ANY($2) ORDER BY 1`, [schema, names])).rows.map(r => r.indexname);
     expect(await present()).toEqual([...names].sort());
+    // P1a (202612100010, newer) may hold outbox events written by the hooks here: clear them, roll it back first.
+    await removeNotificationRowsForDownTest(admin);
+    await runAuthoritativeMigrateDownTo(connectionString, schema, '202612090060_perf_list_indexes');
     await runAuthoritativeMigrateDown(connectionString, schema);
     expect(await present()).toEqual([]);
     await runAuthoritativeMigrate(connectionString, schema);
