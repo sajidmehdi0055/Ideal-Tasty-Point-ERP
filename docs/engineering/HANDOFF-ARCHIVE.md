@@ -2431,3 +2431,23 @@ Backend unit 883, integration 349 (incl. server shutdown); frontend 808; backup 
 1. Record the ADR-0014 update (approval-phone session, design §16), then P1b (phone push, lock-screen approve) — real phones need P3 HTTPS.
 2. Speed batch 2 (transfers, receipts, demands, code splitting, live data-change events over this stream).
 3. Owner runs `Claude outputs/ITP-upgrade-erp_local.ps1` when ready.
+
+---
+
+## Handoff — live data events design (ADR-0021 D-02) + ADR-0014 approval-phone session update — fast-forwarded to main 472a480, NOT pushed
+
+Date: 2026-12-09. Branch `docs/live-data-events` (from main 145db6a). Docs only. Authority: owner instruction "speed first" (ADR-0021, Q-045) and owner answer Q-044 (approval-phone session). Merge under AGENTS.md "Standing merge authority" (no governance file; no code, no dependency, no migration).
+
+## What
+
+- `docs/engineering/live-data-events-design.md`: data-change events over the P1a SSE stream (`data_change` table, one row per record, per-branch commit-order sequence, per-record version, send-time filtering by permission / branch / Kitchen scope / `stock.view`, counts never carry quantities); `identity_changed` closes streams within 1 s on end session / logout / revoke-all / password change or reset / lock; slices L1 (transfers, demands, identity events) and L2 (counts, minus stock, ledger) after speed batch 2.
+- `docs/decisions/ADR-0014-identity-login-sessions.md`: approval-phone session update (Owner / Manager + push subscription with screen-lock acknowledgement; 12 h idle, 7 days absolute; fallback; Owner can end one session).
+
+## Independent review
+
+Security design review PASS WITH NOTES on 009d330 (5 notes) → fixed in 472a480, re-review **PASS**. No QA run (documents only).
+
+## Next recommended action
+
+1. Speed batch 2 (`perf/batch-2`, in progress) → review → merge; then L1.
+2. P1b (phone push, lock-screen approve) per the notifications design and the ADR-0014 update; real phones need P3 HTTPS.
