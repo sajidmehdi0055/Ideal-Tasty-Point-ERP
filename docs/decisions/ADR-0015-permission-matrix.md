@@ -61,17 +61,19 @@ Some permissions only work together with others (a screen needs the lists it sho
 | `pack_variant.view` | `item.view`, `brand.view`, `uom.view` |
 | `pack_variant.manage` | `pack_variant.view` |
 | `supplier.manage` | `supplier.view` |
-| `purchase.view` | `supplier.view`, `item.view` |
+| `purchase.view` | `supplier.view`, `item.view`, `pack_variant.view` |
 | `purchase.record` | `purchase.view` |
-| `po.view` | `supplier.view`, `item.view` |
+| `po.view` | `supplier.view`, `item.view`, `pack_variant.view` |
 | `po.manage` | `po.view` |
-| `receipt.view` | `supplier.view`, `item.view`, `location.view` |
+| `receipt.view` | `supplier.view`, `item.view`, `location.view`, `pack_variant.view` |
 | `receipt.create` | `receipt.view`, `po.view` |
 | `location.manage` | `location.view` |
 | `stock.view` | `location.view`, `item.view` |
 | `stock.opening`, `stock.adjust` | `stock.view` |
 | `transfer.view` | `location.view`, `item.view` |
 | `transfer.send`, `transfer.receive`, `transfer.cancel` | `transfer.view` |
+
+Update 2026-12-09 (Phase 2): purchases, purchase orders and receipts show and choose brand / pack, so their view permissions also require `pack_variant.view` (which brings `brand.view` and `uom.view`).
 
 ## Database change
 
