@@ -219,6 +219,8 @@ describe('UsersPage — Edit', () => {
     expect(await screen.findByText('User updated')).toBeInTheDocument();
     expect(bodyOf('PATCH', '/api/users/u-2')).toEqual({ role: 'OWNER', active: false });
     expect(screen.getByText(/Manager → Owner · Active → Inactive/)).toBeInTheDocument();
+    // A role change clears personal Allow / Block settings on the server; the toast says so.
+    expect(screen.getByText(/Personal Allow \/ Block permission settings were cleared/)).toBeInTheDocument();
     await waitFor(() => expect(calls('GET', '/api/users')).toHaveLength(2));
   });
 
@@ -239,6 +241,7 @@ describe('UsersPage — Edit', () => {
     await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
     await screen.findByText('User updated');
     expect(bodyOf('PATCH', '/api/users/user-owner')).toEqual({ display_name: 'Imran A.' });
+    expect(screen.queryByText(/permission settings were cleared/)).not.toBeInTheDocument();
   });
 
   it.each([
