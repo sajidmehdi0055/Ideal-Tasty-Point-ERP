@@ -18,6 +18,7 @@ import { UsersPage } from './features/users/UsersPage';
 import { RolesPermissionsPage } from './features/permissions/RolesPermissionsPage';
 import { SuppliersPage } from './features/suppliers/SuppliersPage';
 import { PurchaseOrderDetailPage, PurchaseOrdersPage, PurchasesPage } from './features/purchasing';
+import { DataImportPage } from './features/data-import/DataImportPage';
 
 export default function App() {
   // A data router (not <BrowserRouter>) so screens can guard unsaved changes
@@ -77,6 +78,7 @@ function SignedInApp() {
         <Route path="/transfers" element={<StockTransfersPage />} />
         <Route path="/admin/users" element={<UsersPage />} />
         <Route path="/admin/permissions" element={<RolesPermissionsPage />} />
+        <Route path="/admin/import" element={<DataImportPage />} />
 
         <Route path="*" element={<HomeRedirect />} />
       </Routes>

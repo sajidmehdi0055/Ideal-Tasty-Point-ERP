@@ -24,5 +24,6 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/admin/permissions') {
     return { title: 'Roles & permissions', crumbs: ['Administration', 'Roles & permissions'] };
   }
+  if (pathname === '/admin/import') return { title: 'Data import', crumbs: ['Administration', 'Data import'] };
   return { title: 'Ideal Tasty Point ERP', crumbs: [] };
 }

@@ -76,6 +76,7 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Transfers', 'transfer.receive', 'Receive a transfer'),
   entry('Transfers', 'transfer.cancel', 'Cancel a transfer before receipt'),
   entry('Administration', 'users.manage', 'Users, password resets, permissions', true),
+  entry('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
 ];
 
 export const ALL_CODES: PermissionCode[] = PERMISSION_CATALOG.map(item => item.code);

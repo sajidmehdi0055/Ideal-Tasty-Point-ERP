@@ -192,4 +192,17 @@ describe('Sidebar visibility by permission (Identity 1B)', () => {
     expect(linkNames()).toEqual(['Users', 'Roles & permissions']);
     expect(screen.getByRole('link', { name: 'Roles & permissions' })).toHaveAttribute('href', '/admin/permissions');
   });
+
+  it('shows Administration → Data import only with data.import (ADR-0017: Owner only)', () => {
+    for (const role of ['MANAGER', 'STORE_KEEPER'] as const) {
+      const { unmount } = renderWith(defaultPermissions(role));
+      expect(screen.queryByRole('link', { name: 'Data import' })).not.toBeInTheDocument();
+      unmount();
+    }
+    const owner = renderWith(defaultPermissions('OWNER'));
+    expect(screen.getByRole('link', { name: 'Data import' })).toHaveAttribute('href', '/admin/import');
+    owner.unmount();
+    renderWith(['data.import']);
+    expect(linkNames()).toEqual(['Data import']);
+  });
 });
