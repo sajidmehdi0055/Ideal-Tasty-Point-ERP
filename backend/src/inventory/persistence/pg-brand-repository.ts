@@ -5,7 +5,7 @@ import { AppError } from '../../errors.js';
 import type { BrandRepository } from '../application/brand-repository.js';
 import { assertBrandNameUnchanged, type Brand, type BrandInput, type BrandPatch } from '../domain/brand.js';
 import { appendBrandAudit } from './brand-audit.js';
-import { withTransaction } from './transaction.js';
+import { readerFor, withTransaction } from './transaction.js';
 
 const BRAND_COLUMNS = 'id, name, active, created_at, updated_at';
 const UNIQUE_VIOLATION = '23505';
@@ -72,12 +72,12 @@ export class PgBrandRepository implements BrandRepository {
   }
 
   async list(): Promise<Brand[]> {
-    const result = await this.pool.query<BrandRow>(`SELECT ${BRAND_COLUMNS} FROM brand_master ORDER BY name`);
+    const result = await readerFor(this.pool).query<BrandRow>(`SELECT ${BRAND_COLUMNS} FROM brand_master ORDER BY name`);
     return result.rows.map(toBrand);
   }
 
   async findActiveByName(name: string): Promise<Brand | null> {
-    const result = await this.pool.query<BrandRow>(
+    const result = await readerFor(this.pool).query<BrandRow>(
       `SELECT ${BRAND_COLUMNS} FROM brand_master WHERE lower(btrim(name)) = lower(btrim($1)) AND active = true`,
       [name],
     );

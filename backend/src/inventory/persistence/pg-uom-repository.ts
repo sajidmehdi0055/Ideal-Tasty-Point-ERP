@@ -4,7 +4,7 @@ import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import type { UomRepository } from '../application/uom-repository.js';
 import type { Uom, UomInput, UomPatch } from '../domain/uom.js';
-import { withTransaction } from './transaction.js';
+import { readerFor, withTransaction } from './transaction.js';
 import { appendUomAudit } from './uom-audit.js';
 
 const UOM_COLUMNS = 'id, name, unit_type, active, created_at, updated_at';
@@ -70,12 +70,12 @@ export class PgUomRepository implements UomRepository {
   }
 
   async list(): Promise<Uom[]> {
-    const result = await this.pool.query<UomRow>(`SELECT ${UOM_COLUMNS} FROM uom_master ORDER BY name`);
+    const result = await readerFor(this.pool).query<UomRow>(`SELECT ${UOM_COLUMNS} FROM uom_master ORDER BY name`);
     return result.rows.map(toUom);
   }
 
   async findActiveByName(name: string): Promise<Uom | null> {
-    const result = await this.pool.query<UomRow>(
+    const result = await readerFor(this.pool).query<UomRow>(
       `SELECT ${UOM_COLUMNS} FROM uom_master WHERE lower(btrim(name)) = lower(btrim($1)) AND active = true`,
       [name],
     );

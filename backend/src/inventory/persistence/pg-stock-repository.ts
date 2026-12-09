@@ -7,7 +7,7 @@ import type {
   NegativeStockBalance, OpeningStockInput, StockAdjustmentInput, StockBalance, StockMovement, StockQuery,
 } from '../domain/stock.js';
 import { appendStockMovementAudit } from './stock-audit.js';
-import { withTransaction } from './transaction.js';
+import { readerFor, withTransaction } from './transaction.js';
 import { allowedLocationIds } from './kitchen-scope.js';
 
 const MOVEMENT_COLUMNS = 'id, item_id, location_id, movement_type, quantity_delta, reason, created_at';
@@ -126,7 +126,7 @@ export class PgStockRepository implements StockRepository {
   }
 
   async listBalances(query: StockQuery, auth: AuthContext): Promise<StockBalance[]> {
-    const result = await this.pool.query<StockBalance>(
+    const result = await readerFor(this.pool).query<StockBalance>(
       `SELECT sm.item_id, im.item_code, im.item_name, um.name AS base_uom,
               sm.location_id, sl.name AS location_name, sum(sm.quantity_delta)::text AS quantity
        FROM stock_movement sm
@@ -147,7 +147,7 @@ export class PgStockRepository implements StockRepository {
     // Running balance per item + location in ledger order; the current run of
     // negative balances starts right after the last movement that left the
     // balance at zero or above.
-    const result = await this.pool.query<Omit<NegativeStockBalance, 'negative_since' | 'last_movement'> & {
+    const result = await readerFor(this.pool).query<Omit<NegativeStockBalance, 'negative_since' | 'last_movement'> & {
       negative_since: Date; last_id: string; last_type: StockMovement['movement_type']; last_delta: string; last_at: Date;
     }>(
       `WITH m AS (
@@ -185,7 +185,7 @@ export class PgStockRepository implements StockRepository {
   }
 
   async listMovements(query: StockQuery, auth: AuthContext): Promise<StockMovement[]> {
-    const result = await this.pool.query<MovementRow>(
+    const result = await readerFor(this.pool).query<MovementRow>(
       `SELECT sm.id, sm.item_id, sm.location_id, sm.movement_type, sm.quantity_delta, sm.reason, sm.created_at
        FROM stock_movement sm JOIN stock_location sl ON sl.id = sm.location_id
        WHERE sl.branch_id = $1

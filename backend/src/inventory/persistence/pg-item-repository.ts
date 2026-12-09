@@ -5,7 +5,7 @@ import { AppError } from '../../errors.js';
 import type { ItemListResult, ItemRepository } from '../application/item-repository.js';
 import type { Item, ItemInput, ItemListQuery } from '../domain/item.js';
 import { appendItemAudit } from './item-audit.js';
-import { withTransaction } from './transaction.js';
+import { readerFor, withTransaction } from './transaction.js';
 
 type ItemRow = Omit<Item, 'created_at' | 'updated_at'> & {
   created_at: Date;
@@ -86,7 +86,7 @@ export class PgItemRepository implements ItemRepository {
   /** Branch-scoped; fetches one row beyond the limit to tell whether the list was cut off. */
   async list(query: ItemListQuery, auth: AuthContext): Promise<ItemListResult> {
     const pattern = query.search === undefined ? null : `%${escapeLikePattern(query.search)}%`;
-    const result = await this.pool.query<ItemRow>(
+    const result = await readerFor(this.pool).query<ItemRow>(
       `SELECT ${ITEM_SELECT_COLUMNS} FROM item_master im JOIN uom_master um ON um.id = im.base_uom_id
        WHERE im.branch_id = $1
          AND ($2::text IS NULL OR im.item_name ILIKE $2 ESCAPE '\\' OR im.item_code ILIKE $2 ESCAPE '\\')
@@ -100,7 +100,7 @@ export class PgItemRepository implements ItemRepository {
   }
 
   async get(id: string, auth: AuthContext): Promise<Item | null> {
-    const result = await this.pool.query<ItemRow>(
+    const result = await readerFor(this.pool).query<ItemRow>(
       `SELECT ${ITEM_SELECT_COLUMNS} FROM item_master im JOIN uom_master um ON um.id = im.base_uom_id
        WHERE im.id = $1 AND im.branch_id = $2`,
       [id, auth.branchId],

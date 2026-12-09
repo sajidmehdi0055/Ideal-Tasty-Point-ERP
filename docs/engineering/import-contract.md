@@ -118,11 +118,12 @@ Decided in this order for each row:
 | 413 | `INVALID_REQUEST` | Whole JSON body over 6 MB | — |
 | 400 | `IMPORT_CSV_MALFORMED` | Broken quoting: unclosed quote, text after a closing quote, `"` inside an unquoted value | `line` |
 | 400 | `IMPORT_EMPTY_FILE` | No header row | — |
+| 400 | `IMPORT_TOO_MANY_COLUMNS` | The header has more than 100 columns (checked before the other column checks) | `max_columns` |
 | 400 | `IMPORT_DUPLICATE_COLUMNS` | A column name appears twice | `columns` |
 | 400 | `IMPORT_UNKNOWN_COLUMNS` | A column that is not in the template | `columns` |
 | 400 | `IMPORT_MISSING_COLUMNS` | A required column is missing | `columns` |
 | 400 | `IMPORT_NO_ROWS` | Header but no data rows | — |
-| 400 | `IMPORT_TOO_MANY_ROWS` | More than 20 000 data rows | `max_rows` |
+| 400 | `IMPORT_TOO_MANY_ROWS` | More than 20 000 data rows (blank rows not counted); the file is not read past row 20 001 | `max_rows` |
 | 401 | `UNAUTHENTICATED` | No valid session | — |
 | 403 | `FORBIDDEN` | Caller lacks `data.import` | — |
 | 403 | `PASSWORD_CHANGE_REQUIRED` | As for every API (identity 1A) | — |
@@ -151,7 +152,7 @@ Response `201` (`ImportBatch`):
 }
 ```
 
-The server takes the import lock (one commit at a time), re-reads the file and the database, and refuses if anything is off. A file whose rows are all `ALREADY_EXISTS` / `DUPLICATE_IN_FILE` can still be committed: it creates nothing and records the batch (`rows_new: 0`). Every created row goes through the screen's service, so it writes the screen's normal audit row with the Owner as actor; the `import_batch` row is written in the same transaction.
+The server takes the import lock (one commit at a time; it does not wait for it — while another commit holds it the answer is `409 IMPORT_BUSY`), re-reads the file and the database, and refuses if anything is off. A file whose rows are all `ALREADY_EXISTS` / `DUPLICATE_IN_FILE` can still be committed: it creates nothing and records the batch (`rows_new: 0`). Every created row goes through the screen's service, so it writes the screen's normal audit row with the Owner as actor; the `import_batch` row is written in the same transaction.
 
 ### Errors
 
@@ -160,6 +161,7 @@ All preview errors above, plus — in this order, and in every case **nothing is
 | Status | `error` | When | Extra fields |
 |---|---|---|---|
 | 400 | `VALIDATION_ERROR` | `checksum` not 64 hex characters; `confirmed_rows` not whole numbers ≥ 2 | `issues` |
+| 409 | `IMPORT_BUSY` | Another import commit is running right now (any kind, any branch). Message: "Another import is running; try again in a moment". Send the same commit again a moment later; the preview stays valid unless that other import changed the records this kind depends on (then `IMPORT_PREVIEW_STALE`). | — |
 | 409 | `IMPORT_PREVIEW_STALE` | The file, the kind, or the database records this kind depends on changed since the preview (also: another import was committed first). Preview again. | — |
 | 422 | `IMPORT_HAS_ERRORS` | At least one row is `ERROR` | `rows` (row numbers) |
 | 422 | `IMPORT_CONFIRMATION_INVALID` | A confirmed row is not `POSSIBLE_DUPLICATE` | `rows` |
@@ -167,12 +169,13 @@ All preview errors above, plus — in this order, and in every case **nothing is
 | 422 | `IMPORT_ROW_FAILED` | A service refused a row while inserting (e.g. someone created the same record on a screen a moment earlier); the whole file was rolled back | `row`, `reason` (the service's error code, e.g. `DUPLICATE_BRAND_NAME`) |
 | 500 | `INTERNAL_ERROR` | Unexpected database failure; rolled back | — |
 
-Two commits of the same file at the same time: the first imports, the second gets `409 IMPORT_PREVIEW_STALE` (the lock makes it wait and then see the first one's rows).
+Two commits at the same time: the one that gets the lock imports; the other gets `409 IMPORT_BUSY` at once, or — if it arrives after the first has finished — `409 IMPORT_PREVIEW_STALE` when the first changed the records it depends on. Nothing is inserted twice. A commit never waits for the lock while holding a database connection, and every read made during the import runs inside the import's own transaction (one connection per commit), so imports cannot use up the connection pool and block the rest of the API.
 
 ## Frontend notes
 
 - Keep the file text in memory between preview and commit and send exactly the same text; do not re-read the file.
 - Show the summary counts, a filter by status, and the issues per row with their column. Disable *Import* while `summary.error > 0`; for `POSSIBLE_DUPLICATE` rows show a "Import as new" tick box that fills `confirmed_rows`.
+- On `409 IMPORT_BUSY` show one plain sentence and a *Try again* button that sends the same commit again;
 - On `409 IMPORT_PREVIEW_STALE` show the message and run the preview again; on any 422 show the rows named in `rows` / `row`.
 - After success show `rows_new` created and `rows_skipped` skipped.
 - Template files to offer for download: `backend/import-templates/<kind>.csv` (serve them as static files or copy them into the frontend build; header row only).

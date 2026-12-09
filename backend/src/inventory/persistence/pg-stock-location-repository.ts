@@ -5,7 +5,7 @@ import { AppError } from '../../errors.js';
 import type { StockLocationRepository } from '../application/stock-location-repository.js';
 import type { StockLocation, StockLocationInput, StockLocationPatch } from '../domain/stock-location.js';
 import { appendStockLocationAudit } from './stock-audit.js';
-import { withTransaction } from './transaction.js';
+import { readerFor, withTransaction } from './transaction.js';
 
 const LOCATION_COLUMNS = 'id, branch_id, name, location_type, parent_id, active, created_at, updated_at';
 const UNIQUE_VIOLATION = '23505';
@@ -120,7 +120,7 @@ export class PgStockLocationRepository implements StockLocationRepository {
   }
 
   async list(auth: AuthContext): Promise<StockLocation[]> {
-    const result = await this.pool.query<LocationRow>(
+    const result = await readerFor(this.pool).query<LocationRow>(
       `SELECT ${LOCATION_COLUMNS} FROM stock_location WHERE branch_id = $1 ORDER BY name`,
       [auth.branchId],
     );

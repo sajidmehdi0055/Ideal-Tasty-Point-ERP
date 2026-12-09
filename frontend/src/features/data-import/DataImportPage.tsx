@@ -305,6 +305,7 @@ function DataImportContent() {
           commitProblem={commitProblem}
           onPreviewAgain={previewAgain}
           onImport={() => setConfirmOpen(true)}
+          onRetry={() => void commit()}
         />
       ) : null}
 
@@ -427,6 +428,8 @@ interface PreviewSectionProps {
   commitProblem: CommitProblem | undefined;
   onPreviewAgain: () => void;
   onImport: () => void;
+  /** Sends the same commit again (after IMPORT_BUSY). */
+  onRetry: () => void;
 }
 
 function PreviewSection({
@@ -439,6 +442,7 @@ function PreviewSection({
   commitProblem,
   onPreviewAgain,
   onImport,
+  onRetry,
 }: PreviewSectionProps) {
   const { preview, fileName } = previewed;
   const step = stepFor(preview.kind);
@@ -446,8 +450,11 @@ function PreviewSection({
   const unconfirmed = preview.rows.filter(row => row.status === 'POSSIBLE_DUPLICATE' && !confirmed.has(row.row)).length;
   const toAdd = summary.new + (summary.possible_duplicate - unconfirmed);
   const toSkip = summary.already_exists + summary.duplicate_in_file;
-  // After a stale / row-failed / row problem only a new preview helps; other failures (e.g. network) may be retried.
-  const blocked = summary.error > 0 || unconfirmed > 0 || (commitProblem !== undefined && commitProblem.type !== 'other');
+  // After a stale / row-failed / row problem only a new preview helps; busy and other failures (e.g. network) may be retried.
+  const blocked =
+    summary.error > 0 ||
+    unconfirmed > 0 ||
+    (commitProblem !== undefined && commitProblem.type !== 'other' && commitProblem.type !== 'busy');
 
   const columns = useMemo<ColumnDef[]>(
     () => [
@@ -469,7 +476,20 @@ function PreviewSection({
   const shown = filtered.slice(0, MAX_SHOWN_ROWS);
 
   let notice: ReactNode;
-  if (commitProblem) {
+  if (commitProblem?.type === 'busy') {
+    notice = (
+      <Alert
+        tone="warning"
+        action={
+          <Button size="sm" onClick={onRetry} loading={busy}>
+            Try again
+          </Button>
+        }
+      >
+        {commitProblem.message}
+      </Alert>
+    );
+  } else if (commitProblem) {
     notice = (
       <Alert
         tone="danger"

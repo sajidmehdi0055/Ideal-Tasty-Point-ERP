@@ -3,6 +3,8 @@ import { AppError } from '../../errors.js';
 /** ADR-0017 D-01 limits. */
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_DATA_ROWS = 20_000;
+/** No template has more than a handful of columns; a wider header is refused before any per-column work. */
+export const MAX_COLUMNS = 100;
 
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
@@ -53,8 +55,20 @@ const malformed = (line: number, message: string) =>
  * IMPORT_CSV_MALFORMED error with the line number.
  */
 export function parseCsv(input: string): CsvRecord[] {
+  return [...csvRecords(input)];
+}
+
+/**
+ * The parser behind parseCsv, one record at a time, so a caller can stop as
+ * soon as it has seen enough (readCsvTable stops at the row limit) without
+ * the rest of the file being parsed or held in memory. With
+ * skipEmptyLinesAfterFirst, an empty line after the first record is counted
+ * (record and line numbers stay right) but not returned.
+ */
+export function* csvRecords(input: string, options: { skipEmptyLinesAfterFirst?: boolean } = {}): Generator<CsvRecord, void, undefined> {
+  const skipEmpty = options.skipEmptyLinesAfterFirst === true;
   const text = input.startsWith('\uFEFF') ? input.slice(1) : input;
-  const records: CsvRecord[] = [];
+  let recordCount = 0;
   let fields: string[] = [];
   let field = '';
   let line = 1;
@@ -64,12 +78,14 @@ export function parseCsv(input: string): CsvRecord[] {
   // True once anything (a character or a separator) belongs to the current record.
   let started = false;
 
-  const endRecord = () => {
+  const endRecord = (): CsvRecord => {
     fields.push(field);
-    records.push({ record: records.length + 1, line: recordLine, fields });
+    recordCount += 1;
+    const record = { record: recordCount, line: recordLine, fields };
     fields = [];
     field = '';
     started = false;
+    return record;
   };
 
   while (i < length) {
@@ -113,7 +129,8 @@ export function parseCsv(input: string): CsvRecord[] {
       continue;
     }
     if (char === '\r' || char === '\n') {
-      endRecord();
+      if (skipEmpty && recordCount > 0 && !started) recordCount += 1;
+      else yield endRecord();
       i += char === '\r' && text[i + 1] === '\n' ? 2 : 1;
       line += 1;
       recordLine = line;
@@ -124,8 +141,7 @@ export function parseCsv(input: string): CsvRecord[] {
     started = true;
     i += 1;
   }
-  if (started || field !== '' || fields.length > 0) endRecord();
-  return records;
+  if (started || field !== '' || fields.length > 0) yield endRecord();
 }
 
 export interface ColumnDefinition {
@@ -151,32 +167,43 @@ export interface CsvTable {
 /**
  * Parses an import file against its template columns: the header names (trimmed,
  * case-insensitive) must all be known, unique, and include every required
- * column. Rows whose values are all empty are ignored. At most 20 000 rows.
+ * column; at most 100 columns. Rows whose values are all empty are ignored.
+ * At most 20 000 rows: parsing stops at the first row over the limit.
  */
 export function readCsvTable(text: string, definitions: readonly ColumnDefinition[]): CsvTable {
   assertCsvText(text);
-  const records = parseCsv(text);
-  const header = records[0];
+  const records = csvRecords(text, { skipEmptyLinesAfterFirst: true });
+  const header = records.next().value;
   if (!header || header.fields.every(value => value.trim() === '')) {
     throw new AppError(400, 'IMPORT_EMPTY_FILE', 'The file is empty; the first row must hold the column names');
   }
+  if (header.fields.length > MAX_COLUMNS) {
+    throw new AppError(400, 'IMPORT_TOO_MANY_COLUMNS',
+      `The first row has ${header.fields.length} columns; an import file has at most ${MAX_COLUMNS}. Use the template's column names only`,
+      { max_columns: MAX_COLUMNS });
+  }
   const columns = header.fields.map(value => value.trim().toLowerCase());
   const known = new Set(definitions.map(d => d.name));
-  const duplicates = [...new Set(columns.filter((name, index) => columns.indexOf(name) !== index))];
-  if (duplicates.length > 0) {
-    throw new AppError(400, 'IMPORT_DUPLICATE_COLUMNS', `Columns appear more than once: ${duplicates.join(', ')}`, { columns: duplicates });
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const name of columns) {
+    if (seen.has(name)) duplicates.add(name);
+    seen.add(name);
+  }
+  if (duplicates.size > 0) {
+    throw new AppError(400, 'IMPORT_DUPLICATE_COLUMNS', `Columns appear more than once: ${[...duplicates].join(', ')}`, { columns: [...duplicates] });
   }
   const unknown = columns.filter(name => !known.has(name));
   if (unknown.length > 0) {
     throw new AppError(400, 'IMPORT_UNKNOWN_COLUMNS', `Unknown columns: ${unknown.map(name => name === '' ? '(empty)' : name).join(', ')}`, { columns: unknown });
   }
-  const missing = definitions.filter(d => d.required && !columns.includes(d.name)).map(d => d.name);
+  const missing = definitions.filter(d => d.required && !seen.has(d.name)).map(d => d.name);
   if (missing.length > 0) {
     throw new AppError(400, 'IMPORT_MISSING_COLUMNS', `Missing columns: ${missing.join(', ')}`, { columns: missing });
   }
 
   const rows: CsvRow[] = [];
-  for (const record of records.slice(1)) {
+  for (const record of records) {
     if (record.fields.every(value => value.trim() === '')) continue;
     if (rows.length === MAX_DATA_ROWS) {
       throw new AppError(400, 'IMPORT_TOO_MANY_ROWS', `The file has more than ${MAX_DATA_ROWS} rows; split it into smaller files`, { max_rows: MAX_DATA_ROWS });

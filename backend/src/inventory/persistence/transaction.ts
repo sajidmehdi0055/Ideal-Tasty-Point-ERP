@@ -40,6 +40,19 @@ export async function withTransaction<T>(pool: Pool, work: (client: PoolClient) 
 }
 
 /**
+ * Where a repository read should run: the client of the shared transaction
+ * open on `pool` in this async call chain (an import), otherwise the pool.
+ * Reads made during an import therefore see the import's own uncommitted rows
+ * and never need a second pool connection while the import holds one.
+ */
+export function readerFor(pool: Pool): Pick<PoolClient, 'query'> {
+  const current = shared.getStore();
+  if (!current) return pool;
+  if (current.pool !== pool) throw new Error('A shared transaction is open on a different connection pool');
+  return current.client;
+}
+
+/**
  * Opens one transaction and runs `work` so that every withTransaction call on
  * the same pool inside it (any depth of awaits) uses this transaction. Any
  * error rolls everything back. Not nestable.
