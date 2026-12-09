@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { ToastProvider } from '../../../design-system/components';
 import type { CurrentUser, Role } from '../../../lib/auth-types';
 import { TestAuthProvider, fakeUser } from '../../../test/auth';
+import type { StockMovementRow } from '../api';
 import type { StockBalance, StockLocation, StockMovement } from '../types';
 
 const T = '2026-09-26T00:00:00Z';
@@ -52,6 +53,14 @@ export const CHICKEN_F1 = balance('item-chicken', 'Chicken Breast', 'CH-003', 'K
 export const OIL_LOWER = balance('item-oil', 'Cooking Oil', 'CO-001', 'LITER', LOWER, '14.500000');
 export const BALANCES = [OIL_MAIN, RICE_MAIN, SUGAR_MAIN_ZERO, CHICKEN_F1, OIL_LOWER];
 
+/** Display fields the movements API sends with each row (ADR-0021), by fixture item id. */
+const FIXTURE_ITEMS: Record<string, { item_code: string; item_name: string; base_uom: string }> = {
+  'item-oil': { item_code: 'CO-001', item_name: 'Cooking Oil', base_uom: 'LITER' },
+  'item-rice': { item_code: 'RC-001', item_name: 'Basmati Rice', base_uom: 'KG' },
+  'item-sugar': { item_code: 'SG-001', item_name: 'Sugar', base_uom: 'KG' },
+  'item-chicken': { item_code: 'CH-003', item_name: 'Chicken Breast', base_uom: 'KG' },
+};
+
 export function movement(
   id: string,
   itemId: string,
@@ -60,8 +69,38 @@ export function movement(
   delta: string,
   reason: string | null,
   createdAt: string,
-): StockMovement {
-  return { id, item_id: itemId, location_id: loc.id, movement_type: type, quantity_delta: delta, reason, created_at: createdAt };
+): StockMovementRow {
+  const item = FIXTURE_ITEMS[itemId] ?? { item_code: 'XX-000', item_name: 'Unknown', base_uom: 'KG' };
+  return {
+    id,
+    item_id: itemId,
+    location_id: loc.id,
+    movement_type: type,
+    quantity_delta: delta,
+    reason,
+    created_at: createdAt,
+    ledger_seq: null,
+    ...item,
+    location_name: loc.name,
+  };
+}
+
+/** What the paged movements endpoint answers for `query`, over `rows` (server filters, one page). */
+export function movementPage(
+  rows: StockMovementRow[],
+  query: { item_id?: string; location_id?: string; movement_type?: string; search?: string } = {},
+) {
+  const term = query.search?.toLowerCase();
+  return {
+    rows: rows.filter(
+      row =>
+        (!query.item_id || row.item_id === query.item_id) &&
+        (!query.location_id || row.location_id === query.location_id) &&
+        (!query.movement_type || row.movement_type === query.movement_type) &&
+        (!term || row.item_name.toLowerCase().includes(term) || row.item_code.toLowerCase().includes(term)),
+    ),
+    nextCursor: null,
+  };
 }
 
 /** A role (with its ADR-0015 default permissions) or a full fake user (explicit permissions). */

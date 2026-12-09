@@ -351,6 +351,12 @@ describe('Performance batch 1 (real PostgreSQL)', () => {
         expect((await app.inject({ method: 'GET', url: `${url}&date_from=2026-02-02&date_to=2026-02-02` })).json()).toHaveLength(1);
         const number = detail.po_number as string;
         expect((await app.inject({ method: 'GET', url: `/api/inventory/purchase-orders?search=${number}` })).json().map((r: { id: string }) => r.id)).toEqual([ids[0]]);
+        const counted = await app.inject({ method: 'GET', url: `${url}&limit=1&summary=true` });
+        const counts = JSON.parse(counted.headers['x-purchase-order-summary'] as string);
+        const expected = (await admin.query(`SELECT status, count(*)::int AS n FROM purchase_order WHERE branch_id = 'branch-a' GROUP BY status`)).rows;
+        expect(Object.keys(counts).sort()).toEqual(['CANCELLED', 'CLOSED', 'ISSUED', 'PARTIALLY_RECEIVED', 'RECEIVED']);
+        for (const row of expected) expect(counts[row.status]).toBe(row.n);
+        expect(await pos.statusCounts(ownerB)).toEqual({ ISSUED: 0, PARTIALLY_RECEIVED: 0, RECEIVED: 0, CLOSED: 0, CANCELLED: 0 });
         // Without limit / cursor: the whole list, no cursor header (the receive dialog relies on it).
         const whole = await app.inject({ method: 'GET', url: '/api/inventory/purchase-orders' });
         expect(whole.headers['x-next-cursor']).toBeUndefined();

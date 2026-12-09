@@ -76,6 +76,8 @@ export const purchaseOrderListQuerySchema = z.object({
   search: searchParam.optional(),
   limit: limitParam.optional(),
   cursor: cursorParam(z.tuple([dateParam, timestampText, z.uuid()])).optional(),
+  /** `true`: also send the branch's PO count per status in the X-Purchase-Order-Summary header (the screen's tiles). */
+  summary: z.enum(['true', 'false']).transform(value => value === 'true').optional(),
 }).strict().refine(
   value => !value.date_from || !value.date_to || value.date_from <= value.date_to,
   { message: 'date_from must not be after date_to', path: ['date_from'] },
@@ -132,6 +134,10 @@ export interface PurchaseOrder {
   lines: PurchaseOrderLine[];
   receipts: PurchaseOrderReceiptRef[];
 }
+
+export const PURCHASE_ORDER_SUMMARY_HEADER = 'x-purchase-order-summary';
+/** `X-Purchase-Order-Summary` (JSON): number of the branch's POs in each status, every status present. */
+export type PurchaseOrderStatusCounts = Record<PurchaseOrderStatus, number>;
 
 /** Every PO detail response (get, create, edit, cancel, close) carries the supplier name and line labels. */
 export interface PurchaseOrderView extends Omit<PurchaseOrder, 'lines'> {

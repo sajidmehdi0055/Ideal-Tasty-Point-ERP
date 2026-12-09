@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '../../../lib/api-client';
 import { stubMatchMedia } from '../../../test/media';
+import * as itemsApi from '../../items/api';
 import * as api from '../api';
 import { PurchaseOrderDetailPage } from '../purchase-orders/PurchaseOrderDetailPage';
 import { PurchaseOrdersPage } from '../purchase-orders/PurchaseOrdersPage';
@@ -28,9 +29,16 @@ describe('Purchase Orders list (Phase 2D)', () => {
   beforeEach(() => {
     stubMatchMedia({ wide: true, hover: true });
     mockMasters();
-    vi.mocked(api.listPurchaseOrders).mockImplementation(async query =>
-      query?.status ? SUMMARIES.filter(summary => summary.status === query.status) : SUMMARIES,
-    );
+    vi.mocked(api.listPurchaseOrderPage).mockImplementation(async query => {
+      const term = query?.search?.toLowerCase();
+      const rows = SUMMARIES.filter(
+        summary =>
+          (!query?.status || summary.status === query.status) &&
+          (!term || summary.po_number.toLowerCase().includes(term) || summary.supplier_name.toLowerCase().includes(term)),
+      );
+      const counts = { ISSUED: 1, PARTIALLY_RECEIVED: 1, RECEIVED: 0, CLOSED: 0, CANCELLED: 1 };
+      return { rows, nextCursor: null, counts: query?.summary ? counts : null };
+    });
   });
 
   afterEach(() => {
@@ -42,7 +50,7 @@ describe('Purchase Orders list (Phase 2D)', () => {
   it('shows the no-access state without po.view', () => {
     renderAt(<PurchaseOrdersPage now={NOW} />, { user: userWith(['supplier.view', 'item.view']) });
     expect(screen.getByText("You don't have access to Purchase Orders")).toBeInTheDocument();
-    expect(api.listPurchaseOrders).not.toHaveBeenCalled();
+    expect(api.listPurchaseOrderPage).not.toHaveBeenCalled();
   });
 
   it('lists orders with the backend statuses and counts them in the tiles', async () => {
@@ -59,18 +67,41 @@ describe('Purchase Orders list (Phase 2D)', () => {
     expect(within(tiles).getByText('Closed or cancelled').nextElementSibling).toHaveTextContent('1');
     // po.manage missing: no create button.
     expect(screen.queryByRole('button', { name: 'New purchase order' })).not.toBeInTheDocument();
+    // ADR-0021: one request (page + tile counts); suppliers and the pack catalog wait for "New purchase order".
+    expect(api.listPurchaseOrderPage).toHaveBeenCalledTimes(1);
+    expect(api.listPurchaseOrderPage).toHaveBeenCalledWith({ limit: 100, summary: true });
+    expect(api.listSuppliers).not.toHaveBeenCalled();
+    expect(api.listPackVariants).not.toHaveBeenCalled();
   });
 
-  it('filters by status on the server (?status=) and searches in the browser', async () => {
+  it('pages: Load more appends the next page', async () => {
+    vi.mocked(api.listPurchaseOrderPage).mockImplementation(async query =>
+      query?.cursor === 'n2'
+        ? { rows: SUMMARIES.slice(2), nextCursor: null, counts: null }
+        : { rows: SUMMARIES.slice(0, 2), nextCursor: 'n2', counts: null },
+    );
+    renderAt(<PurchaseOrdersPage now={NOW} />, { user: userWith(VIEW) });
+    const table = await screen.findByRole('table', { name: 'Purchase orders' });
+    expect(within(table).getAllByRole('row').slice(1)).toHaveLength(2);
+    expect(screen.getByText('2+ orders')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Load more purchase orders' }));
+    await waitFor(() => expect(within(table).getAllByRole('row').slice(1)).toHaveLength(3));
+    expect(api.listPurchaseOrderPage).toHaveBeenLastCalledWith({ limit: 100, cursor: 'n2' });
+  });
+
+  it('filters by status and searches on the server', async () => {
     renderAt(<PurchaseOrdersPage now={NOW} />, { user: userWith(VIEW) });
     await screen.findByRole('table', { name: 'Purchase orders' });
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'PARTIALLY_RECEIVED');
-    await waitFor(() => expect(api.listPurchaseOrders).toHaveBeenCalledWith({ status: 'PARTIALLY_RECEIVED' }));
+    await waitFor(() =>
+      expect(api.listPurchaseOrderPage).toHaveBeenCalledWith({ status: 'PARTIALLY_RECEIVED', limit: 100, summary: true }),
+    );
     await waitFor(() => expect(within(screen.getByRole('table', { name: 'Purchase orders' })).getAllByRole('row').slice(1)).toHaveLength(1));
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Status' }), '');
     await waitFor(() => expect(within(screen.getByRole('table', { name: 'Purchase orders' })).getAllByRole('row').slice(1)).toHaveLength(3));
     await userEvent.type(screen.getByRole('searchbox', { name: /search po number or supplier/i }), '000001');
-    expect(within(screen.getByRole('table', { name: 'Purchase orders' })).getAllByRole('row').slice(1)).toHaveLength(1);
+    await waitFor(() => expect(api.listPurchaseOrderPage).toHaveBeenLastCalledWith({ search: '000001', limit: 100, summary: true }));
+    await waitFor(() => expect(within(screen.getByRole('table', { name: 'Purchase orders' })).getAllByRole('row').slice(1)).toHaveLength(1));
   });
 
   it('creates an order: active suppliers only, lines in packs, blank rate left out, then opens it', async () => {
@@ -179,6 +210,12 @@ describe('Purchase order detail (Phase 2D)', () => {
     expect(within(ghee!).getByText('+1 TIN')).toBeInTheDocument();
     expect(screen.getByText('Bill INV-778')).toBeInTheDocument();
     expect(screen.getByText('Partially received')).toBeInTheDocument();
+    expect(screen.getByText(/Al-Rehman Traders · ordered/)).toBeInTheDocument();
+    // ADR-0021: one request — the order carries every name; no master list or item read.
+    expect(api.getPurchaseOrder).toHaveBeenCalledTimes(1);
+    for (const lookup of [api.listSuppliers, api.listPackVariants, api.listBrands, itemsApi.listItems, itemsApi.getItem]) {
+      expect(lookup).not.toHaveBeenCalled();
+    }
   });
 
   it('ISSUED: Edit and Cancel (po.manage), no Close; Receive goods only with receipt.create', async () => {

@@ -8,12 +8,12 @@ import { ItemPicker } from '../../stock/ledger/ItemPicker';
 import { codeSuffix, describeStockError } from '../../stock/format';
 import { parseQuantity, toDecimalString } from '../../stock/quantity';
 import { createPurchaseOrder, updatePurchaseOrder } from '../api';
-import { todayBusinessDate, validateBusinessDate, validatePositiveDecimal } from '../format';
-import { describePackVariant, packOptionsFor, type CatalogState, type LoadState } from '../lookups';
+import { packSizeLabel, todayBusinessDate, validateBusinessDate, validatePositiveDecimal } from '../format';
+import { packOptionsFor, type CatalogState, type LoadState } from '../lookups';
 import { SupplierSelect } from '../SupplierPicker';
 import {
   MAX_PURCHASE_ORDER_LINES,
-  type PurchaseOrder,
+  type PurchaseOrderView,
   type PurchaseOrderLineInput,
   type PurchaseOrderPatch,
   type Supplier,
@@ -46,15 +46,13 @@ interface FormErrors {
 }
 
 interface PurchaseOrderFormDialogProps {
-  /** Edit an ISSUED order (no receipts yet); omitted = create. */
-  order?: PurchaseOrder | undefined;
-  /** Items of the order's lines (edit), for their names. */
-  items?: Map<string, Item> | undefined;
+  /** Edit an ISSUED order (no receipts yet); omitted = create. Its lines carry their names (ADR-0021). */
+  order?: PurchaseOrderView | undefined;
   suppliers: LoadState<Supplier[]>;
   onRetrySuppliers: () => void;
   catalog: CatalogState;
   onRetryCatalog: () => void;
-  onSaved: (order: PurchaseOrder) => void;
+  onSaved: (order: PurchaseOrderView) => void;
   onClose: () => void;
   now?: Date | undefined;
 }
@@ -72,26 +70,20 @@ function linesSignature(lines: { itemId: string; brandId: string; packId: string
 let keySeed = 0;
 const nextKey = () => `line-${++keySeed}`;
 
-function initialLines(order: PurchaseOrder | undefined, items: Map<string, Item> | undefined, catalog: CatalogState): LineDraft[] {
+function initialLines(order: PurchaseOrderView | undefined): LineDraft[] {
   if (!order) return [];
-  const catalogData = catalog.status === 'live' ? catalog.data : null;
-  return order.lines.map(line => {
-    const item = items?.get(line.item_id);
-    const pack = catalogData?.packsById.get(line.pack_variant_id);
-    const described = pack && catalogData ? describePackVariant(catalogData, pack, item?.base_uom) : null;
-    return {
-      key: nextKey(),
-      itemId: line.item_id,
-      itemName: item?.item_name ?? 'Unknown item',
-      itemCode: item?.item_code ?? '',
-      brandId: line.brand_id,
-      packId: line.pack_variant_id,
-      packLabel: described?.label ?? 'Pack details unavailable',
-      packUnit: pack ? catalogData?.uomsById.get(pack.pack_uom_id)?.name : undefined,
-      quantity: normalise(line.ordered_quantity),
-      rate: line.rate === null ? '' : normalise(line.rate),
-    };
-  });
+  return order.lines.map(line => ({
+    key: nextKey(),
+    itemId: line.item_id,
+    itemName: line.item_name,
+    itemCode: line.item_code,
+    brandId: line.brand_id,
+    packId: line.pack_variant_id,
+    packLabel: `${line.brand_name} · ${packSizeLabel(line.pack_uom_name, line.conversion_factor, line.base_uom)}`,
+    packUnit: line.pack_uom_name,
+    quantity: normalise(line.ordered_quantity),
+    rate: line.rate === null ? '' : normalise(line.rate),
+  }));
 }
 
 /**
@@ -104,7 +96,6 @@ function initialLines(order: PurchaseOrder | undefined, items: Map<string, Item>
  */
 export function PurchaseOrderFormDialog({
   order,
-  items,
   suppliers,
   onRetrySuppliers,
   catalog,
@@ -115,7 +106,7 @@ export function PurchaseOrderFormDialog({
 }: PurchaseOrderFormDialogProps) {
   const editing = order !== undefined;
   const [today] = useState(() => todayBusinessDate(now));
-  const [original] = useState(() => initialLines(order, items, catalog));
+  const [original] = useState(() => initialLines(order));
   const [supplierId, setSupplierId] = useState(order?.supplier_id ?? '');
   const [date, setDate] = useState(order?.order_date ?? today);
   const [dateUnreadable, setDateUnreadable] = useState(false);
@@ -285,7 +276,7 @@ export function PurchaseOrderFormDialog({
     setFormError(undefined);
     if (Object.keys(form).length > 0 || Object.keys(perLine).length > 0) return;
 
-    let request: Promise<PurchaseOrder>;
+    let request: Promise<PurchaseOrderView>;
     if (order) {
       const patch: PurchaseOrderPatch = {
         ...(supplierChanged ? { supplier_id: supplierId } : {}),

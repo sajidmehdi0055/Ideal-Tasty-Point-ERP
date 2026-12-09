@@ -23,7 +23,7 @@ import {
   type ColumnDef,
 } from '../../../design-system/data-table';
 import { formatQuantity, unitLabel } from '../../../lib/format';
-import { getItem, listItems } from '../../items/api';
+import { upsertRow } from '../../../lib/paging';
 import type { Item } from '../../items/types';
 import { listBrands } from '../brands/api';
 import type { Brand } from '../brands/types';
@@ -32,16 +32,9 @@ import { listUoms } from '../uom/api';
 import type { Uom } from '../uom/types';
 import { createPackVariant, listPackVariants, updatePackVariant } from './api';
 import { PackVariantFormDialog } from './PackVariantFormDialog';
-import type { PackVariant, PackVariantInput, PackVariantPatch } from './types';
+import type { PackVariantInput, PackVariantPatch, PackVariantView } from './types';
 
 type Status = 'loading' | 'live' | 'error';
-
-/**
- * Items are read in one list call (the server's largest page) to name the
- * variants; items beyond it are read one by one. The pack-variant list itself
- * carries only ids (contract gap noted in the 2A report).
- */
-const ITEM_LOOKUP_LIMIT = 500;
 
 /** Pack variants columns (screenId 'pack-variants'). Item and Actions can never be hidden. */
 export const PACK_VARIANT_COLUMNS: readonly ColumnDef[] = [
@@ -57,40 +50,49 @@ export const PACK_VARIANT_COLUMNS_READ_ONLY: readonly ColumnDef[] = PACK_VARIANT
   column => column.id !== 'actions',
 );
 
-interface Row {
-  variant: PackVariant;
-  item: Item | undefined;
-  brand: Brand | undefined;
-  pack: Uom | undefined;
-}
-
-interface Loaded {
-  variants: PackVariant[];
-  items: Map<string, Item>;
+/** Brands and units for the New / Edit dialog: read when a dialog first opens, then kept. */
+interface DialogMasters {
   brands: Brand[];
   uoms: Uom[];
 }
 
-async function loadAll(): Promise<Loaded> {
-  const [variants, brands, uoms, itemPage] = await Promise.all([
-    listPackVariants(),
-    listBrands(),
-    listUoms(),
-    listItems({ limit: ITEM_LOOKUP_LIMIT }),
-  ]);
-  const items = new Map(itemPage.items.map(item => [item.id, item]));
-  const missing = [...new Set(variants.map(variant => variant.item_id))].filter(id => !items.has(id));
-  const extra = await Promise.all(missing.map(id => getItem(id).catch(() => null)));
-  for (const item of extra) if (item) items.set(item.id, item);
-  return { variants, items, brands, uoms };
+/** "1 BAG = 25 kg" — conversion factor × the item's base unit (ADR-0007 D-04). */
+export function conversionText(row: PackVariantView): { text: string; full: string } {
+  const factor = formatQuantity(row.conversion_factor);
+  const base = unitLabel(row.base_uom);
+  const pack = row.pack_uom_name;
+  return { text: `1 ${pack} = ${factor.text} ${base}`.trim(), full: `1 ${pack} = ${factor.full} ${base}`.trim() };
 }
 
-/** "1 BAG = 25 kg" — conversion factor × the item's base unit (ADR-0007 D-04). */
-export function conversionText(row: Row): { text: string; full: string } {
-  const factor = formatQuantity(row.variant.conversion_factor);
-  const base = row.item ? unitLabel(row.item.base_uom) : '';
-  const pack = row.pack?.name ?? 'pack';
-  return { text: `1 ${pack} = ${factor.text} ${base}`.trim(), full: `1 ${pack} = ${factor.full} ${base}`.trim() };
+/**
+ * The item of a row for the Edit dialog, which shows its name, code and base
+ * unit read-only. The pack-variant answer does not carry the item's type,
+ * brand text or dates; the dialog never reads them.
+ */
+function itemOf(row: PackVariantView): Item {
+  return {
+    id: row.item_id,
+    item_code: row.item_code,
+    item_name: row.item_name,
+    base_uom: row.base_uom,
+    active: row.item_active,
+    primary_item_type: 'RAW_MATERIAL',
+    brand: '',
+    branch_id: '',
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  };
+}
+
+const compareText = (a: string, b: string) => a.localeCompare(b, 'en', { sensitivity: 'base' });
+function sortRows(rows: PackVariantView[]): PackVariantView[] {
+  return [...rows].sort(
+    (a, b) =>
+      compareText(a.item_name, b.item_name) ||
+      compareText(a.brand_name, b.brand_name) ||
+      compareText(a.pack_uom_name, b.pack_uom_name) ||
+      Number(a.conversion_factor) - Number(b.conversion_factor),
+  );
 }
 
 interface PackVariantsPanelProps {
@@ -99,18 +101,26 @@ interface PackVariantsPanelProps {
   canManage: boolean;
 }
 
-/** Catalog Settings → Pack variants (S-02): item + brand + pack unit + conversion factor, for this branch's items. */
+/**
+ * Catalog Settings → Pack variants (S-02): item + brand + pack unit + conversion
+ * factor, for this branch's items. ADR-0021: one request opens the panel — each
+ * row carries its item, brand and unit names (the list is small master data,
+ * revalidated with an ETag); brands and units are read only when New / Edit
+ * opens; a save changes only its own row, from the save answer.
+ */
 export function PackVariantsPanel({ tabs, canManage }: PackVariantsPanelProps) {
   const toast = useToast();
   const settings = useTableSettings('pack-variants', canManage ? PACK_VARIANT_COLUMNS : PACK_VARIANT_COLUMNS_READ_ONLY);
   const searchRef = useRef<HTMLInputElement>(null);
-  const [data, setData] = useState<Loaded | null>(null);
+  const [variants, setVariants] = useState<PackVariantView[] | null>(null);
   const [status, setStatus] = useState<Status>('loading');
   const [error, setError] = useState('');
   const [reloadToken, setReloadToken] = useState(0);
   const [search, setSearch] = useState('');
   const [showInactive, setShowInactive] = useState(false);
-  const [dialog, setDialog] = useState<{ mode: 'create' } | { mode: 'edit'; row: Row } | null>(null);
+  const [dialog, setDialog] = useState<{ mode: 'create' } | { mode: 'edit'; row: PackVariantView } | null>(null);
+  const [masters, setMasters] = useState<DialogMasters | null>(null);
+  const [mastersError, setMastersError] = useState<string>();
   const [togglingId, setTogglingId] = useState<string>();
   const [toggleError, setToggleError] = useState<string>();
 
@@ -121,9 +131,9 @@ export function PackVariantsPanel({ tabs, canManage }: PackVariantsPanelProps) {
     async function load() {
       setStatus(current => (current === 'live' ? 'live' : 'loading'));
       try {
-        const loaded = await loadAll();
+        const loaded = await listPackVariants();
         if (ignore) return;
-        setData(loaded);
+        setVariants(loaded);
         setStatus('live');
       } catch (err) {
         if (ignore) return;
@@ -137,78 +147,74 @@ export function PackVariantsPanel({ tabs, canManage }: PackVariantsPanelProps) {
     };
   }, [reloadToken]);
 
+  // Brands and units for the dialog, read once when a dialog first opens.
+  const wantMasters = dialog !== null && masters === null;
+  useEffect(() => {
+    if (!wantMasters) return;
+    let ignore = false;
+    Promise.all([listBrands(), listUoms()])
+      .then(([brands, uoms]) => {
+        if (!ignore) setMasters({ brands, uoms });
+      })
+      .catch((err: unknown) => {
+        if (!ignore) setMastersError(describeMasterError(err));
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [wantMasters]);
+
   const reload = () => setReloadToken(token => token + 1);
+  /** ADR-0021 D-01.1: put the saved variant (server answer) in place; no list reload. */
+  const putRow = (saved: PackVariantView) => setVariants(current => sortRows(upsertRow(current ?? [], saved)));
 
-  const rows = useMemo<Row[]>(() => {
-    if (!data) return [];
-    const brands = new Map(data.brands.map(brand => [brand.id, brand]));
-    const uoms = new Map(data.uoms.map(uom => [uom.id, uom]));
-    const compare = (a?: string, b?: string) => (a ?? '').localeCompare(b ?? '', 'en', { sensitivity: 'base' });
-    return data.variants
-      .map(variant => ({
-        variant,
-        item: data.items.get(variant.item_id),
-        brand: brands.get(variant.brand_id),
-        pack: uoms.get(variant.pack_uom_id),
-      }))
-      .sort(
-        (a, b) =>
-          compare(a.item?.item_name, b.item?.item_name) ||
-          compare(a.brand?.name, b.brand?.name) ||
-          compare(a.pack?.name, b.pack?.name) ||
-          Number(a.variant.conversion_factor) - Number(b.variant.conversion_factor),
-      );
-  }, [data]);
+  const rows = useMemo<PackVariantView[]>(() => sortRows(variants ?? []), [variants]);
 
-  const listed = useMemo(() => (showInactive ? rows : rows.filter(row => row.variant.active)), [rows, showInactive]);
+  const listed = useMemo(() => (showInactive ? rows : rows.filter(row => row.active)), [rows, showInactive]);
   const shown = useMemo(() => {
     const query = search.trim().toLowerCase();
     if (!query) return listed;
     return listed.filter(row =>
-      [row.item?.item_name, row.item?.item_code, row.brand?.name, row.pack?.name].some(text =>
-        (text ?? '').toLowerCase().includes(query),
-      ),
+      [row.item_name, row.item_code, row.brand_name, row.pack_uom_name].some(text => text.toLowerCase().includes(query)),
     );
   }, [listed, search]);
 
   async function handleCreate(input: PackVariantInput, item: Item) {
-    await createPackVariant(input);
-    const pack = data?.uoms.find(uom => uom.id === input.pack_uom_id);
-    const brand = data?.brands.find(candidate => candidate.id === input.brand_id);
+    const created = await createPackVariant(input);
     toast.success({
       title: 'Pack variant created',
-      detail: `${item.item_name} · ${brand?.name ?? ''} · 1 ${pack?.name ?? 'pack'} = ${formatQuantity(input.conversion_factor).full} ${unitLabel(item.base_uom)}`,
+      detail: `${item.item_name} · ${created.brand_name} · 1 ${created.pack_uom_name} = ${formatQuantity(input.conversion_factor).full} ${unitLabel(item.base_uom)}`,
     });
     setDialog(null);
-    reload();
+    putRow(created);
   }
 
-  async function handleUpdate(row: Row, patch: PackVariantPatch) {
-    const updated = await updatePackVariant(row.variant.id, patch);
+  async function handleUpdate(row: PackVariantView, patch: PackVariantPatch) {
+    const updated = await updatePackVariant(row.id, patch);
     const changes: string[] = [];
     if (patch.conversion_factor !== undefined) {
-      changes.push(`${conversionText(row).full} → ${conversionText({ ...row, variant: updated }).full}`);
+      changes.push(`${conversionText(row).full} → ${conversionText(updated).full}`);
     }
     if (patch.active !== undefined) changes.push(updated.active ? 'Inactive → Active' : 'Active → Inactive');
-    toast.success({ title: 'Pack variant updated', detail: `${row.item?.item_name ?? 'Item'} · ${changes.join(' · ')}` });
+    toast.success({ title: 'Pack variant updated', detail: `${row.item_name} · ${changes.join(' · ')}` });
     setDialog(null);
-    reload();
+    putRow(updated);
   }
 
-  async function toggleActive(row: Row) {
-    const name = `${row.item?.item_name ?? 'Item'} · ${row.pack?.name ?? 'pack'}`;
-    setTogglingId(row.variant.id);
+  async function toggleActive(row: PackVariantView) {
+    const name = `${row.item_name} · ${row.pack_uom_name}`;
+    setTogglingId(row.id);
     setToggleError(undefined);
     try {
-      await updatePackVariant(row.variant.id, { active: !row.variant.active });
+      const updated = await updatePackVariant(row.id, { active: !row.active });
       toast.success(
-        row.variant.active
+        row.active
           ? { title: 'Pack variant deactivated', detail: `${name} is now inactive.` }
           : { title: 'Pack variant activated', detail: `${name} is now active.` },
       );
-      reload();
+      putRow(updated);
     } catch (err) {
-      setToggleError(`Couldn't ${row.variant.active ? 'deactivate' : 'activate'} ${name}: ${describeMasterError(err)}`);
+      setToggleError(`Couldn't ${row.active ? 'deactivate' : 'activate'} ${name}: ${describeMasterError(err)}`);
     } finally {
       setTogglingId(undefined);
     }
@@ -218,7 +224,7 @@ export function PackVariantsPanel({ tabs, canManage }: PackVariantsPanelProps) {
   const searching = search.trim() !== '';
   const plural = (count: number) => `${count} pack ${count === 1 ? 'variant' : 'variants'}`;
   const countText = searching ? `${shown.length} of ${plural(listed.length)}` : plural(listed.length);
-  const inactiveCount = rows.filter(row => !row.variant.active).length;
+  const inactiveCount = rows.filter(row => !row.active).length;
   const footerText = `${plural(rows.length)} · ${
     inactiveCount === 0 ? 'all active' : `${inactiveCount} inactive${showInactive ? '' : ' hidden'}`
   } · 1 pack = conversion factor × the item's base unit`;
@@ -252,19 +258,19 @@ export function PackVariantsPanel({ tabs, canManage }: PackVariantsPanelProps) {
       <DataTable settings={settings} ariaLabel="Pack variants" maxHeight="calc(100vh - 340px)">
         {shown.map(row => {
           const conversion = conversionText(row);
-          const label = `${row.item?.item_name ?? 'Unknown item'} · ${row.pack?.name ?? 'pack'}`;
+          const label = `${row.item_name} · ${row.pack_uom_name}`;
           return (
-            <DataRow key={row.variant.id} className={row.variant.active ? '' : 'opacity-60'}>
+            <DataRow key={row.id} className={row.active ? '' : 'opacity-60'}>
               {show('item') ? (
                 <DataCell>
                   <span className="flex min-w-0 flex-col leading-tight">
-                    <span className="truncate text-[13.5px] font-semibold text-ink">{row.item?.item_name ?? 'Unknown item'}</span>
-                    <span className="text-xs text-ink-muted">{row.item?.item_code ?? row.variant.item_id}</span>
+                    <span className="truncate text-[13.5px] font-semibold text-ink">{row.item_name}</span>
+                    <span className="text-xs text-ink-muted">{row.item_code}</span>
                   </span>
                 </DataCell>
               ) : null}
-              {show('brand') ? <DataCell>{row.brand?.name ?? 'Unknown brand'}</DataCell> : null}
-              {show('pack') ? <DataCell className="font-medium">{row.pack?.name ?? 'Unknown unit'}</DataCell> : null}
+              {show('brand') ? <DataCell>{row.brand_name}</DataCell> : null}
+              {show('pack') ? <DataCell className="font-medium">{row.pack_uom_name}</DataCell> : null}
               {show('conversion') ? (
                 <DataCell className="tabular-nums" title={conversion.full}>
                   {conversion.text}
@@ -272,7 +278,7 @@ export function PackVariantsPanel({ tabs, canManage }: PackVariantsPanelProps) {
               ) : null}
               {show('status') ? (
                 <DataCell>
-                  <ActiveStatusBadge active={row.variant.active} />
+                  <ActiveStatusBadge active={row.active} />
                 </DataCell>
               ) : null}
               {show('actions') && canManage ? (
@@ -283,12 +289,12 @@ export function PackVariantsPanel({ tabs, canManage }: PackVariantsPanelProps) {
                     </Button>
                     <Button
                       size="xs"
-                      variant={row.variant.active ? 'danger-text' : 'ghost'}
-                      aria-label={`${row.variant.active ? 'Deactivate' : 'Activate'} ${label}`}
+                      variant={row.active ? 'danger-text' : 'ghost'}
+                      aria-label={`${row.active ? 'Deactivate' : 'Activate'} ${label}`}
                       onClick={() => void toggleActive(row)}
-                      disabled={togglingId === row.variant.id}
+                      disabled={togglingId === row.id}
                     >
-                      {row.variant.active ? 'Deactivate' : 'Activate'}
+                      {row.active ? 'Deactivate' : 'Activate'}
                     </Button>
                   </div>
                 </DataCell>
@@ -345,13 +351,28 @@ export function PackVariantsPanel({ tabs, canManage }: PackVariantsPanelProps) {
         ) : null}
       </div>
 
-      {dialog && data ? (
+      {dialog && !masters && mastersError ? (
+        <p role="alert" className="rounded-control bg-danger-50 px-3.5 py-2.5 text-[13px] font-medium text-danger-700">
+          Couldn't open the form: {mastersError}{' '}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => {
+              setMastersError(undefined);
+              setDialog(null);
+            }}
+          >
+            Close
+          </button>
+        </p>
+      ) : null}
+      {dialog && masters ? (
         <PackVariantFormDialog
           mode={dialog.mode}
-          packVariant={dialog.mode === 'edit' ? dialog.row.variant : undefined}
-          item={dialog.mode === 'edit' ? dialog.row.item : undefined}
-          brands={data.brands}
-          uoms={data.uoms}
+          packVariant={dialog.mode === 'edit' ? dialog.row : undefined}
+          item={dialog.mode === 'edit' ? itemOf(dialog.row) : undefined}
+          brands={masters.brands}
+          uoms={masters.uoms}
           onCreate={handleCreate}
           onUpdate={patch => (dialog.mode === 'edit' ? handleUpdate(dialog.row, patch) : Promise.resolve())}
           onClose={() => setDialog(null)}

@@ -66,12 +66,13 @@ describe('App routing (UI-UOM-001)', () => {
     expect(screen.getByRole('heading', { name: 'Suppliers', level: 2 })).toBeInTheDocument();
     suppliers.unmount();
 
-    vi.mocked(purchasingApi.listPurchases).mockResolvedValue([]);
+    vi.mocked(purchasingApi.listPurchasePage).mockResolvedValue({ rows: [], nextCursor: null, summary: null });
     vi.mocked(purchasingApi.listSuppliers).mockResolvedValue([]);
     vi.mocked(purchasingApi.listPackVariants).mockResolvedValue([]);
     vi.mocked(purchasingApi.listBrands).mockResolvedValue([]);
     vi.mocked(uomApi.listUoms).mockResolvedValue([]);
     vi.mocked(purchasingApi.listPurchaseOrders).mockResolvedValue([]);
+    vi.mocked(purchasingApi.listPurchaseOrderPage).mockResolvedValue({ rows: [], nextCursor: null, counts: null });
 
     window.history.pushState({}, '', '/purchases');
     const first = render(<App />);

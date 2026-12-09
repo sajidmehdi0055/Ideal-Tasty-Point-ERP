@@ -3,6 +3,7 @@ import type { AuthContextProvider } from '../../auth/context.js';
 import { requireAuthenticated } from '../../auth/context.js';
 import type { PurchaseOrderService } from '../application/purchase-order-service.js';
 import { sendPage } from './paging-reply.js';
+import { PURCHASE_ORDER_SUMMARY_HEADER } from '../domain/purchase-order.js';
 
 // ADR-0010: Owner/Manager only (existing pattern). No DELETE route: a PO is
 // cancelled (no receipt yet) or closed (after receipts), never deleted.
@@ -12,9 +13,13 @@ export function registerPurchaseOrderRoutes(app: FastifyInstance, service: Purch
     return reply.code(201).send(await service.create(request.body, context));
   });
 
+  // ADR-0021: optional paging / filters; `summary=true` adds the count per
+  // status as an X-Purchase-Order-Summary header (the screen's tiles).
   app.get('/api/inventory/purchase-orders', async (request, reply) => {
     const context = requireAuthenticated(await authProvider(request));
-    return sendPage(reply, await service.list(request.query, context));
+    const { page, summary } = await service.list(request.query, context);
+    if (summary) reply.header(PURCHASE_ORDER_SUMMARY_HEADER, JSON.stringify(summary));
+    return sendPage(reply, page);
   });
 
   app.get<{ Params: { id: string } }>('/api/inventory/purchase-orders/:id', async request => {

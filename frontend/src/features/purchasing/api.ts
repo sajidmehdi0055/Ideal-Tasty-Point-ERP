@@ -1,14 +1,19 @@
 import { apiClient } from '../../lib/api-client';
+import { getPage, queryString, type PageResult } from '../../lib/paging';
 import type {
   Brand,
-  PackVariant,
-  PurchaseOrder,
+  PackVariantView,
+  PurchaseListQuery,
   PurchaseOrderInput,
+  PurchaseOrderListQuery,
   PurchaseOrderPatch,
   PurchaseOrderStatus,
+  PurchaseOrderStatusCounts,
   PurchaseOrderSummary,
-  PurchaseRecord,
+  PurchaseOrderView,
   PurchaseRecordInput,
+  PurchaseRecordView,
+  PurchaseSummary,
   RateComparisonQuery,
   RateComparisonResult,
   Supplier,
@@ -30,22 +35,27 @@ export function listBrands(): Promise<Brand[]> {
   return apiClient.get<Brand[]>(BRANDS_PATH);
 }
 
-/** `GET /api/inventory/pack-variants` — every pack variant of the branch (pack_variant.view). */
-export function listPackVariants(): Promise<PackVariant[]> {
-  return apiClient.get<PackVariant[]>(PACK_VARIANTS_PATH);
+/** `GET /api/inventory/pack-variants` — every pack variant of the branch, with names (pack_variant.view). */
+export function listPackVariants(): Promise<PackVariantView[]> {
+  return apiClient.get<PackVariantView[]>(PACK_VARIANTS_PATH);
 }
 
 /**
- * `GET /api/inventory/purchases` — the branch's whole purchase history, newest
- * purchase date first. The endpoint takes no query parameters (no filter, no paging).
+ * `GET /api/inventory/purchases` — one page of the branch's purchases, newest
+ * purchase date first, with names; filters and search run on the server.
+ * `summary: true` adds the whole-history figures (X-Purchase-Summary).
  */
-export function listPurchases(): Promise<PurchaseRecord[]> {
-  return apiClient.get<PurchaseRecord[]>(PURCHASES_PATH);
+export async function listPurchasePage(
+  query: PurchaseListQuery = {},
+): Promise<PageResult<PurchaseRecordView> & { summary: PurchaseSummary | null }> {
+  const page = await getPage<PurchaseRecordView>(`${PURCHASES_PATH}${queryString({ ...query })}`);
+  const header = page.headers.get('X-Purchase-Summary');
+  return { rows: page.rows, nextCursor: page.nextCursor, summary: header ? (JSON.parse(header) as PurchaseSummary) : null };
 }
 
 /** `POST /api/inventory/purchases` (purchase.record). Create-only: there is no edit or void endpoint. */
-export function createPurchase(input: PurchaseRecordInput): Promise<PurchaseRecord> {
-  return apiClient.post<PurchaseRecord>(PURCHASES_PATH, input);
+export function createPurchase(input: PurchaseRecordInput): Promise<PurchaseRecordView> {
+  return apiClient.post<PurchaseRecordView>(PURCHASES_PATH, input);
 }
 
 /** `GET /api/inventory/purchases/rate-comparison?item_id&brand_id&pack_variant_id` (purchase.view). */
@@ -58,30 +68,42 @@ export function getRateComparison(query: RateComparisonQuery): Promise<RateCompa
   return apiClient.get<RateComparisonResult>(`${PURCHASES_PATH}/rate-comparison?${params.toString()}`);
 }
 
-/** `GET /api/inventory/purchase-orders[?status=]` — the only filter the server accepts. */
+/** `GET /api/inventory/purchase-orders[?status=]` — every matching PO (no paging), for pickers. */
 export function listPurchaseOrders(query: { status?: PurchaseOrderStatus } = {}): Promise<PurchaseOrderSummary[]> {
   const suffix = query.status ? `?status=${encodeURIComponent(query.status)}` : '';
   return apiClient.get<PurchaseOrderSummary[]>(`${PURCHASE_ORDERS_PATH}${suffix}`);
 }
 
-export function getPurchaseOrder(id: string): Promise<PurchaseOrder> {
-  return apiClient.get<PurchaseOrder>(`${PURCHASE_ORDERS_PATH}/${encodeURIComponent(id)}`);
+/**
+ * `GET /api/inventory/purchase-orders` — one page with server filters and
+ * search (ADR-0021). `summary: true` adds the count per status (tiles).
+ */
+export async function listPurchaseOrderPage(
+  query: PurchaseOrderListQuery = {},
+): Promise<PageResult<PurchaseOrderSummary> & { counts: PurchaseOrderStatusCounts | null }> {
+  const page = await getPage<PurchaseOrderSummary>(`${PURCHASE_ORDERS_PATH}${queryString({ ...query })}`);
+  const header = page.headers.get('X-Purchase-Order-Summary');
+  return { rows: page.rows, nextCursor: page.nextCursor, counts: header ? (JSON.parse(header) as PurchaseOrderStatusCounts) : null };
 }
 
-export function createPurchaseOrder(input: PurchaseOrderInput): Promise<PurchaseOrder> {
-  return apiClient.post<PurchaseOrder>(PURCHASE_ORDERS_PATH, input);
+export function getPurchaseOrder(id: string): Promise<PurchaseOrderView> {
+  return apiClient.get<PurchaseOrderView>(`${PURCHASE_ORDERS_PATH}/${encodeURIComponent(id)}`);
 }
 
-export function updatePurchaseOrder(id: string, patch: PurchaseOrderPatch): Promise<PurchaseOrder> {
-  return apiClient.patch<PurchaseOrder>(`${PURCHASE_ORDERS_PATH}/${encodeURIComponent(id)}`, patch);
+export function createPurchaseOrder(input: PurchaseOrderInput): Promise<PurchaseOrderView> {
+  return apiClient.post<PurchaseOrderView>(PURCHASE_ORDERS_PATH, input);
+}
+
+export function updatePurchaseOrder(id: string, patch: PurchaseOrderPatch): Promise<PurchaseOrderView> {
+  return apiClient.patch<PurchaseOrderView>(`${PURCHASE_ORDERS_PATH}/${encodeURIComponent(id)}`, patch);
 }
 
 /** Only an ISSUED order (no receipts) can be cancelled; the reason is mandatory. */
-export function cancelPurchaseOrder(id: string, reason: string): Promise<PurchaseOrder> {
-  return apiClient.post<PurchaseOrder>(`${PURCHASE_ORDERS_PATH}/${encodeURIComponent(id)}/cancel`, { reason });
+export function cancelPurchaseOrder(id: string, reason: string): Promise<PurchaseOrderView> {
+  return apiClient.post<PurchaseOrderView>(`${PURCHASE_ORDERS_PATH}/${encodeURIComponent(id)}/cancel`, { reason });
 }
 
 /** Only a PARTIALLY_RECEIVED order can be closed (short-closed); the reason is mandatory. */
-export function closePurchaseOrder(id: string, reason: string): Promise<PurchaseOrder> {
-  return apiClient.post<PurchaseOrder>(`${PURCHASE_ORDERS_PATH}/${encodeURIComponent(id)}/close`, { reason });
+export function closePurchaseOrder(id: string, reason: string): Promise<PurchaseOrderView> {
+  return apiClient.post<PurchaseOrderView>(`${PURCHASE_ORDERS_PATH}/${encodeURIComponent(id)}/close`, { reason });
 }

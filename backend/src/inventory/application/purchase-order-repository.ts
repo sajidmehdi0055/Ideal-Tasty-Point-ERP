@@ -1,7 +1,7 @@
 import type { AuthContext } from '../../auth/context.js';
 import type { Page } from '../domain/paging.js';
 import type {
-  PurchaseOrderInput, PurchaseOrderListQuery, PurchaseOrderPatch, PurchaseOrderSummary, PurchaseOrderView,
+  PurchaseOrderInput, PurchaseOrderListQuery, PurchaseOrderPatch, PurchaseOrderStatusCounts, PurchaseOrderSummary, PurchaseOrderView,
 } from '../domain/purchase-order.js';
 
 export interface PurchaseOrderRepository {
@@ -27,7 +27,9 @@ export interface PurchaseOrderRepository {
    * Branch-scoped, newest order date first; optional filters. One page when
    * `query.limit` or `query.cursor` is set, otherwise every match (next_cursor null).
    */
-  list(query: PurchaseOrderListQuery, auth: AuthContext): Promise<Page<PurchaseOrderSummary>>;
+  list(query: Omit<PurchaseOrderListQuery, 'summary'>, auth: AuthContext): Promise<Page<PurchaseOrderSummary>>;
+  /** The branch's PO count per status (the screen's tiles, `?summary=true`). Optional so light test doubles may leave it out. */
+  statusCounts?(auth: AuthContext): Promise<PurchaseOrderStatusCounts>;
   /** Null when missing or in another branch. */
   get(id: string, auth: AuthContext): Promise<PurchaseOrderView | null>;
 }

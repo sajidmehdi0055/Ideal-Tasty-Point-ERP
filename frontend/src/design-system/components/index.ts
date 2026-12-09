@@ -14,6 +14,7 @@ export { Modal, useModalControls } from './Modal';
 export type { ModalSize, ModalControls } from './Modal';
 export { Spinner } from './Spinner';
 export { LoadingState, ErrorState, EmptyState, NoAccessState } from './States';
+export { LoadMore } from './LoadMore';
 export { Table, TableHead, TableBody, TableRow, TableHeaderCell, TableCell } from './Table';
 export { PageIntro } from './PageIntro';
 export { SummaryTiles } from './SummaryTiles';

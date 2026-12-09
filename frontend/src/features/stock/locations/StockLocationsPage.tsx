@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { upsertRow } from '../../../lib/paging';
 import {
   Button,
   EmptyState,
@@ -143,6 +144,13 @@ function StockLocationsContent({ canManage, canDeactivate, canViewStock }: Permi
   }, [reloadToken, canViewStock]);
 
   const reload = () => setReloadToken(token => token + 1);
+  /**
+   * ADR-0021 D-01.1: a save puts its own row (the server answer) in place —
+   * the list is not read again (stock counts do not change by a rename, a new
+   * location or an activation). A refused deactivation (409) still re-reads.
+   */
+  const putLocation = (saved: StockLocation) =>
+    setLocations(current => upsertRow(current, saved).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)));
 
   const rows = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -156,10 +164,10 @@ function StockLocationsContent({ canManage, canDeactivate, canViewStock }: Permi
   async function handleFormSubmit(values: LocationFormValues) {
     if (dialog?.kind === 'rename') {
       const previous = dialog.location.name;
-      await updateLocation(dialog.location.id, { name: values.name });
+      putLocation(await updateLocation(dialog.location.id, { name: values.name }));
       toast.success({ title: 'Location renamed', detail: `${previous} → ${values.name}` });
     } else {
-      await createLocation(values);
+      putLocation(await createLocation(values));
       const parent = values.parent_id ? locations.find(candidate => candidate.id === values.parent_id) : undefined;
       toast.success({
         title: 'Location created',
@@ -167,7 +175,6 @@ function StockLocationsContent({ canManage, canDeactivate, canViewStock }: Permi
       });
     }
     setDialog(null);
-    reload();
   }
 
   function requestDeactivate(location: StockLocation) {
@@ -185,10 +192,9 @@ function StockLocationsContent({ canManage, canDeactivate, canViewStock }: Permi
 
   async function confirmDeactivate(location: StockLocation) {
     try {
-      await updateLocation(location.id, { active: false });
+      putLocation(await updateLocation(location.id, { active: false }));
       toast.success({ title: 'Location deactivated', detail: `${location.name} · Active → Inactive` });
       setDialog(null);
-      reload();
     } catch (error) {
       if (error instanceof ApiError && isBlockedReason(error.code)) {
         setDialog({ kind: 'blocked', location, reason: error.code });
@@ -203,9 +209,8 @@ function StockLocationsContent({ canManage, canDeactivate, canViewStock }: Permi
     setActionError(undefined);
     setBusyId(location.id);
     try {
-      await updateLocation(location.id, { active: true });
+      putLocation(await updateLocation(location.id, { active: true }));
       toast.success({ title: 'Location activated', detail: `${location.name} · Inactive → Active` });
-      reload();
     } catch (error) {
       // No dialog belongs to Activate, so the reason stays visible above the list until the next action.
       const message =

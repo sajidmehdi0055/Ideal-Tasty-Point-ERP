@@ -116,7 +116,10 @@ describe('Suppliers — active status is Owner only (supplier.deactivate)', () =
     await userEvent.click(screen.getByRole('button', { name: 'Deactivate Madina Poultry' }));
     expect(await screen.findByText('Supplier deactivated')).toBeInTheDocument();
     expect(api.calls('PATCH', '/api/inventory/suppliers/s-3')[0]?.body).toEqual({ active: false });
-    await waitFor(() => expect(api.calls('GET', '/api/inventory/suppliers')).toHaveLength(2));
+    // ADR-0021 D-01.1: the row changes from the save answer; the list is not read again.
+    // Inactive suppliers are hidden until "Show inactive" is ticked.
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Deactivate Madina Poultry' })).not.toBeInTheDocument());
+    expect(api.calls('GET', '/api/inventory/suppliers')).toHaveLength(1);
   });
 
   it('an Owner can change Active in the edit dialog; a 403 is shown as a permission message', async () => {

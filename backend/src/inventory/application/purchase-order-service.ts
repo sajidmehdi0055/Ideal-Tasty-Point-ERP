@@ -2,9 +2,10 @@ import { requirePermission } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import {
   purchaseOrderIdSchema, purchaseOrderInputSchema, purchaseOrderListQuerySchema, purchaseOrderPatchSchema, purchaseOrderReasonSchema,
+  type PurchaseOrderStatusCounts, type PurchaseOrderSummary,
 } from '../domain/purchase-order.js';
 import type { PurchaseOrderRepository } from './purchase-order-repository.js';
-import { PAGE_DEFAULT_LIMIT } from '../domain/paging.js';
+import { PAGE_DEFAULT_LIMIT, type Page } from '../domain/paging.js';
 
 const notFound = () => new AppError(404, 'PURCHASE_ORDER_NOT_FOUND', 'Purchase order not found');
 
@@ -42,11 +43,14 @@ export class PurchaseOrderService {
     return order;
   }
 
-  async list(query: unknown, context: unknown) {
+  async list(query: unknown, context: unknown): Promise<{ page: Page<PurchaseOrderSummary>; summary: PurchaseOrderStatusCounts | null }> {
     const auth = requirePermission(context, 'po.view');
-    const parsed = purchaseOrderListQuerySchema.parse(query ?? {});
+    const { summary: wantSummary, ...parsed } = purchaseOrderListQuerySchema.parse(query ?? {});
     // A cursor without a limit pages with the default size.
-    return this.repository.list(parsed.cursor && parsed.limit === undefined ? { ...parsed, limit: PAGE_DEFAULT_LIMIT } : parsed, auth);
+    const page = await this.repository.list(parsed.cursor && parsed.limit === undefined ? { ...parsed, limit: PAGE_DEFAULT_LIMIT } : parsed, auth);
+    if (!wantSummary) return { page, summary: null };
+    if (!this.repository.statusCounts) throw new Error('Purchase order counts are not available in this repository');
+    return { page, summary: await this.repository.statusCounts(auth) };
   }
 
   async get(id: unknown, context: unknown) {

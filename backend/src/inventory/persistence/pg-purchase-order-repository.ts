@@ -4,9 +4,10 @@ import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import type { PurchaseOrderRepository } from '../application/purchase-order-repository.js';
 import { likePattern, toPage, withoutCursorText, type Page } from '../domain/paging.js';
+import { PURCHASE_ORDER_STATUSES } from '../domain/purchase-order.js';
 import type {
   PurchaseOrder, PurchaseOrderInput, PurchaseOrderLine, PurchaseOrderLineInput, PurchaseOrderLineView, PurchaseOrderListQuery,
-  PurchaseOrderPatch, PurchaseOrderReceiptRef, PurchaseOrderStatus, PurchaseOrderSummary, PurchaseOrderView,
+  PurchaseOrderPatch, PurchaseOrderReceiptRef, PurchaseOrderStatus, PurchaseOrderStatusCounts, PurchaseOrderSummary, PurchaseOrderView,
 } from '../domain/purchase-order.js';
 import { appendPurchaseOrderAudit } from './purchase-order-audit.js';
 import { assertPackBrandAndUnitActive } from './active-references.js';
@@ -266,7 +267,7 @@ export class PgPurchaseOrderRepository implements PurchaseOrderRepository {
     });
   }
 
-  async list(query: PurchaseOrderListQuery, auth: AuthContext): Promise<Page<PurchaseOrderSummary>> {
+  async list(query: Omit<PurchaseOrderListQuery, 'summary'>, auth: AuthContext): Promise<Page<PurchaseOrderSummary>> {
     const limit = query.limit;
     const cursor = query.cursor ?? null;
     const result = await this.pool.query<Omit<PurchaseOrderSummary, 'created_at' | 'updated_at'> & {
@@ -297,6 +298,16 @@ export class PgPurchaseOrderRepository implements PurchaseOrderRepository {
     };
     if (limit === undefined) return { rows: result.rows.map(map), next_cursor: null };
     return toPage(result.rows, limit, row => [row.order_date, row.created_at_text, row.id], map);
+  }
+
+  async statusCounts(auth: AuthContext): Promise<PurchaseOrderStatusCounts> {
+    const result = await this.pool.query<{ status: PurchaseOrderStatus; n: number }>(
+      'SELECT status, count(*)::int AS n FROM purchase_order WHERE branch_id = $1 GROUP BY status',
+      [auth.branchId],
+    );
+    const counts = Object.fromEntries(PURCHASE_ORDER_STATUSES.map(status => [status, 0])) as PurchaseOrderStatusCounts;
+    for (const row of result.rows) counts[row.status] = row.n;
+    return counts;
   }
 
   async get(id: string, auth: AuthContext): Promise<PurchaseOrderView | null> {

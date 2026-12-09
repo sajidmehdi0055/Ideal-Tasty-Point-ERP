@@ -181,7 +181,6 @@ function StockLedgerContent({
   // Movements tab: item search + type filter (browser-side, Figma R6).
   const [movementSearch, setMovementSearch] = useState('');
   const [movementType, setMovementType] = useState<MovementType | ''>('');
-  const [reloadToken, setReloadToken] = useState(0);
   const [adjusting, setAdjusting] = useState<StockBalance | null>(null);
   const [opening, setOpening] = useState(false);
 
@@ -222,7 +221,7 @@ function StockLedgerContent({
     return () => {
       ignore = true;
     };
-  }, [balanceLocation, reloadToken, balancesRetry]);
+  }, [balanceLocation, balancesRetry]);
 
   // Transfers in transit (tile only). A failure shows "—" and never blocks the page.
   // Only requested with transfer.view (ADR-0015); otherwise the tile is left out.
@@ -262,9 +261,35 @@ function StockLedgerContent({
     setTab('movements');
   }
 
+  /**
+   * ADR-0021 D-01.1: a save changes only its own balance row, from the saved
+   * movement — no reload of the balances list. (The Movements tab reads its
+   * first page again whenever it is opened.)
+   */
+  function patchBalance(itemId: string, locationId: string, delta: string, create: () => StockBalance) {
+    setBalancesState(current => {
+      if (current.status !== 'live') return current;
+      if (current.locationId && current.locationId !== locationId) return current;
+      const index = current.balances.findIndex(row => row.item_id === itemId && row.location_id === locationId);
+      if (index === -1) {
+        const added = [...current.balances, create()].sort(
+          (a, b) => a.location_name.localeCompare(b.location_name) || a.item_name.localeCompare(b.item_name),
+        );
+        return { ...current, balances: added };
+      }
+      const row = current.balances[index]!;
+      const before = parseQuantity(row.quantity);
+      const change = parseQuantity(delta);
+      if (before === null || change === null) return current;
+      const balances = current.balances.slice();
+      balances[index] = { ...row, quantity: toDecimalString(before + change) };
+      return { ...current, balances };
+    });
+  }
+
   function handleSaved(balance: StockBalance, movement: StockMovement) {
     setAdjusting(null);
-    setReloadToken(token => token + 1);
+    patchBalance(balance.item_id, balance.location_id, movement.quantity_delta, () => balance);
     const unit = unitLabel(balance.base_uom);
     const before = parseQuantity(balance.quantity);
     const delta = parseQuantity(movement.quantity_delta);
@@ -277,7 +302,15 @@ function StockLedgerContent({
 
   function handleOpeningSaved({ movement, item, locationLabel }: OpeningSaved) {
     setOpening(false);
-    setReloadToken(token => token + 1);
+    patchBalance(item.id, movement.location_id, movement.quantity_delta, () => ({
+      item_id: item.id,
+      item_code: item.item_code,
+      item_name: item.item_name,
+      base_uom: item.base_uom,
+      location_id: movement.location_id,
+      location_name: byId.get(movement.location_id)?.name ?? locationLabel,
+      quantity: movement.quantity_delta,
+    }));
     toast.success({
       title: 'Opening stock saved',
       detail: `${item.item_name} · ${locationLabel} · ${formatSignedQuantity(movement.quantity_delta).text} ${unitLabel(item.base_uom)}`,
@@ -391,7 +424,6 @@ function StockLedgerContent({
         onSearchChange={setMovementSearch}
         movementType={movementType}
         onMovementTypeChange={setMovementType}
-        reloadToken={reloadToken}
         now={now}
       />
     );

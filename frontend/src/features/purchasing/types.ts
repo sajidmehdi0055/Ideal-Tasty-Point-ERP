@@ -35,6 +35,21 @@ export interface PackVariant {
   updated_at: string;
 }
 
+/**
+ * ADR-0021: every pack variant response carries the names the screens show
+ * (item, base unit, brand, pack unit, with their active flags).
+ */
+export interface PackVariantView extends PackVariant {
+  item_code: string;
+  item_name: string;
+  base_uom: string;
+  item_active: boolean;
+  brand_name: string;
+  brand_active: boolean;
+  pack_uom_name: string;
+  pack_uom_active: boolean;
+}
+
 // --- Purchase Record (S-03) — create-only, no edit or void endpoint exists. ---
 
 export interface PurchaseRecordInput {
@@ -50,6 +65,38 @@ export interface PurchaseRecordInput {
 export interface PurchaseRecord extends PurchaseRecordInput {
   id: string;
   created_at: string;
+}
+
+/** ADR-0021: list and create answers carry supplier, item, brand and pack names. */
+export interface PurchaseRecordView extends PurchaseRecord {
+  supplier_name: string;
+  item_code: string;
+  item_name: string;
+  base_uom: string;
+  brand_name: string;
+  pack_uom_name: string;
+  conversion_factor: string;
+}
+
+/** `X-Purchase-Summary` of `GET /purchases?summary=true`: whole-history figures of the branch. */
+export interface PurchaseSummary {
+  record_count: number;
+  item_count: number;
+  pack_variant_count: number;
+  supplier_count: number;
+  latest: { purchase_date: string; rate: string } | null;
+}
+
+export interface PurchaseListQuery {
+  supplier_id?: string;
+  item_id?: string;
+  date_from?: string;
+  date_to?: string;
+  /** Item name or code, supplier, brand or pack unit (server, case-insensitive). */
+  search?: string;
+  cursor?: string;
+  limit?: number;
+  summary?: boolean;
 }
 
 export interface RateComparisonQuery {
@@ -126,6 +173,16 @@ export interface PurchaseOrderLine {
   excess_quantity: string;
 }
 
+/** ADR-0021: PO lines in every PO answer carry item, brand and pack names. */
+export interface PurchaseOrderLineView extends PurchaseOrderLine {
+  item_code: string;
+  item_name: string;
+  base_uom: string;
+  brand_name: string;
+  pack_uom_name: string;
+  conversion_factor: string;
+}
+
 export interface PurchaseOrderReceiptRef {
   id: string;
   receipt_date: string;
@@ -146,6 +203,27 @@ export interface PurchaseOrder {
   updated_at: string;
   lines: PurchaseOrderLine[];
   receipts: PurchaseOrderReceiptRef[];
+}
+
+/** Every PO detail answer (get, create, edit, cancel, close). */
+export interface PurchaseOrderView extends Omit<PurchaseOrder, 'lines'> {
+  supplier_name: string;
+  lines: PurchaseOrderLineView[];
+}
+
+/** `X-Purchase-Order-Summary`: the branch's POs per status. */
+export type PurchaseOrderStatusCounts = Record<PurchaseOrderStatus, number>;
+
+export interface PurchaseOrderListQuery {
+  status?: PurchaseOrderStatus;
+  supplier_id?: string;
+  date_from?: string;
+  date_to?: string;
+  /** PO number or supplier name (server, case-insensitive). */
+  search?: string;
+  cursor?: string;
+  limit?: number;
+  summary?: boolean;
 }
 
 export interface PurchaseOrderSummary {

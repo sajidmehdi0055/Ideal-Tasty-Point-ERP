@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Badge,
@@ -6,6 +6,7 @@ import {
   EmptyState,
   ErrorState,
   LoadingState,
+  LoadMore,
   NoAccessState,
   PageIntro,
   SearchField,
@@ -29,18 +30,26 @@ import { ChevronDownIcon, ClipboardListIcon, InfoIcon } from '../../../design-sy
 import { useCan } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { formatDateTime } from '../../../lib/format';
+import { useDebouncedValue, usePagedList } from '../../../lib/paging';
 import { useMediaQuery } from '../../../lib/use-media-query';
 import { describeStockError } from '../../stock/format';
-import { listPurchaseOrders } from '../api';
+import { listPurchaseOrderPage } from '../api';
 import { formatBusinessDate, PO_STATUS_LABELS, PO_STATUS_TONES } from '../format';
 import { usePackCatalog, useSuppliers } from '../lookups';
-import { PURCHASE_ORDER_STATUSES, type PurchaseOrder, type PurchaseOrderStatus, type PurchaseOrderSummary } from '../types';
+import {
+  PURCHASE_ORDER_STATUSES,
+  type PurchaseOrderListQuery,
+  type PurchaseOrderStatus,
+  type PurchaseOrderStatusCounts,
+  type PurchaseOrderSummary,
+  type PurchaseOrderView,
+} from '../types';
 import { PurchaseOrderFormDialog } from './PurchaseOrderFormDialog';
 
-type ListState =
-  | { status: 'loading' }
-  | { status: 'error'; message: string }
-  | { status: 'live'; orders: PurchaseOrderSummary[]; filter: PurchaseOrderStatus | '' };
+/** Rows per page of the purchase orders list. */
+export const PURCHASE_ORDERS_PAGE_SIZE = 100;
+/** Typing pause before the search is sent to the server. */
+export const PURCHASE_ORDERS_SEARCH_DEBOUNCE_MS = 300;
 
 const COLUMNS: ColumnDef[] = [
   { id: 'po', label: 'PO number', required: true, minWidth: 112, defaultWidth: 130 },
@@ -57,8 +66,10 @@ export const PURCHASE_ORDERS_SCREEN_ID = 'purchase-orders';
 
 /**
  * Purchase Orders list (Phase 2D, ADR-0010). ADR-0015: needs `po.view`;
- * New purchase order needs `po.manage`. The status filter is the one the
- * server supports (`?status=`); search runs on the loaded list.
+ * New purchase order needs `po.manage`. ADR-0021: one server page at a time
+ * ("Load more"); the status filter and the search run on the server, and the
+ * tiles' counts come with the first page. Suppliers and the pack catalog are
+ * read only when New purchase order is opened.
  */
 export function PurchaseOrdersPage({ now }: { now?: Date | undefined } = {}) {
   const can = useCan();
@@ -68,25 +79,22 @@ export function PurchaseOrdersPage({ now }: { now?: Date | undefined } = {}) {
   return <PurchaseOrdersContent now={now} canManage={can('po.manage')} canCatalog={can('pack_variant.view')} />;
 }
 
-function countBy(orders: PurchaseOrderSummary[], ...statuses: PurchaseOrderStatus[]) {
-  return orders.filter(order => statuses.includes(order.status)).length;
-}
-
-function buildTiles(all: PurchaseOrderSummary[] | null): SummaryTile[] {
-  const value = (count: number) => (all ? count : '—');
+function buildTiles(counts: PurchaseOrderStatusCounts | null): SummaryTile[] {
+  const value = (...statuses: PurchaseOrderStatus[]) =>
+    counts ? statuses.reduce((sum, status) => sum + (counts[status] ?? 0), 0) : '—';
   return [
-    { id: 'issued', label: 'Issued', value: value(all ? countBy(all, 'ISSUED') : 0), tone: 'info', note: 'open, nothing received yet' },
+    { id: 'issued', label: 'Issued', value: value('ISSUED'), tone: 'info', note: 'open, nothing received yet' },
     {
       id: 'partial',
       label: 'Partially received',
-      value: value(all ? countBy(all, 'PARTIALLY_RECEIVED') : 0),
+      value: value('PARTIALLY_RECEIVED'),
       note: 'open, some goods received',
     },
-    { id: 'received', label: 'Received', value: value(all ? countBy(all, 'RECEIVED') : 0), note: 'every line fully received' },
+    { id: 'received', label: 'Received', value: value('RECEIVED'), note: 'every line fully received' },
     {
       id: 'ended',
       label: 'Closed or cancelled',
-      value: value(all ? countBy(all, 'CLOSED', 'CANCELLED') : 0),
+      value: value('CLOSED', 'CANCELLED'),
       tone: 'neutral',
       note: 'final, ended with a reason',
     },
@@ -101,51 +109,34 @@ function PurchaseOrdersContent({ now, canManage, canCatalog }: { now: Date | und
   const searchRef = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<PurchaseOrderStatus | ''>('');
   const [search, setSearch] = useState('');
-  const [state, setState] = useState<ListState>({ status: 'loading' });
-  const [all, setAll] = useState<PurchaseOrderSummary[] | null>(null);
-  const [reloadToken, setReloadToken] = useState(0);
+  const [counts, setCounts] = useState<PurchaseOrderStatusCounts | null>(null);
   const [creating, setCreating] = useState(false);
   useSlashFocus(searchRef, { onClear: () => setSearch('') });
 
-  const suppliers = useSuppliers();
+  const suppliers = useSuppliers(creating);
   const catalog = usePackCatalog(canCatalog && creating);
 
-  useEffect(() => {
-    let ignore = false;
-    async function load() {
-      setState(current => (current.status === 'live' && current.filter === status ? current : { status: 'loading' }));
-      try {
-        const orders = await listPurchaseOrders(status ? { status } : {});
-        if (ignore) return;
-        setState({ status: 'live', orders, filter: status });
-        if (!status) setAll(orders);
-      } catch (error) {
-        if (!ignore) setState({ status: 'error', message: describeStockError(error) });
-      }
-    }
-    void load();
-    return () => {
-      ignore = true;
-    };
-  }, [status, reloadToken]);
+  const appliedSearch = useDebouncedValue(search.trim(), PURCHASE_ORDERS_SEARCH_DEBOUNCE_MS);
+  const listQuery: PurchaseOrderListQuery = {
+    ...(status ? { status } : {}),
+    ...(appliedSearch ? { search: appliedSearch } : {}),
+  };
+  const list = usePagedList<PurchaseOrderSummary>(
+    JSON.stringify(listQuery),
+    async cursor => {
+      const page = await listPurchaseOrderPage(
+        cursor
+          ? { ...listQuery, limit: PURCHASE_ORDERS_PAGE_SIZE, cursor }
+          : { ...listQuery, limit: PURCHASE_ORDERS_PAGE_SIZE, summary: true },
+      );
+      if (page.counts) setCounts(page.counts);
+      return page;
+    },
+    describeStockError,
+  );
+  const state = list.state;
 
-  // The tiles count every order: with a status filter on, read the unfiltered list once as well.
-  useEffect(() => {
-    if (!status || all) return;
-    let ignore = false;
-    listPurchaseOrders()
-      .then(orders => {
-        if (!ignore) setAll(orders);
-      })
-      .catch(() => {
-        /* The tiles then show "—"; the list itself reports its own errors. */
-      });
-    return () => {
-      ignore = true;
-    };
-  }, [status, all]);
-
-  function handleCreated(order: PurchaseOrder) {
+  function handleCreated(order: PurchaseOrderView) {
     setCreating(false);
     toast.success({ title: `${order.po_number} issued`, detail: `${order.lines.length} ${order.lines.length === 1 ? 'line' : 'lines'} · open for receiving` });
     navigate(`/purchase-orders/${order.id}`);
@@ -157,12 +148,9 @@ function PurchaseOrdersContent({ now, canManage, canCatalog }: { now: Date | und
     </Button>
   ) : null;
 
-  const query = search.trim().toLowerCase();
-  const orders = state.status === 'live' ? state.orders : [];
-  const shown = orders.filter(
-    order => !query || order.po_number.toLowerCase().includes(query) || order.supplier_name.toLowerCase().includes(query),
-  );
-  const nothingYet = state.status === 'live' && !status && orders.length === 0;
+  const shown = state.status === 'live' ? state.rows : [];
+  const more = state.status === 'live' && state.nextCursor ? state.more : null;
+  const nothingYet = state.status === 'live' && !status && !appliedSearch && shown.length === 0;
 
   const filters = (
     <>
@@ -197,7 +185,7 @@ function PurchaseOrdersContent({ now, canManage, canCatalog }: { now: Date | und
 
   let body: ReactNode;
   if (state.status === 'error') {
-    body = <ErrorState message={state.message} onRetry={() => setReloadToken(token => token + 1)} />;
+    body = <ErrorState message={state.message} onRetry={list.retry} />;
   } else if (state.status === 'loading') {
     body = <LoadingState label="Loading purchase orders…" />;
   } else if (nothingYet) {
@@ -212,7 +200,7 @@ function PurchaseOrdersContent({ now, canManage, canCatalog }: { now: Date | und
   } else if (shown.length === 0) {
     body = (
       <p className="px-4 py-10 text-center text-[13px] text-ink-muted">
-        {query ? 'No purchase orders match your search.' : `No ${PO_STATUS_LABELS[status as PurchaseOrderStatus].toLowerCase()} purchase orders.`}
+        {appliedSearch ? 'No purchase orders match your search.' : `No ${PO_STATUS_LABELS[status as PurchaseOrderStatus].toLowerCase()} purchase orders.`}
       </p>
     );
   } else {
@@ -265,7 +253,7 @@ function PurchaseOrdersContent({ now, canManage, canCatalog }: { now: Date | und
         description="What was ordered from each supplier and how much has been received. An order is open for receiving as soon as it is saved."
         actions={newButton}
       />
-      <SummaryTiles ariaLabel="Purchase order summary" tiles={buildTiles(all)} />
+      <SummaryTiles ariaLabel="Purchase order summary" tiles={buildTiles(counts)} />
       <section
         aria-label="Purchase orders"
         className={isWide ? 'rounded-card border border-line bg-canvas shadow-card' : 'flex flex-col gap-3'}
@@ -278,7 +266,8 @@ function PurchaseOrdersContent({ now, canManage, canCatalog }: { now: Date | und
               <>
                 {state.status === 'live' && !nothingYet ? (
                   <ResultCount>
-                    {shown.length} {shown.length === 1 ? 'order' : 'orders'}
+                    {shown.length}
+                    {more ? '+' : ''} {shown.length === 1 && !more ? 'order' : 'orders'}
                   </ResultCount>
                 ) : null}
                 <ColumnsMenu settings={settings} />
@@ -290,6 +279,7 @@ function PurchaseOrdersContent({ now, canManage, canCatalog }: { now: Date | und
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">{filters}</div>
         )}
         {body}
+        {more && shown.length > 0 ? <LoadMore noun="purchase orders" state={more} onLoadMore={list.loadMore} /> : null}
         {state.status === 'live' && !nothingYet ? (
           <p className={`flex gap-1.5 text-xs text-ink-muted ${isWide ? 'border-t border-line px-4 py-3' : 'px-1'}`}>
             <InfoIcon className="mt-px h-3.5 w-3.5 shrink-0" />

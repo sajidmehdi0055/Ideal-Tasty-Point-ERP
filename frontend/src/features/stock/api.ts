@@ -1,4 +1,5 @@
 import { apiClient } from '../../lib/api-client';
+import { getPage, queryString, type PageResult } from '../../lib/paging';
 import type {
   NegativeStockBalance,
   OpeningStockInput,
@@ -7,6 +8,7 @@ import type {
   StockLocation,
   StockLocationInput,
   StockLocationPatch,
+  MovementType,
   StockMovement,
   StockQuery,
   StockTransferStatus,
@@ -42,8 +44,40 @@ export function listBalances(query: StockQuery = {}): Promise<StockBalance[]> {
   return apiClient.get<StockBalance[]>(`${STOCK_PATH}/balances${toQueryString(query)}`);
 }
 
-export function listMovements(query: StockQuery = {}): Promise<StockMovement[]> {
-  return apiClient.get<StockMovement[]>(`${STOCK_PATH}/movements${toQueryString(query)}`);
+/** A ledger row as `GET /stock/movements` sends it: with the names the screen shows (ADR-0021). */
+export interface StockMovementRow extends StockMovement {
+  /** Ledger order number (bigint as a string); null for rows written before it existed. */
+  ledger_seq: string | null;
+  item_code: string;
+  item_name: string;
+  base_uom: string;
+  location_name: string;
+}
+
+/** Server filters of the movements list; `cursor` asks for the page after an earlier one. */
+export interface MovementQuery extends StockQuery {
+  movement_type?: MovementType;
+  /** Item name or code, case-insensitive. */
+  search?: string;
+  cursor?: string;
+  /** 1–500; the server sends 100 when left out. */
+  limit?: number;
+}
+
+/**
+ * `GET /api/inventory/stock/movements` — one page, newest first by ledger
+ * order (stock.view); `nextCursor` when more rows follow.
+ */
+export function listMovementPage(query: MovementQuery = {}): Promise<PageResult<StockMovementRow>> {
+  return getPage<StockMovementRow>(`${STOCK_PATH}/movements${queryString({ ...query })}`);
+}
+
+/**
+ * The newest movements only (the server sends one page, 100 rows by default).
+ * Screens use listMovementPage, which can ask for the following pages.
+ */
+export function listMovements(query: StockQuery = {}): Promise<StockMovementRow[]> {
+  return apiClient.get<StockMovementRow[]>(`${STOCK_PATH}/movements${toQueryString(query)}`);
 }
 
 /** ADR-0018 D-03: items + locations of the branch below zero (`stock.negative.view`). Path as named in the ADR. */

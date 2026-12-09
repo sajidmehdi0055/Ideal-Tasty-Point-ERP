@@ -78,7 +78,7 @@ describe('UomMasterPanel', () => {
     expect(screen.getByText('No units match your search')).toBeInTheDocument();
   });
 
-  it('creates a new unit and reloads the list', async () => {
+  it('creates a new unit and adds its row from the save answer, without a reload', async () => {
     vi.mocked(uomApi.listUoms).mockResolvedValue([kg]);
     vi.mocked(uomApi.createUom).mockResolvedValue({ ...liter, name: 'PACKET', unit_type: 'PACKAGING' });
     render(<UomMasterPanel />);
@@ -92,7 +92,8 @@ describe('UomMasterPanel', () => {
     await waitFor(() =>
       expect(uomApi.createUom).toHaveBeenCalledWith({ name: 'PACKET', unit_type: 'PACKAGING' }),
     );
-    await waitFor(() => expect(uomApi.listUoms).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('PACKET')).toBeInTheDocument();
+    expect(uomApi.listUoms).toHaveBeenCalledTimes(1);
   });
 
   it('shows a field-level error and banner on a 409 duplicate name', async () => {

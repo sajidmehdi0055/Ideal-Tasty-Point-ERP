@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   Badge,
@@ -24,13 +24,13 @@ import { ItemNameCode } from '../../stock/ledger/cells';
 import { isPositiveQuantity } from '../../stock/quantity';
 import { getPurchaseOrder } from '../api';
 import { PackQuantity, RateText } from '../cells';
-import { formatBusinessDate, isFinalStatus, PO_STATUS_LABELS, PO_STATUS_TONES } from '../format';
-import { describePackVariant, useItemsById, usePackCatalog, useSuppliers } from '../lookups';
-import type { PurchaseOrder } from '../types';
+import { formatBusinessDate, isFinalStatus, packSizeLabel, PO_STATUS_LABELS, PO_STATUS_TONES } from '../format';
+import { usePackCatalog, useSuppliers } from '../lookups';
+import type { PurchaseOrderView } from '../types';
 import { PurchaseOrderFormDialog } from './PurchaseOrderFormDialog';
 import { ReasonDialog, type ReasonAction } from './ReasonDialog';
 
-type OrderState = { status: 'loading' } | { status: 'error'; message: string; notFound: boolean } | { status: 'live'; order: PurchaseOrder };
+type OrderState = { status: 'loading' } | { status: 'error'; message: string; notFound: boolean } | { status: 'live'; order: PurchaseOrderView };
 
 const LINE_COLUMNS: ColumnDef[] = [
   { id: 'no', label: '#', required: true, minWidth: 48, defaultWidth: 56, align: 'right', resizable: false },
@@ -46,6 +46,10 @@ const LINE_COLUMNS: ColumnDef[] = [
 export const PURCHASE_ORDER_LINES_SCREEN_ID = 'purchase-order-lines';
 
 /**
+ * ADR-0021: one request opens the screen — the order carries its supplier name
+ * and each line its item, brand and pack names. Suppliers and the pack catalog
+ * are read only when Edit is opened.
+ *
  * Purchase order detail (Phase 2D, ADR-0010): current lines with ordered,
  * received, pending and excess quantities (derived by the server, D-04) and
  * the linked receipts. po.manage: Edit + Cancel while ISSUED, Close while
@@ -91,8 +95,8 @@ function PurchaseOrderDetail({
   const [editing, setEditing] = useState(false);
   const [reasonAction, setReasonAction] = useState<ReasonAction | null>(null);
 
-  const suppliers = useSuppliers();
-  const catalog = usePackCatalog(canCatalog);
+  const suppliers = useSuppliers(editing);
+  const catalog = usePackCatalog(canCatalog && editing);
 
   useEffect(() => {
     let ignore = false;
@@ -118,13 +122,6 @@ function PurchaseOrderDetail({
   }, [id, reloadToken]);
 
   const order = state.status === 'live' ? state.order : null;
-  const itemIds = useMemo(() => order?.lines.map(line => line.item_id) ?? [], [order]);
-  const { items, status: itemsStatus } = useItemsById(itemIds);
-  const catalogData = catalog.state.status === 'live' ? catalog.state.data : null;
-  const supplierName =
-    order && suppliers.state.status === 'live'
-      ? (suppliers.state.data.find(supplier => supplier.id === order.supplier_id)?.name ?? 'Unknown supplier')
-      : null;
 
   const backLink = (
     <Link to="/purchase-orders" className="self-start text-[13px] font-medium text-ink-secondary hover:text-ink hover:underline">
@@ -152,8 +149,6 @@ function PurchaseOrderDetail({
   }
 
   const open = order.status === 'ISSUED' || order.status === 'PARTIALLY_RECEIVED';
-  // Editing needs the pack names of the current lines once the catalog can be read.
-  const editReady = (!canCatalog || catalog.state.status !== 'loading') && itemsStatus !== 'loading';
 
   const actions: ReactNode[] = [];
   if (canReceive && open) {
@@ -166,7 +161,7 @@ function PurchaseOrderDetail({
   }
   if (canManage && order.status === 'ISSUED') {
     actions.push(
-      <Button key="edit" variant="secondary" onClick={() => setEditing(true)} disabled={!editReady}>
+      <Button key="edit" variant="secondary" onClick={() => setEditing(true)}>
         Edit
       </Button>,
       <Button key="cancel" variant="danger-text" onClick={() => setReasonAction('cancel')}>
@@ -202,7 +197,7 @@ function PurchaseOrderDetail({
     },
   ];
 
-  function handleSaved(updated: PurchaseOrder, message: string) {
+  function handleSaved(updated: PurchaseOrderView, message: string) {
     setEditing(false);
     setReasonAction(null);
     setState({ status: 'live', order: updated });
@@ -220,7 +215,7 @@ function PurchaseOrderDetail({
               {PO_STATUS_LABELS[order.status]}
             </Badge>
             <span>
-              {supplierName ?? '…'} · ordered {formatBusinessDate(order.order_date)} · last change {formatDateTime(order.updated_at)}
+              {order.supplier_name} · ordered {formatBusinessDate(order.order_date)} · last change {formatDateTime(order.updated_at)}
             </span>
           </span>
         }
@@ -240,10 +235,8 @@ function PurchaseOrderDetail({
         <h3 className={`text-sm font-bold text-ink ${isWide ? 'border-b border-line px-4 py-3' : ''}`}>Lines</h3>
         <DataTable settings={settings} ariaLabel="Purchase order lines">
           {order.lines.map(line => {
-            const item = items.get(line.item_id);
-            const pack = catalogData?.packsById.get(line.pack_variant_id);
-            const described = pack && catalogData ? describePackVariant(catalogData, pack, item?.base_uom) : null;
-            const unit = pack ? catalogData?.uomsById.get(pack.pack_uom_id)?.name : undefined;
+            const packLabel = `${line.brand_name} · ${packSizeLabel(line.pack_uom_name, line.conversion_factor, line.base_uom)}`;
+            const unit = line.pack_uom_name;
             const pending = isPositiveQuantity(line.pending_quantity);
             const excess = isPositiveQuantity(line.excess_quantity);
             return (
@@ -251,16 +244,10 @@ function PurchaseOrderDetail({
                 {settings.isVisible('no') ? <DataCell numeric className="text-ink-muted">{line.line_no}</DataCell> : null}
                 {settings.isVisible('item') ? (
                   <DataCell>
-                    {item ? (
-                      <ItemNameCode name={item.item_name} code={item.item_code} density={settings.density} />
-                    ) : (
-                      <span className="text-ink-muted">Unknown item</span>
-                    )}
+                    <ItemNameCode name={line.item_name} code={line.item_code} density={settings.density} />
                   </DataCell>
                 ) : null}
-                {settings.isVisible('pack') ? (
-                  <DataCell title={described?.label}>{described?.label ?? <span className="text-ink-muted">—</span>}</DataCell>
-                ) : null}
+                {settings.isVisible('pack') ? <DataCell title={packLabel}>{packLabel}</DataCell> : null}
                 {settings.isVisible('ordered') ? (
                   <DataCell numeric>
                     <PackQuantity value={line.ordered_quantity} unit={unit} />
@@ -299,7 +286,6 @@ function PurchaseOrderDetail({
           <span>
             Quantities are in packs. Received, pending and excess come from the goods receipts against this order. The rate is an
             optional estimate — the bill rate is entered when goods are received.
-            {catalog.state.status === 'not-allowed' ? ' Brand and pack names need the “List pack variants” permission.' : ''}
           </span>
         </p>
       </section>
@@ -326,7 +312,6 @@ function PurchaseOrderDetail({
       {editing ? (
         <PurchaseOrderFormDialog
           order={order}
-          items={items}
           suppliers={suppliers.state}
           onRetrySuppliers={suppliers.retry}
           catalog={catalog.state}

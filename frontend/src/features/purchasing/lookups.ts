@@ -16,11 +16,15 @@ import type { Brand, PackVariant, Supplier } from './types';
 
 export type LoadState<T> = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; data: T };
 
-/** `GET /suppliers` (supplier.view — required by purchase.view and po.view). */
-export function useSuppliers(): { state: LoadState<Supplier[]>; retry: () => void } {
+/**
+ * `GET /suppliers` (supplier.view — required by purchase.view and po.view).
+ * `wanted: false` reads nothing yet (e.g. until a dialog that needs it opens).
+ */
+export function useSuppliers(wanted = true): { state: LoadState<Supplier[]>; retry: () => void } {
   const [state, setState] = useState<LoadState<Supplier[]>>({ status: 'loading' });
   const [token, setToken] = useState(0);
   useEffect(() => {
+    if (!wanted) return;
     let ignore = false;
     async function load() {
       setState({ status: 'loading' });
@@ -35,7 +39,7 @@ export function useSuppliers(): { state: LoadState<Supplier[]>; retry: () => voi
     return () => {
       ignore = true;
     };
-  }, [token]);
+  }, [token, wanted]);
   return { state, retry: () => setToken(value => value + 1) };
 }
 

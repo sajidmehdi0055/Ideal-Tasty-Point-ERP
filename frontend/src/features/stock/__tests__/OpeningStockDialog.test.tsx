@@ -209,7 +209,7 @@ describe('Opening stock dialog (UI-STOCK-003, G4)', () => {
     expect(stockApi.createOpening).not.toHaveBeenCalled();
   });
 
-  it('saves a decimal-string quantity, closes, re-reads balances and confirms in one line', async () => {
+  it('saves a decimal-string quantity, closes, adds the new balance row without a reload and confirms in one line', async () => {
     vi.mocked(stockApi.createOpening).mockResolvedValue(
       movement('new', OIL.id, FREEZER_2, 'OPENING', '12.500000', null, '2026-10-05T08:00:00Z'),
     );
@@ -223,7 +223,9 @@ describe('Opening stock dialog (UI-STOCK-003, G4)', () => {
     const toast = screen.getByRole('status');
     expect(toast).toHaveTextContent('Opening stock saved');
     expect(toast).toHaveTextContent('Cooking Oil · Main Store › Freezer 2 · +12.5 L');
-    await waitFor(() => expect(stockApi.listBalances).toHaveBeenCalledTimes(2));
+    // ADR-0021 D-01.1: the new balance appears from the saved movement; balances are not read again.
+    expect(await screen.findByRole('button', { name: 'Adjust Cooking Oil at Main Store › Freezer 2' })).toBeInTheDocument();
+    expect(stockApi.listBalances).toHaveBeenCalledTimes(1);
   });
 
   const serverErrors: [string, ApiError, 'Item' | 'Location' | 'Quantity' | 'form', RegExp][] = [

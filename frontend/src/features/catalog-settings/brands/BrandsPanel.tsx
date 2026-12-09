@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { upsertRow } from '../../../lib/paging';
 import {
   ActiveStatusBadge,
   Button,
@@ -90,6 +91,8 @@ export function BrandsPanel({ tabs, canManage }: BrandsPanelProps) {
   }, [reloadToken]);
 
   const reload = () => setReloadToken(token => token + 1);
+  /** ADR-0021 D-01.1: a save puts its own row (the server answer) in place; the list is not read again. */
+  const putBrand = (saved: Brand) => setBrands(current => upsertRow(current, saved).sort(byName));
   const listed = useMemo(() => (showInactive ? brands : brands.filter(brand => brand.active)), [brands, showInactive]);
   const shown = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -103,25 +106,26 @@ export function BrandsPanel({ tabs, canManage }: BrandsPanelProps) {
       if (values.name !== undefined) changes.push(`${dialog.brand.name} → ${updated.name}`);
       if (values.active !== undefined) changes.push(updated.active ? 'Inactive → Active' : 'Active → Inactive');
       toast.success({ title: 'Brand updated', detail: changes.join(' · ') });
+      putBrand(updated);
     } else {
       const created = await createBrand({ name: values.name ?? '' });
       toast.success({ title: 'Brand created', detail: `${created.name} was added.` });
+      putBrand(created);
     }
     setDialog(null);
-    reload();
   }
 
   async function toggleActive(brand: Brand) {
     setTogglingId(brand.id);
     setToggleError(undefined);
     try {
-      await updateBrand(brand.id, { active: !brand.active });
+      const updated = await updateBrand(brand.id, { active: !brand.active });
       toast.success(
         brand.active
           ? { title: 'Brand deactivated', detail: `${brand.name} is now inactive.` }
           : { title: 'Brand activated', detail: `${brand.name} is now active.` },
       );
-      reload();
+      putBrand(updated);
     } catch (err) {
       setToggleError(`Couldn't ${brand.active ? 'deactivate' : 'activate'} ${brand.name}: ${describeMasterError(err)}`);
     } finally {
