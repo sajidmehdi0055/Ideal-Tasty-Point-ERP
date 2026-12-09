@@ -1,6 +1,6 @@
 # ERP Roadmap and Team Plan
 
-Date: 2026-12-09. Status: the owner approved (Claude chat, 2026-12-09) **Store (Inventory) first**, the phase order below, the start of development, and the Master's merge rule. The split into slices, their contents and durations are the Master's proposals and may change. Decision record: [2026-12-09-team-roadmap-merge-authority.md](../decisions/2026-12-09-team-roadmap-merge-authority.md).
+Date: 2026-12-09 (plan v2: [ADR-0020](../decisions/ADR-0020-plan-v2-platform-modules-purchaser-app.md)). Status: the owner approved (Claude chat, 2026-12-09) **Store (Inventory) first**, the phase order below, the start of development, and the Master's merge rule. The split into slices, their contents and durations are the Master's proposals and may change. Decision record: [2026-12-09-team-roadmap-merge-authority.md](../decisions/2026-12-09-team-roadmap-merge-authority.md).
 
 This roadmap fixes the order of work. It does not approve business rules: every phase lists the owner decisions it needs, and those are asked through [OWNER-QUESTIONS.md](OWNER-QUESTIONS.md).
 
@@ -94,17 +94,37 @@ Each needs owner decisions already registered in [inventory-open-decisions.md](i
 
 | Slice | Content | Open decisions |
 |---|---|---|
-| 4A | Kitchen issue / requisition (Store → Upper / Lower kitchen) | B-04 (rest), INV-24 |
+| 4A | Kitchen login (S1, **done**), approval setting + kitchen demand (S2, in progress) — ADR-0019 | Answered (Q-032 to Q-038) |
 | 4B | Expiry and lots | B-07 |
-| 4C | Physical count and variance adjustments | B-06 |
+| 4C | Stock count, blind, Manager / Owner finalises (S3) — ADR-0019 | Answered (Q-035, Q-036) |
 | 4D | Item archive and controlled duplicate merge | B-08 |
 | 4E | Minimum / reorder levels and suggestions | B-11 |
 | 4F | Stock valuation and costing | B-10 (costing method is an owner financial decision) |
 
-### Phase 5 — Next modules
+### Phase P — Platform (before the store pilot unless marked)
 
-After the Store pilot the owner chooses the next module (Q-026): POS, Kitchen display, Production, Accounts, HR, Delivery, CRM (module list: docs/requirements/inventory-module.md section 9 and the owner's project master file). For each module, in this order: requirements interview by the Requirements Analyst; module boundary approved in docs/architecture/MODULE-BOUNDARIES.md (the Inventory boundary first, Q-025); then slices as above. The separate `restaurant-cash-control` repository (delivery system work) is taken into account here (Q-024).
+Owner decisions: [ADR-0020](../decisions/ADR-0020-plan-v2-platform-modules-purchaser-app.md) D-01 to D-03.
+
+| Slice | Content | Owner input |
+|---|---|---|
+| P1 Notifications | Live in-app notifications with Approve / Reject, phone push, escalation, notification centre; first events: demand approval, minus stock, excess receipt | Q-042 (timing) |
+| P2 Apps structure | One repository: `backend/`, `apps/erp-web`, `apps/*`, `shared/`; installable web apps for phones | Q-041 |
+| P3 Hosting | Cloud server, HTTPS, off-site backup, monitoring | Q-020 (hosted: answered), Q-022 |
+| P4 Offline work | Local server in the restaurant + two-way sync, one home per record, online ordering pauses offline — design first, then in steps | Q-040 |
+
+### Phase 5 — Next modules (order: ADR-0020 D-04)
+
+For each module, in this order: requirements interview (module discussion chat or the Requirements Analyst); module boundary approved in docs/architecture/MODULE-BOUNDARIES.md (the Inventory boundary first, Q-025); then slices as above.
+
+| Order | Module | Notes |
+|---|---|---|
+| 1 | POS + Waiter app + Kitchen screen | Orders core; sale reduces stock by recipe without double counting (design with the owner) |
+| 2 | Purchaser app | ADR-0020 D-05: assigned POs only, no stock, last two prices (permission), records rate / quantity / shop / bill photo, advance cash account |
+| 3 | Delivery + Rider app | Q-024 (`restaurant-cash-control`) |
+| 4 | Customer app + Website | Separate customer login and narrow API; needs P3 / P4 |
+| 5 | Recovery app | Q-043 |
+| 6 | Production / recipes, Accounts, HR, CRM | Production links Upper Kitchen preparation to Inventory (INV-02, INV-21, INV-34) |
 
 ## 5. Not planned yet
 
-Offline / PWA mode, branch switching in the UI, barcode / QR, Figma-to-code synchronisation for every screen, CTI / call integration. They enter the roadmap only by owner decision.
+Branch switching in the UI, barcode / QR, Figma-to-code synchronisation for every screen, CTI / call integration. They enter the roadmap only by owner decision.
