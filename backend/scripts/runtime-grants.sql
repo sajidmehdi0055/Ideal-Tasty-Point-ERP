@@ -170,3 +170,14 @@ GRANT UPDATE (last_seq) ON notification_user_cursor TO :"runtime_role";
 GRANT UPDATE (event_id, entity_seq, title, body, payload, occurrences, escalation_step, change_seq, updated_at,
               read_at, live_delivered_at, acted_at, resolved_at, resolution) ON notification TO :"runtime_role";
 GRANT USAGE ON SEQUENCE outbox_entity_seq TO :"runtime_role";
+
+-- Live data events, slice L1 (ADR-0021 D-02, migration 202612110010_platform_live_data,
+-- design live-data-events-design.md 13.2). data_change rows are overwritten in
+-- place (one per entity; guard: key fixed, seq / live_version grow); no DELETE
+-- or TRUNCATE (also rejected by triggers). live_version on the three headers
+-- may only be bumped alone and upward (guard first block). outbox_entity_seq:
+-- USAGE already granted for P1a.
+GRANT SELECT, INSERT ON data_change, data_change_cursor TO :"runtime_role";
+GRANT UPDATE (location_ids, view_permission, live_version, seq, op, fields, home_node, changed_at) ON data_change TO :"runtime_role";
+GRANT UPDATE (last_seq) ON data_change_cursor TO :"runtime_role";
+GRANT UPDATE (live_version) ON stock_transfer, stock_requisition, stock_count TO :"runtime_role";
