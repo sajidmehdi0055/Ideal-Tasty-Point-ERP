@@ -243,7 +243,7 @@ export class PgRequisitionRepository implements RequisitionRepository {
     return header ? requisitionDetail(db, header) : null;
   }
 
-  async decide(id: string, input: RequisitionDecisionInput, auth: AuthContext): Promise<Requisition | null> {
+  async decide(id: string, input: RequisitionDecisionInput, auth: AuthContext, via?: Record<string, unknown>): Promise<Requisition | null> {
     return withTransaction(this.pool, async (client) => {
       const locked = await lockDemand(client, id, auth);
       if (!locked) return null;
@@ -287,7 +287,7 @@ export class PgRequisitionRepository implements RequisitionRepository {
           [decisionIds[i], entry.line_id, entry.decision, approvals[i], entry.reason ?? null, auth.userId],
         );
       }
-      const after = await finishChange(client, auth, header, 'DECIDE', before);
+      const after = await finishChange(client, auth, header, 'DECIDE', before, via ? { via } : {});
       await emitRequisitionEvents(client, auth, before, after,
         { key: `decision:${decisionIds[0]}`, approvalOutcome: decisionOutcome(input.lines), readyOutcome: 'CLOSED' });
       return withLiveVersion(after, await writeLiveChanges(client, auth, { requisitions: [after] }));

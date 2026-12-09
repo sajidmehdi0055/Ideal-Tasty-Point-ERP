@@ -20,7 +20,7 @@ export interface RequisitionRepository {
   /** Tab counts (`?summary=true`); optional so light test doubles may leave it out. */
   counts?(auth: AuthContext): Promise<RequisitionCounts>;
   get(id: string, auth: AuthContext): Promise<Requisition | null>;
-  decide(id: string, input: RequisitionDecisionInput, auth: AuthContext): Promise<Requisition | null>;
+  decide(id: string, input: RequisitionDecisionInput, auth: AuthContext, via?: Record<string, unknown>): Promise<Requisition | null>;
   /** Null when the demand is not found; throws 404 NOT_FOUND for a location outside the branch. */
   send(id: string, input: RequisitionSendInput, auth: AuthContext): Promise<{ requisition: Requisition; transfer: StockTransfer } | null>;
   closeLines(id: string, input: RequisitionCloseLinesInput, auth: AuthContext): Promise<Requisition | null>;

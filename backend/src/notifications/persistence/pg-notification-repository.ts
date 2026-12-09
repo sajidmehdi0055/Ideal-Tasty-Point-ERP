@@ -5,6 +5,7 @@ import type { ActionRecord, NotificationChange, NotificationRepository, Viewer }
 import type { MarkReadInput, Notification, NotificationListQuery } from '../domain/notification.js';
 import type { NotificationAction, NotificationKind, Resolution } from '../domain/templates.js';
 import { drawSeqs, lockCursors, notifyUsers } from './cursor.js';
+import { skipConfirmedDeliveries } from './pg-push-store.js';
 
 const COLUMNS = `n.id, n.change_seq, n.event_type, n.kind, n.title, n.body, n.link, n.actions, n.entity_type, n.entity_id, n.payload,
   n.occurrences, n.escalation_step, n.created_at, n.updated_at, n.read_at, n.acted_at, n.resolved_at, n.resolution`;
@@ -111,6 +112,8 @@ export class PgNotificationRepository implements NotificationRepository {
         `UPDATE notification n SET live_delivered_at = clock_timestamp() WHERE ${VISIBLE} AND n.id = ANY($6::uuid[])`,
         [...viewerParams(viewer), ids],
       );
+      // P1b: the visible app has it live, so its pending phone pushes of those versions are skipped (no double alert, 3.2).
+      await skipConfirmedDeliveries(client, viewer.userId, ids);
     });
   }
 

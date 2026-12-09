@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import type { Recipient, RecipientDirectory } from '../application/ports.js';
 import { definitionOf, type Rendered, type Resolution } from '../domain/templates.js';
 import { drawSeqs, lockCursors, notifyUsers } from './cursor.js';
+import { queuePushDeliveries } from './pg-push-store.js';
 
 /**
  * The notification worker (P1 notifications design 2.4 - 2.6, 5.3). Runs in
@@ -24,6 +25,9 @@ export interface WorkerHooks {
   /** Test seam: runs inside the transaction right after an event is claimed. */
   afterClaim?: (event: ClaimedEvent, client: PoolClient) => Promise<void>;
 }
+
+/** Phone push (P1b): when set, every new notification version queues one push per active device of its recipient. */
+export interface WorkerPush { delaySeconds: number }
 
 export interface ClaimedEvent {
   id: string; event_type: string; home_node: string; branch_id: string; entity_type: string; entity_id: string;
@@ -47,7 +51,12 @@ export class NotificationEventProcessor {
     private readonly node: string,
     private readonly log: WorkerLog,
     private readonly hooks: WorkerHooks = {},
+    private readonly push: WorkerPush | null = null,
   ) {}
+
+  private async queuePush(client: PoolClient, notificationId: string, userId: string, seq: number): Promise<void> {
+    if (this.push) await queuePushDeliveries(client, notificationId, userId, seq, this.push.delaySeconds);
+  }
 
   /** Claims and processes one due event of this node; false when none is due. */
   async processOne(): Promise<boolean> {
@@ -146,13 +155,15 @@ export class NotificationEventProcessor {
   private async insert(
     client: PoolClient, event: ClaimedEvent, userId: string, permission: string, kind: 'ACTION' | 'INFO', r: Rendered, seq: number,
   ): Promise<void> {
+    const id = randomUUID();
     await client.query(
       `INSERT INTO notification (id, event_id, recipient_user_id, home_node, branch_id, event_type, entity_type, entity_id, location_id,
          entity_seq, required_permission, kind, actions, title, body, payload, link, change_seq)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17, $18)`,
-      [randomUUID(), event.id, userId, event.home_node, event.branch_id, event.event_type, event.entity_type, event.entity_id,
+      [id, event.id, userId, event.home_node, event.branch_id, event.event_type, event.entity_type, event.entity_id,
         event.location_id, event.entity_seq, permission, kind, r.actions, r.title, r.body, JSON.stringify(r.payload), r.link, seq],
     );
+    await this.queuePush(client, id, userId, seq);
   }
 
   /**
@@ -176,12 +187,14 @@ export class NotificationEventProcessor {
     if (BigInt(current.entity_seq) >= BigInt(event.entity_seq)) return;
     const sameButtons = current.actions.length === r.actions.length && current.actions.every((a, i) => a === r.actions[i]);
     if (current.read_at === null && sameButtons) {
+      const seq = await drawSeqs(client, userId);
       await client.query(
         `UPDATE notification SET event_id = $2, entity_seq = $3, title = $4, body = $5, payload = $6::jsonb, occurrences = occurrences + 1,
                 change_seq = $7, updated_at = clock_timestamp()
          WHERE id = $1`,
-        [current.id, event.id, event.entity_seq, r.title, r.body, JSON.stringify(r.payload), await drawSeqs(client, userId)],
+        [current.id, event.id, event.entity_seq, r.title, r.body, JSON.stringify(r.payload), seq],
       );
+      await this.queuePush(client, current.id, userId, seq);
       return;
     }
     const superseded: Resolution = { outcome: 'SUPERSEDED', by_name: null, at: new Date().toISOString() };

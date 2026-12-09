@@ -18,7 +18,8 @@
     "test:integration": "vitest run tests/integration",
     "user:create-owner": "tsx scripts/create-owner.ts",
     "demo:load": "tsx scripts/demo-load.ts",
-    "db:reference": "tsx scripts/gen-db-reference.ts"
+    "db:reference": "tsx scripts/gen-db-reference.ts",
+    "push:keys": "tsx scripts/push-keys.ts"
   },
   "dependencies": {
     "dotenv": "^17.4.2",

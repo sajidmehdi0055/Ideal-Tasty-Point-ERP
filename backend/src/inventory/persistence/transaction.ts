@@ -64,11 +64,14 @@ export function readerFor(pool: Pool): Pick<PoolClient, 'query'> {
  * the same pool inside it (any depth of awaits) uses this transaction. Any
  * error rolls everything back. Not nestable.
  */
-export async function runInSharedTransaction<T>(pool: Pool, work: (client: PoolClient) => Promise<T>): Promise<T> {
+export async function runInSharedTransaction<T>(
+  pool: Pool, work: (client: PoolClient) => Promise<T>, options: { liveDataBulk?: boolean } = {},
+): Promise<T> {
   if (shared.getStore()) throw new Error('A shared transaction is already open');
   return withTransaction(pool, client => {
-    // Live data (design 4.3): the import's changes are collected and written as one BULK row per type at its end.
-    setBulkMode(client);
+    // Live data (design 4.3): an import's changes are collected and written as one BULK row per type at its end.
+    // A single business action in a shared transaction (lock-screen Approve) keeps its normal changes.
+    if (options.liveDataBulk !== false) setBulkMode(client);
     return shared.run({ pool, client }, () => work(client));
   });
 }

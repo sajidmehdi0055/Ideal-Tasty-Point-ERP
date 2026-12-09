@@ -15,6 +15,7 @@ import { PgPurchaseOrderRepository } from './inventory/persistence/pg-purchase-o
 import { PgStockTransferRepository } from './inventory/persistence/pg-stock-transfer-repository.js';
 import { PgRequisitionRepository } from './inventory/persistence/pg-requisition-repository.js';
 import { IdentityConfigError, loadIdentityConfig, type IdentityConfig } from './identity/config.js';
+import { loadPushConfig, PushConfigError, type PushConfig } from './notifications/push/config.js';
 import { PgIdentityRepository } from './identity/persistence/pg-identity-repository.js';
 import { PgStockCountRepository } from './inventory/persistence/pg-stock-count-repository.js';
 import { PgImportRepository } from './data-import/persistence/pg-import-repository.js';
@@ -39,6 +40,15 @@ try {
   if (!(error instanceof IdentityConfigError)) throw error;
   // Refuse to start: without a strong AUTH_JWT_SECRET nobody could sign in safely.
   console.error(`${error.message}\nThe API was not started. See backend/README.md, "Login and users (ADR-0014)".`);
+  process.exit(1);
+}
+let pushConfig: PushConfig;
+try {
+  pushConfig = loadPushConfig(process.env);
+} catch (error) {
+  if (!(error instanceof PushConfigError)) throw error;
+  // The message names the setting, never a key.
+  console.error(`${error.message}\nThe API was not started. See backend/README.md, "Phone notifications (P1b)".`);
   process.exit(1);
 }
 const pool = new Pool({ connectionString: env.DATABASE_URL });
@@ -68,8 +78,11 @@ const app = buildApp({
       maxStreams: env.NOTIFICATION_MAX_STREAMS, maxEventsPerSecond: env.LIVE_MAX_EVENTS_PER_SECOND,
       resetThreshold: env.LIVE_RESET_THRESHOLD, dataCatchUpLimit: env.LIVE_CATCH_UP_LIMIT, ringSize: env.LIVE_RING_SIZE,
     },
+    // P1b: phone push; off (and everything else working) without VAPID keys.
+    push: { config: pushConfig },
   },
 });
+if (!pushConfig.enabled) app.log.info('Phone notifications are off: VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY are not set (npm run push:keys).');
 if (!identityConfig.cookieSecure) {
   app.log.warn('AUTH_COOKIE_SECURE is false: the refresh cookie is sent without the Secure flag. Any deployment served over HTTPS must set AUTH_COOKIE_SECURE=true.');
 }

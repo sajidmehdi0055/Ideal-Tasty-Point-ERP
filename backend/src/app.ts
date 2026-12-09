@@ -1,6 +1,6 @@
 import Fastify from 'fastify';
 import { ZodError } from 'zod';
-import { rememberContexts, type AuthContextProvider } from './auth/context.js';
+import { rememberContexts, type AuthContext, type AuthContextProvider } from './auth/context.js';
 import { AppError } from './errors.js';
 import { registerHttpPerformanceHooks } from './http/performance-hooks.js';
 import type { ItemRepository } from './inventory/application/item-repository.js';
@@ -151,7 +151,12 @@ export function buildApp(options: AppOptions) {
   if (options.notifications) {
     // With an injected test provider the identity stream check would not know its users.
     const streamAuth = options.authProvider ? undefined : identity?.streamAuth;
-    runtimes.set(app, registerNotifications(app, options.notifications, authProvider, remembered.contextOf, streamAuth));
+    const requisitions = options.requisitionRepository ? new RequisitionService(options.requisitionRepository) : null;
+    const pushDeps = identity && requisitions && !options.authProvider ? {
+      sessionOf: identity.sessionOf, sessionById: identity.sessionById, standard: identity.standard,
+      decide: (id: string, body: unknown, context: AuthContext, via: Record<string, unknown>) => requisitions.decide(id, body, context, via),
+    } : undefined;
+    runtimes.set(app, registerNotifications(app, options.notifications, authProvider, remembered.contextOf, streamAuth, pushDeps));
   }
   return app;
 }

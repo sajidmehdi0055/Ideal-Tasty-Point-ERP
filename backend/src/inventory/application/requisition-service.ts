@@ -37,10 +37,11 @@ export class RequisitionService {
     return requisition;
   }
 
-  async decide(id: unknown, body: unknown, context: unknown) {
+  /** `via` (P1 notifications design 4.4): where the decision came from, kept in the demand's audit row (`after_data.via`). */
+  async decide(id: unknown, body: unknown, context: unknown, via?: Record<string, unknown>) {
     const auth = requirePermission(context, 'requisition.approve');
     const requisitionId = requisitionIdSchema.parse(id);
-    const requisition = await this.repository.decide(requisitionId, requisitionDecisionSchema.parse(body), auth);
+    const requisition = await this.repository.decide(requisitionId, requisitionDecisionSchema.parse(body), auth, via);
     if (!requisition) throw notFound();
     return requisition;
   }
