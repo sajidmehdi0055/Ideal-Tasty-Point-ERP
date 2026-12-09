@@ -136,3 +136,21 @@ GRANT INSERT (user_id, permission_code, effect, set_at, set_by) ON user_permissi
 GRANT SELECT ON import_batch TO :"runtime_role";
 GRANT INSERT (id, branch_id, kind, file_name, file_sha256, rows_total, rows_new, rows_skipped, actor_user_id, actor_role)
   ON import_batch TO :"runtime_role";
+
+-- Stock count (ADR-0019 D-04, slice S3, migration 202612090040_inventory_stock_count).
+-- ledger_seq on stock_movement is drawn by the stamp trigger (nextval runs as
+-- the caller); there is no column grant on it, so the API can never set it.
+-- book_at_count, ledger_seq_at_count and counted_at are set only by the line
+-- trigger (no column grant). No DELETE or TRUNCATE anywhere; results and the
+-- audit are insert-only; lines are updatable only while the count is COUNTING.
+GRANT USAGE ON SEQUENCE stock_movement_ledger_seq TO :"runtime_role";
+GRANT SELECT ON stock_count, stock_count_line, stock_count_result TO :"runtime_role";
+GRANT INSERT (id, location_id, scope, note, started_by) ON stock_count TO :"runtime_role";
+GRANT UPDATE (status, status_reason, recount_reason, round, submitted_by, submitted_at, finalised_by, finalised_at, updated_at)
+  ON stock_count TO :"runtime_role";
+GRANT USAGE ON SEQUENCE stock_count_no_seq TO :"runtime_role";
+GRANT INSERT (id, stock_count_id, line_no, item_id) ON stock_count_line TO :"runtime_role";
+GRANT UPDATE (counted_quantity, counted_by, note, recount_round, updated_at) ON stock_count_line TO :"runtime_role";
+GRANT INSERT (id, stock_count_line_id, counted_quantity, book_at_count, ledger_seq_at_count, book_at_finalise, difference_quantity, adjustment_movement_id)
+  ON stock_count_result TO :"runtime_role";
+GRANT INSERT ON stock_count_audit TO :"runtime_role";

@@ -16,6 +16,7 @@ import type { GoodsReceiptRepository } from '../../../src/inventory/application/
 import type { PurchaseOrderRepository } from '../../../src/inventory/application/purchase-order-repository.js';
 import type { StockTransferRepository } from '../../../src/inventory/application/stock-transfer-repository.js';
 import type { RequisitionRepository } from '../../../src/inventory/application/requisition-repository.js';
+import type { StockCountRepository } from '../../../src/inventory/application/stock-count-repository.js';
 import { InMemoryIdentityRepository } from './in-memory-identity-repository.js';
 
 export const TEST_SECRET = 'unit-test-secret-0123456789abcdefghijklmnop';
@@ -52,6 +53,10 @@ export function identityApp(config: IdentityConfig = testConfig, authProvider?: 
     requisitionRepository: {
       create: vi.fn(), list: vi.fn(), get: vi.fn(), decide: vi.fn(), send: vi.fn(), closeLines: vi.fn(), cancel: vi.fn(),
     } satisfies RequisitionRepository,
+    stockCountRepository: {
+      start: vi.fn(), list: vi.fn(), get: vi.fn(), addLines: vi.fn(), saveEntries: vi.fn(), submit: vi.fn(), sendBack: vi.fn(),
+      finalise: vi.fn(), cancel: vi.fn(), movementsSince: vi.fn(), pendingTransfersIn: vi.fn(),
+    } satisfies StockCountRepository,
     identity: { repository, config, clock: () => new Date(clock.now.getTime()) },
     ...(authProvider ? { authProvider } : {}),
   });

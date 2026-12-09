@@ -2,6 +2,7 @@ import type { ComponentType, SVGProps } from 'react';
 import {
   ArrowLeftRightIcon,
   BoxesIcon,
+  ClipboardCheckIcon,
   ClipboardListIcon,
   ClipboardPenIcon,
   PackageCheckIcon,
@@ -94,6 +95,8 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: '/stock/demands', label: 'Kitchen demands', pending: false, icon: ClipboardPenIcon, permissions: ['requisition.view'] },
       // ADR-0018 D-03.
       { to: '/stock/negative', label: 'Minus stock', pending: false, icon: TrendingDownIcon, permissions: ['stock.negative.view'] },
+      // ADR-0019 D-04 (S3). A Kitchen user sees it only if an Owner grants count.view (own kitchen only).
+      { to: '/stock/counts', label: 'Stock counts', pending: false, icon: ClipboardCheckIcon, permissions: ['count.view'] },
     ],
   },
   {

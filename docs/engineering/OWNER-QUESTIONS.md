@@ -81,6 +81,11 @@ A recommendation is the Master's proposal, not an approved rule.
 
 | ID | Decision | Date | Record |
 |---|---|---|---|
+| Q-043 | Recovery app collects from credit customers; rider cash is collected at the POS counter | 2026-12-09 | ADR-0020 (update) |
+| Q-042 | Notifications right after kitchen demand, before the store pilot | 2026-12-09 | ADR-0020 (update) |
+| Q-041 | Phone apps start as installable web apps | 2026-12-09 | ADR-0020 (update) |
+| Q-040 | Local server in the restaurant + hosted server with two-way sync | 2026-12-09 | ADR-0020 (update) |
+| Q-039 | Plan v2: hosted server with offline work, fastest notifications with approvals, POS + Waiter + Kitchen screen first, Purchaser app (assigned POs, no stock, last two prices by permission, rate / qty / shop / bill photo, advance cash), built after POS / Waiter | 2026-12-09 | [ADR-0020](../decisions/ADR-0020-plan-v2-platform-modules-purchaser-app.md) |
 | Q-038 | No upper limit on receiving more than was sent on a transfer (permission, reason, confirmation, audit) | 2026-12-09 | ADR-0019 (update 2) |
 | Q-037 | Approval items cannot be received from a supplier directly at a kitchen; received at a store, then demand | 2026-12-09 | ADR-0019 (update 2) |
 | Q-036 | Kitchen demand and count details OQ-1 to OQ-11 (kitchen freezers count as kitchen, blind count, partial counts, approvals final, Store Keeper starting permissions, etc.) — all as recommended | 2026-12-09 | ADR-0019 (update) |

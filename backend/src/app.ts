@@ -42,6 +42,9 @@ import { registerIdentity, type IdentityOptions } from './identity/api/register-
 import type { ImportRepository } from './data-import/application/import-repository.js';
 import { ImportService } from './data-import/application/import-service.js';
 import { registerImportRoutes } from './data-import/api/import-routes.js';
+import type { StockCountRepository } from './inventory/application/stock-count-repository.js';
+import { StockCountService } from './inventory/application/stock-count-service.js';
+import { registerStockCountRoutes } from './inventory/api/stock-count-routes.js';
 
 export interface AppOptions {
   repository: ItemRepository;
@@ -67,6 +70,8 @@ export interface AppOptions {
    * inside the import transaction.
    */
   importRepository?: ImportRepository;
+  /** Registers /api/inventory/counts* (ADR-0019 D-04 stock count). */
+  stockCountRepository?: StockCountRepository;
   /** Injected trusted provider (tests). When absent and `identity` is given, the real login provider is used. */
   authProvider?: AuthContextProvider;
   /** Registers /api/auth/* and /api/users/* (ADR-0014). */
@@ -115,6 +120,9 @@ export function buildApp(options: AppOptions) {
   registerStockTransferRoutes(app, services.stockTransfers, authProvider);
   if (options.requisitionRepository) {
     registerRequisitionRoutes(app, new RequisitionService(options.requisitionRepository), authProvider);
+  }
+  if (options.stockCountRepository) {
+    registerStockCountRoutes(app, new StockCountService(options.stockCountRepository), authProvider);
   }
   if (options.importRepository) {
     registerImportRoutes(app, new ImportService(options.importRepository, services), authProvider);

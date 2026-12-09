@@ -89,7 +89,7 @@ describe('Identity 1B: permission matrix (real PostgreSQL)', () => {
 
   afterAll(async () => { await app.close(); await runtime.end(); await admin.end(); });
 
-  it('seeds MANAGER with every grantable code and STORE_KEEPER with its ADR-0019 OQ-5 set', async () => {
+  it('seeds MANAGER with every grantable code and STORE_KEEPER with its ADR-0019 OQ-5 set (S2 demand codes + S3 count codes)', async () => {
     const rows = (await admin.query('SELECT role, permission_code, granted_by FROM role_permission ORDER BY role, permission_code')).rows;
     expect(rows.filter(r => r.role === 'MANAGER').map(r => r.permission_code)).toEqual([...GRANTABLE_CODES].sort());
     expect(rows.filter(r => r.role === 'STORE_KEEPER').map(r => r.permission_code)).toEqual([...STORE_KEEPER_STARTING_CODES].sort());
@@ -161,6 +161,7 @@ describe('Identity 1B: permission matrix (real PostgreSQL)', () => {
     const rows = await permissionAudit();
     expect(rows.at(-1)).toMatchObject({
       actor_user_id: ownerId, actor_role: 'OWNER', actor_branch_id: 'branch-main', target_user_id: null,
+      // The OQ-5 seed (S2 + S3) was cleared above, so everything is added.
       details: { scope: 'ROLE', role: 'STORE_KEEPER', added: receivingInOrder, removed: [] },
     });
   });

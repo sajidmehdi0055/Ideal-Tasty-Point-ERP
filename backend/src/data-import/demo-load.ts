@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Pool } from 'pg';
+import type { Pool, QueryResult, QueryResultRow } from 'pg';
 import type { AuthContext } from '../auth/context.js';
 import { effectivePermissions } from '../identity/domain/permissions.js';
 import { decodeUtf8, readCsvTable } from './domain/csv.js';
@@ -10,7 +10,8 @@ import { createImportService } from './persistence/compose.js';
 
 /**
  * ADR-0017 D-02: demo data only ever goes into a database whose name ends in
- * _demo or _test, and (assertOnlyDemoData) that is empty or holds only demo data.
+ * _demo or _test, and (assertOnlyDemoData) that is empty or holds only demo data
+ * in every branch, unit and brand.
  */
 export const DEMO_DATABASE_NAME = /_(demo|test)$/;
 
@@ -22,26 +23,53 @@ export function assertDemoDatabaseName(name: string): void {
   }
 }
 
-/** The records checked for non-demo data: the demo file and the column that holds the name. */
-const BUSINESS_RECORDS = [
-  { label: 'item', kind: 'items', column: 'item_name', sql: 'SELECT item_name AS name FROM item_master WHERE branch_id = $1 ORDER BY item_name', branchScoped: true },
-  { label: 'supplier', kind: 'suppliers', column: 'name', sql: 'SELECT name FROM supplier_master ORDER BY name', branchScoped: false },
-  { label: 'location', kind: 'locations', column: 'name', sql: 'SELECT name FROM stock_location WHERE branch_id = $1 ORDER BY name', branchScoped: true },
-] as const;
+/**
+ * Units and brands the migrations themselves seed (202609180001_inventory_s02_uom_brand,
+ * fixed UUIDs). They exist in every migrated database, so they count as allowed
+ * even where the demo files do not list them. tests/unit/demo-load-guard.test.ts
+ * checks these lists against the INSERT statements of every migration.
+ */
+export const MIGRATION_SEEDED_UNITS: readonly string[] = Object.freeze(
+  ['KG', 'GRAM', 'LITER', 'ML', 'PCS', 'PACKET', 'BOX', 'BAG', 'TIN', 'CARTON', 'CRATE', 'BOTTLE'],
+);
+export const MIGRATION_SEEDED_BRANDS: readonly string[] = Object.freeze(['Generic / No Brand']);
 
 /**
- * Refuses unless the database is empty or holds only demo data: every
- * existing item and location of the branch, and every supplier, must have a
- * name (case and surrounding spaces ignored) that appears in the demo files.
+ * The records checked for non-demo data, in every branch: the demo file, the
+ * column that holds the name, and the names the migrations seed.
+ */
+const BUSINESS_RECORDS = [
+  { label: 'item', kind: 'items', column: 'item_name', sql: 'SELECT item_name AS name, branch_id FROM item_master ORDER BY branch_id, item_name', seeded: [] },
+  { label: 'location', kind: 'locations', column: 'name', sql: 'SELECT name, branch_id FROM stock_location ORDER BY branch_id, name', seeded: [] },
+  { label: 'supplier', kind: 'suppliers', column: 'name', sql: 'SELECT name, NULL::text AS branch_id FROM supplier_master ORDER BY name', seeded: [] },
+  { label: 'unit', kind: 'units', column: 'name', sql: 'SELECT name, NULL::text AS branch_id FROM uom_master ORDER BY name', seeded: MIGRATION_SEEDED_UNITS },
+  { label: 'brand', kind: 'brands', column: 'name', sql: 'SELECT name, NULL::text AS branch_id FROM brand_master ORDER BY name', seeded: MIGRATION_SEEDED_BRANDS },
+] as const;
+
+/** Anything with a `query` method: a Pool, or one client (tests run the check inside a transaction). */
+export interface Queryable {
+  query<R extends QueryResultRow>(sql: string, values?: unknown[]): Promise<QueryResult<R>>;
+}
+
+/**
+ * Refuses unless the database is empty or holds only demo data: every item
+ * and location of **every** branch, every supplier, and every unit and brand
+ * must have a name (case and surrounding spaces ignored) that appears in the
+ * demo files or, for units and brands, among the rows the migrations seed.
  * Anything else is business data the demo set did not create.
  */
-export async function assertOnlyDemoData(pool: Pool, database: string, branchId: string, dataDir: string): Promise<void> {
+export async function assertOnlyDemoData(db: Queryable, database: string, dataDir: string): Promise<void> {
   const found: string[] = [];
   for (const record of BUSINESS_RECORDS) {
     const csv = decodeUtf8(await readFile(join(dataDir, `${record.kind}.csv`)));
-    const demoNames = new Set(readCsvTable(csv, KIND_COLUMNS[record.kind]).rows.map(row => exactKey(row.values[record.column] ?? '')));
-    const rows = (await pool.query<{ name: string }>(record.sql, record.branchScoped ? [branchId] : [])).rows;
-    for (const row of rows) if (!demoNames.has(exactKey(row.name))) found.push(`${record.label} "${row.name}"`);
+    const allowed = new Set([
+      ...readCsvTable(csv, KIND_COLUMNS[record.kind]).rows.map(row => exactKey(row.values[record.column] ?? '')),
+      ...record.seeded.map(name => exactKey(name)),
+    ]);
+    const rows = (await db.query<{ name: string; branch_id: string | null }>(record.sql)).rows;
+    for (const row of rows) {
+      if (!allowed.has(exactKey(row.name))) found.push(`${record.label} "${row.name}"${row.branch_id === null ? '' : ` (branch ${row.branch_id})`}`);
+    }
   }
   if (found.length > 0) {
     const shown = found.slice(0, 5).join(', ');
@@ -83,7 +111,7 @@ export async function loadDemoData(options: {
     userId: owner.id, role: 'OWNER', branchId: owner.branch_id, permissions: new Set(effectivePermissions('OWNER', [], [])),
   };
 
-  await assertOnlyDemoData(options.pool, database, owner.branch_id, options.dataDir);
+  await assertOnlyDemoData(options.pool, database, options.dataDir);
 
   const service = createImportService(options.pool);
   const results: DemoLoadResult[] = [];

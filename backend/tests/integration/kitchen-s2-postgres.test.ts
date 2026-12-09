@@ -24,7 +24,7 @@ import { PgRequisitionRepository } from '../../src/inventory/persistence/pg-requ
 import type { Requisition } from '../../src/inventory/domain/requisition.js';
 import type { StockTransfer } from '../../src/inventory/domain/stock-transfer.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
 import { hashPassword } from '../../src/identity/crypto/password.js';
 
@@ -35,6 +35,11 @@ const S2_MIGRATION = '202612090030_inventory_kitchen_demand';
 const MIGRATIONS = readdirSync(resolve('migrations')).filter(f => f.endsWith('.sql')).sort();
 /** node-pg-migrate's `up N`: every migration up to and including S1 (the one before S2). */
 const UP_TO_S1 = String(MIGRATIONS.indexOf('202612090020_identity_kitchen_role.sql') + 1);
+/** Down of S2 itself: later slices (no data of their own in these tests) roll back first. */
+async function migrateDownS2(url: string, schema: string) {
+  await runAuthoritativeMigrateDownTo(url, schema, S2_MIGRATION);
+  return runAuthoritativeMigrateDown(url, schema);
+}
 const BRANCH = 'branch-main';
 const uniq = (label: string) => `${label} ${randomUUID().slice(0, 8)}`;
 const settle = <T>(promise: Promise<T>) => promise.then(value => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error }));
@@ -743,7 +748,7 @@ describe('ADR-0019 S2: approval setting and kitchen demand (real PostgreSQL)', (
     });
 
     it('migration Down refuses while demands exist and changes nothing', async () => {
-      await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/demands exist/);
+      await expect(migrateDownS2(connectionString, schema)).rejects.toThrow(/demands exist/);
       expect(await count('pgmigrations', 'name = $1', [S2_MIGRATION])).toBe(1);
       expect(await count('role_permission', `permission_code LIKE 'requisition.%'`)).toBeGreaterThan(0);
     });
@@ -797,7 +802,7 @@ describe('ADR-0019 S2 migration: seeds and Down on other data (real PostgreSQL)'
     const item = randomUUID();
     await pool.query(`INSERT INTO item_master (id, branch_id, item_name, primary_item_type, base_uom_id, brand, needs_kitchen_approval)
       VALUES ($1, $2, 'Chicken', 'RAW_MATERIAL', $3, 'Generic / No Brand', true)`, [item, BRANCH, uom]);
-    await expect(runAuthoritativeMigrateDown(connectionString!, schema)).rejects.toThrow(/need approval before sending to a kitchen/);
+    await expect(migrateDownS2(connectionString!, schema)).rejects.toThrow(/need approval before sending to a kitchen/);
     await pool.query('UPDATE item_master SET needs_kitchen_approval = false');
     const hash = await hashPassword('down-test-password');
     const ownerId = randomUUID();
@@ -805,7 +810,7 @@ describe('ADR-0019 S2 migration: seeds and Down on other data (real PostgreSQL)'
     await pool.query(`INSERT INTO app_user (id, username, display_name, role, branch_id, password_hash) VALUES ($1, 'down.owner', 'O', 'OWNER', $3, $4), ($2, 'down.keeper', 'K', 'STORE_KEEPER', $3, $4)`,
       [ownerId, userId, BRANCH, hash]);
     await pool.query(`INSERT INTO user_permission_override (user_id, permission_code, effect, set_by) VALUES ($1, 'requisition.view', 'DENY', $2)`, [userId, ownerId]);
-    await expect(runAuthoritativeMigrateDown(connectionString!, schema)).rejects.toThrow(/overrides of requisition codes/);
+    await expect(migrateDownS2(connectionString!, schema)).rejects.toThrow(/overrides of requisition codes/);
     expect(Number((await pool.query(`SELECT count(*) FROM pgmigrations WHERE name = $1`, [S2_MIGRATION])).rows[0].count)).toBe(1);
   });
 
@@ -813,7 +818,7 @@ describe('ADR-0019 S2 migration: seeds and Down on other data (real PostgreSQL)'
     const { schema, pool } = await freshSchema();
     await pool.query(`INSERT INTO import_batch (id, branch_id, kind, file_name, file_sha256, rows_total, rows_new, rows_skipped, actor_user_id, actor_role)
       VALUES ($1, $2, 'units', 'units.csv', $3, 1, 1, 0, 'cook-1', 'KITCHEN')`, [randomUUID(), BRANCH, 'a'.repeat(64)]);
-    await expect(runAuthoritativeMigrateDown(connectionString!, schema)).rejects.toThrow(/import log has rows written by a Kitchen user/);
+    await expect(migrateDownS2(connectionString!, schema)).rejects.toThrow(/import log has rows written by a Kitchen user/);
     expect(Number((await pool.query(`SELECT count(*) FROM pgmigrations WHERE name = $1`, [S2_MIGRATION])).rows[0].count)).toBe(1);
   });
 
@@ -821,7 +826,7 @@ describe('ADR-0019 S2 migration: seeds and Down on other data (real PostgreSQL)'
     const { schema, pool } = await freshSchema();
     const fnBefore = (await pool.query(`SELECT md5(prosrc) AS h FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
       WHERE n.nspname = $1 AND proname = 'inventory_validate_stock_transfer_line'`, [schema])).rows[0].h;
-    await runAuthoritativeMigrateDown(connectionString!, schema);
+    await migrateDownS2(connectionString!, schema);
     const exists = async (name: string) => (await pool.query(`SELECT to_regclass($1) IS NOT NULL AS present`, [`${schema}.${name}`])).rows[0].present;
     for (const name of ['stock_requisition', 'stock_requisition_line', 'stock_requisition_decision', 'stock_requisition_line_closure',
       'stock_requisition_audit', 'stock_requisition_line_progress']) expect({ name, present: await exists(name) }).toEqual({ name, present: false });

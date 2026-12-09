@@ -788,3 +788,28 @@ describe('Movements — item search and type filter (UI-REFRESH-001-FIGMA-ALIGN,
     expect(movementRows(table)).toHaveLength(5);
   });
 });
+
+describe('StockLedgerPage: count adjustments (ADR-0019 D-04)', () => {
+  beforeEach(() => {
+    stubMatchMedia({ wide: true, hover: true });
+    vi.mocked(stockApi.listLocations).mockResolvedValue(LOCATIONS);
+    vi.mocked(stockApi.listBalances).mockImplementation(async query => filterBy(BALANCES, query));
+    vi.mocked(stockApi.listMovements).mockResolvedValue([
+      movement('mc', 'item-oil', MAIN, 'ADJUSTMENT', '-2.000000', 'Stock count CNT-000007', '2026-12-10T07:00:00Z'),
+      movement('mm', 'item-oil', MAIN, 'ADJUSTMENT', '-1.000000', 'Spilled tin', '2026-12-10T06:00:00Z'),
+    ]);
+  });
+  afterEach(() => {
+    window.localStorage.clear();
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it('an adjustment "Stock count CNT-…" links to that count; other reasons stay plain text', async () => {
+    renderPage();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Movements' }));
+    const link = await screen.findByRole('link', { name: 'Stock count CNT-000007' });
+    expect(link).toHaveAttribute('href', '/stock/counts?q=CNT-000007');
+    expect(screen.queryByRole('link', { name: 'Spilled tin' })).not.toBeInTheDocument();
+  });
+});

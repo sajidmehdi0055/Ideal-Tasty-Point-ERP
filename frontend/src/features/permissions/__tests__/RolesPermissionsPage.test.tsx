@@ -99,6 +99,7 @@ describe('Roles & permissions — the matrix', () => {
       'Stock',
       'Transfers',
       'Kitchen demands',
+      'Stock count',
       'Administration',
     ]);
 

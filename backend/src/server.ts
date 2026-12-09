@@ -16,6 +16,7 @@ import { PgStockTransferRepository } from './inventory/persistence/pg-stock-tran
 import { PgRequisitionRepository } from './inventory/persistence/pg-requisition-repository.js';
 import { IdentityConfigError, loadIdentityConfig, type IdentityConfig } from './identity/config.js';
 import { PgIdentityRepository } from './identity/persistence/pg-identity-repository.js';
+import { PgStockCountRepository } from './inventory/persistence/pg-stock-count-repository.js';
 import { PgImportRepository } from './data-import/persistence/pg-import-repository.js';
 
 const env = z.object({ DATABASE_URL: z.string().min(1), PORT: z.coerce.number().int().min(1).max(65535).default(3000) }).parse(process.env);
@@ -45,6 +46,7 @@ const app = buildApp({
   stockTransferRepository: new PgStockTransferRepository(pool),
   requisitionRepository: new PgRequisitionRepository(pool),
   importRepository: new PgImportRepository(pool),
+  stockCountRepository: new PgStockCountRepository(pool),
   identity: { repository: new PgIdentityRepository(pool), config: identityConfig },
 });
 if (!identityConfig.cookieSecure) {

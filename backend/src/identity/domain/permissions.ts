@@ -46,6 +46,10 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'requisition.approve': ['requisition.view'],
   'requisition.fulfil': ['requisition.view', 'transfer.send'],
   'requisition.cancel': ['requisition.view'],
+  // Stock count (ADR-0019 D-04, slice S3).
+  'count.view': ['location.view', 'item.view'],
+  'count.enter': ['count.view'],
+  'count.finalise': ['count.view', 'stock.view'],
 };
 
 export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze([
@@ -84,6 +88,10 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Kitchen demands', 'requisition.approve', 'Approve or reject demand lines that need approval'),
   p('Kitchen demands', 'requisition.fulfil', 'Send stock from a demand; close an open remainder'),
   p('Kitchen demands', 'requisition.cancel', 'Cancel any demand while nothing is sent'),
+  // Stock count (ADR-0019 D-04, slice S3; design section 2).
+  p('Stock count', 'count.view', 'List and open stock counts (without book quantities)'),
+  p('Stock count', 'count.enter', 'Start a count, enter counted quantities and submit'),
+  p('Stock count', 'count.finalise', 'See book quantities and differences; finalise, send back for recount or cancel a count'),
   p('Administration', 'users.manage', 'Users, password resets, permissions', true),
   p('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
 ].map(definition => Object.freeze({ ...definition, requires: Object.freeze([...definition.requires]) })));
@@ -155,17 +163,32 @@ export const KITCHEN_STARTING_CODES: readonly string[] = Object.freeze([
 ]);
 
 /**
- * Store Keeper starting permissions (ADR-0019 OQ-5, seeded by migration
- * 202612090030_inventory_kitchen_demand): view demands and send from them /
- * close a remainder, with what those require. The count codes come with S3.
+ * Store Keeper starting permissions for kitchen demands (ADR-0019 OQ-5, seeded
+ * by migration 202612090030_inventory_kitchen_demand, closed under `requires`):
+ * view demands and send from them / close a remainder, with what those require.
  */
-export const STORE_KEEPER_STARTING_CODES: readonly string[] = Object.freeze([
+export const STORE_KEEPER_DEMAND_CODES: readonly string[] = Object.freeze([
   'item.view', 'location.view', 'transfer.view', 'transfer.send', 'requisition.view', 'requisition.fulfil',
 ]);
 
 /**
+ * Store Keeper starting permissions for the stock count (ADR-0019 OQ-5, seeded
+ * by migration 202612090040_inventory_stock_count, closed under `requires`).
+ */
+export const STORE_KEEPER_COUNT_CODES: readonly string[] = Object.freeze(['item.view', 'location.view', 'count.view', 'count.enter']);
+
+/**
+ * Store Keeper starting permissions (ADR-0019 OQ-5): what the S2 and S3
+ * migrations seed together, in catalog order.
+ */
+export const STORE_KEEPER_STARTING_CODES: readonly string[] = Object.freeze(
+  inCatalogOrder([...STORE_KEEPER_DEMAND_CODES, ...STORE_KEEPER_COUNT_CODES]),
+);
+
+/**
  * Starting values (ADR-0015, ADR-0019): Owner everything, Manager every
- * grantable code, Store Keeper STORE_KEEPER_STARTING_CODES (OQ-5), Kitchen KITCHEN_STARTING_CODES. Never applied implicitly at request time (contexts
+ * grantable code, Store Keeper STORE_KEEPER_STARTING_CODES (OQ-5), Kitchen
+ * KITCHEN_STARTING_CODES. Never applied implicitly at request time (contexts
  * without permissions get none); tests use it explicitly to build contexts.
  */
 export function defaultRolePermissions(role: string): readonly string[] {

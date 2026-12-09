@@ -1,61 +1,57 @@
-# Current Handoff — ADR-0018 negative stock on transfers + ADR-0017 import tool and demo data — fast-forwarded to main 9ef3a24, NOT pushed
+# Current Handoff — ADR-0019 slice S3 stock count — fast-forwarded to main f6ba1f7, NOT pushed
 
-Date: 2026-12-09. Branch `integ/phase3-adr18` (c47ba10) = `feat/negative-stock` (ADR-0018) + `fix/qa-notes-adr16` (96ab6d0, QA notes on ed1b625) + `feat/data-import` / `feat/data-import-ui` (ADR-0017 D-01/D-02), then `fix/import-sec-r4` (9ef3a24). Authority: owner answer to Q-031 ([ADR-0018](../decisions/ADR-0018-negative-stock-transfers.md)); owner instruction "dummy data" ([ADR-0017](../decisions/ADR-0017-data-import-demo-data-backup.md)). Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; two additive migrations, not run on any real database).
+Date: 2026-12-09. Branch `feat/kitchen-s3-count` (from main 1f3bc44, merged with main a41d326; reference docs regenerated). Authority: owner answers Q-035, Q-036 (OQ-6 blind count, OQ-7 cut-off, OQ-8 block, OQ-9 recount, OQ-10 ALL / SELECTED) in [ADR-0019](../decisions/ADR-0019-kitchen-demand-and-stock-count.md); design docs/engineering/phase4-kitchen-demand-count-design.md revision 2. Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; additive migration `202612090040_inventory_stock_count`, not run on any real database).
 
 ## What
 
-- Negative stock on transfers: send and receive-with-excess may take the source below zero (`TRANSFER_EXCESS_OUT`), `409 STOCK_WILL_GO_NEGATIVE` until `confirmNegative`, `409 NO_STOCK_RECORD`, every other movement still non-negative; `stock.negative.view` (Owner, Manager) and the Minus stock screen; negatives in red. Migration `202612090010_inventory_negative_stock_transfers`.
-- Import tool (Owner-only `data.import`): CSV templates, preview / commit, row statuses, stale checksum, all-or-nothing, `import_batch` log, `409 IMPORT_BUSY`, 100-column / 20 000-row / 5 MB limits; Data import screen. Migration `202612090004_data_import_batch`. Demo data set and `npm run demo:load -- --owner <user>` (only `*_demo` / `*_test` databases holding nothing but demo data).
-- QA notes on ed1b625 fixed: pack pickers hide packs of inactive brands / units, POs of inactive suppliers disabled, adjustment-inactive tests, ADR-0016 wording, backup checksum atomic.
+- Stock count per location (whole location or chosen items): Store Keeper starts, counts (no book quantity anywhere for callers without `stock.view`), submits; Manager / Owner reviews book at count, book now, movements since count and difference, sends chosen lines back for recount, finalises → one ADJUSTMENT per difference with reason "Stock count CNT-…" (reserved; manual use refused).
+- Cut-off by a ledger sequence number drawn after the item+location lock; `book_at_count` set only by trigger; finalise blocked by pending transfers into the location (`PENDING_TRANSFERS_TO_LOCATION`) and by adjustments that would lower a minus balance (`COUNT_ADJUSTMENT_NEGATIVE`).
+- Permissions `count.view`, `count.enter`, `count.finalise`; Store Keeper seeded with view / enter plus `item.view`, `location.view` (OQ-5). Contract: docs/engineering/stock-count-contract.md.
+- **Upgrade:** re-run `runtime-grants.sql` after the migration (new ledger sequence grant), or every stock movement fails.
 
 ## Verification
 
-Backend unit 21 / 773, integration 13 / 202; frontend 51 / 685; backup script tests 64 / 0; typecheck, lint, build clean.
+Backend unit 25 / 817, integration 16 / 249; frontend 53 / 728; backup script tests 64 / 0; reference docs up to date.
 
 ## Independent review
 
-- QA **PASS WITH NOTES** on c47ba10 (live demo database, import through the UI, a Store day with minus stock, 9 / 9 mutations) and **PASS** on 9ef3a24 (IMPORT_BUSY, column limit, demo guard live). Open: MINOR the 409 STOCK_WILL_GO_NEGATIVE shows balances to callers without `stock.view` (being fixed in Kitchen slice S1); NOTE route `/api/stock/negative-balances` is outside `/api/inventory`; NOTE items import accepts a brand not in Brand Master (same as the Item screen).
-- Security **PASS WITH NOTES** on c47ba10 (2 MINOR fixed in 9ef3a24, re-reviewed **PASS**). Open: MINOR demo-load guard checks only the Owner's branch, not units / brands / other branches (test databases only); NOTE no upper limit on excess receive — owner decided none (Q-038), excess now needs `transfer.receive_excess` (Kitchen slice S1).
-
-## Owner setup
-
-`Claude outputs/ITP-upgrade-erp_local.ps1` (backup, migrations, grants, `AUTH_JWT_SECRET`, first Owner) now also applies `202612090004` and `202612090010`; not yet run.
+- Security **PASS WITH NOTES** on f6ba1f7 (blind count, finalise integrity, reserved reason, scoping, seeds, Down verified). Notes: counter sees which lines were sent back (inherent); API role can call `nextval` on the ledger sequence (gaps only); Store Keepers get `item.view` / `location.view` on upgrade (owner-approved).
+- QA **PASS WITH NOTES** on f6ba1f7 (live demo database, 5 / 5 mutations). Notes for a follow-up: a counter who also holds `transfer.send` could probe the book quantity through the minus warning; review table column titles cut at 1024 px; `LOCATION_HAS_OPEN_COUNT` covered only by automated tests.
 
 ## Next recommended action
 
-1. Kitchen slice S1 (Kitchen login) on `feat/kitchen-s1`, then S2 (approval setting + demand) and S3 (stock count) per docs/engineering/phase4-kitchen-demand-count-design.md and ADR-0019.
-2. Follow-up: demo-load guard across branches, units and brands.
+1. Kitchen demand S2 (in progress) — merge after S3 (conflicts expected in permissions, grants and migration-list tests).
+2. Notifications design P1 (in progress).
+3. Follow-up: minus-warning probe during an open count; 1024 px review titles.
 
 ---
 
-## Previous handoff — ADR-0016 owner rules + ADR-0017 backup/restore — fast-forwarded to main ed1b625, NOT pushed
+## Previous handoff — plan v2 (ADR-0020), START-HERE, module folders, POS requirements draft, generated reference docs — fast-forwarded to main a299024, NOT pushed
 
-Date: 2026-12-09. Branches: `feat/owner-rules-q028-030` (from main 3fd2990; merges `feat/adr16-backend`, `feat/adr16-frontend`, `feat/backup-restore`) and `fix/review-minors-r3` (ed1b625). Authority: owner answers Q-028, Q-029, Q-030 ([ADR-0016](../decisions/ADR-0016-owner-rules-brand-inactive-transfer-receive.md)); owner instruction to continue Phase 3 with dummy data ([ADR-0017](../decisions/ADR-0017-data-import-demo-data-backup.md), only D-03 in this merge). Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; no migration).
+Date: 2026-12-09. Branch `integ/docs-ref` = `chore/start-here-dbref` (375d3a1) + `docs/pos-requirements` + `docs/plan-v2`, then fixes 29bee06, c042484, a299024. Authority: owner decisions Q-039 to Q-043 and POS answers PQ-01 to PQ-04 ([ADR-0020](../decisions/ADR-0020-plan-v2-platform-modules-purchaser-app.md)); owner request for a "read this first" structure and per-module folders (2026-12-09). Merge under AGENTS.md "Standing merge authority" (no governance file changed — AGENTS.md / CLAUDE.md untouched; no new dependency; no migration).
 
 ## What
 
-- Brand names fixed after creation (`409 BRAND_NAME_LOCKED`); inactive item, supplier, brand, pack variant, pack unit and location refused in new purchases, pack variants, POs, receipts, opening stock, adjustments and transfer send (`BRAND_INACTIVE`, `UOM_INACTIVE` new); pickers show active records only; transfer receive form with Sent / Received (pre-filled, editable) / Difference / Reason.
-- Item rows read `FOR SHARE` in receipt, PO, stock and transfer writes, so a concurrent deactivation cannot slip in (security review fix).
-- Backup / restore-test scripts (bash + PowerShell) and docs/engineering/BACKUP-RESTORE.md; owner-only ACL and junction check on Windows.
+- Plan v2: hosted server + restaurant local server with sync, installable web apps, notifications right after kitchen demand, module order (POS + Waiter + Kitchen screen first, then Purchaser app, Delivery / Rider, Customer app + Website, Recovery app, then Production / Accounts / HR / CRM), Purchaser app rules; ERP-ROADMAP Phase P and Phase 5 rewritten.
+- `START-HERE.md` (read first) and `docs/modules/<module>/` stubs for ten modules.
+- `docs/requirements/pos-waiter-kitchen-module.md`: POS-01..61, double-counting risks, owner interview guide PQ-01..35 (PQ-01..04 answered), four-slice proposal.
+- `npm run db:reference` generates `docs/reference/DATABASE.md`, `PERMISSIONS.md`, `ERROR-CODES.md` (`--check` for drift; only `_test` / `_demo` databases; READ ONLY transaction).
+- demo-load guard covers every branch, units and brands.
 
 ## Verification
 
-Backend unit 17 / 682, integration 11 / 169; frontend 47 / 630; backup script tests 58 / 0; typecheck, lint, build clean. PowerShell scripts not executed (no Windows in the workspace).
+Backend unit 24 / 797, integration 15 / 227; frontend 52 / 703; generator deterministic and `--check` catches drift; 155 relative links resolve.
 
 ## Independent review
 
-- Security **PASS WITH NOTES** on f41aa29 (3 MINOR, 2 NOTE), all fixed in ed1b625 and re-reviewed: **PASS**, no deadlock risk from the new shared locks.
-- QA **PASS WITH NOTES** on ed1b625 (live API + Chromium, real backup and restore-test, 15 / 15 mutations caught). Open for a follow-up: (1) MINOR pack pickers in Record purchase / Receive goods still list packs whose brand or pack unit is inactive; (2) MINOR "Against a purchase order" lists open POs of an inactive supplier; (3) NOTE no integration test for an adjustment refusing an inactive item/location; (4) NOTE ADR-0016 says "the Owner reactivates" an item, but items have no active toggle yet; (5) NOTE `backup.ps1` leaves a `.dump` without `.sha256` if writing the checksum fails.
-
-## Open owner questions
-
-Q-028 remainder (Generic / No Brand), Q-027, Q-020 to Q-026; kitchen requisition details (being asked).
+- Security **PASS WITH NOTES** on 8488b03 (MINOR: read-only could be switched off via the connection string) → fixed in 29bee06, re-checked **PASS**.
+- QA **PASS WITH NOTES** on 29bee06 and c042484 (doc wording: POS rows and ADR-0020 now mark only owner-stated points as confirmed). The last QA note (answers table vs POS-10) was a one-line wording fix applied by the Master in a299024, not re-reviewed.
 
 ## Next recommended action
 
-1. Follow-up branch for the QA notes above.
-2. Owner runs `Claude outputs/ITP-upgrade-erp_local.ps1` (backup, migrations, grants, first Owner) — approved by the owner, not yet run.
-3. Merge the import tool (ADR-0017 D-01/D-02) and negative stock on transfers (ADR-0018) after their reviews.
+1. Kitchen demand S2 (in progress), stock count S3 (in progress), notifications design P1 (in progress).
+2. Owner runs `Claude outputs/ITP-upgrade-erp_local.ps1` when ready.
+3. Remaining POS interview questions (PQ-05 onwards) in small batches.
 
 ---
 

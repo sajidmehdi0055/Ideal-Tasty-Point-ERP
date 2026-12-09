@@ -336,6 +336,10 @@ function MatrixContent() {
           for the store and Managers, not for Kitchen users (an Owner may still give it). Ticking “Receive a transfer” for the
           Manager or Store Keeper also ticks “Receive more than was sent”; untick it if not wanted.
         </p>
+        <p className="mx-4 mb-3 rounded-control bg-info-50 px-3.5 py-2 text-[12.5px] text-info-700" data-testid="count-note">
+          Stock count is blind: counters do not see the system quantity. Someone who also has “Balances and movements” (stock.view) can
+          still see balances on the stock screens, so do not give it to a counter who should count blind.
+        </p>
         {saveError ? (
           <p role="alert" className="mx-4 mb-3 rounded-control bg-danger-50 px-3.5 py-2.5 text-[13px] font-medium text-danger-700">
             {saveError}

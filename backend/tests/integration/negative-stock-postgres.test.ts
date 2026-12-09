@@ -17,7 +17,7 @@ import { PgPurchaseOrderRepository } from '../../src/inventory/persistence/pg-pu
 import { PgStockTransferRepository } from '../../src/inventory/persistence/pg-stock-transfer-repository.js';
 import type { StockTransfer } from '../../src/inventory/domain/stock-transfer.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
@@ -381,16 +381,16 @@ describe('ADR-0018 negative stock on transfers (real PostgreSQL)', () => {
 
   it('migration Down refuses while ADR-0018 data exists (excess rows, negative balances) and changes nothing', async () => {
     // This schema has TRANSFER_EXCESS_OUT rows and negative balances by now.
-    // The later ADR-0019 S2 and S1 migrations (no demand / Kitchen data here) roll back first.
-    await runAuthoritativeMigrateDown(connectionString, schema);
+    // The later ADR-0019 migrations (no data of their own here) roll back first.
+    await runAuthoritativeMigrateDownTo(connectionString, schema, '202612090010_inventory_negative_stock_transfers');
     expect(await count('pgmigrations', `name = '202612090030_inventory_kitchen_demand'`)).toBe(0);
-    await runAuthoritativeMigrateDown(connectionString, schema);
     expect(await count('pgmigrations', `name = '202612090020_identity_kitchen_role'`)).toBe(0);
     await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/TRANSFER_EXCESS_OUT stock movements exist/);
     expect(await count('pgmigrations', `name = '202612090010_inventory_negative_stock_transfers'`)).toBe(1);
     expect(await count('role_permission', `permission_code = 'stock.negative.view'`)).toBe(1);
     await runAuthoritativeMigrate(connectionString, schema);
-    // The re-applied S2 adds a column (item_master.needs_kitchen_approval): grant it again, as a deployment would.
+    // Re-applied migrations recreate objects (e.g. the S2 item_master.needs_kitchen_approval column, the S3 ledger
+    // sequence): re-run the grants, as the README upgrade steps say.
     await applyRuntimeGrants(admin, role, schema);
     const { i, from, to } = await stocked('1');
     await expect(send(from.id, to.id, i.id, '2', true)).resolves.toMatchObject({ status: 'SENT' });
@@ -415,10 +415,9 @@ describe('ADR-0018 migration Down on other data (real PostgreSQL)', () => {
     return { schema, pool, repos: repositories(pool) };
   }
   afterAll(async () => { await Promise.all(admins.map(pool => pool.end())); });
-  /** Rolls back ADR-0019 S2 and S1 (both newer than ADR-0018), leaving ADR-0018 as the latest migration. */
+  /** Rolls back the ADR-0019 slices (S3, S2, S1; all newer than ADR-0018), leaving ADR-0018 as the latest migration. */
   async function downToAdr18(schema: string) {
-    await runAuthoritativeMigrateDown(connectionString!, schema);
-    await runAuthoritativeMigrateDown(connectionString!, schema);
+    await runAuthoritativeMigrateDownTo(connectionString!, schema, '202612090010_inventory_negative_stock_transfers');
   }
 
   it('refuses while a balance is below zero, even without excess rows', async () => {

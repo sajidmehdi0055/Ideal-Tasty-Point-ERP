@@ -1,6 +1,6 @@
 # Inventory S-01/S-02/S-03/S-04/S-05/S-06/S-07 backend
 
-Item Master create/edit (S-01), UOM/Brand/Pack Variant Masters (S-02), Supplier Master + Purchase Record + Rate Comparison (S-03), Stock Locations + Opening Stock + balances (S-04, quantity-only, ADR-0008), direct Goods Receiving (S-05, ADR-0009) Purchase Orders with optional receipt link (S-06, ADR-0010) and two-step Stock Transfers between locations (S-07, ADR-0011) are implemented, plus staff login, sessions and user management (Identity 1A, ADR-0014), the permission matrix (ADR-0015) and the CSV import tool with demo data (ADR-0017). No Redis, kitchen demand/consumption, counts, Supplier Ledger/Payments, or costing/valuation.
+Item Master create/edit (S-01), UOM/Brand/Pack Variant Masters (S-02), Supplier Master + Purchase Record + Rate Comparison (S-03), Stock Locations + Opening Stock + balances (S-04, quantity-only, ADR-0008), direct Goods Receiving (S-05, ADR-0009) Purchase Orders with optional receipt link (S-06, ADR-0010) and two-step Stock Transfers between locations (S-07, ADR-0011) are implemented, plus staff login, sessions and user management (Identity 1A, ADR-0014), the permission matrix (ADR-0015) and the CSV import tool with demo data (ADR-0017). Physical stock counts (ADR-0019 D-04, slice S3) are implemented too. No Redis, kitchen demand/consumption, Supplier Ledger/Payments, or costing/valuation.
 
 ## Foundation
 
@@ -70,7 +70,7 @@ Endpoints and error codes: [docs/engineering/identity-1b-contract.md](../docs/en
 - Changing a user's role (`PATCH /api/users/:id`) clears that user's personal Allow/Block settings in the same transaction (recorded as `overrides_cleared` in the `USER_UPDATED` row); the user then has exactly the new role's permissions.
 - Saving a role or a user's overrides also deletes stored codes that are no longer in the catalog (listed as `removed_unknown` in the audit row).
 - Fail closed: a request context without a permission set has no permissions at all, whatever its role. (Tests that inject a context add the role's starting values explicitly with `tests/helpers/role-defaults.ts`.)
-- Starting values keep the earlier behaviour: Manager has every grantable code. Store Keeper starts with view demands, send from demands / close remainder and what they need (ADR-0019 OQ-5, seeded by S2); Kitchen with its D-02 set. Where the sections below say "Owner/Manager", that describes these starting values; the Owners can now change them.
+- Starting values keep the earlier behaviour: Manager has every grantable code. Store Keeper starts with view demands, send from demands / close remainder (seeded by S2) and view / enter counts (seeded by S3), with what they need (ADR-0019 OQ-5); Kitchen with its D-02 set plus view / create demands. Where the sections below say "Owner/Manager", that describes these starting values; the Owners can now change them.
 - Tables (migration `202612090003_identity_permissions`, additive): `role_permission` (MANAGER seeded) and `user_permission_override`. Each change replaces rows in one transaction with a `PERMISSIONS_CHANGED` row in `identity_audit` (added and removed codes); a change that changes nothing writes no row. The migration also widens the Inventory audit tables' `actor_role` check to include `STORE_KEEPER`, so a Store Keeper who is granted an action can be recorded as its actor.
 - Runtime grants: SELECT/INSERT/DELETE on the two permission tables only (rows are replaced; every change is audited); no UPDATE, no TRUNCATE (also blocked by triggers).
 
@@ -117,6 +117,20 @@ Design: [docs/engineering/phase4-kitchen-demand-count-design.md](../docs/enginee
 - Migration `202612090030_inventory_kitchen_demand` (additive; replaces three ADR-0011 transfer functions keeping every old check; also lets `import_batch.actor_role` accept `KITCHEN`). Its Down refuses while any demand exists, any item has the setting on, an import-log row by a Kitchen user exists, or a per-user override of a `requisition.*` code exists; otherwise it drops the S2 objects, restores the three functions exactly and removes the `requisition.*` role rows (the other codes it seeded for Kitchen / Store Keeper exist without S2 and are kept).
 
 **Upgrading to S2 (kitchen demand):** stop the API, run `npm run migrate` with the migration-owner `DATABASE_URL` (owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (item create / edit now write `needs_kitchen_approval` and transfers the demand link columns; without the new grants every item save and every transfer send fails with a permission error), then start the new build and the new frontend together.
+## Stock count (ADR-0019 D-04, slice S3)
+
+Endpoints, response fields and error codes: [docs/engineering/stock-count-contract.md](../docs/engineering/stock-count-contract.md). Design: [phase4-kitchen-demand-count-design.md](../docs/engineering/phase4-kitchen-demand-count-design.md) 1.5, 1.6, 3.5, 5. Code: `src/inventory/{domain,application,persistence,api}/*stock-count*`.
+
+- A counter (`count.enter`) starts a count for one location — all active items with a stock record there, or chosen items (OQ-10) — enters counted quantities (saved per line) and submits. One open count per location. Nothing in stock changes until a finaliser (`count.finalise`, Manager by default) finalises; then one `ADJUSTMENT` per non-zero difference is written with the reason `Stock count CNT-000123`. Sending, receiving and adjusting stay allowed during a count.
+- **Exact cut-off (OQ-7):** `stock_movement.ledger_seq` is drawn by a trigger after the item + location lock; the count line trigger stores `book_at_count` and `ledger_seq_at_count` under the same lock when a quantity is saved. Difference = counted − book at count; "moved since count" = movements with a higher `ledger_seq`; balance after = book now + difference.
+- **Blind count (OQ-6):** without `count.finalise` no response contains a book value, in any status (one allow-list serializer, `stock-count-view.ts`). The movements endpoint needs `count.finalise`.
+- **Recount:** the finaliser picks the lines (none pre-selected, `400 RECOUNT_LINES_REQUIRED` without), they are emptied, the round goes up; the earlier values stay in `stock_count_audit`. Finalise carries the reviewed `round` (`409 COUNT_CHANGED`).
+- **Blocks:** `409 PENDING_TRANSFERS_TO_LOCATION` while a counted item has a transfer to the location not yet received (OQ-8); `409 COUNT_ADJUSTMENT_NEGATIVE` when an adjustment would take the balance below zero (OQ-9, ADR-0018 unchanged: send those lines back). A negative book balance is corrected like any difference.
+- Manual adjustments refuse a "Stock count CNT-…" reason (`400 RESERVED_REASON`); a deferred trigger refuses such an adjustment that is not linked to a count result. A location with an open count cannot be deactivated (`409 LOCATION_HAS_OPEN_COUNT`, trigger backstop).
+- Permissions `count.view`, `count.enter`, `count.finalise` (group "Stock count"). Seeds: Manager all three; Store Keeper `count.view`, `count.enter` plus `item.view`, `location.view` (OQ-5); Kitchen none (if granted: own kitchen set only).
+- Tables (migration `202612090040_inventory_stock_count`, additive): `stock_count`, `stock_count_line`, `stock_count_result`, `stock_count_audit`, sequences `stock_count_no_seq` and `stock_movement_ledger_seq`. No DELETE / TRUNCATE; lines updatable only while COUNTING; results and audit insert-only. Down refuses while any count exists or a per-user override of a count code exists; otherwise it removes the count objects, the `count.*` role rows and `ledger_seq` (the Store Keeper's `item.view` / `location.view` rows stay).
+
+**Upgrading to S3:** stop the API, run `npm run migrate` with the migration-owner `DATABASE_URL` (owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (every ledger insert now draws `stock_movement_ledger_seq`: without the new sequence grant **every stock movement fails** with a permission error), then start the new build and the new frontend together.
 
 ## Import and demo data (ADR-0017 D-01, D-02)
 
@@ -138,6 +152,7 @@ npm run demo:load -- --owner <owner username>
 ```
 
 - `DATABASE_URL` must point to a database whose name ends in **`_demo` or `_test`** (checked with `current_database()` before anything else); otherwise the script prints `Refused: …`, exits with code 2 and changes nothing — it can never touch `erp_local`.
+- It also refuses (exit code 2, nothing changed) unless the database is empty or holds only demo data: every item and location of **every** branch, every supplier, every unit and every brand must have a name (case and surrounding spaces ignored) that is in `demo-data/`; units and brands may also be the ones the migrations seed (`KG` … `BOTTLE`, `Generic / No Brand`; listed in `MIGRATION_SEEDED_UNITS` / `MIGRATION_SEEDED_BRANDS` in `src/data-import/demo-load.ts`, which a unit test compares with the migrations).
 - It needs an existing **active Owner** in that database (create one first with `npm run user:create-owner`). That Owner is the actor in every audit row and `import_batch` row — the honest record of who loaded the data; there is no hidden system user.
 - It loads the seven files in order through the import service (preview, then commit with the preview's checksum), prints the counts per file, skips files with nothing new and stops at the first file with errors or possible duplicates. Running it again changes nothing (every row `ALREADY_EXISTS`).
 - Use the migration-owner connection (as for `npm run migrate`) or the runtime login after `runtime-grants.sql`.
@@ -278,6 +293,28 @@ See `tests/integration/uom-brand-pack-postgres.test.ts`'s "base_uom migration sa
 ## Backup and restore (ADR-0017 D-03)
 
 Scripts in `scripts/backup/` (PowerShell for Windows, bash for Linux): `backup` writes a `pg_dump -Fc` file with a SHA-256 and removes old backups after the retention period; `restore-test` restores a backup into a separate check database, compares row counts and drops it. Step-by-step instructions, scheduling and the manual full restore: [docs/engineering/BACKUP-RESTORE.md](../docs/engineering/BACKUP-RESTORE.md). Keep the backup folder outside this repository: backups contain password hashes and business data.
+
+## Reference docs (generated)
+
+`docs/reference/` holds three files generated from the code and the real schema; never edit them by hand.
+
+| File | Generated from |
+|---|---|
+| [DATABASE.md](../docs/reference/DATABASE.md) | the PostgreSQL catalog of a freshly migrated database: tables, columns (type, null, default), primary / foreign / unique / check constraints, indexes (unique, partial), triggers, comments, sequences, functions, applied migrations |
+| [PERMISSIONS.md](../docs/reference/PERMISSIONS.md) | `src/identity/domain/permissions.ts`: code, group, label, requires, Owner-only, starting roles |
+| [ERROR-CODES.md](../docs/reference/ERROR-CODES.md) | `new AppError(<status>, '<CODE>'` in `src/` (code, status, files), plus the codes routes send directly |
+
+**Regenerate them in the same change whenever a migration, a permission or an error code is added or changed:**
+
+```text
+createdb <name>_test                      # any fresh database whose name ends in _test or _demo
+DATABASE_URL=postgres://.../<name>_test npm run migrate
+DATABASE_URL=postgres://.../<name>_test npm run db:reference
+npm run db:reference -- --no-db           # only PERMISSIONS.md and ERROR-CODES.md, no database needed
+npm run db:reference -- --check           # writes nothing; exit 1 if a file is out of date
+```
+
+`npm run db:reference` (`scripts/gen-db-reference.ts`) reads schema `public` in a read-only session and refuses (exit 2) unless the database name ends in `_test` or `_demo`, so it never reads `erp_local`. Output is sorted and has no timestamps; the only line that changes with the schema history is "Generated from migrations up to …". `tests/unit/reference-docs.test.ts` fails while PERMISSIONS.md or ERROR-CODES.md is stale; `tests/integration/db-reference-postgres.test.ts` migrates a fresh schema and fails while DATABASE.md is stale.
 
 ## Verification
 

@@ -43,6 +43,9 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   'requisition.approve': ['requisition.view'],
   'requisition.fulfil': ['requisition.view', 'transfer.send'],
   'requisition.cancel': ['requisition.view'],
+  'count.view': ['location.view', 'item.view'],
+  'count.enter': ['count.view'],
+  'count.finalise': ['count.view', 'stock.view'],
 };
 
 const entry = (group: string, code: string, label: string, owner_only = false): CatalogEntry => ({
@@ -89,6 +92,9 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Kitchen demands', 'requisition.approve', 'Approve or reject demand lines that need approval'),
   entry('Kitchen demands', 'requisition.fulfil', 'Send stock from a demand; close an open remainder'),
   entry('Kitchen demands', 'requisition.cancel', 'Cancel any demand while nothing is sent'),
+  entry('Stock count', 'count.view', 'List and open stock counts (without book quantities)'),
+  entry('Stock count', 'count.enter', 'Start a count, enter counted quantities and submit'),
+  entry('Stock count', 'count.finalise', 'See book quantities and differences; finalise, send back for recount or cancel a count'),
   entry('Administration', 'users.manage', 'Users, password resets, permissions', true),
   entry('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
 ];
@@ -101,9 +107,9 @@ export const KITCHEN_CODES: PermissionCode[] = [
   'item.view', 'location.view', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create',
 ];
 
-/** ADR-0019 OQ-5 Store Keeper starting values (migration 202612090030). */
+/** ADR-0019 OQ-5 Store Keeper starting values (migrations 202612090030 demands + 202612090040 counts). */
 export const STORE_KEEPER_CODES: PermissionCode[] = [
-  'item.view', 'location.view', 'transfer.view', 'transfer.send', 'requisition.view', 'requisition.fulfil',
+  'item.view', 'location.view', 'transfer.view', 'transfer.send', 'requisition.view', 'requisition.fulfil', 'count.view', 'count.enter',
 ];
 
 /** Starting values: Owner everything, Manager every grantable code, Store Keeper STORE_KEEPER_CODES, Kitchen KITCHEN_CODES. */
