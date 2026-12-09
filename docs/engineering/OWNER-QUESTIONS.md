@@ -81,6 +81,8 @@ A recommendation is the Master's proposal, not an approved rule.
 
 | ID | Decision | Date | Record |
 |---|---|---|---|
+| Q-038 | No upper limit on receiving more than was sent on a transfer (permission, reason, confirmation, audit) | 2026-12-09 | ADR-0019 (update 2) |
+| Q-037 | Approval items cannot be received from a supplier directly at a kitchen; received at a store, then demand | 2026-12-09 | ADR-0019 (update 2) |
 | Q-036 | Kitchen demand and count details OQ-1 to OQ-11 (kitchen freezers count as kitchen, blind count, partial counts, approvals final, Store Keeper starting permissions, etc.) — all as recommended | 2026-12-09 | ADR-0019 (update) |
 | Q-032 | Kitchen demand: items carry a yes/no "needs approval" setting; approval items go to a kitchen only through an approved demand, others can be sent directly | 2026-12-09 | [ADR-0019](../decisions/ADR-0019-kitchen-demand-and-stock-count.md) |
 | Q-033 | Demands are created by a new Kitchen login; Manager or Owner approves | 2026-12-09 | ADR-0019 |
