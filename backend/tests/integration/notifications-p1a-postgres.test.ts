@@ -29,6 +29,7 @@ import { lockCursors } from '../../src/notifications/persistence/cursor.js';
 import { NotificationEventProcessor, type ClaimedEvent } from '../../src/notifications/persistence/notification-worker.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
+import { removeLiveDataRowsForDownTest } from './helpers/notification-rows.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
@@ -1013,7 +1014,9 @@ describe('P1a live notifications (real PostgreSQL)', () => {
         await otherAdmin.query(`DROP SCHEMA ${other} CASCADE`);
         await otherAdmin.end();
       }
-      // This schema has data: Down refuses and changes nothing (after the later migrations roll back).
+      // This schema has data: Down refuses and changes nothing (after the later migrations roll back;
+      // the live data rows of L1, newer, are cleared first so its own Down passes).
+      await removeLiveDataRowsForDownTest(admin);
       await runAuthoritativeMigrateDownTo(connectionString, schema, P1A_MIGRATION);
       await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/outbox events or notifications exist/);
       expect(await count('pgmigrations', 'name = $1', [P1A_MIGRATION])).toBe(1);

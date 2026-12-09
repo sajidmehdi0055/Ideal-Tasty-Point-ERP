@@ -17,6 +17,7 @@ import { PgStockTransferRepository } from '../../src/inventory/persistence/pg-st
 import { PgRequisitionRepository } from '../../src/inventory/persistence/pg-requisition-repository.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
+import { removeLiveDataRowsForDownTest } from './helpers/notification-rows.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
@@ -311,6 +312,8 @@ describe('Performance batch 2 (real PostgreSQL)', () => {
     const viewSql = async () => (await admin.query(`SELECT pg_get_viewdef('stock_requisition_line_progress'::regclass) AS d`)).rows[0].d as string;
     expect(await present()).toEqual([...names].sort());
     expect(await viewSql()).toMatch(/cl\.stock_requisition_line_id = l\.id/);
+    // L1 live data (newer) holds rows written by the producers here: clear them so its Down passes.
+    await removeLiveDataRowsForDownTest(admin);
     await runAuthoritativeMigrateDownTo(connectionString, schema, BATCH2_MIGRATION);
     await runAuthoritativeMigrateDown(connectionString, schema);
     expect(await present()).toEqual([]);

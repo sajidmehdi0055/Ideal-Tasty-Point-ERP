@@ -528,6 +528,7 @@ describe('S-02 base_uom migration safety refinement (real authoritative CLI comm
         '202612090060_perf_list_indexes',
         '202612100010_platform_notifications',
         '202612100020_perf_batch2_indexes_demand_progress',
+        '202612110010_platform_live_data',
       ]);
 
       // Step i: confirm successful backfill, FK, preserved legacy text, Pack Variant structures, and valid Item behavior.
