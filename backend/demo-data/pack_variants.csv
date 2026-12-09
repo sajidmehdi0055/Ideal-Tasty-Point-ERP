@@ -1,0 +1,47 @@
+item,brand,pack_unit,conversion_factor
+Basmati Rice (Sella),Pak Basmati Mills,BAG,25
+Basmati Rice (Sella),Pak Basmati Mills,BAG,5
+Basmati Rice Super Kernel,Pak Basmati Mills,BAG,25
+Wheat Flour (Atta),Lahori Atta Chakki,BAG,20
+Fine Flour (Maida),Lahori Atta Chakki,BAG,10
+Sugar,Generic / No Brand,BAG,50
+Salt (Iodised),Thar Salt,PACKET,0.8
+Banaspati Ghee,Sunehra Ghee,TIN,16
+Banaspati Ghee,Sunehra Ghee,POUCH,1
+Cooking Oil,Golden Harvest Oil,TIN,16
+Cooking Oil,Golden Harvest Oil,BOTTLE,5
+Desi Ghee,Dairy Fresh Valley,JAR,1
+Eggs,Generic / No Brand,TRAY,30
+Eggs,Generic / No Brand,DOZEN,12
+Red Chilli Powder,Zaiqa Masala,PACKET,0.5
+Red Chilli Powder,Zaiqa Masala,PACKET,1
+Turmeric Powder (Haldi),Zaiqa Masala,PACKET,0.5
+Coriander Powder,Zaiqa Masala,PACKET,0.5
+Garam Masala,Shahi Spices,PACKET,0.1
+Biryani Masala,مہک مصالحہ,BOX,0.05
+Karahi Masala,مہک مصالحہ,BOX,0.05
+Milk,Dairy Fresh Valley,PACKET,1
+Milk,Dairy Fresh Valley,CARTON,12
+Yogurt (Dahi),Dairy Fresh Valley,POUCH,1
+Cream,Dairy Fresh Valley,PACKET,0.2
+Butter,Dairy Fresh Valley,PACKET,0.2
+Cheese (Mozzarella),Dairy Fresh Valley,PACKET,2
+Mineral Water 1.5 Litre,Chashma Water,CARTON,6
+Mineral Water 500 ml,Chashma Water,CARTON,12
+Cola Can 345 ml,Fizzi Cola,CARTON,24
+Lemon-Lime Soda 1.5 Litre,Fizzi Cola,CARTON,6
+Tea Leaves (Patti),Kohistan Tea,PACKET,0.95
+Green Tea Bags,Kohistan Tea,BOX,30
+Tomato Ketchup,Generic / No Brand,POUCH,1
+Mayonnaise,Generic / No Brand,JAR,1
+Charcoal (Koyla),Generic / No Brand,BAG,10
+"Takeaway Box, Large",Pack Master,CARTON,100
+"Takeaway Box, Small",Pack Master,CARTON,200
+Aluminium Foil,Pack Master,CARTON,12
+Paper Napkins,Pack Master,PACKET,100
+Disposable Glass,Pack Master,PACKET,50
+Dishwash Liquid,Saaf Suthra,BOTTLE,0.5
+Dishwash Liquid,Saaf Suthra,CAN,5
+Floor Cleaner (Phenyl),Saaf Suthra,BOTTLE,1
+Detergent Powder,Saaf Suthra,PACKET,1
+Garbage Bags,Saaf Suthra,PACKET,30

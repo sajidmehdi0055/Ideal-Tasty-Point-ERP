@@ -1,0 +1,9 @@
+name,location_type,parent
+Main Store,STORE,
+Second Store,STORE,
+Upper Kitchen,KITCHEN,
+Lower Kitchen,KITCHEN,
+Main Store Freezer 1,FREEZER,Main Store
+Main Store Freezer 2,FREEZER,Main Store
+Second Store Freezer,FREEZER,Second Store
+Upper Kitchen Chiller,FREEZER,Upper Kitchen
