@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Button,
   EmptyState,
@@ -130,6 +131,20 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
 
   useSlashFocus(searchRef, { onClear: () => setSearch('') });
 
+  // `?open=<transfer id>` (P1 notifications, design 6.1): a notification link
+  // shows that transfer's detail once the list has loaded; closing it (or
+  // moving on to Receive / Cancel) drops the parameter.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const openId = searchParams.get('open');
+  const clearOpen = () => {
+    if (openId) {
+      setSearchParams(params => {
+        params.delete('open');
+        return params;
+      }, { replace: true });
+    }
+  };
+
   useEffect(() => {
     let ignore = false;
     async function load() {
@@ -238,6 +253,8 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
     setDialog({ kind: 'send' });
   };
   const isEmpty = state.status === 'live' && transfers.length === 0;
+  const openFromLink = !dialog && openId ? transfers.find(transfer => transfer.id === openId) : undefined;
+  const detailShown = dialog?.kind === 'detail' ? dialog.summary : openFromLink;
 
   const resultCount =
     state.status === 'live'
@@ -373,16 +390,16 @@ function StockTransfersContent({ canSend, canReceive, canCancel, canViewStock }:
       {dialog?.kind === 'send' ? (
         <SendTransferDialog locations={locations} canViewStock={canViewStock} onSent={handleSent} onClose={() => setDialog(null)} />
       ) : null}
-      {dialog?.kind === 'detail' ? (
+      {detailShown ? (
         <TransferDetailDialog
-          summary={dialog.summary}
-          {...labelsOf(dialog.summary)}
+          summary={detailShown}
+          {...labelsOf(detailShown)}
           items={items}
           canReceive={canReceive}
           canCancel={canCancel}
-          onReceive={transfer => setDialog({ kind: 'receive', transfer })}
-          onCancel={transfer => setDialog({ kind: 'cancel', transfer })}
-          onClose={() => setDialog(null)}
+          onReceive={transfer => { clearOpen(); setDialog({ kind: 'receive', transfer }); }}
+          onCancel={transfer => { clearOpen(); setDialog({ kind: 'cancel', transfer }); }}
+          onClose={() => { clearOpen(); setDialog(null); }}
         />
       ) : null}
       {dialog?.kind === 'receive' ? (

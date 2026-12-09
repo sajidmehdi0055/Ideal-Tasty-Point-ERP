@@ -347,6 +347,12 @@ function MatrixContent() {
         ) : null}
         {body}
       </section>
+      {/* P1 notifications (design 9): who is told is decided by these same permissions. */}
+      <p className="text-[12.5px] leading-5 text-ink-secondary" data-testid="notifications-matrix-note">
+        These permissions also decide who receives notifications: Approve demands → approval alerts; Send from demand →
+        ready-to-send alerts; Minus stock → below-zero and excess alerts; Receive transfers (Kitchen) → arriving transfers;
+        Finalise counts → counts to review.
+      </p>
 
       <Modal
         open={blocker.state === 'blocked'}

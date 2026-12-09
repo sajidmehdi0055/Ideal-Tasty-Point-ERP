@@ -6,6 +6,7 @@ import { Tooltip } from '../../design-system/components/Tooltip';
 import { ChevronRightIcon, MenuIcon } from '../../design-system/icons';
 import { getBreadcrumb } from './breadcrumbs';
 import { ThemeToggle } from './ThemeToggle';
+import { NotificationBell } from '../../features/notifications/NotificationBell';
 import { UserMenu } from './UserMenu';
 
 interface HeaderProps {
@@ -62,6 +63,7 @@ export function Header({ showMenuButton, onOpenNav, triggerRef }: HeaderProps) {
         <h1 className="truncate text-base font-extrabold leading-tight tracking-tight text-ink md:text-[20px]">{title}</h1>
       </div>
       <div className="flex shrink-0 items-center gap-2 md:gap-3">
+        <NotificationBell />
         <ThemeToggle />
         <UserMenu onChangePassword={() => setChangingPassword(true)} onLogout={() => void logout()} />
       </div>

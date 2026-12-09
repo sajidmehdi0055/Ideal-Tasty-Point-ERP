@@ -1,0 +1,74 @@
+// Mirrors backend/src/notifications/domain/notification.ts (P1 notifications
+// design docs/engineering/phase-p1-notifications-design.md, 8.1). A
+// notification is a pointer plus a short summary: never balances or count
+// figures; details are fetched when the record is opened.
+import type { PermissionCode } from '../../lib/auth-types';
+
+export type NotificationKind = 'ACTION' | 'INFO';
+export type NotificationButton = 'APPROVE' | 'REJECT';
+
+export type ResolutionOutcome =
+  | 'APPROVED' | 'REJECTED' | 'MIXED' | 'NOT_NEEDED' | 'SENT' | 'CLOSED' | 'CANCELLED' | 'RECEIVED' | 'SENT_BACK' | 'FINALISED' | 'SUPERSEDED';
+
+export interface Resolution {
+  outcome: ResolutionOutcome;
+  by_name: string | null;
+  at: string;
+}
+
+export interface WaitingLine {
+  line_id: string;
+  item_code: string;
+  item_name: string;
+  requested_quantity: string;
+  unit: string;
+}
+
+export interface Notification {
+  id: string;
+  seq: number;
+  event_type: string;
+  kind: NotificationKind;
+  title: string;
+  body: string;
+  link: string;
+  /** Empty once resolved. */
+  actions: NotificationButton[];
+  entity_type: 'REQUISITION' | 'TRANSFER' | 'COUNT' | 'STOCK_POSITION';
+  entity_id: string;
+  payload: Record<string, unknown>;
+  occurrences: number;
+  escalation_step: number;
+  created_at: string;
+  updated_at: string;
+  read_at: string | null;
+  acted_at: string | null;
+  resolved_at: string | null;
+  resolution: Resolution | null;
+}
+
+export interface NotificationList {
+  items: Notification[];
+  unread_count: number;
+  action_count: number;
+  last_seq: number;
+  node: string;
+}
+
+export type NotificationFilter = 'all' | 'unread' | 'action';
+
+/** The code an event type's buttons need (design 6.1); the server checks it again on the call. */
+export const ACTION_PERMISSION: Record<string, PermissionCode> = {
+  'requisition.approval_needed': 'requisition.approve',
+};
+
+/** Where the notification UI says an action came from (X-Notification-Channel, design 4.2). */
+export type NotificationChannel = 'LIVE' | 'CENTRE';
+
+/** Waiting lines of an approval notification (payload, design 8.1). */
+export function waitingLinesOf(notification: Notification): WaitingLine[] {
+  const lines = notification.payload.waiting_lines;
+  return Array.isArray(lines) ? (lines as WaitingLine[]) : [];
+}
+
+export const isOpenAction = (n: Notification) => n.kind === 'ACTION' && n.resolved_at === null;
