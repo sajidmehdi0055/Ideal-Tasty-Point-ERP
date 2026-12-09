@@ -181,3 +181,17 @@ GRANT SELECT, INSERT ON data_change, data_change_cursor TO :"runtime_role";
 GRANT UPDATE (location_ids, view_permission, live_version, seq, op, fields, home_node, changed_at) ON data_change TO :"runtime_role";
 GRANT UPDATE (last_seq) ON data_change_cursor TO :"runtime_role";
 GRANT UPDATE (live_version) ON stock_transfer, stock_requisition, stock_count TO :"runtime_role";
+
+-- Notifications P1b (migrations 202612110020_identity_approval_phone_session and
+-- 202612110030_platform_push; design phase-p1-notifications-design.md 11.2).
+-- Approval-phone sessions: the session guard trigger is what makes these
+-- column grants safe (absolute life only down except on entering the class,
+-- 7-day and 12-hour caps, Owner / Manager only).
+GRANT UPDATE (session_class, class_changed_at, absolute_expires_at) ON user_session TO :"runtime_role";
+-- Push: subscriptions, deliveries and lock-screen action tokens are never
+-- deleted (triggers); only their state columns are updatable (guards).
+GRANT SELECT, INSERT ON push_subscription, push_delivery, notification_action_token TO :"runtime_role";
+GRANT UPDATE (device_label, session_id, user_agent, lock_screen_ack_at, last_success_at, failure_count, disabled_at, disabled_reason)
+  ON push_subscription TO :"runtime_role";
+GRANT UPDATE (status, attempts, next_attempt_at, lease_until, http_status, sent_at) ON push_delivery TO :"runtime_role";
+GRANT UPDATE (used_at, outcome, http_status, error_code) ON notification_action_token TO :"runtime_role";
