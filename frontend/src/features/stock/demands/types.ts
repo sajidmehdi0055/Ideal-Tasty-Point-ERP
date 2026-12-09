@@ -66,7 +66,11 @@ export interface RequisitionLine {
   decided_at: string | null;
   allowed_quantity: string;
   sent_quantity: string;
+  /** Sum of every closure (Q-047: a cancelled transfer can reopen a closed line; a later closure adds to it). */
   closed_quantity: string;
+  /** Something was closed and nothing is open now. */
+  closed: boolean;
+  /** Reason of the latest closure; null when never closed. */
   close_reason: string | null;
   /** What the Store Keeper may still send now. */
   can_send_quantity: string;

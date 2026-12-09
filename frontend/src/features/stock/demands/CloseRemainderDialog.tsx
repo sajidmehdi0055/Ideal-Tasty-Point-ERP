@@ -22,7 +22,7 @@ interface CloseRemainderDialogProps {
  * Closing is final for that line.
  */
 export function CloseRemainderDialog({ demand, onDone, onStale, onClose }: CloseRemainderDialogProps) {
-  const lines = demand.lines.filter(line => line.close_reason === null && isPositiveQuantity(line.open_quantity));
+  const lines = demand.lines.filter(line => !line.closed && isPositiveQuantity(line.open_quantity));
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string>();

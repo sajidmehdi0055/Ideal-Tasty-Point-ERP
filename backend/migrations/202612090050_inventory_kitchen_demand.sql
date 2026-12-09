@@ -158,15 +158,20 @@ CREATE TABLE stock_requisition_decision (
       OR (decision = 'REJECT' AND approved_quantity IS NULL AND reason IS NOT NULL))
 );
 
--- 6. Closing an open remainder ("the rest is not coming"), with a reason. One per line, final.
+-- 6. Closing an open remainder ("the rest is not coming"), with a reason.
+-- Each closure is final and closes everything open at that moment. Q-047:
+-- when a transfer from the line is cancelled later, the cancelled quantity is
+-- open again and may be closed by a further closure record, so a line may
+-- have several (the closed quantity is their sum).
 CREATE TABLE stock_requisition_line_closure (
   id uuid PRIMARY KEY,
-  stock_requisition_line_id uuid NOT NULL UNIQUE REFERENCES stock_requisition_line(id) ON DELETE RESTRICT,
+  stock_requisition_line_id uuid NOT NULL REFERENCES stock_requisition_line(id) ON DELETE RESTRICT,
   closed_quantity numeric(18,6) NOT NULL CHECK (closed_quantity > 0),
   reason text NOT NULL CHECK (length(btrim(reason)) > 0 AND length(reason) <= 500),
   closed_by text NOT NULL CHECK (length(btrim(closed_by)) > 0),
   created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+CREATE INDEX stock_requisition_line_closure_line_idx ON stock_requisition_line_closure (stock_requisition_line_id, created_at);
 
 -- 7. Link to ADR-0011 transfers. A transfer belongs to at most one demand and
 -- then carries only lines of that demand.
@@ -178,16 +183,18 @@ CREATE INDEX stock_transfer_requisition_idx ON stock_transfer (stock_requisition
 CREATE INDEX stock_transfer_line_requisition_line_idx ON stock_transfer_line (stock_requisition_line_id) WHERE stock_requisition_line_id IS NOT NULL;
 
 -- 8. Line progress: derived, never stored. A cancelled transfer gives its
--- quantity back (OQ-3); a short receipt does not (OQ-4). approval_needed is
--- the line's snapshot OR the item's current setting (OQ-2).
+-- quantity back (OQ-3), also after a remainder was closed (Q-047: the closed
+-- quantity stays closed, the cancelled quantity is open again); a short
+-- receipt does not (OQ-4). approval_needed is the line's snapshot OR the
+-- item's current setting (OQ-2). closed = something was closed and nothing
+-- is open now.
 CREATE VIEW stock_requisition_line_progress AS
 SELECT x.line_id, x.stock_requisition_id, x.item_id, x.requested_quantity, x.approval_needed, x.approval_state,
-  x.allowed_quantity, x.sent_quantity, x.closed_quantity, x.closed,
-  CASE WHEN x.closed OR x.approval_state IN ('WAITING', 'REJECTED') THEN 0
-       ELSE GREATEST(x.allowed_quantity - x.sent_quantity, 0) END AS can_send_quantity,
-  CASE WHEN x.closed OR x.approval_state = 'REJECTED' THEN 0
-       WHEN x.approval_state = 'WAITING' THEN GREATEST(x.requested_quantity - x.sent_quantity, 0)
-       ELSE GREATEST(x.allowed_quantity - x.sent_quantity, 0) END AS open_quantity
+  x.allowed_quantity, x.sent_quantity, x.closed_quantity,
+  x.closed_quantity > 0 AND o.open_quantity = 0 AS closed,
+  CASE WHEN x.approval_state IN ('WAITING', 'REJECTED') THEN 0
+       ELSE GREATEST(x.allowed_quantity - x.sent_quantity - x.closed_quantity, 0) END AS can_send_quantity,
+  o.open_quantity
 FROM (
   SELECT l.id AS line_id, l.stock_requisition_id, l.item_id, l.requested_quantity,
     (l.needs_approval OR im.needs_kitchen_approval) AS approval_needed,
@@ -196,17 +203,21 @@ FROM (
     CASE WHEN d.decision = 'APPROVE' THEN d.approved_quantity WHEN d.decision = 'REJECT' THEN 0
          WHEN l.needs_approval OR im.needs_kitchen_approval THEN 0 ELSE l.requested_quantity END AS allowed_quantity,
     COALESCE(s.sent, 0) AS sent_quantity,
-    COALESCE(c.closed_quantity, 0) AS closed_quantity,
-    c.id IS NOT NULL AS closed
+    COALESCE(c.closed, 0) AS closed_quantity
   FROM stock_requisition_line l
   JOIN item_master im ON im.id = l.item_id
   LEFT JOIN stock_requisition_decision d ON d.stock_requisition_line_id = l.id
-  LEFT JOIN stock_requisition_line_closure c ON c.stock_requisition_line_id = l.id
+  LEFT JOIN (SELECT stock_requisition_line_id, sum(closed_quantity) AS closed
+             FROM stock_requisition_line_closure GROUP BY stock_requisition_line_id) c ON c.stock_requisition_line_id = l.id
   LEFT JOIN (SELECT tl.stock_requisition_line_id, sum(tl.sent_quantity) AS sent
              FROM stock_transfer_line tl JOIN stock_transfer t ON t.id = tl.stock_transfer_id
              WHERE t.status <> 'CANCELLED' AND tl.stock_requisition_line_id IS NOT NULL
              GROUP BY tl.stock_requisition_line_id) s ON s.stock_requisition_line_id = l.id
-) x;
+) x
+CROSS JOIN LATERAL (SELECT CASE
+  WHEN x.approval_state = 'REJECTED' THEN 0
+  WHEN x.approval_state = 'WAITING' THEN GREATEST(x.requested_quantity - x.sent_quantity - x.closed_quantity, 0)
+  ELSE GREATEST(x.allowed_quantity - x.sent_quantity - x.closed_quantity, 0) END AS open_quantity) o;
 
 -- Demand status derived from its lines (CANCELLED is stored only). NULL when
 -- the demand has no lines.

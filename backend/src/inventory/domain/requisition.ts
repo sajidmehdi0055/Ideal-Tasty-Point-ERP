@@ -110,7 +110,11 @@ export interface RequisitionLine {
   decided_at: string | null;
   allowed_quantity: string;
   sent_quantity: string;
+  /** Sum of every closure of the line (Q-047: a cancelled transfer can reopen a closed line; a later closure adds to it). */
   closed_quantity: string;
+  /** True when something was closed and nothing is open now (closing or deciding is then refused). */
+  closed: boolean;
+  /** Reason of the latest closure; null when the line was never closed. */
   close_reason: string | null;
   can_send_quantity: string;
   open_quantity: string;

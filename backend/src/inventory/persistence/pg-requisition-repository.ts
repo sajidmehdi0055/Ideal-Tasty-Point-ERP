@@ -167,7 +167,7 @@ export class PgRequisitionRepository implements RequisitionRepository {
         if (line.approval_state !== 'WAITING') {
           throw new AppError(409, 'ALREADY_DECIDED', `${ref} was already ${line.approval_state.toLowerCase()}; a decision is final`);
         }
-        if (line.close_reason !== null) throw new AppError(409, 'LINE_ALREADY_CLOSED', `${ref} was closed and cannot be decided`);
+        if (line.closed) throw new AppError(409, 'LINE_ALREADY_CLOSED', `${ref} was closed and cannot be decided`);
         if (entry.decision === 'REJECT' && entry.reason === undefined) {
           throw new AppError(400, 'REJECT_REASON_REQUIRED', `${ref}: a rejection needs a reason`);
         }
@@ -278,7 +278,7 @@ export class PgRequisitionRepository implements RequisitionRepository {
       );
       lines.forEach((line, i) => {
         const ref = `line ${line.line_no} (${line.item_name})`;
-        if (line.close_reason !== null) throw new AppError(409, 'LINE_ALREADY_CLOSED', `${ref} is already closed`);
+        if (line.closed) throw new AppError(409, 'LINE_ALREADY_CLOSED', `${ref} is already closed`);
         if (!open.rows[i]!.open) throw new AppError(409, 'NOTHING_OPEN', `${ref} has nothing open to close`);
       });
       for (const entry of input.lines) {

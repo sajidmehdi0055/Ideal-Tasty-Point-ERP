@@ -34,6 +34,7 @@ export function demandLine(no: number, itemId: string, name: string, overrides: 
     allowed_quantity: '20.000000',
     sent_quantity: '0.000000',
     closed_quantity: '0.000000',
+    closed: false,
     close_reason: null,
     can_send_quantity: '20.000000',
     open_quantity: '20.000000',

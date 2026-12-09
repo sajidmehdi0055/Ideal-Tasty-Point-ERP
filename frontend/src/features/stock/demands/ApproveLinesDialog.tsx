@@ -38,7 +38,7 @@ const plain = (value: string) => formatQuantity(value).full.replace(/,/g, '');
  * Decisions are final. One Save.
  */
 export function ApproveLinesDialog({ demand, onDone, onStale, onClose }: ApproveLinesDialogProps) {
-  const lines = demand.lines.filter(line => line.approval_state === 'WAITING' && line.close_reason === null);
+  const lines = demand.lines.filter(line => line.approval_state === 'WAITING' && !line.closed);
   const [rows, setRows] = useState<Record<string, Row>>(() =>
     Object.fromEntries(lines.map(line => [line.id, { choice: 'later' as Choice, quantity: plain(line.requested_quantity), reason: '' }])),
   );

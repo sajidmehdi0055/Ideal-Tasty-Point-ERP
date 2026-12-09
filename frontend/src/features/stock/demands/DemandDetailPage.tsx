@@ -145,9 +145,9 @@ function DemandDetail({ id }: { id: string }) {
 
   const demand = state.demand;
   const open = isOpenStatus(demand.status);
-  const waitingLines = demand.lines.filter(line => line.approval_state === 'WAITING' && line.close_reason === null);
+  const waitingLines = demand.lines.filter(line => line.approval_state === 'WAITING' && !line.closed);
   const readyLines = demand.lines.filter(line => isPositiveQuantity(line.can_send_quantity));
-  const openLines = demand.lines.filter(line => isPositiveQuantity(line.open_quantity) && line.close_reason === null);
+  const openLines = demand.lines.filter(line => isPositiveQuantity(line.open_quantity) && !line.closed);
   const sentAny = demand.lines.some(line => isPositiveQuantity(line.sent_quantity));
   const mayCancel = demand.status === 'OPEN' && !sentAny
     && (can('requisition.cancel') || (can('requisition.create') && demand.created_by === user.id));

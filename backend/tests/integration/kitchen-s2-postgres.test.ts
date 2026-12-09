@@ -528,6 +528,48 @@ describe('ADR-0019 S2: approval setting and kitchen demand (real PostgreSQL)', (
       expect(lineFor(await reload(r2), onion.id)).toMatchObject({ sent_quantity: '5.000000', open_quantity: '0.000000' });
     });
 
+    it('Q-047: cancelling a transfer after the remainder was closed opens the cancelled quantity again ("4 kg dobara khula ho"); closed stays closed', async () => {
+      const chicken = await newItem('Chicken', true);
+      const onion = await newItem('Onion', false);
+      const r = await createDemand(upperCook, [{ item_id: chicken.id, quantity: '6' }, { item_id: onion.id, quantity: '2' }]);
+      const line = lineFor(r, chicken.id).id;
+      await requisitions.decide(r.id, { lines: [{ line_id: line, decision: 'APPROVE', approved_quantity: '6' }] }, manager);
+      const sent = await sendFrom(r, [{ line_id: line, quantity: '4' }]);
+      const close = (reason: string) => call('keeper', 'POST', `/api/inventory/requisitions/${r.id}/close-lines`, { lines: [{ line_id: line, reason }] });
+      expect((await close('Rest not coming')).statusCode).toBe(200);
+      // The onion line is still fully open, so the demand is PARTLY_SENT; the chicken line: sent 4, closed 2, open 0.
+      expect(lineFor(await reload(r), chicken.id)).toMatchObject({ sent_quantity: '4.000000', closed_quantity: '2.000000', closed: true,
+        open_quantity: '0.000000', can_send_quantity: '0.000000' });
+      await transfers.cancel(sent!.transfer.id, 'Wrong truck', owner);
+      let now = await reload(r);
+      expect(lineFor(now, chicken.id)).toMatchObject({ sent_quantity: '0.000000', closed_quantity: '2.000000', closed: false,
+        close_reason: 'Rest not coming', open_quantity: '4.000000', can_send_quantity: '4.000000' });
+      expect(now.status).toBe('OPEN');
+      // The send cap follows: at most the 4 that are open again.
+      const tooMuch = await call('keeper', 'POST', `/api/inventory/requisitions/${r.id}/send`,
+        { from_location_id: place.store, lines: [{ line_id: line, quantity: '5' }] });
+      expect([tooMuch.statusCode, tooMuch.json().error]).toEqual([409, 'QUANTITY_EXCEEDS_OPEN']);
+      const again = await sendFrom(r, [{ line_id: line, quantity: '4' }, { line_id: lineFor(r, onion.id).id, quantity: '1' }]);
+      expect(again!.requisition.status).toBe('PARTLY_SENT');
+      // Cancel again, then close the reopened 4 with a second closure record.
+      await transfers.cancel(again!.transfer.id, 'Wrong truck again', owner);
+      expect((await reload(r)).status).toBe('OPEN');
+      const closedAgain = await close('Kitchen bought it locally');
+      expect(closedAgain.statusCode, closedAgain.body).toBe(200);
+      expect(lineFor(closedAgain.json(), chicken.id)).toMatchObject({ sent_quantity: '0.000000', closed_quantity: '6.000000', closed: true,
+        close_reason: 'Kitchen bought it locally', open_quantity: '0.000000' });
+      expect(closedAgain.json().status).toBe('OPEN'); // the onion line is still open
+      const records = (await admin.query(`SELECT closed_quantity::text AS q, reason FROM stock_requisition_line_closure
+        WHERE stock_requisition_line_id = $1 ORDER BY created_at`, [line])).rows;
+      expect(records).toEqual([{ q: '2.000000', reason: 'Rest not coming' }, { q: '4.000000', reason: 'Kitchen bought it locally' }]);
+      const twice = await close('again');
+      expect([twice.statusCode, twice.json().error]).toEqual([409, 'LINE_ALREADY_CLOSED']);
+      now = await reload(r);
+      expect(now.lines).toHaveLength(2);
+      // The stored status always equals the derived one (deferred check passed at every commit).
+      expect((await admin.query('SELECT status = inventory_requisition_derived_status(id) AS same FROM stock_requisition WHERE id = $1', [r.id])).rows[0].same).toBe(true);
+    });
+
     it('close remainder needs a reason; closed / nothing open are refused; the line is final', async () => {
       const onion = await newItem('Onion', false);
       const chicken = await newItem('Chicken', true);

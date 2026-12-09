@@ -40,7 +40,7 @@ export function SendFromDemandDialog({ demand, onSent, onStale, onClose }: SendF
   const [fromId, setFromId] = useState('');
   const [toId, setToId] = useState(demand.kitchen_location_id);
   const ready = demand.lines.filter(line => (parseQuantity(line.can_send_quantity) ?? 0n) > 0n);
-  const blocked = demand.lines.filter(line => line.close_reason === null && (line.approval_state === 'WAITING' || line.approval_state === 'REJECTED'));
+  const blocked = demand.lines.filter(line => !line.closed && (line.approval_state === 'WAITING' || line.approval_state === 'REJECTED'));
   const [quantities, setQuantities] = useState<Record<string, string>>(() => Object.fromEntries(ready.map(line => [line.id, plain(line.can_send_quantity)])));
   const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
   const [fieldErrors, setFieldErrors] = useState<{ from?: string | undefined; to?: string | undefined }>({});

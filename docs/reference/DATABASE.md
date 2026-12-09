@@ -1603,10 +1603,6 @@ Generated from migrations up to `202612090050_inventory_kitchen_demand` (18 appl
 
 - `stock_requisition_line_closure_stock_requisition_line_id_fkey`: `FOREIGN KEY (stock_requisition_line_id) REFERENCES stock_requisition_line(id) ON DELETE RESTRICT`
 
-**Unique constraints**
-
-- `stock_requisition_line_closure_stock_requisition_line_id_key`: `UNIQUE (stock_requisition_line_id)`
-
 **Check constraints**
 
 - `stock_requisition_line_closure_closed_by_check`: `CHECK (length(btrim(closed_by)) > 0)`
@@ -1621,8 +1617,8 @@ Generated from migrations up to `202612090050_inventory_kitchen_demand` (18 appl
 
 | Name | Kind | Definition |
 | --- | --- | --- |
+| `stock_requisition_line_closure_line_idx` | index | `USING btree (stock_requisition_line_id, created_at)` |
 | `stock_requisition_line_closure_pkey` | primary key | `USING btree (id)` |
-| `stock_requisition_line_closure_stock_requisition_line_id_key` | unique, backs constraint `stock_requisition_line_closure_stock_requisition_line_id_key` | `USING btree (stock_requisition_line_id)` |
 
 **Triggers**
 

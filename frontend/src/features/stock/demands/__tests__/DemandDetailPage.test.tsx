@@ -11,7 +11,7 @@ import type { StockTransfer } from '../../transfers/types';
 import * as api from '../api';
 import { DemandDetailPage } from '../DemandDetailPage';
 import type { Requisition } from '../types';
-import { DEMAND, DEMAND_LOCATIONS, MAIN_STORE, STORE_FREEZER, UPPER, UPPER_FREEZER } from './fixtures';
+import { DEMAND, DEMAND_LOCATIONS, demandLine, MAIN_STORE, STORE_FREEZER, UPPER, UPPER_FREEZER } from './fixtures';
 
 vi.mock('../api');
 vi.mock('../../api');
@@ -181,6 +181,25 @@ describe('Demand detail (ADR-0019 D-03)', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Send transfer' }));
     expect(await within(dialog).findByText(/The demand changed meanwhile/)).toBeInTheDocument();
     await waitFor(() => expect(api.getDemand).toHaveBeenCalledTimes(2));
+  });
+
+  it('Q-047: a line reopened by a cancelled transfer (closed 2, open 4) can be closed again; a fully closed line cannot', async () => {
+    const reopened: Requisition = { ...DEMAND, status: 'PARTLY_SENT', lines: [
+      demandLine(1, 'item-onion', 'Onion', { requested_quantity: '6.000000', allowed_quantity: '6.000000', sent_quantity: '0.000000',
+        closed_quantity: '2.000000', closed: false, close_reason: 'Rest not coming', can_send_quantity: '4.000000', open_quantity: '4.000000' }),
+      demandLine(2, 'item-salt', 'Salt', { requested_quantity: '3.000000', allowed_quantity: '3.000000', sent_quantity: '1.000000',
+        closed_quantity: '2.000000', closed: true, close_reason: 'Salt finished', can_send_quantity: '0.000000', open_quantity: '0.000000' }),
+    ] };
+    vi.mocked(api.closeDemandLines).mockResolvedValue(reopened);
+    render('MANAGER', reopened);
+    await userEvent.click(await screen.findByRole('button', { name: 'Close remainder' }));
+    const dialog = screen.getByRole('dialog', { name: 'Close remainder — REQ-000007' });
+    expect(within(dialog).getByRole('checkbox', { name: 'Close Onion' })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('checkbox', { name: 'Close Salt' })).toBeNull();
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Close Onion' }));
+    await userEvent.type(within(dialog).getByLabelText(/Reason/), 'Still not coming');
+    await userEvent.click(within(dialog).getByRole('button', { name: /Close 1 line/ }));
+    await waitFor(() => expect(api.closeDemandLines).toHaveBeenCalledWith('req-7', [{ line_id: 'line-1', reason: 'Still not coming' }]));
   });
 
   it('close remainder: tick lines, reason required; cancel: reason required', async () => {

@@ -47,7 +47,7 @@ export async function loadRequisitionLines(db: Queryable, requisitionId: string)
             CASE WHEN d.decision = 'APPROVE' THEN d.approved_quantity::numeric(18,6)::text END AS approved_quantity,
             d.reason AS decision_reason, d.decided_by, du.display_name AS decided_by_name, d.created_at AS decided_at,
             ${Q('p.allowed_quantity', 'allowed_quantity')}, ${Q('p.sent_quantity', 'sent_quantity')},
-            ${Q('p.closed_quantity', 'closed_quantity')}, c.reason AS close_reason,
+            ${Q('p.closed_quantity', 'closed_quantity')}, p.closed, c.reason AS close_reason,
             ${Q('p.can_send_quantity', 'can_send_quantity')}, ${Q('p.open_quantity', 'open_quantity')}
      FROM stock_requisition_line l
      JOIN stock_requisition_line_progress p ON p.line_id = l.id
@@ -55,7 +55,9 @@ export async function loadRequisitionLines(db: Queryable, requisitionId: string)
      JOIN uom_master um ON um.id = im.base_uom_id
      LEFT JOIN stock_requisition_decision d ON d.stock_requisition_line_id = l.id
      LEFT JOIN app_user du ON du.id::text = d.decided_by
-     LEFT JOIN stock_requisition_line_closure c ON c.stock_requisition_line_id = l.id
+     -- Q-047: a line may have several closures; the reason shown is the latest one's.
+     LEFT JOIN LATERAL (SELECT reason FROM stock_requisition_line_closure
+                        WHERE stock_requisition_line_id = l.id ORDER BY created_at DESC, id DESC LIMIT 1) c ON true
      WHERE l.stock_requisition_id = $1
      ORDER BY l.line_no`,
     [requisitionId],
