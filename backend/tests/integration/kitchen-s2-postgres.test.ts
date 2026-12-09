@@ -809,6 +809,14 @@ describe('ADR-0019 S2 migration: seeds and Down on other data (real PostgreSQL)'
     expect(Number((await pool.query(`SELECT count(*) FROM pgmigrations WHERE name = $1`, [S2_MIGRATION])).rows[0].count)).toBe(1);
   });
 
+  it('the import log accepts a KITCHEN actor after Up; Down refuses while such a row exists (history is never deleted)', async () => {
+    const { schema, pool } = await freshSchema();
+    await pool.query(`INSERT INTO import_batch (id, branch_id, kind, file_name, file_sha256, rows_total, rows_new, rows_skipped, actor_user_id, actor_role)
+      VALUES ($1, $2, 'units', 'units.csv', $3, 1, 1, 0, 'cook-1', 'KITCHEN')`, [randomUUID(), BRANCH, 'a'.repeat(64)]);
+    await expect(runAuthoritativeMigrateDown(connectionString!, schema)).rejects.toThrow(/import log has rows written by a Kitchen user/);
+    expect(Number((await pool.query(`SELECT count(*) FROM pgmigrations WHERE name = $1`, [S2_MIGRATION])).rows[0].count)).toBe(1);
+  });
+
   it('without S2 data, Down removes the S2 objects and requisition codes, restores the transfer functions; Up applies again', async () => {
     const { schema, pool } = await freshSchema();
     const fnBefore = (await pool.query(`SELECT md5(prosrc) AS h FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -824,6 +832,10 @@ describe('ADR-0019 S2 migration: seeds and Down on other data (real PostgreSQL)'
     const s1Line = (await pool.query(`SELECT prosrc FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
       WHERE n.nspname = $1 AND proname = 'inventory_validate_stock_transfer_line'`, [schema])).rows[0].prosrc as string;
     expect(s1Line).not.toMatch(/requisition|APPROVAL_REQUIRED/);
+    const importCheck = (await pool.query(`SELECT pg_get_constraintdef(c.oid) AS def FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid
+      JOIN pg_namespace n ON n.oid = t.relnamespace WHERE n.nspname = $1 AND c.conname = 'import_batch_actor_role_check'`, [schema])).rows[0].def as string;
+    expect(importCheck).not.toContain("'KITCHEN'");
+    expect(importCheck).toContain("'STORE_KEEPER'");
     await runAuthoritativeMigrate(connectionString!, schema);
     const fnAfter = (await pool.query(`SELECT md5(prosrc) AS h FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
       WHERE n.nspname = $1 AND proname = 'inventory_validate_stock_transfer_line'`, [schema])).rows[0].h;
