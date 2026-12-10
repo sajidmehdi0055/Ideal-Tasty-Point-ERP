@@ -106,3 +106,10 @@ A stolen or copied station password or session **stays valid until someone ends 
 
 - **Ticket header (PKQ-30):** a ticket shows the token number and the order type (CONFIRMED). Master's reading: Delivery / Takeaway / Dine-in, dine-in with its table; no customer name. DEFAULT (Master, as before): no customer phone or address. No answer or live event to a `STATION` session carries a customer name, phone or address.
 - **Ready at the counter (PKQ-31):** when the cashier confirms a handover before the department pressed Ready, those lines count as Ready, recorded with the cashier's name, and stock goes down then (CONFIRMED). This Ready is stamped with the cashier, not the screen; the screen shows the ticket as handed over (DEFAULT, Master). Plan R-39, R-85.
+
+## Update 2026-12-11 (review fixes, Master): ticket header and hand-over wording
+
+Recorded after the independent QA review of POS-2 found the documents disagreeing (pos-2-contract.md 20, MINOR-6). The decisions above are kept as written; these two readings apply:
+
+- **Ticket header:** a dine-in ticket shows its **table and no token**; takeaway and delivery tickets show the token (DEFAULT, Master; owner's words "Token number aor delivery/takeaway/tlab jis trha ka order ho woh dikhy die in dikhy"; plan R-35, R-112; contract 7.3).
+- **Ready at the counter:** "the screen shows the ticket as handed over" (D-01 additions) is read as: the department screen **removes the card** when the order is Done; the "handed over" record (Ready by the cashier, HANDOVER_READY) is in the audit and on the POS order (DEFAULT, Master; plan R-39 update, acceptance 12).
