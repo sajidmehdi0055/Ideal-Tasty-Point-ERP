@@ -195,6 +195,7 @@ What it does:
 1. **While the ERP keeps running** (several minutes):
    - checks that the file carries exactly the named version, and that it is newer than the installed one;
    - prepares the new version in a separate folder (`C:\ITP-ERP\staging`): downloads packages and builds;
+   - checks the data the new version needs (read only). If something must be fixed first, for example two names in POS setup that look the same, it lists them and stops with **UPDATE NOT DONE**: open POS setup, rename one of them, then run the update again;
    - makes a backup (**no backup, no update**).
 2. **Then the ERP is off for a short time** (usually under a minute):
    - stops the ERP;
@@ -446,6 +447,7 @@ The installer is written to stop with a clear message and to be safe to run agai
 2. The working tree must be clean, on the installed branch.
 3. `git clone --no-hardlinks` of `app` into `staging`; `fetch` from the bundle; the new commit must equal `-ExpectedCommit` and descend from the old one; `merge --ff-only`.
 4. `npm ci --ignore-scripts --prefer-offline` and both builds in `staging`. The ERP is still running.
+4a. `staging\backend\scripts\pre-update-check.sql` through `psql` as the owner (read only; skipped when the file is missing); any output line stops the update before anything is changed (pos-2-contract.md 20).
 5. Backup; `pgmigrations` row count noted.
 6. `control\update-in-progress.json` (old and new commit, backup file, migration count); stop and disable.
 7. Rename `app` to `app.previous` and `staging` to `app`.

@@ -11,20 +11,23 @@
       Already up to date: nothing happens.
    2. Prepares the new version in <InstallRoot>\staging: a copy of the program moved
       forward to the new commit, npm ci, builds of backend and frontend.
-   3. Backup (backup.ps1, as every night). No backup = no update.
+   3. Read-only data check of the new version (backend\scripts\pre-update-check.sql):
+      data that a new migration would refuse (e.g. look-alike names in POS setup) stops
+      the update here, with the rows to fix. Nothing was changed; the ERP keeps running.
+   4. Backup (backup.ps1, as every night). No backup = no update.
   Then the short stop:
-   4. Writes control\update-in-progress.json and stops the ERP.
-   5. Swaps the folders: app -> app.previous (kept, with its build, for going back),
+   5. Writes control\update-in-progress.json and stops the ERP.
+   6. Swaps the folders: app -> app.previous (kept, with its build, for going back),
       staging -> app.
-   6. Database migrations, then runtime grants (every time, backend/README.md).
-   7. Starts the ERP, waits for the health check, removes the marker.
+   7. Database migrations, then runtime grants (every time, backend/README.md).
+   8. Starts the ERP, waits for the health check, removes the marker.
 
   On a failure:
-  - in steps 1-3: nothing was changed; the installed version keeps running.
+  - in steps 1-4: nothing was changed; the installed version keeps running.
   - after the stop, before any database migration was applied: app.previous is swapped
     back and started ("UPDATE FAILED - OLD VERSION RUNNING"); no download, no rebuild.
   - after a migration was applied: the ERP stays stopped ("UPDATE FAILED - ERP STOPPED").
-    Going back then means restoring the backup from step 3, which needs the owner's
+    Going back then means restoring the backup from step 4, which needs the owner's
     approval (LOCAL-SERVER.md, "Full restore"). Call the Master.
 
   Power cut or closed window in the middle: the marker stays, and start.ps1 and the
@@ -139,7 +142,20 @@ function Switch-ToPrevious {
     }
 }
 
-# Steps 6 and 7: the program in app is the new one.
+# Step 3: read-only checks shipped with the new version, run while the ERP keeps running.
+# Each output line of the SQL is a problem a migration would refuse; then nothing is stopped.
+function Assert-PreUpdateCheck([string]$AppDir) {
+    $file = Join-Path $AppDir 'backend\scripts\pre-update-check.sql'
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return }
+    $problems = @(Invoke-ItpOwnerSql $settings $paths (Get-Content -LiteralPath $file -Raw) | Where-Object { "$_".Trim() -ne '' })
+    if ($problems.Count -gt 0) {
+        Write-Host 'These names in POS setup look the same (hidden characters are shown as <U+....>):' -ForegroundColor Red
+        foreach ($line in $problems) { Write-Host ('  ' + $line) -ForegroundColor Red }
+        throw 'some names look the same (listed above). Open POS setup, rename one of them, then run the update again. Nothing was changed.'
+    }
+}
+
+# Steps 7 and 8: the program in app is the new one.
 function Complete-Update($Marker) {
     Phase 'Database migrations and runtime grants'
     Invoke-ItpMigrate $settings $paths
@@ -268,6 +284,9 @@ try {
             if ((Get-Head $paths.Staging) -cne $ExpectedCommit) { throw 'the prepared program is not at the expected version. Nothing was changed.' }
             Invoke-ItpBuild $settings $paths $true $true $paths.Staging
             if (-not (Test-Built $paths.Staging)) { throw 'the build of the new version is incomplete. Nothing was changed.' }
+
+            Phase 'Checking the data for the new version (read only)'
+            Assert-PreUpdateCheck $paths.Staging
 
             Phase 'Backup before the update'
             $backup = Invoke-ItpBackup $settings $paths
