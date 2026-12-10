@@ -81,6 +81,7 @@ A recommendation is the Master's proposal, not an approved rule.
 
 | ID | Decision | Date | Record |
 |---|---|---|---|
+| Q-048 | Run the ERP now on one restaurant PC as server (10 PCs, one becomes server; UPS present); move to an online VPS when complete; Hostinger website hosting kept for the website | 2026-12-10 | [ADR-0022](../decisions/ADR-0022-local-server-first.md) |
 | Q-047 | A transfer from a demand line is cancelled after the line's remainder was closed: "4 kg dobara khula ho" — the cancelled quantity is open again (send or close it again with a reason); the closed remainder stays closed | 2026-12-09 | ADR-0019 (update 4) |
 | Q-046 | Opening stock, a plus adjustment or a stock-count gain of an approval item at a kitchen or kitchen freezer: "Sirf Owner/Manager" (other roles refused even with the permissions) | 2026-12-09 | ADR-0019 (update 3) |
 | Q-044 | Notifications (P1): six first events; approvals to every authorised person at once; escalation built but off by default; short lock-screen text; approve directly from the lock screen (approver's own login on that phone, phone lock as Owner policy, audited "from notification"); WhatsApp / SMS after the pilot; 30-minute logout kept except approval phones (12 h idle, 7 days max, Owner can end) | 2026-12-09 | docs/engineering/phase-p1-notifications-design.md §15 |
