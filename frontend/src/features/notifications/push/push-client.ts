@@ -32,7 +32,7 @@ export function browserEnv(): BrowserEnv {
   return {
     userAgent: nav?.userAgent ?? '',
     maxTouchPoints: nav?.maxTouchPoints ?? 0,
-    standalone: Boolean(win?.matchMedia?.('(display-mode: standalone)').matches || (nav as { standalone?: boolean } | undefined)?.standalone),
+    standalone: Boolean(win?.matchMedia?.('(display-mode: standalone)')?.matches || (nav as { standalone?: boolean } | undefined)?.standalone),
     hasServiceWorker: Boolean(nav && 'serviceWorker' in nav),
     hasPushManager: Boolean(win && 'PushManager' in win),
     hasNotification: Boolean(win && 'Notification' in win),
@@ -125,7 +125,7 @@ export function subscriptionInput(subscription: PushSubscription): { endpoint: s
  */
 export async function closeShownNotifications(): Promise<number> {
   try {
-    if (!browserEnv().hasServiceWorker) return 0;
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return 0;
     const reg = await navigator.serviceWorker.getRegistration('/');
     if (!reg || typeof reg.getNotifications !== 'function') return 0;
     const shown = await reg.getNotifications();
