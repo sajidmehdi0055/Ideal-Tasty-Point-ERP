@@ -24,7 +24,7 @@ Same route, auth and behaviour as P1a. Live data is opt-in per stream:
 
 | Request header | Meaning |
 |---|---|
-| `X-Live-Topics: TRANSFER,REQUISITION,COUNT,STOCK_POSITION` | Types the app may show. Unknown names are ignored. The server keeps only the types whose view permission the user holds now: TRANSFER needs `transfer.view`, REQUISITION `requisition.view`, COUNT `count.view`, STOCK_POSITION `stock.view`. |
+| `X-Live-Topics: TRANSFER,REQUISITION,COUNT,STOCK_POSITION,MENU` | Types the app may show. Unknown names are ignored. The server keeps only the types whose view permission the user holds now: TRANSFER needs `transfer.view`, REQUISITION `requisition.view`, COUNT `count.view`, STOCK_POSITION `stock.view`, MENU `menu.view` (POS-1). |
 | `Last-Event-ID: v2:<node>:<notification seq>:<data seq>` | Resume both notifications and data. A v1 id (`v1:<node>:<seq>`) resumes notifications only and starts data from now with a `data_reset`. |
 
 **Without `X-Live-Topics` nothing changes**: no `data` / `data_reset`, `hello` without `data_seq` / `topics`, v1 ids (P1a clients are unchanged).
@@ -48,6 +48,7 @@ With topics accepted, `notification` messages also carry v2 ids, so the last id 
 
 | COUNT (L2) | `id`, `count_number`, `location_id`, `location_name`, `scope`, `status`, `round`, `line_count`, `counted_line_count`, `started_by`, `started_by_name`, `created_at`, `updated_at`, `submitted_at`, `finalised_at`, `live_version` |
 | STOCK_POSITION (L2, `stock.view` only) | `item_id`, `location_id`, `quantity` (the balance), `ledger_seq`, `live_version` (= `ledger_seq`); the event `id` is `<item_id>:<location_id>` |
+| MENU (POS-1, `menu.view` only; [pos-1-contract.md](pos-1-contract.md) 6) | `menu_version`, `live_version` (both = the branch's menu version). One row per branch: `entity_key` and the event `id` are `MENU`, no location (a Kitchen user never receives it). Written by `appendMenuChange` at the end of every transaction that raised the menu version; an import gives one `data_reset` for `MENU`. Screens read the selling menu (or their visible page) again; no row data. |
 
 **Blind count (design 5.6):** a COUNT change carries **no figure of any kind** (counted, book, difference, balance): `counted_line_count` is how many lines have a value. A counter (`count.view` / `count.enter` without `stock.view`) is never offered STOCK_POSITION as a topic and never receives one; a screen showing a count reads it again through the count API, which hides book figures from counters.
 

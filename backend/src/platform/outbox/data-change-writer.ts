@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg';
 import { nodeId } from '../node.js';
-import { isPairLocked, isRecordLocked, type LockedRecordType, type StockPair } from './record-locks.js';
+import { addBulkType, isBulkMode, isPairLocked, isRecordLocked, type LockedRecordType, type StockPair } from './record-locks.js';
 
 /**
  * Live data changes (ADR-0021 D-02; design docs/engineering/live-data-events-design.md
@@ -10,9 +10,9 @@ import { isPairLocked, isRecordLocked, type LockedRecordType, type StockPair } f
  */
 export type DataChangeType = 'TRANSFER' | 'REQUISITION' | 'COUNT';
 
-/** The view permission of each type (design 5.1), also used for BULK rows. */
-export const VIEW_PERMISSION: Record<DataChangeType | 'STOCK_POSITION', string> = {
-  TRANSFER: 'transfer.view', REQUISITION: 'requisition.view', COUNT: 'count.view', STOCK_POSITION: 'stock.view',
+/** The view permission of each type (design 5.1), also used for BULK rows. MENU: POS-1 (pos-1-contract.md 6.1). */
+export const VIEW_PERMISSION: Record<DataChangeType | 'STOCK_POSITION' | 'MENU', string> = {
+  TRANSFER: 'transfer.view', REQUISITION: 'requisition.view', COUNT: 'count.view', STOCK_POSITION: 'stock.view', MENU: 'menu.view',
 };
 
 export interface DataChangeInput {
@@ -156,6 +156,46 @@ export async function appendBulkChanges(client: PoolClient, branchId: string, ty
        RETURNING d.seq
      )
      SELECT count(*) AS n, pg_notify('data_change', $1) FROM written`,
-    values: [branchId, types.length, types, types.map(type => VIEW_PERMISSION[type as DataChangeType] ?? 'stock.view'), nodeId()],
+    values: [branchId, types.length, types, types.map(type => VIEW_PERMISSION[type as keyof typeof VIEW_PERMISSION] ?? 'stock.view'), nodeId()],
   });
+}
+
+/**
+ * POS-1 (docs/engineering/pos-1-contract.md 6.1): the selling menu's "read it
+ * again" signal, one MENU row per branch (`entity_key` 'MENU', no location,
+ * `menu.view`), live_version = the menu version. Called once at the end of
+ * every transaction that raised the branch's menu version. ONE named
+ * statement that (a) refuses unless this transaction raised that version
+ * (`pos_menu_version.raised_tx`; the version row is the transaction's lock,
+ * DataChangeLockError otherwise), (b) draws one data seq, (c) upserts the
+ * row, (d) NOTIFY data_change. In an import (bulk mode) the type is only
+ * collected and becomes one BULK row (a `data_reset` for MENU) at its end.
+ */
+export async function appendMenuChange(client: PoolClient, branchId: string, menuVersion: string): Promise<void> {
+  if (isBulkMode(client)) {
+    addBulkType(client, branchId, 'MENU');
+    return;
+  }
+  const result = await client.query<{ seq: string }>({
+    name: 'live-data-menu-writer-v1',
+    text: `WITH raised AS (
+       SELECT version FROM pos_menu_version WHERE branch_id = $1 AND raised_tx = pg_current_xact_id() AND version = $2::bigint
+     ), drawn AS (
+       INSERT INTO data_change_cursor AS c (branch_id, last_seq) SELECT $1, 1 FROM raised
+       ON CONFLICT (branch_id) DO UPDATE SET last_seq = c.last_seq + 1
+       RETURNING last_seq
+     ), written AS (
+       INSERT INTO data_change AS d (branch_id, entity_type, entity_key, entity_id, location_ids, view_permission, live_version, seq, op, fields, home_node)
+       SELECT $1, 'MENU', 'MENU', NULL, '{}'::uuid[], $3, $2::bigint, drawn.last_seq, 'UPSERT',
+              jsonb_build_object('menu_version', $2::text, 'live_version', $2::text), $4
+       FROM drawn
+       ON CONFLICT (branch_id, entity_type, entity_key) DO UPDATE SET
+         location_ids = EXCLUDED.location_ids, view_permission = EXCLUDED.view_permission, live_version = EXCLUDED.live_version,
+         seq = EXCLUDED.seq, op = EXCLUDED.op, fields = EXCLUDED.fields, home_node = EXCLUDED.home_node, changed_at = clock_timestamp()
+       RETURNING d.seq
+     )
+     SELECT w.seq::text AS seq, pg_notify('data_change', $1) AS notified FROM written w`,
+    values: [branchId, menuVersion, VIEW_PERMISSION.MENU, nodeId()],
+  });
+  if (result.rows.length !== 1) throw new DataChangeLockError();
 }
