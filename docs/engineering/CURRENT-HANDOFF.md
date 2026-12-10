@@ -1,4 +1,31 @@
-# Current Handoff — POS / Kitchen screen / Purchaser plan approved, owner answers recorded, ADR-0023, answers of 2026-12-11 — fast-forwarded to main 1dbea34, NOT pushed
+# Current Handoff — POS-1 menu, departments, POS counters, tables (setup) — fast-forwarded to main 5d2483b, NOT pushed at merge time
+
+Date: 2026-12-11. Branch `feat/pos-1` (contract d672208, backend + frontend built in parallel, merged 056abb5, review fixes 20d5c30..9b0b0cc). Authority: owner-approved plan v0.2 (POS-1). Merge under AGENTS.md by the Master.
+
+## What
+
+- Migration `202612120010_pos_menu_setup.sql` (14 tables, guards, append-only audit and price history, menu version); permissions `menu.view`, `menu.manage`, `menu.price`, `pos.setup`. **Upgrade:** run the migration and re-run `runtime-grants.sql` (owner approval needed for `erp_local`).
+- API `/api/pos/menu` (whole selling menu, ETag / 304, in-memory copy per version) and setup routes; live `MENU` event.
+- Screens `/pos-setup/*`: Menu, item / deal forms, Add-ons, Prices (with history), Departments, Counters, Tables, Preview. Menu import (POS-1b) not built: waits for the owner's export file (PKQ-02).
+
+## Verification
+
+Backend 60 files / 1396 tests; frontend 82 files / 979 tests; db:reference up to date. Speed: GET /api/pos/menu p95 38-45 ms built, 15 ms from memory, 3.5 ms 304 (400 items / 1000 sizes); live update 0.26-0.33 s.
+
+## Independent review
+
+- QA PASS WITH NOTES and Security PASS WITH NOTES on 056abb5 → fixed → combined QA + Security re-check **PASS WITH NOTES** on 5d2483b.
+- Open MINOR follow-ups (next POS slice): ZWNJ/ZWJ/LRM/RLM at name ends make look-alike duplicates (strip at ends, ignore in the uniqueness key); refuse U+2028/2029, U+2060-2064 and Hangul fillers; give the menu speed test its own longer timeout (flaky under load); friendlier wording for the refused-character message.
+
+## In progress / next
+
+1. POS-2 (orders, kitchen screens, STATION login): contract on `feat/pos-2` (Security design review PASS WITH NOTES); backend building; POS screen and kitchen screen built, waiting for the backend.
+2. Open owner questions: see OWNER-QUESTIONS.md; owner acceptance of the station-login risk (blocks the POS-2 merge) and of plain HTTP (before installation).
+3. GitHub: the owner allowed pushes on 2026-12-10; push main after each merge.
+
+---
+
+## Previous handoff — POS / Kitchen screen / Purchaser plan approved, owner answers recorded, ADR-0023, answers of 2026-12-11 — fast-forwarded to main 1dbea34, NOT pushed
 
 Date: 2026-12-10 / 2026-12-11. Branches `docs/pos-answers-2` (main 9378761) and `docs/pos-answers-3` (main 1dbea34: PKQ-05, 12 to 14, 27 to 31; ADR-0023 update: station screens never log out on their own) (docs only). Authority: owner approval "Paln k mtabiq Kam shoro kr do agr Kuch pochna Howa to poch lena" and his form answers of 2026-12-10 (PKQ-01, 03, 04, 18 to 25, WiFi), quoted exactly in the plan B.10. Merge under AGENTS.md by the Master.
 
@@ -17,34 +44,6 @@ Date: 2026-12-10 / 2026-12-11. Branches `docs/pos-answers-2` (main 9378761) and 
 2. Open owner questions: PKQ-02 (menu export file), PKQ-06 to PKQ-11 (per slice), PKQ-15, PKQ-16 (PUR-2), PKQ-26 (recipe change approval, before RCP-1). PKQ-05 (Pay & Send, R-43), PKQ-12 to PKQ-14 (Purchaser: WiFi until VPS, shop, bill photo; R-101 to R-103) and PKQ-27 to PKQ-31 (new order after a paid bill, Cashier may close the day, department screens never log out by themselves — ADR-0023 update, ticket header, handover without Ready) answered 2026-12-11 (plan B.10).
 3. Owner: acceptance of the plain-HTTP risk before installation (customers get no WiFi, 2026-12-10), and of the station-login risk (PKQ-29; explained 2026-12-10, blocks the POS-2 merge).
 4. Deliver main to the owner's computer when the desktop app is connected (last delivered: 2ad6769).
-
----
-
-## Previous handoff — Phase P1b phone push, lock-screen Approve, approval-phone sessions — fast-forwarded to main c737059, NOT pushed
-
-Date: 2026-12-10. Branch `feat/notifications-p1b` (from main 1a575a0, merged with main 23b02d1). Authority: owner decisions Q-044 (notifications design §15 / §15.1, ADR-0014 approval-phone update). Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; additive migrations `202612110020` approval-phone session and `202612110030` push, not run on any real database).
-
-## What
-
-- Web Push with VAPID using node:crypto only; endpoint allow-list; short lock-screen text; delivery loop; lock-screen Approve by single-use 15-minute token (hash stored, bound to user + session + device + decision; wrong-device attempts audited and not consuming); Reject and iPhone open the app.
-- Approval-phone session class (Owner / Manager + subscription with screen-lock tick; 12 h idle, 7 days; fallback); Users → Devices with End session (also expired logins that still receive alerts); demand lines show "from phone notification" (device name only for `users.manage`).
-- Service worker and manifest served by the API (CSP `worker-src` / `manifest-src`); push off unless VAPID keys are set (`npm run push:keys`; never commit keys). **Push stays off on the LAN; real phones need HTTPS (P3)** — checklist in docs/engineering/notifications-p1b-contract.md ("BLOCKED until P3").
-- Ledger bar wording "N new changes". **Upgrade:** re-run `runtime-grants.sql`.
-
-## Verification
-
-Backend 57 files / 1355 tests; frontend 879; Linux smoke test 22 checks; Chromium e2e 18 / 18 with a push-service stub; reference docs up to date; upgrade from main 23b02d1 with demo data, Down / Up verified.
-
-## Independent review
-
-- Security PASS WITH NOTES on 6c0ffe2 → fixed, **PASS** on c737059 (two frontend items taken from the summary, verified live by QA where noted below).
-- QA PASS WITH NOTES on 6c0ffe2 → fixed, **PASS** on c737059. Covered only by the builder's integration tests, not reproduced live: Kitchen scope at send time, limiter eviction, notifications closed on logout.
-
-## In progress / next
-
-1. POS + Kitchen screen + Purchaser plan approved 2026-12-10 (plan v0.2, ADR-0023); POS-1 being built. Open: PKQ-02, PKQ-05 to PKQ-16, PKQ-26.
-2. Owner: acceptance of the plain-HTTP risk before installation (customers get no WiFi, 2026-12-10).
-3. Deliver main to the owner's computer when the desktop app is connected (last delivered: 9648e09).
 
 ---
 
