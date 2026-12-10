@@ -48,12 +48,15 @@ describe('POS-2 navigation (contract 11.1)', () => {
     const src = resolve(__dirname, '../../..');
     const routes = readFileSync(resolve(src, 'app/routes.ts'), 'utf8');
     expect(routes).toContain("posOrder: () => import('../features/pos/order')");
-    expect(routes).toContain("kds: () => import('../features/kitchen-screen/KdsPage')");
+    expect(routes).toContain("kds: () => import('../features/kitchen-screen')");
+    expect(routes).toContain("KdsPage: screen('kds', 'KdsPage')");
     const app = readFileSync(resolve(src, 'App.tsx'), 'utf8');
     for (const path of ['/pos', '/pos/days', '/kds']) expect(app).toContain(`path="${path}"`);
     for (const file of ['App.tsx', 'app/routes.ts', 'app/shell/nav-items.ts', 'app/shell/breadcrumbs.ts', 'app/shell/AppShell.tsx', 'main.tsx']) {
       const text = readFileSync(resolve(src, file), 'utf8');
-      expect(text, file).not.toMatch(/^import[^;]*features\/(pos|kitchen-screen)/m);
+      // The one allowed static import: the small eager STATION gate (pos-2-contract 18.4), never the kds chunk itself.
+      const imports = text.split('\n').filter(line => /^import[^;]*features\/(pos|kitchen-screen)/.test(line));
+      expect(imports, file).toEqual(file === 'App.tsx' ? ["import { isStationUser, StationAwareLoginPage, StationScreen } from './features/kitchen-screen/station-gate';"] : []);
     }
   });
 });

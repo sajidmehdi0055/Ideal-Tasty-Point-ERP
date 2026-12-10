@@ -1,27 +1,31 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { NoAccessState, PageIntro } from '../../design-system/components';
 import { useCan } from '../../lib/auth';
-import { useNotifications } from '../notifications/NotificationsProvider';
+import { useExtraLiveTopics, useNotifications } from '../notifications/NotificationsProvider';
 import { ConnectionDot, NotConnectedBar, useNotConnected } from './ConnectionBar';
 import { KdsBoardView } from './KdsBoardView';
-import { KDS_TICKET_TOPIC, useExtraLiveTopics } from './shared-duplicates';
 import { isSoundEnabled, setSoundEnabled } from './sound';
 import type { KdsDepartment } from './types';
-import { useBoardMeta, useKdsBoard } from './use-kds-board';
+import { KDS_TICKET_TOPIC, useBoardMeta, useKdsBoard } from './use-kds-board';
 
 /**
  * `/kds` — "Kitchen screens", the All departments view for Owner / Manager
  * (pos-2-contract 11.1, 11.4): department chips (All · Pizza · …), the
  * department name on each card, Ready / Undo with `kds.ticket.ready`. It asks
  * KDS_TICKET on the ONE app stream only while it is open (9.5); a chip change
- * reads that department's board (one request).
+ * reads that department's board (one request). A fresh `hello` carrying
+ * KDS_TICKET (nothing caught up) reads the board again.
  */
 export function KdsPage() {
   const can = useCan();
   const [departmentId, setDepartmentId] = useState<string | null>(null);
   const [departments, setDepartments] = useState<KdsDepartment[]>([]);
   const canView = can('kds.ticket.view');
-  useExtraLiveTopics(canView ? [KDS_TICKET_TOPIC] : []);
+  // A fresh connection caught nothing up: the board is read again (9.5). A resumed one brings the missed events.
+  const [freshHellos, setFreshHellos] = useState(0);
+  useExtraLiveTopics(canView ? [KDS_TICKET_TOPIC] : [], hello => {
+    if (hello.fresh) setFreshHellos(count => count + 1);
+  });
   const status = useNotifications()?.status ?? 'connecting';
   const live = status === 'live';
   const notConnected = useNotConnected(live);
@@ -77,6 +81,7 @@ export function KdsPage() {
       <DepartmentBoard
         key={departmentId ?? 'all'}
         departmentId={departmentId}
+        freshHellos={freshHellos}
         canAct={can('kds.ticket.ready')}
         onDepartments={list => {
           if (departmentId === null) setDepartments(list);
@@ -88,15 +93,25 @@ export function KdsPage() {
 
 function DepartmentBoard({
   departmentId,
+  freshHellos,
   canAct,
   onDepartments,
 }: {
   departmentId: string | null;
+  /** Counts the fresh hellos of the app stream; each new one reads the board again. */
+  freshHellos: number;
   canAct: boolean;
   onDepartments: (departments: KdsDepartment[]) => void;
 }) {
   const controller = useKdsBoard({ departmentId, autoLoad: true });
   const meta = useBoardMeta(controller.store);
+  const { reload } = controller;
+  const seenHellos = useRef(freshHellos);
+  useEffect(() => {
+    if (freshHellos === seenHellos.current) return;
+    seenHellos.current = freshHellos;
+    reload();
+  }, [freshHellos, reload]);
   const report = useRef(onDepartments);
   useLayoutEffect(() => {
     report.current = onDepartments;

@@ -36,9 +36,9 @@ const loaders = {
   posPlaces: () => import('../features/pos/setup/PlacesPages'),
   posPreview: () => import('../features/pos/setup/PreviewPage'),
   // POS-2 (docs/engineering/pos-2-contract.md 11.1): the Counter and Business days share the chunk `posOrder`;
-  // the Kitchen screens page (`kds`) is built by the Frontend-KDS agent in features/kitchen-screen.
+  // `/kds` (Kitchen screens) loads from the kitchen-screen chunk entry, so it shares the `kds` chunk with the STATION app.
   posOrder: () => import('../features/pos/order'),
-  kds: () => import('../features/kitchen-screen/KdsPage'),
+  kds: () => import('../features/kitchen-screen'),
 } satisfies Record<string, Loader>;
 
 type LoaderKey = keyof typeof loaders;

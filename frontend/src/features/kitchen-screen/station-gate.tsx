@@ -2,7 +2,7 @@ import { lazy, Suspense, useMemo } from 'react';
 import { AuthContext, useAuth, type AuthContextValue } from '../../lib/auth';
 import { safeStorageGet, safeStorageSet } from '../../lib/safe-storage';
 import { LoginPage } from '../auth/LoginPage';
-import { isStationUser } from './shared-duplicates';
+import type { CurrentUser } from '../../lib/auth-types';
 
 /**
  * The small, eagerly loaded part of the department screen (pos-2-contract
@@ -12,7 +12,10 @@ import { isStationUser } from './shared-duplicates';
  * is in the main chunk.
  */
 
-export { isStationUser };
+/** A department screen login (role STATION, ADR-0023; lib/auth-types.ts `Role`). */
+export function isStationUser(user: Pick<CurrentUser, 'role'> | null | undefined): boolean {
+  return user?.role === 'STATION';
+}
 
 /**
  * Login page after a department screen's session was ended from elsewhere

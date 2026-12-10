@@ -6,10 +6,9 @@ import { startNotificationStream, type StreamController, type StreamStatus } fro
 import { ConnectionDot, NotConnectedBar, useNotConnected } from './ConnectionBar';
 import { KdsBoardView } from './KdsBoardView';
 import { KDS_TEXT } from './messages';
-import { KDS_TICKET_TOPIC, type StationUser } from './shared-duplicates';
 import { isSoundEnabled, setSoundEnabled, unlockSound } from './sound';
 import { forgetStationScreen, rememberStationScreen } from './station-gate';
-import { useKdsBoard } from './use-kds-board';
+import { KDS_TICKET_TOPIC, useKdsBoard } from './use-kds-board';
 
 /**
  * The department screen app for a STATION login (pos-2-contract 5, 9.5, 11.1,
@@ -161,11 +160,10 @@ function StartOverlay({ onStart }: { onStart: () => void }) {
 
 export function StationApp() {
   const { user, logout } = useAuth();
-  const station = user as StationUser | null;
-  const departmentName = station?.pos_department?.name ?? station?.display_name ?? 'Kitchen screen';
+  const departmentName = user?.pos_department?.name ?? user?.display_name ?? 'Kitchen screen';
   const [streamStatus, setStreamStatus] = useState<StreamStatus>('connecting');
   const [started, setStarted] = useState(false);
-  const board = useKdsBoard({ departmentId: station?.pos_department?.id ?? null, autoLoad: false, askDepartment: false });
+  const board = useKdsBoard({ departmentId: user?.pos_department?.id ?? null, autoLoad: false, askDepartment: false });
   const { reload } = board;
   const live = streamStatus === 'live';
   const notConnected = useNotConnected(live);

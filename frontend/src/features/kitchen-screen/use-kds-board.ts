@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ApiError } from '../../lib/api-client';
-import { LIVE_RESET_DEBOUNCE_MS, subscribeLive, type LiveEvent } from '../../lib/live';
+import { LIVE_RESET_DEBOUNCE_MS, subscribeLive, type LiveEvent, type LiveType } from '../../lib/live';
 import { getKdsBoard, getKdsTicket, markTicketReady, recallTicket } from './api';
 import { KdsBoardStore, type BoardLists, type BoardMeta, type CardView, type KdsAction } from './board-store';
 import { describeKdsError } from './messages';
-import { KDS_TICKET_TOPIC } from './shared-duplicates';
 import { beepForNewTickets } from './sound';
 import type { KdsTicket } from './types';
 
@@ -39,6 +38,9 @@ function isKdsTicket(fields: unknown): fields is KdsTicket {
   const row = fields as Partial<KdsTicket> | null;
   return !!row && typeof row.id === 'string' && typeof row.live_version === 'string' && typeof row.status === 'string';
 }
+
+/** The department screen's live type (lib/live.ts LIVE_TOPICS, contract 9.1). */
+export const KDS_TICKET_TOPIC: LiveType = 'KDS_TICKET';
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 

@@ -1,6 +1,6 @@
-import type { CurrentUser, Role } from '../../../lib/auth-types';
+import type { CurrentUser } from '../../../lib/auth-types';
 import type { LiveEvent } from '../../../lib/live';
-import type { StationUser } from '../shared-duplicates';
+import { fakeUser } from '../../../test/auth';
 import type { KdsBoard, KdsTicket, KdsTicketLine } from '../types';
 
 /**
@@ -10,7 +10,8 @@ import type { KdsBoard, KdsTicket, KdsTicketLine } from '../types';
  */
 
 export const SERVER_TIME = '2026-12-13T12:00:00.000Z';
-export const PIZZA = { id: 'dep-pizza', name: 'Pizza' };
+/** The department of the shared `fakeUser('STATION')` (src/test/auth.tsx). */
+export const PIZZA = { id: 'd1', name: 'Pizza' };
 export const DRINKS = { id: 'dep-drinks', name: 'Cold drinks' };
 
 export function kdsLine(overrides: Partial<KdsTicketLine> = {}): KdsTicketLine {
@@ -89,19 +90,9 @@ export function ticketEvent(ticket: KdsTicket): LiveEvent {
   return { type: 'KDS_TICKET', id: ticket.id, version: ticket.live_version, op: 'UPSERT', fields: ticket as unknown as Record<string, unknown> };
 }
 
-/** A department screen login (role STATION; `pos_department` as the contract's UserBasics). */
-export function stationUser(overrides: Partial<StationUser> = {}): StationUser {
-  return {
-    id: 'user-station-pizza',
-    username: 'pizza.screen',
-    display_name: 'Pizza screen',
-    role: 'STATION' as Role,
-    branch_id: 'branch-main',
-    must_change_password: false,
-    permissions: ['kds.ticket.view', 'kds.ticket.ready'],
-    pos_department: PIZZA,
-    ...overrides,
-  };
+/** A department screen login: the shared `fakeUser('STATION')` (role STATION, `pos_department` Pizza d1). */
+export function stationUser(overrides: Partial<CurrentUser> = {}): CurrentUser {
+  return fakeUser('STATION', overrides);
 }
 
 export function loginResult(user: CurrentUser, token = 'token-1') {
