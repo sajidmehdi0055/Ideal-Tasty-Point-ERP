@@ -108,7 +108,7 @@ export class AddonStore {
         sort_order: patch.sort_order ?? current.sort_order, active: patch.active ?? current.active,
       };
       if (JSON.stringify(current) === JSON.stringify(next)) return new Unchanged((await loadGroup(client, auth.branchId, id))!);
-      if (next.name.toLowerCase() !== current.name.toLowerCase()) {
+      if (next.name !== current.name) {
         const existing = await groupWithName(client, auth.branchId, next.name, id);
         if (existing) throw duplicateGroupName(existing);
       }
@@ -155,7 +155,7 @@ export class AddonStore {
         sort_order: patch.sort_order ?? current.sort_order, active: patch.active ?? current.active,
       };
       if (JSON.stringify(current) === JSON.stringify(next)) return new Unchanged((await loadGroup(client, auth.branchId, groupId))!);
-      if (next.name.toLowerCase() !== current.name.toLowerCase()) {
+      if (next.name !== current.name) {
         const same = (await client.query<{ id: string }>(
           'SELECT id FROM menu_addon WHERE addon_group_id = $1 AND pos_name_key(name) = pos_name_key($2) AND id <> $3', [groupId, next.name, addonId],
         )).rows[0];

@@ -7,40 +7,52 @@ import { cursorParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText
  */
 
 /**
- * Characters refused in every name (contract 5.1): C0 and C1 controls, DEL, the
- * bidi embeddings / overrides (U+202A … U+202E) and isolates (U+2066 … U+2069),
- * the byte-order mark U+FEFF and the zero-width space U+200B; since the POS-1
- * re-check (pos-2-contract 19) also the line / paragraph separators U+2028 /
- * U+2029, the invisible operators U+2060 … U+2064 (word joiner …) and the
- * Hangul fillers U+115F, U+1160, U+3164, U+FFA0. ZWNJ / ZWJ (U+200C / U+200D)
- * and LRM / RLM (U+200E / U+200F) stay allowed inside a name: Urdu needs them.
+ * Characters refused in every name and Urdu name (contract 5.1; POS-1 re-check,
+ * pos-2-contract 19; review fix S-MINOR-1, 20): every control character (Cc),
+ * the line / paragraph separators U+2028 / U+2029, the Braille blank U+2800 and
+ * every Default_Ignorable_Code_Point (soft hyphen, combining grapheme joiner,
+ * Arabic letter mark, Hangul fillers, ZWSP, bidi embeddings / overrides /
+ * isolates, word joiner and invisible operators, variation selectors, BOM, tags
+ * …) except ZWNJ / ZWJ / LRM / RLM (U+200C … U+200F): Urdu needs those inside
+ * a name. Order free text uses the same set (order-schemas.ts).
  */
-const REFUSED_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u115f\u1160\u200b\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u2069\u3164\ufeff\uffa0]/;
-const noRefused = (value: string) => !REFUSED_CHARACTERS.test(value);
+export const REFUSED_CHARACTERS = /[\p{Cc}\u2028\u2029\u2800]|(?![\u200c-\u200f])\p{Default_Ignorable_Code_Point}/u;
+export const noRefused = (value: string) => !REFUSED_CHARACTERS.test(value);
 /** Plain staff wording (POS-1 re-check, pos-2-contract 19). */
 export const REFUSED_MESSAGE = 'Name has a hidden or special character. Please retype it.';
 /**
  * At least one visible character: not only white space, format characters
- * (ZWNJ, RLM, word joiner …), controls or Hangul fillers (which look blank).
+ * (ZWNJ, RLM, word joiner …), controls, Hangul fillers or the Braille blank
+ * U+2800 (which look blank).
  */
-const VISIBLE_CHARACTER = /[^\p{White_Space}\p{Cf}\p{Cc}\u115f\u1160\u3164\uffa0]/u;
-const hasVisible = (value: string) => VISIBLE_CHARACTER.test(value);
+const VISIBLE_CHARACTER = /[^\p{White_Space}\p{Cf}\p{Cc}\p{Default_Ignorable_Code_Point}\u2800]/u;
+export const hasVisible = (value: string) => VISIBLE_CHARACTER.test(value);
 const VISIBLE_MESSAGE = 'must contain at least one visible character';
 
 /**
  * ZWNJ, ZWJ, LRM and RLM (and white space) at the start or end of a name are
  * removed (POS-1 re-check, pos-2-contract 19): "Grill" and "Grill" + ZWNJ are
  * one name. Inside a name they stay. The database compares names with
- * `pos_name_key(name)`, which also ignores them inside (migration
- * 202612130020), so look-alike duplicates are refused as DUPLICATE_*.
+ * `pos_name_key(name)`, which also ignores them inside (migrations
+ * 202612130005 / 202612130020), so look-alike duplicates are refused as DUPLICATE_*.
  */
 const EDGE_JOINERS = /^[\s\u200c-\u200f]+|[\s\u200c-\u200f]+$/gu;
 export const stripEdgeJoiners = (value: string) => value.replace(EDGE_JOINERS, '');
-/** The comparison key of a name, as the database's pos_name_key(): lower case, without ZWNJ / ZWJ / LRM / RLM. */
-export const nameKey = (value: string) => value.replace(/[\u200c-\u200f]/gu, '').toLowerCase();
+/**
+ * The characters a name key ignores: every Default_Ignorable_Code_Point of
+ * Unicode 17 (Node 24), written out so it is exactly the class of the
+ * database's pos_name_key() (migration 202612130005; a unit test checks it
+ * against \p{Default_Ignorable_Code_Point}, an integration test against the database).
+ */
+export const KEY_IGNORED = /[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0000}-\u{e0fff}]/gu;
+/**
+ * The comparison key of a name, as the database's pos_name_key(): without
+ * default-ignorable characters (ZWNJ / ZWJ / LRM / RLM included), NFC, lower case.
+ */
+export const nameKey = (value: string) => value.replace(KEY_IGNORED, '').normalize('NFC').toLowerCase();
 
-/** Required English text (names, sizes, part labels): trimmed, edge joiners removed, 1 … max characters. */
-export const nameText = (max: number) => z.string().trim().overwrite(stripEdgeJoiners).min(1).max(max)
+/** Required English text (names, sizes, part labels): NFC, trimmed, edge joiners removed, 1 … max characters. */
+export const nameText = (max: number) => z.string().overwrite(value => value.normalize('NFC')).trim().overwrite(stripEdgeJoiners).min(1).max(max)
   .refine(noRefused, REFUSED_MESSAGE).refine(hasVisible, VISIBLE_MESSAGE);
 /** Optional Urdu text: trimmed, empty -> null, same max. (Edge marks kept: a leading RLM is valid Urdu text.) */
 export const urduText = (max: number) => z.string().trim().max(max).refine(noRefused, REFUSED_MESSAGE)

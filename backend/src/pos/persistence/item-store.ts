@@ -282,7 +282,7 @@ export class ItemStore {
       if (JSON.stringify(before) === JSON.stringify(after)) return new Unchanged((await loadItem(client, branch, id))!);
       if (next.category_id !== current.category_id) await checkCategory(client, branch, next.category_id);
       if (next.department_id !== current.department_id && next.department_id !== null) await checkDepartment(client, branch, next.department_id);
-      if (next.name.toLowerCase() !== current.name.toLowerCase()) {
+      if (next.name !== current.name) {
         const sameName = await itemWithName(client, branch, next.name, id);
         if (sameName) throw duplicateItemName(sameName);
       }
@@ -354,7 +354,7 @@ export class ItemStore {
           if (!others.rowCount) throw lastActiveSize();
         }
       }
-      if (next.name.toLowerCase() !== current.name.toLowerCase()) {
+      if (next.name !== current.name) {
         const same = (await client.query<{ id: string }>(
           'SELECT id FROM menu_item_size WHERE menu_item_id = $1 AND pos_name_key(name) = pos_name_key($2) AND id <> $3', [itemId, next.name, sizeId],
         )).rows[0];

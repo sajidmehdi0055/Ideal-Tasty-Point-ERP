@@ -141,7 +141,7 @@ export class SetupStore {
       const before = toSetupRow(current);
       const next = { name: patch.name ?? before.name, sort_order: patch.sort_order ?? before.sort_order, active: patch.active ?? before.active };
       if (next.name === before.name && next.sort_order === before.sort_order && next.active === before.active) return new Unchanged(before);
-      if (next.name.toLowerCase() !== before.name.toLowerCase()) {
+      if (next.name !== before.name) {
         const existing = await sameName(client, table, auth.branchId, next.name, id);
         if (existing) throw duplicate[kind](existing);
       }
@@ -200,7 +200,7 @@ export class SetupStore {
       if (next.name === before.name && next.name_ur === before.name_ur && next.sort_order === before.sort_order && next.active === before.active) {
         return new Unchanged(before);
       }
-      if (next.name.toLowerCase() !== before.name.toLowerCase()) {
+      if (next.name !== before.name) {
         const existing = await sameName(client, 'menu_category', auth.branchId, next.name, id);
         if (existing) throw new AppError(409, 'DUPLICATE_MENU_CATEGORY_NAME', 'A menu category with this name already exists', { existing_id: existing });
       }

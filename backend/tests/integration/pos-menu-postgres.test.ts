@@ -426,6 +426,26 @@ describe('POS-1 menu and setup API (real PostgreSQL)', () => {
       expect([group.statusCode, group.json().error]).toEqual([400, 'VALIDATION_ERROR']);
     });
 
+    it('look-alikes through other invisible characters are refused, NFC forms are one name, Urdu stays (review fix S-MINOR-1, contract 20)', async () => {
+      const base = `Grill ${randomUUID().slice(0, 6)}`;
+      const first = (await ok('Owner', 'POST', '/api/pos/departments', { name: base })).json();
+      const before = await state();
+      for (const probe of [`Gri­${base.slice(3)}`, `Gri͏${base.slice(3)}`, `Gri؜${base.slice(3)}`, `Gri᠎${base.slice(3)}`,
+        `Gri⁪${base.slice(3)}`, `Gri឴${base.slice(3)}`, `${base}️`, `${base}\u{e0041}`, `${base}⠀`, '⠀']) {
+        const response = await call('Owner', 'POST', '/api/pos/departments', { name: probe });
+        expect([response.statusCode, response.json().error], JSON.stringify(probe)).toEqual([400, 'VALIDATION_ERROR']);
+      }
+      expect(await state()).toEqual(before);
+      expect(first.name).toBe(base);
+      const cafe = (await ok('Owner', 'POST', '/api/pos/menu/categories', { name: `Café ${base}` })).json();
+      const decomposed = await call('Owner', 'POST', '/api/pos/menu/categories', { name: `Café ${base}` });
+      expect([decomposed.statusCode, decomposed.json().error, decomposed.json().existing_id]).toEqual([409, 'DUPLICATE_MENU_CATEGORY_NAME', cafe.id]);
+      const nfc = (await ok('Owner', 'POST', '/api/pos/departments', { name: `Café ${base}` })).json();
+      expect(nfc.name).toBe(`Café ${base}`);
+      const urdu = `کران‌چی پِیزا، ٹکا۔ ${base.slice(6)}`;
+      expect((await ok('Owner', 'POST', '/api/pos/departments', { name: urdu })).json().name).toBe(urdu);
+    });
+
     it('categories: create, rename, switch off and on; counts active items and deals', async () => {
       const d = await dept();
       const created = await ok('Manager', 'POST', '/api/pos/menu/categories', { name: uniq('Rolls'), name_ur: 'رول', sort_order: 2 });
