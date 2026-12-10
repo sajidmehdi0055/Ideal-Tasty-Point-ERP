@@ -195,3 +195,35 @@ GRANT UPDATE (device_label, session_id, user_agent, lock_screen_ack_at, last_suc
   ON push_subscription TO :"runtime_role";
 GRANT UPDATE (status, attempts, next_attempt_at, lease_until, http_status, sent_at) ON push_delivery TO :"runtime_role";
 GRANT UPDATE (used_at, outcome, http_status, error_code) ON notification_action_token TO :"runtime_role";
+
+-- POS-1 (migration 202612120010_pos_menu_setup, docs/engineering/pos-1-contract.md 2.3).
+-- Masters: INSERT and UPDATE of the editable columns only; no DELETE / TRUNCATE
+-- (also refused by triggers). kind, item_kind, menu_item_id, addon_group_id,
+-- deal_item_id, deal_part_id, menu_item_size_id and created_at are fixed;
+-- updated_at, raised_tx, tx_id and changed_at are stamped by triggers.
+-- `available` gets its UPDATE grant in POS-2 (menu.availability).
+-- Price history and audit are INSERT-only.
+GRANT SELECT ON pos_menu_version, pos_department, pos_counter, pos_table, menu_category, menu_item, menu_item_size,
+  menu_addon_group, menu_addon, menu_item_addon_group, menu_deal_part, menu_deal_part_option, menu_price_history
+  TO :"runtime_role";
+GRANT INSERT (branch_id, version), UPDATE (version) ON pos_menu_version TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, sort_order), UPDATE (name, sort_order, active)
+  ON pos_department, pos_counter, pos_table TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, name_ur, sort_order), UPDATE (name, name_ur, sort_order, active)
+  ON menu_category, menu_addon_group TO :"runtime_role";
+GRANT INSERT (id, branch_id, code, category_id, name, name_ur, kind, department_id, sort_order),
+  UPDATE (code, category_id, name, name_ur, department_id, sort_order, active) ON menu_item TO :"runtime_role";
+GRANT INSERT (id, branch_id, menu_item_id, name, name_ur, price, sort_order),
+  UPDATE (name, name_ur, price, sort_order, active) ON menu_item_size TO :"runtime_role";
+GRANT INSERT (id, branch_id, addon_group_id, name, name_ur, price, sort_order),
+  UPDATE (name, name_ur, price, sort_order, active) ON menu_addon TO :"runtime_role";
+GRANT INSERT (id, branch_id, menu_item_id, addon_group_id, sort_order), UPDATE (sort_order, active)
+  ON menu_item_addon_group TO :"runtime_role";
+GRANT INSERT (id, branch_id, deal_item_id, label, label_ur, quantity, kind, sort_order),
+  UPDATE (label, label_ur, quantity, sort_order, active) ON menu_deal_part TO :"runtime_role";
+GRANT INSERT (id, branch_id, deal_part_id, menu_item_size_id, sort_order), UPDATE (sort_order, active)
+  ON menu_deal_part_option TO :"runtime_role";
+GRANT INSERT (id, branch_id, menu_item_size_id, menu_addon_id, old_price, new_price, source, import_batch_id, actor_id, actor_role)
+  ON menu_price_history TO :"runtime_role";
+GRANT INSERT (id, branch_id, entity_type, entity_id, action, actor_id, actor_role, menu_version, import_batch_id, before_data, after_data)
+  ON menu_audit TO :"runtime_role";

@@ -276,7 +276,10 @@ describe('ADR-0017 D-01 data import (real PostgreSQL)', () => {
     const id = (await admin.query('SELECT id FROM import_batch WHERE branch_id = $1', [owner.branchId])).rows[0].id;
     await expect(admin.query('UPDATE import_batch SET rows_new = 0 WHERE id = $1', [id])).rejects.toThrow(/immutable/);
     await expect(admin.query('DELETE FROM import_batch WHERE id = $1', [id])).rejects.toThrow(/immutable/);
-    await expect(admin.query('TRUNCATE import_batch')).rejects.toThrow(/immutable/);
+    // Since POS-1 (202612120010) menu_price_history and menu_audit reference import_batch: a plain TRUNCATE is
+    // refused by that foreign key before the trigger runs; with CASCADE the append-only triggers refuse it.
+    await expect(admin.query('TRUNCATE import_batch')).rejects.toThrow(/immutable|referenced in a foreign key constraint/);
+    await expect(admin.query('TRUNCATE import_batch CASCADE')).rejects.toThrow(/immutable|never deleted/);
     await expect(runtime.query('UPDATE import_batch SET rows_new = 0 WHERE id = $1', [id])).rejects.toThrow(/permission denied/);
     await expect(runtime.query('DELETE FROM import_batch WHERE id = $1', [id])).rejects.toThrow(/permission denied/);
     await expect(runtime.query(

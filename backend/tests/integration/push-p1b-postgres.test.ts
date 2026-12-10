@@ -28,7 +28,7 @@ import { decryptPayload } from '../../src/notifications/push/encrypt.js';
 import { PushActionLimiter } from '../../src/notifications/push/rate-limit.js';
 import { generateVapidKeys, verifyVapidToken } from '../../src/notifications/push/vapid.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { withTransaction } from '../../src/inventory/persistence/transaction.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
@@ -712,6 +712,8 @@ describe('P1b phone push, lock-screen Approve and approval phones (real PostgreS
   describe('migration proof', () => {
     it('re-run is a no-op; Down refuses while push or approval-phone data exists, and changes nothing', async () => {
       expect((await runAuthoritativeMigrate(connectionString, schema)).stdout).toMatch(/No migrations to run/);
+      // Later migrations (POS-1, …) hold no data here: roll them back so the push Down is the one tested.
+      await runAuthoritativeMigrateDownTo(connectionString, schema, '202612110030_platform_push');
       await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/Rollback of phone push refused/);
       expect(await one(`SELECT to_regclass('push_subscription') IS NOT NULL AS t`)).toEqual({ t: true });
       expect(await one(`SELECT count(*)::int AS n FROM pgmigrations WHERE name IN ('202612110020_identity_approval_phone_session', '202612110030_platform_push')`))
@@ -724,6 +726,7 @@ describe('P1b phone push, lock-screen Approve and approval phones (real PostgreS
       try {
         await otherAdmin.query(`CREATE SCHEMA ${other}`);
         await runAuthoritativeMigrate(connectionString, other);
+        await runAuthoritativeMigrateDownTo(connectionString, other, '202612110030_platform_push');
         await runAuthoritativeMigrateDown(connectionString, other);
         expect((await otherAdmin.query(`SELECT to_regclass('push_subscription') AS t`)).rows[0].t).toBeNull();
         // The identity part refuses while an audit row of a new type exists (append-only, so it stays refused).

@@ -531,6 +531,7 @@ describe('S-02 base_uom migration safety refinement (real authoritative CLI comm
         '202612110010_platform_live_data',
         '202612110020_identity_approval_phone_session',
         '202612110030_platform_push',
+        '202612120010_pos_menu_setup',
       ]);
 
       // Step i: confirm successful backfill, FK, preserved legacy text, Pack Variant structures, and valid Item behavior.

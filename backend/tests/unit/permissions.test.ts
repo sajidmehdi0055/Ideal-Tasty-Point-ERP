@@ -33,7 +33,7 @@ const ADR_ORDER = [
   'stock.view', 'stock.opening', 'stock.adjust', 'stock.negative.view', 'transfer.view', 'transfer.send', 'transfer.receive',
   'transfer.receive_excess', 'transfer.cancel',
   'requisition.view', 'requisition.create', 'requisition.approve', 'requisition.fulfil', 'requisition.cancel',
-  'count.view', 'count.enter', 'count.finalise', 'users.manage', 'data.import',
+  'count.view', 'count.enter', 'count.finalise', 'menu.view', 'menu.manage', 'menu.price', 'pos.setup', 'users.manage', 'data.import',
 ];
 
 describe('permission catalog (ADR-0015)', () => {
@@ -41,13 +41,13 @@ describe('permission catalog (ADR-0015)', () => {
     expect(ALL_PERMISSION_CODES).toEqual(ADR_ORDER);
     expect(new Set(ALL_PERMISSION_CODES).size).toBe(ALL_PERMISSION_CODES.length);
     const groups = PERMISSION_CATALOG.map(d => d.group).filter((group, i, all) => i === 0 || all[i - 1] !== group);
-    expect(groups).toEqual(['Items', 'Catalog', 'Suppliers', 'Purchases', 'Purchase orders', 'Receiving', 'Locations', 'Stock', 'Transfers', 'Kitchen demands', 'Stock count', 'Administration']);
+    expect(groups).toEqual(['Items', 'Catalog', 'Suppliers', 'Purchases', 'Purchase orders', 'Receiving', 'Locations', 'Stock', 'Transfers', 'Kitchen demands', 'Stock count', 'POS menu', 'POS setup', 'Administration']);
     expect(PERMISSION_CATALOG.every(d => d.label.length > 0 && /^[a-z_]+(\.[a-z_]+)+$/.test(d.code))).toBe(true);
   });
 
   it('marks exactly the four Owner-only codes', () => {
     expect([...OWNER_ONLY_CODES].sort()).toEqual(['data.import', 'location.deactivate', 'supplier.deactivate', 'users.manage']);
-    expect(GRANTABLE_CODES).toHaveLength(36);
+    expect(GRANTABLE_CODES).toHaveLength(40);
   });
 
   it('starting values: Owner all, Manager every grantable code, Store Keeper its OQ-5 set, Kitchen its ADR-0019 D-02 set', () => {
@@ -102,10 +102,33 @@ describe('permission catalog (ADR-0015)', () => {
     }
   });
 
-  it('the migrations seed MANAGER with exactly the grantable codes (1B seed + ADR-0018 + S1 + S3 count codes + S2 requisition codes)', () => {
+  it('the migrations seed MANAGER with exactly the grantable codes (1B seed + ADR-0018 + S1 + S3 count codes + S2 requisition codes + POS-1)', () => {
     const seeded = seededFor('MANAGER', ['202612090003_identity_permissions.sql', '202612090010_inventory_negative_stock_transfers.sql',
-      '202612090020_identity_kitchen_role.sql', '202612090040_inventory_stock_count.sql', '202612090050_inventory_kitchen_demand.sql']);
+      '202612090020_identity_kitchen_role.sql', '202612090040_inventory_stock_count.sql', '202612090050_inventory_kitchen_demand.sql',
+      '202612120010_pos_menu_setup.sql']);
     expect(seeded.sort()).toEqual([...GRANTABLE_CODES].sort());
+  });
+
+  it('POS-1: the four codes in their groups with the contract labels; Manager starts with them, Store Keeper and Kitchen do not', () => {
+    const pos = PERMISSION_CATALOG.filter(d => d.group === 'POS menu' || d.group === 'POS setup');
+    expect(pos.map(d => [d.group, d.code, d.owner_only])).toEqual([
+      ['POS menu', 'menu.view', false], ['POS menu', 'menu.manage', false], ['POS menu', 'menu.price', false], ['POS setup', 'pos.setup', false],
+    ]);
+    expect(pos.map(d => d.label)).toEqual([
+      'See the menu, deals, add-ons, prices and departments',
+      "Create and edit categories, items, sizes, add-ons and deals; switch them on or off; set an item's department",
+      'Set and change prices of sizes, deals and add-ons; see price history',
+      'Departments, POS counters and tables',
+    ]);
+    for (const code of ['menu.view', 'menu.manage', 'menu.price', 'pos.setup']) {
+      expect(defaultRolePermissions('MANAGER')).toContain(code);
+      expect(defaultRolePermissions('STORE_KEEPER')).not.toContain(code);
+      expect(defaultRolePermissions('KITCHEN')).not.toContain(code);
+    }
+    const seeded = seededFor('MANAGER', ['202612120010_pos_menu_setup.sql']);
+    expect(seeded.sort()).toEqual(['menu.manage', 'menu.price', 'menu.view', 'pos.setup']);
+    expect(seededFor('STORE_KEEPER', ['202612120010_pos_menu_setup.sql'])).toEqual([]);
+    expect(seededFor('KITCHEN', ['202612120010_pos_menu_setup.sql'])).toEqual([]);
   });
 
   it('requires: only existing grantable codes, no cycles, ADR table, Manager seed closed', () => {
@@ -134,7 +157,12 @@ describe('permission catalog (ADR-0015)', () => {
     expect(requiredBy('count.view')).toEqual(['location.view', 'item.view']);
     expect(requiredBy('count.enter')).toEqual(['count.view']);
     expect(requiredBy('count.finalise')).toEqual(['count.view', 'stock.view']);
-    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(31);
+    // POS-1 (pos-1-contract.md section 4).
+    expect(requiredBy('menu.manage')).toEqual(['menu.view']);
+    expect(requiredBy('menu.price')).toEqual(['menu.view']);
+    expect(requiredBy('menu.view')).toEqual([]);
+    expect(requiredBy('pos.setup')).toEqual([]);
+    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(33);
     expect(missingRequirements(GRANTABLE_CODES)).toEqual([]);
     expect(closeUnderRequirements(GRANTABLE_CODES)).toEqual([...GRANTABLE_CODES]);
     expect(defaultRolePermissions('MANAGER')).toEqual(GRANTABLE_CODES);
@@ -147,7 +175,9 @@ describe('permission catalog (ADR-0015)', () => {
       'transfer.view', 'transfer.send', 'transfer.receive', 'transfer.cancel']) {
       expect(effective).not.toContain(dropped);
     }
-    expect(effective).toEqual(['uom.view', 'uom.manage', 'brand.view', 'brand.manage', 'supplier.view', 'supplier.manage', 'location.view', 'location.manage']);
+    // POS-1 codes need nothing from Inventory and stay.
+    expect(effective).toEqual(['uom.view', 'uom.manage', 'brand.view', 'brand.manage', 'supplier.view', 'supplier.manage', 'location.view', 'location.manage',
+      'menu.view', 'menu.manage', 'menu.price', 'pos.setup']);
   });
 
   it('closure: GRANT receipt.create alone gives nothing; with its requirements it is effective', () => {
@@ -288,7 +318,10 @@ describe('Inventory enforcement', () => {
     expect(mapped.size).toBe(INVENTORY_ROUTES.length);
     expect([...registered].sort()).toEqual([...mapped].sort());
     // transfer.receive_excess is checked inside a receive (403 EXCESS_NOT_ALLOWED), not on a route of its own.
-    expect(new Set(INVENTORY_ROUTES.flatMap(r => r.code))).toEqual(new Set(GRANTABLE_CODES.filter(code => code !== 'transfer.receive_excess')));
+    // The POS-1 codes guard the POS routes (tests/integration/pos-menu-postgres.test.ts), not Inventory ones.
+    const posCodes = ['menu.view', 'menu.manage', 'menu.price', 'pos.setup'];
+    expect(new Set(INVENTORY_ROUTES.flatMap(r => r.code)))
+      .toEqual(new Set(GRANTABLE_CODES.filter(code => code !== 'transfer.receive_excess' && !posCodes.includes(code))));
   });
 
   it('a Store Keeper holding one permission (and what it requires) can call only the matching routes', async () => {

@@ -50,6 +50,9 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'count.view': ['location.view', 'item.view'],
   'count.enter': ['count.view'],
   'count.finalise': ['count.view', 'stock.view'],
+  // POS menu (POS-1, docs/engineering/pos-1-contract.md section 4).
+  'menu.manage': ['menu.view'],
+  'menu.price': ['menu.view'],
 };
 
 export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze([
@@ -92,6 +95,11 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Stock count', 'count.view', 'List and open stock counts (without book quantities)'),
   p('Stock count', 'count.enter', 'Start a count, enter counted quantities and submit'),
   p('Stock count', 'count.finalise', 'See book quantities and differences; finalise, send back for recount or cancel a count'),
+  // POS-1 (docs/engineering/pos-1-contract.md section 4).
+  p('POS menu', 'menu.view', 'See the menu, deals, add-ons, prices and departments'),
+  p('POS menu', 'menu.manage', "Create and edit categories, items, sizes, add-ons and deals; switch them on or off; set an item's department"),
+  p('POS menu', 'menu.price', 'Set and change prices of sizes, deals and add-ons; see price history'),
+  p('POS setup', 'pos.setup', 'Departments, POS counters and tables'),
   p('Administration', 'users.manage', 'Users, password resets, permissions', true),
   p('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
 ].map(definition => Object.freeze({ ...definition, requires: Object.freeze([...definition.requires]) })));
