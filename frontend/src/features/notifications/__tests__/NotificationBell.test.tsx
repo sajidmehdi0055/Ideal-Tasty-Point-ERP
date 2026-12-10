@@ -20,7 +20,7 @@ vi.mock('../stream', async importOriginal => ({
 }));
 
 let handlers: stream.StreamHandlers;
-const controller = { stop: vi.fn(), resume: vi.fn() };
+const controller = { stop: vi.fn(), resume: vi.fn(), setTopics: vi.fn() };
 
 function list(items: Notification[], counts: Partial<NotificationList> = {}): NotificationList {
   return { items, unread_count: items.filter(n => !n.read_at).length, action_count: items.filter(n => n.kind === 'ACTION' && !n.resolved_at).length, last_seq: 20, node: 'main', ...counts };
