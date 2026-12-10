@@ -36,7 +36,7 @@ Marks at the end of a line: **[said]** = the owner said this · **[assumed]** = 
 2. Deals: one fixed price. Inside a deal the customer chooses only from the choices written in the deal (for example the drink flavour). **[said]**
 3. One price for dine-in, takeaway and delivery. Only an Owner or Manager changes a price. **[said]** Every change is saved with name and time. Old bills keep their old price. **[assumed]**
 4. Departments: Pizza, Biryani, Cold drinks, Juice and so on. You add or rename them yourself. Each menu item belongs to one department. **[said]**
-5. POS counters: 3 today. You can add more (5 or more) yourself. **[said]**
+5. POS counters: 3 today, sometimes 5. **[said]** You add or switch off a POS yourself. **[assumed]**
 6. Users: each cashier has his own login. Each department screen has its own login; it can only see its orders and press Ready. **[assumed; ask 3]**
 7. The menu is loaded from the list exported from today's software. Nobody types it again. **[said: export is possible; ask 2]**
 
@@ -49,7 +49,7 @@ Marks at the end of a line: **[said]** = the owner said this · **[assumed]** = 
 5. **Send.** Each department gets its part at once. A takeaway order gets today's token number (it starts from 1 every day). Every order also has a permanent number. **[assumed]**
 6. **Payment:** cash, card or online. **[said]** For cash he types the amount given; the screen shows the change. One bill can be paid part cash, part card. **[assumed]**
 7. When payment is taken: takeaway pays first and then the order goes to the kitchen; dine-in pays at the end; a delivery order is paid by the rider later. **[ask 5]**
-8. The receipt and the token slip print on that POS's printer. A second print says "Duplicate". **[assumed]**
+8. The receipt and the token slip print on that POS's printer. For dine-in the bill can be printed first (marked "Unpaid") and paid afterwards. A second print of a receipt says "Duplicate". **[assumed]**
 9. Forgot an item? He adds it to the same order. Only the new item goes to the kitchen.
 10. A discount, or a cancellation after sending, needs approval from a Manager or Owner. The cashier types the reason and sends the request. The Manager sees it at once on his screen and presses Approve or Reject. **[assumed; ask 10]**
 
@@ -71,8 +71,8 @@ Marks at the end of a line: **[said]** = the owner said this · **[assumed]** = 
 
 ### A.6 Delivery orders and the rider
 
-1. When the delivery order is ready, the cashier presses "Hand over" and chooses the rider's name. A rider slip prints. **[said]**
-2. From that moment the bill amount is in the rider's name ("rider outstanding"). It is in no cashier's cash yet. **[said]**
+1. When the delivery order is ready, the cashier presses "Hand over" and chooses the rider's name. **[said]** A rider slip prints. **[assumed]**
+2. From that moment the bill amount is in the rider's name ("rider outstanding") until he pays. **[said]**
 3. When the rider comes back, he pays at any POS. That cashier opens "Riders", taps his name, ticks the orders he is paying, and presses "Payment received". **[said]**
 4. The money goes into the account of the cashier who received it, not the POS that made the bill. **[said]** The sale itself still counts for the POS that made the bill. **[assumed]**
 5. Orders he has not paid stay in his name. Owner and Manager can see every rider's outstanding at any time, and in the day report. **[assumed]**
@@ -88,13 +88,13 @@ Marks at the end of a line: **[said]** = the owner said this · **[assumed]** = 
 ### A.8 The Purchaser's day
 
 1. A Manager or Owner gives him an advance and records it. He sees it in his app. **[said: advance is recorded; ask 15]**
-2. A Manager assigns purchase orders to him. He sees only his own orders: item, pack and quantity to buy. He never sees stock. **[said]**
+2. A Manager or Owner assigns purchase orders to him. **[assumed]** He sees only his own orders: item, pack and quantity to buy. He never sees stock. **[said]**
 3. He sees the last two purchase prices only if an Owner gave him that permission. **[said]**
 4. He buys. For each shop bill he records the shop, each item's quantity and actual rate, and a photo of the bill. **[said]**
 5. Each cash purchase is taken from his advance. His app shows advance, spent and balance. **[said]**
-6. He brings the goods to the store. The Store Keeper receives them as today and counts them. The screen shows what the purchaser wrote next to what was counted. Differences are shown to Manager and Owner. **[said]**
+6. He brings the goods to the store. The Store Keeper receives them as today and counts them. The screen shows what the purchaser wrote next to what was counted, so differences are visible. **[said]** Manager and Owner are told about a difference. **[assumed; ask 16]**
 7. Stock goes up only when the Store Keeper receives. The purchaser's entry alone never changes stock. **[assumed; today's rule]**
-8. At day end the Manager settles with him: he returns the balance, or he is paid the shortfall. What is not settled stays on his account. **[said]**
+8. At day end he returns the balance, or he is paid the shortfall. What is not settled stays on his account. **[said]** A Manager or Owner records the settlement. **[assumed]**
 9. Until the system goes online, his app works only on the restaurant WiFi. In the market he takes the bill photos with the phone camera and enters the purchase when he is back. **[ask 12]**
 
 ---
@@ -110,7 +110,7 @@ Marks at the end of a line: **[said]** = the owner said this · **[assumed]** = 
 | R-03 | The ERP runs on one restaurant PC as server, used on the restaurant network; online (VPS) later. | CONFIRMED | "filhal ham is ko local pc pr chalen gy bd ma online vps pr shift kr den gay mukammal hony pr" — 2026-12-10 (ADR-0022) |
 | R-04 | Fastest data and notifications; a screen updates only what changed. | CONFIRMED | Owner 2026-12-09 18:48 (ADR-0021); targets in ADR-0021 D-03 are the Master's |
 | R-05 | Individual accounts; the Owners assign permissions themselves; every new action gets a permission code. | CONFIRMED | ADR-0005 (2026-09-17); "akhtiyarat ham khod assign karenge" (2026-12-09, ADR-0015) |
-| R-06 | Nothing is deleted: orders, bills, payments, cash entries, purchases, photos, audit. Corrections are new linked records. | CONFIRMED | AGENTS.md guardrail 7 |
+| R-06 | Nothing is deleted: orders, bills, payments, cash entries, purchases, audit. Corrections are new linked records. Bill photos are kept the same way. | CONFIRMED (accounting and audit records) · DEFAULT (photos) | AGENTS.md guardrail 7 |
 | R-07 | POS, department screens and Purchaser screens are sections of the existing web app, each with its own start page per role and its own code bundle. The `apps/*` split (P2) waits. | DEFAULT (technical) | Same API either way (ADR-0020 D-01) |
 | R-08 | Slice order: POS-1 → POS-2 → POS-3 → POS-4 → POS-5; PUR-1 → PUR-2 (may run beside the POS slices: different module, different files). | DEFAULT | Master's brief 2026-12-10 |
 
@@ -150,7 +150,7 @@ Marks at the end of a line: **[said]** = the owner said this · **[assumed]** = 
 |---|---|---|---|
 | R-30 | 3 POS today, sometimes 5; the number is a setting. | CONFIRMED | "3 pos han filhal kbhi 5 bhe hotay han" — 2026-12-10 ~11:35 |
 | R-31 | Every POS does the full cash work. | CONFIRMED | "har pos pr cash ka mokaml kam hota" — same |
-| R-32 | Order types: dine-in, takeaway, delivery. A phone order is a takeaway or delivery order with the customer's name and phone. | CONFIRMED (types, FLOW 2026-12-09) · DEFAULT (phone order mapping) | — |
+| R-32 | Order types: dine-in, takeaway, delivery. A phone order is a takeaway or delivery order with the customer's name and phone. | CONFIRMED (FLOW 2026-12-09: dine-in, takeaway, phone orders, hand-over to a rider) · DEFAULT (phone order mapping) | — |
 | R-33 | New role Cashier; each cashier has his own login. | DEFAULT (Master, PQ-12) | ADR-0005 |
 | R-34 | Dine-in at the counter: the cashier picks a table from a simple list (name only). Halls and a table map come with the Waiter app. | DEFAULT | PQ-06 not answered |
 | R-35 | Takeaway gets a daily token starting at 1; every order keeps a permanent number. | DEFAULT (Master, PQ-08) | — |
@@ -231,6 +231,7 @@ Why R-81 (the double-counting risk): the store already sends stock to the kitche
 | R-103 | Bill photo required; the "no bill" case. | **OPEN PKQ-14** | — |
 | R-104 | Who gives the advance and from where; other expenses from it. | **OPEN PKQ-15** | — |
 | R-105 | What a difference between purchaser and store does. | **OPEN PKQ-16** | — |
+| R-106 | The store's receipt form starts filled with the purchaser's quantity and rate; the Store Keeper changes what he counts. | DEFAULT | Same idea as the transfer receive form the owner chose (ADR-0016 D-03). The stricter choice is a blind receipt (the Store Keeper does not see the purchaser's figures); the owner may pick it. |
 
 ### B.10 Open questions, grouped by the slice they block
 
@@ -299,14 +300,14 @@ All live updates use the existing stream `GET /api/notifications/stream` with `X
 | `MENU` | none (a reset: screens read the menu again) | `menu.view` | POS-1 |
 | `KDS_TICKET` | ticket card: order number / token, type, table or customer, lines with size, add-ons, instruction, status, times. **No prices** | `kds.ticket.view`; a station login only its own department | POS-2 |
 | `POS_ORDER` | order board row: number, token, type, table / customer / rider, "n of m ready", payment status, total | `pos.order.view` | POS-2 … POS-5 |
-| `POS_SHIFT` | shift row for closers | `pos.shift.close` | POS-3 |
+| `POS_SHIFT` | shift row for closers: POS, cashier, status. **No cash figures** (those come from the API, which hides a caller's own open shift) | `pos.shift.close` | POS-3 |
 | `RIDER_OUTSTANDING` | one row per rider: orders, total, oldest | `pos.rider.outstanding.view` | POS-4 |
 | `PURCHASER_PO` | assigned PO row, no prices, no stock | only the assigned purchaser | PUR-1 |
 | `PURCHASER_PURCHASE` | purchase row without amounts | `purchaser.purchase.view_all` | PUR-1 |
 
-Platform changes for the Architect: (1) two new scopes in `data_change` and `canSeeChange`, both failing closed like the Kitchen scope — **department** (station login) and **user** (purchaser); (2) `fields` is limited to 1 KB today: either raise it for `KDS_TICKET` or let the screen read the one ticket after the event (as the transfer detail does) — the Architect measures; the 1-second target holds either way; (3) the new types join `LIVE_TOPICS` with their view permissions.
+Platform changes for the Architect: (1) two new scopes in `data_change` and `canSeeChange`, both failing closed like the Kitchen scope — **department** (station login) and **user** (purchaser), and a notification recipient that is one named user (`purchaser.po_assigned`, `purchaser.advance_given`); (2) `fields` is limited to 1 KB today: either raise it for `KDS_TICKET` or let the screen read the one ticket after the event (as the transfer detail does) — the Architect measures; the 1-second target holds either way; (3) the new types join `LIVE_TOPICS` with their view permissions.
 
-**Kitchen tickets and "order ready" are live data events plus a sound, not stored notifications.** Reason: hundreds of orders a day to every cashier would bury the notification bell. A stored "order ready" notification comes with the Waiter app, for the waiter who took the order.
+**Kitchen tickets and "order ready" are live data events plus a sound, not stored notifications.** Reason: every order sent to every cashier would bury the notification bell. A stored "order ready" notification comes with the Waiter app, for the waiter who took the order.
 
 Stored notifications (P1a rules: written in the same transaction, recipients read at processing time, the person who caused it is not told, collapse, resolve order):
 
@@ -433,7 +434,7 @@ The cart lives in the browser until Send; the server takes prices from the menu,
 
 **Needs:** POS-2; PKQ-05, PKQ-06; PKQ-07 for the tax line; PKQ-08 before the trial.
 
-**Scope:** open shift with float at a POS; payment (cash with amount given and change; card; online methods; more than one method); bill number; receipt and token slip; reprint "Duplicate"; cash in / out with a reason; cashier's count; Manager / Owner close; settings for payment methods, receipt text and tax line; unpaid orders list.
+**Scope:** open shift with float at a POS; payment (cash with amount given and change; card; online methods; more than one method); bill number; bill printed before payment for dine-in (marked "Unpaid"); receipt and token slip; reprint "Duplicate"; cash in / out with a reason; cashier's count; Manager / Owner close; settings for payment methods, receipt text and tax line; unpaid orders list.
 
 **Data model**
 
@@ -464,7 +465,7 @@ The cart lives in the browser until Send; the server takes prices from the menu,
 4. Given a method that requires a reference, then a payment without one is refused.
 5. Given a payment, then the bill gets its number and the receipt prints without another request; a reprint says "Duplicate", is counted and audited.
 6. Given a paid bill, then no request can change it and no item can be added to its order.
-7. Given a count, then the cashier never receives the expected cash (API and live events checked); the closer sees float + cash sales + cash in − cash out against the counted amount; the difference is stored; a cashier cannot close his own shift; a closed shift cannot change.
+7. Given a count, then the cashier never receives the expected cash (API and live events checked); the closer sees float + cash sales + cash in − cash out against the counted amount; the difference is stored; nobody sees the expected cash of his own shift before it is closed or closes his own shift, whatever permissions he holds; a closed shift cannot change.
 8. Given the tax setting: rate 0 prints no tax line; with a rate and mode, the amounts follow the owner's answer to PKQ-07 (tests written from that answer; none before it).
 9. Given a retry with the same key, then one payment exists.
 10. Speed: the payment answers under 200 ms (95%); "Paid" shows under 300 ms after the tap; the shift screen opens with one request.
@@ -477,7 +478,7 @@ The cart lives in the browser until Send; the server takes prices from the menu,
 
 **Needs:** POS-3; PKQ-09.
 
-**Scope:** rider list; handing a delivery order to a rider with a rider slip; rider outstanding per rider on every POS; "payment received" for one or many orders at any POS with an open shift; the money in the receiving cashier's account; outstanding list for Manager / Owner.
+**Scope:** rider list; handing a delivery order to a rider with a rider slip; rider outstanding per rider on every POS; "payment received" for one or many orders at any POS with an open shift; the money in the receiving cashier's account; outstanding list for Manager / Owner. Only if PKQ-09 says so: change given to a rider (a cash entry in the giving cashier's shift, added to the rider's outstanding) and a delivery charge line on delivery bills (an amount from the settings).
 
 **Data model**
 
@@ -525,6 +526,7 @@ The cart lives in the browser until Send; the server takes prices from the menu,
 | `pos_cancellation` | `order_id`, `line_id`, `quantity`, `reason`, `food_made`, `request_id`, `approved_by` — the wastage record; no stock row |
 | refunds | `pos_payment` rows with a negative amount, linked to the payment they reverse; cash refunds are a `pos_cash_entry` of kind REFUND in the refunding cashier's shift |
 | `pos_business_day` (close), `pos_day_summary` | close fields; totals stored at close |
+| changes | `pos_bill.status` gains VOID; `pos_order_line.status` CANCELLED is used; `pos_delivery_handover.status` gains RETURNED |
 
 **Permissions:** `pos.discount.request`, `pos.cancel.request` (Cashier); `pos.discount.approve`, `pos.cancel.approve`, `pos.report.view` (Owner, Manager); `pos.day.manage` from POS-2.
 
@@ -554,7 +556,7 @@ The cart lives in the browser until Send; the server takes prices from the menu,
 
 **Needs:** plan approved; PKQ-01, PKQ-12, PKQ-13, PKQ-14. Does not depend on the POS slices.
 
-**Scope:** role Purchaser; assign a PO to a purchaser (PO form, PO list); phone screens: My orders, the order's lines, record a purchase (shop, lines with quantity and rate, bill number, photos), My purchases; cancel own purchase before the store has matched it; the last two prices by permission; the PO page shows the purchaser's purchases with photos.
+**Scope:** role Purchaser; assign a PO to a purchaser (PO form, PO list); phone screens: My orders, the order's lines, record a purchase (shop, lines with quantity and rate, bill number, photos), My purchases; cancel own purchase while the store has received nothing against it; the last two prices by permission; the PO page shows the purchaser's purchases with photos.
 
 **Data model**
 
@@ -566,9 +568,9 @@ The cart lives in the browser until Send; the server takes prices from the menu,
 | `purchaser_photo` | `purchase_id`, stored file name, type, `size_bytes`, `sha256`, `uploaded_by`; the file is on the server disk |
 | `purchaser_purchase_request`, `purchaser_purchase_audit` | idempotency; audit |
 
-**Permissions:** `po.assign` (requires `po.view`; Owner, Manager); `purchaser.po.view` — see purchase orders assigned to me; `purchaser.purchase.record` (requires `purchaser.po.view`); `purchaser.prices.view` — the last two purchase prices and the PO rate (requires `purchaser.po.view`; **starts with nobody**, the Owner gives it, R-92); `purchaser.purchase.view_all` — purchasers' purchases with photos (Owner, Manager). Purchaser starts with the first two `purchaser.*` codes.
+**Permissions:** `po.assign` (requires `po.view`; Owner, Manager); `purchaser.po.view` — see purchase orders assigned to me; `purchaser.purchase.record` (requires `purchaser.po.view`); `purchaser.prices.view` — the last two purchase prices and the PO rate (requires `purchaser.po.view`; **not in the Purchaser role's starting set**: an Owner gives it to the role or to one purchaser, R-92); `purchaser.purchase.view_all` — purchasers' purchases with photos (Owner, Manager). Purchaser starts with the first two `purchaser.*` codes.
 
-**API outline** (a narrow set; answers carry display names, so the Purchaser needs no Inventory permission, and no answer ever carries a balance): `GET /api/purchaser/orders` and `/:id` (lines: item, brand, pack, ordered, bought so far, still to buy; with `purchaser.prices.view` also the last two receipt rates with dates and the PO rate) · `GET /api/purchaser/shops?search=` (names only) · `POST /api/purchaser/photos` (the body is the image; answer `{ photo_id }`) · `POST /api/purchaser/purchases` (`Idempotency-Key`) · `GET /api/purchaser/purchases` (own; with `view_all`: `?purchase_order_id=`) · `POST /api/purchaser/purchases/:id/cancel` · `GET /api/purchaser/photos/:id` · `POST /api/inventory/purchase-orders/:id/assign`; PO answers gain `assigned_purchaser_name`. Main errors: a PO not assigned to the caller answers `404`; `409 PO_NOT_OPEN`, `409 PHOTO_REQUIRED`, `413 PHOTO_TOO_LARGE`, `415 PHOTO_TYPE_NOT_ALLOWED`, `409 PURCHASE_ALREADY_MATCHED`.
+**API outline** (a narrow set; answers carry display names, so the Purchaser needs no Inventory permission, and no answer ever carries a balance): `GET /api/purchaser/orders` and `/:id` (lines: item, brand, pack, ordered, bought so far, still to buy; with `purchaser.prices.view` also the last two receipt rates with dates and the PO rate) · `GET /api/purchaser/shops?search=` (names only) · `POST /api/purchaser/photos` (the body is the image; answer `{ photo_id }`) · `POST /api/purchaser/purchases` (`Idempotency-Key`) · `GET /api/purchaser/purchases` (own; with `view_all`: `?purchase_order_id=`) · `POST /api/purchaser/purchases/:id/cancel` · `GET /api/purchaser/photos/:id` · `POST /api/inventory/purchase-orders/:id/assign` and `GET /api/purchaser/users` (names of active purchasers, for `po.assign`); PO answers gain `assigned_purchaser_name`. Main errors: a PO not assigned to the caller answers `404`; `409 PO_NOT_OPEN`, `409 PHOTO_REQUIRED`, `413 PHOTO_TOO_LARGE`, `415 PHOTO_TYPE_NOT_ALLOWED`, `409 PURCHASE_ALREADY_RECEIVED`.
 
 **Photos (no new dependency):** the phone's camera or gallery through the normal file picker (works on plain HTTP); the browser shrinks the picture before upload (long side about 1 600 px, about 500 KB); the server accepts only JPEG / PNG / WebP up to a fixed size (2 MB, technical), checks the real type from the file's first bytes, checks the permission before reading the body (as the import route does), stores the file under a random name in an upload folder outside the website and outside the project, and serves it only to its uploader and to `purchaser.purchase.view_all` holders. Photos are never deleted. The nightly backup must include the folder.
 
@@ -583,7 +585,7 @@ The cart lives in the browser until Send; the server takes prices from the menu,
 3. Given a purchase with shop, lines (quantity > 0, rate > 0) and a photo (or the PKQ-14 "no bill" case), then it is saved with a number and shows on the PO page with the photo; stock and purchase records are unchanged.
 4. Given one PO line bought at two shops, then both purchases are saved and "bought so far" is their sum; more than ordered is saved and marked.
 5. Given a file that is not an image or is too large, then it is refused; a stored file equals what was uploaded (`sha256`); only its uploader and `view_all` holders can open it.
-6. Given his own purchase before matching, when he cancels it with a reason, then it stays, marked cancelled; after matching the cancel is refused.
+6. Given his own purchase with nothing received against it, when he cancels it with a reason, then it stays, marked cancelled; once the store has received against that PO line the cancel is refused.
 7. Given a retry with the same key, then one purchase exists.
 8. Speed: My orders opens with one request under 200 ms (95%) and under 2 seconds on a mid-range phone, warm; the photo starts uploading as soon as it is chosen, so Save itself shows under 300 ms.
 
@@ -628,7 +630,7 @@ The cart lives in the browser until Send; the server takes prices from the menu,
 
 ---
 
-### C.8 After the slices, before the trial
+### After the slices, before the trial
 
 Local server installed on the restaurant PC (ADR-0022 D-03, with the owner's approval) · migrations run there (owner's approval) · menu imported · users, departments, POS counters and riders set up · receipt printers checked on every POS (D.3) · staff shown the screens · the "before the trial" questions in D.5 answered.
 
@@ -696,6 +698,6 @@ Local server installed on the restaurant PC (ADR-0022 D-03, with the owner's app
 | Tax rules unknown (PQ-15) | A trial bill may not be a valid tax invoice | Tax line as a setting now; the owner asks his consultant before go-live; see "before the trial" below |
 | `restaurant-cash-control` already handles delivery cash (Q-024) | Two systems for rider cash | POS-4 covers only handover, outstanding and payment; Q-024 decided with the Delivery module |
 | Busy hour: many orders, 3–5 POS and all department screens | Slow screens | One request per action, cached menu, indexes for every list, events instead of reloads; QA measures the ADR-0021 targets on every slice |
-| The plan's DEFAULT rules are treated as approved | A wrong rule gets built | Part B marks each; the owner's approval of this plan confirms the DEFAULT rows he does not change — the Master records which |
+| The plan's DEFAULT rules are treated as owner decisions | A wrong rule gets built and is hard to change | Part B marks each. Approving the plan lets the team build with the DEFAULT rows; they stay DEFAULT and the owner may change them. Only what he says himself is recorded as CONFIRMED, with his words |
 
 **Before the trial (not before building):** whether today's software keeps running beside the ERP during the trial (Q-023; recommended: yes, starting with one POS); the paper fallback (PQ-33); the tax answer (PQ-15 / PKQ-07); backups of the restaurant server (Q-022).
