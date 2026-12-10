@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { UsersPage } from '../UsersPage';
+import { USER_COLUMNS, UsersPage } from '../UsersPage';
 import type { UserSummary } from '../types';
 import type { UserSessionView } from '../api';
 import { errorResponse, jsonResponse, renderWithAuth } from '../../../test/auth';
@@ -73,6 +73,26 @@ describe('Users — Cashier and Department screen (POS-2)', () => {
     expect(within(rowOf('Pizza Screen')).getByText('Department screen')).toBeInTheDocument();
     expect(within(rowOf('Pizza Screen')).getByTestId('user-department')).toHaveTextContent('Pizza');
     expect(within(rowOf('Sana Riaz')).getByText('Cashier')).toBeInTheDocument();
+  });
+
+  it('the department is on its own line under the role, never squeezed beside it (review fix MINOR-1)', async () => {
+    await renderPage();
+    const department = within(rowOf('Pizza Screen')).getByTestId('user-department');
+    expect(department.parentElement!.className).toContain('flex-col');
+    expect(department.className).toContain('block');
+    expect(department).toHaveAttribute('title', 'Pizza');
+  });
+
+  it('Edit of another user opens by a pointer click; the Actions cell wraps its buttons instead of overflowing (review fix M-1)', async () => {
+    const user = userEvent.setup();
+    await renderPage();
+    const actions = within(rowOf('Pizza Screen')).getByTestId('user-actions');
+    expect(actions.className).toContain('flex-wrap');
+    expect(actions.closest('td')!.className).not.toContain('overflow-hidden');
+    expect(USER_COLUMNS.find(column => column.id === 'actions')!.minWidth).toBeGreaterThanOrEqual(480);
+    const edit = within(actions).getByRole('button', { name: 'Edit Pizza Screen' });
+    await user.pointer([{ target: edit }, { keys: '[MouseLeft]', target: edit }]);
+    expect(await screen.findByRole('dialog', { name: 'Edit Pizza Screen' })).toBeInTheDocument();
   });
 
   it('the Department select appears only for a Department screen, lists active departments, with the one-login-per-screen hint', async () => {

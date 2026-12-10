@@ -46,10 +46,12 @@ type DialogState =
 export const USER_COLUMNS: readonly ColumnDef[] = [
   { id: 'name', label: 'Name', required: true, minWidth: 180 },
   { id: 'username', label: 'Username', minWidth: 110, defaultWidth: 150 },
-  { id: 'role', label: 'Role', minWidth: 100, defaultWidth: 230 },
+  { id: 'role', label: 'Role', minWidth: 130, defaultWidth: 230 },
   { id: 'status', label: 'Status', minWidth: 150, defaultWidth: 250 },
   { id: 'last_login', label: 'Last login', minWidth: 130, defaultWidth: 160 },
-  { id: 'actions', label: 'Actions', required: true, minWidth: 450, defaultWidth: 470, align: 'right', resizable: false },
+  // Review fix M-1 (pos-2-contract 20): 560 px holds all five buttons in one line; on a narrower screen the column
+  // shrinks (to 480) and the buttons wrap to a second line inside the cell, never under the Last login cell.
+  { id: 'actions', label: 'Actions', required: true, minWidth: 480, defaultWidth: 560, align: 'right', resizable: false },
 ];
 
 /** Users screen (Identity 1A, `/admin/users`). Needs `users.manage` (Owner only); others see the no-access state and no API call is made. */
@@ -176,15 +178,24 @@ function UsersContent({ currentUserId }: { currentUserId: string }) {
               {show('username') ? <DataCell>{user.username}</DataCell> : null}
               {show('role') ? (
                 <DataCell>
-                  <span className="flex min-w-0 items-center gap-1.5">
+                  {/* The kitchen / department on its own line under the role, so a narrow column never hides it (MINOR-1). */}
+                  <span className="flex min-w-0 flex-col items-start gap-0.5 py-1">
                     <Badge>{ROLE_LABELS[user.role]}</Badge>
                     {user.kitchen_location ? (
-                      // ADR-0019 D-02: the kitchen a Kitchen user works in, next to the role.
-                      <span className="truncate text-xs text-ink-secondary">{user.kitchen_location.name}</span>
+                      // ADR-0019 D-02: the kitchen a Kitchen user works in, under the role.
+                      <span className="block max-w-full truncate text-xs text-ink-secondary" title={user.kitchen_location.name}>
+                        {user.kitchen_location.name}
+                      </span>
                     ) : null}
                     {user.pos_department ? (
                       // POS-2 11.5: the department of a Department screen login.
-                      <span className="truncate text-xs text-ink-secondary" data-testid="user-department">{user.pos_department.name}</span>
+                      <span
+                        className="block max-w-full truncate text-xs text-ink-secondary"
+                        data-testid="user-department"
+                        title={user.pos_department.name}
+                      >
+                        {user.pos_department.name}
+                      </span>
                     ) : null}
                   </span>
                 </DataCell>
@@ -205,8 +216,8 @@ function UsersContent({ currentUserId }: { currentUserId: string }) {
                 </DataCell>
               ) : null}
               {show('actions') ? (
-                <DataCell align="right">
-                  <div className="flex justify-end gap-1.5">
+                <DataCell align="right" wrap>
+                  <div className="flex flex-wrap justify-end gap-1.5 py-1 [&>*]:whitespace-nowrap" data-testid="user-actions">
                     <Button
                       size="xs"
                       variant="secondary"
