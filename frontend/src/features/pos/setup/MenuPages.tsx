@@ -202,7 +202,7 @@ function CategoryPanel({
                 </span>
               </button>
               {canManage ? (
-                <div className="flex shrink-0 flex-col gap-0.5 pt-1">
+                <div className="flex shrink-0 gap-0.5 pt-1">
                   <Button size="xs" variant="ghost" aria-label={`Edit ${row.name}`} onClick={() => setDialog({ kind: 'edit', row })}>
                     Edit
                   </Button>
@@ -446,7 +446,7 @@ function MenuScreen() {
     <>
       <SearchField
         label="Search items"
-        placeholder="Search name, Urdu name or code"
+        placeholder="Search name or code"
         value={search}
         onChange={event => setSearch(event.target.value)}
         onClear={() => setSearch('')}
@@ -529,7 +529,7 @@ function DealsScreen() {
     <>
       <SearchField
         label="Search deals"
-        placeholder="Search name, Urdu name or code"
+        placeholder="Search name or code"
         value={search}
         onChange={event => setSearch(event.target.value)}
         onClear={() => setSearch('')}

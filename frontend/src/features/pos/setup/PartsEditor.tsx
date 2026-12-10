@@ -213,7 +213,7 @@ export function PartsEditor({ parts, onChange, errors, readOnly }: PartsEditorPr
                 </div>
               ) : null}
             </div>
-            <div className="grid gap-3 md:grid-cols-[1fr_1fr_90px_150px]">
+            <div className="grid gap-3 md:grid-cols-[1fr_1fr_90px_190px]">
               <Input label="Label" required value={part.label} disabled={readOnly} onChange={event => update(index, { label: event.target.value })} />
               <UrduInput label="Label (Urdu)" value={part.labelUr} disabled={readOnly} onChange={event => update(index, { labelUr: event.target.value })} />
               <Input
