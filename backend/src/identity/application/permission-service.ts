@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import {
-  ALL_PERMISSION_CODES, EDITABLE_ROLES, effectivePermissions, inCatalogOrder, isKnownPermission, isOwnerOnly, missingRequirements,
+  ALL_PERMISSION_CODES, EDITABLE_ROLES, effectivePermissions, inCatalogOrder, isKnownPermission, isOwnerOnly, isStationCode, missingRequirements,
   OVERRIDE_EFFECTS, PERMISSION_CATALOG, type EditableRole, type PermissionDefinition, type PermissionOverride,
 } from '../domain/permissions.js';
 import { userIdSchema, type Role } from '../domain/user.js';
@@ -12,7 +12,7 @@ import { requireUserManager } from './user-service.js';
 
 export interface PermissionMatrix {
   catalog: PermissionDefinition[];
-  roles: { OWNER: string[]; MANAGER: string[]; STORE_KEEPER: string[]; KITCHEN: string[] };
+  roles: { OWNER: string[]; MANAGER: string[]; STORE_KEEPER: string[]; KITCHEN: string[]; CASHIER: string[]; STATION: string[] };
 }
 
 export interface UserPermissions {
@@ -40,6 +40,14 @@ function checkCodes(codes: string[]): void {
   const ownerOnly = codes.filter(isOwnerOnly);
   if (ownerOnly.length > 0) {
     throw new AppError(400, 'OWNER_ONLY_PERMISSION', 'Owner-only permissions cannot be granted or blocked', { codes: inCatalogOrder(ownerOnly) });
+  }
+}
+
+/** 400 STATION_KDS_ONLY (pos-2-contract.md 4.3): a department screen can only hold kds.* codes; nothing is saved. */
+function checkStationCodes(codes: string[]): void {
+  const refused = inCatalogOrder(codes.filter(code => !isStationCode(code)));
+  if (refused.length > 0) {
+    throw new AppError(400, 'STATION_KDS_ONLY', 'Department screens can only have Kitchen screen permissions', { codes: refused });
   }
 }
 
@@ -73,6 +81,7 @@ export class PermissionService {
       roles: {
         OWNER: [...ALL_PERMISSION_CODES], MANAGER: inCatalogOrder(roles.MANAGER),
         STORE_KEEPER: inCatalogOrder(roles.STORE_KEEPER), KITCHEN: inCatalogOrder(roles.KITCHEN),
+        CASHIER: inCatalogOrder(roles.CASHIER), STATION: inCatalogOrder(roles.STATION),
       },
     };
   }
@@ -80,11 +89,12 @@ export class PermissionService {
   async setRole(context: unknown, roleParam: unknown, body: unknown, meta: RequestMeta): Promise<PermissionMatrix> {
     const actor = requireUserManager(context);
     if (typeof roleParam !== 'string' || !(EDITABLE_ROLES as readonly string[]).includes(roleParam)) {
-      throw new AppError(409, 'ROLE_NOT_EDITABLE', 'Only the Manager, Store Keeper and Kitchen permissions can be edited');
+      throw new AppError(409, 'ROLE_NOT_EDITABLE', 'Only the Manager, Store Keeper, Kitchen, Cashier and Department screen permissions can be edited');
     }
     const role = roleParam as EditableRole;
     const input = rolePermissionsSchema.parse(body);
     checkCodes(input.permissions);
+    if (role === 'STATION') checkStationCodes(input.permissions);
     const missing = missingRequirements(input.permissions);
     if (missing.length > 0) {
       throw new AppError(400, 'PERMISSION_REQUIRES', 'Some permissions need others that are not in the list', { missing });
@@ -140,6 +150,8 @@ export class PermissionService {
       if (target.role === 'OWNER') {
         throw new AppError(409, 'OWNER_PERMISSIONS_FIXED', 'An Owner always has every permission');
       }
+      // Allow or Block, either way (4.3 point 3).
+      if (target.role === 'STATION') checkStationCodes(input.overrides.map(o => o.code));
       const before = await tx.findOverrides(userId);
       const key = (o: PermissionOverride) => `${o.code}:${o.effect}`;
       const beforeKeys = new Set(before.map(key));

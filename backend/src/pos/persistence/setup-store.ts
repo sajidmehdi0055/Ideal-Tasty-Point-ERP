@@ -26,6 +26,22 @@ const duplicate: Record<SetupKind, (existingId: string) => AppError> = {
   COUNTER: existing_id => new AppError(409, 'DUPLICATE_COUNTER_NAME', 'A POS counter with this name already exists', { existing_id }),
   TABLE: existing_id => new AppError(409, 'DUPLICATE_TABLE_NAME', 'A table with this name already exists', { existing_id }),
 };
+/**
+ * POS-2 (pos-2-contract.md 5.4): a department an active department screen
+ * (STATION user) is linked to cannot be switched off: 409
+ * DEPARTMENT_HAS_STATION_USERS with their ids. The trigger
+ * pos_department_station_users is the backstop.
+ */
+async function checkNoStationUsers(db: Db, departmentId: string): Promise<void> {
+  const users = await db.query<{ id: string }>(
+    'SELECT id FROM app_user WHERE pos_department_id = $1 AND active ORDER BY id', [departmentId],
+  );
+  if (users.rows.length > 0) {
+    throw new AppError(409, 'DEPARTMENT_HAS_STATION_USERS', 'Department screens are linked to this department; move or switch them off first',
+      { user_ids: users.rows.map(row => row.id) });
+  }
+}
+
 export const categoryNotFound = () => new AppError(404, 'MENU_CATEGORY_NOT_FOUND', 'Menu category not found');
 
 interface SetupDbRow {
@@ -129,6 +145,7 @@ export class SetupStore {
         const existing = await sameName(client, table, auth.branchId, next.name, id);
         if (existing) throw duplicate[kind](existing);
       }
+      if (kind === 'DEPARTMENT' && before.active && !next.active) await checkNoStationUsers(client, id);
       await client.query(`UPDATE ${table} SET name = $2, sort_order = $3, active = $4 WHERE id = $1`, [id, next.name, next.sort_order, next.active]);
       const after = toSetupRow((await readOne(client, table, setupColumns(kind), auth.branchId, id, false))!);
       await appendMenuAudit(client, auth, { entityType: kind, entityId: id, action: 'UPDATE', menuVersion, before, after });

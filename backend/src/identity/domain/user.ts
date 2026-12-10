@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-export const ROLES = ['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN'] as const;
+/** POS-2 (pos-2-contract.md 4.1): CASHIER (own login per person) and STATION (one login per department screen, ADR-0023). */
+export const ROLES = ['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION'] as const;
 export type Role = typeof ROLES[number];
 
 /** Hard upper bound for every password field (identity-1a-contract.md). */
@@ -34,6 +35,8 @@ export const createUserSchema = z.object({
   branch_id: branchIdSchema.optional(),
   /** ADR-0019 D-02: required for KITCHEN, refused for other roles (null = not sent). */
   kitchen_location_id: z.uuid().nullable().optional(),
+  /** ADR-0023 D-01: required for STATION, refused for other roles (null = not sent). */
+  pos_department_id: z.uuid().nullable().optional(),
   temporary_password: passwordFieldSchema,
 }).strict();
 
@@ -43,6 +46,8 @@ export const patchUserSchema = z.object({
   active: z.boolean().optional(),
   /** ADR-0019 D-02: the Kitchen user's kitchen; null is only meaningful for a non-Kitchen role (no link). */
   kitchen_location_id: z.uuid().nullable().optional(),
+  /** ADR-0023 D-01: the department screen's department; null is only meaningful for a non-STATION role. */
+  pos_department_id: z.uuid().nullable().optional(),
 }).strict().refine(value => Object.values(value).some(field => field !== undefined), 'At least one editable field is required');
 
 export const resetPasswordSchema = z.object({ temporary_password: passwordFieldSchema }).strict();
@@ -62,6 +67,10 @@ export interface UserRecord {
   kitchen_location_id: string | null;
   /** Name of that location (read-only, joined). */
   kitchen_location_name: string | null;
+  /** ADR-0023 D-01: set exactly for STATION users (the department screen's department). */
+  pos_department_id: string | null;
+  /** Name of that department (read-only, joined). */
+  pos_department_name: string | null;
   password_hash: string;
   must_change_password: boolean;
   active: boolean;
@@ -82,6 +91,8 @@ export interface UserBasics {
   branch_id: string;
   /** ADR-0019 D-02: the Kitchen user's kitchen, null for every other role. */
   kitchen_location: { id: string; name: string } | null;
+  /** ADR-0023 D-01 (pos-2-contract.md 5.4): a department screen's department, null for every other role. */
+  pos_department: { id: string; name: string } | null;
   must_change_password: boolean;
 }
 
@@ -109,6 +120,7 @@ function toUserBasics(user: UserRecord): UserBasics {
     id: user.id, username: user.username, display_name: user.display_name, role: user.role,
     branch_id: user.branch_id,
     kitchen_location: user.kitchen_location_id ? { id: user.kitchen_location_id, name: user.kitchen_location_name ?? '' } : null,
+    pos_department: user.pos_department_id ? { id: user.pos_department_id, name: user.pos_department_name ?? '' } : null,
     must_change_password: user.must_change_password,
   };
 }

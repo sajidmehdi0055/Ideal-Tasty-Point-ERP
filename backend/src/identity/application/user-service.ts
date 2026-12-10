@@ -9,7 +9,10 @@ import {
   branchIdSchema, createUserSchema, displayNameSchema, passwordFieldSchema, patchUserSchema, resetPasswordSchema,
   toUserSummary, userIdSchema, usernameSchema, type Role, type UserRecord, type UserSummary,
 } from '../domain/user.js';
-import { checkKitchenLinkOnCreate, planKitchenLink, planUserUpdate } from '../domain/user-rules.js';
+import {
+  checkKitchenLinkOnCreate, checkStationLinkOnCreate, isStationChange, planKitchenLink, planStationLink, planUserUpdate,
+} from '../domain/user-rules.js';
+import { isSessionNever } from '../domain/session-class.js';
 import { passwordTooShort, type RequestMeta } from './auth-service.js';
 import type { AuditActor, IdentityRepository, IdentityTransaction, SessionListRow, StandardLifetimes } from './identity-repository.js';
 
@@ -37,15 +40,18 @@ export interface SessionView {
   user_agent: string | null;
   created_at: string;
   last_used_at: string;
-  idle_expires_at: string;
-  absolute_expires_at: string;
+  /** null = no end (a department screen, pos-2-contract.md 5.4: "Until signed out"). */
+  idle_expires_at: string | null;
+  absolute_expires_at: string | null;
 }
+
+const endTime = (value: Date): string | null => (isSessionNever(value) ? null : value.toISOString());
 
 function toSessionView(row: SessionListRow): SessionView {
   return {
     id: row.id, session_class: row.session_class, device_label: row.device_label, push_on: row.push_on, lock_screen_ack: row.lock_screen_ack, login_expired: row.login_expired,
     user_agent: row.user_agent, created_at: row.created_at.toISOString(), last_used_at: row.last_used_at.toISOString(),
-    idle_expires_at: row.idle_expires_at.toISOString(), absolute_expires_at: row.absolute_expires_at.toISOString(),
+    idle_expires_at: endTime(row.idle_expires_at), absolute_expires_at: endTime(row.absolute_expires_at),
   };
 }
 
@@ -63,6 +69,7 @@ interface NewAccount {
   role: Role;
   branch_id: string;
   kitchen_location_id: string | null;
+  pos_department_id: string | null;
   must_change_password: boolean;
 }
 
@@ -80,6 +87,19 @@ async function checkKitchenLocation(tx: IdentityTransaction, locationId: string,
   if (!location.active) throw new AppError(409, 'LOCATION_INACTIVE', `${location.name} is inactive; choose an active kitchen`);
 }
 
+/**
+ * ADR-0023 D-01 (pos-2-contract.md 5.4): the department of a department
+ * screen is an active POS department of the user's branch (409
+ * STATION_DEPARTMENT_INVALID, also for an unknown id). Locked FOR SHARE until
+ * the transaction ends, so it cannot be switched off meanwhile.
+ */
+async function checkStationDepartment(tx: IdentityTransaction, departmentId: string, branchId: string): Promise<void> {
+  const department = await tx.lockStationDepartment(departmentId);
+  if (!department || department.branch_id !== branchId || !department.active) {
+    throw new AppError(409, 'STATION_DEPARTMENT_INVALID', 'The department must be an active department of the same branch');
+  }
+}
+
 /** Shared by the API and the create-owner CLI: duplicate check, insert and USER_CREATED in one transaction. */
 async function insertAccount(
   tx: IdentityTransaction, account: NewAccount, passwordHash: string, actor: AuditActor | null,
@@ -87,9 +107,11 @@ async function insertAccount(
 ): Promise<UserRecord> {
   if (await tx.findUserByUsername(account.username)) throw usernameTaken();
   if (account.kitchen_location_id) await checkKitchenLocation(tx, account.kitchen_location_id, account.branch_id);
+  if (account.pos_department_id) await checkStationDepartment(tx, account.pos_department_id, account.branch_id);
   const user = await tx.insertUser({
     id: randomUUID(), username: account.username, display_name: account.display_name, role: account.role,
-    branch_id: account.branch_id, kitchen_location_id: account.kitchen_location_id, password_hash: passwordHash, must_change_password: account.must_change_password,
+    branch_id: account.branch_id, kitchen_location_id: account.kitchen_location_id, pos_department_id: account.pos_department_id,
+    password_hash: passwordHash, must_change_password: account.must_change_password,
     password_changed_at: account.must_change_password ? null : now,
   }, now);
   await tx.appendAudit({
@@ -97,6 +119,7 @@ async function insertAccount(
     details: {
       source, username: user.username, display_name: user.display_name, role: user.role, branch_id: user.branch_id,
       ...(user.kitchen_location_id ? { kitchen_location_id: user.kitchen_location_id } : {}),
+      ...(user.pos_department_id ? { pos_department_id: user.pos_department_id } : {}),
     },
   });
   return user;
@@ -162,12 +185,14 @@ export class UserService {
     const actor = requireUserManager(context);
     const input = createUserSchema.parse(body);
     const kitchenLocationId = checkKitchenLinkOnCreate(input.role, input.kitchen_location_id);
+    const posDepartmentId = checkStationLinkOnCreate(input.role, input.pos_department_id);
     this.checkLength(input.temporary_password);
     const passwordHash = await hashPassword(input.temporary_password);
     const now = this.clock();
     const user = await this.repository.transaction(tx => insertAccount(tx, {
       username: input.username, display_name: input.display_name, role: input.role,
-      branch_id: input.branch_id ?? actor.branchId, kitchen_location_id: kitchenLocationId, must_change_password: true,
+      branch_id: input.branch_id ?? actor.branchId, kitchen_location_id: kitchenLocationId, pos_department_id: posDepartmentId,
+      must_change_password: true,
     }, passwordHash, actor, meta, 'api', now));
     return toUserSummary(user, now);
   }
@@ -185,9 +210,14 @@ export class UserService {
       const changes = planUserUpdate(actor.userId, before, patch, activeOwnerIds);
       const linkToCheck = planKitchenLink(before, patch, changes);
       if (linkToCheck) await checkKitchenLocation(tx, linkToCheck, before.branch_id);
+      const departmentToCheck = planStationLink(before, patch, changes);
+      if (departmentToCheck) await checkStationDepartment(tx, departmentToCheck, before.branch_id);
       if (Object.keys(changes).length === 0) return before;
       const after = await tx.updateUser(userId, changes, now);
-      const sessionsRevoked = changes.active === false ? await tx.revokeUserSessions(userId, 'USER_DEACTIVATED', now) : 0;
+      let sessionsRevoked = changes.active === false ? await tx.revokeUserSessions(userId, 'USER_DEACTIVATED', now) : 0;
+      // pos-2-contract.md 5.2: a role change to or from STATION, or a new department, ends every open session
+      // in the same transaction (DB backstop: deferred identity_check_station_change).
+      if (isStationChange(before, changes)) sessionsRevoked += await tx.revokeUserSessions(userId, 'STATION_CHANGED', now);
       // A new role starts from that role's permissions: personal Allow/Block settings are cleared.
       const overridesCleared = changes.role !== undefined ? await tx.findOverrides(userId) : [];
       if (overridesCleared.length > 0) await tx.setOverrides(userId, overridesCleared.map(o => o.code), [], actor.userId, now);
@@ -270,6 +300,6 @@ export async function createOwnerAccount(
   const passwordHash = await hashPassword(account.password);
   return repository.transaction(tx => insertAccount(tx, {
     username: account.username, display_name: account.display_name, role: 'OWNER', branch_id: account.branch_id,
-    kitchen_location_id: null, must_change_password: false,
+    kitchen_location_id: null, pos_department_id: null, must_change_password: false,
   }, passwordHash, null, { ip: null, userAgent: null }, 'cli', now));
 }

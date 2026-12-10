@@ -53,6 +53,12 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   // POS menu (POS-1, docs/engineering/pos-1-contract.md section 4).
   'menu.manage': ['menu.view'],
   'menu.price': ['menu.view'],
+  // POS-2 (docs/engineering/pos-2-contract.md 4.2).
+  'pos.order.create': ['menu.view', 'pos.order.view'],
+  'pos.order.done': ['pos.order.view'],
+  'pos.day.manage': ['pos.order.view'],
+  'menu.availability': ['menu.view'],
+  'kds.ticket.ready': ['kds.ticket.view'],
 };
 
 export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze([
@@ -99,7 +105,15 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('POS menu', 'menu.view', 'See the menu, deals, add-ons, prices and departments'),
   p('POS menu', 'menu.manage', "Create and edit categories, items, sizes, add-ons and deals; switch them on or off; set an item's department"),
   p('POS menu', 'menu.price', 'Set and change prices of sizes, deals and add-ons; see price history'),
+  // POS-2 (docs/engineering/pos-2-contract.md 4.2).
+  p('POS menu', 'menu.availability', 'Switch an item or deal "not available today" and back'),
   p('POS setup', 'pos.setup', 'Departments, POS counters and tables'),
+  p('POS orders', 'pos.order.view', 'See the order board and orders, with prices; the POS start data (counters, tables)'),
+  p('POS orders', 'pos.order.create', 'Take orders and add items to a sent order'),
+  p('POS orders', 'pos.order.done', 'Mark an order Done at hand-over (also closes tickets not marked Ready, after a confirmation)'),
+  p('POS orders', 'pos.day.manage', 'Start and close the business day'),
+  p('Kitchen screens', 'kds.ticket.view', 'See department tickets (a department screen: only its own department)'),
+  p('Kitchen screens', 'kds.ticket.ready', 'Mark tickets or lines Ready and take a Ready back'),
   p('Administration', 'users.manage', 'Users, password resets, permissions', true),
   p('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
 ].map(definition => Object.freeze({ ...definition, requires: Object.freeze([...definition.requires]) })));
@@ -110,7 +124,7 @@ export const OWNER_ONLY_CODES: ReadonlySet<string> = new Set(PERMISSION_CATALOG.
 export const GRANTABLE_CODES: readonly string[] = Object.freeze(ALL_PERMISSION_CODES.filter(code => !OWNER_ONLY_CODES.has(code)));
 const KNOWN_CODES: ReadonlySet<string> = new Set(ALL_PERMISSION_CODES);
 
-export const EDITABLE_ROLES = ['MANAGER', 'STORE_KEEPER', 'KITCHEN'] as const;
+export const EDITABLE_ROLES = ['MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION'] as const;
 export type EditableRole = typeof EDITABLE_ROLES[number];
 export const OVERRIDE_EFFECTS = ['GRANT', 'DENY'] as const;
 export type OverrideEffect = typeof OVERRIDE_EFFECTS[number];
@@ -194,9 +208,27 @@ export const STORE_KEEPER_STARTING_CODES: readonly string[] = Object.freeze(
 );
 
 /**
+ * Cashier starting permissions (POS-2, pos-2-contract.md 4.1; seeded by
+ * migration 202612130010_pos_orders_kds): the menu, the order codes and the
+ * business day (owner O-2, 2026-12-11).
+ */
+export const CASHIER_STARTING_CODES: readonly string[] = Object.freeze([
+  'menu.view', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
+]);
+
+/** Department screen starting permissions (ADR-0023 D-01; seeded by 202612130010): the two kds.* codes. */
+export const STATION_STARTING_CODES: readonly string[] = Object.freeze(['kds.ticket.view', 'kds.ticket.ready']);
+
+/** ADR-0023 D-01 (pos-2-contract.md 4.3): the only codes a STATION user can ever hold. */
+export function isStationCode(code: string): boolean {
+  return code.startsWith('kds.');
+}
+
+/**
  * Starting values (ADR-0015, ADR-0019): Owner everything, Manager every
  * grantable code, Store Keeper STORE_KEEPER_STARTING_CODES (OQ-5), Kitchen
- * KITCHEN_STARTING_CODES. Never applied implicitly at request time (contexts
+ * KITCHEN_STARTING_CODES, Cashier CASHIER_STARTING_CODES, Station
+ * STATION_STARTING_CODES (POS-2). Never applied implicitly at request time (contexts
  * without permissions get none); tests use it explicitly to build contexts.
  */
 export function defaultRolePermissions(role: string): readonly string[] {
@@ -204,6 +236,8 @@ export function defaultRolePermissions(role: string): readonly string[] {
   if (role === 'MANAGER') return closeUnderRequirements(GRANTABLE_CODES);
   if (role === 'KITCHEN') return closeUnderRequirements(KITCHEN_STARTING_CODES);
   if (role === 'STORE_KEEPER') return closeUnderRequirements(STORE_KEEPER_STARTING_CODES);
+  if (role === 'CASHIER') return closeUnderRequirements(CASHIER_STARTING_CODES);
+  if (role === 'STATION') return closeUnderRequirements(STATION_STARTING_CODES);
   return [];
 }
 
@@ -211,6 +245,8 @@ export function defaultRolePermissions(role: string): readonly string[] {
  * Effective = (role permissions ∪ GRANT) − DENY, then codes whose required
  * codes are not all effective are dropped, repeatedly; Owner always has every
  * code. Owner-only codes are never effective for anyone else, whatever is stored.
+ * A STATION user keeps only kds.* codes, whatever the matrix or an override
+ * says (ADR-0023 D-01, pos-2-contract.md 4.3 point 1).
  */
 export function effectivePermissions(role: string, rolePermissions: Iterable<string>, overrides: Iterable<PermissionOverride>): string[] {
   if (role === 'OWNER') return [...ALL_PERMISSION_CODES];
@@ -218,5 +254,5 @@ export function effectivePermissions(role: string, rolePermissions: Iterable<str
   const list = [...overrides];
   for (const override of list) if (override.effect === 'GRANT') result.add(override.code);
   for (const override of list) if (override.effect === 'DENY') result.delete(override.code);
-  return closeUnderRequirements([...result].filter(code => !OWNER_ONLY_CODES.has(code)));
+  return closeUnderRequirements([...result].filter(code => !OWNER_ONLY_CODES.has(code) && (role !== 'STATION' || isStationCode(code))));
 }

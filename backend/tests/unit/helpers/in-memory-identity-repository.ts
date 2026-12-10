@@ -1,12 +1,14 @@
 import { AppError } from '../../../src/errors.js';
 import type {
   AuditEvent, IdentityRepository, PermissionGrants, IdentityTransaction, KitchenLinkLocation, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionRecord,
-  StandardLifetimes, UserChanges,
+  StandardLifetimes, StationLinkDepartment, UserChanges,
 } from '../../../src/identity/application/identity-repository.js';
 import type { ApprovalDevice } from '../../../src/identity/application/push-device-port.js';
 import { approvalPhoneUserEligible, type ApprovalPhoneEndReason } from '../../../src/identity/domain/session-class.js';
 import type { Role, UserRecord } from '../../../src/identity/domain/user.js';
-import { effectivePermissions, GRANTABLE_CODES, KITCHEN_STARTING_CODES, type EditableRole, type PermissionOverride } from '../../../src/identity/domain/permissions.js';
+import {
+  CASHIER_STARTING_CODES, effectivePermissions, GRANTABLE_CODES, KITCHEN_STARTING_CODES, STATION_STARTING_CODES, type EditableRole, type PermissionOverride,
+} from '../../../src/identity/domain/permissions.js';
 
 interface StoredSession extends SessionRecord {
   refresh_token_hash: string;
@@ -30,13 +32,19 @@ export class InMemoryIdentityRepository implements IdentityRepository {
   /** Seeded like the migrations: Manager every grantable code, Store Keeper none, Kitchen its starting codes. */
   rolePermissions: Record<EditableRole, Set<string>> = {
     MANAGER: new Set(GRANTABLE_CODES), STORE_KEEPER: new Set(), KITCHEN: new Set(KITCHEN_STARTING_CODES),
+    CASHIER: new Set(CASHIER_STARTING_CODES), STATION: new Set(STATION_STARTING_CODES),
   };
   /** Stock locations the kitchen-link check can see (ADR-0019 D-02). */
   locations = new Map<string, KitchenLinkLocation>();
+  /** POS departments the department-screen link check can see (ADR-0023 D-01). */
+  departments = new Map<string, StationLinkDepartment>();
 
   /** The joined kitchen_location_name, as the Pg repository returns it. */
   private withLocationName(user: UserRecord): UserRecord {
-    return { ...user, kitchen_location_name: user.kitchen_location_id ? this.locations.get(user.kitchen_location_id)?.name ?? null : null };
+    return {
+      ...user, kitchen_location_name: user.kitchen_location_id ? this.locations.get(user.kitchen_location_id)?.name ?? null : null,
+      pos_department_name: user.pos_department_id ? this.departments.get(user.pos_department_id)?.name ?? null : null,
+    };
   }
   overrides = new Map<string, PermissionOverride[]>();
   /** Push devices with the screen-lock tick, by session (what the Notifications port would answer). */
@@ -67,7 +75,7 @@ export class InMemoryIdentityRepository implements IdentityRepository {
       history: new Map(this.history),
       rolePermissions: {
         MANAGER: new Set(this.rolePermissions.MANAGER), STORE_KEEPER: new Set(this.rolePermissions.STORE_KEEPER),
-        KITCHEN: new Set(this.rolePermissions.KITCHEN),
+        KITCHEN: new Set(this.rolePermissions.KITCHEN), CASHIER: new Set(this.rolePermissions.CASHIER), STATION: new Set(this.rolePermissions.STATION),
       },
       overrides: new Map(this.overrides),
     };
@@ -95,11 +103,12 @@ export class InMemoryIdentityRepository implements IdentityRepository {
       findUserById: lockUser,
       findUserByUsername: async username => { const user = this.byUsername(username); return user ? copyUser(user) : null; },
       lockKitchenLinkLocation: async (id: string) => { const location = this.locations.get(id); return location ? { ...location } : null; },
+      lockStationDepartment: async (id: string) => { const department = this.departments.get(id); return department ? { ...department } : null; },
       lockActiveOwnerIds: async () => [...this.users.values()].filter(u => u.role === 'OWNER' && u.active).map(u => u.id).sort(),
       insertUser: async (user: NewUser, now: Date) => {
         if (this.byUsername(user.username)) throw new AppError(409, 'USERNAME_TAKEN', 'This username is already in use');
         const record: UserRecord = this.withLocationName({
-          ...user, kitchen_location_name: null, active: true, failed_login_count: 0, locked_until: null, last_login_at: null,
+          ...user, kitchen_location_name: null, pos_department_name: null, active: true, failed_login_count: 0, locked_until: null, last_login_at: null,
           created_at: now, updated_at: now,
         });
         this.users.set(record.id, record);
@@ -119,7 +128,8 @@ export class InMemoryIdentityRepository implements IdentityRepository {
         this.sessions.set(session.id, {
           id: session.id, user_id: session.user_id, created_at: session.created_at, last_used_at: session.created_at,
           idle_expires_at: session.idle_expires_at, absolute_expires_at: session.absolute_expires_at,
-          revoked_at: null, revoked_reason: null, refresh_token_hash: session.refresh_token_hash, session_class: 'STANDARD', class_changed_at: null,
+          revoked_at: null, revoked_reason: null, refresh_token_hash: session.refresh_token_hash, session_class: session.session_class ?? 'STANDARD',
+          class_changed_at: null,
         });
       },
       lockSessionByRefreshHash: async (hash: string): Promise<RefreshTokenMatch | null> => {
@@ -152,6 +162,16 @@ export class InMemoryIdentityRepository implements IdentityRepository {
           }
         }
         return count;
+      },
+      revokeOpenStationSessions: async (userId: string, now: Date) => {
+        const ids: string[] = [];
+        for (const session of this.sessions.values()) {
+          if (session.user_id === userId && session.session_class === 'STATION_SCREEN' && !session.revoked_at) {
+            this.sessions.set(session.id, { ...session, revoked_at: now, revoked_reason: 'REPLACED_BY_LOGIN' });
+            ids.push(session.id);
+          }
+        }
+        return ids.sort();
       },
       appendAudit: async (event: AuditEvent) => { this.audit.push(event); },
       lockRolePermissions: async (role: EditableRole) => [...this.rolePermissions[role]],
@@ -207,7 +227,7 @@ export class InMemoryIdentityRepository implements IdentityRepository {
   async listRolePermissions() {
     return {
       MANAGER: [...this.rolePermissions.MANAGER], STORE_KEEPER: [...this.rolePermissions.STORE_KEEPER],
-      KITCHEN: [...this.rolePermissions.KITCHEN],
+      KITCHEN: [...this.rolePermissions.KITCHEN], CASHIER: [...this.rolePermissions.CASHIER], STATION: [...this.rolePermissions.STATION],
     };
   }
   async touchSession(sessionId: string, now: Date, idleExpiresAt: Date) {

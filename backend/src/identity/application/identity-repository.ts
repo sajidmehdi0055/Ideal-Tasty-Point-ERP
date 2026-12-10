@@ -7,11 +7,15 @@ export const AUDIT_EVENTS = [
   'LOGIN_SUCCEEDED', 'LOGIN_FAILED', 'ACCOUNT_LOCKED', 'LOGOUT', 'REFRESH_REUSE_DETECTED',
   'PASSWORD_CHANGED', 'PASSWORD_RESET', 'USER_CREATED', 'USER_UPDATED', 'SESSIONS_REVOKED', 'REFRESH_GRACE_USED',
   'PERMISSIONS_CHANGED', 'APPROVAL_PHONE_STARTED', 'APPROVAL_PHONE_ENDED', 'SESSION_REVOKED',
+  // POS-2 (pos-2-contract.md 4.4, 5.7): a department screen's refused request.
+  'STATION_ACCESS_REFUSED',
 ] as const;
 export type AuditEventType = typeof AUDIT_EVENTS[number];
 
 export const REVOKE_REASONS = [
   'LOGOUT', 'REFRESH_REUSE', 'PASSWORD_CHANGED', 'PASSWORD_RESET', 'USER_DEACTIVATED', 'REVOKED_BY_OWNER', 'ACCOUNT_LOCKED',
+  // POS-2 (pos-2-contract.md 5.2, 5.6): role / department link changed; a new login of the same STATION user.
+  'STATION_CHANGED', 'REPLACED_BY_LOGIN',
 ] as const;
 export type RevokeReason = typeof REVOKE_REASONS[number];
 
@@ -38,7 +42,7 @@ export interface SessionRecord {
   absolute_expires_at: Date;
   revoked_at: Date | null;
   revoked_reason: RevokeReason | null;
-  /** ADR-0014 update (approval phones): STANDARD or APPROVAL_PHONE, set by the server only. */
+  /** ADR-0014 update (approval phones) and ADR-0023 (STATION_SCREEN): set by the server only. */
   session_class: SessionClass;
   class_changed_at: Date | null;
 }
@@ -55,6 +59,7 @@ export interface SessionListRow {
   user_agent: string | null;
   created_at: Date;
   last_used_at: Date;
+  /** SESSION_NEVER for a STATION_SCREEN session (no end). */
   idle_expires_at: Date;
   absolute_expires_at: Date;
 }
@@ -71,6 +76,8 @@ export interface NewSession {
   absolute_expires_at: Date;
   user_agent: string | null;
   ip: string | null;
+  /** Set only for a STATION user's login (5.2); other logins write no class (STANDARD by default). */
+  session_class?: 'STATION_SCREEN';
 }
 
 export interface NewUser {
@@ -80,9 +87,19 @@ export interface NewUser {
   role: Role;
   branch_id: string;
   kitchen_location_id: string | null;
+  /** ADR-0023 D-01: set exactly for STATION users. */
+  pos_department_id: string | null;
   password_hash: string;
   must_change_password: boolean;
   password_changed_at: Date | null;
+}
+
+/** A POS department as the department-screen link check sees it (ADR-0023 D-01). */
+export interface StationLinkDepartment {
+  id: string;
+  name: string;
+  branch_id: string;
+  active: boolean;
 }
 
 /** A stock location as the kitchen-link check sees it (ADR-0019 D-02). */
@@ -95,7 +112,7 @@ export interface KitchenLinkLocation {
 }
 
 export type UserChanges = Partial<Pick<UserRecord,
-  'display_name' | 'role' | 'active' | 'kitchen_location_id' | 'password_hash' | 'must_change_password' | 'failed_login_count'
+  'display_name' | 'role' | 'active' | 'kitchen_location_id' | 'pos_department_id' | 'password_hash' | 'must_change_password' | 'failed_login_count'
   | 'locked_until' | 'last_login_at' | 'password_changed_at'>>;
 
 export type RefreshTokenMatch =
@@ -124,6 +141,11 @@ export interface IdentityTransaction {
    * cannot be deactivated before this transaction ends. Null when missing.
    */
   lockKitchenLinkLocation(id: string): Promise<KitchenLinkLocation | null>;
+  /**
+   * The department a STATION user is (to be) linked to, locked FOR SHARE so
+   * it cannot be switched off before this transaction ends. Null when missing.
+   */
+  lockStationDepartment(id: string): Promise<StationLinkDepartment | null>;
   /** Throws AppError 409 USERNAME_TAKEN on a duplicate username. */
   insertUser(user: NewUser, now: Date): Promise<UserRecord>;
   updateUser(id: string, changes: UserChanges, now: Date): Promise<UserRecord>;
@@ -141,6 +163,13 @@ export interface IdentityTransaction {
   revokeSession(id: string, reason: RevokeReason, now: Date): Promise<boolean>;
   /** Revokes every unrevoked session of the user (except one, if given); returns the count. */
   revokeUserSessions(userId: string, reason: RevokeReason, now: Date, exceptSessionId?: string): Promise<number>;
+  /**
+   * In the login transaction, after lockUser (pos-2-contract.md 5.6): ends the
+   * user's open STATION_SCREEN sessions with REPLACED_BY_LOGIN, disables their
+   * push devices (none in practice), NOTIFY identity_changed 'session:<id>' for
+   * each (at COMMIT). Returns the ended session ids.
+   */
+  revokeOpenStationSessions(userId: string, now: Date): Promise<string[]>;
   appendAudit(event: AuditEvent): Promise<void>;
   /** Serialises changes to one role's permissions and returns its current codes. */
   lockRolePermissions(role: EditableRole): Promise<string[]>;

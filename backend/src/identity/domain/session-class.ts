@@ -8,7 +8,26 @@ import type { UserRecord } from './user.js';
  * change, is an Owner or Manager, holds requisition.approve now, and an
  * active push subscription bound to THIS session has the screen-lock tick.
  */
-export type SessionClass = 'STANDARD' | 'APPROVAL_PHONE';
+export type SessionClass = 'STANDARD' | 'APPROVAL_PHONE' | 'STATION_SCREEN';
+
+/**
+ * ADR-0023 D-02 as updated 2026-12-11 (pos-2-contract.md 5.1): a
+ * STATION_SCREEN session has no idle or absolute expiry ('infinity' in the
+ * database); in memory that is the largest JS date. `now >= SESSION_NEVER`
+ * is always false, so every expiry comparison stays as it is.
+ */
+export const SESSION_NEVER = new Date(8_640_000_000_000_000);
+/** The refresh cookie of a department screen: 400 days, the longest cookie life current browsers keep. */
+export const STATION_REFRESH_COOKIE_MAX_AGE_SECONDS = 34_560_000;
+
+export function isSessionNever(value: Date): boolean {
+  return value.getTime() === SESSION_NEVER.getTime();
+}
+
+/** Only and always a STATION user's session is STATION_SCREEN (5.2: a mismatch is refused at every use). */
+export function sessionClassMatchesRole(role: string, sessionClass: SessionClass): boolean {
+  return (role === 'STATION') === (sessionClass === 'STATION_SCREEN');
+}
 
 export const APPROVAL_PHONE_ROLES = new Set(['OWNER', 'MANAGER']);
 /** The owner's maximums (15.1); settings may lower them, the database refuses more. */

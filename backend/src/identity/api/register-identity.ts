@@ -9,6 +9,7 @@ import type { IdentityConfig } from '../config.js';
 import { registerAuthRoutes } from './auth-routes.js';
 import { registerUserRoutes } from './user-routes.js';
 import { registerPermissionRoutes } from './permission-routes.js';
+import { registerStationGuard, StationRefusalLog } from './station-guard.js';
 
 export interface IdentityOptions {
   repository: IdentityRepository;
@@ -27,6 +28,14 @@ export interface StreamSessionAuth {
 
 export interface RegisteredIdentity {
   provider: AuthContextProvider;
+  /**
+   * The memoised, UNGATED session resolver (one verification per request,
+   * pos-2-contract.md 4.4): the station guard uses it first, the route's own
+   * provider reuses the same promise.
+   */
+  resolveSession: (request: FastifyRequest) => Promise<ResolvedSession | null>;
+  /** STATION_ACCESS_REFUSED rows (4.4 step 9), shared with the POS KDS service and the stream (OTHER_DEPARTMENT, stream refusals). */
+  stationRefusals: StationRefusalLog;
   streamAuth: StreamSessionAuth;
   /** The caller and their login (session) id, for routes bound to "this device" (P1b push subscriptions). Same gate as provider. */
   sessionOf: (request: FastifyRequest) => Promise<{ context: AuthContext; sessionId: string } | null>;
@@ -59,6 +68,19 @@ export function registerIdentity(app: FastifyInstance, options: IdentityOptions)
     }
     return pending;
   };
+
+  // ADR-0023 D-01 / 4.4: the STATION route guard, before any route is registered.
+  const stationRefusals = new StationRefusalLog(
+    event => options.repository.appendAudit(event),
+    () => app.log.error('Could not write a STATION_ACCESS_REFUSED row'),
+  );
+  registerStationGuard(app, async request => {
+    const session = await resolveSession(request);
+    return session ? {
+      userId: session.user.id, role: session.user.role, branchId: session.user.branch_id, sessionId: session.session.id,
+      mustChangePassword: session.user.must_change_password,
+    } : null;
+  }, stationRefusals);
 
   const provider: AuthContextProvider = async request => {
     const session = await resolveSession(request);
@@ -98,7 +120,7 @@ export function registerIdentity(app: FastifyInstance, options: IdentityOptions)
     return found.ok ? { ok: true as const, context: found.context } : { ok: false as const };
   };
   return {
-    provider, streamAuth, sessionOf, sessionById,
+    provider, resolveSession, stationRefusals, streamAuth, sessionOf, sessionById,
     standard: { idleMinutes: options.config.sessionIdleMinutes, maxHours: options.config.sessionMaxHours },
   };
 }

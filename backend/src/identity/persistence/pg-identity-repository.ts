@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { AppError } from '../../errors.js';
 import type {
-  PermissionGrants, AuditEvent, IdentityRepository, IdentityTransaction, KitchenLinkLocation, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionListRow, SessionRecord, StandardLifetimes, UserChanges,
+  PermissionGrants, AuditEvent, IdentityRepository, IdentityTransaction, KitchenLinkLocation, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionListRow, SessionRecord, StandardLifetimes, StationLinkDepartment, UserChanges,
 } from '../application/identity-repository.js';
 import { effectivePermissions, type EditableRole, type PermissionOverride } from '../domain/permissions.js';
 import type { Role, UserRecord } from '../domain/user.js';
@@ -10,11 +10,13 @@ import { approvalPhoneUserEligible, type ApprovalPhoneEndReason } from '../domai
 import type { ApprovalDevice, PushDevicePort } from '../application/push-device-port.js';
 import { pushDeviceSql } from '../../notifications/persistence/push-device-sql.js';
 import { endApprovalPhoneSql } from './approval-phone-sql.js';
+import { fromDbTime, toDbTime } from './session-time.js';
 
 // kitchen_location_name: the linked kitchen's name (ADR-0019 D-02); the unqualified
 // kitchen_location_id inside the subquery is app_user's column.
 const USER_COLUMNS = `id, username, display_name, role, branch_id, kitchen_location_id,
   (SELECT sl.name FROM stock_location sl WHERE sl.id = kitchen_location_id) AS kitchen_location_name,
+  pos_department_id, (SELECT pd.name FROM pos_department pd WHERE pd.id = pos_department_id) AS pos_department_name,
   password_hash, must_change_password, active,
   failed_login_count, locked_until, last_login_at, password_changed_at, created_at, updated_at`;
 const SESSION_COLUMNS = 'id, user_id, created_at, last_used_at, idle_expires_at, absolute_expires_at, revoked_at, revoked_reason, session_class, class_changed_at';
@@ -31,7 +33,7 @@ function toGrants(row: { role_permissions: string[]; overrides: PermissionOverri
 }
 
 const USER_UPDATABLE = new Set<keyof UserChanges>([
-  'display_name', 'role', 'active', 'kitchen_location_id', 'password_hash', 'must_change_password', 'failed_login_count',
+  'display_name', 'role', 'active', 'kitchen_location_id', 'pos_department_id', 'password_hash', 'must_change_password', 'failed_login_count',
   'locked_until', 'last_login_at', 'password_changed_at',
 ]);
 
@@ -62,13 +64,21 @@ async function appendAudit(db: Pool | PoolClient, event: AuditEvent): Promise<vo
 }
 
 /** User fields whose change can end or narrow a user's live streams (live data design 6.4). */
-const STREAM_RELEVANT: readonly (keyof UserChanges)[] = ['role', 'active', 'kitchen_location_id', 'password_hash', 'must_change_password', 'locked_until'];
+const STREAM_RELEVANT: readonly (keyof UserChanges)[] = [
+  'role', 'active', 'kitchen_location_id', 'pos_department_id', 'password_hash', 'must_change_password', 'locked_until',
+];
 
 /** A revoke reason -> why the session's push subscriptions are disabled (design 3.2). */
 const DEVICE_REASON: Record<RevokeReason, 'LOGGED_OUT' | 'SESSIONS_REVOKED' | 'PASSWORD_RESET' | 'USER_DEACTIVATED'> = {
   LOGOUT: 'LOGGED_OUT', REFRESH_REUSE: 'SESSIONS_REVOKED', PASSWORD_CHANGED: 'SESSIONS_REVOKED', PASSWORD_RESET: 'PASSWORD_RESET',
   USER_DEACTIVATED: 'USER_DEACTIVATED', REVOKED_BY_OWNER: 'SESSIONS_REVOKED', ACCOUNT_LOCKED: 'SESSIONS_REVOKED',
+  STATION_CHANGED: 'SESSIONS_REVOKED', REPLACED_BY_LOGIN: 'SESSIONS_REVOKED',
 };
+
+/** A session row as node-postgres returns it ('infinity' expiries arrive as the number Infinity). */
+function sessionOf(row: Record<string, unknown>): SessionRecord {
+  return reviveSession(row);
+}
 
 class PgIdentityTransaction implements IdentityTransaction {
   constructor(private readonly client: PoolClient, private readonly devices: PushDevicePort) {}
@@ -104,6 +114,13 @@ class PgIdentityTransaction implements IdentityTransaction {
     return result.rows[0] ?? null;
   }
 
+  async lockStationDepartment(id: string): Promise<StationLinkDepartment | null> {
+    const result = await this.client.query<StationLinkDepartment>(
+      'SELECT id, name, branch_id, active FROM pos_department WHERE id = $1 FOR SHARE', [id],
+    );
+    return result.rows[0] ?? null;
+  }
+
   async lockActiveOwnerIds(): Promise<string[]> {
     const result = await this.client.query<{ id: string }>(
       `SELECT id FROM app_user WHERE role = 'OWNER' AND active ORDER BY id FOR UPDATE`,
@@ -116,10 +133,11 @@ class PgIdentityTransaction implements IdentityTransaction {
       // created_at/updated_at come from the column defaults (no INSERT grant on them).
       void now;
       const result = await this.client.query<UserRecord>(
-        `INSERT INTO app_user (id, username, display_name, role, branch_id, kitchen_location_id, password_hash, must_change_password, password_changed_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${USER_COLUMNS}`,
-        [user.id, user.username, user.display_name, user.role, user.branch_id, user.kitchen_location_id, user.password_hash,
-          user.must_change_password, user.password_changed_at],
+        `INSERT INTO app_user (id, username, display_name, role, branch_id, kitchen_location_id, pos_department_id, password_hash,
+           must_change_password, password_changed_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING ${USER_COLUMNS}`,
+        [user.id, user.username, user.display_name, user.role, user.branch_id, user.kitchen_location_id, user.pos_department_id,
+          user.password_hash, user.must_change_password, user.password_changed_at],
       );
       const row = result.rows[0];
       if (!row) throw new Error('User insert did not return a record');
@@ -143,12 +161,15 @@ class PgIdentityTransaction implements IdentityTransaction {
   }
 
   async insertSession(session: NewSession): Promise<void> {
-    await this.client.query(
-      `INSERT INTO user_session (id, user_id, refresh_token_hash, created_at, last_used_at, idle_expires_at, absolute_expires_at, user_agent, ip)
-       VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8)`,
-      [session.id, session.user_id, session.refresh_token_hash, session.created_at, session.idle_expires_at,
-        session.absolute_expires_at, session.user_agent, session.ip],
-    );
+    const values = [session.id, session.user_id, session.refresh_token_hash, session.created_at, toDbTime(session.idle_expires_at),
+      toDbTime(session.absolute_expires_at), session.user_agent, session.ip];
+    // Only a STATION login writes the class (pos-2-contract.md 2.3: INSERT (session_class)); every other login keeps the default.
+    await this.client.query(session.session_class
+      ? `INSERT INTO user_session (id, user_id, refresh_token_hash, created_at, last_used_at, idle_expires_at, absolute_expires_at, user_agent, ip, session_class)
+         VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9)`
+      : `INSERT INTO user_session (id, user_id, refresh_token_hash, created_at, last_used_at, idle_expires_at, absolute_expires_at, user_agent, ip)
+         VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8)`,
+    session.session_class ? [...values, session.session_class] : values);
   }
 
   async lockSessionByRefreshHash(hash: string): Promise<RefreshTokenMatch | null> {
@@ -163,12 +184,13 @@ class PgIdentityTransaction implements IdentityTransaction {
     );
     const id = candidate.rows[0]?.id;
     if (!id) return null;
-    const locked = await this.client.query<SessionRecord & { refresh_token_hash: string }>(
+    const locked = await this.client.query<Record<string, unknown> & { refresh_token_hash: string }>(
       `SELECT ${SESSION_COLUMNS}, refresh_token_hash FROM user_session WHERE id = $1 FOR UPDATE`, [id],
     );
     const row = locked.rows[0];
     if (!row) return null;
-    const { refresh_token_hash: current, ...session } = row;
+    const { refresh_token_hash: current, ...raw } = row;
+    const session = sessionOf(raw);
     if (current === hash) return { session, matched: 'CURRENT' };
     const history = await this.client.query<{ rotated_at: Date; grace_allowed: boolean }>(
       'SELECT rotated_at, grace_allowed FROM user_session_refresh_history WHERE token_hash = $1 AND session_id = $2', [hash, id],
@@ -178,8 +200,9 @@ class PgIdentityTransaction implements IdentityTransaction {
   }
 
   async lockSession(id: string): Promise<SessionRecord | null> {
-    const result = await this.client.query<SessionRecord>(`SELECT ${SESSION_COLUMNS} FROM user_session WHERE id = $1 FOR UPDATE`, [id]);
-    return result.rows[0] ?? null;
+    const result = await this.client.query<Record<string, unknown>>(`SELECT ${SESSION_COLUMNS} FROM user_session WHERE id = $1 FOR UPDATE`, [id]);
+    const row = result.rows[0];
+    return row ? sessionOf(row) : null;
   }
 
   async rotateRefreshToken(id: string, newHash: string, now: Date, idleExpiresAt: Date, graceAllowed: boolean): Promise<void> {
@@ -189,9 +212,12 @@ class PgIdentityTransaction implements IdentityTransaction {
       [id, now, graceAllowed],
     );
     if (history.rowCount !== 1) throw new Error('Session to rotate does not exist');
+    // A STATION_SCREEN expiry is never written from JS: it stays 'infinity' (pos-2-contract.md 5.2).
     await this.client.query(
-      'UPDATE user_session SET refresh_token_hash = $2, last_used_at = $3, idle_expires_at = $4 WHERE id = $1',
-      [id, newHash, now, idleExpiresAt],
+      `UPDATE user_session SET refresh_token_hash = $2, last_used_at = $3,
+         idle_expires_at = CASE WHEN session_class = 'STATION_SCREEN' THEN idle_expires_at ELSE $4::timestamptz END
+       WHERE id = $1`,
+      [id, newHash, now, toDbTime(idleExpiresAt)],
     );
   }
 
@@ -221,6 +247,21 @@ class PgIdentityTransaction implements IdentityTransaction {
     else await this.devices.disableForUser(this.client, userId, DEVICE_REASON[reason]);
     if ((result.rowCount ?? 0) > 0) await this.identityChanged(`user:${userId}`);
     return result.rowCount ?? 0;
+  }
+
+  async revokeOpenStationSessions(userId: string, now: Date): Promise<string[]> {
+    const result = await this.client.query<{ id: string }>(
+      `UPDATE user_session SET revoked_at = $2, revoked_reason = 'REPLACED_BY_LOGIN'
+       WHERE user_id = $1 AND session_class = 'STATION_SCREEN' AND revoked_at IS NULL
+       RETURNING id`,
+      [userId, now],
+    );
+    const ids = result.rows.map(row => row.id).sort();
+    if (ids.length > 0) {
+      await this.devices.disableForSessions(this.client, ids, DEVICE_REASON.REPLACED_BY_LOGIN);
+      for (const id of ids) await this.identityChanged(`session:${id}`);
+    }
+    return ids;
   }
 
   async appendAudit(event: AuditEvent): Promise<void> {
@@ -384,16 +425,18 @@ export class PgIdentityRepository implements IdentityRepository {
     const result = await this.pool.query<{ role: EditableRole; permission_code: string }>(
       'SELECT role, permission_code FROM role_permission ORDER BY role, permission_code',
     );
-    const roles: Record<EditableRole, string[]> = { MANAGER: [], STORE_KEEPER: [], KITCHEN: [] };
+    const roles: Record<EditableRole, string[]> = { MANAGER: [], STORE_KEEPER: [], KITCHEN: [], CASHIER: [], STATION: [] };
     for (const row of result.rows) roles[row.role].push(row.permission_code);
     return roles;
   }
 
   async touchSession(sessionId: string, now: Date, idleExpiresAt: Date): Promise<void> {
+    // A STATION_SCREEN session only records its last use (pos-2-contract.md 5.2): its 'infinity' expiry is never replaced.
     await this.pool.query(
-      `UPDATE user_session SET last_used_at = $2, idle_expires_at = $3
+      `UPDATE user_session SET last_used_at = $2,
+         idle_expires_at = CASE WHEN session_class = 'STATION_SCREEN' THEN idle_expires_at ELSE $3::timestamptz END
        WHERE id = $1 AND revoked_at IS NULL AND last_used_at < $2`,
-      [sessionId, now, idleExpiresAt],
+      [sessionId, now, toDbTime(idleExpiresAt)],
     );
   }
 
@@ -412,7 +455,7 @@ export class PgIdentityRepository implements IdentityRepository {
   async listActiveSessions(userId: string, now: Date): Promise<SessionListRow[]> {
     const result = await this.pool.query<{
       id: string; session_class: SessionListRow['session_class']; user_agent: string | null; created_at: Date; last_used_at: Date;
-      idle_expires_at: Date; absolute_expires_at: Date;
+      idle_expires_at: unknown; absolute_expires_at: unknown;
     }>(
       `SELECT id, session_class, user_agent, created_at, last_used_at, idle_expires_at, absolute_expires_at FROM user_session
        WHERE user_id = $1 AND revoked_at IS NULL
@@ -421,7 +464,8 @@ export class PgIdentityRepository implements IdentityRepository {
     );
     const devices = await this.devices.devicesOf(this.pool, result.rows.map(row => row.id));
     // Active logins, plus expired ones whose device still receives alerts (the Owner can End those too).
-    return result.rows.flatMap(row => {
+    return result.rows.flatMap(raw => {
+      const row = { ...raw, idle_expires_at: fromDbTime(raw.idle_expires_at), absolute_expires_at: fromDbTime(raw.absolute_expires_at) };
       const device = devices.get(row.id);
       const expired = row.idle_expires_at <= now || row.absolute_expires_at <= now;
       if (expired && device === undefined) return [];
@@ -444,13 +488,13 @@ export class PgIdentityRepository implements IdentityRepository {
   }
 }
 
-const date = (value: unknown): Date => new Date(String(value));
+const date = (value: unknown): Date => (value instanceof Date ? value : new Date(String(value)));
 const nullableDate = (value: unknown): Date | null => (value === null || value === undefined ? null : date(value));
 
 function reviveSession(raw: Record<string, unknown>): SessionRecord {
   return {
     id: String(raw.id), user_id: String(raw.user_id), created_at: date(raw.created_at), last_used_at: date(raw.last_used_at),
-    idle_expires_at: date(raw.idle_expires_at), absolute_expires_at: date(raw.absolute_expires_at),
+    idle_expires_at: fromDbTime(raw.idle_expires_at), absolute_expires_at: fromDbTime(raw.absolute_expires_at),
     revoked_at: nullableDate(raw.revoked_at), revoked_reason: (raw.revoked_reason ?? null) as SessionRecord['revoked_reason'],
     session_class: (raw.session_class ?? 'STANDARD') as SessionRecord['session_class'], class_changed_at: nullableDate(raw.class_changed_at),
   };
@@ -462,6 +506,8 @@ function reviveUser(raw: Record<string, unknown>): UserRecord {
     role: raw.role as UserRecord['role'], branch_id: String(raw.branch_id),
     kitchen_location_id: raw.kitchen_location_id == null ? null : String(raw.kitchen_location_id),
     kitchen_location_name: raw.kitchen_location_name == null ? null : String(raw.kitchen_location_name),
+    pos_department_id: raw.pos_department_id == null ? null : String(raw.pos_department_id),
+    pos_department_name: raw.pos_department_name == null ? null : String(raw.pos_department_name),
     password_hash: String(raw.password_hash),
     must_change_password: raw.must_change_password === true, active: raw.active === true,
     failed_login_count: Number(raw.failed_login_count), locked_until: nullableDate(raw.locked_until),

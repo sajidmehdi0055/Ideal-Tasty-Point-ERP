@@ -1,7 +1,8 @@
+import { z } from 'zod';
 import { AppError } from '../../errors.js';
 import type { PatchUserInput, UserRecord } from './user.js';
 
-export type UserPatchPlan = Partial<Pick<UserRecord, 'display_name' | 'role' | 'active' | 'kitchen_location_id'>>;
+export type UserPatchPlan = Partial<Pick<UserRecord, 'display_name' | 'role' | 'active' | 'kitchen_location_id' | 'pos_department_id'>>;
 
 export const kitchenLocationRequired = () =>
   new AppError(400, 'KITCHEN_LOCATION_REQUIRED', 'Choose the kitchen this Kitchen user works in');
@@ -41,6 +42,51 @@ export function planKitchenLink(before: UserRecord, patch: PatchUserInput, chang
   // Reactivating a Kitchen user: their kitchen must still be active.
   if (changes.active === true && before.kitchen_location_id) return before.kitchen_location_id;
   return null;
+}
+
+export const stationDepartmentRequired = () =>
+  new AppError(400, 'STATION_DEPARTMENT_REQUIRED', 'Choose the department this department screen shows');
+/** 400 VALIDATION_ERROR (pos-2-contract.md 5.4): only a STATION user is linked to a department. */
+const stationDepartmentNotAllowed = () => new z.ZodError([{
+  code: 'custom', path: ['pos_department_id'], message: 'Only a department screen (STATION) is linked to a department', input: undefined,
+}]);
+
+/** ADR-0023 D-01 on create: a STATION user needs a department; any other role must not send one (null = not sent). */
+export function checkStationLinkOnCreate(role: string, posDepartmentId: string | null | undefined): string | null {
+  const id = posDepartmentId ?? null;
+  if (role === 'STATION' && id === null) throw stationDepartmentRequired();
+  if (role !== 'STATION' && id !== null) throw stationDepartmentNotAllowed();
+  return id;
+}
+
+/**
+ * ADR-0023 D-01 on PATCH, after planUserUpdate (same rules as the Kitchen
+ * link): adds the department link change to `changes` and returns the
+ * department that must be checked (a new link, or the existing one when a
+ * STATION user is reactivated), or null. Changing the role away from STATION
+ * clears the link (the request may omit it).
+ */
+export function planStationLink(before: UserRecord, patch: PatchUserInput, changes: UserPatchPlan): string | null {
+  const role = changes.role ?? before.role;
+  const requested = patch.pos_department_id;
+  if (role !== 'STATION') {
+    if (typeof requested === 'string') throw stationDepartmentNotAllowed();
+    if (before.pos_department_id !== null) changes.pos_department_id = null;
+    return null;
+  }
+  if (requested === null) throw stationDepartmentRequired();
+  if (requested === undefined && before.role !== 'STATION') throw stationDepartmentRequired();
+  if (requested !== undefined && requested !== before.pos_department_id) changes.pos_department_id = requested;
+  if (changes.pos_department_id) return changes.pos_department_id;
+  if (changes.active === true && before.pos_department_id) return before.pos_department_id;
+  return null;
+}
+
+/** pos-2-contract.md 5.2: a change of role to or from STATION, or of a STATION user's department, ends every session. */
+export function isStationChange(before: Pick<UserRecord, 'role'>, changes: UserPatchPlan): boolean {
+  const roleChanged = changes.role !== undefined && changes.role !== before.role;
+  const touchesStation = before.role === 'STATION' || changes.role === 'STATION';
+  return touchesStation && (roleChanged || changes.pos_department_id !== undefined);
 }
 
 /**

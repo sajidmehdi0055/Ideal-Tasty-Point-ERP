@@ -10,7 +10,10 @@ import {
 } from '../domain/user.js';
 import { addMinutes, earliest } from '../domain/user-rules.js';
 import { effectivePermissions } from '../domain/permissions.js';
-import { approvalPhoneEligible, APPROVAL_PHONE_MAX_DAYS, APPROVAL_PHONE_MAX_IDLE_HOURS, type SessionClass } from '../domain/session-class.js';
+import {
+  approvalPhoneEligible, APPROVAL_PHONE_MAX_DAYS, APPROVAL_PHONE_MAX_IDLE_HOURS, isSessionNever, sessionClassMatchesRole, SESSION_NEVER,
+  STATION_REFRESH_COOKIE_MAX_AGE_SECONDS, type SessionClass,
+} from '../domain/session-class.js';
 import type { AuditActor, AuditEvent, IdentityRepository, PermissionGrants, SessionRecord, StandardLifetimes } from './identity-repository.js';
 
 export interface RequestMeta { ip: string | null; userAgent: string | null }
@@ -67,6 +70,19 @@ export function actorOf(user: Pick<UserRecord, 'id' | 'role' | 'branch_id'>): Au
   return { userId: user.id, role: user.role, branchId: user.branch_id };
 }
 
+/** 403 STATION_NOT_ALLOWED (pos-2-contract.md 4.4, 6.13): a department screen calling what it may not. */
+export function stationNotAllowed(): AppError {
+  return new AppError(403, 'STATION_NOT_ALLOWED', 'A department screen cannot do this');
+}
+
+/** The AuthContext of a verified session: role, branch and links from the database, never from the token. */
+function contextOf(user: UserRecord, permissions: readonly string[], sessionId: string): AuthContext {
+  return {
+    userId: user.id, role: user.role, branchId: user.branch_id, permissions: new Set(permissions),
+    kitchenLocationId: user.kitchen_location_id, sessionId, posDepartmentId: user.pos_department_id,
+  };
+}
+
 /** Who a wrong-password attempt is recorded for, and how. */
 interface FailedAttempt {
   userId: string;
@@ -95,12 +111,17 @@ export class AuthService {
         user: toCurrentUser(user, permissions),
       },
       refreshToken,
-      refreshMaxAgeSeconds: Math.floor((session.absolute_expires_at.getTime() - now.getTime()) / 1000),
+      // A department screen (no absolute expiry) re-sets its cookie to 400 days at every login, refresh and password change.
+      refreshMaxAgeSeconds: isSessionNever(session.absolute_expires_at)
+        ? STATION_REFRESH_COOKIE_MAX_AGE_SECONDS
+        : Math.floor((session.absolute_expires_at.getTime() - now.getTime()) / 1000),
     };
   }
 
   /** Idle expiry after use: 30 min (setting) for a standard session, 12 h (setting, at most 12) for an approval phone. */
   private idleExpiry(now: Date, absolute: Date, sessionClass: SessionClass = 'STANDARD'): Date {
+    // ADR-0023 D-02 (updated 2026-12-11): a department screen has no idle expiry; the statements never write it.
+    if (sessionClass === 'STATION_SCREEN') return SESSION_NEVER;
     if (sessionClass === 'APPROVAL_PHONE') {
       const hours = Math.min(this.config.approvalPhoneIdleHours ?? APPROVAL_PHONE_MAX_IDLE_HOURS, APPROVAL_PHONE_MAX_IDLE_HOURS);
       return earliest(new Date(now.getTime() + hours * 3_600_000), absolute);
@@ -193,7 +214,7 @@ export class AuthService {
       throw invalidCredentials();
     }
 
-    const absolute = new Date(now.getTime() + this.config.sessionMaxHours * 3_600_000);
+    const standardAbsolute = new Date(now.getTime() + this.config.sessionMaxHours * 3_600_000);
     const sessionId = randomUUID();
     const refreshToken = newRefreshToken();
     const outcome = await this.repository.transaction(async tx => {
@@ -207,20 +228,33 @@ export class AuthService {
         return { kind: 'LOCKED' as const, lockedUntil: current.locked_until };
       }
       const updated = await tx.updateUser(current.id, { failed_login_count: 0, locked_until: null, last_login_at: now }, now);
+      // pos-2-contract.md 5.2 (security review MINOR 5): the class comes from the LOCKED current row. A department
+      // screen login first ends the user's other open screen session (one per login), then inserts its own.
+      const station = current.role === 'STATION';
+      const absolute = station ? SESSION_NEVER : standardAbsolute;
+      if (station) {
+        const replaced = await tx.revokeOpenStationSessions(current.id, now);
+        if (replaced.length > 0) {
+          await tx.appendAudit({
+            event_type: 'SESSIONS_REVOKED', actor: actorOf(current), target_user_id: current.id, ip: meta.ip,
+            details: { reason: 'REPLACED_BY_LOGIN', session_ids: replaced, new_session_id: sessionId },
+          });
+        }
+      }
       await tx.insertSession({
         id: sessionId, user_id: current.id, refresh_token_hash: hashRefreshToken(refreshToken), created_at: now,
-        idle_expires_at: this.idleExpiry(now, absolute), absolute_expires_at: absolute,
-        user_agent: meta.userAgent, ip: meta.ip,
+        idle_expires_at: station ? SESSION_NEVER : this.idleExpiry(now, absolute), absolute_expires_at: absolute,
+        user_agent: meta.userAgent, ip: meta.ip, ...(station ? { session_class: 'STATION_SCREEN' as const } : {}),
       });
       await tx.appendAudit({
         event_type: 'LOGIN_SUCCEEDED', actor: actorOf(current), target_user_id: current.id,
         username_attempted: attempted, ip: meta.ip, details: { session_id: sessionId },
       });
-      return { kind: 'OK' as const, user: updated };
+      return { kind: 'OK' as const, user: updated, absolute };
     });
     if (outcome.kind === 'INVALID') throw invalidCredentials();
     if (outcome.kind === 'LOCKED') throw accountLocked(outcome.lockedUntil);
-    return this.issue(outcome.user, { id: sessionId, absolute_expires_at: absolute }, refreshToken, now);
+    return this.issue(outcome.user, { id: sessionId, absolute_expires_at: outcome.absolute }, refreshToken, now);
   }
 
   /**
@@ -270,6 +304,8 @@ export class AuthService {
       }
       if (current.revoked_at || now >= current.idle_expires_at || now >= current.absolute_expires_at) return null;
       if (!user || !user.active) return null;
+      // 5.2: a class / role mismatch is refused (unreachable while the database rules hold).
+      if (!sessionClassMatchesRole(user.role, current.session_class)) return null;
       await tx.rotateRefreshToken(current.id, hashRefreshToken(refreshToken), now, this.idleExpiry(now, current.absolute_expires_at, current.session_class), true);
       if (graceUsedSeconds !== null) {
         await tx.appendAudit({
@@ -345,19 +381,14 @@ export class AuthService {
     }
     if (now >= session.idle_expires_at || now >= session.absolute_expires_at) return null;
     if (!user.active) return null;
+    if (!sessionClassMatchesRole(user.role, session.session_class)) return null;
     if (touch && now.getTime() - session.last_used_at.getTime() >= TOUCH_INTERVAL_MS) {
       const idle = this.idleExpiry(now, session.absolute_expires_at, session.session_class);
       await this.repository.touchSession(session.id, now, idle);
       session.last_used_at = now;
       session.idle_expires_at = idle;
     }
-    return {
-      user, session, permissions, accessExpiresAt: new Date(claims.exp * 1000),
-      context: {
-        userId: user.id, role: user.role, branchId: user.branch_id, permissions: new Set(permissions),
-        kitchenLocationId: user.kitchen_location_id,
-      },
-    };
+    return { user, session, permissions, accessExpiresAt: new Date(claims.exp * 1000), context: contextOf(user, permissions, session.id) };
   }
 
   /**
@@ -377,16 +408,12 @@ export class AuthService {
     const session = await this.approvalPhoneAtUse(found.session, user, permissions, now);
     if (now >= session.idle_expires_at || now >= session.absolute_expires_at) return { ok: false };
     if (!user.active || user.must_change_password) return { ok: false };
+    if (!sessionClassMatchesRole(user.role, session.session_class)) return { ok: false };
     if (now.getTime() - session.last_used_at.getTime() >= TOUCH_INTERVAL_MS) {
       const idle = this.idleExpiry(now, session.absolute_expires_at, session.session_class);
       await this.repository.touchSession(session.id, now, idle);
     }
-    return {
-      ok: true, user, session, permissions,
-      context: {
-        userId: user.id, role: user.role, branchId: user.branch_id, permissions: new Set(permissions), kitchenLocationId: user.kitchen_location_id,
-      },
-    };
+    return { ok: true, user, session, permissions, context: contextOf(user, permissions, session.id) };
   }
 
   /**
@@ -452,13 +479,14 @@ export class AuthService {
     const now = this.clock();
     if (session.revoked_at || now >= session.idle_expires_at || now >= session.absolute_expires_at) return null;
     if (!user.active || user.must_change_password) return null;
-    return {
-      userId: user.id, role: user.role, branchId: user.branch_id, permissions: new Set(permissionsOf(user, grants)),
-      kitchenLocationId: user.kitchen_location_id,
-    };
+    if (!sessionClassMatchesRole(user.role, session.session_class)) return null;
+    return contextOf(user, permissionsOf(user, grants), session.id);
   }
 
   async changePassword(resolved: ResolvedSession, body: unknown, meta: RequestMeta): Promise<IssuedSession> {
+    // ADR-0023 D-01 (pos-2-contract.md 5.2): a department screen changes its password only at the
+    // first-login must-change step; afterwards only an Owner resets it. Second check after the route guard.
+    if (resolved.user.role === 'STATION' && !resolved.user.must_change_password) throw stationNotAllowed();
     const input = changePasswordSchema.parse(body);
     const { user } = resolved;
     const now = this.clock();

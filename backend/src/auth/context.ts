@@ -19,6 +19,14 @@ export interface AuthContext {
    * Null / absent for other roles. See inventory kitchen scoping.
    */
   kitchenLocationId?: string | null;
+  /** POS-2 (pos-2-contract.md 5.3): the login (session) of every resolved request; audits store it. */
+  sessionId?: string;
+  /**
+   * ADR-0023 D-01: the POS department a STATION user (department screen) is
+   * linked to, read from the database with role and branch on every request
+   * (never from the JWT). Null / absent for other roles.
+   */
+  posDepartmentId?: string | null;
 }
 
 /** Trusted composition boundary. Never populate this from unverified client headers. */
@@ -30,17 +38,21 @@ const contextSchema = z.object({
   branchId: z.string().trim().min(1),
   permissions: z.custom<ReadonlySet<string>>(value => value instanceof Set).optional(),
   kitchenLocationId: z.string().min(1).nullable().optional(),
+  sessionId: z.string().min(1).optional(),
+  posDepartmentId: z.string().min(1).nullable().optional(),
 }).strict();
 
 /** Any valid, trusted AuthContext (401 otherwise). Permission checks use requirePermission. */
 export function requireAuthenticated(value: unknown): AuthContext {
   const result = contextSchema.safeParse(value);
   if (!result.success) throw new AppError(401, 'UNAUTHENTICATED', 'Valid authorization context required');
-  const { permissions, kitchenLocationId, ...rest } = result.data;
+  const { permissions, kitchenLocationId, sessionId, posDepartmentId, ...rest } = result.data;
   return {
     ...rest,
     ...(permissions === undefined ? {} : { permissions }),
     ...(kitchenLocationId === undefined ? {} : { kitchenLocationId }),
+    ...(sessionId === undefined ? {} : { sessionId }),
+    ...(posDepartmentId === undefined ? {} : { posDepartmentId }),
   };
 }
 
