@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { AuthProvider, useAuth } from './auth';
 import { apiClient, clearSession, getAccessToken } from './api-client';
+import { PENDING_SEND_KEY } from './pending-send-owner';
 import { errorResponse, fakeLoginResult, fakeUser, jsonResponse } from '../test/auth';
 
 type Handler = (url: string, init: RequestInit | undefined) => Response | Promise<Response>;
@@ -133,6 +134,40 @@ describe('AuthProvider actions', () => {
     const logoutCall = fetchMock.mock.calls.find(call => call[0] === '/api/auth/logout')!;
     expect(logoutCall[1]).toMatchObject({ method: 'POST', credentials: 'same-origin' });
     expect((logoutCall[1]?.headers as Record<string, string>).Authorization).toBe('Bearer token-1');
+  });
+
+  describe('the POS send kept for a reload belongs to its user (review fix S-MINOR-3)', () => {
+    const kept = (userId: string, branchId = 'branch-main') => JSON.stringify({ userId, branchId, key: 'k', kind: 'CREATE', orderId: null, label: 'New order', body: {} });
+    afterEach(() => sessionStorage.clear());
+
+    it('logout removes it', async () => {
+      stubFetch(url => (url === '/api/auth/refresh' ? jsonResponse(fakeLoginResult(fakeUser('CASHIER'))) : new Response(null, { status: 204 })));
+      renderProvider();
+      await waitFor(() => expect(probe()).toHaveTextContent('signed-in'));
+      sessionStorage.setItem(PENDING_SEND_KEY, kept('user-cashier'));
+      await act(() => current.api!.logout());
+      expect(sessionStorage.getItem(PENDING_SEND_KEY)).toBeNull();
+    });
+
+    it('a different user signing in removes it; the same user (and branch) keeps it', async () => {
+      stubFetch(url => {
+        if (url === '/api/auth/refresh') return errorResponse(401, 'SESSION_EXPIRED');
+        return jsonResponse(fakeLoginResult(url === '/api/auth/login' ? fakeUser('CASHIER') : fakeUser()));
+      });
+      renderProvider();
+      await waitFor(() => expect(probe()).toHaveTextContent('signed-out'));
+      sessionStorage.setItem(PENDING_SEND_KEY, kept('user-cashier'));
+      await act(() => current.api!.login('cashier', 'pass-1234'));
+      expect(sessionStorage.getItem(PENDING_SEND_KEY)).toBe(kept('user-cashier'));
+
+      sessionStorage.setItem(PENDING_SEND_KEY, kept('user-manager'));
+      await act(() => current.api!.login('cashier', 'pass-1234'));
+      expect(sessionStorage.getItem(PENDING_SEND_KEY)).toBeNull();
+
+      sessionStorage.setItem(PENDING_SEND_KEY, kept('user-cashier', 'branch-two'));
+      await act(() => current.api!.login('cashier', 'pass-1234'));
+      expect(sessionStorage.getItem(PENDING_SEND_KEY)).toBeNull();
+    });
   });
 
   it('logout still signs out locally when the server cannot be reached', async () => {

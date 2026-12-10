@@ -10,6 +10,7 @@ import {
 } from './api-client';
 import { can as hasPermission, type CurrentUser, type LoginResult, type PermissionCode } from './auth-types';
 import { formatDateTime } from './format';
+import { clearPendingSendStorage, keepPendingSendOnlyFor } from './pending-send-owner';
 
 /**
  * Real sign-in state (Identity 1A, ADR-0014; replaces the former DEV identity
@@ -61,12 +62,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback((result: LoginResult) => {
     setAccessToken(result.access_token);
+    // A POS send kept for a reload belongs to the user who pressed Send (S-MINOR-3).
+    keepPendingSendOnlyFor(result.user.id, result.user.branch_id);
     setState({ status: 'signed-in', user: result.user });
   }, []);
 
   const signOutLocally = useCallback(() => {
     // P1b: alerts already shown on this device belong to the person who just left.
     void closeShownNotifications();
+    clearPendingSendStorage();
     clearSession();
     setState({ status: 'signed-out', user: null });
   }, []);

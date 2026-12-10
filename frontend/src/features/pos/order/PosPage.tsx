@@ -152,7 +152,8 @@ function PosScreen() {
   const [sheet, setSheet] = useState<{ item: SellingItem; editKey: string | null } | null>(null);
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<{ message: string; pending: PendingSend } | null>(null);
-  const [restored, setRestored] = useState<PendingSend | null>(loadPendingSend);
+  const owner = { userId: user.id, branchId: user.branch_id };
+  const [restored, setRestored] = useState<PendingSend | null>(() => loadPendingSend(owner));
   /** The key of the current cart (11.7): made at the first Send, kept while the cart and its body are unchanged. */
   const keyRef = useRef<{ key: string; body: string } | null>(null);
 
@@ -353,10 +354,10 @@ function PosScreen() {
         expected_total: total,
         lines,
       };
-      pending = { key: '', kind: 'CREATE', orderId: null, label: 'New order', body };
+      pending = { ...owner, key: '', kind: 'CREATE', orderId: null, label: 'New order', body };
     } else {
       const body: AddLinesBody = { menu_version: index.menu.menu_version, expected_batch_total: total, lines };
-      pending = { key: '', kind: 'ADD_LINES', orderId: mode.order.id, label: orderLabel(mode.order), body };
+      pending = { ...owner, key: '', kind: 'ADD_LINES', orderId: mode.order.id, label: orderLabel(mode.order), body };
     }
     const bodyText = JSON.stringify(pending.body);
     if (!keyRef.current || keyRef.current.body !== bodyText) keyRef.current = { key: newIdempotencyKey(), body: bodyText };

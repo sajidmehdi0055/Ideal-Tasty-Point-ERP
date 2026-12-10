@@ -530,7 +530,7 @@ describe('the Counter: cart, Send and the order board (contract 11.2, 11.3, 13.3
 
   it('a send interrupted by a reload is offered again with the same key and body', async () => {
     const pending = {
-      key: 'kept-key-1', kind: 'CREATE', orderId: null, label: 'New order',
+      userId: 'user-cashier', branchId: 'branch-main', key: 'kept-key-1', kind: 'CREATE', orderId: null, label: 'New order',
       body: { pos_counter_id: 'k1', order_type: 'TAKEAWAY', menu_version: '58', expected_total: '120.00', lines: [{ kind: 'ITEM', size_id: 'b3', quantity: 1, expected_line_total: '120.00' }] },
     };
     sessionStorage.setItem(PENDING_SEND_KEY, JSON.stringify(pending));
@@ -542,6 +542,32 @@ describe('the Counter: cart, Send and the order board (contract 11.2, 11.3, 13.3
     expect(api.calls('POST', '/api/pos/orders')[0]!.body).toEqual(pending.body);
     expect(sessionStorage.getItem(PENDING_SEND_KEY)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Send again' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['another user', { userId: 'user-manager', branchId: 'branch-main' }],
+    ['another branch', { userId: 'user-cashier', branchId: 'branch-two' }],
+    ['no owner (older entry)', {}],
+  ])('a kept send of %s is not offered and is removed (review fix S-MINOR-3)', async (_label, owner) => {
+    sessionStorage.setItem(PENDING_SEND_KEY, JSON.stringify({
+      ...owner, key: 'other-key', kind: 'CREATE', orderId: null, label: 'New order',
+      body: { pos_counter_id: 'k1', order_type: 'TAKEAWAY', menu_version: '58', expected_total: '120.00', lines: [] },
+    }));
+    const api = stubCounterApi();
+    await openCounter();
+    expect(screen.queryByRole('button', { name: 'Send again' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/An order was being sent/)).not.toBeInTheDocument();
+    expect(sessionStorage.getItem(PENDING_SEND_KEY)).toBeNull();
+    expect(api.calls('POST', '/api/pos/orders')).toHaveLength(0);
+  });
+
+  it('a send in progress records the user and branch that pressed Send', async () => {
+    stubCounterApi({ 'POST /api/pos/orders': () => { throw new TypeError('Failed to fetch'); } });
+    const { user } = await openCounter();
+    await addPepsi(user);
+    await user.click(sendButton());
+    await screen.findByRole('button', { name: 'Retry sending' });
+    expect(JSON.parse(sessionStorage.getItem(PENDING_SEND_KEY) ?? '{}')).toMatchObject({ userId: 'user-cashier', branchId: 'branch-main', kind: 'CREATE' });
   });
 
   it('without pos.order.view the Counter is a no-access page and makes no request', () => {

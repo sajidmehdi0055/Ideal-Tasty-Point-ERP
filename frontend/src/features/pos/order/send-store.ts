@@ -1,3 +1,4 @@
+import { clearPendingSendStorage, keepPendingSendOnlyFor, PENDING_SEND_KEY } from '../../../lib/pending-send-owner';
 import { safeStorageGet, safeStorageSet } from '../../../lib/safe-storage';
 import type { AddLinesBody, CreateOrderBody } from '../types';
 
@@ -6,13 +7,23 @@ import type { AddLinesBody, CreateOrderBody } from '../types';
  * `Idempotency-Key` and the exact body are kept in sessionStorage from the
  * moment Send is pressed until the server's answer, so a reload during a send
  * can retry it safely (the same key and body get the first answer, never a
- * second order). Cleared on success and on any 4xx answer.
+ * second order). Cleared on success and on any 4xx answer. It carries the
+ * user and branch that pressed Send (review fix S-MINOR-3, contract 20): an
+ * entry of anyone else is ignored and removed, and sign-out / a different
+ * user's sign-in remove it (lib/pending-send-owner.ts).
  */
-export const PENDING_SEND_KEY = 'pos.pending_send';
+export { PENDING_SEND_KEY };
 
-export type PendingSend =
-  | { key: string; kind: 'CREATE'; orderId: null; label: string; body: CreateOrderBody }
-  | { key: string; kind: 'ADD_LINES'; orderId: string; label: string; body: AddLinesBody };
+interface PendingOwner {
+  userId: string;
+  branchId: string;
+}
+
+export type PendingSend = PendingOwner &
+  (
+    | { key: string; kind: 'CREATE'; orderId: null; label: string; body: CreateOrderBody }
+    | { key: string; kind: 'ADD_LINES'; orderId: string; label: string; body: AddLinesBody }
+  );
 
 function storage(): Storage | null {
   try {
@@ -27,7 +38,9 @@ export function savePendingSend(pending: PendingSend): void {
   if (store) safeStorageSet(store, PENDING_SEND_KEY, JSON.stringify(pending));
 }
 
-export function loadPendingSend(): PendingSend | null {
+/** The kept send of this user and branch; an entry of anyone else (or without an owner) is removed. */
+export function loadPendingSend(owner: PendingOwner): PendingSend | null {
+  keepPendingSendOnlyFor(owner.userId, owner.branchId);
   const store = storage();
   const raw = store ? safeStorageGet(store, PENDING_SEND_KEY) : null;
   if (!raw) return null;
@@ -43,13 +56,7 @@ export function loadPendingSend(): PendingSend | null {
 }
 
 export function clearPendingSend(): void {
-  const store = storage();
-  if (!store) return;
-  try {
-    store.removeItem(PENDING_SEND_KEY);
-  } catch {
-    // Best-effort only.
-  }
+  clearPendingSendStorage();
 }
 
 /** The counter this device sells at (11.2, O-15: chosen once per device until POS-3's shift). */
