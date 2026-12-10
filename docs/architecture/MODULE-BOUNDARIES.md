@@ -1,8 +1,8 @@
 # Module Boundaries Framework
 
-Status: Unfilled framework. No actual boundaries or interfaces are approved here. Update 2026-12-08: Inventory is the only module built so far; what was built is recorded in ADR-0002, ADR-0006 to ADR-0011 and the S-01 to S-07 implementation notes, and its boundary proposal (inventory-module-boundary.md) is still a DRAFT. Under the enforcement rule below, a boundary must be approved before work on a second module starts.
+Status: Framework, with the first approved records below (2026-12-10: POS, Purchaser, and the parts of Inventory they use). Before that date no boundaries or interfaces were approved here. Update 2026-12-08: Inventory is the only module built so far; what was built is recorded in ADR-0002, ADR-0006 to ADR-0011 and the S-01 to S-07 implementation notes, and its boundary proposal (inventory-module-boundary.md) is still a DRAFT. Under the enforcement rule below, a boundary must be approved before work on a second module starts.
 
-Inventory, Purchasing, Production, POS, Accounts, HR, and other names from discussion are candidate labels only. This document assigns none of their entities, responsibilities, data, services, or business rules. Fill actual boundaries only from approved architecture and traceable decisions.
+Apart from the records under "Approved boundary records", Inventory, Purchasing, Production, Accounts, HR, and other names from discussion are candidate labels only. This document assigns none of their other entities, responsibilities, data, services, or business rules. Fill actual boundaries only from approved architecture and traceable decisions.
 
 ## Boundary record template
 
@@ -28,6 +28,51 @@ Inventory, Purchasing, Production, POS, Accounts, HR, and other names from discu
 - Authorization and validation responsibilities:
 - Retry/duplicate handling and consistency requirements where relevant:
 - Test evidence and change approval:
+
+## Approved boundary records
+
+Approval evidence for all three records: the owner approved the plan [pos-kds-purchaser-plan.md](../engineering/pos-kds-purchaser-plan.md) on 2026-12-10 ("Paln k mtabiq Kam shoro kr do agr Kuch pochna Howa to poch lena") and answered PKQ-01 the same day with changes (sales reduce stock; the purchaser sees stock and prices; a purchase is complete at the Store Keeper's receipt). The Master's reading: he changed those two points and did not object to separate POS / Purchaser data or to Inventory owning stock. Exact words: plan B.8 and B.10; [ADR-0020](../decisions/ADR-0020-plan-v2-platform-modules-purchaser-app.md) update 2026-12-10. Details of tables and routes are in the plan, Part C; they may change in each slice's design, the boundaries may not.
+
+### POS (module)
+
+- Module name and status: POS — counter, department screens (kitchen tickets). Approved 2026-12-10. Not built.
+- Approved architecture/decision references: ADR-0020 D-01, D-04; ADR-0021; ADR-0022; [ADR-0023](../decisions/ADR-0023-department-screen-login-and-session.md); plan C.0.1.
+- Requirement IDs and purpose: plan R-10 to R-89; requirements pos-waiter-kitchen-module.md. Take orders, send them to departments, bill and take payment, shifts and cash, riders, approvals, day close.
+- Owned responsibilities and business rules: menu, prices, deals; departments and each department's link to one Inventory location (R-83); POS counters, tables; orders, order lines, department tickets, Ready; bills, payments, payment methods; shifts and cashier cash accounts; riders and rider outstanding; POS approvals; business day; POS reports.
+- Owned data and authority for changes: `pos_*`, `menu_*` (except recipes), `kds_*` tables (`backend/src/pos/`); changed only through POS routes and permissions (`menu.*`, `pos.*`, `kds.*`).
+- Explicit exclusions: never writes an Inventory table; never reads a stock balance; does not own recipes, stock, locations, costing; no rider ledger (Delivery), customer balances (Recovery / Accounts).
+- Public interfaces/events/APIs: `/api/pos/*`, `/api/kds/*`; live types `MENU`, `KDS_TICKET`, `POS_ORDER`, `POS_SHIFT`, `RIDER_OUTSTANDING`; notification events `pos.*`. Offers to Inventory a **menu read contract** (menu item sizes and add-ons: ids, names, active) for the recipe screen (RCP-1).
+- Permitted dependencies and consumers: Identity, Platform (outbox, live data, notifications). From POS-6 only: Inventory's location read contract and Inventory's stock-from-sales write contract.
+- Validation, permissions, transaction/error semantics: server takes prices from the menu, never from a request; `Idempotency-Key` on every create a retry could repeat; `STATION` role limited to `kds.*` (ADR-0023).
+- Historical record and audit obligations: orders, bills, payments, cash entries never deleted; corrections are linked records; audit tables per area.
+- Contract, integration, and regression tests: per slice (plan Part C acceptance).
+- Independent reviewer and approval evidence: owner approval above; per-slice QA and Security / Review.
+- Open decisions: PKQ-02, PKQ-05 to PKQ-11, PKQ-22 to PKQ-24 (plan B.10).
+
+### Purchaser (module)
+
+- Module name and status: Purchaser — phone screens of the purchaser, purchaser cash account. Approved 2026-12-10. Not built.
+- Approved architecture/decision references: ADR-0020 D-05 and its update 2026-12-10; ADR-0010; ADR-0009; plan C.0.1.
+- Requirement IDs and purpose: plan R-90 to R-106. Buy against assigned POs, record what was bought, keep the advance account.
+- Owned responsibilities and business rules: purchaser purchases and bill photos; purchaser cash account and settlements; match reviews.
+- Owned data and authority for changes: `purchaser_*` tables (`backend/src/purchaser/`); `purchaser.*` permissions.
+- Explicit exclusions: never writes an Inventory table; a purchaser entry never changes stock and never creates a purchase record — the purchase is complete only at the Store Keeper's goods receipt (owner 2026-12-10). Reads no stock except read contract 4 below.
+- Public interfaces/events/APIs: `/api/purchaser/*`; live types `PURCHASER_PO`, `PURCHASER_PURCHASE` (no prices, no stock); notification events `purchaser.*`.
+- Permitted dependencies and consumers: Identity, Platform, and four Inventory **read** contracts: (1) open POs assigned to a user, with lines and received quantities; (2) the last two receipt rates of an item + pack (only for `purchaser.price.view`); (3) active supplier names; (4) the current store stock of the items on the POs assigned to that user (only for `purchaser.stock.view`; store balances and their total, no movements, no values).
+- Validation, permissions, transaction/error semantics: a PO not assigned to the caller answers `404`; `Idempotency-Key` on purchases; photos checked by type and size.
+- Historical record and audit obligations: purchases, photos, cash entries never deleted; corrections are linked records.
+- Contract, integration, and regression tests: a contract test over every purchaser route for stock and price fields (plan PUR-1 acceptance 2).
+- Independent reviewer and approval evidence: owner approval above; per-slice QA and Security / Review.
+- Open decisions: PKQ-12 to PKQ-16.
+
+### Inventory — the parts POS and Purchaser use (partial record)
+
+- Module name and status: Inventory (built). Only the points below are approved here; the rest of [inventory-module-boundary.md](inventory-module-boundary.md) is still DRAFT (Q-025).
+- Owned responsibilities: **Inventory owns stock**: locations (including the department locations, R-83), the stock ledger, goods receipts, purchase orders (gains the assigned purchaser and the assign action), purchase records, transfers, counts, adjustments. **Menu recipes** (RCP-1): DEFAULT, the Master's architecture choice, because a recipe is a list of stock items; the Production module will own Upper Kitchen batch recipes later.
+- Stock changes only through Inventory's own operations. From POS-6 also through one **stock-from-sales write contract** — owner: Inventory; consumer: POS. **Design pending PKQ-22 to PKQ-25** (plan B.10) and the Architect's choice of call inside POS's Ready transaction or through the outbox. Fixed now: idempotent per order line and Ready; a linked reversal for take-back and cancellation after Ready; never refuses for missing stock (minus list, new ADR extending ADR-0018); writes `SALE` / `SALE_REVERSAL` movements at the department's location by the recipe in force.
+- Read contracts offered: to Purchaser, contracts 1 to 4 above; to POS (from POS-6), active locations for the department link.
+- Consumes: POS's menu read contract (RCP-1).
+- Open decisions: PKQ-22 to PKQ-26 (stock from sales, recipes); Q-025 (the rest of the Inventory boundary).
 
 ## Enforcement
 

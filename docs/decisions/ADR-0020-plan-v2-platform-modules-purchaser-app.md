@@ -34,7 +34,7 @@ After Inventory (kitchen demand, stock count, then the platform pieces needed fo
 
 A phone app for the purchaser (new role **Purchaser**), built **after POS / Waiter** (owner's choice):
 - Shows only the **purchase orders sent to him** (assigned purchaser on the PO) and their lines ("demand"). He buys against them easily.
-- **No stock** is ever shown.
+- **No stock** is ever shown. *(Changed 2026-12-10: he sees the stock of the items on his POs — see the update at the end.)*
 - **Prices**: the **last two purchase prices** of each item are shown; showing prices at all is a **permission** the Owner gives (without it, only the PO lines).
 - When he buys, he records on the PO line: **actual rate, quantity, shop / supplier, and a photo of the bill**. The goods are then received at the store by the Store Keeper as today, who counts and matches against what the purchaser recorded (differences visible).
 - **Cash**: the purchaser gets an **advance** recorded in the app; each purchase is taken from it; at day end the balance is returned or the shortfall settled — a running purchaser cash account.
@@ -55,3 +55,22 @@ A phone app for the purchaser (new role **Purchaser**), built **after POS / Wait
 | Q-041 | Phone apps start as **installable web apps**; a store app for customers later if needed. |
 | Q-042 | **Notifications right after kitchen demand**, before the store pilot (Phase P1 next after ADR-0019 S2). |
 | Q-043 | The **Recovery app collects money from credit (udhaar) customers**. Rider cash is collected by the **POS / counter person**, not by the Recovery app ("Rider say cash POS wala wasool kray ga") — part of the POS + Delivery modules. |
+
+## Update 2026-12-10: the Purchaser sees stock and prices; a purchase is complete at the store receipt
+
+Source: the owner's answer in the question form, 2026-12-10, to the question "POS aur Purchaser app Store ka data sirf parhen, aur stock sirf Store Keeper ki receiving (aur transfer/ginti) se badle — bikri se abhi stock kam na ho (recipes aane tak). Manzoor?" He did not pick the recommendation. His words: "Pos say jab order punch ho jay aor kitchen say serve ho jay to woh product Kam ho jay aor pucher app ma purchaser stock dekh saky aor price dekh saky ga aor ao Jo Jo purchers khreday gay woh app ma add kr day ga phir bad ma jab store keeper goods receive kray ga to purchase complete ho ga". The part about sales is recorded in [pos-kds-purchaser-plan.md](../engineering/pos-kds-purchaser-plan.md) (R-80, R-83 to R-89).
+
+**Owner's words → decision (CONFIRMED):**
+
+- "purchaser stock dekh saky": the Purchaser **sees stock**. This **replaces** D-05 "**No stock** is ever shown."
+- "price dekh saky ga": the Purchaser **sees prices** (the last two purchase prices of D-05).
+- "Jo Jo purchers khreday gay woh app ma add kr day ga phir bad ma jab store keeper goods receive kray ga to purchase complete ho ga": he records what he buys in the app; the purchase is **complete only when the Store Keeper receives the goods**. This confirms D-05: his entry never changes stock and never creates a purchase record; only the goods receipt does (plan R-82, R-94).
+
+**The Master's reading (DEFAULT; the owner may change it):**
+
+- Which stock: only for the items on the purchase orders assigned to him; each STORE location's balance (freezers under a store included) and the total, in the item's base unit, at the moment he reads. No kitchen or department balance, no movements, no values.
+- Which prices: the last two receipt rates of the item + pack, with dates, and the PO's estimated rate.
+- Both stay **permissions**, so an Owner can switch either off for one person (ADR-0015 per-user Block): `purchaser.stock.view` and `purchaser.price.view`. Both are in the Purchaser role's starting set, because the owner said he can see them. (D-05 said prices are shown only with a permission the Owner gives; the permission stays, it is now given by default.)
+- Notifications and live events still carry no stock figure or price (P1a privacy rule). A live stock update for the purchaser, if built, follows the STOCK_POSITION rule: only for a holder of `purchaser.stock.view`.
+
+D-05 otherwise stays as written. The trial order (Purchaser app before the Waiter app, owner 2026-12-10) is recorded in the plan, R-02.

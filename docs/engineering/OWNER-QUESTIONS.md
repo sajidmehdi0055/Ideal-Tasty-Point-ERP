@@ -31,6 +31,7 @@ A recommendation is the Master's proposal, not an approved rule.
 - Blocks: Phase 1A.
 - Question: how long does a login last, and is there an automatic logout after inactivity on shared computers?
 - Recommendation: logout after 30 minutes without activity on store and kitchen computers; one working day at most for any login.
+- Note 2026-12-10: the 30-minute rule was kept (NQ-7); exceptions so far: approval phones (ADR-0014 update) and department screens (ADR-0023).
 
 ### Q-014 — Two-step login for Owners
 - Blocks: nothing if postponed.
@@ -62,6 +63,7 @@ A recommendation is the Master's proposal, not an approved rule.
 - Blocks: Phase 5 (a second module must not start before boundaries are approved, docs/architecture/MODULE-BOUNDARIES.md).
 - Question: approve the Inventory module boundary (draft: docs/architecture/inventory-module-boundary.md, to be updated by the Architect to match what S-01 to S-07 built)?
 - Recommendation: the Architect updates the draft during Phase 4; the owner approves it before Phase 5.
+- Partly answered 2026-12-10 through PKQ-01: Inventory owns stock, and POS and Purchaser use only its contracts (recorded in MODULE-BOUNDARIES.md). The rest of the Inventory draft is still to be updated and approved.
 
 ### Q-026 — Next module after Inventory
 - Blocks: Phase 5.
@@ -77,10 +79,48 @@ A recommendation is the Master's proposal, not an approved rule.
 - Question: brand names can no longer be changed (answered). May "Generic / No Brand" still be deactivated?
 - Recommendation: no, keep it always active, because items without a brand use it.
 
+### PKQ-02, PKQ-05 to PKQ-16 — POS and Purchaser plan questions
+- Blocks: the slice named for each in [pos-kds-purchaser-plan.md](pos-kds-purchaser-plan.md) B.10.
+- The questions and recommendations are kept in the plan, B.10 (not repeated here). Asked a few at a time, before each slice.
+
+### PKQ-22 — How stock reaches the department locations
+- Blocks: POS-6 (setup of the department locations).
+- Question: Har department ki apni stock jagah hogi. Store se maal kaise pohanche: (a) Store se seedha department ki jagah (Store → Pizza), ya (b) pehle Lower Kitchen, phir Lower Kitchen se department ko?
+- Recommendation: (a) Seedha. Demand bhi department ki jagah ke liye bane (ADR-0019). Do qadam mein har cheez ki do dafa entry hogi. Jo cheez kai department istemal karte hain (tel, piyaz) woh har department ko uske hisse ke mutabiq jaye.
+
+### PKQ-23 — Daily count of each department location
+- Blocks: POS-6.
+- Question: Kya har department ki jagah ki ginti bhi roz ho, jaise aaj Lower Kitchen ki hoti hai? Kaun gine?
+- Recommendation: Haan, roz din band hone par. Department ka banda ya Store Keeper bina system ka stock dekhe gine; Manager / Owner farq final kare (ADR-0019 D-04). Yehi farq wastage / kami hai (PKQ-21).
+
+### PKQ-24 — Lower Kitchen stock on the first day
+- Blocks: POS-6 (start day).
+- Question: Jis din department ki jagahen shuru hon, us din Lower Kitchen mein jo maal para hai uska kya karen?
+- Recommendation: Us din Lower Kitchen ki ginti, phir har cheez us department ki jagah transfer jo use istemal karta hai. Lower Kitchen ki jagah band nahi hogi; purana record rahega. Sale se stock usi din se kam ho.
+
+### PKQ-25 — Upper Kitchen prepared items in recipes
+- Blocks: RCP-1.
+- Question: Upper Kitchen jo cheezen pehle tayyar karta hai (dough, gravy, marinated chicken): recipe mein kya likha jaye — tayyar cheez (jaise "1 pizza dough ball") ya kachi cheezen (maida, tel)?
+- Recommendation: Tayyar cheez (store mein WIP item; INV §9: WIP stock hai). Kachi cheezen sirf woh jo department khud lagata hai (toppings, tel, packing). Tayyar cheez stock mein aaye, is ke liye Upper Kitchen batch banane par aik saada entry kare ("20 dough ball bane") aur department ko transfer kare; Upper Kitchen ki kachi cheezon ki kami abhi us ki ginti se, batch recipes Production module ke saath.
+
+### PKQ-26 — Recipe changes and owner approval
+- Blocks: RCP-1 (changes after the first entry only).
+- Question: Pehle faisla hai: kitchen head recipe badal sakta hai, lekin jis tabdeeli se cost badle us pe Owner ki manzoori chahiye (INV §9). Shuru ki saari recipes Owner / Manager daalenge. Us ke baad recipe badle to kya Owner ki manzoori ke baghair lagu na ho?
+- Recommendation: Trial se pehle ki pehli entry Owner / Manager bina manzoori. Us ke baad Owner ke ilawa kisi ki bhi tabdeeli Owner ki manzoori (notification, Approve / Reject) ke baad lagu ho. Har tabdeeli ka record; purani sale purani recipe pe rahe.
+
 ## Answered
 
 | ID | Decision | Date | Record |
 |---|---|---|---|
+| — | POS + Kitchen screens + Purchaser plan approved: "Paln k mtabiq Kam shoro kr do agr Kuch pochna Howa to poch lena" | 2026-12-10 | [pos-kds-purchaser-plan.md](pos-kds-purchaser-plan.md) |
+| PKQ-01 (+ PKQ-17) | Not the recommendation: "Pos say jab order punch ho jay aor kitchen say serve ho jay to woh product Kam ho jay aor pucher app ma purchaser stock dekh saky aor price dekh saky ga aor ao Jo Jo purchers khreday gay woh app ma add kr day ga phir bad ma jab store keeper goods receive kray ga to purchase complete ho ga" — a sale reduces stock; the purchaser sees stock and prices; a purchase is complete at the Store Keeper's receipt; boundary approved with these changes | 2026-12-10 | Plan B.8, B.9, B.10; ADR-0020 (update 2026-12-10); [MODULE-BOUNDARIES.md](../architecture/MODULE-BOUNDARIES.md) |
+| PKQ-03 | "Haan, screen login (Recommended)" — one login per department screen, only its tickets and Ready | 2026-12-10 | [ADR-0023](../decisions/ADR-0023-department-screen-login-and-session.md) |
+| PKQ-04 | "Haan, sirf in screens ke liye (Recommended)" — department screens stay logged in all day; end at day close or by the Owner's "End session" | 2026-12-10 | ADR-0023 |
+| PKQ-18 | "Har department ki apni jagah" — the sale reduces the department's own stock location (not Lower Kitchen, not Store) | 2026-12-10 | Plan R-83 |
+| PKQ-19 | "Sab items, recipe abhi banayen" — recipes for every menu item now; the trial may start later | 2026-12-10 | Plan R-84, slice RCP-1 |
+| PKQ-20 | "Department 'Tayyar' dabaye (Recommended)" — stock goes down when the department marks Ready | 2026-12-10 | Plan R-85 |
+| PKQ-21 | "Haan, theek (Recommended)" — the daily count difference shows only wastage / shortage | 2026-12-10 | Plan R-86 |
+| — (WiFi) | "Customers ko WiFi nahi dete" — only staff devices on the network. The plain-HTTP risk acceptance is still pending | 2026-12-10 | ADR-0022 (update 2026-12-10) |
 | Q-048 | Run the ERP now on one restaurant PC as server (10 PCs, one becomes server; UPS present); move to an online VPS when complete; Hostinger website hosting kept for the website | 2026-12-10 | [ADR-0022](../decisions/ADR-0022-local-server-first.md) |
 | Q-047 | A transfer from a demand line is cancelled after the line's remainder was closed: "4 kg dobara khula ho" — the cancelled quantity is open again (send or close it again with a reason); the closed remainder stays closed | 2026-12-09 | ADR-0019 (update 4) |
 | Q-046 | Opening stock, a plus adjustment or a stock-count gain of an approval item at a kitchen or kitchen freezer: "Sirf Owner/Manager" (other roles refused even with the permissions) | 2026-12-09 | ADR-0019 (update 3) |
@@ -89,7 +129,7 @@ A recommendation is the Master's proposal, not an approved rule.
 | Q-042 | Notifications right after kitchen demand, before the store pilot | 2026-12-09 | ADR-0020 (update) |
 | Q-041 | Phone apps start as installable web apps | 2026-12-09 | ADR-0020 (update) |
 | Q-040 | Local server in the restaurant + hosted server with two-way sync | 2026-12-09 | ADR-0020 (update) |
-| Q-039 | Plan v2: hosted server with offline work, fastest notifications with approvals, POS + Waiter + Kitchen screen first, Purchaser app (assigned POs, no stock, last two prices by permission, rate / qty / shop / bill photo, advance cash), built after POS / Waiter | 2026-12-09 | [ADR-0020](../decisions/ADR-0020-plan-v2-platform-modules-purchaser-app.md) |
+| Q-039 | Plan v2: hosted server with offline work, fastest notifications with approvals, POS + Waiter + Kitchen screen first, Purchaser app (assigned POs, no stock — changed 2026-12-10 by PKQ-01, last two prices by permission, rate / qty / shop / bill photo, advance cash), built after POS / Waiter | 2026-12-09 | [ADR-0020](../decisions/ADR-0020-plan-v2-platform-modules-purchaser-app.md) |
 | Q-038 | No upper limit on receiving more than was sent on a transfer (permission, reason, confirmation, audit) | 2026-12-09 | ADR-0019 (update 2) |
 | Q-037 | Approval items cannot be received from a supplier directly at a kitchen; received at a store, then demand | 2026-12-09 | ADR-0019 (update 2) |
 | Q-036 | Kitchen demand and count details OQ-1 to OQ-11 (kitchen freezers count as kitchen, blind count, partial counts, approvals final, Store Keeper starting permissions, etc.) — all as recommended | 2026-12-09 | ADR-0019 (update) |

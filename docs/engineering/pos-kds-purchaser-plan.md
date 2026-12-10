@@ -1,7 +1,7 @@
 # POS counter + Kitchen department screens + Purchaser app — plan for the owner's approval
 
-Version: 0.1 | Date: 2026-12-10 | Authors: Requirements Analyst + Architect (for the Master)
-Status: **PLAN, waiting for the owner's approval.** Nothing here is built. The owner said on 2026-12-10: "pehlay plan bnna phir kam krna" — no POS, Kitchen screen or Purchaser code, and no migration, before he has seen and approved this plan.
+Version: 0.2 | Date: 2026-12-10 | Authors: Requirements Analyst + Architect (for the Master)
+Status: **APPROVED by the owner, 2026-12-10:** "Paln k mtabiq Kam shoro kr do agr Kuch pochna Howa to poch lena". The same day he answered PKQ-01, PKQ-03, PKQ-04 and the stock-from-sales questions PKQ-18 to PKQ-21 (B.10), and the WiFi question (D.4). Version 0.1 said: "pehlay plan bnna phir kam krna" — no code and no migration before approval. Approval lets the team build with the DEFAULT rows; they stay DEFAULT (D.5, last row). Nothing here is built yet.
 
 ## 0. How to read this
 
@@ -15,7 +15,9 @@ Parts: **A** the plan in plain words (for the owner) · **B** every rule with it
 
 Sources: [pos-waiter-kitchen-module.md](../requirements/pos-waiter-kitchen-module.md) (all "Owner answers" sections, 2026-12-09 and 2026-12-10); ADR-0020 (D-01 to D-05), ADR-0021 (speed), ADR-0022 (local server first), ADR-0019 (Kitchen role), ADR-0015 (permissions), ADR-0014 and ADR-0005 (login rules), ADR-0010 and ADR-0009 (purchase orders, goods receiving), ADR-0016, ADR-0018; [notifications-p1a-contract.md](notifications-p1a-contract.md); [live-data-events-contract.md](live-data-events-contract.md); [MODULE-BOUNDARIES.md](../architecture/MODULE-BOUNDARIES.md); generated [DATABASE.md](../reference/DATABASE.md) and [PERMISSIONS.md](../reference/PERMISSIONS.md).
 
-Note for the Master: ADR-0022 exists only on branch `feat/local-server-install` (commit 106cb37), not on main, and it does not contain the "trial scope" update that the requirements file says was recorded in it.
+Also (v0.2): ADR-0023 (department screen login and session), the 2026-12-10 updates of ADR-0020 and ADR-0022.
+
+Note for the Master: ADR-0022 is on main now, but it still does not contain the "trial scope" update that the requirements file says was recorded in it.
 
 ---
 
@@ -28,7 +30,7 @@ Marks at the end of a line: **[said]** = the owner said this · **[assumed]** = 
 1. Three things: the POS at the counters (order, bill, payment, shift cash); one screen for every kitchen department; the Purchaser app. **[said, 10 Dec]**
 2. The Waiter app comes later. Until then the cashier enters dine-in orders at the counter. **[said / assumed]**
 3. Everything runs on the server PC inside the restaurant. It works without internet. For now it can be used only on the restaurant network. **[said, 10 Dec]**
-4. Selling does not change store stock yet. Stock from sales starts when recipes are in the system. **[assumed; ask 17]**
+4. When an order is punched at the POS and the department presses Ready, the stock goes down. **[said, 10 Dec]** It goes down at that department's own stock place (Pizza, Biryani, Juice, Cold drinks …), by the recipe of each item. **[said, 10 Dec]** Every menu item gets a recipe now, before the trial, so the trial may start later. **[said, 10 Dec]** The daily count difference then shows only wastage and shortage. **[said, 10 Dec]** Still to answer: how stock reaches the department places, their counts, the first day, Upper Kitchen items, recipe changes. **[ask 22–26]**
 
 ### A.2 Setup, done once by an Owner or Manager
 
@@ -37,8 +39,10 @@ Marks at the end of a line: **[said]** = the owner said this · **[assumed]** = 
 3. One price for dine-in, takeaway and delivery. Only an Owner or Manager changes a price. **[said]** Every change is saved with name and time. Old bills keep their old price. **[assumed]**
 4. Departments: Pizza, Biryani, Cold drinks, Juice and so on. You add or rename them yourself. Each menu item belongs to one department. **[said]**
 5. POS counters: 3 today, sometimes 5. **[said]** You add or switch off a POS yourself. **[assumed]**
-6. Users: each cashier has his own login. Each department screen has its own login; it can only see its orders and press Ready. **[assumed; ask 3]**
-7. The menu is loaded from the list exported from today's software. Nobody types it again. **[said: export is possible; ask 2]**
+6. Users: each cashier has his own login. Each department screen has its own login; it can only see its orders and press Ready. It stays logged in all day; it ends at day close or when an Owner ends it. **[said, 10 Dec; ADR-0023]**
+7. Recipes: for every menu item size, the stock items and quantities it uses (add-ons and deal parts use their own recipe). An Owner or Manager enters them. **[said: recipes for all items now; who and how assumed; ask 26]**
+8. The menu is loaded from the list exported from today's software. Nobody types it again. **[said: export is possible; ask 2]**
+9. Each department is linked to its own stock place. An Owner or Manager creates these places. **[said: own place; who assumed]**
 
 ### A.3 The cashier's work, step by step
 
@@ -57,7 +61,7 @@ Marks at the end of a line: **[said]** = the owner said this · **[assumed]** = 
 
 1. Each department's screen shows only its own items of every order: item, size, add-ons, instruction, token or table, and the minutes it has waited. It never shows prices. **[said: own screen, own items]**
 2. A new order appears in under one second, with a sound.
-3. The cook presses Ready on one item or on the whole ticket. A wrong press can be taken back. **[assumed]**
+3. The cook presses Ready on one item or on the whole ticket. A wrong press can be taken back. **[assumed]** Ready is the moment the stock goes down. **[said, 10 Dec]** Taking Ready back, or cancelling the item later, puts the stock back. **[assumed]**
 4. A ticket that waits more than 15 minutes changes colour. You can change the 15. **[assumed]**
 5. If an item is cancelled (after approval), it stays on the screen with a line through it until the cook presses "Seen".
 6. The Upper Kitchen gets no orders; it prepares in batches. **[assumed]**
@@ -88,12 +92,12 @@ Marks at the end of a line: **[said]** = the owner said this · **[assumed]** = 
 ### A.8 The Purchaser's day
 
 1. A Manager or Owner gives him an advance and records it. He sees it in his app. **[said: advance is recorded; ask 15]**
-2. A Manager or Owner assigns purchase orders to him. **[assumed]** He sees only his own orders: item, pack and quantity to buy. He never sees stock. **[said]**
-3. He sees the last two purchase prices only if an Owner gave him that permission. **[said]**
+2. A Manager or Owner assigns purchase orders to him. **[assumed]** He sees only his own orders: item, pack and quantity to buy. **[said]** He also sees the current stock of the items on his orders. **[said, 10 Dec]** Which stock figure: the stores' balance. **[assumed]**
+3. He sees the prices: the last two purchase prices. **[said, 10 Dec]** Both stock and prices are permissions that the Purchaser has from the start; an Owner can switch either off for one person. **[assumed]**
 4. He buys. For each shop bill he records the shop, each item's quantity and actual rate, and a photo of the bill. **[said]**
 5. Each cash purchase is taken from his advance. His app shows advance, spent and balance. **[said]**
 6. He brings the goods to the store. The Store Keeper receives them as today and counts them. The screen shows what the purchaser wrote next to what was counted, so differences are visible. **[said]** Manager and Owner are told about a difference. **[assumed; ask 16]**
-7. Stock goes up only when the Store Keeper receives. The purchaser's entry alone never changes stock. **[assumed; today's rule]**
+7. Stock goes up only when the Store Keeper receives. The purchaser's entry alone never changes stock; the purchase is complete only when the Store Keeper receives the goods. **[said, 10 Dec]**
 8. At day end he returns the balance, or he is paid the shortfall. What is not settled stays on his account. **[said]** A Manager or Owner records the settlement. **[assumed]**
 9. Until the system goes online, his app works only on the restaurant WiFi. In the market he takes the bill photos with the phone camera and enters the purchase when he is back. **[ask 12]**
 
@@ -105,14 +109,14 @@ Marks at the end of a line: **[said]** = the owner said this · **[assumed]** = 
 
 | ID | Rule | Status | Source / note |
 |---|---|---|---|
-| R-01 | Plan first; no build before the owner approves this plan. | CONFIRMED | "pehlay plan bnna phir kam krna" — 2026-12-10 ~11:35 |
+| R-01 | Plan first; no build before the owner approves this plan. | CONFIRMED; **plan approved 2026-12-10** | "pehlay plan bnna phir kam krna" — 2026-12-10 ~11:35. Approval: "Paln k mtabiq Kam shoro kr do agr Kuch pochna Howa to poch lena" — 2026-12-10 |
 | R-02 | Before the store trial: POS counter billing, Kitchen screen, Purchaser app. Waiter app later. | CONFIRMED | "pehlay basic bnat han phir trail karen gay" — 2026-12-10 ~11:25. This moves the Purchaser app ahead of the Waiter app (ADR-0020 D-05 said "after POS / Waiter"). |
 | R-03 | The ERP runs on one restaurant PC as server, used on the restaurant network; online (VPS) later. | CONFIRMED | "filhal ham is ko local pc pr chalen gy bd ma online vps pr shift kr den gay mukammal hony pr" — 2026-12-10 (ADR-0022) |
 | R-04 | Fastest data and notifications; a screen updates only what changed. | CONFIRMED | Owner 2026-12-09 18:48 (ADR-0021); targets in ADR-0021 D-03 are the Master's |
 | R-05 | Individual accounts; the Owners assign permissions themselves; every new action gets a permission code. | CONFIRMED | ADR-0005 (2026-09-17); "akhtiyarat ham khod assign karenge" (2026-12-09, ADR-0015) |
 | R-06 | Nothing is deleted: orders, bills, payments, cash entries, purchases, audit. Corrections are new linked records. Bill photos are kept the same way. | CONFIRMED (accounting and audit records) · DEFAULT (photos) | AGENTS.md guardrail 7 |
 | R-07 | POS, department screens and Purchaser screens are sections of the existing web app, each with its own start page per role and its own code bundle. The `apps/*` split (P2) waits. | DEFAULT (technical) | Same API either way (ADR-0020 D-01) |
-| R-08 | Slice order: POS-1 → POS-2 → POS-3 → POS-4 → POS-5; PUR-1 → PUR-2 (may run beside the POS slices: different module, different files). | DEFAULT | Master's brief 2026-12-10 |
+| R-08 | Slice order: POS-1 → POS-2 → POS-3 → POS-4 → POS-5; RCP-1 (recipes) after POS-1; POS-6 (stock from sales) after POS-2 and RCP-1, before the trial; PUR-1 → PUR-2 (may run beside the POS slices: different module, different files). | DEFAULT | Master's brief 2026-12-10; RCP-1 and POS-6 added after the owner's answers to PKQ-18 to PKQ-21 |
 
 ### B.2 Menu (POS-1)
 
@@ -127,7 +131,7 @@ Marks at the end of a line: **[said]** = the owner said this · **[assumed]** = 
 | R-16 | Every price change is saved (who, when, old, new); an order keeps the price it was taken at. | DEFAULT | POS-10 proposal |
 | R-17 | A deal choice never changes the deal price. A paid add-on on an item inside a deal adds its own price. | DEFAULT | — |
 | R-18 | English name required, Urdu name optional. A menu record that was used is switched off, never deleted. | DEFAULT | INV-11 principle |
-| R-19 | A menu item is a POS record, separate from Inventory items. No link between them in these slices. | DEFAULT (technical) | A link comes with the stock slice (R-81) |
+| R-19 | A menu item is a POS record, separate from Inventory items. POS-1 to POS-5 make no link between them. The link is the recipe (RCP-1), used by POS-6. | DEFAULT (technical) | R-80, R-84 |
 | R-20 | The menu comes from an export of the current software. | CONFIRMED (export possible) · **OPEN PKQ-02** (which software, who, the file) | 2026-12-09 (PQ-01) |
 
 ### B.3 Departments and kitchen screens (POS-1, POS-2)
@@ -137,8 +141,8 @@ Marks at the end of a line: **[said]** = the owner said this · **[assumed]** = 
 | R-21 | Every Lower-kitchen department has its own screen; each menu item's order goes to its department. The Owner / Manager keep the department list. | CONFIRMED | "pizza, biryani, cold drinks, juice, etc. … har ik ki alag screen bnay gi or hr cheez k order usi k deprtment ko jay ga" — 2026-12-10 ~11:25 |
 | R-22 | The Upper Kitchen receives no order tickets. | DEFAULT | POS-23 proposal |
 | R-23 | Each part of a deal goes to the department of that item. | DEFAULT | Follows R-21 |
-| R-24 | A department screen uses a "station login": it sees and marks only its department's tickets; no money, no approvals; every action stamped with the screen. | DEFAULT (Master, PQ-13) · **OPEN PKQ-03**: ADR-0005 ("Shared staff logins are not allowed") is an approved owner rule, so this needs his explicit yes and a new ADR | — |
-| R-25 | A department screen stays logged in through the working day. | **OPEN PKQ-04** | The owner kept the 30-minute logout "including store and kitchen tablets" (NQ-7, 2026-12-09); a ticket screen that logs out stops showing orders |
+| R-24 | A department screen uses a "station login": it sees and marks only its department's tickets; no money, no approvals; every action stamped with the screen. | **CONFIRMED** (PKQ-03, 2026-12-10) | Owner: "Haan, screen login (Recommended)". Narrows ADR-0005 ("Shared staff logins are not allowed") for the `STATION` role only: [ADR-0023](../decisions/ADR-0023-department-screen-login-and-session.md) D-01 |
+| R-25 | A department screen stays logged in through the working day; it is logged out at day close or when an Owner ends it ("End session"). Only these screens; cashiers keep the 30-minute rule. | **CONFIRMED** (PKQ-04, 2026-12-10) · DEFAULT (hard maximum 16 hours after login) | Owner: "Haan, sirf in screens ke liye (Recommended)". ADR-0023 D-02 (session class `STATION_SCREEN`); the 16 hours are the Master's default |
 | R-26 | The department's cook presses Ready; a ticket is late after 15 minutes (a setting). | DEFAULT (Master, PQ-11) | — |
 | R-27 | No kitchen printers; if a screen fails the counter prints the department slip. | DEFAULT (Master, PQ-10) | — |
 | R-28 | The existing Kitchen login (demands, transfers; ADR-0019) does not change and is not the station login. | DEFAULT (technical) | — |
@@ -197,31 +201,40 @@ Marks at the end of a line: **[said]** = the owner said this · **[assumed]** = 
 | R-71 | An approval request reaches every authorised person at once, inside the app, with Approve / Reject. Escalation stays off. | CONFIRMED | ADR-0020 D-03; NQ-2, NQ-3 (2026-12-09) |
 | R-72 | On the local server an approval shows only in an ERP that is open on the restaurant network. Phone push needs the online server. | CONFIRMED (consequence) | ADR-0022 D-02 |
 | R-73 | Nobody approves his own request. Whether a Manager at the counter may give a discount alone. | DEFAULT (first sentence) · **OPEN PKQ-10** | ADR-0005 (separation of duties) |
-| R-74 | Cancelled food that was already made is recorded as wastage with a reason; no stock change. | DEFAULT | POS-31 proposal |
+| R-74 | Cancelled food that was already made is recorded as wastage with a reason. POS-5 itself writes no stock. Once POS-6 is built, a line cancelled after Ready gets its stock back (R-88); food that was thrown away then shows in the department's count difference as wastage (R-86), and this record explains it. | DEFAULT | POS-31 proposal; R-86, R-88 |
 | R-75 | Day close by Manager / Owner; refused while a shift is open, an order is unpaid or a request is waiting (rider outstanding excepted, R-66). | DEFAULT | PQ-24 not answered |
 | R-76 | First reports (list in A.7). | DEFAULT · **OPEN PKQ-11** (does not block) | PQ-34 not answered |
 
 ### B.8 Stock
 
+Owner's answer to the PKQ-01 form question, 2026-12-10 (he did **not** pick the recommendation "bikri se abhi stock kam na ho"): "Pos say jab order punch ho jay aor kitchen say serve ho jay to woh product Kam ho jay aor pucher app ma purchaser stock dekh saky aor price dekh saky ga aor ao Jo Jo purchers khreday gay woh app ma add kr day ga phir bad ma jab store keeper goods receive kray ga to purchase complete ho ga". His answers to PKQ-18 to PKQ-21 (B.10) the same day say how.
+
 | ID | Rule | Status | Source / note |
 |---|---|---|---|
-| R-80 | In the end a sale reduces stock by recipe, without double counting. | CONFIRMED | FLOW, 2026-12-09 |
-| R-81 | Until recipes exist the POS only records sales. **No slice in this plan moves stock.** | DEFAULT · **OPEN PKQ-17** (before any stock-from-sales slice) | PQ-29 not answered |
-| R-82 | A purchaser's entry never changes stock and never creates rate history; only the Store Keeper's goods receipt does. | DEFAULT (keeps ADR-0010 O-04: "only receipts create purchase records") | — |
+| R-80 | A sale reduces stock: when the order is punched at the POS and served from the kitchen, that product's stock goes down, without double counting. | **CONFIRMED** | FLOW, 2026-12-09; owner 2026-12-10 (quote above). Replaces the R-81 recommendation |
+| R-81 | ~~Until recipes exist the POS only records sales. No slice in this plan moves stock.~~ **Replaced 2026-12-10** by R-80 and R-83 to R-89. What stays: POS-1 to POS-5 write no stock; only POS-6 does, through the one Inventory-owned contract (C.0.1). | Replaced (was DEFAULT; PKQ-17 answered) | Kept for history |
+| R-82 | A purchaser's entry never changes stock and never creates rate history; only the Store Keeper's goods receipt does. The purchase is complete only when the Store Keeper receives the goods. | **CONFIRMED** (2026-12-10) | Owner: "ao Jo Jo purchers khreday gay woh app ma add kr day ga phir bad ma jab store keeper goods receive kray ga to purchase complete ho ga". Keeps ADR-0010 O-04 ("only receipts create purchase records") |
+| R-83 | The sale reduces the stock of **the department's own stock location** (Pizza, Biryani, Juice, Cold drinks …). Each POS department is linked to one Inventory location; an Owner or Manager creates these locations. | **CONFIRMED** (PKQ-18, 2026-12-10) · DEFAULT (who creates; one location per department) | Owner: "Har department ki apni jagah". Not picked: Lower Kitchen (recommended), Store |
+| R-84 | Every menu item gets a recipe now; stock from sales covers all items, not only direct-sale items. The recipes are entered before stock from sales starts, so the trial may start later. | **CONFIRMED** (PKQ-19, 2026-12-10) | Owner: "Sab items, recipe abhi banayen". Not picked: direct-sale items first (recommended). The option he chose said that recipe quantities are entered first and the trial may start later |
+| R-85 | "Served" means: the department presses **Ready** (Tayyar) on the ticket. Stock goes down then, once per ticket line. | **CONFIRMED** (PKQ-20, 2026-12-10) | Owner: "Department 'Tayyar' dabaye (Recommended)" |
+| R-86 | The daily count difference of a department / Lower Kitchen location then shows only wastage and shortage. | **CONFIRMED** (PKQ-21, 2026-12-10) | Owner: "Haan, theek (Recommended)" |
+| R-87 | Recipe = per menu item size: lines of stock item + pack / unit + quantity. A deal has no recipe of its own; each deal part uses its item size's recipe. An add-on may have its own recipe lines. Recipes are kept with history; a sale uses the recipe in force at Ready. Permission `recipe.manage` (starting roles Owner, Manager). Owned by Inventory. | DEFAULT (Master) · **OPEN PKQ-26** (recipe changes and owner approval, INV §9) | Add-on recipes: DEFAULT (Master). Ownership: C.0.1 |
+| R-88 | Each Ready line is deducted exactly once (idempotent per order line). Taking a Ready back, or cancelling a line after Ready, reverses its deduction with a linked reversal; nothing is edited or deleted. Cancelling before Ready deducts nothing. | DEFAULT (Master) | — |
+| R-89 | A sale is never refused for missing stock: the department location may go below zero and appears on the minus list (ADR-0018 idea, extended to sales by a new ADR in POS-6's design). A menu item without a recipe is still sold, deducts nothing, and is listed for Owner / Manager. | DEFAULT (Master) | ADR-0018 today covers transfers only; PQ-32 not answered |
 
-Why R-81 (the double-counting risk): the store already sends stock to the kitchen by transfer (not consumption, INV-22) and the Lower Kitchen is counted almost daily (INV-32). If sales also reduced stock before recipes and the count rules are agreed, the same material would be taken out twice: once by the sale and once by the count difference. Direct-sale items (cold drinks) have the same risk if the store "issues" them and the sale deducts them too. The same idea protects purchases: if the purchaser's entry and the store receipt both counted, every purchase would appear twice.
+Why the double-counting risk is closed (R-80): the store sends stock by transfer, which is not consumption (INV-22), so the transfer only moves it. The sale deducts at the department location by recipe. The count finalised by a Manager or Owner (ADR-0019 D-04) writes only the difference, which is then wastage or shortage (R-86). A deal deducts only through its parts. Open points that still decide the details: PKQ-22 to PKQ-26. The same idea protects purchases: if the purchaser's entry and the store receipt both counted, every purchase would appear twice (R-82).
 
 ### B.9 Purchaser (PUR-1, PUR-2)
 
 | ID | Rule | Status | Source / note |
 |---|---|---|---|
 | R-90 | New role Purchaser; he sees only the purchase orders assigned to him and their lines. | CONFIRMED | ADR-0020 D-05, 2026-12-09 |
-| R-91 | No stock is ever shown to him. | CONFIRMED | Same |
-| R-92 | The last two purchase prices show only with a permission the Owner gives. | CONFIRMED | Same |
+| R-91 | ~~No stock is ever shown to him.~~ **Changed 2026-12-10:** he sees the current stock of the items on his assigned purchase orders. Permission `purchaser.stock.view` (requires `purchaser.po.view`), in the Purchaser role's starting set; an Owner can block it for one person (ADR-0015 per-user Block). Which figure: each STORE location's balance of that item (freezers under a store included) and their total, in the item's base unit, at the moment he reads; no kitchen or department balance, no movements, no values. | **CONFIRMED** (sees stock) · DEFAULT (Master: which figure, the permission and its default) | Owner 2026-12-10: "pucher app ma purchaser stock dekh saky". Changes ADR-0020 D-05 ("No stock is ever shown"); ADR-0020 update 2026-12-10 |
+| R-92 | He sees prices: the last two purchase (receipt) prices of the item + pack with their dates. Permission `purchaser.price.view` (requires `purchaser.po.view`; ADR-0020 D-05 made prices a permission), now **in the Purchaser role's starting set**; an Owner can block it for one person. | **CONFIRMED** (sees price; it is a permission) · DEFAULT (Master: in the starting set) | Owner 2026-12-10: "price dekh saky ga"; ADR-0020 D-05 (2026-12-09) |
 | R-93 | He records actual rate, quantity, shop / supplier and a photo of the bill. | CONFIRMED | Same |
-| R-94 | The Store Keeper receives as today, counts and matches; differences are visible. | CONFIRMED | Same |
+| R-94 | The Store Keeper receives as today, counts and matches; differences are visible. The purchase is complete only at that receipt. | CONFIRMED | ADR-0020 D-05; confirmed again 2026-12-10: "phir bad ma jab store keeper goods receive kray ga to purchase complete ho ga" |
 | R-95 | An advance is recorded; each purchase is taken from it; at day end the balance is returned or the shortfall settled; a running account. | CONFIRMED | Same |
-| R-96 | Without that permission he also does not see the PO's estimated rate. | DEFAULT | Stricter reading of R-92 |
+| R-96 | With `purchaser.price.view` he also sees the PO's estimated rate; without it, no rate or price of any kind. Without `purchaser.stock.view`, no stock figure of any kind. | DEFAULT | Reading of R-91, R-92 |
 | R-97 | Who assigns: permission `po.assign`, starting roles Owner, Manager; only while the PO is open. | DEFAULT | — |
 | R-98 | Several purchases per PO line are allowed (two shops). Quantity is in the PO line's pack. Only PO lines can be bought. Buying more than ordered is allowed and marked. | DEFAULT | ADR-0010 O-03 allows excess receiving |
 | R-99 | A different brand or pack than the PO line: he writes a note; the store receives it by a direct receipt as today. | DEFAULT | ADR-0010 A-03 |
@@ -235,14 +248,30 @@ Why R-81 (the double-counting risk): the store already sends stock to the kitche
 
 ### B.10 Open questions, grouped by the slice they block
 
-The question text is in Roman Urdu for the owner; the Master may reword it. Only PKQ-01 to PKQ-04 are needed before POS-1 and POS-2.
+The question text is in Roman Urdu for the owner; the Master may reword it. PKQ-01, PKQ-03 and PKQ-04 (needed before POS-1 and POS-2) were answered on 2026-12-10, and so were PKQ-17 to PKQ-21 (stock from sales). PKQ-02 is still needed for the menu import only.
+
+**Answered 2026-12-10** (exact words; the question as the Master asked it in the form):
+
+| ID | Asked | Owner's answer | Effect |
+|---|---|---|---|
+| **PKQ-01** (with PKQ-17 and the R-81 recommendation) | "POS aur Purchaser app Store ka data sirf parhen, aur stock sirf Store Keeper ki receiving (aur transfer/ginti) se badle — bikri se abhi stock kam na ho (recipes aane tak). Manzoor?" | He did **not** pick the recommendation: "Pos say jab order punch ho jay aor kitchen say serve ho jay to woh product Kam ho jay aor pucher app ma purchaser stock dekh saky aor price dekh saky ga aor ao Jo Jo purchers khreday gay woh app ma add kr day ga phir bad ma jab store keeper goods receive kray ga to purchase complete ho ga" | (a) A sale reduces stock: R-80, R-83 to R-89, slices RCP-1 and POS-6. (b) The purchaser sees stock and prices: R-91, R-92, R-96; ADR-0020 update. (c) The purchase is complete only at the Store Keeper's receipt: R-82, R-94 CONFIRMED. (d) Boundary: approved with these changes (Master's reading: he objected only to "no stock from sales" and "no stock for the purchaser", not to separate POS / Purchaser data or to Inventory owning stock); recorded in MODULE-BOUNDARIES.md (C.0.1) |
+| **PKQ-03** | (text below, kept) | "Haan, screen login (Recommended)" | R-24 CONFIRMED; [ADR-0023](../decisions/ADR-0023-department-screen-login-and-session.md) D-01 |
+| **PKQ-04** | (text below, kept); the form said the screens are logged out at day close or by the Owner's "End session" | "Haan, sirf in screens ke liye (Recommended)" | R-25 CONFIRMED; ADR-0023 D-02 (the 16-hour maximum is DEFAULT) |
+| **PKQ-17** | (text below, kept) | Answered through PKQ-01 above and PKQ-18 to PKQ-21: stock from sales starts with recipes for all items, before the trial | R-81 replaced |
+| **PKQ-18** | "Order serve hone par kis jagah ka stock kam ho?" | "Har department ki apni jagah" — not picked: Lower Kitchen (recommended), Store | R-83 |
+| **PKQ-19** | "Recipes abhi nahi bani. Shuru mein kin cheezon ka stock bikri se kam ho?" | "Sab items, recipe abhi banayen" — not picked: direct-sale items first (recommended). He accepted that recipe quantities are entered first and the trial may start later | R-84; slice RCP-1 |
+| **PKQ-20** | "System mein 'serve ho gaya' kab mana jaye?" | "Department 'Tayyar' dabaye (Recommended)" | R-85 |
+| **PKQ-21** | "Lower Kitchen ki rozana ginti ka farq sirf zaya/kami (wastage) dikhayega. Theek hai?" | "Haan, theek (Recommended)" | R-86 |
+| WiFi (no number) | "customers aur staff ka WiFi alag hai ya ek hi?" | "Customers ko WiFi nahi dete" | D.3, D.4; ADR-0022 update. The owner's acceptance of the plain-HTTP risk is still pending |
+
+**All questions** (answered ones struck through; the others are open):
 
 | ID | Blocks | Question for the owner | Recommendation |
 |---|---|---|---|
-| **PKQ-01** | POS-1, PUR-1 | POS aur Purchaser app apna data alag rakhenge; Store (Inventory) ka data sirf parhenge, badlenge nahi — stock sirf Store Keeper ki receiving se badlega. Kya ye taqseem (Part C.0.1) aur Store module ki hadd (Q-025) manzoor hai? | Haan. MODULE-BOUNDARIES.md requires an approved boundary before a second module starts. |
+| ~~PKQ-01~~ | — | Answered 2026-12-10 (above). Asked before as: POS aur Purchaser app apna data alag rakhenge; Store (Inventory) ka data sirf parhenge, badlenge nahi — stock sirf Store Keeper ki receiving se badlega. Kya ye taqseem (Part C.0.1) aur Store module ki hadd (Q-025) manzoor hai? | — |
 | **PKQ-02** | POS-1 (menu import only; the setup screens can be built without it) | Menu ki list kis software se niklegi (Candela ya Mahir), kaun nikalega, aur file kab milegi? | Jis software pe aaj bill bante hain usi se Excel / CSV; file Master ko den. Menu import hoga, haath se type nahi. The file also shows which items have sizes, add-ons and deals. |
-| **PKQ-03** | POS-2 | Pehle faisla tha ke har banda apna login rakhe, shared login nahi. Kitchen ke har department ki screen ke liye aik "screen login" theek hai jo sirf apne department ke order dekhe aur Ready dabaye — paise, discount, approval, stock kuch nahi? | Haan. Har screen ka apna login; POS pe har cashier ka apna login. Recorded as a new ADR that narrows ADR-0005 for department screens only. |
-| **PKQ-04** | POS-2 | Aap ne kaha tha 30 minute baad khud logout ho (kitchen tablets samet). Department ki screen 30 minute khali rahe to logout ho kar order dikhana band kar degi. Kya sirf ye screens poora din login rahen? Owner Users se kisi bhi waqt band kar sake. | Haan, sirf department screens (they can do no money work). POS cashiers keep the 30-minute rule. The exact hours are the owner's; recorded as an ADR-0014 update. |
+| ~~PKQ-03~~ | — (answered 2026-12-10) | Pehle faisla tha ke har banda apna login rakhe, shared login nahi. Kitchen ke har department ki screen ke liye aik "screen login" theek hai jo sirf apne department ke order dekhe aur Ready dabaye — paise, discount, approval, stock kuch nahi? | Haan. Har screen ka apna login; POS pe har cashier ka apna login. Recorded as a new ADR that narrows ADR-0005 for department screens only. |
+| ~~PKQ-04~~ | — (answered 2026-12-10) | Aap ne kaha tha 30 minute baad khud logout ho (kitchen tablets samet). Department ki screen 30 minute khali rahe to logout ho kar order dikhana band kar degi. Kya sirf ye screens poora din login rahen? Owner Users se kisi bhi waqt band kar sake. | Haan, sirf department screens (they can do no money work). POS cashiers keep the 30-minute rule. The exact hours are the owner's; recorded as an ADR-0014 update. |
 | PKQ-05 | POS-3 | Takeaway order kitchen ko payment se pehle jaye ya baad mein? Dine-in aur delivery mein? | Takeaway: pehle payment phir kitchen (aik button "Pay & Send"). Dine-in: pehle kitchen, payment aakhir mein. Delivery: rider baad mein payment kare. |
 | PKQ-06 | POS-3 | Shift: (a) shuru mein drawer mein khula cash (float) hota hai? (b) drawer se kharcha / cash nikalta hai — kis ki ijazat se? (c) shift band karte waqt cashier system ka hisaab dekhe ya bina dekhe gine, aur farq dekh kar kaun band kare? | (a) Float cashier likhe. (b) Cash in / out wajah ke saath record ho. (c) Cashier bina dekhe gine; Manager / Owner farq dekh kar band kare. |
 | PKQ-07 | POS-3 (tax line only) | Aaj ke bill pe tax likha hota hai? Qeemat mein shamil ya upar se, kitne percent, card aur cash pe alag? | Trial mein aaj ke bill jaisa (setting; default: no tax line). Tax idaray se connection baad mein; consultant se pooch kar go-live se pehle. |
@@ -255,9 +284,15 @@ The question text is in Roman Urdu for the owner; the Master may reword it. Only
 | PKQ-14 | PUR-1 | Bill ki photo lazmi ho? Dukaandar bill na de to? | Lazmi. Bill na mile to "bill nahi mila" tick + wajah; aisi entry Manager ko alag nazar aaye. |
 | PKQ-15 | PUR-2 | (a) Purchaser ko advance kaun deta hai aur kahan se (Owner, Manager, ya POS ka drawer)? (b) Kiraya / mazdoori jaise kharche advance se hote hain? | (a) Owner / Manager app mein likhe, purchaser ko nazar aaye; POS drawer se ho to us shift ka cash-out bhi bane. (b) Haan: "doosra kharcha" raqam aur wajah ke saath. |
 | PKQ-16 | PUR-2 | Store ki ginti purchaser ki entry se kam / zyada ho to kya ho? | Farq Manager / Owner ko dikhe; woh qabool kare ya purchaser ke khate mein wajah ke saath adjustment likhe. Khud ba khud kuch na kate. |
-| PKQ-17 | No slice here; any later "stock from sales" slice | Sale se stock kab kam ho? | Abhi nahi: pehle sirf sale record. Recipes aane par shuru; sab se pehle seedhi bikne wali cheezen (cold drink). Details: PQ-29 to PQ-32 in the requirements file. |
+| ~~PKQ-17~~ | — (answered 2026-12-10, through PKQ-01 and PKQ-18 to PKQ-21) | Sale se stock kab kam ho? | (Was: abhi nahi, pehle sirf sale record — the owner chose otherwise.) |
+| ~~PKQ-18~~ to ~~PKQ-21~~ | — (answered 2026-12-10, table above) | Stock location, which items, when "served", count difference | — |
+| PKQ-22 | POS-6 (setup of the department locations) | Har department ki apni stock jagah hogi. Store se maal kaise pohanche: (a) Store se seedha department ki jagah (Store → Pizza), ya (b) pehle Lower Kitchen, phir Lower Kitchen se department ko? | (a) Seedha. Demand bhi department ki jagah ke liye bane (ADR-0019). Do qadam mein har cheez ki do dafa entry hogi. Jo cheez kai department istemal karte hain (tel, piyaz) woh har department ko uske hisse ke mutabiq jaye. |
+| PKQ-23 | POS-6 | Kya har department ki jagah ki ginti bhi roz ho, jaise aaj Lower Kitchen ki hoti hai? Kaun gine? | Haan, roz din band hone par. Department ka banda ya Store Keeper bina system ka stock dekhe gine; Manager / Owner farq final kare (ADR-0019 D-04). Yehi farq wastage / kami hai (PKQ-21). |
+| PKQ-24 | POS-6 (start day) | Jis din department ki jagahen shuru hon, us din Lower Kitchen mein jo maal para hai uska kya karen? | Us din Lower Kitchen ki ginti, phir har cheez us department ki jagah transfer jo use istemal karta hai. Lower Kitchen ki jagah band nahi hogi; purana record rahega. Sale se stock usi din se kam ho. |
+| PKQ-25 | RCP-1 | Upper Kitchen jo cheezen pehle tayyar karta hai (dough, gravy, marinated chicken): recipe mein kya likha jaye — tayyar cheez (jaise "1 pizza dough ball") ya kachi cheezen (maida, tel)? | Tayyar cheez (store mein WIP item; INV §9: WIP stock hai). Kachi cheezen sirf woh jo department khud lagata hai (toppings, tel, packing). Tayyar cheez stock mein aaye, is ke liye Upper Kitchen batch banane par aik saada entry kare ("20 dough ball bane") aur department ko transfer kare; Upper Kitchen ki kachi cheezon ki kami abhi us ki ginti se, batch recipes Production module ke saath. |
+| PKQ-26 | RCP-1 (changes after the first entry) | Pehle faisla hai: kitchen head recipe badal sakta hai, lekin jis tabdeeli se cost badle us pe Owner ki manzoori chahiye (INV §9). Shuru ki saari recipes Owner / Manager daalenge. Us ke baad recipe badle to kya Owner ki manzoori ke baghair lagu na ho? | Trial se pehle ki pehli entry Owner / Manager bina manzoori. Us ke baad Owner ke ilawa kisi ki bhi tabdeeli Owner ki manzoori (notification, Approve / Reject) ke baad lagu ho. Har tabdeeli ka record; purani sale purani recipe pe rahe. |
 
-Already-open questions this plan depends on, not repeated here: Q-025 (Inventory boundary, inside PKQ-01), Q-024 (`restaurant-cash-control`), Q-023 (Candela in parallel during a trial), Q-013 (session times), Q-022 (backups).
+Already-open questions this plan depends on, not repeated here: Q-025 (Inventory boundary; the part about stock, POS and Purchaser is settled by PKQ-01, the rest of the Inventory draft is still open), Q-024 (`restaurant-cash-control`), Q-023 (Candela in parallel during a trial), Q-013 (session times), Q-022 (backups).
 
 ---
 
@@ -267,15 +302,19 @@ Each slice runs as usual (ERP-ROADMAP section 3): Architect's detailed design an
 
 ### C.0 Common design
 
-#### C.0.1 Modules and boundaries (proposal; needs approval — PKQ-01)
+#### C.0.1 Modules and boundaries (approved 2026-12-10 through PKQ-01, with the owner's changes; recorded in MODULE-BOUNDARIES.md)
 
 | Module | Code | Owns | May use |
 |---|---|---|---|
-| **POS** | `backend/src/pos/`; frontend `features/pos`, `features/kitchen-screen` | Menu, departments, POS counters, tables; orders and department tickets; bills, payments, payment methods; shifts and cashier cash accounts; riders list and rider outstanding; POS approvals; business day; POS reports | Identity (login, permissions); Platform (outbox, live data, notifications). **Nothing from Inventory in these slices.** |
-| **Purchaser** | `backend/src/purchaser/`; frontend `features/purchaser` | Purchaser purchases and bill photos; purchaser cash account, settlements; match reviews | Identity, Platform, and Inventory through three **read** contracts: (1) open POs assigned to a user, with lines and received quantities; (2) the last two receipt rates of an item + pack; (3) active supplier names |
-| **Inventory** (existing) | `backend/src/inventory/` | Purchase orders (gains the "assigned purchaser" field and the assign action), goods receipts, purchase records, stock | — |
+| **POS** | `backend/src/pos/`; frontend `features/pos`, `features/kitchen-screen` | Menu, departments (and each department's link to its stock location, R-83), POS counters, tables; orders and department tickets; bills, payments, payment methods; shifts and cashier cash accounts; riders list and rider outstanding; POS approvals; business day; POS reports | Identity (login, permissions); Platform (outbox, live data, notifications). **Nothing from Inventory in POS-1 to POS-5.** From POS-6: Inventory's read contract of active locations (to link a department) and Inventory's **stock-from-sales write contract** (below) |
+| **Purchaser** | `backend/src/purchaser/`; frontend `features/purchaser` | Purchaser purchases and bill photos; purchaser cash account, settlements; match reviews | Identity, Platform, and Inventory through four **read** contracts: (1) open POs assigned to a user, with lines and received quantities; (2) the last two receipt rates of an item + pack; (3) active supplier names; (4) the current stock of the items on the POs assigned to that user (R-91; only for a caller holding `purchaser.stock.view`) |
+| **Inventory** (existing) | `backend/src/inventory/` | Purchase orders (gains the "assigned purchaser" field and the assign action), goods receipts, purchase records, locations (gains the department locations, R-83), stock; **menu recipes** (RCP-1, DEFAULT: they are lists of stock items; the Production module later owns Upper Kitchen batch recipes); the stock-from-sales contract (POS-6) | POS's read contract of menu item sizes and add-ons (names, active), for the recipe screen (RCP-1) |
 
-Rules: POS and Purchaser never write an Inventory table and never read a stock balance. Stock changes only through Inventory's own goods receipt. A later "stock from sales" slice needs its own approved contract (requirements file, section 1.4).
+Rules:
+
+- POS and Purchaser never write an Inventory table. Stock changes only inside Inventory: its own goods receipt, transfers, counts and adjustments, and — from POS-6 — the **one Inventory-owned stock-from-sales contract** that POS calls (requirements file, section 1.4). The Architect decides in POS-6's design whether POS calls it inside its own Ready transaction or through the outbox. It is idempotent per order line, has a linked reversal, and its design waits for PKQ-22 to PKQ-25.
+- POS never reads a stock balance.
+- The Purchaser reads stock only through read contract (4): only the items on his assigned POs, only with `purchaser.stock.view`. He never reads any other balance, movement or value.
 
 #### C.0.2 Rules for every new table
 
@@ -286,8 +325,8 @@ Same patterns as Inventory (architect-database.md): `uuid` ids, `branch_id`, tim
 | Role | Slice | Link | Starting permissions (Owners can change them on the matrix; Owner always has all; Manager starts with every grantable new code, as in ADR-0015) |
 |---|---|---|---|
 | `CASHIER` | POS-2 | — | POS-2: see menu, take orders. POS-3: own shift, payments, reprint. POS-4: rider handover, receive rider payment. POS-5: request discount / cancellation |
-| `STATION` (department screen; PKQ-03) | POS-2 | `app_user.pos_department_id`, required exactly for this role (the Kitchen-link pattern of ADR-0019 D-02) | See and mark Ready the tickets of its own department. The server refuses every non-`kds.*` code for this role, whatever the matrix says |
-| `PURCHASER` | PUR-1 | — | PUR-1: own assigned POs, record purchases. PUR-2: own account, record own expenses. No Inventory code at all |
+| `STATION` (department screen; PKQ-03, [ADR-0023](../decisions/ADR-0023-department-screen-login-and-session.md)) | POS-2 | `app_user.pos_department_id`, required exactly for this role (the Kitchen-link pattern of ADR-0019 D-02) | See and mark Ready the tickets of its own department. The server refuses every non-`kds.*` code for this role, whatever the matrix says. Every action stamped with the screen. Session class `STATION_SCREEN`: no 30-minute idle logout; ends at day close, by an Owner's "End session", or 16 hours after login (ADR-0023 D-02) |
+| `PURCHASER` | PUR-1 | — | PUR-1: own assigned POs, record purchases, see the stock and prices of their items (`purchaser.stock.view`, `purchaser.price.view`, R-91, R-92). PUR-2: own account, record own expenses. No Inventory code at all |
 
 Each role widens `app_user_role_check` and the `actor_role` check of the audit tables it can write.
 
@@ -302,8 +341,10 @@ All live updates use the existing stream `GET /api/notifications/stream` with `X
 | `POS_ORDER` | order board row: number, token, type, table / customer / rider, "n of m ready", payment status, total | `pos.order.view` | POS-2 … POS-5 |
 | `POS_SHIFT` | shift row for closers: POS, cashier, status. **No cash figures** (those come from the API, which hides a caller's own open shift) | `pos.shift.close` | POS-3 |
 | `RIDER_OUTSTANDING` | one row per rider: orders, total, oldest | `pos.rider.outstanding.view` | POS-4 |
-| `PURCHASER_PO` | assigned PO row, no prices, no stock | only the assigned purchaser | PUR-1 |
+| `PURCHASER_PO` | assigned PO row, no prices, no stock (the screen reads them through the API, which checks `purchaser.price.view` / `purchaser.stock.view`) | only the assigned purchaser | PUR-1 |
 | `PURCHASER_PURCHASE` | purchase row without amounts | `purchaser.purchase.view_all` | PUR-1 |
+
+Stock on the Purchaser's screen (R-91): events stay without quantities and prices. If the Architect wants his stock figures to update live, they travel only in a separate type offered as a topic only to a user who holds `purchaser.stock.view`, and only for the items of his assigned open POs — the same send-time rule as STOCK_POSITION and `stock.view` (live-data-events-contract.md). Otherwise the screen reads the PO again. Decided in PUR-1's design.
 
 Platform changes for the Architect: (1) two new scopes in `data_change` and `canSeeChange`, both failing closed like the Kitchen scope — **department** (station login) and **user** (purchaser), and a notification recipient that is one named user (`purchaser.po_assigned`, `purchaser.advance_given`); (2) `fields` is limited to 1 KB today: either raise it for `KDS_TICKET` or let the screen read the one ticket after the event (as the transfer detail does) — the Architect measures; the 1-second target holds either way; (3) the new types join `LIVE_TOPICS` with their view permissions.
 
@@ -343,7 +384,7 @@ For these screens that means: the menu is cached in the browser and re-read only
 
 ### POS-1 — Menu, departments, POS counters (setup)
 
-**Needs:** plan approved; PKQ-01. PKQ-02 for the import part only.
+**Needs:** plan approved and PKQ-01 (both 2026-12-10). PKQ-02 for the import part only.
 
 **Scope:** categories; items with sizes and prices; add-on groups; deals (fixed parts and choice parts); price changes with history; departments and each item's department; POS counters; table list; menu import from the export file (ADR-0017 pattern: preview → check → import, Owner only), built last.
 
@@ -386,7 +427,7 @@ A per-size add-on price is added only if the export file shows the restaurant us
 
 ### POS-2 — Order → department tickets → department screens → Ready (no payment yet)
 
-**Needs:** POS-1; PKQ-03, PKQ-04. The largest slice; backend, POS screens and the department screen can be built in parallel.
+**Needs:** POS-1. (PKQ-03 and PKQ-04 were answered on 2026-12-10: [ADR-0023](../decisions/ADR-0023-department-screen-login-and-session.md).) The largest slice; backend, POS screens and the department screen can be built in parallel.
 
 **Scope:** roles Cashier and Station; start of the business day; POS selling screen (order type, table or customer, items with size, add-ons, instruction, deals with choices, Send); daily token; adding items to a sent order; removing lines before sending; order board (In kitchen / Ready / Done); department screens with Ready, take-back, late colour and sound; "Done" at handover; "not available today"; department slip printed from the POS as the fallback.
 
@@ -410,7 +451,7 @@ The cart lives in the browser until Send; the server takes prices from the menu,
 
 **Screens:** POS selling screen (touch and keyboard); order board; department screen (full screen, large cards, oldest first, timer, late colour, sound, Ready, take back the last one; one tap after login switches the sound on — a browser rule); "All departments" view for Manager / Owner; department picker on the user form.
 
-**Live:** `KDS_TICKET`, `POS_ORDER`, `MENU` reset on availability. **Stock effect: none.**
+**Live:** `KDS_TICKET`, `POS_ORDER`, `MENU` reset on availability. **Stock effect: none in POS-2.** POS-6 adds the stock effect of Ready (R-85).
 
 **Acceptance**
 
@@ -426,7 +467,7 @@ The cart lives in the browser until Send; the server takes prices from the menu,
 10. Given a price change after an order was sent, then the order keeps its price.
 11. Speed: adding to the cart makes no request; Send answers under 200 ms (95%) for a 10-line order; the POS opens under 2 seconds warm; a department screen opens with one request and then only receives events; after the stream was cut for 30 seconds while orders were sent, no ticket is missing.
 
-**Out of scope:** payment, bill, receipt; discounts; cancelling after sending (POS-5); riders; Waiter app; halls and table map; customer display; kitchen printers; stock.
+**Out of scope:** payment, bill, receipt; discounts; cancelling after sending (POS-5); riders; Waiter app; halls and table map; customer display; kitchen printers; stock (POS-6).
 
 ---
 
@@ -534,7 +575,7 @@ The cart lives in the browser until Send; the server takes prices from the menu,
 
 **Screens:** request dialog on the order; "Waiting for approval" state on the POS; approver's notification and request list; cancellation mark and "Seen" on the department screen; day close (list of what is still open); day report; sales reports.
 
-**Notifications / live:** the two approval events, `pos.day_closed`; `POS_ORDER`, `KDS_TICKET`. **Stock effect: none** (wastage is a record with a reason, not a stock movement).
+**Notifications / live:** the two approval events, `pos.day_closed`; `POS_ORDER`, `KDS_TICKET`. **Stock effect: none in POS-5** (wastage is a record with a reason, not a stock movement). When POS-6 exists, a line cancelled after Ready reverses its deduction (R-88); whichever of POS-5 and POS-6 is built second wires the cancellation to the reversal.
 
 **Acceptance**
 
@@ -548,15 +589,84 @@ The cart lives in the browser until Send; the server takes prices from the menu,
 8. Given the day report, then sales by method equal the payments, expected cash per shift equals the cash account, and every discount and cancellation shows requester, approver and reason.
 9. Speed: request → approver and decision → POS each within 1 second; the day report answers under 200 ms (95%) from the stored summary (before close it is measured and reported).
 
-**Out of scope:** discount limits per role without approval (the Owners set those later); promo codes; loyalty; escalation timers (built off, NQ-3); phone push and reports outside the restaurant (need hosting); stock or wastage quantities; Accounts entries.
+**Out of scope:** discount limits per role without approval (the Owners set those later); promo codes; loyalty; escalation timers (built off, NQ-3); phone push and reports outside the restaurant (need hosting); stock movements (POS-6) and wastage quantities; Accounts entries.
+
+---
+
+### RCP-1 — Menu recipes (Inventory)
+
+**Needs:** POS-1 (menu item sizes and add-ons exist). PKQ-25 (what a recipe names for Upper Kitchen items). PKQ-26 only for changes after the first entry. Added 2026-12-10 because the owner chose recipes for all items now (R-84).
+
+**Scope:** a recipe for every menu item size, and optionally for an add-on (R-87); lines of stock item, pack / unit and quantity; every change is a new version and old versions stay readable; a list of active menu sizes without a recipe; optional recipe import from a spreadsheet (ADR-0017 pattern: preview → check → import), because the owner must enter recipes for the whole menu.
+
+**Data model** (Inventory; outline)
+
+| Table | Key columns |
+|---|---|
+| `menu_recipe` | `branch_id`, `sale_ref_kind` SIZE / ADDON, `sale_ref_id` (a POS menu size or add-on id, read through POS's menu read contract), `version`, `status` ACTIVE / REPLACED, `valid_from`, `created_by`; one ACTIVE per sale reference; insert-only |
+| `menu_recipe_line` | `recipe_id`, `item_id`, `pack_variant_id` (optional), `quantity`, `quantity_base` (in the item's base unit, through the pack factor; never guessed, ADR-0007) |
+| `menu_recipe_audit` | append-only: who, when, before / after |
+
+**Permissions:** `recipe.view`; `recipe.manage` (requires `recipe.view`; starting roles Owner, Manager). DEFAULT (Master); see PKQ-26 for the owner-approval rule of INV §9.
+
+**API outline:** `GET /api/inventory/recipes?search=&missing=` (menu sizes and add-ons with their recipe state, paged) · `GET / PUT /api/inventory/recipes/:kind/:refId` (PUT writes a new version) · `GET /api/inventory/recipes/:kind/:refId/history`.
+
+**Screens:** Recipes list ("recipe / no recipe"), recipe form, history.
+
+**Stock effect: none.**
+
+**Acceptance**
+
+1. Given a menu size, when a recipe is saved, then it is version 1; a change writes version 2 and version 1 stays readable with who and when.
+2. Given a line with a quantity of 0 or less, an inactive item, or a pack that is not of that item, then it is refused and nothing is saved.
+3. Given a user without `recipe.manage`, then saving is refused (403).
+4. Given a deal, then it cannot have a recipe of its own; its parts use their sizes' recipes.
+5. Given the "no recipe" list, then it shows every active menu size without a recipe.
+6. Speed: the list answers under 200 ms (95%) with the full menu, paged.
+
+**Out of scope:** costing and valuation; Upper Kitchen batch recipes and production (Production module); yields; the approval flow for changes, until PKQ-26 is answered.
+
+---
+
+### POS-6 — Stock from sales (outline)
+
+**Needs:** POS-2 and RCP-1; PKQ-22, PKQ-23, PKQ-24; a new ADR that extends ADR-0018 to sale movements (R-89); the department locations created and stocked (PKQ-24). Added 2026-12-10 (R-80, R-83 to R-89). Before the trial (R-84).
+
+**Scope:** link each POS department to one Inventory location (R-83; POS setup, `pos.setup`); Inventory's **stock-from-sales contract**; Ready deducts, take-back and cancel after Ready reverse; a list of sales without a recipe; department locations on the minus list and in counts.
+
+**The contract (Inventory owns it; POS calls it; POS never writes an Inventory table):**
+
+- Deduct: order line reference, Ready sequence, department location, menu size, add-ons, quantity, actor. Inventory reads the recipe in force, multiplies by the quantity, and writes `SALE` stock movements (a new ledger type) at that location, linked to the order line and the recipe version.
+- Idempotent per order line and Ready sequence: the same call twice writes once and answers the first result.
+- Reverse: order line reference, reason, actor. Writes a linked `SALE_REVERSAL` once for the last open deduction (take-back of Ready; cancel after Ready). Cancel before Ready calls nothing.
+- Never refuses for missing stock (R-89): the balance may go below zero and shows on the minus list. A size without a recipe writes nothing and is recorded on the "sold without recipe" list.
+- A deal deducts only through its parts; an add-on's recipe is deducted at the line's department location.
+- Inside POS's Ready transaction or through the outbox: **the Architect decides** in the detailed design (consistency against the Ready speed target).
+
+**Data model (outline):** POS: `pos_department.stock_location_id`. Inventory: ledger types `SALE` / `SALE_REVERSAL`; `sale_consumption` (order line reference, Ready sequence, location, recipe version, status, reversal link), insert-only.
+
+**Live:** the existing STOCK_POSITION (only `stock.view`). A station login never receives a stock figure; the Ready answer carries none.
+
+**Acceptance (outline)**
+
+1. Given "Pizza Large" with the recipe 1 dough ball + 0.15 kg cheese and the Pizza department linked to the "Pizza" location, when the cook presses Ready on a line of quantity 2, then that location goes down by 2 dough balls and 0.3 kg cheese, once.
+2. Given a retried or double Ready, then one deduction exists. Given a take-back, then it is reversed; Ready again deducts again.
+3. Given a cancellation approved after Ready, then the deduction is reversed and linked; before Ready, nothing is written.
+4. Given a deal, then only its parts' recipes are deducted.
+5. Given too little stock, then Ready still succeeds, the balance goes below zero and shows on the minus list.
+6. Given a size without a recipe, then Ready succeeds, nothing is deducted, and the sale is listed.
+7. Given transfers and a count after sales, then transfers stay moves and the finalised count writes only the difference (R-86).
+8. Speed: Ready of a 10-line ticket answers under 200 ms (95%).
+
+**Out of scope:** costing and valuation; Upper Kitchen production; a wastage stock-out (the count shows wastage, R-86); reorder.
 
 ---
 
 ### PUR-1 — Purchaser role, assigned POs, record a purchase with the bill photo
 
-**Needs:** plan approved; PKQ-01, PKQ-12, PKQ-13, PKQ-14. Does not depend on the POS slices.
+**Needs:** plan approved and PKQ-01 (both 2026-12-10); PKQ-12, PKQ-13, PKQ-14. Does not depend on the POS slices.
 
-**Scope:** role Purchaser; assign a PO to a purchaser (PO form, PO list); phone screens: My orders, the order's lines, record a purchase (shop, lines with quantity and rate, bill number, photos), My purchases; cancel own purchase while the store has received nothing against it; the last two prices by permission; the PO page shows the purchaser's purchases with photos.
+**Scope:** role Purchaser; assign a PO to a purchaser (PO form, PO list); phone screens: My orders, the order's lines (with current stock and the last two prices, each by permission: R-91, R-92), record a purchase (shop, lines with quantity and rate, bill number, photos), My purchases; cancel own purchase while the store has received nothing against it; the PO page shows the purchaser's purchases with photos.
 
 **Data model**
 
@@ -568,9 +678,9 @@ The cart lives in the browser until Send; the server takes prices from the menu,
 | `purchaser_photo` | `purchase_id`, stored file name, type, `size_bytes`, `sha256`, `uploaded_by`; the file is on the server disk |
 | `purchaser_purchase_request`, `purchaser_purchase_audit` | idempotency; audit |
 
-**Permissions:** `po.assign` (requires `po.view`; Owner, Manager); `purchaser.po.view` — see purchase orders assigned to me; `purchaser.purchase.record` (requires `purchaser.po.view`); `purchaser.prices.view` — the last two purchase prices and the PO rate (requires `purchaser.po.view`; **not in the Purchaser role's starting set**: an Owner gives it to the role or to one purchaser, R-92); `purchaser.purchase.view_all` — purchasers' purchases with photos (Owner, Manager). Purchaser starts with the first two `purchaser.*` codes.
+**Permissions:** `po.assign` (requires `po.view`; Owner, Manager); `purchaser.po.view` — see purchase orders assigned to me; `purchaser.purchase.record` (requires `purchaser.po.view`); `purchaser.price.view` — the last two purchase prices and the PO rate (requires `purchaser.po.view`; R-92); `purchaser.stock.view` — the current store stock of the items on my assigned POs (requires `purchaser.po.view`; R-91); `purchaser.purchase.view_all` — purchasers' purchases with photos (Owner, Manager). Purchaser starts with the four codes `purchaser.po.view`, `purchaser.purchase.record`, `purchaser.price.view`, `purchaser.stock.view` (owner 2026-12-10); an Owner can block the price or stock code for one purchaser (ADR-0015 per-user Block).
 
-**API outline** (a narrow set; answers carry display names, so the Purchaser needs no Inventory permission, and no answer ever carries a balance): `GET /api/purchaser/orders` and `/:id` (lines: item, brand, pack, ordered, bought so far, still to buy; with `purchaser.prices.view` also the last two receipt rates with dates and the PO rate) · `GET /api/purchaser/shops?search=` (names only) · `POST /api/purchaser/photos` (the body is the image; answer `{ photo_id }`) · `POST /api/purchaser/purchases` (`Idempotency-Key`) · `GET /api/purchaser/purchases` (own; with `view_all`: `?purchase_order_id=`) · `POST /api/purchaser/purchases/:id/cancel` · `GET /api/purchaser/photos/:id` · `POST /api/inventory/purchase-orders/:id/assign` and `GET /api/purchaser/users` (names of active purchasers, for `po.assign`); PO answers gain `assigned_purchaser_name`. Main errors: a PO not assigned to the caller answers `404`; `409 PO_NOT_OPEN`, `409 PHOTO_REQUIRED`, `413 PHOTO_TOO_LARGE`, `415 PHOTO_TYPE_NOT_ALLOWED`, `409 PURCHASE_ALREADY_RECEIVED`.
+**API outline** (a narrow set; answers carry display names, so the Purchaser needs no Inventory permission; a stock figure appears only as below): `GET /api/purchaser/orders` and `/:id` (lines: item, brand, pack, ordered, bought so far, still to buy; with `purchaser.price.view` also the last two receipt rates with dates and the PO rate; with `purchaser.stock.view` also each store location's balance of the item and the total, through Inventory read contract (4)) · `GET /api/purchaser/shops?search=` (names only) · `POST /api/purchaser/photos` (the body is the image; answer `{ photo_id }`) · `POST /api/purchaser/purchases` (`Idempotency-Key`) · `GET /api/purchaser/purchases` (own; with `view_all`: `?purchase_order_id=`) · `POST /api/purchaser/purchases/:id/cancel` · `GET /api/purchaser/photos/:id` · `POST /api/inventory/purchase-orders/:id/assign` and `GET /api/purchaser/users` (names of active purchasers, for `po.assign`); PO answers gain `assigned_purchaser_name`. Main errors: a PO not assigned to the caller answers `404`; `409 PO_NOT_OPEN`, `409 PHOTO_REQUIRED`, `413 PHOTO_TOO_LARGE`, `415 PHOTO_TYPE_NOT_ALLOWED`, `409 PURCHASE_ALREADY_RECEIVED`.
 
 **Photos (no new dependency):** the phone's camera or gallery through the normal file picker (works on plain HTTP); the browser shrinks the picture before upload (long side about 1 600 px, about 500 KB); the server accepts only JPEG / PNG / WebP up to a fixed size (2 MB, technical), checks the real type from the file's first bytes, checks the permission before reading the body (as the import route does), stores the file under a random name in an upload folder outside the website and outside the project, and serves it only to its uploader and to `purchaser.purchase.view_all` holders. Photos are never deleted. The nightly backup must include the folder.
 
@@ -581,7 +691,7 @@ The cart lives in the browser until Send; the server takes prices from the menu,
 **Acceptance**
 
 1. Given two purchasers, then each sees only the POs assigned to him; another PO's id answers `404`; an unassigned PO leaves his list within 1 second.
-2. Given any purchaser route, then no answer contains a stock quantity or balance (a contract test over every route). Without `purchaser.prices.view` no answer contains a rate or price of any kind; with it, exactly the last two receipt rates of that item + pack with their dates.
+2. Given any purchaser route, then a stock figure appears only for a caller holding `purchaser.stock.view`, only for items on his assigned POs, and only as store balances and their total (a contract test over every route); without the code no answer or live event contains a stock quantity or balance. Without `purchaser.price.view` no answer contains a rate or price of any kind; with it, exactly the last two receipt rates of that item + pack with their dates and the PO rate. An Owner's Block of either code for one purchaser takes effect on his next request.
 3. Given a purchase with shop, lines (quantity > 0, rate > 0) and a photo (or the PKQ-14 "no bill" case), then it is saved with a number and shows on the PO page with the photo; stock and purchase records are unchanged.
 4. Given one PO line bought at two shops, then both purchases are saved and "bought so far" is their sum; more than ordered is saved and marked.
 5. Given a file that is not an image or is too large, then it is refused; a stored file equals what was uploaded (`sha256`); only its uploader and `view_all` holders can open it.
@@ -589,7 +699,7 @@ The cart lives in the browser until Send; the server takes prices from the menu,
 7. Given a retry with the same key, then one purchase exists.
 8. Speed: My orders opens with one request under 200 ms (95%) and under 2 seconds on a mid-range phone, warm; the photo starts uploading as soon as it is chosen, so Save itself shows under 300 ms.
 
-**Out of scope:** advance and account (PUR-2); matching screen (PUR-2); items that are not on a PO; creating suppliers from the phone; use in the market without the restaurant WiFi (hosting); reading the bill automatically; supplier payments and ledger.
+**Out of scope:** advance and account (PUR-2); matching screen (PUR-2); items that are not on a PO; stock of items not on his POs, stock movements or history, kitchen or department balances; creating suppliers from the phone; use in the market without the restaurant WiFi (hosting); reading the bill automatically; supplier payments and ledger.
 
 ---
 
@@ -632,7 +742,7 @@ The cart lives in the browser until Send; the server takes prices from the menu,
 
 ### After the slices, before the trial
 
-Local server installed on the restaurant PC (ADR-0022 D-03, with the owner's approval) · migrations run there (owner's approval) · menu imported · users, departments, POS counters and riders set up · receipt printers checked on every POS (D.3) · staff shown the screens · the "before the trial" questions in D.5 answered.
+Local server installed on the restaurant PC (ADR-0022 D-03, with the owner's approval) · migrations run there (owner's approval) · menu imported · **recipes entered for every menu item** (R-84: a large data entry by the Owners / Managers; the trial may start later because of it, as the owner accepted) · department stock locations created and stocked, with a count on the first day (PKQ-22, PKQ-24) · users, departments, POS counters and riders set up · receipt printers checked on every POS (D.3) · staff shown the screens · the "before the trial" questions in D.5 answered.
 
 ---
 
@@ -642,12 +752,13 @@ Local server installed on the restaurant PC (ADR-0022 D-03, with the owner's app
 
 | # | Approval | Blocks | Note |
 |---|---|---|---|
-| 1 | This plan (R-01) | Everything | The owner's own instruction |
-| 2 | Module boundaries: POS and Purchaser (C.0.1) and the Inventory boundary (Q-025) — PKQ-01 | POS-1, PUR-1 | Then recorded in MODULE-BOUNDARIES.md |
-| 3 | Station login for department screens (PKQ-03) — changes ADR-0005 for these screens only | POS-2 | New ADR; Security design review |
-| 4 | Department screens stay logged in (PKQ-04) — changes the ADR-0014 session rule for one role | POS-2 | ADR-0014 update |
+| 1 | This plan (R-01) | Everything | **Given 2026-12-10** |
+| 2 | Module boundaries: POS and Purchaser (C.0.1) and the Inventory boundary (Q-025) — PKQ-01 | POS-1, PUR-1 | **Given 2026-12-10 with changes** (stock from sales, purchaser sees stock and prices); recorded in MODULE-BOUNDARIES.md. The rest of the Inventory draft (Q-025) stays open |
+| 3 | Station login for department screens (PKQ-03) — changes ADR-0005 for these screens only | POS-2 | **Given 2026-12-10**; ADR-0023; Security design review still required |
+| 4 | Department screens stay logged in (PKQ-04) — changes the ADR-0014 session rule for one role | POS-2 | **Given 2026-12-10**; ADR-0023 (the 16-hour maximum is DEFAULT) |
 | 5 | New roles (Cashier, Station, Purchaser) and the starting permissions in Part C | The slice that adds each | Starting values only; the Owners change them on the matrix (ADR-0015) |
-| 6 | The remaining business answers PKQ-05 to PKQ-16 | The slice named in B.10 | Asked a few at a time, before each slice |
+| 6 | The remaining business answers PKQ-02, PKQ-05 to PKQ-16, PKQ-22 to PKQ-26 | The slice named in B.10 | Asked a few at a time, before each slice |
+| 6a | Stock from sales: sale movements may take a department location below zero (R-89) — extends ADR-0018 | POS-6 | New ADR; DEFAULT until the owner says otherwise |
 | 7 | Running migrations on `erp_local` / the restaurant server; installing or updating the server PC | Trial | AGENTS.md; ADR-0022 D-03 |
 | 8 | Any new dependency | — | **None is proposed** (D.2) |
 
@@ -667,7 +778,8 @@ Local server installed on the restaurant PC (ADR-0022 D-03, with the owner's app
 2. A receipt printer on every POS PC, installed in Windows as the default printer. **Before POS-3 is built, a test receipt page is printed from Chrome on each POS PC** to learn the paper width and whether the drawer opens; the layout is fixed from that.
 3. The server PC on the UPS with a fixed network address (ADR-0022 D-01); the upload folder and the backup folder on a disk with free space.
 4. The Purchaser's phone on the restaurant WiFi.
-5. Staff devices on a network that guests cannot join (D.4).
+5. Staff devices on a network that guests cannot join (D.4). Owner, 2026-12-10: "Customers ko WiFi nahi dete" — customers are not given WiFi.
+6. The recipes of every menu item (R-84), entered by the Owners / Managers before the trial.
 
 ### D.4 How this fits "local server first" (ADR-0022)
 
@@ -677,17 +789,19 @@ Local server installed on the restaurant PC (ADR-0022 D-03, with the owner's app
 
 - Nothing in this plan needs the internet. Everything is the same stack and the same database, so moving to a VPS later is copy and restore (ADR-0022 D-02); the Purchaser app then works in the market without a rebuild.
 - Order, bill and token numbers are made on the one local server, so they stay unique; records carry the server's node id for the later sync (P4).
-- Plain HTTP on the network: logins and data are not encrypted on the wire. Keep staff devices on a WiFi that guests cannot join until HTTPS exists.
+- Plain HTTP on the network: logins and data are not encrypted on the wire. Keep staff devices on a WiFi that guests cannot join until HTTPS exists. Owner, 2026-12-10: "Customers ko WiFi nahi dete", so only staff devices are on the network and the risk is smaller; his formal acceptance of the plain-HTTP risk is still pending (ADR-0022).
 - One server PC is one point of failure. UPS: present (owner, 2026-12-10). Recommended fallback if the server or network is down: a paper bill book, entered later by a Manager (PQ-33, not answered).
 
 ### D.5 Risks
 
 | Risk | Effect | Handling |
 |---|---|---|
-| Sales reduce stock before recipes and count rules are agreed | The same material leaves stock twice (R-81) | No slice here moves stock; PKQ-17 before any such slice |
+| Sales reduce stock (R-80) and the same material leaves stock twice | Wrong stock; count differences that are not real | POS-1 to POS-5 move no stock. Only POS-6 does, through the one Inventory contract, idempotent per order line, with linked reversals. Transfers stay moves (INV-22); the count writes only the difference (R-86); a deal deducts only through its parts. POS-6 waits for PKQ-22 to PKQ-24 |
+| Recipes for every menu item before the trial (R-84) | Much data entry by the Owners / Managers; the trial starts later; a wrong recipe gives wrong stock | The owner accepted the later trial. "No recipe" list; optional spreadsheet import (RCP-1); recipe history; the first days' counts show wrong recipes as large differences |
+| The Purchaser sees stock and prices (R-91, R-92) | Prices or stock seen by someone who should not | Only items on his assigned POs, only store balances, no values; two permissions an Owner can block per person; no prices or stock in notifications or live events (C.0.4) |
 | Purchaser entry and store receipt both counted | Purchases and rates doubled | Only the receipt writes stock and rate history (R-82); reports use receipts |
-| A department screen logs out, sleeps or loses the network | Orders not seen in the kitchen | PKQ-04; the screen shows a clear "not connected" state and catches up on reconnect; the counter can print the slip (R-27); device set never to sleep |
-| Shared station screen (no personal login) | Nobody is named for a "Ready" | Limited to its department and to Ready; no money or approvals; server-side refusal of other codes; stamped with the screen (PKQ-03) |
+| A department screen logs out, sleeps or loses the network | Orders not seen in the kitchen | ADR-0023 (no idle logout for these screens); the screen shows a clear "not connected" state and catches up on reconnect; the counter can print the slip (R-27); device set never to sleep |
+| Shared station screen (no personal login) | Nobody is named for a "Ready" | Limited to its department and to Ready; no money or approvals; server-side refusal of other codes; stamped with the screen (ADR-0023, accepted by the owner, PKQ-03) |
 | Approver not at an open ERP | A discount or cancellation waits at the counter | Every authorised person is told at once (R-71); a Manager keeps the ERP open on a PC or phone on the network; phone push after hosting |
 | Cash differences nobody owns | Short cash cannot be traced | Cash account per cashier shift; blind count; close by a second person; rider money to the receiving cashier (R-61) |
 | A rider keeps cash for days | Loss | Outstanding per rider with age, on every POS and in the day report (R-66) |
