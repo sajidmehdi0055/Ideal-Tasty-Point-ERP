@@ -43,7 +43,8 @@ describe('Business days', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Close day' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Close the day?' })).not.toBeInTheDocument());
     expect(api.calls('POST', '/api/pos/days/day1/close')).toHaveLength(2);
-    expect(api.calls('GET', '/api/pos/days')).toHaveLength(2);
+    // The list, the dialog's fresh read of the day (MINOR-4, limit 1) and the list again after the close.
+    expect(api.calls('GET', '/api/pos/days').map(call => call.url.searchParams.get('limit'))).toEqual([expect.any(String), '1', expect.any(String)]);
   });
 
   it('offers Start day when no day is open', async () => {

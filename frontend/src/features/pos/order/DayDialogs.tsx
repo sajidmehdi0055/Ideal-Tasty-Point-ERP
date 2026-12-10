@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button, Modal, useToast } from '../../../design-system/components';
 import { ApiError } from '../../../lib/api-client';
-import { closeDay, startDay } from '../api';
+import { closeDay, listDays, startDay } from '../api';
 import { describePosError } from '../messages';
 import { formatMoney } from '../money';
 import type { BusinessDay, PosOrder, PosOrderRow } from '../types';
@@ -13,7 +13,9 @@ import { ORDER_TYPE_LABELS, orderLabel, shortDate } from './shared';
  * 7.1, 5.5; `pos.day.manage`, Cashier included by the owner's O-2). Closing is
  * refused while any order is not Done: the dialog lists those orders with a
  * Done button each (the hand-over confirmation where needed). Closing signs no
- * department screen out, so the dialog says nothing about screens.
+ * department screen out, so the dialog says nothing about screens. The order
+ * count is read again when the dialog opens (review fix MINOR-4, contract 20):
+ * the day the page holds can be minutes old.
  */
 export function useStartDay(onStarted: (day: BusinessDay) => void): { start: () => void; starting: boolean } {
   const toast = useToast();
@@ -52,6 +54,21 @@ export function CloseDayDialog({
   onClose: () => void;
 }) {
   const toast = useToast();
+  const [shown, setShown] = useState<BusinessDay>(day);
+  useEffect(() => {
+    let ignore = false;
+    // The newest day is the open one; a failed read keeps the count the page had.
+    listDays({ limit: 1 }).then(
+      page => {
+        const fresh = page.rows.find(row => row.id === day.id);
+        if (!ignore && fresh) setShown(fresh);
+      },
+      () => {},
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [day.id]);
   const [closing, setClosing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [blocking, setBlocking] = useState<{ count: number; orders: PosOrderRow[] } | null>(null);
@@ -104,7 +121,7 @@ export function CloseDayDialog({
         <div className="flex flex-col gap-3 text-[13.5px] text-ink-secondary" data-testid="close-day-dialog">
           <p className="text-[15px] font-semibold text-ink">Close the day? Tokens start again at 1.</p>
           <p>
-            Business day {shortDate(day.business_date)} · {day.order_count} {day.order_count === 1 ? 'order' : 'orders'}.
+            Business day {shortDate(shown.business_date)} · {shown.order_count} {shown.order_count === 1 ? 'order' : 'orders'}.
           </p>
           {problem ? (
             <p role="alert" className="font-medium text-danger-700">

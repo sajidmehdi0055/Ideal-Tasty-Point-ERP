@@ -125,6 +125,7 @@ export function json(body: unknown, status = 200, headers: Record<string, string
 export function counterRoutes(routes: Record<string, RouteHandler> = {}): Record<string, RouteHandler> {
   return {
     'GET /api/pos/start': () => json(posStart()),
+    'GET /api/pos/days': () => json([DAY]),
     'GET /api/pos/menu': ({ init }) => {
       const etag = menuEtag(menuHolder.menu.menu_version);
       const sent = (init?.headers as Record<string, string> | undefined)?.['If-None-Match'];

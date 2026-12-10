@@ -457,6 +457,16 @@ describe('the Counter: cart, Send and the order board (contract 11.2, 11.3, 13.3
     expect(api.calls('POST', '/api/pos/days/day1/close')).toHaveLength(1);
   });
 
+  it('Close day reads the day again when the dialog opens: the order count is the current one (review fix MINOR-4)', async () => {
+    const api = stubCounterApi({ 'GET /api/pos/days': () => json([{ ...DAY, order_count: 7, open_order_count: 0 }]) });
+    const { user } = await openCounter();
+    await user.click(screen.getByRole('button', { name: 'Close day' }));
+    const dialog = screen.getByRole('dialog', { name: 'Close the day?' });
+    await within(dialog).findByText(/· 7 orders\./);
+    expect(api.calls('GET', '/api/pos/days')).toHaveLength(1);
+    expect(api.calls('GET', '/api/pos/days')[0]!.url.searchParams.get('limit')).toBe('1');
+  });
+
   it('"Not available today" (menu.availability) switches an item off and a hidden one back on (6.9)', async () => {
     const api = stubCounterApi({
       'PATCH /api/pos/menu/items/a2/availability': ({ body }) => json({ id: 'a2', available: (body as { available: boolean }).available }, 200, { 'X-Menu-Version': '61' }),
