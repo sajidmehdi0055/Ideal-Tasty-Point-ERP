@@ -29,7 +29,7 @@ export interface VersionedPage<T> { page: Page<T>; menuVersion: string }
  */
 export class MenuService {
   private readonly menus = new Map<string, { version: string; body: string }>();
-  private readonly building = new Map<string, Promise<{ version: string; body: string }>>();
+  private readonly building = new Map<string, { after: string; promise: Promise<{ version: string; body: string }> }>();
 
   constructor(private readonly repository: PosRepository) {}
 
@@ -47,7 +47,7 @@ export class MenuService {
     if (ifNoneMatchHits(ifNoneMatch, etag)) return { etag, version, notModified: true, body: null };
     let menu = this.menus.get(branchId);
     if (!menu || menu.version !== version) {
-      menu = await this.build(branchId);
+      menu = await this.build(branchId, version);
       const held = this.menus.get(branchId);
       if (!held || BigInt(menu.version) >= BigInt(held.version)) this.menus.set(branchId, menu);
     }
@@ -56,12 +56,18 @@ export class MenuService {
     return { etag: builtEtag, version: menu.version, notModified: false, body: menu.body };
   }
 
-  /** One build per branch at a time; requests arriving meanwhile share it. */
-  private build(branchId: string): Promise<{ version: string; body: string }> {
+  /**
+   * Requests that saw the same version share one build. A build started
+   * for an older version is never shared (its snapshot may predate the
+   * version this request saw), so an answer is never older than its lookup.
+   */
+  private build(branchId: string, seen: string): Promise<{ version: string; body: string }> {
     const running = this.building.get(branchId);
-    if (running) return running;
-    const promise = this.repository.sellingMenu(branchId).finally(() => this.building.delete(branchId));
-    this.building.set(branchId, promise);
+    if (running && running.after === seen) return running.promise;
+    const promise = this.repository.sellingMenu(branchId).finally(() => {
+      if (this.building.get(branchId)?.promise === promise) this.building.delete(branchId);
+    });
+    this.building.set(branchId, { after: seen, promise });
     return promise;
   }
 
