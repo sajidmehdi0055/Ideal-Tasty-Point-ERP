@@ -9,21 +9,40 @@ import { cursorParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText
 /**
  * Characters refused in every name (contract 5.1): C0 and C1 controls, DEL, the
  * bidi embeddings / overrides (U+202A … U+202E) and isolates (U+2066 … U+2069),
- * the byte-order mark U+FEFF and the zero-width space U+200B. ZWNJ / ZWJ
- * (U+200C / U+200D) and LRM / RLM (U+200E / U+200F) stay allowed: Urdu needs them.
+ * the byte-order mark U+FEFF and the zero-width space U+200B; since the POS-1
+ * re-check (pos-2-contract 19) also the line / paragraph separators U+2028 /
+ * U+2029, the invisible operators U+2060 … U+2064 (word joiner …) and the
+ * Hangul fillers U+115F, U+1160, U+3164, U+FFA0. ZWNJ / ZWJ (U+200C / U+200D)
+ * and LRM / RLM (U+200E / U+200F) stay allowed inside a name: Urdu needs them.
  */
-const REFUSED_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u200b\u202a-\u202e\u2066-\u2069\ufeff]/;
+const REFUSED_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u115f\u1160\u200b\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u2069\u3164\ufeff\uffa0]/;
 const noRefused = (value: string) => !REFUSED_CHARACTERS.test(value);
-const REFUSED_MESSAGE = 'control, bidi-override and invisible characters are not allowed';
-/** At least one visible character: not only white space and format characters (ZWNJ, RLM …). */
-const VISIBLE_CHARACTER = /[^\p{White_Space}\p{Cf}\p{Cc}]/u;
+/** Plain staff wording (POS-1 re-check, pos-2-contract 19). */
+export const REFUSED_MESSAGE = 'Name has a hidden or special character. Please retype it.';
+/**
+ * At least one visible character: not only white space, format characters
+ * (ZWNJ, RLM, word joiner …), controls or Hangul fillers (which look blank).
+ */
+const VISIBLE_CHARACTER = /[^\p{White_Space}\p{Cf}\p{Cc}\u115f\u1160\u3164\uffa0]/u;
 const hasVisible = (value: string) => VISIBLE_CHARACTER.test(value);
 const VISIBLE_MESSAGE = 'must contain at least one visible character';
 
-/** Required English text: trimmed, 1 … max characters. */
-export const nameText = (max: number) => z.string().trim().min(1).max(max).refine(noRefused, REFUSED_MESSAGE)
-  .refine(hasVisible, VISIBLE_MESSAGE);
-/** Optional Urdu text: trimmed, empty -> null, same max. */
+/**
+ * ZWNJ, ZWJ, LRM and RLM (and white space) at the start or end of a name are
+ * removed (POS-1 re-check, pos-2-contract 19): "Grill" and "Grill" + ZWNJ are
+ * one name. Inside a name they stay. The database compares names with
+ * `pos_name_key(name)`, which also ignores them inside (migration
+ * 202612130020), so look-alike duplicates are refused as DUPLICATE_*.
+ */
+const EDGE_JOINERS = /^[\s\u200c-\u200f]+|[\s\u200c-\u200f]+$/gu;
+export const stripEdgeJoiners = (value: string) => value.replace(EDGE_JOINERS, '');
+/** The comparison key of a name, as the database's pos_name_key(): lower case, without ZWNJ / ZWJ / LRM / RLM. */
+export const nameKey = (value: string) => value.replace(/[\u200c-\u200f]/gu, '').toLowerCase();
+
+/** Required English text (names, sizes, part labels): trimmed, edge joiners removed, 1 … max characters. */
+export const nameText = (max: number) => z.string().trim().overwrite(stripEdgeJoiners).min(1).max(max)
+  .refine(noRefused, REFUSED_MESSAGE).refine(hasVisible, VISIBLE_MESSAGE);
+/** Optional Urdu text: trimmed, empty -> null, same max. (Edge marks kept: a leading RLM is valid Urdu text.) */
 export const urduText = (max: number) => z.string().trim().max(max).refine(noRefused, REFUSED_MESSAGE)
   .refine(value => value === '' || hasVisible(value), VISIBLE_MESSAGE)
   .transform(value => (value === '' ? null : value)).nullable();
@@ -188,7 +207,7 @@ export const createItemSchema = z.object({
   // Required for an ITEM: a missing or null value is 400 DEPARTMENT_REQUIRED (service), not a shape error.
   department_id: idSchema.nullable().optional(),
   sizes: z.array(sizeInput).min(1).max(20).refine(
-    sizes => new Set(sizes.map(size => size.name.toLowerCase())).size === sizes.length, 'size names must differ (ignoring letter case)',
+    sizes => new Set(sizes.map(size => nameKey(size.name))).size === sizes.length, 'size names must differ (ignoring letter case)',
   ).optional(),
   price: moneyText.optional(),
   addon_group_ids: uniqueIds(20, 'addon_group_ids').optional(),
@@ -251,7 +270,7 @@ export const addonGroupCreateSchema = z.object({
   name_ur: urduText(80).optional(),
   sort_order: sortOrder.optional(),
   addons: z.array(addonInput).max(50).refine(
-    addons => new Set(addons.map(addon => addon.name.toLowerCase())).size === addons.length, 'add-on names must differ (ignoring letter case)',
+    addons => new Set(addons.map(addon => nameKey(addon.name))).size === addons.length, 'add-on names must differ (ignoring letter case)',
   ).optional(),
 }).strict();
 export type AddonGroupCreate = z.infer<typeof addonGroupCreateSchema>;

@@ -93,6 +93,9 @@ beforeAll(async () => {
 }, 600_000);
 afterAll(async () => { await h.tearDown(); });
 
+/** A busy machine must not fail a speed test by the runner's clock; the p95 assertions stay (POS-1 re-check). */
+const SPEED_TEST_TIMEOUT_MS = 90_000;
+
 describe('POS-2 speed (13.5)', () => {
   it('send order -> KDS_TICKET on a department screen\'s stream: p95 < 1 s (20 sends)', async () => {
     const stream = await h.openStream(h.users.PizzaScreen!.token, 'KDS_TICKET');
@@ -108,7 +111,7 @@ describe('POS-2 speed (13.5)', () => {
     }
     stream.close();
     expect(report('send order -> KDS_TICKET event on the station stream', latencies).p95).toBeLessThan(1000);
-  }, 60_000);
+  }, SPEED_TEST_TIMEOUT_MS);
 
   it('create a 10-line order on 3 departments: p95 < 200 ms over HTTP (50 sends)', async () => {
     const times: number[] = [];
@@ -118,7 +121,7 @@ describe('POS-2 speed (13.5)', () => {
       times.push(response.ms);
     }
     expect(report('POST /api/pos/orders (10 lines, 3 departments)', times).p95).toBeLessThan(200);
-  }, 60_000);
+  }, SPEED_TEST_TIMEOUT_MS);
 
   it('department board with 200+ open tickets (one department) and the all-departments board: p95 < 200 ms', async () => {
     const station: number[] = [];
@@ -141,7 +144,7 @@ describe('POS-2 speed (13.5)', () => {
       all.push(response.ms);
     }
     expect(report('GET /api/kds/board (all departments, 500 of 600+ open)', all).p95).toBeLessThan(400);
-  }, 60_000);
+  }, SPEED_TEST_TIMEOUT_MS);
 
   it('Ready of a ticket: p95 < 300 ms; GET /api/pos/start with the open board: p95 < 200 ms', async () => {
     const board = (await http('PizzaScreen', 'GET', '/api/kds/board')).json();
@@ -160,5 +163,5 @@ describe('POS-2 speed (13.5)', () => {
       start.push(response.ms);
     }
     expect(report('GET /api/pos/start (200+ open orders)', start).p95).toBeLessThan(200);
-  }, 60_000);
+  }, SPEED_TEST_TIMEOUT_MS);
 });

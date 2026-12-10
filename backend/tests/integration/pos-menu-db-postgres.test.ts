@@ -159,8 +159,10 @@ describe('POS-1 database guards (real PostgreSQL)', () => {
   });
 
   it('names, prices and codes: unique ignoring case, trimmed, >= 0, code characters; switched-off records are not newly referenced', async () => {
-    await refused(runtime, c => c.query(`INSERT INTO pos_department (id, branch_id, name) VALUES ($1, $2, 'PIZZA')`, [id(), BRANCH]), /pos_department_branch_name_unique/);
-    await refused(runtime, c => c.query(`INSERT INTO pos_counter (id, branch_id, name) VALUES ($1, $2, 'pos 1')`, [id(), BRANCH]), /pos_counter_branch_name_unique/, false);
+    await refused(runtime, c => c.query(`INSERT INTO pos_department (id, branch_id, name) VALUES ($1, $2, 'PIZZA')`, [id(), BRANCH]), /pos_department_branch_name(_key)?_unique/);
+    await refused(runtime, c => c.query(`INSERT INTO pos_counter (id, branch_id, name) VALUES ($1, $2, 'pos 1')`, [id(), BRANCH]), /pos_counter_branch_name(_key)?_unique/, false);
+    // Migration 202612130020: ZWNJ / ZWJ / LRM / RLM are ignored by the unique key, wherever they are.
+    await refused(runtime, c => c.query(`INSERT INTO pos_department (id, branch_id, name) VALUES ($1, $2, E'Piz\\u200Cza\\u200F')`, [id(), BRANCH]), /pos_department_branch_name_key_unique/);
     await refused(runtime, c => c.query(`INSERT INTO menu_category (id, branch_id, name) VALUES ($1, $2, ' Padded ')`, [id(), BRANCH]), /menu_category_name_check/);
     await refused(runtime, c => size(c, id(), ids.item2, 'Neg', '-1'), /menu_item_size_price_check/);
     await refused(runtime, async c => { const x = id(); await item(c, x, 'Bad code', 'ITEM', ids.dept, ids.cat, BRANCH, 'a b'); await size(c, id(), x, 'R', '1'); },

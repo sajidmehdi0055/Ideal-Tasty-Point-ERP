@@ -15,12 +15,23 @@ const DUPLICATE_BY_CONSTRAINT: Readonly<Record<string, () => AppError>> = {
   menu_addon_group_branch_name_unique: () => new AppError(409, 'DUPLICATE_ADDON_GROUP_NAME', 'An add-on group with this name already exists'),
   menu_addon_name_unique: () => new AppError(409, 'DUPLICATE_ADDON_NAME', 'This group already has an add-on with this name'),
 };
+/** Migration 202612130020: the same rule on pos_name_key(name) (ZWNJ / ZWJ / LRM / RLM ignored), same answers. */
+const DUPLICATE_BY_KEY_CONSTRAINT: Readonly<Record<string, () => AppError>> = {
+  pos_department_branch_name_key_unique: DUPLICATE_BY_CONSTRAINT.pos_department_branch_name_unique!,
+  pos_counter_branch_name_key_unique: DUPLICATE_BY_CONSTRAINT.pos_counter_branch_name_unique!,
+  pos_table_branch_name_key_unique: DUPLICATE_BY_CONSTRAINT.pos_table_branch_name_unique!,
+  menu_category_branch_name_key_unique: DUPLICATE_BY_CONSTRAINT.menu_category_branch_name_unique!,
+  menu_item_branch_name_key_unique: DUPLICATE_BY_CONSTRAINT.menu_item_branch_name_unique!,
+  menu_item_size_name_key_unique: DUPLICATE_BY_CONSTRAINT.menu_item_size_name_unique!,
+  menu_addon_group_branch_name_key_unique: DUPLICATE_BY_CONSTRAINT.menu_addon_group_branch_name_unique!,
+  menu_addon_name_key_unique: DUPLICATE_BY_CONSTRAINT.menu_addon_name_unique!,
+};
 
 /** The DUPLICATE_* error of a unique violation on one of the POS-1 name / code indexes, else null. */
 export function duplicateFromUniqueViolation(error: unknown): AppError | null {
   if (typeof error !== 'object' || error === null || !('code' in error) || error.code !== UNIQUE_VIOLATION) return null;
   const constraint = 'constraint' in error && typeof error.constraint === 'string' ? error.constraint : '';
-  return DUPLICATE_BY_CONSTRAINT[constraint]?.() ?? null;
+  return (DUPLICATE_BY_CONSTRAINT[constraint] ?? DUPLICATE_BY_KEY_CONSTRAINT[constraint])?.() ?? null;
 }
 
 /** Runs `work`; a unique violation on a POS-1 name / code index becomes its DUPLICATE_* answer. */

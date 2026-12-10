@@ -99,7 +99,7 @@ async function readOne(db: Db, table: string, columns: string, branchId: string,
 
 async function sameName(db: Db, table: string, branchId: string, name: string, exceptId: string | null): Promise<string | null> {
   const result = await db.query<{ id: string }>(
-    `SELECT id FROM ${table} WHERE branch_id = $1 AND lower(name) = lower($2) AND ($3::uuid IS NULL OR id <> $3)`, [branchId, name, exceptId],
+    `SELECT id FROM ${table} WHERE branch_id = $1 AND pos_name_key(name) = pos_name_key($2) AND ($3::uuid IS NULL OR id <> $3)`, [branchId, name, exceptId],
   );
   return result.rows[0]?.id ?? null;
 }

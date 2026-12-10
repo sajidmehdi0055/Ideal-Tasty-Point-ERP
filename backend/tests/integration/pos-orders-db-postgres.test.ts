@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BRANCH, createHarness } from './helpers/pos2-harness.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 
 /**
  * POS-2 database backstops (docs/engineering/pos-2-contract.md 2.2, 13.1):
@@ -179,6 +179,8 @@ describe('order, line and ticket guards (2.2 parts 7 – 12)', () => {
 describe('Down (2.2)', () => {
   it('refuses while POS-2 data exists and changes nothing; on a schema without POS-2 data it removes POS-2; Up applies again', async () => {
     const connectionString = process.env.TEST_DATABASE_URL!;
+    // Later migrations (202612130020 name key) hold no data of their own: roll them back first.
+    await runAuthoritativeMigrateDownTo(connectionString, h.schema, '202612130010_pos_orders_kds');
     await expect(runAuthoritativeMigrateDown(connectionString, h.schema)).rejects.toThrow(/Rollback of POS-2 refused/);
     expect(await h.count('SELECT count(*) AS n FROM pos_order')).toBeGreaterThan(0);
     const schema = `pos2down_${randomUUID().replaceAll('-', '')}`;
@@ -187,6 +189,7 @@ describe('Down (2.2)', () => {
       await admin.query(`CREATE SCHEMA ${schema}`);
       await runAuthoritativeMigrate(connectionString, schema);
       expect((await admin.query(`SELECT to_regclass('pos_order') AS t`)).rows[0].t).not.toBeNull();
+      await runAuthoritativeMigrateDownTo(connectionString, schema, '202612130010_pos_orders_kds');
       await runAuthoritativeMigrateDown(connectionString, schema);
       expect((await admin.query(`SELECT to_regclass('pos_order') AS t`)).rows[0].t).toBeNull();
       expect((await admin.query(`SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema = $1 AND column_name = 'pos_department_id'`, [schema])).rows[0].n).toBe(0);

@@ -64,7 +64,7 @@ export async function checkOptionSizes(db: Db, branchId: string, ids: readonly s
 /** Another item or deal of the branch with this name / code (ignoring letter case), for DUPLICATE_*. */
 export async function itemWithName(db: Db, branchId: string, name: string, exceptId: string | null): Promise<string | null> {
   const row = (await db.query<{ id: string }>(
-    'SELECT id FROM menu_item WHERE branch_id = $1 AND lower(name) = lower($2) AND ($3::uuid IS NULL OR id <> $3)', [branchId, name, exceptId],
+    'SELECT id FROM menu_item WHERE branch_id = $1 AND pos_name_key(name) = pos_name_key($2) AND ($3::uuid IS NULL OR id <> $3)', [branchId, name, exceptId],
   )).rows[0];
   return row?.id ?? null;
 }

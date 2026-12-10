@@ -310,7 +310,7 @@ export class ItemStore {
       const item = await lockItem(client, branch, itemId);
       if (item.kind === 'DEAL') throw dealSizeFixed();
       const same = (await client.query<{ id: string }>(
-        'SELECT id FROM menu_item_size WHERE menu_item_id = $1 AND lower(name) = lower($2)', [itemId, input.name],
+        'SELECT id FROM menu_item_size WHERE menu_item_id = $1 AND pos_name_key(name) = pos_name_key($2)', [itemId, input.name],
       )).rows[0];
       if (same) throw duplicateSizeName(same.id);
       const sizeId = randomUUID();
@@ -356,7 +356,7 @@ export class ItemStore {
       }
       if (next.name.toLowerCase() !== current.name.toLowerCase()) {
         const same = (await client.query<{ id: string }>(
-          'SELECT id FROM menu_item_size WHERE menu_item_id = $1 AND lower(name) = lower($2) AND id <> $3', [itemId, next.name, sizeId],
+          'SELECT id FROM menu_item_size WHERE menu_item_id = $1 AND pos_name_key(name) = pos_name_key($2) AND id <> $3', [itemId, next.name, sizeId],
         )).rows[0];
         if (same) throw duplicateSizeName(same.id);
       }

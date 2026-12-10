@@ -39,6 +39,9 @@ const PASSWORD = 'pos-speed-password-1';
 const quantile = (values: number[], q: number) => [...values].sort((a, b) => a - b)[Math.max(0, Math.ceil(values.length * q) - 1)]!;
 const summary = (values: number[]) => ({ n: values.length, p50: +quantile(values, 0.5).toFixed(1), p95: +quantile(values, 0.95).toFixed(1) });
 
+/** A busy machine must not fail a speed test by the runner's clock; the p95 assertions stay (POS-1 re-check). */
+const SPEED_TEST_TIMEOUT_MS = 90_000;
+
 describe('POS-1 speed with the contract volume (real PostgreSQL, localhost HTTP)', () => {
   const suffix = randomUUID().replaceAll('-', '');
   const schema = `pos1speed_${suffix}`;
@@ -157,7 +160,7 @@ describe('POS-1 speed with the contract volume (real PostgreSQL, localhost HTTP)
     const compressed = await request('GET', '/api/pos/menu');
     results.volume = { ...(results.volume as object), encoding: compressed.headers.get('content-encoding'),
       brotli_bytes: brotliCompressSync(Buffer.from(menu.text), { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 } }).length };
-  });
+  }, SPEED_TEST_TIMEOUT_MS);
 
   it('GET /api/pos/menu: built after a change, from memory, and 304 — each p95 < 200 ms', async () => {
     const built: number[] = [];
@@ -197,7 +200,7 @@ describe('POS-1 speed with the contract volume (real PostgreSQL, localhost HTTP)
     results.department_patch_menu_write = summary(deptWrite);
     results.counter_patch_no_menu_write = summary(counterWrite);
     for (const values of [built, cached, notModified, deptWrite, counterWrite]) expect(quantile(values, 0.95)).toBeLessThan(200);
-  });
+  }, SPEED_TEST_TIMEOUT_MS);
 
   it('lists (first page of 100) and saves (incl. PUT /prices with 50 changes): p95 < 200 ms', async () => {
     const lists: Record<string, number[]> = {};
@@ -240,7 +243,7 @@ describe('POS-1 speed with the contract volume (real PostgreSQL, localhost HTTP)
     results.patch_item = summary(patches);
     results.create_item_2_sizes = summary(creates);
     for (const values of [...Object.values(lists), prices, patches, creates]) expect(quantile(values, 0.95)).toBeLessThan(200);
-  });
+  }, SPEED_TEST_TIMEOUT_MS);
 
   it('the menu-write statements alone (version raise + MENU live change), in the database', async () => {
     const raise: number[] = [];
@@ -263,5 +266,5 @@ describe('POS-1 speed with the contract volume (real PostgreSQL, localhost HTTP)
     results.statement_raise_menu_version = summary(raise);
     results.statement_append_menu_change = summary(live);
     expect(quantile(live, 0.95)).toBeLessThan(50);
-  });
+  }, SPEED_TEST_TIMEOUT_MS);
 });

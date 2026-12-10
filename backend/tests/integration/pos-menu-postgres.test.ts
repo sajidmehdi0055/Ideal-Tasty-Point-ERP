@@ -382,7 +382,10 @@ describe('POS-1 menu and setup API (real PostgreSQL)', () => {
       }
       const d = await dept();
       const bad = ['Pi\u202Ezza', 'Pi\u202Azza', 'Pi\u2066zza', 'Pi\u2069zza', 'Pi\u200Bzza', '\u200B', 'Pi\uFEFFzza', 'Pi\u0085zza',
-        'Pi\u009Fzza', 'Pi\u0000zza', '\u200F', '\u200C\u200D', '\u200E \u200F'];
+        'Pi\u009Fzza', 'Pi\u0000zza', '\u200F', '\u200C\u200D', '\u200E \u200F',
+        // POS-1 re-check (pos-2-contract 19): separators, invisible operators and Hangul fillers.
+        'Pi\u2028zza', 'Pi\u2029zza', 'Pi\u2060zza', 'Pi\u2061zza', 'Pi\u2064zza', 'Pi\u115Fzza', 'Pi\u1160zza', 'Pi\u3164zza', 'Pi\uFFA0zza',
+        '\u3164', '\uFFA0\u115F', '\u2060'];
       const before = await state();
       for (const value of bad) {
         for (const [url, body] of [
@@ -399,6 +402,28 @@ describe('POS-1 menu and setup API (real PostgreSQL)', () => {
         }
       }
       expect(await state()).toEqual(before);
+    });
+
+    it('a refused character gets the plain staff message', async () => {
+      const response = await call('Owner', 'POST', '/api/pos/departments', { name: 'Pi\u2060zza' });
+      expect(response.statusCode).toBe(400);
+      expect(JSON.stringify(response.json())).toContain('Name has a hidden or special character. Please retype it.');
+    });
+
+    it('look-alike names (ZWNJ / ZWJ / LRM / RLM at the ends or inside) are one name: edges stripped, duplicates refused (pos-2-contract 19)', async () => {
+      const base = uniq('Grill');
+      const first = (await ok('Owner', 'POST', '/api/pos/departments', { name: `\u200C ${base}\u200F ` })).json();
+      expect(first.name).toBe(base);
+      for (const lookAlike of [`${base}\u200C`, `\u200E${base}`, `${base.slice(0, 2)}\u200D${base.slice(2)}`, `${base.toUpperCase()}\u200F`]) {
+        const dup = await call('Owner', 'POST', '/api/pos/departments', { name: lookAlike });
+        expect([dup.statusCode, dup.json().error, dup.json().existing_id], JSON.stringify(lookAlike)).toEqual([409, 'DUPLICATE_DEPARTMENT_NAME', first.id]);
+      }
+      // Same rule for the other name kinds (one each).
+      const cat = (await ok('Owner', 'POST', '/api/pos/menu/categories', { name: base })).json();
+      const dupCat = await call('Owner', 'POST', '/api/pos/menu/categories', { name: `${base.slice(0, 3)}\u200C${base.slice(3)}` });
+      expect([dupCat.statusCode, dupCat.json().error, dupCat.json().existing_id]).toEqual([409, 'DUPLICATE_MENU_CATEGORY_NAME', cat.id]);
+      const group = await call('Owner', 'POST', '/api/pos/menu/addon-groups', { name: uniq('Group'), addons: [{ name: 'Cheese', price: '1' }, { name: 'Che\u200Cese', price: '1' }] });
+      expect([group.statusCode, group.json().error]).toEqual([400, 'VALIDATION_ERROR']);
     });
 
     it('categories: create, rename, switch off and on; counts active items and deals', async () => {

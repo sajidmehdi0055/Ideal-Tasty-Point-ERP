@@ -42,7 +42,7 @@ async function loadGroup(db: Db, branchId: string, id: string): Promise<AddonGro
 
 async function groupWithName(db: Db, branchId: string, name: string, exceptId: string | null): Promise<string | null> {
   return (await db.query<{ id: string }>(
-    'SELECT id FROM menu_addon_group WHERE branch_id = $1 AND lower(name) = lower($2) AND ($3::uuid IS NULL OR id <> $3)', [branchId, name, exceptId],
+    'SELECT id FROM menu_addon_group WHERE branch_id = $1 AND pos_name_key(name) = pos_name_key($2) AND ($3::uuid IS NULL OR id <> $3)', [branchId, name, exceptId],
   )).rows[0]?.id ?? null;
 }
 
@@ -127,7 +127,7 @@ export class AddonStore {
       if (!group) throw addonGroupNotFound();
       if (!group.active) throw new AppError(409, 'ADDON_GROUP_INACTIVE', 'This add-on group is switched off; switch it on first', { ids: [groupId] });
       const same = (await client.query<{ id: string }>(
-        'SELECT id FROM menu_addon WHERE addon_group_id = $1 AND lower(name) = lower($2)', [groupId, input.name],
+        'SELECT id FROM menu_addon WHERE addon_group_id = $1 AND pos_name_key(name) = pos_name_key($2)', [groupId, input.name],
       )).rows[0];
       if (same) throw duplicateAddonName(same.id);
       const sortOrder = input.sort_order ?? (await client.query<{ n: number }>(
@@ -157,7 +157,7 @@ export class AddonStore {
       if (JSON.stringify(current) === JSON.stringify(next)) return new Unchanged((await loadGroup(client, auth.branchId, groupId))!);
       if (next.name.toLowerCase() !== current.name.toLowerCase()) {
         const same = (await client.query<{ id: string }>(
-          'SELECT id FROM menu_addon WHERE addon_group_id = $1 AND lower(name) = lower($2) AND id <> $3', [groupId, next.name, addonId],
+          'SELECT id FROM menu_addon WHERE addon_group_id = $1 AND pos_name_key(name) = pos_name_key($2) AND id <> $3', [groupId, next.name, addonId],
         )).rows[0];
         if (same) throw duplicateAddonName(same.id);
       }
