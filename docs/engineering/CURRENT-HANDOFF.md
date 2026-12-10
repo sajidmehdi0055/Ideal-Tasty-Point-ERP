@@ -1,4 +1,32 @@
-# Current Handoff — ADR-0022 local server first + Windows local-server package — fast-forwarded to main 6855479, NOT pushed
+# Current Handoff — Phase P1b phone push, lock-screen Approve, approval-phone sessions — fast-forwarded to main c737059, NOT pushed
+
+Date: 2026-12-10. Branch `feat/notifications-p1b` (from main 1a575a0, merged with main 23b02d1). Authority: owner decisions Q-044 (notifications design §15 / §15.1, ADR-0014 approval-phone update). Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; additive migrations `202612110020` approval-phone session and `202612110030` push, not run on any real database).
+
+## What
+
+- Web Push with VAPID using node:crypto only; endpoint allow-list; short lock-screen text; delivery loop; lock-screen Approve by single-use 15-minute token (hash stored, bound to user + session + device + decision; wrong-device attempts audited and not consuming); Reject and iPhone open the app.
+- Approval-phone session class (Owner / Manager + subscription with screen-lock tick; 12 h idle, 7 days; fallback); Users → Devices with End session (also expired logins that still receive alerts); demand lines show "from phone notification" (device name only for `users.manage`).
+- Service worker and manifest served by the API (CSP `worker-src` / `manifest-src`); push off unless VAPID keys are set (`npm run push:keys`; never commit keys). **Push stays off on the LAN; real phones need HTTPS (P3)** — checklist in docs/engineering/notifications-p1b-contract.md ("BLOCKED until P3").
+- Ledger bar wording "N new changes". **Upgrade:** re-run `runtime-grants.sql`.
+
+## Verification
+
+Backend 57 files / 1355 tests; frontend 879; Linux smoke test 22 checks; Chromium e2e 18 / 18 with a push-service stub; reference docs up to date; upgrade from main 23b02d1 with demo data, Down / Up verified.
+
+## Independent review
+
+- Security PASS WITH NOTES on 6c0ffe2 → fixed, **PASS** on c737059 (two frontend items taken from the summary, verified live by QA where noted below).
+- QA PASS WITH NOTES on 6c0ffe2 → fixed, **PASS** on c737059. Covered only by the builder's integration tests, not reproduced live: Kitchen scope at send time, limiter eviction, notifications closed on logout.
+
+## In progress / next
+
+1. POS + Kitchen screen + Purchaser plan (`docs/pos-answers-2`): waiting for the owner's approval and PKQ-01..04; no POS code before that.
+2. Owner: guest WiFi separate from staff WiFi; acceptance of the plain-HTTP risk before installation.
+3. Deliver main to the owner's computer when the desktop app is connected (last delivered: 9648e09).
+
+---
+
+## Previous handoff — ADR-0022 local server first + Windows local-server package — fast-forwarded to main 6855479, NOT pushed
 
 Date: 2026-12-10. Branch `feat/local-server-install` (from main 1a575a0). Authority: owner decision Q-048 ([ADR-0022](../decisions/ADR-0022-local-server-first.md)): the ERP runs on one restaurant PC as server, VPS later; installation only after POS, Kitchen screen and Purchaser app are built (owner, 2026-12-10) and only with owner approval. Merge under AGENTS.md "Standing merge authority" (no governance file; no new npm dependency; no migration). **Nothing is installed anywhere by this merge.**
 
@@ -23,35 +51,6 @@ Backend unit 918, integration 389; frontend 863; Linux smoke test 21 checks (inc
 2. POS + Kitchen screen + Purchaser plan (`docs/pos-answers-2`, docs/engineering/pos-kds-purchaser-plan.md): waiting for the owner's approval and PKQ-01..04; **no POS code before that** (owner: plan first).
 3. Owner: is guest WiFi separate from staff WiFi; acceptance of the plain-HTTP risk before installation.
 4. Deliver main to the owner's computer when the desktop app is connected (last delivered: 9648e09).
-
----
-
-## Previous handoff — live data events slice L2 (counts, minus stock, ledger) — fast-forwarded to main 1b87cef, NOT pushed
-
-Date: 2026-12-10. Branch `feat/live-data-l2` (from main d480c84). Authority: ADR-0021 D-02 (Q-045); design docs/engineering/live-data-events-design.md. Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; no migration).
-
-## What
-
-- STOCK_POSITION per changed item + location on every stock-moving route (opening, adjustment, receipt, transfers, demand send, count finalise): final balance after the whole save, version = highest ledger number, only to `stock.view` holders; pair locks through one helper, writer refuses unlocked pairs.
-- COUNT changes carry the list row only (no figures); imports send one BULK reset per type.
-- Screens: counts list in place, count page re-read or "Changed by someone else"; minus list rows appear / disappear live (single-pair read via `?item_id&location_id`); ledger balances in place; Movements "N new … — Show" bar.
-- RolesPermissionsPage test 2.0 s → 0.44 s; an L1 Demands render race fixed.
-
-## Verification
-
-Backend unit 907, integration 389; frontend 863; backup tests 64 / 0; reference docs up to date; a database at main d480c84 works unchanged.
-
-## Independent review
-
-- Security **PASS WITH NOTES** on 1b87cef: blind count holds through events, catch-up, BULK and the single-pair read. Note: each position sums the pair's whole history inside the save (cost grows with history; the B3 balance table in the performance audit would bound it — needs Architecture review and owner approval).
-- QA **PASS WITH NOTES** on 1b87cef (counter's stream through a full count incl. send-back: 7 COUNT events, no figures; all 17 write routes within +5 ms p95; stream p95 17 ms). Notes: the Movements bar counts changed pairs, not movements (wording); the history-sum cost above.
-
-## Next recommended action
-
-1. Small follow-up: Movements bar wording ("N changes").
-2. P1b (phone push, lock-screen approve, approval-phone session, Owner end session calling `revokeSession`) — real phones need P3 HTTPS.
-3. Hosting (P3) decision and the restaurant local server design (P4).
-4. Deliver main to the owner's computer when the desktop app is connected again (last delivered: 9648e09).
 
 ---
 
