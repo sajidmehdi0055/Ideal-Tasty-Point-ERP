@@ -35,3 +35,9 @@ Raised by the security review of the installation package (2026-12-10). **Not de
 - Until HTTPS, the protection is the network itself. Requirements proposed in [LOCAL-SERVER.md section 4](../engineering/LOCAL-SERVER.md): guest / customer WiFi separate from the ERP network, WPA2 or WPA3 with a staff-only password, changed router admin password, no port forwarding.
 - HTTPS later: with the VPS (D-02), or earlier on the LAN with a local certificate authority (a separate task needing owner approval).
 - The owner's acceptance of this risk for the pilot period (or the choice of LAN HTTPS first) is to be recorded here when given.
+
+## Update 2026-12-10: customers are not given WiFi
+
+- Asked: "customers aur staff ka WiFi alag hai ya ek hi?" Owner's answer, 2026-12-10: "Customers ko WiFi nahi dete" — customers are not given WiFi.
+- Effect on the plain-HTTP risk above: Master's reading: customers are not given the WiFi password, so normally only staff devices join. The risk is smaller, not gone: any device or person that has the staff WiFi password can still read or change plain-HTTP traffic. The other network requirements (WPA2 / WPA3, staff-only password, router admin password changed, no port forwarding) still apply.
+- **The owner's acceptance of the plain-HTTP risk is still pending.** This answer is a fact about the network, not that acceptance.

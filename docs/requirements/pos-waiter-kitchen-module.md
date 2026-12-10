@@ -1,7 +1,7 @@
 # POS + Waiter App + Kitchen Screen — Requirements Draft
 
 Version: 0.1 | Date: 2026-12-09 | Author: Requirements Analyst (for the Master)
-Status: **DRAFT for the owner interview.** Nothing here is approved unless marked CONFIRMED with a source. Application coding is not authorised by this document; slices start only after the owner answers the questions that block them (section 3) and the POS module boundary is approved (section 1.6).
+Status: **DRAFT for the owner interview.** Nothing here is approved unless marked CONFIRMED with a source. Update 2026-12-10: the owner approved the build plan [pos-kds-purchaser-plan.md](../engineering/pos-kds-purchaser-plan.md); his answers of that day are in "Owner answers 2026-12-10 (question form after the plan)" at the end. Application coding is not authorised by this document; slices start only after the owner answers the questions that block them (section 3) and the POS module boundary is approved (section 1.6).
 
 ## 0. Reading rules and sources
 
@@ -45,7 +45,7 @@ Take every in-restaurant order in one system, send it to the right kitchen stati
 | Delivery + Rider app (D-04 #3) | Rider assignment, trips, rider app, rider ledger, live board; decision on `restaurant-cash-control` (Q-024) | This module records delivery orders and the cash a rider hands in at the counter (Q-043). How much delivery detail comes first: PQ-07. |
 | Customer app + Website (#4) | Online ordering, customer login | Online orders arrive in this module's order flow; their "home" is the cloud server and online ordering pauses while the restaurant is offline (ADR-0020 D-02). |
 | Recovery app (#5) | Collecting money from credit customers (Q-043) | This module records the credit sale; the balance and collection are not here. |
-| Production / recipes (#6) | Batch recipes, Upper Kitchen production, WIP output, menu recipes, recipe approval (INV §9) | Stock deduction by recipe needs recipes from here (section 2.13). |
+| Production / recipes (#6) | Batch recipes, Upper Kitchen production, WIP output, recipe approval (INV §9). **Changed 2026-12-10:** menu recipes come earlier, in plan slice RCP-1, owned by Inventory (DEFAULT, Master), because the owner wants recipes for all items now | Stock deduction by recipe uses the menu recipes of RCP-1 (section 2.13). |
 | Accounts (#6) | Cash book, bank, expenses, P&L, owner cash handover ledger | Receives the day's sales and cash totals. |
 | CRM | Customer history, addresses, complaints | Phone order customer name/number only, here. |
 
@@ -55,20 +55,20 @@ Through approved contracts only (MODULE-BOUNDARIES.md enforcement; inventory-mod
 
 1. Read item references for direct-sale items (e.g. cold drinks) and for recipe lines, with units.
 2. Read location references (Lower Kitchen, its freezers, counter/fridge locations).
-3. A **stock-effect request**: "consume these quantities from this location for sale document X", idempotent (same order cannot deduct twice), with a reversal request linked to the original. Not needed for slices 1–4 if PQ-29 is answered "record only first".
+3. A **stock-effect request**: "consume these quantities from this location for sale document X", idempotent (same order cannot deduct twice), with a reversal request linked to the original. **Needed** (owner 2026-12-10): built in plan slice POS-6, owned by Inventory, after the recipes (RCP-1).
 4. Optionally, availability information later (not required for the first slices; "item finished" is marked manually, POS-09).
 
 ### 1.5 What this module must not do
 
-- Write Inventory tables, change balances, post adjustments, run counts, or decide costing (inventory-module-boundary.md).
+- Write Inventory tables, change balances, post adjustments, run counts, or decide costing (inventory-module-boundary.md), except through Inventory's stock-from-sales contract (POS-6).
 - Treat a transfer to a kitchen as consumption (INV-22 CONFIRMED).
 - Deduct the same material twice (FLOW; INV §8 note; section 2.13).
-- Own recipes or batch production (Production module), rider ledgers (Delivery), customer balances (Recovery/Accounts).
+- Own recipes (menu recipes: Inventory, RCP-1; batch recipes: Production) or batch production (Production module; the simple Upper Kitchen batch entry, plan PRD-0, is Inventory's until then), rider ledgers (Delivery), customer balances (Recovery/Accounts).
 - Hard-delete any order, bill, payment or audit record (AGENTS.md guardrail 7; INV-11 principle).
 
 ### 1.6 Preconditions before slice 1
 
-- POS module boundary approved in docs/architecture/MODULE-BOUNDARIES.md, and the Inventory boundary (Q-025), as the roadmap requires before a second module starts (ERP-ROADMAP Phase 5).
+- POS module boundary approved in docs/architecture/MODULE-BOUNDARIES.md, and the Inventory boundary (Q-025), as the roadmap requires before a second module starts (ERP-ROADMAP Phase 5). **Done 2026-12-10** for POS, Purchaser and the parts of Inventory they use (PKQ-01); the rest of the Inventory draft stays open (Q-025).
 - Phase P2 (apps structure). Phase P1 (notifications) for approvals in slice 2. Phase P4 (local server + sync) before go-live, not before development.
 
 ## 2. Draft requirements
@@ -182,20 +182,20 @@ Through approved contracts only (MODULE-BOUNDARIES.md enforcement; inventory-mod
 | POS-48 | CONFIRMED | Work inside the restaurant continues without internet: local server in the restaurant + hosted server, two-way sync; online ordering pauses while offline. | ADR-0020 D-02, Q-040 |
 | POS-49 | PROPOSED | POS, Waiter app and Kitchen screens talk only to the local server over WiFi; orders, bills, payments and shifts have their "home" on the local server; online orders' home is the cloud. | ADR-0020 D-01, D-02 |
 | POS-50 | PROPOSED | If the local server or WiFi itself fails: a paper bill book fallback and later entry by a Manager. | PQ-33 |
-| POS-51 | CONFIRMED | All apps use the existing login and permissions with new roles per app; the Owners assign permissions themselves; individual accounts, no shared logins. | ADR-0020 D-01; ADR-0015; ADR-0005 |
-| POS-52 | PROPOSED | New roles **Cashier** and **Waiter**. Kitchen screens use either the existing **Kitchen** role (ADR-0019 D-02, today linked to one kitchen location) with new permissions, or a station device login. Every POS action gets a permission code in the catalog, as ADR-0015 requires for new actions. | PQ-12, PQ-13 |
-| POS-53 | PROPOSED, **conflict to decide** | Kitchen station screens are shared by several cooks; ADR-0005 forbids shared logins. Proposal: a "station device" login that can only view and mark tickets of its station (no money, no approvals), every action stamped with the device. Needs an owner decision and a security review. | ADR-0005; PQ-13 |
+| POS-51 | CONFIRMED | All apps use the existing login and permissions with new roles per app; the Owners assign permissions themselves; individual accounts, no shared logins — except the department screen login (POS-53, ADR-0023). | ADR-0020 D-01; ADR-0015; ADR-0005; ADR-0023 |
+| POS-52 | PROPOSED · kitchen screens CONFIRMED (PKQ-03) | New roles **Cashier** and **Waiter**. Kitchen screens use the `STATION` role (ADR-0023); the existing **Kitchen** role (ADR-0019 D-02) stays for demands and transfers. Every POS action gets a permission code in the catalog, as ADR-0015 requires for new actions. | PQ-12, PQ-13; PKQ-03; ADR-0023 |
+| POS-53 | **CONFIRMED** (2026-12-10) | Kitchen station screens are shared by several cooks. A "screen login" per department screen can only view and mark tickets of its department (no money, no approvals), every action stamped with the screen; it stays logged in all day (ends at day close or by the Owner's "End session"). Security review before POS-2 is merged. | PKQ-03, PKQ-04; [ADR-0023](../decisions/ADR-0023-department-screen-login-and-session.md) |
 | POS-54 | PROPOSED | Starting permissions (Owners can change on the matrix): Cashier — take orders, bills, payments, own shift, rider cash, reprint; Waiter — take dine-in orders for tables, see own orders, request bill; Kitchen station — see and mark own station tickets; Manager — everything above plus approvals, menu (prices only if granted), reports; Owner — all. | ADR-0015; PQ-12 |
 
 ### 2.13 How a sale reduces stock (design with the owner)
 
 | ID | Status | Requirement | Source / decide |
 |---|---|---|---|
-| POS-55 | CONFIRMED | A sale reduces stock by recipe without double counting. | FLOW; ERP-ROADMAP Phase 5 |
+| POS-55 | CONFIRMED | A sale reduces stock by recipe without double counting. Owner 2026-12-10: when the order is punched and served from the kitchen (the department presses Ready), that product's stock goes down, from the department's own location, by recipe, for all items. | FLOW; ERP-ROADMAP Phase 5; owner answers 2026-12-10 |
 | POS-56 | CONFIRMED / CURRENT | Store → kitchen is a transfer of responsibility, not consumption (INV-22, CONFIRMED). Partial batches and leftovers carry forward (INV-34, CONFIRMED). Lower Kitchen is counted/weighed almost daily (INV-32, CURRENT); closing reconciles production, software sales, leftovers and wastage (INV-33, CURRENT). | INV-22, 32, 33, 34 |
-| POS-57 | PROPOSED | One deduction per material, at one point in the chain: (1) Upper Kitchen production (Production module) converts raw materials into WIP by actual output; (2) WIP moves to Lower Kitchen by transfer (no consumption); (3) a sale deducts only its **menu recipe at Lower Kitchen** — WIP items plus materials used downstairs (oil, toppings, packaging) — from the Lower Kitchen location; direct-sale items deduct from the location they are sold from; (4) the daily count shows the difference between recipe deduction and what is physically there, corrected by the approved count flow (ADR-0019 D-04). | PQ-29 to PQ-32 |
-| POS-58 | PROPOSED | Until menu recipes exist, POS records sales only and deducts nothing; the sales-by-item report supports today's manual closing. | PQ-29 |
-| POS-59 | PROPOSED | When deduction starts: deduct at "Ready" (food actually made); a void before Ready deducts nothing; after Ready it is wastage, not a reversal; a remake deducts again as wastage. A sale is never blocked because the system shows no stock; it goes to the minus list (as ADR-0018 does for transfers). | PQ-30, PQ-32 |
+| POS-57 | PROPOSED · location, supply route, daily count, first-day count and transfer, prepared item in recipes and batch entry CONFIRMED | One deduction per material, at one point in the chain: (1) Upper Kitchen production (Production module) converts raw materials into WIP by actual output; (2) WIP moves by transfer (no consumption); (3) a sale deducts only its **menu recipe** — WIP items plus materials used downstairs (oil, toppings, packaging). **CONFIRMED 2026-12-10 (PKQ-18):** from the **department's own location**, not from Lower Kitchen; direct-sale items too (e.g. the Cold drinks department's location); (4) the daily count shows the difference between recipe deduction and what is physically there, corrected by the approved count flow (ADR-0019 D-04); **CONFIRMED (PKQ-21, PKQ-23):** that difference shows wastage; each department location is counted daily at day close, blind, and a Manager / Owner finalises it (who counts: DEFAULT). **CONFIRMED 2026-12-10:** goods go Store → department location directly, shared items by each department's share (PKQ-22); on the first day the Lower Kitchen is counted and each item transferred to the department that uses it, old records staying (PKQ-24; the Lower Kitchen location staying open and sales deducting from that day are DEFAULT); the menu recipe names the Upper Kitchen's prepared item and the Upper Kitchen makes a simple entry per batch and sends it to the department (PKQ-25), so step (1) starts as that batch entry (plan PRD-0, details DEFAULT); raw-material use upstairs shows in the Upper Kitchen count until batch recipes (DEFAULT). | PQ-29 to PQ-32; PKQ-18, PKQ-21 to PKQ-25 |
+| POS-58 | ~~PROPOSED~~ **Not chosen 2026-12-10** | ~~Until menu recipes exist, POS records sales only and deducts nothing.~~ The owner chose recipes for all items now (PKQ-19); stock from sales starts with plan slice POS-6, before the trial. Kept for history. | PQ-29; PKQ-19 |
+| POS-59 | Ready CONFIRMED · rest PROPOSED / DEFAULT | **CONFIRMED 2026-12-10 (PKQ-20):** deduct at "Ready". A void before Ready deducts nothing. **Changed (DEFAULT, plan R-88):** after Ready, a cancellation reverses the deduction (linked reversal); food that was made and thrown away then shows in the count difference as wastage (PKQ-21) and the wastage record explains it. A remake deducts again at its own Ready. A sale is never blocked because the system shows no stock; it goes to the minus list (DEFAULT, R-89; ADR-0018 is extended by a new ADR). | PQ-30, PQ-32; PKQ-20, PKQ-21 |
 
 **Double-counting risks the design must close:**
 
@@ -207,7 +207,7 @@ Through approved contracts only (MODULE-BOUNDARIES.md enforcement; inventory-mod
 6. A void or replacement deducting twice, or reversing food that was actually made.
 7. An order synced twice between the local and cloud servers (idempotent stock-effect request, section 1.4).
 
-**Decisions needed:** PQ-29 (record only first?), PQ-30 (deduction point), PQ-31 (direct-sale items and their location), PQ-32 (never block a sale?); and from the Production module: who keeps menu recipes and approves cost-changing changes (INV §9 says cost-changing recipe changes need owner approval).
+**Decisions needed:** ~~PQ-29~~, ~~PQ-30~~, ~~PQ-31~~ answered 2026-12-10 (PKQ-19, PKQ-20, PKQ-18); PQ-32 (never block a sale?) is DEFAULT R-89; menu recipes are kept in Inventory (RCP-1, DEFAULT) and the approval of cost-changing changes is PKQ-26 (INV §9 says cost-changing recipe changes need owner approval). PKQ-22 to PKQ-25 answered 2026-12-10 (plan R-107 to R-111); still open: PKQ-26 in the plan.
 
 ### 2.14 Reports
 
@@ -220,7 +220,7 @@ Through approved contracts only (MODULE-BOUNDARIES.md enforcement; inventory-mod
 
 - Is a menu item the same record as Inventory's "finished/selling product" (INV-12) or a separate POS record linked to it?
 - Order and bill numbering that stays unique across local and cloud servers; idempotent order submission from phones on flaky WiFi.
-- Print service on the local server; station device login vs ADR-0005; notification delivery over local WiFi (ADR-0020 D-03).
+- Print service on the local server; ~~station device login vs ADR-0005~~ (resolved by [ADR-0023](../decisions/ADR-0023-department-screen-login-and-session.md)); notification delivery over local WiFi (ADR-0020 D-03).
 - Tax-authority integration and offline queueing, once PQ-15 is answered.
 
 ## 3. Owner interview guide (Roman Urdu)
@@ -404,7 +404,7 @@ In: shift open with float, cash in/out with reason, blind cash count, Manager/Ow
 
 ### After these slices
 
-- Stock deduction from sales (PQ-29 to PQ-32), starting with direct-sale items; menu recipes with the Production module.
+- ~~Stock deduction from sales, starting with direct-sale items; menu recipes with the Production module.~~ Changed 2026-12-10: recipes for all items (plan RCP-1), the Upper Kitchen batch entry (plan PRD-0) and stock from sales (plan POS-6) come before the trial.
 - Live tax integration if PQ-15 requires it (may need to come before go-live).
 - Delivery + Rider module (Q-024), Customer app and online orders (cloud home, paused offline).
 
@@ -434,3 +434,30 @@ Owner's words: "3 pos han filhal kbhi 5 bhe hotay han. har pos pr cash ka mokaml
 - **Rider handover → CONFIRMED (extends Q-043):** when a delivery order is given to the delivery boy it is **handed over in his name** (the order is on the rider until he pays). When he returns he pays at **any POS**; that POS's cashier records "payment received" and the money goes into **that cashier's account** (not the POS that made the bill). So: a rider-outstanding list per rider, and the receiving cashier's shift cash increases.
 - **Process instruction → binding:** **plan first, then build.** No POS code before the owner has seen and approved the POS plan.
 - Not answered, **DEFAULT / ASSUMED by the Master** (owner may change): PQ-10 bill printer at each POS, kitchen screens without printers (slip from the counter if a screen fails); PQ-11 the department's cook presses Ready, counter notified at once, a ticket turns late after 15 minutes (a setting); PQ-15 tax authority unknown — the first POS slice prints a normal (non-tax-integrated) bill with a configurable tax line; tax authority integration is asked again before go-live.
+
+## Owner answers 2026-12-10 (question form after the plan)
+
+The owner approved the plan [pos-kds-purchaser-plan.md](../engineering/pos-kds-purchaser-plan.md): "Paln k mtabiq Kam shoro kr do agr Kuch pochna Howa to poch lena". Then he answered in a question form. Exact words; the question IDs are the plan's (B.10).
+
+| Question | Answer | Effect |
+|---|---|---|
+| PKQ-01 (with PKQ-17): "POS aur Purchaser app Store ka data sirf parhen, aur stock sirf Store Keeper ki receiving (aur transfer/ginti) se badle — bikri se abhi stock kam na ho (recipes aane tak). Manzoor?" | Not the recommendation: "Pos say jab order punch ho jay aor kitchen say serve ho jay to woh product Kam ho jay aor pucher app ma purchaser stock dekh saky aor price dekh saky ga aor ao Jo Jo purchers khreday gay woh app ma add kr day ga phir bad ma jab store keeper goods receive kray ga to purchase complete ho ga" | A sale reduces stock: POS-55 → CONFIRMED (details below). The Purchaser sees stock and prices: ADR-0020 D-05 changed (ADR-0020 update 2026-12-10). The purchaser enters what he buys; the purchase is complete only at the Store Keeper's receipt (plan R-82, R-94). Boundary: separate POS / Purchaser data and Inventory owning stock are approved with these changes (MODULE-BOUNDARIES.md); POS-58 not chosen |
+| PKQ-03 (= PQ-13): "Kitchen ke har department ki screen ka apna 'screen login' ho (sirf apne orders dekhe aur Tayyar dabaye; paise/manzoori ka koi kaam nahi)? Pehle faisla tha ke har bande ka apna login ho; yeh sirf in screens ke liye chhoot hogi." | "Haan, screen login (Recommended)" — option description: "Har Tayyar par screen ka naam record." | POS-53 → CONFIRMED; ADR-0023 |
+| PKQ-04: "Kitchen ki department screens poora din login rahen? (Abhi 30 minute bekaar rehne par logout hota hai, jo in screens ko band kar dega.)" | "Haan, sirf in screens ke liye (Recommended)" — option description: "Din band hone par ya Owner ke 'End session' se logout." | ADR-0023 (no idle logout for these screens only; 16-hour maximum DEFAULT). Cashiers keep 30 minutes |
+| PKQ-18 (= PQ-31, location): "Order serve hone par kis jagah ka stock kam ho?" | "Har department ki apni jagah" — option description: "Pizza, biryani, juice wagera ki alag alag stock jagah." Not picked: "Lower Kitchen ka (Recommended)" ("Store maal Lower Kitchen ko transfer karta hai; wahin se bikta hai."), "Seedha Store ka" | POS-57 location CONFIRMED: each department (pizza, biryani, juice …) has its own stock location |
+| PKQ-19 (= PQ-29): "Recipes abhi nahi bani. Shuru mein kin cheezon ka stock bikri se kam ho?" | "Sab items, recipe abhi banayen" — option description: "Har menu item ke saamaan ki miqdar pehle likhni hogi; trial der se." Not picked: "Pehle seedhi bikne wali (Recommended)" | Recipes for every menu item now; the trial may start later. POS-58 not chosen |
+| PKQ-20 (= PQ-30): "System mein 'serve ho gaya' kab mana jaye?" | "Department 'Tayyar' dabaye (Recommended)" — option description: "Kitchen screen par Ready dabate hi stock kam." | POS-59: deduct when the department marks Ready |
+| PKQ-21: "Jab bikri se stock kam hoga, to Lower Kitchen ki rozana ginti ka farq sirf zaya/kami (wastage) dikhayega. Theek hai?" | "Haan, theek (Recommended)" — option description: "Ek cheez do dafa nahi katay gi." | POS-57 (4): the count difference shows wastage / shortage |
+| WiFi: "customers aur staff ka WiFi alag hai ya ek hi?" | "Customers ko WiFi nahi dete" | ADR-0022 update (Master's reading: customers are not given the WiFi password, so normally only staff devices join; the owner's acceptance of the plain-HTTP risk is still pending) |
+
+- New questions from these answers (plan B.10): PKQ-22 to PKQ-25, answered later the same day (below); PKQ-26 (recipe changes and owner approval, INV §9) is still **open**.
+- Answered 2026-12-10 (question form; the question, the picked option and its description, exact words). Only those texts are CONFIRMED; the rest is marked DEFAULT:
+
+| Question | Answer | Effect |
+|---|---|---|
+| PKQ-22: "Har department ki apni stock jagah hogi. Store se maal kaise pohanche?" | "Store se seedha department (Recommended)" — option description: "Store → Pizza. Ek hi entry; tel/piyaz jaise saanjhi cheezen har department ko uske hisse ke mutabiq." | CONFIRMED: Store → department location directly, one entry; shared items (oil, onion) go to each department by its share. DEFAULT (Master, from the recommendation): demands for the department location (plan R-107) |
+| PKQ-23: "Kya har department ki jagah ki ginti bhi roz ho, jaise aaj Lower Kitchen ki hoti hai?" | "Haan, roz din band par (Recommended)" — option description: "Bina system ka stock dekhe ginti; Manager/Owner farq final kare. Yehi farq wastage." | CONFIRMED: counted daily at day close, blind; Manager / Owner finalise the difference; the difference is wastage. DEFAULT (Master, from the recommendation): who counts; the ADR-0019 D-04 count flow (plan R-108, R-86; POS-57) |
+| PKQ-24: "Jis din department ki jagahen shuru hon, us din Lower Kitchen mein jo maal para hai uska kya karen?" | "Gin kar departments ko transfer (Recommended)" — option description: "Lower Kitchen ki ginti, phir har cheez us department ko jo use istemal karta hai. Purana record rahega." | CONFIRMED: the Lower Kitchen is counted, then each item is transferred to the department that uses it; old records stay. DEFAULT (Master, from the recommendation): the Lower Kitchen location is not closed; sales reduce stock from that day (plan R-109) |
+| PKQ-25: "Upper Kitchen jo cheezen pehle tayyar karta hai (dough, gravy, marinated chicken): recipe mein kya likha jaye?" | "Tayyar cheez (Recommended)" — option description: "Jaise '1 dough ball'. Upper Kitchen batch banane par saada entry kare ('20 dough ball bane') aur department ko bheje." | CONFIRMED: the recipe names the prepared item, e.g. "1 dough ball"; the Upper Kitchen makes a simple entry per batch ("20 dough ball bane") and sends it to the department (plan slice PRD-0 before POS-6; R-111 CONFIRMED in principle, details DEFAULT). DEFAULT (Master, from the recommendation): the prepared item is a WIP stock item; departments list raw items only for what they add themselves (plan R-110) |
+
+- **DEFAULT / ASSUMED by the Master** (owner may change): menu recipes per item size, add-ons may have their own recipe lines, a deal uses its parts' recipes, `recipe.manage` for Owner and Manager, recipes kept with history, owned by Inventory (plan RCP-1, R-87); a cancellation after Ready reverses the deduction (R-88); a sale is never refused for missing stock (R-89); the Purchaser sees the store balances of the items on his POs, and both stock and price are permissions in his starting set that an Owner can block per person (plan R-91, R-92).
