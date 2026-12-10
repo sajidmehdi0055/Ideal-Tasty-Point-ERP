@@ -14,7 +14,7 @@ Date: 2026-12-10. Branch `docs/pos-answers-2` (docs only). Authority: owner appr
 ## In progress / next
 
 1. POS-1 (menu, departments, counters, tables): contract d672208 on `feat/pos-1`; backend (`feat/pos-1-backend`) and frontend (`feat/pos-1-frontend`) being built in parallel.
-2. Open owner questions: PKQ-02 (menu export file), PKQ-06 to PKQ-11 (per slice), PKQ-15, PKQ-16 (PUR-2), PKQ-26 (recipe change approval, before RCP-1). PKQ-05 (Pay & Send, R-43) and PKQ-12 to PKQ-14 (Purchaser: WiFi until VPS, shop, bill photo; R-101 to R-103) answered 2026-12-11 (plan B.10).
+2. Open owner questions: PKQ-02 (menu export file), PKQ-06 to PKQ-11 (per slice), PKQ-15, PKQ-16 (PUR-2), PKQ-26 (recipe change approval, before RCP-1). PKQ-05 (Pay & Send, R-43), PKQ-12 to PKQ-14 (Purchaser: WiFi until VPS, shop, bill photo; R-101 to R-103) and PKQ-27 to PKQ-31 (new order after a paid bill, Cashier may close the day, department screens never log out by themselves — ADR-0023 update, ticket header, handover without Ready) answered 2026-12-11 (plan B.10).
 3. Owner: acceptance of the plain-HTTP risk before installation (customers get no WiFi, 2026-12-10).
 4. Deliver main to the owner's computer when the desktop app is connected (last delivered: 2ad6769).
 
