@@ -59,6 +59,7 @@ cleanup() {
   if [ "$KEEP" = 1 ]; then
     log "kept: $ROOT, database $DB, roles $OWNER_ROLE / $RUNTIME_ROLE"
   else
+    super_sql -c "DROP DATABASE IF EXISTS ${DB}_restore_check WITH (FORCE)" >/dev/null 2>&1 || true
     super_sql -c "DROP DATABASE IF EXISTS $DB WITH (FORCE)" >/dev/null 2>&1 || true
     super_sql -c "DROP ROLE IF EXISTS $RUNTIME_ROLE" >/dev/null 2>&1 || true
     super_sql -c "DROP ROLE IF EXISTS $OWNER_ROLE" >/dev/null 2>&1 || true
@@ -235,6 +236,17 @@ done
 [ "$EXIT_CODE" = 0 ] || fail "API did not stop cleanly by STOP_FILE (exit '$EXIT_CODE')"
 API_PID=""
 pass "graceful stop by STOP_FILE: exit code 0"
+
+# --- backup-nightly.ps1 / restore-test.ps1: the same backup scripts in local mode, as the OWNER login (pgpass) ---
+BACKUPS="$ROOT/backups"
+(env -u PGPASSWORD PGUSER="$OWNER_ROLE" "$BACKEND/scripts/backup/backup.sh" --folder "$BACKUPS" --database "$DB" --mode local >"$LOGS/backup.log" 2>&1) \
+  || fail "backup as the owner login (see $LOGS/backup.log)"
+DUMP="$(ls "$BACKUPS"/itp-erp-"$DB"-*.dump | head -1)"
+[ -s "$DUMP" ] && [ -f "$DUMP.sha256" ] || fail "backup files"
+(env -u PGPASSWORD PGUSER="$OWNER_ROLE" "$BACKEND/scripts/backup/restore-test.sh" --file "$DUMP" --mode local >"$LOGS/restore-test.log" 2>&1) \
+  || fail "restore test as the owner login (see $LOGS/restore-test.log)"
+grep -q 'RESTORE TEST PASS' "$LOGS/restore-test.log" || fail "restore test did not pass"
+pass "backup and restore test with the owner login only (no superuser): $(basename "$DUMP")"
 
 # A start while the stop file still exists is refused (run-api.ps1 / start.ps1 remove it first).
 set +e

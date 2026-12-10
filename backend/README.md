@@ -319,6 +319,20 @@ If any legacy `base_uom` value has **no** match, Migration B halts with a clear 
 
 See `tests/integration/uom-brand-pack-postgres.test.ts`'s "base_uom migration safety refinement" describe block for the automated proof, driven entirely through the real CLI binary (not a bespoke runner invocation): successful backfill, Migration A surviving a Migration B halt, and the complete start-from-S-01 → run → halt → verify → classify → rerun-the-same-command → succeed → verify recovery sequence end to end against real PostgreSQL.
 
+## Local server: one port, health check (ADR-0022)
+
+Installation package for the restaurant's Windows server PC: `deploy/local-server/`, owner guide [docs/engineering/LOCAL-SERVER.md](../docs/engineering/LOCAL-SERVER.md). Server settings, all optional (defaults keep the development behaviour):
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `HOST` | `127.0.0.1` | Address to listen on; `0.0.0.0` on the server PC so the restaurant LAN can connect (the Windows Firewall rule limits it to the Private profile and the local subnet) |
+| `FRONTEND_DIST` | not set | Absolute path of the built frontend (`frontend/dist`). When set, the API also serves the web app on the same port: same origin, so no CORS and the refresh cookie works as in development. `/assets/*` cached one year (hashed names), everything else `no-cache`; unknown `/api` paths stay JSON 404; paths outside the folder, dot-files and links leading outside are refused. Code: `src/http/static-frontend.ts` (Node's fs only) |
+| `STOP_FILE` | not set | Absolute path; when this file appears the API runs the same ordered shutdown as on SIGTERM (Windows gives a background process no SIGTERM). The API refuses to start while it exists |
+
+- `GET /api/health` (no login): `200 {"status":"ok"}` (database answers; notification worker and its LISTEN connection run), `200 {"status":"degraded"}` (worker or listener down), `503 {"status":"down"}` (database does not answer within 3 s). Nothing else, `Cache-Control: no-store`.
+- `GET /api/health/details`: Owner only (401 / 403 `FORBIDDEN` otherwise): database latency, worker and listener state, outbox backlog (`pending`, `overdue`, `failing`, `oldest_pending_seconds`), open streams, uptime, Node version. Never settings, connection strings or error texts. Code: `src/platform/health/health-routes.ts`.
+- Plain HTTP on the LAN: keep `AUTH_COOKIE_SECURE=false` (ADR-0014); set it to `true` once served over HTTPS.
+
 ## Backup and restore (ADR-0017 D-03)
 
 Scripts in `scripts/backup/` (PowerShell for Windows, bash for Linux): `backup` writes a `pg_dump -Fc` file with a SHA-256 and removes old backups after the retention period; `restore-test` restores a backup into a separate check database, compares row counts and drops it. Step-by-step instructions, scheduling and the manual full restore: [docs/engineering/BACKUP-RESTORE.md](../docs/engineering/BACKUP-RESTORE.md). Keep the backup folder outside this repository: backups contain password hashes and business data.
