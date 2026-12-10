@@ -227,3 +227,38 @@ GRANT INSERT (id, branch_id, menu_item_size_id, menu_addon_id, old_price, new_pr
   ON menu_price_history TO :"runtime_role";
 GRANT INSERT (id, branch_id, entity_type, entity_id, action, actor_id, actor_role, menu_version, import_batch_id, before_data, after_data)
   ON menu_audit TO :"runtime_role";
+
+-- POS-2 (migration 202612130010_pos_orders_kds, docs/engineering/pos-2-contract.md 2.3).
+-- Identity: the department link of a STATION user; the session class is
+-- written at login (INSERT) only, the guards keep it fixed afterwards.
+GRANT INSERT (pos_department_id), UPDATE (pos_department_id) ON app_user TO :"runtime_role";
+GRANT INSERT (session_class) ON user_session TO :"runtime_role";
+-- "Not available today" (POS-1 O-13): menu.availability.
+GRANT UPDATE (available) ON menu_item TO :"runtime_role";
+-- POS-2 records: insert the columns the service sets; update only what the
+-- guards allow to change. created_at / updated_at / opened_at / closed_at /
+-- last_batch_tx / occurred_at are stamped by triggers (no grant). No DELETE
+-- or TRUNCATE anywhere (also refused by triggers).
+GRANT SELECT ON pos_setting, pos_business_day, pos_order_counter, pos_order, kds_ticket, pos_order_line,
+  pos_order_line_addon, pos_order_request TO :"runtime_role";
+GRANT INSERT (branch_id, late_after_minutes, updated_by), UPDATE (late_after_minutes, updated_by) ON pos_setting TO :"runtime_role";
+GRANT INSERT (id, branch_id, business_date, opened_by), UPDATE (status, last_token, closed_by) ON pos_business_day TO :"runtime_role";
+GRANT INSERT (branch_id, last_order_number), UPDATE (last_order_number) ON pos_order_counter TO :"runtime_role";
+GRANT INSERT (id, branch_id, order_number, business_day_id, token_no, order_type, pos_table_id, customer_name, customer_phone,
+  delivery_address, pos_counter_id, taken_by, items_total),
+  UPDATE (items_total, last_batch_no, kitchen_status, ready_at, done_by, done_at, live_version) ON pos_order TO :"runtime_role";
+GRANT INSERT (id, branch_id, order_id, department_id, batch_no),
+  UPDATE (status, ready_at, ready_by, live_version) ON kds_ticket TO :"runtime_role";
+GRANT INSERT (id, branch_id, order_id, batch_no, line_no, line_kind, parent_line_id, menu_item_id, menu_item_size_id, deal_part_id,
+  department_id, ticket_id, item_name, item_name_ur, size_name, size_name_ur, part_label, quantity, unit_price, addons_unit_total,
+  line_total, instruction, status),
+  UPDATE (status, ready_seq, ready_at, ready_by) ON pos_order_line TO :"runtime_role";
+GRANT INSERT (id, branch_id, line_id, addon_id, name, name_ur, unit_price, sort_order) ON pos_order_line_addon TO :"runtime_role";
+GRANT INSERT (branch_id, actor_id, request_key, request_hash, kind, order_id, batch_no) ON pos_order_request TO :"runtime_role";
+GRANT INSERT (id, branch_id, entity_type, entity_id, action, actor_id, actor_role, session_id, before_data, after_data)
+  ON pos_order_audit TO :"runtime_role";
+GRANT INSERT (id, branch_id, ticket_id, order_id, action, line_ids, actor_id, actor_role, session_id)
+  ON kds_ticket_audit TO :"runtime_role";
+-- Live data: data_change.department_id is covered by the existing table-level
+-- INSERT; it is never updated (the writer's upsert does not set it on conflict,
+-- and the guard refuses a change), so it gets no UPDATE grant.
