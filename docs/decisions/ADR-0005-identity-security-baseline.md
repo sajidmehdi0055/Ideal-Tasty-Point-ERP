@@ -92,3 +92,7 @@ These S-01 identity requirements are now satisfied by this approved baseline. Th
 
 Consistent with: ADR-0001 (history/audit), ADR-0002 (S-01 scope), ADR-0003 (mandatory fields/type), ADR-0004 (JWT + RBAC + PWA offline). Consistent with AGENTS.md guardrail 8 (no secrets in git). Independent security review required before any identity/auth code is merged.
 
+
+## Updated by ADR-0023 (2026-12-10)
+
+The owner accepted a "screen login" for each kitchen department screen (PKQ-03: "Haan, screen login (Recommended)"). "Shared staff logins are not allowed" no longer applies to the `STATION` role only: one login per department screen, limited to that department's tickets and `kds.*` codes, every action stamped with the screen. Every other rule above stays. See [ADR-0023](ADR-0023-department-screen-login-and-session.md).

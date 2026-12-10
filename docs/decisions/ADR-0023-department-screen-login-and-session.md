@@ -1,0 +1,65 @@
+# ADR-0023: Department screen login and all-day session
+
+Date: 2026-12-10
+Status: **ACCEPTED (owner decisions, 2026-12-10)**. Points marked DEFAULT are the Master's proposal; the owner may change them.
+Scope: Identity (roles, sessions) for the POS module's department screens (kitchen ticket screens). Slice POS-2 of [pos-kds-purchaser-plan.md](../engineering/pos-kds-purchaser-plan.md).
+Narrows: [ADR-0005](ADR-0005-identity-security-baseline.md) ("Shared staff logins are not allowed") for the `STATION` role only. Adds a session class to [ADR-0014](ADR-0014-identity-login-sessions.md). Everything else in both ADRs stays in force.
+
+## Source
+
+The owner approved the plan on 2026-12-10: "Paln k mtabiq Kam shoro kr do agr Kuch pochna Howa to poch lena". The same day he answered two questions in a question form:
+
+| Question | Asked (plan B.10) | Owner's answer |
+|---|---|---|
+| PKQ-03 | Pehle faisla tha ke har banda apna login rakhe, shared login nahi. Kitchen ke har department ki screen ke liye aik "screen login" theek hai jo sirf apne department ke order dekhe aur Ready dabaye — paise, discount, approval, stock kuch nahi? | "Haan, screen login (Recommended)" |
+| PKQ-04 | Department ki screen 30 minute khali rahe to logout ho kar order dikhana band kar degi. Kya sirf ye screens poora din login rahen? The question said they are logged out at day close or when the Owner presses "End session". | "Haan, sirf in screens ke liye (Recommended)" |
+
+## Context
+
+- ADR-0005 (owner, 2026-09-17): every staff user has a separate account, and shared staff logins are not allowed.
+- ADR-0014 and NQ-7 (owner, 2026-12-09): logout after 30 minutes without activity on every device, kitchen tablets included. Only approval phones have a longer session (ADR-0014, update Q-044).
+- Each kitchen department (Pizza, Biryani, Cold drinks, Juice …) has its own screen (owner, 2026-12-10, plan R-21). Several cooks use one screen. A screen that logs out after 30 minutes stops showing orders in the middle of service.
+
+## D-01 The `STATION` role (department screen login)
+
+- A new role `STATION`. A `STATION` user is the login of **one department screen**, not of a person. ADR-0005's "Shared staff logins are not allowed" does not apply to this role. It still applies to every other role: each cashier, manager, store keeper, kitchen user and purchaser keeps his own login.
+- A `STATION` user is linked to **exactly one** POS department (`app_user.pos_department_id`, required for this role and empty for every other role; the same pattern as the Kitchen link in ADR-0019 D-02). An Owner sets the link on the user form.
+- DEFAULT (Master): one `STATION` user per screen. A department with two screens gets two `STATION` users.
+- **Only `kds.*` codes.** The server refuses every permission code that does not start with `kds.` for this role, whatever the permission matrix or a per-user override says (ADR-0015). The matrix shows the other codes locked for this role. The Owners may still remove a `kds.*` code from the role.
+- What it can do: see the tickets of its own department and mark them Ready (and take a Ready back), and acknowledge a cancellation ("Seen"). Another department's ticket answers `404`. It sees no money, no prices, no approvals, no stock. DEFAULT (Master): its tickets show no customer phone number or address.
+- What else it may call: its own login routes (login, refresh, logout, change password, who am I) and the live stream, which offers it only `KDS_TICKET` events of its own department. Every other route answers `403`, and the attempt is written to the security log.
+- **Every action is stamped with the screen**: the audit row records the `STATION` user (that is, the screen), the role `STATION` and the session. Accepted limit: the audit names the screen, not the cook who pressed Ready.
+- The existing Kitchen role (ADR-0019: demands, transfers) does not change and is not a station login.
+
+## D-02 Session class `STATION_SCREEN` (all-day session)
+
+- A session of a `STATION` user gets the class `STATION_SCREEN` at login. The server sets it; the client cannot ask for it. Only a user with the role `STATION` can have it.
+- **No 30-minute idle logout** for this class only.
+- The session ends at the first of:
+  1. **Day close**: when the POS business day is closed (built in POS-5), every `STATION_SCREEN` session of that branch ends in the same transaction (reason `DAY_CLOSED`). Until POS-5 is built, points 2 and 3 apply.
+  2. **Owner "End session"**: from Users, with the existing per-session end action of the ADR-0014 update (`users.manage`), or "Revoke all sessions".
+  3. **Hard maximum: 16 hours after login.** DEFAULT (Master): the owner did not give a number; he may change it. It is a setting (`AUTH_STATION_MAX_HOURS`) that may be set lower, never higher; the database enforces the maximum.
+  4. As for every login: the user is deactivated, the password is reset or changed, the role or the department link changes.
+- Unchanged from ADR-0014: 15-minute access token, refresh-token rotation, 30-second grace, reuse detection, failed-login lockout, minimum password length, must-change-password.
+- **Cashiers keep the 30-minute rule.** So do all other roles and devices, except approval phones (ADR-0014 update).
+
+## D-03 Security notes
+
+- Risk accepted with this decision: a department screen stays logged in all day on a shared device. Its reach is small: one department's tickets, Ready and Seen. No money, prices, approvals or stock.
+- Plain HTTP on the restaurant network (ADR-0022, owner acceptance still pending): the long session makes a captured token useful for longer. The same limit applies; only staff devices are on the network (ADR-0022, update 2026-12-10).
+- The screen device should be set never to sleep, and to show a clear "not connected" state (plan D.5).
+- A Security / Review design check of the role guard and the session class is required before POS-2 is merged.
+
+## Database (outline; the Architect designs it in POS-2)
+
+- `app_user`: role `STATION` added to the role check; `pos_department_id` with a check "set if and only if the role is `STATION`".
+- `user_session.session_class` gains `STATION_SCREEN`. Guards like the approval-phone guard: only a `STATION` user's session may have this class; `absolute_expires_at` never later than login + 16 hours.
+- `identity_audit` events: session ended by day close; a refused non-`kds.*` request by a `STATION` user.
+- Additive migration. Running it on `erp_local` or the restaurant server needs the owner's approval.
+
+## Relation to other records
+
+- ADR-0005: narrowed for `STATION` only (note added there).
+- ADR-0014: new session class (note added there).
+- ADR-0015: the matrix cannot give a `STATION` user a non-`kds.*` code.
+- Plan [pos-kds-purchaser-plan.md](../engineering/pos-kds-purchaser-plan.md) R-24, R-25, C.0.3; requirements [pos-waiter-kitchen-module.md](../requirements/pos-waiter-kitchen-module.md) POS-53.
