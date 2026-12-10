@@ -33,6 +33,7 @@ export interface SessionView {
   device_label: string | null;
   push_on: boolean;
   lock_screen_ack: boolean;
+  login_expired: boolean;
   user_agent: string | null;
   created_at: string;
   last_used_at: string;
@@ -42,7 +43,7 @@ export interface SessionView {
 
 function toSessionView(row: SessionListRow): SessionView {
   return {
-    id: row.id, session_class: row.session_class, device_label: row.device_label, push_on: row.push_on, lock_screen_ack: row.lock_screen_ack,
+    id: row.id, session_class: row.session_class, device_label: row.device_label, push_on: row.push_on, lock_screen_ack: row.lock_screen_ack, login_expired: row.login_expired,
     user_agent: row.user_agent, created_at: row.created_at.toISOString(), last_used_at: row.last_used_at.toISOString(),
     idle_expires_at: row.idle_expires_at.toISOString(), absolute_expires_at: row.absolute_expires_at.toISOString(),
   };

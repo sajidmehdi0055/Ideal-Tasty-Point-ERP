@@ -424,12 +424,15 @@ describe('P1b phone push, lock-screen Approve and approval phones (real PostgreS
       ({ token, demand } = await tokenFor(device));
       answer = await redeem(token, newDevice().endpoint);
       expect([answer.statusCode, answer.json().error]).toEqual([403, 'ACTION_TOKEN_DEVICE_MISMATCH']);
+      // A wrong-device attempt is audited but does not use the token up: the right phone still approves.
+      expect(await one('SELECT used_at FROM notification_action_token WHERE token_hash = sha256($1::bytea)', [Buffer.from(token)])).toEqual({ used_at: null });
+      expect((await redeem(token, device.endpoint)).json().outcome).toBe('APPLIED');
 
       ({ token, demand } = await tokenFor(device));
       await as(users.Owner!.login, 'POST', `/api/users/${users.Manager!.id}/sessions/${manager.sessionId}/revoke`);
       answer = await redeem(token, device.endpoint);
-      // The session's device was disabled with it: the device check answers first.
-      expect([answer.statusCode, answer.json().error]).toEqual([403, 'ACTION_TOKEN_DEVICE_MISMATCH']);
+      // After End session the right phone is told to log in (the session is checked before the device).
+      expect([answer.statusCode, answer.json().error, answer.json().message]).toEqual([401, 'SESSION_ENDED', 'Log in on this phone to approve']);
       expect(await decidedCount(demand.id)).toBe(0);
 
       manager = await login(users.Manager!.username);
@@ -481,6 +484,14 @@ describe('P1b phone push, lock-screen Approve and approval phones (real PostgreS
       expect(pushesTo(device).length).toBe(before);
       expect(await one('SELECT status FROM push_delivery WHERE id = $1', [delivery.id])).toEqual({ status: 'SKIPPED' });
       void demand;
+    });
+
+    it('one waiting line reads "1 item needs approval"', async () => {
+      const device = newDevice();
+      await subscribe(await login(users.Owner!.username), device);
+      const demand = await demandNeedingApproval(1);
+      await sendAll();
+      expect(String(pushesTo(device).at(-1)!.payload!.body)).toMatch(new RegExp(`^${demand.requisition_number} .+: 1 item needs approval$`));
     });
 
     it('no token on a device without the tick, for more than 10 lines, on iOS, or when the login ended before sending', async () => {
@@ -746,6 +757,22 @@ describe('P1b phone push, lock-screen Approve and approval phones (real PostgreS
       expect(await one('SELECT disabled_reason FROM push_subscription WHERE endpoint = $1', [device.endpoint])).toEqual({ disabled_reason: 'SESSIONS_REVOKED' });
       expect(await one(`SELECT count(*)::int AS n FROM identity_audit WHERE event_type = 'SESSION_REVOKED' AND details->>'session_id' = $1`, [phone.sessionId])).toEqual({ n: 1 });
       expect((await as(users.Owner!.login, 'POST', `/api/users/${users.Manager!.id}/sessions/${phone.sessionId}/revoke`)).statusCode).toBe(404);
+    });
+
+    it('a login that idle-expired but whose device still gets alerts is listed (login_expired) and can be ended; one without a device is not listed', async () => {
+      const withDevice = await login(users.Keeper!.username);
+      const bare = await login(users.Keeper!.username);
+      const device = newDevice();
+      await subscribe(withDevice, device);
+      await asSchemaOwnerBypass(c => c.query(`UPDATE user_session SET idle_expires_at = clock_timestamp() - interval '1 second' WHERE id = ANY($1)`,
+        [[withDevice.sessionId, bare.sessionId]]).then(() => undefined));
+      const listed = (await as(users.Owner!.login, 'GET', `/api/users/${users.Keeper!.id}/sessions`)).json() as { id: string; login_expired: boolean; push_on: boolean }[];
+      expect(listed.find(s => s.id === withDevice.sessionId)).toMatchObject({ login_expired: true, push_on: true });
+      expect(listed.find(s => s.id === bare.sessionId)).toBeUndefined();
+      expect((await as(users.Owner!.login, 'POST', `/api/users/${users.Keeper!.id}/sessions/${withDevice.sessionId}/revoke`)).statusCode).toBe(204);
+      expect(await one('SELECT disabled_reason FROM push_subscription WHERE endpoint = $1', [device.endpoint])).toEqual({ disabled_reason: 'SESSIONS_REVOKED' });
+      const after = (await as(users.Owner!.login, 'GET', `/api/users/${users.Keeper!.id}/sessions`)).json() as { id: string }[];
+      expect(after.find(s => s.id === withDevice.sessionId)).toBeUndefined();
     });
 
     it('logout disables the device (LOGGED_OUT); password reset and revoke-all disable every device of the user', async () => {

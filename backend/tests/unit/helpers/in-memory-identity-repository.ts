@@ -229,7 +229,7 @@ export class InMemoryIdentityRepository implements IdentityRepository {
         return {
           id: s.id, session_class: s.session_class, device_label: device?.deviceLabel ?? null, push_on: device !== undefined,
           lock_screen_ack: device !== undefined, user_agent: null, created_at: s.created_at, last_used_at: s.last_used_at,
-          idle_expires_at: s.idle_expires_at, absolute_expires_at: s.absolute_expires_at,
+          idle_expires_at: s.idle_expires_at, absolute_expires_at: s.absolute_expires_at, login_expired: false,
         };
       });
   }

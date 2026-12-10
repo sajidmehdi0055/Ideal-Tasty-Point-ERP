@@ -50,6 +50,8 @@ export interface SessionListRow {
   device_label: string | null;
   push_on: boolean;
   lock_screen_ack: boolean;
+  /** The login is past its idle or absolute expiry but not revoked; listed only while its device still receives alerts. */
+  login_expired: boolean;
   user_agent: string | null;
   created_at: Date;
   last_used_at: Date;

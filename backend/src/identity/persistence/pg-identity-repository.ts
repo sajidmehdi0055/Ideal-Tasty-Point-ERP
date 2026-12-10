@@ -415,16 +415,20 @@ export class PgIdentityRepository implements IdentityRepository {
       idle_expires_at: Date; absolute_expires_at: Date;
     }>(
       `SELECT id, session_class, user_agent, created_at, last_used_at, idle_expires_at, absolute_expires_at FROM user_session
-       WHERE user_id = $1 AND revoked_at IS NULL AND idle_expires_at > $2 AND absolute_expires_at > $2
+       WHERE user_id = $1 AND revoked_at IS NULL
        ORDER BY last_used_at DESC`,
-      [userId, now],
+      [userId],
     );
     const devices = await this.devices.devicesOf(this.pool, result.rows.map(row => row.id));
-    return result.rows.map(row => {
+    // Active logins, plus expired ones whose device still receives alerts (the Owner can End those too).
+    return result.rows.flatMap(row => {
       const device = devices.get(row.id);
-      return {
+      const expired = row.idle_expires_at <= now || row.absolute_expires_at <= now;
+      if (expired && device === undefined) return [];
+      return [{
         ...row, device_label: device?.deviceLabel ?? null, push_on: device !== undefined, lock_screen_ack: device?.lockScreenAck ?? false,
-      };
+        login_expired: expired,
+      }];
     });
   }
 

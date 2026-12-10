@@ -33,6 +33,8 @@ export interface UserSessionView {
   device_label: string | null;
   push_on: boolean;
   lock_screen_ack: boolean;
+  /** The login ended by itself (unused too long) but its device still receives alerts until ended here. Older servers: absent. */
+  login_expired?: boolean;
   user_agent: string | null;
   created_at: string;
   last_used_at: string;

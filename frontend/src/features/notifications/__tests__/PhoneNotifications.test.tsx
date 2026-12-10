@@ -195,6 +195,8 @@ describe('Users → Devices and logins (Owner, design 4.5)', () => {
     const sessions = [
       { id: 's-1', session_class: 'APPROVAL_PHONE', device_label: "Bilal's phone", push_on: true, lock_screen_ack: true, user_agent: ANDROID,
         created_at: '2026-12-09T05:00:00.000Z', last_used_at: '2026-12-10T05:00:00.000Z', idle_expires_at: '2026-12-10T17:00:00.000Z', absolute_expires_at: '2026-12-16T05:00:00.000Z' },
+      { id: 's-3', session_class: 'STANDARD', device_label: 'Old tablet', push_on: true, lock_screen_ack: false, login_expired: true, user_agent: ANDROID,
+        created_at: '2026-12-08T05:00:00.000Z', last_used_at: '2026-12-08T06:00:00.000Z', idle_expires_at: '2026-12-08T06:30:00.000Z', absolute_expires_at: '2026-12-08T17:00:00.000Z' },
       { id: 's-2', session_class: 'STANDARD', device_label: null, push_on: false, lock_screen_ack: false, user_agent: 'Mozilla/5.0 (Windows NT 10.0) Chrome/131.0',
         created_at: '2026-12-10T04:00:00.000Z', last_used_at: '2026-12-10T05:00:00.000Z', idle_expires_at: '2026-12-10T05:30:00.000Z', absolute_expires_at: '2026-12-10T16:00:00.000Z' },
     ];
@@ -212,6 +214,8 @@ describe('Users → Devices and logins (Owner, design 4.5)', () => {
     expect(await screen.findByText("Bilal's phone")).toBeInTheDocument();
     expect(screen.getByText('Approval phone')).toBeInTheDocument();
     expect(screen.getByText('Windows, Chrome')).toBeInTheDocument();
+    expect(screen.getByText('Login expired, still receives alerts')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'End session on Old tablet' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: "End session on Bilal's phone" }));
     const confirm = await screen.findByRole('dialog', { name: 'End this session?' });
     expect(confirm).toHaveTextContent('Log this device out now? It also stops its phone notifications.');

@@ -21,7 +21,7 @@ export function lockScreenText(row: PushNotificationRow): { title: string; body:
   const p = row.payload;
   switch (row.event_type) {
     case 'requisition.approval_needed':
-      return { title: 'Approval needed', body: `${s(p.requisition_number)} ${s(p.kitchen_name)}: ${items(n(p.waiting_count))} need approval` };
+      return { title: 'Approval needed', body: `${s(p.requisition_number)} ${s(p.kitchen_name)}: ${items(n(p.waiting_count))} ${n(p.waiting_count) === 1 ? 'needs' : 'need'} approval` };
     case 'requisition.ready_to_send':
       return { title: 'Ready to send', body: `${s(p.requisition_number)} ${s(p.kitchen_name)}: ${items(n(p.lines_ready))} can be sent` };
     case 'stock.went_negative':

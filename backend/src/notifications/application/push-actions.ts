@@ -91,7 +91,7 @@ export class PushActionService {
     }
     try {
       const answer = await runInSharedTransaction(this.pool, client => this.inTransaction(client, parsed.data.token, parsed.data.endpoint), { liveDataBulk: false });
-      if (answer.body.error === 'ACTION_TOKEN_INVALID') this.limiter.invalid(ip);
+      if (answer.body.error === 'ACTION_TOKEN_INVALID' || answer.body.error === 'ACTION_TOKEN_DEVICE_MISMATCH') this.limiter.invalid(ip);
       return answer;
     } catch (error) {
       if (error instanceof RetryWholeAction) return refused(503, 'PUSH_ACTION_RETRY', null);
@@ -139,13 +139,20 @@ export class PushActionService {
 
     // 3. Expired.
     if (row.expires_at.getTime() <= Date.now()) return finish(refused(410, 'ACTION_TOKEN_EXPIRED', number), 'EXPIRED');
-    // 4. The same device: the posted endpoint is the bound subscription's, still active, same user and login.
-    if (row.sub_endpoint !== endpoint || row.sub_disabled || row.sub_user !== row.user_id || row.sub_session !== row.session_id) {
-      return finish(refused(403, 'ACTION_TOKEN_DEVICE_MISMATCH', number), 'REFUSED');
-    }
-    // 5. The approver's own login on this phone is still active (identity, fresh permissions, approval-phone rule).
+    // 4. The approver's own login on this phone is still active (identity, fresh permissions, approval-phone rule).
+    //    Checked before the device, so after logout or the Owner's "End session" (which also turn the device off)
+    //    the right phone is told to log in, not that it is the wrong phone.
     const session = await this.sessionById(row.session_id);
     if (!session.ok) return finish(refused(401, 'SESSION_ENDED', number), 'REFUSED');
+    // 5. The same device: the posted endpoint is the bound subscription's, still active, same user and login.
+    //    A wrong-device attempt is audited but does NOT use the token up: the right phone can still approve.
+    //    No guessing risk follows: the caller already holds the 256-bit token, the decision is fixed in the token,
+    //    and each such attempt counts toward the per-IP invalid limit (redeem).
+    if (row.sub_endpoint !== endpoint || row.sub_disabled || row.sub_user !== row.user_id || row.sub_session !== row.session_id) {
+      const answer = refused(403, 'ACTION_TOKEN_DEVICE_MISMATCH', number);
+      await this.writeAction(client, row, answer);
+      return answer;
+    }
     // 6. The version the person saw.
     if (row.n_resolved) return finish(await this.already(client, row, number), 'ALREADY_DONE');
     if (row.n_seq !== row.change_seq) return finish(refused(409, 'NOTIFICATION_CHANGED', number), 'REFUSED');

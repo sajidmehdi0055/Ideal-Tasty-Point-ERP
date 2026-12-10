@@ -20,7 +20,7 @@ type Load = { status: 'loading' } | { status: 'error'; message: string } | { sta
 
 /**
  * Users → a user → "Devices and logins" (P1b, design 4.5 / 9, Owner): the
- * active logins with device name, "Approval phone", notifications on / off,
+ * active logins (and expired ones whose phone still receives alerts) with device name, "Approval phone", notifications on / off,
  * the screen-lock tick, last use and when each will be logged out. "End
  * session" logs that one device out at once (its open streams close and its
  * phone notifications stop); the other devices stay logged in.
@@ -76,12 +76,15 @@ export function DevicesDialog({ user, onClose }: { user: UserSummary; onClose: (
                     {session.session_class === 'APPROVAL_PHONE' ? <Badge tone="info">Approval phone</Badge> : null}
                     <Badge tone={session.push_on ? 'success' : 'neutral'} dot>{session.push_on ? 'Notifications on' : 'Notifications off'}</Badge>
                     {session.lock_screen_ack ? <Badge tone="neutral">Screen-lock tick</Badge> : null}
+                    {session.login_expired ? <Badge tone="warning">Login expired, still receives alerts</Badge> : null}
                   </span>
                   <span className="text-ink-muted">
                     Logged in {formatDateTime(session.created_at)} · last used {formatDateTime(session.last_used_at)}
                   </span>
                   <span className="text-ink-muted">
-                    Logged out at {formatDateTime(session.idle_expires_at)} if unused; at the latest {formatDateTime(session.absolute_expires_at)}
+                    {session.login_expired
+                      ? 'Logged out (unused too long). End session to stop its phone notifications.'
+                      : `Logged out at ${formatDateTime(session.idle_expires_at)} if unused; at the latest ${formatDateTime(session.absolute_expires_at)}`}
                   </span>
                 </div>
                 <Button size="sm" variant="secondary" onClick={() => setConfirming(session)} disabled={ending}
