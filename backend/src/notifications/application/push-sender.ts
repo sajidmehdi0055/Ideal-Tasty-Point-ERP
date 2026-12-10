@@ -7,6 +7,7 @@ import { pushPayload, topicOf, type PushNotificationRow } from '../push/lock-scr
 import type { PushConfig } from '../push/config.js';
 import { vapidAuthorization, vapidPrivateKey, vapidToken } from '../push/vapid.js';
 import type { PgPushStore } from '../persistence/pg-push-store.js';
+import { fromDbTime } from '../../identity/persistence/session-time.js';
 import type { RecipientDirectory } from './ports.js';
 
 /**
@@ -207,16 +208,19 @@ export class PushSender {
     if (NO_BUTTON_HOSTS.has(new URL(row.endpoint).hostname)) return null;
     const lines = Array.isArray(row.payload.waiting_lines) ? row.payload.waiting_lines as { line_id: string; requested_quantity: string }[] : [];
     if (lines.length === 0 || lines.length > MAX_TOKEN_LINES || lines.length !== row.payload.waiting_count) return null;
-    const session = await client.query<{ absolute_expires_at: Date }>(
+    // A STATION_SCREEN session ('infinity' ends, pos-2-contract 5.2) never gets an action token,
+    // and fromDbTime() keeps an 'infinity' end from ever reaching new Date(Infinity) (review N-1, 20).
+    const session = await client.query<{ absolute_expires_at: unknown }>(
       `SELECT absolute_expires_at FROM user_session
-       WHERE id = $1 AND revoked_at IS NULL AND idle_expires_at > clock_timestamp() AND absolute_expires_at > clock_timestamp()`,
+       WHERE id = $1 AND revoked_at IS NULL AND session_class <> 'STATION_SCREEN'
+         AND idle_expires_at > clock_timestamp() AND absolute_expires_at > clock_timestamp()`,
       [row.session_id],
     );
     const active = session.rows[0];
     if (!active) return null;
     const token = randomBytes(32).toString('base64url');
     const now = Date.now();
-    const expires = new Date(Math.min(now + this.config.tokenMinutes * 60_000, now + TTL_ACTION_SECONDS * 1000, active.absolute_expires_at.getTime()));
+    const expires = new Date(Math.min(now + this.config.tokenMinutes * 60_000, now + TTL_ACTION_SECONDS * 1000, fromDbTime(active.absolute_expires_at).getTime()));
     if (expires.getTime() <= now + 1000) return null;
     await client.query(
       `INSERT INTO notification_action_token (id, token_hash, notification_id, change_seq, push_delivery_id, user_id, session_id, subscription_id,
