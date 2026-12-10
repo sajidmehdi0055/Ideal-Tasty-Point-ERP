@@ -1,4 +1,32 @@
-# Current Handoff — live data events slice L2 (counts, minus stock, ledger) — fast-forwarded to main 1b87cef, NOT pushed
+# Current Handoff — ADR-0022 local server first + Windows local-server package — fast-forwarded to main 6855479, NOT pushed
+
+Date: 2026-12-10. Branch `feat/local-server-install` (from main 1a575a0). Authority: owner decision Q-048 ([ADR-0022](../decisions/ADR-0022-local-server-first.md)): the ERP runs on one restaurant PC as server, VPS later; installation only after POS, Kitchen screen and Purchaser app are built (owner, 2026-12-10) and only with owner approval. Merge under AGENTS.md "Standing merge authority" (no governance file; no new npm dependency; no migration). **Nothing is installed anywhere by this merge.**
+
+## What
+
+- API serves the built frontend on one port (static serving, CSP, cache rules), `/api/health` (status only) and `/api/health/details` (Owner), settings HOST / FRONTEND_DIST / STOP_FILE.
+- `deploy/local-server/`: install, start, stop, status, update (build in staging, swap, `app.previous` rollback, update marker, mandatory `-ExpectedCommit`), nightly backup, restore-test; guide docs/engineering/LOCAL-SERVER.md (plain-HTTP risk and network requirements stated).
+- Software the server PC will need (owner approval at install time): PostgreSQL 17, Node.js 24 LTS, Git for Windows.
+
+## Verification
+
+Backend unit 918, integration 389; frontend 863; Linux smoke test 21 checks (incl. restore and CSP in a real browser); PowerShell static check. **No PowerShell script has run on Windows.**
+
+## Independent review
+
+- Security FAIL on ad3844a (MAJOR: guide silent on plain-HTTP risk; 4 MINOR) → fixed, **PASS WITH NOTES** on 6855479: owner acceptance of the plain-HTTP risk is pending and must be recorded before any installation.
+- QA PASS WITH NOTES on ad3844a → fixed, **PASS** on 6855479. Open notes: smoke test fails on a detached HEAD; a power cut between the two folder renames in update.ps1 needs a manual rename.
+
+## In progress / next
+
+1. P1b phone push (`feat/notifications-p1b`): QA and Security PASS WITH NOTES on 6c0ffe2, fixes in progress; real phones need HTTPS.
+2. POS + Kitchen screen + Purchaser plan (`docs/pos-answers-2`, docs/engineering/pos-kds-purchaser-plan.md): waiting for the owner's approval and PKQ-01..04; **no POS code before that** (owner: plan first).
+3. Owner: is guest WiFi separate from staff WiFi; acceptance of the plain-HTTP risk before installation.
+4. Deliver main to the owner's computer when the desktop app is connected (last delivered: 9648e09).
+
+---
+
+## Previous handoff — live data events slice L2 (counts, minus stock, ledger) — fast-forwarded to main 1b87cef, NOT pushed
 
 Date: 2026-12-10. Branch `feat/live-data-l2` (from main d480c84). Authority: ADR-0021 D-02 (Q-045); design docs/engineering/live-data-events-design.md. Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; no migration).
 
@@ -24,36 +52,6 @@ Backend unit 907, integration 389; frontend 863; backup tests 64 / 0; reference 
 2. P1b (phone push, lock-screen approve, approval-phone session, Owner end session calling `revokeSession`) — real phones need P3 HTTPS.
 3. Hosting (P3) decision and the restaurant local server design (P4).
 4. Deliver main to the owner's computer when the desktop app is connected again (last delivered: 9648e09).
-
----
-
-## Previous handoff — live data events slice L1 (transfers, demands, identity_changed) — fast-forwarded to main a2ea4d7, NOT pushed
-
-Date: 2026-12-10. Branch `feat/live-data-l1` (from main 9648e09). Authority: owner instruction "speed first" (ADR-0021 D-02, Q-045); design docs/engineering/live-data-events-design.md (security design review PASS). Merge under AGENTS.md "Standing merge authority" (no governance file; no new dependency; additive migration `202612110010_platform_live_data`, not run on any real database).
-
-## What
-
-- `data_change` writer in the business transaction (one row per record, per-branch commit-order sequence, `live_version` with guard first-blocks, caller-held-lock assertion with NOWAIT backstop); send-time filter `canSeeChange` (branch, permission, Kitchen scope by source or destination, fail closed); catch-up with v2 ids; rate caps (one `data_reset` per type per 1 s window, browser reload debounced 500 ms); topics recomputed on re-check.
-- Transfers, Demands and demand detail patch rows in place, drop stale versions, re-read one record when needed; open forms show "Changed by someone else — reload"; 409 on Receive / Cancel re-reads one transfer.
-- `identity_changed` closes data and notification streams within 1 s on logout, revoke-all, password change / reset, deactivation, lockout, role / permission changes. Owner "end one session" comes with P1b and must call `revokeSession`.
-- Contract: docs/engineering/live-data-events-contract.md. **Upgrade:** re-run `runtime-grants.sql`.
-- Measured: commit → stream p95 11–40 ms; other user's list updated in 14–122 ms with no list request; write cost within the +5 ms p95 budget (noise-level differences).
-
-## Verification
-
-Backend unit 903, integration 379; frontend 855; backup tests 64 / 0; reference docs up to date; upgrade from main 9648e09 with demo data, Down / Up verified.
-
-## Independent review
-
-- Security PASS WITH NOTES on 32b6f49 (mid-stream grant, scratch files) → fixed, **PASS** on a2ea4d7.
-- QA PASS WITH NOTES on 32b6f49 + f569ca1 (reset storm under the rate cap, v1 id reset, shutdown-test port flake) → fixed, **PASS** on a2ea4d7. Open notes: a burst end can trigger 1–2 extra list reads; RolesPermissionsPage test is slow under load (fix: scope lookups per row, per-test timeout).
-
-## Next recommended action
-
-1. Live data slice L2 (counts, minus stock, ledger) per the design.
-2. P1b (phone push, lock-screen approve, approval-phone session, Owner end session) — real phones need P3 HTTPS.
-3. Fix the slow RolesPermissionsPage test.
-4. Owner runs `Claude outputs/ITP-upgrade-erp_local.ps1` when ready (needs the latest bundle on the owner's computer).
 
 ---
 
