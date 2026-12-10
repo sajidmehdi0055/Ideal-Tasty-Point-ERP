@@ -15,7 +15,8 @@ export class PgLiveDataSource implements LiveDataSource {
 
   async changesSince(branchId: string, seq: number, limit: number): Promise<LiveChange[]> {
     const result = await this.pool.query<Omit<LiveChange, 'seq'> & { seq: string }>(
-      `SELECT branch_id, entity_type AS type, COALESCE(entity_id::text, entity_key) AS id, location_ids, view_permission, live_version::text AS version, seq, op, fields
+      `SELECT branch_id, entity_type AS type, COALESCE(entity_id::text, entity_key) AS id, location_ids, view_permission, live_version::text AS version, seq, op, fields,
+              department_id::text AS department_id
        FROM data_change WHERE branch_id = $1 AND seq > $2 ORDER BY seq LIMIT $3`,
       [branchId, seq, limit],
     );

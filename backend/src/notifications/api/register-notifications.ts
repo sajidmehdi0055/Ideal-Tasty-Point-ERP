@@ -3,7 +3,7 @@ import type { Pool } from 'pg';
 import { requireAuthenticated, type AuthContext, type AuthContextProvider } from '../../auth/context.js';
 import { nodeId } from '../../platform/node.js';
 import { NotificationService } from '../application/notification-service.js';
-import type { RecipientDirectory, StreamAuthenticator } from '../application/ports.js';
+import type { RecipientDirectory, StreamAuthenticator, StreamPrincipal } from '../application/ports.js';
 import { NotificationStreamHub, type StreamHubOptions } from '../application/stream-hub.js';
 import { NotificationWorkerRunner } from '../application/worker-runner.js';
 import { NotificationEventProcessor, type WorkerHooks } from '../persistence/notification-worker.js';
@@ -77,12 +77,14 @@ export function registerNotifications(
   app: FastifyInstance, options: NotificationModuleOptions, authProvider: AuthContextProvider,
   contextOf: (request: FastifyRequest) => AuthContext | null | undefined, identityStreamAuth?: StreamAuthenticator,
   pushDeps?: PushDependencies,
+  /** POS-2 (pos-2-contract.md 9.2): logs a refused department-screen stream (STATION_ACCESS_REFUSED, rate-limited). */
+  stationRefused?: (principal: StreamPrincipal) => Promise<void>,
 ): NotificationRuntime {
   const node = options.node ?? nodeId();
   const repository = new PgNotificationRepository(options.pool);
   const service = new NotificationService(repository, node);
   const hub = new NotificationStreamHub(repository, options.streamAuth ?? identityStreamAuth ?? providerStreamAuth(authProvider),
-    { ...options.stream, node }, new PgLiveDataSource(options.pool));
+    { ...options.stream, node }, new PgLiveDataSource(options.pool), stationRefused);
   const pushConfig = pushDeps ? options.push?.config ?? PUSH_OFF : PUSH_OFF;
   const processor = new NotificationEventProcessor(options.pool, options.directory, node, app.log, options.workerHooks,
     pushConfig.enabled ? { delaySeconds: pushConfig.delaySeconds } : null);

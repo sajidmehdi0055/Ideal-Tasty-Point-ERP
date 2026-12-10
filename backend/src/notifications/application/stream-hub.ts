@@ -59,6 +59,13 @@ export interface LiveDataSource {
 interface LiveStream {
   id: string;
   userId: string;
+  /**
+   * False for a department screen (STATION, pos-2-contract.md 9.2, security
+   * review MINOR 7): no notification summary, no notification pump, ever.
+   * Fixed at open, so a role change (which revokes the session anyway) cannot
+   * switch it half-way.
+   */
+  notifications: boolean;
   principal: StreamPrincipal;
   context: AuthContext;
   lastSeq: number;
@@ -117,6 +124,8 @@ export class NotificationStreamHub {
     private readonly auth: StreamAuthenticator,
     options: StreamHubOptions,
     private readonly live: LiveDataSource | null = null,
+    /** Writes STATION_ACCESS_REFUSED (rate-limited) when a department screen's stream is refused (9.2). */
+    private readonly stationRefused: (principal: StreamPrincipal) => Promise<void> = async () => undefined,
   ) {
     this.opts = {
       maxStreams: 500, perUser: 5, pingMs: 25_000, recheckMs: 60_000, pollMs: 30_000, catchUpLimit: 200,
@@ -131,16 +140,22 @@ export class NotificationStreamHub {
   async handle(request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> {
     const principal = await this.auth.open(request);
     if (this.total >= this.opts.maxStreams) throw new AppError(429, 'TOO_MANY_STREAMS', 'Too many live connections on this server; try again shortly');
-    const viewer = viewerOf(principal.context);
-    const summary = await this.repository.summary(viewer);
+    const notifications = principal.context.role !== 'STATION';
     const topics = this.live ? acceptedTopics(headerValue(request.headers['x-live-topics']), principal.context) : [];
+    if (!notifications && topics.length === 0) {
+      // A department screen's stream is KDS_TICKET only: without it there is nothing it may receive.
+      await this.stationRefused(principal);
+      throw new AppError(403, 'STATION_NOT_ALLOWED', 'A department screen cannot do this');
+    }
+    const summary = notifications ? await this.repository.summary(viewerOf(principal.context)) : { lastSeq: 0, unreadCount: 0, actionCount: 0 };
     const live = topics.length > 0;
     const header = headerValue(request.headers['last-event-id']);
     const v2 = parseV2EventId(header);
     const parsed = v2 ?? parseEventId(header);
     let start = summary.lastSeq;
     let reset = false;
-    if (header !== undefined) {
+    // A STATION stream has no notifications: its notification seq is always 0 and never a reason for a reset.
+    if (header !== undefined && notifications) {
       if (!parsed || parsed.node !== this.opts.node || parsed.seq > summary.lastSeq || summary.lastSeq - parsed.seq > this.opts.catchUpLimit) reset = true;
       else start = parsed.seq;
     }
@@ -169,7 +184,7 @@ export class NotificationStreamHub {
       Connection: 'keep-alive',
     });
     const stream: LiveStream = {
-      id: randomUUID(), userId: principal.context.userId, principal, context: principal.context, lastSeq: start,
+      id: randomUUID(), userId: principal.context.userId, notifications, principal, context: principal.context, lastSeq: start,
       askedTopics: this.live ? headerValue(request.headers['x-live-topics']) : undefined, topics: new Set(topics), dataSeq, kitchenSet, window: { second: 0, sent: 0 }, pendingReset: new Set(), resetTimer: null,
       raw, timers: [], chain: Promise.resolve(), closed: false,
     };
@@ -339,7 +354,7 @@ export class NotificationStreamHub {
 
   /** Sends every notification change after the stream's last sequence, in order, one pump at a time per stream. */
   private pump(stream: LiveStream): void {
-    if (stream.closed) return;
+    if (stream.closed || !stream.notifications) return;
     stream.chain = stream.chain.then(async () => {
       for (;;) {
         if (stream.closed) return;
@@ -444,6 +459,12 @@ export class NotificationStreamHub {
       // drops its type (sending also checks it); a granted one adds it, with
       // a data_reset for the added types so the screen reloads what it missed.
       const accepted = acceptedTopics(stream.askedTopics, context);
+      if (!stream.notifications && accepted.length === 0) {
+        // A department screen that lost KDS_TICKET has nothing left to receive (9.2).
+        this.write(stream, 'revoked', {});
+        this.close(stream);
+        return;
+      }
       const added = accepted.filter(topic => !stream.topics.has(topic));
       const wasLive = stream.topics.size > 0;
       if (accepted.length > 0) stream.kitchenSet = await this.live.kitchenSet(context);

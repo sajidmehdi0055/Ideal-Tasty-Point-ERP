@@ -15,7 +15,7 @@
  * - Bulk mode (imports, design 4.3): changes are only collected per type and
  *   written as one BULK row per type at the end.
  */
-export type LockedRecordType = 'TRANSFER' | 'REQUISITION' | 'COUNT';
+export type LockedRecordType = 'TRANSFER' | 'REQUISITION' | 'COUNT' | 'POS_ORDER' | 'KDS_TICKET';
 
 export interface StockPair { itemId: string; locationId: string }
 

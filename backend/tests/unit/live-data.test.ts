@@ -15,7 +15,7 @@ const ctx = (role: string, permissions: string[], extra: Partial<AuthContext> = 
   ({ userId: id(90), role, branchId: 'b1', permissions: new Set(permissions), ...extra });
 const change = (over: Partial<LiveChange> = {}): LiveChange => ({
   branch_id: 'b1', type: 'TRANSFER', id: id(50), location_ids: [STORE, UPPER_FREEZER], view_permission: 'transfer.view',
-  version: '10', seq: 1, op: 'UPSERT', fields: { id: id(50) }, ...over,
+  version: '10', seq: 1, op: 'UPSERT', fields: { id: id(50) }, department_id: null, ...over,
 });
 
 describe('canSeeChange: the one visibility rule (live data design 5)', () => {
