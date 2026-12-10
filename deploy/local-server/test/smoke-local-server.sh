@@ -13,6 +13,7 @@
 # Usage (superuser of a disposable test server; nothing else is touched):
 #   PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres [PGPASSWORD=...] deploy/local-server/test/smoke-local-server.sh
 # Options: --skip-build (reuse backend/dist and frontend/dist), --keep (keep the temp folder and database).
+# SMOKE_HOOK='python3 deploy/local-server/test/browser-csp-check.py' runs a real browser against it (optional).
 # Creates database itp_smoke_<random>_test and roles itp_smoke_{own,rt}_<random>; drops them at the end.
 set -euo pipefail
 
@@ -22,7 +23,7 @@ for arg in "$@"; do
   case "$arg" in
     --skip-build) SKIP_BUILD=1 ;;
     --keep) KEEP=1 ;;
-    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
     *) echo "unknown option $arg" >&2; exit 2 ;;
   esac
 done
@@ -39,8 +40,8 @@ DB="itp_smoke_${SUFFIX}_test"
 OWNER_ROLE="itp_smoke_own_${SUFFIX}"
 RUNTIME_ROLE="itp_smoke_rt_${SUFFIX}"
 ROOT="$(mktemp -d -t itp-local-server-XXXXXX)"
-CONFIG="$ROOT/config"; LOGS="$ROOT/logs"; RUN="$ROOT/run"
-mkdir -p "$CONFIG" "$LOGS" "$RUN"
+CONFIG="$ROOT/config"; LOGS="$ROOT/logs"; RUN="$ROOT/run"; CONTROL="$ROOT/control"
+mkdir -p "$CONFIG" "$LOGS" "$RUN" "$CONTROL"
 chmod 700 "$ROOT" "$CONFIG"
 API_PID=""
 STREAM_PID=""
@@ -86,7 +87,7 @@ NOTIFICATION_WORKER=on
 HOST=127.0.0.1
 PORT=$PORT
 FRONTEND_DIST=$FRONTEND/dist
-STOP_FILE=$RUN/stop.flag
+STOP_FILE=$CONTROL/stop.flag
 EOF
 umask 022
 log "layout in $ROOT (port $PORT, database $DB)"
@@ -131,7 +132,7 @@ OWNER_USER="smoke.owner"; OWNER_PASS="Smoke-owner-$(secret 6)"
 pass "first Owner and demo data"
 
 # --- run-api.ps1: one process, settings from erp.env ------------------------------------------------
-rm -f "$RUN/stop.flag"
+rm -f "$CONTROL/stop.flag"
 (cd "$BACKEND" && exec env -i PATH="$PATH" HOME="$ROOT" node --env-file="$CONFIG/erp.env" "$BACKEND/dist/server.js" >"$LOGS/api.log" 2>"$LOGS/api.err.log") &
 API_PID=$!
 BASE="http://127.0.0.1:$PORT"
@@ -155,7 +156,10 @@ pass "GET /api/health without login: {\"status\":\"ok\"} only"
 grep -q '<div id="root">' "$B" || fail "index.html content"
 [ "$(header cache-control)" = "no-cache" ] || fail "index cache-control"
 [ "$(get "$BASE/inventory/items")" = 200 ] && grep -q '<div id="root">' "$B" || fail "deep link"
-pass "web app at / and deep links (index.html, no-cache)"
+CSP="$(header content-security-policy)"
+case "$CSP" in *"default-src 'self'"*"script-src 'self' 'sha256-"*"frame-ancestors 'none'"*) ;; *) fail "Content-Security-Policy on the page: $CSP";; esac
+case "$CSP" in *"script-src"*unsafe-inline*"style-src"*) fail "script-src must not allow unsafe-inline";; esac
+pass "web app at / and deep links (index.html, no-cache, Content-Security-Policy with the inline script's hash)"
 
 ASSET="$(grep -o '/assets/[^"]*\.js' "$FRONTEND/dist/index.html" | head -1)"
 [ -n "$ASSET" ] || fail "no script asset in index.html"
@@ -226,8 +230,21 @@ NOTES="$(auth "$OWNER_TOKEN" "$BASE/api/notifications")"
 pass "GET /api/notifications lists the Owner's notification for the demand"
 kill "$STREAM_PID" 2>/dev/null || true; wait "$STREAM_PID" 2>/dev/null || true; STREAM_PID=""
 
+# Optional: a command run against the live server (e.g. test/browser-csp-check.py), with
+# SMOKE_BASE, SMOKE_OWNER_USER and SMOKE_OWNER_PASS in its environment.
+if [ -n "${SMOKE_HOOK:-}" ]; then
+  SMOKE_BASE="$BASE" SMOKE_OWNER_USER="$OWNER_USER" SMOKE_OWNER_PASS="$OWNER_PASS" bash -c "$SMOKE_HOOK" || fail "SMOKE_HOOK failed"
+  pass "SMOKE_HOOK: $SMOKE_HOOK"
+fi
+
+# update.ps1 / install.ps1 -ExpectedCommit: 'git bundle list-heads' prints '<40 hex> refs/heads/<branch>'.
+HEAD_COMMIT="$(git -C "$REPO" rev-parse HEAD)"
+git -C "$REPO" bundle create "$ROOT/test.bundle" HEAD "$(git -C "$REPO" rev-parse --abbrev-ref HEAD)" >/dev/null 2>&1
+git bundle list-heads "$ROOT/test.bundle" | grep -Eq "^$HEAD_COMMIT refs/heads/[A-Za-z0-9/_.-]+$" || fail "git bundle list-heads format"
+pass "bundle head readable as '<commit> refs/heads/<branch>' (the -ExpectedCommit check)"
+
 # --- stop.ps1: graceful stop by the stop file -------------------------------------------------------------
-date -Is > "$RUN/stop.flag"
+date -Is > "$CONTROL/stop.flag"
 EXIT_CODE=""
 for _ in $(seq 1 30); do
   if ! kill -0 "$API_PID" 2>/dev/null; then wait "$API_PID" && EXIT_CODE=0 || EXIT_CODE=$?; break; fi

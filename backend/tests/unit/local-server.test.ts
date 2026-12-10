@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,7 +9,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { AuthContext } from '../../src/auth/context.js';
 import { AppError } from '../../src/errors.js';
 import { registerHttpPerformanceHooks } from '../../src/http/performance-hooks.js';
-import { registerStaticFrontend } from '../../src/http/static-frontend.js';
+import { contentSecurityPolicy, registerStaticFrontend } from '../../src/http/static-frontend.js';
 import { registerHealthRoutes, type HealthWorkerState } from '../../src/platform/health/health-routes.js';
 
 /** ADR-0022 local server: the API serves the built frontend and a health check on one port. */
@@ -18,7 +19,7 @@ afterEach(async () => { await Promise.all(apps.splice(0).map(app => app.close())
 
 let base: string;
 let dist: string;
-const indexHtml = `<!doctype html><html><head><script type="module" src="/assets/index-abc123.js"></script></head><body><div id="root"></div>${' '.repeat(2000)}</body></html>`;
+const indexHtml = `<!doctype html><html><head><script>var t = 1;</script><script type="module" src="/assets/index-abc123.js"></script></head><body><div id="root"></div>${' '.repeat(2000)}</body></html>`;
 const bigJs = `console.log(${JSON.stringify('x'.repeat(5000))});`;
 
 beforeAll(() => {
@@ -101,6 +102,19 @@ describe('built frontend served by the API (ADR-0022)', () => {
       expect(res.body).not.toContain('OUTSIDE-CONTENT');
       expect(res.body).not.toContain('SECRET');
     }
+  });
+
+  it('sends a Content-Security-Policy with the page: own origin only, inline scripts by hash, no framing', async () => {
+    const app = await staticApp();
+    const csp = (await app.inject({ method: 'GET', url: '/' })).headers['content-security-policy'] as string;
+    expect(csp).toBe(contentSecurityPolicy(indexHtml));
+    const hash = createHash('sha256').update('var t = 1;').digest('base64');
+    expect(csp).toContain(`script-src 'self' 'sha256-${hash}'`);
+    expect(csp).not.toMatch(/script-src[^;]*unsafe/);
+    for (const part of ["default-src 'self'", "connect-src 'self'", "object-src 'none'", "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'"]) {
+      expect(csp).toContain(part);
+    }
+    expect((await app.inject({ method: 'GET', url: '/assets/style-1.css' })).headers['content-security-policy']).toBeUndefined();
   });
 
   it('refuses a relative folder or one without index.html', async () => {

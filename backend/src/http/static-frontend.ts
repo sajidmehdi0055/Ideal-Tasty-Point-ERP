@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -19,6 +20,10 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
  * - Caching: `/assets/*` (Vite's hashed names) one year, immutable;
  *   everything else, especially `index.html`, `no-cache` so an update is
  *   seen on the next load.
+ * - The page carries a Content-Security-Policy: scripts, styles, fonts and
+ *   connections only from this server; the page's own inline scripts (the
+ *   theme script in index.html) are allowed by their SHA-256, computed from
+ *   the built file at start; no framing, no plugins, forms only to this server.
  * - Bodies are sent as buffers, so the existing compression hook
  *   (http/performance-hooks.ts, unchanged) compresses HTML, CSS and JS by
  *   its own rules.
@@ -76,6 +81,30 @@ function pathParts(url: string): string[] | null {
   return parts;
 }
 
+/**
+ * The policy for index.html. Inline scripts without `src` are allowed by hash
+ * (no 'unsafe-inline' for scripts). Inline style attributes written by the
+ * app's own code are needed by the UI, so styles allow 'unsafe-inline'.
+ */
+export function contentSecurityPolicy(indexHtml: string): string {
+  const hashes: string[] = [];
+  for (const match of indexHtml.matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/gi)) {
+    hashes.push(`'sha256-${createHash('sha256').update(match[1] ?? '', 'utf8').digest('base64')}'`);
+  }
+  return [
+    "default-src 'self'",
+    `script-src ${["'self'", ...hashes].join(' ')}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; ');
+}
+
 async function regularFile(path: string): Promise<boolean> {
   try {
     return (await stat(path)).isFile();
@@ -89,6 +118,8 @@ export async function registerStaticFrontend(app: FastifyInstance, options: Stat
   const root = await realpath(resolve(options.root));
   const indexPath = join(root, 'index.html');
   if (!(await regularFile(indexPath))) throw new Error(`FRONTEND_DIST has no index.html: ${root}`);
+  // Computed once: an update replaces dist while the API is stopped.
+  const csp = contentSecurityPolicy(await readFile(indexPath, 'utf8'));
 
   async function send(reply: FastifyReply, file: string, cacheControl: string) {
     const body = await readFile(file);
@@ -98,6 +129,7 @@ export async function registerStaticFrontend(app: FastifyInstance, options: Stat
     if (file === indexPath) {
       reply.header('x-frame-options', 'DENY');
       reply.header('referrer-policy', 'same-origin');
+      reply.header('content-security-policy', csp);
     }
     return reply.code(200).send(body);
   }

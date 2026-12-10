@@ -4,7 +4,8 @@
   Run in PowerShell opened with "Run as administrator", best when nobody is using the ERP.
 
 .DESCRIPTION
-   1. Checks the bundle (git bundle verify) and that the new version is a fast-forward of
+   1. Checks that the bundle carries exactly the commit named with -ExpectedCommit (the
+      Master sends that id separately from the file), then the bundle (git bundle verify) and that the new version is a fast-forward of
       the installed one (never a rewrite of history). Already up to date: nothing happens.
    2. Backup first (backup.ps1, as every night). No backup = no update.
    3. Stops the ERP (stays stopped until the update finishes, also over a restart).
@@ -24,13 +25,19 @@
 .PARAMETER Bundle
   The .bundle file the Master gave you, e.g. E:\itp-erp-20261215.bundle.
 
+.PARAMETER ExpectedCommit
+  The full commit id (40 characters) of the new version, sent by the Master separately
+  from the bundle file. A bundle with any other content is refused.
+
 .EXAMPLE
-  powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\ITP-ERP\app\deploy\local-server\update.ps1 -Bundle E:\itp-erp-20261215.bundle
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\ITP-ERP\app\deploy\local-server\update.ps1 -Bundle E:\itp-erp-20261215.bundle -ExpectedCommit <40-character id from the Master>
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
     [string]$Bundle,
+    [Parameter(Mandatory = $true)]
+    [string]$ExpectedCommit,
     [string]$InstallRoot = 'C:\ITP-ERP'
 )
 
@@ -64,6 +71,8 @@ try {
 
     Phase 'Checking the bundle'
     $bundlePath = (Resolve-Path -LiteralPath $Bundle).ProviderPath
+    # The commit id comes from the Master by another way than the file: a changed bundle is refused here.
+    Assert-ItpBundleCommit $settings.GitExe $bundlePath $branch $ExpectedCommit
     [void](Invoke-ItpGit $settings $paths @('bundle', 'verify', $bundlePath))
     $dirty = @(Invoke-ItpGit $settings $paths @('status', '--porcelain', '--untracked-files=no') | Where-Object { "$_".Trim() -ne '' })
     if ($dirty.Count -gt 0) { throw "the program folder has local changes ($($dirty.Count) file(s)); nothing was changed. Ask the Master." }
@@ -72,6 +81,7 @@ try {
     [void](Invoke-ItpGit $settings $paths @('fetch', '--no-tags', $bundlePath, "refs/heads/${branch}"))
     $oldCommit = (@(Invoke-ItpGit $settings $paths @('rev-parse', 'HEAD'))[0]).Trim()
     $newCommit = (@(Invoke-ItpGit $settings $paths @('rev-parse', 'FETCH_HEAD'))[0]).Trim()
+    if ($newCommit -cne $ExpectedCommit) { throw "the fetched version ($newCommit) is not the expected one. Nothing was changed. Ask the Master." }
     if ($oldCommit -eq $newCommit) {
         Write-Host "Already up to date ($($oldCommit.Substring(0, 10))). Nothing changed."
         $exitCode = 0
@@ -93,7 +103,7 @@ try {
     $migrationsBefore = Get-ItpMigrationCount $settings $paths
 
     Phase 'Stopping the ERP'
-    Stop-ItpApi $paths -Disable
+    Stop-ItpApi $paths
     $stopped = $true
 
     Phase 'New program version'
@@ -130,7 +140,7 @@ try {
         if ($migrationsBefore -ge 0 -and $migrationsNow -eq $migrationsBefore) {
             Write-Host 'No database change was made. Going back to the old version...'
             try {
-                Stop-ItpApi $paths -Disable
+                Stop-ItpApi $paths
                 # The program folder is a deployment copy with no local work (checked above): set it back.
                 [void](Invoke-ItpGit $settings $paths @('reset', '--hard', $oldCommit))
                 $backendLock = Test-Changed $settings $paths $newCommit $oldCommit 'backend/package-lock.json'
@@ -146,7 +156,7 @@ try {
                 Write-Host 'The ERP may be stopped. Run status.ps1 and call the Master.' -ForegroundColor Red
             }
         } else {
-            try { Stop-ItpApi $paths -Disable } catch { Write-Host ('Could not stop the API: ' + $_.Exception.Message) }
+            try { Stop-ItpApi $paths } catch { Write-Host ('Could not stop the API: ' + $_.Exception.Message) }
             Write-Host 'UPDATE FAILED - ERP STOPPED.' -ForegroundColor Red
             Write-Host 'The database was already changed by the new version, so the old version is not started on it.' -ForegroundColor Red
             Write-Host "Backup made just before the update: $backupFile" -ForegroundColor Red

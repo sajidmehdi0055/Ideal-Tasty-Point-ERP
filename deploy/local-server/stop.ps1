@@ -10,8 +10,7 @@
   database transaction. The database (PostgreSQL service) keeps running, so the
   nightly backup still works.
 
-  The ERP starts again at the next Windows start, or with start.ps1. With -Disable it
-  stays stopped also after a Windows restart, until start.ps1 is run.
+  The ERP stays stopped, also after a Windows restart, until start.ps1 is run.
 
 .EXAMPLE
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\ITP-ERP\app\deploy\local-server\stop.ps1
@@ -20,8 +19,7 @@
 param(
     [string]$InstallRoot = 'C:\ITP-ERP',
     [ValidateRange(5, 300)]
-    [int]$TimeoutSeconds = 20,
-    [switch]$Disable
+    [int]$TimeoutSeconds = 20
 )
 
 Set-StrictMode -Version 2.0
@@ -33,13 +31,9 @@ try {
     Assert-ItpAdmin
     $paths = Get-ItpPaths $InstallRoot
     [void](Get-ItpSettings $paths)
-    Stop-ItpApi $paths -TimeoutSeconds $TimeoutSeconds -Disable:$Disable
+    Stop-ItpApi $paths -TimeoutSeconds $TimeoutSeconds
     if (Get-ItpApiProcess $paths) { throw 'the API process is still running' }
-    if ($Disable) {
-        Write-Host 'ERP STOPPED (stays stopped after a restart until start.ps1 is run)' -ForegroundColor Yellow
-    } else {
-        Write-Host 'ERP STOPPED (starts again at the next Windows start, or with start.ps1)' -ForegroundColor Yellow
-    }
+    Write-Host 'ERP STOPPED (stays stopped, also after a restart, until start.ps1 is run)' -ForegroundColor Yellow
     $exitCode = 0
 } catch {
     Write-Host ('STOP FAILED: ' + $_.Exception.Message) -ForegroundColor Red

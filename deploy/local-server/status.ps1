@@ -70,7 +70,7 @@ try {
     if ($proc) { $procText = "process $($proc.Id), up since $($proc.StartTime.ToString('yyyy-MM-dd HH:mm'))" }
     if ($health -eq 'ok' -or $health -eq 'degraded') { Report 'OK' 'API' "answering on port $($settings.Port); task $taskState; $procText" }
     elseif (Test-Path -LiteralPath $paths.StopFlag) { Report 'FAIL' 'API' "stopped on request (stop.ps1 / update.ps1); task $taskState. Start with start.ps1" }
-    else { Report 'FAIL' 'API' "health '$health'; task $taskState; $procText. See the newest api-*.err.log in $($paths.Logs)" }
+    else { Report 'FAIL' 'API' "health '$health'; task $taskState; $procText. See the newest api-*.err.log in $($paths.ApiLogs)" }
 
     # Worker (runs inside the API process)
     if ($health -eq 'ok') {

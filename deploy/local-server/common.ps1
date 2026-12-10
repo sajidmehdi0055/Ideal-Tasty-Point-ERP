@@ -49,11 +49,14 @@ function Get-ItpPaths([string]$InstallRoot) {
         App        = Join-Path $root 'app'
         Config     = $config
         Logs       = $logs
+        ApiLogs    = Join-Path $logs 'api'
         Run        = $run
+        Control    = Join-Path $root 'control'
+        Marker     = Join-Path $root 'itp-erp-install.marker'
         Settings   = Join-Path $config 'settings.json'
         EnvFile    = Join-Path $config 'erp.env'
         PgPass     = Join-Path $config 'pgpass.conf'
-        StopFlag   = Join-Path $run 'stop.flag'
+        StopFlag   = Join-Path (Join-Path $root 'control') 'stop.flag'
         PidFile    = Join-Path $run 'api.pid'
         LastBackup = Join-Path $logs 'last-backup.json'
     }
@@ -121,6 +124,64 @@ function Set-ItpAcl {
         $acl.AddAccessRule($rule)
     }
     Set-Acl -LiteralPath $Path -AclObject $acl
+}
+
+# Owner of a file or folder as a SID string.
+function Get-ItpOwnerSid([string]$Path) {
+    return (Get-Acl -LiteralPath $Path).GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+}
+
+function Test-ItpReparsePoint([string]$Path) {
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if (-not $item) { return $false }
+    return [bool]($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)
+}
+
+# Makes Administrators the owner of a folder and everything in it, so that no
+# earlier owner keeps the right to change permissions there.
+function Set-ItpOwnerRecursive([string]$Path) {
+    $code = Invoke-ItpNative -FilePath 'icacls.exe' -ArgumentList @($Path, '/setowner', ('*' + $script:ItpSidAdministrators), '/T', '/C', '/L', '/Q')
+    if ($code -ne 0) { throw "could not set the owner of $Path (icacls exit code $code)" }
+}
+
+# Removes every permission given directly on a folder and the things inside it:
+# only what the parent folder passes on remains.
+function Reset-ItpInheritedAcl([string]$Path) {
+    $code = Invoke-ItpNative -FilePath 'icacls.exe' -ArgumentList @($Path, '/reset', '/T', '/C', '/L', '/Q')
+    if ($code -ne 0) { throw "could not reset the permissions of $Path (icacls exit code $code)" }
+}
+
+function Assert-ItpCommitHash([string]$Value) {
+    if ($Value -cnotmatch '^[0-9a-f]{40}$') {
+        throw '-ExpectedCommit must be the full commit id (40 characters 0-9 a-f) that the Master sent you separately from the bundle.'
+    }
+}
+
+# The commit a bundle carries for a branch (git bundle list-heads), or $null.
+function Get-ItpBundleHead([string]$GitExe, [string]$Bundle, [string]$Branch) {
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $lines = & $GitExe bundle list-heads $Bundle 2>&1 | ForEach-Object { "$_" }
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $saved
+    }
+    if ($code -ne 0) { throw "git bundle list-heads failed (exit code $code): is $Bundle a bundle file?" }
+    foreach ($line in $lines) {
+        if ($line -cmatch ('^([0-9a-f]{40}) refs/heads/' + [regex]::Escape($Branch) + '$')) { return $Matches[1] }
+    }
+    return $null
+}
+
+# Refuses a bundle whose branch head is not exactly the commit the Master named.
+function Assert-ItpBundleCommit([string]$GitExe, [string]$Bundle, [string]$Branch, [string]$ExpectedCommit) {
+    Assert-ItpCommitHash $ExpectedCommit
+    $head = Get-ItpBundleHead $GitExe $Bundle $Branch
+    if (-not $head) { throw "the bundle has no branch '$Branch'. Nothing was changed. Ask the Master." }
+    if ($head -cne $ExpectedCommit) {
+        throw "the bundle is NOT the version the Master named (bundle: $head, expected: $ExpectedCommit). Nothing was changed. Do not use this file; ask the Master."
+    }
 }
 
 # Writes a text file (UTF-8 without BOM) whose permissions are set BEFORE the
@@ -302,6 +363,7 @@ function Get-ItpApiProcess($Paths) {
     $apiId = 0
     if (-not [int]::TryParse($text, [ref]$apiId)) { return $null }
     $proc = Get-Process -Id $apiId -ErrorAction SilentlyContinue
+    # run\api.pid is written by the low-rights account: only ever accept a node process.
     if ($proc -and $proc.ProcessName -eq 'node') { return $proc }
     return $null
 }
@@ -343,13 +405,15 @@ function Start-ItpApi($Settings, $Paths) {
     if ($task.State -ne 'Running') { Start-ScheduledTask -TaskName $script:ItpApiTaskName }
 }
 
+# Stays stopped (task disabled, stop file present) until Start-ItpApi.
 # Graceful stop: the stop file makes the API end its streams, finish the
 # notification event in flight and close the database pool; the supervisor
 # (run-api.ps1) then ends too. Forced only after $TimeoutSeconds: even then no
 # data is lost, because every change is one database transaction.
-function Stop-ItpApi($Paths, [int]$TimeoutSeconds = 20, [switch]$Disable) {
+function Stop-ItpApi($Paths, [int]$TimeoutSeconds = 20) {
+    # control\stop.flag: only administrators can create or remove it; the API account can only read it.
     Write-ItpTextFile $Paths.StopFlag ('stop requested ' + (Get-Date -Format 's'))
-    if ($Disable) { Disable-ScheduledTask -TaskName $script:ItpApiTaskName | Out-Null }
+    Disable-ScheduledTask -TaskName $script:ItpApiTaskName | Out-Null
     $proc = Get-ItpApiProcess $Paths
     if ($proc) {
         if (-not $proc.WaitForExit($TimeoutSeconds * 1000)) {

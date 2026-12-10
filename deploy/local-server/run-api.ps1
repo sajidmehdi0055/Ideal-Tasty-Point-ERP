@@ -8,8 +8,8 @@
   one port). When node stops for any reason other than stop.ps1 / update.ps1, it is
   started again after 5 seconds, then 10, 20, 40 and at most 60 seconds between
   attempts; the wait goes back to 5 seconds after a run of more than 5 minutes.
-  The API's output goes to logs\api-<time>.log / .err.log (kept 30 days); this
-  script's own lines go to logs\supervisor.log. Never prints a secret.
+  The API's output goes to logs\api\api-<time>.log / .err.log (kept 30 days); this
+  script's own lines go to logs\api\supervisor.log. Never prints a secret.
   Do not run this by hand; use start.ps1.
 #>
 [CmdletBinding()]
@@ -23,10 +23,10 @@ $ErrorActionPreference = 'Stop'
 
 $paths = Get-ItpPaths $InstallRoot
 $settings = Get-ItpSettings $paths
-function Log([string]$Message) { Write-ItpLog $paths.Logs 'supervisor' $Message }
+function Log([string]$Message) { Write-ItpLog $paths.ApiLogs 'supervisor' $Message }
 
-# Starting the task means "run": a stop request from before is cleared.
-if (Test-Path -LiteralPath $paths.StopFlag) { Remove-Item -LiteralPath $paths.StopFlag -Force }
+# A stop request (stop.ps1, update.ps1) stays until start.ps1 removes it; this account cannot.
+if (Test-Path -LiteralPath $paths.StopFlag) { Log 'stop file present; not starting (use start.ps1)'; exit 0 }
 
 # A node.exe left over from an earlier supervisor (e.g. the task was ended) holds the port: end it.
 $leftover = Get-ItpApiProcess $paths
@@ -41,11 +41,11 @@ $serverJs = Join-Path $backendDir 'dist\server.js'
 $delay = 5
 Log "supervisor started (port $($settings.Port))"
 while ($true) {
-    $supervisorLog = Join-Path $paths.Logs 'supervisor.log'
+    $supervisorLog = Join-Path $paths.ApiLogs 'supervisor.log'
     if ((Test-Path -LiteralPath $supervisorLog) -and (Get-Item -LiteralPath $supervisorLog).Length -gt 5MB) {
         Move-Item -LiteralPath $supervisorLog -Destination "$supervisorLog.1" -Force
     }
-    Remove-ItpOldFiles $paths.Logs 'api-*.log' 30
+    Remove-ItpOldFiles $paths.ApiLogs 'api-*.log' 30
     if (-not (Test-Path -LiteralPath $serverJs -PathType Leaf)) {
         Log "missing $serverJs (build not finished?); waiting 60 s"
         Start-Sleep -Seconds 60
@@ -53,8 +53,8 @@ while ($true) {
         continue
     }
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-    $outLog = Join-Path $paths.Logs "api-$stamp.log"
-    $errLog = Join-Path $paths.Logs "api-$stamp.err.log"
+    $outLog = Join-Path $paths.ApiLogs "api-$stamp.log"
+    $errLog = Join-Path $paths.ApiLogs "api-$stamp.err.log"
     $arguments = '--env-file="{0}" "{1}"' -f $paths.EnvFile, $serverJs
     $started = Get-Date
     $proc = Start-Process -FilePath $settings.NodeExe -ArgumentList $arguments -WorkingDirectory $backendDir `

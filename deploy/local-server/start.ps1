@@ -34,7 +34,7 @@ try {
         foreach ($ip in Get-ItpLanAddresses) { Write-Host "Staff:      http://${ip}:$($settings.Port)/" }
         $exitCode = 0
     } else {
-        Write-Host "ERP NOT HEALTHY (status: $status). Run status.ps1 and look at the newest files in $($paths.Logs)." -ForegroundColor Red
+        Write-Host "ERP NOT HEALTHY (status: $status). Run status.ps1 and look at the newest files in $($paths.ApiLogs)." -ForegroundColor Red
     }
 } catch {
     Write-Host ('START FAILED: ' + $_.Exception.Message) -ForegroundColor Red

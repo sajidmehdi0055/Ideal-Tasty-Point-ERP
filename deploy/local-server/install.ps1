@@ -10,10 +10,12 @@
 
    1. Checks: administrator, Windows, memory, disk, Node.js 24, npm, Git, PostgreSQL 17
       (client programs and Windows service), the ERP port.
-   2. Folders <InstallRoot>\config, logs, run with restricted permissions
-      (SYSTEM and Administrators; LOCAL SERVICE, which runs the API, may read
-      the program and erp.env and write logs).
-   3. Program code in <InstallRoot>\app (cloned from -Bundle on the first install).
+   2. Creates <InstallRoot> itself (an existing folder is accepted only when this
+      installer made it and it belongs to Administrators) with config, logs, run and
+      control: SYSTEM and Administrators only; LOCAL SERVICE, which runs the API, may
+      read the program, erp.env and control\stop.flag and write only logs\api and run.
+   3. Program code in <InstallRoot>\app, cloned from -Bundle after checking that the
+      bundle carries exactly -ExpectedCommit (the id the Master sends separately).
    4. Settings: config\settings.json (no secrets), config\erp.env (API settings with
       the generated AUTH_JWT_SECRET and database password) and config\pgpass.conf
       (database owner login). Secrets are generated here and never shown.
@@ -36,6 +38,10 @@
 .PARAMETER Bundle
   Git bundle with the program (first install only, when <InstallRoot>\app does not exist yet).
 
+.PARAMETER ExpectedCommit
+  The full commit id (40 characters) of the program version, sent by the Master separately
+  from the bundle file. Required with -Bundle: a bundle with any other content is refused.
+
 .PARAMETER Port
   The ERP's web port on the LAN. Default 8080.
 
@@ -46,12 +52,13 @@
   Optional second copy of every backup, e.g. on a USB drive: E:\ITP-ERP-Backups.
 
 .EXAMPLE
-  powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\ITP-ERP\app\deploy\local-server\install.ps1 -BackupFolder D:\ITP-ERP-Backups -CopyFolder E:\ITP-ERP-Backups
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\ITP-ERP\app\deploy\local-server\install.ps1 -Bundle E:\itp-erp.bundle -ExpectedCommit <40-character id from the Master> -BackupFolder D:\ITP-ERP-Backups -CopyFolder E:\ITP-ERP-Backups
 #>
 [CmdletBinding()]
 param(
     [string]$InstallRoot = 'C:\ITP-ERP',
     [string]$Bundle = '',
+    [string]$ExpectedCommit = '',
     [string]$Branch = 'main',
     [ValidateRange(80, 65535)]
     [int]$Port = 8080,
@@ -179,9 +186,9 @@ try {
 
     # On a re-run, stop the running ERP first (it holds the port and the build folders).
     $apiTask = Get-ScheduledTask -TaskName $ItpApiTaskName -ErrorAction SilentlyContinue
-    if ($apiTask -and (Test-Path -LiteralPath $paths.Run)) {
+    if ($apiTask -and (Test-Path -LiteralPath $paths.Control)) {
         Write-Host '  The ERP is installed already: stopping it for the update of the installation.'
-        Stop-ItpApi $paths -Disable
+        Stop-ItpApi $paths
     }
     $listener = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($listener) {
@@ -194,15 +201,43 @@ try {
 
     # ------------------------------------------------------------------------------
     Step 2 'Folders and permissions'
-    foreach ($dir in @($paths.Root, $paths.Config, $paths.Logs, $paths.Run)) {
-        if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir) }
+    # The ERP folder is created here, by this script. An existing folder is used only when it is
+    # this installer's own (marker file), is a real folder and belongs to Administrators or SYSTEM:
+    # a folder prepared by someone else could keep rights for its earlier owner.
+    $trustedOwners = @($ItpSidAdministrators, $ItpSidSystem)
+    if (Test-Path -LiteralPath $paths.Root) {
+        if (-not (Test-Path -LiteralPath $paths.Marker -PathType Leaf)) {
+            throw "$($paths.Root) already exists and was not created by this installer. Move it away (or choose another -InstallRoot) and run again."
+        }
+        foreach ($dir in @($paths.Root, $paths.App, $paths.Config, $paths.Logs, $paths.ApiLogs, $paths.Run, $paths.Control)) {
+            if (Test-ItpReparsePoint $dir) { throw "$dir is a link, not a real folder. Nothing was changed. Ask the Master." }
+        }
+        $rootOwner = Get-ItpOwnerSid $paths.Root
+        if ($trustedOwners -notcontains $rootOwner) {
+            throw "$($paths.Root) belongs to another account ($rootOwner), not to Administrators. Nothing was changed. Ask the Master."
+        }
+    } else {
+        [void](New-Item -ItemType Directory -Path $paths.Root)
+        Set-ItpOwnerRecursive $paths.Root
+        Set-ItpAcl -Path $paths.Root -ReadSids @($ItpSidLocalService) -Directory
+        Write-ItpTextFile $paths.Marker "ITP ERP local server (ADR-0022). Created by install.ps1.`r`n"
     }
     # Root (and app): read for LOCAL SERVICE; nobody else but SYSTEM and Administrators.
     Set-ItpAcl -Path $paths.Root -ReadSids @($ItpSidLocalService) -Directory
+    foreach ($dir in @($paths.Config, $paths.Logs, $paths.ApiLogs, $paths.Run, $paths.Control)) {
+        if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir) }
+    }
+    # config: settings and erp.env readable by the API account (pgpass.conf has its own, tighter permissions).
     Set-ItpAcl -Path $paths.Config -ReadSids @($ItpSidLocalService) -Directory
-    Set-ItpAcl -Path $paths.Logs -ModifySids @($ItpSidLocalService) -Directory
+    # logs: install / update / backup records and last-backup.json; administrators only.
+    Set-ItpAcl -Path $paths.Logs -Directory
+    # logs\api and run: the only places the API account may write (its own logs and api.pid).
+    Set-ItpAcl -Path $paths.ApiLogs -ModifySids @($ItpSidLocalService) -Directory
     Set-ItpAcl -Path $paths.Run -ModifySids @($ItpSidLocalService) -Directory
-    Ok "$($paths.Root) (config, logs, run)"
+    # control: stop.flag. The API account can read it, never create or remove it.
+    Set-ItpAcl -Path $paths.Control -ReadSids @($ItpSidLocalService) -Directory
+    Set-ItpOwnerRecursive $paths.Root
+    Ok "$($paths.Root) (config, logs, run, control), owner Administrators"
     $transcriptPath = Join-Path $paths.Logs ('install-{0}.log' -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
     Start-Transcript -LiteralPath $transcriptPath | Out-Null
     $transcript = $true
@@ -221,13 +256,26 @@ try {
     Step 3 'Program code'
     if (-not (Test-Path -LiteralPath (Join-Path $paths.App '.git'))) {
         if (Test-Path -LiteralPath $paths.App) { throw "$($paths.App) exists but is not a Git copy of the ERP. Move it away and run again." }
-        if (-not $Bundle) { throw "No program in $($paths.App). Give the bundle: -Bundle E:\itp-erp.bundle" }
+        if (-not $Bundle) { throw "No program in $($paths.App). Give the bundle: -Bundle E:\itp-erp.bundle -ExpectedCommit <id from the Master>" }
         if (-not (Test-Path -LiteralPath $Bundle -PathType Leaf)) { throw "Bundle not found: $Bundle" }
+        if (-not $ExpectedCommit) { throw '-ExpectedCommit is required with -Bundle: the full commit id the Master sent you separately from the bundle file.' }
+        Assert-ItpBundleCommit $gitCmd.Source $Bundle $Branch $ExpectedCommit
         Invoke-ItpNativeChecked -FilePath $gitCmd.Source -ArgumentList @('bundle', 'verify', $Bundle) -What 'git bundle verify'
         Invoke-ItpNativeChecked -FilePath $gitCmd.Source -ArgumentList @('clone', '--branch', $Branch, $Bundle, $paths.App) -What 'git clone'
     }
-    # Permissions of the root are passed on to the program folder.
-    Set-ItpAcl -Path $paths.Root -ReadSids @($ItpSidLocalService) -Directory
+    if (Test-ItpReparsePoint $paths.App) { throw "$($paths.App) is a link, not a real folder. Ask the Master." }
+    # The program folder: owner Administrators, and only the permissions the root passes on.
+    Set-ItpOwnerRecursive $paths.App
+    Reset-ItpInheritedAcl $paths.App
+    if ($ExpectedCommit) {
+        Assert-ItpCommitHash $ExpectedCommit
+        $safeDir = 'safe.directory=' + ($paths.App -replace '\\', '/')
+        $installedCommit = (& $gitCmd.Source -c $safeDir -C $paths.App rev-parse HEAD).Trim()
+        if ($installedCommit -cne $ExpectedCommit) {
+            throw "The program in $($paths.App) is version $installedCommit, not the expected $ExpectedCommit. Ask the Master."
+        }
+        Ok "Program version $ExpectedCommit"
+    }
 
     # ------------------------------------------------------------------------------
     Step 4 'Settings and secrets'
@@ -286,6 +334,9 @@ try {
     } else {
         Ok 'Existing erp.env and pgpass.conf kept'
     }
+    # The permissions of the two secret files are set again on every run.
+    Set-ItpAcl -Path $paths.PgPass
+    Set-ItpAcl -Path $paths.EnvFile -ReadSids @($ItpSidLocalService)
     # Non-secret lines are refreshed on every run.
     Set-EnvLine $paths.EnvFile 'HOST' '0.0.0.0'
     Set-EnvLine $paths.EnvFile 'PORT' ([string]$Port)
@@ -467,7 +518,7 @@ SELECT pg_catalog.pg_get_userbyid(datdba) FROM pg_database WHERE datname = '{{DB
     Step 11 'Starting the ERP'
     Start-ItpApi $settings $paths
     $status = Wait-ItpHealth $Port 120
-    if ($status -ne 'ok') { throw "The ERP did not become healthy (status: $status). See $($paths.Logs) and run status.ps1." }
+    if ($status -ne 'ok') { throw "The ERP did not become healthy (status: $status). See $($paths.ApiLogs) and run status.ps1." }
     Ok 'ERP is running (health: ok)'
 
     # The first backup now, by the scheduled task itself (as SYSTEM): proves the nightly task works.

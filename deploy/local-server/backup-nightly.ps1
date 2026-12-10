@@ -10,7 +10,9 @@
      than RetentionDays there. The database owner login comes from config\pgpass.conf.
   2. If CopyFolder is set (a USB drive or a second disk): copies both files there, checks
      the SHA-256 of the copy, and removes copies older than RetentionDays there (only files
-     named exactly like ERP backups). A missing USB drive is reported, the backup itself
+     named exactly like ERP backups). A copy folder this script creates on an NTFS drive is
+     for SYSTEM and Administrators only. The copies are NOT encrypted: protect a USB drive
+     with BitLocker To Go. A missing USB drive is reported, the backup itself
      still counts.
   3. Writes logs\last-backup.json (time, file, result; no secrets) for status.ps1, and
      appends everything to logs\backup-<yyyyMM>.log.
@@ -49,7 +51,12 @@ try {
         try {
             $drive = [System.IO.Path]::GetPathRoot([System.IO.Path]::GetFullPath($settings.CopyFolder))
             if (-not (Test-Path -LiteralPath $drive)) { throw "drive $drive is not connected" }
-            if (-not (Test-Path -LiteralPath $settings.CopyFolder)) { [void](New-Item -ItemType Directory -Path $settings.CopyFolder) }
+            if (-not (Test-Path -LiteralPath $settings.CopyFolder)) {
+                [void](New-Item -ItemType Directory -Path $settings.CopyFolder)
+                # On an NTFS drive the copy folder is for SYSTEM and Administrators only. A FAT / exFAT
+                # USB drive has no permissions: whoever holds the drive can read the copies (encrypt it).
+                if ((New-Object System.IO.DriveInfo($drive)).DriveFormat -eq 'NTFS') { Set-ItpAcl -Path $settings.CopyFolder -Directory }
+            }
             $target = Join-Path $settings.CopyFolder (Split-Path -Leaf $result.File)
             Copy-Item -LiteralPath $result.File -Destination $target -Force
             Copy-Item -LiteralPath "$($result.File).sha256" -Destination "$target.sha256" -Force
