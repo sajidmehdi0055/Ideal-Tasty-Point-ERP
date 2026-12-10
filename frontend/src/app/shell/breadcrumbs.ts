@@ -30,6 +30,10 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
     return { title: 'Roles & permissions', crumbs: ['Administration', 'Roles & permissions'] };
   }
   if (pathname === '/admin/import') return { title: 'Data import', crumbs: ['Administration', 'Data import'] };
+  // POS-2 (pos-2-contract 11.1).
+  if (pathname === '/pos') return { title: 'Counter', crumbs: ['POS', 'Counter'] };
+  if (pathname === '/pos/days') return { title: 'Business days', crumbs: ['POS', 'Business days'] };
+  if (pathname === '/kds') return { title: 'Kitchen screens', crumbs: ['POS', 'Kitchen screens'] };
   const pos = posBreadcrumb(pathname);
   if (pos) return pos;
   if (pathname === '/notifications') return { title: 'Notifications', crumbs: ['Notifications'] };

@@ -2,14 +2,17 @@ import type { ComponentType, SVGProps } from 'react';
 import {
   ArrowLeftRightIcon,
   BoxesIcon,
+  CalendarDaysIcon,
   ClipboardCheckIcon,
   ClipboardListIcon,
   ClipboardPenIcon,
+  MonitorIcon,
   PackageCheckIcon,
   PackageIcon,
   ReceiptTextIcon,
   SlidersHorizontalIcon,
   ShieldCheckIcon,
+  ShoppingCartIcon,
   TrendingDownIcon,
   TruckIcon,
   UploadIcon,
@@ -32,6 +35,8 @@ export interface NavItem {
    * (item and location names); the page itself stays permission-checked.
    */
   hiddenForKitchen?: boolean;
+  /** POS-2 11.1: roles that never see the entry in the sidebar ("POS setup" for a Cashier; "Kitchen screens" for a STATION). */
+  hiddenForRoles?: readonly Role[];
 }
 
 export interface NavSection {
@@ -101,9 +106,28 @@ export const NAV_SECTIONS: NavSection[] = [
     ],
   },
   {
-    // POS-1 (docs/engineering/pos-1-contract.md 8.1). POS-2 hides it for the Cashier role (12 O-5).
+    // POS-1 (docs/engineering/pos-1-contract.md 8.1); POS-2 (pos-2-contract 11.1) adds Counter, Kitchen screens and
+    // Business days, and hides POS setup for the Cashier role (POS-1 O-5).
     label: 'POS',
     items: [
+      { to: '/pos', label: 'Counter', pending: false, icon: ShoppingCartIcon, permissions: ['pos.order.view'], hiddenForKitchen: true },
+      {
+        to: '/kds',
+        label: 'Kitchen screens',
+        pending: false,
+        icon: MonitorIcon,
+        permissions: ['kds.ticket.view'],
+        hiddenForKitchen: true,
+        hiddenForRoles: ['STATION'],
+      },
+      {
+        to: '/pos/days',
+        label: 'Business days',
+        pending: false,
+        icon: CalendarDaysIcon,
+        permissions: ['pos.day.manage'],
+        hiddenForKitchen: true,
+      },
       {
         to: '/pos-setup',
         label: 'POS setup',
@@ -111,6 +135,7 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: UtensilsIcon,
         permissions: ['menu.view', 'pos.setup'],
         hiddenForKitchen: true,
+        hiddenForRoles: ['CASHIER'],
       },
     ],
   },
@@ -134,7 +159,10 @@ export const NAV_SECTIONS: NavSection[] = [
 /** The entries the signed-in user may see; a section with none left is not shown. */
 export function navSectionsFor(permissions: readonly PermissionCode[], role?: Role): NavSection[] {
   const user = { permissions: [...permissions] };
-  const visible = (item: NavItem) => canAny(user, item.permissions) && !(role === 'KITCHEN' && item.hiddenForKitchen);
+  const visible = (item: NavItem) =>
+    canAny(user, item.permissions) &&
+    !(role === 'KITCHEN' && item.hiddenForKitchen) &&
+    !(role !== undefined && item.hiddenForRoles?.includes(role));
   return NAV_SECTIONS.map(section => ({ ...section, items: section.items.filter(visible) })).filter(
     section => section.items.length > 0,
   );

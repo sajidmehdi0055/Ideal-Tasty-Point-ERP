@@ -1,0 +1,221 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Badge, Button, ErrorState, LoadingState, Modal } from '../../../design-system/components';
+import { CheckIcon, PrinterIcon } from '../../../design-system/icons';
+import { formatDateTime, formatTime } from '../../../lib/format';
+import { isNewer, LIVE_REFETCH_DEBOUNCE_MS } from '../../../lib/live';
+import { getOrder } from '../api';
+import { describePosError } from '../messages';
+import { formatMoney } from '../money';
+import type { OrderLine, OrderTicket, PosOrder, PosOrderRow } from '../types';
+import { PrintSlip } from './KitchenSlip';
+import { KitchenStatusBadge, ORDER_TYPE_LABELS, orderHandle, orderLabel, Urdu } from './shared';
+
+/**
+ * Order detail (docs/engineering/pos-2-contract.md 11.3): `GET /api/pos/orders/:id`,
+ * read again 300 ms after a newer POS_ORDER row of this order arrives while it
+ * is open. Lines by batch with each department ticket's status, the total,
+ * "Add items", "Done" (hand-over) and "Print kitchen slip" per ticket.
+ */
+export function OrderDetail({
+  orderId,
+  row,
+  canAddItems,
+  canHandOver,
+  handOverBusy,
+  onAddItems,
+  onHandOver,
+  onClose,
+}: {
+  orderId: string;
+  /** The newest board row of the order (live), if the board has it. */
+  row: PosOrderRow | undefined;
+  canAddItems: boolean;
+  canHandOver: boolean;
+  handOverBusy: boolean;
+  onAddItems: (order: PosOrder) => void;
+  onHandOver: (order: PosOrder) => void;
+  onClose: () => void;
+}) {
+  const [order, setOrder] = useState<PosOrder | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [token, setToken] = useState(0);
+  const [printing, setPrinting] = useState<OrderTicket | null>(null);
+
+  useEffect(() => {
+    let ignore = false;
+    getOrder(orderId).then(
+      answer => {
+        if (ignore) return;
+        setOrder(current => (current && isNewer(current.live_version, answer.live_version) ? current : answer));
+        setError(null);
+      },
+      (failure: unknown) => {
+        if (!ignore) setError(describePosError(failure));
+      },
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [orderId, token]);
+
+  // A newer live row of this order: read the detail again (debounced).
+  const rowVersion = row?.live_version;
+  const stale = order !== null && rowVersion !== undefined && isNewer(rowVersion, order.live_version);
+  useEffect(() => {
+    if (!stale) return undefined;
+    const timer = setTimeout(() => setToken(value => value + 1), LIVE_REFETCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [stale, rowVersion]);
+
+  const donePrinting = useCallback(() => setPrinting(null), []);
+
+  const title = order ? orderLabel(order) : row ? orderLabel(row) : 'Order';
+  let body;
+  if (error && !order) body = <ErrorState title="Couldn't load the order" message={error} onRetry={() => setToken(value => value + 1)} />;
+  else if (!order) body = <LoadingState label="Loading the order…" rows={4} />;
+  else body = <OrderBody order={order} onPrint={setPrinting} />;
+
+  const done = order?.kitchen_status === 'DONE';
+  return (
+    <Modal
+      open
+      size="medium"
+      title={title}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Close
+          </Button>
+          {order && canAddItems && !done ? (
+            <Button variant="secondary" onClick={() => onAddItems(order)}>
+              Add items
+            </Button>
+          ) : null}
+          {order && canHandOver && !done ? (
+            <Button onClick={() => onHandOver(order)} loading={handOverBusy}>
+              Done (hand over)
+            </Button>
+          ) : null}
+        </>
+      }
+    >
+      {body}
+      {order && printing ? <PrintSlip order={order} ticket={printing} onDone={donePrinting} /> : null}
+    </Modal>
+  );
+}
+
+function OrderBody({ order, onPrint }: { order: PosOrder; onPrint: (ticket: OrderTicket) => void }) {
+  const batches = [...new Set(order.lines.map(line => line.batch_no))].sort((a, b) => a - b);
+  const ticketsById = new Map(order.tickets.map(ticket => [ticket.id, ticket]));
+  return (
+    <div className="flex flex-col gap-4" data-testid="order-detail">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-[22px] font-extrabold text-ink">{orderHandle(order)}</span>
+        <Badge tone="info">{ORDER_TYPE_LABELS[order.order_type]}</Badge>
+        <KitchenStatusBadge status={order.kitchen_status} />
+        <span className="text-[13px] text-ink-muted">
+          {order.tickets_ready} of {order.tickets_total} ready
+        </span>
+      </div>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px]">
+        {order.customer_name ? (
+          <>
+            <dt className="text-ink-muted">Customer</dt>
+            <dd className="text-ink">{order.customer_name}</dd>
+          </>
+        ) : null}
+        {order.customer_phone ? (
+          <>
+            <dt className="text-ink-muted">Phone</dt>
+            <dd className="text-ink">{order.customer_phone}</dd>
+          </>
+        ) : null}
+        {order.delivery_address ? (
+          <>
+            <dt className="text-ink-muted">Address</dt>
+            <dd className="text-ink">{order.delivery_address}</dd>
+          </>
+        ) : null}
+        <dt className="text-ink-muted">Taken</dt>
+        <dd className="text-ink">
+          {formatDateTime(order.created_at)} by {order.taken_by_name} at {order.counter_name}
+        </dd>
+        {order.done_at ? (
+          <>
+            <dt className="text-ink-muted">Done</dt>
+            <dd className="text-ink">
+              {formatDateTime(order.done_at)}
+              {order.done_by_name ? ` by ${order.done_by_name}` : ''}
+            </dd>
+          </>
+        ) : null}
+      </dl>
+
+      <section aria-label="Department tickets" className="flex flex-col gap-1.5">
+        <h3 className="text-[13px] font-bold uppercase tracking-wide text-ink-secondary">Kitchen tickets</h3>
+        <ul className="flex flex-col gap-1.5">
+          {order.tickets.map(ticket => (
+            <li key={ticket.id} className="flex flex-wrap items-center gap-2 rounded-control border border-line px-3 py-2 text-[13.5px]" data-testid={`ticket-${ticket.id}`}>
+              <span className="font-semibold text-ink">{ticket.department_name}</span>
+              {ticket.batch_no > 1 ? <Badge tone="info">Added items</Badge> : null}
+              <Badge tone={ticket.status === 'READY' ? 'success' : 'warning'} dot>
+                {ticket.status === 'READY' ? 'Ready' : 'In kitchen'}
+              </Badge>
+              <span className="text-[12px] text-ink-muted">
+                sent {formatTime(ticket.created_at)}
+                {ticket.ready_at ? ` · ready ${formatTime(ticket.ready_at)}${ticket.ready_by_name ? ` (${ticket.ready_by_name})` : ''}` : ''}
+              </span>
+              <Button size="xs" variant="ghost" className="ml-auto" onClick={() => onPrint(ticket)} aria-label={`Print kitchen slip: ${ticket.department_name}${ticket.batch_no > 1 ? ` (batch ${ticket.batch_no})` : ''}`}>
+                <PrinterIcon className="h-4 w-4" /> Print kitchen slip
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {batches.map(batch => (
+        <section key={batch} aria-label={batch === 1 ? 'Items' : `Added items (${batch})`} className="flex flex-col gap-1">
+          <h3 className="text-[13px] font-bold uppercase tracking-wide text-ink-secondary">{batch === 1 ? 'Items' : `Added items · batch ${batch}`}</h3>
+          <ul className="flex flex-col divide-y divide-line">
+            {order.lines
+              .filter(line => line.batch_no === batch)
+              .map(line => (
+                <LineRow key={line.id} line={line} ticket={line.ticket_id ? ticketsById.get(line.ticket_id) : undefined} />
+              ))}
+          </ul>
+        </section>
+      ))}
+      <p className="flex justify-between border-t border-line pt-2 text-[16px] font-bold text-ink">
+        <span>Total</span>
+        <span className="tabular-nums" data-testid="order-total">{formatMoney(order.items_total)}</span>
+      </p>
+    </div>
+  );
+}
+
+function LineRow({ line, ticket }: { line: OrderLine; ticket: OrderTicket | undefined }) {
+  const part = line.kind === 'DEAL_PART';
+  return (
+    <li className={`flex items-start gap-2 py-1.5 text-[13.5px] ${part ? 'pl-5' : ''}`}>
+      <span className="w-5 shrink-0" aria-hidden={line.status !== 'READY'}>
+        {line.status === 'READY' ? <CheckIcon className="h-4 w-4 text-success-600" aria-label="Ready" /> : null}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="font-semibold text-ink">
+          {line.quantity} × {part && line.part_label ? `${line.part_label}: ` : ''}
+          {line.item_name}
+          {line.size_name !== 'Regular' ? ` ${line.size_name}` : ''}
+        </span>{' '}
+        <Urdu className="text-ink-secondary">{line.item_name_ur}</Urdu>
+        {line.addons.length > 0 ? <span className="block text-[12.5px] text-ink-secondary">+ {line.addons.map(addon => addon.name).join(', ')}</span> : null}
+        {line.instruction ? <span className="block text-[12.5px] font-medium text-warning-700">“{line.instruction}”</span> : null}
+        {ticket ? <span className="block text-[11.5px] text-ink-muted">{ticket.department_name}</span> : null}
+      </span>
+      {line.kind !== 'DEAL_PART' || line.line_total !== '0.00' ? (
+        <span className="shrink-0 tabular-nums text-ink">{formatMoney(line.line_total)}</span>
+      ) : null}
+    </li>
+  );
+}

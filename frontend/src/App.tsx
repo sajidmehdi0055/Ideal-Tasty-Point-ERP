@@ -99,6 +99,11 @@ function SignedInApp() {
           <Route path="/pos-setup/tables" element={<Screens.PosTablesPage />} />
           <Route path="/pos-setup/preview" element={<Screens.PosPreviewPage />} />
 
+          {/* POS-2 (docs/engineering/pos-2-contract.md 11.1): the Counter, business days, the Kitchen screens view. */}
+          <Route path="/pos" element={<Screens.PosPage />} />
+          <Route path="/pos/days" element={<Screens.PosDaysPage />} />
+          <Route path="/kds" element={<Screens.KdsPage />} />
+
           <Route path="/notifications" element={<Screens.NotificationCentrePage />} />
           <Route path="/notifications/:id" element={<Screens.NotificationPage />} />
           <Route path="/settings/notifications" element={<Screens.PhoneNotificationsPage />} />

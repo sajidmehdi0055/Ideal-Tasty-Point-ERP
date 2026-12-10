@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react';
+import { useLocation } from 'react-router-dom';
 import { SidebarPanel, SidebarRail } from './Sidebar';
 import { Header } from './Header';
 import { useCollapsedGroups, useSidebarPinned } from './sidebar-prefs';
@@ -29,7 +30,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   const sections = useMemo(() => navSectionsFor(permissions ?? [], role), [permissions, role]);
   const isWide = useMediaQuery('(min-width: 768px)');
   const canHover = useMediaQuery('(hover: hover) and (pointer: fine)');
-  const [pinned, setPinned] = useSidebarPinned();
+  const [pinnedPreference, setPinned] = useSidebarPinned();
+  // POS-2 11.1: the Counter (/pos) opens with the sidebar collapsed to the rail, whatever the pinned preference
+  // (the preference itself is kept for the other screens), and uses the whole width.
+  const { pathname } = useLocation();
+  const fullWidth = pathname === '/pos';
+  const pinned = pinnedPreference && !fullWidth;
   const [collapsedGroups, toggleGroup] = useCollapsedGroups();
   const [peekOpen, setPeekOpen] = useState(false);
   const [peekFocusIndex, setPeekFocusIndex] = useState<number | undefined>(undefined);
@@ -292,7 +298,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <Header showMenuButton={!isWide} onOpenNav={() => setDrawerOpen(true)} triggerRef={navTriggerRef} />
         {/* Page gutter: 16px on phones, 28px (--itp-gutter) from tablet up. */}
         <main className="flex-1 p-4 md:p-gutter">
-          <div className="mx-auto w-full max-w-[1600px]">{children}</div>
+          <div className={fullWidth ? 'w-full' : 'mx-auto w-full max-w-[1600px]'}>{children}</div>
         </main>
       </div>
     </div>
