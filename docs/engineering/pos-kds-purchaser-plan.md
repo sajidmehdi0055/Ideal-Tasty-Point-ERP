@@ -631,3 +631,71 @@ The cart lives in the browser until Send; the server takes prices from the menu,
 ### C.8 After the slices, before the trial
 
 Local server installed on the restaurant PC (ADR-0022 D-03, with the owner's approval) · migrations run there (owner's approval) · menu imported · users, departments, POS counters and riders set up · receipt printers checked on every POS (D.3) · staff shown the screens · the "before the trial" questions in D.5 answered.
+
+---
+
+## Part D — Risks, approvals, and the local server
+
+### D.1 What needs the owner's approval before building
+
+| # | Approval | Blocks | Note |
+|---|---|---|---|
+| 1 | This plan (R-01) | Everything | The owner's own instruction |
+| 2 | Module boundaries: POS and Purchaser (C.0.1) and the Inventory boundary (Q-025) — PKQ-01 | POS-1, PUR-1 | Then recorded in MODULE-BOUNDARIES.md |
+| 3 | Station login for department screens (PKQ-03) — changes ADR-0005 for these screens only | POS-2 | New ADR; Security design review |
+| 4 | Department screens stay logged in (PKQ-04) — changes the ADR-0014 session rule for one role | POS-2 | ADR-0014 update |
+| 5 | New roles (Cashier, Station, Purchaser) and the starting permissions in Part C | The slice that adds each | Starting values only; the Owners change them on the matrix (ADR-0015) |
+| 6 | The remaining business answers PKQ-05 to PKQ-16 | The slice named in B.10 | Asked a few at a time, before each slice |
+| 7 | Running migrations on `erp_local` / the restaurant server; installing or updating the server PC | Trial | AGENTS.md; ADR-0022 D-03 |
+| 8 | Any new dependency | — | **None is proposed** (D.2) |
+
+### D.2 New dependencies: none proposed
+
+| Need | Chosen way (nothing new to install) | Not chosen, and why | Come back to the owner if |
+|---|---|---|---|
+| Receipt and token printing | Browser print with a receipt stylesheet to the PC's default printer; Chrome's kiosk-printing switch; drawer opened by the printer driver | A print server, a browser print helper program or a printer-language library: each is new software on the server or on every POS, to maintain and secure | Printing is too slow, the layout is wrong on the restaurant's printers, or the drawer cannot be opened by the driver |
+| Bill photo upload | The image as the request body (the way the import route already takes a file body), shrunk in the browser first | A multipart upload library; an image-processing library on the server | Phones cannot shrink the photos, or photos must be changed on the server |
+| Photo storage | A folder on the server disk, outside the website and the project, with a size limit per photo; a database row per file with its checksum | Cloud storage (needs internet and an account); photos inside the database (large backups) | Disk space or backup time becomes a problem |
+| Sound on a new ticket | The browser's own audio | — | — |
+| Tax authority connection | **Deferred.** A plain bill with a tax line that can be set (R-45) | Building an integration before the authority and its rules are known (PQ-15) | Before go-live: the owner asks his tax consultant; if a live connection is required it becomes its own slice |
+
+### D.3 What the owner arranges (hardware and setup)
+
+1. One screen per kitchen department, on the restaurant network, with a speaker: a tablet, or one of the restaurant's PCs with a monitor. Touch is best; a mouse works.
+2. A receipt printer on every POS PC, installed in Windows as the default printer. **Before POS-3 is built, a test receipt page is printed from Chrome on each POS PC** to learn the paper width and whether the drawer opens; the layout is fixed from that.
+3. The server PC on the UPS with a fixed network address (ADR-0022 D-01); the upload folder and the backup folder on a disk with free space.
+4. The Purchaser's phone on the restaurant WiFi.
+5. Staff devices on a network that guests cannot join (D.4).
+
+### D.4 How this fits "local server first" (ADR-0022)
+
+| Works now, on the restaurant network | Waits for the online server (HTTPS) |
+|---|---|
+| POS, department screens, live tickets and "ready" under 1 second, in-app approvals with Approve / Reject, receipt printing, rider and shift work, day close, the Purchaser screens on WiFi, taking a photo through the file picker | Phone push and lock-screen approval (an approver must have the ERP open inside the restaurant); installing the app on a phone and any offline use (browsers allow these only on HTTPS); the Purchaser app in the market; owner reports outside the restaurant; online orders |
+
+- Nothing in this plan needs the internet. Everything is the same stack and the same database, so moving to a VPS later is copy and restore (ADR-0022 D-02); the Purchaser app then works in the market without a rebuild.
+- Order, bill and token numbers are made on the one local server, so they stay unique; records carry the server's node id for the later sync (P4).
+- Plain HTTP on the network: logins and data are not encrypted on the wire. Keep staff devices on a WiFi that guests cannot join until HTTPS exists.
+- One server PC is one point of failure. UPS: present (owner, 2026-12-10). Recommended fallback if the server or network is down: a paper bill book, entered later by a Manager (PQ-33, not answered).
+
+### D.5 Risks
+
+| Risk | Effect | Handling |
+|---|---|---|
+| Sales reduce stock before recipes and count rules are agreed | The same material leaves stock twice (R-81) | No slice here moves stock; PKQ-17 before any such slice |
+| Purchaser entry and store receipt both counted | Purchases and rates doubled | Only the receipt writes stock and rate history (R-82); reports use receipts |
+| A department screen logs out, sleeps or loses the network | Orders not seen in the kitchen | PKQ-04; the screen shows a clear "not connected" state and catches up on reconnect; the counter can print the slip (R-27); device set never to sleep |
+| Shared station screen (no personal login) | Nobody is named for a "Ready" | Limited to its department and to Ready; no money or approvals; server-side refusal of other codes; stamped with the screen (PKQ-03) |
+| Approver not at an open ERP | A discount or cancellation waits at the counter | Every authorised person is told at once (R-71); a Manager keeps the ERP open on a PC or phone on the network; phone push after hosting |
+| Cash differences nobody owns | Short cash cannot be traced | Cash account per cashier shift; blind count; close by a second person; rider money to the receiving cashier (R-61) |
+| A rider keeps cash for days | Loss | Outstanding per rider with age, on every POS and in the day report (R-66) |
+| Amounts and reasons inside approval notifications | Data seen by the wrong person | In-app payload only, for the logged-in approver; short titles; Security review (C.0.4) |
+| Uploaded files | A harmful file, a full disk | Type checked from the bytes, size limit, random names, stored outside the website, never run, served only to authorised users; disk space watched |
+| Photos not in the backup | Bill proof lost with the disk | Backup scripts and BACKUP-RESTORE.md extended to the upload folder in PUR-1 |
+| Receipt printers differ | Wrong width, no drawer kick | Test print before POS-3 (D.3) |
+| Tax rules unknown (PQ-15) | A trial bill may not be a valid tax invoice | Tax line as a setting now; the owner asks his consultant before go-live; see "before the trial" below |
+| `restaurant-cash-control` already handles delivery cash (Q-024) | Two systems for rider cash | POS-4 covers only handover, outstanding and payment; Q-024 decided with the Delivery module |
+| Busy hour: many orders, 3–5 POS and all department screens | Slow screens | One request per action, cached menu, indexes for every list, events instead of reloads; QA measures the ADR-0021 targets on every slice |
+| The plan's DEFAULT rules are treated as approved | A wrong rule gets built | Part B marks each; the owner's approval of this plan confirms the DEFAULT rows he does not change — the Master records which |
+
+**Before the trial (not before building):** whether today's software keeps running beside the ERP during the trial (Q-023; recommended: yes, starting with one POS); the paper fallback (PQ-33); the tax answer (PQ-15 / PKQ-07); backups of the restaurant server (Q-022).
