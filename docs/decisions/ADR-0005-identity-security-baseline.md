@@ -15,7 +15,7 @@ These rules are binding for every module, slice, and client. No implementation m
 | Rule | Status |
 |---|---|
 | Every staff user has a separate individual account | APPROVED |
-| Shared staff logins are not allowed | APPROVED |
+| Shared staff logins are not allowed | APPROVED (narrowed by ADR-0023) |
 | Internal staff identities and customer identities are logically separated | APPROVED |
 | Rider, Waiter, Customer, Owner/Manager and future apps have different identity scopes | APPROVED |
 | All scopes use the same central authorization model | APPROVED |
@@ -92,3 +92,7 @@ These S-01 identity requirements are now satisfied by this approved baseline. Th
 
 Consistent with: ADR-0001 (history/audit), ADR-0002 (S-01 scope), ADR-0003 (mandatory fields/type), ADR-0004 (JWT + RBAC + PWA offline). Consistent with AGENTS.md guardrail 8 (no secrets in git). Independent security review required before any identity/auth code is merged.
 
+
+## Updated by ADR-0023 (2026-12-10)
+
+The owner accepted a "screen login" for each kitchen department screen (PKQ-03: "Haan, screen login (Recommended)"). "Shared staff logins are not allowed" does not apply to the `STATION` role (one login per department screen, limited to that department's tickets and `kds.*` codes, every action stamped with the screen); it still applies to every other role. Every other rule above stays. See [ADR-0023](ADR-0023-department-screen-login-and-session.md).

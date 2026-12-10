@@ -74,3 +74,7 @@ Status: **APPROVED (owner Q-044, 2026-12-09)**. Design: [phase-p1-notifications-
   The runtime role gets `UPDATE (session_class, class_changed_at, absolute_expires_at)` on `user_session`. The down migration refuses while any session has ever been an approval phone.
 - **Accepted risk.** A web app cannot check that the phone has a screen lock, so the acknowledgement is a promise (Owner policy, NQ-5). A lost approval phone stays logged in until it has been unused for 12 hours, until 7 days after login, or until an Owner ends it from Users.
 - **Errors.** `403 APPROVAL_PHONE_NOT_ELIGIBLE` (a condition above does not hold), `403 SESSION_MISMATCH` (refresh cookie and access token of different sessions), `404 SESSION_NOT_FOUND` (Owner "end session" with an unknown, foreign or ended session).
+
+## Updated by ADR-0023 (2026-12-10): department screen sessions
+
+The owner accepted that department screens stay logged in all day (PKQ-04: "Haan, sirf in screens ke liye (Recommended)"). A new session class `STATION_SCREEN`, for the `STATION` role only: no 30-minute idle logout; it ends at day close, when an Owner ends it from Users, or 16 hours after login. The 16 hours are longer than the 12-hour standard maximum (`AUTH_SESSION_MAX_HOURS` above) and than Q-013's recommended "one working day at most for any login": an exception for this class only, DEFAULT (Master); the owner can change it. All other roles and devices, cashiers included, keep the rules above. See [ADR-0023](ADR-0023-department-screen-login-and-session.md).
