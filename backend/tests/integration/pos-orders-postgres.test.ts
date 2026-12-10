@@ -188,6 +188,11 @@ describe('orders, department split and line content (plan points 1 – 3)', () =
       { order_type: 'TAKEAWAY', delivery_address: 'Street 1' },
       { order_type: 'TAKEAWAY', customer_phone: '12' },
       { order_type: 'TAKEAWAY', customer_name: 'A\u0007' },
+      // Review fix S-MINOR-2 (contract 20): the refused characters of names; invisible-only text for a required field.
+      { order_type: 'TAKEAWAY', customer_name: 'A\u00adli' },
+      { order_type: 'DELIVERY', customer_name: 'Ali', customer_phone: '03001234567', delivery_address: 'Street\u2060 1' },
+      { order_type: 'DELIVERY', customer_name: '\u200f \u200c', customer_phone: '03001234567', delivery_address: 'Street 1' },
+      { order_type: 'DELIVERY', customer_name: 'Ali', customer_phone: '03001234567', delivery_address: '\u2800' },
     ];
     for (const extra of bad) {
       const response = await create('Cashier', takeaway([ITEM(m.mango.size, 1, '300.00')], '300.00', extra));

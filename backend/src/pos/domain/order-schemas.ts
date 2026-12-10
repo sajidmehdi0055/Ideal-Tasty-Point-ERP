@@ -2,19 +2,24 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
 import { cursorParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText } from '../../inventory/domain/paging.js';
-import { idSchema, normaliseMoney } from './schemas.js';
+import { hasVisible, idSchema, noRefused, normaliseMoney } from './schemas.js';
 
 /**
  * Request schemas of POS-2 (docs/engineering/pos-2-contract.md 6.1, 6.4 –
  * 6.11). Every object is strict (unknown property -> 400 VALIDATION_ERROR).
  */
 
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
-const noControl = (value: string) => !CONTROL_CHARACTERS.test(value);
-
-/** Optional text (6.1): trimmed, empty -> null, 1 … max characters, no control characters. */
-const optionalText = (max: number) => z.string().trim().max(max).refine(noControl, 'control characters are not allowed')
-  .transform(value => (value === '' ? null : value)).nullable().optional();
+/**
+ * Optional text (6.1): trimmed, 1 … max characters; the refused characters of
+ * names (controls, separators, U+2800 and the default-ignorable characters
+ * other than ZWNJ / ZWJ / LRM / RLM; review fix S-MINOR-2, contract 20) are
+ * refused; text without any visible character (empty, or only white space /
+ * ZWNJ / RLM …) -> null, so a required field (delivery name and address) then
+ * answers 400.
+ */
+const optionalText = (max: number) => z.string().trim().max(max)
+  .refine(noRefused, 'Text has a hidden or special character. Please retype it.')
+  .transform(value => (hasVisible(value) ? value : null)).nullable().optional();
 /** The phone as typed, trimmed; empty -> null. */
 const phoneText = z.string().trim().max(40).transform(value => (value === '' ? null : value))
   .pipe(z.string().regex(/^[+]?[0-9][0-9 -]{5,18}[0-9]$/, 'phone: digits, spaces or "-", 7 … 20 characters, may start with "+"').nullable())
