@@ -257,3 +257,377 @@ The question text is in Roman Urdu for the owner; the Master may reword it. Only
 | PKQ-17 | No slice here; any later "stock from sales" slice | Sale se stock kab kam ho? | Abhi nahi: pehle sirf sale record. Recipes aane par shuru; sab se pehle seedhi bikne wali cheezen (cold drink). Details: PQ-29 to PQ-32 in the requirements file. |
 
 Already-open questions this plan depends on, not repeated here: Q-025 (Inventory boundary, inside PKQ-01), Q-024 (`restaurant-cash-control`), Q-023 (Candela in parallel during a trial), Q-013 (session times), Q-022 (backups).
+
+---
+
+## Part C — Build plan
+
+Each slice runs as usual (ERP-ROADMAP section 3): Architect's detailed design and contract → Backend and Frontend on their own branches → independent QA and Security / Review → fast-forward merge by the Master. Everything in Part C is a design **outline**; names and columns may change in the detailed design, rules may not.
+
+### C.0 Common design
+
+#### C.0.1 Modules and boundaries (proposal; needs approval — PKQ-01)
+
+| Module | Code | Owns | May use |
+|---|---|---|---|
+| **POS** | `backend/src/pos/`; frontend `features/pos`, `features/kitchen-screen` | Menu, departments, POS counters, tables; orders and department tickets; bills, payments, payment methods; shifts and cashier cash accounts; riders list and rider outstanding; POS approvals; business day; POS reports | Identity (login, permissions); Platform (outbox, live data, notifications). **Nothing from Inventory in these slices.** |
+| **Purchaser** | `backend/src/purchaser/`; frontend `features/purchaser` | Purchaser purchases and bill photos; purchaser cash account, settlements; match reviews | Identity, Platform, and Inventory through three **read** contracts: (1) open POs assigned to a user, with lines and received quantities; (2) the last two receipt rates of an item + pack; (3) active supplier names |
+| **Inventory** (existing) | `backend/src/inventory/` | Purchase orders (gains the "assigned purchaser" field and the assign action), goods receipts, purchase records, stock | — |
+
+Rules: POS and Purchaser never write an Inventory table and never read a stock balance. Stock changes only through Inventory's own goods receipt. A later "stock from sales" slice needs its own approved contract (requirements file, section 1.4).
+
+#### C.0.2 Rules for every new table
+
+Same patterns as Inventory (architect-database.md): `uuid` ids, `branch_id`, timestamps; money, order, ticket, payment and cash tables are **append-only or guarded** (UPDATE / DELETE / TRUNCATE refused by triggers, also for the schema owner; a correction is a new linked row); masters have `active`, never deleted; one append-only audit table per area, written in the same transaction (actor, role, action, before / after); money `numeric(14,2)`; additive migrations `YYYYMMDDNNNN_pos_*.sql` / `_purchaser_*.sql` whose down migration refuses once data exists; runtime grants added to `runtime-grants.sql`; `docs/reference/` regenerated. No migration on `erp_local` without the owner's approval.
+
+#### C.0.3 New roles
+
+| Role | Slice | Link | Starting permissions (Owners can change them on the matrix; Owner always has all; Manager starts with every grantable new code, as in ADR-0015) |
+|---|---|---|---|
+| `CASHIER` | POS-2 | — | POS-2: see menu, take orders. POS-3: own shift, payments, reprint. POS-4: rider handover, receive rider payment. POS-5: request discount / cancellation |
+| `STATION` (department screen; PKQ-03) | POS-2 | `app_user.pos_department_id`, required exactly for this role (the Kitchen-link pattern of ADR-0019 D-02) | See and mark Ready the tickets of its own department. The server refuses every non-`kds.*` code for this role, whatever the matrix says |
+| `PURCHASER` | PUR-1 | — | PUR-1: own assigned POs, record purchases. PUR-2: own account, record own expenses. No Inventory code at all |
+
+Each role widens `app_user_role_check` and the `actor_role` check of the audit tables it can write.
+
+#### C.0.4 Live updates and notifications (reuse, no new channel)
+
+All live updates use the existing stream `GET /api/notifications/stream` with `X-Live-Topics` and the rules of [live-data-events-contract.md](live-data-events-contract.md): the change is written by the data-change writer inside the business transaction, under the record's lock; the event is exactly the list row, with `live_version`, checked by a strict schema; catch-up after reconnect; `data_reset` when too much was missed.
+
+| New type | Row | Who receives | Slice |
+|---|---|---|---|
+| `MENU` | none (a reset: screens read the menu again) | `menu.view` | POS-1 |
+| `KDS_TICKET` | ticket card: order number / token, type, table or customer, lines with size, add-ons, instruction, status, times. **No prices** | `kds.ticket.view`; a station login only its own department | POS-2 |
+| `POS_ORDER` | order board row: number, token, type, table / customer / rider, "n of m ready", payment status, total | `pos.order.view` | POS-2 … POS-5 |
+| `POS_SHIFT` | shift row for closers | `pos.shift.close` | POS-3 |
+| `RIDER_OUTSTANDING` | one row per rider: orders, total, oldest | `pos.rider.outstanding.view` | POS-4 |
+| `PURCHASER_PO` | assigned PO row, no prices, no stock | only the assigned purchaser | PUR-1 |
+| `PURCHASER_PURCHASE` | purchase row without amounts | `purchaser.purchase.view_all` | PUR-1 |
+
+Platform changes for the Architect: (1) two new scopes in `data_change` and `canSeeChange`, both failing closed like the Kitchen scope — **department** (station login) and **user** (purchaser); (2) `fields` is limited to 1 KB today: either raise it for `KDS_TICKET` or let the screen read the one ticket after the event (as the transfer detail does) — the Architect measures; the 1-second target holds either way; (3) the new types join `LIVE_TOPICS` with their view permissions.
+
+**Kitchen tickets and "order ready" are live data events plus a sound, not stored notifications.** Reason: hundreds of orders a day to every cashier would bury the notification bell. A stored "order ready" notification comes with the Waiter app, for the waiter who took the order.
+
+Stored notifications (P1a rules: written in the same transaction, recipients read at processing time, the person who caused it is not told, collapse, resolve order):
+
+| Event | Kind | Recipients | Resolved by | Slice |
+|---|---|---|---|---|
+| `pos.shift_needs_closing` | ACTION, no buttons | `pos.shift.close` | shift closed | POS-3 |
+| `pos.discount_approval_needed` | ACTION, Approve / Reject | `pos.discount.approve` | decided or withdrawn | POS-5 |
+| `pos.cancel_approval_needed` | ACTION, Approve / Reject | `pos.cancel.approve` | decided or withdrawn | POS-5 |
+| `pos.day_closed` | INFO | `pos.report.view` | — | POS-5 |
+| `purchaser.po_assigned` | ACTION, no buttons | the assigned purchaser (new: one named user) | PO closed or unassigned | PUR-1 |
+| `purchaser.purchase_recorded` | ACTION, no buttons | `receipt.create` | PO received / closed | PUR-1 |
+| `purchaser.advance_given` | INFO | that purchaser | — | PUR-2 |
+| `purchaser.match_difference` | INFO | `purchaser.match.review` | — | PUR-2 |
+
+Privacy: titles and bodies stay short and carry no amount, price or typed reason (P1a design 2.3). The two POS approval events are the exception inside the app only: the logged-in approver's payload carries the bill total, the discount and the reason, because he cannot decide without them. This widens the P1a allow-list for these two types and needs a Security review before POS-5.
+
+#### C.0.5 Safe saves
+
+Every create that a retry could repeat (order, added lines, payment, rider receipt, purchaser purchase) takes an `Idempotency-Key`, as goods receiving does (`goods_receipt_request`): a retry gets the first answer; the same key with a different body is `409`. The existing key helper already works on plain HTTP.
+
+#### C.0.6 Speed (ADR-0021 D-03) — checked by QA on every slice
+
+| What | Target |
+|---|---|
+| Live update reaching an open screen on the restaurant network | under 1 second |
+| API answer for a normal screen | under 200 ms (95% of requests) |
+| A save showing on screen | under 300 ms after the tap |
+| First screen after login, warm cache | under 2 seconds |
+
+For these screens that means: the menu is cached in the browser and re-read only when its version changes; building the cart makes no request; one request opens a screen; no polling anywhere; lists are paged and searched on the server; QA states the test data volume it measured with.
+
+---
+
+### POS-1 — Menu, departments, POS counters (setup)
+
+**Needs:** plan approved; PKQ-01. PKQ-02 for the import part only.
+
+**Scope:** categories; items with sizes and prices; add-on groups; deals (fixed parts and choice parts); price changes with history; departments and each item's department; POS counters; table list; menu import from the export file (ADR-0017 pattern: preview → check → import, Owner only), built last.
+
+**Data model**
+
+| Table | Key columns |
+|---|---|
+| `pos_department`, `pos_counter`, `pos_table` | `name`, `sort_order`, `active` (unique name per branch) |
+| `menu_category` | `name`, `name_ur`, `sort_order`, `active` |
+| `menu_item` | `code`, `category_id`, `name`, `name_ur`, `kind` ITEM / DEAL, `department_id` (required for ITEM, empty for DEAL), `active`, `available` |
+| `menu_item_size` | `menu_item_id`, `name`, `price`, `sort_order`, `active` — every item has at least one ("Regular"); a deal exactly one |
+| `menu_addon_group`, `menu_addon`, `menu_item_addon_group` | group `name`; add-on `name`, `name_ur`, `price`, `active`; which groups an item offers |
+| `menu_deal_part`, `menu_deal_part_option` | part: `deal_item_id`, `label`, `quantity`, `kind` FIXED / CHOICE; option: `menu_item_size_id` (FIXED has one option) |
+| `menu_price_history`, `menu_audit` | append-only: what, old, new, who, when |
+| `pos_menu_version` | one counter per branch, raised by every menu change |
+
+A per-size add-on price is added only if the export file shows the restaurant uses one.
+
+**Permissions** (starting roles Owner, Manager): `menu.view`; `menu.manage` — categories, items, sizes, add-ons, deals, department (requires `menu.view`); `menu.price` — set and change any price (requires `menu.view`; R-15); `pos.setup` — departments, POS counters, tables.
+
+**API outline:** `GET /api/pos/menu` (the whole selling menu in one answer; `ETag` = menu version, `304` when unchanged) · `GET / POST / PATCH /api/pos/menu/categories | items | addon-groups` (lists paged and searched on the server; an item answer carries its sizes, add-on groups and deal parts) · `PUT /api/pos/menu/prices` (a list of size or add-on prices; `menu.price`) · `GET /api/pos/menu/items/:id/price-history` · `GET / POST / PATCH /api/pos/departments | counters | tables`.
+
+**Screens:** "POS setup" in the ERP: Menu (categories, item form with sizes, add-ons, department), Deals (parts and choices), Prices (one grid, history per row), Departments, POS counters, Tables.
+
+**Live:** `MENU` reset. **Stock effect: none.**
+
+**Acceptance**
+
+1. Given an item with sizes Medium and Large, when it is saved, then each size has its own price; an item without sizes has one "Regular" price.
+2. Given a user without `menu.price`, when a request sets or changes any price, then it is refused (403) and nothing is saved; with it, the change is saved with who, when, old and new.
+3. Given an item saved without a department, then it is refused; a deal needs none.
+4. Given a deal with one fixed part and one choice part of three options, when the selling menu is read, then it shows one price and exactly those options.
+5. Given a department, counter, table, category, item, size or add-on, then it can be switched off but never deleted, and a switched-off record is not offered for new use.
+6. Given the export file, when it is imported, then a preview shows rows, errors and duplicates first, nothing is saved before confirmation, and the import is audited.
+7. Speed: `GET /api/pos/menu` answers under 200 ms (95%) with the full imported menu and `304` when unchanged; setup lists are paged; a save updates only its row; an open selling menu refreshes within 1 second of a change with one request.
+
+**Out of scope:** taking orders; the Cashier role; "not available today" (POS-2); tax; item photos; prices per order type (R-14) or per time of day; recipes and any stock link.
+
+---
+
+### POS-2 — Order → department tickets → department screens → Ready (no payment yet)
+
+**Needs:** POS-1; PKQ-03, PKQ-04. The largest slice; backend, POS screens and the department screen can be built in parallel.
+
+**Scope:** roles Cashier and Station; start of the business day; POS selling screen (order type, table or customer, items with size, add-ons, instruction, deals with choices, Send); daily token; adding items to a sent order; removing lines before sending; order board (In kitchen / Ready / Done); department screens with Ready, take-back, late colour and sound; "Done" at handover; "not available today"; department slip printed from the POS as the fallback.
+
+**Data model**
+
+| Table | Key columns |
+|---|---|
+| `app_user` (identity) | roles `CASHIER`, `STATION`; `pos_department_id` |
+| `pos_business_day` | `business_date`, `status` OPEN / CLOSED, `opened_by / at`, `closed_by / at`, `last_token`; one OPEN per branch |
+| `pos_order` | `order_number` (per-branch sequence, never restarts), `business_day_id`, `token_no`, `order_type` DINE_IN / TAKEAWAY / DELIVERY, `pos_table_id`, `customer_name`, `customer_phone`, `delivery_address`, `pos_counter_id`, `taken_by`, `kitchen_status` IN_KITCHEN / READY / DONE, `live_version` |
+| `pos_order_line` | `order_id`, `batch_no`, `menu_item_id`, `menu_item_size_id`, `department_id`, `deal_line_id` (parent line of a deal part), name and size as sold, `quantity`, `unit_price` as sold, `instruction`, `status` NEW / READY / CANCELLED, `ready_at / by` |
+| `pos_order_line_addon` | `line_id`, `addon_id`, name and price as sold |
+| `kds_ticket` | `order_id`, `department_id`, `batch_no` (unique together), `status` NEW / READY, `ready_at / by`, `live_version` |
+| `pos_order_request`, `pos_order_audit`, `kds_ticket_audit`, `pos_setting` | idempotency; audit; settings (late minutes, default 15) |
+
+The cart lives in the browser until Send; the server takes prices from the menu, never from the request.
+
+**Permissions:** `pos.order.view`; `pos.order.create` (requires `menu.view`, `pos.order.view`); `kds.ticket.view`; `kds.ticket.ready` (requires `kds.ticket.view`); `menu.availability` (requires `menu.view`); `pos.day.manage` — start and close the business day. Cashier starts with `menu.view`, `pos.order.view`, `pos.order.create`; Station with the two `kds.*` codes; `menu.availability` and `pos.day.manage` start with Owner, Manager.
+
+**API outline:** `POST /api/pos/orders` (one request creates order, lines, tickets and token; `Idempotency-Key`) · `POST /api/pos/orders/:id/lines` (new batch) · `POST /api/pos/orders/:id/done` · `GET /api/pos/orders?state=` (board rows, paged) · `GET /api/pos/orders/:id` · `GET /api/kds/tickets` (a station: its department; others `?department_id=`) · `POST /api/kds/tickets/:id/ready` (whole ticket or chosen lines) · `POST /api/kds/tickets/:id/recall` · `PATCH /api/pos/menu/items/:id/availability` · `POST /api/pos/days/start`. Main errors: `409 ITEM_NOT_AVAILABLE`, `409 MENU_CHANGED`, `409 DEAL_CHOICE_INVALID`, `409 NO_OPEN_DAY`; another department's ticket answers `404`.
+
+**Screens:** POS selling screen (touch and keyboard); order board; department screen (full screen, large cards, oldest first, timer, late colour, sound, Ready, take back the last one; one tap after login switches the sound on — a browser rule); "All departments" view for Manager / Owner; department picker on the user form.
+
+**Live:** `KDS_TICKET`, `POS_ORDER`, `MENU` reset on availability. **Stock effect: none.**
+
+**Acceptance**
+
+1. Given an order with items of two departments, when it is sent, then each department screen shows only its own lines within 1 second, and no other screen (and no Upper Kitchen login) receives them.
+2. Given a line with a size, add-ons and an instruction, then the ticket shows exactly those and never a price.
+3. Given a deal, when it is sent, then each part appears on its own department's ticket and the order shows one deal price; a choice outside the deal is refused.
+4. Given a sent order, when items are added, then only the new lines go out as a new ticket and earlier tickets do not change.
+5. Given every line is Ready, then the order is Ready on every open POS board within 1 second with a sound; before that the board shows "n of m ready"; a take-back returns it.
+6. Given a station login, when it calls anything except its own department's tickets, then the server refuses (403 / 404) and the attempt is audited; the matrix cannot give it a non-`kds.*` code.
+7. Given the same `Idempotency-Key` twice, then one order exists. Given five POS sending at once, then tokens of a day have no gap and no duplicate.
+8. Given "start new day", then tokens restart at 1 and order numbers do not.
+9. Given an item marked not available, then no POS can add it within 1 second, until it is switched back.
+10. Given a price change after an order was sent, then the order keeps its price.
+11. Speed: adding to the cart makes no request; Send answers under 200 ms (95%) for a 10-line order; the POS opens under 2 seconds warm; a department screen opens with one request and then only receives events; after the stream was cut for 30 seconds while orders were sent, no ticket is missing.
+
+**Out of scope:** payment, bill, receipt; discounts; cancelling after sending (POS-5); riders; Waiter app; halls and table map; customer display; kitchen printers; stock.
+
+---
+
+### POS-3 — Bill, payments, token slip, receipt printing, cashier shift and cash account
+
+**Needs:** POS-2; PKQ-05, PKQ-06; PKQ-07 for the tax line; PKQ-08 before the trial.
+
+**Scope:** open shift with float at a POS; payment (cash with amount given and change; card; online methods; more than one method); bill number; receipt and token slip; reprint "Duplicate"; cash in / out with a reason; cashier's count; Manager / Owner close; settings for payment methods, receipt text and tax line; unpaid orders list.
+
+**Data model**
+
+| Table | Key columns |
+|---|---|
+| `pos_payment_method` | `name`, `kind` CASH / CARD / ONLINE / CREDIT, `reference_required`, `active` |
+| `pos_shift` | `business_day_id`, `pos_counter_id`, `cashier_id`, `opened_at`, `opening_float`, `status` OPEN / COUNTED / CLOSED, `counted_cash`, `expected_cash` and `difference` (stored at close), `closed_by / at`; one not-closed shift per counter and per cashier |
+| `pos_bill` | `bill_number` (per-branch sequence), `order_id` (one bill per order), `subtotal`, `tax_label / rate / mode / amount`, `total`, `status` UNPAID / PAID, `printed_count` |
+| `pos_payment` | `bill_id`, `shift_id`, `method_id`, `amount`, `reference`, `tendered`, `change`, `received_by`; append-only |
+| `pos_cash_entry` | `shift_id`, `kind` FLOAT / SALE / CASH_IN / CASH_OUT, signed `amount`, `payment_id`, `reason`, `created_by`; append-only. **This is the cashier's account**; expected cash is its sum |
+| `pos_payment_request`, `pos_shift_audit`, `pos_bill_audit` | idempotency; audit |
+
+**Permissions:** `pos.shift.own` — open own shift, count and submit; `pos.payment.take` (requires `pos.order.view`; needs an open shift of the caller); `pos.bill.reprint`; `pos.cash.inout`; `pos.shift.close` — see expected against counted and close; `pos.settings` — payment methods, receipt text, tax line. Cashier starts with the first three (`pos.cash.inout` per PKQ-06); close and settings start with Owner, Manager.
+
+**API outline:** `POST /api/pos/shifts` · `GET /api/pos/shifts/current` · `POST /api/pos/shifts/:id/cash-entries` · `POST /api/pos/shifts/:id/count` (the answer carries no expected figure) · `POST /api/pos/shifts/:id/close` · `GET /api/pos/shifts?day=` (closers) · `POST /api/pos/orders/:id/payments` (`Idempotency-Key`; answer = paid bill and receipt data); if PKQ-05 = pay first, `POST /api/pos/orders` accepts the payments in the same request · `GET /api/pos/bills/:id` · `POST /api/pos/bills/:id/reprint` · `GET / PUT /api/pos/settings` · `GET / POST / PATCH /api/pos/payment-methods`. Main errors: `409 NO_OPEN_SHIFT`, `409 SHIFT_ALREADY_OPEN`, `409 PAYMENT_TOTAL_MISMATCH`, `409 BILL_ALREADY_PAID`, `409 REFERENCE_REQUIRED`, `403 CANNOT_CLOSE_OWN_SHIFT`.
+
+**Printing (no new software):** the browser draws the receipt from the payment's answer and prints it with a receipt stylesheet (80 mm; a 58 mm layout if the printers need it) to that PC's default printer. Chrome is started with its kiosk-printing switch so no print window appears. The cash drawer opens through the printer's own driver setting. Nothing goes through the server, so printing works without internet.
+
+**Screens:** open-shift dialog; payment sheet (quick cash buttons, change due); receipt and token slip; unpaid orders; "My shift" (entries, no expected total); count cash; shifts of the day for closers; settings.
+
+**Live / notifications:** `POS_ORDER`, `POS_SHIFT`; `pos.shift_needs_closing`. **Stock effect: none.**
+
+**Acceptance**
+
+1. Given no open shift, when a cashier takes a payment, then it is refused; a POS and a cashier each have at most one open shift.
+2. Given a bill of 850 and 1 000 cash given, then the change is 150 and the cashier's account rises by 850.
+3. Given two methods, then the parts must equal the total exactly, otherwise nothing is saved.
+4. Given a method that requires a reference, then a payment without one is refused.
+5. Given a payment, then the bill gets its number and the receipt prints without another request; a reprint says "Duplicate", is counted and audited.
+6. Given a paid bill, then no request can change it and no item can be added to its order.
+7. Given a count, then the cashier never receives the expected cash (API and live events checked); the closer sees float + cash sales + cash in − cash out against the counted amount; the difference is stored; a cashier cannot close his own shift; a closed shift cannot change.
+8. Given the tax setting: rate 0 prints no tax line; with a rate and mode, the amounts follow the owner's answer to PKQ-07 (tests written from that answer; none before it).
+9. Given a retry with the same key, then one payment exists.
+10. Speed: the payment answers under 200 ms (95%); "Paid" shows under 300 ms after the tap; the shift screen opens with one request.
+
+**Out of scope:** discounts; cancellation and refund; riders; split between guests; card-machine connection; tax authority; service charge; credit customers' balances and limits (only the method, if PKQ-08 says so).
+
+---
+
+### POS-4 — Delivery handover, rider outstanding, payment at any POS
+
+**Needs:** POS-3; PKQ-09.
+
+**Scope:** rider list; handing a delivery order to a rider with a rider slip; rider outstanding per rider on every POS; "payment received" for one or many orders at any POS with an open shift; the money in the receiving cashier's account; outstanding list for Manager / Owner.
+
+**Data model**
+
+| Table | Key columns |
+|---|---|
+| `pos_rider` | `name`, `phone`, `active` (not a login) |
+| `pos_delivery_handover` | `order_id`, `bill_id`, `rider_id`, `amount_due`, `handed_by`, `handed_at`, `status` OUT / SETTLED |
+| `pos_rider_receipt` | `receipt_number`, `rider_id`, `shift_id` and `received_by` (the **receiving** cashier), `total`; its payments are ordinary `pos_payment` rows (one per bill, `rider_receipt_id` set) and one `pos_cash_entry` of kind RIDER_PAYMENT in the receiving shift |
+| changes | `pos_bill.status` gains WITH_RIDER; rider outstanding is derived (handovers whose bill is not paid), never stored |
+
+**Permissions:** `pos.rider.manage` (Owner, Manager); `pos.delivery.handover` (requires `pos.order.view`); `pos.rider.receive` (requires `pos.payment.take`); `pos.rider.outstanding.view`. Cashier starts with the last three.
+
+**API outline:** `GET / POST / PATCH /api/pos/riders` · `POST /api/pos/orders/:id/handover` · `GET /api/pos/riders/outstanding` (per rider: orders, total, oldest; the orders on expand) · `POST /api/pos/riders/:id/receipts` (bills, method; `Idempotency-Key`). Main errors: `409 NOT_A_DELIVERY_ORDER`, `409 ALREADY_HANDED_OVER`, `409 BILL_NOT_WITH_RIDER`, `409 NO_OPEN_SHIFT`.
+
+**Screens:** hand-over dialog on a delivery order (pick the rider, print the slip); "Riders" panel on every POS (rider → his orders → tick → Payment received); rider outstanding list for Manager / Owner.
+
+**Live:** `POS_ORDER`, `RIDER_OUTSTANDING`. **Stock effect: none.**
+
+**Acceptance**
+
+1. Given a ready delivery order, when it is handed to rider A, then it shows under A with the bill amount, is in no cashier's cash, and the board shows "With rider A".
+2. Given a bill made at POS 1, when rider A pays three orders at POS 2, then the three bills are Paid with POS 2's cashier as receiver, POS 2's expected cash rises by their total, POS 1's shift does not change, and the sales report still counts the orders for POS 1.
+3. Given orders he did not pay, then they stay under his name with their age.
+4. Given two POS receiving the same order at the same moment, or a retry, then one payment exists and the other request gets `BILL_NOT_WITH_RIDER`.
+5. Given a cashier without an open shift, then he cannot receive a rider payment.
+6. Given an order that is not a delivery order, then it cannot be handed to a rider; a delivery order already paid is handed over with nothing due.
+7. Speed: every POS shows the changed rider list within 1 second; the outstanding list answers under 200 ms (95%) with one request; receiving ten orders is one request under 200 ms.
+
+**Out of scope:** rider login or app; assignment, trips, map; rider ledger or commission; delivery areas; `restaurant-cash-control` (Q-024); orders refused by the customer (POS-5).
+
+---
+
+### POS-5 — Discounts, cancellations, approvals by notification, day close, basic reports
+
+**Needs:** POS-4; PKQ-10. PKQ-11 only changes the report list.
+
+**Scope:** discount request (percent or amount on the bill, with a reason); cancellation request for sent lines, a whole order, a paid bill (refund) or a delivery order that came back; Approve / Reject from the notification or the request list; the department screen shows a cancellation until "Seen"; "food was already made" recorded; day close with checks; day report and sales reports.
+
+**Data model**
+
+| Table | Key columns |
+|---|---|
+| `pos_approval_request` | `kind` DISCOUNT / CANCEL_LINES / CANCEL_ORDER / VOID_PAID_BILL, `order_id`, `bill_id`, lines, discount kind and value, `amount`, `reason`, `requested_by`, `status` PENDING / APPROVED / REJECTED / WITHDRAWN, `decided_by / at`, `live_version`; one PENDING per order |
+| `pos_bill_discount` | `bill_id`, `request_id`, kind, value, `amount`, `reason`, `approved_by` |
+| `pos_cancellation` | `order_id`, `line_id`, `quantity`, `reason`, `food_made`, `request_id`, `approved_by` — the wastage record; no stock row |
+| refunds | `pos_payment` rows with a negative amount, linked to the payment they reverse; cash refunds are a `pos_cash_entry` of kind REFUND in the refunding cashier's shift |
+| `pos_business_day` (close), `pos_day_summary` | close fields; totals stored at close |
+
+**Permissions:** `pos.discount.request`, `pos.cancel.request` (Cashier); `pos.discount.approve`, `pos.cancel.approve`, `pos.report.view` (Owner, Manager); `pos.day.manage` from POS-2.
+
+**API outline:** `POST /api/pos/orders/:id/approval-requests` · `POST /api/pos/approval-requests/:id/decision` (with the P1a headers `X-Notification-Id` / `X-Notification-Channel`) · `POST /api/pos/approval-requests/:id/withdraw` · `POST /api/kds/tickets/:id/ack-cancel` · `POST /api/pos/days/:id/close` · `GET /api/pos/reports/day` · `GET /api/pos/reports/sales?from&to&group=` (paged). A second decision answers `409 ALREADY_DECIDED` and is shown as the outcome, not as an error (P1a).
+
+**Screens:** request dialog on the order; "Waiting for approval" state on the POS; approver's notification and request list; cancellation mark and "Seen" on the department screen; day close (list of what is still open); day report; sales reports.
+
+**Notifications / live:** the two approval events, `pos.day_closed`; `POS_ORDER`, `KDS_TICKET`. **Stock effect: none** (wastage is a record with a reason, not a stock movement).
+
+**Acceptance**
+
+1. Given a cashier's discount request with a reason, then every holder of `pos.discount.approve` gets it within 1 second with Approve / Reject, the bill cannot be paid while it waits, an approval changes the total on the POS within 1 second, and a rejection leaves it unchanged.
+2. Given a requester who also holds the approve code, when he decides his own request, then it is refused (PKQ-10 decides whether a Manager's own discount needs a request at all).
+3. Given a cancellation of a sent line, when it is approved, then the line is struck through on the department screen with an alert until "Seen", "food made" is recorded, the total is recalculated and nothing is deleted.
+4. Given a paid bill, when its cancellation is approved, then negative payments are written per method, a cash refund leaves the refunding cashier's account, and the original bill stays, marked void and linked.
+5. Given a delivery order with a rider, when its cancellation is approved, then it leaves his outstanding.
+6. Given two approvers deciding at once, then one decision is saved and the other sees "Already approved by …".
+7. Given open shifts, unpaid orders or waiting requests, then day close is refused with the list; rider outstanding is listed and does not block; after the close the day cannot change, the report is stored, and the next day's tokens restart.
+8. Given the day report, then sales by method equal the payments, expected cash per shift equals the cash account, and every discount and cancellation shows requester, approver and reason.
+9. Speed: request → approver and decision → POS each within 1 second; the day report answers under 200 ms (95%) from the stored summary (before close it is measured and reported).
+
+**Out of scope:** discount limits per role without approval (the Owners set those later); promo codes; loyalty; escalation timers (built off, NQ-3); phone push and reports outside the restaurant (need hosting); stock or wastage quantities; Accounts entries.
+
+---
+
+### PUR-1 — Purchaser role, assigned POs, record a purchase with the bill photo
+
+**Needs:** plan approved; PKQ-01, PKQ-12, PKQ-13, PKQ-14. Does not depend on the POS slices.
+
+**Scope:** role Purchaser; assign a PO to a purchaser (PO form, PO list); phone screens: My orders, the order's lines, record a purchase (shop, lines with quantity and rate, bill number, photos), My purchases; cancel own purchase before the store has matched it; the last two prices by permission; the PO page shows the purchaser's purchases with photos.
+
+**Data model**
+
+| Table | Key columns |
+|---|---|
+| `purchase_order` (Inventory, additive) | `assigned_purchaser_id`, `assigned_at`, `assigned_by`; changeable only while the PO is ISSUED or PARTIALLY_RECEIVED; audit action ASSIGN |
+| `purchaser_purchase` | `purchase_number`, `purchase_order_id`, `purchaser_id`, `supplier_id` **or** `shop_name` (PKQ-13), `bill_no`, `purchased_on`, `total`, `payment` CASH / CREDIT, `no_bill` + note (PKQ-14), `status` RECORDED / CANCELLED, `cancel_reason`, `live_version` |
+| `purchaser_purchase_line` | `purchase_id`, `purchase_order_line_id`, `quantity` (the PO line's pack), `rate`, `amount` |
+| `purchaser_photo` | `purchase_id`, stored file name, type, `size_bytes`, `sha256`, `uploaded_by`; the file is on the server disk |
+| `purchaser_purchase_request`, `purchaser_purchase_audit` | idempotency; audit |
+
+**Permissions:** `po.assign` (requires `po.view`; Owner, Manager); `purchaser.po.view` — see purchase orders assigned to me; `purchaser.purchase.record` (requires `purchaser.po.view`); `purchaser.prices.view` — the last two purchase prices and the PO rate (requires `purchaser.po.view`; **starts with nobody**, the Owner gives it, R-92); `purchaser.purchase.view_all` — purchasers' purchases with photos (Owner, Manager). Purchaser starts with the first two `purchaser.*` codes.
+
+**API outline** (a narrow set; answers carry display names, so the Purchaser needs no Inventory permission, and no answer ever carries a balance): `GET /api/purchaser/orders` and `/:id` (lines: item, brand, pack, ordered, bought so far, still to buy; with `purchaser.prices.view` also the last two receipt rates with dates and the PO rate) · `GET /api/purchaser/shops?search=` (names only) · `POST /api/purchaser/photos` (the body is the image; answer `{ photo_id }`) · `POST /api/purchaser/purchases` (`Idempotency-Key`) · `GET /api/purchaser/purchases` (own; with `view_all`: `?purchase_order_id=`) · `POST /api/purchaser/purchases/:id/cancel` · `GET /api/purchaser/photos/:id` · `POST /api/inventory/purchase-orders/:id/assign`; PO answers gain `assigned_purchaser_name`. Main errors: a PO not assigned to the caller answers `404`; `409 PO_NOT_OPEN`, `409 PHOTO_REQUIRED`, `413 PHOTO_TOO_LARGE`, `415 PHOTO_TYPE_NOT_ALLOWED`, `409 PURCHASE_ALREADY_MATCHED`.
+
+**Photos (no new dependency):** the phone's camera or gallery through the normal file picker (works on plain HTTP); the browser shrinks the picture before upload (long side about 1 600 px, about 500 KB); the server accepts only JPEG / PNG / WebP up to a fixed size (2 MB, technical), checks the real type from the file's first bytes, checks the permission before reading the body (as the import route does), stores the file under a random name in an upload folder outside the website and outside the project, and serves it only to its uploader and to `purchaser.purchase.view_all` holders. Photos are never deleted. The nightly backup must include the folder.
+
+**Screens:** phone: My orders → order → "Bought" form → photo → Save; My purchases. ERP: "Purchaser" picker on the PO form, filter on the PO list, "Purchases" tab with photos on the PO page.
+
+**Live / notifications:** `PURCHASER_PO`, `PURCHASER_PURCHASE`; `purchaser.po_assigned`, `purchaser.purchase_recorded`. **Stock effect: none**, and no purchase record (R-82).
+
+**Acceptance**
+
+1. Given two purchasers, then each sees only the POs assigned to him; another PO's id answers `404`; an unassigned PO leaves his list within 1 second.
+2. Given any purchaser route, then no answer contains a stock quantity or balance (a contract test over every route). Without `purchaser.prices.view` no answer contains a rate or price of any kind; with it, exactly the last two receipt rates of that item + pack with their dates.
+3. Given a purchase with shop, lines (quantity > 0, rate > 0) and a photo (or the PKQ-14 "no bill" case), then it is saved with a number and shows on the PO page with the photo; stock and purchase records are unchanged.
+4. Given one PO line bought at two shops, then both purchases are saved and "bought so far" is their sum; more than ordered is saved and marked.
+5. Given a file that is not an image or is too large, then it is refused; a stored file equals what was uploaded (`sha256`); only its uploader and `view_all` holders can open it.
+6. Given his own purchase before matching, when he cancels it with a reason, then it stays, marked cancelled; after matching the cancel is refused.
+7. Given a retry with the same key, then one purchase exists.
+8. Speed: My orders opens with one request under 200 ms (95%) and under 2 seconds on a mid-range phone, warm; the photo starts uploading as soon as it is chosen, so Save itself shows under 300 ms.
+
+**Out of scope:** advance and account (PUR-2); matching screen (PUR-2); items that are not on a PO; creating suppliers from the phone; use in the market without the restaurant WiFi (hosting); reading the bill automatically; supplier payments and ledger.
+
+---
+
+### PUR-2 — Advance cash account, settlement, store matching
+
+**Needs:** PUR-1; PKQ-15, PKQ-16.
+
+**Scope:** advance to a purchaser; his account (advance, cash purchases, other expenses, balance); settlement (cash returned, shortfall paid, rest carried forward); the goods receipt form starts from the purchaser's entries; matching list with differences; review of a difference.
+
+**Data model**
+
+| Table | Key columns |
+|---|---|
+| `purchaser_cash_entry` | `purchaser_id`, `kind` ADVANCE / PURCHASE / PURCHASE_CANCELLED / EXPENSE / RETURNED / PAID_TO_PURCHASER / ADJUSTMENT, signed `amount`, `purchase_id`, `settlement_id`, `reason`, `recorded_by`; append-only; the balance is its sum, never stored. The migration adds PURCHASE rows for cash purchases already recorded in PUR-1 |
+| `purchaser_settlement` | `settlement_number`, `purchaser_id`, `balance_before`, `returned_amount`, `paid_amount`, `balance_after`, `settled_by`, note |
+| `purchaser_match_review` | `purchase_order_line_id`, `outcome` ACCEPTED / ADJUSTED, note, `cash_entry_id`, `reviewed_by / at` |
+| matching | derived per PO line — ordered, bought (purchaser), received (store) — never stored (the ADR-0010 D-04 pattern) |
+
+**Permissions:** `purchaser.account.own`, `purchaser.expense.record` (Purchaser; the second per PKQ-15); `purchaser.advance.give`, `purchaser.account.view_all`, `purchaser.account.settle`, `purchaser.match.view`, `purchaser.match.review` (Owner, Manager). Server rule: a purchaser can never record his own advance, settlement or adjustment.
+
+**API outline:** `GET /api/purchaser/account` (own entries, paged, and balance) · `POST /api/purchaser/expenses` · `GET /api/purchaser/accounts` and `/:userId` · `POST /api/purchaser/accounts/:userId/advances | settlements | adjustments` · `GET /api/purchaser/matching?status=` (paged; rates only for callers with `purchase.view`) · `POST /api/purchaser/matching/:poLineId/review` · the PO detail answer gains, per line, the purchaser's bought quantity and rate for callers with `receipt.create`.
+
+**Screens:** phone: My account, add expense. ERP: Purchasers (balances, give advance, settle); Matching list; the goods receipt form against a PO shows "Purchaser recorded: quantity / rate" beside each line and starts filled with them — the Store Keeper changes what he counts (the same idea as the transfer receive form, ADR-0016 D-03). All existing receipt rules stay.
+
+**Notifications:** `purchaser.advance_given`, `purchaser.match_difference` (no figures in the text). **Stock effect:** only the existing goods receipt, unchanged: one stock movement and one purchase record per receipt line. Purchaser entries create neither, so no purchase is counted twice.
+
+**Acceptance**
+
+1. Given an advance of 20 000 recorded by a Manager, then the purchaser's account shows it within 1 second; a purchaser's own request to record an advance is refused.
+2. Given a cash purchase of 3 500, then the balance is 16 500; cancelling the purchase brings it back; a credit purchase leaves the balance unchanged.
+3. Given a balance of 4 200, when 4 200 is returned at settlement, then the balance is 0 with who and when; given a balance of −300, when 300 is paid to him, then it is 0; a part settlement carries the rest forward; no entry is ever edited.
+4. Given purchaser entries on a PO, when the Store Keeper opens the receipt, then quantities and rates start from them; when he receives 9 of 10, then matching shows −1 on that line, reviewers are told, and the purchaser's account changes only if a reviewer posts an adjustment with a reason (PKQ-16).
+5. Given a receipt, then it writes the stock movement and the purchase record exactly as today (the S-05 / S-06 tests pass unchanged) and the purchaser's entries write neither.
+6. Given a caller without `purchase.view`, then the matching answer has no rates.
+7. Speed: the account and the matching list each open with one request under 200 ms (95%), paged.
+
+**Out of scope:** supplier ledger and payments (Accounts); linking advances to an Accounts cash book; automatic deductions from a purchaser; approval of purchases above a price; price alerts.
+
+---
+
+### C.8 After the slices, before the trial
+
+Local server installed on the restaurant PC (ADR-0022 D-03, with the owner's approval) · migrations run there (owner's approval) · menu imported · users, departments, POS counters and riders set up · receipt printers checked on every POS (D.3) · staff shown the screens · the "before the trial" questions in D.5 answered.
