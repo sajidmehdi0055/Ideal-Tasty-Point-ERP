@@ -27,7 +27,7 @@ import { runInSharedTransaction, withTransaction } from '../../src/inventory/per
 import { appendDataChanges } from '../../src/platform/outbox/data-change-writer.js';
 import { markRecordLocked } from '../../src/platform/outbox/record-locks.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
@@ -608,6 +608,7 @@ describe('Live data L1: transfers and demands (real PostgreSQL)', () => {
   describe('migration proof', () => {
     it('re-run is a no-op; Down refuses while live data exists; clean Down when empty, then Up again', async () => {
       expect((await runAuthoritativeMigrate(connectionString, schema)).stdout).toMatch(/No migrations to run/);
+      await runAuthoritativeMigrateDownTo(connectionString, schema, L1_MIGRATION);
       await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/live data refused/);
       expect(Number((await admin.query('SELECT count(*) FROM pgmigrations WHERE name = $1', [L1_MIGRATION])).rows[0].count)).toBe(1);
       const other = `live_l1_up_${suffix}`;
@@ -618,6 +619,7 @@ describe('Live data L1: transfers and demands (real PostgreSQL)', () => {
         await otherAdmin.query(`INSERT INTO stock_location (id, branch_id, name, location_type) VALUES ($1, $2, 'Old Store', 'STORE')`, [randomUUID(), BRANCH]);
         await runAuthoritativeMigrate(connectionString, other);
         expect((await otherAdmin.query(`SELECT to_regclass('data_change') AS t`)).rows[0].t).not.toBeNull();
+        await runAuthoritativeMigrateDownTo(connectionString, other, L1_MIGRATION);
         await runAuthoritativeMigrateDown(connectionString, other);
         expect((await otherAdmin.query(`SELECT to_regclass('data_change') AS t`)).rows[0].t).toBeNull();
         expect((await otherAdmin.query(`SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema = $1 AND column_name = 'live_version'`, [other])).rows[0].n).toBe(0);
