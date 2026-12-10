@@ -416,3 +416,12 @@ In: shift open with float, cash in/out with reason, blind cash count, Manager/Ow
 | PQ-02 | Sizes with their own prices: **yes**. Paid add-ons: **yes**. Kitchen instructions ("no onion") reach the kitchen: **yes**. | POS-07, POS-08 → CONFIRMED. |
 | PQ-03 | Deals: **fixed price + a few predefined choices** (e.g. drink flavour). | POS-09 price and choices → CONFIRMED; station routing of components stays PROPOSED (PQ-09). |
 | PQ-04 | **One price** for dine-in, takeaway and delivery; **Manager may also change prices**. | POS-10: one price and Owner + Manager CONFIRMED; permission code, audit and bill keeping its price stay PROPOSED. |
+
+## Owner answers, 2026-12-10 (Asia/Karachi ~11:25)
+
+- **Trial scope (owner):** "pehlay basic bnat han phir trail karen gay" — the store trial starts after these are built: **POS (counter billing), Kitchen screen, Purchaser app** (Waiter app later). Recorded in ADR-0022 (update).
+- **PQ-09 (owner):** the Lower kitchen has many departments — "pizza, biryani, cold drinks, juice, etc. … har ik ki alag screen bnay gi or hr cheez k order usi k deprtment ko jay ga": **every department has its own screen, and each menu item's order goes to its department.** The full department list is configured by the Owner / Manager (not fixed in code). Upper Kitchen receives no order tickets (unchanged proposal, POS-23).
+- Not answered, **DEFAULT / ASSUMED by the Master** (owner may change any time):
+  - PQ-13: station (department) screens use a **station login** that can only see and mark its own department's tickets (no money, no approvals); every action stamped with the screen.
+  - PQ-12: new role **Cashier** for counter billing (discounts / cancellations need Manager approval); Waiter role comes with the Waiter app.
+  - PQ-08: takeaway gets a **daily token starting at 1**; every order also keeps a permanent number.
