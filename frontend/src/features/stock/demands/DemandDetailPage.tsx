@@ -54,6 +54,17 @@ function Qty({ value, unit }: { value: string; unit: string }) {
   );
 }
 
+/** "by Ali — from phone notification (Ali's phone)" (P1b, design 4.4 "Audit"). */
+export function decisionByText(line: Pick<RequisitionLine, 'decided_by_name' | 'decided_via'>): string | null {
+  if (!line.decided_by_name) return null;
+  const via = line.decided_via;
+  const origin = !via ? ''
+    : via.channel === 'LOCK_SCREEN' ? ` — from phone notification (${via.device_label ?? 'phone'})`
+      : via.channel === 'PUSH' ? ' — from phone notification'
+        : ' — from notification';
+  return `by ${line.decided_by_name}${origin}`;
+}
+
 function ApprovalCell({ line, unit }: { line: RequisitionLine; unit: string }) {
   const lower = line.approval_state === 'APPROVED' && line.approved_quantity !== null && line.approved_quantity !== line.requested_quantity;
   return (
@@ -66,6 +77,7 @@ function ApprovalCell({ line, unit }: { line: RequisitionLine; unit: string }) {
           </span>
         ) : null}
       </span>
+      {decisionByText(line) ? <span className="truncate text-[11.5px] text-ink-muted">{decisionByText(line)}</span> : null}
       {line.decision_reason ? (
         <span className="truncate text-[11.5px] text-ink-muted" title={line.decision_reason}>
           {line.decision_reason}

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { ChevronDownIcon, KeyRoundIcon, LogOutIcon } from '../../design-system/icons';
+import { useNavigate } from 'react-router-dom';
+import { BellIcon, ChevronDownIcon, KeyRoundIcon, LogOutIcon } from '../../design-system/icons';
 import { useCurrentUser } from '../../lib/auth';
 import { ROLE_LABELS } from '../../lib/auth-types';
 
@@ -16,11 +17,12 @@ interface UserMenuProps {
 
 /**
  * Header user menu (Identity 1A): the signed-in user's name and role, with
- * "Change password" and "Log out". Arrow keys move between the items, Esc
+ * "Phone notifications", "Change password" and "Log out". Arrow keys move between the items, Esc
  * closes and returns focus to the button, a click outside closes.
  */
 export function UserMenu({ onChangePassword, onLogout }: UserMenuProps) {
   const user = useCurrentUser();
+  const navigate = useNavigate();
   const roleLabel = ROLE_LABELS[user.role];
   const [open, setOpen] = useState(false);
   const menuId = useId();
@@ -44,6 +46,8 @@ export function UserMenu({ onChangePassword, onLogout }: UserMenuProps) {
   }
 
   const items = [
+    // P1b: this device's phone notifications, the screen-lock tick and "My devices".
+    { label: 'Phone notifications', Icon: BellIcon, onSelect: () => void navigate('/settings/notifications') },
     { label: 'Change password', Icon: KeyRoundIcon, onSelect: onChangePassword },
     { label: 'Log out', Icon: LogOutIcon, onSelect: onLogout },
   ];

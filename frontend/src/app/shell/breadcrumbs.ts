@@ -32,5 +32,6 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (pathname === '/admin/import') return { title: 'Data import', crumbs: ['Administration', 'Data import'] };
   if (pathname === '/notifications') return { title: 'Notifications', crumbs: ['Notifications'] };
   if (/^\/notifications\/[^/]+$/.test(pathname)) return { title: 'Notification', crumbs: ['Notifications', 'Notification'] };
+  if (pathname === '/settings/notifications') return { title: 'Phone notifications', crumbs: ['Settings', 'Phone notifications'] };
   return { title: 'Ideal Tasty Point ERP', crumbs: [] };
 }

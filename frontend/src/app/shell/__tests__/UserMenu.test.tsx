@@ -43,19 +43,20 @@ describe('Header user menu (Identity 1A)', () => {
     expect(screen.queryByText(/dev identity/i)).not.toBeInTheDocument();
   });
 
-  it('opens a menu with Change password and Log out; arrows move, Esc closes and returns focus', async () => {
+  it('opens a menu with Phone notifications, Change password and Log out; arrows move, Esc closes and returns focus', async () => {
     renderHeader();
     const button = screen.getByRole('button', { name: /user menu/i });
     await userEvent.click(button);
 
     expect(button).toHaveAttribute('aria-expanded', 'true');
     const items = screen.getAllByRole('menuitem');
-    expect(items.map(item => item.textContent)).toEqual(['Change password', 'Log out']);
+    expect(items.map(item => item.textContent)).toEqual(['Phone notifications', 'Change password', 'Log out']);
     expect(items[0]).toHaveFocus();
     expect(screen.getByRole('menu')).toHaveTextContent('owner · Owner');
 
     await userEvent.keyboard('{ArrowDown}');
     expect(items[1]).toHaveFocus();
+    await userEvent.keyboard('{ArrowDown}');
     await userEvent.keyboard('{ArrowDown}');
     expect(items[0]).toHaveFocus();
 

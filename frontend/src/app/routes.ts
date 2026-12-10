@@ -27,6 +27,7 @@ const loaders = {
   dataImport: () => import('../features/data-import/DataImportPage'),
   notificationCentre: () => import('../features/notifications/NotificationCentrePage'),
   notification: () => import('../features/notifications/NotificationPage'),
+  phoneNotifications: () => import('../features/notifications/push/PhoneNotificationsPage'),
 } satisfies Record<string, Loader>;
 
 type LoaderKey = keyof typeof loaders;
@@ -62,6 +63,7 @@ export const Screens = {
   DataImportPage: screen('dataImport', 'DataImportPage'),
   NotificationCentrePage: screen('notificationCentre', 'NotificationCentrePage'),
   NotificationPage: screen('notification', 'NotificationPage'),
+  PhoneNotificationsPage: screen('phoneNotifications', 'PhoneNotificationsPage'),
 };
 
 /** Sidebar path → the chunk to preload (the first path segment decides). */

@@ -30,6 +30,7 @@ import { describeUsersError, userStatus } from './messages';
 import type { CreateUserInput, UpdateUserInput, UserSummary } from './types';
 import { ResetPasswordDialog, SignOutEverywhereDialog, UserFormDialog } from './UserDialogs';
 import { UserPermissionsDialog } from './UserPermissionsDialog';
+import { DevicesDialog } from './DevicesDialog';
 
 type Status = 'loading' | 'live' | 'error';
 
@@ -38,6 +39,7 @@ type DialogState =
   | { kind: 'edit'; user: UserSummary }
   | { kind: 'reset'; user: UserSummary }
   | { kind: 'revoke'; user: UserSummary }
+  | { kind: 'devices'; user: UserSummary }
   | { kind: 'permissions'; user: UserSummary };
 
 /** Users table columns (screenId 'admin-users'). Name and Actions can never be hidden. */
@@ -247,6 +249,14 @@ function UsersContent({ currentUserId }: { currentUserId: string }) {
                     <Button
                       size="xs"
                       variant="ghost"
+                      aria-label={`Devices and logins of ${user.display_name}`}
+                      onClick={() => setDialog({ kind: 'devices', user })}
+                    >
+                      Devices
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="ghost"
                       aria-label={`Sign out ${user.display_name} everywhere`}
                       onClick={() => setDialog({ kind: 'revoke', user })}
                     >
@@ -316,6 +326,7 @@ function UsersContent({ currentUserId }: { currentUserId: string }) {
           onClose={closeDialog}
         />
       ) : null}
+      {dialog?.kind === 'devices' ? <DevicesDialog user={dialog.user} onClose={closeDialog} /> : null}
       {dialog?.kind === 'revoke' ? (
         <SignOutEverywhereDialog
           user={dialog.user}

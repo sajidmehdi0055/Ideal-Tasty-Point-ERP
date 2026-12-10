@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Card, ErrorState, LoadingState, getButtonClassName } from '../../design-system/components';
 import { ApiError } from '../../lib/api-client';
 import { formatDateTime, formatQuantity, unitLabel } from '../../lib/format';
@@ -24,6 +24,10 @@ const OPEN_LABEL: Record<Notification['entity_type'], string> = {
  */
 export function NotificationPage() {
   const { id = '' } = useParams();
+  // P1b: opened from a phone notification (`?via=push`), with the button tapped there (`do=approve|reject`).
+  const [params] = useSearchParams();
+  const fromPush = params.get('via') === 'push';
+  const intent = params.get('do');
   const live = useNotifications();
   const [loaded, setLoaded] = useState<{ status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; notification: Notification }>(
     { status: 'loading' },
@@ -60,7 +64,12 @@ export function NotificationPage() {
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <Card className="overflow-hidden p-0">
-        <NotificationRow notification={notification} channel="CENTRE" />
+        {fromPush && intent === 'approve' && notification.resolved_at === null ? (
+          <p role="note" className="border-b border-line bg-canvas-muted px-4 py-2 text-[13px] text-ink-secondary">
+            Check the lines below, then tap Approve.
+          </p>
+        ) : null}
+        <NotificationRow notification={notification} channel={fromPush ? 'PUSH' : 'CENTRE'} autoStart={fromPush && intent === 'reject' ? 'reject' : undefined} />
         {lines.length > 0 && notification.resolved_at === null ? (
           <div className="border-t border-line px-4 py-3">
             <h2 className="mb-1.5 text-[12px] font-bold uppercase tracking-wide text-ink-muted">Waiting for approval</h2>

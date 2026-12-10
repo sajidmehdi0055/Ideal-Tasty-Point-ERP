@@ -109,6 +109,24 @@ export function refreshSession(): Promise<LoginResult> {
   return shared;
 }
 
+/**
+ * A POST to an /api/auth/ route that rotates the refresh cookie and answers
+ * like a login (P1b `POST /api/auth/session/approval-phone`). It runs under
+ * the same cross-tab refresh lock and after any refresh in flight, so no tab
+ * presents a cookie this call rotated away; the new access token is stored and
+ * the AuthProvider told, exactly as after a refresh. No automatic refresh
+ * inside (the lock is not re-entrant): a 401 is the caller's to show.
+ */
+export async function rotateSessionVia<T extends LoginResult>(path: string): Promise<T> {
+  if (refreshInFlight) await refreshInFlight.catch(() => undefined);
+  const epoch = sessionEpoch;
+  const { data } = await withRefreshLock(() => send<T>(path, { method: 'POST' }, false));
+  if (epoch !== sessionEpoch) throw new ApiError(401, 'SESSION_EXPIRED', 'Signed out.');
+  accessToken = data.access_token;
+  hooks?.onRefreshed(data);
+  return data;
+}
+
 export const REFRESH_LOCK_NAME = 'itp-erp-auth-refresh';
 
 /**
