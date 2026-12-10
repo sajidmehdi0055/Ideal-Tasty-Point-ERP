@@ -42,6 +42,7 @@ Full text: [AGENTS.md](AGENTS.md). In short:
 | Per-module notes (plan, decisions, questions, session notes) | [docs/modules/](docs/modules/README.md) |
 | Team roles and process | [AGENT-ROLES.md](docs/engineering/AGENT-ROLES.md), [DEFINITION-OF-DONE.md](docs/engineering/DEFINITION-OF-DONE.md), [BRANCHING-AND-REVIEW.md](docs/engineering/BRANCHING-AND-REVIEW.md), [MULTI-AGENT-OPERATING-MODEL.md](docs/engineering/MULTI-AGENT-OPERATING-MODEL.md); subagents in `.claude/agents/` |
 | Backup and restore | [docs/engineering/BACKUP-RESTORE.md](docs/engineering/BACKUP-RESTORE.md) |
+| Local server on the restaurant's Windows PC (ADR-0022) | [docs/engineering/LOCAL-SERVER.md](docs/engineering/LOCAL-SERVER.md); scripts in `deploy/local-server/` |
 
 Code: `backend/` (API, `migrations/`, `src/<module>/{api,application,domain,persistence}`, `tests/unit`, `tests/integration`), `frontend/` (web app).
 

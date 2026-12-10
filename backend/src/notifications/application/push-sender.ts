@@ -84,6 +84,11 @@ export class PushSender {
     this.schedule(0);
   }
 
+  /** True between start() and stop(); always false while push is off. */
+  get isRunning(): boolean {
+    return !this.stopped;
+  }
+
   async stop(): Promise<void> {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);

@@ -91,7 +91,7 @@ describe('P1b phone push, lock-screen Approve and approval phones (real PostgreS
     return new Response(null, { status, headers: status === 429 ? { 'retry-after': '7' } : {} });
   };
 
-  const makeApp = (push: PushConfig) => buildApp({
+  const makeApp = (push: PushConfig, worker = false) => buildApp({
     repository: items, uomRepository: new PgUomRepository(runtime), brandRepository: new PgBrandRepository(runtime),
     packVariantRepository: new PgPackVariantRepository(runtime), supplierRepository: new PgSupplierRepository(runtime),
     purchaseRecordRepository: new PgPurchaseRecordRepository(runtime), stockLocationRepository: locations,
@@ -100,7 +100,7 @@ describe('P1b phone push, lock-screen Approve and approval phones (real PostgreS
     requisitionRepository: requisitions, stockCountRepository: new PgStockCountRepository(runtime),
     identity: { repository: identityRepository, config, clock: () => new Date(Date.now() + skewMs) },
     notifications: {
-      pool: runtime, directory: identityRepository, node: 'main', worker: false,
+      pool: runtime, directory: identityRepository, node: 'main', worker,
       stream: { recheckMs: 60_000, pollMs: 30_000, pingMs: 5000 },
       push: { config: push, transport },
     },
@@ -693,6 +693,19 @@ describe('P1b phone push, lock-screen Approve and approval phones (real PostgreS
       await expect(admin.query(`UPDATE user_session SET session_class = 'APPROVAL_PHONE', class_changed_at = clock_timestamp(),
         absolute_expires_at = created_at + interval '7 days', idle_expires_at = last_used_at + interval '13 hours' WHERE id = $1`, [manager.sessionId]))
         .rejects.toThrow(/12 hours/);
+    });
+  });
+
+  describe('shutdown', () => {
+    it('closing the app (SIGTERM, or the local server\'s STOP_FILE) stops the push delivery loop with the worker', async () => {
+      const running = makeApp(pushConfig, true);
+      await running.ready();
+      const state = notificationRuntimeOf(running)!;
+      expect([state.runner.isRunning, state.pushSender!.isRunning]).toEqual([true, true]);
+      await running.close();
+      expect([state.runner.isRunning, state.pushSender!.isRunning]).toEqual([false, false]);
+      // Push off: there is no loop to stop.
+      expect(notificationRuntimeOf(appOff)!.pushSender?.isRunning ?? false).toBe(false);
     });
   });
 

@@ -2,6 +2,8 @@
 
 Decision: ADR-0017 D-03. Defaults (daily at 23:30, keep 14 days, weekly off-site copy) are open question Q-022; change them only when the owner decides.
 
+**On the restaurant's server PC (ADR-0022)** the backups run by themselves: the task "ITP ERP nightly backup" uses these same scripts in local mode, with an optional checked copy to a USB drive. See [LOCAL-SERVER.md](LOCAL-SERVER.md) sections 6 and 10. Use `deploy/local-server/restore-test.ps1` there instead of the commands in section 4. The steps below describe the Docker development setup.
+
 Scripts are in `backend/scripts/backup/`:
 
 | Script | What it does |
