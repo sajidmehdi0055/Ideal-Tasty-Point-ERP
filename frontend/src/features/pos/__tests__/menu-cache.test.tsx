@@ -5,8 +5,8 @@ import { dispatchLiveData, dispatchLiveReset } from '../../../lib/live';
 import { renderWithAuth } from '../../../test/auth';
 import { heldSellingMenu, MENU_REFRESH_DEBOUNCE_MS, readSellingMenu } from '../menu-cache';
 import { PosPreviewPage } from '../setup/PreviewPage';
-import { ALL_POS } from './fixtures';
-import { fake, menuEtag, stubPosApi } from './pos-fake-api';
+import { ALL_POS, SELLING_MENU } from './fixtures';
+import { fake, menuEtag, posJson, stubPosApi } from './pos-fake-api';
 
 const menuEvent = (version: string) =>
   act(() => dispatchLiveData({ type: 'MENU', id: 'MENU', version, op: 'UPSERT', fields: { menu_version: version, live_version: version } }));
@@ -46,6 +46,32 @@ describe('selling-menu cache (contract 6.3)', () => {
     expect(heldSellingMenu()).not.toBeNull();
     clearSession();
     expect(heldSellingMenu()).toBeNull();
+  });
+
+  it('a read still on its way when the session changes is not reused by the next session', async () => {
+    let release: (() => void) | null = null;
+    let first = true;
+    const api = stubPosApi({
+      'GET /api/pos/menu': async () => {
+        const version = fake.version;
+        if (first) {
+          first = false;
+          await new Promise<void>(resolve => { release = resolve; });
+        }
+        return posJson({ ...SELLING_MENU, menu_version: version }, { menuVersion: version, headers: { ETag: menuEtag(version) } });
+      },
+    });
+    const oldRead = readSellingMenu().catch(() => null);
+    await vi.waitFor(() => expect(release).not.toBeNull());
+    clearSession();
+    fake.version = '59';
+    const fresh = await readSellingMenu();
+    expect(fresh.menu_version).toBe('59');
+    expect(api.calls('GET', '/api/pos/menu')).toHaveLength(2);
+    release!();
+    await oldRead;
+    // The old session's answer never becomes the new session's copy.
+    expect(heldSellingMenu()?.menu_version).toBe('59');
   });
 
   it('Preview renders the selling menu: deals with parts and options, no option price, the version', async () => {
