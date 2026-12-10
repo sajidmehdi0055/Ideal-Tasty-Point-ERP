@@ -95,4 +95,4 @@ Consistent with: ADR-0001 (history/audit), ADR-0002 (S-01 scope), ADR-0003 (mand
 
 ## Updated by ADR-0023 (2026-12-10)
 
-The owner accepted a "screen login" for each kitchen department screen (PKQ-03: "Haan, screen login (Recommended)"). "Shared staff logins are not allowed" does not apply to the `STATION` role; it still applies to every other role: one login per department screen, limited to that department's tickets and `kds.*` codes, every action stamped with the screen. Every other rule above stays. See [ADR-0023](ADR-0023-department-screen-login-and-session.md).
+The owner accepted a "screen login" for each kitchen department screen (PKQ-03: "Haan, screen login (Recommended)"). "Shared staff logins are not allowed" does not apply to the `STATION` role (one login per department screen, limited to that department's tickets and `kds.*` codes, every action stamped with the screen); it still applies to every other role. Every other rule above stays. See [ADR-0023](ADR-0023-department-screen-login-and-session.md).

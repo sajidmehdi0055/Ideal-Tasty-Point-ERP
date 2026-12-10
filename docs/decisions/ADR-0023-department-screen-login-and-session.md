@@ -7,12 +7,12 @@ Narrows: [ADR-0005](ADR-0005-identity-security-baseline.md) ("Shared staff login
 
 ## Source
 
-The owner approved the plan on 2026-12-10: "Paln k mtabiq Kam shoro kr do agr Kuch pochna Howa to poch lena". The same day he answered two questions in a question form:
+The owner approved the plan on 2026-12-10: "Paln k mtabiq Kam shoro kr do agr Kuch pochna Howa to poch lena". The same day he answered two questions in a question form (the question, the picked option and that option's description, exact words):
 
 | Question | Asked (question form) | Owner's answer |
 |---|---|---|
-| PKQ-03 | Pehle faisla tha ke har banda apna login rakhe, shared login nahi. Kitchen ke har department ki screen ke liye aik "screen login" theek hai jo sirf apne department ke order dekhe aur Ready dabaye — paise, discount, approval, stock kuch nahi? | "Haan, screen login (Recommended)" |
-| PKQ-04 | Department ki screen 30 minute khali rahe to logout ho kar order dikhana band kar degi. Kya sirf ye screens poora din login rahen? The question said they are logged out at day close or when the Owner presses "End session". | "Haan, sirf in screens ke liye (Recommended)" |
+| PKQ-03 | "Kitchen ke har department ki screen ka apna 'screen login' ho (sirf apne orders dekhe aur Tayyar dabaye; paise/manzoori ka koi kaam nahi)? Pehle faisla tha ke har bande ka apna login ho; yeh sirf in screens ke liye chhoot hogi." | "Haan, screen login (Recommended)" — option description: "Har Tayyar par screen ka naam record." |
+| PKQ-04 | "Kitchen ki department screens poora din login rahen? (Abhi 30 minute bekaar rehne par logout hota hai, jo in screens ko band kar dega.)" | "Haan, sirf in screens ke liye (Recommended)" — option description: "Din band hone par ya Owner ke 'End session' se logout." |
 
 ## Context
 
