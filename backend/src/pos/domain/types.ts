@@ -65,7 +65,8 @@ export interface PriceRow {
   price: Money;
   active: boolean;
   parent_active: boolean;
-  last_changed_at: string; last_changed_by_name: string | null;
+  /** Newest price history row; both null unless the caller holds menu.price (contract O-4). */
+  last_changed_at: string | null; last_changed_by_name: string | null;
 }
 export interface PriceHistoryRow {
   id: string; target: PriceTarget; target_id: string; parent_name: string; name: string;

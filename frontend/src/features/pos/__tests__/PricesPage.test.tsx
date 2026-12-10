@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { renderWithAuth } from '../../../test/auth';
 import { PosPricesPage } from '../setup/PricesPage';
 import type { PriceChangeResult } from '../types';
-import { ALL_POS, HISTORY_0, HISTORY_1, PRICE_LARGE, T1 } from './fixtures';
+import { ALL_POS, HISTORY_0, HISTORY_1, PRICE_LARGE, PRICE_MEDIUM, T1 } from './fixtures';
 import { fake, posError, posJson, stubPosApi } from './pos-fake-api';
 
 const render = (permissions = ALL_POS) => renderWithAuth(<PosPricesPage />, { route: '/pos-setup/prices', permissions });
@@ -16,10 +16,15 @@ describe('Prices grid (contract 5.6, 8.2)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('without menu.price the grid is read-only and has no history', async () => {
-    stubPosApi();
+    // The server sends who / when as null to a menu.view-only caller (O-4).
+    stubPosApi({
+      'GET /api/pos/menu/prices': () => posJson([PRICE_MEDIUM, PRICE_LARGE].map(row => ({ ...row, last_changed_at: null, last_changed_by_name: null }))),
+    });
     render(['menu.view']);
     const row = await screen.findByTestId('price-row-b1');
     expect(row).toHaveTextContent('1,200');
+    expect(screen.queryByRole('columnheader', { name: 'Last changed' })).not.toBeInTheDocument();
+    expect(row).not.toHaveTextContent('Imran Ahmed');
     expect(within(row).queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Price history/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Save changes/ })).not.toBeInTheDocument();

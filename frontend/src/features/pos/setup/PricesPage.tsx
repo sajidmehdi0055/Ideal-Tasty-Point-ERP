@@ -184,7 +184,8 @@ function PricesScreen() {
             {tab === 'SIZE' ? <TableHeaderCell>Category</TableHeaderCell> : null}
             <TableHeaderCell>{tab === 'SIZE' ? 'Size' : 'Add-on'}</TableHeaderCell>
             <TableHeaderCell className="w-44 text-right">Price</TableHeaderCell>
-            <TableHeaderCell>Last changed</TableHeaderCell>
+            {/* Who changed a price and when: menu.price holders only (O-4); the server sends null to others. */}
+            {canPrice ? <TableHeaderCell>Last changed</TableHeaderCell> : null}
             {canPrice ? (
               <TableHeaderCell className="w-16">
                 <span className="sr-only">History</span>
@@ -242,10 +243,12 @@ function PricesScreen() {
                     <span className="tabular-nums">{formatMoney(row.price)}</span>
                   )}
                 </TableCell>
-                <TableCell className="text-[12.5px] text-ink-secondary">
-                  {formatDateTime(row.last_changed_at)}
-                  {row.last_changed_by_name ? <span className="block">{row.last_changed_by_name}</span> : null}
-                </TableCell>
+                {canPrice ? (
+                  <TableCell className="text-[12.5px] text-ink-secondary">
+                    {row.last_changed_at ? formatDateTime(row.last_changed_at) : null}
+                    {row.last_changed_by_name ? <span className="block">{row.last_changed_by_name}</span> : null}
+                  </TableCell>
+                ) : null}
                 {canPrice ? (
                   <TableCell>
                     <IconButton label={`Price history of ${row.parent_name} ${row.name}`} icon={<HistoryIcon />} onClick={() => setHistory(row)} />

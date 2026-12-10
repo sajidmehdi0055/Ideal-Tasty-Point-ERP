@@ -68,7 +68,7 @@ export interface PriceRow {
   price: Money;
   active: boolean; // the row itself
   parent_active: boolean;
-  last_changed_at: string; last_changed_by_name: string | null; // newest history row
+  last_changed_at: string | null; last_changed_by_name: string | null; // newest history row; both null without menu.price (O-4)
 }
 export interface PriceHistoryRow {
   id: string; target: 'SIZE' | 'ADDON'; target_id: string; parent_name: string; name: string;

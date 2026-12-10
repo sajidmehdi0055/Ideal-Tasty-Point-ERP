@@ -106,10 +106,10 @@ export function UrduInput(props: Omit<ComponentProps<typeof Input>, 'dir' | 'lan
 }
 
 /** Urdu text under an English name in lists. */
-export function UrduText({ children }: { children: string | null | undefined }) {
+export function UrduText({ children, className = 'break-words' }: { children: string | null | undefined; className?: string }) {
   if (!children) return null;
   return (
-    <span dir="rtl" lang="ur" className="block text-[12.5px] text-ink-secondary" style={{ fontFamily: URDU_FONT_STACK }}>
+    <span dir="rtl" lang="ur" className={`block text-[12.5px] text-ink-secondary ${className}`} style={{ fontFamily: URDU_FONT_STACK }}>
       {children}
     </span>
   );

@@ -22,7 +22,8 @@ interface Held {
 }
 
 let held: Held | null = null;
-let inFlight: Promise<SellingMenu> | null = null;
+/** The read on its way, with the session epoch it was started in (never reused after sign-out / sign-in). */
+let inFlight: { epoch: number; promise: Promise<SellingMenu> } | null = null;
 const listeners = new Set<(menu: SellingMenu) => void>();
 
 function current(): Held | null {
@@ -37,8 +38,8 @@ export function heldSellingMenu(): SellingMenu | null {
 
 /** The selling menu, revalidated with the server (one request, usually a 304). */
 export function readSellingMenu(): Promise<SellingMenu> {
-  if (inFlight) return inFlight;
   const epoch = getSessionEpoch();
+  if (inFlight && inFlight.epoch === epoch) return inFlight.promise;
   const before = current();
   const request = apiClient
     .getConditional<SellingMenu>(SELLING_MENU_PATH, before?.etag ?? null)
@@ -52,9 +53,9 @@ export function readSellingMenu(): Promise<SellingMenu> {
       return data;
     })
     .finally(() => {
-      inFlight = null;
+      if (inFlight?.promise === request) inFlight = null;
     });
-  inFlight = request;
+  inFlight = { epoch, promise: request };
   return request;
 }
 
@@ -81,7 +82,7 @@ function schedule() {
 
 async function refreshNow(): Promise<void> {
   // A read already on its way may answer an older version: wait for it, then decide.
-  if (inFlight) await inFlight.catch(() => undefined);
+  if (inFlight) await inFlight.promise.catch(() => undefined);
   const wanted = pending;
   if (wanted === null) return;
   const copy = current();

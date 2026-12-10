@@ -11,7 +11,7 @@ Scope: Phase 1A of docs/engineering/ERP-ROADMAP.md. Shared identity module (`bac
 | Q-004 Figma | "Seedha banao" — build screens directly from the design system; the owner approves from screenshots or the live screen | Figma is optional from now on |
 | Q-015 Roles | Owner, Manager, Store Keeper are enough for the first release | Roles `OWNER`, `MANAGER`, `STORE_KEEPER` |
 | Q-016 Store Keeper rights | "Akhtiyarat ham khud assign karenge" — the Owners will assign permissions themselves | Phase 1B builds an Owner-editable permission matrix instead of fixed rights. Until 1B, the existing code rules stay (Owner/Manager for Inventory; Store Keeper gets 403) |
-| Q-012 Forgotten password | Yes: an Owner sets a temporary password, which must be changed at the next login. The owner wants to use `asdf1234` as that temporary password | The Owner types the temporary password in the reset dialog. It is **not** stored in code or in this public repository, because a fixed password everyone can read would let anyone log into a reset account before its user does |
+| Q-012 Forgotten password | Yes: an Owner sets a temporary password, which must be changed at the next login. The owner named a fixed temporary password he wants to use (deliberately not written here) | The Owner types the temporary password in the reset dialog. It is **not** stored in code or in this public repository, because a fixed password everyone can read would let anyone log into a reset account before its user does |
 | Q-010 Password length | Not asked directly; the owner's own example has 8 characters | Minimum 8 characters (setting) |
 
 ## Defaults (DEFAULT / ASSUMED, owner may revise; all are settings in `backend/.env`)

@@ -184,6 +184,12 @@ While this placeholder is set:
    docker compose exec -T postgres rm /tmp/runtime-grants.sql
    ```
 
+   Then refresh PostgreSQL's table statistics (a restored database has none, and the POS selling menu is slow until it has them):
+
+   ```powershell
+   docker compose exec -T postgres psql -U postgres -d erp_local -c "ANALYZE"
+   ```
+
 8. **Start the API** again as usual. Log in, open the item list and the stock screens, and check that the data is as on the backup date.
 9. Tell the Master that the restore was done (date, backup file, reason). The Master records it.
 
