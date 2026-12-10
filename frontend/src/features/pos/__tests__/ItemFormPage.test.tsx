@@ -71,7 +71,7 @@ describe('Item form (contract 8.2)', () => {
       await user.click(screen.getByRole('button', { name: 'Add item' }));
       await screen.findByRole('heading', { name: 'Zinger Burger' });
       // The edit page starts at its top, not where the create form was scrolled to.
-      expect(scrolled).toHaveBeenCalledWith({ top: 0 });
+      await waitFor(() => expect(scrolled).toHaveBeenCalledWith({ top: 0 }));
       scrolled.mockRestore();
       const body = api.calls('POST', '/api/pos/menu/items')[0]!.body as CreateItem;
       expect(body).toEqual({
