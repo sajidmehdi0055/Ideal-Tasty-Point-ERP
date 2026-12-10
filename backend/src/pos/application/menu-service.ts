@@ -1,0 +1,210 @@
+import { requirePermission } from '../../auth/context.js';
+import { AppError } from '../../errors.js';
+import { ifNoneMatchHits } from '../../http/performance-hooks.js';
+import type { Page } from '../../inventory/domain/paging.js';
+import {
+  addonCreateSchema, addonGroupCreateSchema, addonGroupLinksSchema, addonGroupPatchSchema, addonPatchSchema, categoryCreateSchema,
+  categoryPatchSchema, createMenuItemSchema, dealPartsSchema, idSchema, itemListQuerySchema, itemPatchSchema, priceChangesSchema,
+  priceHistoryQuerySchema, priceListQuerySchema, setupListQuerySchema, sizeCreateSchema, sizePatchSchema,
+} from '../domain/schemas.js';
+import type {
+  AddonGroupRow, CategoryRow, MenuItem, MenuItemRow, PriceChangeResult, PriceHistoryRow, PriceRow, Versioned,
+} from '../domain/types.js';
+import { checkDealPartOptions } from '../domain/deal-rules.js';
+import type { PosRepository } from './pos-repository.js';
+import { requireAllPermissions } from './pos-permissions.js';
+
+/** `1` = the answer format of GET /api/pos/menu; raise it when the shape changes (contract 5.3). */
+const MENU_FORMAT = 1;
+
+export interface SellingMenuAnswer { etag: string; version: string; notModified: boolean; body: string | null }
+
+/** A list page and the menu version read before it (X-Menu-Version, contract 5.1). */
+export interface VersionedPage<T> { page: Page<T>; menuVersion: string }
+
+/**
+ * The POS menu (contract 5.3 – 5.6): permission first (403), then the
+ * request shape (400), then the repository. Holds the selling menu of each
+ * branch in process memory with its version (5.3 step 4).
+ */
+export class MenuService {
+  private readonly menus = new Map<string, { version: string; body: string }>();
+  private readonly building = new Map<string, Promise<{ version: string; body: string }>>();
+
+  constructor(private readonly repository: PosRepository) {}
+
+  /**
+   * GET /api/pos/menu: the version (primary-key lookup) gives the ETag; a
+   * matching If-None-Match is a 304; a body of the same version in memory is
+   * sent without a menu query; otherwise one statement builds it (and its
+   * version, from the same snapshot, gives the ETag).
+   */
+  async sellingMenu(context: unknown, ifNoneMatch: string | string[] | undefined): Promise<SellingMenuAnswer> {
+    const auth = requirePermission(context, 'menu.view');
+    const branchId = auth.branchId;
+    const version = await this.repository.menuVersion(branchId);
+    const etag = menuEtag(branchId, version);
+    if (ifNoneMatchHits(ifNoneMatch, etag)) return { etag, version, notModified: true, body: null };
+    let menu = this.menus.get(branchId);
+    if (!menu || menu.version !== version) {
+      menu = await this.build(branchId);
+      const held = this.menus.get(branchId);
+      if (!held || BigInt(menu.version) >= BigInt(held.version)) this.menus.set(branchId, menu);
+    }
+    const builtEtag = menuEtag(branchId, menu.version);
+    if (menu.version !== version && ifNoneMatchHits(ifNoneMatch, builtEtag)) return { etag: builtEtag, version: menu.version, notModified: true, body: null };
+    return { etag: builtEtag, version: menu.version, notModified: false, body: menu.body };
+  }
+
+  /** One build per branch at a time; requests arriving meanwhile share it. */
+  private build(branchId: string): Promise<{ version: string; body: string }> {
+    const running = this.building.get(branchId);
+    if (running) return running;
+    const promise = this.repository.sellingMenu(branchId).finally(() => this.building.delete(branchId));
+    this.building.set(branchId, promise);
+    return promise;
+  }
+
+  /* ---------- categories ---------- */
+
+  async listCategories(query: unknown, context: unknown): Promise<VersionedPage<CategoryRow>> {
+    const auth = requirePermission(context, 'menu.view');
+    const input = setupListQuerySchema.parse(query ?? {});
+    const menuVersion = await this.repository.menuVersion(auth.branchId);
+    return { page: await this.repository.listCategories(input, auth), menuVersion };
+  }
+
+  async createCategory(body: unknown, context: unknown): Promise<Versioned<CategoryRow>> {
+    const auth = requirePermission(context, 'menu.manage');
+    return this.repository.createCategory(categoryCreateSchema.parse(body), auth);
+  }
+
+  async updateCategory(id: unknown, body: unknown, context: unknown): Promise<Versioned<CategoryRow>> {
+    const auth = requirePermission(context, 'menu.manage');
+    const categoryId = idSchema.parse(id);
+    return this.repository.updateCategory(categoryId, categoryPatchSchema.parse(body), auth);
+  }
+
+  /* ---------- items and deals ---------- */
+
+  async listItems(query: unknown, context: unknown): Promise<VersionedPage<MenuItemRow>> {
+    const auth = requirePermission(context, 'menu.view');
+    const input = itemListQuerySchema.parse(query ?? {});
+    const menuVersion = await this.repository.menuVersion(auth.branchId);
+    return { page: await this.repository.listItems(input, auth), menuVersion };
+  }
+
+  async getItem(id: unknown, context: unknown): Promise<Versioned<MenuItem>> {
+    const auth = requirePermission(context, 'menu.view');
+    const itemId = idSchema.parse(id);
+    const menuVersion = await this.repository.menuVersion(auth.branchId);
+    return { value: await this.repository.getItem(itemId, auth), menuVersion };
+  }
+
+  /** Every item and deal carries a price: menu.manage AND menu.price (contract 4, O-3). */
+  async createItem(body: unknown, context: unknown): Promise<Versioned<MenuItem>> {
+    const auth = requireAllPermissions(context, ['menu.manage', 'menu.price']);
+    const input = createMenuItemSchema.parse(body);
+    if (input.kind === 'ITEM' && !input.department_id) {
+      throw new AppError(400, 'DEPARTMENT_REQUIRED', 'An item needs a department (the kitchen screen that makes it)');
+    }
+    if (input.kind === 'DEAL') checkDealPartOptions(input.parts);
+    return this.repository.createItem(input, auth);
+  }
+
+  async updateItem(id: unknown, body: unknown, context: unknown): Promise<Versioned<MenuItem>> {
+    const auth = requirePermission(context, 'menu.manage');
+    const itemId = idSchema.parse(id);
+    return this.repository.updateItem(itemId, itemPatchSchema.parse(body), auth);
+  }
+
+  async addSize(id: unknown, body: unknown, context: unknown): Promise<Versioned<MenuItem>> {
+    const auth = requireAllPermissions(context, ['menu.manage', 'menu.price']);
+    const itemId = idSchema.parse(id);
+    return this.repository.addSize(itemId, sizeCreateSchema.parse(body), auth);
+  }
+
+  async updateSize(id: unknown, sizeId: unknown, body: unknown, context: unknown): Promise<Versioned<MenuItem>> {
+    const auth = requirePermission(context, 'menu.manage');
+    const itemId = idSchema.parse(id);
+    const size = idSchema.parse(sizeId);
+    return this.repository.updateSize(itemId, size, sizePatchSchema.parse(body), auth);
+  }
+
+  async setAddonGroups(id: unknown, body: unknown, context: unknown): Promise<Versioned<MenuItem>> {
+    const auth = requirePermission(context, 'menu.manage');
+    const itemId = idSchema.parse(id);
+    return this.repository.setAddonGroups(itemId, addonGroupLinksSchema.parse(body).addon_group_ids, auth);
+  }
+
+  async setDealParts(id: unknown, body: unknown, context: unknown): Promise<Versioned<MenuItem>> {
+    const auth = requirePermission(context, 'menu.manage');
+    const dealId = idSchema.parse(id);
+    const { parts } = dealPartsSchema.parse(body);
+    checkDealPartOptions(parts);
+    return this.repository.setDealParts(dealId, parts, auth);
+  }
+
+  /* ---------- add-on groups ---------- */
+
+  async listAddonGroups(query: unknown, context: unknown): Promise<VersionedPage<AddonGroupRow>> {
+    const auth = requirePermission(context, 'menu.view');
+    const input = setupListQuerySchema.parse(query ?? {});
+    const menuVersion = await this.repository.menuVersion(auth.branchId);
+    return { page: await this.repository.listAddonGroups(input, auth), menuVersion };
+  }
+
+  /** menu.manage, and menu.price when the group comes with priced add-ons. */
+  async createAddonGroup(body: unknown, context: unknown): Promise<Versioned<AddonGroupRow>> {
+    const auth = requirePermission(context, 'menu.manage');
+    const input = addonGroupCreateSchema.parse(body);
+    if ((input.addons ?? []).length > 0) requirePermission(auth, 'menu.price');
+    return this.repository.createAddonGroup(input, auth);
+  }
+
+  async updateAddonGroup(id: unknown, body: unknown, context: unknown): Promise<Versioned<AddonGroupRow>> {
+    const auth = requirePermission(context, 'menu.manage');
+    const groupId = idSchema.parse(id);
+    return this.repository.updateAddonGroup(groupId, addonGroupPatchSchema.parse(body), auth);
+  }
+
+  async addAddon(id: unknown, body: unknown, context: unknown): Promise<Versioned<AddonGroupRow>> {
+    const auth = requireAllPermissions(context, ['menu.manage', 'menu.price']);
+    const groupId = idSchema.parse(id);
+    return this.repository.addAddon(groupId, addonCreateSchema.parse(body), auth);
+  }
+
+  async updateAddon(id: unknown, addonId: unknown, body: unknown, context: unknown): Promise<Versioned<AddonGroupRow>> {
+    const auth = requirePermission(context, 'menu.manage');
+    const groupId = idSchema.parse(id);
+    const addon = idSchema.parse(addonId);
+    return this.repository.updateAddon(groupId, addon, addonPatchSchema.parse(body), auth);
+  }
+
+  /* ---------- prices ---------- */
+
+  async listPrices(query: unknown, context: unknown): Promise<VersionedPage<PriceRow>> {
+    const auth = requirePermission(context, 'menu.view');
+    const input = priceListQuerySchema.parse(query ?? {});
+    const menuVersion = await this.repository.menuVersion(auth.branchId);
+    return { page: await this.repository.listPrices(input, auth), menuVersion };
+  }
+
+  async changePrices(body: unknown, context: unknown): Promise<PriceChangeResult> {
+    const auth = requirePermission(context, 'menu.price');
+    return this.repository.changePrices(priceChangesSchema.parse(body), auth);
+  }
+
+  /** Who changed which price: menu.price holders only (contract O-4). */
+  async priceHistory(query: unknown, context: unknown): Promise<VersionedPage<PriceHistoryRow>> {
+    const auth = requirePermission(context, 'menu.price');
+    const input = priceHistoryQuerySchema.parse(query ?? {});
+    const menuVersion = await this.repository.menuVersion(auth.branchId);
+    return { page: await this.repository.priceHistory(input, auth), menuVersion };
+  }
+}
+
+/** `W/"pos-menu-1-<branch>-<version>"`; the branch id is URI-encoded so the tag stays a valid header value. */
+export function menuEtag(branchId: string, version: string): string {
+  return `W/"pos-menu-${MENU_FORMAT}-${encodeURIComponent(branchId)}-${version}"`;
+}

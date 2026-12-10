@@ -1,0 +1,58 @@
+import type { Pool } from 'pg';
+import type { AuthContext } from '../../auth/context.js';
+import type { PosRepository } from '../application/pos-repository.js';
+import type {
+  AddonGroupCreate, AddonGroupPatch, AddonInput, AddonPatch, CategoryCreate, CategoryPatch, CreateMenuItem, DealPartInput, ItemListQuery,
+  ItemPatch, PriceChanges, PriceHistoryQuery, PriceListQuery, SetupCreate, SetupKind, SetupListQuery, SetupPatch, SizeInput, SizePatch,
+} from '../domain/schemas.js';
+import { AddonStore } from './addon-store.js';
+import { ItemStore } from './item-store.js';
+import { currentMenuVersion } from './menu-version.js';
+import { PriceStore } from './price-store.js';
+import { readSellingMenu } from './selling-menu-sql.js';
+import { SetupStore } from './setup-store.js';
+
+/** PostgreSQL implementation of POS-1 (one pool; menu writes use inventory's withTransaction). */
+export class PgPosRepository implements PosRepository {
+  private readonly setup: SetupStore;
+  private readonly items: ItemStore;
+  private readonly addons: AddonStore;
+  private readonly prices: PriceStore;
+
+  constructor(private readonly pool: Pool) {
+    this.setup = new SetupStore(pool);
+    this.items = new ItemStore(pool);
+    this.addons = new AddonStore(pool);
+    this.prices = new PriceStore(pool);
+  }
+
+  menuVersion(branchId: string) { return currentMenuVersion(this.pool, branchId); }
+  sellingMenu(branchId: string) { return readSellingMenu(this.pool, branchId); }
+
+  listSetup(kind: SetupKind, query: SetupListQuery, auth: AuthContext) { return this.setup.list(kind, query, auth); }
+  createSetup(kind: SetupKind, input: SetupCreate, auth: AuthContext) { return this.setup.create(kind, input, auth); }
+  updateSetup(kind: SetupKind, id: string, patch: SetupPatch, auth: AuthContext) { return this.setup.update(kind, id, patch, auth); }
+
+  listCategories(query: SetupListQuery, auth: AuthContext) { return this.setup.listCategories(query, auth); }
+  createCategory(input: CategoryCreate, auth: AuthContext) { return this.setup.createCategory(input, auth); }
+  updateCategory(id: string, patch: CategoryPatch, auth: AuthContext) { return this.setup.updateCategory(id, patch, auth); }
+
+  listItems(query: ItemListQuery, auth: AuthContext) { return this.items.list(query, auth); }
+  getItem(id: string, auth: AuthContext) { return this.items.get(id, auth); }
+  createItem(input: CreateMenuItem, auth: AuthContext) { return this.items.create(input, auth); }
+  updateItem(id: string, patch: ItemPatch, auth: AuthContext) { return this.items.update(id, patch, auth); }
+  addSize(itemId: string, input: SizeInput, auth: AuthContext) { return this.items.addSize(itemId, input, auth); }
+  updateSize(itemId: string, sizeId: string, patch: SizePatch, auth: AuthContext) { return this.items.updateSize(itemId, sizeId, patch, auth); }
+  setAddonGroups(itemId: string, groupIds: string[], auth: AuthContext) { return this.items.setAddonGroups(itemId, groupIds, auth); }
+  setDealParts(dealId: string, parts: DealPartInput[], auth: AuthContext) { return this.items.setDealParts(dealId, parts, auth); }
+
+  listAddonGroups(query: SetupListQuery, auth: AuthContext) { return this.addons.list(query, auth); }
+  createAddonGroup(input: AddonGroupCreate, auth: AuthContext) { return this.addons.create(input, auth); }
+  updateAddonGroup(id: string, patch: AddonGroupPatch, auth: AuthContext) { return this.addons.update(id, patch, auth); }
+  addAddon(groupId: string, input: AddonInput, auth: AuthContext) { return this.addons.addAddon(groupId, input, auth); }
+  updateAddon(groupId: string, addonId: string, patch: AddonPatch, auth: AuthContext) { return this.addons.updateAddon(groupId, addonId, patch, auth); }
+
+  listPrices(query: PriceListQuery, auth: AuthContext) { return this.prices.list(query, auth); }
+  changePrices(input: PriceChanges, auth: AuthContext) { return this.prices.change(input, auth); }
+  priceHistory(query: PriceHistoryQuery, auth: AuthContext) { return this.prices.history(query, auth); }
+}

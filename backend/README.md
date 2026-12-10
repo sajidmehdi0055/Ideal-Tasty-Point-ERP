@@ -177,6 +177,18 @@ Other settings (technical, defaults shown in `.env.example`): `PUSH_ENDPOINT_HOS
 
 **Upgrading to P1b (phone notifications):** stop the API, run `npm run migrate` with the migration-owner `DATABASE_URL` (owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (logout, Sign out everywhere, password reset, deactivation and End session now disable the login's devices in the same transaction: without the new grants **those fail** with a permission error), add the VAPID settings if wanted, then start the new build and the new frontend together. Both Down migrations refuse while their data exists.
 
+## POS menu and setup (slice POS-1)
+
+Contract (endpoints, shapes, error codes, rules): [docs/engineering/pos-1-contract.md](../docs/engineering/pos-1-contract.md), with its "Build notes". Code: `src/pos/{domain,application,persistence,api}`, registered with `posRepository` in `src/app.ts`.
+
+- Menu categories, items with sizes and prices, deals (one price; FIXED / CHOICE parts whose options are item sizes), paid add-on groups, departments (each item's kitchen screen), POS counters, tables. Nothing is deleted (switch off / on); no stock effect and nothing read from Inventory.
+- **Menu version:** every menu write (departments included, counters and tables not) raises `pos_menu_version` FIRST in its transaction (the lock that orders all menu writes of a branch), writes `menu_audit` (and `menu_price_history` for every price set or changed), then one `MENU` live data change. A request that changes nothing writes nothing. Answers carry `X-Menu-Version`.
+- **`GET /api/pos/menu`:** the whole selling menu in one answer, built by one statement and kept in process memory per branch and version; `ETag: W/"pos-menu-1-<branch>-<version>"`, `304` on a match. Prices change only with `menu.price` (`PUT /api/pos/menu/prices` with `expected_price`, `409 PRICE_CHANGED` when stale).
+- Permissions `menu.view`, `menu.manage`, `menu.price` (group "POS menu"), `pos.setup` (group "POS setup"); Manager starts with all four, Store Keeper and Kitchen with none.
+- Tables (migration `202612120010_pos_menu_setup`, additive): `pos_menu_version`, `pos_department`, `pos_counter`, `pos_table`, `menu_category`, `menu_item`, `menu_item_size`, `menu_addon_group`, `menu_addon`, `menu_item_addon_group`, `menu_deal_part`, `menu_deal_part_option`, `menu_price_history`, `menu_audit`; `data_change` gains the type `MENU`. Down refuses once any POS record, history or MENU change exists.
+
+**Upgrading to POS-1:** stop the API, run `npm run migrate` with the migration-owner `DATABASE_URL` (owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the POS-1 grants **every POS write fails** with a permission error), then start the new build and the new frontend together.
+
 ## Import and demo data (ADR-0017 D-01, D-02)
 
 Endpoints, statuses and error codes: [docs/engineering/import-contract.md](../docs/engineering/import-contract.md). File format and columns: [import-templates/README.md](import-templates/README.md). Code: `src/data-import/`.

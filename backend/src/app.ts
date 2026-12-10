@@ -47,6 +47,8 @@ import type { StockCountRepository } from './inventory/application/stock-count-r
 import { StockCountService } from './inventory/application/stock-count-service.js';
 import { registerStockCountRoutes } from './inventory/api/stock-count-routes.js';
 import { registerHealthRoutes, type HealthOptions } from './platform/health/health-routes.js';
+import type { PosRepository } from './pos/application/pos-repository.js';
+import { registerPosRoutes } from './pos/api/register-pos.js';
 import { registerStaticFrontend } from './http/static-frontend.js';
 import {
   registerNotifications, type NotificationModuleOptions, type NotificationRuntime,
@@ -78,6 +80,12 @@ export interface AppOptions {
   importRepository?: ImportRepository;
   /** Registers /api/inventory/counts* (ADR-0019 D-04 stock count). */
   stockCountRepository?: StockCountRepository;
+  /**
+   * Registers /api/pos/* (POS-1: menu, departments, POS counters, tables;
+   * docs/engineering/pos-1-contract.md). Must use the same pool as the
+   * notifications module: its writes add live data changes.
+   */
+  posRepository?: PosRepository;
   /** Injected trusted provider (tests). When absent and `identity` is given, the real login provider is used. */
   authProvider?: AuthContextProvider;
   /** Registers /api/auth/* and /api/users/* (ADR-0014). */
@@ -156,6 +164,9 @@ export function buildApp(options: AppOptions) {
   }
   if (options.stockCountRepository) {
     registerStockCountRoutes(app, new StockCountService(options.stockCountRepository), authProvider);
+  }
+  if (options.posRepository) {
+    registerPosRoutes(app, options.posRepository, authProvider);
   }
   if (options.importRepository) {
     registerImportRoutes(app, new ImportService(options.importRepository, services), authProvider);

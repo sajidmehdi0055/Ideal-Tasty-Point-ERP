@@ -1,0 +1,122 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { AuthContextProvider } from '../../auth/context.js';
+import { requireAuthenticated } from '../../auth/context.js';
+import { sendPage } from '../../inventory/api/paging-reply.js';
+import { MenuService } from '../application/menu-service.js';
+import type { PosRepository } from '../application/pos-repository.js';
+import { SetupService } from '../application/setup-service.js';
+import type { SetupKind } from '../domain/schemas.js';
+import type { Versioned } from '../domain/types.js';
+
+/** The menu version an answer reflects (contract 5.1); on /api/pos/menu/** and the department routes. */
+export const MENU_VERSION_HEADER = 'x-menu-version';
+
+type IdParams = { Params: { id: string } };
+
+function versioned<T>(reply: FastifyReply, result: Versioned<T>): T {
+  reply.header(MENU_VERSION_HEADER, result.menuVersion);
+  return result.value;
+}
+
+/**
+ * POS-1 routes (docs/engineering/pos-1-contract.md 5.3 – 5.6). No DELETE
+ * route: POS records are switched off, never deleted.
+ */
+export function registerPosRoutes(app: FastifyInstance, repository: PosRepository, authProvider: AuthContextProvider) {
+  const setup = new SetupService(repository);
+  // One per app: it holds each branch's selling menu in memory (contract 5.3).
+  const menu = new MenuService(repository);
+  const auth = async (request: FastifyRequest) => requireAuthenticated(await authProvider(request));
+
+  /* Selling menu: own ETag (version), 304, in-memory body; not in ETAG_ROUTES. */
+  app.get('/api/pos/menu', async (request, reply) => {
+    const answer = await menu.sellingMenu(await auth(request), request.headers['if-none-match']);
+    reply.header('etag', answer.etag).header(MENU_VERSION_HEADER, answer.version).header('cache-control', 'private, no-cache');
+    if (answer.notModified) return reply.code(304).send();
+    return reply.type('application/json; charset=utf-8').send(answer.body);
+  });
+
+  /* Departments (menu version), counters and tables (none). */
+  const setupRoutes: [string, SetupKind][] = [['departments', 'DEPARTMENT'], ['counters', 'COUNTER'], ['tables', 'TABLE']];
+  for (const [path, kind] of setupRoutes) {
+    app.get(`/api/pos/${path}`, async (request, reply) => {
+      const { page, menuVersion } = await setup.list(kind, request.query, await auth(request));
+      if (menuVersion !== null) reply.header(MENU_VERSION_HEADER, menuVersion);
+      return sendPage(reply, page);
+    });
+    app.post(`/api/pos/${path}`, async (request, reply) => {
+      const { value, menuVersion } = await setup.create(kind, request.body, await auth(request));
+      if (menuVersion !== null) reply.header(MENU_VERSION_HEADER, menuVersion);
+      return reply.code(201).send(value);
+    });
+    app.patch<IdParams>(`/api/pos/${path}/:id`, async (request, reply) => {
+      const { value, menuVersion } = await setup.update(kind, request.params.id, request.body, await auth(request));
+      if (menuVersion !== null) reply.header(MENU_VERSION_HEADER, menuVersion);
+      return value;
+    });
+  }
+
+  /* Categories. */
+  app.get('/api/pos/menu/categories', async (request, reply) => {
+    const { page, menuVersion } = await menu.listCategories(request.query, await auth(request));
+    reply.header(MENU_VERSION_HEADER, menuVersion);
+    return sendPage(reply, page);
+  });
+  app.post('/api/pos/menu/categories', async (request, reply) =>
+    reply.code(201).send(versioned(reply, await menu.createCategory(request.body, await auth(request)))));
+  app.patch<IdParams>('/api/pos/menu/categories/:id', async (request, reply) =>
+    versioned(reply, await menu.updateCategory(request.params.id, request.body, await auth(request))));
+
+  /* Items and deals. */
+  app.get('/api/pos/menu/items', async (request, reply) => {
+    const { page, menuVersion } = await menu.listItems(request.query, await auth(request));
+    reply.header(MENU_VERSION_HEADER, menuVersion);
+    return sendPage(reply, page);
+  });
+  app.get<IdParams>('/api/pos/menu/items/:id', async (request, reply) =>
+    versioned(reply, await menu.getItem(request.params.id, await auth(request))));
+  app.post('/api/pos/menu/items', async (request, reply) =>
+    reply.code(201).send(versioned(reply, await menu.createItem(request.body, await auth(request)))));
+  app.patch<IdParams>('/api/pos/menu/items/:id', async (request, reply) =>
+    versioned(reply, await menu.updateItem(request.params.id, request.body, await auth(request))));
+  app.post<IdParams>('/api/pos/menu/items/:id/sizes', async (request, reply) =>
+    reply.code(201).send(versioned(reply, await menu.addSize(request.params.id, request.body, await auth(request)))));
+  app.patch<{ Params: { id: string; sizeId: string } }>('/api/pos/menu/items/:id/sizes/:sizeId', async (request, reply) =>
+    versioned(reply, await menu.updateSize(request.params.id, request.params.sizeId, request.body, await auth(request))));
+  app.put<IdParams>('/api/pos/menu/items/:id/addon-groups', async (request, reply) =>
+    versioned(reply, await menu.setAddonGroups(request.params.id, request.body, await auth(request))));
+  app.put<IdParams>('/api/pos/menu/items/:id/deal-parts', async (request, reply) =>
+    versioned(reply, await menu.setDealParts(request.params.id, request.body, await auth(request))));
+
+  /* Add-on groups and add-ons. */
+  app.get('/api/pos/menu/addon-groups', async (request, reply) => {
+    const { page, menuVersion } = await menu.listAddonGroups(request.query, await auth(request));
+    reply.header(MENU_VERSION_HEADER, menuVersion);
+    return sendPage(reply, page);
+  });
+  app.post('/api/pos/menu/addon-groups', async (request, reply) =>
+    reply.code(201).send(versioned(reply, await menu.createAddonGroup(request.body, await auth(request)))));
+  app.patch<IdParams>('/api/pos/menu/addon-groups/:id', async (request, reply) =>
+    versioned(reply, await menu.updateAddonGroup(request.params.id, request.body, await auth(request))));
+  app.post<IdParams>('/api/pos/menu/addon-groups/:id/addons', async (request, reply) =>
+    reply.code(201).send(versioned(reply, await menu.addAddon(request.params.id, request.body, await auth(request)))));
+  app.patch<{ Params: { id: string; addonId: string } }>('/api/pos/menu/addon-groups/:id/addons/:addonId', async (request, reply) =>
+    versioned(reply, await menu.updateAddon(request.params.id, request.params.addonId, request.body, await auth(request))));
+
+  /* Prices and price history. */
+  app.get('/api/pos/menu/prices', async (request, reply) => {
+    const { page, menuVersion } = await menu.listPrices(request.query, await auth(request));
+    reply.header(MENU_VERSION_HEADER, menuVersion);
+    return sendPage(reply, page);
+  });
+  app.put('/api/pos/menu/prices', async (request, reply) => {
+    const result = await menu.changePrices(request.body, await auth(request));
+    reply.header(MENU_VERSION_HEADER, result.menu_version);
+    return result;
+  });
+  app.get('/api/pos/menu/price-history', async (request, reply) => {
+    const { page, menuVersion } = await menu.priceHistory(request.query, await auth(request));
+    reply.header(MENU_VERSION_HEADER, menuVersion);
+    return sendPage(reply, page);
+  });
+}

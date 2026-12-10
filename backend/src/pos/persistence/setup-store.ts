@@ -1,0 +1,197 @@
+import { randomUUID } from 'node:crypto';
+import type { Pool, PoolClient } from 'pg';
+import type { AuthContext } from '../../auth/context.js';
+import { AppError } from '../../errors.js';
+import { likePattern, toPage, type Page } from '../../inventory/domain/paging.js';
+import { readerFor } from '../../inventory/persistence/transaction.js';
+import type { SetupResult } from '../application/pos-repository.js';
+import type {
+  CategoryCreate, CategoryPatch, SetupCreate, SetupKind, SetupListQuery, SetupPatch,
+} from '../domain/schemas.js';
+import type { CategoryRow, DepartmentRow, SetupRow, Versioned } from '../domain/types.js';
+import { appendMenuAudit } from './menu-audit.js';
+import { menuWrite, setupWrite, Unchanged } from './menu-write.js';
+
+type Db = Pick<PoolClient, 'query'>;
+
+const TABLE: Record<SetupKind, string> = { DEPARTMENT: 'pos_department', COUNTER: 'pos_counter', TABLE: 'pos_table' };
+
+const notFound: Record<SetupKind, () => AppError> = {
+  DEPARTMENT: () => new AppError(404, 'POS_DEPARTMENT_NOT_FOUND', 'Department not found'),
+  COUNTER: () => new AppError(404, 'POS_COUNTER_NOT_FOUND', 'POS counter not found'),
+  TABLE: () => new AppError(404, 'POS_TABLE_NOT_FOUND', 'Table not found'),
+};
+const duplicate: Record<SetupKind, (existingId: string) => AppError> = {
+  DEPARTMENT: existing_id => new AppError(409, 'DUPLICATE_DEPARTMENT_NAME', 'A department with this name already exists', { existing_id }),
+  COUNTER: existing_id => new AppError(409, 'DUPLICATE_COUNTER_NAME', 'A POS counter with this name already exists', { existing_id }),
+  TABLE: existing_id => new AppError(409, 'DUPLICATE_TABLE_NAME', 'A table with this name already exists', { existing_id }),
+};
+export const categoryNotFound = () => new AppError(404, 'MENU_CATEGORY_NOT_FOUND', 'Menu category not found');
+
+interface SetupDbRow {
+  id: string; name: string; sort_order: number; active: boolean; created_at: Date; updated_at: Date; sort_name: string;
+  active_item_count?: number; name_ur?: string | null;
+}
+
+const setupColumns = (kind: SetupKind) => `t.id, t.name, t.sort_order, t.active, t.created_at, t.updated_at, lower(t.name) AS sort_name${
+  kind === 'DEPARTMENT' ? ', (SELECT count(*)::int FROM menu_item i WHERE i.department_id = t.id AND i.active) AS active_item_count' : ''}`;
+const CATEGORY_COLUMNS = `t.id, t.name, t.name_ur, t.sort_order, t.active, t.created_at, t.updated_at, lower(t.name) AS sort_name,
+  (SELECT count(*)::int FROM menu_item i WHERE i.category_id = t.id AND i.active) AS active_item_count`;
+
+function toSetupRow(row: SetupDbRow): SetupRow | DepartmentRow {
+  const base: SetupRow = {
+    id: row.id, name: row.name, sort_order: row.sort_order, active: row.active,
+    created_at: row.created_at.toISOString(), updated_at: row.updated_at.toISOString(),
+  };
+  return row.active_item_count === undefined ? base : { ...base, active_item_count: row.active_item_count };
+}
+
+function toCategoryRow(row: SetupDbRow): CategoryRow {
+  return {
+    id: row.id, name: row.name, name_ur: row.name_ur ?? null, sort_order: row.sort_order, active: row.active,
+    active_item_count: row.active_item_count ?? 0, created_at: row.created_at.toISOString(), updated_at: row.updated_at.toISOString(),
+  };
+}
+
+/** Keyset page in (sort_order, lower(name), id) order; search on name (and name_ur when given). */
+async function listOrdered(
+  db: Db, table: string, columns: string, branchId: string, query: SetupListQuery, searchUrdu: boolean,
+): Promise<SetupDbRow[]> {
+  const cursor = query.cursor ?? null;
+  const result = await db.query<SetupDbRow>(
+    `SELECT ${columns} FROM ${table} t
+     WHERE t.branch_id = $1 AND ($2::boolean IS NULL OR t.active = $2)
+       AND ($3::text IS NULL OR t.name ILIKE $3${searchUrdu ? ' OR t.name_ur ILIKE $3' : ''})
+       AND ($4::int IS NULL OR (t.sort_order, lower(t.name), t.id) > ($4::int, $5::text, $6::uuid))
+     ORDER BY t.sort_order, lower(t.name), t.id
+     LIMIT $7`,
+    [branchId, query.active ?? null, query.search ? likePattern(query.search) : null,
+      cursor?.[0] ?? null, cursor?.[1] ?? null, cursor?.[2] ?? null, query.limit + 1],
+  );
+  return result.rows;
+}
+
+const pageOf = <T>(rows: SetupDbRow[], limit: number, map: (row: SetupDbRow) => T): Page<T> =>
+  toPage(rows, limit, row => [row.sort_order, row.sort_name, row.id], map);
+
+async function readOne(db: Db, table: string, columns: string, branchId: string, id: string, lock: boolean): Promise<SetupDbRow | undefined> {
+  const result = await db.query<SetupDbRow>(
+    `SELECT ${columns} FROM ${table} t WHERE t.id = $1 AND t.branch_id = $2${lock ? ' FOR UPDATE' : ''}`, [id, branchId],
+  );
+  return result.rows[0];
+}
+
+async function sameName(db: Db, table: string, branchId: string, name: string, exceptId: string | null): Promise<string | null> {
+  const result = await db.query<{ id: string }>(
+    `SELECT id FROM ${table} WHERE branch_id = $1 AND lower(name) = lower($2) AND ($3::uuid IS NULL OR id <> $3)`, [branchId, name, exceptId],
+  );
+  return result.rows[0]?.id ?? null;
+}
+
+/**
+ * Departments, POS counters, tables (contract 5.4) and menu categories.
+ * Department and category writes raise the menu version (they are part of
+ * the selling menu); counter and table writes do not.
+ */
+export class SetupStore {
+  constructor(private readonly pool: Pool) {}
+
+  async list(kind: SetupKind, query: SetupListQuery, auth: AuthContext): Promise<Page<SetupRow | DepartmentRow>> {
+    const rows = await listOrdered(readerFor(this.pool), TABLE[kind], setupColumns(kind), auth.branchId, query, false);
+    return pageOf(rows, query.limit, toSetupRow);
+  }
+
+  async create(kind: SetupKind, input: SetupCreate, auth: AuthContext): Promise<SetupResult> {
+    const table = TABLE[kind];
+    const write = async (client: PoolClient, menuVersion: string | null) => {
+      const existing = await sameName(client, table, auth.branchId, input.name, null);
+      if (existing) throw duplicate[kind](existing);
+      const id = randomUUID();
+      await client.query(`INSERT INTO ${table} (id, branch_id, name, sort_order) VALUES ($1, $2, $3, $4)`,
+        [id, auth.branchId, input.name, input.sort_order ?? 0]);
+      const row = toSetupRow((await readOne(client, table, setupColumns(kind), auth.branchId, id, false))!);
+      await appendMenuAudit(client, auth, { entityType: kind, entityId: id, action: 'CREATE', menuVersion, before: null, after: row });
+      return row;
+    };
+    if (kind === 'DEPARTMENT') return menuWrite(this.pool, auth, write);
+    return this.setupWrite(kind, input.name, auth, client => write(client, null));
+  }
+
+  async update(kind: SetupKind, id: string, patch: SetupPatch, auth: AuthContext): Promise<SetupResult> {
+    const table = TABLE[kind];
+    const write = async (client: PoolClient, menuVersion: string | null) => {
+      const current = await readOne(client, table, setupColumns(kind), auth.branchId, id, true);
+      if (!current) throw notFound[kind]();
+      const before = toSetupRow(current);
+      const next = { name: patch.name ?? before.name, sort_order: patch.sort_order ?? before.sort_order, active: patch.active ?? before.active };
+      if (next.name === before.name && next.sort_order === before.sort_order && next.active === before.active) return new Unchanged(before);
+      if (next.name.toLowerCase() !== before.name.toLowerCase()) {
+        const existing = await sameName(client, table, auth.branchId, next.name, id);
+        if (existing) throw duplicate[kind](existing);
+      }
+      await client.query(`UPDATE ${table} SET name = $2, sort_order = $3, active = $4 WHERE id = $1`, [id, next.name, next.sort_order, next.active]);
+      const after = toSetupRow((await readOne(client, table, setupColumns(kind), auth.branchId, id, false))!);
+      await appendMenuAudit(client, auth, { entityType: kind, entityId: id, action: 'UPDATE', menuVersion, before, after });
+      return after;
+    };
+    if (kind === 'DEPARTMENT') return menuWrite(this.pool, auth, write);
+    return this.setupWrite(kind, patch.name ?? null, auth, client => write(client, null));
+  }
+
+  /** Counter / table writes: a name race lost on the unique index answers DUPLICATE_* with the winner's id. */
+  private async setupWrite(
+    kind: SetupKind, name: string | null, auth: AuthContext, work: (client: PoolClient) => Promise<SetupRow | Unchanged<SetupRow>>,
+  ): Promise<SetupResult> {
+    try {
+      return { value: await setupWrite(this.pool, work), menuVersion: null };
+    } catch (error) {
+      if (error instanceof AppError && error.status === 409 && error.details?.existing_id === undefined && name !== null) {
+        const existing = await sameName(this.pool, TABLE[kind], auth.branchId, name, null);
+        if (existing) throw duplicate[kind](existing);
+      }
+      throw error;
+    }
+  }
+
+  async listCategories(query: SetupListQuery, auth: AuthContext): Promise<Page<CategoryRow>> {
+    const rows = await listOrdered(readerFor(this.pool), 'menu_category', CATEGORY_COLUMNS, auth.branchId, query, true);
+    return pageOf(rows, query.limit, toCategoryRow);
+  }
+
+  async createCategory(input: CategoryCreate, auth: AuthContext): Promise<Versioned<CategoryRow>> {
+    return menuWrite(this.pool, auth, async (client, menuVersion) => {
+      const existing = await sameName(client, 'menu_category', auth.branchId, input.name, null);
+      if (existing) throw new AppError(409, 'DUPLICATE_MENU_CATEGORY_NAME', 'A menu category with this name already exists', { existing_id: existing });
+      const id = randomUUID();
+      await client.query('INSERT INTO menu_category (id, branch_id, name, name_ur, sort_order) VALUES ($1, $2, $3, $4, $5)',
+        [id, auth.branchId, input.name, input.name_ur ?? null, input.sort_order ?? 0]);
+      const row = toCategoryRow((await readOne(client, 'menu_category', CATEGORY_COLUMNS, auth.branchId, id, false))!);
+      await appendMenuAudit(client, auth, { entityType: 'CATEGORY', entityId: id, action: 'CREATE', menuVersion, before: null, after: row });
+      return row;
+    });
+  }
+
+  async updateCategory(id: string, patch: CategoryPatch, auth: AuthContext): Promise<Versioned<CategoryRow>> {
+    return menuWrite(this.pool, auth, async (client, menuVersion) => {
+      const current = await readOne(client, 'menu_category', CATEGORY_COLUMNS, auth.branchId, id, true);
+      if (!current) throw categoryNotFound();
+      const before = toCategoryRow(current);
+      const next = {
+        name: patch.name ?? before.name, name_ur: patch.name_ur === undefined ? before.name_ur : patch.name_ur,
+        sort_order: patch.sort_order ?? before.sort_order, active: patch.active ?? before.active,
+      };
+      if (next.name === before.name && next.name_ur === before.name_ur && next.sort_order === before.sort_order && next.active === before.active) {
+        return new Unchanged(before);
+      }
+      if (next.name.toLowerCase() !== before.name.toLowerCase()) {
+        const existing = await sameName(client, 'menu_category', auth.branchId, next.name, id);
+        if (existing) throw new AppError(409, 'DUPLICATE_MENU_CATEGORY_NAME', 'A menu category with this name already exists', { existing_id: existing });
+      }
+      await client.query('UPDATE menu_category SET name = $2, name_ur = $3, sort_order = $4, active = $5 WHERE id = $1',
+        [id, next.name, next.name_ur, next.sort_order, next.active]);
+      const after = toCategoryRow((await readOne(client, 'menu_category', CATEGORY_COLUMNS, auth.branchId, id, false))!);
+      await appendMenuAudit(client, auth, { entityType: 'CATEGORY', entityId: id, action: 'UPDATE', menuVersion, before, after });
+      return after;
+    });
+  }
+}

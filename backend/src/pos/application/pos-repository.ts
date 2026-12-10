@@ -1,0 +1,53 @@
+import type { AuthContext } from '../../auth/context.js';
+import type { Page } from '../../inventory/domain/paging.js';
+import type {
+  AddonGroupCreate, AddonGroupPatch, AddonInput, AddonPatch, CategoryCreate, CategoryPatch, CreateMenuItem, DealPartInput, ItemListQuery,
+  ItemPatch, PriceChanges, PriceHistoryQuery, PriceListQuery, SetupCreate, SetupKind, SetupListQuery, SetupPatch, SizeInput, SizePatch,
+} from '../domain/schemas.js';
+import type {
+  AddonGroupRow, CategoryRow, DepartmentRow, MenuItem, MenuItemRow, PriceChangeResult, PriceHistoryRow, PriceRow, SetupRow, Versioned,
+} from '../domain/types.js';
+
+/** A setup write's answer; menuVersion is null for counters and tables (no menu version, contract 5.4). */
+export interface SetupResult { value: SetupRow | DepartmentRow; menuVersion: string | null }
+
+/**
+ * Persistence of POS-1 (docs/engineering/pos-1-contract.md). Every method is
+ * scoped to auth.branchId (another branch's id is "not found"); every menu
+ * write raises the menu version first, writes its audit (and price history)
+ * and the MENU live change in the same transaction. Permissions and request
+ * shapes are checked by the services before any call.
+ */
+export interface PosRepository {
+  /** The branch's menu version, "0" before the first menu change (primary-key lookup). */
+  menuVersion(branchId: string): Promise<string>;
+  /** The selling menu (5.3) built by one statement in a READ ONLY transaction: its version and JSON body. */
+  sellingMenu(branchId: string): Promise<{ version: string; body: string }>;
+
+  listSetup(kind: SetupKind, query: SetupListQuery, auth: AuthContext): Promise<Page<SetupRow | DepartmentRow>>;
+  createSetup(kind: SetupKind, input: SetupCreate, auth: AuthContext): Promise<SetupResult>;
+  updateSetup(kind: SetupKind, id: string, patch: SetupPatch, auth: AuthContext): Promise<SetupResult>;
+
+  listCategories(query: SetupListQuery, auth: AuthContext): Promise<Page<CategoryRow>>;
+  createCategory(input: CategoryCreate, auth: AuthContext): Promise<Versioned<CategoryRow>>;
+  updateCategory(id: string, patch: CategoryPatch, auth: AuthContext): Promise<Versioned<CategoryRow>>;
+
+  listItems(query: ItemListQuery, auth: AuthContext): Promise<Page<MenuItemRow>>;
+  getItem(id: string, auth: AuthContext): Promise<MenuItem>;
+  createItem(input: CreateMenuItem, auth: AuthContext): Promise<Versioned<MenuItem>>;
+  updateItem(id: string, patch: ItemPatch, auth: AuthContext): Promise<Versioned<MenuItem>>;
+  addSize(itemId: string, input: SizeInput, auth: AuthContext): Promise<Versioned<MenuItem>>;
+  updateSize(itemId: string, sizeId: string, patch: SizePatch, auth: AuthContext): Promise<Versioned<MenuItem>>;
+  setAddonGroups(itemId: string, groupIds: string[], auth: AuthContext): Promise<Versioned<MenuItem>>;
+  setDealParts(dealId: string, parts: DealPartInput[], auth: AuthContext): Promise<Versioned<MenuItem>>;
+
+  listAddonGroups(query: SetupListQuery, auth: AuthContext): Promise<Page<AddonGroupRow>>;
+  createAddonGroup(input: AddonGroupCreate, auth: AuthContext): Promise<Versioned<AddonGroupRow>>;
+  updateAddonGroup(id: string, patch: AddonGroupPatch, auth: AuthContext): Promise<Versioned<AddonGroupRow>>;
+  addAddon(groupId: string, input: AddonInput, auth: AuthContext): Promise<Versioned<AddonGroupRow>>;
+  updateAddon(groupId: string, addonId: string, patch: AddonPatch, auth: AuthContext): Promise<Versioned<AddonGroupRow>>;
+
+  listPrices(query: PriceListQuery, auth: AuthContext): Promise<Page<PriceRow>>;
+  changePrices(input: PriceChanges, auth: AuthContext): Promise<PriceChangeResult>;
+  priceHistory(query: PriceHistoryQuery, auth: AuthContext): Promise<Page<PriceHistoryRow>>;
+}
