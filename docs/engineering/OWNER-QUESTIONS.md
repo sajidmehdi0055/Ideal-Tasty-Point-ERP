@@ -83,25 +83,7 @@ A recommendation is the Master's proposal, not an approved rule.
 - Blocks: the slice named for each in [pos-kds-purchaser-plan.md](pos-kds-purchaser-plan.md) B.10.
 - The questions and recommendations are kept in the plan, B.10 (not repeated here). Asked a few at a time, before each slice.
 
-### PKQ-22 — How stock reaches the department locations
-- Blocks: POS-6 (setup of the department locations).
-- Question: Har department ki apni stock jagah hogi. Store se maal kaise pohanche: (a) Store se seedha department ki jagah (Store → Pizza), ya (b) pehle Lower Kitchen, phir Lower Kitchen se department ko?
-- Recommendation: (a) Seedha. Demand bhi department ki jagah ke liye bane (ADR-0019). Do qadam mein har cheez ki do dafa entry hogi. Jo cheez kai department istemal karte hain (tel, piyaz) woh har department ko uske hisse ke mutabiq jaye.
-
-### PKQ-23 — Daily count of each department location
-- Blocks: POS-6.
-- Question: Kya har department ki jagah ki ginti bhi roz ho, jaise aaj Lower Kitchen ki hoti hai? Kaun gine?
-- Recommendation: Haan, roz din band hone par. Department ka banda ya Store Keeper bina system ka stock dekhe gine; Manager / Owner farq final kare (ADR-0019 D-04). Yehi farq wastage / kami hai (PKQ-21).
-
-### PKQ-24 — Lower Kitchen stock on the first day
-- Blocks: POS-6 (start day).
-- Question: Jis din department ki jagahen shuru hon, us din Lower Kitchen mein jo maal para hai uska kya karen?
-- Recommendation: Us din Lower Kitchen ki ginti, phir har cheez us department ki jagah transfer jo use istemal karta hai. Lower Kitchen ki jagah band nahi hogi; purana record rahega. Sale se stock usi din se kam ho.
-
-### PKQ-25 — Upper Kitchen prepared items in recipes
-- Blocks: RCP-1.
-- Question: Upper Kitchen jo cheezen pehle tayyar karta hai (dough, gravy, marinated chicken): recipe mein kya likha jaye — tayyar cheez (jaise "1 pizza dough ball") ya kachi cheezen (maida, tel)?
-- Recommendation: Tayyar cheez (store mein WIP item; INV §9: WIP stock hai). Kachi cheezen sirf woh jo department khud lagata hai (toppings, tel, packing). Tayyar cheez stock mein aaye, is ke liye Upper Kitchen batch banane par aik saada entry kare ("20 dough ball bane") aur department ko transfer kare; Upper Kitchen ki kachi cheezon ki kami abhi us ki ginti se, batch recipes Production module ke saath.
+PKQ-22 to PKQ-25 were answered on 2026-12-10 (see Answered below; questions and recommendations kept in the plan, B.10).
 
 ### PKQ-26 — Recipe changes and owner approval
 - Blocks: RCP-1 (changes after the first entry only).
@@ -120,7 +102,11 @@ A recommendation is the Master's proposal, not an approved rule.
 | PKQ-19 | "Sab items, recipe abhi banayen" — recipes for every menu item now; the trial may start later | 2026-12-10 | Plan R-84, slice RCP-1 |
 | PKQ-20 | "Department 'Tayyar' dabaye (Recommended)" — stock goes down when the department marks Ready | 2026-12-10 | Plan R-85 |
 | PKQ-21 | "Haan, theek (Recommended)" — the daily count difference shows only wastage / shortage | 2026-12-10 | Plan R-86 |
-| — (WiFi) | "Customers ko WiFi nahi dete" — only staff devices on the network. The plain-HTTP risk acceptance is still pending | 2026-12-10 | ADR-0022 (update 2026-12-10) |
+| PKQ-22 | "Store se seedha department (Recommended)" — goods go Store → department location directly; items several departments use (oil, onion) go to each department by its share | 2026-12-10 | Plan R-107 |
+| PKQ-23 | "Haan, roz din band par (Recommended)" — each department location is counted daily at day close, blind; Manager / Owner finalise the difference (ADR-0019 D-04); the difference is wastage / shortage | 2026-12-10 | Plan R-108, R-86 |
+| PKQ-24 | "Gin kar departments ko transfer (Recommended)" — on the first day the Lower Kitchen is counted, then each item is transferred to the department that uses it; the Lower Kitchen location is not closed; old records stay; sales reduce stock from that day | 2026-12-10 | Plan R-109 |
+| PKQ-25 | "Tayyar cheez (Recommended)" — a recipe names the Upper Kitchen's prepared (WIP) item, e.g. "1 dough ball"; departments list raw items only for what they add themselves. So the Upper Kitchen batch entry is needed (plan slice PRD-0, details DEFAULT) | 2026-12-10 | Plan R-110, R-111, PRD-0 |
+| — (WiFi) | "Customers ko WiFi nahi dete". Master's reading: customers are not given the WiFi password, so normally only staff devices join. The plain-HTTP risk acceptance is still pending | 2026-12-10 | ADR-0022 (update 2026-12-10) |
 | Q-048 | Run the ERP now on one restaurant PC as server (10 PCs, one becomes server; UPS present); move to an online VPS when complete; Hostinger website hosting kept for the website | 2026-12-10 | [ADR-0022](../decisions/ADR-0022-local-server-first.md) |
 | Q-047 | A transfer from a demand line is cancelled after the line's remainder was closed: "4 kg dobara khula ho" — the cancelled quantity is open again (send or close it again with a reason); the closed remainder stays closed | 2026-12-09 | ADR-0019 (update 4) |
 | Q-046 | Opening stock, a plus adjustment or a stock-count gain of an approval item at a kitchen or kitchen freezer: "Sirf Owner/Manager" (other roles refused even with the permissions) | 2026-12-09 | ADR-0019 (update 3) |

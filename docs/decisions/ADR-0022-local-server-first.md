@@ -39,5 +39,5 @@ Raised by the security review of the installation package (2026-12-10). **Not de
 ## Update 2026-12-10: customers are not given WiFi
 
 - Asked: "customers aur staff ka WiFi alag hai ya ek hi?" Owner's answer, 2026-12-10: "Customers ko WiFi nahi dete" — customers are not given WiFi.
-- Effect on the plain-HTTP risk above: only staff devices are on the restaurant network, so no guest can capture traffic. The risk is smaller, not gone: any device or person that has the staff WiFi password can still read or change plain-HTTP traffic. The other network requirements (WPA2 / WPA3, staff-only password, router admin password changed, no port forwarding) still apply.
+- Effect on the plain-HTTP risk above: Master's reading: customers are not given the WiFi password, so normally only staff devices join. The risk is smaller, not gone: any device or person that has the staff WiFi password can still read or change plain-HTTP traffic. The other network requirements (WPA2 / WPA3, staff-only password, router admin password changed, no port forwarding) still apply.
 - **The owner's acceptance of the plain-HTTP risk is still pending.** This answer is a fact about the network, not that acceptance.

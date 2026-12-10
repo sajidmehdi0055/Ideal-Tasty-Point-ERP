@@ -20,8 +20,8 @@ Backend 57 files / 1355 tests; frontend 879; Linux smoke test 22 checks; Chromiu
 
 ## In progress / next
 
-1. POS + Kitchen screen + Purchaser plan (`docs/pos-answers-2`): waiting for the owner's approval and PKQ-01..04; no POS code before that.
-2. Owner: guest WiFi separate from staff WiFi; acceptance of the plain-HTTP risk before installation.
+1. POS + Kitchen screen + Purchaser plan approved 2026-12-10 (plan v0.2, ADR-0023); POS-1 being built. Open: PKQ-02, PKQ-05 to PKQ-16, PKQ-26.
+2. Owner: acceptance of the plain-HTTP risk before installation (customers get no WiFi, 2026-12-10).
 3. Deliver main to the owner's computer when the desktop app is connected (last delivered: 9648e09).
 
 ---
