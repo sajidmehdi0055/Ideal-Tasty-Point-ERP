@@ -1249,6 +1249,7 @@ ALTER TABLE import_batch ADD CONSTRAINT import_batch_kind_check CHECK (kind IN (
 | `menu_deals` | **option** of a deal part | `deal*`, `deal_ur`, `code`, `category*`, `price*`, `part*`, `part_ur`, `quantity` (default 1), `part_kind*` (`FIXED` / `CHOICE`), `option_item*`, `option_size` (empty = the item's only size) | deal name |
 
 - Status rules per ADR-0017 (`NEW`, `ALREADY_EXISTS`, `DUPLICATE_IN_FILE`, `POSSIBLE_DUPLICATE`, `ERROR`); every row of an item / deal gets the same status; a reference (category, department, group, option item / size) must exist and be active, in the database or in an earlier file; `ERROR` reasons use the screen's error codes in plain words. Possible duplicates: names equal once case, spaces and punctuation are ignored.
+- **Statistics after a bulk load:** the import commit (or the operator, after a bulk load or a restore) runs `ANALYZE` on the menu tables (`menu_category`, `menu_item`, `menu_item_size`, `menu_addon_group`, `menu_addon`, `menu_item_addon_group`, `menu_deal_part`, `menu_deal_part_option`, `pos_department`); until PostgreSQL has statistics the selling-menu statement (5.3.2) can be slow (QA Q-2, 2026-12-11).
 - Frontend: the existing Data import screen (`features/data-import`) shows the four kinds in its kind picker under "POS menu" with their template downloads; nothing else changes there.
 - Tests (POS-1b only): preview shows rows, errors and duplicates, nothing is written (acceptance 6); commit writes all or nothing, one `import_batch` row, one `IMPORT` audit row, price history with `source IMPORT`, version raised once, one `data_reset` `MENU` on an open stream; a second commit of the same file creates nothing.
 
@@ -1390,3 +1391,14 @@ Written by the Frontend agent on `feat/pos-1-frontend` (2026-12-10) while buildi
 14. **Navigation:** the sidebar entry uses a new inline SVG `UtensilsIcon` (lucide "utensils", vendored like the others) so it is not confused with Catalog Settings' sliders icon. `/pos-setup` breadcrumb is "POS › POS setup"; tabs are "POS setup › Menu" etc.
 15. **"Import menu" link** in the tab bar is shown with `data.import` (10.3) and opens the existing `/admin/import`. **POS-1b frontend not built:** adding the four menu kinds to the Data import screen needs their template files in `frontend/public/import-templates/`, which the existing templates test requires to be byte-identical copies of `backend/import-templates/menu_*.csv` — those exist only on the backend branch. It is a small follow-up once the backend's POS-1b is merged.
 16. **Test fixtures** use the contract's example values with the ids' "…" dropped (`de1`, `b0de`, …): a URL path cannot carry it.
+
+### Review fixes 2026-12-11 (branch `feat/pos-1`, after independent QA and Security / Review: PASS WITH NOTES)
+
+1. **S-1** A forged cursor with a NUL character in a text part answered 500 on every POS list: each text part of the ordered, item, size and add-on keysets is now checked (`cursorText`) → `400 VALIDATION_ERROR` "cursor is not valid; use the X-Next-Cursor value of the previous page" (5.1). Test: NUL cursor on every list → 400.
+2. **S-2** Names and labels also refuse C1 controls, bidi embeddings / overrides / isolates, `﻿`, `​`, and need one visible character; ZWNJ / ZWJ / LRM / RLM stay allowed (5.1). Tests: Urdu with ZWNJ / ZWJ / LRM / RLM accepted; RLO, LRE, isolates, BOM, C1, ZWSP and invisible-only names refused on every name / label field, nothing written.
+3. **S-3** `GET /prices` sends `last_changed_at` / `last_changed_by_name` as `null` unless the caller holds `menu.price` (O-4; `PriceRow` in 5.2). The Prices grid shows its "Last changed" column only with `menu.price`. The `menu_audit` / `menu_price_history` `actor_role` checks stay as they are (POS-2 widens them).
+4. **Menu cache:** a read on its way is kept with its session epoch and never reused after sign-out / sign-in (6.3).
+5. **Q-1** Category panel: a long (Urdu) name truncates; Edit / Off stay in the row (checked in Chrome at 1366 and 1920 px).
+6. **Q-2** `ANALYZE` after a bulk import or a restore: section 9 and `BACKUP-RESTORE.md` step 7. No code change in POS-1.
+7. **Q-3** "Save parts" is disabled while the parts equal the saved ones. **Q-4** The item / deal edit page opens at its top. **Q-5** Preview shows Urdu size names (and add-on names and part labels) under the English ones (8.3). **Q-6** Size rows keep fixed columns, so the "In n deals" badge no longer shifts a row.
+8. **Q-7** (first focus in the shared `Modal`) is not changed in POS-1: app-wide, left for a separate slice.
