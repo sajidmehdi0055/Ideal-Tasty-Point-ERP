@@ -182,7 +182,8 @@ export function PhoneNotificationsPage() {
       <PageIntro title="Phone notifications" description="Get approval requests and stock alerts on this phone, even when the ERP is closed." />
 
       {installable || (iphone && !env.standalone) ? (
-        <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
+        <Card>
+          <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-0.5">
             <h3 className="text-[14px] font-semibold text-ink">Install the ERP on this device</h3>
             <p className="text-[13px] text-ink-secondary">
@@ -190,10 +191,12 @@ export function PhoneNotificationsPage() {
             </p>
           </div>
           {installable ? <Button variant="secondary" onClick={() => void promptInstall()}>Install app</Button> : null}
+          </div>
         </Card>
       ) : null}
 
-      <Card className="flex flex-col gap-4 p-4">
+      <Card>
+        <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2" role="status">
           <span className="text-[13px] font-semibold text-ink">This device:</span>
           <Badge tone={stateLine.tone} dot>{stateLine.text}</Badge>
@@ -243,9 +246,11 @@ export function PhoneNotificationsPage() {
             <Button onClick={() => void turnOn()} loading={busy === 'on'} disabled={!canTurnOn || busy !== null}>Turn on</Button>
           )}
         </div>
+        </div>
       </Card>
 
-      <Card className="flex flex-col gap-2 p-4">
+      <Card>
+        <div className="flex flex-col gap-2">
         <h3 className="text-[14px] font-semibold text-ink">My devices</h3>
         {load.devices.length === 0 ? (
           <p className="text-[13px] text-ink-muted">No device gets your phone notifications.</p>
@@ -271,6 +276,7 @@ export function PhoneNotificationsPage() {
             ))}
           </ul>
         )}
+        </div>
       </Card>
 
       <Modal

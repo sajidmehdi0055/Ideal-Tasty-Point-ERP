@@ -84,7 +84,7 @@ export function DevicesDialog({ user, onClose }: { user: UserSummary; onClose: (
                     Logged out at {formatDateTime(session.idle_expires_at)} if unused; at the latest {formatDateTime(session.absolute_expires_at)}
                   </span>
                 </div>
-                <Button size="sm" variant="danger" onClick={() => setConfirming(session)} disabled={ending}
+                <Button size="sm" variant="secondary" onClick={() => setConfirming(session)} disabled={ending}
                   aria-label={`End session on ${session.device_label ?? browserOf(session.user_agent)}`}>
                   End session
                 </Button>

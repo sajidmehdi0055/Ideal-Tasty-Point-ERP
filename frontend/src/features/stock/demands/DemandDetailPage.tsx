@@ -77,7 +77,7 @@ function ApprovalCell({ line, unit }: { line: RequisitionLine; unit: string }) {
           </span>
         ) : null}
       </span>
-      {decisionByText(line) ? <span className="truncate text-[11.5px] text-ink-muted">{decisionByText(line)}</span> : null}
+      {decisionByText(line) ? <span className="text-[11.5px] text-ink-muted">{decisionByText(line)}</span> : null}
       {line.decision_reason ? (
         <span className="truncate text-[11.5px] text-ink-muted" title={line.decision_reason}>
           {line.decision_reason}
