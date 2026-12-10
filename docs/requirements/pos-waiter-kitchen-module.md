@@ -425,3 +425,12 @@ In: shift open with float, cash in/out with reason, blind cash count, Manager/Ow
   - PQ-13: station (department) screens use a **station login** that can only see and mark its own department's tickets (no money, no approvals); every action stamped with the screen.
   - PQ-12: new role **Cashier** for counter billing (discounts / cancellations need Manager approval); Waiter role comes with the Waiter app.
   - PQ-08: takeaway gets a **daily token starting at 1**; every order also keeps a permanent number.
+
+### Owner answers, 2026-12-10 (~11:35): POS counters and rider cash
+
+Owner's words: "3 pos han filhal kbhi 5 bhe hotay han. har pos pr cash ka mokaml kam hota, delivery boy ko jab delivery wli cheez di jti ha tab us k name pr handover ki jati ha, jab woh wapis aa kr payment krta ha to jis pos pr payment krta woh pos wala larka us say payment lay kr pc ma us say payment received krta ha aor payment usi pos walay k khaty m chali jti h. **pehlay plan bnna phir kam krna.**"
+
+- **PQ-05 → CONFIRMED:** 3 POS counters today, sometimes 5; **every POS does the full cash work** (its own cash account / drawer). The number of POS is configurable.
+- **Rider handover → CONFIRMED (extends Q-043):** when a delivery order is given to the delivery boy it is **handed over in his name** (the order is on the rider until he pays). When he returns he pays at **any POS**; that POS's cashier records "payment received" and the money goes into **that cashier's account** (not the POS that made the bill). So: a rider-outstanding list per rider, and the receiving cashier's shift cash increases.
+- **Process instruction → binding:** **plan first, then build.** No POS code before the owner has seen and approved the POS plan.
+- Not answered, **DEFAULT / ASSUMED by the Master** (owner may change): PQ-10 bill printer at each POS, kitchen screens without printers (slip from the counter if a screen fails); PQ-11 the department's cook presses Ready, counter notified at once, a ticket turns late after 15 minutes (a setting); PQ-15 tax authority unknown — the first POS slice prints a normal (non-tax-integrated) bill with a configurable tax line; tax authority integration is asked again before go-live.
