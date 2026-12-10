@@ -1,4 +1,4 @@
-import { hasPermission, requireAuthenticated, requirePermission } from '../../auth/context.js';
+import { hasPermission, requireAuthenticated, requirePermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import {
   requisitionCancelSchema, requisitionCloseLinesSchema, requisitionCreateSchema, requisitionDecisionSchema, requisitionIdSchema,
@@ -6,6 +6,15 @@ import {
 } from '../domain/requisition.js';
 import type { RequisitionRepository } from './requisition-repository.js';
 import { PAGE_DEFAULT_LIMIT } from '../domain/paging.js';
+
+/**
+ * P1b: the name of the phone an approval came from is shown only to people who manage users (Owner);
+ * everyone else sees that it came from a phone notification, without the device.
+ */
+function forViewer<T extends { lines: { decided_via: { channel: string; device_label: string | null } | null }[] }>(requisition: T, auth: AuthContext): T {
+  if (hasPermission(auth, 'users.manage')) return requisition;
+  return { ...requisition, lines: requisition.lines.map(line => (line.decided_via ? { ...line, decided_via: { ...line.decided_via, device_label: null } } : line)) };
+}
 
 const notFound = () => new AppError(404, 'REQUISITION_NOT_FOUND', 'Demand not found');
 
@@ -17,7 +26,7 @@ export class RequisitionService {
     const auth = requirePermission(context, 'requisition.create');
     const requisition = await this.repository.create(requisitionCreateSchema.parse(body), auth);
     if (!requisition) throw new AppError(404, 'NOT_FOUND', 'Referenced kitchen or item not found');
-    return requisition;
+    return forViewer(requisition, auth);
   }
 
   async list(query: unknown, context: unknown) {
@@ -34,7 +43,7 @@ export class RequisitionService {
     const auth = requirePermission(context, 'requisition.view');
     const requisition = await this.repository.get(requisitionIdSchema.parse(id), auth);
     if (!requisition) throw notFound();
-    return requisition;
+    return forViewer(requisition, auth);
   }
 
   /** `via` (P1 notifications design 4.4): where the decision came from, kept in the demand's audit row (`after_data.via`). */
@@ -43,7 +52,7 @@ export class RequisitionService {
     const requisitionId = requisitionIdSchema.parse(id);
     const requisition = await this.repository.decide(requisitionId, requisitionDecisionSchema.parse(body), auth, via);
     if (!requisition) throw notFound();
-    return requisition;
+    return forViewer(requisition, auth);
   }
 
   async send(id: unknown, body: unknown, context: unknown) {
@@ -51,7 +60,7 @@ export class RequisitionService {
     const requisitionId = requisitionIdSchema.parse(id);
     const result = await this.repository.send(requisitionId, requisitionSendSchema.parse(body), auth);
     if (!result) throw notFound();
-    return result;
+    return { ...result, requisition: forViewer(result.requisition, auth) };
   }
 
   async closeLines(id: unknown, body: unknown, context: unknown) {
@@ -59,7 +68,7 @@ export class RequisitionService {
     const requisitionId = requisitionIdSchema.parse(id);
     const requisition = await this.repository.closeLines(requisitionId, requisitionCloseLinesSchema.parse(body), auth);
     if (!requisition) throw notFound();
-    return requisition;
+    return forViewer(requisition, auth);
   }
 
   /** The creator with requisition.create, or anyone with requisition.cancel (design 3.3). */
@@ -70,6 +79,6 @@ export class RequisitionService {
     const requisitionId = requisitionIdSchema.parse(id);
     const requisition = await this.repository.cancel(requisitionId, requisitionCancelSchema.parse(body).reason, auth, anyDemand);
     if (!requisition) throw notFound();
-    return requisition;
+    return forViewer(requisition, auth);
   }
 }

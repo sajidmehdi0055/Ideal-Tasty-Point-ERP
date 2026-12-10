@@ -288,6 +288,27 @@ describe('P1b phone push, lock-screen Approve and approval phones (real PostgreS
       expect(await one(`SELECT count(*)::int AS n FROM push_delivery WHERE status = 'SENT'`)).toMatchObject({ n: expect.any(Number) });
     });
 
+    it('send-time re-check applies the Kitchen scope: a Kitchen approver moved to another kitchen before the push is due gets nothing', async () => {
+      const otherKitchen = (await locations.create({ name: uniq('Lower Kitchen'), location_type: 'KITCHEN' }, users.Owner!.ctx)).id;
+      const chef = await addUser('Chef', 'KITCHEN', place.upper);
+      const granted = await as(users.Owner!.login, 'PUT', `/api/users/${chef.id}/permissions`, { overrides: [{ code: 'requisition.approve', effect: 'GRANT' }] });
+      expect(granted.statusCode).toBe(200);
+      const device = newDevice();
+      expect((await subscribe(chef.login, device)).statusCode).toBe(201);
+      // In scope: pushed.
+      await demandNeedingApproval(1);
+      await sendAll();
+      expect(pushesTo(device)).toHaveLength(1);
+      // Queued while in scope, moved to another kitchen before sending: skipped.
+      await demandNeedingApproval(1);
+      await admin.query('UPDATE app_user SET kitchen_location_id = $2 WHERE id = $1', [chef.id, otherKitchen]);
+      await sendAll();
+      expect(pushesTo(device)).toHaveLength(1);
+      expect(await one(`SELECT d.status FROM push_delivery d JOIN push_subscription s ON s.id = d.subscription_id
+        WHERE s.endpoint = $1 ORDER BY d.created_at DESC LIMIT 1`, [device.endpoint])).toEqual({ status: 'SKIPPED' });
+      await as(users.Owner!.login, 'PUT', `/api/users/${chef.id}/permissions`, { overrides: [] });
+    });
+
     it('410 disables the device (GONE); 429 / 500 retry with back-off; a live confirmation or a resolve skips the push', async () => {
       const gone = newDevice();
       const flaky = newDevice();
@@ -352,6 +373,17 @@ describe('P1b phone push, lock-screen Approve and approval phones (real PostgreS
       const detail = (await as(users.Owner!.login, 'GET', `/api/inventory/requisitions/${demand.id}`)).json();
       expect(detail.lines.map((l: { decided_via: unknown }) => l.decided_via)).toEqual([
         { channel: 'LOCK_SCREEN', device_label: "Bilal's phone" }, { channel: 'LOCK_SCREEN', device_label: "Bilal's phone" }]);
+      // Linked by the decision's own id; the device name only for users.manage (Owner), not for a Store Keeper.
+      const linked = await one(`SELECT (SELECT array_agg(d.id ORDER BY d.id) FROM stock_requisition_decision d JOIN stock_requisition_line l ON l.id = d.stock_requisition_line_id
+          WHERE l.stock_requisition_id = $1) = (SELECT array_agg(x ORDER BY x) FROM notification_action na, unnest(na.decision_ids) x WHERE na.entity_id = $1) AS same`, [demand.id]);
+      expect(linked).toEqual({ same: true });
+      const forKeeper = (await as(await login(users.Keeper!.username), 'GET', `/api/inventory/requisitions/${demand.id}`)).json();
+      expect(forKeeper.lines.map((l: { decided_via: unknown }) => l.decided_via)).toEqual([
+        { channel: 'LOCK_SCREEN', device_label: null }, { channel: 'LOCK_SCREEN', device_label: null }]);
+      // A later decision by the same person on a normal screen is not labelled.
+      const plain = await demandNeedingApproval(1);
+      await requisitions.decide(plain.id, { lines: [{ line_id: plain.lines[0]!.id, decision: 'APPROVE' }] } as never, users.Manager!.ctx);
+      expect((await as(users.Owner!.login, 'GET', `/api/inventory/requisitions/${plain.id}`)).json().lines[0].decided_via).toBeNull();
       const action = await one(`SELECT channel, outcome, device_label, session_id, subscription_id FROM notification_action WHERE entity_id = $1`, [demand.id]);
       expect(action).toMatchObject({ channel: 'LOCK_SCREEN', outcome: 'APPLIED', device_label: "Bilal's phone", session_id: manager.sessionId });
       const replay = await redeem(token, device.endpoint);

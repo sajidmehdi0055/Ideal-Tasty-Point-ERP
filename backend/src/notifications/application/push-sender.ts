@@ -1,3 +1,4 @@
+import { definitionOf } from '../domain/templates.js';
 import { createHash, randomBytes } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { allowedEndpoint } from '../push/endpoint.js';
@@ -38,6 +39,7 @@ export const MAX_TOKEN_LINES = 10;
 const NO_BUTTON_HOSTS = new Set(['web.push.apple.com']);
 
 interface Claimed extends PushNotificationRow {
+  kitchen_id: string | null;
   delivery_id: string;
   subscription_id: string;
   delivery_seq: string;
@@ -134,7 +136,7 @@ export class PushSender {
         `SELECT d.id AS delivery_id, d.subscription_id, d.change_seq::text AS delivery_seq, d.attempts, d.created_at,
                 s.endpoint, s.p256dh, s.auth_secret, s.session_id, s.user_id, s.lock_screen_ack_at, s.disabled_at AS sub_disabled,
                 n.id, n.event_type, n.kind, n.link, n.actions, n.change_seq::text AS change_seq, n.resolved_at, n.payload,
-                n.required_permission, n.branch_id, n.entity_id
+                n.required_permission, n.branch_id, n.entity_id, inventory_kitchen_of(n.location_id) AS kitchen_id
          FROM push_delivery d
          JOIN push_subscription s ON s.id = d.subscription_id
          JOIN notification n ON n.id = d.notification_id
@@ -156,7 +158,14 @@ export class PushSender {
       // Resolved, replaced by a newer version (which has its own delivery), device off, or no longer permitted: nothing to send.
       if (row.sub_disabled || row.resolved_at || row.change_seq !== row.delivery_seq) return finish('SKIPPED');
       const holders = await this.directory.listUsersWithPermission(row.branch_id, row.required_permission);
-      if (!holders.some(holder => holder.userId === row.user_id)) return finish('SKIPPED');
+      // The same rule as recipient selection (2.4): a Kitchen user only for their own kitchen; kitchen-only events only for Kitchen users.
+      const definition = definitionOf(row.event_type);
+      const kitchenOnly = definition !== undefined && 'kitchenOnly' in definition && definition.kitchenOnly;
+      const holder = holders.find(candidate => candidate.userId === row.user_id);
+      const inScope = holder !== undefined && (holder.role === 'KITCHEN'
+        ? row.kitchen_id !== null && holder.kitchenLocationId === row.kitchen_id
+        : !kitchenOnly);
+      if (!inScope) return finish('SKIPPED');
       // The allow-list may have changed since the device subscribed.
       if (allowedEndpoint(row.endpoint, this.config.hosts) !== row.endpoint) return finish('FAILED');
       await client.query(

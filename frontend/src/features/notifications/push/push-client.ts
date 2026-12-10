@@ -119,6 +119,23 @@ export function subscriptionInput(subscription: PushSubscription): { endpoint: s
   return { endpoint: json.endpoint ?? subscription.endpoint, keys: { p256dh: json.keys?.p256dh ?? '', auth: json.keys?.auth ?? '' } };
 }
 
+/**
+ * Sign-out on this device (logout, or the session ended): phone notifications already on screen are closed, so the
+ * next person at a shared device does not read the previous user's alerts or find their Approve buttons. Best effort.
+ */
+export async function closeShownNotifications(): Promise<number> {
+  try {
+    if (!browserEnv().hasServiceWorker) return 0;
+    const reg = await navigator.serviceWorker.getRegistration('/');
+    if (!reg || typeof reg.getNotifications !== 'function') return 0;
+    const shown = await reg.getNotifications();
+    shown.forEach(notification => notification.close());
+    return shown.length;
+  } catch {
+    return 0;
+  }
+}
+
 /** What this device remembers about its opt-in, per user (a shared tablet is re-sent only for the same person). */
 export interface RememberedDevice {
   userId: string;

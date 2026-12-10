@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { clearSession, setAccessToken } from '../../../lib/api-client';
 import { jsonResponse, renderWithAuth } from '../../../test/auth';
 import { PhoneNotificationsPage } from '../push/PhoneNotificationsPage';
-import { base64UrlToBytes, defaultDeviceLabel, isIos, pushSupport, rememberedDevice, safeAppPath } from '../push/push-client';
+import { base64UrlToBytes, closeShownNotifications, defaultDeviceLabel, isIos, pushSupport, rememberedDevice, safeAppPath } from '../push/push-client';
 import { DevicesDialog } from '../../users/DevicesDialog';
 import { decisionByText } from '../../stock/demands/DemandDetailPage';
 import type { UserSummary } from '../../users/types';
@@ -174,6 +174,20 @@ describe('push client helpers', () => {
   });
 });
 
+describe('sign-out closes the notifications already shown on this device', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('closes each shown notification; no service worker is a quiet no-op', async () => {
+    expect(await closeShownNotifications()).toBe(0);
+    const shown = [{ close: vi.fn() }, { close: vi.fn() }];
+    vi.stubGlobal('navigator', Object.create(navigator, {
+      serviceWorker: { value: { getRegistration: vi.fn(async () => ({ getNotifications: async () => shown })) } },
+    }) as Navigator);
+    expect(await closeShownNotifications()).toBe(2);
+    expect(shown.every(n => n.close.mock.calls.length === 1)).toBe(true);
+  });
+});
+
 describe('Users → Devices and logins (Owner, design 4.5)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -211,6 +225,8 @@ describe('demand detail: where a decision came from (design 4.4 "Audit")', () =>
   it('names the phone for a lock-screen approval', () => {
     expect(decisionByText({ decided_by_name: 'Bilal Khan', decided_via: { channel: 'LOCK_SCREEN', device_label: "Bilal's phone" } }))
       .toBe("by Bilal Khan — from phone notification (Bilal's phone)");
+    // The device name is sent only to holders of users.manage.
+    expect(decisionByText({ decided_by_name: 'Bilal Khan', decided_via: { channel: 'LOCK_SCREEN', device_label: null } })).toBe('by Bilal Khan — from phone notification');
     expect(decisionByText({ decided_by_name: 'Bilal Khan', decided_via: { channel: 'CENTRE', device_label: null } })).toBe('by Bilal Khan — from notification');
     expect(decisionByText({ decided_by_name: 'Bilal Khan', decided_via: null })).toBe('by Bilal Khan');
     expect(decisionByText({ decided_by_name: null, decided_via: null })).toBeNull();

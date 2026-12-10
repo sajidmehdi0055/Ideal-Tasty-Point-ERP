@@ -755,6 +755,7 @@ Generated from migrations up to `202612110030_platform_push` (24 applied).
 | `session_id` | uuid | null |  |
 | `device_label` | text | null |  |
 | `user_agent` | text | null |  |
+| `decision_ids` | uuid[] | null |  |
 
 **Primary key**
 
@@ -783,7 +784,7 @@ Generated from migrations up to `202612110030_platform_push` (24 applied).
 
 | Name | Kind | Definition |
 | --- | --- | --- |
-| `notification_action_entity_applied_idx` | index, partial | `USING btree (entity_id) WHERE (outcome = 'APPLIED'::text)` |
+| `notification_action_decision_ids_idx` | index, partial | `USING gin (decision_ids) WHERE (decision_ids IS NOT NULL)` |
 | `notification_action_notification_idx` | index | `USING btree (notification_id)` |
 | `notification_action_pkey` | primary key | `USING btree (id)` |
 

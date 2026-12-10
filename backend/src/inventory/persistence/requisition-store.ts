@@ -57,13 +57,12 @@ export async function loadRequisitionLines(db: Queryable, requisitionId: string)
      JOIN uom_master um ON um.id = im.base_uom_id
      LEFT JOIN stock_requisition_decision d ON d.stock_requisition_line_id = l.id
      LEFT JOIN app_user du ON du.id::text = d.decided_by
-     -- P1b (design 4.4 "Audit"): a decision taken from a notification, from the APPLIED notification_action row
-     -- the same transaction wrote (stock_requisition_audit is insert-only for the runtime role).
+     -- P1b (design 4.4 "Audit"): a decision taken from a phone notification, linked by the decision's own id
+     -- (notification_action.decision_ids, written in the decision's transaction), never by person and time.
      LEFT JOIN LATERAL (SELECT jsonb_build_object('channel', na.channel, 'device_label', na.device_label) AS via
                         FROM notification_action na
-                        WHERE d.id IS NOT NULL AND na.entity_type = 'REQUISITION' AND na.entity_id = l.stock_requisition_id
-                          AND na.outcome = 'APPLIED' AND na.user_id::text = d.decided_by AND na.occurred_at >= d.created_at
-                        ORDER BY na.occurred_at, na.id LIMIT 1) av ON true
+                        WHERE d.id IS NOT NULL AND na.decision_ids @> ARRAY[d.id] AND na.outcome = 'APPLIED'
+                        LIMIT 1) av ON true
      -- Q-047: a line may have several closures; the reason shown is the latest one's.
      LEFT JOIN LATERAL (SELECT reason FROM stock_requisition_line_closure
                         WHERE stock_requisition_line_id = l.id ORDER BY created_at DESC, id DESC LIMIT 1) c ON true

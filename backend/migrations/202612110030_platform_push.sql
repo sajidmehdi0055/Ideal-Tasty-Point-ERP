@@ -149,7 +149,9 @@ ALTER TABLE notification_action
   ADD COLUMN user_agent text CHECK (user_agent IS NULL OR length(user_agent) <= 200);
 
 -- The demand detail names where a decision came from ("from phone notification (<device>)", 4.4 "Audit").
-CREATE INDEX notification_action_entity_applied_idx ON notification_action (entity_id) WHERE outcome = 'APPLIED';
+-- decision_ids: the exact stock_requisition_decision rows an APPLIED lock-screen action wrote (same transaction).
+ALTER TABLE notification_action ADD COLUMN decision_ids uuid[];
+CREATE INDEX notification_action_decision_ids_idx ON notification_action USING gin (decision_ids) WHERE decision_ids IS NOT NULL;
 
 -- Down Migration
 -- Refuses (and changes nothing) while any subscription, delivery or token
@@ -163,7 +165,8 @@ DO $$ BEGIN
     RAISE EXCEPTION 'Rollback of phone push refused: push subscriptions, deliveries or lock-screen actions exist';
   END IF;
 END $$;
-DROP INDEX notification_action_entity_applied_idx;
+DROP INDEX notification_action_decision_ids_idx;
+ALTER TABLE notification_action DROP COLUMN decision_ids;
 ALTER TABLE notification_action DROP COLUMN user_agent, DROP COLUMN device_label, DROP COLUMN session_id, DROP COLUMN subscription_id;
 DROP TABLE notification_action_token;
 DROP FUNCTION platform_guard_action_token_update();

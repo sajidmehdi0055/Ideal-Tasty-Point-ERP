@@ -109,3 +109,22 @@ describe('push endpoint allow-list (SSRF guard, 3.2)', () => {
     expect(parseHostList(' Push.Test.Example , *.stub.example ')).toEqual(['push.test.example', '*.stub.example']);
   });
 });
+
+describe('push-action limiter: a full table drops the oldest addresses (review NOTE 4)', () => {
+  it('a new address is served when the table is full; a blocked address stays blocked', async () => {
+    const { PushActionLimiter } = await import('../../src/notifications/push/rate-limit.js');
+    let now = 1_000_000;
+    const limiter = new PushActionLimiter(20, 2, () => now, 10);
+    limiter.check('blocked');
+    limiter.invalid('blocked');
+    limiter.invalid('blocked');
+    for (let i = 0; i < 9; i += 1) { now += 1; expect(limiter.check(`ip-${i}`)).toBeNull(); }
+    // Full (10). An eleventh address is not refused...
+    now += 1;
+    expect(limiter.check('newcomer')).toBeNull();
+    // ...the oldest unblocked one was dropped (its count starts again), and the blocked one is still refused.
+    expect(limiter.check('blocked')).toBeGreaterThan(0);
+    for (let i = 0; i < 200; i += 1) { now += 1; expect(limiter.check(`flood-${i}`)).toBeNull(); }
+    expect(limiter.check('blocked')).toBeGreaterThan(0);
+  });
+});

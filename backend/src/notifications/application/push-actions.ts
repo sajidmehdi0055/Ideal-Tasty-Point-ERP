@@ -202,12 +202,19 @@ export class PushActionService {
   private async writeAction(client: PoolClient, row: TokenRow, answer: PushActionAnswer): Promise<void> {
     await lockCursors(client, [row.user_id]);
     const locked = await client.query<{ acted_at: Date | null }>('SELECT acted_at FROM notification WHERE id = $1 FOR UPDATE', [row.notification_id]);
+    // APPLIED: the exact decisions this call wrote (one decision per line, so the token's lines decided by this user).
+    const decisions = answer.body.outcome === 'APPLIED'
+      ? (await client.query<{ id: string }>(
+        `SELECT id FROM stock_requisition_decision WHERE stock_requisition_line_id = ANY($1::uuid[]) AND decided_by = $2`,
+        [row.decision.map(line => line.line_id), row.user_id],
+      )).rows.map(r => r.id)
+      : null;
     await client.query(
       `INSERT INTO notification_action (id, notification_id, user_id, actor_role, action, channel, entity_type, entity_id, outcome, http_status,
-         error_code, subscription_id, session_id, device_label, user_agent)
-       VALUES ($1, $2, $3, $4, 'APPROVE', 'LOCK_SCREEN', 'REQUISITION', $5, $6, $7, $8, $9, $10, $11, $12)`,
+         error_code, subscription_id, session_id, device_label, user_agent, decision_ids)
+       VALUES ($1, $2, $3, $4, 'APPROVE', 'LOCK_SCREEN', 'REQUISITION', $5, $6, $7, $8, $9, $10, $11, $12, $13::uuid[])`,
       [randomUUID(), row.notification_id, row.user_id, row.actor_role, row.entity_id, answer.body.outcome, answer.status,
-        answer.body.error ?? null, row.subscription_id, row.session_id, row.device_label, row.user_agent],
+        answer.body.error ?? null, row.subscription_id, row.session_id, row.device_label, row.user_agent, decisions],
     );
     if (answer.body.outcome === 'APPLIED' && locked.rows[0] && locked.rows[0].acted_at === null) {
       const seq = await drawSeqs(client, row.user_id);

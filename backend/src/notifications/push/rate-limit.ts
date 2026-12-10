@@ -2,7 +2,8 @@
  * Per-IP limits on POST /api/notifications/push-actions (design 4.4 step 0),
  * checked BEFORE any database work, so a refused request never looks a token
  * up (and never uses one). In-process fixed windows in a Map, swept every
- * minute and capped at 10 000 IPs; no dependency. Per process: with N
+ * minute and capped at 10 000 IPs (when full, the oldest unblocked
+ * addresses are dropped); no dependency. Per process: with N
  * processes an IP gets N times the budget, acceptable because a token is
  * 256 random bits.
  */
@@ -16,7 +17,8 @@ export class PushActionLimiter {
   private readonly entries = new Map<string, Entry>();
   private lastSweep = 0;
 
-  constructor(private readonly perMinute: number, private readonly invalidPer10Minutes: number, private readonly clock: () => number = Date.now) {}
+  constructor(private readonly perMinute: number, private readonly invalidPer10Minutes: number, private readonly clock: () => number = Date.now,
+    private readonly maxIps = MAX_IPS) {}
 
   /** Counts one request; returns the seconds to wait when it is over a limit, else null. */
   check(ip: string): number | null {
@@ -24,7 +26,9 @@ export class PushActionLimiter {
     this.sweep(now);
     let entry = this.entries.get(ip);
     if (!entry) {
-      if (this.entries.size >= MAX_IPS) return 60;
+      // Full: make room by dropping the oldest addresses (insertion order), keeping any that are blocked right now,
+      // so a flood of new addresses never locks real phones out and never frees a blocked one.
+      if (this.entries.size >= this.maxIps) this.evict(now);
       entry = { minuteStart: now, requests: 0, invalidStart: now, invalid: 0, blockedUntil: 0 };
       this.entries.set(ip, entry);
     }
@@ -49,6 +53,18 @@ export class PushActionLimiter {
     }
     entry.invalid += 1;
     if (entry.invalid >= this.invalidPer10Minutes) entry.blockedUntil = now + TEN_MINUTES;
+  }
+
+  private evict(now: number): void {
+    let toDrop = Math.max(1, Math.ceil(this.maxIps / 10));
+    for (const [ip, entry] of this.entries) {
+      if (toDrop === 0) break;
+      if (entry.blockedUntil > now) continue;
+      this.entries.delete(ip);
+      toDrop -= 1;
+    }
+    // Every entry blocked (not reachable in practice): drop the oldest anyway rather than grow without limit.
+    if (this.entries.size >= this.maxIps) this.entries.delete(this.entries.keys().next().value as string);
   }
 
   private sweep(now: number): void {

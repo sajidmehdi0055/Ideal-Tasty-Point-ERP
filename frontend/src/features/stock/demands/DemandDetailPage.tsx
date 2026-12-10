@@ -59,7 +59,7 @@ export function decisionByText(line: Pick<RequisitionLine, 'decided_by_name' | '
   if (!line.decided_by_name) return null;
   const via = line.decided_via;
   const origin = !via ? ''
-    : via.channel === 'LOCK_SCREEN' ? ` — from phone notification (${via.device_label ?? 'phone'})`
+    : via.channel === 'LOCK_SCREEN' ? ` — from phone notification${via.device_label ? ` (${via.device_label})` : ''}`
       : via.channel === 'PUSH' ? ' — from phone notification'
         : ' — from notification';
   return `by ${line.decided_by_name}${origin}`;
