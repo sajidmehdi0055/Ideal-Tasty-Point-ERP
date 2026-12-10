@@ -5,11 +5,10 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/app.js';
 import type { AuthContext } from '../../src/auth/context.js';
-import { createOwnerAccount } from '../../src/identity/application/user-service.js';
+import { insertOwnerOnOldSchema } from './helpers/old-schema-owner.js';
 import {
   closeUnderRequirements, GRANTABLE_CODES, KITCHEN_STARTING_CODES, STORE_KEEPER_COUNT_CODES, STORE_KEEPER_DEMAND_CODES, STORE_KEEPER_STARTING_CODES,
 } from '../../src/identity/domain/permissions.js';
-import { PgIdentityRepository } from '../../src/identity/persistence/pg-identity-repository.js';
 import { PgItemRepository } from '../../src/inventory/persistence/pg-item-repository.js';
 import { PgUomRepository } from '../../src/inventory/persistence/pg-uom-repository.js';
 import { PgBrandRepository } from '../../src/inventory/persistence/pg-brand-repository.js';
@@ -118,9 +117,8 @@ describe('ADR-0019 S3: stock count (real PostgreSQL)', () => {
     await admin.query(`CREATE SCHEMA ${schema}`);
     // Upgrade path: the S1 head with ledger history, then S3 (and S2 after it) on top.
     await runAuthoritativeMigrate(connectionString, schema, BEFORE_S3);
-    const created = await createOwnerAccount(new PgIdentityRepository(admin), {
-      username: 'count.owner', display_name: 'Count Owner', branch_id: BRANCH, password: 'first-owner-password',
-    }, 8, new Date());
+    // SQL, not createOwnerAccount: the identity repository targets the latest schema (POS-2's app_user.pos_department_id).
+    const created = await insertOwnerOnOldSchema(admin, BRANCH, 'first-owner-password');
     contexts.owner = { userId: created.id, role: 'OWNER', branchId: BRANCH, permissions: new Set([...GRANTABLE_CODES, 'users.manage', 'data.import', 'location.deactivate', 'supplier.deactivate']) };
     const legacyOwner = contexts.owner;
     legacyStore = (await new PgStockLocationRepository(admin).create({ name: uniq('Legacy Store'), location_type: 'STORE' }, legacyOwner)).id;
@@ -771,9 +769,7 @@ describe('ADR-0019 S3 migration Down on other data (real PostgreSQL)', () => {
 
   it('refuses while a per-user override of a count code exists', async () => {
     const { schema, pool } = await freshSchema();
-    const owner = await createOwnerAccount(new PgIdentityRepository(pool), {
-      username: 'down.owner', display_name: 'Owner', branch_id: BRANCH, password: 'first-owner-password',
-    }, 8, new Date());
+    const owner = await insertOwnerOnOldSchema(pool, BRANCH, 'first-owner-password');
     const hash = (await pool.query('SELECT password_hash FROM app_user WHERE id = $1', [owner.id])).rows[0].password_hash;
     const keeper = randomUUID();
     await pool.query(`INSERT INTO app_user (id, username, display_name, role, branch_id, password_hash) VALUES ($1, 'k.one', 'K', 'STORE_KEEPER', $2, $3)`, [keeper, BRANCH, hash]);

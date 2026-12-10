@@ -7,6 +7,7 @@ import { buildApp } from '../../src/app.js';
 import type { AuthContext } from '../../src/auth/context.js';
 import type { IdentityConfig } from '../../src/identity/config.js';
 import { createOwnerAccount } from '../../src/identity/application/user-service.js';
+import { insertOwnerOnOldSchema } from './helpers/old-schema-owner.js';
 import { KITCHEN_STARTING_CODES } from '../../src/identity/domain/permissions.js';
 import { PgIdentityRepository } from '../../src/identity/persistence/pg-identity-repository.js';
 import { PgItemRepository } from '../../src/inventory/persistence/pg-item-repository.js';
@@ -364,9 +365,7 @@ describe('ADR-0019 S1 migration Down on other data (real PostgreSQL)', () => {
 
   it('refuses while an audit row was written by a Kitchen user (security log or an Inventory audit table)', async () => {
     const { schema, pool } = await freshSchema();
-    const owner = await createOwnerAccount(new PgIdentityRepository(pool), {
-      username: 'down.owner', display_name: 'Owner', branch_id: BRANCH, password: OWNER_PASSWORD,
-    }, 8, new Date());
+    const owner = await insertOwnerOnOldSchema(pool, BRANCH, OWNER_PASSWORD);
     const logRow = randomUUID();
     await pool.query(`INSERT INTO identity_audit (id, event_type, actor_user_id, actor_role, actor_branch_id) VALUES ($1, 'LOGOUT', $2, 'KITCHEN', $3)`,
       [logRow, owner.id, BRANCH]);
@@ -385,9 +384,7 @@ describe('ADR-0019 S1 migration Down on other data (real PostgreSQL)', () => {
 
   it('refuses while a per-user override of transfer.receive_excess exists', async () => {
     const { schema, pool } = await freshSchema();
-    const owner = await createOwnerAccount(new PgIdentityRepository(pool), {
-      username: 'down.owner', display_name: 'Owner', branch_id: BRANCH, password: OWNER_PASSWORD,
-    }, 8, new Date());
+    const owner = await insertOwnerOnOldSchema(pool, BRANCH, OWNER_PASSWORD);
     const hash = (await pool.query('SELECT password_hash FROM app_user WHERE id = $1', [owner.id])).rows[0].password_hash;
     const keeper = randomUUID();
     await pool.query(`INSERT INTO app_user (id, username, display_name, role, branch_id, password_hash) VALUES ($1, 'k.one', 'K', 'STORE_KEEPER', $2, $3)`, [keeper, BRANCH, hash]);

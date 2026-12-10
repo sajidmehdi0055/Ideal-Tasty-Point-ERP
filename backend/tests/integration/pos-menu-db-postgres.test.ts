@@ -182,7 +182,7 @@ describe('POS-1 database guards (real PostgreSQL)', () => {
     for (const statement of [
       `UPDATE menu_item SET kind = 'DEAL' WHERE id = '${ids.item1}'`,
       `UPDATE menu_item SET updated_at = now() WHERE id = '${ids.item1}'`,
-      `UPDATE menu_item SET available = false WHERE id = '${ids.item1}'`,
+      // (`available` has had its UPDATE grant since POS-2: menu.availability, pos-2-contract.md 2.3.)
       `UPDATE menu_item_size SET menu_item_id = '${ids.item2}' WHERE id = '${ids.s1}'`,
       `UPDATE menu_price_history SET changed_at = now()`,
       `UPDATE menu_audit SET after_data = '{}'`,
@@ -245,7 +245,8 @@ describe('POS-1 database guards (real PostgreSQL)', () => {
       expect((await admin.query(`SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = 'data_change_entity_type_check'
         AND conrelid = 'data_change'::regclass`)).rows[0].d).not.toContain("'MENU'");
       await runAuthoritativeMigrate(connectionString, empty);
-      expect((await admin.query(`SELECT count(*)::int AS n FROM role_permission WHERE role = 'MANAGER' AND permission_code LIKE 'menu.%'`)).rows[0].n).toBe(3);
+      // POS-1's three menu codes and POS-2's menu.availability (Up applies every migration again).
+      expect((await admin.query(`SELECT count(*)::int AS n FROM role_permission WHERE role = 'MANAGER' AND permission_code LIKE 'menu.%'`)).rows[0].n).toBe(4);
     } finally {
       if (empty.includes(suffix)) await admin.query(`DROP SCHEMA IF EXISTS ${empty} CASCADE`);
       await admin.end();

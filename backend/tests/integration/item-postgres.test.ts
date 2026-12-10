@@ -90,6 +90,7 @@ describe('S-01 real PostgreSQL migration and persistence', () => {
       '202612110020_identity_approval_phone_session',
       '202612110030_platform_push',
       '202612120010_pos_menu_setup',
+      '202612130010_pos_orders_kds',
     ]);
     // Re-running the same authoritative command against an up-to-date schema
     // must be a genuine no-op: same migrations recorded, nothing duplicated.

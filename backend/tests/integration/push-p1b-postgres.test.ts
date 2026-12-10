@@ -718,6 +718,10 @@ describe('P1b phone push, lock-screen Approve and approval phones (real PostgreS
       expect(await one(`SELECT to_regclass('push_subscription') IS NOT NULL AS t`)).toEqual({ t: true });
       expect(await one(`SELECT count(*)::int AS n FROM pgmigrations WHERE name IN ('202612110020_identity_approval_phone_session', '202612110030_platform_push')`))
         .toEqual({ n: 2 });
+      // Back to the head for the tests that follow: the app targets the latest schema (POS-2 added app_user.pos_department_id);
+      // the re-created POS tables get the runtime grants again.
+      await runAuthoritativeMigrate(connectionString, schema);
+      await applyRuntimeGrants(admin, role, schema);
     });
 
     it('a clean Down of push when empty; the session part refuses with an audit row of a new type; Up again', async () => {
