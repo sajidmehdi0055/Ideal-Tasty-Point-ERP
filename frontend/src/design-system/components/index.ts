@@ -21,5 +21,5 @@ export { SummaryTiles } from './SummaryTiles';
 export type { SummaryTile, SummaryTileTone } from './SummaryTiles';
 export { Tooltip, IconButton } from './Tooltip';
 export type { TooltipSide } from './Tooltip';
-export { ToastProvider, useToast, TOAST_SUCCESS_TIMEOUT_MS } from './Toast';
-export type { ToastApi, ToastInput } from './Toast';
+export { ToastProvider, useToast, useToastPlacement, TOAST_SUCCESS_TIMEOUT_MS } from './Toast';
+export type { ToastApi, ToastInput, ToastPlacement } from './Toast';

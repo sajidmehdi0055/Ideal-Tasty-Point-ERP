@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Badge, Button, ErrorState, LoadingState, Modal, NoAccessState, useToast } from '../../../design-system/components';
+import { Badge, Button, ErrorState, LoadingState, Modal, NoAccessState, useToast, useToastPlacement } from '../../../design-system/components';
 import { ApiError } from '../../../lib/api-client';
 import { useCurrentUser } from '../../../lib/auth';
 import { can, NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
@@ -90,6 +90,8 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 function PosScreen() {
   const user = useCurrentUser();
   const toast = useToast();
+  // "Sent" toasts at the top, one at a time: never over Send to kitchen (review fix MINOR-2).
+  useToastPlacement('top');
   const canSell = can(user, 'pos.order.create');
   const canHandOver = can(user, 'pos.order.done');
   const canManageDay = can(user, 'pos.day.manage');

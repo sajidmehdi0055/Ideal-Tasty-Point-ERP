@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { ToastProvider, useToast, TOAST_SUCCESS_TIMEOUT_MS, type ToastInput } from '../Toast';
+import { ToastProvider, useToast, useToastPlacement, TOAST_SUCCESS_TIMEOUT_MS, type ToastInput } from '../Toast';
 
 function Trigger({ kind, toast }: { kind: 'success' | 'error'; toast: ToastInput }) {
   const api = useToast();
@@ -83,5 +83,57 @@ describe('Toast', () => {
     expect(() => fireEvent.click(screen.getByRole('button', { name: 'Show success' }))).not.toThrow();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     warn.mockRestore();
+  });
+
+  it('useToastPlacement("top"): toasts show at the top, only the newest success stays, errors all stay; back to bottom-right after unmount (MINOR-2)', () => {
+    function TopScreen() {
+      useToastPlacement('top');
+      return null;
+    }
+    function Harness({ top }: { top: boolean }) {
+      const api = useToast();
+      return (
+        <>
+          {top ? <TopScreen /> : null}
+          <button type="button" onClick={() => api.success({ title: `Sent ${Math.random()}` })}>
+            Success
+          </button>
+          <button type="button" onClick={() => api.error({ title: 'Failed' })}>
+            Error
+          </button>
+        </>
+      );
+    }
+    const view = render(
+      <ToastProvider>
+        <Harness top={false} />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Success' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Success' }));
+    expect(screen.getAllByRole('status')).toHaveLength(2);
+    const container = () => screen.getAllByRole('status')[0]!.parentElement!;
+    expect(container()).toHaveAttribute('data-toast-placement', 'bottom-right');
+
+    view.rerender(
+      <ToastProvider>
+        <Harness top />
+      </ToastProvider>,
+    );
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(container()).toHaveAttribute('data-toast-placement', 'top');
+    expect(container().className).toContain('top-3');
+    for (let i = 0; i < 3; i += 1) fireEvent.click(screen.getByRole('button', { name: 'Success' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Error' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Error' }));
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(screen.getAllByRole('alert')).toHaveLength(2);
+
+    view.rerender(
+      <ToastProvider>
+        <Harness top={false} />
+      </ToastProvider>,
+    );
+    expect(container()).toHaveAttribute('data-toast-placement', 'bottom-right');
   });
 });

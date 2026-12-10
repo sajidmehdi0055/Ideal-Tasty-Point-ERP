@@ -7,6 +7,11 @@ import { CheckIcon, CircleAlertIcon, XIcon } from '../icons';
  * toast is hovered or has keyboard focus and restarts (5s) when left.
  * Error: stays until the user closes it. Title = what happened; detail = the
  * record and the change in plain words (callers never pass codes or SQL).
+ * A screen whose main button sits bottom-right (the POS Counter's "Send to
+ * kitchen") asks for the top placement with useToastPlacement('top'): toasts
+ * then show at the top centre and only the newest success toast is kept
+ * (errors all stay), so a burst of "sent" toasts never covers that button
+ * (review fix MINOR-2, pos-2-contract 20).
  */
 
 export const TOAST_SUCCESS_TIMEOUT_MS = 5000;
@@ -30,6 +35,16 @@ interface ToastRecord extends ToastInput {
 }
 
 const ToastContext = createContext<ToastApi | null>(null);
+
+export type ToastPlacement = 'bottom-right' | 'top';
+/** Registers a placement while a screen is mounted; returns the unregister function. */
+const ToastPlacementContext = createContext<((placement: ToastPlacement) => () => void) | null>(null);
+
+/** While the calling screen is mounted, toasts use `placement` (the last screen that asked wins). */
+export function useToastPlacement(placement: ToastPlacement): void {
+  const register = useContext(ToastPlacementContext);
+  useEffect(() => register?.(placement), [register, placement]);
+}
 
 let warnedMissingProvider = false;
 const noopApi: ToastApi = {
@@ -62,6 +77,22 @@ export function useToast(): ToastApi {
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastRecord[]>([]);
   const nextId = useRef(0);
+  const placementsRef = useRef<{ id: number; placement: ToastPlacement }[]>([]);
+  const [placements, setPlacements] = useState<{ id: number; placement: ToastPlacement }[]>([]);
+  const nextPlacement = useRef(0);
+  const registerPlacement = useCallback((placement: ToastPlacement) => {
+    nextPlacement.current += 1;
+    const id = nextPlacement.current;
+    placementsRef.current = [...placementsRef.current, { id, placement }];
+    setPlacements(placementsRef.current);
+    // Top placement keeps only the newest success toast (errors all stay).
+    if (placement === 'top') setToasts(current => keepNewestSuccess(current));
+    return () => {
+      placementsRef.current = placementsRef.current.filter(entry => entry.id !== id);
+      setPlacements(placementsRef.current);
+    };
+  }, []);
+  const placement = placements.at(-1)?.placement ?? 'bottom-right';
 
   const dismiss = useCallback((id: string) => {
     setToasts(current => current.filter(toast => toast.id !== id));
@@ -71,7 +102,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     const add = (kind: ToastRecord['kind'], input: ToastInput) => {
       nextId.current += 1;
       const id = `toast-${nextId.current}`;
-      setToasts(current => [...current, { ...input, id, kind }]);
+      setToasts(current => {
+        const next = [...current, { ...input, id, kind }];
+        return placementsRef.current.at(-1)?.placement === 'top' ? keepNewestSuccess(next) : next;
+      });
       return id;
     };
     return {
@@ -83,14 +117,32 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   return (
     <ToastContext.Provider value={api}>
-      {children}
-      <div className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col gap-2 md:inset-x-auto md:bottom-6 md:right-6 md:w-[380px]">
-        {toasts.map(toast => (
-          <ToastItem key={toast.id} toast={toast} onDismiss={dismiss} />
-        ))}
-      </div>
+      <ToastPlacementContext.Provider value={registerPlacement}>
+        {children}
+        <div
+          data-toast-placement={placement}
+          className={
+            placement === 'top'
+              ? 'pointer-events-none fixed inset-x-4 top-3 z-50 flex flex-col gap-2 md:inset-x-auto md:left-1/2 md:w-[380px] md:-translate-x-1/2'
+              : 'pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col gap-2 md:inset-x-auto md:bottom-6 md:right-6 md:w-[380px]'
+          }
+        >
+          {toasts.map(toast => (
+            <ToastItem key={toast.id} toast={toast} onDismiss={dismiss} />
+          ))}
+        </div>
+      </ToastPlacementContext.Provider>
     </ToastContext.Provider>
   );
+}
+
+function keepNewestSuccess(toasts: ToastRecord[]): ToastRecord[] {
+  let newest = -1;
+  toasts.forEach((toast, index) => {
+    if (toast.kind === 'success') newest = index;
+  });
+  const next = toasts.filter((toast, index) => toast.kind === 'error' || index === newest);
+  return next.length === toasts.length ? toasts : next;
 }
 
 function ToastItem({ toast, onDismiss }: { toast: ToastRecord; onDismiss: (id: string) => void }) {
