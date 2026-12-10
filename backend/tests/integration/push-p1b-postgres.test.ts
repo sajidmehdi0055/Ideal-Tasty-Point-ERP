@@ -349,6 +349,9 @@ describe('P1b phone push, lock-screen Approve and approval phones (real PostgreS
       expect(decisions.rows.every(r => r.decision === 'APPROVE' && Number(r.q) === 3 && r.decided_by === users.Manager!.id)).toBe(true);
       const audit = await one(`SELECT after_data->'via' AS via FROM stock_requisition_audit WHERE stock_requisition_id = $1 AND action = 'DECIDE'`, [demand.id]);
       expect(audit.via).toMatchObject({ channel: 'LOCK_SCREEN', device_label: "Bilal's phone" });
+      const detail = (await as(users.Owner!.login, 'GET', `/api/inventory/requisitions/${demand.id}`)).json();
+      expect(detail.lines.map((l: { decided_via: unknown }) => l.decided_via)).toEqual([
+        { channel: 'LOCK_SCREEN', device_label: "Bilal's phone" }, { channel: 'LOCK_SCREEN', device_label: "Bilal's phone" }]);
       const action = await one(`SELECT channel, outcome, device_label, session_id, subscription_id FROM notification_action WHERE entity_id = $1`, [demand.id]);
       expect(action).toMatchObject({ channel: 'LOCK_SCREEN', outcome: 'APPLIED', device_label: "Bilal's phone", session_id: manager.sessionId });
       const replay = await redeem(token, device.endpoint);
