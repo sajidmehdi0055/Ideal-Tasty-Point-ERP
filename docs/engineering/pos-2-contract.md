@@ -6,7 +6,7 @@ Binding sources: [pos-kds-purchaser-plan.md](pos-kds-purchaser-plan.md) v0.2 (ap
 
 Marks: **[technical]** = a routine technical choice made here; **[DEFAULT]** = a business-facing default chosen by the Architect as the safest reading, which the Master (and the owner) may change; every DEFAULT is listed in section 15. Rule ids (R-nn, PKQ-nn) are the plan's.
 
-Contents: 0 Revision 2026-12-11 · 1 Scope · 2 Database (exact SQL) · 3 Rules and where each is enforced · 4 Roles and permissions · 5 STATION login and the STATION_SCREEN session · 6 API · 7 Business day, order numbers, tokens · 8 Order lines, deals, ticket split, what POS-6 gets · 9 Live data · 10 Audit · 11 Frontend · 12 Ready, take back, cancellation, payment later · 13 Acceptance tests and speed · 14 Parallel build split · 15 Open points.
+Contents: 0 Revision 2026-12-11 · 1 Scope · 2 Database (exact SQL) · 3 Rules and where each is enforced · 4 Roles and permissions · 5 STATION login and the STATION_SCREEN session · 6 API · 7 Business day, order numbers, tokens · 8 Order lines, deals, ticket split, what POS-6 gets · 9 Live data · 10 Audit · 11 Frontend · 12 Ready, take back, cancellation, payment later · 13 Acceptance tests and speed · 14 Parallel build split · 15 Open points · 16 Build notes (backend).
 
 ---
 
@@ -1263,7 +1263,7 @@ Lock order everywhere: **business day row → order counter row → order row �
 
 ### 2.5 Indexes and expected sizes
 
-Expected [technical estimate, used for the speed checks]: ≤ 1 500 orders per day, ≤ 3 tickets and ≤ 15 lines per order on average, ≤ 500 open tickets in a branch at the busiest moment (≤ 200 per department), ≤ 50 departments, ≤ 30 users. Indexes in the migration: department boards (`kds_ticket_board_idx` partial on NEW, `kds_ticket_ready_idx` partial on READY), all-departments board (`kds_ticket_open_branch_idx`), POS board (`pos_order_board_idx`, `pos_order_done_idx`, `pos_order_open_idx`), lines by order / ticket / parent / size (POS-6 reads by size), add-ons by add-on, audits by entity and branch time, one open day per branch, token unique per day, order number unique per branch, at most one open screen session per STATION user (`user_session_station_one_open`, also the lookup of the login replacement, 5.2).
+Expected [technical estimate, used for the speed checks]: ≤ 1 500 orders per day, ≤ 3 tickets and ≤ 15 lines per order on average, ≤ 500 open tickets in a branch at the busiest moment (≤ 200 per department), ≤ 50 departments, ≤ 30 users. Indexes in the migration: department boards (`kds_ticket_board_idx` partial on NEW, `kds_ticket_ready_idx` partial on READY), all-departments board (`kds_ticket_open_branch_idx`), POS board (`pos_order_board_idx`, `pos_order_done_idx`, `pos_order_open_idx`), lines by order / ticket / parent / size (POS-6 reads by size), add-ons by add-on, audits by entity and branch time, one open day per branch, token unique per day, order number unique per branch, at most one open screen session per STATION user (`user_session_station_one_open`, also the lookup of the login replacement, 5.2). `user_session_refresh_history` grows by about 96 rows per day per department screen (one refresh per 15-minute access token, all day, with no expiry) and is never pruned: about 35 000 small rows per screen per year, which is fine at this size [technical, security re-review 2026-12-11].
 
 ---
 
@@ -2010,3 +2010,61 @@ Items marked **Owner** need the owner (or the Master on his behalf); the rest ar
 | O-24 | Instruction text | Free text ≤ 140 characters per line, no preset chips | Master |
 | O-25 | **How long customer name, phone and delivery address are kept** (security review MINOR 11). Today nothing is ever deleted (R-06), so every delivery customer's phone and address stay in `pos_order` for ever, visible to `pos.order.view` holders (they are not in KDS data, audits or live KDS rows; POS_ORDER rows carry only the name) | Kept for ever (no deletion built in POS-2). Options for the owner: keep for ever; or blank phone and address after N months by an audited job (the order, its number, lines and totals stay) | **Owner** |
 | O-26 | ADR-0023 / ADR-0014 / ADR-0005 text for the 2026-12-11 update (no maximum, no day-close revoke, one screen session per login) | Updated on a parallel branch; must be merged with or before POS-2 (0.1) | Master |
+
+---
+
+## 16. Build notes (backend)
+
+Backend build of section 14 on branch `feat/pos-2-be` (the "Backend" branch of 14), 2026-12-11. Everything below is either a change the Security re-review asked for or a routine technical choice where this contract left one open; no business rule was added or changed.
+
+### 16.1 Change to 2.2 asked by the Security re-review (2026-12-11)
+
+- **`pos_check_ticket_audit`**: the migration file `202612130010_pos_orders_kds.sql` is 2.2 verbatim **plus** one check: a `kds_ticket_audit` row with a `session_id` must name a session of its own actor (`AND EXISTS (SELECT 1 FROM user_session s WHERE s.id = NEW.session_id AND s.user_id = NEW.actor_id)`, message "A ticket audit row names a session of its own actor"), so a STATION audit row cannot name another user's session (another screen). It applies to every row that names a session (the service always names the caller's own). The SQL block in 2.2 is left as reviewed; the file in `backend/migrations/` is the binding text. Down drops the function as before. Re-checked: Up applies on a fresh database; Down on a database without POS-2 data restores a schema identical to the one before Up (`pg_dump -s -x` diff empty); Up applies again; Down refuses with data (integration test `pos-orders-db-postgres.test.ts`).
+- 2.5 gained the note on `user_session_refresh_history` (about 96 rows per day per screen, never pruned; fine).
+
+### 16.2 Technical choices where the contract left one open
+
+| Point | Choice |
+|---|---|
+| Times in answers and events | One format, made by the database: ISO 8601 UTC with microseconds (`to_char(... AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`), so an answer built from a save's RETURNING values equals the read API's byte for byte. Browsers parse it as a date. |
+| Building answers and live rows | Create (6.5) builds the `PosOrder`, the POS_ORDER row and every new card from the inserted rows (no re-read). Add items, Ready / take back and Done read, inside their own transaction after the writes, the order by id (`readOrder` / `readOrderRow`) and the affected cards by ticket id: primary-key reads of the save's own state, never a list query. The test "live rows equal the read API rows" checks every route. |
+| Unknown ids in a cart | An unknown or other-branch size / deal id answers `404 MENU_ITEM_NOT_FOUND` with `lines: [{ line_index }]`; a deal's size on an ITEM line, or an item on a DEAL line, `400 VALIDATION_ERROR`. An unknown deal part or a size that is not an option is `409 DEAL_CHOICE_INVALID` (`UNKNOWN_PART` / `NOT_AN_OPTION`) as in 6.5. |
+| Availability order of checks | As 6.5: unknown ids, then everything offered (`ITEM_NOT_AVAILABLE`, incl. a deal part none of whose options is offered: `DEAL_PART_UNAVAILABLE`), then the deal structure, then the prices. A switched-off category is not checked when selling (3.3 does not list it; the selling menu already hides such items). |
+| Menu race at insert / COMMIT | The trigger refusals of 6.5 are mapped to `409 MENU_CHANGED` (price, deal completeness) or `409 ITEM_NOT_AVAILABLE` (availability) with `menu_version` (current) and `lines: []` (the trigger does not say which line). |
+| Audit bodies | ORDER / CREATE `table` and `counter` are `{ id, name }` (table `null` for takeaway / delivery). A line add-on's `sort_order` is its position in the request's `addon_ids`. |
+| `PATCH /api/pos/settings` with the current value | `200`, nothing written, no audit row. |
+| `GET /api/kds/board` | `day` = the OPEN day, else the newest day. For a non-STATION caller an unknown or other-branch `department_id` answers `404 POS_DEPARTMENT_NOT_FOUND`. A STATION gets its own department (and a department list of one) whether or not it sends `department_id`; another one is `403 STATION_NOT_ALLOWED`, logged with reason `OTHER_DEPARTMENT`. |
+| `GET /api/pos/orders` | Default day: the OPEN day, else the newest day. `search`: digits match the order number or the token; any text matches the customer name or the table name (case-insensitive). Cursor `(created_at | done_at as PostgreSQL text, id)`. `GET /api/pos/days` cursor `(opened_at, id)`. |
+| Station guard refusal log | Unmatched routes are logged with route `(no route)`. A refused STATION stream (no KDS_TICKET) is logged as route `/api/notifications/stream`, reason `ROUTE_NOT_ALLOWED` (only the three reasons of 4.4 are used). The log row carries the IP like other security-log rows, never the query string, body or token. |
+| KDS write limit | In the KDS service, after the permission check (a caller without `kds.ticket.ready` keeps its `403`), per session id; `429 KDS_RATE_LIMITED` with `Retry-After: 1`. Both in-process windows (refusal log, write limit) live in `src/http/session-rate-limit.ts` with the 10-minute pruning and the 10 000-key cap of 4.4. |
+| Apps built with an injected test provider | `buildApp` memoises the provider per request and installs the same guard with a resolver of the same shape; its refusal log writes nothing (no identity repository). Production always uses the identity resolver. |
+| Role / department change | The PATCH that changes the role to or from STATION, or a STATION's department, revokes with `STATION_CHANGED` in its transaction; `USER_UPDATED.details.sessions_revoked` counts these too. The matrix error text `ROLE_NOT_EDITABLE` now names the Cashier and Department screen columns. |
+| `.env.example` | Unchanged: no new setting (no `AUTH_STATION_MAX_HOURS`, 5.1). |
+| `docs/architecture/MODULE-BOUNDARIES.md` | Not edited (O-23 is the Master's). POS-2 depends on Identity only through `AuthContext` plus one port wired by `app.ts` (`StationRefusalPort`: write a rate-limited `STATION_ACCESS_REFUSED` row for an OTHER_DEPARTMENT refusal). |
+
+### 16.3 Where it is
+
+- Migration `backend/migrations/202612130010_pos_orders_kds.sql`; grants appended to `backend/scripts/runtime-grants.sql` (2.3 verbatim).
+- Identity: `domain/user.ts` (roles, `pos_department_id`), `domain/permissions.ts` (catalog 4.2, STATION filter), `domain/session-class.ts` (`SESSION_NEVER`, 400-day cookie), `domain/user-rules.ts` (department link), `persistence/session-time.ts` (`'infinity'` in and out), `persistence/pg-identity-repository.ts`, `application/auth-service.ts` (login replacement, refresh, mismatch checks, change-password rule), `application/user-service.ts`, `application/permission-service.ts` (`STATION_KDS_ONLY`), `api/station-guard.ts`, `api/register-identity.ts` (ungated resolver exported, guard installed before any route); `src/auth/context.ts` (`sessionId`, `posDepartmentId`).
+- Platform: `live/visibility.ts`, `live/pg-live-source.ts`, `outbox/data-change-writer.ts` (`appendPosChanges`), `outbox/record-locks.ts`; `notifications/application/stream-hub.ts` (STATION stream).
+- POS: `domain/order-types.ts`, `order-schemas.ts`, `order-live.ts`, `cart.ts`; `application/order-repository.ts`, `order-service.ts`; `persistence/order-sql.ts`, `order-menu-read.ts`, `order-write.ts` (`createOrderInTransaction`, `addLinesInTransaction`), `pg-pos-order-repository.ts`; `api/register-pos-orders.ts`; POS-1 files touched additively: `persistence/setup-store.ts` (`DEPARTMENT_HAS_STATION_USERS`), `persistence/item-store.ts` and `domain/schemas.ts` (`available` filter).
+- Tests: `tests/unit/station-guard.test.ts`, `tests/unit/pos-station-live.test.ts`, `tests/integration/pos-orders-postgres.test.ts`, `pos-station-postgres.test.ts`, `pos-orders-db-postgres.test.ts`, `pos-orders-speed-postgres.test.ts`, harness `tests/integration/helpers/pos2-harness.ts`.
+
+### 16.4 Speed measured (13.5), real HTTP on localhost
+
+PostgreSQL 16.15 and the API on one machine, Node 24.22.3, `fetch` against the listening server (JSON, gzip as a browser asks); `tests/integration/pos-orders-speed-postgres.test.ts`, run three times. Data: 400 items + 20 deals, 1 500 orders in the day (1 300 Done), 200+ open tickets of one department and 600+ open in the branch (each open order: a 3-line Pizza ticket with Urdu names, add-ons and instructions, a drink and a juice ticket).
+
+| Check | p50 / p95 of run 1; p95 of runs 2 and 3 | Target |
+|---|---|---|
+| send order → KDS_TICKET event on a department screen's stream (20 sends) | 20.9 / 35.0 ms; 22.1, 28.6 ms | < 1 s |
+| `POST /api/pos/orders`, 10 lines on 3 departments (50 sends) | 21.8 / 36.9 ms; 21.9, 28.6 ms | < 200 ms p95 |
+| `GET /api/kds/board` as a STATION, 200+ open tickets (372 KB JSON before compression; 30 reads) | 54.5 / 87.5 ms; 69.5, 61.0 ms | < 200 ms p95 |
+| `GET /api/kds/board` all departments, 500 of 600+ open (20 reads) | 58.5 / 68.4 ms; 41.6, 34.7 ms | — |
+| `POST /api/kds/tickets/:id/ready`, 3-line ticket (40 taps) | 18.2 / 31.8 ms; 17.1, 18.6 ms | < 300 ms |
+| `GET /api/pos/start` with 200+ open orders (30 reads) | 16.2 / 29.3 ms; 12.3, 10.7 ms | < 200 ms p95 |
+
+### 16.5 Checks run (2026-12-11, Node 24.22.3, PostgreSQL 16.15)
+
+- Full backend suite: 66 files, 1 470 tests passed (0 failed, 0 skipped). The new POS-2 files (73 tests: 2 unit files, 4 integration files) passed three times in a row; no flaky test was seen.
+- `npm run typecheck`, `npm run lint`, `npm run db:reference -- --check` (against a freshly migrated `_test` database): clean.
+- Not verified here: the frontend (other branches), a LAN / two-browser measurement and the 30-second cut test of 9.5 (QA, 13.5).
