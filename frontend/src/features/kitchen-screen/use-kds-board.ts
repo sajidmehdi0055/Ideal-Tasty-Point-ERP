@@ -120,6 +120,13 @@ export function useKdsBoard({
   // Live events: subscribed before the first read (the stream is open already), applied by version.
   useEffect(() => {
     let resetTimer: ReturnType<typeof setTimeout> | null = null;
+    const readSoon = () => {
+      if (resetTimer) clearTimeout(resetTimer);
+      resetTimer = setTimeout(() => {
+        resetTimer = null;
+        reload();
+      }, LIVE_RESET_DEBOUNCE_MS);
+    };
     const off = subscribeLive(KDS_TICKET_TOPIC, {
       onData: (event: LiveEvent) => {
         if (event.op !== 'UPSERT' || !isKdsTicket(event.fields)) return;
@@ -127,14 +134,12 @@ export function useKdsBoard({
         if (!result.applied) return;
         if (result.isNewTicket && loadedOnce.current) beepForNewTickets();
         if (result.needsLines) readLines(event.fields.id);
+        // A new ticket while the board was read with no open day (the counter started the day since):
+        // KDS_TICKET rows carry no day, so read the board once to drop the "No business day" line (19).
+        const meta = store.getMeta();
+        if (result.isNewTicket && meta.loaded && meta.day?.status !== 'OPEN') readSoon();
       },
-      onReset: () => {
-        if (resetTimer) clearTimeout(resetTimer);
-        resetTimer = setTimeout(() => {
-          resetTimer = null;
-          reload();
-        }, LIVE_RESET_DEBOUNCE_MS);
-      },
+      onReset: readSoon,
     });
     return () => {
       off();

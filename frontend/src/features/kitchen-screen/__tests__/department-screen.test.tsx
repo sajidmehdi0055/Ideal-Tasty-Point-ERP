@@ -177,6 +177,32 @@ describe('live tickets (contract 9.5)', () => {
     expect(calls('GET', '/api/kds/board')).toHaveLength(2);
     expect(card('Token 23')).toBeInTheDocument();
   });
+
+  it('read with no open day: the first new ticket reads the board once more, and "No business day" goes (integration 19)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let board = kdsBoard({ day: null, open: [] });
+    const { calls } = stubApi({
+      'GET /api/notifications/stream': () => {
+        const sse = openSse();
+        streams.push(sse);
+        return sse.response;
+      },
+      'GET /api/kds/board': () => json(board),
+    });
+    await renderStation({ tap: false });
+    expect(screen.getByText(/No business day is open/)).toBeInTheDocument();
+    const sent = kdsTicket({ id: 'ticket-new', token_no: 1, live_version: '40' });
+    board = kdsBoard({ open: [sent] });
+    live(sent);
+    expect(card('Token 1')).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(LIVE_RESET_DEBOUNCE_MS + 50));
+    await waitFor(() => expect(calls('GET', '/api/kds/board')).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByText(/No business day is open/)).not.toBeInTheDocument());
+    // With the day known to be open, further new tickets read nothing.
+    live(kdsTicket({ id: 'ticket-new-2', token_no: 2, live_version: '41' }));
+    await act(() => vi.advanceTimersByTimeAsync(LIVE_RESET_DEBOUNCE_MS + 50));
+    expect(calls('GET', '/api/kds/board')).toHaveLength(2);
+  });
 });
 
 describe('Ready and take back (contract 11.4, 12.1)', () => {
