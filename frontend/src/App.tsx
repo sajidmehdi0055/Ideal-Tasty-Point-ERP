@@ -6,7 +6,7 @@ import { AuthProvider, useAuth } from './lib/auth';
 import { ThemeProvider } from './lib/theme';
 import { LoadingState, ToastProvider } from './design-system/components';
 import { FullPageLoading } from './features/auth/AuthLayout';
-import { LoginPage } from './features/auth/LoginPage';
+import { isStationUser, StationAwareLoginPage, StationScreen } from './features/kitchen-screen/station-gate';
 import { ChangePasswordPage } from './features/auth/ChangePassword';
 import { NotificationsProvider } from './features/notifications/NotificationsProvider';
 import { usePushSync } from './features/notifications/push/usePushSync';
@@ -38,8 +38,12 @@ export default function App() {
 function AuthGate() {
   const { status, user } = useAuth();
   if (status === 'loading') return <FullPageLoading />;
-  if (status === 'signed-out' || !user) return <LoginPage />;
+  // POS-2 (pos-2-contract 11.1, 11.4): a department screen signed out from elsewhere says why on the Login screen.
+  if (status === 'signed-out' || !user) return <StationAwareLoginPage />;
   if (user.must_change_password) return <ChangePasswordPage />;
+  // POS-2: a STATION login gets the full-screen department screen at every URL — no AppShell,
+  // no NotificationsProvider, no push (its own `kds` chunk; it calls only the routes of 4.4).
+  if (isStationUser(user)) return <StationScreen />;
   return <SignedInApp />;
 }
 

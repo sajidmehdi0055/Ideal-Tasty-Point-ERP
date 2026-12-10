@@ -1,0 +1,244 @@
+import { memo } from 'react';
+import { CheckIcon } from '../../design-system/icons';
+import type { KdsAction, KdsBoardStore } from './board-store';
+import { useMinutesSince } from './clock';
+import { KDS_TEXT, minutesLabel, orderTypeLabel, ticketTitle } from './messages';
+import type { KdsTicketLine } from './types';
+import { useBoardMeta, useCardView } from './use-kds-board';
+
+/**
+ * One department ticket (pos-2-contract 11.4): token / table very large, the
+ * order type, the order number small, "Added items" for a later batch, a
+ * timer from `sent_at` on the server clock, red header once late. Lines:
+ * quantity × name — Urdu large when present, English below — size (not
+ * "Regular"), deal and part, add-ons, instruction in a yellow box. No prices
+ * and no customer data: the ticket type has none (owner O-5).
+ *
+ * Subscribes to its own ticket only: an event for another ticket never
+ * re-renders this card.
+ */
+
+/** The POS-1 Urdu font stack (no font file). duplicate of `URDU_FONT_STACK` in features/pos/setup/shared.tsx, kept local so the kds chunk does not pull POS setup code. */
+export const URDU_FONT_STACK =
+  "system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Nastaliq Urdu', 'Noto Naskh Arabic', 'Jameel Noori Nastaleeq', sans-serif";
+
+export type OnAct = (ticketId: string, action: KdsAction, lineIds: readonly string[] | null) => void;
+
+/** Test seam: counts renders per ticket id (only the changed card re-renders). */
+export const cardRenderCounts = new Map<string, number>();
+
+function Urdu({ children, className }: { children: string; className: string }) {
+  return (
+    <span dir="rtl" lang="ur" className={className} style={{ fontFamily: URDU_FONT_STACK }}>
+      {children}
+    </span>
+  );
+}
+
+function isRegular(size: string): boolean {
+  return size.trim().toLowerCase() === 'regular';
+}
+
+function LineBody({ line }: { line: KdsTicketLine }) {
+  const deal = line.kind === 'DEAL_PART' && (line.deal_name || line.part_label)
+    ? [line.deal_name, line.part_label].filter(Boolean).join(' · ')
+    : null;
+  return (
+    <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-start">
+      {line.item_name_ur ? <Urdu className="block text-[28px] font-bold leading-snug">{line.item_name_ur}</Urdu> : null}
+      <span className={line.item_name_ur ? 'text-[20px] font-medium text-ink-secondary' : 'text-[24px] font-bold'}>
+        {line.item_name}
+        {isRegular(line.size_name) ? null : <span className="font-semibold"> · {line.size_name}</span>}
+        {!isRegular(line.size_name) && line.size_name_ur ? <Urdu className="ms-2 text-[20px]">{line.size_name_ur}</Urdu> : null}
+      </span>
+      {deal ? (
+        <span className="text-[18px] font-medium text-ink-secondary">
+          {deal}
+          {line.deal_name_ur ? <Urdu className="ms-2">{line.deal_name_ur}</Urdu> : null}
+        </span>
+      ) : null}
+      {line.addons.map((addon, index) => (
+        <span key={`${addon.name}-${index}`} className="text-[20px] font-semibold">
+          + {addon.name}
+          {addon.name_ur ? <Urdu className="ms-2">{addon.name_ur}</Urdu> : null}
+        </span>
+      ))}
+      {line.instruction ? (
+        <span className="mt-1 rounded-control border-2 border-warning-600 bg-warning-50 px-2 py-1 text-[20px] font-bold text-warning-700">
+          {line.instruction}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+function TicketLine({
+  line,
+  pending,
+  canAct,
+  onTap,
+}: {
+  line: KdsTicketLine;
+  pending: boolean;
+  canAct: boolean;
+  onTap: () => void;
+}) {
+  const ready = line.status === 'READY';
+  const cancelled = line.status === 'CANCELLED';
+  const content = (
+    <>
+      <span className="min-w-[3ch] text-[28px] font-extrabold tabular-nums leading-tight">{line.quantity} ×</span>
+      <LineBody line={line} />
+      <span
+        aria-hidden="true"
+        className={`mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 ${
+          ready ? 'border-success-600 bg-success-600 text-on-action' : 'border-line-strong'
+        } [&>svg]:h-6 [&>svg]:w-6`}
+      >
+        {ready ? <CheckIcon /> : null}
+      </span>
+    </>
+  );
+  const tone = `${ready ? 'opacity-55' : ''} ${cancelled ? 'line-through opacity-50' : ''} ${pending ? 'animate-pulse motion-reduce:animate-none' : ''}`;
+  if (!canAct || cancelled) {
+    return (
+      <li data-line-id={line.id} data-status={line.status} className={`flex min-h-[56px] items-start gap-3 px-3 py-2 ${tone}`}>
+        {content}
+      </li>
+    );
+  }
+  return (
+    <li data-line-id={line.id} data-status={line.status}>
+      <button
+        type="button"
+        aria-pressed={ready}
+        onClick={onTap}
+        className={`flex min-h-[56px] w-full items-start gap-3 px-3 py-2 text-ink outline-none focus-visible:bg-canvas-hover ${tone}`}
+      >
+        {content}
+      </button>
+    </li>
+  );
+}
+
+function TicketCardImpl({
+  store,
+  id,
+  canAct,
+  showDepartment,
+  onAct,
+}: {
+  store: KdsBoardStore;
+  id: string;
+  canAct: boolean;
+  showDepartment: boolean;
+  onAct: OnAct;
+}) {
+  cardRenderCounts.set(id, (cardRenderCounts.get(id) ?? 0) + 1);
+  const view = useCardView(store, id);
+  const meta = useBoardMeta(store);
+  const minutes = useMinutesSince(view?.ticket.sent_at ?? '', meta.serverOffsetMs);
+  if (!view) return null;
+  const { ticket, pending, pendingLineIds } = view;
+  const late = minutes >= meta.lateAfterMinutes;
+  const title = ticketTitle(ticket);
+  return (
+    <article
+      aria-label={`${title}, ${orderTypeLabel(ticket.order_type)}, order ${ticket.order_number}`}
+      data-ticket-id={ticket.id}
+      data-late={late ? 'true' : 'false'}
+      data-pending={pending ? 'true' : 'false'}
+      className={`flex flex-col overflow-hidden rounded-card border-2 bg-canvas shadow-card ${late ? 'border-danger-solid' : 'border-line-strong'} ${pending ? 'opacity-80' : ''}`}
+    >
+      <header className={`flex flex-col gap-1 px-3 py-2 ${late ? 'bg-danger-solid text-on-action' : 'bg-canvas-sunken text-ink'}`}>
+        <div className="flex items-start justify-between gap-2">
+          <h3 className="text-[40px] font-extrabold leading-none tracking-tight">{title}</h3>
+          <span className="shrink-0 text-[24px] font-bold tabular-nums" aria-label={`Waiting ${minutesLabel(minutes)}`}>
+            {minutesLabel(minutes)}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[18px] font-semibold">
+          <span>{orderTypeLabel(ticket.order_type)}</span>
+          <span className={late ? '' : 'text-ink-secondary'}>#{ticket.order_number}</span>
+          {ticket.batch_no > 1 ? (
+            <span className={`rounded-control px-2 py-0.5 text-[16px] font-bold ${late ? 'bg-canvas text-danger-700' : 'bg-info-50 text-info-700'}`}>
+              {KDS_TEXT.addedItems}
+            </span>
+          ) : null}
+          {showDepartment ? <span className={late ? '' : 'text-ink-secondary'}>{ticket.department_name}</span> : null}
+        </div>
+      </header>
+      {ticket.lines ? (
+        <ul className="flex flex-1 flex-col divide-y divide-line">
+          {ticket.lines.map(line => (
+            <TicketLine
+              key={line.id}
+              line={line}
+              pending={pendingLineIds.has(line.id)}
+              canAct={canAct}
+              onTap={() => {
+                // A line whose own action is still on its way ignores taps: a double tap never sends Ready and then take back.
+                if (pendingLineIds.has(line.id)) return;
+                onAct(ticket.id, line.status === 'READY' ? 'RECALL' : 'READY', [line.id]);
+              }}
+            />
+          ))}
+        </ul>
+      ) : (
+        <p className="flex-1 px-3 py-4 text-[20px] text-ink-secondary">{KDS_TEXT.loadingLines}</p>
+      )}
+      {canAct ? (
+        <div className="border-t border-line p-2">
+          <button
+            type="button"
+            onClick={() => onAct(ticket.id, 'READY', null)}
+            aria-label={`${KDS_TEXT.ready}: ${title}`}
+            className="min-h-[64px] w-full rounded-control bg-success-600 text-[28px] font-extrabold tracking-wide text-on-action active:opacity-80"
+          >
+            {KDS_TEXT.ready}
+          </button>
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
+export const TicketCard = memo(TicketCardImpl);
+
+function ReadyItemImpl({ store, id, canAct, onAct }: { store: KdsBoardStore; id: string; canAct: boolean; onAct: OnAct }) {
+  const view = useCardView(store, id);
+  if (!view) return null;
+  const { ticket, pending } = view;
+  const title = ticketTitle(ticket);
+  const count = ticket.lines?.filter(line => line.status !== 'CANCELLED').length ?? null;
+  return (
+    <li
+      data-ticket-id={ticket.id}
+      data-pending={pending ? 'true' : 'false'}
+      className={`flex items-center gap-2 rounded-card border border-line bg-canvas px-3 py-2 ${pending ? 'opacity-70' : ''}`}
+    >
+      <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-success-600 text-on-action [&>svg]:h-5 [&>svg]:w-5">
+        <CheckIcon />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-[22px] font-extrabold leading-tight">{title}</span>
+        <span className="text-[15px] text-ink-secondary">
+          #{ticket.order_number}
+          {count !== null ? ` · ${count} ${count === 1 ? 'item' : 'items'}` : ''}
+        </span>
+      </span>
+      {canAct ? (
+        <button
+          type="button"
+          onClick={() => onAct(ticket.id, 'RECALL', null)}
+          aria-label={`${KDS_TEXT.undo}: ${title}`}
+          className="min-h-[56px] min-w-[88px] rounded-control border-2 border-line-strong bg-canvas px-3 text-[20px] font-bold text-ink active:bg-canvas-hover"
+        >
+          {KDS_TEXT.undo}
+        </button>
+      ) : null}
+    </li>
+  );
+}
+
+export const ReadyItem = memo(ReadyItemImpl);
