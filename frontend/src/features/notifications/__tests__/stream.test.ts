@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as apiClient from '../../../lib/api-client';
-import { BACKOFF_MS, parseFrames, startNotificationStream, type StreamHandlers } from '../stream';
+import { BACKOFF_MS, FAST_RECONNECT_MAX_MS, parseFrames, reconnectDelay, startNotificationStream, type StreamHandlers } from '../stream';
 
 /** A fetch Response whose body yields the given SSE text chunks, then ends. */
 function sse(chunks: string[], status = 200): Response {
@@ -78,6 +78,27 @@ describe('notification stream client (design 3.1)', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(3);
     await vi.advanceTimersByTimeAsync(4999);
     expect(fetchImpl).toHaveBeenCalledTimes(3);
+    controller.stop();
+  });
+
+  it('a POS / department screen stream (POS_ORDER or KDS_TICKET) waits at most 5 s, with up to 20 % jitter (review fix MINOR-3)', async () => {
+    expect([0, 1, 2, 3, 4, 9].map(attempt => reconnectDelay(attempt, ['KDS_TICKET'], () => 0))).toEqual([1000, 2000, 5000, 5000, 5000, 5000]);
+    expect(reconnectDelay(4, ['ITEM', 'POS_ORDER'], () => 1)).toBe(4000);
+    expect(reconnectDelay(0, ['KDS_TICKET'], () => 0.5)).toBe(900);
+    expect(reconnectDelay(4, ['ITEM'], () => 0.5)).toBe(30_000);
+    expect(reconnectDelay(4, [], () => 0.5)).toBe(30_000);
+
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const fetchImpl = vi.fn().mockRejectedValue(new TypeError('network'));
+    const controller = startNotificationStream(handlers(), { hadActivity: () => true, fetchImpl, topics: ['KDS_TICKET'] });
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(1000 + 2000 + 5000 + 5000);
+    expect(fetchImpl).toHaveBeenCalledTimes(5);
+    await vi.advanceTimersByTimeAsync(FAST_RECONNECT_MAX_MS - 1);
+    expect(fetchImpl).toHaveBeenCalledTimes(5);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchImpl).toHaveBeenCalledTimes(6);
     controller.stop();
   });
 

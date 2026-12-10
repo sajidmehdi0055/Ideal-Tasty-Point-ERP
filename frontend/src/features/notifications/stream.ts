@@ -13,7 +13,10 @@ import type { Notification } from './types';
  *   an open stream is never activity and never extends the session.
  * - `revoked`: the session ended; `onRevoked` sends the app to Login.
  * - errors: reconnect with back-off 1, 2, 5, 10, 30 s, and at once when the
- *   page becomes visible or the network comes back.
+ *   page becomes visible or the network comes back. A stream that asks for a
+ *   counter / department screen topic (POS_ORDER, KDS_TICKET) waits at most
+ *   5 s, each wait shortened by up to 20 % at random so screens do not all
+ *   reconnect at the same moment (review fix MINOR-3, pos-2-contract 20).
  * - live data (design live-data-events 7.1): the same stream asks for
  *   `X-Live-Topics`; `data` and `data_reset` go to lib/live, and the
  *   Last-Event-ID becomes `v2:<node>:<notification seq>:<data seq>` so a
@@ -21,6 +24,18 @@ import type { Notification } from './types';
  */
 export const STREAM_PATH = '/api/notifications/stream';
 export const BACKOFF_MS = [1000, 2000, 5000, 10_000, 30_000];
+/** Live topics of screens that must come back quickly after a cut (POS counter, department screens). */
+export const FAST_RECONNECT_TOPICS: readonly string[] = ['POS_ORDER', 'KDS_TICKET'];
+export const FAST_RECONNECT_MAX_MS = 5000;
+const FAST_RECONNECT_JITTER = 0.2;
+
+/** The wait before reconnect number `attempt` (0-based) for a stream asking `topics`. */
+export function reconnectDelay(attempt: number, topics: readonly string[], random: () => number = Math.random): number {
+  const base = BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)]!;
+  if (!topics.some(topic => FAST_RECONNECT_TOPICS.includes(topic))) return base;
+  const capped = Math.min(base, FAST_RECONNECT_MAX_MS);
+  return Math.round(capped * (1 - FAST_RECONNECT_JITTER * random()));
+}
 
 export type StreamStatus = 'connecting' | 'live' | 'paused' | 'offline';
 
@@ -120,7 +135,7 @@ export function startNotificationStream(handlers: StreamHandlers, options: Strea
 
   const backoff = () => {
     handlers.onStatus('offline');
-    schedule(BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)]!);
+    schedule(reconnectDelay(attempt, topics));
     attempt += 1;
   };
 
