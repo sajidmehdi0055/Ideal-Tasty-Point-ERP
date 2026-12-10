@@ -1,3 +1,4 @@
+import { closeShownNotifications } from '../features/notifications/push/push-client';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   ApiError,
@@ -64,6 +65,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOutLocally = useCallback(() => {
+    // P1b: alerts already shown on this device belong to the person who just left.
+    void closeShownNotifications();
     clearSession();
     setState({ status: 'signed-out', user: null });
   }, []);
@@ -71,7 +74,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setAuthSessionHooks({
       onRefreshed: result => setState({ status: 'signed-in', user: result.user }),
-      onSessionEnded: () => setState({ status: 'signed-out', user: null }),
+      onSessionEnded: () => {
+        void closeShownNotifications();
+        setState({ status: 'signed-out', user: null });
+      },
       onPasswordChangeRequired: () =>
         setState(current =>
           current.user && !current.user.must_change_password

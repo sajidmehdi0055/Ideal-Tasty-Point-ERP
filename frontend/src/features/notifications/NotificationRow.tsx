@@ -12,6 +12,8 @@ interface NotificationRowProps {
   /** Called after the row navigated (e.g. to close the bell panel). */
   onNavigate?: () => void;
   compact?: boolean;
+  /** P1b: a tapped phone notification's Reject opens the reason dialog at once (`?do=reject`). */
+  autoStart?: 'reject' | undefined;
 }
 
 /**
@@ -20,7 +22,7 @@ interface NotificationRowProps {
  * the user's current permissions allow the action, 4.2). Clicking the title
  * opens the record and marks the notification read.
  */
-export function NotificationRow({ notification, channel, onNavigate, compact = false }: NotificationRowProps) {
+export function NotificationRow({ notification, channel, onNavigate, compact = false, autoStart }: NotificationRowProps) {
   const navigate = useNavigate();
   const can = useCan();
   const live = useNotifications();
@@ -65,7 +67,7 @@ export function NotificationRow({ notification, channel, onNavigate, compact = f
           {notification.resolution ? (
             <Badge tone={resolutionTone(notification.resolution.outcome)} dot>{resolutionText(notification.resolution)}</Badge>
           ) : showButtons ? (
-            <ApprovalActions notification={notification} channel={channel} onOpen={open} />
+            <ApprovalActions notification={notification} channel={channel} onOpen={open} autoStart={autoStart} />
           ) : null}
         </div>
       </div>

@@ -1,4 +1,6 @@
 import 'dotenv/config';
+import { existsSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
 import { Pool } from 'pg';
 import { z } from 'zod';
 import { buildApp } from './app.js';
@@ -15,6 +17,7 @@ import { PgPurchaseOrderRepository } from './inventory/persistence/pg-purchase-o
 import { PgStockTransferRepository } from './inventory/persistence/pg-stock-transfer-repository.js';
 import { PgRequisitionRepository } from './inventory/persistence/pg-requisition-repository.js';
 import { IdentityConfigError, loadIdentityConfig, type IdentityConfig } from './identity/config.js';
+import { loadPushConfig, PushConfigError, type PushConfig } from './notifications/push/config.js';
 import { PgIdentityRepository } from './identity/persistence/pg-identity-repository.js';
 import { PgStockCountRepository } from './inventory/persistence/pg-stock-count-repository.js';
 import { PgImportRepository } from './data-import/persistence/pg-import-repository.js';
@@ -23,6 +26,12 @@ import { nodeId } from './platform/node.js';
 const env = z.object({
   DATABASE_URL: z.string().min(1),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  // ADR-0022 local server: 0.0.0.0 to accept the restaurant LAN; default stays loopback only.
+  HOST: z.string().regex(/^(127\.0\.0\.1|0\.0\.0\.0|::1?|localhost|\d{1,3}(\.\d{1,3}){3})$/, 'HOST must be an IP address or localhost').default('127.0.0.1'),
+  // Absolute path of the built frontend (frontend/dist); when set the API serves the web app on the same port.
+  FRONTEND_DIST: z.string().refine(isAbsolute, 'FRONTEND_DIST must be an absolute path').optional(),
+  // Graceful stop without signals (Windows services / scheduled tasks): the API shuts down when this file appears.
+  STOP_FILE: z.string().refine(isAbsolute, 'STOP_FILE must be an absolute path').optional(),
   // P1 notifications (design 11.3): technical settings, not business rules.
   NOTIFICATION_WORKER: z.enum(['on', 'off']).default('on'),
   NOTIFICATION_MAX_STREAMS: z.coerce.number().int().min(1).max(100_000).default(500),
@@ -39,6 +48,15 @@ try {
   if (!(error instanceof IdentityConfigError)) throw error;
   // Refuse to start: without a strong AUTH_JWT_SECRET nobody could sign in safely.
   console.error(`${error.message}\nThe API was not started. See backend/README.md, "Login and users (ADR-0014)".`);
+  process.exit(1);
+}
+let pushConfig: PushConfig;
+try {
+  pushConfig = loadPushConfig(process.env);
+} catch (error) {
+  if (!(error instanceof PushConfigError)) throw error;
+  // The message names the setting, never a key.
+  console.error(`${error.message}\nThe API was not started. See backend/README.md, "Phone notifications (P1b)".`);
   process.exit(1);
 }
 const pool = new Pool({ connectionString: env.DATABASE_URL });
@@ -61,6 +79,8 @@ const app = buildApp({
   importRepository: new PgImportRepository(pool),
   stockCountRepository: new PgStockCountRepository(pool),
   identity: { repository: identityRepository, config: identityConfig },
+  health: { pool },
+  ...(env.FRONTEND_DIST ? { frontendDist: env.FRONTEND_DIST } : {}),
   // ADR-0020 D-03 / P1a: live notifications; the worker runs in this process unless NOTIFICATION_WORKER=off.
   notifications: {
     pool, directory: identityRepository, node: nodeId(), worker: env.NOTIFICATION_WORKER === 'on',
@@ -68,8 +88,11 @@ const app = buildApp({
       maxStreams: env.NOTIFICATION_MAX_STREAMS, maxEventsPerSecond: env.LIVE_MAX_EVENTS_PER_SECOND,
       resetThreshold: env.LIVE_RESET_THRESHOLD, dataCatchUpLimit: env.LIVE_CATCH_UP_LIMIT, ringSize: env.LIVE_RING_SIZE,
     },
+    // P1b: phone push; off (and everything else working) without VAPID keys.
+    push: { config: pushConfig },
   },
 });
+if (!pushConfig.enabled) app.log.info('Phone notifications are off: VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY are not set (npm run push:keys).');
 if (!identityConfig.cookieSecure) {
   app.log.warn('AUTH_COOKIE_SECURE is false: the refresh cookie is sent without the Secure flag. Any deployment served over HTTPS must set AUTH_COOKIE_SECURE=true.');
 }
@@ -104,4 +127,20 @@ async function shutdown(signal: string): Promise<void> {
   }
 }
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { void shutdown(signal); });
-await app.listen({ host: '127.0.0.1', port: env.PORT });
+if (env.STOP_FILE) {
+  // Windows has no SIGTERM for a background process: deploy/local-server/stop.ps1 creates
+  // this file and the same ordered shutdown runs. Checked once a second (one stat call).
+  const stopFile = env.STOP_FILE;
+  if (existsSync(stopFile)) {
+    console.error('STOP_FILE exists at start; remove it (start.ps1 does) before starting the API.');
+    process.exit(1);
+  }
+  const watcher = setInterval(() => {
+    if (existsSync(stopFile)) {
+      clearInterval(watcher);
+      void shutdown('STOP_FILE');
+    }
+  }, 1000);
+  watcher.unref();
+}
+await app.listen({ host: env.HOST, port: env.PORT });

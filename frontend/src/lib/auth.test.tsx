@@ -118,12 +118,18 @@ describe('AuthProvider actions', () => {
       if (url === '/api/auth/logout') return new Response(null, { status: 204 });
       return jsonResponse({});
     });
+    // P1b: a phone notification of this user is on the device's screen.
+    const shown = [{ close: vi.fn() }];
+    vi.stubGlobal('navigator', Object.create(navigator, {
+      serviceWorker: { value: { getRegistration: vi.fn(async () => ({ getNotifications: async () => shown })) } },
+    }) as Navigator);
     renderProvider();
     await waitFor(() => expect(probe()).toHaveTextContent('signed-in'));
 
     await act(() => current.api!.logout());
     expect(probe()).toHaveTextContent('signed-out');
     expect(getAccessToken()).toBeNull();
+    await waitFor(() => expect(shown[0]!.close).toHaveBeenCalledTimes(1));
     const logoutCall = fetchMock.mock.calls.find(call => call[0] === '/api/auth/logout')!;
     expect(logoutCall[1]).toMatchObject({ method: 'POST', credentials: 'same-origin' });
     expect((logoutCall[1]?.headers as Record<string, string>).Authorization).toBe('Bearer token-1');

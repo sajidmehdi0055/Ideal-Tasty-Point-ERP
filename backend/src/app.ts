@@ -1,6 +1,6 @@
 import Fastify from 'fastify';
 import { ZodError } from 'zod';
-import { rememberContexts, type AuthContextProvider } from './auth/context.js';
+import { rememberContexts, type AuthContext, type AuthContextProvider } from './auth/context.js';
 import { AppError } from './errors.js';
 import { registerHttpPerformanceHooks } from './http/performance-hooks.js';
 import type { ItemRepository } from './inventory/application/item-repository.js';
@@ -46,6 +46,8 @@ import { registerImportRoutes } from './data-import/api/import-routes.js';
 import type { StockCountRepository } from './inventory/application/stock-count-repository.js';
 import { StockCountService } from './inventory/application/stock-count-service.js';
 import { registerStockCountRoutes } from './inventory/api/stock-count-routes.js';
+import { registerHealthRoutes, type HealthOptions } from './platform/health/health-routes.js';
+import { registerStaticFrontend } from './http/static-frontend.js';
 import {
   registerNotifications, type NotificationModuleOptions, type NotificationRuntime,
 } from './notifications/api/register-notifications.js';
@@ -86,6 +88,16 @@ export interface AppOptions {
    * repositories: their transactions write the outbox.
    */
   notifications?: NotificationModuleOptions;
+  /**
+   * Registers /api/health (no login, status only) and /api/health/details
+   * (Owner only). Worker state comes from `notifications` when present.
+   */
+  health?: Pick<HealthOptions, 'pool' | 'databaseTimeoutMs'>;
+  /**
+   * Absolute path of the built frontend (FRONTEND_DIST). When set, the API
+   * also serves the web app on the same port (ADR-0022 local server).
+   */
+  frontendDist?: string;
 }
 
 const runtimes = new WeakMap<object, NotificationRuntime>();
@@ -151,7 +163,30 @@ export function buildApp(options: AppOptions) {
   if (options.notifications) {
     // With an injected test provider the identity stream check would not know its users.
     const streamAuth = options.authProvider ? undefined : identity?.streamAuth;
-    runtimes.set(app, registerNotifications(app, options.notifications, authProvider, remembered.contextOf, streamAuth));
+    const requisitions = options.requisitionRepository ? new RequisitionService(options.requisitionRepository) : null;
+    const pushDeps = identity && requisitions && !options.authProvider ? {
+      sessionOf: identity.sessionOf, sessionById: identity.sessionById, standard: identity.standard,
+      decide: (id: string, body: unknown, context: AuthContext, via: Record<string, unknown>) => requisitions.decide(id, body, context, via),
+    } : undefined;
+    runtimes.set(app, registerNotifications(app, options.notifications, authProvider, remembered.contextOf, streamAuth, pushDeps));
+  }
+  if (options.health) {
+    const workerEnabled = options.notifications?.worker !== false;
+    registerHealthRoutes(app, {
+      ...options.health,
+      worker: () => {
+        const runtime = runtimes.get(app);
+        if (!runtime) return undefined;
+        return {
+          enabled: workerEnabled, running: runtime.runner.isRunning,
+          listenerConnected: runtime.listener.connected, openStreams: runtime.hub.openStreams,
+        };
+      },
+    }, authProvider);
+  }
+  if (options.frontendDist) {
+    const root = options.frontendDist;
+    void app.register(async instance => registerStaticFrontend(instance, { root }));
   }
   return app;
 }

@@ -64,6 +64,8 @@ export interface RequisitionLine {
   decided_by: string | null;
   decided_by_name: string | null;
   decided_at: string | null;
+  /** P1b: the decision came from a notification; LOCK_SCREEN = the Approve button on a phone notification, with the device. Older servers: absent. */
+  decided_via?: { channel: string; device_label: string | null } | null;
   allowed_quantity: string;
   sent_quantity: string;
   /** Sum of every closure (Q-047: a cancelled transfer can reopen a closed line; a later closure adds to it). */

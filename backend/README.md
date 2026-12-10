@@ -159,6 +159,24 @@ Contract: [docs/engineering/live-data-events-contract.md](../docs/engineering/li
 
 **Upgrading to L1 (live data):** stop the API, run `npm run migrate` with the migration-owner `DATABASE_URL` (owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (every transfer and demand change now writes `data_change` and bumps `live_version`: without the new grants **those changes fail** with a permission error), then start the new build and the new frontend together.
 
+## Phone notifications (ADR-0020 D-03, slice P1b)
+
+Contract (endpoints, payload, lock-screen Approve, approval phones, errors, and the list of checks that need real phones): [docs/engineering/notifications-p1b-contract.md](../docs/engineering/notifications-p1b-contract.md). Design: [phase-p1-notifications-design.md](../docs/engineering/phase-p1-notifications-design.md) 3.2, 4.4, 4.5. Session rules: ADR-0014 "approval-phone sessions". Code: `src/notifications/push/` (RFC 8291 encryption and RFC 8292 VAPID with `node:crypto` only — no new dependency), `src/notifications/application/push-{sender,service,actions}.ts`, `src/identity/domain/session-class.ts`; frontend `public/sw.js`, `public/manifest.webmanifest`, `src/features/notifications/push/`.
+
+**Turning push on (once per installation).**
+
+1. `npm run push:keys` prints a new VAPID pair. Put `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (a `mailto:` or `https:` contact of the restaurant) into `backend/.env` only. **Never commit the private key**; back it up with the other secrets. A new pair later makes every phone turn notifications on again.
+2. Restart the API. Without the keys it starts normally and logs that phone notifications are off; the app then says "Not set up on the server yet".
+3. Phones need an **HTTPS** origin (P3 hosting); `localhost` / `127.0.0.1` is the only exception, so real phones cannot be used before P3. iPhones need the Home Screen app (iOS 16.4+).
+
+Other settings (technical, defaults shown in `.env.example`): `PUSH_ENDPOINT_HOSTS` (allow-list of push services; https only, default port, no user name, no IP literal, `*.` = whole-label suffix), `PUSH_ACTION_TOKEN_MINUTES` (15), `PUSH_DELAY_SECONDS` (3), `PUSH_ACTION_RATE_PER_MINUTE` (20), `PUSH_ACTION_INVALID_PER_10_MIN` (10), `AUTH_APPROVAL_PHONE_IDLE_HOURS` (12, may only be lower), `AUTH_APPROVAL_PHONE_MAX_DAYS` (7, may only be lower).
+
+- **Lock-screen Approve** works only on a device whose user ticked "My phone has a screen lock" (an Owner rule the ERP cannot check), while that login is active, for at most 10 waiting lines, never on an iPhone (no buttons there: a tap opens the app, then one tap). The single-use token (hash stored, 15 minutes) approves exactly the lines and quantities that were pushed, through the normal decide code with the approver's own fresh permissions, and is recorded with the device.
+- **Approval phones:** an Owner or Manager login with such a device stays logged in for 12 hours without use, at most 7 days; it falls back to the 30-minute rule at once when the device is turned off or unticked, moved, or the role / permission changes. The Owner ends one device's login from Users → Devices.
+- Migrations `202612110020_identity_approval_phone_session` and `202612110030_platform_push` (renumbered from the design's 202612100030 / 0040, which would sort before L1's applied `202612110010`; P1c takes `202612110040` or later).
+
+**Upgrading to P1b (phone notifications):** stop the API, run `npm run migrate` with the migration-owner `DATABASE_URL` (owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (logout, Sign out everywhere, password reset, deactivation and End session now disable the login's devices in the same transaction: without the new grants **those fail** with a permission error), add the VAPID settings if wanted, then start the new build and the new frontend together. Both Down migrations refuse while their data exists.
+
 ## Import and demo data (ADR-0017 D-01, D-02)
 
 Endpoints, statuses and error codes: [docs/engineering/import-contract.md](../docs/engineering/import-contract.md). File format and columns: [import-templates/README.md](import-templates/README.md). Code: `src/data-import/`.
@@ -318,6 +336,20 @@ If any legacy `base_uom` value has **no** match, Migration B halts with a clear 
 3. Run `npm run migrate` again — the same command, unmodified. Migration B was never marked applied, so it retries and this time backfills successfully.
 
 See `tests/integration/uom-brand-pack-postgres.test.ts`'s "base_uom migration safety refinement" describe block for the automated proof, driven entirely through the real CLI binary (not a bespoke runner invocation): successful backfill, Migration A surviving a Migration B halt, and the complete start-from-S-01 → run → halt → verify → classify → rerun-the-same-command → succeed → verify recovery sequence end to end against real PostgreSQL.
+
+## Local server: one port, health check (ADR-0022)
+
+Installation package for the restaurant's Windows server PC: `deploy/local-server/`, owner guide [docs/engineering/LOCAL-SERVER.md](../docs/engineering/LOCAL-SERVER.md). Server settings, all optional (defaults keep the development behaviour):
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `HOST` | `127.0.0.1` | Address to listen on; `0.0.0.0` on the server PC so the restaurant LAN can connect (the Windows Firewall rule limits it to the Private profile and the local subnet) |
+| `FRONTEND_DIST` | not set | Absolute path of the built frontend (`frontend/dist`). When set, the API also serves the web app on the same port: same origin, so no CORS and the refresh cookie works as in development. `/assets/*` cached one year (hashed names), everything else `no-cache`; unknown `/api` paths stay JSON 404; paths outside the folder, dot-files and links leading outside are refused; the page carries a Content-Security-Policy (own origin only, inline scripts by SHA-256). Code: `src/http/static-frontend.ts` (Node's fs only) |
+| `STOP_FILE` | not set | Absolute path; when this file appears the API runs the same ordered shutdown as on SIGTERM (Windows gives a background process no SIGTERM). The API refuses to start while it exists |
+
+- `GET /api/health` (no login): `200 {"status":"ok"}` (database answers; notification worker and its LISTEN connection run), `200 {"status":"degraded"}` (worker or listener down), `503 {"status":"down"}` (database does not answer within 3 s). Nothing else, `Cache-Control: no-store`.
+- `GET /api/health/details`: Owner only (401 / 403 `FORBIDDEN` otherwise): database latency, worker and listener state, outbox backlog (`pending`, `overdue`, `failing`, `oldest_pending_seconds`), open streams, uptime, Node version. Never settings, connection strings or error texts. Code: `src/platform/health/health-routes.ts`.
+- Plain HTTP on the LAN: keep `AUTH_COOKIE_SECURE=false` (ADR-0014); set it to `true` once served over HTTPS.
 
 ## Backup and restore (ADR-0017 D-03)
 

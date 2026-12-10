@@ -63,7 +63,8 @@ export const ACTION_PERMISSION: Record<string, PermissionCode> = {
 };
 
 /** Where the notification UI says an action came from (X-Notification-Channel, design 4.2). */
-export type NotificationChannel = 'LIVE' | 'CENTRE';
+/** PUSH: a tapped phone notification opened the app (P1b, `?via=push`). */
+export type NotificationChannel = 'LIVE' | 'CENTRE' | 'PUSH';
 
 /** Waiting lines of an approval notification (payload, design 8.1). */
 export function waitingLinesOf(notification: Notification): WaitingLine[] {

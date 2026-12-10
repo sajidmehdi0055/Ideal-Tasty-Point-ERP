@@ -9,6 +9,7 @@ import { FullPageLoading } from './features/auth/AuthLayout';
 import { LoginPage } from './features/auth/LoginPage';
 import { ChangePasswordPage } from './features/auth/ChangePassword';
 import { NotificationsProvider } from './features/notifications/NotificationsProvider';
+import { usePushSync } from './features/notifications/push/usePushSync';
 import { Screens } from './app/routes';
 import { RouteError } from './app/RouteError';
 
@@ -43,6 +44,8 @@ function AuthGate() {
 }
 
 function SignedInApp() {
+  // P1b: taps on phone notifications route here; the device's subscription follows each new login.
+  usePushSync();
   return (
     // P1a live notifications: one stream per tab for the signed-in user (bell, toasts, centre).
     <NotificationsProvider>
@@ -83,6 +86,7 @@ function SignedInApp() {
 
           <Route path="/notifications" element={<Screens.NotificationCentrePage />} />
           <Route path="/notifications/:id" element={<Screens.NotificationPage />} />
+          <Route path="/settings/notifications" element={<Screens.PhoneNotificationsPage />} />
 
           <Route path="*" element={<HomeRedirect />} />
         </Routes>

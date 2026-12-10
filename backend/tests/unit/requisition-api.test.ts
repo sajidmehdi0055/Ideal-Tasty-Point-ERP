@@ -144,7 +144,7 @@ describe('ADR-0019 D-03 demand list, open, decide, send, close, cancel', () => {
     }
     const { app, requisitions } = setup(manager);
     expect((await app.inject({ method: 'POST', url: `${URL}/${reqId}/decisions`, payload })).statusCode).toBe(200);
-    expect(requisitions.decide).toHaveBeenCalledWith(reqId, payload, manager);
+    expect(requisitions.decide).toHaveBeenCalledWith(reqId, payload, manager, undefined);
   });
 
   it.each([

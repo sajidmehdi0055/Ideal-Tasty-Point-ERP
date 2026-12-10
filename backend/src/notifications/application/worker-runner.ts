@@ -25,6 +25,11 @@ export class NotificationWorkerRunner {
     this.wake();
   }
 
+  /** True between start() and stop() (health check, ADR-0022 local server). */
+  get isRunning(): boolean {
+    return this.running;
+  }
+
   /** Drains now (or right after the drain in progress). */
   wake(): void {
     if (!this.running) return;

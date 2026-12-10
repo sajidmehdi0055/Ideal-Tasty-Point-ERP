@@ -53,6 +53,16 @@ export function registerAuthRoutes(app: FastifyInstance, auth: AuthService, reso
     return toCurrentUser(resolved.user, resolved.permissions);
   });
 
+  // ADR-0014 update (approval phones, design 4.5): the access token AND this session's refresh cookie.
+  app.post('/api/auth/session/approval-phone', async (request, reply) => {
+    const resolved = await resolveSession(request);
+    if (!resolved) throw unauthenticated();
+    if (resolved.user.must_change_password) throw new AppError(403, 'PASSWORD_CHANGE_REQUIRED', 'Change your password first');
+    const issued = await auth.approvalPhone(resolved, refreshTokenOf(request), requestMeta(request));
+    return reply.header('set-cookie', refreshCookie(issued.refreshToken, issued.refreshMaxAgeSeconds, cookieSecure))
+      .send({ ...issued.result, session_class: issued.sessionClass });
+  });
+
   app.post('/api/auth/change-password', async (request, reply) => {
     const resolved = await resolveSession(request);
     if (!resolved) throw unauthenticated();

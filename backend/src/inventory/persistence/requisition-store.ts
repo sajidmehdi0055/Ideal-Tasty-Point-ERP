@@ -49,13 +49,20 @@ export async function loadRequisitionLines(db: Queryable, requisitionId: string)
             d.reason AS decision_reason, d.decided_by, du.display_name AS decided_by_name, d.created_at AS decided_at,
             ${Q('p.allowed_quantity', 'allowed_quantity')}, ${Q('p.sent_quantity', 'sent_quantity')},
             ${Q('p.closed_quantity', 'closed_quantity')}, p.closed, c.reason AS close_reason,
-            ${Q('p.can_send_quantity', 'can_send_quantity')}, ${Q('p.open_quantity', 'open_quantity')}
+            ${Q('p.can_send_quantity', 'can_send_quantity')}, ${Q('p.open_quantity', 'open_quantity')},
+            av.via AS decided_via
      FROM stock_requisition_line l
      JOIN stock_requisition_line_progress p ON p.line_id = l.id
      JOIN item_master im ON im.id = l.item_id
      JOIN uom_master um ON um.id = im.base_uom_id
      LEFT JOIN stock_requisition_decision d ON d.stock_requisition_line_id = l.id
      LEFT JOIN app_user du ON du.id::text = d.decided_by
+     -- P1b (design 4.4 "Audit"): a decision taken from a phone notification, linked by the decision's own id
+     -- (notification_action.decision_ids, written in the decision's transaction), never by person and time.
+     LEFT JOIN LATERAL (SELECT jsonb_build_object('channel', na.channel, 'device_label', na.device_label) AS via
+                        FROM notification_action na
+                        WHERE d.id IS NOT NULL AND na.decision_ids @> ARRAY[d.id] AND na.outcome = 'APPLIED'
+                        LIMIT 1) av ON true
      -- Q-047: a line may have several closures; the reason shown is the latest one's.
      LEFT JOIN LATERAL (SELECT reason FROM stock_requisition_line_closure
                         WHERE stock_requisition_line_id = l.id ORDER BY created_at DESC, id DESC LIMIT 1) c ON true

@@ -118,7 +118,7 @@ describe('identity settings', () => {
   it('applies the ADR-0014 defaults', () => {
     expect(loadIdentityConfig({ AUTH_JWT_SECRET: secret })).toEqual({
       jwtSecret: secret, passwordMinLength: 8, lockoutThreshold: 5, lockoutMinutes: 15, accessTokenMinutes: 15,
-      sessionIdleMinutes: 30, sessionMaxHours: 12, refreshGraceSeconds: 30, cookieSecure: false,
+      sessionIdleMinutes: 30, sessionMaxHours: 12, refreshGraceSeconds: 30, cookieSecure: false, approvalPhoneIdleHours: 12, approvalPhoneMaxDays: 7,
     });
   });
 
@@ -136,6 +136,9 @@ describe('identity settings', () => {
     [{ AUTH_JWT_SECRET: JWT_SECRET_PLACEHOLDER }, /placeholder/],
     [{ AUTH_JWT_SECRET: secret, AUTH_LOCKOUT_THRESHOLD: '0' }, /AUTH_LOCKOUT_THRESHOLD/],
     [{ AUTH_JWT_SECRET: secret, AUTH_COOKIE_SECURE: 'yes' }, /AUTH_COOKIE_SECURE/],
+    // The owner's maximums for approval phones (15.1) cannot be raised by a setting.
+    [{ AUTH_JWT_SECRET: secret, AUTH_APPROVAL_PHONE_IDLE_HOURS: '13' }, /AUTH_APPROVAL_PHONE_IDLE_HOURS/],
+    [{ AUTH_JWT_SECRET: secret, AUTH_APPROVAL_PHONE_MAX_DAYS: '8' }, /AUTH_APPROVAL_PHONE_MAX_DAYS/],
     [{ AUTH_JWT_SECRET: 'x'.repeat(40) }, /at least 10 different characters/],
     [{ AUTH_JWT_SECRET: 'abababababababababababababababababab' }, /at least 10 different characters/],
     // 16 characters but 32 bytes: the length rule passes, the variety rule decides.

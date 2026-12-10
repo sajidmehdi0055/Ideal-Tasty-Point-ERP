@@ -1,7 +1,10 @@
 import { AppError } from '../../../src/errors.js';
 import type {
-  AuditEvent, IdentityRepository, PermissionGrants, IdentityTransaction, KitchenLinkLocation, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionRecord, UserChanges,
+  AuditEvent, IdentityRepository, PermissionGrants, IdentityTransaction, KitchenLinkLocation, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionRecord,
+  StandardLifetimes, UserChanges,
 } from '../../../src/identity/application/identity-repository.js';
+import type { ApprovalDevice } from '../../../src/identity/application/push-device-port.js';
+import { approvalPhoneUserEligible, type ApprovalPhoneEndReason } from '../../../src/identity/domain/session-class.js';
 import type { Role, UserRecord } from '../../../src/identity/domain/user.js';
 import { effectivePermissions, GRANTABLE_CODES, KITCHEN_STARTING_CODES, type EditableRole, type PermissionOverride } from '../../../src/identity/domain/permissions.js';
 
@@ -36,6 +39,18 @@ export class InMemoryIdentityRepository implements IdentityRepository {
     return { ...user, kitchen_location_name: user.kitchen_location_id ? this.locations.get(user.kitchen_location_id)?.name ?? null : null };
   }
   overrides = new Map<string, PermissionOverride[]>();
+  /** Push devices with the screen-lock tick, by session (what the Notifications port would answer). */
+  approvalDevices = new Map<string, ApprovalDevice>();
+
+  private endApprovalPhoneNow(sessionId: string, reason: ApprovalPhoneEndReason, now: Date, standard: StandardLifetimes): boolean {
+    const session = this.sessions.get(sessionId);
+    if (!session || session.revoked_at || session.session_class !== 'APPROVAL_PHONE') return false;
+    const absolute = new Date(Math.min(session.absolute_expires_at.getTime(), session.created_at.getTime() + standard.maxHours * 3_600_000));
+    const idle = new Date(Math.min(session.idle_expires_at.getTime(), session.last_used_at.getTime() + standard.idleMinutes * 60_000, absolute.getTime()));
+    this.sessions.set(sessionId, { ...session, session_class: 'STANDARD', class_changed_at: now, absolute_expires_at: absolute, idle_expires_at: idle });
+    this.audit.push({ event_type: 'APPROVAL_PHONE_ENDED', actor: null, target_user_id: session.user_id, ip: null, details: { session_id: sessionId, reason } });
+    return true;
+  }
 
   grantsOf(userId: string, role: Role): PermissionGrants {
     return {
@@ -104,7 +119,7 @@ export class InMemoryIdentityRepository implements IdentityRepository {
         this.sessions.set(session.id, {
           id: session.id, user_id: session.user_id, created_at: session.created_at, last_used_at: session.created_at,
           idle_expires_at: session.idle_expires_at, absolute_expires_at: session.absolute_expires_at,
-          revoked_at: null, revoked_reason: null, refresh_token_hash: session.refresh_token_hash,
+          revoked_at: null, revoked_reason: null, refresh_token_hash: session.refresh_token_hash, session_class: 'STANDARD', class_changed_at: null,
         });
       },
       lockSessionByRefreshHash: async (hash: string): Promise<RefreshTokenMatch | null> => {
@@ -151,6 +166,32 @@ export class InMemoryIdentityRepository implements IdentityRepository {
         const kept = (this.overrides.get(userId) ?? []).filter(o => !removedCodes.includes(o.code));
         this.overrides.set(userId, [...kept, ...added.map(o => ({ ...o }))]);
       },
+      approvalDeviceOf: async (sessionId: string) => this.approvalDevices.get(sessionId) ?? null,
+      enterApprovalPhone: async (sessionId: string, newHash: string, now: Date, absolute: Date, idle: Date) => {
+        const session = this.sessions.get(sessionId);
+        if (!session) throw new Error('missing session');
+        const user = this.users.get(session.user_id);
+        if (!user || !['OWNER', 'MANAGER'].includes(user.role)) throw new Error('guard: only an Owner or Manager');
+        this.history.set(session.refresh_token_hash, { sessionId, rotatedAt: now, graceAllowed: true });
+        this.sessions.set(sessionId, {
+          ...session, session_class: 'APPROVAL_PHONE', class_changed_at: now, absolute_expires_at: absolute, last_used_at: now,
+          idle_expires_at: idle, refresh_token_hash: newHash,
+        });
+      },
+      endApprovalPhone: async (sessionId: string, reason: ApprovalPhoneEndReason, now: Date, standard: StandardLifetimes) =>
+        this.endApprovalPhoneNow(sessionId, reason, now, standard),
+      endIneligibleApprovalPhones: async (scope: { userId: string } | { role: string }, reason: ApprovalPhoneEndReason, now: Date, standard: StandardLifetimes) => {
+        let ended = 0;
+        for (const session of [...this.sessions.values()]) {
+          const user = this.users.get(session.user_id);
+          if (!user || session.session_class !== 'APPROVAL_PHONE' || session.revoked_at) continue;
+          if ('userId' in scope ? user.id !== scope.userId : user.role !== scope.role) continue;
+          const g = this.grantsOf(user.id, user.role);
+          if (approvalPhoneUserEligible(user, effectivePermissions(user.role, g.rolePermissions, g.overrides))) continue;
+          if (this.endApprovalPhoneNow(session.id, reason, now, standard)) ended += 1;
+        }
+        return ended;
+      },
     };
   }
 
@@ -176,6 +217,22 @@ export class InMemoryIdentityRepository implements IdentityRepository {
     this.sessions.set(sessionId, { ...session, last_used_at: now, idle_expires_at: idleExpiresAt });
   }
   async appendAudit(event: AuditEvent) { this.audit.push(event); }
+  async approvalDeviceOf(sessionId: string) { return this.approvalDevices.get(sessionId) ?? null; }
+  async endApprovalPhone(sessionId: string, reason: ApprovalPhoneEndReason, now: Date, standard: StandardLifetimes) {
+    return this.endApprovalPhoneNow(sessionId, reason, now, standard);
+  }
+  async listActiveSessions(userId: string, now: Date) {
+    return [...this.sessions.values()]
+      .filter(s => s.user_id === userId && !s.revoked_at && s.idle_expires_at > now && s.absolute_expires_at > now)
+      .map(s => {
+        const device = this.approvalDevices.get(s.id);
+        return {
+          id: s.id, session_class: s.session_class, device_label: device?.deviceLabel ?? null, push_on: device !== undefined,
+          lock_screen_ack: device !== undefined, user_agent: null, created_at: s.created_at, last_used_at: s.last_used_at,
+          idle_expires_at: s.idle_expires_at, absolute_expires_at: s.absolute_expires_at, login_expired: false,
+        };
+      });
+  }
   async listUsersWithPermission(branchId: string, code: string) {
     return [...this.users.values()]
       .filter(u => u.active && u.branch_id === branchId)

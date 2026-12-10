@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, FormField, Modal } from '../../design-system/components';
 import { ApiError, apiClient } from '../../lib/api-client';
 import { formatTime, formatQuantity, unitLabel } from '../../lib/format';
@@ -58,9 +58,11 @@ interface ApprovalActionsProps {
   channel: NotificationChannel;
   /** Opens the record (the demand screen). */
   onOpen: () => void;
+  /** P1b: Reject on a phone notification opens the app here with the reason dialog already open. */
+  autoStart?: 'reject' | undefined;
 }
 
-export function ApprovalActions({ notification, channel, onOpen }: ApprovalActionsProps) {
+export function ApprovalActions({ notification, channel, onOpen, autoStart }: ApprovalActionsProps) {
   const { user } = useAuth();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
@@ -172,6 +174,15 @@ export function ApprovalActions({ notification, channel, onOpen }: ApprovalActio
       setBusy(false);
     }
   }
+
+  // Once per mount: the reason dialog for a tapped phone "Reject" (the fresh lines are read first, as for a tap here).
+  const started = useRef(false);
+  useEffect(() => {
+    if (autoStart !== 'reject' || started.current) return;
+    started.current = true;
+    void startReject();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on arrival
+  }, [autoStart]);
 
   if (result) {
     const tone = result.tone === 'success' ? 'text-success-700' : result.tone === 'danger' ? 'text-danger-700' : 'text-ink-secondary';

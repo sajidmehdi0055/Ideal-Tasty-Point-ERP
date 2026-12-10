@@ -15,6 +15,10 @@ export interface IdentityConfig {
   /** A just-rotated refresh token is still accepted this long (parallel tabs); older ones count as theft. */
   refreshGraceSeconds: number;
   cookieSecure: boolean;
+  /** Approval-phone idle life in hours (ADR-0014 update; at most 12, the database refuses more). Default 12. */
+  approvalPhoneIdleHours?: number;
+  /** Approval-phone absolute life in days (at most 7). Default 7. */
+  approvalPhoneMaxDays?: number;
 }
 
 const int = (min: number, max: number, fallback: number) => z.coerce.number().int().min(min).max(max).default(fallback);
@@ -34,6 +38,8 @@ const envSchema = z.object({
   AUTH_SESSION_MAX_HOURS: int(1, 8760, 12),
   AUTH_REFRESH_GRACE_SECONDS: int(0, 120, 30),
   AUTH_COOKIE_SECURE: z.enum(['true', 'false']).default('false'),
+  AUTH_APPROVAL_PHONE_IDLE_HOURS: int(1, 12, 12),
+  AUTH_APPROVAL_PHONE_MAX_DAYS: int(1, 7, 7),
 });
 
 export class IdentityConfigError extends Error {}
@@ -63,5 +69,7 @@ export function loadIdentityConfig(env: Record<string, string | undefined>): Ide
     sessionMaxHours: value.AUTH_SESSION_MAX_HOURS,
     refreshGraceSeconds: value.AUTH_REFRESH_GRACE_SECONDS,
     cookieSecure: value.AUTH_COOKIE_SECURE === 'true',
+    approvalPhoneIdleHours: value.AUTH_APPROVAL_PHONE_IDLE_HOURS,
+    approvalPhoneMaxDays: value.AUTH_APPROVAL_PHONE_MAX_DAYS,
   };
 }

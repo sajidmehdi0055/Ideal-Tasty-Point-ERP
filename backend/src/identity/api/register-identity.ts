@@ -28,6 +28,12 @@ export interface StreamSessionAuth {
 export interface RegisteredIdentity {
   provider: AuthContextProvider;
   streamAuth: StreamSessionAuth;
+  /** The caller and their login (session) id, for routes bound to "this device" (P1b push subscriptions). Same gate as provider. */
+  sessionOf: (request: FastifyRequest) => Promise<{ context: AuthContext; sessionId: string } | null>;
+  /** A login by id without a token (lock-screen Approve, design 4.4 step 5). */
+  sessionById: (sessionId: string) => Promise<{ ok: true; context: AuthContext } | { ok: false }>;
+  /** The standard lifetimes an approval phone falls back to. */
+  standard: { idleMinutes: number; maxHours: number };
 }
 
 /**
@@ -78,6 +84,21 @@ export function registerIdentity(app: FastifyInstance, options: IdentityOptions)
 
   registerAuthRoutes(app, auth, resolveSession, options.config.cookieSecure);
   registerUserRoutes(app, users, provider);
-  registerPermissionRoutes(app, new PermissionService(options.repository, clock), provider);
-  return { provider, streamAuth };
+  registerPermissionRoutes(app, new PermissionService(options.repository, clock, {
+    idleMinutes: options.config.sessionIdleMinutes, maxHours: options.config.sessionMaxHours,
+  }), provider);
+  const sessionOf = async (request: FastifyRequest) => {
+    const session = await resolveSession(request);
+    if (!session) return null;
+    if (session.user.must_change_password) throw new AppError(403, 'PASSWORD_CHANGE_REQUIRED', 'Change your password before continuing');
+    return { context: session.context, sessionId: session.session.id };
+  };
+  const sessionById = async (sessionId: string) => {
+    const found = await auth.resolveSessionById(sessionId);
+    return found.ok ? { ok: true as const, context: found.context } : { ok: false as const };
+  };
+  return {
+    provider, streamAuth, sessionOf, sessionById,
+    standard: { idleMinutes: options.config.sessionIdleMinutes, maxHours: options.config.sessionMaxHours },
+  };
 }

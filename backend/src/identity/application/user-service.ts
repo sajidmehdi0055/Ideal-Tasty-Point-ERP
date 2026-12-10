@@ -11,7 +11,7 @@ import {
 } from '../domain/user.js';
 import { checkKitchenLinkOnCreate, planKitchenLink, planUserUpdate } from '../domain/user-rules.js';
 import { passwordTooShort, type RequestMeta } from './auth-service.js';
-import type { AuditActor, IdentityRepository, IdentityTransaction } from './identity-repository.js';
+import type { AuditActor, IdentityRepository, IdentityTransaction, SessionListRow, StandardLifetimes } from './identity-repository.js';
 
 /** Users and permissions need `users.manage`, which only Owners have (ADR-0015). */
 export function requireUserManager(value: unknown): AuthContext {
@@ -20,6 +20,33 @@ export function requireUserManager(value: unknown): AuthContext {
 
 function userNotFound(): AppError {
   return new AppError(404, 'USER_NOT_FOUND', 'User not found');
+}
+
+function sessionNotFound(): AppError {
+  return new AppError(404, 'SESSION_NOT_FOUND', 'Login not found');
+}
+
+/** A login as the Owner's "Devices and logins" shows it (8.3a). */
+export interface SessionView {
+  id: string;
+  session_class: SessionListRow['session_class'];
+  device_label: string | null;
+  push_on: boolean;
+  lock_screen_ack: boolean;
+  login_expired: boolean;
+  user_agent: string | null;
+  created_at: string;
+  last_used_at: string;
+  idle_expires_at: string;
+  absolute_expires_at: string;
+}
+
+function toSessionView(row: SessionListRow): SessionView {
+  return {
+    id: row.id, session_class: row.session_class, device_label: row.device_label, push_on: row.push_on, lock_screen_ack: row.lock_screen_ack, login_expired: row.login_expired,
+    user_agent: row.user_agent, created_at: row.created_at.toISOString(), last_used_at: row.last_used_at.toISOString(),
+    idle_expires_at: row.idle_expires_at.toISOString(), absolute_expires_at: row.absolute_expires_at.toISOString(),
+  };
 }
 
 function usernameTaken(): AppError {
@@ -82,6 +109,42 @@ export class UserService {
     private readonly clock: () => Date,
   ) {}
 
+  private get standard(): StandardLifetimes {
+    return { idleMinutes: this.config.sessionIdleMinutes, maxHours: this.config.sessionMaxHours };
+  }
+
+  /** GET /api/users/:id/sessions (design 4.5): the user's active logins with their phone; never a token or hash. */
+  async listSessions(context: unknown, id: unknown): Promise<SessionView[]> {
+    requireUserManager(context);
+    const userId = parseUserId(id);
+    if (!await this.repository.findUserById(userId)) throw userNotFound();
+    const rows = await this.repository.listActiveSessions(userId, this.clock());
+    return rows.map(toSessionView);
+  }
+
+  /**
+   * POST /api/users/:id/sessions/:sessionId/revoke (design 4.5, "End
+   * session"): revokes that one login (REVOKED_BY_OWNER) and disables its
+   * phone notifications in the same transaction; identity_changed closes its
+   * open streams at once; its lock-screen tokens then fail the session check.
+   */
+  async revokeSession(context: unknown, id: unknown, sessionIdParam: unknown, meta: RequestMeta): Promise<void> {
+    const actor = requireUserManager(context);
+    const userId = parseUserId(id);
+    const sessionId = z.uuid().safeParse(sessionIdParam);
+    const now = this.clock();
+    await this.repository.transaction(async tx => {
+      if (!await tx.lockUser(userId)) throw userNotFound();
+      const session = sessionId.success ? await tx.lockSession(sessionId.data) : null;
+      if (!session || session.user_id !== userId || session.revoked_at) throw sessionNotFound();
+      if (!await tx.revokeSession(session.id, 'REVOKED_BY_OWNER', now)) throw sessionNotFound();
+      await tx.appendAudit({
+        event_type: 'SESSION_REVOKED', actor, target_user_id: userId, ip: meta.ip,
+        details: { session_id: session.id, session_class: session.session_class },
+      });
+    });
+  }
+
   private checkLength(password: string): void {
     if (password.length < this.config.passwordMinLength) throw passwordTooShort(this.config.passwordMinLength);
   }
@@ -128,6 +191,8 @@ export class UserService {
       // A new role starts from that role's permissions: personal Allow/Block settings are cleared.
       const overridesCleared = changes.role !== undefined ? await tx.findOverrides(userId) : [];
       if (overridesCleared.length > 0) await tx.setOverrides(userId, overridesCleared.map(o => o.code), [], actor.userId, now);
+      // 4.5: a role change away from Owner / Manager (or losing requisition.approve with it) ends approval phones now.
+      if (changes.role !== undefined) await tx.endIneligibleApprovalPhones({ userId }, 'ROLE_CHANGED', now, this.standard);
       const changed = Object.keys(changes) as (keyof typeof changes)[];
       await tx.appendAudit({
         event_type: 'USER_UPDATED', actor, target_user_id: userId, ip: meta.ip,

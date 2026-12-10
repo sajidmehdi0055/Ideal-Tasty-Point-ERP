@@ -128,7 +128,7 @@ describe('P1a event and template rules (2.3, 6.1)', () => {
     const line = (over: Partial<RequisitionLine>): RequisitionLine => ({
       id: id(Math.floor(Math.random() * 1e6)), line_no: 1, item_id: id(9), item_code: 'ITM-000001', item_name: 'X', base_uom: 'kg',
       requested_quantity: '1', note: null, approval_state: 'WAITING', approved_quantity: null, decision_reason: null, decided_by: null,
-      decided_by_name: null, decided_at: null, allowed_quantity: '0', sent_quantity: '0', closed_quantity: '0', closed: false,
+      decided_by_name: null, decided_at: null, decided_via: null, allowed_quantity: '0', sent_quantity: '0', closed_quantity: '0', closed: false,
       close_reason: null, can_send_quantity: '0.000000', open_quantity: '1', ...over,
     });
     const demand = (status: Requisition['status'], lines: RequisitionLine[]) => ({ status, lines }) as unknown as Requisition;
