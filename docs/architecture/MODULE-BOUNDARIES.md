@@ -47,7 +47,7 @@ Approval evidence for all three records: the owner approved the plan [pos-kds-pu
 - Historical record and audit obligations: orders, bills, payments, cash entries never deleted; corrections are linked records; audit tables per area.
 - Contract, integration, and regression tests: per slice (plan Part C acceptance).
 - Independent reviewer and approval evidence: owner approval above; per-slice QA and Security / Review.
-- Open decisions: PKQ-02, PKQ-05 to PKQ-11 (plan B.10). PKQ-22 to PKQ-24 answered 2026-12-10 (plan R-107 to R-109).
+- Open decisions: PKQ-02, PKQ-06 to PKQ-11 (plan B.10). PKQ-22 to PKQ-24 answered 2026-12-10 (plan R-107 to R-109); PKQ-05 answered 2026-12-11 (plan R-43, Pay & Send).
 
 ### Purchaser (module)
 
@@ -63,7 +63,7 @@ Approval evidence for all three records: the owner approved the plan [pos-kds-pu
 - Historical record and audit obligations: purchases, photos, cash entries never deleted; corrections are linked records.
 - Contract, integration, and regression tests: a contract test over every purchaser route for stock and price fields (plan PUR-1 acceptance 2).
 - Independent reviewer and approval evidence: owner approval above; per-slice QA and Security / Review.
-- Open decisions: PKQ-12 to PKQ-16.
+- Open decisions: PKQ-15, PKQ-16. PKQ-12 to PKQ-14 answered 2026-12-11 (plan R-101 to R-103).
 
 ### Inventory — the parts POS and Purchaser use (partial record)
 
