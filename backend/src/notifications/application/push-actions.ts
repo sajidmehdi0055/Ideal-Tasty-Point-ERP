@@ -124,7 +124,7 @@ export class PushActionService {
       if (row.outcome === 'REVOKED') return refused(409, 'ACTION_TOKEN_REPLACED', number);
       if (row.outcome === 'EXPIRED') return refused(410, 'ACTION_TOKEN_EXPIRED', number);
       if (row.outcome === 'APPLIED') return applied(number);
-      if (row.outcome === 'ALREADY_DONE') return alreadyDone(number, row.resolution, await this.stillWaiting(client, row.entity_id));
+      if (row.outcome === 'ALREADY_DONE') return this.already(client, row, number);
       return refused(row.http_status ?? 409, row.error_code ?? 'REFUSED', number);
     }
 
@@ -147,7 +147,7 @@ export class PushActionService {
     const session = await this.sessionById(row.session_id);
     if (!session.ok) return finish(refused(401, 'SESSION_ENDED', number), 'REFUSED');
     // 6. The version the person saw.
-    if (row.n_resolved) return finish(alreadyDone(number, row.resolution, await this.stillWaiting(client, row.entity_id)), 'ALREADY_DONE');
+    if (row.n_resolved) return finish(await this.already(client, row, number), 'ALREADY_DONE');
     if (row.n_seq !== row.change_seq) return finish(refused(409, 'NOTIFICATION_CHANGED', number), 'REFUSED');
     // 7. The business call, under a savepoint, with the stored decision only.
     const via = {
@@ -165,17 +165,27 @@ export class PushActionService {
         await client.query('ROLLBACK TO SAVEPOINT push_action');
         if (error instanceof AppError) {
           if (ALREADY_DONE_CODES.has(error.code)) {
-            return finish(alreadyDone(number, row.resolution, await this.stillWaiting(client, row.entity_id), error.details), 'ALREADY_DONE');
+            return finish(await this.already(client, row, number, error.details), 'ALREADY_DONE');
           }
           return finish(refused(error.status, error.code, number, error.message), 'REFUSED');
         }
         const code = pgCode(error);
-        if (code === '23505') return finish(alreadyDone(number, row.resolution, await this.stillWaiting(client, row.entity_id)), 'ALREADY_DONE');
+        if (code === '23505') return finish(await this.already(client, row, number), 'ALREADY_DONE');
         if ((code === '40001' || code === '40P01') && attempt === 1) continue;
         if (code === '40001' || code === '40P01') throw new RetryWholeAction();
         throw error;
       }
     }
+  }
+
+  /** ALREADY_DONE, naming who decided first (the same words on a repeated tap). */
+  private async already(client: PoolClient, row: TokenRow, number: string | null, details?: Record<string, unknown>): Promise<PushActionAnswer> {
+    const first = await client.query<{ name: string }>(
+      `SELECT u.display_name AS name FROM stock_requisition_decision d JOIN app_user u ON u.id::text = d.decided_by
+       WHERE d.stock_requisition_line_id = ANY($1::uuid[]) ORDER BY d.created_at, d.id LIMIT 1`,
+      [row.decision.map(line => line.line_id)],
+    );
+    return alreadyDone(number, row.resolution, await this.stillWaiting(client, row.entity_id), details, first.rows[0]?.name ?? null);
   }
 
   private async stillWaiting(client: PoolClient, requisitionId: string): Promise<number> {
@@ -216,9 +226,10 @@ function applied(number: string | null): PushActionAnswer {
   return { status: 200, body: { outcome: 'APPLIED', message: `Approved: ${number ?? 'demand'}`, requisition_number: number } };
 }
 
-function alreadyDone(number: string | null, resolution: unknown, stillWaiting: number, details?: Record<string, unknown>): PushActionAnswer {
+function alreadyDone(number: string | null, resolution: unknown, stillWaiting: number, details: Record<string, unknown> | undefined,
+  firstDecider: string | null): PushActionAnswer {
   const decided = Array.isArray(details?.lines) ? (details.lines as { decided_by_name?: string | null }[]).find(line => line.decided_by_name) : undefined;
-  const by = decided?.decided_by_name ?? (resolution as { by_name?: string | null } | null)?.by_name ?? null;
+  const by = firstDecider ?? decided?.decided_by_name ?? (resolution as { by_name?: string | null } | null)?.by_name ?? null;
   const more = stillWaiting > 0 ? ` — ${stillWaiting} more item${stillWaiting === 1 ? '' : 's'} waiting, tap to open` : '';
   return {
     status: 200,
