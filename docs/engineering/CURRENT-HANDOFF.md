@@ -1,6 +1,6 @@
-# Current Handoff — POS / Kitchen screen / Purchaser plan approved, owner answers recorded, ADR-0023 — fast-forwarded to main 9378761, NOT pushed
+# Current Handoff — POS / Kitchen screen / Purchaser plan approved, owner answers recorded, ADR-0023, answers of 2026-12-11 — fast-forwarded to main 1dbea34, NOT pushed
 
-Date: 2026-12-10. Branch `docs/pos-answers-2` (docs only). Authority: owner approval "Paln k mtabiq Kam shoro kr do agr Kuch pochna Howa to poch lena" and his form answers of 2026-12-10 (PKQ-01, 03, 04, 18 to 25, WiFi), quoted exactly in the plan B.10. Merge under AGENTS.md by the Master.
+Date: 2026-12-10 / 2026-12-11. Branches `docs/pos-answers-2` (main 9378761) and `docs/pos-answers-3` (main 1dbea34: PKQ-05, 12 to 14, 27 to 31; ADR-0023 update: station screens never log out on their own) (docs only). Authority: owner approval "Paln k mtabiq Kam shoro kr do agr Kuch pochna Howa to poch lena" and his form answers of 2026-12-10 (PKQ-01, 03, 04, 18 to 25, WiFi), quoted exactly in the plan B.10. Merge under AGENTS.md by the Master.
 
 ## What
 
@@ -9,13 +9,13 @@ Date: 2026-12-10. Branch `docs/pos-answers-2` (docs only). Authority: owner appr
 
 ## Independent review
 
-- Docs review: PASS WITH NOTES on e635616 → fixed f6a81a8 → FAIL (owner words vs recommendation) → fixed 5aebf0d → PASS WITH NOTES → notes fixed by the Master in 9378761.
+- Docs review: PASS WITH NOTES on e635616 → fixed f6a81a8 → FAIL (owner words vs recommendation) → fixed 5aebf0d → PASS WITH NOTES → notes fixed by the Master in 9378761. Answers 2026-12-11: PASS WITH NOTES on 21660a5 → notes fixed in 1dbea34.
 
 ## In progress / next
 
-1. POS-1 (menu, departments, counters, tables): contract d672208 on `feat/pos-1`; backend (`feat/pos-1-backend`) and frontend (`feat/pos-1-frontend`) being built in parallel.
-2. Open owner questions: PKQ-02 (menu export file), PKQ-05 to PKQ-16 (per slice), PKQ-26 (recipe change approval, before RCP-1).
-3. Owner: acceptance of the plain-HTTP risk before installation (customers get no WiFi, 2026-12-10).
+1. POS-1 built on `feat/pos-1`; QA and Security PASS WITH NOTES on 056abb5; review fixes in progress. POS-2 contract on `feat/pos-2` (818c817), revision for owner answers and the Security design review in progress.
+2. Open owner questions: PKQ-02 (menu export file), PKQ-06 to PKQ-11 (per slice), PKQ-15, PKQ-16 (PUR-2), PKQ-26 (recipe change approval, before RCP-1). PKQ-05 (Pay & Send, R-43), PKQ-12 to PKQ-14 (Purchaser: WiFi until VPS, shop, bill photo; R-101 to R-103) and PKQ-27 to PKQ-31 (new order after a paid bill, Cashier may close the day, department screens never log out by themselves — ADR-0023 update, ticket header, handover without Ready) answered 2026-12-11 (plan B.10).
+3. Owner: acceptance of the plain-HTTP risk before installation (customers get no WiFi, 2026-12-10), and of the station-login risk (PKQ-29; explained 2026-12-10, blocks the POS-2 merge).
 4. Deliver main to the owner's computer when the desktop app is connected (last delivered: 2ad6769).
 
 ---
