@@ -43,24 +43,27 @@ function LineBody({ line }: { line: KdsTicketLine }) {
   const deal = line.kind === 'DEAL_PART' && (line.deal_name || line.part_label)
     ? [line.deal_name, line.part_label].filter(Boolean).join(' · ')
     : null;
+  const showSize = !isRegular(line.size_name);
+  const urduName = line.item_name_ur
+    ? `${line.item_name_ur}${showSize && line.size_name_ur ? ` · ${line.size_name_ur}` : ''}`
+    : null;
   return (
     <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-start">
-      {line.item_name_ur ? <Urdu className="block text-[28px] font-bold leading-snug">{line.item_name_ur}</Urdu> : null}
-      <span className={line.item_name_ur ? 'text-[20px] font-medium text-ink-secondary' : 'text-[24px] font-bold'}>
+      {urduName ? <Urdu className="block text-[28px] font-bold leading-snug">{urduName}</Urdu> : null}
+      <span className={urduName ? 'text-[20px] font-medium text-ink-secondary' : 'text-[24px] font-bold'}>
         {line.item_name}
-        {isRegular(line.size_name) ? null : <span className="font-semibold"> · {line.size_name}</span>}
-        {!isRegular(line.size_name) && line.size_name_ur ? <Urdu className="ms-2 text-[20px]">{line.size_name_ur}</Urdu> : null}
+        {showSize ? <span className="font-semibold"> · {line.size_name}</span> : null}
       </span>
       {deal ? (
         <span className="text-[18px] font-medium text-ink-secondary">
           {deal}
-          {line.deal_name_ur ? <Urdu className="ms-2">{line.deal_name_ur}</Urdu> : null}
+          {line.deal_name_ur ? <Urdu className="ml-3 inline-block">{line.deal_name_ur}</Urdu> : null}
         </span>
       ) : null}
       {line.addons.map((addon, index) => (
         <span key={`${addon.name}-${index}`} className="text-[20px] font-semibold">
           + {addon.name}
-          {addon.name_ur ? <Urdu className="ms-2">{addon.name_ur}</Urdu> : null}
+          {addon.name_ur ? <Urdu className="ml-3 inline-block">{addon.name_ur}</Urdu> : null}
         </span>
       ))}
       {line.instruction ? (

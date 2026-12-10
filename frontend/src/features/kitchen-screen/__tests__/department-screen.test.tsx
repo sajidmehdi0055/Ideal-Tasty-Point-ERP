@@ -340,7 +340,7 @@ describe('card content (contract 3.20, 11.4; owner O-5)', () => {
     setup();
     await renderStation();
     const ticket = card('Token 23');
-    const urdu = within(ticket).getByText('چکن تکہ پیزا');
+    const urdu = within(ticket).getByText('چکن تکہ پیزا · درمیانہ');
     expect(urdu).toHaveAttribute('dir', 'rtl');
     expect(urdu).toHaveAttribute('lang', 'ur');
     for (const element of ticket.querySelectorAll('[lang="ur"]')) expect(element).toHaveAttribute('dir', 'rtl');
