@@ -28,6 +28,13 @@ const loaders = {
   notificationCentre: () => import('../features/notifications/NotificationCentrePage'),
   notification: () => import('../features/notifications/NotificationPage'),
   phoneNotifications: () => import('../features/notifications/push/PhoneNotificationsPage'),
+  // POS-1 (docs/engineering/pos-1-contract.md 8.1): POS setup screens, own chunks.
+  posMenu: () => import('../features/pos/setup/MenuPages'),
+  posItemForm: () => import('../features/pos/setup/ItemFormPage'),
+  posAddons: () => import('../features/pos/setup/AddonsPage'),
+  posPrices: () => import('../features/pos/setup/PricesPage'),
+  posPlaces: () => import('../features/pos/setup/PlacesPages'),
+  posPreview: () => import('../features/pos/setup/PreviewPage'),
 } satisfies Record<string, Loader>;
 
 type LoaderKey = keyof typeof loaders;
@@ -64,6 +71,16 @@ export const Screens = {
   NotificationCentrePage: screen('notificationCentre', 'NotificationCentrePage'),
   NotificationPage: screen('notification', 'NotificationPage'),
   PhoneNotificationsPage: screen('phoneNotifications', 'PhoneNotificationsPage'),
+  PosSetupHome: screen('posMenu', 'PosSetupHome'),
+  PosMenuPage: screen('posMenu', 'PosMenuPage'),
+  PosDealsPage: screen('posMenu', 'PosDealsPage'),
+  PosItemFormPage: screen('posItemForm', 'PosItemFormPage'),
+  PosAddonsPage: screen('posAddons', 'PosAddonsPage'),
+  PosPricesPage: screen('posPrices', 'PosPricesPage'),
+  PosDepartmentsPage: screen('posPlaces', 'PosDepartmentsPage'),
+  PosCountersPage: screen('posPlaces', 'PosCountersPage'),
+  PosTablesPage: screen('posPlaces', 'PosTablesPage'),
+  PosPreviewPage: screen('posPreview', 'PosPreviewPage'),
 };
 
 /** Sidebar path → the chunk to preload (the first path segment decides). */
@@ -83,6 +100,7 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/admin\/permissions/, 'permissions'],
   [/^\/admin\/import/, 'dataImport'],
   [/^\/notifications/, 'notificationCentre'],
+  [/^\/pos-setup/, 'posMenu'],
 ];
 
 const started = new Set<LoaderKey>();

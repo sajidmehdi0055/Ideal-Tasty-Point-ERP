@@ -247,4 +247,7 @@ export const apiClient = {
     }),
   patch: <T>(path: string, body: unknown) => request<T>(path, { method: 'PATCH', body: JSON.stringify(body) }),
   put: <T>(path: string, body: unknown) => request<T>(path, { method: 'PUT', body: JSON.stringify(body) }),
+  /** A write that also needs the answer's headers (POS-1: `X-Menu-Version` on every menu save). */
+  writeWithHeaders: <T>(method: 'POST' | 'PATCH' | 'PUT', path: string, body: unknown) =>
+    send<T>(path, { method, body: JSON.stringify(body) }, true),
 };

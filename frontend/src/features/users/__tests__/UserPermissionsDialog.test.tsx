@@ -107,6 +107,8 @@ describe('Users → Permissions', () => {
       'Transfers',
       'Kitchen demands',
       'Stock count',
+      'POS menu',
+      'POS setup',
     ]);
 
     // Blocked on top of the role: role ✓, Block chosen, result –.

@@ -118,6 +118,8 @@ describe('Roles & permissions — the matrix', () => {
       'Transfers',
       'Kitchen demands',
       'Stock count',
+      'POS menu',
+      'POS setup',
       'Administration',
     ]);
 

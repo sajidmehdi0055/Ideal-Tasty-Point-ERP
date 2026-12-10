@@ -3,6 +3,7 @@ import { cleanup } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { forgetItemList } from '../features/items/list-store';
 import { forgetMaster } from '../lib/master-data';
+import { forgetSellingMenu } from '../features/pos/menu-cache';
 
 // `globals: true` is intentionally off (tests import describe/it/expect
 // explicitly, matching backend/ convention), so Testing Library's
@@ -14,6 +15,7 @@ afterEach(() => {
   // Session stores (ADR-0021 D / E) are module state: each test starts signed-out-clean.
   forgetItemList();
   forgetMaster();
+  forgetSellingMenu();
 });
 
 // jsdom has historically not implemented <dialog> behavior; shim it so
