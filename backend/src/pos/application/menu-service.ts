@@ -1,4 +1,4 @@
-import { requirePermission } from '../../auth/context.js';
+import { hasPermission, requirePermission } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { ifNoneMatchHits } from '../../http/performance-hooks.js';
 import type { Page } from '../../inventory/domain/paging.js';
@@ -189,11 +189,14 @@ export class MenuService {
 
   /* ---------- prices ---------- */
 
+  /** Who changed a price and when is shown to menu.price holders only (contract O-4); others get null. */
   async listPrices(query: unknown, context: unknown): Promise<VersionedPage<PriceRow>> {
     const auth = requirePermission(context, 'menu.view');
     const input = priceListQuerySchema.parse(query ?? {});
     const menuVersion = await this.repository.menuVersion(auth.branchId);
-    return { page: await this.repository.listPrices(input, auth), menuVersion };
+    const page = await this.repository.listPrices(input, auth);
+    if (hasPermission(auth, 'menu.price')) return { page, menuVersion };
+    return { page: { ...page, rows: page.rows.map(row => ({ ...row, last_changed_at: null, last_changed_by_name: null })) }, menuVersion };
   }
 
   async changePrices(body: unknown, context: unknown): Promise<PriceChangeResult> {

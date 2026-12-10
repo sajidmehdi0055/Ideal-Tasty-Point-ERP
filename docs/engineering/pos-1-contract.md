@@ -750,9 +750,9 @@ Expected sizes [technical estimate, used for all speed checks]: ≤ 50 departmen
 
 - All bodies JSON; unknown properties are refused (`400 VALIDATION_ERROR` with `issues`, zod `.strict()`). Errors: `{ "error": CODE, "message": "…", …details }`. Every route checks login, then its permission (`403 FORBIDDEN`), then reads anything. Another branch's id answers `404 …_NOT_FOUND`.
 - Money: **decimal strings** with two decimals in answers (`"1250.00"`); requests accept `^(0|[1-9][0-9]{0,6})(\.[0-9]{1,2})?$`. Never a JSON number.
-- Text: `name` trimmed, 1 … max characters (department 60, counter / table 40, category 80, item 120, size 40, group / add-on / deal-part label 80); `name_ur` / `label_ur`: trimmed, empty string → `null`, same max; no control characters (`\u0000-\u001f`, `\u007f`). `code`: `^[A-Za-z0-9][A-Za-z0-9._/-]{0,19}$` or `null`. `sort_order`: integer 0 … 9999 (default 0). `quantity` (deal part): integer 1 … 99.
+- Text: `name` trimmed, 1 … max characters (department 60, counter / table 40, category 80, item 120, size 40, group / add-on / deal-part label 80); `name_ur` / `label_ur`: trimmed, empty string → `null`, same max; refused in every name and label (`name`, `name_ur`, `label`, `label_ur`): control characters (`\u0000-\u001f`, `\u007f-\u009f`), bidi embeddings / overrides (`\u202a-\u202e`) and isolates (`\u2066-\u2069`), `\ufeff` and `\u200b`; a value must contain at least one visible character (not only white space or format characters). ZWNJ / ZWJ (`\u200c` / `\u200d`) and LRM / RLM (`\u200e` / `\u200f`) are allowed (Urdu uses them). `code`: `^[A-Za-z0-9][A-Za-z0-9._/-]{0,19}$` or `null`. `sort_order`: integer 0 … 9999 (default 0). `quantity` (deal part): integer 1 … 99.
 - Ids in bodies / paths: uuid; a malformed id → `400 VALIDATION_ERROR`.
-- **Paging** (every list, perf-batch-1 rules): `limit` 1 … 500, default 100; `cursor` opaque; `X-Next-Cursor` + `X-Result-Truncated: true` when more rows follow; keyset only; a foreign or broken cursor → `400 VALIDATION_ERROR`. `search`: trimmed, ≤ 100 characters, case-insensitive substring, `%` `_` `\` literal, blank = no filter. `active=true|false` filters where listed.
+- **Paging** (every list, perf-batch-1 rules): `limit` 1 … 500, default 100; `cursor` opaque; `X-Next-Cursor` + `X-Result-Truncated: true` when more rows follow; keyset only; a foreign or broken cursor (also one with a NUL character in a text part) → `400 VALIDATION_ERROR` "cursor is not valid; use the X-Next-Cursor value of the previous page". `search`: trimmed, ≤ 100 characters, case-insensitive substring, `%` `_` `\` literal, blank = no filter. `active=true|false` filters where listed.
 - **`X-Menu-Version: <n>`** (decimal string) on every answer of a `/api/pos/menu/**` route and of the department routes: the menu version the answer reflects (lists: read **before** the list query in the same request; writes: the version the write raised, or the current one when nothing changed). The frontend uses it to ignore its own `MENU` events (6.3). Counter and table routes do not send it.
 - **No `Idempotency-Key`** in POS-1 [technical]: every create is protected by a unique name (a retried create answers `409 DUPLICATE_…`, and the screen then reloads that list); prices use `expected_price` (5.6). C.0.5 applies to orders and payments from POS-2 on.
 - Compression: the existing hook (≥ 1 KB, br / gzip). Body limit: default (1 MB) except the import (section 9).
@@ -822,7 +822,7 @@ interface PriceRow {                                   // the price grid (5.6)
   price: Money;
   active: boolean;                                     // the row itself
   parent_active: boolean;
-  last_changed_at: string; last_changed_by_name: string | null;   // newest history row
+  last_changed_at: string | null; last_changed_by_name: string | null;   // newest history row; both null unless the caller holds menu.price (O-4)
 }
 interface PriceHistoryRow {
   id: string; target: 'SIZE' | 'ADDON'; target_id: string; parent_name: string; name: string;
@@ -1062,7 +1062,7 @@ Switching off a size used by deals is allowed; the item answer shows `used_in_de
 | `PATCH /api/pos/menu/addon-groups/:id` | `menu.manage` | `{ name?, name_ur?, sort_order?, active? }` | 200 `AddonGroupRow` |
 | `POST /api/pos/menu/addon-groups/:id/addons` | `menu.manage` + `menu.price` | `{ name, name_ur?, price, sort_order? }` | 201 `AddonGroupRow` |
 | `PATCH /api/pos/menu/addon-groups/:id/addons/:addonId` | `menu.manage` | `{ name?, name_ur?, sort_order?, active? }` — no price | 200 `AddonGroupRow` |
-| `GET /api/pos/menu/prices` | `menu.view` | `?target=SIZE\|ADDON` (default `SIZE`) `&item_kind=ITEM\|DEAL&category_id&active&search&limit&cursor`; `active=true` = row and parent active; search: parent or own name (and item code). Order: SIZE — parent name, parent id, size `sort_order`, size name, id; ADDON — group `sort_order`, group name, group id, add-on `sort_order`, name, id | 200 `PriceRow[]` |
+| `GET /api/pos/menu/prices` | `menu.view` | `?target=SIZE\|ADDON` (default `SIZE`) `&item_kind=ITEM\|DEAL&category_id&active&search&limit&cursor`; `active=true` = row and parent active; search: parent or own name (and item code). Order: SIZE — parent name, parent id, size `sort_order`, size name, id; ADDON — group `sort_order`, group name, group id, add-on `sort_order`, name, id | 200 `PriceRow[]` (`last_changed_at` / `last_changed_by_name` are `null` without `menu.price`, O-4) |
 | `PUT /api/pos/menu/prices` | `menu.price` | `{ changes: { target: 'SIZE'\|'ADDON', id, price, expected_price }[] }` (1 … 500, each target + id once) | 200 `PriceChangeResult` |
 | `GET /api/pos/menu/price-history` | `menu.price` **[default, 12 O-4]** | exactly one of `?size_id`, `?addon_id`, `?item_id` (all sizes of the item) `&limit&cursor`; newest first (`changed_at`, `id`) | 200 `PriceHistoryRow[]` |
 

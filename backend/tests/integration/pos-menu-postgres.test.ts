@@ -373,6 +373,34 @@ describe('POS-1 menu and setup API (real PostgreSQL)', () => {
       expect((await call('Owner', 'PATCH', '/api/pos/departments/not-a-uuid', { name: 'x' })).statusCode).toBe(400);
     });
 
+    it('names: Urdu with ZWNJ / ZWJ / LRM / RLM accepted; controls, bidi overrides, isolates, BOM, ZWSP and invisible-only names refused', async () => {
+      const urdu = `\u06A9\u0631\u0627\u0646\u200C\u0686\u06CC ${randomUUID().slice(0, 4)}`;
+      const created = await ok('Owner', 'POST', '/api/pos/menu/categories', { name: uniq('Joiners'), name_ur: urdu });
+      expect(created.json().name_ur).toBe(urdu);
+      for (const nameUr of ['\u0628\u200D\u0631', '\u200F\u067E\u06CC\u0632\u0627', '\u200E\u0679\u06A9\u0627']) {
+        expect((await ok('Owner', 'PATCH', `/api/pos/menu/categories/${created.json().id}`, { name_ur: nameUr })).json().name_ur).toBe(nameUr);
+      }
+      const d = await dept();
+      const bad = ['Pi\u202Ezza', 'Pi\u202Azza', 'Pi\u2066zza', 'Pi\u2069zza', 'Pi\u200Bzza', '\u200B', 'Pi\uFEFFzza', 'Pi\u0085zza',
+        'Pi\u009Fzza', 'Pi\u0000zza', '\u200F', '\u200C\u200D', '\u200E \u200F'];
+      const before = await state();
+      for (const value of bad) {
+        for (const [url, body] of [
+          ['/api/pos/departments', { name: value }],
+          ['/api/pos/menu/categories', { name: value }],
+          ['/api/pos/menu/categories', { name: uniq('Cat'), name_ur: value }],
+          ['/api/pos/menu/items', { kind: 'ITEM', name: uniq('Item'), category_id: created.json().id, department_id: d, sizes: [{ name: value, price: '1' }] }],
+          ['/api/pos/menu/addon-groups', { name: uniq('Group'), addons: [{ name: 'Cheese', name_ur: value, price: '1' }] }],
+          ['/api/pos/menu/items', { kind: 'DEAL', name: uniq('Deal'), category_id: created.json().id, price: '1',
+            parts: [{ label: value, quantity: 1, kind: 'FIXED', option_size_ids: [ZERO_ID] }] }],
+        ] as [string, Record<string, unknown>][]) {
+          const response = await call('Owner', 'POST', url, body);
+          expect([response.statusCode, response.json().error], `${url} ${JSON.stringify(value)}`).toEqual([400, 'VALIDATION_ERROR']);
+        }
+      }
+      expect(await state()).toEqual(before);
+    });
+
     it('categories: create, rename, switch off and on; counts active items and deals', async () => {
       const d = await dept();
       const created = await ok('Manager', 'POST', '/api/pos/menu/categories', { name: uniq('Rolls'), name_ur: 'رول', sort_order: 2 });
@@ -896,9 +924,13 @@ describe('POS-1 menu and setup API (real PostgreSQL)', () => {
       }
       const grid = (await ok('Viewer', 'GET', `/api/pos/menu/prices?category_id=${c}`)).json();
       expect(grid.map((r: { id: string; price: string }) => [r.id, r.price])).toEqual([[a.sizes[0].id, '1680.00'], [a.sizes[1].id, '2000.00']]);
-      expect(grid[0]).toMatchObject({ parent_name: a.name, category_name: expect.any(String), last_changed_by_name: 'Owner Person' });
+      // Who and when only for menu.price holders (O-4): a menu.view-only caller gets both as null.
+      expect(grid[0]).toMatchObject({ parent_name: a.name, category_name: expect.any(String), last_changed_by_name: null, last_changed_at: null });
+      const withPrice = (await ok('PriceOnly', 'GET', `/api/pos/menu/prices?category_id=${c}`)).json();
+      expect(withPrice[0]).toMatchObject({ id: a.sizes[0].id, last_changed_by_name: 'Owner Person', last_changed_at: expect.any(String) });
       const addons = (await ok('Viewer', 'GET', `/api/pos/menu/prices?target=ADDON&search=${encodeURIComponent(g.name)}`)).json();
-      expect(addons).toEqual([expect.objectContaining({ target: 'ADDON', id: g.addons[0].id, parent_id: g.id, item_kind: null, category_name: null })]);
+      expect(addons).toEqual([expect.objectContaining({ target: 'ADDON', id: g.addons[0].id, parent_id: g.id, item_kind: null, category_name: null,
+        last_changed_by_name: null, last_changed_at: null })]);
       expect((await call('Viewer', 'GET', '/api/pos/menu/prices?target=ADDON&item_kind=ITEM')).statusCode).toBe(400);
       // Option picker: active ITEM sizes only.
       await ok('Owner', 'PATCH', `/api/pos/menu/items/${a.id}/sizes/${a.sizes[1].id}`, { active: false });
@@ -1083,6 +1115,24 @@ describe('POS-1 menu and setup API (real PostgreSQL)', () => {
         `/api/pos/menu/items?search=${'x'.repeat(101)}`, '/api/pos/menu/items?kind=SIDE', '/api/pos/departments?active=yes']) {
         const response = await call('Owner', 'GET', url);
         expect([response.statusCode, response.json().error], url).toEqual([400, 'VALIDATION_ERROR']);
+      }
+      // A forged cursor with a NUL in a text part: 400 on every list, never a 500 from PostgreSQL.
+      const forged = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+      const nul = 'a\u0000b';
+      const nulCursors: [string, unknown][] = [
+        ...['/api/pos/departments', '/api/pos/counters', '/api/pos/tables', '/api/pos/menu/categories', '/api/pos/menu/addon-groups']
+          .map((url): [string, unknown] => [url, [0, nul, ZERO_ID]]),
+        ['/api/pos/menu/items', [nul, ZERO_ID]],
+        ['/api/pos/menu/prices', ['SIZE', nul, ZERO_ID, 0, 'x', ZERO_ID]],
+        ['/api/pos/menu/prices', ['SIZE', 'x', ZERO_ID, 0, nul, ZERO_ID]],
+        ['/api/pos/menu/prices?target=ADDON', ['ADDON', 0, nul, ZERO_ID, 0, 'x', ZERO_ID]],
+        ['/api/pos/menu/prices?target=ADDON', ['ADDON', 0, 'x', ZERO_ID, 0, nul, ZERO_ID]],
+        [`/api/pos/menu/price-history?item_id=${ZERO_ID}`, [`2026-12-09 10:00:00.123456+00${nul}`, ZERO_ID]],
+      ];
+      for (const [url, value] of nulCursors) {
+        const response = await call('Owner', 'GET', `${url}${url.includes('?') ? '&' : '?'}cursor=${forged(value)}`);
+        expect([response.statusCode, response.json().error], url).toEqual([400, 'VALIDATION_ERROR']);
+        expect(response.body, url).toContain('cursor is not valid; use the X-Next-Cursor value of the previous page');
       }
       // Default page of 100.
       const defaults = await ok('Owner', 'GET', '/api/pos/menu/prices');

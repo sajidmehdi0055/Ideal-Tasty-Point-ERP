@@ -6,14 +6,26 @@ import { cursorParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText
  * Every object is strict (unknown property -> 400 VALIDATION_ERROR).
  */
 
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
-const noControl = (value: string) => !CONTROL_CHARACTERS.test(value);
-const CONTROL_MESSAGE = 'control characters are not allowed';
+/**
+ * Characters refused in every name (contract 5.1): C0 and C1 controls, DEL, the
+ * bidi embeddings / overrides (U+202A … U+202E) and isolates (U+2066 … U+2069),
+ * the byte-order mark U+FEFF and the zero-width space U+200B. ZWNJ / ZWJ
+ * (U+200C / U+200D) and LRM / RLM (U+200E / U+200F) stay allowed: Urdu needs them.
+ */
+const REFUSED_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u200b\u202a-\u202e\u2066-\u2069\ufeff]/;
+const noRefused = (value: string) => !REFUSED_CHARACTERS.test(value);
+const REFUSED_MESSAGE = 'control, bidi-override and invisible characters are not allowed';
+/** At least one visible character: not only white space and format characters (ZWNJ, RLM …). */
+const VISIBLE_CHARACTER = /[^\p{White_Space}\p{Cf}\p{Cc}]/u;
+const hasVisible = (value: string) => VISIBLE_CHARACTER.test(value);
+const VISIBLE_MESSAGE = 'must contain at least one visible character';
 
 /** Required English text: trimmed, 1 … max characters. */
-export const nameText = (max: number) => z.string().trim().min(1).max(max).refine(noControl, CONTROL_MESSAGE);
+export const nameText = (max: number) => z.string().trim().min(1).max(max).refine(noRefused, REFUSED_MESSAGE)
+  .refine(hasVisible, VISIBLE_MESSAGE);
 /** Optional Urdu text: trimmed, empty -> null, same max. */
-export const urduText = (max: number) => z.string().trim().max(max).refine(noControl, CONTROL_MESSAGE)
+export const urduText = (max: number) => z.string().trim().max(max).refine(noRefused, REFUSED_MESSAGE)
+  .refine(value => value === '' || hasVisible(value), VISIBLE_MESSAGE)
   .transform(value => (value === '' ? null : value)).nullable();
 
 export const PRICE_PATTERN = /^(0|[1-9][0-9]{0,6})(\.[0-9]{1,2})?$/;
@@ -43,8 +55,14 @@ const AT_LEAST_ONE = 'At least one editable field is required';
 /* ---------- lists ---------- */
 
 const activeParam = z.enum(['true', 'false']).transform(value => value === 'true');
+/**
+ * A text part of a cursor. A NUL cannot be sent to PostgreSQL (it answered 500),
+ * so a forged cursor holding one is refused like any other broken cursor (400).
+ */
+const CURSOR_MESSAGE = 'cursor is not valid; use the X-Next-Cursor value of the previous page';
+const cursorText = z.string().max(400).refine(value => !value.includes('\u0000'), CURSOR_MESSAGE);
 /** Keyset of the setup lists, categories and add-on groups: sort_order, lower(name), id. */
-const orderedCursor = cursorParam(z.tuple([z.number().int().min(0).max(9999), z.string().max(400), z.uuid()]));
+const orderedCursor = cursorParam(z.tuple([z.number().int().min(0).max(9999), cursorText, z.uuid()]));
 
 export const setupListQuerySchema = z.object({
   active: activeParam.optional(),
@@ -61,13 +79,13 @@ export const itemListQuerySchema = z.object({
   active: activeParam.optional(),
   search: searchParam.optional(),
   limit: limitParam.default(PAGE_DEFAULT_LIMIT),
-  cursor: cursorParam(z.tuple([z.string().max(400), z.uuid()])).optional(),
+  cursor: cursorParam(z.tuple([cursorText, z.uuid()])).optional(),
 }).strict();
 export type ItemListQuery = z.infer<typeof itemListQuerySchema>;
 
-const sizeKeyset = z.tuple([z.literal('SIZE'), z.string().max(400), z.uuid(), z.number().int().min(0).max(9999), z.string().max(400), z.uuid()]);
-const addonKeyset = z.tuple([z.literal('ADDON'), z.number().int().min(0).max(9999), z.string().max(400), z.uuid(),
-  z.number().int().min(0).max(9999), z.string().max(400), z.uuid()]);
+const sizeKeyset = z.tuple([z.literal('SIZE'), cursorText, z.uuid(), z.number().int().min(0).max(9999), cursorText, z.uuid()]);
+const addonKeyset = z.tuple([z.literal('ADDON'), z.number().int().min(0).max(9999), cursorText, z.uuid(),
+  z.number().int().min(0).max(9999), cursorText, z.uuid()]);
 
 export const priceListQuerySchema = z.object({
   target: z.enum(['SIZE', 'ADDON']).default('SIZE'),
@@ -82,7 +100,7 @@ export const priceListQuerySchema = z.object({
     ctx.addIssue({ code: 'custom', path: ['target'], message: 'item_kind and category_id apply to target=SIZE only' });
   }
   if (value.cursor && value.cursor[0] !== value.target) {
-    ctx.addIssue({ code: 'custom', path: ['cursor'], message: 'cursor is not valid; use the X-Next-Cursor value of the previous page' });
+    ctx.addIssue({ code: 'custom', path: ['cursor'], message: CURSOR_MESSAGE });
   }
 });
 export type PriceListQuery = z.infer<typeof priceListQuerySchema>;
