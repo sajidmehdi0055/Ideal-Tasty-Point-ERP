@@ -79,11 +79,11 @@ A recommendation is the Master's proposal, not an approved rule.
 - Question: brand names can no longer be changed (answered). May "Generic / No Brand" still be deactivated?
 - Recommendation: no, keep it always active, because items without a brand use it.
 
-### PKQ-02, PKQ-05 to PKQ-16 — POS and Purchaser plan questions
+### PKQ-02, PKQ-06 to PKQ-11, PKQ-15, PKQ-16 — POS and Purchaser plan questions
 - Blocks: the slice named for each in [pos-kds-purchaser-plan.md](pos-kds-purchaser-plan.md) B.10.
 - The questions and recommendations are kept in the plan, B.10 (not repeated here). Asked a few at a time, before each slice.
 
-PKQ-22 to PKQ-25 were answered on 2026-12-10 (see Answered below; questions and recommendations kept in the plan, B.10).
+PKQ-22 to PKQ-25 were answered on 2026-12-10, and PKQ-05, PKQ-12, PKQ-13, PKQ-14 on 2026-12-11 (see Answered below; questions and recommendations kept in the plan, B.10).
 
 ### PKQ-26 — Recipe changes and owner approval
 - Blocks: RCP-1 (changes after the first entry only).
@@ -94,6 +94,10 @@ PKQ-22 to PKQ-25 were answered on 2026-12-10 (see Answered below; questions and 
 
 | ID | Decision | Date | Record |
 |---|---|---|---|
+| PKQ-05 | Asked "Payment kab li jaye?" Options shown: (1) "Takeaway pehle, dine-in aakhir mein (Recommended)" — description: "Takeaway: pehle payment phir kitchen. Dine-in: pehle kitchen, payment aakhir mein. Delivery: rider baad mein payment kare."; (2) "Har order: pehle payment"; (3) "Har order: kitchen pehle, payment baad". He typed his own answer: "1 aor 2 both . Single button pr payment bhe ho jay aor order bhe". CONFIRMED: one "Pay & Send" button takes the payment and sends the order together; option 1 and 2 both, so dine-in and delivery may still be sent first and paid later. Master's reading: both ways on every order. DEFAULT (Master): takeaway uses Pay & Send by default; "Send without payment" for takeaway is allowed and shows on the unpaid list. | 2026-12-11 | Plan R-43, slice POS-3 |
+| PKQ-12 | Asked "Server abhi sirf restaurant ke andar chalta hai, is liye Purchaser app bazaar mein nahi chalegi jab tak system online (VPS) na ho. Filhal purchaser jane se pehle list dekhe, bazaar mein bill ki photo phone se le, aur wapas aa kar WiFi par entry kare. Theek hai?" Picked "Haan, filhal yehi (Recommended)" — option description: "VPS aane par wahi app bazaar se live chalegi." | 2026-12-11 | Plan R-101 |
+| PKQ-13 | Asked "Purchaser jis dukaan se khareede woh PO ke supplier se alag ho sakti hai? Dukaan kaise likhe?" Picked "List se chune ya naam likhe (Recommended)" — option description: "List mein na ho to naam likhe; Manager baad mein list mein daal de. Store ki receiving PO ke supplier par hi rahe." | 2026-12-11 | Plan R-102 |
+| PKQ-14 | Asked "Bill ki photo lazmi ho? Dukaandar bill na de to?" Picked "Lazmi; na ho to wajah (Recommended)" — option description: "'Bill nahi mila' tick aur wajah; aisi entry Manager ko alag nazar aaye." | 2026-12-11 | Plan R-103 |
 | — | POS + Kitchen screens + Purchaser plan approved: "Paln k mtabiq Kam shoro kr do agr Kuch pochna Howa to poch lena" | 2026-12-10 | [pos-kds-purchaser-plan.md](pos-kds-purchaser-plan.md) |
 | PKQ-01 (+ PKQ-17) | Not the recommendation: "Pos say jab order punch ho jay aor kitchen say serve ho jay to woh product Kam ho jay aor pucher app ma purchaser stock dekh saky aor price dekh saky ga aor ao Jo Jo purchers khreday gay woh app ma add kr day ga phir bad ma jab store keeper goods receive kray ga to purchase complete ho ga" — a sale reduces stock; the purchaser sees stock and prices; a purchase is complete at the Store Keeper's receipt; boundary approved with these changes | 2026-12-10 | Plan B.8, B.9, B.10; ADR-0020 (update 2026-12-10); [MODULE-BOUNDARIES.md](../architecture/MODULE-BOUNDARIES.md) |
 | PKQ-03 | Asked "Kitchen ke har department ki screen ka apna 'screen login' ho (sirf apne orders dekhe aur Tayyar dabaye; paise/manzoori ka koi kaam nahi)? Pehle faisla tha ke har bande ka apna login ho; yeh sirf in screens ke liye chhoot hogi." Picked "Haan, screen login (Recommended)" — option description: "Har Tayyar par screen ka naam record." One login per department screen, only its tickets and Ready. | 2026-12-10 | [ADR-0023](../decisions/ADR-0023-department-screen-login-and-session.md) |
