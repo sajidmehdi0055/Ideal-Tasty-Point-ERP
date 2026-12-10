@@ -67,8 +67,12 @@ describe('Item form (contract 8.2)', () => {
       await user.selectOptions(screen.getByRole('combobox', { name: /Department/ }), 'd1');
       await user.type(field(/^Price\*?$/), '650');
       await user.click(await screen.findByRole('button', { name: 'Extras', pressed: false }));
+      const scrolled = vi.spyOn(window, 'scrollTo');
       await user.click(screen.getByRole('button', { name: 'Add item' }));
       await screen.findByRole('heading', { name: 'Zinger Burger' });
+      // The edit page starts at its top, not where the create form was scrolled to.
+      expect(scrolled).toHaveBeenCalledWith({ top: 0 });
+      scrolled.mockRestore();
       const body = api.calls('POST', '/api/pos/menu/items')[0]!.body as CreateItem;
       expect(body).toEqual({
         kind: 'ITEM', code: null, name: 'Zinger Burger', name_ur: 'زنگر', category_id: 'c1', sort_order: 0,
@@ -157,6 +161,18 @@ describe('Item form (contract 8.2)', () => {
       expect(screen.getByRole('button', { name: 'Switch off Medium size' })).toBeDisabled();
       expect(screen.getByText('The last active size cannot be switched off — switch off the item instead.')).toBeInTheDocument();
       expect(api.calls('PATCH', '/api/pos/menu/items/a1/sizes/b1')).toHaveLength(0);
+    });
+
+    it('size rows keep the same columns when one row has the "In 1 deal" badge', async () => {
+      stubPosApi();
+      open('/pos-setup/menu/a1');
+      await screen.findByTestId('size-row-b1');
+      expect(screen.getByTestId('size-row-b1')).toHaveTextContent('In 1 deal');
+      expect(screen.getByTestId('size-row-b2')).not.toHaveTextContent('In 1 deal');
+      // Each row is its own grid: the columns must be fixed (no "auto" sized by the badges).
+      const columns = (id: string) => [...screen.getByTestId(`size-grid-${id}`).classList].filter(name => name.startsWith('md:grid-cols-'));
+      expect(columns('b1')).toEqual(columns('b2'));
+      expect(columns('b1').join(' ')).not.toContain('auto');
     });
 
     it('switching off a size used in deals warns first', async () => {
@@ -327,19 +343,29 @@ describe('Item form (contract 8.2)', () => {
       open('/pos-setup/deals/de1');
       const choice = await screen.findByTestId('deal-part-1');
       expect(within(choice).getByLabelText(/^Kind/)).toBeDisabled();
-      await user.click(screen.getByRole('button', { name: 'Save parts' }));
+      // Nothing changed yet: nothing to save. A space only is not a change either.
+      const save = screen.getByRole('button', { name: 'Save parts' });
+      expect(save).toBeDisabled();
+      const label = within(screen.getByTestId('deal-part-0')).getByLabelText(/^Label\*?$/);
+      await user.type(label, ' ');
+      expect(save).toBeDisabled();
+      await user.type(label, 's');
+      expect(save).toBeEnabled();
+      await user.click(save);
       expect(await screen.findByText(/A fixed part needs exactly one option and a choice part at least two/)).toBeInTheDocument();
       expect(screen.getByTestId('deal-part-1')).toHaveAttribute('aria-invalid', 'true');
       expect(screen.getByTestId('deal-part-0')).not.toHaveAttribute('aria-invalid');
       expect(api.calls('PUT', '/api/pos/menu/items/de1/deal-parts')[0]!.body).toEqual({
         parts: [
-          { id: 'e1', label: 'Medium pizza', label_ur: null, quantity: 1, kind: 'FIXED', option_size_ids: ['b1'] },
+          { id: 'e1', label: 'Medium pizza s', label_ur: null, quantity: 1, kind: 'FIXED', option_size_ids: ['b1'] },
           { id: 'e2', label: 'Drink', label_ur: null, quantity: 2, kind: 'CHOICE', option_size_ids: ['b3', 'b4'] },
         ],
       });
       refuse = false;
       await user.click(screen.getByRole('button', { name: 'Save parts' }));
       await waitFor(() => expect(api.calls('PUT', '/api/pos/menu/items/de1/deal-parts')).toHaveLength(2));
+      // Saved: the parts equal the answer again, so the button is disabled until the next change.
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Save parts' })).toBeDisabled());
     });
 
     it('a deal shows its one price; options not on the POS are marked; a deal not sellable shows the reason', async () => {

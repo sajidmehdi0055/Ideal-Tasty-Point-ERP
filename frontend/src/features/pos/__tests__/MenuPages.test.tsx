@@ -5,7 +5,7 @@ import { dispatchLiveData, LIVE_RESET_DEBOUNCE_MS } from '../../../lib/live';
 import { renderWithAuth } from '../../../test/auth';
 import { stubMatchMedia } from '../../../test/media';
 import { PosDealsPage, PosMenuPage } from '../setup/MenuPages';
-import { ALL_POS, CAT_DRINKS, T1 } from './fixtures';
+import { ALL_POS, CAT_DEALS, CAT_DRINKS, CAT_PIZZA, T1 } from './fixtures';
 import { fake, posJson, stubPosApi } from './pos-fake-api';
 
 describe('Menu and Deals lists (contract 8.2)', () => {
@@ -36,6 +36,19 @@ describe('Menu and Deals lists (contract 8.2)', () => {
     const panel = screen.getByRole('complementary', { name: 'Categories' });
     expect(within(panel).getByText('پیزا')).toHaveAttribute('lang', 'ur');
     expect(api.calls('GET', '/api/pos/menu/categories')[0]!.url.searchParams.get('limit')).toBe('500');
+  });
+
+  it('a long Urdu category name truncates; Edit and Off stay in the row', async () => {
+    const long = { ...CAT_PIZZA, name_ur: 'بہت لمبا اردو نام '.repeat(12).trim() };
+    stubPosApi({ 'GET /api/pos/menu/categories': () => posJson([long, CAT_DEALS, CAT_DRINKS]) });
+    renderWithAuth(<PosMenuPage />, { route: '/pos-setup/menu', permissions: ALL_POS });
+    const row = await screen.findByTestId('category-c1');
+    // jsdom has no layout: check the classes that keep the buttons in view (min-w-0 + flex-1 on the select button, truncate on the Urdu).
+    const select = within(row).getByRole('button', { pressed: false, name: /Pizza/ });
+    expect(select).toHaveClass('min-w-0', 'flex-1');
+    expect(within(row).getByText(long.name_ur)).toHaveClass('truncate');
+    expect(within(row).getByRole('button', { name: 'Edit Pizza' })).toBeEnabled();
+    expect(within(row).getByRole('button', { name: 'Switch off Pizza' })).toBeEnabled();
   });
 
   it('category, department and search filters go to the server', async () => {

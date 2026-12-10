@@ -32,7 +32,7 @@ import { describePosError, existingIdOf, invalidPartIndexes, NOT_SELLABLE_TEXT }
 import { formatMoney, moneyInputError, normalizeMoney, sameMoney } from '../money';
 import type { AddonGroupRow, CategoryRow, CreateDeal, CreateItem, DepartmentRow, ItemPatch, Kind, MenuItem, MenuSize, PriceChangedTarget } from '../types';
 import { ConfirmSwitchOffDialog } from './dialogs';
-import { emptyPart, PartsEditor, partsFromDeal, partsToInput, validateParts, type PartDraft } from './PartsEditor';
+import { emptyPart, PartsEditor, partsFromDeal, partsSignature, partsToInput, validateParts, type PartDraft } from './PartsEditor';
 import { ChangedElsewhereBar, ErrorBanner, MenuStatusBadge, nameError, parseSortOrder, plural, PosSetupScreen, UrduInput, UrduText, urduValue } from './shared';
 import { useMenuVersion } from './use-menu-version';
 
@@ -506,6 +506,11 @@ function EditItem({ kind, id }: { kind: Kind; id: string }) {
   const [generation, setGeneration] = useState(0);
   const version = useMenuVersion(() => setChangedElsewhere(true));
 
+  // The page is opened from a scrolled page (the create form after Save, a long list): start at its top.
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [id]);
+
   useEffect(() => {
     if (passed?.item?.id === id) {
       version.note(passed.menuVersion);
@@ -888,7 +893,8 @@ function SizeRow({
 
   return (
     <div data-testid={`size-row-${size.id}`} className="flex flex-col gap-2 py-3">
-      <div className="grid items-start gap-3 md:grid-cols-[1fr_1fr_90px_150px_auto]">
+      {/* Fixed status column: each row is its own grid, so an "auto" column made a row with the "In n deals" badge narrower than the others. */}
+      <div className="grid items-start gap-3 md:grid-cols-[1fr_1fr_90px_150px_180px]" data-testid={`size-grid-${size.id}`}>
         <Input label="Size" value={name} disabled={!canManage} onChange={event => setName(event.target.value)} aria-label={`${label} name`} />
         <UrduInput label="Size (Urdu)" value={nameUr} disabled={!canManage} onChange={event => setNameUr(event.target.value)} />
         <Input label="Order" inputMode="numeric" value={sort} disabled={!canManage} onChange={event => setSort(event.target.value)} />
@@ -1103,6 +1109,7 @@ function DealPartsSection({ item, readOnly, onSaved }: { item: MenuItem; readOnl
   const [errors, setErrors] = useState<Record<number, string>>({});
   const [listError, setListError] = useState<string>();
   const [saving, setSaving] = useState(false);
+  const changed = partsSignature(parts) !== partsSignature(partsFromDeal(item.deal_parts));
 
   async function save() {
     const check = validateParts(parts);
@@ -1130,7 +1137,7 @@ function DealPartsSection({ item, readOnly, onSaved }: { item: MenuItem; readOnl
       description="Fixed: always the same item. Choice: the customer picks one of two or more items."
       actions={
         !readOnly ? (
-          <Button size="sm" loading={saving} onClick={() => void save()}>
+          <Button size="sm" loading={saving} disabled={!changed} onClick={() => void save()}>
             Save parts
           </Button>
         ) : undefined

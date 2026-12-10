@@ -192,10 +192,17 @@ function CategoryPanel({
           </li>
           {rows.map(row => (
             <li key={row.id} data-testid={`category-${row.id}`} className="group flex items-start gap-1">
-              <button type="button" aria-pressed={selected === row.id} className={entryClass(selected === row.id)} onClick={() => onSelect(row.id)}>
+              {/* min-w-0 + flex-1: a long name (often Urdu) truncates instead of pushing Edit / Off out of the panel. */}
+              <button
+                type="button"
+                aria-pressed={selected === row.id}
+                title={row.name_ur ? `${row.name} — ${row.name_ur}` : row.name}
+                className={`${entryClass(selected === row.id)} min-w-0 flex-1`}
+                onClick={() => onSelect(row.id)}
+              >
                 <span className="min-w-0">
                   <span className="block truncate">{row.name}</span>
-                  <UrduText>{row.name_ur}</UrduText>
+                  <UrduText className="truncate">{row.name_ur}</UrduText>
                 </span>
                 <span className="flex shrink-0 items-center gap-1">
                   {row.active ? <span className="text-[12px] tabular-nums text-ink-muted">{row.active_item_count}</span> : <Badge>Off</Badge>}

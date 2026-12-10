@@ -67,6 +67,13 @@ export function partsFromDeal(parts: DealPart[] | null): PartDraft[] {
   }));
 }
 
+/** What a save would send, as text: equal signatures = nothing to save (the "Save parts" button stays disabled). */
+export function partsSignature(parts: PartDraft[]): string {
+  return JSON.stringify(
+    parts.map(part => [part.id ?? null, part.label.trim(), part.labelUr.trim(), part.quantity.trim(), part.kind, part.options.map(option => option.size_id)]),
+  );
+}
+
 /** Problems per part index (and one for the whole list), or an empty result when the parts can be sent. */
 export function validateParts(parts: PartDraft[]): { list?: string; parts: Record<number, string> } {
   const result: { list?: string; parts: Record<number, string> } = { parts: {} };

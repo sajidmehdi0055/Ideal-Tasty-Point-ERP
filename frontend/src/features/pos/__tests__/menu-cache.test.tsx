@@ -96,6 +96,22 @@ describe('selling-menu cache (contract 6.3)', () => {
     expect(screen.getByRole('region', { name: 'Add-on groups' })).toHaveTextContent('Extra cheese150');
   });
 
+  it('Preview shows Urdu size, add-on and part names under the English ones (8.3)', async () => {
+    const menu = structuredClone(SELLING_MENU);
+    menu.categories[0]!.items[0]!.sizes[0]!.name_ur = 'درمیانہ';
+    menu.categories[1]!.items[0]!.deal_parts![1]!.label_ur = 'مشروب';
+    menu.addon_groups[0]!.addons[0]!.name_ur = 'اضافی پنیر';
+    stubPosApi({ 'GET /api/pos/menu': () => posJson(menu, { headers: { ETag: menuEtag('58') } }) });
+    renderWithAuth(<PosPreviewPage />, { route: '/pos-setup/preview', permissions: ALL_POS });
+    const medium = await screen.findByTestId('preview-size-b1');
+    const urdu = within(medium).getByText('درمیانہ');
+    expect(urdu).toHaveAttribute('dir', 'rtl');
+    expect(urdu).toHaveAttribute('lang', 'ur');
+    expect(medium).toHaveTextContent('Medium');
+    expect(within(screen.getByRole('list', { name: 'Parts of Deal 1' })).getByText('مشروب')).toHaveAttribute('lang', 'ur');
+    expect(within(screen.getByRole('region', { name: 'Add-on groups' })).getByText('اضافی پنیر')).toHaveAttribute('dir', 'rtl');
+  });
+
   it('three MENU events within the debounce → one request; an event not newer → none', async () => {
     const api = stubPosApi();
     renderWithAuth(<PosPreviewPage />, { route: '/pos-setup/preview', permissions: ALL_POS });

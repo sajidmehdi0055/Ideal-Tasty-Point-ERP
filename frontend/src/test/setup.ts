@@ -54,3 +54,9 @@ if (typeof window !== 'undefined' && !window.matchMedia) {
     }) as MediaQueryList;
 }
 
+
+// jsdom does not scroll: its window.scrollTo only reports "Not implemented".
+// A no-op keeps the test output clean; a test that cares spies on it.
+if (typeof window !== 'undefined' && navigator.userAgent.includes('jsdom')) {
+  window.scrollTo = (() => {}) as typeof window.scrollTo;
+}

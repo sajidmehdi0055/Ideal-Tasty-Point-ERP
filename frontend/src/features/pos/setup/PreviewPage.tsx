@@ -85,9 +85,12 @@ function MenuView({ menu }: { menu: SellingMenu }) {
                 <UrduText>{group.name_ur}</UrduText>
                 <ul className="mt-1 text-[13px]">
                   {group.addons.map(addon => (
-                    <li key={addon.id} className="flex justify-between gap-2">
-                      <span>{addon.name}</span>
-                      <span className="tabular-nums">{formatMoney(addon.price)}</span>
+                    <li key={addon.id} className="flex items-start justify-between gap-2">
+                      <span className="min-w-0">
+                        {addon.name}
+                        <UrduText>{addon.name_ur}</UrduText>
+                      </span>
+                      <span className="shrink-0 tabular-nums">{formatMoney(addon.price)}</span>
                     </li>
                   ))}
                 </ul>
@@ -124,9 +127,13 @@ function PreviewItem({
       </div>
       <ul className="text-[13px]">
         {item.sizes.map(size => (
-          <li key={size.id} className="flex justify-between gap-2">
-            <span>{size.name}</span>
-            <span className="font-semibold tabular-nums">{formatMoney(size.price)}</span>
+          <li key={size.id} data-testid={`preview-size-${size.id}`} className="flex items-start justify-between gap-2">
+            {/* Urdu under the English name (8.3). */}
+            <span className="min-w-0">
+              {size.name}
+              <UrduText>{size.name_ur}</UrduText>
+            </span>
+            <span className="shrink-0 font-semibold tabular-nums">{formatMoney(size.price)}</span>
           </li>
         ))}
       </ul>
@@ -139,6 +146,7 @@ function PreviewItem({
                 {part.quantity} × {part.label}
               </span>{' '}
               <span className="text-ink-muted">({part.kind === 'FIXED' ? 'fixed' : 'choose one'})</span>
+              <UrduText>{part.label_ur}</UrduText>
               {/* R-17: a choice never changes the deal price, so options carry no price. */}
               <span className="block text-ink-secondary">{part.options.map(option => `${option.item_name} — ${option.size_name}`).join(' / ')}</span>
             </li>
