@@ -1,0 +1,456 @@
+import { randomUUID } from 'node:crypto';
+import type { Pool, PoolClient } from 'pg';
+import { z } from 'zod';
+import type { AuthContext } from '../../auth/context.js';
+import { AppError } from '../../errors.js';
+import { likePattern, toPage, type Page } from '../../inventory/domain/paging.js';
+import { readerFor, withTransaction } from '../../inventory/persistence/transaction.js';
+import { appendPosChanges } from '../../platform/outbox/data-change-writer.js';
+import { markRecordLocked } from '../../platform/outbox/record-locks.js';
+import { kdsTicketFields, posOrderFields } from '../domain/order-live.js';
+import type { AddLinesInput, CreateOrderInput, DaysQuery, OrdersQuery } from '../domain/order-schemas.js';
+import type { BusinessDay, KdsBoard, KdsTicket, PosOrder, PosOrderRow, PosStart } from '../domain/order-types.js';
+import type { MenuItemRow, Versioned } from '../domain/types.js';
+import { TicketOutOfScope, type OrderAnswer, type PosOrderRepository } from '../application/order-repository.js';
+import { itemNotFound, loadItemRow } from './item-store.js';
+import { appendMenuAudit } from './menu-audit.js';
+import { currentMenuVersion } from './menu-version.js';
+import { menuWrite, Unchanged } from './menu-write.js';
+import {
+  addLinesInTransaction, appendOrderAudit, claimRetryIdentity, createOrderInTransaction, sessionOf, withVersions, type CreatedOrder,
+} from './order-write.js';
+import {
+  DAY_SELECT, ORDER_ROW_FROM, ORDER_ROW_SELECT, readBoardCards, readCards, readDay, readLateAfterMinutes, readOpenDay, readOrder,
+  readOrderCards, readOrderRow, toOrderRow, ts, type Db, type OrderRowDb,
+} from './order-sql.js';
+
+const RAISED = 'P0001';
+const UNIQUE_VIOLATION = '23505';
+const messageOf = (error: unknown): string | null =>
+  typeof error === 'object' && error !== null && 'code' in error && error.code === RAISED && 'message' in error ? String(error.message) : null;
+
+/**
+ * A menu change committed between the service's menu read and the insert (a
+ * few milliseconds, 2.4) fails the transaction in a trigger: the price
+ * refusals and the COMMIT-time deal completeness answer 409 MENU_CHANGED,
+ * the availability refusals 409 ITEM_NOT_AVAILABLE (6.5). Any other trigger
+ * message reaching here is a bug (500).
+ */
+export async function mapMenuRace<T>(pool: Pool, branchId: string, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    const message = messageOf(error);
+    if (message === null) throw error;
+    if (/sold at its size's menu price|at its menu price|parts are missing or of the wrong quantity/.test(message)) {
+      throw new AppError(409, 'MENU_CHANGED', 'The menu changed while the order was saved; read the menu again',
+        { menu_version: await currentMenuVersion(pool, branchId), lines: [] });
+    }
+    if (/needs an active, available menu item|needs an active size|active option of an active part|goes to its menu item's department/.test(message)) {
+      throw new AppError(409, 'ITEM_NOT_AVAILABLE', 'An item of the cart was switched off while the order was saved',
+        { menu_version: await currentMenuVersion(pool, branchId), lines: [] });
+    }
+    throw error;
+  }
+}
+
+const ticketNotFound = () => new AppError(404, 'KDS_TICKET_NOT_FOUND', 'Ticket not found');
+const orderNotFound = () => new AppError(404, 'POS_ORDER_NOT_FOUND', 'Order not found');
+const orderDone = () => new AppError(409, 'ORDER_DONE', 'This order is Done and cannot change');
+
+/** Publishes the save's rows (9.3) and returns them with their new versions. */
+async function publish(client: PoolClient, branchId: string, orders: PosOrderRow[], tickets: KdsTicket[]): Promise<Map<string, string>> {
+  return appendPosChanges(client, branchId, {
+    orders: orders.map(row => ({ id: row.id, fields: posOrderFields(row) })),
+    tickets: tickets.map(card => ({ id: card.id, fields: kdsTicketFields(card) })),
+  });
+}
+
+const withVersion = <T extends { id: string; live_version: string }>(row: T, versions: Map<string, string>): T =>
+  ({ ...row, live_version: versions.get(row.id) ?? row.live_version });
+
+/** PostgreSQL implementation of POS-2 (one pool, the same as the notifications module: its writes add live data changes). */
+export class PgPosOrderRepository implements PosOrderRepository {
+  constructor(private readonly pool: Pool) {}
+
+  /* ---------- start data (6.3) ---------- */
+
+  async start(auth: AuthContext): Promise<PosStart> {
+    const db = readerFor(this.pool);
+    const day = await readOpenDay(db, auth.branchId);
+    const lists = (await db.query<{ counters: { id: string; name: string }[]; tables: { id: string; name: string }[]; server_time: string }>({
+      name: 'pos2-start-lists',
+      text: `SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name) ORDER BY sort_order, lower(name), id)
+                              FROM pos_counter WHERE branch_id = $1 AND active), '[]'::jsonb) AS counters,
+                    COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name) ORDER BY sort_order, lower(name), id)
+                              FROM pos_table WHERE branch_id = $1 AND active), '[]'::jsonb) AS tables,
+                    ${ts('clock_timestamp()')} AS server_time`,
+      values: [auth.branchId],
+    })).rows[0]!;
+    const late = await readLateAfterMinutes(db, auth.branchId);
+    let inKitchen: PosOrderRow[] = [];
+    let ready: PosOrderRow[] = [];
+    if (day) {
+      const board = (state: string) => db.query<OrderRowDb>({
+        name: `pos2-start-board-${state}`,
+        text: `${ORDER_ROW_SELECT} ${ORDER_ROW_FROM} WHERE o.business_day_id = $1 AND o.kitchen_status = '${state}' ORDER BY o.created_at, o.id LIMIT 501`,
+        values: [day.id],
+      });
+      inKitchen = (await board('IN_KITCHEN')).rows.map(toOrderRow);
+      ready = (await board('READY')).rows.map(toOrderRow);
+    }
+    const truncated = inKitchen.length > 500 || ready.length > 500;
+    return {
+      server_time: lists.server_time, day, counters: lists.counters, tables: lists.tables, late_after_minutes: late,
+      board: { in_kitchen: inKitchen.slice(0, 500), ready: ready.slice(0, 500), truncated },
+    };
+  }
+
+  /* ---------- business day (6.4, 7.1) ---------- */
+
+  async startDay(auth: AuthContext): Promise<BusinessDay> {
+    try {
+      return await withTransaction(this.pool, async client => {
+        await client.query({ name: 'pos2-setting-row', text: 'INSERT INTO pos_setting (branch_id) VALUES ($1) ON CONFLICT (branch_id) DO NOTHING', values: [auth.branchId] });
+        const open = await readOpenDay(client, auth.branchId);
+        if (open) throw new AppError(409, 'DAY_ALREADY_OPEN', 'A business day is already open', { day: open });
+        const id = randomUUID();
+        await client.query({
+          name: 'pos2-insert-day',
+          text: `INSERT INTO pos_business_day (id, branch_id, business_date, opened_by) VALUES ($1, $2, (now() AT TIME ZONE 'Asia/Karachi')::date, $3)`,
+          values: [id, auth.branchId, auth.userId],
+        });
+        const day = (await readDay(client, auth.branchId, id))!;
+        await appendOrderAudit(client, auth, { entityType: 'DAY', entityId: id, action: 'DAY_START', before: null, after: day });
+        return day;
+      });
+    } catch (error) {
+      // A lost race on the one-open-day index (2.2 notes).
+      if (typeof error === 'object' && error !== null && 'code' in error && error.code === UNIQUE_VIOLATION
+        && 'constraint' in error && error.constraint === 'pos_business_day_one_open') {
+        throw new AppError(409, 'DAY_ALREADY_OPEN', 'A business day is already open', { day: await readOpenDay(this.pool, auth.branchId) });
+      }
+      throw error;
+    }
+  }
+
+  async closeDay(id: string, auth: AuthContext): Promise<BusinessDay> {
+    return withTransaction(this.pool, async client => {
+      const locked = (await client.query<{ status: string }>({
+        name: 'pos2-lock-day-by-id', text: 'SELECT status FROM pos_business_day WHERE id = $1 AND branch_id = $2 FOR UPDATE', values: [id, auth.branchId],
+      })).rows[0];
+      if (!locked) throw new AppError(404, 'POS_BUSINESS_DAY_NOT_FOUND', 'Business day not found');
+      if (locked.status !== 'OPEN') throw new AppError(409, 'DAY_NOT_OPEN', 'This business day is already closed');
+      const open = await client.query<OrderRowDb & { n: number }>({
+        name: 'pos2-day-open-orders',
+        text: `${ORDER_ROW_SELECT}, count(*) OVER ()::int AS n ${ORDER_ROW_FROM}
+               WHERE o.business_day_id = $1 AND o.kitchen_status <> 'DONE' ORDER BY o.created_at, o.id LIMIT 50`,
+        values: [id],
+      });
+      if (open.rows.length > 0) {
+        throw new AppError(409, 'DAY_HAS_OPEN_ORDERS', 'Some orders of the day are not Done yet', {
+          count: open.rows[0]!.n, orders: open.rows.map(toOrderRow),
+        });
+      }
+      const before = (await readDay(client, auth.branchId, id))!;
+      await client.query({ name: 'pos2-close-day', text: `UPDATE pos_business_day SET status = 'CLOSED', closed_by = $2 WHERE id = $1`, values: [id, auth.userId] });
+      const day = (await readDay(client, auth.branchId, id))!;
+      // Screens stay signed in through day close (owner 2026-12-11): no session is touched.
+      await appendOrderAudit(client, auth, { entityType: 'DAY', entityId: id, action: 'DAY_CLOSE', before, after: day });
+      return day;
+    });
+  }
+
+  async listDays(query: DaysQuery, auth: AuthContext): Promise<Page<BusinessDay>> {
+    const cursor = query.cursor ?? null;
+    const rows = (await readerFor(this.pool).query<BusinessDay & { opened_at_text: string }>({
+      name: 'pos2-days',
+      text: `${DAY_SELECT.replace('SELECT d.id,', 'SELECT d.opened_at::text AS opened_at_text, d.id,')}
+             WHERE d.branch_id = $1 AND ($2::timestamptz IS NULL OR (d.opened_at, d.id) < ($2::timestamptz, $3::uuid))
+             ORDER BY d.opened_at DESC, d.id DESC LIMIT $4`,
+      values: [auth.branchId, cursor?.[0] ?? null, cursor?.[1] ?? null, query.limit + 1],
+    })).rows;
+    return toPage(rows, query.limit, row => [row.opened_at_text, row.id], row => {
+      const { opened_at_text: _text, ...day } = row;
+      void _text;
+      return day;
+    });
+  }
+
+  /* ---------- orders (6.5 – 6.8) ---------- */
+
+  /** The unit of work of 6.5 (12.4): idempotency lock -> createOrderInTransaction -> appendPosChanges -> COMMIT. */
+  async createOrder(body: CreateOrderInput, retry: { key: string; hash: string }, auth: AuthContext): Promise<OrderAnswer> {
+    return this.orderUnitOfWork(auth, retry, client => createOrderInTransaction(client, { body, retry }, auth));
+  }
+
+  async addLines(orderId: string, body: AddLinesInput, retry: { key: string; hash: string }, auth: AuthContext): Promise<OrderAnswer> {
+    return this.orderUnitOfWork(auth, retry, client => addLinesInTransaction(client, { orderId, body, retry }, auth));
+  }
+
+  private async orderUnitOfWork(auth: AuthContext, retry: { key: string; hash: string }, body: (client: PoolClient) => Promise<CreatedOrder>): Promise<OrderAnswer> {
+    return mapMenuRace(this.pool, auth.branchId, () => withTransaction(this.pool, async client => {
+      const stored = await claimRetryIdentity(client, auth, retry);
+      if (stored) {
+        // Replay: the stored order's current detail; no write, no event.
+        const order = await readOrder(client, auth.branchId, stored);
+        if (!order) throw orderNotFound();
+        return { order, menuVersion: await currentMenuVersion(client, auth.branchId), replay: true };
+      }
+      const created = await body(client);
+      const versions = await publish(client, auth.branchId, [created.live.order], created.live.tickets);
+      const answer = withVersions(created, versions);
+      return { order: answer.order, menuVersion: answer.menuVersion, replay: false };
+    }));
+  }
+
+  async done(orderId: string, confirmNotReady: boolean, auth: AuthContext): Promise<PosOrder> {
+    return withTransaction(this.pool, async client => {
+      const locked = (await client.query<{ kitchen_status: string }>({
+        name: 'pos2-lock-order-branch', text: 'SELECT kitchen_status FROM pos_order WHERE id = $1 AND branch_id = $2 FOR UPDATE', values: [orderId, auth.branchId],
+      })).rows[0];
+      if (!locked) throw orderNotFound();
+      markRecordLocked(client, 'POS_ORDER', orderId);
+      if (locked.kitchen_status === 'DONE') return (await readOrder(client, auth.branchId, orderId))!;
+      const tickets = (await client.query<{ id: string; status: string; department_name: string; batch_no: number; lines_not_ready: number }>({
+        name: 'pos2-lock-order-tickets',
+        text: `SELECT t.id, t.status, d.name AS department_name, t.batch_no,
+                      (SELECT count(*)::int FROM pos_order_line l WHERE l.ticket_id = t.id AND l.status = 'NEW') AS lines_not_ready
+               FROM kds_ticket t JOIN pos_department d ON d.id = t.department_id
+               WHERE t.order_id = $1 ORDER BY t.id FOR UPDATE OF t`,
+        values: [orderId],
+      })).rows;
+      for (const ticket of tickets) markRecordLocked(client, 'KDS_TICKET', ticket.id);
+      const open = tickets.filter(ticket => ticket.status !== 'READY');
+      if (open.length > 0 && !confirmNotReady) {
+        throw new AppError(409, 'ORDER_NOT_READY', 'Some tickets are not marked Ready; confirm to hand over anyway', {
+          tickets: open.map(t => ({ id: t.id, department_name: t.department_name, batch_no: t.batch_no, lines_not_ready: t.lines_not_ready })),
+        });
+      }
+      if (open.length > 0) {
+        // R-39 (owner CONFIRMED 2026-12-11): the open lines count as Ready at hand-over, stamped with the cashier.
+        const lines = (await client.query<{ id: string; ticket_id: string }>({
+          name: 'pos2-handover-lines',
+          text: `UPDATE pos_order_line SET status = 'READY', ready_seq = ready_seq + 1, ready_at = clock_timestamp(), ready_by = $2
+                 WHERE order_id = $1 AND status = 'NEW' RETURNING id, ticket_id`,
+          values: [orderId, auth.userId],
+        })).rows;
+        await client.query({
+          name: 'pos2-handover-tickets',
+          text: `UPDATE kds_ticket SET status = 'READY', ready_at = clock_timestamp(), ready_by = $2 WHERE order_id = $1 AND status = 'NEW'`,
+          values: [orderId, auth.userId],
+        });
+        for (const ticket of open) {
+          const lineIds = lines.filter(line => line.ticket_id === ticket.id).map(line => line.id).sort();
+          await this.ticketAudit(client, auth, ticket.id, orderId, 'HANDOVER_READY', lineIds);
+        }
+      }
+      await client.query({
+        name: 'pos2-order-done',
+        text: `UPDATE pos_order SET kitchen_status = 'DONE', ready_at = COALESCE(ready_at, clock_timestamp()), done_by = $2, done_at = clock_timestamp()
+               WHERE id = $1`,
+        values: [orderId, auth.userId],
+      });
+      await appendOrderAudit(client, auth, {
+        entityType: 'ORDER', entityId: orderId, action: 'DONE', before: { kitchen_status: locked.kitchen_status },
+        after: { kitchen_status: 'DONE', forced_ticket_ids: open.map(ticket => ticket.id).sort() },
+      });
+      const row = await readOrderRow(client, orderId);
+      const cards = await readOrderCards(client, orderId);
+      await publish(client, auth.branchId, [row], cards);
+      return (await readOrder(client, auth.branchId, orderId))!;
+    });
+  }
+
+  async listOrders(query: OrdersQuery, auth: AuthContext): Promise<Page<PosOrderRow>> {
+    const db = readerFor(this.pool);
+    const dayId = query.day_id ?? (await db.query<{ id: string }>({
+      name: 'pos2-default-day',
+      text: `SELECT id FROM pos_business_day WHERE branch_id = $1 ORDER BY (status = 'OPEN') DESC, opened_at DESC, id DESC LIMIT 1`,
+      values: [auth.branchId],
+    })).rows[0]?.id;
+    if (!dayId) return { rows: [], next_cursor: null };
+    const done = query.state === 'DONE';
+    const sortColumn = done ? 'o.done_at' : 'o.created_at';
+    const cursor = query.cursor ?? null;
+    const search = query.search ?? null;
+    const number = search !== null && /^[0-9]{1,15}$/.test(search) ? Number(search) : null;
+    const rows = (await db.query<OrderRowDb & { sort_text: string }>({
+      name: `pos2-orders-${done ? 'done' : 'open'}`,
+      text: `${ORDER_ROW_SELECT}, ${sortColumn}::text AS sort_text ${ORDER_ROW_FROM}
+             WHERE o.branch_id = $1 AND o.business_day_id = $2 AND o.kitchen_status = $3
+               AND ($4::text IS NULL OR o.customer_name ILIKE $4 OR tb.name ILIKE $4 OR o.order_number = $5::bigint OR o.token_no = $5::bigint)
+               AND ($6::timestamptz IS NULL OR (${sortColumn}, o.id) ${done ? '<' : '>'} ($6::timestamptz, $7::uuid))
+             ORDER BY ${sortColumn} ${done ? 'DESC' : 'ASC'}, o.id ${done ? 'DESC' : 'ASC'}
+             LIMIT $8`,
+      values: [auth.branchId, dayId, query.state, search === null ? null : likePattern(search), number, cursor?.[0] ?? null, cursor?.[1] ?? null, query.limit + 1],
+    })).rows;
+    return toPage(rows, query.limit, row => [row.sort_text, row.id], toOrderRow);
+  }
+
+  async getOrder(id: string, auth: AuthContext): Promise<PosOrder> {
+    const order = await readOrder(readerFor(this.pool), auth.branchId, id);
+    if (!order) throw orderNotFound();
+    return order;
+  }
+
+  /* ---------- availability (6.9) and settings (6.10) ---------- */
+
+  async setAvailability(itemId: string, available: boolean, auth: AuthContext): Promise<Versioned<MenuItemRow>> {
+    // POS-1 write rules: the menu version first, the change, menu_audit, the MENU live change; same value -> nothing written.
+    return menuWrite(this.pool, auth, async (client, menuVersion) => {
+      const current = (await client.query<{ available: boolean }>({
+        name: 'pos2-lock-item', text: 'SELECT available FROM menu_item WHERE id = $1 AND branch_id = $2 FOR UPDATE', values: [itemId, auth.branchId],
+      })).rows[0];
+      if (!current) throw itemNotFound();
+      if (current.available === available) return new Unchanged((await loadItemRow(client, auth.branchId, itemId))!);
+      await client.query({ name: 'pos2-set-available', text: 'UPDATE menu_item SET available = $2 WHERE id = $1', values: [itemId, available] });
+      await appendMenuAudit(client, auth, {
+        entityType: 'ITEM', entityId: itemId, action: 'UPDATE', menuVersion, before: { available: current.available }, after: { available },
+      });
+      return (await loadItemRow(client, auth.branchId, itemId))!;
+    });
+  }
+
+  async updateSettings(lateAfterMinutes: number, auth: AuthContext): Promise<{ late_after_minutes: number }> {
+    return withTransaction(this.pool, async client => {
+      const before = (await client.query<{ late_after_minutes: number }>({
+        name: 'pos2-lock-setting', text: 'SELECT late_after_minutes FROM pos_setting WHERE branch_id = $1 FOR UPDATE', values: [auth.branchId],
+      })).rows[0];
+      if (before?.late_after_minutes === lateAfterMinutes) return { late_after_minutes: lateAfterMinutes };
+      await client.query({
+        name: 'pos2-upsert-setting',
+        text: `INSERT INTO pos_setting AS s (branch_id, late_after_minutes, updated_by) VALUES ($1, $2, $3)
+               ON CONFLICT (branch_id) DO UPDATE SET late_after_minutes = EXCLUDED.late_after_minutes, updated_by = EXCLUDED.updated_by`,
+        values: [auth.branchId, lateAfterMinutes, auth.userId],
+      });
+      await appendOrderAudit(client, auth, {
+        entityType: 'SETTING', entityId: null, action: 'UPDATE',
+        before: { late_after_minutes: before?.late_after_minutes ?? 15 }, after: { late_after_minutes: lateAfterMinutes },
+      });
+      return { late_after_minutes: lateAfterMinutes };
+    });
+  }
+
+  /* ---------- department screens (6.11) ---------- */
+
+  async board(departmentId: string | null, stationDepartment: string | null, auth: AuthContext): Promise<KdsBoard> {
+    const db = readerFor(this.pool);
+    const scope = stationDepartment ?? departmentId;
+    const head = (await db.query<{ departments: { id: string; name: string; active: boolean }[]; server_time: string }>({
+      name: 'pos2-board-head',
+      text: `SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name, 'active', active) ORDER BY sort_order, lower(name), id)
+                              FROM pos_department WHERE branch_id = $1 AND (active OR id = $2::uuid)), '[]'::jsonb) AS departments,
+                    ${ts('clock_timestamp()')} AS server_time`,
+      values: [auth.branchId, scope],
+    })).rows[0]!;
+    const department = scope ? head.departments.find(d => d.id === scope) : null;
+    if (scope && !department) throw new AppError(404, 'POS_DEPARTMENT_NOT_FOUND', 'Department not found');
+    const departments = (stationDepartment ? head.departments.filter(d => d.id === stationDepartment) : head.departments.filter(d => d.active))
+      .map(d => ({ id: d.id, name: d.name }));
+    const day = (await db.query<{ id: string; business_date: string; status: 'OPEN' | 'CLOSED' }>({
+      name: 'pos2-board-day',
+      text: `SELECT id, to_char(business_date, 'YYYY-MM-DD') AS business_date, status FROM pos_business_day WHERE branch_id = $1
+             ORDER BY (status = 'OPEN') DESC, opened_at DESC, id DESC LIMIT 1`,
+      values: [auth.branchId],
+    })).rows[0] ?? null;
+    const cards = await readBoardCards(db, auth.branchId, scope);
+    return {
+      server_time: head.server_time, late_after_minutes: await readLateAfterMinutes(db, auth.branchId),
+      department: department ? { id: department.id, name: department.name } : null, departments, day,
+      open: cards.open.slice(0, 500), recent_ready: cards.ready, truncated: cards.open.length > 500,
+    };
+  }
+
+  async ticket(id: string, departmentScope: string | null, auth: AuthContext): Promise<KdsTicket> {
+    const db = readerFor(this.pool);
+    await this.ticketInScope(db, id, departmentScope, auth);
+    return (await readCards(db, [id]))[0]!;
+  }
+
+  /** The ticket of the branch (404) and, for a STATION, of its department (TicketOutOfScope). */
+  private async ticketInScope(db: Db, id: string, departmentScope: string | null, auth: AuthContext): Promise<{ order_id: string; department_id: string }> {
+    const ticket = (await db.query<{ order_id: string; department_id: string }>({
+      name: 'pos2-ticket-scope', text: 'SELECT order_id, department_id FROM kds_ticket WHERE id = $1 AND branch_id = $2', values: [id, auth.branchId],
+    })).rows[0];
+    if (!ticket) throw ticketNotFound();
+    if (departmentScope !== null && ticket.department_id !== departmentScope) throw new TicketOutOfScope();
+    return ticket;
+  }
+
+  private async ticketAudit(client: PoolClient, auth: AuthContext, ticketId: string, orderId: string, action: 'READY' | 'RECALL' | 'HANDOVER_READY', lineIds: string[]) {
+    await client.query({
+      name: 'pos2-ticket-audit',
+      text: `INSERT INTO kds_ticket_audit (id, branch_id, ticket_id, order_id, action, line_ids, actor_id, actor_role, session_id)
+             VALUES ($1, $2, $3, $4, $5, $6::uuid[], $7, $8, $9)`,
+      values: [randomUUID(), auth.branchId, ticketId, orderId, action, lineIds, auth.userId, auth.role, sessionOf(auth)],
+    });
+  }
+
+  /** Ready / take back (2.4, 6.11): per line or the whole ticket; nothing to change -> the current card, no write, no event. */
+  async markLines(action: 'READY' | 'RECALL', id: string, lineIds: string[] | undefined, departmentScope: string | null, auth: AuthContext): Promise<KdsTicket> {
+    return withTransaction(this.pool, async client => {
+      const { order_id: orderId } = await this.ticketInScope(client, id, departmentScope, auth);
+      const order = (await client.query<{ kitchen_status: string }>({
+        name: 'pos2-lock-order-for-ticket', text: 'SELECT kitchen_status FROM pos_order WHERE id = $1 FOR UPDATE', values: [orderId],
+      })).rows[0]!;
+      const ticket = (await client.query<{ status: string }>({
+        name: 'pos2-lock-ticket', text: 'SELECT status FROM kds_ticket WHERE id = $1 FOR UPDATE', values: [id],
+      })).rows[0]!;
+      markRecordLocked(client, 'POS_ORDER', orderId);
+      markRecordLocked(client, 'KDS_TICKET', id);
+      if (order.kitchen_status === 'DONE') throw orderDone();
+      const lines = (await client.query<{ id: string; status: string }>({
+        name: 'pos2-ticket-lines', text: 'SELECT id, status FROM pos_order_line WHERE ticket_id = $1 ORDER BY line_no', values: [id],
+      })).rows;
+      if (lineIds) {
+        const own = new Set(lines.map(line => line.id));
+        const foreign = lineIds.map((lineId, index) => ({ lineId, index })).filter(entry => !own.has(entry.lineId));
+        if (foreign.length > 0) {
+          throw new z.ZodError(foreign.map(entry => ({ code: 'custom' as const, path: ['line_ids', entry.index], message: 'not a line of this ticket', input: undefined })));
+        }
+      }
+      const chosen = new Set(lineIds ?? lines.map(line => line.id));
+      const from = action === 'READY' ? 'NEW' : 'READY';
+      const changing = lines.filter(line => chosen.has(line.id) && line.status === from).map(line => line.id);
+      if (changing.length === 0) return (await readCards(client, [id]))[0]!;
+      await client.query(action === 'READY'
+        ? {
+          name: 'pos2-lines-ready',
+          text: `UPDATE pos_order_line SET status = 'READY', ready_seq = ready_seq + 1, ready_at = clock_timestamp(), ready_by = $2
+                 WHERE id = ANY($1::uuid[]) AND status = 'NEW'`,
+          values: [changing, auth.userId],
+        }
+        : {
+          name: 'pos2-lines-recall',
+          text: `UPDATE pos_order_line SET status = 'NEW', ready_at = NULL, ready_by = NULL WHERE id = ANY($1::uuid[]) AND status = 'READY'`,
+          values: [changing],
+        });
+      const stillNew = lines.some(line => (line.status === 'NEW' && !(action === 'READY' && changing.includes(line.id)))
+        || (action === 'RECALL' && changing.includes(line.id)));
+      if (action === 'READY' && !stillNew && ticket.status === 'NEW') {
+        await client.query({
+          name: 'pos2-ticket-ready', text: `UPDATE kds_ticket SET status = 'READY', ready_at = clock_timestamp(), ready_by = $2 WHERE id = $1`,
+          values: [id, auth.userId],
+        });
+      } else if (action === 'RECALL' && ticket.status === 'READY') {
+        await client.query({
+          name: 'pos2-ticket-recall', text: `UPDATE kds_ticket SET status = 'NEW', ready_at = NULL, ready_by = NULL WHERE id = $1`, values: [id],
+        });
+      }
+      const anyNew = (await client.query<{ any_new: boolean }>({
+        name: 'pos2-order-any-new', text: `SELECT EXISTS (SELECT 1 FROM kds_ticket WHERE order_id = $1 AND status = 'NEW') AS any_new`, values: [orderId],
+      })).rows[0]!.any_new;
+      if (order.kitchen_status === 'IN_KITCHEN' && !anyNew) {
+        await client.query({ name: 'pos2-order-ready', text: `UPDATE pos_order SET kitchen_status = 'READY', ready_at = clock_timestamp() WHERE id = $1`, values: [orderId] });
+      } else if (order.kitchen_status === 'READY' && anyNew) {
+        await client.query({ name: 'pos2-order-back', text: `UPDATE pos_order SET kitchen_status = 'IN_KITCHEN', ready_at = NULL WHERE id = $1`, values: [orderId] });
+      }
+      await this.ticketAudit(client, auth, id, orderId, action, [...changing].sort());
+      const row = await readOrderRow(client, orderId);
+      const card = (await readCards(client, [id]))[0]!;
+      const versions = await publish(client, auth.branchId, [row], [card]);
+      return withVersion(card, versions);
+    });
+  }
+}

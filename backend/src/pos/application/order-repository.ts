@@ -1,0 +1,41 @@
+import type { AuthContext } from '../../auth/context.js';
+import type { Page } from '../../inventory/domain/paging.js';
+import type { AddLinesInput, CreateOrderInput, DaysQuery, OrdersQuery } from '../domain/order-schemas.js';
+import type { BusinessDay, KdsBoard, KdsTicket, PosOrder, PosOrderRow, PosStart } from '../domain/order-types.js';
+import type { MenuItemRow, Versioned } from '../domain/types.js';
+
+/** A create / add-items answer: the order, the menu version read, and whether it is a replay of a stored request. */
+export interface OrderAnswer { order: PosOrder; menuVersion: string; replay: boolean }
+
+/** A ticket outside the caller's department scope (a STATION): the service answers 404 and logs OTHER_DEPARTMENT. */
+export class TicketOutOfScope extends Error {
+  constructor() {
+    super('KDS_TICKET_OUT_OF_SCOPE');
+  }
+}
+
+/**
+ * Persistence of POS-2 (docs/engineering/pos-2-contract.md 2.4, 6). Every
+ * method is scoped to auth.branchId (another branch's id is "not found");
+ * `departmentScope` (a STATION's department) limits ticket reads and writes.
+ * Permissions and request shapes are checked by the services first.
+ */
+export interface PosOrderRepository {
+  start(auth: AuthContext): Promise<PosStart>;
+  startDay(auth: AuthContext): Promise<BusinessDay>;
+  closeDay(id: string, auth: AuthContext): Promise<BusinessDay>;
+  listDays(query: DaysQuery, auth: AuthContext): Promise<Page<BusinessDay>>;
+
+  createOrder(body: CreateOrderInput, retry: { key: string; hash: string }, auth: AuthContext): Promise<OrderAnswer>;
+  addLines(orderId: string, body: AddLinesInput, retry: { key: string; hash: string }, auth: AuthContext): Promise<OrderAnswer>;
+  done(orderId: string, confirmNotReady: boolean, auth: AuthContext): Promise<PosOrder>;
+  listOrders(query: OrdersQuery, auth: AuthContext): Promise<Page<PosOrderRow>>;
+  getOrder(id: string, auth: AuthContext): Promise<PosOrder>;
+
+  setAvailability(itemId: string, available: boolean, auth: AuthContext): Promise<Versioned<MenuItemRow>>;
+  updateSettings(lateAfterMinutes: number, auth: AuthContext): Promise<{ late_after_minutes: number }>;
+
+  board(departmentId: string | null, stationDepartment: string | null, auth: AuthContext): Promise<KdsBoard>;
+  ticket(id: string, departmentScope: string | null, auth: AuthContext): Promise<KdsTicket>;
+  markLines(action: 'READY' | 'RECALL', id: string, lineIds: string[] | undefined, departmentScope: string | null, auth: AuthContext): Promise<KdsTicket>;
+}

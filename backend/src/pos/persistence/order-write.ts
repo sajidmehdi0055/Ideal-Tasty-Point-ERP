@@ -1,0 +1,317 @@
+import { randomUUID } from 'node:crypto';
+import type { PoolClient } from 'pg';
+import type { AuthContext } from '../../auth/context.js';
+import { AppError } from '../../errors.js';
+import { markRecordLocked } from '../../platform/outbox/record-locks.js';
+import { buildCart, cartReferences, type BuiltLine } from '../domain/cart.js';
+import type { AddLinesInput, CreateOrderInput } from '../domain/order-schemas.js';
+import type { KdsTicket, OrderLine, OrderTicket, PosOrder, PosOrderRow } from '../domain/order-types.js';
+import { readCartMenu } from './order-menu-read.js';
+import { readCards, readOrder, ticketOrder, ts } from './order-sql.js';
+
+/**
+ * Order creation and "add items" (docs/engineering/pos-2-contract.md 2.4,
+ * 6.5, 6.6, 12.4) as transaction bodies on a client they are given: steps
+ * (2) – (10) of 2.4, WITHOUT committing and WITHOUT the live writer, so POS-3
+ * can put its payment between them and appendPosChanges under the same
+ * Idempotency-Key. The unit of work (pg-pos-order-repository.ts) is
+ * idempotency lock -> body -> appendPosChanges -> COMMIT.
+ */
+
+/** What a body created: the answer (live_version filled in after the writer) and the live rows to publish. */
+export interface CreatedOrder {
+  order: PosOrder;
+  menuVersion: string;
+  live: { order: PosOrderRow; tickets: KdsTicket[] };
+}
+
+/** The retry identity of a create or add-items request (6.1). */
+export interface RetryIdentity { key: string; hash: string }
+
+const isUuid = (value: string | undefined): value is string => !!value && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+/** The session an audit row names: the caller's login (a test provider without one gives null). */
+export const sessionOf = (auth: AuthContext): string | null => (isUuid(auth.sessionId) ? auth.sessionId : null);
+
+/**
+ * Step (1): the retry identity (branch, user, key) under a transaction
+ * advisory lock. Returns the order id of a stored identical request (replay),
+ * null when the key is new; 409 IDEMPOTENCY_CONFLICT for the same key with
+ * another body.
+ */
+export async function claimRetryIdentity(client: PoolClient, auth: AuthContext, retry: RetryIdentity): Promise<string | null> {
+  await client.query({
+    name: 'pos2-idempotency-lock', text: 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+    values: [`pos-order:${auth.branchId}:${auth.userId}:${retry.key}`],
+  });
+  const stored = (await client.query<{ request_hash: string; order_id: string }>({
+    name: 'pos2-idempotency-read',
+    text: 'SELECT request_hash, order_id FROM pos_order_request WHERE branch_id = $1 AND actor_id = $2 AND request_key = $3',
+    values: [auth.branchId, auth.userId, retry.key],
+  })).rows[0];
+  if (!stored) return null;
+  if (stored.request_hash !== retry.hash) {
+    throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This Idempotency-Key was already used for another request');
+  }
+  return stored.order_id;
+}
+
+interface InsertedTicket { id: string; department_id: string; department_name: string; created_at: string }
+interface InsertedLine extends BuiltLine { id: string; line_no: number; parent_line_id: string | null; ticket_id: string | null }
+
+/** Steps (6) – (8): one ticket per department of the batch, the lines in line_no order (a deal before its parts), the add-ons. */
+async function insertBatch(
+  client: PoolClient, auth: AuthContext, orderId: string, batchNo: number, firstLineNo: number, built: BuiltLine[],
+): Promise<{ tickets: InsertedTicket[]; lines: InsertedLine[] }> {
+  const departments = [...new Set(built.filter(line => line.department_id !== null).map(line => line.department_id!))];
+  const ticketIds = departments.map(() => randomUUID());
+  const tickets = (await client.query<InsertedTicket>({
+    name: 'pos2-insert-tickets',
+    text: `WITH inserted AS (
+             INSERT INTO kds_ticket (id, branch_id, order_id, department_id, batch_no)
+             SELECT t.id, $1, $2, t.department_id, $3 FROM unnest($4::uuid[], $5::uuid[]) AS t(id, department_id)
+             RETURNING id, department_id, created_at)
+           SELECT i.id, i.department_id, d.name AS department_name, ${ts('i.created_at')} AS created_at
+           FROM inserted i JOIN pos_department d ON d.id = i.department_id`,
+    values: [auth.branchId, orderId, batchNo, ticketIds, departments],
+  })).rows;
+  for (const ticket of tickets) markRecordLocked(client, 'KDS_TICKET', ticket.id);
+  const ticketOf = new Map(tickets.map(ticket => [ticket.department_id, ticket.id]));
+  const ids = built.map(() => randomUUID());
+  const lines: InsertedLine[] = built.map((line, index) => ({
+    ...line, id: ids[index]!, line_no: firstLineNo + index, parent_line_id: line.parent === null ? null : ids[line.parent]!,
+    ticket_id: line.department_id === null ? null : ticketOf.get(line.department_id)!,
+  }));
+  const column = <K extends keyof InsertedLine>(key: K) => lines.map(line => line[key]);
+  await client.query({
+    name: 'pos2-insert-lines',
+    text: `INSERT INTO pos_order_line (id, branch_id, order_id, batch_no, line_no, line_kind, parent_line_id, menu_item_id, menu_item_size_id,
+             deal_part_id, department_id, ticket_id, item_name, item_name_ur, size_name, size_name_ur, part_label, quantity, unit_price,
+             addons_unit_total, line_total, instruction, status)
+           SELECT l.id, $1, $2, $3, l.line_no, l.kind, l.parent_id, l.item_id, l.size_id, l.part_id, l.department_id, l.ticket_id, l.item_name,
+                  l.item_name_ur, l.size_name, l.size_name_ur, l.part_label, l.quantity, l.unit_price, l.addons_unit_total, l.line_total,
+                  l.instruction, CASE WHEN l.kind = 'DEAL' THEN NULL ELSE 'NEW' END
+           FROM unnest($4::uuid[], $5::int[], $6::text[], $7::uuid[], $8::uuid[], $9::uuid[], $10::uuid[], $11::uuid[], $12::uuid[],
+                       $13::text[], $14::text[], $15::text[], $16::text[], $17::text[], $18::int[], $19::numeric[], $20::numeric[],
+                       $21::numeric[], $22::text[])
+                WITH ORDINALITY AS l(id, line_no, kind, parent_id, item_id, size_id, part_id, department_id, ticket_id, item_name,
+                                     item_name_ur, size_name, size_name_ur, part_label, quantity, unit_price, addons_unit_total, line_total,
+                                     instruction, ord)
+           ORDER BY l.ord`,
+    values: [auth.branchId, orderId, batchNo, column('id'), column('line_no'), column('kind'), column('parent_line_id'), column('menu_item_id'),
+      column('menu_item_size_id'), column('deal_part_id'), column('department_id'), column('ticket_id'), column('item_name'),
+      column('item_name_ur'), column('size_name'), column('size_name_ur'), column('part_label'), column('quantity'), column('unit_price'),
+      column('addons_unit_total'), column('line_total'), column('instruction')],
+  });
+  const addons = lines.flatMap(line => line.addons.map(addon => ({ ...addon, line_id: line.id })));
+  if (addons.length > 0) {
+    await client.query({
+      name: 'pos2-insert-addons',
+      text: `INSERT INTO pos_order_line_addon (id, branch_id, line_id, addon_id, name, name_ur, unit_price, sort_order)
+             SELECT a.id, $1, a.line_id, a.addon_id, a.name, a.name_ur, a.unit_price, a.sort_order
+             FROM unnest($2::uuid[], $3::uuid[], $4::uuid[], $5::text[], $6::text[], $7::numeric[], $8::int[])
+                  AS a(id, line_id, addon_id, name, name_ur, unit_price, sort_order)`,
+      values: [auth.branchId, addons.map(() => randomUUID()), addons.map(a => a.line_id), addons.map(a => a.addon_id), addons.map(a => a.name),
+        addons.map(a => a.name_ur), addons.map(a => a.unit_price), addons.map(a => a.sort_order)],
+    });
+  }
+  return { tickets, lines };
+}
+
+async function insertRetryIdentity(client: PoolClient, auth: AuthContext, retry: RetryIdentity, kind: 'CREATE' | 'ADD_LINES', orderId: string, batchNo: number) {
+  await client.query({
+    name: 'pos2-insert-request',
+    text: `INSERT INTO pos_order_request (branch_id, actor_id, request_key, request_hash, kind, order_id, batch_no)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    values: [auth.branchId, auth.userId, retry.key, retry.hash, kind, orderId, batchNo],
+  });
+}
+
+/** One pos_order_audit row (append-only, same transaction; actor, role and session). */
+export async function appendOrderAudit(client: PoolClient, auth: AuthContext, entry: {
+  entityType: 'ORDER' | 'DAY' | 'SETTING'; entityId: string | null; action: string; before: unknown; after: unknown;
+}): Promise<void> {
+  await client.query({
+    name: 'pos2-order-audit',
+    text: `INSERT INTO pos_order_audit (id, branch_id, entity_type, entity_id, action, actor_id, actor_role, session_id, before_data, after_data)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb)`,
+    values: [randomUUID(), auth.branchId, entry.entityType, entry.entityId, entry.action, auth.userId, auth.role, sessionOf(auth),
+      entry.before === null ? null : JSON.stringify(entry.before), JSON.stringify(entry.after)],
+  });
+}
+
+const auditLines = (lines: InsertedLine[]) => lines.map(line => ({
+  line_no: line.line_no, kind: line.kind, size_id: line.menu_item_size_id, quantity: line.quantity, unit_price: line.unit_price,
+  addon_ids: line.addons.map(addon => addon.addon_id),
+}));
+
+function orderNotFound(): AppError {
+  return new AppError(404, 'POS_ORDER_NOT_FOUND', 'Order not found');
+}
+
+/** Steps (2) – (10) of "Create order" (2.4) on the caller's transaction. */
+export async function createOrderInTransaction(
+  client: PoolClient, input: { body: CreateOrderInput; retry: RetryIdentity }, auth: AuthContext,
+): Promise<CreatedOrder> {
+  const body = input.body;
+  const branch = auth.branchId;
+  // Counter, table and the taker's name (one statement); 404 / 409 before anything is written.
+  const refs = (await client.query<{
+    counter: { id: string; name: string; active: boolean } | null; table: { id: string; name: string; active: boolean } | null; user_name: string | null;
+  }>({
+    name: 'pos2-order-refs',
+    text: `SELECT (SELECT jsonb_build_object('id', id, 'name', name, 'active', active) FROM pos_counter WHERE id = $2 AND branch_id = $1) AS counter,
+                  (SELECT jsonb_build_object('id', id, 'name', name, 'active', active) FROM pos_table WHERE id = $3 AND branch_id = $1) AS "table",
+                  (SELECT display_name FROM app_user WHERE id = $4) AS user_name`,
+    values: [branch, body.pos_counter_id, body.pos_table_id ?? null, auth.userId],
+  })).rows[0]!;
+  if (!refs.counter) throw new AppError(404, 'POS_COUNTER_NOT_FOUND', 'POS counter not found');
+  if (!refs.counter.active) throw new AppError(409, 'COUNTER_INACTIVE', `${refs.counter.name} is switched off`);
+  if (body.order_type === 'DINE_IN') {
+    if (!refs.table) throw new AppError(404, 'POS_TABLE_NOT_FOUND', 'Table not found');
+    if (!refs.table.active) throw new AppError(409, 'TABLE_INACTIVE', `${refs.table.name} is switched off`);
+  }
+  // (2) the menu rows of the cart in one statement; every price from the menu.
+  const menu = await readCartMenu(client, branch, cartReferences(body.lines));
+  const cart = buildCart(body.lines, menu, { expectedTotal: body.expected_total, totalField: 'expected_total' });
+  // (3) the day (and its token), (4) the order number: lock order day -> counter.
+  const tokenOrder = body.order_type !== 'DINE_IN';
+  const day = (await client.query<{ id: string; last_token: number | null }>(tokenOrder
+    ? { name: 'pos2-draw-token', text: `UPDATE pos_business_day SET last_token = last_token + 1 WHERE branch_id = $1 AND status = 'OPEN' RETURNING id, last_token`, values: [branch] }
+    : { name: 'pos2-lock-day', text: `SELECT id, NULL::int AS last_token FROM pos_business_day WHERE branch_id = $1 AND status = 'OPEN' FOR UPDATE`, values: [branch] },
+  )).rows[0];
+  if (!day) throw new AppError(409, 'NO_OPEN_DAY', 'The business day is not started; start the day first');
+  const orderNumber = (await client.query<{ last_order_number: string }>({
+    name: 'pos2-draw-order-number',
+    text: `INSERT INTO pos_order_counter AS c (branch_id, last_order_number) VALUES ($1, 1)
+           ON CONFLICT (branch_id) DO UPDATE SET last_order_number = c.last_order_number + 1 RETURNING last_order_number::text`,
+    values: [branch],
+  })).rows[0]!.last_order_number;
+  // (5) the order.
+  const orderId = randomUUID();
+  const inserted = (await client.query<{ created_at: string }>({
+    name: 'pos2-insert-order',
+    text: `INSERT INTO pos_order (id, branch_id, order_number, business_day_id, token_no, order_type, pos_table_id, customer_name, customer_phone,
+             delivery_address, pos_counter_id, taken_by, items_total)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING ${ts('created_at')} AS created_at`,
+    values: [orderId, branch, orderNumber, day.id, tokenOrder ? day.last_token : null, body.order_type, body.pos_table_id ?? null,
+      body.customer_name ?? null, body.customer_phone ?? null, body.delivery_address ?? null, body.pos_counter_id, auth.userId, cart.total],
+  })).rows[0]!;
+  markRecordLocked(client, 'POS_ORDER', orderId);
+  // (6) – (8) tickets, lines, add-ons; (9) the retry identity; (10) the audit.
+  const { tickets, lines } = await insertBatch(client, auth, orderId, 1, 1, cart.lines);
+  await insertRetryIdentity(client, auth, input.retry, 'CREATE', orderId, 1);
+  const tableName = body.order_type === 'DINE_IN' ? refs.table!.name : null;
+  await appendOrderAudit(client, auth, {
+    entityType: 'ORDER', entityId: orderId, action: 'CREATE', before: null,
+    after: {
+      order_number: Number(orderNumber), token_no: tokenOrder ? day.last_token : null, order_type: body.order_type,
+      table: body.order_type === 'DINE_IN' ? { id: refs.table!.id, name: tableName } : null,
+      counter: { id: refs.counter.id, name: refs.counter.name }, items_total: cart.total, lines: auditLines(lines),
+    },
+  });
+
+  // The answer and the live rows, from the save's own data (no re-read).
+  const row: PosOrderRow = {
+    id: orderId, order_number: Number(orderNumber), business_day_id: day.id, token_no: tokenOrder ? day.last_token : null,
+    order_type: body.order_type, table_name: tableName, customer_name: body.customer_name ?? null, counter_name: refs.counter.name,
+    kitchen_status: 'IN_KITCHEN', tickets_total: tickets.length, tickets_ready: 0, items_total: cart.total,
+    created_at: inserted.created_at, ready_at: null, done_at: null, live_version: '0',
+  };
+  const orderTickets: OrderTicket[] = tickets.map(ticket => ({
+    id: ticket.id, department_id: ticket.department_id, department_name: ticket.department_name, batch_no: 1, status: 'NEW' as const,
+    created_at: ticket.created_at, ready_at: null, ready_by_name: null, live_version: '0',
+  })).sort(ticketOrder);
+  const orderLines: OrderLine[] = lines.map(line => ({
+    id: line.id, batch_no: 1, line_no: line.line_no, kind: line.kind, parent_line_id: line.parent_line_id, menu_item_id: line.menu_item_id,
+    menu_item_size_id: line.menu_item_size_id, deal_part_id: line.deal_part_id, department_id: line.department_id, ticket_id: line.ticket_id,
+    item_name: line.item_name, item_name_ur: line.item_name_ur, size_name: line.size_name, size_name_ur: line.size_name_ur,
+    part_label: line.part_label, quantity: line.quantity, unit_price: line.unit_price, addons_unit_total: line.addons_unit_total,
+    line_total: line.line_total, addons: line.addons.map(a => ({ addon_id: a.addon_id, name: a.name, name_ur: a.name_ur, unit_price: a.unit_price })),
+    instruction: line.instruction, status: line.kind === 'DEAL' ? null : 'NEW', ready_at: null, ready_by_name: null,
+  }));
+  const byId = new Map(lines.map(line => [line.id, line]));
+  const cards: KdsTicket[] = tickets.map(ticket => ({
+    id: ticket.id, order_id: orderId, order_number: Number(orderNumber), token_no: row.token_no, order_type: body.order_type,
+    table_name: tableName, department_id: ticket.department_id, department_name: ticket.department_name, batch_no: 1, status: 'NEW',
+    order_done: false, sent_at: ticket.created_at, ready_at: null,
+    lines: lines.filter(line => line.ticket_id === ticket.id).map(line => {
+      const deal = line.parent_line_id ? byId.get(line.parent_line_id)! : null;
+      return {
+        id: line.id, kind: line.kind as 'ITEM' | 'DEAL_PART', item_name: line.item_name, item_name_ur: line.item_name_ur,
+        size_name: line.size_name, size_name_ur: line.size_name_ur, quantity: line.quantity,
+        deal_name: deal?.item_name ?? null, deal_name_ur: deal?.item_name_ur ?? null, part_label: line.part_label,
+        addons: line.addons.map(a => ({ name: a.name, name_ur: a.name_ur })), instruction: line.instruction, status: 'NEW' as const,
+      };
+    }),
+    live_version: '0',
+  }));
+  return {
+    order: {
+      ...row, pos_table_id: body.pos_table_id ?? null, pos_counter_id: body.pos_counter_id, customer_phone: body.customer_phone ?? null,
+      delivery_address: body.delivery_address ?? null, taken_by: auth.userId, taken_by_name: refs.user_name ?? '', done_by_name: null,
+      last_batch_no: 1, lines: orderLines, tickets: orderTickets,
+    },
+    menuVersion: cart.menuVersion,
+    live: { order: row, tickets: cards },
+  };
+}
+
+/** Steps (2) – (10) of "Add items" (2.4, 6.6) on the caller's transaction: a new batch with new tickets only (R-37). */
+export async function addLinesInTransaction(
+  client: PoolClient, input: { orderId: string; body: AddLinesInput; retry: RetryIdentity }, auth: AuthContext,
+): Promise<CreatedOrder> {
+  const branch = auth.branchId;
+  const exists = (await client.query<{ id: string }>({
+    name: 'pos2-order-exists', text: 'SELECT id FROM pos_order WHERE id = $1 AND branch_id = $2', values: [input.orderId, branch],
+  })).rows[0];
+  if (!exists) throw orderNotFound();
+  const menu = await readCartMenu(client, branch, cartReferences(input.body.lines));
+  const cart = buildCart(input.body.lines, menu, { expectedTotal: input.body.expected_batch_total, totalField: 'expected_batch_total' });
+  const locked = (await client.query<{ kitchen_status: string; last_batch_no: number; items_total: string }>({
+    name: 'pos2-lock-order', text: 'SELECT kitchen_status, last_batch_no, items_total::text AS items_total FROM pos_order WHERE id = $1 FOR UPDATE',
+    values: [input.orderId],
+  })).rows[0]!;
+  markRecordLocked(client, 'POS_ORDER', input.orderId);
+  if (locked.kitchen_status === 'DONE') throw new AppError(409, 'ORDER_DONE', 'This order is Done; take a new order instead');
+  if (locked.last_batch_no >= 99) throw new AppError(409, 'BATCH_LIMIT', 'An order can have at most 99 batches of added items');
+  const batchNo = locked.last_batch_no + 1;
+  const after = (await client.query<{ items_total: string }>({
+    name: 'pos2-raise-batch',
+    text: `UPDATE pos_order SET last_batch_no = last_batch_no + 1, items_total = items_total + $2::numeric, kitchen_status = 'IN_KITCHEN', ready_at = NULL
+           WHERE id = $1 RETURNING items_total::text AS items_total`,
+    values: [input.orderId, cart.total],
+  })).rows[0]!;
+  const maxLine = (await client.query<{ n: number }>({
+    name: 'pos2-max-line', text: 'SELECT COALESCE(max(line_no), 0)::int AS n FROM pos_order_line WHERE order_id = $1', values: [input.orderId],
+  })).rows[0]!.n;
+  const { tickets, lines } = await insertBatch(client, auth, input.orderId, batchNo, maxLine + 1, cart.lines);
+  await insertRetryIdentity(client, auth, input.retry, 'ADD_LINES', input.orderId, batchNo);
+  await appendOrderAudit(client, auth, {
+    entityType: 'ORDER', entityId: input.orderId, action: 'ADD_LINES',
+    before: { items_total: locked.items_total, last_batch_no: locked.last_batch_no },
+    after: { items_total: after.items_total, last_batch_no: batchNo, lines: auditLines(lines) },
+  });
+  // The whole order is the answer (6.6); read in this transaction, it is the save's own state.
+  const order = (await readOrder(client, branch, input.orderId))!;
+  const cards = await readCards(client, tickets.map(ticket => ticket.id));
+  const { lines: _lines, tickets: _tickets, pos_table_id: _t, pos_counter_id: _c, customer_phone: _p, delivery_address: _d, taken_by: _b,
+    taken_by_name: _n, done_by_name: _dn, last_batch_no: _l, ...row } = order;
+  void _lines; void _tickets; void _t; void _c; void _p; void _d; void _b; void _n; void _dn; void _l;
+  return { order, menuVersion: cart.menuVersion, live: { order: row, tickets: cards } };
+}
+
+/** The answer and live rows with the versions the writer drew (6.1: answers carry live_version). */
+export function withVersions(created: CreatedOrder, versions: Map<string, string>): CreatedOrder {
+  const version = (id: string, current: string) => versions.get(id) ?? current;
+  const order = {
+    ...created.order, live_version: version(created.order.id, created.order.live_version),
+    tickets: created.order.tickets.map(ticket => ({ ...ticket, live_version: version(ticket.id, ticket.live_version) })),
+  };
+  return {
+    order, menuVersion: created.menuVersion,
+    live: {
+      order: { ...created.live.order, live_version: version(created.live.order.id, created.live.order.live_version) },
+      tickets: created.live.tickets.map(card => ({ ...card, live_version: version(card.id, card.live_version) })),
+    },
+  };
+}

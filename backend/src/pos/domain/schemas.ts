@@ -59,6 +59,8 @@ export const itemListQuerySchema = z.object({
   category_id: idSchema.optional(),
   department_id: idSchema.optional(),
   active: activeParam.optional(),
+  /** POS-2 (pos-2-contract.md 6.9): "not available today" items (false) to switch back. */
+  available: activeParam.optional(),
   search: searchParam.optional(),
   limit: limitParam.default(PAGE_DEFAULT_LIMIT),
   cursor: cursorParam(z.tuple([z.string().max(400), z.uuid()])).optional(),

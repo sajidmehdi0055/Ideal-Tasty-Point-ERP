@@ -130,6 +130,12 @@ export async function loadItem(db: Db, branchId: string, id: string): Promise<Me
   return row ? toItem(row) : null;
 }
 
+/** One item or deal of the branch as a list row (POS-2 availability answer, pos-2-contract.md 6.9), or null. */
+export async function loadItemRow(db: Db, branchId: string, id: string): Promise<MenuItemRow | null> {
+  const row = (await db.query<ItemDbRow>(`SELECT ${ITEM_ROW_COLUMNS} ${ITEM_ROW_FROM} WHERE i.id = $1 AND i.branch_id = $2`, [id, branchId])).rows[0];
+  return row ? toItemRow(row) : null;
+}
+
 interface ItemHeader {
   id: string; kind: Kind; code: string | null; name: string; name_ur: string | null; category_id: string;
   department_id: string | null; sort_order: number; active: boolean;
@@ -199,10 +205,11 @@ export class ItemStore {
          AND ($4::uuid IS NULL OR i.department_id = $4) AND ($5::boolean IS NULL OR i.active = $5)
          AND ($6::text IS NULL OR i.name ILIKE $6 OR i.name_ur ILIKE $6 OR i.code ILIKE $6)
          AND ($7::text IS NULL OR (lower(i.name), i.id) > ($7::text, $8::uuid))
+         AND ($10::boolean IS NULL OR i.available = $10)
        ORDER BY lower(i.name), i.id
        LIMIT $9`,
       [auth.branchId, query.kind ?? null, query.category_id ?? null, query.department_id ?? null, query.active ?? null,
-        query.search ? likePattern(query.search) : null, cursor?.[0] ?? null, cursor?.[1] ?? null, query.limit + 1],
+        query.search ? likePattern(query.search) : null, cursor?.[0] ?? null, cursor?.[1] ?? null, query.limit + 1, query.available ?? null],
     );
     return toPage(result.rows, query.limit, row => [row.sort_name, row.id], toItemRow);
   }

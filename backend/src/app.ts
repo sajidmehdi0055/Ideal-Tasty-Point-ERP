@@ -1,6 +1,9 @@
 import Fastify from 'fastify';
 import { ZodError } from 'zod';
 import { rememberContexts, type AuthContext, type AuthContextProvider } from './auth/context.js';
+import { registerStationGuard, StationRefusalLog } from './identity/api/station-guard.js';
+import type { PosOrderRepository } from './pos/application/order-repository.js';
+import { registerPosOrderRoutes, type StationRefusalPort } from './pos/api/register-pos-orders.js';
 import { AppError } from './errors.js';
 import { registerHttpPerformanceHooks } from './http/performance-hooks.js';
 import type { ItemRepository } from './inventory/application/item-repository.js';
@@ -86,6 +89,12 @@ export interface AppOptions {
    * notifications module: its writes add live data changes.
    */
   posRepository?: PosRepository;
+  /**
+   * Registers the POS-2 routes (/api/pos/start, days, orders, settings,
+   * availability and /api/kds/*; docs/engineering/pos-2-contract.md 6). Must
+   * use the same pool as the notifications module (live data changes).
+   */
+  posOrderRepository?: PosOrderRepository;
   /** Injected trusted provider (tests). When absent and `identity` is given, the real login provider is used. */
   authProvider?: AuthContextProvider;
   /** Registers /api/auth/* and /api/users/* (ADR-0014). */
@@ -131,9 +140,38 @@ export function buildApp(options: AppOptions) {
     request.log.error({ requestId: request.id, errorName: error instanceof Error ? error.name : 'UnknownError' }, 'Item operation failed');
     return reply.code(500).send({ error: 'INTERNAL_ERROR', message: 'Operation failed' });
   });
+  // The STATION route guard (pos-2-contract.md 4.4) is installed before any route: by registerIdentity,
+  // or, for an app with an injected test provider and no identity, here with a resolver of the same shape.
   const identity = options.identity ? registerIdentity(app, options.identity) : undefined;
+  let injected = options.authProvider;
+  let refusals = identity?.stationRefusals;
+  if (!identity && injected) {
+    const base = injected;
+    const once = new WeakMap<object, Promise<AuthContext | null>>();
+    injected = request => {
+      let pending = once.get(request);
+      if (!pending) {
+        pending = base(request);
+        once.set(request, pending);
+      }
+      return pending;
+    };
+    const memo = injected;
+    refusals = new StationRefusalLog(async () => undefined, () => undefined);
+    registerStationGuard(app, async request => {
+      const context = await memo(request);
+      return context ? {
+        userId: context.userId, role: context.role, branchId: context.branchId,
+        sessionId: context.sessionId ?? `provider:${context.userId}`, mustChangePassword: false,
+      } : null;
+    }, refusals);
+  }
   // Remembered per request so the notification action link reuses the route's own context (no second lookup).
-  const remembered = rememberContexts(options.authProvider ?? identity?.provider ?? (async () => null));
+  const remembered = rememberContexts(injected ?? identity?.provider ?? (async () => null));
+  const stationRefusal: StationRefusalPort = (context, method, route, reason) => refusals
+    ? refusals.refuse({ userId: context.userId, branchId: context.branchId, sessionId: context.sessionId ?? `provider:${context.userId}` },
+      method, route, reason)
+    : Promise.resolve();
   const authProvider = remembered.provider;
   const services = {
     items: new ItemService(options.repository),
@@ -168,6 +206,9 @@ export function buildApp(options: AppOptions) {
   if (options.posRepository) {
     registerPosRoutes(app, options.posRepository, authProvider);
   }
+  if (options.posOrderRepository) {
+    registerPosOrderRoutes(app, options.posOrderRepository, authProvider, stationRefusal);
+  }
   if (options.importRepository) {
     registerImportRoutes(app, new ImportService(options.importRepository, services), authProvider);
   }
@@ -179,7 +220,8 @@ export function buildApp(options: AppOptions) {
       sessionOf: identity.sessionOf, sessionById: identity.sessionById, standard: identity.standard,
       decide: (id: string, body: unknown, context: AuthContext, via: Record<string, unknown>) => requisitions.decide(id, body, context, via),
     } : undefined;
-    runtimes.set(app, registerNotifications(app, options.notifications, authProvider, remembered.contextOf, streamAuth, pushDeps));
+    runtimes.set(app, registerNotifications(app, options.notifications, authProvider, remembered.contextOf, streamAuth, pushDeps,
+      principal => stationRefusal(principal.context, 'GET', '/api/notifications/stream', 'ROUTE_NOT_ALLOWED')));
   }
   if (options.health) {
     const workerEnabled = options.notifications?.worker !== false;

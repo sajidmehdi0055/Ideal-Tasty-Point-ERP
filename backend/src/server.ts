@@ -23,6 +23,7 @@ import { PgStockCountRepository } from './inventory/persistence/pg-stock-count-r
 import { PgImportRepository } from './data-import/persistence/pg-import-repository.js';
 import { nodeId } from './platform/node.js';
 import { PgPosRepository } from './pos/persistence/pg-pos-repository.js';
+import { PgPosOrderRepository } from './pos/persistence/pg-pos-order-repository.js';
 
 const env = z.object({
   DATABASE_URL: z.string().min(1),
@@ -80,6 +81,7 @@ const app = buildApp({
   importRepository: new PgImportRepository(pool),
   stockCountRepository: new PgStockCountRepository(pool),
   posRepository: new PgPosRepository(pool),
+  posOrderRepository: new PgPosOrderRepository(pool),
   identity: { repository: identityRepository, config: identityConfig },
   health: { pool },
   ...(env.FRONTEND_DIST ? { frontendDist: env.FRONTEND_DIST } : {}),

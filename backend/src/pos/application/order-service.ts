@@ -1,0 +1,169 @@
+import { z } from 'zod';
+import { requireAuthenticated, requirePermission, type AuthContext } from '../../auth/context.js';
+import { AppError } from '../../errors.js';
+import { SlidingWindowLimiter } from '../../http/session-rate-limit.js';
+import type { Page } from '../../inventory/domain/paging.js';
+import {
+  addLinesSchema, availabilitySchema, boardQuerySchema, createOrderSchema, daysQuerySchema, doneSchema, idempotencyKeyOf, lineIdsSchema,
+  ordersQuerySchema, requestHash, settingsSchema,
+} from '../domain/order-schemas.js';
+import type { BusinessDay, KdsBoard, KdsTicket, PosOrder, PosOrderRow, PosStart } from '../domain/order-types.js';
+import { idSchema } from '../domain/schemas.js';
+import type { MenuItemRow, Versioned } from '../domain/types.js';
+import { TicketOutOfScope, type OrderAnswer, type PosOrderRepository } from './order-repository.js';
+
+/** An empty JSON body (or none). */
+const emptyBody = z.object({}).strict();
+
+/**
+ * Writes STATION_ACCESS_REFUSED for a department screen (rate-limited,
+ * pos-2-contract.md 4.4 step 9). POS depends on Identity only through
+ * AuthContext and this port, wired by app.ts.
+ */
+export type StationRefusalPort = (context: AuthContext, method: string, route: string, reason: 'OTHER_DEPARTMENT' | 'ROUTE_NOT_ALLOWED') => Promise<void>;
+
+/**
+ * POS-2 orders, day, availability and settings (docs/engineering/pos-2-contract.md
+ * 6.3 – 6.10): permission first (403), then the request (400), then the
+ * repository. Who may do what: 6.12.
+ */
+export class OrderService {
+  constructor(private readonly repository: PosOrderRepository) {}
+
+  start(context: unknown): Promise<PosStart> {
+    return this.repository.start(requirePermission(context, 'pos.order.view'));
+  }
+
+  startDay(context: unknown, body: unknown): Promise<BusinessDay> {
+    const auth = requirePermission(context, 'pos.day.manage');
+    emptyBody.parse(body ?? {});
+    return this.repository.startDay(auth);
+  }
+
+  closeDay(context: unknown, id: unknown, body: unknown): Promise<BusinessDay> {
+    const auth = requirePermission(context, 'pos.day.manage');
+    const dayId = idSchema.safeParse(id);
+    emptyBody.parse(body ?? {});
+    if (!dayId.success) throw new AppError(404, 'POS_BUSINESS_DAY_NOT_FOUND', 'Business day not found');
+    return this.repository.closeDay(dayId.data, auth);
+  }
+
+  listDays(context: unknown, query: unknown): Promise<Page<BusinessDay>> {
+    const auth = requirePermission(context, 'pos.day.manage');
+    return this.repository.listDays(daysQuerySchema.parse(query ?? {}), auth);
+  }
+
+  /** 6.5: Idempotency-Key required; the request hash covers the route and the body as sent. */
+  createOrder(context: unknown, body: unknown, keyHeader: string | string[] | undefined): Promise<OrderAnswer> {
+    const auth = requirePermission(context, 'pos.order.create');
+    const key = idempotencyKeyOf(keyHeader);
+    const input = createOrderSchema.parse(body);
+    return this.repository.createOrder(input, { key, hash: requestHash('CREATE', body) }, auth);
+  }
+
+  addLines(context: unknown, id: unknown, body: unknown, keyHeader: string | string[] | undefined): Promise<OrderAnswer> {
+    const auth = requirePermission(context, 'pos.order.create');
+    const key = idempotencyKeyOf(keyHeader);
+    const orderId = this.orderId(id);
+    const input = addLinesSchema.parse(body);
+    return this.repository.addLines(orderId, input, { key, hash: requestHash(`ADD_LINES:${orderId}`, body) }, auth);
+  }
+
+  done(context: unknown, id: unknown, body: unknown): Promise<PosOrder> {
+    const auth = requirePermission(context, 'pos.order.done');
+    const orderId = this.orderId(id);
+    const input = doneSchema.parse(body ?? {});
+    return this.repository.done(orderId, input.confirm_not_ready ?? false, auth);
+  }
+
+  listOrders(context: unknown, query: unknown): Promise<Page<PosOrderRow>> {
+    const auth = requirePermission(context, 'pos.order.view');
+    return this.repository.listOrders(ordersQuerySchema.parse(query ?? {}), auth);
+  }
+
+  getOrder(context: unknown, id: unknown): Promise<PosOrder> {
+    const auth = requirePermission(context, 'pos.order.view');
+    return this.repository.getOrder(this.orderId(id), auth);
+  }
+
+  setAvailability(context: unknown, id: unknown, body: unknown): Promise<Versioned<MenuItemRow>> {
+    const auth = requirePermission(context, 'menu.availability');
+    const itemId = idSchema.safeParse(id);
+    const input = availabilitySchema.parse(body);
+    if (!itemId.success) throw new AppError(404, 'MENU_ITEM_NOT_FOUND', 'Menu item or deal not found');
+    return this.repository.setAvailability(itemId.data, input.available, auth);
+  }
+
+  updateSettings(context: unknown, body: unknown): Promise<{ late_after_minutes: number }> {
+    const auth = requirePermission(context, 'pos.setup');
+    return this.repository.updateSettings(settingsSchema.parse(body).late_after_minutes, auth);
+  }
+
+  /** A malformed id is just an unknown order (404, like another branch's). */
+  private orderId(id: unknown): string {
+    const parsed = idSchema.safeParse(id);
+    if (!parsed.success) throw new AppError(404, 'POS_ORDER_NOT_FOUND', 'Order not found');
+    return parsed.data;
+  }
+}
+
+/** 10 Ready / take-back calls per second per session (4.4, security review MINOR 6). */
+export const KDS_WRITES_PER_SECOND = 10;
+
+/**
+ * Department screens (6.11). A STATION caller only ever reads or changes
+ * tickets of its own department: another department's ticket answers 404
+ * KDS_TICKET_NOT_FOUND (the same as an unknown id) and is logged
+ * (OTHER_DEPARTMENT); a board of another department answers 403
+ * STATION_NOT_ALLOWED and is logged.
+ */
+export class KdsService {
+  private readonly writes = new SlidingWindowLimiter(KDS_WRITES_PER_SECOND, 1000);
+
+  constructor(private readonly repository: PosOrderRepository, private readonly refused: StationRefusalPort) {}
+
+  /** The department a STATION is limited to; null for other roles. A STATION without one fails closed. */
+  private scopeOf(auth: AuthContext): string | null {
+    if (auth.role !== 'STATION') return null;
+    if (!auth.posDepartmentId) throw new AppError(403, 'STATION_NOT_ALLOWED', 'A department screen cannot do this');
+    return auth.posDepartmentId;
+  }
+
+  async board(context: unknown, query: unknown): Promise<KdsBoard> {
+    const auth = requirePermission(context, 'kds.ticket.view');
+    const input = boardQuerySchema.parse(query ?? {});
+    const scope = this.scopeOf(auth);
+    if (scope !== null && input.department_id !== undefined && input.department_id !== scope) {
+      await this.refused(auth, 'GET', '/api/kds/board', 'OTHER_DEPARTMENT');
+      throw new AppError(403, 'STATION_NOT_ALLOWED', 'A department screen sees only its own department');
+    }
+    return this.repository.board(input.department_id ?? null, scope, auth);
+  }
+
+  async ticket(context: unknown, id: unknown): Promise<KdsTicket> {
+    const auth = requirePermission(context, 'kds.ticket.view');
+    return this.inScope(auth, 'GET', '/api/kds/tickets/:id', id, ticketId => this.repository.ticket(ticketId, this.scopeOf(auth), auth));
+  }
+
+  async mark(action: 'READY' | 'RECALL', context: unknown, id: unknown, body: unknown): Promise<KdsTicket> {
+    const auth = requirePermission(requireAuthenticated(context), 'kds.ticket.ready');
+    if (!this.writes.hit(auth.sessionId ?? `user:${auth.userId}`)) {
+      throw new AppError(429, 'KDS_RATE_LIMITED', 'Too many Ready taps in one second; try again');
+    }
+    const input = lineIdsSchema.parse(body ?? {});
+    const route = action === 'READY' ? '/api/kds/tickets/:id/ready' : '/api/kds/tickets/:id/recall';
+    return this.inScope(auth, 'POST', route, id, ticketId => this.repository.markLines(action, ticketId, input.line_ids, this.scopeOf(auth), auth));
+  }
+
+  private async inScope<T>(auth: AuthContext, method: string, route: string, id: unknown, work: (ticketId: string) => Promise<T>): Promise<T> {
+    const ticketId = idSchema.safeParse(id);
+    if (!ticketId.success) throw new AppError(404, 'KDS_TICKET_NOT_FOUND', 'Ticket not found');
+    try {
+      return await work(ticketId.data);
+    } catch (error) {
+      if (!(error instanceof TicketOutOfScope)) throw error;
+      await this.refused(auth, method, route, 'OTHER_DEPARTMENT');
+      throw new AppError(404, 'KDS_TICKET_NOT_FOUND', 'Ticket not found');
+    }
+  }
+}
