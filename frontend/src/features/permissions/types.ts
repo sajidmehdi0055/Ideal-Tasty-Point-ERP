@@ -1,8 +1,17 @@
 import type { PermissionCode, Role } from '../../lib/auth-types';
 
-/** Types from docs/engineering/identity-1b-contract.md. */
-export type EditableRole = 'MANAGER' | 'STORE_KEEPER' | 'KITCHEN';
-export const EDITABLE_ROLES: readonly EditableRole[] = ['MANAGER', 'STORE_KEEPER', 'KITCHEN'];
+/** Types from docs/engineering/identity-1b-contract.md; CASHIER and STATION added by POS-2 (pos-2-contract 4.1). */
+export type EditableRole = 'MANAGER' | 'STORE_KEEPER' | 'KITCHEN' | 'CASHIER' | 'STATION';
+export const EDITABLE_ROLES: readonly EditableRole[] = ['MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION'];
+
+/**
+ * POS-2 4.3: a Department screen (STATION) can only hold Kitchen screen
+ * permissions (`kds.*`); the server refuses anything else (400 STATION_KDS_ONLY).
+ */
+export function stationMayHold(code: PermissionCode): boolean {
+  return code.startsWith('kds.');
+}
+export const STATION_KDS_ONLY_HINT = 'Department screens can only have Kitchen screen permissions';
 
 export interface PermissionInfo {
   code: PermissionCode;
@@ -15,8 +24,12 @@ export interface PermissionInfo {
 
 export interface PermissionMatrix {
   catalog: PermissionInfo[];
-  /** KITCHEN is missing from a server older than ADR-0019 S1; treated as an empty list. */
-  roles: Record<Exclude<Role, 'KITCHEN'>, PermissionCode[]> & { KITCHEN?: PermissionCode[] };
+  /** KITCHEN is missing from a server older than ADR-0019 S1, CASHIER / STATION before POS-2; treated as empty lists. */
+  roles: Record<Exclude<Role, 'KITCHEN' | 'CASHIER' | 'STATION'>, PermissionCode[]> & {
+    KITCHEN?: PermissionCode[];
+    CASHIER?: PermissionCode[];
+    STATION?: PermissionCode[];
+  };
 }
 
 export type OverrideEffect = 'GRANT' | 'DENY';

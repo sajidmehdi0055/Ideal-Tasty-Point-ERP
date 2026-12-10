@@ -7,6 +7,8 @@ import { describePermissionError } from '../permissions/messages';
 import { closeUnderRequirements, missingRequirements } from '../permissions/requires';
 import {
   groupCatalog,
+  STATION_KDS_ONLY_HINT,
+  stationMayHold,
   type OverrideEffect,
   type PermissionInfo,
   type PermissionOverride,
@@ -128,7 +130,12 @@ export function UserPermissionsDialog({
     };
   }, [user.id, reloadToken]);
 
-  const grantable = useMemo(() => catalog.filter(item => !item.owner_only), [catalog]);
+  // POS-2 4.3: a Department screen (STATION) can only ever hold kds.* codes, so only those rows are offered.
+  const station = user.role === 'STATION';
+  const grantable = useMemo(
+    () => catalog.filter(item => !item.owner_only && (!station || stationMayHold(item.code))),
+    [catalog, station],
+  );
   const groups = useMemo(() => groupCatalog(grantable), [grantable]);
   const roleDefaults = useMemo(() => new Set(current?.role_permissions ?? []), [current]);
 
@@ -191,6 +198,11 @@ export function UserPermissionsDialog({
           <span className="font-semibold text-ink">{user.display_name}</span> is a {roleLabel}. “Role default” follows
           Roles &amp; permissions; Allow or Block applies to this person only.
         </p>
+        {station ? (
+          <p className="rounded-control bg-info-50 px-3 py-2 text-[12.5px] text-info-700" data-testid="station-kds-only">
+            {STATION_KDS_ONLY_HINT}.
+          </p>
+        ) : null}
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <Badge tone="success">{allowed} allowed</Badge>
           <Badge tone="danger">{blocked} blocked</Badge>

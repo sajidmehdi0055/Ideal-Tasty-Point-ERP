@@ -27,6 +27,8 @@ export function describePermissionError(error: unknown, catalog: readonly Permis
       const parts = missing.map(entry => `${listOf([entry.code], catalog)} needs ${listOf(entry.requires, catalog)}`);
       return `${parts.join('; ')}. Tick what they need and try again.`;
     }
+    case 'STATION_KDS_ONLY':
+      return 'Department screens can only have Kitchen screen permissions. Untick the others and save again.';
     case 'ROLE_NOT_EDITABLE':
       return 'The Owner role always has every permission and cannot be changed.';
     case 'OWNER_PERMISSIONS_FIXED':

@@ -18,10 +18,15 @@ export function fakeUser(role: Role = 'OWNER', overrides: Partial<CurrentUser> =
   return {
     id: `user-${role.toLowerCase()}`,
     username: role.toLowerCase().replace('_', '.'),
-    display_name: { OWNER: 'Imran Ahmed', MANAGER: 'Bilal Khan', STORE_KEEPER: 'Asad Ali', KITCHEN: 'Upper Kitchen Login' }[role],
+    display_name: {
+      OWNER: 'Imran Ahmed', MANAGER: 'Bilal Khan', STORE_KEEPER: 'Asad Ali', KITCHEN: 'Upper Kitchen Login',
+      CASHIER: 'Sana Riaz', STATION: 'Pizza Screen',
+    }[role],
     role,
     branch_id: 'branch-main',
     ...(role === 'KITCHEN' ? { kitchen_location: { id: 'loc-upper-kitchen', name: 'Upper Kitchen' } } : {}),
+    // POS-2 5.4: a Department screen login belongs to one department.
+    ...(role === 'STATION' ? { pos_department: { id: 'd1', name: 'Pizza' } } : {}),
     must_change_password: false,
     permissions: defaultPermissions(role),
     ...overrides,

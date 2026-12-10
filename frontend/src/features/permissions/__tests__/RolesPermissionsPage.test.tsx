@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { RolesPermissionsPage } from '../RolesPermissionsPage';
 import type { PermissionMatrix } from '../types';
 import { errorResponse, jsonResponse, renderWithAuth } from '../../../test/auth';
-import { ALL_CODES, GRANTABLE_CODES, PERMISSION_CATALOG } from '../../../test/permissions';
+import { ALL_CODES, CASHIER_CODES, GRANTABLE_CODES, PERMISSION_CATALOG, STATION_CODES } from '../../../test/permissions';
 import { stubMatchMedia } from '../../../test/media';
 import { SERVER_UNREACHABLE_MESSAGE } from '../../../lib/api-client';
 
@@ -32,7 +32,7 @@ const puts = () => fetchMock.mock.calls.filter(call => (call[1] as RequestInit |
 const bodyOf = (call: unknown[]) => JSON.parse(String((call[1] as RequestInit).body)) as { permissions: string[] };
 
 /** A PUT that the "server" accepts: stores the list and answers the whole matrix. */
-const acceptPut = (role: 'MANAGER' | 'STORE_KEEPER' | 'KITCHEN'): Handler => init => {
+const acceptPut = (role: 'MANAGER' | 'STORE_KEEPER' | 'KITCHEN' | 'CASHIER' | 'STATION'): Handler => init => {
   server = { ...server, roles: { ...server.roles, [role]: (JSON.parse(String(init?.body)) as { permissions: string[] }).permissions } };
   return jsonResponse(server);
 };
@@ -81,7 +81,8 @@ const boxNamed = (name: string): HTMLInputElement => {
   if (!found) throw new Error(`No tick box is named "${name}"`);
   return found;
 };
-const box = (label: string, role: 'Owner' | 'Manager' | 'Store Keeper' | 'Kitchen') => boxNamed(`${label} — ${role}`);
+const box = (label: string, role: 'Owner' | 'Manager' | 'Store Keeper' | 'Kitchen' | 'Cashier' | 'Department screen') =>
+  boxNamed(`${label} — ${role}`);
 
 describe('Roles & permissions — access and loading', () => {
   it.each(['MANAGER', 'STORE_KEEPER'] as const)('shows the no-access state to a %s without users.manage, no API call', role => {
@@ -120,6 +121,8 @@ describe('Roles & permissions — the matrix', () => {
       'Stock count',
       'POS menu',
       'POS setup',
+      'POS orders',
+      'Kitchen screens',
       'Administration',
     ]);
 
@@ -466,5 +469,54 @@ describe('Roles & permissions — receive more than was sent (ADR-0018 update, S
     expect(box('Receive more than was sent', 'Kitchen').checked).toBe(false);
     expect(screen.getByTestId('receive-excess-kitchen-hint')).toHaveTextContent('Not meant for Kitchen users');
     expect(screen.getByTestId('kitchen-note')).toHaveTextContent(/not for Kitchen users/);
+  });
+});
+
+describe('Roles & permissions — Cashier and Department screen (POS-2 contract 4.3, 11.5)', () => {
+  it('shows the two new columns with their seeded permissions; Department screen cells other than kds.* are disabled with the hint', async () => {
+    server = matrix({ CASHIER: CASHIER_CODES, STATION: STATION_CODES });
+    await renderPage();
+    expect(screen.getByRole('columnheader', { name: 'Cashier' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Department screen' })).toBeInTheDocument();
+    expect(box('Take orders and add items to a sent order', 'Cashier')).toBeChecked();
+    expect(box('Start and close the business day', 'Cashier')).toBeChecked();
+    expect(box('Mark tickets or lines Ready and take a Ready back', 'Cashier')).not.toBeChecked();
+
+    const ready = box('Mark tickets or lines Ready and take a Ready back', 'Department screen');
+    expect(ready).toBeChecked();
+    expect(ready).toBeEnabled();
+    const order = box('Take orders and add items to a sent order', 'Department screen');
+    expect(order).toBeDisabled();
+    expect(order).not.toBeChecked();
+    expect(order).toHaveAttribute('title', 'Department screens can only have Kitchen screen permissions');
+    expect(box('List and open items', 'Department screen')).toBeDisabled();
+    expect(screen.getByTestId('station-note')).toHaveTextContent('Department screens can only have Kitchen screen permissions');
+  });
+
+  it('a group tick for the Department screen only ever ticks kds.* codes; Save sends PUT /roles/STATION', async () => {
+    server = matrix({ CASHIER: CASHIER_CODES, STATION: [] });
+    routes['PUT /api/permissions/roles/STATION'] = acceptPut('STATION');
+    await renderPage();
+    // Only the Kitchen screens group has a tick box in the Department screen column.
+    expect(queryBoxNamed('All POS orders permissions — Department screen')).toBeNull();
+    await userEvent.click(boxNamed('All Kitchen screens permissions — Department screen'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(calls('PUT', '/api/permissions/roles/STATION')).toHaveLength(1));
+    expect(bodyOf(calls('PUT', '/api/permissions/roles/STATION')[0]!)).toEqual({ permissions: ['kds.ticket.view', 'kds.ticket.ready'] });
+  });
+
+  it('maps 400 STATION_KDS_ONLY to a plain message', async () => {
+    server = matrix({ CASHIER: CASHIER_CODES, STATION: STATION_CODES });
+    routes['PUT /api/permissions/roles/CASHIER'] = () => errorResponse(400, 'STATION_KDS_ONLY');
+    await renderPage();
+    await userEvent.click(box('Mark tickets or lines Ready and take a Ready back', 'Cashier'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText(/Department screens can only have Kitchen screen permissions. Untick the others/)).toBeInTheDocument();
+  });
+
+  it('an older server without CASHIER / STATION shows both columns empty instead of failing', async () => {
+    await renderPage();
+    expect(box('Take orders and add items to a sent order', 'Cashier')).not.toBeChecked();
+    expect(box('See department tickets (a department screen: only its own department)', 'Department screen')).not.toBeChecked();
   });
 });

@@ -116,6 +116,7 @@ function UsersContent({ currentUserId }: { currentUserId: string }) {
     if (patch.role !== undefined) changes.push(`${ROLE_LABELS[target.role]} → ${ROLE_LABELS[updated.role]}`);
     if (patch.active !== undefined) changes.push(updated.active ? 'Inactive → Active' : 'Active → Inactive');
     if (patch.kitchen_location_id && updated.kitchen_location) changes.push(`kitchen → ${updated.kitchen_location.name}`);
+    if (patch.pos_department_id && updated.pos_department) changes.push(`department → ${updated.pos_department.name}`);
     // The backend clears a user's personal Allow / Block settings when the role changes (Identity 1B).
     const cleared = patch.role !== undefined ? '. Personal Allow / Block permission settings were cleared' : '';
     toast.success({ title: 'User updated', detail: `${target.display_name} · ${changes.join(' · ')}${cleared}` });
@@ -180,6 +181,10 @@ function UsersContent({ currentUserId }: { currentUserId: string }) {
                     {user.kitchen_location ? (
                       // ADR-0019 D-02: the kitchen a Kitchen user works in, next to the role.
                       <span className="truncate text-xs text-ink-secondary">{user.kitchen_location.name}</span>
+                    ) : null}
+                    {user.pos_department ? (
+                      // POS-2 11.5: the department of a Department screen login.
+                      <span className="truncate text-xs text-ink-secondary" data-testid="user-department">{user.pos_department.name}</span>
                     ) : null}
                   </span>
                 </DataCell>

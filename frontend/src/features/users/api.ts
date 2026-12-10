@@ -29,7 +29,8 @@ export function revokeUserSessions(id: string): Promise<void> {
 /** Devices and logins (P1b, design 8.3a): a user's active logins, never a token or hash. */
 export interface UserSessionView {
   id: string;
-  session_class: 'STANDARD' | 'APPROVAL_PHONE';
+  /** POS-2 5.4: STATION_SCREEN = a Department screen login (no end time). */
+  session_class: 'STANDARD' | 'APPROVAL_PHONE' | 'STATION_SCREEN';
   device_label: string | null;
   push_on: boolean;
   lock_screen_ack: boolean;
@@ -38,12 +39,19 @@ export interface UserSessionView {
   user_agent: string | null;
   created_at: string;
   last_used_at: string;
-  idle_expires_at: string;
-  absolute_expires_at: string;
+  /** POS-2 5.4: null = no end (a Department screen stays signed in until it signs out or an Owner ends it). */
+  idle_expires_at: string | null;
+  absolute_expires_at: string | null;
 }
 
 export function listUserSessions(id: string): Promise<UserSessionView[]> {
   return apiClient.get<UserSessionView[]>(`${BASE_PATH}/${encodeURIComponent(id)}/sessions`);
+}
+
+/** POS-2 11.5: the active departments a Department screen login can belong to (the Owner holds the code). */
+export async function listStationDepartments(): Promise<{ id: string; name: string }[]> {
+  const rows = await apiClient.get<{ id: string; name: string; active: boolean }[]>('/api/pos/departments?active=true&limit=500');
+  return rows.filter(row => row.active).map(row => ({ id: row.id, name: row.name }));
 }
 
 /** "End session": that one login is logged out now and its phone notifications stop (204). */

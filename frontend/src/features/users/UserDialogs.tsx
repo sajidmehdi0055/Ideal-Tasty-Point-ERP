@@ -5,6 +5,7 @@ import { ApiError } from '../../lib/api-client';
 import { PASSWORD_MIN_LENGTH, ROLE_LABELS, ROLES, type Role } from '../../lib/auth-types';
 import { listLocations } from '../stock/api';
 import type { StockLocation } from '../stock/types';
+import { listStationDepartments } from './api';
 import { describeUsersError, PASSWORD_TOO_SHORT_MESSAGE, validateTemporaryPassword } from './messages';
 import {
   DISPLAY_NAME_MAX_LENGTH,
@@ -90,9 +91,37 @@ interface UserFieldErrors {
   active?: string;
   temporary_password?: string;
   kitchen_location_id?: string;
+  pos_department_id?: string;
 }
 
-const FIELD_NAMES = ['username', 'display_name', 'role', 'active', 'temporary_password', 'kitchen_location_id'] as const;
+const FIELD_NAMES = ['username', 'display_name', 'role', 'active', 'temporary_password', 'kitchen_location_id', 'pos_department_id'] as const;
+
+/** POS-2 11.5: the hint under the Department select of a Department screen login. */
+export const STATION_LOGIN_HINT =
+  'One login per screen. It stays signed in until the screen signs out or an Owner ends it. Signing in with it on another device signs the first screen out.';
+
+type DepartmentOptions = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; departments: { id: string; name: string }[] };
+
+/** POS-2 11.5: the active POS departments a Department screen can belong to, loaded when the role is Department screen. */
+function useDepartmentOptions(needed: boolean): DepartmentOptions {
+  const [state, setState] = useState<DepartmentOptions | null>(null);
+  const shouldLoad = needed && state === null;
+  useEffect(() => {
+    if (!shouldLoad) return;
+    let ignore = false;
+    listStationDepartments()
+      .then(departments => {
+        if (!ignore) setState({ status: 'live', departments: [...departments].sort((a, b) => a.name.localeCompare(b.name)) });
+      })
+      .catch((error: unknown) => {
+        if (!ignore) setState({ status: 'error', message: describeUsersError(error) });
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [shouldLoad]);
+  return state ?? { status: 'loading' };
+}
 
 /** ADR-0019 D-02: the active KITCHEN locations a Kitchen user can be linked to, loaded when the role is Kitchen. */
 type KitchenOptions = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; kitchens: StockLocation[] };
@@ -141,6 +170,10 @@ function mapUserFormError(error: unknown): { fields: UserFieldErrors; form?: str
         return { fields: { kitchen_location_id: 'This kitchen is inactive. Choose an active kitchen.' } };
       case 'KITCHEN_LOCATION_NOT_ALLOWED':
         return { fields: {}, form: 'Only a Kitchen user is linked to a kitchen.' };
+      case 'STATION_DEPARTMENT_REQUIRED':
+        return { fields: { pos_department_id: 'Choose the department whose tickets this screen shows.' } };
+      case 'STATION_DEPARTMENT_INVALID':
+        return { fields: { pos_department_id: 'Choose an active department of this branch (POS setup → Departments).' } };
       case 'CANNOT_CHANGE_SELF':
         return {
           fields: {},
@@ -180,6 +213,8 @@ export function UserFormDialog({ mode, user, isSelf = false, onCreate, onUpdate,
   const [active, setActive] = useState(user?.active ?? true);
   const [kitchenId, setKitchenId] = useState(user?.kitchen_location?.id ?? '');
   const kitchenOptions = useKitchenOptions(role === 'KITCHEN');
+  const [departmentId, setDepartmentId] = useState(user?.pos_department?.id ?? '');
+  const departmentOptions = useDepartmentOptions(role === 'STATION');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<UserFieldErrors>({});
   const [formError, setFormError] = useState<string>();
@@ -203,6 +238,7 @@ export function UserFormDialog({ mode, user, isSelf = false, onCreate, onUpdate,
     else if (display.length > DISPLAY_NAME_MAX_LENGTH) next.display_name = `Use at most ${DISPLAY_NAME_MAX_LENGTH} characters.`;
     if (!role) next.role = 'Choose a role.';
     if (role === 'KITCHEN' && !kitchenId) next.kitchen_location_id = 'Choose the kitchen this user works in.';
+    if (role === 'STATION' && !departmentId) next.pos_department_id = 'Choose the department whose tickets this screen shows.';
     return next;
   }
 
@@ -221,6 +257,10 @@ export function UserFormDialog({ mode, user, isSelf = false, onCreate, onUpdate,
       if (!isSelf && role !== user.role) patch = { ...patch, role };
       if (!isSelf && active !== user.active) patch = { ...patch, active };
       if (role === 'KITCHEN' && kitchenId !== (user.kitchen_location?.id ?? '')) patch = { ...patch, kitchen_location_id: kitchenId };
+      // POS-2 5.4: sent when the department changes, and with a change of role to Department screen.
+      if (role === 'STATION' && (departmentId !== (user.pos_department?.id ?? '') || role !== user.role)) {
+        patch = { ...patch, pos_department_id: departmentId };
+      }
       if (Object.keys(patch).length === 0) {
         onClose();
         return;
@@ -235,6 +275,7 @@ export function UserFormDialog({ mode, user, isSelf = false, onCreate, onUpdate,
           display_name: displayName.trim(),
           role,
           ...(role === 'KITCHEN' ? { kitchen_location_id: kitchenId } : {}),
+          ...(role === 'STATION' ? { pos_department_id: departmentId } : {}),
           temporary_password: password,
         });
       } else {
@@ -250,11 +291,36 @@ export function UserFormDialog({ mode, user, isSelf = false, onCreate, onUpdate,
 
   const dirty =
     mode === 'create'
-      ? username !== '' || displayName.trim() !== '' || role !== '' || password !== '' || kitchenId !== ''
+      ? username !== '' || displayName.trim() !== '' || role !== '' || password !== '' || kitchenId !== '' || departmentId !== ''
       : displayName.trim() !== (user?.display_name ?? '') ||
         role !== user?.role ||
         active !== user?.active ||
-        (role === 'KITCHEN' && kitchenId !== (user?.kitchen_location?.id ?? ''));
+        (role === 'KITCHEN' && kitchenId !== (user?.kitchen_location?.id ?? '')) ||
+        (role === 'STATION' && departmentId !== (user?.pos_department?.id ?? ''));
+
+  let departmentSelectOptions: SelectOption[] = [];
+  if (departmentOptions.status === 'live') {
+    departmentSelectOptions = departmentOptions.departments.map(department => ({ value: department.id, label: department.name }));
+    const current = user?.pos_department;
+    if (current && !departmentSelectOptions.some(option => option.value === current.id)) {
+      departmentSelectOptions = [{ value: current.id, label: `${current.name} (off)` }, ...departmentSelectOptions];
+    }
+  }
+  let departmentHint = STATION_LOGIN_HINT;
+  if (departmentOptions.status === 'loading') departmentHint = 'Loading departments…';
+  else if (departmentOptions.status === 'error') departmentHint = `Couldn't load the departments: ${departmentOptions.message}`;
+  else if (departmentOptions.status === 'live' && departmentOptions.departments.length === 0) {
+    departmentHint = 'There is no active department yet. Add one under POS setup → Departments first.';
+  }
+  // POS-2 5.2 / 11.5: a role or department change of a Department screen ends its sessions.
+  const stationChange =
+    mode === 'edit' && user && (role !== user.role || (role === 'STATION' && departmentId !== (user.pos_department?.id ?? '')))
+      ? user.role === 'STATION'
+        ? 'Its screen will be signed out.'
+        : role === 'STATION'
+          ? 'This user will be signed out everywhere.'
+          : null
+      : null;
 
   let kitchenSelectOptions: SelectOption[] = [];
   if (kitchenOptions.status === 'live') {
@@ -344,6 +410,26 @@ export function UserFormDialog({ mode, user, isSelf = false, onCreate, onUpdate,
             hint={kitchenHint}
             disabled={submitting || kitchenOptions.status !== 'live'}
           />
+        ) : null}
+
+        {role === 'STATION' ? (
+          <Select
+            label="Department"
+            required
+            placeholder={departmentOptions.status === 'loading' ? 'Loading departments…' : 'Choose a department'}
+            options={departmentSelectOptions}
+            value={departmentSelectOptions.some(option => option.value === departmentId) ? departmentId : ''}
+            onChange={event => setDepartmentId(event.target.value)}
+            error={errors.pos_department_id}
+            hint={departmentHint}
+            disabled={submitting || departmentOptions.status !== 'live'}
+          />
+        ) : null}
+
+        {stationChange ? (
+          <p role="status" className="rounded-control bg-warning-50 px-3 py-2 text-[13px] font-medium text-warning-700" data-testid="station-change-warning">
+            {stationChange}
+          </p>
         ) : null}
 
         {mode === 'edit' ? (
