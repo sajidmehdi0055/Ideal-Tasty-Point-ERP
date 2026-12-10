@@ -62,7 +62,11 @@ export function CartPanel({
 }) {
   const adding = mode.kind === 'ADD';
   return (
-    <aside aria-label="Cart" className="flex min-h-0 flex-col gap-3 rounded-card border border-line bg-canvas p-3 shadow-card">
+    // Sticky and never taller than the window, so Send stays visible while the lines scroll (wide screens).
+    <aside
+      aria-label="Cart"
+      className="flex min-h-0 flex-col gap-3 rounded-card border border-line bg-canvas p-3 shadow-card lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:self-start"
+    >
       {adding ? (
         <div className="flex items-center justify-between gap-2 rounded-control bg-info-50 px-3 py-2 text-[13.5px] font-semibold text-info-700" role="status">
           <span>Adding to {orderLabel(mode.order)}</span>
