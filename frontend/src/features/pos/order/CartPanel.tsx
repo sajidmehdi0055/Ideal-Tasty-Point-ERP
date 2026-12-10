@@ -1,0 +1,299 @@
+import { Button, Input } from '../../../design-system/components';
+import { XIcon } from '../../../design-system/icons';
+import { formatMoney } from '../money';
+import type { OrderType, PosOrder } from '../types';
+import { ADDRESS_MAX, CUSTOMER_NAME_MAX, LINE_QUANTITY_MAX, type CustomerErrors, type CustomerFields, type EntryView } from './cart';
+import { ORDER_TYPE_LABELS, orderLabel, Stepper, TouchButton, Urdu } from './shared';
+
+export type CartMode = { kind: 'NEW' } | { kind: 'ADD'; order: PosOrder };
+
+const TYPES: OrderType[] = ['TAKEAWAY', 'DINE_IN', 'DELIVERY'];
+
+/**
+ * Right side of the Counter (docs/engineering/pos-2-contract.md 11.2): the
+ * cart — name, size, add-ons, instruction, quantity stepper, line total,
+ * remove ✕ (free before Send, R-37) — the order type (Takeaway default ·
+ * Dine-in with a table · Delivery with name, phone, address) and Send.
+ * Lines the menu no longer offers are red and block Send.
+ */
+export function CartPanel({
+  views,
+  serverBlocked,
+  total,
+  mode,
+  orderType,
+  onOrderType,
+  tables,
+  customer,
+  onCustomer,
+  customerErrors,
+  onQuantity,
+  onRemove,
+  onEdit,
+  onSend,
+  onCancelAdd,
+  sending,
+  sendBlocked,
+  failure,
+  onRetry,
+}: {
+  views: EntryView[];
+  /** Lines the server refused at the last Send (409 ITEM_NOT_AVAILABLE / DEAL_CHOICE_INVALID): entry key → text. */
+  serverBlocked: ReadonlyMap<string, string>;
+  total: string;
+  mode: CartMode;
+  orderType: OrderType;
+  onOrderType: (type: OrderType) => void;
+  tables: { id: string; name: string }[];
+  customer: CustomerFields;
+  onCustomer: (change: Partial<CustomerFields>) => void;
+  customerErrors: CustomerErrors;
+  onQuantity: (key: string, quantity: number) => void;
+  onRemove: (key: string) => void;
+  onEdit: (key: string) => void;
+  onSend: () => void;
+  onCancelAdd: () => void;
+  sending: boolean;
+  /** Why Send cannot be pressed now (null = it can). */
+  sendBlocked: string | null;
+  /** The last send did not reach the server (network error, timeout, 5xx): Retry sends the same body with the same key. */
+  failure: string | null;
+  onRetry: () => void;
+}) {
+  const adding = mode.kind === 'ADD';
+  return (
+    // Sticky and never taller than the window, so Send stays visible while the lines scroll (wide screens).
+    <aside
+      aria-label="Cart"
+      className="flex min-h-0 flex-col gap-3 rounded-card border border-line bg-canvas p-3 shadow-card lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:self-start"
+    >
+      {adding ? (
+        <div className="flex items-center justify-between gap-2 rounded-control bg-info-50 px-3 py-2 text-[13.5px] font-semibold text-info-700" role="status">
+          <span>Adding to {orderLabel(mode.order)}</span>
+          <Button size="xs" variant="secondary" onClick={onCancelAdd}>
+            New order instead
+          </Button>
+        </div>
+      ) : (
+        <OrderTypeFields
+          orderType={orderType}
+          onOrderType={onOrderType}
+          tables={tables}
+          customer={customer}
+          onCustomer={onCustomer}
+          errors={customerErrors}
+        />
+      )}
+
+      <div className="flex min-h-[120px] flex-1 flex-col overflow-y-auto">
+        {views.length === 0 ? (
+          <p className="m-auto p-4 text-center text-[13.5px] text-ink-muted">Tap an item to start the order.</p>
+        ) : (
+          <ul className="flex flex-col divide-y divide-line" aria-label="Cart lines">
+            {views.map(view => (
+              <CartLineRow
+                key={view.entry.key}
+                view={view}
+                serverProblem={serverBlocked.get(view.entry.key) ?? null}
+                onQuantity={quantity => onQuantity(view.entry.key, quantity)}
+                onRemove={() => onRemove(view.entry.key)}
+                onEdit={() => onEdit(view.entry.key)}
+              />
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-2 border-t border-line pt-3">
+        <p className="flex items-baseline justify-between text-[18px] font-extrabold text-ink">
+          <span>{adding ? 'Added items' : 'Total'}</span>
+          <span className="tabular-nums" data-testid="cart-total">
+            {formatMoney(total)}
+          </span>
+        </p>
+        {failure ? (
+          <div role="alert" className="flex flex-col gap-2 rounded-control border border-danger-50 bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+            <span>{failure}</span>
+            <Button variant="danger" onClick={onRetry} loading={sending}>
+              Retry sending
+            </Button>
+          </div>
+        ) : null}
+        {sendBlocked && views.length > 0 && !failure ? (
+          <p className="text-[12.5px] font-medium text-warning-700" data-testid="send-blocked">
+            {sendBlocked}
+          </p>
+        ) : null}
+        {/* POS-3 adds "Pay & Send" next to this button (contract 12.4). */}
+        <div className="flex gap-2">
+          <Button
+            onClick={onSend}
+            loading={sending && !failure}
+            disabled={views.length === 0 || sendBlocked !== null || failure !== null}
+            className="min-h-14 flex-1 text-[16px]!"
+            aria-keyshortcuts="Control+Enter"
+          >
+            {adding ? 'Send added items' : 'Send to kitchen'}
+          </Button>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+function CartLineRow({
+  view,
+  serverProblem,
+  onQuantity,
+  onRemove,
+  onEdit,
+}: {
+  view: EntryView;
+  serverProblem: string | null;
+  onQuantity: (quantity: number) => void;
+  onRemove: () => void;
+  onEdit: () => void;
+}) {
+  const problem =
+    serverProblem ??
+    (view.problem === 'NOT_AVAILABLE' ? 'Not available today' : view.problem === 'DEAL_CHANGED' ? 'This deal changed on the menu — remove it and add it again' : null);
+  return (
+    <li className={`flex flex-col gap-1.5 py-2 ${problem ? 'rounded-control bg-danger-50 px-2' : ''}`} data-testid={`cart-line-${view.entry.key}`} data-problem={problem ? 'true' : undefined}>
+      <div className="flex items-start gap-2">
+        <button type="button" onClick={onEdit} className="min-w-0 flex-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" aria-label={`Change ${view.name}`}>
+          <span className="block text-[14px] font-bold text-ink">{view.name}</span>
+          <Urdu className="block text-[13px] text-ink-secondary">{view.nameUr}</Urdu>
+          {view.detail.map(text => (
+            <span key={text} className="block text-[12.5px] text-ink-secondary">
+              {text}
+            </span>
+          ))}
+          {view.addonNames.length > 0 ? <span className="block text-[12.5px] text-ink-secondary">+ {view.addonNames.join(', ')}</span> : null}
+          {view.instruction ? <span className="block text-[12.5px] font-medium text-warning-700">“{view.instruction}”</span> : null}
+        </button>
+        <span className="shrink-0 text-[14px] font-bold tabular-nums text-ink">{view.total ? formatMoney(view.total) : '—'}</span>
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label={`Remove ${view.name}`}
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control text-ink-muted hover:bg-canvas-hover hover:text-danger-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+        >
+          <XIcon className="h-4 w-4" />
+        </button>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Stepper
+          value={view.entry.quantity}
+          min={1}
+          max={LINE_QUANTITY_MAX}
+          onChange={onQuantity}
+          label={`Quantity of ${view.name}`}
+          disabled={!view.scalable}
+        />
+        {!view.scalable ? <span className="text-[11.5px] text-ink-muted">Tap the deal to change it</span> : null}
+      </div>
+      {view.priceNote ? (
+        <p className="text-[12.5px] font-semibold text-warning-700" data-testid="price-note">
+          {view.priceNote}
+        </p>
+      ) : null}
+      {problem ? (
+        <p className="text-[12.5px] font-semibold text-danger-700" data-testid="line-problem">
+          {problem}
+        </p>
+      ) : null}
+    </li>
+  );
+}
+
+function OrderTypeFields({
+  orderType,
+  onOrderType,
+  tables,
+  customer,
+  onCustomer,
+  errors,
+}: {
+  orderType: OrderType;
+  onOrderType: (type: OrderType) => void;
+  tables: { id: string; name: string }[];
+  customer: CustomerFields;
+  onCustomer: (change: Partial<CustomerFields>) => void;
+  errors: CustomerErrors;
+}) {
+  return (
+    <div className="flex flex-col gap-2.5">
+      <div role="tablist" aria-label="Order type" className="grid grid-cols-3 gap-1.5">
+        {TYPES.map(type => (
+          <button
+            key={type}
+            type="button"
+            role="tab"
+            aria-selected={orderType === type}
+            onClick={() => onOrderType(type)}
+            className={`min-h-12 rounded-control border text-[14px] font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
+              orderType === type ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink hover:bg-canvas-hover'
+            }`}
+          >
+            {ORDER_TYPE_LABELS[type]}
+          </button>
+        ))}
+      </div>
+      {orderType === 'DINE_IN' ? (
+        <fieldset className="flex flex-col gap-1.5">
+          <legend className="mb-1 text-[13px] font-semibold text-ink">Table</legend>
+          {tables.length === 0 ? (
+            <p className="text-[12.5px] text-warning-700">No table is set up. An Owner adds tables under POS setup → Tables.</p>
+          ) : (
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(64px,1fr))] gap-1.5">
+              {tables.map(table => (
+                <TouchButton key={table.id} pressed={customer.tableId === table.id} onClick={() => onCustomer({ tableId: table.id })} className="text-center" label={`Table ${table.name}`}>
+                  {table.name}
+                </TouchButton>
+              ))}
+            </div>
+          )}
+          {errors.tableId ? (
+            <p role="alert" className="text-[12.5px] font-medium text-danger-600">
+              {errors.tableId}
+            </p>
+          ) : null}
+        </fieldset>
+      ) : (
+        <div className="grid grid-cols-2 gap-2">
+          <Input
+            label={orderType === 'DELIVERY' ? 'Customer name' : 'Name (optional)'}
+            value={customer.name}
+            maxLength={CUSTOMER_NAME_MAX + 10}
+            onChange={event => onCustomer({ name: event.target.value })}
+            error={errors.name}
+            autoComplete="off"
+            required={orderType === 'DELIVERY'}
+          />
+          <Input
+            label={orderType === 'DELIVERY' ? 'Phone' : 'Phone (optional)'}
+            value={customer.phone}
+            inputMode="tel"
+            onChange={event => onCustomer({ phone: event.target.value })}
+            error={errors.phone}
+            autoComplete="off"
+            required={orderType === 'DELIVERY'}
+          />
+          {orderType === 'DELIVERY' ? (
+            <div className="col-span-2">
+              <Input
+                label="Delivery address"
+                value={customer.address}
+                maxLength={ADDRESS_MAX + 10}
+                onChange={event => onCustomer({ address: event.target.value })}
+                error={errors.address}
+                autoComplete="off"
+                required
+              />
+            </div>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}

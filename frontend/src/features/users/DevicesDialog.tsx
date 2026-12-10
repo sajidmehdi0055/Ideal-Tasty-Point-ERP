@@ -16,6 +16,13 @@ export function browserOf(userAgent: string | null): string {
   return `${device}, ${browser}`;
 }
 
+/** When the login ends by itself; a Department screen (POS-2 5.4: end times null) never does. */
+export function sessionEndText(session: UserSessionView): string {
+  if (session.login_expired) return 'Logged out (unused too long). End session to stop its phone notifications.';
+  if (session.idle_expires_at === null || session.absolute_expires_at === null) return 'Until signed out';
+  return `Logged out at ${formatDateTime(session.idle_expires_at)} if unused; at the latest ${formatDateTime(session.absolute_expires_at)}`;
+}
+
 type Load = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; sessions: UserSessionView[] };
 
 /**
@@ -74,6 +81,7 @@ export function DevicesDialog({ user, onClose }: { user: UserSummary; onClose: (
                   <span className="flex flex-wrap items-center gap-1.5 font-semibold text-ink">
                     {session.device_label ?? browserOf(session.user_agent)}
                     {session.session_class === 'APPROVAL_PHONE' ? <Badge tone="info">Approval phone</Badge> : null}
+                    {session.session_class === 'STATION_SCREEN' ? <Badge tone="info">Department screen</Badge> : null}
                     <Badge tone={session.push_on ? 'success' : 'neutral'} dot>{session.push_on ? 'Notifications on' : 'Notifications off'}</Badge>
                     {session.lock_screen_ack ? <Badge tone="neutral">Screen-lock tick</Badge> : null}
                     {session.login_expired ? <Badge tone="warning">Login expired, still receives alerts</Badge> : null}
@@ -82,9 +90,7 @@ export function DevicesDialog({ user, onClose }: { user: UserSummary; onClose: (
                     Logged in {formatDateTime(session.created_at)} · last used {formatDateTime(session.last_used_at)}
                   </span>
                   <span className="text-ink-muted">
-                    {session.login_expired
-                      ? 'Logged out (unused too long). End session to stop its phone notifications.'
-                      : `Logged out at ${formatDateTime(session.idle_expires_at)} if unused; at the latest ${formatDateTime(session.absolute_expires_at)}`}
+                    {sessionEndText(session)}
                   </span>
                 </div>
                 <Button size="sm" variant="secondary" onClick={() => setConfirming(session)} disabled={ending}

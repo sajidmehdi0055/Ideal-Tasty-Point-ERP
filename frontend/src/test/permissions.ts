@@ -49,6 +49,12 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   // POS-1 (docs/engineering/pos-1-contract.md section 4).
   'menu.manage': ['menu.view'],
   'menu.price': ['menu.view'],
+  // POS-2 (docs/engineering/pos-2-contract.md 4.2).
+  'pos.order.create': ['menu.view', 'pos.order.view'],
+  'pos.order.done': ['pos.order.view'],
+  'pos.day.manage': ['pos.order.view'],
+  'menu.availability': ['menu.view'],
+  'kds.ticket.ready': ['kds.ticket.view'],
 };
 
 const entry = (group: string, code: string, label: string, owner_only = false): CatalogEntry => ({
@@ -101,7 +107,14 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('POS menu', 'menu.view', 'See the menu, deals, add-ons, prices and departments'),
   entry('POS menu', 'menu.manage', "Create and edit categories, items, sizes, add-ons and deals; switch them on or off; set an item's department"),
   entry('POS menu', 'menu.price', 'Set and change prices of sizes, deals and add-ons; see price history'),
+  entry('POS menu', 'menu.availability', 'Switch an item or deal "not available today" and back'),
   entry('POS setup', 'pos.setup', 'Departments, POS counters and tables'),
+  entry('POS orders', 'pos.order.view', 'See the order board and orders, with prices; the POS start data (counters, tables)'),
+  entry('POS orders', 'pos.order.create', 'Take orders and add items to a sent order'),
+  entry('POS orders', 'pos.order.done', 'Mark an order Done at hand-over (also closes tickets not marked Ready, after a confirmation)'),
+  entry('POS orders', 'pos.day.manage', 'Start and close the business day'),
+  entry('Kitchen screens', 'kds.ticket.view', "See department tickets (a department screen: only its own department)"),
+  entry('Kitchen screens', 'kds.ticket.ready', 'Mark tickets or lines Ready and take a Ready back'),
   entry('Administration', 'users.manage', 'Users, password resets, permissions', true),
   entry('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
 ];
@@ -119,11 +132,19 @@ export const STORE_KEEPER_CODES: PermissionCode[] = [
   'item.view', 'location.view', 'transfer.view', 'transfer.send', 'requisition.view', 'requisition.fulfil', 'count.view', 'count.enter',
 ];
 
-/** Starting values: Owner everything, Manager every grantable code, Store Keeper STORE_KEEPER_CODES, Kitchen KITCHEN_CODES. */
+/** POS-2 4.1 Cashier starting values (migration 202612130010 part 16; pos.day.manage by owner O-2, 2026-12-11). */
+export const CASHIER_CODES: PermissionCode[] = ['menu.view', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage'];
+
+/** POS-2 4.1 Department screen (STATION) starting values: only kds.* codes, ever (4.3). */
+export const STATION_CODES: PermissionCode[] = ['kds.ticket.view', 'kds.ticket.ready'];
+
+/** Starting values: Owner everything, Manager every grantable code, Store Keeper, Kitchen, Cashier and Station their lists. */
 export function defaultPermissions(role: Role): PermissionCode[] {
   if (role === 'OWNER') return [...ALL_CODES];
   if (role === 'MANAGER') return [...GRANTABLE_CODES];
   if (role === 'KITCHEN') return [...KITCHEN_CODES];
   if (role === 'STORE_KEEPER') return [...STORE_KEEPER_CODES];
+  if (role === 'CASHIER') return [...CASHIER_CODES];
+  if (role === 'STATION') return [...STATION_CODES];
   return [];
 }

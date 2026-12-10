@@ -1,19 +1,24 @@
 import { apiClient } from '../../lib/api-client';
 import { getPage, queryString, type PageResult } from '../../lib/paging';
 import type {
+  AddLinesBody,
   AddonGroupInput,
   AddonGroupPatch,
   AddonGroupRow,
   AddonInput,
   AddonPatch,
+  BusinessDay,
   CategoryInput,
   CategoryPatch,
   CategoryRow,
   CreateDeal,
   CreateItem,
+  CreateOrderBody,
   DealPartInput,
   DepartmentRow,
+  DoneBody,
   ItemPatch,
+  KitchenStatus,
   Kind,
   MenuItem,
   MenuItemRow,
@@ -22,6 +27,9 @@ import type {
   PriceHistoryRow,
   PriceRow,
   PriceTarget,
+  PosOrder,
+  PosOrderRow,
+  PosStart,
   SetupInput,
   SetupPatch,
   SetupRow,
@@ -100,6 +108,8 @@ export interface ItemListQuery extends ListQuery {
   kind?: Kind | undefined;
   category_id?: string | undefined;
   department_id?: string | undefined;
+  /** POS-2 6.9: "Hidden today" list (`available=false`). */
+  available?: boolean | undefined;
 }
 export function listItems(query: ItemListQuery): Promise<MenuPage<MenuItemRow>> {
   return page<MenuItemRow>('/api/pos/menu/items', { ...query });
@@ -160,4 +170,67 @@ export function savePrices(changes: PriceChange[]): Promise<Saved<PriceChangeRes
 export type PriceHistoryOf = { size_id: string } | { addon_id: string } | { item_id: string };
 export function listPriceHistory(of: PriceHistoryOf, query: { limit?: number; cursor?: string | null } = {}): Promise<MenuPage<PriceHistoryRow>> {
   return page<PriceHistoryRow>('/api/pos/menu/price-history', { ...of, ...query });
+}
+
+// ---------------------------------------------------------------------------
+// POS-2 (docs/engineering/pos-2-contract.md 6.3 – 6.9): the Counter, the order
+// board, the business day and "not available today".
+// ---------------------------------------------------------------------------
+export const IDEMPOTENCY_HEADER = 'Idempotency-Key';
+
+/** 6.3: one request opens the POS screen (the menu comes from the cache). */
+export function getPosStart(): Promise<PosStart> {
+  return apiClient.get<PosStart>('/api/pos/start');
+}
+
+/** 6.5: create and send (`Idempotency-Key` required; a retry with the same key and body gets the first answer). */
+export function createOrder(body: CreateOrderBody, idempotencyKey: string): Promise<PosOrder> {
+  return apiClient.post<PosOrder>('/api/pos/orders', body, { headers: { [IDEMPOTENCY_HEADER]: idempotencyKey } });
+}
+
+/** 6.6: add items to a sent order (a new batch → new tickets with only the new lines). */
+export function addOrderLines(orderId: string, body: AddLinesBody, idempotencyKey: string): Promise<PosOrder> {
+  return apiClient.post<PosOrder>(`/api/pos/orders/${id(orderId)}/lines`, body, { headers: { [IDEMPOTENCY_HEADER]: idempotencyKey } });
+}
+
+/** 6.7: hand-over. `confirm_not_ready: true` marks the open lines Ready by the caller first (R-39). */
+export function markOrderDone(orderId: string, body: DoneBody = {}): Promise<PosOrder> {
+  return apiClient.post<PosOrder>(`/api/pos/orders/${id(orderId)}/done`, body);
+}
+
+export function getOrder(orderId: string): Promise<PosOrder> {
+  return apiClient.get<PosOrder>(`/api/pos/orders/${id(orderId)}`);
+}
+
+export interface OrderListQuery {
+  state: KitchenStatus;
+  day_id?: string | undefined;
+  search?: string | undefined;
+  limit?: number | undefined;
+  cursor?: string | null | undefined;
+}
+/** 6.8: IN_KITCHEN / READY oldest first; DONE newest first. */
+export async function listOrders(query: OrderListQuery): Promise<PageResult<PosOrderRow>> {
+  const result = await getPage<PosOrderRow>(`/api/pos/orders${queryString({ ...query })}`);
+  return { rows: result.rows, nextCursor: result.nextCursor };
+}
+
+/** 6.4: start the business day (`409 DAY_ALREADY_OPEN` with `day`). */
+export function startDay(): Promise<BusinessDay> {
+  return apiClient.post<BusinessDay>('/api/pos/days/start', {});
+}
+
+/** 6.4: close the day (`409 DAY_HAS_OPEN_ORDERS` with `count` and `orders`). */
+export function closeDay(dayId: string): Promise<BusinessDay> {
+  return apiClient.post<BusinessDay>(`/api/pos/days/${id(dayId)}/close`, {});
+}
+
+export async function listDays(query: { limit?: number; cursor?: string | null } = {}): Promise<PageResult<BusinessDay>> {
+  const result = await getPage<BusinessDay>(`/api/pos/days${queryString({ ...query })}`);
+  return { rows: result.rows, nextCursor: result.nextCursor };
+}
+
+/** 6.9: "not available today" and back (`menu.availability`). */
+export function setItemAvailability(itemId: string, available: boolean): Promise<Saved<MenuItemRow>> {
+  return write<MenuItemRow>('PATCH', `/api/pos/menu/items/${id(itemId)}/availability`, { available });
 }

@@ -18,6 +18,8 @@ export interface CreateUserInput {
   role: Role;
   /** ADR-0019 D-02: required for a Kitchen user, never sent for other roles. */
   kitchen_location_id?: string;
+  /** POS-2 5.4: required for a Department screen (STATION), never sent for other roles. */
+  pos_department_id?: string;
   temporary_password: string;
 }
 
@@ -27,6 +29,8 @@ export interface UpdateUserInput {
   active?: boolean;
   /** ADR-0019 D-02: the Kitchen user's kitchen (required when the role changes to Kitchen). */
   kitchen_location_id?: string;
+  /** POS-2 5.4: the Department screen's department (required when the role changes to STATION). */
+  pos_department_id?: string;
 }
 
 /** Contract field rules: username 3–50 of letters, digits, `.`, `_`, `-`; display name 1–100 (trimmed). */

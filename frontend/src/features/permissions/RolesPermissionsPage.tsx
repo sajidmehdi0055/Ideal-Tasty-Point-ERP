@@ -24,7 +24,15 @@ import { ROLE_LABELS, type PermissionCode } from '../../lib/auth-types';
 import { getPermissionMatrix, putRolePermissions } from './api';
 import { describePermissionError } from './messages';
 import { withDependents, withRequirements } from './requires';
-import { EDITABLE_ROLES, groupCatalog, type EditableRole, type PermissionInfo, type PermissionMatrix } from './types';
+import {
+  EDITABLE_ROLES,
+  groupCatalog,
+  STATION_KDS_ONLY_HINT,
+  stationMayHold,
+  type EditableRole,
+  type PermissionInfo,
+  type PermissionMatrix,
+} from './types';
 
 type Draft = Record<EditableRole, ReadonlySet<PermissionCode>>;
 
@@ -37,14 +45,26 @@ const COLUMNS: readonly ColumnDef[] = [
   { id: 'MANAGER', label: 'Manager', required: true, minWidth: 120, defaultWidth: 150, resizable: false },
   { id: 'STORE_KEEPER', label: 'Store Keeper', required: true, minWidth: 130, defaultWidth: 160, resizable: false },
   { id: 'KITCHEN', label: 'Kitchen', required: true, minWidth: 110, defaultWidth: 140, resizable: false },
+  // POS-2 11.5: two new columns.
+  { id: 'CASHIER', label: 'Cashier', required: true, minWidth: 110, defaultWidth: 140, resizable: false },
+  { id: 'STATION', label: 'Department screen', required: true, minWidth: 150, defaultWidth: 170, resizable: false },
 ];
+
+const EMPTY_DRAFT: Draft = { MANAGER: new Set(), STORE_KEEPER: new Set(), KITCHEN: new Set(), CASHIER: new Set(), STATION: new Set() };
 
 function draftFrom(matrix: PermissionMatrix): Draft {
   return {
     MANAGER: new Set(matrix.roles.MANAGER),
     STORE_KEEPER: new Set(matrix.roles.STORE_KEEPER),
     KITCHEN: new Set(matrix.roles.KITCHEN ?? []),
+    CASHIER: new Set(matrix.roles.CASHIER ?? []),
+    STATION: new Set(matrix.roles.STATION ?? []),
   };
+}
+
+/** POS-2 4.3: a cell the role can never hold (owner-only rows; non-kds.* rows of the Department screen column). */
+function blockedFor(role: EditableRole, item: Pick<PermissionInfo, 'code' | 'owner_only'>): boolean {
+  return item.owner_only || (role === 'STATION' && !stationMayHold(item.code));
 }
 
 function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
@@ -58,6 +78,7 @@ function MatrixCheckbox({
   indeterminate = false,
   disabled = false,
   changed = false,
+  hint,
   onChange,
 }: {
   label: string;
@@ -65,6 +86,8 @@ function MatrixCheckbox({
   indeterminate?: boolean;
   disabled?: boolean;
   changed?: boolean;
+  /** Why the box cannot be ticked (shown on hover, read by screen readers). */
+  hint?: string;
   onChange?: (checked: boolean) => void;
 }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -77,6 +100,8 @@ function MatrixCheckbox({
         ref={ref}
         type="checkbox"
         aria-label={label}
+        title={hint}
+        {...(hint ? { 'aria-description': hint } : {})}
         checked={checked}
         disabled={disabled}
         onChange={event => onChange?.(event.target.checked)}
@@ -107,7 +132,7 @@ function MatrixContent() {
   const [loadError, setLoadError] = useState('');
   const [reloadToken, setReloadToken] = useState(0);
   const [matrix, setMatrix] = useState<PermissionMatrix | null>(null);
-  const [draft, setDraft] = useState<Draft>({ MANAGER: new Set(), STORE_KEEPER: new Set(), KITCHEN: new Set() });
+  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string>();
 
@@ -167,11 +192,13 @@ function MatrixContent() {
     setDraft(current => {
       const next = new Set(current[role]);
       if (checked) {
-        for (const code of withRequirements(codes, catalog)) if (!ownerOnly.has(code)) next.add(code);
+        for (const code of withRequirements(codes, catalog)) {
+          if (!ownerOnly.has(code) && (role !== 'STATION' || stationMayHold(code))) next.add(code);
+        }
         // ADR-0018 update: giving a role "Receive a transfer" also pre-ticks
         // "Receive more than was sent" (the Owner can untick it before saving).
-        // Not for Kitchen: its starting set leaves it out (design 1.4a).
-        if (role !== 'KITCHEN' && codes.includes(RECEIVE) && !current[role].has(RECEIVE)
+        // Not for Kitchen: its starting set leaves it out (design 1.4a). Never for a Department screen (kds.* only).
+        if (role !== 'KITCHEN' && role !== 'STATION' && codes.includes(RECEIVE) && !current[role].has(RECEIVE)
           && catalog.some(item => item.code === RECEIVE_EXCESS)) {
           next.add(RECEIVE_EXCESS);
         }
@@ -242,17 +269,21 @@ function MatrixContent() {
         <DataCell>
           <MatrixCheckbox label={`${item.label} — Owner`} checked disabled />
         </DataCell>
-        {EDITABLE_ROLES.map(role => (
-          <DataCell key={role}>
-            <MatrixCheckbox
-              label={`${item.label} — ${ROLE_LABELS[role]}`}
-              checked={!item.owner_only && draft[role].has(item.code)}
-              disabled={item.owner_only || saving}
-              changed={!!saved && draft[role].has(item.code) !== saved[role].has(item.code)}
-              onChange={checked => setCodes(role, [item.code], checked)}
-            />
-          </DataCell>
-        ))}
+        {EDITABLE_ROLES.map(role => {
+          const blocked = blockedFor(role, item);
+          return (
+            <DataCell key={role}>
+              <MatrixCheckbox
+                label={`${item.label} — ${ROLE_LABELS[role]}`}
+                checked={!blocked && draft[role].has(item.code)}
+                disabled={blocked || saving}
+                changed={!!saved && draft[role].has(item.code) !== saved[role].has(item.code)}
+                {...(role === 'STATION' && !item.owner_only && blocked ? { hint: STATION_KDS_ONLY_HINT } : {})}
+                onChange={checked => setCodes(role, [item.code], checked)}
+              />
+            </DataCell>
+          );
+        })}
       </DataRow>
     );
   }
@@ -265,12 +296,13 @@ function MatrixContent() {
     body = (
       <DataTable settings={settings} ariaLabel="Permissions by role" maxHeight="calc(100vh - 300px)">
         {groups.map(({ group, items }) => {
-          const grantable = items.filter(item => !item.owner_only).map(item => item.code);
+          const grantableFor = (role: EditableRole) => items.filter(item => !blockedFor(role, item)).map(item => item.code);
           return [
             <DataRow key={`group-${group}`} className="bg-canvas-sunken hover:bg-canvas-sunken" data-testid={`group-${group}`}>
               <DataCell className="text-xs! font-semibold uppercase tracking-wide text-ink-secondary!">{group}</DataCell>
               <DataCell />
               {EDITABLE_ROLES.map(role => {
+                const grantable = grantableFor(role);
                 const ticked = grantable.filter(code => draft[role].has(code)).length;
                 return (
                   <DataCell key={role}>
@@ -315,7 +347,8 @@ function MatrixContent() {
         <DataTableToolbar
           start={
             <p className="text-[13px] text-ink-secondary">
-              Tick what Managers, Store Keepers and Kitchen users may do. “Owner only” rows cannot be given to other roles.
+              Tick what Managers, Store Keepers, Kitchen users, Cashiers and Department screens may do. “Owner only” rows cannot be
+              given to other roles.
             </p>
           }
           end={
@@ -335,6 +368,10 @@ function MatrixContent() {
           to a Kitchen user, such as receipts or purchase orders, show the whole branch. “Receive more than was sent” is meant
           for the store and Managers, not for Kitchen users (an Owner may still give it). Ticking “Receive a transfer” for the
           Manager or Store Keeper also ticks “Receive more than was sent”; untick it if not wanted.
+        </p>
+        <p className="mx-4 mb-3 rounded-control bg-info-50 px-3.5 py-2 text-[12.5px] text-info-700" data-testid="station-note">
+          {STATION_KDS_ONLY_HINT}: a Department screen is one login per kitchen screen and only ever sees its own
+          department’s tickets. Cashiers start with the menu, the order permissions and starting / closing the day.
         </p>
         <p className="mx-4 mb-3 rounded-control bg-info-50 px-3.5 py-2 text-[12.5px] text-info-700" data-testid="count-note">
           Stock count is blind: counters do not see the system quantity. Someone who also has “Balances and movements” (stock.view) can

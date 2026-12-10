@@ -35,6 +35,10 @@ const loaders = {
   posPrices: () => import('../features/pos/setup/PricesPage'),
   posPlaces: () => import('../features/pos/setup/PlacesPages'),
   posPreview: () => import('../features/pos/setup/PreviewPage'),
+  // POS-2 (docs/engineering/pos-2-contract.md 11.1): the Counter and Business days share the chunk `posOrder`;
+  // the Kitchen screens page (`kds`) is built by the Frontend-KDS agent in features/kitchen-screen.
+  posOrder: () => import('../features/pos/order'),
+  kds: () => import('../features/kitchen-screen/KdsPage'),
 } satisfies Record<string, Loader>;
 
 type LoaderKey = keyof typeof loaders;
@@ -81,6 +85,9 @@ export const Screens = {
   PosCountersPage: screen('posPlaces', 'PosCountersPage'),
   PosTablesPage: screen('posPlaces', 'PosTablesPage'),
   PosPreviewPage: screen('posPreview', 'PosPreviewPage'),
+  PosPage: screen('posOrder', 'PosPage'),
+  PosDaysPage: screen('posOrder', 'DaysPage'),
+  KdsPage: screen('kds', 'KdsPage'),
 };
 
 /** Sidebar path → the chunk to preload (the first path segment decides). */
@@ -101,6 +108,8 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/admin\/import/, 'dataImport'],
   [/^\/notifications/, 'notificationCentre'],
   [/^\/pos-setup/, 'posMenu'],
+  [/^\/pos(\/|$)/, 'posOrder'],
+  [/^\/kds/, 'kds'],
 ];
 
 const started = new Set<LoaderKey>();

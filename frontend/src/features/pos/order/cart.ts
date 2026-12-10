@@ -1,0 +1,449 @@
+import { formatMoney, toPaisa } from '../money';
+import type {
+  CartDealLine,
+  CartItemLine,
+  CartLine,
+  DealPartChoice,
+  Money,
+  SellingAddon,
+  SellingAddonGroup,
+  SellingDealOption,
+  SellingDealPart,
+  SellingItem,
+  SellingMenu,
+  SellingSize,
+} from '../types';
+
+/**
+ * The POS cart (docs/engineering/pos-2-contract.md 11.2): browser only, no
+ * request while it is built. Every amount is computed from the selling menu
+ * held by the menu cache, in BigInt paisa (money.ts), never floats. Each entry
+ * remembers the prices it was added at (`seen`), so a menu price change shows
+ * "Price changed: 1,200 → 1,250" on the line before Send.
+ */
+export const INSTRUCTION_MAX_LENGTH = 140;
+export const LINE_QUANTITY_MAX = 99;
+export const CART_LINES_MAX = 50;
+export const ADDONS_PER_LINE_MAX = 10;
+
+export interface CartItemEntry {
+  key: string;
+  kind: 'ITEM';
+  itemId: string;
+  sizeId: string;
+  addonIds: string[];
+  instruction: string;
+  quantity: number;
+  /** Prices when added: `size:<id>` / `addon:<id>` → price. */
+  seen: Record<string, Money>;
+}
+
+export interface CartDealPartEntry {
+  partId: string;
+  sizeId: string;
+  /** For the whole deal line (part quantity × deal quantity, possibly split over options). */
+  quantity: number;
+  addonIds: string[];
+  instruction: string;
+}
+
+export interface CartDealEntry {
+  key: string;
+  kind: 'DEAL';
+  itemId: string;
+  quantity: number;
+  parts: CartDealPartEntry[];
+  /** Prices when added: `deal:<item id>` and `addon:<id>` → price. */
+  seen: Record<string, Money>;
+}
+
+export type CartEntry = CartItemEntry | CartDealEntry;
+
+// ---------------------------------------------------------------------------
+// Menu index
+// ---------------------------------------------------------------------------
+export interface MenuIndex {
+  menu: SellingMenu;
+  items: Map<string, SellingItem>;
+  /** size id → its ITEM and size. */
+  sizes: Map<string, { item: SellingItem; size: SellingSize }>;
+  addons: Map<string, SellingAddon>;
+  groups: Map<string, SellingAddonGroup>;
+}
+
+export function indexMenu(menu: SellingMenu): MenuIndex {
+  const items = new Map<string, SellingItem>();
+  const sizes = new Map<string, { item: SellingItem; size: SellingSize }>();
+  for (const category of menu.categories) {
+    for (const item of category.items) {
+      items.set(item.id, item);
+      if (item.kind === 'ITEM') for (const size of item.sizes) sizes.set(size.id, { item, size });
+    }
+  }
+  const addons = new Map<string, SellingAddon>();
+  const groups = new Map<string, SellingAddonGroup>();
+  for (const group of menu.addon_groups) {
+    groups.set(group.id, group);
+    for (const addon of group.addons) addons.set(addon.id, addon);
+  }
+  return { menu, items, sizes, addons, groups };
+}
+
+/** The add-ons an item (or a deal option's item) offers, in group order. */
+export function offeredAddons(index: MenuIndex, groupIds: readonly string[]): { group: SellingAddonGroup; addons: SellingAddon[] }[] {
+  return groupIds
+    .map(id => index.groups.get(id))
+    .filter((group): group is SellingAddonGroup => group !== undefined && group.addons.length > 0)
+    .map(group => ({ group, addons: group.addons }));
+}
+
+function offeredAddonIds(index: MenuIndex, groupIds: readonly string[]): Set<string> {
+  return new Set(offeredAddons(index, groupIds).flatMap(entry => entry.addons.map(addon => addon.id)));
+}
+
+/** The deal's price: its one size (POS-1: a deal has exactly one size). */
+export function dealPrice(deal: SellingItem): Money | null {
+  return deal.sizes[0]?.price ?? null;
+}
+
+/** The lowest size price, for the "from" price on a tile. */
+export function fromPrice(item: SellingItem): Money | null {
+  let best: bigint | null = null;
+  let text: Money | null = null;
+  for (const size of item.sizes) {
+    const paisa = toPaisa(size.price);
+    if (paisa !== null && (best === null || paisa < best)) {
+      best = paisa;
+      text = size.price;
+    }
+  }
+  return text;
+}
+
+// ---------------------------------------------------------------------------
+// Money
+// ---------------------------------------------------------------------------
+export function paisaToMoney(paisa: bigint): Money {
+  const negative = paisa < 0n;
+  const value = negative ? -paisa : paisa;
+  return `${negative ? '-' : ''}${(value / 100n).toString()}.${(value % 100n).toString().padStart(2, '0')}`;
+}
+
+function paisaOf(price: Money | undefined): bigint | null {
+  return price === undefined ? null : toPaisa(price);
+}
+
+/** A price source: the current menu or the prices an entry was added at. */
+type PriceOf = (key: string) => Money | undefined;
+
+export function menuPrices(index: MenuIndex): PriceOf {
+  return key => {
+    const [kind, id = ''] = key.split(':');
+    if (kind === 'size') return index.sizes.get(id)?.size.price;
+    if (kind === 'addon') return index.addons.get(id)?.price;
+    if (kind === 'deal') {
+      const deal = index.items.get(id);
+      return deal && deal.kind === 'DEAL' ? (dealPrice(deal) ?? undefined) : undefined;
+    }
+    return undefined;
+  };
+}
+
+/** Line total in paisa from a price source; null when a price is missing. */
+function lineTotalWith(entry: CartEntry, priceOf: PriceOf): bigint | null {
+  if (entry.kind === 'ITEM') {
+    let unit = paisaOf(priceOf(`size:${entry.sizeId}`));
+    if (unit === null) return null;
+    for (const addonId of entry.addonIds) {
+      const price = paisaOf(priceOf(`addon:${addonId}`));
+      if (price === null) return null;
+      unit += price;
+    }
+    return unit * BigInt(entry.quantity);
+  }
+  const deal = paisaOf(priceOf(`deal:${entry.itemId}`));
+  if (deal === null) return null;
+  let total = deal * BigInt(entry.quantity);
+  for (const part of entry.parts) {
+    for (const addonId of part.addonIds) {
+      const price = paisaOf(priceOf(`addon:${addonId}`));
+      if (price === null) return null;
+      total += price * BigInt(part.quantity);
+    }
+  }
+  return total;
+}
+
+export function seenPrices(entry: CartEntry): PriceOf {
+  return key => entry.seen[key];
+}
+
+/** Every price key an entry depends on, with its current menu price (for `seen`). */
+export function snapshotPrices(entry: Omit<CartItemEntry, 'seen'> | Omit<CartDealEntry, 'seen'>, index: MenuIndex): Record<string, Money> {
+  const prices = menuPrices(index);
+  const keys =
+    entry.kind === 'ITEM'
+      ? [`size:${entry.sizeId}`, ...entry.addonIds.map(id => `addon:${id}`)]
+      : [`deal:${entry.itemId}`, ...entry.parts.flatMap(part => part.addonIds.map(id => `addon:${id}`))];
+  const seen: Record<string, Money> = {};
+  for (const key of keys) {
+    const price = prices(key);
+    if (price !== undefined) seen[key] = price;
+  }
+  return seen;
+}
+
+// ---------------------------------------------------------------------------
+// Checking an entry against the current menu
+// ---------------------------------------------------------------------------
+export type EntryProblem = 'NOT_AVAILABLE' | 'DEAL_CHANGED';
+
+/**
+ * Is the entry still sellable exactly as built (11.2 "Menu changes while the
+ * screen is open")? An item, size, add-on or deal option no longer offered →
+ * NOT_AVAILABLE; a deal whose parts no longer match (a part added, removed
+ * or its quantity changed) → DEAL_CHANGED. Both block Send.
+ */
+export function entryProblem(entry: CartEntry, index: MenuIndex): EntryProblem | null {
+  if (entry.kind === 'ITEM') {
+    const found = index.sizes.get(entry.sizeId);
+    if (!found || found.item.id !== entry.itemId) return 'NOT_AVAILABLE';
+    const offered = offeredAddonIds(index, found.item.addon_group_ids);
+    if (entry.addonIds.some(id => !offered.has(id))) return 'NOT_AVAILABLE';
+    return null;
+  }
+  const deal = index.items.get(entry.itemId);
+  if (!deal || deal.kind !== 'DEAL' || !deal.deal_parts || dealPrice(deal) === null) return 'NOT_AVAILABLE';
+  const parts = new Map(deal.deal_parts.map(part => [part.id, part]));
+  for (const choice of entry.parts) {
+    const part = parts.get(choice.partId);
+    if (!part) return 'DEAL_CHANGED';
+    const option = part.options.find(candidate => candidate.size_id === choice.sizeId);
+    if (!option) return 'NOT_AVAILABLE';
+    const offered = offeredAddonIds(index, option.addon_group_ids);
+    if (choice.addonIds.some(id => !offered.has(id))) return 'NOT_AVAILABLE';
+  }
+  for (const part of deal.deal_parts) {
+    const sum = entry.parts.filter(choice => choice.partId === part.id).reduce((total, choice) => total + choice.quantity, 0);
+    if (sum !== part.quantity * entry.quantity) return 'DEAL_CHANGED';
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// What the cart shows
+// ---------------------------------------------------------------------------
+export interface EntryView {
+  entry: CartEntry;
+  name: string;
+  nameUr: string | null;
+  /** "Large", or the deal's parts "Medium pizza: Chicken Tikka Pizza Medium; Drink: Pepsi ×1, 7up ×1". */
+  detail: string[];
+  addonNames: string[];
+  instruction: string;
+  /** Current line total (null when a price is missing: the line is not sellable). */
+  total: Money | null;
+  /** "Price changed: 1,200 → 1,250", when the menu price differs from the price when added. */
+  priceNote: string | null;
+  problem: EntryProblem | null;
+  /** A deal whose quantity can be changed with the stepper (every part has one choice). */
+  scalable: boolean;
+}
+
+function addonName(index: MenuIndex, id: string): string {
+  return index.addons.get(id)?.name ?? 'Add-on no longer offered';
+}
+
+export function describeEntry(entry: CartEntry, index: MenuIndex): EntryView {
+  const problem = entryProblem(entry, index);
+  const current = lineTotalWith(entry, menuPrices(index));
+  const before = lineTotalWith(entry, seenPrices(entry));
+  const priceNote =
+    current !== null && before !== null && current !== before
+      ? `Price changed: ${formatMoney(paisaToMoney(before))} → ${formatMoney(paisaToMoney(current))}`
+      : null;
+  if (entry.kind === 'ITEM') {
+    const found = index.sizes.get(entry.sizeId);
+    const item = found?.item ?? index.items.get(entry.itemId);
+    const sizeName = found?.size.name ?? null;
+    return {
+      entry,
+      name: item?.name ?? 'Item no longer on the menu',
+      nameUr: item?.name_ur ?? null,
+      detail: sizeName && item && item.sizes.length > 1 ? [sizeName] : [],
+      addonNames: entry.addonIds.map(id => addonName(index, id)),
+      instruction: entry.instruction,
+      total: current === null ? null : paisaToMoney(current),
+      priceNote,
+      problem,
+      scalable: true,
+    };
+  }
+  const deal = index.items.get(entry.itemId);
+  const partsById = new Map((deal?.deal_parts ?? []).map(part => [part.id, part]));
+  const detail: string[] = [];
+  const addonNames: string[] = [];
+  const grouped = new Map<string, CartDealPartEntry[]>();
+  for (const choice of entry.parts) grouped.set(choice.partId, [...(grouped.get(choice.partId) ?? []), choice]);
+  for (const [partId, choices] of grouped) {
+    const part = partsById.get(partId);
+    const names = choices.map(choice => {
+      const option = part?.options.find(candidate => candidate.size_id === choice.sizeId);
+      const label = option ? optionLabel(option) : 'Option no longer offered';
+      const extras = choice.addonIds.map(id => addonName(index, id));
+      for (const extra of extras) addonNames.push(`${extra} (${label})`);
+      return choices.length > 1 || choice.quantity > 1 ? `${label} ×${choice.quantity}` : label;
+    });
+    detail.push(`${part?.label ?? 'Part'}: ${names.join(', ')}`);
+  }
+  const instruction = entry.parts
+    .filter(choice => choice.instruction !== '')
+    .map(choice => choice.instruction)
+    .join(' · ');
+  return {
+    entry,
+    name: deal?.name ?? 'Deal no longer on the menu',
+    nameUr: deal?.name_ur ?? null,
+    detail,
+    addonNames,
+    instruction,
+    total: current === null ? null : paisaToMoney(current),
+    priceNote,
+    problem,
+    scalable: [...grouped.values()].every(choices => choices.length === 1),
+  };
+}
+
+export function optionLabel(option: SellingDealOption): string {
+  return option.size_name && option.size_name !== 'Regular' ? `${option.item_name} ${option.size_name}` : option.item_name;
+}
+
+/** Cart total in paisa over the entries that have a price. */
+export function cartTotal(entries: readonly CartEntry[], index: MenuIndex): Money {
+  let total = 0n;
+  const prices = menuPrices(index);
+  for (const entry of entries) total += lineTotalWith(entry, prices) ?? 0n;
+  return paisaToMoney(total);
+}
+
+// ---------------------------------------------------------------------------
+// Changing entries
+// ---------------------------------------------------------------------------
+let keySeq = 0;
+export function newEntryKey(): string {
+  keySeq += 1;
+  return `cart-${Date.now().toString(36)}-${keySeq}`;
+}
+
+/** The same thing again (size, add-ons, instruction)? Then a tap adds 1 to that line. */
+export function sameItem(a: CartEntry, b: Omit<CartItemEntry, 'key' | 'quantity' | 'seen'>): boolean {
+  return (
+    a.kind === 'ITEM' &&
+    a.sizeId === b.sizeId &&
+    a.instruction === b.instruction &&
+    a.addonIds.length === b.addonIds.length &&
+    [...a.addonIds].sort().join(',') === [...b.addonIds].sort().join(',')
+  );
+}
+
+/** A deal's quantity changed with the cart stepper: every part (one choice each) follows. */
+export function withQuantity(entry: CartEntry, quantity: number, index: MenuIndex): CartEntry {
+  if (entry.kind === 'ITEM') return { ...entry, quantity };
+  const deal = index.items.get(entry.itemId);
+  const parts = new Map((deal?.deal_parts ?? []).map(part => [part.id, part]));
+  return {
+    ...entry,
+    quantity,
+    parts: entry.parts.map(choice => ({ ...choice, quantity: (parts.get(choice.partId)?.quantity ?? 1) * quantity })),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Deal sheet rules (8.2)
+// ---------------------------------------------------------------------------
+/** How many of the part the deal needs: part quantity × deal quantity. */
+export function partNeeds(part: SellingDealPart, dealQuantity: number): number {
+  return part.quantity * dealQuantity;
+}
+
+/** Remaining to choose for a part (negative = too many). */
+export function partRemaining(part: SellingDealPart, dealQuantity: number, chosen: readonly Pick<DealPartChoice, 'quantity'>[]): number {
+  return partNeeds(part, dealQuantity) - chosen.reduce((total, choice) => total + choice.quantity, 0);
+}
+
+// ---------------------------------------------------------------------------
+// The request body (6.5 / 6.6)
+// ---------------------------------------------------------------------------
+function cleanInstruction(text: string): string | null {
+  const value = text.trim();
+  return value === '' ? null : value;
+}
+
+export function toCartLine(entry: CartEntry, index: MenuIndex): CartLine {
+  const total = paisaToMoney(lineTotalWith(entry, menuPrices(index)) ?? 0n);
+  if (entry.kind === 'ITEM') {
+    const line: CartItemLine = { kind: 'ITEM', size_id: entry.sizeId, quantity: entry.quantity, expected_line_total: total };
+    if (entry.addonIds.length > 0) line.addon_ids = [...entry.addonIds];
+    const instruction = cleanInstruction(entry.instruction);
+    if (instruction) line.instruction = instruction;
+    return line;
+  }
+  const parts = entry.parts
+    .filter(choice => choice.quantity > 0)
+    .map(choice => {
+      const part: DealPartChoice = { part_id: choice.partId, size_id: choice.sizeId, quantity: choice.quantity };
+      if (choice.addonIds.length > 0) part.addon_ids = [...choice.addonIds];
+      const instruction = cleanInstruction(choice.instruction);
+      if (instruction) part.instruction = instruction;
+      return part;
+    });
+  const line: CartDealLine = { kind: 'DEAL', item_id: entry.itemId, quantity: entry.quantity, parts, expected_line_total: total };
+  return line;
+}
+
+// ---------------------------------------------------------------------------
+// Order type fields (3.1, 6.1)
+// ---------------------------------------------------------------------------
+export const PHONE_PATTERN = /^[+]?[0-9][0-9 -]{5,18}[0-9]$/;
+export const CUSTOMER_NAME_MAX = 60;
+export const ADDRESS_MAX = 300;
+// Control characters are refused by the server (6.1).
+const CONTROL = /[\u0000-\u001f\u007f]/;
+
+export interface CustomerFields {
+  tableId: string;
+  name: string;
+  phone: string;
+  address: string;
+}
+
+export type CustomerErrors = Partial<Record<keyof CustomerFields, string>>;
+
+export function validateCustomer(type: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY', fields: CustomerFields): CustomerErrors {
+  const errors: CustomerErrors = {};
+  const name = fields.name.trim();
+  const phone = fields.phone.trim();
+  const address = fields.address.trim();
+  if (type === 'DINE_IN') {
+    if (!fields.tableId) errors.tableId = 'Choose the table.';
+    return errors;
+  }
+  if (type === 'DELIVERY' && name === '') errors.name = 'Enter the customer’s name.';
+  else if (name.length > CUSTOMER_NAME_MAX) errors.name = `Use at most ${CUSTOMER_NAME_MAX} characters.`;
+  else if (CONTROL.test(name)) errors.name = 'Use plain text only.';
+  if (type === 'DELIVERY' && phone === '') errors.phone = 'Enter the customer’s phone number.';
+  else if (phone !== '' && !PHONE_PATTERN.test(phone)) errors.phone = 'Enter a phone number like 0300 1234567 (digits, spaces or dashes).';
+  if (type === 'DELIVERY') {
+    if (address === '') errors.address = 'Enter the delivery address.';
+    else if (address.length > ADDRESS_MAX) errors.address = `Use at most ${ADDRESS_MAX} characters.`;
+    else if (CONTROL.test(address)) errors.address = 'Use plain text only (one line).';
+  }
+  return errors;
+}
+
+/** Instruction text check (≤ 140 characters, plain text). */
+export function instructionError(text: string): string | null {
+  if (text.trim().length > INSTRUCTION_MAX_LENGTH) return `Use at most ${INSTRUCTION_MAX_LENGTH} characters.`;
+  if (CONTROL.test(text)) return 'Use plain text only (one line).';
+  return null;
+}

@@ -109,6 +109,8 @@ describe('Users → Permissions', () => {
       'Stock count',
       'POS menu',
       'POS setup',
+      'POS orders',
+      'Kitchen screens',
     ]);
 
     // Blocked on top of the role: role ✓, Block chosen, result –.
@@ -227,5 +229,19 @@ describe('Users → Permissions', () => {
     routes['GET /api/users/u-2/permissions'] = () => jsonResponse(MANAGER_PERMS);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
     expect(await within(dialog).findByRole('table', { name: 'Permissions of Bilal Khan' })).toBeInTheDocument();
+  });
+});
+
+describe('Users → Permissions for a Department screen (POS-2 contract 4.3)', () => {
+  it('offers only the Kitchen screen permissions (kds.*), with the hint', async () => {
+    const SCREEN: UserSummary = { ...base, id: 'u-s1', username: 'pizza.screen', display_name: 'Pizza Screen', role: 'STATION', pos_department: { id: 'd1', name: 'Pizza' } };
+    routes['GET /api/users'] = () => jsonResponse([OWNER, SCREEN]);
+    routes['GET /api/users/u-s1/permissions'] = () =>
+      jsonResponse({ user_id: 'u-s1', role: 'STATION', role_permissions: ['kds.ticket.view', 'kds.ticket.ready'], overrides: [], effective: ['kds.ticket.view', 'kds.ticket.ready'] });
+    const dialog = await openFor('Pizza Screen');
+    expect(within(dialog).getAllByRole('radiogroup')).toHaveLength(2);
+    expect(within(dialog).getAllByRole('rowheader').map(cell => cell.textContent)).toEqual(['Kitchen screens']);
+    expect(within(dialog).getByTestId('station-kds-only')).toHaveTextContent('Department screens can only have Kitchen screen permissions');
+    expect(screen.queryByTestId('user-permission-pos.order.view')).not.toBeInTheDocument();
   });
 });

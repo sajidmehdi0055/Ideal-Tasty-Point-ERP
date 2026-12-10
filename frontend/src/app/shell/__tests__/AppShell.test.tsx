@@ -270,6 +270,19 @@ describe('AppShell — groups', () => {
   });
 });
 
+describe('AppShell — the Counter (POS-2 contract 11.1)', () => {
+  it('/pos opens with the sidebar collapsed to the rail even when pinned elsewhere, and keeps the preference', () => {
+    stubMatchMedia({ wide: true, hover: true });
+    window.localStorage.setItem(SIDEBAR_PINNED_KEY, 'true');
+    const { unmount } = renderShell('/pos');
+    expect(screen.getByRole('button', { name: 'Pin sidebar' })).toBeInTheDocument();
+    expect(window.localStorage.getItem(SIDEBAR_PINNED_KEY)).toBe('true');
+    unmount();
+    renderShell('/items');
+    expect(screen.queryByRole('button', { name: 'Pin sidebar' })).not.toBeInTheDocument();
+  });
+});
+
 describe('Header', () => {
   it('shows the breadcrumb trail with the current page marked', () => {
     stubMatchMedia({ wide: true, hover: true });

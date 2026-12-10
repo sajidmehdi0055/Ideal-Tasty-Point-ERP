@@ -1,0 +1,59 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { firstAllowedPath } from '../../../app/shell/HomeRedirect';
+import { getBreadcrumb } from '../../../app/shell/breadcrumbs';
+import { navSectionsFor } from '../../../app/shell/nav-items';
+import { ROLE_LABELS, ROLES } from '../../../lib/auth-types';
+import { defaultPermissions } from '../../../test/permissions';
+
+/* POS-2 contract 11.1: section "POS" — Counter, Kitchen screens, Business days, POS setup. */
+
+const posItems = (role: Parameters<typeof defaultPermissions>[0], permissions = defaultPermissions(role)) =>
+  navSectionsFor(permissions, role)
+    .find(section => section.label === 'POS')
+    ?.items.map(item => item.label) ?? [];
+
+describe('POS-2 navigation (contract 11.1)', () => {
+  it('a Cashier sees Counter and Business days (pos.day.manage by default), never POS setup, and lands on /pos', () => {
+    expect(posItems('CASHIER')).toEqual(['Counter', 'Business days']);
+    expect(firstAllowedPath(defaultPermissions('CASHIER'), 'CASHIER')).toBe('/pos');
+    // Even with the menu codes, POS setup stays hidden for the Cashier role (POS-1 O-5).
+    expect(posItems('CASHIER', [...defaultPermissions('CASHIER'), 'pos.setup'])).not.toContain('POS setup');
+  });
+
+  it('Owner and Manager see all four in order; Kitchen sees none; a STATION never gets Kitchen screens in a sidebar', () => {
+    expect(posItems('OWNER')).toEqual(['Counter', 'Kitchen screens', 'Business days', 'POS setup']);
+    expect(posItems('MANAGER')).toEqual(['Counter', 'Kitchen screens', 'Business days', 'POS setup']);
+    expect(posItems('KITCHEN', [...defaultPermissions('KITCHEN'), 'pos.order.view', 'kds.ticket.view'])).toEqual([]);
+    expect(posItems('STATION')).toEqual([]);
+    // Owners still land on the first Inventory screen.
+    expect(firstAllowedPath(defaultPermissions('OWNER'), 'OWNER')).toBe('/items');
+  });
+
+  it('roles and labels: Cashier and Department screen', () => {
+    expect(ROLES).toEqual(['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION']);
+    expect(ROLE_LABELS.CASHIER).toBe('Cashier');
+    expect(ROLE_LABELS.STATION).toBe('Department screen');
+  });
+
+  it('breadcrumbs', () => {
+    expect(getBreadcrumb('/pos')).toEqual({ title: 'Counter', crumbs: ['POS', 'Counter'] });
+    expect(getBreadcrumb('/pos/days')).toEqual({ title: 'Business days', crumbs: ['POS', 'Business days'] });
+    expect(getBreadcrumb('/kds')).toEqual({ title: 'Kitchen screens', crumbs: ['POS', 'Kitchen screens'] });
+    expect(getBreadcrumb('/pos-setup/menu').crumbs).toEqual(['POS setup', 'Menu']);
+  });
+
+  it('the Counter, Business days and Kitchen screens are lazy chunks; the shell never imports them statically', () => {
+    const src = resolve(__dirname, '../../..');
+    const routes = readFileSync(resolve(src, 'app/routes.ts'), 'utf8');
+    expect(routes).toContain("posOrder: () => import('../features/pos/order')");
+    expect(routes).toContain("kds: () => import('../features/kitchen-screen/KdsPage')");
+    const app = readFileSync(resolve(src, 'App.tsx'), 'utf8');
+    for (const path of ['/pos', '/pos/days', '/kds']) expect(app).toContain(`path="${path}"`);
+    for (const file of ['App.tsx', 'app/routes.ts', 'app/shell/nav-items.ts', 'app/shell/breadcrumbs.ts', 'app/shell/AppShell.tsx', 'main.tsx']) {
+      const text = readFileSync(resolve(src, file), 'utf8');
+      expect(text, file).not.toMatch(/^import[^;]*features\/(pos|kitchen-screen)/m);
+    }
+  });
+});

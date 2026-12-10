@@ -1,0 +1,247 @@
+import { useState } from 'react';
+import { Badge, Button, Modal } from '../../../design-system/components';
+import { formatMoney, toPaisa } from '../money';
+import type { SellingDealPart, SellingItem } from '../types';
+import {
+  ADDONS_PER_LINE_MAX,
+  dealPrice,
+  instructionError,
+  LINE_QUANTITY_MAX,
+  offeredAddons,
+  optionLabel,
+  paisaToMoney,
+  partNeeds,
+  type CartDealPartEntry,
+  type MenuIndex,
+} from './cart';
+import { InstructionField } from './ItemSheet';
+import { Stepper, TouchButton, Urdu } from './shared';
+
+export interface DealChoice {
+  quantity: number;
+  parts: CartDealPartEntry[];
+}
+
+interface OptionState {
+  quantity: number;
+  addonIds: string[];
+  instruction: string;
+}
+
+/** part id → option size id → what is chosen. */
+type Choices = Record<string, Record<string, OptionState>>;
+
+const EMPTY: OptionState = { quantity: 0, addonIds: [], instruction: '' };
+
+/** Parts whose choice is decided by the menu (FIXED, or a CHOICE with one offered option) follow the deal quantity. */
+function autoFill(parts: readonly SellingDealPart[], dealQuantity: number, choices: Choices): Choices {
+  const next: Choices = { ...choices };
+  for (const part of parts) {
+    const current = { ...(next[part.id] ?? {}) };
+    const chosen = Object.entries(current).filter(([, state]) => state.quantity > 0);
+    const only = part.options.length === 1 ? part.options[0] : undefined;
+    if (part.kind === 'FIXED' || only) {
+      const sizeId = (only ?? part.options[0])?.size_id;
+      if (sizeId) current[sizeId] = { ...(current[sizeId] ?? EMPTY), quantity: partNeeds(part, dealQuantity) };
+    } else if (chosen.length === 1) {
+      const [sizeId, state] = chosen[0]!;
+      current[sizeId] = { ...state, quantity: partNeeds(part, dealQuantity) };
+    }
+    next[part.id] = current;
+  }
+  return next;
+}
+
+function fromEntries(entries: readonly CartDealPartEntry[]): Choices {
+  const choices: Choices = {};
+  for (const entry of entries) {
+    const part = (choices[entry.partId] ??= {});
+    const existing = part[entry.sizeId];
+    part[entry.sizeId] = existing
+      ? { ...existing, quantity: existing.quantity + entry.quantity }
+      : { quantity: entry.quantity, addonIds: [...entry.addonIds], instruction: entry.instruction };
+  }
+  return choices;
+}
+
+/**
+ * The deal sheet (docs/engineering/pos-2-contract.md 11.2, 8.2): each part of
+ * the deal — FIXED shown, CHOICE as option buttons with per-option steppers
+ * until the chosen quantity = part quantity × deal quantity (a choice may be
+ * split, e.g. 3 Pepsi + 1 7up for 2 deals, O-8); optional add-ons and an
+ * instruction per chosen option. "Add" is enabled only when every part adds up.
+ */
+export function DealSheet({
+  deal,
+  index,
+  initial,
+  onAdd,
+  onClose,
+}: {
+  deal: SellingItem;
+  index: MenuIndex;
+  initial?: DealChoice | undefined;
+  onAdd: (choice: DealChoice) => void;
+  onClose: () => void;
+}) {
+  const parts = deal.deal_parts ?? [];
+  const [quantity, setQuantityState] = useState(initial?.quantity ?? 1);
+  const [choices, setChoices] = useState<Choices>(() => autoFill(parts, initial?.quantity ?? 1, initial ? fromEntries(initial.parts) : {}));
+  const [touched, setTouched] = useState(false);
+
+  function setQuantity(next: number) {
+    setQuantityState(next);
+    setChoices(current => autoFill(parts, next, current));
+  }
+
+  function update(partId: string, sizeId: string, change: Partial<OptionState>) {
+    setChoices(current => {
+      const part = { ...(current[partId] ?? {}) };
+      part[sizeId] = { ...(part[sizeId] ?? EMPTY), ...change };
+      return { ...current, [partId]: part };
+    });
+  }
+
+  const remaining = (part: SellingDealPart) =>
+    partNeeds(part, quantity) - Object.values(choices[part.id] ?? {}).reduce((total, state) => total + state.quantity, 0);
+  const instructionProblems = parts.flatMap(part =>
+    Object.values(choices[part.id] ?? {})
+      .filter(state => state.quantity > 0)
+      .map(state => instructionError(state.instruction))
+      .filter((problem): problem is string => problem !== null),
+  );
+  const complete = parts.length > 0 && parts.every(part => remaining(part) === 0) && instructionProblems.length === 0;
+
+  let total = (toPaisa(dealPrice(deal) ?? '0') ?? 0n) * BigInt(quantity);
+  for (const part of parts) {
+    for (const state of Object.values(choices[part.id] ?? {})) {
+      if (state.quantity <= 0) continue;
+      for (const id of state.addonIds) total += (toPaisa(index.addons.get(id)?.price ?? '0') ?? 0n) * BigInt(state.quantity);
+    }
+  }
+
+  function submit() {
+    setTouched(true);
+    if (!complete) return;
+    const entries: CartDealPartEntry[] = [];
+    for (const part of parts) {
+      for (const option of part.options) {
+        const state = choices[part.id]?.[option.size_id];
+        if (!state || state.quantity <= 0) continue;
+        entries.push({ partId: part.id, sizeId: option.size_id, quantity: state.quantity, addonIds: state.addonIds, instruction: state.instruction.trim() });
+      }
+    }
+    onAdd({ quantity, parts: entries });
+  }
+
+  return (
+    <Modal
+      open
+      size="medium"
+      title={deal.name}
+      onClose={onClose}
+      footer={
+        <>
+          <span className="mr-auto text-[15px] font-bold tabular-nums" data-testid="sheet-total">
+            {formatMoney(paisaToMoney(total))}
+          </span>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={submit} disabled={!complete}>
+            {initial ? 'Save line' : 'Add'}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-5">
+        <Urdu className="block text-[18px] text-ink-secondary">{deal.name_ur}</Urdu>
+        <div className="flex items-center gap-3">
+          <span className="text-[13px] font-semibold text-ink">Deals</span>
+          <Stepper value={quantity} min={1} max={LINE_QUANTITY_MAX} onChange={setQuantity} label="Number of deals" />
+        </div>
+        {parts.map(part => {
+          const left = remaining(part);
+          const needs = partNeeds(part, quantity);
+          return (
+            <fieldset key={part.id} className="flex flex-col gap-2 rounded-control border border-line p-3" data-testid={`deal-part-${part.id}`}>
+              <legend className="px-1 text-[13.5px] font-bold text-ink">
+                {part.label} <Urdu className="font-normal">{part.label_ur}</Urdu> · {needs}
+              </legend>
+              {part.kind === 'FIXED' ? (
+                <p className="text-[14px] font-semibold text-ink">
+                  {part.options[0] ? optionLabel(part.options[0]) : 'Not offered now'} ×{needs}
+                </p>
+              ) : (
+                <p className={`text-[12.5px] font-semibold ${left === 0 ? 'text-success-700' : 'text-warning-700'}`} role="status" data-testid="part-remaining">
+                  {left === 0 ? 'All chosen' : left > 0 ? `Choose ${left} more` : `${-left} too many`}
+                </p>
+              )}
+              {part.options.map(option => {
+                const state = choices[part.id]?.[option.size_id] ?? EMPTY;
+                const groups = offeredAddons(index, option.addon_group_ids);
+                return (
+                  <div key={option.size_id} className="flex flex-col gap-2 border-t border-line pt-2 first:border-t-0 first:pt-0">
+                    {part.kind === 'CHOICE' ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[14px] font-semibold text-ink">
+                          {optionLabel(option)} <Urdu className="font-normal">{option.item_name_ur}</Urdu>
+                        </span>
+                        <Stepper
+                          value={state.quantity}
+                          min={0}
+                          max={state.quantity + Math.max(0, left)}
+                          onChange={value => update(part.id, option.size_id, { quantity: value })}
+                          label={`${part.label}: ${optionLabel(option)}`}
+                        />
+                      </div>
+                    ) : null}
+                    {state.quantity > 0 && groups.length > 0 ? (
+                      <div className="flex flex-wrap gap-2">
+                        {groups.flatMap(({ addons }) =>
+                          addons.map(addon => (
+                            <TouchButton
+                              key={addon.id}
+                              pressed={state.addonIds.includes(addon.id)}
+                              label={`${optionLabel(option)}: ${addon.name} + ${formatMoney(addon.price)}`}
+                              onClick={() =>
+                                update(part.id, option.size_id, {
+                                  addonIds: state.addonIds.includes(addon.id)
+                                    ? state.addonIds.filter(id => id !== addon.id)
+                                    : state.addonIds.length >= ADDONS_PER_LINE_MAX
+                                      ? state.addonIds
+                                      : [...state.addonIds, addon.id],
+                                })
+                              }
+                            >
+                              {addon.name} <span className="font-normal tabular-nums">+{formatMoney(addon.price)}</span>
+                              {state.quantity > 1 ? <span className="font-normal"> ×{state.quantity}</span> : null}
+                            </TouchButton>
+                          )),
+                        )}
+                      </div>
+                    ) : null}
+                    {state.quantity > 0 ? (
+                      <InstructionField
+                        label={`Instruction: ${optionLabel(option)}`}
+                        value={state.instruction}
+                        onChange={value => update(part.id, option.size_id, { instruction: value })}
+                        error={instructionError(state.instruction)}
+                      />
+                    ) : null}
+                  </div>
+                );
+              })}
+              {touched && left !== 0 ? (
+                <p role="alert" className="text-[12.5px] font-medium text-danger-600">
+                  {part.label} needs exactly {needs}.
+                </p>
+              ) : null}
+            </fieldset>
+          );
+        })}
+        {parts.length === 0 ? <Badge tone="danger">This deal has no parts that can be sold now.</Badge> : null}
+      </div>
+    </Modal>
+  );
+}

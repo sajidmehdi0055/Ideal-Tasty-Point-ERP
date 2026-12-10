@@ -20,6 +20,9 @@ const NOT_FOUND: Record<string, string> = {
   ADDON_GROUP_NOT_FOUND: 'This add-on group no longer exists for your branch.',
   ADDON_NOT_FOUND: 'This add-on no longer exists in its group.',
   PRICE_TARGET_NOT_FOUND: 'One of the prices you changed belongs to a size or add-on that no longer exists.',
+  // POS-2 (pos-2-contract 6.13).
+  POS_ORDER_NOT_FOUND: 'This order no longer exists for your branch.',
+  POS_BUSINESS_DAY_NOT_FOUND: 'This business day no longer exists for your branch.',
 };
 
 const DUPLICATE: Record<string, string> = {
@@ -39,6 +42,8 @@ const INACTIVE: Record<string, string> = {
   MENU_CATEGORY_INACTIVE: 'The chosen category is switched off. Choose an active category, or switch it on first.',
   ADDON_GROUP_INACTIVE: 'An add-on group you chose is switched off. Choose active groups only, or switch it on first.',
   MENU_SIZE_INACTIVE: 'A deal option you chose is a switched-off size (or its item is switched off). Choose an active one.',
+  COUNTER_INACTIVE: 'This POS counter was switched off. Choose another counter for this device.',
+  TABLE_INACTIVE: 'This table was switched off. Choose another table.',
 };
 
 /** True for every `DUPLICATE_*` code of the contract. */
@@ -83,6 +88,32 @@ export function describePosError(error: unknown): string {
       return `A deal has exactly one price: its size cannot be added to or switched off. ${suffix}`;
     case 'PRICE_CHANGED':
       return `Someone else changed this price while you were editing. The new price is shown — check it and save again. ${suffix}`;
+    // POS-2 (pos-2-contract 6.13).
+    case 'NO_OPEN_DAY':
+      return `The business day has not been started. Start the day first (or ask whoever starts it), then send again. ${suffix}`;
+    case 'DAY_ALREADY_OPEN':
+      return `A business day is already open. ${suffix}`;
+    case 'DAY_NOT_OPEN':
+      return `This business day is already closed. ${suffix}`;
+    case 'DAY_HAS_OPEN_ORDERS':
+      return `The day still has orders that are not Done. Hand them over (Done) first, then close the day. ${suffix}`;
+    case 'MENU_CHANGED':
+      return `Prices on the menu changed while the order was being taken. The new prices are shown in the cart — check them and send again. ${suffix}`;
+    case 'ITEM_NOT_AVAILABLE':
+      return `Some items in the cart can no longer be sold today. Remove the lines marked in red, then send again. ${suffix}`;
+    case 'DEAL_CHOICE_INVALID':
+      return `A deal in the cart no longer matches the menu (its parts changed). Remove it and add it again. ${suffix}`;
+    case 'ORDER_DONE':
+      return `This order is already Done and cannot change. ${suffix}`;
+    case 'ORDER_NOT_READY':
+      return `Some items of this order are not marked Ready yet. ${suffix}`;
+    case 'BATCH_LIMIT':
+      return `This order already has the most added batches (99). Take a new order instead. ${suffix}`;
+    case 'IDEMPOTENCY_CONFLICT':
+      return `This send was already used for a different cart. Press Send again. ${suffix}`;
+    case 'IDEMPOTENCY_KEY_REQUIRED':
+    case 'INVALID_IDEMPOTENCY_KEY':
+      return `The order could not be sent safely. Reload the page and try again. ${suffix}`;
     default:
       return error.message;
   }

@@ -1,5 +1,5 @@
 import { getAccessToken, refreshSession } from '../../lib/api-client';
-import { LIVE_TOPICS, dispatchLiveData, dispatchLiveReset, type LiveEvent } from '../../lib/live';
+import { BASE_LIVE_TOPICS, dispatchLiveData, dispatchLiveReset, type LiveEvent } from '../../lib/live';
 import type { Notification } from './types';
 
 /**
@@ -49,7 +49,10 @@ export interface StreamOptions {
   /** Called after this stream refreshed the session (resets the activity mark). */
   onRefreshed?: () => void;
   fetchImpl?: typeof fetch;
-  /** Live data topics to ask for (default TRANSFER, REQUISITION; empty: notifications only). */
+  /**
+   * Live data topics to ask for (default BASE_LIVE_TOPICS; empty: notifications
+   * only). `StreamController.setTopics` changes them later (POS-2 9.5).
+   */
   topics?: readonly string[];
 }
 
@@ -57,6 +60,13 @@ export interface StreamController {
   stop: () => void;
   /** Reconnects now: after "paused" (tap to continue), on page visible / online. */
   resume: () => void;
+  /**
+   * POS-2 9.5: asks for another set of live topics. An open connection is
+   * closed and opened again at once with the new `X-Live-Topics` and the last
+   * event id (no gap: the server catches up from it); while paused or stopped
+   * the new set is only remembered for the next connect.
+   */
+  setTopics: (topics: readonly string[]) => void;
 }
 
 interface Frame { id: string | undefined; event: string; data: string }
@@ -86,7 +96,7 @@ export function parseFrames(buffer: string): { frames: Frame[]; rest: string } {
 
 export function startNotificationStream(handlers: StreamHandlers, options: StreamOptions): StreamController {
   const fetchImpl = options.fetchImpl ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
-  const topics = options.topics ?? LIVE_TOPICS;
+  let topics: readonly string[] = options.topics ?? BASE_LIVE_TOPICS;
   const onData = handlers.onData ?? dispatchLiveData;
   const onDataReset = handlers.onDataReset ?? dispatchLiveReset;
   let lastEventId: string | null = null;
@@ -96,6 +106,8 @@ export function startNotificationStream(handlers: StreamHandlers, options: Strea
   let controller: AbortController | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let running = false;
+  /** The open connection was closed on purpose to change topics: reconnect at once, no back-off. */
+  let switching = false;
 
   const schedule = (ms: number) => {
     if (stopped || paused) return;
@@ -201,6 +213,11 @@ export function startNotificationStream(handlers: StreamHandlers, options: Strea
       controller = null;
     }
     if (stopped) return;
+    if (switching) {
+      switching = false;
+      if (!paused) void connect();
+      return;
+    }
     if (outcome === 'revoked') {
       stopped = true;
       handlers.onStatus('offline');
@@ -225,6 +242,21 @@ export function startNotificationStream(handlers: StreamHandlers, options: Strea
     }
   };
 
+  const setTopics = (next: readonly string[]) => {
+    if (next.length === topics.length && next.every((topic, index) => topic === topics[index])) return;
+    topics = [...next];
+    if (stopped || paused) return;
+    if (running) {
+      switching = true;
+      controller?.abort();
+      return;
+    }
+    // Waiting for a back-off retry: connect now with the new topics.
+    if (retryTimer) clearTimeout(retryTimer);
+    retryTimer = null;
+    void connect();
+  };
+
   void connect();
   return {
     stop: () => {
@@ -233,6 +265,7 @@ export function startNotificationStream(handlers: StreamHandlers, options: Strea
       controller?.abort();
     },
     resume,
+    setTopics,
   };
 }
 

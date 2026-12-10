@@ -1,0 +1,159 @@
+import type { ReactNode } from 'react';
+import { Badge, type BadgeTone } from '../../../design-system/components';
+import { URDU_FONT_STACK } from '../setup/shared';
+import type { KitchenStatus, OrderType, PosOrder, PosOrderRow } from '../types';
+
+/** Shared bits of the Counter screens (docs/engineering/pos-2-contract.md 7.3, 11.2, 11.3). */
+
+export const ORDER_TYPE_LABELS: Record<OrderType, string> = {
+  TAKEAWAY: 'Takeaway',
+  DINE_IN: 'Dine-in',
+  DELIVERY: 'Delivery',
+};
+
+export const KITCHEN_STATUS_LABELS: Record<KitchenStatus, string> = {
+  IN_KITCHEN: 'In kitchen',
+  READY: 'Ready',
+  DONE: 'Done',
+};
+
+const STATUS_TONES: Record<KitchenStatus, BadgeTone> = { IN_KITCHEN: 'warning', READY: 'success', DONE: 'neutral' };
+
+/** 7.3: "Token 23" (takeaway, delivery) or "Table T4" (dine-in). */
+export function orderHandle(row: Pick<PosOrderRow, 'order_type' | 'token_no' | 'table_name'>): string {
+  if (row.order_type === 'DINE_IN') return `Table ${row.table_name ?? '?'}`;
+  return row.token_no === null ? 'No token' : `Token ${row.token_no}`;
+}
+
+/** "Token 23 · #1043". */
+export function orderLabel(row: Pick<PosOrderRow, 'order_type' | 'token_no' | 'table_name' | 'order_number'>): string {
+  return `${orderHandle(row)} · #${row.order_number}`;
+}
+
+export function KitchenStatusBadge({ status }: { status: KitchenStatus }) {
+  return (
+    <Badge tone={STATUS_TONES[status]} dot>
+      {KITCHEN_STATUS_LABELS[status]}
+    </Badge>
+  );
+}
+
+/** The board row of an order answer (the POS_ORDER live fields only). */
+export function rowOf(order: PosOrder | PosOrderRow): PosOrderRow {
+  return {
+    id: order.id,
+    order_number: order.order_number,
+    business_day_id: order.business_day_id,
+    token_no: order.token_no,
+    order_type: order.order_type,
+    table_name: order.table_name,
+    customer_name: order.customer_name,
+    counter_name: order.counter_name,
+    kitchen_status: order.kitchen_status,
+    tickets_total: order.tickets_total,
+    tickets_ready: order.tickets_ready,
+    items_total: order.items_total,
+    created_at: order.created_at,
+    ready_at: order.ready_at,
+    done_at: order.done_at,
+    live_version: order.live_version,
+  };
+}
+
+/** An Urdu name, right to left, with the POS-1 Urdu font stack (no font file). */
+export function Urdu({ children, className = '' }: { children: string | null | undefined; className?: string }) {
+  if (!children) return null;
+  return (
+    <span dir="rtl" lang="ur" className={className} style={{ fontFamily: URDU_FONT_STACK }}>
+      {children}
+    </span>
+  );
+}
+
+/** Whole minutes since `iso`, on the server's clock (`offsetMs` = server time − this device's time). */
+export function minutesSince(iso: string, offsetMs: number, now: number = Date.now()): number {
+  const at = Date.parse(iso);
+  if (Number.isNaN(at)) return 0;
+  return Math.max(0, Math.floor((now + offsetMs - at) / 60_000));
+}
+
+/** Today's date in Asia/Karachi ("2026-12-13"), the business-date clock (6.4). */
+export function karachiToday(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "2026-12-13" → "13 Dec". */
+export function shortDate(businessDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(businessDate);
+  if (!match) return businessDate;
+  return `${Number(match[3])} ${MONTHS[Number(match[2]) - 1] ?? match[2]}`;
+}
+
+/** A big touch button (≥ 56 px) used on the Counter. */
+export function TouchButton({
+  children,
+  onClick,
+  pressed,
+  disabled,
+  className = '',
+  label,
+  testId,
+}: {
+  children: ReactNode;
+  onClick: () => void;
+  pressed?: boolean;
+  disabled?: boolean;
+  className?: string;
+  label?: string;
+  testId?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={pressed}
+      aria-label={label}
+      data-testid={testId}
+      className={`min-h-14 rounded-control border px-3 py-2 text-left text-[14px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50 ${
+        pressed ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink hover:bg-canvas-hover'
+      } ${className}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** − n + for quantities (touch sized). */
+export function Stepper({
+  value,
+  min = 0,
+  max,
+  onChange,
+  label,
+  disabled = false,
+}: {
+  value: number;
+  min?: number;
+  max: number;
+  onChange: (value: number) => void;
+  label: string;
+  disabled?: boolean;
+}) {
+  const button =
+    'flex h-11 w-11 items-center justify-center rounded-control border border-line-strong bg-canvas text-lg font-bold text-ink hover:bg-canvas-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-40';
+  return (
+    <div className="inline-flex items-center gap-1.5" role="group" aria-label={label}>
+      <button type="button" className={button} aria-label={`Fewer: ${label}`} disabled={disabled || value <= min} onClick={() => onChange(value - 1)}>
+        −
+      </button>
+      <span className="min-w-8 text-center text-[16px] font-bold tabular-nums" aria-live="polite" data-testid="stepper-value">
+        {value}
+      </span>
+      <button type="button" className={button} aria-label={`More: ${label}`} disabled={disabled || value >= max} onClick={() => onChange(value + 1)}>
+        +
+      </button>
+    </div>
+  );
+}
