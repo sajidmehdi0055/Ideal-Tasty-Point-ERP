@@ -26,3 +26,12 @@ Source: owner in the Claude chat, 2026-12-10, Asia/Karachi 11:11–11:20:
 1. Local server installation package for Windows (install, start on boot, LAN access, nightly backup task, health check, update from a bundle, restore guide), with owner approval before anything is installed on a restaurant PC.
 2. Store pilot on the local server.
 3. P3 / P4 when the owner decides to go online.
+
+## Open: plain HTTP on the restaurant network — owner acceptance pending
+
+Raised by the security review of the installation package (2026-12-10). **Not decided yet; the Master asks the owner.**
+
+- On the LAN the ERP is served over plain `http://` (D-01, ADR-0014 `AUTH_COOKIE_SECURE=false`). Every password, session token and page travels unencrypted: anyone on the same network can capture an Owner login or alter pages.
+- Until HTTPS, the protection is the network itself. Requirements proposed in [LOCAL-SERVER.md section 4](../engineering/LOCAL-SERVER.md): guest / customer WiFi separate from the ERP network, WPA2 or WPA3 with a staff-only password, changed router admin password, no port forwarding.
+- HTTPS later: with the VPS (D-02), or earlier on the LAN with a local certificate authority (a separate task needing owner approval).
+- The owner's acceptance of this risk for the pilot period (or the choice of LAN HTTPS first) is to be recorded here when given.

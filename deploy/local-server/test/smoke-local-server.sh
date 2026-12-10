@@ -61,6 +61,8 @@ cleanup() {
     log "kept: $ROOT, database $DB, roles $OWNER_ROLE / $RUNTIME_ROLE"
   else
     super_sql -c "DROP DATABASE IF EXISTS ${DB}_restore_check WITH (FORCE)" >/dev/null 2>&1 || true
+    super_sql -c "DROP DATABASE IF EXISTS ${DB}_restored WITH (FORCE)" >/dev/null 2>&1 || true
+    super_sql -c "DROP DATABASE IF EXISTS ${DB}_before WITH (FORCE)" >/dev/null 2>&1 || true
     super_sql -c "DROP DATABASE IF EXISTS $DB WITH (FORCE)" >/dev/null 2>&1 || true
     super_sql -c "DROP ROLE IF EXISTS $RUNTIME_ROLE" >/dev/null 2>&1 || true
     super_sql -c "DROP ROLE IF EXISTS $OWNER_ROLE" >/dev/null 2>&1 || true
@@ -278,6 +280,23 @@ DUMP="$(ls "$BACKUPS"/itp-erp-"$DB"-*.dump | head -1)"
   || fail "restore test as the owner login (see $LOGS/restore-test.log)"
 grep -q 'RESTORE TEST PASS' "$LOGS/restore-test.log" || fail "restore test did not pass"
 pass "backup and restore test with the owner login only (no superuser): $(basename "$DUMP")"
+
+# LOCAL-SERVER.md section 10 (full restore) with the owner login only: restore into a NEW database,
+# check it, swap by renaming; the old database is kept.
+owner_pg() { env -u PGPASSWORD psql -X -q -A -t -v ON_ERROR_STOP=1 -U "$OWNER_ROLE" -d postgres "$@"; }
+owner_pg -c "CREATE DATABASE ${DB}_restored OWNER $OWNER_ROLE ENCODING 'UTF8' TEMPLATE template0"
+env -u PGPASSWORD pg_restore -U "$OWNER_ROLE" -d "${DB}_restored" --no-owner --single-transaction --exit-on-error "$DUMP" >"$LOGS/full-restore.log" 2>&1 \
+  || fail "restore into the new database (see $LOGS/full-restore.log)"
+env -u PGPASSWORD psql -X -q -v ON_ERROR_STOP=1 -U "$OWNER_ROLE" -d "${DB}_restored" -v runtime_role="$RUNTIME_ROLE" -v schema_name=public -f "$BACKEND/scripts/runtime-grants.sql" >/dev/null
+ITEMS_OLD="$(owner_psql -c 'SELECT count(*) FROM item_master')"
+ITEMS_NEW="$(env -u PGPASSWORD psql -X -q -A -t -U "$OWNER_ROLE" -d "${DB}_restored" -c 'SELECT count(*) FROM item_master')"
+[ "$ITEMS_NEW" = "$ITEMS_OLD" ] && [ "$ITEMS_NEW" -gt 0 ] || fail "restored item count $ITEMS_NEW, expected $ITEMS_OLD"
+owner_pg -c "ALTER DATABASE $DB RENAME TO ${DB}_before"
+owner_pg -c "ALTER DATABASE ${DB}_restored RENAME TO $DB"
+owner_pg -c "GRANT CONNECT ON DATABASE $DB TO $RUNTIME_ROLE"
+[ "$(env -u PGPASSWORD PGPASSWORD="$RUNTIME_PW" psql -X -q -A -t -U "$RUNTIME_ROLE" -d "$DB" -c 'SELECT count(*) FROM item_master')" = "$ITEMS_OLD" ] || fail "runtime login on the restored database"
+[ "$(super_sql -c "SELECT count(*) FROM pg_database WHERE datname = '${DB}_before'")" = 1 ] || fail "old database not kept"
+pass "full restore by the owner login: new database, checked, swapped by rename, old one kept, runtime login works"
 
 # A start while the stop file still exists is refused (run-api.ps1 / start.ps1 remove it first).
 set +e
