@@ -69,6 +69,7 @@ try {
     $procText = 'no API process'
     if ($proc) { $procText = "process $($proc.Id), up since $($proc.StartTime.ToString('yyyy-MM-dd HH:mm'))" }
     if ($health -eq 'ok' -or $health -eq 'degraded') { Report 'OK' 'API' "answering on port $($settings.Port); task $taskState; $procText" }
+    elseif (Test-Path -LiteralPath $paths.UpdateMarker) { Report 'FAIL' 'API' 'an update did not finish: run update.ps1 -Resume (finish) or update.ps1 -Rollback (go back), or call the Master' }
     elseif (Test-Path -LiteralPath $paths.StopFlag) { Report 'FAIL' 'API' "stopped on request (stop.ps1 / update.ps1); task $taskState. Start with start.ps1" }
     else { Report 'FAIL' 'API' "health '$health'; task $taskState; $procText. See the newest api-*.err.log in $($paths.ApiLogs)" }
 
@@ -121,6 +122,8 @@ try {
     if (-not $rule) { Report 'FAIL' 'Firewall' 'ERP rule missing: staff PCs cannot connect (run install.ps1 again)' }
     elseif ("$($rule.Enabled)" -ne 'True') { Report 'FAIL' 'Firewall' 'ERP rule is disabled' }
     else { Report 'OK' 'Firewall' "$($rule.DisplayName)" }
+    $privateNetworks = @(Get-NetConnectionProfile -ErrorAction SilentlyContinue | Where-Object { "$($_.NetworkCategory)" -eq 'Private' }).Count
+    if ($privateNetworks -eq 0) { Report 'WARN' 'Firewall' "no network of this PC is 'Private': the rule does not apply, staff devices cannot connect" }
 
     Write-Host ''
     foreach ($ip in Get-ItpLanAddresses) { Write-Host "Staff address: http://${ip}:$($settings.Port)/" }

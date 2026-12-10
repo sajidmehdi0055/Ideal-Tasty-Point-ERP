@@ -41,6 +41,8 @@ function Get-ItpAccountName([string]$Sid) {
 
 function Get-ItpPaths([string]$InstallRoot) {
     $root = [System.IO.Path]::GetFullPath($InstallRoot)
+    # "C:\ITP-ERP\" and "C:\ITP-ERP" are the same folder; a trailing backslash would also break quoted task arguments.
+    if ($root.Length -gt 3) { $root = $root.TrimEnd('\') }
     $config = Join-Path $root 'config'
     $logs = Join-Path $root 'logs'
     $run = Join-Path $root 'run'
@@ -53,6 +55,10 @@ function Get-ItpPaths([string]$InstallRoot) {
         Run        = $run
         Control    = Join-Path $root 'control'
         Marker     = Join-Path $root 'itp-erp-install.marker'
+        Staging    = Join-Path $root 'staging'
+        Previous   = Join-Path $root 'app.previous'
+        Failed     = Join-Path $root 'app.failed'
+        UpdateMarker = Join-Path (Join-Path $root 'control') 'update-in-progress.json'
         Settings   = Join-Path $config 'settings.json'
         EnvFile    = Join-Path $config 'erp.env'
         PgPass     = Join-Path $config 'pgpass.conf'
@@ -267,10 +273,11 @@ function Invoke-ItpNativeChecked {
     if ($code -ne 0) { throw "$What failed (exit code $code)" }
 }
 
-function Invoke-ItpGit($Settings, $Paths, [string[]]$GitArgs) {
-    # safe.directory for this call only: the app folder may be owned by another administrator.
-    $safe = 'safe.directory=' + ($Paths.App -replace '\\', '/')
-    $all = @('-c', $safe, '-C', $Paths.App) + $GitArgs
+function Invoke-ItpGit($Settings, $Paths, [string[]]$GitArgs, [string]$Dir = '') {
+    if (-not $Dir) { $Dir = $Paths.App }
+    # safe.directory for this call only: the folder may be owned by Administrators, not this user.
+    $safe = 'safe.directory=' + ($Dir -replace '\\', '/')
+    $all = @('-c', $safe, '-C', $Dir) + $GitArgs
     $saved = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
@@ -342,10 +349,11 @@ function Invoke-ItpRuntimeGrants($Settings, $Paths) {
 }
 
 # npm ci (only when asked) and the production builds of backend and frontend.
-function Invoke-ItpBuild($Settings, $Paths, [bool]$InstallBackend, [bool]$InstallFrontend) {
+function Invoke-ItpBuild($Settings, $Paths, [bool]$InstallBackend, [bool]$InstallFrontend, [string]$AppDir = '') {
+    if (-not $AppDir) { $AppDir = $Paths.App }
     $npm = Get-ItpNpmCmd $Settings
     foreach ($part in @(@('backend', $InstallBackend), @('frontend', $InstallFrontend))) {
-        $dir = Join-Path $Paths.App $part[0]
+        $dir = Join-Path $AppDir $part[0]
         if ($part[1]) {
             # --ignore-scripts as everywhere in this project; --prefer-offline reuses the npm cache.
             Invoke-ItpNativeChecked -FilePath $npm -ArgumentList @('ci', '--ignore-scripts', '--prefer-offline', '--no-audit', '--no-fund') -WorkingDirectory $dir -What "npm ci ($($part[0]))"
@@ -393,7 +401,11 @@ function Wait-ItpHealth([int]$Port, [int]$TimeoutSeconds = 90) {
     return $status
 }
 
-function Start-ItpApi($Settings, $Paths) {
+# -DuringUpdate: only update.ps1, which owns the update-in-progress marker.
+function Start-ItpApi($Settings, $Paths, [switch]$DuringUpdate) {
+    if (-not $DuringUpdate -and (Test-Path -LiteralPath $Paths.UpdateMarker)) {
+        throw 'An update did not finish (power cut or error during update.ps1). The ERP is not started on a half-updated program. Run update.ps1 -Resume to finish it, or update.ps1 -Rollback to go back; if unsure, call the Master.'
+    }
     if (Test-Path -LiteralPath $Paths.StopFlag) { Remove-Item -LiteralPath $Paths.StopFlag -Force }
     $service = Get-Service -Name $Settings.PgService -ErrorAction SilentlyContinue
     if ($service -and $service.Status -ne 'Running') {

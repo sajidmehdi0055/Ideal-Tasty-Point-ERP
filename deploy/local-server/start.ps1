@@ -6,6 +6,8 @@
 .DESCRIPTION
   Starts the PostgreSQL service if needed, enables and starts the scheduled task
   "ITP ERP API" and waits up to 90 seconds for /api/health to say ok.
+  Refuses while an update is unfinished (control\update-in-progress.json): then use
+  update.ps1 -Resume or update.ps1 -Rollback.
   Exit code 0 = running and healthy, 1 = not.
 
 .EXAMPLE

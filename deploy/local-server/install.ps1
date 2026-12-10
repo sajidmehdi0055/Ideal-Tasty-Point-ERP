@@ -129,7 +129,23 @@ $exitCode = 1
 try {
     Assert-ItpAdmin
     $paths = Get-ItpPaths $InstallRoot
+    # A re-run keeps what the installation already uses, unless a parameter is given explicitly.
+    if (Test-Path -LiteralPath $paths.Settings -PathType Leaf) {
+        $kept = Get-Content -LiteralPath $paths.Settings -Raw | ConvertFrom-Json
+        foreach ($name in @('Port', 'Database', 'BackupFolder', 'CopyFolder', 'RetentionDays', 'BackupTime', 'PgBin', 'PgPort', 'Branch')) {
+            if (-not $PSBoundParameters.ContainsKey($name) -and $kept.PSObject.Properties[$name]) {
+                Set-Variable -Name $name -Value $kept.$name
+            }
+        }
+        $Port = [int]$Port
+        $PgPort = [int]$PgPort
+        $RetentionDays = [int]$RetentionDays
+        Write-Host ("Existing installation: keeping port {0}, backup folder {1}, copy folder '{2}', backup at {3} (give a parameter to change one)." -f $Port, $BackupFolder, $CopyFolder, $BackupTime)
+    }
     Assert-ItpName $Database 'Database'
+    if (Test-Path -LiteralPath $paths.UpdateMarker) {
+        throw 'An update did not finish. Run update.ps1 -Resume or update.ps1 -Rollback first.'
+    }
 
     # ------------------------------------------------------------------------------
     Step 1 'Checking this PC'
@@ -477,11 +493,18 @@ SELECT pg_catalog.pg_get_userbyid(datdba) FROM pg_database WHERE datname = '{{DB
         -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port -Profile Private `
         -RemoteAddress LocalSubnet -Program $settings.NodeExe | Out-Null
     Ok "Port $Port open for the Private network profile and the local subnet only"
+    # The rule is for the Private profile only. On a Public or Domain network Windows does not apply it.
+    $networkWarning = ''
     $profiles = @(Get-NetConnectionProfile -ErrorAction SilentlyContinue)
+    $privateCount = @($profiles | Where-Object { "$($_.NetworkCategory)" -eq 'Private' }).Count
     foreach ($p in $profiles) {
-        if ("$($p.NetworkCategory)" -ne 'Private' -and "$($p.NetworkCategory)" -ne 'DomainAuthenticated') {
-            Warn ("Network '{0}' is '{1}'. Staff PCs can reach the ERP only when the restaurant network is 'Private' (Settings > Network > Properties > Private)." -f $p.Name, $p.NetworkCategory)
+        if ("$($p.NetworkCategory)" -ne 'Private') {
+            Warn ("Network '{0}' is '{1}': the firewall rule does NOT apply there, no rule was created for it." -f $p.Name, $p.NetworkCategory)
         }
+    }
+    if ($privateCount -eq 0) {
+        $networkWarning = "No network of this PC is 'Private', so staff PCs and phones CANNOT reach the ERP yet. Set the restaurant network to Private (Settings > Network & Internet > the network > Properties > Private); nothing else is needed. On a company (Domain) network ask the Master."
+        Warn $networkWarning
     }
 
     # ------------------------------------------------------------------------------
@@ -532,6 +555,7 @@ SELECT pg_catalog.pg_get_userbyid(datdba) FROM pg_database WHERE datname = '{{DB
     else { Warn "The first backup did not succeed (result $backupResult). See logs\backup-*.log and run status.ps1." }
     Write-Host ''
     Write-Host 'INSTALL OK' -ForegroundColor Green
+    if ($networkWarning) { Write-Host ('IMPORTANT: ' + $networkWarning) -ForegroundColor Yellow }
     Write-Host "On this PC:  http://localhost:$Port/"
     foreach ($ip in Get-ItpLanAddresses) { Write-Host "Staff:       http://${ip}:$Port/   (bookmark this; fix the address in the router, see LOCAL-SERVER.md)" }
     $exitCode = 0

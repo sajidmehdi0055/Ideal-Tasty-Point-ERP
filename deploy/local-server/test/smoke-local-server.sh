@@ -243,6 +243,20 @@ git -C "$REPO" bundle create "$ROOT/test.bundle" HEAD "$(git -C "$REPO" rev-pars
 git bundle list-heads "$ROOT/test.bundle" | grep -Eq "^$HEAD_COMMIT refs/heads/[A-Za-z0-9/_.-]+$" || fail "git bundle list-heads format"
 pass "bundle head readable as '<commit> refs/heads/<branch>' (the -ExpectedCommit check)"
 
+# update.ps1 step 2: the new version is prepared in a separate copy (staging) while the ERP runs:
+# clone of the installed program at an older commit, fetch from the bundle, fast-forward only.
+OLD_COMMIT="$(git -C "$REPO" rev-parse HEAD~1)"
+BRANCH_NAME="$(git -C "$REPO" rev-parse --abbrev-ref HEAD)"
+git clone --quiet --no-hardlinks "$REPO" "$ROOT/app-old" && git -C "$ROOT/app-old" checkout --quiet -B "$BRANCH_NAME" "$OLD_COMMIT"
+git clone --quiet --no-hardlinks --branch "$BRANCH_NAME" "$ROOT/app-old" "$ROOT/staging"
+git -C "$ROOT/staging" fetch --quiet --no-tags "$ROOT/test.bundle" "refs/heads/$BRANCH_NAME"
+[ "$(git -C "$ROOT/staging" rev-parse FETCH_HEAD)" = "$HEAD_COMMIT" ] || fail "staging fetch"
+git -C "$ROOT/staging" merge-base --is-ancestor "$OLD_COMMIT" "$HEAD_COMMIT" || fail "fast-forward check"
+git -C "$ROOT/staging" merge --quiet --ff-only "$HEAD_COMMIT"
+[ "$(git -C "$ROOT/staging" rev-parse HEAD)" = "$HEAD_COMMIT" ] && [ "$(git -C "$ROOT/app-old" rev-parse HEAD)" = "$OLD_COMMIT" ] || fail "staging at the new commit, installed copy untouched"
+mv "$ROOT/app-old" "$ROOT/app.previous" && mv "$ROOT/staging" "$ROOT/app-new" && [ "$(git -C "$ROOT/app-new" rev-parse HEAD)" = "$HEAD_COMMIT" ] || fail "folder swap"
+pass "update flow in git: staging copy fast-forwarded from the bundle, installed copy untouched, swap by rename"
+
 # --- stop.ps1: graceful stop by the stop file -------------------------------------------------------------
 date -Is > "$CONTROL/stop.flag"
 EXIT_CODE=""
