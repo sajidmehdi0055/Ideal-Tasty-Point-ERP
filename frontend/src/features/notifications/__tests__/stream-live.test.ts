@@ -52,7 +52,7 @@ describe('live data on the notification stream (live-data-events design 6, 7.1)'
     );
     startNotificationStream(handlers(), { hadActivity: () => false, fetchImpl });
     await vi.waitFor(() => expect(resets).toEqual(['TRANSFER']));
-    expect(headersOf(fetchImpl, 0)['X-Live-Topics']).toBe('TRANSFER,REQUISITION,COUNT,STOCK_POSITION');
+    expect(headersOf(fetchImpl, 0)['X-Live-Topics']).toBe('TRANSFER,REQUISITION,COUNT,STOCK_POSITION,MENU');
     expect(seen).toEqual([{ type: 'TRANSFER', id: 't-1', version: '21', op: 'UPSERT', fields: { id: 't-1', status: 'SENT' } }]);
     off();
     offOther();

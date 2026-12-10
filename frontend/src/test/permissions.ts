@@ -46,6 +46,9 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   'count.view': ['location.view', 'item.view'],
   'count.enter': ['count.view'],
   'count.finalise': ['count.view', 'stock.view'],
+  // POS-1 (docs/engineering/pos-1-contract.md section 4).
+  'menu.manage': ['menu.view'],
+  'menu.price': ['menu.view'],
 };
 
 const entry = (group: string, code: string, label: string, owner_only = false): CatalogEntry => ({
@@ -95,6 +98,10 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Stock count', 'count.view', 'List and open stock counts (without book quantities)'),
   entry('Stock count', 'count.enter', 'Start a count, enter counted quantities and submit'),
   entry('Stock count', 'count.finalise', 'See book quantities and differences; finalise, send back for recount or cancel a count'),
+  entry('POS menu', 'menu.view', 'See the menu, deals, add-ons, prices and departments'),
+  entry('POS menu', 'menu.manage', "Create and edit categories, items, sizes, add-ons and deals; switch them on or off; set an item's department"),
+  entry('POS menu', 'menu.price', 'Set and change prices of sizes, deals and add-ons; see price history'),
+  entry('POS setup', 'pos.setup', 'Departments, POS counters and tables'),
   entry('Administration', 'users.manage', 'Users, password resets, permissions', true),
   entry('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
 ];

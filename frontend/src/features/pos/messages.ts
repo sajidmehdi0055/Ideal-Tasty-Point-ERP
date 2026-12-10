@@ -1,0 +1,105 @@
+import { ApiError } from '../../lib/api-client';
+import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
+
+/**
+ * Plain-English messages for the POS-1 error codes (docs/engineering/pos-1-contract.md
+ * 5.8), in the pattern of features/stock/counts/messages.ts: the reason, what
+ * to do, and "(status · CODE)" for support.
+ */
+export function codeSuffix(error: ApiError): string {
+  return `(${error.status} · ${error.code})`;
+}
+
+const NOT_FOUND: Record<string, string> = {
+  POS_DEPARTMENT_NOT_FOUND: 'This department no longer exists for your branch.',
+  POS_COUNTER_NOT_FOUND: 'This POS counter no longer exists for your branch.',
+  POS_TABLE_NOT_FOUND: 'This table no longer exists for your branch.',
+  MENU_CATEGORY_NOT_FOUND: 'This menu category no longer exists for your branch.',
+  MENU_ITEM_NOT_FOUND: 'This menu item or deal no longer exists for your branch.',
+  MENU_SIZE_NOT_FOUND: 'This size no longer exists on the item.',
+  ADDON_GROUP_NOT_FOUND: 'This add-on group no longer exists for your branch.',
+  ADDON_NOT_FOUND: 'This add-on no longer exists in its group.',
+  PRICE_TARGET_NOT_FOUND: 'One of the prices you changed belongs to a size or add-on that no longer exists.',
+};
+
+const DUPLICATE: Record<string, string> = {
+  DUPLICATE_DEPARTMENT_NAME: 'A department with this name already exists',
+  DUPLICATE_COUNTER_NAME: 'A POS counter with this name already exists',
+  DUPLICATE_TABLE_NAME: 'A table with this name already exists',
+  DUPLICATE_MENU_CATEGORY_NAME: 'A category with this name already exists',
+  DUPLICATE_MENU_ITEM_NAME: 'A menu item or deal with this name already exists',
+  DUPLICATE_MENU_ITEM_CODE: 'A menu item or deal with this code already exists',
+  DUPLICATE_SIZE_NAME: 'This item already has a size with this name',
+  DUPLICATE_ADDON_GROUP_NAME: 'An add-on group with this name already exists',
+  DUPLICATE_ADDON_NAME: 'This group already has an add-on with this name',
+};
+
+const INACTIVE: Record<string, string> = {
+  DEPARTMENT_INACTIVE: 'The chosen department is switched off. Choose an active department, or switch it on first.',
+  MENU_CATEGORY_INACTIVE: 'The chosen category is switched off. Choose an active category, or switch it on first.',
+  ADDON_GROUP_INACTIVE: 'An add-on group you chose is switched off. Choose active groups only, or switch it on first.',
+  MENU_SIZE_INACTIVE: 'A deal option you chose is a switched-off size (or its item is switched off). Choose an active one.',
+};
+
+/** True for every `DUPLICATE_*` code of the contract. */
+export function isDuplicateError(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.code in DUPLICATE;
+}
+
+/** `existing_id` of a `DUPLICATE_*` answer (the record to open instead), if the server sent one. */
+export function existingIdOf(error: unknown): string | null {
+  if (!isDuplicateError(error)) return null;
+  const value = error.details?.existing_id;
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
+/** One message for any failed POS-1 read or save. */
+export function describePosError(error: unknown): string {
+  if (!(error instanceof ApiError)) return 'Something went wrong.';
+  const suffix = codeSuffix(error);
+  if (error.code === 'NETWORK_ERROR') return error.message;
+  if (error.status === 401) return 'Not signed in — your session has ended. Sign in again.';
+  if (error.status === 403) return NO_PERMISSION_MESSAGE;
+  const notFound = NOT_FOUND[error.code];
+  if (notFound) return `${notFound} Reload the page. ${suffix}`;
+  const duplicate = DUPLICATE[error.code];
+  if (duplicate) {
+    return `${duplicate} (it may be switched off — switch that one on instead of adding it again). ${suffix}`;
+  }
+  const inactive = INACTIVE[error.code];
+  if (inactive) return `${inactive} ${suffix}`;
+  switch (error.code) {
+    case 'VALIDATION_ERROR':
+      return error.issues?.[0] ? `${error.issues[0].message}. ${suffix}` : `Some values are not valid. Check the form. ${suffix}`;
+    case 'DEPARTMENT_REQUIRED':
+      return `Choose a department for this item — it decides which kitchen gets the slip. ${suffix}`;
+    case 'DEAL_PART_OPTIONS_INVALID':
+      return `A fixed part needs exactly one option and a choice part at least two, each used once. Check the marked parts. ${suffix}`;
+    case 'DEAL_OPTION_NOT_ITEM':
+      return `A deal option must be a size of a menu item — a deal cannot be put inside another deal. ${suffix}`;
+    case 'LAST_ACTIVE_SIZE':
+      return `An item needs at least one active size. Switch off the item instead. ${suffix}`;
+    case 'DEAL_SIZE_FIXED':
+      return `A deal has exactly one price: its size cannot be added to or switched off. ${suffix}`;
+    case 'PRICE_CHANGED':
+      return `Someone else changed this price while you were editing. The new price is shown — check it and save again. ${suffix}`;
+    default:
+      return error.message;
+  }
+}
+
+/** The `DEAL_PART_OPTIONS_INVALID` part indexes (positions in the request), if any. */
+export function invalidPartIndexes(error: unknown): number[] {
+  if (!(error instanceof ApiError) || error.code !== 'DEAL_PART_OPTIONS_INVALID') return [];
+  const parts = error.details?.parts;
+  return Array.isArray(parts) ? parts.filter((value): value is number => typeof value === 'number') : [];
+}
+
+/** Text for the sellability reason of a row ("Not on POS" tooltip). */
+export const NOT_SELLABLE_TEXT: Record<string, string> = {
+  INACTIVE: 'Switched off',
+  NOT_AVAILABLE: 'Marked not available today',
+  CATEGORY_INACTIVE: 'Its category is switched off',
+  DEPARTMENT_INACTIVE: 'Its department is switched off',
+  DEAL_PART_UNAVAILABLE: 'A part of this deal has no option that can be sold now',
+};
