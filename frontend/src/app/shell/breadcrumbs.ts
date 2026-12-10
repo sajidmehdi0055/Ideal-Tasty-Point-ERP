@@ -30,8 +30,35 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
     return { title: 'Roles & permissions', crumbs: ['Administration', 'Roles & permissions'] };
   }
   if (pathname === '/admin/import') return { title: 'Data import', crumbs: ['Administration', 'Data import'] };
+  const pos = posBreadcrumb(pathname);
+  if (pos) return pos;
   if (pathname === '/notifications') return { title: 'Notifications', crumbs: ['Notifications'] };
   if (/^\/notifications\/[^/]+$/.test(pathname)) return { title: 'Notification', crumbs: ['Notifications', 'Notification'] };
   if (pathname === '/settings/notifications') return { title: 'Phone notifications', crumbs: ['Settings', 'Phone notifications'] };
   return { title: 'Ideal Tasty Point ERP', crumbs: [] };
+}
+
+const POS_TAB_TITLES: Record<string, string> = {
+  menu: 'Menu',
+  deals: 'Deals',
+  addons: 'Add-ons',
+  prices: 'Prices',
+  departments: 'Departments',
+  counters: 'POS counters',
+  tables: 'Tables',
+  preview: 'Preview',
+};
+
+/** POS-1: "POS setup › Menu", "POS setup › Menu › New item" … */
+function posBreadcrumb(pathname: string): Breadcrumb | null {
+  const match = /^\/pos-setup(?:\/([^/]+)(?:\/([^/]+))?)?\/?$/.exec(pathname);
+  if (!match) return null;
+  const [, tab, sub] = match;
+  if (!tab) return { title: 'POS setup', crumbs: ['POS', 'POS setup'] };
+  const tabTitle = POS_TAB_TITLES[tab];
+  if (!tabTitle) return null;
+  if (!sub) return { title: tabTitle, crumbs: ['POS setup', tabTitle] };
+  if (tab !== 'menu' && tab !== 'deals') return null;
+  const title = sub === 'new' ? (tab === 'menu' ? 'New item' : 'New deal') : tab === 'menu' ? 'Menu item' : 'Deal';
+  return { title, crumbs: ['POS setup', tabTitle, title] };
 }

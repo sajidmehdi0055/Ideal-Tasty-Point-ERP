@@ -14,6 +14,7 @@ import {
   TruckIcon,
   UploadIcon,
   UsersIcon,
+  UtensilsIcon,
   WarehouseIcon,
 } from '../../design-system/icons';
 import { canAny, type PermissionCode, type Role } from '../../lib/auth-types';
@@ -97,6 +98,20 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: '/stock/negative', label: 'Minus stock', pending: false, icon: TrendingDownIcon, permissions: ['stock.negative.view'] },
       // ADR-0019 D-04 (S3). A Kitchen user sees it only if an Owner grants count.view (own kitchen only).
       { to: '/stock/counts', label: 'Stock counts', pending: false, icon: ClipboardCheckIcon, permissions: ['count.view'] },
+    ],
+  },
+  {
+    // POS-1 (docs/engineering/pos-1-contract.md 8.1). POS-2 hides it for the Cashier role (12 O-5).
+    label: 'POS',
+    items: [
+      {
+        to: '/pos-setup',
+        label: 'POS setup',
+        pending: false,
+        icon: UtensilsIcon,
+        permissions: ['menu.view', 'pos.setup'],
+        hiddenForKitchen: true,
+      },
     ],
   },
   {

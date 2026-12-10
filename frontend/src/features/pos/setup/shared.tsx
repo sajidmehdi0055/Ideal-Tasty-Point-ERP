@@ -1,0 +1,214 @@
+import type { ComponentProps, ReactNode } from 'react';
+import { Link, Navigate, NavLink } from 'react-router-dom';
+import { Badge, Button, Input, NoAccessState, Tooltip } from '../../../design-system/components';
+import { InfoIcon, UploadIcon } from '../../../design-system/icons';
+import { useCurrentUser } from '../../../lib/auth';
+import { can, canAny, NO_PERMISSION_MESSAGE, type CurrentUser, type PermissionCode } from '../../../lib/auth-types';
+import { NOT_SELLABLE_TEXT } from '../messages';
+import type { NotSellableReason } from '../types';
+
+/**
+ * POS setup tabs (docs/engineering/pos-1-contract.md 8.1): every `/pos-setup/*`
+ * screen shows the tabs the user may see, in this order.
+ */
+export interface PosTab {
+  to: string;
+  label: string;
+  /** Visible with at least one of these. */
+  permissions: readonly PermissionCode[];
+}
+
+export const POS_TABS: readonly PosTab[] = [
+  { to: '/pos-setup/menu', label: 'Menu', permissions: ['menu.view'] },
+  { to: '/pos-setup/deals', label: 'Deals', permissions: ['menu.view'] },
+  { to: '/pos-setup/addons', label: 'Add-ons', permissions: ['menu.view'] },
+  { to: '/pos-setup/prices', label: 'Prices', permissions: ['menu.view'] },
+  { to: '/pos-setup/departments', label: 'Departments', permissions: ['menu.view', 'pos.setup'] },
+  { to: '/pos-setup/counters', label: 'Counters', permissions: ['pos.setup'] },
+  { to: '/pos-setup/tables', label: 'Tables', permissions: ['pos.setup'] },
+  { to: '/pos-setup/preview', label: 'Preview', permissions: ['menu.view'] },
+];
+
+export function posTabsFor(user: Pick<CurrentUser, 'permissions'>): PosTab[] {
+  return POS_TABS.filter(tab => canAny(user, tab.permissions));
+}
+
+/** `/pos-setup`: the first tab the user may see. */
+export function PosSetupHome() {
+  const user = useCurrentUser();
+  const first = posTabsFor(user)[0];
+  if (!first) return <NoAccessState title="You don't have access to POS setup" who="" message={NO_PERMISSION_MESSAGE} />;
+  return <Navigate to={first.to} replace />;
+}
+
+const tabClass = ({ isActive }: { isActive: boolean }) =>
+  `-mb-px flex items-center whitespace-nowrap border-b-2 pb-2.5 pt-3 text-[13.5px] leading-[normal] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus ${
+    isActive ? 'border-action font-bold text-ink' : 'border-transparent font-medium text-ink-muted hover:text-ink'
+  }`;
+
+export function PosSetupTabs() {
+  const user = useCurrentUser();
+  return (
+    <div className="flex items-end gap-4 overflow-x-auto border-b border-line">
+      <nav aria-label="POS setup" className="flex flex-1 gap-5">
+        {posTabsFor(user).map(tab => (
+          <NavLink key={tab.to} to={tab.to} className={tabClass}>
+            {tab.label}
+          </NavLink>
+        ))}
+      </nav>
+      {/* ADR-0017 D-01: the import tool is Owner only (data.import). */}
+      {can(user, 'data.import') ? (
+        <Link
+          to="/admin/import"
+          className="mb-2 flex shrink-0 items-center gap-1.5 text-[13px] font-semibold text-ink-secondary hover:text-ink"
+        >
+          <UploadIcon className="h-4 w-4" />
+          Import menu
+        </Link>
+      ) : null}
+    </div>
+  );
+}
+
+/** A `/pos-setup/*` screen: tabs, then the screen; a user without the screen's permission sees "no access". */
+export function PosSetupScreen({
+  permissions,
+  title,
+  children,
+}: {
+  permissions: readonly PermissionCode[];
+  title: string;
+  children: ReactNode;
+}) {
+  const user = useCurrentUser();
+  return (
+    <div className="flex flex-col gap-5">
+      <PosSetupTabs />
+      {canAny(user, permissions) ? (
+        children
+      ) : (
+        <NoAccessState title={`You don't have access to ${title}`} who="" message={NO_PERMISSION_MESSAGE} />
+      )}
+    </div>
+  );
+}
+
+// --- Urdu fields (8.3) -----------------------------------------------------
+/** System fonts first; Urdu fonts only when installed (no font file or package is added). */
+export const URDU_FONT_STACK =
+  "system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Nastaliq Urdu', 'Noto Naskh Arabic', 'Jameel Noori Nastaleeq', sans-serif";
+export const URDU_PLACEHOLDER = 'اردو نام (اختیاری)';
+
+/** An Urdu name / label input: right to left, `lang="ur"`. */
+export function UrduInput(props: Omit<ComponentProps<typeof Input>, 'dir' | 'lang'>) {
+  return <Input dir="rtl" lang="ur" placeholder={URDU_PLACEHOLDER} style={{ fontFamily: URDU_FONT_STACK }} {...props} />;
+}
+
+/** Urdu text under an English name in lists. */
+export function UrduText({ children }: { children: string | null | undefined }) {
+  if (!children) return null;
+  return (
+    <span dir="rtl" lang="ur" className="block text-[12.5px] text-ink-secondary" style={{ fontFamily: URDU_FONT_STACK }}>
+      {children}
+    </span>
+  );
+}
+
+/** An empty Urdu field is sent as null (8.3); otherwise trimmed. */
+export function urduValue(text: string): string | null {
+  const value = text.trim();
+  return value === '' ? null : value;
+}
+
+// --- Status --------------------------------------------------------------
+/** Active / Off, or "Not on POS" with the reason as tooltip (8.2). */
+export function MenuStatusBadge({
+  active,
+  sellable,
+  reason,
+}: {
+  active: boolean;
+  sellable?: boolean;
+  reason?: NotSellableReason | null;
+}) {
+  if (!active) {
+    return (
+      <Badge tone="neutral" dot>
+        Off
+      </Badge>
+    );
+  }
+  if (sellable === false) {
+    const text = (reason && NOT_SELLABLE_TEXT[reason]) ?? 'Not offered on the POS now';
+    return (
+      <Tooltip content={text}>
+        <span tabIndex={0} className="inline-flex rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
+          <Badge tone="warning" dot>
+            Not on POS
+          </Badge>
+          <span className="sr-only">: {text}</span>
+        </span>
+      </Tooltip>
+    );
+  }
+  return (
+    <Badge tone="success" dot>
+      Active
+    </Badge>
+  );
+}
+
+export function OnOffBadge({ active }: { active: boolean }) {
+  return (
+    <Badge tone={active ? 'success' : 'neutral'} dot>
+      {active ? 'Active' : 'Off'}
+    </Badge>
+  );
+}
+
+// --- Messages ------------------------------------------------------------
+export function ErrorBanner({ children }: { children: ReactNode }) {
+  if (!children) return null;
+  return (
+    <p role="alert" className="rounded-control border border-danger-50 bg-danger-50 px-3 py-2 text-sm text-danger-700">
+      {children}
+    </p>
+  );
+}
+
+/** "Changed by someone else — Reload" (live data, contract 6.3; the transfers pattern). */
+export function ChangedElsewhereBar({ onReload, reloading = false }: { onReload: () => void; reloading?: boolean }) {
+  return (
+    <div
+      role="status"
+      className="flex items-center gap-2 rounded-control border border-warning-50 bg-warning-50 px-3 py-2 text-[13px] font-medium text-warning-700"
+    >
+      <InfoIcon className="h-4 w-4 shrink-0" />
+      <span className="min-w-0 flex-1">Changed by someone else — reload to see the latest.</span>
+      <Button size="sm" variant="secondary" onClick={onReload} loading={reloading}>
+        Reload
+      </Button>
+    </div>
+  );
+}
+
+/** Sort order input value → number (0 … 9999), or an error text. */
+export function parseSortOrder(text: string): { value: number } | { error: string } {
+  const trimmed = text.trim();
+  if (trimmed === '') return { value: 0 };
+  if (!/^\d{1,4}$/.test(trimmed)) return { error: 'Use a whole number from 0 to 9999.' };
+  return { value: Number(trimmed) };
+}
+
+/** Name check shared by the setup forms (contract 5.1: trimmed, 1 … max characters). */
+export function nameError(text: string, max: number, what = 'a name'): string | undefined {
+  const value = text.trim();
+  if (value === '') return `Enter ${what}.`;
+  if (value.length > max) return `Use at most ${max} characters.`;
+  return undefined;
+}
+
+export function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}

@@ -84,6 +84,21 @@ function SignedInApp() {
           <Route path="/admin/permissions" element={<Screens.RolesPermissionsPage />} />
           <Route path="/admin/import" element={<Screens.DataImportPage />} />
 
+          {/* POS-1 (docs/engineering/pos-1-contract.md 8.1): POS setup. */}
+          <Route path="/pos-setup" element={<Screens.PosSetupHome />} />
+          <Route path="/pos-setup/menu" element={<Screens.PosMenuPage />} />
+          <Route path="/pos-setup/menu/new" element={<Screens.PosItemFormPage />} />
+          <Route path="/pos-setup/menu/:id" element={<Screens.PosItemFormPage />} />
+          <Route path="/pos-setup/deals" element={<Screens.PosDealsPage />} />
+          <Route path="/pos-setup/deals/new" element={<Screens.PosItemFormPage />} />
+          <Route path="/pos-setup/deals/:id" element={<Screens.PosItemFormPage />} />
+          <Route path="/pos-setup/addons" element={<Screens.PosAddonsPage />} />
+          <Route path="/pos-setup/prices" element={<Screens.PosPricesPage />} />
+          <Route path="/pos-setup/departments" element={<Screens.PosDepartmentsPage />} />
+          <Route path="/pos-setup/counters" element={<Screens.PosCountersPage />} />
+          <Route path="/pos-setup/tables" element={<Screens.PosTablesPage />} />
+          <Route path="/pos-setup/preview" element={<Screens.PosPreviewPage />} />
+
           <Route path="/notifications" element={<Screens.NotificationCentrePage />} />
           <Route path="/notifications/:id" element={<Screens.NotificationPage />} />
           <Route path="/settings/notifications" element={<Screens.PhoneNotificationsPage />} />

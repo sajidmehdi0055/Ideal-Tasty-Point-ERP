@@ -1,0 +1,317 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+import {
+  Button,
+  EmptyState,
+  ErrorState,
+  LoadMore,
+  LoadingState,
+  PageIntro,
+  SearchField,
+  Select,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+  useToast,
+} from '../../../design-system/components';
+import { useCan } from '../../../lib/auth';
+import { upsertRow, useDebouncedValue, usePagedList } from '../../../lib/paging';
+import { createPlace, listPlaces, updatePlace, type PlaceKind } from '../api';
+import { describePosError } from '../messages';
+import type { DepartmentRow, SetupRow } from '../types';
+import { ConfirmSwitchOffDialog, NameFormDialog, type NameFormValues } from './dialogs';
+import { ErrorBanner, OnOffBadge, PosSetupScreen, plural } from './shared';
+import { useMenuVersion } from './use-menu-version';
+
+/**
+ * Departments, POS counters and tables (docs/engineering/pos-1-contract.md 8.2):
+ * one shared list — name, order, active badge (departments also "n items");
+ * create / rename / order / switch on-off in a dialog. Nothing is deleted.
+ */
+export const PLACES_PAGE_SIZE = 100;
+export const SEARCH_DEBOUNCE_MS = 300;
+
+interface PlaceConfig {
+  title: string;
+  one: string;
+  description: string;
+  emptyTitle: string;
+  emptyMessage: string;
+  maxName: number;
+  view: readonly string[];
+}
+
+const CONFIG: Record<PlaceKind, PlaceConfig> = {
+  departments: {
+    title: 'Departments',
+    one: 'department',
+    description: 'Kitchen sections that make the food (Pizza, Biryani, Cold drinks …). Every menu item belongs to one.',
+    emptyTitle: 'No departments yet',
+    emptyMessage: 'No departments yet — add Pizza, Biryani … Every menu item needs one.',
+    maxName: 60,
+    view: ['menu.view', 'pos.setup'],
+  },
+  counters: {
+    title: 'POS counters',
+    one: 'counter',
+    description: 'The tills where orders are taken and paid (POS 1, POS 2 …).',
+    emptyTitle: 'No POS counters yet',
+    emptyMessage: 'No POS counters yet — add POS 1, POS 2 …',
+    maxName: 40,
+    view: ['pos.setup'],
+  },
+  tables: {
+    title: 'Tables',
+    one: 'table',
+    description: 'Dine-in tables, by name or number.',
+    emptyTitle: 'No tables yet',
+    emptyMessage: 'No tables yet — add T1, T2 …',
+    maxName: 40,
+    view: ['pos.setup'],
+  },
+};
+
+type ActiveFilter = 'all' | 'active' | 'off';
+const ACTIVE_OPTIONS = [
+  { value: 'all', label: 'On and off' },
+  { value: 'active', label: 'Active only' },
+  { value: 'off', label: 'Switched off only' },
+];
+
+export function activeQuery(filter: ActiveFilter): boolean | undefined {
+  return filter === 'all' ? undefined : filter === 'active';
+}
+
+type Row = SetupRow | DepartmentRow;
+type Dialog = { kind: 'create' } | { kind: 'edit'; row: Row } | { kind: 'off'; row: DepartmentRow };
+
+export function PosDepartmentsPage() {
+  return <PlacesScreen kind="departments" />;
+}
+export function PosCountersPage() {
+  return <PlacesScreen kind="counters" />;
+}
+export function PosTablesPage() {
+  return <PlacesScreen kind="tables" />;
+}
+
+function PlacesScreen({ kind }: { kind: PlaceKind }) {
+  const config = CONFIG[kind];
+  return (
+    <PosSetupScreen permissions={config.view} title={config.title}>
+      <PlacesList key={kind} kind={kind} />
+    </PosSetupScreen>
+  );
+}
+
+function PlacesList({ kind }: { kind: PlaceKind }) {
+  const config = CONFIG[kind];
+  const can = useCan();
+  const toast = useToast();
+  const canManage = can('pos.setup');
+  const [search, setSearch] = useState('');
+  const [active, setActive] = useState<ActiveFilter>('all');
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [busyId, setBusyId] = useState<string>();
+  const [rowError, setRowError] = useState<string>();
+  const applied = useDebouncedValue(search.trim(), SEARCH_DEBOUNCE_MS);
+
+  // Departments are part of the selling menu: their answers carry X-Menu-Version (6.3).
+  const reload = useRef<() => void>(() => undefined);
+  const version = useMenuVersion(() => {
+    if (kind === 'departments') reload.current();
+  });
+  const query = { search: applied, active: activeQuery(active) };
+  const list = usePagedList<Row>(
+    JSON.stringify({ kind, ...query }),
+    async cursor => {
+      const result = await listPlaces(kind, { ...query, limit: PLACES_PAGE_SIZE, cursor });
+      version.note(result.menuVersion);
+      return result;
+    },
+    describePosError,
+  );
+  useLayoutEffect(() => {
+    reload.current = list.retry;
+  });
+  const state = list.state;
+  const rows = state.status === 'live' ? state.rows : [];
+  const filtered = applied !== '' || active !== 'all';
+
+  /** A save answers its row: it replaces (or is put first) — the list is not read again (8.4). */
+  function applySaved(saved: Row, menuVersion: string | null) {
+    version.note(menuVersion);
+    list.patch(current => upsertRow(current, saved));
+  }
+
+  async function save(values: NameFormValues) {
+    if (dialog?.kind === 'create') {
+      const { data, menuVersion } = await createPlace<Row>(kind, { name: values.name, sort_order: values.sort_order });
+      applySaved(data, menuVersion);
+      toast.success({ title: `${data.name} added` });
+    } else if (dialog?.kind === 'edit') {
+      const row = dialog.row;
+      const patch = {
+        ...(values.name !== row.name ? { name: values.name } : {}),
+        ...(values.sort_order !== row.sort_order ? { sort_order: values.sort_order } : {}),
+      };
+      if (Object.keys(patch).length > 0) {
+        const { data, menuVersion } = await updatePlace<Row>(kind, row.id, patch);
+        applySaved(data, menuVersion);
+        toast.success({ title: `${data.name} saved` });
+      }
+    }
+    setDialog(null);
+  }
+
+  async function setActiveFlag(row: Row, next: boolean) {
+    setBusyId(row.id);
+    setRowError(undefined);
+    try {
+      const { data, menuVersion } = await updatePlace<Row>(kind, row.id, { active: next });
+      applySaved(data, menuVersion);
+      toast.success({ title: `${data.name} switched ${next ? 'on' : 'off'}` });
+    } catch (error) {
+      setRowError(`Couldn't switch ${row.name} ${next ? 'on' : 'off'}: ${describePosError(error)}`);
+    } finally {
+      setBusyId(undefined);
+    }
+  }
+
+  function switchOff(row: Row) {
+    if (kind === 'departments' && 'active_item_count' in row && row.active_item_count > 0) {
+      setDialog({ kind: 'off', row });
+      return;
+    }
+    void setActiveFlag(row, false);
+  }
+
+  const more = state.status === 'live' && state.nextCursor ? state.more : null;
+  let body;
+  if (state.status === 'loading') body = <LoadingState label={`Loading ${config.title.toLowerCase()}…`} rows={4} />;
+  else if (state.status === 'error') body = <ErrorState title={`Couldn't load ${config.title.toLowerCase()}`} message={state.message} onRetry={list.retry} />;
+  else if (rows.length === 0 && !filtered) {
+    body = (
+      <EmptyState
+        title={config.emptyTitle}
+        message={config.emptyMessage}
+        action={canManage ? <Button onClick={() => setDialog({ kind: 'create' })}>Add {config.one}</Button> : undefined}
+      />
+    );
+  } else if (rows.length === 0) {
+    body = <p className="px-4 py-10 text-center text-[13px] text-ink-muted">Nothing matches your search or filter.</p>;
+  } else {
+    body = (
+      <Table>
+        <TableHead>
+          <TableRow>
+            <TableHeaderCell>Name</TableHeaderCell>
+            <TableHeaderCell className="w-24 text-right">Order</TableHeaderCell>
+            {kind === 'departments' ? <TableHeaderCell className="w-28 text-right">Items</TableHeaderCell> : null}
+            <TableHeaderCell className="w-28">Status</TableHeaderCell>
+            {canManage ? <TableHeaderCell className="w-56 text-right">Actions</TableHeaderCell> : null}
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {rows.map(row => (
+            <tr key={row.id} data-testid={`place-row-${row.id}`}>
+              <TableCell className="font-semibold">{row.name}</TableCell>
+              <TableCell className="text-right tabular-nums">{row.sort_order}</TableCell>
+              {kind === 'departments' ? (
+                <TableCell className="text-right tabular-nums">
+                  {'active_item_count' in row ? plural(row.active_item_count, 'item', 'items') : '—'}
+                </TableCell>
+              ) : null}
+              <TableCell>
+                <OnOffBadge active={row.active} />
+              </TableCell>
+              {canManage ? (
+                <TableCell className="text-right">
+                  <div className="flex justify-end gap-2">
+                    <Button size="xs" variant="secondary" onClick={() => setDialog({ kind: 'edit', row })} aria-label={`Edit ${row.name}`}>
+                      Edit
+                    </Button>
+                    {row.active ? (
+                      <Button size="xs" variant="danger-text" loading={busyId === row.id} onClick={() => switchOff(row)} aria-label={`Switch off ${row.name}`}>
+                        Switch off
+                      </Button>
+                    ) : (
+                      <Button size="xs" variant="secondary" loading={busyId === row.id} onClick={() => void setActiveFlag(row, true)} aria-label={`Switch on ${row.name}`}>
+                        Switch on
+                      </Button>
+                    )}
+                  </div>
+                </TableCell>
+              ) : null}
+            </tr>
+          ))}
+        </TableBody>
+      </Table>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <PageIntro
+        title={config.title}
+        description={config.description}
+        actions={canManage && state.status === 'live' && (rows.length > 0 || filtered) ? <Button onClick={() => setDialog({ kind: 'create' })}>Add {config.one}</Button> : undefined}
+      />
+      <div className="flex flex-wrap items-end gap-3">
+        <SearchField
+          label={`Search ${config.title.toLowerCase()}`}
+          placeholder="Search by name"
+          value={search}
+          onChange={event => setSearch(event.target.value)}
+          onClear={() => setSearch('')}
+          className="w-[280px]"
+        />
+        <div className="w-[190px]">
+          <Select label="Show" options={ACTIVE_OPTIONS} value={active} onChange={event => setActive(event.target.value as ActiveFilter)} />
+        </div>
+      </div>
+      <ErrorBanner>{rowError}</ErrorBanner>
+      {body}
+      {more && rows.length > 0 ? <LoadMore noun={config.title.toLowerCase()} state={more} onLoadMore={list.loadMore} /> : null}
+
+      {dialog?.kind === 'create' || dialog?.kind === 'edit' ? (
+        <NameFormDialog
+          title={dialog.kind === 'create' ? `New ${config.one}` : `Edit ${dialog.row.name}`}
+          maxName={config.maxName}
+          withUrdu={false}
+          initial={dialog.kind === 'edit' ? dialog.row : undefined}
+          submitLabel={dialog.kind === 'create' ? `Add ${config.one}` : 'Save'}
+          onSubmit={save}
+          onOpenExisting={(_id, name) => {
+            // The existing record may be switched off: show it whatever its state.
+            setDialog(null);
+            setActive('all');
+            setSearch(name);
+          }}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
+      {dialog?.kind === 'off' ? (
+        <ConfirmSwitchOffDialog
+          title={`Switch off ${dialog.row.name}?`}
+          message={
+            <p>
+              {plural(dialog.row.active_item_count, 'item', 'items')} (and deals that use them) will not be offered on the POS until you switch it
+              on again.
+            </p>
+          }
+          confirmLabel="Switch off"
+          onConfirm={async () => {
+            const { data, menuVersion } = await updatePlace<Row>(kind, dialog.row.id, { active: false });
+            applySaved(data, menuVersion);
+            setDialog(null);
+            toast.success({ title: `${data.name} switched off` });
+          }}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
+    </div>
+  );
+}
