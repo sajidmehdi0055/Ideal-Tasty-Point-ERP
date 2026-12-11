@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isNewer, useLiveRows } from '../../../lib/live';
-import { listOrders } from '../api';
+import { listOrders, listUnpaidOrders } from '../api';
 import type { PosOrder, PosOrderRow, PosStart } from '../types';
 import { rowOf } from './shared';
 import { playReadySound } from './sound';
@@ -15,6 +15,7 @@ import { playReadySound } from './sound';
  */
 export const READY_HIGHLIGHT_MS = 10_000;
 export const DONE_PAGE_SIZE = 50;
+export const UNPAID_PAGE_SIZE = 100;
 const IDLE: DoneState = { status: 'idle', nextCursor: null, more: 'idle' };
 
 export interface DoneState {
@@ -28,6 +29,13 @@ export interface Board {
   ready: PosOrderRow[];
   done: PosOrderRow[];
   doneState: DoneState;
+  /** POS-3 13.5: unpaid and waiting-for-approval orders of the day, oldest first. */
+  unpaid: PosOrderRow[];
+  unpaidState: DoneState;
+  /** "Unpaid (n)": the start data's count followed live, exact once the whole list is loaded. */
+  unpaidCount: number;
+  loadUnpaid: () => void;
+  loadMoreUnpaid: () => void;
   truncated: boolean;
   highlighted: ReadonlySet<string>;
   /** The newest row known for an order (for the detail drawer). */
@@ -50,10 +58,17 @@ const byDoneDesc = (a: PosOrderRow, b: PosOrderRow) => {
 
 export function usePosBoard({
   onDataReset,
+  onRow,
 }: {
   /** `data_reset` with POS_ORDER (debounced 500 ms by useLiveRows): read the start data again. */
   onDataReset: () => void;
+  /** POS-3: every newer row applied (event or save), e.g. to follow a credit request waiting for approval. */
+  onRow?: (row: PosOrderRow) => void;
 }): Board {
+  const onRowRef = useRef(onRow);
+  useLayoutEffect(() => {
+    onRowRef.current = onRow;
+  });
   const [dayId, setDayId] = useState<string | null>(null);
   const [truncated, setTruncated] = useState(false);
   const dayRef = useRef<string | null>(null);
@@ -72,6 +87,18 @@ export function usePosBoard({
     [],
   );
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  // POS-3 13.5: the Unpaid tab. The count starts from start.unpaid_count and follows the live rows.
+  const [unpaidOf, setUnpaidOf] = useState<{ dayId: string | null; state: DoneState }>({ dayId, state: IDLE });
+  const unpaidState = unpaidOf.dayId === dayId ? unpaidOf.state : IDLE;
+  const setUnpaidState = useCallback(
+    (update: DoneState | ((current: DoneState) => DoneState)) =>
+      setUnpaidOf(current => {
+        const base = current.dayId === dayRef.current ? current.state : IDLE;
+        return { dayId: dayRef.current, state: typeof update === 'function' ? update(base) : update };
+      }),
+    [],
+  );
+  const [unpaidBase, setUnpaidBase] = useState<{ base: number; delta: number; exact: boolean }>({ base: 0, delta: 0, exact: false });
 
   const commit = useCallback((next: ReadonlyMap<string, PosOrderRow>) => {
     rowsRef.current = next;
@@ -83,10 +110,13 @@ export function usePosBoard({
   const applyStart = useCallback(
     (start: PosStart) => {
       const day = start.day?.id ?? null;
+      const sameDay = dayRef.current === day;
       dayRef.current = day;
       setDayId(day);
       setTruncated(start.board.truncated);
+      setUnpaidBase(current => ({ base: start.unpaid_count ?? 0, delta: 0, exact: sameDay && current.exact }));
       const next = new Map<string, PosOrderRow>();
+      // Done rows already shown (the Done and Unpaid tabs) stay.
       for (const row of rowsRef.current.values()) if (row.kitchen_status === 'DONE' && row.business_day_id === day) next.set(row.id, row);
       for (const row of [...start.board.in_kitchen, ...start.board.ready]) {
         const known = rowsRef.current.get(row.id);
@@ -131,6 +161,11 @@ export function usePosBoard({
       const next = new Map(rowsRef.current);
       next.set(incoming.id, incoming);
       commit(next);
+      // The Unpaid count: a known row changes state; an unknown Done row was counted already; a new order was not.
+      const wasUnpaid = known ? known.payment_state !== 'PAID' : incoming.kitchen_status === 'DONE';
+      const isUnpaid = incoming.payment_state !== 'PAID';
+      if (wasUnpaid !== isUnpaid) setUnpaidBase(current => ({ ...current, delta: current.delta + (isUnpaid ? 1 : -1) }));
+      onRowRef.current?.(incoming);
       if (fromEvent && known?.kitchen_status === 'IN_KITCHEN' && incoming.kitchen_status === 'READY') {
         playReadySound();
         highlight(incoming.id);
@@ -188,24 +223,67 @@ export function usePosBoard({
     );
   }, [doneState.nextCursor, loadPage, setDoneState]);
 
+  const loadUnpaidPage = useCallback(
+    (cursor: string | null) => {
+      const day = dayRef.current;
+      return listUnpaidOrders({ ...(day ? { day_id: day } : {}), limit: UNPAID_PAGE_SIZE, cursor }).then(page => {
+        if (dayRef.current !== day) return null;
+        const next = new Map(rowsRef.current);
+        for (const row of page.rows) {
+          const known = next.get(row.id);
+          if (!known || isNewer(row.live_version, known.live_version)) next.set(row.id, row);
+        }
+        commit(next);
+        if (page.nextCursor === null) setUnpaidBase(current => ({ ...current, exact: true }));
+        return page.nextCursor;
+      });
+    },
+    [commit],
+  );
+
+  const loadUnpaid = useCallback(() => {
+    setUnpaidState({ status: 'loading', nextCursor: null, more: 'idle' });
+    loadUnpaidPage(null).then(
+      cursor => setUnpaidState({ status: 'live', nextCursor: cursor, more: 'idle' }),
+      () => setUnpaidState({ status: 'error', nextCursor: null, more: 'idle' }),
+    );
+  }, [loadUnpaidPage, setUnpaidState]);
+
+  const loadMoreUnpaid = useCallback(() => {
+    const cursor = unpaidState.nextCursor;
+    if (!cursor) return;
+    setUnpaidState(current => ({ ...current, more: 'loading' }));
+    loadUnpaidPage(cursor).then(
+      next => setUnpaidState({ status: 'live', nextCursor: next, more: 'idle' }),
+      () => setUnpaidState(current => ({ ...current, more: 'error' })),
+    );
+  }, [unpaidState.nextCursor, loadUnpaidPage, setUnpaidState]);
+
   const lists = useMemo(() => {
     const inKitchen: PosOrderRow[] = [];
     const ready: PosOrderRow[] = [];
     const done: PosOrderRow[] = [];
+    const unpaid: PosOrderRow[] = [];
     for (const row of rows.values()) {
       if (dayId !== null && row.business_day_id !== dayId) continue;
+      if (row.payment_state && row.payment_state !== 'PAID') unpaid.push(row);
       if (row.kitchen_status === 'IN_KITCHEN') inKitchen.push(row);
       else if (row.kitchen_status === 'READY') ready.push(row);
       else done.push(row);
     }
-    return { inKitchen: inKitchen.sort(byCreated), ready: ready.sort(byCreated), done: done.sort(byDoneDesc) };
+    return { inKitchen: inKitchen.sort(byCreated), ready: ready.sort(byCreated), done: done.sort(byDoneDesc), unpaid: unpaid.sort(byCreated) };
   }, [rows, dayId]);
+  const unpaidCount = unpaidBase.exact ? lists.unpaid.length : Math.max(0, unpaidBase.base + unpaidBase.delta);
 
   const rowById = useCallback((id: string) => rows.get(id), [rows]);
 
   return {
     ...lists,
     doneState,
+    unpaidState,
+    unpaidCount,
+    loadUnpaid,
+    loadMoreUnpaid,
     truncated,
     highlighted,
     rowById,

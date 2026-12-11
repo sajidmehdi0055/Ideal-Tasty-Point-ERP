@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { isNewer } from '../../../lib/live';
+import { formatTime } from '../../../lib/format';
 import { Badge, Button, ErrorState, LoadingState, Modal, NoAccessState, useToast, useToastPlacement } from '../../../design-system/components';
 import { ApiError } from '../../../lib/api-client';
 import { useCurrentUser } from '../../../lib/auth';
@@ -9,7 +11,12 @@ import { newIdempotencyKey } from '../../stock/receiving/idempotency';
 import { addOrderLines, createOrder, getPosStart } from '../api';
 import { readSellingMenu, useSellingMenu } from '../menu-cache';
 import { describePosError } from '../messages';
-import type { AddLinesBody, CreateOrderBody, OrderType, PosOrder, PosStart, SellingItem } from '../types';
+import type { AddLinesBody, CreateOrderBody, CreditRequest, OrderType, PosOrder, PosOrderRow, PosStart, SellingItem, ShiftDetail, ShiftSummary } from '../types';
+import { computeBill } from '../money';
+import { PayDialog, type PayResume, type PayTarget } from '../pay/PayDialog';
+import { autoPrintEnabled, PrintPortal } from '../pay/receipt/print';
+import { TokenSlip } from '../pay/receipt/Receipts';
+import { OpenShiftDialog } from '../pay/shift-parts';
 import { AvailabilityPanel } from './AvailabilityPanel';
 import {
   CART_LINES_MAX,
@@ -35,12 +42,12 @@ import { ItemSheet, type ItemChoice } from './ItemSheet';
 import { OrderBoard, type BoardTab } from './OrderBoard';
 import { OrderDetail } from './OrderDetail';
 import { SellPanel } from './SellPanel';
-import { clearPendingSend, loadCounterId, loadPendingSend, saveCounterId, savePendingSend, type PendingSend } from './send-store';
+import { clearPendingSend, loadCounterId, loadPendingSend, saveCounterId, savePendingSend, type PendingPay, type PendingSend } from './send-store';
 import { karachiToday, orderHandle, orderLabel, shortDate, TouchButton } from './shared';
 import { usePosBoard } from './use-board';
+import { retryable, SEND_TIMEOUT_MS, withTimeout } from './send-utils';
 
-/** A send that gets no answer in this time shows "Retry" (same key and body: the server answers the first result). */
-export const SEND_TIMEOUT_MS = 20_000;
+export { SEND_TIMEOUT_MS } from './send-utils';
 
 const EMPTY_CUSTOMER: CustomerFields = { tableId: '', name: '', phone: '', address: '' };
 
@@ -52,6 +59,12 @@ const EMPTY_CUSTOMER: CustomerFields = { tableId: '', name: '', phone: '', addre
  * request; Send makes one `POST` with an `Idempotency-Key` (11.7). The board
  * follows POS_ORDER live rows, which this page adds to the app stream only
  * while it is open (9.5).
+ *
+ * POS-3 (docs/engineering/pos-3-contract.md 13.2 – 13.5): the shift chip and
+ * Open shift; Pay & Send next to Send (takeaway: Pay & Send first); the pay
+ * dialog for the cart and for unpaid orders; the Unpaid tab and payment
+ * badges; receipts and token slips printed from the answers; credit requests
+ * waiting for approval followed on the live rows.
  */
 export function PosPage() {
   const user = useCurrentUser();
@@ -61,31 +74,9 @@ export function PosPage() {
   return <PosScreen />;
 }
 
+type SendPending = Extract<PendingSend, { kind: 'CREATE' | 'ADD_LINES' }>;
+
 type StartState = { status: 'loading' } | { status: 'error'; error: unknown } | { status: 'live'; start: PosStart; offsetMs: number };
-
-function retryable(error: unknown): boolean {
-  if (!(error instanceof ApiError)) return true;
-  return error.code === 'NETWORK_ERROR' || error.code === 'TIMEOUT' || error.status === 0 || error.status >= 500;
-}
-
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new ApiError(0, 'TIMEOUT', 'The server did not answer in time. Retry sends the same order again safely.')),
-      ms,
-    );
-    promise.then(
-      value => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (error: unknown) => {
-        clearTimeout(timer);
-        reject(error instanceof Error ? error : new Error(String(error)));
-      },
-    );
-  });
-}
 
 function PosScreen() {
   const user = useCurrentUser();
@@ -96,12 +87,28 @@ function PosScreen() {
   const canHandOver = can(user, 'pos.order.done');
   const canManageDay = can(user, 'pos.day.manage');
   const canAvailability = can(user, 'menu.availability');
+  const canTakePayment = can(user, 'pos.payment.take');
+  const canCredit = can(user, 'pos.payment.credit');
+  const canShift = can(user, 'pos.shift.own');
+  const canReprint = can(user, 'pos.bill.reprint');
 
   // --- Start data (6.3) -------------------------------------------------------
   const [startState, setStartState] = useState<StartState>({ status: 'loading' });
   const [startToken, setStartToken] = useState(0);
   const reloadStart = useCallback(() => setStartToken(value => value + 1), []);
-  const board = usePosBoard({ onDataReset: reloadStart });
+  const [pay, setPay] = useState<{ target: PayTarget; resume?: PayResume; retry?: PendingPay; sentKeys: string[] } | null>(null);
+  /** Credit requests waiting for an approval, asked from this screen: followed on the live rows (9.2 step 6). */
+  const [watching, setWatching] = useState<ReadonlyMap<string, { request: CreditRequest; version: string | null; label: string }>>(new Map());
+  const [printJob, setPrintJob] = useState<{ id: number; node: ReactNode } | null>(null);
+  const print = useCallback((node: ReactNode) => setPrintJob(current => ({ id: (current?.id ?? 0) + 1, node })), []);
+  const donePrinting = useCallback(() => setPrintJob(null), []);
+  const payRef = useRef(pay);
+  const watchingRef = useRef(watching);
+  useLayoutEffect(() => {
+    payRef.current = pay;
+    watchingRef.current = watching;
+  });
+  const board = usePosBoard({ onDataReset: reloadStart, onRow: row => void openDecided(row.id, id => (id === row.id ? row : undefined)) });
   const { applyStart } = board;
   useEffect(() => {
     let ignore = false;
@@ -136,13 +143,16 @@ function PosScreen() {
 
   // --- Counter of this device (O-15) ------------------------------------------
   const [counterId, setCounterIdState] = useState<string | null>(loadCounterId);
-  const counter = start?.counters.find(entry => entry.id === counterId) ?? null;
+  const myShift: ShiftSummary | null = start?.my_shift ?? null;
+  // 8.2: with an open shift every order is sent at the shift's counter; the device's counter is only the default.
+  const counter = myShift ? { id: myShift.counter_id, name: myShift.counter_name } : (start?.counters.find(entry => entry.id === counterId) ?? null);
   const chooseCounter = (id: string) => {
     saveCounterId(id);
     setCounterIdState(id);
   };
   const [counterDialog, setCounterDialog] = useState(false);
   const mustChooseCounter = canSell && start !== null && counter === null;
+  const payBlocked = !myShift ? 'Open your shift to take payments.' : null;
 
   // --- Cart ---------------------------------------------------------------------
   const [entries, setEntries] = useState<CartEntry[]>([]);
@@ -153,7 +163,7 @@ function PosScreen() {
   const [serverBlocked, setServerBlocked] = useState<ReadonlyMap<string, string>>(new Map());
   const [sheet, setSheet] = useState<{ item: SellingItem; editKey: string | null } | null>(null);
   const [sending, setSending] = useState(false);
-  const [failure, setFailure] = useState<{ message: string; pending: PendingSend } | null>(null);
+  const [failure, setFailure] = useState<{ message: string; pending: SendPending } | null>(null);
   const owner = { userId: user.id, branchId: user.branch_id };
   const [restored, setRestored] = useState<PendingSend | null>(() => loadPendingSend(owner));
   /** The key of the current cart (11.7): made at the first Send, kept while the cart and its body are unchanged. */
@@ -267,7 +277,7 @@ function PosScreen() {
   else if (entries.length > CART_LINES_MAX) sendBlocked = `An order has at most ${CART_LINES_MAX} lines. Send these and add the rest to the order.`;
 
   // --- Send (6.5 / 6.6, 11.7) ------------------------------------------------------
-  async function deliver(pending: PendingSend, sentKeys: string[]) {
+  async function deliver(pending: SendPending, sentKeys: string[]) {
     setSending(true);
     setFailure(null);
     try {
@@ -278,6 +288,8 @@ function PosScreen() {
       setRestored(null);
       board.applySaved(order);
       toast.success({ title: pending.kind === 'CREATE' ? `${orderLabel(order)} sent` : `Added to ${orderLabel(order)}` });
+      // 10.3: the token slip after "Send without payment" of a takeaway / delivery (device setting "print after payment").
+      if (pending.kind === 'CREATE' && order.order_type !== 'DINE_IN' && autoPrintEnabled()) print(<TokenSlip token={order} />);
       if (sentKeys.length > 0) resetCart();
     } catch (error) {
       if (retryable(error)) {
@@ -334,28 +346,35 @@ function PosScreen() {
     toast.error({ title: "The order was not sent", detail: describePosError(error) });
   }
 
+  /** The create body of the cart (6.5), or null when the order-type fields are not complete (errors shown). */
+  function createBody(): CreateOrderBody | null {
+    if (!index) return null;
+    const errors = validateCustomer(orderType, customer);
+    setCustomerErrors(errors);
+    if (Object.keys(errors).length > 0 || !counter) return null;
+    const name = customer.name.trim();
+    const phone = customer.phone.trim();
+    return {
+      pos_counter_id: counter.id,
+      order_type: orderType,
+      ...(orderType === 'DINE_IN' ? { pos_table_id: customer.tableId } : {}),
+      ...(orderType !== 'DINE_IN' && name ? { customer_name: name } : {}),
+      ...(orderType !== 'DINE_IN' && phone ? { customer_phone: phone } : {}),
+      ...(orderType === 'DELIVERY' ? { delivery_address: customer.address.trim() } : {}),
+      menu_version: index.menu.menu_version,
+      expected_total: total,
+      lines: entries.map(entry => toCartLine(entry, index)),
+    };
+  }
+
   function send() {
     if (!index || sending || sendBlocked) return;
     const lines = entries.map(entry => toCartLine(entry, index));
     const sentKeys = entries.map(entry => entry.key);
-    let pending: PendingSend;
+    let pending: SendPending;
     if (mode.kind === 'NEW') {
-      const errors = validateCustomer(orderType, customer);
-      setCustomerErrors(errors);
-      if (Object.keys(errors).length > 0 || !counter) return;
-      const name = customer.name.trim();
-      const phone = customer.phone.trim();
-      const body: CreateOrderBody = {
-        pos_counter_id: counter.id,
-        order_type: orderType,
-        ...(orderType === 'DINE_IN' ? { pos_table_id: customer.tableId } : {}),
-        ...(orderType !== 'DINE_IN' && name ? { customer_name: name } : {}),
-        ...(orderType !== 'DINE_IN' && phone ? { customer_phone: phone } : {}),
-        ...(orderType === 'DELIVERY' ? { delivery_address: customer.address.trim() } : {}),
-        menu_version: index.menu.menu_version,
-        expected_total: total,
-        lines,
-      };
+      const body = createBody();
+      if (!body) return;
       pending = { ...owner, key: '', kind: 'CREATE', orderId: null, label: 'New order', body };
     } else {
       const body: AddLinesBody = { menu_version: index.menu.menu_version, expected_batch_total: total, lines };
@@ -366,6 +385,59 @@ function PosScreen() {
     pending = { ...pending, key: keyRef.current.key };
     savePendingSend(pending);
     void deliver(pending, sentKeys);
+  }
+
+  // --- Pay & Send, pay later (POS-3 13.3, 13.4) -------------------------------------------------------
+  const bill = useMemo(() => computeBill(total, start?.bill_settings ?? null), [total, start?.bill_settings]);
+
+  function payAndSend() {
+    if (!index || sending || sendBlocked || payBlocked || mode.kind !== 'NEW') return;
+    const body = createBody();
+    if (!body) return;
+    setPay({ target: { kind: 'CART', label: cartLabel(), subtotal: total, orderBody: body }, sentKeys: entries.map(entry => entry.key) });
+  }
+
+  function cartLabel(): string {
+    if (orderType === 'DINE_IN') return `Table ${start?.tables.find(table => table.id === customer.tableId)?.name ?? ''}`.trim();
+    const name = customer.name.trim();
+    return `${orderType === 'DELIVERY' ? 'Delivery' : 'Takeaway'}${name ? ` · ${name}` : ''}`;
+  }
+
+  function payOrderLater(order: Pick<PosOrderRow, 'id' | 'order_type' | 'token_no' | 'table_name' | 'order_number'>) {
+    setDetailId(null);
+    setPay({ target: { kind: 'ORDER', orderId: order.id, label: orderLabel(order) }, sentKeys: [] });
+  }
+
+  const watch = useCallback((orderId: string, request: CreditRequest | null, version: string | null) => {
+    setWatching(current => {
+      const next = new Map(current);
+      if (request) next.set(orderId, { request, version, label: `CR-${request.request_number}` });
+      else next.delete(orderId);
+      return next;
+    });
+  }, []);
+
+  /**
+   * A watched request decided while its dialog is closed (a POS_ORDER row turned PAID or UNPAID): the dialog
+   * opens and shows the result (a receipt prints on PAID). Called from the live row handler and when a dialog closes.
+   */
+  function openDecided(onlyId: string | null, rows: (id: string) => PosOrderRow | undefined = board.rowById): boolean {
+    if (payRef.current) return false;
+    for (const [orderId, entry] of watchingRef.current) {
+      if (onlyId !== null && orderId !== onlyId) continue;
+      const row = rows(orderId);
+      if (!row || row.payment_state === 'APPROVAL_PENDING') continue;
+      if (entry.version && !isNewer(row.live_version, entry.version)) continue;
+      const next = {
+        target: { kind: 'ORDER' as const, orderId, label: orderLabel(row) },
+        resume: { phase: 'waiting' as const, orderId, request: entry.request, sinceVersion: entry.version },
+        sentKeys: [],
+      };
+      payRef.current = next;
+      setPay(next);
+      return true;
+    }
+    return false;
   }
 
   // Ctrl+Enter sends (keyboard friendly).
@@ -391,6 +463,7 @@ function PosScreen() {
   const handOver = useHandOver(order => board.applySaved(order));
   const [availabilityOpen, setAvailabilityOpen] = useState(false);
   const [closeDayOpen, setCloseDayOpen] = useState(false);
+  const [openShiftOpen, setOpenShiftOpen] = useState(false);
   const startDay = useStartDay(() => reloadStart());
 
   // --- Render ---------------------------------------------------------------------------
@@ -440,6 +513,8 @@ function PosScreen() {
           sendBlocked={sendBlocked}
           failure={failure?.message ?? null}
           onRetry={() => failure && void deliver(failure.pending, entries.map(entry => entry.key))}
+          bill={bill}
+          payAndSend={canTakePayment ? { blocked: payBlocked, onClick: payAndSend } : null}
         />
       </div>
     );
@@ -476,10 +551,31 @@ function PosScreen() {
             </Button>
           </span>
         )}
-        {canSell && counter ? (
+        {canSell && counter && !myShift ? (
           <Button size="sm" variant="ghost" onClick={() => setCounterDialog(true)} aria-label={`Counter ${counter.name}: change`}>
             {counter.name}
           </Button>
+        ) : null}
+        {canShift ? (
+          myShift ? (
+            <Link
+              to="/pos/shift"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-success-50 px-3 text-[13px] font-semibold text-success-700 hover:underline"
+              data-testid="shift-chip"
+            >
+              <span className="h-2 w-2 rounded-full bg-success-600" aria-hidden="true" />
+              Shift open · {myShift.counter_name} · since {formatTime(myShift.opened_at)}
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setOpenShiftOpen(true)}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-warning-50 px-3 text-[13px] font-semibold text-warning-700 hover:underline"
+              data-testid="shift-chip"
+            >
+              No shift — Open shift
+            </button>
+          )
         ) : null}
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
           {canAvailability && menu ? (
@@ -505,7 +601,24 @@ function PosScreen() {
           <span className="min-w-0 flex-1">
             An order was being sent when this page was closed ({restored.label}). Send it again — if it already arrived, it is not taken twice.
           </span>
-          <Button size="sm" onClick={() => void deliver(restored, [])} loading={sending}>
+          <Button
+            size="sm"
+            onClick={() => {
+              if (restored.kind === 'CREATE' || restored.kind === 'ADD_LINES') void deliver(restored, []);
+              else {
+                setRestored(null);
+                setPay({
+                  target:
+                    restored.kind === 'PAY'
+                      ? { kind: 'ORDER', orderId: restored.orderId, label: restored.label }
+                      : { kind: 'CART', label: restored.label, subtotal: restored.body.expected_total, orderBody: restored.body },
+                  retry: restored,
+                  sentKeys: [],
+                });
+              }
+            }}
+            loading={sending}
+          >
             Send again
           </Button>
           <Button
@@ -518,6 +631,31 @@ function PosScreen() {
           >
             Discard
           </Button>
+        </div>
+      ) : null}
+
+      {watching.size > 0 ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-control border border-warning-50 bg-warning-50 px-3 py-2 text-[13px] text-warning-700" data-testid="watching-bar">
+          <span className="font-semibold">Waiting for approval:</span>
+          {[...watching].map(([orderId, entry]) => {
+            const row = board.rowById(orderId);
+            return (
+              <Button
+                key={orderId}
+                size="xs"
+                variant="secondary"
+                onClick={() =>
+                  setPay({
+                    target: { kind: 'ORDER', orderId, label: row ? orderLabel(row) : entry.label },
+                    resume: { phase: 'waiting', orderId, request: entry.request, sinceVersion: entry.version },
+                    sentKeys: [],
+                  })
+                }
+              >
+                {row ? orderHandle(row) : entry.label} ({entry.label})
+              </Button>
+            );
+          })}
         </div>
       ) : null}
 
@@ -559,6 +697,8 @@ function PosScreen() {
           handOverBusyId={handOver.busyId}
           onOpen={row => setDetailId(row.id)}
           onHandOver={row => handOver.start({ id: row.id, label: orderLabel(row) })}
+          canPay={canTakePayment && payBlocked === null}
+          onPay={row => payOrderLater(row)}
         />
       )}
 
@@ -598,6 +738,7 @@ function PosScreen() {
           onAddItems={order => addItemsTo(order)}
           onHandOver={order => handOver.start({ id: order.id, label: orderLabel(order) })}
           onClose={() => setDetailId(null)}
+          payment={{ canPay: canTakePayment, payBlocked, canReprint, onPay: order => payOrderLater(order), print }}
         />
       ) : null}
       {handOver.dialog}
@@ -627,7 +768,63 @@ function PosScreen() {
             reloadStart();
           }}
           onClose={() => setCloseDayOpen(false)}
+          {...(canTakePayment && payBlocked === null
+            ? {
+                onPay: (row: PosOrderRow) => {
+                  setCloseDayOpen(false);
+                  payOrderLater(row);
+                },
+              }
+            : {})}
         />
+      ) : null}
+
+      {pay ? (
+        <PayDialog
+          key={`${pay.target.kind}-${pay.target.kind === 'ORDER' ? pay.target.orderId : 'cart'}-${pay.resume?.phase ?? ''}`}
+          target={pay.target}
+          resume={pay.resume}
+          retry={pay.retry}
+          methods={liveStart.payment_methods ?? []}
+          billSettings={liveStart.bill_settings ?? { tax: null, receipt_header: null, receipt_footer: null }}
+          canCredit={canCredit}
+          owner={owner}
+          liveRowOf={board.rowById}
+          onOrder={order => board.applySaved(order)}
+          onCartSent={() => {
+            resetCart();
+            setRestored(null);
+          }}
+          onCartRefusal={error => handleRefusal(error, pay.sentKeys)}
+          onStartChanged={reloadStart}
+          onWatch={watch}
+          print={print}
+          onClose={() => {
+            payRef.current = null;
+            setPay(null);
+            // Another request decided while this dialog was open.
+            void openDecided(null);
+          }}
+        />
+      ) : null}
+
+      {openShiftOpen ? (
+        <OpenShiftDialog
+          counters={liveStart.counters.map(entry => ({ id: entry.id, name: entry.name, open_shift: entry.open_shift ?? null }))}
+          defaultCounterId={counterId}
+          onOpened={(shift: ShiftSummary | ShiftDetail) => {
+            setOpenShiftOpen(false);
+            toast.success({ title: 'Shift open', detail: `${shift.counter_name} · float taken. Payments now go into your shift.` });
+            reloadStart();
+          }}
+          onClose={() => setOpenShiftOpen(false)}
+        />
+      ) : null}
+
+      {printJob ? (
+        <PrintPortal key={printJob.id} onDone={donePrinting}>
+          {printJob.node}
+        </PrintPortal>
       ) : null}
     </div>
   );

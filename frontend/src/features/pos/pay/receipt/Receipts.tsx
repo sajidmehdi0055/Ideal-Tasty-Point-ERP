@@ -1,0 +1,271 @@
+import type { CSSProperties, ReactNode } from 'react';
+import { formatDateTime, formatTime } from '../../../../lib/format';
+import { formatMoney, paisaOf, taxLineText } from '../../money';
+import { URDU_FONT_STACK } from '../../setup/shared';
+import type { CollectionReceipt, OrderType, Receipt, ReceiptLine, ShiftDetail } from '../../types';
+
+/**
+ * The 80 mm print layouts (docs/engineering/pos-3-contract.md 10.3, DEFAULT
+ * design): text only, black, the token big, Urdu names right to left on their
+ * own line. Drawn from the server's data (10.2) — a receipt or reprint shows
+ * the customer's outstanding / advance as of that bill, from `receipt.credit`.
+ * The same components draw the live preview of Billing setup.
+ */
+const TYPE_LABELS: Record<OrderType, string> = { TAKEAWAY: 'Takeaway', DINE_IN: 'Dine-in', DELIVERY: 'Delivery' };
+
+const S = {
+  page: { fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', fontSize: '12px', lineHeight: 1.35, color: '#000' } satisfies CSSProperties,
+  center: { textAlign: 'center' } satisfies CSSProperties,
+  rule: { border: 0, borderTop: '1px dashed #000', margin: '6px 0' } satisfies CSSProperties,
+  row: { display: 'flex', justifyContent: 'space-between', gap: '8px' } satisfies CSSProperties,
+  banner: { border: '2px solid #000', textAlign: 'center', fontWeight: 800, fontSize: '14px', padding: '2px 4px', margin: '4px 0' } satisfies CSSProperties,
+  urdu: { display: 'block', fontFamily: URDU_FONT_STACK, fontSize: '14px', textAlign: 'right' } satisfies CSSProperties,
+};
+
+/** Header / footer text of the bill settings; the header's first line (the restaurant's name) is bold. */
+function Lines({ text, title = false }: { text: string | null; title?: boolean }) {
+  if (!text) return null;
+  return (
+    <div style={S.center} data-testid="receipt-text">
+      {text.split(/\r?\n/).map((line, index) => (
+        <div key={index} style={title && index === 0 ? { fontWeight: 800, fontSize: '15px' } : undefined}>
+          {line || ' '}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Row({ left, right, style }: { left: ReactNode; right: ReactNode; style?: CSSProperties }) {
+  return (
+    <div style={{ ...S.row, ...style }}>
+      <span>{left}</span>
+      <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{right}</span>
+    </div>
+  );
+}
+
+function UrduLine({ text }: { text: string | null }) {
+  if (!text) return null;
+  return (
+    <span dir="rtl" lang="ur" style={S.urdu}>
+      {text}
+    </span>
+  );
+}
+
+function lineName(line: ReceiptLine): string {
+  const size = line.size_name && line.size_name !== 'Regular' ? ` ${line.size_name}` : '';
+  if (line.kind === 'DEAL_PART') return `${line.quantity} × ${line.part_label ? `${line.part_label}: ` : ''}${line.name}${size}`;
+  return `${line.quantity} × ${line.name}${size}`;
+}
+
+function ReceiptLines({ lines }: { lines: ReceiptLine[] }) {
+  return (
+    <div data-testid="receipt-lines">
+      {lines.map((line, index) => {
+        const part = line.kind === 'DEAL_PART';
+        return (
+          <div key={index} style={{ margin: '3px 0', paddingLeft: part ? '10px' : 0, fontSize: part ? '11px' : '12px' }} data-kind={line.kind}>
+            <Row left={<strong>{lineName(line)}</strong>} right={part ? '' : formatMoney(line.line_total)} />
+            <UrduLine text={line.name_ur} />
+            {line.addons.map((addon, addonIndex) => (
+              <Row key={addonIndex} left={`+ ${addon.name}`} right={formatMoney(addon.unit_price)} style={{ fontSize: '11px' }} />
+            ))}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The bill receipt, the unpaid bill and their reprints (10.3). */
+export function BillReceipt({ receipt }: { receipt: Receipt }) {
+  const unpaid = receipt.kind === 'UNPAID_BILL';
+  const handle =
+    receipt.order_type === 'DINE_IN' ? (
+      <div style={{ ...S.center, fontSize: '32px', fontWeight: 800 }} data-testid="receipt-table">
+        TABLE {receipt.table_name ?? ''}
+      </div>
+    ) : receipt.token_no !== null ? (
+      <div style={{ ...S.center, fontSize: '40px', fontWeight: 800, lineHeight: 1.1 }} data-testid="receipt-token">
+        TOKEN {receipt.token_no}
+      </div>
+    ) : null;
+  const tax = receipt.tax ? taxLineText(receipt.tax) : null;
+  return (
+    <div style={S.page} data-testid="receipt" data-kind={receipt.kind}>
+      <Lines text={receipt.header} title />
+      {receipt.duplicate ? (
+        <div style={S.banner} data-testid="receipt-duplicate">
+          DUPLICATE{receipt.reprint_no ? ` (${receipt.reprint_no})` : ''}
+        </div>
+      ) : null}
+      {unpaid ? (
+        <div style={S.banner} data-testid="receipt-unpaid">
+          UNPAID BILL — NOT A RECEIPT
+        </div>
+      ) : null}
+      {handle}
+      <div style={S.center}>
+        {receipt.bill_number !== null ? `Bill ${receipt.bill_number} · ` : ''}Order #{receipt.order_number} · {TYPE_LABELS[receipt.order_type]}
+      </div>
+      <div style={S.center}>
+        {formatDateTime(receipt.paid_at ?? receipt.printed_at)} · {receipt.counter_name}
+        {receipt.cashier_name ? ` · ${receipt.cashier_name}` : ''}
+      </div>
+      {receipt.customer_name || receipt.customer_phone || receipt.delivery_address ? (
+        <div style={{ marginTop: '4px' }}>
+          {receipt.customer_name ? <div>{receipt.customer_name}</div> : null}
+          {receipt.customer_phone ? <div>{receipt.customer_phone}</div> : null}
+          {receipt.delivery_address ? <div>{receipt.delivery_address}</div> : null}
+        </div>
+      ) : null}
+      <hr style={S.rule} />
+      <ReceiptLines lines={receipt.lines} />
+      <hr style={S.rule} />
+      <Row left="Subtotal" right={formatMoney(receipt.subtotal)} />
+      {receipt.tax && tax && receipt.tax.mode === 'EXCLUSIVE' ? <Row left={tax.label} right={tax.amount} /> : null}
+      <Row left={<strong>TOTAL</strong>} right={<strong>{formatMoney(receipt.total)}</strong>} style={{ fontSize: '20px', fontWeight: 800 }} />
+      {receipt.tax && tax && receipt.tax.mode === 'INCLUSIVE' ? <Row left={tax.label} right={tax.amount} style={{ fontSize: '11px' }} /> : null}
+      {!unpaid && receipt.payments.length > 0 ? (
+        <div style={{ marginTop: '4px' }} data-testid="receipt-payments">
+          {receipt.payments.map((payment, index) => (
+            <div key={index}>
+              {payment.method_kind === 'CASH' ? (
+                <Row
+                  left={`${payment.method_name} ${formatMoney(payment.tendered ?? payment.amount)}`}
+                  right={paisaOf(payment.change_due) > 0n ? `Change ${formatMoney(payment.change_due ?? '0')}` : formatMoney(payment.amount)}
+                />
+              ) : (
+                <Row
+                  left={`${payment.method_name}${payment.reference ? ` ref ${payment.reference}` : ''}${payment.customer_name ? ` — ${payment.customer_name}` : ''}`}
+                  right={formatMoney(payment.amount)}
+                />
+              )}
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {!unpaid && receipt.credit ? (
+        <div style={{ marginTop: '6px' }} data-testid="receipt-credit">
+          <div>
+            {receipt.credit.customer_name} · {receipt.credit.customer_phone}
+          </div>
+          <div style={{ fontWeight: 700 }}>
+            {paisaOf(receipt.credit.advance_after) > 0n
+              ? `Outstanding 0 · Advance left Rs ${formatMoney(receipt.credit.advance_after)}`
+              : `Outstanding after this bill: ${formatMoney(receipt.credit.outstanding_after)}`}
+          </div>
+          {receipt.credit.approved_by_name ? <div>Approved by {receipt.credit.approved_by_name}</div> : null}
+          <div style={{ marginTop: '14px' }} data-testid="receipt-signature">
+            Customer signature ____________
+          </div>
+        </div>
+      ) : null}
+      <hr style={S.rule} />
+      <Lines text={receipt.footer} />
+    </div>
+  );
+}
+
+/** The token slip after "Send without payment" (10.3): the token, the order, "Not paid" — no items, no prices. */
+export function TokenSlip({
+  token,
+}: {
+  token: { token_no: number | null; table_name: string | null; order_number: number; order_type: OrderType; created_at: string };
+}) {
+  return (
+    <div style={S.page} data-testid="token-slip">
+      <div style={{ ...S.center, fontSize: '56px', fontWeight: 800, lineHeight: 1.05 }}>
+        {token.order_type === 'DINE_IN' ? `TABLE ${token.table_name ?? ''}` : `TOKEN ${token.token_no ?? ''}`}
+      </div>
+      <div style={S.center}>
+        Order #{token.order_number} · {TYPE_LABELS[token.order_type]}
+      </div>
+      <div style={S.center}>{formatTime(token.created_at)}</div>
+      <div style={{ ...S.banner, marginTop: '6px' }}>Not paid</div>
+    </div>
+  );
+}
+
+/** "Payment received — Collection 45" (10.3), with the outstanding / advance after it. */
+export function CollectionReceiptView({ receipt }: { receipt: CollectionReceipt }) {
+  const { collection } = receipt;
+  return (
+    <div style={S.page} data-testid="collection-receipt">
+      <Lines text={receipt.header} title />
+      <div style={{ ...S.center, fontWeight: 800, fontSize: '15px', margin: '4px 0' }}>Payment received — Collection {collection.collection_number}</div>
+      <div>
+        {collection.customer.name} · {collection.customer.phone}
+      </div>
+      <hr style={S.rule} />
+      <Row left={`${collection.method_name}${collection.reference ? ` ref ${collection.reference}` : ''}`} right={formatMoney(collection.amount)} style={{ fontWeight: 800, fontSize: '16px' }} />
+      {collection.tendered ? <Row left="Given" right={formatMoney(collection.tendered)} /> : null}
+      {collection.change_due && paisaOf(collection.change_due) > 0n ? <Row left="Change" right={formatMoney(collection.change_due)} /> : null}
+      <div style={{ fontWeight: 700, marginTop: '4px' }} data-testid="collection-balance">
+        {paisaOf(collection.advance_after) > 0n
+          ? `Outstanding 0 · Advance Rs ${formatMoney(collection.advance_after)}`
+          : `Outstanding now: ${formatMoney(collection.outstanding_after)}`}
+      </div>
+      {collection.note ? <div>{collection.note}</div> : null}
+      <div style={{ marginTop: '4px' }}>
+        {collection.received_by_name} · {collection.counter_name} · {formatDateTime(collection.created_at)}
+      </div>
+      <hr style={S.rule} />
+      <Lines text={receipt.footer} />
+    </div>
+  );
+}
+
+const ENTRY_LABELS: Record<string, string> = { FLOAT: 'Float', SALE: 'Cash sale', COLLECTION: 'Collection', CASH_IN: 'Cash in', CASH_OUT: 'Cash out' };
+
+/** The shift report after a close (10.3). */
+export function ShiftReport({ shift }: { shift: ShiftDetail }) {
+  const f = shift.figures;
+  const reasons = shift.entries.filter(entry => entry.kind === 'CASH_IN' || entry.kind === 'CASH_OUT');
+  return (
+    <div style={S.page} data-testid="shift-report">
+      <div style={{ ...S.center, fontWeight: 800, fontSize: '15px' }}>Shift report</div>
+      <div style={S.center}>
+        {shift.counter_name} · {shift.cashier_name}
+      </div>
+      <div>Opened {formatDateTime(shift.opened_at)}</div>
+      {shift.closed_at ? (
+        <div>
+          Closed {formatDateTime(shift.closed_at)}
+          {shift.closed_by_name && shift.closed_by_name !== shift.cashier_name ? ` by ${shift.closed_by_name}` : ''}
+        </div>
+      ) : null}
+      <hr style={S.rule} />
+      <Row left="Float" right={formatMoney(f.opening_float)} />
+      <Row left="Cash sales" right={formatMoney(f.cash_sales)} />
+      <Row left="Collections (cash)" right={formatMoney(f.cash_collections)} />
+      <Row left="Cash in" right={formatMoney(f.cash_in)} />
+      <Row left="Cash out" right={formatMoney(f.cash_out)} />
+      {reasons.map(entry => (
+        <div key={entry.id} style={{ fontSize: '11px', paddingLeft: '8px' }}>
+          {ENTRY_LABELS[entry.kind]} {formatMoney(entry.amount.replace(/^-/, ''))}: {entry.reason}
+        </div>
+      ))}
+      <Row left={<strong>Expected</strong>} right={<strong>{formatMoney(shift.expected_cash ?? f.expected_cash)}</strong>} />
+      {shift.counted_cash !== null ? <Row left="Counted" right={formatMoney(shift.counted_cash)} /> : null}
+      {shift.cash_difference !== null ? <Row left={<strong>Difference</strong>} right={<strong>{signed(shift.cash_difference)}</strong>} /> : null}
+      {shift.close_note ? <div>Reason: {shift.close_note}</div> : null}
+      <hr style={S.rule} />
+      <div style={{ fontWeight: 700 }}>Sales by method</div>
+      {f.by_method.map(method => (
+        <Row key={method.method_id} left={`${method.method_name} (${method.count})`} right={formatMoney(method.sales)} />
+      ))}
+      <Row left="Bills" right={String(f.bill_count)} />
+      <Row left="Sales total" right={formatMoney(f.sales_total)} />
+    </div>
+  );
+}
+
+/** "+20", "−50", "0". */
+export function signed(value: string): string {
+  const paisa = paisaOf(value);
+  if (paisa === 0n) return '0';
+  return paisa > 0n ? `+${formatMoney(value)}` : `−${formatMoney(value.replace(/^-/, ''))}`;
+}

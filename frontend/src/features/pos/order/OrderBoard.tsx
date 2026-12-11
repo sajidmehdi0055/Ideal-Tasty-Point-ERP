@@ -3,17 +3,20 @@ import { Badge, Button, EmptyState, ErrorState, LoadingState, LoadMore } from '.
 import { formatTime } from '../../../lib/format';
 import { formatMoney } from '../money';
 import type { PosOrderRow } from '../types';
-import { ORDER_TYPE_LABELS, minutesSince, orderHandle } from './shared';
+import { ORDER_TYPE_LABELS, minutesSince, orderHandle, PaymentBadge } from './shared';
 import type { Board } from './use-board';
 
-export type BoardTab = 'IN_KITCHEN' | 'READY' | 'DONE';
+export type BoardTab = 'IN_KITCHEN' | 'READY' | 'DONE' | 'UNPAID';
 
 /**
  * The order board on the Counter (docs/engineering/pos-2-contract.md 11.3):
  * tabs In kitchen (n) · Ready (n) · Done (paged, newest first). A row shows
  * the token or table large, the type, the customer name, "1 of 3 ready",
  * minutes since sent (server clock) and the total. Ready rows have a quick
- * "Done" for the hand-over.
+ * "Done" for the hand-over. POS-3 (pos-3-contract 13.5): an Unpaid (n) tab
+ * (`GET /api/pos/orders/unpaid`, then live: a row arriving PAID leaves, a new
+ * unpaid row enters) and a payment badge on every row; Unpaid rows have a
+ * quick "Pay".
  */
 export function OrderBoard({
   board,
@@ -24,6 +27,8 @@ export function OrderBoard({
   handOverBusyId,
   onOpen,
   onHandOver,
+  canPay = false,
+  onPay,
 }: {
   board: Board;
   tab: BoardTab;
@@ -33,29 +38,43 @@ export function OrderBoard({
   handOverBusyId: string | null;
   onOpen: (row: PosOrderRow) => void;
   onHandOver: (row: PosOrderRow) => void;
+  /** POS-3: the caller can take a payment now (permission and an open shift). */
+  canPay?: boolean;
+  onPay?: (row: PosOrderRow) => void;
 }) {
   const now = useMinuteClock();
-  const { loadDone, doneState } = board;
+  const { loadDone, doneState, loadUnpaid, unpaidState } = board;
   useEffect(() => {
     if (tab === 'DONE' && doneState.status === 'idle') loadDone();
-  }, [tab, doneState.status, loadDone]);
+    if (tab === 'UNPAID' && unpaidState.status === 'idle') loadUnpaid();
+  }, [tab, doneState.status, loadDone, unpaidState.status, loadUnpaid]);
 
   const tabs: { id: BoardTab; label: string; count: number | null }[] = [
     { id: 'IN_KITCHEN', label: 'In kitchen', count: board.inKitchen.length },
     { id: 'READY', label: 'Ready', count: board.ready.length },
     { id: 'DONE', label: 'Done', count: null },
+    { id: 'UNPAID', label: 'Unpaid', count: board.unpaidCount },
   ];
-  const rows = tab === 'IN_KITCHEN' ? board.inKitchen : tab === 'READY' ? board.ready : board.done;
+  const rows = tab === 'IN_KITCHEN' ? board.inKitchen : tab === 'READY' ? board.ready : tab === 'DONE' ? board.done : board.unpaid;
+  const paged = tab === 'DONE' ? doneState : tab === 'UNPAID' ? unpaidState : null;
 
   let body;
-  if (tab === 'DONE' && (doneState.status === 'loading' || doneState.status === 'idle') && rows.length === 0) {
-    body = <LoadingState label="Loading done orders…" rows={4} />;
-  } else if (tab === 'DONE' && doneState.status === 'error') {
-    body = <ErrorState title="Couldn't load done orders" message="Check the connection and try again." onRetry={loadDone} />;
+  if (paged && (paged.status === 'loading' || paged.status === 'idle') && rows.length === 0) {
+    body = <LoadingState label={tab === 'DONE' ? 'Loading done orders…' : 'Loading unpaid orders…'} rows={4} />;
+  } else if (paged && paged.status === 'error') {
+    body = (
+      <ErrorState
+        title={tab === 'DONE' ? "Couldn't load done orders" : "Couldn't load unpaid orders"}
+        message="Check the connection and try again."
+        onRetry={tab === 'DONE' ? loadDone : loadUnpaid}
+      />
+    );
   } else if (rows.length === 0) {
     body = (
       <EmptyState
-        title={tab === 'IN_KITCHEN' ? 'Nothing in the kitchen' : tab === 'READY' ? 'Nothing ready to hand over' : 'No order is done yet'}
+        title={
+          tab === 'IN_KITCHEN' ? 'Nothing in the kitchen' : tab === 'READY' ? 'Nothing ready to hand over' : tab === 'DONE' ? 'No order is done yet' : 'Every order is paid'
+        }
         message={tab === 'IN_KITCHEN' ? 'Sent orders appear here until every department marks them Ready.' : 'Orders appear here by themselves.'}
       />
     );
@@ -73,6 +92,8 @@ export function OrderBoard({
             busy={handOverBusyId === row.id}
             onOpen={() => onOpen(row)}
             onHandOver={() => onHandOver(row)}
+            payable={tab === 'UNPAID' && canPay && row.payment_state === 'UNPAID' && onPay !== undefined}
+            onPay={() => onPay?.(row)}
           />
         ))}
       </ul>
@@ -103,6 +124,7 @@ export function OrderBoard({
       ) : null}
       {body}
       {tab === 'DONE' && doneState.nextCursor ? <LoadMore noun="orders" state={doneState.more} onLoadMore={board.loadMoreDone} /> : null}
+      {tab === 'UNPAID' && unpaidState.nextCursor ? <LoadMore noun="orders" state={unpaidState.more} onLoadMore={board.loadMoreUnpaid} /> : null}
     </section>
   );
 }
@@ -116,6 +138,8 @@ function BoardRow({
   busy,
   onOpen,
   onHandOver,
+  payable,
+  onPay,
 }: {
   row: PosOrderRow;
   now: number;
@@ -125,6 +149,8 @@ function BoardRow({
   busy: boolean;
   onOpen: () => void;
   onHandOver: () => void;
+  payable: boolean;
+  onPay: () => void;
 }) {
   const minutes = minutesSince(row.created_at, clockOffsetMs, now);
   return (
@@ -147,6 +173,7 @@ function BoardRow({
             <Badge tone="info">{ORDER_TYPE_LABELS[row.order_type]}</Badge>
             <span className="text-ink-muted">#{row.order_number}</span>
             {row.customer_name ? <span className="truncate font-medium text-ink">{row.customer_name}</span> : null}
+            <PaymentBadge state={row.payment_state} />
           </span>
           <span className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-ink-secondary">
             {row.kitchen_status === 'DONE' ? (
@@ -163,6 +190,11 @@ function BoardRow({
         </span>
         <span className="shrink-0 text-[15px] font-bold tabular-nums text-ink">{formatMoney(row.items_total)}</span>
       </button>
+      {payable ? (
+        <Button onClick={onPay} aria-label={`Pay ${orderHandle(row)}`} className="min-h-12">
+          Pay
+        </Button>
+      ) : null}
       {canHandOver ? (
         <Button onClick={onHandOver} loading={busy} aria-label={`Done: hand over ${orderHandle(row)}`} className="min-h-12">
           Done

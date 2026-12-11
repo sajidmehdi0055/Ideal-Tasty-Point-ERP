@@ -48,7 +48,8 @@ async function openCounter(options: { role?: 'CASHIER' | 'MANAGER' | 'OWNER'; pe
 
 const category = (name: RegExp) => within(screen.getByRole('navigation', { name: 'Menu categories' })).getByRole('button', { name });
 const cartLines = () => within(screen.getByRole('complementary', { name: 'Cart' })).queryAllByTestId(/^cart-line-/);
-const sendButton = () => screen.getByRole('button', { name: 'Send to kitchen' });
+// POS-3 13.3: a takeaway's Send is "Send without payment" next to the primary "Pay & Send"; dine-in / delivery keep "Send to kitchen".
+const sendButton = () => screen.getByRole('button', { name: /^(Send to kitchen|Send without payment)$/ });
 
 async function addPepsi(user: ReturnType<typeof userEvent.setup>, times = 1) {
   await user.click(category(/^Drinks/));
@@ -59,6 +60,8 @@ describe('the Counter: cart, Send and the order board (contract 11.2, 11.3, 13.3
   beforeEach(() => {
     menuHolder.menu = POS2_MENU;
     localStorage.setItem(COUNTER_STORAGE_KEY, 'k1');
+    // POS-3 10.3: a takeaway sent without payment prints its token slip (jsdom has no print).
+    vi.spyOn(window, 'print').mockImplementation(() => {});
     sessionStorage.clear();
     resetReadySound();
   });
@@ -535,7 +538,7 @@ describe('the Counter: cart, Send and the order board (contract 11.2, 11.3, 13.3
       menu_version: '58', expected_batch_total: '120.00', lines: [{ kind: 'ITEM', size_id: 'b3', quantity: 1, expected_line_total: '120.00' }],
     });
     expect(headersOf(api, 'POST', '/api/pos/orders/o1/lines')[0]!['Idempotency-Key']).toMatch(IDEMPOTENCY_KEY_PATTERN);
-    expect(screen.getByRole('button', { name: 'Send to kitchen' })).toBeInTheDocument();
+    expect(sendButton()).toBeInTheDocument();
   });
 
   it('a send interrupted by a reload is offered again with the same key and body', async () => {
