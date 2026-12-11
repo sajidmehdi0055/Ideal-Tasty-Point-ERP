@@ -98,7 +98,7 @@ The owner approved the plan on 2026-12-10: "Paln k mtabiq Kam shoro kr do agr Ku
 - Database (outline, Architect in POS-2): a `STATION_SCREEN` session has no absolute expiry; the guard "never later than login + 16 hours" is dropped; the guard "only a `STATION` user's session may have this class" stays; the one-open-session rule of point 6 is enforced at login in the same transaction. `identity_audit` records each end with its reason (own logout, Owner end, password, deactivation, role / department change, replaced by a new login).
 - Cashiers and every other role keep the 30-minute rule and the ADR-0014 maximum; approval phones keep their own class.
 
-### Security trade-off (follows from the owner's answer; the risk was not shown in the PKQ-29 form — explained to him in chat 2026-12-10; **ACCEPTED by the owner 2026-12-11**: "Haan, qubool hai", see "Update 2026-12-11 (2)")
+### Security trade-off (follows from the owner's answer; the risk was not shown in the PKQ-29 form — explained to him in chat 2026-12-10, acceptance pending at the time; **ACCEPTED by the owner 2026-12-11**: "Haan, qubool hai", see "Update 2026-12-11 (2)")
 
 A stolen or copied station password or session **stays valid until someone ends it**; there is no time limit that ends it by itself. This also goes beyond Q-013's recommended 'one working day at most for any login' (still open), for this session class only. Its reach stays limited to that department's tickets (see, Ready, take-back, Seen): no money, prices or approvals, and no customer details (below); it sees no stock, though from POS-6 its Ready and take-back cause stock movements (D-01). Handling: an Owner's "End session" or a password reset ends it at once; point 6 makes a second login visible on the real screen; DEFAULT (Master / Security): Users shows every open station session with its device and last use. D-03 stays: before the VPS move, `STATION` logins must be limited to the restaurant network or known devices; with no expiry this is now required, not optional. The plain-HTTP risk of D-03 is larger for a session that never expires; the owner's acceptance of the plain-HTTP risk (ADR-0022) is still pending.
 
@@ -118,7 +118,7 @@ A stolen or copied station password or session **stays valid until someone ends 
 ### Effect
 
 - The "Security trade-off" above is **ACCEPTED** by the owner (2026-12-11). The `STATION_SCREEN` session stays without automatic logout (D-02 as changed on 2026-12-11); no nightly logout is built.
-- This acceptance no longer blocks the POS-2 merge. The other POS-2 merge conditions stay: the Security design review of this ADR, and QA and Security / Review on the merge commit (AGENTS.md).
+- This acceptance no longer blocks the POS-2 merge. The POS-2 merge still needs QA and Security / Review on its final commit (the design review of the revised contract was PASS WITH NOTES) (AGENTS.md).
 - The question told him that a new login ends the old one ("Naya login hote hi purana band ho jata hai"). That is D-02 point 6, still a DEFAULT rule (Master / Security) that he has now seen in the question he accepted; it must be built as described.
 - Unchanged and still DEFAULT (Master / Security): Users lists every open station session with its device and last use; D-03 (before the VPS move, `STATION` logins limited to the restaurant network or known devices).
 - **Not changed:** the owner's acceptance of the plain-HTTP risk ([ADR-0022](ADR-0022-local-server-first.md)) is still **pending**; this answer does not cover it.
