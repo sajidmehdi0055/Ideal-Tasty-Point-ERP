@@ -262,3 +262,35 @@ GRANT INSERT (id, branch_id, ticket_id, order_id, action, line_ids, actor_id, ac
 -- Live data: data_change.department_id is covered by the existing table-level
 -- INSERT; it is never updated (the writer's upsert does not set it on conflict,
 -- and the guard refuses a change), so it gets no UPDATE grant.
+-- POS-3 (migration 202612140010_pos_bills_payments_shifts, docs/engineering/pos-3-contract.md 2.3).
+-- Insert the columns the service sets; update only what the guards allow to
+-- change. Stamped by triggers (no grant): opened_at, closed_at, reviewed_at,
+-- paid_tx, paid_at (bill and order), collected_tx, decided_at, created_at,
+-- updated_at, entry_no, balance_after, occurred_at; phone_key is generated. No DELETE or TRUNCATE.
+GRANT UPDATE (tax_mode, tax_rate, tax_label, receipt_header, receipt_footer) ON pos_setting TO :"runtime_role";
+GRANT SELECT ON pos_payment_method, pos_customer, pos_shift, pos_doc_counter, pos_bill, pos_payment, pos_cash_entry,
+  pos_customer_ledger, pos_payment_request, pos_credit_request, pos_credit_collection TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, kind, reference_required, sort_order, active, created_by),
+  UPDATE (name, reference_required, sort_order, active, updated_by) ON pos_payment_method TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, phone, credit_allowed, credit_limit, note, active, created_by),
+  UPDATE (name, phone, credit_allowed, credit_limit, note, active, updated_by) ON pos_customer TO :"runtime_role";
+GRANT INSERT (id, branch_id, business_day_id, pos_counter_id, cashier_id, opening_float),
+  UPDATE (status, expected_cash, counted_cash, cash_difference, close_note, closed_by, reviewed_by, review_note) ON pos_shift TO :"runtime_role";
+GRANT INSERT (branch_id, doc_kind, last_number), UPDATE (last_number) ON pos_doc_counter TO :"runtime_role";
+GRANT INSERT (id, branch_id, bill_number, order_id, business_day_id, shift_id, pos_counter_id, paid_by, subtotal, tax_mode, tax_rate,
+  tax_label, tax_amount, total), UPDATE (reprint_count) ON pos_bill TO :"runtime_role";
+GRANT INSERT (id, branch_id, bill_id, part_no, shift_id, method_id, method_kind, method_name, amount, reference, tendered, change_due,
+  customer_id, received_by) ON pos_payment TO :"runtime_role";
+GRANT INSERT (id, branch_id, shift_id, kind, amount, payment_id, collection_id, reason, request_key, request_hash, created_by)
+  ON pos_cash_entry TO :"runtime_role";
+GRANT INSERT (id, branch_id, customer_id, kind, amount, payment_id, credit_request_id, collection_id, note, created_by)
+  ON pos_customer_ledger TO :"runtime_role";
+GRANT INSERT (id, branch_id, request_number, order_id, customer_id, shift_id, requested_by, bill_total, credit_amount, outstanding_before,
+  credit_limit, parts, note), UPDATE (status, decided_by, decision_note, cancel_reason, bill_id) ON pos_credit_request TO :"runtime_role";
+GRANT INSERT (id, branch_id, collection_number, customer_id, shift_id, received_by, method_id, method_kind, method_name, amount, reference,
+  tendered, change_due, note, request_key, request_hash) ON pos_credit_collection TO :"runtime_role";
+GRANT INSERT (branch_id, actor_id, request_key, request_hash, order_id, bill_id, credit_request_id) ON pos_payment_request TO :"runtime_role";
+GRANT INSERT (id, branch_id, entity_type, entity_id, action, actor_id, actor_role, session_id, before_data, after_data)
+  ON pos_money_audit TO :"runtime_role";
+-- Orders: paid_at is set once (the guard stamps the time).
+GRANT UPDATE (paid_at) ON pos_order TO :"runtime_role";

@@ -4,11 +4,14 @@
 -- file is psql input (it uses \gset and \if) and must stay ASCII only (Windows
 -- PowerShell 5.1 pipes it to psql as ASCII).
 --
--- Look-alike POS names (migration 202612130020_pos_name_key_unique refuses
--- them): names that differ only in letter case, Unicode form (NFC) or
--- default-ignorable characters. The query between the markers is the same text
--- as in that migration (a test checks it). Skipped on a database without the
--- POS menu tables (POS-1 not installed yet: nothing can clash).
+-- Look-alike POS names (migrations 202612130020_pos_name_key_unique and
+-- 202612140005_pos_name_key_spaces refuse them): names that differ only in
+-- letter case, Unicode form (NFC), spaces (runs of spaces, no-break and other
+-- space characters, the Braille blank U+2800) or hidden (default-ignorable or
+-- format) characters. The query between the markers is the same text as in
+-- 202612140005 (a test checks it); its key is the newest one, so it also finds
+-- every clash of the older key. Skipped on a database without the POS menu
+-- tables (POS-1 not installed yet: nothing can clash).
 SELECT to_regclass('menu_addon') IS NOT NULL AS itp_has_pos_menu \gset
 \if :itp_has_pos_menu
 -- check:pos-name-key:begin
@@ -25,9 +28,11 @@ WITH names AS (
     FROM menu_addon a JOIN menu_addon_group g ON g.id = a.addon_group_id
 ), keyed AS (
   SELECT tbl, what, scope, parent,
-    lower(normalize(regexp_replace(name,
-      U&'[\00AD\034F\061C\115F-\1160\17B4-\17B5\180B-\180F\200B-\200F\202A-\202E\2060-\206F\3164\FE00-\FE0F\FEFF\FFA0\FFF0-\FFF8\+01BCA0-\+01BCA3\+01D173-\+01D17A\+0E0000-\+0E0FFF]',
-      '', 'g'), NFC)) AS name_key,
+    lower(normalize(btrim(regexp_replace(regexp_replace(regexp_replace(name,
+      U&'[\00AD\034F\0600-\0605\061C\06DD\070F\0890-\0891\08E2\115F-\1160\17B4-\17B5\180B-\180F\200B-\200F\202A-\202E\2060-\206F\3164\FE00-\FE0F\FEFF\FFA0\FFF0-\FFFB\+0110BD\+0110CD\+013430-\+01343F\+01BCA0-\+01BCA3\+01D173-\+01D17A\+0E0000-\+0E0FFF]',
+      '', 'g'),
+      U&'[\00A0\1680\2000-\200A\202F\205F\2800\3000]', ' ', 'g'),
+      ' {2,}', ' ', 'g'), ' '), NFC)) AS name_key,
     -- The name as plain ASCII: every other character as <U+XXXX>, so hidden ones show.
     (SELECT string_agg(CASE WHEN c ~ '^[ -~]$' THEN c ELSE '<U+' || upper(lpad(to_hex(ascii(c)), 4, '0')) || '>' END, '' ORDER BY i)
        FROM regexp_split_to_table(name, '') WITH ORDINALITY AS chars(c, i)) AS shown,
@@ -43,4 +48,14 @@ SELECT tbl || ' (' || what || coalesce(' "' || parent_shown || '"', '') || '): "
   ORDER BY 1
 ;
 -- check:pos-name-key:end
+\endif
+
+-- POS-3 upgrade (pos-3-contract.md 2.2 and 15 item 3, review MINOR-6): the POS-3
+-- migration must run with no OPEN business day (orders of a day open at that
+-- moment would be unpaid and stop its close). Skipped once POS-3 is installed
+-- (pos_bill exists) and on a database without POS-2 (no pos_business_day).
+SELECT to_regclass('pos_business_day') IS NOT NULL AND to_regclass('pos_bill') IS NULL AS itp_needs_closed_day \gset
+\if :itp_needs_closed_day
+SELECT 'A business day is open: close it in POS (Business days) before this update' AS problem
+  FROM pos_business_day WHERE status = 'OPEN' LIMIT 1;
 \endif
