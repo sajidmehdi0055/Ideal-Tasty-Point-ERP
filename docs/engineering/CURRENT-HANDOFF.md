@@ -20,7 +20,8 @@ Backend 60 files / 1396 tests; frontend 82 files / 979 tests; db:reference up to
 ## In progress / next
 
 1. POS-2 (orders, kitchen screens, STATION login): contract on `feat/pos-2` (Security design review PASS WITH NOTES); backend building; POS screen and kitchen screen built, waiting for the backend.
-2. Open owner questions: see OWNER-QUESTIONS.md; owner acceptance of the station-login risk (blocks the POS-2 merge) and of plain HTTP (before installation).
+2. Open owner questions: see OWNER-QUESTIONS.md; owner acceptance of plain HTTP (before installation). The station-login risk was accepted 2026-12-11 ("Haan, qubool hai"; ADR-0023 update (2)); the POS-2 merge still needs QA and Security / Review on its final commit.
+   - Answered 2026-12-11 on `docs/pos-answers-4` (docs only): at 13:55 PKQ-06 (cashier closes his own shift seeing the figures, R-51), PKQ-07 (no tax now, later, R-45), PKQ-08 (credit only to allowed customers within their limit, R-47) and the station-login risk; at about 14:10 PKQ-32 (over-limit credit with Owner / Manager approval by notification), PKQ-33 (Owner and Manager set credit and limits), PKQ-34 (credit collection at the POS; old balances entered once before the trial).
 3. GitHub: the owner allowed pushes on 2026-12-10; push main after each merge.
 
 ---
