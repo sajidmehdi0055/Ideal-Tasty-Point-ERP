@@ -220,6 +220,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\ITP-ERP\app\deploy\lo
 
 finishes the update. `update.ps1 -Rollback` instead goes back to the previous program; it works only while the database was not changed. If unsure, call the Master before either.
 
+**If the update stops because of look-alike names** (POS-3 update and later; pos-3-contract.md 15, item 6 C-e). The update checks POS setup names before it stops the ERP (step "Checking the data for the new version"): two names that differ only in capital letters, spaces (a double space, a no-break space, the Braille blank) or hidden characters are listed (hidden characters shown as `<U+....>`) and the update stops with **UPDATE NOT DONE**; nothing was changed. Open POS setup, rename one of the two, then run the same update again. The same check also stops the POS-3 update while a **business day is open** ("A business day is open: close it in POS (Business days) before this update"): close the day first (the screen heading above that line still says "names", which is wrong for this one line).
+
+Rarely, someone saves a look-alike name in POS setup in the few minutes **between that check and the stop** (while the backup is made). Then the name-key migration (`202612140005_pos_name_key_spaces`) refuses and lists the names. Because it is the **first** new migration of this update, no migration has been applied when it refuses, so `update.ps1` swaps the old program back and starts it: **UPDATE FAILED - OLD VERSION RUNNING**, nothing changed in the database. Rename one of the two names in POS setup and run the same update again. (Had another new migration run before it, the ERP would stay stopped, **UPDATE FAILED - ERP STOPPED**; the Master would fix the name and run `update.ps1 -Resume`. Every update that changes the name key keeps that migration first.)
+
 ## 8. Power cut and PC problems
 
 | What happens | What it means | What to do |
