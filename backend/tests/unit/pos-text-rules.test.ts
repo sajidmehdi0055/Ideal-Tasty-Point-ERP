@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addLinesSchema, createOrderSchema } from '../../src/pos/domain/order-schemas.js';
-import { KEY_IGNORED, nameKey, nameText, REFUSED_MESSAGE, urduText } from '../../src/pos/domain/schemas.js';
+import { KEY_IGNORED, KEY_SPACES, nameKey, nameText, REFUSED_MESSAGE, urduText } from '../../src/pos/domain/schemas.js';
 
 /** Review fixes S-MINOR-1 and S-MINOR-2 (pos-2-contract.md 20): names and order free text. */
 const name = nameText(80);
@@ -43,15 +43,36 @@ describe('names (S-MINOR-1)', () => {
     expect(nameKey('Gr‍ill')).toBe('grill');
   });
 
-  it('the key class is exactly Default_Ignorable_Code_Point of this Node (so it equals the database class)', () => {
+  it('the key classes are exactly Default_Ignorable_Code_Point + Cf (ignored) and Zs other than U+0020 + U+2800 (a space) of this Node (C-a, C-b)', () => {
     const differences: string[] = [];
     for (let cp = 0; cp <= 0x10ffff; cp++) {
       if (cp >= 0xd800 && cp <= 0xdfff) continue;
       const c = String.fromCodePoint(cp);
       KEY_IGNORED.lastIndex = 0;
-      if (KEY_IGNORED.test(c) !== /\p{Default_Ignorable_Code_Point}/u.test(c)) differences.push(cp.toString(16));
+      KEY_SPACES.lastIndex = 0;
+      if (KEY_IGNORED.test(c) !== /[\p{Default_Ignorable_Code_Point}\p{Cf}]/u.test(c)) differences.push(`ignored ${cp.toString(16)}`);
+      if (KEY_SPACES.test(c) !== (/\p{Zs}/u.test(c) && cp !== 0x20 || cp === 0x2800)) differences.push(`space ${cp.toString(16)}`);
     }
     expect(differences).toEqual([]);
+  });
+
+  it('C-a: every other format character is refused in a name; the message names the field with one full stop (C-d)', () => {
+    for (const value of ['Gri\u0600ll', 'Grill\u06dd', 'Gri\ufff9ll', 'Gri\u{110bd}ll', 'Gri\u{e0001}ll']) {
+      const result = name.safeParse(value);
+      expect(result.success, JSON.stringify(value)).toBe(false);
+      expect(JSON.stringify(result.error?.issues)).toContain('Name has a hidden or special character; please retype it.');
+    }
+    expect(REFUSED_MESSAGE).toBe('Name has a hidden or special character; please retype it.');
+    expect(JSON.stringify(urduText(80).safeParse('پیزا\u0600').error?.issues)).toContain('Urdu name has a hidden or special character; please retype it.');
+  });
+
+  it('C-a: space characters become one plain space in a stored name, runs are collapsed; the key does the same', () => {
+    expect(name.parse('Grill\u00a0\u00a0Pizza')).toBe('Grill Pizza');
+    expect(name.parse('Grill  \u3000 Pizza')).toBe('Grill Pizza');
+    expect(name.parse('\u2003Grill\u202fPizza\u205f')).toBe('Grill Pizza');
+    for (const value of ['Grill\u00a0Pizza', 'Grill  Pizza', ' grill pizza ', 'GRILL\u3000PIZZA', 'Grill\u2800Pizza', 'Grill \u200c Pizza', 'Grill\u0600 Pizza']) {
+      expect(nameKey(value), JSON.stringify(value)).toBe('grill pizza');
+    }
   });
 });
 
@@ -66,12 +87,23 @@ describe('order free text (S-MINOR-2)', () => {
   });
 
   it('refuses hidden characters in instruction, customer name and delivery address', () => {
-    for (const bad of ['less­spicy', 'no⁠onion', 'Ali️', 'x⠀', 'a‮b', 'line\nbreak', 'tab\there', 'x\u{e0041}']) {
+    for (const bad of ['less­spicy', 'no⁠onion', 'x⠀', 'a‮b', 'line\nbreak', 'tab\there', 'x\u{e0041}', 'a\u0600b']) {
       expect(createOrderSchema.safeParse(takeaway({}, bad)).success, `instruction ${JSON.stringify(bad)}`).toBe(false);
       expect(createOrderSchema.safeParse(takeaway({ customer_name: bad })).success, `name ${JSON.stringify(bad)}`).toBe(false);
       expect(createOrderSchema.safeParse(delivery({ delivery_address: bad })).success, `address ${JSON.stringify(bad)}`).toBe(false);
       expect(addLinesSchema.safeParse({ menu_version: '1', expected_batch_total: '100', lines: [item(bad)] }).success).toBe(false);
     }
+  });
+
+  it('C-c: the emoji / text variation selectors U+FE0E / U+FE0F are removed, not refused; C-d: the message names the field', () => {
+    const parsed = createOrderSchema.parse(delivery({ customer_name: 'Ali\ufe0f', delivery_address: 'House 1 \u2764\ufe0f' }));
+    expect(parsed.customer_name).toBe('Ali');
+    expect(parsed.delivery_address).toBe('House 1 \u2764');
+    expect(createOrderSchema.parse(takeaway({}, 'extra \u{1f336}\ufe0f')).lines[0]).toMatchObject({ instruction: 'extra \u{1f336}' });
+    const refused = createOrderSchema.safeParse(takeaway({}, 'less\u00adspicy'));
+    expect(JSON.stringify(refused.error?.issues)).toContain('Instruction has a hidden or special character; please retype it.');
+    expect(JSON.stringify(createOrderSchema.safeParse(takeaway({ customer_name: 'A\u2060li' })).error?.issues))
+      .toContain('Customer name has a hidden or special character; please retype it.');
   });
 
   it('text with no visible character becomes null (optional) or is refused (required for delivery)', () => {

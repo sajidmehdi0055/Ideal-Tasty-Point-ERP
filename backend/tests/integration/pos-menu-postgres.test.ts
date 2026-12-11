@@ -407,7 +407,7 @@ describe('POS-1 menu and setup API (real PostgreSQL)', () => {
     it('a refused character gets the plain staff message', async () => {
       const response = await call('Owner', 'POST', '/api/pos/departments', { name: 'Pi\u2060zza' });
       expect(response.statusCode).toBe(400);
-      expect(JSON.stringify(response.json())).toContain('Name has a hidden or special character. Please retype it.');
+      expect(JSON.stringify(response.json())).toContain('Name has a hidden or special character; please retype it.');
     });
 
     it('look-alike names (ZWNJ / ZWJ / LRM / RLM at the ends or inside) are one name: edges stripped, duplicates refused (pos-2-contract 19)', async () => {

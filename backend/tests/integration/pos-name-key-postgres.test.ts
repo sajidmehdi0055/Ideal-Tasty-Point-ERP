@@ -19,15 +19,20 @@ const embedded = (file: string) => readFileSync(file, 'utf8').match(MARKERS)![1]
 beforeAll(h.setUp, 60_000);
 afterAll(h.tearDown);
 
-describe('pos_name_key (migration 202612130005) equals nameKey() of the API', () => {
-  it('for every default-ignorable code point and for NFC / case / Urdu samples', async () => {
+describe('pos_name_key (migration 202612140005, POS-3 C-a / C-b) equals nameKey() of the API', () => {
+  it('for every default-ignorable, format (Cf) and space (Zs) code point, U+2800, the class boundaries, and NFC / case / Urdu samples', async () => {
     const samples: string[] = [];
     for (let cp = 0; cp <= 0x10ffff; cp++) {
       if (cp >= 0xd800 && cp <= 0xdfff) continue;
       const c = String.fromCodePoint(cp);
-      if (/\p{Default_Ignorable_Code_Point}/u.test(c)) samples.push(`Gri${c}ll`);
+      if (/[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Zs}\u2800]/u.test(c)) {
+        samples.push(`Gri${c}ll`, ` ${c}Grill  Pizza${c} `);
+        // The class boundaries: the code points just outside each run.
+        for (const n of [cp - 1, cp + 1]) if (n >= 0 && n <= 0x10ffff && (n < 0xd800 || n > 0xdfff)) samples.push(`a${String.fromCodePoint(n)}b`);
+      }
     }
-    expect(samples.length).toBeGreaterThan(4000);
+    expect(samples.length).toBeGreaterThan(8000);
+    samples.push('Grill\u00a0\u00a0Pizza', 'Grill \u3000 Pizza', '\u2800Grill\u2800', 'A\u0600\u06ddB', '\u{110bd}x\u{e0001}');
     samples.push('Café', 'Café', 'CAFÉ', '⠀', 'Grill⠀', 'e͏́',
       'کران‌چی', 'پِیزا۔', 'برگر، ٹکا');
     const rows = (await h.admin.query<{ k: string }>('SELECT pos_name_key(x) AS k FROM unnest($1::text[]) WITH ORDINALITY AS t(x, i) ORDER BY i', [samples])).rows;
@@ -37,9 +42,16 @@ describe('pos_name_key (migration 202612130005) equals nameKey() of the API', ()
     expect(nameKey('Café')).toBe(nameKey('Café'));
   });
 
-  it('the pre-update check and migration 202612130020 hold the same query', () => {
-    expect(embedded('scripts/pre-update-check.sql')).toBe(embedded('migrations/202612130020_pos_name_key_unique.sql'));
-    for (const file of ['scripts/pre-update-check.sql', 'migrations/202612130020_pos_name_key_unique.sql', 'migrations/202612130005_pos_name_key_function.sql']) {
+  it('C-a / C-b: space characters, runs of spaces and format characters make one key', async () => {
+    const rows = (await h.admin.query<{ k: string }>(`SELECT pos_name_key(x) AS k FROM unnest($1::text[]) WITH ORDINALITY AS t(x, i) ORDER BY i`,
+      [['Grill Pizza', 'Grill\u00a0Pizza', 'Grill  Pizza', ' GRILL\u3000PIZZA ', 'Grill\u2800Pizza', 'Grill\u0600 Pizza', 'Grill\ufff9 Pizza']])).rows;
+    expect(new Set(rows.map(r => r.k))).toEqual(new Set(['grill pizza']));
+  });
+
+  it('the pre-update check and migration 202612140005 hold the same query (the newest key); every name-key file is ASCII only', () => {
+    expect(embedded('scripts/pre-update-check.sql')).toBe(embedded('migrations/202612140005_pos_name_key_spaces.sql'));
+    for (const file of ['scripts/pre-update-check.sql', 'migrations/202612130020_pos_name_key_unique.sql', 'migrations/202612130005_pos_name_key_function.sql',
+      'migrations/202612140005_pos_name_key_spaces.sql']) {
       expect(/[^\x00-\x7f]/.test(readFileSync(file, 'utf8')), `${file} is ASCII only`).toBe(false);
     }
   });
@@ -97,7 +109,43 @@ describe('look-alike names already in the database (MINOR-5)', () => {
 
     expect((await h.admin.query(embedded('scripts/pre-update-check.sql'))).rows).toEqual([]);
     await runAuthoritativeMigrate(connectionString, h.schema);
-    expect(await indexes()).toBe(8);
+    // The eight POS-1 name indexes and, since POS-3, pos_payment_method_name_key_unique.
+    expect(await indexes()).toBe(9);
     expect(grill.name).toBe(base);
   }, 120_000);
+});
+
+describe('C-a / C-b look-alikes already in the database (202612140005 refuses them, first migration of the update)', () => {
+  it('names that differ only in space characters or U+2800 make 202612140005 refuse, naming them; no migration is applied; after a rename it applies', async () => {
+    const connectionString = process.env.TEST_DATABASE_URL!;
+    await runAuthoritativeMigrateDownTo(connectionString, h.schema, '202612140005_pos_name_key_spaces');
+    await runAuthoritativeMigrateDownTo(connectionString, h.schema, '202612130020_pos_name_key_unique');
+    // With the 202612130020 key, NBSP and U+2800 are different names (U+2800 written as old rows could hold it).
+    const base = uniq('Tikka');
+    const first = (await h.ok('Owner', 'POST', '/api/pos/tables', { name: `${base} Hall` })).json();
+    const second = (await h.ok('Owner', 'POST', '/api/pos/tables', { name: `${base} Room` })).json();
+    await h.admin.query('UPDATE pos_table SET name = $2 WHERE id = $1', [second.id, `${base} Hall`]);
+    const third = (await h.ok('Owner', 'POST', '/api/pos/counters', { name: `${base} Desk` })).json();
+    const fourth = (await h.ok('Owner', 'POST', '/api/pos/counters', { name: `${base} Front` })).json();
+    await h.admin.query('UPDATE pos_counter SET name = $2 WHERE id = $1', [fourth.id, `${base}⠀Desk`]);
+    const expected = [
+      `pos_counter (Counters): "${base} Desk" and "${base}<U+2800>Desk"`,
+      `pos_table (Tables): "${base} Hall" and "${base}<U+00A0>Hall"`,
+    ];
+    expect((await h.admin.query<{ clash: string }>(embedded('scripts/pre-update-check.sql'))).rows.map(r => r.clash)).toEqual(expected);
+    const before = (await h.admin.query('SELECT count(*)::int AS n FROM pgmigrations')).rows[0].n;
+    const refusal = await runAuthoritativeMigrate(connectionString, h.schema).then(() => null, (error: Error & { stderr?: string }) => `${error.message}\n${error.stderr ?? ''}`);
+    expect(refusal).not.toBeNull();
+    for (const line of expected) expect(refusal).toContain(line);
+    expect((await h.admin.query('SELECT count(*)::int AS n FROM pgmigrations')).rows[0].n).toBe(before);
+    await h.admin.query('UPDATE pos_table SET name = $2 WHERE id = $1', [second.id, `${base} Room`]);
+    await h.admin.query('UPDATE pos_counter SET name = $2 WHERE id = $1', [fourth.id, `${base} Front`]);
+    expect((await h.admin.query(embedded('scripts/pre-update-check.sql'))).rows).toEqual([]);
+    await runAuthoritativeMigrate(connectionString, h.schema);
+    // The new key holds: the look-alike is refused by the service and by the index.
+    const dup = await h.call('Owner', 'POST', '/api/pos/tables', { name: `${base}　　HALL` });
+    expect([dup.statusCode, dup.json().error]).toEqual([409, 'DUPLICATE_TABLE_NAME']);
+    await expect(h.admin.query('UPDATE pos_table SET name = $2 WHERE id = $1', [second.id, `${base}  Hall`])).rejects.toThrow(/pos_table_branch_name_key_unique/);
+    void first; void third;
+  }, 180_000);
 });

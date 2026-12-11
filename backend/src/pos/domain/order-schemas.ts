@@ -2,7 +2,10 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
 import { cursorParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText } from '../../inventory/domain/paging.js';
-import { hasVisible, idSchema, noRefused, normaliseMoney } from './schemas.js';
+import { hasVisible, idSchema, noRefused, normaliseMoney, refusedMessage } from './schemas.js';
+
+/** U+FE0E / U+FE0F (text / emoji presentation), added by phone keyboards after an emoji or a symbol. */
+export const stripVariationSelectors = (value: string) => value.replace(/[\ufe0e\ufe0f]/gu, '');
 
 /**
  * Request schemas of POS-2 (docs/engineering/pos-2-contract.md 6.1, 6.4 –
@@ -11,15 +14,18 @@ import { hasVisible, idSchema, noRefused, normaliseMoney } from './schemas.js';
 
 /**
  * Optional text (6.1): trimmed, 1 … max characters; the refused characters of
- * names (controls, separators, U+2800 and the default-ignorable characters
- * other than ZWNJ / ZWJ / LRM / RLM; review fix S-MINOR-2, contract 20) are
- * refused; text without any visible character (empty, or only white space /
- * ZWNJ / RLM …) -> null, so a required field (delivery name and address) then
- * answers 400.
+ * names (controls, separators, U+2800, the default-ignorable and format
+ * characters other than ZWNJ / ZWJ / LRM / RLM; review fix S-MINOR-2,
+ * contract 20) are refused, except the emoji / text variation selectors
+ * U+FE0E / U+FE0F that phone keyboards add, which are removed (POS-3 C-c);
+ * text without any visible character (empty, or only white space / ZWNJ / RLM
+ * …) -> null, so a required field (delivery name and address) then answers
+ * 400. The refusal names the field (C-d).
  */
-const optionalText = (max: number) => z.string().trim().max(max)
-  .refine(noRefused, 'Text has a hidden or special character. Please retype it.')
-  .transform(value => (hasVisible(value) ? value : null)).nullable().optional();
+export const freeText = (max: number, field: string) => z.string().overwrite(stripVariationSelectors).trim().max(max)
+  .refine(noRefused, refusedMessage(field))
+  .transform(value => (hasVisible(value) ? value : null));
+const optionalText = (max: number, field: string) => freeText(max, field).nullable().optional();
 /** The phone as typed, trimmed; empty -> null. */
 const phoneText = z.string().trim().max(40).transform(value => (value === '' ? null : value))
   .pipe(z.string().regex(/^[+]?[0-9][0-9 -]{5,18}[0-9]$/, 'phone: digits, spaces or "-", 7 … 20 characters, may start with "+"').nullable())
@@ -37,7 +43,7 @@ const cartItemLine = z.object({
   size_id: idSchema,
   quantity: z.number().int().min(1).max(99),
   addon_ids: uniqueIds(10, 'addon_ids').optional(),
-  instruction: optionalText(140),
+  instruction: optionalText(140, 'Instruction'),
   expected_line_total: shownMoney,
 }).strict();
 
@@ -46,7 +52,7 @@ const dealPartChoice = z.object({
   size_id: idSchema,
   quantity: z.number().int().min(1).max(999),
   addon_ids: uniqueIds(10, 'addon_ids').optional(),
-  instruction: optionalText(140),
+  instruction: optionalText(140, 'Instruction'),
 }).strict();
 
 const cartDealLine = z.object({
@@ -76,9 +82,9 @@ export const createOrderSchema = z.object({
   pos_counter_id: idSchema,
   order_type: z.enum(ORDER_TYPES),
   pos_table_id: idSchema.nullable().optional(),
-  customer_name: optionalText(60),
+  customer_name: optionalText(60, 'Customer name'),
   customer_phone: phoneText,
-  delivery_address: optionalText(300),
+  delivery_address: optionalText(300, 'Delivery address'),
   menu_version: z.string().regex(/^[0-9]{1,19}$/, 'menu_version: the selling menu version'),
   expected_total: shownMoney,
   lines: cartLines,
