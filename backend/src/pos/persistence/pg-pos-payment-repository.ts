@@ -1,0 +1,64 @@
+import type { Pool } from 'pg';
+import type { AuthContext } from '../../auth/context.js';
+import { readerFor } from '../../inventory/persistence/transaction.js';
+import type { PosPaymentRepository, RetryKey } from '../application/payment-repository.js';
+import type { CreateOrderInput } from '../domain/order-schemas.js';
+import type {
+  BillSettingsInput, CollectionInput, CreditRequestsQuery, CustomerCreateInput, CustomerPatchInput, CustomersQuery, LedgerQuery,
+  MethodPatchInput, PaymentInput, ShiftsQuery, UnpaidQuery,
+} from '../domain/pay-schemas.js';
+import { createMethod, listMethods, patchMethod, putBillSettings, readBillSettings } from './bill-settings-store.js';
+import { decideCreditRequest, getCreditRequest, listCreditRequests, withdrawCreditRequest } from './credit-request-store.js';
+import {
+  collect, createCustomer, customerDetail, customerLedger, listCustomers, openingBalance, updateCustomer,
+} from './customer-store.js';
+import { getBill, orderBill, payAndSend, payLater, reprintBill, unpaidOrders } from './pay-and-send.js';
+import { mapMenuRace } from './pg-pos-order-repository.js';
+import { cashEntry, closeShift, currentShift, getShift, listShifts, openShift, reviewShift } from './shift-sql.js';
+
+/** PostgreSQL implementation of POS-3 (the same pool as POS-2 and the notifications module: live data and outbox). */
+export class PgPosPaymentRepository implements PosPaymentRepository {
+  constructor(private readonly pool: Pool) {}
+
+  payAndSend(body: { order: CreateOrderInput; payment: PaymentInput }, retry: RetryKey, auth: AuthContext) {
+    return payAndSend(this.pool, auth, body, retry, work => mapMenuRace(this.pool, auth.branchId, work));
+  }
+  payLater(orderId: string, payment: PaymentInput, retry: RetryKey, auth: AuthContext) { return payLater(this.pool, auth, orderId, payment, retry); }
+  orderBill(orderId: string, auth: AuthContext) { return orderBill(this.pool, auth, orderId); }
+  getBill(id: string, auth: AuthContext) { return getBill(this.pool, auth, id); }
+  reprint(id: string, auth: AuthContext) { return reprintBill(this.pool, auth, id); }
+  unpaid(query: UnpaidQuery, auth: AuthContext) { return unpaidOrders(this.pool, auth, query); }
+
+  openShift(input: { pos_counter_id: string; opening_float: string }, auth: AuthContext) { return openShift(this.pool, auth, input); }
+  currentShift(auth: AuthContext) { return currentShift(this.pool, auth); }
+  getShift(id: string, auth: AuthContext) { return getShift(this.pool, auth, id); }
+  cashEntry(shiftId: string, input: { kind: 'CASH_IN' | 'CASH_OUT'; amount: string; reason: string }, retry: RetryKey, auth: AuthContext) {
+    return cashEntry(this.pool, auth, shiftId, input, retry);
+  }
+  closeShift(id: string, input: { counted_cash: string; expected_cash: string; note?: string | null | undefined }, auth: AuthContext) {
+    return closeShift(this.pool, auth, id, input);
+  }
+  reviewShift(id: string, note: string | null, auth: AuthContext) { return reviewShift(this.pool, auth, id, note); }
+  listShifts(query: ShiftsQuery, auth: AuthContext) { return listShifts(this.pool, auth, query); }
+
+  listCustomers(query: CustomersQuery, auth: AuthContext) { return listCustomers(this.pool, auth.branchId, query); }
+  customer(id: string, auth: AuthContext) { return customerDetail(this.pool, auth.branchId, id); }
+  ledger(id: string, query: LedgerQuery, auth: AuthContext) { return customerLedger(this.pool, auth.branchId, id, query); }
+  createCustomer(input: CustomerCreateInput, auth: AuthContext) { return createCustomer(this.pool, auth, input); }
+  updateCustomer(id: string, patch: CustomerPatchInput, auth: AuthContext) { return updateCustomer(this.pool, auth, id, patch); }
+  openingBalance(id: string, input: { amount: string; note: string }, auth: AuthContext) { return openingBalance(this.pool, auth, id, input); }
+  collect(id: string, input: CollectionInput, retry: RetryKey, auth: AuthContext) { return collect(this.pool, auth, id, input, retry); }
+
+  billSettings(auth: AuthContext) { return readBillSettings(readerFor(this.pool), auth.branchId); }
+  putBillSettings(input: BillSettingsInput, auth: AuthContext) { return putBillSettings(this.pool, auth, input); }
+  methods(active: boolean | undefined, auth: AuthContext) { return listMethods(this.pool, auth.branchId, active); }
+  createMethod(input: { name: string; kind: string; reference_required: boolean; sort_order?: number | undefined }, auth: AuthContext) {
+    return createMethod(this.pool, auth, input);
+  }
+  patchMethod(id: string, patch: MethodPatchInput, auth: AuthContext) { return patchMethod(this.pool, auth, id, patch); }
+
+  listCreditRequests(query: CreditRequestsQuery, auth: AuthContext) { return listCreditRequests(this.pool, auth, query); }
+  creditRequest(id: string, auth: AuthContext) { return getCreditRequest(this.pool, auth, id); }
+  decide(id: string, decision: 'APPROVE' | 'REJECT', note: string | null, auth: AuthContext) { return decideCreditRequest(this.pool, auth, id, decision, note); }
+  withdraw(id: string, auth: AuthContext) { return withdrawCreditRequest(this.pool, auth, id); }
+}

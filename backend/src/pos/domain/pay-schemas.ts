@@ -1,0 +1,208 @@
+import { z } from 'zod';
+import { cursorParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText } from '../../inventory/domain/paging.js';
+import { createOrderSchema, freeText } from './order-schemas.js';
+import { idSchema, nameText, noRefused, normaliseMoney, refusedMessage } from './schemas.js';
+
+/**
+ * Request schemas of POS-3 (docs/engineering/pos-3-contract.md 6.1 – 6.10).
+ * Every object is strict (unknown property -> 400 VALIDATION_ERROR). Money is
+ * a decimal string with at most 2 decimals, normalised to 2 decimals.
+ */
+
+const MONEY = /^[0-9]{1,12}(\.[0-9]{1,2})?$/;
+const MONEY_MESSAGE = 'must be an amount such as "1250" or "1250.50"';
+/** 0 … 999 999 999 999.99 */
+export const moneyZero = z.string().regex(MONEY, MONEY_MESSAGE).transform(normaliseMoney).transform(value => value.replace(/^0+(?=[0-9])/, ''));
+/** > 0 */
+export const moneyPositive = moneyZero.refine(value => value !== '0.00', 'must be more than 0');
+
+const codePoints = (value: string) => [...value].length;
+/** A free text (6.1): POS-2 order text rules (U+FE0E / U+FE0F stripped), trimmed; empty -> null; min … max characters. */
+export const optionalNote = (min: number, max: number, field: string) => freeText(max, field)
+  .refine(value => value === null || (codePoints(value) >= min && codePoints(value) <= max), `${field}: ${min} … ${max} characters`)
+  .nullable().optional();
+export const requiredNote = (min: number, max: number, field: string) => freeText(max, field)
+  .refine(value => value !== null && codePoints(value) >= min && codePoints(value) <= max, `${field}: ${min} … ${max} characters`)
+  .transform(value => value as string);
+
+/** A payment reference: trimmed, 1 … 40 characters, no hidden characters; empty -> null. */
+const referenceText = z.string().trim().max(40).refine(noRefused, refusedMessage('Reference'))
+  .transform(value => (value === '' ? null : value)).nullable().optional();
+
+/* ---------- payments (5.2, 6.4, 6.5) ---------- */
+
+export const paymentPartSchema = z.object({
+  method_id: idSchema,
+  amount: moneyPositive,
+  tendered: moneyPositive.optional(),
+  reference: referenceText,
+  customer_id: idSchema.optional(),
+}).strict();
+export type PaymentPartInput = z.infer<typeof paymentPartSchema>;
+
+export const paymentSchema = z.object({
+  expected_bill_total: moneyZero,
+  parts: z.array(paymentPartSchema).max(5),
+  credit_over_limit: z.enum(['REFUSE', 'REQUEST_APPROVAL']).default('REFUSE'),
+  credit_note: optionalNote(3, 200, 'Note'),
+}).strict();
+export type PaymentInput = z.infer<typeof paymentSchema>;
+
+const payAndSendEnvelope = z.object({ payment: paymentSchema }).catchall(z.unknown());
+
+/** Pay & Send (6.4): POS-2's CreateOrderBody plus `payment`. */
+export function parsePayAndSend(body: unknown) {
+  const envelope = payAndSendEnvelope.parse(body);
+  const { payment, ...order } = envelope;
+  return { order: createOrderSchema.parse(order), payment };
+}
+
+/* ---------- shifts (6.7) ---------- */
+
+export const shiftOpenSchema = z.object({
+  pos_counter_id: idSchema,
+  opening_float: moneyZero.refine(value => Number(value) <= 10_000_000, 'at most 10000000'),
+}).strict();
+
+export const cashEntrySchema = z.object({
+  kind: z.enum(['CASH_IN', 'CASH_OUT']),
+  amount: moneyPositive,
+  reason: requiredNote(3, 200, 'Reason'),
+}).strict();
+
+export const shiftCloseSchema = z.object({
+  counted_cash: moneyZero,
+  expected_cash: moneyZero,
+  note: optionalNote(1, 300, 'Note'),
+}).strict();
+
+export const shiftReviewSchema = z.object({ note: optionalNote(1, 300, 'Note') }).strict();
+
+const boolParam = z.enum(['true', 'false']).transform(value => value === 'true');
+
+export const shiftsQuerySchema = z.object({
+  day_id: idSchema.optional(),
+  status: z.enum(['OPEN', 'CLOSED']).optional(),
+  reviewed: boolParam.optional(),
+  cashier_id: idSchema.optional(),
+  limit: limitParam.default(PAGE_DEFAULT_LIMIT),
+  cursor: cursorParam(z.tuple([timestampText, z.uuid()])).optional(),
+}).strict();
+export type ShiftsQuery = z.infer<typeof shiftsQuerySchema>;
+
+/* ---------- customers (6.8) ---------- */
+
+const PHONE = /^[+]?[0-9][0-9 -]{5,18}[0-9]$/;
+const phoneText = z.string().trim().regex(PHONE, 'phone: digits, spaces or "-", 7 … 20 characters, may start with "+"');
+const customerName = z.string().trim().min(1).max(60).refine(noRefused, refusedMessage('Name'))
+  .refine(value => codePoints(value) <= 60, 'at most 60 characters');
+
+export const customerCreateSchema = z.object({
+  name: customerName,
+  phone: phoneText,
+  credit_allowed: z.boolean(),
+  credit_limit: moneyZero,
+  note: optionalNote(3, 200, 'Note'),
+}).strict();
+export type CustomerCreateInput = z.infer<typeof customerCreateSchema>;
+
+export const customerPatchSchema = z.object({
+  name: customerName.optional(),
+  phone: phoneText.optional(),
+  credit_allowed: z.boolean().optional(),
+  credit_limit: moneyZero.optional(),
+  note: optionalNote(3, 200, 'Note'),
+  active: z.boolean().optional(),
+}).strict().refine(value => Object.values(value).some(field => field !== undefined), 'At least one editable field is required');
+export type CustomerPatchInput = z.infer<typeof customerPatchSchema>;
+
+export const openingBalanceSchema = z.object({ amount: moneyPositive, note: requiredNote(3, 200, 'Note') }).strict();
+
+export const collectionSchema = z.object({
+  method_id: idSchema,
+  amount: moneyPositive,
+  tendered: moneyPositive.optional(),
+  reference: referenceText,
+  note: optionalNote(3, 200, 'Note'),
+}).strict();
+export type CollectionInput = z.infer<typeof collectionSchema>;
+
+export const customersQuerySchema = z.object({
+  search: searchParam.optional(),
+  credit_allowed: boolParam.optional(),
+  active: boolParam.optional(),
+  limit: limitParam.default(PAGE_DEFAULT_LIMIT),
+  cursor: cursorParam(z.tuple([z.string().max(400), z.uuid()])).optional(),
+}).strict();
+export type CustomersQuery = z.infer<typeof customersQuerySchema>;
+
+export const ledgerQuerySchema = z.object({
+  limit: limitParam.default(PAGE_DEFAULT_LIMIT),
+  cursor: cursorParam(z.tuple([z.number().int().min(1)])).optional(),
+}).strict();
+export type LedgerQuery = z.infer<typeof ledgerQuerySchema>;
+
+/* ---------- bill settings and payment methods (6.9) ---------- */
+
+/** A receipt text: several lines; each line trimmed at its end, the whole trimmed; no hidden characters except line breaks. */
+const receiptText = (max: number, field: string) => z.string().max(4 * max)
+  .transform(value => value.replace(/\r\n?/g, '\n').split('\n').map(line => line.replace(/[︎️]/gu, '').trimEnd()).join('\n').trim())
+  .refine(value => value.split('\n').every(noRefusedLine), refusedMessage(field))
+  .refine(value => codePoints(value) <= max, `${field}: at most ${max} characters`)
+  .transform(value => (value === '' ? null : value)).nullable();
+const noRefusedLine = (line: string) => noRefused(line);
+
+const RATE = /^[0-9]{1,2}(\.[0-9]{1,2})?$/;
+export const billSettingsSchema = z.object({
+  tax: z.object({
+    mode: z.enum(['EXCLUSIVE', 'INCLUSIVE']),
+    rate: z.string().regex(RATE, 'rate: 0.01 … 99.99').transform(normaliseMoney).transform(value => value.replace(/^0(?=[0-9])/, ''))
+      .refine(value => value !== '0.00', 'rate: 0.01 … 99.99'),
+    label: nameText(20),
+  }).strict().nullable(),
+  receipt_header: receiptText(300, 'Receipt header'),
+  receipt_footer: receiptText(200, 'Receipt footer'),
+}).strict();
+export type BillSettingsInput = z.infer<typeof billSettingsSchema>;
+
+export const methodCreateSchema = z.object({
+  name: nameText(40),
+  kind: z.enum(['CASH', 'CARD', 'ONLINE', 'CREDIT']).refine(kind => kind === 'CARD' || kind === 'ONLINE',
+    'Cash and Credit exist once; a new method is CARD or ONLINE'),
+  reference_required: z.boolean(),
+  sort_order: z.number().int().min(0).max(9999).optional(),
+}).strict();
+
+export const methodPatchSchema = z.object({
+  name: nameText(40).optional(),
+  reference_required: z.boolean().optional(),
+  sort_order: z.number().int().min(0).max(9999).optional(),
+  active: z.boolean().optional(),
+}).strict().refine(value => Object.values(value).some(field => field !== undefined), 'At least one editable field is required');
+export type MethodPatchInput = z.infer<typeof methodPatchSchema>;
+
+export const methodsQuerySchema = z.object({ active: boolParam.optional() }).strict();
+
+/* ---------- credit requests (6.10) and bills (6.6) ---------- */
+
+export const decisionSchema = z.object({
+  decision: z.enum(['APPROVE', 'REJECT']),
+  note: optionalNote(3, 200, 'Note'),
+}).strict();
+
+export const creditRequestsQuerySchema = z.object({
+  status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']).default('PENDING'),
+  limit: limitParam.default(PAGE_DEFAULT_LIMIT),
+  cursor: cursorParam(z.tuple([timestampText, z.uuid()])).optional(),
+}).strict();
+export type CreditRequestsQuery = z.infer<typeof creditRequestsQuerySchema>;
+
+export const unpaidQuerySchema = z.object({
+  day_id: idSchema.optional(),
+  search: searchParam.optional(),
+  limit: limitParam.default(PAGE_DEFAULT_LIMIT),
+  cursor: cursorParam(z.tuple([timestampText, z.uuid()])).optional(),
+}).strict();
+export type UnpaidQuery = z.infer<typeof unpaidQuerySchema>;
+
+export const emptyBodySchema = z.object({}).strict();

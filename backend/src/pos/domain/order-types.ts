@@ -4,11 +4,15 @@
  * src/features/kitchen-screen/types.ts). Times are ISO strings (UTC, with
  * microseconds); money is a decimal string; live_version a decimal string.
  */
+import type { BillSettings, CreditRequest, PaymentMethod, ShiftSummary } from './pay-types.js';
+
 export type Money = string;
 export type OrderType = 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
 export type KitchenStatus = 'IN_KITCHEN' | 'READY' | 'DONE';
 export type LineStatus = 'NEW' | 'READY' | 'CANCELLED';
 export type TicketStatus = 'NEW' | 'READY';
+/** POS-3 (pos-3-contract.md 6.2, 11). */
+export type PaymentState = 'UNPAID' | 'APPROVAL_PENDING' | 'PAID';
 
 export interface BusinessDay {
   id: string; business_date: string;
@@ -23,6 +27,8 @@ export interface PosOrderRow {
   table_name: string | null; customer_name: string | null; counter_name: string;
   kitchen_status: KitchenStatus; tickets_total: number; tickets_ready: number;
   items_total: Money; created_at: string; ready_at: string | null; done_at: string | null;
+  /** POS-3 (pos-3-contract.md 11): the only payment field on the board row. */
+  payment_state: PaymentState;
   live_version: string;
 }
 
@@ -44,6 +50,9 @@ export interface PosOrder extends PosOrderRow {
   taken_by: string; taken_by_name: string; done_by_name: string | null; last_batch_no: number;
   lines: OrderLine[];
   tickets: OrderTicket[];
+  /** POS-3 (pos-3-contract.md 6.2): the bill summary, and the PENDING credit request (else the newest). */
+  bill: { id: string; bill_number: number; total: Money; paid_at: string } | null;
+  credit_request: CreditRequest | null;
 }
 
 /** Department screen: the KDS_TICKET live fields (strict). No price, no customer name, phone or address. */
@@ -76,8 +85,15 @@ export interface KdsBoard {
 export interface PosStart {
   server_time: string;
   day: BusinessDay | null;
-  counters: { id: string; name: string }[];
+  /** POS-3 (pos-3-contract.md 6.3): each counter with its open shift's cashier. */
+  counters: { id: string; name: string; open_shift: { cashier_name: string } | null }[];
   tables: { id: string; name: string }[];
   late_after_minutes: number;
   board: { in_kitchen: PosOrderRow[]; ready: PosOrderRow[]; truncated: boolean };
+  /** POS-3 (6.3): the caller's OPEN shift (no figures), active methods, bill settings, unpaid orders of the open day. */
+  my_shift: ShiftSummary | null;
+  payment_methods: PaymentMethod[];
+  bill_settings: BillSettings;
+  unpaid_count: number;
 }
+

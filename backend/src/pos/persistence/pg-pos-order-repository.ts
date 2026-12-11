@@ -10,6 +10,10 @@ import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { kdsTicketFields, posOrderFields } from '../domain/order-live.js';
 import type { AddLinesInput, CreateOrderInput, DaysQuery, OrdersQuery } from '../domain/order-schemas.js';
 import type { BusinessDay, KdsBoard, KdsTicket, PosOrder, PosOrderRow, PosStart } from '../domain/order-types.js';
+import type { DayCloseBlockers } from '../domain/pay-types.js';
+import { readBillContext } from './bill-write.js';
+import { seedPaymentMethods } from './bill-settings-store.js';
+import { openShiftsOfDay, readOwnOpenShift } from './shift-sql.js';
 import type { MenuItemRow, Versioned } from '../domain/types.js';
 import { TicketOutOfScope, type OrderAnswer, type PosOrderRepository } from '../application/order-repository.js';
 import { itemNotFound, loadItemRow } from './item-store.js';
@@ -78,10 +82,12 @@ export class PgPosOrderRepository implements PosOrderRepository {
   async start(auth: AuthContext): Promise<PosStart> {
     const db = readerFor(this.pool);
     const day = await readOpenDay(db, auth.branchId);
-    const lists = (await db.query<{ counters: { id: string; name: string }[]; tables: { id: string; name: string }[]; server_time: string }>({
-      name: 'pos2-start-lists',
-      text: `SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name) ORDER BY sort_order, lower(name), id)
-                              FROM pos_counter WHERE branch_id = $1 AND active), '[]'::jsonb) AS counters,
+    const lists = (await db.query<{ counters: PosStart['counters']; tables: { id: string; name: string }[]; server_time: string }>({
+      name: 'pos3-start-lists',
+      text: `SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'open_shift',
+                                (SELECT jsonb_build_object('cashier_name', u.display_name) FROM pos_shift s JOIN app_user u ON u.id = s.cashier_id
+                                 WHERE s.pos_counter_id = c.id AND s.status = 'OPEN')) ORDER BY c.sort_order, lower(c.name), c.id)
+                              FROM pos_counter c WHERE c.branch_id = $1 AND c.active), '[]'::jsonb) AS counters,
                     COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name) ORDER BY sort_order, lower(name), id)
                               FROM pos_table WHERE branch_id = $1 AND active), '[]'::jsonb) AS tables,
                     ${ts('clock_timestamp()')} AS server_time`,
@@ -100,9 +106,17 @@ export class PgPosOrderRepository implements PosOrderRepository {
       ready = (await board('READY')).rows.map(toOrderRow);
     }
     const truncated = inKitchen.length > 500 || ready.length > 500;
+    // POS-3 (6.3): the caller's shift, active methods, bill settings and the unpaid count of the open day.
+    const myShift = await readOwnOpenShift(db, auth);
+    const context = await readBillContext(db, auth.branchId);
+    const unpaid = day ? (await db.query<{ n: number }>({
+      name: 'pos3-start-unpaid', text: 'SELECT count(*)::int AS n FROM pos_order WHERE business_day_id = $1 AND paid_at IS NULL', values: [day.id],
+    })).rows[0]!.n : 0;
     return {
       server_time: lists.server_time, day, counters: lists.counters, tables: lists.tables, late_after_minutes: late,
       board: { in_kitchen: inKitchen.slice(0, 500), ready: ready.slice(0, 500), truncated },
+      my_shift: myShift, payment_methods: [...context.methods.values()].filter(method => method.active), bill_settings: context.settings,
+      unpaid_count: unpaid,
     };
   }
 
@@ -112,6 +126,8 @@ export class PgPosOrderRepository implements PosOrderRepository {
     try {
       return await withTransaction(this.pool, async client => {
         await client.query({ name: 'pos2-setting-row', text: 'INSERT INTO pos_setting (branch_id) VALUES ($1) ON CONFLICT (branch_id) DO NOTHING', values: [auth.branchId] });
+        // POS-3 (6.9 [technical]): a branch without payment methods gets the starting ones.
+        await seedPaymentMethods(client, auth.branchId);
         const open = await readOpenDay(client, auth.branchId);
         if (open) throw new AppError(409, 'DAY_ALREADY_OPEN', 'A business day is already open', { day: open });
         const id = randomUUID();
@@ -147,11 +163,26 @@ export class PgPosOrderRepository implements PosOrderRepository {
                WHERE o.business_day_id = $1 AND o.kitchen_status <> 'DONE' ORDER BY o.created_at, o.id LIMIT 50`,
         values: [id],
       });
+      // POS-3 (6.11): unpaid orders (incl. APPROVAL_PENDING) and open shifts also block; every answer carries all three lists.
+      const unpaid = await client.query<OrderRowDb & { n: number }>({
+        name: 'pos3-day-unpaid-orders',
+        text: `${ORDER_ROW_SELECT}, count(*) OVER ()::int AS n ${ORDER_ROW_FROM}
+               WHERE o.business_day_id = $1 AND o.paid_at IS NULL ORDER BY o.created_at, o.id LIMIT 50`,
+        values: [id],
+      });
+      const shifts = await openShiftsOfDay(client, id);
+      const blockers: DayCloseBlockers<PosOrderRow> = {
+        open_orders: { count: open.rows[0]?.n ?? 0, orders: open.rows.map(toOrderRow) },
+        unpaid_orders: { count: unpaid.rows[0]?.n ?? 0, orders: unpaid.rows.map(toOrderRow) },
+        open_shifts: shifts,
+      };
       if (open.rows.length > 0) {
         throw new AppError(409, 'DAY_HAS_OPEN_ORDERS', 'Some orders of the day are not Done yet', {
-          count: open.rows[0]!.n, orders: open.rows.map(toOrderRow),
+          count: open.rows[0]!.n, orders: open.rows.map(toOrderRow), blockers,
         });
       }
+      if (unpaid.rows.length > 0) throw new AppError(409, 'DAY_HAS_UNPAID_ORDERS', 'Some orders of the day are not paid yet', { blockers });
+      if (shifts.length > 0) throw new AppError(409, 'DAY_HAS_OPEN_SHIFTS', 'Some shifts of the day are still open', { blockers });
       const before = (await readDay(client, auth.branchId, id))!;
       await client.query({ name: 'pos2-close-day', text: `UPDATE pos_business_day SET status = 'CLOSED', closed_by = $2 WHERE id = $1`, values: [id, auth.userId] });
       const day = (await readDay(client, auth.branchId, id))!;

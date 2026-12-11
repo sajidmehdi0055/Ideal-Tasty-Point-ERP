@@ -1,0 +1,279 @@
+import type { Pool, PoolClient } from 'pg';
+import { hasPermission, type AuthContext } from '../../auth/context.js';
+import { AppError } from '../../errors.js';
+import { likePattern, toPage, type Page } from '../../inventory/domain/paging.js';
+import { readerFor, withTransaction } from '../../inventory/persistence/transaction.js';
+import { appendPosChanges } from '../../platform/outbox/data-change-writer.js';
+import { markRecordLocked } from '../../platform/outbox/record-locks.js';
+import { money } from '../domain/bill-math.js';
+import { kdsTicketFields, posOrderFields } from '../domain/order-live.js';
+import type { CreateOrderInput } from '../domain/order-schemas.js';
+import type { PosOrder, PosOrderRow } from '../domain/order-types.js';
+import type { PaymentInput, UnpaidQuery } from '../domain/pay-schemas.js';
+import type { Bill, CreditRequest, Receipt } from '../domain/pay-types.js';
+import {
+  checkBill, lockCustomer, lockOwnOpenShift, overBy, readBillContext, validatePlan, writeBill,
+  type BillContext, type PlannedPart, type ShiftRow, type WrittenBill,
+} from './bill-write.js';
+import { readCreditRequest } from './credit-request-sql.js';
+import { cancelPaidOtherwise, lockPendingRequest, writeCreditRequest } from './credit-request-store.js';
+import { customerNotFound, readCustomerRow } from './customer-store.js';
+import { appendMoneyAudit } from './money-audit.js';
+import { currentMenuVersion } from './menu-version.js';
+import { publishOrderRow } from './order-publish.js';
+import { ORDER_ROW_FROM, ORDER_ROW_SELECT, readOrder, readOrderRow, toOrderRow, type OrderRowDb } from './order-sql.js';
+import { claimRetryIdentity, createOrderInTransaction, withVersions, type RetryIdentity } from './order-write.js';
+import { billReceipt, readBill, readBillOfOrder, unpaidReceipt } from './receipt-sql.js';
+
+/**
+ * Pay & Send and pay later (docs/engineering/pos-3-contract.md 2.4, 6.4 – 6.6,
+ * 7): one transaction each; the order, the payment (or the credit request)
+ * and the live rows LAST, published at COMMIT. Bills and receipts (6.6).
+ */
+type Db = Pick<PoolClient, 'query'>;
+const RAISED = 'P0001';
+
+const billNotFound = () => new AppError(404, 'POS_BILL_NOT_FOUND', 'Bill not found');
+const orderNotFound = () => new AppError(404, 'POS_ORDER_NOT_FOUND', 'Order not found');
+
+/**
+ * A lost race between the service's reads and the insert (7.1 [technical]):
+ * a method switched off, the tax setting changed, the shift closed by a
+ * Manager -> the clean 409; anything else stays a 500.
+ */
+async function mapPaymentRace<T>(pool: Pool, branchId: string, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    const message = typeof error === 'object' && error !== null && 'code' in error && error.code === RAISED && 'message' in error ? String(error.message) : null;
+    if (message === null) throw error;
+    if (/uses an active payment method/.test(message)) {
+      throw new AppError(409, 'PAYMENT_METHOD_INACTIVE', 'A payment method of this payment was switched off', { method_ids: [] });
+    }
+    if (/takes the tax setting of the moment/.test(message)) {
+      const context = await readBillContext(pool, branchId);
+      throw new AppError(409, 'BILL_TOTAL_CHANGED', 'The bill settings changed; check the new total', { bill_settings: context.settings });
+    }
+    if (/is paid only in an open shift|go only into an open shift/.test(message)) {
+      throw new AppError(409, 'NO_OPEN_SHIFT', 'Your shift was closed; open your shift to take payments');
+    }
+    throw error;
+  }
+}
+
+type Settled = { kind: 'PAID'; bill: WrittenBill } | { kind: 'REQUEST'; request: CreditRequest };
+
+/** Steps (5) – (7) of 2.4 for an order the caller has locked (or just created). */
+async function settle(client: Db, auth: AuthContext, input: {
+  shift: ShiftRow; orderId: string; itemsTotal: string; payment: PaymentInput; context: BillContext; plan: PlannedPart[];
+  pending: { id: string; request_number: number } | null;
+}): Promise<Settled> {
+  const figures = checkBill(input.itemsTotal, input.payment, input.plan, input.context.settings);
+  const credit = input.plan.find(part => part.method.kind === 'CREDIT');
+  if (credit) {
+    const customer = await lockCustomer(client, auth.branchId, credit.customer_id!);
+    if (!customer) throw customerNotFound();
+    if (!customer.active || !customer.credit_allowed) {
+      throw new AppError(409, 'CREDIT_NOT_ALLOWED', `${customer.name} is not allowed credit`, { customer: await readCustomerRow(client, auth.branchId, customer.id) });
+    }
+    const over = overBy(customer, credit.amount);
+    if (over > 0n) {
+      if (input.payment.credit_over_limit === 'REQUEST_APPROVAL') {
+        if (input.pending) {
+          throw new AppError(409, 'CREDIT_APPROVAL_PENDING', 'A credit approval of this order is already waiting', {
+            credit_request: await readCreditRequest(client, auth.branchId, input.pending.id),
+          });
+        }
+        const request = await writeCreditRequest(client, auth, {
+          shift: input.shift, orderId: input.orderId, customer, plan: input.plan, figures, note: input.payment.credit_note ?? null,
+        });
+        return { kind: 'REQUEST', request };
+      }
+      throw new AppError(409, 'CREDIT_LIMIT_EXCEEDED', `Over ${customer.name}'s credit limit by Rs ${money(over)}`, {
+        customer: await readCustomerRow(client, auth.branchId, customer.id), credit_amount: credit.amount, over_by: money(over),
+        can_request_approval: hasPermission(auth, 'pos.payment.credit'),
+      });
+    }
+  }
+  if (input.pending) await cancelPaidOtherwise(client, auth, input.pending);
+  const bill = await writeBill(client, auth, {
+    cashierId: auth.userId, shift: input.shift, orderId: input.orderId, figures, tax: input.context.settings.tax, plan: input.plan,
+  });
+  return { kind: 'PAID', bill };
+}
+
+export interface PayAndSendAnswer {
+  order: PosOrder; bill: Bill | null; receipt: Receipt | null; credit_request?: CreditRequest; menuVersion: string; replay: boolean;
+}
+
+const billSummary = (bill: Bill | null) => (bill ? { id: bill.id, bill_number: bill.bill_number, total: bill.total, paid_at: bill.paid_at } : null);
+
+async function payAndSendReplay(client: Db, auth: AuthContext, orderId: string): Promise<PayAndSendAnswer> {
+  const order = await readOrder(client, auth.branchId, orderId);
+  if (!order) throw orderNotFound();
+  const bill = await readBillOfOrder(client, orderId);
+  const menuVersion = await currentMenuVersion(client, auth.branchId);
+  if (bill) return { order, bill, receipt: await billReceipt(client, bill, { duplicate: false }), menuVersion, replay: true };
+  return { order, bill: null, receipt: null, ...(order.credit_request ? { credit_request: order.credit_request } : {}), menuVersion, replay: true };
+}
+
+/** 7.1: retry identity -> own shift -> context and plan -> createOrderInTransaction (unchanged) -> bill or request -> live LAST. */
+export async function payAndSend(pool: Pool, auth: AuthContext, body: { order: CreateOrderInput; payment: PaymentInput }, retry: RetryIdentity,
+  mapMenuRace: <T>(work: () => Promise<T>) => Promise<T>): Promise<PayAndSendAnswer> {
+  return mapPaymentRace(pool, auth.branchId, () => mapMenuRace(() => withTransaction(pool, async client => {
+    const stored = await claimRetryIdentity(client, auth, retry);
+    if (stored) return payAndSendReplay(client, auth, stored);
+    const shift = await lockOwnOpenShift(client, auth);
+    if (shift.pos_counter_id !== body.order.pos_counter_id) {
+      throw new AppError(409, 'SHIFT_COUNTER_MISMATCH', `Your shift is open at ${shift.counter_name}; send the order from that counter`, {
+        shift_counter_id: shift.pos_counter_id,
+      });
+    }
+    const context = await readBillContext(client, auth.branchId);
+    const plan = validatePlan(body.payment, context, auth);
+    const created = await createOrderInTransaction(client, { body: body.order, retry }, auth);
+    const settled = await settle(client, auth, {
+      shift, orderId: created.order.id, itemsTotal: created.order.items_total, payment: body.payment, context, plan, pending: null,
+    });
+    const paymentState = settled.kind === 'PAID' ? 'PAID' as const : 'APPROVAL_PENDING' as const;
+    const row: PosOrderRow = { ...created.live.order, payment_state: paymentState };
+    // LAST: the POS_ORDER row (with the payment state) and the new tickets (7.2: the kitchen sees them only at COMMIT).
+    const versions = await appendPosChanges(client, auth.branchId, {
+      orders: [{ id: row.id, fields: posOrderFields(row) }],
+      tickets: created.live.tickets.map(card => ({ id: card.id, fields: kdsTicketFields(card) })),
+    });
+    const answer = withVersions({ ...created, live: { ...created.live, order: row } }, versions);
+    if (settled.kind === 'PAID') {
+      const bill = (await readBill(client, auth.branchId, settled.bill.id))!;
+      return {
+        order: { ...answer.order, payment_state: paymentState, bill: billSummary(bill), credit_request: null },
+        bill, receipt: await billReceipt(client, bill, { duplicate: false }), menuVersion: answer.menuVersion, replay: false,
+      };
+    }
+    return {
+      order: { ...answer.order, payment_state: paymentState, bill: null, credit_request: settled.request },
+      bill: null, receipt: null, credit_request: settled.request, menuVersion: answer.menuVersion, replay: false,
+    };
+  })));
+}
+
+export type PayLaterAnswer =
+  | { status: 201; bill: Bill; receipt: Receipt; order: PosOrderRow; replay: boolean }
+  | { status: 202; credit_request: CreditRequest; order: PosOrderRow; replay: boolean };
+
+/** 2.4 "Pay later": retry identity -> shift -> order -> its pending request -> bill or request -> retry row -> live. */
+export async function payLater(pool: Pool, auth: AuthContext, orderId: string, payment: PaymentInput, retry: RetryIdentity): Promise<PayLaterAnswer> {
+  return mapPaymentRace(pool, auth.branchId, () => withTransaction(pool, async client => {
+    await client.query({
+      name: 'pos3-payment-lock', text: 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+      values: [`pos-payment:${auth.branchId}:${auth.userId}:${retry.key}`],
+    });
+    const stored = (await client.query<{ request_hash: string; order_id: string; bill_id: string | null; credit_request_id: string | null }>({
+      name: 'pos3-payment-request-read',
+      text: 'SELECT request_hash, order_id, bill_id, credit_request_id FROM pos_payment_request WHERE branch_id = $1 AND actor_id = $2 AND request_key = $3',
+      values: [auth.branchId, auth.userId, retry.key],
+    })).rows[0];
+    if (stored) {
+      if (stored.request_hash !== retry.hash) throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This Idempotency-Key was already used for another request');
+      const row = await readOrderRow(client, stored.order_id);
+      if (stored.bill_id) {
+        const bill = (await readBill(client, auth.branchId, stored.bill_id))!;
+        return { status: 201, bill, receipt: await billReceipt(client, bill, { duplicate: false }), order: row, replay: true };
+      }
+      // Review MINOR-5: the request in its CURRENT state.
+      return { status: 202, credit_request: (await readCreditRequest(client, auth.branchId, stored.credit_request_id!))!, order: row, replay: true };
+    }
+    // Another branch's (or an unknown) order is "not found" before any state answer (6.1); no lock yet (2.4 order: shift first).
+    const known = (await client.query({ name: 'pos3-order-known', text: 'SELECT 1 FROM pos_order WHERE id = $1 AND branch_id = $2', values: [orderId, auth.branchId] })).rowCount;
+    if (!known) throw orderNotFound();
+    const shift = await lockOwnOpenShift(client, auth);
+    const order = (await client.query<{ items_total: string; paid: boolean; day_status: string; business_date: string }>({
+      name: 'pos3-lock-order-to-pay',
+      text: `SELECT o.items_total::text AS items_total, o.paid_at IS NOT NULL AS paid, d.status AS day_status,
+                    to_char(d.business_date, 'YYYY-MM-DD') AS business_date
+             FROM pos_order o JOIN pos_business_day d ON d.id = o.business_day_id WHERE o.id = $1 AND o.branch_id = $2 FOR UPDATE OF o`,
+      values: [orderId, auth.branchId],
+    })).rows[0];
+    if (!order) throw orderNotFound();
+    markRecordLocked(client, 'POS_ORDER', orderId);
+    if (order.paid) throw new AppError(409, 'ORDER_ALREADY_PAID', 'This order is already paid', { bill: await readBillOfOrder(client, orderId) });
+    if (order.day_status !== 'OPEN') {
+      throw new AppError(409, 'ORDER_DAY_CLOSED', 'This order belongs to a business day that is closed; it cannot be paid here', {
+        business_date: order.business_date,
+      });
+    }
+    const pending = await lockPendingRequest(client, orderId);
+    const context = await readBillContext(client, auth.branchId);
+    const plan = validatePlan(payment, context, auth);
+    const settled = await settle(client, auth, { shift, orderId, itemsTotal: order.items_total, payment, context, plan, pending });
+    await client.query({
+      name: 'pos3-insert-payment-request',
+      text: `INSERT INTO pos_payment_request (branch_id, actor_id, request_key, request_hash, order_id, bill_id, credit_request_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      values: [auth.branchId, auth.userId, retry.key, retry.hash, orderId, settled.kind === 'PAID' ? settled.bill.id : null,
+        settled.kind === 'REQUEST' ? settled.request.id : null],
+    });
+    const row = await publishOrderRow(client, auth.branchId, orderId);
+    if (settled.kind === 'REQUEST') return { status: 202, credit_request: settled.request, order: row, replay: false };
+    const bill = (await readBill(client, auth.branchId, settled.bill.id))!;
+    return { status: 201, bill, receipt: await billReceipt(client, bill, { duplicate: false }), order: row, replay: false };
+  }));
+}
+
+/* ---------- bills (6.6) ---------- */
+
+export async function orderBill(pool: Pool, auth: AuthContext, orderId: string): Promise<{ bill: Bill | null; receipt: Receipt }> {
+  const db = readerFor(pool);
+  const exists = (await db.query({ name: 'pos3-order-exists', text: 'SELECT 1 FROM pos_order WHERE id = $1 AND branch_id = $2', values: [orderId, auth.branchId] })).rowCount;
+  if (!exists) throw orderNotFound();
+  const bill = await readBillOfOrder(db, orderId);
+  if (bill) return { bill, receipt: await billReceipt(db, bill, { duplicate: false }) };
+  return { bill: null, receipt: await unpaidReceipt(db, orderId) };
+}
+
+export async function getBill(pool: Pool, auth: AuthContext, id: string): Promise<{ bill: Bill; receipt: Receipt }> {
+  const db = readerFor(pool);
+  const bill = await readBill(db, auth.branchId, id);
+  if (!bill) throw billNotFound();
+  return { bill, receipt: await billReceipt(db, bill, { duplicate: false }) };
+}
+
+/** Reprint (R-46): reprint_count + 1 under the bill's lock, audited; the receipt says "DUPLICATE (n)". */
+export async function reprintBill(pool: Pool, auth: AuthContext, id: string): Promise<{ bill: Bill; receipt: Receipt }> {
+  return withTransaction(pool, async client => {
+    const locked = (await client.query<{ reprint_count: number }>({
+      name: 'pos3-lock-bill', text: 'SELECT reprint_count FROM pos_bill WHERE id = $1 AND branch_id = $2 FOR UPDATE', values: [id, auth.branchId],
+    })).rows[0];
+    if (!locked) throw billNotFound();
+    const next = (await client.query<{ reprint_count: number }>({
+      name: 'pos3-reprint', text: 'UPDATE pos_bill SET reprint_count = reprint_count + 1 WHERE id = $1 RETURNING reprint_count', values: [id],
+    })).rows[0]!.reprint_count;
+    await appendMoneyAudit(client, auth, { entityType: 'BILL', entityId: id, action: 'REPRINT', before: { reprint_count: locked.reprint_count }, after: { reprint_no: next } });
+    const bill = (await readBill(client, auth.branchId, id))!;
+    return { bill, receipt: await billReceipt(client, bill, { duplicate: true }) };
+  });
+}
+
+/** Unpaid orders (6.6): oldest first; default day: the OPEN day, else the newest. */
+export async function unpaidOrders(pool: Pool, auth: AuthContext, query: UnpaidQuery): Promise<Page<PosOrderRow>> {
+  const db = readerFor(pool);
+  const dayId = query.day_id ?? (await db.query<{ id: string }>({
+    name: 'pos3-default-day',
+    text: `SELECT id FROM pos_business_day WHERE branch_id = $1 ORDER BY (status = 'OPEN') DESC, opened_at DESC, id DESC LIMIT 1`,
+    values: [auth.branchId],
+  })).rows[0]?.id;
+  if (!dayId) return { rows: [], next_cursor: null };
+  const search = query.search ?? null;
+  const number = search !== null && /^[0-9]{1,15}$/.test(search) ? Number(search) : null;
+  const cursor = query.cursor ?? null;
+  const rows = (await db.query<OrderRowDb & { sort_text: string }>({
+    name: 'pos3-unpaid-orders',
+    text: `${ORDER_ROW_SELECT}, o.created_at::text AS sort_text ${ORDER_ROW_FROM}
+           WHERE o.branch_id = $1 AND o.business_day_id = $2 AND o.paid_at IS NULL
+             AND ($3::text IS NULL OR o.customer_name ILIKE $3 OR tb.name ILIKE $3 OR o.order_number = $4::bigint OR o.token_no = $4::bigint)
+             AND ($5::timestamptz IS NULL OR (o.created_at, o.id) > ($5::timestamptz, $6::uuid))
+           ORDER BY o.created_at, o.id LIMIT $7`,
+    values: [auth.branchId, dayId, search === null ? null : likePattern(search), number, cursor?.[0] ?? null, cursor?.[1] ?? null, query.limit + 1],
+  })).rows;
+  return toPage(rows, query.limit, row => [row.sort_text, row.id], toOrderRow);
+}

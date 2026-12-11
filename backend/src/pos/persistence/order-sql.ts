@@ -2,6 +2,10 @@ import type { PoolClient } from 'pg';
 import type {
   BusinessDay, KdsTicket, KdsTicketLine, OrderLine, OrderTicket, PosOrder, PosOrderRow,
 } from '../domain/order-types.js';
+import { readOrderCreditRequest } from './credit-request-sql.js';
+import { ts } from './sql-time.js';
+
+export { ts };
 
 export type Db = Pick<PoolClient, 'query'>;
 
@@ -10,13 +14,16 @@ export type Db = Pick<PoolClient, 'query'>;
  * Every time is formatted by the database in ONE way (ISO, UTC, microseconds),
  * so an answer built from a save's own RETURNING values equals the read API's.
  */
-export const ts = (column: string) => `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 /** The POS board row (PosOrderRow = the POS_ORDER live fields). */
 export const ORDER_ROW_SELECT = `SELECT o.id, o.order_number::text AS order_number, o.business_day_id, o.token_no, o.order_type,
   tb.name AS table_name, o.customer_name, c.name AS counter_name, o.kitchen_status,
   tk.total AS tickets_total, tk.ready AS tickets_ready, o.items_total::text AS items_total,
-  ${ts('o.created_at')} AS created_at, ${ts('o.ready_at')} AS ready_at, ${ts('o.done_at')} AS done_at, o.live_version::text AS live_version`;
+  ${ts('o.created_at')} AS created_at, ${ts('o.ready_at')} AS ready_at, ${ts('o.done_at')} AS done_at,
+  CASE WHEN o.paid_at IS NOT NULL THEN 'PAID'
+       WHEN EXISTS (SELECT 1 FROM pos_credit_request r WHERE r.order_id = o.id AND r.status = 'PENDING') THEN 'APPROVAL_PENDING'
+       ELSE 'UNPAID' END AS payment_state,
+  o.live_version::text AS live_version`;
 export const ORDER_ROW_FROM = `FROM pos_order o
   JOIN pos_counter c ON c.id = o.pos_counter_id
   LEFT JOIN pos_table tb ON tb.id = o.pos_table_id
@@ -28,12 +35,14 @@ export const toOrderRow = (row: OrderRowDb): PosOrderRow => ({
   id: row.id, order_number: Number(row.order_number), business_day_id: row.business_day_id, token_no: row.token_no,
   order_type: row.order_type, table_name: row.table_name, customer_name: row.customer_name, counter_name: row.counter_name,
   kitchen_status: row.kitchen_status, tickets_total: row.tickets_total, tickets_ready: row.tickets_ready, items_total: row.items_total,
-  created_at: row.created_at, ready_at: row.ready_at, done_at: row.done_at, live_version: row.live_version,
+  created_at: row.created_at, ready_at: row.ready_at, done_at: row.done_at, payment_state: row.payment_state, live_version: row.live_version,
 });
 
 /** The extra header fields of the order detail. */
 const ORDER_DETAIL_SELECT = `${ORDER_ROW_SELECT}, o.pos_table_id, o.pos_counter_id, o.customer_phone, o.delivery_address, o.taken_by,
-  tu.display_name AS taken_by_name, du.display_name AS done_by_name, o.last_batch_no`;
+  tu.display_name AS taken_by_name, du.display_name AS done_by_name, o.last_batch_no,
+  (SELECT jsonb_build_object('id', b.id, 'bill_number', b.bill_number, 'total', b.total::text, 'paid_at', ${ts('b.paid_at')})
+     FROM pos_bill b WHERE b.order_id = o.id) AS bill`;
 const ORDER_DETAIL_FROM = `${ORDER_ROW_FROM}
   JOIN app_user tu ON tu.id = o.taken_by
   LEFT JOIN app_user du ON du.id = o.done_by`;
@@ -64,16 +73,17 @@ export function ticketOrder(a: Pick<OrderTicket, 'batch_no' | 'department_name' 
 
 /** One order of the branch with its lines and tickets, or null. */
 export async function readOrder(db: Db, branchId: string, id: string): Promise<PosOrder | null> {
-  const header = (await db.query<OrderRowDb & Omit<PosOrder, keyof PosOrderRow | 'lines' | 'tickets'>>({
+  const header = (await db.query<OrderRowDb & Omit<PosOrder, keyof PosOrderRow | 'lines' | 'tickets' | 'credit_request'>>({
     name: 'pos2-order-detail', text: `${ORDER_DETAIL_SELECT} ${ORDER_DETAIL_FROM} WHERE o.id = $1 AND o.branch_id = $2`, values: [id, branchId],
   })).rows[0];
   if (!header) return null;
   const lines = (await db.query<OrderLine>({ name: 'pos2-order-lines', text: LINES_SQL, values: [id] })).rows;
   const tickets = (await db.query<OrderTicket>({ name: 'pos2-order-tickets', text: TICKETS_SQL, values: [id] })).rows;
+  const creditRequest = await readOrderCreditRequest(db, id);
   return {
     ...toOrderRow(header), pos_table_id: header.pos_table_id, pos_counter_id: header.pos_counter_id, customer_phone: header.customer_phone,
     delivery_address: header.delivery_address, taken_by: header.taken_by, taken_by_name: header.taken_by_name, done_by_name: header.done_by_name,
-    last_batch_no: header.last_batch_no, lines, tickets,
+    last_batch_no: header.last_batch_no, lines, tickets, bill: header.bill, credit_request: creditRequest,
   };
 }
 

@@ -1,0 +1,96 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { AuthContextProvider } from '../../auth/context.js';
+import { sendPage } from '../../inventory/api/paging-reply.js';
+import { BillSettingsService } from '../application/bill-settings-service.js';
+import { CreditRequestService } from '../application/credit-request-service.js';
+import { CustomerService } from '../application/customer-service.js';
+import type { PosPaymentRepository } from '../application/payment-repository.js';
+import { PaymentService } from '../application/payment-service.js';
+import { ShiftService } from '../application/shift-service.js';
+import { MENU_VERSION_HEADER } from './register-pos.js';
+
+type IdParams = { Params: { id: string } };
+const REPLAY_HEADER = 'idempotent-replay';
+const NOT_REVIEWED_HEADER = 'x-not-reviewed-count';
+
+/**
+ * POS-3 routes (docs/engineering/pos-3-contract.md 6.4 – 6.10). No DELETE
+ * route: nothing of POS-3 is ever deleted. A STATION is refused by the POS-2
+ * route guard on every one of them (only /api/kds/* is open to it).
+ */
+export function registerPosPaymentRoutes(app: FastifyInstance, repository: PosPaymentRepository, authProvider: AuthContextProvider) {
+  const payments = new PaymentService(repository);
+  const shifts = new ShiftService(repository);
+  const customers = new CustomerService(repository);
+  const credit = new CreditRequestService(repository);
+  const settings = new BillSettingsService(repository);
+  const auth = (request: FastifyRequest) => authProvider(request);
+  const replayed = (reply: FastifyReply, replay: boolean) => { if (replay) reply.header(REPLAY_HEADER, 'true'); };
+
+  /* Pay & Send (6.4) and pay later (6.5). */
+  app.post('/api/pos/orders/pay-and-send', async (request, reply) => {
+    const answer = await payments.payAndSend(await auth(request), request.body, request.headers['idempotency-key']);
+    reply.code(201).header(MENU_VERSION_HEADER, answer.menuVersion);
+    replayed(reply, answer.replay);
+    return reply.send({ order: answer.order, bill: answer.bill, receipt: answer.receipt, ...(answer.credit_request ? { credit_request: answer.credit_request } : {}) });
+  });
+  app.post<IdParams>('/api/pos/orders/:id/payments', async (request, reply) => {
+    const answer = await payments.payLater(await auth(request), request.params.id, request.body, request.headers['idempotency-key']);
+    reply.code(answer.status);
+    replayed(reply, answer.replay);
+    return answer.status === 201
+      ? reply.send({ bill: answer.bill, receipt: answer.receipt, order: answer.order })
+      : reply.send({ credit_request: answer.credit_request, order: answer.order });
+  });
+
+  /* Bills (6.6). The static /unpaid route wins over /:id. */
+  app.get('/api/pos/orders/unpaid', async (request, reply) => sendPage(reply, await payments.unpaid(await auth(request), request.query)));
+  app.get<IdParams>('/api/pos/orders/:id/bill', async request => payments.orderBill(await auth(request), request.params.id));
+  app.get<IdParams>('/api/pos/bills/:id', async request => payments.getBill(await auth(request), request.params.id));
+  app.post<IdParams>('/api/pos/bills/:id/reprint', async request => payments.reprint(await auth(request), request.params.id, request.body));
+
+  /* Shifts (6.7). */
+  app.post('/api/pos/shifts', async (request, reply) => reply.code(201).send(await shifts.open(await auth(request), request.body)));
+  app.get('/api/pos/shifts/current', async request => ({ shift: await shifts.current(await auth(request)) }));
+  app.get('/api/pos/shifts', async (request, reply) => {
+    const { page, notReviewed } = await shifts.list(await auth(request), request.query);
+    reply.header(NOT_REVIEWED_HEADER, String(notReviewed));
+    return sendPage(reply, page);
+  });
+  app.get<IdParams>('/api/pos/shifts/:id', async request => shifts.get(await auth(request), request.params.id));
+  app.post<IdParams>('/api/pos/shifts/:id/cash-entries', async (request, reply) => {
+    const answer = await shifts.cashEntry(await auth(request), request.params.id, request.body, request.headers['idempotency-key']);
+    replayed(reply, answer.replay);
+    return reply.code(201).send(answer.shift);
+  });
+  app.post<IdParams>('/api/pos/shifts/:id/close', async request => shifts.close(await auth(request), request.params.id, request.body));
+  app.post<IdParams>('/api/pos/shifts/:id/review', async request => shifts.review(await auth(request), request.params.id, request.body));
+
+  /* Customers (6.8). */
+  app.get('/api/pos/customers', async (request, reply) => sendPage(reply, await customers.list(await auth(request), request.query)));
+  app.post('/api/pos/customers', async (request, reply) => reply.code(201).send(await customers.create(await auth(request), request.body)));
+  app.get<IdParams>('/api/pos/customers/:id', async request => customers.get(await auth(request), request.params.id));
+  app.patch<IdParams>('/api/pos/customers/:id', async request => customers.update(await auth(request), request.params.id, request.body));
+  app.get<IdParams>('/api/pos/customers/:id/ledger', async (request, reply) =>
+    sendPage(reply, await customers.ledger(await auth(request), request.params.id, request.query)));
+  app.post<IdParams>('/api/pos/customers/:id/opening-balance', async (request, reply) =>
+    reply.code(201).send(await customers.openingBalance(await auth(request), request.params.id, request.body)));
+  app.post<IdParams>('/api/pos/customers/:id/collections', async (request, reply) => {
+    const answer = await customers.collect(await auth(request), request.params.id, request.body, request.headers['idempotency-key']);
+    replayed(reply, answer.replay);
+    return reply.code(201).send({ collection: answer.collection, receipt: answer.receipt, customer: answer.customer });
+  });
+
+  /* Bill settings and payment methods (6.9). */
+  app.get('/api/pos/bill-settings', async request => settings.get(await auth(request)));
+  app.put('/api/pos/bill-settings', async request => settings.put(await auth(request), request.body));
+  app.get('/api/pos/payment-methods', async request => settings.methods(await auth(request), request.query));
+  app.post('/api/pos/payment-methods', async (request, reply) => reply.code(201).send(await settings.createMethod(await auth(request), request.body)));
+  app.patch<IdParams>('/api/pos/payment-methods/:id', async request => settings.patchMethod(await auth(request), request.params.id, request.body));
+
+  /* Credit requests (6.10). The decision is a P1a notification action (action-audit.ts). */
+  app.get('/api/pos/credit-requests', async (request, reply) => sendPage(reply, await credit.list(await auth(request), request.query)));
+  app.get<IdParams>('/api/pos/credit-requests/:id', async request => credit.get(await auth(request), request.params.id));
+  app.post<IdParams>('/api/pos/credit-requests/:id/decision', async request => credit.decide(await auth(request), request.params.id, request.body));
+  app.post<IdParams>('/api/pos/credit-requests/:id/withdraw', async request => credit.withdraw(await auth(request), request.params.id, request.body));
+}

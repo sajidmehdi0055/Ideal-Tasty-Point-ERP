@@ -16,6 +16,8 @@ export const posOrderLiveFields = z.object({
   counter_name: z.string(), kitchen_status: z.enum(['IN_KITCHEN', 'READY', 'DONE']),
   tickets_total: z.number().int().min(0), tickets_ready: z.number().int().min(0),
   items_total: z.string().regex(/^[0-9]+\.[0-9]{2}$/), created_at: iso, ready_at: iso.nullable(), done_at: iso.nullable(),
+  /** POS-3 (pos-3-contract.md 11): the only payment field; no amount of the bill, no customer. */
+  payment_state: z.enum(['UNPAID', 'APPROVAL_PENDING', 'PAID']),
 }).strict();
 
 const kdsLine = z.object({

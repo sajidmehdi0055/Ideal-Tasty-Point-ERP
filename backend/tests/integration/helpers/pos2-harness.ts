@@ -22,6 +22,7 @@ import { PgSupplierRepository } from '../../../src/inventory/persistence/pg-supp
 import { PgUomRepository } from '../../../src/inventory/persistence/pg-uom-repository.js';
 import { PgPosRepository } from '../../../src/pos/persistence/pg-pos-repository.js';
 import { PgPosOrderRepository } from '../../../src/pos/persistence/pg-pos-order-repository.js';
+import { PgPosPaymentRepository } from '../../../src/pos/persistence/pg-pos-payment-repository.js';
 import { applyRuntimeGrants } from './runtime-grants.js';
 import { runAuthoritativeMigrate } from './migrate-cli.js';
 
@@ -61,6 +62,7 @@ export function createHarness(prefix: string, options: { clock?: { now: Date | n
     purchaseOrderRepository: new PgPurchaseOrderRepository(runtime), stockTransferRepository: new PgStockTransferRepository(runtime),
     requisitionRepository: new PgRequisitionRepository(runtime), stockCountRepository: new PgStockCountRepository(runtime),
     posRepository: new PgPosRepository(runtime), posOrderRepository: new PgPosOrderRepository(runtime),
+    posPaymentRepository: new PgPosPaymentRepository(runtime),
     identity: { repository: identityRepository, config, ...(clock ? { clock: () => clock.now ?? new Date() } : {}) },
     notifications: {
       pool: runtime, directory: identityRepository, node: 'main', worker: false, workerPollMs: 200,

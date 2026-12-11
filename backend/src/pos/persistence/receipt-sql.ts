@@ -1,0 +1,137 @@
+import type { PoolClient } from 'pg';
+import { computeBill, splitBalance } from '../domain/bill-math.js';
+import type { Bill, BillPayment, BillSettings, Receipt, ReceiptLine, TaxSetting } from '../domain/pay-types.js';
+import { settingsOf } from './bill-write.js';
+import { ts } from './sql-time.js';
+
+/**
+ * Bills and receipts (docs/engineering/pos-3-contract.md 6.6, 10.2): the
+ * stored bill, and the receipt the browser prints from it (no extra request).
+ * Reading a bill is never a reprint.
+ */
+type Db = Pick<PoolClient, 'query'>;
+
+interface BillDb extends Omit<Bill, 'tax'> {
+  tax_mode: TaxSetting['mode'] | null; tax_rate: string | null; tax_label: string | null; tax_amount: string;
+}
+
+const BILL_SELECT = `SELECT b.id, b.bill_number::int AS bill_number, 'PAID' AS status, b.order_id, o.order_number::int AS order_number, o.token_no,
+  o.order_type, b.business_day_id, b.shift_id, c.name AS counter_name, b.paid_by, pu.display_name AS paid_by_name,
+  (SELECT au.display_name FROM pos_credit_request r JOIN app_user au ON au.id = r.decided_by WHERE r.bill_id = b.id AND r.status = 'APPROVED')
+    AS approved_by_name,
+  b.subtotal::text AS subtotal, b.discount_total::text AS discount_total, b.tax_mode, b.tax_rate::text AS tax_rate, b.tax_label,
+  b.tax_amount::text AS tax_amount, b.total::text AS total,
+  COALESCE((SELECT jsonb_agg(jsonb_build_object('part_no', p.part_no, 'method_id', p.method_id, 'method_name', p.method_name,
+              'method_kind', p.method_kind, 'amount', p.amount::text, 'reference', p.reference, 'tendered', p.tendered::text,
+              'change_due', p.change_due::text,
+              'customer', CASE WHEN cu.id IS NULL THEN NULL ELSE jsonb_build_object('id', cu.id, 'name', cu.name, 'phone', cu.phone) END)
+              ORDER BY p.part_no)
+            FROM pos_payment p LEFT JOIN pos_customer cu ON cu.id = p.customer_id WHERE p.bill_id = b.id), '[]'::jsonb) AS payments,
+  COALESCE((SELECT p.change_due FROM pos_payment p WHERE p.bill_id = b.id AND p.method_kind = 'CASH'), 0)::numeric(14,2)::text AS change_due,
+  b.reprint_count, ${ts('b.paid_at')} AS paid_at
+FROM pos_bill b
+JOIN pos_order o ON o.id = b.order_id
+JOIN pos_counter c ON c.id = b.pos_counter_id
+JOIN app_user pu ON pu.id = b.paid_by`;
+
+function toBill(row: BillDb): Bill {
+  const { tax_mode: mode, tax_rate: rate, tax_label: label, tax_amount: amount, ...rest } = row;
+  return { ...rest, tax: mode ? { mode, rate: rate!, label: label!, amount } : null };
+}
+
+export async function readBill(db: Db, branchId: string, id: string): Promise<Bill | null> {
+  const row = (await db.query<BillDb>({ name: 'pos3-bill', text: `${BILL_SELECT} WHERE b.id = $1 AND b.branch_id = $2`, values: [id, branchId] })).rows[0];
+  return row ? toBill(row) : null;
+}
+
+export async function readBillOfOrder(db: Db, orderId: string): Promise<Bill | null> {
+  const row = (await db.query<BillDb>({ name: 'pos3-bill-of-order', text: `${BILL_SELECT} WHERE b.order_id = $1`, values: [orderId] })).rows[0];
+  return row ? toBill(row) : null;
+}
+
+interface OrderPrintDb {
+  order_number: number; token_no: number | null; order_type: Receipt['order_type']; table_name: string | null; customer_name: string | null;
+  customer_phone: string | null; delivery_address: string | null; counter_name: string; taken_by_name: string; items_total: string;
+  lines: ReceiptLine[]; printed_at: string;
+  tax_mode: TaxSetting['mode'] | null; tax_rate: string | null; tax_label: string | null; receipt_header: string | null; receipt_footer: string | null;
+}
+
+/** The order part of a receipt and the current bill settings (one statement). */
+async function readOrderPrint(db: Db, orderId: string): Promise<OrderPrintDb> {
+  return (await db.query<OrderPrintDb>({
+    name: 'pos3-order-print',
+    text: `SELECT o.order_number::int AS order_number, o.token_no, o.order_type, tb.name AS table_name, o.customer_name,
+                  CASE WHEN o.order_type = 'DELIVERY' THEN o.customer_phone END AS customer_phone,
+                  CASE WHEN o.order_type = 'DELIVERY' THEN o.delivery_address END AS delivery_address,
+                  c.name AS counter_name, tu.display_name AS taken_by_name, o.items_total::text AS items_total,
+                  COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', l.line_kind, 'quantity', l.quantity, 'name', l.item_name, 'name_ur', l.item_name_ur,
+                              'size_name', l.size_name, 'size_name_ur', l.size_name_ur, 'part_label', l.part_label,
+                              'addons', COALESCE((SELECT jsonb_agg(jsonb_build_object('name', a.name, 'name_ur', a.name_ur, 'unit_price', a.unit_price::text)
+                                                   ORDER BY a.sort_order, a.name) FROM pos_order_line_addon a WHERE a.line_id = l.id), '[]'::jsonb),
+                              'unit_price', l.unit_price::text, 'line_total', l.line_total::text) ORDER BY l.line_no)
+                            FROM pos_order_line l WHERE l.order_id = o.id), '[]'::jsonb) AS lines,
+                  ${ts('clock_timestamp()')} AS printed_at,
+                  s.tax_mode, s.tax_rate::text AS tax_rate, s.tax_label, s.receipt_header, s.receipt_footer
+           FROM pos_order o
+           JOIN pos_counter c ON c.id = o.pos_counter_id
+           JOIN app_user tu ON tu.id = o.taken_by
+           LEFT JOIN pos_table tb ON tb.id = o.pos_table_id
+           LEFT JOIN pos_setting s ON s.branch_id = o.branch_id
+           WHERE o.id = $1`,
+    values: [orderId],
+  })).rows[0]!;
+}
+
+/**
+ * The receipt of a paid bill (10.2). A credit part shows the customer's
+ * outstanding / advance AFTER this bill: the balance_after of the bill's own
+ * CHARGE row, so a reprint or a replay shows the figures of that time
+ * (re-review N-1), never today's balance.
+ */
+export async function billReceipt(db: Db, bill: Bill, options: { duplicate: boolean }): Promise<Receipt> {
+  const print = await readOrderPrint(db, bill.order_id);
+  const credit = bill.payments.find(p => p.method_kind === 'CREDIT');
+  let creditBlock: Receipt['credit'] = null;
+  if (credit) {
+    const balanceAfter = (await db.query<{ balance_after: string }>({
+      name: 'pos3-receipt-charge',
+      text: `SELECT l.balance_after::text AS balance_after FROM pos_customer_ledger l JOIN pos_payment p ON p.id = l.payment_id
+             WHERE p.bill_id = $1 AND p.method_kind = 'CREDIT'`,
+      values: [bill.id],
+    })).rows[0]!.balance_after;
+    const split = splitBalance(balanceAfter);
+    creditBlock = {
+      customer_name: credit.customer!.name, customer_phone: credit.customer!.phone, outstanding_after: split.outstanding,
+      advance_after: split.advance, approved_by_name: bill.approved_by_name,
+    };
+  }
+  return {
+    kind: 'RECEIPT', duplicate: options.duplicate, reprint_no: options.duplicate ? bill.reprint_count : null, printed_at: print.printed_at,
+    header: print.receipt_header ?? null, footer: print.receipt_footer ?? null, bill_number: bill.bill_number,
+    order_number: print.order_number, token_no: print.token_no, order_type: print.order_type, table_name: print.table_name,
+    customer_name: print.customer_name, customer_phone: print.customer_phone, delivery_address: print.delivery_address,
+    counter_name: bill.counter_name, cashier_name: bill.paid_by_name, taken_by_name: print.taken_by_name, lines: print.lines,
+    subtotal: bill.subtotal, discount_total: bill.discount_total, tax: bill.tax, total: bill.total,
+    payments: bill.payments.map((p: BillPayment) => ({
+      method_name: p.method_name, method_kind: p.method_kind, amount: p.amount, reference: p.reference, tendered: p.tendered,
+      change_due: p.change_due, customer_name: p.customer?.name ?? null,
+    })),
+    change_due: bill.change_due, paid_at: bill.paid_at, credit: creditBlock,
+  };
+}
+
+/** The unpaid bill (6.6): computed with the CURRENT tax setting, not recorded, "UNPAID BILL — NOT A RECEIPT". */
+export async function unpaidReceipt(db: Db, orderId: string): Promise<Receipt> {
+  const print = await readOrderPrint(db, orderId);
+  const settings: BillSettings = settingsOf(print);
+  const figures = computeBill(print.items_total, settings.tax);
+  return {
+    kind: 'UNPAID_BILL', duplicate: false, reprint_no: null, printed_at: print.printed_at, header: settings.receipt_header,
+    footer: settings.receipt_footer, bill_number: null, order_number: print.order_number, token_no: print.token_no, order_type: print.order_type,
+    table_name: print.table_name, customer_name: print.customer_name, customer_phone: print.customer_phone,
+    delivery_address: print.delivery_address, counter_name: print.counter_name, cashier_name: null, taken_by_name: print.taken_by_name,
+    lines: print.lines, subtotal: figures.subtotal, discount_total: figures.discount_total,
+    tax: settings.tax ? { ...settings.tax, amount: figures.tax_amount } : null, total: figures.total, payments: [], change_due: '0.00',
+    paid_at: null, credit: null,
+  };
+}

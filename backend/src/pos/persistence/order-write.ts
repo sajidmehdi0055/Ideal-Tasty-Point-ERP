@@ -7,6 +7,7 @@ import { buildCart, cartReferences, type BuiltLine } from '../domain/cart.js';
 import type { AddLinesInput, CreateOrderInput } from '../domain/order-schemas.js';
 import type { KdsTicket, OrderLine, OrderTicket, PosOrder, PosOrderRow } from '../domain/order-types.js';
 import { readCartMenu } from './order-menu-read.js';
+import { readCreditRequest } from './credit-request-sql.js';
 import { readCards, readOrder, ticketOrder, ts } from './order-sql.js';
 
 /**
@@ -215,7 +216,7 @@ export async function createOrderInTransaction(
     id: orderId, order_number: Number(orderNumber), business_day_id: day.id, token_no: tokenOrder ? day.last_token : null,
     order_type: body.order_type, table_name: tableName, customer_name: body.customer_name ?? null, counter_name: refs.counter.name,
     kitchen_status: 'IN_KITCHEN', tickets_total: tickets.length, tickets_ready: 0, items_total: cart.total,
-    created_at: inserted.created_at, ready_at: null, done_at: null, live_version: '0',
+    created_at: inserted.created_at, ready_at: null, done_at: null, payment_state: 'UNPAID', live_version: '0',
   };
   const orderTickets: OrderTicket[] = tickets.map(ticket => ({
     id: ticket.id, department_id: ticket.department_id, department_name: ticket.department_name, batch_no: 1, status: 'NEW' as const,
@@ -249,7 +250,7 @@ export async function createOrderInTransaction(
     order: {
       ...row, pos_table_id: body.pos_table_id ?? null, pos_counter_id: body.pos_counter_id, customer_phone: body.customer_phone ?? null,
       delivery_address: body.delivery_address ?? null, taken_by: auth.userId, taken_by_name: refs.user_name ?? '', done_by_name: null,
-      last_batch_no: 1, lines: orderLines, tickets: orderTickets,
+      last_batch_no: 1, lines: orderLines, tickets: orderTickets, bill: null, credit_request: null,
     },
     menuVersion: cart.menuVersion,
     live: { order: row, tickets: cards },
@@ -267,11 +268,22 @@ export async function addLinesInTransaction(
   if (!exists) throw orderNotFound();
   const menu = await readCartMenu(client, branch, cartReferences(input.body.lines));
   const cart = buildCart(input.body.lines, menu, { expectedTotal: input.body.expected_batch_total, totalField: 'expected_batch_total' });
-  const locked = (await client.query<{ kitchen_status: string; last_batch_no: number; items_total: string }>({
-    name: 'pos2-lock-order', text: 'SELECT kitchen_status, last_batch_no, items_total::text AS items_total FROM pos_order WHERE id = $1 FOR UPDATE',
+  const locked = (await client.query<{ kitchen_status: string; last_batch_no: number; items_total: string; paid: boolean }>({
+    name: 'pos3-lock-order', text: `SELECT kitchen_status, last_batch_no, items_total::text AS items_total, paid_at IS NOT NULL AS paid
+                                   FROM pos_order WHERE id = $1 FOR UPDATE`,
     values: [input.orderId],
   })).rows[0]!;
   markRecordLocked(client, 'POS_ORDER', input.orderId);
+  // POS-3 (pos-3-contract.md 6.6, R-49, PKQ-27): a paid order gets no items; none while a credit approval waits.
+  if (locked.paid) throw new AppError(409, 'ORDER_PAID', 'This order is paid; take a new order for the extra item');
+  const pending = (await client.query<{ id: string }>({
+    name: 'pos3-order-pending-request', text: `SELECT id FROM pos_credit_request WHERE order_id = $1 AND status = 'PENDING'`, values: [input.orderId],
+  })).rows[0];
+  if (pending) {
+    throw new AppError(409, 'CREDIT_APPROVAL_PENDING', 'A credit approval of this order is waiting; no items can be added now', {
+      credit_request: await readCreditRequest(client, branch, pending.id),
+    });
+  }
   if (locked.kitchen_status === 'DONE') throw new AppError(409, 'ORDER_DONE', 'This order is Done; take a new order instead');
   if (locked.last_batch_no >= 99) throw new AppError(409, 'BATCH_LIMIT', 'An order can have at most 99 batches of added items');
   const batchNo = locked.last_batch_no + 1;
@@ -295,8 +307,8 @@ export async function addLinesInTransaction(
   const order = (await readOrder(client, branch, input.orderId))!;
   const cards = await readCards(client, tickets.map(ticket => ticket.id));
   const { lines: _lines, tickets: _tickets, pos_table_id: _t, pos_counter_id: _c, customer_phone: _p, delivery_address: _d, taken_by: _b,
-    taken_by_name: _n, done_by_name: _dn, last_batch_no: _l, ...row } = order;
-  void _lines; void _tickets; void _t; void _c; void _p; void _d; void _b; void _n; void _dn; void _l;
+    taken_by_name: _n, done_by_name: _dn, last_batch_no: _l, bill: _bill, credit_request: _request, ...row } = order;
+  void _lines; void _tickets; void _t; void _c; void _p; void _d; void _b; void _n; void _dn; void _l; void _bill; void _request;
   return { order, menuVersion: cart.menuVersion, live: { order: row, tickets: cards } };
 }
 

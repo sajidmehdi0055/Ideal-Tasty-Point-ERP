@@ -47,7 +47,7 @@ const recall = (who: string, ticketId: string, lineIds?: string[]) =>
 const getOrder = async (id: string) => (await h.ok('Owner', 'GET', `/api/pos/orders/${id}`)).json();
 /** The PosOrderRow fields (6.2) of the order detail. */
 const ROW_KEYS = ['id', 'order_number', 'business_day_id', 'token_no', 'order_type', 'table_name', 'customer_name', 'counter_name', 'kitchen_status',
-  'tickets_total', 'tickets_ready', 'items_total', 'created_at', 'ready_at', 'done_at', 'live_version'];
+  'tickets_total', 'tickets_ready', 'items_total', 'created_at', 'ready_at', 'done_at', 'payment_state', 'live_version'];
 const boardRow = async (orderId: string) => {
   const order = await getOrder(orderId);
   return Object.fromEntries(ROW_KEYS.map(k => [k, order[k]]));
@@ -422,7 +422,8 @@ describe('Ready, take back, add items (plan points 4, 5) and live data', () => {
       id: randomUUID(), order_number: 9_999_999_999, business_day_id: randomUUID(), token_no: 99_999, order_type: 'DELIVERY',
       table_name: 'ٹ'.repeat(40), customer_name: 'ن'.repeat(60), counter_name: 'ک'.repeat(40), kitchen_status: 'IN_KITCHEN',
       tickets_total: 99, tickets_ready: 99, items_total: '99999999999.99', created_at: '2026-12-11T10:00:00.123456Z',
-      ready_at: '2026-12-11T10:00:00.123456Z', done_at: '2026-12-11T10:00:00.123456Z', live_version: '9223372036854775807',
+      ready_at: '2026-12-11T10:00:00.123456Z', done_at: '2026-12-11T10:00:00.123456Z', payment_state: 'APPROVAL_PENDING',
+      live_version: '9223372036854775807',
     });
     const size = (await h.admin.query(`SELECT octet_length(($1::jsonb || jsonb_build_object('live_version', '9223372036854775807'))::text) AS n`,
       [JSON.stringify(worst)])).rows[0].n;
@@ -659,6 +660,19 @@ describe('day close (5.5, 7.1; plan point 8)', () => {
     expect(open.orders.length).toBe(Math.min(open.count, 50));
     const ids = (await h.admin.query(`SELECT id FROM pos_order WHERE business_day_id = $1 AND kitchen_status <> 'DONE'`, [day.id])).rows.map(r => r.id);
     for (const id of ids) await h.ok('Cashier', 'POST', `/api/pos/orders/${id}/done`, { confirm_not_ready: true }, 200);
+    // POS-3 (pos-3-contract.md 8.5): unpaid orders and open shifts also block; pay every order in a shift, close it.
+    expect((await h.call('Cashier', 'POST', `/api/pos/days/${day.id}/close`, {})).json().error).toBe('DAY_HAS_UNPAID_ORDERS');
+    const shift = (await h.ok('Cashier', 'POST', '/api/pos/shifts', { pos_counter_id: m.counter, opening_float: '0' })).json();
+    const cash = (await h.ok('Cashier', 'GET', '/api/pos/start')).json().payment_methods.find((x: { kind: string }) => x.kind === 'CASH').id;
+    const unpaid = (await h.admin.query(`SELECT id, items_total::text AS t FROM pos_order WHERE business_day_id = $1 AND paid_at IS NULL`, [day.id])).rows;
+    for (const order of unpaid) {
+      await h.ok('Cashier', 'POST', `/api/pos/orders/${order.id}/payments`, {
+        expected_bill_total: order.t, parts: [{ method_id: cash, amount: order.t, tendered: order.t }],
+      }, 201, { 'idempotency-key': key() });
+    }
+    expect((await h.call('Cashier', 'POST', `/api/pos/days/${day.id}/close`, {})).json().error).toBe('DAY_HAS_OPEN_SHIFTS');
+    const figures = (await h.ok('Cashier', 'GET', '/api/pos/shifts/current')).json().shift.figures;
+    await h.ok('Cashier', 'POST', `/api/pos/shifts/${shift.id}/close`, { counted_cash: figures.expected_cash, expected_cash: figures.expected_cash }, 200);
     const lastNumber = await h.count('SELECT max(order_number)::int AS n FROM pos_order');
     const closed = (await h.ok('Cashier', 'POST', `/api/pos/days/${day.id}/close`, {}, 200)).json();
     expect(closed).toMatchObject({ status: 'CLOSED', closed_by_name: 'Cashier Person', open_order_count: 0 });
