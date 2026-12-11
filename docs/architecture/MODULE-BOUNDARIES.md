@@ -47,7 +47,7 @@ Approval evidence for all three records: the owner approved the plan [pos-kds-pu
 - Historical record and audit obligations: orders, bills, payments, cash entries never deleted; corrections are linked records; audit tables per area.
 - Contract, integration, and regression tests: per slice (plan Part C acceptance).
 - Independent reviewer and approval evidence: owner approval above; per-slice QA and Security / Review.
-- Open decisions: PKQ-02, PKQ-09 to PKQ-11 (plan B.10). PKQ-22 to PKQ-24 answered 2026-12-10 (plan R-107 to R-109); PKQ-05 to PKQ-08 and PKQ-32 to PKQ-34 answered 2026-12-11 (plan R-43 Pay & Send, R-51 shift, R-45 tax, R-47 credit).
+- Open decisions: PKQ-02, PKQ-09 to PKQ-11 (plan B.10). PKQ-22 to PKQ-24 answered 2026-12-10 (plan R-107 to R-109); PKQ-05 to PKQ-08 and PKQ-32 to PKQ-38 answered 2026-12-11 (plan R-43 Pay & Send, R-51 shift, R-45 tax, R-47 credit; PKQ-38: a credit customer's overpayment is kept as an advance in the POS credit account).
 
 ### Purchaser (module)
 
