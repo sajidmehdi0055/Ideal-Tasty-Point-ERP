@@ -21,7 +21,7 @@ Use ADR-0001-short-title.md and subsequent unique numbers for new records. Inven
 | [ADR-0011](ADR-0011-s07-stock-transfer.md) | S-07 stock transfer | 2026-09-27 |
 | [ADR-0012](ADR-0012-ai-s01-foundation.md) | AI foundation (superseded by ADR-0013) | 2026-09-27 |
 | [ADR-0013](ADR-0013-remove-ai-layer.md) | Remove the AI layer | 2026-12-09 |
-| [ADR-0014](ADR-0014-identity-login-sessions.md) | Users, login, sessions (updated by ADR-0023) | 2026-12-09 |
+| [ADR-0014](ADR-0014-identity-login-sessions.md) | Users, login, sessions (updated by ADR-0023; POS-3 update 2026-12-11: credit approvers get approval phones) | 2026-12-09 |
 | [ADR-0015](ADR-0015-permission-matrix.md) | Owner-editable permission matrix | 2026-12-09 |
 | [ADR-0016](ADR-0016-owner-rules-brand-inactive-transfer-receive.md) | Brand names fixed, inactive masters, transfer receive form | 2026-12-09 |
 | [ADR-0017](ADR-0017-data-import-demo-data-backup.md) | Data import tool, demo data, backup and restore | 2026-12-09 |
