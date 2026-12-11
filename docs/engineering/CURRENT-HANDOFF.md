@@ -1,4 +1,31 @@
-# Current Handoff — POS-1 menu, departments, POS counters, tables (setup) — fast-forwarded to main 5d2483b, NOT pushed at merge time
+# Current Handoff — POS-2 orders, department tickets, kitchen screens, STATION login — fast-forwarded to main 5d4ba6b
+
+Date: 2026-12-11 / 2026-12-12. Branch `feat/pos-2` (contract 818c817 → 386c15a after the Security design review; backend, POS screen and kitchen screen built in parallel; integrated 79d652d; review fixes 47b7dd7..381c74c; main merged 5d4ba6b, docs only). Authority: owner-approved plan v0.2, ADR-0023 (+ updates 2026-12-11; station-login risk accepted by the owner 2026-12-11). Merge under AGENTS.md by the Master.
+
+## What
+
+- Migrations `202612130005_pos_name_key_function`, `202612130010_pos_orders_kds`, `202612130020_pos_name_key_unique`. Roles CASHIER and STATION; session class STATION_SCREEN (no automatic logout). **Upgrade:** run the migrations and re-run `runtime-grants.sql`; `update.ps1` runs `backend/scripts/pre-update-check.sql` first (look-alike names). Owner approval needed for `erp_local`.
+- POS counter (`/pos`): cart, sizes / add-ons / deals, takeaway / dine-in (table, no token) / delivery, Send with Idempotency-Key, order board, hand-over with confirmation, business day start / close (Cashier allowed). Kitchen screens: STATION app per department, `/kds` for Owner / Manager; live KDS_TICKET / POS_ORDER.
+- No payment yet (POS-3).
+
+## Verification
+
+Backend 68 files / 1501 tests; frontend 92 files / 1083 tests; db:reference up to date. Speed (real app, 1500 orders, 200+ open tickets): send → ticket on screen p95 50 ms; create p95 37 ms; Ready p95 32 ms; POS_ORDER live p95 46 ms.
+
+## Independent review
+
+- Security design review of the contract: PASS WITH NOTES (twice). QA PASS WITH NOTES and Security PASS WITH NOTES on 79d652d → fixes → combined re-check **PASS WITH NOTES** on 381c74c.
+- Open MINOR follow-ups (POS-3 build): other format / space characters (NBSP, double space, U+FFF9, U+3000) still make look-alike names; existing names with U+2800 not detected by the key; emoji with U+FE0F refused in order instructions (strip instead) and the error text shows a double full stop and the code; a look-alike added during the update backup window can stop update.ps1 (document recovery in LOCAL-SERVER.md); Users "Last login" cut off at 1366.
+
+## In progress / next
+
+1. POS-3 (bill, payments, Pay & Send, shifts, customer credit): contract c63c959 on `feat/pos-3`; Security design review PASS WITH NOTES (M-1 stale approval, M-2 no lock-screen money approval); owner answers on its open points recorded next.
+2. Open owner questions: see OWNER-QUESTIONS.md; owner acceptance of plain HTTP (before installation).
+3. Push main to GitHub after each merge (owner allowed, 2026-12-10).
+
+---
+
+## Previous handoff — POS-1 menu, departments, POS counters, tables (setup) — fast-forwarded to main 5d2483b, NOT pushed at merge time
 
 Date: 2026-12-11. Branch `feat/pos-1` (contract d672208, backend + frontend built in parallel, merged 056abb5, review fixes 20d5c30..9b0b0cc). Authority: owner-approved plan v0.2 (POS-1). Merge under AGENTS.md by the Master.
 
@@ -23,28 +50,6 @@ Backend 60 files / 1396 tests; frontend 82 files / 979 tests; db:reference up to
 2. Open owner questions: see OWNER-QUESTIONS.md; owner acceptance of plain HTTP (before installation). The station-login risk was accepted 2026-12-11 ("Haan, qubool hai"; ADR-0023 update (2)); the POS-2 merge still needs QA and Security / Review on its final commit.
    - Answered 2026-12-11 on `docs/pos-answers-4` (docs only): at 13:55 PKQ-06 (cashier closes his own shift seeing the figures, R-51), PKQ-07 (no tax now, later, R-45), PKQ-08 (credit only to allowed customers within their limit, R-47) and the station-login risk; at about 14:10 PKQ-32 (over-limit credit with Owner / Manager approval by notification), PKQ-33 (Owner and Manager set credit and limits), PKQ-34 (credit collection at the POS; old balances entered once before the trial).
 3. GitHub: the owner allowed pushes on 2026-12-10; push main after each merge.
-
----
-
-## Previous handoff — POS / Kitchen screen / Purchaser plan approved, owner answers recorded, ADR-0023, answers of 2026-12-11 — fast-forwarded to main 1dbea34, NOT pushed
-
-Date: 2026-12-10 / 2026-12-11. Branches `docs/pos-answers-2` (main 9378761) and `docs/pos-answers-3` (main 1dbea34: PKQ-05, 12 to 14, 27 to 31; ADR-0023 update: station screens never log out on their own) (docs only). Authority: owner approval "Paln k mtabiq Kam shoro kr do agr Kuch pochna Howa to poch lena" and his form answers of 2026-12-10 (PKQ-01, 03, 04, 18 to 25, WiFi), quoted exactly in the plan B.10. Merge under AGENTS.md by the Master.
-
-## What
-
-- [pos-kds-purchaser-plan.md](pos-kds-purchaser-plan.md) v0.2 approved: slices POS-1..5, RCP-1 (menu recipes for all items), PRD-0 (Upper Kitchen batch entry), POS-6 (stock from sales on department Ready, per-department stock locations), PUR-1/2 (Purchaser sees stock and prices of his assigned POs).
-- [ADR-0023](../decisions/ADR-0023-department-screen-login-and-session.md): `STATION` role for department screens, all-day session; ADR-0005 / ADR-0014 narrowed for that role only. ADR-0020 D-05 and ADR-0022 updates. MODULE-BOUNDARIES: POS and Purchaser approved, Inventory partly.
-
-## Independent review
-
-- Docs review: PASS WITH NOTES on e635616 → fixed f6a81a8 → FAIL (owner words vs recommendation) → fixed 5aebf0d → PASS WITH NOTES → notes fixed by the Master in 9378761. Answers 2026-12-11: PASS WITH NOTES on 21660a5 → notes fixed in 1dbea34.
-
-## In progress / next
-
-1. POS-1 built on `feat/pos-1`; QA and Security PASS WITH NOTES on 056abb5; review fixes in progress. POS-2 contract on `feat/pos-2` (818c817), revision for owner answers and the Security design review in progress.
-2. Open owner questions: PKQ-02 (menu export file), PKQ-06 to PKQ-11 (per slice), PKQ-15, PKQ-16 (PUR-2), PKQ-26 (recipe change approval, before RCP-1). PKQ-05 (Pay & Send, R-43), PKQ-12 to PKQ-14 (Purchaser: WiFi until VPS, shop, bill photo; R-101 to R-103) and PKQ-27 to PKQ-31 (new order after a paid bill, Cashier may close the day, department screens never log out by themselves — ADR-0023 update, ticket header, handover without Ready) answered 2026-12-11 (plan B.10).
-3. Owner: acceptance of the plain-HTTP risk before installation (customers get no WiFi, 2026-12-10), and of the station-login risk (PKQ-29; explained 2026-12-10, blocks the POS-2 merge).
-4. Deliver main to the owner's computer when the desktop app is connected (last delivered: 2ad6769).
 
 ---
 
