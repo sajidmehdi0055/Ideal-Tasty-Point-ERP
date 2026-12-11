@@ -16,6 +16,7 @@ import {
   TrendingDownIcon,
   TruckIcon,
   UploadIcon,
+  UserIcon,
   UsersIcon,
   UtensilsIcon,
   WarehouseIcon,
@@ -107,10 +108,23 @@ export const NAV_SECTIONS: NavSection[] = [
   },
   {
     // POS-1 (docs/engineering/pos-1-contract.md 8.1); POS-2 (pos-2-contract 11.1) adds Counter, Kitchen screens and
-    // Business days, and hides POS setup for the Cashier role (POS-1 O-5).
+    // Business days, and hides POS setup for the Cashier role (POS-1 O-5). POS-3 (pos-3-contract 13.1) adds My shift,
+    // Shifts, Customers, Credit approvals and Billing setup.
     label: 'POS',
     items: [
       { to: '/pos', label: 'Counter', pending: false, icon: ShoppingCartIcon, permissions: ['pos.order.view'], hiddenForKitchen: true },
+      { to: '/pos/shift', label: 'My shift', pending: false, icon: UserIcon, permissions: ['pos.shift.own'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/pos/shifts', label: 'Shifts', pending: false, icon: ClipboardCheckIcon, permissions: ['pos.shift.manage'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      { to: '/pos/customers', label: 'Customers', pending: false, icon: UsersIcon, permissions: ['customer.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      {
+        to: '/pos/credit-approvals',
+        label: 'Credit approvals',
+        pending: false,
+        icon: ShieldCheckIcon,
+        permissions: ['pos.credit.approve'],
+        hiddenForKitchen: true,
+        hiddenForRoles: ['STATION'],
+      },
       {
         to: '/kds',
         label: 'Kitchen screens',
@@ -127,6 +141,15 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: CalendarDaysIcon,
         permissions: ['pos.day.manage'],
         hiddenForKitchen: true,
+      },
+      {
+        to: '/pos/billing',
+        label: 'Billing setup',
+        pending: false,
+        icon: ReceiptTextIcon,
+        permissions: ['pos.bill.setup'],
+        hiddenForKitchen: true,
+        hiddenForRoles: ['STATION'],
       },
       {
         to: '/pos-setup',

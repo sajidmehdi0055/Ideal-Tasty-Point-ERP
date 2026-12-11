@@ -1,0 +1,194 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`receipts (10.3) > the receipt: header, TOKEN big, Urdu lines right to left, deal parts without price, payments with change, footer (snapshot) 1`] = `
+<div
+  data-kind="RECEIPT"
+  data-testid="receipt"
+  style="font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 12px; line-height: 1.35; color: rgb(0, 0, 0);"
+>
+  <div
+    data-testid="receipt-text"
+    style="text-align: center;"
+  >
+    <div
+      style="font-weight: 800; font-size: 15px;"
+    >
+      Ideal Tasty Point
+    </div>
+    <div>
+      Main Boulevard, Lahore
+    </div>
+    <div>
+      0300-1112223
+    </div>
+  </div>
+  <div
+    data-testid="receipt-token"
+    style="text-align: center; font-size: 40px; font-weight: 800; line-height: 1.1;"
+  >
+    TOKEN 
+    23
+  </div>
+  <div
+    style="text-align: center;"
+  >
+    Bill 1201 · 
+    Order #
+    1043
+     · 
+    Takeaway
+  </div>
+  <div
+    style="text-align: center;"
+  >
+    13 Dec 2026, 17:00
+     · 
+    POS 1
+     · Sana Riaz
+  </div>
+  <hr
+    style="border-width: 1px 0px 0px; border-style: dashed none none; border-color: rgb(0, 0, 0) currentcolor currentcolor; border-image: none; margin: 6px 0px;"
+  />
+  <div
+    data-testid="receipt-lines"
+  >
+    <div
+      data-kind="ITEM"
+      style="margin: 3px 0px; padding-left: 0px; font-size: 12px;"
+    >
+      <div
+        style="display: flex; justify-content: space-between; gap: 8px;"
+      >
+        <span>
+          <strong>
+            2 × Pepsi
+          </strong>
+        </span>
+        <span
+          style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+        >
+          240
+        </span>
+      </div>
+      <span
+        dir="rtl"
+        lang="ur"
+        style="display: block; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Nastaliq Urdu", "Noto Naskh Arabic", "Jameel Noori Nastaleeq", sans-serif; font-size: 14px; text-align: right;"
+      >
+        پیپسی
+      </span>
+    </div>
+    <div
+      data-kind="DEAL"
+      style="margin: 3px 0px; padding-left: 0px; font-size: 12px;"
+    >
+      <div
+        style="display: flex; justify-content: space-between; gap: 8px;"
+      >
+        <span>
+          <strong>
+            1 × Deal 1
+          </strong>
+        </span>
+        <span
+          style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+        >
+          610
+        </span>
+      </div>
+      <span
+        dir="rtl"
+        lang="ur"
+        style="display: block; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Nastaliq Urdu", "Noto Naskh Arabic", "Jameel Noori Nastaleeq", sans-serif; font-size: 14px; text-align: right;"
+      >
+        ڈیل ون
+      </span>
+    </div>
+    <div
+      data-kind="DEAL_PART"
+      style="margin: 3px 0px; padding-left: 10px; font-size: 11px;"
+    >
+      <div
+        style="display: flex; justify-content: space-between; gap: 8px;"
+      >
+        <span>
+          <strong>
+            1 × Pizza: Chicken Tikka Pizza Medium
+          </strong>
+        </span>
+        <span
+          style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+        />
+      </div>
+      <span
+        dir="rtl"
+        lang="ur"
+        style="display: block; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Nastaliq Urdu", "Noto Naskh Arabic", "Jameel Noori Nastaleeq", sans-serif; font-size: 14px; text-align: right;"
+      >
+        چکن تکہ پیزا
+      </span>
+    </div>
+  </div>
+  <hr
+    style="border-width: 1px 0px 0px; border-style: dashed none none; border-color: rgb(0, 0, 0) currentcolor currentcolor; border-image: none; margin: 6px 0px;"
+  />
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Subtotal
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      850
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px; font-size: 20px; font-weight: 800;"
+  >
+    <span>
+      <strong>
+        TOTAL
+      </strong>
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      <strong>
+        850
+      </strong>
+    </span>
+  </div>
+  <div
+    data-testid="receipt-payments"
+    style="margin-top: 4px;"
+  >
+    <div>
+      <div
+        style="display: flex; justify-content: space-between; gap: 8px;"
+      >
+        <span>
+          Cash 1,000
+        </span>
+        <span
+          style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+        >
+          Change 150
+        </span>
+      </div>
+    </div>
+  </div>
+  <hr
+    style="border-width: 1px 0px 0px; border-style: dashed none none; border-color: rgb(0, 0, 0) currentcolor currentcolor; border-image: none; margin: 6px 0px;"
+  />
+  <div
+    data-testid="receipt-text"
+    style="text-align: center;"
+  >
+    <div>
+      Thank you! Shukriya
+    </div>
+  </div>
+</div>
+`;
