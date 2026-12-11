@@ -2164,3 +2164,38 @@ The independent Security / Review agent reviewed the first contract (c63c959) be
 | Note: cash part while waiting | | The waiting panel tells the cashier to keep the cash part aside and give it back on Reject (9.2, 13.4) |
 | Note: cash out on review | | `ShiftSummary.cash_out_total` on the "Not reviewed" rows (6.2, 13.7) |
 
+
+---
+
+## 19. Build notes (frontend-POS)
+
+Frontend-POS agent, branch `feat/pos-3-fe` (from `feat/pos-3` 2ae398a), 2026-12-12. Built against this contract with stubs only (`fetch` routes and typed fixtures in `frontend/src/features/pos/__tests__/pos3-fixtures.ts`, `dispatchLiveData`, the notification fixtures); nothing was run against the POS-3 backend. Section 18 is left to the backend's build notes. Where the contract left a point open, the safest reading below was used; each one is for the Master to confirm or change.
+
+| # | Point | Reading used in the build |
+|---|---|---|
+| F-1 | `CollectionReceipt` (6.8) is named but not spelled out | `{ printed_at, header, footer, collection: Collection }` (`types.ts`); the collection receipt of 10.3 is drawn from it. The backend must answer this shape or the Master changes `types.ts` |
+| F-2 | `GET /api/pos/customers/:id/ledger` cursor "(entry_no)" | the page sends `cursor=<entry_no of the last row shown>`; it stops when `X-Next-Cursor` is absent |
+| F-3 | 13.8 "decided ones below" on Credit approvals | the list route takes one status, so the page has status tabs (Waiting · Approved · Rejected · Cancelled); `?open=<id>` puts that request first, read fresh |
+| F-4 | 13.1 nav badges ("n not reviewed", pending approvals) | **not built in the sidebar**: a badge there needs a POS request on every page of the app (the sidebar has no badge support and the shell must not import the POS chunks). The not-reviewed count shows on the Shifts page filter "Not reviewed (n)" (`X-Not-Reviewed-Count`); pending approvals reach Owner / Manager as notifications (the bell's action count). The Master decides whether the sidebar badges are wanted (O-5) |
+| F-5 | 13.8 "bill / collection numbers link to the receipt" | shown as text ("Bill 1201 · Order #1043 · CR-12", "Collection 45"): `LedgerEntry` carries numbers, not bill ids, and no route reads a bill by its number |
+| F-6 | 13.7 "the cashier's reason" on Shifts rows | `ShiftSummary` has no `close_note`; the reason shows in the shift drawer and in its Review panel, not in the table row |
+| F-7 | Cash "Amount given" | required: Pay stays disabled until given ≥ the cash part ("Exact" is one tap); Enter pays when the plan is valid; Esc cancels before sending |
+| F-8 | Quick cash buttons | Exact · next 100 · next 500 · next 1 000 · next 5 000 (the part rounded **up** to each step, the next step when already round; duplicates dropped) |
+| F-9 | Split | the cash part "takes the rest" (total − the other parts) until the cashier types its amount; "+ Add method" pre-fills the new part with the amount the typed parts do not cover; an auto cash part at 0 is not sent; Pay needs Remaining Rs 0; at most one cash and one credit part, five parts |
+| F-10 | The waiting panel and serving the next customer | the panel can be closed ("Serve the next customer"); the Counter shows a "Waiting for approval: Token 23 (CR-12)" bar and keeps following the order's POS_ORDER row; when it turns PAID / UNPAID while the dialog is closed, the dialog opens again with the result (the receipt prints on PAID) |
+| F-11 | "Print receipt after payment" | device setting `pos.print_receipt` (localStorage, default on; a tick box in the pay dialog). The automatic token slip after "Send without payment" of a takeaway / delivery follows the same setting. 58 mm paper: `pos.receipt_width` = `58` |
+| F-12 | Counter with a shift | with an open shift every order is sent at the shift's counter and the device-counter button is hidden; without a shift the POS-2 device counter is used (Send without payment) |
+| F-13 | Cart buttons | Takeaway: "Pay & Send" (large) + "Send without payment"; Dine-in / Delivery: "Send to kitchen" + "Pay & Send"; adding to a sent order: "Send added items" only; without `pos.payment.take` only the POS-2 "Send to kitchen". Ctrl+Enter stays "send without payment" (POS-2) |
+| F-14 | Pay from the board | besides the order detail, Unpaid tab rows have a quick "Pay" (permission + open shift) |
+| F-15 | Day close "Pay" | on the Counter it opens the pay dialog (with the closer's open shift); on Business days the row says "Pay it on the Counter". Open shifts: "Close my shift" (→ My shift), "Close shift" (→ Shifts, `pos.shift.manage`) or "Ask a Manager to close Ali's shift" |
+| F-16 | Unpaid (n) | starts from `start.unpaid_count`, follows the live rows (a new unpaid order +1, a row turning PAID −1), exact once the whole unpaid list has been loaded |
+| F-17 | Approve from the in-app notification (LIVE / CENTRE) | one tap with the payload's figures on screen; the server re-checks under lock (`CREDIT_REQUEST_STALE` shows the new figures). On `/notifications/<id>` (also the phone's `?via=push&do=approve`) the row has no buttons; the request is read fresh and Approve is a separate tap (M-2). The credit pieces load lazily from the `posPay` chunk (an approver's notification row loads it on demand), so the shell chunk stays as it was (a direct lazy import of the component alone pulled ~6 kB of shared design-system code into the shell chunk) |
+| F-18 | A Pay & Send / payment kept from before a reload | the Counter's "Send again" opens the pay dialog with Retry, which sends exactly the kept key and body |
+| F-19 | `409 REFERENCE_REQUIRED` `part_index` | mapped to the part through the sent part's `method_id` |
+| F-20 | Shifts page day filter | `GET /api/pos/days?limit=30` (needs `pos.day.manage`, which Owner and Manager have); if it is refused the list shows every day |
+| F-21 | My shift "Open shift" | reads `GET /api/pos/start` when the dialog opens (the only source of the counters' open shifts) |
+| F-22 | Withdraw on the waiting panel | after the withdrawal the dialog turns into the pay-later form of that order |
+| F-23 | Advance with credit off (Security re-review note 2) | the customer drawer and the edit dialog show "Advance Rs X cannot be used while credit is off" whenever the advance is above 0 and credit is off or the customer is switched off |
+| F-24 | Old register advance (re-review note 1) | no UI enters an advance as an opening balance; the Opening balance dialog says to take it as a payment after the opening (9.4) |
+| F-25 | 13.1 file `pay/money.ts` | the tax of 5.1 sits next to the POS-1 money helpers in `features/pos/money.ts` (one BigInt module, the 5.1 vectors in `__tests__/pay-money.test.ts`); split, change and the plan checks are in `pay/pay-plan.ts` |
+| C-f | Users "Last login" at 1366 × 768 | date and time on two lines ("11 Dec 2026" / "14:41"), the full text as the tooltip; checked in Chromium 1366 × 768: the cell's content width equals its box (135 px), nothing cut (before: "11 Dec 2026, 14:…") |
