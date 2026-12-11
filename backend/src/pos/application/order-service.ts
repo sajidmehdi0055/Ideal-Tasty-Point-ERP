@@ -10,6 +10,7 @@ import {
 import type { BusinessDay, KdsBoard, KdsTicket, PosOrder, PosOrderRow, PosStart } from '../domain/order-types.js';
 import { idSchema } from '../domain/schemas.js';
 import type { MenuItemRow, Versioned } from '../domain/types.js';
+import { viewAnswer, viewOrder, withCreditView } from './credit-view.js';
 import { TicketOutOfScope, type OrderAnswer, type PosOrderRepository } from './order-repository.js';
 
 /** An empty JSON body (or none). */
@@ -58,7 +59,7 @@ export class OrderService {
     const auth = requirePermission(context, 'pos.order.create');
     const key = idempotencyKeyOf(keyHeader);
     const input = createOrderSchema.parse(body);
-    return this.repository.createOrder(input, { key, hash: requestHash('CREATE', body) }, auth);
+    return this.repository.createOrder(input, { key, hash: requestHash('CREATE', body) }, auth).then(answer => viewAnswer(auth, answer));
   }
 
   addLines(context: unknown, id: unknown, body: unknown, keyHeader: string | string[] | undefined): Promise<OrderAnswer> {
@@ -66,14 +67,15 @@ export class OrderService {
     const key = idempotencyKeyOf(keyHeader);
     const orderId = this.orderId(id);
     const input = addLinesSchema.parse(body);
-    return this.repository.addLines(orderId, input, { key, hash: requestHash(`ADD_LINES:${orderId}`, body) }, auth);
+    // POS-3 21 (MINOR-3): the order (and a CREDIT_APPROVAL_PENDING refusal) through the caller's credit view.
+    return withCreditView(auth, async () => viewAnswer(auth, await this.repository.addLines(orderId, input, { key, hash: requestHash(`ADD_LINES:${orderId}`, body) }, auth)));
   }
 
   done(context: unknown, id: unknown, body: unknown): Promise<PosOrder> {
     const auth = requirePermission(context, 'pos.order.done');
     const orderId = this.orderId(id);
     const input = doneSchema.parse(body ?? {});
-    return this.repository.done(orderId, input.confirm_not_ready ?? false, auth);
+    return this.repository.done(orderId, input.confirm_not_ready ?? false, auth).then(order => viewOrder(auth, order));
   }
 
   listOrders(context: unknown, query: unknown): Promise<Page<PosOrderRow>> {
@@ -83,7 +85,7 @@ export class OrderService {
 
   getOrder(context: unknown, id: unknown): Promise<PosOrder> {
     const auth = requirePermission(context, 'pos.order.view');
-    return this.repository.getOrder(this.orderId(id), auth);
+    return this.repository.getOrder(this.orderId(id), auth).then(order => viewOrder(auth, order));
   }
 
   setAvailability(context: unknown, id: unknown, body: unknown): Promise<Versioned<MenuItemRow>> {

@@ -6,10 +6,12 @@ import { emptyBodySchema, parsePayAndSend, paymentSchema, unpaidQuerySchema } fr
 import type { Bill, Receipt } from '../domain/pay-types.js';
 import type { PayAndSendResult, PayLaterResult, PosPaymentRepository } from './payment-repository.js';
 import { billId, orderId } from './pay-ids.js';
+import { viewAnswer, withCreditView } from './credit-view.js';
 
 /**
  * Pay & Send, pay later, bills and the unpaid list (docs/engineering/pos-3-contract.md
  * 6.4 – 6.6): permission first (403), then the request (400), then the repository.
+ * Every order, bill and receipt goes out through the caller's credit view (21, MINOR-3).
  */
 export class PaymentService {
   constructor(private readonly repository: PosPaymentRepository) {}
@@ -19,7 +21,7 @@ export class PaymentService {
     const auth = requirePermission(requirePermission(context, 'pos.order.create'), 'pos.payment.take');
     const key = idempotencyKeyOf(keyHeader);
     const input = parsePayAndSend(body);
-    return this.repository.payAndSend(input, { key, hash: requestHash('PAY_AND_SEND', body) }, auth);
+    return withCreditView(auth, async () => viewAnswer(auth, await this.repository.payAndSend(input, { key, hash: requestHash('PAY_AND_SEND', body) }, auth)));
   }
 
   payLater(context: unknown, id: unknown, body: unknown, keyHeader: string | string[] | undefined): Promise<PayLaterResult> {
@@ -27,24 +29,24 @@ export class PaymentService {
     const key = idempotencyKeyOf(keyHeader);
     const order = orderId(id);
     const payment = paymentSchema.parse(body);
-    return this.repository.payLater(order, payment, { key, hash: requestHash(`PAY:${order}`, body) }, auth);
+    return withCreditView(auth, async () => viewAnswer(auth, await this.repository.payLater(order, payment, { key, hash: requestHash(`PAY:${order}`, body) }, auth)));
   }
 
   orderBill(context: unknown, id: unknown): Promise<{ bill: Bill | null; receipt: Receipt }> {
     const auth = requirePermission(context, 'pos.order.view');
-    return this.repository.orderBill(orderId(id), auth);
+    return this.repository.orderBill(orderId(id), auth).then(answer => viewAnswer(auth, answer));
   }
 
   getBill(context: unknown, id: unknown): Promise<{ bill: Bill; receipt: Receipt }> {
     const auth = requirePermission(context, 'pos.order.view');
-    return this.repository.getBill(billId(id), auth);
+    return this.repository.getBill(billId(id), auth).then(answer => viewAnswer(auth, answer));
   }
 
   reprint(context: unknown, id: unknown, body: unknown): Promise<{ bill: Bill; receipt: Receipt }> {
     const auth = requirePermission(context, 'pos.bill.reprint');
     const bill = billId(id);
     emptyBodySchema.parse(body ?? {});
-    return this.repository.reprint(bill, auth);
+    return this.repository.reprint(bill, auth).then(answer => viewAnswer(auth, answer));
   }
 
   unpaid(context: unknown, query: unknown): Promise<Page<PosOrderRow>> {

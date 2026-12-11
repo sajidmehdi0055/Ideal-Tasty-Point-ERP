@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness } from './helpers/pos2-harness.js';
-import { key, pos3, type Menu } from './helpers/pos3-fixtures.js';
+import { ITEM, key, pos3, type Menu } from './helpers/pos3-fixtures.js';
 
 /**
  * POS-3 review fixes (docs/engineering/pos-3-contract.md 21): the Security and
@@ -19,6 +19,9 @@ beforeAll(async () => {
   await h.setUp();
   await h.addUser('Manager', 'MANAGER');
   await h.addUser('Cashier', 'CASHIER');
+  await h.addUser('Cashier2', 'CASHIER');
+  // customer.view blocked: closing under the requirements also drops pos.payment.credit and customer.credit.collect.
+  await h.addUser('NoCustomer', 'CASHIER', { overrides: [['customer.view', 'DENY']] });
   ({ m } = await f.setUpMenu());
 }, 120_000);
 afterAll(async () => { await h.tearDown(); });
@@ -65,6 +68,97 @@ describe('Security MINOR-2: numbers in POS-3 cursors stay inside the database ra
   });
 });
 
+describe('Security MINOR-3: credit figures stay behind customer.view (Master decision)', () => {
+  let creditBill: { order: { id: string }; bill: { id: string } };
+  let pending: { order: { id: string }; credit_request: { id: string; request_number: number } };
+
+  beforeAll(async () => {
+    await f.openShift('Cashier', m.counter, '1000');
+    await f.openShift('NoCustomer', m.counter2, '1000');
+    const c = await f.customer({ credit_limit: '1000' });
+    creditBill = await f.paid('Cashier', f.takeaway(f.burger(), '850.00'), f.payment('850.00', [f.credit('850.00', c.id)]));
+    const response = await f.payAndSend('Cashier', f.takeaway(f.burger(), '850.00'),
+      f.payment('850.00', [f.credit('850.00', c.id)], { credit_over_limit: 'REQUEST_APPROVAL' }));
+    expect(response.statusCode).toBe(201);
+    pending = response.json();
+  });
+
+  it('a holder of customer.view sees the full credit request, the bill customer and the receipt credit block', async () => {
+    const order = (await h.ok('Cashier', 'GET', `/api/pos/orders/${pending.order.id}`)).json();
+    expect(order.credit_request).toMatchObject({ id: pending.credit_request.id, customer: expect.any(Object), outstanding_before: '850.00', credit_limit: '1000.00' });
+    const bill = (await h.ok('Cashier', 'GET', `/api/pos/orders/${creditBill.order.id}/bill`)).json();
+    expect(bill.bill.payments[0].customer).toMatchObject({ name: expect.any(String), phone: expect.any(String) });
+    expect(bill.receipt.credit).toMatchObject({ outstanding_after: '850.00' });
+    expect(bill.receipt.payments[0].customer_name).toEqual(expect.any(String));
+  });
+
+  it('without customer.view: order detail has only { id, request_number, status }', async () => {
+    const order = (await h.ok('NoCustomer', 'GET', `/api/pos/orders/${pending.order.id}`)).json();
+    expect(order.payment_state).toBe('APPROVAL_PENDING');
+    expect(order.credit_request).toEqual({ id: pending.credit_request.id, request_number: pending.credit_request.request_number, status: 'PENDING' });
+  });
+
+  it('without customer.view: bill and receipt leave out payments[].customer and receipt.credit (order bill, bill, reprint)', async () => {
+    const reads = [
+      (await h.ok('NoCustomer', 'GET', `/api/pos/orders/${creditBill.order.id}/bill`)).json(),
+      (await h.ok('NoCustomer', 'GET', `/api/pos/bills/${creditBill.bill.id}`)).json(),
+      (await h.ok('NoCustomer', 'POST', `/api/pos/bills/${creditBill.bill.id}/reprint`, {}, 200)).json(),
+    ];
+    for (const answer of reads) {
+      expect(answer.bill.payments[0].method_kind).toBe('CREDIT');
+      expect('customer' in answer.bill.payments[0]).toBe(false);
+      expect('credit' in answer.receipt).toBe(false);
+      expect(answer.receipt.payments[0]).toMatchObject({ method_kind: 'CREDIT', amount: '850.00', customer_name: null });
+      expect(answer.receipt.total).toBe('850.00');
+    }
+    expect(reads[2].receipt.duplicate).toBe(true);
+  });
+
+  it('without customer.view: 409 ORDER_ALREADY_PAID carries the bill without the customer', async () => {
+    const response = await f.payLater('NoCustomer', creditBill.order.id, f.payment('850.00', [f.cash('850.00')]));
+    expect([response.statusCode, response.json().error]).toEqual([409, 'ORDER_ALREADY_PAID']);
+    expect(response.json().bill.id).toBe(creditBill.bill.id);
+    expect('customer' in response.json().bill.payments[0]).toBe(false);
+    // A holder still gets the customer in the same refusal.
+    const holder = await f.payLater('Cashier', creditBill.order.id, f.payment('850.00', [f.cash('850.00')]));
+    expect(holder.json().bill.payments[0].customer).toMatchObject({ id: expect.any(String) });
+  });
+
+  it('without customer.view: 409 CREDIT_APPROVAL_PENDING on add items carries only the request reference', async () => {
+    const add = await h.call('NoCustomer', 'POST', `/api/pos/orders/${pending.order.id}/lines`,
+      { menu_version: '1', expected_batch_total: '300.00', lines: [ITEM(m.mango.size, 1, '300.00')] }, { 'idempotency-key': key() });
+    expect([add.statusCode, add.json().error]).toEqual([409, 'CREDIT_APPROVAL_PENDING']);
+    expect(add.json().credit_request).toEqual({ id: pending.credit_request.id, request_number: pending.credit_request.request_number, status: 'PENDING' });
+  });
+
+  it('without customer.view: a cash Pay & Send answers without a receipt credit key; pay later of the pending order shows the reduced request after', async () => {
+    const answer = await f.paid('NoCustomer', f.takeaway(f.burger(), '850.00', m.counter2), f.payment('850.00', [f.cash('850.00', '1000.00')]));
+    expect(answer.order.credit_request).toBeNull();
+    expect('credit' in answer.receipt).toBe(false);
+    const paid = await f.payLater('NoCustomer', pending.order.id, f.payment('850.00', [f.cash('850.00')]));
+    expect(paid.statusCode).toBe(201);
+    const order = (await h.ok('NoCustomer', 'GET', `/api/pos/orders/${pending.order.id}`)).json();
+    expect(order.credit_request).toEqual({ id: pending.credit_request.id, request_number: pending.credit_request.request_number, status: 'CANCELLED' });
+  });
+});
+
+describe('Security N-2: day close shows another cashier\'s cash out total only to pos.shift.manage', () => {
+  it('a Cashier closing the day sees null for another\'s shift and his own figure; a Manager sees both', async () => {
+    const own = await f.currentShift('Cashier');
+    await h.ok('Cashier', 'POST', `/api/pos/shifts/${own.id}/cash-entries`, { kind: 'CASH_OUT', amount: '100', reason: 'Milk' }, 201, { 'idempotency-key': key() });
+    const other = await f.currentShift('NoCustomer');
+    await h.ok('NoCustomer', 'POST', `/api/pos/shifts/${other.id}/cash-entries`, { kind: 'CASH_OUT', amount: '40', reason: 'Ice' }, 201, { 'idempotency-key': key() });
+    const day = (await h.ok('Owner', 'GET', '/api/pos/start')).json().day.id;
+    const byCashier = await h.call('Cashier', 'POST', `/api/pos/days/${day}/close`, {});
+    expect(byCashier.statusCode).toBe(409);
+    const shifts = byCashier.json().blockers.open_shifts as { id: string; cash_out_total: string | null; cashier_name: string }[];
+    expect(shifts.find(s => s.id === own.id)!.cash_out_total).toBe('100.00');
+    expect(shifts.find(s => s.id === other.id)).toMatchObject({ cash_out_total: null, cashier_name: 'NoCustomer Person' });
+    const byManager = (await h.call('Manager', 'POST', `/api/pos/days/${day}/close`, {})).json().blockers.open_shifts as { id: string; cash_out_total: string | null }[];
+    expect(byManager.find(s => s.id === other.id)!.cash_out_total).toBe('40.00');
+  });
+});
+
 describe('Security N-3: typed amounts at most 99,999,999.99', () => {
   const TOO_MUCH = '100000000';
   const message = (response: { json: () => { issues: { message: string }[] } }) => response.json().issues[0]!.message;
@@ -87,7 +181,7 @@ describe('Security N-3: typed amounts at most 99,999,999.99', () => {
     const collect = await h.call('Cashier', 'POST', `/api/pos/customers/${c.id}/collections`,
       { method_id: methods.cash, amount: TOO_MUCH, tendered: TOO_MUCH }, { 'idempotency-key': key() });
     expect([collect.statusCode, message(collect)]).toEqual([400, 'Amount can be at most Rs 99,999,999.99']);
-    const shift = await f.currentShift('Cashier') ?? await f.openShift('Cashier', m.counter, '1000');
+    const shift = await f.currentShift('Cashier');
     for (const kind of ['CASH_IN', 'CASH_OUT']) {
       const entry = await h.call('Cashier', 'POST', `/api/pos/shifts/${shift.id}/cash-entries`, { kind, amount: TOO_MUCH, reason: 'Too much' }, { 'idempotency-key': key() });
       expect([kind, entry.statusCode, message(entry)]).toEqual([kind, 400, 'Amount can be at most Rs 99,999,999.99']);

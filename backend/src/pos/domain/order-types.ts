@@ -4,7 +4,7 @@
  * src/features/kitchen-screen/types.ts). Times are ISO strings (UTC, with
  * microseconds); money is a decimal string; live_version a decimal string.
  */
-import type { BillSettings, CreditRequest, PaymentMethod, ShiftSummary } from './pay-types.js';
+import type { BillSettings, CreditRequest, CreditRequestRef, PaymentMethod, ShiftSummary } from './pay-types.js';
 
 export type Money = string;
 export type OrderType = 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
@@ -52,8 +52,11 @@ export interface PosOrder extends PosOrderRow {
   tickets: OrderTicket[];
   /** POS-3 (pos-3-contract.md 6.2): the bill summary, and the PENDING credit request (else the newest). */
   bill: { id: string; bill_number: number; total: Money; paid_at: string } | null;
-  credit_request: CreditRequest | null;
+  /** The full request, or only `{ id, request_number, status }` for a caller without `customer.view` (MINOR-3). */
+  credit_request: CreditRequest | CreditRequestRef | null;
 }
+/** A PosOrder as read from the database, before the caller's view (MINOR-3) is applied. */
+export type PosOrderFull = PosOrder & { credit_request: CreditRequest | null };
 
 /** Department screen: the KDS_TICKET live fields (strict). No price, no customer name, phone or address. */
 export interface KdsTicketLine {

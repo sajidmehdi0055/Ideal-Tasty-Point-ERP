@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
-import type { AuthContext } from '../../auth/context.js';
+import { hasPermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { likePattern, toPage, type Page } from '../../inventory/domain/paging.js';
 import { readerFor, withTransaction } from '../../inventory/persistence/transaction.js';
@@ -174,7 +174,9 @@ export class PgPosOrderRepository implements PosOrderRepository {
       const blockers: DayCloseBlockers<PosOrderRow> = {
         open_orders: { count: open.rows[0]?.n ?? 0, orders: open.rows.map(toOrderRow) },
         unpaid_orders: { count: unpaid.rows[0]?.n ?? 0, orders: unpaid.rows.map(toOrderRow) },
-        open_shifts: shifts,
+        // N-2: another cashier's cash out total only for a caller who manages shifts.
+        open_shifts: hasPermission(auth, 'pos.shift.manage') ? shifts
+          : shifts.map(shift => (shift.cashier_id === auth.userId ? shift : { ...shift, cash_out_total: null })),
       };
       if (open.rows.length > 0) {
         throw new AppError(409, 'DAY_HAS_OPEN_ORDERS', 'Some orders of the day are not Done yet', {

@@ -17,7 +17,8 @@ export interface PaymentMethod { id: string; name: string; kind: MethodKind; ref
 export interface BillPayment {
   part_no: number; method_id: string; method_name: string; method_kind: MethodKind; amount: Money;
   reference: string | null; tendered: Money | null; change_due: Money | null;
-  customer: { id: string; name: string; phone: string } | null;
+  /** Left out for a caller without `customer.view` (MINOR-3). */
+  customer?: { id: string; name: string; phone: string } | null;
 }
 export interface Bill {
   id: string; bill_number: number; status: 'PAID';
@@ -42,6 +43,12 @@ export interface CreditRequest {
   decided_by_name: string | null; decided_at: string | null; decision_note: string | null;
   cancel_reason: 'PAID_OTHERWISE' | 'WITHDRAWN' | null; bill_id: string | null; created_at: string;
 }
+
+/**
+ * A credit request as a caller without `customer.view` sees it (contract 6.2 note,
+ * security review MINOR-3): which request and its state, no customer and no figures.
+ */
+export type CreditRequestRef = Pick<CreditRequest, 'id' | 'request_number' | 'status'>;
 
 export interface CustomerRow {
   id: string; name: string; phone: string; credit_allowed: boolean; credit_limit: Money; active: boolean;
@@ -109,7 +116,8 @@ export interface Receipt {
   payments: { method_name: string; method_kind: MethodKind; amount: Money; reference: string | null;
     tendered: Money | null; change_due: Money | null; customer_name: string | null }[];
   change_due: Money; paid_at: string | null;
-  credit: { customer_name: string; customer_phone: string; outstanding_after: Money; advance_after: Money; approved_by_name: string | null } | null;
+  /** Left out for a caller without `customer.view` (MINOR-3): the receipt prints without the credit block. */
+  credit?: { customer_name: string; customer_phone: string; outstanding_after: Money; advance_after: Money; approved_by_name: string | null } | null;
 }
 
 /**
@@ -132,5 +140,10 @@ export interface CollectionReceipt {
 export interface DayCloseBlockers<Row> {
   open_orders: { count: number; orders: Row[] };
   unpaid_orders: { count: number; orders: Row[] };
-  open_shifts: ShiftSummary[];
+  /**
+   * `cash_out_total` is null on another cashier's shift when the caller lacks
+   * `pos.shift.manage` (security review N-2): a day closer sees who still has a
+   * shift open, not another cashier's cash figures.
+   */
+  open_shifts: (Omit<ShiftSummary, 'cash_out_total'> & { cash_out_total: Money | null })[];
 }

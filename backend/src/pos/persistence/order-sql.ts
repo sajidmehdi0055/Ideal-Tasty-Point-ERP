@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg';
 import type {
-  BusinessDay, KdsTicket, KdsTicketLine, OrderLine, OrderTicket, PosOrder, PosOrderRow,
+  BusinessDay, KdsTicket, KdsTicketLine, OrderLine, OrderTicket, PosOrder, PosOrderFull, PosOrderRow,
 } from '../domain/order-types.js';
 import { readOrderCreditRequest } from './credit-request-sql.js';
 import { ts } from './sql-time.js';
@@ -72,7 +72,7 @@ export function ticketOrder(a: Pick<OrderTicket, 'batch_no' | 'department_name' 
 }
 
 /** One order of the branch with its lines and tickets, or null. */
-export async function readOrder(db: Db, branchId: string, id: string): Promise<PosOrder | null> {
+export async function readOrder(db: Db, branchId: string, id: string): Promise<PosOrderFull | null> {
   const header = (await db.query<OrderRowDb & Omit<PosOrder, keyof PosOrderRow | 'lines' | 'tickets' | 'credit_request'>>({
     name: 'pos2-order-detail', text: `${ORDER_DETAIL_SELECT} ${ORDER_DETAIL_FROM} WHERE o.id = $1 AND o.branch_id = $2`, values: [id, branchId],
   })).rows[0];
