@@ -274,7 +274,8 @@ function BlockList({
   );
 }
 
-function ShiftAction({ shift, mine, canManage }: { shift: ShiftSummary; mine: boolean; canManage: boolean }) {
+/** `shift` is a day-close blocker row: its `cash_out_total` may be null (21, N-2) and is not shown here. */
+function ShiftAction({ shift, mine, canManage }: { shift: Pick<ShiftSummary, 'cashier_name'>; mine: boolean; canManage: boolean }) {
   if (mine) {
     return (
       <Link to="/pos/shift" className="rounded-control border border-line-strong px-3 py-1.5 text-[13px] font-semibold text-ink hover:bg-canvas-hover">

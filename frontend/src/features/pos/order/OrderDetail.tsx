@@ -7,9 +7,12 @@ import { getOrder, getOrderBill, reprintBill } from '../api';
 import { describePosError } from '../messages';
 import { formatMoney, formatRs, paisaOf } from '../money';
 import { BillReceipt, TokenSlip } from '../pay/receipt/Receipts';
-import type { Bill, OrderLine, OrderTicket, PosOrder, PosOrderRow } from '../types';
+import { isFullCreditRequest, type Bill, type CreditRequestStatus, type OrderLine, type OrderTicket, type PosOrder, type PosOrderRow } from '../types';
 import { PrintSlip } from './KitchenSlip';
 import { KitchenStatusBadge, ORDER_TYPE_LABELS, orderHandle, orderLabel, PaymentBadge, Urdu } from './shared';
+
+/** The request's state in words (the Credit approvals page tabs). */
+const CREDIT_STATUS_TEXT: Record<CreditRequestStatus, string> = { PENDING: 'Waiting', APPROVED: 'Approved', REJECTED: 'Rejected', CANCELLED: 'Cancelled' };
 
 /**
  * Order detail (docs/engineering/pos-2-contract.md 11.3): `GET /api/pos/orders/:id`,
@@ -343,13 +346,22 @@ function PaymentBlock({ order, actions }: { order: PosOrder; actions: PaymentAct
         </>
       ) : (
         <>
-          {order.payment_state === 'APPROVAL_PENDING' && request ? (
+          {order.payment_state === 'APPROVAL_PENDING' && request && isFullCreditRequest(request) ? (
             <p className="rounded-control bg-warning-50 px-3 py-2 text-[13.5px] font-semibold text-warning-700" data-testid="detail-request">
               Waiting for approval — CR-{request.request_number} ({request.customer.name}, {formatRs(request.credit_amount)})
               {request.parts.some(part => part.method_kind === 'CASH') ? ' · keep the cash part aside' : ''}
             </p>
           ) : null}
-          {order.payment_state === 'UNPAID' && request && request.status === 'REJECTED' ? (
+          {request && !isFullCreditRequest(request) && (order.payment_state === 'APPROVAL_PENDING' || request.status === 'REJECTED') ? (
+            // 21 (MINOR-3): without customer.view the request comes without customer and figures.
+            <p
+              className={`rounded-control px-3 py-2 text-[13.5px] font-semibold ${request.status === 'PENDING' ? 'bg-warning-50 text-warning-700' : 'text-danger-700'}`}
+              data-testid="detail-request"
+            >
+              Credit approval: {CREDIT_STATUS_TEXT[request.status]} (CR-{request.request_number})
+            </p>
+          ) : null}
+          {order.payment_state === 'UNPAID' && request && isFullCreditRequest(request) && request.status === 'REJECTED' ? (
             <p className="text-[13px] font-medium text-danger-700">
               Credit not approved{request.decided_by_name ? ` by ${request.decided_by_name}` : ''}
               {request.decision_note ? `: ${request.decision_note}` : ''}

@@ -456,6 +456,48 @@ describe('the board: Unpaid tab, badges, paid orders (13.5)', () => {
     expect(api.calls('POST', '/api/pos/bills/b1201/reprint')).toHaveLength(1);
   });
 
+  it('21 (MINOR-3): without customer.view the order detail shows "Credit approval: <status>" from the reduced request; a paid credit bill lists the part without a customer', async () => {
+    const reduced = { id: 'cr12', request_number: 12, status: 'PENDING' as const };
+    stub(
+      {
+        'GET /api/pos/orders/o1': () => json({ ...createdOrder({ id: 'o1', order_number: 1041, token_no: 21 }), payment_state: 'APPROVAL_PENDING', bill: null, credit_request: reduced }),
+        'GET /api/pos/orders/o1/bill': () => json({ bill: null, receipt: receipt({ kind: 'UNPAID_BILL', bill_number: null, payments: [] }) }),
+        'GET /api/pos/orders/o2': () => json(paidOrder({ id: 'o2', order_number: 1042, token_no: 22, credit_request: { ...reduced, status: 'CANCELLED' } })),
+        'GET /api/pos/orders/o2/bill': () => {
+          const paid = bill({ order_id: 'o2' });
+          const parts = paid.payments.map(part => {
+            const reduced = { ...part, method_name: 'Credit (udhaar)', method_kind: 'CREDIT' as const, tendered: null, change_due: null };
+            delete reduced.customer; // left out for a caller without customer.view
+            return reduced;
+          });
+          const { credit: _credit, ...reduced } = receipt();
+          void _credit;
+          return json({ bill: { ...paid, payments: parts, change_due: '0.00' }, receipt: reduced });
+        },
+      },
+      payStart({
+        board: {
+          in_kitchen: [
+            orderRow({ id: 'o1', order_number: 1041, token_no: 21, payment_state: 'APPROVAL_PENDING' }),
+            orderRow({ id: 'o2', order_number: 1042, token_no: 22, payment_state: 'PAID' }),
+          ],
+          ready: [], truncated: false,
+        },
+      }),
+    );
+    const user = await openCounter();
+    await user.click(screen.getByRole('tab', { name: /^Orders/ }));
+    await user.click(screen.getByRole('button', { name: 'Open Token 21, order 1041' }));
+    const detail = await screen.findByRole('dialog', { name: 'Token 21 · #1041' });
+    expect(await within(detail).findByTestId('detail-request')).toHaveTextContent('Credit approval: Waiting (CR-12)');
+    await user.click(within(detail).getByRole('button', { name: 'Close dialog' }));
+    await user.click(screen.getByRole('button', { name: 'Open Token 22, order 1042' }));
+    const paid = await screen.findByRole('dialog', { name: 'Token 22 · #1042' });
+    const payments = await within(paid).findByRole('list', { name: 'Payments' });
+    expect(payments).toHaveTextContent('Credit (udhaar)');
+    expect(within(paid).queryByTestId('detail-request')).not.toBeInTheDocument();
+  });
+
   it('an unpaid order: Pay opens the pay dialog with one bill read; "Print bill (unpaid)" prints the UNPAID BILL', async () => {
     const api = stub({
       'GET /api/pos/orders/o1': () => json(createdOrder({ id: 'o1', order_number: 1041, token_no: 21 })),
@@ -481,7 +523,8 @@ describe('the board: Unpaid tab, badges, paid orders (13.5)', () => {
           blockers: {
             open_orders: { count: 1, orders: [orderRow({ id: 'o1', order_number: 1041, token_no: 21 })] },
             unpaid_orders: { count: 1, orders: [orderRow({ id: 'o3', order_number: 1039, token_no: 19, kitchen_status: 'DONE' })] },
-            open_shifts: [MY_SHIFT, { ...MY_SHIFT, id: 'sh2', cashier_id: 'user-ali', cashier_name: 'Ali', counter_name: 'POS 2' }],
+            // 21 (N-2): another cashier's cash out total is null for a closer without pos.shift.manage.
+            open_shifts: [MY_SHIFT, { ...MY_SHIFT, id: 'sh2', cashier_id: 'user-ali', cashier_name: 'Ali', counter_name: 'POS 2', cash_out_total: null }],
           },
         }),
     });

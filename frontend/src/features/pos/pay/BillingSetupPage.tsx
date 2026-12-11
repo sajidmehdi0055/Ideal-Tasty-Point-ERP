@@ -19,6 +19,20 @@ import { BillReceipt } from './receipt/Receipts';
  */
 export const HEADER_MAX = 300;
 export const FOOTER_MAX = 200;
+/** 21 (N-4): a receipt header or footer has at most 8 lines; a run of blank lines counts as one. */
+export const RECEIPT_TEXT_MAX_LINES = 8;
+
+/** The server's reading of a receipt text: each line trimmed at its end, the whole trimmed, blank-line runs collapsed to one. */
+export function receiptTextOf(value: string): string {
+  return value.replace(/\r\n?/g, '\n').split('\n').map(line => line.trimEnd()).join('\n').trim().replace(/\n{3,}/g, '\n\n');
+}
+
+function receiptTextError(value: string, max: number): string | undefined {
+  const text = receiptTextOf(value);
+  if (text.length > max) return `At most ${max} characters.`;
+  if (text.split('\n').length > RECEIPT_TEXT_MAX_LINES) return `At most ${RECEIPT_TEXT_MAX_LINES} lines.`;
+  return undefined;
+}
 const RATE_PATTERN = /^(0|[1-9][0-9]?)(\.[0-9]{1,2})?$/;
 const KIND_LABELS: Record<PaymentMethod['kind'], string> = { CASH: 'Cash', CARD: 'Card', ONLINE: 'Online', CREDIT: 'Credit (udhaar)' };
 
@@ -69,14 +83,14 @@ function BillingScreen() {
 
   const rateError = mode !== 'NONE' && (!RATE_PATTERN.test(rate.trim()) || (toPaisa(rate.trim()) ?? 0n) <= 0n) ? 'Type a rate between 0.01 and 99.99, like 16.' : undefined;
   const labelError = mode !== 'NONE' && (label.trim() === '' || label.trim().length > 20) ? 'Type a label of 1 to 20 characters, like GST.' : undefined;
-  const headerError = header.trim().length > HEADER_MAX ? `At most ${HEADER_MAX} characters.` : undefined;
-  const footerError = footer.trim().length > FOOTER_MAX ? `At most ${FOOTER_MAX} characters.` : undefined;
+  const headerError = receiptTextError(header, HEADER_MAX);
+  const footerError = receiptTextError(footer, FOOTER_MAX);
   const valid = !rateError && !labelError && !headerError && !footerError;
 
   const draft: BillSettings = useMemo(() => {
     const tax: TaxSetting | null =
       mode === 'NONE' || rateError || labelError ? null : { mode, rate: fromPaisa(toPaisa(rate.trim()) ?? 0n), label: label.trim() };
-    return { tax, receipt_header: header.trim() || null, receipt_footer: footer.trim() || null };
+    return { tax, receipt_header: receiptTextOf(header) || null, receipt_footer: receiptTextOf(footer) || null };
   }, [mode, rate, label, header, footer, rateError, labelError]);
 
   const saved = load.status === 'live' ? load.settings : null;
@@ -189,8 +203,8 @@ function BillingScreen() {
 
           <section aria-label="Receipt text" className="flex flex-col gap-3 rounded-card border border-line bg-canvas px-4 py-3 shadow-card">
             <h2 className="text-[15px] font-bold text-ink">Receipt text</h2>
-            <TextArea label={`Header (restaurant name, address, phone, NTN — up to ${HEADER_MAX})`} value={header} onChange={setHeader} rows={4} error={headerError} />
-            <TextArea label={`Footer (up to ${FOOTER_MAX})`} value={footer} onChange={setFooter} rows={2} error={footerError} />
+            <TextArea label={`Header (restaurant name, address, phone, NTN — up to ${HEADER_MAX} characters, ${RECEIPT_TEXT_MAX_LINES} lines)`} value={header} onChange={setHeader} rows={4} error={headerError} />
+            <TextArea label={`Footer (up to ${FOOTER_MAX} characters, ${RECEIPT_TEXT_MAX_LINES} lines)`} value={footer} onChange={setFooter} rows={2} error={footerError} />
           </section>
 
           {confirming ? (

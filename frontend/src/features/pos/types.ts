@@ -203,7 +203,8 @@ export interface PosOrder extends PosOrderRow {
   tickets: OrderTicket[]; // batch, then department name
   /** POS-3 (6.2): the bill summary and the credit request (the PENDING one, else the newest). */
   bill: { id: string; bill_number: number; total: Money; paid_at: string } | null;
-  credit_request: CreditRequest | null;
+  /** The full request, or only `{ id, request_number, status }` for a caller without `customer.view` (21, MINOR-3). */
+  credit_request: CreditRequest | CreditRequestRef | null;
 }
 
 /** 6.3 `GET /api/pos/start`. */
@@ -304,7 +305,8 @@ export interface PaymentInput {
 export interface BillPayment {
   part_no: number; method_id: string; method_name: string; method_kind: MethodKind; amount: Money;
   reference: string | null; tendered: Money | null; change_due: Money | null;
-  customer: { id: string; name: string; phone: string } | null;
+  /** Left out for a caller without `customer.view` (21, MINOR-3). */
+  customer?: { id: string; name: string; phone: string } | null;
 }
 export interface Bill {
   id: string; bill_number: number; status: 'PAID';
@@ -328,6 +330,13 @@ export interface CreditRequest {
   status: CreditRequestStatus;
   decided_by_name: string | null; decided_at: string | null; decision_note: string | null;
   cancel_reason: 'PAID_OTHERWISE' | 'WITHDRAWN' | null; bill_id: string | null; created_at: string;
+}
+
+/** A credit request as a caller without `customer.view` sees it (21, MINOR-3): no customer, no figures. */
+export type CreditRequestRef = Pick<CreditRequest, 'id' | 'request_number' | 'status'>;
+/** True when the request carries the customer and the figures (the caller holds `customer.view`). */
+export function isFullCreditRequest(request: CreditRequest | CreditRequestRef): request is CreditRequest {
+  return 'customer' in request;
 }
 
 export interface CustomerRow {
@@ -404,7 +413,8 @@ export interface Receipt {
     tendered: Money | null; change_due: Money | null; customer_name: string | null;
   }[];
   change_due: Money; paid_at: string | null;
-  credit: { customer_name: string; customer_phone: string; outstanding_after: Money; advance_after: Money; approved_by_name: string | null } | null;
+  /** Left out for a caller without `customer.view` (21, MINOR-3): the receipt prints without the credit block. */
+  credit?: { customer_name: string; customer_phone: string; outstanding_after: Money; advance_after: Money; approved_by_name: string | null } | null;
 }
 
 /**
@@ -436,7 +446,8 @@ export type PayLaterResult = PayLaterPaid | PayLaterWaiting;
 export interface DayCloseBlockers {
   open_orders: { count: number; orders: PosOrderRow[] };
   unpaid_orders: { count: number; orders: PosOrderRow[] };
-  open_shifts: ShiftSummary[];
+  /** `cash_out_total` is null on another cashier's shift for a caller without `pos.shift.manage` (21, N-2). */
+  open_shifts: (Omit<ShiftSummary, 'cash_out_total'> & { cash_out_total: Money | null })[];
 }
 
 /** Request bodies (6.7 – 6.10). */

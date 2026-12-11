@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithAuth } from '../../../test/auth';
 import { stubApi } from '../../catalog-settings/__tests__/fetch-routes';
@@ -69,6 +69,16 @@ describe('receipts (10.3)', () => {
     expect(screen.getByTestId('receipt-credit')).toHaveTextContent('Outstanding 0 · Advance left Rs 150');
   });
 
+  it('21 (MINOR-3): a receipt for a caller without customer.view (no `credit`, no customer name) prints without the credit block', () => {
+    const { credit: _credit, ...reduced } = receipt({ payments: [{ method_name: 'Credit (udhaar)', method_kind: 'CREDIT', amount: '1700.00', reference: null, tendered: null, change_due: null, customer_name: null }] });
+    void _credit;
+    render(<BillReceipt receipt={reduced} />);
+    expect(screen.queryByTestId('receipt-credit')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('receipt-signature')).not.toBeInTheDocument();
+    expect(screen.getByTestId('receipt-payments')).toHaveTextContent('Credit (udhaar)1,700');
+    expect(screen.getByTestId('receipt-payments').textContent).not.toContain('—');
+  });
+
   it('the token slip: the token at 56 px, order and "Not paid" — no items, no prices', () => {
     render(<TokenSlip token={{ token_no: 23, table_name: null, order_number: 1043, order_type: 'TAKEAWAY', created_at: '2026-12-13T12:00:00.000Z' }} />);
     const slip = screen.getByTestId('token-slip');
@@ -119,6 +129,26 @@ describe('Billing setup (13.10)', () => {
     await user.click(screen.getByRole('button', { name: 'Yes, save' }));
     await waitFor(() => expect(api.calls('PUT', '/api/pos/bill-settings')).toHaveLength(1));
     expect(api.calls('PUT', '/api/pos/bill-settings')[0]!.body).toEqual({ ...NO_TAX, tax: { mode: 'EXCLUSIVE', rate: '16.00', label: 'GST' } });
+  });
+});
+
+describe('Billing setup: receipt text lines (21, N-4)', () => {
+  it('a header of 9 lines says "At most 8 lines." and cannot be saved; blank-line runs count once and are saved collapsed', async () => {
+    const api = stubApi({
+      'GET /api/pos/bill-settings': () => json({ ...NO_TAX, receipt_header: null }),
+      'GET /api/pos/payment-methods': () => json(METHODS),
+      'PUT /api/pos/bill-settings': () => json(NO_TAX),
+    });
+    renderWithAuth(<BillingSetupPage />, { role: 'OWNER', route: '/pos/billing' });
+    const header = await screen.findByLabelText(/^Header/);
+    fireEvent.change(header, { target: { value: Array.from({ length: 9 }, (_, i) => `Line ${i + 1}`).join('\n') } });
+    expect(await screen.findByText('At most 8 lines.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save billing settings' })).toBeDisabled();
+    fireEvent.change(header, { target: { value: 'A\n\n\n\nB\n  \n\nC\nD\nE\nF' } });
+    expect(screen.queryByText('At most 8 lines.')).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Save billing settings' }));
+    await waitFor(() => expect(api.calls('PUT', '/api/pos/bill-settings')).toHaveLength(1));
+    expect(api.calls('PUT', '/api/pos/bill-settings')[0]!.body).toMatchObject({ receipt_header: 'A\n\nB\n\nC\nD\nE\nF' });
   });
 });
 
