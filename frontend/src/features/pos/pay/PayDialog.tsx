@@ -221,6 +221,23 @@ export function PayDialog(props: PayDialogProps) {
     return () => clearTimeout(timer);
   }, [paidShown, onClose]);
 
+  // QA MINOR-2 (21): Enter on the result panel is "Next customer", like the button, so the keyboard
+  // flow is Enter (pay) → Enter (next). The Enter that paid never counts: it was dispatched before the
+  // answer arrived (the listener exists only from the paid phase on), and a held key's auto-repeat is
+  // ignored, so only a fresh press closes. A focused button or link keeps its own Enter (Print receipt).
+  const paidPhase = state.phase === 'paid';
+  useEffect(() => {
+    if (!paidPhase) return undefined;
+    const onEnter = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Enter' || event.repeat || event.isComposing || event.defaultPrevented) return;
+      if (event.target instanceof Element && event.target.closest('button, a, textarea, select, [role="button"]')) return;
+      event.preventDefault();
+      onClose();
+    };
+    document.addEventListener('keydown', onEnter);
+    return () => document.removeEventListener('keydown', onEnter);
+  }, [paidPhase, onClose]);
+
   function showPaid(bill: Bill, receipt: Receipt, already: boolean) {
     setState({ phase: 'paid', bill, receipt, already });
     if (!already && autoPrintEnabled()) print(<BillReceipt receipt={receipt} />);

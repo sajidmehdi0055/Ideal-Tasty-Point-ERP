@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { dispatchLiveData } from '../../../lib/live';
 import { renderWithAuth } from '../../../test/auth';
@@ -152,6 +152,42 @@ describe('Pay & Send and the pay dialog (13.3, 13.4)', () => {
     await screen.findByTestId('pay-result');
     expect(api.calls('POST', '/api/pos/orders/pay-and-send')).toHaveLength(1);
     expect(printSpy).not.toHaveBeenCalled();
+  });
+
+  it('QA MINOR-2 (21): Enter on the "Paid" panel is Next customer; the Enter that paid and a held key do not close it', async () => {
+    localStorage.setItem(AUTO_PRINT_KEY, 'off');
+    const api = stub({ 'POST /api/pos/orders/pay-and-send': () => json({ order: paidOrder(), bill: bill(), receipt: receipt() }, 201) });
+    const user = await openCounter();
+    await addPepsi(user);
+    await user.click(screen.getByRole('button', { name: 'Pay & Send' }));
+    await user.type(cashGiven(), '500{Enter}');
+    await screen.findByTestId('pay-result');
+    // The Enter that paid did not also close the result panel.
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    });
+    expect(screen.getByTestId('pay-result')).toBeInTheDocument();
+    // Auto-repeat of a held Enter is ignored.
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Enter', repeat: true });
+    expect(screen.getByTestId('pay-result')).toBeInTheDocument();
+    // A fresh Enter: Next customer (the dialog closes once; nothing else is sent).
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByTestId('pay-dialog')).not.toBeInTheDocument());
+    expect(api.calls('POST', '/api/pos/orders/pay-and-send')).toHaveLength(1);
+  });
+
+  it('QA MINOR-2 (21): Enter on a focused "Print receipt" button prints, it is not Next customer', async () => {
+    localStorage.setItem(AUTO_PRINT_KEY, 'off');
+    stub({ 'POST /api/pos/orders/pay-and-send': () => json({ order: paidOrder(), bill: bill(), receipt: receipt() }, 201) });
+    const user = await openCounter();
+    await addPepsi(user);
+    await user.click(screen.getByRole('button', { name: 'Pay & Send' }));
+    await user.type(cashGiven(), '500{Enter}');
+    await screen.findByTestId('pay-result');
+    within(payDialog()).getByRole('button', { name: 'Print receipt' }).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId('pay-result')).toBeInTheDocument();
   });
 
   it('400 VALIDATION_ERROR on a payment part (an unknown method id, contract 18.2 item 10) keeps the dialog open and re-reads the methods', async () => {
