@@ -185,6 +185,11 @@ function CustomersScreen() {
 }
 
 // --- Drawer -----------------------------------------------------------------------------------------
+const absPaisa = (amount: string): bigint => {
+  const paisa = paisaOf(amount);
+  return paisa < 0n ? -paisa : paisa;
+};
+
 const LEDGER_LABELS: Record<LedgerEntry['kind'], string> = { OPENING: 'Opening balance', CHARGE: 'Credit bill', COLLECTION: 'Payment received' };
 
 function balanceAfter(value: string): ReactNode {
@@ -340,8 +345,9 @@ function CustomerDrawer({
                       </span>
                     </td>
                     <td className={`py-1.5 pr-2 text-right tabular-nums ${entry.kind === 'COLLECTION' ? 'text-success-700' : 'text-ink'}`}>
+                      {/* The ledger amount is signed (a COLLECTION is stored negative, contract 2.2): the sign comes from the kind. */}
                       {entry.kind === 'COLLECTION' ? '−' : '+'}
-                      {formatRs(entry.amount)}
+                      {formatRs(absPaisa(entry.amount))}
                     </td>
                     <td className="py-1.5 text-right tabular-nums" data-testid="balance-after">
                       {balanceAfter(entry.balance_after)}

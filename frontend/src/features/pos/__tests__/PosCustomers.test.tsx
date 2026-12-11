@@ -56,7 +56,7 @@ describe('Customers (13.8)', () => {
     stubApi({
       'GET /api/pos/customers': () => json([ALI, customer({ id: 'cu3', name: 'New Customer', phone: '0333-0000000', outstanding: '0.00', available_credit: '1000.00', opening_balance_allowed: true, has_opening_balance: false })]),
       'GET /api/pos/customers/cu1': () =>
-        json(customerDetail({ ...ALI_ADVANCE, ledger: [{ entry_no: 3, kind: 'COLLECTION', amount: '900.00', balance_after: '-300.00', bill_number: null, order_number: null, collection_number: 45, credit_request_number: null, note: null, created_by_name: 'Sana Riaz', created_at: '2026-12-13T12:05:00.000Z' }] })),
+        json(customerDetail({ ...ALI_ADVANCE, ledger: [{ entry_no: 3, kind: 'COLLECTION', amount: '-900.00', balance_after: '-300.00', bill_number: null, order_number: null, collection_number: 45, credit_request_number: null, note: null, created_by_name: 'Sana Riaz', created_at: '2026-12-13T12:05:00.000Z' }] })),
       'GET /api/pos/customers/cu3': () => json(customerDetail({ ...customer({ id: 'cu3', name: 'New Customer', opening_balance_allowed: true }), ledger: [] })),
     });
     const user = userEvent.setup();
@@ -68,6 +68,9 @@ describe('Customers (13.8)', () => {
     expect(within(drawer).queryByRole('button', { name: 'Opening balance' })).not.toBeInTheDocument();
     expect(within(drawer).getByTestId('ledger-3')).toHaveTextContent('Collection 45');
     expect(within(within(drawer).getByTestId('ledger-3')).getByTestId('balance-after')).toHaveTextContent('Advance Rs 300');
+    // The API's COLLECTION amount is negative (integration §20): shown once with a minus, never "−Rs -900".
+    expect(within(drawer).getByTestId('ledger-3')).toHaveTextContent('−Rs 900');
+    expect(within(drawer).getByTestId('ledger-3')).not.toHaveTextContent('Rs -900');
     await user.click(within(drawer).getByRole('button', { name: 'Close' }));
     await user.click(within(screen.getByTestId('customer-cu3')).getByRole('button', { name: 'New Customer' }));
     drawer = await screen.findByRole('dialog', { name: 'Customer' });
