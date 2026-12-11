@@ -1,4 +1,4 @@
-import type { Money } from './types';
+import type { BillSettings, Money, TaxSetting } from './types';
 
 /**
  * Menu money (contract 5.1, 8.4): decimal strings with two decimals on the
@@ -60,4 +60,82 @@ export function moneyInputError(input: string): string | null {
   if (/^\d+\.\d{3,}$/.test(text)) return 'A price has at most 2 decimals (paisa).';
   if (!MONEY_INPUT_PATTERN.test(text)) return 'Enter a price like 1250 or 1250.50 (up to 9,999,999.99).';
   return null;
+}
+
+// ---------------------------------------------------------------------------
+// POS-3 (docs/engineering/pos-3-contract.md 5.1, 5.2, 13.1): the bill's tax,
+// split parts and change — BigInt paisa, never floats. The same algorithm as
+// the database function `pos_bill_tax` and the service.
+// ---------------------------------------------------------------------------
+
+/** The two-decimal wire form of paisa (125050n → "1250.50"; negative → "-12.00"). */
+export function fromPaisa(paisa: bigint): Money {
+  const sign = paisa < 0n ? '-' : '';
+  const value = paisa < 0n ? -paisa : paisa;
+  return `${sign}${(value / 100n).toString()}.${(value % 100n).toString().padStart(2, '0')}`;
+}
+
+/** Paisa of a signed decimal string ("-300.00" → -30000n); null when unreadable. */
+export function toSignedPaisa(text: string): bigint | null {
+  const trimmed = text.trim();
+  if (trimmed.startsWith('-')) {
+    const value = toPaisa(trimmed.slice(1));
+    return value === null ? null : -value;
+  }
+  return toPaisa(trimmed);
+}
+
+/** Paisa of a server amount; 0 when unreadable (server amounts always are). */
+export function paisaOf(value: Money | null | undefined): bigint {
+  return (value ? toSignedPaisa(value) : null) ?? 0n;
+}
+
+/** "Rs 1,700" / "Rs 1,700.50" (a negative value keeps its sign: "Rs -50"). */
+export function formatRs(value: Money | bigint): string {
+  const paisa = typeof value === 'bigint' ? value : paisaOf(value);
+  return paisa < 0n ? `Rs -${formatMoney(fromPaisa(-paisa))}` : `Rs ${formatMoney(fromPaisa(paisa))}`;
+}
+
+/** What the API accepts for a payment amount (6.1): up to 12 digits, at most 2 decimals. */
+export const PAY_AMOUNT_PATTERN = /^[0-9]{1,12}(\.[0-9]{1,2})?$/;
+
+/** Paisa of a typed amount ("1,700" and " 1700.5 " are read too); null when it is not a valid amount. */
+export function parseAmount(input: string): bigint | null {
+  const text = input.replace(/,/g, '').trim();
+  if (!PAY_AMOUNT_PATTERN.test(text)) return null;
+  return toPaisa(text);
+}
+
+export interface BillFigures {
+  subtotal: Money;
+  tax: (TaxSetting & { amount: Money }) | null;
+  total: Money;
+}
+
+/** 5.1: the tax of a base under a setting (integer paisa, half up). */
+export function taxPaisa(basePaisa: bigint, tax: TaxSetting | null): bigint {
+  if (!tax) return 0n;
+  const rate = toPaisa(tax.rate); // "16.00" → 1600 = hundredths of a percent
+  if (rate === null || rate <= 0n) return 0n;
+  if (tax.mode === 'EXCLUSIVE') return (2n * basePaisa * rate + 10_000n) / 20_000n;
+  const net = (2n * basePaisa * 10_000n + (10_000n + rate)) / (2n * (10_000n + rate));
+  return basePaisa - net;
+}
+
+/** 5.1: subtotal (the order's items total; no discount in POS-3), the tax line and the bill total. */
+export function computeBill(subtotal: Money, settings: Pick<BillSettings, 'tax'> | null): BillFigures {
+  const base = paisaOf(subtotal);
+  const tax = settings?.tax ?? null;
+  if (!tax) return { subtotal: fromPaisa(base), tax: null, total: fromPaisa(base) };
+  const amount = taxPaisa(base, tax);
+  const total = tax.mode === 'EXCLUSIVE' ? base + amount : base;
+  return { subtotal: fromPaisa(base), tax: { ...tax, amount: fromPaisa(amount) }, total: fromPaisa(total) };
+}
+
+/** "GST 16% 136.00" (exclusive, above the total) or "Includes GST 16% 234.48" (inclusive, below it). */
+export function taxLineText(tax: TaxSetting & { amount: Money }): { label: string; amount: string } {
+  const rate = formatMoney(tax.rate);
+  return tax.mode === 'EXCLUSIVE'
+    ? { label: `${tax.label} ${rate}%`, amount: formatMoney(tax.amount) }
+    : { label: `Includes ${tax.label} ${rate}%`, amount: formatMoney(tax.amount) };
 }

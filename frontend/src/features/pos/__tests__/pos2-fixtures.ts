@@ -66,7 +66,7 @@ export function orderRow(overrides: Partial<PosOrderRow> & Pick<PosOrderRow, 'id
   return {
     order_number: 1040, business_day_id: 'day1', token_no: 20, order_type: 'TAKEAWAY', table_name: null, customer_name: null,
     counter_name: 'POS 1', kitchen_status: 'IN_KITCHEN', tickets_total: 3, tickets_ready: 1, items_total: '4450.00',
-    created_at: '2026-12-13T11:48:00.000Z', ready_at: null, done_at: null, live_version: '10', ...overrides,
+    created_at: '2026-12-13T11:48:00.000Z', ready_at: null, done_at: null, live_version: '10', payment_state: 'UNPAID', ...overrides,
   };
 }
 
@@ -78,10 +78,14 @@ export function posStart(overrides: Partial<PosStart> = {}): PosStart {
   return {
     server_time: SERVER_TIME,
     day: DAY,
-    counters: [{ id: 'k1', name: 'POS 1' }, { id: 'k2', name: 'POS 2' }],
+    counters: [{ id: 'k1', name: 'POS 1', open_shift: null }, { id: 'k2', name: 'POS 2', open_shift: null }],
     tables: [{ id: 't1', name: 'T1' }, { id: 't4', name: 'T4' }],
     late_after_minutes: 15,
     board: { in_kitchen: [ROW_KITCHEN, ROW_TABLE], ready: [ROW_READY], truncated: false },
+    my_shift: null,
+    payment_methods: [],
+    bill_settings: { tax: null, receipt_header: null, receipt_footer: null },
+    unpaid_count: 3,
     ...overrides,
   };
 }
@@ -91,7 +95,7 @@ export function createdOrder(overrides: Partial<PosOrder> = {}): PosOrder {
   return {
     ...orderRow({ id: 'o9', order_number: 1043, token_no: 23, tickets_total: 2, tickets_ready: 0, items_total: '1440.00', created_at: '2026-12-13T12:00:01.000Z', live_version: '20' }),
     pos_table_id: null, pos_counter_id: 'k1', customer_phone: null, delivery_address: null,
-    taken_by: 'user-cashier', taken_by_name: 'Sana Riaz', done_by_name: null, last_batch_no: 1,
+    taken_by: 'user-cashier', taken_by_name: 'Sana Riaz', done_by_name: null, last_batch_no: 1, bill: null, credit_request: null,
     lines: [
       {
         id: 'l1', batch_no: 1, line_no: 1, kind: 'ITEM', parent_line_id: null, menu_item_id: 'a1', menu_item_size_id: 'b1', deal_part_id: null,

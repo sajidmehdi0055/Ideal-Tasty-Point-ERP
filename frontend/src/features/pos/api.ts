@@ -2,6 +2,31 @@ import { apiClient } from '../../lib/api-client';
 import { getPage, queryString, type PageResult } from '../../lib/paging';
 import type {
   AddLinesBody,
+  Bill,
+  BillSettings,
+  CashEntryBody,
+  CloseShiftBody,
+  Collection,
+  CollectionBody,
+  CollectionReceipt,
+  CreditDecisionBody,
+  CreditRequest,
+  CreditRequestStatus,
+  CustomerDetail,
+  CustomerInput,
+  CustomerPatch,
+  CustomerRow,
+  LedgerEntry,
+  OpenShiftBody,
+  PayAndSendResult,
+  PayLaterResult,
+  PaymentInput,
+  PaymentMethod,
+  PaymentMethodInput,
+  PaymentMethodPatch,
+  Receipt,
+  ShiftDetail,
+  ShiftSummary,
   AddonGroupInput,
   AddonGroupPatch,
   AddonGroupRow,
@@ -233,4 +258,153 @@ export async function listDays(query: { limit?: number; cursor?: string | null }
 /** 6.9: "not available today" and back (`menu.availability`). */
 export function setItemAvailability(itemId: string, available: boolean): Promise<Saved<MenuItemRow>> {
   return write<MenuItemRow>('PATCH', `/api/pos/menu/items/${id(itemId)}/availability`, { available });
+}
+
+// ---------------------------------------------------------------------------
+// POS-3 (docs/engineering/pos-3-contract.md 6.4 – 6.10): Pay & Send, pay
+// later, bills and receipts, shifts, customers and credit, bill settings,
+// payment methods, credit requests.
+// ---------------------------------------------------------------------------
+const withKey = (idempotencyKey: string) => ({ headers: { [IDEMPOTENCY_HEADER]: idempotencyKey } });
+
+/** 6.4: order + payment + tickets in one transaction (`201` paid, or `201` waiting for a credit approval). */
+export function payAndSend(body: CreateOrderBody & { payment: PaymentInput }, idempotencyKey: string): Promise<PayAndSendResult> {
+  return apiClient.post<PayAndSendResult>('/api/pos/orders/pay-and-send', body, withKey(idempotencyKey));
+}
+
+/** 6.5: pay an unpaid order of the open day (`201` paid, `202` waiting for a credit approval). */
+export function payOrder(orderId: string, body: PaymentInput, idempotencyKey: string): Promise<PayLaterResult> {
+  return apiClient.post<PayLaterResult>(`/api/pos/orders/${id(orderId)}/payments`, body, withKey(idempotencyKey));
+}
+
+/** 6.6: the paid bill and its receipt, or the computed unpaid bill (`bill: null`, receipt `UNPAID_BILL`). */
+export function getOrderBill(orderId: string): Promise<{ bill: Bill | null; receipt: Receipt }> {
+  return apiClient.get<{ bill: Bill | null; receipt: Receipt }>(`/api/pos/orders/${id(orderId)}/bill`);
+}
+export function getBill(billId: string): Promise<{ bill: Bill; receipt: Receipt }> {
+  return apiClient.get<{ bill: Bill; receipt: Receipt }>(`/api/pos/bills/${id(billId)}`);
+}
+/** 6.6: every press is one more counted reprint ("DUPLICATE (n)"). */
+export function reprintBill(billId: string): Promise<{ bill: Bill; receipt: Receipt }> {
+  return apiClient.post<{ bill: Bill; receipt: Receipt }>(`/api/pos/bills/${id(billId)}/reprint`, {});
+}
+export async function listUnpaidOrders(query: { day_id?: string; search?: string; limit?: number; cursor?: string | null } = {}): Promise<PageResult<PosOrderRow>> {
+  const result = await getPage<PosOrderRow>(`/api/pos/orders/unpaid${queryString({ ...query })}`);
+  return { rows: result.rows, nextCursor: result.nextCursor };
+}
+
+// --- Shifts (6.7) ----------------------------------------------------------
+export function openShift(body: OpenShiftBody): Promise<ShiftDetail> {
+  return apiClient.post<ShiftDetail>('/api/pos/shifts', body);
+}
+export function getCurrentShift(): Promise<{ shift: ShiftDetail | null }> {
+  return apiClient.get<{ shift: ShiftDetail | null }>('/api/pos/shifts/current');
+}
+export function getShift(shiftId: string): Promise<ShiftDetail> {
+  return apiClient.get<ShiftDetail>(`/api/pos/shifts/${id(shiftId)}`);
+}
+export function addCashEntry(shiftId: string, body: CashEntryBody, idempotencyKey: string): Promise<ShiftDetail> {
+  return apiClient.post<ShiftDetail>(`/api/pos/shifts/${id(shiftId)}/cash-entries`, body, withKey(idempotencyKey));
+}
+export function closeShift(shiftId: string, body: CloseShiftBody): Promise<ShiftDetail> {
+  return apiClient.post<ShiftDetail>(`/api/pos/shifts/${id(shiftId)}/close`, body);
+}
+export function reviewShift(shiftId: string, body: { note?: string }): Promise<ShiftDetail> {
+  return apiClient.post<ShiftDetail>(`/api/pos/shifts/${id(shiftId)}/review`, body);
+}
+export interface ShiftListQuery {
+  day_id?: string | undefined;
+  status?: 'OPEN' | 'CLOSED' | undefined;
+  reviewed?: boolean | undefined;
+  cashier_id?: string | undefined;
+  limit?: number | undefined;
+  cursor?: string | null | undefined;
+}
+/** 6.7: newest first; `X-Not-Reviewed-Count` gives the "Not reviewed" badge. */
+export async function listShifts(query: ShiftListQuery): Promise<PageResult<ShiftSummary> & { notReviewed: number | null }> {
+  const result = await getPage<ShiftSummary>(`/api/pos/shifts${queryString({ ...query })}`);
+  const header = result.headers.get('X-Not-Reviewed-Count');
+  const notReviewed = header !== null && /^\d+$/.test(header) ? Number(header) : null;
+  return { rows: result.rows, nextCursor: result.nextCursor, notReviewed };
+}
+
+// --- Customers (6.8) -------------------------------------------------------
+export interface CustomerListQuery {
+  search?: string | undefined;
+  credit_allowed?: boolean | undefined;
+  active?: boolean | undefined;
+  limit?: number | undefined;
+  cursor?: string | null | undefined;
+}
+export async function listCustomers(query: CustomerListQuery): Promise<PageResult<CustomerRow>> {
+  const result = await getPage<CustomerRow>(`/api/pos/customers${queryString({ ...query })}`);
+  return { rows: result.rows, nextCursor: result.nextCursor };
+}
+export function getCustomer(customerId: string): Promise<CustomerDetail> {
+  return apiClient.get<CustomerDetail>(`/api/pos/customers/${id(customerId)}`);
+}
+export async function listLedger(customerId: string, query: { limit?: number; cursor?: string | null }): Promise<PageResult<LedgerEntry>> {
+  const result = await getPage<LedgerEntry>(`/api/pos/customers/${id(customerId)}/ledger${queryString({ ...query })}`);
+  return { rows: result.rows, nextCursor: result.nextCursor };
+}
+export function createCustomer(body: CustomerInput): Promise<CustomerRow> {
+  return apiClient.post<CustomerRow>('/api/pos/customers', body);
+}
+export function updateCustomer(customerId: string, body: CustomerPatch): Promise<CustomerRow> {
+  return apiClient.patch<CustomerRow>(`/api/pos/customers/${id(customerId)}`, body);
+}
+export function addOpeningBalance(customerId: string, body: { amount: string; note: string }): Promise<CustomerRow> {
+  return apiClient.post<CustomerRow>(`/api/pos/customers/${id(customerId)}/opening-balance`, body);
+}
+export function collectPayment(
+  customerId: string,
+  body: CollectionBody,
+  idempotencyKey: string,
+): Promise<{ collection: Collection; receipt: CollectionReceipt; customer: CustomerRow }> {
+  return apiClient.post<{ collection: Collection; receipt: CollectionReceipt; customer: CustomerRow }>(
+    `/api/pos/customers/${id(customerId)}/collections`,
+    body,
+    withKey(idempotencyKey),
+  );
+}
+
+// --- Bill settings and payment methods (6.9) -------------------------------
+export function getBillSettings(): Promise<BillSettings> {
+  return apiClient.get<BillSettings>('/api/pos/bill-settings');
+}
+export function saveBillSettings(body: BillSettings): Promise<BillSettings> {
+  return apiClient.put<BillSettings>('/api/pos/bill-settings', body);
+}
+export function listPaymentMethods(query: { active?: boolean } = {}): Promise<PaymentMethod[]> {
+  return apiClient.get<PaymentMethod[]>(`/api/pos/payment-methods${queryString({ ...query })}`);
+}
+export function createPaymentMethod(body: PaymentMethodInput): Promise<PaymentMethod> {
+  return apiClient.post<PaymentMethod>('/api/pos/payment-methods', body);
+}
+export function updatePaymentMethod(methodId: string, body: PaymentMethodPatch): Promise<PaymentMethod> {
+  return apiClient.patch<PaymentMethod>(`/api/pos/payment-methods/${id(methodId)}`, body);
+}
+
+// --- Credit requests (6.10) ------------------------------------------------
+export async function listCreditRequests(query: { status?: CreditRequestStatus; limit?: number; cursor?: string | null } = {}): Promise<PageResult<CreditRequest>> {
+  const result = await getPage<CreditRequest>(`/api/pos/credit-requests${queryString({ ...query })}`);
+  return { rows: result.rows, nextCursor: result.nextCursor };
+}
+export function getCreditRequest(requestId: string): Promise<CreditRequest> {
+  return apiClient.get<CreditRequest>(`/api/pos/credit-requests/${id(requestId)}`);
+}
+/** 6.10: with the P1a headers when the decision comes from a notification. */
+export function decideCreditRequest(
+  requestId: string,
+  body: CreditDecisionBody,
+  notification?: { id: string; channel: string },
+): Promise<{ credit_request: CreditRequest; bill?: Bill; receipt?: Receipt }> {
+  return apiClient.post<{ credit_request: CreditRequest; bill?: Bill; receipt?: Receipt }>(
+    `/api/pos/credit-requests/${id(requestId)}/decision`,
+    body,
+    notification ? { headers: { 'X-Notification-Id': notification.id, 'X-Notification-Channel': notification.channel } } : {},
+  );
+}
+export function withdrawCreditRequest(requestId: string): Promise<{ credit_request: CreditRequest }> {
+  return apiClient.post<{ credit_request: CreditRequest }>(`/api/pos/credit-requests/${id(requestId)}/withdraw`, {});
 }

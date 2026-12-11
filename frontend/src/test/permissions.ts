@@ -55,6 +55,16 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   'pos.day.manage': ['pos.order.view'],
   'menu.availability': ['menu.view'],
   'kds.ticket.ready': ['kds.ticket.view'],
+  // POS-3 (docs/engineering/pos-3-contract.md 4.1).
+  'pos.shift.own': ['pos.order.view'],
+  'pos.cash.inout': ['pos.shift.own'],
+  'pos.payment.take': ['pos.order.view', 'pos.shift.own'],
+  'pos.payment.credit': ['pos.payment.take', 'customer.view'],
+  'pos.bill.reprint': ['pos.order.view'],
+  'pos.shift.manage': ['pos.order.view'],
+  'pos.credit.approve': ['customer.view'],
+  'customer.credit.manage': ['customer.view'],
+  'customer.credit.collect': ['customer.view', 'pos.shift.own'],
 };
 
 const entry = (group: string, code: string, label: string, owner_only = false): CatalogEntry => ({
@@ -113,6 +123,17 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('POS orders', 'pos.order.create', 'Take orders and add items to a sent order'),
   entry('POS orders', 'pos.order.done', 'Mark an order Done at hand-over (also closes tickets not marked Ready, after a confirmation)'),
   entry('POS orders', 'pos.day.manage', 'Start and close the business day'),
+  entry('POS payments', 'pos.shift.own', 'Open, see and close my own shift at a counter'),
+  entry('POS payments', 'pos.cash.inout', 'Cash in and cash out (with a reason) in my own shift'),
+  entry('POS payments', 'pos.payment.take', 'Take payments (Pay & Send, pay later) in my own shift'),
+  entry('POS payments', 'pos.payment.credit', 'Use Credit (udhaar) in a payment, and ask for approval over the limit'),
+  entry('POS payments', 'pos.bill.reprint', 'Reprint a receipt (printed "Duplicate")'),
+  entry('POS payments', 'pos.shift.manage', 'See every shift with its cash figures, close a shift left open, review closed shifts'),
+  entry('POS payments', 'pos.bill.setup', 'Payment methods, receipt text and the tax setting'),
+  entry('Customers and credit', 'pos.credit.approve', "Approve or reject a credit bill over the customer's limit"),
+  entry('Customers and credit', 'customer.view', 'Find customers; see their outstanding, limit and ledger'),
+  entry('Customers and credit', 'customer.credit.manage', 'Add and edit customers, credit allowed and limit, enter the opening balance'),
+  entry('Customers and credit', 'customer.credit.collect', "Receive a credit customer's payment at the counter (into my own shift)"),
   entry('Kitchen screens', 'kds.ticket.view', "See department tickets (a department screen: only its own department)"),
   entry('Kitchen screens', 'kds.ticket.ready', 'Mark tickets or lines Ready and take a Ready back'),
   entry('Administration', 'users.manage', 'Users, password resets, permissions', true),
@@ -132,8 +153,14 @@ export const STORE_KEEPER_CODES: PermissionCode[] = [
   'item.view', 'location.view', 'transfer.view', 'transfer.send', 'requisition.view', 'requisition.fulfil', 'count.view', 'count.enter',
 ];
 
-/** POS-2 4.1 Cashier starting values (migration 202612130010 part 16; pos.day.manage by owner O-2, 2026-12-11). */
-export const CASHIER_CODES: PermissionCode[] = ['menu.view', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage'];
+/**
+ * POS-2 4.1 Cashier starting values (migration 202612130010 part 16; pos.day.manage by owner O-2, 2026-12-11),
+ * POS-3 4.1 additions (migration 202612140010 part 16).
+ */
+export const CASHIER_CODES: PermissionCode[] = [
+  'menu.view', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
+  'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'customer.view', 'customer.credit.collect',
+];
 
 /** POS-2 4.1 Department screen (STATION) starting values: only kds.* codes, ever (4.3). */
 export const STATION_CODES: PermissionCode[] = ['kds.ticket.view', 'kds.ticket.ready'];
