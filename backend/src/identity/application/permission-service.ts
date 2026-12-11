@@ -9,6 +9,7 @@ import { userIdSchema, type Role } from '../domain/user.js';
 import type { RequestMeta } from './auth-service.js';
 import type { IdentityRepository, StandardLifetimes } from './identity-repository.js';
 import { requireUserManager } from './user-service.js';
+import { holdsApproverCode } from '../domain/approver.js';
 
 export interface PermissionMatrix {
   catalog: PermissionDefinition[];
@@ -65,7 +66,7 @@ export class PermissionService {
   constructor(
     private readonly repository: IdentityRepository,
     private readonly clock: () => Date,
-    /** What an approval phone falls back to when requisition.approve is lost (design 4.5). */
+    /** What an approval phone falls back to when its approver code is lost (design 4.5; approver.ts). */
     private readonly standard: StandardLifetimes = { idleMinutes: 30, maxHours: 12 },
   ) {}
 
@@ -109,8 +110,9 @@ export class PermissionService {
       const removedUnknown = [...before].filter(code => !isKnownPermission(code)).sort();
       if (added.length === 0 && removed.length === 0 && removedUnknown.length === 0) return;
       await tx.setRolePermissions(role, added, [...removed, ...removedUnknown], actor.userId, now);
-      // 4.5: an approval phone whose user lost requisition.approve falls back in the same transaction.
-      if (removed.includes('requisition.approve')) await tx.endIneligibleApprovalPhones({ role }, 'PERMISSION_CHANGED', now, this.standard);
+      // 4.5: an approval phone whose user no longer holds ANY approver code (requisition.approve,
+      // pos.credit.approve) falls back in the same transaction; each user is re-checked with holdsApproverCode.
+      if (holdsApproverCode(removed)) await tx.endIneligibleApprovalPhones({ role }, 'PERMISSION_CHANGED', now, this.standard);
       await tx.appendAudit({
         event_type: 'PERMISSIONS_CHANGED', actor: actorOf(actor), target_user_id: null, ip: meta.ip,
         details: { scope: 'ROLE', role, added, removed, ...(removedUnknown.length > 0 ? { removed_unknown: removedUnknown } : {}) },

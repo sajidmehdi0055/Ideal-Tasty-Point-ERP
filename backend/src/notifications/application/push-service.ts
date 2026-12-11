@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
+import { holdsApproverCode } from '../../identity/domain/approver.js';
 import { APPROVAL_PHONE_ROLES } from '../../identity/domain/session-class.js';
 import type { PgPushStore, SubscriptionRow } from '../persistence/pg-push-store.js';
 import { allowedEndpoint } from '../push/endpoint.js';
@@ -19,7 +20,7 @@ export interface DeviceView {
   device_label: string | null;
   endpoint_host: string;
   lock_screen_ack: boolean;
-  /** The Approve button can work on this device's notifications (tick + requisition.approve, not iOS). */
+  /** The Approve button can work on this device's notifications (tick + requisition.approve, not iOS; never for credit, M-2 / MINOR-B). */
   lock_screen_approve: boolean;
   /** The app should call POST /api/auth/session/approval-phone next (Owner / Manager, tick, this login). */
   approval_phone_eligible: boolean;
@@ -43,7 +44,14 @@ const idSchema = z.uuid();
 const TEST_INTERVAL_MS = 60_000;
 const NO_BUTTON_HOSTS = new Set(['web.push.apple.com']);
 
-const canApprove = (context: AuthContext) => context.permissions?.has('requisition.approve') ?? false;
+/**
+ * The lock-screen tick and the approval phone: any approver code (approver.ts;
+ * pos-3-contract.md 4.1, review MINOR-4). Re-review MINOR-B: used ONLY for the
+ * tick (subscribe / ack) and approval_phone_eligible.
+ */
+const canApprove = (context: AuthContext) => holdsApproverCode(context.permissions ?? []);
+/** The lock-screen Approve button: requisitions only (review M-2; no token is minted for a credit approval). */
+const canApproveFromLockScreen = (context: AuthContext) => context.permissions?.has('requisition.approve') ?? false;
 
 export class PushService {
   private readonly lastTest = new Map<string, number>();
@@ -64,7 +72,7 @@ export class PushService {
     const thisDevice = row.session_id === caller.sessionId;
     return {
       id: row.id, device_label: row.device_label, endpoint_host: host, lock_screen_ack: ack,
-      lock_screen_approve: ack && canApprove(caller.context) && !NO_BUTTON_HOSTS.has(host),
+      lock_screen_approve: ack && canApproveFromLockScreen(caller.context) && !NO_BUTTON_HOSTS.has(host),
       approval_phone_eligible: ack && thisDevice && canApprove(caller.context) && APPROVAL_PHONE_ROLES.has(caller.context.role),
       this_device: thisDevice, created_at: row.created_at.toISOString(), last_success_at: row.last_success_at?.toISOString() ?? null,
     };
@@ -75,7 +83,7 @@ export class PushService {
     const input = subscribeSchema.parse(body);
     const endpoint = allowedEndpoint(input.endpoint, this.config.hosts);
     if (!endpoint) throw new AppError(400, 'PUSH_ENDPOINT_NOT_ALLOWED', 'This browser\'s push service is not allowed');
-    // The screen-lock tick only means something for a person who can approve demands (4.4).
+    // The screen-lock tick only means something for a person who can approve (demands or credit; 4.4, POS-3 4.1).
     const ack = input.lock_screen_ack === undefined ? undefined : input.lock_screen_ack && canApprove(caller.context);
     const { row, created } = await this.store.subscribe({ userId: caller.context.userId, sessionId: caller.sessionId }, {
       endpoint, p256dh: input.keys.p256dh, auth: input.keys.auth, deviceLabel: input.device_label ?? null,
@@ -88,7 +96,7 @@ export class PushService {
     const subscriptionId = idSchema.safeParse(id);
     const input = ackSchema.parse(body);
     if (input.ack && !canApprove(caller.context)) {
-      throw new AppError(403, 'FORBIDDEN', 'Only a person who can approve demands can turn on Approve from the lock screen');
+      throw new AppError(403, 'FORBIDDEN', 'Only a person who can approve demands or credit can turn on Approve from the lock screen');
     }
     const row = subscriptionId.success ? await this.store.setLockScreenAck({ userId: caller.context.userId, sessionId: caller.sessionId }, subscriptionId.data, input.ack) : null;
     if (!row) throw notFound();

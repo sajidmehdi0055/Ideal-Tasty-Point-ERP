@@ -59,6 +59,16 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'pos.day.manage': ['pos.order.view'],
   'menu.availability': ['menu.view'],
   'kds.ticket.ready': ['kds.ticket.view'],
+  // POS-3 (docs/engineering/pos-3-contract.md 4.1).
+  'pos.shift.own': ['pos.order.view'],
+  'pos.cash.inout': ['pos.shift.own'],
+  'pos.payment.take': ['pos.order.view', 'pos.shift.own'],
+  'pos.payment.credit': ['pos.payment.take', 'customer.view'],
+  'pos.bill.reprint': ['pos.order.view'],
+  'pos.shift.manage': ['pos.order.view'],
+  'pos.credit.approve': ['customer.view'],
+  'customer.credit.manage': ['customer.view'],
+  'customer.credit.collect': ['customer.view', 'pos.shift.own'],
 };
 
 export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze([
@@ -112,6 +122,18 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('POS orders', 'pos.order.create', 'Take orders and add items to a sent order'),
   p('POS orders', 'pos.order.done', 'Mark an order Done at hand-over (also closes tickets not marked Ready, after a confirmation)'),
   p('POS orders', 'pos.day.manage', 'Start and close the business day'),
+  // POS-3 (docs/engineering/pos-3-contract.md 4.1).
+  p('POS payments', 'pos.shift.own', 'Open, see and close my own shift at a counter'),
+  p('POS payments', 'pos.cash.inout', 'Cash in and cash out (with a reason) in my own shift'),
+  p('POS payments', 'pos.payment.take', 'Take payments (Pay & Send, pay later) in my own shift'),
+  p('POS payments', 'pos.payment.credit', 'Use Credit (udhaar) in a payment, and ask for approval over the limit'),
+  p('POS payments', 'pos.bill.reprint', 'Reprint a receipt (printed "Duplicate")'),
+  p('POS payments', 'pos.shift.manage', 'See every shift with its cash figures, close a shift left open, review closed shifts'),
+  p('POS payments', 'pos.bill.setup', 'Payment methods, receipt text and the tax setting'),
+  p('Customers and credit', 'pos.credit.approve', "Approve or reject a credit bill over the customer's limit"),
+  p('Customers and credit', 'customer.view', 'Find customers; see their outstanding, limit and ledger'),
+  p('Customers and credit', 'customer.credit.manage', 'Add and edit customers, credit allowed and limit, enter the opening balance'),
+  p('Customers and credit', 'customer.credit.collect', "Receive a credit customer's payment at the counter (into my own shift)"),
   p('Kitchen screens', 'kds.ticket.view', 'See department tickets (a department screen: only its own department)'),
   p('Kitchen screens', 'kds.ticket.ready', 'Mark tickets or lines Ready and take a Ready back'),
   p('Administration', 'users.manage', 'Users, password resets, permissions', true),
@@ -210,10 +232,13 @@ export const STORE_KEEPER_STARTING_CODES: readonly string[] = Object.freeze(
 /**
  * Cashier starting permissions (POS-2, pos-2-contract.md 4.1; seeded by
  * migration 202612130010_pos_orders_kds): the menu, the order codes and the
- * business day (owner O-2, 2026-12-11).
+ * business day (owner O-2, 2026-12-11); POS-3 (pos-3-contract.md 4.1, seeded
+ * by 202612140010_pos_bills_payments_shifts): own shift, cash in / out,
+ * payments incl. credit, reprint, customers (view) and credit collection.
  */
 export const CASHIER_STARTING_CODES: readonly string[] = Object.freeze([
   'menu.view', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
+  'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'customer.view', 'customer.credit.collect',
 ]);
 
 /** Department screen starting permissions (ADR-0023 D-01; seeded by 202612130010): the two kds.* codes. */

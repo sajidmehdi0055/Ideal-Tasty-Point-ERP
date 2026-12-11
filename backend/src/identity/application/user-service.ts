@@ -221,7 +221,7 @@ export class UserService {
       // A new role starts from that role's permissions: personal Allow/Block settings are cleared.
       const overridesCleared = changes.role !== undefined ? await tx.findOverrides(userId) : [];
       if (overridesCleared.length > 0) await tx.setOverrides(userId, overridesCleared.map(o => o.code), [], actor.userId, now);
-      // 4.5: a role change away from Owner / Manager (or losing requisition.approve with it) ends approval phones now.
+      // 4.5: a role change away from Owner / Manager (or losing every approver code with it, approver.ts) ends approval phones now.
       if (changes.role !== undefined) await tx.endIneligibleApprovalPhones({ userId }, 'ROLE_CHANGED', now, this.standard);
       const changed = Object.keys(changes) as (keyof typeof changes)[];
       await tx.appendAudit({
