@@ -46,9 +46,19 @@ export function encodeCursor(values: readonly (string | number)[]): string {
   return Buffer.from(JSON.stringify(values), 'utf8').toString('base64url');
 }
 
+/** True when a decoded cursor value holds a NUL character in any string (PostgreSQL text cannot carry one). */
+function holdsNul(value: unknown): boolean {
+  if (typeof value === 'string') return value.includes('\u0000');
+  if (Array.isArray(value)) return value.some(holdsNul);
+  if (typeof value === 'object' && value !== null) return Object.entries(value).some(([key, entry]) => key.includes('\u0000') || holdsNul(entry));
+  return false;
+}
+
 /**
  * A cursor parameter that decodes to the given tuple shape. Anything that is
- * not a cursor this server wrote fails validation (400 VALIDATION_ERROR).
+ * not a cursor this server wrote fails validation (400 VALIDATION_ERROR),
+ * also a forged one with a NUL character in any of its strings (POS-3
+ * security review MINOR-1: PostgreSQL refuses NUL in text, which was a 500).
  */
 export function cursorParam<T extends z.ZodType>(shape: T) {
   return z.string().max(CURSOR_MAX_LENGTH).transform((value, ctx): z.infer<T> => {
@@ -56,6 +66,7 @@ export function cursorParam<T extends z.ZodType>(shape: T) {
     try {
       if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new Error('not base64url');
       decoded = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
+      if (holdsNul(decoded)) throw new Error('NUL in cursor');
     } catch {
       ctx.addIssue({ code: 'custom', message: 'cursor is not valid; use the X-Next-Cursor value of the previous page' });
       return z.NEVER;

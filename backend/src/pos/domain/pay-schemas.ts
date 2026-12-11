@@ -16,6 +16,18 @@ export const moneyZero = z.string().regex(MONEY, MONEY_MESSAGE).transform(normal
 /** > 0 */
 export const moneyPositive = moneyZero.refine(value => value !== '0.00', 'must be more than 0');
 
+/**
+ * The largest amount a person may type for an opening balance, a credit limit,
+ * a collection or a cash in / out (security review N-3): numeric(14,2) sums
+ * (balances, the drawer) can never overflow into a 500.
+ */
+export const MONEY_INPUT_MAX = '99999999.99';
+const withinInputMax = (value: string) => value.split('.')[0]!.length <= 8;
+const cappedMessage = (field: string) => `${field} can be at most Rs 99,999,999.99`;
+/** moneyZero / moneyPositive at most MONEY_INPUT_MAX, with a plain message naming the field. */
+export const moneyZeroCapped = (field: string) => moneyZero.refine(withinInputMax, cappedMessage(field));
+export const moneyPositiveCapped = (field: string) => moneyPositive.refine(withinInputMax, cappedMessage(field));
+
 const codePoints = (value: string) => [...value].length;
 /** A free text (6.1): POS-2 order text rules (U+FE0E / U+FE0F stripped), trimmed; empty -> null; min … max characters. */
 export const optionalNote = (min: number, max: number, field: string) => freeText(max, field)
@@ -66,7 +78,7 @@ export const shiftOpenSchema = z.object({
 
 export const cashEntrySchema = z.object({
   kind: z.enum(['CASH_IN', 'CASH_OUT']),
-  amount: moneyPositive,
+  amount: moneyPositiveCapped('Amount'),
   reason: requiredNote(3, 200, 'Reason'),
 }).strict();
 
@@ -101,7 +113,7 @@ export const customerCreateSchema = z.object({
   name: customerName,
   phone: phoneText,
   credit_allowed: z.boolean(),
-  credit_limit: moneyZero,
+  credit_limit: moneyZeroCapped('Credit limit'),
   note: optionalNote(3, 200, 'Note'),
 }).strict();
 export type CustomerCreateInput = z.infer<typeof customerCreateSchema>;
@@ -110,17 +122,17 @@ export const customerPatchSchema = z.object({
   name: customerName.optional(),
   phone: phoneText.optional(),
   credit_allowed: z.boolean().optional(),
-  credit_limit: moneyZero.optional(),
+  credit_limit: moneyZeroCapped('Credit limit').optional(),
   note: optionalNote(3, 200, 'Note'),
   active: z.boolean().optional(),
 }).strict().refine(value => Object.values(value).some(field => field !== undefined), 'At least one editable field is required');
 export type CustomerPatchInput = z.infer<typeof customerPatchSchema>;
 
-export const openingBalanceSchema = z.object({ amount: moneyPositive, note: requiredNote(3, 200, 'Note') }).strict();
+export const openingBalanceSchema = z.object({ amount: moneyPositiveCapped('Opening balance'), note: requiredNote(3, 200, 'Note') }).strict();
 
 export const collectionSchema = z.object({
   method_id: idSchema,
-  amount: moneyPositive,
+  amount: moneyPositiveCapped('Amount'),
   tendered: moneyPositive.optional(),
   reference: referenceText,
   note: optionalNote(3, 200, 'Note'),
@@ -138,17 +150,25 @@ export type CustomersQuery = z.infer<typeof customersQuerySchema>;
 
 export const ledgerQuerySchema = z.object({
   limit: limitParam.default(PAGE_DEFAULT_LIMIT),
-  cursor: cursorParam(z.tuple([z.number().int().min(1)])).optional(),
+  // entry_no is a PostgreSQL integer: a forged cursor above its range is a 400, not a cast error (security review MINOR-2).
+  cursor: cursorParam(z.tuple([z.number().int().min(1).max(2147483647)])).optional(),
 }).strict();
 export type LedgerQuery = z.infer<typeof ledgerQuerySchema>;
 
 /* ---------- bill settings and payment methods (6.9) ---------- */
 
-/** A receipt text: several lines; each line trimmed at its end, the whole trimmed; no hidden characters except line breaks. */
+/** Receipt header / footer lines (security review N-4): a receipt cannot be padded with many lines. */
+export const RECEIPT_TEXT_MAX_LINES = 8;
+/**
+ * A receipt text: several lines; each line trimmed at its end, the whole trimmed, a run of
+ * blank lines collapsed to one; at most 8 lines; no hidden characters except line breaks.
+ */
 const receiptText = (max: number, field: string) => z.string().max(4 * max)
-  .transform(value => value.replace(/\r\n?/g, '\n').split('\n').map(line => line.replace(/[︎️]/gu, '').trimEnd()).join('\n').trim())
+  .transform(value => value.replace(/\r\n?/g, '\n').split('\n').map(line => line.replace(/[︎️]/gu, '').trimEnd()).join('\n').trim()
+    .replace(/\n{3,}/g, '\n\n'))
   .refine(value => value.split('\n').every(noRefusedLine), refusedMessage(field))
   .refine(value => codePoints(value) <= max, `${field}: at most ${max} characters`)
+  .refine(value => value.split('\n').length <= RECEIPT_TEXT_MAX_LINES, `${field}: at most ${RECEIPT_TEXT_MAX_LINES} lines`)
   .transform(value => (value === '' ? null : value)).nullable();
 const noRefusedLine = (line: string) => noRefused(line);
 
