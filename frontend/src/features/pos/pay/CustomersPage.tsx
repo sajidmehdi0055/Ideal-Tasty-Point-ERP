@@ -210,7 +210,8 @@ function CustomerDrawer({
   const [detail, setDetail] = useState<CustomerDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [token, setToken] = useState(0);
-  const [ledger, setLedger] = useState<{ rows: LedgerEntry[]; more: 'idle' | 'loading' | 'error'; done: boolean }>({ rows: [], more: 'idle', done: false });
+  // `cursor`: the X-Next-Cursor of the last ledger page read (6.1 paging); null until the first "More" (the detail's newest 20 carry none).
+  const [ledger, setLedger] = useState<{ rows: LedgerEntry[]; more: 'idle' | 'loading' | 'error'; done: boolean; cursor: string | null }>({ rows: [], more: 'idle', done: false, cursor: null });
   const [dialog, setDialog] = useState<'EDIT' | 'COLLECT' | 'OPENING' | null>(null);
   const [printing, setPrinting] = useState<ReactNode | null>(null);
   const donePrinting = useCallback(() => setPrinting(null), []);
@@ -221,7 +222,7 @@ function CustomerDrawer({
       answer => {
         if (ignore) return;
         setDetail(answer);
-        setLedger({ rows: answer.ledger, more: 'idle', done: answer.ledger.length < LEDGER_PAGE_SIZE });
+        setLedger({ rows: answer.ledger, more: 'idle', done: answer.ledger.length < LEDGER_PAGE_SIZE, cursor: null });
       },
       (failure: unknown) => {
         if (!ignore) setError(describePosError(failure));
@@ -238,11 +239,19 @@ function CustomerDrawer({
   }
 
   function loadMoreLedger() {
-    const last = ledger.rows[ledger.rows.length - 1];
-    if (!last) return;
+    if (ledger.rows.length === 0) return;
     setLedger(current => ({ ...current, more: 'loading' }));
-    listLedger(customerId, { limit: LEDGER_PAGE_SIZE, cursor: String(last.entry_no) }).then(
-      page => setLedger(current => ({ rows: [...current.rows, ...page.rows.filter(row => !current.rows.some(known => known.entry_no === row.entry_no))], more: 'idle', done: page.nextCursor === null })),
+    // The server's cursor is opaque (X-Next-Cursor, 6.1): the first "More" reads the newest rows again with one page more
+    // (those already shown are skipped), later ones continue from the cursor of the page before.
+    const query = ledger.cursor ? { limit: LEDGER_PAGE_SIZE, cursor: ledger.cursor } : { limit: ledger.rows.length + LEDGER_PAGE_SIZE };
+    listLedger(customerId, query).then(
+      page =>
+        setLedger(current => ({
+          rows: [...current.rows, ...page.rows.filter(row => !current.rows.some(known => known.entry_no === row.entry_no))],
+          more: 'idle',
+          done: page.nextCursor === null,
+          cursor: page.nextCursor,
+        })),
       () => setLedger(current => ({ ...current, more: 'error' })),
     );
   }

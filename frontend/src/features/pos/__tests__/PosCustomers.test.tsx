@@ -74,6 +74,38 @@ describe('Customers (13.8)', () => {
     expect(await within(drawer).findByRole('button', { name: 'Opening balance' })).toBeInTheDocument();
   });
 
+  it('ledger "Load more" pages with the server\'s opaque X-Next-Cursor (integration §20): the first reads one page more without a cursor, the next sends the cursor', async () => {
+    const entry = (n: number) => ({ entry_no: n, kind: 'CHARGE' as const, amount: '10.00', balance_after: `${n * 10}.00`, bill_number: n, order_number: n, collection_number: null, credit_request_number: null, note: null, created_by_name: 'Sana Riaz', created_at: '2026-12-12T10:00:00.000Z' });
+    const range = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, i) => entry(from - i));
+    const api = stubApi({
+      'GET /api/pos/customers': () => json([ALI]),
+      'GET /api/pos/customers/cu1': () => json(customerDetail({ ledger: range(50, 31) })),
+      'GET /api/pos/customers/cu1/ledger': ({ url }) =>
+        url.searchParams.get('cursor') === null
+          ? new Response(JSON.stringify(range(50, 11)), { status: 200, headers: { 'Content-Type': 'application/json', 'X-Next-Cursor': 'WzExXQ' } })
+          : json(range(10, 1)),
+    });
+    const user = userEvent.setup();
+    renderWithAuth(<CustomersPage />, { role: 'CASHIER', route: '/pos/customers' });
+    await screen.findByRole('table', { name: 'Customers' });
+    await user.click(within(screen.getByTestId('customer-cu1')).getByRole('button', { name: 'Ali Traders' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Customer' });
+    await within(drawer).findByTestId('ledger-31');
+    await user.click(within(drawer).getByRole('button', { name: 'Load more entries' }));
+    await within(drawer).findByTestId('ledger-11');
+    let calls = api.calls('GET', '/api/pos/customers/cu1/ledger');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url.searchParams.get('limit')).toBe('40');
+    expect(calls[0]!.url.searchParams.has('cursor')).toBe(false);
+    expect(within(drawer).getAllByTestId(/^ledger-\d+$/)).toHaveLength(40);
+    await user.click(within(drawer).getByRole('button', { name: 'Load more entries' }));
+    await within(drawer).findByTestId('ledger-1');
+    calls = api.calls('GET', '/api/pos/customers/cu1/ledger');
+    expect(calls[1]!.url.searchParams.get('cursor')).toBe('WzExXQ');
+    expect(calls[1]!.url.searchParams.get('limit')).toBe('20');
+    expect(within(drawer).queryByRole('button', { name: 'Load more entries' })).not.toBeInTheDocument();
+  });
+
   it('edit asks "This change is recorded" before saving credit allowed / limit; switching credit off with an advance shows "Advance Rs X cannot be used while credit is off"', async () => {
     const api = stubApi({
       'GET /api/pos/customers': () => json([ALI_ADVANCE]),
