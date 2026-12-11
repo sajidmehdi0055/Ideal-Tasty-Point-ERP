@@ -346,7 +346,7 @@ function MethodDialog({ method, onSaved, onClose }: { method: PaymentMethod | nu
       }
     >
       <div className="flex flex-col gap-3">
-        <Input label="Name" value={name} maxLength={45} onChange={event => setName(event.target.value)} error={nameError} required autoFocus hint="e.g. JazzCash, Easypaisa, Bank card" />
+        <Input label="Name" value={name} maxLength={45} onChange={event => setName(event.target.value)} error={nameError} required autoFocus data-autofocus hint="e.g. JazzCash, Easypaisa, Bank card" />
         {!method ? (
           <div role="radiogroup" aria-label="Kind" className="grid grid-cols-2 gap-2">
             {(['CARD', 'ONLINE'] as const).map(value => (

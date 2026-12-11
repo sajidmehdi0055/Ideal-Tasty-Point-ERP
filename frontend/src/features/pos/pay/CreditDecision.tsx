@@ -230,6 +230,7 @@ export function CreditRequestCard({
         <label className="flex flex-col gap-1 text-xs font-semibold text-ink">
           Note for the cashier (optional)
           <textarea
+            data-autofocus
             value={note}
             rows={2}
             maxLength={DECISION_NOTE_MAX + 20}

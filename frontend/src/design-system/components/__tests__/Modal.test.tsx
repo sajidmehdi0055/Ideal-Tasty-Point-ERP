@@ -285,4 +285,70 @@ describe("Modal and the native close event", () => {
     });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  describe("initial focus (POS-3 21, QA MINOR-1)", () => {
+    /** A browser's showModal(): opens and moves focus to the first focusable element (the ✕ button). */
+    function browserShowModal() {
+      return vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(function (this: HTMLDialogElement) {
+        this.setAttribute("open", "");
+        this.querySelector<HTMLElement>("button, input, textarea, select, [tabindex]")?.focus();
+      });
+    }
+
+    function FocusHarness({ mark, disabled = false }: { mark: boolean; disabled?: boolean }) {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <Button onClick={() => setOpen(true)}>Open dialog</Button>
+          <Modal open={open} title="Cash in" onClose={() => setOpen(false)}>
+            <input aria-label="Reason first" />
+            <input aria-label="Amount" disabled={disabled} {...(mark ? { "data-autofocus": "" } : {})} />
+          </Modal>
+        </>
+      );
+    }
+
+    it("focuses the field marked data-autofocus after showModal(), not the Close button", async () => {
+      const spy = browserShowModal();
+      render(<FocusHarness mark />);
+      await userEvent.click(screen.getByRole("button", { name: "Open dialog" }));
+      expect(spy).toHaveBeenCalled();
+      expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Amount" }));
+      spy.mockRestore();
+    });
+
+    it("also under StrictMode (the open effect runs twice)", async () => {
+      const spy = browserShowModal();
+      render(
+        <StrictMode>
+          <FocusHarness mark />
+        </StrictMode>,
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Open dialog" }));
+      expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Amount" }));
+      spy.mockRestore();
+    });
+
+    it("without a marked field (or a disabled one) keeps the browser's choice: the Close button", async () => {
+      const spy = browserShowModal();
+      const { unmount } = render(<FocusHarness mark={false} />);
+      await userEvent.click(screen.getByRole("button", { name: "Open dialog" }));
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close dialog" }));
+      unmount();
+      render(<FocusHarness mark disabled />);
+      await userEvent.click(screen.getByRole("button", { name: "Open dialog" }));
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close dialog" }));
+      spy.mockRestore();
+    });
+
+    it("focus still returns to the opener when the dialog closes", async () => {
+      const spy = browserShowModal();
+      render(<FocusHarness mark />);
+      const opener = screen.getByRole("button", { name: "Open dialog" });
+      await userEvent.click(opener);
+      await userEvent.click(screen.getByRole("button", { name: "Close dialog" }));
+      expect(document.activeElement).toBe(opener);
+      spy.mockRestore();
+    });
+  });
 });

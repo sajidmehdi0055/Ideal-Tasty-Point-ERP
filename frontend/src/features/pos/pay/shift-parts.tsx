@@ -148,6 +148,7 @@ export function OpenShiftDialog({
           hint="Count the drawer and type what you find (may be 0)."
           required
           autoFocus
+          data-autofocus
         />
         {error ? (
           <p role="alert" className="text-[13px] font-medium text-danger-700">
@@ -242,7 +243,7 @@ export function CashEntryDialog({
             In the drawer now: <strong className="text-ink">{formatRs(drawer)}</strong>
           </p>
         ) : null}
-        <Input label="Amount" inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} error={amountError} required autoFocus />
+        <Input label="Amount" inputMode="decimal" value={amount} onChange={event => setAmount(event.target.value)} error={amountError} required autoFocus data-autofocus />
         <Input
           label="Reason"
           value={reason}
@@ -380,7 +381,7 @@ export function CloseShiftDialog({
             </p>
           </div>
           <div className="sm:col-span-1">
-            <Input label="Counted cash" inputMode="decimal" value={counted} onChange={event => setCounted(event.target.value)} required autoFocus />
+            <Input label="Counted cash" inputMode="decimal" value={counted} onChange={event => setCounted(event.target.value)} required autoFocus data-autofocus />
           </div>
           <div className="rounded-control border border-line px-3 py-2">
             <p className="text-[12px] font-semibold text-ink-muted">Difference</p>

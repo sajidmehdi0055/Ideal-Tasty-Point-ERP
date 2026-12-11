@@ -808,6 +808,8 @@ function PartRow({
               value={part.tendered}
               // The cashier types the note the customer gave (13.4: focused; numeric keypad on touch).
               autoFocus={first}
+              // QA MINOR-1 (21): the Modal focuses it right after showModal(); autoFocus covers a part added later.
+              data-autofocus={first ? '' : undefined}
               onChange={event => onChange({ tendered: event.target.value })}
               className={`${field} ${problem && part.tendered.trim() !== '' ? 'border-danger-600' : 'border-line-strong'}`}
             />

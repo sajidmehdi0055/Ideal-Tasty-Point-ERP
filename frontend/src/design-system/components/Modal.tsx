@@ -67,12 +67,25 @@ interface ModalProps {
   notice?: ReactNode;
 }
 
+/** The first enabled element marked `data-autofocus` inside the dialog (not inside a stacked one), or null. */
+function initialFocusOf(dialog: HTMLDialogElement): HTMLElement | null {
+  for (const element of dialog.querySelectorAll<HTMLElement>('[data-autofocus]')) {
+    if (element.closest('dialog') !== dialog) continue;
+    if ((element as HTMLInputElement).disabled) continue;
+    return element;
+  }
+  return null;
+}
+
 /**
  * Built on the native <dialog> element: focus trap and top-layer stacking
  * for free. Escape is handled here (not by the browser's own cancel) so the
  * `dismissible` and `dirty` guards apply to it; focus returns to the element
  * that opened the dialog when it closes. Below 768px it is a full-screen
  * sheet with the header and footer fixed and the body scrolling.
+ * Initial focus: the first enabled element marked `data-autofocus` (e.g.
+ * `<Input data-autofocus … />`) right after the dialog opens; without one,
+ * where the browser puts it (the first focusable element, the ✕ button).
  */
 export function Modal({
   open,
@@ -120,7 +133,13 @@ export function Modal({
     const dialog = dialogRef.current;
     if (!dialog || !open) return;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (!dialog.open) dialog.showModal();
+    if (!dialog.open) {
+      dialog.showModal();
+      // showModal() moves focus to the first focusable element (the ✕ "Close dialog" button), and a
+      // React `autoFocus` inside a closed dialog was lost before it opened. A field marked
+      // `data-autofocus` takes the focus instead; without one the browser's choice stays.
+      initialFocusOf(dialog)?.focus();
+    }
     return () => {
       if (dialog.open) {
         // Guards a close() whose `close` event fires synchronously (jsdom, some polyfills):

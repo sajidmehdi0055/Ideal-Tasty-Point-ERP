@@ -546,7 +546,7 @@ export function CustomerFormDialog({
             {customer && active !== customer.active ? `, ${active ? 'switched on' : 'switched off'}` : ''}. Save it?
           </p>
         ) : null}
-        <Input label="Name" value={name} maxLength={NAME_MAX + 10} onChange={event => setName(event.target.value)} error={name !== '' ? nameError : undefined} required autoFocus />
+        <Input label="Name" value={name} maxLength={NAME_MAX + 10} onChange={event => setName(event.target.value)} error={name !== '' ? nameError : undefined} required autoFocus data-autofocus />
         <Input label="Phone" value={phone} inputMode="tel" onChange={event => setPhone(event.target.value)} error={phone !== '' ? phoneError : undefined} required />
         <Checkbox label="Credit allowed (udhaar)" checked={creditAllowed} onChange={setCreditAllowed} />
         <Input label="Credit limit (Rs)" value={limit} inputMode="decimal" onChange={event => setLimit(event.target.value)} error={limitError} required />
@@ -619,7 +619,7 @@ function OpeningBalanceDialog({ customer, onSaved, onClose }: { customer: Custom
         <p className="text-[13px] text-ink-secondary">
           The amount the customer owes from the old register, entered once. It cannot be changed afterwards. An old advance from the register cannot be entered in POS-3 (it waits for an owner decision).
         </p>
-        <Input label="Amount owed (Rs)" value={amount} inputMode="decimal" onChange={event => setAmount(event.target.value)} error={amountError} required autoFocus />
+        <Input label="Amount owed (Rs)" value={amount} inputMode="decimal" onChange={event => setAmount(event.target.value)} error={amountError} required autoFocus data-autofocus />
         <Input label="Note" value={note} maxLength={REASON_MAX + 10} onChange={event => setNote(event.target.value)} hint='e.g. "Register page 12" (at least 3 characters)' required />
         {error ? (
           <p role="alert" className="text-[13px] font-medium text-danger-700">
@@ -771,7 +771,7 @@ function CollectionDialog({
         ) : null}
         <div className="flex items-end gap-2">
           <div className="flex-1">
-            <Input label="Amount" value={amount} inputMode="decimal" onChange={event => setAmount(event.target.value)} required autoFocus />
+            <Input label="Amount" value={amount} inputMode="decimal" onChange={event => setAmount(event.target.value)} required autoFocus data-autofocus />
           </div>
           {outstanding > 0n ? (
             <Button variant="secondary" className="mb-0.5" onClick={() => setAmount(fromPaisa(outstanding).replace(/\.00$/, ''))}>
