@@ -24,7 +24,7 @@ import {
 import { UsersIcon } from '../../design-system/icons';
 import { useCurrentUser } from '../../lib/auth';
 import { can, ROLE_LABELS } from '../../lib/auth-types';
-import { formatDateTime } from '../../lib/format';
+import { formatDate, formatDateTime, formatTime } from '../../lib/format';
 import { createUser, listUsers, resetUserPassword, revokeUserSessions, updateUser } from './api';
 import { describeUsersError, userStatus } from './messages';
 import type { CreateUserInput, UpdateUserInput, UserSummary } from './types';
@@ -211,8 +211,17 @@ function UsersContent({ currentUserId }: { currentUserId: string }) {
                 </DataCell>
               ) : null}
               {show('last_login') ? (
-                <DataCell>
-                  {user.last_login_at ? formatDateTime(user.last_login_at) : <span className="text-ink-muted">Never</span>}
+                // POS-2 re-check C-f (pos-3-contract 15): date and time on two lines, so the column fits at 1366 × 768
+                // (one line "11 Dec 2026, 14:41" was cut to "11 Dec 2026, 14:…").
+                <DataCell wrap>
+                  {user.last_login_at ? (
+                    <span className="flex flex-col py-1 leading-tight" title={formatDateTime(user.last_login_at)} data-testid="last-login">
+                      <span className="whitespace-nowrap">{formatDate(user.last_login_at)}</span>
+                      <span className="whitespace-nowrap text-xs text-ink-muted">{formatTime(user.last_login_at)}</span>
+                    </span>
+                  ) : (
+                    <span className="text-ink-muted">Never</span>
+                  )}
                 </DataCell>
               ) : null}
               {show('actions') ? (
