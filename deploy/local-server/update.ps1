@@ -149,9 +149,21 @@ function Assert-PreUpdateCheck([string]$AppDir) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return }
     $problems = @(Invoke-ItpOwnerSql $settings $paths (Get-Content -LiteralPath $file -Raw) | Where-Object { "$_".Trim() -ne '' })
     if ($problems.Count -gt 0) {
-        Write-Host 'These names in POS setup look the same (hidden characters are shown as <U+....>):' -ForegroundColor Red
-        foreach ($line in $problems) { Write-Host ('  ' + $line) -ForegroundColor Red }
-        throw 'some names look the same (listed above). Open POS setup, rename one of them, then run the update again. Nothing was changed.'
+        # The open-day line (POS-3 update) has its own heading; every other line is a look-alike name.
+        $openDay = @($problems | Where-Object { "$_".Trim() -like 'A business day is open*' })
+        $names = @($problems | Where-Object { "$_".Trim() -notlike 'A business day is open*' })
+        $todo = @()
+        if ($names.Count -gt 0) {
+            Write-Host 'These names in POS setup look the same (hidden characters are shown as <U+....>):' -ForegroundColor Red
+            foreach ($line in $names) { Write-Host ('  ' + $line) -ForegroundColor Red }
+            $todo += 'open POS setup and rename one of the names that look the same (listed above)'
+        }
+        if ($openDay.Count -gt 0) {
+            Write-Host 'A business day is still open in POS:' -ForegroundColor Red
+            foreach ($line in $openDay) { Write-Host ('  ' + "$line".Trim()) -ForegroundColor Red }
+            $todo += 'close the business day in POS (Business days)'
+        }
+        throw ('the data is not ready for this update. First ' + ($todo -join ', and ') + '; then run the update again. Nothing was changed.')
     }
 }
 
