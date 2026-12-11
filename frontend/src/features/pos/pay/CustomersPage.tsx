@@ -447,7 +447,8 @@ export function CustomerFormDialog({
   const phoneError = !PHONE_PATTERN.test(phone.trim()) ? 'Type the phone like 0300-1234567.' : undefined;
   const limitPaisa = parseAmount(limit);
   const limitError = limitPaisa === null ? 'Type the limit like 5000 (0 = no credit).' : undefined;
-  const noteError = note.trim().length > NOTE_MAX ? `At most ${NOTE_MAX} characters.` : undefined;
+  const noteLength = note.trim().length;
+  const noteError = noteLength > 0 && (noteLength < REASON_MIN || noteLength > NOTE_MAX) ? `A note has ${REASON_MIN} to ${NOTE_MAX} characters (or none).` : undefined;
   const valid = !nameError && !phoneError && !limitError && !noteError;
   const advance = customer ? paisaOf(customer.advance) : 0n;
 
@@ -601,7 +602,7 @@ function OpeningBalanceDialog({ customer, onSaved, onClose }: { customer: Custom
     >
       <div className="flex flex-col gap-3">
         <p className="text-[13px] text-ink-secondary">
-          The amount the customer owes from the old register, entered once. It cannot be changed afterwards. An old advance cannot be entered here: take it as a payment after the opening.
+          The amount the customer owes from the old register, entered once. It cannot be changed afterwards. An old advance from the register cannot be entered in POS-3 (it waits for an owner decision).
         </p>
         <Input label="Amount owed (Rs)" value={amount} inputMode="decimal" onChange={event => setAmount(event.target.value)} error={amountError} required autoFocus />
         <Input label="Note" value={note} maxLength={REASON_MAX + 10} onChange={event => setNote(event.target.value)} hint='e.g. "Register page 12" (at least 3 characters)' required />

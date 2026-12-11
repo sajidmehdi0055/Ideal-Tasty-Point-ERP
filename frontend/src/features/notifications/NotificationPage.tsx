@@ -86,7 +86,13 @@ export function NotificationPage() {
               <FreshCreditRequest
                 requestId={notification.entity_id}
                 notification={{ id: notification.id, channel: fromPush ? 'PUSH' : 'CENTRE' }}
-                intro={intent === 'approve' ? 'These are the figures now. Check them, then tap Approve.' : undefined}
+                intro={
+                  intent === 'approve'
+                    ? 'These are the figures now. Check them, then tap Approve.'
+                    : intent === 'reject'
+                      ? 'These are the figures now. Tap Reject to refuse this credit.'
+                      : undefined
+                }
               />
             </Suspense>
           </div>

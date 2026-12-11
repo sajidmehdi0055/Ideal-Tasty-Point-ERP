@@ -142,7 +142,13 @@ export function collection(overrides: Partial<Collection> = {}): Collection {
     ...overrides,
   };
 }
-export const COLLECTION_RECEIPT: CollectionReceipt = { printed_at: '2026-12-13T12:05:00.000Z', header: NO_TAX.receipt_header, footer: NO_TAX.receipt_footer, collection: collection() };
+/** The backend's CollectionReceipt (pay-types.ts) of collection 45. */
+export const COLLECTION_RECEIPT: CollectionReceipt = {
+  kind: 'COLLECTION', printed_at: '2026-12-13T12:05:00.000Z', header: NO_TAX.receipt_header, footer: NO_TAX.receipt_footer,
+  collection_number: 45, customer_name: 'Ali Traders', customer_phone: '0300-1234567',
+  method_name: 'Cash', method_kind: 'CASH', amount: '900.00', reference: null, tendered: '1000.00', change_due: '100.00', note: null,
+  outstanding_after: '0.00', advance_after: '300.00', cashier_name: 'Sana Riaz', counter_name: 'POS 1', created_at: '2026-12-13T12:05:00.000Z',
+};
 
 /** The start data of a cashier with an open shift (6.3). */
 export function payStart(overrides: Partial<PosStart> = {}): PosStart {

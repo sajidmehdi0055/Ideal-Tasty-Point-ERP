@@ -154,6 +154,22 @@ describe('Pay & Send and the pay dialog (13.3, 13.4)', () => {
     expect(printSpy).not.toHaveBeenCalled();
   });
 
+  it('400 VALIDATION_ERROR on a payment part (an unknown method id, contract 18.2 item 10) keeps the dialog open and re-reads the methods', async () => {
+    const api = stub({
+      'POST /api/pos/orders/pay-and-send': () =>
+        json({ error: 'VALIDATION_ERROR', message: 'Invalid', issues: [{ path: ['payment', 'parts', 0, 'method_id'], message: 'Unknown payment method' }] }, 400),
+    });
+    const user = await openCounter();
+    await addPepsi(user);
+    await user.click(screen.getByRole('button', { name: 'Pay & Send' }));
+    await user.click(within(payDialog()).getByRole('button', { name: 'Exact' }));
+    await user.click(within(payDialog()).getByRole('button', { name: 'Pay Rs 120 & Send' }));
+    expect(await within(payDialog()).findByTestId('pay-error')).toHaveTextContent('Unknown payment method');
+    await waitFor(() => expect(api.calls('GET', '/api/pos/start')).toHaveLength(2));
+    // The cart is still there (nothing was sent).
+    expect(within(screen.getByRole('complementary', { name: 'Cart' })).queryAllByTestId(/^cart-line-/)).toHaveLength(1);
+  });
+
   it('the tax line and total come from money.ts (5.1) when tax is on', async () => {
     stub({}, payStart({ bill_settings: GST_EXCL }));
     const user = await openCounter();

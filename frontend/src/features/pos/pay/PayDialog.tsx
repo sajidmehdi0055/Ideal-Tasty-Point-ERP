@@ -306,6 +306,13 @@ export function PayDialog(props: PayDialogProps) {
     }
     const details = failure.details ?? {};
     const code = failure.code;
+    // 18.2 item 10: an unknown method id answers 400 VALIDATION_ERROR on the payment's path: the methods are read again.
+    const paymentShape = code === 'VALIDATION_ERROR' && (failure.issues ?? []).some(issue => issue.path[0] === 'payment' || issue.path.includes('method_id') || issue.path[0] === 'parts');
+    if (paymentShape) {
+      onStartChanged();
+      setError(describePosError(failure));
+      return;
+    }
     if (pending.kind === 'PAY_AND_SEND' && CART_ERRORS.has(code)) {
       onCartRefusal(failure);
       onClose();
@@ -506,7 +513,7 @@ export function PayDialog(props: PayDialogProps) {
           Pay by cash / card instead
         </Button>
         {over.canRequest ? (
-          <Button onClick={() => pay({ request: true, note: creditNote })} loading={sending} disabled={creditNote.trim().length > CREDIT_NOTE_MAX}>
+          <Button onClick={() => pay({ request: true, note: creditNote })} loading={sending} disabled={!noteLengthOk(creditNote)}>
             Ask for approval
           </Button>
         ) : null}
@@ -586,6 +593,13 @@ export function PayDialog(props: PayDialogProps) {
       </div>
     </Modal>
   );
+}
+
+/** 6.1: a free text has 3 … 200 characters, or none. */
+const NOTE_MIN = 3;
+function noteLengthOk(note: string): boolean {
+  const length = note.trim().length;
+  return length === 0 || (length >= NOTE_MIN && length <= CREDIT_NOTE_MAX);
 }
 
 function kindOrder(method: PaymentMethod): number {
@@ -968,7 +982,7 @@ function OverLimitPanel({
             onChange={event => onNote(event.target.value)}
             className="rounded-control border border-line-strong px-3 py-2 text-[13.5px] font-normal text-ink outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
           />
-          {note.trim().length > CREDIT_NOTE_MAX ? <span className="text-danger-600">At most {CREDIT_NOTE_MAX} characters.</span> : null}
+          {!noteLengthOk(note) ? <span className="text-danger-600">A note has {NOTE_MIN} to {CREDIT_NOTE_MAX} characters (or none).</span> : null}
         </label>
       ) : (
         <p className="text-[13.5px] text-ink-secondary">You cannot ask for an approval. Take cash or card instead.</p>

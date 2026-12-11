@@ -408,13 +408,20 @@ export interface Receipt {
 }
 
 /**
- * The collection receipt (10.3). The contract names it `CollectionReceipt`
- * in 6.8 without spelling the fields; this is the safest reading (build notes
- * §19): the header / footer of the bill settings around the collection.
+ * The collection receipt (10.3). 6.8 names it without fields; the backend
+ * defines it (backend/src/pos/domain/pay-types.ts, contract 18.2 item 2) and
+ * this copies it exactly.
  */
 export interface CollectionReceipt {
-  printed_at: string; header: string | null; footer: string | null;
-  collection: Collection;
+  kind: 'COLLECTION';
+  printed_at: string;
+  header: string | null; footer: string | null;
+  collection_number: number;
+  customer_name: string; customer_phone: string;
+  method_name: string; method_kind: Exclude<MethodKind, 'CREDIT'>; amount: Money; reference: string | null;
+  tendered: Money | null; change_due: Money | null; note: string | null;
+  outstanding_after: Money; advance_after: Money;
+  cashier_name: string; counter_name: string; created_at: string;
 }
 
 /** 6.4 / 6.5 answers. */

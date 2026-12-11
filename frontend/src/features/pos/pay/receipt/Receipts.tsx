@@ -190,14 +190,13 @@ export function TokenSlip({
 }
 
 /** "Payment received — Collection 45" (10.3), with the outstanding / advance after it. */
-export function CollectionReceiptView({ receipt }: { receipt: CollectionReceipt }) {
-  const { collection } = receipt;
+export function CollectionReceiptView({ receipt: collection }: { receipt: CollectionReceipt }) {
   return (
     <div style={S.page} data-testid="collection-receipt">
-      <Lines text={receipt.header} title />
+      <Lines text={collection.header} title />
       <div style={{ ...S.center, fontWeight: 800, fontSize: '15px', margin: '4px 0' }}>Payment received — Collection {collection.collection_number}</div>
       <div>
-        {collection.customer.name} · {collection.customer.phone}
+        {collection.customer_name} · {collection.customer_phone}
       </div>
       <hr style={S.rule} />
       <Row left={`${collection.method_name}${collection.reference ? ` ref ${collection.reference}` : ''}`} right={formatMoney(collection.amount)} style={{ fontWeight: 800, fontSize: '16px' }} />
@@ -210,10 +209,10 @@ export function CollectionReceiptView({ receipt }: { receipt: CollectionReceipt 
       </div>
       {collection.note ? <div>{collection.note}</div> : null}
       <div style={{ marginTop: '4px' }}>
-        {collection.received_by_name} · {collection.counter_name} · {formatDateTime(collection.created_at)}
+        {collection.cashier_name} · {collection.counter_name} · {formatDateTime(collection.created_at)}
       </div>
       <hr style={S.rule} />
-      <Lines text={receipt.footer} />
+      <Lines text={collection.footer} />
     </div>
   );
 }

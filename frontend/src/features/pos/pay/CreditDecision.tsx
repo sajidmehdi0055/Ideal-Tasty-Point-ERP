@@ -19,6 +19,12 @@ import type { CreditRequest } from '../types';
  */
 export const DECISION_NOTE_MAX = 200;
 
+/** 6.1: a decision note has 3 … 200 characters, or none. */
+export function decisionNoteOk(note: string): boolean {
+  const length = note.trim().length;
+  return length === 0 || (length >= 3 && length <= DECISION_NOTE_MAX);
+}
+
 export interface NotificationLink {
   id: string;
   channel: 'LIVE' | 'CENTRE' | 'PUSH';
@@ -213,12 +219,13 @@ export function CreditRequestCard({
             <Button variant="secondary" onClick={() => setRejecting(false)} disabled={busy}>
               Cancel
             </Button>
-            <Button variant="danger" onClick={() => void run('REJECT')} loading={busy} disabled={note.trim().length > DECISION_NOTE_MAX}>
+            <Button variant="danger" onClick={() => void run('REJECT')} loading={busy} disabled={!decisionNoteOk(note)}>
               Reject
             </Button>
           </>
         }
       >
+        {!decisionNoteOk(note) ? <p className="mb-2 text-[12.5px] font-medium text-danger-700">A note has 3 to {DECISION_NOTE_MAX} characters (or none).</p> : null}
         <p className="mb-3 text-[13px] text-ink-secondary">The order stays unpaid; the cashier takes cash or card instead. A decision is final.</p>
         <label className="flex flex-col gap-1 text-xs font-semibold text-ink">
           Note for the cashier (optional)
@@ -329,7 +336,7 @@ export function CreditNotificationActions({
                 onChange={event => setNote(event.target.value)}
                 className="h-8 min-w-0 flex-1 rounded-control border border-line-strong px-2 text-[12.5px]"
               />
-              <Button size="sm" variant="danger" onClick={() => void run('REJECT')} loading={busy}>
+              <Button size="sm" variant="danger" onClick={() => void run('REJECT')} loading={busy} disabled={!decisionNoteOk(note)}>
                 Reject
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setRejecting(false)} disabled={busy}>
