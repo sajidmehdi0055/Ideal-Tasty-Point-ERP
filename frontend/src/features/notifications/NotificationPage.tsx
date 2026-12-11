@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Card, ErrorState, LoadingState, getButtonClassName } from '../../design-system/components';
 import { ApiError } from '../../lib/api-client';
@@ -7,13 +7,17 @@ import { getNotification } from './api';
 import { safeLink } from './format';
 import { NotificationRow } from './NotificationRow';
 import { useNotifications } from './NotificationsProvider';
-import { waitingLinesOf, type Notification } from './types';
+import { CREDIT_APPROVAL_EVENT, waitingLinesOf, type Notification } from './types';
+
+// POS-3 (pos-3-contract 9.2 step 3, 13.8; review M-2): the credit request read fresh, never decided on load.
+const FreshCreditRequest = lazy(async () => ({ default: (await import('../pos/pay')).FreshCreditRequest }));
 
 const OPEN_LABEL: Record<Notification['entity_type'], string> = {
   REQUISITION: 'Open demand',
   TRANSFER: 'Open transfer',
   COUNT: 'Open count',
   STOCK_POSITION: 'Open minus stock',
+  POS_CREDIT_REQUEST: 'Open credit approvals',
 };
 
 /**
@@ -60,16 +64,39 @@ export function NotificationPage() {
   const newer = live?.byId.get(loaded.notification.id);
   const notification = newer && newer.seq > loaded.notification.seq ? newer : loaded.notification;
   const lines = waitingLinesOf(notification);
+  const credit = notification.event_type === CREDIT_APPROVAL_EVENT;
 
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <Card className="overflow-hidden p-0">
-        {fromPush && intent === 'approve' && notification.resolved_at === null ? (
+        {!credit && fromPush && intent === 'approve' && notification.resolved_at === null ? (
           <p role="note" className="border-b border-line bg-canvas-muted px-4 py-2 text-[13px] text-ink-secondary">
             Check the lines below, then tap Approve.
           </p>
         ) : null}
-        <NotificationRow notification={notification} channel={fromPush ? 'PUSH' : 'CENTRE'} autoStart={fromPush && intent === 'reject' ? 'reject' : undefined} />
+        <NotificationRow
+          notification={notification}
+          channel={fromPush ? 'PUSH' : 'CENTRE'}
+          autoStart={fromPush && intent === 'reject' ? 'reject' : undefined}
+          hideActions={credit}
+        />
+        {credit && notification.resolved_at === null ? (
+          <div className="border-t border-line p-3">
+            <Suspense fallback={<p className="px-1 text-[13px] text-ink-muted">Reading the request…</p>}>
+              <FreshCreditRequest
+                requestId={notification.entity_id}
+                notification={{ id: notification.id, channel: fromPush ? 'PUSH' : 'CENTRE' }}
+                intro={
+                  intent === 'approve'
+                    ? 'These are the figures now. Check them, then tap Approve.'
+                    : intent === 'reject'
+                      ? 'These are the figures now. Tap Reject to refuse this credit.'
+                      : undefined
+                }
+              />
+            </Suspense>
+          </div>
+        ) : null}
         {lines.length > 0 && notification.resolved_at === null ? (
           <div className="border-t border-line px-4 py-3">
             <h2 className="mb-1.5 text-[12px] font-bold uppercase tracking-wide text-ink-muted">Waiting for approval</h2>

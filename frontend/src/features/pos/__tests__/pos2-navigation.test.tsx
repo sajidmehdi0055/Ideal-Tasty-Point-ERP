@@ -16,15 +16,18 @@ const posItems = (role: Parameters<typeof defaultPermissions>[0], permissions = 
 
 describe('POS-2 navigation (contract 11.1)', () => {
   it('a Cashier sees Counter and Business days (pos.day.manage by default), never POS setup, and lands on /pos', () => {
-    expect(posItems('CASHIER')).toEqual(['Counter', 'Business days']);
+    // POS-3 13.1 adds My shift and Customers for the Cashier.
+    expect(posItems('CASHIER')).toEqual(['Counter', 'My shift', 'Customers', 'Business days']);
     expect(firstAllowedPath(defaultPermissions('CASHIER'), 'CASHIER')).toBe('/pos');
     // Even with the menu codes, POS setup stays hidden for the Cashier role (POS-1 O-5).
     expect(posItems('CASHIER', [...defaultPermissions('CASHIER'), 'pos.setup'])).not.toContain('POS setup');
   });
 
   it('Owner and Manager see all four in order; Kitchen sees none; a STATION never gets Kitchen screens in a sidebar', () => {
-    expect(posItems('OWNER')).toEqual(['Counter', 'Kitchen screens', 'Business days', 'POS setup']);
-    expect(posItems('MANAGER')).toEqual(['Counter', 'Kitchen screens', 'Business days', 'POS setup']);
+    // POS-3 13.1: the POS-2 entries keep their order around the new ones.
+    const all = ['Counter', 'My shift', 'Shifts', 'Customers', 'Credit approvals', 'Kitchen screens', 'Business days', 'Billing setup', 'POS setup'];
+    expect(posItems('OWNER')).toEqual(all);
+    expect(posItems('MANAGER')).toEqual(all);
     expect(posItems('KITCHEN', [...defaultPermissions('KITCHEN'), 'pos.order.view', 'kds.ticket.view'])).toEqual([]);
     expect(posItems('STATION')).toEqual([]);
     // Owners still land on the first Inventory screen.

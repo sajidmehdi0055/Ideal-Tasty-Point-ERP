@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Badge, type BadgeTone } from '../../../design-system/components';
 import { URDU_FONT_STACK } from '../setup/shared';
-import type { KitchenStatus, OrderType, PosOrder, PosOrderRow } from '../types';
+import type { KitchenStatus, OrderType, PaymentState, PosOrder, PosOrderRow } from '../types';
 
 /** Shared bits of the Counter screens (docs/engineering/pos-2-contract.md 7.3, 11.2, 11.3). */
 
@@ -57,6 +57,7 @@ export function rowOf(order: PosOrder | PosOrderRow): PosOrderRow {
     ready_at: order.ready_at,
     done_at: order.done_at,
     live_version: order.live_version,
+    payment_state: order.payment_state,
   };
 }
 
@@ -156,4 +157,24 @@ export function Stepper({
       </button>
     </div>
   );
+}
+
+/** POS-3 13.5: "Unpaid" (grey), "Waiting for approval" (amber, pulsing), "Paid" (green). */
+export function PaymentBadge({ state }: { state: PaymentState | undefined }) {
+  if (!state) return null;
+  if (state === 'PAID') {
+    return (
+      <Badge tone="success" dot>
+        Paid
+      </Badge>
+    );
+  }
+  if (state === 'APPROVAL_PENDING') {
+    return (
+      <Badge tone="warning" dot className="animate-pulse">
+        Waiting for approval
+      </Badge>
+    );
+  }
+  return <Badge tone="neutral">Unpaid</Badge>;
 }

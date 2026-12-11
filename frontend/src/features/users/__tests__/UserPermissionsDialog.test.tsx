@@ -110,6 +110,9 @@ describe('Users → Permissions', () => {
       'POS menu',
       'POS setup',
       'POS orders',
+      // POS-3 4.1.
+      'POS payments',
+      'Customers and credit',
       'Kitchen screens',
     ]);
 

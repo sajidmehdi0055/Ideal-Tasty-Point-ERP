@@ -1,10 +1,14 @@
+import { lazy, Suspense } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Badge } from '../../design-system/components';
 import { useCan } from '../../lib/auth';
 import { ApprovalActions } from './ApprovalActions';
 import { relativeTime, resolutionText, resolutionTone, safeLink } from './format';
 import { useNotifications } from './NotificationsProvider';
-import { ACTION_PERMISSION, type Notification, type NotificationChannel } from './types';
+import { ACTION_PERMISSION, CREDIT_APPROVAL_EVENT, type Notification, type NotificationChannel } from './types';
+
+// POS-3 (pos-3-contract 9.2, 13.8): the credit approval's figures and buttons load with their own small chunk.
+const CreditNotificationActions = lazy(async () => ({ default: (await import('../pos/pay')).CreditNotificationActions }));
 
 interface NotificationRowProps {
   notification: Notification;
@@ -14,6 +18,8 @@ interface NotificationRowProps {
   compact?: boolean;
   /** P1b: a tapped phone notification's Reject opens the reason dialog at once (`?do=reject`). */
   autoStart?: 'reject' | undefined;
+  /** The page shows the record's own buttons (the credit request read fresh): none on the row. */
+  hideActions?: boolean;
 }
 
 /**
@@ -22,13 +28,14 @@ interface NotificationRowProps {
  * the user's current permissions allow the action, 4.2). Clicking the title
  * opens the record and marks the notification read.
  */
-export function NotificationRow({ notification, channel, onNavigate, compact = false, autoStart }: NotificationRowProps) {
+export function NotificationRow({ notification, channel, onNavigate, compact = false, autoStart, hideActions = false }: NotificationRowProps) {
   const navigate = useNavigate();
   const can = useCan();
   const live = useNotifications();
   const unread = notification.read_at === null;
   const permission = ACTION_PERMISSION[notification.event_type];
-  const showButtons = notification.resolved_at === null && notification.actions.length > 0 && permission !== undefined && can(permission);
+  const showButtons = !hideActions && notification.resolved_at === null && notification.actions.length > 0 && permission !== undefined && can(permission);
+  const credit = notification.event_type === CREDIT_APPROVAL_EVENT;
 
   const open = () => {
     if (unread) void live?.markRead({ ids: [notification.id] });
@@ -66,6 +73,10 @@ export function NotificationRow({ notification, channel, onNavigate, compact = f
         <div className="mt-1.5">
           {notification.resolution ? (
             <Badge tone={resolutionTone(notification.resolution.outcome)} dot>{resolutionText(notification.resolution)}</Badge>
+          ) : showButtons && credit ? (
+            <Suspense fallback={null}>
+              <CreditNotificationActions notificationId={notification.id} channel={channel} payload={notification.payload} onOpen={open} />
+            </Suspense>
           ) : showButtons ? (
             <ApprovalActions notification={notification} channel={channel} onOpen={open} autoStart={autoStart} />
           ) : null}

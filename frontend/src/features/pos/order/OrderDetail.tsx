@@ -1,20 +1,25 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Badge, Button, ErrorState, LoadingState, Modal } from '../../../design-system/components';
 import { CheckIcon, PrinterIcon } from '../../../design-system/icons';
 import { formatDateTime, formatTime } from '../../../lib/format';
 import { isNewer, LIVE_REFETCH_DEBOUNCE_MS } from '../../../lib/live';
-import { getOrder } from '../api';
+import { getOrder, getOrderBill, reprintBill } from '../api';
 import { describePosError } from '../messages';
-import { formatMoney } from '../money';
-import type { OrderLine, OrderTicket, PosOrder, PosOrderRow } from '../types';
+import { formatMoney, formatRs, paisaOf } from '../money';
+import { BillReceipt, TokenSlip } from '../pay/receipt/Receipts';
+import type { Bill, OrderLine, OrderTicket, PosOrder, PosOrderRow } from '../types';
 import { PrintSlip } from './KitchenSlip';
-import { KitchenStatusBadge, ORDER_TYPE_LABELS, orderHandle, orderLabel, Urdu } from './shared';
+import { KitchenStatusBadge, ORDER_TYPE_LABELS, orderHandle, orderLabel, PaymentBadge, Urdu } from './shared';
 
 /**
  * Order detail (docs/engineering/pos-2-contract.md 11.3): `GET /api/pos/orders/:id`,
  * read again 300 ms after a newer POS_ORDER row of this order arrives while it
  * is open. Lines by batch with each department ticket's status, the total,
  * "Add items", "Done" (hand-over) and "Print kitchen slip" per ticket.
+ * POS-3 (pos-3-contract 13.5): the payment block — unpaid: Pay and "Print bill
+ * (unpaid)"; waiting: the credit request; paid: the bill, its payments and
+ * change, Reprint (counted "DUPLICATE") and Print token. A paid order (or one
+ * waiting for a credit approval) gets no Add items (R-49).
  */
 export function OrderDetail({
   orderId,
@@ -25,6 +30,7 @@ export function OrderDetail({
   onAddItems,
   onHandOver,
   onClose,
+  payment,
 }: {
   orderId: string;
   /** The newest board row of the order (live), if the board has it. */
@@ -35,6 +41,8 @@ export function OrderDetail({
   onAddItems: (order: PosOrder) => void;
   onHandOver: (order: PosOrder) => void;
   onClose: () => void;
+  /** POS-3: the payment block (absent: POS-2 behaviour). */
+  payment?: PaymentActions | undefined;
 }) {
   const [order, setOrder] = useState<PosOrder | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -73,9 +81,18 @@ export function OrderDetail({
   let body;
   if (error && !order) body = <ErrorState title="Couldn't load the order" message={error} onRetry={() => setToken(value => value + 1)} />;
   else if (!order) body = <LoadingState label="Loading the order…" rows={4} />;
-  else body = <OrderBody order={order} onPrint={setPrinting} />;
+  else
+    body = (
+      <>
+        <OrderBody order={order} onPrint={setPrinting} />
+        {payment ? <PaymentBlock order={order} actions={payment} /> : null}
+      </>
+    );
 
   const done = order?.kitchen_status === 'DONE';
+  // R-49 / PKQ-27: nothing is added to a paid order, nor while a credit approval waits.
+  const paymentState = row && order && isNewer(row.live_version, order.live_version) ? row.payment_state : order?.payment_state;
+  const addable = paymentState === undefined || paymentState === 'UNPAID';
   return (
     <Modal
       open
@@ -87,7 +104,7 @@ export function OrderDetail({
           <Button variant="secondary" onClick={onClose}>
             Close
           </Button>
-          {order && canAddItems && !done ? (
+          {order && canAddItems && !done && addable ? (
             <Button variant="secondary" onClick={() => onAddItems(order)}>
               Add items
             </Button>
@@ -217,5 +234,146 @@ function LineRow({ line, ticket }: { line: OrderLine; ticket: OrderTicket | unde
         <span className="shrink-0 tabular-nums text-ink">{formatMoney(line.line_total)}</span>
       ) : null}
     </li>
+  );
+}
+
+export interface PaymentActions {
+  /** `pos.payment.take`. */
+  canPay: boolean;
+  /** Why Pay cannot be pressed now (e.g. "Open your shift to take payments"), or null. */
+  payBlocked: string | null;
+  canReprint: boolean;
+  onPay: (order: PosOrder) => void;
+  print: (node: ReactNode) => void;
+}
+
+function PaymentBlock({ order, actions }: { order: PosOrder; actions: PaymentActions }) {
+  const [bill, setBill] = useState<Bill | null>(null);
+  const [busy, setBusy] = useState<'bill' | 'reprint' | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const paid = order.payment_state === 'PAID';
+  const billId = order.bill?.id ?? null;
+
+  // A paid order: its payments and change (one read of the stored bill).
+  useEffect(() => {
+    if (!paid) return undefined;
+    let ignore = false;
+    getOrderBill(order.id).then(
+      answer => {
+        if (!ignore) setBill(answer.bill);
+      },
+      () => {},
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [paid, order.id, billId]);
+
+  async function printUnpaidBill() {
+    setBusy('bill');
+    setProblem(null);
+    try {
+      const answer = await getOrderBill(order.id);
+      actions.print(<BillReceipt receipt={answer.receipt} />);
+    } catch (error) {
+      setProblem(describePosError(error));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function reprint() {
+    if (!billId) return;
+    setBusy('reprint');
+    setProblem(null);
+    try {
+      const answer = await reprintBill(billId);
+      setBill(answer.bill);
+      actions.print(<BillReceipt receipt={answer.receipt} />);
+    } catch (error) {
+      setProblem(describePosError(error));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const tokenButton =
+    order.order_type !== 'DINE_IN' ? (
+      <Button size="sm" variant="ghost" onClick={() => actions.print(<TokenSlip token={order} />)}>
+        <PrinterIcon className="h-4 w-4" /> Print token
+      </Button>
+    ) : null;
+  const request = order.credit_request;
+
+  return (
+    <section aria-label="Payment" className="mt-4 flex flex-col gap-2 rounded-control border border-line px-3 py-3" data-testid="payment-block">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-[13px] font-bold uppercase tracking-wide text-ink-secondary">Payment</h3>
+        <PaymentBadge state={order.payment_state} />
+      </div>
+      {paid ? (
+        <>
+          <p className="text-[14px] font-semibold text-ink">
+            Bill {order.bill?.bill_number ?? bill?.bill_number} · {formatRs(order.bill?.total ?? bill?.total ?? order.items_total)}
+            {order.bill?.paid_at ? <span className="font-normal text-ink-muted"> · paid {formatTime(order.bill.paid_at)}</span> : null}
+          </p>
+          {bill ? (
+            <ul className="flex flex-col text-[13px] text-ink-secondary" aria-label="Payments">
+              {bill.payments.map(part => (
+                <li key={part.part_no}>
+                  {part.method_name} {formatMoney(part.amount)}
+                  {part.reference ? ` · ref ${part.reference}` : ''}
+                  {part.customer ? ` · ${part.customer.name}` : ''}
+                  {part.change_due && paisaOf(part.change_due) > 0n ? ` · change ${formatMoney(part.change_due)}` : ''}
+                </li>
+              ))}
+              {bill.approved_by_name ? <li>Credit approved by {bill.approved_by_name}</li> : null}
+              {bill.reprint_count > 0 ? <li>Reprinted {bill.reprint_count}×</li> : null}
+            </ul>
+          ) : null}
+          <p className="text-[12.5px] font-medium text-ink-secondary">Paid — take a new order for the extra item.</p>
+          <div className="flex flex-wrap gap-2">
+            {actions.canReprint && billId ? (
+              <Button size="sm" variant="secondary" onClick={() => void reprint()} loading={busy === 'reprint'}>
+                <PrinterIcon className="h-4 w-4" /> Reprint
+              </Button>
+            ) : null}
+            {tokenButton}
+          </div>
+        </>
+      ) : (
+        <>
+          {order.payment_state === 'APPROVAL_PENDING' && request ? (
+            <p className="rounded-control bg-warning-50 px-3 py-2 text-[13.5px] font-semibold text-warning-700" data-testid="detail-request">
+              Waiting for approval — CR-{request.request_number} ({request.customer.name}, {formatRs(request.credit_amount)})
+              {request.parts.some(part => part.method_kind === 'CASH') ? ' · keep the cash part aside' : ''}
+            </p>
+          ) : null}
+          {order.payment_state === 'UNPAID' && request && request.status === 'REJECTED' ? (
+            <p className="text-[13px] font-medium text-danger-700">
+              Credit not approved{request.decided_by_name ? ` by ${request.decided_by_name}` : ''}
+              {request.decision_note ? `: ${request.decision_note}` : ''}
+            </p>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            {actions.canPay ? (
+              <Button onClick={() => actions.onPay(order)} disabled={actions.payBlocked !== null} className="min-h-11">
+                {order.payment_state === 'APPROVAL_PENDING' ? 'Pay by cash / card instead' : 'Pay'}
+              </Button>
+            ) : null}
+            <Button size="sm" variant="secondary" onClick={() => void printUnpaidBill()} loading={busy === 'bill'}>
+              <PrinterIcon className="h-4 w-4" /> Print bill (unpaid)
+            </Button>
+            {tokenButton}
+          </div>
+          {actions.canPay && actions.payBlocked ? <p className="text-[12.5px] font-medium text-warning-700">{actions.payBlocked}</p> : null}
+        </>
+      )}
+      {problem ? (
+        <p role="alert" className="text-[12.5px] font-medium text-danger-700">
+          {problem}
+        </p>
+      ) : null}
+    </section>
   );
 }

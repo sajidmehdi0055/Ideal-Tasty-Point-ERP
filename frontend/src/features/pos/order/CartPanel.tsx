@@ -1,6 +1,6 @@
 import { Button, Input } from '../../../design-system/components';
 import { XIcon } from '../../../design-system/icons';
-import { formatMoney } from '../money';
+import { formatMoney, taxLineText, type BillFigures } from '../money';
 import type { OrderType, PosOrder } from '../types';
 import { ADDRESS_MAX, CUSTOMER_NAME_MAX, LINE_QUANTITY_MAX, type CustomerErrors, type CustomerFields, type EntryView } from './cart';
 import { ORDER_TYPE_LABELS, orderLabel, Stepper, TouchButton, Urdu } from './shared';
@@ -36,6 +36,8 @@ export function CartPanel({
   sendBlocked,
   failure,
   onRetry,
+  bill,
+  payAndSend,
 }: {
   views: EntryView[];
   /** Lines the server refused at the last Send (409 ITEM_NOT_AVAILABLE / DEAL_CHOICE_INVALID): entry key → text. */
@@ -59,8 +61,19 @@ export function CartPanel({
   /** The last send did not reach the server (network error, timeout, 5xx): Retry sends the same body with the same key. */
   failure: string | null;
   onRetry: () => void;
+  /** POS-3 13.3: the bill total with the tax line when tax is on (money.ts, 5.1). */
+  bill?: BillFigures | null;
+  /** POS-3 13.3: Pay & Send next to Send (absent without `pos.payment.take`). */
+  payAndSend?: { blocked: string | null; onClick: () => void } | null;
 }) {
   const adding = mode.kind === 'ADD';
+  const offerPay = !adding && payAndSend !== null && payAndSend !== undefined;
+  // DEFAULT R-43 (O-2): takeaway pays first; dine-in and delivery send first.
+  const payFirst = offerPay && orderType === 'TAKEAWAY';
+  const sendLabel = adding ? 'Send added items' : payFirst ? 'Send without payment' : 'Send to kitchen';
+  const sendDisabled = views.length === 0 || sendBlocked !== null || failure !== null;
+  const payDisabled = sendDisabled || (payAndSend?.blocked ?? null) !== null;
+  const tax = !adding && bill?.tax ? taxLineText(bill.tax) : null;
   return (
     // Sticky and never taller than the window, so Send stays visible while the lines scroll (wide screens).
     <aside
@@ -105,12 +118,32 @@ export function CartPanel({
       </div>
 
       <div className="flex flex-col gap-2 border-t border-line pt-3">
+        {tax && bill?.tax ? (
+          <>
+            <p className="flex items-baseline justify-between text-[13px] text-ink-secondary">
+              <span>Subtotal</span>
+              <span className="tabular-nums">{formatMoney(total)}</span>
+            </p>
+            {bill.tax.mode === 'EXCLUSIVE' ? (
+              <p className="flex items-baseline justify-between text-[13px] text-ink-secondary" data-testid="cart-tax">
+                <span>{tax.label}</span>
+                <span className="tabular-nums">{tax.amount}</span>
+              </p>
+            ) : null}
+          </>
+        ) : null}
         <p className="flex items-baseline justify-between text-[18px] font-extrabold text-ink">
           <span>{adding ? 'Added items' : 'Total'}</span>
           <span className="tabular-nums" data-testid="cart-total">
-            {formatMoney(total)}
+            {formatMoney(tax && bill ? bill.total : total)}
           </span>
         </p>
+        {tax && bill?.tax?.mode === 'INCLUSIVE' ? (
+          <p className="flex items-baseline justify-between text-[12.5px] text-ink-secondary" data-testid="cart-tax">
+            <span>{tax.label}</span>
+            <span className="tabular-nums">{tax.amount}</span>
+          </p>
+        ) : null}
         {failure ? (
           <div role="alert" className="flex flex-col gap-2 rounded-control border border-danger-50 bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
             <span>{failure}</span>
@@ -124,17 +157,33 @@ export function CartPanel({
             {sendBlocked}
           </p>
         ) : null}
-        {/* POS-3 adds "Pay & Send" next to this button (contract 12.4). */}
-        <div className="flex gap-2">
+        {offerPay && payAndSend?.blocked && views.length > 0 && !sendBlocked && !failure ? (
+          <p className="text-[12.5px] font-medium text-warning-700" data-testid="pay-blocked-hint">
+            {payAndSend.blocked}
+          </p>
+        ) : null}
+        {/* POS-3 13.3: Pay & Send next to Send (pos-2-contract 12.4's hook). */}
+        <div className={`flex gap-2 ${payFirst ? 'flex-col' : ''}`}>
+          {payFirst ? (
+            <Button onClick={payAndSend.onClick} disabled={payDisabled} className="min-h-16 flex-1 text-[18px]!">
+              Pay &amp; Send
+            </Button>
+          ) : null}
           <Button
             onClick={onSend}
             loading={sending && !failure}
-            disabled={views.length === 0 || sendBlocked !== null || failure !== null}
-            className="min-h-14 flex-1 text-[16px]!"
+            disabled={sendDisabled}
+            variant={payFirst ? 'secondary' : 'primary'}
+            className={`${payFirst ? 'min-h-12' : 'min-h-14'} flex-1 text-[16px]!`}
             aria-keyshortcuts="Control+Enter"
           >
-            {adding ? 'Send added items' : 'Send to kitchen'}
+            {sendLabel}
           </Button>
+          {offerPay && !payFirst ? (
+            <Button onClick={payAndSend.onClick} disabled={payDisabled} variant="secondary" className="min-h-14 flex-1 text-[16px]!">
+              Pay &amp; Send
+            </Button>
+          ) : null}
         </div>
       </div>
     </aside>

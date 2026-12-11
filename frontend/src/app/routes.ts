@@ -38,6 +38,8 @@ const loaders = {
   // POS-2 (docs/engineering/pos-2-contract.md 11.1): the Counter and Business days share the chunk `posOrder`;
   // `/kds` (Kitchen screens) loads from the kitchen-screen chunk entry, so it shares the `kds` chunk with the STATION app.
   posOrder: () => import('../features/pos/order'),
+  // POS-3 (docs/engineering/pos-3-contract.md 13.1): Shifts, Customers, Credit approvals and Billing setup (My shift is in posOrder).
+  posPay: () => import('../features/pos/pay'),
   kds: () => import('../features/kitchen-screen'),
 } satisfies Record<string, Loader>;
 
@@ -87,6 +89,11 @@ export const Screens = {
   PosPreviewPage: screen('posPreview', 'PosPreviewPage'),
   PosPage: screen('posOrder', 'PosPage'),
   PosDaysPage: screen('posOrder', 'DaysPage'),
+  PosMyShiftPage: screen('posOrder', 'MyShiftPage'),
+  PosShiftsPage: screen('posPay', 'ShiftsPage'),
+  PosCustomersPage: screen('posPay', 'CustomersPage'),
+  PosCreditApprovalsPage: screen('posPay', 'CreditApprovalsPage'),
+  PosBillingSetupPage: screen('posPay', 'BillingSetupPage'),
   KdsPage: screen('kds', 'KdsPage'),
 };
 
@@ -108,6 +115,7 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/admin\/import/, 'dataImport'],
   [/^\/notifications/, 'notificationCentre'],
   [/^\/pos-setup/, 'posMenu'],
+  [/^\/pos\/(shifts|customers|credit-approvals|billing)/, 'posPay'],
   [/^\/pos(\/|$)/, 'posOrder'],
   [/^\/kds/, 'kds'],
 ];

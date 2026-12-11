@@ -1,6 +1,6 @@
 import { clearPendingSendStorage, keepPendingSendOnlyFor, PENDING_SEND_KEY } from '../../../lib/pending-send-owner';
 import { safeStorageGet, safeStorageSet } from '../../../lib/safe-storage';
-import type { AddLinesBody, CreateOrderBody } from '../types';
+import type { AddLinesBody, CreateOrderBody, PaymentInput } from '../types';
 
 /**
  * The send in progress (docs/engineering/pos-2-contract.md 11.7): the
@@ -23,7 +23,13 @@ export type PendingSend = PendingOwner &
   (
     | { key: string; kind: 'CREATE'; orderId: null; label: string; body: CreateOrderBody }
     | { key: string; kind: 'ADD_LINES'; orderId: string; label: string; body: AddLinesBody }
+    // POS-3 13.9: Pay & Send and pay later are kept the same way (the key and the exact body with the payment).
+    | { key: string; kind: 'PAY_AND_SEND'; orderId: null; label: string; body: CreateOrderBody & { payment: PaymentInput } }
+    | { key: string; kind: 'PAY'; orderId: string; label: string; body: PaymentInput }
   );
+
+export type PendingPay = Extract<PendingSend, { kind: 'PAY_AND_SEND' | 'PAY' }>;
+const KINDS = new Set(['CREATE', 'ADD_LINES', 'PAY_AND_SEND', 'PAY']);
 
 function storage(): Storage | null {
   try {
@@ -46,7 +52,7 @@ export function loadPendingSend(owner: PendingOwner): PendingSend | null {
   if (!raw) return null;
   try {
     const value = JSON.parse(raw) as Partial<PendingSend> | null;
-    if (!value || typeof value.key !== 'string' || (value.kind !== 'CREATE' && value.kind !== 'ADD_LINES') || typeof value.body !== 'object') {
+    if (!value || typeof value.key !== 'string' || !KINDS.has(String(value.kind)) || typeof value.body !== 'object') {
       return null;
     }
     return value as PendingSend;

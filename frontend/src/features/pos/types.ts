@@ -179,6 +179,8 @@ export interface PosOrderRow {
   kitchen_status: KitchenStatus; tickets_total: number; tickets_ready: number; // "n of m ready"
   items_total: Money; created_at: string; ready_at: string | null; done_at: string | null;
   live_version: string;
+  /** POS-3 (pos-3-contract 6.2, 11): the one money field of the live row. */
+  payment_state: PaymentState;
 }
 
 export interface OrderLineAddon { addon_id: string; name: string; name_ur: string | null; unit_price: Money }
@@ -199,16 +201,24 @@ export interface PosOrder extends PosOrderRow {
   taken_by: string; taken_by_name: string; done_by_name: string | null; last_batch_no: number;
   lines: OrderLine[]; // line_no order; parts right after their deal
   tickets: OrderTicket[]; // batch, then department name
+  /** POS-3 (6.2): the bill summary and the credit request (the PENDING one, else the newest). */
+  bill: { id: string; bill_number: number; total: Money; paid_at: string } | null;
+  credit_request: CreditRequest | null;
 }
 
 /** 6.3 `GET /api/pos/start`. */
 export interface PosStart {
   server_time: string;
   day: BusinessDay | null; // the OPEN day, or null
-  counters: { id: string; name: string }[]; // active, sort order
+  counters: { id: string; name: string; open_shift: { cashier_name: string } | null }[]; // active, sort order (POS-3: + open_shift)
   tables: { id: string; name: string }[]; // active, sort order
   late_after_minutes: number;
   board: { in_kitchen: PosOrderRow[]; ready: PosOrderRow[]; truncated: boolean }; // of the OPEN day, oldest first, ≤ 500 each
+  /** POS-3 (pos-3-contract 6.3). */
+  my_shift: ShiftSummary | null; // the caller's OPEN shift, without figures
+  payment_methods: PaymentMethod[]; // active, sort order
+  bill_settings: BillSettings;
+  unpaid_count: number; // the open day
 }
 
 /** 6.5 `POST /api/pos/orders` (with `Idempotency-Key`). */
@@ -265,3 +275,177 @@ export interface DealChoiceInvalidLine {
 }
 export interface MenuChangedLine { line_index: number; expected_line_total: Money; line_total: Money }
 export interface NotReadyTicket { id: string; department_name: string; batch_no: number; lines_not_ready: number }
+
+// ---------------------------------------------------------------------------
+// POS-3 shapes — docs/engineering/pos-3-contract.md 6.2 and 10.2 verbatim
+// (bills, payments, shifts, customers and credit, receipts).
+// ---------------------------------------------------------------------------
+export type PaymentState = 'UNPAID' | 'APPROVAL_PENDING' | 'PAID';
+export type MethodKind = 'CASH' | 'CARD' | 'ONLINE' | 'CREDIT';
+
+export interface TaxSetting { mode: 'EXCLUSIVE' | 'INCLUSIVE'; rate: Money; label: string }
+export interface BillSettings { tax: TaxSetting | null; receipt_header: string | null; receipt_footer: string | null }
+
+export interface PaymentMethod { id: string; name: string; kind: MethodKind; reference_required: boolean; sort_order: number; active: boolean }
+
+export interface PaymentPartInput {
+  method_id: string; amount: Money;
+  tendered?: Money; // CASH: required
+  reference?: string | null; // CARD / ONLINE: required when the method says so
+  customer_id?: string; // CREDIT: required
+}
+export interface PaymentInput {
+  expected_bill_total: Money; // the total the screen showed (subtotal + tax when exclusive)
+  parts: PaymentPartInput[]; // 0 … 5 (0 only for a total of 0)
+  credit_over_limit?: 'REFUSE' | 'REQUEST_APPROVAL'; // default REFUSE
+  credit_note?: string | null; // the cashier's note for the approver (≤ 200)
+}
+
+export interface BillPayment {
+  part_no: number; method_id: string; method_name: string; method_kind: MethodKind; amount: Money;
+  reference: string | null; tendered: Money | null; change_due: Money | null;
+  customer: { id: string; name: string; phone: string } | null;
+}
+export interface Bill {
+  id: string; bill_number: number; status: 'PAID';
+  order_id: string; order_number: number; token_no: number | null; order_type: OrderType;
+  business_day_id: string; shift_id: string; counter_name: string; paid_by: string; paid_by_name: string;
+  approved_by_name: string | null; // set when paid through an approved credit request
+  subtotal: Money; discount_total: Money; tax: (TaxSetting & { amount: Money }) | null; total: Money;
+  payments: BillPayment[]; change_due: Money; reprint_count: number; paid_at: string;
+}
+
+export type CreditRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+export interface CreditRequest {
+  id: string; request_number: number; order_id: string; order_number: number; token_no: number | null; table_name: string | null;
+  customer: { id: string; name: string; phone: string };
+  shift_id: string; counter_name: string; requested_by_name: string;
+  bill_total: Money; credit_amount: Money;
+  outstanding_before: Money; advance_before: Money; // from the signed balance recorded with the request
+  credit_limit: Money; over_by: Money; // balance before + credit − limit
+  parts: { method_name: string; method_kind: MethodKind; amount: Money; tendered: Money | null; reference: string | null }[];
+  note: string | null;
+  status: CreditRequestStatus;
+  decided_by_name: string | null; decided_at: string | null; decision_note: string | null;
+  cancel_reason: 'PAID_OTHERWISE' | 'WITHDRAWN' | null; bill_id: string | null; created_at: string;
+}
+
+export interface CustomerRow {
+  id: string; name: string; phone: string; credit_allowed: boolean; credit_limit: Money; active: boolean;
+  outstanding: Money; advance: Money; // max(balance, 0), max(−balance, 0) (PKQ-38)
+  available_credit: Money; // max(0, limit − balance) when active and credit-allowed, else 0
+  has_opening_balance: boolean;
+  opening_balance_allowed: boolean; // no ledger entry yet (review MINOR-1): the button shows only then
+  note: string | null;
+}
+export interface LedgerEntry {
+  entry_no: number; kind: 'OPENING' | 'CHARGE' | 'COLLECTION'; amount: Money;
+  balance_after: Money; // signed: "-300.00" = advance 300
+  bill_number: number | null; order_number: number | null; collection_number: number | null; credit_request_number: number | null;
+  note: string | null; created_by_name: string; created_at: string;
+}
+export interface CustomerDetail extends CustomerRow {
+  ledger: LedgerEntry[]; // newest 20
+  pending_credit_requests: CreditRequest[];
+}
+export interface Collection {
+  id: string; collection_number: number; customer: { id: string; name: string; phone: string };
+  method_name: string; method_kind: Exclude<MethodKind, 'CREDIT'>; amount: Money; reference: string | null;
+  tendered: Money | null; change_due: Money | null; note: string | null;
+  received_by_name: string; counter_name: string; outstanding_after: Money; advance_after: Money; created_at: string;
+}
+
+export interface ShiftFigures {
+  opening_float: Money; cash_sales: Money; cash_collections: Money; cash_in: Money; cash_out: Money;
+  expected_cash: Money; // = Σ account; for a CLOSED shift the stored value
+  by_method: { method_id: string; method_name: string; kind: MethodKind; sales: Money; collections: Money; count: number }[];
+  sales_total: Money; bill_count: number; credit_total: Money; pending_credit_requests: number;
+}
+export type CashEntryKind = 'FLOAT' | 'SALE' | 'COLLECTION' | 'CASH_IN' | 'CASH_OUT';
+export interface CashEntry {
+  id: string; kind: CashEntryKind; amount: Money; reason: string | null;
+  bill_number: number | null; collection_number: number | null; created_at: string;
+}
+export interface ShiftSummary {
+  id: string; business_day_id: string; business_date: string; counter_id: string; counter_name: string;
+  cashier_id: string; cashier_name: string; status: 'OPEN' | 'CLOSED'; opened_at: string;
+  closed_at: string | null; closed_by_name: string | null;
+  expected_cash: Money | null; counted_cash: Money | null; cash_difference: Money | null; // CLOSED only
+  cash_out_total: Money; // Σ CASH_OUT of the shift
+  closed_by_id: string | null; reviewed: boolean; // closed_by_id: the screen hides Review for the closer (MINOR-2)
+}
+export interface ShiftDetail extends ShiftSummary {
+  figures: ShiftFigures; entries: CashEntry[]; entries_truncated: boolean; // newest first, ≤ 300
+  close_note: string | null; reviewed_by_name: string | null; reviewed_at: string | null; review_note: string | null;
+  server_time: string;
+}
+
+/** 10.2: built by the server, rendered by the browser. */
+export interface ReceiptLine {
+  kind: 'ITEM' | 'DEAL' | 'DEAL_PART'; quantity: number;
+  name: string; name_ur: string | null; size_name: string; size_name_ur: string | null; part_label: string | null;
+  addons: { name: string; name_ur: string | null; unit_price: Money }[];
+  unit_price: Money; line_total: Money; // DEAL_PART: 0, printed without price under its deal
+}
+export interface Receipt {
+  kind: 'RECEIPT' | 'UNPAID_BILL';
+  duplicate: boolean; reprint_no: number | null; // "DUPLICATE (2)"
+  printed_at: string; // server time
+  header: string | null; footer: string | null; // bill settings (multi-line text)
+  bill_number: number | null; // null for the unpaid bill
+  order_number: number; token_no: number | null; order_type: OrderType; table_name: string | null;
+  customer_name: string | null; // takeaway / delivery as typed on the order
+  customer_phone: string | null; delivery_address: string | null; // DELIVERY only
+  counter_name: string; cashier_name: string | null; taken_by_name: string;
+  lines: ReceiptLine[];
+  subtotal: Money; discount_total: Money; tax: (TaxSetting & { amount: Money }) | null; total: Money;
+  payments: {
+    method_name: string; method_kind: MethodKind; amount: Money; reference: string | null;
+    tendered: Money | null; change_due: Money | null; customer_name: string | null;
+  }[];
+  change_due: Money; paid_at: string | null;
+  credit: { customer_name: string; customer_phone: string; outstanding_after: Money; advance_after: Money; approved_by_name: string | null } | null;
+}
+
+/**
+ * The collection receipt (10.3). 6.8 names it without fields; the backend
+ * defines it (backend/src/pos/domain/pay-types.ts, contract 18.2 item 2) and
+ * this copies it exactly.
+ */
+export interface CollectionReceipt {
+  kind: 'COLLECTION';
+  printed_at: string;
+  header: string | null; footer: string | null;
+  collection_number: number;
+  customer_name: string; customer_phone: string;
+  method_name: string; method_kind: Exclude<MethodKind, 'CREDIT'>; amount: Money; reference: string | null;
+  tendered: Money | null; change_due: Money | null; note: string | null;
+  outstanding_after: Money; advance_after: Money;
+  cashier_name: string; counter_name: string; created_at: string;
+}
+
+/** 6.4 / 6.5 answers. */
+export interface PayAndSendPaid { order: PosOrder; bill: Bill; receipt: Receipt; credit_request?: undefined }
+export interface PayAndSendWaiting { order: PosOrder; bill: null; receipt: null; credit_request: CreditRequest }
+export type PayAndSendResult = PayAndSendPaid | PayAndSendWaiting;
+export interface PayLaterPaid { bill: Bill; receipt: Receipt; order: PosOrderRow; credit_request?: undefined }
+export interface PayLaterWaiting { credit_request: CreditRequest; order: PosOrderRow; bill?: undefined; receipt?: undefined }
+export type PayLaterResult = PayLaterPaid | PayLaterWaiting;
+
+/** 6.11: every day-close refusal carries all three lists. */
+export interface DayCloseBlockers {
+  open_orders: { count: number; orders: PosOrderRow[] };
+  unpaid_orders: { count: number; orders: PosOrderRow[] };
+  open_shifts: ShiftSummary[];
+}
+
+/** Request bodies (6.7 – 6.10). */
+export interface OpenShiftBody { pos_counter_id: string; opening_float: Money }
+export interface CashEntryBody { kind: 'CASH_IN' | 'CASH_OUT'; amount: Money; reason: string }
+export interface CloseShiftBody { counted_cash: Money; expected_cash: Money; note?: string }
+export interface CustomerInput { name: string; phone: string; credit_allowed: boolean; credit_limit: Money; note?: string | null }
+export interface CustomerPatch { name?: string; phone?: string; credit_allowed?: boolean; credit_limit?: Money; note?: string | null; active?: boolean }
+export interface CollectionBody { method_id: string; amount: Money; tendered?: Money; reference?: string | null; note?: string | null }
+export interface PaymentMethodInput { name: string; kind: 'CARD' | 'ONLINE'; reference_required: boolean; sort_order?: number }
+export interface PaymentMethodPatch { name?: string; reference_required?: boolean; sort_order?: number; active?: boolean }
+export interface CreditDecisionBody { decision: 'APPROVE' | 'REJECT'; note?: string }

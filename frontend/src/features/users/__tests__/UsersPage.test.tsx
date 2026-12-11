@@ -106,7 +106,9 @@ describe('UsersPage — list', () => {
     expect(owner.getByText('owner')).toBeInTheDocument();
     expect(owner.getByText('Owner')).toBeInTheDocument();
     expect(owner.getByText('Active')).toBeInTheDocument();
-    expect(owner.getByText('09 Dec 2026, 09:30')).toBeInTheDocument();
+    // POS-2 re-check C-f: the date and the time on two lines (fits at 1366 × 768), the full text as the tooltip.
+    expect(owner.getByTestId('last-login')).toHaveTextContent('09 Dec 202609:30');
+    expect(owner.getByTestId('last-login')).toHaveAttribute('title', '09 Dec 2026, 09:30');
 
     const manager = within(rowOf('Bilal Khan'));
     expect(manager.getByText('Manager')).toBeInTheDocument();
@@ -116,7 +118,7 @@ describe('UsersPage — list', () => {
     const keeper = within(rowOf('Asad Ali'));
     expect(keeper.getByText('Store Keeper')).toBeInTheDocument();
     expect(keeper.getByText('Locked until 01 Jan 2099, 05:00')).toBeInTheDocument();
-    expect(keeper.getByText('08 Dec 2026, 18:05')).toBeInTheDocument();
+    expect(keeper.getByTestId('last-login')).toHaveAttribute('title', '08 Dec 2026, 18:05');
 
     expect(within(rowOf('Old Cashier')).getByText('Inactive')).toBeInTheDocument();
     expect(screen.getByText('4 users · 1 inactive')).toBeInTheDocument();

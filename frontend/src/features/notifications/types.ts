@@ -34,7 +34,8 @@ export interface Notification {
   link: string;
   /** Empty once resolved. */
   actions: NotificationButton[];
-  entity_type: 'REQUISITION' | 'TRANSFER' | 'COUNT' | 'STOCK_POSITION';
+  /** POS-3 (pos-3-contract 9.2): POS_CREDIT_REQUEST for the credit approval over a customer's limit. */
+  entity_type: 'REQUISITION' | 'TRANSFER' | 'COUNT' | 'STOCK_POSITION' | 'POS_CREDIT_REQUEST';
   entity_id: string;
   payload: Record<string, unknown>;
   occurrences: number;
@@ -60,7 +61,12 @@ export type NotificationFilter = 'all' | 'unread' | 'action';
 /** The code an event type's buttons need (design 6.1); the server checks it again on the call. */
 export const ACTION_PERMISSION: Record<string, PermissionCode> = {
   'requisition.approval_needed': 'requisition.approve',
+  // POS-3 (pos-3-contract 9.2): no lock-screen token; the buttons call the normal decision API with the P1a headers.
+  'pos.credit_approval_needed': 'pos.credit.approve',
 };
+
+/** POS-3: the credit approval over a customer's limit (its payload carries the amounts, O-10). */
+export const CREDIT_APPROVAL_EVENT = 'pos.credit_approval_needed';
 
 /** Where the notification UI says an action came from (X-Notification-Channel, design 4.2). */
 /** PUSH: a tapped phone notification opened the app (P1b, `?via=push`). */
