@@ -148,13 +148,20 @@ describe('POS-2 speed (13.5)', () => {
 
   it('Ready of a ticket: p95 < 300 ms; GET /api/pos/start with the open board: p95 < 200 ms', async () => {
     const board = (await http('PizzaScreen', 'GET', '/api/kds/board')).json();
+    // POS-3 21 (QA flaky watch): the first Readies warm the prepared statements, the pool and the JIT and are
+    // not counted; 80 measured samples (was 40 with no warm-up) so one slow outlier of a busy runner does not
+    // decide the p95. The 300 ms target is unchanged, so a real regression still fails.
+    const WARM_UP = 5;
+    const SAMPLES = 80;
+    expect(board.open.length).toBeGreaterThanOrEqual(WARM_UP + SAMPLES);
     const times: number[] = [];
-    for (const ticket of board.open.slice(0, 40)) {
+    for (const [index, ticket] of board.open.slice(0, WARM_UP + SAMPLES).entries()) {
       const response = await http('PizzaScreen', 'POST', `/api/kds/tickets/${ticket.id}/ready`, {});
       expect(response.status).toBe(200);
-      times.push(response.ms);
+      if (index >= WARM_UP) times.push(response.ms);
       await new Promise(resolve => setTimeout(resolve, 110)); // under the 10-per-second write limit
     }
+    expect(times).toHaveLength(SAMPLES);
     expect(report('POST /api/kds/tickets/:id/ready (3-line ticket)', times).p95).toBeLessThan(300);
     const start: number[] = [];
     for (let i = 0; i < 30; i += 1) {
