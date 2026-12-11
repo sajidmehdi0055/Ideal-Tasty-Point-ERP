@@ -15,6 +15,8 @@ import {
   EVENT_DEFINITIONS, LINK_PATTERN, linkSchema, MAX_PAYLOAD_BYTES, PAYLOAD_ALLOW_LIST,
 } from '../../src/notifications/domain/templates.js';
 import { nodeId } from '../../src/platform/node.js';
+import { lockScreenText } from '../../src/notifications/push/lock-screen.js';
+import { creditApprovalNeededFacts, creditApprovalResolvedFacts } from '../../src/pos/domain/credit-events.js';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const AT = '2026-12-10T03:10:01.120Z';
@@ -39,6 +41,18 @@ const SAMPLE_FACTS: Record<string, Record<string, unknown>> = {
   'transfer.arrival_resolved': { transfer_id: id(6), transfer_number: 'TRF-000312', outcome: 'RECEIVED', by_name: 'Cook', at: AT },
   'count.submitted': { count_id: id(7), count_number: 'CNT-000007', location_name: 'Main Store', round: 1, line_count: 12, submitted_by_name: 'Keeper' },
   'count.review_resolved': { count_id: id(7), count_number: 'CNT-000007', outcome: 'FINALISED', by_name: 'Manager', at: AT },
+  // POS-3 (pos-3-contract.md 9.2).
+  'pos.credit_approval_needed': {
+    request_id: id(8), request_number: 12, customer_name: 'Ali Traders', order_number: 1043, token_no: 23, table_name: null, counter_name: 'POS 2',
+    requested_by_name: 'Cashier One', bill_total: '1700.00', credit_amount: '1700.00', outstanding_before: '600.00', advance_before: '0.00',
+    credit_limit: '1000.00', over_by: '1300.00', note: 'regular customer',
+  },
+  'pos.credit_approval_resolved': { request_id: id(8), request_number: 12, outcome: 'APPROVED', by_name: 'Imran', at: AT },
+};
+/** The POS facts schemas, by event type. */
+const POS_EVENTS: Record<string, { facts: { safeParse: (v: unknown) => { success: boolean } } }> = {
+  'pos.credit_approval_needed': { facts: creditApprovalNeededFacts },
+  'pos.credit_approval_resolved': { facts: creditApprovalResolvedFacts },
 };
 
 function keysOf(value: unknown, prefix = ''): string[] {
@@ -51,8 +65,8 @@ function keysOf(value: unknown, prefix = ''): string[] {
 
 describe('P1a event and template rules (2.3, 6.1)', () => {
   it('every Inventory event type has a notification definition, and every schema refuses unknown keys such as a balance', () => {
-    expect(Object.keys(EVENT_DEFINITIONS).sort()).toEqual(Object.keys(INVENTORY_EVENTS).sort());
-    for (const [type, definition] of Object.entries(INVENTORY_EVENTS)) {
+    expect(Object.keys(EVENT_DEFINITIONS).sort()).toEqual([...Object.keys(INVENTORY_EVENTS), ...Object.keys(POS_EVENTS)].sort());
+    for (const [type, definition] of [...Object.entries(INVENTORY_EVENTS), ...Object.entries(POS_EVENTS)]) {
       expect(definition.facts.safeParse(SAMPLE_FACTS[type]).success).toBe(true);
       for (const extra of ['balance_after', 'current_balance', 'book_quantity', 'counted_quantity', 'difference_quantity']) {
         expect({ type, extra, ok: definition.facts.safeParse({ ...SAMPLE_FACTS[type], [extra]: '1' }).success }).toEqual({ type, extra, ok: false });
@@ -88,9 +102,32 @@ describe('P1a event and template rules (2.3, 6.1)', () => {
     });
     expect(rendered.title + rendered.body).not.toMatch(/Chicken|12/);
     for (const [type, d] of Object.entries(EVENT_DEFINITIONS)) {
-      if (d.role !== 'RESOLVE' && type !== 'requisition.approval_needed') expect(d.render(SAMPLE_FACTS[type]).actions).toEqual([]);
+      if (d.role !== 'RESOLVE' && type !== 'requisition.approval_needed' && type !== 'pos.credit_approval_needed') {
+        expect(d.render(SAMPLE_FACTS[type]).actions).toEqual([]);
+      }
     }
     expect((EVENT_DEFINITIONS['transfer.arrived'] as { kitchenOnly: boolean }).kitchenOnly).toBe(true);
+  });
+
+  it('POS-3 credit approval (9.2, O-10): title and body without amounts, payload with them, Approve / Reject; resolve facts outcome and who only', () => {
+    const need = EVENT_DEFINITIONS['pos.credit_approval_needed']!;
+    if (need.role === 'RESOLVE') throw new Error('unexpected');
+    const rendered = need.render(SAMPLE_FACTS['pos.credit_approval_needed']);
+    expect(rendered).toMatchObject({
+      title: 'Credit approval: CR-12', body: 'Ali Traders · Token 23 · Cashier One at POS 2', link: `/pos/credit-approvals?open=${id(8)}`,
+      actions: ['APPROVE', 'REJECT'],
+    });
+    expect(rendered.title + rendered.body).not.toMatch(/1700|1,700|600|1000|1300/);
+    expect(rendered.payload).toMatchObject({ bill_total: '1700.00', credit_amount: '1700.00', outstanding_before: '600.00', over_by: '1300.00' });
+    expect(need.requiredPermission).toBe('pos.credit.approve');
+    const resolveKeys = Object.keys((creditApprovalResolvedFacts as unknown as { shape: Record<string, unknown> }).shape).sort();
+    expect(resolveKeys).toEqual(['at', 'by_name', 'outcome', 'request_id', 'request_number']);
+    for (const extra of ['credit_amount', 'customer_name', 'bill_total']) {
+      expect(creditApprovalResolvedFacts.safeParse({ ...SAMPLE_FACTS['pos.credit_approval_resolved'], [extra]: '1' }).success).toBe(false);
+    }
+    const lock = lockScreenText({ id: id(9), event_type: 'pos.credit_approval_needed', kind: 'ACTION', link: rendered.link, actions: rendered.actions,
+      change_seq: '1', payload: rendered.payload });
+    expect(lock).toEqual({ title: 'Credit approval needed', body: 'CR-12 at POS 2' });
   });
 
   it('more than 10 waiting lines, or a payload over the limit, gives "Open" only (no buttons)', () => {

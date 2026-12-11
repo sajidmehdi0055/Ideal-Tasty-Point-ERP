@@ -3,6 +3,7 @@ import {
   approvalNeededFacts, arrivalResolvedFacts, approvalResolvedFacts, countSubmittedFacts, excessReceivedFacts, readyResolvedFacts,
   readyToSendFacts, reviewResolvedFacts, transferArrivedFacts, wentNegativeFacts,
 } from '../../inventory/domain/events.js';
+import { creditApprovalNeededFacts, creditApprovalResolvedFacts, creditRequestLabel } from '../../pos/domain/credit-events.js';
 
 /**
  * Event types the Notifications module consumes, with their recipients, kind,
@@ -180,6 +181,33 @@ export const EVENT_DEFINITIONS: Readonly<Record<string, EventDefinition>> = {
   'count.review_resolved': {
     role: 'RESOLVE', resolves: 'count.submitted', resolution: resolutionOf(reviewResolvedFacts),
   },
+  /*
+   * POS-3 credit approval over the limit (pos-3-contract.md 9.2, PKQ-32). The
+   * title and body carry no amount; the in-app payload carries the figures
+   * (O-10). Approve / Reject in the app only: no lock-screen token is ever
+   * minted for it (review M-2; push-sender.ts mints for requisitions only).
+   */
+  'pos.credit_approval_needed': {
+    role: 'NEED', kind: 'ACTION', requiredPermission: 'pos.credit.approve', kitchenOnly: false,
+    render: (raw) => {
+      const f = creditApprovalNeededFacts.parse(raw);
+      const where = f.token_no !== null ? `Token ${f.token_no}` : f.table_name !== null ? `Table ${f.table_name}` : `Order #${f.order_number}`;
+      return finish({
+        title: `Credit approval: ${creditRequestLabel(f.request_number)}`,
+        body: `${f.customer_name} · ${where} · ${f.requested_by_name} at ${f.counter_name}`,
+        payload: {
+          request_id: f.request_id, request_number: f.request_number, customer_name: f.customer_name, order_number: f.order_number,
+          token_no: f.token_no, table_name: f.table_name, counter_name: f.counter_name, requested_by_name: f.requested_by_name,
+          bill_total: f.bill_total, credit_amount: f.credit_amount, outstanding_before: f.outstanding_before,
+          advance_before: f.advance_before, credit_limit: f.credit_limit, over_by: f.over_by, note: f.note,
+        },
+        link: `/pos/credit-approvals?open=${f.request_id}`, actions: ['APPROVE', 'REJECT'],
+      });
+    },
+  },
+  'pos.credit_approval_resolved': {
+    role: 'RESOLVE', resolves: 'pos.credit_approval_needed', resolution: resolutionOf(creditApprovalResolvedFacts),
+  },
 };
 
 /**
@@ -196,6 +224,9 @@ export const PAYLOAD_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
     'lines.item_name', 'lines.sent_quantity', 'lines.received_quantity', 'lines.unit'],
   'transfer.arrived': ['transfer_number', 'from_name', 'to_name', 'requisition_number', 'line_count'],
   'count.submitted': ['count_number', 'location_name', 'round', 'line_count', 'submitted_by_name'],
+  // POS-3 (O-10, Security design review): the amounts, the customer name and the note, in-app only.
+  'pos.credit_approval_needed': ['request_id', 'request_number', 'customer_name', 'order_number', 'token_no', 'table_name', 'counter_name',
+    'requested_by_name', 'bill_total', 'credit_amount', 'outstanding_before', 'advance_before', 'credit_limit', 'over_by', 'note'],
 };
 
 export function definitionOf(eventType: string): EventDefinition | undefined {

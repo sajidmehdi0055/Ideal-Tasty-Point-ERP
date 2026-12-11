@@ -6,7 +6,8 @@ import { nodeId } from '../node.js';
  * Transactional outbox (P1 notifications design 2.1, 2.2, 6.2). Platform code,
  * not Notifications code: P4 sync may read the same outbox later.
  */
-export const ENTITY_TYPES = ['REQUISITION', 'TRANSFER', 'COUNT', 'STOCK_POSITION'] as const;
+/** POS_CREDIT_REQUEST: POS-3 credit approvals (pos-3-contract.md 9.2, migration 202612140010 part 15). */
+export const ENTITY_TYPES = ['REQUISITION', 'TRANSFER', 'COUNT', 'STOCK_POSITION', 'POS_CREDIT_REQUEST'] as const;
 export type OutboxEntityType = typeof ENTITY_TYPES[number];
 
 export interface OutboxEventInput {

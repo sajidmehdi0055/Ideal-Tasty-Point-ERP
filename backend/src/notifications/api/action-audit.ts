@@ -16,12 +16,39 @@ import type { ActionRecord, NotificationRepository } from '../application/ports.
 interface ActionRoute {
   method: string;
   url: string;
-  entityType: 'REQUISITION';
+  entityType: 'REQUISITION' | 'POS_CREDIT_REQUEST';
+  /** APPROVE / REJECT read from the business body; null = no action (not recorded). */
+  actionOf: (body: unknown) => 'APPROVE' | 'REJECT' | null;
+  /** Error codes that mean "already handled by someone" (ALREADY_DONE) for this route. */
+  alreadyDone: ReadonlySet<string>;
 }
 
-/** Routes registered as notification actions (P1: the demand decisions route). */
+/** APPROVE or REJECT when every line of the body has the same decision (the notification UI never mixes them). */
+function linesActionOf(body: unknown): 'APPROVE' | 'REJECT' | null {
+  if (typeof body !== 'object' || body === null || !('lines' in body) || !Array.isArray(body.lines) || body.lines.length === 0) return null;
+  const decisions = new Set(body.lines.map((line: unknown) => (typeof line === 'object' && line !== null && 'decision' in line ? line.decision : null)));
+  if (decisions.size !== 1) return null;
+  const [decision] = [...decisions];
+  return decision === 'APPROVE' || decision === 'REJECT' ? decision : null;
+}
+
+/** POS-3 credit decision body `{ decision }` (pos-3-contract.md 6.10). */
+function decisionActionOf(body: unknown): 'APPROVE' | 'REJECT' | null {
+  if (typeof body !== 'object' || body === null || !('decision' in body)) return null;
+  return body.decision === 'APPROVE' || body.decision === 'REJECT' ? body.decision : null;
+}
+
+/**
+ * Routes registered as notification actions (P1: the demand decisions route;
+ * POS-3: the credit request decision, 6.10: ALREADY_DONE for ALREADY_DECIDED
+ * and ORDER_ALREADY_PAID, REFUSED otherwise).
+ */
 export const NOTIFICATION_ACTION_ROUTES: readonly ActionRoute[] = [
-  { method: 'POST', url: '/api/inventory/requisitions/:id/decisions', entityType: 'REQUISITION' },
+  { method: 'POST', url: '/api/inventory/requisitions/:id/decisions', entityType: 'REQUISITION', actionOf: linesActionOf, alreadyDone: ALREADY_DONE_CODES },
+  {
+    method: 'POST', url: '/api/pos/credit-requests/:id/decision', entityType: 'POS_CREDIT_REQUEST', actionOf: decisionActionOf,
+    alreadyDone: new Set(['ALREADY_DECIDED', 'ORDER_ALREADY_PAID']),
+  },
 ];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -33,15 +60,6 @@ function routeOf(request: FastifyRequest): ActionRoute | undefined {
 function header(request: FastifyRequest, name: string): string | undefined {
   const value = request.headers[name];
   return Array.isArray(value) ? value[0] : value;
-}
-
-/** APPROVE or REJECT when every line of the body has the same decision (the notification UI never mixes them). */
-function actionOf(body: unknown): 'APPROVE' | 'REJECT' | null {
-  if (typeof body !== 'object' || body === null || !('lines' in body) || !Array.isArray(body.lines) || body.lines.length === 0) return null;
-  const decisions = new Set(body.lines.map((line: unknown) => (typeof line === 'object' && line !== null && 'decision' in line ? line.decision : null)));
-  if (decisions.size !== 1) return null;
-  const [decision] = [...decisions];
-  return decision === 'APPROVE' || decision === 'REJECT' ? decision : null;
 }
 
 /** `contextOf`: the AuthContext the route itself resolved for this request (never a second lookup). */
@@ -66,7 +84,7 @@ export function registerActionAudit(
     const ignore = (reason: string) => request.log.info({ requestId: request.id, reason }, 'NOTIFICATION_LINK_IGNORED');
     try {
       const entityId = String((request.params as { id?: unknown }).id ?? '').toLowerCase();
-      const action = actionOf(request.body);
+      const action = route.actionOf(request.body);
       if (!notificationId || !UUID.test(notificationId) || !UUID.test(entityId)) return ignore('INVALID_ID');
       if (!channel || !(NOTIFICATION_CHANNELS as readonly string[]).includes(channel)) return ignore('INVALID_CHANNEL');
       if (!action) return ignore('NO_ACTION');
@@ -75,7 +93,7 @@ export function registerActionAudit(
       const status = reply.statusCode;
       const code = errorCodes.get(request) ?? null;
       const outcome: ActionRecord['outcome'] = status >= 200 && status < 300 ? 'APPLIED'
-        : code !== null && ALREADY_DONE_CODES.has(code) ? 'ALREADY_DONE' : 'REFUSED';
+        : code !== null && route.alreadyDone.has(code) ? 'ALREADY_DONE' : 'REFUSED';
       const written = await repository.recordAction({
         notificationId: notificationId.toLowerCase(), userId: context.userId, role: context.role, action,
         channel: channel as ActionRecord['channel'], entityType: route.entityType, entityId, outcome, httpStatus: status,

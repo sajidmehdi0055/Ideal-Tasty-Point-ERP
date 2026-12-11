@@ -30,6 +30,7 @@ import { generateVapidKeys, verifyVapidToken } from '../../src/notifications/pus
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { withTransaction } from '../../src/inventory/persistence/transaction.js';
+import { appendOutboxEvent } from '../../src/platform/outbox/outbox-writer.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
@@ -655,7 +656,13 @@ describe('P1b phone push, lock-screen Approve and approval phones (real PostgreS
       expect(await reasons(g.l.sessionId)).toEqual(['DEVICE_MOVED']);
 
       g = await grantFor('Manager');
+      // POS-3 (ADR-0014 update 2026-12-11): a Manager also holds pos.credit.approve; removing one approver code keeps the phone ...
       await as(users.Owner!.login, 'PUT', `/api/users/${users.Manager!.id}/permissions`, { overrides: [{ code: 'requisition.approve', effect: 'DENY' }] });
+      expect(await reasons(g.l.sessionId)).toEqual([]);
+      expect(await one('SELECT session_class FROM user_session WHERE id = $1', [g.l.sessionId])).toEqual({ session_class: 'APPROVAL_PHONE' });
+      // ... removing both ends it.
+      await as(users.Owner!.login, 'PUT', `/api/users/${users.Manager!.id}/permissions`, { overrides: [
+        { code: 'requisition.approve', effect: 'DENY' }, { code: 'pos.credit.approve', effect: 'DENY' }] });
       expect(await reasons(g.l.sessionId)).toEqual(['PERMISSION_CHANGED']);
       await as(users.Owner!.login, 'PUT', `/api/users/${users.Manager!.id}/permissions`, { overrides: [] });
 
@@ -679,6 +686,42 @@ describe('P1b phone push, lock-screen Approve and approval phones (real PostgreS
       expect(await reasons(g.l.sessionId)).toEqual(['NOT_ELIGIBLE_AT_USE']);
       expect(await one('SELECT session_class FROM user_session WHERE id = $1', [g.l.sessionId])).toEqual({ session_class: 'STANDARD' });
       skewMs = 0;
+    });
+
+    it('POS-3 (4.1, review MINOR-4, re-review MINOR-B): a credit-only approver gets the tick and the approval phone, never lock-screen Approve; blocking his code ends the phone; the role matrix too', async () => {
+      const credit = await addUser('CreditOnly', 'MANAGER');
+      await as(users.Owner!.login, 'PUT', `/api/users/${credit.id}/permissions`, { overrides: [{ code: 'requisition.approve', effect: 'DENY' }] });
+      const l = await login(credit.username);
+      const device = (await subscribe(l, newDevice(), { lock_screen_ack: true })).json();
+      expect(device).toMatchObject({ lock_screen_ack: true, approval_phone_eligible: true, lock_screen_approve: false });
+      const listed = (await as(l, 'GET', '/api/notifications/push/subscriptions')).json();
+      expect(JSON.stringify(listed)).toContain('"lock_screen_approve":false');
+      const granted = await approvalPhone(l);
+      expect([granted.statusCode, granted.json().session_class]).toEqual([200, 'APPROVAL_PHONE']);
+      await as(users.Owner!.login, 'PUT', `/api/users/${credit.id}/permissions`, { overrides: [
+        { code: 'requisition.approve', effect: 'DENY' }, { code: 'pos.credit.approve', effect: 'DENY' }] });
+      const ended = (await admin.query(`SELECT details->>'reason' AS r FROM identity_audit WHERE event_type = 'APPROVAL_PHONE_ENDED' AND details->>'session_id' = $1`,
+        [l.sessionId])).rows.map(r => r.r);
+      expect(ended).toEqual(['PERMISSION_CHANGED']);
+      // Without any approver code the tick is refused.
+      const none = await login(credit.username);
+      const sub = (await subscribe(none, newDevice())).json();
+      expect((await as(none, 'POST', `/api/notifications/push/subscriptions/${sub.id}/lock-screen-ack`, { ack: true })).statusCode).toBe(403);
+      // The role matrix: removing pos.credit.approve from MANAGER re-checks every phone; a Manager holding requisition.approve keeps his.
+      await as(users.Owner!.login, 'PUT', `/api/users/${credit.id}/permissions`, { overrides: [{ code: 'requisition.approve', effect: 'DENY' }] });
+      const again = await login(credit.username);
+      await subscribe(again, newDevice(), { lock_screen_ack: true });
+      expect((await approvalPhone(again)).statusCode).toBe(200);
+      const keeper = await login(users.Manager2!.username);
+      await subscribe(keeper, newDevice(), { lock_screen_ack: true });
+      expect((await approvalPhone(keeper)).statusCode).toBe(200);
+      const matrix = (await as(users.Owner!.login, 'GET', '/api/permissions')).json().roles.MANAGER as string[];
+      await as(users.Owner!.login, 'PUT', '/api/permissions/roles/MANAGER', { permissions: matrix.filter(code => code !== 'pos.credit.approve') });
+      expect(await one('SELECT session_class FROM user_session WHERE id = $1', [again.sessionId])).toEqual({ session_class: 'STANDARD' });
+      expect(await one('SELECT session_class FROM user_session WHERE id = $1', [keeper.sessionId])).toEqual({ session_class: 'APPROVAL_PHONE' });
+      await as(users.Owner!.login, 'PUT', '/api/permissions/roles/MANAGER', { permissions: matrix });
+      // No per-user override of a POS-3 code may stay: the migration proof below rolls POS-3 back.
+      await as(users.Owner!.login, 'PUT', `/api/users/${credit.id}/permissions`, { overrides: [] });
     });
 
     it('the database guard refuses raising the absolute life outside the grant, beyond 7 days or idle beyond 12 h, and a Store Keeper', async () => {
@@ -813,5 +856,41 @@ describe('P1b phone push, lock-screen Approve and approval phones (real PostgreS
       await as(users.Owner!.login, 'POST', `/api/users/${users.Keeper!.id}/reset-password`, { temporary_password: 'temporary-password-1' });
       expect(await one('SELECT disabled_reason FROM push_subscription WHERE endpoint = $1', [c.endpoint])).toEqual({ disabled_reason: 'PASSWORD_RESET' });
     });
+  });
+
+  describe('POS-3 credit approval push (after the migration proof: it leaves a POS_CREDIT_REQUEST event, which POS-3\'s Down refuses)', () => {
+    it('POS-3 review M-2: a credit approval is pushed without an action token, even to a ticked device; a token row of entity POS_CREDIT_REQUEST is refused by the database', async () => {
+      const manager = await login(users.Manager2!.username);
+      const device = newDevice();
+      expect((await subscribe(manager, device, { lock_screen_ack: true })).json().lock_screen_approve).toBe(true);
+      const requestId = randomUUID();
+      await withTransaction(runtime, client => appendOutboxEvent(client, {
+        eventType: 'pos.credit_approval_needed', branchId: BRANCH, entityType: 'POS_CREDIT_REQUEST', entityId: requestId, locationId: null,
+        facts: {
+          request_id: requestId, request_number: 12, customer_name: 'Ali Traders', order_number: 1043, token_no: 23, table_name: null, counter_name: 'POS 2',
+          requested_by_name: 'Cashier One', bill_total: '1700.00', credit_amount: '1700.00', outstanding_before: '600.00', advance_before: '0.00',
+          credit_limit: '1000.00', over_by: '1300.00', note: null,
+        },
+        dedupeKey: `pcr:${requestId}:needed`, actorId: users.Owner!.id,
+      }));
+      while (await rt().processor.processOne()) { /* drain */ }
+      await sendAll();
+      const push = pushesTo(device).find(p => p.payload?.title === 'Credit approval needed');
+      expect(push!.payload).toMatchObject({ kind: 'ACTION', title: 'Credit approval needed', body: 'CR-12 at POS 2' });
+      expect(push!.payload!.action_token).toBeUndefined();
+      expect(JSON.stringify(push!.payload)).not.toMatch(/1700|Ali Traders/);
+      expect(await one(`SELECT count(*)::int AS n FROM notification_action_token t JOIN notification n ON n.id = t.notification_id
+                        WHERE n.entity_type = 'POS_CREDIT_REQUEST'`)).toEqual({ n: 0 });
+      const notification = await one(`SELECT id, change_seq FROM notification WHERE entity_id = $1 AND recipient_user_id = $2`, [requestId, users.Manager2!.id]);
+      const delivery = await one('SELECT id, subscription_id FROM push_delivery WHERE notification_id = $1', [notification.id]);
+      const session = await one('SELECT session_id FROM push_subscription WHERE id = $1', [delivery.subscription_id]);
+      await expect(admin.query(
+        `INSERT INTO notification_action_token (id, token_hash, notification_id, change_seq, push_delivery_id, user_id, session_id, subscription_id,
+           action, entity_type, entity_id, decision, expires_at)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, 'APPROVE', 'POS_CREDIT_REQUEST', $8, '[{"decision": "APPROVE"}]'::jsonb, now() + interval '5 minutes')`,
+        [randomBytes(32), notification.id, notification.change_seq, delivery.id, users.Manager2!.id, session.session_id, delivery.subscription_id, requestId],
+      )).rejects.toThrow(/notification_action_token_entity_type_check/);
+    });
+
   });
 });
