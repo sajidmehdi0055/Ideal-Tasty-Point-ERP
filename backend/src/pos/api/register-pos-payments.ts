@@ -92,5 +92,5 @@ export function registerPosPaymentRoutes(app: FastifyInstance, repository: PosPa
   app.get('/api/pos/credit-requests', async (request, reply) => sendPage(reply, await credit.list(await auth(request), request.query)));
   app.get<IdParams>('/api/pos/credit-requests/:id', async request => credit.get(await auth(request), request.params.id));
   app.post<IdParams>('/api/pos/credit-requests/:id/decision', async request => credit.decide(await auth(request), request.params.id, request.body));
-  app.post<IdParams>('/api/pos/credit-requests/:id/withdraw', async request => credit.withdraw(await auth(request), request.params.id, request.body));
+  app.post<IdParams>('/api/pos/credit-requests/:id/withdraw', async request => ({ credit_request: await credit.withdraw(await auth(request), request.params.id, request.body) }));
 }

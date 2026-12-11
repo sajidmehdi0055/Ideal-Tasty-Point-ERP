@@ -511,7 +511,7 @@ describe('over the limit: approval by notification (PKQ-32, PKQ-35, 9.2)', () =>
     expect(rows[0].payload).toMatchObject({ bill_total: '1700.00', over_by: '700.00', note: 'regular customer', customer_name: c.name });
     // Clean up: the request is withdrawn (the cashier's shift must not stay blocked).
     const withdrawn = (await h.ok('Cashier', 'POST', `/api/pos/credit-requests/${body.credit_request.id}/withdraw`, {}, 200)).json();
-    expect(withdrawn).toMatchObject({ status: 'CANCELLED', cancel_reason: 'WITHDRAWN' });
+    expect(withdrawn.credit_request).toMatchObject({ status: 'CANCELLED', cancel_reason: 'WITHDRAWN' });
     await f.drainOutbox();
     expect((await notifications(body.credit_request.id)).every(r => r.resolved_at !== null && r.resolution.outcome === 'CANCELLED')).toBe(true);
     expect((await boardRow(body.order.id)).payment_state).toBe('UNPAID');
