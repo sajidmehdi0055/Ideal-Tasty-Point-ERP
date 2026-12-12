@@ -417,7 +417,7 @@ export function ReceiveDialog({
   return (
     <Modal
       open
-      size="lg"
+      size="medium"
       title={`${riderName} — payment received`}
       onClose={onClose}
       dismissible={!sending}

@@ -296,7 +296,7 @@ export function HandoverDialog({
   return (
     <Modal
       open
-      size="lg"
+      size="medium"
       title={`Hand over to rider — ${orderLabel(initial)}`}
       onClose={onClose}
       dismissible={!sending}

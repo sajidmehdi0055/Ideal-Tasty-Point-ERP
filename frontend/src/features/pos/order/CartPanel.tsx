@@ -154,13 +154,13 @@ export function CartPanel({
                 <button
                   type="button"
                   onClick={deliveryLine.onChangeCharge}
-                  className="ml-2 min-h-8 rounded-control px-1 text-[12.5px] font-semibold text-action underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+                  className="block min-h-8 rounded-control text-[12.5px] font-semibold text-action underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
                 >
                   Change delivery charge
                 </button>
               ) : null}
             </span>
-            <span className="tabular-nums">{formatRs(deliveryLine.charge)}</span>
+            <span className="shrink-0 whitespace-nowrap tabular-nums">{formatRs(deliveryLine.charge)}</span>
           </div>
         ) : null}
         {tax && bill?.tax?.mode === 'EXCLUSIVE' ? (
