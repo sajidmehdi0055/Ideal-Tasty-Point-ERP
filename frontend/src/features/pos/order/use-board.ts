@@ -46,6 +46,8 @@ export interface Board {
   applyStart: (start: PosStart) => void;
   loadDone: () => void;
   loadMoreDone: () => void;
+  /** The open day the board shows (null before the start data / with no open day). */
+  dayId: string | null;
 }
 
 const byCreated = (a: PosOrderRow, b: PosOrderRow) =>
@@ -116,8 +118,11 @@ export function usePosBoard({
       setTruncated(start.board.truncated);
       setUnpaidBase(current => ({ base: start.unpaid_count ?? 0, delta: 0, exact: sameDay && current.exact }));
       const next = new Map<string, PosOrderRow>();
-      // Done rows already shown (the Done and Unpaid tabs) stay.
-      for (const row of rowsRef.current.values()) if (row.kitchen_status === 'DONE' && row.business_day_id === day) next.set(row.id, row);
+      // Done rows already shown (the Done and Unpaid tabs) stay; so do orders of an earlier day still out with a
+      // rider (pos-4-contract 6.4 / PKQ-43: the Unpaid list carries them and `unpaid_count` counts them).
+      for (const row of rowsRef.current.values()) {
+        if ((row.kitchen_status === 'DONE' && row.business_day_id === day) || isCarried(row, day)) next.set(row.id, row);
+      }
       for (const row of [...start.board.in_kitchen, ...start.board.ready]) {
         const known = rowsRef.current.get(row.id);
         next.set(row.id, known && isNewer(known.live_version, row.live_version) ? known : row);
@@ -265,7 +270,11 @@ export function usePosBoard({
     const done: PosOrderRow[] = [];
     const unpaid: PosOrderRow[] = [];
     for (const row of rows.values()) {
-      if (dayId !== null && row.business_day_id !== dayId) continue;
+      if (dayId !== null && row.business_day_id !== dayId) {
+        // POS-4 (6.4, PKQ-43): an earlier day's order still out with a rider is on the Unpaid tab only.
+        if (isCarried(row, dayId)) unpaid.push(row);
+        continue;
+      }
       if (row.payment_state && row.payment_state !== 'PAID') unpaid.push(row);
       if (row.kitchen_status === 'IN_KITCHEN') inKitchen.push(row);
       else if (row.kitchen_status === 'READY') ready.push(row);
@@ -291,5 +300,11 @@ export function usePosBoard({
     applyStart,
     loadDone,
     loadMoreDone,
+    dayId,
   };
+}
+
+/** An order of an earlier day than the open one, still out with a rider (pos-4-contract 6.4, PKQ-43: carried over a day close). */
+export function isCarried(row: PosOrderRow, openDayId: string | null): boolean {
+  return openDayId !== null && row.business_day_id !== openDayId && row.payment_state === 'WITH_RIDER';
 }

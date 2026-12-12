@@ -14,6 +14,8 @@ export interface Resolution {
   outcome: ResolutionOutcome;
   by_name: string | null;
   at: string;
+  /** POS-4 (pos-4-contract 19.2 item 16): the receiving POS of a "rider late" resolve; absent for every other event type. */
+  counter_name?: string | null;
 }
 
 export interface WaitingLine {
@@ -71,7 +73,7 @@ export const ACTION_PERMISSION: Record<string, PermissionCode> = {
 /** POS-3: the credit approval over a customer's limit (its payload carries the amounts, O-10). */
 export const CREDIT_APPROVAL_EVENT = 'pos.credit_approval_needed';
 
-/** POS-4 (pos-4-contract 9.3): "Rider late: Imran" — INFO, link `/pos/riders?rider=<id>`, resolved "Received by Ali". */
+/** POS-4 (pos-4-contract 9.3): "Rider late: Imran" — INFO, link `/pos/riders?rider=<id>`, resolved "Received at POS 2 by Ali". */
 export const RIDER_OVERDUE_EVENT = 'pos.rider_overdue';
 
 /** Where the notification UI says an action came from (X-Notification-Channel, design 4.2). */

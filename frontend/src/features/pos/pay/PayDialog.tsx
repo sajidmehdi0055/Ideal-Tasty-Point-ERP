@@ -365,7 +365,17 @@ export function PayDialog(props: PayDialogProps) {
         const newTotal = typeof details.total === 'string' ? details.total : null;
         if (subtotal && newTotal) {
           const tax = (details.tax as BillFigures['tax'] | undefined) ?? null;
-          setChangedFigures({ ...(figures ?? {}), subtotal, tax, total: newTotal });
+          // POS-4 (19.2 item 5): the refusal carries the delivery charge now (another POS may have lowered it, PKQ-41).
+          const charge = typeof details.delivery_charge === 'string' ? details.delivery_charge : undefined;
+          const chargeMoved = charge !== undefined && figures?.delivery_charge !== undefined && charge !== figures.delivery_charge;
+          const label = figures?.delivery_label && chargeMoved && !figures.delivery_label.includes('(changed)')
+            ? figures.delivery_label.replace(/^Delivery charge/, 'Delivery charge (changed)')
+            : figures?.delivery_label;
+          setChangedFigures({
+            ...(figures ?? {}), subtotal, tax, total: newTotal,
+            ...(charge !== undefined ? { delivery_charge: charge } : {}),
+            ...(label ? { delivery_label: label } : {}),
+          });
         }
         onStartChanged();
         setError(describePosError(failure));

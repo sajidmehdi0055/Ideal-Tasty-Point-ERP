@@ -161,6 +161,7 @@ export function BillReceipt({ receipt }: { receipt: Receipt }) {
       {!unpaid && receipt.rider_name ? (
         <div style={{ marginTop: '4px' }} data-testid="receipt-rider">
           Received from rider {receipt.rider_name}
+          {receipt.rider_receipt_number !== null ? ` · Rider receipt ${receipt.rider_receipt_number}` : ''}
         </div>
       ) : null}
       {!unpaid && receipt.credit ? (

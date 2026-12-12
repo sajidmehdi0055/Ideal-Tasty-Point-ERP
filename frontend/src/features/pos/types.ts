@@ -443,6 +443,8 @@ export interface Receipt {
   delivery_charge: Money; delivery_charge_changed: boolean;
   delivery_area_name: string | null; delivery_area_name_ur: string | null;
   rider_name: string | null; // UNPAID_BILL of an order OUT: the slip's figures and the rider
+  /** POS-4 (19.2 item 17): the rider receipt that paid this bill ("Rider receipt 45"); null otherwise and on an UNPAID_BILL. */
+  rider_receipt_number: number | null;
 }
 
 /**

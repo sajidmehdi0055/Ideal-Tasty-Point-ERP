@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+import { dispatchLiveData } from '../../../lib/live';
+import { useRiders } from '../riders/use-riders';
 import { ApiError } from '../../../lib/api-client';
 import { describePosError } from '../messages';
 import { computeBill } from '../money';
@@ -94,5 +97,19 @@ describe('POS-4 error messages (6.12)', () => {
     expect(describePosError(new ApiError(409, 'CHANGE_EXCEEDS_DRAWER', 'x', undefined, { expected_cash: '4850.00' }))).toContain('(Rs 4,850)');
     expect(describePosError(new ApiError(409, 'ORDER_WITH_RIDER', 'x', undefined, { rider_name: 'Imran' }))).toContain('out with Imran');
     expect(describePosError(new ApiError(409, 'DELIVERY_CHARGE_ABOVE_AREA', 'x', undefined, { area_delivery_charge: '150.00' }))).toContain('(Rs 150)');
+  });
+});
+
+describe('POS_RIDER live rows (integration, 19.2 item 1: note_omitted)', () => {
+  it('a row sent without its note (over 1 KB) keeps the note already held; a full row replaces it', () => {
+    const { result } = renderHook(() => useRiders(0, { badge: false }));
+    act(() => result.current.reset([{ ...IMRAN, note: 'Bike LEA-1234', live_version: '10' }]));
+    const { live_version: _v, ...fields } = { ...IMRAN, outstanding: '999.00' };
+    void _v;
+    act(() => dispatchLiveData({ type: 'POS_RIDER', id: IMRAN.id, version: '11', op: 'UPSERT', fields: { ...fields, note: null, note_omitted: true } }));
+    expect(result.current.byId(IMRAN.id)).toMatchObject({ note: 'Bike LEA-1234', outstanding: '999.00', live_version: '11' });
+    expect(result.current.byId(IMRAN.id)).not.toHaveProperty('note_omitted');
+    act(() => dispatchLiveData({ type: 'POS_RIDER', id: IMRAN.id, version: '12', op: 'UPSERT', fields: { ...fields, note: 'Evening only' } }));
+    expect(result.current.byId(IMRAN.id)).toMatchObject({ note: 'Evening only', live_version: '12' });
   });
 });

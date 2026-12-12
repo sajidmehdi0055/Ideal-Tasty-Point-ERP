@@ -355,11 +355,14 @@ describe('"Rider late" notification (9.3)', () => {
     expect(router.state.location.pathname + router.state.location.search).toBe('/pos/riders?rider=r1');
   });
 
-  it('a resolved one shows who received the money', () => {
+  it('a resolved one shows where and who received the money (19.2 item 16: counter_name)', () => {
     renderWithAuth(
-      <NotificationRow notification={{ ...late, resolved_at: '2026-12-13T10:05:00.000Z', resolution: { outcome: 'RECEIVED', by_name: 'Ali', at: '2026-12-13T10:05:00.000Z' } }} channel="CENTRE" />,
+      <NotificationRow
+        notification={{ ...late, resolved_at: '2026-12-13T10:05:00.000Z', resolution: { outcome: 'RECEIVED', by_name: 'Ali', at: '2026-12-13T10:05:00.000Z', counter_name: 'POS 2' } }}
+        channel="CENTRE"
+      />,
       { role: 'MANAGER' },
     );
-    expect(screen.getByText(/^Received by Ali · \d\d:\d\d$/)).toBeInTheDocument();
+    expect(screen.getByText('Received at POS 2 by Ali · 15:05')).toBeInTheDocument();
   });
 });

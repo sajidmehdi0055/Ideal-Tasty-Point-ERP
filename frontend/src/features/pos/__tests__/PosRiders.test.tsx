@@ -196,6 +196,32 @@ describe('Cart: delivery area and charge (14.2)', () => {
   });
 });
 
+describe('Pay later of a delivery order (integration, 19.2 item 5)', () => {
+  it('409 BILL_TOTAL_CHANGED carries the delivery charge now: the dialog shows it as "(changed)" with the new total', async () => {
+    const unpaid = { ...ROW_DELIVERY, payment_state: 'UNPAID' as const };
+    stub(
+      {
+        'GET /api/pos/orders/unpaid': () => json([unpaid]),
+        'GET /api/pos/orders/o9/bill': () => json({ bill: null, receipt: { ...CUSTOMER_COPY, rider_name: null, delivery_area_name: 'Gulberg', delivery_charge: '150.00' } }),
+        'POST /api/pos/orders/o9/payments': () =>
+          apiError(409, 'BILL_TOTAL_CHANGED', 'changed', { subtotal: '1700.00', delivery_charge: '100.00', tax: null, total: '1800.00', bill_settings: riderStart().bill_settings }),
+      },
+      riderStart({ board: { in_kitchen: [], ready: [unpaid], truncated: false } }),
+    );
+    const user = await openCounter();
+    await user.click(screen.getByRole('tab', { name: /^Orders/ }));
+    await user.click(screen.getByRole('tab', { name: /^Unpaid/ }));
+    await user.click(await screen.findByRole('button', { name: /^Pay Token 23/ }));
+    const pay = screen.getByTestId('pay-dialog').closest('dialog') as HTMLElement;
+    expect(await within(pay).findByTestId('pay-figures')).toHaveTextContent('Delivery charge (Gulberg)150');
+    await user.type(within(pay).getByLabelText('Amount given'), '2000');
+    await user.click(within(pay).getByRole('button', { name: /^Pay Rs 1,850/ }));
+    await within(pay).findByTestId('pay-error');
+    expect(within(pay).getByTestId('pay-figures')).toHaveTextContent('Delivery charge (changed) (Gulberg)100');
+    expect(within(pay).getByTestId('pay-total')).toHaveTextContent('Rs 1,800');
+  });
+});
+
 describe('Order detail: delivery charge change and the rider (14.2a, 14.3)', () => {
   async function openDetail(user: User) {
     await user.click(screen.getByRole('tab', { name: /^Orders/ }));
@@ -461,6 +487,30 @@ describe('Riders panel (14.4) and the board (11.1)', () => {
     const row = await screen.findByTestId('board-row-o9');
     expect(row).toHaveTextContent('With Imran');
     expect(within(row).queryByRole('button', { name: /^Pay/ })).not.toBeInTheDocument();
+  });
+
+  it('F-19 (integration): an order of an earlier day still with a rider is on the Unpaid tab ("With Imran", "From <date>", no Pay), counted, and leaves when the rider pays', async () => {
+    const carried: typeof ROW_DELIVERY = {
+      ...ROW_DELIVERY, id: 'o-old', order_number: 1001, business_day_id: 'day-before', kitchen_status: 'DONE', payment_state: 'WITH_RIDER', rider_id: 'r1',
+      created_at: '2026-12-12T15:00:00.000Z', done_at: '2026-12-12T15:30:00.000Z', live_version: '5',
+    };
+    stub({ 'GET /api/pos/orders/unpaid': () => json([carried]) }, riderStart({ board: { in_kitchen: [], ready: [], truncated: false }, unpaid_count: 1 }));
+    const user = await openCounter();
+    await user.click(screen.getByRole('tab', { name: /^Orders/ }));
+    expect(screen.getByTestId('board-count-UNPAID')).toHaveTextContent('(1)');
+    await user.click(screen.getByRole('tab', { name: /^Unpaid/ }));
+    const row = await screen.findByTestId('board-row-o-old');
+    expect(row).toHaveTextContent('With Imran');
+    expect(row).toHaveTextContent('From 12 Dec');
+    expect(within(row).queryByRole('button', { name: /^Pay/ })).not.toBeInTheDocument();
+    expect(screen.getByTestId('board-count-UNPAID')).toHaveTextContent('(1)');
+    await user.click(screen.getByRole('tab', { name: /^Done/ }));
+    expect(screen.queryByTestId('board-row-o-old')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /^Unpaid/ }));
+    const { live_version: _v, ...paidFields } = { ...carried, payment_state: 'PAID' as const }; void _v;
+    act(() => dispatchLiveData({ type: 'POS_ORDER', id: 'o-old', version: '6', op: 'UPSERT', fields: paidFields }));
+    await waitFor(() => expect(screen.queryByTestId('board-row-o-old')).not.toBeInTheDocument());
+    expect(screen.getByTestId('board-count-UNPAID')).toHaveTextContent('(0)');
   });
 });
 

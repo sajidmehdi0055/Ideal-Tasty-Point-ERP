@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Badge, Button, EmptyState, ErrorState, LoadingState, LoadMore } from '../../../design-system/components';
-import { formatTime } from '../../../lib/format';
+import { formatDate, formatTime } from '../../../lib/format';
 import { formatMoney } from '../money';
 import type { PosOrderRow } from '../types';
 import { ORDER_TYPE_LABELS, minutesSince, orderHandle, PaymentBadge } from './shared';
-import type { Board } from './use-board';
+import { isCarried, type Board } from './use-board';
 
 export type BoardTab = 'IN_KITCHEN' | 'READY' | 'DONE' | 'UNPAID';
 
@@ -99,6 +99,7 @@ export function OrderBoard({
             onOpen={() => onOpen(row)}
             onHandOver={() => onHandOver(row)}
             riderName={row.rider_id ? riderName?.(row.rider_id) : undefined}
+            carried={isCarried(row, board.dayId)}
             onRider={
               onHandOverRider && row.order_type === 'DELIVERY' && !row.rider_id && row.kitchen_status === 'READY' && row.payment_state !== 'APPROVAL_PENDING'
                 ? () => onHandOverRider(row)
@@ -154,6 +155,7 @@ function BoardRow({
   onPay,
   riderName,
   onRider,
+  carried = false,
 }: {
   row: PosOrderRow;
   now: number;
@@ -167,6 +169,8 @@ function BoardRow({
   onPay: () => void;
   riderName?: string | undefined;
   onRider?: (() => void) | undefined;
+  /** POS-4 (6.4, PKQ-43): an earlier day's order still out with a rider (Unpaid tab only). */
+  carried?: boolean;
 }) {
   const minutes = minutesSince(row.created_at, clockOffsetMs, now);
   return (
@@ -191,6 +195,7 @@ function BoardRow({
             {row.customer_name ? <span className="truncate font-medium text-ink">{row.customer_name}</span> : null}
             <PaymentBadge state={row.payment_state} riderName={riderName} />
             {row.payment_state === 'PAID' && row.rider_id && riderName ? <Badge tone="info">Rider {riderName}</Badge> : null}
+            {carried ? <Badge tone="warning">From {formatDate(row.created_at)}</Badge> : null}
           </span>
           <span className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-ink-secondary">
             {row.kitchen_status === 'DONE' ? (

@@ -56,9 +56,13 @@ export function useRiders(offsetMs: number, { badge = true }: { badge?: boolean 
 
   useLiveRows('POS_RIDER', {
     onData: event => {
-      const fields = event.fields as unknown as RiderRow;
-      if (!fields || typeof fields.id !== 'string') return;
-      apply({ ...fields, live_version: fields.live_version ?? event.version });
+      const raw = event.fields as unknown as (RiderRow & { note_omitted?: true }) | undefined;
+      if (!raw || typeof raw.id !== 'string') return;
+      // Build note 19.2 item 1: a row over 1 KB comes without its note (`note: null, note_omitted: true`);
+      // the note does not change with the money, so the one already held stays.
+      const { note_omitted: noteOmitted, ...fields } = raw;
+      const note = noteOmitted ? (mapRef.current.get(fields.id)?.note ?? null) : fields.note;
+      apply({ ...fields, note, live_version: fields.live_version ?? event.version });
     },
   });
 
