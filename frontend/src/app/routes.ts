@@ -94,6 +94,9 @@ export const Screens = {
   PosCustomersPage: screen('posPay', 'CustomersPage'),
   PosCreditApprovalsPage: screen('posPay', 'CreditApprovalsPage'),
   PosBillingSetupPage: screen('posPay', 'BillingSetupPage'),
+  // POS-4 (docs/engineering/pos-4-contract.md 14.1).
+  PosRidersPage: screen('posPay', 'RidersPage'),
+  PosDeliverySetupPage: screen('posPay', 'DeliverySetupPage'),
   KdsPage: screen('kds', 'KdsPage'),
 };
 
@@ -115,7 +118,7 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/admin\/import/, 'dataImport'],
   [/^\/notifications/, 'notificationCentre'],
   [/^\/pos-setup/, 'posMenu'],
-  [/^\/pos\/(shifts|customers|credit-approvals|billing)/, 'posPay'],
+  [/^\/pos\/(shifts|customers|credit-approvals|billing|riders|delivery-setup)/, 'posPay'],
   [/^\/pos(\/|$)/, 'posOrder'],
   [/^\/kds/, 'kds'],
 ];

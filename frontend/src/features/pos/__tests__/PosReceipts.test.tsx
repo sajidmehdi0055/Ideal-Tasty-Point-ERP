@@ -159,8 +159,8 @@ describe('POS-3 navigation (13.1)', () => {
       ?.items.map(item => item.label) ?? [];
 
   it('a Cashier sees Counter, My shift, Customers, Business days; Owner and Manager see every entry in order', () => {
-    expect(posItems('CASHIER')).toEqual(['Counter', 'My shift', 'Customers', 'Business days']);
-    const all = ['Counter', 'My shift', 'Shifts', 'Customers', 'Credit approvals', 'Kitchen screens', 'Business days', 'Billing setup', 'POS setup'];
+    expect(posItems('CASHIER')).toEqual(['Counter', 'My shift', 'Customers', 'Riders', 'Business days']);
+    const all = ['Counter', 'My shift', 'Shifts', 'Customers', 'Credit approvals', 'Riders', 'Delivery setup', 'Kitchen screens', 'Business days', 'Billing setup', 'POS setup'];
     expect(posItems('OWNER')).toEqual(all);
     expect(posItems('MANAGER')).toEqual(all);
     expect(posItems('STATION')).toEqual([]);

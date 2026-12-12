@@ -8,5 +8,7 @@ export { ShiftsPage } from './ShiftsPage';
 export { CustomersPage } from './CustomersPage';
 export { CreditApprovalsPage } from './CreditApprovalsPage';
 export { BillingSetupPage } from './BillingSetupPage';
+// POS-4 (pos-4-contract 14.1): Riders and Delivery setup share this chunk.
+export { RidersPage, DeliverySetupPage } from '../riders';
 // The credit approval of a notification (row and page) loads from this chunk too (pos-3-contract 13.8).
 export { CreditNotificationActions, FreshCreditRequest } from './CreditDecision';
