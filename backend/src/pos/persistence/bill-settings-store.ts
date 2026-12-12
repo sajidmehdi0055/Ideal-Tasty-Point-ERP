@@ -51,6 +51,18 @@ export async function putBillSettings(pool: Pool, auth: AuthContext, input: Bill
     const before = await readBillSettings(client, auth.branchId);
     const after: BillSettings = { tax: input.tax, receipt_header: input.receipt_header, receipt_footer: input.receipt_footer };
     if (JSON.stringify(before) === JSON.stringify(after)) return before;
+    // POS-4 (6.9, O-16): the tax does not change while unpaid bills are out with riders (their slips show the total of that moment).
+    if (JSON.stringify(before.tax) !== JSON.stringify(after.tax)) {
+      const out = (await client.query<{ n: number }>({
+        name: 'pos4-tax-lock-count',
+        text: `SELECT count(*)::int AS n FROM pos_rider_handover WHERE branch_id = $1 AND status = 'OUT' AND NOT paid_before`, values: [auth.branchId],
+      })).rows[0]!.n;
+      if (out > 0) {
+        throw new AppError(409, 'TAX_LOCKED_RIDERS_OUT', `The tax setting cannot change while ${out} unpaid order(s) are out with riders; receive the riders' money first`, {
+          count: out,
+        });
+      }
+    }
     await client.query({
       name: 'pos3-update-bill-settings',
       text: `UPDATE pos_setting SET tax_mode = $2, tax_rate = $3, tax_label = $4, receipt_header = $5, receipt_footer = $6, updated_by = $7 WHERE branch_id = $1`,

@@ -17,7 +17,9 @@ export const posOrderLiveFields = z.object({
   tickets_total: z.number().int().min(0), tickets_ready: z.number().int().min(0),
   items_total: z.string().regex(/^[0-9]+\.[0-9]{2}$/), created_at: iso, ready_at: iso.nullable(), done_at: iso.nullable(),
   /** POS-3 (pos-3-contract.md 11): the only payment field; no amount of the bill, no customer. */
-  payment_state: z.enum(['UNPAID', 'APPROVAL_PENDING', 'PAID']),
+  payment_state: z.enum(['UNPAID', 'APPROVAL_PENDING', 'WITH_RIDER', 'PAID']),
+  /** POS-4 (pos-4-contract.md 11.1): the hand-over's rider (OUT or SETTLED); no rider name, no amount. */
+  rider_id: uuid.nullable(),
 }).strict();
 
 const kdsLine = z.object({

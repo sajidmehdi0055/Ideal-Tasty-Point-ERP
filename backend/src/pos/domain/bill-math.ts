@@ -26,14 +26,19 @@ export function billTax(base: string, tax: Pick<TaxSetting, 'mode' | 'rate'> | n
   return money(b - net);
 }
 
-export interface BillFigures { subtotal: string; discount_total: string; tax_amount: string; total: string }
+export interface BillFigures { subtotal: string; delivery_charge: string; discount_total: string; tax_amount: string; total: string }
 
-/** Subtotal = the order total; discount 0 (POS-5 hook); total = base + tax when EXCLUSIVE, else base. */
-export function computeBill(subtotal: string, tax: Pick<TaxSetting, 'mode' | 'rate'> | null): BillFigures {
-  const base = paisa(subtotal);
-  const taxAmount = billTax(subtotal, tax);
+/**
+ * Subtotal = the order total; discount 0 (POS-5 hook); POS-4 (pos-4-contract.md
+ * 5.1): the delivery charge is a line of its own, in the tax base (DEFAULT O-6);
+ * base = subtotal + delivery charge − discount; total = base + tax when
+ * EXCLUSIVE, else base.
+ */
+export function computeBill(subtotal: string, tax: Pick<TaxSetting, 'mode' | 'rate'> | null, deliveryCharge = '0.00'): BillFigures {
+  const base = paisa(subtotal) + paisa(deliveryCharge);
+  const taxAmount = billTax(money(base), tax);
   const total = tax?.mode === 'EXCLUSIVE' ? base + paisa(taxAmount) : base;
-  return { subtotal: money(base), discount_total: '0.00', tax_amount: taxAmount, total: money(total) };
+  return { subtotal: money(paisa(subtotal)), delivery_charge: money(paisa(deliveryCharge)), discount_total: '0.00', tax_amount: taxAmount, total: money(total) };
 }
 
 /** Signed ledger balance -> what the screens show (PKQ-38): outstanding = max(b, 0), advance = max(-b, 0). */

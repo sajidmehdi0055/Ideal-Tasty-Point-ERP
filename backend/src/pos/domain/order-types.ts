@@ -5,20 +5,23 @@
  * microseconds); money is a decimal string; live_version a decimal string.
  */
 import type { BillSettings, CreditRequest, CreditRequestRef, PaymentMethod, ShiftSummary } from './pay-types.js';
+import type { DeliveryArea, DeliveryChargeChange, RiderHandoverBrief, RiderRow, RidersCarried } from './rider-types.js';
 
 export type Money = string;
 export type OrderType = 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
 export type KitchenStatus = 'IN_KITCHEN' | 'READY' | 'DONE';
 export type LineStatus = 'NEW' | 'READY' | 'CANCELLED';
 export type TicketStatus = 'NEW' | 'READY';
-/** POS-3 (pos-3-contract.md 6.2, 11). */
-export type PaymentState = 'UNPAID' | 'APPROVAL_PENDING' | 'PAID';
+/** POS-3 (pos-3-contract.md 6.2, 11); POS-4 (pos-4-contract.md 6.2): WITH_RIDER = unpaid and OUT with a rider. */
+export type PaymentState = 'UNPAID' | 'APPROVAL_PENDING' | 'WITH_RIDER' | 'PAID';
 
 export interface BusinessDay {
   id: string; business_date: string;
   status: 'OPEN' | 'CLOSED'; last_token: number;
   opened_by_name: string; opened_at: string; closed_by_name: string | null; closed_at: string | null;
   order_count: number; open_order_count: number;
+  /** POS-4 (6.10): what was carried over when the day was closed with riders out; null otherwise. */
+  riders_carried: RidersCarried | null;
 }
 
 /** The POS board row = the POS_ORDER live fields (strict schema; nothing else). */
@@ -29,6 +32,8 @@ export interface PosOrderRow {
   items_total: Money; created_at: string; ready_at: string | null; done_at: string | null;
   /** POS-3 (pos-3-contract.md 11): the only payment field on the board row. */
   payment_state: PaymentState;
+  /** POS-4 (11.1): the rider of the order's hand-over (OUT or SETTLED), else null. */
+  rider_id: string | null;
   live_version: string;
 }
 
@@ -54,6 +59,12 @@ export interface PosOrder extends PosOrderRow {
   bill: { id: string; bill_number: number; total: Money; paid_at: string } | null;
   /** The full request, or only `{ id, request_number, status }` for a caller without `customer.view` (MINOR-3). */
   credit_request: CreditRequest | CreditRequestRef | null;
+  /** POS-4 (6.2): the delivery area, the area's charge the order took, the charge now, its changes (PKQ-41), the hand-over. */
+  delivery_area: { id: string; name: string; name_ur: string | null } | null;
+  area_delivery_charge: Money;
+  delivery_charge: Money;
+  delivery_charge_changes: DeliveryChargeChange[];
+  rider_handover: RiderHandoverBrief | null;
 }
 /** A PosOrder as read from the database, before the caller's view (MINOR-3) is applied. */
 export type PosOrderFull = PosOrder & { credit_request: CreditRequest | null };
@@ -98,5 +109,8 @@ export interface PosStart {
   payment_methods: PaymentMethod[];
   bill_settings: BillSettings;
   unpaid_count: number;
+  /** POS-4 (6.3): active delivery areas (sort order); riders only for a holder of pos.rider.view (key absent otherwise). */
+  delivery_areas: DeliveryArea[];
+  riders?: RiderRow[];
 }
 

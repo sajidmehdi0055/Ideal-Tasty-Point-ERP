@@ -21,6 +21,8 @@ export class PaymentService {
     const auth = requirePermission(requirePermission(context, 'pos.order.create'), 'pos.payment.take');
     const key = idempotencyKeyOf(keyHeader);
     const input = parsePayAndSend(body);
+    // PKQ-41 (6.4): a change of the charge in the cart needs pos.delivery.charge.edit.
+    if (input.order.delivery_charge_change) requirePermission(auth, 'pos.delivery.charge.edit');
     return withCreditView(auth, async () => viewAnswer(auth, await this.repository.payAndSend(input, { key, hash: requestHash('PAY_AND_SEND', body) }, auth)));
   }
 

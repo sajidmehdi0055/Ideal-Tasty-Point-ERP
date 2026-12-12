@@ -1,6 +1,7 @@
 import type { AuthContext } from '../../auth/context.js';
 import type { Page } from '../../inventory/domain/paging.js';
 import type { AddLinesInput, CreateOrderInput, DaysQuery, OrdersQuery } from '../domain/order-schemas.js';
+import type { DayCloseInput } from '../domain/rider-schemas.js';
 import type { BusinessDay, KdsBoard, KdsTicket, PosOrder, PosOrderRow, PosStart } from '../domain/order-types.js';
 import type { MenuItemRow, Versioned } from '../domain/types.js';
 
@@ -23,7 +24,7 @@ export class TicketOutOfScope extends Error {
 export interface PosOrderRepository {
   start(auth: AuthContext): Promise<PosStart>;
   startDay(auth: AuthContext): Promise<BusinessDay>;
-  closeDay(id: string, auth: AuthContext): Promise<BusinessDay>;
+  closeDay(id: string, input: DayCloseInput, auth: AuthContext): Promise<BusinessDay>;
   listDays(query: DaysQuery, auth: AuthContext): Promise<Page<BusinessDay>>;
 
   createOrder(body: CreateOrderInput, retry: { key: string; hash: string }, auth: AuthContext): Promise<OrderAnswer>;
