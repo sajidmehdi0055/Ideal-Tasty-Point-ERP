@@ -17,6 +17,7 @@ import {
 import { nodeId } from '../../src/platform/node.js';
 import { lockScreenText } from '../../src/notifications/push/lock-screen.js';
 import { creditApprovalNeededFacts, creditApprovalResolvedFacts } from '../../src/pos/domain/credit-events.js';
+import { riderOverdueFacts, riderOverdueResolvedFacts } from '../../src/pos/domain/rider-events.js';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const AT = '2026-12-10T03:10:01.120Z';
@@ -48,11 +49,19 @@ const SAMPLE_FACTS: Record<string, Record<string, unknown>> = {
     credit_limit: '1000.00', over_by: '1300.00', note: 'regular customer',
   },
   'pos.credit_approval_resolved': { request_id: id(8), request_number: 12, outcome: 'APPROVED', by_name: 'Imran', at: AT },
+  // POS-4 (pos-4-contract.md 9.3).
+  'pos.rider_overdue': {
+    handover_id: id(10), rider_id: id(11), rider_name: 'Imran', order_number: 1043, token_no: 23, area_name: 'Gulberg', handed_by_name: 'Cashier One',
+    handed_at: '2026-12-12T08:45:00.000000Z', due_at: '2026-12-12T09:30:00.000000Z',
+  },
+  'pos.rider_overdue_resolved': { handover_id: id(10), outcome: 'RECEIVED', by_name: 'Ali', at: AT, counter_name: 'POS 2' },
 };
 /** The POS facts schemas, by event type. */
 const POS_EVENTS: Record<string, { facts: { safeParse: (v: unknown) => { success: boolean } } }> = {
   'pos.credit_approval_needed': { facts: creditApprovalNeededFacts },
   'pos.credit_approval_resolved': { facts: creditApprovalResolvedFacts },
+  'pos.rider_overdue': { facts: riderOverdueFacts },
+  'pos.rider_overdue_resolved': { facts: riderOverdueResolvedFacts },
 };
 
 function keysOf(value: unknown, prefix = ''): string[] {
@@ -77,7 +86,8 @@ describe('P1a event and template rules (2.3, 6.1)', () => {
   it('each template only puts allow-listed keys in the payload; titles, bodies and links obey the limits', () => {
     for (const [type, definition] of Object.entries(EVENT_DEFINITIONS)) {
       if (definition.role === 'RESOLVE') {
-        expect(definition.resolution(SAMPLE_FACTS[type])).toEqual({ outcome: expect.any(String), by_name: expect.any(String), at: AT });
+        expect(definition.resolution(SAMPLE_FACTS[type])).toEqual({ outcome: expect.any(String), by_name: expect.any(String), at: AT,
+          ...(type === 'pos.rider_overdue_resolved' ? { counter_name: 'POS 2' } : {}) });
         expect(EVENT_DEFINITIONS[definition.resolves]?.role).toBe('NEED');
         continue;
       }
@@ -128,6 +138,27 @@ describe('P1a event and template rules (2.3, 6.1)', () => {
     const lock = lockScreenText({ id: id(9), event_type: 'pos.credit_approval_needed', kind: 'ACTION', link: rendered.link, actions: rendered.actions,
       change_seq: '1', payload: rendered.payload });
     expect(lock).toEqual({ title: 'Credit approval needed', body: 'CR-12 at POS 2' });
+  });
+
+  it('POS-4 "rider late" (9.3, O-18): INFO to pos.rider.alert, no amount, no customer, no buttons; lock screen short', () => {
+    const need = EVENT_DEFINITIONS['pos.rider_overdue']!;
+    if (need.role === 'RESOLVE') throw new Error('unexpected');
+    expect([need.kind, need.requiredPermission, need.kitchenOnly]).toEqual(['INFO', 'pos.rider.alert', false]);
+    const rendered = need.render(SAMPLE_FACTS['pos.rider_overdue']);
+    // 09:30 UTC is 14:30 in Pakistan.
+    expect(rendered).toMatchObject({
+      title: 'Rider late: Imran', body: 'Order #1043 (token 23) · Gulberg · due 14:30', link: `/pos/riders?rider=${id(11)}`, actions: [],
+    });
+    for (const extra of ['amount_due', 'customer_name', 'customer_phone', 'delivery_address']) {
+      expect(riderOverdueFacts.safeParse({ ...SAMPLE_FACTS['pos.rider_overdue'], [extra]: '1' }).success).toBe(false);
+    }
+    expect(Object.keys((riderOverdueResolvedFacts as unknown as { shape: Record<string, unknown> }).shape).sort())
+      .toEqual(['at', 'by_name', 'counter_name', 'handover_id', 'outcome']);
+    for (const extra of ['amount', 'customer_name']) {
+      expect(riderOverdueResolvedFacts.safeParse({ ...SAMPLE_FACTS['pos.rider_overdue_resolved'], [extra]: '1' }).success).toBe(false);
+    }
+    const lock = lockScreenText({ id: id(9), event_type: 'pos.rider_overdue', kind: 'INFO', link: rendered.link, actions: [], change_seq: '1', payload: rendered.payload });
+    expect(lock).toEqual({ title: 'Rider late', body: 'Imran · order #1043' });
   });
 
   it('more than 10 waiting lines, or a payload over the limit, gives "Open" only (no buttons)', () => {

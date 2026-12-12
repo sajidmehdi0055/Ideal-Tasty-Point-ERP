@@ -263,7 +263,9 @@ describe('STATION permissions: only kds.* (4.3)', () => {
     // The Cashier column is editable like any role.
     expect((await h.ok('Owner', 'GET', '/api/permissions')).json().roles.CASHIER).toEqual(['menu.view', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
       // POS-3 (pos-3-contract.md 4.1, migration 202612140010 part 16).
-      'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'customer.view', 'customer.credit.collect']);
+      'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'customer.view', 'customer.credit.collect',
+      // POS-4 (pos-4-contract.md 4.1, migration 202612150010 part 14).
+      'pos.rider.view', 'pos.delivery.handover', 'pos.rider.receive', 'pos.delivery.charge.edit']);
   });
 
   it('database backstops: role row CHECK, the override trigger, and a user turned STATION with a non-kds.* override fails at COMMIT', async () => {

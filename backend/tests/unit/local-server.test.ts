@@ -144,12 +144,12 @@ describe('built frontend served by the API (ADR-0022)', () => {
   });
 });
 
-function fakePool(behaviour: 'ok' | 'fail' | 'hang'): Pool {
+function fakePool(behaviour: 'ok' | 'fail' | 'hang', outbox: Record<string, string | null> = { pending: '3', overdue: '1', failing: '0', scheduled: '2', oldest: '75' }): Pool {
   return {
     query: async (sql: string) => {
       if (behaviour === 'fail') throw new Error('connect ECONNREFUSED secret-host:5432 password=hunter2');
       if (behaviour === 'hang') return new Promise(() => undefined);
-      if (sql.includes('outbox_event')) return { rows: [{ pending: '3', overdue: '1', failing: '0', oldest: '75' }] };
+      if (sql.includes('outbox_event')) return { rows: [outbox] };
       return { rows: [{ '?column?': 1 }] };
     },
   } as unknown as Pool;
@@ -211,11 +211,18 @@ describe('GET /api/health and /api/health/details (ADR-0022)', () => {
     const body = res.json();
     expect(body).toMatchObject({
       status: 'ok', database: { ok: true }, worker: { enabled: true, running: true, listener_connected: true },
-      outbox: { pending: 3, overdue: 1, failing: 0, oldest_pending_seconds: 75 }, streams: { open: 4 },
+      outbox: { pending: 3, overdue: 1, failing: 0, scheduled: 2, oldest_pending_seconds: 75 }, streams: { open: 4 },
       runtime: { node: process.version },
     });
     expect(typeof body.uptime_seconds).toBe('number');
     expect(Object.keys(body).sort()).toEqual(['checked_at', 'database', 'outbox', 'runtime', 'status', 'streams', 'uptime_seconds', 'worker']);
+  });
+
+  it('POS-4 (pos-4-contract.md 9.4): a never-tried event not yet due is only "scheduled", not pending, and has no age', async () => {
+    // The real statement against PostgreSQL is covered by pos-riders-postgres.test.ts (an alert due in 45 minutes).
+    const pool = fakePool('ok', { pending: '0', overdue: '0', failing: '0', scheduled: '1', oldest: null });
+    const res = await healthApp(pool, workerOk).inject({ method: 'GET', url: '/api/health/details', headers: { 'x-test-user': 'owner' } });
+    expect(res.json().outbox).toEqual({ pending: 0, overdue: 0, failing: 0, scheduled: 1, oldest_pending_seconds: null });
   });
 
   it('details with the database down: no error text, no outbox', async () => {
