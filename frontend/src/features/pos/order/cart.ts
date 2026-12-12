@@ -415,6 +415,8 @@ export interface CustomerFields {
   name: string;
   phone: string;
   address: string;
+  /** POS-4 (pos-4-contract 14.2): the delivery area (DELIVERY only, required there). */
+  areaId?: string;
 }
 
 export type CustomerErrors = Partial<Record<keyof CustomerFields, string>>;
@@ -434,6 +436,7 @@ export function validateCustomer(type: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY', fiel
   if (type === 'DELIVERY' && phone === '') errors.phone = 'Enter the customer’s phone number.';
   else if (phone !== '' && !PHONE_PATTERN.test(phone)) errors.phone = 'Enter a phone number like 0300 1234567 (digits, spaces or dashes).';
   if (type === 'DELIVERY') {
+    if (!fields.areaId) errors.areaId = 'Choose the delivery area.';
     if (address === '') errors.address = 'Enter the delivery address.';
     else if (address.length > ADDRESS_MAX) errors.address = `Use at most ${ADDRESS_MAX} characters.`;
     else if (CONTROL.test(address)) errors.address = 'Use plain text only (one line).';

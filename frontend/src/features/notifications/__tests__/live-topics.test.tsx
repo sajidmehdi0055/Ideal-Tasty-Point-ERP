@@ -76,7 +76,8 @@ describe('live topics per page (contract 9.5)', () => {
     await screen.findByTestId('tile-a1');
     await waitFor(() => expect(streamHeaders(fetchMock)).toHaveLength(2));
     const second = streamHeaders(fetchMock)[1]!;
-    expect(second['X-Live-Topics']).toBe([...BASE_LIVE_TOPICS, 'POS_ORDER'].join(','));
+    // POS-4 (pos-4-contract 11.2): a Cashier holds pos.rider.view, so /pos adds POS_RIDER too.
+    expect(second['X-Live-Topics']).toBe([...BASE_LIVE_TOPICS, 'POS_ORDER', 'POS_RIDER'].join(','));
     expect(second['X-Live-Topics']).not.toContain('KDS_TICKET');
     expect(second['Last-Event-ID']).toBe('v2:main:5:100');
     // A topic switch resumes notifications from the last id: no second notification list read.

@@ -30,6 +30,12 @@ const NOT_FOUND: Record<string, string> = {
   PAYMENT_METHOD_NOT_FOUND: 'This payment method no longer exists for your branch.',
   CUSTOMER_NOT_FOUND: 'This customer no longer exists for your branch.',
   CREDIT_REQUEST_NOT_FOUND: 'This credit request does not exist, or it is not yours to see.',
+  // POS-4 (pos-4-contract 6.12).
+  DELIVERY_AREA_NOT_FOUND: 'This delivery area no longer exists for your branch.',
+  POS_RIDER_NOT_FOUND: 'This rider no longer exists for your branch.',
+  RIDER_HANDOVER_NOT_FOUND: 'This hand-over no longer exists for your branch.',
+  RIDER_SLIP_NOT_FOUND: 'This rider slip no longer exists for your branch.',
+  RIDER_RECEIPT_NOT_FOUND: 'This rider receipt no longer exists for your branch.',
 };
 
 const DUPLICATE: Record<string, string> = {
@@ -43,6 +49,8 @@ const DUPLICATE: Record<string, string> = {
   DUPLICATE_ADDON_GROUP_NAME: 'An add-on group with this name already exists',
   DUPLICATE_ADDON_NAME: 'This group already has an add-on with this name',
   DUPLICATE_PAYMENT_METHOD_NAME: 'A payment method with this name already exists',
+  DUPLICATE_DELIVERY_AREA_NAME: 'A delivery area with this name already exists',
+  DUPLICATE_RIDER_NAME: 'A rider with this name already exists',
 };
 
 const INACTIVE: Record<string, string> = {
@@ -52,6 +60,8 @@ const INACTIVE: Record<string, string> = {
   MENU_SIZE_INACTIVE: 'A deal option you chose is a switched-off size (or its item is switched off). Choose an active one.',
   COUNTER_INACTIVE: 'This POS counter was switched off. Choose another counter for this device.',
   TABLE_INACTIVE: 'This table was switched off. Choose another table.',
+  DELIVERY_AREA_INACTIVE: 'This delivery area was switched off. Choose another area.',
+  RIDER_INACTIVE: 'This rider is switched off. Choose another rider (he can still pay what he owes).',
 };
 
 /** True for every `DUPLICATE_*` code of the contract. */
@@ -126,7 +136,7 @@ export function describePosError(error: unknown): string {
     case 'INVALID_IDEMPOTENCY_KEY':
       return `The order could not be sent safely. Reload the page and try again. ${suffix}`;
     default: {
-      const pos3 = describePos3(error);
+      const pos3 = describePos3(error) ?? describePos4(error);
       return pos3 ? `${pos3} ${suffix}` : error.message;
     }
   }
@@ -202,6 +212,42 @@ function describePos3(error: ApiError): string | null {
       return 'A shift of the day is still open. Close every shift first, then close the day.';
     case 'STATION_NOT_ALLOWED':
       return 'A department screen cannot do this.';
+    default:
+      return null;
+  }
+}
+
+/** POS-4 codes (pos-4-contract 6.12): plain English, what happened and what to do. */
+export function describePos4(error: ApiError): string | null {
+  const details = error.details ?? {};
+  const money = (value: unknown) => (typeof value === 'string' ? ` (Rs ${formatMoney(value)})` : '');
+  switch (error.code) {
+    case 'DELIVERY_CHARGE_CHANGED':
+      return 'The delivery charge changed meanwhile. The new charge is shown — check it with the customer and try again.';
+    case 'DELIVERY_CHARGE_ABOVE_AREA':
+      return `The delivery charge can only be lowered or removed, never raised above the area's charge${money(details.area_delivery_charge)}.`;
+    case 'ORDER_HAS_NO_DELIVERY_AREA':
+      return 'This delivery order was taken before delivery areas existed, so it has no area. It cannot be handed to a rider here.';
+    case 'NOT_A_DELIVERY_ORDER':
+      return 'Only delivery orders go to a rider or have a delivery charge.';
+    case 'ALREADY_HANDED_OVER':
+      return 'This order was already handed to a rider.';
+    case 'CHANGE_EXCEEDS_DRAWER':
+      return `There is not that much cash in your drawer${money(details.expected_cash)}. Give less change.`;
+    case 'ORDER_WITH_RIDER':
+      return `This order is out with ${typeof details.rider_name === 'string' ? details.rider_name : 'a rider'}. Receive the money from the rider (Riders → Payment received).`;
+    case 'HANDOVER_NOT_OUT':
+      return 'This order was already received from the rider, at this or another POS.';
+    case 'HANDOVER_OTHER_RIDER':
+      return 'This order is out with another rider.';
+    case 'CHANGE_NOT_OUT':
+      return "This rider's change was already counted back.";
+    case 'RIDER_TOTAL_CHANGED':
+      return "What the rider owes changed meanwhile (another POS received some of it). The list is shown again — check it and receive again.";
+    case 'DAY_HAS_RIDERS_OUT':
+      return 'Riders are still out. A Manager or the Owner can close the day; what they owe carries to the next day.';
+    case 'TAX_LOCKED_RIDERS_OUT':
+      return 'The tax setting cannot change while unpaid bills are out with riders. Receive the riders\' money first.';
     default:
       return null;
   }

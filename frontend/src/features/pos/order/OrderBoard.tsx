@@ -29,6 +29,8 @@ export function OrderBoard({
   onHandOver,
   canPay = false,
   onPay,
+  riderName,
+  onHandOverRider,
 }: {
   board: Board;
   tab: BoardTab;
@@ -41,6 +43,10 @@ export function OrderBoard({
   /** POS-3: the caller can take a payment now (permission and an open shift). */
   canPay?: boolean;
   onPay?: (row: PosOrderRow) => void;
+  /** POS-4 (11.1): the rider's name of a row's `rider_id`, from the POS_RIDER rows the Counter holds. */
+  riderName?: ((id: string) => string | undefined) | undefined;
+  /** POS-4 (14.3): a Ready delivery order's quick action opens the hand-over dialog (`pos.delivery.handover`). */
+  onHandOverRider?: ((row: PosOrderRow) => void) | undefined;
 }) {
   const now = useMinuteClock();
   const { loadDone, doneState, loadUnpaid, unpaidState } = board;
@@ -92,6 +98,12 @@ export function OrderBoard({
             busy={handOverBusyId === row.id}
             onOpen={() => onOpen(row)}
             onHandOver={() => onHandOver(row)}
+            riderName={row.rider_id ? riderName?.(row.rider_id) : undefined}
+            onRider={
+              onHandOverRider && row.order_type === 'DELIVERY' && !row.rider_id && row.kitchen_status === 'READY' && row.payment_state !== 'APPROVAL_PENDING'
+                ? () => onHandOverRider(row)
+                : undefined
+            }
             payable={tab === 'UNPAID' && canPay && row.payment_state === 'UNPAID' && onPay !== undefined}
             onPay={() => onPay?.(row)}
           />
@@ -140,6 +152,8 @@ function BoardRow({
   onHandOver,
   payable,
   onPay,
+  riderName,
+  onRider,
 }: {
   row: PosOrderRow;
   now: number;
@@ -151,6 +165,8 @@ function BoardRow({
   onHandOver: () => void;
   payable: boolean;
   onPay: () => void;
+  riderName?: string | undefined;
+  onRider?: (() => void) | undefined;
 }) {
   const minutes = minutesSince(row.created_at, clockOffsetMs, now);
   return (
@@ -173,7 +189,8 @@ function BoardRow({
             <Badge tone="info">{ORDER_TYPE_LABELS[row.order_type]}</Badge>
             <span className="text-ink-muted">#{row.order_number}</span>
             {row.customer_name ? <span className="truncate font-medium text-ink">{row.customer_name}</span> : null}
-            <PaymentBadge state={row.payment_state} />
+            <PaymentBadge state={row.payment_state} riderName={riderName} />
+            {row.payment_state === 'PAID' && row.rider_id && riderName ? <Badge tone="info">Rider {riderName}</Badge> : null}
           </span>
           <span className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-ink-secondary">
             {row.kitchen_status === 'DONE' ? (
@@ -195,7 +212,11 @@ function BoardRow({
           Pay
         </Button>
       ) : null}
-      {canHandOver ? (
+      {onRider ? (
+        <Button onClick={onRider} aria-label={`Hand over ${orderHandle(row)} to a rider`} className="min-h-12">
+          Hand over
+        </Button>
+      ) : canHandOver ? (
         <Button onClick={onHandOver} loading={busy} aria-label={`Done: hand over ${orderHandle(row)}`} className="min-h-12">
           Done
         </Button>

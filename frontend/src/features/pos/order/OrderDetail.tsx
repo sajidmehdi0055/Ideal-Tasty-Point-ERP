@@ -6,6 +6,8 @@ import { isNewer, LIVE_REFETCH_DEBOUNCE_MS } from '../../../lib/live';
 import { getOrder, getOrderBill, reprintBill } from '../api';
 import { describePosError } from '../messages';
 import { formatMoney, formatRs, paisaOf } from '../money';
+import { sumMoney } from '../riders/rider-math';
+import { DeliveryChargeDialog } from '../riders/DeliveryChargeDialog';
 import { BillReceipt, TokenSlip } from '../pay/receipt/Receipts';
 import { isFullCreditRequest, type Bill, type CreditRequestStatus, type OrderLine, type OrderTicket, type PosOrder, type PosOrderRow } from '../types';
 import { PrintSlip } from './KitchenSlip';
@@ -34,6 +36,7 @@ export function OrderDetail({
   onHandOver,
   onClose,
   payment,
+  delivery,
 }: {
   orderId: string;
   /** The newest board row of the order (live), if the board has it. */
@@ -46,11 +49,15 @@ export function OrderDetail({
   onClose: () => void;
   /** POS-3: the payment block (absent: POS-2 behaviour). */
   payment?: PaymentActions | undefined;
+  /** POS-4: the delivery charge change (PKQ-41) and the hand-over to a rider (absent: POS-3 behaviour). */
+  delivery?: DeliveryActions | undefined;
 }) {
   const [order, setOrder] = useState<PosOrder | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [token, setToken] = useState(0);
   const [printing, setPrinting] = useState<OrderTicket | null>(null);
+  const [chargeOpen, setChargeOpen] = useState(false);
+  const [chargeGone, setChargeGone] = useState<string | null>(null);
 
   useEffect(() => {
     let ignore = false;
@@ -88,7 +95,15 @@ export function OrderDetail({
     body = (
       <>
         <OrderBody order={order} onPrint={setPrinting} />
-        {payment ? <PaymentBlock order={order} actions={payment} /> : null}
+        {order.order_type === 'DELIVERY' ? (
+          <DeliveryBlock
+            order={order}
+            riderName={delivery?.riderName}
+            onChangeCharge={delivery?.canEditCharge && chargeEditable(order) ? () => setChargeOpen(true) : undefined}
+            notice={chargeGone}
+          />
+        ) : null}
+        {payment ? <PaymentBlock order={order} actions={payment} riderName={order.rider_id ? delivery?.riderName?.(order.rider_id) : undefined} /> : null}
       </>
     );
 
@@ -96,6 +111,17 @@ export function OrderDetail({
   // R-49 / PKQ-27: nothing is added to a paid order, nor while a credit approval waits.
   const paymentState = row && order && isNewer(row.live_version, order.live_version) ? row.payment_state : order?.payment_state;
   const addable = paymentState === undefined || paymentState === 'UNPAID';
+  // POS-4 (14.3): a delivery order not yet with a rider goes to a rider ("Hand over to rider" first, "Customer collected" second).
+  const riderable =
+    order !== null &&
+    order.order_type === 'DELIVERY' &&
+    order.delivery_area !== null &&
+    order.delivery_area !== undefined &&
+    !order.rider_handover &&
+    !order.rider_id &&
+    paymentState !== 'APPROVAL_PENDING' &&
+    paymentState !== 'WITH_RIDER' &&
+    delivery?.onHandOverRider !== undefined;
   return (
     <Modal
       open
@@ -113,14 +139,33 @@ export function OrderDetail({
             </Button>
           ) : null}
           {order && canHandOver && !done ? (
-            <Button onClick={() => onHandOver(order)} loading={handOverBusy}>
-              Done (hand over)
+            <Button variant={riderable ? 'secondary' : 'primary'} onClick={() => onHandOver(order)} loading={handOverBusy}>
+              {order.order_type === 'DELIVERY' && riderable ? 'Customer collected (Done)' : 'Done (hand over)'}
             </Button>
           ) : null}
+          {order && riderable ? <Button onClick={() => delivery?.onHandOverRider?.(order)}>Hand over to rider</Button> : null}
         </>
       }
     >
       {body}
+      {order && chargeOpen && order.delivery_area ? (
+        <DeliveryChargeDialog
+          target={{ area: order.delivery_area, areaCharge: order.area_delivery_charge, current: order.delivery_charge }}
+          orderId={order.id}
+          onSaved={saved => {
+            setOrder(saved);
+            setChargeOpen(false);
+            setChargeGone(null);
+            delivery?.onSaved(saved);
+          }}
+          onGone={message => {
+            setChargeOpen(false);
+            setChargeGone(message);
+            setToken(value => value + 1);
+          }}
+          onClose={() => setChargeOpen(false)}
+        />
+      ) : null}
       {order && printing ? <PrintSlip order={order} ticket={printing} onDone={donePrinting} /> : null}
     </Modal>
   );
@@ -207,9 +252,19 @@ function OrderBody({ order, onPrint }: { order: PosOrder; onPrint: (ticket: Orde
           </ul>
         </section>
       ))}
+      {order.delivery_area ? (
+        <p className="flex justify-between border-t border-line pt-2 text-[13.5px] text-ink-secondary" data-testid="order-delivery-line">
+          <span>
+            Delivery charge{order.delivery_charge_changes.length > 0 ? ' (changed)' : ''} ({order.delivery_area.name})
+          </span>
+          <span className="tabular-nums">{formatMoney(order.delivery_charge)}</span>
+        </p>
+      ) : null}
       <p className="flex justify-between border-t border-line pt-2 text-[16px] font-bold text-ink">
         <span>Total</span>
-        <span className="tabular-nums" data-testid="order-total">{formatMoney(order.items_total)}</span>
+        <span className="tabular-nums" data-testid="order-total">
+          {formatMoney(order.delivery_area ? sumMoney([order.items_total, order.delivery_charge]) : order.items_total)}
+        </span>
       </p>
     </div>
   );
@@ -240,6 +295,96 @@ function LineRow({ line, ticket }: { line: OrderLine; ticket: OrderTicket | unde
   );
 }
 
+/** POS-4 (pos-4-contract 14.2a, 14.3). */
+export interface DeliveryActions {
+  /** `pos.delivery.charge.edit`. */
+  canEditCharge: boolean;
+  /** The rider's name for an order's `rider_id` (POS_RIDER rows the Counter holds). */
+  riderName?: ((id: string) => string | undefined) | undefined;
+  /** "Hand over to rider" (`pos.delivery.handover`). */
+  onHandOverRider?: ((order: PosOrder) => void) | undefined;
+  /** A saved delivery charge change (the board row is republished too). */
+  onSaved: (order: PosOrder) => void;
+}
+
+/** 14.2a: only an unpaid delivery order with an area, not handed to a rider, no credit approval waiting, with a charge to lower. */
+export function chargeEditable(order: PosOrder): boolean {
+  return (
+    order.order_type === 'DELIVERY' &&
+    order.delivery_area !== null &&
+    order.payment_state === 'UNPAID' &&
+    !order.rider_handover &&
+    !order.rider_id &&
+    paisaOf(order.area_delivery_charge) > 0n
+  );
+}
+
+/** The order's delivery area and charge, each change of it (PKQ-41) and its rider (R-60). */
+function DeliveryBlock({
+  order,
+  riderName,
+  onChangeCharge,
+  notice,
+}: {
+  order: PosOrder;
+  riderName: ((id: string) => string | undefined) | undefined;
+  onChangeCharge: (() => void) | undefined;
+  notice: string | null;
+}) {
+  const handover = order.rider_handover;
+  const rider = handover ? (riderName?.(handover.rider_id) ?? handover.rider_name) : order.rider_id ? riderName?.(order.rider_id) : undefined;
+  return (
+    <section aria-label="Delivery" className="mt-4 flex flex-col gap-2 rounded-control border border-line px-3 py-3" data-testid="delivery-block">
+      <h3 className="text-[13px] font-bold uppercase tracking-wide text-ink-secondary">Delivery</h3>
+      {order.delivery_area ? (
+        <p className="text-[14px] text-ink">
+          <span className="font-semibold">{order.delivery_area.name}</span> <Urdu className="text-ink-secondary">{order.delivery_area.name_ur}</Urdu> · area charge{' '}
+          {formatRs(order.area_delivery_charge)} · charge now <strong data-testid="detail-charge-now">{formatRs(order.delivery_charge)}</strong>
+        </p>
+      ) : (
+        <p className="text-[13px] text-ink-secondary">No delivery area (taken before delivery areas existed).</p>
+      )}
+      {order.delivery_charge_changes.length > 0 ? (
+        <ul className="flex flex-col text-[13px] text-ink-secondary" aria-label="Delivery charge changes">
+          {order.delivery_charge_changes.map(change => (
+            <li key={change.change_no}>
+              Delivery charge {formatMoney(change.old_charge)} → {formatMoney(change.new_charge)} · {change.changed_by_name} · {change.reason} ·{' '}
+              {formatTime(change.changed_at)}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {onChangeCharge ? (
+        <div>
+          <Button size="sm" variant="secondary" onClick={onChangeCharge}>
+            Change delivery charge
+          </Button>
+        </div>
+      ) : null}
+      {notice ? (
+        <p role="alert" className="text-[12.5px] font-medium text-danger-700">
+          {notice}
+        </p>
+      ) : null}
+      {handover ? (
+        <p className="text-[13.5px] text-ink" data-testid="detail-rider">
+          {handover.status === 'OUT' ? (
+            <>
+              With <strong>{rider}</strong> · slip {handover.slip_number} · handed {formatTime(handover.handed_at)} by {handover.handed_by_name} · due{' '}
+              {formatTime(handover.due_at)} · {handover.paid_before ? 'paid before' : `collect ${formatRs(handover.amount_due)}`}
+            </>
+          ) : (
+            <>
+              Delivered by <strong>{rider}</strong> (slip {handover.slip_number})
+              {handover.receipt ? ` · received at ${handover.receipt.counter_name} by ${handover.receipt.received_by_name} (rider receipt ${handover.receipt.receipt_number})` : ''}
+            </>
+          )}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 export interface PaymentActions {
   /** `pos.payment.take`. */
   canPay: boolean;
@@ -250,7 +395,7 @@ export interface PaymentActions {
   print: (node: ReactNode) => void;
 }
 
-function PaymentBlock({ order, actions }: { order: PosOrder; actions: PaymentActions }) {
+function PaymentBlock({ order, actions, riderName }: { order: PosOrder; actions: PaymentActions; riderName?: string | undefined }) {
   const [bill, setBill] = useState<Bill | null>(null);
   const [busy, setBusy] = useState<'bill' | 'reprint' | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -312,9 +457,14 @@ function PaymentBlock({ order, actions }: { order: PosOrder; actions: PaymentAct
     <section aria-label="Payment" className="mt-4 flex flex-col gap-2 rounded-control border border-line px-3 py-3" data-testid="payment-block">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-[13px] font-bold uppercase tracking-wide text-ink-secondary">Payment</h3>
-        <PaymentBadge state={order.payment_state} />
+        <PaymentBadge state={order.payment_state} riderName={riderName} />
       </div>
-      {paid ? (
+      {order.payment_state === 'WITH_RIDER' ? (
+        // POS-4 (3.8): an order out with a rider is paid only through his rider receipt.
+        <p className="rounded-control bg-info-50 px-3 py-2 text-[13.5px] font-semibold text-info-700" data-testid="detail-with-rider">
+          Out with {riderName ?? order.rider_handover?.rider_name ?? 'a rider'} — the rider pays at any POS (Riders → Payment received).
+        </p>
+      ) : paid ? (
         <>
           <p className="text-[14px] font-semibold text-ink">
             Bill {order.bill?.bill_number ?? bill?.bill_number} · {formatRs(order.bill?.total ?? bill?.total ?? order.items_total)}

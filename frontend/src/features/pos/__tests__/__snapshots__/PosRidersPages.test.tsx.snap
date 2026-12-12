@@ -1,0 +1,641 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Prints (13) > bill with the delivery line ("(changed)" after PKQ-41) and the customer copy of an order with a rider 1`] = `
+<div
+  data-kind="RECEIPT"
+  data-testid="receipt"
+  style="font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 12px; line-height: 1.35; color: rgb(0, 0, 0);"
+>
+  <div
+    data-testid="receipt-text"
+    style="text-align: center;"
+  >
+    <div
+      style="font-weight: 800; font-size: 15px;"
+    >
+      Ideal Tasty Point
+    </div>
+    <div>
+      Main Boulevard, Lahore
+    </div>
+    <div>
+      0300-1112223
+    </div>
+  </div>
+  <div
+    data-testid="receipt-token"
+    style="text-align: center; font-size: 40px; font-weight: 800; line-height: 1.1;"
+  >
+    TOKEN 
+    23
+  </div>
+  <div
+    style="text-align: center;"
+  >
+    Bill 1201 · 
+    Order #
+    1043
+     · 
+    Delivery
+  </div>
+  <div
+    style="text-align: center;"
+  >
+    13 Dec 2026, 17:00
+     · 
+    POS 1
+     · Sana Riaz
+  </div>
+  <hr
+    style="border-width: 1px 0px 0px; border-style: dashed none none; border-color: rgb(0, 0, 0) currentcolor currentcolor; border-image: none; margin: 6px 0px;"
+  />
+  <div
+    data-testid="receipt-lines"
+  >
+    <div
+      data-kind="ITEM"
+      style="margin: 3px 0px; padding-left: 0px; font-size: 12px;"
+    >
+      <div
+        style="display: flex; justify-content: space-between; gap: 8px;"
+      >
+        <span>
+          <strong>
+            2 × Pepsi
+          </strong>
+        </span>
+        <span
+          style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+        >
+          240
+        </span>
+      </div>
+      <span
+        dir="rtl"
+        lang="ur"
+        style="display: block; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Nastaliq Urdu", "Noto Naskh Arabic", "Jameel Noori Nastaleeq", sans-serif; font-size: 14px; text-align: right;"
+      >
+        پیپسی
+      </span>
+    </div>
+    <div
+      data-kind="DEAL"
+      style="margin: 3px 0px; padding-left: 0px; font-size: 12px;"
+    >
+      <div
+        style="display: flex; justify-content: space-between; gap: 8px;"
+      >
+        <span>
+          <strong>
+            1 × Deal 1
+          </strong>
+        </span>
+        <span
+          style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+        >
+          610
+        </span>
+      </div>
+      <span
+        dir="rtl"
+        lang="ur"
+        style="display: block; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Nastaliq Urdu", "Noto Naskh Arabic", "Jameel Noori Nastaleeq", sans-serif; font-size: 14px; text-align: right;"
+      >
+        ڈیل ون
+      </span>
+    </div>
+    <div
+      data-kind="DEAL_PART"
+      style="margin: 3px 0px; padding-left: 10px; font-size: 11px;"
+    >
+      <div
+        style="display: flex; justify-content: space-between; gap: 8px;"
+      >
+        <span>
+          <strong>
+            1 × Pizza: Chicken Tikka Pizza Medium
+          </strong>
+        </span>
+        <span
+          style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+        />
+      </div>
+      <span
+        dir="rtl"
+        lang="ur"
+        style="display: block; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Nastaliq Urdu", "Noto Naskh Arabic", "Jameel Noori Nastaleeq", sans-serif; font-size: 14px; text-align: right;"
+      >
+        چکن تکہ پیزا
+      </span>
+    </div>
+  </div>
+  <hr
+    style="border-width: 1px 0px 0px; border-style: dashed none none; border-color: rgb(0, 0, 0) currentcolor currentcolor; border-image: none; margin: 6px 0px;"
+  />
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Subtotal
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      850
+    </span>
+  </div>
+  <div
+    data-testid="receipt-delivery"
+  >
+    <div
+      style="display: flex; justify-content: space-between; gap: 8px;"
+    >
+      <span>
+        Delivery charge (changed) (Gulberg)
+      </span>
+      <span
+        style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+      >
+        100
+      </span>
+    </div>
+    <span
+      dir="rtl"
+      lang="ur"
+      style="display: block; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Nastaliq Urdu", "Noto Naskh Arabic", "Jameel Noori Nastaleeq", sans-serif; font-size: 14px; text-align: right;"
+    >
+      گلبرگ
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px; font-size: 20px; font-weight: 800;"
+  >
+    <span>
+      <strong>
+        TOTAL
+      </strong>
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      <strong>
+        950
+      </strong>
+    </span>
+  </div>
+  <div
+    data-testid="receipt-payments"
+    style="margin-top: 4px;"
+  >
+    <div>
+      <div
+        style="display: flex; justify-content: space-between; gap: 8px;"
+      >
+        <span>
+          Cash 1,000
+        </span>
+        <span
+          style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+        >
+          Change 150
+        </span>
+      </div>
+    </div>
+  </div>
+  <hr
+    style="border-width: 1px 0px 0px; border-style: dashed none none; border-color: rgb(0, 0, 0) currentcolor currentcolor; border-image: none; margin: 6px 0px;"
+  />
+  <div
+    data-testid="receipt-text"
+    style="text-align: center;"
+  >
+    <div>
+      Thank you! Shukriya
+    </div>
+  </div>
+</div>
+`;
+
+exports[`Prints (13) > rider receipt: cash / online lines, paid before, change back, CASH TAKEN; the reprint says DUPLICATE 1`] = `
+<div
+  data-testid="rider-receipt"
+  style="font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 12px; line-height: 1.35; color: rgb(0, 0, 0);"
+>
+  <div
+    style="text-align: center; font-weight: 800; font-size: 18px; margin: 4px 0px;"
+  >
+    RIDER RECEIPT 
+    45
+  </div>
+  <div
+    style="font-weight: 700;"
+  >
+    Imran
+     · 
+    0300-5556667
+  </div>
+  <div>
+    13 Dec 2026, 17:20
+     · 
+    POS 2
+     · 
+    Ali
+  </div>
+  <hr
+    style="border-width: 1px 0px 0px; border-style: dashed none none; border-color: rgb(0, 0, 0) currentcolor currentcolor; border-image: none; margin: 6px 0px;"
+  />
+  <div
+    data-testid="rider-receipt-line"
+    style="margin: 3px 0px;"
+  >
+    <div
+      style="font-weight: 700;"
+    >
+      #
+      1043
+       T23
+       
+      Ali Khan
+       · 
+      Gulberg
+    </div>
+    <div
+      style="display: flex; justify-content: space-between; gap: 8px;"
+    >
+      <span>
+        Cash · Bill 1201
+      </span>
+      <span
+        style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+      >
+        1,850
+      </span>
+    </div>
+  </div>
+  <div
+    data-testid="rider-receipt-line"
+    style="margin: 3px 0px;"
+  >
+    <div
+      style="font-weight: 700;"
+    >
+      #
+      1044
+       T24
+       
+      Sara
+       · 
+      DHA
+    </div>
+    <div
+      style="display: flex; justify-content: space-between; gap: 8px;"
+    >
+      <span>
+        JazzCash ref 7788 · Bill 1202
+      </span>
+      <span
+        style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+      >
+        1,050
+      </span>
+    </div>
+  </div>
+  <div
+    data-testid="rider-receipt-line"
+    style="margin: 3px 0px;"
+  >
+    <div
+      style="font-weight: 700;"
+    >
+      #
+      1045
+       T25
+       
+      Bilal
+       · 
+      Gulberg
+    </div>
+    <div
+      style="display: flex; justify-content: space-between; gap: 8px;"
+    >
+      <span>
+        paid before
+      </span>
+      <span
+        style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+      >
+        0
+      </span>
+    </div>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Change returned (slip 17)
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      1,000
+    </span>
+  </div>
+  <hr
+    style="border-width: 1px 0px 0px; border-style: dashed none none; border-color: rgb(0, 0, 0) currentcolor currentcolor; border-image: none; margin: 6px 0px;"
+  />
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Orders
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      2,900
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Change
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      1,000
+    </span>
+  </div>
+  <div
+    data-testid="rider-receipt-cash"
+    style="display: flex; justify-content: space-between; gap: 8px; font-size: 20px; font-weight: 800;"
+  >
+    <span>
+      CASH TAKEN
+    </span>
+    <span
+      style="white-space: nowrap;"
+    >
+      Rs 
+      2,850
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Card / online
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      Rs 1,050
+    </span>
+  </div>
+  <hr
+    style="border-width: 1px 0px 0px; border-style: dashed none none; border-color: rgb(0, 0, 0) currentcolor currentcolor; border-image: none; margin: 6px 0px;"
+  />
+</div>
+`;
+
+exports[`Prints (13) > rider slip: per order collect or PAID, the Urdu area, change, BRING BACK and back by 1`] = `
+<div
+  data-testid="rider-slip"
+  style="font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 12px; line-height: 1.35; color: rgb(0, 0, 0);"
+>
+  <div
+    data-testid="receipt-text"
+    style="text-align: center;"
+  >
+    <div
+      style="font-weight: 800; font-size: 15px;"
+    >
+      Ideal Tasty Point
+    </div>
+    <div>
+      Main Boulevard, Lahore
+    </div>
+    <div>
+      0300-1112223
+    </div>
+  </div>
+  <div
+    style="text-align: center; font-weight: 800; font-size: 18px; margin: 4px 0px;"
+  >
+    RIDER SLIP 
+    17
+  </div>
+  <div
+    data-testid="rider-slip-rider"
+    style="font-size: 24px; font-weight: 800; line-height: 1.15;"
+  >
+    Imran
+  </div>
+  <div>
+    0300-5556667
+  </div>
+  <div>
+    13 Dec 2026, 16:45
+     · by 
+    Sana Riaz
+     · POS 1
+  </div>
+  <hr
+    style="border-width: 1px 0px 0px; border-style: dashed none none; border-color: rgb(0, 0, 0) currentcolor currentcolor; border-image: none; margin: 6px 0px;"
+  />
+  <div
+    data-testid="rider-slip-order"
+    style="margin: 4px 0px;"
+  >
+    <div
+      style="font-weight: 800; font-size: 14px;"
+    >
+      Order #
+      1043
+       · Token 23
+    </div>
+    <div>
+      Ali Khan
+    </div>
+    <div>
+      0300 1234567
+    </div>
+    <div
+      style="word-break: break-word;"
+    >
+      House 4, Street 9, Gulberg III
+    </div>
+    <div>
+      Area: 
+      Gulberg
+    </div>
+    <span
+      dir="rtl"
+      lang="ur"
+      style="display: block; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Nastaliq Urdu", "Noto Naskh Arabic", "Jameel Noori Nastaleeq", sans-serif; font-size: 14px; text-align: right;"
+    >
+      گلبرگ
+    </span>
+    <div
+      data-testid="rider-slip-collect"
+      style="font-weight: 800; font-size: 15px;"
+    >
+      Collect Rs 
+      1,850
+      <span
+        style="font-weight: 400; font-size: 11px;"
+      >
+         (incl. delivery 
+        150
+        )
+      </span>
+    </div>
+    <hr
+      style="border-width: 1px 0px 0px; border-style: dashed none none; border-color: rgb(0, 0, 0) currentcolor currentcolor; border-image: none; margin: 6px 0px;"
+    />
+  </div>
+  <div
+    data-testid="rider-slip-order"
+    style="margin: 4px 0px;"
+  >
+    <div
+      style="font-weight: 800; font-size: 14px;"
+    >
+      Order #
+      1044
+       · Token 24
+    </div>
+    <div>
+      Sara
+    </div>
+    <div>
+      0321 7654321
+    </div>
+    <div
+      style="word-break: break-word;"
+    >
+      Flat 2, DHA Phase 5
+    </div>
+    <div>
+      Area: 
+      DHA
+    </div>
+    <span
+      dir="rtl"
+      lang="ur"
+      style="display: block; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Nastaliq Urdu", "Noto Naskh Arabic", "Jameel Noori Nastaleeq", sans-serif; font-size: 14px; text-align: right;"
+    >
+      ڈی ایچ اے
+    </span>
+    <div
+      data-testid="rider-slip-collect"
+      style="font-weight: 800; font-size: 15px;"
+    >
+      Collect Rs 
+      1,050
+      <span
+        style="font-weight: 400; font-size: 11px;"
+      >
+         (incl. delivery 
+        200
+        )
+      </span>
+    </div>
+    <hr
+      style="border-width: 1px 0px 0px; border-style: dashed none none; border-color: rgb(0, 0, 0) currentcolor currentcolor; border-image: none; margin: 6px 0px;"
+    />
+  </div>
+  <div
+    data-testid="rider-slip-order"
+    style="margin: 4px 0px;"
+  >
+    <div
+      style="font-weight: 800; font-size: 14px;"
+    >
+      Order #
+      1045
+       · Token 25
+    </div>
+    <div>
+      Bilal
+    </div>
+    <div>
+      0300 1234567
+    </div>
+    <div
+      style="word-break: break-word;"
+    >
+      House 4, Street 9, Gulberg III
+    </div>
+    <div>
+      Area: 
+      Gulberg
+    </div>
+    <span
+      dir="rtl"
+      lang="ur"
+      style="display: block; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Nastaliq Urdu", "Noto Naskh Arabic", "Jameel Noori Nastaleeq", sans-serif; font-size: 14px; text-align: right;"
+    >
+      گلبرگ
+    </span>
+    <div
+      data-testid="rider-slip-paid"
+      style="font-weight: 800; font-size: 15px;"
+    >
+      PAID — collect nothing
+    </div>
+    <hr
+      style="border-width: 1px 0px 0px; border-style: dashed none none; border-color: rgb(0, 0, 0) currentcolor currentcolor; border-image: none; margin: 6px 0px;"
+    />
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Change (khula) given
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      Rs 1,000
+    </span>
+  </div>
+  <div
+    data-testid="rider-slip-bring-back"
+    style="display: flex; justify-content: space-between; gap: 8px; font-size: 22px; font-weight: 800; margin-top: 4px;"
+  >
+    <span>
+      BRING BACK
+    </span>
+    <span
+      style="white-space: nowrap;"
+    >
+      Rs 
+      3,900
+    </span>
+  </div>
+  <div
+    style="font-weight: 700;"
+  >
+    Back by 
+    17:45
+  </div>
+  <div
+    style="margin-top: 16px;"
+  >
+    Rider ________ Cashier ________
+  </div>
+  <hr
+    style="border-width: 1px 0px 0px; border-style: dashed none none; border-color: rgb(0, 0, 0) currentcolor currentcolor; border-image: none; margin: 6px 0px;"
+  />
+  <div
+    data-testid="receipt-text"
+    style="text-align: center;"
+  >
+    <div>
+      Thank you! Shukriya
+    </div>
+  </div>
+</div>
+`;

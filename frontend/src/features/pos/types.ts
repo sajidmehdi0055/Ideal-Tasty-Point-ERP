@@ -170,6 +170,8 @@ export interface BusinessDay {
   status: 'OPEN' | 'CLOSED'; last_token: number;
   opened_by_name: string; opened_at: string; closed_by_name: string | null; closed_at: string | null;
   order_count: number; open_order_count: number; // open = not DONE
+  /** POS-4 (6.10): what a Manager / Owner carried over at the close (PKQ-43); absent / null otherwise. */
+  riders_carried?: RidersCarried | null;
 }
 
 /** The POS board row = the POS_ORDER live fields (strict schema; nothing else). */
@@ -181,6 +183,8 @@ export interface PosOrderRow {
   live_version: string;
   /** POS-3 (pos-3-contract 6.2, 11): the one money field of the live row. */
   payment_state: PaymentState;
+  /** POS-4 (pos-4-contract 6.2, 11.1): the hand-over's rider (OUT or SETTLED), or null. */
+  rider_id: string | null;
 }
 
 export interface OrderLineAddon { addon_id: string; name: string; name_ur: string | null; unit_price: Money }
@@ -205,6 +209,12 @@ export interface PosOrder extends PosOrderRow {
   bill: { id: string; bill_number: number; total: Money; paid_at: string } | null;
   /** The full request, or only `{ id, request_number, status }` for a caller without `customer.view` (21, MINOR-3). */
   credit_request: CreditRequest | CreditRequestRef | null;
+  /** POS-4 (6.2): the delivery area the order took (DELIVERY only), its charge, the charge now and its changes. */
+  delivery_area: { id: string; name: string; name_ur: string | null } | null;
+  area_delivery_charge: Money; // the area's charge the order took; "0.00" unless DELIVERY
+  delivery_charge: Money; // the charge now (pos_order_delivery_charge): the bill takes it
+  delivery_charge_changes: DeliveryChargeChange[]; // oldest first; [] when never changed (PKQ-41)
+  rider_handover: RiderHandoverBrief | null; // no phone / address here (review MINOR-3)
 }
 
 /** 6.3 `GET /api/pos/start`. */
@@ -220,6 +230,9 @@ export interface PosStart {
   payment_methods: PaymentMethod[]; // active, sort order
   bill_settings: BillSettings;
   unpaid_count: number; // the open day
+  /** POS-4 (pos-4-contract 6.3): active delivery areas (sort order); riders for a holder of `pos.rider.view`. */
+  delivery_areas?: DeliveryArea[];
+  riders?: RiderRow[]; // active riders and any inactive one who still owes; by name
 }
 
 /** 6.5 `POST /api/pos/orders` (with `Idempotency-Key`). */
@@ -233,6 +246,10 @@ export interface CreateOrderBody {
   menu_version: string;
   expected_total: Money;
   lines: CartLine[]; // 1 … 50
+  /** POS-4 (6.4): DELIVERY only (required there, refused for other types). */
+  delivery_area_id?: string;
+  expected_delivery_charge?: Money; // the area's charge as shown
+  delivery_charge_change?: { delivery_charge: Money; reason: string }; // PKQ-41: lowered / removed in the cart
 }
 export type CartLine = CartItemLine | CartDealLine;
 export interface CartItemLine {
@@ -281,7 +298,7 @@ export interface NotReadyTicket { id: string; department_name: string; batch_no:
 // POS-3 shapes — docs/engineering/pos-3-contract.md 6.2 and 10.2 verbatim
 // (bills, payments, shifts, customers and credit, receipts).
 // ---------------------------------------------------------------------------
-export type PaymentState = 'UNPAID' | 'APPROVAL_PENDING' | 'PAID';
+export type PaymentState = 'UNPAID' | 'APPROVAL_PENDING' | 'WITH_RIDER' | 'PAID'; // POS-4: + WITH_RIDER (unpaid and OUT with a rider)
 export type MethodKind = 'CASH' | 'CARD' | 'ONLINE' | 'CREDIT';
 
 export interface TaxSetting { mode: 'EXCLUSIVE' | 'INCLUSIVE'; rate: Money; label: string }
@@ -315,6 +332,9 @@ export interface Bill {
   approved_by_name: string | null; // set when paid through an approved credit request
   subtotal: Money; discount_total: Money; tax: (TaxSetting & { amount: Money }) | null; total: Money;
   payments: BillPayment[]; change_due: Money; reprint_count: number; paid_at: string;
+  /** POS-4 (6.2): the delivery line and the rider receipt that wrote the bill. */
+  delivery_charge: Money; delivery_charge_changed: boolean; delivery_area_name: string | null;
+  rider_receipt_number: number | null;
 }
 
 export type CreditRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
@@ -369,11 +389,15 @@ export interface ShiftFigures {
   expected_cash: Money; // = Σ account; for a CLOSED shift the stored value
   by_method: { method_id: string; method_name: string; kind: MethodKind; sales: Money; collections: Money; count: number }[];
   sales_total: Money; bill_count: number; credit_total: Money; pending_credit_requests: number;
+  /** POS-4 (5.5, 6.11): cash from riders (part of cash_sales), change given to riders, change back from riders. */
+  rider_cash: Money; rider_change_out: Money; rider_change_back: Money;
 }
-export type CashEntryKind = 'FLOAT' | 'SALE' | 'COLLECTION' | 'CASH_IN' | 'CASH_OUT';
+export type CashEntryKind = 'FLOAT' | 'SALE' | 'COLLECTION' | 'CASH_IN' | 'CASH_OUT' | 'RIDER_CHANGE' | 'RIDER_CHANGE_BACK';
 export interface CashEntry {
   id: string; kind: CashEntryKind; amount: Money; reason: string | null;
   bill_number: number | null; collection_number: number | null; created_at: string;
+  /** POS-4 (6.2): RIDER_CHANGE names its slip, RIDER_CHANGE_BACK its rider receipt. */
+  rider_slip_number: number | null; rider_receipt_number: number | null;
 }
 export interface ShiftSummary {
   id: string; business_day_id: string; business_date: string; counter_id: string; counter_name: string;
@@ -415,6 +439,10 @@ export interface Receipt {
   change_due: Money; paid_at: string | null;
   /** Left out for a caller without `customer.view` (21, MINOR-3): the receipt prints without the credit block. */
   credit?: { customer_name: string; customer_phone: string; outstanding_after: Money; advance_after: Money; approved_by_name: string | null } | null;
+  /** POS-4 (6.2, 13.3): the delivery line ("Delivery charge (changed)" when changed) and the rider. */
+  delivery_charge: Money; delivery_charge_changed: boolean;
+  delivery_area_name: string | null; delivery_area_name_ur: string | null;
+  rider_name: string | null; // UNPAID_BILL of an order OUT: the slip's figures and the rider
 }
 
 /**
@@ -442,9 +470,11 @@ export interface PayLaterPaid { bill: Bill; receipt: Receipt; order: PosOrderRow
 export interface PayLaterWaiting { credit_request: CreditRequest; order: PosOrderRow; bill?: undefined; receipt?: undefined }
 export type PayLaterResult = PayLaterPaid | PayLaterWaiting;
 
-/** 6.11: every day-close refusal carries all three lists. */
+/** 6.11: every day-close refusal carries all three lists (POS-4 6.10: four, with `riders_out`). */
 export interface DayCloseBlockers {
   open_orders: { count: number; orders: PosOrderRow[] };
+  /** POS-4 (6.10): absent from a POS-3 answer. */
+  riders_out?: RidersOut;
   unpaid_orders: { count: number; orders: PosOrderRow[] };
   /** `cash_out_total` is null on another cashier's shift for a caller without `pos.shift.manage` (21, N-2). */
   open_shifts: (Omit<ShiftSummary, 'cash_out_total'> & { cash_out_total: Money | null })[];
@@ -460,3 +490,91 @@ export interface CollectionBody { method_id: string; amount: Money; tendered?: M
 export interface PaymentMethodInput { name: string; kind: 'CARD' | 'ONLINE'; reference_required: boolean; sort_order?: number }
 export interface PaymentMethodPatch { name?: string; reference_required?: boolean; sort_order?: number; active?: boolean }
 export interface CreditDecisionBody { decision: 'APPROVE' | 'REJECT'; note?: string }
+
+// ---------------------------------------------------------------------------
+// POS-4 shapes — docs/engineering/pos-4-contract.md 6.2 – 6.10 verbatim
+// (delivery areas, riders, hand-over, rider receipts, day close with riders out).
+// ---------------------------------------------------------------------------
+
+/** PKQ-41: one change of an order's delivery charge. */
+export interface DeliveryChargeChange { change_no: number; old_charge: Money; new_charge: Money; reason: string; changed_by_name: string; changed_at: string }
+
+export interface DeliveryArea { id: string; name: string; name_ur: string | null; delivery_charge: Money; return_minutes: number; sort_order: number; active: boolean }
+export interface Rider { id: string; name: string; phone: string; note: string | null; active: boolean }
+
+/** The POS_RIDER live row (11.2) and the outstanding list row. */
+export interface RiderRow extends Rider {
+  out_orders: number; orders_due: Money; change_out: Money; outstanding: Money; // outstanding = orders_due + change_out
+  oldest_handed_at: string | null; next_due_at: string | null; // late when next_due_at < now
+  live_version: string;
+}
+
+export interface RiderHandover {
+  id: string; slip_id: string; slip_number: number; rider_id: string; rider_name: string;
+  order_id: string; order_number: number; token_no: number | null;
+  customer_name: string; customer_phone: string; delivery_address: string;
+  area: { id: string; name: string; name_ur: string | null }; return_minutes: number;
+  handed_at: string; due_at: string; handed_by_name: string;
+  paid_before: boolean;
+  subtotal: Money | null; delivery_charge: Money | null; tax: (TaxSetting & { amount: Money }) | null; amount_due: Money;
+  status: 'OUT' | 'SETTLED'; settled_at: string | null;
+  business_date: string; // the hand-over's day; ≠ the OPEN day's date → "carried from 12 Dec" (PKQ-43)
+  receipt: { id: string; receipt_number: number; received_by_name: string; counter_name: string } | null;
+}
+/** Review MINOR-3: the customer's phone and address appear only in RiderSlip, RiderOutstanding and customer_bills. */
+export type RiderHandoverBrief = Omit<RiderHandover, 'customer_phone' | 'delivery_address'>;
+export interface ChangeOut { slip_id: string; slip_number: number; amount: Money; handed_at: string; handed_by_name: string; counter_name: string }
+export interface RiderOutstanding { rider: RiderRow; handovers: RiderHandover[]; change: ChangeOut[]; server_time: string } // OUT only; oldest due first
+
+export interface RiderSlip {
+  id: string; slip_number: number; business_day_id: string;
+  rider: { id: string; name: string; phone: string };
+  handed_by_name: string; counter_name: string | null; // the giver's shift counter (change), else null
+  handed_at: string; change_amount: Money; change_back: { receipt_number: number; at: string } | null;
+  handovers: RiderHandover[]; orders_due: Money; bring_back: Money; due_by: string; // bring_back = orders_due + change; due_by = max due_at
+}
+export interface RiderReceiptLine {
+  handover_id: string; order_number: number; token_no: number | null; customer_name: string; area_name: string;
+  paid_before: boolean; amount: Money; method_name: string | null; method_kind: 'CASH' | 'CARD' | 'ONLINE' | null;
+  reference: string | null; bill_number: number | null;
+}
+export interface RiderReceipt {
+  id: string; receipt_number: number; rider: { id: string; name: string; phone: string };
+  received_by_name: string; counter_name: string; shift_id: string; created_at: string;
+  lines: RiderReceiptLine[];
+  change_back: { slip_number: number; amount: Money }[];
+  orders_total: Money; change_total: Money; cash_total: Money; non_cash_total: Money; note: string | null;
+}
+
+/** 6.10: what the closer confirms. `out_digest` (re-review note): sent back unchanged in `riders_out_confirm`. */
+export interface RidersOutConfirm { handovers: number; orders_due: Money; change_slips: number; change_out: Money; out_digest?: string }
+
+/** POS-3 DayCloseBlockers + riders out (6.10). */
+export interface RidersOut {
+  count: number; // hand-overs OUT + change slips not back, branch-wide (any day)
+  handovers: RiderHandoverBrief[]; // ≤ 50, oldest due first
+  change: (ChangeOut & { rider_name: string })[];
+  riders: { rider_id: string; name: string; out_orders: number; orders_due: Money; change_out: Money; outstanding: Money }[];
+  confirm: RidersOutConfirm;
+  can_close_with_riders_out: boolean; // the caller holds pos.day.close.override
+}
+export interface RidersCarried { handovers: number; orders_due: Money; change_slips: number; change_out: Money; confirmed_by_name: string }
+
+/** Request bodies (6.4.1 – 6.10). */
+export interface DeliveryChargeBody { delivery_charge: Money; expected_delivery_charge: Money; reason: string }
+export interface DeliveryAreaInput { name: string; name_ur?: string | null; delivery_charge: Money; return_minutes: number; sort_order?: number }
+export interface DeliveryAreaPatch { name?: string; name_ur?: string | null; delivery_charge?: Money; return_minutes?: number; sort_order?: number; active?: boolean }
+export interface RiderInput { name: string; phone: string; note?: string | null }
+export interface RiderPatch { name?: string; phone?: string; note?: string | null; active?: boolean }
+export interface HandoverBody { order_ids: string[]; change_amount?: Money; confirm_not_ready?: boolean }
+export interface ReceiveBody {
+  handovers: { handover_id: string; method_id?: string; reference?: string | null }[];
+  change_slip_ids: string[];
+  expected_total: Money;
+  note?: string;
+}
+export interface CloseDayBody { riders_out_confirm?: RidersOutConfirm }
+
+/** 6.6 / 6.7 answers. */
+export interface HandoverResult { slip: RiderSlip; rider: RiderRow; orders: PosOrderRow[]; customer_bills: Receipt[] }
+export interface ReceiveResult { receipt: RiderReceipt; rider: RiderRow; orders: PosOrderRow[] }
