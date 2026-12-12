@@ -1,11 +1,25 @@
+import { useState } from 'react';
 import { Button, Input } from '../../../design-system/components';
 import { XIcon } from '../../../design-system/icons';
-import { formatMoney, taxLineText, type BillFigures } from '../money';
-import type { OrderType, PosOrder } from '../types';
+import { formatMoney, formatRs, paisaOf, taxLineText, type BillFigures } from '../money';
+import type { DeliveryArea, Money, OrderType, PosOrder } from '../types';
 import { ADDRESS_MAX, CUSTOMER_NAME_MAX, LINE_QUANTITY_MAX, type CustomerErrors, type CustomerFields, type EntryView } from './cart';
 import { ORDER_TYPE_LABELS, orderLabel, Stepper, TouchButton, Urdu } from './shared';
 
 export type CartMode = { kind: 'NEW' } | { kind: 'ADD'; order: PosOrder };
+
+/** POS-4 (pos-4-contract 14.2, 14.2a): the delivery line of a new delivery order. */
+export interface CartDelivery {
+  areas: DeliveryArea[];
+  area: DeliveryArea | null;
+  charge: Money; // the area's charge, or the cashier's changed one
+  changed: boolean;
+  /** "Change delivery charge" (absent without `pos.delivery.charge.edit`). */
+  onChangeCharge: (() => void) | null;
+}
+
+/** Above this many areas the picker gets a search field (14.2). */
+export const AREA_SEARCH_FROM = 12;
 
 const TYPES: OrderType[] = ['TAKEAWAY', 'DINE_IN', 'DELIVERY'];
 
@@ -38,6 +52,7 @@ export function CartPanel({
   onRetry,
   bill,
   payAndSend,
+  delivery = null,
 }: {
   views: EntryView[];
   /** Lines the server refused at the last Send (409 ITEM_NOT_AVAILABLE / DEAL_CHOICE_INVALID): entry key → text. */
@@ -65,6 +80,8 @@ export function CartPanel({
   bill?: BillFigures | null;
   /** POS-3 13.3: Pay & Send next to Send (absent without `pos.payment.take`). */
   payAndSend?: { blocked: string | null; onClick: () => void } | null;
+  /** POS-4: the delivery areas and the chosen area's charge (new orders only). */
+  delivery?: CartDelivery | null;
 }) {
   const adding = mode.kind === 'ADD';
   const offerPay = !adding && payAndSend !== null && payAndSend !== undefined;
@@ -74,6 +91,10 @@ export function CartPanel({
   const sendDisabled = views.length === 0 || sendBlocked !== null || failure !== null;
   const payDisabled = sendDisabled || (payAndSend?.blocked ?? null) !== null;
   const tax = !adding && bill?.tax ? taxLineText(bill.tax) : null;
+  // POS-4 14.2: "Delivery charge (Gulberg) Rs 150" under the items (in the tax base, money.ts).
+  const deliveryLine = !adding && orderType === 'DELIVERY' && delivery?.area ? delivery : null;
+  const showSubtotal = tax !== null || deliveryLine !== null;
+  const shownTotal = !adding && bill && (tax || deliveryLine) ? bill.total : total;
   return (
     // Sticky and never taller than the window, so Send stays visible while the lines scroll (wide screens).
     <aside
@@ -95,6 +116,7 @@ export function CartPanel({
           customer={customer}
           onCustomer={onCustomer}
           errors={customerErrors}
+          delivery={delivery}
         />
       )}
 
@@ -118,24 +140,39 @@ export function CartPanel({
       </div>
 
       <div className="flex flex-col gap-2 border-t border-line pt-3">
-        {tax && bill?.tax ? (
-          <>
-            <p className="flex items-baseline justify-between text-[13px] text-ink-secondary">
-              <span>Subtotal</span>
-              <span className="tabular-nums">{formatMoney(total)}</span>
-            </p>
-            {bill.tax.mode === 'EXCLUSIVE' ? (
-              <p className="flex items-baseline justify-between text-[13px] text-ink-secondary" data-testid="cart-tax">
-                <span>{tax.label}</span>
-                <span className="tabular-nums">{tax.amount}</span>
-              </p>
-            ) : null}
-          </>
+        {showSubtotal ? (
+          <p className="flex items-baseline justify-between text-[13px] text-ink-secondary">
+            <span>Subtotal</span>
+            <span className="tabular-nums">{formatMoney(total)}</span>
+          </p>
+        ) : null}
+        {deliveryLine?.area ? (
+          <div className="flex items-baseline justify-between gap-2 text-[13px] text-ink-secondary" data-testid="cart-delivery">
+            <span className="min-w-0">
+              Delivery charge{deliveryLine.changed ? ' (changed)' : ''} ({deliveryLine.area.name})
+              {deliveryLine.onChangeCharge ? (
+                <button
+                  type="button"
+                  onClick={deliveryLine.onChangeCharge}
+                  className="ml-2 min-h-8 rounded-control px-1 text-[12.5px] font-semibold text-action underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+                >
+                  Change delivery charge
+                </button>
+              ) : null}
+            </span>
+            <span className="tabular-nums">{formatRs(deliveryLine.charge)}</span>
+          </div>
+        ) : null}
+        {tax && bill?.tax?.mode === 'EXCLUSIVE' ? (
+          <p className="flex items-baseline justify-between text-[13px] text-ink-secondary" data-testid="cart-tax">
+            <span>{tax.label}</span>
+            <span className="tabular-nums">{tax.amount}</span>
+          </p>
         ) : null}
         <p className="flex items-baseline justify-between text-[18px] font-extrabold text-ink">
           <span>{adding ? 'Added items' : 'Total'}</span>
           <span className="tabular-nums" data-testid="cart-total">
-            {formatMoney(tax && bill ? bill.total : total)}
+            {formatMoney(shownTotal)}
           </span>
         </p>
         {tax && bill?.tax?.mode === 'INCLUSIVE' ? (
@@ -262,6 +299,7 @@ function OrderTypeFields({
   customer,
   onCustomer,
   errors,
+  delivery,
 }: {
   orderType: OrderType;
   onOrderType: (type: OrderType) => void;
@@ -269,6 +307,7 @@ function OrderTypeFields({
   customer: CustomerFields;
   onCustomer: (change: Partial<CustomerFields>) => void;
   errors: CustomerErrors;
+  delivery: CartDelivery | null;
 }) {
   return (
     <div className="flex flex-col gap-2.5">
@@ -330,6 +369,11 @@ function OrderTypeFields({
           />
           {orderType === 'DELIVERY' ? (
             <div className="col-span-2">
+              <AreaPicker areas={delivery?.areas ?? []} selected={customer.areaId ?? ''} onSelect={areaId => onCustomer({ areaId })} error={errors.areaId} />
+            </div>
+          ) : null}
+          {orderType === 'DELIVERY' ? (
+            <div className="col-span-2">
               <Input
                 label="Delivery address"
                 value={customer.address}
@@ -344,5 +388,50 @@ function OrderTypeFields({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * POS-4 (pos-4-contract 14.2): the delivery area, required — large buttons in
+ * sort order with the charge ("Gulberg · Rs 150") and the Urdu name under it;
+ * a search field when there are more than 12.
+ */
+function AreaPicker({ areas, selected, onSelect, error }: { areas: DeliveryArea[]; selected: string; onSelect: (areaId: string) => void; error: string | undefined }) {
+  const [search, setSearch] = useState('');
+  const active = areas.filter(area => area.active);
+  const needle = search.trim().toLowerCase();
+  const shown = needle === '' ? active : active.filter(area => area.name.toLowerCase().includes(needle) || (area.name_ur ?? '').includes(search.trim()));
+  return (
+    <fieldset className="flex flex-col gap-1.5" aria-label="Delivery area">
+      <legend className="mb-1 text-[13px] font-semibold text-ink">
+        Delivery area <span className="text-danger-600">*</span>
+      </legend>
+      {active.length === 0 ? (
+        <p className="text-[12.5px] text-warning-700" data-testid="no-areas">
+          No delivery area is set up. An Owner or Manager adds areas under Delivery setup.
+        </p>
+      ) : (
+        <>
+          {active.length > AREA_SEARCH_FROM ? (
+            <Input label="Find area" value={search} onChange={event => setSearch(event.target.value)} autoComplete="off" />
+          ) : null}
+          <div className="grid grid-cols-2 gap-1.5" data-testid="area-picker">
+            {shown.map(area => (
+              <TouchButton key={area.id} pressed={selected === area.id} onClick={() => onSelect(area.id)} label={`${area.name} · ${formatRs(area.delivery_charge)}`}>
+                <span className="block">
+                  {area.name} · {paisaOf(area.delivery_charge) === 0n ? 'Free' : formatRs(area.delivery_charge)}
+                </span>
+                <Urdu className="block text-[13px] font-normal">{area.name_ur}</Urdu>
+              </TouchButton>
+            ))}
+          </div>
+        </>
+      )}
+      {error ? (
+        <p role="alert" className="text-[12.5px] font-medium text-danger-600">
+          {error}
+        </p>
+      ) : null}
+    </fieldset>
   );
 }

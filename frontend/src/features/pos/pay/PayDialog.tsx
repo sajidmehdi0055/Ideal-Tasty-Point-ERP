@@ -56,7 +56,7 @@ import { BillReceipt } from './receipt/Receipts';
 export const RESULT_PANEL_MS = 15_000;
 
 export type PayTarget =
-  | { kind: 'CART'; label: string; subtotal: Money; orderBody: CreateOrderBody }
+  | { kind: 'CART'; label: string; subtotal: Money; orderBody: CreateOrderBody; deliveryCharge?: Money; deliveryLabel?: string }
   | { kind: 'ORDER'; orderId: string; label: string };
 
 /** A phase to open the dialog in (a watched request that changed, or a restored send's answer). */
@@ -102,6 +102,8 @@ export interface PayDialogProps {
 const CART_ERRORS = new Set([
   'MENU_CHANGED', 'ITEM_NOT_AVAILABLE', 'DEAL_CHOICE_INVALID', 'NO_OPEN_DAY', 'DAY_NOT_OPEN', 'COUNTER_INACTIVE',
   'POS_COUNTER_NOT_FOUND', 'TABLE_INACTIVE', 'POS_TABLE_NOT_FOUND', 'VALIDATION_ERROR',
+  // POS-4 (pos-4-contract 6.4): the cart re-reads the areas and shows the new charge.
+  'DELIVERY_CHARGE_CHANGED', 'DELIVERY_CHARGE_ABOVE_AREA', 'DELIVERY_AREA_INACTIVE', 'DELIVERY_AREA_NOT_FOUND',
 ]);
 
 export function PayDialog(props: PayDialogProps) {
@@ -113,7 +115,14 @@ export function PayDialog(props: PayDialogProps) {
   );
 
   // --- Figures (5.1): the cart computes them; an unpaid order reads its bill once. -------------
-  const cartFigures = useMemo(() => (target.kind === 'CART' ? computeBill(target.subtotal, billSettings) : null), [target, billSettings]);
+  // POS-4 (5.1): a delivery's charge is a line of its own, in the tax base.
+  const cartFigures = useMemo<BillFigures | null>(
+    () =>
+      target.kind === 'CART'
+        ? { ...computeBill(target.subtotal, billSettings, target.deliveryCharge ?? '0.00'), ...(target.deliveryLabel ? { delivery_label: target.deliveryLabel } : {}) }
+        : null,
+    [target, billSettings],
+  );
   const [orderFigures, setOrderFigures] = useState<BillFigures | null>(null);
   const [changedFigures, setChangedFigures] = useState<BillFigures | null>(null);
   const figures = changedFigures ?? cartFigures ?? orderFigures;
@@ -160,7 +169,16 @@ export function PayDialog(props: PayDialogProps) {
           setState({ phase: 'paid', bill: answer.bill, receipt: answer.receipt, already: true });
           return;
         }
-        const next = { subtotal: answer.receipt.subtotal, tax: answer.receipt.tax, total: answer.receipt.total };
+        const receipt = answer.receipt;
+        const next: BillFigures = {
+          subtotal: receipt.subtotal,
+          tax: receipt.tax,
+          total: receipt.total,
+          // POS-4 (13.3): the order's delivery charge now (PKQ-41 "(changed)").
+          ...(receipt.delivery_area_name
+            ? { delivery_charge: receipt.delivery_charge, delivery_label: `Delivery charge${receipt.delivery_charge_changed ? ' (changed)' : ''} (${receipt.delivery_area_name})` }
+            : {}),
+        };
         setOrderFigures(next);
         setPartsState(initialPlan(next.total, offered));
         setState({ phase: 'form' });
@@ -347,7 +365,7 @@ export function PayDialog(props: PayDialogProps) {
         const newTotal = typeof details.total === 'string' ? details.total : null;
         if (subtotal && newTotal) {
           const tax = (details.tax as BillFigures['tax'] | undefined) ?? null;
-          setChangedFigures({ subtotal, tax, total: newTotal });
+          setChangedFigures({ ...(figures ?? {}), subtotal, tax, total: newTotal });
         }
         onStartChanged();
         setError(describePosError(failure));
@@ -628,10 +646,16 @@ function Figures({ figures }: { figures: BillFigures | null }) {
   const tax = figures.tax ? taxLineText(figures.tax) : null;
   return (
     <div className="rounded-control border border-line bg-canvas-muted px-4 py-3" data-testid="pay-figures">
-      {figures.tax ? (
+      {figures.tax || figures.delivery_label ? (
         <p className="flex justify-between text-[13.5px] text-ink-secondary">
           <span>Subtotal</span>
           <span className="tabular-nums">{formatMoney(figures.subtotal)}</span>
+        </p>
+      ) : null}
+      {figures.delivery_label ? (
+        <p className="flex justify-between text-[13.5px] text-ink-secondary" data-testid="pay-delivery">
+          <span>{figures.delivery_label}</span>
+          <span className="tabular-nums">{formatMoney(figures.delivery_charge ?? '0.00')}</span>
         </p>
       ) : null}
       {tax && figures.tax?.mode === 'EXCLUSIVE' ? (

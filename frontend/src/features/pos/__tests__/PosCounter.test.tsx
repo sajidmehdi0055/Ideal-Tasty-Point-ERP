@@ -323,10 +323,15 @@ describe('the Counter: cart, Send and the order board (contract 11.2, 11.3, 13.3
     await user.type(screen.getByLabelText(/^Customer name/), ' Ali Raza ');
     await user.type(screen.getByLabelText(/^Phone/), '0300 1234567');
     await user.type(screen.getByLabelText(/^Delivery address/), 'House 4, Street 9');
+    // POS-4 (pos-4-contract 14.2): the delivery area is required.
+    await user.click(sendButton());
+    expect(screen.getByText('Choose the delivery area.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Gulberg · Rs 150' }));
     await user.click(sendButton());
     await screen.findByText('Token 23 · #1043 sent');
     expect(api.calls('POST', '/api/pos/orders')[0]!.body).toMatchObject({
       order_type: 'DELIVERY', customer_name: 'Ali Raza', customer_phone: '0300 1234567', delivery_address: 'House 4, Street 9',
+      delivery_area_id: 'ar1', expected_delivery_charge: '150.00',
     });
   });
 
