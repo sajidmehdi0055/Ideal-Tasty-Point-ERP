@@ -319,11 +319,11 @@ describe('Prints (13)', () => {
 });
 
 describe('My shift / Shifts figures (14.9)', () => {
-  it('tiles "Change to riders", "Change back", "Cash from riders"; entries name the slip and the rider receipt', () => {
+  it('tiles "Change to riders", "Change back", "Cash from riders"; entries name the slip, and the rider receipt with its slip (the real answer carries both)', () => {
     const shift = shiftDetail({
       figures: { ...shiftDetail().figures, rider_change_out: '1000.00', rider_change_back: '500.00', rider_cash: '2850.00' },
       entries: [
-        { id: 'e6', kind: 'RIDER_CHANGE_BACK', amount: '500.00', reason: null, bill_number: null, collection_number: null, created_at: '2026-12-13T12:20:00.000Z', rider_slip_number: null, rider_receipt_number: 45 },
+        { id: 'e6', kind: 'RIDER_CHANGE_BACK', amount: '500.00', reason: null, bill_number: null, collection_number: null, created_at: '2026-12-13T12:20:00.000Z', rider_slip_number: 17, rider_receipt_number: 45 },
         { id: 'e5', kind: 'RIDER_CHANGE', amount: '-1000.00', reason: null, bill_number: null, collection_number: null, created_at: '2026-12-13T11:45:00.000Z', rider_slip_number: 17, rider_receipt_number: null },
       ],
     });
@@ -332,7 +332,7 @@ describe('My shift / Shifts figures (14.9)', () => {
     expect(screen.getByTestId('tile-rider-change-back')).toHaveTextContent('Change backRs 500');
     expect(screen.getByTestId('tile-rider-cash')).toHaveTextContent('Cash from ridersRs 2,850');
     const entries = within(screen.getByRole('list', { name: 'Cash entries' })).getAllByRole('listitem');
-    expect(entries[0]).toHaveTextContent('Change backRs 500Rider receipt 45');
+    expect(entries[0]).toHaveTextContent('Change backRs 500Rider receipt 45 (slip 17)');
     expect(entries[1]).toHaveTextContent('Change to riderRs -1,000Rider slip 17');
   });
 });

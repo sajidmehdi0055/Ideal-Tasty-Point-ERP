@@ -474,8 +474,9 @@ function entryRef(entry: CashEntry): string {
   if (entry.reason) return entry.reason;
   if (entry.bill_number) return `Bill ${entry.bill_number}`;
   if (entry.collection_number) return `Collection ${entry.collection_number}`;
+  // RIDER_CHANGE_BACK carries its rider receipt and the slip the change was given on (integration, pos-4-contract 21).
+  if (entry.rider_receipt_number) return `Rider receipt ${entry.rider_receipt_number}${entry.rider_slip_number ? ` (slip ${entry.rider_slip_number})` : ''}`;
   if (entry.rider_slip_number) return `Rider slip ${entry.rider_slip_number}`;
-  if (entry.rider_receipt_number) return `Rider receipt ${entry.rider_receipt_number}`;
   return '';
 }
 
