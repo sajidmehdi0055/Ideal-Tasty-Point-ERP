@@ -1,4 +1,32 @@
-# Current Handoff — POS-2 orders, department tickets, kitchen screens, STATION login — fast-forwarded to main 5d4ba6b
+# Current Handoff — POS-3 bill, payments, Pay & Send, shifts, customer credit — fast-forwarded to main 30053c6
+
+Date: 2026-12-11 to 2026-12-12. Branch `feat/pos-3` (contract c63c959 → revision 2 cda4850 after the Security design review; ADR-0014 update with the owner's approval of approval phones for credit approvers; backend and frontend built in parallel; integrated d7822f8; review fixes c8ef6b8..30053c6). Authority: owner-approved plan v0.2 and owner answers PKQ-05, 06, 07, 08, 27, 32 to 38. Merge under AGENTS.md by the Master.
+
+## What
+
+- Migrations `202612140005_pos_name_key_spaces` and `202612140010_pos_bills_payments_shifts`. **Upgrade:** close the business day first (the pre-check warns), run the migrations, re-run `runtime-grants.sql`. Owner approval needed for `erp_local`.
+- Pay & Send (one button: payment + kitchen), pay later, split payments (cash, card, online such as JazzCash, credit), change due, paid bill never changes, receipts / token slip / collection receipt / shift report at 80 mm.
+- Shifts: float, cash in / out with reason, cashier closes own shift seeing the figures, a difference needs a reason (also in the database), Manager review (not the cashier or the closer). Day close lists every blocker.
+- Customer credit: credit-allowed customers with a limit (Owner / Manager), opening balance once, over-limit approval by notification (no lock-screen approve for money), stale approval refused, collections at the POS, advance when a customer pays more. Tax setting built and off.
+
+## Verification
+
+Backend 73 files / 1573 tests; frontend 98 files / 1155 tests; db:reference up to date. Speed (1500 orders, 2000 customers): Pay → paid panel p95 134 ms; Pay → ticket on screen 155 ms; approve → paid on cashier 54 ms; Pay & Send API p95 12.8 ms.
+
+## Independent review
+
+- Security design review PASS WITH NOTES (twice). QA PASS WITH NOTES and Security PASS WITH NOTES on d7822f8 → fixes → combined re-check **PASS** on 30053c6.
+- Notes for later: focus after paying lands on the page body (accessibility); Billing page length count vs server for emoji at the limit; POS-setup item "Switch off" has no confirm.
+
+## In progress / next
+
+1. POS-4 (rider hand-over, outstanding, payment at any POS): plan and owner questions next.
+2. Open owner questions: see OWNER-QUESTIONS.md; owner acceptance of plain HTTP (before installation).
+3. Push main to GitHub after each merge (owner allowed, 2026-12-10).
+
+---
+
+## Previous handoff — POS-2 orders, department tickets, kitchen screens, STATION login — fast-forwarded to main 5d4ba6b
 
 Date: 2026-12-11 / 2026-12-12. Branch `feat/pos-2` (contract 818c817 → 386c15a after the Security design review; backend, POS screen and kitchen screen built in parallel; integrated 79d652d; review fixes 47b7dd7..381c74c; main merged 5d4ba6b, docs only). Authority: owner-approved plan v0.2, ADR-0023 (+ updates 2026-12-11; station-login risk accepted by the owner 2026-12-11). Merge under AGENTS.md by the Master.
 
@@ -22,34 +50,6 @@ Backend 68 files / 1501 tests; frontend 92 files / 1083 tests; db:reference up t
 1. POS-3 (bill, payments, Pay & Send, shifts, customer credit): contract c63c959 on `feat/pos-3`; Security design review PASS WITH NOTES (M-1 stale approval, M-2 no lock-screen money approval); owner answers on its open points recorded next.
 2. Open owner questions: see OWNER-QUESTIONS.md; owner acceptance of plain HTTP (before installation).
 3. Push main to GitHub after each merge (owner allowed, 2026-12-10).
-
----
-
-## Previous handoff — POS-1 menu, departments, POS counters, tables (setup) — fast-forwarded to main 5d2483b, NOT pushed at merge time
-
-Date: 2026-12-11. Branch `feat/pos-1` (contract d672208, backend + frontend built in parallel, merged 056abb5, review fixes 20d5c30..9b0b0cc). Authority: owner-approved plan v0.2 (POS-1). Merge under AGENTS.md by the Master.
-
-## What
-
-- Migration `202612120010_pos_menu_setup.sql` (14 tables, guards, append-only audit and price history, menu version); permissions `menu.view`, `menu.manage`, `menu.price`, `pos.setup`. **Upgrade:** run the migration and re-run `runtime-grants.sql` (owner approval needed for `erp_local`).
-- API `/api/pos/menu` (whole selling menu, ETag / 304, in-memory copy per version) and setup routes; live `MENU` event.
-- Screens `/pos-setup/*`: Menu, item / deal forms, Add-ons, Prices (with history), Departments, Counters, Tables, Preview. Menu import (POS-1b) not built: waits for the owner's export file (PKQ-02).
-
-## Verification
-
-Backend 60 files / 1396 tests; frontend 82 files / 979 tests; db:reference up to date. Speed: GET /api/pos/menu p95 38-45 ms built, 15 ms from memory, 3.5 ms 304 (400 items / 1000 sizes); live update 0.26-0.33 s.
-
-## Independent review
-
-- QA PASS WITH NOTES and Security PASS WITH NOTES on 056abb5 → fixed → combined QA + Security re-check **PASS WITH NOTES** on 5d2483b.
-- Open MINOR follow-ups (next POS slice): ZWNJ/ZWJ/LRM/RLM at name ends make look-alike duplicates (strip at ends, ignore in the uniqueness key); refuse U+2028/2029, U+2060-2064 and Hangul fillers; give the menu speed test its own longer timeout (flaky under load); friendlier wording for the refused-character message.
-
-## In progress / next
-
-1. POS-2 (orders, kitchen screens, STATION login): contract on `feat/pos-2` (Security design review PASS WITH NOTES); backend building; POS screen and kitchen screen built, waiting for the backend.
-2. Open owner questions: see OWNER-QUESTIONS.md; owner acceptance of plain HTTP (before installation). The station-login risk was accepted 2026-12-11 ("Haan, qubool hai"; ADR-0023 update (2)); the POS-2 merge still needs QA and Security / Review on its final commit.
-   - Answered 2026-12-11 on `docs/pos-answers-4` (docs only): at 13:55 PKQ-06 (cashier closes his own shift seeing the figures, R-51), PKQ-07 (no tax now, later, R-45), PKQ-08 (credit only to allowed customers within their limit, R-47) and the station-login risk; at about 14:10 PKQ-32 (over-limit credit with Owner / Manager approval by notification), PKQ-33 (Owner and Manager set credit and limits), PKQ-34 (credit collection at the POS; old balances entered once before the trial).
-3. GitHub: the owner allowed pushes on 2026-12-10; push main after each merge.
 
 ---
 
