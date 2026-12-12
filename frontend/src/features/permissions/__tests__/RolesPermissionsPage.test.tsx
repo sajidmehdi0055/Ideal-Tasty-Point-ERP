@@ -125,6 +125,8 @@ describe('Roles & permissions — the matrix', () => {
       // POS-3 4.1: "POS payments" after "POS orders", "Customers and credit" before "Kitchen screens".
       'POS payments',
       'Customers and credit',
+      // POS-4 4.1: "Riders and delivery" after "Customers and credit".
+      'Riders and delivery',
       'Kitchen screens',
       'Administration',
     ]);

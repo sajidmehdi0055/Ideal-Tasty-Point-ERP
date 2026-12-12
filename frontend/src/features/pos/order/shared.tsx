@@ -58,6 +58,7 @@ export function rowOf(order: PosOrder | PosOrderRow): PosOrderRow {
     done_at: order.done_at,
     live_version: order.live_version,
     payment_state: order.payment_state,
+    rider_id: order.rider_id ?? null,
   };
 }
 
@@ -159,9 +160,16 @@ export function Stepper({
   );
 }
 
-/** POS-3 13.5: "Unpaid" (grey), "Waiting for approval" (amber, pulsing), "Paid" (green). */
-export function PaymentBadge({ state }: { state: PaymentState | undefined }) {
+/** POS-3 13.5: "Unpaid" (grey), "Waiting for approval" (amber, pulsing), "Paid" (green); POS-4 11.1: "With Imran" (blue). */
+export function PaymentBadge({ state, riderName }: { state: PaymentState | undefined; riderName?: string | undefined }) {
   if (!state) return null;
+  if (state === 'WITH_RIDER') {
+    return (
+      <Badge tone="info" dot>
+        {riderName ? `With ${riderName}` : 'With rider'}
+      </Badge>
+    );
+  }
   if (state === 'PAID') {
     return (
       <Badge tone="success" dot>

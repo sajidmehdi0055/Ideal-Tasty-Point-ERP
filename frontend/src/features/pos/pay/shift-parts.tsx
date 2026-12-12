@@ -463,7 +463,21 @@ export function CloseShiftDialog({
 }
 
 // --- Figures (8.3, 13.6) ---------------------------------------------------------------------------
-const ENTRY_LABELS: Record<CashEntry['kind'], string> = { FLOAT: 'Float', SALE: 'Cash sale', COLLECTION: 'Collection', CASH_IN: 'Cash in', CASH_OUT: 'Cash out' };
+const ENTRY_LABELS: Record<CashEntry['kind'], string> = {
+  FLOAT: 'Float', SALE: 'Cash sale', COLLECTION: 'Collection', CASH_IN: 'Cash in', CASH_OUT: 'Cash out',
+  // POS-4 (pos-4-contract 6.11, 14.9).
+  RIDER_CHANGE: 'Change to rider', RIDER_CHANGE_BACK: 'Change back',
+};
+
+/** What an entry refers to: its reason, bill, collection, rider slip or rider receipt. */
+function entryRef(entry: CashEntry): string {
+  if (entry.reason) return entry.reason;
+  if (entry.bill_number) return `Bill ${entry.bill_number}`;
+  if (entry.collection_number) return `Collection ${entry.collection_number}`;
+  if (entry.rider_slip_number) return `Rider slip ${entry.rider_slip_number}`;
+  if (entry.rider_receipt_number) return `Rider receipt ${entry.rider_receipt_number}`;
+  return '';
+}
 
 function Tile({ label, value, big = false, testId }: { label: string; value: ReactNode; big?: boolean; testId?: string }) {
   return (
@@ -488,6 +502,10 @@ export function ShiftFiguresView({ shift }: { shift: ShiftDetail }) {
         <Tile label="Cash in" value={formatRs(f.cash_in)} testId="tile-cash-in" />
         <Tile label="Cash out" value={formatRs(f.cash_out)} testId="tile-cash-out" />
         <Tile label="Float" value={formatRs(f.opening_float)} testId="tile-float" />
+        {/* POS-4 (14.9): change to riders, change back, cash from riders (part of the cash sales). */}
+        <Tile label="Change to riders" value={formatRs(f.rider_change_out ?? '0.00')} testId="tile-rider-change-out" />
+        <Tile label="Change back" value={formatRs(f.rider_change_back ?? '0.00')} testId="tile-rider-change-back" />
+        <Tile label="Cash from riders" value={formatRs(f.rider_cash ?? '0.00')} testId="tile-rider-cash" />
       </dl>
       {closed ? (
         <div className="flex flex-wrap items-center gap-4 rounded-card border border-line bg-canvas px-4 py-3 text-[14px]" data-testid="shift-close-result">
@@ -545,10 +563,10 @@ export function ShiftFiguresView({ shift }: { shift: ShiftDetail }) {
           {shift.entries.map(entry => (
             <li key={entry.id} className="flex flex-wrap items-center gap-3 px-4 py-2 text-[13.5px]">
               <span className="w-12 text-ink-muted tabular-nums">{formatTime(entry.created_at)}</span>
-              <span className="w-24 font-semibold text-ink">{ENTRY_LABELS[entry.kind]}</span>
+              <span className="w-28 font-semibold text-ink">{ENTRY_LABELS[entry.kind] ?? entry.kind}</span>
               <span className={`w-28 text-right font-semibold tabular-nums ${paisaOf(entry.amount) < 0n ? 'text-danger-700' : 'text-ink'}`}>{formatRs(entry.amount)}</span>
               <span className="min-w-0 flex-1 text-ink-secondary">
-                {entry.reason ?? (entry.bill_number ? `Bill ${entry.bill_number}` : entry.collection_number ? `Collection ${entry.collection_number}` : '')}
+                {entryRef(entry)}
               </span>
             </li>
           ))}
