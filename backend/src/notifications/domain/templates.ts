@@ -4,6 +4,7 @@ import {
   readyToSendFacts, reviewResolvedFacts, transferArrivedFacts, wentNegativeFacts,
 } from '../../inventory/domain/events.js';
 import { creditApprovalNeededFacts, creditApprovalResolvedFacts, creditRequestLabel } from '../../pos/domain/credit-events.js';
+import { localClock, riderOverdueFacts, riderOverdueResolvedFacts } from '../../pos/domain/rider-events.js';
 
 /**
  * Event types the Notifications module consumes, with their recipients, kind,
@@ -45,7 +46,8 @@ interface ResolveDefinition {
   resolution: (facts: unknown) => Resolution;
 }
 
-export interface Resolution { outcome: string; by_name: string | null; at: string }
+/** POS-4 (pos-4-contract.md 19.2 item 16): a "rider late" resolution also names the receiving POS (`counter_name`). */
+export interface Resolution { outcome: string; by_name: string | null; at: string; counter_name?: string | null }
 
 export type EventDefinition = NeedDefinition | ResolveDefinition;
 
@@ -208,6 +210,33 @@ export const EVENT_DEFINITIONS: Readonly<Record<string, EventDefinition>> = {
   'pos.credit_approval_resolved': {
     role: 'RESOLVE', resolves: 'pos.credit_approval_needed', resolution: resolutionOf(creditApprovalResolvedFacts),
   },
+  /*
+   * POS-4 "rider late" (pos-4-contract.md 9.3, PKQ-40): an INFO notification
+   * to holders of pos.rider.alert, scheduled at the hand-over's due time; no
+   * amount and no customer (O-18); no buttons, no lock-screen token.
+   */
+  'pos.rider_overdue': {
+    role: 'NEED', kind: 'INFO', requiredPermission: 'pos.rider.alert', kitchenOnly: false,
+    render: (raw) => {
+      const f = riderOverdueFacts.parse(raw);
+      return finish({
+        title: `Rider late: ${f.rider_name}`,
+        body: `Order #${f.order_number}${f.token_no !== null ? ` (token ${f.token_no})` : ''} · ${f.area_name} · due ${localClock(f.due_at)}`,
+        payload: {
+          handover_id: f.handover_id, rider_id: f.rider_id, rider_name: f.rider_name, order_number: f.order_number, token_no: f.token_no,
+          area_name: f.area_name, handed_by_name: f.handed_by_name, handed_at: f.handed_at, due_at: f.due_at,
+        },
+        link: `/pos/riders?rider=${f.rider_id}`, actions: [],
+      });
+    },
+  },
+  'pos.rider_overdue_resolved': {
+    role: 'RESOLVE', resolves: 'pos.rider_overdue',
+    resolution: (raw) => {
+      const f = riderOverdueResolvedFacts.parse(raw);
+      return { outcome: f.outcome, by_name: f.by_name, at: f.at, counter_name: f.counter_name };
+    },
+  },
 };
 
 /**
@@ -227,6 +256,8 @@ export const PAYLOAD_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
   // POS-3 (O-10, Security design review): the amounts, the customer name and the note, in-app only.
   'pos.credit_approval_needed': ['request_id', 'request_number', 'customer_name', 'order_number', 'token_no', 'table_name', 'counter_name',
     'requested_by_name', 'bill_total', 'credit_amount', 'outstanding_before', 'advance_before', 'credit_limit', 'over_by', 'note'],
+  // POS-4 (O-18): who, which order and area, when; no amount, no customer.
+  'pos.rider_overdue': ['handover_id', 'rider_id', 'rider_name', 'order_number', 'token_no', 'area_name', 'handed_by_name', 'handed_at', 'due_at'],
 };
 
 export function definitionOf(eventType: string): EventDefinition | undefined {

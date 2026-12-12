@@ -35,6 +35,9 @@ export function lockScreenText(row: PushNotificationRow): { title: string; body:
     case 'pos.credit_approval_needed':
       // POS-3 9.2: no customer name, no amount on a lock screen.
       return { title: 'Credit approval needed', body: `CR-${n(p.request_number)} at ${s(p.counter_name)}` };
+    case 'pos.rider_overdue':
+      // POS-4 9.3: no amount, no customer.
+      return { title: 'Rider late', body: `${s(p.rider_name)} · order #${n(p.order_number)}` };
     default:
       return { title: 'New notification', body: 'Open the ERP to see it' };
   }
