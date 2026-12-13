@@ -72,7 +72,7 @@ Research date: 14 Dec 2026. Web research only (official help centres first, then
 - Data is uploaded from the restaurant iPad, so it needs internet; live behaviour (not confirmed) [TB1].
 
 ### 6. Revel Systems
-- Owner phone app "Revel Insights": real-time hourly sales, sales summary and payments; who is clocked in and real-time labour against planned hours; any location; comparison between periods [R1].
+- Owner phone app "Revel Insights": real-time hourly sales, sales summary and payments; who is clocked in and real-time labour against planned hours; any location; comparison between periods [R1] (App Store description).
 - Alerts: only staff shift-change alerts are mentioned, no business alerts [R1].
 
 ### 7. Oracle MICROS Simphony (Reporting & Analytics, InMotion app)
@@ -112,7 +112,7 @@ Research date: 14 Dec 2026. Web research only (official help centres first, then
 ### 11. Odoo Point of Sale (Restaurant)
 - The POS home is a set of **cards, one per POS counter**, each showing its session; from a card: its sessions (who opened them), its orders, and reporting [OD1].
 - Reporting = "Orders analysis" as a graph or pivot table, filtered and grouped freely; a session report per shift with its orders [OD1].
-- No fixed owner KPI home in standard Odoo (add-on dashboards exist in the Odoo app store).
+- No fixed owner KPI home in standard Odoo (not confirmed; add-on dashboards exist in the Odoo app store).
 
 ### 12. Pakistani / South-Asian products
 - **Oscar POS (Pakistan):** daily sales tracking with analytics and end-of-day reports; customer testimonials mention a dashboard and a mobile app, and multi-location visibility; real-time inventory linked to menu items [PK1]. Alerts, cash control, rider tracking and approvals: (not confirmed).
@@ -145,12 +145,12 @@ Y = found in the pages read · – = not found (not confirmed, not "absent") · 
 | Feature | Toast | Square | Lightspeed | Clover | TouchBistro | Revel | Simphony | Petpooja | Foodics | Loyverse | Odoo |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | Today's sales figures at the top (net, orders, average) | Y | Y | Y | Y | Y | Y | – | Y | Y | Y | P |
-| Live / near-live (minutes or less) | P (hourly) | – | P | Y | – | Y | – | Y (claimed) | – | – | – |
+| Live / near-live (minutes or less) | P (hourly) | – | P | Y | – | Y (claimed) | – | Y (claimed) | – | – | – |
 | Compare with same day last week / previous period | Y | – | Y | – | – | Y | Y (6-week average) | – | – | Y | – |
 | Split by order type (dine-in / takeaway / delivery) | P (takeout card) | – | – | Y | – | – | – | – | Y | – | – |
 | Split by payment method | – | – | Y | Y | Y | Y | – | Y | Y | – | – |
 | Per counter / device / employee | P (by approver) | – | – | Y | – | – | Y (drill) | – | – | Y | Y (per POS card) |
-| Hourly sales chart | Y (labour by hour) | – | – | – | Y (bars) | Y | – | – | Y | Y | Y |
+| Hourly sales chart | – | – | – | – | – | Y | – | – | Y | Y | – |
 | Top selling items | Y | – | Y | Y | – | – | – | Y | Y | – | – |
 | Discounts / voids / refunds on the home screen | Y | – | – | – | – | – | Y (alerts) | P (reports) | Y | Y | – |
 | Cash in drawer / cash log | – (web only) | – | – | Y (cash log) | – | – | Y (no-sale alert) | P (report) | – | – | Y (sessions) |
@@ -162,7 +162,7 @@ Y = found in the pages read · – = not found (not confirmed, not "absent") · 
 | Date range filter | Y | Y | Y | Y | Y | Y | – | Y | Y | Y | Y |
 | Location / branch filter | Y | Y | – | – | – | Y | Y | Y | Y | Y | Y |
 | Drill-down from a figure to its report | Y | – | Y | – | – | – | Y | – | – | Y | Y |
-| Owner phone app | Y | Y | Y | Y | Y | Y | Y | Y | – | Y | – |
+| Owner phone app | Y | Y | – | Y | Y | Y | Y | Y | – | – | – |
 | User can reorder / choose widgets | – | **Y** | P (AI charts) | – | – | – | – | – | – | – | – |
 
 **What almost everyone does:** headline money figures first; a comparison with an earlier period beside each figure; a date picker; top items; payment-method split; drill-down to the full report; a phone app for the owner.
@@ -171,7 +171,7 @@ Y = found in the pages read · – = not found (not confirmed, not "absent") · 
 
 ### 2.2 Typical order of sections (top to bottom)
 
-Across Toast, Lightspeed, Foodics, Loyverse and Toast Now the order is very consistent:
+Across Toast (web and Toast Now), Lightspeed, Foodics and Loyverse the order is very consistent:
 
 1. **Filter bar:** date (default today) + comparison + location.
 2. **Headline figures (cards):** net sales, orders, average order; each with "vs. same day last week".

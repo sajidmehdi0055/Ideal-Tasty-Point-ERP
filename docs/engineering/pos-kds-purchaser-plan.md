@@ -1125,7 +1125,7 @@ The owner's word decides the split (new design and new POS screen after the tria
 | Step | Work | Needs | Note |
 |---|---|---|---|
 | **Before the trial (present look)** | | | |
-| 1 | POS-4 integration and merge (in progress on `feat/pos-4`) | — | Unchanged |
+| 1 | POS-4 integration and merge (done: on main 06be95f, 2026-12-13) | — | Unchanged |
 | 2 | POS-5 (discounts, cancellations, day close, day report) | POS-4; PKQ-10, PKQ-11 answered 2026-12-13 | Built in the present look |
 | 3 | RCP-1 → PRD-0 (Inventory) | As in R-08 | Other module and files; beside the POS slices |
 | 4 | POS-6 (stock from sales) | POS-2, RCP-1, PRD-0 | Unchanged |
