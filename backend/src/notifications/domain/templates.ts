@@ -65,6 +65,54 @@ const clip = (value: string, max: number) => (value.length <= max ? value : `${v
 const items = (n: number) => `${n} item${n === 1 ? '' : 's'}`;
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value), 'utf8');
 
+/**
+ * The length in bytes of a payload as the notification CHECK measures it (octet_length(payload::text)): JSON with
+ * a space after every ':' and ','.
+ */
+export function payloadBytes(value: unknown): number {
+  if (Array.isArray(value)) return value.length === 0 ? 2 : 2 + value.reduce((n: number, v) => n + payloadBytes(v), 0) + 2 * (value.length - 1);
+  if (value !== null && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>).filter(([, v]) => v !== undefined);
+    if (entries.length === 0) return 2;
+    return 2 + entries.reduce((n, [k, v]) => n + Buffer.byteLength(JSON.stringify(k)) + 2 + payloadBytes(v), 0) + 2 * (entries.length - 1);
+  }
+  return Buffer.byteLength(JSON.stringify(value) ?? 'null');
+}
+
+/** The longest start of `text` (whole characters) that, with "…", is at most `maxBytes` in JSON; "…" alone at the least. */
+export function clipBytes(text: string, maxBytes: number): string {
+  if (payloadBytes(text) <= maxBytes) return text;
+  const room = maxBytes - payloadBytes('…');
+  let kept = '';
+  for (const char of text) {
+    if (payloadBytes(kept + char) - 2 > room) break;
+    kept += char;
+  }
+  return `${kept}…`;
+}
+
+/**
+ * pos-5-contract.md 21.3 (QA F2, Security MINOR-1): a payload over MAX_PAYLOAD_BYTES fails the notification CHECK
+ * and was never delivered. The texts named are clipped by bytes, in order, each only as much as still needed
+ * (`parts.method_name`: every part's method name alike), until the payload fits.
+ */
+export function fitPayload(payload: Record<string, unknown>, order: readonly string[]): Record<string, unknown> {
+  let fitted = payload;
+  for (const key of order) {
+    const over = payloadBytes(fitted) - MAX_PAYLOAD_BYTES;
+    if (over <= 0) return fitted;
+    if (key === 'parts.method_name' && Array.isArray(fitted.parts) && fitted.parts.length > 0) {
+      const parts = fitted.parts as { method_name: string }[];
+      const each = Math.ceil(over / parts.length);
+      fitted = { ...fitted, parts: parts.map(part => ({ ...part, method_name: clipBytes(part.method_name, payloadBytes(part.method_name) - each) })) };
+      continue;
+    }
+    const value = fitted[key];
+    if (typeof value === 'string') fitted = { ...fitted, [key]: clipBytes(value, payloadBytes(value) - over) };
+  }
+  return fitted;
+}
+
 function finish(rendered: Rendered): Rendered {
   return {
     ...rendered,
@@ -93,12 +141,13 @@ function approvalNeed(kind: 'DISCOUNT' | 'CANCEL' | 'REFUND', permission: string
       return finish({
         title: `${label} approval: ${approvalRequestLabel(f.request_number)}`,
         body: `${where} · ${f.requested_by_name} at ${f.counter_name}`,
-        payload: {
+        // 21.3: the summary first, then the reason (then the names, only for texts beyond the database's limits).
+        payload: fitPayload({
           request_id: f.request_id, request_number: f.request_number, kind: f.kind, order_number: f.order_number, token_no: f.token_no,
           table_name: f.table_name, counter_name: f.counter_name, requested_by_name: f.requested_by_name, bill_number: f.bill_number,
           summary: f.summary, amount: f.amount, bill_total_before: f.bill_total_before, bill_total_after: f.bill_total_after, reason: f.reason,
           unpaid_bill_printed: f.unpaid_bill_printed,
-        },
+        }, ['summary', 'reason', 'requested_by_name', 'counter_name', 'table_name']),
         link: `/pos/approvals?open=${f.request_id}`, actions: ['APPROVE', 'REJECT'],
       });
     },
@@ -318,11 +367,12 @@ export const EVENT_DEFINITIONS: Readonly<Record<string, EventDefinition>> = {
       return finish({
         title: `Card refunded in cash: REFUND ${f.refund_number}`,
         body: `Bill ${f.bill_number} · ${f.refunded_by_name}${f.counter_name ? ` at ${f.counter_name}` : ''}`,
-        payload: {
+        // 21.3: the reason first (then the names, only for texts beyond the database's limits).
+        payload: fitPayload({
           refund_id: f.refund_id, refund_number: f.refund_number, bill_number: f.bill_number, order_number: f.order_number,
           counter_name: f.counter_name, refunded_by_name: f.refunded_by_name, approved_by_name: f.approved_by_name,
           approval_request_number: f.approval_request_number, parts: f.parts, cash_paid_out: f.cash_paid_out, reason: f.reason,
-        },
+        }, ['reason', 'refunded_by_name', 'approved_by_name', 'counter_name', 'parts.method_name']),
         link: `/pos/reports/day?day=${f.day_id}&refund=${f.refund_id}`, actions: [],
       });
     },

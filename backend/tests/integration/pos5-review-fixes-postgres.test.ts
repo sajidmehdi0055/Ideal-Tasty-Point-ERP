@@ -73,6 +73,26 @@ describe('21.1 QA F1: the KDS_SPARE live row never fails the write', () => {
   });
 });
 
+describe('21.3 QA F2: a big approval NEED payload is delivered', () => {
+  it('a Cashier cancel request of 17 long Urdu lines with a 200-character Urdu reason reaches every approver (payload ≤ 2 048 bytes)', async () => {
+    await h.admin.query(`UPDATE app_user SET display_name = $2 WHERE id = $1`, [h.users.Cashier!.id, urdu(100)]);
+    const order = await f.send('Cashier', f.takeaway(Array.from({ length: 18 }, () => LONG()[0]), '9000.00'));
+    const asked = await cancel('Cashier', order.id, {
+      scope: 'LINES', lines: order.lines.slice(0, 17).map((l: Json) => ({ line_id: l.id, quantity: 1 })), reason: urdu(200), expected_amount: '8500',
+    });
+    expect(asked.statusCode).toBe(202);
+    const request = asked.json().approval_request;
+    await f.drainOutbox();
+    const rows = (await h.admin.query(`SELECT recipient_user_id, octet_length(payload::text) AS n, payload FROM notification WHERE entity_id = $1`, [request.id])).rows;
+    expect(rows.map(r => r.recipient_user_id).sort()).toEqual([h.users.Owner!.id, h.users.Manager!.id].sort());
+    expect(rows.every(r => r.n <= 2048)).toBe(true);
+    expect(rows[0].payload.request_id).toBe(request.id);
+    expect((await post('Cashier', `/api/pos/approval-requests/${request.id}/withdraw`, {})).statusCode).toBe(200);
+    // The order is cleared for the day close.
+    expect((await cancel('Manager', order.id, { scope: 'ORDER', reason: 'QA cleanup', expected_amount: '9000' })).statusCode).toBe(201);
+  });
+});
+
 describe('the day close (last)', () => {
   it('21.1 QA F1: the long-named Manager closes the day with 3 long OPEN spares: 200, each live row ≤ 1 024 bytes', async () => {
     await longSpare();
