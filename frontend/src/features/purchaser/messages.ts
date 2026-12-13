@@ -198,6 +198,9 @@ export const PHOTO_TEXT = {
   integrity: 'This photo was changed on the server; tell the Owner.',
   notFound: 'Photo not available',
   loadFailed: 'The photo could not be loaded.',
+  loadBusy: 'Server busy.',
+  retry: 'Retry',
+  retryLoad: (label: string) => `Retry ${label}`,
   close: 'Close',
   photoOf: (n: number, total: number) => `Photo ${n} of ${total}`,
 } as const;

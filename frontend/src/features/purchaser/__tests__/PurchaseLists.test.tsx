@@ -7,7 +7,8 @@ import { fakeUser, jsonResponse, renderWithAuth } from '../../../test/auth';
 import { stubMatchMedia } from '../../../test/media';
 import { MyPurchaseDetailPage, MyPurchasesPage } from '../MyPurchasesPage';
 import { PurchaserPurchasesPage } from '../PurchaserPurchasesPage';
-import { PhotoStrip } from '../ui';
+import { setPhotoRetrySleepForTests } from '../photo-url';
+import { PhotoStrip, PhotoViewer } from '../ui';
 import { NOW, order, PO_ID, purchase, purchaseRow, stubObjectUrls, stubServer } from './fixtures';
 
 const PURCHASER = fakeUser('PURCHASER');
@@ -121,6 +122,54 @@ describe('Photo viewer keys (21, QA note)', () => {
     expect(screen.getByRole('dialog', { name: 'Photo 3 of 3' })).toBeInTheDocument();
     await userEvent.keyboard('{ArrowLeft}{ArrowLeft}{ArrowLeft}');
     expect(screen.getByRole('dialog', { name: 'Photo 1 of 3' })).toBeInTheDocument();
+  });
+});
+
+describe('Photos when the server is busy (21, re-check nit)', () => {
+  const busy = () => jsonResponse({ error: 'PHOTO_RATE_LIMITED', message: 'busy', retry_after: 1 }, 429);
+  const image = () => new Response(new Blob([new Uint8Array(4)], { type: 'image/jpeg' }));
+  let waits: number[] = [];
+  beforeEach(() => {
+    waits = [];
+    setPhotoRetrySleepForTests(async ms => { waits.push(ms); });
+  });
+  afterEach(() => setPhotoRetrySleepForTests(null));
+
+  it('a thumbnail busy 3 times shows "Server busy." with Retry; Retry fetches again and shows the photo', async () => {
+    let answers = [busy(), busy(), busy()];
+    const server = stubServer({}, [[/^GET \/api\/purchaser\/photos\/busy-thumb$/, () => answers.shift() ?? image()]]);
+    renderWithAuth(<PhotoStrip ids={['busy-thumb']} />, { user: PURCHASER, route: '/' });
+    const retry = await screen.findByRole('button', { name: 'Retry Bill photo 1' });
+    expect(retry).toHaveTextContent('Retry');
+    expect(screen.getByText('Server busy.')).toBeInTheDocument();
+    expect(server.requests('GET', '/api/purchaser/photos/busy-thumb')).toHaveLength(3);
+    expect(waits).toEqual([1000, 1000]);
+    expect(screen.queryByRole('button', { name: 'Bill photo 1' })).not.toBeInTheDocument();
+
+    answers = [busy()];
+    await userEvent.click(retry);
+    expect(await screen.findByRole('button', { name: 'Bill photo 1' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry Bill photo 1' })).not.toBeInTheDocument();
+    expect(server.requests('GET', '/api/purchaser/photos/busy-thumb')).toHaveLength(5);
+  });
+
+  it('a thumbnail that failed for another reason also offers Retry', async () => {
+    let fail = true;
+    stubServer({}, [[/^GET \/api\/purchaser\/photos\/broken-thumb$/, () => (fail ? jsonResponse({ error: 'INTERNAL_ERROR', message: 'x' }, 500) : image())]]);
+    renderWithAuth(<PhotoStrip ids={['broken-thumb']} />, { user: PURCHASER, route: '/' });
+    const retry = await screen.findByRole('button', { name: 'Retry Bill photo 1' });
+    expect(waits).toEqual([]);
+    fail = false;
+    await userEvent.click(retry);
+    expect(await screen.findByRole('button', { name: 'Bill photo 1' })).toBeInTheDocument();
+  });
+
+  it('the viewer waits out a busy answer and shows the photo', async () => {
+    const answers = [busy(), busy()];
+    stubServer({}, [[/^GET \/api\/purchaser\/photos\/busy-view$/, () => answers.shift() ?? image()]]);
+    renderWithAuth(<PhotoViewer ids={['busy-view']} start={0} onClose={() => undefined} />, { user: PURCHASER, route: '/' });
+    expect(await screen.findByRole('img', { name: 'Photo 1 of 1' })).toBeInTheDocument();
+    expect(waits).toEqual([1000, 1000]);
   });
 });
 

@@ -11,7 +11,7 @@ import {
   scaledSize,
   uploadPrepared,
 } from '../photo-pipeline';
-import { clearPhotoUrls, photoUrl, photoUrlCount, PHOTO_URL_CACHE_SIZE } from '../photo-url';
+import { clearPhotoUrls, PHOTO_FETCH_MAX_TRIES, photoUrl, photoUrlCount, PHOTO_URL_CACHE_SIZE, setPhotoRetrySleepForTests } from '../photo-url';
 import { checkFreeText, checkNameText, checkUrduName, hasRefused } from '../text';
 import { stubObjectUrls } from './fixtures';
 
@@ -197,6 +197,54 @@ describe('Photo URLs (7.5, 13.8)', () => {
   it('a missing file says so (410)', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'PHOTO_FILE_MISSING', message: 'gone' }), { status: 410 })));
     await expect(photoUrl('p-x')).rejects.toMatchObject({ code: 'PHOTO_FILE_MISSING' });
+  });
+
+  describe('429 PHOTO_RATE_LIMITED (21, re-check nit)', () => {
+    const busy = (seconds: string) =>
+      new Response(JSON.stringify({ error: 'PHOTO_RATE_LIMITED', message: 'busy', retry_after: Number(seconds) }), { status: 429, headers: { 'Retry-After': seconds } });
+    const image = () => new Response(new Blob([new Uint8Array(4)], { type: 'image/jpeg' }), { status: 200 });
+    let waits: number[] = [];
+    beforeEach(() => {
+      waits = [];
+      setPhotoRetrySleepForTests(async ms => { waits.push(ms); });
+      stubObjectUrls();
+    });
+    afterEach(() => setPhotoRetrySleepForTests(null));
+
+    it('is fetched again after each Retry-After and then shown', async () => {
+      const answers = [busy('2'), busy('1')];
+      const fetchMock = vi.fn(async () => answers.shift() ?? image());
+      vi.stubGlobal('fetch', fetchMock);
+      await expect(photoUrl('p-busy-1')).resolves.toMatch(/^blob:/);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(waits).toEqual([2000, 1000]);
+    });
+
+    it(`gives up after ${PHOTO_FETCH_MAX_TRIES} tries in all; a later call fetches anew`, async () => {
+      const fetchMock = vi.fn(async () => busy('1'));
+      vi.stubGlobal('fetch', fetchMock);
+      expect(PHOTO_FETCH_MAX_TRIES).toBe(3);
+      await expect(photoUrl('p-busy-2')).rejects.toMatchObject({ code: 'PHOTO_RATE_LIMITED' });
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(waits).toEqual([1000, 1000]);
+      fetchMock.mockImplementation(async () => image());
+      await expect(photoUrl('p-busy-2')).resolves.toMatch(/^blob:/);
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+    });
+
+    it('another error is not retried; a sign-out during the wait stops it', async () => {
+      const missing = vi.fn(async () => new Response(JSON.stringify({ error: 'PHOTO_FILE_MISSING', message: 'gone' }), { status: 410 }));
+      vi.stubGlobal('fetch', missing);
+      await expect(photoUrl('p-busy-3')).rejects.toMatchObject({ code: 'PHOTO_FILE_MISSING' });
+      expect(missing).toHaveBeenCalledTimes(1);
+      expect(waits).toEqual([]);
+
+      const fetchMock = vi.fn(async () => busy('1'));
+      vi.stubGlobal('fetch', fetchMock);
+      setPhotoRetrySleepForTests(async () => { clearSession(); });
+      await expect(photoUrl('p-busy-4')).rejects.toMatchObject({ code: 'SESSION_EXPIRED' });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
   });
 });
 

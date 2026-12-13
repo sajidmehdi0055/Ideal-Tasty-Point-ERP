@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ApiError, getSessionEpoch } from '../../lib/api-client';
 import { fetchPhoto } from './api';
 import { PHOTO_TEXT } from './messages';
+import { retryAfterMs } from './photo-pipeline';
 
 /**
  * Photo URLs (pur-1-contract 7.5, 13.8): a photo is fetched with the session's
@@ -10,8 +11,33 @@ import { PHOTO_TEXT } from './messages';
  * them are revoked when the session changes (sign-out: the session epoch
  * moves) and by `clearPhotoUrls()`. Nothing is left in the browser's HTTP
  * cache; thumbnails are the same image scaled by CSS.
+ * A 429 PHOTO_RATE_LIMITED (the server's serving cap, 21) is fetched again
+ * after its Retry-After, at most PHOTO_FETCH_MAX_TRIES tries in all (21,
+ * re-check nit); a thumbnail that still fails shows Retry.
  */
 export const PHOTO_URL_CACHE_SIZE = 30;
+export const PHOTO_FETCH_MAX_TRIES = 3;
+
+const defaultSleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+let sleep = defaultSleep;
+/** Test seam: how to wait out a Retry-After (null: the real timer). */
+export function setPhotoRetrySleepForTests(fn: ((ms: number) => Promise<void>) | null): void {
+  sleep = fn ?? defaultSleep;
+}
+
+const signedOut = () => new ApiError(401, 'SESSION_EXPIRED', 'Signed out.');
+
+async function fetchWithRetry(id: string, startedIn: number): Promise<Blob> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await fetchPhoto(id);
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.code !== 'PHOTO_RATE_LIMITED' || attempt >= PHOTO_FETCH_MAX_TRIES) throw error;
+      await sleep(retryAfterMs(error));
+      if (startedIn !== getSessionEpoch()) throw signedOut();
+    }
+  }
+}
 
 interface Entry {
   url: string;
@@ -66,10 +92,10 @@ export function photoUrl(id: string): Promise<string> {
   const running = pending.get(id);
   if (running) return running;
   const startedIn = epoch;
-  const request = fetchPhoto(id)
+  const request = fetchWithRetry(id, startedIn)
     .then(blob => {
       pending.delete(id);
-      if (startedIn !== getSessionEpoch()) throw new ApiError(401, 'SESSION_EXPIRED', 'Signed out.');
+      if (startedIn !== getSessionEpoch()) throw signedOut();
       const url = URL.createObjectURL(blob);
       cache.set(id, { url, users: 0 });
       trim();
@@ -88,13 +114,14 @@ export function photoUrlCount(): number {
   return cache.size;
 }
 
-export type PhotoUrlState = { status: 'loading' } | { status: 'ready'; url: string } | { status: 'error'; message: string };
+export type PhotoUrlState = { status: 'loading' } | { status: 'ready'; url: string } | { status: 'error'; message: string; retry: () => void };
 
 export function describePhotoError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === 'PHOTO_FILE_MISSING') return PHOTO_TEXT.missingOnServer;
     if (error.code === 'PHOTO_INTEGRITY') return PHOTO_TEXT.integrity;
     if (error.code === 'NETWORK_ERROR') return PHOTO_TEXT.offline;
+    if (error.code === 'PHOTO_RATE_LIMITED') return PHOTO_TEXT.loadBusy;
     if (error.status === 404) return PHOTO_TEXT.notFound;
   }
   return PHOTO_TEXT.loadFailed;
@@ -103,6 +130,8 @@ export function describePhotoError(error: unknown): string {
 /** The photo's object URL for a component; its use is counted so the cache keeps it while shown. */
 export function usePhotoUrl(id: string | null): PhotoUrlState {
   const [state, setState] = useState<{ id: string | null; value: PhotoUrlState }>({ id, value: { status: 'loading' } });
+  // Bumped by Retry: the effect runs again and fetches anew (a failed fetch is never kept).
+  const [round, setRound] = useState(0);
   useEffect(() => {
     if (!id) return undefined;
     let ignore = false;
@@ -118,7 +147,12 @@ export function usePhotoUrl(id: string | null): PhotoUrlState {
         setState({ id, value: { status: 'ready', url } });
       })
       .catch((error: unknown) => {
-        if (!ignore) setState({ id, value: { status: 'error', message: describePhotoError(error) } });
+        if (ignore) return;
+        const retry = () => {
+          setState({ id, value: { status: 'loading' } });
+          setRound(n => n + 1);
+        };
+        setState({ id, value: { status: 'error', message: describePhotoError(error), retry } });
       });
     return () => {
       ignore = true;
@@ -127,7 +161,7 @@ export function usePhotoUrl(id: string | null): PhotoUrlState {
         if (entry) entry.users = Math.max(0, entry.users - 1);
       }
     };
-  }, [id]);
+  }, [id, round]);
   if (!id) return { status: 'loading' };
   return state.id === id ? state.value : { status: 'loading' };
 }

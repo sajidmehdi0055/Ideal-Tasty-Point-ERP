@@ -80,7 +80,18 @@ export function PhotoThumb({ id, label, onOpen, size = 'md' }: { id: string; lab
     state.status === 'ready' ? (
       <img src={state.url} alt={label} className="h-full w-full object-cover" />
     ) : state.status === 'error' ? (
-      <span className="px-1 text-center text-[10px] leading-tight text-danger-700">{state.message}</span>
+      <span className="flex flex-col items-center gap-0.5 px-1 text-center text-[10px] leading-tight text-danger-700">
+        <span>{state.message}</span>
+        {/* 21, re-check nit: a failed thumbnail can be fetched again. */}
+        <button
+          type="button"
+          onClick={state.retry}
+          aria-label={PHOTO_TEXT.retryLoad(label)}
+          className="rounded-control px-1.5 py-0.5 text-[11px] font-semibold text-ink underline hover:bg-canvas-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+        >
+          {PHOTO_TEXT.retry}
+        </button>
+      </span>
     ) : (
       <Spinner />
     );
