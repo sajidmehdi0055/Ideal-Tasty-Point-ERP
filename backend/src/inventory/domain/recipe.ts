@@ -214,6 +214,9 @@ export interface RecipeChangeRow {
   change_note: string | null; proposed_by_name: string; proposed_role: string; proposed_at: string;
   lines_added: number; lines_removed: number; lines_changed: number;
   status: RecipeVersionStatus;
+  /** Master-agreed addition (8.2): the deciding Owner and his note, only for an approved or rejected change; null otherwise. */
+  decided_by_name: string | null;
+  decision_note: string | null;
 }
 
 export interface RecipeSaveResult { outcome: 'ACTIVE' | 'PENDING'; version: RecipeVersion; recipe: RecipeDetail }

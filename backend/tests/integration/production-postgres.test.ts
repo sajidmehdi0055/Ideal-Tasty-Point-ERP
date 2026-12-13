@@ -91,7 +91,11 @@ describe('batch entry (13.2 item 13)', () => {
   it('17. the ledger lists the batch with its PB number; GET one; the list is the Kitchen login\'s own kitchen only', async () => {
     const ledger = (await h.ok('Owner', 'GET', `/api/inventory/stock/movements?movement_type=PRODUCTION_OUTPUT&item_id=${f.dough.id}`)).json();
     expect(ledger.length).toBeGreaterThan(0);
-    expect(ledger.every((r: { movement_type: string; document_number: string }) => r.movement_type === 'PRODUCTION_OUTPUT' && /^PB-/.test(r.document_number))).toBe(true);
+    expect(ledger.every((r: { movement_type: string; batch_number: string }) => r.movement_type === 'PRODUCTION_OUTPUT' && /^PB-/.test(r.batch_number))).toBe(true);
+    // Master-agreed addition (8.8): batch_number on production rows only, null on every other row.
+    const all = (await h.ok('Owner', 'GET', '/api/inventory/stock/movements?limit=500')).json() as { movement_type: string; batch_number: string | null }[];
+    expect(all.filter(r => r.movement_type.startsWith('PRODUCTION_')).every(r => /^PB-\d{6,}$/.test(r.batch_number ?? ''))).toBe(true);
+    expect(all.filter(r => !r.movement_type.startsWith('PRODUCTION_')).every(r => r.batch_number === null)).toBe(true);
     const list = (await h.ok('Upper', 'GET', '/api/inventory/batches')).json() as { location: { id: string } }[];
     expect(list.length).toBeGreaterThan(0);
     expect(list.every(r => r.location.id === f.upper.id)).toBe(true);
@@ -136,6 +140,10 @@ describe('reversal (13.2 item 14, PKQ-76, MINOR-6, m-2)', () => {
     expect(await balance(f.dough.id, f.upper.id)).toBe(0);
     expect(await balance(f.dough.id, f.pizzaLoc.id)).toBe(upperBefore);
     expect(await balance(f.cheese.id, f.upper.id)).toBe(0);
+    const transferRows = (await h.ok('Owner', 'GET', `/api/inventory/stock/movements?movement_type=TRANSFER_OUT,TRANSFER_IN&item_id=${f.dough.id}`)).json() as
+      { batch_number: string | null }[];
+    expect(transferRows.length).toBe(2);
+    expect(transferRows.every(r => r.batch_number === null)).toBe(true);
     const blind = await reverse('Upper', batch.id);
     expect([blind.statusCode, blind.json().error]).toEqual([409, 'REVERSAL_WOULD_GO_NEGATIVE']);
     expect(blind.json()).not.toHaveProperty('balance');

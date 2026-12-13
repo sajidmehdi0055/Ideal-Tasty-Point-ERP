@@ -282,9 +282,20 @@ describe('recipes: refusals, idempotency, cost, lists, history (13.2 items 6 –
     const queue = (await h.ok('Owner', 'GET', '/api/inventory/recipe-changes')).json();
     expect(queue.map((r: { version_id: string }) => r.version_id)).toContain(pending);
     expect(queue.find((r: { version_id: string }) => r.version_id === pending)).toMatchObject({ lines_added: 1, lines_removed: 1, lines_changed: 0, status: 'PENDING' });
-    const mine = (await h.ok('Head', 'GET', '/api/inventory/recipe-changes?status=DECIDED')).json() as { proposed_by_name: string }[];
+    const mine = (await h.ok('Head', 'GET', '/api/inventory/recipe-changes?status=DECIDED')).json() as
+      { proposed_by_name: string; status: string; decided_by_name: string | null; decision_note: string | null }[];
     expect(mine.length).toBeGreaterThan(0);
     expect(mine.every(r => r.proposed_by_name === 'Head Person')).toBe(true);
+    // Master-agreed addition (8.2): the decider and his note for approved / rejected changes only.
+    expect(mine.map(r => [r.status, r.decided_by_name, r.decision_note])).toEqual(expect.arrayContaining([
+      ['REJECTED', 'Owner Person', 'no'], ['WITHDRAWN', null, null],
+    ]));
+    const decided = (await h.ok('Owner', 'GET', '/api/inventory/recipe-changes?status=DECIDED&limit=200')).json() as
+      { status: string; decided_by_name: string | null; decision_note: string | null; version_no: number }[];
+    expect(decided.find(r => r.status === 'ACTIVE')).toMatchObject({ decided_by_name: 'Owner Person', decision_note: 'ok' });
+    expect(decided.find(r => r.status === 'REJECTED' && r.decision_note === 'Too much')).toMatchObject({ decided_by_name: 'Owner2 Person' });
+    expect(decided.filter(r => r.status === 'WITHDRAWN').every(r => r.decided_by_name === null && r.decision_note === null)).toBe(true);
+    expect(queue.every((r: { decided_by_name: unknown; decision_note: unknown }) => r.decided_by_name === null && r.decision_note === null)).toBe(true);
     expect((await h.call('Keeper', 'GET', '/api/inventory/recipe-changes')).statusCode).toBe(403);
     await h.ok('Manager', 'POST', `/api/inventory/recipe-versions/${pending}/withdraw`, {}, 200);
   });

@@ -106,8 +106,8 @@ export interface StockMovementListRow extends StockMovement {
   item_name: string;
   base_uom: string;
   location_name: string;
-  /** The batch number (PB-…) of a production movement (8.8 [technical]); null for every other type. */
-  document_number: string | null;
+  /** RCP-1 8.8 (Master-agreed addition): the batch number (PB-…) of a PRODUCTION_OUTPUT / PRODUCTION_REVERSAL row; null for every other type. */
+  batch_number: string | null;
 }
 
 export interface StockBalance {

@@ -1361,6 +1361,11 @@ interface RecipeChangeRow {       // approval queue
   change_note: string | null; proposed_by_name: string; proposed_role: string; proposed_at: string;
   lines_added: number; lines_removed: number; lines_changed: number;
   status: RecipeVersionStatus;    // PENDING in the default view
+  // Master-agreed addition (2026-12-13, backend / frontend build): the deciding Owner and his note,
+  // filled only for an APPROVED (ACTIVE / REPLACED) or REJECTED change; null for PENDING and WITHDRAWN.
+  // The note is plain text under the same rules as decision_note (8.1).
+  decided_by_name: string | null;
+  decision_note: string | null;
 }
 
 interface RecipeSaveBody {
@@ -1446,6 +1451,8 @@ No Identity change: each department location has its own Kitchen login (PKQ-73);
 | `GET /api/inventory/batch-items` | `production.batch.record` | `?location_id` | `200 { item_id, code, name, base_uom, packs: { id, label, conversion_factor }[], last_used_at: string \| null }[]` — active WIP items, the ones recorded at that kitchen in the last 14 days first (the phone's big buttons, 12.6) | — |
 
 The stock ledger (`GET /api/inventory/stock/movements`) shows the two new types; `movement_type` filters accept them; the row's document reference is the batch number (`PB-…`) through a join on `production_batch.stock_movement_id` [technical].
+
+**Master-agreed addition (2026-12-13, backend / frontend build):** every ledger row carries `batch_number?: string | null` — the batch number (`PB-…`) of a `PRODUCTION_OUTPUT` / `PRODUCTION_REVERSAL` row (the join above), `null` for every other row (the backend always sends the field). Together with the two `RecipeChangeRow` fields of 8.2 these are the only shape changes after revision 3b.
 
 ### 8.9 Errors (new codes; `docs/reference/ERROR-CODES.md` is regenerated)
 

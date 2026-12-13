@@ -354,6 +354,10 @@ export async function listChanges(db: Db, branchId: string, query: RecipeChanges
       version_id: row.id, target: targets.get(row.target_id)!, version_no: row.version_no, base_version_no: row.base_version_no,
       change_note: row.change_note, proposed_by_name: row.proposed_by_name, proposed_role: row.proposed_role, proposed_at: ISO(row.proposed_at),
       ...counts, status: row.status,
+      // Filled only for APPROVED (ACTIVE / REPLACED with a decision) and REJECTED; a withdrawal is decided by the proposer himself.
+      ...(row.status === 'PENDING' || row.status === 'WITHDRAWN'
+        ? { decided_by_name: null, decision_note: null }
+        : { decided_by_name: row.decided_by_name, decision_note: row.decision_note }),
     };
   });
 }
