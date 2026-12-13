@@ -1,5 +1,33 @@
 # Current Handoff — POS-4 riders and delivery (areas, charges, hand-over, receipt at any POS, rider late alert, day close with riders out) — fast-forwarded to main ee78d94
 
+## Project status at a glance (read this first — no need to read old chats)
+
+_Updated by the Master after every merge. Last update: 2026-12-14._
+
+**On main (done, pushed to GitHub):**
+- Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
+- Inventory: items, units, brands/packs, suppliers, locations, POs, goods receiving, transfers, stock ledger, minus-stock list, kitchen demands, daily counts.
+- POS-1 orders · POS-2 department kitchen screens + STATION login · POS-3 bill, payments, Pay & Send, shifts, customer credit · POS-4 delivery areas, riders, hand-over, receipt at any POS, rider-late alert, day close with riders out.
+- Governance: combined QA + Security review gate except money changes (AGENTS.md gate 4, decision 2026-12-14).
+
+**Built, in final review / waiting to merge (merge order matters for migrations):**
+1. POS-5 — discounts, cancellations + spares, refunds, approvals, rider write-off + debt, day-close report. Branch `feat/pos-5`. Migration 202612160010.
+2. RCP-1 + PRD-0 — recipes with Owner approval, department stock locations, Upper Kitchen batches. Branch `feat/rcp-1`. Migration 202612160030.
+3. PUR-1 — Purchaser phone app, bill photos, Store Keeper receive. Branch `feat/pur-1`. Migration 202612170010.
+Each lands by: merge main into the branch → combined re-check of what changed → fast-forward → handoff → push.
+
+**Next (one slice per chat, max 2 chats at once):**
+1. POS-6 — stock deducted at Ready by recipe from the department's location (needs POS-5 + RCP-1 on main). Plan: pos-kds-purchaser-plan.md Part C; interface in rcp-1-prd-0-contract.md §9; spare rules in pos-5-contract.md.
+2. PUR-2 — Purchaser next part (needs PUR-1 on main; owner questions PKQ-15, PKQ-16 open — use recommended defaults if unanswered).
+3. Installation on the restaurant server PC (owner approvals first: plain HTTP on LAN, PostgreSQL 17 / Node 24 / Git install) → real data entry → store trial.
+4. After the trial: UX-1 / POS-7 (new POS design and themes, ADR-0024), UX-2, POS-8, CID-1, CRM-1.
+
+**Owner items still open:** run `Run-Laptop-Test.cmd`; revoke the old OpenAI key in backend/.env; turn on auto-renew for idealtastypoint.com (expires 2027-02-23); plain-HTTP acceptance before installation; PKQ-15, PKQ-16, PKQ-71, PKQ-80 (defaults in force); PKQ-53..56, 58..65 (after trial); O-24 customer data retention.
+
+**How a new chat starts:** read AGENTS.md, this section, OWNER-QUESTIONS.md and the slice's plan/contract; work on its own branch; reply to the owner in Roman Urdu; keep agents and test runs to the minimum (token discipline).
+
+---
+
 Date: 2026-12-12 to 2026-12-13. Branch `feat/pos-4` (contract rev 2 after the Security design review; backend and frontend built in parallel; integrated 7497004; review fixes c683f95..064e254; main df6d496 merged in 0c6a128; ee78d94). Authority: owner-approved plan, owner answers PKQ-09, PKQ-39 to PKQ-43. Merge under AGENTS.md by the Master.
 
 ## What
