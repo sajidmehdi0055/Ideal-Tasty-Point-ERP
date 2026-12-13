@@ -1,5 +1,32 @@
 # Handoff Archive
 
+## POS-4 riders and delivery (areas, charges, hand-over, receipt at any POS, rider late alert, day close with riders out) — fast-forwarded to main ee78d94
+
+Date: 2026-12-12 to 2026-12-13. Branch `feat/pos-4` (contract rev 2 after the Security design review; backend and frontend built in parallel; integrated 7497004; review fixes c683f95..064e254; main df6d496 merged in 0c6a128; ee78d94). Authority: owner-approved plan, owner answers PKQ-09, PKQ-39 to PKQ-43. Merge under AGENTS.md by the Master.
+
+## What
+
+- Migration `202612150010_pos_riders_delivery` (constraint trigger `pos_day_riders_carry_closed`). **Upgrade:** close the business day first (`pre-update-check.sql` now warns for POS-4), run the migration, re-run `runtime-grants.sql`. Owner approval needed for `erp_local`.
+- Delivery areas (charge, return time per area; Owner/Manager), riders list, delivery charge in the cart and on the bill, charge decrease with reason (PKQ-41), hand-over of several orders with change from the drawer, rider slip + customer copies in one print, receipt at any POS (money lands in the receiving cashier's shift), "rider late" alert to Manager/Owner by outbox `notBefore`, Manager/Owner day close with riders out (carry, two-step confirmation, stale check), tax locked while riders are out, hand-over candidates read, "Collect Rs …" on rider rows.
+- Bug fix (POS-3): Cash and Credit methods are always created when missing (no migration).
+
+## Verification
+
+Backend 77 files / 1628 tests; frontend 101 files / 1237 tests; build; db:reference up to date. Speed (2,000 hand-overs, 3,260 bills): receipt of 10 orders p95 134 ms API; other POS updated 63–254 ms in the UI; all targets met.
+
+## Independent review
+
+- QA PASS WITH NOTES and Security PASS WITH NOTES on 7497004 → fixes → combined QA + Security re-check **PASS** on ee78d94 (upgrade path from main's schema, end-to-end in the built app, screenshots in outputs/recheck-pos4).
+- Notes for later (Nits): bill/409 body still show the rider's name without `pos.rider.view` (documented in contract 6.4); hand-over candidates oldest first with limit 50 (newest first may suit better); two background reads ignore errors silently.
+
+## In progress / next
+
+1. POS-5 contract revision 3 (re-check found one more theft path: cancel / charge decrease after an unpaid-bill print); RCP-1 + PRD-0 contract rev 2 in re-check; PUR-1 contract rev 3 done, build started (feat/pur-1-be, feat/pur-1-fe). Migration order: POS-4 → POS-5 202612160010 → RCP-1 202612160030 → PUR-1 202612170010.
+2. Owner items: plain-HTTP acceptance before installation; PKQ-15/16; PKQ-71 (reprint after discount); revoke the old API key in backend/.env; domain auto-renew (expires 2027-02-23); first Windows run of the laptop test script.
+3. Backlog: changing an item's base unit when it already has stock movements (Inventory gap, RCP-1 RP-19).
+
+---
+
 ## Laptop test copy (deploy/laptop-test) — fast-forwarded to main b4ea2eb
 
 Date: 2026-12-13. Branch `feat/laptop-test` (fac97e7, fff4118 → review fixes ba5e42f → re-check notes b4ea2eb). Authority: owner "ok ham fihal isi laptop pr test kren gay" (2026-12-13). Merge under AGENTS.md by the Master. Main also carries docs 1847397 (POS screen v2 plan); POS-4 is not merged yet.
