@@ -1,5 +1,39 @@
 # Handoff Archive
 
+## POS-2 orders, department tickets, kitchen screens, STATION login — fast-forwarded to main 5d4ba6b
+
+Date: 2026-12-11 / 2026-12-12. Branch `feat/pos-2` (contract 818c817 → 386c15a after the Security design review; backend, POS screen and kitchen screen built in parallel; integrated 79d652d; review fixes 47b7dd7..381c74c; main merged 5d4ba6b, docs only). Authority: owner-approved plan v0.2, ADR-0023 (+ updates 2026-12-11; station-login risk accepted by the owner 2026-12-11). Merge under AGENTS.md by the Master.
+
+## What
+
+- Migrations `202612130005_pos_name_key_function`, `202612130010_pos_orders_kds`, `202612130020_pos_name_key_unique`. Roles CASHIER and STATION; session class STATION_SCREEN (no automatic logout). **Upgrade:** run the migrations and re-run `runtime-grants.sql`; `update.ps1` runs `backend/scripts/pre-update-check.sql` first (look-alike names). Owner approval needed for `erp_local`.
+- POS counter (`/pos`): cart, sizes / add-ons / deals, takeaway / dine-in (table, no token) / delivery, Send with Idempotency-Key, order board, hand-over with confirmation, business day start / close (Cashier allowed). Kitchen screens: STATION app per department, `/kds` for Owner / Manager; live KDS_TICKET / POS_ORDER.
+- No payment yet (POS-3).
+
+## Verification
+
+Backend 68 files / 1501 tests; frontend 92 files / 1083 tests; db:reference up to date. Speed (real app, 1500 orders, 200+ open tickets): send → ticket on screen p95 50 ms; create p95 37 ms; Ready p95 32 ms; POS_ORDER live p95 46 ms.
+
+## Independent review
+
+- Security design review of the contract: PASS WITH NOTES (twice). QA PASS WITH NOTES and Security PASS WITH NOTES on 79d652d → fixes → combined re-check **PASS WITH NOTES** on 381c74c.
+- Open MINOR follow-ups (POS-3 build): other format / space characters (NBSP, double space, U+FFF9, U+3000) still make look-alike names; existing names with U+2800 not detected by the key; emoji with U+FE0F refused in order instructions (strip instead) and the error text shows a double full stop and the code; a look-alike added during the update backup window can stop update.ps1 (document recovery in LOCAL-SERVER.md); Users "Last login" cut off at 1366.
+
+## In progress / next
+
+1. POS-3 (bill, payments, Pay & Send, shifts, customer credit): contract c63c959 on `feat/pos-3`; Security design review PASS WITH NOTES (M-1 stale approval, M-2 no lock-screen money approval); owner answers on its open points recorded next.
+2. Open owner questions: see OWNER-QUESTIONS.md; owner acceptance of plain HTTP (before installation).
+3. Push main to GitHub after each merge (owner allowed, 2026-12-10).
+
+---
+
+## Older handoffs
+
+All earlier records (2026-09-16 to 2026-12-08) are in [HANDOFF-ARCHIVE.md](HANDOFF-ARCHIVE.md), unchanged. Read them only when a task needs that history.
+
+---
+
+
 Records moved unchanged from CURRENT-HANDOFF.md (first on 2026-12-08, then whenever a new record is added) to keep that file short (token/cost discipline, AGENTS.md). Newest first; they cover 2026-09-16 to 2026-12-08. These are history: do not edit them.
 
 ---
