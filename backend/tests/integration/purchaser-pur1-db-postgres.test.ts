@@ -11,7 +11,7 @@ import { PURCHASE_ORDER_AUDIT_ACTIONS } from '../../src/inventory/persistence/pu
 import { LIVE_TOPICS } from '../../src/platform/live/visibility.js';
 import { ENTITY_TYPES } from '../../src/platform/outbox/outbox-writer.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 
 /**
  * PUR-1 database rules (docs/engineering/pur-1-contract.md 2.2, 2.6, 14.1):
@@ -322,6 +322,8 @@ describe('PUR-1 database (real PostgreSQL)', () => {
     const before = await dump(schema);
     const base = await make('pur1base', PREVIOUS);
     const full = await make('pur1full');
+    // Later slices (POS-5 202612180010 …, no data of their own here) are rolled back first: this Down test is of PUR-1 itself.
+    await runAuthoritativeMigrateDownTo(connectionString, full, '202612170010_purchaser_pur1');
     const pool = new Pool({ connectionString, options: `-c search_path=${full}`, max: 2 });
     const basePool = new Pool({ connectionString, options: `-c search_path=${base}`, max: 2 });
     try {

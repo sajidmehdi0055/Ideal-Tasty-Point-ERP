@@ -57,10 +57,10 @@ describe('fakeUser defaults follow ADR-0015 starting values', () => {
     expect(PERMISSION_CATALOG.filter(item => item.owner_only).map(item => item.code)).toEqual([
       'supplier.deactivate',
       'location.deactivate',
-      'recipe.approve',
       // POS-5 (pos-5-contract 4.1): OWNER_ONLY_CODES.
       'pos.refund.cash_alert',
       'pos.writeoff.alert',
+      'recipe.approve',
       'users.manage',
       'data.import',
     ]);
