@@ -72,23 +72,32 @@ function overall(database: DatabaseCheck, worker: HealthWorkerState | undefined)
   return workerOk(worker) ? 'ok' : 'degraded';
 }
 
-interface OutboxBacklog { pending: number; overdue: number; failing: number; oldest_pending_seconds: number | null }
+/**
+ * POS-4 (pos-4-contract.md 9.4, review MINOR-1): an event never tried and not
+ * yet due (a scheduled "rider late" alert) counts only as `scheduled`; the age
+ * of the oldest pending event is measured from when it became due
+ * (next_attempt_at for a never-tried event, created_at once tried).
+ */
+interface OutboxBacklog { pending: number; overdue: number; failing: number; scheduled: number; oldest_pending_seconds: number | null }
 
 async function outboxBacklog(pool: Pool, timeoutMs: number): Promise<OutboxBacklog | null> {
   try {
     const result = await withTimeout(pool.query<{
-      pending: string; overdue: string; failing: string; oldest: string | null;
+      pending: string; overdue: string; failing: string; scheduled: string; oldest: string | null;
     }>(
-      `SELECT count(*) AS pending,
+      `SELECT count(*) FILTER (WHERE NOT scheduled) AS pending,
               count(*) FILTER (WHERE next_attempt_at < clock_timestamp() - interval '1 minute') AS overdue,
               count(*) FILTER (WHERE attempts > 0) AS failing,
-              floor(extract(epoch FROM clock_timestamp() - min(created_at)))::text AS oldest
-         FROM outbox_event WHERE processed_at IS NULL`,
+              count(*) FILTER (WHERE scheduled) AS scheduled,
+              floor(extract(epoch FROM clock_timestamp()
+                - min(CASE WHEN attempts = 0 THEN next_attempt_at ELSE created_at END) FILTER (WHERE NOT scheduled)))::text AS oldest
+         FROM (SELECT attempts, next_attempt_at, created_at, (attempts = 0 AND next_attempt_at > clock_timestamp()) AS scheduled
+                 FROM outbox_event WHERE processed_at IS NULL) e`,
     ), timeoutMs);
     const row = result.rows[0];
     if (!row) return null;
     return {
-      pending: Number(row.pending), overdue: Number(row.overdue), failing: Number(row.failing),
+      pending: Number(row.pending), overdue: Number(row.overdue), failing: Number(row.failing), scheduled: Number(row.scheduled),
       oldest_pending_seconds: row.oldest === null ? null : Number(row.oldest),
     };
   } catch {

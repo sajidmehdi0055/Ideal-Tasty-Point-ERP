@@ -18,6 +18,7 @@ const OPEN_LABEL: Record<Notification['entity_type'], string> = {
   COUNT: 'Open count',
   STOCK_POSITION: 'Open minus stock',
   POS_CREDIT_REQUEST: 'Open credit approvals',
+  POS_RIDER_HANDOVER: 'Open riders',
 };
 
 /**

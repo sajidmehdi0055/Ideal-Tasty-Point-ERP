@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
  * `data` and `data_reset` here; screens subscribe to the entity types they
  * show and patch their rows in place. No dependency, shell chunk.
  */
-export const LIVE_TOPICS = ['TRANSFER', 'REQUISITION', 'COUNT', 'STOCK_POSITION', 'MENU', 'POS_ORDER', 'KDS_TICKET'] as const;
+export const LIVE_TOPICS = ['TRANSFER', 'REQUISITION', 'COUNT', 'STOCK_POSITION', 'MENU', 'POS_ORDER', 'KDS_TICKET', 'POS_RIDER'] as const;
 export type LiveType = (typeof LIVE_TOPICS)[number];
 
 /**
@@ -14,7 +14,8 @@ export type LiveType = (typeof LIVE_TOPICS)[number];
  * security review MINOR 8): POS_ORDER and KDS_TICKET are NOT in it. A page
  * that shows them adds them while it is open (`useExtraLiveTopics`, in
  * features/notifications/NotificationsProvider): `/pos` adds POS_ORDER,
- * `/kds` adds KDS_TICKET.
+ * `/kds` adds KDS_TICKET. POS-4 (pos-4-contract 11.2): `/pos` and `/pos/riders`
+ * add POS_RIDER for a holder of `pos.rider.view`.
  */
 export const BASE_LIVE_TOPICS: readonly LiveType[] = ['TRANSFER', 'REQUISITION', 'COUNT', 'STOCK_POSITION', 'MENU'];
 

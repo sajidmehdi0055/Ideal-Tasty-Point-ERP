@@ -2,7 +2,9 @@ import type { PoolClient } from 'pg';
 import type {
   BusinessDay, KdsTicket, KdsTicketLine, OrderLine, OrderTicket, PosOrder, PosOrderFull, PosOrderRow,
 } from '../domain/order-types.js';
+import type { DeliveryChargeChange } from '../domain/rider-types.js';
 import { readOrderCreditRequest } from './credit-request-sql.js';
+import { brief, readHandoversOfOrders } from './rider-sql.js';
 import { ts } from './sql-time.js';
 
 export { ts };
@@ -22,11 +24,15 @@ export const ORDER_ROW_SELECT = `SELECT o.id, o.order_number::text AS order_numb
   ${ts('o.created_at')} AS created_at, ${ts('o.ready_at')} AS ready_at, ${ts('o.done_at')} AS done_at,
   CASE WHEN o.paid_at IS NOT NULL THEN 'PAID'
        WHEN EXISTS (SELECT 1 FROM pos_credit_request r WHERE r.order_id = o.id AND r.status = 'PENDING') THEN 'APPROVAL_PENDING'
+       WHEN rh.status = 'OUT' THEN 'WITH_RIDER'
        ELSE 'UNPAID' END AS payment_state,
+  rh.rider_id,
   o.live_version::text AS live_version`;
+/** POS-4 (pos-4-contract.md 11.1): the order's hand-over (unique per order), for WITH_RIDER and rider_id. */
 export const ORDER_ROW_FROM = `FROM pos_order o
   JOIN pos_counter c ON c.id = o.pos_counter_id
   LEFT JOIN pos_table tb ON tb.id = o.pos_table_id
+  LEFT JOIN pos_rider_handover rh ON rh.order_id = o.id
   CROSS JOIN LATERAL (SELECT count(*)::int AS total, count(*) FILTER (WHERE t.status = 'READY')::int AS ready
                       FROM kds_ticket t WHERE t.order_id = o.id) tk`;
 
@@ -35,17 +41,25 @@ export const toOrderRow = (row: OrderRowDb): PosOrderRow => ({
   id: row.id, order_number: Number(row.order_number), business_day_id: row.business_day_id, token_no: row.token_no,
   order_type: row.order_type, table_name: row.table_name, customer_name: row.customer_name, counter_name: row.counter_name,
   kitchen_status: row.kitchen_status, tickets_total: row.tickets_total, tickets_ready: row.tickets_ready, items_total: row.items_total,
-  created_at: row.created_at, ready_at: row.ready_at, done_at: row.done_at, payment_state: row.payment_state, live_version: row.live_version,
+  created_at: row.created_at, ready_at: row.ready_at, done_at: row.done_at, payment_state: row.payment_state, rider_id: row.rider_id,
+  live_version: row.live_version,
 });
 
 /** The extra header fields of the order detail. */
 const ORDER_DETAIL_SELECT = `${ORDER_ROW_SELECT}, o.pos_table_id, o.pos_counter_id, o.customer_phone, o.delivery_address, o.taken_by,
   tu.display_name AS taken_by_name, du.display_name AS done_by_name, o.last_batch_no,
   (SELECT jsonb_build_object('id', b.id, 'bill_number', b.bill_number, 'total', b.total::text, 'paid_at', ${ts('b.paid_at')})
-     FROM pos_bill b WHERE b.order_id = o.id) AS bill`;
+     FROM pos_bill b WHERE b.order_id = o.id) AS bill,
+  CASE WHEN da.id IS NULL THEN NULL ELSE jsonb_build_object('id', da.id, 'name', da.name, 'name_ur', da.name_ur) END AS delivery_area,
+  o.area_delivery_charge::text AS area_delivery_charge, pos_order_delivery_charge(o.id)::numeric(14,2)::text AS delivery_charge,
+  COALESCE((SELECT jsonb_agg(jsonb_build_object('change_no', dc.change_no, 'old_charge', dc.old_charge::text, 'new_charge', dc.new_charge::text,
+              'reason', dc.reason, 'changed_by_name', cu.display_name, 'changed_at', ${ts('dc.changed_at')}) ORDER BY dc.change_no)
+            FROM pos_delivery_charge_change dc JOIN app_user cu ON cu.id = dc.changed_by WHERE dc.order_id = o.id), '[]'::jsonb)
+    AS delivery_charge_changes`;
 const ORDER_DETAIL_FROM = `${ORDER_ROW_FROM}
   JOIN app_user tu ON tu.id = o.taken_by
-  LEFT JOIN app_user du ON du.id = o.done_by`;
+  LEFT JOIN app_user du ON du.id = o.done_by
+  LEFT JOIN pos_delivery_area da ON da.id = o.delivery_area_id`;
 
 /** The order's lines in line_no order (parts right after their deal). */
 const LINES_SQL = `SELECT l.id, l.batch_no, l.line_no, l.line_kind AS kind, l.parent_line_id, l.menu_item_id, l.menu_item_size_id, l.deal_part_id,
@@ -73,17 +87,21 @@ export function ticketOrder(a: Pick<OrderTicket, 'batch_no' | 'department_name' 
 
 /** One order of the branch with its lines and tickets, or null. */
 export async function readOrder(db: Db, branchId: string, id: string): Promise<PosOrderFull | null> {
-  const header = (await db.query<OrderRowDb & Omit<PosOrder, keyof PosOrderRow | 'lines' | 'tickets' | 'credit_request'>>({
+  const header = (await db.query<OrderRowDb & Omit<PosOrder, keyof PosOrderRow | 'lines' | 'tickets' | 'credit_request' | 'rider_handover'>
+    & { delivery_charge_changes: DeliveryChargeChange[] }>({
     name: 'pos2-order-detail', text: `${ORDER_DETAIL_SELECT} ${ORDER_DETAIL_FROM} WHERE o.id = $1 AND o.branch_id = $2`, values: [id, branchId],
   })).rows[0];
   if (!header) return null;
   const lines = (await db.query<OrderLine>({ name: 'pos2-order-lines', text: LINES_SQL, values: [id] })).rows;
   const tickets = (await db.query<OrderTicket>({ name: 'pos2-order-tickets', text: TICKETS_SQL, values: [id] })).rows;
   const creditRequest = await readOrderCreditRequest(db, id);
+  const handover = header.rider_id ? (await readHandoversOfOrders(db, [id]))[0] ?? null : null;
   return {
     ...toOrderRow(header), pos_table_id: header.pos_table_id, pos_counter_id: header.pos_counter_id, customer_phone: header.customer_phone,
     delivery_address: header.delivery_address, taken_by: header.taken_by, taken_by_name: header.taken_by_name, done_by_name: header.done_by_name,
     last_batch_no: header.last_batch_no, lines, tickets, bill: header.bill, credit_request: creditRequest,
+    delivery_area: header.delivery_area, area_delivery_charge: header.area_delivery_charge, delivery_charge: header.delivery_charge,
+    delivery_charge_changes: header.delivery_charge_changes, rider_handover: handover ? brief(handover) : null,
   };
 }
 
@@ -158,7 +176,10 @@ export async function readOrderCards(db: Db, orderId: string): Promise<KdsTicket
 export const DAY_SELECT = `SELECT d.id, to_char(d.business_date, 'YYYY-MM-DD') AS business_date, d.status, d.last_token,
   ou.display_name AS opened_by_name, ${ts('d.opened_at')} AS opened_at, cu.display_name AS closed_by_name, ${ts('d.closed_at')} AS closed_at,
   (SELECT count(*)::int FROM pos_order o WHERE o.business_day_id = d.id) AS order_count,
-  (SELECT count(*)::int FROM pos_order o WHERE o.business_day_id = d.id AND o.kitchen_status <> 'DONE') AS open_order_count
+  (SELECT count(*)::int FROM pos_order o WHERE o.business_day_id = d.id AND o.kitchen_status <> 'DONE') AS open_order_count,
+  (SELECT jsonb_build_object('handovers', k.handover_count, 'orders_due', k.orders_due::text, 'change_slips', k.change_count,
+            'change_out', k.change_out::text, 'confirmed_by_name', ku.display_name)
+     FROM pos_day_riders_carry k JOIN app_user ku ON ku.id = k.confirmed_by WHERE k.business_day_id = d.id) AS riders_carried
 FROM pos_business_day d JOIN app_user ou ON ou.id = d.opened_by LEFT JOIN app_user cu ON cu.id = d.closed_by`;
 
 export async function readDay(db: Db, branchId: string, id: string): Promise<BusinessDay | null> {

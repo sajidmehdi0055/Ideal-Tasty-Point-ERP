@@ -16,13 +16,15 @@ export interface LiveChange {
 }
 
 /** Entity types a client may ask for in X-Live-Topics. */
-export const LIVE_TOPICS = ['TRANSFER', 'REQUISITION', 'COUNT', 'STOCK_POSITION', 'MENU', 'POS_ORDER', 'KDS_TICKET'] as const;
+export const LIVE_TOPICS = ['TRANSFER', 'REQUISITION', 'COUNT', 'STOCK_POSITION', 'MENU', 'POS_ORDER', 'KDS_TICKET', 'POS_RIDER'] as const;
 export const TOPIC_PERMISSION: Record<string, string> = {
   TRANSFER: 'transfer.view', REQUISITION: 'requisition.view', COUNT: 'count.view', STOCK_POSITION: 'stock.view',
   // POS-1 (pos-1-contract.md 6.1): one branch-wide signal, no location (a Kitchen user never receives it).
   MENU: 'menu.view',
   // POS-2 (pos-2-contract.md 9.1): the board row (branch) and the ticket card (one department).
   POS_ORDER: 'pos.order.view', KDS_TICKET: 'kds.ticket.view',
+  // POS-4 (pos-4-contract.md 11.2): one row per rider (what he owes now), branch-wide, no location.
+  POS_RIDER: 'pos.rider.view',
 };
 /** The only type a department screen (STATION) may hold (9.2, security review MINOR 7). */
 const STATION_TOPICS: readonly string[] = ['KDS_TICKET'];

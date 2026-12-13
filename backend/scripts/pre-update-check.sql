@@ -59,3 +59,14 @@ SELECT to_regclass('pos_business_day') IS NOT NULL AND to_regclass('pos_bill') I
 SELECT 'A business day is open: close it in POS (Business days) before this update' AS problem
   FROM pos_business_day WHERE status = 'OPEN' LIMIT 1;
 \endif
+
+-- POS-4 upgrade (pos-4-contract.md 2.2, Security / Design review of 127f978
+-- MAJOR-1): the POS-4 migration must run with no OPEN business day too (a
+-- delivery order of an open day made before it would have no delivery area,
+-- and the POS-3 block above is skipped once pos_bill exists). Skipped once
+-- POS-4 is installed (pos_rider exists) and on a database without POS-3.
+SELECT to_regclass('pos_bill') IS NOT NULL AND to_regclass('pos_rider') IS NULL AS itp_needs_closed_day_pos4 \gset
+\if :itp_needs_closed_day_pos4
+SELECT 'A business day is open: close it in POS (Business days) before this update' AS problem
+  FROM pos_business_day WHERE status = 'OPEN' LIMIT 1;
+\endif

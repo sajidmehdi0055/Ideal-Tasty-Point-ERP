@@ -37,7 +37,7 @@ describe('bill math (5.1, PKQ-37, PKQ-38)', () => {
     expect(t('999.99', 'INCLUSIVE', '17.50')).toBe('148.93');
     expect(t('1234.56', 'EXCLUSIVE', '0.01')).toBe('0.12');
     expect(t('100.00', 'INCLUSIVE', '99.99')).toBe('50.00');
-    expect(computeBill('1700.00', null)).toEqual({ subtotal: '1700.00', discount_total: '0.00', tax_amount: '0.00', total: '1700.00' });
+    expect(computeBill('1700.00', null)).toEqual({ subtotal: '1700.00', delivery_charge: '0.00', discount_total: '0.00', tax_amount: '0.00', total: '1700.00' });
   });
 
   it('signed balance: outstanding and advance; money formatting', () => {

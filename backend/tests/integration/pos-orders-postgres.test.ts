@@ -47,7 +47,7 @@ const recall = (who: string, ticketId: string, lineIds?: string[]) =>
 const getOrder = async (id: string) => (await h.ok('Owner', 'GET', `/api/pos/orders/${id}`)).json();
 /** The PosOrderRow fields (6.2) of the order detail. */
 const ROW_KEYS = ['id', 'order_number', 'business_day_id', 'token_no', 'order_type', 'table_name', 'customer_name', 'counter_name', 'kitchen_status',
-  'tickets_total', 'tickets_ready', 'items_total', 'created_at', 'ready_at', 'done_at', 'payment_state', 'live_version'];
+  'tickets_total', 'tickets_ready', 'items_total', 'created_at', 'ready_at', 'done_at', 'payment_state', 'rider_id', 'live_version'];
 const boardRow = async (orderId: string) => {
   const order = await getOrder(orderId);
   return Object.fromEntries(ROW_KEYS.map(k => [k, order[k]]));
@@ -202,8 +202,10 @@ describe('orders, department split and line content (plan points 1 – 3)', () =
     expect(dineIn.token_no).toBeNull();
     expect(dineIn.table_name).toMatch(/^T /);
     expect((await card(dineIn.tickets[0].id))).toMatchObject({ order_type: 'DINE_IN', table_name: dineIn.table_name, token_no: null });
+    // POS-4 (pos-4-contract.md 16 item 6): a delivery order names its delivery area.
+    const area = await h.deliveryAreaFixture();
     const delivery = await created('Cashier', takeaway([ITEM(m.mango.size, 1, '300.00')], '300.00', {
-      order_type: 'DELIVERY', customer_name: 'Sara', customer_phone: '+92 300 1234567', delivery_address: 'House 1, Street 2',
+      order_type: 'DELIVERY', customer_name: 'Sara', customer_phone: '+92 300 1234567', delivery_address: 'House 1, Street 2', ...area.fields,
     }));
     expect(delivery.token_no).toBeGreaterThan(0);
     expect(delivery.delivery_address).toBe('House 1, Street 2');
@@ -423,7 +425,7 @@ describe('Ready, take back, add items (plan points 4, 5) and live data', () => {
       table_name: 'ٹ'.repeat(40), customer_name: 'ن'.repeat(60), counter_name: 'ک'.repeat(40), kitchen_status: 'IN_KITCHEN',
       tickets_total: 99, tickets_ready: 99, items_total: '99999999999.99', created_at: '2026-12-11T10:00:00.123456Z',
       ready_at: '2026-12-11T10:00:00.123456Z', done_at: '2026-12-11T10:00:00.123456Z', payment_state: 'APPROVAL_PENDING',
-      live_version: '9223372036854775807',
+      rider_id: randomUUID(), live_version: '9223372036854775807',
     });
     const size = (await h.admin.query(`SELECT octet_length(($1::jsonb || jsonb_build_object('live_version', '9223372036854775807'))::text) AS n`,
       [JSON.stringify(worst)])).rows[0].n;

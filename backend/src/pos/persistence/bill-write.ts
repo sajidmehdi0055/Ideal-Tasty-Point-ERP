@@ -121,13 +121,17 @@ export function validatePlan(payment: PaymentInput, context: BillContext, auth: 
   return plan;
 }
 
-/** Step (5): the bill from the order total and the settings read; 409 BILL_TOTAL_CHANGED / PAYMENT_TOTAL_MISMATCH. */
-export function checkBill(itemsTotal: string, payment: PaymentInput, plan: PlannedPart[], settings: BillSettings): BillFigures {
-  const figures = computeBill(itemsTotal, settings.tax);
+/**
+ * Step (5): the bill from the order total, its delivery charge now (POS-4 5.1,
+ * read after the order is locked) and the settings read; 409
+ * BILL_TOTAL_CHANGED / PAYMENT_TOTAL_MISMATCH.
+ */
+export function checkBill(itemsTotal: string, payment: PaymentInput, plan: PlannedPart[], settings: BillSettings, deliveryCharge = '0.00'): BillFigures {
+  const figures = computeBill(itemsTotal, settings.tax, deliveryCharge);
   if (paisa(payment.expected_bill_total) !== paisa(figures.total)) {
     throw new AppError(409, 'BILL_TOTAL_CHANGED', 'The bill total changed; check the new total', {
-      subtotal: figures.subtotal, tax: settings.tax ? { ...settings.tax, amount: figures.tax_amount } : null, total: figures.total,
-      bill_settings: settings,
+      subtotal: figures.subtotal, delivery_charge: figures.delivery_charge, tax: settings.tax ? { ...settings.tax, amount: figures.tax_amount } : null,
+      total: figures.total, bill_settings: settings,
     });
   }
   const partsTotal = plan.reduce((sum, part) => sum + paisa(part.amount), 0n);
@@ -177,6 +181,8 @@ export interface WriteBillInput {
   plan: PlannedPart[];
   /** Approval only: names the request on the CHARGE row, and runs `afterPayments` (request -> APPROVED) before it. */
   creditRequest?: { id: string; number: number; approvedBy: string; afterPayments: (billId: string) => Promise<void> };
+  /** POS-4 (pos-4-contract.md 8.1): the rider receipt that writes this bill. */
+  riderSettlementId?: string;
 }
 
 export interface WrittenBill { id: string; bill_number: number; paid_at: string }
@@ -191,13 +197,14 @@ export async function writeBill(client: Db, auth: AuthContext, input: WriteBillI
   const billNumber = await drawDocNumber(client, auth.branchId, 'BILL');
   const { tax, figures } = input;
   const paidAt = (await client.query<{ paid_at: string }>({
-    name: 'pos3-insert-bill',
+    name: 'pos4-insert-bill',
     text: `INSERT INTO pos_bill (id, branch_id, bill_number, order_id, business_day_id, shift_id, pos_counter_id, paid_by, subtotal, tax_mode,
-             tax_rate, tax_label, tax_amount, total)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+             tax_rate, tax_label, tax_amount, total, delivery_charge, rider_settlement_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
            RETURNING to_char(paid_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS paid_at`,
     values: [billId, auth.branchId, billNumber, input.orderId, input.shift.business_day_id, input.shift.id, input.shift.pos_counter_id,
-      input.cashierId, figures.subtotal, tax?.mode ?? null, tax?.rate ?? null, tax?.label ?? null, figures.tax_amount, figures.total],
+      input.cashierId, figures.subtotal, tax?.mode ?? null, tax?.rate ?? null, tax?.label ?? null, figures.tax_amount, figures.total,
+      figures.delivery_charge, input.riderSettlementId ?? null],
   })).rows[0]!.paid_at;
   const payments = input.plan.map(part => ({ ...part, id: randomUUID() }));
   if (payments.length > 0) {
@@ -240,13 +247,15 @@ export async function writeBill(client: Db, auth: AuthContext, input: WriteBillI
     entityType: 'BILL', entityId: billId, action: 'PAY', before: null,
     after: {
       bill_number: billNumber, order_id: input.orderId, shift_id: input.shift.id, paid_by: input.cashierId,
-      subtotal: figures.subtotal, discount_total: figures.discount_total, tax: tax ? { ...tax, amount: figures.tax_amount } : null, total: figures.total,
+      subtotal: figures.subtotal, delivery_charge: figures.delivery_charge, discount_total: figures.discount_total,
+      tax: tax ? { ...tax, amount: figures.tax_amount } : null, total: figures.total,
       parts: input.plan.map(p => ({
         part_no: p.part_no, method_id: p.method.id, method_kind: p.method.kind, method_name: p.method.name, amount: p.amount,
         reference: p.reference, tendered: p.tendered, change_due: p.change_due, customer_id: p.customer_id,
       })),
       charges,
       ...(input.creditRequest ? { approved_by: input.creditRequest.approvedBy, credit_request_id: input.creditRequest.id } : {}),
+      ...(input.riderSettlementId ? { rider_receipt_id: input.riderSettlementId } : {}),
     },
   });
   return { id: billId, bill_number: billNumber, paid_at: paidAt };

@@ -6,6 +6,8 @@ import type { PosOrderRepository } from './pos/application/order-repository.js';
 import { registerPosOrderRoutes, type StationRefusalPort } from './pos/api/register-pos-orders.js';
 import type { PosPaymentRepository } from './pos/application/payment-repository.js';
 import { registerPosPaymentRoutes } from './pos/api/register-pos-payments.js';
+import type { PosRiderRepository } from './pos/application/rider-repository.js';
+import { registerPosRiderRoutes } from './pos/api/register-pos-riders.js';
 import { AppError } from './errors.js';
 import { registerHttpPerformanceHooks } from './http/performance-hooks.js';
 import type { ItemRepository } from './inventory/application/item-repository.js';
@@ -104,6 +106,13 @@ export interface AppOptions {
    * POS-2 repository and the notifications module (live data, outbox).
    */
   posPaymentRepository?: PosPaymentRepository;
+  /**
+   * Registers the POS-4 routes (delivery areas, riders, hand-over, rider
+   * receipts, the delivery charge change; docs/engineering/pos-4-contract.md 6).
+   * Must use the same pool as the POS-2 / POS-3 repositories and the
+   * notifications module (live data, outbox).
+   */
+  posRiderRepository?: PosRiderRepository;
   /** Injected trusted provider (tests). When absent and `identity` is given, the real login provider is used. */
   authProvider?: AuthContextProvider;
   /** Registers /api/auth/* and /api/users/* (ADR-0014). */
@@ -217,6 +226,9 @@ export function buildApp(options: AppOptions) {
   }
   if (options.posOrderRepository) {
     registerPosOrderRoutes(app, options.posOrderRepository, authProvider, stationRefusal);
+  }
+  if (options.posRiderRepository) {
+    registerPosRiderRoutes(app, options.posRiderRepository, authProvider);
   }
   if (options.posPaymentRepository) {
     registerPosPaymentRoutes(app, options.posPaymentRepository, authProvider);

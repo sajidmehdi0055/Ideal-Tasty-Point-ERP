@@ -24,6 +24,7 @@ describe('My shift (13.6)', () => {
     const api = stubApi({ 'GET /api/pos/shifts/current': () => json({ shift: shiftDetail() }) });
     renderWithAuth(<MyShiftPage />, { role: 'CASHIER', route: '/pos/shift' });
     expect(await screen.findByTestId('tile-expected')).toHaveTextContent('Expected cash in drawerRs 20,150');
+    expect(screen.getByLabelText('Shift figures')).not.toHaveAttribute('data-compact'); // My shift keeps the page grid (QA MINOR-2)
     expect(screen.getByTestId('tile-cash-sales')).toHaveTextContent('Rs 12,850');
     expect(screen.getByTestId('tile-collections')).toHaveTextContent('Rs 1,500');
     expect(screen.getByTestId('tile-cash-in')).toHaveTextContent('Rs 1,000');
@@ -173,6 +174,8 @@ describe('Shifts (13.7)', () => {
     await user.click(screen.getByTestId('shift-row-sh3').querySelector('button')!);
     let drawer = await screen.findByRole('dialog', { name: 'Shift' });
     await within(drawer).findByTestId('tile-expected');
+    // QA MINOR-2 (pos-4-contract 22): the dialog uses the compact figures (three columns at most, labels wrap).
+    expect(within(drawer).getByLabelText('Shift figures')).toHaveAttribute('data-compact', 'true');
     expect(within(drawer).queryByRole('button', { name: 'Review' })).not.toBeInTheDocument();
     await user.click(within(drawer).getByRole('button', { name: 'Close' }));
 

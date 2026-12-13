@@ -289,6 +289,7 @@ export function sampleReceipt(settings: BillSettings): Receipt {
     subtotal: figures.subtotal, discount_total: '0.00', tax: figures.tax, total: figures.total,
     payments: [{ method_name: 'Cash', method_kind: 'CASH', amount: figures.total, reference: null, tendered: '2000.00', change_due: fromPaisa((toPaisa('2000.00') ?? 0n) - (toPaisa(figures.total) ?? 0n)), customer_name: null }],
     change_due: '0.00', paid_at: '2026-12-13T07:15:00.000Z', credit: null,
+    delivery_charge: '0.00', delivery_charge_changed: false, delivery_area_name: null, delivery_area_name_ur: null, rider_name: null, rider_receipt_number: null,
   };
 }
 

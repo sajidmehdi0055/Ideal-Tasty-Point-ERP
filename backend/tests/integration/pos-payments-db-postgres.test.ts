@@ -3,7 +3,7 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { billTax } from '../../src/pos/domain/bill-math.js';
 import { createHarness } from './helpers/pos2-harness.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { pos3, type Menu, type Methods } from './helpers/pos3-fixtures.js';
 
 /**
@@ -107,7 +107,10 @@ describe('Down / Up of 202612140010 and 202612140005 (2.6)', () => {
     const admin = new Pool({ connectionString, options: `-c search_path=${schema}`, max: 2 });
     try {
       await admin.query(`CREATE SCHEMA ${schema}`);
+      // Every migration, then back to POS-3 (POS-4, 202612150010, has no data here; its Down is tested in pos-riders-db-postgres.test.ts).
+      const pos3 = '202612140010_pos_bills_payments_shifts';
       await runAuthoritativeMigrate(connectionString, schema);
+      await runAuthoritativeMigrateDownTo(connectionString, schema, pos3);
       const perms = async () => Number((await admin.query('SELECT count(*) AS n FROM role_permission')).rows[0].n);
       const key = async () => (await admin.query(`SELECT pos_name_key(E'Grill\\u00a0 Pizza') AS k`)).rows[0].k;
       expect(await perms()).toBe(86);
@@ -118,6 +121,7 @@ describe('Down / Up of 202612140010 and 202612140005 (2.6)', () => {
       await runAuthoritativeMigrateDown(connectionString, schema);
       expect(await key()).toBe('grill  pizza');
       await runAuthoritativeMigrate(connectionString, schema);
+      await runAuthoritativeMigrateDownTo(connectionString, schema, pos3);
       expect([await perms(), await key()]).toEqual([86, 'grill pizza']);
       const user = randomUUID();
       await admin.query(`INSERT INTO app_user (id, username, display_name, role, branch_id, password_hash) VALUES ($1, 'owner.down', 'Owner', 'OWNER', 'b', 'scrypt$1$1$1$YQ==$YQ==')`, [user]);

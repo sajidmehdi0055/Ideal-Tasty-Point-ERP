@@ -8,6 +8,7 @@ import {
   ordersQuerySchema, requestHash, settingsSchema,
 } from '../domain/order-schemas.js';
 import type { BusinessDay, KdsBoard, KdsTicket, PosOrder, PosOrderRow, PosStart } from '../domain/order-types.js';
+import { dayCloseSchema } from '../domain/rider-schemas.js';
 import { idSchema } from '../domain/schemas.js';
 import type { MenuItemRow, Versioned } from '../domain/types.js';
 import { viewAnswer, viewOrder, withCreditView } from './credit-view.js';
@@ -41,12 +42,13 @@ export class OrderService {
     return this.repository.startDay(auth);
   }
 
+  /** POS-4 (6.10): the optional `riders_out_confirm` (the figures the dialog showed); only pos.day.close.override holders close with riders out. */
   closeDay(context: unknown, id: unknown, body: unknown): Promise<BusinessDay> {
     const auth = requirePermission(context, 'pos.day.manage');
     const dayId = idSchema.safeParse(id);
-    emptyBody.parse(body ?? {});
+    const input = dayCloseSchema.parse(body ?? {});
     if (!dayId.success) throw new AppError(404, 'POS_BUSINESS_DAY_NOT_FOUND', 'Business day not found');
-    return this.repository.closeDay(dayId.data, auth);
+    return this.repository.closeDay(dayId.data, input, auth);
   }
 
   listDays(context: unknown, query: unknown): Promise<Page<BusinessDay>> {
@@ -59,6 +61,8 @@ export class OrderService {
     const auth = requirePermission(context, 'pos.order.create');
     const key = idempotencyKeyOf(keyHeader);
     const input = createOrderSchema.parse(body);
+    // PKQ-41 (6.4): a change of the charge in the cart needs pos.delivery.charge.edit.
+    if (input.delivery_charge_change) requirePermission(auth, 'pos.delivery.charge.edit');
     return this.repository.createOrder(input, { key, hash: requestHash('CREATE', body) }, auth).then(answer => viewAnswer(auth, answer));
   }
 

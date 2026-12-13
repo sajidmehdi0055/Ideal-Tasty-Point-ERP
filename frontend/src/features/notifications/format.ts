@@ -26,11 +26,12 @@ const OUTCOME_LABELS: Record<ResolutionOutcome, string> = {
   SUPERSEDED: 'Superseded',
 };
 
-/** "Approved by Ali · 10:42" (design 4.3). */
+/** "Approved by Ali · 10:42" (design 4.3); "Received at POS 2 by Ali · 15:05" when the resolve names a counter (POS-4 9.1). */
 export function resolutionText(resolution: Resolution): string {
   const label = OUTCOME_LABELS[resolution.outcome] ?? resolution.outcome;
+  const at = resolution.counter_name ? ` at ${resolution.counter_name}` : '';
   const by = resolution.by_name && resolution.outcome !== 'SUPERSEDED' ? ` by ${resolution.by_name}` : '';
-  return `${label}${by} · ${formatTime(resolution.at)}`;
+  return `${label}${at}${by} · ${formatTime(resolution.at)}`;
 }
 
 export function resolutionTone(outcome: ResolutionOutcome): 'success' | 'danger' | 'neutral' {

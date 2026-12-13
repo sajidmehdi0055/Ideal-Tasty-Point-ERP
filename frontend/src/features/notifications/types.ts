@@ -14,6 +14,8 @@ export interface Resolution {
   outcome: ResolutionOutcome;
   by_name: string | null;
   at: string;
+  /** POS-4 (pos-4-contract 19.2 item 16): the receiving POS of a "rider late" resolve; absent for every other event type. */
+  counter_name?: string | null;
 }
 
 export interface WaitingLine {
@@ -34,8 +36,11 @@ export interface Notification {
   link: string;
   /** Empty once resolved. */
   actions: NotificationButton[];
-  /** POS-3 (pos-3-contract 9.2): POS_CREDIT_REQUEST for the credit approval over a customer's limit. */
-  entity_type: 'REQUISITION' | 'TRANSFER' | 'COUNT' | 'STOCK_POSITION' | 'POS_CREDIT_REQUEST';
+  /**
+   * POS-3 (pos-3-contract 9.2): POS_CREDIT_REQUEST for the credit approval over a customer's limit.
+   * POS-4 (pos-4-contract 9.3): POS_RIDER_HANDOVER for "Rider late" (INFO, link only, no amount, no customer).
+   */
+  entity_type: 'REQUISITION' | 'TRANSFER' | 'COUNT' | 'STOCK_POSITION' | 'POS_CREDIT_REQUEST' | 'POS_RIDER_HANDOVER';
   entity_id: string;
   payload: Record<string, unknown>;
   occurrences: number;
@@ -67,6 +72,9 @@ export const ACTION_PERMISSION: Record<string, PermissionCode> = {
 
 /** POS-3: the credit approval over a customer's limit (its payload carries the amounts, O-10). */
 export const CREDIT_APPROVAL_EVENT = 'pos.credit_approval_needed';
+
+/** POS-4 (pos-4-contract 9.3): "Rider late: Imran" — INFO, link `/pos/riders?rider=<id>`, resolved "Received at POS 2 by Ali". */
+export const RIDER_OVERDUE_EVENT = 'pos.rider_overdue';
 
 /** Where the notification UI says an action came from (X-Notification-Channel, design 4.2). */
 /** PUSH: a tapped phone notification opened the app (P1b, `?via=push`). */

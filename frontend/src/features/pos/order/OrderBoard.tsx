@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Badge, Button, EmptyState, ErrorState, LoadingState, LoadMore } from '../../../design-system/components';
-import { formatTime } from '../../../lib/format';
-import { formatMoney } from '../money';
+import { formatDate, formatTime } from '../../../lib/format';
+import { formatMoney, formatRs } from '../money';
 import type { PosOrderRow } from '../types';
 import { ORDER_TYPE_LABELS, minutesSince, orderHandle, PaymentBadge } from './shared';
-import type { Board } from './use-board';
+import { isCarried, type Board } from './use-board';
 
 export type BoardTab = 'IN_KITCHEN' | 'READY' | 'DONE' | 'UNPAID';
 
@@ -29,6 +29,9 @@ export function OrderBoard({
   onHandOver,
   canPay = false,
   onPay,
+  riderName,
+  collectOf,
+  onHandOverRider,
 }: {
   board: Board;
   tab: BoardTab;
@@ -41,6 +44,12 @@ export function OrderBoard({
   /** POS-3: the caller can take a payment now (permission and an open shift). */
   canPay?: boolean;
   onPay?: (row: PosOrderRow) => void;
+  /** POS-4 (11.1): the rider's name of a row's `rider_id`, from the POS_RIDER rows the Counter holds. */
+  riderName?: ((id: string) => string | undefined) | undefined;
+  /** QA MINOR-4 (pos-4-contract 22): what the rider collects for an order he has OUT (else undefined: the items total). */
+  collectOf?: ((orderId: string) => string | undefined) | undefined;
+  /** POS-4 (14.3): a Ready delivery order's quick action opens the hand-over dialog (`pos.delivery.handover`). */
+  onHandOverRider?: ((row: PosOrderRow) => void) | undefined;
 }) {
   const now = useMinuteClock();
   const { loadDone, doneState, loadUnpaid, unpaidState } = board;
@@ -92,6 +101,14 @@ export function OrderBoard({
             busy={handOverBusyId === row.id}
             onOpen={() => onOpen(row)}
             onHandOver={() => onHandOver(row)}
+            riderName={row.rider_id ? riderName?.(row.rider_id) : undefined}
+            collect={row.rider_id ? collectOf?.(row.id) : undefined}
+            carried={isCarried(row, board.dayId)}
+            onRider={
+              onHandOverRider && row.order_type === 'DELIVERY' && !row.rider_id && row.kitchen_status === 'READY' && row.payment_state !== 'APPROVAL_PENDING'
+                ? () => onHandOverRider(row)
+                : undefined
+            }
             payable={tab === 'UNPAID' && canPay && row.payment_state === 'UNPAID' && onPay !== undefined}
             onPay={() => onPay?.(row)}
           />
@@ -140,6 +157,10 @@ function BoardRow({
   onHandOver,
   payable,
   onPay,
+  riderName,
+  collect,
+  onRider,
+  carried = false,
 }: {
   row: PosOrderRow;
   now: number;
@@ -151,6 +172,12 @@ function BoardRow({
   onHandOver: () => void;
   payable: boolean;
   onPay: () => void;
+  riderName?: string | undefined;
+  /** QA MINOR-4 (22): an order OUT with a rider shows what he collects ("Collect Rs 1,850"; "Rs 0" when paid before). */
+  collect?: string | undefined;
+  onRider?: (() => void) | undefined;
+  /** POS-4 (6.4, PKQ-43): an earlier day's order still out with a rider (Unpaid tab only). */
+  carried?: boolean;
 }) {
   const minutes = minutesSince(row.created_at, clockOffsetMs, now);
   return (
@@ -173,7 +200,9 @@ function BoardRow({
             <Badge tone="info">{ORDER_TYPE_LABELS[row.order_type]}</Badge>
             <span className="text-ink-muted">#{row.order_number}</span>
             {row.customer_name ? <span className="truncate font-medium text-ink">{row.customer_name}</span> : null}
-            <PaymentBadge state={row.payment_state} />
+            <PaymentBadge state={row.payment_state} riderName={riderName} />
+            {row.payment_state === 'PAID' && row.rider_id && riderName ? <Badge tone="info">Rider {riderName}</Badge> : null}
+            {carried ? <Badge tone="warning">From {formatDate(row.created_at)}</Badge> : null}
           </span>
           <span className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-ink-secondary">
             {row.kitchen_status === 'DONE' ? (
@@ -188,14 +217,24 @@ function BoardRow({
             )}
           </span>
         </span>
-        <span className="shrink-0 text-[15px] font-bold tabular-nums text-ink">{formatMoney(row.items_total)}</span>
+        {collect !== undefined ? (
+          <span className="shrink-0 whitespace-nowrap text-[15px] font-bold tabular-nums text-info-700" data-testid="board-collect">
+            Collect {formatRs(collect)}
+          </span>
+        ) : (
+          <span className="shrink-0 text-[15px] font-bold tabular-nums text-ink">{formatMoney(row.items_total)}</span>
+        )}
       </button>
       {payable ? (
         <Button onClick={onPay} aria-label={`Pay ${orderHandle(row)}`} className="min-h-12">
           Pay
         </Button>
       ) : null}
-      {canHandOver ? (
+      {onRider ? (
+        <Button onClick={onRider} aria-label={`Hand over ${orderHandle(row)} to a rider`} className="min-h-12">
+          Hand over
+        </Button>
+      ) : canHandOver ? (
         <Button onClick={onHandOver} loading={busy} aria-label={`Done: hand over ${orderHandle(row)}`} className="min-h-12">
           Done
         </Button>

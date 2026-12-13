@@ -83,7 +83,8 @@ describe('order free text (S-MINOR-2)', () => {
   });
   const delivery = (extra: Record<string, unknown>) => ({
     pos_counter_id: ID, order_type: 'DELIVERY', menu_version: '1', expected_total: '100', lines: [item('x')],
-    customer_name: 'Ali', customer_phone: '0300 1234567', delivery_address: 'House 1, Street 2', ...extra,
+    customer_name: 'Ali', customer_phone: '0300 1234567', delivery_address: 'House 1, Street 2',
+    delivery_area_id: ID, expected_delivery_charge: '0', ...extra,
   });
 
   it('refuses hidden characters in instruction, customer name and delivery address', () => {

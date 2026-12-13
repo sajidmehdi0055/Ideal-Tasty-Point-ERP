@@ -12,6 +12,8 @@ describe('notification formatting and link safety', () => {
   it('formats outcomes, relative times and the badge', () => {
     expect(resolutionText({ outcome: 'APPROVED', by_name: 'Ali', at: '2026-12-10T05:42:00.000Z' })).toBe('Approved by Ali · 10:42');
     expect(resolutionText({ outcome: 'SUPERSEDED', by_name: null, at: '2026-12-10T05:42:00.000Z' })).toBe('Superseded · 10:42');
+    expect(resolutionText({ outcome: 'RECEIVED', by_name: 'Ali', at: '2026-12-10T05:42:00.000Z', counter_name: 'POS 2' })).toBe('Received at POS 2 by Ali · 10:42');
+    expect(resolutionText({ outcome: 'RECEIVED', by_name: 'Ali', at: '2026-12-10T05:42:00.000Z', counter_name: null })).toBe('Received by Ali · 10:42');
     const now = new Date('2026-12-10T06:00:00.000Z');
     expect(relativeTime('2026-12-10T05:59:40.000Z', now)).toBe('just now');
     expect(relativeTime('2026-12-10T05:58:00.000Z', now)).toBe('2 min ago');

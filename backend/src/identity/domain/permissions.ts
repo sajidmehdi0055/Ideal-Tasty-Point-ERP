@@ -69,6 +69,14 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'pos.credit.approve': ['customer.view'],
   'customer.credit.manage': ['customer.view'],
   'customer.credit.collect': ['customer.view', 'pos.shift.own'],
+  // POS-4 (docs/engineering/pos-4-contract.md 4.1).
+  'pos.day.close.override': ['pos.day.manage'],
+  'pos.rider.view': ['pos.order.view'],
+  'pos.rider.manage': ['pos.rider.view'],
+  'pos.delivery.handover': ['pos.rider.view', 'pos.order.done'],
+  'pos.rider.receive': ['pos.rider.view', 'pos.payment.take'],
+  'pos.rider.alert': ['pos.rider.view'],
+  'pos.delivery.charge.edit': ['pos.order.create'],
 };
 
 export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze([
@@ -122,6 +130,8 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('POS orders', 'pos.order.create', 'Take orders and add items to a sent order'),
   p('POS orders', 'pos.order.done', 'Mark an order Done at hand-over (also closes tickets not marked Ready, after a confirmation)'),
   p('POS orders', 'pos.day.manage', 'Start and close the business day'),
+  // POS-4 (pos-4-contract.md 4.1): about the day, so right after pos.day.manage.
+  p('POS orders', 'pos.day.close.override', 'Close the day while riders are still out (what they owe carries to the next day)'),
   // POS-3 (docs/engineering/pos-3-contract.md 4.1).
   p('POS payments', 'pos.shift.own', 'Open, see and close my own shift at a counter'),
   p('POS payments', 'pos.cash.inout', 'Cash in and cash out (with a reason) in my own shift'),
@@ -134,6 +144,13 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Customers and credit', 'customer.view', 'Find customers; see their outstanding, limit and ledger'),
   p('Customers and credit', 'customer.credit.manage', 'Add and edit customers, credit allowed and limit, enter the opening balance'),
   p('Customers and credit', 'customer.credit.collect', "Receive a credit customer's payment at the counter (into my own shift)"),
+  // POS-4 (docs/engineering/pos-4-contract.md 4.1).
+  p('Riders and delivery', 'pos.rider.view', 'See riders, what each owes and their hand-overs'),
+  p('Riders and delivery', 'pos.rider.manage', 'Riders list and delivery areas (charge and return time)'),
+  p('Riders and delivery', 'pos.delivery.handover', 'Hand delivery orders to a rider (and give him change from my shift)'),
+  p('Riders and delivery', 'pos.rider.receive', "Receive a rider's money for his orders (into my own shift)"),
+  p('Riders and delivery', 'pos.rider.alert', 'Get the "rider late" notification'),
+  p('Riders and delivery', 'pos.delivery.charge.edit', 'Change or remove the delivery charge of one order (with a reason)'),
   p('Kitchen screens', 'kds.ticket.view', 'See department tickets (a department screen: only its own department)'),
   p('Kitchen screens', 'kds.ticket.ready', 'Mark tickets or lines Ready and take a Ready back'),
   p('Administration', 'users.manage', 'Users, password resets, permissions', true),
@@ -234,11 +251,14 @@ export const STORE_KEEPER_STARTING_CODES: readonly string[] = Object.freeze(
  * migration 202612130010_pos_orders_kds): the menu, the order codes and the
  * business day (owner O-2, 2026-12-11); POS-3 (pos-3-contract.md 4.1, seeded
  * by 202612140010_pos_bills_payments_shifts): own shift, cash in / out,
- * payments incl. credit, reprint, customers (view) and credit collection.
+ * payments incl. credit, reprint, customers (view) and credit collection;
+ * POS-4 (pos-4-contract.md 4.1, seeded by 202612150010_pos_riders_delivery):
+ * riders (view), hand-over, rider receipt and the delivery charge change.
  */
 export const CASHIER_STARTING_CODES: readonly string[] = Object.freeze([
   'menu.view', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
   'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'customer.view', 'customer.credit.collect',
+  'pos.rider.view', 'pos.delivery.handover', 'pos.rider.receive', 'pos.delivery.charge.edit',
 ]);
 
 /** Department screen starting permissions (ADR-0023 D-01; seeded by 202612130010): the two kds.* codes. */

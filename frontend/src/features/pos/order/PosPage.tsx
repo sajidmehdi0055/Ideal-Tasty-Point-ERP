@@ -11,8 +11,29 @@ import { newIdempotencyKey } from '../../stock/receiving/idempotency';
 import { addOrderLines, createOrder, getPosStart } from '../api';
 import { readSellingMenu, useSellingMenu } from '../menu-cache';
 import { describePosError } from '../messages';
-import type { AddLinesBody, CreateOrderBody, CreditRequest, OrderType, PosOrder, PosOrderRow, PosStart, SellingItem, ShiftDetail, ShiftSummary } from '../types';
-import { computeBill } from '../money';
+import type {
+  AddLinesBody,
+  CreateOrderBody,
+  CreditRequest,
+  DeliveryArea,
+  HandoverResult,
+  Money,
+  OrderType,
+  PosOrder,
+  PosOrderRow,
+  PosStart,
+  ReceiveResult,
+  SellingItem,
+  ShiftDetail,
+  ShiftSummary,
+} from '../types';
+import { computeBill, formatRs, paisaOf } from '../money';
+import { DeliveryChargeDialog } from '../riders/DeliveryChargeDialog';
+import { HandoverDialog } from '../riders/HandoverDialog';
+import { ReceiveDialog } from '../riders/ReceiveDialog';
+import { RidersPanel } from '../riders/RidersPanel';
+import { useRiderCollect } from '../riders/use-rider-collect';
+import { useMinuteTick, useRiders } from '../riders/use-riders';
 import { PayDialog, type PayResume, type PayTarget } from '../pay/PayDialog';
 import { autoPrintEnabled, PrintPortal } from '../pay/receipt/print';
 import { TokenSlip } from '../pay/receipt/Receipts';
@@ -91,6 +112,11 @@ function PosScreen() {
   const canCredit = can(user, 'pos.payment.credit');
   const canShift = can(user, 'pos.shift.own');
   const canReprint = can(user, 'pos.bill.reprint');
+  // POS-4 (pos-4-contract 4.1, 14).
+  const canViewRiders = can(user, 'pos.rider.view');
+  const canHandoverRider = can(user, 'pos.delivery.handover');
+  const canReceiveRider = can(user, 'pos.rider.receive');
+  const canEditCharge = can(user, 'pos.delivery.charge.edit');
 
   // --- Start data (6.3) -------------------------------------------------------
   const [startState, setStartState] = useState<StartState>({ status: 'loading' });
@@ -110,12 +136,17 @@ function PosScreen() {
   });
   const board = usePosBoard({ onDataReset: reloadStart, onRow: row => void openDecided(row.id, id => (id === row.id ? row : undefined)) });
   const { applyStart } = board;
+  // --- Riders (POS-4 11.2, 14.4): the start data's rows, then POS_RIDER live rows. -----------------
+  const riders = useRiders(startState.status === 'live' ? startState.offsetMs : 0, { badge: canViewRiders });
+  const resetRiders = riders.reset;
+  const collectOf = useRiderCollect(canViewRiders, riders.rows);
   useEffect(() => {
     let ignore = false;
     getPosStart().then(
       start => {
         if (ignore) return;
         applyStart(start);
+        if (canViewRiders) resetRiders(start.riders ?? []);
         setStartState({ status: 'live', start, offsetMs: Date.parse(start.server_time) - Date.now() || 0 });
       },
       (error: unknown) => {
@@ -127,9 +158,15 @@ function PosScreen() {
     return () => {
       ignore = true;
     };
-  }, [startToken, applyStart]);
+  }, [startToken, applyStart, resetRiders, canViewRiders]);
   const start = startState.status === 'live' ? startState.start : null;
   const day = start?.day ?? null;
+  const areas = useMemo<DeliveryArea[]>(() => start?.delivery_areas ?? [], [start?.delivery_areas]);
+
+  const minuteNow = useMinuteTick();
+  useExtraLiveTopics(canViewRiders ? ['POS_RIDER'] : [], hello => {
+    if (hello.fresh) reloadStart();
+  });
 
   // POS_ORDER on the app stream only while the Counter is open (9.5). A fresh connection caught nothing up: read again.
   useExtraLiveTopics(['POS_ORDER'], hello => {
@@ -166,6 +203,9 @@ function PosScreen() {
   const [failure, setFailure] = useState<{ message: string; pending: SendPending } | null>(null);
   const owner = { userId: user.id, branchId: user.branch_id };
   const [restored, setRestored] = useState<PendingSend | null>(() => loadPendingSend(owner));
+  /** POS-4 (14.2a, PKQ-41): the cashier lowered or removed the delivery charge of the new order (sent with it). */
+  const [chargeChange, setChargeChange] = useState<{ charge: Money; reason: string } | null>(null);
+  const [chargeDialog, setChargeDialog] = useState(false);
   /** The key of the current cart (11.7): made at the first Send, kept while the cart and its body are unchanged. */
   const keyRef = useRef<{ key: string; body: string } | null>(null);
 
@@ -243,6 +283,8 @@ function PosScreen() {
   }
 
   function changeCustomer(change: Partial<CustomerFields>) {
+    // A new area takes its own charge: a charge changed for the old area does not carry over (14.2).
+    if (change.areaId !== undefined && change.areaId !== customer.areaId) setChargeChange(null);
     setCustomer(current => ({ ...current, ...change }));
     setCustomerErrors(current => {
       const next = { ...current };
@@ -265,6 +307,7 @@ function PosScreen() {
     setOrderType('TAKEAWAY');
     setServerBlocked(new Map());
     setMode({ kind: 'NEW' });
+    setChargeChange(null);
     keyRef.current = null;
   }
 
@@ -329,6 +372,24 @@ function PosScreen() {
       toast.error({ title: code === 'ITEM_NOT_AVAILABLE' ? 'Some items are not available today' : 'A deal changed', detail: describePosError(error) });
       return;
     }
+    // POS-4 (14.2): the area's charge changed or the area was switched off meanwhile: read start again, the cart stays.
+    if (code === 'DELIVERY_CHARGE_CHANGED' || code === 'DELIVERY_CHARGE_ABOVE_AREA' || code === 'DELIVERY_AREA_INACTIVE' || code === 'DELIVERY_AREA_NOT_FOUND') {
+      reloadStart();
+      const area = error instanceof ApiError ? (error.details?.delivery_area as DeliveryArea | undefined) : undefined;
+      if (code === 'DELIVERY_CHARGE_CHANGED' || code === 'DELIVERY_CHARGE_ABOVE_AREA') {
+        setChargeChange(null);
+        toast.error({
+          title: 'Delivery charge changed',
+          detail: area ? `${area.name} is now ${formatRs(area.delivery_charge)}. Check the new total with the customer, then send again.` : describePosError(error),
+        });
+      } else {
+        setCustomer(current => ({ ...current, areaId: '' }));
+        setChargeChange(null);
+        setCustomerErrors({ areaId: 'This area was switched off. Choose another area.' });
+        toast.error({ title: 'Delivery area switched off', detail: describePosError(error) });
+      }
+      return;
+    }
     if (code === 'NO_OPEN_DAY' || code === 'DAY_NOT_OPEN') {
       reloadStart();
       toast.error({ title: 'Day not started', detail: describePosError(error) });
@@ -350,6 +411,7 @@ function PosScreen() {
   function createBody(): CreateOrderBody | null {
     if (!index) return null;
     const errors = validateCustomer(orderType, customer);
+    if (orderType === 'DELIVERY' && customer.areaId && !cartArea) errors.areaId = 'This area was switched off. Choose another area.';
     setCustomerErrors(errors);
     if (Object.keys(errors).length > 0 || !counter) return null;
     const name = customer.name.trim();
@@ -361,6 +423,14 @@ function PosScreen() {
       ...(orderType !== 'DINE_IN' && name ? { customer_name: name } : {}),
       ...(orderType !== 'DINE_IN' && phone ? { customer_phone: phone } : {}),
       ...(orderType === 'DELIVERY' ? { delivery_address: customer.address.trim() } : {}),
+      // POS-4 (6.4): the area, its charge as shown, and the cashier's change of it (PKQ-41).
+      ...(orderType === 'DELIVERY' && cartArea
+        ? {
+            delivery_area_id: cartArea.id,
+            expected_delivery_charge: cartArea.delivery_charge,
+            ...(chargeChange ? { delivery_charge_change: { delivery_charge: chargeChange.charge, reason: chargeChange.reason } } : {}),
+          }
+        : {}),
       menu_version: index.menu.menu_version,
       expected_total: total,
       lines: entries.map(entry => toCartLine(entry, index)),
@@ -388,13 +458,25 @@ function PosScreen() {
   }
 
   // --- Pay & Send, pay later (POS-3 13.3, 13.4) -------------------------------------------------------
-  const bill = useMemo(() => computeBill(total, start?.bill_settings ?? null), [total, start?.bill_settings]);
+  // POS-4 (5.1, 14.2): a delivery's charge is a line of its own, in the tax base.
+  const cartArea = orderType === 'DELIVERY' && customer.areaId ? (areas.find(area => area.id === customer.areaId && area.active) ?? null) : null;
+  const deliveryCharge: Money = mode.kind === 'NEW' && cartArea ? (chargeChange?.charge ?? cartArea.delivery_charge) : '0.00';
+  const bill = useMemo(() => computeBill(total, start?.bill_settings ?? null, deliveryCharge), [total, start?.bill_settings, deliveryCharge]);
 
   function payAndSend() {
     if (!index || sending || sendBlocked || payBlocked || mode.kind !== 'NEW') return;
     const body = createBody();
     if (!body) return;
-    setPay({ target: { kind: 'CART', label: cartLabel(), subtotal: total, orderBody: body }, sentKeys: entries.map(entry => entry.key) });
+    setPay({
+      target: {
+        kind: 'CART',
+        label: cartLabel(),
+        subtotal: total,
+        orderBody: body,
+        ...(cartArea ? { deliveryCharge, deliveryLabel: `Delivery charge${chargeChange ? ' (changed)' : ''} (${cartArea.name})` } : {}),
+      },
+      sentKeys: entries.map(entry => entry.key),
+    });
   }
 
   function cartLabel(): string {
@@ -457,7 +539,10 @@ function PosScreen() {
   }, []);
 
   // --- Board, detail, hand-over --------------------------------------------------------
-  const [view, setView] = useState<'SELL' | 'ORDERS'>(canSell ? 'SELL' : 'ORDERS');
+  const [view, setView] = useState<'SELL' | 'ORDERS' | 'RIDERS'>(canSell ? 'SELL' : 'ORDERS');
+  // POS-4: the hand-over dialog (14.3) and the receive dialog (14.5).
+  const [handoverFor, setHandoverFor] = useState<PosOrderRow | PosOrder | null>(null);
+  const [receiveFor, setReceiveFor] = useState<{ id: string; name: string } | null>(null);
   const [boardTab, setBoardTab] = useState<BoardTab>('IN_KITCHEN');
   const [detailId, setDetailId] = useState<string | null>(null);
   const handOver = useHandOver(order => board.applySaved(order));
@@ -515,6 +600,13 @@ function PosScreen() {
           onRetry={() => failure && void deliver(failure.pending, entries.map(entry => entry.key))}
           bill={bill}
           payAndSend={canTakePayment ? { blocked: payBlocked, onClick: payAndSend } : null}
+          delivery={{
+            areas,
+            area: cartArea,
+            charge: deliveryCharge,
+            changed: chargeChange !== null,
+            onChangeCharge: canEditCharge && cartArea && paisaOf(cartArea.delivery_charge) > 0n ? () => setChargeDialog(true) : null,
+          }}
         />
       </div>
     );
@@ -683,10 +775,26 @@ function PosScreen() {
         >
           Orders · {board.inKitchen.length} in kitchen · {board.ready.length} ready
         </button>
+        {canViewRiders ? (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'RIDERS'}
+            onClick={() => setView('RIDERS')}
+            data-testid="riders-tab"
+            className={`min-h-12 rounded-control border px-5 text-[15px] font-bold ${
+              view === 'RIDERS' ? 'border-action bg-action text-on-action' : riders.lateCount > 0 ? 'border-danger-600 bg-danger-50 text-danger-700' : 'border-line-strong bg-canvas text-ink'
+            }`}
+          >
+            Riders ({riders.outCount} out){riders.lateCount > 0 ? ` · ${riders.lateCount} late` : ''}
+          </button>
+        ) : null}
       </div>
 
       {view === 'SELL' && canSell ? (
         sellArea
+      ) : view === 'RIDERS' && canViewRiders ? (
+        <RidersPanel riders={riders.rows} offsetMs={startState.offsetMs} now={minuteNow} onOpen={row => setReceiveFor({ id: row.id, name: row.name })} />
       ) : (
         <OrderBoard
           board={board}
@@ -699,6 +807,9 @@ function PosScreen() {
           onHandOver={row => handOver.start({ id: row.id, label: orderLabel(row) })}
           canPay={canTakePayment && payBlocked === null}
           onPay={row => payOrderLater(row)}
+          riderName={canViewRiders ? id => riders.byId(id)?.name : undefined}
+          collectOf={collectOf}
+          onHandOverRider={canHandoverRider && canViewRiders ? row => setHandoverFor(row) : undefined}
         />
       )}
 
@@ -739,9 +850,83 @@ function PosScreen() {
           onHandOver={order => handOver.start({ id: order.id, label: orderLabel(order) })}
           onClose={() => setDetailId(null)}
           payment={{ canPay: canTakePayment, payBlocked, canReprint, onPay: order => payOrderLater(order), print }}
+          delivery={{
+            canEditCharge,
+            riderName: canViewRiders ? id => riders.byId(id)?.name : undefined,
+            onHandOverRider:
+              canHandoverRider && canViewRiders
+                ? order => {
+                    setDetailId(null);
+                    setHandoverFor(order);
+                  }
+                : undefined,
+            onSaved: order => board.applySaved(order),
+          }}
         />
       ) : null}
       {handOver.dialog}
+
+      {chargeDialog && cartArea ? (
+        <DeliveryChargeDialog
+          target={{ area: cartArea, areaCharge: cartArea.delivery_charge, current: deliveryCharge }}
+          onCart={(charge, reason) => {
+            setChargeChange(paisaOf(charge) === paisaOf(cartArea.delivery_charge) ? null : { charge, reason });
+            touched();
+            setChargeDialog(false);
+          }}
+          onClose={() => setChargeDialog(false)}
+        />
+      ) : null}
+
+      {handoverFor ? (
+        <HandoverDialog
+          initial={handoverFor}
+          candidates={[...board.ready, ...board.inKitchen]}
+          riders={riders.rows}
+          areas={areas}
+          billSettings={liveStart.bill_settings ?? { tax: null, receipt_header: null, receipt_footer: null }}
+          myShift={myShift}
+          offsetMs={startState.offsetMs}
+          print={print}
+          onDone={(result: HandoverResult) => {
+            for (const row of result.orders) board.applySaved(row);
+            riders.apply(result.rider);
+            setHandoverFor(null);
+            toast.success({
+              title: `Handed to ${result.rider.name} · slip ${result.slip.slip_number}`,
+              detail: `Bring back ${formatRs(result.slip.bring_back)}.`,
+            });
+          }}
+          onClose={() => setHandoverFor(null)}
+        />
+      ) : null}
+
+      {receiveFor ? (
+        <ReceiveDialog
+          riderId={receiveFor.id}
+          riderName={receiveFor.name}
+          methods={liveStart.payment_methods ?? []}
+          hasShift={myShift !== null}
+          canReceive={canReceiveRider}
+          openDate={day?.business_date ?? null}
+          offsetMs={startState.offsetMs}
+          receiptText={{ header: liveStart.bill_settings?.receipt_header ?? null, footer: liveStart.bill_settings?.receipt_footer ?? null }}
+          print={print}
+          onReceived={(result: ReceiveResult) => {
+            for (const row of result.orders) board.applySaved(row);
+            riders.apply(result.rider);
+          }}
+          onOpenShift={
+            canShift
+              ? () => {
+                  setReceiveFor(null);
+                  setOpenShiftOpen(true);
+                }
+              : undefined
+          }
+          onClose={() => setReceiveFor(null)}
+        />
+      ) : null}
 
       {(mustChooseCounter || counterDialog) && liveStart ? (
         <CounterDialog
@@ -768,6 +953,14 @@ function PosScreen() {
             reloadStart();
           }}
           onClose={() => setCloseDayOpen(false)}
+          {...(canViewRiders
+            ? {
+                onReceive: (rider: { id: string; name: string }) => {
+                  setCloseDayOpen(false);
+                  setReceiveFor(rider);
+                },
+              }
+            : {})}
           {...(canTakePayment && payBlocked === null
             ? {
                 onPay: (row: PosOrderRow) => {

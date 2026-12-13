@@ -21,6 +21,8 @@ import { customerNotFound, readCustomerRow } from './customer-store.js';
 import { appendMoneyAudit } from './money-audit.js';
 import { currentMenuVersion } from './menu-version.js';
 import { publishOrderRow } from './order-publish.js';
+import { chargeNow } from './delivery-charge.js';
+import { mapDeliveryAreaRace } from './pg-pos-order-repository.js';
 import { ORDER_ROW_FROM, ORDER_ROW_SELECT, readOrder, readOrderRow, toOrderRow, type OrderRowDb } from './order-sql.js';
 import { claimRetryIdentity, createOrderInTransaction, withVersions, type RetryIdentity } from './order-write.js';
 import { billReceipt, readBill, readBillOfOrder, unpaidReceipt } from './receipt-sql.js';
@@ -57,6 +59,10 @@ async function mapPaymentRace<T>(pool: Pool, branchId: string, work: () => Promi
     if (/is paid only in an open shift|go only into an open shift/.test(message)) {
       throw new AppError(409, 'NO_OPEN_SHIFT', 'Your shift was closed; open your shift to take payments');
     }
+    // POS-4 (2.2 notes): a hand-over committed between the service's check and the bill.
+    if (/out with a rider/.test(message)) {
+      throw new AppError(409, 'ORDER_WITH_RIDER', 'This order is out with a rider: it is paid when his money is received', {});
+    }
     throw error;
   }
 }
@@ -65,10 +71,10 @@ type Settled = { kind: 'PAID'; bill: WrittenBill } | { kind: 'REQUEST'; request:
 
 /** Steps (5) – (7) of 2.4 for an order the caller has locked (or just created). */
 async function settle(client: Db, auth: AuthContext, input: {
-  shift: ShiftRow; orderId: string; itemsTotal: string; payment: PaymentInput; context: BillContext; plan: PlannedPart[];
+  shift: ShiftRow; orderId: string; itemsTotal: string; deliveryCharge: string; payment: PaymentInput; context: BillContext; plan: PlannedPart[];
   pending: { id: string; request_number: number } | null;
 }): Promise<Settled> {
-  const figures = checkBill(input.itemsTotal, input.payment, input.plan, input.context.settings);
+  const figures = checkBill(input.itemsTotal, input.payment, input.plan, input.context.settings, input.deliveryCharge);
   const credit = input.plan.find(part => part.method.kind === 'CREDIT');
   if (credit) {
     const customer = await lockCustomer(client, auth.branchId, credit.customer_id!);
@@ -120,7 +126,7 @@ async function payAndSendReplay(client: Db, auth: AuthContext, orderId: string):
 /** 7.1: retry identity -> own shift -> context and plan -> createOrderInTransaction (unchanged) -> bill or request -> live LAST. */
 export async function payAndSend(pool: Pool, auth: AuthContext, body: { order: CreateOrderInput; payment: PaymentInput }, retry: RetryIdentity,
   mapMenuRace: <T>(work: () => Promise<T>) => Promise<T>): Promise<PayAndSendAnswer> {
-  return mapPaymentRace(pool, auth.branchId, () => mapMenuRace(() => withTransaction(pool, async client => {
+  return mapPaymentRace(pool, auth.branchId, () => mapDeliveryAreaRace(pool, auth.branchId, body.order.delivery_area_id, () => mapMenuRace(() => withTransaction(pool, async client => {
     const stored = await claimRetryIdentity(client, auth, retry);
     if (stored) return payAndSendReplay(client, auth, stored);
     const shift = await lockOwnOpenShift(client, auth);
@@ -132,8 +138,10 @@ export async function payAndSend(pool: Pool, auth: AuthContext, body: { order: C
     const context = await readBillContext(client, auth.branchId);
     const plan = validatePlan(body.payment, context, auth);
     const created = await createOrderInTransaction(client, { body: body.order, retry }, auth);
+    // POS-4 (5.1): the bill takes the order's charge (the area's, or the cart's change, written right after the order insert).
     const settled = await settle(client, auth, {
-      shift, orderId: created.order.id, itemsTotal: created.order.items_total, payment: body.payment, context, plan, pending: null,
+      shift, orderId: created.order.id, itemsTotal: created.order.items_total, deliveryCharge: created.order.delivery_charge, payment: body.payment,
+      context, plan, pending: null,
     });
     const paymentState = settled.kind === 'PAID' ? 'PAID' as const : 'APPROVAL_PENDING' as const;
     const row: PosOrderRow = { ...created.live.order, payment_state: paymentState };
@@ -154,7 +162,7 @@ export async function payAndSend(pool: Pool, auth: AuthContext, body: { order: C
       order: { ...answer.order, payment_state: paymentState, bill: null, credit_request: settled.request },
       bill: null, receipt: null, credit_request: settled.request, menuVersion: answer.menuVersion, replay: false,
     };
-  })));
+  }))));
 }
 
 export type PayLaterAnswer =
@@ -197,6 +205,17 @@ export async function payLater(pool: Pool, auth: AuthContext, orderId: string, p
     if (!order) throw orderNotFound();
     markRecordLocked(client, 'POS_ORDER', orderId);
     if (order.paid) throw new AppError(409, 'ORDER_ALREADY_PAID', 'This order is already paid', { bill: await readBillOfOrder(client, orderId) });
+    // POS-4 (2.4, 6.4): an order OUT with a rider is paid only by his rider receipt (also after its day is closed).
+    const out = (await client.query<{ id: string; rider_name: string }>({
+      name: 'pos4-order-out-handover',
+      text: `SELECT h.id, r.name AS rider_name FROM pos_rider_handover h JOIN pos_rider r ON r.id = h.rider_id WHERE h.order_id = $1 AND h.status = 'OUT'`,
+      values: [orderId],
+    })).rows[0];
+    if (out) {
+      throw new AppError(409, 'ORDER_WITH_RIDER', `This order is out with ${out.rider_name}: it is paid when his money is received`, {
+        rider_name: out.rider_name, handover_id: out.id,
+      });
+    }
     if (order.day_status !== 'OPEN') {
       throw new AppError(409, 'ORDER_DAY_CLOSED', 'This order belongs to a business day that is closed; it cannot be paid here', {
         business_date: order.business_date,
@@ -205,7 +224,8 @@ export async function payLater(pool: Pool, auth: AuthContext, orderId: string, p
     const pending = await lockPendingRequest(client, orderId);
     const context = await readBillContext(client, auth.branchId);
     const plan = validatePlan(payment, context, auth);
-    const settled = await settle(client, auth, { shift, orderId, itemsTotal: order.items_total, payment, context, plan, pending });
+    const deliveryCharge = await chargeNow(client, orderId);
+    const settled = await settle(client, auth, { shift, orderId, itemsTotal: order.items_total, deliveryCharge, payment, context, plan, pending });
     await client.query({
       name: 'pos3-insert-payment-request',
       text: `INSERT INTO pos_payment_request (branch_id, actor_id, request_key, request_hash, order_id, bill_id, credit_request_id)
@@ -254,26 +274,33 @@ export async function reprintBill(pool: Pool, auth: AuthContext, id: string): Pr
   });
 }
 
-/** Unpaid orders (6.6): oldest first; default day: the OPEN day, else the newest. */
+/**
+ * Unpaid orders (6.6): oldest first; default day: the OPEN day, else the
+ * newest. POS-4 (6.4): WITH_RIDER rows are included, and the OPEN day's list
+ * also holds orders carried OUT with a rider from closed days (PKQ-43).
+ */
 export async function unpaidOrders(pool: Pool, auth: AuthContext, query: UnpaidQuery): Promise<Page<PosOrderRow>> {
   const db = readerFor(pool);
-  const dayId = query.day_id ?? (await db.query<{ id: string }>({
-    name: 'pos3-default-day',
-    text: `SELECT id FROM pos_business_day WHERE branch_id = $1 ORDER BY (status = 'OPEN') DESC, opened_at DESC, id DESC LIMIT 1`,
-    values: [auth.branchId],
-  })).rows[0]?.id;
-  if (!dayId) return { rows: [], next_cursor: null };
+  const day = (await db.query<{ id: string; open: boolean }>({
+    name: 'pos4-unpaid-day',
+    text: `SELECT id, status = 'OPEN' AS open FROM pos_business_day WHERE branch_id = $1 AND ($2::uuid IS NULL OR id = $2)
+           ORDER BY (status = 'OPEN') DESC, opened_at DESC, id DESC LIMIT 1`,
+    values: [auth.branchId, query.day_id ?? null],
+  })).rows[0];
+  if (!day) return { rows: [], next_cursor: null };
+  const dayId = day.id;
   const search = query.search ?? null;
   const number = search !== null && /^[0-9]{1,15}$/.test(search) ? Number(search) : null;
   const cursor = query.cursor ?? null;
   const rows = (await db.query<OrderRowDb & { sort_text: string }>({
-    name: 'pos3-unpaid-orders',
+    name: 'pos4-unpaid-orders',
     text: `${ORDER_ROW_SELECT}, o.created_at::text AS sort_text ${ORDER_ROW_FROM}
-           WHERE o.branch_id = $1 AND o.business_day_id = $2 AND o.paid_at IS NULL
+           WHERE o.branch_id = $1 AND (o.business_day_id = $2 OR ($8::boolean AND rh.status = 'OUT')) AND o.paid_at IS NULL
              AND ($3::text IS NULL OR o.customer_name ILIKE $3 OR tb.name ILIKE $3 OR o.order_number = $4::bigint OR o.token_no = $4::bigint)
              AND ($5::timestamptz IS NULL OR (o.created_at, o.id) > ($5::timestamptz, $6::uuid))
            ORDER BY o.created_at, o.id LIMIT $7`,
-    values: [auth.branchId, dayId, search === null ? null : likePattern(search), number, cursor?.[0] ?? null, cursor?.[1] ?? null, query.limit + 1],
+    values: [auth.branchId, dayId, search === null ? null : likePattern(search), number, cursor?.[0] ?? null, cursor?.[1] ?? null, query.limit + 1,
+      day.open],
   })).rows;
   return toPage(rows, query.limit, row => [row.sort_text, row.id], toOrderRow);
 }

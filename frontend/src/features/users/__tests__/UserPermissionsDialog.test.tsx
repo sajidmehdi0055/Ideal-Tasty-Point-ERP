@@ -113,6 +113,8 @@ describe('Users → Permissions', () => {
       // POS-3 4.1.
       'POS payments',
       'Customers and credit',
+      // POS-4 4.1: "Riders and delivery" after "Customers and credit".
+      'Riders and delivery',
       'Kitchen screens',
     ]);
 

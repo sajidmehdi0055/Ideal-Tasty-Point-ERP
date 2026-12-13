@@ -6,9 +6,13 @@ import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { buildCart, cartReferences, type BuiltLine } from '../domain/cart.js';
 import type { AddLinesInput, CreateOrderInput } from '../domain/order-schemas.js';
 import type { KdsTicket, OrderLine, OrderTicket, PosOrder, PosOrderRow } from '../domain/order-types.js';
+import { paisa } from '../domain/schemas.js';
 import { readCartMenu } from './order-menu-read.js';
 import { readCreditRequest } from './credit-request-sql.js';
+import { writeChargeChange } from './delivery-charge.js';
 import { readCards, readOrder, ticketOrder, ts } from './order-sql.js';
+import { AREA_COLUMNS } from './rider-sql.js';
+import type { DeliveryArea } from '../domain/rider-types.js';
 
 /**
  * Order creation and "add items" (docs/engineering/pos-2-contract.md 2.4,
@@ -171,6 +175,8 @@ export async function createOrderInTransaction(
     if (!refs.table) throw new AppError(404, 'POS_TABLE_NOT_FOUND', 'Table not found');
     if (!refs.table.active) throw new AppError(409, 'TABLE_INACTIVE', `${refs.table.name} is switched off`);
   }
+  // POS-4 (pos-4-contract.md 2.4 "Order create", 6.4): a delivery order's area (no lock; the guard re-checks) and its charge now.
+  const area = body.order_type === 'DELIVERY' ? await readDeliveryAreaForOrder(client, branch, body) : null;
   // (2) the menu rows of the cart in one statement; every price from the menu.
   const menu = await readCartMenu(client, branch, cartReferences(body.lines));
   const cart = buildCart(body.lines, menu, { expectedTotal: body.expected_total, totalField: 'expected_total' });
@@ -190,14 +196,22 @@ export async function createOrderInTransaction(
   // (5) the order.
   const orderId = randomUUID();
   const inserted = (await client.query<{ created_at: string }>({
-    name: 'pos2-insert-order',
+    name: 'pos4-insert-order',
     text: `INSERT INTO pos_order (id, branch_id, order_number, business_day_id, token_no, order_type, pos_table_id, customer_name, customer_phone,
-             delivery_address, pos_counter_id, taken_by, items_total)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING ${ts('created_at')} AS created_at`,
+             delivery_address, pos_counter_id, taken_by, items_total, delivery_area_id, area_delivery_charge)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING ${ts('created_at')} AS created_at`,
     values: [orderId, branch, orderNumber, day.id, tokenOrder ? day.last_token : null, body.order_type, body.pos_table_id ?? null,
-      body.customer_name ?? null, body.customer_phone ?? null, body.delivery_address ?? null, body.pos_counter_id, auth.userId, cart.total],
+      body.customer_name ?? null, body.customer_phone ?? null, body.delivery_address ?? null, body.pos_counter_id, auth.userId, cart.total,
+      area?.id ?? null, area?.delivery_charge ?? '0.00'],
   })).rows[0]!;
   markRecordLocked(client, 'POS_ORDER', orderId);
+  // PKQ-41 (6.4): the cashier's change of the charge, right after the order insert (the order is locked by its own insert).
+  const change = area && body.delivery_charge_change
+    ? await writeChargeChange(client, auth, {
+      orderId, orderNumber: Number(orderNumber), area, areaCharge: area.delivery_charge, oldCharge: area.delivery_charge,
+      newCharge: body.delivery_charge_change.delivery_charge, reason: body.delivery_charge_change.reason,
+    })
+    : null;
   // (6) – (8) tickets, lines, add-ons; (9) the retry identity; (10) the audit.
   const { tickets, lines } = await insertBatch(client, auth, orderId, 1, 1, cart.lines);
   await insertRetryIdentity(client, auth, input.retry, 'CREATE', orderId, 1);
@@ -208,6 +222,7 @@ export async function createOrderInTransaction(
       order_number: Number(orderNumber), token_no: tokenOrder ? day.last_token : null, order_type: body.order_type,
       table: body.order_type === 'DINE_IN' ? { id: refs.table!.id, name: tableName } : null,
       counter: { id: refs.counter.id, name: refs.counter.name }, items_total: cart.total, lines: auditLines(lines),
+      ...(area ? { delivery_area: { id: area.id, name: area.name }, area_delivery_charge: area.delivery_charge } : {}),
     },
   });
 
@@ -216,7 +231,7 @@ export async function createOrderInTransaction(
     id: orderId, order_number: Number(orderNumber), business_day_id: day.id, token_no: tokenOrder ? day.last_token : null,
     order_type: body.order_type, table_name: tableName, customer_name: body.customer_name ?? null, counter_name: refs.counter.name,
     kitchen_status: 'IN_KITCHEN', tickets_total: tickets.length, tickets_ready: 0, items_total: cart.total,
-    created_at: inserted.created_at, ready_at: null, done_at: null, payment_state: 'UNPAID', live_version: '0',
+    created_at: inserted.created_at, ready_at: null, done_at: null, payment_state: 'UNPAID', rider_id: null, live_version: '0',
   };
   const orderTickets: OrderTicket[] = tickets.map(ticket => ({
     id: ticket.id, department_id: ticket.department_id, department_name: ticket.department_name, batch_no: 1, status: 'NEW' as const,
@@ -251,6 +266,9 @@ export async function createOrderInTransaction(
       ...row, pos_table_id: body.pos_table_id ?? null, pos_counter_id: body.pos_counter_id, customer_phone: body.customer_phone ?? null,
       delivery_address: body.delivery_address ?? null, taken_by: auth.userId, taken_by_name: refs.user_name ?? '', done_by_name: null,
       last_batch_no: 1, lines: orderLines, tickets: orderTickets, bill: null, credit_request: null,
+      delivery_area: area ? { id: area.id, name: area.name, name_ur: area.name_ur } : null,
+      area_delivery_charge: area?.delivery_charge ?? '0.00', delivery_charge: change?.new_charge ?? area?.delivery_charge ?? '0.00',
+      delivery_charge_changes: change ? [change] : [], rider_handover: null,
     },
     menuVersion: cart.menuVersion,
     live: { order: row, tickets: cards },
@@ -306,10 +324,110 @@ export async function addLinesInTransaction(
   // The whole order is the answer (6.6); read in this transaction, it is the save's own state.
   const order = (await readOrder(client, branch, input.orderId))!;
   const cards = await readCards(client, tickets.map(ticket => ticket.id));
-  const { lines: _lines, tickets: _tickets, pos_table_id: _t, pos_counter_id: _c, customer_phone: _p, delivery_address: _d, taken_by: _b,
-    taken_by_name: _n, done_by_name: _dn, last_batch_no: _l, bill: _bill, credit_request: _request, ...row } = order;
-  void _lines; void _tickets; void _t; void _c; void _p; void _d; void _b; void _n; void _dn; void _l; void _bill; void _request;
-  return { order, menuVersion: cart.menuVersion, live: { order: row, tickets: cards } };
+  return { order, menuVersion: cart.menuVersion, live: { order: rowOf(order), tickets: cards } };
+}
+
+/** The board row (POS_ORDER live fields) of an order detail. */
+export function rowOf(order: PosOrder): PosOrderRow {
+  return {
+    id: order.id, order_number: order.order_number, business_day_id: order.business_day_id, token_no: order.token_no, order_type: order.order_type,
+    table_name: order.table_name, customer_name: order.customer_name, counter_name: order.counter_name, kitchen_status: order.kitchen_status,
+    tickets_total: order.tickets_total, tickets_ready: order.tickets_ready, items_total: order.items_total, created_at: order.created_at,
+    ready_at: order.ready_at, done_at: order.done_at, payment_state: order.payment_state, rider_id: order.rider_id, live_version: order.live_version,
+  };
+}
+
+/**
+ * POS-4 (2.4 "Order create", 6.4): the area of a delivery order, read without
+ * a lock (review MINOR-2: an edit committed meanwhile is mapped from the guard,
+ * mapDeliveryAreaRace); 404 / 409 before anything is written.
+ */
+async function readDeliveryAreaForOrder(client: PoolClient, branchId: string, body: CreateOrderInput): Promise<DeliveryArea> {
+  const area = (await client.query<DeliveryArea>({
+    name: 'pos4-order-area', text: `SELECT ${AREA_COLUMNS} FROM pos_delivery_area WHERE id = $1 AND branch_id = $2`, values: [body.delivery_area_id, branchId],
+  })).rows[0];
+  if (!area) throw new AppError(404, 'DELIVERY_AREA_NOT_FOUND', 'Delivery area not found');
+  if (!area.active) throw new AppError(409, 'DELIVERY_AREA_INACTIVE', `${area.name} is switched off; choose another area`, { delivery_area: area });
+  if (paisa(area.delivery_charge) !== paisa(body.expected_delivery_charge!)) {
+    throw new AppError(409, 'DELIVERY_CHARGE_CHANGED', `The delivery charge of ${area.name} is now Rs ${area.delivery_charge}`, { delivery_area: area });
+  }
+  const change = body.delivery_charge_change;
+  if (change && paisa(change.delivery_charge) > paisa(area.delivery_charge)) {
+    throw new AppError(409, 'DELIVERY_CHARGE_ABOVE_AREA', `The delivery charge can be at most ${area.name}'s Rs ${area.delivery_charge}`, {
+      area_delivery_charge: area.delivery_charge,
+    });
+  }
+  return area;
+}
+
+/* ---------- Done (POS-2 6.7), shared with the POS-4 hand-over (pos-4-contract.md 7.1) ---------- */
+
+export interface LockedTicket { id: string; order_id: string; status: string; department_name: string; batch_no: number; lines_not_ready: number }
+
+/** The tickets of the orders, locked FOR UPDATE in id order (each marked for the live writer). */
+export async function lockOrderTickets(client: PoolClient, orderIds: string[]): Promise<LockedTicket[]> {
+  const tickets = (await client.query<LockedTicket>({
+    name: 'pos4-lock-orders-tickets',
+    text: `SELECT t.id, t.order_id, t.status, d.name AS department_name, t.batch_no,
+                  (SELECT count(*)::int FROM pos_order_line l WHERE l.ticket_id = t.id AND l.status = 'NEW') AS lines_not_ready
+           FROM kds_ticket t JOIN pos_department d ON d.id = t.department_id
+           WHERE t.order_id = ANY($1::uuid[]) ORDER BY t.id FOR UPDATE OF t`,
+    values: [orderIds],
+  })).rows;
+  for (const ticket of tickets) markRecordLocked(client, 'KDS_TICKET', ticket.id);
+  return tickets;
+}
+
+/** The ORDER_NOT_READY ticket shape of POS-2 (6.7). */
+export const openTicketsOf = (tickets: LockedTicket[]) => tickets.filter(t => t.status !== 'READY')
+  .map(t => ({ id: t.id, department_name: t.department_name, batch_no: t.batch_no, lines_not_ready: t.lines_not_ready }));
+
+export async function appendTicketAudit(client: PoolClient, auth: AuthContext, ticketId: string, orderId: string,
+  action: 'READY' | 'RECALL' | 'HANDOVER_READY', lineIds: string[]): Promise<void> {
+  await client.query({
+    name: 'pos2-ticket-audit',
+    text: `INSERT INTO kds_ticket_audit (id, branch_id, ticket_id, order_id, action, line_ids, actor_id, actor_role, session_id)
+           VALUES ($1, $2, $3, $4, $5, $6::uuid[], $7, $8, $9)`,
+    values: [randomUUID(), auth.branchId, ticketId, orderId, action, lineIds, auth.userId, auth.role, sessionOf(auth)],
+  });
+}
+
+/**
+ * POS-2 Done of one locked order (the only code that marks an order Done):
+ * the open lines and tickets Ready stamped with the caller (R-39), the order
+ * DONE, the audit ORDER / DONE (`via` RIDER_HANDOVER for a hand-over).
+ */
+export async function markDoneInTransaction(client: PoolClient, auth: AuthContext, input: {
+  orderId: string; kitchenStatusBefore: string; tickets: LockedTicket[]; via?: 'RIDER_HANDOVER';
+}): Promise<void> {
+  const open = input.tickets.filter(ticket => ticket.status !== 'READY');
+  if (open.length > 0) {
+    const lines = (await client.query<{ id: string; ticket_id: string }>({
+      name: 'pos2-handover-lines',
+      text: `UPDATE pos_order_line SET status = 'READY', ready_seq = ready_seq + 1, ready_at = clock_timestamp(), ready_by = $2
+             WHERE order_id = $1 AND status = 'NEW' RETURNING id, ticket_id`,
+      values: [input.orderId, auth.userId],
+    })).rows;
+    await client.query({
+      name: 'pos2-handover-tickets',
+      text: `UPDATE kds_ticket SET status = 'READY', ready_at = clock_timestamp(), ready_by = $2 WHERE order_id = $1 AND status = 'NEW'`,
+      values: [input.orderId, auth.userId],
+    });
+    for (const ticket of open) {
+      const lineIds = lines.filter(line => line.ticket_id === ticket.id).map(line => line.id).sort();
+      await appendTicketAudit(client, auth, ticket.id, input.orderId, 'HANDOVER_READY', lineIds);
+    }
+  }
+  await client.query({
+    name: 'pos2-order-done',
+    text: `UPDATE pos_order SET kitchen_status = 'DONE', ready_at = COALESCE(ready_at, clock_timestamp()), done_by = $2, done_at = clock_timestamp()
+           WHERE id = $1`,
+    values: [input.orderId, auth.userId],
+  });
+  await appendOrderAudit(client, auth, {
+    entityType: 'ORDER', entityId: input.orderId, action: 'DONE', before: { kitchen_status: input.kitchenStatusBefore },
+    after: { kitchen_status: 'DONE', forced_ticket_ids: open.map(ticket => ticket.id).sort(), ...(input.via ? { via: input.via } : {}) },
+  });
 }
 
 /** The answer and live rows with the versions the writer drew (6.1: answers carry live_version). */

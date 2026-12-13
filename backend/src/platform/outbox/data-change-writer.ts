@@ -200,8 +200,8 @@ export async function appendMenuChange(client: PoolClient, branchId: string, men
   if (result.rows.length !== 1) throw new DataChangeLockError();
 }
 
-/** POS-2 (pos-2-contract.md 9.1): the two POS types and their view permissions (also CHECKed in the database). */
-export const POS_VIEW_PERMISSION = { POS_ORDER: 'pos.order.view', KDS_TICKET: 'kds.ticket.view' } as const;
+/** POS-2 (pos-2-contract.md 9.1): the POS types and their view permissions (also CHECKed in the database); POS-4 (11.2) POS_RIDER. */
+export const POS_VIEW_PERMISSION = { POS_ORDER: 'pos.order.view', KDS_TICKET: 'kds.ticket.view', POS_RIDER: 'pos.rider.view' } as const;
 
 /** One POS row to publish: the record id and its strict live fields (without live_version, set here). */
 export interface PosChangeInput { id: string; fields: Record<string, unknown> }
@@ -217,25 +217,33 @@ export interface PosChangeInput { id: string; fields: Record<string, unknown> }
  * SQL from kds_ticket (the bump returns it), never from a JS argument
  * (security review MINOR 4); the upsert never changes a key's department.
  * Returns the new live_version of every record (decimal strings).
+ * POS-4 (pos-4-contract.md 11.2): `riders` (POS_RIDER rows, a third locked /
+ * bumped CTE on pos_rider), written after the rider is locked.
  */
 export async function appendPosChanges(
-  client: PoolClient, branchId: string, changes: { orders: PosChangeInput[]; tickets: PosChangeInput[] },
+  client: PoolClient, branchId: string, changes: { orders: PosChangeInput[]; tickets: PosChangeInput[]; riders?: PosChangeInput[] },
 ): Promise<Map<string, string>> {
   const orders = [...new Map(changes.orders.map(c => [c.id, c])).values()];
   const tickets = [...new Map(changes.tickets.map(c => [c.id, c])).values()];
+  const riders = [...new Map((changes.riders ?? []).map(c => [c.id, c])).values()];
   const versions = new Map<string, string>();
-  if (orders.length === 0 && tickets.length === 0) return versions;
+  if (orders.length === 0 && tickets.length === 0 && riders.length === 0) return versions;
   for (const order of orders) if (!isRecordLocked(client, 'POS_ORDER', order.id)) throw new DataChangeLockError();
   for (const ticket of tickets) if (!isRecordLocked(client, 'KDS_TICKET', ticket.id)) throw new DataChangeLockError();
+  for (const rider of riders) if (!isRecordLocked(client, 'POS_RIDER', rider.id)) throw new DataChangeLockError();
   const rows = [
     ...orders.map((change, i) => ({ ord: i + 1, entity_type: 'POS_ORDER', entity_id: change.id, view_permission: POS_VIEW_PERMISSION.POS_ORDER, fields: change.fields })),
     ...tickets.map((change, i) => ({
       ord: orders.length + i + 1, entity_type: 'KDS_TICKET', entity_id: change.id, view_permission: POS_VIEW_PERMISSION.KDS_TICKET, fields: change.fields,
     })),
+    ...riders.map((change, i) => ({
+      ord: orders.length + tickets.length + i + 1, entity_type: 'POS_RIDER', entity_id: change.id, view_permission: POS_VIEW_PERMISSION.POS_RIDER,
+      fields: change.fields,
+    })),
   ];
   const total = rows.length;
   const result = await client.query<{ entity_type: string; id: string; live_version: string }>({
-    name: 'live-data-pos-writer-v1',
+    name: 'live-data-pos-writer-v2',
     text: `WITH locked_o AS (
        SELECT id FROM pos_order WHERE id = ANY($1::uuid[]) AND branch_id = $3 ORDER BY id FOR UPDATE NOWAIT
      ), bumped_o AS (
@@ -246,9 +254,15 @@ export async function appendPosChanges(
      ), bumped_k AS (
        UPDATE kds_ticket h SET live_version = nextval('outbox_entity_seq') FROM locked_k l WHERE h.id = l.id
        RETURNING h.id, h.live_version, h.department_id
+     ), locked_r AS (
+       SELECT id FROM pos_rider WHERE id = ANY($7::uuid[]) AND branch_id = $3 ORDER BY id FOR UPDATE NOWAIT
+     ), bumped_r AS (
+       UPDATE pos_rider h SET live_version = nextval('outbox_entity_seq') FROM locked_r l WHERE h.id = l.id
+       RETURNING h.id, h.live_version, NULL::uuid AS department_id
      ), bumped AS (
        SELECT 'POS_ORDER'::text AS entity_type, id, live_version, department_id FROM bumped_o
        UNION ALL SELECT 'KDS_TICKET'::text, id, live_version, department_id FROM bumped_k
+       UNION ALL SELECT 'POS_RIDER'::text, id, live_version, department_id FROM bumped_r
      ), drawn AS (
        INSERT INTO data_change_cursor AS c (branch_id, last_seq) VALUES ($3, $4)
        ON CONFLICT (branch_id) DO UPDATE SET last_seq = c.last_seq + $4
@@ -270,7 +284,7 @@ export async function appendPosChanges(
        RETURNING d.entity_type, d.entity_id, d.live_version
      )
      SELECT w.entity_type, w.entity_id::text AS id, w.live_version::text AS live_version, pg_notify('data_change', $3) AS notified FROM written w`,
-    values: [orders.map(o => o.id).sort(), tickets.map(t => t.id).sort(), branchId, total, JSON.stringify(rows), nodeId()],
+    values: [orders.map(o => o.id).sort(), tickets.map(t => t.id).sort(), branchId, total, JSON.stringify(rows), nodeId(), riders.map(r => r.id).sort()],
   });
   // A record that is missing, of another branch or held by another transaction: refuse (rolls back).
   if (result.rows.length !== total) throw new DataChangeLockError();

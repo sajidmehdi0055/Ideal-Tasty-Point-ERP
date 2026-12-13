@@ -8,7 +8,7 @@ import { usePagedList } from '../../../lib/paging';
 import { listDays } from '../api';
 import { describePosError } from '../messages';
 import type { BusinessDay } from '../types';
-import { CloseDayDialog, useStartDay } from './DayDialogs';
+import { carriedText, CloseDayDialog, useStartDay } from './DayDialogs';
 import { shortDate } from './shared';
 
 /**
@@ -54,6 +54,11 @@ function DaysScreen() {
               Started {formatDateTime(day.opened_at)} by {day.opened_by_name}
               {day.closed_at ? ` · closed ${formatDateTime(day.closed_at)}${day.closed_by_name ? ` by ${day.closed_by_name}` : ''}` : ''}
             </span>
+            {day.riders_carried ? (
+              <span className="w-full text-[12.5px] font-semibold text-warning-700" data-testid={`day-carried-${day.id}`}>
+                {carriedText(day.riders_carried)}
+              </span>
+            ) : null}
             <span className="text-ink-secondary">
               {day.order_count} {day.order_count === 1 ? 'order' : 'orders'}
               {day.status === 'OPEN' && day.open_order_count > 0 ? ` · ${day.open_order_count} not Done` : ''}
