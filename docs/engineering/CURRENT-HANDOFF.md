@@ -2,7 +2,7 @@
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-14 (RCP-1 merged)._
+_Updated by the Master after every merge. Last update: 2026-12-14 (RCP-1 merged; owner dashboard research added)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -18,8 +18,9 @@ _Updated by the Master after every merge. Last update: 2026-12-14 (RCP-1 merged)
 **Next (one slice per chat, max 2 chats at once):**
 1. POS-6 — stock deducted at Ready by recipe from the department's location (needs POS-5 on main; RCP-1 is on main). Plan: pos-kds-purchaser-plan.md Part C; interface in rcp-1-prd-0-contract.md §9; spare rules in pos-5-contract.md.
 2. PUR-2 — Purchaser next part (needs PUR-1 on main; owner questions PKQ-15, PKQ-16 open — use recommended defaults if unanswered).
-3. Installation on the restaurant server PC (owner approvals first: plain HTTP on LAN, PostgreSQL 17 / Node 24 / Git install) → real data entry → store trial.
-4. After the trial: UX-1 / POS-7 (new POS design and themes, ADR-0024), UX-2, POS-8, CID-1, CRM-1.
+3. DASH-1 — Owner dashboard (owner PKQ-81/82: today's sales live, cash and riders, approvals and alerts, day/week/month charts; after POS-6, before the trial). Start from docs/research/owner-dashboard-research-2026-12-14.md (its owner questions D1–D6 go to the owner first).
+4. Installation on the restaurant server PC (owner approvals first: plain HTTP on LAN, PostgreSQL 17 / Node 24 / Git install) → real data entry → store trial.
+5. After the trial: UX-1 / POS-7 (new POS design and themes, ADR-0024), UX-2, POS-8, CID-1, CRM-1.
 
 **Owner items still open:** run `Run-Laptop-Test.cmd`; revoke the old OpenAI key in backend/.env; turn on auto-renew for idealtastypoint.com (expires 2027-02-23); plain-HTTP acceptance before installation; PKQ-15, PKQ-16, PKQ-71, PKQ-80 (defaults in force); PKQ-53..56, 58..65 (after trial); O-24 customer data retention.
 
