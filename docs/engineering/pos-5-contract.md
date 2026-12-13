@@ -1,12 +1,12 @@
 # POS-5 contract: discounts, cancellations, refunds of paid bills, approvals, the rider write-off, the day-close report
 
-Status: **DESIGN + CONTRACT for the parallel build** (Backend, Frontend-POS), **revision 1**. Nothing here is built yet.
+Status: **DESIGN + CONTRACT for the parallel build** (Backend, Frontend-POS), **revision 2** (2026-12-13: the owner's answers PKQ-44 … PKQ-48 to the open points O-2, O-3, O-6, O-16, and the Security / Design review of 2f8f2c0 applied — section 18). Nothing here is built yet.
 Date: 2026-12-13. Author: Architect / DB agent for the Master. Branch `feat/pos-5` (from `feat/pos-4` 7497004 = main with POS-1 … POS-3 + POS-4 riders and delivery, under final QA).
 Binding sources: [pos-kds-purchaser-plan.md](pos-kds-purchaser-plan.md) (A.7 point 4, B.7 R-70 … R-76, R-47, R-74, R-85 / R-86 / R-88, C.0.4, C.0.5, the POS-5 section and its acceptance 1 – 9; names and columns may change, rules may not); [pos-4-contract.md](pos-4-contract.md) (all, incl. 1.2 hooks, 2.4 lock order, 5.4 "sales vs cash", 12, O-21, O-22 and the build / integration notes 19 – 21); [pos-3-contract.md](pos-3-contract.md) (1.2 hooks, 2.4, 5.1 tax algorithm, 6.1 idempotency, 7 `writeBill`, 9.2 credit approval, 17 – 21); [pos-2-contract.md](pos-2-contract.md) (3.8, 6.7 Done, 12.3 "Cancellation and Seen (POS-5)"); the POS-2 … POS-4 code in `backend/src/pos` and `frontend/src/features/pos`; [live-data-events-contract.md](live-data-events-contract.md); [notifications-p1a-contract.md](notifications-p1a-contract.md), [notifications-p1b-contract.md](notifications-p1b-contract.md); [pos-waiter-kitchen-module.md](../requirements/pos-waiter-kitchen-module.md) (POS-20, POS-29, POS-31 … POS-36, POS-43); ADR-0005 (separation of duties), ADR-0014 / ADR-0015, ADR-0020 D-03, ADR-0021 (speed), ADR-0022 (LAN).
 
 Marks: **[technical]** = a routine technical choice made here; **[DEFAULT]** = a business-facing default chosen by the Architect or the Master as the safest reading, which the Master (and the owner) may change; every DEFAULT is listed in section 17. Rule ids (R-nn, PKQ-nn) are the plan's.
 
-Contents: 0 Owner answers · 1 Scope · 2 Database (exact SQL) · 3 Rules and where each is enforced · 4 Roles and permissions · 5 Money rules · 6 API · 7 The approval request · 8 Units of work · 9 The day-close report · 10 Live data · 11 Notifications · 12 Audit · 13 Printing · 14 Frontend · 15 Acceptance tests and speed · 16 Parallel build split · 17 Open points.
+Contents: 0 Owner answers · 1 Scope · 2 Database (exact SQL) · 3 Rules and where each is enforced · 4 Roles and permissions · 5 Money rules · 6 API · 7 The approval request · 8 Units of work · 9 The day-close report · 10 Live data · 11 Notifications · 12 Audit · 13 Printing · 14 Frontend · 15 Acceptance tests and speed · 16 Parallel build split · 17 Open points · 18 Security design review of 2f8f2c0 — how each finding is applied.
 
 ---
 
@@ -15,13 +15,20 @@ Contents: 0 Owner answers · 1 Scope · 2 Database (exact SQL) · 3 Rules and wh
 | Point | Owner's answer | Effect here |
 |---|---|---|
 | **PKQ-10** (2026-12-13) | "Discount / cancel: Manager khud counter par ho to bina kisi doosre ki manzoori ke kar sake?" — picked **"Haan, wajah ke saath (Recommended)"** — option description: "Record ke saath. Cashier hamesha manzoori le. Koi apni request khud approve na kare." | CONFIRMED: (a) a Manager / Owner at the counter discounts or cancels **directly**, with a reason, recorded (who, when, why, how much); (b) a **Cashier always asks**: an approval request goes to Owner / Manager through the P1 notifications (in-app decision with fresh figures; no lock-screen money decision, POS-3 Security M-2); (c) **nobody approves his own request** (database CHECK). DEFAULT (Master): "Manager / Owner" = a holder of the approve code of that action (`pos.discount.approve`, `pos.cancel.approve`, `pos.refund.approve`; Owner and Manager start with them, an Owner can take one from a Manager on the matrix); a refund of a paid bill is a cancellation after payment and follows the same rule with its own pair of codes (4.1, O-1) |
-| **PKQ-11** (2026-12-13) | Day-close reports — the owner picked **all four** options (as relayed by the Master; the form's exact wording is to be recorded word for word in OWNER-QUESTIONS.md and the plan B.10 by the Master): (1) sales by POS, cashier and order type; (2) payment methods and cash — cash, card, JazzCash / online, credit (udhaar) — with each shift's cash and difference; (3) discounts, cancellations and delivery-charge changes — who, when, why; (4) item sales, and riders' and credit outstanding | CONFIRMED: the day-close report has exactly these four sections (9). DEFAULT (Master): one screen / A4 detail report and an 80 mm printed summary, computed on demand from the day's records (fast SQL, nothing stored), visible to `pos.report.view` (Owner, Manager; R-75: a Cashier who closes the day sees the blockers, not the report); CSV export of each section |
-| PKQ-21 (2026-12-10) | "Jab bikri se stock kam hoga, to Lower Kitchen ki rozana ginti ka farq sirf zaya/kami (wastage) dikhayega. Theek hai?" — "Haan, theek (Recommended)" | Food cancelled after the kitchen made it is recorded as **wastage** (stage AFTER_READY / AFTER_DONE, with its reason); POS-5 writes no stock; POS-6 reverses the deduction of a line cancelled after Ready (R-88) — the hook is 5.3 |
+| **PKQ-11** (2026-12-13) | "Din band hone par kaun si reports chahiyen?" — the owner picked **all four** options. Option labels **as relayed by the Master** (the form's Roman Urdu labels were not relayed; the plan B.10 has no option list): (1) sales by POS, cashier and order type; (2) payment methods and cash — cash, card, JazzCash / online, credit (udhaar) — with each shift's cash and difference; (3) discounts, cancellations and delivery-charge changes — who, when, why; (4) item sales, and riders' and credit outstanding. Recorded the same way in OWNER-QUESTIONS.md, the plan B.10 and the requirements | CONFIRMED: the day-close report has exactly these four sections (9). DEFAULT (Master): one screen / A4 detail report and an 80 mm printed summary, computed on demand from the day's records (fast SQL, nothing stored), visible to `pos.report.view` (Owner, Manager; R-75: a Cashier who closes the day sees the blockers, not the report); CSV export of each section |
+| PKQ-21 (2026-12-10) | "Jab bikri se stock kam hoga, to Lower Kitchen ki rozana ginti ka farq sirf zaya/kami (wastage) dikhayega. Theek hai?" — "Haan, theek (Recommended)" | Read with PKQ-46 / PKQ-47 (below): a cancellation is **never wastage by itself**; food already made is kept as a **spare** for another customer; only a spare a Manager marks Wasted (or one left unused at day close) is "Unused spare (counted as wastage)". POS-5 writes no stock; the R-88 hook is 5.3 |
 | PKQ-27 (2026-12-11) | "Naya chhota order banayein" — "Paid bill kabhi nahi badalta; naya token, naya bill." | A paid bill row is **never touched** by POS-5: a refund is a new numbered document linked to the bill and to the payment parts it reverses; a "void" is a bill refunded in full (derived, not a status) |
 | PKQ-41 (2026-12-12) | "Haan, cashier badal sake" — "Wajah likh kar, record ke saath." | The delivery charge changes (POS-4 `pos_delivery_charge_change`) are listed in report section (3) with who, when, why, old and new |
 | PKQ-43 (2026-12-12) | "Manager din band kar sake (Recommended)" | Carried rider orders: their sale counts in the order's day, their cash in the day the rider pays (O-22 decided, 5.7); a rider who never returns is written off by a Manager / Owner (O-21 designed, 5.5) |
 | PKQ-07 (2026-12-11) | "Tax abhi ni ha magr bad ma lagna ga" | Tax is off now; when it is on, the **discount is taken before tax** (5.1, vectors), and a refund carries its share of the bill's tax (5.4) |
 | PKQ-28 (2026-12-11) | "Cashier bhi" (day close) | A Cashier still closes the day; POS-5 adds "no request waiting" to the refusals (R-75) |
+| **PKQ-44** (O-2; form of 2026-12-13) | "Card ya JazzCash se diye gaye paise refund par cash mein wapas diye ja sakte hain?" Options: "Nahi, usi tareeqe se wapas (Recommended)" — description: "Card ka refund card/JazzCash par; drawer se cash nahi nikalta, chori ka rasta band."; "Haan, Manager ijazat se cash" — description: "Manager/Owner manzoor kare to cash drawer se wapas." Picked **"Haan, Manager ijazat se cash"** (not the recommendation) | CONFIRMED: money paid by card or JazzCash may be given back in cash from the drawer when a Manager / Owner allows it. DEFAULT (Master): only with an approver holding `pos.refund.approve`, never self-approved, reason required — a Cashier **asks** (approval request), an approver acts directly with a reason; the cash still comes out of the refunding cashier's own open shift and never above the drawer; the part records the original method (`method_kind`) and the paid-out method (`payout_kind`); the day report shows it separately as **"Card/JazzCash refunded as cash"**; a credit (udhaar) part is never paid out in cash (5.4) |
+| **PKQ-45** (O-3; same form) | "Kitne purane bill ka refund ho sakta hai?" Options: "Koi had nahi, har refund manzoori aur record ke saath (Recommended)"; "Sirf aaj ke bill" — description: "Din band hone ke baad refund nahi."; "Sirf 7 din tak" — description: "Hafte se purane bill ka refund nahi." Picked **"Sirf 7 din tak"** (not the recommendation) | CONFIRMED: a bill older than a week is not refunded. DEFAULT (Master): counted in business days, inclusive — a bill of business date D is refunded only while the refund's business day (the OPEN day, a Karachi date) is ≤ D + 7 (bill of 1 Nov → last refund day 8 Nov; on 9 Nov refused); API `409 REFUND_TOO_OLD` and a database refusal; for everyone, the Owner included; no override (5.4) |
+| **PKQ-46** (O-6; same form) | "Kitchen ne Ready dabane se pehle order cancel ho jaye (khana shayad ban raha tha), to kya use zaya (wastage) likha jaye?" Options: "Nahi, sirf Ready ke baad wala zaya (Recommended)"; "Haan, kitchen ko bheja hua har cancel zaya". The owner **typed**: "ni zaya ni wo dosry kisi ko serve o sakta ha" | CONFIRMED: food cancelled before Ready is not wastage; it can be served to someone else. Nothing is recorded for it beyond the cancellation (stage BEFORE_READY) |
+| **PKQ-47** (O-6 follow-up; same form) | "Aap ne kaha Ready se pehle cancel hua khana zaya nahi, kisi aur ko serve ho sakta hai. Agar kitchen Ready daba chuka ho (khana tayyar pada hai) aur phir order cancel ho, to?" Options: "Kisi aur ko serve ho sake, zaya na likho (Recommended)" — description: "Department screen par 'Cancel — dobara istemal' dikhe; agle order mein lag jaye, zaya nahi."; "Ready ke baad wala zaya"; "Kitchen/Manager har dafa chune". The owner **typed**: "yar agar tyr ni howa to koi masla ni agr tayar ho gya to kisi aor customer ko dia ja sakta ha" | CONFIRMED: food cancelled after it was made is not wastage either: it can be given to another customer. DEFAULT (Master): no cancellation is wastage by itself; an AFTER_READY cancel (and an AFTER_DONE cancel whose food came back) creates a **spare** (department, item, size, quantity; no stock reversal); the department screen shows "Spare: 2 × Chicken Biryani (cancelled #45)"; **"Use spare"** marks a new line of the same item and size Ready from it and links it (POS-6 deducts nothing for a linked line); a spare not used is marked **Wasted** by a Manager with a reason; spares still open at day close are listed in the close dialog, do not block it and are closed as wasted ("Unused at day close"); the report shows them as "Unused spare (counted as wastage)"; a rider-out whole cancel follows the same rule unless the food stayed with the rider (5.3) |
+| **PKQ-48** (O-16; same form) | "Rider jo paise ya khula wapas na laye aur Manager write-off kare, us ka kya ho?" Options: "Sirf record ho, report mein nazar aaye (Recommended)" — description: "Rider ke naam record aur din ki report mein; tankhwah se katoti baad mein HR mein."; "Rider ke khate mein qarz ban jaye" — description: "Rider par baqaya chalta rahe jab tak woh ada na kare." The owner **typed**: "a aorb dono" | CONFIRMED: both — the write-off is recorded and shown in the report, **and** it becomes the rider's debt until he pays it. DEFAULT (Master): debt = Σ his write-offs − Σ his debt payments (never stored); he pays at any POS: cash into the receiving cashier's own shift, linked to a numbered debt payment (not a bare cash in), idempotent, receipt printed, never more than he owes; the Riders page shows "Owes from write-off Rs …"; switching off a rider who owes warns but is allowed; salary deduction is HR's, later (note only); written-off orders stay sold-but-unpaid in the order's day; a debt payment is cash in the day it is received (5.5) |
+
+PKQ-44 … PKQ-48 were asked in the owner's question form of 2026-12-13; only the question, the options shown, the picked option (or the typed text) are CONFIRMED, everything else in the Effect column is DEFAULT (Master). PKQ-10 and PKQ-11 are recorded with them in OWNER-QUESTIONS.md, the plan B.10 and [pos-waiter-kitchen-module.md](../requirements/pos-waiter-kitchen-module.md). O-1 (a Manager refunds directly, cash included, with a reason) stays DEFAULT, consistent with PKQ-10 and PKQ-44.
 
 The earlier answers stand: PKQ-05 (Pay & Send; send first, pay later), PKQ-06 / PKQ-36 (the cashier closes his own shift seeing the figures; a difference needs a reason), PKQ-08 / PKQ-32 … PKQ-38 (credit and its approval), PKQ-09 / PKQ-39 … PKQ-43 (riders), PKQ-29 (screens stay signed in).
 
@@ -31,22 +38,22 @@ The earlier answers stand: PKQ-05 (Pay & Send; send first, pay later), PKQ-06 / 
 
 ### 1.1 In scope
 
-**Discounts** (R-70, POS-33): AMOUNT or PERCENT, on one item or deal line, or on the whole order (its items after cancellations and line discounts; never the delivery charge), **before payment only** (after payment: a refund); one active discount per line and one per order; removable while unpaid; 100 % = complimentary. **Cancellations** (R-37, R-70, R-74, POS-31): of a quantity of an item line, of a whole deal (with its parts), or of the whole order; **before the kitchen made it** (BEFORE_READY), **after** (AFTER_READY: wastage), or after hand-over (AFTER_DONE: wastage); the department screen shows the cancel (struck through, quantity reduced, alert and sound) until **"Seen"**; an order out with a rider is cancelled only as a whole and leaves his outstanding (plan acceptance 5). **Refunds of paid bills** (R-46, POS-29, POS-32): full or partial, one part per payment part reversed (same method); **cash out of the refunding cashier's own open shift, never more than the drawer**; credit back into the customer's ledger (REVERSAL); card / online recorded with a reference; optionally with a cancellation of the lines that came back (the kitchen sees it when the order is not Done). **Approval requests** (R-71, R-73, PKQ-10): DISCOUNT / CANCEL / REFUND, PENDING → APPROVED / REJECTED / WITHDRAWN / STALE, one waiting request per order, re-checked under lock against the order as it was when asked, idempotent decisions, in-app approval with fresh figures, notifications to the approvers. **Rider write-off** (POS-4 O-21): a Manager / Owner writes off the OUT orders and the unreturned change of a rider who never came back, with a reason. **Day close** (R-75): refused while any request waits; the "day closed" notification. **The day-close report** (PKQ-11, R-76): sales by POS / cashier / order type; payment methods, cash and every shift's difference; discounts, cancellations, refunds, delivery-charge changes, write-offs and decisions (who, when, why); item sales; riders' and credit outstanding; screen / A4 detail, 80 mm summary, CSV.
+**Discounts** (R-70, POS-33): AMOUNT or PERCENT, on one item or deal line, or on the whole order (its items after cancellations and line discounts; never the delivery charge), **before payment only** (after payment: a refund); one active discount per line and one per order; removable while unpaid; 100 % = complimentary. **Cancellations** (R-37, R-70, R-74, POS-31): of a quantity of an item line, of a whole deal (with its parts), or of the whole order; **before the kitchen made it** (BEFORE_READY), **after** (AFTER_READY: the food is kept as a **spare** for another customer, PKQ-47), or after hand-over (AFTER_DONE: a spare when the food came back); a spare is used for a new line of the same item ("Use spare") or marked Wasted by a Manager (unused at day close: wasted by the close); the department screen shows the cancel (struck through, quantity reduced, alert and sound) until **"Seen"**; an order out with a rider is cancelled only as a whole and leaves his outstanding (plan acceptance 5). **Refunds of paid bills** (R-46, POS-29, POS-32): full or partial, of a bill **at most 7 business days old** (PKQ-45), one part per payment part reversed (same method, or a card / JazzCash part paid out **in cash with an approver's permission**, PKQ-44); **cash out of the refunding cashier's own open shift, never more than the drawer**; credit back into the customer's ledger (REVERSAL); card / online recorded with a reference; optionally with a cancellation of the lines that came back (the kitchen sees it when the order is not Done). **Approval requests** (R-71, R-73, PKQ-10): DISCOUNT / CANCEL / REFUND, PENDING → APPROVED / REJECTED / WITHDRAWN / STALE, one waiting request per order, re-checked under lock against the order as it was when asked, idempotent decisions, in-app approval with fresh figures, notifications to the approvers. **Rider write-off** (POS-4 O-21): a Manager / Owner writes off the OUT orders and the unreturned change of a rider who never came back, with a reason; the amount becomes the **rider's debt** (PKQ-48), paid back at any POS. **Unpaid-bill prints** are recorded (Security review M-3) so that a discount after one is shown to the approver and flagged in the report. **Day close** (R-75): refused while any request waits; the "day closed" notification. **The day-close report** (PKQ-11, R-76): sales by POS / cashier / order type; payment methods, cash and every shift's difference; discounts, cancellations, refunds, delivery-charge changes, write-offs and decisions (who, when, why); item sales; riders' and credit outstanding; screen / A4 detail, 80 mm summary, CSV.
 
 ### 1.2 Out of scope (and the hook left for each)
 
 | Out | Slice | Hook |
 |---|---|---|
-| Stock reversal of a line cancelled after Ready (R-88); wastage quantities | POS-6 | `pos_cancellation_line.stage` (AFTER_READY / AFTER_DONE) and `ready_seq` (the Ready the deduction belongs to), `quantity`; POS-6 deducts `quantity − cancelled before Ready` at Ready and reverses `quantity` of every AFTER_READY / AFTER_DONE cancellation line once (idempotent per cancellation line). Whichever of POS-5 / POS-6 is built second wires the call into the cancellation's transaction (plan POS-5 "Stock effect") |
+| Stock effect of cancellations and spares (R-88) | POS-6 | PKQ-47 replaces the R-88 reversal: food cancelled after Ready is **not** reversed (it stays made, as a spare). POS-6 deducts a line at its Ready (`ready_seq`) for the quantity left then; a cancellation line BEFORE_READY needs nothing (never deducted); an AFTER_READY / AFTER_DONE line keeps its deduction (the spare is that food); a line marked Ready **from a spare** (`pos_spare_use` with its `ready_seq`) is **not deducted** (its food was deducted at the first Ready); a spare marked Wasted needs nothing further (already deducted; it shows as wastage in the report and explains the count difference, R-86). Whichever of POS-5 / POS-6 is built second wires the call (plan POS-5 "Stock effect") |
 | Discount limits per role without approval (POS-33 "who may give how much"); promo codes; loyalty | later (owner) | PKQ-10 makes every Cashier discount an approval; a limit would let the request route skip approval below a threshold (`pos_discount` unchanged) |
 | Escalation of a request nobody decides (POS-34, POS-35) | P1c | requests never expire (O-9); the outbox events are the escalation points |
 | Partial cancellation of a deal (one of its pizzas) | later | a deal is cancelled whole (O-7) |
-| Rider ledger / salary deduction of a shortfall | Delivery / HR (Q-024) | `pos_rider_writeoff` (rider, amounts, reason, by, when) is an append-only fact a ledger can read |
+| Salary deduction of a rider's debt | HR (Q-024) | PKQ-48: the debt lives in POS (`pos_rider_debt(rider)` = Σ write-offs − Σ `pos_rider_debt_payment`); HR may later read it and record a deduction as a debt payment of its own kind (note only) |
 | Paying a customer's advance back in cash (POS-3 O-25) | later | a credit refund that leaves an advance stays an advance (5.4) |
 | Multi-day and period reports (week, month), export to Accounts | later | the day report's SQL takes one day; a period report groups the same statements over a range of days |
 | Lock-screen (one-tap) approval of a discount / cancel / refund | later, if the owner asks | the P1b token CHECK stays `REQUISITION` only (POS-3 M-2) |
 
-**Module:** POS (`backend/src/pos/`, `frontend/src/features/pos/`, `frontend/src/features/kitchen-screen/` for the "Seen" button). Platform changes (authorised here, additive): three approval event definitions with their resolves and `pos.day_closed` (`notifications/domain/templates.ts`, payload allow-list, lock-screen text), the entity types `POS_APPROVAL_REQUEST` and `POS_BUSINESS_DAY` (outbox writer `ENTITY_TYPES`), `APPROVER_CODES` += the three approve codes (`identity/domain/approver.ts`, approval-phone eligibility only; the lock-screen Approve stays requisition-only), the POS_ORDER and KDS_TICKET strict live schemas (`pos/domain/order-live.ts`). Nothing from Inventory.
+**Module:** POS (`backend/src/pos/`, `frontend/src/features/pos/`, `frontend/src/features/kitchen-screen/` for the "Seen" button). Platform changes (authorised here, additive): three approval event definitions with their resolves, `pos.day_closed` and `pos.rider_written_off` (INFO to Owners) (`notifications/domain/templates.ts`, payload allow-list, lock-screen text), the entity types `POS_APPROVAL_REQUEST`, `POS_BUSINESS_DAY` and `POS_RIDER_WRITEOFF` (outbox writer `ENTITY_TYPES`), the live type `KDS_SPARE` (live-data contract and writer), two STATION routes in `identity/api/station-guard.ts` `STATION_ALLOWED_ROUTES` (16 item 2), the Owner-only code `pos.writeoff.alert`, `APPROVER_CODES` += the three approve codes (`identity/domain/approver.ts`, approval-phone eligibility only; the lock-screen Approve stays requisition-only), the POS_ORDER and KDS_TICKET strict live schemas (`pos/domain/order-live.ts`). Nothing from Inventory.
 
 ---
 
@@ -58,37 +65,49 @@ The earlier answers stand: PKQ-05 (Pay & Send; send first, pay later), PKQ-06 / 
 |---|---|---|
 | `pos_discount` | one discount: order, line (or none = the order), AMOUNT / PERCENT, value, `base_amount` and `amount` fixed when given, reason, requested by, approved by + request (or both empty = direct), ACTIVE / REMOVED | insert: the order unpaid, not cancelled, never handed to a rider, no credit approval waiting, no other request waiting (unless it is the request it carries out); a line of the order that is ITEM / DEAL and not fully cancelled; base = what is left now; `amount` = `pos_discount_amount(base, kind, value)`; AMOUNT ≤ base; PERCENT ≤ 100; approver ≠ requester; one ACTIVE per line and one per order (unique indexes). Update: only ACTIVE → REMOVED once (who, why), while unpaid and not with a rider. Never deleted |
 | `pos_cancellation` | one cancel action: order, scope LINES / ORDER, reason, amount (Σ lines), requested by, approved by + request, `refund_id` (paid order) | the order locked; no credit approval waiting; an unpaid order without a refund, a paid one only with a refund of this transaction; an order OUT with a rider only scope ORDER (its hand-over → CANCELLED in this transaction); not an order written off with its rider; one scope ORDER per order; at COMMIT: lines exist and add up, a cancelled deal took all its parts, ORDER left nothing and closed the order (Done), LINES left something, every ticket line fully cancelled before Done is CANCELLED, the order's kitchen status agrees with its tickets, no hand-over left OUT. Insert-only |
-| `pos_cancellation_line` | one line it cancels: quantity, amount (selling value), `stage` BEFORE_READY / AFTER_READY / AFTER_DONE, `ready_seq`, `ticket_id` (when the screen must see it), "Seen" (`seen_by`, `seen_at`) | at most what is left of the line; a DEAL only whole, its parts only whole and with it; a discounted ITEM line only whole; amount, stage, ready_seq and ticket as the line is now; only "Seen" changes, once, by the line's department (a STATION of another department is refused). Never deleted |
-| `pos_refund` | refund document REFUND n: bill, order, the OPEN day, the refunding cashier's shift (with a cash part), refunded by, approved by + request, amount, `tax_amount` (its share), reason | the bill locked (refunds of one bill one at a time); Σ refunds ≤ bill total; `tax_amount` = `pos_refund_tax(…)`; the shift is the refunder's own open shift in the refund's day; approver ≠ refunder; at COMMIT: parts = amount, every cash part is a REFUND cash entry, every credit part a REVERSAL ledger entry. Insert-only, numbered |
-| `pos_refund_part` | one part per payment part reversed: the payment, its method kind and name (and customer), amount, reference | the payment belongs to the refunded bill; same kind / name / customer; Σ parts of one payment ≤ its amount; a CASH part only with a shift. Insert-only |
-| `pos_approval_request` | AR n: kind DISCOUNT / CANCEL / REFUND, order, bill (REFUND), shift (REFUND with cash), requested by, `action` (the exact body to carry out), amount, bill total before / after, `basis` (the order's fingerprint when asked), reason, status, decided by / at / in which transaction, decision note | insert PENDING with `basis` = `pos_order_fingerprint(order)` now, no credit approval waiting, a REFUND names the order's bill and (cash) the requester's own open shift; one PENDING per order (unique index); PENDING → APPROVED (only while the order is still in its basis state; at COMMIT exactly one document carries it out) / REJECTED / WITHDRAWN (by the requester) / STALE (only when the order changed), once; decider ≠ requester. Never deleted |
-| `pos_rider_writeoff`, `pos_rider_writeoff_line` | write-off W n of a rider: the OPEN day, by, reason, orders total, change total; one line per OUT hand-over (at its amount due) or per slip whose change is not back (at its change) | in the OPEN day; the rider locked; each hand-over OUT and his (its order locked first, POS-4 2.4), each slip his and its change not back; one line per hand-over / slip ever; at COMMIT totals = lines and each hand-over taken is WRITTEN_OFF by it. Insert-only, numbered |
+| `pos_cancellation_line` | one line it cancels: quantity, amount (selling value), `stage` BEFORE_READY / AFTER_READY / AFTER_DONE, `ready_seq`, `ticket_id` (when the screen must see it), "Seen" (`seen_by`, `seen_at`) | at most what is left of the line; a DEAL only whole, its parts only whole and with it; a discounted ITEM line only whole; amount, stage, ready_seq and ticket as the line is now; only "Seen" changes, once, by the line's department (a STATION of another department is refused with its own message); at COMMIT every AFTER_READY ITEM / DEAL-part line has its spare (PKQ-47); an approved cancellation cancels exactly the lines asked (M-1). Never deleted |
+| `pos_spare` (new, PKQ-46 / PKQ-47) | food already made for a cancelled line: the cancellation line (one spare per line), the OPEN day, department, menu item, size, quantity; OPEN → USED / WASTED (closed by, at, reason) | insert: a cancellation line of this transaction, not BEFORE_READY, not a deal line (its parts carry the food), same department / item / size / quantity, in the OPEN day; update once: USED only when its uses add up to its quantity, WASTED only with uses < quantity and a reason, never by a STATION / KITCHEN user; a day does not close with an OPEN spare (the close wastes them first). Never deleted |
+| `pos_spare_use` (new) | "Use spare": a spare given to a new line: spare, line, its `ready_seq`, quantity, used by | the spare OPEN (locked); the line not a deal line, of the same size, department and day, marked Ready **in this transaction by the same user** (`ready_seq` = the line's); the quantity = what is left of the line ≤ what is left of the spare; one use per (line, Ready); at COMMIT the spare is USED exactly when fully used. Insert-only |
+| `pos_refund` | refund document REFUND n: bill, order, the OPEN day, the refunding cashier's shift (with a cash payout), refunded by, approved by + request, amount, `tax_amount` (its share), reason | the bill locked (refunds of one bill one at a time); the bill's business date ≥ the refund day's − 7 (PKQ-45); Σ refunds ≤ bill total; `tax_amount` = `pos_refund_tax(…)`; the shift is the refunder's own open shift in the refund's day; approver ≠ refunder; an approved refund has the request's amount, bill and shift (M-1); at COMMIT: parts = amount, every cash payout is a REFUND cash entry, every credit part a REVERSAL ledger entry, an approved refund's parts = the request's parts (payment, amount, payout) and it has a cancellation exactly when one was asked. Insert-only, numbered |
+| `pos_refund_part` | one part per payment part reversed: the payment, its method kind and name (and customer), amount, **`payout_kind`** (how it is paid back), reference | the payment belongs to the refunded bill; same kind / name / customer; `payout_kind` = the method, or CASH for a CARD / ONLINE part (PKQ-44; never for CREDIT); a reference only on a CARD / ONLINE payout; Σ parts of one payment ≤ its amount; a cash payout only with a shift. Insert-only |
+| `pos_approval_request` | AR n: kind DISCOUNT / CANCEL / REFUND, order, bill (REFUND), shift (REFUND with cash), requested by, `action` (the exact body to carry out), amount, bill total before / after, `basis` (the order's fingerprint when asked), reason, status, decided by / at / in which transaction, decision note | insert PENDING with `basis` = `pos_order_fingerprint(order, kind ≠ DISCOUNT)` now (with the lines' kitchen stage for CANCEL / REFUND and the tax setting, MINOR-4), the requester not a STATION / KITCHEN user, no credit approval waiting, a REFUND names the order's bill and (cash) the requester's own open shift; one PENDING per order (unique index); PENDING → APPROVED (only while the order is still in its basis state; at COMMIT exactly one document carries it out) / REJECTED / WITHDRAWN (by the requester) / STALE (only when the order changed), once; decider ≠ requester. Never deleted |
+| `pos_rider_writeoff`, `pos_rider_writeoff_line` | write-off W n of a rider: the OPEN day, by, reason, orders total, change total, `before_due_confirmed`; one line per OUT hand-over (at its amount due) or per slip whose change is not back (at its change) | in the OPEN day; never by a STATION / KITCHEN user; the rider locked; each hand-over OUT, his and **not paid before** (MINOR-5), its due time passed unless the write-off carries the explicit "write off before due time" confirmation; each slip his and its change not back; one line per hand-over / slip ever; at COMMIT totals = lines and each hand-over taken is WRITTEN_OFF by it. Direct only (no request kind). Insert-only, numbered; its total becomes the rider's debt (PKQ-48) |
+| `pos_rider_debt_payment` (new, PKQ-48) | RIDER_DEBT n: rider, the receiving cashier's shift, received by, amount, note, retry key | the shift OPEN and the receiver's; the rider locked; amount ≤ his debt now (`pos_rider_debt`); at COMMIT its RIDER_DEBT cash entry (same amount, same shift) exists. Insert-only, numbered |
+| `pos_unpaid_print` (new, M-3) | one print of an unpaid bill: order, total printed, printed by, at | the order unpaid and not cancelled whole; the total = the bill of this moment (5.1); never by a STATION / KITCHEN user. Insert-only; written with the audit row ORDER / PRINT_UNPAID |
 | `pos_action_request` | `Idempotency-Key` of the four POS-5 POST routes | (branch, user, key) → exactly one result (discount, cancellation, refund, write-off or approval request); insert-only |
 | `pos_bill` (changed) | + `cancelled_total`; `discount_total` lifted from "= 0" | CHECKs: base = subtotal − cancelled + delivery − discount (discount before tax); tax and total on that base; cancelled ≤ subtotal, discount ≤ subtotal − cancelled; beside guard: both equal the order's now (`pos_order_cancelled_total`, `pos_order_discount_total`); no bill for a cancelled order or one written off with its rider; none while a request of the order waits. The row itself never changes (POS-3) |
 | `pos_order_line`, `kds_ticket` (changed) | line status NEW / READY → **CANCELLED** (final); ticket status + **CANCELLED** | a line becomes CANCELLED only when a cancellation of this transaction cancelled all of it (re-created POS-2 guard); a ticket is CANCELLED exactly when every line of it is (re-created POS-2 check); both keep their Ready time if they had one |
 | `pos_rider_handover` (changed) | + `cancelled_total`, `discount_total` in the snapshot; status + CANCELLED / WRITTEN_OFF (`cancellation_id`, `writeoff_id`, `closed_at`) | the snapshot is the bill after cancellations and discount; OUT → CANCELLED with the order's whole cancellation, OUT → WRITTEN_OFF with a write-off, of this transaction, once; no hand-over while a request waits or of a cancelled order (re-created POS-4 guard) |
-| `pos_cash_entry` (changed) | + kind **REFUND** (−, `refund_part_id`) | a cash refund part of this transaction, out of the refund's shift, never more than the drawer |
+| `pos_cash_entry` (changed) | + kind **REFUND** (−, `refund_part_id`); + kind **RIDER_DEBT** (+, `rider_debt_payment_id`) | REFUND: a cash payout of a refund part of this transaction (a CASH part, or a CARD / ONLINE part paid out in cash), out of the refund's shift, never more than the drawer; RIDER_DEBT: the debt payment of this transaction, its amount, into its shift |
 | `pos_customer_ledger` (changed) | + kind **REVERSAL** (−, `refund_part_id`) | a credit refund part of this transaction, for its customer and amount, written by the refunder; below zero is an advance |
-| `pos_business_day` (changed) | | re-created POS-4 guard: an order cancelled whole or written off with its rider is not "unpaid"; beside guard: not closed while any request of the branch waits (R-75) |
+| `pos_business_day` (changed) | | re-created POS-4 guard: an order cancelled whole or written off with its rider is not "unpaid"; beside guards: not closed while any request of the branch waits (R-75), nor while a spare of the day is OPEN (the close wastes them first, PKQ-47) |
 | `pos_rider_slip` (beside guard), POS-4 functions | | written-off change is never received back; `pos_riders_out_digest` / `pos_riders_out_matches` / `pos_guard_business_day_riders` re-created: written-off change is no longer "out" |
 | `pos_shift`, `pos_credit_request` (beside guards) | | a shift named by a waiting refund request does not close; no credit request while an approval request of the order waits (and the other way round) |
-| `pos_doc_counter`, `pos_money_audit`, `kds_ticket_audit`, `outbox_event` / `notification` / `notification_action` (changed CHECKs) | + APPROVAL, REFUND, RIDER_WRITEOFF; + DISCOUNT, CANCELLATION, REFUND, APPROVAL_REQUEST, RIDER_WRITEOFF entity types and their actions; + CANCEL_SEEN; + POS_APPROVAL_REQUEST, POS_BUSINESS_DAY | append-only |
+| `pos_doc_counter`, `pos_money_audit`, `kds_ticket_audit`, `outbox_event` / `notification` / `notification_action`, `data_change` (changed CHECKs) | + APPROVAL, REFUND, RIDER_WRITEOFF, RIDER_DEBT; + DISCOUNT, CANCELLATION, REFUND, APPROVAL_REQUEST, RIDER_WRITEOFF, RIDER_DEBT_PAYMENT, SPARE entity types and their actions, ORDER / PRINT_UNPAID; + CANCEL_SEEN, SPARE_USED; + POS_APPROVAL_REQUEST, POS_BUSINESS_DAY, POS_RIDER_WRITEOFF; live + KDS_SPARE (scoped to the spare's department, `kds.ticket.view`) | append-only; the platform lists (outbox, notification, notification action, data change) are widened **relative to their current definition** and Down removes only POS-5's values (MINOR-1, 16) |
 
 Money `numeric(14,2)`; ids `uuid` made by the service; child rows reach parents through composite foreign keys with `branch_id`; nothing of POS-5 is ever deleted (triggers refuse DELETE / TRUNCATE for every role, the schema owner included; the runtime role has no DELETE grant).
 
 **Design choice — the order keeps what was sold; cancellations and discounts are rows.** POS-2's guards keep every line as sold and refuse any change of a Done order, while a dine-in order is often Done (served) before it is paid and still needs a line taken off. So `pos_order.items_total` keeps its POS-2 meaning (Σ lines as sent, never lowered), every cancellation is an insert-only `pos_cancellation_line`, every discount an insert-only `pos_discount`, and the bill's figures come from three STABLE functions read after the order is locked: `pos_order_cancelled_total(order)` (Σ cancellation lines not written with a refund), `pos_order_discount_total(order)` and POS-4's `pos_order_delivery_charge(order)` — the pattern of PKQ-41. A ticket line's kitchen status becomes CANCELLED only so that the ticket and the department screen follow it (and only while the order is not Done); the money never depends on it. No POS-2 / POS-3 order or bill guard changes: the bill keeps `subtotal = items_total` (POS-3 bill guard and deferred check unchanged) and gains `cancelled_total` beside `discount_total`.
 
-**Design choice — an approval is checked against the order "as asked" (fingerprint).** A request stores `basis` = `pos_order_fingerprint(order)`: md5 of the items total and batch, payment, delivery charge now, every discount (id + status), every cancellation line, every refund and the hand-over status. Approve re-reads it under the order lock; if anything changed (items added, a charge change, another discount, a refund…), the approval is refused as **stale** and the request is closed STALE (the cashier asks again with fresh figures). The guard enforces both directions (APPROVED only while equal, STALE only when different), so a stale approval cannot be forced and a valid request cannot be marked stale. This is the POS-3 M-1 lesson generalised (no stale money approval).
+**Design choice — an approval is checked against the order "as asked" (fingerprint).** A request stores `basis` = `pos_order_fingerprint(order, kitchen)`: md5 of the items total and batch, payment, delivery charge now, the POS tax setting (mode / rate / label), for a CANCEL or REFUND request every line's id, kitchen status and `ready_seq` (MINOR-4: a Ready after the request changes the stage the approver saw; a DISCOUNT request ignores kitchen progress), every discount (id + status), every cancellation line, every refund and the hand-over status. Approve re-reads it under the order lock; if anything changed (items added, a charge change, another discount, a refund…), the approval is refused as **stale** and the request is closed STALE (the cashier asks again with fresh figures). The guard enforces both directions (APPROVED only while equal, STALE only when different), so a stale approval cannot be forced and a valid request cannot be marked stale. This is the POS-3 M-1 lesson generalised (no stale money approval).
+
+**Design choice — an approval carries out exactly what was asked (Security review M-1).** The document of an approval must equal the request, not only name it: `pos_check_approval_link` compares the document's money with the request's `amount`; a discount must have the request's line, kind and value; a cancellation the request's scope and the same set of (line, quantity) (`pos_cancellation_matches`, deal parts follow their deal); a refund the request's shift and bill, and at COMMIT the same set of (payment, amount, payout) and a cancellation exactly when one was asked; the cancellation written with a refund has the refund's requester, approver and request. So a 10 % request cannot be executed as 100 %, nor a 700 cash refund as 700 cash + 1 000 card (both tested, 2.6).
+
+**Design choice — no money decision by a screen account (MINOR-3).** Permission checks stay in the API (POS-2 … POS-4 precedent); the database adds one role backstop: `pos_check_money_actor` refuses a STATION or KITCHEN user as requester, decider, discount giver / remover, canceller, refunder, writer of a write-off, spare waster or unpaid-bill printer.
+
+**Design choice — spares instead of wastage (PKQ-46 / PKQ-47).** A cancellation never creates wastage. Food already made (AFTER_READY; AFTER_DONE when it came back) becomes a `pos_spare` row of its department; "Use spare" on the department screen marks a new line of the same size Ready and writes a `pos_spare_use` in the same transaction (the line's `ready_seq` ties the use to that Ready: POS-6 skips its deduction); a spare not used is WASTED by a Manager with a reason, or by the day close. Wastage in the report is the value of wasted spares only.
+
+**Design choice — the rider's debt is computed, never stored (PKQ-48).** `pos_rider_debt(rider)` = Σ write-offs (orders + change) − Σ debt payments. A payment is a numbered `pos_rider_debt_payment` with its own cash-entry kind RIDER_DEBT (not a bare CASH_IN), so the drawer, the receipt and the report all point to the debt.
 
 **Design choice — one waiting request per order, and waiting blocks the money.** One PENDING row per order (unique index) across DISCOUNT / CANCEL / REFUND, and none beside a PENDING credit request (beside guards both ways, each locking the order). While it waits: no payment, no hand-over, no credit request, no direct action by a Manager on that order (he decides it first), the day does not close; adding items or changing the delivery charge is allowed (the request then becomes stale) [DEFAULT].
 
-**Design choice — guards beside, re-created only where a refusal must be relaxed.** New refusals are separate triggers (`pos_bill_pos5_guard`, `pos_credit_request_pos5_guard`, `pos_shift_pos5_guard`, `pos_business_day_approvals_guard`, `pos_rider_slip_pos5_guard`, `pos_cash_entry_refund_guard`, `pos_customer_ledger_reversal_guard`). Eight existing functions had to be re-created because they refuse something POS-5 must allow; each keeps its earlier text with the stated change, and Down restores the earlier text exactly (checked with `pg_dump -s`, 2.6): `pos_guard_order_line` (POS-2: NEW / READY → CANCELLED), `pos_check_ticket_state` (POS-2: CANCELLED ticket), `pos_guard_business_day` (POS-4: cancelled / written-off orders are not unpaid), `pos_guard_rider_handover` (POS-4: snapshot with cancelled / discount; OUT → CANCELLED / WRITTEN_OFF), `pos_riders_out_digest`, `pos_riders_out_matches`, `pos_guard_business_day_riders` (POS-4: written-off change is not out), `pos_check_doc_counter_used` (new kinds).
+**Design choice — guards beside, re-created only where a refusal must be relaxed.** New refusals are separate triggers (`pos_bill_pos5_guard`, `pos_credit_request_pos5_guard`, `pos_shift_pos5_guard`, `pos_business_day_approvals_guard`, `pos_business_day_spares_guard`, `pos_rider_slip_pos5_guard`, `pos_cash_entry_pos5_guard`, `pos_customer_ledger_reversal_guard`, `data_change_kds_spare_scope`). Eight existing functions had to be re-created because they refuse something POS-5 must allow; each keeps its earlier text with the stated change, and Down restores the earlier text exactly (checked with `pg_dump -s`, 2.6): `pos_guard_order_line` (POS-2: NEW / READY → CANCELLED), `pos_check_ticket_state` (POS-2: CANCELLED ticket), `pos_guard_business_day` (POS-4: cancelled / written-off orders are not unpaid), `pos_guard_rider_handover` (POS-4: snapshot with cancelled / discount; OUT → CANCELLED / WRITTEN_OFF), `pos_riders_out_digest`, `pos_riders_out_matches`, `pos_guard_business_day_riders` (POS-4: written-off change is not out), `pos_check_doc_counter_used` (new kinds).
 
 **Design choice — the rider write-off changes hand-over statuses, not slips.** A written-off hand-over becomes WRITTEN_OFF (its order stays sold and unpaid; the money is a shortfall); written-off change is a `pos_rider_writeoff_line` naming the slip (the slip row is not touched, so POS-4's slip guard stays). Everything that asks "is this change still out" adds `NOT EXISTS (writeoff line of the slip)`: the three re-created POS-4 functions and the backend's rider SQL (16, item B5).
 
 ### 2.2 Migration `backend/migrations/202612160010_pos_discounts_cancels_refunds.sql` (copy exactly)
 
-**Checked 2026-12-13** on PostgreSQL 16.15: throwaway databases `pos5arch_*` built from **all 31 repo migrations** at 7497004 plus this file through the node-pg-migrate CLI (as `npm run migrate`), `scripts/runtime-grants.sql` + 2.3 granted to a non-owner runtime role `pos5arch_rt`, an owner-run fixture and helper functions run **as the runtime role** that write what the service will write (2.6); every database and the role were dropped afterwards. Each migration runs in its own transaction (node-pg-migrate default; Down's `LOCK TABLE` needs it). **Upgrade:** like POS-3 / POS-4, run with **no OPEN business day** (the pre-update check of `scripts/pre-update-check.sql` gets a POS-5 block, 16 item B1); existing bills, hand-overs, lines and tickets pass every widened CHECK unchanged (tested with a POS-4 database holding a bill taxed 16 % and a hand-over OUT with change, 2.6).
+**Checked 2026-12-13 (revision 2 re-run in full)** on PostgreSQL 16.15: throwaway databases `pos5arch_*` built from **all 31 repo migrations** at 7497004 plus this file through the node-pg-migrate CLI (as `npm run migrate`), `scripts/runtime-grants.sql` + 2.3 granted to a non-owner runtime role `pos5arch_rt`, an owner-run fixture and helper functions run **as the runtime role** that write what the service will write (2.6); every database and the role were dropped afterwards. Each migration runs in its own transaction (node-pg-migrate default; Down's `LOCK TABLE` needs it). **Upgrade:** like POS-3 / POS-4, run with **no OPEN business day** (the pre-update check of `scripts/pre-update-check.sql` gets a POS-5 block, 16 item B1); existing bills, hand-overs, lines and tickets pass every widened CHECK unchanged (tested with a POS-4 database holding a bill taxed 16 % and a hand-over OUT with change, 2.6).
 
 ```sql
 -- Up Migration
@@ -96,19 +115,29 @@ Money `numeric(14,2)`; ids `uuid` made by the service; child rows reach parents 
 -- B.7 R-70 ... R-76, the POS-5 section; owner answers 2026-12-13: PKQ-10 "Haan,
 -- wajah ke saath" -- a Manager / Owner at the counter discounts or cancels
 -- directly with a reason, recorded; a Cashier always asks for approval;
--- nobody approves his own request -- and PKQ-11 (the four day-close reports)):
+-- nobody approves his own request -- and PKQ-11 (the four day-close reports);
+-- revision 2, owner answers 2026-12-13 (second form): PKQ-44 a card / online
+-- payment may be refunded in cash with an Owner / Manager approval, PKQ-45
+-- only bills of the last 7 days are refunded, PKQ-46 / PKQ-47 no cancel is
+-- wastage by itself: food already made is a "spare" that another customer can
+-- get, PKQ-48 a rider write-off is recorded and becomes the rider's debt,
+-- paid back later at any POS):
 -- discounts (amount or percent, on a line or the whole order, before
 -- payment), cancellations of lines or of a whole order (before or after the
 -- kitchen made it; the department screen sees it until "Seen"; food already
--- made is recorded as wastage), refunds of paid bills (new numbered
+-- made becomes a spare for another customer, wasted only when unused),
+-- refunds of paid bills (new numbered
 -- documents linked to the bill and to the payment parts they reverse; cash
--- out of the refunding cashier's own shift, never more than the drawer;
--- credit back into the customer's ledger), approval requests (PENDING ->
+-- out of the refunding cashier's own shift, never more than the drawer,
+-- also for a card / online part with an approver, PKQ-44; credit back into
+-- the customer's ledger; bills of the last 7 days, PKQ-45), approval requests (PENDING ->
 -- APPROVED / REJECTED / WITHDRAWN / STALE), the write-off of what a rider
--- never brought back (POS-4 O-21; Manager / Owner, with a reason), retry
--- identities, document numbers APPROVAL / REFUND / RIDER_WRITEOFF, the money
--- audit, the notification entity types POS_APPROVAL_REQUEST and
--- POS_BUSINESS_DAY, permissions.
+-- never brought back (POS-4 O-21; Manager / Owner, with a reason) and the
+-- rider's debt from it, paid back at any POS (PKQ-48), spares and their use,
+-- retry identities, document numbers APPROVAL / REFUND / RIDER_WRITEOFF /
+-- RIDER_DEBT, the money audit, the notification entity types
+-- POS_APPROVAL_REQUEST and POS_BUSINESS_DAY, the live type KDS_SPARE,
+-- permissions.
 -- A paid bill never changes (PKQ-27): its row is not touched; a refund is a
 -- new document. The order keeps every line as sold: a cancellation is a row;
 -- a line's kitchen status becomes CANCELLED only so that the department
@@ -126,7 +155,34 @@ Money `numeric(14,2)`; ids `uuid` made by the service; child rows reach parents 
 -- pos_rider_handover status / bill, kds_ticket status / ready,
 -- pos_order_line ready, pos_cash_entry kind / by-kind, pos_customer_ledger
 -- kind / by-kind, document kinds, money-audit kinds, kds-ticket-audit
--- actions, outbox / notification entity types. No existing row changes.
+-- actions, outbox / notification entity types, data_change types and
+-- department scope. No existing row changes.
+
+-- 0. Shared CHECK lists of platform tables (outbox / notification entity
+-- types, data_change types) are widened relative to their current
+-- definition, so another module's values added before or after POS-5 are
+-- kept; Down removes only POS-5's own values (Security review MINOR-1). The
+-- helper lives in pg_temp for this migration's session only.
+CREATE OR REPLACE FUNCTION pg_temp.pos5_set_values(p_table regclass, p_constraint text, p_column text, p_add text[], p_remove text[])
+RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+  current_values text[];
+  wanted text[];
+BEGIN
+  SELECT array_agg(m[1] ORDER BY ord) INTO current_values
+    FROM pg_constraint c, regexp_matches(pg_get_constraintdef(c.oid), '''([A-Za-z0-9_.]+)''', 'g') WITH ORDINALITY AS r(m, ord)
+    WHERE c.conrelid = p_table AND c.conname = p_constraint;
+  IF current_values IS NULL THEN
+    RAISE EXCEPTION 'Constraint % of % not found', p_constraint, p_table;
+  END IF;
+  SELECT array_agg(v ORDER BY o) INTO wanted FROM (
+    SELECT v, o FROM unnest(current_values) WITH ORDINALITY AS x(v, o) WHERE NOT (v = ANY (p_remove))
+    UNION ALL
+    SELECT v, 100000 + o FROM unnest(p_add) WITH ORDINALITY AS y(v, o) WHERE NOT (v = ANY (current_values))) z;
+  EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', p_table, p_constraint);
+  EXECUTE format('ALTER TABLE %s ADD CONSTRAINT %I CHECK (%I IN (%s))', p_table, p_constraint, p_column,
+    (SELECT string_agg(quote_literal(v), ', ') FROM unnest(wanted) AS v));
+END $$;
 
 -- 1. The money of a discount.
 -- A discount's money: PERCENT = base x value / 100, half up to the paisa (the
@@ -170,8 +226,9 @@ CREATE TABLE pos_cancellation_line (
   line_id uuid NOT NULL,
   quantity smallint NOT NULL CHECK (quantity BETWEEN 1 AND 999),
   amount numeric(14,2) NOT NULL CHECK (amount >= 0),
-  -- The kitchen state at the cancel (R-74): BEFORE_READY (not made), AFTER_READY
-  -- (made: wastage; POS-6 reverses its deduction, R-88), AFTER_DONE (handed over).
+  -- The kitchen state at the cancel: BEFORE_READY (not made), AFTER_READY
+  -- (made: becomes a spare, PKQ-47), AFTER_DONE (handed over: a spare when the
+  -- food came back). No cancel is wastage by itself (PKQ-46 / PKQ-47).
   stage text NOT NULL CHECK (stage IN ('BEFORE_READY', 'AFTER_READY', 'AFTER_DONE')),
   ready_seq integer NOT NULL CHECK (ready_seq >= 0),
   -- Set when the department screen must see the cancel (the order was not Done):
@@ -179,6 +236,7 @@ CREATE TABLE pos_cancellation_line (
   ticket_id uuid,
   seen_by uuid REFERENCES app_user (id) ON DELETE RESTRICT,
   seen_at timestamptz,
+  CONSTRAINT pos_cancellation_line_id_branch_unique UNIQUE (id, branch_id),
   CONSTRAINT pos_cancellation_line_once UNIQUE (cancellation_id, line_id),
   CONSTRAINT pos_cancellation_line_head FOREIGN KEY (cancellation_id, branch_id) REFERENCES pos_cancellation (id, branch_id) ON DELETE RESTRICT,
   CONSTRAINT pos_cancellation_line_line FOREIGN KEY (line_id, branch_id) REFERENCES pos_order_line (id, branch_id) ON DELETE RESTRICT,
@@ -187,6 +245,58 @@ CREATE TABLE pos_cancellation_line (
 );
 CREATE INDEX pos_cancellation_line_line_idx ON pos_cancellation_line (line_id);
 CREATE INDEX pos_cancellation_line_unseen_idx ON pos_cancellation_line (ticket_id) WHERE ticket_id IS NOT NULL AND seen_at IS NULL;
+
+-- 2b. Spares (PKQ-46 / PKQ-47): food the kitchen already made for a line that
+-- was then cancelled (AFTER_READY; AFTER_DONE when it came back) can be given
+-- to another customer. One spare per such cancellation line, in its
+-- department, for its menu item size and quantity, in the OPEN day. The
+-- department uses it for a new line of the same size ("Use spare": the line
+-- is marked Ready from the spare, pos_spare_use; POS-6 deducts no stock for
+-- that Ready). OPEN -> USED (all of it used) or WASTED (a Manager, with a
+-- reason; at the latest the day close, which closes every unused spare of the
+-- day as WASTED). Never deleted.
+CREATE TABLE pos_spare (
+  id uuid PRIMARY KEY,
+  branch_id text NOT NULL CHECK (length(btrim(branch_id)) > 0),
+  cancellation_line_id uuid NOT NULL,
+  business_day_id uuid NOT NULL,
+  department_id uuid NOT NULL,
+  menu_item_id uuid NOT NULL,
+  menu_item_size_id uuid NOT NULL,
+  quantity smallint NOT NULL CHECK (quantity BETWEEN 1 AND 999),
+  status text NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'USED', 'WASTED')),
+  closed_by uuid REFERENCES app_user (id) ON DELETE RESTRICT,
+  closed_at timestamptz,
+  close_reason text CHECK (close_reason IS NULL OR (char_length(close_reason) BETWEEN 3 AND 200 AND close_reason = btrim(close_reason))),
+  created_tx xid8 NOT NULL DEFAULT pg_current_xact_id(),
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  CONSTRAINT pos_spare_id_branch_unique UNIQUE (id, branch_id),
+  CONSTRAINT pos_spare_one_per_line UNIQUE (cancellation_line_id),
+  CONSTRAINT pos_spare_cancellation_line FOREIGN KEY (cancellation_line_id, branch_id) REFERENCES pos_cancellation_line (id, branch_id) ON DELETE RESTRICT,
+  CONSTRAINT pos_spare_day FOREIGN KEY (business_day_id, branch_id) REFERENCES pos_business_day (id, branch_id) ON DELETE RESTRICT,
+  CONSTRAINT pos_spare_department FOREIGN KEY (department_id, branch_id) REFERENCES pos_department (id, branch_id) ON DELETE RESTRICT,
+  CONSTRAINT pos_spare_item FOREIGN KEY (menu_item_id, branch_id) REFERENCES menu_item (id, branch_id) ON DELETE RESTRICT,
+  CONSTRAINT pos_spare_size FOREIGN KEY (menu_item_size_id, branch_id) REFERENCES menu_item_size (id, branch_id) ON DELETE RESTRICT,
+  CONSTRAINT pos_spare_closed CHECK ((status = 'OPEN') = (closed_at IS NULL) AND (closed_at IS NULL) = (closed_by IS NULL)
+    AND (status = 'WASTED') = (close_reason IS NOT NULL))
+);
+CREATE INDEX pos_spare_open_idx ON pos_spare (department_id, menu_item_size_id, created_at) WHERE status = 'OPEN';
+CREATE INDEX pos_spare_day_idx ON pos_spare (business_day_id, created_at, id);
+
+CREATE TABLE pos_spare_use (
+  id uuid PRIMARY KEY,
+  branch_id text NOT NULL CHECK (length(btrim(branch_id)) > 0),
+  spare_id uuid NOT NULL,
+  line_id uuid NOT NULL,
+  ready_seq integer NOT NULL CHECK (ready_seq > 0),
+  quantity smallint NOT NULL CHECK (quantity BETWEEN 1 AND 999),
+  used_by uuid NOT NULL REFERENCES app_user (id) ON DELETE RESTRICT,
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  CONSTRAINT pos_spare_use_spare FOREIGN KEY (spare_id, branch_id) REFERENCES pos_spare (id, branch_id) ON DELETE RESTRICT,
+  CONSTRAINT pos_spare_use_line FOREIGN KEY (line_id, branch_id) REFERENCES pos_order_line (id, branch_id) ON DELETE RESTRICT,
+  CONSTRAINT pos_spare_use_once UNIQUE (line_id, ready_seq)
+);
+CREATE INDEX pos_spare_use_spare_idx ON pos_spare_use (spare_id);
 
 -- How much of a line is cancelled (all cancellations, before or after payment).
 CREATE FUNCTION pos_line_cancelled_quantity(p_line_id uuid) RETURNS integer LANGUAGE sql STABLE AS $$
@@ -257,10 +367,12 @@ CREATE FUNCTION pos_order_discount_total(p_order_id uuid) RETURNS numeric LANGUA
 $$;
 
 -- 4. Refunds of a paid bill (R-46, PKQ-27: the bill never changes): a numbered
--- document in the refunding cashier's OPEN day; one part per payment part it
--- reverses (the same method; never more than that part less earlier refunds).
--- A CASH part leaves the refunding cashier's own open shift (REFUND cash
--- entry, never more than the drawer); a CREDIT part goes back into the
+-- document in the refunding cashier's OPEN day, only for a bill of that day or
+-- of the 7 business dates before it (PKQ-45); one part per payment part it
+-- reverses (never more than that part less earlier refunds), paid back by the
+-- same method or, for a card / online part, in cash (PKQ-44). Cash leaves the
+-- refunding cashier's own open shift (REFUND cash entry, never more than the
+-- drawer); a CREDIT part goes back into the
 -- customer's ledger (REVERSAL); CARD / ONLINE parts are paid back outside the
 -- system and recorded with a reference. tax_amount: the tax inside the
 -- refund (pos_refund_tax). Never changes, never deleted.
@@ -303,6 +415,11 @@ CREATE TABLE pos_refund_part (
   method_kind text NOT NULL CHECK (method_kind IN ('CASH', 'CARD', 'ONLINE', 'CREDIT')),
   method_name text NOT NULL CHECK (char_length(method_name) BETWEEN 1 AND 40),
   amount numeric(14,2) NOT NULL CHECK (amount > 0),
+  -- How the money goes back (PKQ-44): by the part's own method, or in CASH for
+  -- a CARD / ONLINE part (an approver's decision; out of the refunding
+  -- cashier's drawer like any cash refund). method_kind / method_name stay the
+  -- original payment's.
+  payout_kind text NOT NULL CHECK (payout_kind IN ('CASH', 'CARD', 'ONLINE', 'CREDIT')),
   reference text CHECK (reference IS NULL OR (char_length(reference) BETWEEN 1 AND 40 AND reference = btrim(reference))),
   customer_id uuid,
   CONSTRAINT pos_refund_part_id_branch_unique UNIQUE (id, branch_id),
@@ -312,7 +429,8 @@ CREATE TABLE pos_refund_part (
   CONSTRAINT pos_refund_part_payment FOREIGN KEY (payment_id, branch_id) REFERENCES pos_payment (id, branch_id) ON DELETE RESTRICT,
   CONSTRAINT pos_refund_part_customer FOREIGN KEY (customer_id, branch_id) REFERENCES pos_customer (id, branch_id) ON DELETE RESTRICT,
   CONSTRAINT pos_refund_part_by_kind CHECK ((method_kind = 'CREDIT') = (customer_id IS NOT NULL)
-    AND (reference IS NULL OR method_kind IN ('CARD', 'ONLINE')))
+    AND (payout_kind = method_kind OR (payout_kind = 'CASH' AND method_kind IN ('CARD', 'ONLINE')))
+    AND (reference IS NULL OR payout_kind IN ('CARD', 'ONLINE')))
 );
 CREATE INDEX pos_refund_part_payment_idx ON pos_refund_part (payment_id);
 
@@ -399,6 +517,9 @@ CREATE TABLE pos_rider_writeoff (
   reason text NOT NULL CHECK (char_length(reason) BETWEEN 3 AND 200 AND reason = btrim(reason)),
   orders_total numeric(14,2) NOT NULL CHECK (orders_total >= 0),
   change_total numeric(14,2) NOT NULL CHECK (change_total >= 0),
+  -- Security review MINOR-5: a hand-over is written off before its due time
+  -- only with this explicit confirmation (recorded).
+  before_due_confirmed boolean NOT NULL DEFAULT false,
   created_tx xid8 NOT NULL DEFAULT pg_current_xact_id(),
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT pos_rider_writeoff_id_branch_unique UNIQUE (id, branch_id),
@@ -424,6 +545,55 @@ CREATE TABLE pos_rider_writeoff_line (
   CONSTRAINT pos_rider_writeoff_line_slip_once UNIQUE (slip_id)
 );
 CREATE INDEX pos_rider_writeoff_line_head_idx ON pos_rider_writeoff_line (writeoff_id);
+
+-- 6b. Rider debt (PKQ-48 "a aorb dono"): a write-off is recorded AND becomes
+-- the rider's debt (Σ write-offs - Σ debt payments, never stored), until he
+-- pays it back at any POS: a numbered payment in cash into the receiving
+-- cashier's own open shift (RIDER_DEBT cash entry), never more than he owes.
+-- Insert-only; Idempotency-Key.
+CREATE TABLE pos_rider_debt_payment (
+  id uuid PRIMARY KEY,
+  branch_id text NOT NULL CHECK (length(btrim(branch_id)) > 0),
+  payment_number bigint NOT NULL CHECK (payment_number > 0),
+  rider_id uuid NOT NULL,
+  shift_id uuid NOT NULL,
+  received_by uuid NOT NULL REFERENCES app_user (id) ON DELETE RESTRICT,
+  amount numeric(14,2) NOT NULL CHECK (amount > 0),
+  note text CHECK (note IS NULL OR (char_length(note) BETWEEN 3 AND 200 AND note = btrim(note))),
+  request_key text NOT NULL CHECK (request_key ~ '^[A-Za-z0-9_-]{1,128}$'),
+  request_hash text NOT NULL CHECK (request_hash ~ '^[0-9a-f]{64}$'),
+  created_tx xid8 NOT NULL DEFAULT pg_current_xact_id(),
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  CONSTRAINT pos_rider_debt_payment_id_branch_unique UNIQUE (id, branch_id),
+  CONSTRAINT pos_rider_debt_payment_number_unique UNIQUE (branch_id, payment_number),
+  CONSTRAINT pos_rider_debt_payment_request_unique UNIQUE (branch_id, received_by, request_key),
+  CONSTRAINT pos_rider_debt_payment_rider FOREIGN KEY (rider_id, branch_id) REFERENCES pos_rider (id, branch_id) ON DELETE RESTRICT,
+  CONSTRAINT pos_rider_debt_payment_shift FOREIGN KEY (shift_id, branch_id) REFERENCES pos_shift (id, branch_id) ON DELETE RESTRICT
+);
+CREATE INDEX pos_rider_debt_payment_rider_idx ON pos_rider_debt_payment (rider_id, created_at DESC);
+CREATE INDEX pos_rider_debt_payment_shift_idx ON pos_rider_debt_payment (shift_id);
+
+CREATE FUNCTION pos_rider_debt(p_rider_id uuid) RETURNS numeric LANGUAGE sql STABLE AS $$
+  SELECT (COALESCE((SELECT sum(w.orders_total + w.change_total) FROM pos_rider_writeoff w WHERE w.rider_id = p_rider_id), 0)
+        - COALESCE((SELECT sum(p.amount) FROM pos_rider_debt_payment p WHERE p.rider_id = p_rider_id), 0))::numeric(14,2)
+$$;
+
+-- 6c. Unpaid-bill prints (Security review M-3): every print of an unpaid bill
+-- (the "bill please" slip before payment) with the total printed, so that a
+-- discount given after it is shown to the approver ("Unpaid bill printed hh:mm
+-- for Rs X") and flagged in the day report. Insert-only; written with the
+-- money-audit row ORDER / PRINT_UNPAID in the same transaction; readable by the
+-- runtime (the audit is not).
+CREATE TABLE pos_unpaid_print (
+  id uuid PRIMARY KEY,
+  branch_id text NOT NULL CHECK (length(btrim(branch_id)) > 0),
+  order_id uuid NOT NULL,
+  printed_total numeric(14,2) NOT NULL CHECK (printed_total >= 0),
+  printed_by uuid NOT NULL REFERENCES app_user (id) ON DELETE RESTRICT,
+  printed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  CONSTRAINT pos_unpaid_print_order FOREIGN KEY (order_id, branch_id) REFERENCES pos_order (id, branch_id) ON DELETE RESTRICT
+);
+CREATE INDEX pos_unpaid_print_order_idx ON pos_unpaid_print (order_id, printed_at DESC);
 
 -- 7. Retry identities (C.0.5) of the POS-5 actions: one per (branch, user,
 -- Idempotency-Key); the result is the document written or the request made.
@@ -470,9 +640,16 @@ ALTER TABLE pos_bill
 -- The order's fingerprint for approvals: everything that changes its bill or
 -- what can be done with it (items, payment, delivery charge, discounts,
 -- cancellations, refunds, rider hand-over).
-CREATE FUNCTION pos_order_fingerprint(p_order_id uuid) RETURNS text LANGUAGE sql STABLE AS $$
+-- p_kitchen (Security review MINOR-4): also every line's kitchen status and
+-- Ready count (a cancel or refund-with-cancel request: the stage decides
+-- spares); a discount request ignores the kitchen. Both include the tax setting.
+CREATE FUNCTION pos_order_fingerprint(p_order_id uuid, p_kitchen boolean) RETURNS text LANGUAGE sql STABLE AS $$
   SELECT md5(concat_ws('|', o.items_total::text, o.last_batch_no::text, COALESCE(o.paid_at::text, '-'),
     pos_order_delivery_charge(o.id)::text,
+    (SELECT concat_ws('/', COALESCE(st.tax_mode, '-'), COALESCE(st.tax_rate::text, '-'), COALESCE(st.tax_label, '-'))
+       FROM pos_setting st WHERE st.branch_id = o.branch_id),
+    CASE WHEN p_kitchen THEN COALESCE((SELECT string_agg(l.id::text || COALESCE(l.status, '-') || l.ready_seq::text, ',' ORDER BY l.id)
+                                       FROM pos_order_line l WHERE l.order_id = o.id), '-') ELSE '-' END,
     COALESCE((SELECT string_agg(d.id::text || d.status, ',' ORDER BY d.id) FROM pos_discount d WHERE d.order_id = o.id), '-'),
     COALESCE((SELECT string_agg(cl.id::text, ',' ORDER BY cl.id) FROM pos_cancellation c JOIN pos_cancellation_line cl ON cl.cancellation_id = c.id
               WHERE c.order_id = o.id), '-'),
@@ -514,9 +691,10 @@ BEGIN
     IF EXISTS (SELECT 1 FROM pos_credit_request WHERE order_id = NEW.order_id AND status = 'PENDING') THEN
       RAISE EXCEPTION 'An order waiting for a credit approval gets no other request';
     END IF;
-    IF NEW.basis <> pos_order_fingerprint(NEW.order_id) THEN
+    IF NEW.basis <> pos_order_fingerprint(NEW.order_id, NEW.kind <> 'DISCOUNT') THEN
       RAISE EXCEPTION 'An approval request records its order as it is now';
     END IF;
+    PERFORM pos_check_money_actor(NEW.requested_by);
     NEW.created_at := clock_timestamp();
     RETURN NEW;
   END IF;
@@ -531,10 +709,11 @@ BEGIN
     RAISE EXCEPTION 'An approval request changes only by its decision';
   END IF;
   PERFORM 1 FROM pos_order WHERE id = NEW.order_id FOR UPDATE;
-  IF NEW.status = 'APPROVED' AND NEW.basis <> pos_order_fingerprint(NEW.order_id) THEN
+  PERFORM pos_check_money_actor(NEW.decided_by);
+  IF NEW.status = 'APPROVED' AND NEW.basis <> pos_order_fingerprint(NEW.order_id, NEW.kind <> 'DISCOUNT') THEN
     RAISE EXCEPTION 'The order changed since the request: it is stale, ask again';
   END IF;
-  IF NEW.status = 'STALE' AND NEW.basis = pos_order_fingerprint(NEW.order_id) THEN
+  IF NEW.status = 'STALE' AND NEW.basis = pos_order_fingerprint(NEW.order_id, NEW.kind <> 'DISCOUNT') THEN
     RAISE EXCEPTION 'A request is stale only when its order changed';
   END IF;
   NEW.decided_tx := pg_current_xact_id();
@@ -549,23 +728,56 @@ CREATE TRIGGER pos_approval_request_no_truncate BEFORE TRUNCATE ON pos_approval_
 -- transaction, for this order and kind, asked by the document's requester and
 -- decided by its approver. A direct document (a Manager / Owner, PKQ-10) is
 -- refused while another request of the order waits.
-CREATE FUNCTION pos_check_approval_link(p_order_id uuid, p_request_id uuid, p_kinds text[], p_requested_by uuid, p_approved_by uuid)
+-- Security review MINOR-3: a money document, decision or write-off is never
+-- made by a department screen (STATION) or a KITCHEN user.
+CREATE FUNCTION pos_check_money_actor(p_user_id uuid) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_user_id IS NOT NULL AND EXISTS (SELECT 1 FROM app_user WHERE id = p_user_id AND role IN ('STATION', 'KITCHEN')) THEN
+    RAISE EXCEPTION 'A department screen or kitchen user does not make money decisions';
+  END IF;
+END $$;
+
+-- Security review M-1: the document of an approval carries out exactly what
+-- was asked: its money (p_amount, NULL = checked elsewhere) is the request's;
+-- the target and parts are compared by the guards and the deferred checks.
+CREATE FUNCTION pos_check_approval_link(p_order_id uuid, p_request_id uuid, p_kinds text[], p_requested_by uuid, p_approved_by uuid,
+  p_amount numeric)
 RETURNS void LANGUAGE plpgsql AS $$
 DECLARE
   r record;
 BEGIN
+  PERFORM pos_check_money_actor(p_requested_by);
+  PERFORM pos_check_money_actor(p_approved_by);
   IF p_request_id IS NULL THEN
     IF EXISTS (SELECT 1 FROM pos_approval_request WHERE order_id = p_order_id AND status = 'PENDING') THEN
       RAISE EXCEPTION 'A request of this order is waiting for approval: decide it first';
     END IF;
     RETURN;
   END IF;
-  SELECT status, kind, order_id, requested_by, decided_by, decided_tx INTO r FROM pos_approval_request WHERE id = p_request_id;
+  SELECT status, kind, order_id, requested_by, decided_by, decided_tx, amount INTO r FROM pos_approval_request WHERE id = p_request_id;
   IF r.status IS DISTINCT FROM 'APPROVED' OR r.decided_tx <> pg_current_xact_id() OR r.order_id <> p_order_id
      OR NOT (r.kind = ANY (p_kinds)) OR r.requested_by <> p_requested_by OR r.decided_by <> p_approved_by THEN
     RAISE EXCEPTION 'A document of an approval names the request approved in this transaction, for its order, kind, requester and approver';
   END IF;
+  IF p_amount IS NOT NULL AND p_amount <> r.amount THEN
+    RAISE EXCEPTION 'An approval carries out exactly the amount asked (%)', r.amount;
+  END IF;
 END $$;
+
+-- The cancelled lines of a cancellation are those of a request's action:
+-- {"scope": "LINES" | "ORDER", "lines": [{"line_id", "quantity"}]} (deal
+-- parts follow their deal and are not listed).
+CREATE FUNCTION pos_cancellation_matches(p_cancellation_id uuid, p_spec jsonb) RETURNS boolean LANGUAGE sql STABLE AS $$
+  SELECT p_spec IS NOT NULL AND c.scope = p_spec ->> 'scope'
+     AND (c.scope = 'ORDER' OR (
+       NOT EXISTS (SELECT cl.line_id, cl.quantity::integer FROM pos_cancellation_line cl JOIN pos_order_line l ON l.id = cl.line_id
+                   WHERE cl.cancellation_id = c.id AND l.line_kind <> 'DEAL_PART'
+                   EXCEPT SELECT (e ->> 'line_id')::uuid, (e ->> 'quantity')::integer FROM jsonb_array_elements(p_spec -> 'lines') e)
+       AND NOT EXISTS (SELECT (e ->> 'line_id')::uuid, (e ->> 'quantity')::integer FROM jsonb_array_elements(p_spec -> 'lines') e
+                       EXCEPT SELECT cl.line_id, cl.quantity::integer FROM pos_cancellation_line cl JOIN pos_order_line l ON l.id = cl.line_id
+                       WHERE cl.cancellation_id = c.id AND l.line_kind <> 'DEAL_PART')))
+  FROM pos_cancellation c WHERE c.id = p_cancellation_id
+$$;
 
 -- 9b. Discounts (insert): the order unpaid, not cancelled, never handed to a
 -- rider, no credit approval waiting; a line of the order that is ITEM or
@@ -591,6 +803,7 @@ BEGIN
        OR NEW.status <> 'REMOVED' THEN
       RAISE EXCEPTION 'A discount is only removed, once';
     END IF;
+    PERFORM pos_check_money_actor(NEW.removed_by);
     NEW.removed_at := clock_timestamp();
     RETURN NEW;
   END IF;
@@ -603,7 +816,13 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pos_credit_request WHERE order_id = NEW.order_id AND status = 'PENDING') THEN
     RAISE EXCEPTION 'No discount while a credit approval waits';
   END IF;
-  PERFORM pos_check_approval_link(NEW.order_id, NEW.approval_request_id, ARRAY['DISCOUNT'], NEW.requested_by, NEW.approved_by);
+  PERFORM pos_check_approval_link(NEW.order_id, NEW.approval_request_id, ARRAY['DISCOUNT'], NEW.requested_by, NEW.approved_by, NEW.amount);
+  IF NEW.approval_request_id IS NOT NULL AND NOT EXISTS (
+       SELECT 1 FROM pos_approval_request r WHERE r.id = NEW.approval_request_id
+         AND (r.action ->> 'line_id')::uuid IS NOT DISTINCT FROM NEW.line_id AND r.action ->> 'kind' = NEW.discount_kind
+         AND (r.action ->> 'value')::numeric = NEW.value) THEN
+    RAISE EXCEPTION 'An approved discount is the one asked (target, kind, value)';
+  END IF;
   IF NEW.line_id IS NOT NULL THEN
     SELECT order_id, line_kind, quantity, unit_price, addons_unit_total, line_total INTO l FROM pos_order_line WHERE id = NEW.line_id;
     IF l.order_id IS DISTINCT FROM NEW.order_id OR l.line_kind NOT IN ('ITEM', 'DEAL') THEN
@@ -663,12 +882,16 @@ BEGIN
     RAISE EXCEPTION 'An order written off with its rider is not cancelled';
   END IF;
   IF NEW.refund_id IS NOT NULL THEN
-    -- A refund carries the approval (or none, for a Manager); the cancellation is its part.
-    IF NEW.approval_request_id IS NOT NULL THEN
-      PERFORM pos_check_approval_link(NEW.order_id, NEW.approval_request_id, ARRAY['REFUND'], NEW.requested_by, NEW.approved_by);
+    -- A refund carries the approval (or none, for a Manager); the cancellation is
+    -- its part: the same requester, approver and request (Security review M-1).
+    IF NOT EXISTS (SELECT 1 FROM pos_refund r WHERE r.id = NEW.refund_id AND r.refunded_by = NEW.requested_by
+                     AND r.approved_by IS NOT DISTINCT FROM NEW.approved_by AND r.approval_request_id IS NOT DISTINCT FROM NEW.approval_request_id) THEN
+      RAISE EXCEPTION 'The cancellation of a refund has the refund''s requester, approver and request';
     END IF;
+    PERFORM pos_check_money_actor(NEW.requested_by);
+    PERFORM pos_check_money_actor(NEW.approved_by);
   ELSE
-    PERFORM pos_check_approval_link(NEW.order_id, NEW.approval_request_id, ARRAY['CANCEL'], NEW.requested_by, NEW.approved_by);
+    PERFORM pos_check_approval_link(NEW.order_id, NEW.approval_request_id, ARRAY['CANCEL'], NEW.requested_by, NEW.approved_by, NEW.amount);
   END IF;
   NEW.created_tx := pg_current_xact_id();
   NEW.created_at := clock_timestamp();
@@ -698,7 +921,10 @@ BEGIN
        OR OLD.seen_at IS NOT NULL OR NEW.seen_by IS NULL OR OLD.ticket_id IS NULL THEN
       RAISE EXCEPTION 'A cancellation is marked Seen once, on the department screen of its ticket';
     END IF;
-    PERFORM pos_check_station_department(NEW.seen_by, OLD.seen_by, l.department_id);
+    -- Security review nit: "Seen" has its own refusal for a screen of another department.
+    IF EXISTS (SELECT 1 FROM app_user u WHERE u.id = NEW.seen_by AND u.role = 'STATION' AND u.pos_department_id IS DISTINCT FROM l.department_id) THEN
+      RAISE EXCEPTION 'A department screen marks Seen only the cancellations of its own department';
+    END IF;
     NEW.seen_at := clock_timestamp();
     RETURN NEW;
   END IF;
@@ -865,7 +1091,8 @@ END $$;
 -- order (Done), scope LINES left something; every ticket line fully cancelled
 -- while the order was not Done is CANCELLED; the order's kitchen status
 -- agrees with its tickets; an order OUT with a rider had its hand-over
--- CANCELLED by this cancellation.
+-- CANCELLED by this cancellation; every line cancelled after Ready left a
+-- spare (PKQ-47).
 CREATE FUNCTION pos_check_cancellation_state() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   o record;
@@ -904,10 +1131,127 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pos_rider_handover h WHERE h.order_id = NEW.order_id AND h.status = 'OUT') THEN
     RAISE EXCEPTION 'Cancellation of order %: its hand-over to the rider is CANCELLED with it', NEW.order_id;
   END IF;
+  -- PKQ-47: food already made (Ready) and cancelled is a spare for another customer.
+  IF EXISTS (SELECT 1 FROM pos_cancellation_line cl JOIN pos_order_line l ON l.id = cl.line_id
+             WHERE cl.cancellation_id = NEW.id AND cl.stage = 'AFTER_READY' AND l.line_kind <> 'DEAL'
+               AND NOT EXISTS (SELECT 1 FROM pos_spare sp WHERE sp.cancellation_line_id = cl.id)) THEN
+    RAISE EXCEPTION 'Cancellation of order %: food already made is kept as a spare for another customer (PKQ-47)', NEW.order_id;
+  END IF;
+  -- Security review M-1: an approved cancellation cancels exactly the lines asked.
+  IF NEW.approval_request_id IS NOT NULL AND NOT pos_cancellation_matches(NEW.id,
+       (SELECT CASE WHEN r.kind = 'CANCEL' THEN r.action ELSE r.action -> 'cancel' END FROM pos_approval_request r WHERE r.id = NEW.approval_request_id)) THEN
+    RAISE EXCEPTION 'Cancellation of order %: an approval cancels exactly the lines asked', NEW.order_id;
+  END IF;
   RETURN NULL;
 END $$;
 CREATE CONSTRAINT TRIGGER pos_cancellation_state AFTER INSERT ON pos_cancellation
 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION pos_check_cancellation_state();
+
+-- 9c2. Spares (PKQ-46 / PKQ-47). Insert: the made food of a cancellation line
+-- of this transaction (AFTER_READY, or AFTER_DONE when it came back; never a
+-- deal line: its parts carry the food), its department, item, size and
+-- quantity, in the OPEN day. Update: OPEN -> USED (all of it used) or WASTED
+-- (with a reason; the rest is wastage), once.
+CREATE FUNCTION pos_guard_spare() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  cl record;
+  day_status text;
+  used integer;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status <> 'OPEN' OR NEW.closed_by IS NOT NULL OR NEW.closed_at IS NOT NULL THEN
+      RAISE EXCEPTION 'A spare starts OPEN';
+    END IF;
+    SELECT x.quantity, x.stage, c.created_tx, l.line_kind, l.department_id, l.menu_item_id, l.menu_item_size_id INTO cl
+      FROM pos_cancellation_line x JOIN pos_cancellation c ON c.id = x.cancellation_id JOIN pos_order_line l ON l.id = x.line_id
+      WHERE x.id = NEW.cancellation_line_id;
+    IF cl.created_tx IS DISTINCT FROM pg_current_xact_id() OR cl.stage = 'BEFORE_READY' OR cl.line_kind = 'DEAL'
+       OR NEW.quantity <> cl.quantity OR NEW.department_id IS DISTINCT FROM cl.department_id
+       OR NEW.menu_item_id <> cl.menu_item_id OR NEW.menu_item_size_id <> cl.menu_item_size_id THEN
+      RAISE EXCEPTION 'A spare is the made food of a line cancelled in this transaction (its department, item, size and quantity)';
+    END IF;
+    SELECT status INTO day_status FROM pos_business_day WHERE id = NEW.business_day_id AND branch_id = NEW.branch_id FOR SHARE;
+    IF day_status IS DISTINCT FROM 'OPEN' THEN
+      RAISE EXCEPTION 'A spare is kept only in the OPEN business day';
+    END IF;
+    NEW.created_tx := pg_current_xact_id();
+    NEW.created_at := clock_timestamp();
+    RETURN NEW;
+  END IF;
+  IF (to_jsonb(NEW) - ARRAY['status', 'closed_by', 'closed_at', 'close_reason'])
+     IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['status', 'closed_by', 'closed_at', 'close_reason']) OR OLD.status <> 'OPEN' OR NEW.status = 'OPEN' THEN
+    RAISE EXCEPTION 'A spare is closed once (used or wasted)';
+  END IF;
+  IF NEW.status = 'WASTED' THEN
+    PERFORM pos_check_money_actor(NEW.closed_by);
+  END IF;
+  SELECT COALESCE(sum(quantity), 0) INTO used FROM pos_spare_use WHERE spare_id = NEW.id;
+  IF NEW.status = 'USED' AND used <> NEW.quantity THEN
+    RAISE EXCEPTION 'A spare is USED only when all of it was used (% of %)', used, NEW.quantity;
+  END IF;
+  IF NEW.status = 'WASTED' AND used >= NEW.quantity THEN
+    RAISE EXCEPTION 'A spare used in full is not wasted';
+  END IF;
+  NEW.closed_at := clock_timestamp();
+  RETURN NEW;
+END $$;
+CREATE TRIGGER pos_spare_guard BEFORE INSERT OR UPDATE ON pos_spare FOR EACH ROW EXECUTE FUNCTION pos_guard_spare();
+CREATE TRIGGER pos_spare_no_delete BEFORE DELETE ON pos_spare FOR EACH ROW EXECUTE FUNCTION pos_reject_mutation();
+CREATE TRIGGER pos_spare_no_truncate BEFORE TRUNCATE ON pos_spare FOR EACH STATEMENT EXECUTE FUNCTION pos_reject_mutation();
+
+-- "Use spare": a line of the same menu item size, in the spare's department
+-- and day, marked Ready in this transaction by the user who uses the spare;
+-- the whole of what is left of the line, never more than is left of the
+-- spare. POS-6 deducts no stock for this Ready (the spare's food was deducted
+-- at its own Ready).
+CREATE FUNCTION pos_guard_spare_use() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  sp record;
+  l record;
+  used integer;
+BEGIN
+  SELECT quantity, status, department_id, menu_item_size_id, business_day_id INTO sp FROM pos_spare WHERE id = NEW.spare_id FOR UPDATE;
+  IF sp.status IS DISTINCT FROM 'OPEN' THEN
+    RAISE EXCEPTION 'Only an OPEN spare is used';
+  END IF;
+  SELECT x.line_kind, x.status, x.ready_seq, x.ready_at, x.ready_by, x.quantity, x.department_id, x.menu_item_size_id, o.business_day_id INTO l
+    FROM pos_order_line x JOIN pos_order o ON o.id = x.order_id WHERE x.id = NEW.line_id;
+  IF l.line_kind = 'DEAL' OR l.status IS DISTINCT FROM 'READY' OR l.ready_seq <> NEW.ready_seq OR l.ready_at < now()
+     OR l.ready_by IS DISTINCT FROM NEW.used_by THEN
+    RAISE EXCEPTION 'A spare is used for a line marked Ready from it in this transaction, by the same user';
+  END IF;
+  IF l.menu_item_size_id <> sp.menu_item_size_id OR l.department_id <> sp.department_id OR l.business_day_id <> sp.business_day_id THEN
+    RAISE EXCEPTION 'A spare is used for the same menu item size, in its department and day';
+  END IF;
+  IF NEW.quantity <> l.quantity - pos_line_cancelled_quantity(NEW.line_id) THEN
+    RAISE EXCEPTION 'A spare covers the whole line (%)', l.quantity - pos_line_cancelled_quantity(NEW.line_id);
+  END IF;
+  SELECT COALESCE(sum(quantity), 0) INTO used FROM pos_spare_use WHERE spare_id = NEW.spare_id;
+  IF NEW.quantity > sp.quantity - used THEN
+    RAISE EXCEPTION 'Not more than is left of the spare (%)', sp.quantity - used;
+  END IF;
+  NEW.created_at := clock_timestamp();
+  RETURN NEW;
+END $$;
+CREATE TRIGGER pos_spare_use_guard BEFORE INSERT ON pos_spare_use FOR EACH ROW EXECUTE FUNCTION pos_guard_spare_use();
+CREATE TRIGGER pos_spare_use_immutable BEFORE UPDATE OR DELETE ON pos_spare_use FOR EACH ROW EXECUTE FUNCTION pos_reject_mutation();
+CREATE TRIGGER pos_spare_use_no_truncate BEFORE TRUNCATE ON pos_spare_use FOR EACH STATEMENT EXECUTE FUNCTION pos_reject_mutation();
+
+-- Checked at COMMIT: a spare used in full is USED.
+CREATE FUNCTION pos_check_spare_state() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  sp record;
+  used integer;
+BEGIN
+  SELECT quantity, status INTO sp FROM pos_spare WHERE id = NEW.spare_id;
+  SELECT COALESCE(sum(quantity), 0) INTO used FROM pos_spare_use WHERE spare_id = NEW.spare_id;
+  IF (sp.status = 'USED') <> (used = sp.quantity) THEN
+    RAISE EXCEPTION 'Spare %: used % of %, status %', NEW.spare_id, used, sp.quantity, sp.status;
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER pos_spare_use_state AFTER INSERT ON pos_spare_use
+DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION pos_check_spare_state();
 
 -- 9d. Refunds: the bill of the refund's order, locked (refunds of one bill one
 -- at a time); the OPEN day; with a shift: the refunding cashier's own open
@@ -917,7 +1261,7 @@ CREATE FUNCTION pos_guard_refund() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   s record;
   b record;
-  day_status text;
+  d record;
   before_amount numeric(14,2);
   before_tax numeric(14,2);
 BEGIN
@@ -927,14 +1271,20 @@ BEGIN
       RAISE EXCEPTION 'A refund names the open shift of the cashier who pays it back, in its day';
     END IF;
   END IF;
-  SELECT status INTO day_status FROM pos_business_day WHERE id = NEW.business_day_id AND branch_id = NEW.branch_id FOR SHARE;
-  IF day_status IS DISTINCT FROM 'OPEN' THEN
+  SELECT status, business_date INTO d FROM pos_business_day WHERE id = NEW.business_day_id AND branch_id = NEW.branch_id FOR SHARE;
+  IF d.status IS DISTINCT FROM 'OPEN' THEN
     RAISE EXCEPTION 'A refund is made in the OPEN business day';
   END IF;
   PERFORM 1 FROM pos_order WHERE id = NEW.order_id FOR UPDATE;
-  SELECT order_id, total, tax_amount INTO b FROM pos_bill WHERE id = NEW.bill_id FOR UPDATE;
+  SELECT b2.order_id, b2.total, b2.tax_amount, bd.business_date INTO b
+    FROM pos_bill b2 JOIN pos_business_day bd ON bd.id = b2.business_day_id WHERE b2.id = NEW.bill_id FOR UPDATE OF b2;
   IF b.order_id IS DISTINCT FROM NEW.order_id THEN
     RAISE EXCEPTION 'A refund names its order''s bill';
+  END IF;
+  -- PKQ-45 "Sirf 7 din tak": the bill's business date is the refund's business
+  -- date or one of the 7 business dates before it (inclusive).
+  IF b.business_date < d.business_date - 7 THEN
+    RAISE EXCEPTION 'A bill older than 7 days is not refunded (bill of %, refunds until %) (PKQ-45)', b.business_date, b.business_date + 7;
   END IF;
   SELECT COALESCE(sum(amount), 0), COALESCE(sum(tax_amount), 0) INTO before_amount, before_tax FROM pos_refund WHERE bill_id = NEW.bill_id;
   IF before_amount + NEW.amount > b.total THEN
@@ -943,7 +1293,12 @@ BEGIN
   IF NEW.tax_amount <> pos_refund_tax(NEW.amount, b.total, b.tax_amount, before_amount, before_tax) THEN
     RAISE EXCEPTION 'A refund carries its share of the bill''s tax (%)', pos_refund_tax(NEW.amount, b.total, b.tax_amount, before_amount, before_tax);
   END IF;
-  PERFORM pos_check_approval_link(NEW.order_id, NEW.approval_request_id, ARRAY['REFUND'], NEW.refunded_by, NEW.approved_by);
+  PERFORM pos_check_approval_link(NEW.order_id, NEW.approval_request_id, ARRAY['REFUND'], NEW.refunded_by, NEW.approved_by, NEW.amount);
+  IF NEW.approval_request_id IS NOT NULL AND NOT EXISTS (
+       SELECT 1 FROM pos_approval_request r WHERE r.id = NEW.approval_request_id AND r.shift_id IS NOT DISTINCT FROM NEW.shift_id
+         AND r.bill_id = NEW.bill_id) THEN
+    RAISE EXCEPTION 'An approved refund is paid from the shift the request named, for its bill';
+  END IF;
   NEW.created_tx := pg_current_xact_id();
   NEW.created_at := clock_timestamp();
   RETURN NEW;
@@ -971,7 +1326,7 @@ BEGIN
   IF before_amount + NEW.amount > p.amount THEN
     RAISE EXCEPTION 'A refund part cannot be more than what is left of its payment part (%)', p.amount - before_amount;
   END IF;
-  IF NEW.method_kind = 'CASH' AND r.shift_id IS NULL THEN
+  IF NEW.payout_kind = 'CASH' AND r.shift_id IS NULL THEN
     RAISE EXCEPTION 'Cash is refunded only from an open shift';
   END IF;
   RETURN NEW;
@@ -980,21 +1335,26 @@ CREATE TRIGGER pos_refund_part_guard BEFORE INSERT ON pos_refund_part FOR EACH R
 CREATE TRIGGER pos_refund_part_immutable BEFORE UPDATE OR DELETE ON pos_refund_part FOR EACH ROW EXECUTE FUNCTION pos_reject_mutation();
 CREATE TRIGGER pos_refund_part_no_truncate BEFORE TRUNCATE ON pos_refund_part FOR EACH STATEMENT EXECUTE FUNCTION pos_reject_mutation();
 
--- The cashier's account: REFUND (minus; a cash refund part, out of the
--- refund's shift, never more than the drawer). The customer's ledger:
+-- The cashier's account: REFUND (minus; a part paid back in cash, out of the
+-- refund's shift, never more than the drawer) and RIDER_DEBT (plus; a rider's
+-- debt payment, into the receiving shift). The customer's ledger:
 -- REVERSAL (minus; a credit refund part; below zero is an advance, the money
 -- is his).
 ALTER TABLE pos_cash_entry
   ADD COLUMN refund_part_id uuid,
+  ADD COLUMN rider_debt_payment_id uuid,
   ADD CONSTRAINT pos_cash_entry_refund_part FOREIGN KEY (refund_part_id, branch_id) REFERENCES pos_refund_part (id, branch_id) ON DELETE RESTRICT,
+  ADD CONSTRAINT pos_cash_entry_rider_debt_payment FOREIGN KEY (rider_debt_payment_id, branch_id)
+    REFERENCES pos_rider_debt_payment (id, branch_id) ON DELETE RESTRICT,
   DROP CONSTRAINT pos_cash_entry_kind_check,
   ADD CONSTRAINT pos_cash_entry_kind_check CHECK (kind IN ('FLOAT', 'SALE', 'COLLECTION', 'CASH_IN', 'CASH_OUT', 'RIDER_CHANGE', 'RIDER_CHANGE_BACK',
-    'REFUND')),
+    'REFUND', 'RIDER_DEBT')),
   DROP CONSTRAINT pos_cash_entry_by_kind,
   ADD CONSTRAINT pos_cash_entry_by_kind CHECK ((kind = 'SALE') = (payment_id IS NOT NULL) AND (kind = 'COLLECTION') = (collection_id IS NOT NULL)
     AND (kind IN ('RIDER_CHANGE', 'RIDER_CHANGE_BACK')) = (rider_slip_id IS NOT NULL)
     AND (kind = 'RIDER_CHANGE_BACK') = (rider_settlement_id IS NOT NULL)
     AND (kind = 'REFUND') = (refund_part_id IS NOT NULL)
+    AND (kind = 'RIDER_DEBT') = (rider_debt_payment_id IS NOT NULL)
     AND CASE kind
     WHEN 'FLOAT' THEN amount >= 0 AND reason IS NULL AND request_key IS NULL
     WHEN 'SALE' THEN amount > 0 AND reason IS NULL AND request_key IS NULL
@@ -1005,28 +1365,34 @@ ALTER TABLE pos_cash_entry
     WHEN 'REFUND' THEN amount < 0 AND reason IS NULL AND request_key IS NULL
     ELSE amount > 0 AND reason IS NULL AND request_key IS NULL END);
 CREATE UNIQUE INDEX pos_cash_entry_one_refund ON pos_cash_entry (refund_part_id) WHERE refund_part_id IS NOT NULL;
+CREATE UNIQUE INDEX pos_cash_entry_one_rider_debt ON pos_cash_entry (rider_debt_payment_id) WHERE rider_debt_payment_id IS NOT NULL;
 
 -- Runs after POS-3's pos_cash_entry_guard (it locks the shift, checks OPEN and
 -- that the writer is its cashier).
-CREATE FUNCTION pos_guard_cash_entry_refund() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION pos_guard_cash_entry_pos5() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   p record;
   drawer numeric(14,2);
 BEGIN
   IF NEW.kind = 'REFUND' THEN
-    SELECT rp.method_kind, rp.amount, r.shift_id, r.created_tx INTO p
+    SELECT rp.payout_kind, rp.amount, r.shift_id, r.created_tx INTO p
       FROM pos_refund_part rp JOIN pos_refund r ON r.id = rp.refund_id WHERE rp.id = NEW.refund_part_id;
-    IF p.method_kind IS DISTINCT FROM 'CASH' OR p.shift_id <> NEW.shift_id OR p.amount <> -NEW.amount OR p.created_tx <> pg_current_xact_id() THEN
-      RAISE EXCEPTION 'A REFUND entry is the cash part of a refund of this transaction, out of the refund''s shift';
+    IF p.payout_kind IS DISTINCT FROM 'CASH' OR p.shift_id <> NEW.shift_id OR p.amount <> -NEW.amount OR p.created_tx <> pg_current_xact_id() THEN
+      RAISE EXCEPTION 'A REFUND entry is a part of a refund of this transaction paid back in cash, out of the refund''s shift';
     END IF;
     SELECT COALESCE(sum(amount), 0) INTO drawer FROM pos_cash_entry WHERE shift_id = NEW.shift_id;
     IF drawer + NEW.amount < 0 THEN
       RAISE EXCEPTION 'A cash refund cannot be more than the cash in the drawer (%)', drawer;
     END IF;
+  ELSIF NEW.kind = 'RIDER_DEBT' THEN
+    SELECT shift_id, amount, created_tx INTO p FROM pos_rider_debt_payment WHERE id = NEW.rider_debt_payment_id;
+    IF p.shift_id IS DISTINCT FROM NEW.shift_id OR p.amount <> NEW.amount OR p.created_tx <> pg_current_xact_id() THEN
+      RAISE EXCEPTION 'A RIDER_DEBT entry is a rider''s debt payment of this transaction, into its shift';
+    END IF;
   END IF;
   RETURN NEW;
 END $$;
-CREATE TRIGGER pos_cash_entry_refund_guard BEFORE INSERT ON pos_cash_entry FOR EACH ROW EXECUTE FUNCTION pos_guard_cash_entry_refund();
+CREATE TRIGGER pos_cash_entry_pos5_guard BEFORE INSERT ON pos_cash_entry FOR EACH ROW EXECUTE FUNCTION pos_guard_cash_entry_pos5();
 
 ALTER TABLE pos_customer_ledger
   ADD COLUMN refund_part_id uuid,
@@ -1059,8 +1425,9 @@ BEGIN
 END $$;
 CREATE TRIGGER pos_customer_ledger_reversal_guard BEFORE INSERT ON pos_customer_ledger FOR EACH ROW EXECUTE FUNCTION pos_guard_customer_ledger_reversal();
 
--- Checked at COMMIT: a refund's parts add up to it; each cash part left the
--- drawer (REFUND entry), each credit part is in the ledger (REVERSAL).
+-- Checked at COMMIT: a refund's parts add up to it; each part paid back in
+-- cash left the drawer (REFUND entry), each credit part is in the ledger
+-- (REVERSAL).
 CREATE FUNCTION pos_check_refund_state() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   parts_total numeric(14,2);
@@ -1070,13 +1437,29 @@ BEGIN
   IF parts = 0 OR parts_total <> NEW.amount THEN
     RAISE EXCEPTION 'Refund %: its parts (%) must equal its amount (%)', NEW.refund_number, parts_total, NEW.amount;
   END IF;
-  IF EXISTS (SELECT 1 FROM pos_refund_part p WHERE p.refund_id = NEW.id AND p.method_kind = 'CASH'
+  IF EXISTS (SELECT 1 FROM pos_refund_part p WHERE p.refund_id = NEW.id AND p.payout_kind = 'CASH'
              AND NOT EXISTS (SELECT 1 FROM pos_cash_entry e WHERE e.refund_part_id = p.id)) THEN
     RAISE EXCEPTION 'Refund %: a cash part did not leave the cashier''s account', NEW.refund_number;
   END IF;
   IF EXISTS (SELECT 1 FROM pos_refund_part p WHERE p.refund_id = NEW.id AND p.method_kind = 'CREDIT'
              AND NOT EXISTS (SELECT 1 FROM pos_customer_ledger l WHERE l.refund_part_id = p.id)) THEN
     RAISE EXCEPTION 'Refund %: a credit part is not back in the customer''s ledger', NEW.refund_number;
+  END IF;
+  -- Security review M-1: an approved refund pays back exactly the parts asked
+  -- (payment, amount, how it is paid back), and its cancellation is the one asked.
+  IF NEW.approval_request_id IS NOT NULL THEN
+    IF EXISTS (SELECT p.payment_id, p.amount, p.payout_kind FROM pos_refund_part p WHERE p.refund_id = NEW.id
+               EXCEPT SELECT (e ->> 'payment_id')::uuid, (e ->> 'amount')::numeric, e ->> 'payout_kind'
+                      FROM pos_approval_request r, jsonb_array_elements(r.action -> 'parts') e WHERE r.id = NEW.approval_request_id)
+       OR EXISTS (SELECT (e ->> 'payment_id')::uuid, (e ->> 'amount')::numeric, e ->> 'payout_kind'
+                  FROM pos_approval_request r, jsonb_array_elements(r.action -> 'parts') e WHERE r.id = NEW.approval_request_id
+                  EXCEPT SELECT p.payment_id, p.amount, p.payout_kind FROM pos_refund_part p WHERE p.refund_id = NEW.id) THEN
+      RAISE EXCEPTION 'Refund %: an approval pays back exactly the parts asked', NEW.refund_number;
+    END IF;
+    IF (SELECT jsonb_typeof(r.action -> 'cancel') = 'object' FROM pos_approval_request r WHERE r.id = NEW.approval_request_id)
+       <> EXISTS (SELECT 1 FROM pos_cancellation c WHERE c.refund_id = NEW.id) THEN
+      RAISE EXCEPTION 'Refund %: an approval cancels lines only when that was asked', NEW.refund_number;
+    END IF;
   END IF;
   RETURN NULL;
 END $$;
@@ -1299,6 +1682,7 @@ BEGIN
     RAISE EXCEPTION 'A rider write-off is made in the OPEN business day';
   END IF;
   PERFORM 1 FROM pos_rider WHERE id = NEW.rider_id FOR UPDATE;
+  PERFORM pos_check_money_actor(NEW.written_by);
   NEW.created_tx := pg_current_xact_id();
   NEW.created_at := clock_timestamp();
   RETURN NEW;
@@ -1313,15 +1697,22 @@ DECLARE
   h record;
   sl record;
 BEGIN
-  SELECT rider_id, created_tx INTO w FROM pos_rider_writeoff WHERE id = NEW.writeoff_id;
+  SELECT rider_id, created_tx, before_due_confirmed INTO w FROM pos_rider_writeoff WHERE id = NEW.writeoff_id;
   IF w.created_tx IS DISTINCT FROM pg_current_xact_id() THEN
     RAISE EXCEPTION 'Write-off lines are written with their write-off, in its transaction';
   END IF;
   IF NEW.handover_id IS NOT NULL THEN
     PERFORM 1 FROM pos_order o JOIN pos_rider_handover x ON x.order_id = o.id WHERE x.id = NEW.handover_id FOR UPDATE OF o;
-    SELECT rider_id, status, amount_due INTO h FROM pos_rider_handover WHERE id = NEW.handover_id FOR UPDATE;
+    SELECT rider_id, status, amount_due, paid_before, due_at INTO h FROM pos_rider_handover WHERE id = NEW.handover_id FOR UPDATE;
     IF h.rider_id IS DISTINCT FROM w.rider_id OR h.status <> 'OUT' OR NEW.amount <> h.amount_due THEN
       RAISE EXCEPTION 'A write-off takes an OUT hand-over of its rider, at the amount on his slip';
+    END IF;
+    -- Security review M-4 (b): a paid-before order owes nothing; it is not written off.
+    IF h.paid_before THEN
+      RAISE EXCEPTION 'A hand-over paid before is not written off (nothing is owed)';
+    END IF;
+    IF h.due_at >= clock_timestamp() AND NOT w.before_due_confirmed THEN
+      RAISE EXCEPTION 'A hand-over is written off before its due time only with that confirmation';
     END IF;
   ELSE
     SELECT rider_id, change_amount, change_settlement_id INTO sl FROM pos_rider_slip WHERE id = NEW.slip_id FOR UPDATE;
@@ -1356,6 +1747,69 @@ BEGIN
 END $$;
 CREATE CONSTRAINT TRIGGER pos_rider_writeoff_state AFTER INSERT ON pos_rider_writeoff
 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION pos_check_rider_writeoff_state();
+
+-- 9h. Rider debt payments (PKQ-48): by the cashier of an open shift, into it;
+-- the rider locked (POS-4 lock order: shift -> ... -> rider); never more than
+-- he owes now; at COMMIT the cash is in the drawer (RIDER_DEBT entry).
+CREATE FUNCTION pos_guard_rider_debt_payment() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  s record;
+  owed numeric(14,2);
+BEGIN
+  SELECT status, cashier_id INTO s FROM pos_shift WHERE id = NEW.shift_id FOR UPDATE;
+  IF s.status IS DISTINCT FROM 'OPEN' OR s.cashier_id <> NEW.received_by THEN
+    RAISE EXCEPTION 'A rider''s debt is received by the cashier of an open shift, into that shift';
+  END IF;
+  PERFORM 1 FROM pos_rider WHERE id = NEW.rider_id FOR UPDATE;
+  owed := pos_rider_debt(NEW.rider_id);
+  IF NEW.amount > owed THEN
+    RAISE EXCEPTION 'A rider pays back at most what he owes from write-offs (%)', owed;
+  END IF;
+  NEW.created_tx := pg_current_xact_id();
+  NEW.created_at := clock_timestamp();
+  RETURN NEW;
+END $$;
+CREATE TRIGGER pos_rider_debt_payment_guard BEFORE INSERT ON pos_rider_debt_payment FOR EACH ROW EXECUTE FUNCTION pos_guard_rider_debt_payment();
+CREATE TRIGGER pos_rider_debt_payment_immutable BEFORE UPDATE OR DELETE ON pos_rider_debt_payment FOR EACH ROW EXECUTE FUNCTION pos_reject_mutation();
+CREATE TRIGGER pos_rider_debt_payment_no_truncate BEFORE TRUNCATE ON pos_rider_debt_payment FOR EACH STATEMENT EXECUTE FUNCTION pos_reject_mutation();
+
+CREATE FUNCTION pos_check_rider_debt_payment_state() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pos_cash_entry e WHERE e.rider_debt_payment_id = NEW.id AND e.kind = 'RIDER_DEBT' AND e.amount = NEW.amount
+                   AND e.shift_id = NEW.shift_id) THEN
+    RAISE EXCEPTION 'Rider debt payment %: the cash is not in the receiving cashier''s account', NEW.payment_number;
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER pos_rider_debt_payment_state AFTER INSERT ON pos_rider_debt_payment
+DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION pos_check_rider_debt_payment_state();
+
+-- 9h2. Unpaid-bill prints (M-3): an unpaid order that is not cancelled whole,
+-- the total of this moment (the bill rule 5.1), never by a department screen.
+CREATE FUNCTION pos_guard_unpaid_print() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  o record;
+  st record;
+  base numeric(14,2);
+  total numeric(14,2);
+BEGIN
+  SELECT branch_id, paid_at, items_total INTO o FROM pos_order WHERE id = NEW.order_id AND branch_id = NEW.branch_id FOR SHARE;
+  IF o.paid_at IS NOT NULL OR EXISTS (SELECT 1 FROM pos_cancellation WHERE order_id = NEW.order_id AND scope = 'ORDER') THEN
+    RAISE EXCEPTION 'An unpaid bill is printed only for an unpaid order that is not cancelled';
+  END IF;
+  PERFORM pos_check_money_actor(NEW.printed_by);
+  SELECT tax_mode, tax_rate INTO st FROM pos_setting WHERE branch_id = NEW.branch_id;
+  base := o.items_total - pos_order_cancelled_total(NEW.order_id) + pos_order_delivery_charge(NEW.order_id) - pos_order_discount_total(NEW.order_id);
+  total := base + CASE WHEN st.tax_mode = 'EXCLUSIVE' THEN pos_bill_tax(base, st.tax_mode, st.tax_rate) ELSE 0 END;
+  IF NEW.printed_total <> total THEN
+    RAISE EXCEPTION 'An unpaid bill print records the total printed, the bill of this moment (%)', total;
+  END IF;
+  NEW.printed_at := clock_timestamp();
+  RETURN NEW;
+END $$;
+CREATE TRIGGER pos_unpaid_print_guard BEFORE INSERT ON pos_unpaid_print FOR EACH ROW EXECUTE FUNCTION pos_guard_unpaid_print();
+CREATE TRIGGER pos_unpaid_print_immutable BEFORE UPDATE OR DELETE ON pos_unpaid_print FOR EACH ROW EXECUTE FUNCTION pos_reject_mutation();
+CREATE TRIGGER pos_unpaid_print_no_truncate BEFORE TRUNCATE ON pos_unpaid_print FOR EACH STATEMENT EXECUTE FUNCTION pos_reject_mutation();
 
 -- Change written off is never received back later.
 CREATE FUNCTION pos_guard_rider_slip_pos5() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -1462,15 +1916,29 @@ END $$;
 CREATE TRIGGER pos_business_day_approvals_guard BEFORE UPDATE OF status ON pos_business_day
 FOR EACH ROW EXECUTE FUNCTION pos_guard_business_day_approvals();
 
+-- Unused spares of the day are closed (WASTED, "Unused at day close") by the
+-- closing transaction itself, before the day (PKQ-47 DEFAULT): a day is never
+-- closed with an OPEN spare.
+CREATE FUNCTION pos_guard_business_day_spares() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.status = 'OPEN' AND NEW.status = 'CLOSED'
+     AND EXISTS (SELECT 1 FROM pos_spare WHERE business_day_id = NEW.id AND status = 'OPEN') THEN
+    RAISE EXCEPTION 'A business day closes its unused spares (as wasted) first';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER pos_business_day_spares_guard BEFORE UPDATE OF status ON pos_business_day
+FOR EACH ROW EXECUTE FUNCTION pos_guard_business_day_spares();
+
 -- 11. Insert-only: the retry identities.
 CREATE TRIGGER pos_action_request_immutable BEFORE UPDATE OR DELETE ON pos_action_request FOR EACH ROW EXECUTE FUNCTION pos_reject_mutation();
 CREATE TRIGGER pos_action_request_no_truncate BEFORE TRUNCATE ON pos_action_request FOR EACH STATEMENT EXECUTE FUNCTION pos_reject_mutation();
 
--- 12. Document numbers: APPROVAL, REFUND, RIDER_WRITEOFF (per branch, from 1,
--- no gap). The POS-4 check function re-created with the three kinds.
+-- 12. Document numbers: APPROVAL, REFUND, RIDER_WRITEOFF, RIDER_DEBT (per
+-- branch, from 1, no gap). The POS-4 check function re-created with the four kinds.
 ALTER TABLE pos_doc_counter DROP CONSTRAINT pos_doc_counter_doc_kind_check,
   ADD CONSTRAINT pos_doc_counter_doc_kind_check CHECK (doc_kind IN ('BILL', 'CREDIT_REQUEST', 'COLLECTION', 'RIDER_SLIP', 'RIDER_RECEIPT',
-    'APPROVAL', 'REFUND', 'RIDER_WRITEOFF'));
+    'APPROVAL', 'REFUND', 'RIDER_WRITEOFF', 'RIDER_DEBT'));
 CREATE OR REPLACE FUNCTION pos_check_doc_counter_used() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   used boolean;
@@ -1489,8 +1957,10 @@ BEGIN
     used := EXISTS (SELECT 1 FROM pos_approval_request WHERE branch_id = NEW.branch_id AND request_number = NEW.last_number);
   ELSIF NEW.doc_kind = 'REFUND' THEN
     used := EXISTS (SELECT 1 FROM pos_refund WHERE branch_id = NEW.branch_id AND refund_number = NEW.last_number);
-  ELSE
+  ELSIF NEW.doc_kind = 'RIDER_WRITEOFF' THEN
     used := EXISTS (SELECT 1 FROM pos_rider_writeoff WHERE branch_id = NEW.branch_id AND writeoff_number = NEW.last_number);
+  ELSE
+    used := EXISTS (SELECT 1 FROM pos_rider_debt_payment WHERE branch_id = NEW.branch_id AND payment_number = NEW.last_number);
   END IF;
   IF NOT used THEN
     RAISE EXCEPTION '% number % was drawn but no document has it', NEW.doc_kind, NEW.last_number;
@@ -1500,17 +1970,20 @@ END $$;
 
 -- 13. Money audit: DISCOUNT (APPLY, REMOVE), CANCELLATION (CANCEL), REFUND
 -- (REFUND), APPROVAL_REQUEST (REQUEST, APPROVE, REJECT, WITHDRAW, STALE),
--- RIDER_WRITEOFF (WRITE_OFF). The department screen's "Seen": kds_ticket_audit
--- CANCEL_SEEN.
+-- RIDER_WRITEOFF (WRITE_OFF), RIDER_DEBT_PAYMENT (RECEIVE), SPARE (USE, WASTE),
+-- ORDER / PRINT_UNPAID (an unpaid bill printed, with the total printed:
+-- Security review M-3).
+-- The department screen's "Seen" and "Use spare": kds_ticket_audit CANCEL_SEEN,
+-- SPARE_USED.
 ALTER TABLE pos_money_audit
   DROP CONSTRAINT pos_money_audit_entity_type_check,
   ADD CONSTRAINT pos_money_audit_entity_type_check CHECK (entity_type IN ('SHIFT', 'BILL', 'CUSTOMER', 'PAYMENT_METHOD', 'CREDIT_REQUEST',
     'COLLECTION', 'DELIVERY_AREA', 'RIDER', 'RIDER_SLIP', 'RIDER_RECEIPT', 'ORDER', 'BUSINESS_DAY', 'DISCOUNT', 'CANCELLATION', 'REFUND',
-    'APPROVAL_REQUEST', 'RIDER_WRITEOFF')),
+    'APPROVAL_REQUEST', 'RIDER_WRITEOFF', 'RIDER_DEBT_PAYMENT', 'SPARE')),
   DROP CONSTRAINT pos_money_audit_action_check,
   ADD CONSTRAINT pos_money_audit_action_check CHECK (action IN ('OPEN', 'CASH_IN', 'CASH_OUT', 'CLOSE', 'REVIEW', 'PAY', 'REPRINT', 'CREATE',
     'UPDATE', 'OPENING_BALANCE', 'REQUEST', 'APPROVE', 'REJECT', 'CANCEL', 'COLLECT', 'HANDOVER', 'RECEIVE', 'DELIVERY_CHARGE',
-    'CLOSE_RIDERS_OUT', 'APPLY', 'REMOVE', 'REFUND', 'WITHDRAW', 'STALE', 'WRITE_OFF')),
+    'CLOSE_RIDERS_OUT', 'APPLY', 'REMOVE', 'REFUND', 'WITHDRAW', 'STALE', 'WRITE_OFF', 'USE', 'WASTE', 'PRINT_UNPAID')),
   DROP CONSTRAINT pos_money_audit_action,
   ADD CONSTRAINT pos_money_audit_action CHECK (CASE entity_type
     WHEN 'SHIFT' THEN action IN ('OPEN', 'CASH_IN', 'CASH_OUT', 'CLOSE', 'REVIEW')
@@ -1520,31 +1993,48 @@ ALTER TABLE pos_money_audit
     WHEN 'COLLECTION' THEN action = 'COLLECT'
     WHEN 'RIDER_SLIP' THEN action = 'HANDOVER'
     WHEN 'RIDER_RECEIPT' THEN action = 'RECEIVE'
-    WHEN 'ORDER' THEN action = 'DELIVERY_CHARGE'
+    WHEN 'ORDER' THEN action IN ('DELIVERY_CHARGE', 'PRINT_UNPAID')
     WHEN 'BUSINESS_DAY' THEN action = 'CLOSE_RIDERS_OUT'
     WHEN 'DISCOUNT' THEN action IN ('APPLY', 'REMOVE')
     WHEN 'CANCELLATION' THEN action = 'CANCEL'
     WHEN 'REFUND' THEN action = 'REFUND'
     WHEN 'APPROVAL_REQUEST' THEN action IN ('REQUEST', 'APPROVE', 'REJECT', 'WITHDRAW', 'STALE')
     WHEN 'RIDER_WRITEOFF' THEN action = 'WRITE_OFF'
+    WHEN 'RIDER_DEBT_PAYMENT' THEN action = 'RECEIVE'
+    WHEN 'SPARE' THEN action IN ('USE', 'WASTE')
     ELSE action IN ('CREATE', 'UPDATE') END);
 ALTER TABLE kds_ticket_audit DROP CONSTRAINT kds_ticket_audit_action_check,
-  ADD CONSTRAINT kds_ticket_audit_action_check CHECK (action IN ('READY', 'RECALL', 'HANDOVER_READY', 'CANCEL_SEEN'));
+  ADD CONSTRAINT kds_ticket_audit_action_check CHECK (action IN ('READY', 'RECALL', 'HANDOVER_READY', 'CANCEL_SEEN', 'SPARE_USED'));
 
 -- 14. Notifications (P1a): discount / cancel / refund approvals (ACTION,
--- Approve / Reject in the app; no lock-screen token) and "day closed" (INFO).
-ALTER TABLE outbox_event DROP CONSTRAINT outbox_event_entity_type_check;
-ALTER TABLE outbox_event ADD CONSTRAINT outbox_event_entity_type_check
-  CHECK (entity_type IN ('REQUISITION', 'TRANSFER', 'COUNT', 'STOCK_POSITION', 'POS_CREDIT_REQUEST', 'POS_RIDER_HANDOVER',
-    'POS_APPROVAL_REQUEST', 'POS_BUSINESS_DAY'));
-ALTER TABLE notification DROP CONSTRAINT notification_entity_type_check;
-ALTER TABLE notification ADD CONSTRAINT notification_entity_type_check
-  CHECK (entity_type IN ('REQUISITION', 'TRANSFER', 'COUNT', 'STOCK_POSITION', 'POS_CREDIT_REQUEST', 'POS_RIDER_HANDOVER',
-    'POS_APPROVAL_REQUEST', 'POS_BUSINESS_DAY'));
-ALTER TABLE notification_action DROP CONSTRAINT notification_action_entity_type_check;
-ALTER TABLE notification_action ADD CONSTRAINT notification_action_entity_type_check
-  CHECK (entity_type IN ('REQUISITION', 'TRANSFER', 'COUNT', 'STOCK_POSITION', 'POS_CREDIT_REQUEST', 'POS_RIDER_HANDOVER',
-    'POS_APPROVAL_REQUEST', 'POS_BUSINESS_DAY'));
+-- Approve / Reject in the app; no lock-screen token), "day closed" (INFO) and
+-- "rider written off" (INFO to Owners, Security review MINOR-5).
+SELECT pg_temp.pos5_set_values('outbox_event', 'outbox_event_entity_type_check', 'entity_type',
+  ARRAY['POS_APPROVAL_REQUEST', 'POS_BUSINESS_DAY', 'POS_RIDER_WRITEOFF'], ARRAY[]::text[]);
+SELECT pg_temp.pos5_set_values('notification', 'notification_entity_type_check', 'entity_type',
+  ARRAY['POS_APPROVAL_REQUEST', 'POS_BUSINESS_DAY', 'POS_RIDER_WRITEOFF'], ARRAY[]::text[]);
+SELECT pg_temp.pos5_set_values('notification_action', 'notification_action_entity_type_check', 'entity_type',
+  ARRAY['POS_APPROVAL_REQUEST', 'POS_BUSINESS_DAY', 'POS_RIDER_WRITEOFF'], ARRAY[]::text[]);
+
+-- 14b. Live data: KDS_SPARE (one row per spare, scoped to its department like
+-- KDS_TICKET, view permission kds.ticket.view; fails closed).
+SELECT pg_temp.pos5_set_values('data_change', 'data_change_entity_type_check', 'entity_type', ARRAY['KDS_SPARE'], ARRAY[]::text[]);
+ALTER TABLE data_change DROP CONSTRAINT data_change_department_scope;
+ALTER TABLE data_change ADD CONSTRAINT data_change_department_scope
+  CHECK ((entity_type IN ('KDS_TICKET', 'KDS_SPARE')) = (department_id IS NOT NULL));
+ALTER TABLE data_change ADD CONSTRAINT data_change_kds_spare_permission
+  CHECK (entity_type <> 'KDS_SPARE' OR view_permission = 'kds.ticket.view');
+CREATE FUNCTION pos_guard_data_change_spare() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.entity_type = 'KDS_SPARE' AND NOT EXISTS (
+       SELECT 1 FROM pos_spare s WHERE s.id = NEW.entity_id AND s.id::text = NEW.entity_key
+         AND s.branch_id = NEW.branch_id AND s.department_id = NEW.department_id) THEN
+    RAISE EXCEPTION 'A KDS_SPARE data change is scoped to its spare''s department';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER data_change_kds_spare_scope BEFORE INSERT OR UPDATE ON data_change
+FOR EACH ROW EXECUTE FUNCTION pos_guard_data_change_spare();
 
 -- 15. Permissions (contract 4). Manager starts with every new code (ADR-0015);
 -- Cashier with the three "ask" codes (PKQ-10: a Cashier always asks);
@@ -1563,34 +2053,41 @@ ON CONFLICT (role, permission_code) DO NOTHING;
 -- entry; a bill with a discount or cancelled items; a CANCELLED line or
 -- ticket; a hand-over CANCELLED / WRITTEN_OFF or with a discount or cancelled
 -- items; a money-audit or ticket-audit row of a POS-5 kind; a notification of
--- a POS-5 entity type; a per-user override of a POS-5 code. Otherwise it
--- removes the POS-5 objects and seeds and restores every earlier check and
--- function exactly.
+-- a POS-5 entity type, a KDS_SPARE live row; a spare, spare use or rider
+-- debt payment, an unpaid-bill print; a per-user override of a POS-5 code. Otherwise it removes the
+-- POS-5 objects and seeds and restores every earlier check and function
+-- exactly; in the shared CHECK lists it removes only POS-5's own values.
 LOCK TABLE pos_business_day, pos_order, pos_order_line, kds_ticket, pos_bill, pos_cash_entry, pos_customer_ledger, pos_doc_counter,
   pos_money_audit, kds_ticket_audit, pos_rider_handover, pos_rider_slip, pos_shift, pos_credit_request, outbox_event, notification,
   notification_action, user_permission_override, pos_discount, pos_cancellation, pos_cancellation_line, pos_refund, pos_refund_part,
-  pos_approval_request, pos_rider_writeoff, pos_rider_writeoff_line, pos_action_request IN SHARE MODE;
+  pos_approval_request, pos_rider_writeoff, pos_rider_writeoff_line, pos_action_request, pos_spare, pos_spare_use, pos_rider_debt_payment,
+  pos_unpaid_print, data_change IN SHARE MODE;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pos_discount) OR EXISTS (SELECT 1 FROM pos_cancellation) OR EXISTS (SELECT 1 FROM pos_refund)
      OR EXISTS (SELECT 1 FROM pos_approval_request) OR EXISTS (SELECT 1 FROM pos_rider_writeoff) OR EXISTS (SELECT 1 FROM pos_action_request)
-     OR EXISTS (SELECT 1 FROM pos_doc_counter WHERE doc_kind IN ('APPROVAL', 'REFUND', 'RIDER_WRITEOFF'))
-     OR EXISTS (SELECT 1 FROM pos_cash_entry WHERE refund_part_id IS NOT NULL) OR EXISTS (SELECT 1 FROM pos_customer_ledger WHERE refund_part_id IS NOT NULL) THEN
-    RAISE EXCEPTION 'Rollback of POS-5 refused: discounts, cancellations, refunds, approval requests or write-offs exist and are never deleted';
+     OR EXISTS (SELECT 1 FROM pos_spare) OR EXISTS (SELECT 1 FROM pos_spare_use) OR EXISTS (SELECT 1 FROM pos_rider_debt_payment)
+     OR EXISTS (SELECT 1 FROM pos_unpaid_print)
+     OR EXISTS (SELECT 1 FROM pos_doc_counter WHERE doc_kind IN ('APPROVAL', 'REFUND', 'RIDER_WRITEOFF', 'RIDER_DEBT'))
+     OR EXISTS (SELECT 1 FROM pos_cash_entry WHERE refund_part_id IS NOT NULL OR rider_debt_payment_id IS NOT NULL)
+     OR EXISTS (SELECT 1 FROM pos_customer_ledger WHERE refund_part_id IS NOT NULL) THEN
+    RAISE EXCEPTION 'Rollback of POS-5 refused: discounts, cancellations, refunds, approval requests, write-offs, spares, rider debt payments or unpaid-bill prints exist and are never deleted';
   END IF;
   IF EXISTS (SELECT 1 FROM pos_bill WHERE discount_total <> 0 OR cancelled_total <> 0)
      OR EXISTS (SELECT 1 FROM pos_order_line WHERE status = 'CANCELLED') OR EXISTS (SELECT 1 FROM kds_ticket WHERE status = 'CANCELLED')
      OR EXISTS (SELECT 1 FROM pos_rider_handover WHERE status IN ('CANCELLED', 'WRITTEN_OFF') OR discount_total <> 0 OR cancelled_total <> 0) THEN
     RAISE EXCEPTION 'Rollback of POS-5 refused: bills, lines, tickets or hand-overs carry POS-5 states';
   END IF;
-  IF EXISTS (SELECT 1 FROM pos_money_audit WHERE entity_type IN ('DISCOUNT', 'CANCELLATION', 'REFUND', 'APPROVAL_REQUEST', 'RIDER_WRITEOFF'))
-     OR EXISTS (SELECT 1 FROM kds_ticket_audit WHERE action = 'CANCEL_SEEN') THEN
+  IF EXISTS (SELECT 1 FROM pos_money_audit WHERE entity_type IN ('DISCOUNT', 'CANCELLATION', 'REFUND', 'APPROVAL_REQUEST', 'RIDER_WRITEOFF',
+       'RIDER_DEBT_PAYMENT', 'SPARE') OR action = 'PRINT_UNPAID')
+     OR EXISTS (SELECT 1 FROM kds_ticket_audit WHERE action IN ('CANCEL_SEEN', 'SPARE_USED')) THEN
     RAISE EXCEPTION 'Rollback of POS-5 refused: the audit has POS-5 rows';
   END IF;
-  IF EXISTS (SELECT 1 FROM outbox_event WHERE entity_type IN ('POS_APPROVAL_REQUEST', 'POS_BUSINESS_DAY'))
-     OR EXISTS (SELECT 1 FROM notification WHERE entity_type IN ('POS_APPROVAL_REQUEST', 'POS_BUSINESS_DAY'))
-     OR EXISTS (SELECT 1 FROM notification_action WHERE entity_type IN ('POS_APPROVAL_REQUEST', 'POS_BUSINESS_DAY')) THEN
-    RAISE EXCEPTION 'Rollback of POS-5 refused: POS-5 notifications exist';
+  IF EXISTS (SELECT 1 FROM outbox_event WHERE entity_type IN ('POS_APPROVAL_REQUEST', 'POS_BUSINESS_DAY', 'POS_RIDER_WRITEOFF'))
+     OR EXISTS (SELECT 1 FROM notification WHERE entity_type IN ('POS_APPROVAL_REQUEST', 'POS_BUSINESS_DAY', 'POS_RIDER_WRITEOFF'))
+     OR EXISTS (SELECT 1 FROM notification_action WHERE entity_type IN ('POS_APPROVAL_REQUEST', 'POS_BUSINESS_DAY', 'POS_RIDER_WRITEOFF'))
+     OR EXISTS (SELECT 1 FROM data_change WHERE entity_type = 'KDS_SPARE') THEN
+    RAISE EXCEPTION 'Rollback of POS-5 refused: POS-5 notifications or live rows exist';
   END IF;
   IF EXISTS (SELECT 1 FROM user_permission_override WHERE permission_code IN ('pos.discount.request', 'pos.discount.approve', 'pos.cancel.request',
        'pos.cancel.approve', 'pos.refund.request', 'pos.refund.approve', 'pos.rider.writeoff', 'pos.report.view')) THEN
@@ -1601,15 +2098,39 @@ END $$;
 DELETE FROM role_permission WHERE permission_code IN ('pos.discount.request', 'pos.discount.approve', 'pos.cancel.request', 'pos.cancel.approve',
   'pos.refund.request', 'pos.refund.approve', 'pos.rider.writeoff', 'pos.report.view');
 
-ALTER TABLE notification_action DROP CONSTRAINT notification_action_entity_type_check;
-ALTER TABLE notification_action ADD CONSTRAINT notification_action_entity_type_check
-  CHECK (entity_type IN ('REQUISITION', 'TRANSFER', 'COUNT', 'STOCK_POSITION', 'POS_CREDIT_REQUEST', 'POS_RIDER_HANDOVER'));
-ALTER TABLE notification DROP CONSTRAINT notification_entity_type_check;
-ALTER TABLE notification ADD CONSTRAINT notification_entity_type_check
-  CHECK (entity_type IN ('REQUISITION', 'TRANSFER', 'COUNT', 'STOCK_POSITION', 'POS_CREDIT_REQUEST', 'POS_RIDER_HANDOVER'));
-ALTER TABLE outbox_event DROP CONSTRAINT outbox_event_entity_type_check;
-ALTER TABLE outbox_event ADD CONSTRAINT outbox_event_entity_type_check
-  CHECK (entity_type IN ('REQUISITION', 'TRANSFER', 'COUNT', 'STOCK_POSITION', 'POS_CREDIT_REQUEST', 'POS_RIDER_HANDOVER'));
+CREATE OR REPLACE FUNCTION pg_temp.pos5_set_values(p_table regclass, p_constraint text, p_column text, p_add text[], p_remove text[])
+RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+  current_values text[];
+  wanted text[];
+BEGIN
+  SELECT array_agg(m[1] ORDER BY ord) INTO current_values
+    FROM pg_constraint c, regexp_matches(pg_get_constraintdef(c.oid), '''([A-Za-z0-9_.]+)''', 'g') WITH ORDINALITY AS r(m, ord)
+    WHERE c.conrelid = p_table AND c.conname = p_constraint;
+  IF current_values IS NULL THEN
+    RAISE EXCEPTION 'Constraint % of % not found', p_constraint, p_table;
+  END IF;
+  SELECT array_agg(v ORDER BY o) INTO wanted FROM (
+    SELECT v, o FROM unnest(current_values) WITH ORDINALITY AS x(v, o) WHERE NOT (v = ANY (p_remove))
+    UNION ALL
+    SELECT v, 100000 + o FROM unnest(p_add) WITH ORDINALITY AS y(v, o) WHERE NOT (v = ANY (current_values))) z;
+  EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', p_table, p_constraint);
+  EXECUTE format('ALTER TABLE %s ADD CONSTRAINT %I CHECK (%I IN (%s))', p_table, p_constraint, p_column,
+    (SELECT string_agg(quote_literal(v), ', ') FROM unnest(wanted) AS v));
+END $$;
+
+DROP TRIGGER data_change_kds_spare_scope ON data_change;
+DROP FUNCTION pos_guard_data_change_spare();
+ALTER TABLE data_change DROP CONSTRAINT data_change_kds_spare_permission;
+ALTER TABLE data_change DROP CONSTRAINT data_change_department_scope;
+ALTER TABLE data_change ADD CONSTRAINT data_change_department_scope CHECK ((entity_type = 'KDS_TICKET') = (department_id IS NOT NULL));
+SELECT pg_temp.pos5_set_values('data_change', 'data_change_entity_type_check', 'entity_type', ARRAY[]::text[], ARRAY['KDS_SPARE']);
+SELECT pg_temp.pos5_set_values('notification_action', 'notification_action_entity_type_check', 'entity_type', ARRAY[]::text[],
+  ARRAY['POS_APPROVAL_REQUEST', 'POS_BUSINESS_DAY', 'POS_RIDER_WRITEOFF']);
+SELECT pg_temp.pos5_set_values('notification', 'notification_entity_type_check', 'entity_type', ARRAY[]::text[],
+  ARRAY['POS_APPROVAL_REQUEST', 'POS_BUSINESS_DAY', 'POS_RIDER_WRITEOFF']);
+SELECT pg_temp.pos5_set_values('outbox_event', 'outbox_event_entity_type_check', 'entity_type', ARRAY[]::text[],
+  ARRAY['POS_APPROVAL_REQUEST', 'POS_BUSINESS_DAY', 'POS_RIDER_WRITEOFF']);
 
 ALTER TABLE kds_ticket_audit DROP CONSTRAINT kds_ticket_audit_action_check,
   ADD CONSTRAINT kds_ticket_audit_action_check CHECK (action IN ('READY', 'RECALL', 'HANDOVER_READY'));
@@ -1659,6 +2180,8 @@ ALTER TABLE pos_doc_counter DROP CONSTRAINT pos_doc_counter_doc_kind_check,
 
 DROP TRIGGER pos_action_request_no_truncate ON pos_action_request;
 DROP TRIGGER pos_action_request_immutable ON pos_action_request;
+DROP TRIGGER pos_business_day_spares_guard ON pos_business_day;
+DROP FUNCTION pos_guard_business_day_spares();
 DROP TRIGGER pos_business_day_approvals_guard ON pos_business_day;
 DROP FUNCTION pos_guard_business_day_approvals();
 CREATE OR REPLACE FUNCTION pos_guard_business_day() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -1853,8 +2376,9 @@ ALTER TABLE pos_customer_ledger
   DROP CONSTRAINT pos_customer_ledger_refund_part_unique,
   DROP CONSTRAINT pos_customer_ledger_refund_part,
   DROP COLUMN refund_part_id;
-DROP TRIGGER pos_cash_entry_refund_guard ON pos_cash_entry;
-DROP FUNCTION pos_guard_cash_entry_refund();
+DROP TRIGGER pos_cash_entry_pos5_guard ON pos_cash_entry;
+DROP FUNCTION pos_guard_cash_entry_pos5();
+DROP INDEX pos_cash_entry_one_rider_debt;
 DROP INDEX pos_cash_entry_one_refund;
 ALTER TABLE pos_cash_entry
   DROP CONSTRAINT pos_cash_entry_by_kind,
@@ -1871,7 +2395,9 @@ ALTER TABLE pos_cash_entry
     ELSE amount > 0 AND reason IS NULL AND request_key IS NULL END),
   DROP CONSTRAINT pos_cash_entry_kind_check,
   ADD CONSTRAINT pos_cash_entry_kind_check CHECK (kind IN ('FLOAT', 'SALE', 'COLLECTION', 'CASH_IN', 'CASH_OUT', 'RIDER_CHANGE', 'RIDER_CHANGE_BACK')),
+  DROP CONSTRAINT pos_cash_entry_rider_debt_payment,
   DROP CONSTRAINT pos_cash_entry_refund_part,
+  DROP COLUMN rider_debt_payment_id,
   DROP COLUMN refund_part_id;
 
 CREATE OR REPLACE FUNCTION pos_check_ticket_state() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -1979,6 +2505,17 @@ ALTER TABLE pos_bill
   DROP COLUMN cancelled_total;
 
 DROP TABLE pos_action_request;
+DROP TABLE pos_unpaid_print;
+DROP FUNCTION pos_guard_unpaid_print();
+DROP TABLE pos_rider_debt_payment;
+DROP FUNCTION pos_check_rider_debt_payment_state();
+DROP FUNCTION pos_guard_rider_debt_payment();
+DROP FUNCTION pos_rider_debt(uuid);
+DROP TABLE pos_spare_use;
+DROP TABLE pos_spare;
+DROP FUNCTION pos_check_spare_state();
+DROP FUNCTION pos_guard_spare_use();
+DROP FUNCTION pos_guard_spare();
 DROP TABLE pos_rider_writeoff_line;
 DROP TABLE pos_rider_writeoff;
 DROP FUNCTION pos_check_rider_writeoff_state();
@@ -1998,9 +2535,11 @@ DROP FUNCTION pos_guard_refund();
 DROP FUNCTION pos_guard_cancellation_line();
 DROP FUNCTION pos_guard_cancellation();
 DROP FUNCTION pos_guard_discount();
-DROP FUNCTION pos_check_approval_link(uuid, uuid, text[], uuid, uuid);
+DROP FUNCTION pos_cancellation_matches(uuid, jsonb);
+DROP FUNCTION pos_check_approval_link(uuid, uuid, text[], uuid, uuid, numeric);
+DROP FUNCTION pos_check_money_actor(uuid);
 DROP FUNCTION pos_guard_approval_request();
-DROP FUNCTION pos_order_fingerprint(uuid);
+DROP FUNCTION pos_order_fingerprint(uuid, boolean);
 DROP FUNCTION pos_refund_tax(numeric, numeric, numeric, numeric, numeric);
 DROP FUNCTION pos_order_discount_total(uuid);
 DROP FUNCTION pos_order_cancelled_total(uuid);
@@ -2010,11 +2549,11 @@ DROP FUNCTION pos_discount_amount(numeric, text, numeric);
 
 Notes for the backend agent:
 
-- The trigger messages are a backstop. The service checks every rule first and answers the codes of 6.12; a trigger message reaching a client is a bug (500), except these, mapped by constraint name or message [technical] (`mapPos5Race`): `pos_discount_one_per_order` / `pos_discount_one_per_line` → `409 DISCOUNT_EXISTS` (re-read the discount); `pos_approval_request_one_pending` → `409 APPROVAL_PENDING` (re-read the request); `pos_cancellation_one_whole` → `409 ORDER_CANCELLED`; `pos_action_request` primary key → read the stored row and replay (6.1); "The order changed since the request" → the STALE path of 7.3 (the service compares the fingerprint itself under the order lock, so this is a backstop); "cannot be more than the cash in the drawer" (a concurrent cash out) → `409 REFUND_EXCEEDS_DRAWER` with the drawer read again; "A refund is made in the OPEN business day" / "A rider write-off is made in the OPEN business day" (the day closing meanwhile) → `409 NO_OPEN_DAY`. Anything else is a 500.
-- Stamped by triggers (no grant): `created_tx`, `created_at` (discount, cancellation, refund, write-off, request), `removed_at`, `seen_at`, `decided_at`, `decided_tx`, `closed_at` (hand-over). Read them back with `RETURNING`.
+- The trigger messages are a backstop. The service checks every rule first and answers the codes of 6.12; a trigger message reaching a client is a bug (500), except these, mapped by constraint name or message [technical] (`mapPos5Race`): `pos_discount_one_per_order` / `pos_discount_one_per_line` → `409 DISCOUNT_EXISTS` (re-read the discount); `pos_approval_request_one_pending` → `409 APPROVAL_PENDING` (re-read the request); `pos_cancellation_one_whole` → `409 ORDER_CANCELLED`; `pos_action_request` primary key → read the stored row and replay (6.1); "The order changed since the request" → the STALE path of 7.3 (the service compares the fingerprint itself under the order lock, so this is a backstop); "cannot be more than the cash in the drawer" (a concurrent cash out) → `409 REFUND_EXCEEDS_DRAWER` with the drawer read again; "A refund is made in the OPEN business day" / "A rider write-off is made in the OPEN business day" / "A spare is kept only in the OPEN business day" (the day closing meanwhile) → `409 NO_OPEN_DAY`; "Only an OPEN spare is used" (two screens use one spare) → `409 SPARE_NOT_OPEN`; "A rider pays back at most what he owes" (two counters at once) → `409 DEBT_EXCEEDED` with the debt read again. Anything else is a 500 (e.g. "older than 7 days": the service answers `REFUND_TOO_OLD` first).
+- Stamped by triggers (no grant): `created_tx`, `created_at` (discount, cancellation, refund, write-off, request, spare, debt payment), `removed_at`, `seen_at`, `decided_at`, `decided_tx`, `closed_at` (hand-over, spare), `printed_at`. Read them back with `RETURNING`.
 - **Figures after the lock, in statements of their own** (POS-4 build note 10): `pos_order_cancelled_total`, `pos_order_discount_total`, `pos_order_delivery_charge` and `pos_order_fingerprint` are read in a statement **after** the order is locked (a STABLE function inside the locking statement would use the snapshot taken before the wait).
-- **Write orders inside one transaction** (the guards depend on them): discount: (request APPROVED →) discount row → audit → live. Cancellation: (refund and its parts first, when paid) → cancellation header → its lines in `line_no` order (a DEAL line before its parts) → line statuses CANCELLED (fully cancelled ticket lines, order not Done) → tickets (CANCELLED when every line is; READY when no line is NEW any more) → the order (READY when no ticket is NEW; DONE with `done_by` = the canceller when the whole order is cancelled and it was not Done) → active discounts of fully cancelled lines REMOVED (order unpaid, never handed over) → the hand-over CANCELLED (whole cancel of an order OUT) → audits → outbox → live. Refund: refund → parts → REFUND cash entries → REVERSAL ledger rows → (cancellation as above with `refund_id`) → audits → live. Write-off: write-off → lines → hand-overs WRITTEN_OFF → outbox resolves → audit → live. Approval: the request APPROVED first (its guard compares the fingerprint before anything changes), then the action's documents naming it.
-- The deferred checks (`pos_cancellation_state`, `pos_refund_state`, `pos_approval_request_state`, `pos_rider_writeoff_state`, and POS-2's ticket / order checks) run at COMMIT; a refusal there rolls everything back.
+- **Write orders inside one transaction** (the guards depend on them): discount: (request APPROVED →) discount row → audit → live. Cancellation: (refund and its parts first, when paid) → cancellation header → its lines in `line_no` order (a DEAL line before its parts) → line statuses CANCELLED (fully cancelled ticket lines, order not Done) → tickets (CANCELLED when every line is; READY when no line is NEW any more) → the order (READY when no ticket is NEW; DONE with `done_by` = the canceller when the whole order is cancelled and it was not Done) → active discounts of fully cancelled lines REMOVED (order unpaid, never handed over; `removed_by` = the cancellation's requester, `remove_reason` = "Cancelled with its line (cancellation of order #1043)", audit DISCOUNT / REMOVE with `via: 'CANCEL'` and the cancellation id) → **spares** (one per AFTER_READY ITEM / deal-part line, and per AFTER_DONE line when the food came back) → the hand-over CANCELLED (whole cancel of an order OUT) → audits → outbox → live (POS_ORDER, KDS_TICKET, KDS_SPARE, POS_RIDER). Refund: refund → parts → REFUND cash entries (every cash payout) → REVERSAL ledger rows → (cancellation as above with `refund_id`, same requester / approver / request) → audits → live. Write-off: write-off → lines → hand-overs WRITTEN_OFF → outbox resolves + `pos.rider_written_off` → audit → live. Use spare: the line READY (`ready_seq` + 1, `ready_by` = the user) → tickets / order as POS-2 Ready → the use → the spare USED when fully used → `kds_ticket_audit` SPARE_USED + money audit SPARE / USE → live. Waste spare: the spare WASTED → audit SPARE / WASTE → live KDS_SPARE. Debt payment: payment → RIDER_DEBT cash entry → audit RIDER_DEBT_PAYMENT / RECEIVE → retry row → live POS_RIDER. Unpaid-bill print: the print row → audit ORDER / PRINT_UNPAID. Day close: OPEN spares of the day WASTED ("Unused at day close", closed by the closer) → the day CLOSED. Approval: the request APPROVED first (its guard compares the fingerprint before anything changes), then the action's documents naming it.
+- The deferred checks (`pos_cancellation_state`, `pos_refund_state`, `pos_approval_request_state`, `pos_rider_writeoff_state`, `pos_spare_use_state`, `pos_rider_debt_payment_state`, and POS-2's ticket / order checks) run at COMMIT; a refusal there rolls everything back.
 - `writeBill` (POS-3, the only bill writer) takes `cancelledTotal` and `discountTotal` (read after the order lock with the two functions; the rider receipt passes the hand-over's snapshot, which equals them: no discount or line cancel is possible while OUT). `computeBill` gains both (5.1).
 
 ### 2.3 Runtime grants — append to `backend/scripts/runtime-grants.sql`
@@ -2023,9 +2562,10 @@ Notes for the backend agent:
 -- POS-5 (migration 202612160010_pos_discounts_cancels_refunds, docs/engineering/pos-5-contract.md 2.3).
 -- Insert the columns the service sets; update only what the guards allow to
 -- change. Stamped by triggers (no grant): created_tx, created_at, removed_at,
--- seen_at, decided_at, decided_tx, closed_at. No DELETE or TRUNCATE.
+-- seen_at, decided_at, decided_tx, closed_at (hand-over, spare), printed_at. No DELETE or TRUNCATE.
 GRANT SELECT ON pos_discount, pos_cancellation, pos_cancellation_line, pos_refund, pos_refund_part, pos_approval_request,
-  pos_rider_writeoff, pos_rider_writeoff_line, pos_action_request TO :"runtime_role";
+  pos_rider_writeoff, pos_rider_writeoff_line, pos_action_request, pos_spare, pos_spare_use, pos_rider_debt_payment,
+  pos_unpaid_print TO :"runtime_role";
 GRANT INSERT (id, branch_id, order_id, line_id, discount_kind, value, base_amount, amount, reason, requested_by, approved_by,
   approval_request_id), UPDATE (status, removed_by, remove_reason) ON pos_discount TO :"runtime_role";
 GRANT INSERT (id, branch_id, order_id, scope, reason, requested_by, approved_by, approval_request_id, refund_id, amount)
@@ -2034,55 +2574,86 @@ GRANT INSERT (id, branch_id, cancellation_id, line_id, quantity, amount, stage, 
   ON pos_cancellation_line TO :"runtime_role";
 GRANT INSERT (id, branch_id, refund_number, bill_id, order_id, business_day_id, shift_id, refunded_by, approved_by, approval_request_id,
   amount, tax_amount, reason) ON pos_refund TO :"runtime_role";
-GRANT INSERT (id, branch_id, refund_id, part_no, payment_id, method_kind, method_name, amount, reference, customer_id)
+GRANT INSERT (id, branch_id, refund_id, part_no, payment_id, method_kind, method_name, amount, payout_kind, reference, customer_id)
   ON pos_refund_part TO :"runtime_role";
 GRANT INSERT (id, branch_id, request_number, kind, order_id, bill_id, shift_id, requested_by, action, amount, bill_total_before,
   bill_total_after, basis, reason), UPDATE (status, decided_by, decision_note) ON pos_approval_request TO :"runtime_role";
-GRANT INSERT (id, branch_id, writeoff_number, rider_id, business_day_id, written_by, reason, orders_total, change_total)
+GRANT INSERT (id, branch_id, writeoff_number, rider_id, business_day_id, written_by, reason, orders_total, change_total, before_due_confirmed)
   ON pos_rider_writeoff TO :"runtime_role";
 GRANT INSERT (id, branch_id, writeoff_id, handover_id, slip_id, amount) ON pos_rider_writeoff_line TO :"runtime_role";
 GRANT INSERT (branch_id, actor_id, request_key, request_hash, kind, discount_id, cancellation_id, refund_id, writeoff_id, approval_request_id)
   ON pos_action_request TO :"runtime_role";
 -- Bills: the discount (POS-3 hook, now lifted) and the value cancelled before payment.
 GRANT INSERT (discount_total, cancelled_total) ON pos_bill TO :"runtime_role";
-GRANT INSERT (refund_part_id) ON pos_cash_entry TO :"runtime_role";
+GRANT INSERT (refund_part_id, rider_debt_payment_id) ON pos_cash_entry TO :"runtime_role";
+-- Spares (PKQ-46 / PKQ-47) and their use; rider debt payments (PKQ-48).
+GRANT INSERT (id, branch_id, cancellation_line_id, business_day_id, department_id, menu_item_id, menu_item_size_id, quantity),
+  UPDATE (status, closed_by, close_reason) ON pos_spare TO :"runtime_role";
+GRANT INSERT (id, branch_id, spare_id, line_id, ready_seq, quantity, used_by) ON pos_spare_use TO :"runtime_role";
+GRANT INSERT (id, branch_id, payment_number, rider_id, shift_id, received_by, amount, note, request_key, request_hash)
+  ON pos_rider_debt_payment TO :"runtime_role";
+-- Unpaid-bill prints (Security review M-3).
+GRANT INSERT (id, branch_id, order_id, printed_total, printed_by) ON pos_unpaid_print TO :"runtime_role";
 GRANT INSERT (refund_part_id) ON pos_customer_ledger TO :"runtime_role";
 GRANT INSERT (cancelled_total, discount_total), UPDATE (cancellation_id, writeoff_id) ON pos_rider_handover TO :"runtime_role";
 ```
 
-Without these grants every POS-5 write fails with a permission error. The outbox, notification and `data_change` tables keep their grants.
+Without these grants every POS-5 write fails with a permission error. The outbox, notification and `data_change` tables keep their grants. The runtime has no SELECT on audit tables; the unpaid-bill print is therefore its own readable table (M-3).
 
 ### 2.4 Lock order and write order (one order everywhere; no deadlock between actions)
 
-**Lock order** (extends POS-4 2.4): **shift → business day → order counter → rider → order → tickets → delivery area (`FOR SHARE`) → rider hand-over → rider slip → bill → approval request → credit request → customer → POS setting (`FOR SHARE`) → document counter.** An action takes only the locks it needs, always in this order; several rows of one kind in id order. Every POS-5 action locks the **order** before reading its figures; a request is locked only after its order; a bill only after its order. Document counters: each POS-5 transaction draws one kind (APPROVAL, REFUND or RIDER_WRITEOFF) [technical].
+**Lock order** (extends POS-4 2.4): **shift → business day → order counter → rider → order → tickets → spare → delivery area (`FOR SHARE`) → rider hand-over → rider slip → bill → approval request → credit request → customer → POS setting (`FOR SHARE`) → document counter.** An action takes only the locks it needs, always in this order; several rows of one kind in id order. Every POS-5 action locks the **order** before reading its figures; a request is locked only after its order; a bill only after its order. Document counters: each POS-5 transaction draws one kind (APPROVAL, REFUND, RIDER_WRITEOFF or RIDER_DEBT) [technical].
 
 | Action | Transaction steps (in this order) |
 |---|---|
-| **Discount** (6.4; direct or request) | (1) advisory lock `pos-action:<branch>:<user>:<key>`, read `pos_action_request`: same hash → replay (the stored result **in its current state**), other hash → `409 IDEMPOTENCY_CONFLICT`; (2) plain reads: the order and the line of the branch (`404 POS_ORDER_NOT_FOUND` / `POS_ORDER_LINE_NOT_FOUND`); (3) lock the order `FOR UPDATE`; in this order: paid → `409 ORDER_ALREADY_PAID`; cancelled whole → `409 ORDER_CANCELLED`; any hand-over → `409 ALREADY_HANDED_OVER`; a PENDING credit request → `409 CREDIT_APPROVAL_PENDING`; a PENDING approval request → `409 APPROVAL_PENDING`; the line a deal part or fully cancelled → `409 LINE_NOT_DISCOUNTABLE`; an ACTIVE discount on the same target → `409 DISCOUNT_EXISTS`; (4) base and amount (statements after the lock, 5.2): base 0 → `409 NOTHING_TO_DISCOUNT`; AMOUNT > base → `409 DISCOUNT_TOO_LARGE`; amount ≠ the body's `expected_amount` → `409 DISCOUNT_CHANGED` (fresh figures); (5a) **direct** (the caller holds `pos.discount.approve`): insert the discount, audit DISCOUNT / APPLY, the retry row; (5b) **request** (only `pos.discount.request`): draw APPROVAL, insert the request (`basis` = the fingerprint read after the lock, `action` = the normalised body), audit APPROVAL_REQUEST / REQUEST, outbox `pos.discount_approval_needed`, the retry row; (6) live: the POS_ORDER row — **last**; COMMIT |
+| **Discount** (6.4; direct or request) | (1) advisory lock `pos-action:<branch>:<user>:<key>`, read `pos_action_request`: same hash → replay (the stored result **in its current state**), other hash → `409 IDEMPOTENCY_CONFLICT`; (2) plain reads: the order and the line of the branch (`404 POS_ORDER_NOT_FOUND` / `POS_ORDER_LINE_NOT_FOUND`); (3) lock the order `FOR UPDATE`; in this order: paid → `409 ORDER_ALREADY_PAID`; cancelled whole → `409 ORDER_CANCELLED`; any hand-over → `409 ALREADY_HANDED_OVER`; a PENDING credit request → `409 CREDIT_APPROVAL_PENDING`; a PENDING approval request → `409 APPROVAL_PENDING`; the line a deal part or fully cancelled → `409 LINE_NOT_DISCOUNTABLE`; an ACTIVE discount on the same target → `409 DISCOUNT_EXISTS`; (4) base and amount (statements after the lock, 5.2): base 0 → `409 NOTHING_TO_DISCOUNT`; the order's last unpaid-bill print (`pos_unpaid_print`) is read for the confirmation / request facts (M-3); AMOUNT > base → `409 DISCOUNT_TOO_LARGE`; amount ≠ the body's `expected_amount` → `409 DISCOUNT_CHANGED` (fresh figures); (5a) **direct** (the caller holds `pos.discount.approve`): when an unpaid bill was printed and the body lacks `printed_bill_ack: true` → `409 UNPAID_BILL_PRINTED` ("Unpaid bill printed hh:mm for Rs X" — the confirmation, M-3); insert the discount, audit DISCOUNT / APPLY (with the print time and total), the retry row; (5b) **request** (only `pos.discount.request`): draw APPROVAL, insert the request (`basis` = the fingerprint read after the lock, `action` = the normalised body), audit APPROVAL_REQUEST / REQUEST, outbox `pos.discount_approval_needed`, the retry row; (6) live: the POS_ORDER row — **last**; COMMIT |
 | **Remove a discount** (6.4.1) | (1) plain read of the discount (branch, `404 DISCOUNT_NOT_FOUND`); (2) lock its order; paid → `409 ORDER_ALREADY_PAID`; any hand-over → `409 ALREADY_HANDED_OVER`; a PENDING approval request → `409 APPROVAL_PENDING`; (3) lock the discount; not ACTIVE → `409 DISCOUNT_NOT_ACTIVE` (with it: a repeat after a lost answer shows the outcome); (4) REMOVED (who, reason), audit DISCOUNT / REMOVE; (5) live POS_ORDER; COMMIT |
-| **Cancellation** (6.5; direct or request) | (1) idempotency as above (`CANCEL:<order>`); (2) plain reads: order, lines (`404`); (3) the order's hand-over OUT → lock its rider `FOR UPDATE`; (4) lock the order; paid → `409 ORDER_ALREADY_PAID` (with the bill: "Refund the bill instead"); cancelled whole → `409 ORDER_CANCELLED`; PENDING credit / approval request → `409 CREDIT_APPROVAL_PENDING` / `APPROVAL_PENDING`; hand-over OUT and scope LINES → `409 ORDER_WITH_RIDER`; WRITTEN_OFF → `409 ORDER_WRITTEN_OFF`; (5) lock the tickets of the order `FOR UPDATE` in id order; (6) lock the hand-over (OUT) `FOR UPDATE`; (7) validate (5.3): quantity > left → `409 QUANTITY_EXCEEDS_LEFT` (`lines` with what is left); a deal part named alone or a deal partly → `400 VALIDATION_ERROR`; a partial cancel of a discounted line → `409 LINE_HAS_DISCOUNT`; lines that cover everything left → scope ORDER [technical]; amount ≠ `expected_amount` → `409 CANCEL_CHANGED`; (8a) direct (`pos.cancel.approve`): write order of 2.2 notes; audit CANCELLATION / CANCEL (+ POS-2 `pos_order_audit` ORDER / DONE `via: 'CANCEL'` when it closes the order); outbox `pos.rider_overdue_resolved` (outcome CANCELLED) for a cancelled hand-over; (8b) request (`pos.cancel.request`): APPROVAL number, request, audit, outbox `pos.cancel_approval_needed` (nothing reaches the kitchen yet); the retry row; (9) live: POS_ORDER, the KDS_TICKET cards of the changed tickets, POS_RIDER (hand-over cancelled) — **last**; COMMIT |
-| **Refund** (6.6; direct or request) | (1) idempotency (`REFUND:<bill>`); (2) plain reads: the bill (`404 POS_BILL_NOT_FOUND`), its payments, the lines to cancel; (3) a cash part: lock the **refunding cashier's** OPEN shift — direct: the caller's; request: the requester's (`409 NO_OPEN_SHIFT`); (4) the OPEN day `FOR SHARE` (`409 NO_OPEN_DAY`); (5) a cancel of an order OUT with a rider (paid before): lock the rider; (6) lock the order; PENDING approval request → `409 APPROVAL_PENDING`; (7) tickets (with a cancel); (8) hand-over (with a cancel); (9) lock the bill `FOR UPDATE`; refunded so far; Σ parts > what is left → `409 REFUND_EXCEEDS_BILL` (`refundable`); a part above what is left of its payment → `409 REFUND_PART_EXCEEDS_PAYMENT` (`payment_id`, `left`); what is left ≠ the body's `expected_refundable` → `409 REFUNDABLE_CHANGED`; cash parts > the drawer → `409 REFUND_EXCEEDS_DRAWER` (`expected_cash`); a cancel: the checks of the cancellation (7); (10) credit parts: lock the customer; (11a) direct (`pos.refund.approve`): draw REFUND; refund, parts, REFUND entries, REVERSAL rows; the cancellation with `refund_id`; audits REFUND / REFUND (+ CANCELLATION / CANCEL); (11b) request (`pos.refund.request`): APPROVAL number, request with `shift_id` (a cash part), audit, outbox `pos.refund_approval_needed`; the retry row; (12) live — **last**; COMMIT |
+| **Cancellation** (6.5; direct or request) | (1) idempotency as above (`CANCEL:<order>`); (2) plain reads: order, lines (`404`); (3) the order's hand-over OUT → lock its rider `FOR UPDATE`; (4) lock the order; paid → `409 ORDER_ALREADY_PAID` (with the bill: "Refund the bill instead"); cancelled whole → `409 ORDER_CANCELLED`; PENDING credit / approval request → `409 CREDIT_APPROVAL_PENDING` / `APPROVAL_PENDING`; hand-over OUT and scope LINES → `409 ORDER_WITH_RIDER`; WRITTEN_OFF → `409 ORDER_WRITTEN_OFF`; (5) lock the tickets of the order `FOR UPDATE` in id order; (6) lock the hand-over (OUT) `FOR UPDATE`; (7) validate (5.3): the stage of each line now (for the spares and the facts); quantity > left → `409 QUANTITY_EXCEEDS_LEFT` (`lines` with what is left); a deal part named alone or a deal partly → `400 VALIDATION_ERROR`; a partial cancel of a discounted line → `409 LINE_HAS_DISCOUNT`; lines that cover everything left → scope ORDER [technical]; amount ≠ `expected_amount` → `409 CANCEL_CHANGED`; (8a) direct (`pos.cancel.approve`): write order of 2.2 notes (spares included); audit CANCELLATION / CANCEL (+ POS-2 `pos_order_audit` ORDER / DONE `via: 'CANCEL'` when it closes the order); outbox `pos.rider_overdue_resolved` (outcome CANCELLED) for a cancelled hand-over; (8b) request (`pos.cancel.request`): APPROVAL number, request, audit, outbox `pos.cancel_approval_needed` (nothing reaches the kitchen yet); the retry row; (9) live: POS_ORDER, the KDS_TICKET cards of the changed tickets, POS_RIDER (hand-over cancelled) — **last**; COMMIT |
+| **Refund** (6.6; direct or request) | (1) idempotency (`REFUND:<bill>`); (2) plain reads: the bill (`404 POS_BILL_NOT_FOUND`), its payments, the lines to cancel; (3) a cash part: lock the **refunding cashier's** OPEN shift — direct: the caller's; request: the requester's (`409 NO_OPEN_SHIFT`); (4) the OPEN day `FOR SHARE` (`409 NO_OPEN_DAY`); (5) a cancel of an order OUT with a rider (paid before): lock the rider; (6) lock the order; PENDING approval request → `409 APPROVAL_PENDING`; (7) tickets (with a cancel); (8) hand-over (with a cancel); (9) lock the bill `FOR UPDATE`; its business date < the OPEN day's − 7 → `409 REFUND_TOO_OLD` (`bill_date`, `last_refund_date`; PKQ-45, everyone); a CASH payout of a CARD / ONLINE part on the direct route without `pos.refund.approve` → `403`, of a CREDIT part → `400 VALIDATION_ERROR`; refunded so far; Σ parts > what is left → `409 REFUND_EXCEEDS_BILL` (`refundable`); a part above what is left of its payment → `409 REFUND_PART_EXCEEDS_PAYMENT` (`payment_id`, `left`); what is left ≠ the body's `expected_refundable` → `409 REFUNDABLE_CHANGED`; cash payouts (CASH parts and card / online parts paid out in cash) > the drawer → `409 REFUND_EXCEEDS_DRAWER` (`expected_cash`); a cancel: the checks of the cancellation (7); (10) credit parts: lock the customer; (11a) direct (`pos.refund.approve`): draw REFUND; refund, parts, REFUND entries, REVERSAL rows; the cancellation with `refund_id`; audits REFUND / REFUND (+ CANCELLATION / CANCEL); (11b) request (`pos.refund.request`): APPROVAL number, request with `shift_id` (a cash part), audit, outbox `pos.refund_approval_needed`; the retry row; (12) live — **last**; COMMIT |
 | **Decision APPROVE** (6.7) | (1) plain read of the request (branch, `404 APPROVAL_REQUEST_NOT_FOUND`); the caller holds the kind's approve code (`403`) and is not the requester (`403 OWN_APPROVAL_REQUEST`); (2) REFUND with a cash part: lock the request's shift; (3) REFUND: the OPEN day `FOR SHARE`; (4) a cancel of an order OUT: lock the rider; (5) lock the order; (6) tickets; (7) hand-over; (8) REFUND: lock the bill; (9) lock the request; not PENDING → `409 ALREADY_DECIDED` (P1a "already handled", with the request); (10) fingerprint now ≠ `basis` → the request becomes **STALE** (decided by the approver), audit APPROVAL_REQUEST / STALE, outbox resolve (STALE), live POS_ORDER, **COMMIT**, answer `409 APPROVAL_STALE` (7.3); (11) re-check the action exactly as the direct route does, as the requester (the refunding cashier = the requester; his shift and drawer) — any refusal answers its code and leaves the request PENDING; (12) the request → APPROVED; the documents with `approval_request_id`, `requested_by` = the requester, `approved_by` = the approver; audits APPROVAL_REQUEST / APPROVE + the document's; outbox resolve (APPROVED); live — **last**; COMMIT; after the answer the P1a `notification_action` row |
 | **Decision REJECT / withdraw** | (1); (5) lock the order; (9) lock the request; not PENDING → `409 ALREADY_DECIDED`; → REJECTED (approver, note) / WITHDRAWN (only the requester, `404` for anyone else); audit; outbox resolve; live POS_ORDER; COMMIT |
 | **"Seen"** (6.8) | lock the ticket `FOR UPDATE` (POS-2 order: ticket); the caller's department (a STATION: its own department, else `404`); every unseen cancellation line of the ticket's lines gets `seen_by`; `kds_ticket_audit` CANCEL_SEEN with the line ids; live KDS_TICKET; nothing unseen → `200`, nothing written |
-| **Rider write-off** (6.9) | (1) idempotency (`WRITEOFF:<rider>`); (2) plain reads (`404`); (3) the OPEN day `FOR SHARE` (`409 NO_OPEN_DAY`); (4) the rider `FOR UPDATE`; (5) the hand-overs' orders `FOR UPDATE` in id order; (6) the hand-overs `FOR UPDATE`: this rider (`409 HANDOVER_OTHER_RIDER`), OUT (`409 HANDOVER_NOT_OUT`); (7) the slips `FOR UPDATE`: this rider, change not back and not written off (`409 CHANGE_NOT_OUT`); totals ≠ `expected_total` → `409 RIDER_TOTAL_CHANGED`; (8) draw RIDER_WRITEOFF; write-off, lines, hand-overs WRITTEN_OFF; outbox `pos.rider_overdue_resolved` (outcome WRITTEN_OFF) per hand-over; audit RIDER_WRITEOFF / WRITE_OFF; (9) live: POS_ORDER rows, POS_RIDER row — **last**; COMMIT |
+| **Rider write-off** (6.9) | (1) idempotency (`WRITEOFF:<rider>`); (2) plain reads (`404`); (3) the OPEN day `FOR SHARE` (`409 NO_OPEN_DAY`); (4) the rider `FOR UPDATE`; (5) the hand-overs' orders `FOR UPDATE` in id order; (6) the hand-overs `FOR UPDATE`: this rider (`409 HANDOVER_OTHER_RIDER`), OUT (`409 HANDOVER_NOT_OUT`), not paid before (`409 HANDOVER_PAID_BEFORE`), due time passed unless `before_due_confirmed: true` (`409 HANDOVER_NOT_DUE`, MINOR-5); (7) the slips `FOR UPDATE`: this rider, change not back and not written off (`409 CHANGE_NOT_OUT`); totals ≠ `expected_total` → `409 RIDER_TOTAL_CHANGED`; (8) draw RIDER_WRITEOFF; write-off (with `before_due_confirmed`), lines, hand-overs WRITTEN_OFF; outbox `pos.rider_overdue_resolved` (outcome WRITTEN_OFF) per hand-over and `pos.rider_written_off` (INFO, Owners); audit RIDER_WRITEOFF / WRITE_OFF; (9) live: POS_ORDER rows, POS_RIDER row — **last**; COMMIT |
 | **Pay later / Pay & Send / credit request / hand-over / delivery-charge change** (POS-3, POS-4, extended) | after locking the order: a PENDING approval request → `409 APPROVAL_PENDING` (with the request; not for the delivery-charge change, which only makes the request stale, O-10); cancelled whole → `409 ORDER_CANCELLED`; written off → `409 ORDER_WRITTEN_OFF` (the charge change: service check only [technical]); the bill and the hand-over snapshot take `cancelled_total` and `discount_total` read after the lock |
-| **Day close** (POS-4 6.10, extended) | lock the day; blockers in the order of 6.10; a PENDING approval request anywhere in the branch → `409 DAY_HAS_PENDING_APPROVALS`; on success also outbox `pos.day_closed` |
+| **Day close** (POS-4 6.10, extended) | lock the day; blockers in the order of 6.10; a PENDING approval request anywhere in the branch → `409 DAY_HAS_PENDING_APPROVALS`; open spares of the day are **not** a blocker: the dialog lists them (`open_spares`), the close marks each WASTED ("Unused at day close", closed by the closer, audit SPARE / WASTE) before the day row; on success also outbox `pos.day_closed` |
+| **Use spare** (6.13, department screen) | lock the order of the line `FOR UPDATE`; the line's ticket; the spare `FOR UPDATE` (OPEN → else `409 SPARE_NOT_OPEN`); same size / department / day and the line NEW → else `409 SPARE_NOT_SUITABLE`; the line's quantity left ≤ spare left → else `409 SPARE_TOO_SMALL`; write order of 2.2 notes; COMMIT |
+| **Waste spare** (6.13) | lock the spare `FOR UPDATE`; OPEN → else `409 SPARE_NOT_OPEN`; WASTED with the reason; audit; live KDS_SPARE; COMMIT |
+| **Rider debt payment** (6.14) | (1) idempotency (`DEBT:<rider>`); (2) the caller's OPEN shift `FOR UPDATE` (`409 NO_OPEN_SHIFT`); (3) the rider `FOR UPDATE`; debt now; amount > debt → `409 DEBT_EXCEEDED` (`debt`); the body's `expected_debt` ≠ the debt now → `409 DEBT_CHANGED`; (4) draw RIDER_DEBT; payment, RIDER_DEBT cash entry, audit, retry row; live POS_RIDER; COMMIT; the receipt |
+| **Unpaid-bill print** (6.15) | lock the order `FOR SHARE`; paid → `409 ORDER_ALREADY_PAID`; cancelled whole → `409 ORDER_CANCELLED`; the bill now (5.1); insert `pos_unpaid_print` (total printed), audit ORDER / PRINT_UNPAID; COMMIT; answer the receipt |
 
 ### 2.5 Indexes and expected sizes
 
-Expected [technical estimate]: ≤ 1 500 orders a day; ≤ 300 discounts, ≤ 200 cancellations (≤ 600 lines), ≤ 50 refunds, ≤ 100 approval requests, ≤ 5 write-offs a day. Indexes in the migration: discounts by order and one ACTIVE per order / per line (partial unique); cancellations by order, one whole per order (partial unique), by refund; cancellation lines by line (what is left of a line, the item report) and **unseen by ticket** (partial: the department board); refunds by bill (what is left of a bill), by day (report), by shift (shift figures); refund parts by payment; requests: one PENDING per order (partial unique), PENDING by branch (approver list, day close), by order, by shift (PENDING: shift close), list by branch and time; write-offs by day and rider, lines by write-off; hand-overs by write-off (partial). The report reads every table by `business_day_id` or by order of the day through existing indexes (`pos_order_board_idx`, `pos_bill_day_idx`, `pos_order_line_order_idx`, `pos_cash_entry_shift_idx`, …).
+Expected [technical estimate]: ≤ 1 500 orders a day; ≤ 300 discounts, ≤ 200 cancellations (≤ 600 lines), ≤ 50 refunds, ≤ 100 approval requests, ≤ 5 write-offs a day. Indexes in the migration: discounts by order and one ACTIVE per order / per line (partial unique); cancellations by order, one whole per order (partial unique), by refund; cancellation lines by line (what is left of a line, the item report) and **unseen by ticket** (partial: the department board); refunds by bill (what is left of a bill), by day (report), by shift (shift figures); refund parts by payment; requests: one PENDING per order (partial unique), PENDING by branch (approver list, day close), by order, by shift (PENDING: shift close), list by branch and time; write-offs by day and rider, lines by write-off; hand-overs by write-off (partial); spares OPEN by department and size (partial: the department screen and "Use spare"), spares by day (report, day close); spare uses by spare, one per (line, Ready); debt payments by rider (debt) and by shift (shift figures); unpaid-bill prints by order and time (the newest print before a discount). The report reads every table by `business_day_id` or by order of the day through existing indexes (`pos_order_board_idx`, `pos_bill_day_idx`, `pos_order_line_order_idx`, `pos_cash_entry_shift_idx`, …).
 
 ### 2.6 What was run on PostgreSQL (2026-12-13)
 
 Throwaway databases `pos5arch_base` (the 31 repo migrations), `pos5arch_t` (scenario), `pos5arch_r` (races), `pos5arch_s` (speed), `pos5arch_u` (upgrade), `pos5arch_a` (Down / Up); the runtime role `pos5arch_rt` with `scripts/runtime-grants.sql` + 2.3; an owner fixture (Owner, Manager Ahmed, Cashiers Ali and Bilal, departments Pizza and Grill, Pizza 850 / Burger 500 / Drink 100, deal Combo 1 200 = 1 Pizza + 2 Drinks, Cash / Card / Credit / JazzCash, customer Ali Traders, area Gulberg 150 / 45 min, rider Imran) and helper functions run **as the runtime role** that write what the service writes (order + tickets + lines, Ready, Done, POS-3 bill / payment / SALE / CHARGE / `paid_at` with the POS-5 figures, discount, cancellation with its line / ticket / order statuses, refund with parts / REFUND / REVERSAL, approval request and decision, POS-4 hand-over with its snapshot and change, write-off, day close with the carry row). All dropped afterwards.
 
-- **Happy path (runtime role).** Day; shifts POS 1 (Ali, 5 000) and POS 2 (Bilal, 2 000). **T1** = 2 Pizza 1 700 + Burger 500 + Combo 1 200 = **3 400**. Ali asks 10 % (request AR-1, 340): pay refused while it waits; Ahmed approves → discount 340. Ahmed cancels 1 of the 2 pizzas directly (BEFORE_READY, the line stays NEW with 1 left): cancelled 850, the 10 % order discount **goes down to 255** (10 % of 2 550). The burger Ready, then cancelled: line CANCELLED, stage **AFTER_READY**, `ready_seq` 1 (wastage; POS-6 hook). The combo cancelled with its three part lines: the Grill ticket (burger + drinks) **CANCELLED**, the Pizza ticket still NEW; net items 850, discount **85**; four cancellation lines unseen on the screens; "Seen" once. **Bill T1: subtotal 3 400 / cancelled 2 550 / discount 85 / total 765**, paid cash. Refund 300 asked by Ali from his shift (AR-2): his shift close refused while it waits; approved → REFUND 1 with the whole cancellation of what was left (the kitchen sees it); the bill row unchanged (765, reprint 0); **POS 1 drawer 5 000 + 765 − 300 = 5 465**. The second refund of 466 refused ("more than what is left (465.00)"), of 465 approved → refunded in full. **T2** pizza on credit to Ali Traders, refunded by Ahmed to the ledger without a shift (REVERSAL −850): balance **0.00**. **T3** burger at POS 2; a cash out leaves 100 in the drawer: a refund of 400 refused ("… drawer (100.00)"), of 100 accepted. **Tax on** (exclusive 16 %, nobody out): **T4** = Pizza + Burger 1 350, line discount 100 on the burger, order discount 10 % on 1 250 = 125: **bill discount 225, tax 180.00, total 1 305.00** (discount before tax); refund 500 → tax share **68.97**; refund of the rest 805 → tax share **111.03** (the rest of 180); tax off. **T5** whole cancellation before Ready: order DONE, every ticket CANCELLED; pay and discount refused. **T6** Done and unpaid (customer left): whole cancel, stage **AFTER_DONE**, no ticket. **T7**: a cancel request; items added → approval refused **stale**, marked STALE by the approver; asked again; withdrawn by the requester; paid 950. **D1** delivery Pizza + 150 with discount 50 before hand-over → hand-over **950** (snapshot discount 50) with change 500; discount and line cancel then refused; customer refused → whole cancel: hand-over **CANCELLED**, Imran owes only the change. **D2** Burger + 150 handed over; Ahmed writes off D2 and slip 1's change: hand-over WRITTEN_OFF, `pos_riders_out_matches('b', 0, 0, 0, 0, …)` true, digest = the empty digest; paying D2, receiving the written-off change and cancelling D2 refused. **T8** discount 100: a bill without it refused, paid 750. **T9** with a waiting request: the day close refused; rejected; an ordinary unpaid order still refuses the close; T9 cancelled whole → **the day closes** with cancelled orders and an order written off with its rider unpaid; a refund and a write-off after the close refused (no OPEN day). Numbers: BILL 7, APPROVAL 6, REFUND 6, RIDER_WRITEOFF 1, each contiguous. A further check (`pos5arch_s`): a POS-4 rider receipt of a delivery order discounted by 50 before hand-over writes its bill **850 / discount 50 / delivery 150 / total 950** = the slip.
+- **Happy path (runtime role).** Day; shifts POS 1 (Ali, 5 000) and POS 2 (Bilal, 2 000). **T1** = 2 Pizza 1 700 + Burger 500 + Combo 1 200 = **3 400**. Ali asks 10 % (request AR-1, 340): pay refused while it waits; Ahmed approves → discount 340. Ahmed cancels 1 of the 2 pizzas directly (BEFORE_READY, the line stays NEW with 1 left): cancelled 850, the 10 % order discount **goes down to 255** (10 % of 2 550). The burger Ready, then cancelled: line CANCELLED, stage **AFTER_READY**, `ready_seq` 1 (revision 2: kept as a spare, PKQ-47). The combo cancelled with its three part lines: the Grill ticket (burger + drinks) **CANCELLED**, the Pizza ticket still NEW; net items 850, discount **85**; four cancellation lines unseen on the screens; "Seen" once. **Bill T1: subtotal 3 400 / cancelled 2 550 / discount 85 / total 765**, paid cash. Refund 300 asked by Ali from his shift (AR-2): his shift close refused while it waits; approved → REFUND 1 with the whole cancellation of what was left (the kitchen sees it); the bill row unchanged (765, reprint 0); **POS 1 drawer 5 000 + 765 − 300 = 5 465**. The second refund of 466 refused ("more than what is left (465.00)"), of 465 approved → refunded in full. **T2** pizza on credit to Ali Traders, refunded by Ahmed to the ledger without a shift (REVERSAL −850): balance **0.00**. **T3** burger at POS 2; a cash out leaves 100 in the drawer: a refund of 400 refused ("… drawer (100.00)"), of 100 accepted. **Tax on** (exclusive 16 %, nobody out): **T4** = Pizza + Burger 1 350, line discount 100 on the burger, order discount 10 % on 1 250 = 125: **bill discount 225, tax 180.00, total 1 305.00** (discount before tax); refund 500 → tax share **68.97**; refund of the rest 805 → tax share **111.03** (the rest of 180); tax off. **T5** whole cancellation before Ready: order DONE, every ticket CANCELLED; pay and discount refused. **T6** Done and unpaid (customer left): whole cancel, stage **AFTER_DONE**, no ticket. **T7**: a cancel request; items added → approval refused **stale**, marked STALE by the approver; asked again; withdrawn by the requester; paid 950. **D1** delivery Pizza + 150 with discount 50 before hand-over → hand-over **950** (snapshot discount 50) with change 500; discount and line cancel then refused; customer refused → whole cancel: hand-over **CANCELLED**, Imran owes only the change. **D2** Burger + 150 handed over; Ahmed writes off D2 and slip 1's change: hand-over WRITTEN_OFF, `pos_riders_out_matches('b', 0, 0, 0, 0, …)` true, digest = the empty digest; paying D2, receiving the written-off change and cancelling D2 refused. **T8** discount 100: a bill without it refused, paid 750. **T9** with a waiting request: the day close refused; rejected; an ordinary unpaid order still refuses the close; T9 cancelled whole → **the day closes** with cancelled orders and an order written off with its rider unpaid; a refund and a write-off after the close refused (no OPEN day). Numbers: BILL 7, APPROVAL 6, REFUND 6, RIDER_WRITEOFF 1, each contiguous. A further check (`pos5arch_s`): a POS-4 rider receipt of a delivery order discounted by 50 before hand-over writes its bill **850 / discount 50 / delivery 150 / total 950** = the slip.
 - **84 refusals and 59 controls**, each refused for the intended reason (message, CHECK, unique index, missing grant or trigger checked one by one), 28 value checks: requests (payment while waiting, a second waiting request, self-approval, APPROVED without its document (deferred), a direct discount while a request waits, STALE while not stale, decided twice, withdrawn by another, a wrong basis, inserted APPROVED by the runtime (no grant) and by the owner (guard), a refund request naming another cashier's shift or no bill, a credit request while an approval waits, a stale approval after items were added); discounts (on a paid order, AMOUNT above its base, PERCENT above 100, on a deal part, a wrong base, a wrong amount, a 2-character reason, naming an unapproved or a CANCEL request, approver = requester, a second one per line / per order, after hand-over, on a cancelled order, the runtime changing an amount, the owner changing a reason, removed twice, deleted); cancellations (more than is left, a deal partly, a deal part alone, a discounted line partly, a wrong value / stage / ticket, without lines, LINES cancelling everything, a fully cancelled line left NEW, CANCELLED without a cancellation, ORDER on an order not Done, the order left IN_KITCHEN with no NEW ticket, a ticket CANCELLED with a live line, a second whole cancellation, a paid order without a refund, lines of an order OUT, a whole cancel leaving the hand-over OUT, a hand-over CANCELLED without one, an order written off); refunds (above what is left, a credit part without its REVERSAL, a cash part of a credit payment, cash without a shift, another cashier's shift, another bill's payment, a wrong tax share, parts ≠ amount, a cash part without its REFUND entry, a REFUND entry of another amount, above the drawer, the runtime updating and the owner deleting a refund, in a closed day); write-offs (a wrong amount, a cancelled hand-over, no lines, its hand-over left OUT, a hand-over WRITTEN_OFF without one, change written off then received back, in a closed day); bills (without the order's discount, a total ignoring it, for a cancelled order, for an order written off); hand-over (a snapshot without the discount); shift close and day close while a request waits; "Seen" twice and the runtime writing `seen_at`.
 - **Races, two real sessions** (A holds its transaction 2 s, B starts 0.5 s later; B waited ≈ 1.5 s in each): **r1** two approvers approve one request → B refused ("never changes"), one discount; **r2** a discount while the order is being paid → refused ("paid bill never changes"); **r2b** a payment while a discount is being given → waits and **the bill takes the discount** (50 / 800); **r3** two full refunds of one bill → B refused ("… left of the bill (0.00)"), refunded once; **r4** a discount while the order is handed to a rider → refused; **r5** two cancellations of the same last pizza → B refused ("… (0)"), one cancellation line; **r6** a cash out of 500 while a cash refund of 600 empties a 700 drawer → B refused ("drawer (100.00)"); **r7** a credit request while an approval request is made → refused; **r8** a whole cancel while the rider's order is written off → refused, **r8b** the other way → refused; **r9** withdraw while the approver approves → refused; **r10** two screens press "Seen" → one; **r11** an approval while items are added → **stale**; **r12** a refund while the day is closed (with the riders' carry confirmation) → refused ("OPEN business day").
 - **Upgrade:** a POS-4 database (`pos5arch_u`) with a paid takeaway taxed 16 % (bill 850 + 136 = 986) and a delivery order OUT with Imran (1 160) and change 200; Up applied: the bill reads cancelled 0 / discount 0 / total 986, the hand-over OUT 1 160 with cancelled / discount 0, the POS-5 functions answer 0 for the old orders, `pos_riders_out_matches('b', 1, 1160, 1, 200, digest)` still true, no constraint left NOT VALID.
 - **Down / Up:** on a database without POS-5 data, Down restores a schema **identical** to the one before Up (`pg_dump -s -x`, ignoring the `\restrict` lines; this covers the eight re-created functions and every replaced CHECK) and the same **97** `role_permission` rows (**108** with POS-5); Up applies again. Down refuses (and changes nothing) on the scenario database ("discounts, cancellations, refunds, approval requests or write-offs exist") and with only a per-user override of `pos.report.view` ("per-user overrides of POS-5 permissions exist").
 - **Speed (database part, one session, localhost; `pos5arch_s` with 3 days × 1 500 orders = 4 500 orders, 11 700 lines, 450 discounts, 360 cancellations, 75 refunds, 225 hand-overs):** the report statements of 9.3 for one closed day of 1 500 orders (1 475 bills, 1 480 sold, 20 cancelled whole) take **≈ 50 ms in total** (R1 sales 15.4 ms, R4a items 13.4 ms, every other statement ≤ 5 ms); the sales total equals Σ bills + the unpaid hand-overs (2 903 500 + 11 750 = 2 915 250). Writes (40 runs each, through the helpers, with the 4 500 orders present): request (fingerprint) p50 4.7 / p95 7.7 ms; approve + discount p50 6.1 / p95 13.8 ms; cancel one pizza p50 18.8 / p95 34.6 ms; cancel a deal (3 lines, 2 tickets) p50 18.8 / p95 30.8 ms; pay with discount and cancellations p50 9.3 / p95 15.1 ms; cash refund p50 4.0 / p95 7.2 ms.
+
+**Revision 2 (2026-12-13), everything re-run on fresh `pos5arch_*` databases with the revised file and grants** (the fixture gains a STATION user "Pizza screen" of the Pizza department):
+
+- **The revision-1 scenario again:** 84 refusals + 59 controls + 28 value checks, **171 PASS, 0 FAIL** (the raw inserts of the tests now name `payout_kind`, `before_due_confirmed` and the two-argument fingerprint; one refusal message reads "A REFUND entry is a part of a refund of this transaction paid back in cash, out of the refund's shift").
+- **Revision-2 / security scenario** (`run2`, four business days 1, 8, 9 and 10 Nov 2026): **51 refusals, 98 controls, 40 value checks — 189 PASS, 0 FAIL**:
+  - **PKQ-45:** a bill of 1 Nov refunded on 8 Nov (day 7, inclusive) accepted; on 9 Nov refused "A bill older than 7 days is not refunded (bill of 2026-11-01, refunds until 2026-11-08)", also for the Owner.
+  - **M-1 attacks:** a 10 % request (255) approved and a 100 % discount (2 550) inserted naming it → "An approval carries out exactly the amount asked (255.00)"; the same 255 on the pizza line, or as a fixed amount → "An approved discount is the one asked (target, kind, value)"; a CANCEL request for burger line 1 executed on the pizza → amount refused, on the other burger line (same 500) → "an approval cancels exactly the lines asked"; a REFUND request for 700 cash executed as 700 cash + 1 000 card → "exactly the amount asked (700.00)"; the same 700 taken from the card part, or split 400 cash + 300 card → "an approval pays back exactly the parts asked"; approved without a cancellation and executed with one → refused; a card request naming POS 2 executed with no shift → "paid from the shift the request named"; the refund's cancellation written on another requester → "The cancellation of a refund has the refund's requester, approver and request"; each control (exactly what was asked) accepted.
+  - **MINOR-3:** the STATION user asking a discount, giving one directly, cancelling, approving, writing off and printing an unpaid bill → "A department screen or kitchen user does not make money decisions".
+  - **MINOR-4:** a Ready while a DISCOUNT request waits → still approvable; a Ready while a CANCEL request waits → "stale, ask again", marked STALE; a tax-setting change while a request waits → stale.
+  - **PKQ-44:** a card part (850) paid back in cash on an approved request → REFUND entry −850 in POS 1, part `CARD > CASH`; above the 500 drawer of POS 2 → "drawer (500.00)"; a credit part paid out in cash, a cash payout with a reference, a JazzCash part paid to card → CHECK `pos_refund_part_by_kind`; a cash payout without a shift → "Cash is refunded only from an open shift"; JazzCash back to JazzCash with a reference and no shift accepted.
+  - **PKQ-46 / PKQ-47 spares:** an AFTER_READY cancellation without its spare → "food already made is kept as a spare for another customer (PKQ-47)" (deferred); a spare of a BEFORE_READY line refused; cancelling 1 of 2 Ready pizzas → spare of 1, OPEN, Pizza department; "Use spare" for 2 pizzas → "Not more than is left of the spare (1)"; for a burger → "same menu item size, in its department and day"; for a line made Ready in an earlier transaction → "marked Ready from it in this transaction, by the same user"; a proper use → spare USED, the new line READY and linked; a used spare used again → "Only an OPEN spare is used"; WASTED by the screen user / without a reason / USED without uses refused; WASTED by the Manager with a reason accepted; a whole cancel after Ready kept its pizza as a spare; a KDS_SPARE live row for another department / with another view permission refused, its own accepted; the Pizza screen marking a Grill cancel Seen → "A department screen marks Seen only the cancellations of its own department".
+  - **MINOR-5 / PKQ-48:** a write-off before due time without the confirmation → refused; of a hand-over paid before → "A hand-over paid before is not written off (nothing is owed)"; with the confirmation accepted, `before_due_confirmed` true; the rider owes **650**; he pays 200 at POS 1 → owes **450**, a RIDER_DEBT entry of 200 linked to the payment; 500 → "at most what he owes from write-offs (450.00)"; into another cashier's shift, without its cash entry (deferred), with a cash entry of another amount, or with a bare CASH_IN instead → refused; switching the rider off while he owes accepted.
+  - **M-3:** an unpaid-bill print with another total than the bill now → "records the total printed, the bill of this moment (850.00)"; of a paid order / by the screen user refused; the print row + audit ORDER / PRINT_UNPAID accepted; PRINT_UNPAID on another entity → CHECK `pos_money_audit_action`; the print row never changes.
+  - **Day close with spares and carried rider orders:** with an OPEN spare → "A business day closes its unused spares (as wasted) first"; the close wastes it ("Unused at day close") and carries three rider orders.
+  - **M-4 (report as at):** the closed day 9 Nov reads with-rider-unpaid **2 300** (1 000 + 650 + 650), written off **650** (the paid-before hand-over not counted), 1 order cancelled whole, cancelled **3 550** (incl. the order cancelled whole after Ready: its items, not a hand-over snapshot), 3 spares (1 used, 2 unused = **1 700** wastage), card refunded as cash **850**, the discount after the unpaid-bill print flagged (850), rider debt as at the close **450**, debt received **200**. Next day (10 Nov): the rider brings one carried order (1 000), another is written off, he pays 450 of his debt, the third is cancelled whole, a 9 Nov bill is refunded — **every one of the 17 report statements for 9 Nov returns exactly the same rows as before**; the 10 Nov report shows no orders of its own, 1 000 received from the rider, 450 debt received, debt now 650.
+- **Races (two sessions, A holds 2 s, B starts 0.5 s later), 21 PASS:** the 12 of revision 1 plus **r13** two "Use spare" of one spare at once → B waits 1.5 s, "Only an OPEN spare is used", one use; **r14** the rider pays his whole debt at POS 1 while POS 2 takes 100 → B waits, "at most what he owes from write-offs (0.00)".
+- **Upgrade** (POS-4 data: bill taxed 16 %, hand-over OUT 1 160 with change 200): Up applied; bill 850 / 0 / 0 / 986, hand-over OUT 1 160 with 0 / 0, `pos_riders_out_matches(…)` true, rider debt 0, no constraint NOT VALID; Down with only POS-4 data accepted, Up again.
+- **Down / Up:** schema after Down **identical** to before Up (`pg_dump -s -x`, `\restrict` lines removed, `cmp`), `role_permission` 97 ↔ 108; Down refused with data ("… write-offs, spares, rider debt payments or unpaid-bill prints exist …", also with only one unpaid-bill print) and with only a per-user override.
+- **Speed (as-at report of 9.3, `pos5arch_s` = 3 days × 1 500 orders, the closed third day):** **≈ 43 ms in total** for the 17 statements (6 runs: 72 cold, then 43 – 58 ms; R4 items 11.5 ms, R1 sales 9.0 ms, R3 cancellations 5.0 ms, every other ≤ 4 ms).
 
 ---
 
@@ -2091,24 +2662,30 @@ Throwaway databases `pos5arch_base` (the 31 repo migrations), `pos5arch_t` (scen
 | # | Rule | Source | API (clean error) | Database backstop |
 |---|---|---|---|---|
 | 3.1 | A Manager / Owner (holder of the action's approve code) discounts, cancels or refunds **directly**, with a reason, recorded | **PKQ-10** CONFIRMED; codes DEFAULT | `403` without a code; `400` (reason) | reason CHECKs; `approved_by` / `approval_request_id` both empty = direct |
-| 3.2 | A Cashier **always asks**: the request goes to the approvers; nothing changes until approved | **PKQ-10** CONFIRMED; R-70 | `202` with the request | the documents' approval link (`pos_check_approval_link`) |
+| 3.2 | A Cashier **always asks**: the request goes to the approvers; nothing changes until approved | **PKQ-10** CONFIRMED; R-70 | `202` with the request; `403` for a direct action without the approve code | **API only** for the permission (POS-2 … POS-4 precedent: the database does not know codes); the database refuses a STATION / KITCHEN actor (`pos_check_money_actor`, MINOR-3) and an approved document that differs from its request (`pos_check_approval_link`) |
 | 3.3 | **Nobody approves his own request**; nobody but the requester withdraws it | **PKQ-10** CONFIRMED; R-73, ADR-0005 | `403 OWN_APPROVAL_REQUEST`; `404` (withdraw by another) | `pos_approval_request_decision` CHECK; documents: `approved_by <> requested_by` |
-| 3.4 | An approval carries out exactly what was asked, only while the order is as it was when asked; otherwise the request is STALE and asked again | R-71; POS-3 M-1 lesson; DEFAULT | `409 APPROVAL_STALE` | request guard (fingerprint both ways); deferred `pos_approval_request_state` (one document) |
+| 3.4 | An approval carries out **exactly what was asked** — the same money, target, kind and value (discount), scope and lines with quantities (cancel), shift, bill and parts with their payout (refund), and for a refund the cancellation asked and no other — and only while the order is as it was when asked (incl. the lines' kitchen stage for a cancel / refund and the tax setting); otherwise the request is STALE and asked again | R-71; POS-3 M-1 lesson; Security review M-1, MINOR-4; DEFAULT | `409 APPROVAL_STALE`; the service builds the document from `action` only | `pos_check_approval_link` (amount), discount guard (target / kind / value), `pos_cancellation_matches` in the deferred cancellation check, refund guard (shift, bill) and deferred refund check (parts, cancellation), cancellation guard (refund's requester / approver / request); request guard (fingerprint both ways); deferred `pos_approval_request_state` (one document) |
 | 3.5 | One waiting request per order (incl. a credit request); while it waits: no payment, hand-over, other request or direct action on that order; the day does not close; the requester's shift does not close (refund with cash) | plan acceptance 1, 7; DEFAULT | `409 APPROVAL_PENDING`, `CREDIT_APPROVAL_PENDING`, `DAY_HAS_PENDING_APPROVALS`, `SHIFT_HAS_PENDING_REFUND` | unique `pos_approval_request_one_pending`; `pos_bill_pos5_guard`, hand-over guard, `pos_credit_request_pos5_guard`, `pos_check_approval_link`, `pos_business_day_approvals_guard`, `pos_shift_pos5_guard` |
 | 3.6 | A discount is AMOUNT or PERCENT (≤ 100 %), on one ITEM / DEAL line or the whole order (items after cancellations and line discounts, never the delivery charge), **before payment only**; one per line, one per order; the money fixed when given; an order discount only goes down afterwards | R-70, POS-33; DEFAULT | `409 ORDER_ALREADY_PAID`, `DISCOUNT_EXISTS`, `DISCOUNT_TOO_LARGE`, `NOTHING_TO_DISCOUNT`, `LINE_NOT_DISCOUNTABLE`, `DISCOUNT_CHANGED`, `ALREADY_HANDED_OVER` | discount guard + CHECKs (`pos_discount_value`, `pos_discount_money`), unique indexes; `pos_order_discount_total` |
 | 3.7 | Discount before tax; the bill = items − cancelled + delivery − discount (+ tax when exclusive) | PKQ-07; DEFAULT | `409 BILL_TOTAL_CHANGED` (POS-3) | `pos_bill_tax`, `pos_bill_total`, `pos_bill_net`; `pos_bill_pos5_guard` (figures = the order's now) |
 | 3.8 | A cancellation takes a quantity of an item line, a whole deal with its parts, or the whole order; never more than is left; a discounted line only whole; recorded with its kitchen stage; nothing is deleted | R-37, R-70, R-74, POS-31; DEFAULT | `409 QUANTITY_EXCEEDS_LEFT`, `LINE_HAS_DISCOUNT`, `CANCEL_CHANGED`; `400` | cancellation guards, deferred `pos_cancellation_state` |
 | 3.9 | The department screen shows a cancel of an order not Done (struck, quantity reduced, alert) until "Seen"; a ticket whose lines are all cancelled is CANCELLED | POS-31, plan acceptance 3; POS-2 12.3 | `POST /api/kds/tickets/:id/ack-cancel` | re-created line guard and ticket check; `pos_cancellation_line_seen` |
-| 3.10 | Food cancelled after Ready (or after hand-over) is wastage with its reason; POS-5 writes no stock; POS-6 reverses its deduction | R-74, PKQ-21, R-88 | — | `stage`, `ready_seq` |
+| 3.10 | No cancellation is wastage by itself. Food cancelled after Ready (or after hand-over, when it came back) is kept as a **spare** of its department for another customer; "Use spare" gives it to a new line of the same item and size (marked Ready, linked; POS-6 deducts nothing for it); a spare not used is marked Wasted by a Manager with a reason, or by the day close; only wasted spares are wastage | **PKQ-46, PKQ-47** CONFIRMED; how DEFAULT; R-74, R-86 | `409 SPARE_NOT_OPEN`, `SPARE_NOT_SUITABLE`, `SPARE_TOO_SMALL` | spare and spare-use guards, deferred `pos_cancellation_state` (spare exists) and `pos_spare_use_state`; `pos_business_day_spares_guard` |
 | 3.11 | A paid bill never changes; after payment money goes back only by a **refund** document linked to the bill and to each payment part it reverses, by the same method; Σ refunds ≤ bill; a paid order is cancelled only with a refund | PKQ-27, R-46, POS-29, POS-32, plan acceptance 4 | `409 REFUND_EXCEEDS_BILL`, `REFUND_PART_EXCEEDS_PAYMENT`, `REFUNDABLE_CHANGED`, `ORDER_ALREADY_PAID` (cancel) | POS-3 bill guard (unchanged), refund / part guards, deferred `pos_refund_state`, cancellation guard |
-| 3.12 | Cash is refunded out of the **refunding cashier's own open shift**, never more than the drawer; credit goes back to the customer's ledger (REVERSAL; an advance if he had paid); card / online recorded with a reference | task; R-47 (REVERSAL); DEFAULT | `409 NO_OPEN_SHIFT`, `REFUND_EXCEEDS_DRAWER` | refund guard (shift), `pos_cash_entry_refund_guard` (drawer), `pos_customer_ledger_reversal_guard`, deferred refund check |
+| 3.12 | Cash is refunded out of the **refunding cashier's own open shift**, never more than the drawer; credit goes back to the customer's ledger (REVERSAL; an advance if he had paid); card / online recorded with a reference — or, **with an approver's permission**, paid out in cash (PKQ-44: a Cashier asks, an approver acts directly with a reason; never for credit); both methods recorded | task; R-47 (REVERSAL); **PKQ-44** CONFIRMED; DEFAULT | `409 NO_OPEN_SHIFT`, `REFUND_EXCEEDS_DRAWER`; `403` (cash payout of a card part without the approve code) | refund guard (shift), part CHECK `pos_refund_part_by_kind` (payout), `pos_cash_entry_pos5_guard` (drawer), `pos_customer_ledger_reversal_guard`, deferred refund check |
 | 3.13 | A refund carries its share of the bill's tax; the refunds' tax never exceeds the bill's | PKQ-07; DEFAULT | — | `pos_refund_tax` in the refund guard |
 | 3.14 | An order out with a rider is cancelled only as a whole; its hand-over becomes CANCELLED and leaves his outstanding | plan acceptance 5; POS-4 1.2 hook | `409 ORDER_WITH_RIDER` | cancellation guard, re-created hand-over guard, deferred cancellation check |
-| 3.15 | What a rider never brought back (OUT orders, change) is written off only by a Manager / Owner, with a reason, recorded; the order stays sold and unpaid; the shortfall shows in the report | **POS-4 O-21**; who / how DEFAULT | `403` without `pos.rider.writeoff`; `409 HANDOVER_NOT_OUT`, `CHANGE_NOT_OUT`, `RIDER_TOTAL_CHANGED` | write-off guards, deferred `pos_rider_writeoff_state`, `pos_rider_slip_pos5_guard`, re-created POS-4 functions |
+| 3.15 | What a rider never brought back (OUT orders, change) is written off only by a Manager / Owner, with a reason, recorded; never a hand-over paid before; before its due time only with an explicit confirmation (recorded); the order stays sold and unpaid; the shortfall shows in the report, the Owners are told, and it becomes the rider's **debt** (3.22) | **POS-4 O-21**, **PKQ-48**; Security review MINOR-5; who / how DEFAULT | `403` without `pos.rider.writeoff`; `409 HANDOVER_NOT_OUT`, `HANDOVER_PAID_BEFORE`, `HANDOVER_NOT_DUE`, `CHANGE_NOT_OUT`, `RIDER_TOTAL_CHANGED` | write-off guards (paid before, due time, actor), deferred `pos_rider_writeoff_state`, `pos_rider_slip_pos5_guard`, re-created POS-4 functions |
 | 3.16 | The day closes while orders are cancelled whole or written off with their rider unpaid; not while a request waits | R-75; DEFAULT | `409 DAY_HAS_PENDING_APPROVALS` | re-created `pos_guard_business_day`, `pos_business_day_approvals_guard` |
 | 3.17 | Sales of a day are counted by the **order's** day; cash by the **bill's** (and refund's) day | **POS-4 O-22** decided here (Master) | 9 | — (report SQL) |
 | 3.18 | Retried saves happen once (discount, cancellation, refund, write-off) | C.0.5 | `Idempotency-Key` | `pos_action_request` |
 | 3.19 | No money on a department screen; the approver's in-app payload carries the figures, titles and bodies never | R-24, R-112; C.0.4 privacy | 10, 11 | KDS shape without prices |
+| 3.20 | A bill is refunded only within **7 business days**, counted inclusively (bill day D → last refund day D + 7), for everyone, no override | **PKQ-45** CONFIRMED; counting DEFAULT | `409 REFUND_TOO_OLD` | refund guard |
+| 3.21 | A department screen or kitchen account never makes a money decision (request, decision, discount, cancel, refund, write-off, waste, unpaid-bill print) | Security review MINOR-3; ADR-0023 | STATION guard (routes), `403` | `pos_check_money_actor` |
+| 3.22 | A write-off is the rider's debt until paid; he pays at any POS in cash into the receiving cashier's shift (numbered, receipt), never more than he owes; the debt payment is that day's cash | **PKQ-48** CONFIRMED; how DEFAULT | `409 DEBT_EXCEEDED`, `DEBT_CHANGED`, `NO_OPEN_SHIFT` | debt-payment guard and deferred check, cash entry RIDER_DEBT |
+| 3.23 | A discount after an unpaid bill was printed is shown as such to the approver ("Unpaid bill printed hh:mm for Rs X"), confirmed by a direct giver, and flagged in the report; no forced reprint (O-23) | Security review M-3; DEFAULT (Master) | `409 UNPAID_BILL_PRINTED` (direct, until confirmed) | `pos_unpaid_print` (insert-only, total checked) |
+
+**Permissions are enforced in the API only** (which code may act directly, ask or decide), as in POS-2 … POS-4; the database column above names the role backstop and the money backstops, never a permission check.
 
 ---
 
@@ -2126,8 +2703,10 @@ Throwaway databases `pos5arch_base` (the 31 repo migrations), `pos5arch_t` (scen
 | `pos.refund.approve` | POS approvals | Refund a paid bill directly (with a reason; cash from my own shift) and approve or reject refund requests | `pos.order.view` | Owner, Manager (DEFAULT, O-1) |
 | `pos.rider.writeoff` | Riders and delivery | Write off what a rider never brought back (orders and change), with a reason | `pos.rider.view` | Owner, Manager (**O-21**: "Manager / Owner only") |
 | `pos.report.view` | POS reports | See and print the day-close report (sales, payments and cash, discounts / cancels / refunds, items, outstanding) | `pos.order.view` | Owner, Manager (R-75 DEFAULT: a Cashier closes the day without seeing the report) |
+| `pos.writeoff.alert` | Riders and delivery | Get the "rider written off" notification | `pos.rider.view` | **Owner only** (`OWNER_ONLY_CODES`; MINOR-5 "to Owners"; no seed row: an Owner holds every code) |
 
-- Manager starts with every new code (ADR-0015); Store Keeper, Kitchen and Station with none; a STATION can never hold any (only `kds.*`). An Owner holds every code (ADR-0015). "Seen" on the department screen uses the existing `kds.ticket.ready` (a STATION holds it; a person with it too) [technical].
+- No new code for spares or the rider's debt [DEFAULT]: "Use spare" uses `kds.ticket.ready`; marking a spare Wasted uses `pos.cancel.approve`; receiving a rider's debt uses `pos.rider.receive` (POS-4); paying a card / JazzCash part out in cash uses `pos.refund.approve` (PKQ-44); printing an unpaid bill keeps the permission of POS-3's `GET /api/pos/orders/:id/bill` (`pos.order.view`).
+- Manager starts with every new code except Owner-only ones (ADR-0015); Store Keeper, Kitchen and Station with none; a STATION can never hold any (only `kds.*`). An Owner holds every code (ADR-0015). "Seen" on the department screen uses the existing `kds.ticket.ready` (a STATION holds it; a person with it too) [technical].
 - **Who decides direct or request** [DEFAULT, PKQ-10]: a holder of the approve code of that action acts directly; a holder of only the request code asks. A Manager whose approve code an Owner blocked on the matrix therefore asks like a Cashier.
 - `APPROVER_CODES` += `pos.discount.approve`, `pos.cancel.approve`, `pos.refund.approve` (approval-phone eligibility and the lock-screen acknowledgement, POS-3 MINOR-4 / MINOR-B); `canApproveFromLockScreen` stays requisition-only (no money decision from a locked phone).
 - Registered in `backend/src/identity/domain/permissions.ts`: the `REQUIRES` rows; catalog groups "POS approvals" (after "Customers and credit") and "POS reports" (after "Riders and delivery"), `pos.rider.writeoff` at the end of "Riders and delivery"; `CASHIER_STARTING_CODES` += the three request codes. Seed: 2.2 part 15. Tests: `tests/unit/permissions.test.ts` (Manager seed = `GRANTABLE_CODES`; Cashier seed = starting codes), `frontend/src/test/permissions.ts`. Regenerate `docs/reference/PERMISSIONS.md`, `ERROR-CODES.md`, `DATABASE.md`.
@@ -2145,7 +2724,13 @@ Throwaway databases `pos5arch_base` (the 31 repo migrations), `pos5arch_t` (scen
 | see the request list | an approve code: every request of its kinds; a request code: his own |
 | "Seen" on a department screen | `kds.ticket.ready` (a STATION: its own department) |
 | write off a rider's orders / change | `pos.rider.writeoff` |
-| day-close report, print, CSV | `pos.report.view` |
+| day-close report, print, CSV | `pos.report.view` (customer names and per-customer rows only with `customer.view`; CSV never carries phone numbers or addresses, MINOR-6) |
+| pay a card / JazzCash part back in cash | `pos.refund.approve` (direct, with a reason) or a request approved by its holder (PKQ-44) |
+| "Use spare" on the department screen | `kds.ticket.ready` (a STATION: its own department) |
+| mark a spare Wasted | `pos.cancel.approve` (with a reason) |
+| receive a rider's debt | `pos.rider.receive`, into the caller's own OPEN shift |
+| print an unpaid bill (recorded) | `pos.order.view` (as POS-3's unpaid bill) |
+| "rider written off" notification | `pos.writeoff.alert` (Owners) |
 | close the day | POS-2 / POS-4 unchanged (`pos.day.manage`; riders out: `pos.day.close.override`) |
 
 ---
@@ -2166,42 +2751,47 @@ Throwaway databases `pos5arch_base` (the 31 repo migrations), `pos5arch_t` (scen
 - **Fixed when given:** `base_amount` and `amount` are stored (the approver saw them). Afterwards an **order** discount counts as min(its amount, its percent of the base now (PERCENT), the base now) — it only goes down when lines are cancelled, never up when items are added [DEFAULT]; a **line** discount counts fully while its line is not fully cancelled (a discounted line is cancelled only whole, and its discount is then REMOVED by the cancellation).
 - **When:** the order unpaid, not cancelled, never handed to a rider (the rider collects the slip's amount), no credit request and no other request waiting. One ACTIVE per line and one per order; to change it: remove (raises the bill; no approval [DEFAULT]) and give a new one.
 - **Reason** 3 … 200 characters (POS-3 free-text rules), required, quick chips on screen ("Regular customer", "Complaint", "Staff meal", "Owner's guest") [DEFAULT texts].
+- **After an unpaid bill was printed** (M-3): the customer may hold a printed bill with the higher total, so a discount after it is a known theft path (the customer pays the printed amount, the drawer gets the discounted one). Every unpaid-bill print is recorded (`pos_unpaid_print`, 6.15); a request's facts, the `ApprovalRequest`, the decision dialog and `now` show "Unpaid bill printed hh:mm for Rs X"; a direct giver confirms it (`printed_bill_ack`); report section 3 flags "discount after unpaid bill printed". No forced reprint [DEFAULT (Master); owner question O-23].
 - **Pay & Send / Send with a discount** [DEFAULT]: a holder of `pos.discount.approve` may add `discount: { kind, value, reason, expected_amount }` (order level only) to `CreateOrderBody`; it is written right after the order insert, before Pay & Send's bill, in the same transaction (as POS-4's `delivery_charge_change`). A Cashier's discount needs the order to exist: Send → ask → pay after the approval.
 
 ### 5.3 Cancellations
 
 - **What:** a quantity of an ITEM line (1 … what is left); a DEAL line whole with all its parts (O-7); the **whole order** (everything left; the order is closed: Done if it was not, `payment_state` CANCELLED). Selected lines that cover everything left become a whole cancellation [technical].
 - **Value:** ITEM (unit price + add-ons) × quantity; DEAL its line total; a deal part 0. The bill takes Σ values of the cancellations before payment (5.1).
-- **Stage** (recorded per line, R-74): **BEFORE_READY** (the line NEW, order not Done: not made; no wastage), **AFTER_READY** (the line READY, or for a deal one of its parts READY: made → **wastage**), **AFTER_DONE** (the order Done: handed over → **wastage**). The reason is the cancellation's reason. The report lists wastage value and lines (9.2 section 3).
+- **Stage** (recorded per line, R-74): **BEFORE_READY** (the line NEW, order not Done: not made), **AFTER_READY** (the line READY, or for a deal one of its parts READY: made), **AFTER_DONE** (the order Done: handed over). **No stage is wastage by itself** (PKQ-46 / PKQ-47).
+- **Spares** (PKQ-47): each AFTER_READY ITEM or deal-part line (a deal line itself carries no food) becomes a `pos_spare` of its department (item, size, quantity cancelled) in the same transaction; an AFTER_DONE line too when the food came back (the cancel dialog asks "Did the food come back?", default yes; a rider-out order cancelled whole: "Food came back with the rider?", no spare when it stayed with him). The department screen lists open spares ("Spare: 2 × Chicken Biryani (cancelled #45)"); on a new NEW line of the same item and size, **"Use spare"** marks the line Ready from the spare (one transaction: the Ready, the use with that `ready_seq`, the spare USED when fully used); the line's quantity left must fit in what is left of the spare (a spare of 2 serves one line of 2, or two lines of 1). A Manager marks a spare **Wasted** with a reason ("Went cold"); spares still open at day close are listed in the close dialog and closed as wasted by the close ("Unused at day close"); they never block it. The report values wasted spares at the cancelled line's selling price as "Unused spare (counted as wastage)" (9.2 section 3).
+- **A cancel auto-removes a line's discount** (a discounted line is cancelled only whole): `removed_by` = the cancellation's requester, `remove_reason` = "Cancelled with its line (cancellation of order #1043)", an audit DISCOUNT / REMOVE with `via: 'CANCEL'` and the cancellation id, in the cancellation's transaction (nit).
 - **Kitchen:** for an order not Done, every cancelled line carries its ticket and needs **"Seen"**: the department screen draws the line struck through (or "2 → 1"), plays the cancel sound, shows a red "CANCELLED" band until "Seen"; a line fully cancelled becomes CANCELLED; a ticket whose lines are all cancelled becomes CANCELLED and stays on the board until "Seen", then leaves; a ticket whose remaining lines are all Ready becomes READY; an order whose remaining tickets are all Ready becomes READY. For a Done order nothing reaches the kitchen.
-- **POS-6 hook (R-88):** a deduction belongs to (line, `ready_seq`); POS-6 deducts the line's quantity left at Ready and, for each AFTER_READY / AFTER_DONE cancellation line, calls Inventory's reverse once with its quantity (idempotent per cancellation line id). BEFORE_READY lines call nothing. Food thrown away then shows in the department's count difference (R-86), explained by this record.
+- **POS-6 hook (R-88 as changed by PKQ-47):** a deduction belongs to (line, `ready_seq`); POS-6 deducts the line's quantity left at Ready **unless a `pos_spare_use` names that (line, `ready_seq`)** (the food was deducted at its first Ready). **No reversal** for any cancellation line: BEFORE_READY was never deducted; AFTER_READY / AFTER_DONE food stays made as the spare. A wasted spare needs nothing further; it shows in the department's count difference (R-86), explained by the spare's record and the report. The rule "AFTER_READY / AFTER_DONE count as wastage" of revision 1 is removed.
 - **Paid orders:** cancelled only through a **refund** (5.4) that names the lines (or the whole order) — the kitchen is told the same way when the order is not Done.
 - **Orders with a rider:** OUT → only a whole cancellation (customer refused, rider brought it back); the hand-over becomes CANCELLED, the rider's outstanding drops by its amount; a paid-before order OUT is cancelled through a refund of its bill. The "rider late" alert is resolved (outcome CANCELLED).
 
 ### 5.4 Refunds of paid bills
 
+- **Age** (PKQ-45): the bill's business date D must be ≥ the refund's business day − 7, i.e. the last refund day is D + 7, counted in business dates (the OPEN day is the Karachi date it was opened for), inclusive: bill of 1 Nov → refundable on 1 … 8 Nov, refused from 9 Nov (`409 REFUND_TOO_OLD` with `bill_date` and `last_refund_date`); for everyone, the Owner included; no override.
 - **Document:** REFUND n (per branch, from 1, no gap), in the **OPEN day**, linked to the bill and order; amount 0.01 … what is left of the bill (bill total − earlier refunds); a reason; optionally the lines (or the whole order) that came back (a cancellation written with it, 5.3). A bill refunded in full reads **"REFUNDED"** everywhere ("void" = refunded in full; the bill row is unchanged, PKQ-27).
-- **Parts:** one per payment part reversed, by **the same method** (a card payment is not refunded in cash, O-2), never more than that part less its earlier refunds. The screen proposes the split: credit first, then card / online, then cash, up to each part [DEFAULT]; the cashier may change it within the limits.
-- **Cash:** out of the **refunding cashier's own OPEN shift** (a REFUND cash entry), never more than the drawer (`409 REFUND_EXCEEDS_DRAWER` with the drawer). Direct by a Manager: his own open shift (without one he cannot refund cash: he asks the cashier to request it, or refunds by card / credit); by request: the requester's shift, named in the request (it cannot close while the request waits); the approval writes the money into that shift (the cash leaves that drawer). Any day's bill may be refunded today (O-3): the refund falls in today's shift and report.
+- **Parts:** one per payment part reversed, never more than that part less its earlier refunds; paid back by **the same method** (`payout_kind` = `method_kind`), or — **PKQ-44** — a CARD / ONLINE part paid out **in cash** (`payout_kind` CASH) with an approver's permission: a Cashier asks (the request's `action.parts` carry the payout), a holder of `pos.refund.approve` acts directly with a reason; never self-approved; a CREDIT part never goes out as cash. The receipt, the refund and the report show both methods ("Card 850 → paid in cash"). The screen proposes the split: credit first, then card / online, then cash, up to each part [DEFAULT]; the cashier may change it within the limits.
+- **Cash** (a CASH part, or a card / online part paid out in cash): out of the **refunding cashier's own OPEN shift** (a REFUND cash entry), never more than the drawer (`409 REFUND_EXCEEDS_DRAWER` with the drawer). Direct by a Manager: his own open shift (without one he cannot refund cash: he asks the cashier to request it, or refunds by card / credit); by request: the requester's shift, named in the request (it cannot close while the request waits); the approval writes the money into that shift (the cash leaves that drawer). A bill of an earlier day (within the 7 days) is refunded today: the refund falls in today's shift and report.
 - **Credit:** a REVERSAL entry (negative) in the customer's ledger, for the credit part's customer; if he has paid meanwhile, his balance goes below zero = an **advance** (it is his money), also for a customer no longer credit-allowed [DEFAULT, O-4]. The receipt and the customer's ledger show "Refund 12 · bill 1201".
-- **Card / online:** paid back outside the system (terminal reversal, JazzCash transfer); recorded with an optional reference ("JazzCash 7788") [DEFAULT].
+- **Card / online paid back the same way:** outside the system (terminal reversal, JazzCash transfer); recorded with an optional reference ("JazzCash 7788") [DEFAULT]; no reference on a cash payout.
 - **Tax share** (PKQ-07): `tax_amount` = the refund's amount × bill tax / bill total, half up to the paisa; the refund that completes the bill takes the rest of the bill's tax (vectors: 500 of 1 305 with tax 180 → 68.97; then 805 → 111.03). Tax collected (report) = Σ bill tax − Σ refund tax.
 
 ### 5.5 Rider write-off (POS-4 O-21)
 
-- **Who:** `pos.rider.writeoff` (Owner, Manager), with a reason (3 … 200), in the OPEN day. **What:** any of the rider's OUT hand-overs (of any day, carried ones included) and any of his slips whose change is not back.
-- **Effect:** each hand-over → WRITTEN_OFF (its "rider late" alert resolved WRITTEN_OFF); its order stays **sold and unpaid** (counted in its own day's sales, `payment_state` WRITTEN_OFF, never paid later: `409 ORDER_WRITTEN_OFF`); the change stays out of the giver's drawer (it already left it, POS-4); the rider's outstanding drops; the **shortfall** = orders written off + change written off, listed in the write-off day's report (section 3) and the rider's history. No cash entry.
+- **Who:** `pos.rider.writeoff` (Owner, Manager), with a reason (3 … 200), in the OPEN day; direct only (no request kind exists). **What:** any of the rider's OUT hand-overs (of any day, carried ones included) that were **not paid before** (nothing is owed on those, MINOR-5) and any of his slips whose change is not back. A hand-over whose due time has not passed is written off only when the approver ticks **"Write off before due time"** (`before_due_confirmed`, recorded).
+- **Effect:** each hand-over → WRITTEN_OFF (its "rider late" alert resolved WRITTEN_OFF); its order stays **sold and unpaid** (counted in its own day's sales, `payment_state` WRITTEN_OFF, never paid later: `409 ORDER_WRITTEN_OFF`); the change stays out of the giver's drawer (it already left it, POS-4); the rider's outstanding drops; the **shortfall** = orders written off + change written off, listed in the write-off day's report (section 3) and the rider's history; the Owners get `pos.rider_written_off` (INFO). No cash entry.
+- **Debt** (PKQ-48): the shortfall becomes the rider's debt: `pos_rider_debt(rider)` = Σ write-offs − Σ debt payments. He pays at **any POS**: `POST /api/pos/riders/:id/debt-payments` (6.14) by a holder of `pos.rider.receive` into his own open shift — a numbered RIDER_DEBT payment and a RIDER_DEBT cash entry linked to it (not a bare cash in), never more than the debt, `Idempotency-Key`, a printed receipt ("RIDER DEBT 4 · Imran · Rs 200 · owes now Rs 450"). The Riders page shows "Owes from write-off Rs 450"; switching off a rider who owes asks "Imran still owes Rs 450 from write-offs — switch off anyway?" and is allowed. Salary deduction belongs to HR later (note only). A written-off order stays sold-but-unpaid in its own day; a debt payment is cash of the day it is received (5.7).
 - **Customer refused, rider returned the food:** not a write-off: a whole **cancellation** of the order (5.3), available on the rider's list to the Cashier (as a request) and to the Manager (directly).
-- **Money he brings later** (after a write-off): recorded as a cash in with a reason by the cashier (POS-3) [DEFAULT, O-5]; the write-off stays.
+- **Money he brings later** (after a write-off): a debt payment (above), never a POS-3 cash in; the write-off stays (O-5 superseded by PKQ-48).
 
 ### 5.6 The cashier's account (POS-3 5.3, POS-4 5.5, extended)
 
-Expected cash = FLOAT + SALE + COLLECTION + CASH_IN − CASH_OUT − RIDER_CHANGE + RIDER_CHANGE_BACK − **REFUND** (the sum of the entries, unchanged rule). `ShiftFigures` gains `cash_refunds` (positive sum) and `refunds_by_method` (`{ method_name, kind, amount, count }[]`, the refunds written in the shift); `CashEntry` kind + `REFUND` with `refund_number`; `ShiftSummary` gains `cash_refund_total` (shown on "Not reviewed" rows beside `cash_out_total`) [DEFAULT].
+Expected cash = FLOAT + SALE + COLLECTION + CASH_IN − CASH_OUT − RIDER_CHANGE + RIDER_CHANGE_BACK − **REFUND** + **RIDER_DEBT** (the sum of the entries, unchanged rule). `ShiftFigures` also gains `rider_debt_received`; `CashEntry` kind + `RIDER_DEBT` with `debt_payment_number` and the rider's name. `ShiftFigures` gains `cash_refunds` (positive sum) and `refunds_by_method` (`{ method_name, kind, amount, count }[]`, the refunds written in the shift); `CashEntry` kind + `REFUND` with `refund_number`; `ShiftSummary` gains `cash_refund_total` (shown on "Not reviewed" rows beside `cash_out_total`) [DEFAULT].
 
 ### 5.7 Which day counts what (POS-4 O-22, decided)
 
 - **Sales** (report section 1, items in section 4) are counted in the **order's** business day (`pos_order.business_day_id`), whenever and wherever it is paid: a carried rider order's sale belongs to the day it was taken; an order written off with its rider stays in its day's sales.
-- **Money** (section 2) is counted in the day of the document that moved it: a bill's payments in `pos_bill.business_day_id` (the receiving shift's day: a rider who pays tomorrow is tomorrow's cash), a refund in `pos_refund.business_day_id`, a collection in its shift's day, a write-off in its day.
+- **Money** (section 2) is counted in the day of the document that moved it: a bill's payments in `pos_bill.business_day_id` (the receiving shift's day: a rider who pays tomorrow is tomorrow's cash), a refund in `pos_refund.business_day_id`, a collection in its shift's day, a write-off in its day, a rider's debt payment in its shift's day (PKQ-48).
 - **Refunds** are money: they appear in the refund's day (section 2 by method, section 3 as actions), never subtracted from an earlier day's sales; the report shows "Sales − refunds made today" as a separate line, labelled.
 - **Discounts and cancellations before payment** belong to the order (its day); cancellations after payment belong to their refund (its day).
 
@@ -2211,7 +2801,7 @@ Expected cash = FLOAT + SALE + COLLECTION + CASH_IN − CASH_OUT − RIDER_CHANG
 
 ### 6.1 Common rules
 
-POS-1 5.1, POS-2 6.1, POS-3 6.1 and POS-4 6.1 apply (JSON, `.strict()`, errors `{ error, message, …details }`, login → permission → read, other branch → 404, decimal-string money, paging `limit` / `cursor` / `X-Next-Cursor`, `server_time` in screen answers, the POS-3 free-text rules: reasons 3 … 200, decision notes 1 … 200). **`Idempotency-Key` is required** on `POST /api/pos/orders/:id/discounts`, `POST /api/pos/orders/:id/cancellations`, `POST /api/pos/bills/:id/refunds`, `POST /api/pos/riders/:id/writeoffs`; identity (branch, user, key) in `pos_action_request`; hash = SHA-256 of the canonical JSON of `{ route, body }` with routes `DISCOUNT:<order id>`, `CANCEL:<order id>`, `REFUND:<bill id>`, `WRITEOFF:<rider id>`; same key + hash → the stored result **in its current state** (`201` or `202` as first answered, + `Idempotent-Replay: true`, no write, no event); other hash → `409 IDEMPOTENCY_CONFLICT`; nothing is stored when the request fails. The browser makes a new key whenever the dialog's body changes (POS-3 13.9). Decisions, withdraw, discount removal and "Seen" need no key: they are state changes whose repeat answers the state (`ALREADY_DECIDED`, `DISCOUNT_NOT_ACTIVE`, nothing unseen).
+POS-1 5.1, POS-2 6.1, POS-3 6.1 and POS-4 6.1 apply (JSON, `.strict()`, errors `{ error, message, …details }`, login → permission → read, other branch → 404, decimal-string money, paging `limit` / `cursor` / `X-Next-Cursor`, `server_time` in screen answers, the POS-3 free-text rules: reasons 3 … 200, decision notes 1 … 200). **`Idempotency-Key` is required** on `POST /api/pos/orders/:id/discounts`, `POST /api/pos/orders/:id/cancellations`, `POST /api/pos/bills/:id/refunds`, `POST /api/pos/riders/:id/writeoffs`, `POST /api/pos/riders/:id/debt-payments`; identity (branch, user, key) in `pos_action_request`; hash = SHA-256 of the canonical JSON of `{ route, body }` with routes `DISCOUNT:<order id>`, `CANCEL:<order id>`, `REFUND:<bill id>`, `WRITEOFF:<rider id>`, `DEBT:<rider id>` (the debt payment's retry row is the payment's own `request_key`, like POS-4's rider receipt); same key + hash → the stored result **in its current state** (`201` or `202` as first answered, + `Idempotent-Replay: true`, no write, no event); other hash → `409 IDEMPOTENCY_CONFLICT`; nothing is stored when the request fails. The browser makes a new key whenever the dialog's body changes (POS-3 13.9). Decisions, withdraw, discount removal, "Seen", "Use spare", waste spare and the unpaid-bill print need no key: they are state changes whose repeat answers the state (`ALREADY_DECIDED`, `DISCOUNT_NOT_ACTIVE`, nothing unseen).
 
 ### 6.2 Shapes (TypeScript = the contract; the frontend copies them into `src/features/pos/types.ts`)
 
@@ -2221,6 +2811,7 @@ type ApprovalKind = 'DISCOUNT' | 'CANCEL' | 'REFUND';
 type ApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN' | 'STALE';
 type PaymentState = 'UNPAID' | 'APPROVAL_PENDING' | 'WITH_RIDER' | 'PAID' | 'CANCELLED' | 'WRITTEN_OFF';   // + CANCELLED, WRITTEN_OFF
 type CancelStage = 'BEFORE_READY' | 'AFTER_READY' | 'AFTER_DONE';
+type PayKind = 'CASH' | 'CARD' | 'ONLINE' | 'CREDIT';
 
 /** POS-4 PosOrderRow + one field; items_total now = the items after cancellations before payment (10.1). */
 interface PosOrderRow { /* POS-4 fields … */ payment_state: PaymentState; pending_approval: ApprovalKind | null }
@@ -2256,13 +2847,17 @@ interface Discount {
   status: 'ACTIVE' | 'REMOVED'; removed_by_name: string | null; removed_at: string | null; remove_reason: string | null; created_at: string;
 }
 interface Cancellation {
-  id: string; scope: 'LINES' | 'ORDER'; reason: string; amount: Money; wastage_amount: Money;   // Σ lines AFTER_READY / AFTER_DONE
+  id: string; scope: 'LINES' | 'ORDER'; reason: string; amount: Money; kept_as_spare: number;   // Σ quantities kept as spares (no wastage field: PKQ-47)
   requested_by_name: string; approved_by_name: string | null; approval_request_number: number | null;
   refund_number: number | null; created_at: string;
   lines: { line_id: string; line_no: number; kind: 'ITEM' | 'DEAL' | 'DEAL_PART'; label: string; quantity: number; amount: Money;
-           stage: CancelStage; needs_seen: boolean; seen_by_name: string | null; seen_at: string | null }[];
+           stage: CancelStage; needs_seen: boolean; seen_by_name: string | null; seen_at: string | null; spare_id: string | null }[];
 }
-interface RefundPartOut { part_no: number; method_name: string; method_kind: 'CASH' | 'CARD' | 'ONLINE' | 'CREDIT'; amount: Money; reference: string | null;
+interface Spare {   // PKQ-47; also the KDS_SPARE live row (no price)
+  id: string; department_id: string; menu_item_id: string; menu_item_size_id: string; item_name: string; size_name: string;
+  quantity: number; used: number; status: 'OPEN' | 'USED' | 'WASTED'; order_number: number; token_no: number | null;   // the cancelled order ("cancelled #45")
+  created_at: string; closed_by_name: string | null; closed_at: string | null; close_reason: string | null }
+interface RefundPartOut { part_no: number; method_name: string; method_kind: PayKind; payout_kind: PayKind; amount: Money; reference: string | null;
                           customer: { id: string; name: string; phone: string } | null }   // left out without customer.view (POS-3 credit view)
 interface RefundBrief { id: string; refund_number: number; amount: Money; tax_amount: Money; reason: string; refunded_by_name: string;
                         approved_by_name: string | null; created_at: string; business_date: string }
@@ -2274,10 +2869,12 @@ interface Refund extends RefundBrief {
 }
 
 /** Request bodies (also the request's `action`). */
-interface DiscountInput { line_id: string | null; kind: 'AMOUNT' | 'PERCENT'; value: Money; reason: string; expected_amount: Money }
+interface DiscountInput { line_id: string | null; kind: 'AMOUNT' | 'PERCENT'; value: Money; reason: string; expected_amount: Money;
+                         printed_bill_ack?: boolean }   // direct only: "I know an unpaid bill was printed" (M-3)
 interface CancelInput { scope: 'LINES' | 'ORDER'; lines?: { line_id: string; quantity: number }[];   // LINES: ITEM / DEAL lines, 1 … 50, distinct
                         reason: string; expected_amount: Money }
-interface RefundInput { parts: { payment_id: string; amount: Money; reference?: string | null }[];   // 1 … 5, distinct payments
+interface RefundInput { parts: { payment_id: string; amount: Money; payout_kind?: PayKind;   // default the payment's method; CASH for a CARD / ONLINE part = PKQ-44
+                                   reference?: string | null }[];   // 1 … 5, distinct payments; no reference on a cash payout
                         reason: string; expected_refundable: Money;
                         cancel?: { scope: 'LINES' | 'ORDER'; lines?: { line_id: string; quantity: number }[] } | null }
 
@@ -2289,16 +2886,20 @@ interface ApprovalRequest {
   shift_counter_name: string | null;                // REFUND with cash: whose drawer pays
   requested_by_name: string; reason: string; created_at: string;
   action: DiscountInput | CancelInput | RefundInput;
-  summary: string;                                  // server-made: "10 % on the order", "1 × Pizza Large, 1 × Combo", "Cash 300 · Card 200"
+  summary: string;                                  // server-made: "10 % on the order", "1 × Pizza Large (Ready), 1 × Combo (in kitchen)" — each line with its stage (MINOR-4), "Cash 300 · Card 200 → cash"
+  unpaid_bill_printed: { printed_at: string; total: Money } | null;   // the newest unpaid-bill print before the request (M-3): "Unpaid bill printed 21:05 for Rs 2,550"
   amount: Money;                                    // the discount, the value cancelled, the refund
   bill_total_before: Money; bill_total_after: Money;   // REFUND: what is left of the bill before / after
   decided_by_name: string | null; decided_at: string | null; decision_note: string | null;
-  now?: { stale: boolean; figures: OrderFigures; drawer: Money | null };   // on GET by an approver: fresh figures (7.2); drawer: the request's shift (REFUND with cash)
+  now?: { stale: boolean; figures: OrderFigures; drawer: Money | null;      // on GET by an approver: fresh figures (7.2); drawer: the request's shift (REFUND with cash)
+          lines: { line_id: string; label: string; stage: CancelStage }[];   // each line's stage now (MINOR-4)
+          unpaid_bill_printed: { printed_at: string; total: Money } | null };  // the newest print now (M-3)
 }
 
 /** POS-2 KdsTicket card (KDS_TICKET live row) + POS-5. */
+interface KdsBoard { /* POS-2 fields … */ spares: Spare[] }   // the department's OPEN spares, oldest first (a STATION: its own department)
 interface KdsTicket { /* POS-2 fields … */ status: 'NEW' | 'READY' | 'CANCELLED'; cancel_alert: boolean;   // unseen cancellations on this ticket
-                      lines: (KdsLine & { cancelled_quantity: number })[] | null }   // KdsLine.status already has CANCELLED (POS-2)
+                      lines: (KdsLine & { cancelled_quantity: number; spare_available: string | null; from_spare: boolean })[] | null }   // spare_available: an OPEN spare of the line's size ("Use spare"); from_spare: made Ready from a spare
 
 /** POS-3 Bill / Receipt + POS-5. */
 interface Bill { /* POS-4 fields … */ cancelled_total: Money; discount_total: Money; discounts: { label: string; amount: Money }[];
@@ -2318,14 +2919,29 @@ interface RefundReceipt {
 /** POS-4 RiderWriteoff. */
 interface RiderWriteoff { id: string; writeoff_number: number; rider: { id: string; name: string }; business_date: string;
   handovers: RiderHandoverBrief[]; change: { slip_id: string; slip_number: number; amount: Money }[];
-  orders_total: Money; change_total: Money; total: Money; reason: string; written_by_name: string; created_at: string }
+  orders_total: Money; change_total: Money; total: Money; reason: string; written_by_name: string; created_at: string;
+  before_due_confirmed: boolean }
+/** PKQ-48. */
+interface RiderDebtPayment { id: string; payment_number: number; rider: { id: string; name: string }; amount: Money; note: string | null;
+  received_by_name: string; counter_name: string; created_at: string; debt_after: Money }
+interface RiderRow { /* POS-4 fields … */ debt: Money }   // "Owes from write-off Rs …" ("0.00" when none)
+interface RiderDebtReceipt { kind: 'RIDER_DEBT'; duplicate: boolean; printed_at: string; header: string | null; footer: string | null;
+  payment_number: number; rider_name: string; amount: Money; debt_after: Money; received_by_name: string; counter_name: string }
 
 /** POS-4 DayCloseBlockers + one list. */
-interface DayCloseBlockers { /* POS-4 … */ pending_approvals: { count: number; requests: ApprovalRequest[] /* ≤ 50, oldest first, without `now` */ } }
+interface DayCloseBlockers { /* POS-4 … */
+  pending_approvals: { count: number;
+    requests: ApprovalRequest[] /* an approver: ≤ 50, oldest first, without `now` */
+            | PendingApprovalBrief[] /* a Cashier (no approve code): the reduced shape */ };
+  open_spares: { count: number; spares: Spare[] } }   // not a blocker: closed as wasted by the close (5.3)
+/** The reduced Cashier shape (nit): no amount, action, reason or figures. */
+interface PendingApprovalBrief { id: string; request_number: number; kind: ApprovalKind; order_number: number; token_no: number | null;
+  requested_by_name: string; created_at: string; own: boolean }   // own: he may withdraw it
 
 /** ShiftFigures / CashEntry / ShiftSummary (POS-3, POS-4) + refunds. */
-interface ShiftFigures { /* … */ cash_refunds: Money; refunds_by_method: { method_name: string; kind: string; amount: Money; count: number }[] }
-interface CashEntry { /* … kind + 'REFUND' */ refund_number: number | null }
+interface ShiftFigures { /* … */ cash_refunds: Money; rider_debt_received: Money;
+  refunds_by_method: { method_name: string; kind: string; payout_kind: PayKind; amount: Money; count: number }[] }
+interface CashEntry { /* … kind + 'REFUND' | 'RIDER_DEBT' */ refund_number: number | null; debt_payment_number: number | null; rider_name: string | null }
 interface ShiftSummary { /* … */ cash_refund_total: Money }
 ```
 
@@ -2347,7 +2963,7 @@ Permission `pos.discount.approve` (direct) or `pos.discount.request` (request). 
 | `202 { approval_request: ApprovalRequest, order: PosOrder }` | asked (the order shows "Waiting for approval") |
 | the same with `Idempotent-Replay: true` | replay: the result in its current state (a request may meanwhile be APPROVED, REJECTED …) |
 
-Errors: `404 POS_ORDER_NOT_FOUND`, `404 POS_ORDER_LINE_NOT_FOUND` (`line_id`); `409 ORDER_ALREADY_PAID` (`bill`: "After payment use a refund"); `409 ORDER_CANCELLED`; `409 ALREADY_HANDED_OVER` (`handovers: RiderHandoverBrief[]`); `409 CREDIT_APPROVAL_PENDING` (POS-3 shape); `409 APPROVAL_PENDING` (`approval_request`); `409 LINE_NOT_DISCOUNTABLE` (`line_id`, `why: 'DEAL_PART' | 'CANCELLED'`); `409 DISCOUNT_EXISTS` (`discount: Discount`); `409 NOTHING_TO_DISCOUNT`; `409 DISCOUNT_TOO_LARGE` (`base_amount`); `409 DISCOUNT_CHANGED` (`base_amount`, `amount`, `figures: OrderFigures`); `400 VALIDATION_ERROR`; `403` with neither code.
+Errors: `404 POS_ORDER_NOT_FOUND`, `404 POS_ORDER_LINE_NOT_FOUND` (`line_id`); `409 ORDER_ALREADY_PAID` (`bill`: "After payment use a refund"); `409 ORDER_CANCELLED`; `409 ALREADY_HANDED_OVER` (`handovers: RiderHandoverBrief[]`); `409 CREDIT_APPROVAL_PENDING` (POS-3 shape); `409 APPROVAL_PENDING` (`approval_request`); `409 LINE_NOT_DISCOUNTABLE` (`line_id`, `why: 'DEAL_PART' | 'CANCELLED'`); `409 DISCOUNT_EXISTS` (`discount: Discount`); `409 NOTHING_TO_DISCOUNT`; `409 DISCOUNT_TOO_LARGE` (`base_amount`); `409 DISCOUNT_CHANGED` (`base_amount`, `amount`, `figures: OrderFigures`); `409 UNPAID_BILL_PRINTED` (direct only, without `printed_bill_ack`: `printed_at`, `total` — the screen shows "Unpaid bill printed 21:05 for Rs 2,550 — the customer may have this bill. Give the discount anyway?" and resends with the flag; a request carries the print in its facts instead, M-3); `400 VALIDATION_ERROR`; `403` with neither code.
 
 #### 6.4.1 `POST /api/pos/discounts/:id/remove`
 
@@ -2367,7 +2983,7 @@ Errors: `404 POS_ORDER_NOT_FOUND`, `404 POS_ORDER_LINE_NOT_FOUND` (`line_ids`); 
 
 ### 6.6 `POST /api/pos/bills/:id/refunds` — refund a paid bill (`Idempotency-Key`)
 
-Permission `pos.refund.approve` (direct) or `pos.refund.request` (request); a cash part needs the refunding cashier's own OPEN shift (direct: the caller's; request: the requester's). Body `RefundInput`. Steps 2.4.
+Permission `pos.refund.approve` (direct) or `pos.refund.request` (request); a cash payout needs the refunding cashier's own OPEN shift (direct: the caller's; request: the requester's); a card / online part paid out in cash is direct only for `pos.refund.approve`, otherwise it is asked (PKQ-44). The bill at most 7 business days old (PKQ-45). Body `RefundInput`. Steps 2.4.
 
 | Answer | When |
 |---|---|
@@ -2375,7 +2991,7 @@ Permission `pos.refund.approve` (direct) or `pos.refund.request` (request); a ca
 | `202 { approval_request: ApprovalRequest, order: PosOrder }` | asked |
 | replay | as 6.4.0 |
 
-Errors: `404 POS_BILL_NOT_FOUND`, `404 PAYMENT_PART_NOT_FOUND` (`payment_ids`: not a part of this bill); `409 NO_OPEN_SHIFT` (a cash part without the refunder's open shift); `409 NO_OPEN_DAY`; `409 APPROVAL_PENDING`; `409 REFUND_EXCEEDS_BILL` (`refundable`); `409 REFUND_PART_EXCEEDS_PAYMENT` (`payment_id`, `left`); `409 REFUNDABLE_CHANGED` (`refundable`, `refunds: RefundBrief[]`); `409 REFUND_EXCEEDS_DRAWER` (`expected_cash`); `409 BILL_FULLY_REFUNDED` (`refunds`); with `cancel`: the cancellation's errors of 6.5 (`QUANTITY_EXCEEDS_LEFT`, `ORDER_CANCELLED`, …); `400 VALIDATION_ERROR` (no part, an amount of 0, a reference on a cash or credit part, duplicate payments).
+Errors: `404 POS_BILL_NOT_FOUND`, `404 PAYMENT_PART_NOT_FOUND` (`payment_ids`: not a part of this bill); `409 REFUND_TOO_OLD` (`bill_date`, `last_refund_date`: "Bills older than 7 days are not refunded (PKQ-45)"); `409 NO_OPEN_SHIFT` (a cash payout without the refunder's open shift); `409 NO_OPEN_DAY`; `409 APPROVAL_PENDING`; `409 REFUND_EXCEEDS_BILL` (`refundable`); `409 REFUND_PART_EXCEEDS_PAYMENT` (`payment_id`, `left`); `409 REFUNDABLE_CHANGED` (`refundable`, `refunds: RefundBrief[]`); `409 REFUND_EXCEEDS_DRAWER` (`expected_cash`); `409 BILL_FULLY_REFUNDED` (`refunds`); with `cancel`: the cancellation's errors of 6.5 (`QUANTITY_EXCEEDS_LEFT`, `ORDER_CANCELLED`, …); `400 VALIDATION_ERROR` (no part, an amount of 0, a reference on a cash or credit payout, a cash payout of a credit part, a payout other than the method or cash, duplicate payments).
 
 `GET /api/pos/refunds/:id` (`pos.order.view`) → `200 { refund, receipt }` (reprint "DUPLICATE", not counted [DEFAULT]); `GET /api/pos/refunds?day_id&limit&cursor` (`pos.order.view`) → `200 RefundBrief[]` newest first. `GET /api/pos/orders/:id/bill` and `GET /api/pos/bills/:id` carry `refunds` and `refunded_total`.
 
@@ -2392,15 +3008,15 @@ The P1a `notification_action` row follows POS-3 6.10 exactly (APPLIED; ALREADY_D
 
 ### 6.8 `POST /api/kds/tickets/:id/ack-cancel` — "Seen"
 
-Permission `kds.ticket.ready` (a STATION: its own department, else `404 KDS_TICKET_NOT_FOUND`). Body `{}`. `200 { ticket: KdsTicket | null }` (null when the ticket is CANCELLED: the card leaves the board). Nothing unseen → `200`, nothing written. The POS-2 board read (`GET /api/kds/board`) also returns CANCELLED tickets with `cancel_alert: true` and NEW / READY tickets with unseen cancellations.
+Permission `kds.ticket.ready` (a STATION: its own department, else `404 KDS_TICKET_NOT_FOUND`; the database backstop has its own message "A department screen marks Seen only the cancellations of its own department", nit). The route is added to `STATION_ALLOWED_ROUTES` (16 item 2). Body `{}`. `200 { ticket: KdsTicket | null }` (null when the ticket is CANCELLED: the card leaves the board). Nothing unseen → `200`, nothing written. The POS-2 board read (`GET /api/kds/board`) also returns CANCELLED tickets with `cancel_alert: true` and NEW / READY tickets with unseen cancellations.
 
 ### 6.9 `POST /api/pos/riders/:id/writeoffs` — write off what a rider never brought back (`Idempotency-Key`)
 
-Permission `pos.rider.writeoff`. Body `{ handover_ids: uuid[] (0 … 50), change_slip_ids: uuid[] (0 … 20), reason: string (3 … 200), expected_total: Money }`; at least one id. Steps 2.4. `201 { writeoff: RiderWriteoff, rider: RiderRow }` (replay as 6.4.0). Errors: `404 POS_RIDER_NOT_FOUND`, `RIDER_HANDOVER_NOT_FOUND`, `RIDER_SLIP_NOT_FOUND`; `409 NO_OPEN_DAY`; `409 HANDOVER_OTHER_RIDER`; `409 HANDOVER_NOT_OUT` (POS-4 shape); `409 CHANGE_NOT_OUT`; `409 RIDER_TOTAL_CHANGED` (`outstanding: RiderOutstanding`); `400`. Reads: `GET /api/pos/rider-writeoffs?day_id&rider_id&limit&cursor` and `GET /api/pos/rider-writeoffs/:id` (`pos.rider.view`). `RiderHandoverBrief.status` gains `CANCELLED` / `WRITTEN_OFF`.
+Permission `pos.rider.writeoff`. Body `{ handover_ids: uuid[] (0 … 50), change_slip_ids: uuid[] (0 … 20), reason: string (3 … 200), expected_total: Money, before_due_confirmed?: boolean }`; at least one id. Steps 2.4. `201 { writeoff: RiderWriteoff, rider: RiderRow }` (replay as 6.4.0). Errors: `404 POS_RIDER_NOT_FOUND`, `RIDER_HANDOVER_NOT_FOUND`, `RIDER_SLIP_NOT_FOUND`; `409 NO_OPEN_DAY`; `409 HANDOVER_OTHER_RIDER`; `409 HANDOVER_NOT_OUT` (POS-4 shape); `409 HANDOVER_PAID_BEFORE` (`handover_ids`: nothing is owed on them); `409 HANDOVER_NOT_DUE` (`handovers` with `due_at`: "Not due yet — tick 'Write off before due time' to go on"); `409 CHANGE_NOT_OUT`; `409 RIDER_TOTAL_CHANGED` (`outstanding: RiderOutstanding`); `400`. Reads: `GET /api/pos/rider-writeoffs?day_id&rider_id&limit&cursor` and `GET /api/pos/rider-writeoffs/:id` (`pos.rider.view`). `RiderHandoverBrief.status` gains `CANCELLED` / `WRITTEN_OFF`.
 
 ### 6.10 Business day (POS-4 6.10, extended)
 
-`POST /api/pos/days/:id/close` checks, under the day lock, in this order: `409 DAY_HAS_OPEN_ORDERS` → `409 DAY_HAS_RIDERS_OUT` → **`409 DAY_HAS_PENDING_APPROVALS`** (every PENDING request of the branch, any day's) → `409 DAY_HAS_UNPAID_ORDERS` (without orders cancelled whole or written off with their rider) → `409 DAY_HAS_OPEN_SHIFTS`; every answer carries all five lists in `blockers`. A Cashier sees the pending requests (number, kind, order, requester) without their figures, and "An Owner or Manager must decide them, or the cashier withdraws his own". On success the close also writes `pos.day_closed` (11). `BusinessDay` gains `report_available: boolean` (the caller holds `pos.report.view`).
+`POST /api/pos/days/:id/close` checks, under the day lock, in this order: `409 DAY_HAS_OPEN_ORDERS` → `409 DAY_HAS_RIDERS_OUT` → **`409 DAY_HAS_PENDING_APPROVALS`** (every PENDING request of the branch, any day's) → `409 DAY_HAS_UNPAID_ORDERS` (without orders cancelled whole or written off with their rider) → `409 DAY_HAS_OPEN_SHIFTS`; every answer carries all five lists in `blockers` plus `open_spares` (not a blocker). A Cashier (no approve code) gets the reduced `PendingApprovalBrief` shape — number, kind, order, requester, age, `own`; **no amount, action or reason** (nit) — and "An Owner or Manager must decide them, or the cashier withdraws his own". The close marks the day's open spares WASTED ("Unused at day close") before closing. On success the close also writes `pos.day_closed` (11). `BusinessDay` gains `report_available: boolean` (the caller holds `pos.report.view`).
 
 ### 6.11 Reports
 
@@ -2408,6 +3024,14 @@ Permission `pos.rider.writeoff`. Body `{ handover_ids: uuid[] (0 … 50), change
 |---|---|---|
 | `GET /api/pos/reports/day?day_id` | `pos.report.view` | `200 DayReport` (9.1); default day: the OPEN day ("so far"), else the newest closed; `404 BUSINESS_DAY_NOT_FOUND` |
 | `GET /api/pos/reports/day.csv?day_id&section=sales\|payments\|shifts\|actions\|items\|outstanding` | `pos.report.view` | `200 text/csv; charset=utf-8` (UTF-8 BOM, comma, CRLF, header row; money as `1234.50`; names as stored, Urdu kept) with `Content-Disposition: attachment; filename="day-2026-12-13-items.csv"` [DEFAULT, PKQ-11 "CSV export optional": built]; `400` unknown section |
+
+**CSV rules (Security review M-2, MINOR-6)** — `report-csv.ts`, one function for every cell:
+
+1. **Text cells** (names, reasons, notes, item and size names, labels, method names, references): if the text **starts with** `=`, `+`, `-`, `@`, TAB (U+0009), CR (U+000D) or the full-width `＝` (U+FF1D), `＋` (U+FF0B), `－` (U+FF0D), `＠` (U+FF20), a single quote `'` is put in front ("=SUM(A1)" → `'=SUM(A1)`), so no spreadsheet runs it as a formula.
+2. **Quoting:** a field containing `,`, `"`, CR or LF is wrapped in double quotes and every inner `"` is doubled (RFC 4180); rule 1 is applied first, then rule 2 (`'=1,2` → `"'=1,2"`).
+3. **Money and number columns** (amounts, quantities, counts, percent values) are written as plain numbers (`1234.50`, `-300.00`, `2`) — never prefixed, never quoted; a negative amount stays a number. Dates as ISO text (`2026-12-13T21:05:00+05:00`), never starting with a trigger character.
+4. **Privacy (MINOR-6):** the same `customer.view` rule as the screen — without it customer names are replaced by "Credit customer" and per-customer rows are left out (totals only); **the CSV never contains a phone number or an address** (not even with `customer.view`); no customer data in the file name.
+5. Every section's columns are fixed in `report-csv.ts` (a test lists them); a cell never carries HTML.
 
 ### 6.12 Errors (new codes; `docs/reference/ERROR-CODES.md` is generated)
 
@@ -2418,10 +3042,34 @@ Permission `pos.rider.writeoff`. Body `{ handover_ids: uuid[] (0 … 50), change
 | 409 | `APPROVAL_PENDING`, `ALREADY_DECIDED` (POS-3 code, reused), `APPROVAL_STALE` | 6.4 – 6.7 |
 | 409 | `DISCOUNT_EXISTS`, `DISCOUNT_NOT_ACTIVE`, `DISCOUNT_TOO_LARGE`, `DISCOUNT_CHANGED`, `NOTHING_TO_DISCOUNT`, `LINE_NOT_DISCOUNTABLE` | 6.4 |
 | 409 | `ORDER_CANCELLED`, `ORDER_WRITTEN_OFF`, `QUANTITY_EXCEEDS_LEFT`, `LINE_HAS_DISCOUNT`, `CANCEL_CHANGED` | 6.5 |
-| 409 | `REFUND_EXCEEDS_BILL`, `REFUND_PART_EXCEEDS_PAYMENT`, `REFUNDABLE_CHANGED`, `REFUND_EXCEEDS_DRAWER`, `BILL_FULLY_REFUNDED` | 6.6 |
+| 409 | `REFUND_EXCEEDS_BILL`, `REFUND_PART_EXCEEDS_PAYMENT`, `REFUNDABLE_CHANGED`, `REFUND_EXCEEDS_DRAWER`, `BILL_FULLY_REFUNDED`, `REFUND_TOO_OLD` | 6.6 |
+| 409 | `UNPAID_BILL_PRINTED` | 6.4 (M-3) |
+| 409 | `HANDOVER_PAID_BEFORE`, `HANDOVER_NOT_DUE` | 6.9 (MINOR-5) |
+| 409 | `SPARE_NOT_OPEN`, `SPARE_NOT_SUITABLE`, `SPARE_TOO_SMALL` | 6.13 |
+| 409 | `DEBT_EXCEEDED`, `DEBT_CHANGED` | 6.14 |
+| 404 | `SPARE_NOT_FOUND`, `RIDER_DEBT_PAYMENT_NOT_FOUND` | 6.13, 6.14 |
 | 409 | `DAY_HAS_PENDING_APPROVALS`, `SHIFT_HAS_PENDING_REFUND` | 6.10, shift close |
 
 Reused: `ORDER_ALREADY_PAID`, `ALREADY_HANDED_OVER`, `ORDER_WITH_RIDER`, `CREDIT_APPROVAL_PENDING`, `NO_OPEN_SHIFT`, `NO_OPEN_DAY`, `HANDOVER_NOT_OUT`, `HANDOVER_OTHER_RIDER`, `CHANGE_NOT_OUT`, `RIDER_TOTAL_CHANGED`, `BILL_TOTAL_CHANGED`, `IDEMPOTENCY_CONFLICT`, `IDEMPOTENCY_KEY_REQUIRED`. Pay later, credit request and hand-over gain `409 APPROVAL_PENDING`, `ORDER_CANCELLED`, `ORDER_WRITTEN_OFF` (Pay & Send creates its order, so none applies); POS-3 shift close gains `409 SHIFT_HAS_PENDING_REFUND` (`approval_requests`).
+
+### 6.13 Spares (PKQ-46 / PKQ-47)
+
+| Method and path | Permission | Body | Success | Errors |
+|---|---|---|---|---|
+| `GET /api/kds/board` (POS-2, extended) | `kds.ticket.view` | — | the board + `spares: Spare[]` (the department's OPEN spares; a STATION: its own) | — |
+| `POST /api/kds/spares/:id/use` — "Use spare" | `kds.ticket.ready` (a STATION: its own department, else `404 SPARE_NOT_FOUND`); added to `STATION_ALLOWED_ROUTES` | `{ line_id: uuid }` (a NEW ITEM / deal-part line of the same size and department, today's order) | `200 { ticket: KdsTicket, spare: Spare }` (the line Ready from the spare) | `404 SPARE_NOT_FOUND`, `POS_ORDER_LINE_NOT_FOUND`; `409 SPARE_NOT_OPEN` (used or wasted meanwhile: the spare as it is); `409 SPARE_NOT_SUITABLE` (`why: 'SIZE' \| 'DEPARTMENT' \| 'DAY' \| 'LINE_NOT_NEW'`); `409 SPARE_TOO_SMALL` (`left`) |
+| `POST /api/pos/spares/:id/waste` | `pos.cancel.approve` | `{ reason: string (3 … 200) }` | `200 { spare: Spare }` | `404`; `409 SPARE_NOT_OPEN` |
+| `GET /api/pos/spares?day_id&status` | `pos.order.view` | — | `200 Spare[]` | — |
+
+A STATION calling `/api/pos/spares/:id/waste` is refused by the STATION guard (not in the allow-list) and by the database (MINOR-3).
+
+### 6.14 `POST /api/pos/riders/:id/debt-payments` — the rider pays back his debt (`Idempotency-Key`, PKQ-48)
+
+Permission `pos.rider.receive`; into the caller's own OPEN shift (`409 NO_OPEN_SHIFT`). Body `{ amount: Money (0.01 …), expected_debt: Money, note?: string (3 … 200) }`. `201 { payment: RiderDebtPayment, receipt: RiderDebtReceipt, rider: RiderRow }` (replay: the stored payment, `Idempotent-Replay: true`). Errors: `404 POS_RIDER_NOT_FOUND`; `409 DEBT_EXCEEDED` (`debt`); `409 DEBT_CHANGED` (`debt`, `writeoffs`, `payments`); `400`. Reads: `GET /api/pos/riders/:id/debt` (`pos.rider.view`) → `{ debt, writeoffs: RiderWriteoff[], payments: RiderDebtPayment[] }`; `GET /api/pos/rider-debt-payments/:id` → `{ payment, receipt }` (reprint "DUPLICATE"). Switching a rider off (`PATCH /api/pos/riders/:id`, POS-4) with a debt answers `200` with `warning: { debt }`; the screen confirms first.
+
+### 6.15 `POST /api/pos/orders/:id/unpaid-bill/print` — print an unpaid bill (recorded, M-3)
+
+Permission `pos.order.view` (as POS-3's unpaid bill). Body `{}`. Writes the print (`pos_unpaid_print` with the total printed) and the audit ORDER / PRINT_UNPAID, answers `200 { receipt: Receipt }` (kind `UNPAID_BILL`). Errors: `404 POS_ORDER_NOT_FOUND`; `409 ORDER_ALREADY_PAID` (print the receipt instead); `409 ORDER_CANCELLED`. **Every unpaid-bill print goes through this route**: the Counter's "Print bill", the order detail and Send's "print bill" option; `GET /api/pos/orders/:id/bill` stays a read for the screen and is never printed by itself. The rider slip of a hand-over prints the hand-over's figures (an order handed over can get no discount, so it is not recorded).
 
 ---
 
@@ -2442,11 +3090,11 @@ PENDING ──── reject (approver ≠ requester, note optional)     ──�
 
 ### 7.2 Fresh figures for the approver (no lock-screen money decision)
 
-The approver decides in the signed-in app only (notification row, notification page, `/pos/approvals`); a phone push or its Approve button only **opens** `/notifications/<id>?via=push&do=approve`, which reads `GET /api/pos/approval-requests/:id` fresh and shows: the order (number, token / table, counter), the requester, the reason, the request's summary and money, **the bill now** (`now.figures`), the bill after approval, for a refund the requester's drawer (`now.drawer`) and the bill's refunds so far, and `now.stale` ("The order changed since it was asked — it cannot be approved; ask the cashier to send it again"). No P1b token is minted for these events (`push-sender.ts` unchanged).
+The approver decides in the signed-in app only (notification row, notification page, `/pos/approvals`); a phone push or its Approve button only **opens** `/notifications/<id>?via=push&do=approve`, which reads `GET /api/pos/approval-requests/:id` fresh and shows: the order (number, token / table, counter), the requester, the reason, the request's summary and money, **the bill now** (`now.figures`), the bill after approval, for a refund the requester's drawer (`now.drawer`), the payout of each part ("Card 850 → paid in cash") and the bill's refunds so far, for a cancel / refund each line's stage now (`now.lines`), **"Unpaid bill printed hh:mm for Rs X"** when the order has a print (`unpaid_bill_printed`, M-3), and `now.stale` ("The order changed since it was asked — it cannot be approved; ask the cashier to send it again"). No P1b token is minted for these events (`push-sender.ts` unchanged).
 
 ### 7.3 Stale
 
-Approve compares `pos_order_fingerprint(order)` (read after the order lock) with `basis`. Different → the same transaction sets the request STALE (decided by the approver), writes its audit, the resolve event (outcome STALE) and the POS_ORDER row (`pending_approval` null), **commits**, and the route answers `409 APPROVAL_STALE` [technical: the service returns a `stale` result from the unit of work and the route maps it; nothing is thrown before COMMIT]. The requester's screen shows "Not approved: the order changed (Ahmed) — ask again" and offers the dialog with fresh figures. Things that make a request stale: items added or a delivery-charge change while it waits (both allowed, O-10); a rider hand-over's status changing (e.g. a write-off); a refund or cancellation written meanwhile through another order path. A payment, another request or a direct discount / cancel of that order cannot happen while it waits (3.5).
+Approve compares `pos_order_fingerprint(order, kind ≠ DISCOUNT)` (read after the order lock) with `basis`. Different → the same transaction sets the request STALE (decided by the approver), writes its audit, the resolve event (outcome STALE) and the POS_ORDER row (`pending_approval` null), **commits**, and the route answers `409 APPROVAL_STALE` [technical: the service returns a `stale` result from the unit of work and the route maps it; nothing is thrown before COMMIT]. The requester's screen shows "Not approved: the order changed (Ahmed) — ask again" and offers the dialog with fresh figures. Things that make a request stale: items added or a delivery-charge change while it waits (both allowed, O-10); a change of the POS tax setting; for a CANCEL or REFUND request a kitchen Ready / take-back of one of the order's lines (the stage the approver would see changed, MINOR-4; a DISCOUNT request is not made stale by kitchen progress); a rider hand-over's status changing (e.g. a write-off); a refund or cancellation written meanwhile through another order path. A payment, another request or a direct discount / cancel of that order cannot happen while it waits (3.5).
 
 ### 7.4 Who sees what
 
@@ -2458,7 +3106,7 @@ Approve compares `pos_order_fingerprint(order)` (read after the order lock) with
 
 ## 8. Units of work (`backend/src/pos/persistence/`)
 
-`discount-write.ts`, `cancel-write.ts`, `refund-write.ts`, `approval-store.ts`, `rider-writeoff.ts`, `kds-cancel-ack.ts` [technical]. Every route is one transaction (`withTransaction`), checks first, writes in the 2.2 notes' order, `appendPosChanges` **last**:
+`discount-write.ts`, `cancel-write.ts`, `refund-write.ts`, `approval-store.ts`, `rider-writeoff.ts`, `rider-debt.ts`, `spare-write.ts`, `unpaid-print.ts`, `kds-cancel-ack.ts` [technical]. Every route is one transaction (`withTransaction`), checks first, writes in the 2.2 notes' order, `appendPosChanges` **last**:
 
 ```
 direct action (discount | cancel | refund):
@@ -2482,7 +3130,8 @@ withTransaction(pool, client => mapPos5Race(async () => {
   r.status ≠ PENDING → 409 ALREADY_DECIDED
   if fingerprint(order) ≠ r.basis → markStale(r); outbox resolve STALE; live; return { stale: r }   // committed, route → 409 APPROVAL_STALE
   re-check r.action exactly as the direct route, as r.requested_by       // 409 leaves r PENDING
-  approve(r); write the documents (requested_by = r.requested_by, approved_by = caller, approval_request_id = r.id)
+  approve(r); write the documents FROM r.action ONLY (requested_by = r.requested_by, approved_by = caller, approval_request_id = r.id) —
+             never from the approver's body: the database refuses any difference (M-1)
   audits; outbox resolve APPROVED; live LAST
 }))
 ```
@@ -2507,8 +3156,8 @@ interface SalesRow {
   cancelled: Money;              // before payment (incl. orders cancelled whole)
   discounts: Money; delivery_charges: Money; tax: Money;
   sales_total: Money;            // Σ bill totals + unpaid hand-overs' amounts (5.7)
-  with_rider_unpaid: Money;      // carried: in sales, money not yet received
-  written_off: Money;            // in sales, money lost (rider)
+  with_rider_unpaid: Money;      // carried: in sales, money not yet received (as at as_at)
+  written_off: Money;            // in sales, written off with the rider (never a hand-over paid before), as at as_at
 }
 interface DayReport {
   day: { id: string; business_date: string; status: 'OPEN' | 'CLOSED'; opened_at: string; closed_at: string | null;
@@ -2516,34 +3165,39 @@ interface DayReport {
   sales: { total: SalesRow; by_counter: (SalesRow & { counter_id: string; counter_name: string })[];
            by_cashier: (SalesRow & { user_id: string; name: string })[];               // who took the order (taken_by)
            by_order_type: (SalesRow & { order_type: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY' })[];
-           refunds_today: Money; sales_less_refunds: Money };                          // labelled: refunds are of any day's bills
+           refunds_today: Money; sales_less_refunds: Money };                          // labelled: refunds of bills up to 7 days old (PKQ-45)
   money: {
     by_method: { method_id: string; method_name: string; kind: 'CASH' | 'CARD' | 'ONLINE' | 'CREDIT';
                  received: Money; refunded: Money; net: Money; parts: number; from_riders: Money }[];   // bills of this day (cash basis)
+    refunded_as_cash: { method_name: string; kind: 'CARD' | 'ONLINE'; amount: Money; count: number }[];   // "Card/JazzCash refunded as cash" (PKQ-44)
+    rider_debt_received: { rider_id: string; name: string; amount: Money; count: number }[];             // PKQ-48: cash of this day
     collections: { method_name: string; kind: string; amount: Money; count: number }[];
     tax_collected: Money;                                                                // Σ bills' tax − Σ refunds' tax of the day
     shifts: { shift_id: string; counter_name: string; cashier_name: string; status: 'OPEN' | 'CLOSED';
               opening_float: Money; cash_sales: Money; cash_collections: Money; cash_in: Money; cash_out: Money;
-              rider_change_out: Money; rider_change_back: Money; cash_refunds: Money;
+              rider_change_out: Money; rider_change_back: Money; rider_debt_received: Money; cash_refunds: Money;
               expected_cash: Money; counted_cash: Money | null; difference: Money | null; close_note: string | null;
               closed_by_name: string | null; reviewed_by_name: string | null; reviewed_at: string | null }[];
     cash_total: { expected: Money; counted: Money | null; difference: Money | null };
   };
   actions: {
-    discounts: (Discount & { order_number: number; token_no: number | null })[];
+    discounts: (Discount & { order_number: number; token_no: number | null;
+                 unpaid_bill_printed: { printed_at: string; total: Money } | null })[];   // flag "discount after unpaid bill printed" (M-3)
     cancellations: (Cancellation & { order_number: number; token_no: number | null })[];
     delivery_charge_changes: { order_number: number; area_name: string; old_charge: Money; new_charge: Money; reason: string;
                                changed_by_name: string; changed_at: string }[];
     refunds: Refund[];
+    spares: Spare[];                       // kept, used, wasted; wasted = "Unused spare (counted as wastage)"
     rider_writeoffs: RiderWriteoff[];
     approvals: { request_number: number; kind: ApprovalKind; order_number: number; amount: Money; reason: string; status: ApprovalStatus;
                  requested_by_name: string; decided_by_name: string | null; created_at: string; decided_at: string | null; decision_note: string | null }[];
-    totals: { discounts: Money; cancelled_before_payment: Money; wastage: Money; refunds: Money; charge_reductions: Money; written_off: Money };
+    totals: { discounts: Money; discounts_after_unpaid_print: number; cancelled_before_payment: Money; unused_spares: Money;   // wastage = unused spares only
+              refunds: Money; refunded_as_cash: Money; charge_reductions: Money; written_off: Money };
   };
   items: { lines: { menu_item_id: string; menu_item_size_id: string; kind: 'ITEM' | 'DEAL' | 'DEAL_PART'; item_name: string; size_name: string;
                     sold: number; cancelled: number; net_quantity: number; net_value: Money }[] };   // DEAL_PART: quantities only ("in deals")
   outstanding: {
-    riders: { rider_id: string; name: string; orders_out: number; orders_due: Money; change_out: Money; total: Money }[];   // as at as_at
+    riders: { rider_id: string; name: string; orders_out: number; orders_due: Money; change_out: Money; total: Money; debt: Money }[];   // as at as_at; debt = write-offs − debt payments (PKQ-48)
     riders_total: Money;
     credit: { customers_owing: number; outstanding: Money; customers_advance: number; advance: Money;     // as at as_at
               today: { customer_id: string; name: string; charged: Money; collected: Money; reversed: Money }[] };   // customer.view: names; else totals only
@@ -2555,32 +3209,37 @@ interface DayReport {
 ### 9.2 What each section counts (definitions for QA)
 
 1. **Sales — by POS, cashier, order type** (PKQ-11 (1)): the day's **orders** (5.7). POS = the order's counter (`pos_order.pos_counter_id`, R-64, POS-4 MINOR-4); cashier = who took the order (`taken_by`) [DEFAULT]; order type. Per group: orders, orders cancelled whole, gross items, cancelled before payment, discounts, delivery charges, tax, **sales total** = Σ bill totals + Σ amounts of unpaid hand-overs (carried or written off); "with rider, unpaid" and "written off" shown inside it. Check: sales total = Σ (gross − cancelled − discounts + delivery + exclusive tax) of the sold orders. Refunds made today (of any day's bills) are shown under it, labelled, with "Sales less refunds".
-2. **Payment methods and cash** (PKQ-11 (2)): the **money** of the day (bills with `business_day_id` = the day, incl. a rider's carried orders received today): received, refunded and net per method (Cash, Card, each Online method such as JazzCash, Credit); credit collections per method; tax collected; **every shift** of the day: float, cash sales, collections, cash in / out, rider change out / back, cash refunds, expected, counted, **difference** with its note, closed by, reviewed by (R-51). Check: per shift expected = Σ its cash account (POS-3); Σ received by method = Σ payments of the day's bills.
-3. **Discounts, cancellations, delivery-charge changes — who, when, why** (PKQ-11 (3)): every discount of the day's orders (target, kind / value, amount, counted amount, reason, requested by, approved by or "direct", removed by and why); every cancellation of the day's orders and of the day's refunds (lines, stage, value, wastage, reason, requested by, approved by, "Seen" by the kitchen); every delivery-charge change of the day's orders (PKQ-41: area, old → new, reason, by, when); every refund of the day (bill, parts, reason, by, approved by); every rider write-off of the day; every approval request asked while the day was open, with its outcome (incl. REJECTED, WITHDRAWN, STALE). Totals line.
-4. **Item sales and outstanding** (PKQ-11 (4)): per menu item and size of the day's orders: sold, cancelled (before and after payment), net quantity and net value (selling prices, before order discounts [DEFAULT]); deals as one row each and their parts as "in deals" quantities; **riders** as at the close (`as_at`): orders out, amount, change out, total, per rider; **credit** as at the close: customers owing and total outstanding, customers with an advance and total advance, and per customer today's credit charged, collected and reversed.
+2. **Payment methods and cash** (PKQ-11 (2)): the **money** of the day (bills with `business_day_id` = the day, incl. a rider's carried orders received today): received, refunded and net per method (Cash, Card, each Online method such as JazzCash, Credit), refunds by the method of the payment reversed, with **"Card/JazzCash refunded as cash"** as its own line (PKQ-44: those refunds left the cash drawer); riders' debt received today (PKQ-48); credit collections per method; tax collected; **every shift** of the day: float, cash sales, collections, cash in / out, rider change out / back, cash refunds, expected, counted, **difference** with its note, closed by, reviewed by (R-51). Check: per shift expected = Σ its cash account (POS-3); Σ received by method = Σ payments of the day's bills.
+3. **Discounts, cancellations, delivery-charge changes — who, when, why** (PKQ-11 (3)): every discount of the day's orders (target, kind / value, amount, counted amount, reason, requested by, approved by or "direct", removed by and why), **flagged "discount after unpaid bill printed hh:mm for Rs X"** when an unpaid bill of the order was printed before it (M-3); every cancellation of the day's orders and of the day's refunds (lines, stage, value, kept as spare, reason, requested by, approved by, "Seen" by the kitchen); every **spare** of the day (item, quantity, cancelled order, used / wasted, by, reason) with the wasted ones as **"Unused spare (counted as wastage)"** at the cancelled line's selling price — the only wastage figure (PKQ-47); every delivery-charge change of the day's orders (PKQ-41: area, old → new, reason, by, when); every refund of the day (bill, parts, reason, by, approved by); every rider write-off of the day (with "before due time" when confirmed); every approval request asked while the day was open, with its outcome (incl. REJECTED, WITHDRAWN, STALE). Totals line.
+4. **Item sales and outstanding** (PKQ-11 (4)): per menu item and size of the day's orders: sold, cancelled (before and after payment), net quantity and net value (selling prices, before order discounts [DEFAULT]); deals as one row each and their parts as "in deals" quantities; **riders** as at the close (`as_at`): orders out, amount, change out, total and **debt from write-offs** (PKQ-48), per rider; **credit** as at the close: customers owing and total outstanding, customers with an advance and total advance, and per customer today's credit charged, collected and reversed.
 
-**"As at"** = the day's `closed_at` (a closed day's report never changes, also when a rider pays tomorrow: his outstanding of that night is computed from the timestamps — handed, settled / closed, change returned / written off; the customer's balance from his last ledger entry before `as_at`); for the OPEN day: now ("so far", the screen says so).
+**"As at" (Security review M-4)** = the day's `closed_at`, else now ("so far", the screen says so). **A closed day's report never changes**: every statement of 9.3 reads only what existed at `as_at` — a bill counts when `paid_at <= as_at`; a hand-over's state is OUT unless `settled_at <= as_at` (SETTLED) or `closed_at <= as_at` (CANCELLED / WRITTEN_OFF); cancellations, refunds, write-offs, spares, spare uses, debt payments, delivery-charge changes, discount removals, cash entries, collections and ledger entries count when made by `as_at`; a spare's status and a request's decision are those of `as_at`. **Sales:** `cancelled` = the bill's `cancelled_total`, else the cancellations themselves (Σ lines without a refund, by `as_at`) — never the hand-over's snapshot (an order cancelled whole after hand-over counts its items, M-4 a); `written_off` = Σ `amount_due` of hand-overs WRITTEN_OFF at `as_at` and **not paid before** (M-4 b; the write-off guard refuses paid-before hand-overs anyway); `with_rider_unpaid` likewise for OUT. So when a carried order is received, cancelled or written off tomorrow, or the rider pays his debt tomorrow, tonight's report is unchanged (tested, 2.6); tomorrow's report shows that money (O-22).
 
 ### 9.3 Reference SQL (measured, 2.6)
 
-One `REPEATABLE READ READ ONLY` transaction, `$1` = the day id; the statements below are the ones measured (≈ 50 ms in total for 1 500 orders). The backend may reshape the output, not the counting.
+One `REPEATABLE READ READ ONLY` transaction, `$1` = the day id; every statement starts from `t` (the day and its `as_at`, M-4); the statements below are the ones measured (revision 2: ≈ 43 ms in total for 1 500 orders) and run in the as-at test of 2.6. The backend may reshape the output, not the counting.
 
 ```sql
--- R1 sales (order basis, O-22): each order valued by its bill, else by its rider hand-over, else open.
-WITH o AS (
-  SELECT o.id, o.pos_counter_id, o.taken_by, o.order_type, o.items_total, b.id IS NOT NULL AS billed, h.status AS h_status,
-         EXISTS (SELECT 1 FROM pos_cancellation c WHERE c.order_id = o.id AND c.scope = 'ORDER' AND c.refund_id IS NULL) AS cancelled_whole,
-         COALESCE(b.cancelled_total, CASE WHEN NOT h.paid_before THEN h.cancelled_total END, cx.amount, 0) AS cancelled,
+-- R1_sales
+-- R1 sales (order basis, O-22) as at t.at: a bill counts when paid by t.at, a hand-over by its state at t.at,
+-- a cancellation when made by t.at. cancelled = the bill's figure, else the cancellations themselves (M-4 a).
+WITH t AS (SELECT d.id, d.branch_id, d.opened_at, d.closed_at, COALESCE(d.closed_at, clock_timestamp()) AS at FROM pos_business_day d WHERE d.id = $1),
+o AS (
+  SELECT o.id, o.pos_counter_id, o.taken_by, o.order_type, o.items_total, b.id IS NOT NULL AS billed,
+         COALESCE(h.paid_before, false) AS paid_before, h.amount_due,
+         CASE WHEN h.id IS NULL THEN NULL WHEN h.settled_at <= t.at THEN 'SETTLED' WHEN h.closed_at <= t.at THEN h.status ELSE 'OUT' END AS h_status,
+         EXISTS (SELECT 1 FROM pos_cancellation c WHERE c.order_id = o.id AND c.scope = 'ORDER' AND c.refund_id IS NULL
+                   AND c.created_at <= t.at) AS cancelled_whole,
+         COALESCE(b.cancelled_total, cx.amount, 0) AS cancelled,
          COALESCE(b.discount_total, CASE WHEN NOT h.paid_before THEN h.discount_total END, 0) AS discount,
          COALESCE(b.delivery_charge, CASE WHEN NOT h.paid_before THEN h.delivery_charge END, 0) AS delivery,
          COALESCE(b.tax_amount, CASE WHEN NOT h.paid_before THEN h.tax_amount END, 0) AS tax,
          COALESCE(b.total, CASE WHEN NOT h.paid_before THEN h.amount_due END) AS total
-  FROM pos_order o
-  LEFT JOIN pos_bill b ON b.order_id = o.id
-  LEFT JOIN pos_rider_handover h ON h.order_id = o.id
+  FROM t JOIN pos_order o ON o.business_day_id = t.id
+  LEFT JOIN pos_bill b ON b.order_id = o.id AND b.paid_at <= t.at
+  LEFT JOIN pos_rider_handover h ON h.order_id = o.id AND h.due_at - make_interval(mins => h.return_minutes) <= t.at
   LEFT JOIN LATERAL (SELECT sum(cl.amount) AS amount FROM pos_cancellation c JOIN pos_cancellation_line cl ON cl.cancellation_id = c.id
-                     WHERE c.order_id = o.id AND c.refund_id IS NULL) cx ON true
-  WHERE o.business_day_id = $1)
+                     WHERE c.order_id = o.id AND c.refund_id IS NULL AND c.created_at <= t.at) cx ON true)
 SELECT pos_counter_id, taken_by, order_type,
        count(*) FILTER (WHERE NOT cancelled_whole AND total IS NOT NULL) AS orders,
        count(*) FILTER (WHERE cancelled_whole) AS orders_cancelled,
@@ -2588,18 +3247,35 @@ SELECT pos_counter_id, taken_by, order_type,
        sum(items_total) AS gross_items, sum(cancelled) AS cancelled,
        sum(discount) FILTER (WHERE NOT cancelled_whole) AS discounts, sum(delivery) FILTER (WHERE NOT cancelled_whole) AS delivery_charges,
        sum(tax) FILTER (WHERE NOT cancelled_whole) AS tax, sum(total) FILTER (WHERE NOT cancelled_whole) AS sales_total,
-       sum(total) FILTER (WHERE h_status = 'WRITTEN_OFF') AS written_off,
-       sum(total) FILTER (WHERE NOT billed AND h_status = 'OUT') AS with_rider_unpaid
-FROM o GROUP BY GROUPING SETS ((pos_counter_id), (taken_by), (order_type), ());
+       sum(amount_due) FILTER (WHERE h_status = 'WRITTEN_OFF' AND NOT paid_before) AS written_off,
+       sum(amount_due) FILTER (WHERE NOT billed AND h_status = 'OUT' AND NOT paid_before) AS with_rider_unpaid
+FROM o GROUP BY GROUPING SETS ((pos_counter_id), (taken_by), (order_type), ())
+ORDER BY pos_counter_id NULLS LAST, taken_by NULLS LAST, order_type NULLS LAST;
 
--- R2 money (cash basis): payments of the day's bills by method; refunds and collections of the day; every shift's account.
+-- R2_methods
+-- R2 money (cash basis) as at t.at: payments of the day's bills; refunds of the day by method and by how paid back
+-- ("Card/JazzCash refunded as cash" = payout_kind CASH of a CARD / ONLINE part, PKQ-44); collections; shifts; rider debt received.
+WITH t AS (SELECT d.id, d.branch_id, d.opened_at, d.closed_at, COALESCE(d.closed_at, clock_timestamp()) AS at FROM pos_business_day d WHERE d.id = $1)
 SELECT p.method_kind, p.method_id, p.method_name, count(*) AS parts, sum(p.amount) AS amount,
        sum(p.amount) FILTER (WHERE b.rider_settlement_id IS NOT NULL) AS from_riders
-FROM pos_bill b JOIN pos_payment p ON p.bill_id = b.id WHERE b.business_day_id = $1 GROUP BY p.method_kind, p.method_id, p.method_name;
-SELECT rp.method_kind, rp.method_name, count(*) AS parts, sum(rp.amount) AS amount
-FROM pos_refund r JOIN pos_refund_part rp ON rp.refund_id = r.id WHERE r.business_day_id = $1 GROUP BY rp.method_kind, rp.method_name;
+FROM t JOIN pos_bill b ON b.business_day_id = t.id AND b.paid_at <= t.at JOIN pos_payment p ON p.bill_id = b.id
+GROUP BY p.method_kind, p.method_id, p.method_name ORDER BY p.method_name;
+
+-- R2_refunds
+WITH t AS (SELECT d.id, d.branch_id, d.opened_at, d.closed_at, COALESCE(d.closed_at, clock_timestamp()) AS at FROM pos_business_day d WHERE d.id = $1)
+SELECT rp.method_kind, rp.method_name, rp.payout_kind, count(*) AS parts, sum(rp.amount) AS amount,
+       (rp.payout_kind = 'CASH' AND rp.method_kind <> 'CASH') AS non_cash_refunded_as_cash
+FROM t JOIN pos_refund r ON r.business_day_id = t.id AND r.created_at <= t.at JOIN pos_refund_part rp ON rp.refund_id = r.id
+GROUP BY rp.method_kind, rp.method_name, rp.payout_kind ORDER BY rp.method_name, rp.payout_kind;
+
+-- R2_collections
+WITH t AS (SELECT d.id, d.branch_id, d.opened_at, d.closed_at, COALESCE(d.closed_at, clock_timestamp()) AS at FROM pos_business_day d WHERE d.id = $1)
 SELECT k.method_kind, k.method_name, count(*) AS collections, sum(k.amount) AS amount
-FROM pos_shift s JOIN pos_credit_collection k ON k.shift_id = s.id WHERE s.business_day_id = $1 GROUP BY k.method_kind, k.method_name;
+FROM t JOIN pos_shift s ON s.business_day_id = t.id JOIN pos_credit_collection k ON k.shift_id = s.id AND k.created_at <= t.at
+GROUP BY k.method_kind, k.method_name ORDER BY k.method_name;
+
+-- R2_shifts
+WITH t AS (SELECT d.id, d.branch_id, d.opened_at, d.closed_at, COALESCE(d.closed_at, clock_timestamp()) AS at FROM pos_business_day d WHERE d.id = $1)
 SELECT s.id, s.pos_counter_id, s.cashier_id, s.status, s.opening_float, s.expected_cash, s.counted_cash, s.cash_difference, s.close_note,
        s.closed_by, s.closed_at, s.reviewed_by, s.reviewed_at,
        COALESCE(sum(e.amount) FILTER (WHERE e.kind = 'SALE'), 0) AS cash_sales,
@@ -2608,55 +3284,121 @@ SELECT s.id, s.pos_counter_id, s.cashier_id, s.status, s.opening_float, s.expect
        COALESCE(-sum(e.amount) FILTER (WHERE e.kind = 'CASH_OUT'), 0) AS cash_out,
        COALESCE(-sum(e.amount) FILTER (WHERE e.kind = 'RIDER_CHANGE'), 0) AS rider_change_out,
        COALESCE(sum(e.amount) FILTER (WHERE e.kind = 'RIDER_CHANGE_BACK'), 0) AS rider_change_back,
+       COALESCE(sum(e.amount) FILTER (WHERE e.kind = 'RIDER_DEBT'), 0) AS rider_debt_received,
        COALESCE(-sum(e.amount) FILTER (WHERE e.kind = 'REFUND'), 0) AS cash_refunds,
        COALESCE(sum(e.amount), 0) AS account
-FROM pos_shift s LEFT JOIN pos_cash_entry e ON e.shift_id = s.id WHERE s.business_day_id = $1 GROUP BY s.id ORDER BY s.opened_at;
+FROM t JOIN pos_shift s ON s.business_day_id = t.id LEFT JOIN pos_cash_entry e ON e.shift_id = s.id AND e.created_at <= t.at
+GROUP BY s.id ORDER BY s.opened_at;
 
--- R3 actions: discounts and cancellations of the day's orders (and of the day's refunds), charge changes, refunds, write-offs,
--- approval requests asked while the day was open (names joined from app_user by the backend).
-SELECT d.*, o.order_number FROM pos_discount d JOIN pos_order o ON o.id = d.order_id WHERE o.business_day_id = $1 ORDER BY d.created_at;
-SELECT c.*, o.order_number,
-       (SELECT sum(cl.amount) FILTER (WHERE cl.stage <> 'BEFORE_READY') FROM pos_cancellation_line cl WHERE cl.cancellation_id = c.id) AS wastage
-FROM pos_cancellation c JOIN pos_order o ON o.id = c.order_id
-WHERE o.business_day_id = $1 OR c.refund_id IN (SELECT r.id FROM pos_refund r WHERE r.business_day_id = $1) ORDER BY c.created_at;
-SELECT x.*, o.order_number FROM pos_delivery_charge_change x JOIN pos_order o ON o.id = x.order_id WHERE o.business_day_id = $1 ORDER BY x.changed_at;
-SELECT r.* FROM pos_refund r WHERE r.business_day_id = $1 ORDER BY r.created_at;
-SELECT w.* FROM pos_rider_writeoff w WHERE w.business_day_id = $1 ORDER BY w.created_at;
-SELECT a.* FROM pos_approval_request a, pos_business_day d
-WHERE d.id = $1 AND a.branch_id = d.branch_id AND a.created_at >= d.opened_at AND a.created_at < COALESCE(d.closed_at, 'infinity') ORDER BY a.created_at;
+-- R2_debt_received
+WITH t AS (SELECT d.id, d.branch_id, d.opened_at, d.closed_at, COALESCE(d.closed_at, clock_timestamp()) AS at FROM pos_business_day d WHERE d.id = $1)
+SELECT p.rider_id, count(*) AS payments, sum(p.amount) AS amount
+FROM t JOIN pos_shift s ON s.business_day_id = t.id JOIN pos_rider_debt_payment p ON p.shift_id = s.id AND p.created_at <= t.at
+GROUP BY p.rider_id ORDER BY p.rider_id;
 
--- R4 items of the day's orders; riders and credit as at the close (else now).
+-- R3_discounts
+-- R3 actions as at t.at. A discount given after an unpaid bill of the order was printed is flagged with that print (M-3).
+WITH t AS (SELECT d.id, d.branch_id, d.opened_at, d.closed_at, COALESCE(d.closed_at, clock_timestamp()) AS at FROM pos_business_day d WHERE d.id = $1)
+SELECT d.id, d.order_id, d.line_id, d.discount_kind, d.value, d.base_amount, d.amount, d.reason, d.requested_by, d.approved_by,
+       d.approval_request_id, d.created_at, o.order_number,
+       CASE WHEN d.removed_at <= t.at THEN 'REMOVED' ELSE 'ACTIVE' END AS status,
+       CASE WHEN d.removed_at <= t.at THEN d.removed_by END AS removed_by, CASE WHEN d.removed_at <= t.at THEN d.remove_reason END AS remove_reason,
+       pr.printed_at AS unpaid_bill_printed_at, pr.printed_total AS unpaid_bill_printed_total
+FROM t JOIN pos_order o ON o.business_day_id = t.id JOIN pos_discount d ON d.order_id = o.id AND d.created_at <= t.at
+LEFT JOIN LATERAL (SELECT u.printed_at, u.printed_total FROM pos_unpaid_print u
+                   WHERE u.order_id = d.order_id AND u.printed_at < d.created_at ORDER BY u.printed_at DESC LIMIT 1) pr ON true
+ORDER BY d.created_at;
+
+-- R3_cancellations
+WITH t AS (SELECT d.id, d.branch_id, d.opened_at, d.closed_at, COALESCE(d.closed_at, clock_timestamp()) AS at FROM pos_business_day d WHERE d.id = $1)
+SELECT c.id, c.order_id, c.scope, c.reason, c.requested_by, c.approved_by, c.approval_request_id, c.refund_id, c.amount, c.created_at,
+       o.order_number,
+       (SELECT COALESCE(sum(cl.quantity), 0) FROM pos_cancellation_line cl JOIN pos_spare sp ON sp.cancellation_line_id = cl.id
+         WHERE cl.cancellation_id = c.id) AS kept_as_spare
+FROM t JOIN pos_cancellation c ON c.created_at <= t.at JOIN pos_order o ON o.id = c.order_id
+WHERE o.business_day_id = t.id OR c.refund_id IN (SELECT r.id FROM pos_refund r WHERE r.business_day_id = t.id)
+ORDER BY c.created_at;
+
+-- R3_spares
+-- Spares of the day (PKQ-46 / PKQ-47): kept, used, and "Unused spare (counted as wastage)" at the cancelled line's price.
+WITH t AS (SELECT d.id, d.branch_id, d.opened_at, d.closed_at, COALESCE(d.closed_at, clock_timestamp()) AS at FROM pos_business_day d WHERE d.id = $1)
+SELECT sp.id, sp.department_id, sp.menu_item_id, sp.menu_item_size_id, sp.quantity, cl.cancellation_id,
+       CASE WHEN sp.closed_at <= t.at THEN sp.status ELSE 'OPEN' END AS status,
+       COALESCE(u.used, 0) AS used,
+       CASE WHEN sp.closed_at <= t.at AND sp.status = 'WASTED' THEN sp.quantity - COALESCE(u.used, 0) ELSE 0 END AS wasted_quantity,
+       CASE WHEN sp.closed_at <= t.at AND sp.status = 'WASTED'
+            THEN round(cl.amount / cl.quantity * (sp.quantity - COALESCE(u.used, 0)), 2) ELSE 0 END AS wasted_value,
+       CASE WHEN sp.closed_at <= t.at THEN sp.closed_by END AS closed_by, CASE WHEN sp.closed_at <= t.at THEN sp.close_reason END AS close_reason
+FROM t JOIN pos_spare sp ON sp.business_day_id = t.id AND sp.created_at <= t.at
+JOIN pos_cancellation_line cl ON cl.id = sp.cancellation_line_id
+LEFT JOIN LATERAL (SELECT sum(x.quantity) AS used FROM pos_spare_use x WHERE x.spare_id = sp.id AND x.created_at <= t.at) u ON true
+ORDER BY sp.created_at;
+
+-- R3_charge_changes
+WITH t AS (SELECT d.id, d.branch_id, d.opened_at, d.closed_at, COALESCE(d.closed_at, clock_timestamp()) AS at FROM pos_business_day d WHERE d.id = $1)
+SELECT x.*, o.order_number FROM t JOIN pos_order o ON o.business_day_id = t.id JOIN pos_delivery_charge_change x ON x.order_id = o.id AND x.changed_at <= t.at
+ORDER BY x.changed_at;
+
+-- R3_refunds
+WITH t AS (SELECT d.id, d.branch_id, d.opened_at, d.closed_at, COALESCE(d.closed_at, clock_timestamp()) AS at FROM pos_business_day d WHERE d.id = $1)
+SELECT r.* FROM t JOIN pos_refund r ON r.business_day_id = t.id AND r.created_at <= t.at ORDER BY r.created_at;
+
+-- R3_writeoffs
+WITH t AS (SELECT d.id, d.branch_id, d.opened_at, d.closed_at, COALESCE(d.closed_at, clock_timestamp()) AS at FROM pos_business_day d WHERE d.id = $1)
+SELECT w.* FROM t JOIN pos_rider_writeoff w ON w.business_day_id = t.id AND w.created_at <= t.at ORDER BY w.created_at;
+
+-- R3_approvals
+WITH t AS (SELECT d.id, d.branch_id, d.opened_at, d.closed_at, COALESCE(d.closed_at, clock_timestamp()) AS at FROM pos_business_day d WHERE d.id = $1)
+SELECT a.id, a.request_number, a.kind, a.order_id, a.amount, a.reason, a.requested_by, a.created_at,
+       CASE WHEN a.decided_at <= t.at THEN a.status ELSE 'PENDING' END AS status,
+       CASE WHEN a.decided_at <= t.at THEN a.decided_by END AS decided_by, CASE WHEN a.decided_at <= t.at THEN a.decided_at END AS decided_at
+FROM t JOIN pos_approval_request a ON a.branch_id = t.branch_id AND a.created_at >= t.opened_at AND a.created_at <= t.at
+ORDER BY a.created_at;
+
+-- R4_items
+-- R4 items of the day's orders (cancellations made by t.at); riders, rider debt and credit as at t.at.
+WITH t AS (SELECT d.id, d.branch_id, d.opened_at, d.closed_at, COALESCE(d.closed_at, clock_timestamp()) AS at FROM pos_business_day d WHERE d.id = $1)
 SELECT l.menu_item_id, l.menu_item_size_id, l.line_kind, min(l.item_name) AS item_name, min(l.size_name) AS size_name,
        sum(l.quantity) AS sold, COALESCE(sum(cq.quantity), 0) AS cancelled, sum(l.quantity) - COALESCE(sum(cq.quantity), 0) AS net_quantity,
        sum(CASE WHEN l.line_kind = 'DEAL_PART' THEN 0 ELSE l.line_total END) - COALESCE(sum(cq.amount), 0) AS net_value
-FROM pos_order o JOIN pos_order_line l ON l.order_id = o.id
-LEFT JOIN LATERAL (SELECT sum(cl.quantity) AS quantity, sum(cl.amount) AS amount FROM pos_cancellation_line cl WHERE cl.line_id = l.id) cq ON true
-WHERE o.business_day_id = $1 GROUP BY l.menu_item_id, l.menu_item_size_id, l.line_kind ORDER BY net_value DESC;
-WITH t AS (SELECT branch_id, COALESCE(closed_at, clock_timestamp()) AS at FROM pos_business_day WHERE id = $1)
+FROM t JOIN pos_order o ON o.business_day_id = t.id JOIN pos_order_line l ON l.order_id = o.id
+LEFT JOIN LATERAL (SELECT sum(cl.quantity) AS quantity, sum(cl.amount) AS amount FROM pos_cancellation_line cl
+                   JOIN pos_cancellation c ON c.id = cl.cancellation_id WHERE cl.line_id = l.id AND c.created_at <= t.at) cq ON true
+GROUP BY l.menu_item_id, l.menu_item_size_id, l.line_kind ORDER BY net_value DESC, l.menu_item_size_id, l.line_kind;
+
+-- R4_riders
+WITH t AS (SELECT d.id, d.branch_id, d.opened_at, d.closed_at, COALESCE(d.closed_at, clock_timestamp()) AS at FROM pos_business_day d WHERE d.id = $1)
 SELECT r.id, r.name, count(h.id) AS orders_out, COALESCE(sum(h.amount_due), 0) AS orders_due,
   (SELECT COALESCE(sum(s.change_amount), 0) FROM pos_rider_slip s WHERE s.rider_id = r.id AND s.change_amount > 0 AND s.handed_at <= t.at
      AND (s.change_returned_at IS NULL OR s.change_returned_at > t.at)
      AND NOT EXISTS (SELECT 1 FROM pos_rider_writeoff_line wl JOIN pos_rider_writeoff w ON w.id = wl.writeoff_id
-                     WHERE wl.slip_id = s.id AND w.created_at <= t.at)) AS change_out
-FROM pos_rider r CROSS JOIN t
+                     WHERE wl.slip_id = s.id AND w.created_at <= t.at)) AS change_out,
+  (SELECT COALESCE(sum(w.orders_total + w.change_total), 0) FROM pos_rider_writeoff w WHERE w.rider_id = r.id AND w.created_at <= t.at)
+  - (SELECT COALESCE(sum(p.amount), 0) FROM pos_rider_debt_payment p WHERE p.rider_id = r.id AND p.created_at <= t.at) AS debt
+FROM t JOIN pos_rider r ON r.branch_id = t.branch_id
 LEFT JOIN pos_rider_handover h ON h.rider_id = r.id AND h.due_at - make_interval(mins => h.return_minutes) <= t.at
   AND (h.status = 'OUT' OR COALESCE(h.settled_at, h.closed_at) > t.at)
-WHERE r.branch_id = t.branch_id GROUP BY r.id, r.name, t.at;
-WITH t AS (SELECT branch_id, COALESCE(closed_at, clock_timestamp()) AS at FROM pos_business_day WHERE id = $1),
-last AS (SELECT DISTINCT ON (l.customer_id) l.customer_id, l.balance_after FROM pos_customer_ledger l, t
-         WHERE l.branch_id = t.branch_id AND l.created_at <= t.at ORDER BY l.customer_id, l.entry_no DESC)
+GROUP BY r.id, r.name, t.at ORDER BY r.name;
+
+-- R4_credit
+WITH t AS (SELECT d.id, d.branch_id, d.opened_at, d.closed_at, COALESCE(d.closed_at, clock_timestamp()) AS at FROM pos_business_day d WHERE d.id = $1),
+last AS (SELECT DISTINCT ON (l.customer_id) l.customer_id, l.balance_after FROM t JOIN pos_customer_ledger l ON l.branch_id = t.branch_id AND l.created_at <= t.at
+         ORDER BY l.customer_id, l.entry_no DESC)
 SELECT count(*) FILTER (WHERE balance_after > 0) AS customers_owing, COALESCE(sum(balance_after) FILTER (WHERE balance_after > 0), 0) AS outstanding,
        count(*) FILTER (WHERE balance_after < 0) AS customers_advance, COALESCE(-sum(balance_after) FILTER (WHERE balance_after < 0), 0) AS advance
 FROM last;
-SELECT l.customer_id, l.kind, count(*) AS entries, sum(l.amount) AS amount FROM pos_customer_ledger l, pos_business_day d
-WHERE d.id = $1 AND l.branch_id = d.branch_id AND l.created_at >= d.opened_at AND l.created_at < COALESCE(d.closed_at, 'infinity')
-  AND l.kind IN ('CHARGE', 'COLLECTION', 'REVERSAL') GROUP BY l.customer_id, l.kind;
+
+-- R4_credit_today
+WITH t AS (SELECT d.id, d.branch_id, d.opened_at, d.closed_at, COALESCE(d.closed_at, clock_timestamp()) AS at FROM pos_business_day d WHERE d.id = $1)
+SELECT l.customer_id, l.kind, count(*) AS entries, sum(l.amount) AS amount
+FROM t JOIN pos_customer_ledger l ON l.branch_id = t.branch_id AND l.created_at >= t.opened_at AND l.created_at <= t.at
+WHERE l.kind IN ('CHARGE', 'COLLECTION', 'REVERSAL') GROUP BY l.customer_id, l.kind ORDER BY l.customer_id, l.kind;
 ```
 
 ### 9.4 Screens and print
 
 - **Screen / A4** (`/pos/reports/day`, `@page { size: A4 }` print stylesheet): day picker (business days list, newest first; the OPEN day marked "so far"), four section cards with the tables of 9.2, totals rows, each table sortable on screen; "Print summary (80 mm)", "Print (A4)", "Download CSV" per section. Names of users and counters as now; Urdu item names on their own line (`dir="rtl"`).
-- **80 mm summary** (POS-3 10.1 mechanism): header; "DAY REPORT 13 Dec 2026"; opened / closed, by; **Sales**: orders, cancelled, gross, cancelled, discounts, delivery, tax, **SALES** bold; by POS (one line each), by order type; **Money**: per method received / refunded / net; collections; tax collected; **Shifts**: per shift "POS 1 · Ali  exp 5,465 · cnt 5,465 · diff 0" (a difference in bold with its note); **Actions**: counts and totals of discounts, cancellations (wastage), refunds, charge changes, write-offs; **Outstanding**: riders total and per rider, credit outstanding / advance totals; "Printed 23:58 by Ahmed"; footer. No item list on the summary (A4 / CSV) [DEFAULT].
+- **80 mm summary** (POS-3 10.1 mechanism): header; "DAY REPORT 13 Dec 2026"; opened / closed, by; **Sales**: orders, cancelled, gross, cancelled, discounts, delivery, tax, **SALES** bold; by POS (one line each), by order type; **Money**: per method received / refunded / net; collections; tax collected; **Shifts**: per shift "POS 1 · Ali  exp 5,465 · cnt 5,465 · diff 0" (a difference in bold with its note); **Actions**: counts and totals of discounts (and how many after an unpaid-bill print), cancellations, unused spares (wastage), refunds (card / JazzCash refunded as cash), charge changes, write-offs; **Outstanding**: riders total and per rider (with debt from write-offs), credit outstanding / advance totals; "Printed 23:58 by Ahmed"; footer. No item list on the summary (A4 / CSV) [DEFAULT].
 - **After the close:** the close dialog of a holder of `pos.report.view` offers "Open day report" and "Print summary"; a Cashier sees only "Day closed".
 
 ---
@@ -2675,7 +3417,11 @@ WHERE d.id = $1 AND l.branch_id = d.branch_id AND l.created_at >= d.opened_at AN
 
 Unchanged shape; published by a whole cancellation of an order OUT and by a write-off (the rider's outstanding changes).
 
-### 10.4 No new live type
+### 10.4 KDS_SPARE (new, PKQ-47)
+
+One row per spare (`entity_key` = the spare id), scoped to its department exactly like KDS_TICKET (`department_id` = the spare's, view permission `kds.ticket.view`; CHECKs `data_change_department_scope`, `data_change_kds_spare_permission` and the trigger `data_change_kds_spare_scope` fail closed), fields = `Spare` (no price). Published by the cancellation that creates it, "Use spare", waste and the day close. `live-data-events-contract.md` is amended (type, scope, fields).
+
+### 10.5 Otherwise no new live type
 
 Approvers' lists re-read on a `notification` event of `pos.*_approval_*` (the P1a stream already delivers them, as POS-3 11); the requester learns the outcome from the POS_ORDER row (`pending_approval` back to null, totals changed) and the resolve event, then reads the order. The report is read on demand.
 
@@ -2689,13 +3435,16 @@ Approvers' lists re-read on a `notification` event of `pos.*_approval_*` (the P1
 | `pos.cancel_approval_needed` | NEED / ACTION | `pos.cancel.approve` | "Cancel approval: AR-13" / "Table T4 · Ali at POS 1" | same | `pos.cancel_approval_resolved` |
 | `pos.refund_approval_needed` | NEED / ACTION | `pos.refund.approve` | "Refund approval: AR-14" / "Bill 1201 · Ali at POS 2" | same | `pos.refund_approval_resolved` |
 | `pos.day_closed` | INFO | `pos.report.view` (not the closer) | "Day closed: 13 Dec" / "Closed by Ahmed · 23:41" | `/pos/reports/day?day=<id>`, no actions | — |
+| `pos.rider_written_off` (MINOR-5) | INFO | holders of `pos.writeoff.alert` (Owners; not the writer) | "Rider written off: Imran" / "W-3 by Ahmed · 23:10" | `/pos/riders?writeoff=<id>`, no actions | — |
 
 - **NEED facts / payload (in-app only, C.0.4 exception like POS-3 O-10):** `request_id`, `request_number`, `kind`, `order_number`, `token_no`, `table_name`, `counter_name`, `requested_by_name`, `bill_number` (refund), `summary`, `amount`, `bill_total_before`, `bill_total_after`, `reason`; the payload allow-list (`PAYLOAD_ALLOW_LIST`) lists exactly these. Dedupe `<type>:<request id>`; collapse one per request.
 - **RESOLVE facts:** `request_id`, `request_number`, `outcome: 'APPROVED' | 'REJECTED' | 'WITHDRAWN' | 'STALE'`, `by_name`, `at` (P1a `Resolution`, "Approved by Ahmed · 14:05"). No amount.
 - **Lock-screen text** (P1b `lockScreenText`): "Discount approval needed" / "Cancel approval needed" / "Refund approval needed", body "AR-12 at POS 2". **No token** (`push-sender.ts` unchanged); the push opens the app (7.2).
 - `pos.day_closed` facts: `day_id`, `business_date`, `closed_by_name`, `closed_at`; entity `POS_BUSINESS_DAY`; written in the close transaction; dedupe `pos.day_closed:<day id>`.
+- `pos.rider_written_off` facts (payload allow-list, in-app only): `writeoff_id`, `writeoff_number`, `rider_name`, `written_by_name`, `orders_count`, `total`, `before_due_confirmed`, `reason`; title / body never carry the amount or reason; entity `POS_RIDER_WRITEOFF`; written in the write-off transaction; dedupe `pos.rider_written_off:<write-off id>`; no lock-screen token.
 - POS-4 `pos.rider_overdue_resolved` facts: `outcome` widens to `'RECEIVED' | 'CANCELLED' | 'WRITTEN_OFF'` (a cancelled or written-off hand-over resolves its "rider late" alert; `counter_name` null for these two).
-- Entity types: `POS_APPROVAL_REQUEST`, `POS_BUSINESS_DAY` (outbox writer `ENTITY_TYPES`; CHECKs 2.2 part 14). Events are written under the order's lock (the request's `entity_seq` in commit order, P1a).
+- Entity types: `POS_APPROVAL_REQUEST`, `POS_BUSINESS_DAY`, `POS_RIDER_WRITEOFF` (outbox writer `ENTITY_TYPES`; CHECKs 2.2 part 14, widened relative to the current lists).
+- The NEED facts of a DISCOUNT request include `unpaid_bill_printed` (`printed_at`, `total`) when the order has a print (M-3); of a CANCEL / REFUND request the summary names each line's stage (MINOR-4). Events are written under the order's lock (the request's `entity_seq` in commit order, P1a).
 
 ---
 
@@ -2704,10 +3453,14 @@ Approvers' lists re-read on a `notification` event of `pos.*_approval_*` (the P1
 | Change | Row | Content |
 |---|---|---|
 | discount given / removed | `pos_money_audit` DISCOUNT / APPLY, REMOVE | order number, target, kind, value, base, amount, reason, requested by, approved by + request number / remove reason |
-| cancellation | CANCELLATION / CANCEL | order number, scope, each line (label, quantity, value, stage, ticket), amount, wastage, reason, requested / approved by, refund number; + POS-2 `pos_order_audit` ORDER / DONE `via: 'CANCEL'` when it closes the order |
+| cancellation | CANCELLATION / CANCEL | order number, scope, each line (label, quantity, value, stage, ticket, spare id), amount, reason, requested / approved by, refund number; + POS-2 `pos_order_audit` ORDER / DONE `via: 'CANCEL'` when it closes the order |
 | refund | REFUND / REFUND | refund and bill numbers, parts (method, amount, reference, customer), tax share, shift, refunded by, approved by + request; with its cancellation (as above) |
 | approval request | APPROVAL_REQUEST / REQUEST, APPROVE, REJECT, WITHDRAW, STALE | the action, amount, bill before / after, basis; at APPROVE the document id; at STALE the fingerprint now; decision note |
-| rider write-off | RIDER_WRITEOFF / WRITE_OFF | number, rider, hand-overs (order, amount, day), change slips, totals, reason |
+| rider write-off | RIDER_WRITEOFF / WRITE_OFF | number, rider, hand-overs (order, amount, day), change slips, totals, reason, `before_due_confirmed` |
+| rider debt payment | RIDER_DEBT_PAYMENT / RECEIVE | number, rider, amount, shift, debt before / after |
+| spare used / wasted | SPARE / USE, WASTE; + `kds_ticket_audit` SPARE_USED (the ticket, line, spare) | spare, item, quantity, the line (use) or the reason (waste; "Unused at day close" by the close) |
+| unpaid bill printed | ORDER / PRINT_UNPAID (+ the `pos_unpaid_print` row) | order number, total printed, printed by |
+| discount removed by a cancel | DISCOUNT / REMOVE with `via: 'CANCEL'` | the cancellation id, the remove reason "Cancelled with its line (cancellation of order #…)" |
 | "Seen" on a department screen | `kds_ticket_audit` CANCEL_SEEN | the ticket, the cancellation line ids, the screen (STATION session) or person |
 | day closed | POS-2 DAY / DAY_CLOSE (unchanged) + the `pos.day_closed` notification | — |
 | decision from a notification | `notification_action` (P1a) | channel (LIVE / CENTRE / PUSH-opened; never a lock-screen token), device, outcome |
@@ -2720,7 +3473,10 @@ Common: actor, role at that time, session, database time. POS-5's report (9) is 
 
 - **Bill / receipt / unpaid bill** (POS-3 10.3, POS-4 13.3, extended): lines show the quantity left (fully cancelled lines are not printed); under a discounted line "Discount −100"; under the subtotal "Cancelled items −850" only on the unpaid bill (never on the customer's paid receipt: its subtotal is printed as items − cancelled) [DEFAULT]; "Discount 10 % −125" above the tax line; the tax line on the base after discount; **no reason printed**; a bill refunded in full prints a "REFUNDED" banner on reprints, a partly refunded one "Refunded Rs 300 (Refund 12)".
 - **Refund slip** (after every refund, two copies: customer and shop [DEFAULT]): header; **"REFUND 12"**; "Bill 1201 · Order #1043 · Token 23"; date / time, counter, refunded by, approved by; the lines returned (if any); parts ("Cash 300", "Card 200 ref 4321", "Credit (udhaar) 850 — Ali Traders · outstanding now 0"); **"REFUND TOTAL Rs 500"** bold; "Includes GST Rs 68.97" when the bill had tax; reason; "Customer signature ________"; footer; reprint "DUPLICATE".
-- **Rider write-off slip** (optional print from the Riders page): "WRITE-OFF 3", rider, orders and change, total, reason, by.
+- **Rider write-off slip** (optional print from the Riders page): "WRITE-OFF 3", rider, orders and change, total, reason, by, "Owes now Rs 1,150".
+- **Rider debt receipt** (PKQ-48, two copies: rider and shop): "RIDER DEBT 4", rider, amount, received by, counter, "Owes now Rs 450", reprint "DUPLICATE".
+- **Unpaid bill:** printed only through 6.15 (recorded); unchanged layout.
+- **Refund slip:** a card / JazzCash part paid out in cash prints "Card 850 — paid in cash".
 - **Department screens:** no print; the screen shows the cancel (14.5).
 - **Day report:** 9.4.
 
@@ -2746,28 +3502,30 @@ From the order detail (unpaid, not with a rider, not cancelled) and, for direct 
 
 ### 14.3 Cancel dialog
 
-"Cancel items": the lines with what is left, a quantity stepper per item line (0 … left), deals as one tick (with their parts listed), the kitchen state per line ("In kitchen", **"Ready — food made, will be wastage"** in amber, "Served"); a discounted line only whole (the stepper jumps to all, with "Its discount is removed"); "Cancel order" = everything; value "Rs 850 · New total Rs 1,445"; reason (chips "Customer changed mind", "Wrong item", "Customer left", "Took too long"). **"Cancel now"** / **"Ask for approval"**. A paid order shows **"Refund"** instead. An order out with a rider offers only "Cancel order (customer refused)".
+"Cancel items": the lines with what is left, a quantity stepper per item line (0 … left), deals as one tick (with their parts listed), the kitchen state per line ("In kitchen", **"Ready — food made, kept as a spare"** in amber, "Served" with "Did the food come back?" (default yes → spare)); a discounted line only whole (the stepper jumps to all, with "Its discount is removed"); "Cancel order" = everything; value "Rs 850 · New total Rs 1,445"; reason (chips "Customer changed mind", "Wrong item", "Customer left", "Took too long"). **"Cancel now"** / **"Ask for approval"**. A paid order shows **"Refund"** instead. An order out with a rider offers only "Cancel order (customer refused)".
 
 ### 14.4 Refund dialog (paid bill)
 
-Opened from a paid order, the bill (unpaid list's paid tab, bill search by number) or the receipt reprint. Shows the bill (number, total, parts with what is left of each, refunds so far, "Refundable Rs 765"). Optional "Items returned": the cancel picker (quantities; tells the kitchen when the order is not Done). Amount (default: the value of the returned items with their discount share, or the whole refundable; editable down); the split per payment part (proposed credit → card / online → cash, editable within each part's left; a reference per card / online part); cash shows "From my drawer (Rs 5,465)" and refuses above it; without an open shift the cash part is disabled ("Open your shift to refund cash"); reason. **"Refund"** / **"Ask for approval"** (a cash part names the requester's shift: "Cash will be paid from your drawer when approved; keep your shift open"). Prints the refund slip on success. `REFUNDABLE_CHANGED` re-reads.
+Opened from a paid order, the bill (unpaid list's paid tab, bill search by number) or the receipt reprint. Shows the bill (number, total, parts with what is left of each, refunds so far, "Refundable Rs 765"). Optional "Items returned": the cancel picker (quantities; tells the kitchen when the order is not Done). Amount (default: the value of the returned items with their discount share, or the whole refundable; editable down); the split per payment part (proposed credit → card / online → cash, editable within each part's left; a reference per card / online part); cash shows "From my drawer (Rs 5,465)" and refuses above it; a card / JazzCash part has "Pay back in cash" (PKQ-44: for an approver direct with the reason; for a Cashier it makes the refund a request: "Needs Manager / Owner approval"); a credit part never offers cash; a bill older than 7 business days shows "Bills older than 7 days are not refunded" and no Refund button (PKQ-45); without an open shift the cash part is disabled ("Open your shift to refund cash"); reason. **"Refund"** / **"Ask for approval"** (a cash part names the requester's shift: "Cash will be paid from your drawer when approved; keep your shift open"). Prints the refund slip on success. `REFUNDABLE_CHANGED` re-reads.
 
 ### 14.5 Department screen (kitchen)
 
 A line cancelled while the order is not Done: struck through with "CANCELLED" (or "2 → 1" for a partial cancel), the card gets a red band "Cancelled: 1 × Pizza Large" and plays the cancel sound (distinct from the new-order sound) [DEFAULT]; button **"Seen"** (large, ≥ 56 px) → `POST /api/kds/tickets/:id/ack-cancel`; a CANCELLED card stays (grey, red band) until Seen, then leaves; a ticket whose remaining lines are all Ready moves to the Ready column. Works for STATION logins (own department) and people with `kds.ticket.ready`. Offline / retry as POS-2 (the ack is idempotent).
 
+**Spares** (PKQ-47): a "Spares" strip at the top of the board lists the department's open spares ("Spare: 2 × Chicken Biryani (cancelled #45)", age); a NEW line of the same size shows a **"Use spare"** button beside "Ready" (≥ 56 px) → `POST /api/kds/spares/:id/use`; the line goes Ready marked "from spare"; `SPARE_NOT_OPEN` (another screen used it) refreshes the strip. Wasting is not on the department screen (Manager, Counter → Spares).
+
 ### 14.6 Waiting and the approver
 
 - **Requester:** the order shows "Waiting for approval: 10 % discount (AR-12)" (board badge from `pending_approval`); the waiting panel: summary, "Withdraw", for a refund with cash "Keep your shift open". On the outcome (live row + resolve notification): APPROVED → the order re-reads, the refund slip prints (refund); REJECTED → "Not approved by Ahmed: <note>"; STALE → "The order changed — ask again" with the dialog pre-filled and fresh figures.
-- **Approver:** the notification row's Approve / Reject (POS-3 `ApprovalActions` pattern: Approve opens the decision dialog first), `/pos/approvals`, or the push link: the decision dialog reads the request fresh (7.2) and shows the bill now / after, the reason, for a refund the requester's drawer; **Approve** / **Reject** (note); `ALREADY_DECIDED` → "Already approved by Bilal · 14:05" as the outcome; `APPROVAL_STALE` → "The order changed; it cannot be approved" (the request closes); the action's own 409 (e.g. drawer) → the message with "The request stays open".
+- **Approver:** the notification row's Approve / Reject (POS-3 `ApprovalActions` pattern: Approve opens the decision dialog first), `/pos/approvals`, or the push link: the decision dialog reads the request fresh (7.2) and shows the bill now / after, the reason, each line's stage, for a refund the requester's drawer and each part's payout, and an amber banner **"Unpaid bill printed 21:05 for Rs 2,550"** when there is one (M-3; the same banner on the direct Manager discount confirmation); **Approve** / **Reject** (note); `ALREADY_DECIDED` → "Already approved by Bilal · 14:05" as the outcome; `APPROVAL_STALE` → "The order changed; it cannot be approved" (the request closes); the action's own 409 (e.g. drawer) → the message with "The request stays open".
 
 ### 14.7 Riders page (POS-4 14.6, extended)
 
-Per rider with orders or change out, for `pos.rider.writeoff`: **"Write off…"** → a dialog listing his OUT orders and change (tick each, totals, "Rs 1,150 will be written off as Imran's shortfall"), reason (required), a second confirmation; the write-off history tab. For an OUT order: **"Cancel order (customer refused)"** (the cancel dialog, ORDER scope).
+Per rider with orders or change out, for `pos.rider.writeoff`: **"Write off…"** → a dialog listing his OUT orders not paid before and his change (tick each, totals, "Rs 1,150 will be written off and become Imran's debt"), orders not yet due marked "Not due yet" and the tick **"Write off before due time"** needed for them, reason (required), a second confirmation; the write-off history tab. Every rider row shows **"Owes from write-off Rs …"** when he owes; **"Receive debt"** (`pos.rider.receive`, own open shift) → amount (≤ debt), note, prints the debt receipt; switching off a rider who owes asks for confirmation. For an OUT order: **"Cancel order (customer refused)"** (the cancel dialog, ORDER scope).
 
 ### 14.8 Day close dialog, shifts, board
 
-Day close (POS-4 14.8): a fifth list **"Requests waiting"** (AR number, kind, order, requester, age) with Open (approver) / Withdraw (own); after the close, "Open day report" for `pos.report.view`. My shift / Shifts: tile "Cash refunds", entries REFUND with the refund number; the "Not reviewed" rows show cash refunds beside cash out. Board: CANCELLED orders leave the board like Done; WRITTEN_OFF rows show "Written off (Imran)" in the history; badges "Discount waiting", "Cancel waiting", "Refund waiting".
+Day close (POS-4 14.8): a fifth list **"Requests waiting"** (AR number, kind, order, requester, age; a Cashier sees no amount, action or reason) with Open (approver) / Withdraw (own); an information list **"Unused spares"** ("will be counted as wastage", not a blocker); after the close, "Open day report" for `pos.report.view`. My shift / Shifts: tile "Cash refunds", entries REFUND with the refund number; the "Not reviewed" rows show cash refunds beside cash out. Board: CANCELLED orders leave the board like Done; WRITTEN_OFF rows show "Written off (Imran)" in the history; badges "Discount waiting", "Cancel waiting", "Refund waiting".
 
 ---
 
@@ -2775,7 +3533,7 @@ Day close (POS-4 14.8): a fifth list **"Requests waiting"** (AR number, kind, or
 
 ### 15.1 Database (done here, 2.6; to become `pos-discounts-db-postgres.test.ts`)
 
-The happy path, the 84 refusals and 59 controls with the 28 value checks, the 12 races, the upgrade case and Down / Up of 2.6, as the runtime role with `runtime-grants.sql`; the money vectors of 5.1 / 5.2 / 5.4 against the database functions.
+The happy path, the 84 refusals and 59 controls with the 28 value checks, the 12 races, the upgrade case and Down / Up of 2.6, **and the revision-2 scenario** (51 refusals, 98 controls, 40 value checks: PKQ-44 … PKQ-48, the M-1 attacks, MINOR-3 / 4 / 5, M-3, the as-at report of M-4) with races r13 / r14, as the runtime role with `runtime-grants.sql`; the money vectors of 5.1 / 5.2 / 5.4 against the database functions.
 
 ### 15.2 Backend (vitest; integration against `TEST_DATABASE_URL` in a per-run schema)
 
@@ -2788,19 +3546,28 @@ The happy path, the 84 refusals and 59 controls with the 28 value checks, the 12
 | 5 delivery order with a rider (plan acc. 5) | whole cancel of an OUT order → hand-over CANCELLED, POS_RIDER row lower < 1 s, the "rider late" alert resolved CANCELLED; LINES → `409 ORDER_WITH_RIDER`; O-21 write-off by a Manager → WRITTEN_OFF, outstanding down, the order unpayable (`409 ORDER_WRITTEN_OFF`), the change written off cannot be received; a Cashier → `403` |
 | 6 two approvers (plan acc. 6) | `Promise.all` of two Approves → one `200`, the other `409 ALREADY_DECIDED` "Already approved by …", one document; approve + withdraw at once → one wins |
 | 7 day close (plan acc. 7) | a waiting request → `409 DAY_HAS_PENDING_APPROVALS` with the five lists; after deciding → closed, `pos.day_closed` to `pos.report.view` holders (not a Cashier), the next day's tokens from 1; a Cashier closes it without seeing the report; orders cancelled whole and written off do not block |
-| 8 report (plan acc. 8, PKQ-11) | for a seeded day: sales by method = the payments; expected cash per shift = its account; counted, difference, closed by, reviewed by per shift; credit bills and collections by customer; every discount / cancellation / refund / charge change with requester, approver, reason; items sold − cancelled = net; sales by POS use the order's counter, cash the bill's shift (a rider bill received at POS 2); a carried order's sale in its own day, its cash in the receiving day (O-22); the report of a closed day unchanged after the rider pays next day; `403` without `pos.report.view`; CSV of each section (header, BOM, money format) |
+| M-1 approval = request | through the API: a request for 10 % approved → exactly 10 %; a Manager's approval body cannot change the target, kind, value, lines, parts or payout (the service ignores it; a forged document is refused by the database: the four attack repros of 2.6 as integration tests) |
+| PKQ-44 card → cash | a Cashier's refund with a card part `payout_kind: CASH` → `202` request; approved → REFUND entry in the Cashier's shift, report "Card/JazzCash refunded as cash"; a Manager direct with a reason → `201`; above the drawer → `409 REFUND_EXCEEDS_DRAWER`; a credit part as cash → `400`; the approver = the requester → `403 OWN_APPROVAL_REQUEST` |
+| PKQ-45 7 days | business dates D + 7 → `201`, D + 8 → `409 REFUND_TOO_OLD` (`bill_date`, `last_refund_date`), also for the Owner |
+| PKQ-46 / 47 spares | cancel before Ready → no spare; after Ready → a spare, KDS_SPARE on the department's stream < 1 s (not on another department's); "Use spare" by the STATION of that department → the line Ready "from spare", spare USED; by another department → `404`; a smaller spare → `409 SPARE_TOO_SMALL`; two screens at once → one `200`, one `409 SPARE_NOT_OPEN`; waste by a Manager with a reason; waste by a STATION → refused by the STATION guard; day close with an open spare → closed, the spare WASTED "Unused at day close", listed in the report as "Unused spare (counted as wastage)" |
+| PKQ-48 debt | write-off → `RiderRow.debt`; debt payment (`Idempotency-Key`) → RIDER_DEBT entry in the receiver's shift, receipt, debt lower; replay → same payment; above the debt → `409 DEBT_EXCEEDED`; switching off a rider who owes → `200` with `warning`; next day's report shows the payment as that day's cash, the write-off day's report unchanged |
+| M-3 unpaid print | `POST …/unpaid-bill/print` → print row + audit; then a Cashier's discount request carries `unpaid_bill_printed` in its facts, `ApprovalRequest` and `now`; a Manager's direct discount without `printed_bill_ack` → `409 UNPAID_BILL_PRINTED`, with it → `201`; report section 3 flags it |
+| MINOR-2 STATION routes | a STATION may call `POST /api/kds/tickets/:id/ack-cancel` and `POST /api/kds/spares/:id/use` (its department), and is refused (`STATION_ACCESS_REFUSED`) on every other POS-5 route (discounts, cancellations, refunds, approvals, waste, write-off, debt payment, unpaid print, reports) |
+| MINOR-5 write-off | a paid-before hand-over → `409 HANDOVER_PAID_BEFORE`; not yet due without the tick → `409 HANDOVER_NOT_DUE`, with it → `201` (`before_due_confirmed` true); `pos.rider_written_off` reaches the Owners only |
+| M-2 CSV | for **each** trigger character `=`, `+`, `-`, `@`, TAB, CR, `＝`, `＋`, `－`, `＠` at the start of a reason / name / note → the cell starts with `'`; a field with `,`, `"`, CR or LF quoted with inner quotes doubled; a negative amount (`-300.00`) and other money / number cells unprefixed and unquoted; without `customer.view` no customer name; no phone or address in any section (MINOR-6) |
+| 8 report (plan acc. 8, PKQ-11) | for a seeded day: sales by method = the payments; expected cash per shift = its account; counted, difference, closed by, reviewed by per shift; credit bills and collections by customer; every discount / cancellation / refund / charge change with requester, approver, reason; items sold − cancelled = net; sales by POS use the order's counter, cash the bill's shift (a rider bill received at POS 2); a carried order's sale in its own day, its cash in the receiving day (O-22); the report of a closed day unchanged after the rider pays next day — **and after a carried order is cancelled or written off next day, and after the rider pays his debt next day** (M-4 c: every section compared); `403` without `pos.report.view`; CSV of each section (header, BOM, money format) |
 | Stale | items added (or a charge change) after a request → Approve answers `409 APPROVAL_STALE`, the request STALE (committed), resolve STALE, the cashier's row back to normal |
 | Discounts | AMOUNT above base → `409 DISCOUNT_TOO_LARGE`; 101 % → `400`; a deal part → `409 LINE_NOT_DISCOUNTABLE`; second → `409 DISCOUNT_EXISTS`; `expected_amount` stale → `409 DISCOUNT_CHANGED`; remove (Cashier, reason) → bill up; the 5.1 vectors with tax on through Pay later; Pay & Send with `discount` (Manager) → the bill carries it; a Cashier's Pay & Send with `discount` → `403` |
 | Cancellations | more than left → `409 QUANTITY_EXCEEDS_LEFT`; a discounted line partly → `409 LINE_HAS_DISCOUNT`; all lines → becomes ORDER; a paid order → `409 ORDER_ALREADY_PAID` (refund instead); a Done unpaid dine-in → AFTER_DONE, nothing to the kitchen; the order READY when its last NEW line is cancelled |
 | Retry | the same key twice on each of the four POST routes → one document / one request, `Idempotent-Replay: true`, no second event; another body → `409 IDEMPOTENCY_CONFLICT` |
 | Live rows | for every new route the POS_ORDER row equals `GET /api/pos/orders/:id`'s row; worst cases ≤ 1 024 bytes (POS_ORDER with `pending_approval` and every text at its maximum); KDS_TICKET carries no price |
 | Audit | every route writes exactly the rows of 12 in its transaction |
-| Branch / permissions | other branch's ids → 404 on every `:id` route; each route `403` without its codes; Cashier seed has the three request codes, Manager all eight |
+| Branch / permissions | other branch's ids → 404 on every `:id` route; each route `403` without its codes; Cashier seed has the three request codes, Manager all eight (not `pos.writeoff.alert`, Owner-only) |
 | Upgrade | a POS-4 closed day with bills and a carried hand-over: report, lists and reads work (cancelled / discount 0) |
 
 ### 15.3 Frontend (vitest + Testing Library, `fetch` stubbed)
 
-Discount dialog (percent / amount, quick buttons, live total with `discount-math.ts` vectors, reason required, Give / Ask per `start.can`, `DISCOUNT_CHANGED` re-read, Remove). Cancel dialog (steppers ≤ left, deal whole, discounted line whole, "Ready — wastage" mark, whole order, paid → Refund, rider → order only). Refund dialog (split proposal, per-part limits, drawer limit, no shift → cash disabled, reference, items returned, slip printed once). Waiting panel (Withdraw; outcomes APPROVED / REJECTED / STALE from the live row and the resolve). Approvals page and decision dialog (fresh read, stale banner, `ALREADY_DECIDED` as outcome, drawer for refunds, notification Approve opens the dialog). Kitchen card (struck line, "2 → 1", red band, Seen, CANCELLED card leaves after Seen, sound once). Riders write-off dialog (ticks, totals, second confirmation). Day close (fifth list). Day report page (sections, totals, print summary snapshot, A4 print, CSV download link, "so far" on the OPEN day, `403` page without the code). Receipt snapshots: bill with line and order discounts and the tax on the discounted base; unpaid bill with "Cancelled items"; refund slip (cash + credit, tax share, DUPLICATE); 80 mm day summary.
+Discount dialog (percent / amount, quick buttons, live total with `discount-math.ts` vectors, reason required, Give / Ask per `start.can`, `DISCOUNT_CHANGED` re-read, Remove, the "Unpaid bill printed" confirmation). Refund dialog's "Pay back in cash" and the 7-day message; kitchen spares strip and "Use spare"; Riders "Owes from write-off", Receive debt, "Write off before due time"; day close "Unused spares" and the Cashier's reduced request list. Cancel dialog (steppers ≤ left, deal whole, discounted line whole, "Ready — wastage" mark, whole order, paid → Refund, rider → order only). Refund dialog (split proposal, per-part limits, drawer limit, no shift → cash disabled, reference, items returned, slip printed once). Waiting panel (Withdraw; outcomes APPROVED / REJECTED / STALE from the live row and the resolve). Approvals page and decision dialog (fresh read, stale banner, `ALREADY_DECIDED` as outcome, drawer for refunds, notification Approve opens the dialog). Kitchen card (struck line, "2 → 1", red band, Seen, CANCELLED card leaves after Seen, sound once). Riders write-off dialog (ticks, totals, second confirmation). Day close (fifth list). Day report page (sections, totals, print summary snapshot, A4 print, CSV download link, "so far" on the OPEN day, `403` page without the code). Receipt snapshots: bill with line and order discounts and the tax on the discounted base; unpaid bill with "Cancelled items"; refund slip (cash + credit, tax share, DUPLICATE); 80 mm day summary.
 
 ### 15.4 Speed (ADR-0021 D-03; QA states the data volume)
 
@@ -2809,7 +3576,7 @@ Discount dialog (percent / amount, quick buttons, live total with `discount-math
 | Request → approvers' notification on an open stream; decision → the requester's POS_ORDER row | < 1 s p95 (plan acc. 9) |
 | Cancellation → KDS_TICKET card on the department stream | < 1 s p95 |
 | Discount / cancellation / refund / decision, HTTP localhost (40 runs each) | < 200 ms p95 (database part ≤ 35 ms p95, 2.6) |
-| `GET /api/pos/reports/day` for a day with **1 500 orders** (≈ 4 000 lines, 1 300 bills, 150 discounts, 100 cancellations, 30 refunds), 3 such days in the database | **< 1 s** (task); expected < 300 ms p95 (database part ≈ 50 ms, 2.6) |
+| `GET /api/pos/reports/day` for a day with **1 500 orders** (≈ 4 000 lines, 1 300 bills, 150 discounts, 100 cancellations, 30 refunds), 3 such days in the database | **< 1 s** (task); expected < 300 ms p95 (database part ≈ 43 ms with the as-at SQL, 2.6) |
 | CSV of the items section of that day | < 1 s |
 | `GET /api/pos/approval-requests/:id` with `now` | < 200 ms p95 |
 
@@ -2822,16 +3589,17 @@ Data: POS-3 / POS-4 volumes (1 500 orders a day, 400 menu items, 30 riders) + th
 All agents work from this file only; a shape change needs the Master. File ownership as POS-4.
 
 **Backend (`feat/pos-5-be`)**
-1. Migration `202612160010_pos_discounts_cancels_refunds.sql` = 2.2 verbatim (extract by script); grants 2.3 appended to `scripts/runtime-grants.sql`; `scripts/pre-update-check.sql` gets a **POS-5 block** (while `pos_rider` exists and `pos_discount` does not, an OPEN day prints "A business day is open: close it in POS (Business days) before this update"; the POS-4 block's pattern) [technical].
-2. Identity: codes, requires, catalog groups, Cashier starting codes (4.1); `APPROVER_CODES` += the three approve codes (approval phone only).
-3. Platform / notifications: `ENTITY_TYPES` += `POS_APPROVAL_REQUEST`, `POS_BUSINESS_DAY`; the seven event definitions, payload allow-list, lock-screen texts (11); `pos.rider_overdue_resolved` outcome widened.
+1. Migration `202612160010_pos_discounts_cancels_refunds.sql` = 2.2 verbatim (extract by script); grants 2.3 appended to `scripts/runtime-grants.sql`; `scripts/pre-update-check.sql` gets a **POS-5 block** (while `pos_rider` exists and `pos_discount` does not, an OPEN day prints "A business day is open: close it in POS (Business days) before this update"; the POS-4 block's pattern) [technical]. The block is **conservative and harmless** (nit): it only reads and prints, changes nothing, and asks for the same day close that the POS-3 and POS-4 blocks already ask for; after POS-5 is applied `pos_discount` exists and the block stays silent.
+   **Migration order (MINOR-1):** POS-5 (`202612160010`) merges and is applied **before** PUR-1 (being renumbered to `202612170010`) and RCP-1 (`202612160030` or later). Every shared CHECK list it changes on platform tables (`outbox_event`, `notification`, `notification_action` entity types; `data_change` entity type) is widened **relative to the current definition** (`pg_temp.pos5_set_values` reads `pg_get_constraintdef`, adds POS-5's values, keeps any other), and Down removes **only POS-5's own values**, so a later migration that added values first, or after, keeps them. The POS-owned lists (`pos_money_audit`, `kds_ticket_audit`, `pos_doc_counter`, `pos_cash_entry` kinds, `data_change_department_scope`) are written in full because only POS migrations touch them and POS-5 is the newest POS migration; POS-6 and later extend from this file's lists. If PUR-1 or RCP-1 ever lands first, nothing in this file changes.
+2. Identity: codes, requires, catalog groups, Cashier starting codes (4.1); `pos.writeoff.alert` in `OWNER_ONLY_CODES`; `APPROVER_CODES` += the three approve codes (approval phone only). **Authorised here (MINOR-2):** add `'POST /api/kds/tickets/:id/ack-cancel'` and `'POST /api/kds/spares/:id/use'` to `STATION_ALLOWED_ROUTES` in `identity/api/station-guard.ts` (nothing else); tests in `tests/unit/station-guard.test.ts` (both allowed for a STATION; every other POS-5 route refused) and the 15.2 row.
+3. Platform / notifications: `ENTITY_TYPES` += `POS_APPROVAL_REQUEST`, `POS_BUSINESS_DAY`, `POS_RIDER_WRITEOFF`; the eight event definitions (with `pos.rider_written_off`), payload allow-list, lock-screen texts (11); `pos.rider_overdue_resolved` outcome widened; the live type `KDS_SPARE` in the live-data writer (department scope, `kds.ticket.view`).
 4. POS domain: `discount-math` in `bill-math.ts` (`computeBill` with cancelled / discount, `discountAmount`, `refundTax`: same formulas as the database, vectors 5.1 / 5.2 / 5.4), `approval-types.ts`, `approval-schemas.ts`, `approval-events.ts`, `report-types.ts`; `order-live.ts` (POS_ORDER `payment_state` values, `pending_approval`; KDS_TICKET `CANCELLED`, `cancelled_quantity`, `cancel_alert`).
-5. POS application / persistence: 8 (`discount-write.ts`, `cancel-write.ts`, `refund-write.ts`, `approval-store.ts`, `rider-writeoff.ts`, `kds-cancel-ack.ts`, `report-sql.ts` with 9.3, `report-csv.ts`, `pos5-race.ts`); routes `api/register-pos-approvals.ts` (discounts, cancellations, refunds, approval requests, reports) and the ack route in the KDS routes; POS-2 / POS-3 / POS-4 files changed additively: `order-sql.ts` / `ORDER_ROW_SELECT` (states, `pending_approval`, `items_total` after cancellations, tickets not CANCELLED, `PosOrder` figures / discounts / cancellations / refunds / request, lines with cancelled / left), KDS board and card SQL (CANCELLED tickets with unseen cancels, `cancelled_quantity`, `cancel_alert`), `bill-write.ts` (`cancelledTotal`, `discountTotal`), `pay-and-send.ts` / `pg-pos-payment-repository.ts` (APPROVAL_PENDING / ORDER_CANCELLED / ORDER_WRITTEN_OFF, the order `discount` of Pay & Send / Send), `credit-request-store.ts` (APPROVAL_PENDING), `receipt-sql.ts` (discount lines, quantities left, refunds), `shift-sql.ts` (REFUND entries, `cash_refunds`, `refunds_by_method`, `cash_refund_total`, `SHIFT_HAS_PENDING_REFUND`), `rider-handover.ts` (snapshot `cancelled_total` / `discount_total`; APPROVAL_PENDING; ORDER_CANCELLED), `rider-receipt.ts` (bill from the snapshot incl. cancelled / discount), **`rider-sql.ts` and every "change not back" query: `AND NOT EXISTS (writeoff line of the slip)`** (outstanding, RidersOut confirm and digest, receive dialog), `pg-pos-order-repository.ts` (day close: pending approvals list, `pos.day_closed`, unpaid without cancelled / written-off).
+5. POS application / persistence: 8 (`discount-write.ts`, `cancel-write.ts` (spares), `refund-write.ts` (payout, 7 days), `approval-store.ts` (documents from `action` only), `rider-writeoff.ts` (paid before, due time, the Owners' notification), `rider-debt.ts`, `spare-write.ts` (use, waste, day-close waste), `unpaid-print.ts`, `kds-cancel-ack.ts`, `report-sql.ts` with 9.3 **as at**, `report-csv.ts` with the 6.11 CSV rules, `pos5-race.ts`); routes 6.13 – 6.15; routes `api/register-pos-approvals.ts` (discounts, cancellations, refunds, approval requests, reports) and the ack route in the KDS routes; POS-2 / POS-3 / POS-4 files changed additively: `order-sql.ts` / `ORDER_ROW_SELECT` (states, `pending_approval`, `items_total` after cancellations, tickets not CANCELLED, `PosOrder` figures / discounts / cancellations / refunds / request, lines with cancelled / left), KDS board and card SQL (CANCELLED tickets with unseen cancels, `cancelled_quantity`, `cancel_alert`), `bill-write.ts` (`cancelledTotal`, `discountTotal`), `pay-and-send.ts` / `pg-pos-payment-repository.ts` (APPROVAL_PENDING / ORDER_CANCELLED / ORDER_WRITTEN_OFF, the order `discount` of Pay & Send / Send), `credit-request-store.ts` (APPROVAL_PENDING), `receipt-sql.ts` (discount lines, quantities left, refunds), `shift-sql.ts` (REFUND entries, `cash_refunds`, `refunds_by_method`, `cash_refund_total`, `SHIFT_HAS_PENDING_REFUND`), `rider-handover.ts` (snapshot `cancelled_total` / `discount_total`; APPROVAL_PENDING; ORDER_CANCELLED), `rider-receipt.ts` (bill from the snapshot incl. cancelled / discount), **`rider-sql.ts` and every "change not back" query: `AND NOT EXISTS (writeoff line of the slip)`** (outstanding, RidersOut confirm and digest, receive dialog), `pg-pos-order-repository.ts` (day close: pending approvals list, `pos.day_closed`, unpaid without cancelled / written-off).
 6. POS-2 … POS-4 tests touched (additive): the board row keys (`pending_approval`), the KDS card keys, the day-close tests (five lists), the permission tests (seeds), the name-key / migration-list tests (one more migration), the POS-3 / POS-4 database tests reading re-created function messages (texts unchanged except the ticket and line guards' new branches).
 7. Tests of 15.1 / 15.2; the speed run 15.4; `npm run db:reference`; `typecheck`, `lint`, `test`.
 
 **Frontend-POS (`feat/pos-5-fe`)** — owns every POS and kitchen-screen frontend file
-1. `types.ts` (6.2, 9.1), `api.ts`, `messages.ts` (every new code), `money.ts` (`computeBill` with cancelled / discount; `discount-math.ts`; refund tax share), the dialogs (14.2 – 14.4), waiting panel and approvals page (14.6), kitchen card (14.5), riders write-off (14.7), day close / shifts / board (14.8), day report page and prints (9.4, 13), nav / routes, `src/test/permissions.ts`, live handling (POS_ORDER `pending_approval`, KDS_TICKET cancel fields), the three approval notification rows (Approve opens the dialog) and `pos.day_closed` (INFO, link).
+1. `types.ts` (6.2, 9.1), `api.ts`, `messages.ts` (every new code), the unpaid-bill print through 6.15 only, the spares strip and "Use spare" (14.5), Riders debt and receive (14.7), `money.ts` (`computeBill` with cancelled / discount; `discount-math.ts`; refund tax share), the dialogs (14.2 – 14.4), waiting panel and approvals page (14.6), kitchen card (14.5), riders write-off (14.7), day close / shifts / board (14.8), day report page and prints (9.4, 13), nav / routes, `src/test/permissions.ts`, live handling (POS_ORDER `pending_approval`, KDS_TICKET cancel fields), the three approval notification rows (Approve opens the dialog) and `pos.day_closed` (INFO, link).
 2. Tests of 15.3; `typecheck`, `lint`, `test`, `build`.
 
 **Stubs until the backend is merged:** `fetch-routes.ts` and typed fixtures; live events with `dispatchLiveData`; notifications with the existing helpers.
@@ -2842,27 +3610,60 @@ All agents work from this file only; a shape change needs the Master. File owner
 
 ## 17. Open points (each with the default used in this contract)
 
-Items marked **Owner** need the owner (a question in Roman Urdu with the recommended answer is given); the rest are technical or follow an approved rule.
+Items marked **Owner** need the owner (a question in Roman Urdu with the recommended answer is given); the rest are technical or follow an approved rule. Revision 2: O-2, O-3, O-6 and O-16 were answered by the owner on 2026-12-13 (PKQ-44 … PKQ-48, section 0); O-5 is superseded; O-23 is new (Security review M-3).
 
 | # | Point | Default used | Who |
 |---|---|---|---|
-| O-1 | Refunds have their own pair of codes (`pos.refund.request` Cashier, `pos.refund.approve` Owner / Manager), so an Owner can take refunds from one Manager without taking cancels; PKQ-10 applies to them as "cancel after payment" | As stated (4.1) | Master |
-| O-2 | A refund goes back by the method it was paid with (a card payment is never refunded in cash) | As stated (5.4) | **Owner** — "Card ya JazzCash se diye gaye paise refund par cash mein wapas diye ja sakte hain?" Options: **"Nahi, usi tareeqe se wapas (Recommended)"** — "Card ka card par, JazzCash ka JazzCash par; cash drawer ka hisaab saaf rahe."; "Haan, Manager ki manzoori se cash bhi" |
-| O-3 | Any earlier day's bill may be refunded today (no time limit); the refund is today's money | As stated | **Owner** — "Kitne purane bill ka refund ho sakta hai?" Options: **"Koi had nahi, har refund manzoori aur record ke saath (Recommended)"**; "Sirf usi din ka bill"; "Sirf 7 din tak" |
+| O-1 | Refunds have their own pair of codes (`pos.refund.request` Cashier, `pos.refund.approve` Owner / Manager), so an Owner can take refunds from one Manager without taking cancels; PKQ-10 applies to them as "cancel after payment": a Manager refunds directly, cash included, with a reason | As stated (4.1); consistent with PKQ-10 and PKQ-44 | Master (DEFAULT) |
+| O-2 | Card / JazzCash refunded in cash? | **Answered PKQ-44** (2026-12-13): "Haan, Manager ijazat se cash" — with an approver's permission (5.4) | Owner — answered |
+| O-3 | How old a bill may be refunded? | **Answered PKQ-45**: "Sirf 7 din tak" — bill day D, last refund day D + 7, inclusive, no override (5.4) | Owner — answered |
 | O-4 | A credit refund after the customer paid leaves an advance, also for a customer no longer allowed credit | As stated (5.4) | Master |
-| O-5 | Money a rider brings after his write-off is a cash in with a reason; the write-off stays | As stated (5.5) | Master |
-| O-6 | Food cancelled before the kitchen pressed Ready is not counted as wastage, even if cooking had started | As stated (5.3, R-74) | **Owner** — "Kitchen ne Ready dabane se pehle order cancel ho jaye (khana shayad ban raha tha), to kya use zaya (wastage) likha jaye?" Options: **"Nahi, sirf Ready ke baad wala zaya (Recommended)"** — "Department ki roz ki ginti ka farq baqi zaya khud dikha dega (PKQ-21)."; "Haan, cashier tick kare 'khana ban chuka tha'" |
+| O-5 | Money a rider brings after his write-off | **Superseded by PKQ-48**: a debt payment (5.5), not a cash in | — |
+| O-6 | Is cancelled food wastage? | **Answered PKQ-46 and PKQ-47**: not before Ready and not after Ready either — it can be served to another customer; spares (5.3) | Owner — answered |
 | O-7 | A deal is cancelled whole (not one of its pizzas) | As stated | Master |
 | O-8 | An order discount (percent or amount) is fixed when given and only goes down when lines are cancelled; never on the delivery charge (PKQ-41 changes that) | As stated (5.2) | Master |
 | O-9 | Requests never expire; they block the day close and (refund with cash) the requester's shift | As stated; escalation P1c later (POS-35) | Master |
 | O-10 | While a request waits: no payment, hand-over or other request on that order; items may be added (the request becomes stale) | As stated (3.5) | Master |
 | O-11 | Removing a discount needs no approval (it raises the bill), with a reason | As stated | Master |
 | O-12 | "Sales by cashier" = who took the order (`taken_by`); money per shift = who received it | As stated (9.2) | Master |
-| O-13 | The report is computed on demand, nothing stored at close; a closed day's riders and credit "as at the close" are computed from timestamps | As stated (9.2); the plan's "stored summary" (acc. 7, 9) is not needed for speed (≈ 50 ms) | Master |
+| O-13 | The report is computed on demand, nothing stored at close; a closed day's whole report is computed **as at** its close from timestamps (M-4), so it never changes | As stated (9.2); the plan's "stored summary" (acc. 7, 9) is not needed for speed (≈ 43 ms) | Master |
 | O-14 | Discount reasons and the refund reason are not printed on the customer's receipt | As stated (13) | Master |
 | O-15 | A paid order is cancelled only together with a refund (amount ≥ 0.01) | As stated (5.3) | Master |
-| O-16 | Write-off shortfall is only recorded; recovering it from the rider (salary) is outside the ERP for now | As stated (1.2) | **Owner** — "Rider jo paise ya khula wapas na laye aur Manager write-off kare, us ka kya ho?" Options: **"Sirf record ho, report mein nazar aaye (Recommended)"** — "Tankhwah se katna baad mein, ERP ke bahar."; "Rider ke khate mein qarz ban kar rahe" (needs a rider ledger, Delivery module) |
+| O-16 | What happens to a write-off? | **Answered PKQ-48**: "a aorb dono" — recorded and in the report, **and** the rider's debt until paid (5.5) | Owner — answered |
 | O-17 | Pay & Send may carry an order discount only for a direct holder (Manager / Owner) | As stated (5.2) | Master |
 | O-18 | Refund slips print two copies (customer and shop) | As stated (13) | Master |
 | O-19 | The cancel sound on the department screen is a new sound, distinct from the new-order sound | As stated (14.5) | Master |
 | O-20 | `pos.report.view` only for Owner / Manager; a Cashier who closes the day does not see it (R-75 DEFAULT) | As stated | Master; the Owner may give it on the matrix |
+| O-23 | A discount after an unpaid bill was printed (the customer may hold a bill with the higher total): recorded, shown to the approver, confirmed by a direct giver and flagged in the report — **no forced reprint** | As stated (5.2, Security review M-3) | **Owner** — "Agar customer ko bina payment wala bill de diya gaya ho aur us ke baad discount lage, to kya naya bill dobara print karna aur purana wapas lena lazmi ho?" Options: **"Nahi, sirf record aur report mein nishan (Recommended)"** — "Manzoori dene wale ko nazar aaye ke bill pehle print ho chuka tha; din ki report mein alag nishan."; "Haan, naya bill print karna lazmi" — "Discount ke baad system naya bill print karwaye; purana bill wapas liya jaye." |
+| O-24 | PKQ-47 details: a spare is per cancelled line and department; "Use spare" only for a NEW line of the same size, the whole line at once; spares of a day close with it (wasted, never carried to the next day); valued at the cancelled line's selling price in the report | As stated (5.3) | Master (DEFAULT) |
+| O-25 | Spare waste needs `pos.cancel.approve`; "Use spare" uses `kds.ticket.ready`; the rider's debt is received with `pos.rider.receive`; no new codes except the Owner-only `pos.writeoff.alert` | As stated (4.1) | Master (DEFAULT) |
+| O-26 | PKQ-45 counts business dates (the OPEN day's date), inclusive; a refund needs the OPEN day | As stated (5.4) | Master (DEFAULT) |
+| O-27 | The rider's debt is paid in cash only, at any POS, into the receiver's shift; no partial salary or other method until HR | As stated (5.5) | Master (DEFAULT) |
+
+---
+
+## 18. Security design review of 2f8f2c0 — how each finding is applied
+
+The review (FAIL, 4 MAJOR) of revision 1 (commit 2f8f2c0). Each finding, what changed, and where it is tested (2.6 revision 2 = the `run2` scenario on `pos5arch_*`).
+
+| Finding | Applied in this revision | Where | Tested |
+|---|---|---|---|
+| **M-1** an approval could execute a different amount or target than requested | `pos_check_approval_link(order, request, kinds, requested_by, approved_by, amount)` requires the document's money = `r.amount` ("An approval carries out exactly the amount asked"); the discount guard requires `line_id`, `discount_kind`, `value` = `r.action` ("An approved discount is the one asked (target, kind, value)"); the deferred cancellation check requires the scope and the set of (line, quantity) = `r.action` (CANCEL) or `r.action.cancel` (REFUND) via `pos_cancellation_matches`; the refund guard requires `shift_id IS NOT DISTINCT FROM r.shift_id` and the bill; the deferred `pos_check_refund_state` requires the set of (payment, amount, `payout_kind`) = `r.action.parts` and a cancellation exactly when `r.action.cancel` is an object; the cancellation of a refund has `requested_by` = the refund's `refunded_by`, the same approver and request; the write-off has no request kind (direct only), so nothing to match; 3.4 reworded; the service builds documents from `action` only (8). The review's `paid_out_method` is the column `payout_kind` | 2.2 parts 9a, 9b, 9c, 9d; 3.4; 8 | the two repros (10 % request → 100 % discount; REFUND 700 cash → 700 cash + 1 000 card) and six more variants refused, each control accepted |
+| **M-2** CSV formula injection | rules 1 – 5 of 6.11: a leading `'` for text starting with `=` `+` `-` `@` TAB CR `＝` `＋` `－` `＠`; RFC 4180 quoting with doubled quotes; money / number columns plain numbers, never prefixed | 6.11 | 15.2 "M-2 CSV": one test per trigger character (backend; no database part) |
+| **M-3** discount after an unpaid-bill print (theft path) | every unpaid-bill print is recorded (`pos_unpaid_print` with the total printed, total checked against the bill now; audit ORDER / PRINT_UNPAID) through the new route 6.15; "Unpaid bill printed hh:mm for Rs X" in the request facts, `ApprovalRequest.unpaid_bill_printed`, the decision dialog, `now`, and the direct Manager confirmation (`409 UNPAID_BILL_PRINTED` until `printed_bill_ack`); report section 3 flags "discount after unpaid bill printed"; no forced reprint (DEFAULT, owner question **O-23**). A table instead of reading the audit, because the runtime has no SELECT on audit tables | 2.1, 2.2 parts 6c / 9h2 / 13, 5.2, 6.2, 6.4, 6.15, 7.2, 9, 14.6, 17 | wrong total, paid order, screen user refused; print + audit accepted; PRINT_UNPAID on another entity refused; the report flags the discount (850) |
+| **M-4 (a)** cancelled from the hand-over snapshot | `cancelled = COALESCE(b.cancelled_total, cx.amount, 0)`; the snapshot is no longer read for it | 9.3 R1_sales | the order cancelled whole after Ready counts its items (3 550) |
+| **M-4 (b)** written off counted paid-before hand-overs | `written_off = sum(amount_due) FILTER (WRITTEN_OFF at as_at AND NOT paid_before)`; the write-off line guard refuses a paid-before hand-over ("A hand-over paid before is not written off (nothing is owed)") | 9.3 R1_sales; 2.2 part 9g | paid-before write-off refused; written off 650 |
+| **M-4 (c)** a closed day's report could change | every statement reads as at `t.at` (closed_at, else now): bills `paid_at <= at`; hand-over state from `settled_at` / `closed_at <= at`; cancellations, refunds, write-offs, spares, spare uses, debt payments, charge changes, discount removals, cash entries, collections, ledger, decisions `<= at`; spares and rider debt checked against the same rule. Acceptance 8 kept | 9.2 "As at", 9.3 | day 9 Nov snapshot; next day: rider pays a carried order, another written off, debt paid, a carried order cancelled, a 9 Nov bill refunded → all 17 statements unchanged |
+| **MINOR-1** migration order and shared CHECKs | stated in 16 item 1; platform CHECKs widened relative to the current definition (`pg_temp.pos5_set_values`), Down removes only POS-5's values | 2.2 part 0, 14, 14b; Down; 16 | Down / Up identical (`cmp`) |
+| **MINOR-2** STATION routes | authorised: `POST /api/kds/tickets/:id/ack-cancel` and `POST /api/kds/spares/:id/use` added to `STATION_ALLOWED_ROUTES` | 16 item 2, 6.8, 6.13 | 15.2 "MINOR-2" (backend) |
+| **MINOR-3** the 3.2 "Database backstop" column; screen accounts | 3.2 corrected (permission checks API-only, by precedent); `pos_check_money_actor` refuses STATION / KITCHEN users as requester, decider, discount giver / remover, canceller, refunder, write-off writer, spare waster, unpaid-bill printer | 3.2, 3.21, 2.2 part 9a … | six STATION attempts refused |
+| **MINOR-4** fingerprint | `pos_order_fingerprint(order, kitchen)` adds the tax setting and, for CANCEL / REFUND requests, `string_agg(line id ‖ status ‖ ready_seq)`; each line's stage in the request summary and in `now.lines` | 2.2 part 9a, 6.2, 7.2, 7.3 | Ready → CANCEL request stale, DISCOUNT request not; tax change → stale |
+| **MINOR-5** rider write-off | hand-over lines need `due_at < now()` unless `before_due_confirmed` (recorded); paid-before refused; INFO `pos.rider_written_off` to Owners (`pos.writeoff.alert`, allow-list) | 2.2 part 6 / 9g / 14, 5.5, 6.9, 11, 4.1 | before due without / with the tick; paid-before refused |
+| **MINOR-6** CSV / report privacy | the `customer.view` rule applies to the CSV; never a phone number or an address | 6.11 rule 4, 4.2 | 15.2 "M-2 CSV" |
+| **MINOR-7** PKQ-10 / PKQ-11 still OPEN in the records | recorded with the exact form text (PKQ-10) and the relayed four options (PKQ-11) in OWNER-QUESTIONS.md, the plan B.10 and the requirements; O-1 stays DEFAULT | 0, 17; the three documents | — (documents) |
+| nit: Cashier shape in DayCloseBlockers | `PendingApprovalBrief` without amount, action or reason | 6.2, 6.10 | 15.2 day close |
+| nit: STATION "Seen" message | "A department screen marks Seen only the cancellations of its own department" | 2.2 part 9c, 6.8 | refused for the Pizza screen on a Grill cancel |
+| nit: discount auto-removed by a cancel | `removed_by` = the cancellation's requester, `remove_reason` "Cancelled with its line (cancellation of order #…)", audit DISCOUNT / REMOVE `via: 'CANCEL'` | 2.2 notes, 5.3, 12 | revision-1 scenario (T1 line discount) |
+| nit: rider cash for a write-off | a numbered `pos_rider_debt_payment` with cash-entry kind RIDER_DEBT linked to it (never a bare CASH_IN) | 2.2 part 6b / 9h, 5.5, 6.14 | a bare CASH_IN instead refused; overpay, wrong shift, wrong amount refused |
+| nit: pre-update block | stated conservative and harmless | 16 item 1 | — |
+
