@@ -45,6 +45,12 @@ export interface ItemInput {
 export const KITCHEN_APPROVAL_LABEL = 'Needs approval before sending to a kitchen';
 export const KITCHEN_APPROVAL_HELP_URDU = 'Kitchen ko bhejne ke liye manzoori chahiye';
 
+/** RCP-1 12.7 (owner PKQ-72, 2026-12-13): shown when the tick is set on a WIP / semi-finished item. */
+export const WIP_APPROVAL_WARNING_URDU =
+  'Tayyar cheez par yeh nishaan na lagayen — Upper Kitchen is ka batch nahi likh sake ga (sirf Owner / Manager).';
+export const WIP_APPROVAL_WARNING =
+  'Do not mark prepared items — the Upper Kitchen could no longer record their batches; only an Owner / Manager could.';
+
 export interface Item extends ItemInput {
   id: string;
   item_code: string;

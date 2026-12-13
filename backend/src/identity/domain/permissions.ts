@@ -50,6 +50,12 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'count.view': ['location.view', 'item.view'],
   'count.enter': ['count.view'],
   'count.finalise': ['count.view', 'stock.view'],
+  // Recipes and batch entry (RCP-1 / PRD-0, docs/engineering/rcp-1-prd-0-contract.md 4.1).
+  'recipe.view': ['item.view'],
+  'recipe.manage': ['recipe.view', 'pack_variant.view'],
+  'recipe.approve': ['recipe.view'],
+  'production.batch.view': ['location.view', 'item.view'],
+  'production.batch.record': ['production.batch.view'],
   // POS menu (POS-1, docs/engineering/pos-1-contract.md section 4).
   'menu.manage': ['menu.view'],
   'menu.price': ['menu.view'],
@@ -128,6 +134,12 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Stock count', 'count.view', 'List and open stock counts (without book quantities)'),
   p('Stock count', 'count.enter', 'Start a count, enter counted quantities and submit'),
   p('Stock count', 'count.finalise', 'See book quantities and differences; finalise, send back for recount or cancel a count'),
+  // RCP-1 / PRD-0 (docs/engineering/rcp-1-prd-0-contract.md 4.1). recipe.approve is Owner-only (PKQ-26).
+  p('Recipes', 'recipe.view', 'See menu recipes, their history and waiting changes'),
+  p('Recipes', 'recipe.manage', "Enter and change menu recipes (after a recipe's first version, a change by anyone but an Owner waits for the Owner)"),
+  p('Recipes', 'recipe.approve', 'Approve or reject recipe changes', true),
+  p('Production', 'production.batch.view', 'See batch entries (a Kitchen login: its own kitchen)'),
+  p('Production', 'production.batch.record', 'Record a batch made in a kitchen and reverse a wrong one'),
   // POS-1 (docs/engineering/pos-1-contract.md section 4).
   p('POS menu', 'menu.view', 'See the menu, deals, add-ons, prices and departments'),
   p('POS menu', 'menu.manage', "Create and edit categories, items, sizes, add-ons and deals; switch them on or off; set an item's department"),
@@ -233,10 +245,12 @@ export function inCatalogOrder(codes: Iterable<string>): string[] {
  * Kitchen starting permissions (ADR-0019 D-02, seeded by migrations
  * 202612090020_identity_kitchen_role and 202612090050_inventory_kitchen_demand):
  * view items and locations, view and receive transfers, view and create
- * demands (own kitchen only). Not receiving more than was sent.
+ * demands (own kitchen only). Not receiving more than was sent. RCP-1 / PRD-0
+ * (migration 202612160030_inventory_recipes_production, contract 4.1, review
+ * m-1): see batch entries only; the Owner grants "Record batches" per person.
  */
 export const KITCHEN_STARTING_CODES: readonly string[] = Object.freeze([
-  'item.view', 'location.view', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create',
+  'item.view', 'location.view', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create', 'production.batch.view',
 ]);
 
 /**

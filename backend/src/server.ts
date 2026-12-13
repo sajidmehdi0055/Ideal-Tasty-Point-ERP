@@ -16,6 +16,8 @@ import { PgGoodsReceiptRepository } from './inventory/persistence/pg-goods-recei
 import { PgPurchaseOrderRepository } from './inventory/persistence/pg-purchase-order-repository.js';
 import { PgStockTransferRepository } from './inventory/persistence/pg-stock-transfer-repository.js';
 import { PgRequisitionRepository } from './inventory/persistence/pg-requisition-repository.js';
+import { PgRecipeRepository } from './inventory/persistence/pg-recipe-repository.js';
+import { PgProductionRepository } from './inventory/persistence/pg-production-repository.js';
 import { IdentityConfigError, loadIdentityConfig, type IdentityConfig } from './identity/config.js';
 import { loadPushConfig, PushConfigError, type PushConfig } from './notifications/push/config.js';
 import { PgIdentityRepository } from './identity/persistence/pg-identity-repository.js';
@@ -96,6 +98,8 @@ const app = buildApp({
   requisitionRepository: new PgRequisitionRepository(pool),
   importRepository: new PgImportRepository(pool),
   stockCountRepository: new PgStockCountRepository(pool),
+  recipeRepository: new PgRecipeRepository(pool),
+  productionRepository: new PgProductionRepository(pool),
   posRepository: new PgPosRepository(pool),
   posOrderRepository: new PgPosOrderRepository(pool),
   posPaymentRepository: new PgPosPaymentRepository(pool),

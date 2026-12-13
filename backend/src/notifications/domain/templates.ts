@@ -6,6 +6,8 @@ import {
 import { purchaseSubmittedFacts } from '../../purchaser/domain/events.js';
 import { creditApprovalNeededFacts, creditApprovalResolvedFacts, creditRequestLabel } from '../../pos/domain/credit-events.js';
 import { localClock, riderOverdueFacts, riderOverdueResolvedFacts } from '../../pos/domain/rider-events.js';
+import { recipeChangeNeededFacts, recipeChangeResolvedFacts } from '../../inventory/domain/recipe-events.js';
+import { roleLabel } from '../../inventory/domain/recipe.js';
 
 /**
  * Event types the Notifications module consumes, with their recipients, kind,
@@ -236,6 +238,37 @@ export const EVENT_DEFINITIONS: Readonly<Record<string, EventDefinition>> = {
       });
     },
   },
+  /*
+   * RCP-1 recipe change approval (rcp-1-prd-0-contract.md 10, PKQ-26): only
+   * the branch's active Owners hold recipe.approve (Owner-only), never the
+   * proposer (the actor). Title and body carry no quantity, no cost and no
+   * note; the proposer's note is only in the payload (RP-16). Approve /
+   * Reject open the review in the app: no lock-screen token is minted.
+   */
+  'recipe.change_approval_needed': {
+    role: 'NEED', kind: 'ACTION', requiredPermission: 'recipe.approve', kitchenOnly: false,
+    render: (raw) => {
+      const f = recipeChangeNeededFacts.parse(raw);
+      const counts = [
+        f.lines_added > 0 ? `${f.lines_added} added` : null,
+        f.lines_removed > 0 ? `${f.lines_removed} removed` : null,
+        f.lines_changed > 0 ? `${f.lines_changed} changed` : null,
+      ].filter(Boolean).join(', ');
+      return finish({
+        title: `Recipe change: ${f.item_name} · ${f.size_name}`,
+        body: `v${f.version_no} by ${f.proposed_by_name} (${roleLabel(f.proposed_role)})${counts ? ` · ${counts}` : ''}`,
+        payload: {
+          version_id: f.version_id, target_kind: f.target_kind, item_name: f.item_name, size_name: f.size_name, version_no: f.version_no,
+          proposed_by_name: f.proposed_by_name, proposed_role: f.proposed_role, lines_added: f.lines_added, lines_removed: f.lines_removed,
+          lines_changed: f.lines_changed, change_note: f.change_note,
+        },
+        link: `/stock/recipe-approvals?open=${f.version_id}`, actions: ['APPROVE', 'REJECT'],
+      });
+    },
+  },
+  'recipe.change_approval_resolved': {
+    role: 'RESOLVE', resolves: 'recipe.change_approval_needed', resolution: resolutionOf(recipeChangeResolvedFacts),
+  },
   'pos.rider_overdue_resolved': {
     role: 'RESOLVE', resolves: 'pos.rider_overdue',
     resolution: (raw) => {
@@ -292,6 +325,9 @@ export const PAYLOAD_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
     'requested_by_name', 'bill_total', 'credit_amount', 'outstanding_before', 'advance_before', 'credit_limit', 'over_by', 'note'],
   // POS-4 (O-18): who, which order and area, when; no amount, no customer.
   'pos.rider_overdue': ['handover_id', 'rider_id', 'rider_name', 'order_number', 'token_no', 'area_name', 'handed_by_name', 'handed_at', 'due_at'],
+  // RCP-1 (10, RP-16): no quantity, no cost; the proposer's note only here (never title, body, lock screen, push or resolve facts).
+  'recipe.change_approval_needed': ['version_id', 'target_kind', 'item_name', 'size_name', 'version_no', 'proposed_by_name', 'proposed_role',
+    'lines_added', 'lines_removed', 'lines_changed', 'change_note'],
   // PUR-1 (pur-1-contract.md 11): no amount, no stock, no typed reason.
   'po.assigned': ['po_number', 'supplier_name', 'line_count', 'assigned_by_name'],
   'purchaser.purchase_submitted': ['purchase_number', 'po_number', 'purchaser_name', 'shop_name', 'line_count', 'no_bill', 'purchased_on'],
@@ -307,4 +343,4 @@ export const NEED_EVENT_TYPES: readonly string[] = Object.entries(EVENT_DEFINITI
 
 /** Notification outcomes shown when resolved (8.1). */
 export const OUTCOMES = ['APPROVED', 'REJECTED', 'MIXED', 'NOT_NEEDED', 'SENT', 'CLOSED', 'CANCELLED', 'RECEIVED', 'SENT_BACK',
-  'FINALISED', 'SUPERSEDED'] as const;
+  'FINALISED', 'SUPERSEDED', 'WITHDRAWN'] as const;

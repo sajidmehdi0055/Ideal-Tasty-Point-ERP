@@ -322,7 +322,7 @@ describe('POS-1 menu and setup API (real PostgreSQL)', () => {
       const created = await ok('Manager', 'POST', '/api/pos/departments', { name: uniq('Pizza'), sort_order: 3 });
       expect(created.headers['x-menu-version']).toBe(String(v0 + 1n));
       expect(created.json()).toMatchObject({ sort_order: 3, active: true, active_item_count: 0 });
-      expect(Object.keys(created.json()).sort()).toEqual(['active', 'active_item_count', 'created_at', 'id', 'name', 'sort_order', 'updated_at']);
+      expect(Object.keys(created.json()).sort()).toEqual(['active', 'active_item_count', 'created_at', 'id', 'name', 'sort_order', 'stock_location_id', 'updated_at']); // RCP-1 8.6: + stock_location_id
       expect(await lastAudit()).toMatchObject({ entity_type: 'DEPARTMENT', entity_id: created.json().id, action: 'CREATE',
         actor_id: users.Manager!.id, actor_role: 'MANAGER', menu_version: String(v0 + 1n), before_data: null, after_data: created.json() });
 

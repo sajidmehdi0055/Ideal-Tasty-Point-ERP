@@ -49,6 +49,12 @@ interface SendTransferDialogProps {
   canViewStock: boolean;
   onSent: (sent: TransferSent) => void;
   onClose: () => void;
+  /**
+   * RCP-1 / PRD-0 12.6 "Send to department": the form opens filled (the
+   * source kitchen and the batch's item with its base quantity); everything
+   * stays editable and is checked as usual.
+   */
+  prefill?: { fromId: string; lines: { item: Item; quantity: string }[] } | undefined;
 }
 
 let lineCounter = 0;
@@ -65,14 +71,16 @@ const FORM_ID = 'send-transfer-form';
  * the branch, different from each other; quantities in each item's Base UOM
  * (O-04); 1–100 lines, each item once.
  */
-export function SendTransferDialog({ locations, canViewStock, onSent, onClose }: SendTransferDialogProps) {
-  const [fromId, setFromId] = useState('');
+export function SendTransferDialog({ locations, canViewStock, onSent, onClose, prefill }: SendTransferDialogProps) {
+  const [fromId, setFromId] = useState(prefill?.fromId ?? '');
   const [toId, setToId] = useState('');
-  const [lines, setLines] = useState<Line[]>(() => [newLine()]);
+  const [lines, setLines] = useState<Line[]>(() =>
+    prefill && prefill.lines.length > 0 ? prefill.lines.map(line => ({ ...newLine(), item: line.item, quantity: line.quantity })) : [newLine()],
+  );
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
-  const [available, setAvailable] = useState<Available>({ status: 'off' });
+  const [available, setAvailable] = useState<Available>(() => (canViewStock && prefill?.fromId ? { status: 'loading' } : { status: 'off' }));
   /** ADR-0018 D-02: lines of a 409 STOCK_WILL_GO_NEGATIVE, shown before saving anyway. */
   const [negative, setNegative] = useState<NegativeStockLine[] | null>(null);
   /** ADR-0019 D-01: items refused with 409 APPROVAL_REQUIRED (they go to a kitchen only from an approved demand). */

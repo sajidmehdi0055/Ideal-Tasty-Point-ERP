@@ -22,6 +22,7 @@ import { createPlace, listPlaces, updatePlace, type PlaceKind } from '../api';
 import { describePosError } from '../messages';
 import type { DepartmentRow, SetupRow } from '../types';
 import { ConfirmSwitchOffDialog, NameFormDialog, type NameFormValues } from './dialogs';
+import { LinkLocationDialog, StockLocationCell, useStockLocations } from './DepartmentLocation';
 import { ErrorBanner, OnOffBadge, PosSetupScreen, plural } from './shared';
 import { useMenuVersion } from './use-menu-version';
 
@@ -85,7 +86,7 @@ export function activeQuery(filter: ActiveFilter): boolean | undefined {
 }
 
 type Row = SetupRow | DepartmentRow;
-type Dialog = { kind: 'create' } | { kind: 'edit'; row: Row } | { kind: 'off'; row: DepartmentRow };
+type Dialog = { kind: 'create' } | { kind: 'edit'; row: Row } | { kind: 'off'; row: DepartmentRow } | { kind: 'location'; row: DepartmentRow };
 
 export function PosDepartmentsPage() {
   return <PlacesScreen kind="departments" />;
@@ -117,6 +118,9 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
   const [busyId, setBusyId] = useState<string>();
   const [rowError, setRowError] = useState<string>();
   const applied = useDebouncedValue(search.trim(), SEARCH_DEBOUNCE_MS);
+  // RCP-1 12.5: departments show their stock location (`location.view`; hidden without it).
+  const showLocation = kind === 'departments' && can('location.view');
+  const [locations, addLocation] = useStockLocations(showLocation);
 
   // Departments are part of the selling menu: their answers carry X-Menu-Version (6.3).
   const reload = useRef<() => void>(() => undefined);
@@ -210,6 +214,7 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
             <TableHeaderCell>Name</TableHeaderCell>
             <TableHeaderCell className="w-24 text-right">Order</TableHeaderCell>
             {kind === 'departments' ? <TableHeaderCell className="w-28 text-right">Items</TableHeaderCell> : null}
+            {showLocation ? <TableHeaderCell className="w-60">Stock location</TableHeaderCell> : null}
             <TableHeaderCell className="w-28">Status</TableHeaderCell>
             {canManage ? <TableHeaderCell className="w-56 text-right">Actions</TableHeaderCell> : null}
           </TableRow>
@@ -222,6 +227,18 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
               {kind === 'departments' ? (
                 <TableCell className="text-right tabular-nums">
                   {'active_item_count' in row ? plural(row.active_item_count, 'item', 'items') : '—'}
+                </TableCell>
+              ) : null}
+              {showLocation ? (
+                <TableCell>
+                  <div className="flex items-center justify-between gap-2">
+                    <StockLocationCell row={row as DepartmentRow} locations={locations} />
+                    {canManage && locations !== null ? (
+                      <Button size="xs" variant="secondary" onClick={() => setDialog({ kind: 'location', row: row as DepartmentRow })} aria-label={`Stock location of ${row.name}`}>
+                        {(row as DepartmentRow).stock_location_id ? 'Change' : 'Link'}
+                      </Button>
+                    ) : null}
+                  </div>
                 </TableCell>
               ) : null}
               <TableCell>
@@ -289,6 +306,20 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
             setDialog(null);
             setActive('all');
             setSearch(name);
+          }}
+          onClose={() => setDialog(null)}
+        />
+      ) : null}
+      {dialog?.kind === 'location' && locations !== null ? (
+        <LinkLocationDialog
+          row={dialog.row}
+          rows={rows as DepartmentRow[]}
+          locations={locations}
+          onLocationCreated={addLocation}
+          onSaved={(saved, menuVersion) => {
+            applySaved(saved, menuVersion);
+            setDialog(null);
+            toast.success({ title: saved.stock_location_id ? `${saved.name} linked to its stock location` : `${saved.name} unlinked` });
           }}
           onClose={() => setDialog(null)}
         />

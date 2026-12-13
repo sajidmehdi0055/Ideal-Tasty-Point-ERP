@@ -105,6 +105,20 @@ export class PgItemRepository implements ItemRepository {
    * between reading the set and locking the item; after three tries 409 ITEM_BUSY.
    */
   async update(id: string, input: Partial<ItemInput>, auth: AuthContext): Promise<Item | null> {
+    try {
+      return await this.updateItem(id, input, auth);
+    } catch (error) {
+      // RCP-1 (rcp-1-prd-0-contract.md 3.13, review M-2): the trigger item_master_recipe_in_force.
+      if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P0001' && 'message' in error
+        && String(error.message).startsWith('ITEM_IN_ACTIVE_RECIPE')) {
+        throw new AppError(409, 'ITEM_IN_ACTIVE_RECIPE',
+          'This item is used by a recipe in force or waiting for approval; change those recipes first (its base unit and active status cannot change)');
+      }
+      throw error;
+    }
+  }
+
+  private async updateItem(id: string, input: Partial<ItemInput>, auth: AuthContext): Promise<Item | null> {
     if (input.needs_kitchen_approval === undefined) return withTransaction(this.pool, client => this.updateLocked(client, id, input, auth, null));
     for (let attempt = 1; ; attempt += 1) {
       try {

@@ -131,6 +131,8 @@ describe('Roles & permissions — the matrix', () => {
       // POS-4 4.1: "Riders and delivery" after "Customers and credit".
       'Riders and delivery',
       'Kitchen screens',
+      'Recipes',
+      'Production',
       'Administration',
     ]);
 
@@ -144,7 +146,9 @@ describe('Roles & permissions — the matrix', () => {
     expect(box("Change a location's active status", 'Manager')).toBeDisabled();
     expect(box("Change a location's active status", 'Manager')).not.toBeChecked();
     expect(box('Users, password resets, permissions', 'Store Keeper')).toBeDisabled();
-    expect(screen.getAllByText('Owner only')).toHaveLength(4);
+    // RCP-1 4.1: recipe.approve is Owner only (shown locked like the others).
+    expect(box('Approve or reject recipe changes', 'Manager')).toBeDisabled();
+    expect(screen.getAllByText('Owner only')).toHaveLength(5);
 
     expect(box('Create items', 'Manager')).toBeChecked();
     expect(box('List and open items', 'Store Keeper')).toBeChecked();

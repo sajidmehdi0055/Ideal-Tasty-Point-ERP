@@ -135,13 +135,21 @@ export const setupCreateSchema = (kind: SetupKind) => z.object({
   name: nameText(SETUP_NAME_MAX[kind]),
   sort_order: sortOrder.optional(),
 }).strict();
-export const setupPatchSchema = (kind: SetupKind) => z.object({
+const setupPatchFields = (kind: SetupKind) => ({
   name: nameText(SETUP_NAME_MAX[kind]).optional(),
   sort_order: sortOrder.optional(),
   active: z.boolean().optional(),
-}).strict().refine(atLeastOne, AT_LEAST_ONE);
+});
+export const setupPatchSchema = (kind: SetupKind): z.ZodType<SetupPatch> => (kind === 'DEPARTMENT'
+  // RCP-1 (rcp-1-prd-0-contract.md 6.2, 8.6): a department's stock location, or null to clear it.
+  ? z.object({ ...setupPatchFields(kind), stock_location_id: idSchema.nullable().optional() }).strict().refine(atLeastOne, AT_LEAST_ONE)
+  : z.object(setupPatchFields(kind)).strict().refine(atLeastOne, AT_LEAST_ONE));
 export type SetupCreate = { name: string; sort_order?: number | undefined };
-export type SetupPatch = { name?: string | undefined; sort_order?: number | undefined; active?: boolean | undefined };
+export type SetupPatch = {
+  name?: string | undefined; sort_order?: number | undefined; active?: boolean | undefined;
+  /** Departments only (RCP-1 8.6). */
+  stock_location_id?: string | null | undefined;
+};
 
 export const categoryCreateSchema = z.object({
   name: nameText(80),

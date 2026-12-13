@@ -18,6 +18,7 @@ import { nodeId } from '../../src/platform/node.js';
 import { lockScreenText } from '../../src/notifications/push/lock-screen.js';
 import { creditApprovalNeededFacts, creditApprovalResolvedFacts } from '../../src/pos/domain/credit-events.js';
 import { riderOverdueFacts, riderOverdueResolvedFacts } from '../../src/pos/domain/rider-events.js';
+import { recipeChangeNeededFacts, recipeChangeResolvedFacts } from '../../src/inventory/domain/recipe-events.js';
 import { purchaseSubmittedFacts } from '../../src/purchaser/domain/events.js';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -56,6 +57,12 @@ const SAMPLE_FACTS: Record<string, Record<string, unknown>> = {
     handed_at: '2026-12-12T08:45:00.000000Z', due_at: '2026-12-12T09:30:00.000000Z',
   },
   'pos.rider_overdue_resolved': { handover_id: id(10), outcome: 'RECEIVED', by_name: 'Ali', at: AT, counter_name: 'POS 2' },
+  // RCP-1 (rcp-1-prd-0-contract.md 10).
+  'recipe.change_approval_needed': {
+    version_id: id(12), target_kind: 'SIZE', item_name: 'Tikka Pizza', size_name: 'Large', version_no: 3, proposed_by_name: 'Kashif',
+    proposed_role: 'MANAGER', lines_added: 2, lines_removed: 0, lines_changed: 1, change_note: 'More cheese 0.18 kg per owner taste',
+  },
+  'recipe.change_approval_resolved': { version_id: id(12), outcome: 'APPROVED', by_name: 'Imran', at: AT },
   // PUR-1 (pur-1-contract.md 11).
   'po.assigned': {
     purchase_order_id: id(9), po_number: 'PO-000045', supplier_name: 'Hafeez Traders', line_count: 6, assigned_user_id: id(10), assigned_by_name: 'Ali',
@@ -71,6 +78,9 @@ const POS_EVENTS: Record<string, { facts: { safeParse: (v: unknown) => { success
   'pos.credit_approval_resolved': { facts: creditApprovalResolvedFacts },
   'pos.rider_overdue': { facts: riderOverdueFacts },
   'pos.rider_overdue_resolved': { facts: riderOverdueResolvedFacts },
+  // RCP-1 recipe events (Inventory facts outside INVENTORY_EVENTS: their producer is the recipe repository).
+  'recipe.change_approval_needed': { facts: recipeChangeNeededFacts },
+  'recipe.change_approval_resolved': { facts: recipeChangeResolvedFacts },
   'purchaser.purchase_submitted': { facts: purchaseSubmittedFacts },
 };
 
@@ -122,11 +132,45 @@ describe('P1a event and template rules (2.3, 6.1)', () => {
     });
     expect(rendered.title + rendered.body).not.toMatch(/Chicken|12/);
     for (const [type, d] of Object.entries(EVENT_DEFINITIONS)) {
-      if (d.role !== 'RESOLVE' && type !== 'requisition.approval_needed' && type !== 'pos.credit_approval_needed') {
+      if (d.role !== 'RESOLVE' && type !== 'requisition.approval_needed' && type !== 'pos.credit_approval_needed' && type !== 'recipe.change_approval_needed') {
         expect(d.render(SAMPLE_FACTS[type]).actions).toEqual([]);
       }
     }
     expect((EVENT_DEFINITIONS['transfer.arrived'] as { kitchenOnly: boolean }).kitchenOnly).toBe(true);
+  });
+
+  it('RCP-1 recipe change (10, RP-16): Owners only, no quantity / cost / note in title, body, lock screen or resolve; the note only in the payload', () => {
+    const need = EVENT_DEFINITIONS['recipe.change_approval_needed']!;
+    if (need.role === 'RESOLVE') throw new Error('unexpected');
+    expect(need).toMatchObject({ requiredPermission: 'recipe.approve', kind: 'ACTION', kitchenOnly: false });
+    const facts = SAMPLE_FACTS['recipe.change_approval_needed']!;
+    const rendered = need.render(facts);
+    expect(rendered).toEqual({
+      title: 'Recipe change: Tikka Pizza · Large', body: 'v3 by Kashif (Manager) · 2 added, 1 changed',
+      payload: facts, link: `/stock/recipe-approvals?open=${id(12)}`, actions: ['APPROVE', 'REJECT'],
+    });
+    expect(rendered.title + rendered.body).not.toMatch(/cheese|0\.18|kg/);
+    expect(PAYLOAD_ALLOW_LIST['recipe.change_approval_needed']).toContain('change_note');
+    for (const [type, list] of Object.entries(PAYLOAD_ALLOW_LIST)) if (type !== 'recipe.change_approval_needed') expect(list).not.toContain('change_note');
+    const lock = lockScreenText({ id: id(13), event_type: 'recipe.change_approval_needed', kind: 'ACTION', link: rendered.link, actions: rendered.actions,
+      change_seq: '1', payload: rendered.payload });
+    expect(lock).toEqual({ title: 'Recipe change waiting', body: 'Tikka Pizza · Large' });
+    const resolve = EVENT_DEFINITIONS['recipe.change_approval_resolved']!;
+    if (resolve.role !== 'RESOLVE') throw new Error('unexpected');
+    expect(resolve.resolution(SAMPLE_FACTS['recipe.change_approval_resolved'])).toEqual({ outcome: 'APPROVED', by_name: 'Imran', at: AT });
+    expect(recipeChangeResolvedFacts.safeParse({ ...SAMPLE_FACTS['recipe.change_approval_resolved'], change_note: 'x y z' }).success).toBe(false);
+    for (const outcome of ['REJECTED', 'WITHDRAWN']) {
+      expect(recipeChangeResolvedFacts.safeParse({ ...SAMPLE_FACTS['recipe.change_approval_resolved'], outcome }).success).toBe(true);
+    }
+    // The facts schema re-applies the text rules to the note (RP-16 condition 2).
+    for (const bad of [0x202e, 0x2028, 0x2800, 0x07, 0x061c].map(code => `More ${String.fromCodePoint(code)} cheese`)) {
+      expect(recipeChangeNeededFacts.safeParse({ ...facts, change_note: bad }).success).toBe(false);
+    }
+    expect(recipeChangeNeededFacts.safeParse({ ...facts, change_note: ' padded ' }).success).toBe(false);
+    expect(recipeChangeNeededFacts.safeParse({ ...facts, change_note: `zyada ${String.fromCodePoint(0x200c, 0x200f)}paneer` }).success).toBe(true);
+    expect(recipeChangeNeededFacts.safeParse({ ...facts, change_note: null }).success).toBe(true);
+    expect(recipeChangeNeededFacts.safeParse({ ...facts, quantity: '0.18' }).success).toBe(false);
+    expect(recipeChangeNeededFacts.safeParse({ ...facts, cost: '43.50' }).success).toBe(false);
   });
 
   it('POS-3 credit approval (9.2, O-10): title and body without amounts, payload with them, Approve / Reject; resolve facts outcome and who only', () => {

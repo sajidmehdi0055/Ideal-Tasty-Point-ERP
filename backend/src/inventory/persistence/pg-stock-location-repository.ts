@@ -78,6 +78,16 @@ export class PgStockLocationRepository implements StockLocationRepository {
           if (pending.rowCount) {
             throw new AppError(409, 'LOCATION_HAS_PENDING_TRANSFERS', 'Receive or cancel the pending stock transfers of this location first');
           }
+          // RCP-1 (rcp-1-prd-0-contract.md 3.14, 8.6): a location an active POS department deducts at stays active
+          // (the column is POS's; read here only to name the department; trigger stock_location_departments is the backstop).
+          const department = await client.query<{ name: string }>(
+            'SELECT name FROM pos_department WHERE stock_location_id = $1 AND active LIMIT 1', [id],
+          );
+          if (department.rows[0]) {
+            throw new AppError(409, 'LOCATION_LINKED_TO_DEPARTMENT',
+              `This location is the stock location of the department ${department.rows[0].name}; unlink it or switch the department off first`,
+              { department_name: department.rows[0].name });
+          }
           const stock = await client.query(
             `SELECT 1 FROM stock_movement WHERE location_id = $1
              GROUP BY item_id HAVING sum(quantity_delta) <> 0 LIMIT 1`,
@@ -127,6 +137,10 @@ export class PgStockLocationRepository implements StockLocationRepository {
       });
     } catch (error) {
       if (isUniqueViolation(error)) throw duplicateName();
+      if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P0001' && 'message' in error
+        && String(error.message).startsWith('LOCATION_LINKED_TO_DEPARTMENT')) {
+        throw new AppError(409, 'LOCATION_LINKED_TO_DEPARTMENT', 'This location is the stock location of an active POS department');
+      }
       throw error;
     }
   }

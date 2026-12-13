@@ -96,6 +96,7 @@ describe('S-01 real PostgreSQL migration and persistence', () => {
       '202612140005_pos_name_key_spaces',
       '202612140010_pos_bills_payments_shifts',
       '202612150010_pos_riders_delivery',
+      '202612160030_inventory_recipes_production',
       '202612170010_purchaser_pur1',
     ]);
     // Re-running the same authoritative command against an up-to-date schema

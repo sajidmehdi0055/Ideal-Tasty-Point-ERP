@@ -42,6 +42,9 @@ export const MOVEMENT_TYPES = [
   'TRANSFER_RETURN',
   // ADR-0018: the extra received over the sent quantity, taken out of the sending location.
   'TRANSFER_EXCESS_OUT',
+  // RCP-1 / PRD-0 (rcp-1-prd-0-contract 2.2, 8.8): an Upper Kitchen batch and its reversal.
+  'PRODUCTION_OUTPUT',
+  'PRODUCTION_REVERSAL',
 ] as const;
 export type MovementType = (typeof MOVEMENT_TYPES)[number];
 

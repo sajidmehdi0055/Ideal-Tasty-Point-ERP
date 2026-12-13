@@ -246,7 +246,9 @@ export const apiClient = {
       ...(options.headers ? { headers: options.headers } : {}),
     }),
   patch: <T>(path: string, body: unknown) => request<T>(path, { method: 'PATCH', body: JSON.stringify(body) }),
-  put: <T>(path: string, body: unknown) => request<T>(path, { method: 'PUT', body: JSON.stringify(body) }),
+  /** `options.headers` as for `post` (RCP-1: `Idempotency-Key` on `PUT /api/inventory/recipes/:targetId`). */
+  put: <T>(path: string, body: unknown, options: { headers?: Record<string, string> } = {}) =>
+    request<T>(path, { method: 'PUT', body: JSON.stringify(body), ...(options.headers ? { headers: options.headers } : {}) }),
   /** A write that also needs the answer's headers (POS-1: `X-Menu-Version` on every menu save). */
   writeWithHeaders: <T>(method: 'POST' | 'PATCH' | 'PUT', path: string, body: unknown) =>
     send<T>(path, { method, body: JSON.stringify(body) }, true),

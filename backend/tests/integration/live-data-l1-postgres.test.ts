@@ -628,6 +628,7 @@ describe('Live data L1: transfers and demands (real PostgreSQL)', () => {
         await otherAdmin.query(`DROP SCHEMA ${other} CASCADE`);
         await otherAdmin.end();
       }
-    });
+      // RCP-1 (rcp-1-prd-0-contract.md 13.2 item 18, RP-18): one more later migration to roll back one CLI process at a time.
+    }, 180_000);
   });
 });

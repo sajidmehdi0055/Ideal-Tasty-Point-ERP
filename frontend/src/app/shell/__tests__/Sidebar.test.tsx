@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SidebarPanel, SidebarRail, type SidebarPanelVariant } from '../Sidebar';
 import { navSectionsFor } from '../nav-items';
 import type { Role } from '../../../lib/auth-types';
 import { defaultPermissions } from '../../../test/permissions';
+import { setNavBadge } from '../../../lib/nav-badges';
 
 function renderPanel(variant: SidebarPanelVariant, collapsed: string[] = [], role: Role = 'MANAGER') {
   return render(
@@ -99,6 +100,29 @@ describe('SidebarRail', () => {
     expect(screen.getByRole('link', { name: 'Suppliers' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Purchases & Rates' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Pin sidebar' })).toBeInTheDocument();
+  });
+
+  it('shows the sidebar counts on the collapsed rail too (Recipe approvals waiting, Riders late; QA Nit-1)', () => {
+    render(
+      <MemoryRouter>
+        <SidebarRail sections={navSectionsFor(defaultPermissions('OWNER'))} onExpand={vi.fn()} expandLabel="Pin sidebar" />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByTestId('rail-badge-/stock/recipe-approvals')).not.toBeInTheDocument();
+    act(() => {
+      setNavBadge('/stock/recipe-approvals', 3);
+      setNavBadge('/pos/riders', 12);
+    });
+    expect(screen.getByTestId('rail-badge-/stock/recipe-approvals')).toHaveTextContent('3');
+    expect(screen.getByRole('link', { name: 'Recipe approvals, 3 waiting' })).toBeInTheDocument();
+    expect(screen.getByTestId('rail-badge-/pos/riders')).toHaveTextContent('9+');
+    expect(screen.getByRole('link', { name: 'Riders, 12 late' })).toBeInTheDocument();
+    act(() => {
+      setNavBadge('/stock/recipe-approvals', 0);
+      setNavBadge('/pos/riders', 0);
+    });
+    expect(screen.queryByTestId('rail-badge-/stock/recipe-approvals')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Recipe approvals' })).toBeInTheDocument();
   });
 });
 

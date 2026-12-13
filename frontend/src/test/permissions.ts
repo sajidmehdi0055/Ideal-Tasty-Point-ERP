@@ -80,6 +80,12 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   'pos.rider.alert': ['pos.rider.view'],
   'pos.delivery.charge.edit': ['pos.order.create'],
   'pos.day.close.override': ['pos.day.manage'],
+  // RCP-1 / PRD-0 (docs/engineering/rcp-1-prd-0-contract.md 4.1).
+  'recipe.view': ['item.view'],
+  'recipe.manage': ['recipe.view', 'pack_variant.view'],
+  'recipe.approve': ['recipe.view'],
+  'production.batch.view': ['location.view', 'item.view'],
+  'production.batch.record': ['production.batch.view'],
 };
 
 const entry = (group: string, code: string, label: string, owner_only = false): CatalogEntry => ({
@@ -165,6 +171,11 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Riders and delivery', 'pos.delivery.charge.edit', 'Change or remove the delivery charge of one order (with a reason)'),
   entry('Kitchen screens', 'kds.ticket.view', "See department tickets (a department screen: only its own department)"),
   entry('Kitchen screens', 'kds.ticket.ready', 'Mark tickets or lines Ready and take a Ready back'),
+  entry('Recipes', 'recipe.view', 'See menu recipes, their history and waiting changes'),
+  entry('Recipes', 'recipe.manage', "Enter and change menu recipes (after a recipe's first version, a change by anyone but an Owner waits for the Owner)"),
+  entry('Recipes', 'recipe.approve', 'Approve or reject recipe changes', true),
+  entry('Production', 'production.batch.view', 'See batch entries (a Kitchen login: its own kitchen)'),
+  entry('Production', 'production.batch.record', 'Record a batch made in a kitchen and reverse a wrong one'),
   entry('Administration', 'users.manage', 'Users, password resets, permissions', true),
   entry('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
 ];
@@ -172,9 +183,9 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
 export const ALL_CODES: PermissionCode[] = PERMISSION_CATALOG.map(item => item.code);
 export const GRANTABLE_CODES: PermissionCode[] = PERMISSION_CATALOG.filter(item => !item.owner_only).map(item => item.code);
 
-/** ADR-0019 D-02 Kitchen starting values (migrations 202612090020 + 202612090050). */
+/** ADR-0019 D-02 Kitchen starting values (migrations 202612090020 + 202612090050), RCP-1 4.1 adds production.batch.view only (m-1). */
 export const KITCHEN_CODES: PermissionCode[] = [
-  'item.view', 'location.view', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create',
+  'item.view', 'location.view', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create', 'production.batch.view',
 ];
 
 /** ADR-0019 OQ-5 Store Keeper starting values (migrations 202612090040 counts + 202612090050 demands). */

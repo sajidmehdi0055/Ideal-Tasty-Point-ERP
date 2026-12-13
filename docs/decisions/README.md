@@ -35,6 +35,7 @@ Use ADR-0001-short-title.md and subsequent unique numbers for new records. Inven
 | [2026-10-03](2026-10-03-erp-review-fixes.md) | ERP review fixes | 2026-10-03 |
 | [2026-12-08](2026-12-08-claude-only-development.md) | Claude-only development | 2026-12-08 |
 | [2026-12-09](2026-12-09-team-roadmap-merge-authority.md) | Team, roadmap and merge authority | 2026-12-09 |
+| [2026-12-14](2026-12-14-combined-review-gate.md) | Combined QA + Security review gate, except money changes | 2026-12-14 |
 
 ## Record template
 

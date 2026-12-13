@@ -119,6 +119,8 @@ describe('Users → Permissions', () => {
       // POS-4 4.1: "Riders and delivery" after "Customers and credit".
       'Riders and delivery',
       'Kitchen screens',
+      'Recipes',
+      'Production',
     ]);
 
     // Blocked on top of the role: role ✓, Block chosen, result –.

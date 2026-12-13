@@ -38,6 +38,9 @@ export function lockScreenText(row: PushNotificationRow): { title: string; body:
     case 'pos.rider_overdue':
       // POS-4 9.3: no amount, no customer.
       return { title: 'Rider late', body: `${s(p.rider_name)} · order #${n(p.order_number)}` };
+    case 'recipe.change_approval_needed':
+      // RCP-1 10 (RP-16): item and size only; no names, no quantities, no note.
+      return { title: 'Recipe change waiting', body: `${s(p.item_name)} · ${s(p.size_name)}` };
     default:
       return { title: 'New notification', body: 'Open the ERP to see it' };
   }

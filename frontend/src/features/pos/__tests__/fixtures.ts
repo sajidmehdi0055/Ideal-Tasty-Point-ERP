@@ -21,13 +21,13 @@ export const T0 = '2026-12-12T09:00:00.000Z';
 export const T1 = '2026-12-12T10:30:00.000Z';
 
 export const DEPT_PIZZA: DepartmentRow = {
-  id: 'd1', name: 'Pizza', sort_order: 0, active: true, created_at: T0, updated_at: T0, active_item_count: 1,
+  id: 'd1', name: 'Pizza', sort_order: 0, active: true, created_at: T0, updated_at: T0, active_item_count: 1, stock_location_id: null,
 };
 export const DEPT_DRINKS: DepartmentRow = {
-  id: 'd2', name: 'Cold drinks', sort_order: 1, active: true, created_at: T0, updated_at: T0, active_item_count: 2,
+  id: 'd2', name: 'Cold drinks', sort_order: 1, active: true, created_at: T0, updated_at: T0, active_item_count: 2, stock_location_id: null,
 };
 export const DEPT_OFF: DepartmentRow = {
-  id: 'd3', name: 'Tandoor', sort_order: 2, active: false, created_at: T0, updated_at: T0, active_item_count: 0,
+  id: 'd3', name: 'Tandoor', sort_order: 2, active: false, created_at: T0, updated_at: T0, active_item_count: 0, stock_location_id: null,
 };
 
 export const COUNTER_1: SetupRow = { id: 'k1', name: 'POS 1', sort_order: 0, active: true, created_at: T0, updated_at: T0 };
