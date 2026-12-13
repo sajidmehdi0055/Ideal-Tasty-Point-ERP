@@ -1463,7 +1463,8 @@ interface PosOrder extends PosOrderRow {
   area_delivery_charge: Money;                           // the area's charge the order took; "0.00" unless DELIVERY
   delivery_charge: Money;                                // the charge now (pos_order_delivery_charge): the bill takes it
   delivery_charge_changes: DeliveryChargeChange[];       // oldest first; [] when never changed (PKQ-41)
-  rider_handover: RiderHandoverBrief | null;             // no phone / address here (review MINOR-3; the order's own fields have them)
+  rider_handover: RiderHandoverBrief | RiderHandoverRef | null;   // no phone / address here (review MINOR-3; the order's own fields have them);
+                                                         // RiderHandoverRef for a caller without pos.rider.view (22, MINOR-1)
 }
 
 /** PKQ-41: one change of an order's delivery charge. */
@@ -1494,6 +1495,8 @@ interface RiderHandover {
 /** Review MINOR-3: the customer's phone and address appear only in RiderSlip, RiderOutstanding and customer_bills (Receipt).
  *  Everywhere else (409 bodies, day-close blockers, the hand-over history, PosOrder.rider_handover) the brief shape is used. */
 type RiderHandoverBrief = Omit<RiderHandover, 'customer_phone' | 'delivery_address'>;
+/** 22 (review fix MINOR-1): PosOrder.rider_handover for a caller without pos.rider.view — no rider name, no amounts, no slip or receipt. */
+type RiderHandoverRef = Pick<RiderHandoverBrief, 'rider_id' | 'status'>;
 interface ChangeOut { slip_id: string; slip_number: number; amount: Money; handed_at: string; handed_by_name: string; counter_name: string }
 interface RiderOutstanding { rider: RiderRow; handovers: RiderHandover[]; change: ChangeOut[]; server_time: string }   // OUT only; oldest due first
 
@@ -1528,12 +1531,15 @@ interface Receipt { /* POS-3 fields … */ delivery_charge: Money; delivery_char
 /** POS-3 DayCloseBlockers + riders out (6.10). */
 interface RidersOut {
   count: number;                                              // hand-overs OUT + change slips not back, branch-wide (any day)
-  handovers: RiderHandoverBrief[];                            // ≤ 50, oldest due first
-  change: (ChangeOut & { rider_name: string })[];
+  handovers: RiderHandoverBrief[];                            // ≤ 50, oldest due first; the rest = confirm.handovers − handovers.length
+  change: (ChangeOut & { rider_name: string })[];             // ≤ 50, oldest first; the rest = confirm.change_slips − change.length (22, Nit-1)
   riders: { rider_id: string; name: string; out_orders: number; orders_due: Money; change_out: Money; outstanding: Money }[];
-  confirm: { handovers: number; orders_due: Money; change_slips: number; change_out: Money };   // what the closer confirms (6.10)
-  can_close_with_riders_out: boolean;                         // the caller holds pos.day.close.override
+  confirm: { handovers: number; orders_due: Money; change_slips: number; change_out: Money; out_digest: string } | null;
+                                                              // what the closer confirms (6.10; out_digest: 19.1 MINOR-2)
+  can_close_with_riders_out: boolean;                         // the caller holds pos.day.close.override and pos.rider.view (22)
 }
+/** 22 (review fix MINOR-1): a caller without pos.rider.view gets only the count:
+ *  { count, handovers: [], change: [], riders: [], confirm: null, can_close_with_riders_out: false }. */
 ```
 
 ### 6.3 `GET /api/pos/start` (POS-3, extended)
@@ -1599,6 +1605,7 @@ Errors: `404 POS_RIDER_NOT_FOUND`, `404 RIDER_HANDOVER_NOT_FOUND` / `RIDER_SLIP_
 | `GET /api/pos/rider-slips/:id` | `pos.rider.view` | `200 RiderSlip` (reprint: not counted [DEFAULT, O-14]); `404 RIDER_SLIP_NOT_FOUND` |
 | `GET /api/pos/rider-receipts?day_id&rider_id&limit&cursor` | `pos.rider.view` | `200 RiderReceipt[]` newest first |
 | `GET /api/pos/rider-receipts/:id` | `pos.rider.view` | `200 RiderReceipt` (reprint, printed "DUPLICATE", not counted); `404 RIDER_RECEIPT_NOT_FOUND` |
+| `GET /api/pos/orders/handover-candidates` (22, Nit-2) | `pos.delivery.handover` | `200 PosOrderRow[]` — the OPEN day's DELIVERY orders with a delivery area, no hand-over and no credit approval waiting, kitchen status READY or DONE; oldest first, ≤ 50; no OPEN day → `[]` |
 
 ### 6.9 Bill settings (POS-3 6.9, extended)
 
@@ -1762,6 +1769,7 @@ Change is given only from the giver's **own OPEN shift** (PKQ-09a "jis cashier n
 ### 10.2 Day close with riders out (PKQ-43)
 
 - **Who:** with any hand-over OUT or any change not back (of this day or carried from an earlier one), only a holder of `pos.day.close.override` (Owner, Manager) closes the day, after confirming the list; a Cashier gets `409 DAY_HAS_RIDERS_OUT` with `can_close_with_riders_out: false` [DEFAULT]. With nobody out, POS-2 / POS-3 rules unchanged (a Cashier may close, PKQ-28).
+- **What a caller without `pos.rider.view` sees (22, MINOR-1):** `riders_out` carries only `count` (lists empty, `confirm: null`, `can_close_with_riders_out: false`); the dialog says how many are out and that a Manager or the Owner closes the day. Without the view there is nothing to confirm, so such a caller cannot close with riders out even when holding the override.
 - **The dialog** lists riders out (rider, orders, amount, change, late since, "carried from 12 Dec") with **Receive** (needs the closer's own open shift: Receive → close shifts → close the day) and, for a holder of the code, **"Close the day — carry Rs 2,600 to tomorrow"**, which repeats the list and asks once more ("Imran: 2 orders Rs 2,100 + change Rs 500 …; this money will be received tomorrow"); the request sends the confirmed figures (6.10).
 - **What carries:** the hand-overs stay OUT with their order, slip, area, due time and day; the change stays on the rider; POS_RIDER rows and the outstanding list keep showing them (carried ones marked); the late alert still fires at its due time (scheduled in the outbox, 9; the close does not touch it); the tax lock (O-16) stays while unpaid ones are out.
 - **When he pays** (any later day, any POS with an open shift): the receipt and its bills go into **that** day's receiving shift (5.4, 8.1); his change back into that shift; nothing is written into the closed day.
@@ -2127,3 +2135,32 @@ Backend (`/opt/node24`, Node 24): full suite **77 files, 1 625 tests passed** (4
 Frontend: full suite **101 files, 1 229 tests passed** (233 s). The first full run had one failure outside POS-4, `RolesPermissionsPage.test.tsx` "a group tick box … shows 'some' when mixed" (`indeterminate` read right after the first render, set in a passive effect): it passed alone three times and in the full re-run; recorded as a flaky test under load, not changed here (permissions module). `typecheck`, `lint` clean; `build` passes: `order` 131.95 kB (gzip 36.38; 131.35 / 36.09 before the fixes of 21.2), `pay` 76.40 kB (19.06), `cart` 62.67 kB (18.21), `index` 75.22 kB (23.24), `vendor` 314.27 kB (99.29), CSS 50.94 kB (10.58).
 
 The temporary shape-check file (the 117 typed literals) and the smoke script stay outside the repository; the throwaway databases and role were dropped.
+
+---
+
+## 22. Review fixes (independent Security review of 7497004: PASS WITH NOTES; branch `feat/pos-4`, 2026-12-13)
+
+Each fix below is the Master's decision on a finding of the review; no business rule, permission code, threshold or database object changed (no migration). Shapes changed in 6.2 / 6.8 / 10.2 as marked "(22)".
+
+| Finding | Fix | Tests |
+|---|---|---|
+| **MINOR-1** a Cashier without `pos.rider.view` still saw rider names and amounts in (a) the day-close 409 body `blockers.riders_out` and (b) `PosOrder.rider_handover` (decision: reduce) | (a) `readRidersOut` takes the caller's `pos.day.close.override` **and** `pos.rider.view`; without the view it returns `{ count, handovers: [], change: [], riders: [], confirm: null, can_close_with_riders_out: false }` (only the figures query runs). Every day-close answer carries this shape for such a caller (all four 409s and the riders-guard race re-read). The close itself compares the confirmation only against figures the caller could see: without the view nothing matches, so the close stays refused with riders out. `can_close_with_riders_out` = override **and** view (a custom role with the override but the view denied gets `false`: it has nothing to confirm; the shipped roles give the override only to Owner and Manager, who hold the view). (b) `viewOrder` (the same view function as the credit view, POS-3 21) reduces `rider_handover` to `{ rider_id, status }` (`RiderHandoverRef`) for every answer that carries a `PosOrder` (order detail, Done, delivery charge change, the order of create / add lines / pay answers). Frontend: `RidersOut.confirm` nullable; the day-close dialog shows "n deliveries or change are still out with riders" and the Manager / Owner sentence, no names, amounts or carry button, and sends no `riders_out_confirm`; the order detail shows "With a rider — the rider pays at any POS" / "Delivered by a rider" (or the rider's name from POS_RIDER rows when held), never a slip, time or amount; `isHandoverBrief` tells the shapes apart. | backend `pos-riders-postgres.test.ts`: the NoRider Cashier's order detail `rider_handover` = `{ rider_id, status: 'OUT' }` (the Cashier with the view gets the brief); the NoRider Cashier's close and a Manager with `pos.rider.view` DENY sending the right figures → `409 DAY_HAS_RIDERS_OUT` with the reduced `riders_out`. Frontend `PosRiders.test.tsx` (detail OUT / SETTLED reduced), `PosRidersPages.test.tsx` (count-only riders-out block, no carry, close body `{}`) |
+| **MINOR-2** the rider-late resolve's `at` came from the API's clock (`new Date()`) | `rider-receipt.ts`: the settle `UPDATE … RETURNING ts(settled_at)` (the guard stamps `clock_timestamp()`); the resolve facts' `at` is that value (ISO, UTC, microseconds, as every POS time) | `pos-riders-postgres.test.ts` (rider late): the resolve event's `facts.at` equals the hand-over's `settled_at` formatted by the database |
+| **Nit-1** the day-close change-slip list had no limit | `LIMIT 50` (oldest first), as the hand-overs; the "more" count is derived the same way as for hand-overs: `confirm.change_slips − change.length` (no new field) | `pos-riders-postgres.test.ts` (review fixes): 51 change slips out → `change` 50, `confirm.change_slips` ≥ 51; `handovers` 50 with `confirm.handovers` > 50 |
+| **Nit-2** the hand-over dialog offered only the board's In kitchen / Ready rows, not delivery orders already Done but not handed over | No existing listing fits (`GET /api/pos/orders?state=DONE` cannot filter by type or hand-over, so the newest 50 Done could be all takeaways), so **one small read is added** (6.8): `GET /api/pos/orders/handover-candidates`, `pos.delivery.handover`, `200 PosOrderRow[]` of the OPEN day: DELIVERY, with an area (MAJOR-1: never one without), no hand-over, no credit approval waiting, READY or DONE, oldest first, ≤ 50. The dialog reads it once when it opens (F-6 extended) and lists those rows after the board's, one row per order (the board's live row wins, so a row the board shows with a rider is not offered); a Done row is handed over without the PKQ-31 confirmation (7.1: already Done skips the Done write); a row handed over meanwhile elsewhere is refused by the server with `ALREADY_HANDED_OVER` (line marked, 14.3). Note: a Done delivery order the customer collected himself ("Customer collected (Done)") has no hand-over either, so it is offered too; the cashier does not tick it. "The cashier's orders": the list is the branch's open day, as the board (rows carry no taker). | backend `pos-riders-postgres.test.ts`: Ready and Done delivery orders listed, in-kitchen / takeaway not, both leave the list once handed over (the Done one handed over without `confirm_not_ready`); the row equals the `GET /api/pos/orders?state=DONE` row; `403` for Store Keeper, Kitchen and a Cashier with `pos.delivery.handover` DENY, `STATION_NOT_ALLOWED` for a department screen; another branch `[]`. Frontend `PosRiders.test.tsx`: a Done delivery order from the server is offered and sent (`order_ids: ['o9', 'o11']`, no `confirm_not_ready`), takeaway / with-rider / duplicate rows are not, one read per dialog |
+
+### 22.1 Independent QA of 7497004 (PASS WITH NOTES): fixes
+
+| Finding | Fix | Tests |
+|---|---|---|
+| **QA MINOR-1** Receive dialog: Enter closed it (the close button had the first focus: the Modal focuses on open, before the rider's lines are read) | When the lines arrive (once), the first enabled line tick box takes the focus, so Enter = Receive (14.5) | `PosRiders.test.tsx`: the first line has the focus, Enter → one receipt (fails without the fix) |
+| **QA MINOR-2** Shifts detail dialog (Manager): tile labels cut ("Change…", "Cash fr…") and values broken between "Rs" and the number at 1366 / 1920 | `ShiftFiguresView` gains `compact` (used by the Shifts detail dialog): at most three columns and wrapping labels whatever the screen width; values never wrap (every tile). My shift keeps the page grid | `PosRidersPages.test.tsx` (compact grid, wrapping labels, nowrap values; My shift grid unchanged), `PosShifts.test.tsx` (the dialog is compact, My shift is not) |
+| **QA MINOR-3** day close: a confirmation refused because the riders-out list changed meanwhile was not explained; no tokens per rider | The dialog says "What is out with riders changed since you confirmed — check and confirm again" (a `DAY_HAS_RIDERS_OUT` after a confirmed carry, or a later refusal whose `riders_out.confirm` differs) until the list is confirmed again; each rider's line lists his orders ("Token 24, Token 23", "#1044" without a token, "and n more" past the 50 listed) | `PosRidersPages.test.tsx` |
+| **QA MINOR-4** (Master's decision) an order with a rider showed only the items total | A delivery order **OUT** with a rider shows "Collect Rs …" — the slip's amount (bill total with the delivery charge), "Rs 0" when paid before the hand-over — on the board rows and in the order detail ("Out with Imran · Collect Rs 1,850", the rider line "paid before · collect Rs 0"); every other row keeps POS-3's items total. POS_ORDER carries no bill amount (live-data contract), so the Counter reads `GET /api/pos/rider-handovers?status=OUT` (6.8, `pos.rider.view`, ≤ 500) **only while some rider has orders out**, and again whenever a POS_RIDER row with orders out changes; with nobody out the Counter still opens with one request (6.3). Without `pos.rider.view` nothing is read (MINOR-1): the items total stays | `PosRiders.test.tsx` (Unpaid row, paid-before Done row, plain row; the detail line) |
+| **QA MINOR-5** the rider picker (role `radio` buttons) ignored the arrow keys | Radio pattern: one Tab stop (the chosen rider, else the first), the arrow keys move to the next / previous rider (wrapping) and choose it | `PosRiders.test.tsx` |
+| **QA note, POS-3 bug** (Master's decision: fix here): on a fresh database an Owner who added Card / JazzCash before the first day start left the branch without Cash and Credit for good ("Cash and Credit exist once") | `seedPaymentMethods`: each of Cash and Credit is added whenever its kind is missing — at day start (also repairs a branch already in that state) and before a new method is added; Card only with the branch's very first methods (day start). The unique indexes `pos_payment_method_one_cash` / `_one_credit` and `ON CONFLICT DO NOTHING` keep it safe against a concurrent call. No migration | `pos-riders-postgres.test.ts`: JazzCash first on a fresh branch → Cash, Credit, JazzCash; a branch with only JazzCash (old state) → day start adds Cash and Credit once; a rider receipt there defaults to Cash |
+| Test flake found by this branch's full run | The privacy checks `/…|850/` and `/1000|…/` matched an amount inside a UUID ("…c850b"); they now match the amount as a word (`\b850\b`, `\b1000\b`) | — |
+
+### 22.2 Checks run (2026-12-13, on this branch)
+
+See the commit messages and the Master's report for the numbers of this run.
