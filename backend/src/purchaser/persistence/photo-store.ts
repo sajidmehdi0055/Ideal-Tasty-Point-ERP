@@ -34,6 +34,8 @@ export const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).dige
 
 export async function storePhoto(
   pool: Pool, storage: PhotoStorage, auth: AuthContext, key: string, originalSize: number, type: ImageType, image: StrippedImage, caps: PhotoCaps,
+  /** 7.4: told about a file written for a row that failed (removed, or left unreferenced when the account may not delete). */
+  onOrphan: (storagePath: string, removed: boolean) => void = () => undefined,
 ): Promise<{ photo: PhotoRef; replay: boolean }> {
   const digest = sha256(image.bytes);
   return withTransaction(pool, async client => {
@@ -86,7 +88,7 @@ export async function storePhoto(
       );
       return { photo: toRef(inserted.rows[0]!), replay: false };
     } catch (error) {
-      await storage.tryRemove(storagePath);
+      onOrphan(storagePath, await storage.tryRemove(storagePath));
       throw error;
     }
   });

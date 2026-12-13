@@ -177,22 +177,30 @@ export interface StoreStockRow { item_id: string; store_id: string; store_name: 
 
 export async function storeStockOfAssignedItems(client: Reader, branchId: string, userId: string, poId: string): Promise<StoreStockRow[]> {
   const result = await client.query<StoreStockRow>({
-    name: 'inventory-purchaser-store-stock-v1',
+    // The reference SQL of 5.1, reshaped (not widened): the movements are summed per item and location
+    // first (a hash aggregate over few groups), then the locations are mapped to their STORE.
+    name: 'inventory-purchaser-store-stock-v2',
     text: `WITH my_items AS (
   SELECT DISTINCT l.item_id FROM purchase_order po
   JOIN purchase_order_line l ON l.purchase_order_id = po.id AND l.revision = po.revision
   WHERE po.id = $3 AND po.branch_id = $1 AND po.assigned_purchaser_id = $2 AND po.status IN ('ISSUED', 'PARTIALLY_RECEIVED')
+), store_of AS (
+  SELECT l.id AS location_id, CASE WHEN l.location_type = 'STORE' THEN l.id ELSE p.id END AS store_id
+  FROM stock_location l LEFT JOIN stock_location p ON p.id = l.parent_id
+  WHERE l.branch_id = $1 AND (l.location_type = 'STORE' OR (l.location_type = 'FREEZER' AND p.location_type = 'STORE'))
+), sums AS (
+  SELECT m.item_id, m.location_id, sum(m.quantity_delta) AS quantity
+  FROM stock_movement m
+  WHERE m.item_id IN (SELECT item_id FROM my_items) AND m.location_id IN (SELECT location_id FROM store_of)
+  GROUP BY m.item_id, m.location_id
 )
-SELECT m.item_id, st.id AS store_id, st.name AS store_name, sum(m.quantity_delta)::text AS quantity
-FROM my_items i
-JOIN stock_movement m ON m.item_id = i.item_id
-JOIN stock_location l ON l.id = m.location_id AND l.branch_id = $1
-LEFT JOIN stock_location p ON p.id = l.parent_id
-JOIN stock_location st ON st.id = CASE WHEN l.location_type = 'STORE' THEN l.id
-                                       WHEN l.location_type = 'FREEZER' AND p.location_type = 'STORE' THEN p.id END
+SELECT s.item_id, st.id AS store_id, st.name AS store_name, sum(s.quantity)::text AS quantity
+FROM sums s
+JOIN store_of x ON x.location_id = s.location_id
+JOIN stock_location st ON st.id = x.store_id
 WHERE st.active
-GROUP BY m.item_id, st.id, st.name
-ORDER BY m.item_id, st.name`,
+GROUP BY s.item_id, st.id, st.name
+ORDER BY s.item_id, st.name`,
     values: [branchId, userId, poId],
   });
   return result.rows;

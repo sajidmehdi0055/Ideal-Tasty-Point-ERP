@@ -101,7 +101,8 @@ export function registerPhotoRoutes(app: FastifyInstance, options: PhotoRouteOpt
         if (error instanceof ImageInvalid) throw new AppError(400, 'PHOTO_INVALID', 'This photo could not be read. Take it again with the camera.');
         throw error;
       }
-      const result = await storePhoto(options.pool, options.storage, auth, key, body.length, sniffed, image, options.caps);
+      const result = await storePhoto(options.pool, options.storage, auth, key, body.length, sniffed, image, options.caps,
+        (storagePath, removed) => request.log.warn({ storagePath, removed }, 'Bill photo file written for a row that was not saved'));
       request.log.debug({ photoId: result.photo.id, counters: image.counters }, 'Bill photo metadata stripped');
       return reply.code(result.replay ? 200 : 201).send({ photo: result.photo });
     });
