@@ -273,7 +273,8 @@ export function carriedText(carried: NonNullable<BusinessDay['riders_carried']>)
 }
 
 /** The figures of two confirmations match (the digest too, when both carry one). */
-export function sameConfirm(a: RidersOutConfirm, b: RidersOutConfirm): boolean {
+export function sameConfirm(a: RidersOutConfirm, b: RidersOutConfirm | null): boolean {
+  if (b === null) return false;
   return (
     a.handovers === b.handovers &&
     a.change_slips === b.change_slips &&
@@ -308,6 +309,19 @@ function RidersOutList({
   onBack: () => void;
   onConfirm: () => void;
 }) {
+  // Review fix MINOR-1 (22): a caller without pos.rider.view gets only the count (no names, no amounts, nothing to confirm).
+  if (out.confirm === null) {
+    return (
+      <section className="flex flex-col gap-1" aria-label="Riders out" data-testid="riders-out">
+        <p className="font-semibold text-warning-700" data-testid="riders-out-count">
+          {out.count} {out.count === 1 ? 'delivery or change is' : 'deliveries or change are'} still out with riders.
+        </p>
+        <p className="text-[12.5px] font-medium text-ink" data-testid="riders-out-manager">
+          Riders are still out. A Manager or the Owner can close the day with riders out; what they owe carries to the next day.
+        </p>
+      </section>
+    );
+  }
   const carry = sumMoney([out.confirm.orders_due, out.confirm.change_out]);
   const lines = out.riders.map(rider => {
     const theirs = out.handovers.filter(handover => handover.rider_id === rider.rider_id);

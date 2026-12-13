@@ -89,6 +89,25 @@ describe('Day close with riders out (10.2, 14.8; PKQ-43)', () => {
     expect(within(dialog).queryByRole('button', { name: /carry/ })).not.toBeInTheDocument();
   });
 
+  it('review fix MINOR-1 (22): without pos.rider.view the refusal carries only the count — no names, no amounts, no carry button', async () => {
+    const reduced = { ...blockers(false), riders_out: { count: 3, handovers: [], change: [], riders: [], confirm: null, can_close_with_riders_out: false } };
+    const api = stubApi({ 'GET /api/pos/days': () => json([DAY]), 'POST /api/pos/days/day1/close': () => apiError(409, 'DAY_HAS_RIDERS_OUT', 'out', { blockers: reduced }) });
+    const user = userEvent.setup();
+    renderWithAuth(<DaysPage />, { role: 'CASHIER', route: '/pos/days', permissions: defaultPermissions('CASHIER').filter(code => !code.startsWith('pos.rider') && code !== 'pos.delivery.handover') });
+    await user.click(within(await screen.findByTestId('day-day1')).getByRole('button', { name: 'Close day' }));
+    const dialog = screen.getByRole('dialog', { name: 'Close the day?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Close day' }));
+    const out = await within(dialog).findByTestId('riders-out');
+    expect(within(out).getByTestId('riders-out-count')).toHaveTextContent('3 deliveries or change are still out with riders.');
+    expect(within(out).getByTestId('riders-out-manager')).toHaveTextContent('A Manager or the Owner can close the day with riders out');
+    expect(out).not.toHaveTextContent(/Rs|Imran/);
+    expect(within(dialog).queryByRole('button', { name: /carry/ })).not.toBeInTheDocument();
+    // Close again: nothing to confirm is sent.
+    await user.click(within(dialog).getByRole('button', { name: 'Close day' }));
+    await waitFor(() => expect(api.calls('POST', '/api/pos/days/day1/close')).toHaveLength(2));
+    expect(api.calls('POST', '/api/pos/days/day1/close')[1]!.body).toEqual({});
+  });
+
   it('the four lists: riders out beside unpaid orders and open shifts; a confirmed carry is sent again with the next Close', async () => {
     let attempt = 0;
     const four = { ...blockers(true), unpaid_orders: { count: 1, orders: [{ ...H1, id: 'o5', order_number: 1030, token_no: 12, business_day_id: 'day1', order_type: 'TAKEAWAY', table_name: null, customer_name: null, counter_name: 'POS 1', kitchen_status: 'DONE', tickets_total: 1, tickets_ready: 1, items_total: '240.00', created_at: DAY.opened_at, ready_at: null, done_at: null, live_version: '3', payment_state: 'UNPAID', rider_id: null }] } };

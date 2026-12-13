@@ -9,7 +9,7 @@ import { formatMoney, formatRs, paisaOf } from '../money';
 import { sumMoney } from '../riders/rider-math';
 import { DeliveryChargeDialog } from '../riders/DeliveryChargeDialog';
 import { BillReceipt, TokenSlip } from '../pay/receipt/Receipts';
-import { isFullCreditRequest, type Bill, type CreditRequestStatus, type OrderLine, type OrderTicket, type PosOrder, type PosOrderRow } from '../types';
+import { isFullCreditRequest, isHandoverBrief, type Bill, type CreditRequestStatus, type OrderLine, type OrderTicket, type PosOrder, type PosOrderRow } from '../types';
 import { PrintSlip } from './KitchenSlip';
 import { KitchenStatusBadge, ORDER_TYPE_LABELS, orderHandle, orderLabel, PaymentBadge, Urdu } from './shared';
 
@@ -332,7 +332,9 @@ function DeliveryBlock({
   notice: string | null;
 }) {
   const handover = order.rider_handover;
-  const rider = handover ? (riderName?.(handover.rider_id) ?? handover.rider_name) : order.rider_id ? riderName?.(order.rider_id) : undefined;
+  // Review fix MINOR-1 (22): without pos.rider.view the hand-over is only { rider_id, status } (no name, slip or amount).
+  const full = isHandoverBrief(handover) ? handover : null;
+  const rider = handover ? (riderName?.(handover.rider_id) ?? full?.rider_name) : order.rider_id ? riderName?.(order.rider_id) : undefined;
   return (
     <section aria-label="Delivery" className="mt-4 flex flex-col gap-2 rounded-control border border-line px-3 py-3" data-testid="delivery-block">
       <h3 className="text-[13px] font-bold uppercase tracking-wide text-ink-secondary">Delivery</h3>
@@ -366,17 +368,30 @@ function DeliveryBlock({
           {notice}
         </p>
       ) : null}
-      {handover ? (
+      {handover && !full ? (
         <p className="text-[13.5px] text-ink" data-testid="detail-rider">
           {handover.status === 'OUT' ? (
             <>
-              With <strong>{rider}</strong> · slip {handover.slip_number} · handed {formatTime(handover.handed_at)} by {handover.handed_by_name} · due{' '}
-              {formatTime(handover.due_at)} · {handover.paid_before ? 'paid before' : `collect ${formatRs(handover.amount_due)}`}
+              With <strong>{rider ?? 'a rider'}</strong> — the rider pays at any POS.
             </>
           ) : (
             <>
-              Delivered by <strong>{rider}</strong> (slip {handover.slip_number})
-              {handover.receipt ? ` · received at ${handover.receipt.counter_name} by ${handover.receipt.received_by_name} (rider receipt ${handover.receipt.receipt_number})` : ''}
+              Delivered by <strong>{rider ?? 'a rider'}</strong>.
+            </>
+          )}
+        </p>
+      ) : null}
+      {full ? (
+        <p className="text-[13.5px] text-ink" data-testid="detail-rider">
+          {full.status === 'OUT' ? (
+            <>
+              With <strong>{rider}</strong> · slip {full.slip_number} · handed {formatTime(full.handed_at)} by {full.handed_by_name} · due{' '}
+              {formatTime(full.due_at)} · {full.paid_before ? 'paid before' : `collect ${formatRs(full.amount_due)}`}
+            </>
+          ) : (
+            <>
+              Delivered by <strong>{rider}</strong> (slip {full.slip_number})
+              {full.receipt ? ` · received at ${full.receipt.counter_name} by ${full.receipt.received_by_name} (rider receipt ${full.receipt.receipt_number})` : ''}
             </>
           )}
         </p>
@@ -462,7 +477,7 @@ function PaymentBlock({ order, actions, riderName }: { order: PosOrder; actions:
       {order.payment_state === 'WITH_RIDER' ? (
         // POS-4 (3.8): an order out with a rider is paid only through his rider receipt.
         <p className="rounded-control bg-info-50 px-3 py-2 text-[13.5px] font-semibold text-info-700" data-testid="detail-with-rider">
-          Out with {riderName ?? order.rider_handover?.rider_name ?? 'a rider'} — the rider pays at any POS (Riders → Payment received).
+          Out with {riderName ?? (isHandoverBrief(order.rider_handover) ? order.rider_handover.rider_name : null) ?? 'a rider'} — the rider pays at any POS (Riders → Payment received).
         </p>
       ) : paid ? (
         <>

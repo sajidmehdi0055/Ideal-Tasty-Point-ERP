@@ -87,6 +87,7 @@ beforeAll(async () => {
   await h.addUser('Keeper', 'STORE_KEEPER');
   await h.addUser('NoCharge', 'CASHIER', { overrides: [['pos.delivery.charge.edit', 'DENY']] });
   await h.addUser('NoRider', 'CASHIER', { overrides: [['pos.rider.view', 'DENY']] });
+  await h.addUser('ManagerNoRider', 'MANAGER', { overrides: [['pos.rider.view', 'DENY']] });
   ({ m, methods } = await f.setUpMenu());
   await h.addUser('PizzaScreen', 'STATION', { department: m.pizzaDept });
   jazz = (await h.ok('Owner', 'POST', '/api/pos/payment-methods', { name: uniq('JazzCash'), kind: 'ONLINE', reference_required: true })).json().id;
@@ -341,6 +342,9 @@ describe('hand-over (6.6, 7; R-60, PKQ-31, PKQ-09a; 15.2 rows 1, 5, 6, 8)', () =
     expect(orderLive).toMatchObject({ payment_state: order.payment_state, rider_id: order.rider_id, kitchen_status: 'DONE' });
     expect(order.rider_handover).toMatchObject({ id: ho.id, status: 'OUT' });
     noCustomerContact(order.rider_handover, 'PosOrder.rider_handover');
+    // Review fix MINOR-1 (22): without pos.rider.view only { rider_id, status } (no rider name, no amounts).
+    expect((await h.ok('NoRider', 'GET', `/api/pos/orders/${orderA.id}`)).json().rider_handover).toEqual({ rider_id: imran, status: 'OUT' });
+    expect((await h.ok('Cashier', 'GET', `/api/pos/orders/${orderA.id}`)).json().rider_handover).toEqual(order.rider_handover);
     // Audit: the slip, and POS-2's ORDER / DONE via the hand-over.
     expect((await audit('RIDER_SLIP', slip1.id)).map(r => r.action)).toEqual(['HANDOVER']);
     const done = (await h.admin.query(`SELECT after_data FROM pos_order_audit WHERE entity_id = $1 AND action = 'DONE'`, [orderA.id])).rows;
@@ -673,6 +677,14 @@ describe('day close with riders out (PKQ-43, 6.10, 10.2; 15.2 row 10; build note
     expect(manager.json()).toMatchObject({ error: 'DAY_HAS_RIDERS_OUT', blockers: { riders_out: { can_close_with_riders_out: true } } });
     const confirm = manager.json().blockers.riders_out.confirm;
     expect((await close('Manager', { riders_out_confirm: { ...confirm, orders_due: '2049.00' } })).json().error).toBe('DAY_HAS_RIDERS_OUT');
+    // Review fix MINOR-1 (22): without pos.rider.view only the count (no names, no amounts, nothing to confirm) — a Cashier,
+    // and a Manager (override held) whose rider view is denied: he cannot close with riders out, even with the right figures.
+    const reduced = { count: 3, handovers: [], change: [], riders: [], confirm: null, can_close_with_riders_out: false };
+    const noRider = await close('NoRider');
+    expect([noRider.statusCode, noRider.json().error, noRider.json().blockers.riders_out]).toEqual([409, 'DAY_HAS_RIDERS_OUT', reduced]);
+    const blind = await close('ManagerNoRider', { riders_out_confirm: confirm });
+    expect([blind.statusCode, blind.json().error, blind.json().blockers.riders_out]).toEqual([409, 'DAY_HAS_RIDERS_OUT', reduced]);
+    expect(blind.json().message).toMatch(/A Manager or the Owner can close the day/);
   });
 
   it('MINOR-2: one OUT order swapped for another of the same amount -> the old confirmation (same counts and sums) is refused', async () => {

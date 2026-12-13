@@ -5,7 +5,7 @@
  * microseconds); money is a decimal string; live_version a decimal string.
  */
 import type { BillSettings, CreditRequest, CreditRequestRef, PaymentMethod, ShiftSummary } from './pay-types.js';
-import type { DeliveryArea, DeliveryChargeChange, RiderHandoverBrief, RiderRow, RidersCarried } from './rider-types.js';
+import type { DeliveryArea, DeliveryChargeChange, RiderHandoverBrief, RiderHandoverRef, RiderRow, RidersCarried } from './rider-types.js';
 
 export type Money = string;
 export type OrderType = 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
@@ -64,10 +64,11 @@ export interface PosOrder extends PosOrderRow {
   area_delivery_charge: Money;
   delivery_charge: Money;
   delivery_charge_changes: DeliveryChargeChange[];
-  rider_handover: RiderHandoverBrief | null;
+  /** The brief, or only `{ rider_id, status }` for a caller without `pos.rider.view` (review fix MINOR-1, 22). */
+  rider_handover: RiderHandoverBrief | RiderHandoverRef | null;
 }
 /** A PosOrder as read from the database, before the caller's view (MINOR-3) is applied. */
-export type PosOrderFull = PosOrder & { credit_request: CreditRequest | null };
+export type PosOrderFull = PosOrder & { credit_request: CreditRequest | null; rider_handover: RiderHandoverBrief | null };
 
 /** Department screen: the KDS_TICKET live fields (strict). No price, no customer name, phone or address. */
 export interface KdsTicketLine {

@@ -212,9 +212,10 @@ JOIN pos_counter c ON c.id = sh.pos_counter_id`;
 /**
  * What is out with riders, branch-wide (6.10, PKQ-43): every OUT hand-over and
  * every change not back, of any day; the figures and the digest (19, MINOR-2)
- * the closer confirms.
+ * the closer confirms. A caller without `pos.rider.view` gets the count only
+ * (review fix MINOR-1, 22); closing with riders out needs the override and the view.
  */
-export async function readRidersOut(db: Db, branchId: string, canOverride: boolean): Promise<RidersOut> {
+export async function readRidersOut(db: Db, branchId: string, caller: { canOverride: boolean; canView: boolean }): Promise<RidersOut> {
   const head = (await db.query<{ handovers: number; orders_due: string; change_slips: number; change_out: string; out_digest: string }>({
     name: 'pos4-riders-out-figures',
     text: `SELECT (SELECT count(*)::int FROM pos_rider_handover WHERE branch_id = $1 AND status = 'OUT') AS handovers,
@@ -225,6 +226,11 @@ export async function readRidersOut(db: Db, branchId: string, canOverride: boole
                   pos_riders_out_digest($1) AS out_digest`,
     values: [branchId],
   })).rows[0]!;
+  const canOverride = caller.canOverride && caller.canView;
+  // Review fix MINOR-1 (22): without pos.rider.view only the count (no names, no amounts, nothing to confirm).
+  if (!caller.canView) {
+    return { count: head.handovers + head.change_slips, handovers: [], change: [], riders: [], confirm: null, can_close_with_riders_out: false };
+  }
   if (head.handovers === 0 && head.change_slips === 0) {
     return { count: 0, handovers: [], change: [], riders: [], confirm: head, can_close_with_riders_out: canOverride };
   }

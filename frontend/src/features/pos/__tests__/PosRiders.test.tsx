@@ -288,6 +288,25 @@ describe('Order detail: delivery charge change and the rider (14.2a, 14.3)', () 
     expect(within(screen.getByTestId('payment-block')).queryByRole('button', { name: 'Pay' })).not.toBeInTheDocument();
   });
 
+  it('review fix MINOR-1 (22): without pos.rider.view the hand-over is only { rider_id, status }: "With a rider", no slip or amount', async () => {
+    const permissions = defaultPermissions('CASHIER').filter(code => !code.startsWith('pos.rider') && code !== 'pos.delivery.handover');
+    let order = deliveryOrder({ payment_state: 'WITH_RIDER', rider_id: 'r1', kitchen_status: 'DONE', rider_handover: { rider_id: 'r1', status: 'OUT' }, live_version: '50' });
+    stub({ 'GET /api/pos/orders/o9': () => json(order) }, riderStart({ riders: [] }));
+    const user = await openCounter('CASHIER', permissions);
+    let block = await openDetail(user);
+    const rider = await within(block).findByTestId('detail-rider');
+    expect(rider).toHaveTextContent('With a rider — the rider pays at any POS.');
+    expect(rider).not.toHaveTextContent(/slip|collect|Imran/);
+    expect(screen.getByTestId('detail-with-rider')).toHaveTextContent('Out with a rider');
+    expect(within(block).queryByRole('button', { name: 'Change delivery charge' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+
+    order = deliveryOrder({ payment_state: 'PAID', rider_id: 'r1', kitchen_status: 'DONE', rider_handover: { rider_id: 'r1', status: 'SETTLED' }, live_version: '51' });
+    await user.click(screen.getByRole('button', { name: 'Open Token 23, order 1043' }));
+    block = await screen.findByTestId('delivery-block');
+    expect(await within(block).findByTestId('detail-rider')).toHaveTextContent('Delivered by a rider.');
+  });
+
   it('without pos.delivery.charge.edit the order detail has no "Change delivery charge"', async () => {
     stub();
     const user = await openCounter('CASHIER', defaultPermissions('CASHIER').filter(code => code !== 'pos.delivery.charge.edit'));
