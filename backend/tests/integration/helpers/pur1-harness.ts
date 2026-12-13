@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Pool } from 'pg';
-import { buildApp, notificationRuntimeOf } from '../../../src/app.js';
+import { buildApp, notificationRuntimeOf, purchaserRuntimeOf } from '../../../src/app.js';
 import type { IdentityConfig } from '../../../src/identity/config.js';
 import { hashPassword } from '../../../src/identity/crypto/password.js';
 import { PgIdentityRepository } from '../../../src/identity/persistence/pg-identity-repository.js';
@@ -21,6 +21,7 @@ import { PgStockTransferRepository } from '../../../src/inventory/persistence/pg
 import { PgSupplierRepository } from '../../../src/inventory/persistence/pg-supplier-repository.js';
 import { PgUomRepository } from '../../../src/inventory/persistence/pg-uom-repository.js';
 import { PgPurchaserRepository } from '../../../src/purchaser/persistence/pg-purchaser-repository.js';
+import { PurchaserReceiptLinks } from '../../../src/purchaser/persistence/receipt-link.js';
 import { applyRuntimeGrants } from './runtime-grants.js';
 import { runAuthoritativeMigrate } from './migrate-cli.js';
 
@@ -61,6 +62,7 @@ export function createHarness(prefix: string, options: HarnessOptions = {}) {
     accessTokenMinutes: 15, sessionIdleMinutes: 30, sessionMaxHours: 12, refreshGraceSeconds: 30, cookieSecure: false,
   };
   const purchaser = new PgPurchaserRepository(runtime);
+  const receiptLinks = new PurchaserReceiptLinks();
   const state = { photoDir: '' as string, app: null as ReturnType<typeof buildApp> | null };
   const users: Record<string, User> = {};
   let baseUrl = '';
@@ -70,11 +72,11 @@ export function createHarness(prefix: string, options: HarnessOptions = {}) {
       repository: new PgItemRepository(runtime), uomRepository: new PgUomRepository(runtime), brandRepository: new PgBrandRepository(runtime),
       packVariantRepository: new PgPackVariantRepository(runtime), supplierRepository: new PgSupplierRepository(runtime),
       purchaseRecordRepository: new PgPurchaseRecordRepository(runtime), stockLocationRepository: new PgStockLocationRepository(runtime),
-      stockRepository: new PgStockRepository(runtime), goodsReceiptRepository: new PgGoodsReceiptRepository(runtime),
-      purchaseOrderRepository: new PgPurchaseOrderRepository(runtime), stockTransferRepository: new PgStockTransferRepository(runtime),
+      stockRepository: new PgStockRepository(runtime), goodsReceiptRepository: new PgGoodsReceiptRepository(runtime, receiptLinks),
+      purchaseOrderRepository: new PgPurchaseOrderRepository(runtime, receiptLinks), stockTransferRepository: new PgStockTransferRepository(runtime),
       requisitionRepository: new PgRequisitionRepository(runtime), stockCountRepository: new PgStockCountRepository(runtime),
       identity: { repository: identityRepository, config },
-      purchaser: { repository: purchaser },
+      purchaser: { repository: purchaser, photos: { photoDir: state.photoDir || null, ...options.photo } },
       health: { pool: runtime },
       notifications: {
         pool: runtime, directory: identityRepository, node: 'main', worker: false, workerPollMs: 200,
@@ -221,5 +223,6 @@ export function createHarness(prefix: string, options: HarnessOptions = {}) {
   return {
     app, admin, runtime, schema, role, users, identityRepository, purchaser, addUser, login, call, ok, count, openStream, setUp, tearDown,
     businessDate, product, supplier, location, poLine, drainOutbox, photoDir: () => state.photoDir, baseUrl: () => baseUrl,
+    photoRuntime: () => purchaserRuntimeOf(app())!,
   };
 }

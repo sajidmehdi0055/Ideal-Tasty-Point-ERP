@@ -21,6 +21,7 @@ import {
 } from './pg-purchase-order-repository.js';
 import type { PurchaseOrder } from '../domain/purchase-order.js';
 import { lockStockPair } from './pair-lock.js';
+import type { PoReceiptLinkPort } from '../application/po-receipt-link-port.js';
 
 /**
  * Business date for "not in the future" and "not before opening stock"
@@ -84,7 +85,8 @@ async function withReceiptLabels(client: Pool | PoolClient, receipt: GoodsReceip
 }
 
 export class PgGoodsReceiptRepository implements GoodsReceiptRepository {
-  constructor(private readonly pool: Pool) {}
+  /** `receiptLinks`: the Purchaser port (PUR-1 5.2); server.ts always passes it. */
+  constructor(private readonly pool: Pool, private readonly receiptLinks?: PoReceiptLinkPort) {}
 
   async create(input: GoodsReceiptInput, auth: AuthContext, idempotencyKey?: string): Promise<GoodsReceiptView | null> {
     return withTransaction(this.pool, async (client) => {
@@ -255,6 +257,13 @@ export class PgGoodsReceiptRepository implements GoodsReceiptRepository {
       }
       const receipt: GoodsReceipt = { ...iso(headerRow), lines };
       if (po && poBefore) await refreshPurchaseOrderAfterReceipt(client, po, poBefore, receipt.id, auth);
+      // PUR-1 (9.3, 5.2): the ticked purchaser purchases become RECEIVED in this transaction, or the whole receipt rolls back.
+      const purchaseIds = input.purchaser_purchase_ids ?? [];
+      if (purchaseIds.length > 0) {
+        if (!po) throw new AppError(400, 'PURCHASER_LINK_NEEDS_PO', 'Purchaser entries are linked only to a receipt against their purchase order');
+        if (!this.receiptLinks) throw new AppError(409, 'PURCHASER_LINK_UNAVAILABLE', 'Purchaser entries cannot be linked on this server');
+        await this.receiptLinks.linkPurchases(client, auth, { goodsReceiptId: receipt.id, purchaseOrderId: po.id, purchaseIds });
+      }
       await appendGoodsReceiptAudit(client, auth, receipt);
       if (idempotencyKey !== undefined) {
         await client.query('INSERT INTO goods_receipt_request (branch_id, actor_id, request_key, request_hash, receipt_id) VALUES ($1,$2,$3,$4,$5)',

@@ -27,7 +27,7 @@ const unusedStockRepository: StockRepository = { createOpening: vi.fn(), createA
 const id = 'e0a8f673-2a55-4c83-8831-a6c4b6358245';
 const input: ItemInput = { item_name: 'Flour', primary_item_type: 'RAW_MATERIAL', base_uom: 'kg', brand: 'Generic / No Brand' };
 const owner: AuthContext = withRoleDefaults({ userId: 'owner-1', role: 'OWNER', branchId: 'branch-2' });
-const saved: Item = { ...input, needs_kitchen_approval: false, id, item_code: 'ITM-000001', branch_id: owner.branchId, active: true, created_at: '2026-09-17T00:00:00Z', updated_at: '2026-09-17T00:00:00Z' };
+const saved: Item = { ...input, needs_kitchen_approval: false, name_ur: null, id, item_code: 'ITM-000001', branch_id: owner.branchId, active: true, created_at: '2026-09-17T00:00:00Z', updated_at: '2026-09-17T00:00:00Z' };
 const apps: FastifyInstance[] = [];
 // S-02 unrelated to item behavior: buildApp now also wires UOM/Brand/Pack Variant,
 // but item-repository's own contract (base_uom stays a plain string) is unchanged,

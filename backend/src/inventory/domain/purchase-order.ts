@@ -47,7 +47,12 @@ export const purchaseOrderInputSchema = z.object({
   supplier_id: z.uuid(),
   order_date: orderDateSchema,
   lines: linesSchema,
+  /** PUR-1 (pur-1-contract.md 9.1): optional assignee; needs po.assign besides po.manage. */
+  assigned_purchaser_id: z.uuid().nullable().optional(),
 }).strict();
+
+/** PUR-1 (9.1): POST /api/inventory/purchase-orders/:id/assign; null removes the assignment. */
+export const purchaseOrderAssignSchema = z.object({ purchaser_id: z.uuid().nullable() }).strict();
 
 /** Edit (only while no receipt exists): nonempty subset; `lines` replaces the whole line set. */
 export const purchaseOrderPatchSchema = z.object({
@@ -76,6 +81,10 @@ export const purchaseOrderListQuerySchema = z.object({
   search: searchParam.optional(),
   limit: limitParam.optional(),
   cursor: cursorParam(z.tuple([dateParam, timestampText, z.uuid()])).optional(),
+  /** PUR-1 (9.1): only POs assigned to this purchaser. */
+  purchaser_id: z.uuid().optional(),
+  /** PUR-1 (9.1): `yes` only assigned POs, `no` only unassigned ones. */
+  assigned: z.enum(['yes', 'no']).optional(),
   /** `true`: also send the branch's PO count per status in the X-Purchase-Order-Summary header (the screen's tiles). */
   summary: z.enum(['true', 'false']).transform(value => value === 'true').optional(),
 }).strict().refine(
@@ -131,6 +140,10 @@ export interface PurchaseOrder {
   revision: number;
   created_at: string;
   updated_at: string;
+  /** PUR-1 (9.1): the one purchaser this PO is assigned to (R-97), his name and when it was assigned. */
+  assigned_purchaser_id: string | null;
+  assigned_purchaser_name: string | null;
+  assigned_at: string | null;
   lines: PurchaseOrderLine[];
   receipts: PurchaseOrderReceiptRef[];
 }
@@ -154,6 +167,9 @@ export interface PurchaseOrderSummary {
   status: PurchaseOrderStatus;
   line_count: number;
   receipt_count: number;
+  /** PUR-1 (9.1). */
+  assigned_purchaser_id: string | null;
+  assigned_purchaser_name: string | null;
   created_at: string;
   updated_at: string;
 }

@@ -12,12 +12,18 @@ import type {
 import { appendPurchaseOrderAudit } from './purchase-order-audit.js';
 import { assertPackBrandAndUnitActive } from './active-references.js';
 import { withTransaction } from './transaction.js';
+import type { PoReceiptLinkPort } from '../application/po-receipt-link-port.js';
+import { markRecordLocked } from '../../platform/outbox/record-locks.js';
+import { actorName, emitInventoryEvent } from './outbox-events.js';
+import { clip } from '../domain/events.js';
+import { queuePurchaserPoRows } from './purchaser-po-live.js';
 
 /** Business date for "order date not in the future" (ADR-0010 A-01, same as ADR-0009 A-01). */
 const BUSINESS_TIME_ZONE = 'Asia/Karachi';
 
 const HEADER_COLUMNS = `po.id, po.po_number, po.branch_id, po.supplier_id, to_char(po.order_date, 'YYYY-MM-DD') AS order_date,
-  po.status, po.status_reason, po.revision, po.created_at, po.updated_at`;
+  po.status, po.status_reason, po.revision, po.created_at, po.updated_at, po.assigned_purchaser_id,
+  (SELECT au.display_name FROM app_user au WHERE au.id = po.assigned_purchaser_id) AS assigned_purchaser_name, po.assigned_at`;
 
 export interface PurchaseOrderHeaderRow {
   id: string;
@@ -30,6 +36,9 @@ export interface PurchaseOrderHeaderRow {
   revision: number;
   created_at: Date;
   updated_at: Date;
+  assigned_purchaser_id: string | null;
+  assigned_purchaser_name: string | null;
+  assigned_at: Date | null;
 }
 
 type Queryable = Pool | PoolClient;
@@ -42,7 +51,10 @@ export async function selectPurchaseOrderHeader(
     `SELECT ${HEADER_COLUMNS} FROM purchase_order po WHERE po.id = $1 AND po.branch_id = $2${forUpdate ? ' FOR UPDATE' : ''}`,
     [id, branchId],
   );
-  return result.rows[0] ?? null;
+  const row = result.rows[0] ?? null;
+  // PUR-1 (2.4): a PO locked for a write may publish its PURCHASER_PO rows at commit.
+  if (row && forUpdate && 'release' in client) markRecordLocked(client, 'PURCHASE_ORDER', row.id);
+  return row;
 }
 
 /** Current-revision lines with received/pending/excess derived in NUMERIC (ADR-0010 D-04), plus linked receipts. */
@@ -68,6 +80,7 @@ export async function loadPurchaseOrderDetail(client: Queryable, header: Purchas
     ...header,
     created_at: header.created_at.toISOString(),
     updated_at: header.updated_at.toISOString(),
+    assigned_at: header.assigned_at ? header.assigned_at.toISOString() : null,
     lines: lines.rows,
     receipts: receipts.rows.map(r => ({ ...r, created_at: r.created_at.toISOString() })),
   };
@@ -128,6 +141,27 @@ export async function refreshPurchaseOrderAfterReceipt(
   );
   const after = await loadPurchaseOrderDetail(client, updated.rows[0]!);
   await appendPurchaseOrderAudit(client, auth, 'RECEIPT', before, after, goodsReceiptId);
+  await queuePurchaserPoRows(client, auth.branchId, header.id);
+}
+
+/** PUR-1 (9.1): 409 PURCHASER_NOT_ASSIGNABLE unless the user is an active PURCHASER of the branch (trigger backstop). */
+async function assertAssignable(client: PoolClient, userId: string, branchId: string): Promise<void> {
+  const user = await client.query<{ ok: boolean }>(
+    `SELECT true AS ok FROM app_user WHERE id = $1 AND branch_id = $2 AND role = 'PURCHASER' AND active`, [userId, branchId],
+  );
+  if (!user.rows[0]) throw new AppError(409, 'PURCHASER_NOT_ASSIGNABLE', 'A purchase order can only be assigned to an active Purchaser of this branch');
+}
+
+/** PUR-1 (11): po.assigned to the named assignee only (dedupe po:<id>:assigned:<audit id>). */
+async function emitPoAssigned(client: PoolClient, auth: AuthContext, order: PurchaseOrderView, auditId: string): Promise<void> {
+  if (!order.assigned_purchaser_id) return;
+  await emitInventoryEvent(client, auth, 'po.assigned', {
+    entityId: order.id, locationId: null, dedupeKey: `po:${order.id}:assigned:${auditId}`,
+    facts: {
+      purchase_order_id: order.id, po_number: order.po_number, supplier_name: clip(order.supplier_name || order.po_number),
+      line_count: order.lines.length, assigned_user_id: order.assigned_purchaser_id, assigned_by_name: await actorName(client, auth),
+    },
+  });
 }
 
 async function assertOrderDateNotFuture(client: PoolClient, orderDate: string): Promise<void> {
@@ -186,24 +220,61 @@ async function insertLines(client: PoolClient, orderId: string, revision: number
 }
 
 export class PgPurchaseOrderRepository implements PurchaseOrderRepository {
-  constructor(private readonly pool: Pool) {}
+  /** `receiptLinks`: the Purchaser port (5.2); without it the PO edit relies on the database trigger (test harness only). */
+  constructor(private readonly pool: Pool, private readonly receiptLinks?: PoReceiptLinkPort) {}
 
   async create(input: PurchaseOrderInput, auth: AuthContext): Promise<PurchaseOrderView | null> {
     return withTransaction(this.pool, async (client) => {
       if (!await checkLines(client, input.lines, auth)) return null;
       await assertSupplierUsable(client, input.supplier_id);
       await assertOrderDateNotFuture(client, input.order_date);
+      const assignee = input.assigned_purchaser_id ?? null;
+      if (assignee !== null) await assertAssignable(client, assignee, auth.branchId);
       const inserted = await client.query<PurchaseOrderHeaderRow>(
-        `INSERT INTO purchase_order AS po (id, branch_id, supplier_id, order_date)
-         VALUES ($1, $2, $3, $4::date) RETURNING ${HEADER_COLUMNS}`,
-        [randomUUID(), auth.branchId, input.supplier_id, input.order_date],
+        `INSERT INTO purchase_order AS po (id, branch_id, supplier_id, order_date, assigned_purchaser_id, assigned_by)
+         VALUES ($1, $2, $3, $4::date, $5, $6) RETURNING ${HEADER_COLUMNS}`,
+        [randomUUID(), auth.branchId, input.supplier_id, input.order_date, assignee, assignee === null ? null : auth.userId],
       );
       const header = inserted.rows[0];
       if (!header) throw new Error('Purchase order insert did not return a record');
+      markRecordLocked(client, 'PURCHASE_ORDER', header.id);
       await insertLines(client, header.id, header.revision, input.lines);
       const order = await loadPurchaseOrderDetail(client, header);
-      await appendPurchaseOrderAudit(client, auth, 'CREATE', null, order);
-      return withPurchaseOrderLabels(client, order);
+      const auditId = await appendPurchaseOrderAudit(client, auth, 'CREATE', null, order);
+      const view = await withPurchaseOrderLabels(client, order);
+      if (assignee !== null) {
+        await emitPoAssigned(client, auth, view, auditId);
+        await queuePurchaserPoRows(client, auth.branchId, header.id);
+      }
+      return view;
+    });
+  }
+
+  /**
+   * PUR-1 (9.1): set, change or remove the purchaser of an open PO. The same
+   * assignee again answers the PO and writes nothing.
+   */
+  async assign(id: string, purchaserId: string | null, auth: AuthContext): Promise<PurchaseOrderView | null> {
+    return withTransaction(this.pool, async (client) => {
+      const header = await selectPurchaseOrderHeader(client, id, auth.branchId, true);
+      if (!header) return null;
+      if (header.status !== 'ISSUED' && header.status !== 'PARTIALLY_RECEIVED') {
+        throw new AppError(409, 'PO_NOT_OPEN', `Purchase order ${header.po_number} is ${header.status}; only an open purchase order can be assigned`);
+      }
+      const before = await loadPurchaseOrderDetail(client, header);
+      if (header.assigned_purchaser_id === purchaserId) return withPurchaseOrderLabels(client, before);
+      if (purchaserId !== null) await assertAssignable(client, purchaserId, auth.branchId);
+      const updated = await client.query<PurchaseOrderHeaderRow>(
+        `UPDATE purchase_order po SET assigned_purchaser_id = $2, assigned_by = $3, updated_at = clock_timestamp()
+         WHERE po.id = $1 RETURNING ${HEADER_COLUMNS}`,
+        [id, purchaserId, purchaserId === null ? null : auth.userId],
+      );
+      const after = await loadPurchaseOrderDetail(client, updated.rows[0]!);
+      const auditId = await appendPurchaseOrderAudit(client, auth, purchaserId === null ? 'UNASSIGN' : 'ASSIGN', before, after);
+      const view = await withPurchaseOrderLabels(client, after);
+      await emitPoAssigned(client, auth, view, auditId);
+      await queuePurchaserPoRows(client, auth.branchId, id, header.assigned_purchaser_id);
+      return view;
     });
   }
 
@@ -221,6 +292,11 @@ export class PgPurchaseOrderRepository implements PurchaseOrderRepository {
       const supplierId = patch.supplier_id ?? header.supplier_id;
       await assertSupplierUsable(client, supplierId);
       if (patch.order_date !== undefined) await assertOrderDateNotFuture(client, patch.order_date);
+      // PUR-1 re-check N-7 (9.1): the order date is fixed once a purchaser purchase on this PO is submitted (trigger backstop).
+      if (patch.order_date !== undefined && patch.order_date !== header.order_date && this.receiptLinks
+          && await this.receiptLinks.hasSubmittedPurchases(client, auth.branchId, id)) {
+        throw new AppError(409, 'PO_DATE_LOCKED', 'Purchaser entries exist on this PO; its date cannot change.');
+      }
       const revision = patch.lines ? header.revision + 1 : header.revision;
       const updated = await client.query<PurchaseOrderHeaderRow>(
         `UPDATE purchase_order po SET supplier_id = $2, order_date = $3::date, revision = $4, updated_at = clock_timestamp()
@@ -231,6 +307,7 @@ export class PgPurchaseOrderRepository implements PurchaseOrderRepository {
       if (patch.lines) await insertLines(client, id, revision, patch.lines);
       const after = await loadPurchaseOrderDetail(client, updatedHeader);
       await appendPurchaseOrderAudit(client, auth, 'UPDATE', before, after);
+      await queuePurchaserPoRows(client, auth.branchId, id);
       return withPurchaseOrderLabels(client, after);
     });
   }
@@ -263,6 +340,7 @@ export class PgPurchaseOrderRepository implements PurchaseOrderRepository {
       );
       const after = await loadPurchaseOrderDetail(client, updated.rows[0]!);
       await appendPurchaseOrderAudit(client, auth, action, before, after);
+      await queuePurchaserPoRows(client, auth.branchId, id);
       return withPurchaseOrderLabels(client, after);
     });
   }
@@ -277,6 +355,7 @@ export class PgPurchaseOrderRepository implements PurchaseOrderRepository {
               po.status,
               (SELECT count(*) FROM purchase_order_line l WHERE l.purchase_order_id = po.id AND l.revision = po.revision)::int AS line_count,
               (SELECT count(*) FROM goods_receipt gr WHERE gr.purchase_order_id = po.id)::int AS receipt_count,
+              po.assigned_purchaser_id, (SELECT au.display_name FROM app_user au WHERE au.id = po.assigned_purchaser_id) AS assigned_purchaser_name,
               po.created_at, po.updated_at, po.created_at::text AS created_at_text
        FROM purchase_order po JOIN supplier_master sm ON sm.id = po.supplier_id
        WHERE po.branch_id = $1 AND ($2::text IS NULL OR po.status = $2)
@@ -284,12 +363,15 @@ export class PgPurchaseOrderRepository implements PurchaseOrderRepository {
          AND ($4::date IS NULL OR po.order_date >= $4::date) AND ($5::date IS NULL OR po.order_date <= $5::date)
          AND ($6::text IS NULL OR po.po_number ILIKE $6 OR sm.name ILIKE $6)
          AND ($7::date IS NULL OR (po.order_date, po.created_at, po.id) < ($7::date, $8::timestamptz, $9::uuid))
+         AND ($11::uuid IS NULL OR po.assigned_purchaser_id = $11)
+         AND ($12::text IS NULL OR ($12 = 'yes') = (po.assigned_purchaser_id IS NOT NULL))
        ORDER BY po.order_date DESC, po.created_at DESC, po.id DESC
        LIMIT $10`,
       [
         auth.branchId, query.status ?? null, query.supplier_id ?? null, query.date_from ?? null, query.date_to ?? null,
         query.search ? likePattern(query.search) : null,
         cursor?.[0] ?? null, cursor?.[1] ?? null, cursor?.[2] ?? null, limit === undefined ? null : limit + 1,
+        query.purchaser_id ?? null, query.assigned ?? null,
       ],
     );
     const map = (row: (typeof result.rows)[number]): PurchaseOrderSummary => {

@@ -27,6 +27,8 @@ export class ItemService {
     if (parsed.base_uom !== undefined) patch.base_uom = parsed.base_uom;
     if (parsed.brand !== undefined) patch.brand = parsed.brand;
     if (parsed.needs_kitchen_approval !== undefined) patch.needs_kitchen_approval = parsed.needs_kitchen_approval;
+    // PUR-1 (pur-1-contract.md 9.4): null (or empty) removes the Urdu name.
+    if (parsed.name_ur !== undefined) patch.name_ur = parsed.name_ur;
     const item = await this.repository.update(itemIdSchema.parse(id), patch, auth);
     if (!item) throw new AppError(404, 'ITEM_NOT_FOUND', 'Item not found');
     return item;
