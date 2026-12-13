@@ -19,6 +19,7 @@ import {
   deliveryOrder,
   H1,
   H2,
+  H3,
   handover,
   IMRAN,
   outstanding,
@@ -61,6 +62,8 @@ function stub(routes: Record<string, RouteHandler> = {}, start: PosStart = rider
           json(deliveryOrder({ ...ROW_DELIVERY_2, delivery_area: { id: 'ar2', name: 'DHA', name_ur: null }, area_delivery_charge: '200.00', delivery_charge: '200.00' })),
         'GET /api/pos/shifts/current': () => json({ shift: shiftDetail({ figures: { ...shiftDetail().figures, expected_cash: '4850.00' } }) }),
         'GET /api/pos/riders/r1/outstanding': () => json(outstanding()),
+        'GET /api/pos/orders/handover-candidates': () => json([]),
+        'GET /api/pos/rider-handovers': () => json([]),
         ...routes,
       },
       start,
@@ -285,7 +288,28 @@ describe('Order detail: delivery charge change and the rider (14.2a, 14.3)', () 
     expect(within(block).getByTestId('detail-rider')).toHaveTextContent('With Imran · slip 17');
     // No Pay on an order out with a rider (3.8).
     expect(screen.getByTestId('detail-with-rider')).toHaveTextContent('Out with Imran');
+    // QA MINOR-4 (22): what the rider collects, beside the rider.
+    expect(screen.getByTestId('detail-with-rider')).toHaveTextContent('Out with Imran · Collect Rs 1,850 — the rider pays at any POS');
     expect(within(screen.getByTestId('payment-block')).queryByRole('button', { name: 'Pay' })).not.toBeInTheDocument();
+  });
+
+  it('review fix MINOR-1 (22): without pos.rider.view the hand-over is only { rider_id, status }: "With a rider", no slip or amount', async () => {
+    const permissions = defaultPermissions('CASHIER').filter(code => !code.startsWith('pos.rider') && code !== 'pos.delivery.handover');
+    let order = deliveryOrder({ payment_state: 'WITH_RIDER', rider_id: 'r1', kitchen_status: 'DONE', rider_handover: { rider_id: 'r1', status: 'OUT' }, live_version: '50' });
+    stub({ 'GET /api/pos/orders/o9': () => json(order) }, riderStart({ riders: [] }));
+    const user = await openCounter('CASHIER', permissions);
+    let block = await openDetail(user);
+    const rider = await within(block).findByTestId('detail-rider');
+    expect(rider).toHaveTextContent('With a rider — the rider pays at any POS.');
+    expect(rider).not.toHaveTextContent(/slip|collect|Imran/);
+    expect(screen.getByTestId('detail-with-rider')).toHaveTextContent('Out with a rider');
+    expect(within(block).queryByRole('button', { name: 'Change delivery charge' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+
+    order = deliveryOrder({ payment_state: 'PAID', rider_id: 'r1', kitchen_status: 'DONE', rider_handover: { rider_id: 'r1', status: 'SETTLED' }, live_version: '51' });
+    await user.click(screen.getByRole('button', { name: 'Open Token 23, order 1043' }));
+    block = await screen.findByTestId('delivery-block');
+    expect(await within(block).findByTestId('detail-rider')).toHaveTextContent('Delivered by a rider.');
   });
 
   it('without pos.delivery.charge.edit the order detail has no "Change delivery charge"', async () => {
@@ -428,6 +452,63 @@ describe('Hand-over dialog (14.3)', () => {
     expect(keys[1]).not.toBe(keys[0]);
   });
 
+  it('review fix Nit-2 (22): the day\'s Done delivery orders not handed over yet (from the server) are offered too; a takeaway, one with a rider or the board\'s own row are not repeated', async () => {
+    const DONE_DELIVERY = { ...ROW_DELIVERY_2, id: 'o11', order_number: 1045, token_no: 25, kitchen_status: 'DONE' as const, done_at: '2026-12-13T11:30:00.000Z', live_version: '30' };
+    const api = stub({
+      'GET /api/pos/orders/handover-candidates': () =>
+        json([
+          ROW_DELIVERY,
+          DONE_DELIVERY,
+          { ...DONE_DELIVERY, id: 'o12', token_no: 26, order_number: 1046, order_type: 'TAKEAWAY' },
+          { ...DONE_DELIVERY, id: 'o13', token_no: 27, order_number: 1047, rider_id: 'r2', payment_state: 'WITH_RIDER' },
+        ]),
+      'GET /api/pos/orders/o11': () => json(deliveryOrder({ ...DONE_DELIVERY, delivery_area: { id: 'ar2', name: 'DHA', name_ur: null }, area_delivery_charge: '200.00', delivery_charge: '200.00' })),
+      'POST /api/pos/riders/r1/handovers': answer,
+    });
+    const user = await openCounter();
+    const dialog = await openHandover(user);
+    const done = await within(dialog).findByTestId('handover-order-o11');
+    expect(done).toHaveTextContent('Token 25');
+    expect(done).toHaveTextContent('Done');
+    expect(within(dialog).queryByTestId('handover-order-o12')).not.toBeInTheDocument();
+    expect(within(dialog).queryByTestId('handover-order-o13')).not.toBeInTheDocument();
+    expect(within(dialog).getAllByTestId('handover-order-o9')).toHaveLength(1);
+    await user.click(within(dialog).getByTestId('rider-r1'));
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Hand over Token 25 · #1045' }));
+    expect(await within(done).findByText('Collect Rs 1,050')).toBeInTheDocument();
+    expect(done).not.toHaveTextContent('Kitchen has not pressed Ready');
+    await user.click(within(dialog).getByRole('button', { name: 'Hand over & print' }));
+    await waitFor(() => expect(api.calls('POST', '/api/pos/riders/r1/handovers')).toHaveLength(1));
+    expect(api.calls('POST', '/api/pos/riders/r1/handovers')[0]!.body).toEqual({ order_ids: ['o9', 'o11'] });
+    expect(api.calls('GET', '/api/pos/orders/handover-candidates')).toHaveLength(1);
+  });
+
+  it('QA MINOR-5 (22): the rider picker is a radio group — arrow keys move and choose, one Tab stop', async () => {
+    stub();
+    const user = await openCounter();
+    const dialog = await openHandover(user);
+    const aslam = within(dialog).getByTestId('rider-r2');
+    const imran = within(dialog).getByTestId('rider-r1');
+    expect(aslam).toHaveFocus();
+    expect([aslam.tabIndex, imran.tabIndex]).toEqual([0, -1]);
+    await user.keyboard('{ArrowRight}');
+    expect(imran).toHaveFocus();
+    expect(imran).toHaveAttribute('aria-checked', 'true');
+    expect(aslam).toHaveAttribute('aria-checked', 'false');
+    expect([aslam.tabIndex, imran.tabIndex]).toEqual([-1, 0]);
+    await user.keyboard('{ArrowDown}');
+    expect(aslam).toHaveFocus();
+    expect(aslam).toHaveAttribute('aria-checked', 'true');
+    await user.keyboard('{ArrowLeft}');
+    expect(imran).toHaveFocus();
+    expect(imran).toHaveAttribute('aria-checked', 'true');
+    // Tab leaves the group (to the first order line), not to the other rider.
+    await user.tab();
+    expect(aslam).not.toHaveFocus();
+    expect(imran).not.toHaveFocus();
+    expect(document.activeElement?.getAttribute('role')).not.toBe('radio');
+  });
+
   it('409 ALREADY_HANDED_OVER marks the order line with the rider who has it', async () => {
     stub({ 'POST /api/pos/riders/r1/handovers': () => apiError(409, 'ALREADY_HANDED_OVER', 'x', { handovers: [brief(handover({ rider_name: 'Aslam' }))] }) });
     const user = await openCounter();
@@ -487,6 +568,32 @@ describe('Riders panel (14.4) and the board (11.1)', () => {
     const row = await screen.findByTestId('board-row-o9');
     expect(row).toHaveTextContent('With Imran');
     expect(within(row).queryByRole('button', { name: /^Pay/ })).not.toBeInTheDocument();
+  });
+
+  it('QA MINOR-4 (22): an order OUT with a rider shows what he collects ("Collect Rs 1,850", "Rs 0" when paid before); other rows keep the items total', async () => {
+    const withRider: typeof ROW_DELIVERY = { ...ROW_DELIVERY, kitchen_status: 'DONE', payment_state: 'WITH_RIDER', rider_id: 'r1', done_at: '2026-12-13T12:00:00.000Z' };
+    const paidOut: typeof ROW_DELIVERY = { ...ROW_DELIVERY, id: 'o11', order_number: 1045, token_no: 25, kitchen_status: 'DONE', payment_state: 'PAID', rider_id: 'r1', done_at: '2026-12-13T12:00:00.000Z' };
+    const api = stub(
+      {
+        'GET /api/pos/orders/unpaid': () => json([withRider]),
+        'GET /api/pos/orders': () => json([paidOut, { ...ROW_DELIVERY_2, id: 'o12', kitchen_status: 'DONE', items_total: '640.00' }]),
+        'GET /api/pos/rider-handovers': () => json([brief(H1), brief(H3)]),
+      },
+      riderStart({ board: { in_kitchen: [], ready: [], truncated: false } }),
+    );
+    const user = await openCounter();
+    await waitFor(() => expect(api.calls('GET', '/api/pos/rider-handovers')).toHaveLength(1));
+    expect(api.calls('GET', '/api/pos/rider-handovers')[0]!.url.searchParams.get('status')).toBe('OUT');
+    await user.click(screen.getByRole('tab', { name: /^Orders/ }));
+    await user.click(screen.getByRole('tab', { name: /^Unpaid/ }));
+    const row = await screen.findByTestId('board-row-o9');
+    expect(row).toHaveTextContent('With Imran');
+    expect(within(row).getByTestId('board-collect')).toHaveTextContent('Collect Rs 1,850');
+    await user.click(screen.getByRole('tab', { name: /^Done/ }));
+    expect(within(await screen.findByTestId('board-row-o11')).getByTestId('board-collect')).toHaveTextContent('Collect Rs 0');
+    const plain = screen.getByTestId('board-row-o12');
+    expect(within(plain).queryByTestId('board-collect')).not.toBeInTheDocument();
+    expect(plain).toHaveTextContent('640');
   });
 
   it('F-19 (integration): an order of an earlier day still with a rider is on the Unpaid tab ("With Imran", "From <date>", no Pay), counted, and leaves when the rider pays', async () => {
@@ -580,6 +687,16 @@ describe('Receive dialog (14.5)', () => {
     const user = await openCounter();
     const dialog = await openReceive(user);
     within(dialog).getByRole('checkbox', { name: 'Receive order 1043' }).focus();
+    await user.keyboard('{Enter}');
+    await within(dialog).findByTestId('receive-result');
+    expect(api.calls('POST', '/api/pos/riders/r1/receipts')).toHaveLength(1);
+  });
+
+  it('QA MINOR-1 (22): once the lines are loaded the first line has the focus, so Enter receives (not the close button)', async () => {
+    const api = stub({ 'POST /api/pos/riders/r1/receipts': answer });
+    const user = await openCounter();
+    const dialog = await openReceive(user);
+    await waitFor(() => expect(within(dialog).getByRole('checkbox', { name: 'Receive order 1043' })).toHaveFocus());
     await user.keyboard('{Enter}');
     await within(dialog).findByTestId('receive-result');
     expect(api.calls('POST', '/api/pos/riders/r1/receipts')).toHaveLength(1);

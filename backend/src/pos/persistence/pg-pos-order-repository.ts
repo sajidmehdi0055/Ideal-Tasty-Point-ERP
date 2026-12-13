@@ -104,7 +104,9 @@ async function readDayBlockers(db: Db, auth: AuthContext, dayId: string): Promis
            WHERE o.business_day_id = $1 AND o.kitchen_status <> 'DONE' ORDER BY o.created_at, o.id LIMIT 50`,
     values: [dayId],
   });
-  const ridersOut = await readRidersOut(db, auth.branchId, hasPermission(auth, 'pos.day.close.override'));
+  const ridersOut = await readRidersOut(db, auth.branchId, {
+    canOverride: hasPermission(auth, 'pos.day.close.override'), canView: hasPermission(auth, 'pos.rider.view'),
+  });
   const unpaid = await db.query<OrderRowDb & { n: number }>({
     name: 'pos4-day-unpaid-orders',
     text: `${ORDER_ROW_SELECT}, count(*) OVER ()::int AS n ${ORDER_ROW_FROM}
@@ -252,9 +254,9 @@ export class PgPosOrderRepository implements PosOrderRepository {
         });
       }
       const confirm = input.riders_out_confirm;
-      const confirmed = confirm !== undefined && confirm.handovers === ridersOut.confirm.handovers && confirm.orders_due === ridersOut.confirm.orders_due
-        && confirm.change_slips === ridersOut.confirm.change_slips && confirm.change_out === ridersOut.confirm.change_out
-        && confirm.out_digest === ridersOut.confirm.out_digest;
+      const now = ridersOut.confirm;
+      const confirmed = confirm !== undefined && now !== null && confirm.handovers === now.handovers && confirm.orders_due === now.orders_due
+        && confirm.change_slips === now.change_slips && confirm.change_out === now.change_out && confirm.out_digest === now.out_digest;
       if (ridersOut.count > 0 && (!ridersOut.can_close_with_riders_out || !confirmed)) {
         throw new AppError(409, 'DAY_HAS_RIDERS_OUT', ridersOut.can_close_with_riders_out
           ? 'Riders are still out; confirm what carries over to the next day'
@@ -263,9 +265,9 @@ export class PgPosOrderRepository implements PosOrderRepository {
       if (blockers.unpaid_orders.count > 0) throw new AppError(409, 'DAY_HAS_UNPAID_ORDERS', 'Some orders of the day are not paid yet', { blockers });
       if (blockers.open_shifts.length > 0) throw new AppError(409, 'DAY_HAS_OPEN_SHIFTS', 'Some shifts of the day are still open', { blockers });
       const before = (await readDay(client, auth.branchId, id))!;
-      if (ridersOut.count > 0) {
+      if (ridersOut.count > 0 && now !== null) {
         // PKQ-43 (6.10, 2.2 notes): the confirmation, its money audit, then the close by the same user (one transaction).
-        const figures = ridersOut.confirm;
+        const figures = now;
         await client.query({
           name: 'pos4-insert-riders-carry',
           text: `INSERT INTO pos_day_riders_carry (business_day_id, branch_id, confirmed_by, handover_count, orders_due, change_count, change_out, out_digest)

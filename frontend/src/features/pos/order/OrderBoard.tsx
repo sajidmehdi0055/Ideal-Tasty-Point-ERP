@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Badge, Button, EmptyState, ErrorState, LoadingState, LoadMore } from '../../../design-system/components';
 import { formatDate, formatTime } from '../../../lib/format';
-import { formatMoney } from '../money';
+import { formatMoney, formatRs } from '../money';
 import type { PosOrderRow } from '../types';
 import { ORDER_TYPE_LABELS, minutesSince, orderHandle, PaymentBadge } from './shared';
 import { isCarried, type Board } from './use-board';
@@ -30,6 +30,7 @@ export function OrderBoard({
   canPay = false,
   onPay,
   riderName,
+  collectOf,
   onHandOverRider,
 }: {
   board: Board;
@@ -45,6 +46,8 @@ export function OrderBoard({
   onPay?: (row: PosOrderRow) => void;
   /** POS-4 (11.1): the rider's name of a row's `rider_id`, from the POS_RIDER rows the Counter holds. */
   riderName?: ((id: string) => string | undefined) | undefined;
+  /** QA MINOR-4 (pos-4-contract 22): what the rider collects for an order he has OUT (else undefined: the items total). */
+  collectOf?: ((orderId: string) => string | undefined) | undefined;
   /** POS-4 (14.3): a Ready delivery order's quick action opens the hand-over dialog (`pos.delivery.handover`). */
   onHandOverRider?: ((row: PosOrderRow) => void) | undefined;
 }) {
@@ -99,6 +102,7 @@ export function OrderBoard({
             onOpen={() => onOpen(row)}
             onHandOver={() => onHandOver(row)}
             riderName={row.rider_id ? riderName?.(row.rider_id) : undefined}
+            collect={row.rider_id ? collectOf?.(row.id) : undefined}
             carried={isCarried(row, board.dayId)}
             onRider={
               onHandOverRider && row.order_type === 'DELIVERY' && !row.rider_id && row.kitchen_status === 'READY' && row.payment_state !== 'APPROVAL_PENDING'
@@ -154,6 +158,7 @@ function BoardRow({
   payable,
   onPay,
   riderName,
+  collect,
   onRider,
   carried = false,
 }: {
@@ -168,6 +173,8 @@ function BoardRow({
   payable: boolean;
   onPay: () => void;
   riderName?: string | undefined;
+  /** QA MINOR-4 (22): an order OUT with a rider shows what he collects ("Collect Rs 1,850"; "Rs 0" when paid before). */
+  collect?: string | undefined;
   onRider?: (() => void) | undefined;
   /** POS-4 (6.4, PKQ-43): an earlier day's order still out with a rider (Unpaid tab only). */
   carried?: boolean;
@@ -210,7 +217,13 @@ function BoardRow({
             )}
           </span>
         </span>
-        <span className="shrink-0 text-[15px] font-bold tabular-nums text-ink">{formatMoney(row.items_total)}</span>
+        {collect !== undefined ? (
+          <span className="shrink-0 whitespace-nowrap text-[15px] font-bold tabular-nums text-info-700" data-testid="board-collect">
+            Collect {formatRs(collect)}
+          </span>
+        ) : (
+          <span className="shrink-0 text-[15px] font-bold tabular-nums text-ink">{formatMoney(row.items_total)}</span>
+        )}
       </button>
       {payable ? (
         <Button onClick={onPay} aria-label={`Pay ${orderHandle(row)}`} className="min-h-12">

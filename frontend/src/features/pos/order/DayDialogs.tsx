@@ -100,6 +100,8 @@ export function CloseDayDialog({
   /** PKQ-43: the riders-out figures the Manager / Owner confirmed (sent with every later Close press). */
   const [confirmed, setConfirmed] = useState<RidersOutConfirm | null>(null);
   const [carryStep, setCarryStep] = useState(false);
+  /** QA MINOR-3 (pos-4-contract 22): the close was refused because what is out changed since the Manager confirmed. */
+  const [stale, setStale] = useState(false);
   const handOver = useHandOver(order => {
     setBlocking(current =>
       current
@@ -137,8 +139,13 @@ export function CloseDayDialog({
         const next = blockersOf(error);
         setBlocking(next);
         // The riders out changed since they were confirmed (or nothing was confirmed): confirm the list again.
-        if (error.code === 'DAY_HAS_RIDERS_OUT') setConfirmed(null);
-        else if (confirm && next.riders_out && !sameConfirm(confirm, next.riders_out.confirm)) setConfirmed(null);
+        if (error.code === 'DAY_HAS_RIDERS_OUT') {
+          setConfirmed(null);
+          setStale(confirm !== null);
+        } else if (confirm && next.riders_out && !sameConfirm(confirm, next.riders_out.confirm)) {
+          setConfirmed(null);
+          setStale(true);
+        }
       } else {
         setProblem(describePosError(error));
       }
@@ -204,6 +211,7 @@ export function CloseDayDialog({
                   out={blocking.riders_out}
                   openDate={shown.business_date}
                   confirmed={confirmed}
+                  stale={stale}
                   carryStep={carryStep}
                   closing={closing}
                   onReceive={onReceive}
@@ -211,6 +219,7 @@ export function CloseDayDialog({
                   onBack={() => setCarryStep(false)}
                   onConfirm={() => {
                     const confirm = blocking.riders_out?.confirm ?? null;
+                    setStale(false);
                     setConfirmed(confirm);
                     void close(confirm);
                   }}
@@ -273,7 +282,8 @@ export function carriedText(carried: NonNullable<BusinessDay['riders_carried']>)
 }
 
 /** The figures of two confirmations match (the digest too, when both carry one). */
-export function sameConfirm(a: RidersOutConfirm, b: RidersOutConfirm): boolean {
+export function sameConfirm(a: RidersOutConfirm, b: RidersOutConfirm | null): boolean {
+  if (b === null) return false;
   return (
     a.handovers === b.handovers &&
     a.change_slips === b.change_slips &&
@@ -291,6 +301,7 @@ function RidersOutList({
   out,
   openDate,
   confirmed,
+  stale = false,
   carryStep,
   closing,
   onReceive,
@@ -301,6 +312,8 @@ function RidersOutList({
   out: RidersOut;
   openDate: string;
   confirmed: RidersOutConfirm | null;
+  /** QA MINOR-3 (22): the close was refused because what is out changed since the confirmation. */
+  stale?: boolean;
   carryStep: boolean;
   closing: boolean;
   onReceive: ((rider: { id: string; name: string }) => void) | undefined;
@@ -308,22 +321,42 @@ function RidersOutList({
   onBack: () => void;
   onConfirm: () => void;
 }) {
+  // Review fix MINOR-1 (22): a caller without pos.rider.view gets only the count (no names, no amounts, nothing to confirm).
+  if (out.confirm === null) {
+    return (
+      <section className="flex flex-col gap-1" aria-label="Riders out" data-testid="riders-out">
+        <p className="font-semibold text-warning-700" data-testid="riders-out-count">
+          {out.count} {out.count === 1 ? 'delivery or change is' : 'deliveries or change are'} still out with riders.
+        </p>
+        <p className="text-[12.5px] font-medium text-ink" data-testid="riders-out-manager">
+          Riders are still out. A Manager or the Owner can close the day with riders out; what they owe carries to the next day.
+        </p>
+      </section>
+    );
+  }
   const carry = sumMoney([out.confirm.orders_due, out.confirm.change_out]);
   const lines = out.riders.map(rider => {
     const theirs = out.handovers.filter(handover => handover.rider_id === rider.rider_id);
     const firstDue = theirs.map(handover => handover.due_at).sort()[0] ?? null;
     const carried = [...new Set(theirs.map(handover => carriedFrom(handover.business_date, openDate)).filter((text): text is string => text !== null))];
-    return { rider, firstDue, carried };
+    // QA MINOR-3 (22): which orders each rider has ("Token 23, #1044"), oldest due first.
+    const orders = theirs.map(handover => (handover.token_no !== null ? `Token ${handover.token_no}` : `#${handover.order_number}`));
+    return { rider, firstDue, carried, orders };
   });
   const summary = (rider: RidersOut['riders'][number]) =>
     `${rider.name}: ${rider.out_orders} ${rider.out_orders === 1 ? 'order' : 'orders'} ${formatRs(rider.orders_due)}${paisaOf(rider.change_out) > 0n ? ` + change ${formatRs(rider.change_out)}` : ''}`;
   return (
     <section className="flex flex-col gap-1" aria-label="Riders out" data-testid="riders-out">
+      {stale ? (
+        <p role="alert" className="rounded-control bg-danger-50 px-3 py-2 text-[13px] font-semibold text-danger-700" data-testid="riders-out-stale">
+          What is out with riders changed since you confirmed — check and confirm again.
+        </p>
+      ) : null}
       <p className="font-semibold text-warning-700">
         {out.riders.length} {out.riders.length === 1 ? 'rider is' : 'riders are'} still out ({formatRs(carry)}).
       </p>
       <ul className="flex flex-col divide-y divide-line">
-        {lines.map(({ rider, firstDue, carried }) => (
+        {lines.map(({ rider, firstDue, carried, orders }) => (
           <li key={rider.rider_id} className="flex items-center gap-2 py-1.5" data-testid={`riders-out-${rider.rider_id}`}>
             <span className="min-w-0 flex-1">
               <span className="block font-semibold text-ink">{rider.name}</span>
@@ -333,6 +366,12 @@ function RidersOutList({
                 {firstDue ? ` · due since ${formatTime(firstDue)}` : ''}
                 {carried.length > 0 ? ` · carried ${carried.join(', ')}` : ''}
               </span>
+              {orders.length > 0 ? (
+                <span className="block text-[12px] text-ink-secondary" data-testid={`riders-out-orders-${rider.rider_id}`}>
+                  {orders.join(', ')}
+                  {orders.length < rider.out_orders ? ` and ${rider.out_orders - orders.length} more` : ''}
+                </span>
+              ) : null}
             </span>
             {onReceive ? (
               <Button size="sm" variant="secondary" onClick={() => onReceive({ id: rider.rider_id, name: rider.name })} aria-label={`Receive from ${rider.name}`}>

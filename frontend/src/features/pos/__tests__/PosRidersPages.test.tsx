@@ -89,6 +89,58 @@ describe('Day close with riders out (10.2, 14.8; PKQ-43)', () => {
     expect(within(dialog).queryByRole('button', { name: /carry/ })).not.toBeInTheDocument();
   });
 
+  it('QA MINOR-3 (22): the tokens of each rider are listed; a close refused because what is out changed since the confirmation says so, and the list is confirmed again', async () => {
+    let attempt = 0;
+    const changed = ridersOut({ confirm: { ...ridersOut().confirm!, out_digest: 'n3w' } });
+    const api = stubApi({
+      'GET /api/pos/days': () => json([DAY]),
+      'POST /api/pos/days/day1/close': () => {
+        attempt += 1;
+        if (attempt === 1) return apiError(409, 'DAY_HAS_RIDERS_OUT', 'out', { blockers: blockers(true) });
+        if (attempt === 2) return apiError(409, 'DAY_HAS_RIDERS_OUT', 'changed', { blockers: { ...blockers(true), riders_out: changed } });
+        return json({ ...DAY, status: 'CLOSED', riders_carried: CLOSED_WITH_RIDERS.riders_carried });
+      },
+    });
+    const user = userEvent.setup();
+    renderWithAuth(<DaysPage />, { role: 'MANAGER', route: '/pos/days' });
+    await user.click(within(await screen.findByTestId('day-day1')).getByRole('button', { name: 'Close day' }));
+    const dialog = screen.getByRole('dialog', { name: 'Close the day?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Close day' }));
+    const out = await within(dialog).findByTestId('riders-out');
+    expect(within(out).getByTestId('riders-out-orders-r1')).toHaveTextContent('Token 24, Token 23');
+    expect(within(out).queryByTestId('riders-out-stale')).not.toBeInTheDocument();
+    await user.click(within(out).getByRole('button', { name: /^Close the day — carry/ }));
+    await user.click(within(out).getByRole('button', { name: /^Yes, close and carry/ }));
+    expect(await within(dialog).findByTestId('riders-out-stale')).toHaveTextContent('What is out with riders changed since you confirmed — check and confirm again');
+    expect(within(dialog).queryByTestId('carry-confirmed')).not.toBeInTheDocument();
+    // Confirmed again: the new figures (digest) are sent, the message goes.
+    await user.click(within(dialog).getByRole('button', { name: /^Close the day — carry/ }));
+    expect(within(dialog).queryByTestId('riders-out-stale')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: /^Yes, close and carry/ }));
+    await waitFor(() => expect(api.calls('POST', '/api/pos/days/day1/close')).toHaveLength(3));
+    expect(api.calls('POST', '/api/pos/days/day1/close')[2]!.body).toEqual({ riders_out_confirm: changed.confirm });
+    expect(api.calls('POST', '/api/pos/days/day1/close')[1]!.body).toEqual({ riders_out_confirm: ridersOut().confirm });
+  });
+
+  it('review fix MINOR-1 (22): without pos.rider.view the refusal carries only the count — no names, no amounts, no carry button', async () => {
+    const reduced = { ...blockers(false), riders_out: { count: 3, handovers: [], change: [], riders: [], confirm: null, can_close_with_riders_out: false } };
+    const api = stubApi({ 'GET /api/pos/days': () => json([DAY]), 'POST /api/pos/days/day1/close': () => apiError(409, 'DAY_HAS_RIDERS_OUT', 'out', { blockers: reduced }) });
+    const user = userEvent.setup();
+    renderWithAuth(<DaysPage />, { role: 'CASHIER', route: '/pos/days', permissions: defaultPermissions('CASHIER').filter(code => !code.startsWith('pos.rider') && code !== 'pos.delivery.handover') });
+    await user.click(within(await screen.findByTestId('day-day1')).getByRole('button', { name: 'Close day' }));
+    const dialog = screen.getByRole('dialog', { name: 'Close the day?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Close day' }));
+    const out = await within(dialog).findByTestId('riders-out');
+    expect(within(out).getByTestId('riders-out-count')).toHaveTextContent('3 deliveries or change are still out with riders.');
+    expect(within(out).getByTestId('riders-out-manager')).toHaveTextContent('A Manager or the Owner can close the day with riders out');
+    expect(out).not.toHaveTextContent(/Rs|Imran/);
+    expect(within(dialog).queryByRole('button', { name: /carry/ })).not.toBeInTheDocument();
+    // Close again: nothing to confirm is sent.
+    await user.click(within(dialog).getByRole('button', { name: 'Close day' }));
+    await waitFor(() => expect(api.calls('POST', '/api/pos/days/day1/close')).toHaveLength(2));
+    expect(api.calls('POST', '/api/pos/days/day1/close')[1]!.body).toEqual({});
+  });
+
   it('the four lists: riders out beside unpaid orders and open shifts; a confirmed carry is sent again with the next Close', async () => {
     let attempt = 0;
     const four = { ...blockers(true), unpaid_orders: { count: 1, orders: [{ ...H1, id: 'o5', order_number: 1030, token_no: 12, business_day_id: 'day1', order_type: 'TAKEAWAY', table_name: null, customer_name: null, counter_name: 'POS 1', kitchen_status: 'DONE', tickets_total: 1, tickets_ready: 1, items_total: '240.00', created_at: DAY.opened_at, ready_at: null, done_at: null, live_version: '3', payment_state: 'UNPAID', rider_id: null }] } };
@@ -334,6 +386,26 @@ describe('My shift / Shifts figures (14.9)', () => {
     const entries = within(screen.getByRole('list', { name: 'Cash entries' })).getAllByRole('listitem');
     expect(entries[0]).toHaveTextContent('Change backRs 500Rider receipt 45 (slip 17)');
     expect(entries[1]).toHaveTextContent('Change to riderRs -1,000Rider slip 17');
+  });
+});
+
+describe('QA MINOR-2 (22): the Shifts detail dialog figures', () => {
+  it('compact (dialog): at most three columns, labels wrap, values never break between "Rs" and the number; My shift keeps its grid', () => {
+    const shift = shiftDetail({ figures: { ...shiftDetail().figures, rider_change_out: '1000.00', rider_change_back: '500.00', rider_cash: '2850.00' } });
+    const { unmount } = render(<ShiftFiguresView shift={shift} compact />);
+    const grid = screen.getByLabelText('Shift figures');
+    expect(grid.className).toContain('sm:grid-cols-3');
+    expect(grid.className).not.toMatch(/xl:grid-cols-6|md:grid-cols-3/);
+    for (const id of ['tile-rider-change-out', 'tile-rider-change-back', 'tile-rider-cash', 'tile-cash-sales']) {
+      const tile = screen.getByTestId(id);
+      expect(tile.querySelector('dt')!.className).not.toContain('truncate');
+      expect(tile.querySelector('dt')!.className).toContain('break-words');
+      expect(tile.querySelector('dd')!.className).toContain('whitespace-nowrap');
+    }
+    unmount();
+    render(<ShiftFiguresView shift={shift} />);
+    expect(screen.getByLabelText('Shift figures').className).toContain('xl:grid-cols-6');
+    expect(screen.getByTestId('tile-rider-cash').querySelector('dd')!.className).toContain('whitespace-nowrap');
   });
 });
 

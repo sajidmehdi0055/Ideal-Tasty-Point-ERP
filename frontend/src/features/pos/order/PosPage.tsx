@@ -32,6 +32,7 @@ import { DeliveryChargeDialog } from '../riders/DeliveryChargeDialog';
 import { HandoverDialog } from '../riders/HandoverDialog';
 import { ReceiveDialog } from '../riders/ReceiveDialog';
 import { RidersPanel } from '../riders/RidersPanel';
+import { useRiderCollect } from '../riders/use-rider-collect';
 import { useMinuteTick, useRiders } from '../riders/use-riders';
 import { PayDialog, type PayResume, type PayTarget } from '../pay/PayDialog';
 import { autoPrintEnabled, PrintPortal } from '../pay/receipt/print';
@@ -138,6 +139,7 @@ function PosScreen() {
   // --- Riders (POS-4 11.2, 14.4): the start data's rows, then POS_RIDER live rows. -----------------
   const riders = useRiders(startState.status === 'live' ? startState.offsetMs : 0, { badge: canViewRiders });
   const resetRiders = riders.reset;
+  const collectOf = useRiderCollect(canViewRiders, riders.rows);
   useEffect(() => {
     let ignore = false;
     getPosStart().then(
@@ -806,6 +808,7 @@ function PosScreen() {
           canPay={canTakePayment && payBlocked === null}
           onPay={row => payOrderLater(row)}
           riderName={canViewRiders ? id => riders.byId(id)?.name : undefined}
+          collectOf={collectOf}
           onHandOverRider={canHandoverRider && canViewRiders ? row => setHandoverFor(row) : undefined}
         />
       )}

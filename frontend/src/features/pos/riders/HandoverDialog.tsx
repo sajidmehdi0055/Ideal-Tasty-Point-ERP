@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Badge, Button, Input, Modal } from '../../../design-system/components';
 import { ApiError } from '../../../lib/api-client';
 import { formatTime } from '../../../lib/format';
 import { safeStorageGet, safeStorageSet } from '../../../lib/safe-storage';
 import { newIdempotencyKey } from '../../stock/receiving/idempotency';
-import { getCurrentShift, getOrder, handOverToRider } from '../api';
+import { getCurrentShift, getOrder, handOverToRider, listHandoverCandidates } from '../api';
 import { describePosError } from '../messages';
 import { formatRs, fromPaisa, paisaOf, parseAmount } from '../money';
 import { orderLabel } from '../order/shared';
@@ -49,19 +49,29 @@ function local(): Storage | null {
 
 type Detail = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; order: PosOrder };
 
-/** Orders this dialog may add: delivery orders of the day not yet with a rider, not Done, no credit approval waiting. */
-export function handoverCandidates(rows: readonly PosOrderRow[], exclude: ReadonlySet<string>): PosOrderRow[] {
-  return rows.filter(
-    row => row.order_type === 'DELIVERY' && !row.rider_id && row.kitchen_status !== 'DONE' && row.payment_state !== 'APPROVAL_PENDING' && row.payment_state !== 'WITH_RIDER' && !exclude.has(row.id),
-  );
+/**
+ * Orders this dialog may add: delivery orders of the day not yet with a rider, no credit approval waiting —
+ * the board's (In kitchen / Ready, live) first, then the server's Ready / Done ones not handed over
+ * (review fix Nit-2, 22: `GET /api/pos/orders/handover-candidates`); one row per order, the board's row wins.
+ */
+export function handoverCandidates(rows: readonly PosOrderRow[], exclude: ReadonlySet<string>, more: readonly PosOrderRow[] = []): PosOrderRow[] {
+  const seen = new Set(exclude);
+  const offered: PosOrderRow[] = [];
+  for (const row of [...rows, ...more]) {
+    if (seen.has(row.id)) continue;
+    seen.add(row.id);
+    if (row.order_type === 'DELIVERY' && !row.rider_id && row.payment_state !== 'APPROVAL_PENDING' && row.payment_state !== 'WITH_RIDER') offered.push(row);
+  }
+  return offered;
 }
 
 /**
  * Hand over to a rider (docs/engineering/pos-4-contract.md 14.3, 6.6, 7;
  * R-60, PKQ-09a, PKQ-31, PKQ-39): the rider picker (active riders with what
  * each owes and his orders out, late in red, last used first); the order
- * opened and other delivery orders of the day not yet handed over (tick to
- * add, ≤ 10), each "Collect Rs 1,850" or "Paid"; change from my own drawer
+ * opened and other delivery orders of the day not yet handed over (the
+ * board's, and the Ready / Done ones from the server, 22; tick to add,
+ * ≤ 10), each "Collect Rs 1,850" or "Paid"; change from my own drawer
  * (quick 500 · 1 000 · 2 000, never more than the drawer; hidden without an
  * open shift); "Bring back Rs 3,900 · back by 14:30"; not-Ready orders need
  * the PKQ-31 confirmation. "Hand over & print" makes one POST with an
@@ -133,6 +143,21 @@ export function HandoverDialog({
     };
   }, [myShift]);
 
+  // Review fix Nit-2 (22): the day's Done (and Ready) delivery orders not handed over yet, which the board no longer holds.
+  const [serverCandidates, setServerCandidates] = useState<PosOrderRow[]>([]);
+  useEffect(() => {
+    let ignore = false;
+    listHandoverCandidates().then(
+      rows => {
+        if (!ignore) setServerCandidates(rows);
+      },
+      () => {},
+    );
+    return () => {
+      ignore = true;
+    };
+  }, []);
+
   // Each ticked order's detail (its delivery charge and area): one read per order, once.
   const requested = useRef<Set<string>>(new Set('lines' in initial ? [initial.id] : []));
   const mounted = useRef(true);
@@ -163,8 +188,9 @@ export function HandoverDialog({
     }
   }, [selected]);
 
-  const others = useMemo(() => handoverCandidates(candidates, new Set([initial.id])), [candidates, initial.id]);
-  const rowOfId = (id: string): PosOrderRow | PosOrder | undefined => (id === initial.id ? initial : candidates.find(row => row.id === id));
+  const others = useMemo(() => handoverCandidates(candidates, new Set([initial.id]), serverCandidates), [candidates, initial.id, serverCandidates]);
+  const rowOfId = (id: string): PosOrderRow | PosOrder | undefined =>
+    id === initial.id ? initial : (candidates.find(row => row.id === id) ?? serverCandidates.find(row => row.id === id));
 
   // Figures of the ticked orders.
   const orders = selected.map(id => ({ id, row: rowOfId(id), detail: details.get(id) }));
@@ -292,6 +318,19 @@ export function HandoverDialog({
     void deliver(body, riderId, keyRef.current.key);
   }
 
+  /** QA MINOR-5 (22): a radio group — the arrow keys move to and choose the next / previous rider; Tab leaves the group (one stop). */
+  function onRiderKey(event: KeyboardEvent<HTMLDivElement>) {
+    const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
+    if (step === 0 || offered.length === 0) return;
+    event.preventDefault();
+    const from = (event.target as HTMLElement).getAttribute('data-rider-radio') ?? riderId ?? offered[0]!.id;
+    const at = offered.findIndex(entry => entry.id === from);
+    const next = offered[(Math.max(at, 0) + step + offered.length) % offered.length]!;
+    touched();
+    setRiderId(next.id);
+    event.currentTarget.querySelector<HTMLElement>(`[data-rider-radio="${next.id}"]`)?.focus();
+  }
+
   const rider = riderId ? offered.find(entry => entry.id === riderId) : undefined;
   return (
     <Modal
@@ -323,7 +362,7 @@ export function HandoverDialog({
           {offered.length === 0 ? (
             <p className="text-[13px] text-warning-700">No active rider. An Owner or Manager adds riders under Delivery setup.</p>
           ) : (
-            <div className="grid grid-cols-2 gap-2 md:grid-cols-3" role="radiogroup" aria-label="Rider">
+            <div className="grid grid-cols-2 gap-2 md:grid-cols-3" role="radiogroup" aria-label="Rider" onKeyDown={onRiderKey}>
               {offered.map((entry, index) => {
                 const late = entry.out_orders > 0 && isLate(entry.next_due_at, offsetMs);
                 return (
@@ -332,6 +371,8 @@ export function HandoverDialog({
                     type="button"
                     role="radio"
                     aria-checked={riderId === entry.id}
+                    tabIndex={entry.id === (riderId ?? offered[0]?.id) ? 0 : -1}
+                    data-rider-radio={entry.id}
                     data-autofocus={index === 0 ? '' : undefined}
                     onClick={() => {
                       touched();

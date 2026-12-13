@@ -22,6 +22,7 @@ import { readOrderRow } from './order-sql.js';
 import { mapRiderRace } from './rider-race.js';
 import { brief, readHandovers, readOutstanding, readReceipt, readRiderRow } from './rider-sql.js';
 import { riderNotFound } from './rider-store.js';
+import { ts } from './sql-time.js';
 
 /**
  * "Payment received" (docs/engineering/pos-4-contract.md 2.4, 6.7, 8; R-61,
@@ -202,14 +203,17 @@ export async function receiveFromRider(pool: Pool, auth: AuthContext, riderId: s
         });
         billNumber = written.bill_number;
       }
-      await client.query({
-        name: 'pos4-settle-handover', text: `UPDATE pos_rider_handover SET status = 'SETTLED', settlement_id = $2 WHERE id = $1`, values: [handover.id, receiptId],
-      });
+      // Review fix MINOR-2 (22): the resolve's `at` is the database's settled_at (clock_timestamp() of the guard), not the API's clock.
+      const settledAt = (await client.query<{ settled_at: string }>({
+        name: 'pos4-settle-handover',
+        text: `UPDATE pos_rider_handover SET status = 'SETTLED', settlement_id = $2 WHERE id = $1 RETURNING ${ts('settled_at')} AS settled_at`,
+        values: [handover.id, receiptId],
+      })).rows[0]!.settled_at;
       // 9.1: resolves the "rider late" alert (written under the hand-over's lock: its order is locked).
       await appendOutboxEvent(client, {
         eventType: RIDER_OVERDUE_RESOLVED, branchId: auth.branchId, entityType: 'POS_RIDER_HANDOVER', entityId: handover.id, locationId: null,
         facts: riderOverdueResolvedFacts.parse({
-          handover_id: handover.id, outcome: 'RECEIVED', by_name: byName, at: new Date().toISOString(), counter_name: shift.counter_name,
+          handover_id: handover.id, outcome: 'RECEIVED', by_name: byName, at: settledAt, counter_name: shift.counter_name,
         }),
         dedupeKey: `${RIDER_OVERDUE_RESOLVED}:${handover.id}`, actorId: auth.userId,
       });

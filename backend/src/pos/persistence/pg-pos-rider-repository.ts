@@ -7,6 +7,7 @@ import type { PosRiderRepository } from '../application/rider-repository.js';
 import type {
   AreaCreateInput, AreaPatchInput, ChargeChangeInput, HandoverInput, HandoversQuery, ReceiptInput, ReceiptsQuery, RiderCreateInput, RiderPatchInput,
 } from '../domain/rider-schemas.js';
+import type { PosOrderRow } from '../domain/order-types.js';
 import type { RiderHandoverBrief, RiderOutstanding, RiderReceipt, RiderRow, RiderSlip } from '../domain/rider-types.js';
 import { changeDeliveryCharge } from './delivery-charge.js';
 import { handOver } from './rider-handover.js';
@@ -14,6 +15,7 @@ import { receiveFromRider } from './rider-receipt.js';
 import { brief, HANDOVER_SELECT, listRiderRows, readOutstanding, readReceipt, readSlip, RECEIPT_SELECT, toHandover, type HandoverDb } from './rider-sql.js';
 import { areas, createArea, createRider, patchArea, patchRider, riderNotFound, riders } from './rider-store.js';
 import { ts } from './sql-time.js';
+import { ORDER_ROW_FROM, ORDER_ROW_SELECT, toOrderRow, type OrderRowDb } from './order-sql.js';
 
 /** PostgreSQL implementation of POS-4 (the same pool as POS-2 / POS-3 and the notifications module: live data and outbox). */
 export class PgPosRiderRepository implements PosRiderRepository {
@@ -33,6 +35,25 @@ export class PgPosRiderRepository implements PosRiderRepository {
     return receiveFromRider(this.pool, auth, riderId, input, retry);
   }
   changeDeliveryCharge(orderId: string, input: ChargeChangeInput, auth: AuthContext) { return changeDeliveryCharge(this.pool, auth, orderId, input); }
+
+  /**
+   * Review fix Nit-2 (22): the OPEN day's delivery orders Ready or Done with a
+   * delivery area, no hand-over and no credit approval waiting; oldest first,
+   * at most 50 (the dialog adds them to the board's rows). No open day -> [].
+   */
+  async handoverCandidates(auth: AuthContext): Promise<PosOrderRow[]> {
+    const rows = (await readerFor(this.pool).query<OrderRowDb>({
+      name: 'pos4-handover-candidates',
+      text: `${ORDER_ROW_SELECT} ${ORDER_ROW_FROM}
+             JOIN pos_business_day d ON d.id = o.business_day_id AND d.status = 'OPEN'
+             WHERE o.branch_id = $1 AND o.order_type = 'DELIVERY' AND o.delivery_area_id IS NOT NULL AND rh.id IS NULL
+               AND o.kitchen_status IN ('READY', 'DONE')
+               AND NOT EXISTS (SELECT 1 FROM pos_credit_request r WHERE r.order_id = o.id AND r.status = 'PENDING')
+             ORDER BY o.created_at, o.id LIMIT 50`,
+      values: [auth.branchId],
+    })).rows;
+    return rows.map(toOrderRow);
+  }
 
   /** 6.8: every rider who owes or is out (late first), then the other active riders; one statement. */
   async outstandingList(auth: AuthContext): Promise<{ riders: RiderRow[]; server_time: string }> {

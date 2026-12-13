@@ -214,7 +214,8 @@ export interface PosOrder extends PosOrderRow {
   area_delivery_charge: Money; // the area's charge the order took; "0.00" unless DELIVERY
   delivery_charge: Money; // the charge now (pos_order_delivery_charge): the bill takes it
   delivery_charge_changes: DeliveryChargeChange[]; // oldest first; [] when never changed (PKQ-41)
-  rider_handover: RiderHandoverBrief | null; // no phone / address here (review MINOR-3)
+  /** No phone / address here (review MINOR-3); only `{ rider_id, status }` for a caller without pos.rider.view (review fix MINOR-1, 22). */
+  rider_handover: RiderHandoverBrief | RiderHandoverRef | null;
 }
 
 /** 6.3 `GET /api/pos/start`. */
@@ -525,6 +526,12 @@ export interface RiderHandover {
 }
 /** Review MINOR-3: the customer's phone and address appear only in RiderSlip, RiderOutstanding and customer_bills. */
 export type RiderHandoverBrief = Omit<RiderHandover, 'customer_phone' | 'delivery_address'>;
+/** Review fix MINOR-1 (22): `PosOrder.rider_handover` for a caller without pos.rider.view (no rider name, no amounts). */
+export type RiderHandoverRef = Pick<RiderHandoverBrief, 'rider_id' | 'status'>;
+/** The full brief (not the reduced `{ rider_id, status }`). */
+export function isHandoverBrief(handover: RiderHandoverBrief | RiderHandoverRef | null | undefined): handover is RiderHandoverBrief {
+  return !!handover && 'id' in handover;
+}
 export interface ChangeOut { slip_id: string; slip_number: number; amount: Money; handed_at: string; handed_by_name: string; counter_name: string }
 export interface RiderOutstanding { rider: RiderRow; handovers: RiderHandover[]; change: ChangeOut[]; server_time: string } // OUT only; oldest due first
 
@@ -554,11 +561,12 @@ export interface RidersOutConfirm { handovers: number; orders_due: Money; change
 /** POS-3 DayCloseBlockers + riders out (6.10). */
 export interface RidersOut {
   count: number; // hand-overs OUT + change slips not back, branch-wide (any day)
-  handovers: RiderHandoverBrief[]; // ≤ 50, oldest due first
-  change: (ChangeOut & { rider_name: string })[];
+  handovers: RiderHandoverBrief[]; // ≤ 50, oldest due first; the rest = confirm.handovers − handovers.length
+  change: (ChangeOut & { rider_name: string })[]; // ≤ 50, oldest first; the rest = confirm.change_slips − change.length (22, Nit-1)
   riders: { rider_id: string; name: string; out_orders: number; orders_due: Money; change_out: Money; outstanding: Money }[];
-  confirm: RidersOutConfirm;
-  can_close_with_riders_out: boolean; // the caller holds pos.day.close.override
+  /** null for a caller without pos.rider.view: the lists are empty, only `count` stays (review fix MINOR-1, 22). */
+  confirm: RidersOutConfirm | null;
+  can_close_with_riders_out: boolean; // the caller holds pos.day.close.override and pos.rider.view (22)
 }
 export interface RidersCarried { handovers: number; orders_due: Money; change_slips: number; change_out: Money; confirmed_by_name: string }
 

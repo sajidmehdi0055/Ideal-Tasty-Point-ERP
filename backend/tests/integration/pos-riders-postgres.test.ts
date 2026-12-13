@@ -87,6 +87,7 @@ beforeAll(async () => {
   await h.addUser('Keeper', 'STORE_KEEPER');
   await h.addUser('NoCharge', 'CASHIER', { overrides: [['pos.delivery.charge.edit', 'DENY']] });
   await h.addUser('NoRider', 'CASHIER', { overrides: [['pos.rider.view', 'DENY']] });
+  await h.addUser('ManagerNoRider', 'MANAGER', { overrides: [['pos.rider.view', 'DENY']] });
   ({ m, methods } = await f.setUpMenu());
   await h.addUser('PizzaScreen', 'STATION', { department: m.pizzaDept });
   jazz = (await h.ok('Owner', 'POST', '/api/pos/payment-methods', { name: uniq('JazzCash'), kind: 'ONLINE', reference_required: true })).json().id;
@@ -330,7 +331,7 @@ describe('hand-over (6.6, 7; R-60, PKQ-31, PKQ-09a; 15.2 rows 1, 5, 6, 8)', () =
     const event = (await h.admin.query(`SELECT event_type, facts, actor_id, next_attempt_at = $2::timestamptz AS at_due FROM outbox_event
                                          WHERE entity_type = 'POS_RIDER_HANDOVER' AND entity_id = $1`, [ho.id, ho.due_at])).rows;
     expect(event).toEqual([{ event_type: 'pos.rider_overdue', actor_id: null, at_due: true, facts: expect.objectContaining({ rider_id: imran, area_name: gulberg.name }) }]);
-    expect(JSON.stringify(event[0].facts)).not.toMatch(/1000|Sara|0300 7654321|House/);
+    expect(JSON.stringify(event[0].facts)).not.toMatch(/\b1000\b|Sara|0300 7654321|House/);
     // Live rows equal the read rows.
     const live = await liveFields('POS_RIDER', imran);
     const list = (await h.ok('Owner', 'GET', '/api/pos/riders/outstanding')).json();
@@ -341,6 +342,9 @@ describe('hand-over (6.6, 7; R-60, PKQ-31, PKQ-09a; 15.2 rows 1, 5, 6, 8)', () =
     expect(orderLive).toMatchObject({ payment_state: order.payment_state, rider_id: order.rider_id, kitchen_status: 'DONE' });
     expect(order.rider_handover).toMatchObject({ id: ho.id, status: 'OUT' });
     noCustomerContact(order.rider_handover, 'PosOrder.rider_handover');
+    // Review fix MINOR-1 (22): without pos.rider.view only { rider_id, status } (no rider name, no amounts).
+    expect((await h.ok('NoRider', 'GET', `/api/pos/orders/${orderA.id}`)).json().rider_handover).toEqual({ rider_id: imran, status: 'OUT' });
+    expect((await h.ok('Cashier', 'GET', `/api/pos/orders/${orderA.id}`)).json().rider_handover).toEqual(order.rider_handover);
     // Audit: the slip, and POS-2's ORDER / DONE via the hand-over.
     expect((await audit('RIDER_SLIP', slip1.id)).map(r => r.action)).toEqual(['HANDOVER']);
     const done = (await h.admin.query(`SELECT after_data FROM pos_order_audit WHERE entity_id = $1 AND action = 'DONE'`, [orderA.id])).rows;
@@ -610,7 +614,7 @@ describe('"rider late" alert through the real worker (9, PKQ-40; 15.2 row 9) and
     expect(alerts.map(a => a.recipient_user_id).sort()).toEqual([h.users.Owner!.id, h.users.Manager!.id].sort());
     expect(alerts[0]).toMatchObject({ kind: 'INFO', actions: [], resolution: null, title: `Rider late: ${slip.rider.name}` });
     expect(alerts[0]!.body).toMatch(new RegExp(`^Order #${order.order_number} \\(token ${order.token_no}\\) · ${fast.name} · due \\d\\d:\\d\\d$`));
-    expect(JSON.stringify(alerts[0])).not.toMatch(/Sara|0300 7654321|House 1|850/);
+    expect(JSON.stringify(alerts[0])).not.toMatch(/Sara|0300 7654321|House 1|\b850\b/);
     await received('Cashier2', bilal, { handovers: [{ handover_id: handoverId }], change_slip_ids: [], expected_total: '850.00' });
     let resolved: Json[] = [];
     for (let i = 0; i < 100; i += 1) {
@@ -621,6 +625,13 @@ describe('"rider late" alert through the real worker (9, PKQ-40; 15.2 row 9) and
     const counter = (await f.currentShift('Cashier2')).counter_name;
     const resolution = { outcome: 'RECEIVED', by_name: 'Cashier2 Person', at: expect.any(String), counter_name: counter };
     expect(resolved.map(a => a.resolution)).toEqual([resolution, resolution]);
+    // Review fix MINOR-2 (22): the resolve's `at` is the database's settled_at, not the API's clock.
+    const settledAt = (await h.admin.query(`SELECT to_char(settled_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
+                                            FROM pos_rider_handover WHERE id = $1`, [handoverId])).rows[0].at;
+    const resolveFacts = (await h.admin.query(`SELECT facts FROM outbox_event WHERE entity_id = $1 AND event_type = 'pos.rider_overdue_resolved'`,
+      [handoverId])).rows.map(r => r.facts);
+    expect(resolveFacts).toEqual([expect.objectContaining({ at: settledAt })]);
+    expect(settledAt).toMatch(/\.\d{6}Z$/);
     // pos.rider.alert: not a Cashier.
     expect(await h.count(`SELECT count(*) AS n FROM notification WHERE event_type = 'pos.rider_overdue' AND recipient_user_id = $1`, [h.users.Cashier!.id])).toBe(0);
   });
@@ -673,6 +684,14 @@ describe('day close with riders out (PKQ-43, 6.10, 10.2; 15.2 row 10; build note
     expect(manager.json()).toMatchObject({ error: 'DAY_HAS_RIDERS_OUT', blockers: { riders_out: { can_close_with_riders_out: true } } });
     const confirm = manager.json().blockers.riders_out.confirm;
     expect((await close('Manager', { riders_out_confirm: { ...confirm, orders_due: '2049.00' } })).json().error).toBe('DAY_HAS_RIDERS_OUT');
+    // Review fix MINOR-1 (22): without pos.rider.view only the count (no names, no amounts, nothing to confirm) — a Cashier,
+    // and a Manager (override held) whose rider view is denied: he cannot close with riders out, even with the right figures.
+    const reduced = { count: 3, handovers: [], change: [], riders: [], confirm: null, can_close_with_riders_out: false };
+    const noRider = await close('NoRider');
+    expect([noRider.statusCode, noRider.json().error, noRider.json().blockers.riders_out]).toEqual([409, 'DAY_HAS_RIDERS_OUT', reduced]);
+    const blind = await close('ManagerNoRider', { riders_out_confirm: confirm });
+    expect([blind.statusCode, blind.json().error, blind.json().blockers.riders_out]).toEqual([409, 'DAY_HAS_RIDERS_OUT', reduced]);
+    expect(blind.json().message).toMatch(/A Manager or the Owner can close the day/);
   });
 
   it('MINOR-2: one OUT order swapped for another of the same amount -> the old confirmation (same counts and sums) is refused', async () => {
@@ -767,6 +786,7 @@ describe('permissions, branches, department screens and privacy (4.2, 6.1; 15.2 
     ['POST', `/api/pos/riders/${ID}/handovers`, {}], ['POST', `/api/pos/riders/${ID}/receipts`, {}], ['PUT', `/api/pos/orders/${ID}/delivery-charge`, {}],
     ['GET', '/api/pos/riders/outstanding'], ['GET', `/api/pos/riders/${ID}/outstanding`], ['GET', '/api/pos/rider-handovers'],
     ['GET', `/api/pos/rider-slips/${ID}`], ['GET', '/api/pos/rider-receipts'], ['GET', `/api/pos/rider-receipts/${ID}`],
+    ['GET', '/api/pos/orders/handover-candidates'],
   ];
 
   it('a Store Keeper and a Kitchen user get 403 on every POS-4 route; a department screen is refused by the route guard; a Cashier cannot manage', async () => {
@@ -790,6 +810,7 @@ describe('permissions, branches, department screens and privacy (4.2, 6.1; 15.2 
     void noHandover;
     expect((await handover('NoHand', imran, { order_ids: [ID] })).statusCode).toBe(403);
     expect((await receive('NoHand', imran, { handovers: [], change_slip_ids: [ID], expected_total: '0' })).statusCode).toBe(403);
+    expect((await h.call('NoHand', 'GET', '/api/pos/orders/handover-candidates')).statusCode).toBe(403);
   });
 
   it('who receives POS_RIDER: a Cashier with pos.rider.view yes; without it no; a STATION never (topic not accepted)', async () => {
@@ -823,6 +844,7 @@ describe('permissions, branches, department screens and privacy (4.2, 6.1; 15.2 
     }
     expect((await h.ok('Other', 'GET', '/api/pos/riders/outstanding')).json().riders).toEqual([]);
     expect((await h.ok('Other', 'GET', '/api/pos/rider-handovers?status=OUT')).json()).toEqual([]);
+    expect((await h.ok('Other', 'GET', '/api/pos/orders/handover-candidates')).json()).toEqual([]);
   });
 
   it('live sizes: the worst POS_RIDER row stays within 1 KB (the note is left out of the row when it would not)', async () => {
@@ -845,3 +867,80 @@ describe('permissions, branches, department screens and privacy (4.2, 6.1; 15.2 
     expect(bill.receipt).toMatchObject({ delivery_charge: '0.00', delivery_area_name: null });
   });
 });
+
+describe('review fixes (22)', () => {
+  const candidates = async (who = 'Cashier') => ((await h.ok(who, 'GET', '/api/pos/orders/handover-candidates')).json() as Json[]).map(o => o.id);
+
+  it('GET /api/pos/orders/handover-candidates: the open day\'s Ready and Done delivery orders with an area and no hand-over; not in the kitchen, not a takeaway, not handed over', async () => {
+    const inKitchen = await deliveryOrder('Cashier', gulberg, '150');
+    const ready = await deliveryOrder('Cashier', gulberg, '150');
+    await readyAll(ready);
+    const done = await deliveryOrder('Cashier2', dha, '200');
+    await h.ok('Cashier2', 'POST', `/api/pos/orders/${done.id}/done`, { confirm_not_ready: true }, 200);
+    const takeaway = await f.send('Cashier', f.takeaway(f.burger(1), '850.00'));
+    await h.ok('Cashier', 'POST', `/api/pos/orders/${takeaway.id}/done`, { confirm_not_ready: true }, 200);
+    const listed = await candidates();
+    expect(listed).toEqual(expect.arrayContaining([ready.id, done.id]));
+    expect(listed).not.toContain(inKitchen.id);
+    expect(listed).not.toContain(takeaway.id);
+    const rows = (await h.ok('Cashier', 'GET', '/api/pos/orders/handover-candidates')).json() as Json[];
+    expect(rows.find(o => o.id === done.id)).toEqual((await h.ok('Cashier', 'GET', '/api/pos/orders?state=DONE&limit=500')).json().find((o: Json) => o.id === done.id));
+    // A Done order offered here is handed over (7.1: already Done skips the Done write), then leaves the list.
+    await handed('Cashier', imran, { order_ids: [done.id, ready.id] });
+    const after = await candidates();
+    expect(after).not.toContain(done.id);
+    expect(after).not.toContain(ready.id);
+    await h.ok('Cashier', 'POST', `/api/pos/orders/${inKitchen.id}/done`, { confirm_not_ready: true }, 200);
+    expect(await candidates('Manager')).toContain(inKitchen.id);
+  });
+
+  it('the day-close change list holds at most 50 slips (the rest = confirm.change_slips - change.length), like the hand-overs', async () => {
+    const day = (await h.ok('Owner', 'GET', '/api/pos/start')).json().day;
+    for (let i = 0; i < 51; i += 1) {
+      const order = await deliveryOrder('Cashier', gulberg, '150');
+      await handed('Cashier', bilal, { order_ids: [order.id], confirm_not_ready: true, change_amount: '1' });
+    }
+    const refused = await h.call('Manager', 'POST', `/api/pos/days/${day.id}/close`, {});
+    const out = refused.json().blockers.riders_out;
+    expect(out.confirm.change_slips).toBeGreaterThanOrEqual(51);
+    expect(out.change).toHaveLength(50);
+    expect(out.handovers).toHaveLength(50);
+    expect(out.confirm.handovers).toBeGreaterThan(50);
+  }, 120_000);
+
+  it('QA note (POS-3 bug): Cash and Credit always exist — JazzCash added first on a fresh branch, or a branch left with only JazzCash, gets them; the rider receipt defaults to Cash', async () => {
+    const methodsOf = async (who: string) => ((await h.ok(who, 'GET', '/api/pos/payment-methods')).json() as Json[]).map(x => [x.kind, x.name]).sort();
+    // A fresh branch: the Owner adds JazzCash before any day start -> Cash and Credit are there too (Card only with the very first day start).
+    await h.addUser('Fresh', 'OWNER', { branch: 'branch-fresh' });
+    const added = await h.call('Fresh', 'POST', '/api/pos/payment-methods', { name: 'JazzCash', kind: 'ONLINE', reference_required: true });
+    expect(added.statusCode).toBe(201);
+    expect(await methodsOf('Fresh')).toEqual([['CASH', 'Cash'], ['CREDIT', 'Credit (udhaar)'], ['ONLINE', 'JazzCash']]);
+    // A branch left in the old state (only JazzCash, written before this fix): the day start adds Cash and Credit, once.
+    await h.addUser('Broken', 'OWNER', { branch: 'branch-broken' });
+    await h.admin.query(`INSERT INTO pos_payment_method (id, branch_id, name, kind, reference_required, sort_order) VALUES ($1, 'branch-broken', 'JazzCash', 'ONLINE', true, 3)`,
+      [randomUUID()]);
+    const dept = (await h.ok('Broken', 'POST', '/api/pos/departments', { name: uniq('Grill') })).json().id;
+    const category = (await h.ok('Broken', 'POST', '/api/pos/menu/categories', { name: uniq('Cat') })).json().id;
+    const item = (await h.ok('Broken', 'POST', '/api/pos/menu/items', {
+      kind: 'ITEM', name: uniq('Tikka'), category_id: category, department_id: dept, sizes: [{ name: 'Regular', price: '500' }],
+    })).json();
+    const counter = (await h.ok('Broken', 'POST', '/api/pos/counters', { name: uniq('Counter') })).json().id;
+    await h.ok('Broken', 'POST', '/api/pos/days/start', {});
+    await h.ok('Broken', 'POST', '/api/pos/days/start', {}, 409);
+    expect(await methodsOf('Broken')).toEqual([['CASH', 'Cash'], ['CREDIT', 'Credit (udhaar)'], ['ONLINE', 'JazzCash']]);
+    await f.openShift('Broken', counter, '0');
+    const area = (await h.ok('Broken', 'POST', '/api/pos/delivery-areas', { name: uniq('Area'), delivery_charge: '0', return_minutes: 30 })).json();
+    const rider = (await h.ok('Broken', 'POST', '/api/pos/riders', { name: uniq('Rider'), phone: '0300 1110000' })).json().id;
+    const version = (await h.admin.query(`SELECT version::text AS v FROM pos_menu_version WHERE branch_id = 'branch-broken'`)).rows[0].v;
+    const order = await f.send('Broken', {
+      pos_counter_id: counter, order_type: 'DELIVERY', menu_version: version, expected_total: '500.00',
+      lines: [{ kind: 'ITEM', size_id: item.sizes[0].id, quantity: 1, expected_line_total: '500.00' }],
+      customer_name: 'Sara', customer_phone: '0300 7654321', delivery_address: 'House 1, Street 2', delivery_area_id: area.id, expected_delivery_charge: '0.00',
+    });
+    const slip = (await handed('Broken', rider, { order_ids: [order.id], confirm_not_ready: true })).slip;
+    const answer = await received('Broken', rider, { handovers: [{ handover_id: slip.handovers[0].id }], change_slip_ids: [], expected_total: '500.00' });
+    expect(answer.receipt.lines).toEqual([expect.objectContaining({ method_kind: 'CASH', method_name: 'Cash', amount: '500.00' })]);
+    expect(answer.receipt.cash_total).toBe('500.00');
+  });
+});
+

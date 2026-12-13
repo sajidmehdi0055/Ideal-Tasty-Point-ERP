@@ -26,6 +26,7 @@ export interface PosRiderRepository {
   handOver(riderId: string, input: HandoverInput, retry: RetryKey, auth: AuthContext): Promise<HandoverResult>;
   receive(riderId: string, input: ReceiptInput, retry: RetryKey, auth: AuthContext): Promise<ReceiptResult>;
   changeDeliveryCharge(orderId: string, input: ChargeChangeInput, auth: AuthContext): Promise<PosOrderFull>;
+  handoverCandidates(auth: AuthContext): Promise<PosOrderRow[]>;
   outstandingList(auth: AuthContext): Promise<{ riders: RiderRow[]; server_time: string }>;
   outstanding(riderId: string, auth: AuthContext): Promise<RiderOutstanding>;
   handovers(query: HandoversQuery, auth: AuthContext): Promise<Page<RiderHandoverBrief>>;

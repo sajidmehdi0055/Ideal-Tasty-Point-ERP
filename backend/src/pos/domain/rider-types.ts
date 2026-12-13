@@ -37,6 +37,8 @@ export interface RiderHandover {
 }
 /** Review MINOR-3: no customer phone or address (409 bodies, day-close blockers, history, PosOrder.rider_handover). */
 export type RiderHandoverBrief = Omit<RiderHandover, 'customer_phone' | 'delivery_address'>;
+/** Review fix MINOR-1 (22): `PosOrder.rider_handover` for a caller without `pos.rider.view` (no rider name, no amounts). */
+export type RiderHandoverRef = Pick<RiderHandoverBrief, 'rider_id' | 'status'>;
 
 export interface ChangeOut { slip_id: string; slip_number: number; amount: Money; handed_at: string; handed_by_name: string; counter_name: string }
 export interface RiderOutstanding { rider: RiderRow; handovers: RiderHandover[]; change: ChangeOut[]; server_time: string }
@@ -71,7 +73,9 @@ export interface RidersOut {
   handovers: RiderHandoverBrief[];
   change: (ChangeOut & { rider_name: string })[];
   riders: { rider_id: string; name: string; out_orders: number; orders_due: Money; change_out: Money; outstanding: Money }[];
-  confirm: RidersOutConfirm;
+  /** `null` for a caller without `pos.rider.view` (review fix MINOR-1, 22): the lists are empty too, only `count` stays. */
+  confirm: RidersOutConfirm | null;
+  /** The caller holds `pos.day.close.override` and `pos.rider.view` (without the view there is nothing to confirm, 22). */
   can_close_with_riders_out: boolean;
 }
 
