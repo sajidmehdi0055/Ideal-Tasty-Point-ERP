@@ -893,4 +893,18 @@ describe('review fixes (22)', () => {
     await h.ok('Cashier', 'POST', `/api/pos/orders/${inKitchen.id}/done`, { confirm_not_ready: true }, 200);
     expect(await candidates('Manager')).toContain(inKitchen.id);
   });
+
+  it('the day-close change list holds at most 50 slips (the rest = confirm.change_slips - change.length), like the hand-overs', async () => {
+    const day = (await h.ok('Owner', 'GET', '/api/pos/start')).json().day;
+    for (let i = 0; i < 51; i += 1) {
+      const order = await deliveryOrder('Cashier', gulberg, '150');
+      await handed('Cashier', bilal, { order_ids: [order.id], confirm_not_ready: true, change_amount: '1' });
+    }
+    const refused = await h.call('Manager', 'POST', `/api/pos/days/${day.id}/close`, {});
+    const out = refused.json().blockers.riders_out;
+    expect(out.confirm.change_slips).toBeGreaterThanOrEqual(51);
+    expect(out.change).toHaveLength(50);
+    expect(out.handovers).toHaveLength(50);
+    expect(out.confirm.handovers).toBeGreaterThan(50);
+  }, 120_000);
 });

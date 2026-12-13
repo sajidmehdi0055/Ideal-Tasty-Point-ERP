@@ -240,7 +240,8 @@ export async function readRidersOut(db: Db, branchId: string, caller: { canOverr
   })).rows.map(row => brief(toHandover(row)));
   const change = (await db.query<ChangeOut & { rider_name: string }>({
     name: 'pos4-riders-out-change',
-    text: `${CHANGE_SELECT} WHERE s.branch_id = $1 AND s.change_amount > 0 AND s.change_settlement_id IS NULL ORDER BY s.handed_at, s.id`,
+    // Review fix Nit-1 (22): at most 50, as the hand-overs; the rest = confirm.change_slips - change.length.
+    text: `${CHANGE_SELECT} WHERE s.branch_id = $1 AND s.change_amount > 0 AND s.change_settlement_id IS NULL ORDER BY s.handed_at, s.id LIMIT 50`,
     values: [branchId],
   })).rows;
   const riders = (await listRiderRows(db, branchId, 'OUTSTANDING'))
