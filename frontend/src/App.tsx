@@ -115,6 +115,9 @@ function SignedInApp() {
           {/* POS-4 (docs/engineering/pos-4-contract.md 14.1). */}
           <Route path="/pos/riders" element={<Screens.PosRidersPage />} />
           <Route path="/pos/delivery-setup" element={<Screens.PosDeliverySetupPage />} />
+          {/* POS-5 (docs/engineering/pos-5-contract.md 14.1). */}
+          <Route path="/pos/approvals" element={<Screens.PosApprovalsPage />} />
+          <Route path="/pos/reports/day" element={<Screens.PosDayReportPage />} />
           <Route path="/kds" element={<Screens.KdsPage />} />
 
           <Route path="/notifications" element={<Screens.NotificationCentrePage />} />

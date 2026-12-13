@@ -85,7 +85,7 @@ describe('AuthGate STATION branch (contract 11.1)', () => {
     expect(requests).not.toContain('GET /api/notifications');
   });
 
-  it('opens its own stream with X-Live-Topics: KDS_TICKET before the one board request', async () => {
+  it('opens its own stream with X-Live-Topics: KDS_TICKET (and KDS_SPARE) before the one board request', async () => {
     const { fetchMock, calls } = routes();
     startApp();
     await openScreen();
@@ -93,7 +93,8 @@ describe('AuthGate STATION branch (contract 11.1)', () => {
     const paths = fetchMock.mock.calls.map(([input]) => new URL(String(input), 'http://localhost').pathname);
     expect(paths.indexOf('/api/notifications/stream')).toBeLessThan(paths.indexOf('/api/kds/board'));
     const headers = (fetchMock.mock.calls[paths.indexOf('/api/notifications/stream')]![1] as RequestInit).headers as Record<string, string>;
-    expect(headers['X-Live-Topics']).toBe('KDS_TICKET');
+    // POS-5 (pos-5-contract 10.4): + KDS_SPARE (the spares strip).
+    expect(headers['X-Live-Topics']).toBe('KDS_TICKET,KDS_SPARE');
     expect(headers.Authorization).toBe('Bearer token-1');
     expect(calls('GET', '/api/kds/board')).toHaveLength(1);
     // A STATION reads its own department: no department_id is sent.

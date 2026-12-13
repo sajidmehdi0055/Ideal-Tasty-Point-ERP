@@ -166,8 +166,9 @@ describe('POS-3 navigation (13.1)', () => {
       ?.items.map(item => item.label) ?? [];
 
   it('a Cashier sees Counter, My shift, Customers, Business days; Owner and Manager see every entry in order', () => {
-    expect(posItems('CASHIER')).toEqual(['Counter', 'My shift', 'Customers', 'Riders', 'Business days']);
-    const all = ['Counter', 'My shift', 'Shifts', 'Customers', 'Credit approvals', 'Riders', 'Delivery setup', 'Kitchen screens', 'Business days', 'Billing setup', 'POS setup'];
+    // POS-5 (pos-5-contract 14.1): Approvals (a Cashier: his own requests) and Day report (Owner / Manager).
+    expect(posItems('CASHIER')).toEqual(['Counter', 'My shift', 'Customers', 'Approvals', 'Riders', 'Business days']);
+    const all = ['Counter', 'My shift', 'Shifts', 'Customers', 'Credit approvals', 'Approvals', 'Day report', 'Riders', 'Delivery setup', 'Kitchen screens', 'Business days', 'Billing setup', 'POS setup'];
     expect(posItems('OWNER')).toEqual(all);
     expect(posItems('MANAGER')).toEqual(all);
     expect(posItems('STATION')).toEqual([]);
@@ -191,6 +192,8 @@ describe('POS-3 navigation (13.1)', () => {
   it('breadcrumbs of the new screens', () => {
     expect(getBreadcrumb('/pos/shift')).toEqual({ title: 'My shift', crumbs: ['POS', 'My shift'] });
     expect(getBreadcrumb('/pos/credit-approvals')).toEqual({ title: 'Credit approvals', crumbs: ['POS', 'Credit approvals'] });
+    expect(getBreadcrumb('/pos/approvals')).toEqual({ title: 'Approvals', crumbs: ['POS', 'Approvals'] });
+    expect(getBreadcrumb('/pos/reports/day')).toEqual({ title: 'Day report', crumbs: ['POS', 'Day report'] });
     expect(getBreadcrumb('/pos/billing').title).toBe('Billing setup');
   });
 });

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Badge, type BadgeTone } from '../../../design-system/components';
 import { URDU_FONT_STACK } from '../setup/shared';
-import type { KitchenStatus, OrderType, PaymentState, PosOrder, PosOrderRow } from '../types';
+import type { ApprovalKind, KitchenStatus, OrderType, PaymentState, PosOrder, PosOrderRow } from '../types';
 
 /** Shared bits of the Counter screens (docs/engineering/pos-2-contract.md 7.3, 11.2, 11.3). */
 
@@ -59,6 +59,7 @@ export function rowOf(order: PosOrder | PosOrderRow): PosOrderRow {
     live_version: order.live_version,
     payment_state: order.payment_state,
     rider_id: order.rider_id ?? null,
+    pending_approval: order.pending_approval ?? null,
   };
 }
 
@@ -177,6 +178,9 @@ export function PaymentBadge({ state, riderName }: { state: PaymentState | undef
       </Badge>
     );
   }
+  // POS-5 (10.1, 14.8): a whole cancellation, or written off with the rider.
+  if (state === 'CANCELLED') return <Badge tone="danger">Cancelled</Badge>;
+  if (state === 'WRITTEN_OFF') return <Badge tone="danger">{riderName ? `Written off (${riderName})` : 'Written off'}</Badge>;
   if (state === 'APPROVAL_PENDING') {
     return (
       <Badge tone="warning" dot className="animate-pulse">
@@ -185,4 +189,15 @@ export function PaymentBadge({ state, riderName }: { state: PaymentState | undef
     );
   }
   return <Badge tone="neutral">Unpaid</Badge>;
+}
+
+/** POS-5 (14.8): "Discount waiting", "Cancel waiting", "Refund waiting" (the board row's `pending_approval`). */
+const WAITING_TEXT: Record<ApprovalKind, string> = { DISCOUNT: 'Discount waiting', CANCEL: 'Cancel waiting', REFUND: 'Refund waiting' };
+export function PendingApprovalBadge({ kind }: { kind: ApprovalKind | null | undefined }) {
+  if (!kind) return null;
+  return (
+    <Badge tone="warning" dot className="animate-pulse">
+      {WAITING_TEXT[kind]}
+    </Badge>
+  );
 }

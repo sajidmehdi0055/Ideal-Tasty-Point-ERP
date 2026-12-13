@@ -167,8 +167,8 @@ export function usePosBoard({
       next.set(incoming.id, incoming);
       commit(next);
       // The Unpaid count: a known row changes state; an unknown Done row was counted already; a new order was not.
-      const wasUnpaid = known ? known.payment_state !== 'PAID' : incoming.kitchen_status === 'DONE';
-      const isUnpaid = incoming.payment_state !== 'PAID';
+      const wasUnpaid = known ? owesMoney(known.payment_state) : incoming.kitchen_status === 'DONE';
+      const isUnpaid = owesMoney(incoming.payment_state);
       if (wasUnpaid !== isUnpaid) setUnpaidBase(current => ({ ...current, delta: current.delta + (isUnpaid ? 1 : -1) }));
       onRowRef.current?.(incoming);
       if (fromEvent && known?.kitchen_status === 'IN_KITCHEN' && incoming.kitchen_status === 'READY') {
@@ -275,7 +275,7 @@ export function usePosBoard({
         if (isCarried(row, dayId)) unpaid.push(row);
         continue;
       }
-      if (row.payment_state && row.payment_state !== 'PAID') unpaid.push(row);
+      if (row.payment_state && owesMoney(row.payment_state)) unpaid.push(row);
       if (row.kitchen_status === 'IN_KITCHEN') inKitchen.push(row);
       else if (row.kitchen_status === 'READY') ready.push(row);
       else done.push(row);
@@ -307,4 +307,9 @@ export function usePosBoard({
 /** An order of an earlier day than the open one, still out with a rider (pos-4-contract 6.4, PKQ-43: carried over a day close). */
 export function isCarried(row: PosOrderRow, openDayId: string | null): boolean {
   return openDayId !== null && row.business_day_id !== openDayId && row.payment_state === 'WITH_RIDER';
+}
+
+/** Still to be paid: not paid, not cancelled whole, not written off with its rider (POS-5 10.1). */
+export function owesMoney(state: PosOrderRow['payment_state']): boolean {
+  return state !== 'PAID' && state !== 'CANCELLED' && state !== 'WRITTEN_OFF';
 }

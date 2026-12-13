@@ -1,8 +1,8 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { formatDateTime, formatTime } from '../../../../lib/format';
-import { formatMoney, paisaOf, taxLineText } from '../../money';
+import { formatMoney, fromPaisa, paisaOf, taxLineText } from '../../money';
 import { URDU_FONT_STACK } from '../../setup/shared';
-import type { CollectionReceipt, OrderType, Receipt, ReceiptLine, ShiftDetail } from '../../types';
+import type { Bill, CollectionReceipt, OrderType, Receipt, ReceiptLine, ShiftDetail } from '../../types';
 
 /**
  * The 80 mm print layouts (docs/engineering/pos-3-contract.md 10.3, DEFAULT
@@ -79,9 +79,18 @@ function ReceiptLines({ lines }: { lines: ReceiptLine[] }) {
   );
 }
 
-/** The bill receipt, the unpaid bill and their reprints (10.3). */
-export function BillReceipt({ receipt }: { receipt: Receipt }) {
+/**
+ * The bill receipt, the unpaid bill and their reprints (10.3). POS-5 (pos-5-contract 13): the discounts above
+ * the tax line ("Discount 10 %  −125"; no reason printed), "Cancelled items −850" under the subtotal only on the
+ * unpaid bill (a paid receipt prints its subtotal as items − cancelled), and on a reprint of a refunded bill a
+ * "REFUNDED" banner (in full) or "Refunded Rs 300 (Refund 12)".
+ */
+export function BillReceipt({ receipt, refunds }: { receipt: Receipt; refunds?: Pick<Bill, 'total' | 'refunded_total' | 'refunds'> | undefined }) {
   const unpaid = receipt.kind === 'UNPAID_BILL';
+  const cancelled = paisaOf(receipt.cancelled_total ?? '0.00');
+  const subtotal = unpaid || cancelled === 0n ? receipt.subtotal : fromPaisa(paisaOf(receipt.subtotal) - cancelled);
+  const refunded = refunds ? paisaOf(refunds.refunded_total ?? '0.00') : 0n;
+  const fullyRefunded = refunds !== undefined && refunded > 0n && refunded >= paisaOf(refunds.total);
   const handle =
     receipt.order_type === 'DINE_IN' ? (
       <div style={{ ...S.center, fontSize: '32px', fontWeight: 800 }} data-testid="receipt-table">
@@ -107,6 +116,13 @@ export function BillReceipt({ receipt }: { receipt: Receipt }) {
           {receipt.rider_name ? `UNPAID — PAY THE RIDER (${receipt.rider_name})` : 'UNPAID BILL — NOT A RECEIPT'}
         </div>
       ) : null}
+      {!unpaid && refunded > 0n ? (
+        <div style={S.banner} data-testid="receipt-refunded">
+          {fullyRefunded
+            ? 'REFUNDED'
+            : `Refunded Rs ${formatMoney(fromPaisa(refunded))}${(refunds?.refunds ?? []).length > 0 ? ` (Refund ${(refunds?.refunds ?? []).map(refund => refund.refund_number).join(', ')})` : ''}`}
+        </div>
+      ) : null}
       {handle}
       <div style={S.center}>
         {receipt.bill_number !== null ? `Bill ${receipt.bill_number} · ` : ''}Order #{receipt.order_number} · {TYPE_LABELS[receipt.order_type]}
@@ -125,7 +141,8 @@ export function BillReceipt({ receipt }: { receipt: Receipt }) {
       <hr style={S.rule} />
       <ReceiptLines lines={receipt.lines} />
       <hr style={S.rule} />
-      <Row left="Subtotal" right={formatMoney(receipt.subtotal)} />
+      <Row left="Subtotal" right={formatMoney(subtotal)} />
+      {unpaid && cancelled > 0n ? <Row left="Cancelled items" right={`-${formatMoney(fromPaisa(cancelled))}`} /> : null}
       {receipt.delivery_area_name !== null && receipt.delivery_area_name !== undefined ? (
         // POS-4 13.3: "Delivery charge (Gulberg) 150", "(changed)" after a PKQ-41 change (the old amount is not printed).
         <div data-testid="receipt-delivery">
@@ -136,6 +153,9 @@ export function BillReceipt({ receipt }: { receipt: Receipt }) {
           <UrduLine text={receipt.delivery_area_name_ur ?? null} />
         </div>
       ) : null}
+      {(receipt.discounts ?? []).map((discount, index) => (
+        <Row key={index} left={discount.label} right={`-${formatMoney(discount.amount)}`} />
+      ))}
       {receipt.tax && tax && receipt.tax.mode === 'EXCLUSIVE' ? <Row left={tax.label} right={tax.amount} /> : null}
       <Row left={<strong>TOTAL</strong>} right={<strong>{formatMoney(receipt.total)}</strong>} style={{ fontSize: '20px', fontWeight: 800 }} />
       {receipt.tax && tax && receipt.tax.mode === 'INCLUSIVE' ? <Row left={tax.label} right={tax.amount} style={{ fontSize: '11px' }} /> : null}

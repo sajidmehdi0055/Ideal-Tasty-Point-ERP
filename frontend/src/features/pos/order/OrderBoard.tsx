@@ -3,7 +3,7 @@ import { Badge, Button, EmptyState, ErrorState, LoadingState, LoadMore } from '.
 import { formatDate, formatTime } from '../../../lib/format';
 import { formatMoney, formatRs } from '../money';
 import type { PosOrderRow } from '../types';
-import { ORDER_TYPE_LABELS, minutesSince, orderHandle, PaymentBadge } from './shared';
+import { ORDER_TYPE_LABELS, minutesSince, orderHandle, PaymentBadge, PendingApprovalBadge } from './shared';
 import { isCarried, type Board } from './use-board';
 
 export type BoardTab = 'IN_KITCHEN' | 'READY' | 'DONE' | 'UNPAID';
@@ -109,7 +109,7 @@ export function OrderBoard({
                 ? () => onHandOverRider(row)
                 : undefined
             }
-            payable={tab === 'UNPAID' && canPay && row.payment_state === 'UNPAID' && onPay !== undefined}
+            payable={tab === 'UNPAID' && canPay && row.payment_state === 'UNPAID' && !row.pending_approval && onPay !== undefined}
             onPay={() => onPay?.(row)}
           />
         ))}
@@ -201,6 +201,7 @@ function BoardRow({
             <span className="text-ink-muted">#{row.order_number}</span>
             {row.customer_name ? <span className="truncate font-medium text-ink">{row.customer_name}</span> : null}
             <PaymentBadge state={row.payment_state} riderName={riderName} />
+            <PendingApprovalBadge kind={row.pending_approval} />
             {row.payment_state === 'PAID' && row.rider_id && riderName ? <Badge tone="info">Rider {riderName}</Badge> : null}
             {carried ? <Badge tone="warning">From {formatDate(row.created_at)}</Badge> : null}
           </span>

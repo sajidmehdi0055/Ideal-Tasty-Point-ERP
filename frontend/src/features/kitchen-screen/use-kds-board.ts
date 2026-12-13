@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ApiError } from '../../lib/api-client';
 import { LIVE_RESET_DEBOUNCE_MS, subscribeLive, type LiveEvent, type LiveType } from '../../lib/live';
-import { getKdsBoard, getKdsTicket, markTicketReady, recallTicket } from './api';
+import { ackCancel, getKdsBoard, getKdsTicket, markTicketReady, recallTicket, takeSpare } from './api';
 import { KdsBoardStore, type BoardLists, type BoardMeta, type CardView, type KdsAction } from './board-store';
 import { describeKdsError } from './messages';
-import { beepForNewTickets } from './sound';
-import type { KdsTicket } from './types';
+import { beepForCancel, beepForNewTickets } from './sound';
+import type { KdsTicket, Spare } from './types';
 
 /**
  * Board controller of a department screen (pos-2-contract 9.5, 11.4, 12.1):
@@ -30,6 +30,12 @@ export interface KdsBoardController {
   /** Reads the board again (first load, `data_reset`, a fresh stream). */
   reload: () => void;
   act: (ticketId: string, action: KdsAction, lineIds: readonly string[] | null) => void;
+  /** POS-5 (6.8): "Seen" of a ticket's cancellations; a CANCELLED card then leaves. */
+  seen: (ticketId: string) => void;
+  /** POS-5 (6.13): "Use spare" — the line goes Ready from the spare. */
+  takeSpare: (spareId: string, ticketId: string, lineId: string) => void;
+  /** Ids of tickets whose "Seen" or "Use spare" is on its way (the button shows busy). */
+  busy: ReadonlySet<string>;
   message: string | null;
   dismissMessage: () => void;
 }
@@ -41,6 +47,13 @@ function isKdsTicket(fields: unknown): fields is KdsTicket {
 
 /** The department screen's live type (lib/live.ts LIVE_TOPICS, contract 9.1). */
 export const KDS_TICKET_TOPIC: LiveType = 'KDS_TICKET';
+/** POS-5 (pos-5-contract 10.4): the department's spares. */
+export const KDS_SPARE_TOPIC: LiveType = 'KDS_SPARE';
+
+function isSpare(fields: unknown): fields is Spare {
+  const row = fields as Partial<Spare> | null;
+  return !!row && typeof row.id === 'string' && typeof row.status === 'string' && typeof row.department_id === 'string';
+}
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
@@ -133,6 +146,8 @@ export function useKdsBoard({
         const result = store.applyRow(event.fields);
         if (!result.applied) return;
         if (result.isNewTicket && loadedOnce.current) beepForNewTickets();
+        // POS-5 (14.5): a cancellation reached this screen — its own sound, once per burst.
+        if (result.isNewCancel && loadedOnce.current) beepForCancel();
         if (result.needsLines) readLines(event.fields.id);
         // A new ticket while the board was read with no open day (the counter started the day since):
         // KDS_TICKET rows carry no day, so read the board once to drop the "No business day" line (19).
@@ -141,8 +156,16 @@ export function useKdsBoard({
       },
       onReset: readSoon,
     });
+    // POS-5 (10.4): KDS_SPARE rows keep the spares strip current; a reset reads the board (spares included).
+    const offSpares = subscribeLive(KDS_SPARE_TOPIC, {
+      onData: (event: LiveEvent) => {
+        if (event.op === 'UPSERT' && isSpare(event.fields)) store.applySpare(event.fields);
+      },
+      onReset: readSoon,
+    });
     return () => {
       off();
+      offSpares();
       if (resetTimer) clearTimeout(resetTimer);
     };
   }, [store, reload, readLines]);
@@ -182,12 +205,61 @@ export function useKdsBoard({
     })();
   }, [store, showMessage]);
 
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const mark = useCallback((id: string, on: boolean) => {
+    setBusy(current => {
+      const next = new Set(current);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+
+  const seen = useCallback(
+    (ticketId: string) => {
+      mark(ticketId, true);
+      ackCancel(ticketId).then(
+        answer => {
+          if (answer.ticket) store.applyRow(answer.ticket);
+          else store.remove(ticketId);
+        },
+        (error: unknown) => {
+          showMessage(describeKdsError(error));
+          if (error instanceof ApiError && error.code === 'KDS_TICKET_NOT_FOUND') store.remove(ticketId);
+        },
+      ).finally(() => {
+        if (mounted.current) mark(ticketId, false);
+      });
+    },
+    [store, showMessage, mark],
+  );
+
+  const takeSpareOn = useCallback(
+    (spareId: string, ticketId: string, lineId: string) => {
+      mark(ticketId, true);
+      takeSpare(spareId, lineId).then(
+        answer => {
+          store.applyRow(answer.ticket);
+          store.applySpare(answer.spare);
+        },
+        (error: unknown) => {
+          showMessage(describeKdsError(error));
+          // Another screen used it (or it was wasted): read the board, which refreshes the strip (14.5).
+          if (error instanceof ApiError && (error.code === 'SPARE_NOT_OPEN' || error.code === 'SPARE_NOT_FOUND' || error.code === 'SPARE_TOO_SMALL')) reload();
+        },
+      ).finally(() => {
+        if (mounted.current) mark(ticketId, false);
+      });
+    },
+    [store, showMessage, mark, reload],
+  );
+
   const dismissMessage = useCallback(() => {
     if (messageTimer.current) clearTimeout(messageTimer.current);
     setMessage(null);
   }, []);
 
-  return { store, state, reload, act, message, dismissMessage };
+  return { store, state, reload, act, message, dismissMessage, seen, takeSpare: takeSpareOn, busy };
 }
 
 export function useBoardLists(store: KdsBoardStore): BoardLists {
@@ -202,4 +274,9 @@ export function useCardView(store: KdsBoardStore, id: string): CardView | undefi
   const subscribe = useCallback((listener: () => void) => store.subscribeTicket(id, listener), [store, id]);
   const read = useCallback(() => store.getView(id), [store, id]);
   return useSyncExternalStore(subscribe, read, read);
+}
+
+/** POS-5: the department's OPEN spares (the strip at the top of the board). */
+export function useBoardSpares(store: KdsBoardStore): readonly Spare[] {
+  return useSyncExternalStore(store.subscribeSpares, store.getSpares, store.getSpares);
 }

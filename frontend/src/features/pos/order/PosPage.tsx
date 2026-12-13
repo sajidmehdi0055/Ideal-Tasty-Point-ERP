@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { isNewer } from '../../../lib/live';
+import { setNavBadge } from '../../../lib/nav-badges';
 import { formatTime } from '../../../lib/format';
 import { Badge, Button, ErrorState, LoadingState, Modal, NoAccessState, useToast, useToastPlacement } from '../../../design-system/components';
 import { ApiError } from '../../../lib/api-client';
@@ -28,6 +29,9 @@ import type {
   ShiftSummary,
 } from '../types';
 import { computeBill, formatRs, paisaOf } from '../money';
+import { DiscountDialog, type CartDiscount } from '../approvals/DiscountDialog';
+import { discountAmount } from '../approvals/discount-math';
+import { SparesDialog } from '../approvals/SparesDialog';
 import { DeliveryChargeDialog } from '../riders/DeliveryChargeDialog';
 import { HandoverDialog } from '../riders/HandoverDialog';
 import { ReceiveDialog } from '../riders/ReceiveDialog';
@@ -161,6 +165,11 @@ function PosScreen() {
   }, [startToken, applyStart, resetRiders, canViewRiders]);
   const start = startState.status === 'live' ? startState.start : null;
   const day = start?.day ?? null;
+  // POS-5 (6.3, 14.1): the Approvals badge — requests the caller may decide.
+  const pendingApprovals = start?.pending_approvals ?? null;
+  useEffect(() => {
+    if (pendingApprovals !== null) setNavBadge('/pos/approvals', pendingApprovals);
+  }, [pendingApprovals]);
   const areas = useMemo<DeliveryArea[]>(() => start?.delivery_areas ?? [], [start?.delivery_areas]);
 
   const minuteNow = useMinuteTick();
@@ -206,6 +215,9 @@ function PosScreen() {
   /** POS-4 (14.2a, PKQ-41): the cashier lowered or removed the delivery charge of the new order (sent with it). */
   const [chargeChange, setChargeChange] = useState<{ charge: Money; reason: string } | null>(null);
   const [chargeDialog, setChargeDialog] = useState(false);
+  /** POS-5 (5.2): the order discount given in the cart by a holder of `pos.discount.approve`, sent with the order. */
+  const [cartDiscount, setCartDiscount] = useState<CartDiscount | null>(null);
+  const [cartDiscountDialog, setCartDiscountDialog] = useState(false);
   /** The key of the current cart (11.7): made at the first Send, kept while the cart and its body are unchanged. */
   const keyRef = useRef<{ key: string; body: string } | null>(null);
 
@@ -308,6 +320,7 @@ function PosScreen() {
     setServerBlocked(new Map());
     setMode({ kind: 'NEW' });
     setChargeChange(null);
+    setCartDiscount(null);
     keyRef.current = null;
   }
 
@@ -431,6 +444,8 @@ function PosScreen() {
             ...(chargeChange ? { delivery_charge_change: { delivery_charge: chargeChange.charge, reason: chargeChange.reason } } : {}),
           }
         : {}),
+      // POS-5 (5.2): the order discount, its money as shown (recomputed on the cart total now).
+      ...(cartDiscountNow ? { discount: cartDiscountNow } : {}),
       menu_version: index.menu.menu_version,
       expected_total: total,
       lines: entries.map(entry => toCartLine(entry, index)),
@@ -461,7 +476,15 @@ function PosScreen() {
   // POS-4 (5.1, 14.2): a delivery's charge is a line of its own, in the tax base.
   const cartArea = orderType === 'DELIVERY' && customer.areaId ? (areas.find(area => area.id === customer.areaId && area.active) ?? null) : null;
   const deliveryCharge: Money = mode.kind === 'NEW' && cartArea ? (chargeChange?.charge ?? cartArea.delivery_charge) : '0.00';
-  const bill = useMemo(() => computeBill(total, start?.bill_settings ?? null, deliveryCharge), [total, start?.bill_settings, deliveryCharge]);
+  const canGiveDiscount = (start?.can?.discount ?? null) === 'DIRECT';
+  // The cart's order discount follows the cart: its money is recomputed on the items now (5.2, never the delivery charge).
+  const cartDiscountNow: CartDiscount | null =
+    canGiveDiscount && mode.kind === 'NEW' && cartDiscount ? { ...cartDiscount, expected_amount: discountAmount(total, cartDiscount.kind, cartDiscount.value) } : null;
+  const discountMoney = cartDiscountNow?.expected_amount ?? '0.00';
+  const bill = useMemo(
+    () => computeBill(total, start?.bill_settings ?? null, deliveryCharge, '0.00', discountMoney),
+    [total, start?.bill_settings, deliveryCharge, discountMoney],
+  );
 
   function payAndSend() {
     if (!index || sending || sendBlocked || payBlocked || mode.kind !== 'NEW') return;
@@ -473,6 +496,7 @@ function PosScreen() {
         label: cartLabel(),
         subtotal: total,
         orderBody: body,
+        ...(cartDiscountNow ? { discount: cartDiscountNow.expected_amount } : {}),
         ...(cartArea ? { deliveryCharge, deliveryLabel: `Delivery charge${chargeChange ? ' (changed)' : ''} (${cartArea.name})` } : {}),
       },
       sentKeys: entries.map(entry => entry.key),
@@ -547,6 +571,9 @@ function PosScreen() {
   const [detailId, setDetailId] = useState<string | null>(null);
   const handOver = useHandOver(order => board.applySaved(order));
   const [availabilityOpen, setAvailabilityOpen] = useState(false);
+  /** POS-5 (14.5): Counter → Spares (a Manager marks one Wasted). */
+  const [sparesOpen, setSparesOpen] = useState(false);
+  const canWasteSpare = can(user, 'pos.cancel.approve');
   const [closeDayOpen, setCloseDayOpen] = useState(false);
   const [openShiftOpen, setOpenShiftOpen] = useState(false);
   const startDay = useStartDay(() => reloadStart());
@@ -607,6 +634,15 @@ function PosScreen() {
             changed: chargeChange !== null,
             onChangeCharge: canEditCharge && cartArea && paisaOf(cartArea.delivery_charge) > 0n ? () => setChargeDialog(true) : null,
           }}
+          discount={
+            canGiveDiscount && mode.kind === 'NEW'
+              ? {
+                  amount: cartDiscountNow ? cartDiscountNow.expected_amount : null,
+                  label: cartDiscountNow ? (cartDiscountNow.kind === 'PERCENT' ? `${cartDiscountNow.value.replace(/\.00$/, '')} %` : null) : null,
+                  onEdit: () => setCartDiscountDialog(true),
+                }
+              : null
+          }
         />
       </div>
     );
@@ -673,6 +709,11 @@ function PosScreen() {
           {canAvailability && menu ? (
             <Button size="sm" variant="secondary" onClick={() => setAvailabilityOpen(true)}>
               Not available today
+            </Button>
+          ) : null}
+          {canWasteSpare && day ? (
+            <Button size="sm" variant="secondary" onClick={() => setSparesOpen(true)}>
+              Spares
             </Button>
           ) : null}
           {canManageDay && day ? (
@@ -862,6 +903,13 @@ function PosScreen() {
                 : undefined,
             onSaved: order => board.applySaved(order),
           }}
+          pos5={{
+            can: liveStart.can ?? { discount: null, cancel: null, refund: null },
+            hasShift: myShift !== null,
+            openDate: day?.business_date ?? null,
+            print,
+            onSaved: order => board.applySaved(order),
+          }}
         />
       ) : null}
       {handOver.dialog}
@@ -875,6 +923,23 @@ function PosScreen() {
             setChargeDialog(false);
           }}
           onClose={() => setChargeDialog(false)}
+        />
+      ) : null}
+
+      {cartDiscountDialog ? (
+        <DiscountDialog
+          cart={{
+            subtotal: total,
+            deliveryCharge,
+            settings: liveStart.bill_settings ?? null,
+            current: cartDiscount,
+            onApply: next => {
+              setCartDiscount(next);
+              touched();
+              setCartDiscountDialog(false);
+            },
+          }}
+          onClose={() => setCartDiscountDialog(false)}
         />
       ) : null}
 
@@ -941,6 +1006,7 @@ function PosScreen() {
         />
       ) : null}
 
+      {sparesOpen ? <SparesDialog dayId={day?.id ?? null} canWaste={canWasteSpare} onClose={() => setSparesOpen(false)} /> : null}
       {availabilityOpen && menu ? (
         <AvailabilityPanel menu={menu} onChanged={() => void readSellingMenu().catch(() => undefined)} onClose={() => setAvailabilityOpen(false)} />
       ) : null}

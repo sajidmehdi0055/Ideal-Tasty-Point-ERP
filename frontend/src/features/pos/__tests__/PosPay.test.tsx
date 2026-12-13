@@ -538,6 +538,8 @@ describe('the board: Unpaid tab, badges, paid orders (13.5)', () => {
     const api = stub({
       'GET /api/pos/orders/o1': () => json(createdOrder({ id: 'o1', order_number: 1041, token_no: 21 })),
       'GET /api/pos/orders/o1/bill': () => json({ bill: null, receipt: receipt({ kind: 'UNPAID_BILL', bill_number: null, payments: [], total: '1440.00', subtotal: '1440.00' }) }),
+      // POS-5 (pos-5-contract 6.15): every unpaid-bill print is recorded through its own route.
+      'POST /api/pos/orders/o1/unpaid-bill/print': () => json({ receipt: receipt({ kind: 'UNPAID_BILL', bill_number: null, payments: [], total: '1440.00', subtotal: '1440.00' }) }),
     });
     const user = await openCounter();
     await user.click(screen.getByRole('tab', { name: /^Orders/ }));
@@ -548,7 +550,8 @@ describe('the board: Unpaid tab, badges, paid orders (13.5)', () => {
     await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
     await user.click(within(block).getByRole('button', { name: 'Pay' }));
     expect(await within(payDialog()).findByTestId('pay-total')).toHaveTextContent('Rs 1,440');
-    expect(api.calls('GET', '/api/pos/orders/o1/bill')).toHaveLength(2);
+    expect(api.calls('POST', '/api/pos/orders/o1/unpaid-bill/print')).toHaveLength(1);
+    expect(api.calls('GET', '/api/pos/orders/o1/bill')).toHaveLength(1);
   });
 
   it('Close day lists all three blockers: not Done, unpaid (Pay), open shifts ("Ask a Manager")', async () => {

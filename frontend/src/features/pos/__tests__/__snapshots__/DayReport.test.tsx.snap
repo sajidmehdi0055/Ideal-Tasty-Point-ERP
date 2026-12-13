@@ -1,0 +1,492 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`80 mm day summary (9.4) > matches the snapshot 1`] = `
+<div
+  data-testid="day-summary-80"
+  style="font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 12px; line-height: 1.35; color: rgb(0, 0, 0);"
+>
+  <div
+    data-testid="receipt-text"
+    style="text-align: center;"
+  >
+    <div
+      style="font-weight: 800; font-size: 15px;"
+    >
+      Ideal Tasty Point
+    </div>
+  </div>
+  <div
+    style="text-align: center; font-size: 16px; font-weight: 800;"
+  >
+    DAY REPORT 
+    13 Dec 2026
+  </div>
+  <div
+    style="text-align: center;"
+  >
+    Opened 
+    10:00
+     by 
+    Sana Riaz
+  </div>
+  <div
+    style="text-align: center;"
+  >
+    Closed 23:41 by Bilal Khan
+  </div>
+  <div
+    style="font-weight: 800; margin-top: 6px; border-bottom: 1px solid rgb(0, 0, 0);"
+  >
+    Sales
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Orders
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      40
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Orders cancelled
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      1
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Gross items
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      52,000
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Cancelled
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      -1,700
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Discounts
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      -555
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Delivery
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      900
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Tax
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      0
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px; font-size: 14px;"
+  >
+    <span>
+      <strong>
+        SALES
+      </strong>
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      <strong>
+        50,645
+      </strong>
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+        POS 1
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      31,645
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+        POS 2
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      19,000
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+        Takeaway
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      38,000
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+        Delivery
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      12,645
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Refunds made today
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      -500
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Sales less refunds
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      50,145
+    </span>
+  </div>
+  <div
+    style="font-weight: 800; margin-top: 6px; border-bottom: 1px solid rgb(0, 0, 0);"
+  >
+    Money
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Cash
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      38,000 / -300 / 37,700
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Card
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      9,000 / -200 / 8,800
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Credit (udhaar)
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      1,795 / -0 / 1,795
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Card refunded as cash
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      200
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Collections Cash
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      1,500
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Rider debt paid · Imran
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      200
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Tax collected
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      0
+    </span>
+  </div>
+  <div
+    style="font-weight: 800; margin-top: 6px; border-bottom: 1px solid rgb(0, 0, 0);"
+  >
+    Shifts
+  </div>
+  <div
+    data-testid="summary-shift"
+    style="font-weight: 800;"
+  >
+    POS 1
+     · 
+    Sana Riaz
+     exp 
+    43,000
+     · cnt 
+    42,950
+     · diff
+     
+    -50
+    <div
+      style="font-weight: 400;"
+    >
+      “
+      Short change
+      ”
+    </div>
+  </div>
+  <div
+    style="font-weight: 800; margin-top: 6px; border-bottom: 1px solid rgb(0, 0, 0);"
+  >
+    Actions
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Discounts 1 (1 after unpaid bill)
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      555
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Cancellations 1
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      1,700
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Unused spares (wastage)
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      1,700
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Refunds 1
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      500
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+        Card/JazzCash refunded as cash
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      200
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Charge changes 1
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      -100
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Write-offs 1
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      2,850
+    </span>
+  </div>
+  <div
+    style="font-weight: 800; margin-top: 6px; border-bottom: 1px solid rgb(0, 0, 0);"
+  >
+    Outstanding
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Riders
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      1,850
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+        Imran (debt 450)
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      1,850
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Credit owing (3)
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      12,500
+    </span>
+  </div>
+  <div
+    style="display: flex; justify-content: space-between; gap: 8px;"
+  >
+    <span>
+      Advance (1)
+    </span>
+    <span
+      style="white-space: nowrap; font-variant-numeric: tabular-nums;"
+    >
+      300
+    </span>
+  </div>
+  <hr
+    style="border-width: 1px 0px 0px; border-style: dashed none none; border-color: rgb(0, 0, 0) currentcolor currentcolor; border-image: none; margin: 6px 0px;"
+  />
+  <div
+    style="text-align: center;"
+  >
+    Printed 
+    23:58
+     by 
+    Bilal Khan
+  </div>
+  <div
+    data-testid="receipt-text"
+    style="text-align: center;"
+  >
+    <div>
+      Shukriya
+    </div>
+  </div>
+</div>
+`;

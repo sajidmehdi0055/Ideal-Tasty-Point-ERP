@@ -2,8 +2,10 @@ import { useCallback } from 'react';
 import { ErrorState, LoadingState } from '../../design-system/components';
 import { XIcon } from '../../design-system/icons';
 import { describeKdsError, KDS_TEXT } from './messages';
-import { ReadyItem, TicketCard, type OnAct } from './TicketCard';
-import { useBoardLists, useBoardMeta, type KdsBoardController } from './use-kds-board';
+import { useMinutesSince } from './clock';
+import { ReadyItem, TicketCard, type OnAct, type OnSeen, type OnTakeSpare } from './TicketCard';
+import type { Spare } from './types';
+import { useBoardLists, useBoardMeta, useBoardSpares, type KdsBoardController } from './use-kds-board';
 
 /** The Ready strip shows the last ten tickets made Ready (contract 11.4). */
 export const READY_STRIP_SIZE = 10;
@@ -22,11 +24,14 @@ export function KdsBoardView({
   canAct: boolean;
   showDepartment: boolean;
 }) {
-  const { store, state, act, reload, message, dismissMessage } = controller;
+  const { store, state, act, reload, message, dismissMessage, seen, takeSpare, busy } = controller;
   const lists = useBoardLists(store);
   const meta = useBoardMeta(store);
+  const spares = useBoardSpares(store);
   // Stable for the memoised cards: a new ticket changes the grid, not the other cards.
   const onAct = useCallback<OnAct>((ticketId, action, lineIds) => act(ticketId, action, lineIds), [act]);
+  const onSeen = useCallback<OnSeen>(ticketId => seen(ticketId), [seen]);
+  const onTakeSpare = useCallback<OnTakeSpare>((spareId, ticketId, lineId) => takeSpare(spareId, ticketId, lineId), [takeSpare]);
 
   if (!meta.loaded) {
     if (state.status === 'error') return <ErrorState message={describeKdsError(state.error)} onRetry={reload} />;
@@ -50,6 +55,7 @@ export function KdsBoardView({
       ) : null}
       {meta.truncated ? <p className="bg-warning-50 px-4 py-2 text-[18px] font-semibold text-warning-700">{KDS_TEXT.truncated}</p> : null}
       {meta.day === null ? <p className="bg-info-50 px-4 py-2 text-[18px] font-semibold text-info-700">{KDS_TEXT.noDay}</p> : null}
+      {spares.length > 0 ? <SparesStrip spares={spares} offsetMs={meta.serverOffsetMs} /> : null}
       <div className="flex min-h-0 flex-1 flex-col gap-3 p-3 lg:flex-row">
         <section aria-label="Open tickets" className="min-w-0 flex-1">
           {lists.open.length === 0 ? (
@@ -60,7 +66,17 @@ export function KdsBoardView({
           ) : (
             <div className="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] items-start gap-3">
               {lists.open.map(id => (
-                <TicketCard key={id} store={store} id={id} canAct={canAct} showDepartment={showDepartment} onAct={onAct} />
+                <TicketCard
+                  key={id}
+                  store={store}
+                  id={id}
+                  canAct={canAct}
+                  showDepartment={showDepartment}
+                  onAct={onAct}
+                  onSeen={onSeen}
+                  onTakeSpare={onTakeSpare}
+                  busy={busy.has(id)}
+                />
               ))}
             </div>
           )}
@@ -81,5 +97,32 @@ export function KdsBoardView({
         </section>
       </div>
     </div>
+  );
+}
+
+/**
+ * POS-5 (pos-5-contract 14.5, PKQ-69): the department's open spares — "Spare: 2 × Chicken Biryani (cancelled
+ * #45)" with its age. A NEW line of the same size shows "Use spare" on its card; wasting is not done here.
+ */
+function SparesStrip({ spares, offsetMs }: { spares: readonly Spare[]; offsetMs: number }) {
+  return (
+    <section aria-label={KDS_TEXT.sparesTitle} className="flex flex-wrap items-center gap-2 border-b-2 border-info-600 bg-info-50 px-4 py-2" data-testid="spares-strip">
+      <h2 className="text-[20px] font-extrabold text-info-700">{KDS_TEXT.sparesTitle}</h2>
+      {spares.map(spare => (
+        <SpareChip key={spare.id} spare={spare} offsetMs={offsetMs} />
+      ))}
+    </section>
+  );
+}
+
+function SpareChip({ spare, offsetMs }: { spare: Spare; offsetMs: number }) {
+  const minutes = useMinutesSince(spare.created_at, offsetMs);
+  const left = spare.quantity - spare.used;
+  const size = spare.size_name.trim().toLowerCase() === 'regular' ? '' : ` ${spare.size_name}`;
+  return (
+    <span className="rounded-control border-2 border-info-600 bg-canvas px-3 py-1.5 text-[18px] font-bold text-ink" data-testid={`spare-${spare.id}`}>
+      Spare: {left} × {spare.item_name}
+      {size} (cancelled #{spare.order_number}) <span className="text-[15px] font-semibold text-ink-secondary">· {minutes < 1 ? 'now' : `${minutes} min`}</span>
+    </span>
   );
 }

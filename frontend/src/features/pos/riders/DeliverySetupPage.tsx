@@ -108,13 +108,14 @@ function DeliverySetupScreen() {
                 </span>
               </span>
               {paisaOf(row.outstanding) > 0n ? <span className="font-semibold text-warning-700">owes {formatRs(row.outstanding)}</span> : null}
+              {paisaOf(row.debt ?? '0.00') > 0n ? <span className="font-semibold text-danger-700">Owes from write-off {formatRs(row.debt)}</span> : null}
               <Badge tone={row.active ? 'success' : 'neutral'} dot>
                 {row.active ? 'Active' : 'Switched off'}
               </Badge>
               <Button size="sm" variant="secondary" onClick={() => setRiderForm(row)}>
                 Edit
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => (row.active && paisaOf(row.outstanding) > 0n ? setSwitching(row) : void setRiderActive(row, !row.active))}>
+              <Button size="sm" variant="ghost" onClick={() => (row.active && (paisaOf(row.outstanding) > 0n || paisaOf(row.debt ?? '0.00') > 0n) ? setSwitching(row) : void setRiderActive(row, !row.active))}>
                 {row.active ? 'Switch off' : 'Switch on'}
               </Button>
             </li>
@@ -233,9 +234,17 @@ function DeliverySetupScreen() {
             </>
           }
         >
-          <p className="text-[14px] text-ink" data-testid="switch-off-warning">
-            {switching.name} owes {formatRs(switching.outstanding)}; he can still pay. No new order can be handed to him.
-          </p>
+          {paisaOf(switching.outstanding) > 0n ? (
+            <p className="text-[14px] text-ink" data-testid="switch-off-warning">
+              {switching.name} owes {formatRs(switching.outstanding)}; he can still pay. No new order can be handed to him.
+            </p>
+          ) : null}
+          {/* POS-5 (6.14, PKQ-70): a rider who owes from write-offs may be switched off, after this confirmation. */}
+          {paisaOf(switching.debt ?? '0.00') > 0n ? (
+            <p className="text-[14px] text-ink" data-testid="switch-off-debt">
+              {switching.name} still owes {formatRs(switching.debt)} from write-offs — switch off anyway? He can still pay it at any POS.
+            </p>
+          ) : null}
         </Modal>
       ) : null}
     </div>
