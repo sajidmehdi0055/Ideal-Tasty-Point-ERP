@@ -77,6 +77,13 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'pos.rider.receive': ['pos.rider.view', 'pos.payment.take'],
   'pos.rider.alert': ['pos.rider.view'],
   'pos.delivery.charge.edit': ['pos.order.create'],
+  // PUR-1 (docs/engineering/pur-1-contract.md 4.2).
+  'po.assign': ['po.view'],
+  'purchaser.purchase.record': ['purchaser.po.view'],
+  'purchaser.price.view': ['purchaser.po.view'],
+  'purchaser.stock.view': ['purchaser.po.view'],
+  'purchaser.purchase.view_all': ['po.view'],
+  'purchaser.purchase.manage': ['purchaser.purchase.view_all', 'receipt.view'],
 };
 
 export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze([
@@ -96,6 +103,8 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Purchases', 'purchase.record', 'Create a purchase record'),
   p('Purchase orders', 'po.view', 'List and open purchase orders'),
   p('Purchase orders', 'po.manage', 'Create, edit, cancel and close purchase orders'),
+  // PUR-1 (docs/engineering/pur-1-contract.md 4.2).
+  p('Purchase orders', 'po.assign', 'Assign a purchase order to a purchaser, change or remove the assignment'),
   p('Receiving', 'receipt.view', 'List and open goods receipts'),
   p('Receiving', 'receipt.create', 'Receive goods (direct or against a PO)'),
   p('Locations', 'location.view', 'List stock locations'),
@@ -153,6 +162,13 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Riders and delivery', 'pos.delivery.charge.edit', 'Change or remove the delivery charge of one order (with a reason)'),
   p('Kitchen screens', 'kds.ticket.view', 'See department tickets (a department screen: only its own department)'),
   p('Kitchen screens', 'kds.ticket.ready', 'Mark tickets or lines Ready and take a Ready back'),
+  // PUR-1 (docs/engineering/pur-1-contract.md 4.2).
+  p('Purchaser', 'purchaser.po.view', 'See purchase orders assigned to me, their lines and my purchases on them'),
+  p('Purchaser', 'purchaser.purchase.record', 'Record my purchases (drafts, submit, cancel before receipt) and upload bill photos'),
+  p('Purchaser', 'purchaser.price.view', 'See the last two purchase prices and the PO rate of the items on my orders'),
+  p('Purchaser', 'purchaser.stock.view', 'See the current store stock of the items on my orders'),
+  p('Purchaser purchases', 'purchaser.purchase.view_all', 'See every purchaser\'s purchases with bill photos, the "No bill" list and the purchases on a PO'),
+  p('Purchaser purchases', 'purchaser.purchase.manage', "Link a purchaser's purchase to a goods receipt; cancel a submitted purchase with a reason"),
   p('Administration', 'users.manage', 'Users, password resets, permissions', true),
   p('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
 ].map(definition => Object.freeze({ ...definition, requires: Object.freeze([...definition.requires]) })));
@@ -163,7 +179,7 @@ export const OWNER_ONLY_CODES: ReadonlySet<string> = new Set(PERMISSION_CATALOG.
 export const GRANTABLE_CODES: readonly string[] = Object.freeze(ALL_PERMISSION_CODES.filter(code => !OWNER_ONLY_CODES.has(code)));
 const KNOWN_CODES: ReadonlySet<string> = new Set(ALL_PERMISSION_CODES);
 
-export const EDITABLE_ROLES = ['MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION'] as const;
+export const EDITABLE_ROLES = ['MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION', 'PURCHASER'] as const;
 export type EditableRole = typeof EDITABLE_ROLES[number];
 export const OVERRIDE_EFFECTS = ['GRANT', 'DENY'] as const;
 export type OverrideEffect = typeof OVERRIDE_EFFECTS[number];
@@ -270,10 +286,19 @@ export function isStationCode(code: string): boolean {
 }
 
 /**
+ * Purchaser starting permissions (PUR-1, pur-1-contract.md 4.1; seeded by
+ * migration 202612170010_purchaser_pur1; owner 2026-12-10): sees his POs,
+ * records purchases, sees stock and prices.
+ */
+export const PURCHASER_STARTING_CODES: readonly string[] = Object.freeze([
+  'purchaser.po.view', 'purchaser.purchase.record', 'purchaser.price.view', 'purchaser.stock.view',
+]);
+
+/**
  * Starting values (ADR-0015, ADR-0019): Owner everything, Manager every
  * grantable code, Store Keeper STORE_KEEPER_STARTING_CODES (OQ-5), Kitchen
  * KITCHEN_STARTING_CODES, Cashier CASHIER_STARTING_CODES, Station
- * STATION_STARTING_CODES (POS-2). Never applied implicitly at request time (contexts
+ * STATION_STARTING_CODES (POS-2), Purchaser PURCHASER_STARTING_CODES (PUR-1). Never applied implicitly at request time (contexts
  * without permissions get none); tests use it explicitly to build contexts.
  */
 export function defaultRolePermissions(role: string): readonly string[] {
@@ -283,6 +308,7 @@ export function defaultRolePermissions(role: string): readonly string[] {
   if (role === 'STORE_KEEPER') return closeUnderRequirements(STORE_KEEPER_STARTING_CODES);
   if (role === 'CASHIER') return closeUnderRequirements(CASHIER_STARTING_CODES);
   if (role === 'STATION') return closeUnderRequirements(STATION_STARTING_CODES);
+  if (role === 'PURCHASER') return closeUnderRequirements(PURCHASER_STARTING_CODES);
   return [];
 }
 

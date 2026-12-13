@@ -57,6 +57,13 @@ import { registerHealthRoutes, type HealthOptions } from './platform/health/heal
 import type { PosRepository } from './pos/application/pos-repository.js';
 import { registerPosRoutes } from './pos/api/register-pos.js';
 import { registerStaticFrontend } from './http/static-frontend.js';
+import type { PgPurchaserRepository } from './purchaser/persistence/pg-purchaser-repository.js';
+import { PurchaserService } from './purchaser/application/purchaser-service.js';
+import { registerPurchaserRoutes } from './purchaser/api/register-purchaser.js';
+import { registerPhotoRoutes } from './purchaser/api/photo-routes.js';
+import { UploadLimits } from './purchaser/application/upload-limits.js';
+import { PHOTO_DEFAULTS, type PurchaserPhotoConfig } from './purchaser/config.js';
+import { PhotoStorage } from './purchaser/persistence/photo-storage.js';
 import {
   registerNotifications, type NotificationModuleOptions, type NotificationRuntime,
 } from './notifications/api/register-notifications.js';
@@ -113,6 +120,17 @@ export interface AppOptions {
    * notifications module (live data, outbox).
    */
   posRiderRepository?: PosRiderRepository;
+  /**
+   * Registers /api/purchaser/* (PUR-1, docs/engineering/pur-1-contract.md 8).
+   * Must use the same pool as the Inventory repositories and the notifications
+   * module: the goods receipt links purchases in its own transaction, and the
+   * writes add outbox events and live data changes.
+   */
+  purchaser?: {
+    repository: PgPurchaserRepository;
+    /** Bill photos (7.4, 7.6): PURCHASER_PHOTO_* settings; without a folder the photo routes answer 503. */
+    photos?: Partial<PurchaserPhotoConfig> & { freeBytes?: (dir: string) => Promise<number> };
+  };
   /** Injected trusted provider (tests). When absent and `identity` is given, the real login provider is used. */
   authProvider?: AuthContextProvider;
   /** Registers /api/auth/* and /api/users/* (ADR-0014). */
@@ -136,6 +154,13 @@ export interface AppOptions {
 }
 
 const runtimes = new WeakMap<object, NotificationRuntime>();
+
+/** The bill photo storage and upload limits of an app built with `purchaser` (tests, health). */
+export interface PurchaserRuntime { storage: PhotoStorage; limits: UploadLimits }
+const purchaserRuntimes = new WeakMap<object, PurchaserRuntime>();
+export function purchaserRuntimeOf(app: object): PurchaserRuntime | undefined {
+  return purchaserRuntimes.get(app);
+}
 
 /** The notification worker, listener and stream hub of an app built with `notifications` (tests, server). */
 export function notificationRuntimeOf(app: object): NotificationRuntime | undefined {
@@ -233,6 +258,24 @@ export function buildApp(options: AppOptions) {
   if (options.posPaymentRepository) {
     registerPosPaymentRoutes(app, options.posPaymentRepository, authProvider);
   }
+  if (options.purchaser) {
+    registerPurchaserRoutes(app, new PurchaserService(options.purchaser.repository), authProvider);
+    const photo = { ...PHOTO_DEFAULTS, photoDir: null, ...options.purchaser.photos };
+    const storage = new PhotoStorage(photo.photoDir, {
+      frontendDist: options.frontendDist, ...(photo.freeBytes ? { freeBytes: photo.freeBytes } : {}),
+    });
+    const limits = new UploadLimits(photo.ratePerHour, photo.maxConcurrent, photo.maxPerUser);
+    purchaserRuntimes.set(app, { storage, limits });
+    // 7.4: checked at start; if it fails the API still starts and only the photo routes answer 503.
+    app.addHook('onReady', async () => {
+      const state = await storage.check();
+      if (state !== 'ok') app.log.warn({ photoStorage: state }, 'Bill photo storage is not usable; photo routes answer 503');
+    });
+    registerPhotoRoutes(app, {
+      pool: options.purchaser.repository.pool, storage, limits, maxBytes: photo.maxBytes, bodyDeadlineMs: photo.bodyDeadlineMs,
+      caps: { dailyBytes: photo.dailyBytes, maxUnused: photo.maxUnused, minFreeBytes: photo.minFreeBytes },
+    }, authProvider);
+  }
   if (options.importRepository) {
     registerImportRoutes(app, new ImportService(options.importRepository, services), authProvider);
   }
@@ -251,6 +294,10 @@ export function buildApp(options: AppOptions) {
     const workerEnabled = options.notifications?.worker !== false;
     registerHealthRoutes(app, {
       ...options.health,
+      photos: () => {
+        const runtime = purchaserRuntimes.get(app);
+        return runtime ? runtime.storage : undefined;
+      },
       worker: () => {
         const runtime = runtimes.get(app);
         if (!runtime) return undefined;

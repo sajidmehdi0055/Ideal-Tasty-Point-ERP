@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
 /** POS-2 (pos-2-contract.md 4.1): CASHIER (own login per person) and STATION (one login per department screen, ADR-0023). */
-export const ROLES = ['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION'] as const;
+/** PUR-1 (pur-1-contract.md 4.1): PURCHASER (own login per person, standard session). */
+export const ROLES = ['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION', 'PURCHASER'] as const;
 export type Role = typeof ROLES[number];
 
 /** Hard upper bound for every password field (identity-1a-contract.md). */

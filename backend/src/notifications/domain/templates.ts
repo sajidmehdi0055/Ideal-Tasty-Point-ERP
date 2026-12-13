@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import {
   approvalNeededFacts, arrivalResolvedFacts, approvalResolvedFacts, countSubmittedFacts, excessReceivedFacts, readyResolvedFacts,
-  readyToSendFacts, reviewResolvedFacts, transferArrivedFacts, wentNegativeFacts,
+  poAssignedFacts, readyToSendFacts, reviewResolvedFacts, transferArrivedFacts, wentNegativeFacts,
 } from '../../inventory/domain/events.js';
+import { purchaseSubmittedFacts } from '../../purchaser/domain/events.js';
 import { creditApprovalNeededFacts, creditApprovalResolvedFacts, creditRequestLabel } from '../../pos/domain/credit-events.js';
 import { localClock, riderOverdueFacts, riderOverdueResolvedFacts } from '../../pos/domain/rider-events.js';
 
@@ -36,6 +37,11 @@ interface NeedDefinition {
   requiredPermission: string;
   /** Only users with the Kitchen role whose kitchen set holds the event's location (transfer.arrived). */
   kitchenOnly: boolean;
+  /**
+   * PUR-1 (pur-1-contract.md 11): only the holder whose user id equals this
+   * fact of the event (po.assigned: the named assignee), never anyone else.
+   */
+  recipientFact?: string;
   render: (facts: unknown) => Rendered;
 }
 
@@ -237,6 +243,34 @@ export const EVENT_DEFINITIONS: Readonly<Record<string, EventDefinition>> = {
       return { outcome: f.outcome, by_name: f.by_name, at: f.at, counter_name: f.counter_name };
     },
   },
+  /* PUR-1 (pur-1-contract.md 11): INFO, no amount, no reason. */
+  'po.assigned': {
+    role: 'INFO', kind: 'INFO', requiredPermission: 'purchaser.po.view', kitchenOnly: false, recipientFact: 'assigned_user_id',
+    render: (raw) => {
+      const f = poAssignedFacts.parse(raw);
+      return finish({
+        title: `New purchase order: ${f.po_number}`,
+        body: `${f.supplier_name} · ${items(f.line_count)}${f.assigned_by_name ? ` · from ${f.assigned_by_name}` : ''}`,
+        payload: { po_number: f.po_number, supplier_name: f.supplier_name, line_count: f.line_count, assigned_by_name: f.assigned_by_name },
+        link: `/buy/orders/${f.purchase_order_id}`, actions: [],
+      });
+    },
+  },
+  'purchaser.purchase_submitted': {
+    role: 'INFO', kind: 'INFO', requiredPermission: 'receipt.create', kitchenOnly: false,
+    render: (raw) => {
+      const f = purchaseSubmittedFacts.parse(raw);
+      return finish({
+        title: `Purchase to receive: ${f.purchase_number} (${f.po_number})`,
+        body: `${f.purchaser_name} · ${f.shop_name} · ${items(f.line_count)}${f.no_bill ? ' · No bill' : ''}`,
+        payload: {
+          purchase_number: f.purchase_number, po_number: f.po_number, purchaser_name: f.purchaser_name, shop_name: f.shop_name,
+          line_count: f.line_count, no_bill: f.no_bill, purchased_on: f.purchased_on,
+        },
+        link: `/receiving?purchase_order_id=${f.purchase_order_id}`, actions: [],
+      });
+    },
+  },
 };
 
 /**
@@ -258,6 +292,9 @@ export const PAYLOAD_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
     'requested_by_name', 'bill_total', 'credit_amount', 'outstanding_before', 'advance_before', 'credit_limit', 'over_by', 'note'],
   // POS-4 (O-18): who, which order and area, when; no amount, no customer.
   'pos.rider_overdue': ['handover_id', 'rider_id', 'rider_name', 'order_number', 'token_no', 'area_name', 'handed_by_name', 'handed_at', 'due_at'],
+  // PUR-1 (pur-1-contract.md 11): no amount, no stock, no typed reason.
+  'po.assigned': ['po_number', 'supplier_name', 'line_count', 'assigned_by_name'],
+  'purchaser.purchase_submitted': ['purchase_number', 'po_number', 'purchaser_name', 'shop_name', 'line_count', 'no_bill', 'purchased_on'],
 };
 
 export function definitionOf(eventType: string): EventDefinition | undefined {

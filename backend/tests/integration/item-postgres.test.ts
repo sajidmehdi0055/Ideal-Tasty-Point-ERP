@@ -96,6 +96,7 @@ describe('S-01 real PostgreSQL migration and persistence', () => {
       '202612140005_pos_name_key_spaces',
       '202612140010_pos_bills_payments_shifts',
       '202612150010_pos_riders_delivery',
+      '202612170010_purchaser_pur1',
     ]);
     // Re-running the same authoritative command against an up-to-date schema
     // must be a genuine no-op: same migrations recorded, nothing duplicated.
@@ -265,7 +266,7 @@ describe('INV-ITEM-LIST-001 item list/search and get-by-id (real PostgreSQL)', (
     const listedFlour = items.find(item => item.id === flour.id);
     expect(listedFlour).toEqual(flour);
     expect(Object.keys(listedFlour ?? {}).sort()).toEqual(
-      ['active', 'base_uom', 'branch_id', 'brand', 'created_at', 'id', 'item_code', 'item_name', 'needs_kitchen_approval', 'primary_item_type', 'updated_at']);
+      ['active', 'base_uom', 'branch_id', 'brand', 'created_at', 'id', 'item_code', 'item_name', 'name_ur', 'needs_kitchen_approval', 'primary_item_type', 'updated_at']);
     const other = await getList(listManager);
     expect(other.items.map(item => item.id)).toEqual([otherBranch.id]);
   });

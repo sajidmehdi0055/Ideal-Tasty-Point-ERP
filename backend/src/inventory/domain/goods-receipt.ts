@@ -37,7 +37,16 @@ export const goodsReceiptInputSchema = z.object({
   // S-06 (ADR-0010 O-02): optional link to a Purchase Order; without it this is an S-05 direct receipt.
   purchase_order_id: z.uuid().optional(),
   lines: z.array(goodsReceiptLineInputSchema).min(1, 'A receipt needs at least one line').max(MAX_RECEIPT_LINES),
+  /**
+   * PUR-1 (pur-1-contract.md 9.3): the purchaser purchases whose goods arrived
+   * (ticked by the Store Keeper); linked in this receipt's transaction. Only
+   * with purchase_order_id (400 PURCHASER_LINK_NEEDS_PO, checked by the service).
+   */
+  purchaser_purchase_ids: z.array(z.uuid()).max(20).optional(),
 }).strict().superRefine((receipt, ctx) => {
+  if (receipt.purchaser_purchase_ids && new Set(receipt.purchaser_purchase_ids.map(id => id.toLowerCase())).size !== receipt.purchaser_purchase_ids.length) {
+    ctx.addIssue({ code: 'custom', path: ['purchaser_purchase_ids'], message: 'Each purchaser purchase may appear only once' });
+  }
   const linked = receipt.purchase_order_id !== undefined;
   const seen = new Set<string>();
   receipt.lines.forEach((line, i) => {

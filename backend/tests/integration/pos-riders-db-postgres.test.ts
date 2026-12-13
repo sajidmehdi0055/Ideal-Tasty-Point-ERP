@@ -3,7 +3,7 @@ import { Pool, type PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, uniq } from './helpers/pos2-harness.js';
 import { key, pos3, type Menu } from './helpers/pos3-fixtures.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 
 /**
  * POS-4 database part (docs/engineering/pos-4-contract.md 2.2, 2.3, 2.6, 15.1)
@@ -174,18 +174,20 @@ describe('Down / Up of 202612150010 (2.6)', () => {
     const admin = new Pool({ connectionString, options: `-c search_path=${schema}`, max: 2 });
     try {
       await admin.query(`CREATE SCHEMA ${schema}`);
+      // Every migration, then back to POS-4 (later slices, PUR-1 202612170010 …, have no data here); `up 1` re-applies POS-4 only.
       await runAuthoritativeMigrate(connectionString, schema);
+      await runAuthoritativeMigrateDownTo(connectionString, schema, '202612150010_pos_riders_delivery');
       const perms = async () => Number((await admin.query('SELECT count(*) AS n FROM role_permission')).rows[0].n);
       expect(await perms()).toBe(97);
       await runAuthoritativeMigrateDown(connectionString, schema);
       const before = await fingerprint(admin, schema);
       expect(await perms()).toBe(86);
       expect((await admin.query(`SELECT to_regclass('pos_rider') AS t`)).rows[0].t).toBeNull();
-      await runAuthoritativeMigrate(connectionString, schema);
+      await runAuthoritativeMigrate(connectionString, schema, '1');
       expect(await perms()).toBe(97);
       await runAuthoritativeMigrateDown(connectionString, schema);
       expect(await fingerprint(admin, schema)).toEqual(before);
-      await runAuthoritativeMigrate(connectionString, schema);
+      await runAuthoritativeMigrate(connectionString, schema, '1');
       const user = randomUUID();
       await admin.query(`INSERT INTO app_user (id, username, display_name, role, branch_id, password_hash) VALUES ($1, 'owner.down', 'Owner', 'OWNER', 'b', 'scrypt$1$1$1$YQ==$YQ==')`, [user]);
       await admin.query(`INSERT INTO pos_rider (id, branch_id, name, phone, created_by) VALUES ($1, 'b', 'Imran', '03001234567', $2)`, [randomUUID(), user]);
