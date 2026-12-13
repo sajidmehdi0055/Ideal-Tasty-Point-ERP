@@ -6,7 +6,9 @@
  * holdsApproverCode. The lock-screen Approve button itself stays limited to
  * requisitions (review M-2 and re-review MINOR-B): see push-service.ts.
  */
-export const APPROVER_CODES = ['requisition.approve', 'pos.credit.approve'] as const;
+export const APPROVER_CODES = ['requisition.approve', 'pos.credit.approve',
+  /* POS-5 (pos-5-contract.md 4.1): approval-phone eligibility only; no money decision from the lock screen. */
+  'pos.discount.approve', 'pos.cancel.approve', 'pos.refund.approve'] as const;
 
 const CODES: ReadonlySet<string> = new Set(APPROVER_CODES);
 
