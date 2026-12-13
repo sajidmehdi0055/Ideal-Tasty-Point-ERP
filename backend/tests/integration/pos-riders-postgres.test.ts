@@ -907,4 +907,40 @@ describe('review fixes (22)', () => {
     expect(out.handovers).toHaveLength(50);
     expect(out.confirm.handovers).toBeGreaterThan(50);
   }, 120_000);
+
+  it('QA note (POS-3 bug): Cash and Credit always exist — JazzCash added first on a fresh branch, or a branch left with only JazzCash, gets them; the rider receipt defaults to Cash', async () => {
+    const methodsOf = async (who: string) => ((await h.ok(who, 'GET', '/api/pos/payment-methods')).json() as Json[]).map(x => [x.kind, x.name]).sort();
+    // A fresh branch: the Owner adds JazzCash before any day start -> Cash and Credit are there too (Card only with the very first day start).
+    await h.addUser('Fresh', 'OWNER', { branch: 'branch-fresh' });
+    const added = await h.call('Fresh', 'POST', '/api/pos/payment-methods', { name: 'JazzCash', kind: 'ONLINE', reference_required: true });
+    expect(added.statusCode).toBe(201);
+    expect(await methodsOf('Fresh')).toEqual([['CASH', 'Cash'], ['CREDIT', 'Credit (udhaar)'], ['ONLINE', 'JazzCash']]);
+    // A branch left in the old state (only JazzCash, written before this fix): the day start adds Cash and Credit, once.
+    await h.addUser('Broken', 'OWNER', { branch: 'branch-broken' });
+    await h.admin.query(`INSERT INTO pos_payment_method (id, branch_id, name, kind, reference_required, sort_order) VALUES ($1, 'branch-broken', 'JazzCash', 'ONLINE', true, 3)`,
+      [randomUUID()]);
+    const dept = (await h.ok('Broken', 'POST', '/api/pos/departments', { name: uniq('Grill') })).json().id;
+    const category = (await h.ok('Broken', 'POST', '/api/pos/menu/categories', { name: uniq('Cat') })).json().id;
+    const item = (await h.ok('Broken', 'POST', '/api/pos/menu/items', {
+      kind: 'ITEM', name: uniq('Tikka'), category_id: category, department_id: dept, sizes: [{ name: 'Regular', price: '500' }],
+    })).json();
+    const counter = (await h.ok('Broken', 'POST', '/api/pos/counters', { name: uniq('Counter') })).json().id;
+    await h.ok('Broken', 'POST', '/api/pos/days/start', {});
+    await h.ok('Broken', 'POST', '/api/pos/days/start', {}, 409);
+    expect(await methodsOf('Broken')).toEqual([['CASH', 'Cash'], ['CREDIT', 'Credit (udhaar)'], ['ONLINE', 'JazzCash']]);
+    await f.openShift('Broken', counter, '0');
+    const area = (await h.ok('Broken', 'POST', '/api/pos/delivery-areas', { name: uniq('Area'), delivery_charge: '0', return_minutes: 30 })).json();
+    const rider = (await h.ok('Broken', 'POST', '/api/pos/riders', { name: uniq('Rider'), phone: '0300 1110000' })).json().id;
+    const version = (await h.admin.query(`SELECT version::text AS v FROM pos_menu_version WHERE branch_id = 'branch-broken'`)).rows[0].v;
+    const order = await f.send('Broken', {
+      pos_counter_id: counter, order_type: 'DELIVERY', menu_version: version, expected_total: '500.00',
+      lines: [{ kind: 'ITEM', size_id: item.sizes[0].id, quantity: 1, expected_line_total: '500.00' }],
+      customer_name: 'Sara', customer_phone: '0300 7654321', delivery_address: 'House 1, Street 2', delivery_area_id: area.id, expected_delivery_charge: '0.00',
+    });
+    const slip = (await handed('Broken', rider, { order_ids: [order.id], confirm_not_ready: true })).slip;
+    const answer = await received('Broken', rider, { handovers: [{ handover_id: slip.handovers[0].id }], change_slip_ids: [], expected_total: '500.00' });
+    expect(answer.receipt.lines).toEqual([expect.objectContaining({ method_kind: 'CASH', method_name: 'Cash', amount: '500.00' })]);
+    expect(answer.receipt.cash_total).toBe('500.00');
+  });
 });
+

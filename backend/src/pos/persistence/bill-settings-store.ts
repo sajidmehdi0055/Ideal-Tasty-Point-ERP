@@ -26,16 +26,21 @@ const duplicateName = () => new AppError(409, 'DUPLICATE_PAYMENT_METHOD_NAME', '
  * branch that has users; day start seeds a branch that has no method yet
  * (ON CONFLICT DO NOTHING against a concurrent day start). A branch that
  * already has methods keeps the Owner's choices (renamed Card, ...).
+ * POS-4 review fix (pos-4-contract.md 22, QA note): the system methods Cash
+ * and Credit always exist — each is added whenever its kind is missing (day
+ * start and before a new method is added), whatever other methods exist; Card
+ * only with the very first methods of the branch (`withCard`).
  */
-export async function seedPaymentMethods(client: Db, branchId: string): Promise<void> {
+export async function seedPaymentMethods(client: Db, branchId: string, withCard = true): Promise<void> {
   await client.query({
     name: 'pos3-seed-methods',
     text: `INSERT INTO pos_payment_method (id, branch_id, name, kind, sort_order)
            SELECT m.id, $1, m.name, m.kind, m.sort_order
            FROM (VALUES ($2::uuid, 'Cash', 'CASH', 1), ($3::uuid, 'Card', 'CARD', 2), ($4::uuid, 'Credit (udhaar)', 'CREDIT', 9)) AS m(id, name, kind, sort_order)
-           WHERE NOT EXISTS (SELECT 1 FROM pos_payment_method x WHERE x.branch_id = $1)
+           WHERE CASE m.kind WHEN 'CARD' THEN $5 AND NOT EXISTS (SELECT 1 FROM pos_payment_method x WHERE x.branch_id = $1)
+                             ELSE NOT EXISTS (SELECT 1 FROM pos_payment_method x WHERE x.branch_id = $1 AND x.kind = m.kind) END
            ON CONFLICT DO NOTHING`,
-    values: [branchId, randomUUID(), randomUUID(), randomUUID()],
+    values: [branchId, randomUUID(), randomUUID(), randomUUID(), withCard],
   });
 }
 
@@ -102,6 +107,8 @@ async function mapDuplicateName<T>(work: () => Promise<T>): Promise<T> {
 
 export async function createMethod(pool: Pool, auth: AuthContext, input: { name: string; kind: string; reference_required: boolean; sort_order?: number | undefined }): Promise<PaymentMethod> {
   return mapDuplicateName(() => withTransaction(pool, async client => {
+    // POS-4 review fix (22): Cash and Credit first, if missing (an Owner adding JazzCash before the first day start).
+    await seedPaymentMethods(client, auth.branchId, false);
     if (await nameTaken(client, auth.branchId, input.name, null)) throw duplicateName();
     const row = (await client.query<PaymentMethod>({
       name: 'pos3-insert-method',
