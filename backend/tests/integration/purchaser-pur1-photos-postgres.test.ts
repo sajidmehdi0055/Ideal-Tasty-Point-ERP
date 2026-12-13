@@ -32,6 +32,8 @@ describe('PUR-1 bill photos (real PostgreSQL)', () => {
     store = (await h.location('STORE')).id;
     const kitchen = (await h.location('KITCHEN')).id;
     await h.addUser('Cook', 'KITCHEN', { kitchen, overrides: RECEIVER_CODES });
+    // 21 (Master decision): a Kitchen login holding view_all still gets 404 (rule 2 excludes KITCHEN / STATION).
+    await h.addUser('Chef', 'KITCHEN', { kitchen, overrides: [['purchaser.purchase.view_all', 'GRANT']] });
     await h.addUser('Remote', 'PURCHASER', { branch: 'branch-b' });
   });
   afterAll(async () => { await h.tearDown(); });
@@ -195,7 +197,7 @@ describe('PUR-1 bill photos (real PostgreSQL)', () => {
       ['other branch', remote, {}],
     ];
     for (const [name, photo, allowed] of cases) {
-      for (const who of ['Aslam', 'Bilal', 'Manager', 'Keeper', 'Keeper2', 'Cook']) {
+      for (const who of ['Aslam', 'Bilal', 'Manager', 'Keeper', 'Keeper2', 'Cook', 'Chef']) {
         const status = (await get(who, photo)).statusCode;
         expect({ name, who, status }).toEqual({ name, who, status: allowed[who] ?? 404 });
       }
@@ -203,6 +205,12 @@ describe('PUR-1 bill photos (real PostgreSQL)', () => {
     // A STATION login never sees a photo, even with receipt.create in its set (fails closed on the role).
     const station = { userId: h.users.Keeper!.id, role: 'STATION', branchId: BRANCH, permissions: new Set(['receipt.create', 'receipt.view', 'po.view']) };
     expect(await photoForCaller(h.runtime, station, sIssued.photo)).toBeNull();
+    // Rule 2 (view_all) fails closed on KITCHEN and STATION too (21, Master decision); the same set as MANAGER opens it.
+    const viewAll = new Set(['purchaser.purchase.view_all']);
+    for (const role of ['KITCHEN', 'STATION']) {
+      expect(await photoForCaller(h.runtime, { userId: h.users.Manager!.id, role, branchId: BRANCH, permissions: viewAll }, sIssued.photo)).toBeNull();
+    }
+    expect(await photoForCaller(h.runtime, { userId: h.users.Manager!.id, role: 'MANAGER', branchId: BRANCH, permissions: viewAll }, sIssued.photo)).not.toBeNull();
     // The uploader whose purchaser.po.view an Owner denied: 404 (MINOR-12).
     await h.admin.query(`INSERT INTO user_permission_override (user_id, permission_code, effect, set_by) VALUES ($1, 'purchaser.po.view', 'DENY', $1)`, [h.users.Aslam!.id]);
     expect((await get('Aslam', draftPhoto)).statusCode).toBe(404);

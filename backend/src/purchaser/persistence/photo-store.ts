@@ -97,8 +97,9 @@ export async function storePhoto(
 /**
  * 7.5: who may open a photo. The first rule that holds allows; otherwise null
  * (404, no hint that it exists): (1) the uploader holding purchaser.po.view,
- * any state; (2) a purchaser.purchase.view_all holder, a photo in the current
- * revision of a submitted purchase of his branch; (3) a receipt.create holder
+ * any state; (2) a purchaser.purchase.view_all holder who is not KITCHEN /
+ * STATION (21, Master decision: as for the live rows, 10.2), a photo in the
+ * current revision of a submitted purchase of his branch; (3) a receipt.create holder
  * who is not KITCHEN / STATION, a photo in the current revision of a SUBMITTED
  * purchase of his branch whose PO is ISSUED or PARTIALLY_RECEIVED.
  */
@@ -122,9 +123,9 @@ export async function photoForCaller(pool: Pool, auth: AuthContext, photoId: str
   };
   if (row.uploaded_by === auth.userId && hasPermission(auth, 'purchaser.po.view')) return servable;
   const current = row.current_position !== null;
-  if (current && row.submitted && hasPermission(auth, 'purchaser.purchase.view_all')) return servable;
-  if (current && row.purchase_status === 'SUBMITTED' && row.purchase_order_id && hasPermission(auth, 'receipt.create')
-      && auth.role !== 'KITCHEN' && auth.role !== 'STATION') {
+  const screenRole = auth.role === 'KITCHEN' || auth.role === 'STATION';
+  if (current && row.submitted && hasPermission(auth, 'purchaser.purchase.view_all') && !screenRole) return servable;
+  if (current && row.purchase_status === 'SUBMITTED' && row.purchase_order_id && hasPermission(auth, 'receipt.create') && !screenRole) {
     const po = (await purchaseOrderLabels(reader, auth.branchId, [row.purchase_order_id])).get(row.purchase_order_id);
     if (po && (po.status === 'ISSUED' || po.status === 'PARTIALLY_RECEIVED')) return servable;
   }
