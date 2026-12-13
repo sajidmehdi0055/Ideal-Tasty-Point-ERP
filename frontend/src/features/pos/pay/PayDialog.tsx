@@ -56,7 +56,7 @@ import { BillReceipt } from './receipt/Receipts';
 export const RESULT_PANEL_MS = 15_000;
 
 export type PayTarget =
-  | { kind: 'CART'; label: string; subtotal: Money; orderBody: CreateOrderBody; deliveryCharge?: Money; deliveryLabel?: string }
+  | { kind: 'CART'; label: string; subtotal: Money; orderBody: CreateOrderBody; deliveryCharge?: Money; deliveryLabel?: string; /** POS-5 (5.2): the cart's order discount. */ discount?: Money }
   | { kind: 'ORDER'; orderId: string; label: string };
 
 /** A phase to open the dialog in (a watched request that changed, or a restored send's answer). */
@@ -119,7 +119,10 @@ export function PayDialog(props: PayDialogProps) {
   const cartFigures = useMemo<BillFigures | null>(
     () =>
       target.kind === 'CART'
-        ? { ...computeBill(target.subtotal, billSettings, target.deliveryCharge ?? '0.00'), ...(target.deliveryLabel ? { delivery_label: target.deliveryLabel } : {}) }
+        ? {
+            ...computeBill(target.subtotal, billSettings, target.deliveryCharge ?? '0.00', '0.00', target.discount ?? '0.00'),
+            ...(target.deliveryLabel ? { delivery_label: target.deliveryLabel } : {}),
+          }
         : null,
     [target, billSettings],
   );
@@ -174,6 +177,9 @@ export function PayDialog(props: PayDialogProps) {
           subtotal: receipt.subtotal,
           tax: receipt.tax,
           total: receipt.total,
+          // POS-5 (5.1): cancelled items and the discount, before tax.
+          ...(receipt.cancelled_total && paisaOf(receipt.cancelled_total) > 0n ? { cancelled_total: receipt.cancelled_total } : {}),
+          ...(paisaOf(receipt.discount_total) > 0n ? { discount_total: receipt.discount_total } : {}),
           // POS-4 (13.3): the order's delivery charge now (PKQ-41 "(changed)").
           ...(receipt.delivery_area_name
             ? { delivery_charge: receipt.delivery_charge, delivery_label: `Delivery charge${receipt.delivery_charge_changed ? ' (changed)' : ''} (${receipt.delivery_area_name})` }
@@ -656,7 +662,7 @@ function Figures({ figures }: { figures: BillFigures | null }) {
   const tax = figures.tax ? taxLineText(figures.tax) : null;
   return (
     <div className="rounded-control border border-line bg-canvas-muted px-4 py-3" data-testid="pay-figures">
-      {figures.tax || figures.delivery_label ? (
+      {figures.tax || figures.delivery_label || figures.cancelled_total || figures.discount_total ? (
         <p className="flex justify-between text-[13.5px] text-ink-secondary">
           <span>Subtotal</span>
           <span className="tabular-nums">{formatMoney(figures.subtotal)}</span>
@@ -666,6 +672,18 @@ function Figures({ figures }: { figures: BillFigures | null }) {
         <p className="flex justify-between text-[13.5px] text-ink-secondary" data-testid="pay-delivery">
           <span>{figures.delivery_label}</span>
           <span className="tabular-nums">{formatMoney(figures.delivery_charge ?? '0.00')}</span>
+        </p>
+      ) : null}
+      {figures.cancelled_total ? (
+        <p className="flex justify-between text-[13.5px] text-ink-secondary" data-testid="pay-cancelled">
+          <span>Cancelled items</span>
+          <span className="tabular-nums">−{formatMoney(figures.cancelled_total)}</span>
+        </p>
+      ) : null}
+      {figures.discount_total ? (
+        <p className="flex justify-between text-[13.5px] text-ink-secondary" data-testid="pay-discount">
+          <span>Discount</span>
+          <span className="tabular-nums">−{formatMoney(figures.discount_total)}</span>
         </p>
       ) : null}
       {tax && figures.tax?.mode === 'EXCLUSIVE' ? (

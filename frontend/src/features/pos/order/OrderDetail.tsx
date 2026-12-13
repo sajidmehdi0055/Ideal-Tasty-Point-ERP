@@ -3,7 +3,9 @@ import { Badge, Button, ErrorState, LoadingState, Modal } from '../../../design-
 import { CheckIcon, PrinterIcon } from '../../../design-system/icons';
 import { formatDateTime, formatTime } from '../../../lib/format';
 import { isNewer, LIVE_REFETCH_DEBOUNCE_MS } from '../../../lib/live';
-import { getOrder, getOrderBill, reprintBill } from '../api';
+import { getOrder, getOrderBill, printUnpaidBill as recordUnpaidPrint, reprintBill } from '../api';
+import { OrderMoney, type Pos5Actions } from '../approvals/OrderMoney';
+import type { UnpaidPrint } from '../approvals/parts';
 import { describePosError } from '../messages';
 import { formatMoney, formatRs, paisaOf } from '../money';
 import { sumMoney } from '../riders/rider-math';
@@ -11,7 +13,7 @@ import { DeliveryChargeDialog } from '../riders/DeliveryChargeDialog';
 import { BillReceipt, TokenSlip } from '../pay/receipt/Receipts';
 import { isFullCreditRequest, isHandoverBrief, type Bill, type CreditRequestStatus, type OrderLine, type OrderTicket, type PosOrder, type PosOrderRow } from '../types';
 import { PrintSlip } from './KitchenSlip';
-import { KitchenStatusBadge, ORDER_TYPE_LABELS, orderHandle, orderLabel, PaymentBadge, Urdu } from './shared';
+import { KitchenStatusBadge, ORDER_TYPE_LABELS, orderHandle, orderLabel, PaymentBadge, PendingApprovalBadge, Urdu } from './shared';
 
 /** The request's state in words (the Credit approvals page tabs). */
 const CREDIT_STATUS_TEXT: Record<CreditRequestStatus, string> = { PENDING: 'Waiting', APPROVED: 'Approved', REJECTED: 'Rejected', CANCELLED: 'Cancelled' };
@@ -37,6 +39,7 @@ export function OrderDetail({
   onClose,
   payment,
   delivery,
+  pos5,
 }: {
   orderId: string;
   /** The newest board row of the order (live), if the board has it. */
@@ -51,6 +54,8 @@ export function OrderDetail({
   payment?: PaymentActions | undefined;
   /** POS-4: the delivery charge change (PKQ-41) and the hand-over to a rider (absent: POS-3 behaviour). */
   delivery?: DeliveryActions | undefined;
+  /** POS-5: discounts, cancellations, refunds and the waiting request (absent: POS-4 behaviour). */
+  pos5?: Pos5Actions | undefined;
 }) {
   const [order, setOrder] = useState<PosOrder | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -58,6 +63,8 @@ export function OrderDetail({
   const [printing, setPrinting] = useState<OrderTicket | null>(null);
   const [chargeOpen, setChargeOpen] = useState(false);
   const [chargeGone, setChargeGone] = useState<string | null>(null);
+  /** POS-5 (M-3, N-1): the unpaid bill this screen printed (the server records every print; 6.15). */
+  const [knownPrint, setKnownPrint] = useState<UnpaidPrint | null>(null);
 
   useEffect(() => {
     let ignore = false;
@@ -103,7 +110,10 @@ export function OrderDetail({
             notice={chargeGone}
           />
         ) : null}
-        {payment ? <PaymentBlock order={order} actions={payment} riderName={order.rider_id ? delivery?.riderName?.(order.rider_id) : undefined} /> : null}
+        {payment ? (
+          <PaymentBlock order={order} actions={payment} riderName={order.rider_id ? delivery?.riderName?.(order.rider_id) : undefined} onUnpaidPrinted={setKnownPrint} />
+        ) : null}
+        {pos5 ? <OrderMoney order={order} actions={pos5} knownPrint={knownPrint} onOrder={setOrder} /> : null}
       </>
     );
 
@@ -152,6 +162,7 @@ export function OrderDetail({
         <DeliveryChargeDialog
           target={{ area: order.delivery_area, areaCharge: order.area_delivery_charge, current: order.delivery_charge }}
           orderId={order.id}
+          knownPrint={knownPrint}
           onSaved={saved => {
             setOrder(saved);
             setChargeOpen(false);
@@ -260,26 +271,48 @@ function OrderBody({ order, onPrint }: { order: PosOrder; onPrint: (ticket: Orde
           <span className="tabular-nums">{formatMoney(order.delivery_charge)}</span>
         </p>
       ) : null}
+      {order.figures && paisaOf(order.figures.cancelled_total) > 0n ? (
+        <p className="flex justify-between text-[13.5px] text-ink-secondary" data-testid="order-cancelled-line">
+          <span>Cancelled items</span>
+          <span className="tabular-nums">−{formatMoney(order.figures.cancelled_total)}</span>
+        </p>
+      ) : null}
+      {order.figures && paisaOf(order.figures.discount_total) > 0n ? (
+        <p className="flex justify-between text-[13.5px] text-ink-secondary" data-testid="order-discount-line">
+          <span>Discount</span>
+          <span className="tabular-nums">−{formatMoney(order.figures.discount_total)}</span>
+        </p>
+      ) : null}
+      {order.figures?.tax ? (
+        <p className="flex justify-between text-[13.5px] text-ink-secondary">
+          <span>{order.figures.tax.mode === 'EXCLUSIVE' ? `${order.figures.tax.label} ${formatMoney(order.figures.tax.rate)}%` : `Includes ${order.figures.tax.label}`}</span>
+          <span className="tabular-nums">{formatMoney(order.figures.tax.amount)}</span>
+        </p>
+      ) : null}
       <p className="flex justify-between border-t border-line pt-2 text-[16px] font-bold text-ink">
         <span>Total</span>
         <span className="tabular-nums" data-testid="order-total">
-          {formatMoney(order.delivery_area ? sumMoney([order.items_total, order.delivery_charge]) : order.items_total)}
+          {/* POS-5 (6.2): the order's money now (cancellations and discounts before tax); a POS-4 answer without figures: items + charge. */}
+          {formatMoney(order.figures ? order.figures.bill_total : order.delivery_area ? sumMoney([order.items_total, order.delivery_charge]) : order.items_total)}
         </span>
       </p>
     </div>
   );
 }
 
-function LineRow({ line, ticket }: { line: OrderLine; ticket: OrderTicket | undefined }) {
+function LineRow({ line, ticket }: { line: OrderLine & { cancelled_quantity?: number; left_quantity?: number }; ticket: OrderTicket | undefined }) {
   const part = line.kind === 'DEAL_PART';
+  // POS-5 (14.3): a cancelled quantity "2 → 1"; a line fully cancelled is struck through.
+  const cancelled = line.cancelled_quantity ?? 0;
+  const gone = line.status === 'CANCELLED' || (cancelled > 0 && (line.left_quantity ?? line.quantity) === 0);
   return (
-    <li className={`flex items-start gap-2 py-1.5 text-[13.5px] ${part ? 'pl-5' : ''}`}>
+    <li className={`flex items-start gap-2 py-1.5 text-[13.5px] ${part ? 'pl-5' : ''} ${gone ? 'text-ink-muted line-through' : ''}`} data-cancelled={cancelled > 0 || undefined}>
       <span className="w-5 shrink-0" aria-hidden={line.status !== 'READY'}>
         {line.status === 'READY' ? <CheckIcon className="h-4 w-4 text-success-600" aria-label="Ready" /> : null}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="font-semibold text-ink">
-          {line.quantity} × {part && line.part_label ? `${line.part_label}: ` : ''}
+        <span className={`font-semibold ${gone ? '' : 'text-ink'}`}>
+          {cancelled > 0 && !gone ? `${line.quantity} → ${line.left_quantity ?? line.quantity}` : line.quantity} × {part && line.part_label ? `${line.part_label}: ` : ''}
           {line.item_name}
           {line.size_name !== 'Regular' ? ` ${line.size_name}` : ''}
         </span>{' '}
@@ -287,6 +320,7 @@ function LineRow({ line, ticket }: { line: OrderLine; ticket: OrderTicket | unde
         {line.addons.length > 0 ? <span className="block text-[12.5px] text-ink-secondary">+ {line.addons.map(addon => addon.name).join(', ')}</span> : null}
         {line.instruction ? <span className="block text-[12.5px] font-medium text-warning-700">“{line.instruction}”</span> : null}
         {ticket ? <span className="block text-[11.5px] text-ink-muted">{ticket.department_name}</span> : null}
+        {cancelled > 0 ? <span className="block text-[11.5px] font-semibold text-danger-700 no-underline">{gone ? 'Cancelled' : `${cancelled} cancelled`}</span> : null}
       </span>
       {line.kind !== 'DEAL_PART' || line.line_total !== '0.00' ? (
         <span className="shrink-0 tabular-nums text-ink">{formatMoney(line.line_total)}</span>
@@ -410,7 +444,18 @@ export interface PaymentActions {
   print: (node: ReactNode) => void;
 }
 
-function PaymentBlock({ order, actions, riderName }: { order: PosOrder; actions: PaymentActions; riderName?: string | undefined }) {
+function PaymentBlock({
+  order,
+  actions,
+  riderName,
+  onUnpaidPrinted,
+}: {
+  order: PosOrder;
+  actions: PaymentActions;
+  riderName?: string | undefined;
+  /** POS-5 (6.15, M-3): the recorded print (time and total). */
+  onUnpaidPrinted?: ((print: UnpaidPrint) => void) | undefined;
+}) {
   const [bill, setBill] = useState<Bill | null>(null);
   const [busy, setBusy] = useState<'bill' | 'reprint' | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -436,8 +481,10 @@ function PaymentBlock({ order, actions, riderName }: { order: PosOrder; actions:
     setBusy('bill');
     setProblem(null);
     try {
-      const answer = await getOrderBill(order.id);
+      // POS-5 (6.15): every unpaid-bill print goes through the recording route (M-3).
+      const answer = await recordUnpaidPrint(order.id);
       actions.print(<BillReceipt receipt={answer.receipt} />);
+      onUnpaidPrinted?.({ printed_at: answer.receipt.printed_at, total: answer.receipt.total });
     } catch (error) {
       setProblem(describePosError(error));
     } finally {
@@ -473,8 +520,17 @@ function PaymentBlock({ order, actions, riderName }: { order: PosOrder; actions:
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-[13px] font-bold uppercase tracking-wide text-ink-secondary">Payment</h3>
         <PaymentBadge state={order.payment_state} riderName={riderName} />
+        <PendingApprovalBadge kind={order.pending_approval} />
       </div>
-      {order.payment_state === 'WITH_RIDER' ? (
+      {order.payment_state === 'CANCELLED' ? (
+        <p className="rounded-control bg-danger-50 px-3 py-2 text-[13.5px] font-semibold text-danger-700" data-testid="detail-cancelled">
+          Order cancelled — nothing to pay.
+        </p>
+      ) : order.payment_state === 'WRITTEN_OFF' ? (
+        <p className="rounded-control bg-danger-50 px-3 py-2 text-[13.5px] font-semibold text-danger-700" data-testid="detail-written-off">
+          Written off with the rider{riderName ? ` (${riderName})` : ''} — it can no longer be paid.
+        </p>
+      ) : order.payment_state === 'WITH_RIDER' ? (
         // POS-4 (3.8): an order out with a rider is paid only through his rider receipt.
         <p className="rounded-control bg-info-50 px-3 py-2 text-[13.5px] font-semibold text-info-700" data-testid="detail-with-rider">
           Out with {riderName ?? (isHandoverBrief(order.rider_handover) ? order.rider_handover.rider_name : null) ?? 'a rider'}
@@ -537,7 +593,7 @@ function PaymentBlock({ order, actions, riderName }: { order: PosOrder; actions:
           ) : null}
           <div className="flex flex-wrap items-center gap-2">
             {actions.canPay ? (
-              <Button onClick={() => actions.onPay(order)} disabled={actions.payBlocked !== null} className="min-h-11">
+              <Button onClick={() => actions.onPay(order)} disabled={actions.payBlocked !== null || order.pending_approval !== null} className="min-h-11">
                 {order.payment_state === 'APPROVAL_PENDING' ? 'Pay by cash / card instead' : 'Pay'}
               </Button>
             ) : null}
@@ -547,6 +603,9 @@ function PaymentBlock({ order, actions, riderName }: { order: PosOrder; actions:
             {tokenButton}
           </div>
           {actions.canPay && actions.payBlocked ? <p className="text-[12.5px] font-medium text-warning-700">{actions.payBlocked}</p> : null}
+          {actions.canPay && !actions.payBlocked && order.pending_approval !== null ? (
+            <p className="text-[12.5px] font-medium text-warning-700">A request waits for an Owner / Manager: pay after the decision.</p>
+          ) : null}
         </>
       )}
       {problem ? (

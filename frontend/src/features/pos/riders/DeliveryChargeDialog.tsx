@@ -8,6 +8,7 @@ import { formatRs, fromPaisa, paisaOf, parseAmount } from '../money';
 import { Urdu } from '../order/shared';
 import type { DeliveryChargeChange, Money, PosOrder } from '../types';
 import { REASON_MAX, REASON_MIN } from './rider-math';
+import { unpaidPrintText } from '../messages';
 
 /** Quick reasons (14.2a): they fill the field, which stays editable. */
 export const CHARGE_REASON_CHIPS = ['Near home', 'Old customer'] as const;
@@ -52,6 +53,7 @@ export function DeliveryChargeDialog({
   onSaved,
   onCart,
   onGone,
+  knownPrint = null,
   onClose,
 }: {
   target: ChargeTarget;
@@ -62,6 +64,8 @@ export function DeliveryChargeDialog({
   onCart?: ((charge: Money, reason: string) => void) | undefined;
   /** ORDER_ALREADY_PAID / ALREADY_HANDED_OVER: the dialog closes with the message. */
   onGone?: ((message: string) => void) | undefined;
+  /** POS-5 (6.16, re-check N-1): the unpaid bill this screen printed; a lower charge after it asks to confirm. */
+  knownPrint?: { printed_at: string; total: Money } | null | undefined;
   onClose: () => void;
 }) {
   const [current, setCurrent] = useState<Money>(target.current);
@@ -71,11 +75,13 @@ export function DeliveryChargeDialog({
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [changedBy, setChangedBy] = useState<string | null>(null);
+  /** POS-5 (6.16): "Unpaid bill printed 21:05 for Rs 1,000 — the customer may have this bill. Lower the charge anyway?" */
+  const [confirmPrint, setConfirmPrint] = useState<{ printed_at: string; total: Money } | null>(null);
 
   const amountProblem = amount.trim() === '' ? (touched ? 'Enter the new charge, or press Remove.' : null) : chargeError(amount, target.areaCharge, current);
   const reasonProblem = touched || reason !== '' ? reasonError(reason) : null;
 
-  async function submit(event?: FormEvent) {
+  async function submit(event?: FormEvent, ack = false) {
     event?.preventDefault();
     setTouched(true);
     const paisa = parseAmount(amount);
@@ -85,13 +91,30 @@ export function DeliveryChargeDialog({
       onCart?.(charge, reason.trim());
       return;
     }
+    // A lower charge after an unpaid-bill print this screen knows of: confirm first (the server asks anyway).
+    if (!ack && knownPrint && paisa < paisaOf(current)) {
+      setConfirmPrint(knownPrint);
+      return;
+    }
     setSaving(true);
     setProblem(null);
     try {
-      const order = await changeDeliveryCharge(orderId, { delivery_charge: charge, expected_delivery_charge: current, reason: reason.trim() });
+      const order = await changeDeliveryCharge(orderId, {
+        delivery_charge: charge,
+        expected_delivery_charge: current,
+        reason: reason.trim(),
+        ...(ack ? { printed_bill_ack: true } : {}),
+      });
+      setConfirmPrint(null);
       onSaved?.(order);
     } catch (error) {
       const code = error instanceof ApiError ? error.code : '';
+      const details = error instanceof ApiError ? error.details : undefined;
+      if (code === 'UNPAID_BILL_PRINTED' && typeof details?.printed_at === 'string' && typeof details.total === 'string') {
+        setConfirmPrint({ printed_at: details.printed_at, total: details.total });
+        return;
+      }
+      setConfirmPrint(null);
       if (code === 'DELIVERY_CHARGE_CHANGED' && error instanceof ApiError) {
         const now = typeof error.details?.delivery_charge === 'string' ? error.details.delivery_charge : null;
         const changes = Array.isArray(error.details?.changes) ? (error.details.changes as DeliveryChargeChange[]) : [];
@@ -176,6 +199,19 @@ export function DeliveryChargeDialog({
           </div>
         </div>
         <p className="text-[12.5px] text-ink-muted">The bill will say “Delivery charge (changed)”. The change is recorded with your name and the reason.</p>
+        {confirmPrint ? (
+          <div role="alertdialog" aria-label="Unpaid bill printed" className="flex flex-col gap-2 rounded-control border-2 border-warning-600 bg-warning-50 px-3 py-3" data-testid="unpaid-print-confirm">
+            <p className="text-[14px] font-bold text-warning-700">{unpaidPrintText(confirmPrint)} — the customer may have this bill. Lower the charge anyway?</p>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="secondary" onClick={() => setConfirmPrint(null)} disabled={saving}>
+                Back
+              </Button>
+              <Button size="sm" variant="danger" onClick={() => void submit(undefined, true)} loading={saving}>
+                Yes, lower the charge
+              </Button>
+            </div>
+          </div>
+        ) : null}
         {problem ? (
           <p role="alert" className="text-[13px] font-medium text-danger-700">
             {problem}
