@@ -636,6 +636,16 @@ describe('Receive dialog (14.5)', () => {
     expect(api.calls('POST', '/api/pos/riders/r1/receipts')).toHaveLength(1);
   });
 
+  it('QA MINOR-1 (22): once the lines are loaded the first line has the focus, so Enter receives (not the close button)', async () => {
+    const api = stub({ 'POST /api/pos/riders/r1/receipts': answer });
+    const user = await openCounter();
+    const dialog = await openReceive(user);
+    await waitFor(() => expect(within(dialog).getByRole('checkbox', { name: 'Receive order 1043' })).toHaveFocus());
+    await user.keyboard('{Enter}');
+    await within(dialog).findByTestId('receive-result');
+    expect(api.calls('POST', '/api/pos/riders/r1/receipts')).toHaveLength(1);
+  });
+
   it('a new key when the ticks change after a refusal; RIDER_TOTAL_CHANGED re-reads and shows the line received elsewhere', async () => {
     const api = stub({
       'POST /api/pos/riders/r1/receipts': () => apiError(409, 'RIDER_TOTAL_CHANGED', 'x', { outstanding: outstanding({ handovers: [H1] }) }),

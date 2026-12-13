@@ -86,6 +86,17 @@ export function ReceiveDialog({
     if (result) resultRef.current?.focus();
   }, [result]);
 
+  // QA MINOR-1 (22): the Modal focuses on open, before the lines are here (then its close button had the focus and Enter
+  // closed the dialog). Once the rider's lines arrive, the first line's tick box takes the focus, so Enter = Receive.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const focusedLines = useRef(false);
+  useEffect(() => {
+    if (load.status !== 'live' || focusedLines.current) return;
+    focusedLines.current = true;
+    const first = bodyRef.current?.querySelector<HTMLInputElement>('input[type="checkbox"]:not(:disabled)');
+    first?.focus();
+  }, [load.status]);
+
   const offered = useMemo(
     () => methods.filter(method => method.active && method.kind !== 'CREDIT').sort((a, b) => (a.kind === 'CASH' ? -1 : b.kind === 'CASH' ? 1 : a.sort_order - b.sort_order)),
     [methods],
@@ -442,7 +453,7 @@ export function ReceiveDialog({
         )
       }
     >
-      <div onKeyDown={onKeyDown} data-testid="receive-dialog" className="flex flex-col gap-3">
+      <div ref={bodyRef} onKeyDown={onKeyDown} data-testid="receive-dialog" className="flex flex-col gap-3">
         {content}
         {!result && canReceive && blocked && blocked !== 'Loading…' ? (
           <p className="text-[12.5px] font-medium text-warning-700" data-testid="receive-blocked">
