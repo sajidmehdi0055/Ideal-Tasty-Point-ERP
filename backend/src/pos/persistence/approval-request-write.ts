@@ -3,8 +3,10 @@ import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { appendOutboxEvent } from '../../platform/outbox/outbox-writer.js';
 import { approvalNeededFacts, approvalResolvedFacts, NEED_EVENT_OF, RESOLVED_EVENT_OF } from '../domain/approval-events.js';
+import { actionField, actionTooBig, TOO_MANY_ITEMS } from '../domain/approval-schemas.js';
 import type { ApprovalKind, ApprovalStatus } from '../domain/approval-types.js';
 import { appendMoneyAudit, drawDocNumber, userName } from './money-audit.js';
+import { validationError } from './pos-errors.js';
 import type { LockedOrder } from './pos5-common.js';
 import { karachiClock, newestUnpaidPrint, readApprovalRequests, publicRequest } from './pos5-sql.js';
 import { ts } from './sql-time.js';
@@ -20,6 +22,8 @@ export async function insertApprovalRequest(client: PoolClient, auth: AuthContex
   kind: ApprovalKind; order: LockedOrder; billId: string | null; billNumber: number | null; shiftId: string | null;
   action: Record<string, unknown>; amount: string; before: string; after: string; reason: string;
 }) {
+  // 21.4 (QA F3): the service refuses a body too big for a request; this backstop measures the action itself.
+  if (actionTooBig(input.action)) throw validationError(actionField(input.kind, input.action as { cancel?: { lines?: unknown } | null }), TOO_MANY_ITEMS);
   const basis = (await client.query<{ basis: string }>({
     name: 'pos5-fingerprint', text: 'SELECT pos_order_fingerprint($1, $2) AS basis', values: [input.order.id, input.kind !== 'DISCOUNT'],
   })).rows[0]!.basis;

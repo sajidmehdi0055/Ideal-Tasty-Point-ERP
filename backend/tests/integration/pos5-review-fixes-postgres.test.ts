@@ -93,6 +93,48 @@ describe('21.3 QA F2: a big approval NEED payload is delivered', () => {
   });
 });
 
+describe('21.4 QA F3: a request too big to store answers 400, not 500', () => {
+  const fifty = () => Array.from({ length: 50 }, () => ITEM(m.pepsi.size, 1, '100.00'));
+  const three = (n: number) => '\uFDFA'.repeat(n);
+  const tooMany = (response: { statusCode: number; json: () => Json }, path: string[]) => {
+    expect([response.statusCode, response.json().error]).toEqual([400, 'VALIDATION_ERROR']);
+    expect(response.json().issues).toEqual([{ path, message: 'Too many items in one request — split it' }]);
+  };
+
+  it('a Cashier cancel request of 10 of 20 on 50 lines with a 200-character reason in 3-byte characters: 400 (lines); nothing written', async () => {
+    const order = await f.send('Cashier', f.takeaway(Array.from({ length: 50 }, () => ITEM(m.pepsi.size, 20, '2000.00')), '100000.00'));
+    const before = await h.count(`SELECT count(*) AS n FROM pos_approval_request`);
+    const asked = await cancel('Cashier', order.id, {
+      scope: 'LINES', lines: order.lines.map((l: Json) => ({ line_id: l.id, quantity: 10 })), reason: three(200), expected_amount: '50000',
+    });
+    tooMany(asked, ['lines']);
+    expect(await h.count(`SELECT count(*) AS n FROM pos_approval_request`)).toBe(before);
+    // 1 of each of the 50 lines fits (4 073 bytes): asked, then withdrawn.
+    const fits = await cancel('Cashier', order.id, {
+      scope: 'LINES', lines: order.lines.map((l: Json) => ({ line_id: l.id, quantity: 1 })), reason: three(200), expected_amount: '5000',
+    });
+    expect(fits.statusCode).toBe(202);
+    expect((await post('Cashier', `/api/pos/approval-requests/${fits.json().approval_request.id}/withdraw`, {})).statusCode).toBe(200);
+    // A Manager cancels directly (nothing stored as an action): allowed.
+    expect((await cancel('Manager', order.id, { scope: 'ORDER', reason: three(200), expected_amount: '100000' })).statusCode).toBe(201);
+  });
+
+  it('a Cashier refund request of a cash part and 49 cancelled lines with a 200-character Urdu reason: 400 (cancel.lines)', async () => {
+    await f.openShift('Cashier', m.counter, '0');
+    const order = await f.send('Cashier', f.takeaway(fifty(), '5000.00'));
+    const paid = await f.payLater('Cashier', order.id, f.payment('5000.00', [f.cash('5000.00')]));
+    expect(paid.statusCode).toBe(201);
+    const bill = paid.json().bill;
+    const asked = await post('Cashier', `/api/pos/bills/${bill.id}/refunds`, {
+      parts: [{ payment_id: bill.payments[0].id, amount: '4900' }], reason: three(200), expected_refundable: '5000',
+      cancel: { scope: 'LINES', lines: order.lines.slice(0, 49).map((l: Json) => ({ line_id: l.id, quantity: 1 })) },
+    }, key());
+    tooMany(asked, ['cancel', 'lines']);
+    expect((await post('Cashier', `/api/pos/orders/${order.id}/done`, { confirm_not_ready: true })).statusCode).toBe(200);
+    await f.closeOwnShift('Cashier');
+  });
+});
+
 describe('the day close (last)', () => {
   it('21.1 QA F1: the long-named Manager closes the day with 3 long OPEN spares: 200, each live row ≤ 1 024 bytes', async () => {
     await longSpare();

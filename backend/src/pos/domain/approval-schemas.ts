@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { cursorParam, limitParam, PAGE_DEFAULT_LIMIT, timestampText } from '../../inventory/domain/paging.js';
+import { jsonbTextBytes } from './order-live.js';
 import { moneyPositive, moneyZero, optionalNote, requiredNote } from './pay-schemas.js';
 import { idSchema, noRefused, paisa, refusedMessage } from './schemas.js';
 
@@ -11,6 +12,21 @@ import { idSchema, noRefused, paisa, refusedMessage } from './schemas.js';
  */
 
 const reason = requiredNote(3, 200, 'Reason');
+
+/**
+ * pos-5-contract.md 21.4 (QA F3): a request's `action` (the normalised body) is at most 4 096 bytes in the database
+ * (CHECK on pos_approval_request.action, jsonb text). A bigger one answers 400 VALIDATION_ERROR instead of 500.
+ * Measured on the action itself, right before the insert (the body is normalised first: lines covering everything
+ * become scope ORDER, so the body alone would refuse requests that fit).
+ */
+export const MAX_ACTION_BYTES = 4096;
+export const TOO_MANY_ITEMS = 'Too many items in one request — split it';
+export const actionTooBig = (action: unknown, margin = 0) => jsonbTextBytes(action) + margin > MAX_ACTION_BYTES;
+/** The field named by the 400: the cancelled lines (a refund's `cancel.lines` when it has them), else a refund's parts. */
+export function actionField(kind: 'DISCOUNT' | 'CANCEL' | 'REFUND', action: { cancel?: { lines?: unknown } | null | undefined }): (string | number)[] {
+  if (kind === 'CANCEL') return ['lines'];
+  return action.cancel?.lines !== undefined ? ['cancel', 'lines'] : ['parts'];
+}
 const PAY_KINDS = ['CASH', 'CARD', 'ONLINE', 'CREDIT'] as const;
 
 /* ---------- discounts (6.4) ---------- */
