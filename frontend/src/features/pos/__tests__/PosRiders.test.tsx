@@ -479,6 +479,32 @@ describe('Hand-over dialog (14.3)', () => {
     expect(api.calls('GET', '/api/pos/orders/handover-candidates')).toHaveLength(1);
   });
 
+  it('QA MINOR-5 (22): the rider picker is a radio group — arrow keys move and choose, one Tab stop', async () => {
+    stub();
+    const user = await openCounter();
+    const dialog = await openHandover(user);
+    const aslam = within(dialog).getByTestId('rider-r2');
+    const imran = within(dialog).getByTestId('rider-r1');
+    expect(aslam).toHaveFocus();
+    expect([aslam.tabIndex, imran.tabIndex]).toEqual([0, -1]);
+    await user.keyboard('{ArrowRight}');
+    expect(imran).toHaveFocus();
+    expect(imran).toHaveAttribute('aria-checked', 'true');
+    expect(aslam).toHaveAttribute('aria-checked', 'false');
+    expect([aslam.tabIndex, imran.tabIndex]).toEqual([-1, 0]);
+    await user.keyboard('{ArrowDown}');
+    expect(aslam).toHaveFocus();
+    expect(aslam).toHaveAttribute('aria-checked', 'true');
+    await user.keyboard('{ArrowLeft}');
+    expect(imran).toHaveFocus();
+    expect(imran).toHaveAttribute('aria-checked', 'true');
+    // Tab leaves the group (to the first order line), not to the other rider.
+    await user.tab();
+    expect(aslam).not.toHaveFocus();
+    expect(imran).not.toHaveFocus();
+    expect(document.activeElement?.getAttribute('role')).not.toBe('radio');
+  });
+
   it('409 ALREADY_HANDED_OVER marks the order line with the rider who has it', async () => {
     stub({ 'POST /api/pos/riders/r1/handovers': () => apiError(409, 'ALREADY_HANDED_OVER', 'x', { handovers: [brief(handover({ rider_name: 'Aslam' }))] }) });
     const user = await openCounter();

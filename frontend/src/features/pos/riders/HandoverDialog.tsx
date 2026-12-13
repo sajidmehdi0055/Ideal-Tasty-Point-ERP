@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Badge, Button, Input, Modal } from '../../../design-system/components';
 import { ApiError } from '../../../lib/api-client';
 import { formatTime } from '../../../lib/format';
@@ -318,6 +318,19 @@ export function HandoverDialog({
     void deliver(body, riderId, keyRef.current.key);
   }
 
+  /** QA MINOR-5 (22): a radio group — the arrow keys move to and choose the next / previous rider; Tab leaves the group (one stop). */
+  function onRiderKey(event: KeyboardEvent<HTMLDivElement>) {
+    const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
+    if (step === 0 || offered.length === 0) return;
+    event.preventDefault();
+    const from = (event.target as HTMLElement).getAttribute('data-rider-radio') ?? riderId ?? offered[0]!.id;
+    const at = offered.findIndex(entry => entry.id === from);
+    const next = offered[(Math.max(at, 0) + step + offered.length) % offered.length]!;
+    touched();
+    setRiderId(next.id);
+    event.currentTarget.querySelector<HTMLElement>(`[data-rider-radio="${next.id}"]`)?.focus();
+  }
+
   const rider = riderId ? offered.find(entry => entry.id === riderId) : undefined;
   return (
     <Modal
@@ -349,7 +362,7 @@ export function HandoverDialog({
           {offered.length === 0 ? (
             <p className="text-[13px] text-warning-700">No active rider. An Owner or Manager adds riders under Delivery setup.</p>
           ) : (
-            <div className="grid grid-cols-2 gap-2 md:grid-cols-3" role="radiogroup" aria-label="Rider">
+            <div className="grid grid-cols-2 gap-2 md:grid-cols-3" role="radiogroup" aria-label="Rider" onKeyDown={onRiderKey}>
               {offered.map((entry, index) => {
                 const late = entry.out_orders > 0 && isLate(entry.next_due_at, offsetMs);
                 return (
@@ -358,6 +371,8 @@ export function HandoverDialog({
                     type="button"
                     role="radio"
                     aria-checked={riderId === entry.id}
+                    tabIndex={entry.id === (riderId ?? offered[0]?.id) ? 0 : -1}
+                    data-rider-radio={entry.id}
                     data-autofocus={index === 0 ? '' : undefined}
                     onClick={() => {
                       touched();
