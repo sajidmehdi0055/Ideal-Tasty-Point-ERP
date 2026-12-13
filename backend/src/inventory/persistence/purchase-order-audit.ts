@@ -3,8 +3,9 @@ import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import type { PurchaseOrder } from '../domain/purchase-order.js';
 
-/** ASSIGN / UNASSIGN: PUR-1 (pur-1-contract.md 9.1, 12). */
-export type PurchaseOrderAuditAction = 'CREATE' | 'UPDATE' | 'RECEIPT' | 'CANCEL' | 'CLOSE' | 'ASSIGN' | 'UNASSIGN';
+/** ASSIGN / UNASSIGN: PUR-1 (pur-1-contract.md 9.1, 12). Also the purchase_order_audit_action_check list (values test). */
+export const PURCHASE_ORDER_AUDIT_ACTIONS = ['CREATE', 'UPDATE', 'RECEIPT', 'CANCEL', 'CLOSE', 'ASSIGN', 'UNASSIGN'] as const;
+export type PurchaseOrderAuditAction = typeof PURCHASE_ORDER_AUDIT_ACTIONS[number];
 
 /**
  * Append-only PO history (ADR-0010): full before/after snapshots including the

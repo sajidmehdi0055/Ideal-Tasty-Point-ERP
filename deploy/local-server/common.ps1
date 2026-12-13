@@ -46,6 +46,7 @@ function Get-ItpPaths([string]$InstallRoot) {
     $config = Join-Path $root 'config'
     $logs = Join-Path $root 'logs'
     $run = Join-Path $root 'run'
+    $data = Join-Path $root 'data'
     return [pscustomobject]@{
         Root       = $root
         App        = Join-Path $root 'app'
@@ -65,6 +66,10 @@ function Get-ItpPaths([string]$InstallRoot) {
         StopFlag   = Join-Path (Join-Path $root 'control') 'stop.flag'
         PidFile    = Join-Path $run 'api.pid'
         LastBackup = Join-Path $logs 'last-backup.json'
+        # PUR-1 (docs/engineering/pur-1-contract.md 7.4, 7.7): bill photos and their write-probe subfolder.
+        Data       = $data
+        PurchaserPhotos = Join-Path $data 'purchaser-photos'
+        PhotoProbe = Join-Path (Join-Path $data 'purchaser-photos') '_probe'
     }
 }
 
@@ -130,6 +135,39 @@ function Set-ItpAcl {
         $acl.AddAccessRule($rule)
     }
     Set-Acl -LiteralPath $Path -AclObject $acl
+}
+
+# Bill photo folder (PUR-1, docs/engineering/pur-1-contract.md 7.7 point 1, review MAJOR-2):
+# the API account (LOCAL SERVICE) may read and create, never delete or re-permission.
+function Set-ItpPhotoFolderAcl([string]$Path) {
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetAccessRuleProtection($true, $false)             # nothing inherited from C:\ITP-ERP\data
+    $oici = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    $none = [System.Security.AccessControl.PropagationFlags]::None
+    $only = [System.Security.AccessControl.PropagationFlags]::InheritOnly
+    $allow = [System.Security.AccessControl.AccessControlType]::Allow
+    $full = [System.Security.AccessControl.FileSystemRights]::FullControl
+    $photo = [System.Security.AccessControl.FileSystemRights]'ReadAndExecute, CreateFiles, CreateDirectories, WriteData, AppendData, WriteAttributes'
+    foreach ($sid in @($script:ItpSidSystem, $script:ItpSidAdministrators)) {
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier($sid)), $full, $oici, $none, $allow)))
+    }
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier($script:ItpSidLocalService)), $photo, $oici, $none, $allow)))
+    # OWNER RIGHTS (S-1-3-4), inherited by every file and folder created inside: the API account owns what it
+    # creates, and this entry replaces the owner's implicit READ_CONTROL / WRITE_DAC, so it cannot re-permission
+    # its own files to give itself Delete.
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier('S-1-3-4')), $photo, $oici, $only, $allow)))
+    Set-Acl -LiteralPath $Path -AclObject $acl
+}
+
+# PUR-1 (7.7 point 2): copies photos not yet in the mirror; a file already there is never overwritten
+# (robocopy /XC /XN /XO; never /MIR or /PURGE, nothing is deleted in the target). Exit codes 0 - 7 are
+# success, 8 and above failure. Returns the robocopy exit code and the number of files copied.
+function Copy-ItpPhotos([string]$Source, [string]$Target) {
+    if (-not (Test-Path -LiteralPath $Target)) { [void](New-Item -ItemType Directory -Path $Target) }
+    $before = @(Get-ChildItem -LiteralPath $Target -Recurse -File -ErrorAction SilentlyContinue).Count
+    $code = Invoke-ItpNative -FilePath 'robocopy.exe' -ArgumentList @($Source, $Target, '/E', '/XC', '/XN', '/XO', '/XD', '_probe', '/R:1', '/W:1', '/NP', '/NFL', '/NDL')
+    $after = @(Get-ChildItem -LiteralPath $Target -Recurse -File -ErrorAction SilentlyContinue).Count
+    return [pscustomobject]@{ Code = $code; Copied = ($after - $before); Ok = ($code -ge 0 -and $code -lt 8) }
 }
 
 # Owner of a file or folder as a SID string.

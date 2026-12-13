@@ -24,6 +24,11 @@
 .PARAMETER Database
   Database name. Default erp_local.
 
+.PARAMETER PhotoFolder
+  Optional (PUR-1, docs/engineering/pur-1-contract.md 7.7 point 5): after a successful dump the bill
+  photo folder is mirrored into <BackupFolder>\purchaser-photos with robocopy /E /XC /XN /XO /XD _probe:
+  a file already in the mirror is never overwritten and nothing is deleted there.
+
 .PARAMETER RetentionDays
   Keep backups this many days (1-365). Default 14.
 
@@ -48,7 +53,9 @@ param(
     [int]$RetentionDays = 14,
 
     [ValidateSet('docker', 'local')]
-    [string]$Mode = 'docker'
+    [string]$Mode = 'docker',
+
+    [string]$PhotoFolder = ''
 )
 
 Set-StrictMode -Version 2.0
@@ -307,6 +314,18 @@ try {
         $removed++
     }
     Write-Host "Retention: $removed old backup(s) removed (keep $RetentionDays days)."
+    # --- Bill photos (PUR-1 7.7 point 5): dump first, then photos ----------------------
+    if ($PhotoFolder) {
+        if (-not (Test-Path -LiteralPath $PhotoFolder -PathType Container)) { throw "photo folder '$PhotoFolder' does not exist (the database backup above was written)" }
+        $photoTarget = Join-Path $folderAbs 'purchaser-photos'
+        if (-not (Test-Path -LiteralPath $photoTarget)) { [void](New-Item -ItemType Directory -Path $photoTarget) }
+        $ErrorActionPreference = 'Continue'
+        & robocopy.exe $PhotoFolder $photoTarget /E /XC /XN /XO /XD _probe /R:1 /W:1 /NP /NFL /NDL | Out-Host
+        $photoCode = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        if ($photoCode -ge 8) { throw "copying the bill photos failed (robocopy exit code $photoCode; the database backup above was written)" }
+        Write-Host "Photos: mirrored into $photoTarget (existing files never overwritten)"
+    }
     Write-Host 'BACKUP OK'
     $exitCode = 0
 } catch {

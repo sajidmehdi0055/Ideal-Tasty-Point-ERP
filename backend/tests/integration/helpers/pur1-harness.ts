@@ -36,6 +36,9 @@ export const PASSWORD = 'pur1-integration-password-1';
 export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 export const uniq = (label: string) => `${label} ${randomUUID().slice(0, 8)}`;
 export const key = () => `k-${randomUUID()}`;
+/** Overrides that give a Store Keeper receipt.create with everything it requires. */
+export const RECEIVER_CODES: [string, 'GRANT'][] = ['receipt.create', 'receipt.view', 'po.view', 'supplier.view', 'item.view', 'location.view',
+  'pack_variant.view', 'brand.view', 'uom.view'].map(code => [code, 'GRANT']);
 
 export interface SseEvent { id: string | undefined; event: string; data: Record<string, unknown>; at: number }
 export type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';

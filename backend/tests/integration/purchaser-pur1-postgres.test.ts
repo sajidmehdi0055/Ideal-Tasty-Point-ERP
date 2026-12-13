@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
-import { createHarness, key, sleep } from './helpers/pur1-harness.js';
+import { createHarness, key, RECEIVER_CODES, sleep } from './helpers/pur1-harness.js';
 import { pur1 } from './helpers/pur1-flows.js';
 
 /**
@@ -9,8 +9,6 @@ import { pur1 } from './helpers/pur1-flows.js';
  * text rules, the receipt link port, the Manager link, notifications, live
  * rows and the Urdu item name, on real PostgreSQL with the runtime role.
  */
-export const RECEIVER_CODES: [string, 'GRANT'][] = ['receipt.create', 'receipt.view', 'po.view', 'supplier.view', 'item.view', 'location.view',
-  'pack_variant.view', 'brand.view', 'uom.view'].map(code => [code, 'GRANT']);
 
 describe('PUR-1 purchaser purchases (real PostgreSQL)', () => {
   const h = createHarness('pur1_flows');
