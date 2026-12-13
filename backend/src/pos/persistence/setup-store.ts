@@ -64,13 +64,16 @@ function toSetupRow(row: SetupDbRow): SetupRow | DepartmentRow {
     : { ...base, active_item_count: row.active_item_count, stock_location_id: row.stock_location_id ?? null };
 }
 
+const locationNotFound = () => new AppError(404, 'LOCATION_NOT_FOUND', 'Stock location not found');
 const locationInactive = () => new AppError(409, 'LOCATION_INACTIVE', 'The linked stock location is switched off; unlink it or pick another');
 
 /**
  * RCP-1 (rcp-1-prd-0-contract.md 2.4 "Link a department", 6.2, 8.6, review
  * m-6): an existing link is not changed or cleared while a business day of
  * the branch is open (a first link may be set any time); the location is a
- * KITCHEN location of the branch, active, and serves no other department.
+ * KITCHEN location of the branch, serves no other department, and is active
+ * while the department is active (checked whether the department is active
+ * or not, build review MINOR-1).
  * The location is read through Inventory's location read contract (FOR
  * SHARE): POS never reads a balance. Switching a linked department back on
  * needs its location active. The trigger pos_department_stock_location_check
@@ -84,11 +87,16 @@ async function checkStockLocation(db: Db, branchId: string, departmentId: string
       throw new AppError(409, 'DEPARTMENT_LOCATION_DAY_OPEN', "A department's stock location is changed only while no business day is open; close the day first");
     }
   }
-  if (next.stock_location_id === null || !next.active || (!changed && before.active)) return;
+  // Build review MINOR-1: a new or changed link is checked (found, KITCHEN, free) whether the
+  // department is active or not; the location must be active only for an active department
+  // (a new link, or switching a linked department back on).
+  if (next.stock_location_id === null) return;
+  const reactivated = next.active && !before.active;
+  if (!changed && !reactivated) return;
   const location = await readLocationForDepartmentLink(db, next.stock_location_id, branchId);
-  if (!location) throw new AppError(404, 'LOCATION_NOT_FOUND', 'Stock location not found');
+  if (!location) throw locationNotFound();
   if (location.location_type !== 'KITCHEN') throw new AppError(409, 'DEPARTMENT_LOCATION_NOT_KITCHEN', 'A department is linked to a KITCHEN location');
-  if (!location.active) throw locationInactive();
+  if (next.active && !location.active) throw locationInactive();
   if (changed) {
     const taken = await db.query<{ name: string }>('SELECT name FROM pos_department WHERE stock_location_id = $1 AND id <> $2', [location.id, departmentId]);
     if (taken.rows[0]) {
@@ -99,12 +107,14 @@ async function checkStockLocation(db: Db, branchId: string, departmentId: string
 }
 
 /** The link trigger's refusals reaching here (a race the checks could not see) -> the clean 409. */
-function mapLinkRace(error: unknown): unknown {
+export function mapLinkRace(error: unknown): unknown {
   if (typeof error !== 'object' || error === null || !('code' in error)) return error;
   const message = 'message' in error ? String(error.message) : '';
   if (error.code === '23505' && 'constraint' in error && error.constraint === 'pos_department_stock_location_unique') {
     return new AppError(409, 'DEPARTMENT_LOCATION_TAKEN', 'This location already serves another department');
   }
+  // The (location, branch) foreign key: a location of no branch of ours -> the same 404 as the check.
+  if (error.code === '23503' && 'constraint' in error && error.constraint === 'pos_department_stock_location') return locationNotFound();
   if (error.code !== 'P0001') return error;
   if (message.startsWith('DEPARTMENT_LOCATION_DAY_OPEN')) {
     return new AppError(409, 'DEPARTMENT_LOCATION_DAY_OPEN', "A department's stock location is changed only while no business day is open; close the day first");

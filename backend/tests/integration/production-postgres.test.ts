@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createHarness } from './helpers/pos2-harness.js';
+import { mapLinkRace } from '../../src/pos/persistence/setup-store.js';
+import { createHarness, uniq } from './helpers/pos2-harness.js';
 import { key, rcp1Fixtures } from './helpers/rcp1-fixtures.js';
 
 /**
@@ -210,6 +212,47 @@ describe('department stock locations (13.2 items 11, 12, 21)', () => {
     const off = await h.call('Owner', 'PATCH', `/api/inventory/locations/${f.pizzaLoc.id}`, { active: false });
     expect(off.json()).toMatchObject({ error: 'LOCATION_LINKED_TO_DEPARTMENT', department_name: expect.stringContaining('Pizza') });
     expect((await patch('Upper', { stock_location_id: f.biryaniLoc.id }, f.menu.juiceDept)).statusCode).toBe(403);
+  });
+
+  it('build review MINOR-1: an inactive department is checked too (STORE / FREEZER 409, unknown / other branch 404, taken 409, never 500)', async () => {
+    const closed = (await h.ok('Owner', 'POST', '/api/pos/departments', { name: uniq('Closed') }, 201)).json().id as string;
+    await h.ok('Owner', 'PATCH', `/api/pos/departments/${closed}`, { active: false }, 200);
+    const otherBranch = randomUUID();
+    await h.admin.query(`INSERT INTO stock_location (id, branch_id, name, location_type) VALUES ($1, 'branch-other', $2, 'KITCHEN')`, [otherBranch, uniq('Other kitchen')]);
+    const cases: [string, number, string][] = [
+      [f.store.id, 409, 'DEPARTMENT_LOCATION_NOT_KITCHEN'],
+      [f.freezer.id, 409, 'DEPARTMENT_LOCATION_NOT_KITCHEN'],
+      ['00000000-0000-4000-8000-000000000002', 404, 'LOCATION_NOT_FOUND'],
+      [otherBranch, 404, 'LOCATION_NOT_FOUND'],
+      [f.pizzaLoc.id, 409, 'DEPARTMENT_LOCATION_TAKEN'],
+    ];
+    for (const [location, status, error] of cases) {
+      const answer = await patch('Manager', { stock_location_id: location }, closed);
+      expect([answer.statusCode, answer.json().error]).toEqual([status, error]);
+      // The same with the department switched on in the same PATCH.
+      const both = await patch('Manager', { stock_location_id: location, active: true }, closed);
+      expect([both.statusCode, both.json().error]).toEqual([status, error]);
+    }
+    // An inactive department may hold a switched-off KITCHEN location; switching the department on then needs it active.
+    const old = (await h.ok('Owner', 'POST', '/api/inventory/locations', { name: uniq('Old kitchen'), location_type: 'KITCHEN' }, 201)).json().id as string;
+    await h.ok('Owner', 'PATCH', `/api/inventory/locations/${old}`, { active: false }, 200);
+    expect((await patch('Manager', { stock_location_id: old, active: true }, closed)).json().error).toBe('LOCATION_INACTIVE');
+    expect((await patch('Manager', { stock_location_id: old }, closed)).json()).toMatchObject({ active: false, stock_location_id: old });
+    expect((await patch('Manager', { active: true }, closed)).json().error).toBe('LOCATION_INACTIVE');
+    expect((await patch('Manager', { stock_location_id: null }, closed)).json().stock_location_id).toBeNull();
+    // The trigger (2.2) checks the type with the department inactive; the (location, branch) key refuses another branch -> mapped to 404.
+    await expect(h.admin.query('UPDATE pos_department SET stock_location_id = $2 WHERE id = $1', [closed, f.freezer.id])).rejects.toThrow(/DEPARTMENT_LOCATION_NOT_KITCHEN/);
+    const fk = await h.admin.query('UPDATE pos_department SET stock_location_id = $2 WHERE id = $1', [closed, otherBranch]).then(() => null, (error: unknown) => error);
+    expect(fk).toMatchObject({ code: '23503', constraint: 'pos_department_stock_location' });
+    expect(mapLinkRace(fk)).toMatchObject({ status: 404, code: 'LOCATION_NOT_FOUND' });
+  });
+
+  it('build review Nit-2: the link in a department PATCH needs location.view (403); other fields do not', async () => {
+    await h.addUser('SetupOnly', 'MANAGER', { overrides: [['location.view', 'DENY']] });
+    const linked = await patch('SetupOnly', { stock_location_id: f.biryaniLoc.id }, f.menu.drinksDept);
+    expect([linked.statusCode, linked.json().error]).toEqual([403, 'FORBIDDEN']);
+    expect((await patch('SetupOnly', { stock_location_id: null }, f.menu.drinksDept)).statusCode).toBe(403);
+    expect((await patch('SetupOnly', { sort_order: 7 }, f.menu.drinksDept)).statusCode).toBe(200);
   });
 
   it('21. m-6: a change or clear while a day is open -> DEPARTMENT_LOCATION_DAY_OPEN; a first link -> 200; after the close a change is allowed', async () => {

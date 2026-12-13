@@ -482,13 +482,16 @@ BEGIN
      AND EXISTS (SELECT 1 FROM pos_business_day WHERE branch_id = NEW.branch_id AND status = 'OPEN' FOR SHARE) THEN
     RAISE EXCEPTION 'DEPARTMENT_LOCATION_DAY_OPEN: a department''s stock location is changed only while no business day is open';
   END IF;
-  IF NEW.stock_location_id IS NOT NULL AND NEW.active
-     AND (TG_OP = 'INSERT' OR NEW.stock_location_id IS DISTINCT FROM OLD.stock_location_id OR NOT OLD.active) THEN
+  -- Build review MINOR-1: the type is checked on every new or changed link,
+  -- the department active or not; an active department also needs the
+  -- location active (a new link, or switching the department back on).
+  IF NEW.stock_location_id IS NOT NULL
+     AND (TG_OP = 'INSERT' OR NEW.stock_location_id IS DISTINCT FROM OLD.stock_location_id OR (NEW.active AND NOT OLD.active)) THEN
     SELECT location_type, active INTO loc FROM stock_location WHERE id = NEW.stock_location_id FOR SHARE;
     IF loc.location_type IS DISTINCT FROM 'KITCHEN' THEN
       RAISE EXCEPTION 'DEPARTMENT_LOCATION_NOT_KITCHEN: a department is linked to a KITCHEN location';
     END IF;
-    IF NOT loc.active THEN
+    IF NEW.active AND NOT loc.active THEN
       RAISE EXCEPTION 'DEPARTMENT_LOCATION_INACTIVE: a department is linked to an active location';
     END IF;
   END IF;

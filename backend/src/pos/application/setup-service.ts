@@ -8,7 +8,8 @@ import { requireAnyPermission } from './pos-permissions.js';
 /**
  * Departments, POS counters and tables (contract 5.4). Reads: departments
  * with `menu.view` or `pos.setup`, counters and tables with `pos.setup`;
- * writes with `pos.setup`. Department answers carry the menu version.
+ * writes with `pos.setup` (a department's `stock_location_id` also with
+ * `location.view`). Department answers carry the menu version.
  */
 export class SetupService {
   constructor(private readonly repository: PosRepository) {}
@@ -27,7 +28,9 @@ export class SetupService {
   }
 
   async update(kind: SetupKind, id: unknown, body: unknown, context: unknown): Promise<SetupResult> {
-    const auth = requirePermission(context, 'pos.setup');
+    let auth = requirePermission(context, 'pos.setup');
+    // RCP-1 8.6 (build review Nit-2): linking a department to a stock location also needs location.view.
+    if (kind === 'DEPARTMENT' && typeof body === 'object' && body !== null && 'stock_location_id' in body) auth = requirePermission(auth, 'location.view');
     const setupId = idSchema.parse(id);
     return this.repository.updateSetup(kind, setupId, setupPatchSchema(kind).parse(body), auth);
   }

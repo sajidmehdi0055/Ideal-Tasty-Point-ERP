@@ -1,4 +1,6 @@
+import type { Pool } from 'pg';
 import { describe, expect, it } from 'vitest';
+import { PgRecipeRepository } from '../../src/inventory/persistence/pg-recipe-repository.js';
 import { REFUSED_CHARACTERS } from '../../src/pos/domain/schemas.js';
 import { plainText, REFUSED_TEXT_CHARACTERS } from '../../src/inventory/domain/free-text.js';
 import {
@@ -86,5 +88,31 @@ describe('batch body (8.8)', () => {
     expect(batchBodySchema.safeParse({ item_id: ID(1), quantity: '0' }).success).toBe(false);
     expect(batchBodySchema.safeParse({ item_id: ID(1), quantity: '1', note: `a${cp(0x2067)}b` }).success).toBe(false);
     expect(batchBodySchema.safeParse({ item_id: ID(1), quantity: '1', note: 'x'.repeat(201) }).success).toBe(false);
+  });
+});
+
+describe('recipe reads check the user row like the writes (build review Nit-1)', () => {
+  const auth = { userId: '11111111-1111-4111-8111-111111111111', role: 'MANAGER', branchId: 'branch-main' };
+  const target = '22222222-2222-4222-8222-222222222222';
+  /** A pool whose user row is missing: every read must stop at readActor (403) before its own query. */
+  function poolWithoutUser() {
+    const sql: string[] = [];
+    const pool = { query: async (text: string) => { sql.push(text); return { rows: [] }; } } as unknown as Pool;
+    return { sql, repository: new PgRecipeRepository(pool) };
+  }
+  const reads: [string, (r: PgRecipeRepository) => Promise<unknown>][] = [
+    ['list', r => r.list({ limit: 50 } as never, auth)],
+    ['summary', r => r.summary(auth)],
+    ['detail', r => r.detail(target, auth, { withCost: false, canManage: false, canApprove: false })],
+    ['versions', r => r.versions(target, { limit: 50 } as never, auth)],
+    ['review', r => r.review(target, auth, { withCost: false, canManage: false, canApprove: false })],
+    ['changes', r => r.changes({ limit: 50 } as never, null, auth)],
+    ['rates', r => r.rates([target], auth)],
+  ];
+  it.each(reads)('%s', async (_name, read) => {
+    const { sql, repository } = poolWithoutUser();
+    await expect(read(repository)).rejects.toMatchObject({ status: 403, code: 'FORBIDDEN' });
+    expect(sql).toHaveLength(1);
+    expect(sql[0]).toMatch(/FROM app_user/);
   });
 });

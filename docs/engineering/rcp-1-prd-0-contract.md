@@ -580,13 +580,16 @@ BEGIN
      AND EXISTS (SELECT 1 FROM pos_business_day WHERE branch_id = NEW.branch_id AND status = 'OPEN' FOR SHARE) THEN
     RAISE EXCEPTION 'DEPARTMENT_LOCATION_DAY_OPEN: a department''s stock location is changed only while no business day is open';
   END IF;
-  IF NEW.stock_location_id IS NOT NULL AND NEW.active
-     AND (TG_OP = 'INSERT' OR NEW.stock_location_id IS DISTINCT FROM OLD.stock_location_id OR NOT OLD.active) THEN
+  -- Build review MINOR-1: the type is checked on every new or changed link,
+  -- the department active or not; an active department also needs the
+  -- location active (a new link, or switching the department back on).
+  IF NEW.stock_location_id IS NOT NULL
+     AND (TG_OP = 'INSERT' OR NEW.stock_location_id IS DISTINCT FROM OLD.stock_location_id OR (NEW.active AND NOT OLD.active)) THEN
     SELECT location_type, active INTO loc FROM stock_location WHERE id = NEW.stock_location_id FOR SHARE;
     IF loc.location_type IS DISTINCT FROM 'KITCHEN' THEN
       RAISE EXCEPTION 'DEPARTMENT_LOCATION_NOT_KITCHEN: a department is linked to a KITCHEN location';
     END IF;
-    IF NOT loc.active THEN
+    IF NEW.active AND NOT loc.active THEN
       RAISE EXCEPTION 'DEPARTMENT_LOCATION_INACTIVE: a department is linked to an active location';
     END IF;
   END IF;
@@ -1114,7 +1117,7 @@ Throwaway databases `rcp1arch_*`, built with `node-pg-migrate up` from all 30 re
 | `production.batch.view` | Production | See batch entries (a Kitchen login: its own kitchen) | `location.view`, `item.view` | Owner, Manager, Kitchen |
 | `production.batch.record` | Production | Record a batch made in a kitchen and reverse a wrong one | `production.batch.view` | Owner, Manager; **not** the Kitchen role — the Owner grants it per person to the Upper Kitchen login (review m-1) |
 
-`KITCHEN_STARTING_CODES` gains `production.batch.view` only (seeded by 2.2 for the KITCHEN role row); the Owner gives "Record batches" (`production.batch.record`, a per-user Allow) to the Upper Kitchen login — setup step in 6.5. The database also refuses a Kitchen login's batch anywhere but at its own main kitchen (m-1). Manager starts with the four grantable codes (ADR-0015). `STATION` never (kds only, ADR-0023). Unchanged and used here: `purchase.view` (the cost preview, 5.5), `pos.setup` (the department link, with `location.view` to pick the location), `location.manage` (creating the department locations), `users.manage` (Owner: one Kitchen login per department location, PKQ-73), `transfer.send` / `transfer.receive` / `requisition.*` / `count.*` (the existing flows on department locations). **`transfer.send` is not added to the Kitchen role** [DEFAULT]: the Owner ticks "Send a transfer" per person for the Upper Kitchen user (setup step, 6.5), so the department logins do not start sending stock out.
+`KITCHEN_STARTING_CODES` gains `production.batch.view` only (seeded by 2.2 for the KITCHEN role row); the Owner gives "Record batches" (`production.batch.record`, a per-user Allow) to the Upper Kitchen login — setup step in 6.5. The database also refuses a Kitchen login's batch anywhere but at its own main kitchen (m-1). Manager starts with the four grantable codes (ADR-0015). `STATION` never (kds only, ADR-0023). Unchanged and used here: `purchase.view` (the cost preview, 5.5), `pos.setup` (the department link, with `location.view` to pick the location; a `PATCH /api/pos/departments/:id` whose body carries `stock_location_id` — a link, a change or `null` — answers `403` without `location.view`, build review Nit-2, 21), `location.manage` (creating the department locations), `users.manage` (Owner: one Kitchen login per department location, PKQ-73), `transfer.send` / `transfer.receive` / `requisition.*` / `count.*` (the existing flows on department locations). **`transfer.send` is not added to the Kitchen role** [DEFAULT]: the Owner ticks "Send a transfer" per person for the Upper Kitchen user (setup step, 6.5), so the department logins do not start sending stock out.
 
 If the owner ever wants a Manager to approve recipe changes, or Manager changes to apply at once, a small migration (the guard's Owner check and `inventory_recipe_direct_allowed`) and a catalog change are needed; nothing of that is built (PKQ-26 answered, 17).
 
@@ -1432,7 +1435,7 @@ The recipe setting (`GET / PUT /api/inventory/recipe-settings`) is removed with 
 | Method and path | Permission | Body | Success | Errors |
 |---|---|---|---|---|
 | `GET /api/pos/departments` | unchanged | unchanged | rows gain `stock_location_id` | — |
-| `PATCH /api/pos/departments/:id` | `pos.setup` | POS-1 body + `stock_location_id?: string \| null` | `200 DepartmentRow` | `404 LOCATION_NOT_FOUND`; `409 DEPARTMENT_LOCATION_NOT_KITCHEN`, `409 LOCATION_INACTIVE`, `409 DEPARTMENT_LOCATION_TAKEN` (`department_name`); `409 DEPARTMENT_LOCATION_DAY_OPEN` (changing or clearing an existing link while a business day is open; close the day first — review m-6) |
+| `PATCH /api/pos/departments/:id` | `pos.setup`; with `stock_location_id` in the body also `location.view` (403; 21) | POS-1 body + `stock_location_id?: string \| null` | `200 DepartmentRow` | `404 LOCATION_NOT_FOUND`; `409 DEPARTMENT_LOCATION_NOT_KITCHEN`, `409 LOCATION_INACTIVE`, `409 DEPARTMENT_LOCATION_TAKEN` (`department_name`); `409 DEPARTMENT_LOCATION_DAY_OPEN` (changing or clearing an existing link while a business day is open; close the day first — review m-6) |
 | `PATCH /api/pos/departments/:id` with `active: true` | `pos.setup` | — | — | `409 LOCATION_INACTIVE` when its linked location was switched off meanwhile (unlink or pick another) |
 | `PATCH /api/inventory/locations/:id` with `active: false` (existing, Owner) | unchanged | — | — | new `409 LOCATION_LINKED_TO_DEPARTMENT` (`department_name`) |
 

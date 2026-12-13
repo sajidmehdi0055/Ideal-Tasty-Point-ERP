@@ -54,12 +54,17 @@ export class PgRecipeRepository implements RecipeRepository {
     return { actor: await readActor(db, auth, { lock }), ...access };
   }
 
-  list(query: RecipeListQuery, auth: AuthContext): Promise<Page<RecipeListRow>> {
-    return listRecipes(readerFor(this.pool), auth.branchId, query);
+  // Build review Nit-1: every read checks the caller's user row (active, branch, not a screen) like the writes.
+  async list(query: RecipeListQuery, auth: AuthContext): Promise<Page<RecipeListRow>> {
+    const db = readerFor(this.pool);
+    await readActor(db, auth, { lock: false });
+    return listRecipes(db, auth.branchId, query);
   }
 
-  summary(auth: AuthContext): Promise<RecipeSummary> {
-    return recipeSummary(readerFor(this.pool), auth.branchId);
+  async summary(auth: AuthContext): Promise<RecipeSummary> {
+    const db = readerFor(this.pool);
+    await readActor(db, auth, { lock: false });
+    return recipeSummary(db, auth.branchId);
   }
 
   async detail(targetId: string, auth: AuthContext, access: RecipeAccess): Promise<RecipeDetail | null> {
@@ -71,6 +76,7 @@ export class PgRecipeRepository implements RecipeRepository {
 
   async versions(targetId: string, query: RecipeVersionsQuery, auth: AuthContext): Promise<Page<RecipeVersionSummary> | null> {
     const db = readerFor(this.pool);
+    await readActor(db, auth, { lock: false });
     const target = await readTarget(db, auth.branchId, targetId);
     if (!target) return null;
     const state = await readRecipeState(db, targetId);
@@ -82,12 +88,16 @@ export class PgRecipeRepository implements RecipeRepository {
     return readReview(db, auth.branchId, versionId, await this.viewer(db, auth, access));
   }
 
-  changes(query: RecipeChangesQuery, onlyOf: string | null, auth: AuthContext): Promise<Page<RecipeChangeRow>> {
-    return listChanges(readerFor(this.pool), auth.branchId, query, onlyOf);
+  async changes(query: RecipeChangesQuery, onlyOf: string | null, auth: AuthContext): Promise<Page<RecipeChangeRow>> {
+    const db = readerFor(this.pool);
+    await readActor(db, auth, { lock: false });
+    return listChanges(db, auth.branchId, query, onlyOf);
   }
 
-  rates(itemIds: string[], auth: AuthContext): Promise<RecipeRate[]> {
-    return readRates(readerFor(this.pool), auth.branchId, itemIds);
+  async rates(itemIds: string[], auth: AuthContext): Promise<RecipeRate[]> {
+    const db = readerFor(this.pool);
+    await readActor(db, auth, { lock: false });
+    return readRates(db, auth.branchId, itemIds);
   }
 
   /* ---------- writes ---------- */
