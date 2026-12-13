@@ -7,7 +7,8 @@ import { parsePayAndSend, paymentSchema } from '../../src/pos/domain/pay-schemas
 /** POS-3 domain rules without a database (docs/engineering/pos-3-contract.md 4.1, 5.1, 5.4, 6.1). */
 describe('approver codes (4.1, review MINOR-4)', () => {
   it('holdsApproverCode: each code alone, both, none; a Set or a list', () => {
-    expect(APPROVER_CODES).toEqual(['requisition.approve', 'pos.credit.approve']);
+    // POS-5 (pos-5-contract.md 4.1): + the three approve codes (approval-phone eligibility only).
+    expect(APPROVER_CODES).toEqual(['requisition.approve', 'pos.credit.approve', 'pos.discount.approve', 'pos.cancel.approve', 'pos.refund.approve']);
     expect(holdsApproverCode(['requisition.approve'])).toBe(true);
     expect(holdsApproverCode(new Set(['pos.credit.approve', 'menu.view']))).toBe(true);
     expect(holdsApproverCode(['requisition.approve', 'pos.credit.approve'])).toBe(true);
@@ -37,7 +38,8 @@ describe('bill math (5.1, PKQ-37, PKQ-38)', () => {
     expect(t('999.99', 'INCLUSIVE', '17.50')).toBe('148.93');
     expect(t('1234.56', 'EXCLUSIVE', '0.01')).toBe('0.12');
     expect(t('100.00', 'INCLUSIVE', '99.99')).toBe('50.00');
-    expect(computeBill('1700.00', null)).toEqual({ subtotal: '1700.00', delivery_charge: '0.00', discount_total: '0.00', tax_amount: '0.00', total: '1700.00' });
+    expect(computeBill('1700.00', null)).toEqual({ subtotal: '1700.00', delivery_charge: '0.00', discount_total: '0.00', tax_amount: '0.00', total: '1700.00',
+      cancelled_total: '0.00' });
   });
 
   it('signed balance: outstanding and advance; money formatting', () => {

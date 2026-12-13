@@ -16,10 +16,12 @@ export const posOrderLiveFields = z.object({
   counter_name: z.string(), kitchen_status: z.enum(['IN_KITCHEN', 'READY', 'DONE']),
   tickets_total: z.number().int().min(0), tickets_ready: z.number().int().min(0),
   items_total: z.string().regex(/^[0-9]+\.[0-9]{2}$/), created_at: iso, ready_at: iso.nullable(), done_at: iso.nullable(),
-  /** POS-3 (pos-3-contract.md 11): the only payment field; no amount of the bill, no customer. */
-  payment_state: z.enum(['UNPAID', 'APPROVAL_PENDING', 'WITH_RIDER', 'PAID']),
+  /** POS-3 (pos-3-contract.md 11): the only payment field; no amount of the bill, no customer. POS-5 (10.1): + CANCELLED, WRITTEN_OFF. */
+  payment_state: z.enum(['UNPAID', 'APPROVAL_PENDING', 'WITH_RIDER', 'PAID', 'CANCELLED', 'WRITTEN_OFF']),
   /** POS-4 (pos-4-contract.md 11.1): the hand-over's rider (OUT or SETTLED); no rider name, no amount. */
   rider_id: uuid.nullable(),
+  /** POS-5 (pos-5-contract.md 10.1): the kind of the order's PENDING approval request. */
+  pending_approval: z.enum(['DISCOUNT', 'CANCEL', 'REFUND']).nullable(),
 }).strict();
 
 const kdsLine = z.object({
@@ -29,13 +31,17 @@ const kdsLine = z.object({
   deal_name: z.string().nullable(), deal_name_ur: z.string().nullable(), part_label: z.string().nullable(),
   addons: z.array(z.object({ name: z.string(), name_ur: z.string().nullable() }).strict()),
   instruction: z.string().nullable(), status: z.enum(['NEW', 'READY', 'CANCELLED']),
+  /** POS-5 (10.2): what is cancelled of the line; a spare for "Use spare"; made Ready from a spare; take-back allowed. */
+  cancelled_quantity: z.number().int().min(0), spare_available: uuid.nullable(), from_spare: z.boolean(), takeback_allowed: z.boolean(),
 }).strict();
 
 export const kdsTicketLiveFields = z.object({
   id: uuid, order_id: uuid, order_number: z.number().int().positive(), token_no: z.number().int().positive().nullable(),
   order_type: z.enum(['DINE_IN', 'TAKEAWAY', 'DELIVERY']), table_name: z.string().nullable(),
   department_id: uuid, department_name: z.string(), batch_no: z.number().int().min(1).max(99),
-  status: z.enum(['NEW', 'READY']), order_done: z.boolean(), sent_at: iso, ready_at: iso.nullable(),
+  status: z.enum(['NEW', 'READY', 'CANCELLED']), order_done: z.boolean(), sent_at: iso, ready_at: iso.nullable(),
+  /** POS-5 (10.2): an unseen cancellation on one of its lines. */
+  cancel_alert: z.boolean(),
   lines: z.array(kdsLine).nullable(),
   lines_omitted: z.literal(true).optional(),
 }).strict();
@@ -78,4 +84,20 @@ export function kdsTicketFields(card: KdsTicket): Record<string, unknown> {
   // + the live_version the writer adds ("live_version": "<19 digits>").
   if (jsonbTextBytes(full) + 40 <= KDS_TICKET_MAX_FIELD_BYTES) return full;
   return kdsTicketLiveFields.parse({ ...fields, lines: null, lines_omitted: true });
+}
+
+/**
+ * POS-5 (pos-5-contract.md 10.4): the KDS_SPARE live fields = the Spare
+ * shape, strict, no price; scoped to the spare's department (the writer takes
+ * it from pos_spare).
+ */
+export const kdsSpareLiveFields = z.object({
+  id: uuid, department_id: uuid, menu_item_id: uuid, menu_item_size_id: uuid, item_name: z.string(), size_name: z.string(),
+  quantity: z.number().int().positive(), used: z.number().int().min(0), status: z.enum(['OPEN', 'USED', 'WASTED']),
+  order_number: z.number().int().positive(), token_no: z.number().int().positive().nullable(), created_at: iso,
+  closed_by_name: z.string().nullable(), closed_at: iso.nullable(), close_reason: z.string().nullable(),
+}).strict();
+
+export function kdsSpareFields(spare: Record<string, unknown>): Record<string, unknown> {
+  return kdsSpareLiveFields.parse(spare);
 }

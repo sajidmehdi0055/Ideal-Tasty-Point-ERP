@@ -1,0 +1,212 @@
+import { hasPermission, requirePermission, type AuthContext } from '../../auth/context.js';
+import { AppError } from '../../errors.js';
+import type { Page } from '../../inventory/domain/paging.js';
+import {
+  approvalDecisionSchema, approvalRequestsQuerySchema, cancelSchema, debtPaymentSchema, discountSchema, refundSchema, refundsQuerySchema,
+  removeDiscountSchema, REPORT_SECTIONS, reportCsvQuerySchema, reportQuerySchema, sparesQuerySchema, wasteSpareSchema, writeoffSchema,
+  writeoffsQuerySchema, type ReportSection,
+} from '../domain/approval-schemas.js';
+import type { ApprovalRequest, Refund, RefundBrief, RefundReceipt, RiderWriteoff, Spare } from '../domain/approval-types.js';
+import { emptyBodySchema } from '../domain/pay-schemas.js';
+import { idempotencyKeyOf, requestHash } from '../domain/order-schemas.js';
+import type { PosOrder } from '../domain/order-types.js';
+import { reportCsv } from '../domain/report-csv.js';
+import type { DayReport } from '../domain/report-types.js';
+import { idSchema } from '../domain/schemas.js';
+import type { PosApprovalRepository } from '../persistence/pg-pos-approval-repository.js';
+import { seesCredit, viewOrder, viewReceipt, withCreditView } from './credit-view.js';
+import { requireAnyPermission } from './pos-permissions.js';
+import { validationError } from '../persistence/pos-errors.js';
+
+/** A malformed id is just an unknown record (404, like another branch's). */
+function idOf(id: unknown, notFound: () => AppError): string {
+  const parsed = idSchema.safeParse(id);
+  if (!parsed.success) throw notFound();
+  return parsed.data;
+}
+const orderNotFound = () => new AppError(404, 'POS_ORDER_NOT_FOUND', 'Order not found');
+const NOT_FOUND = {
+  DISCOUNT_NOT_FOUND: () => new AppError(404, 'DISCOUNT_NOT_FOUND', 'Discount not found'),
+  POS_BILL_NOT_FOUND: () => new AppError(404, 'POS_BILL_NOT_FOUND', 'Bill not found'),
+  REFUND_NOT_FOUND: () => new AppError(404, 'REFUND_NOT_FOUND', 'Refund not found'),
+  APPROVAL_REQUEST_NOT_FOUND: () => new AppError(404, 'APPROVAL_REQUEST_NOT_FOUND', 'Approval request not found'),
+  POS_RIDER_NOT_FOUND: () => new AppError(404, 'POS_RIDER_NOT_FOUND', 'Rider not found'),
+  RIDER_WRITEOFF_NOT_FOUND: () => new AppError(404, 'RIDER_WRITEOFF_NOT_FOUND', 'Rider write-off not found'),
+  RIDER_DEBT_PAYMENT_NOT_FOUND: () => new AppError(404, 'RIDER_DEBT_PAYMENT_NOT_FOUND', 'Rider debt payment not found'),
+  SPARE_NOT_FOUND: () => new AppError(404, 'SPARE_NOT_FOUND', 'Spare not found'),
+};
+
+type Mode = 'DIRECT' | 'REQUEST';
+/** PKQ-10 (4.1): the approve code acts directly, only the request code asks; neither -> 403. */
+function modeOf(context: unknown, action: 'discount' | 'cancel' | 'refund'): { auth: AuthContext; mode: Mode } {
+  const auth = requireAnyPermission(context, [`pos.${action}.approve`, `pos.${action}.request`]);
+  return { auth, mode: hasPermission(auth, `pos.${action}.approve`) ? 'DIRECT' : 'REQUEST' };
+}
+
+/** Refund parts and the slip's credit block need customer.view (POS-3 credit view). */
+function viewRefund<T extends Refund>(auth: AuthContext, refund: T): T {
+  if (seesCredit(auth)) return refund;
+  return { ...refund, parts: refund.parts.map(({ customer: _c, ...part }) => { void _c; return part; }) };
+}
+function viewRefundReceipt(auth: AuthContext, receipt: RefundReceipt): RefundReceipt {
+  if (seesCredit(auth)) return receipt;
+  const { credit: _credit, ...rest } = receipt;
+  void _credit;
+  return { ...rest, parts: rest.parts.map(part => ({ ...part, customer_name: null })) };
+}
+const viewAll = <T extends { order?: PosOrder; refund?: Refund; receipt?: RefundReceipt }>(auth: AuthContext, answer: T): T => ({
+  ...answer,
+  ...(answer.order ? { order: viewOrder(auth, answer.order) } : {}),
+  ...(answer.refund ? { refund: viewRefund(auth, answer.refund) } : {}),
+  ...(answer.receipt ? { receipt: viewRefundReceipt(auth, answer.receipt) } : {}),
+});
+
+/**
+ * POS-5 (docs/engineering/pos-5-contract.md 4.2, 6): permission first (403),
+ * then the request (400), then the repository; every order goes out through
+ * the caller's view (credit, riders, approval request).
+ */
+export class ApprovalService {
+  constructor(private readonly repository: PosApprovalRepository) {}
+
+  /* ---------- 6.4 discounts ---------- */
+  async discount(context: unknown, id: unknown, body: unknown, keyHeader: string | string[] | undefined) {
+    const { auth, mode } = modeOf(context, 'discount');
+    const orderId = idOf(id, orderNotFound);
+    const key = idempotencyKeyOf(keyHeader);
+    const input = discountSchema.parse(body);
+    return withCreditView(auth, async () => viewAll(auth, await this.repository.giveDiscount(orderId, input, { key, hash: requestHash(`DISCOUNT:${orderId}`, body) }, mode, auth)));
+  }
+  async removeDiscount(context: unknown, id: unknown, body: unknown) {
+    const auth = requireAnyPermission(context, ['pos.discount.request', 'pos.discount.approve']);
+    const discountId = idOf(id, NOT_FOUND.DISCOUNT_NOT_FOUND);
+    const input = removeDiscountSchema.parse(body);
+    return withCreditView(auth, async () => viewAll(auth, await this.repository.removeDiscount(discountId, input.reason, auth)));
+  }
+
+  /* ---------- 6.5 cancellations ---------- */
+  async cancel(context: unknown, id: unknown, body: unknown, keyHeader: string | string[] | undefined) {
+    const { auth, mode } = modeOf(context, 'cancel');
+    const orderId = idOf(id, orderNotFound);
+    const key = idempotencyKeyOf(keyHeader);
+    const input = cancelSchema.parse(body);
+    return withCreditView(auth, async () => viewAll(auth, await this.repository.cancel(orderId, input, { key, hash: requestHash(`CANCEL:${orderId}`, body) }, mode, auth)));
+  }
+
+  /* ---------- 6.6 refunds ---------- */
+  async refund(context: unknown, id: unknown, body: unknown, keyHeader: string | string[] | undefined) {
+    const { auth, mode } = modeOf(context, 'refund');
+    const billId = idOf(id, NOT_FOUND.POS_BILL_NOT_FOUND);
+    const key = idempotencyKeyOf(keyHeader);
+    const input = refundSchema.parse(body);
+    return withCreditView(auth, async () => viewAll(auth, await this.repository.refund(billId, input, { key, hash: requestHash(`REFUND:${billId}`, body) }, mode, auth)));
+  }
+  async getRefund(context: unknown, id: unknown): Promise<{ refund: Refund; receipt: RefundReceipt }> {
+    const auth = requirePermission(context, 'pos.order.view');
+    return viewAll(auth, await this.repository.getRefund(idOf(id, NOT_FOUND.REFUND_NOT_FOUND), auth)) as { refund: Refund; receipt: RefundReceipt };
+  }
+  listRefunds(context: unknown, query: unknown): Promise<Page<RefundBrief>> {
+    const auth = requirePermission(context, 'pos.order.view');
+    return this.repository.listRefunds(refundsQuerySchema.parse(query ?? {}), auth);
+  }
+
+  /* ---------- 6.7 approval requests ---------- */
+  listRequests(context: unknown, query: unknown): Promise<Page<ApprovalRequest>> {
+    const auth = requireAnyPermission(context, ['pos.discount.approve', 'pos.cancel.approve', 'pos.refund.approve', 'pos.discount.request',
+      'pos.cancel.request', 'pos.refund.request']);
+    return this.repository.listRequests(approvalRequestsQuerySchema.parse(query ?? {}), auth);
+  }
+  getRequest(context: unknown, id: unknown): Promise<ApprovalRequest> {
+    const auth = requireAnyPermission(context, ['pos.discount.approve', 'pos.cancel.approve', 'pos.refund.approve', 'pos.discount.request',
+      'pos.cancel.request', 'pos.refund.request']);
+    return this.repository.getRequest(idOf(id, NOT_FOUND.APPROVAL_REQUEST_NOT_FOUND), auth);
+  }
+  async decide(context: unknown, id: unknown, body: unknown) {
+    const auth = requireAnyPermission(context, ['pos.discount.approve', 'pos.cancel.approve', 'pos.refund.approve']);
+    const requestId = idOf(id, NOT_FOUND.APPROVAL_REQUEST_NOT_FOUND);
+    const input = approvalDecisionSchema.parse(body);
+    const answer = await withCreditView(auth, () => this.repository.decide(requestId, input.decision, input.note ?? null, auth));
+    if (answer.kind === 'STALE') {
+      // 7.3: the request is STALE and committed; the answer is a refusal.
+      throw new AppError(409, 'APPROVAL_STALE', 'The order changed; ask the cashier to send it again', {
+        approval_request: answer.approval_request, figures: answer.figures,
+      });
+    }
+    const { kind: _kind, ...rest } = answer;
+    void _kind;
+    return viewAll(auth, rest);
+  }
+  async withdraw(context: unknown, id: unknown, body: unknown) {
+    const auth = requireAnyPermission(context, ['pos.discount.request', 'pos.cancel.request', 'pos.refund.request', 'pos.discount.approve',
+      'pos.cancel.approve', 'pos.refund.approve']);
+    const requestId = idOf(id, NOT_FOUND.APPROVAL_REQUEST_NOT_FOUND);
+    emptyBodySchema.parse(body ?? {});
+    return viewAll(auth, await this.repository.withdraw(requestId, auth));
+  }
+
+  /* ---------- 6.9 write-off, 6.14 debt ---------- */
+  writeOff(context: unknown, id: unknown, body: unknown, keyHeader: string | string[] | undefined) {
+    const auth = requirePermission(context, 'pos.rider.writeoff');
+    const riderId = idOf(id, NOT_FOUND.POS_RIDER_NOT_FOUND);
+    const key = idempotencyKeyOf(keyHeader);
+    const input = writeoffSchema.parse(body);
+    return this.repository.writeOff(riderId, input, { key, hash: requestHash(`WRITEOFF:${riderId}`, body) }, auth);
+  }
+  listWriteoffs(context: unknown, query: unknown): Promise<Page<RiderWriteoff>> {
+    const auth = requirePermission(context, 'pos.rider.view');
+    return this.repository.listWriteoffs(writeoffsQuerySchema.parse(query ?? {}), auth);
+  }
+  getWriteoff(context: unknown, id: unknown): Promise<RiderWriteoff> {
+    const auth = requirePermission(context, 'pos.rider.view');
+    return this.repository.getWriteoff(idOf(id, NOT_FOUND.RIDER_WRITEOFF_NOT_FOUND), auth);
+  }
+  payDebt(context: unknown, id: unknown, body: unknown, keyHeader: string | string[] | undefined) {
+    const auth = requirePermission(context, 'pos.rider.receive');
+    const riderId = idOf(id, NOT_FOUND.POS_RIDER_NOT_FOUND);
+    const key = idempotencyKeyOf(keyHeader);
+    const input = debtPaymentSchema.parse(body);
+    return this.repository.payDebt(riderId, input, { key, hash: requestHash(`DEBT:${riderId}`, body) }, auth);
+  }
+  riderDebt(context: unknown, id: unknown) {
+    const auth = requirePermission(context, 'pos.rider.view');
+    return this.repository.riderDebt(idOf(id, NOT_FOUND.POS_RIDER_NOT_FOUND), auth);
+  }
+  getDebtPayment(context: unknown, id: unknown) {
+    const auth = requirePermission(context, 'pos.rider.view');
+    return this.repository.getDebtPayment(idOf(id, NOT_FOUND.RIDER_DEBT_PAYMENT_NOT_FOUND), auth);
+  }
+
+  /* ---------- 6.13 spares, 6.15 unpaid-bill print ---------- */
+  wasteSpare(context: unknown, id: unknown, body: unknown): Promise<{ spare: Spare }> {
+    const auth = requirePermission(context, 'pos.cancel.approve');
+    const spareId = idOf(id, NOT_FOUND.SPARE_NOT_FOUND);
+    return this.repository.wasteSpare(spareId, wasteSpareSchema.parse(body).reason, auth);
+  }
+  listSpares(context: unknown, query: unknown): Promise<Spare[]> {
+    const auth = requirePermission(context, 'pos.order.view');
+    return this.repository.listSpares(sparesQuerySchema.parse(query ?? {}), auth);
+  }
+  async printUnpaid(context: unknown, id: unknown, body: unknown) {
+    const auth = requirePermission(context, 'pos.order.view');
+    const orderId = idOf(id, orderNotFound);
+    emptyBodySchema.parse(body ?? {});
+    const answer = await withCreditView(auth, () => this.repository.printUnpaid(orderId, auth));
+    return { receipt: viewReceipt(auth, answer.receipt) };
+  }
+
+  /* ---------- 6.11 reports ---------- */
+  dayReport(context: unknown, query: unknown): Promise<DayReport> {
+    const auth = requirePermission(context, 'pos.report.view');
+    return this.repository.dayReport(reportQuerySchema.parse(query ?? {}).day_id, auth);
+  }
+  async dayCsv(context: unknown, query: unknown): Promise<{ filename: string; body: string }> {
+    const auth = requirePermission(context, 'pos.report.view');
+    const input = reportCsvQuerySchema.parse(query ?? {});
+    if (!(REPORT_SECTIONS as readonly string[]).includes(input.section)) {
+      throw validationError(['section'], `section: one of ${REPORT_SECTIONS.join(', ')}`);
+    }
+    const section = input.section as ReportSection;
+    const report = await this.repository.dayReport(input.day_id, auth);
+    return { filename: `day-${report.day.business_date}-${section}.csv`, body: reportCsv(report, section, seesCredit(auth)) };
+  }
+}

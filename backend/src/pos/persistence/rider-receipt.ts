@@ -40,9 +40,9 @@ export interface ReceiptAnswer { receipt: RiderReceipt; rider: RiderRow; orders:
 interface LockedHandover {
   id: string; rider_id: string; order_id: string; status: string; paid_before: boolean; subtotal: string | null; delivery_charge: string | null;
   tax_mode: TaxSetting['mode'] | null; tax_rate: string | null; tax_label: string | null; tax_amount: string | null; amount_due: string;
-  order_number: string;
+  order_number: string; cancelled_total: string; discount_total: string;
 }
-interface LockedSlip { id: string; slip_number: number; rider_id: string; change_amount: string; change_settlement_id: string | null }
+interface LockedSlip { id: string; slip_number: number; rider_id: string; change_amount: string; change_settlement_id: string | null; written_off: boolean }
 
 const issue = (path: (string | number)[], message: string) => ({ code: 'custom' as const, path, message, input: undefined });
 
@@ -111,7 +111,7 @@ export async function receiveFromRider(pool: Pool, auth: AuthContext, riderId: s
       name: 'pos4-lock-handovers',
       text: `SELECT h.id, h.rider_id, h.order_id, h.status, h.paid_before, h.subtotal::text AS subtotal, h.delivery_charge::text AS delivery_charge,
                     h.tax_mode, h.tax_rate::text AS tax_rate, h.tax_label, h.tax_amount::text AS tax_amount, h.amount_due::text AS amount_due,
-                    o.order_number::text AS order_number
+                    o.order_number::text AS order_number, h.cancelled_total::text AS cancelled_total, h.discount_total::text AS discount_total
              FROM pos_rider_handover h JOIN pos_order o ON o.id = h.order_id WHERE h.id = ANY($1::uuid[]) ORDER BY h.id FOR UPDATE OF h`,
       values: [handoverIds],
     })).rows;
@@ -124,11 +124,13 @@ export async function receiveFromRider(pool: Pool, auth: AuthContext, riderId: s
     // (7) the slips, in id order: this rider, change given and not back.
     const slips = (await client.query<LockedSlip>({
       name: 'pos4-lock-slips',
-      text: `SELECT id, slip_number::int AS slip_number, rider_id, change_amount::text AS change_amount, change_settlement_id
-             FROM pos_rider_slip WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`,
+      text: `SELECT s.id, s.slip_number::int AS slip_number, s.rider_id, s.change_amount::text AS change_amount, s.change_settlement_id,
+                    EXISTS (SELECT 1 FROM pos_rider_writeoff_line wl WHERE wl.slip_id = s.id) AS written_off
+             FROM pos_rider_slip s WHERE s.id = ANY($1::uuid[]) ORDER BY s.id FOR UPDATE OF s`,
       values: [slipIds],
     })).rows;
-    const notOutSlips = slips.filter(s => s.rider_id !== riderId || paisa(s.change_amount) === 0n || s.change_settlement_id !== null);
+    // POS-5 (6.9): change written off is no longer out (it is the rider's debt, PKQ-70).
+    const notOutSlips = slips.filter(s => s.rider_id !== riderId || paisa(s.change_amount) === 0n || s.change_settlement_id !== null || s.written_off);
     if (notOutSlips.length > 0) {
       throw new AppError(409, 'CHANGE_NOT_OUT', 'This change is not out with this rider (already returned, none given, or another rider)', {
         slips: notOutSlips.map(s => ({ slip_id: s.id, slip_number: s.slip_number, change_amount: s.change_amount, returned: s.change_settlement_id !== null })),
@@ -197,8 +199,9 @@ export async function receiveFromRider(pool: Pool, auth: AuthContext, riderId: s
         const tax: TaxSetting | null = handover.tax_mode ? { mode: handover.tax_mode, rate: handover.tax_rate!, label: handover.tax_label! } : null;
         const written = await writeBill(client, auth, {
           cashierId: auth.userId, shift, orderId: handover.order_id,
-          figures: { subtotal: handover.subtotal!, delivery_charge: handover.delivery_charge!, discount_total: '0.00', tax_amount: handover.tax_amount!,
-            total: handover.amount_due },
+          // POS-5 (2.2 notes): the bill from the hand-over's snapshot, with its cancelled value and discount.
+          figures: { subtotal: handover.subtotal!, delivery_charge: handover.delivery_charge!, discount_total: handover.discount_total,
+            cancelled_total: handover.cancelled_total, tax_amount: handover.tax_amount!, total: handover.amount_due },
           tax, plan: parts, riderSettlementId: receiptId,
         });
         billNumber = written.bill_number;

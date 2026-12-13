@@ -13,6 +13,9 @@ import { idSchema } from '../domain/schemas.js';
 import type { MenuItemRow, Versioned } from '../domain/types.js';
 import { viewAnswer, viewOrder, withCreditView } from './credit-view.js';
 import { TicketOutOfScope, type OrderAnswer, type PosOrderRepository } from './order-repository.js';
+import { useSpareSchema } from '../domain/approval-schemas.js';
+import type { Spare } from '../domain/approval-types.js';
+import { emptyBodySchema } from '../domain/pay-schemas.js';
 
 /** An empty JSON body (or none). */
 const emptyBody = z.object({}).strict();
@@ -63,6 +66,8 @@ export class OrderService {
     const input = createOrderSchema.parse(body);
     // PKQ-41 (6.4): a change of the charge in the cart needs pos.delivery.charge.edit.
     if (input.delivery_charge_change) requirePermission(auth, 'pos.delivery.charge.edit');
+    // POS-5 (5.2, O-17): an order discount with the order only for a holder of pos.discount.approve.
+    if (input.discount) requirePermission(auth, 'pos.discount.approve');
     return this.repository.createOrder(input, { key, hash: requestHash('CREATE', body) }, auth).then(answer => viewAnswer(auth, answer));
   }
 
@@ -159,6 +164,31 @@ export class KdsService {
     const input = lineIdsSchema.parse(body ?? {});
     const route = action === 'READY' ? '/api/kds/tickets/:id/ready' : '/api/kds/tickets/:id/recall';
     return this.inScope(auth, 'POST', route, id, ticketId => this.repository.markLines(action, ticketId, input.line_ids, this.scopeOf(auth), auth));
+  }
+
+  /** POS-5 (6.8): "Seen" on the cancellations of a ticket (kds.ticket.ready; a STATION: its own department). */
+  async ackCancel(context: unknown, id: unknown, body: unknown): Promise<{ ticket: KdsTicket | null }> {
+    const auth = requirePermission(requireAuthenticated(context), 'kds.ticket.ready');
+    emptyBodySchema.parse(body ?? {});
+    return this.inScope(auth, 'POST', '/api/kds/tickets/:id/ack-cancel', id, ticketId => this.repository.ackCancel(ticketId, this.scopeOf(auth), auth));
+  }
+
+  /** POS-5 (6.13): "Use spare" (kds.ticket.ready; a STATION: its own department, else 404 SPARE_NOT_FOUND, logged). */
+  async useSpare(context: unknown, id: unknown, body: unknown): Promise<{ ticket: KdsTicket; spare: Spare }> {
+    const auth = requirePermission(requireAuthenticated(context), 'kds.ticket.ready');
+    if (!this.writes.hit(auth.sessionId ?? `user:${auth.userId}`)) {
+      throw new AppError(429, 'KDS_RATE_LIMITED', 'Too many Ready taps in one second; try again');
+    }
+    const spareId = idSchema.safeParse(id);
+    if (!spareId.success) throw new AppError(404, 'SPARE_NOT_FOUND', 'Spare not found');
+    const input = useSpareSchema.parse(body ?? {});
+    try {
+      return await this.repository.useSpare(spareId.data, input.line_id, this.scopeOf(auth), auth);
+    } catch (error) {
+      if (!(error instanceof TicketOutOfScope)) throw error;
+      await this.refused(auth, 'POST', '/api/kds/spares/:id/use', 'OTHER_DEPARTMENT');
+      throw new AppError(404, 'SPARE_NOT_FOUND', 'Spare not found');
+    }
   }
 
   private async inScope<T>(auth: AuthContext, method: string, route: string, id: unknown, work: (ticketId: string) => Promise<T>): Promise<T> {

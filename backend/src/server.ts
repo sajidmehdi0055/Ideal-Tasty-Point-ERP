@@ -26,6 +26,7 @@ import { PgPosRepository } from './pos/persistence/pg-pos-repository.js';
 import { PgPosOrderRepository } from './pos/persistence/pg-pos-order-repository.js';
 import { PgPosPaymentRepository } from './pos/persistence/pg-pos-payment-repository.js';
 import { PgPosRiderRepository } from './pos/persistence/pg-pos-rider-repository.js';
+import { PgPosApprovalRepository } from './pos/persistence/pg-pos-approval-repository.js';
 
 const env = z.object({
   DATABASE_URL: z.string().min(1),
@@ -86,6 +87,7 @@ const app = buildApp({
   posOrderRepository: new PgPosOrderRepository(pool),
   posPaymentRepository: new PgPosPaymentRepository(pool),
   posRiderRepository: new PgPosRiderRepository(pool),
+  posApprovalRepository: new PgPosApprovalRepository(pool),
   identity: { repository: identityRepository, config: identityConfig },
   health: { pool },
   ...(env.FRONTEND_DIST ? { frontendDist: env.FRONTEND_DIST } : {}),

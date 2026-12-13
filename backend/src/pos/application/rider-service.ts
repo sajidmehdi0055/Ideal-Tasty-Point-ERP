@@ -51,10 +51,13 @@ export class RiderService {
     const auth = requirePermission(context, 'pos.rider.manage');
     return this.repository.createRider(riderCreateSchema.parse(body), auth);
   }
-  patchRider(context: unknown, id: unknown, body: unknown): Promise<RiderRow> {
+  async patchRider(context: unknown, id: unknown, body: unknown): Promise<RiderRow | (RiderRow & { warning: { debt: string } })> {
     const auth = requirePermission(context, 'pos.rider.manage');
     const riderId = idOf(id, riderNotFound);
-    return this.repository.patchRider(riderId, riderPatchSchema.parse(body), auth);
+    const patch = riderPatchSchema.parse(body);
+    const row = await this.repository.patchRider(riderId, patch, auth);
+    // POS-5 (6.14, PKQ-70): switching off a rider who owes from write-offs is allowed, with a warning.
+    return patch.active === false && row.debt !== '0.00' ? { ...row, warning: { debt: row.debt } } : row;
   }
 
   /** 6.6: Idempotency-Key required; hash over HANDOVER:<rider id> and the body as sent. */

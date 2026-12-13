@@ -38,6 +38,19 @@ export function lockScreenText(row: PushNotificationRow): { title: string; body:
     case 'pos.rider_overdue':
       // POS-4 9.3: no amount, no customer.
       return { title: 'Rider late', body: `${s(p.rider_name)} · order #${n(p.order_number)}` };
+    // POS-5 (pos-5-contract.md 11): no amount, no reason; the push only opens the app (no token).
+    case 'pos.discount_approval_needed':
+      return { title: 'Discount approval needed', body: `AR-${n(p.request_number)} at ${s(p.counter_name)}` };
+    case 'pos.cancel_approval_needed':
+      return { title: 'Cancel approval needed', body: `AR-${n(p.request_number)} at ${s(p.counter_name)}` };
+    case 'pos.refund_approval_needed':
+      return { title: 'Refund approval needed', body: `AR-${n(p.request_number)} at ${s(p.counter_name)}` };
+    case 'pos.refund_cash_payout':
+      return { title: 'Card/JazzCash refunded in cash', body: `REFUND ${n(p.refund_number)}${s(p.counter_name) ? ` at ${s(p.counter_name)}` : ''}` };
+    case 'pos.rider_written_off':
+      return { title: 'Rider written off', body: `${s(p.rider_name)} · W-${n(p.writeoff_number)}` };
+    case 'pos.day_closed':
+      return { title: 'Day closed', body: `${s(p.business_date)} by ${s(p.closed_by_name)}` };
     default:
       return { title: 'New notification', body: 'Open the ERP to see it' };
   }

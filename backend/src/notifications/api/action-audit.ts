@@ -16,7 +16,7 @@ import type { ActionRecord, NotificationRepository } from '../application/ports.
 interface ActionRoute {
   method: string;
   url: string;
-  entityType: 'REQUISITION' | 'POS_CREDIT_REQUEST';
+  entityType: 'REQUISITION' | 'POS_CREDIT_REQUEST' | 'POS_APPROVAL_REQUEST';
   /** APPROVE / REJECT read from the business body; null = no action (not recorded). */
   actionOf: (body: unknown) => 'APPROVE' | 'REJECT' | null;
   /** Error codes that mean "already handled by someone" (ALREADY_DONE) for this route. */
@@ -48,6 +48,11 @@ export const NOTIFICATION_ACTION_ROUTES: readonly ActionRoute[] = [
   {
     method: 'POST', url: '/api/pos/credit-requests/:id/decision', entityType: 'POS_CREDIT_REQUEST', actionOf: decisionActionOf,
     alreadyDone: new Set(['ALREADY_DECIDED', 'ORDER_ALREADY_PAID']),
+  },
+  // POS-5 (pos-5-contract.md 6.7): ALREADY_DONE for ALREADY_DECIDED; REFUSED for APPROVAL_STALE and the action's 409s.
+  {
+    method: 'POST', url: '/api/pos/approval-requests/:id/decision', entityType: 'POS_APPROVAL_REQUEST', actionOf: decisionActionOf,
+    alreadyDone: new Set(['ALREADY_DECIDED']),
   },
 ];
 

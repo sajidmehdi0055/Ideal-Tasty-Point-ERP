@@ -7,7 +7,9 @@ type Db = Pick<PoolClient, 'query'>;
 
 export type MoneyAuditEntity = 'SHIFT' | 'BILL' | 'CUSTOMER' | 'PAYMENT_METHOD' | 'CREDIT_REQUEST' | 'COLLECTION'
   /* POS-4 (pos-4-contract.md 12). */
-  | 'DELIVERY_AREA' | 'RIDER' | 'RIDER_SLIP' | 'RIDER_RECEIPT' | 'ORDER' | 'BUSINESS_DAY';
+  | 'DELIVERY_AREA' | 'RIDER' | 'RIDER_SLIP' | 'RIDER_RECEIPT' | 'ORDER' | 'BUSINESS_DAY'
+  /* POS-5 (pos-5-contract.md 12). */
+  | 'DISCOUNT' | 'CANCELLATION' | 'REFUND' | 'APPROVAL_REQUEST' | 'RIDER_WRITEOFF' | 'RIDER_DEBT_PAYMENT' | 'SPARE';
 
 /** One pos_money_audit row (pos-3-contract.md 12): append-only, same transaction; actor, role, session. */
 export async function appendMoneyAudit(client: Db, auth: AuthContext, entry: {
@@ -27,7 +29,8 @@ export async function appendMoneyAudit(client: Db, auth: AuthContext, entry: {
  * restarts; the deferred check makes sure it is used). Always the LAST lock of
  * a transaction (2.4: ... customer -> document counter).
  */
-export async function drawDocNumber(client: Db, branchId: string, kind: 'BILL' | 'CREDIT_REQUEST' | 'COLLECTION' | 'RIDER_SLIP' | 'RIDER_RECEIPT'): Promise<number> {
+export async function drawDocNumber(client: Db, branchId: string,
+  kind: 'BILL' | 'CREDIT_REQUEST' | 'COLLECTION' | 'RIDER_SLIP' | 'RIDER_RECEIPT' | 'APPROVAL' | 'REFUND' | 'RIDER_WRITEOFF' | 'RIDER_DEBT'): Promise<number> {
   return Number((await client.query<{ n: string }>({
     name: 'pos3-draw-doc-number',
     text: `INSERT INTO pos_doc_counter AS c (branch_id, doc_kind, last_number) VALUES ($1, $2, 1)

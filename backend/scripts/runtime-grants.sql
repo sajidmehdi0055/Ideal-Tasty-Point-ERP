@@ -321,3 +321,41 @@ GRANT INSERT (business_day_id, branch_id, confirmed_by, handover_count, orders_d
   ON pos_day_riders_carry TO :"runtime_role";
 GRANT INSERT (delivery_charge, rider_settlement_id) ON pos_bill TO :"runtime_role";
 GRANT INSERT (rider_slip_id, rider_settlement_id) ON pos_cash_entry TO :"runtime_role";
+
+-- POS-5 (migration 202612160010_pos_discounts_cancels_refunds, docs/engineering/pos-5-contract.md 2.3).
+-- Insert the columns the service sets; update only what the guards allow to
+-- change. Stamped by triggers (no grant): created_tx, created_at, removed_at,
+-- seen_at, decided_at, decided_tx, closed_at (hand-over, spare), printed_at. No DELETE or TRUNCATE.
+GRANT SELECT ON pos_discount, pos_cancellation, pos_cancellation_line, pos_refund, pos_refund_part, pos_approval_request,
+  pos_rider_writeoff, pos_rider_writeoff_line, pos_action_request, pos_spare, pos_spare_use, pos_rider_debt_payment,
+  pos_unpaid_print TO :"runtime_role";
+GRANT INSERT (id, branch_id, order_id, line_id, discount_kind, value, base_amount, amount, reason, requested_by, approved_by,
+  approval_request_id), UPDATE (status, removed_by, remove_reason) ON pos_discount TO :"runtime_role";
+GRANT INSERT (id, branch_id, order_id, scope, reason, requested_by, approved_by, approval_request_id, refund_id, amount)
+  ON pos_cancellation TO :"runtime_role";
+GRANT INSERT (id, branch_id, cancellation_id, line_id, quantity, amount, stage, ready_seq, ticket_id), UPDATE (seen_by)
+  ON pos_cancellation_line TO :"runtime_role";
+GRANT INSERT (id, branch_id, refund_number, bill_id, order_id, business_day_id, shift_id, refunded_by, approved_by, approval_request_id,
+  amount, tax_amount, reason) ON pos_refund TO :"runtime_role";
+GRANT INSERT (id, branch_id, refund_id, part_no, payment_id, method_kind, method_name, amount, payout_kind, reference, customer_id)
+  ON pos_refund_part TO :"runtime_role";
+GRANT INSERT (id, branch_id, request_number, kind, order_id, bill_id, shift_id, requested_by, action, amount, bill_total_before,
+  bill_total_after, basis, reason), UPDATE (status, decided_by, decision_note) ON pos_approval_request TO :"runtime_role";
+GRANT INSERT (id, branch_id, writeoff_number, rider_id, business_day_id, written_by, reason, orders_total, change_total, before_due_confirmed)
+  ON pos_rider_writeoff TO :"runtime_role";
+GRANT INSERT (id, branch_id, writeoff_id, handover_id, slip_id, amount) ON pos_rider_writeoff_line TO :"runtime_role";
+GRANT INSERT (branch_id, actor_id, request_key, request_hash, kind, discount_id, cancellation_id, refund_id, writeoff_id, approval_request_id)
+  ON pos_action_request TO :"runtime_role";
+-- Bills: the discount (POS-3 hook, now lifted) and the value cancelled before payment.
+GRANT INSERT (discount_total, cancelled_total) ON pos_bill TO :"runtime_role";
+GRANT INSERT (refund_part_id, rider_debt_payment_id) ON pos_cash_entry TO :"runtime_role";
+-- Spares (PKQ-68 / PKQ-69) and their use; rider debt payments (PKQ-70).
+GRANT INSERT (id, branch_id, cancellation_line_id, business_day_id, department_id, menu_item_id, menu_item_size_id, quantity),
+  UPDATE (status, closed_by, close_reason) ON pos_spare TO :"runtime_role";
+GRANT INSERT (id, branch_id, spare_id, line_id, ready_seq, quantity, used_by) ON pos_spare_use TO :"runtime_role";
+GRANT INSERT (id, branch_id, payment_number, rider_id, shift_id, received_by, amount, note, request_key, request_hash)
+  ON pos_rider_debt_payment TO :"runtime_role";
+-- Unpaid-bill prints (Security review M-3).
+GRANT INSERT (id, branch_id, order_id, printed_total, printed_by) ON pos_unpaid_print TO :"runtime_role";
+GRANT INSERT (refund_part_id) ON pos_customer_ledger TO :"runtime_role";
+GRANT INSERT (cancelled_total, discount_total), UPDATE (cancellation_id, writeoff_id) ON pos_rider_handover TO :"runtime_role";

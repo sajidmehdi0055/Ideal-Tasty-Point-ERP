@@ -187,13 +187,15 @@ describe('Identity 1B: permission matrix (real PostgreSQL)', () => {
     for (const code of ['item.create', 'item.edit', 'stock.view', 'stock.adjust', 'receipt.create', 'transfer.send']) expect(put.json().effective).not.toContain(code);
     expect((await app.inject({ method: 'GET', url: '/api/inventory/stock/balances', headers: managerA.headers })).statusCode).toBe(403);
     const meA = await app.inject({ method: 'GET', url: '/api/auth/me', headers: managerA.headers });
-    // POS-1 … POS-4 codes need nothing from Inventory and stay.
+    // POS-1 … POS-5 codes need nothing from Inventory and stay.
     expect(meA.json().permissions).toEqual(['uom.view', 'uom.manage', 'brand.view', 'brand.manage', 'supplier.view', 'supplier.manage', 'location.view', 'location.manage',
       'menu.view', 'menu.manage', 'menu.price', 'menu.availability', 'pos.setup', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
       'pos.day.close.override',
       'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'pos.shift.manage', 'pos.bill.setup',
       'pos.credit.approve', 'customer.view', 'customer.credit.manage', 'customer.credit.collect',
+      'pos.discount.request', 'pos.discount.approve', 'pos.cancel.request', 'pos.cancel.approve', 'pos.refund.request', 'pos.refund.approve',
       'pos.rider.view', 'pos.rider.manage', 'pos.delivery.handover', 'pos.rider.receive', 'pos.rider.alert', 'pos.delivery.charge.edit',
+      'pos.rider.writeoff', 'pos.report.view',
       'kds.ticket.view', 'kds.ticket.ready']);
     expect((await app.inject({ method: 'GET', url: '/api/inventory/stock/balances', headers: managerB.headers })).statusCode).toBe(200);
     expect((await admin.query('SELECT effect, set_by FROM user_permission_override WHERE user_id = $1', [managerA.id])).rows).toEqual([{ effect: 'DENY', set_by: ownerId }]);

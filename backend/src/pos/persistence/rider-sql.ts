@@ -38,13 +38,15 @@ const RIDER_ROW_SELECT = `SELECT r.id, r.name, r.phone, r.note, r.active,
   COALESCE(c.amount, 0)::numeric(14,2)::text AS change_out,
   (COALESCE(h.due, 0) + COALESCE(c.amount, 0))::numeric(14,2)::text AS outstanding,
   ${ts('LEAST(h.oldest, c.oldest)')} AS oldest_handed_at, ${ts('h.next_due')} AS next_due_at,
+  pos_rider_debt(r.id)::text AS debt,
   r.live_version::text AS live_version
 FROM pos_rider r
 LEFT JOIN LATERAL (SELECT count(*)::int AS n, sum(x.amount_due) AS due, min(x.due_at) AS next_due, min(s.handed_at) AS oldest
                    FROM pos_rider_handover x JOIN pos_rider_slip s ON s.id = x.slip_id
                    WHERE x.rider_id = r.id AND x.status = 'OUT') h ON true
 LEFT JOIN LATERAL (SELECT sum(s.change_amount) AS amount, min(s.handed_at) AS oldest FROM pos_rider_slip s
-                   WHERE s.rider_id = r.id AND s.change_amount > 0 AND s.change_settlement_id IS NULL) c ON true`;
+                   WHERE s.rider_id = r.id AND s.change_amount > 0 AND s.change_settlement_id IS NULL
+                     AND NOT EXISTS (SELECT 1 FROM pos_rider_writeoff_line wl WHERE wl.slip_id = s.id)) c ON true`;
 
 export async function readRiderRow(db: Db, branchId: string, id: string): Promise<RiderRow | null> {
   return (await db.query<RiderRow>({
@@ -147,7 +149,8 @@ export async function readOutstanding(db: Db, branchId: string, riderId: string)
   const handovers = await outHandoversOfRider(db, riderId);
   const change = (await db.query<ChangeOut & { rider_name: string }>({
     name: 'pos4-rider-change-out',
-    text: `${CHANGE_SELECT} WHERE s.rider_id = $1 AND s.change_amount > 0 AND s.change_settlement_id IS NULL ORDER BY s.handed_at, s.id`,
+    text: `${CHANGE_SELECT} WHERE s.rider_id = $1 AND s.change_amount > 0 AND s.change_settlement_id IS NULL
+             AND NOT EXISTS (SELECT 1 FROM pos_rider_writeoff_line wl WHERE wl.slip_id = s.id) ORDER BY s.handed_at, s.id`,
     values: [riderId],
   })).rows.map(({ rider_name: _name, ...row }) => { void _name; return row; });
   const now = (await db.query<{ t: string }>({ name: 'pos4-server-time', text: `SELECT ${ts('clock_timestamp()')} AS t` })).rows[0]!.t;
@@ -220,9 +223,11 @@ export async function readRidersOut(db: Db, branchId: string, caller: { canOverr
     name: 'pos4-riders-out-figures',
     text: `SELECT (SELECT count(*)::int FROM pos_rider_handover WHERE branch_id = $1 AND status = 'OUT') AS handovers,
                   (SELECT COALESCE(sum(amount_due), 0)::numeric(14,2)::text FROM pos_rider_handover WHERE branch_id = $1 AND status = 'OUT') AS orders_due,
-                  (SELECT count(*)::int FROM pos_rider_slip WHERE branch_id = $1 AND change_amount > 0 AND change_settlement_id IS NULL) AS change_slips,
-                  (SELECT COALESCE(sum(change_amount), 0)::numeric(14,2)::text FROM pos_rider_slip
-                    WHERE branch_id = $1 AND change_amount > 0 AND change_settlement_id IS NULL) AS change_out,
+                  (SELECT count(*)::int FROM pos_rider_slip s WHERE s.branch_id = $1 AND s.change_amount > 0 AND s.change_settlement_id IS NULL
+                    AND NOT EXISTS (SELECT 1 FROM pos_rider_writeoff_line wl WHERE wl.slip_id = s.id)) AS change_slips,
+                  (SELECT COALESCE(sum(s.change_amount), 0)::numeric(14,2)::text FROM pos_rider_slip s
+                    WHERE s.branch_id = $1 AND s.change_amount > 0 AND s.change_settlement_id IS NULL
+                    AND NOT EXISTS (SELECT 1 FROM pos_rider_writeoff_line wl WHERE wl.slip_id = s.id)) AS change_out,
                   pos_riders_out_digest($1) AS out_digest`,
     values: [branchId],
   })).rows[0]!;
@@ -241,7 +246,8 @@ export async function readRidersOut(db: Db, branchId: string, caller: { canOverr
   const change = (await db.query<ChangeOut & { rider_name: string }>({
     name: 'pos4-riders-out-change',
     // Review fix Nit-1 (22): at most 50, as the hand-overs; the rest = confirm.change_slips - change.length.
-    text: `${CHANGE_SELECT} WHERE s.branch_id = $1 AND s.change_amount > 0 AND s.change_settlement_id IS NULL ORDER BY s.handed_at, s.id LIMIT 50`,
+    text: `${CHANGE_SELECT} WHERE s.branch_id = $1 AND s.change_amount > 0 AND s.change_settlement_id IS NULL
+             AND NOT EXISTS (SELECT 1 FROM pos_rider_writeoff_line wl WHERE wl.slip_id = s.id) ORDER BY s.handed_at, s.id LIMIT 50`,
     values: [branchId],
   })).rows;
   const riders = (await listRiderRows(db, branchId, 'OUTSTANDING'))

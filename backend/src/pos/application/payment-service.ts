@@ -23,6 +23,8 @@ export class PaymentService {
     const input = parsePayAndSend(body);
     // PKQ-41 (6.4): a change of the charge in the cart needs pos.delivery.charge.edit.
     if (input.order.delivery_charge_change) requirePermission(auth, 'pos.delivery.charge.edit');
+    // POS-5 (5.2, O-17): an order discount with the order only for a holder of pos.discount.approve.
+    if (input.order.discount) requirePermission(auth, 'pos.discount.approve');
     return withCreditView(auth, async () => viewAnswer(auth, await this.repository.payAndSend(input, { key, hash: requestHash('PAY_AND_SEND', body) }, auth)));
   }
 

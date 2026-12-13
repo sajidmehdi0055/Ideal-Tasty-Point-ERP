@@ -12,9 +12,9 @@ const ID2 = '00000000-0000-4000-8000-000000000002';
 describe('POS-4 bill math (pos-4-contract.md 5.1): the delivery charge is a line of its own, in the tax base', () => {
   it('the new vectors; without a charge as POS-3', () => {
     expect(computeBill('1700.00', { mode: 'EXCLUSIVE', rate: '16.00' }, '150.00'))
-      .toEqual({ subtotal: '1700.00', delivery_charge: '150.00', discount_total: '0.00', tax_amount: '296.00', total: '2146.00' });
+      .toEqual({ subtotal: '1700.00', delivery_charge: '150.00', discount_total: '0.00', tax_amount: '296.00', total: '2146.00', cancelled_total: '0.00' });
     expect(computeBill('850.00', { mode: 'INCLUSIVE', rate: '16.00' }, '200.00'))
-      .toEqual({ subtotal: '850.00', delivery_charge: '200.00', discount_total: '0.00', tax_amount: '144.83', total: '1050.00' });
+      .toEqual({ subtotal: '850.00', delivery_charge: '200.00', discount_total: '0.00', tax_amount: '144.83', total: '1050.00', cancelled_total: '0.00' });
     expect(computeBill('850.00', { mode: 'EXCLUSIVE', rate: '16.00' }, '0.00')).toEqual(computeBill('850.00', { mode: 'EXCLUSIVE', rate: '16.00' }));
     expect(computeBill('850.00', null, '150.00').total).toBe('1000.00');
   });
@@ -66,10 +66,11 @@ describe('POS-4 request schemas (6.4, 6.4.1, 6.6, 6.7, 6.10)', () => {
 describe('POS_RIDER live row (11.2)', () => {
   const row = (extra: Partial<RiderRow> = {}): RiderRow => ({
     id: ID, name: 'Imran', phone: '0300 1112223', note: null, active: true, out_orders: 2, orders_due: '2100.00', change_out: '500.00',
-    outstanding: '2600.00', oldest_handed_at: '2026-12-12T08:45:00.123456Z', next_due_at: '2026-12-12T09:30:00.123456Z', live_version: '7', ...extra,
+    outstanding: '2600.00', oldest_handed_at: '2026-12-12T08:45:00.123456Z', next_due_at: '2026-12-12T09:30:00.123456Z', debt: '0.00', live_version: '7', ...extra,
   });
   it('is the row without live_version; a note that would take it over 1 KB is left out (note_omitted); never more than 1 KB', () => {
-    expect(posRiderFields(row())).toEqual({ ...row(), live_version: undefined });
+    // POS-5 (pos-5-contract.md 10.3): the live row keeps its POS-4 shape (no debt).
+    expect(posRiderFields(row())).toEqual({ ...row(), live_version: undefined, debt: undefined });
     const worst = row({ name: '\u{1F600}'.repeat(40), phone: '+92 300 123 4567 890', note: '\u{1F600}'.repeat(200), orders_due: '99999999999.99',
       change_out: '99999999999.99', outstanding: '99999999999.99', out_orders: 9999 });
     const fields = posRiderFields(worst);

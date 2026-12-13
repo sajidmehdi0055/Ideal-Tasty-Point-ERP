@@ -77,6 +77,17 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'pos.rider.receive': ['pos.rider.view', 'pos.payment.take'],
   'pos.rider.alert': ['pos.rider.view'],
   'pos.delivery.charge.edit': ['pos.order.create'],
+  // POS-5 (pos-5-contract.md 4.1).
+  'pos.discount.request': ['pos.order.view'],
+  'pos.discount.approve': ['pos.order.view'],
+  'pos.cancel.request': ['pos.order.view'],
+  'pos.cancel.approve': ['pos.order.view'],
+  'pos.refund.request': ['pos.order.view'],
+  'pos.refund.approve': ['pos.order.view'],
+  'pos.rider.writeoff': ['pos.rider.view'],
+  'pos.report.view': ['pos.order.view'],
+  'pos.writeoff.alert': ['pos.rider.view'],
+  'pos.refund.cash_alert': ['pos.order.view'],
 };
 
 export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze([
@@ -144,6 +155,14 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Customers and credit', 'customer.view', 'Find customers; see their outstanding, limit and ledger'),
   p('Customers and credit', 'customer.credit.manage', 'Add and edit customers, credit allowed and limit, enter the opening balance'),
   p('Customers and credit', 'customer.credit.collect', "Receive a credit customer's payment at the counter (into my own shift)"),
+  // POS-5 (docs/engineering/pos-5-contract.md 4.1): after "Customers and credit".
+  p('POS approvals', 'pos.discount.request', 'Ask for a discount on an unpaid order (an Owner or Manager approves)'),
+  p('POS approvals', 'pos.discount.approve', 'Give a discount directly (with a reason) and approve or reject discount requests'),
+  p('POS approvals', 'pos.cancel.request', 'Ask to cancel items or a whole order (an Owner or Manager approves)'),
+  p('POS approvals', 'pos.cancel.approve', 'Cancel items or orders directly (with a reason) and approve or reject cancel requests'),
+  p('POS approvals', 'pos.refund.request', 'Ask to refund a paid bill (cash from my own shift; an Owner or Manager approves)'),
+  p('POS approvals', 'pos.refund.approve', 'Refund a paid bill directly (with a reason; cash from my own shift) and approve or reject refund requests'),
+  p('POS approvals', 'pos.refund.cash_alert', 'Get the "card / JazzCash refunded in cash" notification', true),
   // POS-4 (docs/engineering/pos-4-contract.md 4.1).
   p('Riders and delivery', 'pos.rider.view', 'See riders, what each owes and their hand-overs'),
   p('Riders and delivery', 'pos.rider.manage', 'Riders list and delivery areas (charge and return time)'),
@@ -151,6 +170,10 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Riders and delivery', 'pos.rider.receive', "Receive a rider's money for his orders (into my own shift)"),
   p('Riders and delivery', 'pos.rider.alert', 'Get the "rider late" notification'),
   p('Riders and delivery', 'pos.delivery.charge.edit', 'Change or remove the delivery charge of one order (with a reason)'),
+  // POS-5 (pos-5-contract.md 4.1): at the end of "Riders and delivery", then "POS reports".
+  p('Riders and delivery', 'pos.rider.writeoff', 'Write off what a rider never brought back (orders and change), with a reason'),
+  p('Riders and delivery', 'pos.writeoff.alert', 'Get the "rider written off" notification', true),
+  p('POS reports', 'pos.report.view', 'See and print the day-close report (sales, payments and cash, discounts / cancels / refunds, items, outstanding)'),
   p('Kitchen screens', 'kds.ticket.view', 'See department tickets (a department screen: only its own department)'),
   p('Kitchen screens', 'kds.ticket.ready', 'Mark tickets or lines Ready and take a Ready back'),
   p('Administration', 'users.manage', 'Users, password resets, permissions', true),
@@ -258,6 +281,8 @@ export const STORE_KEEPER_STARTING_CODES: readonly string[] = Object.freeze(
 export const CASHIER_STARTING_CODES: readonly string[] = Object.freeze([
   'menu.view', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
   'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'customer.view', 'customer.credit.collect',
+  // POS-5 (pos-5-contract.md 4.1, PKQ-10: a Cashier always asks; seeded by 202612160010).
+  'pos.discount.request', 'pos.cancel.request', 'pos.refund.request',
   'pos.rider.view', 'pos.delivery.handover', 'pos.rider.receive', 'pos.delivery.charge.edit',
 ]);
 

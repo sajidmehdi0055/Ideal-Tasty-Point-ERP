@@ -5,6 +5,10 @@ import {
 } from '../../inventory/domain/events.js';
 import { creditApprovalNeededFacts, creditApprovalResolvedFacts, creditRequestLabel } from '../../pos/domain/credit-events.js';
 import { localClock, riderOverdueFacts, riderOverdueResolvedFacts } from '../../pos/domain/rider-events.js';
+import {
+  approvalNeededFacts as posApprovalNeededFacts, approvalRequestLabel, approvalResolvedFacts as posApprovalResolvedFacts, dayClosedFacts,
+  refundCashPayoutFacts, riderWrittenOffFacts,
+} from '../../pos/domain/approval-events.js';
 
 /**
  * Event types the Notifications module consumes, with their recipients, kind,
@@ -74,6 +78,30 @@ function resolutionOf(schema: z.ZodType<{ outcome: string; by_name: string | nul
   return (facts: unknown): Resolution => {
     const f = schema.parse(facts);
     return { outcome: f.outcome, by_name: f.by_name, at: f.at };
+  };
+}
+
+/** POS-5 (pos-5-contract.md 11): one NEED definition per approval kind; title and body without amount or reason. */
+function approvalNeed(kind: 'DISCOUNT' | 'CANCEL' | 'REFUND', permission: string, label: string): NeedDefinition {
+  return {
+    role: 'NEED', kind: 'ACTION', requiredPermission: permission, kitchenOnly: false,
+    render: (raw) => {
+      const f = posApprovalNeededFacts.parse(raw);
+      if (f.kind !== kind) throw new Error(`An approval event of kind ${f.kind} is not a ${kind} event`);
+      const where = kind === 'REFUND' && f.bill_number !== null ? `Bill ${f.bill_number}`
+        : f.token_no !== null ? `Token ${f.token_no}` : f.table_name !== null ? `Table ${f.table_name}` : `Order #${f.order_number}`;
+      return finish({
+        title: `${label} approval: ${approvalRequestLabel(f.request_number)}`,
+        body: `${where} · ${f.requested_by_name} at ${f.counter_name}`,
+        payload: {
+          request_id: f.request_id, request_number: f.request_number, kind: f.kind, order_number: f.order_number, token_no: f.token_no,
+          table_name: f.table_name, counter_name: f.counter_name, requested_by_name: f.requested_by_name, bill_number: f.bill_number,
+          summary: f.summary, amount: f.amount, bill_total_before: f.bill_total_before, bill_total_after: f.bill_total_after, reason: f.reason,
+          unpaid_bill_printed: f.unpaid_bill_printed,
+        },
+        link: `/pos/approvals?open=${f.request_id}`, actions: ['APPROVE', 'REJECT'],
+      });
+    },
   };
 }
 
@@ -237,6 +265,68 @@ export const EVENT_DEFINITIONS: Readonly<Record<string, EventDefinition>> = {
       return { outcome: f.outcome, by_name: f.by_name, at: f.at, counter_name: f.counter_name };
     },
   },
+  /*
+   * POS-5 (pos-5-contract.md 11, PKQ-10): approval requests of discounts,
+   * cancellations and refunds. In-app decision only (no lock-screen token,
+   * push-sender.ts unchanged); the payload carries the figures and the reason.
+   */
+  'pos.discount_approval_needed': approvalNeed('DISCOUNT', 'pos.discount.approve', 'Discount'),
+  'pos.discount_approval_resolved': {
+    role: 'RESOLVE', resolves: 'pos.discount_approval_needed', resolution: resolutionOf(posApprovalResolvedFacts),
+  },
+  'pos.cancel_approval_needed': approvalNeed('CANCEL', 'pos.cancel.approve', 'Cancel'),
+  'pos.cancel_approval_resolved': {
+    role: 'RESOLVE', resolves: 'pos.cancel_approval_needed', resolution: resolutionOf(posApprovalResolvedFacts),
+  },
+  'pos.refund_approval_needed': approvalNeed('REFUND', 'pos.refund.approve', 'Refund'),
+  'pos.refund_approval_resolved': {
+    role: 'RESOLVE', resolves: 'pos.refund_approval_needed', resolution: resolutionOf(posApprovalResolvedFacts),
+  },
+  /* POS-5 (11): the day closed (INFO to pos.report.view holders, not the closer). */
+  'pos.day_closed': {
+    role: 'INFO', kind: 'INFO', requiredPermission: 'pos.report.view', kitchenOnly: false,
+    render: (raw) => {
+      const f = dayClosedFacts.parse(raw);
+      const date = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' }).format(new Date(`${f.business_date}T00:00:00Z`));
+      return finish({
+        title: `Day closed: ${date}`, body: `Closed by ${f.closed_by_name} · ${localClock(f.closed_at)}`,
+        payload: { day_id: f.day_id, business_date: f.business_date, closed_by_name: f.closed_by_name, closed_at: f.closed_at },
+        link: `/pos/reports/day?day=${f.day_id}`, actions: [],
+      });
+    },
+  },
+  /* POS-5 (11, Security review MINOR-5): a rider written off (INFO to Owners: pos.writeoff.alert); no amount or reason in title / body. */
+  'pos.rider_written_off': {
+    role: 'INFO', kind: 'INFO', requiredPermission: 'pos.writeoff.alert', kitchenOnly: false,
+    render: (raw) => {
+      const f = riderWrittenOffFacts.parse(raw);
+      return finish({
+        title: `Rider written off: ${f.rider_name}`, body: `W-${f.writeoff_number} by ${f.written_by_name}`,
+        payload: {
+          writeoff_id: f.writeoff_id, writeoff_number: f.writeoff_number, rider_name: f.rider_name, written_by_name: f.written_by_name,
+          orders_count: f.orders_count, total: f.total, before_due_confirmed: f.before_due_confirmed, reason: f.reason,
+        },
+        link: `/pos/riders?writeoff=${f.writeoff_id}`, actions: [],
+      });
+    },
+  },
+  /* POS-5 (11, revision 3): a card / JazzCash part paid back in cash (INFO to Owners: pos.refund.cash_alert). */
+  'pos.refund_cash_payout': {
+    role: 'INFO', kind: 'INFO', requiredPermission: 'pos.refund.cash_alert', kitchenOnly: false,
+    render: (raw) => {
+      const f = refundCashPayoutFacts.parse(raw);
+      return finish({
+        title: `Card refunded in cash: REFUND ${f.refund_number}`,
+        body: `Bill ${f.bill_number} · ${f.refunded_by_name}${f.counter_name ? ` at ${f.counter_name}` : ''}`,
+        payload: {
+          refund_id: f.refund_id, refund_number: f.refund_number, bill_number: f.bill_number, order_number: f.order_number,
+          counter_name: f.counter_name, refunded_by_name: f.refunded_by_name, approved_by_name: f.approved_by_name,
+          approval_request_number: f.approval_request_number, parts: f.parts, cash_paid_out: f.cash_paid_out, reason: f.reason,
+        },
+        link: `/pos/reports/day?day=${f.day_id}&refund=${f.refund_id}`, actions: [],
+      });
+    },
+  },
 };
 
 /**
@@ -258,6 +348,15 @@ export const PAYLOAD_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
     'requested_by_name', 'bill_total', 'credit_amount', 'outstanding_before', 'advance_before', 'credit_limit', 'over_by', 'note'],
   // POS-4 (O-18): who, which order and area, when; no amount, no customer.
   'pos.rider_overdue': ['handover_id', 'rider_id', 'rider_name', 'order_number', 'token_no', 'area_name', 'handed_by_name', 'handed_at', 'due_at'],
+  // POS-5 (pos-5-contract.md 11): the request's figures and reason, in-app only (C.0.4 exception, as POS-3 O-10).
+  ...Object.fromEntries(['pos.discount_approval_needed', 'pos.cancel_approval_needed', 'pos.refund_approval_needed'].map(type => [type, [
+    'request_id', 'request_number', 'kind', 'order_number', 'token_no', 'table_name', 'counter_name', 'requested_by_name', 'bill_number', 'summary',
+    'amount', 'bill_total_before', 'bill_total_after', 'reason', 'unpaid_bill_printed', 'unpaid_bill_printed.printed_at', 'unpaid_bill_printed.total',
+  ]])),
+  'pos.day_closed': ['day_id', 'business_date', 'closed_by_name', 'closed_at'],
+  'pos.rider_written_off': ['writeoff_id', 'writeoff_number', 'rider_name', 'written_by_name', 'orders_count', 'total', 'before_due_confirmed', 'reason'],
+  'pos.refund_cash_payout': ['refund_id', 'refund_number', 'bill_number', 'order_number', 'counter_name', 'refunded_by_name', 'approved_by_name',
+    'approval_request_number', 'parts', 'parts.method_name', 'parts.amount', 'cash_paid_out', 'reason'],
 };
 
 export function definitionOf(eventType: string): EventDefinition | undefined {
@@ -269,5 +368,6 @@ export const NEED_EVENT_TYPES: readonly string[] = Object.entries(EVENT_DEFINITI
   .filter(([, d]) => d.role === 'NEED').map(([type]) => type);
 
 /** Notification outcomes shown when resolved (8.1). */
-export const OUTCOMES = ['APPROVED', 'REJECTED', 'MIXED', 'NOT_NEEDED', 'SENT', 'CLOSED', 'CANCELLED', 'RECEIVED', 'SENT_BACK',
+export const OUTCOMES = ['APPROVED', 'REJECTED', 'MIXED', 'NOT_NEEDED', 'SENT', 'CLOSED', 'CANCELLED', 'RECEIVED', 'SENT_BACK', 'WITHDRAWN', 'STALE',
+  'WRITTEN_OFF',
   'FINALISED', 'SUPERSEDED'] as const;
