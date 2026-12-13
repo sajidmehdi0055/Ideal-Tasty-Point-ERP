@@ -344,7 +344,7 @@ export function RecipeReviewDialog({
   intro?: string | undefined;
 }) {
   return (
-    <Modal open size="lg" title={title} onClose={onClose}>
+    <Modal open size="medium" title={title} onClose={onClose}>
       <RecipeReviewPanel versionId={versionId} notification={notification} onChanged={onChanged} intro={intro} />
     </Modal>
   );

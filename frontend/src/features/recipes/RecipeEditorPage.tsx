@@ -119,7 +119,7 @@ function RecipeEditorScreen() {
           {!target.active ? <Badge tone="neutral">Switched off</Badge> : null}
         </div>
         <p className="text-[13px] text-ink-secondary">
-          {target.kind === 'SIZE' ? `${target.category_name ?? ''}${target.department_name ? ` · ${target.department_name}` : ''}` : 'Add-on'}
+          {target.kind === 'SIZE' ? `Category: ${target.category_name ?? '—'} · Department: ${target.department_name ?? '—'}` : 'Add-on'}
         </p>
       </div>
 

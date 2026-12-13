@@ -48,7 +48,7 @@ const TILES = 8;
 function Bi({ text, className = '' }: { text: readonly [string, string]; className?: string }) {
   return (
     <span className={className}>
-      {text[0]} <span className="text-[0.85em] font-normal text-ink-muted">· {text[1]}</span>
+      {text[0]} <span className="text-[0.85em] font-normal opacity-70">· {text[1]}</span>
     </span>
   );
 }
