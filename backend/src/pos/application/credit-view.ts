@@ -32,10 +32,21 @@ export function riderHandoverRef(handover: RiderHandoverBrief | RiderHandoverRef
   return { rider_id: handover.rider_id, status: handover.status };
 }
 
-export function viewOrder<T extends Pick<PosOrder, 'credit_request'> & Partial<Pick<PosOrder, 'rider_handover'>>>(auth: AuthContext, order: T): T {
+/**
+ * POS-5 (pos-5-contract.md 6.2): `PosOrder.approval_request` for a caller
+ * without the kind's request or approve code is `{ id, request_number, kind, status }`.
+ */
+export const seesApproval = (auth: AuthContext, kind: string) =>
+  hasPermission(auth, `pos.${kind.toLowerCase()}.approve`) || hasPermission(auth, `pos.${kind.toLowerCase()}.request`);
+
+export function viewOrder<T extends Pick<PosOrder, 'credit_request'> & Partial<Pick<PosOrder, 'rider_handover' | 'approval_request'>>>(auth: AuthContext, order: T): T {
   let view = order;
   if (!seesCredit(auth) && view.credit_request !== null) view = { ...view, credit_request: creditRequestRef(view.credit_request) };
   if (!seesRiders(auth) && view.rider_handover) view = { ...view, rider_handover: riderHandoverRef(view.rider_handover) };
+  const request = view.approval_request;
+  if (request && !seesApproval(auth, request.kind)) {
+    view = { ...view, approval_request: { id: request.id, request_number: request.request_number, kind: request.kind, status: request.status } };
+  }
   return view;
 }
 

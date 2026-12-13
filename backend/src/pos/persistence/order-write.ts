@@ -12,6 +12,8 @@ import { readCreditRequest } from './credit-request-sql.js';
 import { writeChargeChange } from './delivery-charge.js';
 import { readCards, readOrder, ticketOrder, ts } from './order-sql.js';
 import { AREA_COLUMNS } from './rider-sql.js';
+import { applyCreateDiscount } from './discount-write.js';
+import { readOrderFigures } from './pos5-sql.js';
 import type { DeliveryArea } from '../domain/rider-types.js';
 
 /**
@@ -231,36 +233,26 @@ export async function createOrderInTransaction(
     id: orderId, order_number: Number(orderNumber), business_day_id: day.id, token_no: tokenOrder ? day.last_token : null,
     order_type: body.order_type, table_name: tableName, customer_name: body.customer_name ?? null, counter_name: refs.counter.name,
     kitchen_status: 'IN_KITCHEN', tickets_total: tickets.length, tickets_ready: 0, items_total: cart.total,
-    created_at: inserted.created_at, ready_at: null, done_at: null, payment_state: 'UNPAID', rider_id: null, live_version: '0',
+    created_at: inserted.created_at, ready_at: null, done_at: null, payment_state: 'UNPAID', rider_id: null, pending_approval: null, live_version: '0',
   };
   const orderTickets: OrderTicket[] = tickets.map(ticket => ({
     id: ticket.id, department_id: ticket.department_id, department_name: ticket.department_name, batch_no: 1, status: 'NEW' as const,
     created_at: ticket.created_at, ready_at: null, ready_by_name: null, live_version: '0',
   })).sort(ticketOrder);
-  const orderLines: OrderLine[] = lines.map(line => ({
+  const orderLines: (OrderLine & { cancelled_quantity: number; left_quantity: number })[] = lines.map(line => ({
     id: line.id, batch_no: 1, line_no: line.line_no, kind: line.kind, parent_line_id: line.parent_line_id, menu_item_id: line.menu_item_id,
     menu_item_size_id: line.menu_item_size_id, deal_part_id: line.deal_part_id, department_id: line.department_id, ticket_id: line.ticket_id,
     item_name: line.item_name, item_name_ur: line.item_name_ur, size_name: line.size_name, size_name_ur: line.size_name_ur,
     part_label: line.part_label, quantity: line.quantity, unit_price: line.unit_price, addons_unit_total: line.addons_unit_total,
     line_total: line.line_total, addons: line.addons.map(a => ({ addon_id: a.addon_id, name: a.name, name_ur: a.name_ur, unit_price: a.unit_price })),
     instruction: line.instruction, status: line.kind === 'DEAL' ? null : 'NEW', ready_at: null, ready_by_name: null,
+    cancelled_quantity: 0, left_quantity: line.quantity,
   }));
-  const byId = new Map(lines.map(line => [line.id, line]));
-  const cards: KdsTicket[] = tickets.map(ticket => ({
-    id: ticket.id, order_id: orderId, order_number: Number(orderNumber), token_no: row.token_no, order_type: body.order_type,
-    table_name: tableName, department_id: ticket.department_id, department_name: ticket.department_name, batch_no: 1, status: 'NEW',
-    order_done: false, sent_at: ticket.created_at, ready_at: null,
-    lines: lines.filter(line => line.ticket_id === ticket.id).map(line => {
-      const deal = line.parent_line_id ? byId.get(line.parent_line_id)! : null;
-      return {
-        id: line.id, kind: line.kind as 'ITEM' | 'DEAL_PART', item_name: line.item_name, item_name_ur: line.item_name_ur,
-        size_name: line.size_name, size_name_ur: line.size_name_ur, quantity: line.quantity,
-        deal_name: deal?.item_name ?? null, deal_name_ur: deal?.item_name_ur ?? null, part_label: line.part_label,
-        addons: line.addons.map(a => ({ name: a.name, name_ur: a.name_ur })), instruction: line.instruction, status: 'NEW' as const,
-      };
-    }),
-    live_version: '0',
-  }));
+  // POS-5 (pos-5-contract.md 5.2): an order discount given with the order (a holder of pos.discount.approve), right after the insert.
+  const discounts = body.discount ? [await applyCreateDiscount(client, auth, { orderId, itemsTotal: cart.total, orderNumber: Number(orderNumber), discount: body.discount })] : [];
+  // POS-5 (10.2, 14.5): the cards carry the cancel and spare fields; read in this transaction (its own writes).
+  const cards: KdsTicket[] = await readCards(client, tickets.map(ticket => ticket.id));
+  const figures = await readOrderFigures(client, orderId);
   return {
     order: {
       ...row, pos_table_id: body.pos_table_id ?? null, pos_counter_id: body.pos_counter_id, customer_phone: body.customer_phone ?? null,
@@ -269,6 +261,7 @@ export async function createOrderInTransaction(
       delivery_area: area ? { id: area.id, name: area.name, name_ur: area.name_ur } : null,
       area_delivery_charge: area?.delivery_charge ?? '0.00', delivery_charge: change?.new_charge ?? area?.delivery_charge ?? '0.00',
       delivery_charge_changes: change ? [change] : [], rider_handover: null,
+      figures, discounts, cancellations: [], refunds: [], approval_request: null,
     },
     menuVersion: cart.menuVersion,
     live: { order: row, tickets: cards },
@@ -333,7 +326,8 @@ export function rowOf(order: PosOrder): PosOrderRow {
     id: order.id, order_number: order.order_number, business_day_id: order.business_day_id, token_no: order.token_no, order_type: order.order_type,
     table_name: order.table_name, customer_name: order.customer_name, counter_name: order.counter_name, kitchen_status: order.kitchen_status,
     tickets_total: order.tickets_total, tickets_ready: order.tickets_ready, items_total: order.items_total, created_at: order.created_at,
-    ready_at: order.ready_at, done_at: order.done_at, payment_state: order.payment_state, rider_id: order.rider_id, live_version: order.live_version,
+    ready_at: order.ready_at, done_at: order.done_at, payment_state: order.payment_state, rider_id: order.rider_id,
+    pending_approval: order.pending_approval, live_version: order.live_version,
   };
 }
 
@@ -379,7 +373,7 @@ export async function lockOrderTickets(client: PoolClient, orderIds: string[]): 
 }
 
 /** The ORDER_NOT_READY ticket shape of POS-2 (6.7). */
-export const openTicketsOf = (tickets: LockedTicket[]) => tickets.filter(t => t.status !== 'READY')
+export const openTicketsOf = (tickets: LockedTicket[]) => tickets.filter(t => t.status === 'NEW')
   .map(t => ({ id: t.id, department_name: t.department_name, batch_no: t.batch_no, lines_not_ready: t.lines_not_ready }));
 
 export async function appendTicketAudit(client: PoolClient, auth: AuthContext, ticketId: string, orderId: string,
@@ -398,9 +392,10 @@ export async function appendTicketAudit(client: PoolClient, auth: AuthContext, t
  * DONE, the audit ORDER / DONE (`via` RIDER_HANDOVER for a hand-over).
  */
 export async function markDoneInTransaction(client: PoolClient, auth: AuthContext, input: {
-  orderId: string; kitchenStatusBefore: string; tickets: LockedTicket[]; via?: 'RIDER_HANDOVER';
+  orderId: string; kitchenStatusBefore: string; tickets: LockedTicket[]; via?: 'RIDER_HANDOVER' | 'CANCEL';
 }): Promise<void> {
-  const open = input.tickets.filter(ticket => ticket.status !== 'READY');
+  // POS-5: only NEW tickets are forced Ready (a CANCELLED ticket stays CANCELLED).
+  const open = input.tickets.filter(ticket => ticket.status === 'NEW');
   if (open.length > 0) {
     const lines = (await client.query<{ id: string; ticket_id: string }>({
       name: 'pos2-handover-lines',

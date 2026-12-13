@@ -16,7 +16,7 @@ export interface LiveChange {
 }
 
 /** Entity types a client may ask for in X-Live-Topics. */
-export const LIVE_TOPICS = ['TRANSFER', 'REQUISITION', 'COUNT', 'STOCK_POSITION', 'MENU', 'POS_ORDER', 'KDS_TICKET', 'POS_RIDER'] as const;
+export const LIVE_TOPICS = ['TRANSFER', 'REQUISITION', 'COUNT', 'STOCK_POSITION', 'MENU', 'POS_ORDER', 'KDS_TICKET', 'POS_RIDER', 'KDS_SPARE'] as const;
 export const TOPIC_PERMISSION: Record<string, string> = {
   TRANSFER: 'transfer.view', REQUISITION: 'requisition.view', COUNT: 'count.view', STOCK_POSITION: 'stock.view',
   // POS-1 (pos-1-contract.md 6.1): one branch-wide signal, no location (a Kitchen user never receives it).
@@ -25,9 +25,13 @@ export const TOPIC_PERMISSION: Record<string, string> = {
   POS_ORDER: 'pos.order.view', KDS_TICKET: 'kds.ticket.view',
   // POS-4 (pos-4-contract.md 11.2): one row per rider (what he owes now), branch-wide, no location.
   POS_RIDER: 'pos.rider.view',
+  // POS-5 (pos-5-contract.md 10.4): one row per spare, scoped to its department like KDS_TICKET.
+  KDS_SPARE: 'kds.ticket.view',
 };
 /** The only type a department screen (STATION) may hold (9.2, security review MINOR 7). */
-const STATION_TOPICS: readonly string[] = ['KDS_TICKET'];
+const STATION_TOPICS: readonly string[] = ['KDS_TICKET', 'KDS_SPARE'];
+/** Department-scoped types: a STATION receives only its own department's rows (fails closed). */
+const DEPARTMENT_TYPES: readonly string[] = ['KDS_TICKET', 'KDS_SPARE'];
 
 /**
  * The one rule of who may receive a change (design 5): same branch, the view
@@ -39,7 +43,7 @@ const STATION_TOPICS: readonly string[] = ['KDS_TICKET'];
 export function canSeeChange(context: AuthContext, kitchenSet: readonly string[] | null, change: LiveChange): boolean {
   // POS-2 (9.2): a department screen sees only its own department's tickets; fails closed.
   if (context.role === 'STATION') {
-    return change.type === 'KDS_TICKET' && !!context.posDepartmentId && change.department_id === context.posDepartmentId
+    return DEPARTMENT_TYPES.includes(change.type) && !!context.posDepartmentId && change.department_id === context.posDepartmentId
       && change.branch_id === context.branchId && !!context.permissions?.has(change.view_permission);
   }
   if (change.branch_id !== context.branchId) return false;

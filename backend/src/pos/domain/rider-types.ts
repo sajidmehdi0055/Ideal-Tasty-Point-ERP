@@ -20,6 +20,8 @@ export interface Rider { id: string; name: string; phone: string; note: string |
 export interface RiderRow extends Rider {
   out_orders: number; orders_due: Money; change_out: Money; outstanding: Money;
   oldest_handed_at: string | null; next_due_at: string | null;
+  /** POS-5 (PKQ-70): owes from write-offs ("0.00" when none); not in the POS_RIDER live row (10.3: unchanged shape). */
+  debt: Money;
   live_version: string;
 }
 
@@ -31,7 +33,8 @@ export interface RiderHandover {
   handed_at: string; due_at: string; handed_by_name: string;
   paid_before: boolean;
   subtotal: Money | null; delivery_charge: Money | null; tax: (TaxSetting & { amount: Money }) | null; amount_due: Money;
-  status: 'OUT' | 'SETTLED'; settled_at: string | null;
+  /** POS-5 (6.9): + CANCELLED (its order cancelled whole), WRITTEN_OFF (a write-off). */
+  status: 'OUT' | 'SETTLED' | 'CANCELLED' | 'WRITTEN_OFF'; settled_at: string | null;
   business_date: string;
   receipt: { id: string; receipt_number: number; received_by_name: string; counter_name: string } | null;
 }

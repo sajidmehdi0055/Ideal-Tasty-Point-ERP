@@ -102,6 +102,22 @@ export const createOrderSchema = z.object({
     reason: freeText(200, 'Reason').refine(value => value !== null && codePoints(value) >= 3 && codePoints(value) <= 200, 'Reason: 3 … 200 characters')
       .transform(value => value as string),
   }).strict().optional(),
+  /**
+   * POS-5 (pos-5-contract.md 5.2, O-17): an order discount given with the order, only by a holder of
+   * pos.discount.approve (a Cashier asks after Send); written right after the order insert.
+   */
+  discount: z.object({
+    kind: z.enum(['AMOUNT', 'PERCENT']),
+    value: shownMoney.refine(value => value !== '0.00', 'must be more than 0'),
+    reason: freeText(200, 'Reason').refine(value => value !== null && codePoints(value) >= 3 && codePoints(value) <= 200, 'Reason: 3 … 200 characters')
+      .transform(value => value as string),
+    expected_amount: shownMoney,
+  }).strict().superRefine((value, ctx) => {
+    const [whole, fraction = ''] = value.value.split('.');
+    const hundredths = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
+    if (value.kind === 'PERCENT' && hundredths > 10_000) ctx.addIssue({ code: 'custom', path: ['value'], message: 'A percent is 0.01 … 100.00' });
+    if (value.kind === 'AMOUNT' && hundredths > 10_000_000) ctx.addIssue({ code: 'custom', path: ['value'], message: 'An amount is at most 100000.00' });
+  }).optional(),
 }).strict().superRefine((value, ctx) => {
   const issue = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
   const has = (field: unknown) => field !== undefined && field !== null;

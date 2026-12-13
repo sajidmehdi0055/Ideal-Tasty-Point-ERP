@@ -264,6 +264,8 @@ describe('STATION permissions: only kds.* (4.3)', () => {
     expect((await h.ok('Owner', 'GET', '/api/permissions')).json().roles.CASHIER).toEqual(['menu.view', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
       // POS-3 (pos-3-contract.md 4.1, migration 202612140010 part 16).
       'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'customer.view', 'customer.credit.collect',
+      // POS-5 (pos-5-contract.md 4.1, migration 202612160010 part 15).
+      'pos.discount.request', 'pos.cancel.request', 'pos.refund.request',
       // POS-4 (pos-4-contract.md 4.1, migration 202612150010 part 14).
       'pos.rider.view', 'pos.delivery.handover', 'pos.rider.receive', 'pos.delivery.charge.edit']);
   });
@@ -342,7 +344,7 @@ describe('database guards of the session class (2.2 part 3) and of the ticket au
     const client = await h.admin.connect();
     try {
       await client.query('BEGIN');
-      await client.query(`INSERT INTO pos_business_day (id, branch_id, business_date, opened_by) VALUES ($1, $2, current_date, $3)`, [day, BRANCH, h.users.Owner!.id]);
+      await client.query(`INSERT INTO pos_business_day (id, branch_id, business_date, opened_by) VALUES ($1, $2, (now() AT TIME ZONE 'Asia/Karachi')::date, $3)`, [day, BRANCH, h.users.Owner!.id]);
       await client.query(`INSERT INTO pos_order_counter (branch_id, last_order_number) VALUES ($1, 1)`, [BRANCH]);
       await client.query(`INSERT INTO pos_order (id, branch_id, order_number, business_day_id, order_type, pos_table_id, pos_counter_id, taken_by, items_total, token_no)
         VALUES ($1, $2, 1, $3, 'TAKEAWAY', NULL, $4, $5, 100, 1)`, [order, BRANCH, day, counter, h.users.Owner!.id]);

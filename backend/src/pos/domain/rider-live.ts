@@ -23,8 +23,10 @@ export const POS_RIDER_MAX_FIELD_BYTES = 1024;
 
 /** The POS_RIDER live fields of a rider row (validated); without the note when the row would exceed 1 KB. */
 export function posRiderFields(row: RiderRow): Record<string, unknown> {
-  const { live_version: _version, ...fields } = row;
+  // POS-5 (pos-5-contract.md 10.3): the live row keeps its POS-4 shape; the debt is read with the rider.
+  const { live_version: _version, debt: _debt, ...fields } = row;
   void _version;
+  void _debt;
   const full = posRiderLiveFields.parse(fields);
   if (jsonbTextBytes(full) + 40 <= POS_RIDER_MAX_FIELD_BYTES) return full;
   return posRiderLiveFields.parse({ ...fields, note: null, note_omitted: true });

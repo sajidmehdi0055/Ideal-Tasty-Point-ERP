@@ -1,7 +1,10 @@
 import type { PoolClient } from 'pg';
-import { computeBill, splitBalance } from '../domain/bill-math.js';
+import { computeBill, money, splitBalance } from '../domain/bill-math.js';
+import { paisa } from '../domain/schemas.js';
 import type { Bill, BillPayment, BillSettings, Receipt, ReceiptLine, TaxSetting } from '../domain/pay-types.js';
 import { settingsOf } from './bill-write.js';
+import { readDiscounts, readOrderMoney, readRefundBriefsOfBill } from './pos5-sql.js';
+import type { Discount } from '../domain/approval-types.js';
 import { ts } from './sql-time.js';
 
 /**
@@ -11,7 +14,7 @@ import { ts } from './sql-time.js';
  */
 type Db = Pick<PoolClient, 'query'>;
 
-interface BillDb extends Omit<Bill, 'tax'> {
+interface BillDb extends Omit<Bill, 'tax' | 'discounts' | 'refunds'> {
   tax_mode: TaxSetting['mode'] | null; tax_rate: string | null; tax_label: string | null; tax_amount: string;
 }
 
@@ -32,25 +35,36 @@ const BILL_SELECT = `SELECT b.id, b.bill_number::int AS bill_number, 'PAID' AS s
   b.delivery_charge::text AS delivery_charge,
   EXISTS (SELECT 1 FROM pos_delivery_charge_change dc WHERE dc.order_id = b.order_id) AS delivery_charge_changed,
   (SELECT a.name FROM pos_delivery_area a WHERE a.id = o.delivery_area_id) AS delivery_area_name,
-  (SELECT t.receipt_number::int FROM pos_rider_settlement t WHERE t.id = b.rider_settlement_id) AS rider_receipt_number
+  (SELECT t.receipt_number::int FROM pos_rider_settlement t WHERE t.id = b.rider_settlement_id) AS rider_receipt_number,
+  b.cancelled_total::text AS cancelled_total,
+  (SELECT COALESCE(sum(r.amount), 0)::numeric(14,2)::text FROM pos_refund r WHERE r.bill_id = b.id) AS refunded_total
 FROM pos_bill b
 JOIN pos_order o ON o.id = b.order_id
 JOIN pos_counter c ON c.id = b.pos_counter_id
 JOIN app_user pu ON pu.id = b.paid_by`;
 
-function toBill(row: BillDb): Bill {
+/** POS-5 (6.2, 13): the discount lines a bill or receipt prints ("Discount 10 %", "Discount · Pizza Large"); no reason. */
+export function discountLines(discounts: Discount[]): { label: string; amount: string }[] {
+  return discounts.filter(d => d.status === 'ACTIVE' && d.counted_amount !== '0.00').map(d => ({
+    label: d.line_label ? `Discount · ${d.line_label.replace(/^[0-9]+ × /, '')}` : d.kind === 'PERCENT' ? `Discount ${d.value.replace(/\.00$/, '')} %` : 'Discount',
+    amount: d.counted_amount,
+  }));
+}
+
+async function toBill(db: Db, row: BillDb): Promise<Bill> {
   const { tax_mode: mode, tax_rate: rate, tax_label: label, tax_amount: amount, ...rest } = row;
-  return { ...rest, tax: mode ? { mode, rate: rate!, label: label!, amount } : null };
+  const discounts = row.discount_total === '0.00' ? [] : discountLines(await readDiscounts(db, row.order_id));
+  return { ...rest, tax: mode ? { mode, rate: rate!, label: label!, amount } : null, discounts, refunds: await readRefundBriefsOfBill(db, row.id) };
 }
 
 export async function readBill(db: Db, branchId: string, id: string): Promise<Bill | null> {
-  const row = (await db.query<BillDb>({ name: 'pos3-bill', text: `${BILL_SELECT} WHERE b.id = $1 AND b.branch_id = $2`, values: [id, branchId] })).rows[0];
-  return row ? toBill(row) : null;
+  const row = (await db.query<BillDb>({ name: 'pos5-bill', text: `${BILL_SELECT} WHERE b.id = $1 AND b.branch_id = $2`, values: [id, branchId] })).rows[0];
+  return row ? toBill(db, row) : null;
 }
 
 export async function readBillOfOrder(db: Db, orderId: string): Promise<Bill | null> {
-  const row = (await db.query<BillDb>({ name: 'pos3-bill-of-order', text: `${BILL_SELECT} WHERE b.order_id = $1`, values: [orderId] })).rows[0];
-  return row ? toBill(row) : null;
+  const row = (await db.query<BillDb>({ name: 'pos5-bill-of-order', text: `${BILL_SELECT} WHERE b.order_id = $1`, values: [orderId] })).rows[0];
+  return row ? toBill(db, row) : null;
 }
 
 interface OrderPrintDb {
@@ -63,13 +77,22 @@ interface OrderPrintDb {
   handover: {
     rider_name: string; status: 'OUT' | 'SETTLED'; paid_before: boolean; subtotal: string | null; delivery_charge: string | null;
     tax_mode: TaxSetting['mode'] | null; tax_rate: string | null; tax_label: string | null; tax_amount: string | null; amount_due: string;
+    cancelled_total: string; discount_total: string;
   } | null;
 }
 
-/** The order part of a receipt and the current bill settings (one statement). */
-async function readOrderPrint(db: Db, orderId: string): Promise<OrderPrintDb> {
+/** POS-5 (6.2): a receipt prints what was left of each line (at payment, or now); fully cancelled lines are left out. */
+const leftLines = (lines: (ReceiptLine & { left: number })[]): ReceiptLine[] => lines.filter(line => line.left > 0).map(({ left, ...line }) => ({
+  ...line, quantity: left,
+  line_total: line.kind === 'ITEM' && left !== line.quantity
+    ? money((paisa(line.unit_price) + line.addons.reduce((n, a) => n + paisa(a.unit_price), 0n)) * BigInt(left))
+    : line.line_total,
+}));
+
+/** The order part of a receipt and the current bill settings (one statement); lines with what was left at `at` (null: now). */
+async function readOrderPrint(db: Db, orderId: string, at: string | null = null): Promise<OrderPrintDb> {
   return (await db.query<OrderPrintDb>({
-    name: 'pos4-order-print',
+    name: 'pos5-order-print',
     text: `SELECT o.order_number::int AS order_number, o.token_no, o.order_type, tb.name AS table_name, o.customer_name,
                   CASE WHEN o.order_type = 'DELIVERY' THEN o.customer_phone END AS customer_phone,
                   CASE WHEN o.order_type = 'DELIVERY' THEN o.delivery_address END AS delivery_address,
@@ -78,7 +101,10 @@ async function readOrderPrint(db: Db, orderId: string): Promise<OrderPrintDb> {
                               'size_name', l.size_name, 'size_name_ur', l.size_name_ur, 'part_label', l.part_label,
                               'addons', COALESCE((SELECT jsonb_agg(jsonb_build_object('name', a.name, 'name_ur', a.name_ur, 'unit_price', a.unit_price::text)
                                                    ORDER BY a.sort_order, a.name) FROM pos_order_line_addon a WHERE a.line_id = l.id), '[]'::jsonb),
-                              'unit_price', l.unit_price::text, 'line_total', l.line_total::text) ORDER BY l.line_no)
+                              'unit_price', l.unit_price::text, 'line_total', l.line_total::text,
+                              'left', l.quantity - (SELECT COALESCE(sum(cl.quantity), 0) FROM pos_cancellation_line cl
+                                JOIN pos_cancellation c ON c.id = cl.cancellation_id
+                                WHERE cl.line_id = l.id AND c.refund_id IS NULL AND ($2::timestamptz IS NULL OR c.created_at <= $2))) ORDER BY l.line_no)
                             FROM pos_order_line l WHERE l.order_id = o.id), '[]'::jsonb) AS lines,
                   ${ts('clock_timestamp()')} AS printed_at,
                   s.tax_mode, s.tax_rate::text AS tax_rate, s.tax_label, s.receipt_header, s.receipt_footer,
@@ -87,7 +113,8 @@ async function readOrderPrint(db: Db, orderId: string): Promise<OrderPrintDb> {
                   EXISTS (SELECT 1 FROM pos_delivery_charge_change dc WHERE dc.order_id = o.id) AS delivery_charge_changed,
                   (SELECT jsonb_build_object('rider_name', r.name, 'status', h.status, 'paid_before', h.paid_before, 'subtotal', h.subtotal::text,
                             'delivery_charge', h.delivery_charge::text, 'tax_mode', h.tax_mode, 'tax_rate', h.tax_rate::text, 'tax_label', h.tax_label,
-                            'tax_amount', h.tax_amount::text, 'amount_due', h.amount_due::text)
+                            'tax_amount', h.tax_amount::text, 'amount_due', h.amount_due::text, 'cancelled_total', h.cancelled_total::text,
+                            'discount_total', h.discount_total::text)
                      FROM pos_rider_handover h JOIN pos_rider r ON r.id = h.rider_id WHERE h.order_id = o.id) AS handover
            FROM pos_order o
            JOIN pos_counter c ON c.id = o.pos_counter_id
@@ -96,7 +123,7 @@ async function readOrderPrint(db: Db, orderId: string): Promise<OrderPrintDb> {
            LEFT JOIN pos_setting s ON s.branch_id = o.branch_id
            LEFT JOIN pos_delivery_area a ON a.id = o.delivery_area_id
            WHERE o.id = $1`,
-    values: [orderId],
+    values: [orderId, at],
   })).rows[0]!;
 }
 
@@ -107,7 +134,7 @@ async function readOrderPrint(db: Db, orderId: string): Promise<OrderPrintDb> {
  * (re-review N-1), never today's balance.
  */
 export async function billReceipt(db: Db, bill: Bill, options: { duplicate: boolean }): Promise<Receipt> {
-  const print = await readOrderPrint(db, bill.order_id);
+  const print = await readOrderPrint(db, bill.order_id, bill.paid_at);
   const credit = bill.payments.find(p => p.method_kind === 'CREDIT');
   let creditBlock: Receipt['credit'] = null;
   if (credit) {
@@ -128,7 +155,8 @@ export async function billReceipt(db: Db, bill: Bill, options: { duplicate: bool
     header: print.receipt_header ?? null, footer: print.receipt_footer ?? null, bill_number: bill.bill_number,
     order_number: print.order_number, token_no: print.token_no, order_type: print.order_type, table_name: print.table_name,
     customer_name: print.customer_name, customer_phone: print.customer_phone, delivery_address: print.delivery_address,
-    counter_name: bill.counter_name, cashier_name: bill.paid_by_name, taken_by_name: print.taken_by_name, lines: print.lines,
+    counter_name: bill.counter_name, cashier_name: bill.paid_by_name, taken_by_name: print.taken_by_name,
+    lines: leftLines(print.lines as (ReceiptLine & { left: number })[]), cancelled_total: bill.cancelled_total, discounts: bill.discounts,
     subtotal: bill.subtotal, discount_total: bill.discount_total, tax: bill.tax, total: bill.total,
     payments: bill.payments.map((p: BillPayment) => ({
       method_name: p.method_name, method_kind: p.method_kind, amount: p.amount, reference: p.reference, tendered: p.tendered,
@@ -151,9 +179,11 @@ export async function unpaidReceipt(db: Db, orderId: string): Promise<Receipt> {
   const print = await readOrderPrint(db, orderId);
   const settings: BillSettings = settingsOf(print);
   const out = print.handover && print.handover.status === 'OUT' && !print.handover.paid_before ? print.handover : null;
+  const now = await readOrderMoney(db, orderId);
   const figures = out
-    ? { subtotal: out.subtotal!, delivery_charge: out.delivery_charge!, discount_total: '0.00', tax_amount: out.tax_amount!, total: out.amount_due }
-    : computeBill(print.items_total, settings.tax, print.delivery_charge);
+    ? { subtotal: out.subtotal!, delivery_charge: out.delivery_charge!, discount_total: out.discount_total, cancelled_total: out.cancelled_total,
+      tax_amount: out.tax_amount!, total: out.amount_due }
+    : computeBill(print.items_total, settings.tax, print.delivery_charge, now.cancelled, now.discount);
   const tax = out
     ? (out.tax_mode ? { mode: out.tax_mode, rate: out.tax_rate!, label: out.tax_label!, amount: out.tax_amount! } : null)
     : (settings.tax ? { ...settings.tax, amount: figures.tax_amount } : null);
@@ -162,7 +192,9 @@ export async function unpaidReceipt(db: Db, orderId: string): Promise<Receipt> {
     footer: settings.receipt_footer, bill_number: null, order_number: print.order_number, token_no: print.token_no, order_type: print.order_type,
     table_name: print.table_name, customer_name: print.customer_name, customer_phone: print.customer_phone,
     delivery_address: print.delivery_address, counter_name: print.counter_name, cashier_name: null, taken_by_name: print.taken_by_name,
-    lines: print.lines, subtotal: figures.subtotal, discount_total: figures.discount_total,
+    lines: leftLines(print.lines as (ReceiptLine & { left: number })[]), cancelled_total: figures.cancelled_total,
+    discounts: figures.discount_total === '0.00' ? [] : discountLines(await readDiscounts(db, orderId)),
+    subtotal: figures.subtotal, discount_total: figures.discount_total,
     tax, total: figures.total, payments: [], change_due: '0.00',
     paid_at: null, credit: null,
     delivery_charge: figures.delivery_charge, delivery_charge_changed: print.delivery_charge_changed,

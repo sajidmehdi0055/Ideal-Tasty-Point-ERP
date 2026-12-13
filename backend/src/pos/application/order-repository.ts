@@ -4,6 +4,7 @@ import type { AddLinesInput, CreateOrderInput, DaysQuery, OrdersQuery } from '..
 import type { DayCloseInput } from '../domain/rider-schemas.js';
 import type { BusinessDay, KdsBoard, KdsTicket, PosOrder, PosOrderRow, PosStart } from '../domain/order-types.js';
 import type { MenuItemRow, Versioned } from '../domain/types.js';
+import type { Spare } from '../domain/approval-types.js';
 
 /** A create / add-items answer: the order, the menu version read, and whether it is a replay of a stored request. */
 export interface OrderAnswer { order: PosOrder; menuVersion: string; replay: boolean }
@@ -39,4 +40,7 @@ export interface PosOrderRepository {
   board(departmentId: string | null, stationDepartment: string | null, auth: AuthContext): Promise<KdsBoard>;
   ticket(id: string, departmentScope: string | null, auth: AuthContext): Promise<KdsTicket>;
   markLines(action: 'READY' | 'RECALL', id: string, lineIds: string[] | undefined, departmentScope: string | null, auth: AuthContext): Promise<KdsTicket>;
+  /** POS-5 (pos-5-contract.md 6.8, 6.13): "Seen" on a cancel, "Use spare". */
+  ackCancel(id: string, departmentScope: string | null, auth: AuthContext): Promise<{ ticket: KdsTicket | null }>;
+  useSpare(id: string, lineId: string, departmentScope: string | null, auth: AuthContext): Promise<{ ticket: KdsTicket; spare: Spare }>;
 }
