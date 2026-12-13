@@ -342,7 +342,15 @@ function itemLabel(movement: StockMovementRow) {
   return `${movement.item_name} (${movement.item_code})`;
 }
 
-function Reason({ reason }: { reason: string | null }) {
+function Reason({ reason, batchNumber }: { reason: string | null; batchNumber?: string | null | undefined }) {
+  // RCP-1 / PRD-0 12.7: a batch movement names its batch ("PB-000123").
+  if (batchNumber) {
+    return (
+      <Link to="/stock/batches" title="Open batches" className="font-medium text-ink underline-offset-2 hover:underline">
+        {batchNumber}
+      </Link>
+    );
+  }
   if (!reason) return <span className="text-ink-muted">—</span>;
   // ADR-0019 D-04 (design 4, Stock ledger): a count adjustment links to its count.
   const count = COUNT_REASON_PATTERN.exec(reason);
@@ -398,7 +406,7 @@ function MovementGroup({ label, movements, locationName, isVisible, density }: M
             ) : null}
             {isVisible('reason') ? (
               <DataCell>
-                <Reason reason={movement.reason} />
+                <Reason reason={movement.reason} batchNumber={movement.batch_number} />
               </DataCell>
             ) : null}
           </DataRow>
@@ -430,9 +438,9 @@ function MovementCards({ movements, showItem, locationName }: CardsProps) {
               <span className="text-[13px] text-ink">{locationName(movement)}</span>
               <SignedQuantity value={movement.quantity_delta} unit={movement.base_uom} />
             </div>
-            {movement.reason ? (
+            {movement.reason || movement.batch_number ? (
               <p className="break-words text-[13px] text-ink-secondary">
-                <Reason reason={movement.reason} />
+                <Reason reason={movement.reason} batchNumber={movement.batch_number} />
               </p>
             ) : null}
           </li>

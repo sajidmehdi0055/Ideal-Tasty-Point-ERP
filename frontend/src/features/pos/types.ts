@@ -10,7 +10,11 @@ export interface SetupRow {
   // pos_counter, pos_table
   id: string; name: string; sort_order: number; active: boolean; created_at: string; updated_at: string;
 }
-export interface DepartmentRow extends SetupRow { active_item_count: number } // active ITEM items in it
+export interface DepartmentRow extends SetupRow {
+  active_item_count: number; // active ITEM items in it
+  /** RCP-1 (rcp-1-prd-0-contract 6.2, 8.2, 8.6): the KITCHEN stock location of the department; null = not linked. */
+  stock_location_id: string | null;
+}
 export interface CategoryRow {
   id: string; name: string; name_ur: string | null; sort_order: number; active: boolean;
   active_item_count: number; // active items and deals in it
@@ -111,6 +115,8 @@ export interface SellingMenu {
 // ---------------------------------------------------------------------------
 export interface SetupInput { name: string; sort_order?: number }
 export interface SetupPatch { name?: string; sort_order?: number; active?: boolean }
+/** RCP-1 8.6: `PATCH /api/pos/departments/:id` also takes the stock location (or null to clear it). */
+export interface DepartmentPatch extends SetupPatch { stock_location_id?: string | null }
 export interface CategoryInput { name: string; name_ur?: string | null; sort_order?: number }
 export interface CategoryPatch { name?: string; name_ur?: string | null; sort_order?: number; active?: boolean }
 

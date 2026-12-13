@@ -39,8 +39,9 @@ export interface Notification {
   /**
    * POS-3 (pos-3-contract 9.2): POS_CREDIT_REQUEST for the credit approval over a customer's limit.
    * POS-4 (pos-4-contract 9.3): POS_RIDER_HANDOVER for "Rider late" (INFO, link only, no amount, no customer).
+   * RCP-1 (rcp-1-prd-0-contract 10): RECIPE_CHANGE for a recipe change waiting for an Owner (entity id = the version id).
    */
-  entity_type: 'REQUISITION' | 'TRANSFER' | 'COUNT' | 'STOCK_POSITION' | 'POS_CREDIT_REQUEST' | 'POS_RIDER_HANDOVER';
+  entity_type: 'REQUISITION' | 'TRANSFER' | 'COUNT' | 'STOCK_POSITION' | 'POS_CREDIT_REQUEST' | 'POS_RIDER_HANDOVER' | 'RECIPE_CHANGE';
   entity_id: string;
   payload: Record<string, unknown>;
   occurrences: number;
@@ -68,7 +69,12 @@ export const ACTION_PERMISSION: Record<string, PermissionCode> = {
   'requisition.approval_needed': 'requisition.approve',
   // POS-3 (pos-3-contract 9.2): no lock-screen token; the buttons call the normal decision API with the P1a headers.
   'pos.credit_approval_needed': 'pos.credit.approve',
+  // RCP-1 (rcp-1-prd-0-contract 10): both buttons open the review read fresh; no lock-screen decision.
+  'recipe.change_approval_needed': 'recipe.approve',
 };
+
+/** RCP-1: a recipe change waiting for an Owner (payload without quantities or costs; the note only in-app). */
+export const RECIPE_APPROVAL_EVENT = 'recipe.change_approval_needed';
 
 /** POS-3: the credit approval over a customer's limit (its payload carries the amounts, O-10). */
 export const CREDIT_APPROVAL_EVENT = 'pos.credit_approval_needed';
