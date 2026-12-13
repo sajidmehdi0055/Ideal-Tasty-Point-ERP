@@ -201,4 +201,13 @@ describe('Batches (12.6) at 360 px', () => {
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reverse' }));
     expect(await screen.findByText(/Only the Owner or Manager can take it back now/)).toBeInTheDocument();
   });
+
+  it('the ledger link (contract 20) opens that kitchen and that day, with the batch marked', async () => {
+    const api = stubApi(rcpRoutes({ 'GET /api/inventory/locations': () => json(LOCATIONS), 'GET /api/inventory/batches': () => json([batchRow({ location: { id: 'loc-pizza', name: 'Pizza' } })]) }));
+    renderRcp(fakeUser('OWNER'), '/stock/batches?kitchen=loc-pizza&date=2026-12-10&batch=PB-000123');
+    const row = await screen.findByTestId('batch-PB-000123');
+    expect(row).toHaveAttribute('aria-current', 'true');
+    const query = api.calls('GET', '/api/inventory/batches').at(-1)!.url.searchParams;
+    expect([query.get('location_id'), query.get('date_from'), query.get('date_to')]).toEqual(['loc-pizza', '2026-12-10', '2026-12-10']);
+  });
 });

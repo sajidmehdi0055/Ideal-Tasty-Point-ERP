@@ -82,6 +82,7 @@ export function movement(
     ledger_seq: null,
     ...item,
     location_name: loc.name,
+    batch_number: null,
   };
 }
 

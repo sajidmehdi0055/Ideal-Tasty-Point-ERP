@@ -127,6 +127,7 @@ export function summaryOf(value: RecipeVersion): RecipeVersionSummary {
 export const CHANGE_V4: RecipeChangeRow = {
   version_id: 'v4', target: TARGET_LARGE, version_no: 4, base_version_no: 3, change_note: V4_PENDING.change_note, proposed_by_name: 'Kashif',
   proposed_role: 'MANAGER', proposed_at: T1, lines_added: 1, lines_removed: 0, lines_changed: 1, status: 'PENDING',
+  decided_by_name: null, decision_note: null,
 };
 
 export const RATES: RecipeRate[] = [

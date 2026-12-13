@@ -60,11 +60,11 @@ export interface StockMovementRow extends StockMovement {
   location_name: string;
   /**
    * RCP-1 / PRD-0 8.8: the batch number (`PB-000123`) of a PRODUCTION_OUTPUT /
-   * PRODUCTION_REVERSAL row ("the row's document reference"). The field name
-   * is not fixed in the contract's shapes (8.2): optional until the Master
-   * confirms it.
+   * PRODUCTION_REVERSAL row ("the row's document reference"); null for every
+   * other row. Master-agreed addition (contract 8.8, 20): the backend always
+   * sends the field.
    */
-  batch_number?: string | null;
+  batch_number: string | null;
 }
 
 /** Server filters of the movements list; `cursor` asks for the page after an earlier one. */

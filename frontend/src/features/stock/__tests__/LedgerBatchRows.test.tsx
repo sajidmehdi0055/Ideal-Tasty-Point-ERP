@@ -32,7 +32,7 @@ describe('Stock ledger: batch movements', () => {
     renderWithProviders(<StockLedgerPage />, 'OWNER');
     await userEvent.click(await screen.findByRole('tab', { name: 'Movements' }));
     const link = await screen.findByRole('link', { name: 'PB-000123' });
-    expect(link).toHaveAttribute('href', '/stock/batches');
+    expect(link).toHaveAttribute('href', `/stock/batches?kitchen=${LOWER.id}&date=2026-12-13&batch=PB-000123`);
     const row = link.closest('[role="row"], tr') as HTMLElement;
     expect(row).toHaveTextContent('Batch made');
     expect((screen.getByRole('link', { name: 'PB-000124' }).closest('[role="row"], tr') as HTMLElement)).toHaveTextContent('Batch reversed');

@@ -96,11 +96,15 @@ describe('Recipes list (12.1)', () => {
 });
 
 describe('My changes (12.3, PKQ-74)', () => {
-  it('a Manager sees his changes with their outcome and opens one (who decided and the note come with the review)', async () => {
+  it('a Manager sees his changes with their outcome, who decided and the note, and opens one', async () => {
     const api = stubApi(
       rcpRoutes({
         'GET /api/inventory/recipe-changes': ({ url }) =>
-          json(url.searchParams.get('status') === 'DECIDED' ? [{ ...CHANGE_V4, status: 'REJECTED' }] : [CHANGE_V4]),
+          json(
+            url.searchParams.get('status') === 'DECIDED'
+              ? [{ ...CHANGE_V4, status: 'REJECTED', decided_by_name: 'Imran Ahmed', decision_note: 'Cheese too high' }]
+              : [CHANGE_V4],
+          ),
       }),
     );
     const user = userEvent.setup();
@@ -111,9 +115,11 @@ describe('My changes (12.3, PKQ-74)', () => {
     expect(change).toHaveTextContent('v4 ← v3');
     expect(change).toHaveTextContent('Waiting');
     expect(change).toHaveTextContent('+1 −0 ~1');
+    expect(within(change).queryByTestId('change-decision')).not.toBeInTheDocument();
     expect(api.calls('GET', '/api/inventory/recipe-changes')[0]!.url.searchParams.get('mine')).toBe('true');
     await user.click(screen.getByRole('tab', { name: 'Decided' }));
     expect(await screen.findByText('Rejected')).toBeInTheDocument();
+    expect(screen.getByTestId('change-decision')).toHaveTextContent('Rejected by Imran Ahmed: Cheese too high');
     await user.click(screen.getByTestId('change-v4'));
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByTestId('recipe-review')).toBeInTheDocument();

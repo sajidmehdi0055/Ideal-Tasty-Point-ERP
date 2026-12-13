@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Badge, Button, EmptyState, ErrorState, LoadingState, LoadMore, Modal, NoAccessState, useToast } from '../../../design-system/components';
 import { CheckIcon, CircleAlertIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
@@ -30,6 +31,8 @@ import type { BatchItem, BatchRow } from './types';
  * "Send to department" (the transfer dialog filled) and "New batch"; the
  * day's list with Reverse when `can_reverse` (a reason; never edited).
  * Owner / Manager also filter by date range, kitchen and item.
+ * The ledger's batch link (contract 20) opens `?kitchen=&date=&batch=`: that
+ * kitchen and that day (Owner / Manager; others see today), the batch marked.
  */
 export function BatchesPage() {
   const can = useCan();
@@ -44,6 +47,7 @@ const NOTE_MAX = 200;
 const QUANTITY_PATTERN = /^[0-9]{1,6}(\.[0-9]{1,6})?$/;
 const MAX_QUANTITY = 100_000n * 1_000_000n;
 const TILES = 8;
+const PLAIN_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function Bi({ text, className = '' }: { text: readonly [string, string]; className?: string }) {
   return (
@@ -59,8 +63,14 @@ function BatchesScreen() {
   const isKitchen = user.role === 'KITCHEN';
   const mayRecord = can('production.batch.record');
   const mayFilter = user.role === 'OWNER' || user.role === 'MANAGER';
+  const [params] = useSearchParams();
+  const linkedDate = params.get('date');
+  const linked = {
+    date: linkedDate && PLAIN_DATE.test(linkedDate) ? linkedDate : null,
+    batch: params.get('batch'),
+  };
   const [locations, setLocations] = useState<StockLocation[] | null>(null);
-  const [chosenKitchen, setChosenKitchen] = useState(() => safeStorageGet(localStorage, KITCHEN_KEY) ?? '');
+  const [chosenKitchen, setChosenKitchen] = useState(() => params.get('kitchen') ?? safeStorageGet(localStorage, KITCHEN_KEY) ?? '');
   const [listToken, setListToken] = useState(0);
 
   useEffect(() => {
@@ -132,7 +142,9 @@ function BatchesScreen() {
         />
       ) : null}
 
-      {kitchen ? <BatchList kitchen={kitchen} sendLocation={!isKitchen} mayFilter={mayFilter} token={listToken} /> : null}
+      {kitchen ? (
+        <BatchList kitchen={kitchen} sendLocation={!isKitchen} mayFilter={mayFilter} token={listToken} linkedDate={linked.date} linkedBatch={linked.batch} />
+      ) : null}
     </div>
   );
 }
@@ -416,7 +428,8 @@ function BatchEntry({
       {saving.status === 'error' ? (
         <p role="alert" className="flex items-start gap-2 rounded-control bg-danger-50 px-3 py-2 text-[13.5px] font-medium text-danger-700">
           <CircleAlertIcon className="mt-0.5 h-4 w-4 shrink-0" />
-          {saving.message}
+          {/* The code suffix ("403 · APPROVAL_ITEM_…") is one long word: let it wrap on a 360 px phone. */}
+          <span className="min-w-0 [overflow-wrap:anywhere]">{saving.message}</span>
         </p>
       ) : null}
       <Button className="min-h-14 text-[16px]" onClick={() => void save()} loading={busy} disabled={!ready || busy}>
@@ -426,10 +439,21 @@ function BatchEntry({
   );
 }
 
-function BatchList({ kitchen, sendLocation, mayFilter, token }: { kitchen: { id: string; name: string }; sendLocation: boolean; mayFilter: boolean; token: number }) {
+interface BatchListProps {
+  kitchen: { id: string; name: string };
+  sendLocation: boolean;
+  mayFilter: boolean;
+  token: number;
+  /** From the ledger's batch link: the movement's day, and the batch to mark. */
+  linkedDate: string | null;
+  linkedBatch: string | null;
+}
+
+function BatchList({ kitchen, sendLocation, mayFilter, token, linkedDate, linkedBatch }: BatchListProps) {
   const today = todayKarachi();
-  const [from, setFrom] = useState(today);
-  const [to, setTo] = useState(today);
+  const start = mayFilter && linkedDate && linkedDate <= today ? linkedDate : today;
+  const [from, setFrom] = useState(start);
+  const [to, setTo] = useState(start);
   const [itemId, setItemId] = useState('');
   const [reversing, setReversing] = useState<BatchRow | null>(null);
   const query = {
@@ -483,7 +507,12 @@ function BatchList({ kitchen, sendLocation, mayFilter, token }: { kitchen: { id:
       {rows.length > 0 ? (
         <ul className="flex flex-col divide-y divide-line rounded-card border border-line bg-canvas">
           {rows.map(row => (
-            <li key={row.id} className="flex items-start gap-3 px-3 py-2.5" data-testid={`batch-${row.batch_number}`}>
+            <li
+              key={row.id}
+              className={`flex items-start gap-3 px-3 py-2.5 ${row.batch_number === linkedBatch ? 'bg-primary-50' : ''}`}
+              aria-current={row.batch_number === linkedBatch ? 'true' : undefined}
+              data-testid={`batch-${row.batch_number}`}
+            >
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="flex flex-wrap items-center gap-1.5">
                   <span className="text-[14px] font-bold text-ink">{row.batch_number}</span>
@@ -604,7 +633,7 @@ export function ReverseBatchDialog({ batch, onClose, onReversed }: { batch: Batc
           />
         </label>
         {error ? (
-          <p role="alert" className="text-[13px] font-medium text-danger-700">
+          <p role="alert" className="text-[13px] font-medium text-danger-700 [overflow-wrap:anywhere]">
             {error}
           </p>
         ) : null}

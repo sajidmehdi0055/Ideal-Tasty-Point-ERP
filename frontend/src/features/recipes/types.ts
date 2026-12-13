@@ -105,6 +105,11 @@ export interface RecipeChangeRow {       // approval queue
   change_note: string | null; proposed_by_name: string; proposed_role: string; proposed_at: string;
   lines_added: number; lines_removed: number; lines_changed: number;
   status: RecipeVersionStatus;    // PENDING in the default view
+  // Master-agreed addition (2026-12-13, backend / frontend build): the deciding Owner and his note,
+  // filled only for an APPROVED (ACTIVE / REPLACED) or REJECTED change; null for PENDING and WITHDRAWN.
+  // The note is plain text under the same rules as decision_note (8.1).
+  decided_by_name: string | null;
+  decision_note: string | null;
 }
 
 export interface RecipeSaveBody {

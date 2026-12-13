@@ -327,8 +327,9 @@ const OUTCOME_LABEL: Record<RecipeChangeRow['status'], string> = {
 
 /**
  * 12.3 "My changes" (`GET /api/inventory/recipe-changes?mine=true`): the
- * proposer's changes with their outcome. Who decided and the decision note
- * are read with the change when it is opened (the queue row carries neither).
+ * proposer's changes with their outcome, who decided and the decision note
+ * ("Approved by … / Rejected by …: note"; the row's `decided_by_name` /
+ * `decision_note`, contract 8.2 Master-agreed addition).
  */
 function MyChanges() {
   const [status, setStatus] = useState<'PENDING' | 'DECIDED'>('PENDING');
@@ -402,6 +403,16 @@ export function ChangeRowButton({ row, onOpen, statusLabel, age }: { row: Recipe
       {row.change_note ? (
         <span dir="auto" className="text-[13px] text-ink">
           {row.change_note}
+        </span>
+      ) : null}
+      {row.decided_by_name ? (
+        <span className={`text-[13px] font-medium ${row.status === 'REJECTED' ? 'text-danger-700' : 'text-success-700'}`} data-testid="change-decision">
+          {row.status === 'REJECTED' ? 'Rejected' : 'Approved'} by {row.decided_by_name}
+          {row.decision_note ? (
+            <>
+              : <span dir="auto">{row.decision_note}</span>
+            </>
+          ) : null}
         </span>
       ) : null}
     </button>
