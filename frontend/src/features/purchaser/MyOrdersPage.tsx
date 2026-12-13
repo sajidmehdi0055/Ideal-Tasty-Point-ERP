@@ -115,9 +115,9 @@ function MyOrders() {
     ) : null;
 
   if (!rows) {
+    // 21 (QA MINOR-2): with no list kept, the card alone says the server cannot be reached (no banner repeating it).
     return (
       <div className="flex flex-col gap-3">
-        {banner}
         <div className="rounded-card border border-line bg-canvas">
           {status.kind === 'error' ? <ErrorState message={status.offline ? ORDERS_TEXT.offlineNoList : status.message} onRetry={reload} /> : <LoadingState label={ORDERS_TEXT.loading} />}
         </div>

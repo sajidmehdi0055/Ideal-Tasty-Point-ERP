@@ -9,7 +9,7 @@ import { isNewer, LIVE_REFETCH_DEBOUNCE_MS, useLiveRows, type LiveEvent } from '
 import { usePagedList } from '../../lib/paging';
 import { useExtraLiveTopics } from '../notifications/NotificationsProvider';
 import { describeStockError } from '../stock/format';
-import { getPurchase, listPurchases } from './api';
+import { getMyOrder, getPurchase, listPurchases } from './api';
 import type { PurchaserPurchaseLive } from './extra-types';
 import { money } from './format';
 import { PURCHASES_TEXT } from './messages';
@@ -149,6 +149,26 @@ function MyPurchaseDetail({ id, canRecord }: { id: string; canRecord: boolean })
     if (timer.current) clearTimeout(timer.current);
   }, []);
 
+  // 21 (QA note): a draft whose PO left his list (reassigned, or final) cannot be edited any more; 8.4 answers 404
+  // then. Only a 404 hides Edit (offline, the form itself says what it can).
+  const draftPoId = state.status === 'live' && state.purchase.status === 'DRAFT' && canRecord ? state.purchase.purchase_order_id : null;
+  const [offList, setOffList] = useState<string | null>(null);
+  useEffect(() => {
+    if (!draftPoId) return;
+    let ignore = false;
+    getMyOrder(draftPoId).then(
+      () => {
+        if (!ignore) setOffList(null);
+      },
+      (error: unknown) => {
+        if (!ignore && error instanceof ApiError && error.status === 404) setOffList(draftPoId);
+      },
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [draftPoId, token]);
+
   const reload = useCallback(() => setToken(value => value + 1), []);
   useLiveRows('PURCHASER_PURCHASE', {
     onData: (event: LiveEvent) => {
@@ -181,9 +201,13 @@ function MyPurchaseDetail({ id, canRecord }: { id: string; canRecord: boolean })
         <PurchaseDetailView purchase={purchase}>
           {canRecord && purchase.status === 'DRAFT' ? (
             <div className="grid grid-cols-2 gap-2">
-              <Link to={`/buy/purchases/${purchase.id}/edit`} className={getButtonClassName({ className: 'h-12 text-[15px]' })}>
-                {PURCHASES_TEXT.edit}
-              </Link>
+              {offList === purchase.purchase_order_id ? (
+                <p className="flex h-12 items-center text-[14px] font-medium text-ink-secondary">{PURCHASES_TEXT.noLongerOnList}</p>
+              ) : (
+                <Link to={`/buy/purchases/${purchase.id}/edit`} className={getButtonClassName({ className: 'h-12 text-[15px]' })}>
+                  {PURCHASES_TEXT.edit}
+                </Link>
+              )}
               <Button variant="secondary" className="h-12 text-[15px]" onClick={() => setCancelling(true)}>
                 {PURCHASES_TEXT.discard}
               </Button>

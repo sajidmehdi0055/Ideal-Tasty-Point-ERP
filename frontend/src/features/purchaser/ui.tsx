@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Badge, Modal, Spinner } from '../../design-system/components';
 import { CircleAlertIcon } from '../../design-system/icons';
 import { formatDateTime } from '../../lib/format';
@@ -126,6 +126,20 @@ export function PhotoViewer({ ids, start, onClose }: { ids: readonly string[]; s
   const [zoomedIndex, setZoomedIndex] = useState<number | null>(null);
   const zoomed = zoomedIndex === index;
   const setZoomed = (update: (value: boolean) => boolean) => setZoomedIndex(update(zoomed) ? index : null);
+  // 21 (QA note): the Left / Right arrow keys page through the photos, like Previous / Next.
+  const count = ids.length;
+  useEffect(() => {
+    if (count < 2) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.key === 'ArrowLeft') setIndex(i => Math.max(0, i - 1));
+      else if (event.key === 'ArrowRight') setIndex(i => Math.min(count - 1, i + 1));
+      else return;
+      event.preventDefault();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [count]);
   return (
     <Modal
       open

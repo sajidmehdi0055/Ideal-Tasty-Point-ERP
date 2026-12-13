@@ -7,7 +7,8 @@ import { fakeUser, jsonResponse, renderWithAuth } from '../../../test/auth';
 import { stubMatchMedia } from '../../../test/media';
 import { MyPurchaseDetailPage, MyPurchasesPage } from '../MyPurchasesPage';
 import { PurchaserPurchasesPage } from '../PurchaserPurchasesPage';
-import { NOW, purchase, purchaseRow, stubObjectUrls, stubServer } from './fixtures';
+import { PhotoStrip } from '../ui';
+import { NOW, order, PO_ID, purchase, purchaseRow, stubObjectUrls, stubServer } from './fixtures';
 
 const PURCHASER = fakeUser('PURCHASER');
 
@@ -75,6 +76,51 @@ describe('My purchases (13.5)', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel purchase' }));
     await waitFor(() => expect(screen.getByTestId('purchase-detail')).toHaveTextContent('Cancelled'));
     expect(server.requests('POST', '/api/purchaser/purchases/pur-1/cancel')[0]!.body).toEqual({ reason: 'Wrong rate' });
+  });
+});
+
+describe('A draft whose PO left his list (21, QA note)', () => {
+  const draft = purchase({ id: 'pur-d', status: 'DRAFT', submitted_at: null, photos: [] });
+  const renderDetail = () => renderWithAuth(
+    <Routes>
+      <Route path="/buy/purchases/:id" element={<MyPurchaseDetailPage />} />
+    </Routes>,
+    { user: PURCHASER, route: '/buy/purchases/pur-d' },
+  );
+
+  it('after reassignment (8.4 answers 404) Edit is hidden and "No longer on your list" shows; Discard stays', async () => {
+    stubServer({
+      'GET /api/purchaser/purchases/pur-d': draft,
+      [`GET /api/purchaser/orders/${PO_ID}`]: () => jsonResponse({ error: 'PURCHASE_ORDER_NOT_FOUND', message: 'Purchase order not found' }, 404),
+    });
+    renderDetail();
+    expect(await screen.findByText('No longer on your list')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeInTheDocument();
+  });
+
+  it('while the PO is still his, Edit stays', async () => {
+    const server = stubServer({ 'GET /api/purchaser/purchases/pur-d': draft, [`GET /api/purchaser/orders/${PO_ID}`]: order() });
+    renderDetail();
+    expect(await screen.findByRole('link', { name: 'Edit' })).toHaveAttribute('href', '/buy/purchases/pur-d/edit');
+    await waitFor(() => expect(server.requests('GET', `/api/purchaser/orders/${PO_ID}`)).toHaveLength(1));
+    expect(screen.queryByText('No longer on your list')).not.toBeInTheDocument();
+  });
+});
+
+describe('Photo viewer keys (21, QA note)', () => {
+  it('Left / Right arrow keys page the photo viewer, stopping at the first and the last photo', async () => {
+    const image = () => new Response(new Blob([new Uint8Array(4)], { type: 'image/jpeg' }));
+    stubServer({}, [[/^GET \/api\/purchaser\/photos\//, image]]);
+    renderWithAuth(<PhotoStrip ids={['ph-1', 'ph-2', 'ph-3']} />, { user: PURCHASER, route: '/' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Bill photo 2' }));
+    expect(screen.getByRole('dialog', { name: 'Photo 2 of 3' })).toBeInTheDocument();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(screen.getByRole('dialog', { name: 'Photo 3 of 3' })).toBeInTheDocument();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(screen.getByRole('dialog', { name: 'Photo 3 of 3' })).toBeInTheDocument();
+    await userEvent.keyboard('{ArrowLeft}{ArrowLeft}{ArrowLeft}');
+    expect(screen.getByRole('dialog', { name: 'Photo 1 of 3' })).toBeInTheDocument();
   });
 });
 

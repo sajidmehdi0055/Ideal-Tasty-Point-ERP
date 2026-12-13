@@ -255,6 +255,33 @@ describe('Record purchase (contract 13.4)', () => {
   });
 });
 
+describe('Photos that do not fit (21, QA MINOR-1)', () => {
+  it('picking more photos than there is room for adds 4 and says how many were not added', async () => {
+    stubCanvas();
+    let n = 0;
+    stubServer({
+      [`GET ${ORDER_PATH}`]: order(),
+      'POST /api/purchaser/photos': () => {
+        n += 1;
+        return jsonResponse({ photo: { id: `photo-${n}`, media_type: 'image/jpeg', size_bytes: 300000, width: 1200, height: 1600, created_at: NOW.toISOString() } }, 201);
+      },
+    });
+    renderNew();
+    await screen.findByRole('button', { name: 'Not in the list? Type the name' });
+    const pick = (count: number) => fireEvent.change(screen.getByTestId('gallery-input'), {
+      target: { files: Array.from({ length: count }, (_, i) => new File([new Uint8Array(10)], `bill-${i}.jpg`, { type: 'image/jpeg' })) },
+    });
+    pick(3);
+    await waitFor(() => expect(screen.getByTestId('photo-slot-2')).toHaveAttribute('data-status', 'done'));
+    expect(screen.queryByText(/photos fit/)).not.toBeInTheDocument();
+    pick(3);
+    expect(await screen.findByText('Only 4 photos fit — 2 not added')).toHaveAttribute('role', 'status');
+    await waitFor(() => expect(screen.getByTestId('photo-slot-3')).toHaveAttribute('data-status', 'done'));
+    expect(screen.queryByTestId('photo-slot-4')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Gallery' })).toBeDisabled();
+  });
+});
+
 describe('Edit a draft (13.4, O-3)', () => {
   it('a draft whose date fell out of the window says so and offers Discard (cancel with no reason)', async () => {
     const draft = purchase({ id: 'pur-d', status: 'DRAFT', purchased_on: '2026-12-09', submitted_at: null, photos: [], revision: 3 });

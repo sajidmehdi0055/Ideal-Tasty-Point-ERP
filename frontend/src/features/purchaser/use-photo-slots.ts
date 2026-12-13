@@ -80,12 +80,14 @@ export function usePhotoSlots(initial: readonly StoredSlot[]) {
     [update],
   );
 
+  /** Adds what fits (at most MAX_PHOTOS in all); returns how many chosen files did not fit (21, QA MINOR-1). */
   const add = useCallback(
-    (files: readonly File[]) => {
+    (files: readonly File[]): number => {
       const room = MAX_PHOTOS - slotsRef.current.length;
       const chosen = files.slice(0, Math.max(0, room));
       const created = chosen.map(file => ({ file, slot: { localId: nextLocalId(), key: newIdempotencyKey(), status: 'preparing' as const, photoId: null, previewUrl: null, message: null } }));
-      if (created.length === 0) return;
+      const notAdded = files.length - chosen.length;
+      if (created.length === 0) return notAdded;
       setSlots(current => [...current, ...created.map(entry => entry.slot)]);
       for (const { file, slot } of created) {
         void preparePhoto(file).then(result => {
@@ -99,6 +101,7 @@ export function usePhotoSlots(initial: readonly StoredSlot[]) {
           void upload(slot.localId, slot.key);
         });
       }
+      return notAdded;
     },
     [update, upload],
   );

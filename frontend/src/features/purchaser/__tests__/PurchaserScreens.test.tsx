@@ -127,6 +127,17 @@ describe('My orders (13.2)', () => {
     expect(screen.getByText('PO-000045')).toBeInTheDocument();
   });
 
+  it('offline with no list kept: the message is shown once, in the card with Try again (21, QA MINOR-2)', async () => {
+    const server = stubServer({ 'GET /api/purchaser/orders': [ROW_1] });
+    server.fetchMock.mockImplementation(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    renderAs(<MyOrdersPage />, '/buy');
+    const messages = await screen.findAllByText('Cannot reach the server. Open it again on the restaurant WiFi.');
+    expect(messages).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
+  });
+
   it('says how to get an order when there is none', async () => {
     stubServer({ 'GET /api/purchaser/orders': [] });
     renderAs(<MyOrdersPage />, '/buy');

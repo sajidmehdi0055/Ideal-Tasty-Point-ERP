@@ -201,6 +201,8 @@ function PurchaseForm({ order: loadedOrder, purchase, offline, now }: { order: A
   const [saving, setSaving] = useState<'submit' | 'draft' | 'discard' | null>(null);
   const [overBuy, setOverBuy] = useState<string | null>(null);
   const [viewer, setViewer] = useState<number | null>(null);
+  /** QA MINOR-1 (21): how many picked photos did not fit, until the next pick. */
+  const [notAdded, setNotAdded] = useState(0);
   const formId = useId();
   const cameraRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
@@ -499,7 +501,7 @@ function PurchaseForm({ order: loadedOrder, purchase, offline, now }: { order: A
     const files = event.target.files ? [...event.target.files] : [];
     event.target.value = '';
     setErrors(current => ({ ...current, photos: undefined }));
-    photos.add(files);
+    setNotAdded(photos.add(files));
   }
 
   const busy = saving !== null;
@@ -668,6 +670,7 @@ function PurchaseForm({ order: loadedOrder, purchase, offline, now }: { order: A
         </div>
         <input ref={cameraRef} type="file" accept={CAMERA_ACCEPT} capture="environment" className="sr-only" tabIndex={-1} aria-label={`${FORM_TEXT.camera} file`} onChange={onFiles} data-testid="camera-input" />
         <input ref={galleryRef} type="file" accept={GALLERY_ACCEPT} multiple className="sr-only" tabIndex={-1} aria-label={`${FORM_TEXT.gallery} file`} onChange={onFiles} data-testid="gallery-input" />
+        {notAdded > 0 ? <p role="status" className="text-[13px] font-medium text-warning-700">{FORM_TEXT.photosNotAdded(notAdded)}</p> : null}
         {errors.photos ? <p role="alert" className="text-[13px] font-medium text-danger-700">{errors.photos}</p> : null}
 
         <label className="mt-1 flex min-h-11 cursor-pointer items-center gap-3 text-[15px] font-semibold text-ink">
