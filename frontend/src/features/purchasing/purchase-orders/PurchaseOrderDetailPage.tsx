@@ -5,6 +5,7 @@ import {
   Button,
   ErrorState,
   LoadingState,
+  Modal,
   NoAccessState,
   PageIntro,
   SummaryTiles,
@@ -29,6 +30,10 @@ import { usePackCatalog, useSuppliers } from '../lookups';
 import type { PurchaseOrderView } from '../types';
 import { PurchaseOrderFormDialog } from './PurchaseOrderFormDialog';
 import { ReasonDialog, type ReasonAction } from './ReasonDialog';
+import { getPoPurchases } from '../../purchaser/api';
+import { PO_PURCHASER_TEXT } from '../../purchaser/messages';
+import { PoPurchasesPanel } from '../../purchaser/PoPurchasesPanel';
+import { AssignPurchaserDialog } from './AssignPurchaserDialog';
 
 type OrderState = { status: 'loading' } | { status: 'error'; message: string; notFound: boolean } | { status: 'live'; order: PurchaseOrderView };
 
@@ -70,6 +75,8 @@ export function PurchaseOrderDetailPage({ now }: { now?: Date | undefined } = {}
       canManage={can('po.manage')}
       canReceive={can('receipt.create')}
       canCatalog={can('pack_variant.view')}
+      canAssign={can('po.assign')}
+      canViewPurchases={can('purchaser.purchase.view_all')}
     />
   );
 }
@@ -80,12 +87,18 @@ function PurchaseOrderDetail({
   canManage,
   canReceive,
   canCatalog,
+  canAssign,
+  canViewPurchases,
 }: {
   id: string;
   now: Date | undefined;
   canManage: boolean;
   canReceive: boolean;
   canCatalog: boolean;
+  /** PUR-1 (pur-1-contract 9.1, 13.7): po.assign — Assign / Change / Remove the purchaser. */
+  canAssign: boolean;
+  /** PUR-1 13.7: purchaser.purchase.view_all — the Purchases tab and the edit warning. */
+  canViewPurchases: boolean;
 }) {
   const isWide = useMediaQuery('(min-width: 768px)');
   const toast = useToast();
@@ -94,6 +107,10 @@ function PurchaseOrderDetail({
   const [reloadToken, setReloadToken] = useState(0);
   const [editing, setEditing] = useState(false);
   const [reasonAction, setReasonAction] = useState<ReasonAction | null>(null);
+  const [tab, setTab] = useState<'order' | 'purchases'>('order');
+  const [assigning, setAssigning] = useState<'assign' | 'remove' | null>(null);
+  const [editWarning, setEditWarning] = useState<number | null>(null);
+  const [checkingEdit, setCheckingEdit] = useState(false);
 
   const suppliers = useSuppliers(editing);
   const catalog = usePackCatalog(canCatalog && editing);
@@ -150,6 +167,27 @@ function PurchaseOrderDetail({
 
   const open = order.status === 'ISSUED' || order.status === 'PARTIALLY_RECEIVED';
 
+  /** PUR-1 6.7 / 13.7: before an edit, warn when purchaser entries exist on the order (view_all holders can see them). */
+  async function startEdit() {
+    if (!canViewPurchases || !order) {
+      setEditing(true);
+      return;
+    }
+    setCheckingEdit(true);
+    try {
+      const purchases = await getPoPurchases(order.id);
+      const count = purchases.purchases.filter(entry => entry.status === 'SUBMITTED' || entry.status === 'RECEIVED').length;
+      if (count > 0) setEditWarning(count);
+      else setEditing(true);
+    } catch {
+      // The warning is a courtesy; the server still guards the order date (409 PO_DATE_LOCKED).
+      setEditing(true);
+    } finally {
+      setCheckingEdit(false);
+    }
+  }
+
+
   const actions: ReactNode[] = [];
   if (canReceive && open) {
     actions.push(
@@ -161,7 +199,7 @@ function PurchaseOrderDetail({
   }
   if (canManage && order.status === 'ISSUED') {
     actions.push(
-      <Button key="edit" variant="secondary" onClick={() => setEditing(true)}>
+      <Button key="edit" variant="secondary" loading={checkingEdit} onClick={() => void startEdit()}>
         Edit
       </Button>,
       <Button key="cancel" variant="danger-text" onClick={() => setReasonAction('cancel')}>
@@ -200,6 +238,7 @@ function PurchaseOrderDetail({
   function handleSaved(updated: PurchaseOrderView, message: string) {
     setEditing(false);
     setReasonAction(null);
+    setAssigning(null);
     setState({ status: 'live', order: updated });
     toast.success({ title: message, detail: `${updated.po_number} · ${PO_STATUS_LABELS[updated.status]}` });
   }
@@ -229,6 +268,52 @@ function PurchaseOrderDetail({
         </div>
       ) : null}
 
+      {canAssign || order.assigned_purchaser_id ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control border border-line bg-canvas px-3.5 py-2.5 text-[13px]" data-testid="po-purchaser">
+          <span className="font-semibold text-ink">{PO_PURCHASER_TEXT.purchaser}:</span>
+          <span className="text-ink-secondary">
+            {order.assigned_purchaser_id
+              ? PO_PURCHASER_TEXT.since(order.assigned_purchaser_name ?? '—', order.assigned_at ? formatDateTime(order.assigned_at) : '—')
+              : PO_PURCHASER_TEXT.none}
+          </span>
+          {canAssign && open ? (
+            <span className="ml-auto flex gap-2">
+              <Button size="sm" variant="secondary" onClick={() => setAssigning('assign')}>
+                {order.assigned_purchaser_id ? PO_PURCHASER_TEXT.change : PO_PURCHASER_TEXT.assign}
+              </Button>
+              {order.assigned_purchaser_id ? (
+                <Button size="sm" variant="danger-text" onClick={() => setAssigning('remove')}>
+                  {PO_PURCHASER_TEXT.remove}
+                </Button>
+              ) : null}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
+      {canViewPurchases ? (
+        <div role="tablist" aria-label="Purchase order views" className="flex w-full max-w-[360px] rounded-control border border-line bg-canvas-sunken p-[3px]">
+          {(['order', 'purchases'] as const).map(value => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={tab === value}
+              onClick={() => setTab(value)}
+              className={`h-[30px] flex-1 rounded-[4px] text-[13px] ${tab === value ? 'bg-canvas font-semibold text-ink shadow-card' : 'font-medium text-ink-muted hover:text-ink'}`}
+            >
+              {value === 'order' ? PO_PURCHASER_TEXT.orderTab : PO_PURCHASER_TEXT.purchasesTab}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {tab === 'purchases' && canViewPurchases ? (
+        <section role="tabpanel" aria-label={PO_PURCHASER_TEXT.purchasesTab} className="rounded-card border border-line bg-canvas shadow-card">
+          <PoPurchasesPanel poId={order.id} />
+        </section>
+      ) : (
+      <>
       <SummaryTiles ariaLabel="Purchase order summary" tiles={tiles} />
 
       <section aria-label="Order lines" className={isWide ? 'rounded-card border border-line bg-canvas shadow-card' : 'flex flex-col gap-3'}>
@@ -308,6 +393,8 @@ function PurchaseOrderDetail({
           </ul>
         )}
       </section>
+      </>
+      )}
 
       {editing ? (
         <PurchaseOrderFormDialog
@@ -328,6 +415,33 @@ function PurchaseOrderDetail({
           onDone={updated => handleSaved(updated, reasonAction === 'cancel' ? 'Purchase order cancelled' : 'Purchase order closed')}
           onClose={() => setReasonAction(null)}
         />
+      ) : null}
+      {assigning ? (
+        <AssignPurchaserDialog order={order} remove={assigning === 'remove'} onDone={handleSaved} onClose={() => setAssigning(null)} />
+      ) : null}
+      {editWarning !== null ? (
+        <Modal
+          open
+          title={PO_PURCHASER_TEXT.editWarnTitle}
+          onClose={() => setEditWarning(null)}
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setEditWarning(null)}>
+                Cancel
+              </Button>
+              <Button
+                onClick={() => {
+                  setEditWarning(null);
+                  setEditing(true);
+                }}
+              >
+                {PO_PURCHASER_TEXT.editAnyway}
+              </Button>
+            </>
+          }
+        >
+          <p className="text-[13.5px] text-ink-secondary">{PO_PURCHASER_TEXT.editWarn(editWarning)}</p>
+        </Modal>
       ) : null}
     </div>
   );
