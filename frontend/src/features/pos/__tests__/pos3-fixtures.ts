@@ -111,7 +111,7 @@ export function bill(overrides: Partial<Bill> = {}): Bill {
     id: 'b1201', bill_number: 1201, status: 'PAID', order_id: 'o9', order_number: 1043, token_no: 23, order_type: 'TAKEAWAY',
     business_day_id: 'day1', shift_id: 'sh1', counter_name: 'POS 1', paid_by: 'user-cashier', paid_by_name: 'Sana Riaz', approved_by_name: null,
     subtotal: '850.00', discount_total: '0.00', tax: null, total: '850.00',
-    payments: [{ part_no: 1, method_id: 'm-cash', method_name: 'Cash', method_kind: 'CASH', amount: '850.00', reference: null, tendered: '1000.00', change_due: '150.00', customer: null }],
+    payments: [{ id: 'p1', refunded: '0.00', part_no: 1, method_id: 'm-cash', method_name: 'Cash', method_kind: 'CASH', amount: '850.00', reference: null, tendered: '1000.00', change_due: '150.00', customer: null }],
     change_due: '150.00', reprint_count: 0, paid_at: '2026-12-13T12:00:02.000Z',
     delivery_charge: '0.00', delivery_charge_changed: false, delivery_area_name: null, rider_receipt_number: null,
     cancelled_total: '0.00', discounts: [], refunded_total: '0.00', refunds: [],

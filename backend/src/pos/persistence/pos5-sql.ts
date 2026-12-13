@@ -276,13 +276,15 @@ export function approvalSummary(kind: ApprovalKind, action: Record<string, unkno
   clock: (iso: string) => string, payments: { id: string; method_name: string; method_kind: string }[] = []): string {
   const byId = new Map(lines.map(line => [line.id, line]));
   const printed = print && kind !== 'REFUND' ? ` · Unpaid bill printed ${clock(print.printed_at)} for Rs ${rupees(print.total)}` : '';
-  const cancelText = (spec: { scope?: unknown; lines?: unknown } | null | undefined) => {
+  const cancelText = (spec: { scope?: unknown; lines?: unknown; food_came_back?: unknown } | null | undefined) => {
     if (!spec) return '';
-    if (spec.scope === 'ORDER') return 'Whole order';
+    // Master addition (20 c): where the handed-over food is.
+    const back = spec.food_came_back === true ? ' · food came back' : spec.food_came_back === false ? ' · food did not come back' : '';
+    if (spec.scope === 'ORDER') return `Whole order${back}`;
     return (Array.isArray(spec.lines) ? spec.lines as { line_id: string; quantity: number }[] : []).map(entry => {
       const line = byId.get(entry.line_id);
       return line ? `${entry.quantity} × ${line.name} (${STAGE_TEXT[line.stage]})` : `${entry.quantity} × ?`;
-    }).join(', ');
+    }).join(', ') + back;
   };
   if (kind === 'DISCOUNT') {
     const target = action.line_id ? byId.get(String(action.line_id))?.label ?? 'a line' : 'the order';

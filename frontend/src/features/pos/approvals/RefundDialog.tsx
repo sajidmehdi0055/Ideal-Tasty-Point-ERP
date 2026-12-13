@@ -9,15 +9,10 @@ import { RefundSlips } from '../pay/receipt/RefundSlip';
 import type { ApprovalRequest, Bill, BillPayment, Money, PayKind, PosOrder, Refund, RefundInput, RefundReceipt } from '../types';
 import { CancelPicker, cancellableLines } from './CancelDialog';
 import { proposeRefundSplit, refundTax, returnedItemsRefund } from './discount-math';
-import { REFUND_REASON_CHIPS, ReasonField, reasonError, useActionKey } from './parts';
+import { FoodBackQuestion, REFUND_REASON_CHIPS, ReasonField, reasonError, useActionKey } from './parts';
 
-/**
- * A payment part as the refund dialog needs it. CONTRACT GAP (reported to the Master): `RefundInput.parts[]`
- * names `payment_id`, but no shape of pos-5-contract 6.2 (nor POS-3's `BillPayment`) carries a payment part's
- * id or what earlier refunds took from it. The dialog reads `id` and `refunded` when the server sends them
- * (the proposed addition) and refuses to refund without an id — it never guesses one.
- */
-export type RefundablePayment = BillPayment & { id?: string; refunded?: Money };
+/** A payment part as the refund dialog needs it: its `id` and `refunded` (pos-5-contract 20 a, Master addition). */
+export type RefundablePayment = BillPayment;
 
 export type RefundOutcome =
   | { kind: 'REFUNDED'; order: PosOrder; refund: Refund; receipt: RefundReceipt }
@@ -84,6 +79,7 @@ export function RefundDialog({
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [printed, setPrinted] = useState(false);
+  const [foodBack, setFoodBack] = useState<boolean | null>(null);
   const keyFor = useActionKey();
   const direct = mode === 'DIRECT';
 
@@ -137,7 +133,6 @@ export function RefundDialog({
   const cashOut = parts.reduce((sum, part) => sum + (part.payout === 'CASH' ? (parseAmount(part.amount) ?? 0n) : 0n), 0n);
   const cashToCard = parts.some(part => part.payout === 'CASH' && part.payment.method_kind !== 'CASH' && (parseAmount(part.amount) ?? 0n) > 0n);
   const tooOld = bill ? refundTooOld(bill.paid_at, openDate) : false;
-  const missingIds = parts.some(part => !part.payment.id && (parseAmount(part.amount) ?? 0n) > 0n);
   const refundsBefore = bill?.refunds ?? order.refunds;
   const taxBefore = refundsBefore.reduce((sum, refund) => sum + paisaOf(refund.tax_amount), 0n);
   const taxShare = bill?.tax ? refundTax(fromPaisa(total), bill.tax.amount, bill.total, fromPaisa(taxBefore), total === refundable) : '0.00';
@@ -149,13 +144,15 @@ export function RefundDialog({
     if (paisa > part.left) return `Not more than ${formatRs(fromPaisa(part.left))} (left of this payment).`;
     return null;
   };
+  // 20 c: items returned after Done (or out with a rider) — did the food come back to the counter?
+  const askBack = picks.size > 0 && (order.kitchen_status === 'DONE' || order.rider_handover?.status === 'OUT');
   let blocker: string | null = null;
   if (total <= 0n) blocker = 'Enter what to refund.';
   else if (total > refundable) blocker = `Not more than ${formatRs(fromPaisa(refundable))} (refundable).`;
   else if (parts.some(part => partProblem(part) !== null)) blocker = 'Check the marked parts.';
   else if (cashOut > 0n && !hasShift) blocker = 'Open your shift to refund cash.';
   else if (cashOut > 0n && drawer !== null && cashOut > paisaOf(drawer)) blocker = `Not more cash than your drawer holds (${formatRs(drawer)}).`;
-  else if (missingIds) blocker = 'This bill cannot be refunded from here yet: the server did not name its payment parts.';
+  else if (askBack && foodBack === null) blocker = 'Say whether the food came back.';
 
   function update(index: number, change: Partial<PartDraft>) {
     setParts(current => current.map((part, at) => (at === index ? { ...part, ...change } : part)));
@@ -169,14 +166,21 @@ export function RefundDialog({
       parts: parts
         .filter(part => (parseAmount(part.amount) ?? 0n) > 0n)
         .map(part => ({
-          payment_id: part.payment.id ?? '',
+          payment_id: part.payment.id,
           amount: fromPaisa(parseAmount(part.amount) ?? 0n),
           payout_kind: part.payout,
           ...(part.payout !== 'CASH' && part.payout !== 'CREDIT' && part.reference.trim() ? { reference: part.reference.trim() } : {}),
         })),
       reason: reason.trim(),
       expected_refundable: order.figures.refundable,
-      ...(chosen.length > 0 ? { cancel: everything ? { scope: 'ORDER' as const } : { scope: 'LINES' as const, lines: chosen } } : {}),
+      ...(chosen.length > 0
+        ? {
+            cancel: {
+              ...(everything ? { scope: 'ORDER' as const } : { scope: 'LINES' as const, lines: chosen }),
+              ...(askBack && foodBack !== null ? { food_came_back: foodBack } : {}),
+            },
+          }
+        : {}),
     };
     setSaving(true);
     setProblem(null);
@@ -233,6 +237,7 @@ export function RefundDialog({
                 <div className="mt-2 flex flex-col gap-1">
                   <CancelPicker order={order} picks={picks} onChange={choose} disabled={saving} />
                   {order.kitchen_status !== 'DONE' && picks.size > 0 ? <p className="text-[12px] text-ink-secondary">The kitchen is told about these items.</p> : null}
+                  {askBack ? <FoodBackQuestion value={foodBack} onChange={setFoodBack} showError={touched} disabled={saving} /> : null}
                 </div>
               </details>
             ) : null}
@@ -340,9 +345,9 @@ export function RefundDialog({
 
 /** The parts of the bill with what is left of each, filled with the proposed split of `amount`. */
 function draftsOf(bill: Bill, amount: bigint, hasShift: boolean): PartDraft[] {
-  const payments = bill.payments as RefundablePayment[];
+  const payments: RefundablePayment[] = bill.payments;
   const left = (payment: RefundablePayment) => {
-    const rest = paisaOf(payment.amount) - paisaOf(payment.refunded ?? '0.00');
+    const rest = paisaOf(payment.amount) - paisaOf(payment.refunded);
     return rest > 0n ? rest : 0n;
   };
   // Without a shift no cash can go out: the cash parts are left out of the proposal.

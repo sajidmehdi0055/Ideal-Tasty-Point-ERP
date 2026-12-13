@@ -46,6 +46,8 @@ async function asFixture(sql: string, params: unknown[]) {
   }
 }
 const fx = (e: { data: Record<string, unknown> }) => e.data.fields as Json;
+const liveRow = async (orderId: string): Promise<Json> =>
+  (await h.admin.query(`SELECT fields FROM data_change WHERE entity_type = 'POS_ORDER' AND entity_key = $1`, [orderId])).rows[0].fields;
 const BOARD_KEYS = ['id', 'order_number', 'business_day_id', 'token_no', 'order_type', 'table_name', 'customer_name', 'counter_name', 'kitchen_status',
   'tickets_total', 'tickets_ready', 'items_total', 'created_at', 'ready_at', 'done_at', 'payment_state', 'rider_id', 'pending_approval'];
 const boardRow = (order: Json) => Object.fromEntries(BOARD_KEYS.map(k => [k, order[k]]));
@@ -222,11 +224,14 @@ describe('cancellations, the department screen and spares (6.5, 6.8, 6.13; plan 
     expect((await post('PizzaScreen', `/api/kds/spares/${spareId}/use`, { line_id: next.lines[0].id })).json().error).toBe('SPARE_NOT_OPEN');
     // An ordinary Ready is taken back (POS-2 unchanged); a Ready whose part became a spare is not.
     const three = await f.send('Cashier', f.takeaway([ITEM(m.pizza.medium, 3, '3600.00')], '3600.00'));
-    await h.ok('PizzaScreen', 'POST', `/api/kds/tickets/${three.tickets[0].id}/ready`, {}, 200);
+    const plainReady = await h.ok('PizzaScreen', 'POST', `/api/kds/tickets/${three.tickets[0].id}/ready`, {}, 200);
+    expect(plainReady.json().lines[0]).toMatchObject({ status: 'READY', takeback_allowed: true });
     await h.ok('PizzaScreen', 'POST', `/api/kds/tickets/${three.tickets[0].id}/recall`, {}, 200);
     await h.ok('PizzaScreen', 'POST', `/api/kds/tickets/${three.tickets[0].id}/ready`, {}, 200);
     const partial = await cancel('Manager', three.id, { scope: 'LINES', lines: [{ line_id: three.lines[0].id, quantity: 1 }], reason: 'Went cold', expected_amount: '1200' });
     expect(partial.json().cancellation.lines[0].stage).toBe('AFTER_READY');
+    // Master addition (20 d): the card says whether "Take back" is allowed; the screen follows it.
+    expect((await h.ok('PizzaScreen', 'GET', `/api/kds/tickets/${three.tickets[0].id}`)).json().lines[0]).toMatchObject({ status: 'READY', takeback_allowed: false });
     expect((await post('PizzaScreen', `/api/kds/tickets/${three.tickets[0].id}/recall`, {})).json().error).toBe('READY_TAKEBACK_SPARE_EXISTS');
     const spare2 = partial.json().cancellation.lines[0].spare_id;
     expect((await post('PizzaScreen', `/api/pos/spares/${spare2}/waste`, { reason: 'Went cold' })).json().error).toBe('STATION_NOT_ALLOWED');
@@ -254,8 +259,36 @@ describe('cancellations, the department screen and spares (6.5, 6.8, 6.13; plan 
     expect([paidCancel.json().error, paidCancel.json().bill.id]).toEqual(['ORDER_ALREADY_PAID', paidOrder.bill.id]);
     const dine = await f.send('Cashier', f.dineIn([ITEM(m.mango.size, 1, '300.00')], '300.00'));
     await h.ok('Cashier', 'POST', `/api/pos/orders/${dine.id}/done`, { confirm_not_ready: true }, 200);
-    const done = await cancel('Manager', dine.id, { scope: 'ORDER', reason: 'Customer left', expected_amount: '300' });
+    // Master addition (pos-5-contract.md 20 c): after Done "Did the food come back?" is required; true -> a spare, false -> none.
+    const unasked = await cancel('Manager', dine.id, { scope: 'ORDER', reason: 'Customer left', expected_amount: '300' });
+    expect([unasked.statusCode, unasked.json().error]).toEqual([400, 'VALIDATION_ERROR']);
+    const done = await cancel('Manager', dine.id, { scope: 'ORDER', reason: 'Customer left', expected_amount: '300', food_came_back: true });
     expect(done.json().cancellation.lines).toEqual([expect.objectContaining({ stage: 'AFTER_DONE', needs_seen: false })]);
+    expect(done.json().cancellation.kept_as_spare).toBe(1);
+    expect(done.json().cancellation.lines[0].spare_id).toEqual(expect.any(String));
+    const stayed = await f.send('Cashier', f.dineIn([ITEM(m.mango.size, 1, '300.00')], '300.00'));
+    await h.ok('Cashier', 'POST', `/api/pos/orders/${stayed.id}/done`, { confirm_not_ready: true }, 200);
+    const gone = await cancel('Manager', stayed.id, { scope: 'ORDER', reason: 'Customer left', expected_amount: '300', food_came_back: false });
+    expect(gone.json().cancellation).toMatchObject({ kept_as_spare: 0, lines: [expect.objectContaining({ stage: 'AFTER_DONE', spare_id: null })] });
+    // Not for other stages; a Cashier's request after Done carries the answer to the approver.
+    const fresh = await f.send('Cashier', f.takeaway([ITEM(m.pizza.medium, 1, '1200.00')], '1200.00'));
+    const notAllowed = await cancel('Manager', fresh.id, { scope: 'ORDER', reason: 'Customer left', expected_amount: '1200', food_came_back: true });
+    expect([notAllowed.statusCode, notAllowed.json().error]).toEqual([400, 'VALIDATION_ERROR']);
+    await h.ok('Owner', 'POST', `/api/kds/tickets/${fresh.tickets[0].id}/ready`, {}, 200);
+    const askedBefore = await cancel('Cashier', fresh.id, { scope: 'ORDER', reason: 'Customer left', expected_amount: '1200' });
+    expect(askedBefore.statusCode).toBe(202);
+    // Done (everything Ready) while the request waits does not make it stale (7.3): the approval cannot know where the food is
+    // -> 409 CANCEL_CHANGED, the request stays PENDING.
+    await h.ok('Cashier', 'POST', `/api/pos/orders/${fresh.id}/done`, {}, 200);
+    const undecidable = await decide('Manager', askedBefore.json().approval_request.id, 'APPROVE');
+    expect([undecidable.statusCode, undecidable.json().error]).toEqual([409, 'CANCEL_CHANGED']);
+    expect((await h.ok('Manager', 'GET', `/api/pos/approval-requests/${askedBefore.json().approval_request.id}`)).json().status).toBe('PENDING');
+    await decide('Manager', askedBefore.json().approval_request.id, 'REJECT');
+    const askedAfter = await cancel('Cashier', fresh.id, { scope: 'ORDER', reason: 'Customer left', expected_amount: '1200', food_came_back: false });
+    expect(askedAfter.json().approval_request).toMatchObject({ action: { scope: 'ORDER', food_came_back: false } });
+    expect(askedAfter.json().approval_request.summary).toMatch(/food did not come back/);
+    const approvedAfter = await decide('Manager', askedAfter.json().approval_request.id, 'APPROVE');
+    expect(approvedAfter.json().cancellation).toMatchObject({ kept_as_spare: 0 });
   });
 });
 
@@ -266,6 +299,9 @@ describe('unpaid-bill prints (6.15, M-3, re-check N-1)', () => {
     expect(printed.statusCode).toBe(200);
     expect(printed.json().receipt).toMatchObject({ kind: 'UNPAID_BILL', total: '1800.00' });
     expect((await audit('ORDER', order.id)).map(r => r.action)).toContain('PRINT_UNPAID');
+    // Master addition (20 b): the order answer carries the newest print (REST only; the live row has no such field).
+    expect((await getOrder(order.id)).unpaid_bill_printed).toEqual({ printed_at: expect.any(String), total: '1800.00' });
+    expect('unpaid_bill_printed' in (await liveRow(order.id))).toBe(false);
     const body = { line_id: null, kind: 'AMOUNT', value: '100', reason: 'Complaint', expected_amount: '100' };
     const refused = await discount('Manager', order.id, body);
     expect(refused.json()).toMatchObject({ error: 'UNPAID_BILL_PRINTED', total: '1800.00', printed_at: expect.any(String) });
@@ -340,7 +376,12 @@ describe('refunds of paid bills (6.6; plan acceptance 4; PKQ-66, PKQ-67)', () =>
     expect(approved.json().receipt).toMatchObject({ kind: 'REFUND', credit: { customer_name: c.name } });
     expect(await drawer('Cashier')).toBe((Number(before) - 300).toFixed(2));
     expect((await f.customerRow(c.id)).outstanding).toBe('500.00');
-    expect((await h.ok('Owner', 'GET', `/api/pos/bills/${paid.bill.id}`)).json().bill).toMatchObject({ total: '2400.00', refunded_total: '800.00' });
+    const billNow = (await h.ok('Owner', 'GET', `/api/pos/bills/${paid.bill.id}`)).json().bill;
+    expect(billNow).toMatchObject({ total: '2400.00', refunded_total: '800.00' });
+    // Master addition (20 a): each payment part names its id and what refunds took from it.
+    expect(billNow.payments.map((p: Json) => [p.id, p.method_kind, p.refunded])).toEqual([
+      [await partId(paid.bill.id, 'CASH'), 'CASH', '300.00'], [await partId(paid.bill.id, 'CREDIT'), 'CREDIT', '500.00']]);
+    expect(paid.bill.payments.every((p: Json) => typeof p.id === 'string' && p.refunded === '0.00')).toBe(true);
     const over = await refund('Manager', paid.bill.id, { parts: [{ payment_id: await partId(paid.bill.id, 'CASH'), amount: '1101' }], reason: 'Returned', expected_refundable: '1600' });
     expect(over.json()).toMatchObject({ error: 'REFUND_PART_EXCEEDS_PAYMENT', left: '1100.00' });
     const large = await f.paid('Cashier', f.takeaway([ITEM(m.pizza.large, 3, '4800.00')], '4800.00'), f.payment('4800.00', [f.cash('4800.00')]));
@@ -400,8 +441,11 @@ describe('riders: whole cancel of an order out, write-off and debt (6.9, 6.14; p
     const ho = slip.json().slip;
     const lines = await cancel('Manager', a.id, { scope: 'LINES', lines: [{ line_id: a.lines[0].id, quantity: 1 }], reason: 'Customer refused', expected_amount: '300' });
     expect(lines.json().error).toBe('ORDER_WITH_RIDER');
-    const whole = await cancel('Manager', a.id, { scope: 'ORDER', reason: 'Customer refused', expected_amount: '300' });
+    const unanswered = await cancel('Manager', a.id, { scope: 'ORDER', reason: 'Customer refused', expected_amount: '300' });
+    expect([unanswered.statusCode, unanswered.json().error]).toEqual([400, 'VALIDATION_ERROR']);
+    const whole = await cancel('Manager', a.id, { scope: 'ORDER', reason: 'Customer refused', expected_amount: '300', food_came_back: true });
     expect(whole.statusCode).toBe(201);
+    expect(whole.json().cancellation.kept_as_spare).toBe(1);
     expect((await getOrder(a.id)).rider_handover.status).toBe('CANCELLED');
     const outstanding = (await h.ok('Owner', 'GET', `/api/pos/riders/${rider.id}/outstanding`)).json();
     expect(outstanding.rider).toMatchObject({ orders_due: '450.00', change_out: '200.00' });

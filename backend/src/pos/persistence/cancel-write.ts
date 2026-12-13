@@ -110,18 +110,39 @@ export async function planCancellation(client: PoolClient, auth: AuthContext, or
     if (c.line.kind === 'DEAL') for (const part of state.lines.filter(p => p.parent_line_id === c.line.id)) withParts.push({ line: part, quantity: part.quantity });
   }
   const done = order.kitchen_status === 'DONE';
-  const lines: PlannedLine[] = withParts.sort((a, b) => a.line.line_no - b.line.line_no).map(({ line, quantity }) => {
+  const staged = withParts.sort((a, b) => a.line.line_no - b.line.line_no).map(({ line, quantity }) => {
     const stage: CancelStage = done ? 'AFTER_DONE'
       : line.kind === 'DEAL' ? (state.lines.some(p => p.parent_line_id === line.id && p.status === 'READY') ? 'AFTER_READY' : 'BEFORE_READY')
         : line.status === 'READY' ? 'AFTER_READY' : 'BEFORE_READY';
+    return { line, quantity, stage };
+  });
+  // Master addition (20 c): after Done, or with the food out with a rider, the canceller says whether the food came back
+  // to the counter (true: a spare, false: none — it stayed with the customer or the rider); for other stages it is refused.
+  const askBack = order.handover?.status === 'OUT' || staged.some(s => s.stage === 'AFTER_DONE');
+  if (askBack && spec.food_came_back === undefined && !ctx.deciding) {
+    throw new z.ZodError([issue(['food_came_back'], 'Say whether the food came back to the counter (food_came_back)')]);
+  }
+  if (!askBack && spec.food_came_back !== undefined && !ctx.deciding) {
+    throw new z.ZodError([issue(['food_came_back'], 'food_came_back is only for food already handed over (after Done or out with a rider)')]);
+  }
+  const cameBack = askBack ? spec.food_came_back === true : true;
+  const lines: PlannedLine[] = staged.map(({ line, quantity, stage }) => {
     const amount = line.kind === 'ITEM' ? money(paisa(line.unit) * BigInt(quantity)) : line.kind === 'DEAL' ? line.line_total : '0.00';
-    // PKQ-69: made food is a spare (AFTER_READY); after hand-over when it came back (default yes, 5.3) and only in an OPEN day.
-    const spare = line.kind !== 'DEAL' && (stage === 'AFTER_READY' || (stage === 'AFTER_DONE' && ctx.hasOpenDay));
+    // PKQ-69: made food is a spare (AFTER_READY); after hand-over only when it came back (20 c), and only in an OPEN day.
+    const spare = line.kind !== 'DEAL' && cameBack && (stage === 'AFTER_READY' || (stage === 'AFTER_DONE' && ctx.hasOpenDay));
     return { line, quantity, amount, stage, ticketId: done ? null : line.ticket_id, spare };
   });
   const amount = money(lines.reduce((sum, l) => sum + paisa(l.amount), 0n));
-  const normalized: CancelSpec = scope === 'ORDER' ? { scope: 'ORDER' }
-    : { scope: 'LINES', lines: chosen.sort((a, b) => a.line.line_no - b.line.line_no).map(c => ({ line_id: c.line.id, quantity: c.quantity })) };
+  if (askBack && spec.food_came_back === undefined) {
+    // An approval of a request asked before the order was Done (Done alone does not make a request stale, 7.3): the
+    // approver cannot know where the food is, so the request stays PENDING; he rejects it and the cashier asks again.
+    throw new AppError(409, 'CANCEL_CHANGED', 'The order was handed over since this was asked: reject it and ask again (did the food come back?)', {
+      amount, figures: await readOrderFigures(client, order.id),
+    });
+  }
+  const back = askBack ? { food_came_back: cameBack } : {};
+  const normalized: CancelSpec = scope === 'ORDER' ? { scope: 'ORDER', ...back }
+    : { scope: 'LINES', lines: chosen.sort((a, b) => a.line.line_no - b.line.line_no).map(c => ({ line_id: c.line.id, quantity: c.quantity })), ...back };
   return { scope, lines, amount, spec: normalized, state };
 }
 
@@ -307,7 +328,7 @@ export async function cancelOrder(pool: Pool, auth: AuthContext, orderId: string
       return { status: 201, cancellation: (await readCancellationsById(client, [stored.cancellation_id!]))[0]!, order: replay.order, replay: true };
     }
     await orderOfBranch(client, auth.branchId, orderId);
-    const spec: CancelSpec = { scope: body.scope, lines: body.lines };
+    const spec: CancelSpec = { scope: body.scope, lines: body.lines, food_came_back: body.food_came_back };
     await checkLinesExist(client, orderId, spec);
     const day = mode === 'REQUEST' ? await shareOpenDay(client, auth.branchId) : null;
     await lockRiderOfOutOrder(client, orderId);

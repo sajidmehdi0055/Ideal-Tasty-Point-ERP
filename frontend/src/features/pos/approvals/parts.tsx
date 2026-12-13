@@ -17,6 +17,13 @@ export interface UnpaidPrint {
   total: Money;
 }
 
+/** The newer of two prints (pos-5-contract 20 b: the order's `unpaid_bill_printed` and the one this screen made). */
+export function newestPrint(a: UnpaidPrint | null | undefined, b: UnpaidPrint | null | undefined): UnpaidPrint | null {
+  if (!a) return b ?? null;
+  if (!b) return a;
+  return Date.parse(b.printed_at) > Date.parse(a.printed_at) ? b : a;
+}
+
 /** 14.2 quick reasons [DEFAULT texts]: they fill the field, which stays editable. */
 export const DISCOUNT_REASON_CHIPS = ['Regular customer', 'Complaint', 'Staff meal', "Owner's guest"] as const;
 /** 14.3 quick reasons [DEFAULT texts]. */
@@ -32,6 +39,45 @@ export const STAGE_TEXT: Record<CancelStage, string> = {
   AFTER_READY: 'Ready — food made, kept as a spare',
   AFTER_DONE: 'Served',
 };
+
+/**
+ * Master addition (pos-5-contract 20 c): after Done, or with the order out with a rider, the canceller says
+ * whether the food came back to the counter — Yes keeps it as a spare for another customer, No (it stayed with
+ * the customer or the rider) keeps none. Required in those cases (no answer is preselected); not asked otherwise.
+ */
+export function FoodBackQuestion({
+  value,
+  onChange,
+  showError,
+  disabled = false,
+}: {
+  value: boolean | null;
+  onChange: (value: boolean) => void;
+  showError: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <fieldset className="flex flex-col gap-1.5 rounded-control border border-line px-3 py-2" data-testid="food-came-back">
+      <legend className="px-1 text-[13.5px] font-semibold text-ink">Did the food come back to the counter?</legend>
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Did the food come back to the counter?">
+        {[true, false].map(option => (
+          <button
+            key={String(option)}
+            type="button"
+            role="radio"
+            aria-checked={value === option}
+            disabled={disabled}
+            onClick={() => onChange(option)}
+            className={`min-h-11 rounded-control border px-4 text-[14px] font-bold ${value === option ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
+          >
+            {option ? 'Yes — keep it as a spare' : 'No — it stayed with the customer / rider'}
+          </button>
+        ))}
+      </div>
+      {showError && value === null ? <p className="text-[12.5px] font-medium text-warning-700">Say whether the food came back.</p> : null}
+    </fieldset>
+  );
+}
 
 /** The reason field with its quick chips (POS-3 free-text rules: 3 … 200 characters). */
 export function ReasonField({

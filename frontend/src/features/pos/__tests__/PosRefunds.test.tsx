@@ -13,10 +13,9 @@ import type { Bill } from '../types';
 
 /* POS-5 refund of a paid bill (pos-5-contract 14.4, 13): bill 1201 = Cash 1 050 + Card 1 000 + Credit 500. */
 
-/** Proposed contract fix (reported): the payment parts carry their id and what earlier refunds took. */
+/** Master addition (pos-5-contract 20 a): the payment parts carry their id and what earlier refunds took. */
 function billWithIds(overrides: Partial<Bill> = {}): Bill {
-  const bill = paidBill(overrides);
-  return { ...bill, payments: bill.payments.map(part => ({ ...part, id: `p${part.part_no}`, refunded: '0.00' })) };
+  return paidBill(overrides);
 }
 
 const dialog = () => screen.getByTestId('refund-dialog').closest('dialog') as HTMLElement;
@@ -137,11 +136,16 @@ describe('Refund dialog (14.4)', () => {
     await user.click(within(within(dialog()).getByTestId('cancel-line-l1')).getByRole('button', { name: 'More: Cancel Pizza Large' }));
     expect(within(dialog()).getByTestId('refund-total')).toHaveTextContent('Refund Rs 850');
     await user.click(within(dialog()).getByRole('button', { name: 'Bad quality' }));
+    // 20 c: the order is Done — the items returned need "Did the food come back to the counter?".
+    await user.click(within(dialog()).getByRole('button', { name: 'Refund' }));
+    expect(within(dialog()).getAllByText('Say whether the food came back.').length).toBeGreaterThan(0);
+    expect(stub.calls('POST', '/api/pos/bills/b1201/refunds')).toHaveLength(0);
+    await user.click(within(dialog()).getByRole('radio', { name: 'Yes — keep it as a spare' }));
     await user.click(within(dialog()).getByRole('button', { name: 'Refund' }));
     await waitFor(() => expect(stub.calls('POST', '/api/pos/bills/b1201/refunds')).toHaveLength(1));
     expect(stub.calls('POST', '/api/pos/bills/b1201/refunds')[0]?.body).toMatchObject({
       parts: [{ payment_id: 'p2', amount: '350.00', payout_kind: 'CARD' }, { payment_id: 'p3', amount: '500.00', payout_kind: 'CREDIT' }],
-      cancel: { scope: 'LINES', lines: [{ line_id: 'l1', quantity: 1 }] },
+      cancel: { scope: 'LINES', lines: [{ line_id: 'l1', quantity: 1 }], food_came_back: true },
     });
   });
 
@@ -163,14 +167,13 @@ describe('Refund dialog (14.4)', () => {
     await waitFor(() => expect(stub.calls('GET', '/api/pos/orders/o9/bill')).toHaveLength(2));
   });
 
-  it('refuses to send without the payment part ids (contract gap, reported)', async () => {
-    const { stub, user } = open('DIRECT', { bill: paidBill() });
+  it('shows what is left of each part after earlier refunds (refunded, 20 a) and never proposes more', async () => {
+    const earlier = paidBill();
+    const bill = { ...earlier, payments: earlier.payments.map(part => (part.part_no === 2 ? { ...part, refunded: '400.00' } : part)) };
+    open('DIRECT', { bill });
     await screen.findByTestId('refund-dialog');
-    await within(part(1)).findByText('From my drawer (Rs 5,465)');
-    await user.click(within(dialog()).getByRole('button', { name: 'Wrong item' }));
-    await user.click(within(dialog()).getByRole('button', { name: 'Refund' }));
-    expect(within(dialog()).getByText(/the server did not name its payment parts/)).toBeInTheDocument();
-    expect(stub.calls('POST', '/api/pos/bills/b1201/refunds')).toHaveLength(0);
+    expect(within(part(2)).getByText('Left Rs 600')).toBeInTheDocument();
+    expect(amountOf(2)).toHaveValue('600.00');
   });
 });
 

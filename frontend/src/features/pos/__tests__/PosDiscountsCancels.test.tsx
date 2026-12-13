@@ -212,9 +212,22 @@ describe('Cancel dialog (14.3)', () => {
     expect(screen.getByRole('heading', { name: 'Cancel order (customer refused)' })).toBeInTheDocument();
     expect(within(dialog).queryByRole('radio', { name: 'Some items' })).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Customer changed mind' }));
+    // 20 c: the food is out with the rider — "Did the food come back to the counter?" must be answered first.
+    await user.click(within(dialog).getByRole('button', { name: 'Ask for approval' }));
+    expect(within(dialog).getByText('Say whether the food came back.')).toBeInTheDocument();
+    expect(stub.calls('POST', '/api/pos/orders/o9/cancellations')).toHaveLength(0);
+    await user.click(within(dialog).getByRole('radio', { name: 'No — it stayed with the customer / rider' }));
     await user.click(within(dialog).getByRole('button', { name: 'Ask for approval' }));
     await waitFor(() => expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ kind: 'ASKED' })));
-    expect(stub.calls('POST', '/api/pos/orders/o9/cancellations')[0]?.body).toEqual({ scope: 'ORDER', reason: 'Customer changed mind', expected_amount: '2550.00' });
+    expect(stub.calls('POST', '/api/pos/orders/o9/cancellations')[0]?.body).toEqual({ scope: 'ORDER', reason: 'Customer changed mind', expected_amount: '2550.00', food_came_back: false });
+  });
+
+  it('20 c: a Ready (not Done) order is not asked about the food; an unpaid-bill print known from the order shows the banner up front', async () => {
+    stubApi({});
+    renderCancel('DIRECT', { order: pos5Order({ unpaid_bill_printed: { printed_at: '2026-12-13T16:05:00.000Z', total: '1050.00' } }) });
+    const dialog = dialogOf('cancel-dialog');
+    expect(within(dialog).queryByTestId('food-came-back')).not.toBeInTheDocument();
+    expect(within(dialog).getByTestId('unpaid-print-banner')).toHaveTextContent('for Rs 1,050');
   });
 });
 

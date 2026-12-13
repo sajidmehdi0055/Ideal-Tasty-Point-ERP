@@ -5,7 +5,7 @@ import { formatDateTime, formatTime } from '../../../lib/format';
 import { isNewer, LIVE_REFETCH_DEBOUNCE_MS } from '../../../lib/live';
 import { getOrder, getOrderBill, printUnpaidBill as recordUnpaidPrint, reprintBill } from '../api';
 import { OrderMoney, type Pos5Actions } from '../approvals/OrderMoney';
-import type { UnpaidPrint } from '../approvals/parts';
+import { newestPrint, type UnpaidPrint } from '../approvals/parts';
 import { describePosError } from '../messages';
 import { formatMoney, formatRs, paisaOf } from '../money';
 import { sumMoney } from '../riders/rider-math';
@@ -93,6 +93,8 @@ export function OrderDetail({
   }, [stale, rowVersion]);
 
   const donePrinting = useCallback(() => setPrinting(null), []);
+  // POS-5 (20 b): the newest print — the server's (`unpaid_bill_printed`, so the banner shows up front) or this screen's own.
+  const shownPrint = newestPrint(knownPrint, order?.unpaid_bill_printed);
 
   const title = order ? orderLabel(order) : row ? orderLabel(row) : 'Order';
   let body;
@@ -113,7 +115,7 @@ export function OrderDetail({
         {payment ? (
           <PaymentBlock order={order} actions={payment} riderName={order.rider_id ? delivery?.riderName?.(order.rider_id) : undefined} onUnpaidPrinted={setKnownPrint} />
         ) : null}
-        {pos5 ? <OrderMoney order={order} actions={pos5} knownPrint={knownPrint} onOrder={setOrder} /> : null}
+        {pos5 ? <OrderMoney order={order} actions={pos5} knownPrint={shownPrint} onOrder={setOrder} /> : null}
       </>
     );
 
@@ -162,7 +164,7 @@ export function OrderDetail({
         <DeliveryChargeDialog
           target={{ area: order.delivery_area, areaCharge: order.area_delivery_charge, current: order.delivery_charge }}
           orderId={order.id}
-          knownPrint={knownPrint}
+          knownPrint={shownPrint}
           onSaved={saved => {
             setOrder(saved);
             setChargeOpen(false);

@@ -7,7 +7,7 @@ import { formatRs, fromPaisa } from '../money';
 import { Stepper } from '../order/shared';
 import type { ApprovalRequest, CancelInput, CancelStage, Cancellation, PosOrder } from '../types';
 import { activeDiscount, cancelValuePaisa, itemValuePaisa, previewCancel, type CancelPick } from './discount-math';
-import { BeforeAfter, CANCEL_REASON_CHIPS, PrintedBillBanner, PrintedBillConfirm, printOf, ReasonField, reasonError, STAGE_TEXT, useActionKey, type UnpaidPrint } from './parts';
+import { BeforeAfter, CANCEL_REASON_CHIPS, FoodBackQuestion, newestPrint, PrintedBillBanner, PrintedBillConfirm, printOf, ReasonField, reasonError, STAGE_TEXT, useActionKey, type UnpaidPrint } from './parts';
 
 type Line = PosOrder['lines'][number];
 
@@ -107,7 +107,7 @@ export function CancelDialog({
   order: initial,
   mode,
   whole: initialWhole = false,
-  knownPrint = null,
+  knownPrint: screenPrint = null,
   initial: asked = null,
   onDone,
   onClose,
@@ -123,6 +123,8 @@ export function CancelDialog({
   onClose: () => void;
 }) {
   const [order, setOrder] = useState(initial);
+  // 20 b: the order's newest print (so the banner shows up front) or the one this screen made.
+  const knownPrint = newestPrint(screenPrint, order.unpaid_bill_printed);
   const riderOut = order.payment_state === 'WITH_RIDER';
   const [whole, setWhole] = useState(initialWhole || riderOut || asked?.scope === 'ORDER');
   const [picks, setPicks] = useState<Map<string, number>>(() => new Map((asked?.lines ?? []).map(line => [line.line_id, line.quantity])));
@@ -131,6 +133,7 @@ export function CancelDialog({
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [confirmPrint, setConfirmPrint] = useState<UnpaidPrint | null>(null);
+  const [foodBack, setFoodBack] = useState<boolean | null>(asked?.food_came_back ?? null);
   const keyFor = useActionKey();
   const direct = mode === 'DIRECT';
 
@@ -139,11 +142,13 @@ export function CancelDialog({
     : [...picks].map(([line_id, quantity]) => ({ line_id, quantity }));
   const preview = whole ? { amount: fromPaisa(cancelValuePaisa(order, chosen)), newTotal: '0.00' } : previewCancel(order, chosen);
   const nothing = chosen.length === 0;
+  // 20 c: handed-over food (after Done, or out with a rider) — the canceller says whether it came back.
+  const askBack = !nothing && (riderOut || order.kitchen_status === 'DONE');
 
   async function submit(ack = false) {
     setTouched(true);
-    if (nothing || reasonError(reason)) return;
-    if (direct && !ack && knownPrint && !riderOut) {
+    if (nothing || reasonError(reason) || (askBack && foodBack === null)) return;
+    if (direct && !ack && knownPrint) {
       setConfirmPrint(knownPrint);
       return;
     }
@@ -153,6 +158,7 @@ export function CancelDialog({
       reason: reason.trim(),
       expected_amount: preview.amount,
       ...(ack ? { printed_bill_ack: true } : {}),
+      ...(askBack && foodBack !== null ? { food_came_back: foodBack } : {}),
     };
     setSaving(true);
     setProblem(null);
@@ -203,7 +209,7 @@ export function CancelDialog({
       }
     >
       <div className="flex flex-col gap-3" data-testid="cancel-dialog">
-        {!riderOut ? <PrintedBillBanner print={knownPrint} /> : null}
+        <PrintedBillBanner print={knownPrint} />
         {riderOut ? (
           <p className="rounded-control bg-info-50 px-3 py-2 text-[13.5px] font-semibold text-info-700">
             This order is out with a rider: it is cancelled only as a whole, and leaves what the rider owes.
@@ -237,6 +243,7 @@ export function CancelDialog({
           {formatRs(preview.amount)} · New total {formatRs(preview.newTotal)}
         </p>
         <BeforeAfter label="Cancelled" amount={preview.amount} before={order.figures.bill_total} after={preview.newTotal} />
+        {askBack ? <FoodBackQuestion value={foodBack} onChange={setFoodBack} showError={touched} disabled={saving} /> : null}
         <p className="text-[12.5px] text-ink-muted">Food already made is kept as a spare for another customer — not wastage. The kitchen sees the cancel until it taps Seen.</p>
         <ReasonField value={reason} onChange={setReason} chips={CANCEL_REASON_CHIPS} showError={touched} disabled={saving} />
         {!direct ? <p className="text-[12.5px] text-ink-secondary">An Owner or Manager approves it; nothing reaches the kitchen until then.</p> : null}

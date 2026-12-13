@@ -35,9 +35,18 @@ export const removeDiscountSchema = z.object({ reason }).strict();
 const cancelLines = z.array(z.object({ line_id: idSchema, quantity: z.number().int().min(1).max(999) }).strict()).min(1).max(50)
   .refine(lines => new Set(lines.map(line => line.line_id)).size === lines.length, 'lines: each line once');
 
+/**
+ * Master addition (pos-5-contract.md 20 c): "Did the food come back to the
+ * counter?" — required when a cancelled line is AFTER_DONE or the order is out
+ * with a rider (true: a spare, false: none), refused otherwise; checked under
+ * the locks (cancel-write.ts planCancellation), where the stage is known.
+ */
+const foodCameBack = z.boolean().optional();
+
 const cancelSpec = z.object({
   scope: z.enum(['LINES', 'ORDER']),
   lines: cancelLines.optional(),
+  food_came_back: foodCameBack,
 }).strict();
 
 const checkScope = (value: { scope: 'LINES' | 'ORDER'; lines?: unknown[] | undefined }, ctx: z.RefinementCtx, prefix: (string | number)[] = []) => {
@@ -51,9 +60,10 @@ export const cancelSchema = z.object({
   reason,
   expected_amount: moneyZero,
   printed_bill_ack: z.boolean().optional(),
+  food_came_back: foodCameBack,
 }).strict().superRefine((value, ctx) => checkScope(value, ctx));
 export type CancelBody = z.infer<typeof cancelSchema>;
-export type CancelSpec = { scope: 'LINES' | 'ORDER'; lines?: { line_id: string; quantity: number }[] | undefined };
+export type CancelSpec = { scope: 'LINES' | 'ORDER'; lines?: { line_id: string; quantity: number }[] | undefined; food_came_back?: boolean | undefined };
 
 /* ---------- refunds (6.6) ---------- */
 

@@ -261,7 +261,7 @@ export async function createOrderInTransaction(
       delivery_area: area ? { id: area.id, name: area.name, name_ur: area.name_ur } : null,
       area_delivery_charge: area?.delivery_charge ?? '0.00', delivery_charge: change?.new_charge ?? area?.delivery_charge ?? '0.00',
       delivery_charge_changes: change ? [change] : [], rider_handover: null,
-      figures, discounts, cancellations: [], refunds: [], approval_request: null,
+      figures, discounts, cancellations: [], refunds: [], approval_request: null, unpaid_bill_printed: null,
     },
     menuVersion: cart.menuVersion,
     live: { order: row, tickets: cards },

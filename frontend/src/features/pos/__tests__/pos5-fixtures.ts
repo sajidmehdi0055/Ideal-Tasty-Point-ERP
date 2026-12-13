@@ -131,9 +131,9 @@ export function paidBill(overrides: Partial<Bill> = {}): Bill {
   return bill({
     subtotal: '2550.00', total: '2550.00', change_due: '0.00',
     payments: [
-      { part_no: 1, method_id: 'm-cash', method_name: 'Cash', method_kind: 'CASH', amount: '1050.00', reference: null, tendered: '1050.00', change_due: '0.00', customer: null },
-      { part_no: 2, method_id: 'm-card', method_name: 'Card', method_kind: 'CARD', amount: '1000.00', reference: '4321', tendered: null, change_due: null, customer: null },
-      { part_no: 3, method_id: 'm-credit', method_name: 'Credit (udhaar)', method_kind: 'CREDIT', amount: '500.00', reference: null, tendered: null, change_due: null, customer: { id: 'cu1', name: 'Ali Traders', phone: '0300-1234567' } },
+      { id: 'p1', refunded: '0.00', part_no: 1, method_id: 'm-cash', method_name: 'Cash', method_kind: 'CASH', amount: '1050.00', reference: null, tendered: '1050.00', change_due: '0.00', customer: null },
+      { id: 'p2', refunded: '0.00', part_no: 2, method_id: 'm-card', method_name: 'Card', method_kind: 'CARD', amount: '1000.00', reference: '4321', tendered: null, change_due: null, customer: null },
+      { id: 'p3', refunded: '0.00', part_no: 3, method_id: 'm-credit', method_name: 'Credit (udhaar)', method_kind: 'CREDIT', amount: '500.00', reference: null, tendered: null, change_due: null, customer: { id: 'cu1', name: 'Ali Traders', phone: '0300-1234567' } },
     ],
     ...overrides,
   });

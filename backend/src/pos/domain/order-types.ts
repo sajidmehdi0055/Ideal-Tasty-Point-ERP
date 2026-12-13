@@ -7,7 +7,7 @@
 import type { BillSettings, CreditRequest, CreditRequestRef, PaymentMethod, ShiftSummary } from './pay-types.js';
 import type { DeliveryArea, DeliveryChargeChange, RiderHandoverBrief, RiderHandoverRef, RiderRow, RidersCarried } from './rider-types.js';
 import type {
-  ActionMode, ApprovalKind, ApprovalRequest, ApprovalRequestRef, Cancellation, Discount, OrderFigures, RefundBrief, Spare,
+  ActionMode, ApprovalKind, ApprovalRequest, ApprovalRequestRef, Cancellation, Discount, OrderFigures, RefundBrief, Spare, UnpaidBillPrinted,
 } from './approval-types.js';
 
 export type Money = string;
@@ -80,6 +80,8 @@ export interface PosOrder extends PosOrderRow {
   cancellations: Cancellation[];
   refunds: RefundBrief[];
   approval_request: ApprovalRequest | ApprovalRequestRef | null;
+  /** POS-5 (pos-5-contract.md 20 b): the newest unpaid-bill print of the order (M-3), REST only (not on the POS_ORDER live row). */
+  unpaid_bill_printed: UnpaidBillPrinted | null;
 }
 /** A PosOrder as read from the database, before the caller's view (MINOR-3) is applied. */
 export type PosOrderFull = PosOrder & { credit_request: CreditRequest | null; rider_handover: RiderHandoverBrief | null; approval_request: ApprovalRequest | null };

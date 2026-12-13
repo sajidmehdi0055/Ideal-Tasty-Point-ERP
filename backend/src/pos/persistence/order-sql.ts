@@ -4,7 +4,7 @@ import type {
 } from '../domain/order-types.js';
 import type { DeliveryChargeChange } from '../domain/rider-types.js';
 import { readOrderCreditRequest } from './credit-request-sql.js';
-import { readCancellations, readDiscounts, readOrderApprovalRequest, readOrderFigures, readRefundBriefsOfOrder } from './pos5-sql.js';
+import { newestUnpaidPrint, readCancellations, readDiscounts, readOrderApprovalRequest, readOrderFigures, readRefundBriefsOfOrder } from './pos5-sql.js';
 import { brief, readHandoversOfOrders } from './rider-sql.js';
 import { ts } from './sql-time.js';
 
@@ -110,6 +110,7 @@ export async function readOrder(db: Db, branchId: string, id: string): Promise<P
     // POS-5 (pos-5-contract.md 6.2).
     figures: await readOrderFigures(db, id), discounts: await readDiscounts(db, id), cancellations: await readCancellations(db, id),
     refunds: await readRefundBriefsOfOrder(db, id), approval_request: await readOrderApprovalRequest(db, id),
+    unpaid_bill_printed: await newestUnpaidPrint(db, id),
   };
 }
 

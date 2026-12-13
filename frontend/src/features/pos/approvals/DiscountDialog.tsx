@@ -6,7 +6,7 @@ import { describePosError } from '../messages';
 import { computeBill, formatMoney, formatRs, fromPaisa, paisaOf, parseAmount } from '../money';
 import type { ApprovalRequest, BillSettings, Discount, DiscountInput, Money, PosOrder } from '../types';
 import { activeDiscount, discountableLine, discountPaisa, lineValueLeftPaisa, previewDiscount, type DiscountKind, type DiscountPreview } from './discount-math';
-import { BeforeAfter, DISCOUNT_REASON_CHIPS, PrintedBillBanner, PrintedBillConfirm, printOf, ReasonField, reasonError, useActionKey, type UnpaidPrint } from './parts';
+import { BeforeAfter, DISCOUNT_REASON_CHIPS, newestPrint, PrintedBillBanner, PrintedBillConfirm, printOf, ReasonField, reasonError, useActionKey, type UnpaidPrint } from './parts';
 
 /** 14.2 quick buttons: 5 % · 10 % · 15 % · 100 % ("Free"). */
 const QUICK = [
@@ -71,7 +71,7 @@ export function DiscountDialog(
   const [removeReason, setRemoveReason] = useState('');
   const keyFor = useActionKey();
   const direct = cart ? true : props.mode === 'DIRECT';
-  const knownPrint = props.order ? (props.knownPrint ?? null) : null;
+  const knownPrint = props.order ? newestPrint(props.knownPrint, props.order.unpaid_bill_printed) : null;
 
   const valuePaisa = parseAmount(value);
   const preview: DiscountPreview = order

@@ -49,6 +49,15 @@ export function onBoard(ticket: KdsTicket): boolean {
   return ticket.status !== 'CANCELLED' || ticket.cancel_alert;
 }
 
+/**
+ * A Done order's tickets leave the screen (POS-2) — except one with an unseen cancellation: a whole cancellation
+ * closes the order (Done) and its CANCELLED card stays until "Seen" (pos-5-contract 5.3, 6.8; the server's board
+ * keeps it in `open`).
+ */
+function leaves(ticket: KdsTicket): boolean {
+  return (ticket.order_done && !ticket.cancel_alert) || !onBoard(ticket);
+}
+
 interface PendingAction {
   id: number;
   action: KdsAction;
@@ -81,7 +90,8 @@ export function applyPending(ticket: KdsTicket, actions: readonly PendingAction[
     for (const id of ids) changed.add(id);
     const to = action.action === 'READY' ? 'READY' : 'NEW';
     if (lines) {
-      lines = lines.map(line => (ids.has(line.id) ? { ...line, status: to } : line));
+      // Optimistic until the server's card arrives: a fresh Ready may be taken back (20 d); the answer replaces it.
+      lines = lines.map(line => (ids.has(line.id) ? { ...line, status: to, takeback_allowed: to === 'READY' } : line));
       const live = lines.filter(line => line.status !== 'CANCELLED');
       status = live.length > 0 && live.every(line => line.status === 'READY') ? 'READY' : 'NEW';
     } else {
@@ -258,7 +268,7 @@ export class KdsBoardStore {
     const isNewTicket = !this.seen.has(row.id) && row.status === 'NEW' && this.fits(row);
     this.seen.add(row.id);
     const omitted = row.lines === null || row.lines_omitted === true;
-    if (row.order_done || !onBoard(row)) {
+    if (leaves(row)) {
       // Done orders leave both lists for good (Ready strip included); so does a CANCELLED ticket once "Seen" (POS-5).
       this.rows.delete(row.id);
       this.gone.set(row.id, row.live_version);
@@ -271,7 +281,7 @@ export class KdsBoardStore {
     }
     this.refreshView(row.id);
     this.refreshLists();
-    return { applied: true, isNewTicket, needsLines: omitted && !row.order_done && onBoard(row), isNewCancel };
+    return { applied: true, isNewTicket, needsLines: omitted && !leaves(row), isNewCancel };
   }
 
   /** The lines shown for this ticket are not its newest (an event with lines_omitted came last). */
@@ -341,7 +351,7 @@ export class KdsBoardStore {
   }
 
   private fits(ticket: KdsTicket): boolean {
-    return !ticket.order_done && (this.departmentId === null || ticket.department_id === this.departmentId);
+    return (!ticket.order_done || ticket.cancel_alert) && (this.departmentId === null || ticket.department_id === this.departmentId);
   }
 
   private refreshLists(): void {

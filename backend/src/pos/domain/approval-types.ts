@@ -75,11 +75,13 @@ export interface CancelLineInput { line_id: string; quantity: number }
 export interface CancelInput {
   scope: 'LINES' | 'ORDER'; lines?: CancelLineInput[]; reason: string; expected_amount: Money;
   printed_bill_ack?: boolean;
+  /** Master addition (20 c): required when a cancelled line is AFTER_DONE or the order is out with a rider; refused otherwise. */
+  food_came_back?: boolean;
 }
 export interface RefundPartInput { payment_id: string; amount: Money; payout_kind?: PayKind; reference?: string | null }
 export interface RefundInput {
   parts: RefundPartInput[]; reason: string; expected_refundable: Money;
-  cancel?: { scope: 'LINES' | 'ORDER'; lines?: CancelLineInput[] } | null;
+  cancel?: { scope: 'LINES' | 'ORDER'; lines?: CancelLineInput[]; food_came_back?: boolean } | null;
 }
 
 export interface UnpaidBillPrinted { printed_at: string; total: Money }

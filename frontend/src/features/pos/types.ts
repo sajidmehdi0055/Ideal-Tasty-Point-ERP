@@ -227,6 +227,8 @@ export interface PosOrder extends PosOrderRow {
   cancellations: Cancellation[];          // oldest first
   refunds: RefundBrief[];                 // oldest first
   approval_request: ApprovalRequest | ApprovalRequestRef | null;   // the PENDING one, else the newest (reduced to { id, request_number, kind, status } without the kind's request or approve code)
+  /** POS-5 (20 b): the newest unpaid-bill print of the order (M-3), REST only — not on the POS_ORDER live row. */
+  unpaid_bill_printed: { printed_at: string; total: Money } | null;
 }
 
 /** POS-2 line name used by the POS-5 contract (6.2). */
@@ -340,6 +342,8 @@ export interface PaymentInput {
 }
 
 export interface BillPayment {
+  /** POS-5 (pos-5-contract 20 a): the part's id (RefundInput.parts[].payment_id) and what refunds took from it. */
+  id: string; refunded: Money;
   part_no: number; method_id: string; method_name: string; method_kind: MethodKind; amount: Money;
   reference: string | null; tendered: Money | null; change_due: Money | null;
   /** Left out for a caller without `customer.view` (21, MINOR-3). */
@@ -672,7 +676,7 @@ export interface Spare {   // PKQ-69; also the KDS_SPARE live row (no price)
   quantity: number; used: number; status: 'OPEN' | 'USED' | 'WASTED'; order_number: number; token_no: number | null;   // the cancelled order ("cancelled #45")
   created_at: string; closed_by_name: string | null; closed_at: string | null; close_reason: string | null }
 export interface RefundPartOut { part_no: number; method_name: string; method_kind: PayKind; payout_kind: PayKind; amount: Money; reference: string | null;
-                          customer: { id: string; name: string; phone: string } | null }   // left out without customer.view (POS-3 credit view)
+                          customer?: { id: string; name: string; phone: string } | null }   // left out without customer.view (POS-3 credit view)
 export interface RefundBrief { id: string; refund_number: number; amount: Money; tax_amount: Money; reason: string; refunded_by_name: string;
                         approved_by_name: string | null; created_at: string; business_date: string }
 export interface Refund extends RefundBrief {
@@ -687,11 +691,12 @@ export interface DiscountInput { line_id: string | null; kind: 'AMOUNT' | 'PERCE
                          printed_bill_ack?: boolean }   // direct only: "I know an unpaid bill was printed" (M-3)
 export interface CancelInput { scope: 'LINES' | 'ORDER'; lines?: { line_id: string; quantity: number }[];   // LINES: ITEM / DEAL lines, 1 … 50, distinct
                         reason: string; expected_amount: Money;
-                        printed_bill_ack?: boolean }   // direct only: "I know an unpaid bill was printed" (re-check N-1)
+                        printed_bill_ack?: boolean;   // direct only: "I know an unpaid bill was printed" (re-check N-1)
+                        food_came_back?: boolean }    // 20 c: required when a cancelled line is AFTER_DONE or the order is out with a rider; refused otherwise
 export interface RefundInput { parts: { payment_id: string; amount: Money; payout_kind?: PayKind;   // default the payment's method; CASH for a CARD / ONLINE part = PKQ-66
                                    reference?: string | null }[];   // 1 … 5, distinct payments; no reference on a cash payout
                         reason: string; expected_refundable: Money;
-                        cancel?: { scope: 'LINES' | 'ORDER'; lines?: { line_id: string; quantity: number }[] } | null }
+                        cancel?: { scope: 'LINES' | 'ORDER'; lines?: { line_id: string; quantity: number }[]; food_came_back?: boolean } | null }
 
 export interface ApprovalRequest {
   id: string; request_number: number; kind: ApprovalKind; status: ApprovalStatus;
@@ -723,7 +728,7 @@ export interface RefundReceipt {
   lines: { label: string; quantity: number }[];   // the cancelled lines, if any
   parts: { method_name: string; amount: Money; reference: string | null; customer_name: string | null }[];
   amount: Money; tax_amount: Money; reason: string; refunded_by_name: string; approved_by_name: string | null; counter_name: string | null;
-  credit: { customer_name: string; outstanding_after: Money; advance_after: Money } | null;   // without customer.view: left out
+  credit?: { customer_name: string; outstanding_after: Money; advance_after: Money } | null;   // without customer.view: left out
 }
 
 /** POS-4 RiderWriteoff. */

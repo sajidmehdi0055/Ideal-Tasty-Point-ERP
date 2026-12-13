@@ -24,7 +24,9 @@ const BILL_SELECT = `SELECT b.id, b.bill_number::int AS bill_number, 'PAID' AS s
     AS approved_by_name,
   b.subtotal::text AS subtotal, b.discount_total::text AS discount_total, b.tax_mode, b.tax_rate::text AS tax_rate, b.tax_label,
   b.tax_amount::text AS tax_amount, b.total::text AS total,
-  COALESCE((SELECT jsonb_agg(jsonb_build_object('part_no', p.part_no, 'method_id', p.method_id, 'method_name', p.method_name,
+  COALESCE((SELECT jsonb_agg(jsonb_build_object('id', p.id, 'refunded',
+              (SELECT COALESCE(sum(rp.amount), 0)::numeric(14,2)::text FROM pos_refund_part rp WHERE rp.payment_id = p.id),
+              'part_no', p.part_no, 'method_id', p.method_id, 'method_name', p.method_name,
               'method_kind', p.method_kind, 'amount', p.amount::text, 'reference', p.reference, 'tendered', p.tendered::text,
               'change_due', p.change_due::text,
               'customer', CASE WHEN cu.id IS NULL THEN NULL ELSE jsonb_build_object('id', cu.id, 'name', cu.name, 'phone', cu.phone) END)

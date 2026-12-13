@@ -3854,3 +3854,46 @@ The independent re-check of revision 2 (commit 5b1b48a) confirmed every finding 
 | Note 2: a cancellation of an order out with a rider | R3_cancellations `LEFT JOIN pos_rider_handover h ON h.cancellation_id = c.id` → `rider_id`, `amount_due`; shown "cancelled while out with <rider>, slip Rs X" (9.1 `with_rider`, 9.2); partial index for the join; re-tested (2.6) |
 | Note 3: refund window after midnight | 5.4 and O-26: the payment-date check uses the calendar date, so in a day still open after midnight the window is one day stricter — kept |
 | Note 4 | O-25 names `pos.refund.cash_alert`; the header states that POS-4 is on main (06be95f) and main was merged at 93afc9b; 1.2 lists sales by department and date-range reports as later (plan R-76) |
+
+---
+
+## 20. Integration notes and Master-agreed additions
+
+Integration of `feat/pos-5-be` (65fd607) and `feat/pos-5-fe` (250060c) into `feat/pos-5` (main 06be95f already contained). Both branches were cut from 84e3f58; they merged without a conflict (the four docs both touched carried the same text; d277ada's later doc changes kept). Every frontend call was compared with the real answers (route, body, answer keys; a running server, 20.6). The Master agreed four additions to close contract gaps; each is built on both sides and supersedes the text it names.
+
+### 20.1 (a) Payment parts name their id and what was refunded from them
+
+`BillPayment` (every `Bill`: `GET /api/pos/orders/:id/bill`, `GET /api/pos/bills/:id`, the pay / Pay & Send / approve-credit answers, the reprint, the `bill` of `409 ORDER_ALREADY_PAID`) gains **`id: string`** (the `pos_payment` id, the value of `RefundInput.parts[].payment_id`) and **`refunded: Money`** (Σ `pos_refund_part.amount` of that part, `"0.00"` when none; index `pos_refund_part_payment_idx`). The refund dialog shows "Left Rs …" = amount − refunded per part and never proposes more; the dialog's guard "the server did not name its payment parts" is removed. Without `customer.view` only `customer` is left out (MINOR-3 unchanged). Gap reported by the frontend: no 6.2 shape carried a payment part's id.
+
+### 20.2 (b) `PosOrder.unpaid_bill_printed`
+
+`PosOrder` gains **`unpaid_bill_printed: { printed_at: string; total: Money } | null`** — the newest `pos_unpaid_print` of the order (any state; `null` when never printed), so the amber banner "Unpaid bill printed hh:mm for Rs X — the customer may have this bill" shows as soon as the discount or cancel dialog opens (and the confirmation is asked before sending), not only after a print made on the same screen. The dialogs (discount, cancel, POS-4 charge decrease) use the newer of the order's print and the one the screen made. The cancel dialog now also shows the banner and asks the confirmation for an order out with a rider (the server always required the ack there, 5.3 N-1).
+
+**Live row: REST only.** Measured with `jsonbTextBytes` (the database's `octet_length(fields::text)` rule) on the 15.2 worst-case POS_ORDER row (40-character table and counter names, a 60-character customer name in 2-byte Urdu, the longest states, `live_version`): **914 bytes today; 1 012 bytes** with `"unpaid_bill_printed": { "printed_at": <27 chars>, "total": "999999999999.99" }`, i.e. 12 bytes under the 1 024-byte CHECK. Names may legally use 3- and 4-byte characters (emoji, CJK), which already push that worst case past 1 024 without the new field, and a row over the limit makes the whole order transaction fail; so the field is **not** added to POS_ORDER (`order-live.ts` unchanged; `live-data-events-contract.md` unchanged). The order detail re-reads the order on every newer live row (POS-2), so the field arrives with it. Pre-existing risk noted for the Master: the POS_ORDER worst case with 3-byte names exceeds 1 024 bytes (not caused by POS-5).
+
+### 20.3 (c) `CancelInput.food_came_back`
+
+`CancelInput` gains **`food_came_back?: boolean`**, and so does `RefundInput.cancel` (the same cancellation, written with a refund; Master decision at integration: one rule for every cancellation path). Under the order lock (`cancel-write.ts` `planCancellation`):
+
+- **Required** when any cancelled line is at stage **AFTER_DONE** or the order's hand-over is **OUT** with a rider: missing → `400 VALIDATION_ERROR` (path `food_came_back`). **Refused** (`400 VALIDATION_ERROR`) for every other stage.
+- `true` → the made food is a spare (5.3, as before: AFTER_DONE lines, and AFTER_READY ones, in the OPEN day); `false` → **no spare** (the food stayed with the customer or the rider). Replaces 5.3's "default yes" and the backend's spare-by-default after Done.
+- The normalised spec keeps the answer: a request's `action` carries it, its `summary` ends "· food came back" / "· food did not come back", the approval writes from it (M-1 unchanged; `pos_cancellation_matches` ignores the key).
+- **Approval after Done:** marking an order Done (all lines already Ready) does not change the fingerprint (7.3), so a CANCEL (or REFUND with `cancel`) request asked before Done can reach the approver without an answer that is now needed. The approval then answers **`409 CANCEL_CHANGED`** ("The order was handed over since this was asked: reject it and ask again (did the food come back?)", `amount`, `figures`) and the request **stays PENDING** — the approver rejects it and the cashier asks again (the guard allows STALE only on a changed fingerprint, so STALE is not used). An answer present on a request whose stage no longer needs it is ignored at approval.
+- Screens: the cancel dialog and the refund dialog's "Items returned" ask **"Did the food come back to the counter?"** — "Yes — keep it as a spare" / "No — it stayed with the customer / rider", nothing preselected, required ("Say whether the food came back.") — only after Done or with a rider out.
+- No database change: `pos_spare`'s guard already accepts AFTER_DONE spares and never requires one.
+
+### 20.4 (d) `takeback_allowed` on the kitchen card
+
+The KDS line (`KdsTicket.lines[]`, the KDS_TICKET live row and `GET /api/kds/board` / `GET /api/kds/tickets/:id`) carries **`takeback_allowed: boolean`** = the line is READY **and** no `pos_spare` exists for a cancellation line of it **and** its current Ready did not come from a spare (`pos_spare_use` for (line, `ready_seq`)) — the same test as the recall refusal. The backend already sent it (`order-sql.ts` CARD_SELECT, strict `kdsLine`); the department screen now follows it instead of its own guess (`from_spare` or a Ready line with a cancelled quantity — which was wrong for a line cancelled before Ready and Ready later): a Ready line is tappable back, and the ticket's Undo shown, only when every Ready line has `takeback_allowed`; non-Ready lines never block Undo. A Ready set optimistically by the screen counts as allowed until the server's card replaces it. The server refusal `409 READY_TAKEBACK_SPARE_EXISTS` stays.
+
+### 20.5 Other integration fixes
+
+| Found | Side fixed |
+|---|---|
+| `RefundPartOut.customer` and `RefundReceipt.credit` are left out without `customer.view`; the frontend typed them as always present | frontend types made optional (the screens already tested for absence) |
+| A whole cancellation closes the order (Done, `order_done: true`); the department screen dropped every card of a Done order, so the CANCELLED card vanished at once instead of waiting for "Seen" (5.3, 6.8; the server's board kept it in `open`). Found in the end-to-end walk | frontend (`board-store.ts`): a Done order's card stays while it has an unseen cancellation (`cancel_alert`); its Seen state removes it; tests added |
+| `notifications-p1a` migration proof ~11 s of its 15 s default timeout on a loaded machine | that test's timeout raised to 180 s (as on other branches) |
+
+### 20.6 Evidence
+
+Backend: `pos-approvals-postgres.test.ts` covers 20.1 – 20.4 (payment ids and refunded after a refund; the order's print; `food_came_back` missing / true / false / refused before Done, carried by a request, the approval after Done answering `CANCEL_CHANGED` with the request PENDING; `takeback_allowed` true for a plain Ready, false after a cancel into a spare and for a Ready from a spare). Frontend: dialogs, refund parts and kitchen-screen tests updated and added. End-to-end (Playwright, the built app on a fresh database as the runtime role, Owner from `create-owner.ts`): the scenario list and screenshots are in the integration report; a key-by-key check of every POS-5 read and write the walk did not use (refund list / detail / slip, write-off list, rider debt and its receipt, spares list, approval list, withdraw, discount removal, spare waste) found no mismatch.

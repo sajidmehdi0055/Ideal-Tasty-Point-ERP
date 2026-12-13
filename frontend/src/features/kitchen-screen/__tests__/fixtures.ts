@@ -35,6 +35,8 @@ export function kdsLine(overrides: Partial<KdsCardLine> = {}): KdsCardLine {
     cancelled_quantity: 0,
     spare_available: null,
     from_spare: false,
+    // The server's answer (pos-5-contract 20 d): a plain Ready may be taken back; a NEW line has nothing to take back.
+    takeback_allowed: (overrides.status ?? 'NEW') === 'READY' && !overrides.from_spare && !((overrides.cancelled_quantity ?? 0) > 0),
     ...overrides,
   };
 }

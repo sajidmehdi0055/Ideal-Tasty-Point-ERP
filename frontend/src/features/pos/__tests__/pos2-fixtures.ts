@@ -106,7 +106,7 @@ export function createdOrder(overrides: Partial<PosOrder> = {}): PosOrder {
     taken_by: 'user-cashier', taken_by_name: 'Sana Riaz', done_by_name: null, last_batch_no: 1, bill: null, credit_request: null,
     delivery_area: null, area_delivery_charge: '0.00', delivery_charge: '0.00', delivery_charge_changes: [], rider_handover: null,
     figures: { items_total: '1440.00', cancelled_total: '0.00', discount_total: '0.00', delivery_charge: '0.00', tax: null, bill_total: '1440.00', refunded_total: '0.00', refundable: '0.00' },
-    discounts: [], cancellations: [], refunds: [], approval_request: null,
+    discounts: [], cancellations: [], refunds: [], approval_request: null, unpaid_bill_printed: null,
     lines: [
       {
         id: 'l1', batch_no: 1, line_no: 1, kind: 'ITEM', parent_line_id: null, menu_item_id: 'a1', menu_item_size_id: 'b1', deal_part_id: null,

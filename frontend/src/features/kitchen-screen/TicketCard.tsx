@@ -29,9 +29,12 @@ export type OnAct = (ticketId: string, action: KdsAction, lineIds: readonly stri
 export type OnSeen = (ticketId: string) => void;
 export type OnTakeSpare = (spareId: string, ticketId: string, lineId: string) => void;
 
-/** POS-5: a Ready that must not be taken back — its food became a spare or came from one (5.3, READY_TAKEBACK_SPARE_EXISTS). */
+/**
+ * POS-5 (20 d): a Ready line is taken back only when the server says so (`takeback_allowed`: its food never
+ * became a spare nor came from one, 5.3); lines that are not Ready have nothing to take back and never block Undo.
+ */
 export function takeBackAllowed(line: CardLine): boolean {
-  return !line.from_spare && !(line.status === 'READY' && line.cancelled_quantity > 0);
+  return line.status !== 'READY' || line.takeback_allowed;
 }
 
 function lineText(line: CardLine): string {

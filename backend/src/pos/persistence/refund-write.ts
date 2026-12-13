@@ -76,7 +76,7 @@ export function normalizeRefund(body: RefundBody, payments: PaymentRow[]): Norma
     return { payment_id: payment.id, amount: part.amount, payout_kind: payout, reference };
   });
   if (issues.length > 0) throw new z.ZodError(issues);
-  return { parts, reason: body.reason, expected_refundable: body.expected_refundable, cancel: body.cancel ? { scope: body.cancel.scope, lines: body.cancel.lines } : null };
+  return { parts, reason: body.reason, expected_refundable: body.expected_refundable, cancel: body.cancel ? { scope: body.cancel.scope, lines: body.cancel.lines, food_came_back: body.cancel.food_came_back } : null };
 }
 
 export interface RefundContext { order: LockedOrder; bill: BillRow; payments: PaymentRow[]; refundable: string; refundedBefore: string; taxBefore: string; amount: string }

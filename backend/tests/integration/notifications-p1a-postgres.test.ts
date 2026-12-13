@@ -1020,6 +1020,7 @@ describe('P1a live notifications (real PostgreSQL)', () => {
       await runAuthoritativeMigrateDownTo(connectionString, schema, P1A_MIGRATION);
       await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/outbox events or notifications exist/);
       expect(await count('pgmigrations', 'name = $1', [P1A_MIGRATION])).toBe(1);
-    });
+      // POS-5: every later migration is rolled back one CLI process at a time (~11 s alone, more on a loaded machine).
+    }, 180_000);
   });
 });

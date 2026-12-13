@@ -122,6 +122,24 @@ describe('cancellations on the department screen (14.5)', () => {
   });
 });
 
+describe('a whole cancellation closes the order (Done): its CANCELLED card still waits for Seen (5.3, 6.8; integration fix)', () => {
+  it('a live CANCELLED card of a Done order with an unseen cancel stays; its Seen state (cancel_alert false) drops it', async () => {
+    const ready = kdsTicket({ status: 'READY', ready_at: '2026-12-13T11:59:00.000Z', lines: [kdsLine({ id: 'c1', status: 'READY', quantity: 1 })] });
+    setup(kdsBoard({ recent_ready: [ready] }));
+    await renderStation();
+    live(kdsTicket({ status: 'CANCELLED', order_done: true, cancel_alert: true, live_version: '11', lines: [kdsLine({ id: 'c1', status: 'CANCELLED', quantity: 1, cancelled_quantity: 1 })] }));
+    expect(within(card('Token 23')).getByTestId('cancel-band')).toBeInTheDocument();
+    live(kdsTicket({ status: 'CANCELLED', order_done: true, cancel_alert: false, live_version: '12', lines: [kdsLine({ id: 'c1', status: 'CANCELLED', quantity: 1, cancelled_quantity: 1 })] }));
+    expect(queryCard('Token 23')).not.toBeInTheDocument();
+  });
+
+  it('the board read keeps such a card (the server lists it in open)', async () => {
+    setup(kdsBoard({ open: [kdsTicket({ status: 'CANCELLED', order_done: true, cancel_alert: true, lines: [kdsLine({ id: 'c1', status: 'CANCELLED', cancelled_quantity: 2 })] })] }));
+    await renderStation();
+    expect(within(card('Token 23')).getByTestId('cancel-band')).toBeInTheDocument();
+  });
+});
+
 describe('spares (14.5, PKQ-69)', () => {
   it('lists the open spares; KDS_SPARE rows add and remove them', async () => {
     setup(kdsBoard({ spares: [spare()] }));
@@ -173,5 +191,14 @@ describe('spares (14.5, PKQ-69)', () => {
     expect(within(line).queryByRole('button')).not.toBeInTheDocument();
     await userEvent.click(within(card('Token 23').querySelector('[data-line-id="r2"]') as HTMLElement).getByRole('button'));
     expect(await screen.findByText(/This Ready cannot be taken back: its food became a spare, or came from one/)).toBeInTheDocument();
+  });
+
+  it('20 d: the screen follows the server\'s takeback_allowed, not its own guess', async () => {
+    // Nothing on the line hints at a spare (cancelled before Ready, then Ready); the server says no take-back.
+    const ticket = kdsTicket({ lines: [kdsLine({ id: 's1', status: 'READY', quantity: 2, takeback_allowed: false }), kdsLine({ id: 's2', status: 'READY' })] });
+    setup(kdsBoard({ open: [ticket] }));
+    await renderStation();
+    expect(within(card('Token 23').querySelector('[data-line-id="s1"]') as HTMLElement).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(card('Token 23').querySelector('[data-line-id="s2"]') as HTMLElement).getByRole('button')).toBeInTheDocument();
   });
 });

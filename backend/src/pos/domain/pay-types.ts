@@ -17,6 +17,8 @@ export interface BillSettings { tax: TaxSetting | null; receipt_header: string |
 export interface PaymentMethod { id: string; name: string; kind: MethodKind; reference_required: boolean; sort_order: number; active: boolean }
 
 export interface BillPayment {
+  /** POS-5 (pos-5-contract.md 20 a): the payment part's id (RefundInput.parts[].payment_id) and what refunds took from it. */
+  id: string; refunded: Money;
   part_no: number; method_id: string; method_name: string; method_kind: MethodKind; amount: Money;
   reference: string | null; tendered: Money | null; change_due: Money | null;
   /** Left out for a caller without `customer.view` (MINOR-3). */
