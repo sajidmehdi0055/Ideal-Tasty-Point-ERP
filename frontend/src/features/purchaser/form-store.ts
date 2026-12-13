@@ -1,3 +1,4 @@
+import { PUR1_FORM_PREFIX } from '../../lib/pending-send-owner';
 import { safeStorageGet, safeStorageSet } from '../../lib/safe-storage';
 import type { PaymentValue } from './extra-types';
 import type { StoredSlot } from './use-photo-slots';
@@ -6,10 +7,10 @@ import type { StoredSlot } from './use-photo-slots';
  * The half-entered purchase form survives the 30-minute idle logout
  * (pur-1-contract 13.4): kept in sessionStorage under
  * `itp.pur1.form.<poId|purchaseId>` on every change, restored after he signs
- * in again, cleared on success. It holds only what he typed, the ids of
+ * in again, cleared on success and on sign-out (21). It holds only what he typed, the ids of
  * uploaded photos and the retry keys — no token, no server data.
  */
-export const FORM_STORE_PREFIX = 'itp.pur1.form.';
+export const FORM_STORE_PREFIX = PUR1_FORM_PREFIX;
 
 export interface StoredLine {
   quantity: string;

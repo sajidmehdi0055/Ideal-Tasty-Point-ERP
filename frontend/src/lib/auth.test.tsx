@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { AuthProvider, useAuth } from './auth';
 import { apiClient, clearSession, getAccessToken } from './api-client';
-import { PENDING_SEND_KEY } from './pending-send-owner';
+import { PENDING_SEND_KEY, PUR1_FORM_PREFIX } from './pending-send-owner';
 import { errorResponse, fakeLoginResult, fakeUser, jsonResponse } from '../test/auth';
 
 type Handler = (url: string, init: RequestInit | undefined) => Response | Promise<Response>;
@@ -168,6 +168,39 @@ describe('AuthProvider actions', () => {
       await act(() => current.api!.login('cashier', 'pass-1234'));
       expect(sessionStorage.getItem(PENDING_SEND_KEY)).toBeNull();
     });
+  });
+
+  it('logout removes the kept purchase forms (itp.pur1.form.*) and nothing else (PUR-1 21)', async () => {
+    stubFetch(url => (url === '/api/auth/refresh' ? jsonResponse(fakeLoginResult(fakeUser('PURCHASER'))) : new Response(null, { status: 204 })));
+    renderProvider();
+    await waitFor(() => expect(probe()).toHaveTextContent('signed-in'));
+    sessionStorage.setItem(`${PUR1_FORM_PREFIX}po-1`, '{"v":1}');
+    sessionStorage.setItem(`${PUR1_FORM_PREFIX}purchase-2`, '{"v":1}');
+    sessionStorage.setItem('other.key', 'kept');
+    await act(() => current.api!.logout());
+    expect([sessionStorage.getItem(`${PUR1_FORM_PREFIX}po-1`), sessionStorage.getItem(`${PUR1_FORM_PREFIX}purchase-2`)]).toEqual([null, null]);
+    expect(sessionStorage.getItem('other.key')).toBe('kept');
+    sessionStorage.clear();
+  });
+
+  it('a session that ends on its own (idle logout) keeps the purchase forms (PUR-1 13.4)', async () => {
+    let refreshes = 0;
+    stubFetch(url => {
+      if (url === '/api/auth/refresh') {
+        refreshes += 1;
+        return refreshes === 1 ? jsonResponse(fakeLoginResult(fakeUser('PURCHASER'))) : errorResponse(401, 'SESSION_EXPIRED');
+      }
+      return errorResponse(401, 'UNAUTHENTICATED');
+    });
+    renderProvider();
+    await waitFor(() => expect(probe()).toHaveTextContent('signed-in'));
+    sessionStorage.setItem(`${PUR1_FORM_PREFIX}po-1`, '{"v":1}');
+    await act(async () => {
+      await apiClient.get('/api/purchaser/orders').catch(() => undefined);
+    });
+    expect(probe()).toHaveTextContent('signed-out');
+    expect(sessionStorage.getItem(`${PUR1_FORM_PREFIX}po-1`)).toBe('{"v":1}');
+    sessionStorage.clear();
   });
 
   it('logout still signs out locally when the server cannot be reached', async () => {
