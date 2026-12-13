@@ -2697,7 +2697,7 @@ Without these grants every POS-5 write fails with a permission error. The outbox
 | **Use spare** (6.13, department screen) | lock the order of the line `FOR UPDATE`; the line's ticket; the spare `FOR UPDATE` (OPEN → else `409 SPARE_NOT_OPEN`); same size / department / day and the line NEW → else `409 SPARE_NOT_SUITABLE`; the line's quantity left ≤ spare left → else `409 SPARE_TOO_SMALL`; write order of 2.2 notes; COMMIT |
 | **Waste spare** (6.13) | lock the spare `FOR UPDATE`; OPEN → else `409 SPARE_NOT_OPEN`; WASTED with the reason; audit; live KDS_SPARE; COMMIT |
 | **Rider debt payment** (6.14) | (1) idempotency (`DEBT:<rider>`); (2) the caller's OPEN shift `FOR UPDATE` (`409 NO_OPEN_SHIFT`); (3) the rider `FOR UPDATE`; debt now; amount > debt → `409 DEBT_EXCEEDED` (`debt`); the body's `expected_debt` ≠ the debt now → `409 DEBT_CHANGED`; (4) draw RIDER_DEBT; payment, RIDER_DEBT cash entry, audit, retry row; live POS_RIDER; COMMIT; the receipt |
-| **Unpaid-bill print** (6.15) | lock the order `FOR SHARE`; paid → `409 ORDER_ALREADY_PAID`; cancelled whole → `409 ORDER_CANCELLED`; the bill now (5.1); insert `pos_unpaid_print` (total printed), audit ORDER / PRINT_UNPAID; COMMIT; answer the receipt |
+| **Unpaid-bill print** (6.15) | lock the order `FOR SHARE`; paid → `409 ORDER_ALREADY_PAID`; cancelled whole → `409 ORDER_CANCELLED`; written off → `409 ORDER_WRITTEN_OFF` (21.7); the bill now (5.1); insert `pos_unpaid_print` (total printed), audit ORDER / PRINT_UNPAID; COMMIT; answer the receipt |
 
 ### 2.5 Indexes and expected sizes
 
@@ -3174,7 +3174,7 @@ Permission `pos.rider.receive`; into the caller's own OPEN shift (`409 NO_OPEN_S
 
 ### 6.15 `POST /api/pos/orders/:id/unpaid-bill/print` — print an unpaid bill (recorded, M-3)
 
-Permission `pos.order.view` (as POS-3's unpaid bill). Body `{}`. Writes the print (`pos_unpaid_print` with the total printed) and the audit ORDER / PRINT_UNPAID, answers `200 { receipt: Receipt }` (kind `UNPAID_BILL`). Errors: `404 POS_ORDER_NOT_FOUND`; `409 ORDER_ALREADY_PAID` (print the receipt instead); `409 ORDER_CANCELLED`. **Every unpaid-bill print goes through this route**: the Counter's "Print bill", the order detail and Send's "print bill" option; `GET /api/pos/orders/:id/bill` stays a read for the screen and is never printed by itself. The rider slip of a hand-over prints the hand-over's figures (an order handed over can get no discount, so it is not recorded).
+Permission `pos.order.view` (as POS-3's unpaid bill). Body `{}`. Writes the print (`pos_unpaid_print` with the total printed) and the audit ORDER / PRINT_UNPAID, answers `200 { receipt: Receipt }` (kind `UNPAID_BILL`). Errors: `404 POS_ORDER_NOT_FOUND`; `409 ORDER_ALREADY_PAID` (print the receipt instead); `409 ORDER_CANCELLED`; `409 ORDER_WRITTEN_OFF` (written off with its rider, 21.7). **Every unpaid-bill print goes through this route**: the Counter's "Print bill", the order detail and Send's "print bill" option; `GET /api/pos/orders/:id/bill` stays a read for the screen and is never printed by itself. The rider slip of a hand-over prints the hand-over's figures (an order handed over can get no discount, so it is not recorded).
 
 ### 6.16 `PUT /api/pos/orders/:id/delivery-charge` — POS-4's route, changed by the POS-5 build (re-check N-1)
 
@@ -3946,3 +3946,9 @@ The full summary and reason stay on the request (the approval screen reads them)
 ### 21.6 Security MINOR-3 (Master decision: reduce) — the waiting request outside its requester and approvers
 
 `PosOrder.approval_request` and the `approval_request` in the details of **`409 APPROVAL_PENDING`** (every route that answers it: discount, cancel, refund, pay later, Pay & Send, add items, hand-over, delivery-charge change, unpaid print, decisions) are shown in full only to the **requester** and to holders of the **kind's approve code**; anyone else — another cashier holding only the request code included — gets **`{ id, request_number, kind, status, requested_by_name, created_at }`** (no amount, action, reason, summary or figures). Before, any holder of the kind's request code saw the whole request. Built in `credit-view.ts` (`seesApproval`, `viewApprovalRequest`; `withCreditView` now also narrows APPROVAL_PENDING and wraps the hand-over route); the requester is told from others through a side table kept beside each public request object (`pos5-sql.ts` `requesterOf`), so no user id goes out in an answer. 6.2 and 7.4 are amended. Frontend: `ApprovalRequestRef` gains `requested_by_name` and `created_at`; the waiting panel shows "Asked by Bilal at 14:05" for a reduced request (no Withdraw; Pay stays blocked). Tests: integration (order read by the requester, another Cashier and a Manager; 409 APPROVAL_PENDING on discount and pay later) and the waiting panel.
+
+### 21.7 Security nits applied
+
+- **CSV formula check** (`report-csv.ts` rule 1): the check looks at the **first visible character** — leading LRM, RLM, ZWNJ and ZWJ (U+200E, U+200F, U+200C, U+200D) are skipped, so `"\u200F=SUM(A1)"` is written `'\u200F=SUM(A1)`; a text starting with an invisible mark and a letter is unchanged. Unit test in `pos5-report.test.ts`.
+- **Unpaid-bill print** (6.15): refused on an order **written off** with its rider (`409 ORDER_WRITTEN_OFF`), as it already was on one cancelled whole (`409 ORDER_CANCELLED`). Integration assertions in `pos-approvals-postgres.test.ts` (write-off test).
+- The other nits of the review stay as notes (no change).

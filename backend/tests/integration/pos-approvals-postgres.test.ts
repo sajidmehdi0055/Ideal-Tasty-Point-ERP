@@ -459,6 +459,9 @@ describe('riders: whole cancel of an order out, write-off and debt (6.9, 6.14; p
     expect(w.json().rider).toMatchObject({ debt: '650.00', outstanding: '0.00' });
     const pay = await f.payLater('Cashier', b.id, f.payment('450.00', [f.cash('450.00')]));
     expect(pay.json().error).toBe('ORDER_WRITTEN_OFF');
+    // Build review nit (21.7): no unpaid bill of an order written off (nor of one cancelled whole).
+    expect((await post('Cashier', `/api/pos/orders/${b.id}/unpaid-bill/print`, {})).json().error).toBe('ORDER_WRITTEN_OFF');
+    expect((await post('Cashier', `/api/pos/orders/${a.id}/unpaid-bill/print`, {})).json().error).toBe('ORDER_CANCELLED');
     const k = key();
     const debt = await post('Cashier', `/api/pos/riders/${rider.id}/debt-payments`, { amount: '200', expected_debt: '650' }, k);
     expect(debt.statusCode).toBe(201);

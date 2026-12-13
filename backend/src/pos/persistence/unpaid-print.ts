@@ -4,7 +4,7 @@ import type { AuthContext } from '../../auth/context.js';
 import { withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import type { Receipt } from '../domain/pay-types.js';
 import { appendMoneyAudit } from './money-audit.js';
-import { orderAlreadyPaid, orderCancelled, orderNotFound } from './pos5-common.js';
+import { orderAlreadyPaid, orderCancelled, orderNotFound, orderWrittenOff } from './pos5-common.js';
 import { newestUnpaidPrint, readOrderFigures } from './pos5-sql.js';
 import { unpaidReceipt } from './receipt-sql.js';
 
@@ -19,16 +19,19 @@ export { newestUnpaidPrint };
  */
 export async function printUnpaidBill(pool: Pool, auth: AuthContext, orderId: string): Promise<{ receipt: Receipt }> {
   return withRetriedTransaction(pool, async client => {
-    const order = (await client.query<{ order_number: number; paid: boolean; cancelled: boolean }>({
-      name: 'pos5-share-order-print',
+    const order = (await client.query<{ order_number: number; paid: boolean; cancelled: boolean; written_off: boolean }>({
+      name: 'pos5-share-order-print-v2',
       text: `SELECT o.order_number::int AS order_number, o.paid_at IS NOT NULL AS paid,
-                    EXISTS (SELECT 1 FROM pos_cancellation c WHERE c.order_id = o.id AND c.scope = 'ORDER') AS cancelled
+                    EXISTS (SELECT 1 FROM pos_cancellation c WHERE c.order_id = o.id AND c.scope = 'ORDER') AS cancelled,
+                    EXISTS (SELECT 1 FROM pos_rider_handover h WHERE h.order_id = o.id AND h.status = 'WRITTEN_OFF') AS written_off
              FROM pos_order o WHERE o.id = $1 AND o.branch_id = $2 FOR SHARE OF o`,
       values: [orderId, auth.branchId],
     })).rows[0];
     if (!order) throw orderNotFound();
     if (order.paid) throw await orderAlreadyPaid(client, orderId, 'This order is paid: print the receipt instead');
     if (order.cancelled) throw orderCancelled();
+    // Build review nit (pos-5-contract.md 21.7): nothing is billed of an order written off with its rider.
+    if (order.written_off) throw orderWrittenOff();
     // The total of this moment, read after the lock (the database checks it is the bill rule's).
     const figures = await readOrderFigures(client, orderId);
     const receipt = await unpaidReceipt(client, orderId);

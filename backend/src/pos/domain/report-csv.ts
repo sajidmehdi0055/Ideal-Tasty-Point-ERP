@@ -4,8 +4,9 @@ import type { DayReport } from './report-types.js';
 /**
  * CSV export of the day report (docs/engineering/pos-5-contract.md 6.11;
  * Security review M-2, MINOR-6): one function for every cell.
- * 1. A text cell starting with = + - @ TAB CR or the full-width ＝ ＋ － ＠
- *    gets a leading ' (no spreadsheet runs it as a formula).
+ * 1. A text cell whose first visible character (after any LRM, RLM, ZWNJ, ZWJ)
+ *    is = + - @ TAB CR or the full-width ＝ ＋ － ＠ gets a leading ' (no
+ *    spreadsheet runs it as a formula).
  * 2. A field with , " CR or LF is quoted, inner quotes doubled (RFC 4180);
  *    rule 1 first, then rule 2.
  * 3. Money and number cells are plain numbers, never prefixed or quoted.
@@ -15,6 +16,8 @@ import type { DayReport } from './report-types.js';
  * UTF-8 with BOM, comma, CRLF, a header row.
  */
 const TRIGGERS = ['=', '+', '-', '@', '\t', '\r', '＝', '＋', '－', '＠'];
+/** Invisible marks a cell may start with (LRM, RLM, ZWNJ, ZWJ): rule 1 looks at the first VISIBLE character (21.7). */
+const INVISIBLE_LEAD = /^[\u200e\u200f\u200c\u200d]*/u;
 
 export type Cell = { text: string | null } | { number: string | number | null };
 export const text = (value: string | null | undefined): Cell => ({ text: value ?? null });
@@ -30,7 +33,8 @@ export function csvCell(cell: Cell): string {
   }
   if (cell.text === null) return '';
   let value = cell.text;
-  if (value.length > 0 && TRIGGERS.includes(value[0]!)) value = `'${value}`;
+  const first = value.replace(INVISIBLE_LEAD, '')[0];
+  if (first !== undefined && TRIGGERS.includes(first)) value = `'${value}`;
   if (/[",\r\n]/.test(value)) value = `"${value.replaceAll('"', '""')}"`;
   return value;
 }

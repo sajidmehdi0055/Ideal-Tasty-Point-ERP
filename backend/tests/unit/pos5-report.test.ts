@@ -58,6 +58,9 @@ describe('CSV rules (6.11, Security review M-2, MINOR-6)', () => {
     expect(csvCell(text('=SUM(A1)'))).toBe("'=SUM(A1)");
     expect(csvCell(text('\rX'))).toBe(`"'\rX"`);
     expect(csvCell(text('پیزا Large'))).toBe('پیزا Large');
+    // 21.7: the first VISIBLE character counts — leading LRM / RLM / ZWNJ / ZWJ do not hide a formula.
+    for (const mark of ['\u200e', '\u200f', '\u200c', '\u200d', '\u200f\u200d']) expect(csvCell(text(`${mark}=SUM(A1)`))).toBe(`'${mark}=SUM(A1)`);
+    expect(csvCell(text('\u200fپیزا'))).toBe('\u200fپیزا');
     expect(csvCell(text('a=b'))).toBe('a=b');
     expect(csvCell(text(null))).toBe('');
   });
