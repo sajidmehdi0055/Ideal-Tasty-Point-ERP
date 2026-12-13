@@ -107,7 +107,7 @@ describe('Down / Up of 202612140010 and 202612140005 (2.6)', () => {
     const admin = new Pool({ connectionString, options: `-c search_path=${schema}`, max: 2 });
     try {
       await admin.query(`CREATE SCHEMA ${schema}`);
-      // Every migration, then back to POS-3 (POS-4, 202612150010, has no data here; its Down is tested in pos-riders-db-postgres.test.ts).
+      // Every migration, then back to POS-3 (POS-4 202612150010 and PUR-1 202612170010 have no data here; their Downs are tested in their own files).
       const pos3 = '202612140010_pos_bills_payments_shifts';
       await runAuthoritativeMigrate(connectionString, schema);
       await runAuthoritativeMigrateDownTo(connectionString, schema, pos3);

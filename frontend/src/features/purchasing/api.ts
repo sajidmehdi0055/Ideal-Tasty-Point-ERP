@@ -106,3 +106,11 @@ export function cancelPurchaseOrder(id: string, reason: string): Promise<Purchas
 export function closePurchaseOrder(id: string, reason: string): Promise<PurchaseOrderView> {
   return apiClient.post<PurchaseOrderView>(`${PURCHASE_ORDERS_PATH}/${encodeURIComponent(id)}/close`, { reason });
 }
+
+/**
+ * PUR-1 (pur-1-contract 9.1; po.assign): assign the order to a purchaser, change
+ * him, or remove him (`null`). Only while the order is open.
+ */
+export function assignPurchaseOrder(id: string, purchaserId: string | null): Promise<PurchaseOrderView> {
+  return apiClient.post<PurchaseOrderView>(`${PURCHASE_ORDERS_PATH}/${encodeURIComponent(id)}/assign`, { purchaser_id: purchaserId });
+}

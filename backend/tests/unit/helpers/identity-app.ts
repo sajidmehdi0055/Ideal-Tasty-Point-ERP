@@ -17,6 +17,8 @@ import type { PurchaseOrderRepository } from '../../../src/inventory/application
 import type { StockTransferRepository } from '../../../src/inventory/application/stock-transfer-repository.js';
 import type { RequisitionRepository } from '../../../src/inventory/application/requisition-repository.js';
 import type { StockCountRepository } from '../../../src/inventory/application/stock-count-repository.js';
+import type { RecipeRepository } from '../../../src/inventory/application/recipe-repository.js';
+import type { ProductionRepository } from '../../../src/inventory/application/production-repository.js';
 import { InMemoryIdentityRepository } from './in-memory-identity-repository.js';
 
 export const TEST_SECRET = 'unit-test-secret-0123456789abcdefghijklmnop';
@@ -57,6 +59,11 @@ export function identityApp(config: IdentityConfig = testConfig, authProvider?: 
       start: vi.fn(), list: vi.fn(), get: vi.fn(), addLines: vi.fn(), saveEntries: vi.fn(), submit: vi.fn(), sendBack: vi.fn(),
       finalise: vi.fn(), cancel: vi.fn(), movementsSince: vi.fn(), pendingTransfersIn: vi.fn(),
     } satisfies StockCountRepository,
+    recipeRepository: {
+      list: vi.fn(), summary: vi.fn(), detail: vi.fn(), save: vi.fn(), versions: vi.fn(), review: vi.fn(), changes: vi.fn(), decide: vi.fn(),
+      withdraw: vi.fn(), rates: vi.fn(),
+    } satisfies RecipeRepository,
+    productionRepository: { record: vi.fn(), reverse: vi.fn(), list: vi.fn(), get: vi.fn(), items: vi.fn() } satisfies ProductionRepository,
     identity: { repository, config, clock: () => new Date(clock.now.getTime()) },
     ...(authProvider ? { authProvider } : {}),
   });

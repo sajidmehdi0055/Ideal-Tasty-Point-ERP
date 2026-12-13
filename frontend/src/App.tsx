@@ -12,6 +12,7 @@ import { NotificationsProvider } from './features/notifications/NotificationsPro
 import { usePushSync } from './features/notifications/push/usePushSync';
 import { Screens } from './app/routes';
 import { RouteError } from './app/RouteError';
+import { PurchaserShell } from './features/purchaser/PurchaserShell';
 
 export default function App() {
   // A data router (not <BrowserRouter>) so screens can guard unsaved changes
@@ -48,8 +49,11 @@ function AuthGate() {
 }
 
 function SignedInApp() {
+  const { user } = useAuth();
   // P1b: taps on phone notifications route here; the device's subscription follows each new login.
   usePushSync();
+  // PUR-1 (pur-1-contract 4.1, 13.1): a PURCHASER gets the phone-first shell, whatever extra codes he holds.
+  if (user?.role === 'PURCHASER') return <PurchaserApp />;
   return (
     // P1a live notifications: one stream per tab for the signed-in user (bell, toasts, centre).
     <NotificationsProvider>
@@ -75,6 +79,8 @@ function SignedInApp() {
           <Route path="/purchases" element={<Screens.PurchasesPage />} />
           <Route path="/purchase-orders" element={<Screens.PurchaseOrdersPage />} />
           <Route path="/purchase-orders/:id" element={<Screens.PurchaseOrderDetailPage />} />
+          {/* PUR-1 (pur-1-contract 13.6). */}
+          <Route path="/purchaser-purchases" element={<Screens.PurchaserPurchasesPage />} />
           <Route path="/stock/locations" element={<Screens.StockLocationsPage />} />
           <Route path="/stock/ledger" element={<Screens.StockLedgerPage />} />
           <Route path="/receiving" element={<Screens.GoodsReceivingPage />} />
@@ -84,6 +90,11 @@ function SignedInApp() {
           <Route path="/stock/demands/:id" element={<Screens.DemandDetailPage />} />
           <Route path="/stock/counts" element={<Screens.StockCountsPage />} />
           <Route path="/stock/counts/:id" element={<Screens.StockCountPage />} />
+          {/* RCP-1 / PRD-0 (docs/engineering/rcp-1-prd-0-contract.md 12). */}
+          <Route path="/stock/recipes" element={<Screens.RecipesListPage />} />
+          <Route path="/stock/recipes/:targetId" element={<Screens.RecipeEditorPage />} />
+          <Route path="/stock/recipe-approvals" element={<Screens.RecipeApprovalsPage />} />
+          <Route path="/stock/batches" element={<Screens.BatchesPage />} />
           <Route path="/admin/users" element={<Screens.UsersPage />} />
           <Route path="/admin/permissions" element={<Screens.RolesPermissionsPage />} />
           <Route path="/admin/import" element={<Screens.DataImportPage />} />
@@ -128,6 +139,35 @@ function SignedInApp() {
         </Routes>
         </Suspense>
       </AppShell>
+    </NotificationsProvider>
+  );
+}
+
+/**
+ * PUR-1 (docs/engineering/pur-1-contract.md 13.1): the Purchaser's app — the
+ * phone-first shell with My orders and My purchases (lazy chunk `purchaser`),
+ * plus the notification screens so the bell's links work. Any other URL goes
+ * to /buy. Inside the NotificationsProvider: one stream, the bell and toasts.
+ */
+function PurchaserApp() {
+  return (
+    <NotificationsProvider>
+      <PurchaserShell>
+        <Suspense fallback={<LoadingState label="Loading…" />}>
+          <Routes>
+            <Route path="/buy" element={<Screens.PurchaserMyOrdersPage />} />
+            <Route path="/buy/orders/:poId" element={<Screens.PurchaserOrderPage />} />
+            <Route path="/buy/orders/:poId/new" element={<Screens.PurchaserNewPurchasePage />} />
+            <Route path="/buy/purchases" element={<Screens.PurchaserMyPurchasesPage />} />
+            <Route path="/buy/purchases/:id" element={<Screens.PurchaserMyPurchaseDetailPage />} />
+            <Route path="/buy/purchases/:id/edit" element={<Screens.PurchaserEditPurchasePage />} />
+            <Route path="/notifications" element={<Screens.NotificationCentrePage />} />
+            <Route path="/notifications/:id" element={<Screens.NotificationPage />} />
+            <Route path="/settings/notifications" element={<Screens.PhoneNotificationsPage />} />
+            <Route path="*" element={<Navigate to="/buy" replace />} />
+          </Routes>
+        </Suspense>
+      </PurchaserShell>
     </NotificationsProvider>
   );
 }

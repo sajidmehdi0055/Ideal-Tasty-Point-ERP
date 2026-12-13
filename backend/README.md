@@ -189,6 +189,12 @@ Contract (endpoints, shapes, error codes, rules): [docs/engineering/pos-1-contra
 
 **Upgrading to POS-1:** stop the API, run `npm run migrate` with the migration-owner `DATABASE_URL` (owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the POS-1 grants **every POS write fails** with a permission error), then start the new build and the new frontend together.
 
+## Bill photos (PUR-1)
+
+The Purchaser module (`src/purchaser`, [pur-1-contract.md](../docs/engineering/pur-1-contract.md)) stores bill photos as files in `PURCHASER_PHOTO_DIR` (an absolute folder outside the project and outside `FRONTEND_DIST`; the server checks it at start with a real write in `<dir>/_probe`). Without it the API starts normally and only `/api/purchaser/photos*` answers `503 PHOTO_STORAGE_UNAVAILABLE`; `GET /api/health/details` (Owner) shows `photo_storage` and `photo_integrity`. The upload is the raw image body (`Content-Type: image/jpeg|png|webp`, at most 5 MiB, `Idempotency-Key`); the server reads the container structure itself (`src/purchaser/domain/image-meta.ts`, no image library) and drops all metadata except the orientation. Limits (`PURCHASER_PHOTO_*`, defaults in `.env.example`, 7.6) are technical; a value above the database ceiling stops the start. Files are never changed or deleted by the application; every served photo is checked against its SHA-256.
+
+**Upgrading to PUR-1:** stop the API, run `npm run migrate` (migration `202612170010_purchaser_pur1`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the PUR-1 grants every purchaser write and every PO assignment fails with a permission error), set `PURCHASER_PHOTO_DIR` (the local-server installer does it), then start the new build and the new frontend together.
+
 ## Import and demo data (ADR-0017 D-01, D-02)
 
 Endpoints, statuses and error codes: [docs/engineering/import-contract.md](../docs/engineering/import-contract.md). File format and columns: [import-templates/README.md](import-templates/README.md). Code: `src/data-import/`.

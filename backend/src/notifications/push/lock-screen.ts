@@ -38,6 +38,9 @@ export function lockScreenText(row: PushNotificationRow): { title: string; body:
     case 'pos.rider_overdue':
       // POS-4 9.3: no amount, no customer.
       return { title: 'Rider late', body: `${s(p.rider_name)} · order #${n(p.order_number)}` };
+    case 'recipe.change_approval_needed':
+      // RCP-1 10 (RP-16): item and size only; no names, no quantities, no note.
+      return { title: 'Recipe change waiting', body: `${s(p.item_name)} · ${s(p.size_name)}` };
     // POS-5 (pos-5-contract.md 11): no amount, no reason; the push only opens the app (no token).
     case 'pos.discount_approval_needed':
       return { title: 'Discount approval needed', body: `AR-${n(p.request_number)} at ${s(p.counter_name)}` };

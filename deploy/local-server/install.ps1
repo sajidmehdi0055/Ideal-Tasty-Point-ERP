@@ -225,7 +225,8 @@ try {
         if (-not (Test-Path -LiteralPath $paths.Marker -PathType Leaf)) {
             throw "$($paths.Root) already exists and was not created by this installer. Move it away (or choose another -InstallRoot) and run again."
         }
-        foreach ($dir in @($paths.Root, $paths.App, $paths.Config, $paths.Logs, $paths.ApiLogs, $paths.Run, $paths.Control)) {
+        foreach ($dir in @($paths.Root, $paths.App, $paths.Config, $paths.Logs, $paths.ApiLogs, $paths.Run, $paths.Control,
+                $paths.Data, $paths.PurchaserPhotos, $paths.PhotoProbe)) {
             if (Test-ItpReparsePoint $dir) { throw "$dir is a link, not a real folder. Nothing was changed. Ask the Master." }
         }
         $rootOwner = Get-ItpOwnerSid $paths.Root
@@ -252,8 +253,28 @@ try {
     Set-ItpAcl -Path $paths.Run -ModifySids @($ItpSidLocalService) -Directory
     # control: stop.flag. The API account can read it, never create or remove it.
     Set-ItpAcl -Path $paths.Control -ReadSids @($ItpSidLocalService) -Directory
+    # data\purchaser-photos (PUR-1, docs/engineering/pur-1-contract.md 7.7 point 1): bill photos. The API
+    # account may read and create files there, never delete, rename away or re-permission them. Re-running
+    # the installer keeps the folder and its files (the rights are applied again). _probe is the health
+    # check's own subfolder (7.4): LOCAL SERVICE may create and remove its probe file there, nothing else.
+    foreach ($dir in @($paths.Data, $paths.PurchaserPhotos, $paths.PhotoProbe)) {
+        if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir) }
+        if (Test-ItpReparsePoint $dir) { throw "$dir is a link, not a real folder. Ask the Master." }
+    }
+    Set-ItpAcl -Path $paths.Data -ReadSids @($ItpSidLocalService) -Directory
+    Set-ItpPhotoFolderAcl $paths.PurchaserPhotos
+    Set-ItpProbeFolderAcl $paths.PhotoProbe
     Set-ItpOwnerRecursive $paths.Root
-    Ok "$($paths.Root) (config, logs, run, control), owner Administrators"
+    Ok "$($paths.Root) (config, logs, run, control, data\purchaser-photos), owner Administrators"
+    # Security MINOR-2: no junction or symbolic link may sit inside the photo folder (the copies skip them
+    # with robocopy /XJ; their presence means someone planted one). Reported, not removed.
+    $photoLinks = @(Find-ItpReparsePoints $paths.PurchaserPhotos)
+    if ($photoLinks.Count -gt 0) {
+        Warn "$($photoLinks.Count) link(s) (junction / symbolic link) inside $($paths.PurchaserPhotos); they are never copied. Ask the Master:"
+        foreach ($link in $photoLinks) { Warn "  $link" }
+    } else {
+        Ok "no link inside $($paths.PurchaserPhotos)"
+    }
     $transcriptPath = Join-Path $paths.Logs ('install-{0}.log' -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
     Start-Transcript -LiteralPath $transcriptPath | Out-Null
     $transcript = $true
@@ -364,6 +385,8 @@ try {
     Set-EnvLine $paths.EnvFile 'PORT' ([string]$Port)
     Set-EnvLine $paths.EnvFile 'FRONTEND_DIST' (Join-Path $paths.App 'frontend\dist')
     Set-EnvLine $paths.EnvFile 'STOP_FILE' $paths.StopFlag
+    # PUR-1 (7.7 point 1): the bill photo folder.
+    Set-EnvLine $paths.EnvFile 'PURCHASER_PHOTO_DIR' $paths.PurchaserPhotos
 
     # ------------------------------------------------------------------------------
     Step 5 'Database'

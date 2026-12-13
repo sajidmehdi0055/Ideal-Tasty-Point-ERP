@@ -1,10 +1,13 @@
 import { z } from 'zod';
 import {
   approvalNeededFacts, arrivalResolvedFacts, approvalResolvedFacts, countSubmittedFacts, excessReceivedFacts, readyResolvedFacts,
-  readyToSendFacts, reviewResolvedFacts, transferArrivedFacts, wentNegativeFacts,
+  poAssignedFacts, readyToSendFacts, reviewResolvedFacts, transferArrivedFacts, wentNegativeFacts,
 } from '../../inventory/domain/events.js';
+import { purchaseSubmittedFacts } from '../../purchaser/domain/events.js';
 import { creditApprovalNeededFacts, creditApprovalResolvedFacts, creditRequestLabel } from '../../pos/domain/credit-events.js';
 import { localClock, riderOverdueFacts, riderOverdueResolvedFacts } from '../../pos/domain/rider-events.js';
+import { recipeChangeNeededFacts, recipeChangeResolvedFacts } from '../../inventory/domain/recipe-events.js';
+import { roleLabel } from '../../inventory/domain/recipe.js';
 import {
   approvalNeededFacts as posApprovalNeededFacts, approvalRequestLabel, approvalResolvedFacts as posApprovalResolvedFacts, dayClosedFacts,
   refundCashPayoutFacts, riderWrittenOffFacts,
@@ -40,6 +43,11 @@ interface NeedDefinition {
   requiredPermission: string;
   /** Only users with the Kitchen role whose kitchen set holds the event's location (transfer.arrived). */
   kitchenOnly: boolean;
+  /**
+   * PUR-1 (pur-1-contract.md 11): only the holder whose user id equals this
+   * fact of the event (po.assigned: the named assignee), never anyone else.
+   */
+  recipientFact?: string;
   render: (facts: unknown) => Rendered;
 }
 
@@ -307,11 +315,70 @@ export const EVENT_DEFINITIONS: Readonly<Record<string, EventDefinition>> = {
       });
     },
   },
+  /*
+   * RCP-1 recipe change approval (rcp-1-prd-0-contract.md 10, PKQ-26): only
+   * the branch's active Owners hold recipe.approve (Owner-only), never the
+   * proposer (the actor). Title and body carry no quantity, no cost and no
+   * note; the proposer's note is only in the payload (RP-16). Approve /
+   * Reject open the review in the app: no lock-screen token is minted.
+   */
+  'recipe.change_approval_needed': {
+    role: 'NEED', kind: 'ACTION', requiredPermission: 'recipe.approve', kitchenOnly: false,
+    render: (raw) => {
+      const f = recipeChangeNeededFacts.parse(raw);
+      const counts = [
+        f.lines_added > 0 ? `${f.lines_added} added` : null,
+        f.lines_removed > 0 ? `${f.lines_removed} removed` : null,
+        f.lines_changed > 0 ? `${f.lines_changed} changed` : null,
+      ].filter(Boolean).join(', ');
+      return finish({
+        title: `Recipe change: ${f.item_name} · ${f.size_name}`,
+        body: `v${f.version_no} by ${f.proposed_by_name} (${roleLabel(f.proposed_role)})${counts ? ` · ${counts}` : ''}`,
+        payload: {
+          version_id: f.version_id, target_kind: f.target_kind, item_name: f.item_name, size_name: f.size_name, version_no: f.version_no,
+          proposed_by_name: f.proposed_by_name, proposed_role: f.proposed_role, lines_added: f.lines_added, lines_removed: f.lines_removed,
+          lines_changed: f.lines_changed, change_note: f.change_note,
+        },
+        link: `/stock/recipe-approvals?open=${f.version_id}`, actions: ['APPROVE', 'REJECT'],
+      });
+    },
+  },
+  'recipe.change_approval_resolved': {
+    role: 'RESOLVE', resolves: 'recipe.change_approval_needed', resolution: resolutionOf(recipeChangeResolvedFacts),
+  },
   'pos.rider_overdue_resolved': {
     role: 'RESOLVE', resolves: 'pos.rider_overdue',
     resolution: (raw) => {
       const f = riderOverdueResolvedFacts.parse(raw);
       return { outcome: f.outcome, by_name: f.by_name, at: f.at, counter_name: f.counter_name };
+    },
+  },
+  /* PUR-1 (pur-1-contract.md 11): INFO, no amount, no reason. */
+  'po.assigned': {
+    role: 'INFO', kind: 'INFO', requiredPermission: 'purchaser.po.view', kitchenOnly: false, recipientFact: 'assigned_user_id',
+    render: (raw) => {
+      const f = poAssignedFacts.parse(raw);
+      return finish({
+        title: `New purchase order: ${f.po_number}`,
+        body: `${f.supplier_name} · ${items(f.line_count)}${f.assigned_by_name ? ` · from ${f.assigned_by_name}` : ''}`,
+        payload: { po_number: f.po_number, supplier_name: f.supplier_name, line_count: f.line_count, assigned_by_name: f.assigned_by_name },
+        link: `/buy/orders/${f.purchase_order_id}`, actions: [],
+      });
+    },
+  },
+  'purchaser.purchase_submitted': {
+    role: 'INFO', kind: 'INFO', requiredPermission: 'receipt.create', kitchenOnly: false,
+    render: (raw) => {
+      const f = purchaseSubmittedFacts.parse(raw);
+      return finish({
+        title: `Purchase to receive: ${f.purchase_number} (${f.po_number})`,
+        body: `${f.purchaser_name} · ${f.shop_name} · ${items(f.line_count)}${f.no_bill ? ' · No bill' : ''}`,
+        payload: {
+          purchase_number: f.purchase_number, po_number: f.po_number, purchaser_name: f.purchaser_name, shop_name: f.shop_name,
+          line_count: f.line_count, no_bill: f.no_bill, purchased_on: f.purchased_on,
+        },
+        link: `/receiving?purchase_order_id=${f.purchase_order_id}`, actions: [],
+      });
     },
   },
   /*
@@ -398,6 +465,12 @@ export const PAYLOAD_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
     'requested_by_name', 'bill_total', 'credit_amount', 'outstanding_before', 'advance_before', 'credit_limit', 'over_by', 'note'],
   // POS-4 (O-18): who, which order and area, when; no amount, no customer.
   'pos.rider_overdue': ['handover_id', 'rider_id', 'rider_name', 'order_number', 'token_no', 'area_name', 'handed_by_name', 'handed_at', 'due_at'],
+  // RCP-1 (10, RP-16): no quantity, no cost; the proposer's note only here (never title, body, lock screen, push or resolve facts).
+  'recipe.change_approval_needed': ['version_id', 'target_kind', 'item_name', 'size_name', 'version_no', 'proposed_by_name', 'proposed_role',
+    'lines_added', 'lines_removed', 'lines_changed', 'change_note'],
+  // PUR-1 (pur-1-contract.md 11): no amount, no stock, no typed reason.
+  'po.assigned': ['po_number', 'supplier_name', 'line_count', 'assigned_by_name'],
+  'purchaser.purchase_submitted': ['purchase_number', 'po_number', 'purchaser_name', 'shop_name', 'line_count', 'no_bill', 'purchased_on'],
   // POS-5 (pos-5-contract.md 11): the request's figures and reason, in-app only (C.0.4 exception, as POS-3 O-10).
   ...Object.fromEntries(['pos.discount_approval_needed', 'pos.cancel_approval_needed', 'pos.refund_approval_needed'].map(type => [type, [
     'request_id', 'request_number', 'kind', 'order_number', 'token_no', 'table_name', 'counter_name', 'requested_by_name', 'bill_number', 'summary',
@@ -418,6 +491,5 @@ export const NEED_EVENT_TYPES: readonly string[] = Object.entries(EVENT_DEFINITI
   .filter(([, d]) => d.role === 'NEED').map(([type]) => type);
 
 /** Notification outcomes shown when resolved (8.1). */
-export const OUTCOMES = ['APPROVED', 'REJECTED', 'MIXED', 'NOT_NEEDED', 'SENT', 'CLOSED', 'CANCELLED', 'RECEIVED', 'SENT_BACK', 'WITHDRAWN', 'STALE',
-  'WRITTEN_OFF',
-  'FINALISED', 'SUPERSEDED'] as const;
+export const OUTCOMES = ['APPROVED', 'REJECTED', 'MIXED', 'NOT_NEEDED', 'SENT', 'CLOSED', 'CANCELLED', 'RECEIVED', 'SENT_BACK',
+  'FINALISED', 'SUPERSEDED', 'WITHDRAWN', 'STALE', 'WRITTEN_OFF'] as const;

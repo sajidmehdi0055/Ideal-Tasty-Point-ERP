@@ -48,6 +48,12 @@ import { registerStockTransferRoutes } from './inventory/api/stock-transfer-rout
 import type { RequisitionRepository } from './inventory/application/requisition-repository.js';
 import { RequisitionService } from './inventory/application/requisition-service.js';
 import { registerRequisitionRoutes } from './inventory/api/requisition-routes.js';
+import type { RecipeRepository } from './inventory/application/recipe-repository.js';
+import { RecipeService } from './inventory/application/recipe-service.js';
+import { registerRecipeRoutes } from './inventory/api/recipe-routes.js';
+import type { ProductionRepository } from './inventory/application/production-repository.js';
+import { ProductionService } from './inventory/application/production-service.js';
+import { registerProductionRoutes } from './inventory/api/production-routes.js';
 import { registerIdentity, type IdentityOptions } from './identity/api/register-identity.js';
 import type { ImportRepository } from './data-import/application/import-repository.js';
 import { ImportService } from './data-import/application/import-service.js';
@@ -59,6 +65,13 @@ import { registerHealthRoutes, type HealthOptions } from './platform/health/heal
 import type { PosRepository } from './pos/application/pos-repository.js';
 import { registerPosRoutes } from './pos/api/register-pos.js';
 import { registerStaticFrontend } from './http/static-frontend.js';
+import type { PgPurchaserRepository } from './purchaser/persistence/pg-purchaser-repository.js';
+import { PurchaserService } from './purchaser/application/purchaser-service.js';
+import { registerPurchaserRoutes } from './purchaser/api/register-purchaser.js';
+import { registerPhotoRoutes } from './purchaser/api/photo-routes.js';
+import { InFlightSlots, UploadLimits } from './purchaser/application/upload-limits.js';
+import { PHOTO_DEFAULTS, type PurchaserPhotoConfig } from './purchaser/config.js';
+import { PhotoStorage } from './purchaser/persistence/photo-storage.js';
 import {
   registerNotifications, type NotificationModuleOptions, type NotificationRuntime,
 } from './notifications/api/register-notifications.js';
@@ -90,6 +103,18 @@ export interface AppOptions {
   /** Registers /api/inventory/counts* (ADR-0019 D-04 stock count). */
   stockCountRepository?: StockCountRepository;
   /**
+   * Registers the RCP-1 recipe routes (/api/inventory/recipes*, recipe-versions,
+   * recipe-changes, recipe-rates; docs/engineering/rcp-1-prd-0-contract.md 8.3,
+   * 8.4). Must use the same pool as the notifications module (outbox).
+   */
+  recipeRepository?: RecipeRepository;
+  /**
+   * Registers the PRD-0 batch routes (/api/inventory/batches*, batch-items;
+   * contract 8.8). Must use the same pool as the notifications module (live
+   * STOCK_POSITION through the movement audit).
+   */
+  productionRepository?: ProductionRepository;
+  /**
    * Registers /api/pos/* (POS-1: menu, departments, POS counters, tables;
    * docs/engineering/pos-1-contract.md). Must use the same pool as the
    * notifications module: its writes add live data changes.
@@ -115,6 +140,17 @@ export interface AppOptions {
    * notifications module (live data, outbox).
    */
   posRiderRepository?: PosRiderRepository;
+  /**
+   * Registers /api/purchaser/* (PUR-1, docs/engineering/pur-1-contract.md 8).
+   * Must use the same pool as the Inventory repositories and the notifications
+   * module: the goods receipt links purchases in its own transaction, and the
+   * writes add outbox events and live data changes.
+   */
+  purchaser?: {
+    repository: PgPurchaserRepository;
+    /** Bill photos (7.4, 7.6): PURCHASER_PHOTO_* settings; without a folder the photo routes answer 503. */
+    photos?: Partial<PurchaserPhotoConfig> & { freeBytes?: (dir: string) => Promise<number> };
+  };
   /**
    * Registers the POS-5 routes (discounts, cancellations, refunds, approval
    * requests, rider write-off and debt, spares, the unpaid-bill print, the day
@@ -144,6 +180,13 @@ export interface AppOptions {
 }
 
 const runtimes = new WeakMap<object, NotificationRuntime>();
+
+/** The bill photo storage and upload limits of an app built with `purchaser` (tests, health). */
+export interface PurchaserRuntime { storage: PhotoStorage; limits: UploadLimits; serving: InFlightSlots }
+const purchaserRuntimes = new WeakMap<object, PurchaserRuntime>();
+export function purchaserRuntimeOf(app: object): PurchaserRuntime | undefined {
+  return purchaserRuntimes.get(app);
+}
 
 /** The notification worker, listener and stream hub of an app built with `notifications` (tests, server). */
 export function notificationRuntimeOf(app: object): NotificationRuntime | undefined {
@@ -229,6 +272,12 @@ export function buildApp(options: AppOptions) {
   if (options.stockCountRepository) {
     registerStockCountRoutes(app, new StockCountService(options.stockCountRepository), authProvider);
   }
+  if (options.recipeRepository) {
+    registerRecipeRoutes(app, new RecipeService(options.recipeRepository), authProvider);
+  }
+  if (options.productionRepository) {
+    registerProductionRoutes(app, new ProductionService(options.productionRepository), authProvider);
+  }
   if (options.posRepository) {
     registerPosRoutes(app, options.posRepository, authProvider);
   }
@@ -243,6 +292,26 @@ export function buildApp(options: AppOptions) {
   }
   if (options.posPaymentRepository) {
     registerPosPaymentRoutes(app, options.posPaymentRepository, authProvider);
+  }
+  if (options.purchaser) {
+    registerPurchaserRoutes(app, new PurchaserService(options.purchaser.repository), authProvider);
+    const photo = { ...PHOTO_DEFAULTS, photoDir: null, ...options.purchaser.photos };
+    const storage = new PhotoStorage(photo.photoDir, {
+      frontendDist: options.frontendDist, ...(photo.freeBytes ? { freeBytes: photo.freeBytes } : {}),
+    });
+    const limits = new UploadLimits(photo.ratePerHour, photo.maxConcurrent, photo.maxPerUser);
+    const serving = new InFlightSlots(photo.serveMaxConcurrent, photo.serveMaxPerUser);
+    purchaserRuntimes.set(app, { storage, limits, serving });
+    // 7.4: checked at start; if it fails the API still starts and only the photo routes answer 503.
+    app.addHook('onReady', async () => {
+      const state = await storage.check();
+      if (state !== 'ok') app.log.warn({ photoStorage: state }, 'Bill photo storage is not usable; photo routes answer 503');
+    });
+    registerPhotoRoutes(app, {
+      pool: options.purchaser.repository.pool, storage, limits, serving, maxBytes: photo.maxBytes, bodyDeadlineMs: photo.bodyDeadlineMs,
+      serveDeadlineMs: photo.serveDeadlineMs,
+      caps: { dailyBytes: photo.dailyBytes, maxUnused: photo.maxUnused, minFreeBytes: photo.minFreeBytes },
+    }, authProvider);
   }
   if (options.importRepository) {
     registerImportRoutes(app, new ImportService(options.importRepository, services), authProvider);
@@ -262,6 +331,11 @@ export function buildApp(options: AppOptions) {
     const workerEnabled = options.notifications?.worker !== false;
     registerHealthRoutes(app, {
       ...options.health,
+      photos: () => {
+        const runtime = purchaserRuntimes.get(app);
+        return runtime ? runtime.storage : undefined;
+      },
+      photoUploads: () => purchaserRuntimes.get(app)?.limits.state,
       worker: () => {
         const runtime = runtimes.get(app);
         if (!runtime) return undefined;

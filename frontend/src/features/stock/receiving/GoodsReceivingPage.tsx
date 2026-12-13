@@ -145,7 +145,9 @@ function GoodsReceivingContent({ canCreate, canViewPurchaseOrders, canViewPacks 
   const [search, setSearch] = useState('');
   const [source, setSource] = useState<SourceFilter>('all');
   const [today] = useState(() => todayKarachi());
-  const poParam = searchParams.get('po');
+  // PUR-1 (pur-1-contract 11, 13.7): `?purchase_order_id=` (the "Purchase to receive" notification link) works like `?po=`.
+  const poParamName = searchParams.get('po') !== null ? 'po' : searchParams.get('purchase_order_id') !== null ? 'purchase_order_id' : null;
+  const poParam = poParamName ? searchParams.get(poParamName) : null;
   // `/receiving?po=<id>` opens the form on that order; the dialog state is derived from the URL so a link always works.
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const activeDialog: DialogState | null = poParam && canCreate ? { kind: 'receive', poId: poParam } : dialog;
@@ -199,6 +201,7 @@ function GoodsReceivingContent({ canCreate, canViewPurchaseOrders, canViewPacks 
     if (poParam !== null) {
       const next = new URLSearchParams(searchParams);
       next.delete('po');
+      next.delete('purchase_order_id');
       setSearchParams(next, { replace: true });
     }
   }
@@ -348,6 +351,7 @@ function GoodsReceivingContent({ canCreate, canViewPurchaseOrders, canViewPacks 
           items={items}
           canViewPurchaseOrders={canViewPurchaseOrders}
           initialPoId={activeDialog.poId}
+          showPurchaserEntries={canCreate}
           onSaved={handleSaved}
           onClose={closeDialog}
         />

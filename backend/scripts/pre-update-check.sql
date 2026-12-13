@@ -71,7 +71,7 @@ SELECT 'A business day is open: close it in POS (Business days) before this upda
   FROM pos_business_day WHERE status = 'OPEN' LIMIT 1;
 \endif
 
--- POS-5 upgrade (pos-5-contract.md 2.2 and 16 item 1): the POS-5 migration
+-- POS-5 upgrade (pos-5-contract.md 2.2 and 16 item 1): the POS-5 migration (202612180010)
 -- must run with no OPEN business day too (orders of a day open at that moment
 -- were made before discounts, cancellations and approvals existed). Read-only:
 -- it asks for the same day close as the POS-3 and POS-4 blocks. Skipped once

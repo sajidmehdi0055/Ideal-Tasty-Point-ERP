@@ -16,6 +16,7 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (/^\/purchase-orders\/[^/]+$/.test(pathname)) {
     return { title: 'Purchase order', crumbs: ['Purchasing', 'Purchase Orders', 'Purchase order'] };
   }
+  if (pathname === '/purchaser-purchases') return { title: 'Purchaser purchases', crumbs: ['Purchasing', 'Purchaser purchases'] };
   if (pathname === '/stock/locations') return { title: 'Stock Locations', crumbs: ['Stock', 'Stock Locations'] };
   if (pathname === '/stock/ledger') return { title: 'Stock Ledger', crumbs: ['Stock', 'Stock Ledger'] };
   if (pathname === '/receiving') return { title: 'Goods Receiving', crumbs: ['Stock', 'Goods Receiving'] };
@@ -25,6 +26,11 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (/^\/stock\/demands\/[^/]+$/.test(pathname)) return { title: 'Demand', crumbs: ['Stock', 'Kitchen demands', 'Demand'] };
   if (pathname === '/stock/counts') return { title: 'Stock counts', crumbs: ['Stock', 'Stock counts'] };
   if (/^\/stock\/counts\/[^/]+$/.test(pathname)) return { title: 'Stock count', crumbs: ['Stock', 'Stock counts', 'Stock count'] };
+  // RCP-1 / PRD-0 (rcp-1-prd-0-contract 12).
+  if (pathname === '/stock/recipes') return { title: 'Recipes', crumbs: ['Stock', 'Recipes'] };
+  if (/^\/stock\/recipes\/[^/]+$/.test(pathname)) return { title: 'Recipe', crumbs: ['Stock', 'Recipes', 'Recipe'] };
+  if (pathname === '/stock/recipe-approvals') return { title: 'Recipe approvals', crumbs: ['Stock', 'Recipe approvals'] };
+  if (pathname === '/stock/batches') return { title: 'Batches', crumbs: ['Stock', 'Batches'] };
   if (pathname === '/admin/users') return { title: 'Users', crumbs: ['Administration', 'Users'] };
   if (pathname === '/admin/permissions') {
     return { title: 'Roles & permissions', crumbs: ['Administration', 'Roles & permissions'] };

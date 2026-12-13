@@ -10,6 +10,8 @@
     Worker     notification worker (from the health check) and the notification backlog
     Disk       free space on the ERP disk and the backup disk
     Backup     age of the newest nightly backup, and the last copy to the USB / second folder
+    Photos     the last nightly copy of the bill photos (PUR-1; WARN when it failed), and any junction or
+               symbolic link inside data\purchaser-photos (WARN; the folder itself a link: FAIL)
     Firewall   the ERP's firewall rule
   Exit code 0 = no FAIL, 1 = at least one FAIL. Shows no secret.
 
@@ -114,6 +116,29 @@ try {
             else { Report 'WARN' 'Backup' "last copy to $($settings.CopyFolder) failed: $($last.copy_message)" }
         } else {
             Report 'WARN' 'Backup' 'no nightly backup has run yet'
+        }
+    }
+
+    # Photos (PUR-1, docs/engineering/pur-1-contract.md 7.7 point 2): the last nightly bill photo copy.
+    if (Test-Path -LiteralPath $paths.LastBackup) {
+        $lastPhotos = Get-Content -LiteralPath $paths.LastBackup -Raw | ConvertFrom-Json
+        if ($lastPhotos.PSObject.Properties.Name -contains 'photos_ok') {
+            if ($lastPhotos.photos_ok) { Report 'OK' 'Photos' "bill photos copied at $($lastPhotos.time) ($($lastPhotos.photos_copied) new)" }
+            else { Report 'WARN' 'Photos' "bill photo copy failed: $($lastPhotos.photos_message)" }
+        }
+    }
+
+    # Photos (Security MINOR-2): the photo folder and everything inside it must be real folders and files.
+    if (Test-Path -LiteralPath $paths.PurchaserPhotos) {
+        if (Test-ItpReparsePoint $paths.PurchaserPhotos) {
+            Report 'FAIL' 'Photos' "$($paths.PurchaserPhotos) is a link, not a real folder. Ask the Master."
+        } else {
+            $photoLinks = @(Find-ItpReparsePoints $paths.PurchaserPhotos)
+            if ($photoLinks.Count -gt 0) {
+                Report 'WARN' 'Photos' "$($photoLinks.Count) link(s) inside the photo folder (never copied; ask the Master), first: $($photoLinks[0])"
+            } else {
+                Report 'OK' 'Photos' 'no link inside the photo folder'
+            }
         }
     }
 

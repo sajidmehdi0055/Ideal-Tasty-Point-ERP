@@ -33,11 +33,23 @@ export interface ItemInput {
    * Sent only by a user with item.edit; left out otherwise.
    */
   needs_kitchen_approval?: boolean;
+  /**
+   * PUR-1 (pur-1-contract 9.4; owner PKQ-78 / O-2): the item's optional Urdu
+   * name, shown to the purchaser. Trimmed, 1–120 characters, POS text rules;
+   * null clears it. Sent only when it changes; absent from older servers.
+   */
+  name_ur?: string | null;
 }
 
 /** ADR-0019 D-01: on-screen label and the owner's Urdu wording (help text). */
 export const KITCHEN_APPROVAL_LABEL = 'Needs approval before sending to a kitchen';
 export const KITCHEN_APPROVAL_HELP_URDU = 'Kitchen ko bhejne ke liye manzoori chahiye';
+
+/** RCP-1 12.7 (owner PKQ-72, 2026-12-13): shown when the tick is set on a WIP / semi-finished item. */
+export const WIP_APPROVAL_WARNING_URDU =
+  'Tayyar cheez par yeh nishaan na lagayen — Upper Kitchen is ka batch nahi likh sake ga (sirf Owner / Manager).';
+export const WIP_APPROVAL_WARNING =
+  'Do not mark prepared items — the Upper Kitchen could no longer record their batches; only an Owner / Manager could.';
 
 export interface Item extends ItemInput {
   id: string;

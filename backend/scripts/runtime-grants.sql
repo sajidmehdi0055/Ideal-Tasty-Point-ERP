@@ -322,7 +322,59 @@ GRANT INSERT (business_day_id, branch_id, confirmed_by, handover_count, orders_d
 GRANT INSERT (delivery_charge, rider_settlement_id) ON pos_bill TO :"runtime_role";
 GRANT INSERT (rider_slip_id, rider_settlement_id) ON pos_cash_entry TO :"runtime_role";
 
--- POS-5 (migration 202612160010_pos_discounts_cancels_refunds, docs/engineering/pos-5-contract.md 2.3).
+-- RCP-1 / PRD-0 (migration 202612160030_inventory_recipes_production,
+-- docs/engineering/rcp-1-prd-0-contract.md 2.3). Stamped by triggers (no
+-- grant): version_no, proposed_role, proposed_at, created_tx, decided_role,
+-- decided_at, effective_from, effective_to, conversion_factor, quantity_base
+-- and base_uom_id (lines and batches), batch_number, recorded_role,
+-- business_date, created_at. No DELETE or TRUNCATE.
+GRANT SELECT ON pos_menu_recipe_target, menu_recipe, menu_recipe_version, menu_recipe_line, production_batch TO :"runtime_role";
+GRANT INSERT (id, branch_id, target_kind, menu_item_size_id, menu_addon_id) ON menu_recipe TO :"runtime_role";
+GRANT INSERT (id, branch_id, recipe_id, status, base_version_id, line_count, change_note, proposed_by, needs_approval,
+  request_key, request_hash),
+  UPDATE (status, decided_by, decision_note) ON menu_recipe_version TO :"runtime_role";
+GRANT INSERT (id, branch_id, version_id, line_no, item_id, pack_variant_id, quantity) ON menu_recipe_line TO :"runtime_role";
+GRANT INSERT (id, branch_id, version_id, recipe_id, action, actor_id, session_id, before_data, after_data)
+  ON menu_recipe_audit TO :"runtime_role";
+-- POS setup: the department's stock location (R-83).
+GRANT UPDATE (stock_location_id) ON pos_department TO :"runtime_role";
+-- PRD-0: batches and their audit; the movement itself goes through the stock_movement grant.
+GRANT INSERT (id, branch_id, kind, location_id, item_id, pack_variant_id, quantity, note, reversal_of, reason, stock_movement_id,
+  request_key, request_hash, recorded_by, session_id) ON production_batch TO :"runtime_role";
+GRANT INSERT (id, branch_id, batch_id, action, actor_id, session_id, after_data) ON production_audit TO :"runtime_role";
+GRANT USAGE ON SEQUENCE production_batch_no_seq TO :"runtime_role";
+
+-- PUR-1 (migration 202612170010_purchaser_pur1, docs/engineering/pur-1-contract.md 2.3).
+-- The item's Urdu name (PKQ-78 / PUR-1 O-2): set on create and edit like the item name.
+GRANT INSERT (name_ur), UPDATE (name_ur) ON item_master TO :"runtime_role";
+-- Purchase order assignment: the assignee and who assigned it (assigned_at is
+-- stamped by the trigger, no grant); live_version may only be bumped alone
+-- (guard first block). Purchaser records: insert the columns the service sets;
+-- update only what the guards allow to change. Stamped by triggers (no grant):
+-- purchase_number, created_at, updated_at, submitted_at, received_at,
+-- cancelled_at, photo created_at. Lines, photo links, retry identities and the
+-- audit are insert-only; photos only get their purchase_id once. No DELETE or
+-- TRUNCATE anywhere (also refused by triggers). data_change.user_id is covered
+-- by the existing table-level INSERT and is never updated (no UPDATE grant).
+GRANT INSERT (assigned_purchaser_id, assigned_by), UPDATE (assigned_purchaser_id, assigned_by, live_version)
+  ON purchase_order TO :"runtime_role";
+GRANT SELECT ON purchaser_purchase, purchaser_purchase_line, purchaser_photo, purchaser_purchase_photo, purchaser_purchase_request,
+  purchaser_purchase_audit TO :"runtime_role";
+GRANT USAGE ON SEQUENCE purchaser_purchase_no_seq TO :"runtime_role";
+GRANT INSERT (id, branch_id, purchase_order_id, purchaser_id, supplier_id, shop_name, bill_no, purchased_on, payment, no_bill,
+  no_bill_reason, note, total),
+  UPDATE (status, revision, supplier_id, shop_name, bill_no, purchased_on, payment, no_bill, no_bill_reason, note, total,
+  received_goods_receipt_id, received_by, receive_source, cancelled_by, cancel_reason, live_version) ON purchaser_purchase TO :"runtime_role";
+GRANT INSERT (id, purchase_id, revision, line_no, purchase_order_line_id, pack_variant_id, quantity, rate, amount)
+  ON purchaser_purchase_line TO :"runtime_role";
+GRANT INSERT (id, branch_id, uploaded_by, request_key, media_type, size_bytes, original_size_bytes, width, height, sha256, storage_path),
+  UPDATE (purchase_id) ON purchaser_photo TO :"runtime_role";
+GRANT INSERT (purchase_id, revision, position, photo_id) ON purchaser_purchase_photo TO :"runtime_role";
+GRANT INSERT (branch_id, actor_id, request_key, request_hash, purchase_id) ON purchaser_purchase_request TO :"runtime_role";
+GRANT INSERT (id, branch_id, purchase_id, action, actor_id, actor_role, session_id, goods_receipt_id, before_data, after_data)
+  ON purchaser_purchase_audit TO :"runtime_role";
+
+-- POS-5 (migration 202612180010_pos_discounts_cancels_refunds, docs/engineering/pos-5-contract.md 2.3).
 -- Insert the columns the service sets; update only what the guards allow to
 -- change. Stamped by triggers (no grant): created_tx, created_at, removed_at,
 -- seen_at, decided_at, decided_tx, closed_at (hand-over, spare), printed_at. No DELETE or TRUNCATE.

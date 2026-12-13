@@ -16,7 +16,7 @@ import type { ActionRecord, NotificationRepository } from '../application/ports.
 interface ActionRoute {
   method: string;
   url: string;
-  entityType: 'REQUISITION' | 'POS_CREDIT_REQUEST' | 'POS_APPROVAL_REQUEST';
+  entityType: 'REQUISITION' | 'POS_CREDIT_REQUEST' | 'RECIPE_CHANGE' | 'POS_APPROVAL_REQUEST';
   /** APPROVE / REJECT read from the business body; null = no action (not recorded). */
   actionOf: (body: unknown) => 'APPROVE' | 'REJECT' | null;
   /** Error codes that mean "already handled by someone" (ALREADY_DONE) for this route. */
@@ -41,13 +41,18 @@ function decisionActionOf(body: unknown): 'APPROVE' | 'REJECT' | null {
 /**
  * Routes registered as notification actions (P1: the demand decisions route;
  * POS-3: the credit request decision, 6.10: ALREADY_DONE for ALREADY_DECIDED
- * and ORDER_ALREADY_PAID, REFUSED otherwise).
+ * and ORDER_ALREADY_PAID, REFUSED otherwise; RCP-1, rcp-1-prd-0-contract.md
+ * 8.4: the recipe change decision, ALREADY_DONE for ALREADY_DECIDED).
  */
 export const NOTIFICATION_ACTION_ROUTES: readonly ActionRoute[] = [
   { method: 'POST', url: '/api/inventory/requisitions/:id/decisions', entityType: 'REQUISITION', actionOf: linesActionOf, alreadyDone: ALREADY_DONE_CODES },
   {
     method: 'POST', url: '/api/pos/credit-requests/:id/decision', entityType: 'POS_CREDIT_REQUEST', actionOf: decisionActionOf,
     alreadyDone: new Set(['ALREADY_DECIDED', 'ORDER_ALREADY_PAID']),
+  },
+  {
+    method: 'POST', url: '/api/inventory/recipe-versions/:id/decision', entityType: 'RECIPE_CHANGE', actionOf: decisionActionOf,
+    alreadyDone: new Set(['ALREADY_DECIDED']),
   },
   // POS-5 (pos-5-contract.md 6.7): ALREADY_DONE for ALREADY_DECIDED; REFUSED for APPROVAL_STALE and the action's 409s.
   {

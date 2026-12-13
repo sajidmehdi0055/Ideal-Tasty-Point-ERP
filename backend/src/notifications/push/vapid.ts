@@ -15,10 +15,21 @@ export const MAX_VAPID_LIFETIME_SECONDS = 12 * 3600;
 
 const B64URL = /^[A-Za-z0-9_-]+$/;
 
-export function generateVapidKeys(): VapidKeys {
-  const ecdh = createECDH('prime256v1');
+/**
+ * A new key pair. node:crypto returns the private scalar without its leading
+ * zero bytes (about one key in 256 is 31 bytes or shorter), so it is
+ * left-padded to the 32 bytes that vapidPrivateKey and RFC 8292 expect; the
+ * uncompressed public point is always 65 bytes. `ecdhFactory` is for tests.
+ */
+export interface VapidKeySource { generateKeys(): unknown; getPublicKey(): Buffer; getPrivateKey(): Buffer }
+
+export function generateVapidKeys(ecdhFactory: () => VapidKeySource = () => createECDH('prime256v1')): VapidKeys {
+  const ecdh = ecdhFactory();
   ecdh.generateKeys();
-  return { publicKey: ecdh.getPublicKey().toString('base64url'), privateKey: ecdh.getPrivateKey().toString('base64url') };
+  const scalar = ecdh.getPrivateKey();
+  if (scalar.length > 32) throw new Error('A P-256 private key is at most 32 bytes');
+  const privateKey = Buffer.concat([Buffer.alloc(32 - scalar.length), scalar]);
+  return { publicKey: ecdh.getPublicKey().toString('base64url'), privateKey: privateKey.toString('base64url') };
 }
 
 /** Checks a key pair from the environment; throws a message without the key on a bad value. */

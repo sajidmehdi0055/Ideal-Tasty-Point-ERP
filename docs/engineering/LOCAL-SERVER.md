@@ -157,11 +157,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\ITP-ERP\app\deploy\lo
 
 | Task | Script | When |
 |---|---|---|
-| Is everything OK? | `status.ps1` | every morning, or when something seems wrong. Each line says OK, WARN or FAIL: database, ERP program, notification worker, free disk space, age of the last backup, USB copy, firewall. The last line is **STATUS OK** when everything is fine. |
+| Is everything OK? | `status.ps1` | every morning, or when something seems wrong. Each line says OK, WARN or FAIL: database, ERP program, notification worker, free disk space, age of the last backup, USB copy, the nightly bill photo copy and any junction or symbolic link inside the photo folder (**Photos**), firewall. The last line is **STATUS OK** when everything is fine. |
 | Stop the ERP | `stop.ps1` | rarely. It **stays stopped**, also after a Windows restart, until `start.ps1`. |
 | Start the ERP | `start.ps1` | after a stop. It waits until the ERP is healthy. It refuses while an update is unfinished (section 7). |
 | Backup now | `backup-nightly.ps1` | before anything unusual. It runs by itself every night at 23:30. |
-| Check a backup | `restore-test.ps1` | **once a week**, before opening. It checks the newest backup in a separate test database and shows **RESTORE TEST PASS**. The real data is only read. |
+| Check a backup | `restore-test.ps1` | **once a week**, before opening. It checks the newest backup in a separate test database and shows **RESTORE TEST PASS**. The real data is only read. Since PUR-1 it also checks every bill photo of the backup (size and SHA-256) and prints `Photos: n present, m missing, k changed`; a missing or changed photo fails the test. |
 | Update the ERP | `update.ps1 -Bundle E:\itp-erp-<date>.bundle -ExpectedCommit <id>` | when the Master sends an update (section 7) |
 
 **Backups:**
@@ -235,6 +235,8 @@ Rarely, someone saves a look-alike name in POS setup in the few minutes **betwee
 | "Live alerts paused", or the bell does not update | The notification worker or the live connection is down. `status.ps1` shows **Worker FAIL**. | `stop.ps1`, then `start.ps1`. |
 | Disk almost full | `status.ps1` shows **Disk WARN** | Free space (not in `C:\ITP-ERP` or the backup folder), or tell the Master. |
 | No backup last night | `status.ps1` shows **Backup WARN** or **FAIL** | Run `backup-nightly.ps1` and read the message. Is the backup disk there? |
+| Bill photos not copied | `status.ps1` shows **Photos WARN** (the database backup itself was written) | Run `backup-nightly.ps1` and read the `PHOTO COPY` line; is the backup disk full? Tell the Master. |
+| A link in the photo folder | `status.ps1` shows **Photos WARN** "link(s) inside the photo folder" (or the installer prints the same as WARN) | Nothing in `data\purchaser-photos` should be a junction or symbolic link; the copies skip it (`robocopy /XJ`). Do not delete anything; tell the Master with the path shown. |
 | **Server PC broken** (disk dead, PC stolen) | The data is in the backups (second disk, USB copy, the copy at home). Everything entered after the last backup is lost (at most about one day). | Take another PC (one of the other 9 can do it for a while). Install as in section 5 with the same bundle. Restore the newest backup (section 10). In the router, move the address reservation to the new PC, so every bookmark works again. Call the Master. |
 
 ## 9. What works on the restaurant network now, and what waits for HTTPS hosting
@@ -286,9 +288,10 @@ Use these steps only for a backup made by this installation, or by a later VPS s
    ```
 
    If the second command fails, rename the first one back (`ALTER DATABASE erp_local_before_restore_20261216 RENAME TO erp_local`) and call the Master.
-7. `start.ps1`, sign in, and check the item list and the stock screens.
-8. **The old database stays** as `erp_local_before_restore_<date>`. Nobody can sign in to it, and it is the way back if the restore turns out to be wrong. Removing it later is a deletion of data: only with the owner's approval, done by the Master.
-9. Tell the Master the date, the file and the reason, so that it is recorded.
+7. **Bill photos** (PUR-1, [pur-1-contract.md](pur-1-contract.md) 7.7 point 4), before the ERP starts on the restored database: in PowerShell as administrator run `C:\ITP-ERP\app\deploy\local-server\restore-photos.ps1`. It copies photos that are missing in `C:\ITP-ERP\data\purchaser-photos` back from `<backup folder>\purchaser-photos` (`robocopy /E /XJ /XC /XN /XO /XD _probe`: junctions and symbolic links are never followed or copied), then checks **every** photo row of the restored database: a live file whose SHA-256 differs from its row is moved to `C:\ITP-ERP\data\purchaser-photos-replaced\<date>\` and replaced by the backup copy whose SHA-256 matches. It lists every photo without a matching copy (bring that one from an older USB copy and tell the Master), and applies the photo folder rights again. It ends with **PHOTO RESTORE OK** when every photo matches.
+8. `start.ps1`, sign in, and check the item list and the stock screens.
+9. **The old database stays** as `erp_local_before_restore_<date>`. Nobody can sign in to it, and it is the way back if the restore turns out to be wrong. Removing it later is a deletion of data: only with the owner's approval, done by the Master.
+10. Tell the Master the date, the file and the reason, so that it is recorded.
 
 On a **new PC** (the old one is broken), install as in section 5 first. That creates an empty `erp_local`; then follow the same steps.
 
@@ -386,6 +389,12 @@ The installer is written to stop with a clear message and to be safe to run agai
 | `run\` | `api.pid` (only ever used to find a `node` process) | LOCAL SERVICE may write |
 | `control\` | `stop.flag` (`STOP_FILE`), `update-in-progress.json` | LOCAL SERVICE read only |
 | backup folder | dumps (`backup.ps1` makes each file readable by its writer; the nightly wrapper adds read for Administrators) | created SYSTEM and Administrators only |
+| `data\` | the bill photo folder below (PUR-1) | SYSTEM and Administrators full; LOCAL SERVICE read |
+| `data\purchaser-photos\` | bill photos `<YYYY>\<MM>\<photo id>.<jpg/png/webp>` (PUR-1, [pur-1-contract.md](pur-1-contract.md) 7.4, 7.7); about **10 GB a year** at the expected volume, so watch the disk line of `status.ps1` | protected (nothing inherited): SYSTEM and Administrators full; LOCAL SERVICE and the inherited OWNER RIGHTS entry only ReadAndExecute, CreateFiles, CreateDirectories, WriteData, AppendData, WriteAttributes (`Set-ItpPhotoFolderAcl`): the API account **cannot delete, rename away or re-permission** a photo. It could overwrite a file's bytes, but the SHA-256 checked on every serve and in every restore test catches that, and the backup mirror is never overwritten. Re-running the installer keeps the folder and its files and applies the rights again; its owner reset makes Administrators the owner of the photos, which is harmless |
+| `data\purchaser-photos\_probe\` | the health check's probe file only (created, fsynced and removed at start and for `/api/health/details`); never a photo, never served, excluded from every photo copy | its own protected rights (nothing inherited): SYSTEM and Administrators full; LOCAL SERVICE on the folder itself only ReadAndExecute and CreateFiles (no Delete: it can neither remove nor rename `_probe`, nor create a subfolder), and Modify only through an inherit-only `(OI)(IO)` entry, i.e. on the files created inside (it writes and removes its probe file) |
+| `<backup folder>\purchaser-photos\` | the photo mirror of the nightly backup (and `<copy folder>\purchaser-photos\` on the USB drive): only new files are copied, an existing file is **never overwritten** (`robocopy /E /XJ /XC /XN /XO /XD _probe`; junctions and symbolic links are never followed or copied, and the installer and `status.ps1` report any link inside the photo folder), nothing is deleted, never pruned by retention (dumps of the last 14 days reference photos of any age) | like the backup folder |
+
+**The Master verifies the photo folder rights on the server PC before the trial** (not testable without Windows): `icacls C:\ITP-ERP\data\purchaser-photos` and `icacls` of a photo the API wrote, then, as LOCAL SERVICE (e.g. `psexec -u "NT AUTHORITY\LocalService"`), a delete, a rename and an `icacls /grant` on that photo, which must all fail; and `icacls C:\ITP-ERP\data\purchaser-photos\_probe` shows LOCAL SERVICE `(RX,WD)` on the folder and `(OI)(IO)(M)` for its files, and a delete or rename of `_probe` itself as LOCAL SERVICE fails.
 
 **API settings** (`erp.env`, read with `node --env-file`):
 
@@ -396,6 +405,7 @@ The installer is written to stop with a clear message and to be safe to run agai
 - `PORT`.
 - `FRONTEND_DIST`: new. An absolute path; the API then serves the built web app.
 - `STOP_FILE`: new. An absolute path; the API shuts down in order when the file appears, because Windows gives a background process no SIGTERM.
+- `PURCHASER_PHOTO_DIR=C:\ITP-ERP\data\purchaser-photos` (PUR-1): the bill photo folder, written by the installer. When it is missing or unsafe the API still starts, only the photo routes answer 503, and `GET /api/health/details` shows `photo_storage: "missing" | "not_writable" | "unsafe"` and `photo_integrity` (photos whose file no longer matches its SHA-256). The `PURCHASER_PHOTO_*` limits keep their defaults ([pur-1-contract.md](pur-1-contract.md) 7.6); a value above the database ceiling stops the start with a clear message.
 - `NODE_ID=main`, `NOTIFICATION_WORKER=on`.
 - The other `AUTH_*` and `LIVE_*` settings keep their defaults (owner rules, ADR-0014).
 - Phone push (P1b): `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` are written **empty** by the installer, so push is off (the API starts normally and the Phone notifications screen says "Not set up on the server yet"). Leave them empty on the plain-HTTP LAN: browsers allow push only over HTTPS. When HTTPS is on, the Master runs `npm run push:keys` once in the backend folder, puts the three values into `erp.env`, and restarts the ERP; the private key is a secret like the others in that file and is backed up with them. The other `PUSH_*` and `AUTH_APPROVAL_PHONE_*` settings keep their defaults ([notifications-p1b-contract.md](notifications-p1b-contract.md)). An installation made before P1b has no such lines; that is the same as empty.

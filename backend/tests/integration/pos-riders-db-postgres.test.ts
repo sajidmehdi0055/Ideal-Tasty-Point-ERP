@@ -172,28 +172,29 @@ describe('Down / Up of 202612150010 (2.6)', () => {
     const connectionString = process.env.TEST_DATABASE_URL!;
     const schema = `pos4down_${randomUUID().replaceAll('-', '')}`;
     const admin = new Pool({ connectionString, options: `-c search_path=${schema}`, max: 2 });
+    const POS4 = '202612150010_pos_riders_delivery';
     try {
       await admin.query(`CREATE SCHEMA ${schema}`);
+      // Every migration, then back to POS-4 (later slices, PUR-1 202612170010 …, have no data here); `up 1` re-applies POS-4 only.
       await runAuthoritativeMigrate(connectionString, schema);
+      await runAuthoritativeMigrateDownTo(connectionString, schema, '202612150010_pos_riders_delivery');
       const perms = async () => Number((await admin.query('SELECT count(*) AS n FROM role_permission')).rows[0].n);
-      // POS-5 (202612160010) and later hold no data here: roll them back so the POS-4 Down is the one tested.
-      const pos4 = '202612150010_pos_riders_delivery';
-      await runAuthoritativeMigrateDownTo(connectionString, schema, pos4);
+      // Later slices (RCP-1 202612160030 …) are rolled back first: this Down test is of POS-4 itself.
+      await runAuthoritativeMigrateDownTo(connectionString, schema, POS4);
       expect(await perms()).toBe(97);
       await runAuthoritativeMigrateDown(connectionString, schema);
       const before = await fingerprint(admin, schema);
       expect(await perms()).toBe(86);
       expect((await admin.query(`SELECT to_regclass('pos_rider') AS t`)).rows[0].t).toBeNull();
-      await runAuthoritativeMigrate(connectionString, schema);
-      await runAuthoritativeMigrateDownTo(connectionString, schema, pos4);
+      await runAuthoritativeMigrate(connectionString, schema, '1');
       expect(await perms()).toBe(97);
       await runAuthoritativeMigrateDown(connectionString, schema);
       expect(await fingerprint(admin, schema)).toEqual(before);
-      await runAuthoritativeMigrate(connectionString, schema);
-      await runAuthoritativeMigrateDownTo(connectionString, schema, pos4);
+      await runAuthoritativeMigrate(connectionString, schema, '1');
       const user = randomUUID();
       await admin.query(`INSERT INTO app_user (id, username, display_name, role, branch_id, password_hash) VALUES ($1, 'owner.down', 'Owner', 'OWNER', 'b', 'scrypt$1$1$1$YQ==$YQ==')`, [user]);
       await admin.query(`INSERT INTO pos_rider (id, branch_id, name, phone, created_by) VALUES ($1, 'b', 'Imran', '03001234567', $2)`, [randomUUID(), user]);
+      await runAuthoritativeMigrateDownTo(connectionString, schema, POS4);
       await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(/delivery areas or riders exist and are never deleted/);
       expect(await perms()).toBe(97);
     } finally {

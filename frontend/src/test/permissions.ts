@@ -26,6 +26,13 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   'purchase.record': ['purchase.view'],
   'po.view': ['supplier.view', 'item.view'],
   'po.manage': ['po.view'],
+  // PUR-1 (pur-1-contract 4.2).
+  'po.assign': ['po.view'],
+  'purchaser.purchase.record': ['purchaser.po.view'],
+  'purchaser.price.view': ['purchaser.po.view'],
+  'purchaser.stock.view': ['purchaser.po.view'],
+  'purchaser.purchase.view_all': ['po.view'],
+  'purchaser.purchase.manage': ['purchaser.purchase.view_all', 'receipt.view'],
   'receipt.view': ['supplier.view', 'item.view', 'location.view'],
   'receipt.create': ['receipt.view', 'po.view'],
   'location.manage': ['location.view'],
@@ -73,6 +80,12 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   'pos.rider.alert': ['pos.rider.view'],
   'pos.delivery.charge.edit': ['pos.order.create'],
   'pos.day.close.override': ['pos.day.manage'],
+  // RCP-1 / PRD-0 (docs/engineering/rcp-1-prd-0-contract.md 4.1).
+  'recipe.view': ['item.view'],
+  'recipe.manage': ['recipe.view', 'pack_variant.view'],
+  'recipe.approve': ['recipe.view'],
+  'production.batch.view': ['location.view', 'item.view'],
+  'production.batch.record': ['production.batch.view'],
   // POS-5 (docs/engineering/pos-5-contract.md 4.1).
   'pos.discount.request': ['pos.order.view'],
   'pos.discount.approve': ['pos.order.view'],
@@ -111,6 +124,13 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Purchases', 'purchase.record', 'Create a purchase record'),
   entry('Purchase orders', 'po.view', 'List and open purchase orders'),
   entry('Purchase orders', 'po.manage', 'Create, edit, cancel, close purchase orders'),
+  entry('Purchase orders', 'po.assign', 'Assign a purchase order to a purchaser, change or remove the assignment'),
+  entry('Purchaser', 'purchaser.po.view', 'See purchase orders assigned to me, their lines and my purchases on them'),
+  entry('Purchaser', 'purchaser.purchase.record', 'Record my purchases (drafts, submit, cancel before receipt) and upload bill photos'),
+  entry('Purchaser', 'purchaser.price.view', 'See the last two purchase prices and the PO rate of the items on my orders'),
+  entry('Purchaser', 'purchaser.stock.view', 'See the current store stock of the items on my orders'),
+  entry('Purchaser purchases', 'purchaser.purchase.view_all', 'See every purchaser\'s purchases with bill photos, the "No bill" list and the purchases on a PO'),
+  entry('Purchaser purchases', 'purchaser.purchase.manage', "Link a purchaser's purchase to a goods receipt; cancel a submitted purchase with a reason"),
   entry('Receiving', 'receipt.view', 'List and open goods receipts'),
   entry('Receiving', 'receipt.create', 'Receive goods'),
   entry('Locations', 'location.view', 'List stock locations'),
@@ -173,6 +193,11 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('POS reports', 'pos.report.view', 'See and print the day-close report (sales, payments and cash, discounts / cancels / refunds, items, outstanding)'),
   entry('Kitchen screens', 'kds.ticket.view', "See department tickets (a department screen: only its own department)"),
   entry('Kitchen screens', 'kds.ticket.ready', 'Mark tickets or lines Ready and take a Ready back'),
+  entry('Recipes', 'recipe.view', 'See menu recipes, their history and waiting changes'),
+  entry('Recipes', 'recipe.manage', "Enter and change menu recipes (after a recipe's first version, a change by anyone but an Owner waits for the Owner)"),
+  entry('Recipes', 'recipe.approve', 'Approve or reject recipe changes', true),
+  entry('Production', 'production.batch.view', 'See batch entries (a Kitchen login: its own kitchen)'),
+  entry('Production', 'production.batch.record', 'Record a batch made in a kitchen and reverse a wrong one'),
   entry('Administration', 'users.manage', 'Users, password resets, permissions', true),
   entry('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
 ];
@@ -180,9 +205,9 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
 export const ALL_CODES: PermissionCode[] = PERMISSION_CATALOG.map(item => item.code);
 export const GRANTABLE_CODES: PermissionCode[] = PERMISSION_CATALOG.filter(item => !item.owner_only).map(item => item.code);
 
-/** ADR-0019 D-02 Kitchen starting values (migrations 202612090020 + 202612090050). */
+/** ADR-0019 D-02 Kitchen starting values (migrations 202612090020 + 202612090050), RCP-1 4.1 adds production.batch.view only (m-1). */
 export const KITCHEN_CODES: PermissionCode[] = [
-  'item.view', 'location.view', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create',
+  'item.view', 'location.view', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create', 'production.batch.view',
 ];
 
 /** ADR-0019 OQ-5 Store Keeper starting values (migrations 202612090040 counts + 202612090050 demands). */
@@ -205,6 +230,9 @@ export const CASHIER_CODES: PermissionCode[] = [
 /** POS-2 4.1 Department screen (STATION) starting values: only kds.* codes, ever (4.3). */
 export const STATION_CODES: PermissionCode[] = ['kds.ticket.view', 'kds.ticket.ready'];
 
+/** PUR-1 4.1 Purchaser starting values (migration 202612170010 part 8, owner 2026-12-10). */
+export const PURCHASER_CODES: PermissionCode[] = ['purchaser.po.view', 'purchaser.purchase.record', 'purchaser.price.view', 'purchaser.stock.view'];
+
 /** Starting values: Owner everything, Manager every grantable code, Store Keeper, Kitchen, Cashier and Station their lists. */
 export function defaultPermissions(role: Role): PermissionCode[] {
   if (role === 'OWNER') return [...ALL_CODES];
@@ -213,5 +241,6 @@ export function defaultPermissions(role: Role): PermissionCode[] {
   if (role === 'STORE_KEEPER') return [...STORE_KEEPER_CODES];
   if (role === 'CASHIER') return [...CASHIER_CODES];
   if (role === 'STATION') return [...STATION_CODES];
+  if (role === 'PURCHASER') return [...PURCHASER_CODES];
   return [];
 }

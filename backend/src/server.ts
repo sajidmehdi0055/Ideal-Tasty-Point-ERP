@@ -16,6 +16,8 @@ import { PgGoodsReceiptRepository } from './inventory/persistence/pg-goods-recei
 import { PgPurchaseOrderRepository } from './inventory/persistence/pg-purchase-order-repository.js';
 import { PgStockTransferRepository } from './inventory/persistence/pg-stock-transfer-repository.js';
 import { PgRequisitionRepository } from './inventory/persistence/pg-requisition-repository.js';
+import { PgRecipeRepository } from './inventory/persistence/pg-recipe-repository.js';
+import { PgProductionRepository } from './inventory/persistence/pg-production-repository.js';
 import { IdentityConfigError, loadIdentityConfig, type IdentityConfig } from './identity/config.js';
 import { loadPushConfig, PushConfigError, type PushConfig } from './notifications/push/config.js';
 import { PgIdentityRepository } from './identity/persistence/pg-identity-repository.js';
@@ -26,6 +28,9 @@ import { PgPosRepository } from './pos/persistence/pg-pos-repository.js';
 import { PgPosOrderRepository } from './pos/persistence/pg-pos-order-repository.js';
 import { PgPosPaymentRepository } from './pos/persistence/pg-pos-payment-repository.js';
 import { PgPosRiderRepository } from './pos/persistence/pg-pos-rider-repository.js';
+import { PgPurchaserRepository } from './purchaser/persistence/pg-purchaser-repository.js';
+import { PurchaserReceiptLinks } from './purchaser/persistence/receipt-link.js';
+import { loadPurchaserConfig, PurchaserConfigError, type PurchaserPhotoConfig } from './purchaser/config.js';
 import { PgPosApprovalRepository } from './pos/persistence/pg-pos-approval-repository.js';
 
 const env = z.object({
@@ -64,8 +69,19 @@ try {
   console.error(`${error.message}\nThe API was not started. See backend/README.md, "Phone notifications (P1b)".`);
   process.exit(1);
 }
+let purchaserPhotos: PurchaserPhotoConfig;
+try {
+  purchaserPhotos = loadPurchaserConfig(process.env);
+} catch (error) {
+  if (!(error instanceof PurchaserConfigError)) throw error;
+  // A limit above the database ceiling is a configuration error (pur-1-contract.md 7.4).
+  console.error(`${error.message}\nThe API was not started. See backend/README.md, "Bill photos (PUR-1)".`);
+  process.exit(1);
+}
 const pool = new Pool({ connectionString: env.DATABASE_URL });
 const identityRepository = new PgIdentityRepository(pool);
+// PUR-1 (pur-1-contract.md 5.2): the receipt link port, always wired (receipt and PO edit).
+const receiptLinks = new PurchaserReceiptLinks();
 // The real AuthContext provider (ADR-0014): Bearer access token -> session and
 // user loaded from the database on every request. No header-to-role shortcut.
 const app = buildApp({
@@ -77,16 +93,19 @@ const app = buildApp({
   purchaseRecordRepository: new PgPurchaseRecordRepository(pool),
   stockLocationRepository: new PgStockLocationRepository(pool),
   stockRepository: new PgStockRepository(pool),
-  goodsReceiptRepository: new PgGoodsReceiptRepository(pool),
-  purchaseOrderRepository: new PgPurchaseOrderRepository(pool),
+  goodsReceiptRepository: new PgGoodsReceiptRepository(pool, receiptLinks),
+  purchaseOrderRepository: new PgPurchaseOrderRepository(pool, receiptLinks),
   stockTransferRepository: new PgStockTransferRepository(pool),
   requisitionRepository: new PgRequisitionRepository(pool),
   importRepository: new PgImportRepository(pool),
   stockCountRepository: new PgStockCountRepository(pool),
+  recipeRepository: new PgRecipeRepository(pool),
+  productionRepository: new PgProductionRepository(pool),
   posRepository: new PgPosRepository(pool),
   posOrderRepository: new PgPosOrderRepository(pool),
   posPaymentRepository: new PgPosPaymentRepository(pool),
   posRiderRepository: new PgPosRiderRepository(pool),
+  purchaser: { repository: new PgPurchaserRepository(pool), photos: purchaserPhotos },
   posApprovalRepository: new PgPosApprovalRepository(pool),
   identity: { repository: identityRepository, config: identityConfig },
   health: { pool },

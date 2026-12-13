@@ -2,7 +2,7 @@ import { Fragment, useLayoutEffect, useRef, type Ref } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useNavBadge } from '../../lib/nav-badges';
 import { preloadRoute } from '../routes';
-import type { NavSection } from './nav-items';
+import type { NavItem, NavSection } from './nav-items';
 import { Tooltip } from '../../design-system/components/Tooltip';
 import {
   ChevronDownIcon,
@@ -170,7 +170,7 @@ export function SidebarPanel({
                       >
                         <Icon className="h-[18px] w-[18px] shrink-0" />
                         <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                        <NavBadge path={item.to} label={item.label} />
+                        <NavBadge path={item.to} label={item.label} noun={item.badgeNoun ?? 'late'} />
                         {item.pending ? (
                           <span className="shrink-0 rounded-sm bg-sidebar-pending-bg px-1.5 py-0.5 text-[10px] font-semibold text-sidebar-pending-text">
                             Pending
@@ -233,40 +233,7 @@ export function SidebarRail({ sections, onExpand, expandLabel, expandRef, onLink
             {sectionIndex > 0 ? <span aria-hidden="true" className="my-1.5 h-px w-6 shrink-0 bg-sidebar-border" /> : null}
             {section.items.map((item, itemIndex) => {
               const index = (offsets[sectionIndex] ?? 0) + itemIndex;
-              const Icon = item.icon;
-              return (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  aria-label={item.pending ? `${item.label} (pending)` : item.label}
-                  onMouseEnter={() => preloadRoute(item.to)}
-                  onFocus={() => {
-                    preloadRoute(item.to);
-                    onLinkFocus?.(index);
-                  }}
-                  className={({ isActive }) =>
-                    `group relative flex h-10 w-10 shrink-0 items-center justify-center rounded-control transition-colors ${focusRing} ${
-                      isActive
-                        ? 'bg-sidebar-item-active text-sidebar-text-active before:absolute before:-left-3 before:top-2.5 before:h-5 before:w-[3px] before:rounded-r-sm before:bg-sidebar-indicator'
-                        : 'text-sidebar-text hover:bg-sidebar-item-hover hover:text-ink'
-                    }`
-                  }
-                >
-                  <Icon className="h-5 w-5" />
-                  {item.pending ? (
-                    <span
-                      aria-hidden="true"
-                      className="absolute right-[7px] top-[7px] h-1.5 w-1.5 rounded-full bg-sidebar-pending-text"
-                    />
-                  ) : null}
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 hidden -translate-y-1/2 whitespace-nowrap rounded-control bg-action px-2.5 py-1.5 text-xs font-medium text-on-action shadow-dropdown can-hover:group-hover:block"
-                  >
-                    {item.label}
-                  </span>
-                </NavLink>
-              );
+              return <RailItem key={item.to} item={item} index={index} onLinkFocus={onLinkFocus} />;
             })}
           </Fragment>
         ))}
@@ -288,16 +255,66 @@ export function SidebarRail({ sections, onExpand, expandLabel, expandRef, onLink
   );
 }
 
+/**
+ * One icon of the rail, with the same sidebar count as the panel (lib/nav-badges;
+ * QA Nit-1: Recipe approvals, Riders): a small number on the icon, and the
+ * count in the link's name for screen readers.
+ */
+function RailItem({ item, index, onLinkFocus }: { item: NavItem; index: number; onLinkFocus?: ((index: number) => void) | undefined }) {
+  const count = useNavBadge(item.to);
+  const noun = item.badgeNoun ?? 'late';
+  const Icon = item.icon;
+  return (
+    <NavLink
+      to={item.to}
+      aria-label={`${item.pending ? `${item.label} (pending)` : item.label}${count > 0 ? `, ${count} ${noun}` : ''}`}
+      onMouseEnter={() => preloadRoute(item.to)}
+      onFocus={() => {
+        preloadRoute(item.to);
+        onLinkFocus?.(index);
+      }}
+      className={({ isActive }) =>
+        `group relative flex h-10 w-10 shrink-0 items-center justify-center rounded-control transition-colors ${focusRing} ${
+          isActive
+            ? 'bg-sidebar-item-active text-sidebar-text-active before:absolute before:-left-3 before:top-2.5 before:h-5 before:w-[3px] before:rounded-r-sm before:bg-sidebar-indicator'
+            : 'text-sidebar-text hover:bg-sidebar-item-hover hover:text-ink'
+        }`
+      }
+    >
+      <Icon className="h-5 w-5" />
+      {count > 0 ? (
+        <span
+          aria-hidden="true"
+          data-testid={`rail-badge-${item.to}`}
+          className="absolute -right-0.5 -top-0.5 min-w-[16px] rounded-full bg-danger-solid px-1 text-center text-[9.5px] font-bold leading-4 text-white"
+        >
+          {count > 9 ? '9+' : count}
+        </span>
+      ) : null}
+      {item.pending ? (
+        <span
+          aria-hidden="true"
+          className="absolute right-[7px] top-[7px] h-1.5 w-1.5 rounded-full bg-sidebar-pending-text"
+        />
+      ) : null}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 hidden -translate-y-1/2 whitespace-nowrap rounded-control bg-action px-2.5 py-1.5 text-xs font-medium text-on-action shadow-dropdown can-hover:group-hover:block"
+      >
+        {item.label}
+      </span>
+    </NavLink>
+  );
+}
+
 /** A count set by a screen (lib/nav-badges), e.g. late riders (POS-4 14.1); nothing when 0. */
-function NavBadge({ path, label }: { path: string; label: string }) {
+function NavBadge({ path, label, noun }: { path: string; label: string; noun: string }) {
   const count = useNavBadge(path);
   if (count === 0) return null;
-  // POS-5 (pos-5-contract 14.1): Approvals counts the requests waiting for the user; Riders the late riders.
-  const word = path === '/pos/approvals' ? 'waiting' : 'late';
   return (
-    <span className="shrink-0 rounded-full bg-danger-solid px-1.5 py-0.5 text-[10px] font-bold text-white" data-testid={`nav-badge-${path}`} title={`${label}: ${count} ${word}`}>
+    <span className="shrink-0 rounded-full bg-danger-solid px-1.5 py-0.5 text-[10px] font-bold text-white" data-testid={`nav-badge-${path}`} title={`${label}: ${count} ${noun}`}>
       {count > 9 ? '9+' : count}
-      <span className="sr-only"> {word}</span>
+      <span className="sr-only"> {noun}</span>
     </span>
   );
 }

@@ -13,10 +13,15 @@ export interface LiveChange {
   fields: Record<string, unknown>;
   /** POS-2 (pos-2-contract.md 9.2): the department of a KDS_TICKET change; null for every other type. */
   department_id: string | null;
+  /** PUR-1 (pur-1-contract.md 10.2): the user a PURCHASER_PO / PURCHASER_PURCHASE change is scoped to; null for every other type. */
+  user_id: string | null;
 }
 
 /** Entity types a client may ask for in X-Live-Topics. */
-export const LIVE_TOPICS = ['TRANSFER', 'REQUISITION', 'COUNT', 'STOCK_POSITION', 'MENU', 'POS_ORDER', 'KDS_TICKET', 'POS_RIDER', 'KDS_SPARE'] as const;
+export const LIVE_TOPICS = [
+  'TRANSFER', 'REQUISITION', 'COUNT', 'STOCK_POSITION', 'MENU', 'POS_ORDER', 'KDS_TICKET', 'POS_RIDER', 'PURCHASER_PO', 'PURCHASER_PURCHASE',
+  'KDS_SPARE',
+] as const;
 export const TOPIC_PERMISSION: Record<string, string> = {
   TRANSFER: 'transfer.view', REQUISITION: 'requisition.view', COUNT: 'count.view', STOCK_POSITION: 'stock.view',
   // POS-1 (pos-1-contract.md 6.1): one branch-wide signal, no location (a Kitchen user never receives it).
@@ -25,9 +30,13 @@ export const TOPIC_PERMISSION: Record<string, string> = {
   POS_ORDER: 'pos.order.view', KDS_TICKET: 'kds.ticket.view',
   // POS-4 (pos-4-contract.md 11.2): one row per rider (what he owes now), branch-wide, no location.
   POS_RIDER: 'pos.rider.view',
+  // PUR-1 (pur-1-contract.md 10.2): user-scoped; PURCHASER_PURCHASE is also accepted with purchaser.purchase.view_all (topicAllowed).
+  PURCHASER_PO: 'purchaser.po.view', PURCHASER_PURCHASE: 'purchaser.po.view',
   // POS-5 (pos-5-contract.md 10.4): one row per spare, scoped to its department like KDS_TICKET.
   KDS_SPARE: 'kds.ticket.view',
 };
+/** PUR-1 (10.2): the user-scoped purchaser types (never for a STATION or KITCHEN login). */
+const PURCHASER_TYPES: readonly string[] = ['PURCHASER_PO', 'PURCHASER_PURCHASE'];
 /** The only type a department screen (STATION) may hold (9.2, security review MINOR 7). */
 const STATION_TOPICS: readonly string[] = ['KDS_TICKET', 'KDS_SPARE'];
 /** Department-scoped types: a STATION receives only its own department's rows (fails closed). */
@@ -41,6 +50,14 @@ const DEPARTMENT_TYPES: readonly string[] = ['KDS_TICKET', 'KDS_SPARE'];
  * APIs; `kitchenSet` = allowedLocationIds (null for other roles).
  */
 export function canSeeChange(context: AuthContext, kitchenSet: readonly string[] | null, change: LiveChange): boolean {
+  // PUR-1 (10.2): user-scoped rows; STATION and KITCHEN never receive them (fail closed, before anything else).
+  if (PURCHASER_TYPES.includes(change.type)) {
+    if (context.role === 'STATION' || context.role === 'KITCHEN') return false;
+    if (change.branch_id !== context.branchId) return false;
+    const own = change.user_id !== null && change.user_id === context.userId && !!context.permissions?.has('purchaser.po.view');
+    if (change.type === 'PURCHASER_PO') return own;
+    return own || !!context.permissions?.has('purchaser.purchase.view_all');
+  }
   // POS-2 (9.2): a department screen sees only its own department's tickets; fails closed.
   if (context.role === 'STATION') {
     return DEPARTMENT_TYPES.includes(change.type) && !!context.posDepartmentId && change.department_id === context.posDepartmentId
@@ -59,6 +76,11 @@ export function canSeeChange(context: AuthContext, kitchenSet: readonly string[]
 export function acceptedTopics(header: string | undefined, context: AuthContext): string[] {
   if (!header) return [];
   const asked = new Set(header.split(',').map(t => t.trim().toUpperCase()).filter(Boolean));
-  return LIVE_TOPICS.filter(t => asked.has(t) && context.permissions?.has(TOPIC_PERMISSION[t]!)
+  return LIVE_TOPICS.filter(t => asked.has(t) && topicAllowed(context, t)
     && (context.role !== 'STATION' || STATION_TOPICS.includes(t)));
+}
+
+function topicAllowed(context: AuthContext, topic: string): boolean {
+  if (topic === 'PURCHASER_PURCHASE' && context.permissions?.has('purchaser.purchase.view_all')) return true;
+  return !!context.permissions?.has(TOPIC_PERMISSION[topic]!);
 }

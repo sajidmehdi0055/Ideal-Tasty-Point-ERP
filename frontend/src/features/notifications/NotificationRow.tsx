@@ -5,7 +5,8 @@ import { useCan } from '../../lib/auth';
 import { ApprovalActions } from './ApprovalActions';
 import { relativeTime, resolutionText, resolutionTone, safeLink } from './format';
 import { useNotifications } from './NotificationsProvider';
-import { ACTION_PERMISSION, CREDIT_APPROVAL_EVENT, POS_APPROVAL_EVENTS, type Notification, type NotificationChannel } from './types';
+import { RecipeNotificationActions } from './RecipeNotificationActions';
+import { ACTION_PERMISSION, CREDIT_APPROVAL_EVENT, POS_APPROVAL_EVENTS, RECIPE_APPROVAL_EVENT, type Notification, type NotificationChannel } from './types';
 
 // POS-3 (pos-3-contract 9.2, 13.8): the credit approval's figures and buttons load with their own small chunk.
 const CreditNotificationActions = lazy(async () => ({ default: (await import('../pos/pay')).CreditNotificationActions }));
@@ -38,6 +39,7 @@ export function NotificationRow({ notification, channel, onNavigate, compact = f
   const permission = ACTION_PERMISSION[notification.event_type];
   const showButtons = !hideActions && notification.resolved_at === null && notification.actions.length > 0 && permission !== undefined && can(permission);
   const credit = notification.event_type === CREDIT_APPROVAL_EVENT;
+  const recipe = notification.event_type === RECIPE_APPROVAL_EVENT;
   const posApproval = POS_APPROVAL_EVENTS.includes(notification.event_type);
 
   const open = () => {
@@ -73,6 +75,12 @@ export function NotificationRow({ notification, channel, onNavigate, compact = f
           {notification.body}
           {unread ? <span className="sr-only"> (unread)</span> : null}
         </p>
+        {recipe && typeof notification.payload.change_note === 'string' && notification.payload.change_note ? (
+          // RP-16 (rcp-1-prd-0-contract 10): the proposer's note as a plain text node, dir="auto"; never HTML.
+          <p dir="auto" className="text-[12.5px] leading-5 text-ink" data-testid="recipe-change-note">
+            “{notification.payload.change_note}”
+          </p>
+        ) : null}
         <div className="mt-1.5">
           {notification.resolution ? (
             <Badge tone={resolutionTone(notification.resolution.outcome)} dot>{resolutionText(notification.resolution)}</Badge>
@@ -80,6 +88,8 @@ export function NotificationRow({ notification, channel, onNavigate, compact = f
             <Suspense fallback={null}>
               <CreditNotificationActions notificationId={notification.id} channel={channel} payload={notification.payload} onOpen={open} />
             </Suspense>
+          ) : showButtons && recipe ? (
+            <RecipeNotificationActions notification={notification} channel={channel} onNavigate={onNavigate} />
           ) : showButtons && posApproval ? (
             <Suspense fallback={null}>
               <ApprovalNotificationActions requestId={notification.entity_id} notificationId={notification.id} channel={channel} onOpen={open} />

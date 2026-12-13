@@ -119,6 +119,19 @@ export const reviewResolvedFacts = z.object({
   at,
 }).strict();
 
+/**
+ * PUR-1 (pur-1-contract.md 11): a purchase order assigned to a purchaser. No
+ * price, no quantity; recipient = the named assignee only (recipientFact).
+ */
+export const poAssignedFacts = z.object({
+  purchase_order_id: id,
+  po_number: z.string().regex(/^PO-\d{6,}$/),
+  supplier_name: name,
+  line_count: z.number().int().min(0),
+  assigned_user_id: id,
+  assigned_by_name: name.nullable(),
+}).strict();
+
 /** Every Inventory event type with its record type and fact schema. */
 export const INVENTORY_EVENTS = {
   'requisition.approval_needed': { entityType: 'REQUISITION', facts: approvalNeededFacts },
@@ -131,6 +144,7 @@ export const INVENTORY_EVENTS = {
   'transfer.arrival_resolved': { entityType: 'TRANSFER', facts: arrivalResolvedFacts },
   'count.submitted': { entityType: 'COUNT', facts: countSubmittedFacts },
   'count.review_resolved': { entityType: 'COUNT', facts: reviewResolvedFacts },
+  'po.assigned': { entityType: 'PURCHASE_ORDER', facts: poAssignedFacts },
 } as const;
 
 export type InventoryEventType = keyof typeof INVENTORY_EVENTS;

@@ -41,4 +41,10 @@ export function registerPurchaseOrderRoutes(app: FastifyInstance, service: Purch
     const context = requireAuthenticated(await authProvider(request));
     return service.close(request.params.id, request.body, context);
   });
+
+  // PUR-1 (pur-1-contract.md 9.1): po.assign; body { purchaser_id: uuid | null }.
+  app.post<{ Params: { id: string } }>('/api/inventory/purchase-orders/:id/assign', async request => {
+    const context = requireAuthenticated(await authProvider(request));
+    return service.assign(request.params.id, request.body, context);
+  });
 }

@@ -16,7 +16,7 @@ import {
   type ColumnDef,
 } from '../../../design-system/data-table';
 import { XIcon } from '../../../design-system/icons';
-import { formatDateTime, formatDayGroupLabel, formatQuantity, formatTime, groupByKarachiDay, unitLabel } from '../../../lib/format';
+import { formatDateTime, formatDayGroupLabel, formatQuantity, formatTime, groupByKarachiDay, karachiDayKey, unitLabel } from '../../../lib/format';
 import { isNewer, useLiveRows } from '../../../lib/live';
 import { useDebouncedValue, usePagedList } from '../../../lib/paging';
 import { positionOf } from '../live-positions';
@@ -342,7 +342,27 @@ function itemLabel(movement: StockMovementRow) {
   return `${movement.item_name} (${movement.item_code})`;
 }
 
-function Reason({ reason }: { reason: string | null }) {
+/**
+ * RCP-1 / PRD-0 12.7, contract 20: the batch list opened at the batch's
+ * kitchen and day (a batch's business_date is the Karachi date of its
+ * movement, migration 202612160030), the batch marked.
+ */
+function batchLink(movement: Pick<StockMovementRow, 'location_id' | 'created_at'>, batchNumber: string): string {
+  const day = karachiDayKey(movement.created_at);
+  const params = new URLSearchParams({ kitchen: movement.location_id, date: day, batch: batchNumber });
+  return `/stock/batches?${params.toString()}`;
+}
+
+function Reason({ movement }: { movement: StockMovementRow }) {
+  const { reason, batch_number: batchNumber } = movement;
+  // RCP-1 / PRD-0 12.7: a batch movement names its batch ("PB-000123").
+  if (batchNumber) {
+    return (
+      <Link to={batchLink(movement, batchNumber)} title="Open the batch" className="font-medium text-ink underline-offset-2 hover:underline">
+        {batchNumber}
+      </Link>
+    );
+  }
   if (!reason) return <span className="text-ink-muted">—</span>;
   // ADR-0019 D-04 (design 4, Stock ledger): a count adjustment links to its count.
   const count = COUNT_REASON_PATTERN.exec(reason);
@@ -398,7 +418,7 @@ function MovementGroup({ label, movements, locationName, isVisible, density }: M
             ) : null}
             {isVisible('reason') ? (
               <DataCell>
-                <Reason reason={movement.reason} />
+                <Reason movement={movement} />
               </DataCell>
             ) : null}
           </DataRow>
@@ -430,9 +450,9 @@ function MovementCards({ movements, showItem, locationName }: CardsProps) {
               <span className="text-[13px] text-ink">{locationName(movement)}</span>
               <SignedQuantity value={movement.quantity_delta} unit={movement.base_uom} />
             </div>
-            {movement.reason ? (
+            {movement.reason || movement.batch_number ? (
               <p className="break-words text-[13px] text-ink-secondary">
-                <Reason reason={movement.reason} />
+                <Reason movement={movement} />
               </p>
             ) : null}
           </li>

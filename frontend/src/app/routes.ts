@@ -43,6 +43,11 @@ const loaders = {
   // POS-5 (docs/engineering/pos-5-contract.md 14.1): the day-close report has its own chunk.
   posReport: () => import('../features/pos/reports'),
   kds: () => import('../features/kitchen-screen'),
+  // RCP-1 / PRD-0 (docs/engineering/rcp-1-prd-0-contract.md 12): recipes (list, editor, approvals) and batch entry.
+  recipes: () => import('../features/recipes'),
+  batches: () => import('../features/stock/batches/BatchesPage'),
+  // PUR-1 (docs/engineering/pur-1-contract.md 13.1): the purchaser's screens and the Manager's Purchaser purchases.
+  purchaser: () => import('../features/purchaser'),
 } satisfies Record<string, Loader>;
 
 type LoaderKey = keyof typeof loaders;
@@ -103,6 +108,17 @@ export const Screens = {
   PosApprovalsPage: screen('posPay', 'ApprovalsPage'),
   PosDayReportPage: screen('posReport', 'DayReportPage'),
   KdsPage: screen('kds', 'KdsPage'),
+  RecipesListPage: screen('recipes', 'RecipesListPage'),
+  RecipeEditorPage: screen('recipes', 'RecipeEditorPage'),
+  RecipeApprovalsPage: screen('recipes', 'RecipeApprovalsPage'),
+  BatchesPage: screen('batches', 'BatchesPage'),
+  PurchaserMyOrdersPage: screen('purchaser', 'MyOrdersPage'),
+  PurchaserOrderPage: screen('purchaser', 'OrderPage'),
+  PurchaserNewPurchasePage: screen('purchaser', 'NewPurchasePage'),
+  PurchaserEditPurchasePage: screen('purchaser', 'EditPurchasePage'),
+  PurchaserMyPurchasesPage: screen('purchaser', 'MyPurchasesPage'),
+  PurchaserMyPurchaseDetailPage: screen('purchaser', 'MyPurchaseDetailPage'),
+  PurchaserPurchasesPage: screen('purchaser', 'PurchaserPurchasesPage'),
 };
 
 /** Sidebar path → the chunk to preload (the first path segment decides). */
@@ -111,6 +127,7 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/catalog-settings/, 'catalog'],
   [/^\/suppliers/, 'suppliers'],
   [/^\/(purchases|purchase-orders)/, 'purchasing'],
+  [/^\/(purchaser-purchases|buy)(\/|$)/, 'purchaser'],
   [/^\/stock\/locations/, 'locations'],
   [/^\/stock\/ledger/, 'ledger'],
   [/^\/receiving/, 'receiving'],
@@ -118,6 +135,8 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/stock\/negative/, 'negative'],
   [/^\/stock\/demands/, 'demands'],
   [/^\/stock\/counts/, 'counts'],
+  [/^\/stock\/(recipes|recipe-approvals)/, 'recipes'],
+  [/^\/stock\/batches/, 'batches'],
   [/^\/admin\/users/, 'users'],
   [/^\/admin\/permissions/, 'permissions'],
   [/^\/admin\/import/, 'dataImport'],

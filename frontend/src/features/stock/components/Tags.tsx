@@ -36,6 +36,8 @@ export const MOVEMENT_TYPE_LABELS: Record<MovementType, string> = {
   TRANSFER_IN: 'Transfer in',
   TRANSFER_RETURN: 'Transfer return',
   TRANSFER_EXCESS_OUT: 'Transfer extra out',
+  PRODUCTION_OUTPUT: 'Batch made',
+  PRODUCTION_REVERSAL: 'Batch reversed',
 };
 
 /**
@@ -51,6 +53,8 @@ export const MOVEMENT_TYPE_TONES: Record<MovementType, BadgeTone> = {
   TRANSFER_IN: 'info',
   TRANSFER_RETURN: 'neutral',
   TRANSFER_EXCESS_OUT: 'neutral',
+  PRODUCTION_OUTPUT: 'success',
+  PRODUCTION_REVERSAL: 'warning',
 };
 
 export function MovementTypeTag({ type }: { type: MovementType }) {

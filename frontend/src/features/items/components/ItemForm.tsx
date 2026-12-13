@@ -1,9 +1,11 @@
 import { useId, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Button, Input, Select, type SelectOption } from '../../../design-system/components';
 import {
-  PRIMARY_ITEM_TYPES, PRIMARY_ITEM_TYPE_LABELS, GENERIC_BRAND, KITCHEN_APPROVAL_HELP_URDU, KITCHEN_APPROVAL_LABEL, type ItemInput,
+  PRIMARY_ITEM_TYPES, PRIMARY_ITEM_TYPE_LABELS, GENERIC_BRAND, KITCHEN_APPROVAL_HELP_URDU, KITCHEN_APPROVAL_LABEL, WIP_APPROVAL_WARNING, WIP_APPROVAL_WARNING_URDU, type ItemInput,
 } from '../types';
 import { validateItemForm, type ItemFieldErrors } from '../validation';
+import { checkUrduName } from '../../purchaser/text';
+import { URDU_FONT_STACK } from '../../purchaser/urdu';
 
 const TYPE_OPTIONS: SelectOption[] = PRIMARY_ITEM_TYPES.map(type => ({
   value: type,
@@ -41,8 +43,12 @@ export function ItemForm({
     brand: initialValues?.brand ?? (mode === 'create' ? GENERIC_BRAND : ''),
   });
   const [clientErrors, setClientErrors] = useState<ItemFieldErrors>({});
+  // PUR-1 9.4: the optional Urdu name (right to left).
+  const [nameUr, setNameUr] = useState(initialValues?.name_ur ?? '');
+  const [nameUrError, setNameUrError] = useState<string>();
 
   const fieldErrors: ItemFieldErrors = { ...clientErrors, ...serverFieldErrors };
+  const urduError = nameUrError ?? (serverFieldErrors as Record<string, string | undefined> | undefined)?.name_ur;
 
   function handleChange(field: keyof typeof values) {
     return (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
@@ -55,9 +61,14 @@ export function ItemForm({
     event.preventDefault();
     const { data, errors } = validateItemForm(values);
     setClientErrors(errors);
-    if (!data) return;
+    const urdu = checkUrduName(nameUr);
+    setNameUrError('error' in urdu ? urdu.error : undefined);
+    if (!data || 'error' in urdu) return;
+    // Sent only when it changes (create: when given), so a server before PUR-1 never sees the field.
+    const urduChanged = urdu.value !== (initialValues?.name_ur ?? null);
+    const withUrdu = urduChanged ? { ...data, name_ur: urdu.value } : data;
     // The setting is sent only by someone allowed to change it (the server refuses true without item.edit).
-    onSubmit(canSetKitchenApproval ? { ...data, needs_kitchen_approval: needsApproval } : data);
+    onSubmit(canSetKitchenApproval ? { ...withUrdu, needs_kitchen_approval: needsApproval } : withUrdu);
   }
 
   return (
@@ -74,6 +85,21 @@ export function ItemForm({
         onChange={handleChange('item_name')}
         error={fieldErrors.item_name}
         disabled={submitting}
+      />
+      <Input
+        label="Urdu name (optional)"
+        lang="ur"
+        dir="rtl"
+        autoComplete="off"
+        hint="Shown to the purchaser next to the English name."
+        value={nameUr}
+        onChange={event => {
+          setNameUr(event.target.value);
+          setNameUrError(undefined);
+        }}
+        error={urduError}
+        disabled={submitting}
+        style={{ fontFamily: URDU_FONT_STACK }}
       />
       <Select
         label="Primary item type"
@@ -123,6 +149,13 @@ export function ItemForm({
           demand. Store-to-store moves are not affected.
           {canSetKitchenApproval ? '' : ' Only someone who may edit items can change this.'}
         </p>
+        {needsApproval && values.primary_item_type === 'WIP_SEMI_FINISHED' ? (
+          // RCP-1 12.7 (owner PKQ-72): a warning only; the tick is still allowed.
+          <p role="note" data-testid="wip-approval-warning" className="ml-[26px] rounded-control bg-warning-50 px-3 py-2 text-xs leading-[17px] text-warning-700">
+            <span className="block font-semibold">{WIP_APPROVAL_WARNING_URDU}</span>
+            {WIP_APPROVAL_WARNING}
+          </p>
+        ) : null}
       </div>
       <div className="flex justify-end gap-2 pt-2">
         <Button type="button" variant="secondary" onClick={onCancel} disabled={submitting}>

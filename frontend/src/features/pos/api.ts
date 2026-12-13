@@ -79,6 +79,7 @@ import type {
   CreateItem,
   CreateOrderBody,
   DealPartInput,
+  DepartmentPatch,
   DepartmentRow,
   DoneBody,
   ItemPatch,
@@ -152,7 +153,7 @@ export function listPlaces(kind: PlaceKind, query: ListQuery) {
 export function createPlace<T extends SetupRow>(kind: PlaceKind, body: SetupInput): Promise<Saved<T>> {
   return write<T>('POST', `/api/pos/${kind}`, body);
 }
-export function updatePlace<T extends SetupRow>(kind: PlaceKind, placeId: string, body: SetupPatch): Promise<Saved<T>> {
+export function updatePlace<T extends SetupRow>(kind: PlaceKind, placeId: string, body: SetupPatch | DepartmentPatch): Promise<Saved<T>> {
   return write<T>('PATCH', `/api/pos/${kind}/${id(placeId)}`, body);
 }
 

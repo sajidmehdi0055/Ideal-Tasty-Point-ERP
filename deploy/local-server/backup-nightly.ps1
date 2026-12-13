@@ -14,10 +14,16 @@
      for SYSTEM and Administrators only. The copies are NOT encrypted: protect a USB drive
      with BitLocker To Go. A missing USB drive is reported, the backup itself
      still counts.
-  3. Writes logs\last-backup.json (time, file, result; no secrets) for status.ps1, and
-     appends everything to logs\backup-<yyyyMM>.log.
+  3. PUR-1 (docs/engineering/pur-1-contract.md 7.7 point 2): after the dump succeeded, copies new
+     bill photos from data\purchaser-photos into <BackupFolder>\purchaser-photos (and into
+     <CopyFolder>\purchaser-photos when a copy folder is set) with robocopy /E /XJ /XC /XN /XO /XD _probe:
+     only files not yet in the mirror are copied, a file already there is never overwritten, nothing
+     is deleted in the target (never /MIR or /PURGE). Dump first, then photos: every photo a dump
+     references was on disk before its row committed. The photo mirror is never pruned by retention.
+  4. Writes logs\last-backup.json (time, file, result, photos_ok / photos_copied / photos_message;
+     no secrets) for status.ps1, and appends everything to logs\backup-<yyyyMM>.log.
   Exit code 0 = backup written (and copied, if a copy folder is set), 1 = backup failed,
-  2 = backup written but the copy failed.
+  2 = backup written but a copy (dump or photos) failed.
 #>
 [CmdletBinding()]
 param(
@@ -34,6 +40,7 @@ $exitCode = 1
 $record = [ordered]@{
     time = (Get-Date -Format 's'); ok = $false; file = $null; size_bytes = $null
     copy_target = $null; copy_ok = $false; copy_message = 'no copy folder set'
+    photos_ok = $false; photos_copied = 0; photos_message = 'not run'
 }
 try {
     Start-Transcript -LiteralPath (Join-Path $paths.Logs ('backup-{0}.log' -f (Get-Date -Format 'yyyyMM'))) -Append | Out-Null
@@ -84,6 +91,31 @@ try {
             Write-Host ('COPY FAILED: ' + $_.Exception.Message)
             $exitCode = 2
         }
+    }
+
+    # Bill photos (PUR-1 7.7 point 2), only after the dump succeeded.
+    try {
+        if (-not (Test-Path -LiteralPath $paths.PurchaserPhotos)) {
+            $record.photos_ok = $true
+            $record.photos_message = 'no bill photo folder'
+        } else {
+            $targets = @(Join-Path $settings.BackupFolder 'purchaser-photos')
+            if ($settings.CopyFolder -and $record.copy_ok) { $targets += (Join-Path $settings.CopyFolder 'purchaser-photos') }
+            $copied = 0
+            foreach ($target in $targets) {
+                $photoCopy = Copy-ItpPhotos $paths.PurchaserPhotos $target
+                if (-not $photoCopy.Ok) { throw "robocopy into $target failed (exit code $($photoCopy.Code))" }
+                if ($target -eq $targets[0]) { $copied = $photoCopy.Copied }
+                Write-Host "PHOTOS OK: $target ($($photoCopy.Copied) new)"
+            }
+            $record.photos_ok = $true
+            $record.photos_copied = $copied
+            $record.photos_message = 'copied'
+        }
+    } catch {
+        $record.photos_message = $_.Exception.Message
+        Write-Host ('PHOTO COPY FAILED: ' + $_.Exception.Message)
+        $exitCode = 2
     }
 } catch {
     Write-Host ('NIGHTLY BACKUP FAILED: ' + $_.Exception.Message)

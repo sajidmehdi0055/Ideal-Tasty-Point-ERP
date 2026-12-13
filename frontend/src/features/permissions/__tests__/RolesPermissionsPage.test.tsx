@@ -113,6 +113,9 @@ describe('Roles & permissions — the matrix', () => {
       'Suppliers',
       'Purchases',
       'Purchase orders',
+      // PUR-1 4.2: two new groups after "Purchase orders".
+      'Purchaser',
+      'Purchaser purchases',
       'Receiving',
       'Locations',
       'Stock',
@@ -131,6 +134,8 @@ describe('Roles & permissions — the matrix', () => {
       'Riders and delivery',
       'POS reports',
       'Kitchen screens',
+      'Recipes',
+      'Production',
       'Administration',
     ]);
 
@@ -144,8 +149,9 @@ describe('Roles & permissions — the matrix', () => {
     expect(box("Change a location's active status", 'Manager')).toBeDisabled();
     expect(box("Change a location's active status", 'Manager')).not.toBeChecked();
     expect(box('Users, password resets, permissions', 'Store Keeper')).toBeDisabled();
-    // POS-5 4.1: + pos.writeoff.alert and pos.refund.cash_alert (Owner only).
-    expect(screen.getAllByText('Owner only')).toHaveLength(6);
+    // RCP-1 4.1: recipe.approve is Owner only (shown locked like the others); POS-5 4.1: + pos.writeoff.alert and pos.refund.cash_alert.
+    expect(box('Approve or reject recipe changes', 'Manager')).toBeDisabled();
+    expect(screen.getAllByText('Owner only')).toHaveLength(7);
 
     expect(box('Create items', 'Manager')).toBeChecked();
     expect(box('List and open items', 'Store Keeper')).toBeChecked();

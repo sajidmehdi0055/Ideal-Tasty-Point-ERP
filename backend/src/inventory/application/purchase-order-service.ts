@@ -1,7 +1,7 @@
-import { requirePermission } from '../../auth/context.js';
+import { hasPermission, requirePermission } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import {
-  purchaseOrderIdSchema, purchaseOrderInputSchema, purchaseOrderListQuerySchema, purchaseOrderPatchSchema, purchaseOrderReasonSchema,
+  purchaseOrderAssignSchema, purchaseOrderIdSchema, purchaseOrderInputSchema, purchaseOrderListQuerySchema, purchaseOrderPatchSchema, purchaseOrderReasonSchema,
   type PurchaseOrderStatusCounts, type PurchaseOrderSummary,
 } from '../domain/purchase-order.js';
 import type { PurchaseOrderRepository } from './purchase-order-repository.js';
@@ -14,7 +14,12 @@ export class PurchaseOrderService {
 
   async create(body: unknown, context: unknown) {
     const auth = requirePermission(context, 'po.manage');
-    const order = await this.repository.create(purchaseOrderInputSchema.parse(body), auth);
+    const input = purchaseOrderInputSchema.parse(body);
+    // PUR-1 (9.1): an assignee on the create form needs po.assign as well.
+    if (input.assigned_purchaser_id && !hasPermission(auth, 'po.assign')) {
+      throw new AppError(403, 'FORBIDDEN', 'This action needs the permission "po.assign"');
+    }
+    const order = await this.repository.create(input, auth);
     if (!order) throw new AppError(404, 'NOT_FOUND', 'Referenced item not found');
     return order;
   }
@@ -23,6 +28,17 @@ export class PurchaseOrderService {
     const auth = requirePermission(context, 'po.manage');
     const orderId = purchaseOrderIdSchema.parse(id);
     const order = await this.repository.update(orderId, purchaseOrderPatchSchema.parse(body), auth);
+    if (!order) throw notFound();
+    return order;
+  }
+
+  /** PUR-1 (9.1): POST /api/inventory/purchase-orders/:id/assign. */
+  async assign(id: unknown, body: unknown, context: unknown) {
+    const auth = requirePermission(context, 'po.assign');
+    const orderId = purchaseOrderIdSchema.parse(id);
+    const input = purchaseOrderAssignSchema.parse(body);
+    if (!this.repository.assign) throw new Error('Purchase order assignment is not available in this repository');
+    const order = await this.repository.assign(orderId, input.purchaser_id, auth);
     if (!order) throw notFound();
     return order;
   }

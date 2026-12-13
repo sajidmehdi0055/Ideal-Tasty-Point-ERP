@@ -4,6 +4,7 @@ import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { likePattern, toPage, type Page } from '../../inventory/domain/paging.js';
 import { readerFor } from '../../inventory/persistence/transaction.js';
+import { readLocationForDepartmentLink } from '../../inventory/application/location-read-contract.js';
 import type { SetupResult } from '../application/pos-repository.js';
 import type {
   CategoryCreate, CategoryPatch, SetupCreate, SetupKind, SetupListQuery, SetupPatch,
@@ -46,11 +47,11 @@ export const categoryNotFound = () => new AppError(404, 'MENU_CATEGORY_NOT_FOUND
 
 interface SetupDbRow {
   id: string; name: string; sort_order: number; active: boolean; created_at: Date; updated_at: Date; sort_name: string;
-  active_item_count?: number; name_ur?: string | null;
+  active_item_count?: number; name_ur?: string | null; stock_location_id?: string | null;
 }
 
 const setupColumns = (kind: SetupKind) => `t.id, t.name, t.sort_order, t.active, t.created_at, t.updated_at, lower(t.name) AS sort_name${
-  kind === 'DEPARTMENT' ? ', (SELECT count(*)::int FROM menu_item i WHERE i.department_id = t.id AND i.active) AS active_item_count' : ''}`;
+  kind === 'DEPARTMENT' ? ', (SELECT count(*)::int FROM menu_item i WHERE i.department_id = t.id AND i.active) AS active_item_count, t.stock_location_id' : ''}`;
 const CATEGORY_COLUMNS = `t.id, t.name, t.name_ur, t.sort_order, t.active, t.created_at, t.updated_at, lower(t.name) AS sort_name,
   (SELECT count(*)::int FROM menu_item i WHERE i.category_id = t.id AND i.active) AS active_item_count`;
 
@@ -59,7 +60,68 @@ function toSetupRow(row: SetupDbRow): SetupRow | DepartmentRow {
     id: row.id, name: row.name, sort_order: row.sort_order, active: row.active,
     created_at: row.created_at.toISOString(), updated_at: row.updated_at.toISOString(),
   };
-  return row.active_item_count === undefined ? base : { ...base, active_item_count: row.active_item_count };
+  return row.active_item_count === undefined ? base
+    : { ...base, active_item_count: row.active_item_count, stock_location_id: row.stock_location_id ?? null };
+}
+
+const locationNotFound = () => new AppError(404, 'LOCATION_NOT_FOUND', 'Stock location not found');
+const locationInactive = () => new AppError(409, 'LOCATION_INACTIVE', 'The linked stock location is switched off; unlink it or pick another');
+
+/**
+ * RCP-1 (rcp-1-prd-0-contract.md 2.4 "Link a department", 6.2, 8.6, review
+ * m-6): an existing link is not changed or cleared while a business day of
+ * the branch is open (a first link may be set any time); the location is a
+ * KITCHEN location of the branch, serves no other department, and is active
+ * while the department is active (checked whether the department is active
+ * or not, build review MINOR-1).
+ * The location is read through Inventory's location read contract (FOR
+ * SHARE): POS never reads a balance. Switching a linked department back on
+ * needs its location active. The trigger pos_department_stock_location_check
+ * is the backstop.
+ */
+async function checkStockLocation(db: Db, branchId: string, departmentId: string, before: DepartmentRow, next: { active: boolean; stock_location_id: string | null }) {
+  const changed = next.stock_location_id !== before.stock_location_id;
+  if (changed && before.stock_location_id !== null) {
+    const open = await db.query("SELECT 1 FROM pos_business_day WHERE branch_id = $1 AND status = 'OPEN' FOR SHARE", [branchId]);
+    if (open.rowCount) {
+      throw new AppError(409, 'DEPARTMENT_LOCATION_DAY_OPEN', "A department's stock location is changed only while no business day is open; close the day first");
+    }
+  }
+  // Build review MINOR-1: a new or changed link is checked (found, KITCHEN, free) whether the
+  // department is active or not; the location must be active only for an active department
+  // (a new link, or switching a linked department back on).
+  if (next.stock_location_id === null) return;
+  const reactivated = next.active && !before.active;
+  if (!changed && !reactivated) return;
+  const location = await readLocationForDepartmentLink(db, next.stock_location_id, branchId);
+  if (!location) throw locationNotFound();
+  if (location.location_type !== 'KITCHEN') throw new AppError(409, 'DEPARTMENT_LOCATION_NOT_KITCHEN', 'A department is linked to a KITCHEN location');
+  if (next.active && !location.active) throw locationInactive();
+  if (changed) {
+    const taken = await db.query<{ name: string }>('SELECT name FROM pos_department WHERE stock_location_id = $1 AND id <> $2', [location.id, departmentId]);
+    if (taken.rows[0]) {
+      throw new AppError(409, 'DEPARTMENT_LOCATION_TAKEN', `This location already serves the department ${taken.rows[0].name}`,
+        { department_name: taken.rows[0].name });
+    }
+  }
+}
+
+/** The link trigger's refusals reaching here (a race the checks could not see) -> the clean 409. */
+export function mapLinkRace(error: unknown): unknown {
+  if (typeof error !== 'object' || error === null || !('code' in error)) return error;
+  const message = 'message' in error ? String(error.message) : '';
+  if (error.code === '23505' && 'constraint' in error && error.constraint === 'pos_department_stock_location_unique') {
+    return new AppError(409, 'DEPARTMENT_LOCATION_TAKEN', 'This location already serves another department');
+  }
+  // The (location, branch) foreign key: a location of no branch of ours -> the same 404 as the check.
+  if (error.code === '23503' && 'constraint' in error && error.constraint === 'pos_department_stock_location') return locationNotFound();
+  if (error.code !== 'P0001') return error;
+  if (message.startsWith('DEPARTMENT_LOCATION_DAY_OPEN')) {
+    return new AppError(409, 'DEPARTMENT_LOCATION_DAY_OPEN', "A department's stock location is changed only while no business day is open; close the day first");
+  }
+  if (message.startsWith('DEPARTMENT_LOCATION_NOT_KITCHEN')) return new AppError(409, 'DEPARTMENT_LOCATION_NOT_KITCHEN', 'A department is linked to a KITCHEN location');
+  if (message.startsWith('DEPARTMENT_LOCATION_INACTIVE')) return locationInactive();
+  return error;
 }
 
 function toCategoryRow(row: SetupDbRow): CategoryRow {
@@ -139,19 +201,36 @@ export class SetupStore {
       const current = await readOne(client, table, setupColumns(kind), auth.branchId, id, true);
       if (!current) throw notFound[kind]();
       const before = toSetupRow(current);
-      const next = { name: patch.name ?? before.name, sort_order: patch.sort_order ?? before.sort_order, active: patch.active ?? before.active };
-      if (next.name === before.name && next.sort_order === before.sort_order && next.active === before.active) return new Unchanged(before);
+      const beforeLocation = 'stock_location_id' in before ? before.stock_location_id : null;
+      const next = {
+        name: patch.name ?? before.name, sort_order: patch.sort_order ?? before.sort_order, active: patch.active ?? before.active,
+        stock_location_id: patch.stock_location_id === undefined ? beforeLocation : patch.stock_location_id,
+      };
+      if (next.name === before.name && next.sort_order === before.sort_order && next.active === before.active
+        && next.stock_location_id === beforeLocation) return new Unchanged(before);
       if (next.name !== before.name) {
         const existing = await sameName(client, table, auth.branchId, next.name, id);
         if (existing) throw duplicate[kind](existing);
       }
       if (kind === 'DEPARTMENT' && before.active && !next.active) await checkNoStationUsers(client, id);
-      await client.query(`UPDATE ${table} SET name = $2, sort_order = $3, active = $4 WHERE id = $1`, [id, next.name, next.sort_order, next.active]);
+      if (kind === 'DEPARTMENT') {
+        await checkStockLocation(client, auth.branchId, id, before as DepartmentRow, next);
+        await client.query('UPDATE pos_department SET name = $2, sort_order = $3, active = $4, stock_location_id = $5 WHERE id = $1',
+          [id, next.name, next.sort_order, next.active, next.stock_location_id]);
+      } else {
+        await client.query(`UPDATE ${table} SET name = $2, sort_order = $3, active = $4 WHERE id = $1`, [id, next.name, next.sort_order, next.active]);
+      }
       const after = toSetupRow((await readOne(client, table, setupColumns(kind), auth.branchId, id, false))!);
       await appendMenuAudit(client, auth, { entityType: kind, entityId: id, action: 'UPDATE', menuVersion, before, after });
       return after;
     };
-    if (kind === 'DEPARTMENT') return menuWrite(this.pool, auth, write);
+    if (kind === 'DEPARTMENT') {
+      try {
+        return await menuWrite(this.pool, auth, write);
+      } catch (error) {
+        throw mapLinkRace(error);
+      }
+    }
     return this.setupWrite(kind, patch.name ?? null, auth, client => write(client, null));
   }
 
