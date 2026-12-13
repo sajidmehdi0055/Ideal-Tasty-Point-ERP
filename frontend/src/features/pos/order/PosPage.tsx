@@ -31,6 +31,7 @@ import type {
 import { computeBill, formatRs, paisaOf } from '../money';
 import { DiscountDialog, type CartDiscount } from '../approvals/DiscountDialog';
 import { discountAmount } from '../approvals/discount-math';
+import { SparesDialog } from '../approvals/SparesDialog';
 import { DeliveryChargeDialog } from '../riders/DeliveryChargeDialog';
 import { HandoverDialog } from '../riders/HandoverDialog';
 import { ReceiveDialog } from '../riders/ReceiveDialog';
@@ -570,6 +571,9 @@ function PosScreen() {
   const [detailId, setDetailId] = useState<string | null>(null);
   const handOver = useHandOver(order => board.applySaved(order));
   const [availabilityOpen, setAvailabilityOpen] = useState(false);
+  /** POS-5 (14.5): Counter → Spares (a Manager marks one Wasted). */
+  const [sparesOpen, setSparesOpen] = useState(false);
+  const canWasteSpare = can(user, 'pos.cancel.approve');
   const [closeDayOpen, setCloseDayOpen] = useState(false);
   const [openShiftOpen, setOpenShiftOpen] = useState(false);
   const startDay = useStartDay(() => reloadStart());
@@ -705,6 +709,11 @@ function PosScreen() {
           {canAvailability && menu ? (
             <Button size="sm" variant="secondary" onClick={() => setAvailabilityOpen(true)}>
               Not available today
+            </Button>
+          ) : null}
+          {canWasteSpare && day ? (
+            <Button size="sm" variant="secondary" onClick={() => setSparesOpen(true)}>
+              Spares
             </Button>
           ) : null}
           {canManageDay && day ? (
@@ -997,6 +1006,7 @@ function PosScreen() {
         />
       ) : null}
 
+      {sparesOpen ? <SparesDialog dayId={day?.id ?? null} canWaste={canWasteSpare} onClose={() => setSparesOpen(false)} /> : null}
       {availabilityOpen && menu ? (
         <AvailabilityPanel menu={menu} onChanged={() => void readSellingMenu().catch(() => undefined)} onClose={() => setAvailabilityOpen(false)} />
       ) : null}

@@ -17,13 +17,16 @@ import {
   listPaymentMethods,
   listRiderHandovers,
   listRiderReceipts,
+  listRiderWriteoffs,
 } from '../api';
 import { describePosError } from '../messages';
 import { formatRs, paisaOf } from '../money';
 import { karachiToday } from '../order/shared';
 import { PrintPortal } from '../pay/receipt/print';
-import type { BillSettings, PaymentMethod, RiderHandoverBrief, RiderOutstanding, RiderReceipt, RiderRow } from '../types';
+import type { BillSettings, PaymentMethod, RiderHandoverBrief, RiderOutstanding, RiderReceipt, RiderRow, RiderWriteoff } from '../types';
+import { DebtDialog } from './DebtDialog';
 import { ReceiveDialog } from './ReceiveDialog';
+import { WriteoffDialog } from './WriteoffDialog';
 import { RiderReceiptPrint } from './receipt/RiderReceipt';
 import { RiderSlipPrint } from './receipt/RiderSlip';
 import { carriedFrom, isLate, isOut, minutesPast } from './rider-math';
@@ -52,8 +55,12 @@ type Load = { status: 'loading' } | { status: 'error'; message: string } | { sta
 function RidersScreen() {
   const user = useCurrentUser();
   const canReceive = can(user, 'pos.rider.receive');
+  // POS-5 (pos-5-contract 14.7): the write-off (Manager / Owner) and the rider's debt (PKQ-70).
+  const canWriteOff = can(user, 'pos.rider.writeoff');
+  const [writeoffFor, setWriteoffFor] = useState<RiderRow | null>(null);
+  const [debtFor, setDebtFor] = useState<RiderRow | null>(null);
   const [params] = useSearchParams();
-  const [tab, setTab] = useState<'OUTSTANDING' | 'HISTORY' | 'RECEIPTS'>('OUTSTANDING');
+  const [tab, setTab] = useState<'OUTSTANDING' | 'HISTORY' | 'RECEIPTS' | 'WRITEOFFS'>(params.get('writeoff') ? 'WRITEOFFS' : 'OUTSTANDING');
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const offsetMs = load.status === 'live' ? load.offsetMs : 0;
   const riders = useRiders(offsetMs, { badge: false });
@@ -117,6 +124,7 @@ function RidersScreen() {
   let body;
   if (tab === 'HISTORY') body = <HandoverHistory print={print} settings={context.settings} />;
   else if (tab === 'RECEIPTS') body = <ReceiptHistory print={print} settings={context.settings} />;
+  else if (tab === 'WRITEOFFS') body = <WriteoffHistory highlight={params.get('writeoff')} />;
   else if (load.status === 'loading') body = <LoadingState label="Loading riders…" rows={4} />;
   else if (load.status === 'error') body = <ErrorState title="Couldn't load the riders" message={load.message} onRetry={() => setToken(value => value + 1)} />;
   else if (sorted.length === 0) body = <EmptyState icon={<TruckIcon />} title="No rider yet" message="An Owner or Manager adds riders under Delivery setup." />;
@@ -146,11 +154,26 @@ function RidersScreen() {
                     ) : null}
                   </span>
                   <span className="text-[13px] text-ink-secondary">{isOut(row) ? outstandingText(row) : 'Nothing out'}</span>
+                  {paisaOf(row.debt ?? '0.00') > 0n ? (
+                    <span className="text-[13px] font-semibold text-danger-700" data-testid={`rider-debt-${row.id}`}>
+                      Owes from write-off {formatRs(row.debt)}
+                    </span>
+                  ) : null}
                 </button>
                 <span className="text-[18px] font-extrabold tabular-nums text-ink">{formatRs(row.outstanding)}</span>
                 {isOut(row) && canReceive ? (
                   <Button onClick={() => setReceiveFor(row)} className="min-h-11">
                     Receive
+                  </Button>
+                ) : null}
+                {paisaOf(row.debt ?? '0.00') > 0n && canReceive ? (
+                  <Button variant="secondary" onClick={() => setDebtFor(row)} className="min-h-11">
+                    Receive debt
+                  </Button>
+                ) : null}
+                {isOut(row) && canWriteOff ? (
+                  <Button variant="ghost" onClick={() => setWriteoffFor(row)} className="min-h-11">
+                    Write off…
                   </Button>
                 ) : null}
               </div>
@@ -177,6 +200,7 @@ function RidersScreen() {
             ['OUTSTANDING', 'Outstanding'],
             ['HISTORY', 'Hand-overs'],
             ['RECEIPTS', 'Rider receipts'],
+            ['WRITEOFFS', 'Write-offs'],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -212,6 +236,29 @@ function RidersScreen() {
           print={print}
           onReceived={result => riders.apply(result.rider)}
           onClose={() => setReceiveFor(null)}
+        />
+      ) : null}
+      {writeoffFor ? (
+        <WriteoffDialog
+          rider={writeoffFor}
+          onDone={result => {
+            riders.apply(result.rider);
+            setWriteoffFor(null);
+          }}
+          onClose={() => setWriteoffFor(null)}
+        />
+      ) : null}
+      {debtFor ? (
+        <DebtDialog
+          rider={debtFor}
+          hasShift={context.hasShift}
+          receiptText={{ header: context.settings?.receipt_header ?? null, footer: context.settings?.receipt_footer ?? null }}
+          print={print}
+          onDone={result => {
+            riders.apply(result.rider);
+            setDebtFor(null);
+          }}
+          onClose={() => setDebtFor(null)}
         />
       ) : null}
       {printJob ? (
@@ -389,5 +436,35 @@ function ReceiptHistory({ print, settings }: { print: (node: ReactNode) => void;
       </ul>
       {state.nextCursor ? <LoadMore noun="receipts" state={state.more} onLoadMore={loadMore} /> : null}
     </div>
+  );
+}
+
+/** POS-5 (14.7): the write-off history — W-3, the rider, orders and change, total, reason, by, "before due time". */
+function WriteoffHistory({ highlight }: { highlight: string | null }) {
+  const load = useCallback((cursor: string | null) => listRiderWriteoffs({ limit: 50, cursor }), []);
+  const { state, loadMore, retry } = usePagedList<RiderWriteoff>('rider-writeoffs', load, describePosError);
+  if (state.status === 'loading') return <LoadingState label="Loading write-offs…" rows={3} />;
+  if (state.status === 'error') return <ErrorState title="Couldn't load write-offs" message={state.message} onRetry={retry} />;
+  if (state.rows.length === 0) return <EmptyState title="No write-off" message="A Manager or the Owner writes off what a rider never brought back." />;
+  return (
+    <>
+      <ul className="flex flex-col divide-y divide-line" aria-label="Write-offs">
+        {state.rows.map(writeoff => (
+          <li key={writeoff.id} className={`flex flex-wrap items-center gap-3 px-4 py-3 text-[13.5px] ${writeoff.id === highlight ? 'bg-warning-50' : ''}`}>
+            <span className="min-w-0 flex-1">
+              <span className="block font-semibold text-ink">
+                W-{writeoff.writeoff_number} · {writeoff.rider.name} · {formatRs(writeoff.total)}
+                {writeoff.before_due_confirmed ? ' · before due time' : ''}
+              </span>
+              <span className="block text-ink-secondary">
+                {writeoff.handovers.length} {writeoff.handovers.length === 1 ? 'order' : 'orders'} {formatRs(writeoff.orders_total)} · change {formatRs(writeoff.change_total)} · {writeoff.reason} · {writeoff.written_by_name} ·{' '}
+                {formatDateTime(writeoff.created_at)}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {state.nextCursor ? <LoadMore noun="write-offs" state={state.more} onLoadMore={loadMore} /> : null}
+    </>
   );
 }

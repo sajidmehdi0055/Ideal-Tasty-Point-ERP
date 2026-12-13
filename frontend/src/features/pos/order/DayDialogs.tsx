@@ -1,15 +1,18 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Modal, useToast } from '../../../design-system/components';
 import { ApiError } from '../../../lib/api-client';
 import { useCurrentUser } from '../../../lib/auth';
 import { can } from '../../../lib/auth-types';
 import { formatTime } from '../../../lib/format';
-import { closeDay, listDays, startDay } from '../api';
+import { closeDay, getBillSettings, getDayReport, listDays, startDay, withdrawApprovalRequest } from '../api';
+import { KIND_LABELS } from '../approvals/parts';
+import { PrintPortal } from '../pay/receipt/print';
+import { DaySummary80 } from '../reports/DaySummary80';
 import { describePosError } from '../messages';
 import { formatMoney, formatRs, paisaOf } from '../money';
 import { carriedFrom, sumMoney } from '../riders/rider-math';
-import type { BusinessDay, DayCloseBlockers, PosOrder, PosOrderRow, RidersOut, RidersOutConfirm, ShiftSummary } from '../types';
+import { isFullApprovalRequest, type ApprovalRequest, type BusinessDay, type DayCloseBlockers, type PendingApprovalBrief, type PosOrder, type PosOrderRow, type RidersOut, type RidersOutConfirm, type ShiftSummary, type Spare } from '../types';
 import { useHandOver } from './HandOver';
 import { ORDER_TYPE_LABELS, orderLabel, shortDate } from './shared';
 
@@ -79,6 +82,9 @@ export function CloseDayDialog({
   const toast = useToast();
   const user = useCurrentUser();
   const canManageShifts = can(user, 'pos.shift.manage');
+  // POS-5 (14.8, 9.4): after the close a holder of pos.report.view gets "Open day report" and "Print summary"; a Cashier "Day closed".
+  const canReport = can(user, 'pos.report.view');
+  const [closedDay, setClosedDay] = useState<BusinessDay | null>(null);
   const [shown, setShown] = useState<BusinessDay>(day);
   useEffect(() => {
     let ignore = false;
@@ -130,11 +136,16 @@ export function CloseDayDialog({
           ? `Business day ${shortDate(closed.business_date)} is closed. ${carriedText(carried)} The next day's tokens start at 1.`
           : `Business day ${shortDate(closed.business_date)} is closed. The next day's tokens start at 1.`,
       });
-      onClosed(closed);
+      if (canReport) setClosedDay(closed);
+      else onClosed(closed);
     } catch (error) {
       if (
         error instanceof ApiError &&
-        (error.code === 'DAY_HAS_OPEN_ORDERS' || error.code === 'DAY_HAS_UNPAID_ORDERS' || error.code === 'DAY_HAS_OPEN_SHIFTS' || error.code === 'DAY_HAS_RIDERS_OUT')
+        (error.code === 'DAY_HAS_OPEN_ORDERS' ||
+          error.code === 'DAY_HAS_UNPAID_ORDERS' ||
+          error.code === 'DAY_HAS_OPEN_SHIFTS' ||
+          error.code === 'DAY_HAS_RIDERS_OUT' ||
+          error.code === 'DAY_HAS_PENDING_APPROVALS')
       ) {
         const next = blockersOf(error);
         setBlocking(next);
@@ -153,6 +164,8 @@ export function CloseDayDialog({
       setClosing(false);
     }
   }
+
+  if (closedDay) return <DayClosedDialog day={closedDay} onDone={() => onClosed(closedDay)} />;
 
   return (
     <>
@@ -187,12 +200,15 @@ export function CloseDayDialog({
             <div className="flex flex-col gap-3" role="alert">
               {blocking.open_orders.count > 0 ||
               blocking.open_orders.orders.length > 0 ||
-              (blocking.unpaid_orders.count === 0 && blocking.open_shifts.length === 0 && (blocking.riders_out?.count ?? 0) === 0) ? (
+              (blocking.unpaid_orders.count === 0 &&
+                blocking.open_shifts.length === 0 &&
+                (blocking.riders_out?.count ?? 0) === 0 &&
+                blocking.pending_approvals.count === 0) ? (
                 <BlockList
                   title={
                     blocking.open_orders.count > 0
                       ? `${blocking.open_orders.count} ${blocking.open_orders.count === 1 ? 'order is' : 'orders are'} not Done yet. Hand ${blocking.open_orders.count === 1 ? 'it' : 'them'} over first.`
-                      : blocking.unpaid_orders.count === 0 && blocking.open_shifts.length === 0 && (blocking.riders_out?.count ?? 0) === 0
+                      : blocking.unpaid_orders.count === 0 && blocking.open_shifts.length === 0 && (blocking.riders_out?.count ?? 0) === 0 && blocking.pending_approvals.count === 0
                         ? 'Every listed order is Done now. Close the day again.'
                         : 'Every listed order is Done now.'
                   }
@@ -223,6 +239,25 @@ export function CloseDayDialog({
                     setConfirmed(confirm);
                     void close(confirm);
                   }}
+                />
+              ) : null}
+              {blocking.pending_approvals.count > 0 ? (
+                <PendingRequests
+                  pending={blocking.pending_approvals}
+                  me={user.display_name}
+                  onWithdrawn={id =>
+                    setBlocking(current =>
+                      current
+                        ? {
+                            ...current,
+                            pending_approvals: {
+                              count: Math.max(0, current.pending_approvals.count - 1),
+                              requests: (current.pending_approvals.requests as (ApprovalRequest | PendingApprovalBrief)[]).filter(request => request.id !== id) as typeof current.pending_approvals.requests,
+                            },
+                          }
+                        : current,
+                    )
+                  }
                 />
               ) : null}
               {blocking.unpaid_orders.count > 0 ? (
@@ -264,6 +299,7 @@ export function CloseDayDialog({
                   </ul>
                 </section>
               ) : null}
+              {blocking.open_spares.count > 0 ? <UnusedSpares spares={blocking.open_spares.spares} count={blocking.open_spares.count} /> : null}
             </div>
           ) : null}
         </div>
@@ -508,4 +544,154 @@ function ShiftAction({ shift, mine, canManage }: { shift: Pick<ShiftSummary, 'ca
     );
   }
   return <span className="text-[12px]">Ask a Manager to close {shift.cashier_name}'s shift</span>;
+}
+
+/**
+ * POS-5 (6.10, 14.8): the fifth list — requests waiting (AR number, kind, order, requester, age). An approver gets
+ * "Open" (the approvals page); the requester "Withdraw" on his own; a Cashier sees no amount, action or reason
+ * (the reduced `PendingApprovalBrief`).
+ */
+function PendingRequests({
+  pending,
+  me,
+  onWithdrawn,
+}: {
+  pending: DayCloseBlockers['pending_approvals'];
+  me: string;
+  onWithdrawn: (id: string) => void;
+}) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const requests = pending.requests as (ApprovalRequest | PendingApprovalBrief)[];
+  const approver = requests.some(request => isFullApprovalRequest(request as ApprovalRequest));
+  async function withdraw(id: string) {
+    setBusy(id);
+    setProblem(null);
+    try {
+      await withdrawApprovalRequest(id);
+      onWithdrawn(id);
+    } catch (error) {
+      setProblem(describePosError(error));
+    } finally {
+      setBusy(null);
+    }
+  }
+  return (
+    <section className="flex flex-col gap-1" aria-label="Requests waiting" data-testid="requests-waiting">
+      <p className="font-semibold text-warning-700">
+        {pending.count} {pending.count === 1 ? 'request is' : 'requests are'} waiting for an Owner or Manager. An Owner or Manager must decide them, or the cashier withdraws his own.
+      </p>
+      <ul className="flex flex-col divide-y divide-line">
+        {requests.map(request => {
+          const full = isFullApprovalRequest(request as ApprovalRequest) ? (request as ApprovalRequest) : null;
+          const brief = full ? null : (request as PendingApprovalBrief);
+          const orderNumber = full ? full.order.order_number : brief!.order_number;
+          const token = full ? full.order.token_no : brief!.token_no;
+          const own = full ? full.requested_by_name === me : brief!.own;
+          return (
+            <li key={request.id} className="flex items-center gap-2 py-1.5" data-testid={`waiting-${request.id}`}>
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold text-ink">
+                  AR-{request.request_number} · {KIND_LABELS[request.kind]} · {token !== null ? `Token ${token} · ` : ''}#{orderNumber}
+                  {full ? ` · ${formatRs(full.amount)}` : ''}
+                </span>
+                <span className="block text-[12px]">
+                  {request.requested_by_name} · asked {formatTime(request.created_at)}
+                  {full ? ` · ${full.reason}` : ''}
+                </span>
+              </span>
+              {own ? (
+                <Button size="sm" variant="secondary" onClick={() => void withdraw(request.id)} loading={busy === request.id}>
+                  Withdraw
+                </Button>
+              ) : approver ? (
+                <Link to={`/pos/approvals?open=${encodeURIComponent(request.id)}`} className="rounded-control border border-line-strong px-3 py-1.5 text-[13px] font-semibold text-ink hover:bg-canvas-hover">
+                  Open
+                </Link>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      {pending.count > requests.length ? <p className="text-[12px]">Showing {requests.length} of {pending.count}; the rest are under Approvals.</p> : null}
+      {problem ? (
+        <p role="alert" className="text-[12.5px] font-medium text-danger-700">
+          {problem}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+/** POS-5 (5.3, 14.8; PKQ-69): spares still open — not a blocker; the close counts them as wastage ("Unused at day close"). */
+function UnusedSpares({ spares, count }: { spares: Spare[]; count: number }) {
+  return (
+    <section className="flex flex-col gap-1" aria-label="Unused spares" data-testid="unused-spares">
+      <p className="font-semibold text-ink">
+        {count} unused {count === 1 ? 'spare' : 'spares'} — will be counted as wastage when the day closes (not a blocker).
+      </p>
+      <ul className="flex flex-col text-[12.5px]">
+        {spares.map(spare => (
+          <li key={spare.id}>
+            {spare.quantity - spare.used} × {spare.item_name}
+            {spare.size_name !== 'Regular' ? ` ${spare.size_name}` : ''} (cancelled #{spare.order_number})
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** POS-5 (9.4, 14.8): after the close, a holder of `pos.report.view` opens the day report or prints the 80 mm summary. */
+function DayClosedDialog({ day, onDone }: { day: BusinessDay; onDone: () => void }) {
+  const user = useCurrentUser();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [printJob, setPrintJob] = useState<ReactNode>(null);
+  const donePrinting = useCallback(() => setPrintJob(null), []);
+  async function printSummary() {
+    setBusy(true);
+    setProblem(null);
+    try {
+      const [report, settings] = await Promise.all([getDayReport(day.id), getBillSettings().catch(() => null)]);
+      setPrintJob(
+        <DaySummary80 report={report} printedBy={user.display_name} printedAt={new Date().toISOString()} header={settings?.receipt_header ?? null} footer={settings?.receipt_footer ?? null} />,
+      );
+    } catch (error) {
+      setProblem(describePosError(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal
+      open
+      size="small"
+      title="Day closed"
+      onClose={onDone}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onDone}>
+            Done
+          </Button>
+          <Button variant="secondary" onClick={() => void printSummary()} loading={busy}>
+            Print summary
+          </Button>
+          <Link to={`/pos/reports/day?day=${encodeURIComponent(day.id)}`} className="inline-flex min-h-9 items-center rounded-control bg-action px-4 text-[13.5px] font-semibold text-on-action">
+            Open day report
+          </Link>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-2 text-[14px] text-ink" data-testid="day-closed">
+        <p>Business day {shortDate(day.business_date)} is closed. The next day&apos;s tokens start at 1.</p>
+        {problem ? (
+          <p role="alert" className="text-[13px] font-medium text-danger-700">
+            {problem}
+          </p>
+        ) : null}
+      </div>
+      {printJob ? <PrintPortal onDone={donePrinting}>{printJob}</PrintPortal> : null}
+    </Modal>
+  );
 }

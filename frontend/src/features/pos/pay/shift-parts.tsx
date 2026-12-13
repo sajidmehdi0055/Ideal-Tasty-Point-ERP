@@ -517,6 +517,9 @@ export function ShiftFiguresView({ shift, compact = false }: { shift: ShiftDetai
         <Tile label="Change to riders" value={formatRs(f.rider_change_out ?? '0.00')} wrap={compact} testId="tile-rider-change-out" />
         <Tile label="Change back" value={formatRs(f.rider_change_back ?? '0.00')} wrap={compact} testId="tile-rider-change-back" />
         <Tile label="Cash from riders" value={formatRs(f.rider_cash ?? '0.00')} wrap={compact} testId="tile-rider-cash" />
+        {/* POS-5 (5.6, 14.8): cash refunds out of the drawer, and riders' debt paid into it (PKQ-70). */}
+        <Tile label="Cash refunds" value={formatRs(f.cash_refunds ?? '0.00')} wrap={compact} testId="tile-cash-refunds" />
+        {paisaOf(f.rider_debt_received ?? '0.00') > 0n ? <Tile label="Rider debt paid" value={formatRs(f.rider_debt_received)} wrap={compact} testId="tile-rider-debt" /> : null}
       </dl>
       {closed ? (
         <div className="flex flex-wrap items-center gap-4 rounded-card border border-line bg-canvas px-4 py-3 text-[14px]" data-testid="shift-close-result">

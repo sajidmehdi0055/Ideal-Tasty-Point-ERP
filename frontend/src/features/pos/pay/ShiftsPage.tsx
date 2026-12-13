@@ -137,6 +137,12 @@ function ShiftsScreen() {
                 </td>
                 <td className="px-3 py-2.5 text-right tabular-nums" data-testid="cash-out-total">
                   {row.status === 'CLOSED' && !row.reviewed && paisaOf(row.cash_out_total) > 0n ? formatRs(row.cash_out_total) : row.status === 'CLOSED' && !row.reviewed ? 'Rs 0' : ''}
+                  {/* POS-5 (5.6, 14.8): cash refunds beside cash out on the "Not reviewed" rows. */}
+                  {row.status === 'CLOSED' && !row.reviewed && paisaOf(row.cash_refund_total ?? '0.00') > 0n ? (
+                    <span className="block text-[12px] text-ink-secondary" data-testid="cash-refund-total">
+                      refunds {formatRs(row.cash_refund_total)}
+                    </span>
+                  ) : null}
                 </td>
                 <td className="px-3 py-2.5">
                   {row.status === 'CLOSED' ? (
