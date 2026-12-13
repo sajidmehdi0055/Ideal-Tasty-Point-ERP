@@ -498,7 +498,7 @@ Sources: [LV1] https://help.loyverse.com/help/dining-options · [LV2] https://he
 - Presets with time-slot capacity, which suits scheduled pickup [OD1].
 - Internal vs customer notes with saved templates [OD3].
 
-Sources: [OD1] https://www-odoo-com.analytics-portals.com/documentation/19.0/fr/applications/sales/point_of_sale/extra/presets.html (mirror of the official Odoo 19 "Presets" page) · [OD2] https://www.odoo.com/documentation/master/applications/sales/point_of_sale/restaurant.html · [OD3] https://www.odoo.com/documentation/19.0/applications/sales/point_of_sale/use.html · [OD4] https://odoo.com/app/point-of-sale-restaurant-features · [OD5] https://apps.odoo.com/apps/modules/19.0/pos_dark
+Sources: [OD1] https://www.odoo.com/documentation/19.0/applications/sales/point_of_sale/extra/presets.html (official Odoo 19 "Presets" page; read via a mirror at research time) · [OD2] https://www.odoo.com/documentation/master/applications/sales/point_of_sale/restaurant.html · [OD3] https://www.odoo.com/documentation/19.0/applications/sales/point_of_sale/use.html · [OD4] https://odoo.com/app/point-of-sale-restaurant-features · [OD5] https://apps.odoo.com/apps/modules/19.0/pos_dark
 
 ---
 
@@ -648,4 +648,4 @@ Sources: [OD1] https://www-odoo-com.analytics-portals.com/documentation/19.0/fr/
 - **Square:** delivery fields at the POS (address, pickup time) could not be confirmed from Square's help pages.
 - **Simphony:** a delivery or customer module was not found in the current POS user guide's contents (older delivery add-ons exist but were not checked).
 - **Petpooja:** the help centre is not public. Billing-screen detail comes from Petpooja's own product pages and blog, plus Capterra reviews.
-- **RTL / right-to-left:** no product confirmed RTL mirroring of the order screen. Foodics and Loyverse offer Arabic and Urdu languages.
+- **RTL / right-to-left:** no product confirmed RTL mirroring of the order screen. Loyverse offers Urdu and Arabic [LV9]; Foodics offers Arabic [F10].
