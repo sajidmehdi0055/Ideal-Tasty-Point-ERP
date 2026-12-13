@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Button, EmptyState, ErrorState, getButtonClassName, LoadingState, LoadMore, NoAccessState, useToast } from '../../design-system/components';
 import { ReceiptTextIcon } from '../../design-system/icons';
@@ -41,7 +41,7 @@ function MyPurchases() {
   const { patch, retry } = list;
   const rowsRef = useRef<PurchaseRow[]>([]);
   const rows = list.state.status === 'live' ? list.state.rows : [];
-  useEffect(() => {
+  useLayoutEffect(() => {
     rowsRef.current = rows;
   });
 

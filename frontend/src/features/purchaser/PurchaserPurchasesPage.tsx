@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Button,
@@ -114,7 +114,7 @@ function ManagerList({ now, canManage, canPickPurchaser, canViewReceipts }: { no
   const { patch, retry } = list;
   const rowsRef = useRef<PurchaseRow[]>([]);
   const rows = list.state.status === 'live' ? list.state.rows : [];
-  useEffect(() => {
+  useLayoutEffect(() => {
     rowsRef.current = rows;
   });
 

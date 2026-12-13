@@ -270,7 +270,7 @@ function PurchaseOrderDetail({
 
       {canAssign || order.assigned_purchaser_id ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control border border-line bg-canvas px-3.5 py-2.5 text-[13px]" data-testid="po-purchaser">
-          <span className="font-semibold text-ink">{PO_PURCHASER_TEXT.purchaser}:</span>
+          <span className="font-semibold text-ink">{PO_PURCHASER_TEXT.purchaser}:</span>{' '}
           <span className="text-ink-secondary">
             {order.assigned_purchaser_id
               ? PO_PURCHASER_TEXT.since(order.assigned_purchaser_name ?? '—', order.assigned_at ? formatDateTime(order.assigned_at) : '—')

@@ -298,7 +298,7 @@ function PurchaseForm({ order: loadedOrder, purchase, offline, now }: { order: A
 
     let reason: string | null = null;
     if (form.noBill) {
-      const checked = checkFreeText(form.noBillReason, 'Reason', { min: 3, max: 300, optional: !submit });
+      const checked = checkFreeText(form.noBillReason, 'Reason', { min: 3, max: 300, optional: true });
       if ('error' in checked) next.reason = checked.error;
       else reason = checked.value;
       if (submit && !reason && !next.reason) next.reason = FORM_TEXT.needReason;
