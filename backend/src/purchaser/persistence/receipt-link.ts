@@ -3,8 +3,8 @@ import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import type { PoReceiptLinkPort } from '../../inventory/application/po-receipt-link-port.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
-import { auditSnapshot } from './purchase-read.js';
-import { appendPurchaseAudit, queuePurchaseRow } from './purchase-write.js';
+import { auditSnapshots } from './purchase-read.js';
+import { appendPurchaseAudits, queuePurchaseRows } from './purchase-write.js';
 
 /**
  * The Purchaser implementation of Inventory's receipt link port
@@ -36,16 +36,18 @@ export class PurchaserReceiptLinks implements PoReceiptLinkPort {
         }),
       });
     }
-    for (const id of ids) {
-      markRecordLocked(client, 'PURCHASER_PURCHASE', id);
-      const before = await auditSnapshot(client, id);
-      await client.query(
-        `UPDATE purchaser_purchase SET status = 'RECEIVED', received_goods_receipt_id = $2, received_by = $3, receive_source = 'RECEIPT' WHERE id = $1`,
-        [id, input.goodsReceiptId, auth.userId],
-      );
-      await appendPurchaseAudit(client, auth, id, 'RECEIVE', before, await auditSnapshot(client, id), input.goodsReceiptId);
-      await queuePurchaseRow(client, auth.branchId, id);
-    }
+    // One statement each for the snapshots, the status change, the audit rows and the live rows.
+    for (const id of ids) markRecordLocked(client, 'PURCHASER_PURCHASE', id);
+    const before = await auditSnapshots(client, ids);
+    await client.query(
+      `UPDATE purchaser_purchase SET status = 'RECEIVED', received_goods_receipt_id = $2, received_by = $3, receive_source = 'RECEIPT' WHERE id = ANY($1::uuid[])`,
+      [ids, input.goodsReceiptId, auth.userId],
+    );
+    const after = await auditSnapshots(client, ids);
+    await appendPurchaseAudits(client, auth, ids.map(id => ({
+      purchaseId: id, action: 'RECEIVE' as const, before: before.get(id)!, after: after.get(id)!, goodsReceiptId: input.goodsReceiptId,
+    })));
+    await queuePurchaseRows(client, auth.branchId, ids);
   }
 
   async hasSubmittedPurchases(client: PoolClient, branchId: string, purchaseOrderId: string): Promise<boolean> {

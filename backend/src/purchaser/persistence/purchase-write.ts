@@ -199,11 +199,22 @@ export async function appendPurchaseAudit(
   client: PoolClient, auth: AuthContext, purchaseId: string, action: PurchaseAuditAction,
   before: Record<string, unknown> | null, after: Record<string, unknown>, goodsReceiptId: string | null = null,
 ): Promise<void> {
+  await appendPurchaseAudits(client, auth, [{ purchaseId, action, before, after, goodsReceiptId }]);
+}
+
+/** 12: several audit rows in one statement (the receipt link port). */
+export async function appendPurchaseAudits(client: PoolClient, auth: AuthContext, entries: {
+  purchaseId: string; action: PurchaseAuditAction; before: Record<string, unknown> | null; after: Record<string, unknown>; goodsReceiptId: string | null;
+}[]): Promise<void> {
+  if (entries.length === 0) return;
   await client.query(
     `INSERT INTO purchaser_purchase_audit (id, branch_id, purchase_id, action, actor_id, actor_role, session_id, goods_receipt_id, before_data, after_data)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb)`,
-    [randomUUID(), auth.branchId, purchaseId, action, auth.userId, auth.role, auth.sessionId ?? null, goodsReceiptId,
-      before === null ? null : JSON.stringify(before), JSON.stringify(after)],
+     SELECT r.id, $2, r.purchase_id, r.action, $3, $4, $5, r.goods_receipt_id, r.before_data, r.after_data
+     FROM jsonb_to_recordset($1::jsonb) AS r(ord int, id uuid, purchase_id uuid, action text, goods_receipt_id uuid, before_data jsonb, after_data jsonb)
+     ORDER BY r.ord`,
+    [JSON.stringify(entries.map((e, i) => ({
+      ord: i, id: randomUUID(), purchase_id: e.purchaseId, action: e.action, goods_receipt_id: e.goodsReceiptId, before_data: e.before, after_data: e.after,
+    }))), auth.branchId, auth.userId, auth.role, auth.sessionId ?? null],
   );
 }
 
@@ -239,12 +250,18 @@ export async function detailOf(client: PoolClient, branchId: string, id: string)
   return detail;
 }
 
-/** Queues the PURCHASER_PURCHASE live row of a submitted purchase (10.3; written at commit). */
+/** Queues the PURCHASER_PURCHASE live rows of submitted purchases (10.3; written at commit). */
+export async function queuePurchaseRows(client: PoolClient, branchId: string, ids: readonly string[]): Promise<void> {
+  for (const row of await purchaseRows(client, branchId, ids)) {
+    if (row.submitted_at === null) continue;
+    markRecordLocked(client, 'PURCHASER_PURCHASE', row.id);
+    queuePurchaserChange(client, branchId, { kind: 'purchase', id: row.id, fields: purchaseLiveRow(row) });
+  }
+}
+
+/** Queues the PURCHASER_PURCHASE live row of one submitted purchase. */
 export async function queuePurchaseRow(client: PoolClient, branchId: string, id: string): Promise<void> {
-  const [row] = await purchaseRows(client, branchId, [id]);
-  if (!row || row.submitted_at === null) return;
-  markRecordLocked(client, 'PURCHASER_PURCHASE', id);
-  queuePurchaserChange(client, branchId, { kind: 'purchase', id, fields: purchaseLiveRow(row) });
+  await queuePurchaseRows(client, branchId, [id]);
 }
 
 /** Submit (6.2): the status change, audit SUBMIT, the outbox event and the live row. */

@@ -185,22 +185,32 @@ export async function purchaseDetails(
   return result;
 }
 
-/** The plain audit snapshot of a purchase (12): header, current lines and photo ids; no display names. */
-export async function auditSnapshot(client: Reader, purchaseId: string): Promise<Record<string, unknown>> {
-  const header = await client.query<Record<string, unknown> & { revision: number }>(
-    `SELECT id, purchase_number, branch_id, purchase_order_id, purchaser_id, status, revision, supplier_id, shop_name, bill_no,
-            to_char(purchased_on, 'YYYY-MM-DD') AS purchased_on, payment, no_bill, no_bill_reason, note, total::text AS total,
-            submitted_at, received_goods_receipt_id, received_at, received_by, receive_source, cancelled_at, cancelled_by, cancel_reason,
-            created_at, updated_at
-     FROM purchaser_purchase WHERE id = $1`,
-    [purchaseId],
+/**
+ * The plain audit snapshots of purchases (12): every header column (live
+ * version excepted), the current lines and photo ids; no display names. One
+ * statement for any number of purchases.
+ */
+export async function auditSnapshots(client: Reader, purchaseIds: readonly string[]): Promise<Map<string, Record<string, unknown>>> {
+  if (purchaseIds.length === 0) return new Map();
+  const result = await client.query<{ id: string; snapshot: Record<string, unknown> }>(
+    `SELECT p.id, (to_jsonb(p) - 'live_version') || jsonb_build_object(
+              'purchased_on', to_char(p.purchased_on, 'YYYY-MM-DD'), 'total', p.total::text,
+              'lines', COALESCE((SELECT jsonb_agg(jsonb_build_object('line_no', l.line_no, 'purchase_order_line_id', l.purchase_order_line_id,
+                                   'pack_variant_id', l.pack_variant_id, 'quantity', l.quantity::text, 'rate', l.rate::text, 'amount', l.amount::text)
+                                   ORDER BY l.line_no)
+                                 FROM purchaser_purchase_line l WHERE l.purchase_id = p.id AND l.revision = p.revision), '[]'::jsonb),
+              'photo_ids', COALESCE((SELECT jsonb_agg(pp.photo_id ORDER BY pp.position)
+                                     FROM purchaser_purchase_photo pp WHERE pp.purchase_id = p.id AND pp.revision = p.revision), '[]'::jsonb)
+            ) AS snapshot
+     FROM purchaser_purchase p WHERE p.id = ANY($1::uuid[])`,
+    [[...new Set(purchaseIds)]],
   );
-  const row = header.rows[0];
-  if (!row) throw new Error('Purchaser purchase disappeared inside its transaction');
-  const content = await currentContent(client, purchaseId, row.revision);
-  return {
-    ...row,
-    lines: content.lines.map(line => ({ line_no: line.line_no, purchase_order_line_id: line.purchase_order_line_id, pack_variant_id: line.pack_variant_id, quantity: line.quantity, rate: line.rate, amount: line.amount })),
-    photo_ids: content.photos.map(p => p.id),
-  };
+  return new Map(result.rows.map(row => [row.id, row.snapshot]));
+}
+
+/** The plain audit snapshot of one purchase (12). */
+export async function auditSnapshot(client: Reader, purchaseId: string): Promise<Record<string, unknown>> {
+  const snapshot = (await auditSnapshots(client, [purchaseId])).get(purchaseId);
+  if (!snapshot) throw new Error('Purchaser purchase disappeared inside its transaction');
+  return snapshot;
 }
