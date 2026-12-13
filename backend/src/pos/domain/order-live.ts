@@ -13,7 +13,8 @@ const uuid = z.uuid();
 export const posOrderLiveFields = z.object({
   id: uuid, order_number: z.number().int().positive(), business_day_id: uuid, token_no: z.number().int().positive().nullable(),
   order_type: z.enum(['DINE_IN', 'TAKEAWAY', 'DELIVERY']), table_name: z.string().nullable(), customer_name: z.string().nullable(),
-  counter_name: z.string(), kitchen_status: z.enum(['IN_KITCHEN', 'READY', 'DONE']),
+  /** null only with names_omitted (21.2). */
+  counter_name: z.string().nullable(), kitchen_status: z.enum(['IN_KITCHEN', 'READY', 'DONE']),
   tickets_total: z.number().int().min(0), tickets_ready: z.number().int().min(0),
   items_total: z.string().regex(/^[0-9]+\.[0-9]{2}$/), created_at: iso, ready_at: iso.nullable(), done_at: iso.nullable(),
   /** POS-3 (pos-3-contract.md 11): the only payment field; no amount of the bill, no customer. POS-5 (10.1): + CANCELLED, WRITTEN_OFF. */
@@ -22,7 +23,12 @@ export const posOrderLiveFields = z.object({
   rider_id: uuid.nullable(),
   /** POS-5 (pos-5-contract.md 10.1): the kind of the order's PENDING approval request. */
   pending_approval: z.enum(['DISCOUNT', 'CANCEL', 'REFUND']).nullable(),
-}).strict();
+  /**
+   * Build review fix (pos-5-contract.md 21.2, Security MINOR-4): set when the customer, table and counter names were
+   * left out (null) to keep the row within 1 KB; the board / detail then reads the order for them.
+   */
+  names_omitted: z.literal(true).optional(),
+}).strict().refine(row => row.counter_name !== null || row.names_omitted === true, 'counter_name is null only with names_omitted');
 
 const kdsLine = z.object({
   id: uuid, kind: z.enum(['ITEM', 'DEAL_PART']),
@@ -64,11 +70,25 @@ export function jsonbTextBytes(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value) ?? 'null');
 }
 
-/** The POS_ORDER live fields of a board row (validated). */
+/**
+ * data_change.fields is at most 1 024 bytes (jsonb text, CHECK data_change_fields_check). The writer adds
+ * `"live_version": "<19 digits>"`; LIVE_ROW_MARGIN covers it with room to spare.
+ */
+export const LIVE_ROW_MAX_FIELD_BYTES = 1024;
+export const LIVE_ROW_MARGIN = 40;
+const fitsLiveRow = (fields: unknown) => jsonbTextBytes(fields) + LIVE_ROW_MARGIN <= LIVE_ROW_MAX_FIELD_BYTES;
+
+/**
+ * The POS_ORDER live fields of a board row (validated). Never fails for size (21.2, Security MINOR-4): a row that
+ * would exceed 1 KB (long names in 3- or 4-byte characters) is sent with customer_name, table_name and counter_name
+ * null and `names_omitted: true`; the screens then read the order.
+ */
 export function posOrderFields(row: PosOrderRow): Record<string, unknown> {
   const { live_version: _version, ...fields } = row;
   void _version;
-  return posOrderLiveFields.parse(fields);
+  const full = posOrderLiveFields.parse(fields);
+  if (fitsLiveRow(full)) return full;
+  return posOrderLiveFields.parse({ ...fields, customer_name: null, table_name: null, counter_name: null, names_omitted: true });
 }
 
 /**
@@ -96,8 +116,38 @@ export const kdsSpareLiveFields = z.object({
   quantity: z.number().int().positive(), used: z.number().int().min(0), status: z.enum(['OPEN', 'USED', 'WASTED']),
   order_number: z.number().int().positive(), token_no: z.number().int().positive().nullable(), created_at: iso,
   closed_by_name: z.string().nullable(), closed_at: iso.nullable(), close_reason: z.string().nullable(),
+  /**
+   * Build review fix (pos-5-contract.md 21.1 F1): set when text was left out to keep the row within 1 KB — the close
+   * reason, then the closer's name (null), then the item and size names shortened; the screen then reads the spare.
+   */
+  names_omitted: z.literal(true).optional(),
 }).strict();
 
+/** The first `max` characters (code points) of a text, with "…" when cut. */
+const shorten = (text: string, max: number) => {
+  const chars = [...text];
+  return chars.length <= max ? text : `${chars.slice(0, max - 1).join('')}…`;
+};
+
+/**
+ * The KDS_SPARE live fields of a spare (validated). Never fails for size (21.1, QA F1), degrading like POS_RIDER:
+ * without close_reason, then without closed_by_name, then with the item / size names shortened (to 40 / 12, then
+ * 12 / 4 characters), each step with `names_omitted: true`. The schema's longest texts in 3-byte characters fit
+ * after the first shortening (unit test).
+ */
 export function kdsSpareFields(spare: Record<string, unknown>): Record<string, unknown> {
-  return kdsSpareLiveFields.parse(spare);
+  const full = kdsSpareLiveFields.parse(spare);
+  if (fitsLiveRow(full)) return full;
+  const steps: ((row: z.infer<typeof kdsSpareLiveFields>) => z.infer<typeof kdsSpareLiveFields>)[] = [
+    row => ({ ...row, close_reason: null }),
+    row => ({ ...row, closed_by_name: null }),
+    row => ({ ...row, item_name: shorten(row.item_name, 40), size_name: shorten(row.size_name, 12) }),
+    row => ({ ...row, item_name: shorten(row.item_name, 12), size_name: shorten(row.size_name, 4) }),
+  ];
+  let row = { ...full, names_omitted: true as const };
+  for (const step of steps) {
+    row = { ...step(row), names_omitted: true };
+    if (fitsLiveRow(row)) break;
+  }
+  return kdsSpareLiveFields.parse(row);
 }

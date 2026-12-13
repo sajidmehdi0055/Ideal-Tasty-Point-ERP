@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isNewer, useLiveRows } from '../../../lib/live';
-import { listOrders, listUnpaidOrders } from '../api';
+import { getOrder, listOrders, listUnpaidOrders } from '../api';
 import type { PosOrder, PosOrderRow, PosStart } from '../types';
 import { rowOf } from './shared';
 import { playReadySound } from './sound';
@@ -158,9 +158,10 @@ export function usePosBoard({
   }, []);
 
   const apply = useCallback(
-    (incoming: PosOrderRow, fromEvent: boolean) => {
+    (incoming: PosOrderRow, fromEvent: boolean, sameVersion = false) => {
       const known = rowsRef.current.get(incoming.id);
-      if (known && !isNewer(incoming.live_version, known.live_version)) return;
+      // sameVersion: the order read after a row without its names (21.2) replaces the row of the same version.
+      if (known && !isNewer(incoming.live_version, known.live_version) && !(sameVersion && incoming.live_version === known.live_version)) return;
       // Only the open day's orders are on the board.
       if (!known && (dayRef.current === null || incoming.business_day_id !== dayRef.current)) return;
       const next = new Map(rowsRef.current);
@@ -181,9 +182,24 @@ export function usePosBoard({
 
   useLiveRows('POS_ORDER', {
     onData: event => {
-      const fields = event.fields as unknown as PosOrderRow;
-      if (!fields || typeof fields.id !== 'string') return;
-      apply({ ...fields, live_version: fields.live_version ?? event.version }, true);
+      const raw = event.fields as unknown as (Omit<PosOrderRow, 'counter_name'> & { counter_name: string | null; names_omitted?: true }) | undefined;
+      if (!raw || typeof raw.id !== 'string') return;
+      const { names_omitted: namesOmitted, ...fields } = raw;
+      const version = fields.live_version ?? event.version;
+      if (!namesOmitted) {
+        apply({ ...fields, counter_name: fields.counter_name ?? '', live_version: version }, true);
+        return;
+      }
+      // pos-5-contract.md 21.2: a row over 1 KB comes without the customer, table and counter names. The names held
+      // stay meanwhile (a known order), and the order is read for them; an unknown order waits for that read.
+      const known = rowsRef.current.get(fields.id);
+      if (known) {
+        apply({ ...fields, customer_name: known.customer_name, table_name: known.table_name, counter_name: known.counter_name, live_version: version }, true);
+      }
+      getOrder(fields.id).then(
+        order => apply(rowOf(order), !known, true),
+        () => undefined, // the next row or re-read brings it
+      );
     },
     onReset: onDataReset,
   });

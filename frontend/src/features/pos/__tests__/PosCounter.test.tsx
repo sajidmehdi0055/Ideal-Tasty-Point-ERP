@@ -363,6 +363,29 @@ describe('the Counter: cart, Send and the order board (contract 11.2, 11.3, 13.3
     expect(screen.queryByTestId('board-row-old')).not.toBeInTheDocument();
   });
 
+  it('a POS_ORDER row with names_omitted (pos-5-contract 21.2) keeps the names shown and reads the order; a new one waits for that read', async () => {
+    const api = stubCounterApi({
+      'GET /api/pos/orders/o2': () => json(createdOrder({ ...ROW_TABLE, kitchen_status: 'READY', tickets_ready: 1, live_version: '30' })),
+      'GET /api/pos/orders/o8': () => json(createdOrder({ id: 'o8', order_number: 1050, token_no: 30, customer_name: 'Sara', live_version: '33' })),
+    });
+    const { user } = await openCounter();
+    await user.click(screen.getByRole('tab', { name: 'Orders · 2 in kitchen · 1 ready' }));
+    const omitted = (row: PosOrderRow) => act(() => dispatchLiveData({
+      type: 'POS_ORDER', id: row.id, version: row.live_version, op: 'UPSERT',
+      fields: { ...row, customer_name: null, table_name: null, counter_name: null, names_omitted: true } as unknown as Record<string, unknown>,
+    }));
+    omitted({ ...ROW_TABLE, kitchen_status: 'READY', tickets_ready: 1, live_version: '30' });
+    expect(screen.getByRole('tab', { name: 'Orders · 1 in kitchen · 2 ready' })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /^Ready/ }));
+    expect(screen.getByTestId('board-row-o2')).toHaveTextContent('Table T4');
+    await waitFor(() => expect(api.calls('GET', '/api/pos/orders/o2')).toHaveLength(1));
+    // An order the board did not know: listed once its read answers, with its names.
+    omitted(orderRow({ id: 'o8', order_number: 1050, token_no: 30, customer_name: 'Sara', live_version: '33' }));
+    await waitFor(() => expect(api.calls('GET', '/api/pos/orders/o8')).toHaveLength(1));
+    await user.click(screen.getByRole('tab', { name: /^In kitchen/ }));
+    expect(await screen.findByTestId('board-row-o8')).toHaveTextContent('Token 30');
+  });
+
   it('data_reset with POS_ORDER reads the start data once (a burst gives one request)', async () => {
     const api = stubCounterApi();
     await openCounter();

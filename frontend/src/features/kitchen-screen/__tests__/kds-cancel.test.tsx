@@ -154,6 +154,20 @@ describe('spares (14.5, PKQ-69)', () => {
     expect(screen.queryByTestId('spare-sp3')).not.toBeInTheDocument();
   });
 
+  it('a KDS_SPARE row with names_omitted (pos-5-contract 21.1): a listed spare keeps its names; a new OPEN one is listed and the board read', async () => {
+    const stub = setup(kdsBoard({ spares: [spare()] }));
+    await renderStation();
+    const before = stub.calls('GET', '/api/kds/board').length;
+    const omitted = (row: Spare) => act(() => dispatchLiveData({
+      type: 'KDS_SPARE', id: row.id, version: '2', op: 'UPSERT', fields: { ...row, names_omitted: true } as unknown as Record<string, unknown>,
+    }));
+    omitted(spare({ item_name: 'Chicken Bir…', size_name: 'Fu…', used: 1 }));
+    expect(screen.getByTestId('spare-sp1')).toHaveTextContent('Chicken Biryani');
+    omitted(spare({ id: 'sp4', item_name: 'Long na…', size_name: 'L…', order_number: 47, created_at: '2026-12-13T11:58:00.000Z' }));
+    expect(screen.getByTestId('spare-sp4')).toHaveTextContent('Long na…');
+    await waitFor(() => expect(stub.calls('GET', '/api/kds/board').length).toBe(before + 1));
+  });
+
   it('"Use spare" on a NEW line of the same size marks it Ready from the spare', async () => {
     const withSpare = kdsTicket({ lines: [kdsLine({ id: 'u1', quantity: 1, spare_available: 'sp1' })] });
     const done = kdsTicket({ live_version: '11', status: 'READY', ready_at: '2026-12-13T12:00:00.000Z', lines: [kdsLine({ id: 'u1', quantity: 1, status: 'READY', from_spare: true })] });

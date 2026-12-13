@@ -159,7 +159,18 @@ export function useKdsBoard({
     // POS-5 (10.4): KDS_SPARE rows keep the spares strip current; a reset reads the board (spares included).
     const offSpares = subscribeLive(KDS_SPARE_TOPIC, {
       onData: (event: LiveEvent) => {
-        if (event.op === 'UPSERT' && isSpare(event.fields)) store.applySpare(event.fields);
+        if (event.op !== 'UPSERT' || !isSpare(event.fields)) return;
+        // pos-5-contract.md 21.1: a row over 1 KB comes without its reason / closer and with shortened names
+        // (`names_omitted`). A spare already listed keeps the names it has (they never change); a new OPEN one is
+        // listed as it came and the board (spares included) is read for its full names.
+        const { names_omitted: namesOmitted, ...spare } = event.fields as Spare & { names_omitted?: true };
+        if (!namesOmitted) {
+          store.applySpare(spare);
+          return;
+        }
+        const known = store.getSpares().find(entry => entry.id === spare.id);
+        store.applySpare(known ? { ...spare, item_name: known.item_name, size_name: known.size_name } : spare);
+        if (!known && spare.status === 'OPEN') readSoon();
       },
       onReset: readSoon,
     });
