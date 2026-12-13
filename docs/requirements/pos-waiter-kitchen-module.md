@@ -521,3 +521,12 @@ Four POS-3 details the detailed design ([pos-3-contract.md](../engineering/pos-3
 
 - Still open from the Security design review of the POS-3 contract (MINOR-7): how long a credit customer's name and phone are kept and whether an Owner may erase them ([OWNER-QUESTIONS.md](../engineering/OWNER-QUESTIONS.md), "POS-3 O-24"; DEFAULT: kept, never deleted, the customer can be switched off).
 
+## Owner answers 2026-12-13 (question form, Purchaser app)
+
+Three PUR-1 details the detailed design ([pur-1-contract.md](../engineering/pur-1-contract.md)) had left as DEFAULT (its open points O-1, O-2, O-3). Exact words: the question, every option shown with its description, and the option he picked. Only these texts are CONFIRMED; the rest is marked DEFAULT (Master) or a Master decision. Plan B.10 ("Answered 2026-12-13").
+
+| Question | Answer | Effect |
+|---|---|---|
+| PUR-1 O-1: "Store Keeper maal receive karte waqt purchaser ke bill ki photo dekh sake?" Options: "Haan, sirf us PO ki (Recommended)" — description: "Maal ginte waqt bill se milana aasaan."; "Nahi, sirf Manager/Owner" | "Haan, sirf us PO ki (Recommended)" | CONFIRMED: while receiving, the Store Keeper sees the purchaser's bill photos of that PO. Master decision: only the current version of a submitted purchase on an open PO of his branch, not after it is received or cancelled; never a kitchen or department-screen login |
+| PUR-1 O-2: "Purchaser ki phone screens kis zabaan mein hon?" Options: "English, item ke Urdu naam ke saath (Recommended)" — description: "Poori Urdu screen naye design (UX-1) ke saath."; "Roman Urdu" — description: "Maslan 'Meri khareedari', 'Bill ki photo'." | "English, item ke Urdu naam ke saath (Recommended)" | CONFIRMED: English screens with each item's Urdu name; the full Urdu screen comes with the new design (UX-1). Master decision: an optional Urdu name on each stock item, edited on the item screen. DEFAULT (Master): an import column later |
+| PUR-1 O-3: "Purchaser pichle din ki khareedari aaj darj kar sake (agar kal entry bhool gaya)?" Options: "Haan, sirf 1-2 din purani (Recommended)" — description: "Asal date likhe; record mein dono dates."; "Nahi, sirf aaj ki" | "Haan, sirf 1-2 din purani (Recommended)" | CONFIRMED: a purchase may be entered up to 1 – 2 days late with its real date; the record keeps both dates. Master decisions: today − 2 to today (Asia/Karachi), checked when he submits, never before the PO date; a "Back-dated" mark for Owner / Manager; a draft that has become older is discarded and entered again |

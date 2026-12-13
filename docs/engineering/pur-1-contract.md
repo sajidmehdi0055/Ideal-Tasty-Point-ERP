@@ -2,11 +2,12 @@
 
 Status: **DESIGN + CONTRACT for the parallel build** (Backend, Frontend). Nothing here is built yet.
 Date: 2026-12-13. Author: Architect / DB agent for the Master. Branch `feat/pur-1` (from main ab573cf: Inventory modules, notifications, live data, POS-1 … POS-3).
+Revision 2 (2026-12-13, same day): the owner's answers to O-1 … O-3 (question form of 2026-12-13, section 0) and every finding of the independent Security / Design review of 734701a (PASS WITH NOTES) applied with the Master's decisions (section 17). The migration is renumbered `202612170010` (2.2).
 Binding sources: [pos-kds-purchaser-plan.md](pos-kds-purchaser-plan.md) (A.8, B.8 R-82, **B.9 R-90 … R-106**, B.10 PKQ-12 … PKQ-16, C.0, the PUR-1 and PUR-2 sections, D.2, D.4, D.5; names and columns may change, rules may not); [ADR-0020](../decisions/ADR-0020-plan-v2-platform-modules-purchaser-app.md) D-05 and its **update 2026-12-10** (the purchaser sees stock and prices; the purchase is complete at the store receipt); [MODULE-BOUNDARIES.md](../architecture/MODULE-BOUNDARIES.md) (Purchaser module and the Inventory partial record, read contracts 1 … 4); ADR-0009 / ADR-0010 (goods receiving, purchase orders) and the code in `backend/src/inventory` (`pg-purchase-order-repository.ts`, `pg-goods-receipt-repository.ts`); ADR-0014 / ADR-0015 (sessions, permission matrix); ADR-0021 (speed); ADR-0022 (local server, plain HTTP on the LAN); [live-data-events-contract.md](live-data-events-contract.md); [notifications-p1a-contract.md](notifications-p1a-contract.md); [BACKUP-RESTORE.md](BACKUP-RESTORE.md) and [LOCAL-SERVER.md](LOCAL-SERVER.md); the structure and rigor of [pos-3-contract.md](pos-3-contract.md).
 
-Marks: **[technical]** = a routine technical choice made here; **[DEFAULT]** = a business-facing default chosen by the Architect as the safest reading, which the Master (and the owner) may change; every DEFAULT is listed in section 16. **[BOUNDARY]** = needs the Master's record in MODULE-BOUNDARIES.md before merge (section 5.4). Rule ids (R-nn, PKQ-nn) are the plan's.
+Marks: **[technical]** = a routine technical choice made here; **[DEFAULT]** = a business-facing default chosen by the Architect as the safest reading, which the Master (and the owner) may change; every DEFAULT is listed in section 16. **[BOUNDARY]** (revision 1) = needed the Master's record in MODULE-BOUNDARIES.md before merge; all of them are accepted and recorded in revision 2 (section 5.4). Rule ids (R-nn, PKQ-nn) are the plan's.
 
-Contents: 0 Owner answers · 1 Scope · 2 Database (exact SQL) · 3 Rules and where each is enforced · 4 Role and permissions · 5 Module contracts · 6 Purchase lifecycle and matching · 7 Bill photos · 8 API · 9 Inventory changes · 10 Live data · 11 Notifications · 12 Audit · 13 Frontend · 14 Acceptance tests and speed · 15 Parallel build split · 16 Open points · 17 What was verified here and what was not.
+Contents: 0 Owner answers · 1 Scope · 2 Database (exact SQL) · 3 Rules and where each is enforced · 4 Role and permissions · 5 Module contracts · 6 Purchase lifecycle and matching · 7 Bill photos · 8 API · 9 Inventory changes · 10 Live data · 11 Notifications · 12 Audit · 13 Frontend · 14 Acceptance tests and speed · 15 Parallel build split · 16 Open points · 17 Security design review of 734701a — how each finding is applied · 18 What was verified here and what was not.
 
 ---
 
@@ -21,6 +22,14 @@ Contents: 0 Owner answers · 1 Scope · 2 Database (exact SQL) · 3 Rules and wh
 | PKQ-14 (2026-12-11) | "Lazmi; na ho to wajah (Recommended)" — "'Bill nahi mila' tick aur wajah; aisi entry Manager ko alag nazar aaye." | Submit is refused without a photo unless "Bill nahi mila" is ticked **with** a reason (API `409 PHOTO_REQUIRED` / `400 NO_BILL_REASON_REQUIRED`, database backstop). Such purchases carry a "No bill" mark, a filter and a count on the Manager's list (R-103, 13.6) |
 | ADR-0020 update (2026-12-10), Master's reading (DEFAULT) | Which stock: each STORE location's balance (freezers under a store included) and the total, base unit, at the moment he reads; no kitchen / department balance, movements or values. Which prices: the last two receipt rates of the item + pack with dates, and the PO's estimated rate. Both are permissions in his starting set | Exactly so (5.1 contracts 2 and 4, 8.4). Notifications and live events carry **no stock figure and no price** |
 
+**Answered 2026-12-13** (question form; the open points O-1 … O-3 of revision 1, section 16.1). Exact words: the question, every option shown with its description, and the option he picked. Only these texts are CONFIRMED; every effect beyond them is DEFAULT (Master) or a Master decision, as marked:
+
+| Point | Asked | Owner's answer | Effect here |
+|---|---|---|---|
+| **O-1** | "Store Keeper maal receive karte waqt purchaser ke bill ki photo dekh sake?" Options: "Haan, sirf us PO ki (Recommended)" — description: "Maal ginte waqt bill se milana aasaan."; "Nahi, sirf Manager/Owner" | "Haan, sirf us PO ki (Recommended)" — option description: "Maal ginte waqt bill se milana aasaan." | CONFIRMED: the Store Keeper sees the purchaser's bill photos of that PO while receiving. Master decision (exact rule, review MAJOR-5): a holder of `receipt.create` whose role is not KITCHEN or STATION sees a photo only when it is in the **current revision** of a **SUBMITTED** purchase of **his branch** whose PO is **ISSUED or PARTIALLY_RECEIVED**; after the purchase is RECEIVED or cancelled, or the PO is final, it answers 404 to him (7.5). The receive dialog shows the thumbnails (8.13, 13.7) |
+| **O-2** | "Purchaser ki phone screens kis zabaan mein hon?" Options: "English, item ke Urdu naam ke saath (Recommended)" — description: "Poori Urdu screen naye design (UX-1) ke saath."; "Roman Urdu" — description: "Maslan 'Meri khareedari', 'Bill ki photo'." | "English, item ke Urdu naam ke saath (Recommended)" — option description: "Poori Urdu screen naye design (UX-1) ke saath." | CONFIRMED: the purchaser's screens are in English and show each item's Urdu name with it; a full Urdu screen comes with the new design (UX-1). Master decision: a new optional `item_master.name_ur` (trimmed, 1 … 120 characters, POS text rules), edited on the item screen, returned as `item_name_ur` by read contracts 1b and 1c, shown in `<bdi lang="ur" dir="rtl">`, never in an HTTP header (2.2 section 2b, 5.1, 9.4, 13.1). DEFAULT: an optional import column later; "Bill nahi mila" stays in the owner's words (PKQ-14) |
+| **O-3** | "Purchaser pichle din ki khareedari aaj darj kar sake (agar kal entry bhool gaya)?" Options: "Haan, sirf 1-2 din purani (Recommended)" — description: "Asal date likhe; record mein dono dates."; "Nahi, sirf aaj ki" | "Haan, sirf 1-2 din purani (Recommended)" — option description: "Asal date likhe; record mein dono dates." | CONFIRMED: he may enter a purchase made 1 – 2 days earlier, writing the real date; the record keeps both dates. Master decisions: `purchased_on` from Asia/Karachi today − 2 to today, measured **at submit** (API `400 PURCHASE_DATE_INVALID`, submit trigger), and never before the PO's order date; both dates are `purchased_on` and `submitted_at`, shown with a **Back-dated** mark when they differ (8.2, 13.5, 13.6); a draft whose date has fallen out of the window is discarded and entered again (no Manager submit on his behalf) and the Manager sees the purchase with both dates (6.1) |
+
 PKQ-15 (advance) and PKQ-16 (what a difference does) are **not** needed for PUR-1; they block PUR-2 only.
 
 ---
@@ -31,11 +40,12 @@ PKQ-15 (advance) and PKQ-16 (what a difference does) are **not** needed for PUR-
 
 1. Role `PURCHASER` (own login, ADR-0014 standard session rules, phone-first screens) and seven permission codes (4.2).
 2. Assigning a PO to one purchaser (Owner / Manager, `po.assign`), from the PO page and on the PO create form; changing or removing it while the PO is open; PO list column and filter (9).
-3. Phone screens: **My orders**, the **order** (lines, ordered / bought / received / still to buy, current store stock and the last two prices, each by permission), **Record purchase** (shop, date, bill number, cash / credit, quantity and rate per PO line, up to 4 bill photos from camera or gallery, "Bill nahi mila" with reason, note), drafts, **My purchases**, cancel own purchase before it is received (13.2 … 13.5).
-4. Bill photos stored on the server disk under a configured folder, checked, metadata stripped, served only to authorised users, backed up with the nightly backup (7).
-5. Store receiving: the receive-goods dialog against a PO shows the purchaser's submitted entries and links the ticked ones to the receipt in the same transaction; those purchases become RECEIVED (6.4, 9.3).
-6. Manager screens: **Purchaser purchases** list with "No bill" and "Typed shop" filters, the purchase detail with photos, link to a receipt, cancel; the PO page **Purchases** tab with the per-line matching (13.6, 13.7).
+3. Phone screens in English with each item's Urdu name (O-2): **My orders**, the **order** (lines, ordered / bought / received / still to buy, current store stock and the last two prices, each by permission), **Record purchase** (shop, date — today or up to 2 days back (O-3), bill number, cash / credit, quantity and rate per PO line, up to 4 bill photos from camera or gallery, "Bill nahi mila" with reason, note), drafts, **My purchases**, cancel own purchase before it is received (13.2 … 13.5).
+4. Bill photos stored on the server disk under a configured folder, checked, metadata stripped, served only to authorised users (the uploader, Owner / Manager, and the Store Keeper while receiving that PO, O-1), backed up with the nightly backup (7).
+5. Store receiving: the receive-goods dialog against a PO shows the purchaser's submitted entries with their bill photos; the Store Keeper ticks the ones whose goods arrived and they are linked to the receipt in the same transaction; those purchases become RECEIVED (6.4, 9.3).
+6. Manager screens: **Purchaser purchases** list with "No bill" and "Typed shop" filters and the "Back-dated" mark, the purchase detail with photos, link to a receipt, cancel; the PO page **Purchases** tab with the per-line matching (13.6, 13.7).
 7. Live updates (`PURCHASER_PO`, `PURCHASER_PURCHASE`), notifications (`po.assigned`, `purchaser.purchase_submitted`), audit, retry safety.
+8. The item's Urdu name (`item_master.name_ur`, Inventory): an optional field on the item screen, shown to the purchaser (O-2; 9.4).
 
 ### 1.2 Out of scope (and the hook left for each)
 
@@ -59,7 +69,7 @@ PKQ-15 (advance) and PKQ-16 (what a difference does) are **not** needed for PUR-
 | `purchaser.po_assigned` ACTION; `purchaser.purchase_recorded` ACTION to `receipt.create` | `po.assigned` **INFO** to the named purchaser (an Inventory event: assignment is an Inventory action); `purchaser.purchase_submitted` **INFO** to `receipt.create` holders | The list itself is the to-do; INFO needs no resolve events. DEFAULT, 16 M-3 |
 | `GET /api/purchaser/users` | `GET /api/purchaser/purchasers` | Same thing; a clearer name |
 | — | New code `purchaser.purchase.manage` (Owner, Manager): link a purchase to a receipt, cancel any submitted purchase | Otherwise a purchase whose receipt was not ticked, or whose goods came by a direct receipt, could never become complete |
-| Store receipt "links the purchaser entry" (shape open) | The receipt request carries `purchaser_purchase_ids`; Inventory calls a Purchaser-implemented port in its transaction | Atomic: the receipt and the RECEIVED status commit together. **[BOUNDARY]** 5.2 |
+| Store receipt "links the purchaser entry" (shape open) | The receipt request carries `purchaser_purchase_ids`; Inventory calls a Purchaser-implemented port in its transaction | Atomic: the receipt and the RECEIVED status commit together. Accepted by the Master and recorded in MODULE-BOUNDARIES.md in this revision (5.4, M-1) |
 
 ---
 
@@ -70,25 +80,28 @@ PKQ-15 (advance) and PKQ-16 (what a difference does) are **not** needed for PUR-
 | Table | Owner | Kind | Purpose |
 |---|---|---|---|
 | `purchase_order` (+ `assigned_purchaser_id`, `assigned_at`, `assigned_by`, `live_version`) | Inventory | guarded (existing guard re-created with a bump-only first block) | One purchaser per PO; changeable only while open; `assigned_at` stamped by trigger |
+| `item_master` (+ `name_ur`) | Inventory | existing guards | The item's optional Urdu name (O-2) |
 | `purchaser_purchase` | Purchaser | guarded header | One shop bill. DRAFT → SUBMITTED → RECEIVED, or → CANCELLED. Number `PUR-000001` from a sequence (gaps possible: a refused insert uses a number) |
 | `purchaser_purchase_line` | Purchaser | insert-only, by revision | Quantity (PO line's pack), rate (rupees per pack), amount = round(qty × rate, 2). Only lines of the purchase's PO |
-| `purchaser_photo` | Purchaser | immutable record (`purchase_id` set once) | The record of one stored file: uploader, type, size before / after stripping, pixels, SHA-256 of the stored bytes, relative path |
+| `purchaser_photo` | Purchaser | immutable record (`purchase_id` set once) | The record of one stored file: uploader, type, size before / after stripping, pixels, SHA-256 of the stored bytes, relative path (extension = type). Caps in the database: 150 MiB of originals per uploader in 24 hours; 8 photos attached to one purchase over all its revisions |
 | `purchaser_purchase_photo` | Purchaser | insert-only, by revision | Which photos (positions 1 … 4) belong to each revision |
 | `purchaser_purchase_request` | Purchaser | insert-only | `Idempotency-Key` of "record a purchase" |
 | `purchaser_purchase_audit` | Purchaser | append-only | CREATE, SAVE, SUBMIT, RECEIVE, LINK, CANCEL with before / after |
 | `data_change` (+ `user_id`) | Platform | existing | User-scoped live rows `PURCHASER_PO`, `PURCHASER_PURCHASE` |
 | outbox / notification / action entity types | Platform | existing | `PURCHASE_ORDER`, `PURCHASER_PURCHASE` |
 
-### 2.2 Migration `backend/migrations/202612160020_purchaser_pur1.sql` (copy exactly)
+### 2.2 Migration `backend/migrations/202612170010_purchaser_pur1.sql` (copy exactly)
 
-The number follows POS-5's `202612160010` (another agent). **Merge order matters**: node-pg-migrate refuses an older, not-yet-run migration once a newer one ran ("Not run migration … is preceding already run migration", checked here, 2.6). So on any persistent database POS-5 must be applied before PUR-1; if PUR-1 is merged first, POS-5 renumbers after `202612160020` (16 M-7). Section 1 of this migration widens value lists **relative to their current definition** (it reads each list and appends), so it keeps whatever POS-5 added to the same lists, and its Down removes only its own values (tested with a stand-in POS-5 migration, 2.6).
+**Number and merge order (review MAJOR-4, Master decision).** POS-4 is `202612150010`, POS-5 is `202612160010`; this slice uses `202612170010`, after both. node-pg-migrate refuses a not-yet-run migration that is older than one already run ("Not run migration … is preceding already run migration", checked in revision 1); `--check-order false` is **never** used. Rule: **whichever slice lands second renumbers its migration above main's highest at merge time** (and re-runs its migration tests). Section 1 widens the shared value lists **relative to their current definition** (it reads each list and appends its values; it never re-writes a list from a fixed text), so it keeps whatever POS-4, POS-5 or any earlier migration added, and its Down removes only its own values. POS-4's migration re-writes the same lists from fixed texts; that is safe only because it runs **before** this one — hence the database test of 14.1 item 2 ("every value the code uses exists after all migrations"), which fails if a later migration drops a PUR-1 value (or this one drops another slice's). Tested here on a database with POS-4's `202612150010` applied first (2.6).
 
 ```sql
 -- Up Migration
 -- PUR-1 (docs/engineering/pur-1-contract.md; plan docs/engineering/pos-kds-purchaser-plan.md
 -- B.9 R-90 ... R-106, C.0, PUR-1, approved by the owner 2026-12-10; PKQ-12 ... PKQ-14
--- answered 2026-12-11; ADR-0020 D-05 and its update 2026-12-10): role PURCHASER,
--- the purchase order assignment (Inventory, additive), purchaser purchases with
+-- answered 2026-12-11; PUR-1 O-1 ... O-3 answered 2026-12-13; ADR-0020 D-05 and
+-- its update 2026-12-10; Security design review of 734701a applied, contract 17):
+-- role PURCHASER, the purchase order assignment (Inventory, additive), the
+-- item's Urdu name (Inventory, additive, O-2), purchaser purchases with
 -- revisioned lines and bill photos, retry identities, audit, the live types
 -- PURCHASER_PO and PURCHASER_PURCHASE (user scope; fail closed), the outbox /
 -- notification entity types PURCHASE_ORDER and PURCHASER_PURCHASE, and the
@@ -100,12 +113,22 @@ The number follows POS-5's `202612160010` (another agent). **Merge order matters
 -- entity types); inventory_guard_purchase_order_update is re-created with every
 -- existing rule unchanged after a new "live_version bump only" first block. No
 -- existing row changes (new columns have constant defaults or are NULL).
+-- Order: numbered after POS-4 (202612150010) and POS-5 (202612160010).
+-- node-pg-migrate refuses a not-yet-run migration older than one already run,
+-- and --check-order false is never used, so whichever slice lands second
+-- renumbers above main's highest migration at merge time (contract 2.2).
+-- Free text (O-2, review MINOR-10): every stored free-text column refuses the
+-- control characters, the line / paragraph separators and the bidi controls
+-- (U+061C, U+202A-202E, U+2066-2069) in a CHECK; the API applies the full POS
+-- text rules first (contract 3).
 
 -- 1. Value lists widened in place (role PURCHASER; PO audit actions ASSIGN /
 -- UNASSIGN; the new live, outbox and notification entity types). Each list is
 -- read from the constraint as it is now and the new values are appended, so a
--- migration that ran before this one and widened the same list (for example
--- POS-5) keeps its values. Only this schema (current_schema()) is touched.
+-- migration that ran before this one and widened the same list (POS-4's
+-- POS_RIDER and POS_RIDER_HANDOVER, POS-5's values) keeps its values; a list is
+-- never re-written from a fixed text here. Only this schema (current_schema())
+-- is touched.
 -- A Purchaser may act wherever an Owner grants him a permission (ADR-0015), so
 -- every audit that a Cashier may write accepts him too (the *_actor_role_check
 -- lists that contain CASHIER, whichever migration created them).
@@ -254,6 +277,15 @@ BEGIN
   RETURN NEW;
 END $$;
 
+-- 2b. The item's Urdu name (Inventory owns it; PUR-1 O-2, owner 2026-12-13:
+-- "English, item ke Urdu naam ke saath"). Optional; trimmed, 1 ... 120
+-- characters, no control or bidi control character (the API applies the POS
+-- Urdu-name rules first). Edited on the item screen with item.create /
+-- item.edit; shown to the purchaser through read contracts 1b and 1c.
+ALTER TABLE item_master ADD COLUMN name_ur text;
+ALTER TABLE item_master ADD CONSTRAINT item_master_name_ur_text CHECK (name_ur IS NULL OR (name_ur = btrim(name_ur)
+  AND char_length(name_ur) BETWEEN 1 AND 120 AND name_ur !~ '[\x01-\x1f\x7f-\x9f؜  ‪-‮⁦-⁩]'));
+
 -- 3. Purchaser purchases (Purchaser module, backend/src/purchaser). One row
 -- per shop bill. Status DRAFT -> SUBMITTED -> RECEIVED, or -> CANCELLED from
 -- DRAFT or SUBMITTED. A draft save inserts a complete new line and photo set
@@ -298,6 +330,9 @@ CREATE TABLE purchaser_purchase (
   live_version bigint NOT NULL DEFAULT 0 CHECK (live_version >= 0),
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  -- Review MINOR-10: no control, separator or bidi control character in any free text.
+  CONSTRAINT purchaser_purchase_plain_text CHECK (
+    concat_ws(' ', shop_name, bill_no, no_bill_reason, note, cancel_reason) !~ '[\x01-\x1f\x7f-\x9f؜  ‪-‮⁦-⁩]'),
   CONSTRAINT purchaser_purchase_one_shop CHECK (num_nonnulls(supplier_id, shop_name) <= 1),
   CONSTRAINT purchaser_purchase_submitted_shop CHECK (submitted_at IS NULL OR num_nonnulls(supplier_id, shop_name) = 1),
   CONSTRAINT purchaser_purchase_no_bill_reason CHECK (no_bill OR no_bill_reason IS NULL),
@@ -322,7 +357,10 @@ CREATE INDEX purchaser_purchase_no_bill_idx ON purchaser_purchase (branch_id, su
 CREATE INDEX purchaser_purchase_receipt_idx ON purchaser_purchase (received_goods_receipt_id) WHERE received_goods_receipt_id IS NOT NULL;
 
 -- Insert: always a DRAFT, revision 1, number from the sequence, on an open PO
--- of the same branch assigned to this purchaser.
+-- of the same branch assigned to this purchaser. Every read of the PO in these
+-- triggers takes FOR SHARE (review MINOR-4): an Inventory write that changes
+-- the PO (FOR UPDATE: edit, assign, cancel, close, receipt) waits for this
+-- transaction or this one waits for it, so the check holds at commit.
 CREATE FUNCTION purchaser_check_purchase_insert() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE po record; sequence_value text;
 BEGIN
@@ -332,7 +370,7 @@ BEGIN
   IF NEW.status <> 'DRAFT' OR NEW.revision <> 1 OR NEW.live_version <> 0 OR NEW.submitted_at IS NOT NULL THEN
     RAISE EXCEPTION 'A new purchaser purchase starts as DRAFT, revision 1';
   END IF;
-  SELECT branch_id, status, assigned_purchaser_id INTO po FROM purchase_order WHERE id = NEW.purchase_order_id;
+  SELECT branch_id, status, assigned_purchaser_id INTO po FROM purchase_order WHERE id = NEW.purchase_order_id FOR SHARE;
   IF po.branch_id IS DISTINCT FROM NEW.branch_id THEN
     RAISE EXCEPTION 'A purchaser purchase belongs to the branch of its purchase order';
   END IF;
@@ -353,10 +391,15 @@ FOR EACH ROW EXECUTE FUNCTION purchaser_check_purchase_insert();
 
 -- Update: a bump of live_version alone; a draft save (revision + 1); submit;
 -- receive (link to a goods receipt); cancel. The times are stamped here (no
--- column grant). Submit checks the whole purchase (R-103, R-98).
+-- column grant). A draft save needs the PO open and still assigned to the
+-- purchaser (review MINOR-5). Submit checks the whole purchase (R-103, R-98)
+-- and the purchase date (PUR-1 O-3, owner 2026-12-13: "Haan, sirf 1-2 din
+-- purani"): from Asia/Karachi today - 2 to today, measured at submit, and never
+-- before the PO's order date.
 CREATE FUNCTION purchaser_guard_purchase_update() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   po record; receipt record; line_count integer; line_total numeric; stale_lines integer; photo_count integer;
+  karachi_today date := (now() AT TIME ZONE 'Asia/Karachi')::date;
   fixed_on_status text[] := ARRAY['status', 'updated_at', 'submitted_at', 'received_goods_receipt_id', 'received_at', 'received_by',
                                   'receive_source', 'cancelled_at', 'cancelled_by', 'cancel_reason'];
 BEGIN
@@ -383,6 +426,13 @@ BEGIN
     IF NEW.revision <> OLD.revision + 1 THEN
       RAISE EXCEPTION 'A draft save advances the revision by one';
     END IF;
+    SELECT status, assigned_purchaser_id INTO po FROM purchase_order WHERE id = NEW.purchase_order_id FOR SHARE;
+    IF po.status NOT IN ('ISSUED', 'PARTIALLY_RECEIVED') THEN
+      RAISE EXCEPTION 'A draft is saved only against an open purchase order';
+    END IF;
+    IF po.assigned_purchaser_id IS DISTINCT FROM NEW.purchaser_id THEN
+      RAISE EXCEPTION 'A draft is saved only against a purchase order assigned to the purchaser';
+    END IF;
     RETURN NEW;
   END IF;
   IF NEW.status = OLD.status THEN
@@ -395,15 +445,18 @@ BEGIN
 
   IF OLD.status = 'DRAFT' AND NEW.status = 'SUBMITTED' THEN
     NEW.submitted_at := clock_timestamp();
-    SELECT status, assigned_purchaser_id, revision, order_date INTO po FROM purchase_order WHERE id = NEW.purchase_order_id;
+    SELECT status, assigned_purchaser_id, revision, order_date INTO po FROM purchase_order WHERE id = NEW.purchase_order_id FOR SHARE;
     IF po.status NOT IN ('ISSUED', 'PARTIALLY_RECEIVED') THEN
       RAISE EXCEPTION 'A purchase is submitted only against an open purchase order';
     END IF;
     IF po.assigned_purchaser_id IS DISTINCT FROM NEW.purchaser_id THEN
       RAISE EXCEPTION 'A purchase is submitted only against a purchase order assigned to the purchaser';
     END IF;
-    IF NEW.purchased_on < po.order_date OR NEW.purchased_on > (now() AT TIME ZONE 'Asia/Karachi')::date THEN
-      RAISE EXCEPTION 'The purchase date must be between the purchase order date and today';
+    IF NEW.purchased_on NOT BETWEEN karachi_today - 2 AND karachi_today THEN
+      RAISE EXCEPTION 'The purchase date must be today or at most 2 days ago (Asia/Karachi)';
+    END IF;
+    IF NEW.purchased_on < po.order_date THEN
+      RAISE EXCEPTION 'The purchase date cannot be before the purchase order date';
     END IF;
     SELECT count(*), COALESCE(sum(l.amount), 0), count(*) FILTER (WHERE pol.revision <> po.revision)
       INTO line_count, line_total, stale_lines
@@ -514,13 +567,23 @@ CREATE TABLE purchaser_photo (
   CONSTRAINT purchaser_photo_stripped_not_larger CHECK (size_bytes <= original_size_bytes),
   CONSTRAINT purchaser_photo_pixels CHECK (width::bigint * height::bigint <= 40000000),
   CONSTRAINT purchaser_photo_path_is_id CHECK (storage_path LIKE '%/' || id::text || '.%'),
+  -- Review MINOR-3: the file extension is the stored type.
+  CONSTRAINT purchaser_photo_extension_is_type CHECK ((media_type, substring(storage_path FROM '\.([a-z]+)$'))
+    IN (('image/jpeg', 'jpg'), ('image/png', 'png'), ('image/webp', 'webp'))),
   UNIQUE (branch_id, uploaded_by, request_key)
 );
 CREATE INDEX purchaser_photo_purchase_idx ON purchaser_photo (purchase_id) WHERE purchase_id IS NOT NULL;
-CREATE INDEX purchaser_photo_unused_idx ON purchaser_photo (uploaded_by, created_at) WHERE purchase_id IS NULL;
+CREATE INDEX purchaser_photo_uploader_idx ON purchaser_photo (uploaded_by, created_at);
 
+-- Disk caps (review MAJOR-1). Upload: at most 150 MiB of original bytes per
+-- uploader in any 24 hours (the API checks the same sum first: 409
+-- PHOTO_DAILY_LIMIT); the per-uploader transaction lock makes the sum exact
+-- under concurrent uploads (the API takes the same lock before its own caps).
+-- Attach: at most 8 photos ever attached to one purchase, over all its
+-- revisions (draft saves cannot pile up photos); the purchase row is locked
+-- FOR UPDATE so two attaches cannot both pass the count.
 CREATE FUNCTION purchaser_guard_photo() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE header record;
+DECLARE header record; day_bytes bigint; attached integer;
 BEGIN
   IF TG_OP = 'INSERT' THEN
     IF NEW.purchase_id IS NOT NULL THEN
@@ -529,7 +592,13 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM app_user u WHERE u.id = NEW.uploaded_by AND u.branch_id = NEW.branch_id) THEN
       RAISE EXCEPTION 'A photo belongs to the branch of its uploader';
     END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended('purchaser_photo_uploader:' || NEW.uploaded_by::text, 0));
     NEW.created_at := clock_timestamp();
+    SELECT COALESCE(sum(original_size_bytes), 0) INTO day_bytes FROM purchaser_photo
+     WHERE uploaded_by = NEW.uploaded_by AND created_at > NEW.created_at - interval '24 hours';
+    IF day_bytes + NEW.original_size_bytes > 157286400 THEN
+      RAISE EXCEPTION 'An uploader stores at most 150 MiB of photos in 24 hours';
+    END IF;
     RETURN NEW;
   END IF;
   IF (to_jsonb(NEW) - 'purchase_id') IS DISTINCT FROM (to_jsonb(OLD) - 'purchase_id') THEN
@@ -538,10 +607,14 @@ BEGIN
   IF OLD.purchase_id IS NOT NULL OR NEW.purchase_id IS NULL THEN
     RAISE EXCEPTION 'A photo is attached once and never moves to another purchase';
   END IF;
-  SELECT status, purchaser_id, branch_id INTO header FROM purchaser_purchase WHERE id = NEW.purchase_id;
+  SELECT status, purchaser_id, branch_id INTO header FROM purchaser_purchase WHERE id = NEW.purchase_id FOR UPDATE;
   IF header.status IS DISTINCT FROM 'DRAFT' OR header.purchaser_id IS DISTINCT FROM NEW.uploaded_by
      OR header.branch_id IS DISTINCT FROM NEW.branch_id THEN
     RAISE EXCEPTION 'A photo is attached only by its uploader to his own draft purchase';
+  END IF;
+  SELECT count(*) INTO attached FROM purchaser_photo WHERE purchase_id = NEW.purchase_id;
+  IF attached >= 8 THEN
+    RAISE EXCEPTION 'A purchase has at most 8 photos attached over all its drafts';
   END IF;
   RETURN NEW;
 END $$;
@@ -659,6 +732,10 @@ BEGIN
                    AND p.branch_id = NEW.branch_id AND p.purchaser_id = NEW.user_id AND p.submitted_at IS NOT NULL) THEN
       RAISE EXCEPTION 'A PURCHASER_PURCHASE data change is a submitted purchase of its user';
     END IF;
+    -- Review MINOR-9: no amount, rate or typed reason travels on the live stream.
+    IF NEW.fields ?| ARRAY['total', 'amount', 'rate', 'lines', 'no_bill_reason', 'note', 'cancel_reason'] THEN
+      RAISE EXCEPTION 'A PURCHASER_PURCHASE data change carries no amount, rate or typed reason';
+    END IF;
   END IF;
   RETURN NEW;
 END $$;
@@ -689,16 +766,24 @@ ON CONFLICT (role, permission_code) DO NOTHING;
 -- purchase, photo, retry identity or audit row; a PO assignment, an ASSIGN /
 -- UNASSIGN audit row or a PO live version; a PURCHASER user or a row written by
 -- one; a PURCHASER_PO / PURCHASER_PURCHASE data change; an outbox, notification
--- or action row of the new entity types; a per-user override of a PUR-1 code.
+-- or action row of the new entity types; a per-user override of a PUR-1 code;
+-- an item's Urdu name.
 -- Otherwise it removes the PUR-1 objects and seeds and restores every previous
--- check and the previous purchase order guard exactly.
+-- check and the previous purchase order guard exactly. The tables checked for
+-- rows written by a Purchaser are read from the database (every table of this
+-- schema with an actor_role column, review MINOR-11), so audit tables added by
+-- other migrations are covered too.
 LOCK TABLE app_user, identity_audit, role_permission, user_permission_override, data_change, purchase_order, purchase_order_audit,
-  outbox_event, notification, notification_action, purchaser_purchase, purchaser_photo IN SHARE MODE;
+  outbox_event, notification, notification_action, purchaser_purchase, purchaser_photo, item_master IN SHARE MODE;
 DO $$
 DECLARE
-  audit_table text;
+  audit_table regclass;
+  audit_tables integer := 0;
   found boolean;
 BEGIN
+  IF EXISTS (SELECT 1 FROM item_master WHERE name_ur IS NOT NULL) THEN
+    RAISE EXCEPTION 'Rollback of PUR-1 refused: items have Urdu names';
+  END IF;
   IF EXISTS (SELECT 1 FROM purchaser_purchase) OR EXISTS (SELECT 1 FROM purchaser_photo) THEN
     RAISE EXCEPTION 'Rollback of PUR-1 refused: purchaser purchases or bill photos exist and are never deleted';
   END IF;
@@ -709,18 +794,21 @@ BEGIN
   IF EXISTS (SELECT 1 FROM app_user WHERE role = 'PURCHASER') THEN
     RAISE EXCEPTION 'Rollback of PUR-1 refused: Purchaser users exist; users are never deleted (ADR-0014)';
   END IF;
-  FOREACH audit_table IN ARRAY ARRAY[
-    'identity_audit', 'kds_ticket_audit',
-    'inventory_audit', 'uom_audit', 'brand_audit', 'pack_variant_audit', 'supplier_audit', 'purchase_record_audit',
-    'stock_location_audit', 'stock_movement_audit', 'goods_receipt_audit', 'purchase_order_audit', 'stock_transfer_audit',
-    'stock_count_audit', 'stock_requisition_audit', 'notification_action', 'import_batch', 'menu_price_history', 'menu_audit',
-    'pos_order_audit', 'pos_money_audit'
-  ] LOOP
-    EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I WHERE actor_role = ''PURCHASER'')', audit_table) INTO found;
+  FOR audit_table IN
+    SELECT c.oid::regclass FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
+     WHERE c.relnamespace = current_schema()::regnamespace AND c.relkind IN ('r', 'p')
+       AND a.attname = 'actor_role' AND a.attnum > 0 AND NOT a.attisdropped
+     ORDER BY c.relname
+  LOOP
+    EXECUTE format('SELECT EXISTS (SELECT 1 FROM %s WHERE actor_role = ''PURCHASER'')', audit_table) INTO found;
     IF found THEN
       RAISE EXCEPTION 'Rollback of PUR-1 refused: % has rows written by a Purchaser', audit_table;
     END IF;
+    audit_tables := audit_tables + 1;
   END LOOP;
+  IF audit_tables < 20 THEN
+    RAISE EXCEPTION 'Expected at least 20 tables with an actor_role column, found %', audit_tables;
+  END IF;
   IF EXISTS (SELECT 1 FROM data_change WHERE entity_type IN ('PURCHASER_PO', 'PURCHASER_PURCHASE') OR user_id IS NOT NULL) THEN
     RAISE EXCEPTION 'Rollback of PUR-1 refused: purchaser data changes exist';
   END IF;
@@ -799,6 +887,8 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
+ALTER TABLE item_master DROP CONSTRAINT item_master_name_ur_text;
+ALTER TABLE item_master DROP COLUMN name_ur;
 DROP TRIGGER purchase_order_validate_assignment ON purchase_order;
 DROP FUNCTION inventory_validate_po_assignment();
 DROP INDEX purchase_order_assigned_idx;
@@ -852,7 +942,9 @@ END $$;
 ### 2.3 Runtime grants — append to `backend/scripts/runtime-grants.sql`
 
 ```sql
--- PUR-1 (migration 202612160020_purchaser_pur1, docs/engineering/pur-1-contract.md 2.3).
+-- PUR-1 (migration 202612170010_purchaser_pur1, docs/engineering/pur-1-contract.md 2.3).
+-- The item's Urdu name (O-2): set on create and edit like the item name.
+GRANT INSERT (name_ur), UPDATE (name_ur) ON item_master TO :"runtime_role";
 -- Purchase order assignment: the assignee and who assigned it (assigned_at is
 -- stamped by the trigger, no grant); live_version may only be bumped alone
 -- (guard first block). Purchaser records: insert the columns the service sets;
@@ -883,30 +975,37 @@ GRANT INSERT (id, branch_id, purchase_id, action, actor_id, actor_role, session_
 
 ### 2.4 Lock order and write order (one order everywhere; no deadlock between actions)
 
-1. `purchase_order` row: **FOR UPDATE** in every Inventory write that changes the PO (edit, assign, cancel, close, receipt — existing `selectPurchaseOrderHeader(…, true)`); **FOR SHARE** in every Purchaser write that depends on the PO's state (create, save, submit, cancel, manager link).
+1. `purchase_order` row: **FOR UPDATE** in every Inventory write that changes the PO (edit, assign, cancel, close, receipt — existing `selectPurchaseOrderHeader(…, true)`); **FOR SHARE** in every Purchaser write that depends on the PO's state (create, save, submit, cancel, manager link). The purchaser triggers take the same FOR SHARE themselves (review MINOR-4), so the database check and the PO state agree at commit even if the service forgot it.
 2. Stock pairs (receipt only; existing advisory locks).
-3. `purchaser_purchase` rows, `FOR UPDATE`, in id order (the receipt hook locks all of its purchases in one `SELECT … ORDER BY id FOR UPDATE`).
+3. `purchaser_purchase` rows, `FOR UPDATE`, in id order (the receipt hook locks all of its purchases in one `SELECT … ORDER BY id FOR UPDATE`). The photo attach trigger also locks its purchase `FOR UPDATE` (the 8-photo cap, MAJOR-1).
 4. `purchaser_photo` rows being attached, `FOR UPDATE`, in id order.
 5. Inserts of lines, photo links, request identity, audit.
 6. Outbox (`appendOutboxEvent`) — any time after the record's own lock.
-7. Live data writer (`appendPurchaserChanges`, 10.3) **last**: it draws the branch data seq, held to COMMIT.
+7. Live data rows are **queued** during the transaction (`queuePurchaserChange`, 10.3) and written by `flushPendingLiveChanges` right before COMMIT (review MINOR-6): the branch data seq is drawn last and held only to COMMIT, whichever module's transaction (a goods receipt included) queued them.
+
+Photo upload (its own transaction): `pg_advisory_xact_lock(hashtextextended('purchaser_photo_uploader:' || <user id>, 0))` first — the API's caps (7.3 step 5) and the insert trigger take the same per-uploader lock — then the retry-key lock of 7.3 step 4, then the insert. No other transaction takes either lock.
 
 Every Purchaser repository marks what it locked or inserted with `markRecordLocked(client, 'PURCHASER_PURCHASE', id)`; Inventory marks `'PURCHASE_ORDER'` (two new `LockedRecordType` values).
 
 ### 2.5 Indexes and expected sizes
 
-Expected at the restaurant (DEFAULT, for QA's data volume): 1 – 3 purchasers; 5 – 30 POs a day; about 10 000 purchases and 20 000 photos a year (≈ 10 GB of photos a year at 0.5 MB each). The partial indexes in the migration cover: my purchases (`purchaser_id, created_at`), purchases of a PO that count (`purchase_order_id` where SUBMITTED / RECEIVED), the Manager's list and its "No bill" filter (`branch_id, submitted_at` partial), the receipt link, unused photos per uploader, the assigned open POs (`assigned_purchaser_id, status`). Last two rates use the existing `purchase_record_rate_lookup_idx`; store stock uses the existing movement indexes.
+Expected at the restaurant (DEFAULT, for QA's data volume): 1 – 3 purchasers; 5 – 30 POs a day; about 10 000 purchases and 20 000 photos a year (≈ 10 GB of photos a year at 0.5 MB each). The partial indexes in the migration cover: my purchases (`purchaser_id, created_at`), purchases of a PO that count (`purchase_order_id` where SUBMITTED / RECEIVED), the Manager's list and its "No bill" filter (`branch_id, submitted_at` partial), the receipt link, photos per uploader by time (`uploaded_by, created_at`: the 24-hour caps, 7.3; plan checked: index range scan with `created_at > now() - interval '24 hours'`), the assigned open POs (`assigned_purchaser_id, status`). Last two rates use the existing `purchase_record_rate_lookup_idx`; store stock uses the existing movement indexes.
 
-### 2.6 What was run on PostgreSQL (2026-12-13, PostgreSQL 16.15, throwaway databases `pur1arch_*`, all dropped afterwards)
+### 2.6 What was run on PostgreSQL
 
-1. All 30 repository migrations + this one applied with the real CLI (`node-pg-migrate up -m … --no-single-transaction`): OK.
-2. Down on the empty database, then `pg_dump --schema-only` compared with a database built from the 30 migrations only: **identical** (only the random `\restrict` tokens differ); role-permission seeds identical. Up again: OK.
-3. Functional script (55 refusals checked by message, plus positive paths): assignment rules (non-Purchaser, other branch, missing `assigned_by`, final PO, forged `assigned_at` ignored); live bump alone allowed on a final PO and refused with any other change; purchase insert rules (not assigned, not DRAFT, wrong branch, two shops); line rules (amount, pack, revision, immutable); submit refusals (no lines, no photo without "Bill nahi mila", reason missing, wrong total, content changed with the status, future date, PO edited after the draft, PO unassigned); photo rules (type, size, path, path ≠ id, pixels, branch, duplicate retry key, attach by another user, attach twice, detach, change); status machine (no edit after submit, no way back to DRAFT, cancel needs a reason after submit, draft discard without reason, final states); receipt link (wrong PO refused for source RECEIPT, direct receipt allowed for MANAGER_LINK); `data_change` user scope (key, "assigned" truth, a former assignee's row carries only the PO id, user fixed, permission per type, no user on other types, purchase row only for a submitted purchase of that user); outbox entity types; audit checks; actor role PURCHASER accepted by the widened audits. The goods receipt fixture wrote exactly one stock movement and one purchase record; the purchaser rows wrote none.
-4. Down refused with data ("purchaser purchases or bill photos exist"; on another copy with only a Purchaser user: "Purchaser users exist").
-5. Runtime grants: `runtime-grants.sql` + 2.3 applied to a NOLOGIN role; the whole flow run under `SET ROLE` (assign, create with assignment, upload record, create, line, attach, link, submit, live bump, request identity, audit, data change upsert, outbox, cancel, draft save, receipt link to RECEIVED); refused for that role: forging `submitted_at`, `assigned_at`, `data_change.user_id`, photo `sha256`, and DELETE.
-6. Schema isolation (the integration tests' per-run schemas): migrated up and down inside schema `s_iso` of a database whose `public` already had PUR-1; `public` untouched.
-7. Coexistence with POS-5: a stand-in `202612160010` migration that adds an outbox entity type and a new audit table with a CASHIER actor list; PUR-1 kept the added type, widened the new audit, and its Down restored that schema exactly. Applying a `…0010` migration after `…0020` ran: refused by node-pg-migrate (merge order, above).
-8. The reference reads of 5.1 (contracts 1, 2, 4 and "bought so far") run on the fixtures with the expected results. **Not** measured with volume (17).
+**Revision 2** (2026-12-13, PostgreSQL 16.15, Node 24, throwaway databases `pur1arch2_*`, all dropped afterwards; role `pur1arch2_rt` dropped too). Every SQL block that changed was run as it stands in 2.2 and 2.3 (the text was copied from the tested file into this contract and compared byte for byte), on two migration sets: **A** = the 30 repository migrations + this one; **B** = the 30 + POS-4's `202612150010_pos_riders_delivery.sql` (from `feat/pos-4` at 06d4b50) + this one.
+
+1. Up with the real CLI (`node-pg-migrate up -m … --no-single-transaction`) on A and on B: OK.
+2. Down on the empty database, then `pg_dump --schema-only` compared with a database built without this migration (A: the 30; B: the 30 + POS-4): **identical** on both; role-permission seeds identical. Up again: OK on both. POS-4's `POS_RIDER` / `POS_RIDER_HANDOVER` values stayed in the widened lists.
+3. Functional script, 96 cases, each in its own transaction, under the runtime role unless marked owner, on A and on B (96 / 96 each): the Urdu name (set, insert, RLM / ZWNJ inside allowed; leading space, empty, 121 characters, U+202E, U+2067, U+061C, newline, U+0085, U+2028 refused; 120 allowed); free text of a purchase (shop with U+202E, bill no. with U+2066, note with tab / newline, reason with U+061C / U+202C, cancel reason with a control character refused; Urdu note with RLM allowed); insert on a PO not assigned to him; **draft save** refused after the PO was reassigned, unassigned or cancelled (MINOR-5) and a discard still allowed on a cancelled PO; **submit dates** today, yesterday, 2 days ago allowed, 3 days ago and tomorrow refused, a date before the PO's order date refused, on it allowed, a 3-day-old date allowed in a draft; submit after reassignment, without photo and tick, without lines, wrong total refused; "Bill nahi mila" with reason and no photo allowed; **photo type = extension** (three mismatches refused); an original of 5 MiB + 1 byte refused; **150 MiB / 24 h**: 30 × 5 MiB accepted, one more byte refused, another uploader unaffected, photos aged past 24 hours (owner) no longer count, attached photos count; **8 attached per purchase**: 8 allowed, 9th refused, 4 + 4 over two revisions then the 9th refused, attach to another's draft refused; **live rows**: a `PURCHASER_PURCHASE` row with `total`, `no_bill_reason`, `rate` or `lines` refused (MINOR-9), for a draft refused, a clean one allowed; `PURCHASER_PO` assignee row allowed, former assignee with more than the PO id refused, "assigned" for a non-assignee refused; store receipt link to RECEIVED with the PO locked FOR UPDATE first (exactly one stock movement, from the receipt); regression of the unchanged branches of the changed functions (no save after submit, cancel reason, final states, status change with content, live bump alone / with a change, no way back to DRAFT, receipt of another PO, Manager link to a direct receipt, line on an old revision or of another PO, attach twice, photo immutable for owner and runtime role, assign to a Store Keeper / other branch / final PO, live bump on a final PO, delete refused); grants (no photo `created_at`, no DELETE, no `submitted_at`, no item code).
+4. **Locks**, two sessions each (A and B, 6 / 6): a purchase insert waits while an Inventory PO change holds the row and passes after its rollback; after a committed cancel the waiting insert is refused ("only against an open purchase order"); a PO cancel waits for an open purchaser submit (FOR SHARE held); a concurrent 9th attach waits and is refused; a concurrent upload by the same uploader waits and is refused once the first commits 150 MiB; another uploader is not blocked.
+5. Down refusals (each on a fresh copy, nothing changed): an item with an Urdu name ("items have Urdu names"); a row by a Purchaser in `uom_audit`, found through the list read from the database (A and B: "uom_audit has rows written by a Purchaser"; 22 tables with `actor_role` found on both); a Purchaser user; purchases / photos.
+6. **Values test** (14.1 item 2) on A and B: every value the code uses is in its list (PUR-1's, and POS-4's on B); all 22 `*_actor_role_check` lists that allow CASHIER allow PURCHASER. Negative check: re-writing `outbox_event_entity_type_check` from POS-4's fixed text after this migration makes the test report both missing PUR-1 types.
+7. Schema isolation: up and down inside schema `s_iso` of a database whose `public` already had PUR-1; `public` byte-identical before and after.
+8. Reference reads (5.1 contract 1b with `item_name_ur`; 7.3 the 24-hour byte sum and the unused-photo count; 7.5 the photo access query; 8.13 the receivable photos) on fixtures: expected rows (the access rule gave 200 / 404 exactly as in 7.5 for the uploader, Manager, Store Keeper, another purchaser and a Kitchen login over a current, a removed, a draft and an unattached photo; unused = 3 of 4).
+9. Fastify 5.12.5 probe (7.1, MINOR-2): inside the photo plugin after `removeAllContentTypeParsers()`, `application/json`, `text/plain` and no body answer 415 from the plugin's own error handler / the Buffer check; a JSON route outside still parses JSON; 5 MiB + 1 answers 413; three uploads at once with a limit of 2 → 200, 200, 429, and the slot count returns to 0.
+
+**Revision 1** (734701a, databases `pur1arch_*`): the 55 refusals, Down / exact restore, runtime grants, schema isolation, a stand-in POS-5 coexistence test and the merge-order refusal of node-pg-migrate, as recorded there; its unchanged blocks are covered again by point 3's regression cases.
 
 ---
 
@@ -922,15 +1021,17 @@ Expected at the restaurant (DEFAULT, for QA's data volume): 1 – 3 purchasers; 
 | Several purchases per PO line; more than ordered allowed and marked | R-98 | `over_bought` flag, client confirm | — |
 | Shop from list or typed, exactly one at submit | R-102 | `400 SHOP_REQUIRED`, `400 INVALID_SHOP` (supplier missing / inactive) | `purchaser_purchase_one_shop`, `…_submitted_shop` |
 | Bill photo, or "Bill nahi mila" with reason | R-103 | `409 PHOTO_REQUIRED`, `400 NO_BILL_REASON_REQUIRED` | submit trigger; `…_submitted_no_bill` |
-| Purchase date between the PO date and today (Asia/Karachi) | DEFAULT | `400 PURCHASE_DATE_INVALID` | submit trigger |
-| Submitted only on an open PO still assigned to him, with current PO lines | R-90 | `409 PO_NOT_OPEN`, `404 PURCHASE_ORDER_NOT_FOUND`, `409 PO_CHANGED` | submit trigger |
+| Purchase date from today − 2 to today (Asia/Karachi), measured at submit, and not before the PO's order date | O-3 (CONFIRMED: 1 – 2 days back; window and floor: Master) | `400 PURCHASE_DATE_INVALID` (details `earliest`, `latest`) | submit trigger |
+| Created, saved and submitted only on an open PO still assigned to him; submitted with current PO lines | R-90, review MINOR-5 | `409 PO_NOT_OPEN`, `404 PURCHASE_ORDER_NOT_FOUND`, `409 PO_CHANGED` | insert, draft-save and submit triggers (PO read FOR SHARE) |
 | Total = sum of line amounts; amounts in PostgreSQL numeric | technical | computed by the server; `400 AMOUNT_TOO_LARGE` | `…_line_amount`, submit trigger |
 | A submitted purchase never changes; correction = cancel and record again | C.0.2 | `409 PURCHASE_NOT_DRAFT` | guard |
 | Cancel own purchase while SUBMITTED, with a reason; never after RECEIVED | plan acc. 6 | `400 CANCEL_REASON_REQUIRED`, `409 PURCHASE_ALREADY_RECEIVED` | state CHECK, guard |
 | RECEIVED only through a goods receipt of the same PO (store), or a receipt of the same PO / a direct receipt (Manager link) | PKQ-01, R-99 | `409 PURCHASE_NOT_RECEIVABLE`, `409 RECEIPT_NOT_LINKABLE` | guard |
 | His entry never writes stock or a purchase record | R-82 | Purchaser code calls no Inventory write (only the read contracts of 5.1) | no purchaser trigger writes an Inventory table |
-| Photos: JPEG / PNG / WebP by content, ≤ 5 MiB, ≤ 4 per purchase, ≤ 12 000 px a side, ≤ 40 MP; attached once to the uploader's own draft; never deleted | 7 | `415`, `413`, `400 TOO_MANY_PHOTOS`, `409 PHOTO_NOT_USABLE` | photo CHECKs and guard; no DELETE grant; the API account has no delete right on the photo folder (7.7) |
-| Live and notification payloads carry no stock, price, amount or typed reason | C.0.4, P1a 2.3 | strict schemas | `data_change` guard (former assignee: PO id only) |
+| Photos: JPEG / PNG / WebP by content, extension = type, ≤ 5 MiB, ≤ 4 per revision, ≤ 8 attached to one purchase over all revisions, ≤ 12 000 px a side, ≤ 40 MP; ≤ 150 MiB of originals per uploader in 24 h; ≤ 12 photos in 24 h not in the current revision of a submitted / received purchase; attached once to the uploader's own draft; never deleted | 7, review MAJOR-1, MINOR-3 | `415`, `413`, `400 TOO_MANY_PHOTOS`, `409 PHOTO_ATTACH_LIMIT`, `409 PHOTO_DAILY_LIMIT`, `409 TOO_MANY_UNUSED_PHOTOS`, `409 PHOTO_NOT_USABLE` | photo CHECKs and guard (type = extension, 150 MiB / 24 h, 8 attached); no DELETE grant; the API account has no delete right on the photo folder (7.7) |
+| Who sees a photo: the uploader (with `purchaser.po.view`); `view_all` holders (current revision of a submitted purchase); `receipt.create` holders other than KITCHEN / STATION (current revision of a SUBMITTED purchase of the branch on an ISSUED / PARTIALLY_RECEIVED PO); nobody else | O-1 (CONFIRMED; exact rule Master), review MAJOR-5, MINOR-12 | `404 PHOTO_NOT_FOUND` | — (read rule, 7.5) |
+| Free text (shop name, bill no., reasons, note, Urdu item name, search) has no control, separator, bidi or other refused character | review MINOR-10 (POS text rules) | `400 VALIDATION_ERROR` naming the field | CHECKs refuse controls, U+2028 / 2029 and bidi controls |
+| Live and notification payloads carry no stock, price, amount or typed reason | C.0.4, P1a 2.3, review MINOR-9 | strict schemas | `data_change` guard (former assignee: PO id only; a `PURCHASER_PURCHASE` row with `total`, `amount`, `rate`, `lines`, `no_bill_reason`, `note` or `cancel_reason` refused) |
 
 ---
 
@@ -956,7 +1057,7 @@ Expected at the restaurant (DEFAULT, for QA's data volume): 1 – 3 purchasers; 
 | `purchaser.purchase.view_all` (Purchaser purchases) | See every purchaser's purchases with bill photos, the "No bill" list and the purchases on a PO | `po.view` | Owner, Manager |
 | `purchaser.purchase.manage` (Purchaser purchases) | Link a purchaser's purchase to a goods receipt; cancel a submitted purchase with a reason | `purchaser.purchase.view_all`, `receipt.view` | Owner, Manager |
 
-Also: `EDITABLE_ROLES` and `ROLES` gain `PURCHASER`; `PURCHASER_STARTING_CODES`; `defaultRolePermissions('PURCHASER')`; the permission service's role map; `docs/reference/PERMISSIONS.md` regenerated. Seeing purchaser entries **at receipt** (8.13) needs `receipt.create` (no new code: whoever may receive may see what he is receiving).
+Also: `EDITABLE_ROLES` and `ROLES` gain `PURCHASER`; `PURCHASER_STARTING_CODES`; `defaultRolePermissions('PURCHASER')`; the permission service's role map; `docs/reference/PERMISSIONS.md` regenerated. Seeing purchaser entries **at receipt** (8.13), and their bill photos (O-1, owner 2026-12-13), needs `receipt.create` (no new code: whoever may receive may see what he is receiving); a KITCHEN or STATION login never sees a photo even if an Owner grants it `receipt.create` (7.5).
 
 ### 4.3 Who may do what (one table for QA)
 
@@ -965,33 +1066,48 @@ Also: `EDITABLE_ROLES` and `ROLES` gain `PURCHASER`; `PURCHASER_STARTING_CODES`;
 | See my assigned POs, lines, bought / received | yes | — | only POs assigned to him (none: only Purchasers can be assigned) | same as Manager |
 | Stock / last prices on my order | yes (blockable per person) | — | — | — |
 | Record, save draft, submit, cancel own (before receipt) | yes | — | — | — |
-| Upload a photo; open own photos | yes | — | — | — |
+| Upload a photo; open own photos (needs `purchaser.po.view` too, MINOR-12) | yes | — | — | — |
 | Assign / change / remove purchaser on a PO | — | — | yes | yes |
-| See submitted entries of a PO in the receive dialog and link them | — | yes | yes | yes |
-| Purchaser purchases list, detail, photos, "No bill" filter, PO Purchases tab | — | — | yes | yes |
+| See submitted entries of a PO in the receive dialog, with their bill photos (current revision, SUBMITTED, PO open; O-1), and link them | — | yes (not a KITCHEN / STATION login) | yes | yes |
+| Purchaser purchases list, detail, photos (current revision), "No bill" filter, "Back-dated" mark, PO Purchases tab | — | — | yes | yes |
 | Link a purchase to a receipt; cancel anyone's submitted purchase | — | — | yes | yes |
 
 ---
 
 ## 5. Module contracts
 
-The Purchaser module (`backend/src/purchaser/`, frontend `src/features/purchaser/`) never writes an Inventory table and reads Inventory only through functions exported by **`backend/src/inventory/contracts/purchaser-reads.ts`** (Inventory-owned SQL; Purchaser code imports nothing else from `inventory/`). Every function takes the caller's `client` (so it runs in the caller's transaction or snapshot), the branch, and returns plain rows with display names.
+The Purchaser module (`backend/src/purchaser/`, frontend `src/features/purchaser/`) never writes an Inventory table and reads Inventory only through functions exported by **`backend/src/inventory/contracts/purchaser-reads.ts`** (Inventory-owned SQL). Besides those, Purchaser code imports from `inventory/` only the shared transaction helper `inventory/persistence/transaction.ts` (`withTransaction`, `readerFor`), exactly as the POS module does, so its transactions end with `flushPendingLiveChanges` (10.3). Every read function takes the caller's `client` (so it runs in the caller's transaction or snapshot), the branch, and returns plain rows with display names. The POS character rules (`REFUSED_CHARACTERS`, `noRefused`, `hasVisible`, `refusedMessage`, `stripVariationSelectors` and the `nameText` / `urduText` / `freeText` builders) move unchanged to `backend/src/platform/text/plain-text.ts`; `pos/domain/schemas.ts` and `order-schemas.ts` re-export them (no behaviour change; the POS tests stay as they are), and Purchaser and Inventory import them from Platform (review MINOR-10).
 
 ### 5.1 Read contracts offered by Inventory
 
 | # | Function | Returns | Used by |
 |---|---|---|---|
 | 1 | `assignedOpenOrders(client, branchId, userId)` | Open POs (`ISSUED`, `PARTIALLY_RECEIVED`) whose `assigned_purchaser_id = userId`: id, number, supplier name, order date, status, assigned at, live_version, line count, open line count (ordered > received). ≤ 100, oldest order date first | 8.3 |
-| 1b | `assignedOrderDetail(client, branchId, userId, poId)` | The same PO (null when not assigned to him or not open → 404) with current-revision lines: line id, line no, item id / code / name, base unit, brand, pack variant id, pack unit name, conversion factor, ordered, received (sum of receipt lines, packs), PO rate | 8.4 |
-| 1c | `orderLinesForReview(client, branchId, poId)` | Any PO of the branch (no assignee filter) with header (number, status, supplier, assignee name) and current lines as in 1b; for `view_all` and `receipt.create` holders only (the Purchaser service checks the code first) | 8.12, 8.13 |
+| 1b | `assignedOrderDetail(client, branchId, userId, poId)` | The same PO (null when not assigned to him or not open → 404) with current-revision lines: line id, line no, item id / code / name, **`item_name_ur`** (null when the item has none; O-2), base unit, brand, pack variant id, pack unit name, conversion factor, ordered, received (sum of receipt lines, packs), PO rate | 8.4 |
+| 1c | `orderLinesForReview(client, branchId, poId)` | Any PO of the branch (no assignee filter) with header (number, status, supplier, assignee name) and current lines as in 1b, `item_name_ur` included; for `view_all` and `receipt.create` holders only (the Purchaser service checks the code first). Also the source of the PO status for the Store Keeper's photo rule (7.5) | 8.12, 8.13, 7.5 |
 | 2 | `lastReceiptRates(client, packVariantIds)` | Per pack variant, the last two `purchase_record` rows (rate, date, supplier name), newest first (index `purchase_record_rate_lookup_idx`). Called only when the caller holds `purchaser.price.view` | 8.4 |
 | 3 | `activeSupplierNames(client, search, limit)` | Active suppliers: id, name; case-insensitive substring; name order; ≤ 50 | 8.5; shop check at save |
 | 4 | `storeStockOfAssignedItems(client, branchId, userId, poId)` | Per item of **that PO's current lines**, only when the PO is open and assigned to `userId` (the item set is derived inside the SQL; the caller cannot pass items): per active STORE location (its own balance plus the balances of FREEZERs under it) `{store_id, store_name, quantity}` and the total, base unit. No kitchen, department or freezer-of-kitchen balance; no movements; no values. Called only when the caller holds `purchaser.stock.view` | 8.4 |
-| 5 **[BOUNDARY]** | `receiptForLink(client, branchId, receiptId)` | A goods receipt of the branch: id, PO id or null, receipt date, supplier, location, lines (pack variant, PO line id, pack quantity, rate) | 8.11; matching 6.6 |
+| 5 (recorded, M-1) | `receiptForLink(client, branchId, receiptId)` | A goods receipt of the branch: id, PO id or null, receipt date, supplier, location, lines (pack variant, PO line id, pack quantity, rate) | 8.11; matching 6.6 |
 
 Reference SQL (run on the fixtures, 2.6; the build may reshape it but not widen what it returns):
 
 ```sql
+-- 1b: lines of one of my open assigned POs (1c: the same lines without the assignee condition)
+SELECT l.id AS purchase_order_line_id, l.line_no, i.id AS item_id, i.item_code, i.item_name, i.name_ur AS item_name_ur,
+       u.name AS base_uom, b.name AS brand_name, pv.id AS pack_variant_id, pu.name AS pack_uom_name, pv.conversion_factor::text AS conversion_factor,
+       l.ordered_quantity::text AS ordered_quantity, COALESCE(r.received, 0)::text AS received_quantity, l.rate::text AS po_rate
+FROM purchase_order po
+JOIN purchase_order_line l ON l.purchase_order_id = po.id AND l.revision = po.revision
+JOIN item_master i ON i.id = l.item_id
+JOIN uom_master u ON u.id = i.base_uom_id
+JOIN brand_master b ON b.id = l.brand_id
+JOIN pack_variant pv ON pv.id = l.pack_variant_id
+JOIN uom_master pu ON pu.id = pv.pack_uom_id
+LEFT JOIN LATERAL (SELECT sum(grl.pack_quantity) AS received FROM goods_receipt_line grl WHERE grl.purchase_order_line_id = l.id) r ON true
+WHERE po.id = $3 AND po.branch_id = $1 AND po.assigned_purchaser_id = $2 AND po.status IN ('ISSUED', 'PARTIALLY_RECEIVED')
+ORDER BY l.line_no;
+
 -- 1: my open assigned POs
 SELECT po.id AS purchase_order_id, po.po_number, sm.name AS supplier_name, to_char(po.order_date, 'YYYY-MM-DD') AS order_date,
        po.status, po.assigned_at, po.live_version::text AS live_version, c.line_count, c.open_line_count
@@ -1046,7 +1162,7 @@ WHERE p.purchase_order_id = $1 AND p.status IN ('SUBMITTED', 'RECEIVED')
 GROUP BY l.pack_variant_id;
 ```
 
-### 5.2 The receipt link port **[BOUNDARY]** (Inventory defines, Purchaser implements)
+### 5.2 The receipt link port (Inventory defines, Purchaser implements; accepted by the Master, recorded M-1)
 
 ```ts
 // backend/src/inventory/application/po-receipt-link-port.ts (Inventory-owned interface; no Purchaser import)
@@ -1064,21 +1180,19 @@ export interface PoReceiptLinkPort {
 ```
 
 - `PgGoodsReceiptRepository` gets the port as an optional constructor argument; `server.ts` (and the integration harness) passes the Purchaser implementation (`backend/src/purchaser/persistence/receipt-link.ts`). Inventory never imports Purchaser code.
-- The receipt body's `purchaser_purchase_ids` (9.3) is passed through untouched. Non-empty with no port wired → `409 PURCHASER_LINK_UNAVAILABLE` (never in the real server).
-- The implementation: `SELECT … FROM purchaser_purchase WHERE id = ANY($ids) ORDER BY id FOR UPDATE`; every id must exist in the branch, belong to this PO and be SUBMITTED, else `409 PURCHASE_NOT_RECEIVABLE` with `purchases: [{ id, purchase_number|null, status|null }]`; then `UPDATE … SET status='RECEIVED', received_goods_receipt_id, received_by = auth.userId, receive_source = 'RECEIPT'`; audit RECEIVE per purchase (with `goods_receipt_id`); live `PURCHASER_PURCHASE` rows (10). No notification (PUR-2 adds the difference notification).
+- The receipt body's `purchaser_purchase_ids` (9.3) is passed through untouched. `server.ts` always wires the port; non-empty ids with no port wired (only a test harness can build that) → `409 PURCHASER_LINK_UNAVAILABLE`, a programming-error guard, never a fallback. There is **no** non-atomic path (review MINOR-7: the fallback of revision 1 is dropped).
+- The implementation: `SELECT … FROM purchaser_purchase WHERE id = ANY($ids) ORDER BY id FOR UPDATE`; every id must exist in the branch, belong to this PO and be SUBMITTED, else `409 PURCHASE_NOT_RECEIVABLE` with `purchases: [{ id, purchase_number|null, status|null }]`; then `UPDATE … SET status='RECEIVED', received_goods_receipt_id, received_by = auth.userId, receive_source = 'RECEIPT'`; audit RECEIVE per purchase (with `goods_receipt_id`); `PURCHASER_PURCHASE` live rows **queued** (`queuePurchaserChange`, 10.3) and written by the receipt transaction's `flushPendingLiveChanges` right before COMMIT, after every receipt write (review MINOR-6). No notification (PUR-2 adds the difference notification).
 
 ### 5.3 Purchaser data used by Inventory **screens**
 
 The Inventory **frontend** composes Purchaser API answers (receive dialog 8.13, PO Purchases tab 8.12, assign picker 8.14). No Inventory backend code reads `purchaser_*` tables.
 
-### 5.4 Boundary changes for the Master to record in MODULE-BOUNDARIES.md (before merge)
+### 5.4 Boundary changes recorded in MODULE-BOUNDARIES.md (M-1; accepted by the Master 2026-12-13, recorded in this revision)
 
-1. Inventory read contract **5** (receipt for linking and matching) and contract **1c** (PO lines for review, no assignee filter, for `view_all` / `receipt.create` holders) — additions to the approved contracts 1 … 4.
-2. The **receipt link port** (5.2): Inventory calls a Purchaser-implemented callback inside its receipt transaction. The direction is new (Inventory → Purchaser). It writes only Purchaser tables.
-3. The `PURCHASER_PO` live row (a projection of PO data, no Purchaser data) is written by **Inventory's** PO transactions through a Platform writer; it is the live type the Purchaser screens consume.
+1. Inventory read contract **5** (receipt for linking and matching) and contract **1c** (PO lines for review, no assignee filter, for `view_all` / `receipt.create` holders) — additions to the approved contracts 1 … 4. Contracts 1b and 1c return the item's Urdu name (O-2).
+2. The **receipt link port** (5.2): Inventory calls a Purchaser-implemented callback inside its receipt transaction (Inventory → Purchaser, in-transaction). It writes only Purchaser tables. The non-atomic fallback of revision 1 is dropped (review MINOR-7).
+3. The `PURCHASER_PO` live row (a projection of PO data, no Purchaser data) is written by **Inventory's** PO transactions through the Platform writer (queued, written at commit, 10.3); it is the live type the Purchaser screens consume.
 4. Event `po.assigned` is an Inventory event (the plan named it `purchaser.po_assigned`).
-
-If the Master does not accept 2: fallback — the receive dialog first saves the receipt, then calls `POST /api/purchaser/purchases/:id/link-receipt` for each ticked purchase with a new `receipt.create`-based rule; not atomic (a closed browser leaves the purchase SUBMITTED until a Manager links it, 6.5). The rest of the contract is unchanged.
 
 ---
 
@@ -1097,7 +1211,7 @@ If the Master does not accept 2: fallback — the receive dialog first saves the
           CANCELLED                    CANCELLED
 ```
 
-- **DRAFT**: visible only to him (and in his "My purchases" with a Draft chip); not counted in "bought"; never on live rows, never notified, not on the Manager's list. Shop, lines and photos may be incomplete. Every save inserts a complete new line and photo set with `revision + 1` and checks `revision` from the client (`409 PURCHASE_STALE` when another device saved first).
+- **DRAFT**: visible only to him (and in his "My purchases" with a Draft chip); not counted in "bought"; never on live rows, never notified, not on the Manager's list. Shop, lines and photos may be incomplete. Every save inserts a complete new line and photo set with `revision + 1` and checks `revision` from the client (`409 PURCHASE_STALE` when another device saved first). A save needs the PO still open (`409 PO_NOT_OPEN`) and still assigned to him (`404 PURCHASE_ORDER_NOT_FOUND`); the database repeats it (review MINOR-5). Its date is checked only at submit: a draft whose `purchased_on` has fallen out of the window (today − 2 … today) cannot be submitted (`400 PURCHASE_DATE_INVALID`); he **discards it and records the purchase again** — a Manager does not submit it for him (Master decision, O-3); the Manager sees the new purchase with both dates and the Back-dated mark.
 - **SUBMITTED**: counted in "bought"; shown to receivers and Managers; never edited. A mistake is corrected by cancel + record again.
 - **RECEIVED**: complete (PKQ-01). Final.
 - **CANCELLED**: final; kept for history. A submitted purchase needs a reason; a draft discard does not.
@@ -1108,9 +1222,9 @@ If the Master does not accept 2: fallback — the receive dialog first saves the
 1. PO in the branch, assigned to the caller (else 404), open (else `409 PO_NOT_OPEN`); FOR SHARE.
 2. Lines: 1 … 100, each `purchase_order_line_id` a **current** line of the PO (else, when it is a line of an older revision, `409 PO_CHANGED` with the current lines so the client re-maps by pack; otherwise `400 PO_LINE_NOT_ON_PO`), no PO line twice (`400 DUPLICATE_PO_LINE`), quantity > 0 (≤ 1 000 000, ≤ 6 decimals), rate > 0 (≤ 100 000 000, ≤ 2 decimals).
 3. Amounts and total computed in PostgreSQL (`round(q::numeric * r::numeric, 2)`), each and the total < 1 000 000 000 000 (`400 AMOUNT_TOO_LARGE`).
-4. Shop: exactly one of `{ supplier_id }` (an active supplier, contract 3; else `400 INVALID_SHOP`) or `{ name }` (2 … 100 characters, trimmed, no control characters); missing → `400 SHOP_REQUIRED`.
-5. Date: `purchased_on` between the PO's order date and today in Asia/Karachi (`400 PURCHASE_DATE_INVALID`). The client defaults it to today.
-6. Photos: 0 … 4 ids, each uploaded by the caller and not used by another purchase (`409 PHOTO_NOT_USABLE`), more than 4 → `400 TOO_MANY_PHOTOS`. No photo and `no_bill = false` → `409 PHOTO_REQUIRED`. `no_bill = true` needs `no_bill_reason` 3 … 300 characters (`400 NO_BILL_REASON_REQUIRED`); photos are still allowed with it (a photo of the goods or of a hand-written slip). **[DEFAULT]**
+4. Shop: exactly one of `{ supplier_id }` (an active supplier, contract 3; else `400 INVALID_SHOP`) or `{ name }` (2 … 100 characters, the POS `nameText` rules: NFC, plain single spaces, trimmed, no refused character); missing → `400 SHOP_REQUIRED`. Every other free text uses the POS rules too (review MINOR-10): `bill_no` `nameText(60)`, `no_bill_reason` / `note` / cancel `reason` `freeText` (300 / 500 / 300), `search` refuses the same characters; a refused character → `400 VALIDATION_ERROR` naming the field; the database CHECKs refuse controls, U+2028 / 2029 and bidi controls as a backstop.
+5. Date (O-3): `purchased_on` from **today − 2 to today** in Asia/Karachi, measured at submit, and not before the PO's order date (`400 PURCHASE_DATE_INVALID` with `earliest`, `latest`; `earliest` = the later of today − 2 and the order date). The client defaults it to today and offers only that range.
+6. Photos: 0 … 4 ids, each uploaded by the caller and not used by another purchase (`409 PHOTO_NOT_USABLE`), more than 4 → `400 TOO_MANY_PHOTOS`; a new id that would make more than 8 photos ever attached to this purchase → `409 PHOTO_ATTACH_LIMIT` ("Discard this draft and start again"; database backstop, MAJOR-1). No photo and `no_bill = false` → `409 PHOTO_REQUIRED`. `no_bill = true` needs `no_bill_reason` 3 … 300 characters (`400 NO_BILL_REASON_REQUIRED`); photos are still allowed with it (a photo of the goods or of a hand-written slip). **[DEFAULT]**
 7. Over-buying is never refused: the answer marks `over_bought` per line (bought incl. this purchase > ordered). The client asks for a confirmation first (13.4).
 
 ### 6.3 Cancel
@@ -1122,8 +1236,8 @@ If the Master does not accept 2: fallback — the receive dialog first saves the
 ### 6.4 Store receipt (the purchase becomes complete)
 
 1. The Store Keeper (or a Manager) opens Receive goods and picks the PO (existing dialog).
-2. The dialog loads `GET /api/purchaser/purchase-orders/:poId/receivable` (8.13): the PO's SUBMITTED purchases with their lines. It shows a panel "Purchaser entries" with one row per purchase (number, purchaser, shop, date, "No bill" mark, photo count), **all ticked by default**, and beside each receipt line "Purchaser: 10 @ 450" (sum over the ticked purchases for that pack) and, as he types, the difference "−1".
-3. He unticks a purchase whose goods have not arrived. Saving sends `purchaser_purchase_ids` = the ticked ids. The receipt, its stock movements and purchase records (unchanged S-05 / S-06 behaviour) and the RECEIVED status commit together (5.2).
+2. The dialog loads `GET /api/purchaser/purchase-orders/:poId/receivable` (8.13): the PO's SUBMITTED purchases with their lines. It shows a panel "Purchaser entries" with one row per purchase (number, purchaser, shop, date with the Back-dated mark, "No bill" mark, the bill photo thumbnails — tap to enlarge, O-1), **none ticked** (Master decision, review MINOR-8), and beside each receipt line "Purchaser: 10 @ 450" (sum over the ticked purchases for that pack) and, as he types, the difference "−1".
+3. He **ticks** each purchase whose goods actually arrived. Saving sends `purchaser_purchase_ids` = the ticked ids (none ticked → the receipt is saved without links; the purchases stay SUBMITTED). The receipt, its stock movements and purchase records (unchanged S-05 / S-06 behaviour) and the RECEIVED status commit together (5.2).
 4. The receipt quantities and rates are what he counted and typed; the purchaser's figures never write stock or rates (R-82). PUR-2 pre-fills them (R-106).
 
 ### 6.5 Manager link (when the store did not tick it, or the goods came another way)
@@ -1160,7 +1274,9 @@ For a RECEIVED purchase the Manager detail shows its lines next to the linked re
 
 ### 7.1 Transport: raw image body (no new dependency) [technical]
 
-`backend/package.json` has only `fastify`, `pg`, `zod`, `dotenv` — no multipart plugin, and none may be added without the owner (D.2). Choice: **the image is the request body** (`Content-Type: image/jpeg | image/png | image/webp`), parsed as a Buffer by a content-type parser registered **only inside the photo route's plugin** (`parseAs: 'buffer'`, `bodyLimit` 5 MiB). Checked here with Fastify 5.12.5 (2.6 probe): a 5 MiB + 1 body → `FST_ERR_CTP_BODY_TOO_LARGE` (413); `image/gif` → `FST_ERR_CTP_INVALID_MEDIA_TYPE` (415); the permission check in `onRequest` answers 403 **before** the body is read; the parser does not exist outside the plugin. The plugin maps those two Fastify codes to `413 PHOTO_TOO_LARGE` and `415 PHOTO_TYPE_NOT_ALLOWED`.
+`backend/package.json` has only `fastify`, `pg`, `zod`, `dotenv` — no multipart plugin, and none may be added without the owner (D.2). Choice: **the image is the request body** (`Content-Type: image/jpeg | image/png | image/webp`), parsed as a Buffer by a content-type parser registered **only inside the photo route's plugin** (`parseAs: 'buffer'`, `bodyLimit` 5 MiB). Checked with Fastify 5.12.5 (revision 1): a 5 MiB + 1 body → `FST_ERR_CTP_BODY_TOO_LARGE` (413); `image/gif` → `FST_ERR_CTP_INVALID_MEDIA_TYPE` (415); the permission check in `onRequest` answers 403 **before** the body is read; the parser does not exist outside the plugin.
+
+The plugin (review MINOR-2): (1) first calls `removeAllContentTypeParsers()`, so no inherited parser (JSON, text) ever runs inside it, then adds only the image parser; (2) the handler refuses any `request.body` that is not a `Buffer` (no body, a type that slipped through) with `415 PHOTO_TYPE_NOT_ALLOWED`; (3) it has its **own** `setErrorHandler`: `FST_ERR_CTP_BODY_TOO_LARGE` → `413 PHOTO_TOO_LARGE`, `FST_ERR_CTP_INVALID_MEDIA_TYPE` → `415 PHOTO_TYPE_NOT_ALLOWED` (a request with no body and no type reaches the handler without a Buffer: (2)), everything else answered in the application's `{ error, message }` shape exactly as the global handler does (an `AppError` keeps its status and code; anything else is a logged 500). Checked (2.6 point 9).
 
 Not chosen: base64 inside JSON (33 % larger, the whole string in memory twice, no gain); a multipart plugin (new dependency).
 
@@ -1168,48 +1284,108 @@ Not chosen: base64 inside JSON (33 % larger, the whole string in memory twice, n
 
 1. Two buttons: **Camera** (`<input type="file" accept="image/*" capture="environment">`) and **Gallery** (`accept="image/jpeg,image/png,image/webp,image/heic,image/heif"`, no `capture`) — he takes the photo in the bazaar with the phone camera and picks it on return (PKQ-12).
 2. Decode with `createImageBitmap(file, { imageOrientation: 'from-image' })` (fallback: an `<img>` element), scale so the long side is ≤ 1 600 px, draw on a canvas, `toBlob('image/jpeg', 0.82)`; if the result is over 900 KB, again at 0.7. The canvas output is upright and has **no EXIF** (no GPS of the bazaar). iOS Safari decodes HEIC, so an iPhone photo becomes JPEG here.
-3. If decoding fails: when the file itself is JPEG / PNG / WebP and ≤ 5 MiB it is uploaded as it is (old phones); otherwise the message "Ye photo nahi khul saki. Camera se dobara photo lein." (HEIC on Android Chrome).
-4. Upload starts as soon as the photo is chosen (at most 2 at a time), each with its own `Idempotency-Key` kept with the photo slot, so Save itself is fast (ADR-0021: under 300 ms). A spinner per photo; a failed upload shows Retry; Submit waits until every chosen photo is uploaded.
+3. If decoding fails: when the file itself is JPEG / PNG / WebP and ≤ 5 MiB it is uploaded as it is (old phones); otherwise the message "This photo could not be opened. Take it again with the camera." (HEIC on Android Chrome).
+4. Upload starts as soon as the photo is chosen (at most 2 at a time), each with its own `Idempotency-Key` kept with the photo slot, so Save itself is fast (ADR-0021: under 300 ms). A spinner per photo; `429 PHOTO_RATE_LIMITED` is retried automatically after its `Retry-After` (at most 5 times, same key); any other failure shows Retry; Submit waits until every chosen photo is uploaded.
 
 ### 7.3 On the server (order of checks)
 
-1. `onRequest` (before the body is read): authenticated, `purchaser.purchase.record` (403); `Idempotency-Key` present and valid (`400 IDEMPOTENCY_KEY_REQUIRED` / `400 INVALID_IDEMPOTENCY_KEY`); rate limit 60 uploads per user per hour (in memory, like `session-rate-limit.ts`; `429 PHOTO_RATE_LIMITED`); storage configured (`503 PHOTO_STORAGE_UNAVAILABLE`).
+1. `onRequest` (before the body is read): authenticated (401); `purchaser.purchase.record` (403); `Idempotency-Key` present and valid (`400 IDEMPOTENCY_KEY_REQUIRED` / `400 INVALID_IDEMPOTENCY_KEY`); storage configured (`503 PHOTO_STORAGE_UNAVAILABLE`); then two **separate** in-memory limits (MAJOR-3): the per-user hourly rate (`PURCHASER_PHOTO_RATE_PER_HOUR` 60, like `session-rate-limit.ts`; every request that passes this point counts, refused files too) and the server-wide **concurrency** limit (`PURCHASER_PHOTO_MAX_CONCURRENT` = **2** uploads processed at once). Either → `429 PHOTO_RATE_LIMITED` with `Retry-After` (seconds; 1 for the concurrency limit). The concurrency slot is taken here and released exactly once, in `onResponse` or `onRequestAbort`, whatever the outcome.
 2. Type **from the bytes**: JPEG `FF D8 FF`; PNG `89 50 4E 47 0D 0A 1A 0A`; WebP `RIFF····WEBP`. It must equal the `Content-Type` (else `415 PHOTO_TYPE_NOT_ALLOWED`).
-3. **Parse and strip metadata** (pure TypeScript, `backend/src/purchaser/domain/image-meta.ts`, unit-tested with byte fixtures built in the tests; no decoder, no dependency):
-   - JPEG: walk the segments from SOI; keep APP0 (JFIF), APP14 (Adobe), DQT, DHT, DRI, SOF0 … SOF15 (not C4 / C8 / CC), SOS and the entropy-coded data to EOI; **drop APP1 … APP13, APP15 and COM** (EXIF, GPS, XMP, IPTC, comments). Read the EXIF Orientation (tag 0x0112) before dropping; when it is 2 … 8, insert a minimal APP1 EXIF holding only that tag after APP0 (so a camera file uploaded unchanged still shows upright). Width / height from SOFn. Refused (`400 PHOTO_INVALID`): no SOF, no SOS, a segment running past the end, no EOI.
-   - PNG: signature, then chunks with CRC checked (`zlib.crc32`); keep IHDR, PLTE, IDAT, IEND, tRNS, gAMA, cHRM, sRGB, iCCP, sBIT, pHYs; **drop tEXt, zTXt, iTXt, eXIf, tIME** and every other ancillary chunk; an unknown critical chunk or a bad CRC → `400 PHOTO_INVALID`. Size from IHDR.
-   - WebP: RIFF size checked; chunks VP8, VP8L, VP8X, ALPH, ICCP kept; **EXIF and XMP dropped**, their VP8X flag bits cleared, RIFF size rewritten; animated (ANIM / ANMF) refused. Size from VP8X, VP8 or VP8L.
-   - Width and height 1 … 12 000 each and ≤ 40 000 000 pixels (`400 PHOTO_INVALID`): the Manager's browser must be able to open it.
-4. One transaction with `pg_advisory_xact_lock` on `['photo', branch, user, key]` (the receipt pattern): a photo row with the same (branch, uploader, key) → its `sha256` equals the SHA-256 of the stripped bytes → `200` with that photo, nothing written; different → `409 IDEMPOTENCY_CONFLICT`.
-5. Caps (a replay never reaches them): more than 12 photos of this user uploaded in the last 24 hours and attached to no purchase → `409 TOO_MANY_UNUSED_PHOTOS` (stops a stolen login from filling the disk); free disk space below 1 GiB (`fs.statfs`) → `507 PHOTO_STORAGE_FULL`.
-6. Write the file (7.4), then insert the `purchaser_photo` row (sizes before and after stripping, pixels, SHA-256 of the stored bytes, relative path), commit. Answer `201 { photo }`.
+3. **Parse and strip metadata** (pure TypeScript, `backend/src/purchaser/domain/image-meta.ts`; no decoder, no dependency). Every refusal below is `400 PHOTO_INVALID`. Exactly (review MAJOR-3, items a – i):
+   - **(a) Stop at the end of the image.** JPEG: the output ends at the **first EOI** after the first SOS; PNG: after the **first IEND** chunk (which must have length 0); WebP: only the first `RIFF size + 8` bytes are read (`RIFF size` little-endian, ≥ 4, and `size + 8` ≤ the body). Any byte after that end (trailing data, a second image, an appended archive) is dropped and counted (`trailing_bytes`); it is never parsed and never stored.
+   - **(b) JPEG is read marker by marker.** After SOI (`FF D8` at offset 0), each step reads one marker: any number of `FF` fill bytes, then a marker byte that is not `00` and not `FF`. A segment marker is followed by its 2-byte big-endian length. After the SOS header the entropy-coded data is scanned byte by byte: `FF 00` (stuffed byte) and `FF D0` … `FF D7` (restart markers) are data, `FF FF` is fill; any other `FF xx` ends the scan and marker-by-marker reading resumes at that marker (so progressive JPEGs with DHT between scans work). The end of the input inside a scan or between markers → refused (no EOI).
+   - **(c) Segment length.** A length below 2 → refused; a segment (or PNG / WebP chunk) that runs past the end of the input (for WebP: past the RIFF end) → refused. PNG chunk lengths above 2³¹ − 1 → refused; WebP odd-sized chunks are followed by one pad byte, which must exist.
+   - **(d) Unknown markers are refused.** Allowed JPEG markers: SOI `D8` (only at offset 0), EOI `D9`, SOF0 – 3, 5 – 7, 9 – 11, 13 – 15 (`C0` – `C3`, `C5` – `C7`, `C9` – `CB`, `CD` – `CF`; exactly one, before the first SOS), DHT `C4`, DAC `CC`, DQT `DB`, DRI `DD`, SOS `DA`, APP0 – APP15 `E0` – `EF`, COM `FE`; RST `D0` – `D7` only inside entropy data. Everything else (`01` TEM, `02` – `BF`, DNL `DC`, DHP `DE`, EXP `DF`, `F0` – `FD`, a second SOI, an RST outside a scan) → refused. **Kept**: SOFn, DHT, DAC, DQT, DRI, SOS with its data, EOI; APP0 whose payload starts `JFIF\0` or `JFXX\0`; APP2 whose payload starts `ICC_PROFILE\0` (**kept, DEFAULT**: the colour profile keeps the bill's colours right and holds no personal data); APP14 whose payload starts `Adobe`. **Dropped**: APP1 (EXIF, GPS, XMP), APP3 – APP13 (IPTC is APP13), APP15, any other APP0 / APP2 / APP14, COM. A SOF height of 0 (needs DNL) → refused. PNG: IHDR first (13 bytes), CRC of every chunk checked (`zlib.crc32` over type + data); kept IHDR, PLTE, IDAT, IEND, tRNS, gAMA, cHRM, sRGB, iCCP, sBIT, pHYs; dropped tEXt, zTXt, iTXt, eXIf, tIME and every other ancillary chunk (first letter lower case); an unknown critical chunk (first letter upper case), the animation chunks acTL / fcTL / fdAT, no IDAT or no IEND → refused. WebP: first chunk VP8, VP8L or VP8X; kept VP8, VP8L, VP8X, ALPH, ICCP; dropped EXIF, XMP and unknown chunks, with the VP8X EXIF (0x08) and XMP (0x04) flag bits cleared and the RIFF size rewritten; ANIM / ANMF or the VP8X animation bit (0x02) → refused.
+   - **(e) Orientation from IFD0 only, bounded.** Read only from the first APP1 whose payload starts `Exif\0\0`: a TIFF header `II*\0` or `MM\0*`; the IFD0 offset and `2 + 12 × count` bytes of entries must lie inside that APP1 payload, with count ≤ 64; only IFD0's own entries are looked at (no next-IFD link, no Exif / GPS / interoperability sub-IFD is followed); tag `0x0112`, type SHORT (3), count 1, value 1 … 8. Anything else, or any bound not met → orientation 1 (not a refusal: the EXIF is dropped anyway).
+   - **(f) Where the orientation goes.** When it is 2 … 8, one minimal APP1 of exactly 36 bytes is inserted — `FF E1 00 22` `45 78 69 66 00 00` (`Exif\0\0`) `4D 4D 00 2A 00 00 00 08` (big-endian TIFF, IFD0 at 8) `00 01` (one entry) `01 12 00 03 00 00 00 01 00 0v 00 00` (Orientation, SHORT, 1, value v) `00 00 00 00` (no next IFD) — **directly after SOI**, or directly after the first APP0 when the file's first segment after SOI is an APP0 (JFIF must stay first). Nothing else of the EXIF survives.
+   - **(g) At most 1 000 segments.** A JPEG with more than 1 000 marker segments (restart markers inside entropy data are not segments), or a PNG / WebP with more than 1 000 chunks → refused.
+   - **(h) Fixtures** (unit tests in `backend/tests/unit/purchaser/image-meta.test.ts`; every fixture built as bytes in the test, no binary files committed): JPEG baseline with EXIF GPS + Orientation 6 (little- and big-endian); with XMP APP1, IPTC APP13, COM, APP2 ICC_PROFILE, a non-ICC APP2, APP14 Adobe, APP0 JFXX; progressive with three SOS and DHT between scans; restart markers and stuffed bytes in the scan; fill bytes before a marker; trailing garbage after EOI; a second JPEG appended; segment length 0, 1 and past the end; markers `01`, `02`, `DC`, `DE`, `F0`; a second SOI; RST outside a scan; two SOF; no SOF; no SOS; no EOI; SOF height 0; EXIF with IFD0 outside the payload, count 65, a next-IFD pointing into a loop, orientation 0 / 9 / type LONG; JPEG starting SOI APP0 (orientation APP1 goes after APP0) and starting SOI DQT (goes after SOI); 1 001 segments; PNG with tEXt / zTXt / iTXt / eXIf / tIME, a bad CRC, an unknown critical chunk, acTL, data after IEND, IHDR not first, no IEND, 1 001 chunks; WebP lossy, lossless and extended with EXIF and XMP (flags cleared, size rewritten), RIFF size larger than the body, bytes after the RIFF end, a missing pad byte, ANIM, the animation flag. Each expects the exact output bytes (or the refusal) and the counters of (i).
+   - **(i) Separate counters.** The stripper returns `{ segments, removed: { exif, xmp, iptc, comment, other_app, png_text, png_other, webp_exif, webp_xmp, webp_other }, trailing_bytes, orientation }`: `segments` (all segments / chunks read) is the only figure the limit of (g) uses; the removal counts are separate tallies. They are logged at debug level with the photo id (never any content) and asserted by the fixtures.
+   - Width and height 1 … 12 000 each and ≤ 40 000 000 pixels: the Manager's browser must be able to open it (JPEG from SOFn, PNG from IHDR, WebP from VP8X / VP8 / VP8L).
+4. One transaction: first the **per-uploader lock** `pg_advisory_xact_lock(hashtextextended('purchaser_photo_uploader:' || $user, 0))` (the insert trigger takes the same one), then `pg_advisory_xact_lock` on `['photo', branch, user, key]` (the receipt pattern): a photo row with the same (branch, uploader, key) → its `sha256` equals the SHA-256 of the stripped bytes → `200` with that photo, nothing written; different → `409 IDEMPOTENCY_CONFLICT`. Isolation READ COMMITTED (so the sums below see what a transaction that held the lock committed).
+5. Caps (a replay never reaches them; review MAJOR-1, Master decisions):
+   - **150 MiB of originals per uploader in 24 hours**: `SELECT COALESCE(sum(original_size_bytes), 0) FROM purchaser_photo WHERE uploaded_by = $1 AND created_at > now() - interval '24 hours'` plus this body's size above `PURCHASER_PHOTO_DAILY_BYTES` (157 286 400) → `409 PHOTO_DAILY_LIMIT`. The insert trigger refuses the same in the database (its fixed ceiling).
+   - **Unused photos**: every photo of this uploader created in the last 24 hours that is **not in the current revision of a SUBMITTED or RECEIVED purchase** counts — never attached, attached to a draft, removed from a purchase by a later save, or on a purchase cancelled after submit. `count ≥ PURCHASER_PHOTO_MAX_UNUSED` (12) → `409 TOO_MANY_UNUSED_PHOTOS`:
+     ```sql
+     SELECT count(*)::int AS unused FROM purchaser_photo ph
+     WHERE ph.uploaded_by = $1 AND ph.created_at > now() - interval '24 hours'
+       AND NOT EXISTS (SELECT 1 FROM purchaser_purchase p
+                       JOIN purchaser_purchase_photo pp ON pp.purchase_id = p.id AND pp.revision = p.revision AND pp.photo_id = ph.id
+                       WHERE p.id = ph.purchase_id AND p.status IN ('SUBMITTED', 'RECEIVED'));
+     ```
+   - Free disk space below `PURCHASER_PHOTO_MIN_FREE_BYTES` = **5 GiB** (`fs.statfs` of the photo folder) → `507 PHOTO_STORAGE_FULL` (the database and its dumps need the room more than photos do).
+   - At attach (8.8 – 8.10): a purchase never has more than **8** photos attached over all its revisions → `409 PHOTO_ATTACH_LIMIT` (and the attach trigger).
+6. Write the file (7.4), then insert the `purchaser_photo` row (sizes before and after stripping, pixels, SHA-256 of the stored bytes, relative path with the extension of its type — CHECK, MINOR-3), commit. Answer `201 { photo }`.
 
 ### 7.4 Storage
 
-- Folder from **`PURCHASER_PHOTO_DIR`** (absolute path; `AppOptions.purchaser.photoDir`). At start the server checks: absolute, an existing directory, writable (`fs.access W_OK`), not a symbolic link, and **not inside** `FRONTEND_DIST` nor inside the project folder. If any check fails the API still starts (POS must not stop because of photos), the photo routes answer `503 PHOTO_STORAGE_UNAVAILABLE`, and `GET /api/health/details` (Owner) shows `photo_storage: "missing" | "not_writable" | "unsafe"` [DEFAULT].
-- File path: `<dir>/<YYYY>/<MM>/<photo-uuid>.<jpg|png|webp>` (month of upload, Asia/Karachi); the database stores the relative part (CHECK: the file name is the row's id). Subfolders are created with `mkdir -p`.
+- Folder from **`PURCHASER_PHOTO_DIR`** (absolute path; `AppOptions.purchaser.photoDir`). At start the server checks: absolute, an existing directory, writable (`fs.access W_OK`), not a symbolic link, and **not inside** `FRONTEND_DIST` nor inside the project folder. If any check fails the API still starts (POS must not stop because of photos), the photo routes answer `503 PHOTO_STORAGE_UNAVAILABLE`, and `GET /api/health/details` (Owner) shows `photo_storage: "missing" | "not_writable" | "unsafe"` [DEFAULT]. A `PURCHASER_PHOTO_DAILY_BYTES` above the database ceiling (157 286 400) or a `PURCHASER_PHOTO_MAX_CONCURRENT` below 1 stops the start with a clear message (configuration error).
+- File path: `<dir>/<YYYY>/<MM>/<photo-uuid>.<jpg|png|webp>` (month of upload, Asia/Karachi); the database stores the relative part (CHECK: the file name is the row's id and the extension is its type). Subfolders are created with `mkdir -p`.
 - Written once: `open(path, 'wx', 0o640)` (exclusive create; the id is new, so it never exists), write, `fsync`, close; then the row is inserted. **No rename and no delete are needed**: a crash before the insert leaves an unreferenced file (logged, harmless). A failed insert tries `unlink` and logs if the account may not delete (7.7).
 - Files are never changed or deleted by the application; rows are never deleted (triggers).
 
 ### 7.5 Serving `GET /api/purchaser/photos/:id`
 
-- Allowed: the **uploader** (any state of his photo), or a holder of `purchaser.purchase.view_all` when the photo is attached to a **submitted** (submitted_at set) purchase of the branch. Everyone else: `404 PHOTO_NOT_FOUND` (no hint that it exists). [DEFAULT; the Store Keeper does not see photos: 16 O-1]
-- Headers: `Content-Type` = the stored type; `Content-Length`; `X-Content-Type-Options: nosniff`; `Content-Disposition: inline; filename="<purchase_number or photo>-<position>.<ext>"`; `Cache-Control: private, max-age=86400, immutable`; `ETag: "<sha256>"` (304 on `If-None-Match`); `Content-Security-Policy: default-src 'none'; sandbox`; `Cross-Origin-Resource-Policy: same-origin`. Streamed from disk; never compressed by the gzip hook (images are excluded by type).
+**Who may open a photo** (review MAJOR-5, MINOR-12; O-1). The first rule that holds allows; otherwise `404 PHOTO_NOT_FOUND` (no hint that it exists):
+
+1. **The uploader** — `uploaded_by` is the caller **and** he holds `purchaser.po.view` — any state of his photo (drafts, removed ones).
+2. **A `purchaser.purchase.view_all` holder** — the photo is in the **current revision** of a purchase of his branch whose `submitted_at` is set (SUBMITTED, RECEIVED, or cancelled after submit). A photo a later draft save removed is not shown to him.
+3. **A receiver (O-1)** — holds `receipt.create`, his role is **not** KITCHEN or STATION, the photo is in the **current revision** of a purchase of **his branch** with status **SUBMITTED**, and that purchase's PO (Inventory contract 1c, read in the same request) is **ISSUED or PARTIALLY_RECEIVED**. Once the purchase is RECEIVED or cancelled, or the PO is final, he gets 404.
+
+Purchaser-owned reference query (run on fixtures, 2.6 point 8):
+
+```sql
+-- $1 photo id, $2 caller's branch
+SELECT ph.id, ph.uploaded_by, ph.media_type, ph.size_bytes, ph.sha256, ph.storage_path,
+       p.id AS purchase_id, p.purchase_number, p.status AS purchase_status, p.submitted_at IS NOT NULL AS submitted,
+       p.purchase_order_id, pp.position AS current_position          -- NULL: not in the current revision
+FROM purchaser_photo ph
+LEFT JOIN purchaser_purchase p ON p.id = ph.purchase_id
+LEFT JOIN purchaser_purchase_photo pp ON pp.purchase_id = p.id AND pp.revision = p.revision AND pp.photo_id = ph.id
+WHERE ph.id = $1 AND ph.branch_id = $2;
+```
+
+Headers: `Content-Type` = the stored type; `Content-Length`; `X-Content-Type-Options: nosniff`; `Content-Disposition: inline; filename="<purchase_number or photo>-<position or x>.<ext>"` (ASCII only: never the Urdu item name or any typed text); **`Cache-Control: no-store`**; **no `ETag`, no `Last-Modified`, no 304** (review MINOR-1: a revoked right or a shared phone must not leave a copy in a browser cache); `Content-Security-Policy: default-src 'none'; sandbox`; `Cross-Origin-Resource-Policy: same-origin`. Streamed from disk; never compressed by the gzip hook (images are excluded by type).
+
 - A missing file on disk (restore without photos) → `410 PHOTO_FILE_MISSING` and a warning log with the id; the screens show "Photo missing on the server".
 - The page shows a photo by fetching it with the session's bearer token and `URL.createObjectURL` (CSP already allows `img-src blob:`); an `<img src="/api/…">` cannot send the token.
 
-### 7.6 Limits (all configurable by environment, defaults here) [technical]
+### 7.6 Limits (configurable by environment, defaults here) [technical; the Master's values from the review]
 
-`PURCHASER_PHOTO_MAX_BYTES` 5 242 880 (the database CHECK is the ceiling) · 4 per purchase (CHECK) · `PURCHASER_PHOTO_RATE_PER_HOUR` 60 · `PURCHASER_PHOTO_MAX_UNUSED` 12 per 24 h · `PURCHASER_PHOTO_MIN_FREE_BYTES` 1 073 741 824.
+`PURCHASER_PHOTO_MAX_BYTES` 5 242 880 (the database CHECK is the ceiling) · 4 per revision (CHECK) · 8 attached per purchase over all revisions (trigger; fixed) · `PURCHASER_PHOTO_RATE_PER_HOUR` 60 · `PURCHASER_PHOTO_MAX_CONCURRENT` 2 (server-wide) · `PURCHASER_PHOTO_MAX_UNUSED` 12 per 24 h · `PURCHASER_PHOTO_DAILY_BYTES` 157 286 400 (150 MiB per uploader per 24 h; the trigger's fixed ceiling) · `PURCHASER_PHOTO_MIN_FREE_BYTES` 5 368 709 120 (5 GiB). Worst case one stolen purchaser login can add: 150 MiB a day; three purchasers: 450 MiB a day.
 
 ### 7.7 Local server, backup and restore (changes owned by the Backend agent in this slice)
 
-1. `deploy/local-server/install.ps1`: creates `C:\ITP-ERP\data\purchaser-photos` (inside the locked-down install root; owner Administrators; SYSTEM and Administrators full; **LOCAL SERVICE `(OI)(CI)(R,W)`** — read and create / write, **no delete**: even a compromised API cannot remove bill photos); writes `PURCHASER_PHOTO_DIR=C:\ITP-ERP\data\purchaser-photos` into `erp.env` with `Set-EnvLine`. Re-running the installer keeps the folder and its files.
-2. `deploy/local-server/backup-nightly.ps1`: after the database dump succeeded, copies new photos with `robocopy "<photo dir>" "<BackupFolder>\purchaser-photos" /E /XO /R:1 /W:1 /NP /NFL /NDL` (never `/MIR`, never deletes in the target), and the same into `<CopyFolder>\purchaser-photos` when a copy folder is set. Order matters: **dump first, then photos** — every photo a dump references was on disk before its row committed and photos are never deleted, so it is in the copy. `last-backup.json` gains `photos_ok`, `photos_copied`, `photos_message`; a photo copy failure gives exit code 2 (backup written, copy failed) and `status.ps1` shows **Photos WARN**. The photo mirror is never pruned by retention (dumps of the last 14 days reference photos of any age).
-3. `deploy/local-server/restore-test.ps1`: after restoring the dump into the test database, reads `storage_path, size_bytes, sha256` of every `purchaser_photo` row from it and checks each file exists in `<BackupFolder>\purchaser-photos` with that size, and the SHA-256 of the photos of the last 7 days; prints `Photos: n checked, m missing` and fails the test when `m > 0`.
-4. Full restore (LOCAL-SERVER.md section 10): before starting the ERP on the restored database, `robocopy "<BackupFolder>\purchaser-photos" "C:\ITP-ERP\data\purchaser-photos" /E /XO`.
-5. Development (Docker) scripts `backend/scripts/backup/backup.ps1` / `backup.sh`: optional `-PhotoFolder` / `--photo-folder` mirrors photos next to the dumps the same way.
-6. Docs: **BACKUP-RESTORE.md** (new section "Bill photos": where they are, that they are private like the dumps, the mirror, the weekly USB copy includes the `purchaser-photos` folder, restore copies it back) and **LOCAL-SERVER.md** (folder table row, `PURCHASER_PHOTO_DIR` in API settings, status line, restore step, disk space: about 10 GB a year).
+1. `deploy/local-server/install.ps1` creates `C:\ITP-ERP\data\purchaser-photos` (inside the locked-down install root) and sets its rights with a new helper in `common.ps1` (review MAJOR-2):
+   ```powershell
+   # Bill photo folder: the API account (LOCAL SERVICE) may read and create, never delete or re-permission.
+   function Set-ItpPhotoFolderAcl([string]$Path) {
+       $acl = New-Object System.Security.AccessControl.DirectorySecurity
+       $acl.SetAccessRuleProtection($true, $false)             # nothing inherited from C:\ITP-ERP\data
+       $oici = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+       $none = [System.Security.AccessControl.PropagationFlags]::None
+       $only = [System.Security.AccessControl.PropagationFlags]::InheritOnly
+       $allow = [System.Security.AccessControl.AccessControlType]::Allow
+       $full = [System.Security.AccessControl.FileSystemRights]::FullControl
+       $photo = [System.Security.AccessControl.FileSystemRights]'ReadAndExecute, CreateFiles, CreateDirectories, WriteData, AppendData, WriteAttributes'
+       foreach ($sid in @($script:ItpSidSystem, $script:ItpSidAdministrators)) {
+           $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier($sid)), $full, $oici, $none, $allow)))
+       }
+       $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier($script:ItpSidLocalService)), $photo, $oici, $none, $allow)))
+       # OWNER RIGHTS (S-1-3-4), inherited by every file and folder created inside: the API account owns what it
+       # creates, and this entry replaces the owner's implicit READ_CONTROL / WRITE_DAC, so it cannot re-permission
+       # its own files to give itself Delete.
+       $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier('S-1-3-4')), $photo, $oici, $only, $allow)))
+       Set-Acl -LiteralPath $Path -AclObject $acl
+   }
+   ```
+   (`CreateFiles` and `WriteData` are the same NTFS bit, as are `CreateDirectories` and `AppendData`; both names are written so the intent is plain.) Not granted to LOCAL SERVICE or OWNER RIGHTS: Delete, DeleteSubdirectoriesAndFiles, WriteExtendedAttributes, ChangePermissions, TakeOwnership. It writes `PURCHASER_PHOTO_DIR=C:\ITP-ERP\data\purchaser-photos` into `erp.env` with `Set-EnvLine`. Re-running the installer keeps the folder and its files (the rights are re-applied; files created earlier keep their inherited entries).
+   **What this guarantees** (reworded, MAJOR-2): the API account **cannot delete** a bill photo (nor rename it away or change its permissions); it could overwrite a file's bytes (writing a new file needs WriteData), but **a change is caught by the checksum** (the row's SHA-256, checked by the restore test, point 3), and **the backup copy is never overwritten** (point 2). **The Master verifies the rights on the server PC** before the trial: `icacls` output of the folder and of a photo the API wrote, and a delete / rename / `icacls /grant` attempt as LOCAL SERVICE that must fail.
+2. `deploy/local-server/backup-nightly.ps1`: after the database dump succeeded, copies new photos with `robocopy "<photo dir>" "<BackupFolder>\purchaser-photos" /E /XC /XN /XO /R:1 /W:1 /NP /NFL /NDL` — only files not yet in the mirror are copied; a file already there is **never overwritten**, whether the source copy is changed, newer or older (never `/MIR`, never `/PURGE`, never deletes in the target; robocopy exit codes 0 – 7 are success, 8 and above failure). The same into `<CopyFolder>\purchaser-photos` when a copy folder (the weekly USB) is set. Order matters: **dump first, then photos** — every photo a dump references was on disk before its row committed and photos are never deleted, so it is in the copy. `last-backup.json` gains `photos_ok`, `photos_copied`, `photos_message`; a photo copy failure gives exit code 2 (backup written, copy failed) and `status.ps1` shows **Photos WARN**. The photo mirror is never pruned by retention (dumps of the last 14 days reference photos of any age).
+3. `deploy/local-server/restore-test.ps1`: after restoring the dump into the test database, reads `storage_path, size_bytes, sha256, created_at` of every `purchaser_photo` row from it and checks that each file exists in `<BackupFolder>\purchaser-photos` with that size; it computes the SHA-256 (`Get-FileHash -Algorithm SHA256`) of every photo created in the **last 7 days** plus a **rotating seventh of the rest** — the rows with `mod(get_byte(decode(sha256, 'hex'), 0), 7) = mod(current_date - date '1970-01-01', 7)` — so every photo is fully checked at least once a week. It prints `Photos: n present, m missing, h hashed, k changed` and fails the test when `m > 0` or `k > 0` (a changed photo is restored from an older USB copy; the Master is told).
+4. Full restore (LOCAL-SERVER.md section 10): before starting the ERP on the restored database, `robocopy "<BackupFolder>\purchaser-photos" "C:\ITP-ERP\data\purchaser-photos" /E /XC /XN /XO` (then `Set-ItpPhotoFolderAcl` again).
+5. Development (Docker) scripts `backend/scripts/backup/backup.ps1` / `backup.sh`: optional `-PhotoFolder` / `--photo-folder` mirrors photos next to the dumps the same way (no overwrite: `robocopy /XC /XN /XO`, `rsync --ignore-existing`).
+6. Docs: **BACKUP-RESTORE.md** (new section "Bill photos": where they are, that they are private like the dumps, the mirror that is never overwritten, the weekly USB copy includes the `purchaser-photos` folder, the checksum check, restore copies it back) and **LOCAL-SERVER.md** (folder table row, its rights, `PURCHASER_PHOTO_DIR` in API settings, status line, restore step, disk space: about 10 GB a year).
 
 ---
 
@@ -1250,7 +1426,7 @@ export interface LineStock {             // only with purchaser.stock.view; base
 }
 export interface AssignedOrderLine {
   purchase_order_line_id: Uuid; line_no: number;
-  item_id: Uuid; item_code: string; item_name: string; base_uom: string;
+  item_id: Uuid; item_code: string; item_name: string; item_name_ur: string | null; base_uom: string;   // item_name_ur: O-2
   brand_name: string; pack_variant_id: Uuid; pack_uom_name: string; conversion_factor: string;
   ordered_quantity: Qty; received_quantity: Qty; bought_quantity: Qty; to_buy_quantity: Qty; over_bought: boolean;
   prices?: LinePrices;                   // key ABSENT without the permission
@@ -1290,10 +1466,11 @@ export interface PurchaseRow {
   purchased_on: IsoDate; status: PurchaseStatus; payment: 'CASH' | 'CREDIT'; no_bill: boolean;
   total: Money; line_count: number; photo_count: number;
   submitted_at: IsoTime | null; received_at: IsoTime | null; updated_at: IsoTime; live_version: string;
+  back_dated: boolean;                  // O-3: purchased_on is before the Asia/Karachi date of submitted_at (false for drafts)
 }
 export interface PurchaseLine {
   id: Uuid; line_no: number; purchase_order_line_id: Uuid; pack_variant_id: Uuid;
-  item_code: string; item_name: string; brand_name: string; pack_uom_name: string;
+  item_code: string; item_name: string; item_name_ur: string | null; brand_name: string; pack_uom_name: string;
   quantity: Qty; rate: Money; amount: Money;
   on_current_po: boolean;                // false: the PO was edited and this pack is no longer on it
 }
@@ -1308,7 +1485,7 @@ export interface Purchase extends PurchaseRow {
 }
 
 export interface PoMatchingLine {
-  purchase_order_line_id: Uuid; pack_variant_id: Uuid; item_name: string; brand_name: string; pack_uom_name: string;
+  purchase_order_line_id: Uuid; pack_variant_id: Uuid; item_name: string; item_name_ur: string | null; brand_name: string; pack_uom_name: string;
   ordered_quantity: Qty; bought_quantity: Qty; bought_received_quantity: Qty; received_quantity: Qty;
   to_buy_quantity: Qty; difference_quantity: Qty; over_bought: boolean;
 }
@@ -1324,7 +1501,8 @@ export interface ReceivablePurchases {
   purchase_order_id: Uuid;
   purchases: {
     id: Uuid; purchase_number: string; purchaser_name: string; shop_name: string; shop_typed: boolean;
-    purchased_on: IsoDate; no_bill: boolean; photo_count: number; submitted_at: IsoTime;
+    purchased_on: IsoDate; back_dated: boolean; no_bill: boolean; photo_count: number; submitted_at: IsoTime;
+    photos: { id: Uuid; position: 1 | 2 | 3 | 4 }[];   // O-1: the current revision's photos, opened through 8.7 (rule 3 of 7.5)
     lines: { purchase_order_line_id: Uuid; pack_variant_id: Uuid; quantity: Qty; rate: Money }[];
   }[];
 }
@@ -1356,11 +1534,11 @@ Bytes (7.5). `404 PHOTO_NOT_FOUND`, `410 PHOTO_FILE_MISSING`, `503 PHOTO_STORAGE
 
 ### 8.8 `POST /api/purchaser/purchases` — record or start a draft (`purchaser.purchase.record`, `Idempotency-Key`)
 
-Body `PurchaseCreateInput`. → `201 Purchase` (`200` on replay). With `submit: true` all of 6.2 applies; with `false` only: PO assigned and open, lines well-formed and on the PO (duplicates refused), photos usable, ≤ 4, field formats. Writes (one transaction): PO FOR SHARE → insert header (DRAFT) → lines → attach photos (FOR UPDATE, id order) and link rows → audit CREATE → when submitting: `UPDATE status='SUBMITTED'`, audit SUBMIT, outbox `purchaser.purchase_submitted`, live `PURCHASER_PURCHASE` → retry identity.
+Body `PurchaseCreateInput`. → `201 Purchase` (`200` on replay). With `submit: true` all of 6.2 applies; with `false` only: PO assigned and open, lines well-formed and on the PO (duplicates refused), photos usable, ≤ 4, field formats. Writes (one transaction): PO FOR SHARE → insert header (DRAFT) → lines → attach photos (FOR UPDATE, id order) and link rows → audit CREATE → when submitting: `UPDATE status='SUBMITTED'`, audit SUBMIT, outbox `purchaser.purchase_submitted`, `PURCHASER_PURCHASE` live row queued (written at commit, 10.3) → retry identity.
 
 ### 8.9 `PUT /api/purchaser/purchases/:id` — save a draft (own, `purchaser.purchase.record`)
 
-Body `PurchaseSaveInput`. → `200 Purchase`. Not his / not found → 404; not DRAFT → `409 PURCHASE_NOT_DRAFT`; `revision` ≠ current → `409 PURCHASE_STALE` (with `current_revision`). Writes the header with `revision + 1` and a complete new line and photo set; audit SAVE. A photo removed from the draft stays attached to this purchase (it cannot be reused elsewhere) but is not in the new set.
+Body `PurchaseSaveInput`. → `200 Purchase`. Not his / not found → 404; not DRAFT → `409 PURCHASE_NOT_DRAFT`; `revision` ≠ current → `409 PURCHASE_STALE` (with `current_revision`); the PO no longer assigned to him → `404 PURCHASE_ORDER_NOT_FOUND`, PO final → `409 PO_NOT_OPEN` (review MINOR-5; the draft-save trigger repeats both); a new photo beyond 8 ever attached → `409 PHOTO_ATTACH_LIMIT`. Writes the header with `revision + 1` and a complete new line and photo set; audit SAVE. A photo removed from the draft stays attached to this purchase (it cannot be reused elsewhere) but is not in the new set.
 
 ### 8.10 `POST /api/purchaser/purchases/:id/submit` — `{ revision }` (own)
 
@@ -1380,7 +1558,14 @@ Body `PurchaseSaveInput`. → `200 Purchase`. Not his / not found → 404; not D
 
 ### 8.13 `GET /api/purchaser/purchase-orders/:poId/receivable` (`receipt.create`)
 
-→ `200 ReceivablePurchases`: the PO's SUBMITTED purchases (oldest first) with lines. PO not in the branch → 404; PO not open → `200` with an empty list. No photos, no reasons.
+→ `200 ReceivablePurchases`: the PO's SUBMITTED purchases (oldest first) with lines and the ids / positions of their current-revision photos (O-1). PO not in the branch → 404; PO not open → `200` with an empty list. No reasons, no note, no totals. Photo ids come from the Purchaser-owned query below; each photo is opened through 8.7 (rule 3 of 7.5):
+
+```sql
+SELECT pp.purchase_id, pp.photo_id AS id, pp.position FROM purchaser_purchase p
+JOIN purchaser_purchase_photo pp ON pp.purchase_id = p.id AND pp.revision = p.revision
+WHERE p.purchase_order_id = $1 AND p.branch_id = $2 AND p.status = 'SUBMITTED'
+ORDER BY p.submitted_at, p.id, pp.position;
+```
 
 ### 8.14 `GET /api/purchaser/purchasers` (`po.assign`)
 
@@ -1397,7 +1582,9 @@ Body `PurchaseSaveInput`. → `200 Purchase`. Not his / not found → 404; not D
 | 409 | `PO_CHANGED` | lines of an older PO revision; details `lines: AssignedOrderLine[]` (without prices / stock) |
 | 400 | `PO_LINE_NOT_ON_PO`, `DUPLICATE_PO_LINE`, `AMOUNT_TOO_LARGE` | 6.2 |
 | 400 | `SHOP_REQUIRED`, `INVALID_SHOP` | 6.2 |
-| 400 | `PURCHASE_DATE_INVALID`, `NO_BILL_REASON_REQUIRED`, `TOO_MANY_PHOTOS`, `CANCEL_REASON_REQUIRED` | 6.2, 6.3 |
+| 400 | `PURCHASE_DATE_INVALID` (details `earliest`, `latest`), `NO_BILL_REASON_REQUIRED`, `TOO_MANY_PHOTOS`, `CANCEL_REASON_REQUIRED` | 6.2, 6.3 |
+| 400 | `VALIDATION_ERROR` | also a refused (control, bidi, hidden) character in a free-text field, naming the field (MINOR-10) |
+| 409 | `PHOTO_ATTACH_LIMIT` | a purchase would have more than 8 photos attached over all its revisions |
 | 409 | `PHOTO_REQUIRED` | no photo and no "Bill nahi mila" |
 | 409 | `PHOTO_NOT_USABLE` | photo not his, or used by another purchase; details `photo_ids` |
 | 404 | `PURCHASE_NOT_FOUND` | not visible to the caller |
@@ -1413,10 +1600,11 @@ Body `PurchaseSaveInput`. → `200 Purchase`. Not his / not found → 404; not D
 | 413 | `PHOTO_TOO_LARGE` | body > 5 MiB |
 | 415 | `PHOTO_TYPE_NOT_ALLOWED` | header type not allowed or bytes differ |
 | 400 | `PHOTO_INVALID` | broken file, animated WebP, too many pixels |
-| 409 | `TOO_MANY_UNUSED_PHOTOS` | 7.3 |
-| 429 | `PHOTO_RATE_LIMITED` | 7.3 |
+| 409 | `TOO_MANY_UNUSED_PHOTOS` | 12 photos in 24 h not in the current revision of a submitted / received purchase (7.3) |
+| 409 | `PHOTO_DAILY_LIMIT` | more than 150 MiB of originals by this uploader in 24 h (7.3) |
+| 429 | `PHOTO_RATE_LIMITED` | hourly rate, or 2 uploads already being processed; `Retry-After` (7.3) |
 | 503 | `PHOTO_STORAGE_UNAVAILABLE` | folder missing / unsafe |
-| 507 | `PHOTO_STORAGE_FULL` | free space < 1 GiB |
+| 507 | `PHOTO_STORAGE_FULL` | free space < 5 GiB |
 
 ---
 
@@ -1430,13 +1618,21 @@ Body `PurchaseSaveInput`. → `200 Purchase`. Not his / not found → 404; not D
 
 ### 9.2 `PURCHASER_PO` publishing (Inventory transactions)
 
-Create-with-assignee, assign / unassign, edit (PATCH), receipt (`refreshPurchaseOrderAfterReceipt`), cancel, close: when the PO has an assignee after the change (and for the previous assignee on a change), call `appendPurchaserChanges` (10.3) at the end of the transaction. The assignee's row: `{ purchase_order_id, po_number, supplier_name, order_date, status, assigned: true, line_count, open_line_count, assigned_at }`; a former assignee's row: `{ purchase_order_id, assigned: false }`.
+Create-with-assignee, assign / unassign, edit (PATCH), receipt (`refreshPurchaseOrderAfterReceipt`), cancel, close: when the PO has an assignee after the change (and for the previous assignee on a change), **queue** the row with `queuePurchaserChange` (10.3); the transaction's `flushPendingLiveChanges` writes it right before COMMIT (review MINOR-6). The assignee's row: `{ purchase_order_id, po_number, supplier_name, order_date, status, assigned: true, line_count, open_line_count, assigned_at }`; a former assignee's row: `{ purchase_order_id, assigned: false }`.
 
 ### 9.3 Goods receipt
 
 - `goodsReceiptInputSchema` gains `purchaser_purchase_ids: z.array(z.uuid()).max(20).optional()` — unique ids; only with `purchase_order_id` (`400 PURCHASER_LINK_NEEDS_PO`, in `superRefine`). The idempotency hash covers it (whole input).
 - After `refreshPurchaseOrderAfterReceipt` and before `appendGoodsReceiptAudit`: when ids are present, `port.linkPurchases(client, auth, { goodsReceiptId, purchaseOrderId, purchaseIds })` (5.2).
 - Nothing else in receiving changes: one stock movement and one purchase record per receipt line; S-05 / S-06 tests pass unchanged.
+
+### 9.4 The item's Urdu name (O-2)
+
+- `item_master.name_ur` (migration section 2b): optional, trimmed, 1 … 120 characters; the API uses the POS `urduText(120)` rules (refused characters → `400 VALIDATION_ERROR`; empty → null); the CHECK refuses controls, U+2028 / 2029 and bidi controls.
+- `POST /api/inventory/items` (`item.create`) and `PATCH /api/inventory/items/:id` (`item.edit`) accept `name_ur: string | null`; `Item` / item list rows return `name_ur`; `inventory_audit` CREATE / UPDATE snapshots carry it. Runtime grants: INSERT / UPDATE (`name_ur`) on `item_master` (2.3).
+- Item screen (Inventory frontend): an optional field "Urdu name" (`<input lang="ur" dir="rtl">`), shown in the item detail and list in `<bdi lang="ur" dir="rtl">`.
+- Read contracts 1b and 1c return it as `item_name_ur` (5.1). It is never put in an HTTP header (`Content-Disposition`, `X-…` headers) [Master decision].
+- An optional `name_ur` column in the item import: **DEFAULT, later** (not in PUR-1).
 
 ---
 
@@ -1447,7 +1643,7 @@ Create-with-assignee, assign / unassign, edit (PATCH), receipt (`refreshPurchase
 | Type | Key / scope | Row (strict schema; ≤ 1 KB; no stock, price, amount or reason) | Who receives |
 |---|---|---|---|
 | `PURCHASER_PO` | `<po id>:<user id>`, `user_id` = that purchaser, `view_permission` `purchaser.po.view` | assignee: `purchase_order_id, po_number, supplier_name, order_date, status, assigned (true), line_count, open_line_count, assigned_at, live_version`; former assignee: `purchase_order_id, assigned (false), live_version` (database-enforced) | only `user_id`, holding `purchaser.po.view`, same branch |
-| `PURCHASER_PURCHASE` | purchase id, `user_id` = its purchaser (taken in SQL from the row), `view_permission` `purchaser.purchase.view_all` | `id, purchase_number, purchase_order_id, po_number, purchaser_id, purchaser_name, shop_name (≤ 60), shop_typed, purchased_on, status, no_bill, line_count, photo_count, submitted_at, received_at, live_version` — only submitted purchases | `view_all` holders of the branch, and its own purchaser holding `purchaser.po.view` |
+| `PURCHASER_PURCHASE` | purchase id, `user_id` = its purchaser (taken in SQL from the row), `view_permission` `purchaser.purchase.view_all` | `id, purchase_number, purchase_order_id, po_number, purchaser_id, purchaser_name, shop_name (≤ 60), shop_typed, purchased_on, back_dated, status, no_bill, line_count, photo_count, submitted_at, received_at, live_version` — only submitted purchases; never `total`, `amount`, `rate`, `lines`, `no_bill_reason`, `note`, `cancel_reason` (the database refuses them, MINOR-9) | `view_all` holders of the branch, and its own purchaser holding `purchaser.po.view` |
 
 The purchaser's **stock figures do not update live** [DEFAULT]: the order page reads them on open, on pull-to-refresh, and when a `PURCHASER_PO` event for that PO arrives (a receipt changes it). Reason: he reads stock before he leaves; a separate stock type for him would add a second visibility rule for little use.
 
@@ -1459,7 +1655,7 @@ The purchaser's **stock figures do not update live** [DEFAULT]: the order page r
 
 ### 10.3 Writer (`backend/src/platform/outbox/data-change-writer.ts`)
 
-`appendPurchaserChanges(client, branchId, { orders: { poId, userId, fields }[], purchases: { id, fields }[] })` — one named statement in the pattern of `appendPosChanges`: refuses records not marked locked (`PURCHASE_ORDER`, `PURCHASER_PURCHASE`), bumps `purchase_order.live_version` / `purchaser_purchase.live_version` with `FOR UPDATE NOWAIT`, takes each purchase's `user_id` from `purchaser_purchase.purchaser_id` in SQL (never from JS), draws the seqs, upserts (the upsert never sets `user_id` on conflict), `NOTIFY data_change`. The database guard (migration section 6) is the backstop. In an import (bulk mode) nothing here runs (imports do not touch these records).
+**Queued, written at commit** (review MINOR-6). Repositories never write purchaser live rows in the middle of a transaction: they call `queuePurchaserChange(client, branchId, { kind: 'order', poId, userId, fields } | { kind: 'purchase', id, fields })` (`record-locks.ts`, kept per client like the moved stock pairs, a later entry for the same key replacing an earlier one, cleared by `clearRecordLocks`). `flushPendingLiveChanges` (called by `withTransaction` right before COMMIT, 2.4 point 7) then calls, per branch, `appendPurchaserChanges(client, branchId, { orders: { poId, userId, fields }[], purchases: { id, fields }[] })` — one named statement in the pattern of `appendPosChanges`: refuses records not marked locked (`PURCHASE_ORDER`, `PURCHASER_PURCHASE`), bumps `purchase_order.live_version` / `purchaser_purchase.live_version` with `FOR UPDATE NOWAIT`, takes each purchase's `user_id` from `purchaser_purchase.purchaser_id` in SQL (never from JS), draws the seqs, upserts (the upsert never sets `user_id` on conflict), `NOTIFY data_change`. The database guard (migration section 6) is the backstop. In an import (bulk mode) nothing here runs (imports do not touch these records). A goods receipt that links purchases (5.2) and refreshes its PO therefore writes both its `PURCHASER_PO` and `PURCHASER_PURCHASE` rows in the same flush, after every other write of the receipt. A unit test asserts that `appendPurchaserChanges` is never called outside `flushPendingLiveChanges`, and an integration test that the rows of a receipt with linked purchases carry seqs above every other `data_change` row of that transaction.
 
 ---
 
@@ -1487,6 +1683,7 @@ The purchaser's **stock figures do not update live** [DEFAULT]: the order page r
 | Store receipt link | RECEIVE (`goods_receipt_id`) | before / after |
 | Manager link | LINK (`goods_receipt_id`) | before / after |
 | Cancel | CANCEL | before / after (reason in the row) |
+| Item Urdu name set / changed (9.4) | `inventory_audit` CREATE / UPDATE (existing) | item snapshot incl. `name_ur` |
 
 Actor id, role and session id (`auth.sessionId`) on every row. Photo uploads are recorded by their own immutable row (who, when, sizes, checksum); photo views are not audited [DEFAULT].
 
@@ -1499,20 +1696,20 @@ Actor id, role and session id (`auth.sessionId`) on every row. Photo uploads are
 - `lib/auth-types.ts`: role `PURCHASER`, label "Purchaser". `AuthGate`: a PURCHASER gets **`PurchaserShell`** (inside `SignedInApp`, so the notification bell and stream work): a top bar (title, bell, user menu with Logout) and a **bottom tab bar** "Orders" | "Purchases"; no sidebar. Phone-first (360 – 430 px wide), large touch targets (≥ 44 px), works on a desktop too. Owner / Manager keep the normal AppShell.
 - Lazy chunk `purchaser` (`app/routes.ts`): `/buy` (My orders), `/buy/orders/:poId`, `/buy/orders/:poId/new`, `/buy/purchases`, `/buy/purchases/:id`, `/buy/purchases/:id/edit`. `HomeRedirect` sends a PURCHASER to `/buy`.
 - ERP: `/purchaser-purchases` (nav "Purchaser purchases" under Purchasing, `purchaser.purchase.view_all`), PO detail tab "Purchases", the assign dialog, the receive-dialog panel.
-- Texts: English labels, with Roman Urdu helper lines for the purchaser's key actions (`<span lang="ur-Latn">`, the POS pattern); "Bill nahi mila" exactly as the owner wrote it [DEFAULT, 16 O-2]. `src/features/purchaser/messages.ts` holds them.
+- Texts (O-2, owner 2026-12-13: "English, item ke Urdu naam ke saath"): every label and message in **English**; each item shows its Urdu name next to the English name when it has one, in `<bdi lang="ur" dir="rtl">` (so a mixed line keeps its order), with an Urdu-capable font stack; never in an HTTP header. "Bill nahi mila" stays exactly as the owner wrote it (PKQ-14) [DEFAULT]. The full Urdu screen comes with UX-1 (the option's description), not in PUR-1. `src/features/purchaser/messages.ts` holds the texts.
 
 ### 13.2 My orders (`/buy`)
 
-One request (8.3); live `PURCHASER_PO` (insert / update / remove when `assigned` is false or the status is final). Each card: PO number, supplier, order date, "4 of 6 lines to buy", a Draft badge when he has drafts. Empty: "No orders yet. Ask the Manager to send you a purchase order." Network failure: keep the last list, banner "Server se rabta nahi — WiFi par aa kar dobara kholein. List <time> ki hai."
+One request (8.3); live `PURCHASER_PO` (insert / update / remove when `assigned` is false or the status is final). Each card: PO number, supplier, order date, "4 of 6 lines to buy", a Draft badge when he has drafts. Empty: "No orders yet. Ask the Manager to send you a purchase order." Network failure: keep the last list, banner "Cannot reach the server. Open it again on the restaurant WiFi. List from <time>."
 
 ### 13.3 The order (`/buy/orders/:poId`)
 
-One request (8.4). Per line: item name (and code), brand, pack ("Bag × 20 kg"), **to buy** large, then ordered / bought / received small; "More than ordered" chip when `over_bought`. With `prices`: "PO rate 4 500 · last 4 600 (12 Dec, Hafeez), 4 450 (2 Dec, Bazaar)". With `stock`: "Store: 80 kg" (and per store when more than one), "as of <read_at time>". Without the permission the area is simply absent (no "hidden" text). His purchases on this PO below (status chips). Buttons: **Record purchase** (sticky bottom), Pull to refresh. Live: a `PURCHASER_PO` event for this PO re-reads the order. When the server cannot be reached, the page keeps what it showed, with the banner of 13.2 — so a list opened before leaving stays readable in the bazaar as long as the tab is not reloaded (PKQ-12; no offline storage on plain HTTP).
+One request (8.4). Per line: item name, its Urdu name (`<bdi lang="ur" dir="rtl">`, when set) and code, brand, pack ("Bag × 20 kg"), **to buy** large, then ordered / bought / received small; "More than ordered" chip when `over_bought`. With `prices`: "PO rate 4 500 · last 4 600 (12 Dec, Hafeez), 4 450 (2 Dec, Bazaar)". With `stock`: "Store: 80 kg" (and per store when more than one), "as of <read_at time>". Without the permission the area is simply absent (no "hidden" text). His purchases on this PO below (status chips). Buttons: **Record purchase** (sticky bottom), Pull to refresh. Live: a `PURCHASER_PO` event for this PO re-reads the order. When the server cannot be reached, the page keeps what it showed, with the banner of 13.2 — so a list opened before leaving stays readable in the bazaar as long as the tab is not reloaded (PKQ-12; no offline storage on plain HTTP).
 
 ### 13.4 Record purchase (`/buy/orders/:poId/new`, `/buy/purchases/:id/edit`)
 
-- Fields top to bottom: **Shop** (search box over 8.5 with results as you type, 250 ms debounce; "Not in the list? Type the name" switches to a text field, kept as typed), **Date** (today), **Bill no.** (optional), **Cash / Credit** (segmented, Cash default), **Lines**: every PO line with quantity and rate inputs (numeric keypad, `inputmode="decimal"`); a line with an empty quantity is not sent; amount and total update locally; the PO rate or last price (when allowed) shows as a hint under the rate field, never pre-filled [DEFAULT]. **Photos**: Camera and Gallery buttons, up to 4 thumbnails with spinner / Retry / remove (7.2). **"Bill nahi mila"** checkbox; when ticked a required reason field ("Wajah likhein"). **Note** (optional; "Doosra brand / pack ho to yahan likhein").
-- Buttons: **Save purchase** (primary; `submit: true`) and **Save draft**. Disabled while photos upload; client-side checks mirror 6.2 (shop, ≥ 1 line, photo or reason) with inline messages; server errors mapped by code (`PO_CHANGED` → reload the order, keep entered quantities by pack, show "Order badal gaya — dobara dekh lein").
+- Fields top to bottom: **Shop** (search box over 8.5 with results as you type, 250 ms debounce; "Not in the list? Type the name" switches to a text field, kept as typed), **Date** (today by default; the picker offers only today − 2 … today and never before the PO date (O-3); a date before today shows "Back-dated: the record keeps both dates"), **Bill no.** (optional), **Cash / Credit** (segmented, Cash default), **Lines**: every PO line with quantity and rate inputs (numeric keypad, `inputmode="decimal"`); a line with an empty quantity is not sent; amount and total update locally; the PO rate or last price (when allowed) shows as a hint under the rate field, never pre-filled [DEFAULT]. **Photos**: Camera and Gallery buttons, up to 4 thumbnails with spinner / Retry / remove (7.2). **"Bill nahi mila"** checkbox; when ticked a required reason field ("Reason"). **Note** (optional; "Another brand or pack? Write it here"). Client-side checks refuse the same characters as the server (POS text rules, MINOR-10) with the field named.
+- Buttons: **Save purchase** (primary; `submit: true`) and **Save draft**. Disabled while photos upload; client-side checks mirror 6.2 (shop, ≥ 1 line, photo or reason) with inline messages; server errors mapped by code (`PO_CHANGED` → reload the order, keep entered quantities by pack, show "The order was changed. Please check it again."; `PURCHASE_DATE_INVALID` on a draft → "This draft is older than 2 days. Discard it and record the purchase again." with a Discard button (O-3); `PHOTO_ATTACH_LIMIT` → "Too many photos on this draft. Discard it and start again.").
 - Over-buy: before saving, when any line would make bought > ordered: confirm "More than ordered: <item> 12 of 10. Save anyway?".
 - Retry safety: one `Idempotency-Key` per form (and per photo), created when the form opens, kept until success (`newIdempotencyKey()` from `stock/receiving/idempotency.ts`, moved to `lib/` for both).
 - **Survives the idle logout**: the form (fields, line inputs, photo ids, keys) is kept in `sessionStorage` (`lib/safe-storage.ts`) under `itp.pur1.form.<poId|purchaseId>` on every change and restored after he logs in again; cleared on success. Uploaded photos are re-shown from the server (he may open his own).
@@ -1520,23 +1717,24 @@ One request (8.4). Per line: item name (and code), brand, pack ("Bag × 20 kg"),
 
 ### 13.5 My purchases (`/buy/purchases`, `/buy/purchases/:id`)
 
-List (8.12 `scope=mine`, paged 50) with status chips: Draft (grey), Submitted "Waiting for store" (amber), Received (green), Cancelled (struck). Live `PURCHASER_PURCHASE` (own rows) turns Submitted into Received while he watches. Detail: lines, photos (tap to enlarge), shop, bill no., "Bill nahi mila" reason, receipt info when received. Actions: Edit / Discard (draft), Cancel with reason (submitted).
+List (8.12 `scope=mine`, paged 50) with status chips: Draft (grey), Submitted "Waiting for store" (amber), Received (green), Cancelled (struck); each row shows the purchase date and, when `back_dated`, a "Back-dated" chip with the submit date. Live `PURCHASER_PURCHASE` (own rows) turns Submitted into Received while he watches. Detail: lines, photos (tap to enlarge), shop, bill no., "Bill nahi mila" reason, receipt info when received. Actions: Edit / Discard (draft), Cancel with reason (submitted).
 
 ### 13.6 Manager: Purchaser purchases (`/purchaser-purchases`)
 
-Tiles from `summary=true`: **To receive** (submitted), **No bill (30 days)**, **Typed shop (30 days)** — each tile sets its filter. Filters: status, purchaser, PO, date range, "No bill" only, "Typed shop" only, search. Rows: number, date, purchaser, shop (typed shown in italics with "not in list"), PO, total, status, a red **No bill** badge. Detail drawer: lines with matching, photos (lazy, blob URLs, tap to zoom), "Bill nahi mila" reason (highlighted), note, receipt link. Actions (`manage`): **Link to receipt** (picker over the PO's receipts and recent direct receipts), **Cancel** (reason). Live `PURCHASER_PURCHASE`.
+Tiles from `summary=true`: **To receive** (submitted), **No bill (30 days)**, **Typed shop (30 days)** — each tile sets its filter. Filters: status, purchaser, PO, date range, "No bill" only, "Typed shop" only, search. Rows: number, purchase date and submit date (a **Back-dated** chip when `back_dated`, O-3), purchaser, shop (typed shown in italics with "not in list"), PO, total, status, a red **No bill** badge. Detail drawer: lines with matching, photos (lazy, blob URLs, tap to zoom), "Bill nahi mila" reason (highlighted), note, receipt link. Actions (`manage`): **Link to receipt** (picker over the PO's receipts and recent direct receipts), **Cancel** (reason). Live `PURCHASER_PURCHASE`.
 
 ### 13.7 PO screens and receiving (Inventory frontend)
 
 - PO list: column "Purchaser", filter "Assigned to" (anyone / nobody / a name).
 - PO detail: "Purchaser: Aslam (since 13 Dec 10:20)" with **Assign / Change / Remove** (`po.assign`; picker from 8.14; Remove asks for confirmation). Tab **Purchases** (`view_all`): matching table (6.6) and purchase cards with photos (8.12 `purchase-orders/:poId`). Edit warns when purchaser entries exist.
 - PO create form: optional "Purchaser" picker (only with `po.assign`).
-- Receive goods dialog (`features/stock/receiving/ReceiveGoodsDialog.tsx`): with a PO chosen and `receipt.create`, the "Purchaser entries" panel and the per-line "Purchaser: qty @ rate · difference" hints of 6.4; sends `purchaser_purchase_ids`. `?purchase_order_id=` on `/receiving` opens it with that PO.
+- Receive goods dialog (`features/stock/receiving/ReceiveGoodsDialog.tsx`): with a PO chosen and `receipt.create`, the "Purchaser entries" panel with the bill photo thumbnails (O-1; blob URLs as 13.8), **every entry unticked** until the Store Keeper ticks it (MINOR-8), and the per-line "Purchaser: qty @ rate · difference" hints of 6.4; sends `purchaser_purchase_ids` = the ticked ones.
+- Item screen: the optional "Urdu name" field (9.4). `?purchase_order_id=` on `/receiving` opens it with that PO.
 - Users: role "Purchaser". Roles & permissions: PURCHASER column, the new group "Purchaser" and "Purchaser purchases".
 
 ### 13.8 Photos in the browser
 
-`src/features/purchaser/photo-pipeline.ts` (7.2), `photo-url.ts` (authenticated fetch → object URL, an in-memory cache of at most 30, revoked on unmount / logout). Thumbnails are the same image scaled by CSS (no server thumbnails).
+`src/features/purchaser/photo-pipeline.ts` (7.2), `photo-url.ts` (authenticated fetch with `cache: 'no-store'` → object URL, an in-memory cache of at most 30, revoked on unmount / logout; nothing is kept by the browser's HTTP cache, 7.5). Thumbnails are the same image scaled by CSS (no server thumbnails).
 
 ---
 
@@ -1544,14 +1742,19 @@ Tiles from `summary=true`: **To receive** (submitted), **No bill (30 days)**, **
 
 ### 14.1 Database (done here, 2.6; to become `purchaser-pur1-db-postgres.test.ts`)
 
-The 55 refusals and positive paths of 2.6 point 3, the Down refusal and exact restore, the runtime-role flow, schema isolation.
+1. The cases of 2.6 points 3 – 5 (revision 2) and revision 1's refusals, the Down refusals and exact restore, the runtime-role flow, the lock cases of point 4 (two pool clients), schema isolation.
+2. **Every value the code uses exists after all migrations** (review MAJOR-4): after `runAuthoritativeMigrate` of the whole directory, read each value list from `pg_constraint` and assert that it contains every value the code writes, taken **from the code's own constants** (not retyped): `ROLES` (`app_user_role_check`, `role_permission_role_check`), the PO audit actions, `LIVE_TOPICS` / the data-change entity types, the outbox and notification entity types of every event definition, and that every `*_actor_role_check` list allowing CASHIER allows PURCHASER. It runs on main after every merge, so a later migration that re-writes a list from a fixed text (dropping a PUR-1 value, or PUR-1 dropping another slice's) fails it. The SQL used here is in 2.6 point 6.
+3. A unit test that the migration directory is ordered as node-pg-migrate reads it and that no script or test passes `--check-order false`.
 
 ### 14.2 Backend (vitest; integration against `TEST_DATABASE_URL` in a per-run schema)
 
 1. Two purchasers: each `GET /orders` lists only his POs; the other's PO id answers 404 on every purchaser route; an unassigned PO leaves the list (live event with `assigned: false` and only the PO id, received within 1 second).
 2. **Contract test over every purchaser route and live type** (MODULE-BOUNDARIES): with and without `purchaser.stock.view` / `purchaser.price.view` (role default, and Owner DENY override taking effect on the next request): without the code the `stock` / `prices` keys are absent everywhere and no answer or event contains a balance or a system price; with it, exactly the store balances (STORE + its freezers; a KITCHEN balance never appears) and their total, and the last two receipt rates with dates plus the PO rate. His own entered rates appear in his purchases either way.
 3. Record with shop from list + 2 lines + photo → `201`, number, SUBMITTED, total = sum; PO page (`view_all`) shows it with the photo; **stock movements and purchase records unchanged** (counted before / after).
-4. Refusals: no photo and no tick → `409 PHOTO_REQUIRED`; tick without reason → `400 NO_BILL_REASON_REQUIRED`; tick with reason and no photo → `201` and listed under `no_bill=true`; line of another PO → `400`; same PO line twice → `400`; future date → `400`; PO cancelled → `409 PO_NOT_OPEN`.
+4. Refusals: no photo and no tick → `409 PHOTO_REQUIRED`; tick without reason → `400 NO_BILL_REASON_REQUIRED`; tick with reason and no photo → `201` and listed under `no_bill=true`; line of another PO → `400`; same PO line twice → `400`; PO cancelled → `409 PO_NOT_OPEN`.
+4a. **Dates (O-3)**: submit dated today, yesterday and 2 days ago → `201`, `back_dated` false / true / true, both dates in the answer, the Manager list and the live row; 3 days ago and tomorrow → `400 PURCHASE_DATE_INVALID` with `earliest` / `latest`; before the PO's order date → `400`; a draft saved with a date that later falls out of the window → submit `400`, discard `200`, a new purchase with an allowed date `201` (the window is measured at submit: tests set the date relative to the database's Asia/Karachi today).
+4b. **Text (MINOR-10)**: shop name, bill no., reason, note, cancel reason and `search` with U+202E, U+2066, U+0000 – U+001F, U+2028, a zero-width space, U+FFF9 → `400 VALIDATION_ERROR` naming the field; Urdu text with ZWNJ / RLM inside → accepted.
+4c. **Draft save (MINOR-5)**: after the PO is reassigned → `404 PURCHASE_ORDER_NOT_FOUND`; after it is cancelled or closed → `409 PO_NOT_OPEN`; discard still works.
 5. One PO line bought at two shops: "bought so far" is the sum; buying more than ordered is saved and `over_bought` is true.
 6. Typed shop: stored as typed, no supplier row created, `typed_shop=true` filter finds it; a list shop other than the PO's supplier: saved; in both cases a receipt still requires the PO's supplier (existing rule).
 7. Retry: same `Idempotency-Key` + same body → one purchase, `200` replay; different body → `409`. Photo upload replay → same id; different bytes → `409`.
@@ -1559,16 +1762,19 @@ The 55 refusals and positive paths of 2.6 point 3, the Down refusal and exact re
 9. Cancel: own submitted with reason → CANCELLED, not counted; without reason → `400`; after RECEIVED → `409`; Manager cancels another's submitted purchase; a Manager cannot see a draft (404).
 10. Receipt link: receive against the PO with `purchaser_purchase_ids` = [A] → A RECEIVED with the receipt id, B still SUBMITTED; the receipt's stock movement and purchase record exactly as before; ids of another PO / a draft / a cancelled one → `409 PURCHASE_NOT_RECEIVABLE` and **no receipt written**; ids on a direct receipt → `400 PURCHASER_LINK_NEEDS_PO`; receipt replay with the same key → same receipt, no double link.
 11. Manager link: to a receipt of the same PO and to a direct receipt → RECEIVED (`MANAGER_LINK`); to a receipt of another PO → `409 RECEIPT_NOT_LINKABLE`.
-12. Photos: a GIF, a text file named `.jpg`, a truncated JPEG, an animated WebP → refused with the right code; a 5 MiB + 1 body → `413` and the handler never ran; without `purchaser.purchase.record` → `403` before the body is read; JPEG with EXIF GPS + Orientation 6 → stored file has no GPS / XMP / comment, keeps Orientation 6, and `sha256` of the file on disk equals the row; PNG with tEXt / eXIf → removed, CRCs valid; only the uploader and `view_all` holders can open it (others and the Store Keeper: 404); response headers of 7.5; 13th unused photo in 24 h → `409`; storage folder missing → photo routes `503`, other routes fine.
+12. Photos: a GIF, a text file named `.jpg`, a truncated JPEG, an animated WebP → refused with the right code; a 5 MiB + 1 body → `413` and the handler never ran; without `purchaser.purchase.record` → `403` before the body is read; `application/json` and an empty body to the photo route → `415` from the photo plugin (MINOR-2); JPEG with EXIF GPS + Orientation 6 → stored file has no GPS / XMP / comment, keeps Orientation 6 in the 36-byte APP1 right after SOI / APP0, keeps APP2 ICC_PROFILE, ends at the first EOI, and `sha256` of the file on disk equals the row; PNG with tEXt / eXIf → removed, CRCs valid; response headers of 7.5 with `Cache-Control: no-store` and **no** `ETag` (an `If-None-Match` gets `200`, never `304`, MINOR-1); storage folder missing → photo routes `503`, other routes fine.
+12a. **Caps (MAJOR-1)**: the 13th photo in 24 h not in the current revision of a submitted / received purchase → `409 TOO_MANY_UNUSED_PHOTOS`, counting drafts' photos and photos removed by a draft save, not counting photos of submitted purchases; a draft saved many times cannot attach a 9th photo (`409 PHOTO_ATTACH_LIMIT`); 150 MiB of originals in 24 h, then one more upload → `409 PHOTO_DAILY_LIMIT`; free space below 5 GiB (statfs stubbed) → `507`; three uploads at once → one `429 PHOTO_RATE_LIMITED` with `Retry-After: 1`, and after an aborted upload the slot is free again.
+12b. **Who opens a photo (O-1, MAJOR-5, MINOR-12)**, one row per case, each `200` or `404`: uploader with `purchaser.po.view` 200 (any state), uploader whose `purchaser.po.view` an Owner denied 404; Manager (`view_all`) 200 for a current-revision photo of a SUBMITTED, a RECEIVED and a cancelled-after-submit purchase, 404 for a photo removed by a draft save and for a draft's photo; Store Keeper with `receipt.create` 200 for a current-revision photo of a SUBMITTED purchase of his branch on an ISSUED and on a PARTIALLY_RECEIVED PO; 404 for him after the purchase is RECEIVED, after it is cancelled, after the PO is closed or cancelled, for a removed photo, for a draft's photo, for another branch's photo; a KITCHEN and a STATION login granted `receipt.create` 404; a Store Keeper without `receipt.create` 404; another purchaser 404; `GET …/receivable` lists exactly the current-revision photo ids and positions.
 13. Assignment: only Owner / Manager (`po.assign`); to a Store Keeper → `409 PURCHASER_NOT_ASSIGNABLE`; on a final PO → `409 PO_NOT_OPEN`; audit ASSIGN / UNASSIGN; `po.assigned` notification only to the assignee; create with `assigned_purchaser_id` without `po.assign` → `403`.
 14. Notifications: `purchaser.purchase_submitted` reaches `receipt.create` holders (not the purchaser, not a Cashier), text has no amount or reason; "No bill" appears in the body.
-15. Live: `PURCHASER_PURCHASE` reaches `view_all` holders and the own purchaser, not another purchaser, never a Kitchen or Station login; a `data_change` row for a former assignee holds only the PO id.
+15. Live: `PURCHASER_PURCHASE` reaches `view_all` holders and the own purchaser, not another purchaser, never a Kitchen or Station login; a `data_change` row for a former assignee holds only the PO id; **no `PURCHASER_PURCHASE` row ever has a `total`, `amount`, `rate`, `lines`, `no_bill_reason`, `note` or `cancel_reason` key** (MINOR-9: checked over every row written by tests 3 – 11, and the database refuses such a row); purchaser live rows are written only at commit (MINOR-6, 10.3).
+15a. **Urdu name (O-2)**: an item with `name_ur` → `item_name_ur` in `GET /orders/:id`, `GET /purchases/:id` and the PO Purchases tab; null without it; never in a response header (the photo `Content-Disposition` stays ASCII); item create / PATCH with refused characters → `400`; the item audit carries it.
 16. Role: a PURCHASER login gets a STANDARD session (30 min idle); Owner can block price / stock per person; the permission matrix lists PURCHASER.
 17. Regression: the existing goods receipt, PO, permission, live data and notification suites pass unchanged (apart from additive fields).
 
 ### 14.3 Frontend (vitest + Testing Library, `fetch` stubbed)
 
-PurchaserShell for role PURCHASER (bottom tabs, no sidebar); My orders renders and applies `PURCHASER_PO` events (remove on `assigned: false`); the order page shows stock / prices only when the answer has them and never shows a placeholder otherwise; the form blocks Save without photo or tick, requires the reason with the tick, confirms over-buy, sends one Idempotency-Key per form and keeps it on retry, restores from sessionStorage after a simulated re-login, maps `PO_CHANGED`; photo pipeline: re-encode path (canvas mocked), fallback upload of an allowed original, refusal message for an undecodable HEIC; Manager list filters and the "No bill" badge; receive dialog: entries ticked by default, unticking removes the id, difference hint; assign dialog.
+PurchaserShell for role PURCHASER (bottom tabs, no sidebar); My orders renders and applies `PURCHASER_PO` events (remove on `assigned: false`); the order page shows stock / prices only when the answer has them and never shows a placeholder otherwise; the form blocks Save without photo or tick, requires the reason with the tick, confirms over-buy, sends one Idempotency-Key per form and keeps it on retry, restores from sessionStorage after a simulated re-login, maps `PO_CHANGED`; photo pipeline: re-encode path (canvas mocked), fallback upload of an allowed original, refusal message for an undecodable HEIC, automatic retry after `429`; the Urdu item name rendered inside `<bdi lang="ur" dir="rtl">` and absent when null; the date picker allows only today − 2 … today (not before the PO date) and the Back-dated note; the "Back-dated" chip in My purchases and the Manager list; Manager list filters and the "No bill" badge; receive dialog: **entries unticked by default**, ticking adds the id, unticking removes it, photo thumbnails shown, difference hint; item screen Urdu name field; assign dialog.
 
 ### 14.4 Speed (ADR-0021 D-03; QA states the data volume)
 
@@ -1589,44 +1795,77 @@ PurchaserShell for role PURCHASER (bottom tabs, no sidebar); My orders renders a
 
 | | Backend (`feat/pur-1-be`) | Frontend (`feat/pur-1-fe`) |
 |---|---|---|
-| Owns | `backend/migrations/202612160020_purchaser_pur1.sql` (copy 2.2 exactly), `scripts/runtime-grants.sql` (2.3); `src/purchaser/**` (api, application, domain incl. `image-meta.ts` and event schemas, persistence incl. `receipt-link.ts`, photo storage); `src/inventory/contracts/purchaser-reads.ts`, `src/inventory/application/po-receipt-link-port.ts`, PO domain / repository / service / routes (9.1, 9.2), goods receipt domain / repository (9.3), `domain/events.ts` (`po.assigned`); `src/platform/outbox/{data-change-writer,record-locks,outbox-writer}.ts`, `src/platform/live/{visibility,pg-live-source}.ts`, health details (photo storage); `src/notifications/domain/templates.ts`, worker `recipientFact`; `src/identity/domain/{permissions,user}.ts`, permission service; `app.ts` / `server.ts` wiring and `PURCHASER_PHOTO_*` config; tests 14.1, 14.2; `docs/reference/*` regenerated; deploy scripts and BACKUP-RESTORE.md / LOCAL-SERVER.md (7.7) | `src/features/purchaser/**` (types copied from 8.2, api, messages, photo pipeline, photo URL cache, form store, pages 13.2 – 13.6, `PurchaserShell`); `App.tsx`, `app/routes.ts`, `app/shell/{nav-items,HomeRedirect}.ts(x)`; `lib/{auth-types,live}.ts`, `lib/idempotency.ts` (moved); `features/purchasing/purchase-orders/*` (13.7); `features/stock/receiving/ReceiveGoodsDialog.tsx` (+ api); users and permissions screens (role); tests 14.3 |
+| Owns | `backend/migrations/202612170010_purchaser_pur1.sql` (copy 2.2 exactly; renumbered above main's highest if another slice's migration lands first, 2.2), `scripts/runtime-grants.sql` (2.3); `src/purchaser/**` (api incl. the photo plugin of 7.1, application, domain incl. `image-meta.ts` and its fixtures and event schemas, persistence incl. `receipt-link.ts`, photo storage, upload limits); `src/platform/text/plain-text.ts` (the POS text rules moved, re-exported by `pos/domain/schemas.ts` / `order-schemas.ts`, 5); `src/inventory/contracts/purchaser-reads.ts`, `src/inventory/application/po-receipt-link-port.ts`, PO domain / repository / service / routes (9.1, 9.2), goods receipt domain / repository (9.3), item domain / repository / routes and import untouched except `name_ur` (9.4), `domain/events.ts` (`po.assigned`); `src/platform/outbox/{data-change-writer,record-locks,live-flush,outbox-writer}.ts`, `src/platform/live/{visibility,pg-live-source}.ts`, health details (photo storage); `src/notifications/domain/templates.ts`, worker `recipientFact`; `src/identity/domain/{permissions,user}.ts`, permission service; `app.ts` / `server.ts` wiring and `PURCHASER_PHOTO_*` config; tests 14.1, 14.2; `docs/reference/*` regenerated; deploy scripts and BACKUP-RESTORE.md / LOCAL-SERVER.md (7.7) | `src/features/purchaser/**` (types copied from 8.2, api, messages, photo pipeline, photo URL cache, form store, pages 13.2 – 13.6, `PurchaserShell`); `App.tsx`, `app/routes.ts`, `app/shell/{nav-items,HomeRedirect}.ts(x)`; `lib/{auth-types,live}.ts`, `lib/idempotency.ts` (moved); `features/purchasing/purchase-orders/*` (13.7); `features/stock/receiving/ReceiveGoodsDialog.tsx` (+ api); the item screen's Urdu name field (9.4); users and permissions screens (role); tests 14.3 |
 | Must not touch | frontend | backend, migrations |
 | Works against | the database and this contract | this contract with `fetch` stubs (8.2 types are the agreement) |
 
-Order and checkpoints: (1) Backend lands the migration, grants, catalog and the read routes 8.3 – 8.5 first (the frontend can then run against a real server); (2) both agree the types file byte for byte with 8.2 (any change goes into this contract first); (3) integration on `feat/pur-1`: Master merges BE then FE; QA runs 14.2 – 14.4; Security reviews photo upload / serving, user-scoped live data, the named-recipient notification and the receipt port (16 M-6). **POS-5's migration must be on main before this one is applied anywhere persistent** (2.2).
+Order and checkpoints: (1) Backend lands the migration, grants, catalog and the read routes 8.3 – 8.5 first (the frontend can then run against a real server); (2) both agree the types file byte for byte with 8.2 (any change goes into this contract first); (3) integration on `feat/pur-1`: Master merges BE then FE; QA runs 14.1 – 14.4; Security reviews the build: photo upload / stripping / serving, folder rights, user-scoped live data, the named-recipient notification and the receipt port (16 M-6). **Migration order** (2.2): POS-4 `202612150010` and POS-5 `202612160010` come before this one; whichever slice lands second renumbers above main's highest at merge time; never `--check-order false`.
 
 ---
 
 ## 16. Open points (each with the default used in this contract)
 
-### 16.1 Owner (Roman Urdu question for the Master to ask; recommendation is not a rule)
+### 16.1 Owner
 
-| Id | Question | Recommended answer | Default used |
+O-1, O-2 and O-3 were **answered on 2026-12-13** (section 0, exact words). The questions as asked replaced the drafts of revision 1:
+
+| Id | Asked (exact) | Picked | Now in this contract |
 |---|---|---|---|
-| O-1 | "Store Keeper jab maal receive kare to kya woh purchaser ke bill ki photo bhi dekh sake?" | **"Haan, sirf usi PO ki entries ki"** — option description: "Ginti aur rate bill se mila sake; doosri photos nahi." | **No** (plan PUR-1: photos only to the uploader and `view_all` holders); he sees the purchaser's quantities and rates. If the owner says yes: 7.5 adds "`receipt.create` holder, purchase SUBMITTED on an open PO" (one rule, one test) |
-| O-2 | "Purchaser ki app ki zabaan kya ho?" | **"English, saath Roman Urdu madad (Recommended)"** — "Button English mein, zaroori jagah Roman Urdu line." Options: "Sirf Roman Urdu", "Urdu (اردو)" | English labels with Roman Urdu helper lines; "Bill nahi mila" as he wrote it |
-| O-3 | "Kya purchaser pichhle din ki khareed bhi app mein likh sake (aaj se pehle ki tareekh)?" | **"Haan, PO ki tareekh se aaj tak (Recommended)"** — "Agle din WiFi par entry ho sake." | Any date from the PO date to today |
+| ~~O-1~~ | "Store Keeper maal receive karte waqt purchaser ke bill ki photo dekh sake?" | "Haan, sirf us PO ki (Recommended)" — "Maal ginte waqt bill se milana aasaan." | 7.5 rule 3, 8.13, 13.7 (the revision-1 default "No" is replaced) |
+| ~~O-2~~ | "Purchaser ki phone screens kis zabaan mein hon?" | "English, item ke Urdu naam ke saath (Recommended)" — "Poori Urdu screen naye design (UX-1) ke saath." | 9.4, 13.1 (the revision-1 default "Roman Urdu helper lines" is replaced) |
+| ~~O-3~~ | "Purchaser pichle din ki khareedari aaj darj kar sake (agar kal entry bhool gaya)?" | "Haan, sirf 1-2 din purani (Recommended)" — "Asal date likhe; record mein dono dates." | 6.1, 6.2 point 5, 8.2 `back_dated`, 13.4 – 13.6 (the revision-1 default "from the PO date to today" is replaced) |
 
-PKQ-15 and PKQ-16 stay open for PUR-2 (plan B.10).
+PKQ-15 and PKQ-16 stay open for PUR-2 (plan B.10). No new owner question is raised by this revision (see M-10 for a point the Master may take to him).
 
 ### 16.2 Master / architecture
 
 | Id | Point | Default / recommendation |
 |---|---|---|
-| M-1 **[BOUNDARY]** | Record in MODULE-BOUNDARIES.md: Inventory read contracts 1c and 5; the receipt link port (Inventory → Purchaser, in-transaction); Inventory writes the `PURCHASER_PO` live row; event `po.assigned` is Inventory's (5.4) | Accept. Fallback in 5.4 if the port is refused |
+| ~~M-1~~ | MODULE-BOUNDARIES.md: Inventory read contracts 1c and 5; the receipt link port (Inventory → Purchaser, in-transaction); Inventory writes the `PURCHASER_PO` live row; event `po.assigned` is Inventory's (5.4) | **Accepted** by the Master (review MINOR-7) and recorded in MODULE-BOUNDARIES.md in this revision; the non-atomic fallback is dropped |
 | M-2 | Statuses DRAFT / SUBMITTED / RECEIVED / CANCELLED instead of the plan's RECORDED / CANCELLED (1.3) | As here |
 | M-3 | Notification kinds INFO (plan: ACTION) and the event name `po.assigned` | As here; ACTION can be added later with resolve events (PO final / unassigned; purchase received / cancelled) |
-| M-4 | Photo limit 5 MiB and 4 per purchase (plan: 2 MB) | As here; the browser normally sends < 1 MB |
+| M-4 | Photo limit 5 MiB and 4 per revision (plan: 2 MB); 8 attached per purchase; 150 MiB per uploader per 24 h; 5 GiB free-space floor (review MAJOR-1) | As here (Master's values) |
 | M-5 | Photos never attached to a purchase are kept forever (never deleted) | Keep in PUR-1; a later "unused photos older than 30 days" clean-up needs the delete right the API account does not have (7.7) — an Owner-run script if ever needed |
-| M-6 | Security design review before merge: raw-body upload, metadata stripping, serving headers, folder permissions (no delete for the API account), user-scoped live data, named-recipient notification, the receipt port | Required (C.0.4 pattern) |
-| M-7 | Migration order with POS-5 (2.2) | POS-5 merged and applied first; otherwise renumber POS-5 after `202612160020` |
+| M-6 | Security / Review of the **build** before merge: raw-body upload and the photo plugin, the metadata stripper against its fixtures, serving headers and the photo access rule, folder rights, user-scoped live data, named-recipient notification, the receipt port | Required (the design review of 734701a is done, 17) |
+| ~~M-7~~ | Migration order with POS-4 / POS-5 (2.2) | Decided (MAJOR-4): `202612170010`; whichever slice lands second renumbers above main's highest; values test 14.1 item 2 |
 | M-8 | The purchaser's stock is not live (10.1) | As here |
 | M-9 | Rate fields are not pre-filled from the PO or last price (13.4) | Hint only, so a typed rate is always his own |
+| M-10 | A purchase made **more than 2 days** before he enters it cannot carry its real date (O-3 allows 1 – 2 days); his draft out of the window is discarded and entered again (Master), but a re-entry must also be within the window | DEFAULT: the app refuses such a date; the goods still reach stock through the Store Keeper's receipt, and the Manager sees from the receipt that no purchaser entry matches it (PUR-2 matching). If the owner wants such late entries, the Master asks him (e.g. "Manager ki ijazat se purani date") — not built in PUR-1 |
+| M-11 | Upload concurrency is server-wide (2 at a time) | As the Master decided; with 1 – 3 purchasers a third upload waits about a second (the client retries `429` by itself, 7.2) |
+| M-12 | DEFAULTs added in revision 2: the JPEG colour profile (APP2 ICC_PROFILE) is kept (7.3 d); the item import gets a `name_ur` column later, not in PUR-1 (9.4); "Bill nahi mila" keeps the owner's words on English screens (13.1) | As here |
 
 ---
 
-## 17. What was verified here and what was not
+## 17. Security design review of 734701a — how each finding is applied
 
-Verified (2.6): the migration's SQL on PostgreSQL 16 (up, down, exact restore, refusals, runtime grants, schema isolation, coexistence with a stand-in POS-5, the merge-order refusal), the reference reads on fixtures, and Fastify 5.12.5's raw-body behaviour (size limit, media type, permission check before the body is read, parser scoped to the plugin).
+The independent Security / Design review of revision 1 (734701a) answered **PASS WITH NOTES**. Each finding, the Master's decision, and where this revision applies it ("tested" = run on PostgreSQL / Fastify here, 2.6; "specified" = a build obligation with its test in 14):
 
-Not verified: the speed targets (14.4) on a real data volume (no volume was loaded); the metadata stripper (specified, not written); camera / gallery / HEIC behaviour on real Android and iPhone browsers over plain HTTP; the PowerShell changes (7.7) on Windows (NTFS rights for LOCAL SERVICE without delete, robocopy flags) — the Backend agent runs `deploy/local-server/test/check-powershell.mjs` and the Master checks on the server PC; the notification worker's `recipientFact` change and the live writer statement (specified, not written).
+| Finding | Master's decision | Applied in | Status |
+|---|---|---|---|
+| **MAJOR-1** The disk caps could be bypassed through draft saves: each save could attach new photos, and only photos "attached to no purchase" counted as unused | (a) the attach trigger refuses when the purchase already has 8 attached photos (any revision); (b) every photo not in the current revision of a SUBMITTED / RECEIVED purchase counts against `PURCHASER_PHOTO_MAX_UNUSED`; (c) 150 MiB of originals per user per 24 h, checked in SQL; (d) `PURCHASER_PHOTO_MIN_FREE_BYTES` = 5 GiB | 2.2 `purchaser_guard_photo` (8 attached, row locked; 150 MiB with a per-uploader lock), index `purchaser_photo_uploader_idx`; 2.4; 7.3 step 5 (unused query, daily sum, 5 GiB); 7.6; 8.15 `PHOTO_ATTACH_LIMIT`, `PHOTO_DAILY_LIMIT`; 14.2 item 12a | Tested (SQL, locks, queries); API specified |
+| **MAJOR-2** NTFS rights: `(R,W)` for LOCAL SERVICE lets the owner of a file re-permission it (implicit WRITE_DAC) and W includes rights beyond creating; the backup mirror could be overwritten with a changed file; "even a compromised API cannot remove bill photos" over-promised | Helper granting LOCAL SERVICE ReadAndExecute, CreateFiles, CreateDirectories, WriteData, AppendData, WriteAttributes on (OI)(CI) plus an inherited OWNER RIGHTS (S-1-3-4) entry with the same rights; robocopy `/E /XC /XN /XO` for the backup mirror and the USB copy; restore test checks SHA-256 (7 days + a rotating seventh); guarantee reworded; the Master verifies on the server PC | 7.7 points 1 – 5 (`Set-ItpPhotoFolderAcl`, robocopy flags, restore-test hashing, the reworded guarantee, the Master's check) | Specified; **not run on Windows here** (18) |
+| **MAJOR-3** The metadata stripper was under-specified (where to stop, how to read the scan, bad lengths, unknown markers, orientation parsing bounds and placement, segment count, fixtures, counters) and uploads were not limited in parallel | All of (a) – (i) exactly; at most 2 uploads processed at once → `429 PHOTO_RATE_LIMITED`; APP2 ICC_PROFILE kept (DEFAULT) | 7.3 step 1 (separate hourly and concurrency limits, slot release), step 3 (a) – (i); 7.2 point 4 (client retry); 7.6; 14.2 item 12, 12a | Concurrency behaviour probed on Fastify; stripper specified (not written) |
+| **MAJOR-4** Migration order with POS-5 depended on merge luck, and a later migration that re-writes a shared list from a fixed text would silently drop PUR-1 values | Renumber to `202612170010` (after POS-4 `202612150010` and POS-5 `202612160010`); shared lists only widened relative to the current list; a DB test that every value the code uses exists after all migrations; never `--check-order false`; whichever slice lands second renumbers above main's highest at merge time | 2.2 (number, intro, header comments); 14.1 items 2 – 3; 15; 16.2 M-7 | Tested with POS-4's real migration applied first (Up, Down exact restore, values test and its negative check) |
+| **MAJOR-5** The Store Keeper's photo access (after O-1) and the `view_all` rule did not say which revision's photos, which states, or what happens after receipt | `receipt.create`; role not KITCHEN / STATION; photo in the current revision; purchase SUBMITTED in the caller's branch; PO ISSUED or PARTIALLY_RECEIVED; 404 after RECEIVED / cancel; `ReceivablePurchases.purchases[]` gains `photos {id, position}` (current revision); the same current-revision rule for `view_all` holders; tests listed | 0 (O-1), 4.2, 4.3, 7.5 (three rules, reference query), 8.2, 8.13 (query), 13.7, 14.2 item 12b | Access query and rule tested on fixtures |
+| **MINOR-1** `Cache-Control: private, max-age=86400, immutable` and ETag / 304 leave bill photos in browser caches | `Cache-Control: no-store`, no ETag / 304 | 7.5 headers; 13.8 (`cache: 'no-store'`); 14.2 item 12 | Specified |
+| **MINOR-2** The photo plugin inherited the app's JSON / text parsers and error handler | Remove inherited parsers; refuse a non-Buffer body with 415; own error handler | 7.1 | Probed on Fastify 5.12.5 |
+| **MINOR-3** Nothing tied the file extension to the stored type | CHECK: extension matches `media_type` | 2.2 `purchaser_photo_extension_is_type` | Tested |
+| **MINOR-4** The triggers read the PO without a lock, so a concurrent PO change could slip between check and commit | FOR SHARE on PO reads in the triggers | 2.2 insert, draft-save and submit branches; 2.4 point 1 | Tested (three lock cases) |
+| **MINOR-5** A draft could be saved on a PO no longer assigned to him or no longer open | Save requires the PO assigned to him and open (404 / `PO_NOT_OPEN`), also in the database | 2.2 draft-save branch; 3; 6.1; 8.9; 14.2 item 4c | Tested (DB) |
+| **MINOR-6** Purchaser live rows were written mid-transaction, so in a receipt the seq was drawn before later writes | Queue the rows and write them at commit in `flushPendingLiveChanges` | 2.4 point 7; 5.2; 9.2; 10.3 (with two tests) | Specified |
+| **MINOR-7** The receipt port needed the Master's acceptance; the fallback was not atomic | Port accepted (Inventory receipt calls the Purchaser link port in the same transaction); MODULE-BOUNDARIES additions M-1 recorded in this commit (contracts 1c and 5, the receipt → Purchaser link hook, Inventory PO transactions writing `PURCHASER_PO` rows, `po.assigned` an Inventory event); fallback dropped | 1.3; 5.2; 5.4; 16.2 M-1; `docs/architecture/MODULE-BOUNDARIES.md` (Purchaser and Inventory records) | Done (documentation) |
+| **MINOR-8** Entries ticked by default could mark purchases RECEIVED whose goods did not come | Unticked by default; the Store Keeper ticks what actually arrived | 6.4 points 2 – 3; 13.7; 14.3 | Specified |
+| **MINOR-9** Nothing asserted that the purchase live row never carries amounts or reasons | A test that `PURCHASER_PURCHASE` rows have no `total` / `rate` / `no_bill_reason` keys | 10.1; 14.2 item 15; plus a database backstop in `platform_guard_data_change_user` (also `amount`, `lines`, `note`, `cancel_reason`) | Tested (DB backstop); API test specified |
+| **MINOR-10** Free text could carry control or bidi-override characters (spoofed shop names, reasons) | Refuse them in every free-text field, reusing the POS text rules | 5 (rules moved to Platform), 6.2 point 4, 9.4, 13.4; 2.2 CHECKs `purchaser_purchase_plain_text`, `item_master_name_ur_text`; 14.2 item 4b | DB CHECKs tested; API specified |
+| **MINOR-11** The Down's hard-coded list of audit tables misses tables added by later migrations | Build the list from the database | 2.2 Down (every table of the schema with an `actor_role` column; at least 20 expected) | Tested (A and B) |
+| **MINOR-12** The uploader could open his photos without `purchaser.po.view` (e.g. after an Owner blocked him) | Uploader access also needs `purchaser.po.view` | 4.3; 7.5 rule 1; 14.2 item 12b | Specified |
+| Owner O-2 (implementation) | Nullable `item_master.name_ur` (trimmed, 1 – 120, POS text rules), runtime grants, editable on the item screen (import column later, DEFAULT), `item_name_ur` in contracts 1b / 1c, `<bdi lang="ur" dir="rtl">`, never in headers | 2.2 section 2b and Down; 2.3; 5.1; 8.2; 9.4; 12; 13 | Tested (DB, grants, contract 1b read) |
+| Owner O-3 (implementation) | `purchased_on` between Karachi today − 2 and today (API `PURCHASE_DATE_INVALID` + submit trigger; window measured at submit); keep the PO order-date floor; an out-of-window draft is cancelled and re-entered (Manager sees it); show `purchased_on` and `submitted_at` with a "Back-dated" mark | 2.2 submit branch; 3; 6.1; 6.2; 8.2 `back_dated`; 10.1; 13.4 – 13.6; 14.2 item 4a; 16.2 M-10 | Tested (DB window and floor) |
+
+---
+
+## 18. What was verified here and what was not
+
+Verified (2.6, revision 2): every changed SQL block on PostgreSQL 16.15 — Up, Down with byte-identical schema restore and identical seeds, Up again, on the 30 repository migrations and on the same plus POS-4's real `202612150010` applied first; 96 functional cases (refusals and positive paths) under the runtime role on both; 6 lock cases with two sessions on both; Down refusals (Urdu names, a Purchaser-written audit row found through the database-built list, a Purchaser user, purchases); the values test and its negative check; schema isolation; the reference reads of 5.1 (1b), 7.3, 7.5 and 8.13; Fastify 5.12.5's behaviour for the photo plugin (no inherited parsers, own error handler, 413 / 415, the concurrency slot). Revision 1's checks (734701a) stand for the unchanged blocks.
+
+Not verified: the speed targets (14.4) on a real data volume (no volume was loaded); the metadata stripper and its fixtures (specified, not written); the API layer (routes, the access rule in code, the live-row queue and flush, the notification worker's `recipientFact`) — specified, not written; camera / gallery / HEIC behaviour on real Android and iPhone browsers over plain HTTP; **the PowerShell changes (7.7) on Windows**: the NTFS rights of `Set-ItpPhotoFolderAcl` (that LOCAL SERVICE cannot delete, rename or re-permission a file it created; the OWNER RIGHTS inheritance), the robocopy `/XC /XN /XO` behaviour and exit codes, the restore-test hashing — the Backend agent runs `deploy/local-server/test/check-powershell.mjs` and **the Master verifies on the server PC**; the Store Keeper photo rule and the Urdu name in a real browser (RTL rendering, fonts).
