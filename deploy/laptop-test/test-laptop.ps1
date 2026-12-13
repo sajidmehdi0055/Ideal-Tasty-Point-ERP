@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   TEST copy of the ITP ERP on the owner's own Windows laptop: a separate database
-  itp_test in the existing Docker PostgreSQL, served on http://localhost:3100.
+  itp_test in the existing Docker PostgreSQL, served on http://127.0.0.1:3100.
   Windows PowerShell 5.1 and PowerShell 7. A normal (not administrator) PowerShell window is enough.
 
 .DESCRIPTION
@@ -11,8 +11,9 @@
   itp_test_app. backend/.env (the development settings) is never read for the test copy.
 
    1. Checks: Git, Node.js 24 with npm, Docker running, the PostgreSQL container of
-      backend/compose.yaml (started if it is stopped; it keeps its existing data), the
-      web port. Nothing is installed: a missing program is named and the script stops.
+      backend/compose.yaml (started if it is stopped; it keeps its existing data; if it
+      does not exist the script stops), the web port. Nothing is installed: a missing
+      program is named and the script stops.
    2. Code update: git fetch origin, then git merge --ff-only origin/main, only on the
       branch main and only when no tracked file is changed. Never resets, never deletes
       files (untracked files such as notes and backend\tmp stay as they are).
@@ -22,12 +23,15 @@
    4. Database: logins itp_test_owner (owns the database, runs migrations) and
       itp_test_app (the API; only the grants of backend\scripts\runtime-grants.sql) and
       the database itp_test, through "docker exec ... psql" as the container's postgres.
-   5. npm ci in backend and frontend (when the lockfile changed since the last run).
+   5. npm ci in backend and frontend (when the lockfile changed since the last run). npm ci
+      deletes and reinstalls backend\node_modules and frontend\node_modules (shared with
+      the development setup).
    6. Database migrations as itp_test_owner, then runtime-grants.sql for itp_test_app.
-   7. Only when itp_test is new (first run or -Reset): offers to create the Owner login
-      (you type the password, hidden) and to load the demo data.
-   8. Builds backend and frontend.
-   9. Starts the ERP in this window: http://localhost:3100. Ctrl+C stops it.
+   7. Offers to create the Owner login whenever itp_test has none (you type the password,
+      hidden). Offers the demo data when itp_test is new or setup was never finished
+      (.local\setup-done.stamp missing); the stamp is written once an Owner exists.
+   8. Builds backend and frontend (overwrites backend\dist and frontend\dist).
+   9. Starts the ERP in this window: http://127.0.0.1:3100. Ctrl+C stops it.
 
   Running it again later: pulls the new code, migrates, builds and starts.
 
@@ -39,13 +43,14 @@
 
 .PARAMETER Reset
   Deletes the test database itp_test and makes it new and empty (asks you to type
-  DELETE TEST first). Only itp_test, never erp_local.
+  DELETE TEST first), and deletes .local\setup-done.stamp. Only itp_test, never erp_local.
 
 .PARAMETER SkipUpdate
   Do not fetch new code from GitHub (e.g. without internet). Uses the code as it is.
 
 .PARAMETER LoadDemo
-  Load the demo data now (it is offered by itself only when the database is new).
+  Load the demo data now (it is offered by itself only when the database is new or
+  setup was never finished).
 
 .PARAMETER CleanInstall
   Run npm ci in backend and frontend even when the lockfiles did not change.
@@ -86,6 +91,8 @@ $FrontendDir = Join-Path $RepoRoot 'frontend'
 $LocalDir = Join-Path $PSScriptRoot '.local'
 $TestEnvFile = Join-Path $LocalDir 'test.env'
 $OwnerEnvFile = Join-Path $LocalDir 'owner.env'
+# Written when step 7 finished (an Owner exists, demo data loaded or declined); deleted by -Reset.
+$SetupStamp = Join-Path $LocalDir 'setup-done.stamp'
 $script:ContainerId = ''
 $script:PgPort = 5432
 $script:LastExit = 0
@@ -306,6 +313,17 @@ function Remove-TestDatabase([string]$Name) {
     [void](Invoke-AdminSql ("DROP DATABASE IF EXISTS {0} WITH (FORCE);" -f $Name))
 }
 
+# The only file this script ever deletes: .local\setup-done.stamp (for -Reset). Nothing else.
+function Remove-SetupStamp {
+    $parent = [System.IO.Path]::GetFullPath((Split-Path -Parent $SetupStamp))
+    if ($parent -ne [System.IO.Path]::GetFullPath($LocalDir) -or (Split-Path -Leaf $SetupStamp) -cne 'setup-done.stamp') {
+        throw 'SAFETY STOP: the setup stamp is not deploy\laptop-test\.local\setup-done.stamp. Nothing was deleted.'
+    }
+    if (Test-Path -LiteralPath $SetupStamp -PathType Leaf) {
+        Remove-Item -LiteralPath $SetupStamp -Force
+    }
+}
+
 # --- Files that change what runs -------------------------------------------------------------
 
 function Get-SelfHash {
@@ -374,13 +392,9 @@ try {
     $project = Get-ComposeProject
     $container = Get-PostgresContainer $project
     if (-not $container) {
-        Warn "No PostgreSQL container of '$project' yet: starting it with 'docker compose up -d postgres' in backend (it uses the existing data volume)."
-        $code = Invoke-ItpNative -FilePath 'docker' -ArgumentList @('compose', 'up', '-d', 'postgres') -WorkingDirectory $BackendDir
-        if ($code -ne 0) {
-            throw 'docker compose up failed. If it says POSTGRES_PASSWORD is missing: start PostgreSQL the way you normally do (cd backend; docker compose up -d), then run this script again.'
-        }
-        $container = Get-PostgresContainer $project
-        if (-not $container) { throw "The PostgreSQL container of '$project' was not found after docker compose up." }
+        # Not created here: "docker compose" would read backend\.env, which this script never reads.
+        Write-Host '  Roman Urdu: PostgreSQL ka container nahi mila. Pehle usay waise hi start karein jaise aap aam taur par karte hain (cd backend; docker compose up -d), phir yeh script dobara chalayein.' -ForegroundColor Yellow
+        throw 'No PostgreSQL container found. Start it the way you normally do (cd backend; docker compose up -d), then run again.'
     } elseif ($container.State -ne 'running') {
         if ($container.State -eq 'paused') { throw 'The PostgreSQL container is paused. Resume it in Docker Desktop, then run this script again.' }
         Warn "The PostgreSQL container is '$($container.State)': starting it (same container, same data)."
@@ -507,7 +521,8 @@ try {
     Assert-TestDatabaseName $TestDatabase
     if ($Reset) {
         Remove-TestDatabase $TestDatabase
-        Ok "Test database $TestDatabase deleted"
+        Remove-SetupStamp
+        Ok "Test database $TestDatabase deleted (and the setup stamp, so the Owner login and demo data are offered again)"
     }
     $existed = (Get-FirstValue (Invoke-AdminSql "SELECT count(*) FROM pg_database WHERE datname = '$TestDatabase';")) -eq '1'
     $roleSql = @'
@@ -595,10 +610,11 @@ GRANT CONNECT ON DATABASE {{DB}} TO {{APP}};
     Ok "$TestDatabase is up to date ($migrations migrations); grants for $AppRole applied"
 
     # ---------------------------------------------------------------------------------------
-    Step 'Owner login and demo data (offered only for a new test database)'
+    Step 'Owner login (when there is none) and demo data (new test database or unfinished setup)'
     $ownerCountSql = "SELECT count(*) FROM app_user WHERE role = 'OWNER' AND active;"
     $owners = [int](Get-FirstValue (Invoke-TestDbSql $ownerCountSql))
-    if ($owners -eq 0 -and ($databaseIsNew -or $LoadDemo)) {
+    $setupDone = Test-Path -LiteralPath $SetupStamp -PathType Leaf
+    if ($owners -eq 0) {
         Write-Host '  The test copy has no Owner login yet. Without one you cannot sign in.'
         Write-Host '  Use a test password (not your real one). You type it yourself; it is hidden and never stored by this script.'
         if (Read-YesNo '  Create the Owner login for the TEST copy now?' $true) {
@@ -618,15 +634,14 @@ GRANT CONNECT ON DATABASE {{DB}} TO {{APP}};
             }
             if ($owners -eq 0) { Warn 'No Owner was created. Run the script again to try once more.' } else { Ok 'Owner login created' }
         } else {
-            Warn 'No Owner created. Run the script again with -LoadDemo to be asked again.'
+            Warn 'No Owner created. Run the script again to be asked again.'
         }
-    } elseif ($owners -eq 0) {
-        Warn 'The test copy has no Owner login. Run the script with -LoadDemo to create one (and load the demo data).'
+        if ($owners -eq 0 -and $LoadDemo) { Warn 'The demo data needs an Owner login, so it was not loaded.' }
     } else {
         Ok "$owners active Owner login(s)"
     }
 
-    if ($owners -gt 0 -and ($databaseIsNew -or $LoadDemo)) {
+    if ($owners -gt 0 -and ($databaseIsNew -or -not $setupDone -or $LoadDemo)) {
         $loadIt = $true
         if (-not $LoadDemo) { $loadIt = Read-YesNo '  Load the demo data (sample items, suppliers, locations, opening stock) into the TEST copy?' $true }
         if ($loadIt) {
@@ -639,6 +654,10 @@ GRANT CONNECT ON DATABASE {{DB}} TO {{APP}};
         } else {
             Ok 'Demo data skipped (later: run the script with -LoadDemo)'
         }
+    }
+    # Step 7 is finished once an Owner exists: the demo data is then not offered again by itself.
+    if ($owners -gt 0 -and -not $setupDone) {
+        Write-ItpTextFile $SetupStamp ("setup done {0}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))
     }
 
     # ---------------------------------------------------------------------------------------
@@ -657,7 +676,9 @@ GRANT CONNECT ON DATABASE {{DB}} TO {{APP}};
         Assert-EnvFileUrl $TestEnvFile $AppRole
         Write-Host ''
         Write-Host '  ==================================================================' -ForegroundColor Green
-        Write-Host "    Open http://localhost:$Port  -  press Ctrl+C to stop" -ForegroundColor Green
+        # 127.0.0.1, not localhost: the sign-in cookie belongs to the host name (not the port), so
+        # the dev copy on localhost and this test copy would otherwise sign each other out.
+        Write-Host "    Open http://127.0.0.1:$Port  -  press Ctrl+C to stop" -ForegroundColor Green
         Write-Host "    (TEST copy, database $TestDatabase. Your real erp_local is not used.)" -ForegroundColor Green
         Write-Host '  ==================================================================' -ForegroundColor Green
         Write-Host ''

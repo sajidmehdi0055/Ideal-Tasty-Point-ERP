@@ -1,7 +1,7 @@
 # Test copy of the ERP on your own laptop
 
 This runs a **separate test copy** of the ERP on your Windows laptop, at
-**http://localhost:3100**. It is not the restaurant server install (that is
+**http://127.0.0.1:3100**. It is not the restaurant server install (that is
 `deploy/local-server`, see `docs/engineering/LOCAL-SERVER.md`).
 
 - It uses its own database **`itp_test`** inside the same Docker PostgreSQL you already have.
@@ -10,7 +10,17 @@ This runs a **separate test copy** of the ERP on your Windows laptop, at
   run and kept in `deploy/laptop-test/.local/` (ignored by Git, readable only by your Windows user).
   Nothing secret is shown on screen.
 - It installs nothing on Windows. If Node.js 24, Git or Docker is missing, it tells you what to install and stops.
-- Untracked files (your notes, `Claude outputs/`, `backend/tmp/`) are left alone. It never resets or deletes files.
+- Untracked files (your notes, `Claude outputs/`, `backend/tmp/`) are left alone, and Git never resets anything.
+  But some folders are **shared with your development setup** and are replaced: `npm ci` deletes and
+  reinstalls `backend\node_modules` and `frontend\node_modules`, and the builds overwrite `backend\dist`
+  and `frontend\dist`. (The only file the script itself deletes is `.local\setup-done.stamp`, with `-Reset`.)
+  *Roman Urdu: `npm ci` backend aur frontend ke `node_modules` folder mita kar dobara install karta hai, aur build `dist` folders ko badal deti hai; yeh folders aap ke development setup ke saath shared hain.*
+- Use **http://127.0.0.1:3100**, not `http://localhost:3100`. The browser keeps the sign-in cookie per
+  host name, not per port, so a test copy on `localhost:3100` and your development copy on `localhost`
+  would sign each other out. With `127.0.0.1` the test sign-in stays separate.
+  *Roman Urdu: localhost ki jagah 127.0.0.1 istemal karein, taake test ka sign-in development copy se alag rahe.*
+- If your `Documents` folder is synced to **OneDrive**, the folder `deploy/laptop-test/.local/`
+  (test-only passwords and secrets) is synced to OneDrive too. They are test-only, never your real ones.
 
 ## What you need
 
@@ -26,15 +36,17 @@ Open **PowerShell** (normal window, not "Run as administrator", not PowerShell I
 
 ```powershell
 cd "C:\Users\sajid mehdi\Documents\Ideal-Tasty-Point-ERP"
+git switch main
 git pull --ff-only origin main
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy\laptop-test\test-laptop.ps1
 ```
 
-The `git pull` is needed only this first time, to get the script itself. After that the script updates the code by itself.
+`git switch main` makes sure you are on the main branch. The `git pull` is needed only this first time, to get the script itself. After that the script updates the code by itself.
 
 What happens, step by step:
 
 1. Checks Git, Node.js 24, Docker and the PostgreSQL container (starts it if it is stopped; your data stays as it is), and that port 3100 is free.
+   If there is no PostgreSQL container at all, it stops: start it the way you normally do (`cd backend; docker compose up -d`), then run again.
    *Roman Urdu: Pehle script check karti hai ke Git, Node 24 aur Docker theek hain. Kuch missing ho to batati hai aur ruk jati hai.*
 2. Updates the code from GitHub (`git fetch` + fast-forward only). If you changed any ERP file yourself, it stops and does not update.
    *Roman Urdu: GitHub se naya code leti hai. Agar aap ne code ki koi file badli hai to update nahi karti, sirf batati hai.*
@@ -42,17 +54,17 @@ What happens, step by step:
    *Roman Urdu: Test ke liye alag password aur settings banti hain, screen par kabhi nazar nahi aate.*
 4. Makes the test database `itp_test` and its two logins in Docker PostgreSQL.
    *Roman Urdu: Alag test database `itp_test` banta hai. Asli `erp_local` ko haath bhi nahi lagta.*
-5. Installs the packages (`npm ci`), only when they changed.
+5. Installs the packages (`npm ci`), only when they changed. This replaces `backend\node_modules` and `frontend\node_modules`.
    *Roman Urdu: Zaroori packages install hote hain (pehli dafa kuch minute lagte hain).*
 6. Brings the test database up to date (migrations and permissions).
    *Roman Urdu: Test database ko naye version ke mutabiq update kiya jata hai.*
-7. First run only: asks **"Create the Owner login?"** - type `y`, then choose a username and a **test password** (typed hidden; not your real password).
-   Then asks **"Load the demo data?"** - type `y` to get sample items, suppliers and locations.
+7. Whenever the test database has no Owner: asks **"Create the Owner login?"** - type `y`, then choose a username and a **test password** (typed hidden; not your real password).
+   Then, on a new test database or until this step has once finished, asks **"Load the demo data?"** - type `y` to get sample items, suppliers and locations.
    *Roman Urdu: Pehli dafa Owner ka username aur test password khud type karein (password nazar nahi aata). Phir demo data ke liye `y` dabayein.*
-8. Builds the app.
+8. Builds the app (overwrites `backend\dist` and `frontend\dist`).
    *Roman Urdu: App tayyar (build) hoti hai.*
-9. Starts it. When you see **"Open http://localhost:3100 - press Ctrl+C to stop"**, open that address in Chrome or Edge and sign in with the Owner login.
-   *Roman Urdu: Browser mein http://localhost:3100 kholein aur Owner login se sign in karein. Band karne ke liye PowerShell mein Ctrl+C dabayein.*
+9. Starts it. When you see **"Open http://127.0.0.1:3100 - press Ctrl+C to stop"**, open that address in Chrome or Edge and sign in with the Owner login.
+   *Roman Urdu: Browser mein http://127.0.0.1:3100 kholein aur Owner login se sign in karein. Band karne ke liye PowerShell mein Ctrl+C dabayein.*
 
 ## Next times
 
@@ -73,8 +85,8 @@ If it says "This test script itself was updated", just run the same command once
 |---|---|
 | `-Port 3200` | Use another port (default 3100; 3000 stays free for development). |
 | `-NoStart` | Do everything but do not start the ERP. |
-| `-Reset` | Delete the **test** database `itp_test` and start fresh (you must type `DELETE TEST`). Never touches `erp_local`. |
-| `-LoadDemo` | Load the demo data (or create the Owner login) later. |
+| `-Reset` | Delete the **test** database `itp_test` (and `.local\setup-done.stamp`) and start fresh (you must type `DELETE TEST`). Never touches `erp_local`. |
+| `-LoadDemo` | Load the demo data later. |
 | `-SkipUpdate` | Do not fetch new code (e.g. no internet). |
 | `-CleanInstall` | Reinstall the packages even if nothing changed. |
 

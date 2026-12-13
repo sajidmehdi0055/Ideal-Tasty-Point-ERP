@@ -27,7 +27,8 @@
  *  9. deploy/laptop-test/test-laptop.ps1 (owner's laptop test copy): the itp_test guard is
  *     present and used before DROP DATABASE; no "npm run migrate" (it loads backend/.env);
  *     node-pg-migrate gets --envPath; no git reset / clean / checkout / stash / pull, no
- *     docker compose down / rm / volume commands, no Remove-Item of anything but nothing.
+ *     docker compose down / rm / volume commands, no Remove-Item except the one line that
+ *     deletes .local\setup-done.stamp (for -Reset), no [IO.File]::Delete.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -287,12 +288,16 @@ for (const file of files) {
       report(file, 1, "no hard-coded guard: function Assert-TestDatabaseName must refuse every name but 'itp_test'");
     }
     if (!/function Assert-SafeSql/.test(text)) report(file, 1, 'no Assert-SafeSql guard (SQL naming erp_local)');
+    if (/Remove-Item/.test(text) && !/\$SetupStamp = Join-Path \$LocalDir 'setup-done\.stamp'/.test(text)) {
+      report(file, 1, "Remove-Item: $SetupStamp must be Join-Path $LocalDir 'setup-done.stamp'");
+    }
     const laptopRules = [
       [/npm(\.cmd)?['"]?\s[^\n]*\brun['"]?,?\s*['"]?migrate\b|'run',\s*'migrate'/i, '"npm run migrate" loads backend/.env; run node-pg-migrate with --envPath'],
       [/\bgit\b[^\n]*['"\s](reset|clean|checkout|stash|pull|rebase|restore)['"\s]/i, 'destructive or implicit Git command (only fetch and merge --ff-only are allowed)'],
       [/'(reset|clean|checkout|stash|pull|rebase|restore)'/i, 'destructive or implicit Git command (only fetch and merge --ff-only are allowed)'],
       [/'down'|'rm'|'volume'|'prune'|\bcompose down\b/i, 'docker compose down / rm / volume / prune is never run by the laptop test script'],
-      [/Remove-Item\b/i, 'Remove-Item: the laptop test script never deletes files'],
+      [/Remove-Item\b(?!\s+-LiteralPath \$SetupStamp -Force\s*$)/i, 'Remove-Item: the laptop test script deletes no file but .local\\setup-done.stamp'],
+      [/::Delete\s*\(|\b(del|erase|rd|rmdir|ri)\s+[-$'"]/i, 'file deletion: the laptop test script deletes no file but .local\\setup-done.stamp'],
     ];
     code.split('\n').forEach((lineText, index) => {
       const original = text.split('\n')[index];
