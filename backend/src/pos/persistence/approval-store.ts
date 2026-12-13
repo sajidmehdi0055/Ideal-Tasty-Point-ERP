@@ -91,7 +91,7 @@ const alreadyDecided = async (db: Pick<PoolClient, 'query'>, id: string) =>
   new AppError(409, 'ALREADY_DECIDED', 'This request was already decided', { approval_request: publicRequest((await readApprovalRequests(db, [id]))[0]!) });
 
 /** POST /api/pos/approval-requests/:id/decision (2.4 "Decision APPROVE" / "REJECT"). */
-export async function decideApproval(pool: Pool, auth: AuthContext, id: string, decision: 'APPROVE' | 'REJECT', note: string | null): Promise<DecisionAnswer> {
+export async function decideApproval(pool: Pool, auth: AuthContext, id: string, decision: 'APPROVE' | 'REJECT' | 'MARK_STALE', note: string | null): Promise<DecisionAnswer> {
   let orderId: string | undefined;
   try {
     return await mapPos5Race(pool, () => withRetriedTransaction(pool, async client => {
@@ -118,6 +118,24 @@ export async function decideApproval(pool: Pool, auth: AuthContext, id: string, 
       })).rows[0]!;
       if (locked.status !== 'PENDING') throw await alreadyDecided(client, id);
       const request = { id, number: locked.number };
+      if (decision === 'MARK_STALE') {
+        // 21.8 (QA MINOR): the approver saw "The order changed" and closes the request STALE (7.3) — the locks of a
+        // REJECT; the fingerprint read after the order lock. Never an approval: an order back as it was asked is refused.
+        const now = (await client.query<{ basis: string }>({
+          name: 'pos5-fingerprint', text: 'SELECT pos_order_fingerprint($1, $2) AS basis', values: [head.order_id, head.kind !== 'DISCOUNT'],
+        })).rows[0]!.basis;
+        if (now === head.basis) {
+          throw new AppError(409, 'APPROVAL_NOT_STALE', 'The order is as it was asked: approve or reject the request', {
+            approval_request: publicRequest((await readApprovalRequests(client, [id]))[0]!),
+          });
+        }
+        await decideRequest(client, auth, { id, number: locked.number, kind: head.kind, status: 'STALE', note: null, extra: { fingerprint_now: now, marked: true } });
+        await publishCancellation(client, auth, order.id, null);
+        return {
+          kind: 'DONE' as const, approval_request: publicRequest((await readApprovalRequests(client, [id]))[0]!),
+          order: (await readOrder(client, auth.branchId, order.id))!,
+        };
+      }
       if (!approving) {
         await decideRequest(client, auth, { id, number: locked.number, kind: head.kind, status: 'REJECTED', note });
         await publishCancellation(client, auth, order.id, null);

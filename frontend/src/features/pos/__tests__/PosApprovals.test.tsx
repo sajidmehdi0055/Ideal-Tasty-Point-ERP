@@ -57,14 +57,36 @@ describe('Decision (7.2, 14.6)', () => {
     await waitFor(() => expect(stub.calls('POST', '/api/pos/approval-requests/ar13/decision')[0]?.body).toEqual({ decision: 'REJECT', note: 'Serve it' }));
   });
 
-  it('a refund request shows the requester\'s drawer; a stale request cannot be approved', async () => {
-    stubApi({ 'GET /api/pos/approval-requests/ar14': () => json(withNow(refundRequest(), { stale: true, drawer: '5465.00', figures: { ...FIGURES, refundable: '2550.00' } })) });
-    renderWithAuth(<DecisionPanel requestId="ar14" />, { role: 'MANAGER' });
+  it('a refund request shows the requester\'s drawer; a stale request cannot be approved: "Mark stale" closes it STALE (21.8)', async () => {
+    const stub = stubApi({
+      'GET /api/pos/approval-requests/ar14': () => json(withNow(refundRequest(), { stale: true, drawer: '5465.00', figures: { ...FIGURES, refundable: '2550.00' } })),
+      'POST /api/pos/approval-requests/ar14/decision': () => json({ approval_request: refundRequest({ status: 'STALE', decided_by_name: 'Bilal Khan' }), order: pos5Order() }),
+    });
+    const onDecided = vi.fn();
+    renderWithAuth(<DecisionPanel requestId="ar14" onDecided={onDecided} />, { role: 'MANAGER' });
     const panel = await screen.findByTestId('decision-panel');
     expect(within(panel).getByTestId('decision-refund')).toHaveTextContent('Cash from POS 1 drawer (drawer now Rs 5,465)');
     expect(within(panel).getByTestId('decision-summary')).toHaveTextContent('Card 500 → cash');
     expect(within(panel).getByTestId('decision-stale')).toHaveTextContent('The order changed since it was asked — it cannot be approved');
-    expect(within(panel).getByRole('button', { name: 'Approve' })).toBeDisabled();
+    expect(within(panel).queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Reject' })).toBeEnabled();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Mark stale' }));
+    await waitFor(() => expect(onDecided).toHaveBeenCalled());
+    expect(stub.calls('POST', '/api/pos/approval-requests/ar14/decision')[0]?.body).toEqual({ decision: 'MARK_STALE' });
+    expect(within(panel).getByTestId('decision-result')).toHaveTextContent('Closed: the order changed. The cashier asks again with the new figures.');
+    expect(within(panel).queryByRole('button', { name: 'Mark stale' })).not.toBeInTheDocument();
+  });
+
+  it('"Mark stale" on an order back as it was asked (409 APPROVAL_NOT_STALE) leaves the request open and reads it again (21.8)', async () => {
+    const stub = stubApi({
+      'GET /api/pos/approval-requests/ar14': () => json(withNow(refundRequest(), { stale: true })),
+      'POST /api/pos/approval-requests/ar14/decision': () => apiError(409, 'APPROVAL_NOT_STALE', 'not stale', { approval_request: refundRequest() }),
+    });
+    renderWithAuth(<DecisionPanel requestId="ar14" />, { role: 'MANAGER' });
+    const panel = await screen.findByTestId('decision-panel');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Mark stale' }));
+    expect(await within(panel).findByTestId('decision-result')).toHaveTextContent(/The order is as it was asked again. Approve or reject the request.*The request stays open./);
+    await waitFor(() => expect(stub.calls('GET', '/api/pos/approval-requests/ar14')).toHaveLength(2));
   });
 
   it('ALREADY_DECIDED is the outcome, APPROVAL_STALE closes it, the action\'s own 409 leaves it open', async () => {

@@ -63,7 +63,7 @@ export class PgPosApprovalRepository {
   }
   listRequests(query: ApprovalRequestsQuery, auth: AuthContext) { return listApprovalRequests(this.pool, auth, query); }
   getRequest(id: string, auth: AuthContext) { return getApprovalRequest(this.pool, auth, id); }
-  decide(id: string, decision: 'APPROVE' | 'REJECT', note: string | null, auth: AuthContext) { return decideApproval(this.pool, auth, id, decision, note); }
+  decide(id: string, decision: 'APPROVE' | 'REJECT' | 'MARK_STALE', note: string | null, auth: AuthContext) { return decideApproval(this.pool, auth, id, decision, note); }
   withdraw(id: string, auth: AuthContext) { return withdrawApproval(this.pool, auth, id); }
   writeOff(riderId: string, body: WriteoffBody, retry: RetryKey, auth: AuthContext) { return writeOffRider(this.pool, auth, riderId, body, retry); }
   listWriteoffs(query: WriteoffsQuery, auth: AuthContext) { return listWriteoffs(this.pool, auth, query); }

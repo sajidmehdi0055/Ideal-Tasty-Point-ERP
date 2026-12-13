@@ -105,7 +105,8 @@ export type RefundBody = z.infer<typeof refundSchema>;
 /* ---------- approval requests (6.7) ---------- */
 
 export const approvalDecisionSchema = z.object({
-  decision: z.enum(['APPROVE', 'REJECT']),
+  /** MARK_STALE (21.8): the approver closes a request whose order changed since it was asked (7.3), never approving it. */
+  decision: z.enum(['APPROVE', 'REJECT', 'MARK_STALE']),
   note: optionalNote(1, 200, 'Note'),
 }).strict();
 

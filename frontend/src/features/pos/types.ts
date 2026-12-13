@@ -752,7 +752,8 @@ export interface PendingApprovalBrief { id: string; request_number: number; kind
 /** Request bodies of 6.9 and 6.14. */
 export interface WriteoffBody { handover_ids: string[]; change_slip_ids: string[]; reason: string; expected_total: Money; before_due_confirmed?: boolean }
 export interface DebtPaymentBody { amount: Money; expected_debt: Money; note?: string }
-export interface ApprovalDecisionBody { decision: 'APPROVE' | 'REJECT'; note?: string }
+/** MARK_STALE (21.8): the approver closes a request whose order changed since it was asked (never approves it). */
+export interface ApprovalDecisionBody { decision: 'APPROVE' | 'REJECT' | 'MARK_STALE'; note?: string }
 
 /** 6.4 – 6.7 answers. */
 export type DiscountResult = { discount: Discount; order: PosOrder; approval_request?: undefined } | { approval_request: ApprovalRequest; order: PosOrder; discount?: undefined };

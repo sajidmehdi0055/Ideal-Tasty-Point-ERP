@@ -39,11 +39,12 @@ export function alreadyText(request: ApprovalRequest, me: string | null): string
 }
 
 /** The decision through the normal API, with the P1a headers when it comes from a notification (6.7, 7.1 – 7.3). */
-export async function decideRequest(request: ApprovalRequest, decision: 'APPROVE' | 'REJECT', note: string, me: string | null, notification?: NotificationLink): Promise<{ result: Result; request: ApprovalRequest | null }> {
+export async function decideRequest(request: ApprovalRequest, decision: 'APPROVE' | 'REJECT' | 'MARK_STALE', note: string, me: string | null, notification?: NotificationLink): Promise<{ result: Result; request: ApprovalRequest | null }> {
   try {
     const text = note.trim();
-    const answer = await decideApprovalRequest(request.id, { decision, ...(text ? { note: text } : {}) }, notification);
-    const done = decision === 'APPROVE' ? (answer.refund ? `Approved · Refund ${answer.refund.refund_number}` : 'Approved') : 'Rejected';
+    const answer = await decideApprovalRequest(request.id, { decision, ...(text && decision !== 'MARK_STALE' ? { note: text } : {}) }, notification);
+    const done = decision === 'APPROVE' ? (answer.refund ? `Approved · Refund ${answer.refund.refund_number}` : 'Approved')
+      : decision === 'MARK_STALE' ? 'Closed: the order changed. The cashier asks again with the new figures.' : 'Rejected';
     return { result: { tone: 'success', text: done }, request: answer.approval_request };
   } catch (error) {
     if (error instanceof ApiError) {
@@ -79,7 +80,7 @@ export function DecisionPanel({
   const [request, setRequest] = useState<ApprovalRequest | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [token, setToken] = useState(0);
-  const [busy, setBusy] = useState<'APPROVE' | 'REJECT' | null>(null);
+  const [busy, setBusy] = useState<'APPROVE' | 'REJECT' | 'MARK_STALE' | null>(null);
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState('');
   const [result, setResult] = useState<Result | null>(null);
@@ -111,7 +112,7 @@ export function DecisionPanel({
   const print = request.now?.unpaid_bill_printed ?? request.unpaid_bill_printed;
   const noteProblem = note.trim().length > NOTE_MAX ? `Use at most ${NOTE_MAX} characters.` : null;
 
-  async function decide(decision: 'APPROVE' | 'REJECT') {
+  async function decide(decision: 'APPROVE' | 'REJECT' | 'MARK_STALE') {
     if (!request || noteProblem) return;
     setBusy(decision);
     const outcome = await decideRequest(request, decision, note, user.display_name, notification);
@@ -176,7 +177,7 @@ export function DecisionPanel({
       ) : null}
       {stale && pending ? (
         <p role="alert" className="rounded-control border-2 border-danger-600 bg-danger-50 px-3 py-2 text-[13.5px] font-bold text-danger-700" data-testid="decision-stale">
-          The order changed since it was asked — it cannot be approved; ask the cashier to send it again.
+          The order changed since it was asked — it cannot be approved. Mark it stale: the cashier asks again with the new figures.
         </p>
       ) : null}
       {result ? (
@@ -199,9 +200,16 @@ export function DecisionPanel({
               </>
             ) : (
               <>
-                <Button onClick={() => void decide('APPROVE')} loading={busy === 'APPROVE'} disabled={busy !== null || stale} className="min-h-11">
-                  Approve
-                </Button>
+                {stale ? (
+                  // 21.8 (QA MINOR): a changed order cannot be approved; the approver closes the request STALE (7.3).
+                  <Button variant="danger" onClick={() => void decide('MARK_STALE')} loading={busy === 'MARK_STALE'} disabled={busy !== null} className="min-h-11">
+                    Mark stale
+                  </Button>
+                ) : (
+                  <Button onClick={() => void decide('APPROVE')} loading={busy === 'APPROVE'} disabled={busy !== null} className="min-h-11">
+                    Approve
+                  </Button>
+                )}
                 <Button variant="secondary" onClick={() => setRejecting(true)} disabled={busy !== null} className="min-h-11">
                   Reject
                 </Button>

@@ -311,6 +311,8 @@ export function describePos5(error: ApiError): string | null {
     }
     case 'APPROVAL_STALE':
       return 'The order changed since it was asked; it cannot be approved. Ask the cashier to send it again.';
+    case 'APPROVAL_NOT_STALE':
+      return 'The order is as it was asked again. Approve or reject the request.';
     case 'ORDER_ALREADY_PAID':
       return details.bill !== undefined ? 'This order is already paid. After payment, money goes back only by a refund of the bill.' : null;
     case 'ORDER_CANCELLED':

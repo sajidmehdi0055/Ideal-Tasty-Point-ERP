@@ -186,6 +186,31 @@ describe('21.6 Security MINOR-3: the waiting request is reduced for anyone but i
   });
 });
 
+describe('21.8 QA MINOR: the approver marks a changed request STALE', () => {
+  it('MARK_STALE closes a request whose order changed (200, STALE, the resolve); on an unchanged order 409 APPROVAL_NOT_STALE and it stays PENDING', async () => {
+    const order = await f.send('Cashier', f.takeaway([ITEM(m.mango.size, 1, '300.00')], '300.00'));
+    const ask = async () => (await post('Cashier', `/api/pos/orders/${order.id}/discounts`,
+      { line_id: null, kind: 'AMOUNT', value: '10', reason: 'Regular customer', expected_amount: '10' }, key())).json().approval_request;
+    const decide = (id: string, body: Json) => post('Manager', `/api/pos/approval-requests/${id}/decision`, body);
+    const first = await ask();
+    const notStale = await decide(first.id, { decision: 'MARK_STALE' });
+    expect([notStale.statusCode, notStale.json().error, notStale.json().approval_request.status]).toEqual([409, 'APPROVAL_NOT_STALE', 'PENDING']);
+    // Items added while it waits make it stale (7.3).
+    await h.ok('Cashier', 'POST', `/api/pos/orders/${order.id}/lines`, { menu_version: '1', expected_batch_total: '300.00', lines: [ITEM(m.mango.size, 1, '300.00')] },
+      201, { 'idempotency-key': key() });
+    expect((await h.ok('Manager', 'GET', `/api/pos/approval-requests/${first.id}`)).json().now).toMatchObject({ stale: true });
+    const marked = await decide(first.id, { decision: 'MARK_STALE' });
+    expect(marked.statusCode).toBe(200);
+    expect(marked.json().approval_request).toMatchObject({ status: 'STALE', decided_by_name: urdu(100) });
+    expect(marked.json().order).toMatchObject({ pending_approval: null });
+    expect((await h.admin.query(`SELECT action, after_data FROM pos_money_audit WHERE entity_id = $1 ORDER BY occurred_at DESC LIMIT 1`, [first.id])).rows[0])
+      .toMatchObject({ action: 'STALE', after_data: { status: 'STALE', marked: true } });
+    expect((await decide(first.id, { decision: 'MARK_STALE' })).json().error).toBe('ALREADY_DECIDED');
+    expect((await post('Cashier', `/api/pos/approval-requests/${first.id}/decision`, { decision: 'MARK_STALE' })).statusCode).toBe(403);
+    expect((await cancel('Manager', order.id, { scope: 'ORDER', reason: 'QA cleanup', expected_amount: '600' })).statusCode).toBe(201);
+  });
+});
+
 describe('the day close (last)', () => {
   it('21.1 QA F1: the long-named Manager closes the day with 3 long OPEN spares: 200, each live row ≤ 1 024 bytes', async () => {
     await longSpare();
