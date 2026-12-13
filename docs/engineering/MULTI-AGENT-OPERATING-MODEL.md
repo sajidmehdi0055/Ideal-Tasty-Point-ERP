@@ -57,7 +57,7 @@ Parallel assignment is encouraged only where safe: non-overlapping file/module o
 
 ## Independent QA and review
 
-A major coding task requires separate implementation, QA/testing, code review, and security review agents; the implementer is never the final approver of their own work (AGENT-ROLES.md, REVIEW-WORKFLOW.md, DEFINITION-OF-DONE.md). "The implementer reports it passes" is preliminary evidence only — the Manager requires actual executed test/review evidence before treating a check as PASSED, per TASK-HANDOFF-PROTOCOL.md.
+A major coding task requires an implementation agent separate from its QA/testing and code/security review; QA and Security / Review may be one combined independent agent except for money-related changes, which keep separate QA and Security / Review agents (AGENTS.md "Standing merge authority", gate 4; owner decision 2026-12-14); the implementer is never the final approver of their own work (AGENT-ROLES.md, REVIEW-WORKFLOW.md, DEFINITION-OF-DONE.md). "The implementer reports it passes" is preliminary evidence only — the Manager requires actual executed test/review evidence before treating a check as PASSED, per TASK-HANDOFF-PROTOCOL.md.
 
 ## Escalation policy
 
@@ -135,4 +135,4 @@ Subagents exist to make a task correct and independently verified — not to run
 - Stops a task at its acceptance criteria — no unrequested extra polish, alternate implementations, or "while I'm here" refactors (this restates AGENTS.md guardrail 6, not a new rule).
 - Reports actual token/agent usage in the completion report only when the owner asks; otherwise keeps the report to the required fields.
 
-This is a discipline expectation, not a quality shortcut: required tests, checks, and independent review (above) are never skipped or thinned to save tokens.
+This is a discipline expectation, not a quality shortcut: required tests, checks, and independent review (above) are never skipped or thinned to save tokens (combining QA and Security / Review into one independent agent where AGENTS.md gate 4 allows it is not thinning).
