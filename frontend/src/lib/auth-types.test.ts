@@ -51,12 +51,15 @@ describe('fakeUser defaults follow ADR-0015 starting values', () => {
     expect(userWith(['item.view']).role).toBe('STORE_KEEPER');
   });
 
-  it('the catalog fixture has the 69 codes (ADR-0015 + ADR-0018 + data.import ADR-0017 + 5 requisition codes and 3 count codes ADR-0019 + 4 POS-1 codes + 7 POS-2 codes + 11 POS-3 codes + 7 POS-4 codes), 4 of them Owner only', () => {
-    expect(ALL_CODES).toHaveLength(69);
-    expect(new Set(ALL_CODES).size).toBe(69);
+  it('the catalog fixture has the 79 codes (ADR-0015 + ADR-0018 + data.import ADR-0017 + 5 requisition codes and 3 count codes ADR-0019 + 4 POS-1 codes + 7 POS-2 codes + 11 POS-3 codes + 7 POS-4 codes + 10 POS-5 codes), 6 of them Owner only', () => {
+    expect(ALL_CODES).toHaveLength(79);
+    expect(new Set(ALL_CODES).size).toBe(79);
     expect(PERMISSION_CATALOG.filter(item => item.owner_only).map(item => item.code)).toEqual([
       'supplier.deactivate',
       'location.deactivate',
+      // POS-5 (pos-5-contract 4.1): OWNER_ONLY_CODES.
+      'pos.refund.cash_alert',
+      'pos.writeoff.alert',
       'users.manage',
       'data.import',
     ]);
