@@ -84,6 +84,11 @@ function SignedInApp() {
           <Route path="/stock/demands/:id" element={<Screens.DemandDetailPage />} />
           <Route path="/stock/counts" element={<Screens.StockCountsPage />} />
           <Route path="/stock/counts/:id" element={<Screens.StockCountPage />} />
+          {/* RCP-1 / PRD-0 (docs/engineering/rcp-1-prd-0-contract.md 12). */}
+          <Route path="/stock/recipes" element={<Screens.RecipesListPage />} />
+          <Route path="/stock/recipes/:targetId" element={<Screens.RecipeEditorPage />} />
+          <Route path="/stock/recipe-approvals" element={<Screens.RecipeApprovalsPage />} />
+          <Route path="/stock/batches" element={<Screens.BatchesPage />} />
           <Route path="/admin/users" element={<Screens.UsersPage />} />
           <Route path="/admin/permissions" element={<Screens.RolesPermissionsPage />} />
           <Route path="/admin/import" element={<Screens.DataImportPage />} />

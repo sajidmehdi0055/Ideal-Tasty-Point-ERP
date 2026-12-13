@@ -1,7 +1,7 @@
 import { useId, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Button, Input, Select, type SelectOption } from '../../../design-system/components';
 import {
-  PRIMARY_ITEM_TYPES, PRIMARY_ITEM_TYPE_LABELS, GENERIC_BRAND, KITCHEN_APPROVAL_HELP_URDU, KITCHEN_APPROVAL_LABEL, type ItemInput,
+  PRIMARY_ITEM_TYPES, PRIMARY_ITEM_TYPE_LABELS, GENERIC_BRAND, KITCHEN_APPROVAL_HELP_URDU, KITCHEN_APPROVAL_LABEL, WIP_APPROVAL_WARNING, WIP_APPROVAL_WARNING_URDU, type ItemInput,
 } from '../types';
 import { validateItemForm, type ItemFieldErrors } from '../validation';
 
@@ -123,6 +123,13 @@ export function ItemForm({
           demand. Store-to-store moves are not affected.
           {canSetKitchenApproval ? '' : ' Only someone who may edit items can change this.'}
         </p>
+        {needsApproval && values.primary_item_type === 'WIP_SEMI_FINISHED' ? (
+          // RCP-1 12.7 (owner PKQ-72): a warning only; the tick is still allowed.
+          <p role="note" data-testid="wip-approval-warning" className="ml-[26px] rounded-control bg-warning-50 px-3 py-2 text-xs leading-[17px] text-warning-700">
+            <span className="block font-semibold">{WIP_APPROVAL_WARNING_URDU}</span>
+            {WIP_APPROVAL_WARNING}
+          </p>
+        ) : null}
       </div>
       <div className="flex justify-end gap-2 pt-2">
         <Button type="button" variant="secondary" onClick={onCancel} disabled={submitting}>

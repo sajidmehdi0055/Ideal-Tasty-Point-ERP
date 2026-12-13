@@ -58,6 +58,13 @@ export interface StockMovementRow extends StockMovement {
   item_name: string;
   base_uom: string;
   location_name: string;
+  /**
+   * RCP-1 / PRD-0 8.8: the batch number (`PB-000123`) of a PRODUCTION_OUTPUT /
+   * PRODUCTION_REVERSAL row ("the row's document reference"). The field name
+   * is not fixed in the contract's shapes (8.2): optional until the Master
+   * confirms it.
+   */
+  batch_number?: string | null;
 }
 
 /** Server filters of the movements list; `cursor` asks for the page after an earlier one. */

@@ -1,0 +1,173 @@
+import { useEffect, useId, useState, type KeyboardEvent } from 'react';
+import { unitLabel } from '../../lib/format';
+import { listItems } from '../items/api';
+import { describeStockError } from '../stock/format';
+import type { RecipeLine } from './types';
+
+/** The stock item of an editor line (contract 12.2: code, name, type badge, base unit). */
+export interface PickedItem {
+  id: string;
+  code: string;
+  name: string;
+  type: RecipeLine['item_type'];
+  base_uom: string;
+}
+
+export const ITEM_TYPE_SHORT: Record<RecipeLine['item_type'], string> = {
+  RAW_MATERIAL: 'Raw',
+  WIP_SEMI_FINISHED: 'WIP',
+  FINISHED_SELLING_PRODUCT: 'Finished',
+  DIRECT_PURCHASE_SALE: 'Direct sale',
+};
+
+/** WIP highlighted (R-110: dough, gravy, marinated chicken are the prepared items). */
+export function TypeBadge({ type }: { type: RecipeLine['item_type'] }) {
+  const wip = type === 'WIP_SEMI_FINISHED';
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center rounded-full px-1.5 py-px text-[10.5px] font-bold ${
+        wip ? 'bg-primary-600 text-white' : 'bg-canvas-sunken text-ink-secondary'
+      }`}
+      data-testid={`type-${type}`}
+    >
+      {ITEM_TYPE_SHORT[type]}
+    </span>
+  );
+}
+
+const LIMIT = 20;
+const DELAY_MS = 250;
+
+/**
+ * Stock item picker of a recipe line: `GET /api/inventory/items?search=&active=true`
+ * (only active items; the server stays the guard, 409 RECIPE_ITEM_INACTIVE).
+ */
+export function RecipeItemPicker({
+  value,
+  onChange,
+  label,
+  error,
+  disabled = false,
+}: {
+  value: PickedItem | null;
+  onChange: (item: PickedItem | null) => void;
+  label: string;
+  error?: string | undefined;
+  disabled?: boolean;
+}) {
+  const listId = useId();
+  const [text, setText] = useState(value ? `${value.name} · ${value.code}` : '');
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const [answer, setAnswer] = useState<{ term: string; items: PickedItem[]; error?: string } | null>(null);
+  const term = value ? '' : text.trim().slice(0, 100);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    let ignore = false;
+    const timer = window.setTimeout(() => {
+      listItems({ search: term, active: true, limit: LIMIT })
+        .then(page => {
+          if (ignore) return;
+          setAnswer({
+            term,
+            items: page.items.map(item => ({ id: item.id, code: item.item_code, name: item.item_name, type: item.primary_item_type, base_uom: item.base_uom })),
+          });
+        })
+        .catch((reason: unknown) => {
+          if (!ignore) setAnswer({ term, items: [], error: describeStockError(reason) });
+        });
+    }, DELAY_MS);
+    return () => {
+      ignore = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, term]);
+
+  const items = answer?.term === term ? answer.items : [];
+  const status = answer?.term !== term ? 'Searching items…' : answer.error ? answer.error : items.length === 0 ? 'No active item matches.' : null;
+
+  function choose(item: PickedItem) {
+    onChange(item);
+    setText(`${item.name} · ${item.code}`);
+    setOpen(false);
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!open) {
+        setOpen(true);
+        return;
+      }
+      if (items.length === 0) return;
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      setActive(index => (index + step + items.length) % items.length);
+    } else if (event.key === 'Enter' && open) {
+      event.preventDefault();
+      const item = items[active];
+      if (item) choose(item);
+    } else if (event.key === 'Escape' && open) {
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+    }
+  }
+
+  return (
+    <div className="relative">
+      <div className="flex items-center gap-1.5">
+        <input
+          type="text"
+          role="combobox"
+          aria-label={label}
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-invalid={error ? true : undefined}
+          autoComplete="off"
+          placeholder="Search stock item…"
+          value={text}
+          disabled={disabled}
+          onChange={event => {
+            setText(event.target.value);
+            if (value) onChange(null);
+            setActive(-1);
+            setOpen(true);
+          }}
+          onClick={() => setOpen(true)}
+          onKeyDown={onKeyDown}
+          onBlur={() => setOpen(false)}
+          className={`h-9 w-full min-w-0 rounded-control border bg-canvas px-2.5 text-[13px] text-ink outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100 disabled:bg-canvas-muted ${
+            error ? 'border-danger-600' : 'border-line-strong'
+          }`}
+        />
+        {value ? <TypeBadge type={value.type} /> : null}
+      </div>
+      {open ? (
+        <div onMouseDown={event => event.preventDefault()} className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-control border border-line bg-canvas shadow-modal">
+          <ul id={listId} role="listbox" aria-label="Stock items" className="max-h-56 overflow-y-auto py-1">
+            {items.map((item, index) => (
+              <li
+                key={item.id}
+                role="option"
+                aria-selected={index === active}
+                onClick={() => choose(item)}
+                onMouseEnter={() => setActive(index)}
+                className={`flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-[13px] ${index === active ? 'bg-canvas-muted' : ''}`}
+              >
+                <TypeBadge type={item.type} />
+                <span className="min-w-0 flex-1 truncate font-medium text-ink">{item.name}</span>
+                <span className="shrink-0 text-xs text-ink-muted">
+                  {item.code} · {unitLabel(item.base_uom)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {status ? <p role="status" className="border-t border-line px-2.5 py-1.5 text-xs text-ink-muted">{status}</p> : null}
+        </div>
+      ) : null}
+      {error ? <p role="alert" className="mt-1 text-xs font-medium text-danger-600">{error}</p> : null}
+    </div>
+  );
+}
