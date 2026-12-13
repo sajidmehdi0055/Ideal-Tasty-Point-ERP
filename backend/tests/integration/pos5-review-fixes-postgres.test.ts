@@ -36,6 +36,7 @@ beforeAll(async () => {
   await h.setUp();
   await h.addUser('Manager', 'MANAGER');
   await h.addUser('Cashier', 'CASHIER');
+  await h.addUser('Cashier2', 'CASHIER');
   ({ m } = await f.setUpMenu());
   await h.addUser('PizzaScreen', 'STATION', { department: m.pizzaDept });
   // 100-character Urdu names for the Manager and the screen (display_name ≤ 100).
@@ -155,6 +156,33 @@ describe('21.5 Security MINOR-2: removing a discount follows the order\'s state'
     expect([cancelled.statusCode, cancelled.json().error]).toEqual([409, 'ORDER_CANCELLED']);
     expect((await h.admin.query(`SELECT status FROM pos_discount WHERE id = $1`, [discountId])).rows[0].status).toBe('ACTIVE');
     await f.closeOwnShift('Cashier');
+  });
+});
+
+describe('21.6 Security MINOR-3: the waiting request is reduced for anyone but its requester and the approvers', () => {
+  it('in the order and in 409 APPROVAL_PENDING: full for the requester and a Manager, reduced for another Cashier', async () => {
+    const order = await f.send('Cashier', f.takeaway(f.seventeen(), '1700.00'));
+    const body = { line_id: null, kind: 'PERCENT', value: '10', reason: 'Regular customer', expected_amount: '170' };
+    const asked = await post('Cashier2', `/api/pos/orders/${order.id}/discounts`, body, key());
+    expect(asked.statusCode).toBe(202);
+    const request = asked.json().approval_request;
+    expect(asked.json().order.approval_request).toMatchObject({ id: request.id, reason: 'Regular customer', amount: '170.00' });
+    const reduced = { id: request.id, request_number: request.request_number, kind: 'DISCOUNT', status: 'PENDING', requested_by_name: 'Cashier2 Person',
+      created_at: request.created_at };
+    const seen = async (who: string) => (await h.ok(who, 'GET', `/api/pos/orders/${order.id}`)).json().approval_request;
+    expect(await seen('Cashier')).toEqual(reduced);
+    expect(await seen('Cashier2')).toMatchObject({ id: request.id, reason: 'Regular customer', summary: expect.any(String) });
+    expect(await seen('Manager')).toMatchObject({ id: request.id, reason: 'Regular customer', amount: '170.00' });
+    const other = await post('Cashier', `/api/pos/orders/${order.id}/discounts`, body, key());
+    expect([other.statusCode, other.json().error, other.json().approval_request]).toEqual([409, 'APPROVAL_PENDING', reduced]);
+    const own = await post('Cashier2', `/api/pos/orders/${order.id}/discounts`, body, key());
+    expect([own.statusCode, own.json().error, own.json().approval_request.reason]).toEqual([409, 'APPROVAL_PENDING', 'Regular customer']);
+    await f.openShift('Cashier', m.counter, '0');
+    const pay = await f.payLater('Cashier', order.id, f.payment('1700.00', [f.cash('1700.00')]));
+    expect([pay.statusCode, pay.json().error, pay.json().approval_request]).toEqual([409, 'APPROVAL_PENDING', reduced]);
+    await f.closeOwnShift('Cashier');
+    expect((await post('Cashier2', `/api/pos/approval-requests/${request.id}/withdraw`, {})).statusCode).toBe(200);
+    expect((await cancel('Manager', order.id, { scope: 'ORDER', reason: 'QA cleanup', expected_amount: '1700' })).statusCode).toBe(201);
   });
 });
 

@@ -310,6 +310,18 @@ describe('Order detail on the Counter (14.1, 14.6)', () => {
     expect(await within(screen.getByTestId('order-money')).findByRole('button', { name: 'Ask for discount' })).toBeInTheDocument();
   });
 
+  it('21.6: another cashier\'s waiting request comes reduced: who asked and when, no amount or reason, no Withdraw; Pay stays blocked', async () => {
+    const reduced = { id: 'ar12', request_number: 12, kind: 'DISCOUNT' as const, status: 'PENDING' as const, requested_by_name: 'Bilal', created_at: '2026-12-13T09:00:00.000Z' };
+    await openDetail(pos5Order({ pending_approval: 'DISCOUNT', approval_request: reduced }), 'CASHIER', 'REQUEST');
+    const panel = screen.getByTestId('waiting-panel');
+    expect(panel).toHaveTextContent('Waiting for approval');
+    expect(panel).toHaveTextContent('Discount (AR-12)');
+    expect(within(panel).getByTestId('waiting-reduced')).toHaveTextContent(/^Asked by Bilal at \d{2}:\d{2}$/);
+    expect(panel).not.toHaveTextContent('Regular customer');
+    expect(within(panel).queryByRole('button', { name: 'Withdraw' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pay' })).toBeDisabled();
+  });
+
   it('shows the outcome: REJECTED with the note, STALE with "Ask again" (the dialog pre-filled)', async () => {
     const stale = pos5Order({ approval_request: approvalRequest({ status: 'STALE', decided_by_name: 'Ahmed', decided_at: '2026-12-13T09:05:00.000Z' }) });
     const { user } = await openDetail(stale, 'CASHIER', 'REQUEST');

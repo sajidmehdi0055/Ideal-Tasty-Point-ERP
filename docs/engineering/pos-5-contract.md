@@ -2936,7 +2936,7 @@ interface PosOrder extends PosOrderRow {
   discounts: Discount[];                  // oldest first, ACTIVE and REMOVED
   cancellations: Cancellation[];          // oldest first
   refunds: RefundBrief[];                 // oldest first
-  approval_request: ApprovalRequest | null;   // the PENDING one, else the newest (reduced to { id, request_number, kind, status } without the kind's request or approve code)
+  approval_request: ApprovalRequest | null;   // the PENDING one, else the newest (reduced to { id, request_number, kind, status, requested_by_name, created_at } unless the caller is its requester or holds the kind's approve code — 21.6)
 }
 
 interface Discount {
@@ -3209,6 +3209,7 @@ Approve compares `pos_order_fingerprint(order, kind ≠ DISCOUNT)` (read after t
 
 - Approvers (approve code of the kind): the whole request with its money and reason, in-app (C.0.4 exception, as POS-3 O-10); title and body never carry amounts or the reason (11).
 - The requester: his own requests (list, the order detail, the waiting panel).
+- Anyone else who sees the order (another cashier, a holder of only the request code): the request reduced to `{ id, request_number, kind, status, requested_by_name, created_at }` — in `PosOrder.approval_request` and in the details of `409 APPROVAL_PENDING` (21.6).
 - A refund to a credit customer: the customer's name only to a holder of `customer.view` (POS-3 credit view); otherwise "Credit (udhaar) 850".
 
 ---
@@ -3941,3 +3942,7 @@ The full summary and reason stay on the request (the approval screen reads them)
 ### 21.5 Security MINOR-2 — removing a discount follows the order's state
 
 `POST /api/pos/discounts/:id/remove` now refuses, after the order lock and in the same order as giving a discount: paid → `409 ORDER_ALREADY_PAID`; **cancelled whole → `409 ORDER_CANCELLED`**; any hand-over → `409 ALREADY_HANDED_OVER`; **a PENDING POS-3 credit request → `409 CREDIT_APPROVAL_PENDING`** (`credit_request`; removing the discount would change the bill the approver is looking at); a PENDING approval request → `409 APPROVAL_PENDING`. 6.4.1 and the 2.4 row are amended. Integration test in `pos5-review-fixes-postgres.test.ts` (the discount stays ACTIVE).
+
+### 21.6 Security MINOR-3 (Master decision: reduce) — the waiting request outside its requester and approvers
+
+`PosOrder.approval_request` and the `approval_request` in the details of **`409 APPROVAL_PENDING`** (every route that answers it: discount, cancel, refund, pay later, Pay & Send, add items, hand-over, delivery-charge change, unpaid print, decisions) are shown in full only to the **requester** and to holders of the **kind's approve code**; anyone else — another cashier holding only the request code included — gets **`{ id, request_number, kind, status, requested_by_name, created_at }`** (no amount, action, reason, summary or figures). Before, any holder of the kind's request code saw the whole request. Built in `credit-view.ts` (`seesApproval`, `viewApprovalRequest`; `withCreditView` now also narrows APPROVAL_PENDING and wraps the hand-over route); the requester is told from others through a side table kept beside each public request object (`pos5-sql.ts` `requesterOf`), so no user id goes out in an answer. 6.2 and 7.4 are amended. Frontend: `ApprovalRequestRef` gains `requested_by_name` and `created_at`; the waiting panel shows "Asked by Bilal at 14:05" for a reduced request (no Withdraw; Pay stays blocked). Tests: integration (order read by the requester, another Cashier and a Manager; 409 APPROVAL_PENDING on discount and pay later) and the waiting panel.

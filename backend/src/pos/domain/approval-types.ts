@@ -104,8 +104,11 @@ export interface ApprovalRequest {
     unpaid_bill_printed: UnpaidBillPrinted | null;
   };
 }
-/** PosOrder.approval_request for a caller without the kind's request or approve code. */
-export type ApprovalRequestRef = Pick<ApprovalRequest, 'id' | 'request_number' | 'kind' | 'status'>;
+/**
+ * PosOrder.approval_request (and the request in 409 APPROVAL_PENDING) for a caller who is neither the requester nor
+ * a holder of the kind's approve code (21.6, Security MINOR-3, Master decision): no amount, action, reason or figures.
+ */
+export type ApprovalRequestRef = Pick<ApprovalRequest, 'id' | 'request_number' | 'kind' | 'status' | 'requested_by_name' | 'created_at'>;
 
 /** The reduced Cashier shape of a waiting request (day close; no amount, action, reason or figures). */
 export interface PendingApprovalBrief {

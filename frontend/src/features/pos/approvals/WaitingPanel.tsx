@@ -102,6 +102,12 @@ export function WaitingPanel({
           {full.summary} · asked by {full.requested_by_name} at {formatTime(full.created_at)} · {full.reason}
         </p>
       ) : null}
+      {!full && pending ? (
+        // 21.6: another cashier's request is shown reduced — who asked and when, no amount or reason.
+        <p className="text-[13px] text-ink" data-testid="waiting-reduced">
+          Asked by {request.requested_by_name} at {formatTime(request.created_at)}
+        </p>
+      ) : null}
       {pending && cashRefund ? <p className="text-[12.5px] font-semibold text-warning-700">Keep your shift open: the cash is paid from your drawer when approved.</p> : null}
       {pending ? <p className="text-[12.5px] text-ink-secondary">No payment or hand-over until an Owner or Manager decides.</p> : null}
       <div className="flex flex-wrap gap-2">

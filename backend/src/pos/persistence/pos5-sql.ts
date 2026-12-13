@@ -360,10 +360,18 @@ export async function readApprovalRequests(db: Db, ids: string[]): Promise<(Appr
   return result;
 }
 
+/**
+ * Who asked each public request object (pos-5-contract.md 21.6, Security MINOR-3): kept beside the object, never
+ * in it, so the caller's view can tell the requester from others without the user id going out in an answer.
+ */
+const requesters = new WeakMap<object, string>();
+export const requesterOf = (request: object): string | undefined => requesters.get(request);
+
 /** The public shape (the internal columns dropped). */
 export const publicRequest = (request: ApprovalRequest & { _db?: ApprovalRequestDb }): ApprovalRequest => {
-  const { _db: _internal, ...shape } = request;
-  void _internal;
+  const { _db: internal, ...shape } = request;
+  const requester = internal?.requested_by ?? requesters.get(request);
+  if (requester) requesters.set(shape, requester);
   return shape;
 };
 

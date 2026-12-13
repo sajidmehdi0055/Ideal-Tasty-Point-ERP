@@ -66,7 +66,8 @@ export class RiderService {
     const key = idempotencyKeyOf(keyHeader);
     const riderId = idOf(id, riderNotFound);
     const input = handoverSchema.parse(body);
-    return this.repository.handOver(riderId, input, { key, hash: requestHash(`HANDOVER:${riderId}`, body) }, auth)
+    // 21.6: a refusal 409 APPROVAL_PENDING carries the waiting request in the caller's view.
+    return withCreditView(auth, () => this.repository.handOver(riderId, input, { key, hash: requestHash(`HANDOVER:${riderId}`, body) }, auth))
       .then(answer => ({ ...answer, customer_bills: answer.customer_bills.map(receipt => viewReceipt(auth, receipt)) }));
   }
 

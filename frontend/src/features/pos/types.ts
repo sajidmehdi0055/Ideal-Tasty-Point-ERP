@@ -226,7 +226,7 @@ export interface PosOrder extends PosOrderRow {
   discounts: Discount[];                  // oldest first, ACTIVE and REMOVED
   cancellations: Cancellation[];          // oldest first
   refunds: RefundBrief[];                 // oldest first
-  approval_request: ApprovalRequest | ApprovalRequestRef | null;   // the PENDING one, else the newest (reduced to { id, request_number, kind, status } without the kind's request or approve code)
+  approval_request: ApprovalRequest | ApprovalRequestRef | null;   // the PENDING one, else the newest (reduced to ApprovalRequestRef unless the caller asked it or holds the kind's approve code, 21.6)
   /** POS-5 (20 b): the newest unpaid-bill print of the order (M-3), REST only — not on the POS_ORDER live row. */
   unpaid_bill_printed: { printed_at: string; total: Money } | null;
 }
@@ -715,9 +715,12 @@ export interface ApprovalRequest {
           lines: { line_id: string; label: string; stage: CancelStage }[];   // each line's stage now (MINOR-4)
           unpaid_bill_printed: { printed_at: string; total: Money } | null };  // the newest print now (M-3)
 }
-/** `PosOrder.approval_request` for a caller without the kind's request or approve code (6.2). */
-export type ApprovalRequestRef = Pick<ApprovalRequest, 'id' | 'request_number' | 'kind' | 'status'>;
-/** True when the request carries its action and figures (not the reduced `{ id, request_number, kind, status }`). */
+/**
+ * `PosOrder.approval_request` (and the request of `409 APPROVAL_PENDING`) for a caller who is neither its requester
+ * nor a holder of the kind's approve code (6.2, 21.6): no amount, action, reason or figures.
+ */
+export type ApprovalRequestRef = Pick<ApprovalRequest, 'id' | 'request_number' | 'kind' | 'status' | 'requested_by_name' | 'created_at'>;
+/** True when the request carries its action and figures (not the reduced `ApprovalRequestRef`). */
 export function isFullApprovalRequest(request: ApprovalRequest | ApprovalRequestRef): request is ApprovalRequest {
   return 'action' in request;
 }

@@ -1,6 +1,8 @@
 import { hasPermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
+import type { ApprovalRequest, ApprovalRequestRef } from '../domain/approval-types.js';
 import type { PosOrder } from '../domain/order-types.js';
+import { requesterOf } from '../persistence/pos5-sql.js';
 import type { Bill, CreditRequest, CreditRequestRef, Receipt } from '../domain/pay-types.js';
 import type { RiderHandoverBrief, RiderHandoverRef } from '../domain/rider-types.js';
 
@@ -33,20 +35,28 @@ export function riderHandoverRef(handover: RiderHandoverBrief | RiderHandoverRef
 }
 
 /**
- * POS-5 (pos-5-contract.md 6.2): `PosOrder.approval_request` for a caller
- * without the kind's request or approve code is `{ id, request_number, kind, status }`.
+ * POS-5 (pos-5-contract.md 6.2, 21.6 — Security MINOR-3, Master decision "reduce"): an approval request is shown in
+ * full only to its requester and to holders of the kind's approve code; anyone else (another cashier with the request
+ * code included) gets `{ id, request_number, kind, status, requested_by_name, created_at }` — in
+ * `PosOrder.approval_request` and in the details of `409 APPROVAL_PENDING`.
  */
-export const seesApproval = (auth: AuthContext, kind: string) =>
-  hasPermission(auth, `pos.${kind.toLowerCase()}.approve`) || hasPermission(auth, `pos.${kind.toLowerCase()}.request`);
+export const seesApproval = (auth: AuthContext, request: Pick<ApprovalRequest, 'kind'>) =>
+  hasPermission(auth, `pos.${request.kind.toLowerCase()}.approve`) || requesterOf(request) === auth.userId;
+
+export function viewApprovalRequest<T extends ApprovalRequest | ApprovalRequestRef>(auth: AuthContext, request: T): T | ApprovalRequestRef {
+  if (seesApproval(auth, request)) return request;
+  return {
+    id: request.id, request_number: request.request_number, kind: request.kind, status: request.status,
+    requested_by_name: request.requested_by_name, created_at: request.created_at,
+  };
+}
 
 export function viewOrder<T extends Pick<PosOrder, 'credit_request'> & Partial<Pick<PosOrder, 'rider_handover' | 'approval_request'>>>(auth: AuthContext, order: T): T {
   let view = order;
   if (!seesCredit(auth) && view.credit_request !== null) view = { ...view, credit_request: creditRequestRef(view.credit_request) };
   if (!seesRiders(auth) && view.rider_handover) view = { ...view, rider_handover: riderHandoverRef(view.rider_handover) };
   const request = view.approval_request;
-  if (request && !seesApproval(auth, request.kind)) {
-    view = { ...view, approval_request: { id: request.id, request_number: request.request_number, kind: request.kind, status: request.status } };
-  }
+  if (request && !seesApproval(auth, request)) view = { ...view, approval_request: viewApprovalRequest(auth, request) };
   return view;
 }
 
@@ -65,8 +75,9 @@ export function viewReceipt<T extends Receipt | null>(auth: AuthContext, receipt
 
 /** Applies the view to the `order`, `bill` and `receipt` of an answer (the fields it has). */
 export function viewAnswer<T extends { order?: unknown; bill?: Bill | null; receipt?: Receipt | null }>(auth: AuthContext, answer: T): T {
-  if (seesCredit(auth) && seesRiders(auth)) return answer;
   const order = answer.order;
+  const request = isOrder(order) ? (order as Partial<Pick<PosOrder, 'approval_request'>>).approval_request : null;
+  if (seesCredit(auth) && seesRiders(auth) && (!request || seesApproval(auth, request))) return answer;
   return {
     ...answer,
     ...(isOrder(order) ? { order: viewOrder(auth, order) } : {}),
@@ -78,14 +89,21 @@ export function viewAnswer<T extends { order?: unknown; bill?: Bill | null; rece
 const isOrder = (value: unknown): value is Pick<PosOrder, 'credit_request'> =>
   typeof value === 'object' && value !== null && 'credit_request' in value;
 
-/** Runs `work` and applies the view to the credit fields of its refusals (ORDER_ALREADY_PAID, CREDIT_APPROVAL_PENDING). */
+/**
+ * Runs `work` and applies the caller's view to its refusals: the credit fields (ORDER_ALREADY_PAID,
+ * CREDIT_APPROVAL_PENDING) and the waiting request of APPROVAL_PENDING (21.6).
+ */
 export async function withCreditView<T>(auth: AuthContext, work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (error) {
-    if (!(error instanceof AppError) || seesCredit(auth) || !error.details) throw error;
+    if (!(error instanceof AppError) || !error.details) throw error;
     // The refusal's details belong to this request only: they are narrowed in place and the same error goes on.
     const details = error.details;
+    if (error.code === 'APPROVAL_PENDING' && details.approval_request) {
+      details.approval_request = viewApprovalRequest(auth, details.approval_request as ApprovalRequest);
+    }
+    if (seesCredit(auth)) throw error;
     if (error.code === 'ORDER_ALREADY_PAID' && details.bill) details.bill = viewBill(auth, details.bill as Bill);
     if (error.code === 'CREDIT_APPROVAL_PENDING' && details.credit_request) {
       details.credit_request = creditRequestRef(details.credit_request as CreditRequest);
