@@ -135,6 +135,29 @@ describe('21.4 QA F3: a request too big to store answers 400, not 500', () => {
   });
 });
 
+describe('21.5 Security MINOR-2: removing a discount follows the order\'s state', () => {
+  it('refused while a POS-3 credit request waits (CREDIT_APPROVAL_PENDING) and on an order cancelled whole (ORDER_CANCELLED)', async () => {
+    await f.openShift('Cashier', m.counter, '0');
+    const order = await f.send('Cashier', f.takeaway(f.seventeen(), '1700.00'));
+    const given = await post('Manager', `/api/pos/orders/${order.id}/discounts`,
+      { line_id: null, kind: 'AMOUNT', value: '100', reason: 'Regular customer', expected_amount: '100' }, key());
+    expect(given.statusCode).toBe(201);
+    const discountId = given.json().discount.id as string;
+    const remove = () => post('Manager', `/api/pos/discounts/${discountId}/remove`, { reason: 'Wrong one' });
+    const customer = await f.customer({ credit_limit: '1000' });
+    const asked = await f.payLater('Cashier', order.id, f.payment('1600.00', [f.credit('1600.00', customer.id)], { credit_over_limit: 'REQUEST_APPROVAL' }));
+    expect(asked.statusCode).toBe(202);
+    const waiting = await remove();
+    expect([waiting.statusCode, waiting.json().error, waiting.json().credit_request.id]).toEqual([409, 'CREDIT_APPROVAL_PENDING', asked.json().credit_request.id]);
+    expect((await post('Cashier', `/api/pos/credit-requests/${asked.json().credit_request.id}/withdraw`, {})).statusCode).toBe(200);
+    expect((await cancel('Manager', order.id, { scope: 'ORDER', reason: 'Customer left', expected_amount: '1700' })).statusCode).toBe(201);
+    const cancelled = await remove();
+    expect([cancelled.statusCode, cancelled.json().error]).toEqual([409, 'ORDER_CANCELLED']);
+    expect((await h.admin.query(`SELECT status FROM pos_discount WHERE id = $1`, [discountId])).rows[0].status).toBe('ACTIVE');
+    await f.closeOwnShift('Cashier');
+  });
+});
+
 describe('the day close (last)', () => {
   it('21.1 QA F1: the long-named Manager closes the day with 3 long OPEN spares: 200, each live row ≤ 1 024 bytes', async () => {
     await longSpare();

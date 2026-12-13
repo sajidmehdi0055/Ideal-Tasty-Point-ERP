@@ -165,7 +165,10 @@ export async function removeDiscount(pool: Pool, auth: AuthContext, discountId: 
     if (!found) throw new AppError(404, 'DISCOUNT_NOT_FOUND', 'Discount not found');
     const order = await lockOrder(client, auth.branchId, found.order_id);
     if (order.paid) throw await orderAlreadyPaid(client, order.id, 'This order is paid: after payment use a refund');
+    // Build review fix (pos-5-contract.md 21.5, Security MINOR-2): the same order of refusals as giving a discount.
+    if (order.cancelled_whole) throw orderCancelled();
     if (order.handover) throw await alreadyHandedOver(client, order.id);
+    if (order.pending_credit_id) throw await creditApprovalPending(client, auth.branchId, order.pending_credit_id);
     if (order.pending_approval_id) throw await approvalPending(client, order.pending_approval_id);
     const locked = (await client.query<{ status: string }>({
       name: 'pos5-lock-discount', text: 'SELECT status FROM pos_discount WHERE id = $1 FOR UPDATE', values: [discountId],
