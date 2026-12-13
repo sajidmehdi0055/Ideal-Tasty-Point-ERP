@@ -226,7 +226,9 @@ function stripJpeg(bytes: Buffer): StrippedImage {
       }
     } else if (code === 0xe2 && startsWith(payload, 'ICC_PROFILE\0')) {
       kept.push(whole);
-    } else if (code === 0xee && startsWith(payload, 'Adobe')) {
+    } else if (code === 0xee && startsWith(payload, 'Adobe') && payload.length === 12) {
+      // 21 (build review nit): only the standard 12-byte Adobe payload (version, flags0, flags1, transform) is kept;
+      // any other length is dropped like an unknown APP segment (not refused), so nothing can ride along in it.
       kept.push(whole);
     } else if (code === 0xed) {
       removed.iptc += 1;

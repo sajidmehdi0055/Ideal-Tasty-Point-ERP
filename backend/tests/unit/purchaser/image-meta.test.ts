@@ -57,6 +57,15 @@ describe('JPEG (7.3 (a) – (g))', () => {
     expect(out.counters.orientation).toBe(1);
   });
 
+  it('keeps APP14 Adobe only with its exact 12-byte payload; a shorter or longer one is dropped, not refused (21)', () => {
+    const long = seg(0xee, b('Adobe', 0, 100, 0, 0, 0, 0, 1, 'GPS 24.86N 67.00E'));
+    const short = seg(0xee, b('Adobe', 0, 100, 0, 0, 0));
+    const out = stripImage(jpeg([long, short, adobe()]), 'image/jpeg');
+    expect(out.bytes).toEqual(b(SOI, adobe(), jpegBody()));
+    expect(out.counters.removed).toEqual(removed({ other_app: 2 }));
+    expect(out.bytes.includes(Buffer.from('GPS', 'latin1'))).toBe(false);
+  });
+
   it('progressive (SOF2) with three scans and DHT between them; SOF1 is allowed too', () => {
     const scans = b(sosHeader(), SCAN, dht(), sosHeader(), SCAN, dht(), sosHeader(), SCAN);
     const input = b(SOI, dqt(), sof(800, 600, 0xc2), dht(), scans, EOI);
