@@ -89,6 +89,39 @@ describe('Day close with riders out (10.2, 14.8; PKQ-43)', () => {
     expect(within(dialog).queryByRole('button', { name: /carry/ })).not.toBeInTheDocument();
   });
 
+  it('QA MINOR-3 (22): the tokens of each rider are listed; a close refused because what is out changed since the confirmation says so, and the list is confirmed again', async () => {
+    let attempt = 0;
+    const changed = ridersOut({ confirm: { ...ridersOut().confirm!, out_digest: 'n3w' } });
+    const api = stubApi({
+      'GET /api/pos/days': () => json([DAY]),
+      'POST /api/pos/days/day1/close': () => {
+        attempt += 1;
+        if (attempt === 1) return apiError(409, 'DAY_HAS_RIDERS_OUT', 'out', { blockers: blockers(true) });
+        if (attempt === 2) return apiError(409, 'DAY_HAS_RIDERS_OUT', 'changed', { blockers: { ...blockers(true), riders_out: changed } });
+        return json({ ...DAY, status: 'CLOSED', riders_carried: CLOSED_WITH_RIDERS.riders_carried });
+      },
+    });
+    const user = userEvent.setup();
+    renderWithAuth(<DaysPage />, { role: 'MANAGER', route: '/pos/days' });
+    await user.click(within(await screen.findByTestId('day-day1')).getByRole('button', { name: 'Close day' }));
+    const dialog = screen.getByRole('dialog', { name: 'Close the day?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Close day' }));
+    const out = await within(dialog).findByTestId('riders-out');
+    expect(within(out).getByTestId('riders-out-orders-r1')).toHaveTextContent('Token 24, Token 23');
+    expect(within(out).queryByTestId('riders-out-stale')).not.toBeInTheDocument();
+    await user.click(within(out).getByRole('button', { name: /^Close the day — carry/ }));
+    await user.click(within(out).getByRole('button', { name: /^Yes, close and carry/ }));
+    expect(await within(dialog).findByTestId('riders-out-stale')).toHaveTextContent('What is out with riders changed since you confirmed — check and confirm again');
+    expect(within(dialog).queryByTestId('carry-confirmed')).not.toBeInTheDocument();
+    // Confirmed again: the new figures (digest) are sent, the message goes.
+    await user.click(within(dialog).getByRole('button', { name: /^Close the day — carry/ }));
+    expect(within(dialog).queryByTestId('riders-out-stale')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: /^Yes, close and carry/ }));
+    await waitFor(() => expect(api.calls('POST', '/api/pos/days/day1/close')).toHaveLength(3));
+    expect(api.calls('POST', '/api/pos/days/day1/close')[2]!.body).toEqual({ riders_out_confirm: changed.confirm });
+    expect(api.calls('POST', '/api/pos/days/day1/close')[1]!.body).toEqual({ riders_out_confirm: ridersOut().confirm });
+  });
+
   it('review fix MINOR-1 (22): without pos.rider.view the refusal carries only the count — no names, no amounts, no carry button', async () => {
     const reduced = { ...blockers(false), riders_out: { count: 3, handovers: [], change: [], riders: [], confirm: null, can_close_with_riders_out: false } };
     const api = stubApi({ 'GET /api/pos/days': () => json([DAY]), 'POST /api/pos/days/day1/close': () => apiError(409, 'DAY_HAS_RIDERS_OUT', 'out', { blockers: reduced }) });
