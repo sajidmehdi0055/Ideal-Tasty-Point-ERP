@@ -159,15 +159,74 @@ function Set-ItpPhotoFolderAcl([string]$Path) {
     Set-Acl -LiteralPath $Path -AclObject $acl
 }
 
+# The health probe folder purchaser-photos\_probe (PUR-1 7.4; build review Security MINOR-3), protected
+# (nothing inherited from the photo folder). LOCAL SERVICE gets ReadAndExecute and CreateFiles on the
+# folder itself only (no Delete, no subfolders, no re-permission), and Modify only through an inherit-only
+# (OI)(IO) entry that applies to the files created inside: it can write and remove its probe file, never
+# remove or rename the folder.
+function Set-ItpProbeFolderAcl([string]$Path) {
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetAccessRuleProtection($true, $false)
+    $oici = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    $noInherit = [System.Security.AccessControl.InheritanceFlags]::None
+    $oi = [System.Security.AccessControl.InheritanceFlags]::ObjectInherit
+    $none = [System.Security.AccessControl.PropagationFlags]::None
+    $only = [System.Security.AccessControl.PropagationFlags]::InheritOnly
+    $allow = [System.Security.AccessControl.AccessControlType]::Allow
+    $full = [System.Security.AccessControl.FileSystemRights]::FullControl
+    $folder = [System.Security.AccessControl.FileSystemRights]'ReadAndExecute, CreateFiles'
+    $files = [System.Security.AccessControl.FileSystemRights]::Modify
+    $localService = New-Object System.Security.Principal.SecurityIdentifier($script:ItpSidLocalService)
+    foreach ($sid in @($script:ItpSidSystem, $script:ItpSidAdministrators)) {
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule((New-Object System.Security.Principal.SecurityIdentifier($sid)), $full, $oici, $none, $allow)))
+    }
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($localService, $folder, $noInherit, $none, $allow)))
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($localService, $files, $oi, $only, $allow)))
+    Set-Acl -LiteralPath $Path -AclObject $acl
+}
+
 # PUR-1 (7.7 point 2): copies photos not yet in the mirror; a file already there is never overwritten
-# (robocopy /XC /XN /XO; never /MIR or /PURGE, nothing is deleted in the target). Exit codes 0 - 7 are
-# success, 8 and above failure. Returns the robocopy exit code and the number of files copied.
+# (robocopy /XC /XN /XO; never /MIR or /PURGE, nothing is deleted in the target). /XJ (build review
+# Security MINOR-2): junctions and symbolic links are never followed or copied, so a link planted in the
+# photo folder cannot pull other files into the backup. Exit codes 0 - 7 are success, 8 and above failure.
+# Returns the robocopy exit code and the number of files copied (real files only, counted without
+# entering any link).
 function Copy-ItpPhotos([string]$Source, [string]$Target) {
     if (-not (Test-Path -LiteralPath $Target)) { [void](New-Item -ItemType Directory -Path $Target) }
-    $before = @(Get-ChildItem -LiteralPath $Target -Recurse -File -ErrorAction SilentlyContinue).Count
-    $code = Invoke-ItpNative -FilePath 'robocopy.exe' -ArgumentList @($Source, $Target, '/E', '/XC', '/XN', '/XO', '/XD', '_probe', '/R:1', '/W:1', '/NP', '/NFL', '/NDL')
-    $after = @(Get-ChildItem -LiteralPath $Target -Recurse -File -ErrorAction SilentlyContinue).Count
+    $before = Get-ItpPhotoFileCount $Target
+    $code = Invoke-ItpNative -FilePath 'robocopy.exe' -ArgumentList @($Source, $Target, '/E', '/XJ', '/XC', '/XN', '/XO', '/XD', '_probe', '/R:1', '/W:1', '/NP', '/NFL', '/NDL')
+    $after = Get-ItpPhotoFileCount $Target
     return [pscustomobject]@{ Code = $code; Copied = ($after - $before); Ok = ($code -ge 0 -and $code -lt 8) }
+}
+
+# Every item below a folder, walked without ever entering a junction or symbolic link (a link itself is
+# returned, its target is not). Top-level folders named in $SkipTop are neither returned nor entered.
+function Get-ItpTreeItems([string]$Root, [string[]]$SkipTop = @()) {
+    if (-not (Test-Path -LiteralPath $Root -PathType Container)) { return }
+    $pending = New-Object System.Collections.Stack
+    $pending.Push($Root)
+    while ($pending.Count -gt 0) {
+        $dir = [string]$pending.Pop()
+        foreach ($item in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue)) {
+            if ($dir -eq $Root -and $item.PSIsContainer -and ($SkipTop -contains $item.Name)) { continue }
+            $item
+            if ($item.PSIsContainer -and -not ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) { $pending.Push($item.FullName) }
+        }
+    }
+}
+
+# Number of real photo files below a folder (no link, nothing behind a link, not _probe).
+function Get-ItpPhotoFileCount([string]$Root) {
+    $files = @(Get-ItpTreeItems $Root @('_probe') | Where-Object {
+        -not $_.PSIsContainer -and -not ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) })
+    return $files.Count
+}
+
+# Full paths of every junction, symbolic link or other reparse point below a folder (Security MINOR-2):
+# the installer and status.ps1 report them; nothing in the photo folder should ever be one.
+function Find-ItpReparsePoints([string]$Root) {
+    return @(Get-ItpTreeItems $Root | Where-Object { $_.Attributes -band [System.IO.FileAttributes]::ReparsePoint } |
+        ForEach-Object { $_.FullName })
 }
 
 # Owner of a file or folder as a SID string.

@@ -16,7 +16,7 @@
      still counts.
   3. PUR-1 (docs/engineering/pur-1-contract.md 7.7 point 2): after the dump succeeded, copies new
      bill photos from data\purchaser-photos into <BackupFolder>\purchaser-photos (and into
-     <CopyFolder>\purchaser-photos when a copy folder is set) with robocopy /E /XC /XN /XO /XD _probe:
+     <CopyFolder>\purchaser-photos when a copy folder is set) with robocopy /E /XJ /XC /XN /XO /XD _probe:
      only files not yet in the mirror are copied, a file already there is never overwritten, nothing
      is deleted in the target (never /MIR or /PURGE). Dump first, then photos: every photo a dump
      references was on disk before its row committed. The photo mirror is never pruned by retention.

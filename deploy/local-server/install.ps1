@@ -263,9 +263,18 @@ try {
     }
     Set-ItpAcl -Path $paths.Data -ReadSids @($ItpSidLocalService) -Directory
     Set-ItpPhotoFolderAcl $paths.PurchaserPhotos
-    Set-ItpAcl -Path $paths.PhotoProbe -ModifySids @($ItpSidLocalService) -Directory
+    Set-ItpProbeFolderAcl $paths.PhotoProbe
     Set-ItpOwnerRecursive $paths.Root
     Ok "$($paths.Root) (config, logs, run, control, data\purchaser-photos), owner Administrators"
+    # Security MINOR-2: no junction or symbolic link may sit inside the photo folder (the copies skip them
+    # with robocopy /XJ; their presence means someone planted one). Reported, not removed.
+    $photoLinks = @(Find-ItpReparsePoints $paths.PurchaserPhotos)
+    if ($photoLinks.Count -gt 0) {
+        Warn "$($photoLinks.Count) link(s) (junction / symbolic link) inside $($paths.PurchaserPhotos); they are never copied. Ask the Master:"
+        foreach ($link in $photoLinks) { Warn "  $link" }
+    } else {
+        Ok "no link inside $($paths.PurchaserPhotos)"
+    }
     $transcriptPath = Join-Path $paths.Logs ('install-{0}.log' -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
     Start-Transcript -LiteralPath $transcriptPath | Out-Null
     $transcript = $true

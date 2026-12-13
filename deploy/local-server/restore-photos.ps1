@@ -7,7 +7,7 @@
 
 .DESCRIPTION
   1. Copies photos that are missing in C:\ITP-ERP\data\purchaser-photos from the backup mirror
-     (<BackupFolder>\purchaser-photos, or -PhotoBackup) with robocopy /E /XC /XN /XO /XD _probe:
+     (<BackupFolder>\purchaser-photos, or -PhotoBackup) with robocopy /E /XJ /XC /XN /XO /XD _probe:
      a file that is already there is never overwritten here.
   2. For EVERY purchaser_photo row of the restored database: a live file whose SHA-256 differs
      from its row (re-check N-4) is replaced by the backup copy whose SHA-256 matches. The old file
@@ -85,7 +85,7 @@ try {
     # 3. The folder rights again (files copied in get the inherited entries).
     Set-ItpPhotoFolderAcl $paths.PurchaserPhotos
     if (-not (Test-Path -LiteralPath $paths.PhotoProbe)) { [void](New-Item -ItemType Directory -Path $paths.PhotoProbe) }
-    Set-ItpAcl -Path $paths.PhotoProbe -ModifySids @($ItpSidLocalService) -Directory
+    Set-ItpProbeFolderAcl $paths.PhotoProbe
     Write-Host "Photos: $($rows.Count) rows, $ok matched, $replaced replaced from the backup, $unmatched without a matching copy"
     if ($unmatched -gt 0) { throw "$unmatched photo(s) have no matching copy; the list is above" }
     Write-Host 'PHOTO RESTORE OK'

@@ -26,8 +26,10 @@
 
 .PARAMETER PhotoFolder
   Optional (PUR-1, docs/engineering/pur-1-contract.md 7.7 point 5): after a successful dump the bill
-  photo folder is mirrored into <BackupFolder>\purchaser-photos with robocopy /E /XC /XN /XO /XD _probe:
-  a file already in the mirror is never overwritten and nothing is deleted there.
+  photo folder is mirrored into <BackupFolder>\purchaser-photos with robocopy /E /XJ /XC /XN /XO /XD _probe:
+  a file already in the mirror is never overwritten and nothing is deleted there; junctions and
+  symbolic links are never followed or copied (/XJ), and the files copied are counted without
+  entering any link.
 
 .PARAMETER RetentionDays
   Keep backups this many days (1-365). Default 14.
@@ -132,6 +134,27 @@ function Get-ReparseTarget($Item) {
 # Real path of $Path: each existing part that is a junction or symbolic link is
 # replaced by its target (also links inside the target), so a link cannot hide that
 # a folder is inside the project. Parts that do not exist yet are kept as they are.
+# Real files below a folder, counted without ever entering a junction or symbolic link (PUR-1 build
+# review Security MINOR-2; the same walk as Get-ItpPhotoFileCount in deploy/local-server/common.ps1).
+function Get-PhotoFileCount([string]$Root) {
+    if (-not (Test-Path -LiteralPath $Root -PathType Container)) { return 0 }
+    $count = 0
+    $pending = New-Object System.Collections.Stack
+    $pending.Push($Root)
+    while ($pending.Count -gt 0) {
+        $dir = [string]$pending.Pop()
+        foreach ($item in @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue)) {
+            if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { continue }
+            if ($item.PSIsContainer) {
+                if (-not ($dir -eq $Root -and $item.Name -eq '_probe')) { $pending.Push($item.FullName) }
+            } else {
+                $count++
+            }
+        }
+    }
+    return $count
+}
+
 function Resolve-RealPath([string]$Path) {
     $pending = [System.IO.Path]::GetFullPath($Path)
     for ($hops = 0; $hops -le 32; $hops++) {
@@ -319,12 +342,14 @@ try {
         if (-not (Test-Path -LiteralPath $PhotoFolder -PathType Container)) { throw "photo folder '$PhotoFolder' does not exist (the database backup above was written)" }
         $photoTarget = Join-Path $folderAbs 'purchaser-photos'
         if (-not (Test-Path -LiteralPath $photoTarget)) { [void](New-Item -ItemType Directory -Path $photoTarget) }
+        $photosBefore = Get-PhotoFileCount $photoTarget
         $ErrorActionPreference = 'Continue'
-        & robocopy.exe $PhotoFolder $photoTarget /E /XC /XN /XO /XD _probe /R:1 /W:1 /NP /NFL /NDL | Out-Host
+        & robocopy.exe $PhotoFolder $photoTarget /E /XJ /XC /XN /XO /XD _probe /R:1 /W:1 /NP /NFL /NDL | Out-Host
         $photoCode = $LASTEXITCODE
         $ErrorActionPreference = 'Stop'
         if ($photoCode -ge 8) { throw "copying the bill photos failed (robocopy exit code $photoCode; the database backup above was written)" }
-        Write-Host "Photos: mirrored into $photoTarget (existing files never overwritten)"
+        $photosCopied = (Get-PhotoFileCount $photoTarget) - $photosBefore
+        Write-Host "Photos: mirrored into $photoTarget, $photosCopied new (existing files never overwritten, links skipped)"
     }
     Write-Host 'BACKUP OK'
     $exitCode = 0

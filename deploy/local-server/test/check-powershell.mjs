@@ -5,7 +5,8 @@
  *
  *   node deploy/local-server/test/check-powershell.mjs [files...]
  *
- * Default: every *.ps1 in deploy/local-server and deploy/laptop-test. Each finding names file:line.
+ * Default: every *.ps1 in deploy/local-server, deploy/laptop-test and backend/scripts/backup. Each
+ * finding names file:line.
  * What it checks (the parts a missing PowerShell would otherwise hide):
  *  1. ASCII only: Windows PowerShell 5.1 reads a file without BOM as ANSI.
  *  2. Brackets ( ) { } [ ] balanced outside strings, comments and here-strings;
@@ -30,6 +31,8 @@
  *     docker compose down / rm / volume commands, no Remove-Item except the one line that
  *     deletes .local\setup-done.stamp (for -Reset), no .Delete( / ::Delete(, no delete aliases
  *     (del, erase, rd, rmdir, ri, rm), no docker compose call at all (compose reads backend/.env).
+ * 10. Every robocopy call passes /XJ (PUR-1 build review Security MINOR-2: a junction or symbolic
+ *     link in the photo folder is never followed or copied).
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -38,10 +41,11 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const scriptDir = resolve(here, '..');
 const laptopDir = resolve(scriptDir, '..', 'laptop-test');
+const backupDir = resolve(scriptDir, '..', '..', 'backend', 'scripts', 'backup');
 const ps1In = dir => readdirSync(dir).filter(name => name.endsWith('.ps1')).sort().map(name => join(dir, name));
 const files = process.argv.length > 2
   ? process.argv.slice(2).map(file => resolve(file))
-  : [...ps1In(scriptDir), ...ps1In(laptopDir)];
+  : [...ps1In(scriptDir), ...ps1In(laptopDir), ...ps1In(backupDir)];
 
 const findings = [];
 const report = (file, line, message) => findings.push(`${basename(file)}:${line}: ${message}`);
@@ -281,6 +285,16 @@ for (const file of files) {
   text.split('\n').forEach((lineText, index) => {
     if (/^\s*#/.test(lineText)) return;
     for (const [re, message] of secretRules) if (re.test(lineText)) report(file, index + 1, message);
+  });
+
+  // 10. robocopy never follows a junction or symbolic link.
+  // A call is "& robocopy", "-FilePath 'robocopy.exe'" or robocopy at the start of a line (a message text naming it is not).
+  const robocopyCall = /&\s*['"]?robocopy(\.exe)?\b|-FilePath\s+['"]robocopy(\.exe)?['"]|^\s*robocopy(\.exe)?\s/i;
+  text.split('\n').forEach((lineText, index) => {
+    if (/^\s*#/.test(lineText) || !code.split('\n')[index]?.trim()) return;
+    if (robocopyCall.test(lineText) && !/['"\s]\/XJ['"\s]/i.test(`${lineText} `)) {
+      report(file, index + 1, 'robocopy without /XJ (junctions and symbolic links must never be followed or copied)');
+    }
   });
 
   // 9. Laptop test copy: never the real database, never backend/.env, never destructive Git / Docker.
