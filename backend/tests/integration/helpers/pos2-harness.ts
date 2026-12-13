@@ -23,6 +23,7 @@ import { PgUomRepository } from '../../../src/inventory/persistence/pg-uom-repos
 import { PgPosRepository } from '../../../src/pos/persistence/pg-pos-repository.js';
 import { PgPosOrderRepository } from '../../../src/pos/persistence/pg-pos-order-repository.js';
 import { PgPosPaymentRepository } from '../../../src/pos/persistence/pg-pos-payment-repository.js';
+import { PgPosRiderRepository } from '../../../src/pos/persistence/pg-pos-rider-repository.js';
 import { applyRuntimeGrants } from './runtime-grants.js';
 import { runAuthoritativeMigrate } from './migrate-cli.js';
 
@@ -62,7 +63,7 @@ export function createHarness(prefix: string, options: { clock?: { now: Date | n
     purchaseOrderRepository: new PgPurchaseOrderRepository(runtime), stockTransferRepository: new PgStockTransferRepository(runtime),
     requisitionRepository: new PgRequisitionRepository(runtime), stockCountRepository: new PgStockCountRepository(runtime),
     posRepository: new PgPosRepository(runtime), posOrderRepository: new PgPosOrderRepository(runtime),
-    posPaymentRepository: new PgPosPaymentRepository(runtime),
+    posPaymentRepository: new PgPosPaymentRepository(runtime), posRiderRepository: new PgPosRiderRepository(runtime),
     identity: { repository: identityRepository, config, ...(clock ? { clock: () => clock.now ?? new Date() } : {}) },
     notifications: {
       pool: runtime, directory: identityRepository, node: 'main', worker: false, workerPollMs: 200,
@@ -227,9 +228,19 @@ export function createHarness(prefix: string, options: { clock?: { now: Date | n
 
   const menuVersion = async () => (await admin.query(`SELECT version::text AS v FROM pos_menu_version WHERE branch_id = $1`, [BRANCH])).rows[0]?.v ?? '0';
 
+  /**
+   * POS-4 (pos-4-contract.md 16 item 6): every DELIVERY order names a delivery
+   * area. A fixture area (Owner, through the API) with charge 0 by default, so
+   * the POS-2 / POS-3 totals stay as they were; the body fields to send.
+   */
+  async function deliveryAreaFixture(charge = '0', minutes = 45): Promise<{ id: string; delivery_charge: string; fields: Record<string, string> }> {
+    const area = (await ok('Owner', 'POST', '/api/pos/delivery-areas', { name: uniq('Area'), delivery_charge: charge, return_minutes: minutes })).json();
+    return { id: area.id, delivery_charge: area.delivery_charge, fields: { delivery_area_id: area.id, expected_delivery_charge: area.delivery_charge } };
+  }
+
   return {
     app, admin, runtime, schema, role, users, identityRepository, contextOf, addUser, login, call, ok, count, openStream, setUp, tearDown,
-    menuFixtures, menuVersion, baseUrl: () => baseUrl,
+    menuFixtures, menuVersion, deliveryAreaFixture, baseUrl: () => baseUrl,
   };
 }
 

@@ -30,7 +30,7 @@ const counts = async () => ({
 });
 const getOrder = async (id: string) => (await h.ok('Owner', 'GET', `/api/pos/orders/${id}`)).json();
 const ROW_KEYS = ['id', 'order_number', 'business_day_id', 'token_no', 'order_type', 'table_name', 'customer_name', 'counter_name', 'kitchen_status',
-  'tickets_total', 'tickets_ready', 'items_total', 'created_at', 'ready_at', 'done_at', 'payment_state', 'live_version'];
+  'tickets_total', 'tickets_ready', 'items_total', 'created_at', 'ready_at', 'done_at', 'payment_state', 'rider_id', 'live_version'];
 const boardRow = async (id: string) => {
   const order = await getOrder(id);
   return Object.fromEntries(ROW_KEYS.map(k => [k, order[k]]));
@@ -758,7 +758,7 @@ describe('day close (6.11, 8.5)', () => {
     const unpaid = await f.send('Cashier', f.takeaway(f.burger(), '850.00'));
     const refused = await h.call('Owner', 'POST', `/api/pos/days/${day}/close`, {});
     expect(refused.json().error).toBe('DAY_HAS_OPEN_ORDERS');
-    expect(Object.keys(refused.json().blockers).sort()).toEqual(['open_orders', 'open_shifts', 'unpaid_orders']);
+    expect(Object.keys(refused.json().blockers).sort()).toEqual(['open_orders', 'open_shifts', 'riders_out', 'unpaid_orders']);
     const notDone = (await h.admin.query(`SELECT id FROM pos_order WHERE business_day_id = $1 AND kitchen_status <> 'DONE'`, [day])).rows.map(r => r.id);
     for (const id of notDone) await h.ok('Owner', 'POST', `/api/pos/orders/${id}/done`, { confirm_not_ready: true }, 200);
     const unpaidAnswer = (await h.call('Owner', 'POST', `/api/pos/days/${day}/close`, {})).json();

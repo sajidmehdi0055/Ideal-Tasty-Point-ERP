@@ -5,8 +5,9 @@
  */
 import type { Money, OrderType } from './order-types.js';
 import type { TaxMode } from './bill-math.js';
+import type { RidersOut } from './rider-types.js';
 
-export type PaymentState = 'UNPAID' | 'APPROVAL_PENDING' | 'PAID';
+export type PaymentState = 'UNPAID' | 'APPROVAL_PENDING' | 'WITH_RIDER' | 'PAID';
 export type MethodKind = 'CASH' | 'CARD' | 'ONLINE' | 'CREDIT';
 
 export interface TaxSetting { mode: TaxMode; rate: Money; label: string }
@@ -27,6 +28,9 @@ export interface Bill {
   approved_by_name: string | null;
   subtotal: Money; discount_total: Money; tax: (TaxSetting & { amount: Money }) | null; total: Money;
   payments: BillPayment[]; change_due: Money; reprint_count: number; paid_at: string;
+  /** POS-4 (6.2): the delivery line, whether its charge was changed (PKQ-41), the rider receipt that wrote the bill. */
+  delivery_charge: Money; delivery_charge_changed: boolean; delivery_area_name: string | null;
+  rider_receipt_number: number | null;
 }
 
 export interface CreditRequestPart { method_name: string; method_kind: MethodKind; amount: Money; tendered: Money | null; reference: string | null }
@@ -76,10 +80,13 @@ export interface ShiftFigures {
   expected_cash: Money;
   by_method: { method_id: string; method_name: string; kind: MethodKind; sales: Money; collections: Money; count: number }[];
   sales_total: Money; bill_count: number; credit_total: Money; pending_credit_requests: number;
+  /** POS-4 (5.5): cash from riders (part of cash_sales), change given to riders, change back from riders. */
+  rider_cash: Money; rider_change_out: Money; rider_change_back: Money;
 }
 export interface CashEntry {
-  id: string; kind: 'FLOAT' | 'SALE' | 'COLLECTION' | 'CASH_IN' | 'CASH_OUT'; amount: Money; reason: string | null;
+  id: string; kind: 'FLOAT' | 'SALE' | 'COLLECTION' | 'CASH_IN' | 'CASH_OUT' | 'RIDER_CHANGE' | 'RIDER_CHANGE_BACK'; amount: Money; reason: string | null;
   bill_number: number | null; collection_number: number | null; created_at: string;
+  rider_slip_number: number | null; rider_receipt_number: number | null;
 }
 export interface ShiftSummary {
   id: string; business_day_id: string; business_date: string; counter_id: string; counter_name: string;
@@ -118,6 +125,12 @@ export interface Receipt {
   change_due: Money; paid_at: string | null;
   /** Left out for a caller without `customer.view` (MINOR-3): the receipt prints without the credit block. */
   credit?: { customer_name: string; customer_phone: string; outstanding_after: Money; advance_after: Money; approved_by_name: string | null } | null;
+  /** POS-4 (6.2, 13.3): the delivery line ("(changed)" when true); the rider (UNPAID_BILL of an order OUT, or a bill a rider receipt wrote). */
+  delivery_charge: Money; delivery_charge_changed: boolean;
+  delivery_area_name: string | null; delivery_area_name_ur: string | null;
+  rider_name: string | null;
+  /** Build note 19.2 item 17: the rider receipt that paid the bill ("Rider receipt 45"); null otherwise (and on an UNPAID_BILL). */
+  rider_receipt_number: number | null;
 }
 
 /**
@@ -139,6 +152,9 @@ export interface CollectionReceipt {
 /** The day-close refusal lists (6.11): every answer carries all three. */
 export interface DayCloseBlockers<Row> {
   open_orders: { count: number; orders: Row[] };
+  /** POS-4 (6.10): what is out with riders, branch-wide (any day). */
+  riders_out: RidersOut;
+  /** Without WITH_RIDER orders (they are in riders_out). */
   unpaid_orders: { count: number; orders: Row[] };
   /**
    * `cash_out_total` is null on another cashier's shift when the caller lacks

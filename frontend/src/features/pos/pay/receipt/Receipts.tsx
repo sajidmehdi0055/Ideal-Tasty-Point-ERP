@@ -13,7 +13,7 @@ import type { CollectionReceipt, OrderType, Receipt, ReceiptLine, ShiftDetail } 
  */
 const TYPE_LABELS: Record<OrderType, string> = { TAKEAWAY: 'Takeaway', DINE_IN: 'Dine-in', DELIVERY: 'Delivery' };
 
-const S = {
+export const S = {
   page: { fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', fontSize: '12px', lineHeight: 1.35, color: '#000' } satisfies CSSProperties,
   center: { textAlign: 'center' } satisfies CSSProperties,
   rule: { border: 0, borderTop: '1px dashed #000', margin: '6px 0' } satisfies CSSProperties,
@@ -23,7 +23,7 @@ const S = {
 };
 
 /** Header / footer text of the bill settings; the header's first line (the restaurant's name) is bold. */
-function Lines({ text, title = false }: { text: string | null; title?: boolean }) {
+export function Lines({ text, title = false }: { text: string | null; title?: boolean }) {
   if (!text) return null;
   return (
     <div style={S.center} data-testid="receipt-text">
@@ -36,7 +36,7 @@ function Lines({ text, title = false }: { text: string | null; title?: boolean }
   );
 }
 
-function Row({ left, right, style }: { left: ReactNode; right: ReactNode; style?: CSSProperties }) {
+export function Row({ left, right, style }: { left: ReactNode; right: ReactNode; style?: CSSProperties }) {
   return (
     <div style={{ ...S.row, ...style }}>
       <span>{left}</span>
@@ -45,7 +45,7 @@ function Row({ left, right, style }: { left: ReactNode; right: ReactNode; style?
   );
 }
 
-function UrduLine({ text }: { text: string | null }) {
+export function UrduLine({ text }: { text: string | null }) {
   if (!text) return null;
   return (
     <span dir="rtl" lang="ur" style={S.urdu}>
@@ -103,7 +103,8 @@ export function BillReceipt({ receipt }: { receipt: Receipt }) {
       ) : null}
       {unpaid ? (
         <div style={S.banner} data-testid="receipt-unpaid">
-          UNPAID BILL — NOT A RECEIPT
+          {/* POS-4 13.2: the customer's copy of an order out with a rider. */}
+          {receipt.rider_name ? `UNPAID — PAY THE RIDER (${receipt.rider_name})` : 'UNPAID BILL — NOT A RECEIPT'}
         </div>
       ) : null}
       {handle}
@@ -125,6 +126,16 @@ export function BillReceipt({ receipt }: { receipt: Receipt }) {
       <ReceiptLines lines={receipt.lines} />
       <hr style={S.rule} />
       <Row left="Subtotal" right={formatMoney(receipt.subtotal)} />
+      {receipt.delivery_area_name !== null && receipt.delivery_area_name !== undefined ? (
+        // POS-4 13.3: "Delivery charge (Gulberg) 150", "(changed)" after a PKQ-41 change (the old amount is not printed).
+        <div data-testid="receipt-delivery">
+          <Row
+            left={`Delivery charge${receipt.delivery_charge_changed ? ' (changed)' : ''} (${receipt.delivery_area_name})`}
+            right={formatMoney(receipt.delivery_charge)}
+          />
+          <UrduLine text={receipt.delivery_area_name_ur ?? null} />
+        </div>
+      ) : null}
       {receipt.tax && tax && receipt.tax.mode === 'EXCLUSIVE' ? <Row left={tax.label} right={tax.amount} /> : null}
       <Row left={<strong>TOTAL</strong>} right={<strong>{formatMoney(receipt.total)}</strong>} style={{ fontSize: '20px', fontWeight: 800 }} />
       {receipt.tax && tax && receipt.tax.mode === 'INCLUSIVE' ? <Row left={tax.label} right={tax.amount} style={{ fontSize: '11px' }} /> : null}
@@ -145,6 +156,12 @@ export function BillReceipt({ receipt }: { receipt: Receipt }) {
               )}
             </div>
           ))}
+        </div>
+      ) : null}
+      {!unpaid && receipt.rider_name ? (
+        <div style={{ marginTop: '4px' }} data-testid="receipt-rider">
+          Received from rider {receipt.rider_name}
+          {receipt.rider_receipt_number !== null ? ` · Rider receipt ${receipt.rider_receipt_number}` : ''}
         </div>
       ) : null}
       {!unpaid && receipt.credit ? (
@@ -217,7 +234,7 @@ export function CollectionReceiptView({ receipt: collection }: { receipt: Collec
   );
 }
 
-const ENTRY_LABELS: Record<string, string> = { FLOAT: 'Float', SALE: 'Cash sale', COLLECTION: 'Collection', CASH_IN: 'Cash in', CASH_OUT: 'Cash out' };
+const ENTRY_LABELS: Record<string, string> = { FLOAT: 'Float', SALE: 'Cash sale', COLLECTION: 'Collection', CASH_IN: 'Cash in', CASH_OUT: 'Cash out', RIDER_CHANGE: 'Change to rider', RIDER_CHANGE_BACK: 'Change back' };
 
 /** The shift report after a close (10.3). */
 export function ShiftReport({ shift }: { shift: ShiftDetail }) {
@@ -247,6 +264,10 @@ export function ShiftReport({ shift }: { shift: ShiftDetail }) {
           {ENTRY_LABELS[entry.kind]} {formatMoney(entry.amount.replace(/^-/, ''))}: {entry.reason}
         </div>
       ))}
+      {/* POS-4 13.5. */}
+      <Row left="Change given to riders" right={formatMoney(f.rider_change_out ?? '0.00')} />
+      <Row left="Change back from riders" right={formatMoney(f.rider_change_back ?? '0.00')} />
+      <Row left="Of which cash from riders" right={formatMoney(f.rider_cash ?? '0.00')} />
       <Row left={<strong>Expected</strong>} right={<strong>{formatMoney(shift.expected_cash ?? f.expected_cash)}</strong>} />
       {shift.counted_cash !== null ? <Row left="Counted" right={formatMoney(shift.counted_cash)} /> : null}
       {shift.cash_difference !== null ? <Row left={<strong>Difference</strong>} right={<strong>{signed(shift.cash_difference)}</strong>} /> : null}

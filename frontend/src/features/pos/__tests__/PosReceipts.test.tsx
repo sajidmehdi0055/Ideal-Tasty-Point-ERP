@@ -79,6 +79,13 @@ describe('receipts (10.3)', () => {
     expect(screen.getByTestId('receipt-payments').textContent).not.toContain('—');
   });
 
+  it('POS-4 13.3 / 19.2 item 17: a bill paid through a rider receipt prints "Received from rider Imran · Rider receipt 45"', () => {
+    const { rerender } = render(<BillReceipt receipt={receipt({ rider_name: 'Imran', rider_receipt_number: 45 })} />);
+    expect(screen.getByTestId('receipt-rider')).toHaveTextContent('Received from rider Imran · Rider receipt 45');
+    rerender(<BillReceipt receipt={receipt()} />);
+    expect(screen.queryByTestId('receipt-rider')).not.toBeInTheDocument();
+  });
+
   it('the token slip: the token at 56 px, order and "Not paid" — no items, no prices', () => {
     render(<TokenSlip token={{ token_no: 23, table_name: null, order_number: 1043, order_type: 'TAKEAWAY', created_at: '2026-12-13T12:00:00.000Z' }} />);
     const slip = screen.getByTestId('token-slip');
@@ -159,8 +166,8 @@ describe('POS-3 navigation (13.1)', () => {
       ?.items.map(item => item.label) ?? [];
 
   it('a Cashier sees Counter, My shift, Customers, Business days; Owner and Manager see every entry in order', () => {
-    expect(posItems('CASHIER')).toEqual(['Counter', 'My shift', 'Customers', 'Business days']);
-    const all = ['Counter', 'My shift', 'Shifts', 'Customers', 'Credit approvals', 'Kitchen screens', 'Business days', 'Billing setup', 'POS setup'];
+    expect(posItems('CASHIER')).toEqual(['Counter', 'My shift', 'Customers', 'Riders', 'Business days']);
+    const all = ['Counter', 'My shift', 'Shifts', 'Customers', 'Credit approvals', 'Riders', 'Delivery setup', 'Kitchen screens', 'Business days', 'Billing setup', 'POS setup'];
     expect(posItems('OWNER')).toEqual(all);
     expect(posItems('MANAGER')).toEqual(all);
     expect(posItems('STATION')).toEqual([]);

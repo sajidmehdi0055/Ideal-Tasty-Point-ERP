@@ -125,6 +125,17 @@ export const NAV_SECTIONS: NavSection[] = [
         hiddenForKitchen: true,
         hiddenForRoles: ['STATION'],
       },
+      // POS-4 (pos-4-contract 14.1): Riders (badge: late riders, set by the Counter) and Delivery setup.
+      { to: '/pos/riders', label: 'Riders', pending: false, icon: TruckIcon, permissions: ['pos.rider.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
+      {
+        to: '/pos/delivery-setup',
+        label: 'Delivery setup',
+        pending: false,
+        icon: SlidersHorizontalIcon,
+        permissions: ['pos.rider.manage'],
+        hiddenForKitchen: true,
+        hiddenForRoles: ['STATION'],
+      },
       {
         to: '/kds',
         label: 'Kitchen screens',

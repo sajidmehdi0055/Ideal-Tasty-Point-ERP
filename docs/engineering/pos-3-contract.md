@@ -1851,7 +1851,7 @@ The cashier presses **Open shift** (Counter header or `/pos/shift`), picks the c
 
 ### 8.5 Day close (Master's DEFAULT: refused while any shift is open)
 
-Day close (POS-2, `pos.day.manage`, Owner / Manager / Cashier) is refused while: an order of the day is not Done (POS-2), an order of the day is unpaid (incl. APPROVAL_PENDING), or a shift of the day is OPEN (6.11). The close dialog lists all three with their actions: **Done**, **Pay** (opens the pay dialog — needs the closer's own open shift, so the natural order is: Done → Pay → close every shift → close the day), **Close shift** (own; another's needs `pos.shift.manage`, otherwise the list says "Ask a Manager to close Ali's shift"). The database guard is the backstop (2.2 part 12). POS-4 will exclude rider outstanding from the unpaid check (R-66).
+Day close (POS-2, `pos.day.manage`, Owner / Manager / Cashier) is refused while: an order of the day is not Done (POS-2), an order of the day is unpaid (incl. APPROVAL_PENDING), or a shift of the day is OPEN (6.11). The close dialog lists all three with their actions: **Done**, **Pay** (opens the pay dialog — needs the closer's own open shift, so the natural order is: Done → Pay → close every shift → close the day), **Close shift** (own; another's needs `pos.shift.manage`, otherwise the list says "Ask a Manager to close Ali's shift"). The database guard is the backstop (2.2 part 12). POS-4 will exclude rider outstanding from the unpaid check (R-66). (superseded: pos-4-contract.md 0 / 10.2, R-66 changed 2026-12-12)
 
 ---
 

@@ -6,8 +6,11 @@ import { nodeId } from '../node.js';
  * Transactional outbox (P1 notifications design 2.1, 2.2, 6.2). Platform code,
  * not Notifications code: P4 sync may read the same outbox later.
  */
-/** POS_CREDIT_REQUEST: POS-3 credit approvals (pos-3-contract.md 9.2, migration 202612140010 part 15). */
-export const ENTITY_TYPES = ['REQUISITION', 'TRANSFER', 'COUNT', 'STOCK_POSITION', 'POS_CREDIT_REQUEST'] as const;
+/**
+ * POS_CREDIT_REQUEST: POS-3 credit approvals (pos-3-contract.md 9.2, migration 202612140010 part 15).
+ * POS_RIDER_HANDOVER: POS-4 "rider late" (pos-4-contract.md 9, migration 202612150010 part 12).
+ */
+export const ENTITY_TYPES = ['REQUISITION', 'TRANSFER', 'COUNT', 'STOCK_POSITION', 'POS_CREDIT_REQUEST', 'POS_RIDER_HANDOVER'] as const;
 export type OutboxEntityType = typeof ENTITY_TYPES[number];
 
 export interface OutboxEventInput {
@@ -24,6 +27,12 @@ export interface OutboxEventInput {
   dedupeKey: string;
   /** Who caused it; never notified of their own action (2.4). */
   actorId: string | null;
+  /**
+   * POS-4 (pos-4-contract.md 9.2): the event is not due before this time (an
+   * ISO timestamp read from the database); the worker claims only due events.
+   * Absent: due at once (clock_timestamp()).
+   */
+  notBefore?: string;
 }
 
 /**
@@ -37,12 +46,13 @@ export async function appendOutboxEvent(client: Pick<PoolClient, 'query'>, event
   // One round trip: the insert, and the wake-up only when a row was inserted.
   const inserted = await client.query(
     `WITH ins AS (
-       INSERT INTO outbox_event (id, event_type, home_node, branch_id, entity_type, entity_id, location_id, facts, dedupe_key, actor_id, entity_seq)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, nextval('outbox_entity_seq'))
+       INSERT INTO outbox_event (id, event_type, home_node, branch_id, entity_type, entity_id, location_id, facts, dedupe_key, actor_id, entity_seq,
+                                 next_attempt_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, nextval('outbox_entity_seq'), COALESCE($11::timestamptz, clock_timestamp()))
        ON CONFLICT (dedupe_key) DO NOTHING RETURNING 1)
      SELECT pg_notify('outbox', '') FROM ins`,
     [randomUUID(), event.eventType, nodeId(), event.branchId, event.entityType, event.entityId, event.locationId,
-      JSON.stringify(event.facts), event.dedupeKey, event.actorId],
+      JSON.stringify(event.facts), event.dedupeKey, event.actorId, event.notBefore ?? null],
   );
   return (inserted.rowCount ?? 0) > 0;
 }

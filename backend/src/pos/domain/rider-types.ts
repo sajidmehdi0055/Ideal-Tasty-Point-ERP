@@ -1,0 +1,83 @@
+/**
+ * POS-4 answer shapes (docs/engineering/pos-4-contract.md 6.2, the contract;
+ * the frontend copies them into src/features/pos/types.ts). Money is a decimal
+ * string; times are ISO strings (UTC, microseconds), as POS-2 / POS-3.
+ */
+import type { Money } from './order-types.js';
+import type { MethodKind, TaxSetting } from './pay-types.js';
+
+/** PKQ-41: one change of an order's delivery charge. */
+export interface DeliveryChargeChange {
+  change_no: number; old_charge: Money; new_charge: Money; reason: string; changed_by_name: string; changed_at: string;
+}
+
+export interface DeliveryArea {
+  id: string; name: string; name_ur: string | null; delivery_charge: Money; return_minutes: number; sort_order: number; active: boolean;
+}
+export interface Rider { id: string; name: string; phone: string; note: string | null; active: boolean }
+
+/** The POS_RIDER live row (11.2) and the outstanding list row. */
+export interface RiderRow extends Rider {
+  out_orders: number; orders_due: Money; change_out: Money; outstanding: Money;
+  oldest_handed_at: string | null; next_due_at: string | null;
+  live_version: string;
+}
+
+export interface RiderHandover {
+  id: string; slip_id: string; slip_number: number; rider_id: string; rider_name: string;
+  order_id: string; order_number: number; token_no: number | null;
+  customer_name: string; customer_phone: string; delivery_address: string;
+  area: { id: string; name: string; name_ur: string | null }; return_minutes: number;
+  handed_at: string; due_at: string; handed_by_name: string;
+  paid_before: boolean;
+  subtotal: Money | null; delivery_charge: Money | null; tax: (TaxSetting & { amount: Money }) | null; amount_due: Money;
+  status: 'OUT' | 'SETTLED'; settled_at: string | null;
+  business_date: string;
+  receipt: { id: string; receipt_number: number; received_by_name: string; counter_name: string } | null;
+}
+/** Review MINOR-3: no customer phone or address (409 bodies, day-close blockers, history, PosOrder.rider_handover). */
+export type RiderHandoverBrief = Omit<RiderHandover, 'customer_phone' | 'delivery_address'>;
+/** Review fix MINOR-1 (22): `PosOrder.rider_handover` for a caller without `pos.rider.view` (no rider name, no amounts). */
+export type RiderHandoverRef = Pick<RiderHandoverBrief, 'rider_id' | 'status'>;
+
+export interface ChangeOut { slip_id: string; slip_number: number; amount: Money; handed_at: string; handed_by_name: string; counter_name: string }
+export interface RiderOutstanding { rider: RiderRow; handovers: RiderHandover[]; change: ChangeOut[]; server_time: string }
+
+export interface RiderSlip {
+  id: string; slip_number: number; business_day_id: string;
+  rider: { id: string; name: string; phone: string };
+  handed_by_name: string; counter_name: string | null;
+  handed_at: string; change_amount: Money; change_back: { receipt_number: number; at: string } | null;
+  handovers: RiderHandover[]; orders_due: Money; bring_back: Money; due_by: string;
+}
+
+export interface RiderReceiptLine {
+  handover_id: string; order_number: number; token_no: number | null; customer_name: string; area_name: string;
+  paid_before: boolean; amount: Money; method_name: string | null; method_kind: Exclude<MethodKind, 'CREDIT'> | null;
+  reference: string | null; bill_number: number | null;
+}
+export interface RiderReceipt {
+  id: string; receipt_number: number; rider: { id: string; name: string; phone: string };
+  received_by_name: string; counter_name: string; shift_id: string; created_at: string;
+  lines: RiderReceiptLine[];
+  change_back: { slip_number: number; amount: Money }[];
+  orders_total: Money; change_total: Money; cash_total: Money; non_cash_total: Money; note: string | null;
+}
+
+/** What the closer confirms (6.10); `out_digest`: build note MINOR-2 (19). */
+export interface RidersOutConfirm { handovers: number; orders_due: Money; change_slips: number; change_out: Money; out_digest: string }
+
+/** POS-3 DayCloseBlockers + riders out (6.10). */
+export interface RidersOut {
+  count: number;
+  handovers: RiderHandoverBrief[];
+  change: (ChangeOut & { rider_name: string })[];
+  riders: { rider_id: string; name: string; out_orders: number; orders_due: Money; change_out: Money; outstanding: Money }[];
+  /** `null` for a caller without `pos.rider.view` (review fix MINOR-1, 22): the lists are empty too, only `count` stays. */
+  confirm: RidersOutConfirm | null;
+  /** The caller holds `pos.day.close.override` and `pos.rider.view` (without the view there is nothing to confirm, 22). */
+  can_close_with_riders_out: boolean;
+}
+
+/** A day closed with riders out (6.10): on the close answer and on GET /api/pos/days. */
+export interface RidersCarried { handovers: number; orders_due: Money; change_slips: number; change_out: Money; confirmed_by_name: string }

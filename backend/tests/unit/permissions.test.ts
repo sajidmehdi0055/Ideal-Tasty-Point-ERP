@@ -35,30 +35,34 @@ const ADR_ORDER = [
   'transfer.receive_excess', 'transfer.cancel',
   'requisition.view', 'requisition.create', 'requisition.approve', 'requisition.fulfil', 'requisition.cancel',
   'count.view', 'count.enter', 'count.finalise', 'menu.view', 'menu.manage', 'menu.price', 'menu.availability', 'pos.setup',
-  'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
+  'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage', 'pos.day.close.override',
   'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'pos.shift.manage', 'pos.bill.setup',
   'pos.credit.approve', 'customer.view', 'customer.credit.manage', 'customer.credit.collect',
+  'pos.rider.view', 'pos.rider.manage', 'pos.delivery.handover', 'pos.rider.receive', 'pos.rider.alert', 'pos.delivery.charge.edit',
   'kds.ticket.view', 'kds.ticket.ready', 'users.manage', 'data.import',
 ];
 /** POS-3 codes (pos-3-contract.md 4.1). */
 const POS3_CODES = ['pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'pos.shift.manage', 'pos.bill.setup',
   'pos.credit.approve', 'customer.view', 'customer.credit.manage', 'customer.credit.collect'];
-/** POS-1, POS-2 and POS-3 codes guard POS routes, not Inventory ones. */
+/** POS-4 codes (pos-4-contract.md 4.1), in catalog order (pos.day.close.override sits after pos.day.manage). */
+const POS4_CODES = ['pos.day.close.override', 'pos.rider.view', 'pos.rider.manage', 'pos.delivery.handover', 'pos.rider.receive', 'pos.rider.alert',
+  'pos.delivery.charge.edit'];
+/** POS-1 … POS-4 codes guard POS routes, not Inventory ones. */
 const POS_CODES = ['menu.view', 'menu.manage', 'menu.price', 'menu.availability', 'pos.setup', 'pos.order.view', 'pos.order.create', 'pos.order.done',
-  'pos.day.manage', ...POS3_CODES, 'kds.ticket.view', 'kds.ticket.ready'];
+  'pos.day.manage', 'pos.day.close.override', ...POS3_CODES, ...POS4_CODES.slice(1), 'kds.ticket.view', 'kds.ticket.ready'];
 
 describe('permission catalog (ADR-0015)', () => {
   it('lists every code once, in ADR order, with contiguous groups and labels', () => {
     expect(ALL_PERMISSION_CODES).toEqual(ADR_ORDER);
     expect(new Set(ALL_PERMISSION_CODES).size).toBe(ALL_PERMISSION_CODES.length);
     const groups = PERMISSION_CATALOG.map(d => d.group).filter((group, i, all) => i === 0 || all[i - 1] !== group);
-    expect(groups).toEqual(['Items', 'Catalog', 'Suppliers', 'Purchases', 'Purchase orders', 'Receiving', 'Locations', 'Stock', 'Transfers', 'Kitchen demands', 'Stock count', 'POS menu', 'POS setup', 'POS orders', 'POS payments', 'Customers and credit', 'Kitchen screens', 'Administration']);
+    expect(groups).toEqual(['Items', 'Catalog', 'Suppliers', 'Purchases', 'Purchase orders', 'Receiving', 'Locations', 'Stock', 'Transfers', 'Kitchen demands', 'Stock count', 'POS menu', 'POS setup', 'POS orders', 'POS payments', 'Customers and credit', 'Riders and delivery', 'Kitchen screens', 'Administration']);
     expect(PERMISSION_CATALOG.every(d => d.label.length > 0 && /^[a-z_]+(\.[a-z_]+)+$/.test(d.code))).toBe(true);
   });
 
   it('marks exactly the four Owner-only codes', () => {
     expect([...OWNER_ONLY_CODES].sort()).toEqual(['data.import', 'location.deactivate', 'supplier.deactivate', 'users.manage']);
-    expect(GRANTABLE_CODES).toHaveLength(58);
+    expect(GRANTABLE_CODES).toHaveLength(65);
   });
 
   it('starting values: Owner all, Manager every grantable code, Store Keeper its OQ-5 set, Kitchen its ADR-0019 D-02 set', () => {
@@ -68,7 +72,8 @@ describe('permission catalog (ADR-0015)', () => {
     expect(defaultRolePermissions('KITCHEN')).toEqual(['item.view', 'location.view', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create']);
     expect(defaultRolePermissions('KITCHEN')).not.toContain('transfer.receive_excess');
     expect(defaultRolePermissions('CASHIER')).toEqual(['menu.view', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
-      'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'customer.view', 'customer.credit.collect']);
+      'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'customer.view', 'customer.credit.collect',
+      'pos.rider.view', 'pos.delivery.handover', 'pos.rider.receive', 'pos.delivery.charge.edit']);
     expect(defaultRolePermissions('STATION')).toEqual(['kds.ticket.view', 'kds.ticket.ready']);
     expect(defaultRolePermissions('STAFF')).toEqual([]);
   });
@@ -119,7 +124,8 @@ describe('permission catalog (ADR-0015)', () => {
   it('the migrations seed MANAGER with exactly the grantable codes (1B seed + ADR-0018 + S1 + S3 count codes + S2 requisition codes + POS-1)', () => {
     const seeded = seededFor('MANAGER', ['202612090003_identity_permissions.sql', '202612090010_inventory_negative_stock_transfers.sql',
       '202612090020_identity_kitchen_role.sql', '202612090040_inventory_stock_count.sql', '202612090050_inventory_kitchen_demand.sql',
-      '202612120010_pos_menu_setup.sql', '202612130010_pos_orders_kds.sql', '202612140010_pos_bills_payments_shifts.sql']);
+      '202612120010_pos_menu_setup.sql', '202612130010_pos_orders_kds.sql', '202612140010_pos_bills_payments_shifts.sql',
+      '202612150010_pos_riders_delivery.sql']);
     expect(seeded.sort()).toEqual([...GRANTABLE_CODES].sort());
   });
 
@@ -136,7 +142,8 @@ describe('permission catalog (ADR-0015)', () => {
       ['Kitchen screens', 'kds.ticket.ready', false, ['kds.ticket.view']],
     ]);
     const file = ['202612130010_pos_orders_kds.sql'];
-    expect(seededFor('CASHIER', [...file, '202612140010_pos_bills_payments_shifts.sql']).sort()).toEqual([...CASHIER_STARTING_CODES].sort());
+    expect(seededFor('CASHIER', [...file, '202612140010_pos_bills_payments_shifts.sql', '202612150010_pos_riders_delivery.sql']).sort())
+      .toEqual([...CASHIER_STARTING_CODES].sort());
     expect(seededFor('STATION', file).sort()).toEqual([...STATION_STARTING_CODES].sort());
     expect(missingRequirements(CASHIER_STARTING_CODES)).toEqual([]);
     expect(missingRequirements(STATION_STARTING_CODES)).toEqual([]);
@@ -168,6 +175,28 @@ describe('permission catalog (ADR-0015)', () => {
       for (const code of POS3_CODES) expect(defaultRolePermissions(role)).not.toContain(code);
     }
     expect(effectivePermissions('STATION', POS3_CODES, POS3_CODES.map(code => ({ code, effect: 'GRANT' as const })))).toEqual([]);
+  });
+
+  it('POS-4 (pos-4-contract.md 4.1): the seven codes, their groups and requires; Manager all, Cashier four (not the day-close override), others none', () => {
+    const pos4 = PERMISSION_CATALOG.filter(d => POS4_CODES.includes(d.code));
+    expect(pos4.map(d => [d.group, d.code, d.owner_only, [...d.requires]])).toEqual([
+      ['POS orders', 'pos.day.close.override', false, ['pos.day.manage']],
+      ['Riders and delivery', 'pos.rider.view', false, ['pos.order.view']],
+      ['Riders and delivery', 'pos.rider.manage', false, ['pos.rider.view']],
+      ['Riders and delivery', 'pos.delivery.handover', false, ['pos.rider.view', 'pos.order.done']],
+      ['Riders and delivery', 'pos.rider.receive', false, ['pos.rider.view', 'pos.payment.take']],
+      ['Riders and delivery', 'pos.rider.alert', false, ['pos.rider.view']],
+      ['Riders and delivery', 'pos.delivery.charge.edit', false, ['pos.order.create']],
+    ]);
+    const file = ['202612150010_pos_riders_delivery.sql'];
+    expect(seededFor('MANAGER', file).sort()).toEqual([...POS4_CODES].sort());
+    expect(seededFor('CASHIER', file).sort()).toEqual(['pos.delivery.charge.edit', 'pos.delivery.handover', 'pos.rider.receive', 'pos.rider.view']);
+    expect(defaultRolePermissions('CASHIER')).not.toContain('pos.day.close.override');
+    for (const role of ['STORE_KEEPER', 'KITCHEN', 'STATION']) {
+      expect(seededFor(role, file)).toEqual([]);
+      for (const code of POS4_CODES) expect(defaultRolePermissions(role)).not.toContain(code);
+    }
+    expect(effectivePermissions('STATION', POS4_CODES, POS4_CODES.map(code => ({ code, effect: 'GRANT' as const })))).toEqual([]);
   });
 
   it('STATION (4.3 point 1): effective permissions keep only kds.* codes, whatever the role list or a GRANT says', () => {
@@ -236,7 +265,7 @@ describe('permission catalog (ADR-0015)', () => {
     for (const code of ['pos.order.done', 'pos.day.manage']) expect(requiredBy(code)).toEqual(['pos.order.view']);
     expect(requiredBy('menu.availability')).toEqual(['menu.view']);
     expect(requiredBy('kds.ticket.ready')).toEqual(['kds.ticket.view']);
-    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(47);
+    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(54);
     expect(missingRequirements(GRANTABLE_CODES)).toEqual([]);
     expect(closeUnderRequirements(GRANTABLE_CODES)).toEqual([...GRANTABLE_CODES]);
     expect(defaultRolePermissions('MANAGER')).toEqual(GRANTABLE_CODES);

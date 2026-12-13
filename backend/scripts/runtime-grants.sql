@@ -294,3 +294,30 @@ GRANT INSERT (id, branch_id, entity_type, entity_id, action, actor_id, actor_rol
   ON pos_money_audit TO :"runtime_role";
 -- Orders: paid_at is set once (the guard stamps the time).
 GRANT UPDATE (paid_at) ON pos_order TO :"runtime_role";
+
+-- POS-4 (migration 202612150010_pos_riders_delivery, docs/engineering/pos-4-contract.md 2.3).
+-- Insert the columns the service sets; update only what the guards allow to
+-- change. Stamped by triggers (no grant): created_at, updated_at, handed_at,
+-- created_tx, due_at, settled_at, change_returned_at, settled_tx, change_no, changed_at. No DELETE or TRUNCATE.
+GRANT SELECT ON pos_delivery_area, pos_rider, pos_rider_slip, pos_rider_handover, pos_rider_settlement, pos_delivery_charge_change,
+  pos_day_riders_carry TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, name_ur, delivery_charge, return_minutes, sort_order, active, created_by),
+  UPDATE (name, name_ur, delivery_charge, return_minutes, sort_order, active, updated_by) ON pos_delivery_area TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, phone, note, active, created_by),
+  UPDATE (name, phone, note, active, updated_by, live_version) ON pos_rider TO :"runtime_role";
+GRANT INSERT (id, branch_id, slip_number, business_day_id, rider_id, handed_by, shift_id, change_amount, request_key, request_hash),
+  UPDATE (change_settlement_id) ON pos_rider_slip TO :"runtime_role";
+GRANT INSERT (id, branch_id, slip_id, rider_id, order_id, business_day_id, delivery_area_id, return_minutes, paid_before, subtotal,
+  delivery_charge, tax_mode, tax_rate, tax_label, tax_amount, amount_due),
+  UPDATE (status, settlement_id) ON pos_rider_handover TO :"runtime_role";
+GRANT INSERT (id, branch_id, receipt_number, rider_id, shift_id, received_by, orders_total, change_total, cash_total, note,
+  request_key, request_hash) ON pos_rider_settlement TO :"runtime_role";
+-- Orders: the delivery area and the area's charge are set once, at insert;
+-- a change of the charge is a row of pos_delivery_charge_change (PKQ-41).
+GRANT INSERT (delivery_area_id, area_delivery_charge) ON pos_order TO :"runtime_role";
+GRANT INSERT (id, branch_id, order_id, old_charge, new_charge, reason, changed_by) ON pos_delivery_charge_change TO :"runtime_role";
+-- A day closed with riders out (PKQ-43): the confirmation of what carries over.
+GRANT INSERT (business_day_id, branch_id, confirmed_by, handover_count, orders_due, change_count, change_out, out_digest)
+  ON pos_day_riders_carry TO :"runtime_role";
+GRANT INSERT (delivery_charge, rider_settlement_id) ON pos_bill TO :"runtime_role";
+GRANT INSERT (rider_slip_id, rider_settlement_id) ON pos_cash_entry TO :"runtime_role";

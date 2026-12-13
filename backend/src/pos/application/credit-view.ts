@@ -2,6 +2,7 @@ import { hasPermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import type { PosOrder } from '../domain/order-types.js';
 import type { Bill, CreditRequest, CreditRequestRef, Receipt } from '../domain/pay-types.js';
+import type { RiderHandoverBrief, RiderHandoverRef } from '../domain/rider-types.js';
 
 /**
  * What a caller without `customer.view` sees of credit (docs/engineering/pos-3-contract.md
@@ -20,9 +21,22 @@ export function creditRequestRef(request: CreditRequest | CreditRequestRef): Cre
   return { id: request.id, request_number: request.request_number, status: request.status };
 }
 
-export function viewOrder<T extends Pick<PosOrder, 'credit_request'>>(auth: AuthContext, order: T): T {
-  if (seesCredit(auth) || order.credit_request === null) return order;
-  return { ...order, credit_request: creditRequestRef(order.credit_request) };
+/**
+ * POS-4 review fix MINOR-1 (pos-4-contract.md 22): a caller without
+ * `pos.rider.view` sees of an order's hand-over only `{ rider_id, status }`
+ * (no rider name, no amounts, no slip or receipt).
+ */
+export const seesRiders = (auth: AuthContext) => hasPermission(auth, 'pos.rider.view');
+
+export function riderHandoverRef(handover: RiderHandoverBrief | RiderHandoverRef): RiderHandoverRef {
+  return { rider_id: handover.rider_id, status: handover.status };
+}
+
+export function viewOrder<T extends Pick<PosOrder, 'credit_request'> & Partial<Pick<PosOrder, 'rider_handover'>>>(auth: AuthContext, order: T): T {
+  let view = order;
+  if (!seesCredit(auth) && view.credit_request !== null) view = { ...view, credit_request: creditRequestRef(view.credit_request) };
+  if (!seesRiders(auth) && view.rider_handover) view = { ...view, rider_handover: riderHandoverRef(view.rider_handover) };
+  return view;
 }
 
 export function viewBill<T extends Bill | null>(auth: AuthContext, bill: T): T {
@@ -40,7 +54,7 @@ export function viewReceipt<T extends Receipt | null>(auth: AuthContext, receipt
 
 /** Applies the view to the `order`, `bill` and `receipt` of an answer (the fields it has). */
 export function viewAnswer<T extends { order?: unknown; bill?: Bill | null; receipt?: Receipt | null }>(auth: AuthContext, answer: T): T {
-  if (seesCredit(auth)) return answer;
+  if (seesCredit(auth) && seesRiders(auth)) return answer;
   const order = answer.order;
   return {
     ...answer,

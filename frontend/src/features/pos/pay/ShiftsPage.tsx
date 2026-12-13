@@ -277,7 +277,7 @@ function ShiftDrawer({ shiftId, onChanged, onClose }: { shiftId: string; onChang
           {shift.cashier_name} · {shift.counter_name} · {shortDate(shift.business_date)} · opened {formatTime(shift.opened_at)}
           {shift.closed_at ? ` · closed ${formatTime(shift.closed_at)}${shift.closed_by_name ? ` by ${shift.closed_by_name}` : ''}` : ''}
         </p>
-        <ShiftFiguresView shift={shift} />
+        <ShiftFiguresView shift={shift} compact />
         {canReview ? (
           <section aria-label="Review" className="flex flex-col gap-2 rounded-card border border-line px-4 py-3">
             <h3 className="text-[13px] font-bold uppercase tracking-wide text-ink-secondary">Review</h3>

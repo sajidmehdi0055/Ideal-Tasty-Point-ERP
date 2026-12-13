@@ -28,7 +28,11 @@ const BILL_SELECT = `SELECT b.id, b.bill_number::int AS bill_number, 'PAID' AS s
               ORDER BY p.part_no)
             FROM pos_payment p LEFT JOIN pos_customer cu ON cu.id = p.customer_id WHERE p.bill_id = b.id), '[]'::jsonb) AS payments,
   COALESCE((SELECT p.change_due FROM pos_payment p WHERE p.bill_id = b.id AND p.method_kind = 'CASH'), 0)::numeric(14,2)::text AS change_due,
-  b.reprint_count, ${ts('b.paid_at')} AS paid_at
+  b.reprint_count, ${ts('b.paid_at')} AS paid_at,
+  b.delivery_charge::text AS delivery_charge,
+  EXISTS (SELECT 1 FROM pos_delivery_charge_change dc WHERE dc.order_id = b.order_id) AS delivery_charge_changed,
+  (SELECT a.name FROM pos_delivery_area a WHERE a.id = o.delivery_area_id) AS delivery_area_name,
+  (SELECT t.receipt_number::int FROM pos_rider_settlement t WHERE t.id = b.rider_settlement_id) AS rider_receipt_number
 FROM pos_bill b
 JOIN pos_order o ON o.id = b.order_id
 JOIN pos_counter c ON c.id = b.pos_counter_id
@@ -54,12 +58,18 @@ interface OrderPrintDb {
   customer_phone: string | null; delivery_address: string | null; counter_name: string; taken_by_name: string; items_total: string;
   lines: ReceiptLine[]; printed_at: string;
   tax_mode: TaxSetting['mode'] | null; tax_rate: string | null; tax_label: string | null; receipt_header: string | null; receipt_footer: string | null;
+  /** POS-4 (6.2, 13.3): the delivery line and the order's hand-over (its rider and, when unpaid, the slip's figures). */
+  delivery_area_name: string | null; delivery_area_name_ur: string | null; delivery_charge: string; delivery_charge_changed: boolean;
+  handover: {
+    rider_name: string; status: 'OUT' | 'SETTLED'; paid_before: boolean; subtotal: string | null; delivery_charge: string | null;
+    tax_mode: TaxSetting['mode'] | null; tax_rate: string | null; tax_label: string | null; tax_amount: string | null; amount_due: string;
+  } | null;
 }
 
 /** The order part of a receipt and the current bill settings (one statement). */
 async function readOrderPrint(db: Db, orderId: string): Promise<OrderPrintDb> {
   return (await db.query<OrderPrintDb>({
-    name: 'pos3-order-print',
+    name: 'pos4-order-print',
     text: `SELECT o.order_number::int AS order_number, o.token_no, o.order_type, tb.name AS table_name, o.customer_name,
                   CASE WHEN o.order_type = 'DELIVERY' THEN o.customer_phone END AS customer_phone,
                   CASE WHEN o.order_type = 'DELIVERY' THEN o.delivery_address END AS delivery_address,
@@ -71,12 +81,20 @@ async function readOrderPrint(db: Db, orderId: string): Promise<OrderPrintDb> {
                               'unit_price', l.unit_price::text, 'line_total', l.line_total::text) ORDER BY l.line_no)
                             FROM pos_order_line l WHERE l.order_id = o.id), '[]'::jsonb) AS lines,
                   ${ts('clock_timestamp()')} AS printed_at,
-                  s.tax_mode, s.tax_rate::text AS tax_rate, s.tax_label, s.receipt_header, s.receipt_footer
+                  s.tax_mode, s.tax_rate::text AS tax_rate, s.tax_label, s.receipt_header, s.receipt_footer,
+                  a.name AS delivery_area_name, a.name_ur AS delivery_area_name_ur,
+                  pos_order_delivery_charge(o.id)::numeric(14,2)::text AS delivery_charge,
+                  EXISTS (SELECT 1 FROM pos_delivery_charge_change dc WHERE dc.order_id = o.id) AS delivery_charge_changed,
+                  (SELECT jsonb_build_object('rider_name', r.name, 'status', h.status, 'paid_before', h.paid_before, 'subtotal', h.subtotal::text,
+                            'delivery_charge', h.delivery_charge::text, 'tax_mode', h.tax_mode, 'tax_rate', h.tax_rate::text, 'tax_label', h.tax_label,
+                            'tax_amount', h.tax_amount::text, 'amount_due', h.amount_due::text)
+                     FROM pos_rider_handover h JOIN pos_rider r ON r.id = h.rider_id WHERE h.order_id = o.id) AS handover
            FROM pos_order o
            JOIN pos_counter c ON c.id = o.pos_counter_id
            JOIN app_user tu ON tu.id = o.taken_by
            LEFT JOIN pos_table tb ON tb.id = o.pos_table_id
            LEFT JOIN pos_setting s ON s.branch_id = o.branch_id
+           LEFT JOIN pos_delivery_area a ON a.id = o.delivery_area_id
            WHERE o.id = $1`,
     values: [orderId],
   })).rows[0]!;
@@ -117,21 +135,38 @@ export async function billReceipt(db: Db, bill: Bill, options: { duplicate: bool
       change_due: p.change_due, customer_name: p.customer?.name ?? null,
     })),
     change_due: bill.change_due, paid_at: bill.paid_at, credit: creditBlock,
+    delivery_charge: bill.delivery_charge, delivery_charge_changed: bill.delivery_charge_changed,
+    delivery_area_name: print.delivery_area_name, delivery_area_name_ur: print.delivery_area_name_ur,
+    rider_name: bill.rider_receipt_number !== null ? print.handover?.rider_name ?? null : null,
+    rider_receipt_number: bill.rider_receipt_number,
   };
 }
 
-/** The unpaid bill (6.6): computed with the CURRENT tax setting, not recorded, "UNPAID BILL — NOT A RECEIPT". */
+/**
+ * The unpaid bill (6.6): computed with the CURRENT tax setting and the order's
+ * delivery charge now, not recorded, "UNPAID BILL — NOT A RECEIPT". POS-4
+ * (6.4, 13.2): an order OUT with a rider shows the slip's figures and the rider.
+ */
 export async function unpaidReceipt(db: Db, orderId: string): Promise<Receipt> {
   const print = await readOrderPrint(db, orderId);
   const settings: BillSettings = settingsOf(print);
-  const figures = computeBill(print.items_total, settings.tax);
+  const out = print.handover && print.handover.status === 'OUT' && !print.handover.paid_before ? print.handover : null;
+  const figures = out
+    ? { subtotal: out.subtotal!, delivery_charge: out.delivery_charge!, discount_total: '0.00', tax_amount: out.tax_amount!, total: out.amount_due }
+    : computeBill(print.items_total, settings.tax, print.delivery_charge);
+  const tax = out
+    ? (out.tax_mode ? { mode: out.tax_mode, rate: out.tax_rate!, label: out.tax_label!, amount: out.tax_amount! } : null)
+    : (settings.tax ? { ...settings.tax, amount: figures.tax_amount } : null);
   return {
     kind: 'UNPAID_BILL', duplicate: false, reprint_no: null, printed_at: print.printed_at, header: settings.receipt_header,
     footer: settings.receipt_footer, bill_number: null, order_number: print.order_number, token_no: print.token_no, order_type: print.order_type,
     table_name: print.table_name, customer_name: print.customer_name, customer_phone: print.customer_phone,
     delivery_address: print.delivery_address, counter_name: print.counter_name, cashier_name: null, taken_by_name: print.taken_by_name,
     lines: print.lines, subtotal: figures.subtotal, discount_total: figures.discount_total,
-    tax: settings.tax ? { ...settings.tax, amount: figures.tax_amount } : null, total: figures.total, payments: [], change_due: '0.00',
+    tax, total: figures.total, payments: [], change_due: '0.00',
     paid_at: null, credit: null,
+    delivery_charge: figures.delivery_charge, delivery_charge_changed: print.delivery_charge_changed,
+    delivery_area_name: print.delivery_area_name, delivery_area_name_ur: print.delivery_area_name_ur, rider_name: out?.rider_name ?? null,
+    rider_receipt_number: null,
   };
 }

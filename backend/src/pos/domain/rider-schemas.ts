@@ -1,0 +1,125 @@
+import { z } from 'zod';
+import { cursorParam, limitParam, PAGE_DEFAULT_LIMIT, timestampText } from '../../inventory/domain/paging.js';
+import { moneyZero, optionalNote, requiredNote } from './pay-schemas.js';
+import { idSchema, nameText, noRefused, paisa, refusedMessage, sortOrder, urduText } from './schemas.js';
+
+/**
+ * Request schemas of POS-4 (docs/engineering/pos-4-contract.md 6.4 – 6.10).
+ * Every object is strict (unknown property -> 400 VALIDATION_ERROR). Money is
+ * a decimal string with at most 2 decimals, normalised to 2 decimals.
+ */
+
+const boolParam = z.enum(['true', 'false']).transform(value => value === 'true');
+/** O-11 typo guard: a delivery charge or the change for a rider at most Rs 100 000. */
+export const RIDER_MONEY_MAX = '100000.00';
+const upTo100k = (field: string) => moneyZero.refine(value => paisa(value) <= paisa(RIDER_MONEY_MAX), `${field} can be at most Rs 100,000`);
+const uniqueIds = (min: number, max: number, label: string) => z.array(idSchema).min(min).max(max)
+  .refine(ids => new Set(ids).size === ids.length, `${label}: each id once`);
+const PHONE = /^[+]?[0-9][0-9 -]{5,18}[0-9]$/;
+const phoneText = z.string().trim().regex(PHONE, 'phone: digits, spaces or "-", 7 … 20 characters, may start with "+"');
+
+/* ---------- delivery areas and riders (6.5) ---------- */
+
+export const areaCreateSchema = z.object({
+  name: nameText(40),
+  name_ur: urduText(60).optional(),
+  delivery_charge: upTo100k('Delivery charge'),
+  return_minutes: z.number().int().min(5).max(720),
+  sort_order: sortOrder.optional(),
+}).strict();
+export type AreaCreateInput = z.infer<typeof areaCreateSchema>;
+
+export const areaPatchSchema = z.object({
+  name: nameText(40).optional(),
+  name_ur: urduText(60).optional(),
+  delivery_charge: upTo100k('Delivery charge').optional(),
+  return_minutes: z.number().int().min(5).max(720).optional(),
+  sort_order: sortOrder.optional(),
+  active: z.boolean().optional(),
+}).strict();
+export type AreaPatchInput = z.infer<typeof areaPatchSchema>;
+
+export const activeQuerySchema = z.object({ active: boolParam.optional() }).strict();
+
+export const riderCreateSchema = z.object({
+  name: nameText(40),
+  phone: phoneText,
+  note: optionalNote(3, 200, 'Note'),
+}).strict();
+export type RiderCreateInput = z.infer<typeof riderCreateSchema>;
+
+export const riderPatchSchema = z.object({
+  name: nameText(40).optional(),
+  phone: phoneText.optional(),
+  note: optionalNote(3, 200, 'Note'),
+  active: z.boolean().optional(),
+}).strict();
+export type RiderPatchInput = z.infer<typeof riderPatchSchema>;
+
+/* ---------- hand-over (6.6) and rider receipt (6.7) ---------- */
+
+export const handoverSchema = z.object({
+  order_ids: uniqueIds(1, 10, 'order_ids'),
+  change_amount: upTo100k('Change').default('0.00'),
+  confirm_not_ready: z.boolean().optional(),
+}).strict();
+export type HandoverInput = z.infer<typeof handoverSchema>;
+
+/** A payment reference: trimmed, 1 … 40 characters, no hidden characters; empty -> null (as POS-3). */
+const referenceText = z.string().trim().max(40).refine(noRefused, refusedMessage('Reference'))
+  .transform(value => (value === '' ? null : value)).nullable().optional();
+
+export const receiptSchema = z.object({
+  handovers: z.array(z.object({
+    handover_id: idSchema,
+    method_id: idSchema.optional(),
+    reference: referenceText,
+  }).strict()).max(50).refine(rows => new Set(rows.map(row => row.handover_id)).size === rows.length, 'handovers: each hand-over once'),
+  change_slip_ids: uniqueIds(0, 20, 'change_slip_ids'),
+  expected_total: moneyZero,
+  note: optionalNote(3, 200, 'Note'),
+}).strict().refine(value => value.handovers.length + value.change_slip_ids.length > 0,
+  { message: 'Select at least one order or one change slip', path: ['handovers'] });
+export type ReceiptInput = z.infer<typeof receiptSchema>;
+
+/* ---------- delivery charge change (6.4.1, PKQ-41) ---------- */
+
+export const chargeChangeSchema = z.object({
+  delivery_charge: upTo100k('Delivery charge'),
+  expected_delivery_charge: moneyZero,
+  reason: requiredNote(3, 200, 'Reason'),
+}).strict();
+export type ChargeChangeInput = z.infer<typeof chargeChangeSchema>;
+
+/* ---------- reads (6.8) ---------- */
+
+export const handoversQuerySchema = z.object({
+  day_id: idSchema.optional(),
+  rider_id: idSchema.optional(),
+  status: z.enum(['OUT', 'SETTLED']).optional(),
+  late: boolParam.optional(),
+  limit: limitParam.default(PAGE_DEFAULT_LIMIT),
+  cursor: cursorParam(z.tuple([timestampText, z.uuid()])).optional(),
+}).strict();
+export type HandoversQuery = z.infer<typeof handoversQuerySchema>;
+
+export const receiptsQuerySchema = z.object({
+  day_id: idSchema.optional(),
+  rider_id: idSchema.optional(),
+  limit: limitParam.default(PAGE_DEFAULT_LIMIT),
+  cursor: cursorParam(z.tuple([timestampText, z.uuid()])).optional(),
+}).strict();
+export type ReceiptsQuery = z.infer<typeof receiptsQuerySchema>;
+
+/* ---------- day close (6.10) ---------- */
+
+export const dayCloseSchema = z.object({
+  riders_out_confirm: z.object({
+    handovers: z.number().int().min(0).max(1_000_000),
+    orders_due: moneyZero,
+    change_slips: z.number().int().min(0).max(1_000_000),
+    change_out: moneyZero,
+    out_digest: z.string().regex(/^[0-9a-f]{32}$/, 'out_digest: the value the day-close answer gave'),
+  }).strict().optional(),
+}).strict();
+export type DayCloseInput = z.infer<typeof dayCloseSchema>;

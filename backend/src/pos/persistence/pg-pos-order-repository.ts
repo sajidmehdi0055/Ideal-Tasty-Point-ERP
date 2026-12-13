@@ -11,6 +11,10 @@ import { kdsTicketFields, posOrderFields } from '../domain/order-live.js';
 import type { AddLinesInput, CreateOrderInput, DaysQuery, OrdersQuery } from '../domain/order-schemas.js';
 import type { BusinessDay, KdsBoard, KdsTicket, PosOrder, PosOrderRow, PosStart } from '../domain/order-types.js';
 import type { DayCloseBlockers } from '../domain/pay-types.js';
+import type { DayCloseInput } from '../domain/rider-schemas.js';
+import type { DeliveryArea } from '../domain/rider-types.js';
+import { AREA_COLUMNS, listAreas, listRiderRows, readRidersOut } from './rider-sql.js';
+import { appendMoneyAudit } from './money-audit.js';
 import { readBillContext } from './bill-write.js';
 import { seedPaymentMethods } from './bill-settings-store.js';
 import { openShiftsOfDay, readOwnOpenShift } from './shift-sql.js';
@@ -21,7 +25,8 @@ import { appendMenuAudit } from './menu-audit.js';
 import { currentMenuVersion } from './menu-version.js';
 import { menuWrite, Unchanged } from './menu-write.js';
 import {
-  addLinesInTransaction, appendOrderAudit, claimRetryIdentity, createOrderInTransaction, sessionOf, withVersions, type CreatedOrder,
+  addLinesInTransaction, appendOrderAudit, appendTicketAudit, claimRetryIdentity, createOrderInTransaction, lockOrderTickets, markDoneInTransaction,
+  openTicketsOf, withVersions, type CreatedOrder,
 } from './order-write.js';
 import {
   DAY_SELECT, ORDER_ROW_FROM, ORDER_ROW_SELECT, readBoardCards, readCards, readDay, readLateAfterMinutes, readOpenDay, readOrder,
@@ -58,9 +63,85 @@ export async function mapMenuRace<T>(pool: Pool, branchId: string, work: () => P
   }
 }
 
+/**
+ * POS-4 (pos-4-contract.md 2.2 notes, review MINOR-2): the area is read
+ * without a lock, so an area edit committed between the read and the order
+ * insert reaches here as a guard message -> the clean 409 with the area read
+ * again. Anything else goes on.
+ */
+export async function mapDeliveryAreaRace<T>(pool: Pool, branchId: string, areaId: string | undefined, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    const message = messageOf(error);
+    if (message === null || areaId === undefined) throw error;
+    const reread = async () => (await readerFor(pool).query<DeliveryArea>({
+      name: 'pos4-area-race', text: `SELECT ${AREA_COLUMNS} FROM pos_delivery_area WHERE id = $1 AND branch_id = $2`, values: [areaId, branchId],
+    })).rows[0] ?? null;
+    if (/takes its area's delivery charge of this moment/.test(message)) {
+      throw new AppError(409, 'DELIVERY_CHARGE_CHANGED', 'The delivery charge of this area changed; check the new charge', { delivery_area: await reread() });
+    }
+    if (/names an active delivery area/.test(message)) {
+      throw new AppError(409, 'DELIVERY_AREA_INACTIVE', 'This delivery area was switched off; choose another area', { delivery_area: await reread() });
+    }
+    throw error;
+  }
+}
+
 const ticketNotFound = () => new AppError(404, 'KDS_TICKET_NOT_FOUND', 'Ticket not found');
 const orderNotFound = () => new AppError(404, 'POS_ORDER_NOT_FOUND', 'Order not found');
 const orderDone = () => new AppError(409, 'ORDER_DONE', 'This order is Done and cannot change');
+
+/**
+ * The four day-close lists (POS-3 6.11, POS-4 6.10): orders not Done, what is
+ * out with riders (branch-wide, any day), unpaid orders of the day (without
+ * those OUT with a rider) and open shifts.
+ */
+async function readDayBlockers(db: Db, auth: AuthContext, dayId: string): Promise<{ blockers: DayCloseBlockers<PosOrderRow>; openCount: number }> {
+  const open = await db.query<OrderRowDb & { n: number }>({
+    name: 'pos2-day-open-orders',
+    text: `${ORDER_ROW_SELECT}, count(*) OVER ()::int AS n ${ORDER_ROW_FROM}
+           WHERE o.business_day_id = $1 AND o.kitchen_status <> 'DONE' ORDER BY o.created_at, o.id LIMIT 50`,
+    values: [dayId],
+  });
+  const ridersOut = await readRidersOut(db, auth.branchId, {
+    canOverride: hasPermission(auth, 'pos.day.close.override'), canView: hasPermission(auth, 'pos.rider.view'),
+  });
+  const unpaid = await db.query<OrderRowDb & { n: number }>({
+    name: 'pos4-day-unpaid-orders',
+    text: `${ORDER_ROW_SELECT}, count(*) OVER ()::int AS n ${ORDER_ROW_FROM}
+           WHERE o.business_day_id = $1 AND o.paid_at IS NULL AND rh.status IS DISTINCT FROM 'OUT' ORDER BY o.created_at, o.id LIMIT 50`,
+    values: [dayId],
+  });
+  const shifts = await openShiftsOfDay(db, dayId);
+  const openCount = open.rows[0]?.n ?? 0;
+  return {
+    openCount,
+    blockers: {
+      open_orders: { count: openCount, orders: open.rows.map(toOrderRow) },
+      riders_out: ridersOut,
+      unpaid_orders: { count: unpaid.rows[0]?.n ?? 0, orders: unpaid.rows.map(toOrderRow) },
+      // N-2: another cashier's cash out total only for a caller who manages shifts.
+      open_shifts: hasPermission(auth, 'pos.shift.manage') ? shifts
+        : shifts.map(shift => (shift.cashier_id === auth.userId ? shift : { ...shift, cash_out_total: null })),
+    },
+  };
+}
+
+/**
+ * The riders guard's refusal (a hand-over or receipt the close could not see,
+ * 2.2 notes) -> 409 DAY_HAS_RIDERS_OUT with the lists read again.
+ */
+async function mapDayCloseRace<T>(pool: Pool, auth: AuthContext, dayId: string, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    const message = messageOf(error);
+    if (message === null || !/names exactly the orders and change out with riders now|closed only with a Manager's confirmation/.test(message)) throw error;
+    const { blockers } = await readDayBlockers(readerFor(pool), auth, dayId);
+    throw new AppError(409, 'DAY_HAS_RIDERS_OUT', 'What is out with riders changed meanwhile; confirm the list again', { blockers });
+  }
+}
 
 /** Publishes the save's rows (9.3) and returns them with their new versions. */
 async function publish(client: PoolClient, branchId: string, orders: PosOrderRow[], tickets: KdsTicket[]): Promise<Map<string, string>> {
@@ -109,14 +190,22 @@ export class PgPosOrderRepository implements PosOrderRepository {
     // POS-3 (6.3): the caller's shift, active methods, bill settings and the unpaid count of the open day.
     const myShift = await readOwnOpenShift(db, auth);
     const context = await readBillContext(db, auth.branchId);
+    // POS-4 (6.4): the unpaid list of the open day also holds orders carried OUT with riders from closed days.
     const unpaid = day ? (await db.query<{ n: number }>({
-      name: 'pos3-start-unpaid', text: 'SELECT count(*)::int AS n FROM pos_order WHERE business_day_id = $1 AND paid_at IS NULL', values: [day.id],
+      name: 'pos4-start-unpaid',
+      text: `SELECT count(*)::int AS n FROM pos_order o
+             WHERE o.branch_id = $2 AND o.paid_at IS NULL
+               AND (o.business_day_id = $1 OR EXISTS (SELECT 1 FROM pos_rider_handover h WHERE h.order_id = o.id AND h.status = 'OUT'))`,
+      values: [day.id, auth.branchId],
     })).rows[0]!.n : 0;
+    // POS-4 (6.3): active delivery areas; riders (active, and inactive ones who still owe) for a holder of pos.rider.view.
+    const areas = await listAreas(db, auth.branchId, true);
+    const riders = hasPermission(auth, 'pos.rider.view') ? { riders: await listRiderRows(db, auth.branchId, 'ACTIVE_OR_OWING') } : {};
     return {
       server_time: lists.server_time, day, counters: lists.counters, tables: lists.tables, late_after_minutes: late,
       board: { in_kitchen: inKitchen.slice(0, 500), ready: ready.slice(0, 500), truncated },
       my_shift: myShift, payment_methods: [...context.methods.values()].filter(method => method.active), bill_settings: context.settings,
-      unpaid_count: unpaid,
+      unpaid_count: unpaid, delivery_areas: areas, ...riders,
     };
   }
 
@@ -150,48 +239,51 @@ export class PgPosOrderRepository implements PosOrderRepository {
     }
   }
 
-  async closeDay(id: string, auth: AuthContext): Promise<BusinessDay> {
-    return withTransaction(this.pool, async client => {
+  async closeDay(id: string, input: DayCloseInput, auth: AuthContext): Promise<BusinessDay> {
+    return mapDayCloseRace(this.pool, auth, id, () => withTransaction(this.pool, async client => {
       const locked = (await client.query<{ status: string }>({
         name: 'pos2-lock-day-by-id', text: 'SELECT status FROM pos_business_day WHERE id = $1 AND branch_id = $2 FOR UPDATE', values: [id, auth.branchId],
       })).rows[0];
       if (!locked) throw new AppError(404, 'POS_BUSINESS_DAY_NOT_FOUND', 'Business day not found');
       if (locked.status !== 'OPEN') throw new AppError(409, 'DAY_NOT_OPEN', 'This business day is already closed');
-      const open = await client.query<OrderRowDb & { n: number }>({
-        name: 'pos2-day-open-orders',
-        text: `${ORDER_ROW_SELECT}, count(*) OVER ()::int AS n ${ORDER_ROW_FROM}
-               WHERE o.business_day_id = $1 AND o.kitchen_status <> 'DONE' ORDER BY o.created_at, o.id LIMIT 50`,
-        values: [id],
-      });
-      // POS-3 (6.11): unpaid orders (incl. APPROVAL_PENDING) and open shifts also block; every answer carries all three lists.
-      const unpaid = await client.query<OrderRowDb & { n: number }>({
-        name: 'pos3-day-unpaid-orders',
-        text: `${ORDER_ROW_SELECT}, count(*) OVER ()::int AS n ${ORDER_ROW_FROM}
-               WHERE o.business_day_id = $1 AND o.paid_at IS NULL ORDER BY o.created_at, o.id LIMIT 50`,
-        values: [id],
-      });
-      const shifts = await openShiftsOfDay(client, id);
-      const blockers: DayCloseBlockers<PosOrderRow> = {
-        open_orders: { count: open.rows[0]?.n ?? 0, orders: open.rows.map(toOrderRow) },
-        unpaid_orders: { count: unpaid.rows[0]?.n ?? 0, orders: unpaid.rows.map(toOrderRow) },
-        // N-2: another cashier's cash out total only for a caller who manages shifts.
-        open_shifts: hasPermission(auth, 'pos.shift.manage') ? shifts
-          : shifts.map(shift => (shift.cashier_id === auth.userId ? shift : { ...shift, cash_out_total: null })),
-      };
-      if (open.rows.length > 0) {
+      const { blockers, openCount } = await readDayBlockers(client, auth, id);
+      const ridersOut = blockers.riders_out;
+      if (openCount > 0) {
         throw new AppError(409, 'DAY_HAS_OPEN_ORDERS', 'Some orders of the day are not Done yet', {
-          count: open.rows[0]!.n, orders: open.rows.map(toOrderRow), blockers,
+          count: openCount, orders: blockers.open_orders.orders, blockers,
         });
       }
-      if (unpaid.rows.length > 0) throw new AppError(409, 'DAY_HAS_UNPAID_ORDERS', 'Some orders of the day are not paid yet', { blockers });
-      if (shifts.length > 0) throw new AppError(409, 'DAY_HAS_OPEN_SHIFTS', 'Some shifts of the day are still open', { blockers });
+      const confirm = input.riders_out_confirm;
+      const now = ridersOut.confirm;
+      const confirmed = confirm !== undefined && now !== null && confirm.handovers === now.handovers && confirm.orders_due === now.orders_due
+        && confirm.change_slips === now.change_slips && confirm.change_out === now.change_out && confirm.out_digest === now.out_digest;
+      if (ridersOut.count > 0 && (!ridersOut.can_close_with_riders_out || !confirmed)) {
+        throw new AppError(409, 'DAY_HAS_RIDERS_OUT', ridersOut.can_close_with_riders_out
+          ? 'Riders are still out; confirm what carries over to the next day'
+          : 'Riders are still out. A Manager or the Owner can close the day; what they owe carries to the next day', { blockers });
+      }
+      if (blockers.unpaid_orders.count > 0) throw new AppError(409, 'DAY_HAS_UNPAID_ORDERS', 'Some orders of the day are not paid yet', { blockers });
+      if (blockers.open_shifts.length > 0) throw new AppError(409, 'DAY_HAS_OPEN_SHIFTS', 'Some shifts of the day are still open', { blockers });
       const before = (await readDay(client, auth.branchId, id))!;
+      if (ridersOut.count > 0 && now !== null) {
+        // PKQ-43 (6.10, 2.2 notes): the confirmation, its money audit, then the close by the same user (one transaction).
+        const figures = now;
+        await client.query({
+          name: 'pos4-insert-riders-carry',
+          text: `INSERT INTO pos_day_riders_carry (business_day_id, branch_id, confirmed_by, handover_count, orders_due, change_count, change_out, out_digest)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          values: [id, auth.branchId, auth.userId, figures.handovers, figures.orders_due, figures.change_slips, figures.change_out, figures.out_digest],
+        });
+        await appendMoneyAudit(client, auth, {
+          entityType: 'BUSINESS_DAY', entityId: id, action: 'CLOSE_RIDERS_OUT', before: null, after: { ...figures, riders: ridersOut.riders },
+        });
+      }
       await client.query({ name: 'pos2-close-day', text: `UPDATE pos_business_day SET status = 'CLOSED', closed_by = $2 WHERE id = $1`, values: [id, auth.userId] });
       const day = (await readDay(client, auth.branchId, id))!;
       // Screens stay signed in through day close (owner 2026-12-11): no session is touched.
       await appendOrderAudit(client, auth, { entityType: 'DAY', entityId: id, action: 'DAY_CLOSE', before, after: day });
       return day;
-    });
+    }));
   }
 
   async listDays(query: DaysQuery, auth: AuthContext): Promise<Page<BusinessDay>> {
@@ -214,7 +306,8 @@ export class PgPosOrderRepository implements PosOrderRepository {
 
   /** The unit of work of 6.5 (12.4): idempotency lock -> createOrderInTransaction -> appendPosChanges -> COMMIT. */
   async createOrder(body: CreateOrderInput, retry: { key: string; hash: string }, auth: AuthContext): Promise<OrderAnswer> {
-    return this.orderUnitOfWork(auth, retry, client => createOrderInTransaction(client, { body, retry }, auth));
+    return mapDeliveryAreaRace(this.pool, auth.branchId, body.delivery_area_id,
+      () => this.orderUnitOfWork(auth, retry, client => createOrderInTransaction(client, { body, retry }, auth)));
   }
 
   async addLines(orderId: string, body: AddLinesInput, retry: { key: string; hash: string }, auth: AuthContext): Promise<OrderAnswer> {
@@ -245,49 +338,13 @@ export class PgPosOrderRepository implements PosOrderRepository {
       if (!locked) throw orderNotFound();
       markRecordLocked(client, 'POS_ORDER', orderId);
       if (locked.kitchen_status === 'DONE') return (await readOrder(client, auth.branchId, orderId))!;
-      const tickets = (await client.query<{ id: string; status: string; department_name: string; batch_no: number; lines_not_ready: number }>({
-        name: 'pos2-lock-order-tickets',
-        text: `SELECT t.id, t.status, d.name AS department_name, t.batch_no,
-                      (SELECT count(*)::int FROM pos_order_line l WHERE l.ticket_id = t.id AND l.status = 'NEW') AS lines_not_ready
-               FROM kds_ticket t JOIN pos_department d ON d.id = t.department_id
-               WHERE t.order_id = $1 ORDER BY t.id FOR UPDATE OF t`,
-        values: [orderId],
-      })).rows;
-      for (const ticket of tickets) markRecordLocked(client, 'KDS_TICKET', ticket.id);
-      const open = tickets.filter(ticket => ticket.status !== 'READY');
+      const tickets = await lockOrderTickets(client, [orderId]);
+      const open = openTicketsOf(tickets);
       if (open.length > 0 && !confirmNotReady) {
-        throw new AppError(409, 'ORDER_NOT_READY', 'Some tickets are not marked Ready; confirm to hand over anyway', {
-          tickets: open.map(t => ({ id: t.id, department_name: t.department_name, batch_no: t.batch_no, lines_not_ready: t.lines_not_ready })),
-        });
+        throw new AppError(409, 'ORDER_NOT_READY', 'Some tickets are not marked Ready; confirm to hand over anyway', { tickets: open });
       }
-      if (open.length > 0) {
-        // R-39 (owner CONFIRMED 2026-12-11): the open lines count as Ready at hand-over, stamped with the cashier.
-        const lines = (await client.query<{ id: string; ticket_id: string }>({
-          name: 'pos2-handover-lines',
-          text: `UPDATE pos_order_line SET status = 'READY', ready_seq = ready_seq + 1, ready_at = clock_timestamp(), ready_by = $2
-                 WHERE order_id = $1 AND status = 'NEW' RETURNING id, ticket_id`,
-          values: [orderId, auth.userId],
-        })).rows;
-        await client.query({
-          name: 'pos2-handover-tickets',
-          text: `UPDATE kds_ticket SET status = 'READY', ready_at = clock_timestamp(), ready_by = $2 WHERE order_id = $1 AND status = 'NEW'`,
-          values: [orderId, auth.userId],
-        });
-        for (const ticket of open) {
-          const lineIds = lines.filter(line => line.ticket_id === ticket.id).map(line => line.id).sort();
-          await this.ticketAudit(client, auth, ticket.id, orderId, 'HANDOVER_READY', lineIds);
-        }
-      }
-      await client.query({
-        name: 'pos2-order-done',
-        text: `UPDATE pos_order SET kitchen_status = 'DONE', ready_at = COALESCE(ready_at, clock_timestamp()), done_by = $2, done_at = clock_timestamp()
-               WHERE id = $1`,
-        values: [orderId, auth.userId],
-      });
-      await appendOrderAudit(client, auth, {
-        entityType: 'ORDER', entityId: orderId, action: 'DONE', before: { kitchen_status: locked.kitchen_status },
-        after: { kitchen_status: 'DONE', forced_ticket_ids: open.map(ticket => ticket.id).sort() },
-      });
+      // R-39 (owner CONFIRMED 2026-12-11): the open lines count as Ready at hand-over, stamped with the cashier.
+      await markDoneInTransaction(client, auth, { orderId, kitchenStatusBefore: locked.kitchen_status, tickets });
       const row = await readOrderRow(client, orderId);
       const cards = await readOrderCards(client, orderId);
       await publish(client, auth.branchId, [row], cards);
@@ -411,15 +468,6 @@ export class PgPosOrderRepository implements PosOrderRepository {
     return ticket;
   }
 
-  private async ticketAudit(client: PoolClient, auth: AuthContext, ticketId: string, orderId: string, action: 'READY' | 'RECALL' | 'HANDOVER_READY', lineIds: string[]) {
-    await client.query({
-      name: 'pos2-ticket-audit',
-      text: `INSERT INTO kds_ticket_audit (id, branch_id, ticket_id, order_id, action, line_ids, actor_id, actor_role, session_id)
-             VALUES ($1, $2, $3, $4, $5, $6::uuid[], $7, $8, $9)`,
-      values: [randomUUID(), auth.branchId, ticketId, orderId, action, lineIds, auth.userId, auth.role, sessionOf(auth)],
-    });
-  }
-
   /** Ready / take back (2.4, 6.11): per line or the whole ticket; nothing to change -> the current card, no write, no event. */
   async markLines(action: 'READY' | 'RECALL', id: string, lineIds: string[] | undefined, departmentScope: string | null, auth: AuthContext): Promise<KdsTicket> {
     return withTransaction(this.pool, async client => {
@@ -479,7 +527,7 @@ export class PgPosOrderRepository implements PosOrderRepository {
       } else if (order.kitchen_status === 'READY' && anyNew) {
         await client.query({ name: 'pos2-order-back', text: `UPDATE pos_order SET kitchen_status = 'IN_KITCHEN', ready_at = NULL WHERE id = $1`, values: [orderId] });
       }
-      await this.ticketAudit(client, auth, id, orderId, action, [...changing].sort());
+      await appendTicketAudit(client, auth, id, orderId, action, [...changing].sort());
       const row = await readOrderRow(client, orderId);
       const card = (await readCards(client, [id]))[0]!;
       const versions = await publish(client, auth.branchId, [row], [card]);

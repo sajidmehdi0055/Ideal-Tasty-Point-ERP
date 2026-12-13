@@ -20,6 +20,7 @@ import { CREDIT_REQUEST_SELECT, readCreditRequest } from './credit-request-sql.j
 import { readCustomerRow } from './customer-store.js';
 import { appendMoneyAudit, drawDocNumber, userName } from './money-audit.js';
 import { publishOrderRow } from './order-publish.js';
+import { chargeNow } from './delivery-charge.js';
 import { billReceipt, readBill, readBillOfOrder } from './receipt-sql.js';
 
 /**
@@ -185,7 +186,8 @@ export async function decideCreditRequest(pool: Pool, auth: AuthContext, id: str
       throw new AppError(409, 'ORDER_ALREADY_PAID', 'This order is already paid', { bill: await readBillOfOrder(client, request.order_id) });
     }
     const context = await readBillContext(client, auth.branchId);
-    const figures = computeBill(order.items_total, context.settings.tax);
+    // POS-4 (5.1): with the order's delivery charge now (it cannot change while the request waits, 5.6).
+    const figures = computeBill(order.items_total, context.settings.tax, await chargeNow(client, request.order_id));
     if (paisa(figures.total) !== paisa(request.bill_total)) {
       throw new AppError(409, 'CREDIT_REQUEST_STALE', 'The bill total changed since the request; ask the cashier to send it again', {
         reason: 'BILL_TOTAL_CHANGED', bill_total_now: figures.total, credit_request: await readCreditRequest(client, auth.branchId, id),

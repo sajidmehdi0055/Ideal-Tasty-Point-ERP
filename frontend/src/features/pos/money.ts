@@ -108,6 +108,10 @@ export function parseAmount(input: string): bigint | null {
 
 export interface BillFigures {
   subtotal: Money;
+  /** POS-4 (pos-4-contract 5.1): the delivery charge line; absent / "0.00" without one. */
+  delivery_charge?: Money;
+  /** The line's text ("Delivery charge (changed) (Gulberg)"), set by the screen. */
+  delivery_label?: string;
   tax: (TaxSetting & { amount: Money }) | null;
   total: Money;
 }
@@ -122,14 +126,20 @@ export function taxPaisa(basePaisa: bigint, tax: TaxSetting | null): bigint {
   return basePaisa - net;
 }
 
-/** 5.1: subtotal (the order's items total; no discount in POS-3), the tax line and the bill total. */
-export function computeBill(subtotal: Money, settings: Pick<BillSettings, 'tax'> | null): BillFigures {
-  const base = paisaOf(subtotal);
+/**
+ * 5.1: subtotal (the order's items total; no discount in POS-3), the tax line and the bill total. POS-4
+ * (pos-4-contract 5.1): the delivery charge is a line of its own, in the tax base (DEFAULT O-6) and in the total.
+ */
+export function computeBill(subtotal: Money, settings: Pick<BillSettings, 'tax'> | null, deliveryCharge: Money = '0.00'): BillFigures {
+  const items = paisaOf(subtotal);
+  const charge = paisaOf(deliveryCharge);
+  const base = items + charge;
   const tax = settings?.tax ?? null;
-  if (!tax) return { subtotal: fromPaisa(base), tax: null, total: fromPaisa(base) };
+  const delivery = charge > 0n ? { delivery_charge: fromPaisa(charge) } : {};
+  if (!tax) return { subtotal: fromPaisa(items), ...delivery, tax: null, total: fromPaisa(base) };
   const amount = taxPaisa(base, tax);
   const total = tax.mode === 'EXCLUSIVE' ? base + amount : base;
-  return { subtotal: fromPaisa(base), tax: { ...tax, amount: fromPaisa(amount) }, total: fromPaisa(total) };
+  return { subtotal: fromPaisa(items), ...delivery, tax: { ...tax, amount: fromPaisa(amount) }, total: fromPaisa(total) };
 }
 
 /** "GST 16% 136.00" (exclusive, above the total) or "Includes GST 16% 234.48" (inclusive, below it). */

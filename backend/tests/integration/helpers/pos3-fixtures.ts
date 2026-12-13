@@ -17,6 +17,8 @@ export const ITEM = (size: string, quantity: number, total: string) => ({ kind: 
 export function pos3(h: Harness) {
   let m: Menu;
   let methods: Methods;
+  /** POS-4: the fixture delivery area (charge 0) every DELIVERY order of these tests names. */
+  let area: { delivery_area_id: string; expected_delivery_charge: string };
 
   /** The menu, three counters, the OPEN day (its start seeds the payment methods of a new branch) and the methods. */
   async function setUpMenu(): Promise<{ m: Menu; methods: Methods }> {
@@ -29,6 +31,7 @@ export function pos3(h: Harness) {
     const counter3 = (await h.ok('Owner', 'POST', '/api/pos/counters', { name: uniq('Counter') })).json().id as string;
     m = { ...base, burger: burger.sizes[0].id as string, counter2, counter3 };
     await h.ok('Owner', 'POST', '/api/pos/days/start', {});
+    area = (await h.deliveryAreaFixture()).fields as typeof area;
     return { m, methods: await readMethods() };
   }
 
@@ -46,7 +49,7 @@ export function pos3(h: Harness) {
     ({ pos_counter_id: counter, order_type: 'DINE_IN', pos_table_id: m.table, menu_version: '1', expected_total: total, lines });
   const delivery = (lines: unknown[], total: string, counter = m.counter) => ({
     pos_counter_id: counter, order_type: 'DELIVERY', menu_version: '1', expected_total: total, lines,
-    customer_name: 'Sara', customer_phone: '0300 7654321', delivery_address: 'House 1, Street 2',
+    customer_name: 'Sara', customer_phone: '0300 7654321', delivery_address: 'House 1, Street 2', ...area,
   });
   /** One burger (850). */
   const burger = (n = 1) => [ITEM(m.burger, n, `${850 * n}.00`)];

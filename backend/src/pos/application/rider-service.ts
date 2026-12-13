@@ -1,0 +1,115 @@
+import { requirePermission } from '../../auth/context.js';
+import { AppError } from '../../errors.js';
+import type { Page } from '../../inventory/domain/paging.js';
+import { idempotencyKeyOf, requestHash } from '../domain/order-schemas.js';
+import type { PosOrder, PosOrderRow } from '../domain/order-types.js';
+import {
+  activeQuerySchema, areaCreateSchema, areaPatchSchema, chargeChangeSchema, handoverSchema, handoversQuerySchema, receiptSchema, receiptsQuerySchema,
+  riderCreateSchema, riderPatchSchema,
+} from '../domain/rider-schemas.js';
+import type { DeliveryArea, RiderHandoverBrief, RiderOutstanding, RiderReceipt, RiderRow, RiderSlip } from '../domain/rider-types.js';
+import { idSchema } from '../domain/schemas.js';
+import { viewOrder, viewReceipt, withCreditView } from './credit-view.js';
+import type { HandoverResult, PosRiderRepository, ReceiptResult } from './rider-repository.js';
+
+/** A malformed id is just an unknown record (404, like another branch's). */
+function idOf(id: unknown, notFound: () => AppError): string {
+  const parsed = idSchema.safeParse(id);
+  if (!parsed.success) throw notFound();
+  return parsed.data;
+}
+const riderNotFound = () => new AppError(404, 'POS_RIDER_NOT_FOUND', 'Rider not found');
+const areaNotFound = () => new AppError(404, 'DELIVERY_AREA_NOT_FOUND', 'Delivery area not found');
+
+/**
+ * POS-4 delivery areas, riders, hand-over, rider receipt, the delivery charge
+ * change and the reads (docs/engineering/pos-4-contract.md 4.2, 6): permission
+ * first (403), then the request (400), then the repository.
+ */
+export class RiderService {
+  constructor(private readonly repository: PosRiderRepository) {}
+
+  areas(context: unknown, query: unknown): Promise<DeliveryArea[]> {
+    const auth = requirePermission(context, 'pos.order.view');
+    return this.repository.areas(activeQuerySchema.parse(query ?? {}).active, auth);
+  }
+  createArea(context: unknown, body: unknown): Promise<DeliveryArea> {
+    const auth = requirePermission(context, 'pos.rider.manage');
+    return this.repository.createArea(areaCreateSchema.parse(body), auth);
+  }
+  patchArea(context: unknown, id: unknown, body: unknown): Promise<DeliveryArea> {
+    const auth = requirePermission(context, 'pos.rider.manage');
+    const areaId = idOf(id, areaNotFound);
+    return this.repository.patchArea(areaId, areaPatchSchema.parse(body), auth);
+  }
+
+  riders(context: unknown, query: unknown): Promise<RiderRow[]> {
+    const auth = requirePermission(context, 'pos.rider.view');
+    return this.repository.riders(activeQuerySchema.parse(query ?? {}).active, auth);
+  }
+  createRider(context: unknown, body: unknown): Promise<RiderRow> {
+    const auth = requirePermission(context, 'pos.rider.manage');
+    return this.repository.createRider(riderCreateSchema.parse(body), auth);
+  }
+  patchRider(context: unknown, id: unknown, body: unknown): Promise<RiderRow> {
+    const auth = requirePermission(context, 'pos.rider.manage');
+    const riderId = idOf(id, riderNotFound);
+    return this.repository.patchRider(riderId, riderPatchSchema.parse(body), auth);
+  }
+
+  /** 6.6: Idempotency-Key required; hash over HANDOVER:<rider id> and the body as sent. */
+  handOver(context: unknown, id: unknown, body: unknown, keyHeader: string | string[] | undefined): Promise<HandoverResult> {
+    const auth = requirePermission(context, 'pos.delivery.handover');
+    const key = idempotencyKeyOf(keyHeader);
+    const riderId = idOf(id, riderNotFound);
+    const input = handoverSchema.parse(body);
+    return this.repository.handOver(riderId, input, { key, hash: requestHash(`HANDOVER:${riderId}`, body) }, auth)
+      .then(answer => ({ ...answer, customer_bills: answer.customer_bills.map(receipt => viewReceipt(auth, receipt)) }));
+  }
+
+  /** 6.7: Idempotency-Key required; hash over RIDER_RECEIPT:<rider id> and the body as sent. */
+  receive(context: unknown, id: unknown, body: unknown, keyHeader: string | string[] | undefined): Promise<ReceiptResult> {
+    const auth = requirePermission(context, 'pos.rider.receive');
+    const key = idempotencyKeyOf(keyHeader);
+    const riderId = idOf(id, riderNotFound);
+    const input = receiptSchema.parse(body);
+    return this.repository.receive(riderId, input, { key, hash: requestHash(`RIDER_RECEIPT:${riderId}`, body) }, auth);
+  }
+
+  /** 6.4.1 (PKQ-41): no Idempotency-Key; the body names the target value. */
+  changeDeliveryCharge(context: unknown, id: unknown, body: unknown): Promise<PosOrder> {
+    const auth = requirePermission(context, 'pos.delivery.charge.edit');
+    const orderId = idOf(id, () => new AppError(404, 'POS_ORDER_NOT_FOUND', 'Order not found'));
+    const input = chargeChangeSchema.parse(body);
+    return withCreditView(auth, async () => viewOrder(auth, await this.repository.changeDeliveryCharge(orderId, input, auth)));
+  }
+
+  /** Review fix Nit-2 (22): the OPEN day's Ready / Done delivery orders not handed over, for the hand-over dialog. */
+  handoverCandidates(context: unknown): Promise<PosOrderRow[]> {
+    return this.repository.handoverCandidates(requirePermission(context, 'pos.delivery.handover'));
+  }
+
+  outstandingList(context: unknown): Promise<{ riders: RiderRow[]; server_time: string }> {
+    return this.repository.outstandingList(requirePermission(context, 'pos.rider.view'));
+  }
+  outstanding(context: unknown, id: unknown): Promise<RiderOutstanding> {
+    const auth = requirePermission(context, 'pos.rider.view');
+    return this.repository.outstanding(idOf(id, riderNotFound), auth);
+  }
+  handovers(context: unknown, query: unknown): Promise<Page<RiderHandoverBrief>> {
+    const auth = requirePermission(context, 'pos.rider.view');
+    return this.repository.handovers(handoversQuerySchema.parse(query ?? {}), auth);
+  }
+  slip(context: unknown, id: unknown): Promise<RiderSlip> {
+    const auth = requirePermission(context, 'pos.rider.view');
+    return this.repository.slip(idOf(id, () => new AppError(404, 'RIDER_SLIP_NOT_FOUND', 'Rider slip not found')), auth);
+  }
+  receipts(context: unknown, query: unknown): Promise<Page<RiderReceipt>> {
+    const auth = requirePermission(context, 'pos.rider.view');
+    return this.repository.receipts(receiptsQuerySchema.parse(query ?? {}), auth);
+  }
+  receipt(context: unknown, id: unknown): Promise<RiderReceipt> {
+    const auth = requirePermission(context, 'pos.rider.view');
+    return this.repository.receipt(idOf(id, () => new AppError(404, 'RIDER_RECEIPT_NOT_FOUND', 'Rider receipt not found')), auth);
+  }
+}

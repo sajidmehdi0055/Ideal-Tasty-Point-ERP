@@ -26,16 +26,21 @@ const duplicateName = () => new AppError(409, 'DUPLICATE_PAYMENT_METHOD_NAME', '
  * branch that has users; day start seeds a branch that has no method yet
  * (ON CONFLICT DO NOTHING against a concurrent day start). A branch that
  * already has methods keeps the Owner's choices (renamed Card, ...).
+ * POS-4 review fix (pos-4-contract.md 22, QA note): the system methods Cash
+ * and Credit always exist — each is added whenever its kind is missing (day
+ * start and before a new method is added), whatever other methods exist; Card
+ * only with the very first methods of the branch (`withCard`).
  */
-export async function seedPaymentMethods(client: Db, branchId: string): Promise<void> {
+export async function seedPaymentMethods(client: Db, branchId: string, withCard = true): Promise<void> {
   await client.query({
     name: 'pos3-seed-methods',
     text: `INSERT INTO pos_payment_method (id, branch_id, name, kind, sort_order)
            SELECT m.id, $1, m.name, m.kind, m.sort_order
            FROM (VALUES ($2::uuid, 'Cash', 'CASH', 1), ($3::uuid, 'Card', 'CARD', 2), ($4::uuid, 'Credit (udhaar)', 'CREDIT', 9)) AS m(id, name, kind, sort_order)
-           WHERE NOT EXISTS (SELECT 1 FROM pos_payment_method x WHERE x.branch_id = $1)
+           WHERE CASE m.kind WHEN 'CARD' THEN $5 AND NOT EXISTS (SELECT 1 FROM pos_payment_method x WHERE x.branch_id = $1)
+                             ELSE NOT EXISTS (SELECT 1 FROM pos_payment_method x WHERE x.branch_id = $1 AND x.kind = m.kind) END
            ON CONFLICT DO NOTHING`,
-    values: [branchId, randomUUID(), randomUUID(), randomUUID()],
+    values: [branchId, randomUUID(), randomUUID(), randomUUID(), withCard],
   });
 }
 
@@ -51,6 +56,18 @@ export async function putBillSettings(pool: Pool, auth: AuthContext, input: Bill
     const before = await readBillSettings(client, auth.branchId);
     const after: BillSettings = { tax: input.tax, receipt_header: input.receipt_header, receipt_footer: input.receipt_footer };
     if (JSON.stringify(before) === JSON.stringify(after)) return before;
+    // POS-4 (6.9, O-16): the tax does not change while unpaid bills are out with riders (their slips show the total of that moment).
+    if (JSON.stringify(before.tax) !== JSON.stringify(after.tax)) {
+      const out = (await client.query<{ n: number }>({
+        name: 'pos4-tax-lock-count',
+        text: `SELECT count(*)::int AS n FROM pos_rider_handover WHERE branch_id = $1 AND status = 'OUT' AND NOT paid_before`, values: [auth.branchId],
+      })).rows[0]!.n;
+      if (out > 0) {
+        throw new AppError(409, 'TAX_LOCKED_RIDERS_OUT', `The tax setting cannot change while ${out} unpaid order(s) are out with riders; receive the riders' money first`, {
+          count: out,
+        });
+      }
+    }
     await client.query({
       name: 'pos3-update-bill-settings',
       text: `UPDATE pos_setting SET tax_mode = $2, tax_rate = $3, tax_label = $4, receipt_header = $5, receipt_footer = $6, updated_by = $7 WHERE branch_id = $1`,
@@ -90,6 +107,8 @@ async function mapDuplicateName<T>(work: () => Promise<T>): Promise<T> {
 
 export async function createMethod(pool: Pool, auth: AuthContext, input: { name: string; kind: string; reference_required: boolean; sort_order?: number | undefined }): Promise<PaymentMethod> {
   return mapDuplicateName(() => withTransaction(pool, async client => {
+    // POS-4 review fix (22): Cash and Credit first, if missing (an Owner adding JazzCash before the first day start).
+    await seedPaymentMethods(client, auth.branchId, false);
     if (await nameTaken(client, auth.branchId, input.name, null)) throw duplicateName();
     const row = (await client.query<PaymentMethod>({
       name: 'pos3-insert-method',

@@ -99,7 +99,9 @@ describe('cart model', () => {
     const empty = { tableId: '', name: '', phone: '', address: '' };
     expect(validateCustomer('TAKEAWAY', empty)).toEqual({});
     expect(validateCustomer('DINE_IN', empty)).toEqual({ tableId: 'Choose the table.' });
-    expect(Object.keys(validateCustomer('DELIVERY', empty)).sort()).toEqual(['address', 'name', 'phone']);
+    expect(Object.keys(validateCustomer('DELIVERY', empty)).sort()).toEqual(['address', 'areaId', 'name', 'phone']);
+    // POS-4 14.2: the area is required for a delivery.
+    expect(validateCustomer('DELIVERY', { tableId: '', name: 'Ali', phone: '03001234567', address: 'House 4', areaId: 'ar1' })).toEqual({});
     expect(validateCustomer('TAKEAWAY', { ...empty, phone: '+92 300-1234567' })).toEqual({});
     expect(validateCustomer('TAKEAWAY', { ...empty, phone: 'abc' }).phone).toBeDefined();
     expect(validateCustomer('DELIVERY', { tableId: '', name: 'x'.repeat(61), phone: '03001234567', address: 'A' }).name).toBeDefined();

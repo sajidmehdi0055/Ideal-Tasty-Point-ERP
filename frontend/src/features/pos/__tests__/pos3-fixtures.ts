@@ -52,12 +52,13 @@ export function shiftDetail(overrides: Partial<ShiftDetail> = {}): ShiftDetail {
         { method_id: 'm-credit', method_name: 'Credit (udhaar)', kind: 'CREDIT', sales: '1700.00', collections: '0.00', count: 1 },
       ],
       sales_total: '18850.00', bill_count: 18, credit_total: '1700.00', pending_credit_requests: 0,
+      rider_cash: '0.00', rider_change_out: '0.00', rider_change_back: '0.00',
     },
     entries: [
-      { id: 'e4', kind: 'CASH_OUT', amount: '-200.00', reason: 'Milk bought', bill_number: null, collection_number: null, created_at: '2026-12-13T09:10:00.000Z' },
-      { id: 'e3', kind: 'COLLECTION', amount: '1500.00', reason: null, bill_number: null, collection_number: 45, created_at: '2026-12-13T08:40:00.000Z' },
-      { id: 'e2', kind: 'SALE', amount: '850.00', reason: null, bill_number: 1201, collection_number: null, created_at: '2026-12-13T07:15:00.000Z' },
-      { id: 'e1', kind: 'FLOAT', amount: '5000.00', reason: null, bill_number: null, collection_number: null, created_at: '2026-12-13T05:02:00.000Z' },
+      { id: 'e4', kind: 'CASH_OUT', amount: '-200.00', reason: 'Milk bought', bill_number: null, collection_number: null, created_at: '2026-12-13T09:10:00.000Z', rider_slip_number: null, rider_receipt_number: null },
+      { id: 'e3', kind: 'COLLECTION', amount: '1500.00', reason: null, bill_number: null, collection_number: 45, created_at: '2026-12-13T08:40:00.000Z', rider_slip_number: null, rider_receipt_number: null },
+      { id: 'e2', kind: 'SALE', amount: '850.00', reason: null, bill_number: 1201, collection_number: null, created_at: '2026-12-13T07:15:00.000Z', rider_slip_number: null, rider_receipt_number: null },
+      { id: 'e1', kind: 'FLOAT', amount: '5000.00', reason: null, bill_number: null, collection_number: null, created_at: '2026-12-13T05:02:00.000Z', rider_slip_number: null, rider_receipt_number: null },
     ],
     entries_truncated: false, close_note: null, reviewed_by_name: null, reviewed_at: null, review_note: null,
     server_time: '2026-12-13T12:00:00.000Z',
@@ -111,6 +112,7 @@ export function bill(overrides: Partial<Bill> = {}): Bill {
     subtotal: '850.00', discount_total: '0.00', tax: null, total: '850.00',
     payments: [{ part_no: 1, method_id: 'm-cash', method_name: 'Cash', method_kind: 'CASH', amount: '850.00', reference: null, tendered: '1000.00', change_due: '150.00', customer: null }],
     change_due: '150.00', reprint_count: 0, paid_at: '2026-12-13T12:00:02.000Z',
+    delivery_charge: '0.00', delivery_charge_changed: false, delivery_area_name: null, rider_receipt_number: null,
     ...overrides,
   };
 }
@@ -130,6 +132,7 @@ export function receipt(overrides: Partial<Receipt> = {}): Receipt {
     subtotal: '850.00', discount_total: '0.00', tax: null, total: '850.00',
     payments: [{ method_name: 'Cash', method_kind: 'CASH', amount: '850.00', reference: null, tendered: '1000.00', change_due: '150.00', customer_name: null }],
     change_due: '150.00', paid_at: '2026-12-13T12:00:02.000Z', credit: null,
+    delivery_charge: '0.00', delivery_charge_changed: false, delivery_area_name: null, delivery_area_name_ur: null, rider_name: null, rider_receipt_number: null,
     ...overrides,
   };
 }

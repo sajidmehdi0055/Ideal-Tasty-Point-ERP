@@ -1,6 +1,22 @@
 import { apiClient } from '../../lib/api-client';
 import { getPage, queryString, type PageResult } from '../../lib/paging';
 import type {
+  CloseDayBody,
+  DeliveryArea,
+  DeliveryAreaInput,
+  DeliveryAreaPatch,
+  DeliveryChargeBody,
+  HandoverBody,
+  HandoverResult,
+  ReceiveBody,
+  ReceiveResult,
+  RiderHandoverBrief,
+  RiderInput,
+  RiderOutstanding,
+  RiderPatch,
+  RiderReceipt,
+  RiderRow,
+  RiderSlip,
   AddLinesBody,
   Bill,
   BillSettings,
@@ -245,9 +261,12 @@ export function startDay(): Promise<BusinessDay> {
   return apiClient.post<BusinessDay>('/api/pos/days/start', {});
 }
 
-/** 6.4: close the day (`409 DAY_HAS_OPEN_ORDERS` with `count` and `orders`). */
-export function closeDay(dayId: string): Promise<BusinessDay> {
-  return apiClient.post<BusinessDay>(`/api/pos/days/${id(dayId)}/close`, {});
+/**
+ * 6.4: close the day (`409 DAY_HAS_OPEN_ORDERS` with `count` and `orders`). POS-4 (pos-4-contract 6.10): with
+ * riders out, a Manager / Owner sends the `RidersOut.confirm` figures the dialog showed, unchanged.
+ */
+export function closeDay(dayId: string, body: CloseDayBody = {}): Promise<BusinessDay> {
+  return apiClient.post<BusinessDay>(`/api/pos/days/${id(dayId)}/close`, body);
 }
 
 export async function listDays(query: { limit?: number; cursor?: string | null } = {}): Promise<PageResult<BusinessDay>> {
@@ -407,4 +426,78 @@ export function decideCreditRequest(
 }
 export function withdrawCreditRequest(requestId: string): Promise<{ credit_request: CreditRequest }> {
   return apiClient.post<{ credit_request: CreditRequest }>(`/api/pos/credit-requests/${id(requestId)}/withdraw`, {});
+}
+
+// ---------------------------------------------------------------------------
+// POS-4 (docs/engineering/pos-4-contract.md 6.4.1 – 6.8): the delivery charge
+// change, delivery areas and riders, hand-over, payment received from a rider,
+// outstanding, slips and rider receipts.
+// ---------------------------------------------------------------------------
+
+/** 6.4.1: change or remove the delivery charge of one unpaid order not handed over (PKQ-41). No key: the body names the target value. */
+export function changeDeliveryCharge(orderId: string, body: DeliveryChargeBody): Promise<PosOrder> {
+  return apiClient.put<PosOrder>(`/api/pos/orders/${id(orderId)}/delivery-charge`, body);
+}
+
+// --- Delivery areas and riders (6.5) -----------------------------------------
+export function listDeliveryAreas(query: { active?: boolean } = {}): Promise<DeliveryArea[]> {
+  return apiClient.get<DeliveryArea[]>(`/api/pos/delivery-areas${queryString({ ...query })}`);
+}
+export function createDeliveryArea(body: DeliveryAreaInput): Promise<DeliveryArea> {
+  return apiClient.post<DeliveryArea>('/api/pos/delivery-areas', body);
+}
+export function updateDeliveryArea(areaId: string, body: DeliveryAreaPatch): Promise<DeliveryArea> {
+  return apiClient.patch<DeliveryArea>(`/api/pos/delivery-areas/${id(areaId)}`, body);
+}
+export function listRiders(query: { active?: boolean } = {}): Promise<RiderRow[]> {
+  return apiClient.get<RiderRow[]>(`/api/pos/riders${queryString({ ...query })}`);
+}
+export function createRider(body: RiderInput): Promise<RiderRow> {
+  return apiClient.post<RiderRow>('/api/pos/riders', body);
+}
+export function updateRider(riderId: string, body: RiderPatch): Promise<RiderRow> {
+  return apiClient.patch<RiderRow>(`/api/pos/riders/${id(riderId)}`, body);
+}
+
+// --- Hand-over and payment received (6.6, 6.7; Idempotency-Key) ------------
+export function handOverToRider(riderId: string, body: HandoverBody, idempotencyKey: string): Promise<HandoverResult> {
+  return apiClient.post<HandoverResult>(`/api/pos/riders/${id(riderId)}/handovers`, body, withKey(idempotencyKey));
+}
+export function receiveFromRider(riderId: string, body: ReceiveBody, idempotencyKey: string): Promise<ReceiveResult> {
+  return apiClient.post<ReceiveResult>(`/api/pos/riders/${id(riderId)}/receipts`, body, withKey(idempotencyKey));
+}
+
+// --- Reads (6.8) -------------------------------------------------------------
+/** Review fix Nit-2 (22): the OPEN day's Ready / Done delivery orders with an area and no hand-over (≤ 50, oldest first). */
+export function listHandoverCandidates(): Promise<PosOrderRow[]> {
+  return apiClient.get<PosOrderRow[]>('/api/pos/orders/handover-candidates');
+}
+export function getRidersOutstanding(): Promise<{ riders: RiderRow[]; server_time: string }> {
+  return apiClient.get<{ riders: RiderRow[]; server_time: string }>('/api/pos/riders/outstanding');
+}
+export function getRiderOutstanding(riderId: string): Promise<RiderOutstanding> {
+  return apiClient.get<RiderOutstanding>(`/api/pos/riders/${id(riderId)}/outstanding`);
+}
+export interface HandoverListQuery {
+  day_id?: string | undefined;
+  rider_id?: string | undefined;
+  status?: 'OUT' | 'SETTLED' | undefined;
+  late?: boolean | undefined;
+  limit?: number | undefined;
+  cursor?: string | null | undefined;
+}
+export async function listRiderHandovers(query: HandoverListQuery): Promise<PageResult<RiderHandoverBrief>> {
+  const result = await getPage<RiderHandoverBrief>(`/api/pos/rider-handovers${queryString({ ...query })}`);
+  return { rows: result.rows, nextCursor: result.nextCursor };
+}
+export function getRiderSlip(slipId: string): Promise<RiderSlip> {
+  return apiClient.get<RiderSlip>(`/api/pos/rider-slips/${id(slipId)}`);
+}
+export async function listRiderReceipts(query: { day_id?: string; rider_id?: string; limit?: number; cursor?: string | null } = {}): Promise<PageResult<RiderReceipt>> {
+  const result = await getPage<RiderReceipt>(`/api/pos/rider-receipts${queryString({ ...query })}`);
+  return { rows: result.rows, nextCursor: result.nextCursor };
+}
+/** 6.8: a reprint ("DUPLICATE", not counted). */
+export function getRiderReceipt(receiptId: string): Promise<RiderReceipt> {
+  return apiClient.get<RiderReceipt>(`/api/pos/rider-receipts/${id(receiptId)}`);
 }

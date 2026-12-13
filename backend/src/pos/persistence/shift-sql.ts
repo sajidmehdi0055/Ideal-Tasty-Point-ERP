@@ -52,7 +52,7 @@ export async function readOwnOpenShift(db: Db, auth: AuthContext): Promise<Shift
 
 export async function readFigures(db: Db, branchId: string, shiftId: string): Promise<ShiftFigures> {
   const row = (await db.query<Omit<ShiftFigures, 'by_method'> & { by_method: ShiftFigures['by_method']; status: string; stored_expected: string | null }>({
-    name: 'pos3-shift-figures',
+    name: 'pos4-shift-figures',
     text: `SELECT s.opening_float::text AS opening_float, s.status, s.expected_cash::text AS stored_expected,
                   COALESCE(e.sale, 0)::numeric(14,2)::text AS cash_sales, COALESCE(e.collection, 0)::numeric(14,2)::text AS cash_collections,
                   COALESCE(e.cash_in, 0)::numeric(14,2)::text AS cash_in, COALESCE(-e.cash_out, 0)::numeric(14,2)::text AS cash_out,
@@ -69,10 +69,16 @@ export async function readFigures(db: Db, branchId: string, shiftId: string): Pr
                   (SELECT COALESCE(sum(b.total), 0)::numeric(14,2)::text FROM pos_bill b WHERE b.shift_id = s.id) AS sales_total,
                   (SELECT count(*)::int FROM pos_bill b WHERE b.shift_id = s.id) AS bill_count,
                   (SELECT COALESCE(sum(p.amount), 0)::numeric(14,2)::text FROM pos_payment p WHERE p.shift_id = s.id AND p.method_kind = 'CREDIT') AS credit_total,
-                  (SELECT count(*)::int FROM pos_credit_request r WHERE r.shift_id = s.id AND r.status = 'PENDING') AS pending_credit_requests
+                  (SELECT count(*)::int FROM pos_credit_request r WHERE r.shift_id = s.id AND r.status = 'PENDING') AS pending_credit_requests,
+                  (SELECT COALESCE(sum(p.amount), 0)::numeric(14,2)::text FROM pos_payment p JOIN pos_bill b ON b.id = p.bill_id
+                    WHERE p.shift_id = s.id AND p.method_kind = 'CASH' AND b.rider_settlement_id IS NOT NULL) AS rider_cash,
+                  COALESCE(-e.rider_change, 0)::numeric(14,2)::text AS rider_change_out,
+                  COALESCE(e.rider_change_back, 0)::numeric(14,2)::text AS rider_change_back
            FROM pos_shift s
            LEFT JOIN LATERAL (SELECT sum(amount) FILTER (WHERE kind = 'SALE') AS sale, sum(amount) FILTER (WHERE kind = 'COLLECTION') AS collection,
                                      sum(amount) FILTER (WHERE kind = 'CASH_IN') AS cash_in, sum(amount) FILTER (WHERE kind = 'CASH_OUT') AS cash_out,
+                                     sum(amount) FILTER (WHERE kind = 'RIDER_CHANGE') AS rider_change,
+                                     sum(amount) FILTER (WHERE kind = 'RIDER_CHANGE_BACK') AS rider_change_back,
                                      sum(amount) AS total
                               FROM pos_cash_entry WHERE shift_id = s.id) e ON true
            WHERE s.id = $1 AND s.branch_id = $2`,
@@ -85,13 +91,15 @@ export async function readFigures(db: Db, branchId: string, shiftId: string): Pr
 
 async function readEntries(db: Db, shiftId: string): Promise<CashEntry[]> {
   return (await db.query<CashEntry>({
-    name: 'pos3-shift-entries',
+    name: 'pos4-shift-entries',
     text: `SELECT e.id, e.kind, e.amount::text AS amount, e.reason, b.bill_number::int AS bill_number, k.collection_number::int AS collection_number,
-                  ${ts('e.created_at')} AS created_at
+                  ${ts('e.created_at')} AS created_at, rs.slip_number::int AS rider_slip_number, rt.receipt_number::int AS rider_receipt_number
            FROM pos_cash_entry e
            LEFT JOIN pos_payment p ON p.id = e.payment_id
            LEFT JOIN pos_bill b ON b.id = p.bill_id
            LEFT JOIN pos_credit_collection k ON k.id = e.collection_id
+           LEFT JOIN pos_rider_slip rs ON rs.id = e.rider_slip_id
+           LEFT JOIN pos_rider_settlement rt ON rt.id = e.rider_settlement_id
            WHERE e.shift_id = $1 ORDER BY e.created_at DESC, e.id DESC LIMIT ${ENTRIES_SHOWN + 1}`,
     values: [shiftId],
   })).rows;

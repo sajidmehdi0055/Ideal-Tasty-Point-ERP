@@ -78,6 +78,11 @@ const cartLines = z.array(cartLineSchema).min(1).max(50).superRefine((lines, ctx
   }
 });
 
+/** POS-4 (pos-4-contract.md 6.4): a delivery charge (0 … 100 000) and the area's charge the screen showed. */
+const deliveryMoney = z.string().regex(/^[0-9]{1,12}(\.[0-9]{1,2})?$/, 'must be an amount such as "150" or "150.50"').transform(normaliseMoney)
+  .transform(value => value.replace(/^0+(?=[0-9])/, ''));
+const codePoints = (value: string) => [...value].length;
+
 export const createOrderSchema = z.object({
   pos_counter_id: idSchema,
   order_type: z.enum(ORDER_TYPES),
@@ -88,6 +93,15 @@ export const createOrderSchema = z.object({
   menu_version: z.string().regex(/^[0-9]{1,19}$/, 'menu_version: the selling menu version'),
   expected_total: shownMoney,
   lines: cartLines,
+  /** POS-4 (6.4): required for DELIVERY, refused for other types. */
+  delivery_area_id: idSchema.optional(),
+  expected_delivery_charge: deliveryMoney.optional(),
+  /** PKQ-41 (6.4): the cashier lowers or removes the charge in the cart (DELIVERY only; pos.delivery.charge.edit). */
+  delivery_charge_change: z.object({
+    delivery_charge: deliveryMoney.refine(value => value.split('.')[0]!.length <= 6 && Number(value) <= 100000, 'Delivery charge can be at most Rs 100,000'),
+    reason: freeText(200, 'Reason').refine(value => value !== null && codePoints(value) >= 3 && codePoints(value) <= 200, 'Reason: 3 … 200 characters')
+      .transform(value => value as string),
+  }).strict().optional(),
 }).strict().superRefine((value, ctx) => {
   const issue = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
   const has = (field: unknown) => field !== undefined && field !== null;
@@ -104,6 +118,19 @@ export const createOrderSchema = z.object({
         if (!has(value[field])) issue(field, 'A delivery order needs the customer name, phone and address');
       }
     }
+  }
+  // POS-4 (6.4): the delivery area and the charge the screen showed, for DELIVERY only.
+  if (value.order_type === 'DELIVERY') {
+    if (!has(value.delivery_area_id)) issue('delivery_area_id', 'A delivery order needs its delivery area');
+    if (!has(value.expected_delivery_charge)) issue('expected_delivery_charge', 'Send the delivery charge the screen showed');
+  } else {
+    for (const field of ['delivery_area_id', 'expected_delivery_charge', 'delivery_charge_change'] as const) {
+      if (has(value[field])) issue(field, 'Only a delivery order has a delivery area and charge');
+    }
+  }
+  if (value.delivery_charge_change && value.expected_delivery_charge !== undefined
+    && value.delivery_charge_change.delivery_charge === value.expected_delivery_charge) {
+    issue('delivery_charge_change', 'The delivery charge is already this amount; nothing to change');
   }
 });
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;

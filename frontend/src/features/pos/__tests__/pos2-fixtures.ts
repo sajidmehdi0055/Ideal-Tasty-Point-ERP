@@ -1,5 +1,5 @@
 import { stubApi, type RouteHandler } from '../../catalog-settings/__tests__/fetch-routes';
-import type { BusinessDay, PosOrder, PosOrderRow, PosStart, SellingMenu } from '../types';
+import type { BusinessDay, DeliveryArea, PosOrder, PosOrderRow, PosStart, SellingMenu } from '../types';
 import { SELLING_MENU } from './fixtures';
 import { menuEtag } from './pos-fake-api';
 
@@ -56,6 +56,10 @@ export const MENU_WITHOUT_PEPSI: SellingMenu = {
   })),
 };
 
+/** POS-4 (pos-4-contract 0, 6.2): delivery areas with their charge and return time (PKQ-09b, PKQ-40). */
+export const GULBERG: DeliveryArea = { id: 'ar1', name: 'Gulberg', name_ur: 'گلبرگ', delivery_charge: '150.00', return_minutes: 45, sort_order: 1, active: true };
+export const DHA: DeliveryArea = { id: 'ar2', name: 'DHA', name_ur: 'ڈی ایچ اے', delivery_charge: '200.00', return_minutes: 60, sort_order: 2, active: true };
+
 export const DAY: BusinessDay = {
   id: 'day1', business_date: '2026-12-13', status: 'OPEN', last_token: 22,
   opened_by_name: 'Sana Riaz', opened_at: '2026-12-13T05:00:00.000Z', closed_by_name: null, closed_at: null,
@@ -66,7 +70,7 @@ export function orderRow(overrides: Partial<PosOrderRow> & Pick<PosOrderRow, 'id
   return {
     order_number: 1040, business_day_id: 'day1', token_no: 20, order_type: 'TAKEAWAY', table_name: null, customer_name: null,
     counter_name: 'POS 1', kitchen_status: 'IN_KITCHEN', tickets_total: 3, tickets_ready: 1, items_total: '4450.00',
-    created_at: '2026-12-13T11:48:00.000Z', ready_at: null, done_at: null, live_version: '10', payment_state: 'UNPAID', ...overrides,
+    created_at: '2026-12-13T11:48:00.000Z', ready_at: null, done_at: null, live_version: '10', payment_state: 'UNPAID', rider_id: null, ...overrides,
   };
 }
 
@@ -86,6 +90,8 @@ export function posStart(overrides: Partial<PosStart> = {}): PosStart {
     payment_methods: [],
     bill_settings: { tax: null, receipt_header: null, receipt_footer: null },
     unpaid_count: 3,
+    delivery_areas: [GULBERG, DHA],
+    riders: [],
     ...overrides,
   };
 }
@@ -96,6 +102,7 @@ export function createdOrder(overrides: Partial<PosOrder> = {}): PosOrder {
     ...orderRow({ id: 'o9', order_number: 1043, token_no: 23, tickets_total: 2, tickets_ready: 0, items_total: '1440.00', created_at: '2026-12-13T12:00:01.000Z', live_version: '20' }),
     pos_table_id: null, pos_counter_id: 'k1', customer_phone: null, delivery_address: null,
     taken_by: 'user-cashier', taken_by_name: 'Sana Riaz', done_by_name: null, last_batch_no: 1, bill: null, credit_request: null,
+    delivery_area: null, area_delivery_charge: '0.00', delivery_charge: '0.00', delivery_charge_changes: [], rider_handover: null,
     lines: [
       {
         id: 'l1', batch_no: 1, line_no: 1, kind: 'ITEM', parent_line_id: null, menu_item_id: 'a1', menu_item_size_id: 'b1', deal_part_id: null,

@@ -1,0 +1,36 @@
+import type { AuthContext } from '../../auth/context.js';
+import type { Page } from '../../inventory/domain/paging.js';
+import type { PosOrderFull, PosOrderRow } from '../domain/order-types.js';
+import type { Receipt } from '../domain/pay-types.js';
+import type {
+  AreaCreateInput, AreaPatchInput, ChargeChangeInput, HandoverInput, HandoversQuery, ReceiptInput, ReceiptsQuery, RiderCreateInput, RiderPatchInput,
+} from '../domain/rider-schemas.js';
+import type { DeliveryArea, RiderHandoverBrief, RiderOutstanding, RiderReceipt, RiderRow, RiderSlip } from '../domain/rider-types.js';
+
+export interface RetryKey { key: string; hash: string }
+export interface HandoverResult { slip: RiderSlip; rider: RiderRow; orders: PosOrderRow[]; customer_bills: Receipt[]; replay: boolean }
+export interface ReceiptResult { receipt: RiderReceipt; rider: RiderRow; orders: PosOrderRow[]; replay: boolean }
+
+/**
+ * Persistence of POS-4 (docs/engineering/pos-4-contract.md 2.4, 6). Every
+ * method is scoped to auth.branchId (another branch's id is "not found").
+ * Permissions and request shapes are checked by the service first.
+ */
+export interface PosRiderRepository {
+  areas(active: boolean | undefined, auth: AuthContext): Promise<DeliveryArea[]>;
+  createArea(input: AreaCreateInput, auth: AuthContext): Promise<DeliveryArea>;
+  patchArea(id: string, patch: AreaPatchInput, auth: AuthContext): Promise<DeliveryArea>;
+  riders(active: boolean | undefined, auth: AuthContext): Promise<RiderRow[]>;
+  createRider(input: RiderCreateInput, auth: AuthContext): Promise<RiderRow>;
+  patchRider(id: string, patch: RiderPatchInput, auth: AuthContext): Promise<RiderRow>;
+  handOver(riderId: string, input: HandoverInput, retry: RetryKey, auth: AuthContext): Promise<HandoverResult>;
+  receive(riderId: string, input: ReceiptInput, retry: RetryKey, auth: AuthContext): Promise<ReceiptResult>;
+  changeDeliveryCharge(orderId: string, input: ChargeChangeInput, auth: AuthContext): Promise<PosOrderFull>;
+  handoverCandidates(auth: AuthContext): Promise<PosOrderRow[]>;
+  outstandingList(auth: AuthContext): Promise<{ riders: RiderRow[]; server_time: string }>;
+  outstanding(riderId: string, auth: AuthContext): Promise<RiderOutstanding>;
+  handovers(query: HandoversQuery, auth: AuthContext): Promise<Page<RiderHandoverBrief>>;
+  slip(id: string, auth: AuthContext): Promise<RiderSlip>;
+  receipts(query: ReceiptsQuery, auth: AuthContext): Promise<Page<RiderReceipt>>;
+  receipt(id: string, auth: AuthContext): Promise<RiderReceipt>;
+}
