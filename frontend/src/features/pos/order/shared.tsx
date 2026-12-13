@@ -59,6 +59,7 @@ export function rowOf(order: PosOrder | PosOrderRow): PosOrderRow {
     live_version: order.live_version,
     payment_state: order.payment_state,
     rider_id: order.rider_id ?? null,
+    pending_approval: order.pending_approval ?? null,
   };
 }
 

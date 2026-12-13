@@ -375,8 +375,8 @@ describe('My shift / Shifts figures (14.9)', () => {
     const shift = shiftDetail({
       figures: { ...shiftDetail().figures, rider_change_out: '1000.00', rider_change_back: '500.00', rider_cash: '2850.00' },
       entries: [
-        { id: 'e6', kind: 'RIDER_CHANGE_BACK', amount: '500.00', reason: null, bill_number: null, collection_number: null, created_at: '2026-12-13T12:20:00.000Z', rider_slip_number: 17, rider_receipt_number: 45 },
-        { id: 'e5', kind: 'RIDER_CHANGE', amount: '-1000.00', reason: null, bill_number: null, collection_number: null, created_at: '2026-12-13T11:45:00.000Z', rider_slip_number: 17, rider_receipt_number: null },
+        { id: 'e6', kind: 'RIDER_CHANGE_BACK', amount: '500.00', reason: null, bill_number: null, collection_number: null, created_at: '2026-12-13T12:20:00.000Z', rider_slip_number: 17, rider_receipt_number: 45, refund_number: null, debt_payment_number: null, rider_name: null },
+        { id: 'e5', kind: 'RIDER_CHANGE', amount: '-1000.00', reason: null, bill_number: null, collection_number: null, created_at: '2026-12-13T11:45:00.000Z', rider_slip_number: 17, rider_receipt_number: null, refund_number: null, debt_payment_number: null, rider_name: null },
       ],
     });
     render(<ShiftFiguresView shift={shift} />);

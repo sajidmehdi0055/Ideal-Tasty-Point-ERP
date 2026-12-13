@@ -467,6 +467,8 @@ const ENTRY_LABELS: Record<CashEntry['kind'], string> = {
   FLOAT: 'Float', SALE: 'Cash sale', COLLECTION: 'Collection', CASH_IN: 'Cash in', CASH_OUT: 'Cash out',
   // POS-4 (pos-4-contract 6.11, 14.9).
   RIDER_CHANGE: 'Change to rider', RIDER_CHANGE_BACK: 'Change back',
+  // POS-5 (pos-5-contract 5.6, 14.8).
+  REFUND: 'Cash refund', RIDER_DEBT: 'Rider debt paid',
 };
 
 /** What an entry refers to: its reason, bill, collection, rider slip or rider receipt. */
@@ -474,6 +476,9 @@ function entryRef(entry: CashEntry): string {
   if (entry.reason) return entry.reason;
   if (entry.bill_number) return `Bill ${entry.bill_number}`;
   if (entry.collection_number) return `Collection ${entry.collection_number}`;
+  // POS-5 (6.2): REFUND names its refund; RIDER_DEBT its debt payment and rider.
+  if (entry.refund_number) return `Refund ${entry.refund_number}`;
+  if (entry.debt_payment_number) return `Rider debt ${entry.debt_payment_number}${entry.rider_name ? ` · ${entry.rider_name}` : ''}`;
   // RIDER_CHANGE_BACK carries its rider receipt and the slip the change was given on (integration, pos-4-contract 21).
   if (entry.rider_receipt_number) return `Rider receipt ${entry.rider_receipt_number}${entry.rider_slip_number ? ` (slip ${entry.rider_slip_number})` : ''}`;
   if (entry.rider_slip_number) return `Rider slip ${entry.rider_slip_number}`;

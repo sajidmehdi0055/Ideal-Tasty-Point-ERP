@@ -431,13 +431,24 @@ export function blockersOf(error: ApiError): DayCloseBlockers {
     const orders = Array.isArray(entry?.orders) ? (entry.orders as PosOrderRow[]) : [];
     return { count: typeof entry?.count === 'number' ? entry.count : orders.length, orders };
   };
+  // POS-5 (6.10): the fifth list (requests waiting) and the information list (unused spares); empty in an older answer.
+  const pending = blockers?.pending_approvals;
+  const spares = blockers?.open_spares;
+  const pos5 = {
+    pending_approvals: {
+      count: typeof pending?.count === 'number' ? pending.count : 0,
+      requests: Array.isArray(pending?.requests) ? pending.requests : [],
+    },
+    open_spares: { count: typeof spares?.count === 'number' ? spares.count : 0, spares: Array.isArray(spares?.spares) ? spares.spares : [] },
+  };
   if (!blockers) {
-    return { open_orders: list(details), unpaid_orders: { count: 0, orders: [] }, open_shifts: [] };
+    return { open_orders: list(details), unpaid_orders: { count: 0, orders: [] }, open_shifts: [], ...pos5 };
   }
   return {
     open_orders: list(blockers.open_orders),
     unpaid_orders: list(blockers.unpaid_orders),
     open_shifts: Array.isArray(blockers.open_shifts) ? blockers.open_shifts : [],
+    ...pos5,
     ...(blockers.riders_out && typeof blockers.riders_out === 'object' ? { riders_out: blockers.riders_out } : {}),
   };
 }

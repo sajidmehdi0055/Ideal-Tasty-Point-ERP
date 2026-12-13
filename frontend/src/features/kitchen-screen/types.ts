@@ -11,7 +11,8 @@
 export type OrderType = 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
 /** CANCELLED only from POS-5 (drawn struck through; POS-2 never sends one). */
 export type LineStatus = 'NEW' | 'READY' | 'CANCELLED';
-export type TicketStatus = 'NEW' | 'READY';
+/** POS-5 (pos-5-contract 6.2, 10.2): + CANCELLED (every line of the ticket cancelled). */
+export type TicketStatus = 'NEW' | 'READY' | 'CANCELLED';
 
 /** Department screen: the KDS_TICKET live fields (strict). */
 export interface KdsTicketLine {
@@ -31,6 +32,9 @@ export interface KdsTicketLine {
   status: LineStatus;
 }
 
+/** The POS-5 contract's name for a POS-2 ticket line. */
+export type KdsLine = KdsTicketLine;
+
 export interface KdsTicket {
   id: string;
   order_id: string;
@@ -42,12 +46,15 @@ export interface KdsTicket {
   department_name: string;
   /** batch > 1 = "Added items". */
   batch_no: number;
-  status: TicketStatus;
+  status: 'NEW' | 'READY' | 'CANCELLED';
+  /** POS-5 (6.2, 10.2): unseen cancellations on this ticket. */
+  cancel_alert: boolean;
   order_done: boolean;
   sent_at: string;
   ready_at: string | null;
   /** null only in a live event with lines_omitted (9.4): the screen reads that one ticket. */
-  lines: KdsTicketLine[] | null;
+  /** POS-5 (6.2): spare_available: an OPEN spare of the line's size ("Use spare"); from_spare: made Ready from a spare. */
+  lines: (KdsLine & { cancelled_quantity: number; spare_available: string | null; from_spare: boolean })[] | null;
   lines_omitted?: true;
   live_version: string;
 }
@@ -71,4 +78,12 @@ export interface KdsBoard {
   recent_ready: KdsTicket[];
   /** More than 500 open. */
   truncated: boolean;
+  /** POS-5 (6.2, 6.13): the department's OPEN spares, oldest first (a STATION: its own department). */
+  spares: Spare[];
 }
+
+/** POS-5 (pos-5-contract 6.2; PKQ-69): a spare — also the KDS_SPARE live row (no price). The same shape as features/pos/types.ts. */
+export interface Spare {   // PKQ-69; also the KDS_SPARE live row (no price)
+  id: string; department_id: string; menu_item_id: string; menu_item_size_id: string; item_name: string; size_name: string;
+  quantity: number; used: number; status: 'OPEN' | 'USED' | 'WASTED'; order_number: number; token_no: number | null;   // the cancelled order ("cancelled #45")
+  created_at: string; closed_by_name: string | null; closed_at: string | null; close_reason: string | null }

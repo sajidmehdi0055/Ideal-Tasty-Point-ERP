@@ -215,7 +215,7 @@ export function summaryOf(detail: ShiftDetail): ShiftSummary {
     counter_name: detail.counter_name, cashier_id: detail.cashier_id, cashier_name: detail.cashier_name, status: detail.status,
     opened_at: detail.opened_at, closed_at: detail.closed_at, closed_by_name: detail.closed_by_name, expected_cash: detail.expected_cash,
     counted_cash: detail.counted_cash, cash_difference: detail.cash_difference, cash_out_total: detail.cash_out_total,
-    closed_by_id: detail.closed_by_id, reviewed: detail.reviewed,
+    closed_by_id: detail.closed_by_id, reviewed: detail.reviewed, cash_refund_total: detail.cash_refund_total,
   };
 }
 

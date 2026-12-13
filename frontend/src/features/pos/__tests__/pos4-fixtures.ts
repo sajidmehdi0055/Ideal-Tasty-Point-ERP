@@ -24,7 +24,7 @@ export function riderRow(overrides: Partial<RiderRow> & Pick<RiderRow, 'id' | 'n
   return {
     phone: '0300-5556667', note: null, active: true,
     out_orders: 0, orders_due: '0.00', change_out: '0.00', outstanding: '0.00',
-    oldest_handed_at: null, next_due_at: null, live_version: '5',
+    oldest_handed_at: null, next_due_at: null, live_version: '5', debt: '0.00',
     ...overrides,
   };
 }
