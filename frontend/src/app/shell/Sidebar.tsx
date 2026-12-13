@@ -170,7 +170,7 @@ export function SidebarPanel({
                       >
                         <Icon className="h-[18px] w-[18px] shrink-0" />
                         <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                        <NavBadge path={item.to} label={item.label} />
+                        <NavBadge path={item.to} label={item.label} noun={item.badgeNoun ?? 'late'} />
                         {item.pending ? (
                           <span className="shrink-0 rounded-sm bg-sidebar-pending-bg px-1.5 py-0.5 text-[10px] font-semibold text-sidebar-pending-text">
                             Pending
@@ -289,13 +289,13 @@ export function SidebarRail({ sections, onExpand, expandLabel, expandRef, onLink
 }
 
 /** A count set by a screen (lib/nav-badges), e.g. late riders (POS-4 14.1); nothing when 0. */
-function NavBadge({ path, label }: { path: string; label: string }) {
+function NavBadge({ path, label, noun }: { path: string; label: string; noun: string }) {
   const count = useNavBadge(path);
   if (count === 0) return null;
   return (
-    <span className="shrink-0 rounded-full bg-danger-solid px-1.5 py-0.5 text-[10px] font-bold text-white" data-testid={`nav-badge-${path}`} title={`${label}: ${count} late`}>
+    <span className="shrink-0 rounded-full bg-danger-solid px-1.5 py-0.5 text-[10px] font-bold text-white" data-testid={`nav-badge-${path}`} title={`${label}: ${count} ${noun}`}>
       {count > 9 ? '9+' : count}
-      <span className="sr-only"> late</span>
+      <span className="sr-only"> {noun}</span>
     </span>
   );
 }

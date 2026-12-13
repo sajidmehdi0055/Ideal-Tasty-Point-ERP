@@ -38,6 +38,8 @@ export interface NavItem {
   hiddenForKitchen?: boolean;
   /** POS-2 11.1: roles that never see the entry in the sidebar ("POS setup" for a Cashier; "Kitchen screens" for a STATION). */
   hiddenForRoles?: readonly Role[];
+  /** What the sidebar badge counts (lib/nav-badges), for screen readers and the tooltip; default "late" (POS-4 riders). */
+  badgeNoun?: string;
 }
 
 export interface NavSection {
@@ -104,6 +106,17 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: '/stock/negative', label: 'Minus stock', pending: false, icon: TrendingDownIcon, permissions: ['stock.negative.view'] },
       // ADR-0019 D-04 (S3). A Kitchen user sees it only if an Owner grants count.view (own kitchen only).
       { to: '/stock/counts', label: 'Stock counts', pending: false, icon: ClipboardCheckIcon, permissions: ['count.view'] },
+      // RCP-1 / PRD-0 (rcp-1-prd-0-contract 12): Recipes, Recipe approvals (Owner; badge = waiting changes), Batches.
+      { to: '/stock/recipes', label: 'Recipes', pending: false, icon: UtensilsIcon, permissions: ['recipe.view'] },
+      {
+        to: '/stock/recipe-approvals',
+        label: 'Recipe approvals',
+        pending: false,
+        icon: ShieldCheckIcon,
+        permissions: ['recipe.approve'],
+        badgeNoun: 'waiting',
+      },
+      { to: '/stock/batches', label: 'Batches', pending: false, icon: PackageCheckIcon, permissions: ['production.batch.view'] },
     ],
   },
   {
