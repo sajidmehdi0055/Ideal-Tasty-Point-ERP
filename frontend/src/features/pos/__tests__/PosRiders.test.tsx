@@ -19,6 +19,7 @@ import {
   deliveryOrder,
   H1,
   H2,
+  H3,
   handover,
   IMRAN,
   outstanding,
@@ -62,6 +63,7 @@ function stub(routes: Record<string, RouteHandler> = {}, start: PosStart = rider
         'GET /api/pos/shifts/current': () => json({ shift: shiftDetail({ figures: { ...shiftDetail().figures, expected_cash: '4850.00' } }) }),
         'GET /api/pos/riders/r1/outstanding': () => json(outstanding()),
         'GET /api/pos/orders/handover-candidates': () => json([]),
+        'GET /api/pos/rider-handovers': () => json([]),
         ...routes,
       },
       start,
@@ -286,6 +288,8 @@ describe('Order detail: delivery charge change and the rider (14.2a, 14.3)', () 
     expect(within(block).getByTestId('detail-rider')).toHaveTextContent('With Imran · slip 17');
     // No Pay on an order out with a rider (3.8).
     expect(screen.getByTestId('detail-with-rider')).toHaveTextContent('Out with Imran');
+    // QA MINOR-4 (22): what the rider collects, beside the rider.
+    expect(screen.getByTestId('detail-with-rider')).toHaveTextContent('Out with Imran · Collect Rs 1,850 — the rider pays at any POS');
     expect(within(screen.getByTestId('payment-block')).queryByRole('button', { name: 'Pay' })).not.toBeInTheDocument();
   });
 
@@ -564,6 +568,32 @@ describe('Riders panel (14.4) and the board (11.1)', () => {
     const row = await screen.findByTestId('board-row-o9');
     expect(row).toHaveTextContent('With Imran');
     expect(within(row).queryByRole('button', { name: /^Pay/ })).not.toBeInTheDocument();
+  });
+
+  it('QA MINOR-4 (22): an order OUT with a rider shows what he collects ("Collect Rs 1,850", "Rs 0" when paid before); other rows keep the items total', async () => {
+    const withRider: typeof ROW_DELIVERY = { ...ROW_DELIVERY, kitchen_status: 'DONE', payment_state: 'WITH_RIDER', rider_id: 'r1', done_at: '2026-12-13T12:00:00.000Z' };
+    const paidOut: typeof ROW_DELIVERY = { ...ROW_DELIVERY, id: 'o11', order_number: 1045, token_no: 25, kitchen_status: 'DONE', payment_state: 'PAID', rider_id: 'r1', done_at: '2026-12-13T12:00:00.000Z' };
+    const api = stub(
+      {
+        'GET /api/pos/orders/unpaid': () => json([withRider]),
+        'GET /api/pos/orders': () => json([paidOut, { ...ROW_DELIVERY_2, id: 'o12', kitchen_status: 'DONE', items_total: '640.00' }]),
+        'GET /api/pos/rider-handovers': () => json([brief(H1), brief(H3)]),
+      },
+      riderStart({ board: { in_kitchen: [], ready: [], truncated: false } }),
+    );
+    const user = await openCounter();
+    await waitFor(() => expect(api.calls('GET', '/api/pos/rider-handovers')).toHaveLength(1));
+    expect(api.calls('GET', '/api/pos/rider-handovers')[0]!.url.searchParams.get('status')).toBe('OUT');
+    await user.click(screen.getByRole('tab', { name: /^Orders/ }));
+    await user.click(screen.getByRole('tab', { name: /^Unpaid/ }));
+    const row = await screen.findByTestId('board-row-o9');
+    expect(row).toHaveTextContent('With Imran');
+    expect(within(row).getByTestId('board-collect')).toHaveTextContent('Collect Rs 1,850');
+    await user.click(screen.getByRole('tab', { name: /^Done/ }));
+    expect(within(await screen.findByTestId('board-row-o11')).getByTestId('board-collect')).toHaveTextContent('Collect Rs 0');
+    const plain = screen.getByTestId('board-row-o12');
+    expect(within(plain).queryByTestId('board-collect')).not.toBeInTheDocument();
+    expect(plain).toHaveTextContent('640');
   });
 
   it('F-19 (integration): an order of an earlier day still with a rider is on the Unpaid tab ("With Imran", "From <date>", no Pay), counted, and leaves when the rider pays', async () => {

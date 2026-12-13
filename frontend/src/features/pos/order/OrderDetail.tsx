@@ -386,7 +386,7 @@ function DeliveryBlock({
           {full.status === 'OUT' ? (
             <>
               With <strong>{rider}</strong> · slip {full.slip_number} · handed {formatTime(full.handed_at)} by {full.handed_by_name} · due{' '}
-              {formatTime(full.due_at)} · {full.paid_before ? 'paid before' : `collect ${formatRs(full.amount_due)}`}
+              {formatTime(full.due_at)} · {full.paid_before ? `paid before · collect ${formatRs('0.00')}` : `collect ${formatRs(full.amount_due)}`}
             </>
           ) : (
             <>
@@ -477,7 +477,10 @@ function PaymentBlock({ order, actions, riderName }: { order: PosOrder; actions:
       {order.payment_state === 'WITH_RIDER' ? (
         // POS-4 (3.8): an order out with a rider is paid only through his rider receipt.
         <p className="rounded-control bg-info-50 px-3 py-2 text-[13.5px] font-semibold text-info-700" data-testid="detail-with-rider">
-          Out with {riderName ?? (isHandoverBrief(order.rider_handover) ? order.rider_handover.rider_name : null) ?? 'a rider'} — the rider pays at any POS (Riders → Payment received).
+          Out with {riderName ?? (isHandoverBrief(order.rider_handover) ? order.rider_handover.rider_name : null) ?? 'a rider'}
+          {/* QA MINOR-4 (22): what the rider collects (the slip's amount: bill total with the delivery charge). */}
+          {isHandoverBrief(order.rider_handover) && order.rider_handover.status === 'OUT' ? ` · Collect ${formatRs(order.rider_handover.amount_due)}` : ''} — the
+          rider pays at any POS (Riders → Payment received).
         </p>
       ) : paid ? (
         <>
