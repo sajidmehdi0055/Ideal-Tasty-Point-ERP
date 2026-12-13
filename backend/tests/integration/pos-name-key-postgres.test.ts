@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { nameKey } from '../../src/pos/domain/schemas.js';
@@ -67,14 +68,16 @@ describe('look-alike names already in the database (MINOR-5)', () => {
 
     // Old data written before the rule: look-alike names (as a POS-1 database could hold them).
     const base = uniq('Grill');
-    const grill = (await h.ok('Owner', 'POST', '/api/pos/departments', { name: base })).json();
-    const other = (await h.ok('Owner', 'POST', '/api/pos/departments', { name: `${base} x` })).json();
+    // Departments as old rows (SQL): since RCP-1 the department queries name pos_department.stock_location_id, which this old schema lacks.
+    const grill = { id: randomUUID(), name: base };
+    const other = { id: randomUUID() };
     const cat = (await h.ok('Owner', 'POST', '/api/pos/menu/categories', { name: 'Café' })).json();
     const cat2 = (await h.ok('Owner', 'POST', '/api/pos/menu/categories', { name: 'Cafe second' })).json();
     const client = await h.admin.connect();
     try {
       await client.query('BEGIN');
       await raiseMenuVersion(client, BRANCH);
+      await client.query('INSERT INTO pos_department (id, branch_id, name) VALUES ($1, $3, $4), ($2, $3, $5)', [grill.id, other.id, BRANCH, base, `${base} x`]);
       await client.query('UPDATE pos_department SET name = $2 WHERE id = $1', [other.id, `${base.slice(0, 3)}­${base.slice(3)}`]);
       await client.query('UPDATE menu_category SET name = $2 WHERE id = $1', [cat2.id, 'Café']);
       await client.query('COMMIT');
@@ -98,12 +101,21 @@ describe('look-alike names already in the database (MINOR-5)', () => {
     expect(await indexes()).toBe(0);
 
     // The program works on this database: lists, a look-alike is still refused by the service, renames go through.
-    expect((await h.call('Owner', 'GET', '/api/pos/departments')).statusCode).toBe(200);
-    const dup = await h.call('Owner', 'POST', '/api/pos/departments', { name: `${base}‌` });
-    expect([dup.statusCode, dup.json().error]).toEqual([409, 'DUPLICATE_DEPARTMENT_NAME']);
-    const toLookAlike = await h.call('Owner', 'PATCH', `/api/pos/departments/${other.id}`, { name: base.toUpperCase() });
-    expect([toLookAlike.statusCode, toLookAlike.json().error]).toEqual([409, 'DUPLICATE_DEPARTMENT_NAME']);
-    await h.ok('Owner', 'PATCH', `/api/pos/departments/${other.id}`, { name: `${base} Hall` });
+    // (Categories: the POS-1 queries are unchanged; department queries need the RCP-1 column, so departments are renamed as SQL here.)
+    expect((await h.call('Owner', 'GET', '/api/pos/menu/categories')).statusCode).toBe(200);
+    const dup = await h.call('Owner', 'POST', '/api/pos/menu/categories', { name: `${cat.name}\u200c` });
+    expect([dup.statusCode, dup.json().error]).toEqual([409, 'DUPLICATE_MENU_CATEGORY_NAME']);
+    const toLookAlike = await h.call('Owner', 'PATCH', `/api/pos/menu/categories/${cat2.id}`, { name: cat.name.toUpperCase() });
+    expect([toLookAlike.statusCode, toLookAlike.json().error]).toEqual([409, 'DUPLICATE_MENU_CATEGORY_NAME']);
+    const rename = await h.admin.connect();
+    try {
+      await rename.query('BEGIN');
+      await raiseMenuVersion(rename, BRANCH);
+      await rename.query('UPDATE pos_department SET name = $2 WHERE id = $1', [other.id, `${base} Hall`]);
+      await rename.query('COMMIT');
+    } finally {
+      rename.release();
+    }
     await h.ok('Owner', 'PATCH', `/api/pos/menu/categories/${cat2.id}`, { name: 'Cafe Two' });
     expect(cat.name).toBe('Café');
 

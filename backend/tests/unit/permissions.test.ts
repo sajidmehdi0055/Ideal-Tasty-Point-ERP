@@ -34,7 +34,9 @@ const ADR_ORDER = [
   'stock.view', 'stock.opening', 'stock.adjust', 'stock.negative.view', 'transfer.view', 'transfer.send', 'transfer.receive',
   'transfer.receive_excess', 'transfer.cancel',
   'requisition.view', 'requisition.create', 'requisition.approve', 'requisition.fulfil', 'requisition.cancel',
-  'count.view', 'count.enter', 'count.finalise', 'menu.view', 'menu.manage', 'menu.price', 'menu.availability', 'pos.setup',
+  'count.view', 'count.enter', 'count.finalise',
+  'recipe.view', 'recipe.manage', 'recipe.approve', 'production.batch.view', 'production.batch.record',
+  'menu.view', 'menu.manage', 'menu.price', 'menu.availability', 'pos.setup',
   'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage', 'pos.day.close.override',
   'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'pos.shift.manage', 'pos.bill.setup',
   'pos.credit.approve', 'customer.view', 'customer.credit.manage', 'customer.credit.collect',
@@ -56,20 +58,21 @@ describe('permission catalog (ADR-0015)', () => {
     expect(ALL_PERMISSION_CODES).toEqual(ADR_ORDER);
     expect(new Set(ALL_PERMISSION_CODES).size).toBe(ALL_PERMISSION_CODES.length);
     const groups = PERMISSION_CATALOG.map(d => d.group).filter((group, i, all) => i === 0 || all[i - 1] !== group);
-    expect(groups).toEqual(['Items', 'Catalog', 'Suppliers', 'Purchases', 'Purchase orders', 'Receiving', 'Locations', 'Stock', 'Transfers', 'Kitchen demands', 'Stock count', 'POS menu', 'POS setup', 'POS orders', 'POS payments', 'Customers and credit', 'Riders and delivery', 'Kitchen screens', 'Administration']);
+    expect(groups).toEqual(['Items', 'Catalog', 'Suppliers', 'Purchases', 'Purchase orders', 'Receiving', 'Locations', 'Stock', 'Transfers', 'Kitchen demands', 'Stock count', 'Recipes', 'Production', 'POS menu', 'POS setup', 'POS orders', 'POS payments', 'Customers and credit', 'Riders and delivery', 'Kitchen screens', 'Administration']);
     expect(PERMISSION_CATALOG.every(d => d.label.length > 0 && /^[a-z_]+(\.[a-z_]+)+$/.test(d.code))).toBe(true);
   });
 
-  it('marks exactly the four Owner-only codes', () => {
-    expect([...OWNER_ONLY_CODES].sort()).toEqual(['data.import', 'location.deactivate', 'supplier.deactivate', 'users.manage']);
-    expect(GRANTABLE_CODES).toHaveLength(65);
+  it('marks exactly the five Owner-only codes (RCP-1: recipe.approve, PKQ-26)', () => {
+    expect([...OWNER_ONLY_CODES].sort()).toEqual(['data.import', 'location.deactivate', 'recipe.approve', 'supplier.deactivate', 'users.manage']);
+    expect(GRANTABLE_CODES).toHaveLength(69);
   });
 
   it('starting values: Owner all, Manager every grantable code, Store Keeper its OQ-5 set, Kitchen its ADR-0019 D-02 set', () => {
     expect(defaultRolePermissions('OWNER')).toEqual(ALL_PERMISSION_CODES);
     expect(defaultRolePermissions('MANAGER')).toEqual(GRANTABLE_CODES);
     expect(defaultRolePermissions('STORE_KEEPER')).toEqual(['item.view', 'location.view', 'transfer.view', 'transfer.send', 'requisition.view', 'requisition.fulfil', 'count.view', 'count.enter']);
-    expect(defaultRolePermissions('KITCHEN')).toEqual(['item.view', 'location.view', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create']);
+    expect(defaultRolePermissions('KITCHEN')).toEqual(['item.view', 'location.view', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create',
+      'production.batch.view']);
     expect(defaultRolePermissions('KITCHEN')).not.toContain('transfer.receive_excess');
     expect(defaultRolePermissions('CASHIER')).toEqual(['menu.view', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
       'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'customer.view', 'customer.credit.collect',
@@ -93,8 +96,9 @@ describe('permission catalog (ADR-0015)', () => {
     expect(up).not.toMatch(/\('KITCHEN'/);
   });
 
-  it('the Kitchen seeds (migrations 202612090020 + 202612090050) equal KITCHEN_STARTING_CODES and are closed under requires', () => {
-    const seeded = seededFor('KITCHEN', ['202612090020_identity_kitchen_role.sql', '202612090050_inventory_kitchen_demand.sql']);
+  it('the Kitchen seeds (migrations 202612090020 + 202612090050 + RCP-1 202612160030) equal KITCHEN_STARTING_CODES and are closed under requires', () => {
+    const seeded = seededFor('KITCHEN', ['202612090020_identity_kitchen_role.sql', '202612090050_inventory_kitchen_demand.sql',
+      '202612160030_inventory_recipes_production.sql']);
     expect(seeded.sort()).toEqual([...KITCHEN_STARTING_CODES].sort());
     expect(missingRequirements(KITCHEN_STARTING_CODES)).toEqual([]);
   });
@@ -125,7 +129,7 @@ describe('permission catalog (ADR-0015)', () => {
     const seeded = seededFor('MANAGER', ['202612090003_identity_permissions.sql', '202612090010_inventory_negative_stock_transfers.sql',
       '202612090020_identity_kitchen_role.sql', '202612090040_inventory_stock_count.sql', '202612090050_inventory_kitchen_demand.sql',
       '202612120010_pos_menu_setup.sql', '202612130010_pos_orders_kds.sql', '202612140010_pos_bills_payments_shifts.sql',
-      '202612150010_pos_riders_delivery.sql']);
+      '202612150010_pos_riders_delivery.sql', '202612160030_inventory_recipes_production.sql']);
     expect(seeded.sort()).toEqual([...GRANTABLE_CODES].sort());
   });
 
@@ -265,7 +269,13 @@ describe('permission catalog (ADR-0015)', () => {
     for (const code of ['pos.order.done', 'pos.day.manage']) expect(requiredBy(code)).toEqual(['pos.order.view']);
     expect(requiredBy('menu.availability')).toEqual(['menu.view']);
     expect(requiredBy('kds.ticket.ready')).toEqual(['kds.ticket.view']);
-    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(54);
+    // RCP-1 / PRD-0 (rcp-1-prd-0-contract.md 4.1).
+    expect(requiredBy('recipe.view')).toEqual(['item.view']);
+    expect(requiredBy('recipe.manage')).toEqual(['recipe.view', 'pack_variant.view']);
+    expect(requiredBy('recipe.approve')).toEqual(['recipe.view']);
+    expect(requiredBy('production.batch.view')).toEqual(['location.view', 'item.view']);
+    expect(requiredBy('production.batch.record')).toEqual(['production.batch.view']);
+    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(59);
     expect(missingRequirements(GRANTABLE_CODES)).toEqual([]);
     expect(closeUnderRequirements(GRANTABLE_CODES)).toEqual([...GRANTABLE_CODES]);
     expect(defaultRolePermissions('MANAGER')).toEqual(GRANTABLE_CODES);
@@ -328,7 +338,8 @@ describe('permission catalog (ADR-0015)', () => {
 
 /** Every Inventory route and the code it needs (a list = any one of them). */
 const LINE_ID = '3b1e8a52-6a0f-4a5f-9a43-1f7d2b6c9e10';
-const INVENTORY_ROUTES: { method: 'GET' | 'POST' | 'PATCH' | 'PUT'; url: string; code: string | string[] }[] = [
+/** `code`: one code, or a list of which any one is enough; with `all` every code of the list is needed. */
+const INVENTORY_ROUTES: { method: 'GET' | 'POST' | 'PATCH' | 'PUT'; url: string; code: string | string[]; all?: true }[] = [
   { method: 'GET', url: '/api/inventory/items', code: 'item.view' },
   { method: 'GET', url: `/api/inventory/items/${ID}`, code: 'item.view' },
   { method: 'POST', url: '/api/inventory/items', code: 'item.create' },
@@ -389,9 +400,31 @@ const INVENTORY_ROUTES: { method: 'GET' | 'POST' | 'PATCH' | 'PUT'; url: string;
   { method: 'POST', url: `/api/inventory/counts/${ID}/send-back`, code: 'count.finalise' },
   { method: 'POST', url: `/api/inventory/counts/${ID}/finalise`, code: 'count.finalise' },
   { method: 'POST', url: `/api/inventory/counts/${ID}/cancel`, code: 'count.finalise' },
+  // RCP-1 recipes (rcp-1-prd-0-contract.md 8.3, 8.4).
+  { method: 'GET', url: '/api/inventory/recipes', code: 'recipe.view' },
+  { method: 'GET', url: '/api/inventory/recipes/summary', code: 'recipe.view' },
+  { method: 'GET', url: `/api/inventory/recipes/${ID}`, code: 'recipe.view' },
+  { method: 'PUT', url: `/api/inventory/recipes/${ID}`, code: 'recipe.manage' },
+  { method: 'GET', url: `/api/inventory/recipes/${ID}/versions`, code: 'recipe.view' },
+  { method: 'GET', url: `/api/inventory/recipe-versions/${ID}`, code: 'recipe.view' },
+  { method: 'POST', url: `/api/inventory/recipe-versions/${ID}/decision`, code: 'recipe.approve' },
+  { method: 'POST', url: `/api/inventory/recipe-versions/${ID}/withdraw`, code: 'recipe.manage' },
+  // Every change with recipe.approve (Owner), only his own with recipe.manage.
+  { method: 'GET', url: '/api/inventory/recipe-changes', code: ['recipe.approve', 'recipe.manage'] },
+  { method: 'GET', url: '/api/inventory/recipe-rates', code: ['recipe.view', 'purchase.view'], all: true },
+  // PRD-0 batches (8.8).
+  { method: 'POST', url: '/api/inventory/batches', code: 'production.batch.record' },
+  { method: 'POST', url: `/api/inventory/batches/${ID}/reverse`, code: 'production.batch.record' },
+  { method: 'GET', url: '/api/inventory/batches', code: 'production.batch.view' },
+  { method: 'GET', url: `/api/inventory/batches/${ID}`, code: 'production.batch.view' },
+  { method: 'GET', url: '/api/inventory/batch-items', code: 'production.batch.record' },
 ];
-const routeAllows = (route: { code: string | string[] }, granted: Set<string>) =>
-  (Array.isArray(route.code) ? route.code : [route.code]).some(code => granted.has(code));
+const routeAllows = (route: { code: string | string[]; all?: true }, granted: Set<string>) => {
+  const codes = Array.isArray(route.code) ? route.code : [route.code];
+  return route.all ? codes.every(code => granted.has(code)) : codes.some(code => granted.has(code));
+};
+/** Routes an Owner-only code guards (RCP-1: the recipe decision, recipe.approve). */
+const ownerOnlyRoute = (route: { code: string | string[] }) => !Array.isArray(route.code) && OWNER_ONLY_CODES.has(route.code);
 
 async function setup() {
   const ctx = identityApp();
@@ -422,8 +455,9 @@ describe('Inventory enforcement', () => {
     expect([...registered].sort()).toEqual([...mapped].sort());
     // transfer.receive_excess is checked inside a receive (403 EXCESS_NOT_ALLOWED), not on a route of its own.
     // The POS-1 codes guard the POS routes (tests/integration/pos-menu-postgres.test.ts), not Inventory ones.
+    // recipe.approve (Owner-only, RCP-1) guards the recipe decision route.
     expect(new Set(INVENTORY_ROUTES.flatMap(r => r.code)))
-      .toEqual(new Set(GRANTABLE_CODES.filter(code => code !== 'transfer.receive_excess' && !POS_CODES.includes(code))));
+      .toEqual(new Set([...GRANTABLE_CODES.filter(code => code !== 'transfer.receive_excess' && !POS_CODES.includes(code)), 'recipe.approve']));
   });
 
   it('a Store Keeper holding one permission (and what it requires) can call only the matching routes', async () => {
@@ -488,13 +522,16 @@ describe('Inventory enforcement', () => {
     expect(refused.json().message).toMatch(/supplier\.deactivate/);
   });
 
-  it('a Manager keeps every grantable Inventory action by default (behaviour unchanged)', async () => {
+  it('a Manager keeps every grantable Inventory action by default (behaviour unchanged); the Owner-only recipe decision is refused', async () => {
     const ctx = await setup();
     const headers = await ctx.tokenFor('manager.one');
-    for (const route of INVENTORY_ROUTES) {
+    for (const route of INVENTORY_ROUTES.filter(r => !ownerOnlyRoute(r))) {
       const response = await ctx.app.inject({ method: route.method, url: route.url, headers, ...(route.method === 'GET' ? {} : { payload: {} }) });
       expect(response.statusCode === 403 ? `${route.method} ${route.url}` : 'ok').toBe('ok');
     }
+    const decision = await ctx.app.inject({ method: 'POST', url: `/api/inventory/recipe-versions/${ID}/decision`, headers, payload: { decision: 'APPROVE' } });
+    expect(decision.statusCode).toBe(403);
+    expect(decision.json().message).toMatch(/recipe\.approve/);
   });
 });
 

@@ -26,7 +26,8 @@ type MovementListRow = Omit<StockMovementListRow, 'created_at'> & { created_at: 
 const MOVEMENT_LIST_SELECT = `
   SELECT sm.id, sm.item_id, sm.location_id, sm.movement_type, sm.quantity_delta, sm.reason, sm.created_at,
          sm.created_at::text AS created_at_text, sm.ledger_seq::text AS ledger_seq,
-         im.item_code, im.item_name, um.name AS base_uom, sl.name AS location_name
+         im.item_code, im.item_name, um.name AS base_uom, sl.name AS location_name,
+         (SELECT pb.batch_number FROM production_batch pb WHERE pb.stock_movement_id = sm.id) AS batch_number
   FROM stock_movement sm
   JOIN stock_location sl ON sl.id = sm.location_id
   JOIN item_master im ON im.id = sm.item_id

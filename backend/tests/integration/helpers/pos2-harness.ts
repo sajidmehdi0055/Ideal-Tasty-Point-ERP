@@ -14,6 +14,8 @@ import { PgPackVariantRepository } from '../../../src/inventory/persistence/pg-p
 import { PgPurchaseOrderRepository } from '../../../src/inventory/persistence/pg-purchase-order-repository.js';
 import { PgPurchaseRecordRepository } from '../../../src/inventory/persistence/pg-purchase-record-repository.js';
 import { PgRequisitionRepository } from '../../../src/inventory/persistence/pg-requisition-repository.js';
+import { PgRecipeRepository } from '../../../src/inventory/persistence/pg-recipe-repository.js';
+import { PgProductionRepository } from '../../../src/inventory/persistence/pg-production-repository.js';
 import { PgStockCountRepository } from '../../../src/inventory/persistence/pg-stock-count-repository.js';
 import { PgStockLocationRepository } from '../../../src/inventory/persistence/pg-stock-location-repository.js';
 import { PgStockRepository } from '../../../src/inventory/persistence/pg-stock-repository.js';
@@ -62,6 +64,7 @@ export function createHarness(prefix: string, options: { clock?: { now: Date | n
     stockRepository: new PgStockRepository(runtime), goodsReceiptRepository: new PgGoodsReceiptRepository(runtime),
     purchaseOrderRepository: new PgPurchaseOrderRepository(runtime), stockTransferRepository: new PgStockTransferRepository(runtime),
     requisitionRepository: new PgRequisitionRepository(runtime), stockCountRepository: new PgStockCountRepository(runtime),
+    recipeRepository: new PgRecipeRepository(runtime), productionRepository: new PgProductionRepository(runtime),
     posRepository: new PgPosRepository(runtime), posOrderRepository: new PgPosOrderRepository(runtime),
     posPaymentRepository: new PgPosPaymentRepository(runtime), posRiderRepository: new PgPosRiderRepository(runtime),
     identity: { repository: identityRepository, config, ...(clock ? { clock: () => clock.now ?? new Date() } : {}) },

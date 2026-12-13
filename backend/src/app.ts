@@ -46,6 +46,12 @@ import { registerStockTransferRoutes } from './inventory/api/stock-transfer-rout
 import type { RequisitionRepository } from './inventory/application/requisition-repository.js';
 import { RequisitionService } from './inventory/application/requisition-service.js';
 import { registerRequisitionRoutes } from './inventory/api/requisition-routes.js';
+import type { RecipeRepository } from './inventory/application/recipe-repository.js';
+import { RecipeService } from './inventory/application/recipe-service.js';
+import { registerRecipeRoutes } from './inventory/api/recipe-routes.js';
+import type { ProductionRepository } from './inventory/application/production-repository.js';
+import { ProductionService } from './inventory/application/production-service.js';
+import { registerProductionRoutes } from './inventory/api/production-routes.js';
 import { registerIdentity, type IdentityOptions } from './identity/api/register-identity.js';
 import type { ImportRepository } from './data-import/application/import-repository.js';
 import { ImportService } from './data-import/application/import-service.js';
@@ -87,6 +93,18 @@ export interface AppOptions {
   importRepository?: ImportRepository;
   /** Registers /api/inventory/counts* (ADR-0019 D-04 stock count). */
   stockCountRepository?: StockCountRepository;
+  /**
+   * Registers the RCP-1 recipe routes (/api/inventory/recipes*, recipe-versions,
+   * recipe-changes, recipe-rates; docs/engineering/rcp-1-prd-0-contract.md 8.3,
+   * 8.4). Must use the same pool as the notifications module (outbox).
+   */
+  recipeRepository?: RecipeRepository;
+  /**
+   * Registers the PRD-0 batch routes (/api/inventory/batches*, batch-items;
+   * contract 8.8). Must use the same pool as the notifications module (live
+   * STOCK_POSITION through the movement audit).
+   */
+  productionRepository?: ProductionRepository;
   /**
    * Registers /api/pos/* (POS-1: menu, departments, POS counters, tables;
    * docs/engineering/pos-1-contract.md). Must use the same pool as the
@@ -220,6 +238,12 @@ export function buildApp(options: AppOptions) {
   }
   if (options.stockCountRepository) {
     registerStockCountRoutes(app, new StockCountService(options.stockCountRepository), authProvider);
+  }
+  if (options.recipeRepository) {
+    registerRecipeRoutes(app, new RecipeService(options.recipeRepository), authProvider);
+  }
+  if (options.productionRepository) {
+    registerProductionRoutes(app, new ProductionService(options.productionRepository), authProvider);
   }
   if (options.posRepository) {
     registerPosRoutes(app, options.posRepository, authProvider);
