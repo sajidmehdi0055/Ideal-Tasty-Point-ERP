@@ -95,10 +95,12 @@ describe('queued purchaser rows (10.3, review MINOR-6)', () => {
 describe('bill photo settings and limits (7.3, 7.4, 7.6)', () => {
   it('defaults; a daily cap above the database ceiling or fewer than one concurrent upload stops the start', () => {
     expect(loadPurchaserConfig({})).toEqual({
-      photoDir: null, maxBytes: 5_242_880, ratePerHour: 60, maxConcurrent: 2, maxPerUser: 1, bodyDeadlineMs: 60_000, maxUnused: 12,
+      photoDir: null, maxBytes: 5_242_880, ratePerHour: 60, maxConcurrent: 2, maxPerUser: 1, bodyDeadlineMs: 60_000, serveDeadlineMs: 60_000, maxUnused: 12,
       dailyBytes: 157_286_400, minFreeBytes: 5_368_709_120, serveMaxConcurrent: 8, serveMaxPerUser: 4,
     });
     expect(loadPurchaserConfig({ PURCHASER_PHOTO_DIR: '/srv/photos' }).photoDir).toBe('/srv/photos');
+    expect(loadPurchaserConfig({ PURCHASER_PHOTO_SERVE_DEADLINE_MS: '30000' }).serveDeadlineMs).toBe(30_000);
+    expect(() => loadPurchaserConfig({ PURCHASER_PHOTO_SERVE_DEADLINE_MS: '999' })).toThrow(PurchaserConfigError);
     expect(() => loadPurchaserConfig({ PURCHASER_PHOTO_DAILY_BYTES: '157286401' })).toThrow(PurchaserConfigError);
     expect(() => loadPurchaserConfig({ PURCHASER_PHOTO_MAX_CONCURRENT: '0' })).toThrow(PurchaserConfigError);
     expect(() => loadPurchaserConfig({ PURCHASER_PHOTO_MAX_BYTES: '5242881' })).toThrow(PurchaserConfigError);

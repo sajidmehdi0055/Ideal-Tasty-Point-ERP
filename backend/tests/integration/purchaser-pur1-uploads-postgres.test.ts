@@ -1,5 +1,6 @@
 import { connect, type Socket } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { jpeg } from '../helpers/image-fixtures.js';
 import { createHarness, key, sleep } from './helpers/pur1-harness.js';
 import { pur1 } from './helpers/pur1-flows.js';
 
@@ -114,5 +115,78 @@ describe('PUR-1 photo upload limits (real HTTP, real PostgreSQL)', () => {
     const [one, two] = await Promise.all([post('Drop1', f.photoBytes()), post('Drop2', f.photoBytes())]);
     expect([one.status, two.status]).toEqual([201, 201]);
     expect(state()).toEqual({ inFlight: 0, users: 0 });
+  });
+});
+
+/**
+ * 21, re-check MINOR-NEW-1: an absolute send deadline on GET
+ * /api/purchaser/photos/:id (1 s here instead of 60 s). A client that asks for
+ * a large photo and never reads it keeps the reply from finishing, so it holds
+ * a serving slot; the deadline destroys the connection and frees the slot.
+ */
+describe('PUR-1 photo serving send deadline (real HTTP, real PostgreSQL)', () => {
+  const h = createHarness('pur1_srv', { photo: { serveDeadlineMs: 1000, serveMaxConcurrent: 1 } });
+  const f = pur1(h);
+  beforeAll(async () => {
+    await h.setUp();
+    await f.init();
+    for (const name of ['Reader', 'Other']) await h.addUser(name, 'PURCHASER');
+  });
+  afterAll(async () => { await h.tearDown(); });
+
+  const serving = () => h.photoRuntime().serving.state;
+  const get = (who: string, id: string) => fetch(`${h.baseUrl()}/api/purchaser/photos/${id}`, {
+    headers: { authorization: `Bearer ${h.users[who]!.token}` },
+  });
+
+  it('a client that never reads a large photo holds its slot until the deadline closes the connection; then others get 200', async () => {
+    // Close to the 5 MiB cap, larger than what the loopback socket buffers take while the reader is paused.
+    const big = jpeg([], { scan: Buffer.alloc(5_200_000, 0x12) });
+    const uploaded = await f.upload('Reader', big);
+    expect(uploaded.statusCode).toBe(201);
+    const bigId = uploaded.json().photo.id as string;
+    const small = await f.photo('Other');
+    expect((await get('Other', small)).status).toBe(200);
+    expect(serving()).toEqual({ inFlight: 0, users: 0 });
+
+    const url = new URL(h.baseUrl());
+    const socket = connect(Number(url.port), url.hostname);
+    socket.on('error', () => undefined);
+    socket.pause(); // never reads: the reply cannot finish
+    const closed = new Promise<void>(resolve => socket.on('close', () => resolve()));
+    const started = Date.now();
+    socket.write([
+      `GET /api/purchaser/photos/${bigId} HTTP/1.1`, `Host: ${url.host}`, `Authorization: Bearer ${h.users.Reader!.token}`, '', '',
+    ].join('\r\n'));
+    try {
+      const until = Date.now() + 2000;
+      while (serving().inFlight < 1 && Date.now() < until) await sleep(10);
+      await sleep(300);
+      // Still held: the reply did not finish; another user is refused by the server-wide cap of 1 here.
+      expect(serving()).toEqual({ inFlight: 1, users: 1 });
+      const refused = await get('Other', small);
+      expect([refused.status, refused.headers.get('retry-after'), (await refused.json()).error]).toEqual([429, '1', 'PHOTO_RATE_LIMITED']);
+      // The deadline (1 s from the slot) destroys the connection and frees the slot.
+      const freed = Date.now() + 3000;
+      while (serving().inFlight > 0 && Date.now() < freed) await sleep(10);
+      expect(serving()).toEqual({ inFlight: 0, users: 0 });
+      expect(Date.now() - started).toBeGreaterThanOrEqual(900);
+      expect(Date.now() - started).toBeLessThan(2500);
+      expect((await get('Other', small)).status).toBe(200);
+      // Reading now shows a cut reply: the connection ends before the announced length arrived.
+      let received = 0;
+      socket.on('data', chunk => { received += chunk.length; });
+      socket.resume();
+      await Promise.race([closed, sleep(3000)]);
+      expect(socket.destroyed).toBe(true);
+      expect(received).toBeLessThan(big.length);
+      // A reader that does read gets the whole large photo within the deadline; the timer is cleared on release.
+      const full = await get('Reader', bigId);
+      expect(full.status).toBe(200);
+      expect((await full.arrayBuffer()).byteLength).toBe(Number(full.headers.get('content-length')));
+      expect(serving()).toEqual({ inFlight: 0, users: 0 });
+    } finally {
+      socket.destroy();
+    }
   });
 });

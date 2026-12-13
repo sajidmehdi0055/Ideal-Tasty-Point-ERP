@@ -27,6 +27,8 @@ export interface PhotoRouteOptions {
   serving: InFlightSlots;
   maxBytes: number;
   bodyDeadlineMs: number;
+  /** Absolute send deadline of one GET (21, re-check MINOR-NEW-1); 60 000 by default. */
+  serveDeadlineMs: number;
   caps: PhotoCaps;
 }
 
@@ -126,7 +128,12 @@ export function registerPhotoRoutes(app: FastifyInstance, options: PhotoRouteOpt
         const auth = requireAuthenticated(await authProvider(request));
         const ticket = options.serving.acquire(auth.userId);
         if ('reason' in ticket) throw rateLimited(reply, ticket.retryAfterSeconds);
-        slots.set(request, { ticket, timer: null });
+        // 21, re-check MINOR-NEW-1: an absolute send deadline. A client that never reads the bytes keeps the
+        // reply from finishing (no onResponse); when the deadline passes the connection is destroyed and the
+        // reply's 'close' frees the slot (release is idempotent and clears this timer when the reply ends first).
+        const timer = setTimeout(() => reply.raw.destroy(), options.serveDeadlineMs);
+        timer.unref();
+        slots.set(request, { ticket, timer });
         releaseOnClose(request, reply);
       },
       onResponse: async request => release(request),

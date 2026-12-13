@@ -274,6 +274,7 @@ export function buildApp(options: AppOptions) {
     });
     registerPhotoRoutes(app, {
       pool: options.purchaser.repository.pool, storage, limits, serving, maxBytes: photo.maxBytes, bodyDeadlineMs: photo.bodyDeadlineMs,
+      serveDeadlineMs: photo.serveDeadlineMs,
       caps: { dailyBytes: photo.dailyBytes, maxUnused: photo.maxUnused, minFreeBytes: photo.minFreeBytes },
     }, authProvider);
   }

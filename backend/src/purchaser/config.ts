@@ -17,6 +17,8 @@ export interface PurchaserPhotoConfig {
   maxConcurrent: number;
   maxPerUser: number;
   bodyDeadlineMs: number;
+  /** Absolute send deadline of one photo GET (21, re-check MINOR-NEW-1): the connection is closed when it passes. */
+  serveDeadlineMs: number;
   maxUnused: number;
   dailyBytes: number;
   minFreeBytes: number;
@@ -26,7 +28,7 @@ export interface PurchaserPhotoConfig {
 }
 
 export const PHOTO_DEFAULTS: Omit<PurchaserPhotoConfig, 'photoDir'> = {
-  maxBytes: DB_MAX_PHOTO_BYTES, ratePerHour: 60, maxConcurrent: 2, maxPerUser: 1, bodyDeadlineMs: 60_000, maxUnused: 12,
+  maxBytes: DB_MAX_PHOTO_BYTES, ratePerHour: 60, maxConcurrent: 2, maxPerUser: 1, bodyDeadlineMs: 60_000, serveDeadlineMs: 60_000, maxUnused: 12,
   dailyBytes: DB_DAILY_BYTES, minFreeBytes: 5_368_709_120, serveMaxConcurrent: 8, serveMaxPerUser: 4,
 };
 
@@ -44,6 +46,7 @@ export function loadPurchaserConfig(env: NodeJS.ProcessEnv): PurchaserPhotoConfi
     PURCHASER_PHOTO_MAX_CONCURRENT: int(-1_000_000).default(PHOTO_DEFAULTS.maxConcurrent),
     PURCHASER_PHOTO_MAX_PER_USER: int(1).default(PHOTO_DEFAULTS.maxPerUser),
     PURCHASER_PHOTO_BODY_DEADLINE_MS: int(1000).default(PHOTO_DEFAULTS.bodyDeadlineMs),
+    PURCHASER_PHOTO_SERVE_DEADLINE_MS: int(1000).default(PHOTO_DEFAULTS.serveDeadlineMs),
     PURCHASER_PHOTO_MAX_UNUSED: int(1).default(PHOTO_DEFAULTS.maxUnused),
     PURCHASER_PHOTO_DAILY_BYTES: int(1).default(PHOTO_DEFAULTS.dailyBytes),
     PURCHASER_PHOTO_MIN_FREE_BYTES: int(0).default(PHOTO_DEFAULTS.minFreeBytes),
@@ -62,6 +65,7 @@ export function loadPurchaserConfig(env: NodeJS.ProcessEnv): PurchaserPhotoConfi
   return {
     photoDir: v.PURCHASER_PHOTO_DIR ?? null, maxBytes: v.PURCHASER_PHOTO_MAX_BYTES, ratePerHour: v.PURCHASER_PHOTO_RATE_PER_HOUR,
     maxConcurrent: v.PURCHASER_PHOTO_MAX_CONCURRENT, maxPerUser: v.PURCHASER_PHOTO_MAX_PER_USER, bodyDeadlineMs: v.PURCHASER_PHOTO_BODY_DEADLINE_MS,
+    serveDeadlineMs: v.PURCHASER_PHOTO_SERVE_DEADLINE_MS,
     maxUnused: v.PURCHASER_PHOTO_MAX_UNUSED, dailyBytes: v.PURCHASER_PHOTO_DAILY_BYTES, minFreeBytes: v.PURCHASER_PHOTO_MIN_FREE_BYTES,
     serveMaxConcurrent: PHOTO_DEFAULTS.serveMaxConcurrent, serveMaxPerUser: PHOTO_DEFAULTS.serveMaxPerUser,
   };
