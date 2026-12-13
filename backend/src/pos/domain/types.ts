@@ -8,7 +8,8 @@ export type Kind = 'ITEM' | 'DEAL';
 export interface SetupRow {
   id: string; name: string; sort_order: number; active: boolean; created_at: string; updated_at: string;
 }
-export interface DepartmentRow extends SetupRow { active_item_count: number }
+/** RCP-1 (rcp-1-prd-0-contract.md 8.2, 8.6): `stock_location_id` = the department's KITCHEN stock location, or null. */
+export interface DepartmentRow extends SetupRow { active_item_count: number; stock_location_id: string | null }
 export interface CategoryRow {
   id: string; name: string; name_ur: string | null; sort_order: number; active: boolean;
   active_item_count: number;
