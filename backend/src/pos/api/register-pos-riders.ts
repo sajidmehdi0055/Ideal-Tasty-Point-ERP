@@ -41,7 +41,8 @@ export function registerPosRiderRoutes(app: FastifyInstance, repository: PosRide
   app.put<IdParams>('/api/pos/orders/:id/delivery-charge', async request =>
     service.changeDeliveryCharge(await auth(request), request.params.id, request.body));
 
-  /* Reads (6.8). */
+  /* Reads (6.8). The static /orders/handover-candidates route (review fix Nit-2, 22) wins over /orders/:id. */
+  app.get('/api/pos/orders/handover-candidates', async request => service.handoverCandidates(await auth(request)));
   app.get('/api/pos/riders/outstanding', async request => service.outstandingList(await auth(request)));
   app.get<IdParams>('/api/pos/riders/:id/outstanding', async request => service.outstanding(await auth(request), request.params.id));
   app.get('/api/pos/rider-handovers', async (request, reply) => sendPage(reply, await service.handovers(await auth(request), request.query)));

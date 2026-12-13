@@ -61,6 +61,7 @@ function stub(routes: Record<string, RouteHandler> = {}, start: PosStart = rider
           json(deliveryOrder({ ...ROW_DELIVERY_2, delivery_area: { id: 'ar2', name: 'DHA', name_ur: null }, area_delivery_charge: '200.00', delivery_charge: '200.00' })),
         'GET /api/pos/shifts/current': () => json({ shift: shiftDetail({ figures: { ...shiftDetail().figures, expected_cash: '4850.00' } }) }),
         'GET /api/pos/riders/r1/outstanding': () => json(outstanding()),
+        'GET /api/pos/orders/handover-candidates': () => json([]),
         ...routes,
       },
       start,
@@ -445,6 +446,37 @@ describe('Hand-over dialog (14.3)', () => {
     expect(api.calls('POST', '/api/pos/riders/r1/handovers')[1]!.body).toEqual({ order_ids: ['o9'], confirm_not_ready: true });
     const keys = headersOf(api, 'POST', '/api/pos/riders/r1/handovers').map(headers => headers['Idempotency-Key']);
     expect(keys[1]).not.toBe(keys[0]);
+  });
+
+  it('review fix Nit-2 (22): the day\'s Done delivery orders not handed over yet (from the server) are offered too; a takeaway, one with a rider or the board\'s own row are not repeated', async () => {
+    const DONE_DELIVERY = { ...ROW_DELIVERY_2, id: 'o11', order_number: 1045, token_no: 25, kitchen_status: 'DONE' as const, done_at: '2026-12-13T11:30:00.000Z', live_version: '30' };
+    const api = stub({
+      'GET /api/pos/orders/handover-candidates': () =>
+        json([
+          ROW_DELIVERY,
+          DONE_DELIVERY,
+          { ...DONE_DELIVERY, id: 'o12', token_no: 26, order_number: 1046, order_type: 'TAKEAWAY' },
+          { ...DONE_DELIVERY, id: 'o13', token_no: 27, order_number: 1047, rider_id: 'r2', payment_state: 'WITH_RIDER' },
+        ]),
+      'GET /api/pos/orders/o11': () => json(deliveryOrder({ ...DONE_DELIVERY, delivery_area: { id: 'ar2', name: 'DHA', name_ur: null }, area_delivery_charge: '200.00', delivery_charge: '200.00' })),
+      'POST /api/pos/riders/r1/handovers': answer,
+    });
+    const user = await openCounter();
+    const dialog = await openHandover(user);
+    const done = await within(dialog).findByTestId('handover-order-o11');
+    expect(done).toHaveTextContent('Token 25');
+    expect(done).toHaveTextContent('Done');
+    expect(within(dialog).queryByTestId('handover-order-o12')).not.toBeInTheDocument();
+    expect(within(dialog).queryByTestId('handover-order-o13')).not.toBeInTheDocument();
+    expect(within(dialog).getAllByTestId('handover-order-o9')).toHaveLength(1);
+    await user.click(within(dialog).getByTestId('rider-r1'));
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Hand over Token 25 · #1045' }));
+    expect(await within(done).findByText('Collect Rs 1,050')).toBeInTheDocument();
+    expect(done).not.toHaveTextContent('Kitchen has not pressed Ready');
+    await user.click(within(dialog).getByRole('button', { name: 'Hand over & print' }));
+    await waitFor(() => expect(api.calls('POST', '/api/pos/riders/r1/handovers')).toHaveLength(1));
+    expect(api.calls('POST', '/api/pos/riders/r1/handovers')[0]!.body).toEqual({ order_ids: ['o9', 'o11'] });
+    expect(api.calls('GET', '/api/pos/orders/handover-candidates')).toHaveLength(1);
   });
 
   it('409 ALREADY_HANDED_OVER marks the order line with the rider who has it', async () => {

@@ -468,6 +468,10 @@ export function receiveFromRider(riderId: string, body: ReceiveBody, idempotency
 }
 
 // --- Reads (6.8) -------------------------------------------------------------
+/** Review fix Nit-2 (22): the OPEN day's Ready / Done delivery orders with an area and no hand-over (≤ 50, oldest first). */
+export function listHandoverCandidates(): Promise<PosOrderRow[]> {
+  return apiClient.get<PosOrderRow[]>('/api/pos/orders/handover-candidates');
+}
 export function getRidersOutstanding(): Promise<{ riders: RiderRow[]; server_time: string }> {
   return apiClient.get<{ riders: RiderRow[]; server_time: string }>('/api/pos/riders/outstanding');
 }

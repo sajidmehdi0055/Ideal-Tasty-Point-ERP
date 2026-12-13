@@ -2,7 +2,7 @@ import { requirePermission } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import type { Page } from '../../inventory/domain/paging.js';
 import { idempotencyKeyOf, requestHash } from '../domain/order-schemas.js';
-import type { PosOrder } from '../domain/order-types.js';
+import type { PosOrder, PosOrderRow } from '../domain/order-types.js';
 import {
   activeQuerySchema, areaCreateSchema, areaPatchSchema, chargeChangeSchema, handoverSchema, handoversQuerySchema, receiptSchema, receiptsQuerySchema,
   riderCreateSchema, riderPatchSchema,
@@ -82,6 +82,11 @@ export class RiderService {
     const orderId = idOf(id, () => new AppError(404, 'POS_ORDER_NOT_FOUND', 'Order not found'));
     const input = chargeChangeSchema.parse(body);
     return withCreditView(auth, async () => viewOrder(auth, await this.repository.changeDeliveryCharge(orderId, input, auth)));
+  }
+
+  /** Review fix Nit-2 (22): the OPEN day's Ready / Done delivery orders not handed over, for the hand-over dialog. */
+  handoverCandidates(context: unknown): Promise<PosOrderRow[]> {
+    return this.repository.handoverCandidates(requirePermission(context, 'pos.delivery.handover'));
   }
 
   outstandingList(context: unknown): Promise<{ riders: RiderRow[]; server_time: string }> {

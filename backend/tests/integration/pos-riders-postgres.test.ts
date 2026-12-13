@@ -786,6 +786,7 @@ describe('permissions, branches, department screens and privacy (4.2, 6.1; 15.2 
     ['POST', `/api/pos/riders/${ID}/handovers`, {}], ['POST', `/api/pos/riders/${ID}/receipts`, {}], ['PUT', `/api/pos/orders/${ID}/delivery-charge`, {}],
     ['GET', '/api/pos/riders/outstanding'], ['GET', `/api/pos/riders/${ID}/outstanding`], ['GET', '/api/pos/rider-handovers'],
     ['GET', `/api/pos/rider-slips/${ID}`], ['GET', '/api/pos/rider-receipts'], ['GET', `/api/pos/rider-receipts/${ID}`],
+    ['GET', '/api/pos/orders/handover-candidates'],
   ];
 
   it('a Store Keeper and a Kitchen user get 403 on every POS-4 route; a department screen is refused by the route guard; a Cashier cannot manage', async () => {
@@ -809,6 +810,7 @@ describe('permissions, branches, department screens and privacy (4.2, 6.1; 15.2 
     void noHandover;
     expect((await handover('NoHand', imran, { order_ids: [ID] })).statusCode).toBe(403);
     expect((await receive('NoHand', imran, { handovers: [], change_slip_ids: [ID], expected_total: '0' })).statusCode).toBe(403);
+    expect((await h.call('NoHand', 'GET', '/api/pos/orders/handover-candidates')).statusCode).toBe(403);
   });
 
   it('who receives POS_RIDER: a Cashier with pos.rider.view yes; without it no; a STATION never (topic not accepted)', async () => {
@@ -842,6 +844,7 @@ describe('permissions, branches, department screens and privacy (4.2, 6.1; 15.2 
     }
     expect((await h.ok('Other', 'GET', '/api/pos/riders/outstanding')).json().riders).toEqual([]);
     expect((await h.ok('Other', 'GET', '/api/pos/rider-handovers?status=OUT')).json()).toEqual([]);
+    expect((await h.ok('Other', 'GET', '/api/pos/orders/handover-candidates')).json()).toEqual([]);
   });
 
   it('live sizes: the worst POS_RIDER row stays within 1 KB (the note is left out of the row when it would not)', async () => {
@@ -862,5 +865,32 @@ describe('permissions, branches, department screens and privacy (4.2, 6.1; 15.2 
     expect(order).toMatchObject({ delivery_area: null, area_delivery_charge: '0.00', delivery_charge: '0.00', delivery_charge_changes: [], rider_handover: null });
     const bill = (await h.ok('Owner', 'GET', `/api/pos/orders/${rows[0].id}/bill`)).json();
     expect(bill.receipt).toMatchObject({ delivery_charge: '0.00', delivery_area_name: null });
+  });
+});
+
+describe('review fixes (22)', () => {
+  const candidates = async (who = 'Cashier') => ((await h.ok(who, 'GET', '/api/pos/orders/handover-candidates')).json() as Json[]).map(o => o.id);
+
+  it('GET /api/pos/orders/handover-candidates: the open day\'s Ready and Done delivery orders with an area and no hand-over; not in the kitchen, not a takeaway, not handed over', async () => {
+    const inKitchen = await deliveryOrder('Cashier', gulberg, '150');
+    const ready = await deliveryOrder('Cashier', gulberg, '150');
+    await readyAll(ready);
+    const done = await deliveryOrder('Cashier2', dha, '200');
+    await h.ok('Cashier2', 'POST', `/api/pos/orders/${done.id}/done`, { confirm_not_ready: true }, 200);
+    const takeaway = await f.send('Cashier', f.takeaway(f.burger(1), '850.00'));
+    await h.ok('Cashier', 'POST', `/api/pos/orders/${takeaway.id}/done`, { confirm_not_ready: true }, 200);
+    const listed = await candidates();
+    expect(listed).toEqual(expect.arrayContaining([ready.id, done.id]));
+    expect(listed).not.toContain(inKitchen.id);
+    expect(listed).not.toContain(takeaway.id);
+    const rows = (await h.ok('Cashier', 'GET', '/api/pos/orders/handover-candidates')).json() as Json[];
+    expect(rows.find(o => o.id === done.id)).toEqual((await h.ok('Cashier', 'GET', '/api/pos/orders?state=DONE&limit=500')).json().find((o: Json) => o.id === done.id));
+    // A Done order offered here is handed over (7.1: already Done skips the Done write), then leaves the list.
+    await handed('Cashier', imran, { order_ids: [done.id, ready.id] });
+    const after = await candidates();
+    expect(after).not.toContain(done.id);
+    expect(after).not.toContain(ready.id);
+    await h.ok('Cashier', 'POST', `/api/pos/orders/${inKitchen.id}/done`, { confirm_not_ready: true }, 200);
+    expect(await candidates('Manager')).toContain(inKitchen.id);
   });
 });
