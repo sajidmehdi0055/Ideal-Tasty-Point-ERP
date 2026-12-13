@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
-import { readerFor, withTransaction } from '../../inventory/persistence/transaction.js';
+import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { appendPosChanges } from '../../platform/outbox/data-change-writer.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { TicketOutOfScope } from '../application/order-repository.js';
@@ -50,7 +50,7 @@ async function publishSpares(client: PoolClient, branchId: string, spareIds: str
 
 /** 6.13 POST /api/kds/spares/:id/use (2.4 "Use spare"). */
 export async function useSpare(pool: Pool, auth: AuthContext, spareId: string, lineId: string, departmentScope: string | null): Promise<{ ticket: KdsTicket; spare: Spare }> {
-  return mapPos5Race(pool, () => withTransaction(pool, async client => {
+  return mapPos5Race(pool, () => withRetriedTransaction(pool, async client => {
     await spareInScope(client, auth.branchId, spareId, departmentScope);
     const line = (await client.query<{ order_id: string; ticket_id: string | null }>({
       name: 'pos5-line-of-branch', text: 'SELECT order_id, ticket_id FROM pos_order_line WHERE id = $1 AND branch_id = $2', values: [lineId, auth.branchId],
@@ -164,7 +164,7 @@ export async function wasteSpares(client: PoolClient, auth: AuthContext, spareId
 
 /** 6.13 POST /api/pos/spares/:id/waste (2.4 "Waste spare"). */
 export async function wasteSpare(pool: Pool, auth: AuthContext, spareId: string, reason: string): Promise<{ spare: Spare }> {
-  return mapPos5Race(pool, () => withTransaction(pool, async client => {
+  return mapPos5Race(pool, () => withRetriedTransaction(pool, async client => {
     await spareInScope(client, auth.branchId, spareId, null);
     const status = (await client.query<{ status: string }>({
       name: 'pos5-lock-spare-status', text: 'SELECT status FROM pos_spare WHERE id = $1 FOR UPDATE', values: [spareId],

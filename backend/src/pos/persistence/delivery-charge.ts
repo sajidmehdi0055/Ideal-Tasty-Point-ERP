@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
-import { withTransaction } from '../../inventory/persistence/transaction.js';
+import { withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import type { PosOrderFull } from '../domain/order-types.js';
 import type { ChargeChangeInput } from '../domain/rider-schemas.js';
@@ -64,7 +64,7 @@ const orderNotFound = () => new AppError(404, 'POS_ORDER_NOT_FOUND', 'Order not 
 
 /** 2.4 "Delivery charge change": plain read -> lock the order -> checks -> change row + audit -> POS_ORDER row LAST. */
 export async function changeDeliveryCharge(pool: Pool, auth: AuthContext, orderId: string, input: ChargeChangeInput): Promise<PosOrderFull> {
-  return withTransaction(pool, async client => {
+  return withRetriedTransaction(pool, async client => {
     const known = (await client.query({ name: 'pos4-order-known', text: 'SELECT 1 FROM pos_order WHERE id = $1 AND branch_id = $2', values: [orderId, auth.branchId] })).rowCount;
     if (!known) throw orderNotFound();
     const order = (await client.query<{ order_number: string; order_type: string; delivery_area_id: string | null; area_delivery_charge: string; paid: boolean;

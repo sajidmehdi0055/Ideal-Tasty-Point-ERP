@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { likePattern, toPage, type Page } from '../../inventory/domain/paging.js';
-import { readerFor, withTransaction } from '../../inventory/persistence/transaction.js';
+import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { money, signedPaisa, splitBalance } from '../domain/bill-math.js';
 import type {
   CollectionInput, CustomerCreateInput, CustomerPatchInput, CustomersQuery, LedgerQuery,
@@ -130,7 +130,7 @@ const auditFields = (row: CustomerRow) => ({
 });
 
 export async function createCustomer(pool: Pool, auth: AuthContext, input: CustomerCreateInput): Promise<CustomerRow> {
-  return mapPhoneRace(pool, auth.branchId, input.phone, () => withTransaction(pool, async client => {
+  return mapPhoneRace(pool, auth.branchId, input.phone, () => withRetriedTransaction(pool, async client => {
     const owner = await phoneOwner(client, auth.branchId, input.phone, null);
     if (owner) throw await duplicatePhone(client, auth.branchId, owner);
     const id = randomUUID();
@@ -154,7 +154,7 @@ export async function createCustomer(pool: Pool, auth: AuthContext, input: Custo
  * the screen can warn that it cannot be used while credit is off (O-25).
  */
 export async function updateCustomer(pool: Pool, auth: AuthContext, id: string, patch: CustomerPatchInput): Promise<CustomerRow> {
-  return mapPhoneRace(pool, auth.branchId, patch.phone, () => withTransaction(pool, async client => {
+  return mapPhoneRace(pool, auth.branchId, patch.phone, () => withRetriedTransaction(pool, async client => {
     const locked = await lockCustomer(client, auth.branchId, id);
     if (!locked) throw customerNotFound();
     const before = (await readCustomerRow(client, auth.branchId, id))!;
@@ -192,7 +192,7 @@ export async function updateCustomer(pool: Pool, auth: AuthContext, id: string, 
 
 /** Opening balance (9.4): once, only as the customer's first ledger entry (review MINOR-1), with a note. */
 export async function openingBalance(pool: Pool, auth: AuthContext, id: string, input: { amount: string; note: string }): Promise<CustomerRow> {
-  return withTransaction(pool, async client => {
+  return withRetriedTransaction(pool, async client => {
     const locked = await lockCustomer(client, auth.branchId, id);
     if (!locked) throw customerNotFound();
     const first = (await client.query<LedgerEntry>({
@@ -258,7 +258,7 @@ const issue = (path: (string | number)[], message: string) => ({ code: 'custom' 
 
 /** 2.4 "Collection": retry identity -> open shift -> customer -> number -> collection, cash entry, ledger, audit. */
 export async function collect(pool: Pool, auth: AuthContext, customerId: string, input: CollectionInput, retry: { key: string; hash: string }): Promise<CollectAnswer> {
-  return withTransaction(pool, async client => {
+  return withRetriedTransaction(pool, async client => {
     await client.query({
       name: 'pos3-collection-lock', text: 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
       values: [`pos-collection:${auth.branchId}:${auth.userId}:${retry.key}`],

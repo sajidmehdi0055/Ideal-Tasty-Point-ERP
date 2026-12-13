@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
-import { withTransaction } from '../../inventory/persistence/transaction.js';
+import { withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { appendOutboxEvent } from '../../platform/outbox/outbox-writer.js';
 import { REFUND_CASH_PAYOUT, refundCashPayoutFacts } from '../domain/approval-events.js';
 import type { CancelSpec, RefundBody } from '../domain/approval-schemas.js';
@@ -283,7 +283,7 @@ export async function lockRefunderShift(client: PoolClient, branchId: string, ca
 /** 6.6 POST /api/pos/bills/:id/refunds (2.4 "Refund"). */
 export async function refundBill(pool: Pool, auth: AuthContext, billId: string, body: RefundBody, retry: RetryKey, mode: 'DIRECT' | 'REQUEST'): Promise<RefundAnswer> {
   let orderId: string | undefined;
-  return mapPos5Race(pool, () => withTransaction(pool, async client => {
+  return mapPos5Race(pool, () => withRetriedTransaction(pool, async client => {
     const stored = await claimActionRetry(client, auth, retry);
     const head = await readBillHead(client, auth.branchId, billId);
     if (!head) throw billNotFound();

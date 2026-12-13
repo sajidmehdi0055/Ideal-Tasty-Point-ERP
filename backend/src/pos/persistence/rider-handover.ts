@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
-import { withTransaction } from '../../inventory/persistence/transaction.js';
+import { withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { appendOutboxEvent } from '../../platform/outbox/outbox-writer.js';
 import { appendPosChanges } from '../../platform/outbox/data-change-writer.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
@@ -60,7 +60,7 @@ async function answerOf(client: Db, auth: AuthContext, slipId: string, versions:
 }
 
 export async function handOver(pool: Pool, auth: AuthContext, riderId: string, input: HandoverInput, retry: { key: string; hash: string }): Promise<HandoverAnswer> {
-  return mapRiderRace(pool, auth, () => withTransaction(pool, async client => {
+  return mapRiderRace(pool, auth, () => withRetriedTransaction(pool, async client => {
     // (1) the retry identity.
     await client.query({
       name: 'pos4-handover-lock', text: 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
-import { readerFor, withTransaction } from '../../inventory/persistence/transaction.js';
+import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import type { BillSettingsInput, MethodPatchInput } from '../domain/pay-schemas.js';
 import type { BillSettings, PaymentMethod } from '../domain/pay-types.js';
 import { validationError } from './pos-errors.js';
@@ -50,7 +50,7 @@ export async function readBillSettings(db: Db, branchId: string): Promise<BillSe
 
 /** PUT (whole): audit pos_order_audit SETTING / UPDATE with before / after (6.9, 12); same values -> nothing written. */
 export async function putBillSettings(pool: Pool, auth: AuthContext, input: BillSettingsInput): Promise<BillSettings> {
-  return withTransaction(pool, async client => {
+  return withRetriedTransaction(pool, async client => {
     await client.query({ name: 'pos3-setting-row', text: 'INSERT INTO pos_setting (branch_id) VALUES ($1) ON CONFLICT (branch_id) DO NOTHING', values: [auth.branchId] });
     await client.query({ name: 'pos3-lock-setting', text: 'SELECT 1 FROM pos_setting WHERE branch_id = $1 FOR UPDATE', values: [auth.branchId] });
     const before = await readBillSettings(client, auth.branchId);
@@ -106,7 +106,7 @@ async function mapDuplicateName<T>(work: () => Promise<T>): Promise<T> {
 }
 
 export async function createMethod(pool: Pool, auth: AuthContext, input: { name: string; kind: string; reference_required: boolean; sort_order?: number | undefined }): Promise<PaymentMethod> {
-  return mapDuplicateName(() => withTransaction(pool, async client => {
+  return mapDuplicateName(() => withRetriedTransaction(pool, async client => {
     // POS-4 review fix (22): Cash and Credit first, if missing (an Owner adding JazzCash before the first day start).
     await seedPaymentMethods(client, auth.branchId, false);
     if (await nameTaken(client, auth.branchId, input.name, null)) throw duplicateName();
@@ -122,7 +122,7 @@ export async function createMethod(pool: Pool, auth: AuthContext, input: { name:
 }
 
 export async function patchMethod(pool: Pool, auth: AuthContext, id: string, patch: MethodPatchInput): Promise<PaymentMethod> {
-  return mapDuplicateName(() => withTransaction(pool, async client => {
+  return mapDuplicateName(() => withRetriedTransaction(pool, async client => {
     const before = (await client.query<PaymentMethod>({
       name: 'pos3-lock-method', text: `SELECT ${METHOD_COLUMNS} FROM pos_payment_method WHERE id = $1 AND branch_id = $2 FOR UPDATE`, values: [id, auth.branchId],
     })).rows[0];

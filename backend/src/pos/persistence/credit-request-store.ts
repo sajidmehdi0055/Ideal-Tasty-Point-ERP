@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import { hasPermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { toPage, type Page } from '../../inventory/domain/paging.js';
-import { readerFor, withTransaction } from '../../inventory/persistence/transaction.js';
+import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { appendOutboxEvent } from '../../platform/outbox/outbox-writer.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { computeBill, money, signedPaisa, splitBalance, type BillFigures } from '../domain/bill-math.js';
@@ -159,7 +159,7 @@ export interface DecisionAnswer { credit_request: CreditRequest; bill?: Bill; re
 /** 2.4 "Credit request decision": Approve writes the bill in the CASHIER's shift exactly as planned; Reject leaves the order unpaid. */
 export async function decideCreditRequest(pool: Pool, auth: AuthContext, id: string, decision: 'APPROVE' | 'REJECT', note: string | null): Promise<DecisionAnswer> {
   let staleAnswer: AppError | null = null;
-  return mapStaleRace(() => withTransaction(pool, async client => {
+  return mapStaleRace(() => withRetriedTransaction(pool, async client => {
     const head = await readHead(client, auth.branchId, id, false);
     if (!head) throw creditRequestNotFound();
     if (head.requested_by === auth.userId) throw new AppError(403, 'OWN_CREDIT_REQUEST', 'Nobody decides his own credit request');
@@ -266,7 +266,7 @@ export async function decideCreditRequest(pool: Pool, auth: AuthContext, id: str
 
 /** Withdraw (9.2 point 5): the requester only; CANCELLED (WITHDRAWN). */
 export async function withdrawCreditRequest(pool: Pool, auth: AuthContext, id: string): Promise<CreditRequest> {
-  return withTransaction(pool, async client => {
+  return withRetriedTransaction(pool, async client => {
     const head = await readHead(client, auth.branchId, id, false);
     if (!head || head.requested_by !== auth.userId) throw creditRequestNotFound();
     await lockOrder(client, head.order_id);

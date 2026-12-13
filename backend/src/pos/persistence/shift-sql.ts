@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import { hasPermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { toPage, type Page } from '../../inventory/domain/paging.js';
-import { readerFor, withTransaction } from '../../inventory/persistence/transaction.js';
+import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { money, signedPaisa } from '../domain/bill-math.js';
 import type { ShiftsQuery } from '../domain/pay-schemas.js';
 import type { CashEntry, CreditRequest, ShiftDetail, ShiftFigures, ShiftSummary } from '../domain/pay-types.js';
@@ -166,7 +166,7 @@ export async function openShift(pool: Pool, auth: AuthContext, input: { pos_coun
     return null;
   };
   try {
-    return await withTransaction(pool, async client => {
+    return await withRetriedTransaction(pool, async client => {
       const refs = (await client.query<{ day_id: string | null; counter: { name: string; active: boolean } | null }>({
         name: 'pos3-shift-refs',
         text: `SELECT (SELECT id FROM pos_business_day WHERE branch_id = $1 AND status = 'OPEN') AS day_id,
@@ -230,7 +230,7 @@ async function accountOf(client: Db, shiftId: string): Promise<string> {
 /** 2.4 "Cash in / out": retry identity, own OPEN shift, the drawer never below zero. */
 export async function cashEntry(pool: Pool, auth: AuthContext, shiftId: string, input: { kind: 'CASH_IN' | 'CASH_OUT'; amount: string; reason: string },
   retry: { key: string; hash: string }): Promise<{ shift: ShiftDetail; replay: boolean }> {
-  return withTransaction(pool, async client => {
+  return withRetriedTransaction(pool, async client => {
     await client.query({
       name: 'pos3-cash-lock', text: 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', values: [`pos-cash:${auth.branchId}:${auth.userId}:${retry.key}`],
     });
@@ -270,7 +270,7 @@ export async function cashEntry(pool: Pool, auth: AuthContext, shiftId: string, 
 
 /** 8.4 close: by its cashier, or by a pos.shift.manage holder for a shift left open. */
 export async function closeShift(pool: Pool, auth: AuthContext, shiftId: string, input: { counted_cash: string; expected_cash: string; note?: string | null | undefined }): Promise<ShiftDetail> {
-  return withTransaction(pool, async client => {
+  return withRetriedTransaction(pool, async client => {
     const shift = await lockShift(client, auth.branchId, shiftId);
     if (!shift || !maySee(auth, shift.cashier_id)) throw shiftNotFound();
     if (shift.status !== 'OPEN') throw new AppError(409, 'SHIFT_NOT_OPEN', 'This shift is already closed', { shift: await readShiftDetail(client, auth.branchId, shiftId) });
@@ -320,7 +320,7 @@ export async function closeShift(pool: Pool, auth: AuthContext, shiftId: string,
 
 /** 8.4 review: once, by a pos.shift.manage holder who is neither its cashier nor its closer (ADR-0005, review MINOR-2). */
 export async function reviewShift(pool: Pool, auth: AuthContext, shiftId: string, note: string | null): Promise<ShiftDetail> {
-  return withTransaction(pool, async client => {
+  return withRetriedTransaction(pool, async client => {
     const shift = await lockShift(client, auth.branchId, shiftId);
     if (!shift) throw shiftNotFound();
     if (shift.status !== 'CLOSED') throw new AppError(409, 'SHIFT_NOT_CLOSED', 'A shift is reviewed after it is closed');

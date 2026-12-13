@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { toPage, type Page } from '../../inventory/domain/paging.js';
-import { readerFor, withTransaction } from '../../inventory/persistence/transaction.js';
+import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { appendPosChanges } from '../../platform/outbox/data-change-writer.js';
 import { appendOutboxEvent } from '../../platform/outbox/outbox-writer.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
@@ -61,7 +61,7 @@ export async function readWriteoffs(db: Db, ids: string[]): Promise<RiderWriteof
 
 /** 6.9 POST /api/pos/riders/:id/writeoffs (2.4 "Rider write-off"). */
 export async function writeOffRider(pool: Pool, auth: AuthContext, riderId: string, body: WriteoffBody, retry: RetryKey): Promise<{ writeoff: RiderWriteoff; rider: RiderRow; replay: boolean }> {
-  return mapPos5Race(pool, () => withTransaction(pool, async client => {
+  return mapPos5Race(pool, () => withRetriedTransaction(pool, async client => {
     const stored = await claimActionRetry(client, auth, retry);
     if (stored) {
       return { writeoff: (await readWriteoffs(client, [stored.writeoff_id!]))[0]!, rider: (await readRiderRow(client, auth.branchId, riderId))!, replay: true };
@@ -257,7 +257,7 @@ export async function debtReceipt(db: Db, payment: RiderDebtPayment, duplicate: 
 /** 6.14 POST /api/pos/riders/:id/debt-payments (2.4 "Rider debt payment"); the retry row is the payment's own request_key. */
 export async function payRiderDebt(pool: Pool, auth: AuthContext, riderId: string, body: DebtPaymentBody, retry: RetryKey):
   Promise<{ payment: RiderDebtPayment; receipt: RiderDebtReceipt; rider: RiderRow; replay: boolean }> {
-  return mapPos5Race(pool, () => withTransaction(pool, async client => {
+  return mapPos5Race(pool, () => withRetriedTransaction(pool, async client => {
     await client.query({
       name: 'pos5-debt-lock-key', text: 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', values: [`pos-debt:${auth.branchId}:${auth.userId}:${retry.key}`],
     });

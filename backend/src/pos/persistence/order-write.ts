@@ -183,10 +183,13 @@ export async function createOrderInTransaction(
   const menu = await readCartMenu(client, branch, cartReferences(body.lines));
   const cart = buildCart(body.lines, menu, { expectedTotal: body.expected_total, totalField: 'expected_total' });
   // (3) the day (and its token), (4) the order number: lock order day -> counter.
+  // The day row is taken FOR NO KEY UPDATE (as the takeaway's token UPDATE does), never FOR UPDATE: the live writer of
+  // any other transaction re-checks pos_order's foreign keys (KEY SHARE on this day row) AFTER it drew data_change_cursor,
+  // so a FOR UPDATE here waiting for that cursor closed a deadlock cycle (pos-5-contract.md 21, QA F4).
   const tokenOrder = body.order_type !== 'DINE_IN';
   const day = (await client.query<{ id: string; last_token: number | null }>(tokenOrder
     ? { name: 'pos2-draw-token', text: `UPDATE pos_business_day SET last_token = last_token + 1 WHERE branch_id = $1 AND status = 'OPEN' RETURNING id, last_token`, values: [branch] }
-    : { name: 'pos2-lock-day', text: `SELECT id, NULL::int AS last_token FROM pos_business_day WHERE branch_id = $1 AND status = 'OPEN' FOR UPDATE`, values: [branch] },
+    : { name: 'pos2-lock-day', text: `SELECT id, NULL::int AS last_token FROM pos_business_day WHERE branch_id = $1 AND status = 'OPEN' FOR NO KEY UPDATE`, values: [branch] },
   )).rows[0];
   if (!day) throw new AppError(409, 'NO_OPEN_DAY', 'The business day is not started; start the day first');
   const orderNumber = (await client.query<{ last_order_number: string }>({

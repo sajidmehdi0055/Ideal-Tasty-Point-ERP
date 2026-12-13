@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
-import { readerFor, withTransaction } from '../../inventory/persistence/transaction.js';
+import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { appendPosChanges } from '../../platform/outbox/data-change-writer.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { posRiderFields } from '../domain/rider-live.js';
@@ -65,7 +65,7 @@ export function areas(pool: Pool, auth: AuthContext, active: boolean | undefined
 }
 
 export async function createArea(pool: Pool, auth: AuthContext, input: AreaCreateInput): Promise<DeliveryArea> {
-  return mapNameRace(pool, auth.branchId, input.name, () => withTransaction(pool, async client => {
+  return mapNameRace(pool, auth.branchId, input.name, () => withRetriedTransaction(pool, async client => {
     const clash = await areaClash(client, auth.branchId, input.name, null);
     if (clash) throw duplicateArea(clash);
     const row = (await client.query<DeliveryArea>({
@@ -80,7 +80,7 @@ export async function createArea(pool: Pool, auth: AuthContext, input: AreaCreat
 }
 
 export async function patchArea(pool: Pool, auth: AuthContext, id: string, patch: AreaPatchInput): Promise<DeliveryArea> {
-  return mapNameRace(pool, auth.branchId, patch.name, () => withTransaction(pool, async client => {
+  return mapNameRace(pool, auth.branchId, patch.name, () => withRetriedTransaction(pool, async client => {
     const before = (await client.query<DeliveryArea>({
       name: 'pos4-lock-area', text: `SELECT ${AREA_COLUMNS} FROM pos_delivery_area WHERE id = $1 AND branch_id = $2 FOR UPDATE`, values: [id, auth.branchId],
     })).rows[0];
@@ -122,7 +122,7 @@ export async function publishRider(client: PoolClient, branchId: string, riderId
 }
 
 export async function createRider(pool: Pool, auth: AuthContext, input: RiderCreateInput): Promise<RiderRow> {
-  return mapNameRace(pool, auth.branchId, input.name, () => withTransaction(pool, async client => {
+  return mapNameRace(pool, auth.branchId, input.name, () => withRetriedTransaction(pool, async client => {
     const clash = await riderClash(client, auth.branchId, input.name, null);
     if (clash) throw duplicateRider(await readRiderRow(client, auth.branchId, clash));
     const id = randomUUID();
@@ -140,7 +140,7 @@ export async function createRider(pool: Pool, auth: AuthContext, input: RiderCre
 }
 
 export async function patchRider(pool: Pool, auth: AuthContext, id: string, patch: RiderPatchInput): Promise<RiderRow> {
-  return mapNameRace(pool, auth.branchId, patch.name, () => withTransaction(pool, async client => {
+  return mapNameRace(pool, auth.branchId, patch.name, () => withRetriedTransaction(pool, async client => {
     const before = (await client.query<{ name: string; phone: string; note: string | null; active: boolean }>({
       name: 'pos4-lock-rider-edit', text: 'SELECT name, phone, note, active FROM pos_rider WHERE id = $1 AND branch_id = $2 FOR UPDATE', values: [id, auth.branchId],
     })).rows[0];

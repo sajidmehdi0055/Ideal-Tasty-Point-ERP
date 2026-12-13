@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from 'pg';
 import { hasPermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { toPage, type Page } from '../../inventory/domain/paging.js';
-import { readerFor, withTransaction } from '../../inventory/persistence/transaction.js';
+import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import type { ApprovalRequestsQuery, CancelSpec } from '../domain/approval-schemas.js';
 import type { ApprovalKind, ApprovalRequest, Cancellation, Discount, Refund, RefundReceipt } from '../domain/approval-types.js';
 import type { PosOrderFull } from '../domain/order-types.js';
@@ -94,7 +94,7 @@ const alreadyDecided = async (db: Pick<PoolClient, 'query'>, id: string) =>
 export async function decideApproval(pool: Pool, auth: AuthContext, id: string, decision: 'APPROVE' | 'REJECT', note: string | null): Promise<DecisionAnswer> {
   let orderId: string | undefined;
   try {
-    return await mapPos5Race(pool, () => withTransaction(pool, async client => {
+    return await mapPos5Race(pool, () => withRetriedTransaction(pool, async client => {
       const head = await readHead(client, auth.branchId, id);
       if (!head || !maySee(auth, head)) throw requestNotFound();
       orderId = head.order_id;
@@ -197,7 +197,7 @@ export async function decideApproval(pool: Pool, auth: AuthContext, id: string, 
 
 /** POST /api/pos/approval-requests/:id/withdraw (2.4 "REJECT / withdraw"): only the requester (404 for anyone else). */
 export async function withdrawApproval(pool: Pool, auth: AuthContext, id: string): Promise<{ approval_request: ApprovalRequest; order: PosOrderFull }> {
-  return withTransaction(pool, async client => {
+  return withRetriedTransaction(pool, async client => {
     const head = await readHead(client, auth.branchId, id);
     if (!head || head.requested_by !== auth.userId) throw requestNotFound();
     const order = await lockOrder(client, auth.branchId, head.order_id);

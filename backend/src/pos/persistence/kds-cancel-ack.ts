@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
-import { withTransaction } from '../../inventory/persistence/transaction.js';
+import { withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { appendPosChanges } from '../../platform/outbox/data-change-writer.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { TicketOutOfScope } from '../application/order-repository.js';
@@ -19,7 +19,7 @@ import { sessionOf } from './order-write.js';
  * card leaves the board).
  */
 export async function ackCancel(pool: Pool, auth: AuthContext, ticketId: string, departmentScope: string | null): Promise<{ ticket: KdsTicket | null }> {
-  return withTransaction(pool, async client => {
+  return withRetriedTransaction(pool, async client => {
     const ticket = (await client.query<{ order_id: string; department_id: string; status: string }>({
       name: 'pos5-lock-ticket-ack', text: 'SELECT order_id, department_id, status FROM kds_ticket WHERE id = $1 AND branch_id = $2 FOR UPDATE',
       values: [ticketId, auth.branchId],

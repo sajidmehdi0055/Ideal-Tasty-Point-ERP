@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
-import { withTransaction } from '../../inventory/persistence/transaction.js';
+import { withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { appendOutboxEvent } from '../../platform/outbox/outbox-writer.js';
 import { appendPosChanges } from '../../platform/outbox/data-change-writer.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
@@ -59,7 +59,7 @@ async function answerOf(client: Db, auth: AuthContext, receiptId: string, versio
 }
 
 export async function receiveFromRider(pool: Pool, auth: AuthContext, riderId: string, input: ReceiptInput, retry: { key: string; hash: string }): Promise<ReceiptAnswer> {
-  return mapRiderRace(pool, auth, () => withTransaction(pool, async client => {
+  return mapRiderRace(pool, auth, () => withRetriedTransaction(pool, async client => {
     // (1) the retry identity.
     await client.query({
       name: 'pos4-receipt-lock', text: 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',

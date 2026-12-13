@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { hasPermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { likePattern, toPage, type Page } from '../../inventory/domain/paging.js';
-import { readerFor, withTransaction } from '../../inventory/persistence/transaction.js';
+import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { appendPosChanges } from '../../platform/outbox/data-change-writer.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { kdsTicketFields, posOrderFields } from '../domain/order-live.js';
@@ -272,7 +272,7 @@ export class PgPosOrderRepository implements PosOrderRepository {
 
   async startDay(auth: AuthContext): Promise<BusinessDay> {
     try {
-      return await withTransaction(this.pool, async client => {
+      return await withRetriedTransaction(this.pool, async client => {
         await client.query({ name: 'pos2-setting-row', text: 'INSERT INTO pos_setting (branch_id) VALUES ($1) ON CONFLICT (branch_id) DO NOTHING', values: [auth.branchId] });
         // POS-3 (6.9 [technical]): a branch without payment methods gets the starting ones.
         await seedPaymentMethods(client, auth.branchId);
@@ -305,9 +305,11 @@ export class PgPosOrderRepository implements PosOrderRepository {
   }
 
   async closeDay(id: string, input: DayCloseInput, auth: AuthContext): Promise<BusinessDay> {
-    return mapDayCloseRace(this.pool, auth, id, () => withTransaction(this.pool, async client => {
+    return mapDayCloseRace(this.pool, auth, id, () => withRetriedTransaction(this.pool, async client => {
+      // FOR NO KEY UPDATE, not FOR UPDATE: the close publishes spares (data_change_cursor) while holding the day, and
+      // another writer's foreign-key check needs KEY SHARE on it after its own cursor draw (pos-5-contract.md 21, QA F4).
       const locked = (await client.query<{ status: string }>({
-        name: 'pos2-lock-day-by-id', text: 'SELECT status FROM pos_business_day WHERE id = $1 AND branch_id = $2 FOR UPDATE', values: [id, auth.branchId],
+        name: 'pos2-lock-day-by-id', text: 'SELECT status FROM pos_business_day WHERE id = $1 AND branch_id = $2 FOR NO KEY UPDATE', values: [id, auth.branchId],
       })).rows[0];
       if (!locked) throw new AppError(404, 'POS_BUSINESS_DAY_NOT_FOUND', 'Business day not found');
       if (locked.status !== 'OPEN') throw new AppError(409, 'DAY_NOT_OPEN', 'This business day is already closed');
@@ -393,7 +395,7 @@ export class PgPosOrderRepository implements PosOrderRepository {
   }
 
   private async orderUnitOfWork(auth: AuthContext, retry: { key: string; hash: string }, body: (client: PoolClient) => Promise<CreatedOrder>): Promise<OrderAnswer> {
-    return mapMenuRace(this.pool, auth.branchId, () => withTransaction(this.pool, async client => {
+    return mapMenuRace(this.pool, auth.branchId, () => withRetriedTransaction(this.pool, async client => {
       const stored = await claimRetryIdentity(client, auth, retry);
       if (stored) {
         // Replay: the stored order's current detail; no write, no event.
@@ -409,7 +411,7 @@ export class PgPosOrderRepository implements PosOrderRepository {
   }
 
   async done(orderId: string, confirmNotReady: boolean, auth: AuthContext): Promise<PosOrder> {
-    return withTransaction(this.pool, async client => {
+    return withRetriedTransaction(this.pool, async client => {
       const locked = (await client.query<{ kitchen_status: string }>({
         name: 'pos2-lock-order-branch', text: 'SELECT kitchen_status FROM pos_order WHERE id = $1 AND branch_id = $2 FOR UPDATE', values: [orderId, auth.branchId],
       })).rows[0];
@@ -481,7 +483,7 @@ export class PgPosOrderRepository implements PosOrderRepository {
   }
 
   async updateSettings(lateAfterMinutes: number, auth: AuthContext): Promise<{ late_after_minutes: number }> {
-    return withTransaction(this.pool, async client => {
+    return withRetriedTransaction(this.pool, async client => {
       const before = (await client.query<{ late_after_minutes: number }>({
         name: 'pos2-lock-setting', text: 'SELECT late_after_minutes FROM pos_setting WHERE branch_id = $1 FOR UPDATE', values: [auth.branchId],
       })).rows[0];
@@ -560,7 +562,7 @@ export class PgPosOrderRepository implements PosOrderRepository {
 
   /** Ready / take back (2.4, 6.11): per line or the whole ticket; nothing to change -> the current card, no write, no event. */
   async markLines(action: 'READY' | 'RECALL', id: string, lineIds: string[] | undefined, departmentScope: string | null, auth: AuthContext): Promise<KdsTicket> {
-    return withTransaction(this.pool, async client => {
+    return withRetriedTransaction(this.pool, async client => {
       const { order_id: orderId } = await this.ticketInScope(client, id, departmentScope, auth);
       const order = (await client.query<{ kitchen_status: string }>({
         name: 'pos2-lock-order-for-ticket', text: 'SELECT kitchen_status FROM pos_order WHERE id = $1 FOR UPDATE', values: [orderId],

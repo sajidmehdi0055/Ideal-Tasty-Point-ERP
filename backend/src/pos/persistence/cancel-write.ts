@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
-import { withTransaction } from '../../inventory/persistence/transaction.js';
+import { withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { appendPosChanges } from '../../platform/outbox/data-change-writer.js';
 import { appendOutboxEvent } from '../../platform/outbox/outbox-writer.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
@@ -320,7 +320,7 @@ export type CancelAnswer =
 
 /** 6.5 POST /api/pos/orders/:id/cancellations (2.4 "Cancellation"). */
 export async function cancelOrder(pool: Pool, auth: AuthContext, orderId: string, body: CancelBody, retry: RetryKey, mode: 'DIRECT' | 'REQUEST'): Promise<CancelAnswer> {
-  return mapPos5Race(pool, () => withTransaction(pool, async client => {
+  return mapPos5Race(pool, () => withRetriedTransaction(pool, async client => {
     const stored = await claimActionRetry(client, auth, retry);
     if (stored) {
       const replay = await replayAction(client, auth, orderId, stored);

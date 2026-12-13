@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from 'pg';
 import { hasPermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { likePattern, toPage, type Page } from '../../inventory/domain/paging.js';
-import { readerFor, withTransaction } from '../../inventory/persistence/transaction.js';
+import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { appendPosChanges } from '../../platform/outbox/data-change-writer.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { money } from '../domain/bill-math.js';
@@ -128,7 +128,7 @@ async function payAndSendReplay(client: Db, auth: AuthContext, orderId: string):
 /** 7.1: retry identity -> own shift -> context and plan -> createOrderInTransaction (unchanged) -> bill or request -> live LAST. */
 export async function payAndSend(pool: Pool, auth: AuthContext, body: { order: CreateOrderInput; payment: PaymentInput }, retry: RetryIdentity,
   mapMenuRace: <T>(work: () => Promise<T>) => Promise<T>): Promise<PayAndSendAnswer> {
-  return mapPaymentRace(pool, auth.branchId, () => mapDeliveryAreaRace(pool, auth.branchId, body.order.delivery_area_id, () => mapMenuRace(() => withTransaction(pool, async client => {
+  return mapPaymentRace(pool, auth.branchId, () => mapDeliveryAreaRace(pool, auth.branchId, body.order.delivery_area_id, () => mapMenuRace(() => withRetriedTransaction(pool, async client => {
     const stored = await claimRetryIdentity(client, auth, retry);
     if (stored) return payAndSendReplay(client, auth, stored);
     const shift = await lockOwnOpenShift(client, auth);
@@ -176,7 +176,7 @@ export type PayLaterAnswer =
 
 /** 2.4 "Pay later": retry identity -> shift -> order -> its pending request -> bill or request -> retry row -> live. */
 export async function payLater(pool: Pool, auth: AuthContext, orderId: string, payment: PaymentInput, retry: RetryIdentity): Promise<PayLaterAnswer> {
-  return mapPaymentRace(pool, auth.branchId, () => withTransaction(pool, async client => {
+  return mapPaymentRace(pool, auth.branchId, () => withRetriedTransaction(pool, async client => {
     await client.query({
       name: 'pos3-payment-lock', text: 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
       values: [`pos-payment:${auth.branchId}:${auth.userId}:${retry.key}`],
@@ -278,7 +278,7 @@ export async function getBill(pool: Pool, auth: AuthContext, id: string): Promis
 
 /** Reprint (R-46): reprint_count + 1 under the bill's lock, audited; the receipt says "DUPLICATE (n)". */
 export async function reprintBill(pool: Pool, auth: AuthContext, id: string): Promise<{ bill: Bill; receipt: Receipt }> {
-  return withTransaction(pool, async client => {
+  return withRetriedTransaction(pool, async client => {
     const locked = (await client.query<{ reprint_count: number }>({
       name: 'pos3-lock-bill', text: 'SELECT reprint_count FROM pos_bill WHERE id = $1 AND branch_id = $2 FOR UPDATE', values: [id, auth.branchId],
     })).rows[0];

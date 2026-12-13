@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
-import { withTransaction } from '../../inventory/persistence/transaction.js';
+import { withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import type { DiscountBody } from '../domain/approval-schemas.js';
 import type { ApprovalRequest, Discount, UnpaidBillPrinted } from '../domain/approval-types.js';
@@ -116,7 +116,7 @@ export async function replayAction(client: PoolClient, auth: AuthContext, orderI
 
 /** 6.4.0 POST /api/pos/orders/:id/discounts (2.4 "Discount"). */
 export async function giveDiscount(pool: Pool, auth: AuthContext, orderId: string, body: DiscountBody, retry: RetryKey, mode: 'DIRECT' | 'REQUEST'): Promise<DiscountAnswer> {
-  return mapPos5Race(pool, () => withTransaction(pool, async client => {
+  return mapPos5Race(pool, () => withRetriedTransaction(pool, async client => {
     const stored = await claimActionRetry(client, auth, retry);
     if (stored) {
       const replay = await replayAction(client, auth, orderId, stored);
@@ -158,7 +158,7 @@ export async function giveDiscount(pool: Pool, auth: AuthContext, orderId: strin
 
 /** 6.4.1 POST /api/pos/discounts/:id/remove (2.4 "Remove a discount"). */
 export async function removeDiscount(pool: Pool, auth: AuthContext, discountId: string, reason: string): Promise<{ order: PosOrderFull }> {
-  return mapPos5Race(pool, () => withTransaction(pool, async client => {
+  return mapPos5Race(pool, () => withRetriedTransaction(pool, async client => {
     const found = (await client.query<{ order_id: string }>({
       name: 'pos5-discount-order', text: 'SELECT order_id FROM pos_discount WHERE id = $1 AND branch_id = $2', values: [discountId, auth.branchId],
     })).rows[0];

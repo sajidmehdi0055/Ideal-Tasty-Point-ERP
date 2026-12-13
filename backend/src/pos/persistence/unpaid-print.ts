@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
-import { withTransaction } from '../../inventory/persistence/transaction.js';
+import { withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import type { Receipt } from '../domain/pay-types.js';
 import { appendMoneyAudit } from './money-audit.js';
 import { orderAlreadyPaid, orderCancelled, orderNotFound } from './pos5-common.js';
@@ -18,7 +18,7 @@ export { newestUnpaidPrint };
  * shown to the approver, confirmed by a direct actor and flagged in the report.
  */
 export async function printUnpaidBill(pool: Pool, auth: AuthContext, orderId: string): Promise<{ receipt: Receipt }> {
-  return withTransaction(pool, async client => {
+  return withRetriedTransaction(pool, async client => {
     const order = (await client.query<{ order_number: number; paid: boolean; cancelled: boolean }>({
       name: 'pos5-share-order-print',
       text: `SELECT o.order_number::int AS order_number, o.paid_at IS NOT NULL AS paid,
