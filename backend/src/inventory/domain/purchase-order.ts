@@ -48,11 +48,11 @@ export const purchaseOrderInputSchema = z.object({
   order_date: orderDateSchema,
   lines: linesSchema,
   /** PUR-1 (pur-1-contract.md 9.1): optional assignee; needs po.assign besides po.manage. */
-  assigned_purchaser_id: z.uuid().nullable().optional(),
+  assigned_purchaser_id: z.uuid().transform(value => value.toLowerCase()).nullable().optional(),
 }).strict();
 
 /** PUR-1 (9.1): POST /api/inventory/purchase-orders/:id/assign; null removes the assignment. */
-export const purchaseOrderAssignSchema = z.object({ purchaser_id: z.uuid().nullable() }).strict();
+export const purchaseOrderAssignSchema = z.object({ purchaser_id: z.uuid().transform(value => value.toLowerCase()).nullable() }).strict();
 
 /** Edit (only while no receipt exists): nonempty subset; `lines` replaces the whole line set. */
 export const purchaseOrderPatchSchema = z.object({
