@@ -1,4 +1,26 @@
-# Current Handoff — POS-3 bill, payments, Pay & Send, shifts, customer credit — fast-forwarded to main 30053c6
+# Current Handoff — Laptop test copy (deploy/laptop-test) — fast-forwarded to main b4ea2eb
+
+Date: 2026-12-13. Branch `feat/laptop-test` (fac97e7, fff4118 → review fixes ba5e42f → re-check notes b4ea2eb). Authority: owner "ok ham fihal isi laptop pr test kren gay" (2026-12-13). Merge under AGENTS.md by the Master. Main also carries docs 1847397 (POS screen v2 plan); POS-4 is not merged yet.
+
+## What
+
+- `deploy/laptop-test/test-laptop.ps1` + README: runs a separate TEST copy on the owner's laptop — database `itp_test` (roles itp_test_owner / itp_test_app) in his existing Docker PostgreSQL, API on http://127.0.0.1:3100 (127.0.0.1, not localhost, so the sign-in cookie does not clash with the dev copy). Never reads `backend/.env`, never touches `erp_local` (hard guards Assert-TestDatabaseName, Assert-SafeSql, Assert-TestUrl), secrets random and kept in git-ignored `.local/` with user-only ACL, SQL via docker exec stdin. Git: fetch + merge --ff-only on a clean main only. No docker compose call (compose reads backend/.env).
+- Switches `-Reset` (typed "DELETE TEST"; drops itp_test and the setup stamp only), `-NoStart`, `-Port`, `-LoadDemo`, `-SkipUpdate`, `-CleanInstall`. Owner login offered while none exists; demo data offered on a new DB or unfinished setup (default No on an existing DB).
+- `check-powershell.mjs` rule 9 guards the script statically (no erp_local, no npm run migrate, no destructive Git/Docker, only the stamp may be deleted).
+
+## Verification
+
+Static check OK (10 files). Review PASS WITH NOTES (role/DB SQL on PG16 with CRLF, dotenv isolation with a decoy backend/.env, node-pg-migrate as NOSUPERUSER owner, runtime grants) → fixes → re-check PASS; mutation tests of the static guards. **Not run on real Windows PowerShell 5.1** (ACL code, native argument quoting, Ctrl+C, docker stdin): first run on the owner's laptop is the real test.
+
+## In progress / next
+
+1. POS-4: QA PASS WITH NOTES + Security PASS WITH NOTES; fixes + merge of main running, then combined re-check, merge, push.
+2. POS-5 contract 2f8f2c0 + owner answers O-2/O-3/O-6/O-16 (2026-12-13) being applied; Security design review running. PUR-1 contract revision and RCP-1 + PRD-0 contract running.
+3. Owner items: plain-HTTP acceptance before installation; PKQ-26, PKQ-15/16; revoke the old API key in backend/.env; domain auto-renew (expires 2027-02-23).
+
+---
+
+## Previous handoff — POS-3 bill, payments, Pay & Send, shifts, customer credit — fast-forwarded to main 30053c6
 
 Date: 2026-12-11 to 2026-12-12. Branch `feat/pos-3` (contract c63c959 → revision 2 cda4850 after the Security design review; ADR-0014 update with the owner's approval of approval phones for credit approvers; backend and frontend built in parallel; integrated d7822f8; review fixes c8ef6b8..30053c6). Authority: owner-approved plan v0.2 and owner answers PKQ-05, 06, 07, 08, 27, 32 to 38. Merge under AGENTS.md by the Master.
 
@@ -23,36 +45,3 @@ Backend 73 files / 1573 tests; frontend 98 files / 1155 tests; db:reference up t
 1. POS-4 (rider hand-over, outstanding, payment at any POS): plan and owner questions next.
 2. Open owner questions: see OWNER-QUESTIONS.md; owner acceptance of plain HTTP (before installation).
 3. Push main to GitHub after each merge (owner allowed, 2026-12-10).
-
----
-
-## Previous handoff — POS-2 orders, department tickets, kitchen screens, STATION login — fast-forwarded to main 5d4ba6b
-
-Date: 2026-12-11 / 2026-12-12. Branch `feat/pos-2` (contract 818c817 → 386c15a after the Security design review; backend, POS screen and kitchen screen built in parallel; integrated 79d652d; review fixes 47b7dd7..381c74c; main merged 5d4ba6b, docs only). Authority: owner-approved plan v0.2, ADR-0023 (+ updates 2026-12-11; station-login risk accepted by the owner 2026-12-11). Merge under AGENTS.md by the Master.
-
-## What
-
-- Migrations `202612130005_pos_name_key_function`, `202612130010_pos_orders_kds`, `202612130020_pos_name_key_unique`. Roles CASHIER and STATION; session class STATION_SCREEN (no automatic logout). **Upgrade:** run the migrations and re-run `runtime-grants.sql`; `update.ps1` runs `backend/scripts/pre-update-check.sql` first (look-alike names). Owner approval needed for `erp_local`.
-- POS counter (`/pos`): cart, sizes / add-ons / deals, takeaway / dine-in (table, no token) / delivery, Send with Idempotency-Key, order board, hand-over with confirmation, business day start / close (Cashier allowed). Kitchen screens: STATION app per department, `/kds` for Owner / Manager; live KDS_TICKET / POS_ORDER.
-- No payment yet (POS-3).
-
-## Verification
-
-Backend 68 files / 1501 tests; frontend 92 files / 1083 tests; db:reference up to date. Speed (real app, 1500 orders, 200+ open tickets): send → ticket on screen p95 50 ms; create p95 37 ms; Ready p95 32 ms; POS_ORDER live p95 46 ms.
-
-## Independent review
-
-- Security design review of the contract: PASS WITH NOTES (twice). QA PASS WITH NOTES and Security PASS WITH NOTES on 79d652d → fixes → combined re-check **PASS WITH NOTES** on 381c74c.
-- Open MINOR follow-ups (POS-3 build): other format / space characters (NBSP, double space, U+FFF9, U+3000) still make look-alike names; existing names with U+2800 not detected by the key; emoji with U+FE0F refused in order instructions (strip instead) and the error text shows a double full stop and the code; a look-alike added during the update backup window can stop update.ps1 (document recovery in LOCAL-SERVER.md); Users "Last login" cut off at 1366.
-
-## In progress / next
-
-1. POS-3 (bill, payments, Pay & Send, shifts, customer credit): contract c63c959 on `feat/pos-3`; Security design review PASS WITH NOTES (M-1 stale approval, M-2 no lock-screen money approval); owner answers on its open points recorded next.
-2. Open owner questions: see OWNER-QUESTIONS.md; owner acceptance of plain HTTP (before installation).
-3. Push main to GitHub after each merge (owner allowed, 2026-12-10).
-
----
-
-## Older handoffs
-
-All earlier records (2026-09-16 to 2026-12-08) are in [HANDOFF-ARCHIVE.md](HANDOFF-ARCHIVE.md), unchanged. Read them only when a task needs that history.
