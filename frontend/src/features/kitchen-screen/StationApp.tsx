@@ -8,7 +8,7 @@ import { KdsBoardView } from './KdsBoardView';
 import { KDS_TEXT } from './messages';
 import { isSoundEnabled, setSoundEnabled, unlockSound } from './sound';
 import { forgetStationScreen, rememberStationScreen } from './station-gate';
-import { KDS_TICKET_TOPIC, useKdsBoard } from './use-kds-board';
+import { KDS_SPARE_TOPIC, KDS_TICKET_TOPIC, useKdsBoard } from './use-kds-board';
 
 /**
  * The department screen app for a STATION login (pos-2-contract 5, 9.5, 11.1,
@@ -218,7 +218,7 @@ export function StationApp() {
         onRevoked: sessionEnded,
       },
       // A department screen is always "in use": the stream refreshes its token itself (no visible break).
-      { hadActivity: () => true, topics: [KDS_TICKET_TOPIC] },
+      { hadActivity: () => true, topics: [KDS_TICKET_TOPIC, KDS_SPARE_TOPIC] },
     );
     const wake = () => {
       if (document.visibilityState === 'visible') controller?.resume();

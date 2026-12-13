@@ -1,5 +1,5 @@
 import { isNewer } from '../../lib/live';
-import type { KdsBoard, KdsDepartment, KdsTicket, KdsTicketLine } from './types';
+import type { KdsBoard, KdsDepartment, KdsTicket, Spare } from './types';
 
 /**
  * The department board's state outside React (pos-2-contract 9.5, 11.4;
@@ -41,6 +41,14 @@ export interface BoardLists {
   ready: readonly string[];
 }
 
+/**
+ * POS-5 (pos-5-contract 14.5): a card stays in the open grid while it has an unseen cancellation (`cancel_alert`),
+ * whatever its status, so "Seen" is in reach; a CANCELLED ticket without one has left the board.
+ */
+export function onBoard(ticket: KdsTicket): boolean {
+  return ticket.status !== 'CANCELLED' || ticket.cancel_alert;
+}
+
 interface PendingAction {
   id: number;
   action: KdsAction;
@@ -56,7 +64,7 @@ export const DEFAULT_LATE_AFTER_MINUTES = 15;
 type Listener = () => void;
 
 /** The lines a pending action changes (null lines: the action covers the whole ticket). */
-function linesChanged(lines: KdsTicketLine[] | null, action: PendingAction): KdsTicketLine[] {
+function linesChanged(lines: KdsTicket['lines'], action: PendingAction): NonNullable<KdsTicket['lines']> {
   if (!lines) return [];
   const from = action.action === 'READY' ? 'NEW' : 'READY';
   return lines.filter(line => line.status === from && (action.lineIds === null || action.lineIds.includes(line.id)));
@@ -114,6 +122,9 @@ export class KdsBoardStore {
     truncated: false,
   };
   private nextActionId = 1;
+  /** POS-5 (PKQ-69): this screen's OPEN spares (KDS_SPARE rows and the board's list), oldest first. */
+  private spares: readonly Spare[] = [];
+  private readonly spareListeners = new Set<Listener>();
 
   /** Only this department's tickets are listed (null = all departments). */
   constructor(private departmentId: string | null = null) {}
@@ -143,6 +154,33 @@ export class KdsBoardStore {
     return () => this.metaListeners.delete(listener);
   };
 
+  subscribeSpares = (listener: Listener): (() => void) => {
+    this.spareListeners.add(listener);
+    return () => this.spareListeners.delete(listener);
+  };
+
+  getSpares = (): readonly Spare[] => this.spares;
+
+  /** POS-5: the spares of the board read (OPEN only, this screen's department). */
+  loadSpares(spares: readonly Spare[] | undefined): void {
+    this.spares = (spares ?? []).filter(spare => spare.status === 'OPEN' && this.fitsDepartment(spare.department_id));
+    for (const listener of [...this.spareListeners]) listener();
+  }
+
+  /** POS-5: a KDS_SPARE live row (or a "Use spare" answer): an OPEN spare is listed, a USED / WASTED one leaves. */
+  applySpare(spare: Spare): void {
+    const others = this.spares.filter(entry => entry.id !== spare.id);
+    const keep = spare.status === 'OPEN' && this.fitsDepartment(spare.department_id);
+    const next = keep ? [...others, spare].sort((a, b) => (a.created_at === b.created_at ? (a.id < b.id ? -1 : 1) : a.created_at < b.created_at ? -1 : 1)) : others;
+    if (next.length === this.spares.length && next.every((entry, index) => entry === this.spares[index])) return;
+    this.spares = next;
+    for (const listener of [...this.spareListeners]) listener();
+  }
+
+  private fitsDepartment(departmentId: string): boolean {
+    return this.departmentId === null || departmentId === this.departmentId;
+  }
+
   getView = (id: string): CardView | undefined => this.views.get(id);
   getLists = (): BoardLists => this.lists;
   getMeta = (): BoardMeta => this.meta;
@@ -160,7 +198,7 @@ export class KdsBoardStore {
    */
   loadBoard(board: KdsBoard, now: number = Date.now()): string[] {
     const answer = new Map<string, KdsTicket>();
-    for (const ticket of [...board.open, ...board.recent_ready]) answer.set(ticket.id, ticket);
+    for (const ticket of [...board.open, ...board.recent_ready]) if (onBoard(ticket)) answer.set(ticket.id, ticket);
     const touched = this.touchedSinceRead ?? new Set<string>();
     this.touchedSinceRead = null;
     const changed = new Set<string>([...this.rows.keys(), ...answer.keys()]);
@@ -196,6 +234,7 @@ export class KdsBoardStore {
     for (const id of changed) this.refreshView(id);
     this.refreshLists();
     for (const listener of [...this.metaListeners]) listener();
+    this.loadSpares(board.spares);
     return fresh;
   }
 
@@ -203,7 +242,7 @@ export class KdsBoardStore {
    * Applies a ticket row from a live event (or a ticket read). Not newer than
    * the row shown → dropped. Returns what the caller must do next.
    */
-  applyRow(row: KdsTicket): { applied: boolean; isNewTicket: boolean; needsLines: boolean } {
+  applyRow(row: KdsTicket): { applied: boolean; isNewTicket: boolean; needsLines: boolean; isNewCancel: boolean } {
     const known = this.rows.get(row.id);
     const goneVersion = this.gone.get(row.id);
     const knownVersion = known?.live_version ?? goneVersion;
@@ -211,14 +250,16 @@ export class KdsBoardStore {
     const fillsLines =
       known !== undefined && known.lines_omitted === true && row.lines !== null && row.lines_omitted !== true && row.live_version === known.live_version;
     if (knownVersion !== undefined && !isNewer(row.live_version, knownVersion) && !fillsLines) {
-      return { applied: false, isNewTicket: false, needsLines: false };
+      return { applied: false, isNewTicket: false, needsLines: false, isNewCancel: false };
     }
+    // POS-5 (14.5): a cancellation this screen had not seen yet (the cancel sound plays once for it).
+    const isNewCancel = row.cancel_alert === true && known?.cancel_alert !== true && this.fits(row);
     this.touchedSinceRead?.add(row.id);
     const isNewTicket = !this.seen.has(row.id) && row.status === 'NEW' && this.fits(row);
     this.seen.add(row.id);
     const omitted = row.lines === null || row.lines_omitted === true;
-    if (row.order_done) {
-      // Done orders leave both lists for good (Ready strip included).
+    if (row.order_done || !onBoard(row)) {
+      // Done orders leave both lists for good (Ready strip included); so does a CANCELLED ticket once "Seen" (POS-5).
       this.rows.delete(row.id);
       this.gone.set(row.id, row.live_version);
       this.pending.delete(row.id);
@@ -230,7 +271,7 @@ export class KdsBoardStore {
     }
     this.refreshView(row.id);
     this.refreshLists();
-    return { applied: true, isNewTicket, needsLines: omitted && !row.order_done };
+    return { applied: true, isNewTicket, needsLines: omitted && !row.order_done && onBoard(row), isNewCancel };
   }
 
   /** The lines shown for this ticket are not its newest (an event with lines_omitted came last). */
@@ -308,7 +349,8 @@ export class KdsBoardStore {
     const ready: CardView[] = [];
     for (const view of this.views.values()) {
       if (!this.fits(view.ticket)) continue;
-      (view.ticket.status === 'READY' ? ready : open).push(view);
+      // POS-5 (14.5): an unseen cancellation keeps the card in the open grid (with "Seen"), even when Ready or CANCELLED.
+      (view.ticket.status === 'READY' && !view.ticket.cancel_alert ? ready : open).push(view);
     }
     open.sort((a, b) => (a.ticket.sent_at === b.ticket.sent_at ? (a.ticket.id < b.ticket.id ? -1 : 1) : a.ticket.sent_at < b.ticket.sent_at ? -1 : 1));
     ready.sort((a, b) => {

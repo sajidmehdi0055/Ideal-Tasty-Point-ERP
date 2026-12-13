@@ -6,7 +6,8 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
  * `data` and `data_reset` here; screens subscribe to the entity types they
  * show and patch their rows in place. No dependency, shell chunk.
  */
-export const LIVE_TOPICS = ['TRANSFER', 'REQUISITION', 'COUNT', 'STOCK_POSITION', 'MENU', 'POS_ORDER', 'KDS_TICKET', 'POS_RIDER'] as const;
+/** POS-5 (pos-5-contract 10.4): + KDS_SPARE (a department's spares, scoped like KDS_TICKET). */
+export const LIVE_TOPICS = ['TRANSFER', 'REQUISITION', 'COUNT', 'STOCK_POSITION', 'MENU', 'POS_ORDER', 'KDS_TICKET', 'POS_RIDER', 'KDS_SPARE'] as const;
 export type LiveType = (typeof LIVE_TOPICS)[number];
 
 /**

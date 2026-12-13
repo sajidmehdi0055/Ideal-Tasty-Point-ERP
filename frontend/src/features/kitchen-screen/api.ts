@@ -1,5 +1,5 @@
 import { apiClient } from '../../lib/api-client';
-import type { KdsBoard, KdsTicket } from './types';
+import type { KdsBoard, KdsTicket, Spare } from './types';
 
 /**
  * Department screen API (pos-2-contract 6.11). A STATION login may call only
@@ -11,6 +11,9 @@ export const KDS_PATHS = {
   ticket: (id: string) => `/api/kds/tickets/${encodeURIComponent(id)}`,
   ready: (id: string) => `/api/kds/tickets/${encodeURIComponent(id)}/ready`,
   recall: (id: string) => `/api/kds/tickets/${encodeURIComponent(id)}/recall`,
+  // POS-5 (pos-5-contract 6.8, 6.13): "Seen" and "Use spare" (both in STATION_ALLOWED_ROUTES).
+  ackCancel: (id: string) => `/api/kds/tickets/${encodeURIComponent(id)}/ack-cancel`,
+  spareUse: (id: string) => `/api/kds/spares/${encodeURIComponent(id)}/use`,
 } as const;
 
 /** `department_id` absent: a STATION's own department, or all departments for other callers. */
@@ -32,4 +35,14 @@ export function markTicketReady(id: string, lineIds?: readonly string[]): Promis
 /** Take back: `lineIds` absent = every READY line. Allowed until the order is Done. */
 export function recallTicket(id: string, lineIds?: readonly string[]): Promise<KdsTicket> {
   return apiClient.post<KdsTicket>(KDS_PATHS.recall(id), lineIds ? { line_ids: [...lineIds] } : {});
+}
+
+/** POS-5 6.8: "Seen" — `ticket: null` when the ticket is CANCELLED (the card leaves the board). Nothing unseen → 200, nothing written. */
+export function ackCancel(id: string): Promise<{ ticket: KdsTicket | null }> {
+  return apiClient.post<{ ticket: KdsTicket | null }>(KDS_PATHS.ackCancel(id), {});
+}
+
+/** POS-5 6.13: "Use spare" — the NEW line goes Ready from the spare (PKQ-69). */
+export function takeSpare(spareId: string, lineId: string): Promise<{ ticket: KdsTicket; spare: Spare }> {
+  return apiClient.post<{ ticket: KdsTicket; spare: Spare }>(KDS_PATHS.spareUse(spareId), { line_id: lineId });
 }
