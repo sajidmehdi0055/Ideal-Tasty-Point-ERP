@@ -3,6 +3,7 @@
 Status: **DESIGN + CONTRACT for the parallel build** (Backend, Frontend). Nothing here is built yet.
 **Revision 2 (2026-12-13, same day):** the owner's answers to PKQ-26 and PKQ-72 … PKQ-76 (question form 2026-12-13; 17) with the Master's decisions — the `MANAGER_DIRECT` setting and the extra-kitchens feature are **removed** — and every finding of the independent Security design review of 7616c98 (**FAIL**, 4 MAJOR, 7 MINOR, 4 nits; all applied, 18); POS-6's interface aligned with POS-5 revision 2 (spares, 9). Every changed SQL block re-tested (2.6).
 **Revision 3 (2026-12-13, same day):** the Security re-check of 3faa6fa (**PASS WITH NOTES** — every earlier finding fixed; 6 MINOR, 6 nits) applied with the Master's decisions (19): strict value-list helpers (MINOR-1), audit actor checked against the record and role stamped (MINOR-2), item department moves in POS-6's reports (MINOR-3), `fromSpare` names the source line and the sale-actor check is POS-6's own (MINOR-4), no take-back of a Ready whose food is a spare or came from one — a Master decision enforced in POS-5 revision 3 (MINOR-5), a batch an Owner / Manager recorded or of an approval item is reversed only by an Owner / Manager (MINOR-6, DEFAULT). Main 06be95f (POS-4) merged into `feat/rcp-1`; every changed SQL block re-tested on that base (2.6).
+**Revision 3b (2026-12-13):** the re-check of 1a23e6e (**PASS WITH NOTES**, deviations accepted) — one audit row per version action and per batch row, a session named on an audit or a batch must be the actor's own, the value-list helpers refuse NULL or absent values, POS-6's sale-actor check goes by effective permissions (19, revision 3b rows). Re-tested (2.6).
 Date: 2026-12-13. Author: Architect / DB agent for the Master. Branch `feat/rcp-1` (from main ab573cf: Inventory S01 … S07, kitchen demands and counts, P1 notifications, L1 / L2 live data, POS-1 … POS-3; main 06be95f with POS-4 merged in revision 3).
 Binding sources: [pos-kds-purchaser-plan.md](pos-kds-purchaser-plan.md) (B.8 R-80 … R-89, R-107 … R-111 and the Architect's design point; B.10 PKQ-18 … PKQ-26, PKQ-72 … PKQ-76; C.0; the RCP-1, PRD-0 and POS-6 sections — names and columns may change, rules may not); [MODULE-BOUNDARIES.md](../architecture/MODULE-BOUNDARIES.md) (Inventory owns recipes, the batch entry and the stock-from-sales write contract; POS owns each department's link to its stock location and offers Inventory a menu read contract); [ADR-0007](../decisions/ADR-0007-s02-uom-brand-pack-variant-schema.md) (base unit and packs, never guessed); [ADR-0011](../decisions/ADR-0011-s07-stock-transfer.md) / [ADR-0016](../decisions/ADR-0016-owner-rules-brand-inactive-transfer-receive.md) (transfers); [ADR-0018](../decisions/ADR-0018-negative-stock-transfers.md) (negative stock only on transfers); [ADR-0019](../decisions/ADR-0019-kitchen-demand-and-stock-count.md) (kitchen locations, Kitchen login, demands, approval items, counts, Q-046); ADR-0015 (permission matrix); ADR-0021 (speed); [inventory-module.md](../requirements/inventory-module.md) §9 (WIP is stock with cost; per-item and batch recipes; kitchen heads may change recipes, cost-changing changes need the owner's approval; versioning); [notifications-p1a-contract.md](notifications-p1a-contract.md); [live-data-events-contract.md](live-data-events-contract.md); [pos-3-contract.md](pos-3-contract.md) (structure, idempotency and approval patterns copied here); [pos-5-contract.md](pos-5-contract.md) revision 2 (5b1b48a: 1.2 and 5.3 — spares, "Use spare", no reversal for any cancellation; 9 here follows it) and revision 3 (93afc9b: no take-back of a Ready whose food is a spare or came from one, 9 rule 3); [pur-1-contract.md](pur-1-contract.md) revision 2 (2.2 merge order and relative value lists, MINOR-10 plain-text CHECK; copied here; 123d75e's 2.2 used for the merge-order run).
 
@@ -76,13 +77,13 @@ Only the quoted texts are CONFIRMED; everything else in this contract is DEFAULT
 | `menu_recipe` | one head per size (ITEM kind only) or add-on; `target_id` = the size or add-on id (generated) | exactly one target; composite FKs with `branch_id` (a deal size is refused by the `size_item_kind = 'ITEM'` FK); unique per target; never changes |
 | `menu_recipe_version` | the versions: `version_no` (1, 2, … stamped), `status` PENDING / ACTIVE / REPLACED / REJECTED / WITHDRAWN, `base_version_id`, `line_count`, `change_note`, proposer and his **stamped** role, `needs_approval`, decision (who, **stamped** role, when, note), `effective_from` / `effective_to`, `request_key` / `request_hash` | content fixed; one ACTIVE and one PENDING per recipe (partial unique indexes); a new version is based on the version in force last (`RECIPE_BASE_STALE`); the approval rule of 5.3 in the insert trigger with the stamped role (`RECIPE_APPROVAL_RULE`); no direct change while a change waits (`RECIPE_CHANGE_PENDING`); only an **active Owner of the branch** approves or rejects (`RECIPE_DECIDER_NOT_OWNER`), never his own; only the proposer withdraws (`RECIPE_NOT_YOUR_CHANGE`); ACTIVE → REPLACED only with a successor in force at COMMIT (`RECIPE_NO_SUCCESSOR`); a change of a recipe already in force carries a reason; exactly `line_count` lines at COMMIT; plain text in the notes (m-3); times stamped (`effective_to` of the old = `effective_from` of the new, contiguous); role columns only refuse `STATION` (named `*_not_station`, never `*_actor_role_check`, M-3) |
 | `menu_recipe_line` | `line_no`, stock item, optional pack, `quantity`, `conversion_factor`, `quantity_base` and the item's `base_uom_id` (all three stamped, ADR-0007, review M-2) | only in the transaction that created its version; item active, same branch (read `FOR SHARE`); pack of that item and active; one line per item per version; 0 < quantity ≤ 100 000; base ≥ 0.000001; insert-only |
-| `menu_recipe_audit` | PROPOSE, ACTIVATE, APPROVE, REJECT, WITHDRAW (per version) | append-only; actor, role, session; the actor must be the version's proposer (PROPOSE, ACTIVATE, WITHDRAW) or decider (APPROVE, REJECT) and the action must fit the version and its recipe / branch (`AUDIT_ACTOR_MISMATCH`, `AUDIT_ACTION_MISMATCH`); `actor_role` **stamped** from the actor's user row (re-check MINOR-2; no grant); `actor_role` a plain value list built from `app_user_role_check` without STATION (M-3) |
+| `menu_recipe_audit` | PROPOSE, ACTIVATE, APPROVE, REJECT, WITHDRAW (per version) | append-only; actor, role, session; the actor must be the version's proposer (PROPOSE, ACTIVATE, WITHDRAW) or decider (APPROVE, REJECT) and the action must fit the version and its recipe / branch (`AUDIT_ACTOR_MISMATCH`, `AUDIT_ACTION_MISMATCH`); `actor_role` **stamped** from the actor's user row (re-check MINOR-2; no grant); one row per (version, action) (`menu_recipe_audit_one_per_action`) and a `session_id`, when given, must be the actor's (`AUDIT_ACTOR_MISMATCH`) (3b N-1, N-2); `actor_role` a plain value list built from `app_user_role_check` without STATION (M-3) |
 | `item_master` (new trigger) | | an item used by an ACTIVE or PENDING recipe version can neither be switched off nor get another base unit (`ITEM_IN_ACTIVE_RECIPE`, review M-2) |
 | `pos_department` (changed) | + `stock_location_id` | composite FK to `stock_location (id, branch_id)`; a `KITCHEN` location, active when linked or when the department is switched back on; one department per location (unique); an existing link is not changed or cleared while a business day of the branch is OPEN (`DEPARTMENT_LOCATION_DAY_OPEN`, review m-6) |
 | `stock_location` (new trigger) | | a location linked to an active department cannot be switched off (`LOCATION_LINKED_TO_DEPARTMENT`) |
 | `stock_movement` (changed CHECKs) | + `PRODUCTION_OUTPUT` (> 0, no reason), `PRODUCTION_REVERSAL` (< 0, no reason) | the type list widened relative to its current definition (M-3); the shape CHECK re-written only after checking it is the expected text; the reversal follows "never below zero" (ADR-0018 D-01, unchanged trigger); every production movement belongs to its batch row at COMMIT |
-| `production_batch` | BATCH and REVERSAL rows: kitchen, WIP item, pack, quantity, factor, base quantity, `base_uom_id`, note / reason, the movement, retry identity, who / **stamped** role / session, `business_date` (Asia/Karachi), number `PB-000001` | insert-only; a BATCH only of an active WIP item at an active KITCHEN location (not a store, not a freezer); a **Kitchen** login only at its own main kitchen (`BATCH_NOT_YOUR_KITCHEN`, m-1); an item that needs kitchen approval only by an Owner / Manager (Q-046, from the user row, M-1); a REVERSAL takes back exactly one BATCH (same kitchen, item, pack, quantity), **copies its factor, base quantity and base unit** and is never refused for a pack, item or kitchen switched off since (m-2), once (unique `reversal_of`), with a reason, by a Kitchen user only on the batch's day (`BATCH_REVERSAL_DAY_PASSED`, PKQ-76); a batch an Owner / Manager recorded, or of an item that needs kitchen approval, only by an Owner / Manager (`BATCH_REVERSAL_OWNER_MANAGER_ONLY`, re-check MINOR-6, DEFAULT); the movement must match type, item, kitchen and quantity; one row per (branch, user, `Idempotency-Key`); plain text (m-3) |
-| `production_audit` | RECORD, REVERSE | append-only; the actor must be the batch's `recorded_by` and the action fit its kind (RECORD ↔ BATCH, REVERSE ↔ REVERSAL); `actor_role` **stamped** (MINOR-2, no grant); its list as `menu_recipe_audit` |
+| `production_batch` | BATCH and REVERSAL rows: kitchen, WIP item, pack, quantity, factor, base quantity, `base_uom_id`, note / reason, the movement, retry identity, who / **stamped** role / session, `business_date` (Asia/Karachi), number `PB-000001` | insert-only; a BATCH only of an active WIP item at an active KITCHEN location (not a store, not a freezer); a **Kitchen** login only at its own main kitchen (`BATCH_NOT_YOUR_KITCHEN`, m-1); an item that needs kitchen approval only by an Owner / Manager (Q-046, from the user row, M-1); a REVERSAL takes back exactly one BATCH (same kitchen, item, pack, quantity), **copies its factor, base quantity and base unit** and is never refused for a pack, item or kitchen switched off since (m-2), once (unique `reversal_of`), with a reason, by a Kitchen user only on the batch's day (`BATCH_REVERSAL_DAY_PASSED`, PKQ-76); a batch an Owner / Manager recorded, or of an item that needs kitchen approval, only by an Owner / Manager (`BATCH_REVERSAL_OWNER_MANAGER_ONLY`, re-check MINOR-6, DEFAULT); the movement must match type, item, kitchen and quantity; one row per (branch, user, `Idempotency-Key`); a `session_id`, when given, must be the recorder's (`ACTOR_INVALID`, 3b N-2); plain text (m-3) |
+| `production_audit` | RECORD, REVERSE | append-only; the actor must be the batch's `recorded_by` and the action fit its kind (RECORD ↔ BATCH, REVERSE ↔ REVERSAL); `actor_role` **stamped** (MINOR-2, no grant); one row per batch row (`production_audit_one_per_batch`); a `session_id`, when given, the actor's (3b N-1, N-2); its list as `menu_recipe_audit` |
 | `outbox_event`, `notification`, `notification_action` (changed CHECKs) | entity type `RECIPE_CHANGE` | widened relative to the current list (M-3, the PUR-1 pattern); Down removes only `RECIPE_CHANGE`; `notification_action_token` unchanged (no lock-screen decision) |
 | `role_permission` (seeds) | Manager: `recipe.view`, `recipe.manage`, `production.batch.view`, `production.batch.record`; Kitchen: `production.batch.view` only (m-1) | `recipe.approve` is Owner-only, never stored |
 
@@ -108,7 +109,9 @@ Ids are `uuid` made by the service; quantities `numeric(18,6)` as in the ledger;
 -- relative to their current definition (M-3), plain-text CHECKs (m-3).
 -- Re-check of 3faa6fa applied: strict value-list helpers (MINOR-1), audit
 -- actor checked and role stamped (MINOR-2), a batch of an Owner / Manager
--- or of an approval item reversed only by them (MINOR-6).
+-- or of an approval item reversed only by them (MINOR-6). Revision 3b: one
+-- audit row per version action / batch, a session named is the actor's own,
+-- the helpers refuse NULL or absent values.
 -- Additive: new tables, functions, triggers, a POS read-contract view, one
 -- new column (pos_department.stock_location_id), two new ledger types
 -- (PRODUCTION_OUTPUT, PRODUCTION_REVERSAL), the notification entity type
@@ -152,6 +155,9 @@ END $$;
 CREATE OR REPLACE FUNCTION pg_temp.rcp1_widen(p_table text, p_con text, p_col text, p_add text[]) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE vals text[]; v text;
 BEGIN
+  IF p_add IS NULL OR cardinality(p_add) = 0 OR array_position(p_add, NULL) IS NOT NULL THEN
+    RAISE EXCEPTION 'Values to add to % must be given and not NULL: %', p_con, p_add;
+  END IF;
   vals := pg_temp.rcp1_list_values(p_table, p_con, p_col);
   FOREACH v IN ARRAY p_add LOOP
     IF v = ANY (vals) THEN
@@ -515,6 +521,8 @@ CREATE TABLE menu_recipe_audit (
   occurred_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE INDEX menu_recipe_audit_recipe_idx ON menu_recipe_audit (recipe_id, occurred_at);
+-- Re-check 3b N-1: one audit row per action of a version.
+CREATE UNIQUE INDEX menu_recipe_audit_one_per_action ON menu_recipe_audit (version_id, action);
 -- Re-check MINOR-2: the actor is the version's proposer (PROPOSE, ACTIVATE,
 -- WITHDRAW) or decider (APPROVE, REJECT), the action fits the version, and
 -- actor_role is stamped from the actor's user row (whatever the caller sent).
@@ -535,6 +543,10 @@ BEGIN
   IF NEW.actor_id IS DISTINCT FROM expected THEN
     RAISE EXCEPTION 'AUDIT_ACTOR_MISMATCH: % of a recipe version is recorded for its %', NEW.action,
       CASE WHEN NEW.action IN ('APPROVE', 'REJECT') THEN 'decider' ELSE 'proposer' END;
+  END IF;
+  -- Re-check 3b N-2: a session named is the actor's own.
+  IF NEW.session_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM user_session WHERE id = NEW.session_id AND user_id = NEW.actor_id) THEN
+    RAISE EXCEPTION 'AUDIT_ACTOR_MISMATCH: the session is not the actor''s';
   END IF;
   NEW.actor_role := inventory_actor_role(NEW.actor_id, NEW.branch_id);
   RETURN NEW;
@@ -668,6 +680,10 @@ BEGIN
   END IF;
   -- Review M-1: the recorder's role from his user row (active, this branch, not a STATION).
   NEW.recorded_role := inventory_actor_role(NEW.recorded_by, NEW.branch_id);
+  -- Re-check 3b N-2: a session named is the recorder's own.
+  IF NEW.session_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM user_session WHERE id = NEW.session_id AND user_id = NEW.recorded_by) THEN
+    RAISE EXCEPTION 'ACTOR_INVALID: the session is not the recorder''s';
+  END IF;
   SELECT kitchen_location_id INTO main_kitchen FROM app_user WHERE id = NEW.recorded_by;
   seq := nextval('production_batch_no_seq')::text;
   NEW.batch_number := 'PB-' || lpad(seq, greatest(6, length(seq)), '0');
@@ -785,7 +801,9 @@ CREATE TABLE production_audit (
   after_data jsonb NOT NULL CHECK (jsonb_typeof(after_data) = 'object'),
   occurred_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
-CREATE INDEX production_audit_batch_idx ON production_audit (batch_id);
+-- Re-check 3b N-1: one audit row per batch row (RECORD for a BATCH, REVERSE for
+-- a REVERSAL); also the batch_id lookup index.
+CREATE UNIQUE INDEX production_audit_one_per_batch ON production_audit (batch_id);
 -- Re-check MINOR-2: the actor is the batch's recorder, the action fits the
 -- batch's kind, and actor_role is stamped from the actor's user row.
 CREATE FUNCTION inventory_stamp_production_audit() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -798,6 +816,10 @@ BEGIN
   END IF;
   IF NEW.actor_id IS DISTINCT FROM b.recorded_by THEN
     RAISE EXCEPTION 'AUDIT_ACTOR_MISMATCH: a production audit row is recorded for the batch''s recorder';
+  END IF;
+  -- Re-check 3b N-2: a session named is the actor's own.
+  IF NEW.session_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM user_session WHERE id = NEW.session_id AND user_id = NEW.actor_id) THEN
+    RAISE EXCEPTION 'AUDIT_ACTOR_MISMATCH: the session is not the actor''s';
   END IF;
   NEW.actor_role := inventory_actor_role(NEW.actor_id, NEW.branch_id);
   RETURN NEW;
@@ -906,12 +928,22 @@ BEGIN
   END IF;
   RETURN vals;
 END $$;
--- Removes values from a plain value-list CHECK, keeping the rest (never all).
+-- Removes values from a plain value-list CHECK, keeping the rest (never all);
+-- every value to remove must be in the list now.
 CREATE OR REPLACE FUNCTION pg_temp.rcp1_narrow(p_table text, p_con text, p_col text, p_remove text[]) RETURNS void LANGUAGE plpgsql AS $$
-DECLARE vals text[];
+DECLARE cur text[]; vals text[]; v text;
 BEGIN
+  IF p_remove IS NULL OR cardinality(p_remove) = 0 THEN
+    RAISE EXCEPTION 'Values to remove from % must be given', p_con;
+  END IF;
+  cur := pg_temp.rcp1_list_values(p_table, p_con, p_col);
+  FOREACH v IN ARRAY p_remove LOOP
+    IF v IS NULL OR NOT (v = ANY (cur)) THEN
+      RAISE EXCEPTION 'Constraint % on % does not allow %', p_con, p_table, v;
+    END IF;
+  END LOOP;
   SELECT array_agg(u.v ORDER BY u.n) INTO vals
-    FROM unnest(pg_temp.rcp1_list_values(p_table, p_con, p_col)) WITH ORDINALITY AS u(v, n) WHERE u.v <> ALL (p_remove);
+    FROM unnest(cur) WITH ORDINALITY AS u(v, n) WHERE u.v <> ALL (p_remove);
   IF vals IS NULL THEN
     RAISE EXCEPTION 'Removing % would leave % on % empty', p_remove, p_con, p_table;
   END IF;
@@ -1023,6 +1055,8 @@ Indexes in the migration: `menu_recipe_target_unique (target_id)` (the list join
 - **Merge order POS-4 → POS-5 → RCP-1 → PUR-1** with POS-5 **revision 3** (`feat/pos-5` 93afc9b, its 2.2 extracted) and PUR-1 123d75e's 2.2: (a) 31 + POS-5 `202612160010` + this `202612160030` + PUR-1 `202612170010`: Up complete; `outbox_event_entity_type_check` = … `POS_REFUND`, `RECIPE_CHANGE`, `PURCHASE_ORDER`, `PURCHASER_PURCHASE`; the two audit lists = OWNER, MANAGER, STORE_KEEPER, KITCHEN, CASHIER, PURCHASER; Down of PUR-1 then RCP-1 removed exactly their values; Up again. (b) this migration renumbered `202612170020` (after PUR-1): audit lists built with PURCHASER; Down of RCP-1 then PUR-1 clean; Up again. On both stacks with every slice's grants: happy paths, **151 / 151** checks and **12 / 12** races pass.
 - **Speed** (same volume as revision 2): an Owner's direct change of 10 lines p50 4.2 / p95 7.0 ms; a Manager's proposal 4.5 / 9.5 ms; an approval 2.2 / 3.4 ms; a batch entry 2.6 / 4.1 ms; the lists 1.5 … 3.0 ms p95 — the audit triggers change nothing measurable.
 - **Not re-run in revision 3:** the existing backend integration tests (revision 2's result in 18 stands; revision 3 changes only RCP-1's own new tables and triggers and the migration's temporary helpers).
+
+**Revision 3b (re-check of 1a23e6e), same base and fixture (plus one session each for owner1, manager1, upper1):** value-list helpers **31 / 31** (the 24 above plus: widen with a NULL value, a NULL array or an empty array → raise; narrow with a value not in the list, a NULL value or a NULL array → raise; the list unchanged after the refused calls); happy paths pass; **162 single-transaction checks, all as intended** (136 refusals, 16 allowed, 10 read-backs) — revision 3's 151 plus: a second APPROVE audit row for one version → `menu_recipe_audit_one_per_action`; a second RECORD audit row for one batch → `production_audit_one_per_batch`; a recipe audit or production audit with another user's session → `AUDIT_ACTOR_MISMATCH`, with an unknown session → refused; a batch or a reversal with another user's session → `ACTOR_INVALID`, a batch with an unknown session → refused; **allowed:** each of the three with the actor's own session; **12 / 12** races; Down / Up identical (97 / 102 `role_permission` rows), the five Down refusals; merge order with POS-5 **c411950** (its 2.2 is byte-identical to 93afc9b's) and PUR-1 123d75e in both orders: Up, Down, Up clean, lists as in revision 3, and on both stacks with every slice's grants 162 / 162 and 12 / 12.
 
 **Revision 2 (kept for the record):**
 
@@ -1486,7 +1520,7 @@ Rules POS-6 builds behind it (fixed here so RCP-1 stores what they need):
 5. **Idempotent and single:** one consumption per (orderLineId, readySeq) (unique); **at most one un-reversed consumption per order line** (partial unique index on `sale_consumption (order_line_id) WHERE reversed_at IS NULL`, review M-4 (c)); a take-back reverses the consumption of that (line, readySeq) once (linked `SALE_REVERSAL` rows, unique per consumption).
 6. **Reversal uses what was stored** (M-4 (d)): the consumption's own location and movements (quantities, items) — never the department's current link, the current recipe or the current pack factors; and it is **never refused because the item or location is inactive now** (M-4 (f)).
 7. **Locks** (M-4 (e)): after POS's own locks (day → order → tickets → lines), Inventory reads the location `FOR SHARE`, then the stock items `FOR SHARE` in id order, then takes the pair locks (`lockStockPair`) in (item id, location id) order. Two departments' Ready on different items never wait on each other; the same item at the same location serialises for a few ms.
-8. **Audit and the sale actor (re-check MINOR-4):** POS-6 defines its **own sale-actor check** (e.g. `inventory_sale_actor_role(user, branch)`, built in POS-6): the user row read `FOR SHARE`, active, of the branch, with a role that acts in POS — `STATION` (the department screen's Ready), `CASHIER` (a handover confirmed before Ready), `MANAGER`, `OWNER` — else `SALE_ACTOR_INVALID`; `inventory_actor_role` (2.2 part 2, refuses STATION) stays for recipes and batches only. `stock_movement_audit` carries the role from that check — POS-6 widens `stock_movement_audit_actor_role_check` **relative to its current list** with `STATION` (M-3); `sale_consumption` names the actor and his stamped role.
+8. **Audit and the sale actor (re-check MINOR-4, 3b N-3):** POS-6 defines its **own sale-actor check** (e.g. `inventory_sale_actor_role(user, branch)`, built in POS-6): the user row read `FOR SHARE`, active, of the branch, and his **effective permissions** (role defaults + per-user overrides, ADR-0015) **allow the action** that causes the consumption (marking Ready / Done on a department screen, a handover confirmed before Ready) — no fixed role list; else `SALE_ACTOR_INVALID`; it **stamps his role** from the row. `inventory_actor_role` (2.2 part 2, refuses STATION) stays for recipes and batches only. `stock_movement_audit` carries that stamped role, so `stock_movement_audit_actor_role_check` must hold **every role that can be given those permissions** — POS-6 widens it **relative to its current list** (M-3) with each such role missing from it (at least `STATION`) [POS-6 note]; `sale_consumption` names the actor and his stamped role.
 9. **In POS's transaction or through the outbox:** POS-6 decides. Recommendation from this slice's measurements: in the transaction — one PRODUCTION movement with its audits, user-row read and locks costs about 4 ms (2.6), so a 10-line ticket with ~3 items per line stays well under the 200 ms Ready target, and the stock is never out of step with Ready.
 10. **Locations through the day (re-check MINOR-3):** a department's consumptions use **one location per day** (an existing link is not changed while a day is open, m-6); an **item's** consumptions follow the item's department **at Ready time** and each consumption **stores the location used** (a menu item may move to another department during the day — a POS menu edit — so its later Readies deduct at the new department's location). POS-6's **day-close report** lists, beside the day's link changes (the narrow day-start window of 2.4, RP-20), the day's **first links** and **item department moves** (both from `menu_audit`); the **department-location report** groups consumptions by the **location stored on each consumption**, never by an item's current department or a department's current link [POS-6 note; no database block].
 
@@ -1608,7 +1642,7 @@ Every case of 2.6 (happy paths, 128 checks, 12 races, Down / Up and its 5 refusa
 20. m-3 / RP-16: a change note with U+202E, U+2028, U+2800 or a control character → 400 naming the field; an Urdu note with RLM / ZWNJ saved; the note never appears in the title, body, lock-screen text, push or resolve facts (unit tests).
 21. m-6: changing or clearing a department's location while a day is open → 409 DEPARTMENT_LOCATION_DAY_OPEN; a first link → 200.
 22. The shared values test (PUR-1 14.1 item 2) includes `RECIPE_CHANGE`, `PRODUCTION_OUTPUT`, `PRODUCTION_REVERSAL` and checks the two audit `actor_role` lists = `ROLES` without STATION.
-23. Re-check N-3 / MINOR-2: the decide and withdraw services always pass the **session user** as `decided_by` and as the audit `actor_id` (a body or header naming another user is ignored; a test spies on the SQL parameters and checks both equal the session user for APPROVE, REJECT and WITHDRAW); the save and batch services pass the session user as `proposed_by` / `recorded_by` and audit actor; the stored audit `actor_role` equals the user's role (read back).
+23. Re-check N-3 / MINOR-2: the decide and withdraw services always pass the **session user** as `decided_by` and as the audit `actor_id` (a body or header naming another user is ignored; a test spies on the SQL parameters and checks both equal the session user for APPROVE, REJECT and WITHDRAW); the save and batch services pass the session user as `proposed_by` / `recorded_by` and audit actor; the stored audit `actor_role` equals the user's role (read back); the `session_id` passed on audits and batches is always the session user's own (3b N-2; the database refuses another user's session).
 
 ### 13.3 Frontend (vitest + Testing Library, `fetch` stubbed)
 
@@ -1754,5 +1788,16 @@ The Security re-check of revision 2 (commit 3faa6fa): **PASS WITH NOTES — all 
 | **N-2** `uom_master` | the rename / `unit_type` change of a unit added to the RP-19 out-of-scope note for the Master's backlog | 15 RP-19 | — |
 | **N-3** `decided_by` from the session | 13.2 item 23: the decide / withdraw services always pass the session user as `decided_by` and audit actor (SQL parameters spied); save and batch the same for `proposed_by` / `recorded_by` | 13.2 item 23; 2.4 | backend test (to be built) |
 | **N-4** approval screen quantities | the review dialog shows each line's **stored** `quantity_base` (and stored base unit), never recomputed from the pack's current factor | 12.4 | frontend test (to be built) |
+| **N-5** C11a / C11b and C1 | the re-check confirmed that these races behave as stated (note only, nothing to change) | 2.6 | — |
 | **N-6** PURCHASER in 4.2 | added — as a **column** (4.2's roles are its columns, actions its rows): acts only where granted, no code by default, a change always waits, never approves, MINOR-6 applies | 4.2 | — |
 | merge | main 06be95f (POS-4 on main) merged into `feat/rcp-1` (normal merge; documents: main's text first, RCP-1's PKQ-26 / PKQ-72 … 76 rows added; the handoff files keep main's) | — | every SQL check re-run on that base (2.6) |
+
+**Revision 3b — re-check of 1a23e6e** (**PASS WITH NOTES**; the deviations of revision 3 accepted: (a) the one-value list form of MINOR-1, (b) the extra `AUDIT_ACTION_MISMATCH` checks of MINOR-2, (c) the sale-actor reading of MINOR-4, now replaced by 3b N-3).
+
+| Note | Applied in revision 3b | Where | Tested |
+|---|---|---|---|
+| **3b N-1** duplicate audit rows | `CREATE UNIQUE INDEX menu_recipe_audit_one_per_action ON menu_recipe_audit (version_id, action)`; `CREATE UNIQUE INDEX production_audit_one_per_batch ON production_audit (batch_id)` — the latter **replaces** the plain `production_audit_batch_idx` (same column; the unique index serves the lookups) | 2.2 parts 3, 6; 2.1 | 3b N-1 cases |
+| **3b N-2** a session of another user | both audit stamp triggers: a `session_id` given must be a `user_session` of `actor_id` → else `AUDIT_ACTOR_MISMATCH`; the `production_batch` insert trigger: of `recorded_by` → else `ACTOR_INVALID`. `menu_recipe_version` has **no** `session_id` column (its session is on its audit row, which is checked), so its insert trigger needs no change | 2.2 parts 3, 6; 2.1; 13.2 item 23 | 3b N-2 cases (another user's session and an unknown session refused on audits, batches and a reversal; the own session allowed) |
+| **3b N-3** the sale actor | 9 rule 8: POS-6's sale-actor check accepts any active user of the branch whose effective permissions allow the action (Ready / Done, handover), stamps his role; `stock_movement_audit_actor_role_check` must hold every role that can act (POS-6 note) | 9 rule 8 | — (POS-6) |
+| **3b N-4** helper inputs | `rcp1_widen` raises on a NULL / empty array or a NULL value; `rcp1_narrow` raises on a NULL / empty array, a NULL value or a value the list does not hold | 2.2 parts 0, Down | helper checks 25 … 31 |
+| **3b N-5** the missing row | the first re-check's N-5 (C11a / C11b and C1 behave as stated) added above as a note | 19 | — |
