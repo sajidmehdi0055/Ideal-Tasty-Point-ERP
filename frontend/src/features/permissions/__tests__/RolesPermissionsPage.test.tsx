@@ -113,6 +113,9 @@ describe('Roles & permissions — the matrix', () => {
       'Suppliers',
       'Purchases',
       'Purchase orders',
+      // PUR-1 4.2: two new groups after "Purchase orders".
+      'Purchaser',
+      'Purchaser purchases',
       'Receiving',
       'Locations',
       'Stock',

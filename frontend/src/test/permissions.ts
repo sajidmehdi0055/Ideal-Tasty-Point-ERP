@@ -26,6 +26,13 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   'purchase.record': ['purchase.view'],
   'po.view': ['supplier.view', 'item.view'],
   'po.manage': ['po.view'],
+  // PUR-1 (pur-1-contract 4.2).
+  'po.assign': ['po.view'],
+  'purchaser.purchase.record': ['purchaser.po.view'],
+  'purchaser.price.view': ['purchaser.po.view'],
+  'purchaser.stock.view': ['purchaser.po.view'],
+  'purchaser.purchase.view_all': ['po.view'],
+  'purchaser.purchase.manage': ['purchaser.purchase.view_all', 'receipt.view'],
   'receipt.view': ['supplier.view', 'item.view', 'location.view'],
   'receipt.create': ['receipt.view', 'po.view'],
   'location.manage': ['location.view'],
@@ -92,6 +99,13 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Purchases', 'purchase.record', 'Create a purchase record'),
   entry('Purchase orders', 'po.view', 'List and open purchase orders'),
   entry('Purchase orders', 'po.manage', 'Create, edit, cancel, close purchase orders'),
+  entry('Purchase orders', 'po.assign', 'Assign a purchase order to a purchaser, change or remove the assignment'),
+  entry('Purchaser', 'purchaser.po.view', 'See purchase orders assigned to me, their lines and my purchases on them'),
+  entry('Purchaser', 'purchaser.purchase.record', 'Record my purchases (drafts, submit, cancel before receipt) and upload bill photos'),
+  entry('Purchaser', 'purchaser.price.view', 'See the last two purchase prices and the PO rate of the items on my orders'),
+  entry('Purchaser', 'purchaser.stock.view', 'See the current store stock of the items on my orders'),
+  entry('Purchaser purchases', 'purchaser.purchase.view_all', 'See every purchaser\'s purchases with bill photos, the "No bill" list and the purchases on a PO'),
+  entry('Purchaser purchases', 'purchaser.purchase.manage', "Link a purchaser's purchase to a goods receipt; cancel a submitted purchase with a reason"),
   entry('Receiving', 'receipt.view', 'List and open goods receipts'),
   entry('Receiving', 'receipt.create', 'Receive goods'),
   entry('Locations', 'location.view', 'List stock locations'),
@@ -165,6 +179,9 @@ export const CASHIER_CODES: PermissionCode[] = [
 /** POS-2 4.1 Department screen (STATION) starting values: only kds.* codes, ever (4.3). */
 export const STATION_CODES: PermissionCode[] = ['kds.ticket.view', 'kds.ticket.ready'];
 
+/** PUR-1 4.1 Purchaser starting values (migration 202612170010 part 8, owner 2026-12-10). */
+export const PURCHASER_CODES: PermissionCode[] = ['purchaser.po.view', 'purchaser.purchase.record', 'purchaser.price.view', 'purchaser.stock.view'];
+
 /** Starting values: Owner everything, Manager every grantable code, Store Keeper, Kitchen, Cashier and Station their lists. */
 export function defaultPermissions(role: Role): PermissionCode[] {
   if (role === 'OWNER') return [...ALL_CODES];
@@ -173,5 +190,6 @@ export function defaultPermissions(role: Role): PermissionCode[] {
   if (role === 'STORE_KEEPER') return [...STORE_KEEPER_CODES];
   if (role === 'CASHIER') return [...CASHIER_CODES];
   if (role === 'STATION') return [...STATION_CODES];
+  if (role === 'PURCHASER') return [...PURCHASER_CODES];
   return [];
 }

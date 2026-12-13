@@ -35,7 +35,8 @@ describe('POS-2 navigation (contract 11.1)', () => {
   });
 
   it('roles and labels: Cashier and Department screen', () => {
-    expect(ROLES).toEqual(['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION']);
+    // PUR-1 (pur-1-contract 4.1) appends PURCHASER.
+    expect(ROLES).toEqual(['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION', 'PURCHASER']);
     expect(ROLE_LABELS.CASHIER).toBe('Cashier');
     expect(ROLE_LABELS.STATION).toBe('Department screen');
   });
