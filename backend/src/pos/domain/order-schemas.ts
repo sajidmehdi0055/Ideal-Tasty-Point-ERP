@@ -2,29 +2,16 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
 import { cursorParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText } from '../../inventory/domain/paging.js';
-import { hasVisible, idSchema, noRefused, normaliseMoney, refusedMessage } from './schemas.js';
+import { idSchema, normaliseMoney } from './schemas.js';
 
-/** U+FE0E / U+FE0F (text / emoji presentation), added by phone keyboards after an emoji or a symbol. */
-export const stripVariationSelectors = (value: string) => value.replace(/[\ufe0e\ufe0f]/gu, '');
+export { stripVariationSelectors, freeText } from '../../platform/text/plain-text.js';
+import { freeText } from '../../platform/text/plain-text.js';
 
 /**
  * Request schemas of POS-2 (docs/engineering/pos-2-contract.md 6.1, 6.4 –
  * 6.11). Every object is strict (unknown property -> 400 VALIDATION_ERROR).
  */
 
-/**
- * Optional text (6.1): trimmed, 1 … max characters; the refused characters of
- * names (controls, separators, U+2800, the default-ignorable and format
- * characters other than ZWNJ / ZWJ / LRM / RLM; review fix S-MINOR-2,
- * contract 20) are refused, except the emoji / text variation selectors
- * U+FE0E / U+FE0F that phone keyboards add, which are removed (POS-3 C-c);
- * text without any visible character (empty, or only white space / ZWNJ / RLM
- * …) -> null, so a required field (delivery name and address) then answers
- * 400. The refusal names the field (C-d).
- */
-export const freeText = (max: number, field: string) => z.string().overwrite(stripVariationSelectors).trim().max(max)
-  .refine(noRefused, refusedMessage(field))
-  .transform(value => (hasVisible(value) ? value : null));
 const optionalText = (max: number, field: string) => freeText(max, field).nullable().optional();
 /** The phone as typed, trimmed; empty -> null. */
 const phoneText = z.string().trim().max(40).transform(value => (value === '' ? null : value))

@@ -55,6 +55,9 @@ import { registerHealthRoutes, type HealthOptions } from './platform/health/heal
 import type { PosRepository } from './pos/application/pos-repository.js';
 import { registerPosRoutes } from './pos/api/register-pos.js';
 import { registerStaticFrontend } from './http/static-frontend.js';
+import type { PgPurchaserRepository } from './purchaser/persistence/pg-purchaser-repository.js';
+import { PurchaserService } from './purchaser/application/purchaser-service.js';
+import { registerPurchaserRoutes } from './purchaser/api/register-purchaser.js';
 import {
   registerNotifications, type NotificationModuleOptions, type NotificationRuntime,
 } from './notifications/api/register-notifications.js';
@@ -104,6 +107,13 @@ export interface AppOptions {
    * POS-2 repository and the notifications module (live data, outbox).
    */
   posPaymentRepository?: PosPaymentRepository;
+  /**
+   * Registers /api/purchaser/* (PUR-1, docs/engineering/pur-1-contract.md 8).
+   * Must use the same pool as the Inventory repositories and the notifications
+   * module: the goods receipt links purchases in its own transaction, and the
+   * writes add outbox events and live data changes.
+   */
+  purchaser?: { repository: PgPurchaserRepository };
   /** Injected trusted provider (tests). When absent and `identity` is given, the real login provider is used. */
   authProvider?: AuthContextProvider;
   /** Registers /api/auth/* and /api/users/* (ADR-0014). */
@@ -220,6 +230,9 @@ export function buildApp(options: AppOptions) {
   }
   if (options.posPaymentRepository) {
     registerPosPaymentRoutes(app, options.posPaymentRepository, authProvider);
+  }
+  if (options.purchaser) {
+    registerPurchaserRoutes(app, new PurchaserService(options.purchaser.repository), authProvider);
   }
   if (options.importRepository) {
     registerImportRoutes(app, new ImportService(options.importRepository, services), authProvider);

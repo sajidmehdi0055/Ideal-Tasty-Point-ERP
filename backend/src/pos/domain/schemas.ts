@@ -6,43 +6,16 @@ import { cursorParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText
  * Every object is strict (unknown property -> 400 VALIDATION_ERROR).
  */
 
-/**
- * Characters refused in every name and Urdu name (contract 5.1; POS-1 re-check,
- * pos-2-contract 19; review fix S-MINOR-1, 20): every control character (Cc),
- * the line / paragraph separators U+2028 / U+2029, the Braille blank U+2800 and
- * every Default_Ignorable_Code_Point (soft hyphen, combining grapheme joiner,
- * Arabic letter mark, Hangul fillers, ZWSP, bidi embeddings / overrides /
- * isolates, word joiner and invisible operators, variation selectors, BOM, tags
- * …) and, since POS-3 (pos-3-contract.md 15 item 6, C-a), every other format
- * character (\p{Cf}: Arabic number signs U+0600 – 0605, U+06DD, interlinear
- * annotation U+FFF9 – FFFB …) except ZWNJ / ZWJ / LRM / RLM (U+200C … U+200F):
- * Urdu needs those inside a name. Order free text uses the same set
- * (order-schemas.ts), except that it strips the variation selectors U+FE0E /
- * U+FE0F of phone keyboards (C-c).
+/*
+ * The POS text rules (contract 5.1; POS-1 re-check, pos-2-contract 19; review
+ * fix S-MINOR-1, 20; POS-3 C-a … C-d) live in platform/text/plain-text.ts
+ * since PUR-1 (pur-1-contract.md 5); re-exported here unchanged.
  */
-export const REFUSED_CHARACTERS = /[\p{Cc}\u2028\u2029\u2800]|(?![\u200c-\u200f])[\p{Default_Ignorable_Code_Point}\p{Cf}]/u;
-export const noRefused = (value: string) => !REFUSED_CHARACTERS.test(value);
-/** Plain staff wording naming the field, one full stop (POS-1 re-check, pos-2-contract 19; C-d). */
-export const refusedMessage = (field: string) => `${field} has a hidden or special character; please retype it.`;
-export const REFUSED_MESSAGE = refusedMessage('Name');
-/**
- * At least one visible character: not only white space, format characters
- * (ZWNJ, RLM, word joiner …), controls, Hangul fillers or the Braille blank
- * U+2800 (which look blank).
- */
-const VISIBLE_CHARACTER = /[^\p{White_Space}\p{Cf}\p{Cc}\p{Default_Ignorable_Code_Point}\u2800]/u;
-export const hasVisible = (value: string) => VISIBLE_CHARACTER.test(value);
-const VISIBLE_MESSAGE = 'must contain at least one visible character';
+export {
+  REFUSED_CHARACTERS, noRefused, refusedMessage, REFUSED_MESSAGE, hasVisible, stripEdgeJoiners, nameText, urduText,
+} from '../../platform/text/plain-text.js';
+import { nameText, urduText } from '../../platform/text/plain-text.js';
 
-/**
- * ZWNJ, ZWJ, LRM and RLM (and white space) at the start or end of a name are
- * removed (POS-1 re-check, pos-2-contract 19): "Grill" and "Grill" + ZWNJ are
- * one name. Inside a name they stay. The database compares names with
- * `pos_name_key(name)`, which also ignores them inside (migrations
- * 202612130005 / 202612130020), so look-alike duplicates are refused as DUPLICATE_*.
- */
-const EDGE_JOINERS = /^[\s\u200c-\u200f]+|[\s\u200c-\u200f]+$/gu;
-export const stripEdgeJoiners = (value: string) => value.replace(EDGE_JOINERS, '');
 /**
  * The characters a name key ignores: every Default_Ignorable_Code_Point and
  * every format character (\p{Cf}) of Unicode 17 (Node 24), written out so it
@@ -64,21 +37,6 @@ export const KEY_SPACES = /[\u00a0\u1680\u2000-\u200a\u202f\u205f\u2800\u3000]/g
  */
 export const nameKey = (value: string) => value.replace(KEY_IGNORED, '').replace(KEY_SPACES, ' ').replace(/ {2,}/g, ' ')
   .replace(/^ +| +$/g, '').normalize('NFC').toLowerCase();
-/** Every space separator as U+0020 and runs of spaces collapsed (C-a): the stored name has single plain spaces. */
-const plainSpaces = (value: string) => value.replace(/\p{Zs}/gu, ' ').replace(/ {2,}/g, ' ');
-
-/**
- * Required English text (names, sizes, part labels): NFC, every space
- * separator as one plain space (runs collapsed), trimmed, edge joiners
- * removed, 1 … max characters.
- */
-export const nameText = (max: number) => z.string().overwrite(value => plainSpaces(value.normalize('NFC'))).trim().overwrite(stripEdgeJoiners)
-  .min(1).max(max).refine(noRefused, REFUSED_MESSAGE).refine(hasVisible, VISIBLE_MESSAGE);
-/** Optional Urdu text: trimmed, empty -> null, same max. (Edge marks kept: a leading RLM is valid Urdu text.) */
-export const urduText = (max: number) => z.string().trim().max(max).refine(noRefused, refusedMessage('Urdu name'))
-  .refine(value => value === '' || hasVisible(value), VISIBLE_MESSAGE)
-  .transform(value => (value === '' ? null : value)).nullable();
-
 export const PRICE_PATTERN = /^(0|[1-9][0-9]{0,6})(\.[0-9]{1,2})?$/;
 /** A price as a decimal string (0 … 9 999 999.99), normalised to two decimals ("1700" -> "1700.00"). */
 export const moneyText = z.string().regex(PRICE_PATTERN, 'must be a price such as "1250" or "1250.50" (0 … 9999999.99)')

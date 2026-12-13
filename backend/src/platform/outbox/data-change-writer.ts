@@ -277,3 +277,88 @@ export async function appendPosChanges(
   for (const row of result.rows) versions.set(row.id, row.live_version);
   return versions;
 }
+
+/** PUR-1 (pur-1-contract.md 10.1): the two user-scoped purchaser types and their view permissions (also CHECKed in the database). */
+export const PURCHASER_VIEW_PERMISSION = { PURCHASER_PO: 'purchaser.po.view', PURCHASER_PURCHASE: 'purchaser.purchase.view_all' } as const;
+
+/** One PURCHASER_PO row: the PO, the user it is scoped to and its strict fields (without live_version, set here). */
+export interface PurchaserOrderChangeInput { poId: string; userId: string; fields: Record<string, unknown> }
+/** One PURCHASER_PURCHASE row: the purchase and its strict fields; its user is taken in SQL from the purchase. */
+export interface PurchaserPurchaseChangeInput { id: string; fields: Record<string, unknown> }
+
+/**
+ * PUR-1 (pur-1-contract.md 10.3): written ONLY by flushPendingLiveChanges,
+ * right before COMMIT, from the rows the transaction queued with
+ * queuePurchaserChange, so the seqs are drawn after every other write of the
+ * transaction (review MINOR-6). ONE named statement in the pattern of
+ * appendPosChanges: refuses records the transaction has not marked locked
+ * (PURCHASE_ORDER, PURCHASER_PURCHASE; DataChangeLockError), bumps
+ * purchase_order.live_version / purchaser_purchase.live_version (FOR UPDATE
+ * NOWAIT backstop), takes each purchase's user from
+ * purchaser_purchase.purchaser_id in SQL (never from JS), draws the seqs,
+ * upserts (an upsert never changes a key's user) and NOTIFY data_change.
+ * The database guard (platform_guard_data_change_user) is the backstop for
+ * the field allowlists. A PO's rows for several users share one bump.
+ */
+export async function appendPurchaserChanges(
+  client: PoolClient, branchId: string, changes: { orders: PurchaserOrderChangeInput[]; purchases: PurchaserPurchaseChangeInput[] },
+): Promise<void> {
+  const orders = [...new Map(changes.orders.map(c => [`${c.poId}:${c.userId}`, c])).values()];
+  const purchases = [...new Map(changes.purchases.map(c => [c.id, c])).values()];
+  if (orders.length === 0 && purchases.length === 0) return;
+  for (const order of orders) if (!isRecordLocked(client, 'PURCHASE_ORDER', order.poId)) throw new DataChangeLockError();
+  for (const purchase of purchases) if (!isRecordLocked(client, 'PURCHASER_PURCHASE', purchase.id)) throw new DataChangeLockError();
+  const rows = [
+    ...orders.map((change, i) => ({
+      ord: i + 1, entity_type: 'PURCHASER_PO', entity_id: change.poId, user_id: change.userId,
+      view_permission: PURCHASER_VIEW_PERMISSION.PURCHASER_PO, fields: change.fields,
+    })),
+    ...purchases.map((change, i) => ({
+      ord: orders.length + i + 1, entity_type: 'PURCHASER_PURCHASE', entity_id: change.id, user_id: null,
+      view_permission: PURCHASER_VIEW_PERMISSION.PURCHASER_PURCHASE, fields: change.fields,
+    })),
+  ];
+  const total = rows.length;
+  const result = await client.query<{ entity_type: string; id: string }>({
+    name: 'live-data-purchaser-writer-v1',
+    text: `WITH locked_o AS (
+       SELECT id FROM purchase_order WHERE id = ANY($1::uuid[]) AND branch_id = $3 ORDER BY id FOR UPDATE NOWAIT
+     ), bumped_o AS (
+       UPDATE purchase_order h SET live_version = nextval('outbox_entity_seq') FROM locked_o l WHERE h.id = l.id
+       RETURNING h.id, h.live_version, NULL::uuid AS user_id
+     ), locked_p AS (
+       SELECT id FROM purchaser_purchase WHERE id = ANY($2::uuid[]) AND branch_id = $3 ORDER BY id FOR UPDATE NOWAIT
+     ), bumped_p AS (
+       UPDATE purchaser_purchase h SET live_version = nextval('outbox_entity_seq') FROM locked_p l WHERE h.id = l.id
+       RETURNING h.id, h.live_version, h.purchaser_id AS user_id
+     ), bumped AS (
+       SELECT 'PURCHASER_PO'::text AS entity_type, id, live_version, user_id FROM bumped_o
+       UNION ALL SELECT 'PURCHASER_PURCHASE'::text, id, live_version, user_id FROM bumped_p
+     ), drawn AS (
+       INSERT INTO data_change_cursor AS c (branch_id, last_seq) VALUES ($3, $4)
+       ON CONFLICT (branch_id) DO UPDATE SET last_seq = c.last_seq + $4
+       RETURNING last_seq
+     ), incoming AS (
+       SELECT r.entity_type, r.entity_id, r.view_permission, b.live_version, r.ord::bigint AS ord,
+              COALESCE(b.user_id, r.user_id) AS user_id,
+              CASE WHEN r.entity_type = 'PURCHASER_PO' THEN r.entity_id::text || ':' || r.user_id::text ELSE r.entity_id::text END AS entity_key,
+              r.fields || jsonb_build_object('live_version', b.live_version::text) AS fields
+       FROM jsonb_to_recordset($5::jsonb) AS r(ord int, entity_type text, entity_id uuid, user_id uuid, view_permission text, fields jsonb)
+       JOIN bumped b ON b.entity_type = r.entity_type AND b.id = r.entity_id
+     ), written AS (
+       INSERT INTO data_change AS d (branch_id, entity_type, entity_key, entity_id, location_ids, view_permission, live_version, seq, op,
+                                     fields, home_node, user_id)
+       SELECT $3, i.entity_type, i.entity_key, i.entity_id, '{}'::uuid[], i.view_permission, i.live_version,
+              drawn.last_seq - $4 + i.ord, 'UPSERT', i.fields, $6, i.user_id
+       FROM incoming i CROSS JOIN drawn
+       ON CONFLICT (branch_id, entity_type, entity_key) DO UPDATE SET
+         location_ids = EXCLUDED.location_ids, view_permission = EXCLUDED.view_permission, live_version = EXCLUDED.live_version,
+         seq = EXCLUDED.seq, op = EXCLUDED.op, fields = EXCLUDED.fields, home_node = EXCLUDED.home_node, changed_at = clock_timestamp()
+       RETURNING d.entity_type, d.entity_id
+     )
+     SELECT w.entity_type, w.entity_id::text AS id, pg_notify('data_change', $3) AS notified FROM written w`,
+    values: [[...new Set(orders.map(o => o.poId))].sort(), purchases.map(p => p.id).sort(), branchId, total, JSON.stringify(rows), nodeId()],
+  });
+  // A record that is missing, of another branch or held by another transaction: refuse (rolls back).
+  if (result.rows.length !== total) throw new DataChangeLockError();
+}

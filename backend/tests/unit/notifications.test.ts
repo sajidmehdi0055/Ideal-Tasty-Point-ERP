@@ -17,6 +17,7 @@ import {
 import { nodeId } from '../../src/platform/node.js';
 import { lockScreenText } from '../../src/notifications/push/lock-screen.js';
 import { creditApprovalNeededFacts, creditApprovalResolvedFacts } from '../../src/pos/domain/credit-events.js';
+import { purchaseSubmittedFacts } from '../../src/purchaser/domain/events.js';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const AT = '2026-12-10T03:10:01.120Z';
@@ -48,11 +49,20 @@ const SAMPLE_FACTS: Record<string, Record<string, unknown>> = {
     credit_limit: '1000.00', over_by: '1300.00', note: 'regular customer',
   },
   'pos.credit_approval_resolved': { request_id: id(8), request_number: 12, outcome: 'APPROVED', by_name: 'Imran', at: AT },
+  // PUR-1 (pur-1-contract.md 11).
+  'po.assigned': {
+    purchase_order_id: id(9), po_number: 'PO-000045', supplier_name: 'Hafeez Traders', line_count: 6, assigned_user_id: id(10), assigned_by_name: 'Ali',
+  },
+  'purchaser.purchase_submitted': {
+    purchase_id: id(11), purchase_number: 'PUR-000123', purchase_order_id: id(9), po_number: 'PO-000045', purchaser_name: 'Aslam',
+    shop_name: 'Chacha Kiryana', line_count: 3, no_bill: true, purchased_on: '2026-12-13',
+  },
 };
 /** The POS facts schemas, by event type. */
 const POS_EVENTS: Record<string, { facts: { safeParse: (v: unknown) => { success: boolean } } }> = {
   'pos.credit_approval_needed': { facts: creditApprovalNeededFacts },
   'pos.credit_approval_resolved': { facts: creditApprovalResolvedFacts },
+  'purchaser.purchase_submitted': { facts: purchaseSubmittedFacts },
 };
 
 function keysOf(value: unknown, prefix = ''): string[] {

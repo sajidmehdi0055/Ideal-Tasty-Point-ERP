@@ -14,8 +14,17 @@
  *   refuses a moved pair that was not locked.
  * - Bulk mode (imports, design 4.3): changes are only collected per type and
  *   written as one BULK row per type at the end.
+ * - Purchaser live rows (PUR-1, pur-1-contract.md 10.3): queued per
+ *   connection with queuePurchaserChange (a later entry for the same key
+ *   replaces an earlier one) and written by flushPendingLiveChanges right
+ *   before COMMIT, so their seqs are drawn after every other write.
  */
-export type LockedRecordType = 'TRANSFER' | 'REQUISITION' | 'COUNT' | 'POS_ORDER' | 'KDS_TICKET';
+export type LockedRecordType = 'TRANSFER' | 'REQUISITION' | 'COUNT' | 'POS_ORDER' | 'KDS_TICKET' | 'PURCHASE_ORDER' | 'PURCHASER_PURCHASE';
+
+/** A queued PURCHASER_PO row (Inventory PO transactions) or PURCHASER_PURCHASE row (Purchaser transactions). */
+export type PurchaserChange =
+  | { kind: 'order'; poId: string; userId: string; fields: Record<string, unknown> }
+  | { kind: 'purchase'; id: string; fields: Record<string, unknown> };
 
 export interface StockPair { itemId: string; locationId: string }
 
@@ -25,6 +34,8 @@ interface TransactionState {
   moved: Map<string, { branchId: string; pair: StockPair }>;
   bulk: boolean;
   bulkTypes: Map<string, Set<string>>;
+  /** Per branch, keyed `order:<po>:<user>` / `purchase:<id>`, in first-queued order. */
+  purchaser: Map<string, Map<string, PurchaserChange>>;
 }
 
 const states = new WeakMap<object, TransactionState>();
@@ -32,7 +43,7 @@ const states = new WeakMap<object, TransactionState>();
 function stateOf(client: object): TransactionState {
   let state = states.get(client);
   if (!state) {
-    state = { records: new Set(), pairs: new Set(), moved: new Map(), bulk: false, bulkTypes: new Map() };
+    state = { records: new Set(), pairs: new Set(), moved: new Map(), bulk: false, bulkTypes: new Map(), purchaser: new Map() };
     states.set(client, state);
   }
   return state;
@@ -105,6 +116,32 @@ export function takeBulkTypes(client: object): Map<string, string[]> {
   if (!state) return result;
   for (const [branchId, types] of state.bulkTypes) result.set(branchId, [...types].sort());
   state.bulkTypes.clear();
+  return result;
+}
+
+/**
+ * PUR-1 (10.3): queue a purchaser live row; written at commit by
+ * flushPendingLiveChanges. A later entry for the same key replaces an earlier one.
+ */
+export function queuePurchaserChange(client: object, branchId: string, change: PurchaserChange): void {
+  const state = stateOf(client);
+  let branch = state.purchaser.get(branchId);
+  if (!branch) {
+    branch = new Map();
+    state.purchaser.set(branchId, branch);
+  }
+  const key = change.kind === 'order' ? `order:${change.poId}:${change.userId}` : `purchase:${change.id}`;
+  branch.delete(key);
+  branch.set(key, change);
+}
+
+/** The queued purchaser rows per branch; then forgotten. */
+export function takePurchaserChanges(client: object): Map<string, PurchaserChange[]> {
+  const state = states.get(client);
+  const result = new Map<string, PurchaserChange[]>();
+  if (!state) return result;
+  for (const [branchId, changes] of state.purchaser) result.set(branchId, [...changes.values()]);
+  state.purchaser.clear();
   return result;
 }
 

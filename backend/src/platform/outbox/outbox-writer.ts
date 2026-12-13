@@ -7,7 +7,8 @@ import { nodeId } from '../node.js';
  * not Notifications code: P4 sync may read the same outbox later.
  */
 /** POS_CREDIT_REQUEST: POS-3 credit approvals (pos-3-contract.md 9.2, migration 202612140010 part 15). */
-export const ENTITY_TYPES = ['REQUISITION', 'TRANSFER', 'COUNT', 'STOCK_POSITION', 'POS_CREDIT_REQUEST'] as const;
+/** PURCHASE_ORDER, PURCHASER_PURCHASE: PUR-1 (pur-1-contract.md 11, migration 202612170010 section 1). */
+export const ENTITY_TYPES = ['REQUISITION', 'TRANSFER', 'COUNT', 'STOCK_POSITION', 'POS_CREDIT_REQUEST', 'PURCHASE_ORDER', 'PURCHASER_PURCHASE'] as const;
 export type OutboxEntityType = typeof ENTITY_TYPES[number];
 
 export interface OutboxEventInput {
