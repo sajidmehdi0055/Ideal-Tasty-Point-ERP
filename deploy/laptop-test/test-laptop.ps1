@@ -643,7 +643,8 @@ GRANT CONNECT ON DATABASE {{DB}} TO {{APP}};
 
     if ($owners -gt 0 -and ($databaseIsNew -or -not $setupDone -or $LoadDemo)) {
         $loadIt = $true
-        if (-not $LoadDemo) { $loadIt = Read-YesNo '  Load the demo data (sample items, suppliers, locations, opening stock) into the TEST copy?' $true }
+        # Default Yes only on a new database; on an existing one demo:load may refuse (it holds real-looking data), so default No.
+        if (-not $LoadDemo) { $loadIt = Read-YesNo '  Load the demo data (sample items, suppliers, locations, opening stock) into the TEST copy?' $databaseIsNew }
         if ($loadIt) {
             $ownerUser = Get-FirstValue (Invoke-TestDbSql "SELECT username FROM app_user WHERE role = 'OWNER' AND active ORDER BY created_at, username LIMIT 1;")
             if ($ownerUser -cnotmatch '^[A-Za-z0-9._-]{3,50}$') { throw "Unexpected Owner username in $TestDatabase." }

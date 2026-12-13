@@ -28,7 +28,8 @@
  *     present and used before DROP DATABASE; no "npm run migrate" (it loads backend/.env);
  *     node-pg-migrate gets --envPath; no git reset / clean / checkout / stash / pull, no
  *     docker compose down / rm / volume commands, no Remove-Item except the one line that
- *     deletes .local\setup-done.stamp (for -Reset), no [IO.File]::Delete.
+ *     deletes .local\setup-done.stamp (for -Reset), no .Delete( / ::Delete(, no delete aliases
+ *     (del, erase, rd, rmdir, ri, rm), no docker compose call at all (compose reads backend/.env).
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -291,13 +292,17 @@ for (const file of files) {
     if (/Remove-Item/.test(text) && !/\$SetupStamp = Join-Path \$LocalDir 'setup-done\.stamp'/.test(text)) {
       report(file, 1, "Remove-Item: $SetupStamp must be Join-Path $LocalDir 'setup-done.stamp'");
     }
+    if ((text.match(/\$SetupStamp\s*=(?!=)/g) || []).length > 1) {
+      report(file, 1, '$SetupStamp must be assigned exactly once');
+    }
     const laptopRules = [
       [/npm(\.cmd)?['"]?\s[^\n]*\brun['"]?,?\s*['"]?migrate\b|'run',\s*'migrate'/i, '"npm run migrate" loads backend/.env; run node-pg-migrate with --envPath'],
       [/\bgit\b[^\n]*['"\s](reset|clean|checkout|stash|pull|rebase|restore)['"\s]/i, 'destructive or implicit Git command (only fetch and merge --ff-only are allowed)'],
       [/'(reset|clean|checkout|stash|pull|rebase|restore)'/i, 'destructive or implicit Git command (only fetch and merge --ff-only are allowed)'],
       [/'down'|'rm'|'volume'|'prune'|\bcompose down\b/i, 'docker compose down / rm / volume / prune is never run by the laptop test script'],
       [/Remove-Item\b(?!\s+-LiteralPath \$SetupStamp -Force\s*$)/i, 'Remove-Item: the laptop test script deletes no file but .local\\setup-done.stamp'],
-      [/::Delete\s*\(|\b(del|erase|rd|rmdir|ri)\s+[-$'"]/i, 'file deletion: the laptop test script deletes no file but .local\\setup-done.stamp'],
+      [/\.Delete\s*\(|\b(del|erase|rd|rmdir|ri|rm)\s+[-$'"/]/i, 'file deletion: the laptop test script deletes no file but .local\\setup-done.stamp'],
+      [/^\s*(&\s*)?['"]?docker(\.exe)?['"]?\s[^\n]*\bcompose\b[^\n]*\bup\b|'compose'/i, 'docker compose up reads backend/.env; the laptop test script never runs it'],
     ];
     code.split('\n').forEach((lineText, index) => {
       const original = text.split('\n')[index];
