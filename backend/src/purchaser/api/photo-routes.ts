@@ -4,7 +4,7 @@ import { ZodError } from 'zod';
 import type { AuthContextProvider } from '../../auth/context.js';
 import { requireAuthenticated, requirePermission } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
-import type { UploadLimits, UploadTicket } from '../application/upload-limits.js';
+import type { InFlightSlots, UploadLimits, UploadTicket } from '../application/upload-limits.js';
 import { ImageInvalid, sniffImageType, stripImage, type ImageType } from '../domain/image-meta.js';
 import { idSchema, requestKey } from '../domain/schemas.js';
 import { photoForCaller, sha256, storePhoto, type PhotoCaps } from '../persistence/photo-store.js';
@@ -23,6 +23,8 @@ export interface PhotoRouteOptions {
   pool: Pool;
   storage: PhotoStorage;
   limits: UploadLimits;
+  /** Serving cap (21, Security MINOR-1): photos sent at once, server-wide and per user. */
+  serving: InFlightSlots;
   maxBytes: number;
   bodyDeadlineMs: number;
   caps: PhotoCaps;
@@ -32,7 +34,12 @@ const unavailable = () => new AppError(503, 'PHOTO_STORAGE_UNAVAILABLE', 'Bill p
 const typeNotAllowed = () => new AppError(415, 'PHOTO_TYPE_NOT_ALLOWED', 'Send a JPEG, PNG or WebP photo');
 const notFound = () => new AppError(404, 'PHOTO_NOT_FOUND', 'Photo not found');
 
-interface Slot { ticket: UploadTicket; timer: NodeJS.Timeout }
+interface Slot { ticket: UploadTicket; timer: NodeJS.Timeout | null }
+
+const rateLimited = (reply: FastifyReply, retryAfterSeconds: number) => {
+  reply.header('retry-after', String(retryAfterSeconds));
+  return new AppError(429, 'PHOTO_RATE_LIMITED', 'Too many photos at once; trying again', { retry_after: retryAfterSeconds });
+};
 
 export function registerPhotoRoutes(app: FastifyInstance, options: PhotoRouteOptions, authProvider: AuthContextProvider): void {
   const slots = new WeakMap<FastifyRequest, Slot>();
@@ -40,8 +47,13 @@ export function registerPhotoRoutes(app: FastifyInstance, options: PhotoRouteOpt
     const slot = slots.get(request);
     if (!slot) return;
     slots.delete(request);
-    clearTimeout(slot.timer);
+    if (slot.timer) clearTimeout(slot.timer);
     slot.ticket.release();
+  };
+  /** Frees the slot when the reply closes, or at once when the connection closed while the hook awaited the login. */
+  const releaseOnClose = (request: FastifyRequest, reply: FastifyReply) => {
+    reply.raw.once('close', () => release(request));
+    if (reply.raw.closed || request.raw.socket?.destroyed) release(request);
   };
 
   void app.register(async instance => {
@@ -72,16 +84,17 @@ export function registerPhotoRoutes(app: FastifyInstance, options: PhotoRouteOpt
         requestKey(request.headers['idempotency-key']);
         if (options.storage.current !== 'ok') throw unavailable();
         const ticket = options.limits.acquire(auth.userId);
-        if ('reason' in ticket) {
-          reply.header('retry-after', String(ticket.retryAfterSeconds));
-          throw new AppError(429, 'PHOTO_RATE_LIMITED', 'Too many photos at once; trying again', { retry_after: ticket.retryAfterSeconds });
-        }
+        if ('reason' in ticket) throw rateLimited(reply, ticket.retryAfterSeconds);
         // N-1: an absolute body deadline (an idle timeout alone lets a trickling client keep its slot).
         const timer = setTimeout(() => request.raw.destroy(), options.bodyDeadlineMs);
         timer.unref();
         // (Also the idle timeout; an injected test request has no socket to time out.)
         if (typeof request.raw.setTimeout === 'function') request.raw.setTimeout(options.bodyDeadlineMs, () => request.raw.destroy());
         slots.set(request, { ticket, timer });
+        // 21, build review MAJOR-1: a client that sent the whole body and then dropped the connection gets no
+        // onResponse (the reply never finishes) and no onRequestAbort (the request was complete); the reply's
+        // 'close' always fires, so the slot is freed there too (release is idempotent).
+        releaseOnClose(request, reply);
       },
       onResponse: async request => release(request),
       onRequestAbort: async request => release(request),
@@ -107,7 +120,18 @@ export function registerPhotoRoutes(app: FastifyInstance, options: PhotoRouteOpt
       return reply.code(result.replay ? 200 : 201).send({ photo: result.photo });
     });
 
-    instance.get<{ Params: { id: string } }>('/api/purchaser/photos/:id', async (request, reply) => {
+    instance.get<{ Params: { id: string } }>('/api/purchaser/photos/:id', {
+      // 21, Security MINOR-1: at most `serving` photos read and hashed at once (each up to 5 MiB in memory).
+      onRequest: async (request, reply: FastifyReply) => {
+        const auth = requireAuthenticated(await authProvider(request));
+        const ticket = options.serving.acquire(auth.userId);
+        if ('reason' in ticket) throw rateLimited(reply, ticket.retryAfterSeconds);
+        slots.set(request, { ticket, timer: null });
+        releaseOnClose(request, reply);
+      },
+      onResponse: async request => release(request),
+      onRequestAbort: async request => release(request),
+    }, async (request, reply) => {
       const auth = requireAuthenticated(await authProvider(request));
       if (options.storage.current !== 'ok') throw unavailable();
       const parsed = idSchema.safeParse(request.params.id);

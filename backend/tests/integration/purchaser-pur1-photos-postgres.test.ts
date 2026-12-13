@@ -212,6 +212,33 @@ describe('PUR-1 bill photos (real PostgreSQL)', () => {
     expect(receivable.purchases.map((p: { photos: unknown }) => p.photos)).toEqual([[{ id: keptPhoto, position: 1 }]]);
   });
 
+  it('serving is capped at 4 per user and 8 server-wide (429 PHOTO_RATE_LIMITED, Retry-After 1); slots come back; health counts uploads (21)', async () => {
+    const photo = await f.photo('Check');
+    const serving = h.photoRuntime().serving;
+    const hold = (userId: string, n: number) => Array.from({ length: n }, () => {
+      const ticket = serving.acquire(userId);
+      if ('reason' in ticket) throw new Error('slot refused');
+      return ticket;
+    });
+    const mine = hold(h.users.Check!.id, 4);
+    const refused = await get('Check', photo);
+    expect([refused.statusCode, refused.headers['retry-after'], refused.json().error]).toEqual([429, '1', 'PHOTO_RATE_LIMITED']);
+    expect((await get('Aslam', photo)).statusCode).toBe(404); // another user is not held back by Check's four
+    mine.pop()!.release();
+    expect((await get('Check', photo)).statusCode).toBe(200);
+    for (const ticket of mine) ticket.release();
+    const others = [...hold('someone-1', 4), ...hold('someone-2', 4)];
+    expect(serving.state).toEqual({ inFlight: 8, users: 2 });
+    expect((await get('Check', photo)).statusCode).toBe(429);
+    others.pop()!.release();
+    expect((await get('Check', photo)).statusCode).toBe(200);
+    for (const ticket of others) ticket.release();
+    expect(serving.state).toEqual({ inFlight: 0, users: 0 });
+    // The details show the uploads in flight as counts only.
+    const health = (await h.ok('Owner', 'GET', '/api/health/details')).json();
+    expect(health.photo_uploads).toEqual({ in_flight: 0, users: 0 });
+  });
+
   it('a changed file answers 500 PHOTO_INTEGRITY with no image bytes and raises the health flag (14.2 item 12d)', async () => {
     const good = await f.photo('Check');
     const bad = await f.photo('Check');

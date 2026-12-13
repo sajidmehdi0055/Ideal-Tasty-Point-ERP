@@ -33,6 +33,8 @@ export interface HealthOptions {
   databaseTimeoutMs?: number;
   /** PUR-1 (pur-1-contract.md 7.4): the bill photo folder (checked again on every details request) and its integrity flag. */
   photos?: () => HealthPhotoStorage | undefined;
+  /** PUR-1 (21): uploads in flight now and how many users hold them (counts only, never a user id). */
+  photoUploads?: () => { inFlight: number; users: number } | undefined;
 }
 
 export interface HealthPhotoStorage {
@@ -129,9 +131,11 @@ export function registerHealthRoutes(app: FastifyInstance, options: HealthOption
     const worker = options.worker?.();
     const status = overall(database, worker);
     const photos = options.photos?.();
+    const uploads = options.photoUploads?.();
     reply.header('cache-control', 'no-store');
     return reply.code(200).send({
       ...(photos ? { photo_storage: await photos.check(), photo_integrity: { ...photos.integrity } } : {}),
+      ...(uploads ? { photo_uploads: { in_flight: uploads.inFlight, users: uploads.users } } : {}),
       status,
       checked_at: new Date().toISOString(),
       uptime_seconds: Math.floor((Date.now() - startedAt) / 1000),

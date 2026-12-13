@@ -16,7 +16,7 @@ describe('PUR-1 photo upload limits (real HTTP, real PostgreSQL)', () => {
   beforeAll(async () => {
     await h.setUp();
     await f.init();
-    for (const name of ['Stall', 'Trickle', 'Third', 'Abort']) await h.addUser(name, 'PURCHASER');
+    for (const name of ['Stall', 'Trickle', 'Third', 'Abort', 'Drop1', 'Drop2']) await h.addUser(name, 'PURCHASER');
   });
   afterAll(async () => { await h.tearDown(); });
 
@@ -34,6 +34,18 @@ describe('PUR-1 photo upload limits (real HTTP, real PostgreSQL)', () => {
     ].join('\r\n'));
     socket.write(bytes.subarray(0, 10));
     return { socket, closed, response: () => received };
+  }
+  /** Sends the whole request (headers and full body) and destroys the socket at once, before any answer (21, MAJOR-1). */
+  function fullThenDrop(who: string, bytes: Buffer): Promise<void> {
+    const url = new URL(h.baseUrl());
+    const socket = connect(Number(url.port), url.hostname);
+    socket.on('error', () => undefined);
+    const closed = new Promise<void>(resolve => socket.on('close', () => resolve()));
+    socket.write(Buffer.concat([Buffer.from([
+      'POST /api/purchaser/photos HTTP/1.1', `Host: ${url.host}`, `Authorization: Bearer ${h.users[who]!.token}`,
+      'Content-Type: image/jpeg', `Idempotency-Key: ${key()}`, `Content-Length: ${bytes.length}`, '', '',
+    ].join('\r\n'), 'latin1'), bytes]), () => socket.destroy());
+    return closed;
   }
   const post = (who: string, bytes: Buffer) => fetch(`${h.baseUrl()}/api/purchaser/photos`, {
     method: 'POST', body: new Uint8Array(bytes),
@@ -82,5 +94,25 @@ describe('PUR-1 photo upload limits (real HTTP, real PostgreSQL)', () => {
     while (state().inFlight > 0 && Date.now() < freed) await sleep(10);
     expect(state()).toEqual({ inFlight: 0, users: 0 });
     expect((await post('Abort', f.photoBytes())).status).toBe(201);
+  });
+
+  it('a client that sends the full body and drops at once frees its slot; the next upload is 201 (21, build review MAJOR-1)', async () => {
+    // The server may still be handling the dropped request: give it time to reach the slot, then wait for the release.
+    const settle = async () => {
+      await sleep(300);
+      const freed = Date.now() + 2000;
+      while (state().inFlight > 0 && Date.now() < freed) await sleep(10);
+    };
+    await fullThenDrop('Drop1', f.photoBytes());
+    await settle();
+    expect(state()).toEqual({ inFlight: 0, users: 0 });
+    expect((await post('Drop1', f.photoBytes())).status).toBe(201);
+    // Two users at once (the server-wide slots are 2): both dropped, both slots back, both upload again.
+    await Promise.all([fullThenDrop('Drop1', f.photoBytes()), fullThenDrop('Drop2', f.photoBytes())]);
+    await settle();
+    expect(state()).toEqual({ inFlight: 0, users: 0 });
+    const [one, two] = await Promise.all([post('Drop1', f.photoBytes()), post('Drop2', f.photoBytes())]);
+    expect([one.status, two.status]).toEqual([201, 201]);
+    expect(state()).toEqual({ inFlight: 0, users: 0 });
   });
 });

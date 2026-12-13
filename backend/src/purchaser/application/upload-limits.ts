@@ -6,28 +6,22 @@ import { SlidingWindowLimiter } from '../../http/session-rate-limit.js';
  * counts, refused files too), and the in-flight slots, server-wide and per
  * user. A slot is taken once and released exactly once (`release` is
  * idempotent per ticket). One process; a second API process keeps its own.
+ * The same in-flight slots, without the hourly rate, cap serving (21, build
+ * review Security MINOR-1).
  */
 export type LimitRefusal = { reason: 'RATE' | 'BUSY'; retryAfterSeconds: number };
 
 export interface UploadTicket { release(): void }
 
-export class UploadLimits {
-  private readonly hourly: SlidingWindowLimiter;
+/** Server-wide and per-user in-flight slots (no rate). */
+export class InFlightSlots {
   private inFlight = 0;
   private readonly perUser = new Map<string, number>();
 
-  constructor(
-    ratePerHour: number,
-    private readonly maxConcurrent: number,
-    private readonly maxPerUser: number,
-    now: () => number = Date.now,
-  ) {
-    this.hourly = new SlidingWindowLimiter(ratePerHour, 3_600_000, now);
-  }
+  constructor(private readonly maxConcurrent: number, private readonly maxPerUser: number) {}
 
-  /** A ticket, or the refusal (429 PHOTO_RATE_LIMITED with Retry-After). */
+  /** A ticket, or the refusal (429 PHOTO_RATE_LIMITED with Retry-After 1). */
   acquire(userId: string): UploadTicket | LimitRefusal {
-    if (!this.hourly.hit(userId)) return { reason: 'RATE', retryAfterSeconds: 60 };
     const mine = this.perUser.get(userId) ?? 0;
     if (this.inFlight >= this.maxConcurrent || mine >= this.maxPerUser) return { reason: 'BUSY', retryAfterSeconds: 1 };
     this.inFlight += 1;
@@ -45,8 +39,34 @@ export class UploadLimits {
     };
   }
 
-  /** In-flight counts (tests 12c, health). */
+  /** In-flight counts (tests, health; never a user id). */
   get state(): { inFlight: number; users: number } {
     return { inFlight: this.inFlight, users: this.perUser.size };
+  }
+}
+
+export class UploadLimits {
+  private readonly hourly: SlidingWindowLimiter;
+  private readonly slots: InFlightSlots;
+
+  constructor(
+    ratePerHour: number,
+    maxConcurrent: number,
+    maxPerUser: number,
+    now: () => number = Date.now,
+  ) {
+    this.hourly = new SlidingWindowLimiter(ratePerHour, 3_600_000, now);
+    this.slots = new InFlightSlots(maxConcurrent, maxPerUser);
+  }
+
+  /** A ticket, or the refusal (429 PHOTO_RATE_LIMITED with Retry-After). */
+  acquire(userId: string): UploadTicket | LimitRefusal {
+    if (!this.hourly.hit(userId)) return { reason: 'RATE', retryAfterSeconds: 60 };
+    return this.slots.acquire(userId);
+  }
+
+  /** In-flight counts (tests 12c, health). */
+  get state(): { inFlight: number; users: number } {
+    return this.slots.state;
   }
 }

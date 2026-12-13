@@ -61,7 +61,7 @@ import type { PgPurchaserRepository } from './purchaser/persistence/pg-purchaser
 import { PurchaserService } from './purchaser/application/purchaser-service.js';
 import { registerPurchaserRoutes } from './purchaser/api/register-purchaser.js';
 import { registerPhotoRoutes } from './purchaser/api/photo-routes.js';
-import { UploadLimits } from './purchaser/application/upload-limits.js';
+import { InFlightSlots, UploadLimits } from './purchaser/application/upload-limits.js';
 import { PHOTO_DEFAULTS, type PurchaserPhotoConfig } from './purchaser/config.js';
 import { PhotoStorage } from './purchaser/persistence/photo-storage.js';
 import {
@@ -156,7 +156,7 @@ export interface AppOptions {
 const runtimes = new WeakMap<object, NotificationRuntime>();
 
 /** The bill photo storage and upload limits of an app built with `purchaser` (tests, health). */
-export interface PurchaserRuntime { storage: PhotoStorage; limits: UploadLimits }
+export interface PurchaserRuntime { storage: PhotoStorage; limits: UploadLimits; serving: InFlightSlots }
 const purchaserRuntimes = new WeakMap<object, PurchaserRuntime>();
 export function purchaserRuntimeOf(app: object): PurchaserRuntime | undefined {
   return purchaserRuntimes.get(app);
@@ -265,14 +265,15 @@ export function buildApp(options: AppOptions) {
       frontendDist: options.frontendDist, ...(photo.freeBytes ? { freeBytes: photo.freeBytes } : {}),
     });
     const limits = new UploadLimits(photo.ratePerHour, photo.maxConcurrent, photo.maxPerUser);
-    purchaserRuntimes.set(app, { storage, limits });
+    const serving = new InFlightSlots(photo.serveMaxConcurrent, photo.serveMaxPerUser);
+    purchaserRuntimes.set(app, { storage, limits, serving });
     // 7.4: checked at start; if it fails the API still starts and only the photo routes answer 503.
     app.addHook('onReady', async () => {
       const state = await storage.check();
       if (state !== 'ok') app.log.warn({ photoStorage: state }, 'Bill photo storage is not usable; photo routes answer 503');
     });
     registerPhotoRoutes(app, {
-      pool: options.purchaser.repository.pool, storage, limits, maxBytes: photo.maxBytes, bodyDeadlineMs: photo.bodyDeadlineMs,
+      pool: options.purchaser.repository.pool, storage, limits, serving, maxBytes: photo.maxBytes, bodyDeadlineMs: photo.bodyDeadlineMs,
       caps: { dailyBytes: photo.dailyBytes, maxUnused: photo.maxUnused, minFreeBytes: photo.minFreeBytes },
     }, authProvider);
   }
@@ -298,6 +299,7 @@ export function buildApp(options: AppOptions) {
         const runtime = purchaserRuntimes.get(app);
         return runtime ? runtime.storage : undefined;
       },
+      photoUploads: () => purchaserRuntimes.get(app)?.limits.state,
       worker: () => {
         const runtime = runtimes.get(app);
         if (!runtime) return undefined;

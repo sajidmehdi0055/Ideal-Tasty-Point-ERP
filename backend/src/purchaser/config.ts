@@ -20,11 +20,14 @@ export interface PurchaserPhotoConfig {
   maxUnused: number;
   dailyBytes: number;
   minFreeBytes: number;
+  /** Photos served at once, server-wide and per user (21, Security MINOR-1; fixed, not read from the environment). */
+  serveMaxConcurrent: number;
+  serveMaxPerUser: number;
 }
 
 export const PHOTO_DEFAULTS: Omit<PurchaserPhotoConfig, 'photoDir'> = {
   maxBytes: DB_MAX_PHOTO_BYTES, ratePerHour: 60, maxConcurrent: 2, maxPerUser: 1, bodyDeadlineMs: 60_000, maxUnused: 12,
-  dailyBytes: DB_DAILY_BYTES, minFreeBytes: 5_368_709_120,
+  dailyBytes: DB_DAILY_BYTES, minFreeBytes: 5_368_709_120, serveMaxConcurrent: 8, serveMaxPerUser: 4,
 };
 
 export class PurchaserConfigError extends Error {}
@@ -60,5 +63,6 @@ export function loadPurchaserConfig(env: NodeJS.ProcessEnv): PurchaserPhotoConfi
     photoDir: v.PURCHASER_PHOTO_DIR ?? null, maxBytes: v.PURCHASER_PHOTO_MAX_BYTES, ratePerHour: v.PURCHASER_PHOTO_RATE_PER_HOUR,
     maxConcurrent: v.PURCHASER_PHOTO_MAX_CONCURRENT, maxPerUser: v.PURCHASER_PHOTO_MAX_PER_USER, bodyDeadlineMs: v.PURCHASER_PHOTO_BODY_DEADLINE_MS,
     maxUnused: v.PURCHASER_PHOTO_MAX_UNUSED, dailyBytes: v.PURCHASER_PHOTO_DAILY_BYTES, minFreeBytes: v.PURCHASER_PHOTO_MIN_FREE_BYTES,
+    serveMaxConcurrent: PHOTO_DEFAULTS.serveMaxConcurrent, serveMaxPerUser: PHOTO_DEFAULTS.serveMaxPerUser,
   };
 }
