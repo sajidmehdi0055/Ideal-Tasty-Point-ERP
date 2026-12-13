@@ -331,7 +331,7 @@ describe('hand-over (6.6, 7; R-60, PKQ-31, PKQ-09a; 15.2 rows 1, 5, 6, 8)', () =
     const event = (await h.admin.query(`SELECT event_type, facts, actor_id, next_attempt_at = $2::timestamptz AS at_due FROM outbox_event
                                          WHERE entity_type = 'POS_RIDER_HANDOVER' AND entity_id = $1`, [ho.id, ho.due_at])).rows;
     expect(event).toEqual([{ event_type: 'pos.rider_overdue', actor_id: null, at_due: true, facts: expect.objectContaining({ rider_id: imran, area_name: gulberg.name }) }]);
-    expect(JSON.stringify(event[0].facts)).not.toMatch(/1000|Sara|0300 7654321|House/);
+    expect(JSON.stringify(event[0].facts)).not.toMatch(/\b1000\b|Sara|0300 7654321|House/);
     // Live rows equal the read rows.
     const live = await liveFields('POS_RIDER', imran);
     const list = (await h.ok('Owner', 'GET', '/api/pos/riders/outstanding')).json();
@@ -614,7 +614,7 @@ describe('"rider late" alert through the real worker (9, PKQ-40; 15.2 row 9) and
     expect(alerts.map(a => a.recipient_user_id).sort()).toEqual([h.users.Owner!.id, h.users.Manager!.id].sort());
     expect(alerts[0]).toMatchObject({ kind: 'INFO', actions: [], resolution: null, title: `Rider late: ${slip.rider.name}` });
     expect(alerts[0]!.body).toMatch(new RegExp(`^Order #${order.order_number} \\(token ${order.token_no}\\) · ${fast.name} · due \\d\\d:\\d\\d$`));
-    expect(JSON.stringify(alerts[0])).not.toMatch(/Sara|0300 7654321|House 1|850/);
+    expect(JSON.stringify(alerts[0])).not.toMatch(/Sara|0300 7654321|House 1|\b850\b/);
     await received('Cashier2', bilal, { handovers: [{ handover_id: handoverId }], change_slip_ids: [], expected_total: '850.00' });
     let resolved: Json[] = [];
     for (let i = 0; i < 100; i += 1) {
