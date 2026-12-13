@@ -1,5 +1,6 @@
 import type { PickedItem } from './RecipeItemPicker';
 import { baseOf, checkLineQuantity, CHANGE_NOTE_MAX, CHANGE_NOTE_MIN, multiplyText } from './lines';
+import { parseQuantity } from '../stock/quantity';
 import { cleanFreeText, freeTextError } from './text';
 import type { Money, RecipeLine, RecipeSaveBody } from './types';
 
@@ -10,6 +11,11 @@ export interface EditorLine {
   /** null = the item's base unit. */
   packId: string | null;
   quantity: string;
+  /**
+   * QA M1: a pack line of the version being edited, as stored (its pack,
+   * factor and base quantity). Cleared as soon as the user edits the line.
+   */
+  stored?: { packId: string; factor: string; quantityBase: string } | undefined;
 }
 
 /** A unit choice of an item: its base unit (factor 1) or an active pack. */
@@ -41,11 +47,40 @@ export function pickedOf(line: Pick<RecipeLine, 'item_id' | 'item_code' | 'item_
   return { id: line.item_id, code: line.item_code, name: line.item_name, type: line.item_type, base_uom: line.base_uom };
 }
 
-/** Lines of a saved version, optionally × a multiplier (5.4 "Copy from…"). */
-export function linesFromVersion(lines: RecipeLine[], multiplier: bigint | null = null): EditorLine[] {
+/**
+ * Lines of a saved version, optionally × a multiplier (5.4 "Copy from…").
+ * `keepStored`: the version being edited — its pack lines remember their
+ * stored factor and base quantity (QA M1, packChangeOf).
+ */
+export function linesFromVersion(lines: RecipeLine[], multiplier: bigint | null = null, keepStored = false): EditorLine[] {
   return lines.map(line =>
-    newLine({ item: pickedOf(line), packId: line.pack_variant_id, quantity: multiplier === null ? trimQuantity(line.quantity) : multiplyText(line.quantity, multiplier) }),
+    newLine({
+      item: pickedOf(line),
+      packId: line.pack_variant_id,
+      quantity: multiplier === null ? trimQuantity(line.quantity) : multiplyText(line.quantity, multiplier),
+      ...(keepStored && line.pack_variant_id
+        ? { stored: { packId: line.pack_variant_id, factor: line.conversion_factor, quantityBase: line.quantity_base } }
+        : {}),
+    }),
   );
+}
+
+/**
+ * QA M1: an untouched pack line of the version being edited whose pack has
+ * another factor now. The editor shows its stored base quantity and saves it
+ * in the item's base unit with that quantity, so nothing changes unless the
+ * user edits the line. Null while the pack's current factor is unknown or
+ * equal.
+ */
+export function packChangeOf(line: EditorLine, packs: PackOption[] | undefined): { was: string; now: string; quantityBase: string } | null {
+  const stored = line.stored;
+  if (!stored || line.packId !== stored.packId) return null;
+  const now = packs?.find(pack => pack.id === stored.packId)?.factor;
+  if (now === undefined) return null;
+  const current = parseQuantity(now);
+  const saved = parseQuantity(stored.factor);
+  if (current === null || saved === null || current === saved) return null;
+  return { was: stored.factor, now, quantityBase: stored.quantityBase };
 }
 
 /** "0.180000" → "0.18" for the input. */
@@ -99,8 +134,14 @@ export interface FormErrors {
   note?: string;
 }
 
-/** The PUT body (8.2 `RecipeSaveBody`), or the errors to show. */
-export function buildBody(state: FormState, baseVersionId: string | null): { body: RecipeSaveBody } | { errors: FormErrors } {
+/**
+ * The PUT body (8.2 `RecipeSaveBody`), or the errors to show. `keptBase`:
+ * line key -> stored base quantity of an untouched line whose pack changed
+ * (packChangeOf), sent in the item's base unit.
+ */
+export function buildBody(
+  state: FormState, baseVersionId: string | null, keptBase: ReadonlyMap<string, string> = new Map(),
+): { body: RecipeSaveBody } | { errors: FormErrors } {
   const filled = state.lines.filter(line => !isBlank(line));
   const errors: FormErrors = {};
   const perLine = lineErrors(state.lines, { includeEmpty: true });
@@ -119,7 +160,12 @@ export function buildBody(state: FormState, baseVersionId: string | null): { bod
   return {
     body: {
       base_version_id: baseVersionId,
-      lines: filled.map(line => ({ item_id: line.item?.id ?? '', pack_variant_id: line.packId, quantity: line.quantity.trim() })),
+      lines: filled.map(line => {
+        const kept = keptBase.get(line.key);
+        return kept === undefined
+          ? { item_id: line.item?.id ?? '', pack_variant_id: line.packId, quantity: line.quantity.trim() }
+          : { item_id: line.item?.id ?? '', pack_variant_id: null, quantity: trimQuantity(kept) };
+      }),
       ...(filled.length === 0 ? { uses_no_stock: true } : {}),
       ...(note ? { change_note: note } : {}),
     },

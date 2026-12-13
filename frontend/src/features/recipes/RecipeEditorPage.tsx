@@ -5,7 +5,7 @@ import { CircleAlertIcon, InfoIcon, PlusIcon } from '../../design-system/icons';
 import { ApiError } from '../../lib/api-client';
 import { useCan } from '../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
-import { formatDate, unitLabel } from '../../lib/format';
+import { formatDate, formatQuantity, unitLabel } from '../../lib/format';
 import { newIdempotencyKey } from '../stock/receiving/idempotency';
 import { useNotifications } from '../notifications/NotificationsProvider';
 import { getRecipe, getRecipeRates, listItemPacks, saveRecipe } from './api';
@@ -16,6 +16,7 @@ import {
   lineErrors as liveLineErrors,
   linesFromVersion,
   newLine,
+  packChangeOf,
   previewBase,
   type EditorLine,
   type FormErrors,
@@ -23,7 +24,7 @@ import {
   type PackOption,
   type Rate,
 } from './editor-model';
-import { costText, lineCostPaisa, MAX_RECIPE_LINES, packLabelOf, quantityLabel, rateText, totalCost, totalText, CHANGE_NOTE_MAX } from './lines';
+import { costText, lineCostPaisa, MAX_RECIPE_LINES, packLabelOf, quantityLabel, rateText, storedBase, totalCost, totalText, CHANGE_NOTE_MAX } from './lines';
 import { ageText, describeRecipeError, roleLabel, sinceText, targetTitle } from './messages';
 import { RecipeHistory } from './RecipeHistory';
 import { RecipeItemPicker } from './RecipeItemPicker';
@@ -221,7 +222,7 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
   const editable = detail.save_mode !== null && waiting === null;
   const [lines, setLines] = useState<EditorLine[]>(() => {
     if (initialLines) return initialLines;
-    const saved = linesFromVersion(active?.lines ?? []);
+    const saved = linesFromVersion(active?.lines ?? [], null, true);
     return editable && saved.length === 0 ? [newLine()] : saved;
   });
   const [usesNoStock, setUsesNoStock] = useState(false);
@@ -230,6 +231,8 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
   const [formError, setFormError] = useState<{ text: string; stale?: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
   const [copying, setCopying] = useState(false);
+  /** QA M3: the line whose item picker takes the focus (a row added with Enter). */
+  const [focusKey, setFocusKey] = useState<string | null>(null);
   /** One Idempotency-Key per form; kept until success or until the body changes (8.1). */
   const attempt = useRef<{ key: string; body: string } | null>(null);
 
@@ -279,7 +282,8 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
   const baseVersionId = active?.id ?? null;
 
   function update(key: string, patch: Partial<EditorLine>) {
-    setLines(current => current.map(line => (line.key === key ? { ...line, ...patch } : line)));
+    // An edited line is the user's own: it no longer keeps its stored base quantity (QA M1).
+    setLines(current => current.map(line => (line.key === key ? { ...line, ...patch, stored: undefined } : line)));
     setErrors(current => {
       if (!current.lines?.[key]) return current;
       const next = { ...current.lines };
@@ -289,8 +293,11 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
     setFormError(null);
   }
 
-  function addLine() {
-    setLines(current => (current.length >= MAX_RECIPE_LINES ? current : [...current, newLine()]));
+  function addLine(focus = false) {
+    if (lines.length >= MAX_RECIPE_LINES) return;
+    const line = newLine();
+    setLines(current => (current.length >= MAX_RECIPE_LINES ? current : [...current, line]));
+    if (focus) setFocusKey(line.key);
   }
 
   function applyServerError(error: unknown) {
@@ -357,7 +364,12 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!editable || saving) return;
-    const built = buildBody({ lines, usesNoStock, note }, baseVersionId);
+    const kept = new Map<string, string>();
+    for (const line of lines) {
+      const change = line.item ? packChangeOf(line, packs.get(line.item.id)) : null;
+      if (change) kept.set(line.key, change.quantityBase);
+    }
+    const built = buildBody({ lines, usesNoStock, note }, baseVersionId, kept);
     if ('errors' in built) {
       setErrors(built.errors);
       setFormError(built.errors.form ? { text: built.errors.form } : null);
@@ -385,9 +397,10 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
   }
 
   const costRows = lines.map(line => {
-    const base = line.item ? previewBase(line, packs.get(line.item.id), savedFactors) : null;
+    const packChange = line.item ? packChangeOf(line, packs.get(line.item.id)) : null;
+    const base = !line.item ? null : packChange ? storedBase({ quantity_base: packChange.quantityBase }) : previewBase(line, packs.get(line.item.id), savedFactors);
     const rate = line.item ? rates.get(line.item.id) : undefined;
-    return { line, base, rate };
+    return { line, base, rate, packChange };
   });
   const total = totalCost(costRows.filter(row => row.line.item).map(row => ({ base: row.base, rate: row.rate?.rate_per_base })));
 
@@ -422,7 +435,7 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
             </tr>
           </thead>
           <tbody>
-            {costRows.map(({ line, base, rate }, index) => {
+            {costRows.map(({ line, base, rate, packChange }, index) => {
               const errs = shownErrors[line.key];
               const options = line.item ? packs.get(line.item.id) : undefined;
               const savedPack = line.packId ? knownPacks.get(line.packId) : undefined;
@@ -437,6 +450,7 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
                         onChange={item => update(line.key, { item, packId: null })}
                         error={errs?.item}
                         disabled={saving}
+                        autoFocus={line.key === focusKey}
                       />
                     ) : (
                       <span className="font-medium text-ink">
@@ -465,6 +479,12 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
                           ))}
                         </select>
                         {errs?.unit ? <p role="alert" className="mt-1 text-xs font-medium text-danger-600">{errs.unit}</p> : null}
+                        {packChange ? (
+                          <p className="mt-1 text-xs font-medium text-warning-700" data-testid={`pack-changed-${index}`}>
+                            Pack changed since this version (was {formatQuantity(packChange.was).text}, now {formatQuantity(packChange.now).text}) — quantity kept as{' '}
+                            {quantityLabel(storedBase({ quantity_base: packChange.quantityBase }), line.item.base_uom)} base
+                          </p>
+                        ) : null}
                       </>
                     ) : (
                       <span className="text-ink-secondary">{line.item ? (line.packId ? savedPack?.label ?? 'pack' : unitLabel(line.item.base_uom)) : '—'}</span>
@@ -483,7 +503,8 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
                             // 12.2: Enter adds a row.
                             if (event.key === 'Enter') {
                               event.preventDefault();
-                              if (index === lines.length - 1) addLine();
+                              // QA M3: and the new row's item picker takes the focus.
+                              if (index === lines.length - 1) addLine(true);
                             }
                           }}
                           disabled={saving}
@@ -548,7 +569,7 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
       {editable ? (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="secondary" size="sm" onClick={addLine} disabled={saving || lines.length >= MAX_RECIPE_LINES}>
+            <Button variant="secondary" size="sm" onClick={() => addLine()} disabled={saving || lines.length >= MAX_RECIPE_LINES}>
               <PlusIcon className="h-3.5 w-3.5" />
               Add line
             </Button>

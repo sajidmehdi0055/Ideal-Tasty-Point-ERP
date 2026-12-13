@@ -9,6 +9,8 @@ import {
   CHEESE_015,
   detail,
   DOUGH,
+  line,
+  PACK_BOX10,
   rcpRoutes,
   ROW_MEDIUM,
   TARGET_MEDIUM,
@@ -63,8 +65,9 @@ describe('Recipe editor (12.2)', () => {
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Unit, line 1' }), 'pv-box10');
     await user.type(screen.getByRole('textbox', { name: 'Quantity, line 1' }), '0.1');
     expect(screen.getByTestId('base-0')).toHaveTextContent('= 1 pcs');
-    // Enter in the quantity adds a row.
+    // Enter in the quantity adds a row and puts the cursor in its item picker (QA M3).
     await user.keyboard('{Enter}');
+    expect(screen.getByRole('combobox', { name: 'Stock item, line 2' })).toHaveFocus();
     await pickItem(user, 2, 'box', /Pizza box/);
     expect(await screen.findByText(/already on line 1/)).toBeInTheDocument();
     await pickItem(user, 2, 'chee', /Mozzarella cheese/);
@@ -319,5 +322,49 @@ describe('Recipe editor (12.2)', () => {
     const diff = await screen.findByTestId('recipe-diff');
     expect(within(diff).getByTestId('diff-item-cheese')).toHaveAttribute('data-kind', 'changed');
     expect(within(diff).getByTestId('diff-item-box')).toHaveAttribute('data-kind', 'added');
+  });
+
+  it('QA M1: a pack whose factor changed since the version keeps the stored base quantity; saving another edit leaves it unchanged', async () => {
+    // v3 holds cheese as 0.1 block of 2 kg = 0.2 kg; the block is now 2.5 kg.
+    const cheeseBlock = line({
+      line_no: 2, item_id: 'item-cheese', item_code: 'RM-010', item_name: 'Mozzarella cheese', item_type: 'RAW_MATERIAL', base_uom: 'KG',
+      pack_variant_id: 'pv-block', pack_label: 'BLOCK of 2 kg', quantity: '0.100000', conversion_factor: '2.000000', quantity_base: '0.200000',
+    });
+    const block25 = { ...PACK_BOX10, id: 'pv-block', item_id: 'item-cheese', item_code: 'RM-010', item_name: 'Mozzarella cheese', base_uom: 'KG', pack_uom_name: 'BLOCK', conversion_factor: '2.500000' };
+    const bodies: RecipeSaveBody[] = [];
+    stubApi(
+      rcpRoutes({
+        'GET /api/inventory/recipes/size-tikka-l': () => json(detail({ active: version({ lines: [DOUGH, cheeseBlock] }) })),
+        'GET /api/inventory/pack-variants': ({ url }) => json(url.searchParams.get('item_id') === 'item-cheese' ? [block25] : []),
+        'PUT /api/inventory/recipes/size-tikka-l': ({ body }) => {
+          bodies.push(body as RecipeSaveBody);
+          return apiError(409, 'RECIPE_UNCHANGED', 'Nothing changed');
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    renderRcp(MANAGER_NO_COST, '/stock/recipes/size-tikka-l');
+    expect(await screen.findByTestId('pack-changed-1')).toHaveTextContent('Pack changed since this version (was 2, now 2.5) — quantity kept as 0.2 kg base');
+    expect(screen.getByTestId('base-1')).toHaveTextContent('= 0.2 kg');
+    // Edit only the dough line and save: the cheese line goes in its base unit with the stored 0.2 kg.
+    const dough = screen.getByRole('textbox', { name: 'Quantity, line 1' });
+    await user.clear(dough);
+    await user.type(dough, '2');
+    await user.type(screen.getByLabelText(/Reason for the change/), 'Bigger dough');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]!.lines).toEqual([
+      { item_id: 'item-dough', pack_variant_id: null, quantity: '2' },
+      { item_id: 'item-cheese', pack_variant_id: null, quantity: '0.2' },
+    ]);
+    // Editing the cheese line itself takes the pack at its current factor (the warning goes).
+    const cheese = screen.getByRole('textbox', { name: 'Quantity, line 2' });
+    await user.clear(cheese);
+    await user.type(cheese, '0.1');
+    expect(screen.queryByTestId('pack-changed-1')).not.toBeInTheDocument();
+    expect(screen.getByTestId('base-1')).toHaveTextContent('= 0.25 kg');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]!.lines[1]).toEqual({ item_id: 'item-cheese', pack_variant_id: 'pv-block', quantity: '0.1' });
   });
 });

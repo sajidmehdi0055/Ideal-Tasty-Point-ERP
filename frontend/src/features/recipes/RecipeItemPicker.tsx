@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { unitLabel } from '../../lib/format';
 import { listItems } from '../items/api';
 import { describeStockError } from '../stock/format';
@@ -48,14 +48,21 @@ export function RecipeItemPicker({
   label,
   error,
   disabled = false,
+  autoFocus = false,
 }: {
   value: PickedItem | null;
   onChange: (item: PickedItem | null) => void;
   label: string;
   error?: string | undefined;
   disabled?: boolean;
+  /** Focus the input when it mounts with true or turns true (a row added with Enter, QA M3). */
+  autoFocus?: boolean;
 }) {
   const listId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (autoFocus) inputRef.current?.focus();
+  }, [autoFocus]);
   const [text, setText] = useState(value ? `${value.name} · ${value.code}` : '');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
@@ -118,6 +125,7 @@ export function RecipeItemPicker({
     <div className="relative">
       <div className="flex items-center gap-1.5">
         <input
+          ref={inputRef}
           type="text"
           role="combobox"
           aria-label={label}
