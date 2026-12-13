@@ -215,7 +215,7 @@ function TicketCardImpl({
       data-status={ticket.status}
       className={`flex flex-col overflow-hidden rounded-card border-2 bg-canvas shadow-card ${
         ticket.cancel_alert ? 'border-danger-solid' : late ? 'border-danger-solid' : 'border-line-strong'
-      } ${pending ? 'opacity-80' : ''} ${cancelledTicket ? 'grayscale' : ''}`}
+      } ${pending ? 'opacity-80' : ''} ${cancelledTicket ? 'bg-canvas-sunken' : ''}`}
     >
       <header className={`flex flex-col gap-1 px-3 py-2 ${late ? 'bg-danger-solid text-on-action' : 'bg-canvas-sunken text-ink'}`}>
         <div className="flex items-start justify-between gap-2">
@@ -254,7 +254,7 @@ function TicketCardImpl({
         </div>
       ) : null}
       {ticket.lines ? (
-        <ul className="flex flex-1 flex-col divide-y divide-line">
+        <ul className={`flex flex-1 flex-col divide-y divide-line ${cancelledTicket ? 'opacity-60 grayscale' : ''}`} data-testid="ticket-lines">
           {ticket.lines.map(line => (
             <TicketLine
               key={line.id}

@@ -105,7 +105,7 @@ describe('cancellations on the department screen (14.5)', () => {
     const stub = setup(kdsBoard({ open: [cancelled] }), { 'POST /api/kds/tickets/ticket-1/ack-cancel': () => json({ ticket: null }) });
     await renderStation();
     const ticket = card('Token 23');
-    expect(ticket).toHaveClass('grayscale');
+    expect(within(ticket).getByTestId('ticket-lines')).toHaveClass('grayscale');
     expect(within(ticket).getByTestId('cancel-band')).toHaveTextContent('ORDER CANCELLED: 2 × Chicken Tikka Pizza Medium');
     expect(within(ticket).queryByRole('button', { name: /READY/ })).not.toBeInTheDocument();
     await userEvent.click(within(ticket).getByRole('button', { name: 'SEEN: Token 23' }));
