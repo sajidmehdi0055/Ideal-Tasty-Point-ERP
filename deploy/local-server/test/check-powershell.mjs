@@ -31,8 +31,9 @@
  *     docker compose down / rm / volume commands, no Remove-Item except the one line that
  *     deletes .local\setup-done.stamp (for -Reset), no .Delete( / ::Delete(, no delete aliases
  *     (del, erase, rd, rmdir, ri, rm), no docker compose call at all (compose reads backend/.env).
- * 10. Every robocopy call passes /XJ (PUR-1 build review Security MINOR-2: a junction or symbolic
- *     link in the photo folder is never followed or copied).
+ * 10. Every robocopy call passes /XJ on the same line (PUR-1 build review Security MINOR-2: a junction
+ *     or symbolic link in the photo folder is never followed or copied). A call is "& robocopy",
+ *     "-FilePath robocopy(.exe)" quoted or not, "Start-Process ... robocopy" or robocopy starting a line.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -288,8 +289,14 @@ for (const file of files) {
   });
 
   // 10. robocopy never follows a junction or symbolic link.
-  // A call is "& robocopy", "-FilePath 'robocopy.exe'" or robocopy at the start of a line (a message text naming it is not).
-  const robocopyCall = /&\s*['"]?robocopy(\.exe)?\b|-FilePath\s+['"]robocopy(\.exe)?['"]|^\s*robocopy(\.exe)?\s/i;
+  // A call is "& robocopy", "-FilePath robocopy.exe" (quoted or not), "Start-Process robocopy" (any form, re-check nit)
+  // or robocopy at the start of a line (a message text naming it is not). /XJ must be on the same line.
+  const robocopyCall = new RegExp([
+    /&\s*['"]?robocopy(\.exe)?\b/.source,
+    /-FilePath(\s+|:\s*)['"]?robocopy(\.exe)?(['"\s]|$)/.source,
+    /\bStart-Process\b[^\n]*\brobocopy(\.exe)?\b/.source,
+    /^\s*robocopy(\.exe)?\s/.source,
+  ].join('|'), 'i');
   text.split('\n').forEach((lineText, index) => {
     if (/^\s*#/.test(lineText) || !code.split('\n')[index]?.trim()) return;
     if (robocopyCall.test(lineText) && !/['"\s]\/XJ['"\s]/i.test(`${lineText} `)) {

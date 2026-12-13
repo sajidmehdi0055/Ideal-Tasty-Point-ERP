@@ -131,9 +131,6 @@ function Get-ReparseTarget($Item) {
     return $null
 }
 
-# Real path of $Path: each existing part that is a junction or symbolic link is
-# replaced by its target (also links inside the target), so a link cannot hide that
-# a folder is inside the project. Parts that do not exist yet are kept as they are.
 # Real files below a folder, counted without ever entering a junction or symbolic link (PUR-1 build
 # review Security MINOR-2; the same walk as Get-ItpPhotoFileCount in deploy/local-server/common.ps1).
 function Get-PhotoFileCount([string]$Root) {
@@ -155,6 +152,9 @@ function Get-PhotoFileCount([string]$Root) {
     return $count
 }
 
+# Real path of $Path: each existing part that is a junction or symbolic link is
+# replaced by its target (also links inside the target), so a link cannot hide that
+# a folder is inside the project. Parts that do not exist yet are kept as they are.
 function Resolve-RealPath([string]$Path) {
     $pending = [System.IO.Path]::GetFullPath($Path)
     for ($hops = 0; $hops -le 32; $hops++) {
