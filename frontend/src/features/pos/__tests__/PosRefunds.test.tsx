@@ -5,9 +5,10 @@ import type { ReactNode } from 'react';
 import { renderWithAuth } from '../../../test/auth';
 import { apiError, json, stubApi } from '../../catalog-settings/__tests__/fetch-routes';
 import { lastRefundDate, RefundDialog, refundTooOld } from '../approvals/RefundDialog';
+import { BillReceipt } from '../pay/receipt/Receipts';
 import { RefundSlips } from '../pay/receipt/RefundSlip';
 import { approvalRequest, paidBill, paidPos5Order, refundOf, refundReceipt } from './pos5-fixtures';
-import { shiftDetail } from './pos3-fixtures';
+import { GST_EXCL, receipt, shiftDetail } from './pos3-fixtures';
 import type { Bill } from '../types';
 
 /* POS-5 refund of a paid bill (pos-5-contract 14.4, 13): bill 1201 = Cash 1 050 + Card 1 000 + Credit 500. */
@@ -190,5 +191,39 @@ describe('Refund slip (13)', () => {
     render(<RefundSlips receipt={refundReceipt({ duplicate: true })} />);
     expect(screen.getAllByTestId('refund-slip')).toHaveLength(1);
     expect(screen.getByTestId('refund-duplicate')).toBeInTheDocument();
+  });
+});
+
+describe('Bill receipt with POS-5 figures (13)', () => {
+  it('prints the line and order discounts above the tax on the discounted base; no reason', () => {
+    const tax = GST_EXCL.tax!;
+    render(
+      <BillReceipt
+        receipt={receipt({
+          subtotal: '1350.00', tax: { ...tax, amount: '180.00' }, total: '1305.00',
+          discounts: [{ label: 'Discount · Pizza Large', amount: '100.00' }, { label: 'Discount 10 %', amount: '125.00' }],
+        })}
+      />,
+    );
+    const text = screen.getByTestId('receipt').textContent ?? '';
+    expect(text).toContain('Subtotal1,350Discount · Pizza Large-100Discount 10 %-125GST 16%180TOTAL1,305');
+    expect(text).not.toContain('Regular customer');
+  });
+
+  it('the unpaid bill shows "Cancelled items"; the paid receipt prints the subtotal as items − cancelled', () => {
+    const { unmount } = render(<BillReceipt receipt={receipt({ kind: 'UNPAID_BILL', bill_number: null, subtotal: '3400.00', cancelled_total: '2550.00', total: '850.00', payments: [] })} />);
+    expect(screen.getByTestId('receipt')).toHaveTextContent('Subtotal3,400Cancelled items-2,550');
+    unmount();
+    render(<BillReceipt receipt={receipt({ subtotal: '3400.00', cancelled_total: '2550.00', total: '850.00' })} />);
+    expect(screen.getByTestId('receipt')).toHaveTextContent('Subtotal850');
+    expect(screen.getByTestId('receipt')).not.toHaveTextContent('Cancelled items');
+  });
+
+  it('a reprint of a refunded bill: "REFUNDED" in full, "Refunded Rs 500 (Refund 12)" in part', () => {
+    const { unmount } = render(<BillReceipt receipt={receipt({ duplicate: true, reprint_no: 1 })} refunds={{ total: '850.00', refunded_total: '850.00', refunds: [refundOf()] }} />);
+    expect(screen.getByTestId('receipt-refunded')).toHaveTextContent('REFUNDED');
+    unmount();
+    render(<BillReceipt receipt={receipt({ duplicate: true, reprint_no: 2 })} refunds={{ total: '2550.00', refunded_total: '500.00', refunds: [refundOf()] }} />);
+    expect(screen.getByTestId('receipt-refunded')).toHaveTextContent('Refunded Rs 500 (Refund 12)');
   });
 });

@@ -499,7 +499,8 @@ function PaymentBlock({
     try {
       const answer = await reprintBill(billId);
       setBill(answer.bill);
-      actions.print(<BillReceipt receipt={answer.receipt} />);
+      // POS-5 (13): a reprint of a refunded bill carries "REFUNDED" / "Refunded Rs 300 (Refund 12)".
+      actions.print(<BillReceipt receipt={answer.receipt} refunds={answer.bill} />);
     } catch (error) {
       setProblem(describePosError(error));
     } finally {
