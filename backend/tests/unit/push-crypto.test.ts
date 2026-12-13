@@ -73,6 +73,26 @@ describe('VAPID, RFC 8292', () => {
       expect(String(error)).not.toContain('not+base64');
     }
   });
+
+  it('pads a short private scalar to 32 bytes, so every generated pair is usable (key-pair flake)', () => {
+    // A real P-256 key whose scalar starts with zero bytes: node:crypto hands it back shorter than 32 bytes.
+    for (const zeros of [1, 2]) {
+      const real = createECDH('prime256v1');
+      real.setPrivateKey(Buffer.concat([Buffer.alloc(zeros), randomBytes(32 - zeros - 1), Buffer.from([1])]));
+      expect(real.getPrivateKey().length).toBe(32 - zeros);
+      const keys = generateVapidKeys(() => ({ generateKeys: () => real.getPublicKey(), getPublicKey: () => real.getPublicKey(), getPrivateKey: () => real.getPrivateKey() }));
+      expect(b(keys.privateKey)).toHaveLength(32);
+      expect(b(keys.privateKey).subarray(0, zeros).equals(Buffer.alloc(zeros))).toBe(true);
+      expect(b(keys.publicKey)).toHaveLength(65);
+      const token = vapidToken('https://fcm.googleapis.com', 'mailto:owner@example.com', vapidPrivateKey(keys), new Date());
+      expect(verifyVapidToken(token, keys.publicKey)).not.toBeNull();
+    }
+    // And many real pairs: every one 32 / 65 bytes (about one in 256 had a short scalar before the fix).
+    for (let i = 0; i < 1500; i += 1) {
+      const keys = generateVapidKeys();
+      expect(b(keys.privateKey).length === 32 && b(keys.publicKey).length === 65).toBe(true);
+    }
+  });
 });
 
 describe('push endpoint allow-list (SSRF guard, 3.2)', () => {
