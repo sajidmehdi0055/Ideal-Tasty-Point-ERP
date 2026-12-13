@@ -40,6 +40,8 @@ const loaders = {
   posOrder: () => import('../features/pos/order'),
   // POS-3 (docs/engineering/pos-3-contract.md 13.1): Shifts, Customers, Credit approvals and Billing setup (My shift is in posOrder).
   posPay: () => import('../features/pos/pay'),
+  // POS-5 (docs/engineering/pos-5-contract.md 14.1): the day-close report has its own chunk.
+  posReport: () => import('../features/pos/reports'),
   kds: () => import('../features/kitchen-screen'),
 } satisfies Record<string, Loader>;
 
@@ -97,6 +99,9 @@ export const Screens = {
   // POS-4 (docs/engineering/pos-4-contract.md 14.1).
   PosRidersPage: screen('posPay', 'RidersPage'),
   PosDeliverySetupPage: screen('posPay', 'DeliverySetupPage'),
+  // POS-5 (docs/engineering/pos-5-contract.md 14.1).
+  PosApprovalsPage: screen('posPay', 'ApprovalsPage'),
+  PosDayReportPage: screen('posReport', 'DayReportPage'),
   KdsPage: screen('kds', 'KdsPage'),
 };
 
@@ -118,7 +123,8 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/admin\/import/, 'dataImport'],
   [/^\/notifications/, 'notificationCentre'],
   [/^\/pos-setup/, 'posMenu'],
-  [/^\/pos\/(shifts|customers|credit-approvals|billing|riders|delivery-setup)/, 'posPay'],
+  [/^\/pos\/(shifts|customers|credit-approvals|billing|riders|delivery-setup|approvals)/, 'posPay'],
+  [/^\/pos\/reports/, 'posReport'],
   [/^\/pos(\/|$)/, 'posOrder'],
   [/^\/kds/, 'kds'],
 ];

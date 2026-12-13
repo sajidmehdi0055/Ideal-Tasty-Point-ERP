@@ -1,0 +1,113 @@
+import { formatTime } from '../../../lib/format';
+import { formatMoney, paisaOf } from '../money';
+import { ORDER_TYPE_LABELS } from '../order/shared';
+import { Lines, Row, S } from '../pay/receipt/Receipts';
+import type { DayReport } from '../types';
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "2026-12-13" → "13 Dec 2026". */
+export function longDate(businessDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(businessDate);
+  return match ? `${Number(match[3])} ${MONTHS[Number(match[2]) - 1] ?? match[2]} ${match[1]}` : businessDate;
+}
+
+const m = (value: string) => (value.startsWith('-') ? `-${formatMoney(value.slice(1))}` : formatMoney(value));
+const Section = ({ title }: { title: string }) => <div style={{ fontWeight: 800, marginTop: '6px', borderBottom: '1px solid #000' }}>{title}</div>;
+
+/**
+ * The 80 mm day summary (docs/engineering/pos-5-contract.md 9.4; POS-3 10.1 mechanism): "DAY REPORT 13 Dec
+ * 2026", opened / closed and by whom; Sales (orders, cancelled, gross, cancelled, discounts, delivery, tax,
+ * SALES bold; by POS, by order type); Money (per method received / refunded / net; collections; tax collected);
+ * Shifts ("POS 1 · Ali  exp 5,465 · cnt 5,465 · diff 0", a difference bold with its note); Actions (counts and
+ * totals, how many after an unpaid-bill print, unused spares as wastage, refunds with card / JazzCash refunded
+ * as cash, charge changes, write-offs); Outstanding (riders with debt, credit); "Printed 23:58 by Ahmed". No item
+ * list (A4 / CSV have it).
+ */
+export function DaySummary80({ report, printedBy, printedAt, header = null, footer = null }: { report: DayReport; printedBy: string; printedAt: string; header?: string | null; footer?: string | null }) {
+  const { day, sales, money, actions, outstanding } = report;
+  const total = sales.total;
+  const totals = actions.totals;
+  return (
+    <div style={S.page} data-testid="day-summary-80">
+      <Lines text={header} title />
+      <div style={{ ...S.center, fontSize: '16px', fontWeight: 800 }}>DAY REPORT {longDate(day.business_date)}</div>
+      <div style={S.center}>
+        Opened {formatTime(day.opened_at)} by {day.opened_by_name}
+      </div>
+      <div style={S.center}>{day.closed_at ? `Closed ${formatTime(day.closed_at)} by ${day.closed_by_name ?? ''}` : `So far · as at ${formatTime(day.as_at)}`}</div>
+
+      <Section title="Sales" />
+      <Row left="Orders" right={String(total.orders)} />
+      <Row left="Orders cancelled" right={String(total.orders_cancelled)} />
+      <Row left="Gross items" right={m(total.gross_items)} />
+      <Row left="Cancelled" right={`-${m(total.cancelled)}`} />
+      <Row left="Discounts" right={`-${m(total.discounts)}`} />
+      <Row left="Delivery" right={m(total.delivery_charges)} />
+      <Row left="Tax" right={m(total.tax)} />
+      <Row left={<strong>SALES</strong>} right={<strong>{m(total.sales_total)}</strong>} style={{ fontSize: '14px' }} />
+      {sales.by_counter.map(row => (
+        <Row key={row.counter_id} left={`  ${row.counter_name}`} right={m(row.sales_total)} />
+      ))}
+      {sales.by_order_type.map(row => (
+        <Row key={row.order_type} left={`  ${ORDER_TYPE_LABELS[row.order_type]}`} right={m(row.sales_total)} />
+      ))}
+      <Row left="Refunds made today" right={`-${m(sales.refunds_today)}`} />
+      <Row left="Sales less refunds" right={m(sales.sales_less_refunds)} />
+
+      <Section title="Money" />
+      {money.by_method.map(method => (
+        <Row key={method.method_id} left={method.method_name} right={`${m(method.received)} / -${m(method.refunded)} / ${m(method.net)}`} />
+      ))}
+      {money.refunded_as_cash.map(entry => (
+        <Row key={entry.method_name} left={`${entry.method_name} refunded as cash`} right={m(entry.amount)} />
+      ))}
+      {money.collections.map(entry => (
+        <Row key={entry.method_name} left={`Collections ${entry.method_name}`} right={m(entry.amount)} />
+      ))}
+      {money.rider_debt_received.map(entry => (
+        <Row key={entry.rider_id} left={`Rider debt paid · ${entry.name}`} right={m(entry.amount)} />
+      ))}
+      <Row left="Tax collected" right={m(money.tax_collected)} />
+
+      <Section title="Shifts" />
+      {money.shifts.map(shift => {
+        const off = shift.difference !== null && paisaOf(shift.difference) !== 0n;
+        return (
+          <div key={shift.shift_id} style={{ fontWeight: off ? 800 : 400 }} data-testid="summary-shift">
+            {shift.counter_name} · {shift.cashier_name} exp {m(shift.expected_cash)} · cnt {shift.counted_cash !== null ? m(shift.counted_cash) : '—'} · diff{' '}
+            {shift.difference !== null ? m(shift.difference) : '—'}
+            {off && shift.close_note ? <div style={{ fontWeight: 400 }}>“{shift.close_note}”</div> : null}
+          </div>
+        );
+      })}
+
+      <Section title="Actions" />
+      <Row left={`Discounts ${actions.discounts.length}${totals.discounts_after_unpaid_print ? ` (${totals.discounts_after_unpaid_print} after unpaid bill)` : ''}`} right={m(totals.discounts)} />
+      <Row
+        left={`Cancellations ${actions.cancellations.length}${totals.cancellations_after_unpaid_print ? ` (${totals.cancellations_after_unpaid_print} after unpaid bill)` : ''}`}
+        right={m(totals.cancelled_before_payment)}
+      />
+      <Row left="Unused spares (wastage)" right={m(totals.unused_spares)} />
+      <Row left={`Refunds ${actions.refunds.length}`} right={m(totals.refunds)} />
+      {paisaOf(totals.refunded_as_cash) > 0n ? <Row left="  Card/JazzCash refunded as cash" right={m(totals.refunded_as_cash)} /> : null}
+      <Row
+        left={`Charge changes ${actions.delivery_charge_changes.length}${totals.charge_reductions_after_unpaid_print ? ` (${totals.charge_reductions_after_unpaid_print} after unpaid bill)` : ''}`}
+        right={`-${m(totals.charge_reductions)}`}
+      />
+      <Row left={`Write-offs ${actions.rider_writeoffs.length}`} right={m(totals.written_off)} />
+
+      <Section title="Outstanding" />
+      <Row left="Riders" right={m(outstanding.riders_total)} />
+      {outstanding.riders.map(rider => (
+        <Row key={rider.rider_id} left={`  ${rider.name}${paisaOf(rider.debt) > 0n ? ` (debt ${m(rider.debt)})` : ''}`} right={m(rider.total)} />
+      ))}
+      <Row left={`Credit owing (${outstanding.credit.customers_owing})`} right={m(outstanding.credit.outstanding)} />
+      <Row left={`Advance (${outstanding.credit.customers_advance})`} right={m(outstanding.credit.advance)} />
+      <hr style={S.rule} />
+      <div style={S.center}>
+        Printed {formatTime(printedAt)} by {printedBy}
+      </div>
+      <Lines text={footer} />
+    </div>
+  );
+}

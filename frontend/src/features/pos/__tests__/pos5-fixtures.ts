@@ -101,7 +101,7 @@ export function approvalRequest(overrides: Partial<ApprovalRequest> = {}): Appro
   };
 }
 
-export const NOW_FIGURES = { stale: false, figures: FIGURES, drawer: null, lines: [], unpaid_bill_printed: null };
+export const NOW_FIGURES: NonNullable<ApprovalRequest['now']> = { stale: false, figures: FIGURES, drawer: null, lines: [], unpaid_bill_printed: null };
 
 export function cancelRequest(overrides: Partial<ApprovalRequest> = {}): ApprovalRequest {
   return approvalRequest({

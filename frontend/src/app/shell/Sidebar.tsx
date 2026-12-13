@@ -292,10 +292,12 @@ export function SidebarRail({ sections, onExpand, expandLabel, expandRef, onLink
 function NavBadge({ path, label }: { path: string; label: string }) {
   const count = useNavBadge(path);
   if (count === 0) return null;
+  // POS-5 (pos-5-contract 14.1): Approvals counts the requests waiting for the user; Riders the late riders.
+  const word = path === '/pos/approvals' ? 'waiting' : 'late';
   return (
-    <span className="shrink-0 rounded-full bg-danger-solid px-1.5 py-0.5 text-[10px] font-bold text-white" data-testid={`nav-badge-${path}`} title={`${label}: ${count} late`}>
+    <span className="shrink-0 rounded-full bg-danger-solid px-1.5 py-0.5 text-[10px] font-bold text-white" data-testid={`nav-badge-${path}`} title={`${label}: ${count} ${word}`}>
       {count > 9 ? '9+' : count}
-      <span className="sr-only"> late</span>
+      <span className="sr-only"> {word}</span>
     </span>
   );
 }

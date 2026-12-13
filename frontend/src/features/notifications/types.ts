@@ -8,7 +8,9 @@ export type NotificationKind = 'ACTION' | 'INFO';
 export type NotificationButton = 'APPROVE' | 'REJECT';
 
 export type ResolutionOutcome =
-  | 'APPROVED' | 'REJECTED' | 'MIXED' | 'NOT_NEEDED' | 'SENT' | 'CLOSED' | 'CANCELLED' | 'RECEIVED' | 'SENT_BACK' | 'FINALISED' | 'SUPERSEDED';
+  | 'APPROVED' | 'REJECTED' | 'MIXED' | 'NOT_NEEDED' | 'SENT' | 'CLOSED' | 'CANCELLED' | 'RECEIVED' | 'SENT_BACK' | 'FINALISED' | 'SUPERSEDED'
+  // POS-5 (pos-5-contract 11): an approval request withdrawn or closed stale; a "rider late" written off.
+  | 'WITHDRAWN' | 'STALE' | 'WRITTEN_OFF';
 
 export interface Resolution {
   outcome: ResolutionOutcome;
@@ -40,7 +42,10 @@ export interface Notification {
    * POS-3 (pos-3-contract 9.2): POS_CREDIT_REQUEST for the credit approval over a customer's limit.
    * POS-4 (pos-4-contract 9.3): POS_RIDER_HANDOVER for "Rider late" (INFO, link only, no amount, no customer).
    */
-  entity_type: 'REQUISITION' | 'TRANSFER' | 'COUNT' | 'STOCK_POSITION' | 'POS_CREDIT_REQUEST' | 'POS_RIDER_HANDOVER';
+  entity_type:
+    | 'REQUISITION' | 'TRANSFER' | 'COUNT' | 'STOCK_POSITION' | 'POS_CREDIT_REQUEST' | 'POS_RIDER_HANDOVER'
+    // POS-5 (pos-5-contract 11): approval requests, the day closed, a rider written off, a card / JazzCash refund paid in cash.
+    | 'POS_APPROVAL_REQUEST' | 'POS_BUSINESS_DAY' | 'POS_RIDER_WRITEOFF' | 'POS_REFUND';
   entity_id: string;
   payload: Record<string, unknown>;
   occurrences: number;
@@ -68,7 +73,14 @@ export const ACTION_PERMISSION: Record<string, PermissionCode> = {
   'requisition.approval_needed': 'requisition.approve',
   // POS-3 (pos-3-contract 9.2): no lock-screen token; the buttons call the normal decision API with the P1a headers.
   'pos.credit_approval_needed': 'pos.credit.approve',
+  // POS-5 (pos-5-contract 11, 14.6): Approve opens the decision dialog first (in-app only, no lock-screen token).
+  'pos.discount_approval_needed': 'pos.discount.approve',
+  'pos.cancel_approval_needed': 'pos.cancel.approve',
+  'pos.refund_approval_needed': 'pos.refund.approve',
 };
+
+/** POS-5: the three approval events of discounts, cancellations and refunds (entity POS_APPROVAL_REQUEST). */
+export const POS_APPROVAL_EVENTS: readonly string[] = ['pos.discount_approval_needed', 'pos.cancel_approval_needed', 'pos.refund_approval_needed'];
 
 /** POS-3: the credit approval over a customer's limit (its payload carries the amounts, O-10). */
 export const CREDIT_APPROVAL_EVENT = 'pos.credit_approval_needed';

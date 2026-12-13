@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { isNewer } from '../../../lib/live';
+import { setNavBadge } from '../../../lib/nav-badges';
 import { formatTime } from '../../../lib/format';
 import { Badge, Button, ErrorState, LoadingState, Modal, NoAccessState, useToast, useToastPlacement } from '../../../design-system/components';
 import { ApiError } from '../../../lib/api-client';
@@ -163,6 +164,11 @@ function PosScreen() {
   }, [startToken, applyStart, resetRiders, canViewRiders]);
   const start = startState.status === 'live' ? startState.start : null;
   const day = start?.day ?? null;
+  // POS-5 (6.3, 14.1): the Approvals badge — requests the caller may decide.
+  const pendingApprovals = start?.pending_approvals ?? null;
+  useEffect(() => {
+    if (pendingApprovals !== null) setNavBadge('/pos/approvals', pendingApprovals);
+  }, [pendingApprovals]);
   const areas = useMemo<DeliveryArea[]>(() => start?.delivery_areas ?? [], [start?.delivery_areas]);
 
   const minuteNow = useMinuteTick();

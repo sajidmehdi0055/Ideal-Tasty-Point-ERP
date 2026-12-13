@@ -12,3 +12,6 @@ export { BillingSetupPage } from './BillingSetupPage';
 export { RidersPage, DeliverySetupPage } from '../riders';
 // The credit approval of a notification (row and page) loads from this chunk too (pos-3-contract 13.8).
 export { CreditNotificationActions, FreshCreditRequest } from './CreditDecision';
+// POS-5 (pos-5-contract 14.1): Approvals (the decision dialog) and the approval notifications' buttons share this chunk.
+export { ApprovalsPage } from '../approvals/ApprovalsPage';
+export { ApprovalNotificationActions, FreshApprovalRequest } from '../approvals/NotificationActions';
