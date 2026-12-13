@@ -20,7 +20,12 @@ import {
   multiplyQuantities,
   todayKarachi,
 } from './helpers';
-import { newIdempotencyKey } from './idempotency';
+import { newIdempotencyKey } from '../../../lib/idempotency';
+import { getReceivable } from '../../purchaser/api';
+import { money as formatMoney } from '../../purchaser/format';
+import { RECEIVE_TEXT } from '../../purchaser/messages';
+import type { ReceivablePurchases } from '../../purchaser/types';
+import { NoBillBadge, PhotoStrip, PurchaseDates } from '../../purchaser/ui';
 import type { PackLookup } from './pack-lookup';
 import { PurchaseOrderSelect } from './PurchaseOrderSelect';
 import { SupplierSelect } from './SupplierSelect';
@@ -89,6 +94,12 @@ interface ReceiveGoodsDialogProps {
   canViewPurchaseOrders: boolean;
   /** Opens the form on this purchase order (`/receiving?po=<id>`). */
   initialPoId?: string | undefined;
+  /**
+   * PUR-1 (pur-1-contract 6.4, 13.7; receipt.create): with a PO chosen, the
+   * "Purchaser entries" panel — the PO's submitted purchaser purchases with
+   * their bill photos, every entry unticked until the Store Keeper ticks it.
+   */
+  showPurchaserEntries?: boolean | undefined;
   onSaved: (saved: ReceiptSaved) => void;
   onClose: () => void;
 }
@@ -117,6 +128,7 @@ export function ReceiveGoodsDialog({
   items,
   canViewPurchaseOrders,
   initialPoId,
+  showPurchaserEntries = false,
   onSaved,
   onClose,
 }: ReceiveGoodsDialogProps) {
@@ -139,6 +151,10 @@ export function ReceiveGoodsDialog({
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
+  // PUR-1: the PO's purchaser entries (8.13) and the ones ticked as arrived (none by default, review MINOR-8).
+  const [receivable, setReceivable] = useState<Loadable<ReceivablePurchases['purchases']> | null>(null);
+  const [receivableRetry, setReceivableRetry] = useState(0);
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set());
 
   const ensureItems = items.ensure;
 
@@ -195,6 +211,24 @@ export function ReceiveGoodsDialog({
     };
   }, [poId, poRetry, ensureItems]);
 
+  useEffect(() => {
+    if (!showPurchaserEntries || mode !== 'po' || !poId) return undefined;
+    let ignore = false;
+    getReceivable(poId)
+      .then(answer => {
+        if (ignore) return;
+        setReceivable({ status: 'live', value: answer.purchases });
+        // A tick on an entry that is no longer waiting goes away.
+        setTicked(current => new Set([...current].filter(id => answer.purchases.some(entry => entry.id === id))));
+      })
+      .catch((error: unknown) => {
+        if (!ignore) setReceivable({ status: 'error', message: describeStockError(error) });
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [showPurchaserEntries, mode, poId, receivableRetry]);
+
   const locationById = useMemo(() => new Map(locations.map(location => [location.id, location])), [locations]);
   const activeLocationRows = orderLocationTree(locations).filter(row => row.location.active);
   const supplierList = suppliers.status === 'live' ? suppliers.value : [];
@@ -230,12 +264,16 @@ export function ReceiveGoodsDialog({
     setPoInputs({});
     setSupplierId('');
     setDirectLines([newDirectLine()]);
+    setReceivable(null);
+    setTicked(new Set());
     clearErrors();
   }
 
   function choosePo(id: string) {
     setPoId(id);
     setPo(id ? { status: 'loading' } : null);
+    setReceivable(id && showPurchaserEntries ? { status: 'loading' } : null);
+    setTicked(new Set());
     setPoInputs({});
     setSupplierId('');
     clearErrors();
@@ -276,6 +314,31 @@ export function ReceiveGoodsDialog({
   }
 
   const supplierName = (id: string) => supplierList.find(supplier => supplier.id === id)?.name ?? '';
+  const receivableList = useMemo(() => (receivable?.status === 'live' ? receivable.value : []), [receivable]);
+  const tickedIds = receivableList.filter(entry => ticked.has(entry.id)).map(entry => entry.id);
+  /** Per pack: what the ticked purchaser entries say ("Purchaser: 10 @ 450", 6.4). */
+  const purchaserByPack = useMemo(() => {
+    const map = new Map<string, { quantity: bigint; parts: { quantity: string; rate: string }[] }>();
+    for (const entry of receivableList) {
+      if (!ticked.has(entry.id)) continue;
+      for (const line of entry.lines) {
+        const current = map.get(line.pack_variant_id) ?? { quantity: 0n, parts: [] };
+        current.quantity += parseQuantity(line.quantity) ?? 0n;
+        current.parts.push({ quantity: line.quantity, rate: line.rate });
+        map.set(line.pack_variant_id, current);
+      }
+    }
+    return map;
+  }, [receivableList, ticked]);
+
+  function toggleTick(id: string, on: boolean) {
+    setTicked(current => {
+      const next = new Set(current);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
   const location = locationById.get(locationId);
   const locationLabel = location ? locationPath(location, locationById) : '';
 
@@ -365,6 +428,8 @@ export function ReceiveGoodsDialog({
       ...(billNo.trim() ? { supplier_bill_no: billNo.trim() } : {}),
       ...(mode === 'po' && order ? { purchase_order_id: order.id } : {}),
       lines,
+      // PUR-1 9.3: only the ticked entries, in the panel's order; left out when none is ticked.
+      ...(mode === 'po' && order && tickedIds.length > 0 ? { purchaser_purchase_ids: tickedIds } : {}),
     };
     return { errors: next, body, keys };
   }
@@ -434,6 +499,10 @@ export function ReceiveGoodsDialog({
         return;
       case 'PURCHASE_ORDER_NOT_FOUND':
         setErrors({ po: `This purchase order was not found in your branch. ${suffix}` });
+        return;
+      case 'PURCHASE_NOT_RECEIVABLE':
+        setFormError(`${RECEIVE_TEXT.notReceivable} ${suffix}`);
+        setReceivableRetry(token => token + 1);
         return;
       case 'PO_SUPPLIER_MISMATCH':
       case 'PO_LINE_MISMATCH':
@@ -585,6 +654,19 @@ export function ReceiveGoodsDialog({
             error={errors.po}
             disabled={submitting}
             inactiveSupplierIds={inactiveSupplierIds}
+          />
+        ) : null}
+
+        {mode === 'po' && showPurchaserEntries && poId && orderIsOpen ? (
+          <PurchaserEntriesPanel
+            state={receivable}
+            ticked={ticked}
+            disabled={submitting}
+            onToggle={toggleTick}
+            onRetry={() => {
+              setReceivable({ status: 'loading' });
+              setReceivableRetry(token => token + 1);
+            }}
           />
         ) : null}
 
@@ -743,6 +825,7 @@ export function ReceiveGoodsDialog({
                     packs={packs}
                     errors={errors.line?.[poLine.id]}
                     disabled={submitting}
+                    purchaser={purchaserByPack.get(poLine.pack_variant_id)}
                     onChange={patch => setPoInput(poLine.id, patch)}
                   />
                 ))}
@@ -858,10 +941,12 @@ interface PoLineRowProps {
   packs: PackLookup;
   errors: LineErrors | undefined;
   disabled: boolean;
+  /** PUR-1 6.4: the ticked purchaser entries for this pack. */
+  purchaser?: { quantity: bigint; parts: { quantity: string; rate: string }[] } | undefined;
   onChange: (patch: Partial<PoLineInput>) => void;
 }
 
-function PoLineRow({ line, input, items, packs, errors, disabled, onChange }: PoLineRowProps) {
+function PoLineRow({ line, input, items, packs, errors, disabled, purchaser, onChange }: PoLineRowProps) {
   const name = items.nameOf(line.item_id);
   const unit = items.unitOf(line.item_id);
   const ordered = parseQuantity(line.ordered_quantity) ?? 0n;
@@ -934,11 +1019,102 @@ function PoLineRow({ line, input, items, packs, errors, disabled, onChange }: Po
           ) : null}
         </p>
       ) : null}
+      {purchaser ? (
+        <p className="flex flex-wrap items-center gap-2 text-xs text-ink-secondary" data-testid={`po-line-purchaser-${line.id}`}>
+          {RECEIVE_TEXT.hint(
+            purchaser.parts.length === 1
+              ? formatQuantity(purchaser.parts[0]!.quantity).text
+              : formatQuantityValue(purchaser.quantity),
+            purchaser.parts.length === 1 ? formatMoney(purchaser.parts[0]!.rate) : purchaser.parts.map(part => `${formatQuantity(part.quantity).text} @ ${formatMoney(part.rate)}`).join(' + '),
+          )}
+          {nowValue !== null && nowValue !== purchaser.quantity ? (
+            <Badge tone="warning">{RECEIVE_TEXT.difference(formatQuantityValue(nowValue - purchaser.quantity, { signed: true }))}</Badge>
+          ) : null}
+        </p>
+      ) : null}
       {errors?.line ? (
         <p role="alert" className="text-xs font-medium text-danger-600">
           {errors.line}
         </p>
       ) : null}
     </li>
+  );
+}
+
+/**
+ * PUR-1 (pur-1-contract 6.4, 13.7): the PO's submitted purchaser entries with
+ * their bill photos (owner PKQ-77 / O-1: "Haan, sirf us PO ki"). Every entry
+ * starts unticked (review MINOR-8): the Store Keeper ticks the ones whose
+ * goods actually arrived, and only those are linked to the receipt.
+ */
+function PurchaserEntriesPanel({
+  state,
+  ticked,
+  disabled,
+  onToggle,
+  onRetry,
+}: {
+  state: Loadable<ReceivablePurchases['purchases']> | null;
+  ticked: ReadonlySet<string>;
+  disabled: boolean;
+  onToggle: (id: string, on: boolean) => void;
+  onRetry: () => void;
+}) {
+  return (
+    <section aria-label={RECEIVE_TEXT.panel} className="flex flex-col gap-2 rounded-control border border-line px-3.5 py-3">
+      <div className="flex flex-col gap-0.5">
+        <h3 className="text-xs font-semibold text-ink">{RECEIVE_TEXT.panel}</h3>
+        <p className="text-[11px] text-ink-muted">{RECEIVE_TEXT.panelHint}</p>
+      </div>
+      {state === null || state.status === 'loading' ? (
+        <p className="text-xs text-ink-muted" role="status">
+          {RECEIVE_TEXT.loading}
+        </p>
+      ) : state.status === 'error' ? (
+        <p className="flex items-center justify-between gap-3 text-xs text-ink-secondary">
+          <span>
+            {RECEIVE_TEXT.loadFailed} {state.message}
+          </span>
+          <button type="button" onClick={onRetry} className="shrink-0 font-semibold hover:underline">
+            {RECEIVE_TEXT.retry}
+          </button>
+        </p>
+      ) : state.value.length === 0 ? (
+        <p className="text-xs text-ink-muted">{RECEIVE_TEXT.none}</p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-line">
+          {state.value.map(entry => (
+            <li key={entry.id} className="flex flex-col gap-1.5 py-2" data-testid={`purchaser-entry-${entry.id}`}>
+              <label className="flex min-h-9 cursor-pointer items-start gap-2.5">
+                <input
+                  type="checkbox"
+                  aria-label={RECEIVE_TEXT.tick(entry.purchase_number)}
+                  checked={ticked.has(entry.id)}
+                  disabled={disabled}
+                  onChange={event => onToggle(entry.id, event.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-action"
+                />
+                <span className="flex min-w-0 flex-col gap-0.5 text-[12.5px]">
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-semibold text-ink">{entry.purchase_number}</span>
+                    <span className="text-ink-secondary">· {entry.purchaser_name}</span>
+                    {entry.no_bill ? <NoBillBadge /> : null}
+                  </span>
+                  <span className="text-ink-secondary">
+                    <span className={entry.shop_typed ? 'italic' : ''}>{entry.shop_name}</span> ·{' '}
+                    <PurchaseDates purchasedOn={entry.purchased_on} submittedAt={entry.submitted_at} backDated={entry.back_dated} />
+                  </span>
+                </span>
+              </label>
+              {entry.photos.length > 0 ? (
+                <div className="pl-[26px]">
+                  <PhotoStrip ids={[...entry.photos].sort((a, b) => a.position - b.position).map(photo => photo.id)} size="sm" labelPrefix={`${entry.purchase_number} bill photo`} />
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

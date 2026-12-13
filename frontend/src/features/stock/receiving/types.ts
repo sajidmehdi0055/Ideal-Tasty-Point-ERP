@@ -25,6 +25,12 @@ export interface GoodsReceiptInput {
   supplier_bill_no?: string;
   purchase_order_id?: string;
   lines: GoodsReceiptLineInput[];
+  /**
+   * PUR-1 (pur-1-contract 9.3, 13.7): the purchaser purchases the Store Keeper
+   * ticked (their goods arrived); only with purchase_order_id. Left out when
+   * none is ticked.
+   */
+  purchaser_purchase_ids?: string[];
 }
 
 export interface GoodsReceiptLine {
@@ -170,6 +176,9 @@ export interface GoodsReceiptCounts {
 /** Server filters of `GET /api/inventory/receipts` (ADR-0021 batch 2). */
 export interface GoodsReceiptListQuery {
   origin?: 'po' | 'direct';
+  /** PUR-1 Manager link picker (pur-1-contract 6.5): the receipts of one PO, or direct ones from a date. */
+  purchase_order_id?: string;
+  date_from?: string;
   search?: string;
   limit?: number;
   cursor?: string;

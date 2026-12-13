@@ -41,6 +41,8 @@ const loaders = {
   // POS-3 (docs/engineering/pos-3-contract.md 13.1): Shifts, Customers, Credit approvals and Billing setup (My shift is in posOrder).
   posPay: () => import('../features/pos/pay'),
   kds: () => import('../features/kitchen-screen'),
+  // PUR-1 (docs/engineering/pur-1-contract.md 13.1): the purchaser's screens and the Manager's Purchaser purchases.
+  purchaser: () => import('../features/purchaser'),
 } satisfies Record<string, Loader>;
 
 type LoaderKey = keyof typeof loaders;
@@ -98,6 +100,13 @@ export const Screens = {
   PosRidersPage: screen('posPay', 'RidersPage'),
   PosDeliverySetupPage: screen('posPay', 'DeliverySetupPage'),
   KdsPage: screen('kds', 'KdsPage'),
+  PurchaserMyOrdersPage: screen('purchaser', 'MyOrdersPage'),
+  PurchaserOrderPage: screen('purchaser', 'OrderPage'),
+  PurchaserNewPurchasePage: screen('purchaser', 'NewPurchasePage'),
+  PurchaserEditPurchasePage: screen('purchaser', 'EditPurchasePage'),
+  PurchaserMyPurchasesPage: screen('purchaser', 'MyPurchasesPage'),
+  PurchaserMyPurchaseDetailPage: screen('purchaser', 'MyPurchaseDetailPage'),
+  PurchaserPurchasesPage: screen('purchaser', 'PurchaserPurchasesPage'),
 };
 
 /** Sidebar path → the chunk to preload (the first path segment decides). */
@@ -106,6 +115,7 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/catalog-settings/, 'catalog'],
   [/^\/suppliers/, 'suppliers'],
   [/^\/(purchases|purchase-orders)/, 'purchasing'],
+  [/^\/(purchaser-purchases|buy)(\/|$)/, 'purchaser'],
   [/^\/stock\/locations/, 'locations'],
   [/^\/stock\/ledger/, 'ledger'],
   [/^\/receiving/, 'receiving'],

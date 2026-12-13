@@ -3,10 +3,13 @@
  * Kept in their own file so both the API client and the AuthProvider can use
  * them without importing each other.
  */
-export type Role = 'OWNER' | 'MANAGER' | 'STORE_KEEPER' | 'KITCHEN' | 'CASHIER' | 'STATION';
+export type Role = 'OWNER' | 'MANAGER' | 'STORE_KEEPER' | 'KITCHEN' | 'CASHIER' | 'STATION' | 'PURCHASER';
 
-/** POS-2 (docs/engineering/pos-2-contract.md 4.1, 5.4): CASHIER and STATION ("Department screen") added. */
-export const ROLES: readonly Role[] = ['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION'];
+/**
+ * POS-2 (docs/engineering/pos-2-contract.md 4.1, 5.4): CASHIER and STATION ("Department screen") added.
+ * PUR-1 (docs/engineering/pur-1-contract.md 4.1, 13.1): PURCHASER ("Purchaser") added.
+ */
+export const ROLES: readonly Role[] = ['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION', 'PURCHASER'];
 
 export const ROLE_LABELS: Record<Role, string> = {
   OWNER: 'Owner',
@@ -15,6 +18,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   KITCHEN: 'Kitchen',
   CASHIER: 'Cashier',
   STATION: 'Department screen',
+  PURCHASER: 'Purchaser',
 };
 
 /** A permission code from the ADR-0015 catalog, e.g. 'item.create'. */

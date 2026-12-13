@@ -48,9 +48,13 @@ const COLUMNS: readonly ColumnDef[] = [
   // POS-2 11.5: two new columns.
   { id: 'CASHIER', label: 'Cashier', required: true, minWidth: 110, defaultWidth: 140, resizable: false },
   { id: 'STATION', label: 'Department screen', required: true, minWidth: 150, defaultWidth: 170, resizable: false },
+  // PUR-1 (pur-1-contract 13.7).
+  { id: 'PURCHASER', label: 'Purchaser', required: true, minWidth: 120, defaultWidth: 140, resizable: false },
 ];
 
-const EMPTY_DRAFT: Draft = { MANAGER: new Set(), STORE_KEEPER: new Set(), KITCHEN: new Set(), CASHIER: new Set(), STATION: new Set() };
+const EMPTY_DRAFT: Draft = {
+  MANAGER: new Set(), STORE_KEEPER: new Set(), KITCHEN: new Set(), CASHIER: new Set(), STATION: new Set(), PURCHASER: new Set(),
+};
 
 function draftFrom(matrix: PermissionMatrix): Draft {
   return {
@@ -59,6 +63,7 @@ function draftFrom(matrix: PermissionMatrix): Draft {
     KITCHEN: new Set(matrix.roles.KITCHEN ?? []),
     CASHIER: new Set(matrix.roles.CASHIER ?? []),
     STATION: new Set(matrix.roles.STATION ?? []),
+    PURCHASER: new Set(matrix.roles.PURCHASER ?? []),
   };
 }
 

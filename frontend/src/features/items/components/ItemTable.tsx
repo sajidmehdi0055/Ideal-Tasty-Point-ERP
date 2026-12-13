@@ -4,6 +4,7 @@ import { DataCell, DataRow, DataTable, type ColumnDef, type TableSettings } from
 import { unitLabel } from '../../../lib/format';
 import { PrimaryTypeBadge } from './PrimaryTypeBadge';
 import type { Item } from '../types';
+import { UrduName } from '../../purchaser/urdu';
 
 /** Item Master columns (screenId 'items'). Item and Actions can never be hidden. */
 export const ITEM_COLUMNS: readonly ColumnDef[] = [
@@ -35,7 +36,15 @@ export function ItemTable({ items, canEdit, settings }: ItemTableProps) {
             <DataCell title={`${item.item_name} · ${item.item_code}`}>
               {/* Comfortable: code under the name. Compact: code on the name's line. */}
               <span className={`flex min-w-0 leading-[normal] ${compact ? 'items-baseline gap-2.5' : 'flex-col gap-px'}`}>
-                <span className="truncate text-sm font-semibold text-ink">{item.item_name}</span>
+                <span className="truncate text-sm font-semibold text-ink">
+                  {item.item_name}
+                  {item.name_ur ? (
+                    <>
+                      {' '}
+                      <UrduName value={item.name_ur} className="font-medium" />
+                    </>
+                  ) : null}
+                </span>
                 <span className={`text-xs font-medium text-ink-muted ${compact ? 'shrink-0' : 'truncate'}`}>{item.item_code}</span>
               </span>
             </DataCell>

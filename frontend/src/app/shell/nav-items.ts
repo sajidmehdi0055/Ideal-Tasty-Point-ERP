@@ -81,6 +81,14 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: ClipboardListIcon,
         permissions: ['po.view'],
       },
+      // PUR-1 (pur-1-contract 13.1, 13.6).
+      {
+        to: '/purchaser-purchases',
+        label: 'Purchaser purchases',
+        pending: false,
+        icon: ShoppingCartIcon,
+        permissions: ['purchaser.purchase.view_all'],
+      },
     ],
   },
   {
