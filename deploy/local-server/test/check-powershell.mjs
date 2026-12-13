@@ -5,7 +5,7 @@
  *
  *   node deploy/local-server/test/check-powershell.mjs [files...]
  *
- * Default: every *.ps1 in deploy/local-server. Each finding names file:line.
+ * Default: every *.ps1 in deploy/local-server and deploy/laptop-test. Each finding names file:line.
  * What it checks (the parts a missing PowerShell would otherwise hide):
  *  1. ASCII only: Windows PowerShell 5.1 reads a file without BOM as ANSI.
  *  2. Brackets ( ) { } [ ] balanced outside strings, comments and here-strings;
@@ -24,6 +24,10 @@
  *  8. Secrets: no ConvertTo-SecureString -AsPlainText, no password on a command line
  *     (--superpassword, -Password, PGPASSWORD=), no Write-Host / Write-Output of a variable
  *     whose name says password / secret / jwt, no "> " redirect of pg_dump.
+ *  9. deploy/laptop-test/test-laptop.ps1 (owner's laptop test copy): the itp_test guard is
+ *     present and used before DROP DATABASE; no "npm run migrate" (it loads backend/.env);
+ *     node-pg-migrate gets --envPath; no git reset / clean / checkout / stash / pull, no
+ *     docker compose down / rm / volume commands, no Remove-Item of anything but nothing.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -31,9 +35,11 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const scriptDir = resolve(here, '..');
+const laptopDir = resolve(scriptDir, '..', 'laptop-test');
+const ps1In = dir => readdirSync(dir).filter(name => name.endsWith('.ps1')).sort().map(name => join(dir, name));
 const files = process.argv.length > 2
   ? process.argv.slice(2).map(file => resolve(file))
-  : readdirSync(scriptDir).filter(name => name.endsWith('.ps1')).sort().map(name => join(scriptDir, name));
+  : [...ps1In(scriptDir), ...ps1In(laptopDir)];
 
 const findings = [];
 const report = (file, line, message) => findings.push(`${basename(file)}:${line}: ${message}`);
@@ -254,9 +260,10 @@ for (const file of files) {
     if (!definedInCommon.has(name) && !ownFunctions.has(name)) report(file, lineOf(code, m.index), `${m[1]} is not defined in common.ps1 or this file`);
   }
   for (const m of text.matchAll(/^\.\s+\(Join-Path \$PSScriptRoot '([^']+)'\)/gm)) {
-    try { readFileSync(join(dirname(file), m[1])); } catch { report(file, lineOf(text, m.index), `dot-sourced ${m[1]} does not exist`); }
+    try { readFileSync(join(dirname(file), m[1].replace(/\\/g, '/'))); } catch { report(file, lineOf(text, m.index), `dot-sourced ${m[1]} does not exist`); }
   }
-  if (!isCommon && /-Itp[A-Za-z]+/.test(code) && !/^\.\s+\(Join-Path \$PSScriptRoot 'common\.ps1'\)/m.test(text)) {
+  // common.ps1 next to the script, or deploy/local-server/common.ps1 from deploy/laptop-test.
+  if (!isCommon && /-Itp[A-Za-z]+/.test(code) && !/^\.\s+\(Join-Path \$PSScriptRoot '(\.\.\\local-server\\)?common\.ps1'\)/m.test(text)) {
     report(file, 1, 'uses Itp functions but does not dot-source common.ps1');
   }
 
@@ -273,6 +280,30 @@ for (const file of files) {
     if (/^\s*#/.test(lineText)) return;
     for (const [re, message] of secretRules) if (re.test(lineText)) report(file, index + 1, message);
   });
+
+  // 9. Laptop test copy: never the real database, never backend/.env, never destructive Git / Docker.
+  if (basename(file) === 'test-laptop.ps1') {
+    if (!/function Assert-TestDatabaseName\(\[string\]\$Name\) \{\s*if \(\$Name -cne 'itp_test'\)/.test(text)) {
+      report(file, 1, "no hard-coded guard: function Assert-TestDatabaseName must refuse every name but 'itp_test'");
+    }
+    if (!/function Assert-SafeSql/.test(text)) report(file, 1, 'no Assert-SafeSql guard (SQL naming erp_local)');
+    const laptopRules = [
+      [/npm(\.cmd)?['"]?\s[^\n]*\brun['"]?,?\s*['"]?migrate\b|'run',\s*'migrate'/i, '"npm run migrate" loads backend/.env; run node-pg-migrate with --envPath'],
+      [/\bgit\b[^\n]*['"\s](reset|clean|checkout|stash|pull|rebase|restore)['"\s]/i, 'destructive or implicit Git command (only fetch and merge --ff-only are allowed)'],
+      [/'(reset|clean|checkout|stash|pull|rebase|restore)'/i, 'destructive or implicit Git command (only fetch and merge --ff-only are allowed)'],
+      [/'down'|'rm'|'volume'|'prune'|\bcompose down\b/i, 'docker compose down / rm / volume / prune is never run by the laptop test script'],
+      [/Remove-Item\b/i, 'Remove-Item: the laptop test script never deletes files'],
+    ];
+    code.split('\n').forEach((lineText, index) => {
+      const original = text.split('\n')[index];
+      if (/^\s*#/.test(original)) return;
+      for (const [re, message] of laptopRules) if (re.test(original)) report(file, index + 1, message);
+      if (/DROP DATABASE/i.test(original) && !/Assert-TestDatabaseName/.test(text.split('\n').slice(Math.max(0, index - 3), index).join('\n'))) {
+        report(file, index + 1, 'DROP DATABASE without Assert-TestDatabaseName right before it');
+      }
+    });
+    if (/node-pg-migrate/.test(text) && !/'--envPath'/.test(text)) report(file, 1, 'node-pg-migrate without --envPath (its dotenv would read backend/.env)');
+  }
 }
 
 if (findings.length > 0) {
