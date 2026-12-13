@@ -480,33 +480,38 @@ function entryRef(entry: CashEntry): string {
   return '';
 }
 
-function Tile({ label, value, big = false, testId }: { label: string; value: ReactNode; big?: boolean; testId?: string }) {
+function Tile({ label, value, big = false, wrap = false, testId }: { label: string; value: ReactNode; big?: boolean; wrap?: boolean; testId?: string }) {
   return (
     <div className={`flex min-w-0 flex-col gap-0.5 rounded-card border bg-canvas px-4 py-3 shadow-card ${big ? 'border-action' : 'border-line'}`} data-testid={testId}>
-      <dt className="truncate text-[12.5px] font-semibold text-ink-muted">{label}</dt>
-      <dd className={`${big ? 'text-[32px]' : 'text-[22px]'} font-extrabold tabular-nums text-ink`}>{value}</dd>
+      <dt className={`${wrap ? 'break-words' : 'truncate'} text-[12.5px] font-semibold text-ink-muted`}>{label}</dt>
+      {/* QA MINOR-2 (pos-4-contract 22): "Rs" and the number never break apart. */}
+      <dd className={`${big ? 'text-[32px]' : 'text-[22px]'} whitespace-nowrap font-extrabold tabular-nums text-ink`}>{value}</dd>
     </div>
   );
 }
 
-export function ShiftFiguresView({ shift }: { shift: ShiftDetail }) {
+/**
+ * The shift's figures. `compact` (the Shifts detail dialog, QA MINOR-2): at most three columns and labels that wrap,
+ * whatever the screen width (the dialog is narrow); My shift keeps the page grid (up to six columns).
+ */
+export function ShiftFiguresView({ shift, compact = false }: { shift: ShiftDetail; compact?: boolean }) {
   const f = shift.figures;
   const closed = shift.status === 'CLOSED';
   return (
     <div className="flex flex-col gap-4">
-      <dl aria-label="Shift figures" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <div className="col-span-2 md:col-span-3 xl:col-span-2">
-          <Tile label={closed ? 'Expected cash (at close)' : 'Expected cash in drawer'} value={formatRs(shift.expected_cash ?? f.expected_cash)} big testId="tile-expected" />
+      <dl aria-label="Shift figures" className={`grid grid-cols-2 gap-3 ${compact ? 'sm:grid-cols-3' : 'md:grid-cols-3 xl:grid-cols-6'}`} data-compact={compact || undefined}>
+        <div className={compact ? 'col-span-2 sm:col-span-3' : 'col-span-2 md:col-span-3 xl:col-span-2'}>
+          <Tile label={closed ? 'Expected cash (at close)' : 'Expected cash in drawer'} value={formatRs(shift.expected_cash ?? f.expected_cash)} big wrap={compact} testId="tile-expected" />
         </div>
-        <Tile label="Cash sales" value={formatRs(f.cash_sales)} testId="tile-cash-sales" />
-        <Tile label="Collections (cash)" value={formatRs(f.cash_collections)} testId="tile-collections" />
-        <Tile label="Cash in" value={formatRs(f.cash_in)} testId="tile-cash-in" />
-        <Tile label="Cash out" value={formatRs(f.cash_out)} testId="tile-cash-out" />
-        <Tile label="Float" value={formatRs(f.opening_float)} testId="tile-float" />
+        <Tile label="Cash sales" value={formatRs(f.cash_sales)} wrap={compact} testId="tile-cash-sales" />
+        <Tile label="Collections (cash)" value={formatRs(f.cash_collections)} wrap={compact} testId="tile-collections" />
+        <Tile label="Cash in" value={formatRs(f.cash_in)} wrap={compact} testId="tile-cash-in" />
+        <Tile label="Cash out" value={formatRs(f.cash_out)} wrap={compact} testId="tile-cash-out" />
+        <Tile label="Float" value={formatRs(f.opening_float)} wrap={compact} testId="tile-float" />
         {/* POS-4 (14.9): change to riders, change back, cash from riders (part of the cash sales). */}
-        <Tile label="Change to riders" value={formatRs(f.rider_change_out ?? '0.00')} testId="tile-rider-change-out" />
-        <Tile label="Change back" value={formatRs(f.rider_change_back ?? '0.00')} testId="tile-rider-change-back" />
-        <Tile label="Cash from riders" value={formatRs(f.rider_cash ?? '0.00')} testId="tile-rider-cash" />
+        <Tile label="Change to riders" value={formatRs(f.rider_change_out ?? '0.00')} wrap={compact} testId="tile-rider-change-out" />
+        <Tile label="Change back" value={formatRs(f.rider_change_back ?? '0.00')} wrap={compact} testId="tile-rider-change-back" />
+        <Tile label="Cash from riders" value={formatRs(f.rider_cash ?? '0.00')} wrap={compact} testId="tile-rider-cash" />
       </dl>
       {closed ? (
         <div className="flex flex-wrap items-center gap-4 rounded-card border border-line bg-canvas px-4 py-3 text-[14px]" data-testid="shift-close-result">

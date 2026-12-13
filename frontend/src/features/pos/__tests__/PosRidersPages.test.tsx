@@ -356,6 +356,26 @@ describe('My shift / Shifts figures (14.9)', () => {
   });
 });
 
+describe('QA MINOR-2 (22): the Shifts detail dialog figures', () => {
+  it('compact (dialog): at most three columns, labels wrap, values never break between "Rs" and the number; My shift keeps its grid', () => {
+    const shift = shiftDetail({ figures: { ...shiftDetail().figures, rider_change_out: '1000.00', rider_change_back: '500.00', rider_cash: '2850.00' } });
+    const { unmount } = render(<ShiftFiguresView shift={shift} compact />);
+    const grid = screen.getByLabelText('Shift figures');
+    expect(grid.className).toContain('sm:grid-cols-3');
+    expect(grid.className).not.toMatch(/xl:grid-cols-6|md:grid-cols-3/);
+    for (const id of ['tile-rider-change-out', 'tile-rider-change-back', 'tile-rider-cash', 'tile-cash-sales']) {
+      const tile = screen.getByTestId(id);
+      expect(tile.querySelector('dt')!.className).not.toContain('truncate');
+      expect(tile.querySelector('dt')!.className).toContain('break-words');
+      expect(tile.querySelector('dd')!.className).toContain('whitespace-nowrap');
+    }
+    unmount();
+    render(<ShiftFiguresView shift={shift} />);
+    expect(screen.getByLabelText('Shift figures').className).toContain('xl:grid-cols-6');
+    expect(screen.getByTestId('tile-rider-cash').querySelector('dd')!.className).toContain('whitespace-nowrap');
+  });
+});
+
 describe('"Rider late" notification (9.3)', () => {
   const late = approvalNotification({
     id: 'n-late', event_type: 'pos.rider_overdue', kind: 'INFO', actions: [], title: 'Rider late: Imran', body: 'Order #1043 (token 23) · Gulberg · due 14:30',
