@@ -35,7 +35,7 @@ const movement: StockMovement = {
   movement_type: 'OPENING', quantity_delta: '10.000000', reason: null, created_at: '2026-09-26T00:00:00Z',
 };
 const listRow: StockMovementListRow = {
-  ...movement, ledger_seq: '1', item_code: 'ITM-000001', item_name: 'Ghee', base_uom: 'KG', location_name: 'Main Store',
+  ...movement, ledger_seq: '1', item_code: 'ITM-000001', item_name: 'Ghee', base_uom: 'KG', location_name: 'Main Store', document_number: null,
 };
 const negative: NegativeStockBalance = {
   item_id: itemId, item_code: 'ITM-000001', item_name: 'Ghee', base_uom: 'KG', location_id: locationId, location_name: 'Main Store',

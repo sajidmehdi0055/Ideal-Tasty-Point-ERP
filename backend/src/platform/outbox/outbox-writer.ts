@@ -9,8 +9,9 @@ import { nodeId } from '../node.js';
 /**
  * POS_CREDIT_REQUEST: POS-3 credit approvals (pos-3-contract.md 9.2, migration 202612140010 part 15).
  * POS_RIDER_HANDOVER: POS-4 "rider late" (pos-4-contract.md 9, migration 202612150010 part 12).
+ * RECIPE_CHANGE: RCP-1 recipe change approvals (rcp-1-prd-0-contract.md 10, migration 202612160030 part 8); entity id = the version id.
  */
-export const ENTITY_TYPES = ['REQUISITION', 'TRANSFER', 'COUNT', 'STOCK_POSITION', 'POS_CREDIT_REQUEST', 'POS_RIDER_HANDOVER'] as const;
+export const ENTITY_TYPES = ['REQUISITION', 'TRANSFER', 'COUNT', 'STOCK_POSITION', 'POS_CREDIT_REQUEST', 'POS_RIDER_HANDOVER', 'RECIPE_CHANGE'] as const;
 export type OutboxEntityType = typeof ENTITY_TYPES[number];
 
 export interface OutboxEventInput {

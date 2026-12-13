@@ -50,7 +50,9 @@ export const APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY_MESSAGE =
 export type OpeningStockInput = z.infer<typeof openingStockInputSchema>;
 export type StockAdjustmentInput = z.infer<typeof stockAdjustmentInputSchema>;
 export type StockQuery = z.infer<typeof stockQuerySchema>;
-export const STOCK_MOVEMENT_TYPES = ['OPENING', 'ADJUSTMENT', 'RECEIPT', 'TRANSFER_OUT', 'TRANSFER_IN', 'TRANSFER_RETURN', 'TRANSFER_EXCESS_OUT'] as const;
+/** PRODUCTION_OUTPUT / PRODUCTION_REVERSAL: PRD-0 batch entry and its reversal (rcp-1-prd-0-contract.md 8.8, migration 202612160030). */
+export const STOCK_MOVEMENT_TYPES = ['OPENING', 'ADJUSTMENT', 'RECEIPT', 'TRANSFER_OUT', 'TRANSFER_IN', 'TRANSFER_RETURN', 'TRANSFER_EXCESS_OUT',
+  'PRODUCTION_OUTPUT', 'PRODUCTION_REVERSAL'] as const;
 
 /**
  * GET /api/inventory/stock/movements (ADR-0021, audit slice A1): newest first
@@ -104,6 +106,8 @@ export interface StockMovementListRow extends StockMovement {
   item_name: string;
   base_uom: string;
   location_name: string;
+  /** The batch number (PB-…) of a production movement (8.8 [technical]); null for every other type. */
+  document_number: string | null;
 }
 
 export interface StockBalance {
