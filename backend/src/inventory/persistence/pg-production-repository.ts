@@ -243,7 +243,7 @@ export class PgProductionRepository implements ProductionRepository {
       // A reversal racing this one committed while we waited on the pair lock.
       await alreadyReversed((await readBatch(client, batchId))!);
       const balance = (await client.query<{ balance: string }>(
-        'SELECT COALESCE(sum(quantity_delta), 0)::text AS balance FROM stock_movement WHERE item_id = $1 AND location_id = $2',
+        'SELECT trim_scale(COALESCE(sum(quantity_delta), 0))::text AS balance FROM stock_movement WHERE item_id = $1 AND location_id = $2',
         [original.item_id, original.location_id],
       )).rows[0]!.balance;
       if (Number(balance) < Number(original.quantity_base)) {
