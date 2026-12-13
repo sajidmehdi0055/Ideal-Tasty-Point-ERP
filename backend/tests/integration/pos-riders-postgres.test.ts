@@ -625,6 +625,13 @@ describe('"rider late" alert through the real worker (9, PKQ-40; 15.2 row 9) and
     const counter = (await f.currentShift('Cashier2')).counter_name;
     const resolution = { outcome: 'RECEIVED', by_name: 'Cashier2 Person', at: expect.any(String), counter_name: counter };
     expect(resolved.map(a => a.resolution)).toEqual([resolution, resolution]);
+    // Review fix MINOR-2 (22): the resolve's `at` is the database's settled_at, not the API's clock.
+    const settledAt = (await h.admin.query(`SELECT to_char(settled_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
+                                            FROM pos_rider_handover WHERE id = $1`, [handoverId])).rows[0].at;
+    const resolveFacts = (await h.admin.query(`SELECT facts FROM outbox_event WHERE entity_id = $1 AND event_type = 'pos.rider_overdue_resolved'`,
+      [handoverId])).rows.map(r => r.facts);
+    expect(resolveFacts).toEqual([expect.objectContaining({ at: settledAt })]);
+    expect(settledAt).toMatch(/\.\d{6}Z$/);
     // pos.rider.alert: not a Cashier.
     expect(await h.count(`SELECT count(*) AS n FROM notification WHERE event_type = 'pos.rider_overdue' AND recipient_user_id = $1`, [h.users.Cashier!.id])).toBe(0);
   });
