@@ -1132,10 +1132,11 @@ The owner's word decides the split (new design and new POS screen after the tria
 | Step | Work | Needs | Note |
 |---|---|---|---|
 | **Before the trial (present look)** | | | |
-| 1 | POS-4 integration and merge (in progress on `feat/pos-4`) | — | Unchanged |
+| 1 | POS-4 integration and merge (done: on main 06be95f, 2026-12-13) | — | Unchanged |
 | 2 | POS-5 (discounts, cancellations, day close, day report) | POS-4; PKQ-10, PKQ-11 answered 2026-12-13 | Built in the present look |
 | 3 | RCP-1 → PRD-0 (Inventory) | As in R-08 | Other module and files; beside the POS slices |
 | 4 | POS-6 (stock from sales) | POS-2, RCP-1, PRD-0 | Unchanged |
+| 4a | DASH-1 Owner dashboard (after POS-6, before the trial; owner PKQ-81/82; research report [owner-dashboard-research-2026-12-14.md](../research/owner-dashboard-research-2026-12-14.md)) | POS-5, POS-6; details from the planning chat (research Part 5) | Added 2026-12-14; present look; sections and order are proposals until planned |
 | 5 | PUR-1 → PUR-2 (Purchaser) | As in R-08; PKQ-15, PKQ-16 for PUR-2 | Other module and files; beside the POS slices |
 | 6 | Installation and setup ("After the slices, before the trial") | Everything above; recipes entered (R-84) | Owner's approvals for the server and migrations (D.1 row 7) |
 | — | **Store trial** | Steps 1 to 6 | In the present look (PKQ-57: "Pehle purani shakal mein trial") |
