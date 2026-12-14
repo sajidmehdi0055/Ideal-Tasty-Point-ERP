@@ -28,10 +28,14 @@ export async function flushPendingLiveChanges(client: PoolClient): Promise<void>
   for (const [branchId, changes] of takePurchaserChanges(client)) {
     const orders = [];
     const purchases = [];
+    const accounts = [];
+    const matches = [];
     for (const change of changes) {
       if (change.kind === 'order') orders.push({ poId: change.poId, userId: change.userId, fields: change.fields });
-      else purchases.push({ id: change.id, fields: change.fields });
+      else if (change.kind === 'purchase') purchases.push({ id: change.id, fields: change.fields });
+      else if (change.kind === 'account') accounts.push({ purchaserId: change.purchaserId, fields: change.fields });
+      else matches.push({ poLineId: change.poLineId, fields: change.fields });
     }
-    await appendPurchaserChanges(client, branchId, { orders, purchases });
+    await appendPurchaserChanges(client, branchId, { orders, purchases, accounts, matches });
   }
 }

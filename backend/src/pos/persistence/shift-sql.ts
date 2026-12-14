@@ -229,27 +229,7 @@ export async function cashEntry(pool: Pool, auth: AuthContext, shiftId: string, 
       if (stored.request_hash !== retry.hash) throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This Idempotency-Key was already used for another request');
       return { shift: (await readShiftDetail(client, auth.branchId, stored.shift_id))!, replay: true };
     }
-    const shift = await lockShift(client, auth.branchId, shiftId);
-    if (!shift || shift.cashier_id !== auth.userId) throw shiftNotFound();
-    if (shift.status !== 'OPEN') throw new AppError(409, 'SHIFT_NOT_OPEN', 'This shift is closed', { shift: await readShiftDetail(client, auth.branchId, shiftId) });
-    const drawer = paisa(await accountOf(client, shiftId));
-    if (input.kind === 'CASH_OUT' && paisa(input.amount) > drawer) {
-      throw new AppError(409, 'CASH_OUT_EXCEEDS_DRAWER', `Cash out cannot be more than the cash in the drawer (Rs ${money(drawer)})`, {
-        expected_cash: money(drawer),
-      });
-    }
-    const id = randomUUID();
-    const amount = input.kind === 'CASH_OUT' ? `-${input.amount}` : input.amount;
-    await client.query({
-      name: 'pos3-insert-cash-entry',
-      text: `INSERT INTO pos_cash_entry (id, branch_id, shift_id, kind, amount, reason, request_key, request_hash, created_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      values: [id, auth.branchId, shiftId, input.kind, amount, input.reason, retry.key, retry.hash, auth.userId],
-    });
-    await appendMoneyAudit(client, auth, {
-      entityType: 'SHIFT', entityId: shiftId, action: input.kind, before: { expected_cash: money(drawer) },
-      after: { entry_id: id, amount: input.amount, reason: input.reason, expected_cash: money(drawer + signedPaisa(amount)) },
-    });
+    await cashOutInShift(client, auth, shiftId, input, retry);
     return { shift: (await readShiftDetail(client, auth.branchId, shiftId))!, replay: false };
   });
 }
@@ -341,4 +321,39 @@ export async function openShiftsOfDay(db: Db, dayId: string): Promise<ShiftSumma
     name: 'pos3-day-open-shifts', text: `${SHIFT_SUMMARY_SELECT} ${SHIFT_FROM} WHERE s.business_day_id = $1 AND s.status = 'OPEN' ORDER BY s.opened_at, s.id`,
     values: [dayId],
   })).rows;
+}
+
+/**
+ * 2.4 "Cash in / out" after its replay check (PUR-2, pur-2-contract.md 5.2; B-1):
+ * the caller's own shift locked FOR UPDATE, OPEN (409 SHIFT_NOT_OPEN), the
+ * drawer never below zero (409 CASH_OUT_EXCEEDS_DRAWER), the entry with its
+ * retry columns, and pos_money_audit SHIFT / CASH_IN or CASH_OUT. One code path
+ * for the cash in / out route and the drawer cash-out contract
+ * (pos/contracts/drawer-cash-out.ts). Runs in the caller's transaction.
+ */
+export async function cashOutInShift(client: PoolClient, auth: AuthContext, shiftId: string,
+  input: { kind: 'CASH_IN' | 'CASH_OUT'; amount: string; reason: string }, retry: { key: string; hash: string }): Promise<{ entryId: string; drawerAfter: string }> {
+  const shift = await lockShift(client, auth.branchId, shiftId);
+  if (!shift || shift.cashier_id !== auth.userId) throw shiftNotFound();
+  if (shift.status !== 'OPEN') throw new AppError(409, 'SHIFT_NOT_OPEN', 'This shift is closed', { shift: await readShiftDetail(client, auth.branchId, shiftId) });
+  const drawer = paisa(await accountOf(client, shiftId));
+  if (input.kind === 'CASH_OUT' && paisa(input.amount) > drawer) {
+    throw new AppError(409, 'CASH_OUT_EXCEEDS_DRAWER', `Cash out cannot be more than the cash in the drawer (Rs ${money(drawer)})`, {
+      expected_cash: money(drawer),
+    });
+  }
+  const id = randomUUID();
+  const amount = input.kind === 'CASH_OUT' ? `-${input.amount}` : input.amount;
+  await client.query({
+    name: 'pos3-insert-cash-entry',
+    text: `INSERT INTO pos_cash_entry (id, branch_id, shift_id, kind, amount, reason, request_key, request_hash, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    values: [id, auth.branchId, shiftId, input.kind, amount, input.reason, retry.key, retry.hash, auth.userId],
+  });
+  const after = money(drawer + signedPaisa(amount));
+  await appendMoneyAudit(client, auth, {
+    entityType: 'SHIFT', entityId: shiftId, action: input.kind, before: { expected_cash: money(drawer) },
+    after: { entry_id: id, amount: input.amount, reason: input.reason, expected_cash: after },
+  });
+  return { entryId: id, drawerAfter: after };
 }
