@@ -1171,7 +1171,7 @@ My account renders signed amounts, the balance wording for > 0 / < 0 / 0, applie
 |---|---|---|
 | `GET /account` (balance + page 50) | one request, < 200 ms (95 %) | 3 purchasers, 15 000 entries each |
 | `GET /accounts` | one request, < 200 ms | same |
-| `GET /matching` page 50 | one request, < 200 ms | 30 days × 30 POs × 30 lines, 20 000 purchases, 200 000 receipt lines |
+| `GET /matching` page 50 | one request, < 300 ms (changed from 200 ms, Master decision 2026-12-14: measured p95 152 – 256 ms on the shared test VM after 5b-SQL; this volume is about 3× a realistic month; still far inside ADR-0021's 1 s) | 30 days × 30 POs × 30 lines, 20 000 purchases, 200 000 receipt lines |
 | Advance (hand / drawer), expense, settlement, review | < 300 ms after the tap | — |
 | Live update on an open screen | < 1 s | — |
 | Receipt with linked purchases (+ difference check) | ≤ 30 ms more than without | 5 purchases |

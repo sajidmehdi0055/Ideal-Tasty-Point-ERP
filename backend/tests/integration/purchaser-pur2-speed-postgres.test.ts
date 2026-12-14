@@ -161,7 +161,7 @@ describe('PUR-2 speed (14.4)', () => {
     report('GET /accounts/:id (balance + 50 + settlements, informative)', detail);
   }, 120_000);
 
-  it('GET /matching page 50 with the summary header: one request, under 200 ms (95 %)', async () => {
+  it('GET /matching page 50 with the summary header: one request, under 300 ms (95 %; Master decision 2026-12-14, contract 14.4)', async () => {
     const needs = await measure('Manager', '/api/purchaser/matching?limit=50', 40, r => {
       expect(r.json()).toHaveLength(50);
       expect(JSON.parse(r.headers.get('x-purchaser-match-summary')!).needs_review).toBeGreaterThan(0);
@@ -175,6 +175,8 @@ describe('PUR-2 speed (14.4)', () => {
       report('GET /matching ALL page 50', all).p95,
       report('GET /matching ALL page 50, one purchaser', mine).p95,
     ];
-    for (const value of p95) expect(value).toBeLessThan(200);
+    // Master decision 2026-12-14 (contract 14.4): the matching list derives 27 000 window lines
+    // (about 3x a realistic month) on every read; measured p95 152-256 ms on the shared VM, so 300 ms.
+    for (const value of p95) expect(value).toBeLessThan(300);
   }, 120_000);
 });
