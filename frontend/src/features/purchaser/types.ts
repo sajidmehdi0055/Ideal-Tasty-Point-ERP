@@ -171,7 +171,7 @@ export interface MatchRow {
   last_review: { id: Uuid; outcome: 'ACCEPTED' | 'ADJUSTED'; reviewed_by_name: string; reviewed_at: IsoTime } | null;
 }
 export interface MatchDetail extends MatchRow {
-  purchases: { id: Uuid; purchase_number: string; purchaser_name: string; status: 'SUBMITTED' | 'RECEIVED';
+  purchases: { id: Uuid; purchase_number: string; purchaser_id: Uuid; purchaser_name: string; status: 'SUBMITTED' | 'RECEIVED';
                quantity: Qty; rate?: Money; amount?: Money; goods_receipt_id: Uuid | null }[];  // rate / amount only with purchase.view
   receipts: { goods_receipt_id: Uuid; receipt_number: string; received_at: IsoTime; quantity: Qty; rate?: Money }[];
   reviews: { id: Uuid; outcome: 'ACCEPTED' | 'ADJUSTED'; note: string | null; reviewed_by_name: string; reviewed_at: IsoTime;

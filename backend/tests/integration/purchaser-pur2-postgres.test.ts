@@ -289,6 +289,7 @@ describe('PUR-2 purchaser account, settlement and matching (real PostgreSQL)', (
     const accounts = (await h.ok('Accounts', 'GET', `/api/purchaser/matching/${row2.purchase_order_line_id}`)).json();
     expect(accounts.reviews[0].adjustment.amount).toBe('450.00');
     expect(keysDeep(accounts).filter(k => /amount|rate/.test(k))).toEqual(['amount']);
+    expect(plainDetail.purchases[0]).toMatchObject({ purchaser_id: id('Aslam'), purchaser_name: 'Aslam Person', status: 'RECEIVED' });
     expect(plainDetail.status).toBe('REVIEWED');
     // Review note (c) and 8.10: a line that is not a current line of a branch PO answers 404.
     for (const lineId of ['00000000-0000-4000-8000-000000000001', 'not-a-uuid']) {

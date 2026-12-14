@@ -29,6 +29,7 @@ Only the owner's words quoted in 0 are CONFIRMED. Everything else business-facin
 
 ### 0.2 Change log
 
+- **Rev 3 integration note (2026-12-14)**: additive field `MatchDetail.purchases[].purchaser_id` (8.2) so the review's adjustment picker can offer only purchasers with a RECEIVED purchase on the line (`ADJUSTMENT_PURCHASER_INVALID`, 6.5). No other shape changed.
 - **Rev 3 (2026-12-14)**, after the independent Security design review (FAIL; nine findings, all fixed here):
   1. MAJOR — a Cashier could read the purchaser's balance through `entry.balance_after`. `MoneyResult` is now a union (8.2): `view: 'FULL'` (with `balance`, `balance_after`) only for a `purchaser.account.view_all` holder or the account holder himself; otherwise `view: 'GIVER'` with the reduced `GivenAdvance` entry that has **no** balance-like key (6.2 step 6, 8.6); test 14.2 item 8 scans the answer for any key containing `balance`.
   2. MAJOR — two concurrent identical advance requests could both write a CASH_OUT (POS's key `pur-adv-<entry id>` differs per request). Every money POST now takes the retry advisory lock `purchaser-money:<branch>:<actor>:<key>` **first** (2.4 point 0, before any row or account lock) and re-reads `purchaser_money_request` under it (the POS-3 pattern); a primary-key conflict rolls back the whole transaction and the replay runs in a **new** transaction (no savepoint replay) (2.4, 6.2, 8.1, 8.13); concurrency test 14.2 item 10.
@@ -974,7 +975,7 @@ export interface MatchRow {
   last_review: { id: Uuid; outcome: 'ACCEPTED' | 'ADJUSTED'; reviewed_by_name: string; reviewed_at: IsoTime } | null;
 }
 export interface MatchDetail extends MatchRow {
-  purchases: { id: Uuid; purchase_number: string; purchaser_name: string; status: 'SUBMITTED' | 'RECEIVED';
+  purchases: { id: Uuid; purchase_number: string; purchaser_id: Uuid; purchaser_name: string; status: 'SUBMITTED' | 'RECEIVED';
                quantity: Qty; rate?: Money; amount?: Money; goods_receipt_id: Uuid | null }[];  // rate / amount only with purchase.view
   receipts: { goods_receipt_id: Uuid; receipt_number: string; received_at: IsoTime; quantity: Qty; rate?: Money }[];
   reviews: { id: Uuid; outcome: 'ACCEPTED' | 'ADJUSTED'; note: string | null; reviewed_by_name: string; reviewed_at: IsoTime;

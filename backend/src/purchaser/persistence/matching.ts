@@ -178,11 +178,11 @@ export async function matchDetail(client: Db, auth: AuthContext, line: ComputedL
   const withPrices = hasPermission(auth, 'purchase.view');
   const withAdjustment = withPrices || hasPermission(auth, 'purchaser.account.view_all');
   const purchases = (await client.query<{
-    id: string; purchase_number: string; name: string; status: 'SUBMITTED' | 'RECEIVED'; quantity: string; rate: string; amount: string;
-    goods_receipt_id: string | null;
+    id: string; purchase_number: string; purchaser_id: string; name: string; status: 'SUBMITTED' | 'RECEIVED'; quantity: string; rate: string;
+    amount: string; goods_receipt_id: string | null;
   }>({
     name: 'pur2-match-detail-purchases',
-    text: `SELECT p.id, p.purchase_number, u.display_name AS name, p.status, l.quantity::text AS quantity, l.rate::text AS rate,
+    text: `SELECT p.id, p.purchase_number, p.purchaser_id, u.display_name AS name, p.status, l.quantity::text AS quantity, l.rate::text AS rate,
                   l.amount::text AS amount, p.received_goods_receipt_id AS goods_receipt_id
            FROM purchaser_purchase p
            JOIN purchaser_purchase_line l ON l.purchase_id = p.id AND l.revision = p.revision
@@ -209,7 +209,7 @@ export async function matchDetail(client: Db, auth: AuthContext, line: ComputedL
   return {
     ...toMatchRow(line, auth),
     purchases: purchases.map(p => ({
-      id: p.id, purchase_number: p.purchase_number, purchaser_name: p.name, status: p.status, quantity: qty(p.quantity),
+      id: p.id, purchase_number: p.purchase_number, purchaser_id: p.purchaser_id, purchaser_name: p.name, status: p.status, quantity: qty(p.quantity),
       ...(withPrices ? { rate: money(p.rate), amount: money(p.amount) } : {}), goods_receipt_id: p.goods_receipt_id,
     })),
     receipts: receipts.map(r => ({

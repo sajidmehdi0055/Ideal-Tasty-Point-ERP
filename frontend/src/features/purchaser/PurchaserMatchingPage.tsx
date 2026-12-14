@@ -577,7 +577,9 @@ function ReviewDialog({
 }) {
   const [stateToken, setStateToken] = useState(detail.state);
   const [note, setNote] = useState('');
-  const [purchaserId, setPurchaserId] = useState(detail.purchasers.length === 1 ? detail.purchasers[0]!.id : '');
+  // ADJUSTMENT_PURCHASER_INVALID (8.13): only a purchaser with a RECEIVED purchase on this line.
+  const adjustable = [...new Map(detail.purchases.filter(p => p.status === 'RECEIVED').map(p => [p.purchaser_id, { id: p.purchaser_id, name: p.purchaser_name }])).values()];
+  const [purchaserId, setPurchaserId] = useState(adjustable.length === 1 ? adjustable[0]!.id : '');
   const [direction, setDirection] = useState<'PLUS' | 'MINUS' | null>(null);
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
@@ -671,7 +673,7 @@ function ReviewDialog({
               {MATCH_TEXT.adjustPurchaser}
               <select aria-label={MATCH_TEXT.adjustPurchaser} value={purchaserId} onChange={event => setPurchaserId(event.target.value)} className="h-10 rounded-control border border-line-strong bg-canvas px-2 text-[13px] font-normal text-ink">
                 <option value="">{MATCH_TEXT.adjustPick}</option>
-                {detail.purchasers.map(entry => (
+                {adjustable.map(entry => (
                   <option key={entry.id} value={entry.id}>
                     {entry.name}
                   </option>

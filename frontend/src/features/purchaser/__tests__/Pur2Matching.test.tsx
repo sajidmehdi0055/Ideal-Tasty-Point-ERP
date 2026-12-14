@@ -29,7 +29,7 @@ function row(overrides: Partial<MatchRow> = {}): MatchRow {
 function detail(overrides: Partial<MatchDetail> = {}): MatchDetail {
   return {
     ...row(),
-    purchases: [{ id: 'p1', purchase_number: 'PUR-000123', purchaser_name: 'Aslam', status: 'RECEIVED', quantity: '10', rate: '450.00', amount: '4500.00', goods_receipt_id: 'gr-1' }],
+    purchases: [{ id: 'p1', purchase_number: 'PUR-000123', purchaser_id: 'pur-aslam', purchaser_name: 'Aslam', status: 'RECEIVED', quantity: '10', rate: '450.00', amount: '4500.00', goods_receipt_id: 'gr-1' }],
     receipts: [{ goods_receipt_id: 'gr-1', receipt_number: 'GRN-000010', received_at: '2026-12-13T11:00:00Z', quantity: '9', rate: '450.00' }],
     reviews: [],
     ...overrides,
@@ -83,7 +83,7 @@ describe('Matching list (13.2)', () => {
     stubApi({
       'GET /api/purchaser/matching': listRoute([withoutAmounts(row())]),
       'GET /api/purchaser/matching/pol-oil': () => {
-        const value = detail({ purchases: [{ id: 'p1', purchase_number: 'PUR-000123', purchaser_name: 'Aslam', status: 'RECEIVED', quantity: '10', goods_receipt_id: 'gr-1' }], receipts: [{ goods_receipt_id: 'gr-1', receipt_number: 'GRN-000010', received_at: '2026-12-13T11:00:00Z', quantity: '9' }] });
+        const value = detail({ purchases: [{ id: 'p1', purchase_number: 'PUR-000123', purchaser_id: 'pur-aslam', purchaser_name: 'Aslam', status: 'RECEIVED', quantity: '10', goods_receipt_id: 'gr-1' }], receipts: [{ goods_receipt_id: 'gr-1', receipt_number: 'GRN-000010', received_at: '2026-12-13T11:00:00Z', quantity: '9' }] });
         return json(withoutAmounts(value));
       },
     });
