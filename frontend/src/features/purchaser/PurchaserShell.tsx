@@ -1,12 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ClipboardListIcon, ReceiptTextIcon } from '../../design-system/icons';
-import { useAuth } from '../../lib/auth';
+import { ClipboardListIcon, ReceiptTextIcon, UserIcon } from '../../design-system/icons';
+import { useAuth, useCan } from '../../lib/auth';
 import { ChangePasswordDialog } from '../auth/ChangePassword';
 import { NotificationBell } from '../notifications/NotificationBell';
 import { useExtraLiveTopics } from '../notifications/NotificationsProvider';
 import { UserMenu } from '../../app/shell/UserMenu';
-import { ORDERS_TEXT, PURCHASES_TEXT, SHELL_TEXT } from './messages';
+import { ACCOUNT_TAB, ACCOUNT_TEXT, EXPENSE_TEXT, ORDERS_TEXT, PURCHASES_TEXT, SHELL_TEXT } from './messages';
 import { clearPhotoUrls } from './photo-url';
 
 /** The top bar title for a purchaser route. */
@@ -15,6 +15,9 @@ export function purchaserTitle(pathname: string): string {
   if (/^\/buy\/orders\/[^/]+$/.test(pathname)) return 'Order';
   if (/^\/buy\/purchases\/[^/]+$/.test(pathname)) return 'Purchase';
   if (pathname.startsWith('/buy/purchases')) return PURCHASES_TEXT.title;
+  // PUR-2 (pur-2-contract 13.1).
+  if (pathname === '/buy/account/expense') return EXPENSE_TEXT.title;
+  if (pathname.startsWith('/buy/account')) return ACCOUNT_TEXT.title;
   if (pathname.startsWith('/notifications')) return 'Notifications';
   if (pathname.startsWith('/settings/notifications')) return SHELL_TEXT.phoneNotifications;
   return ORDERS_TEXT.title;
@@ -23,7 +26,7 @@ export function purchaserTitle(pathname: string): string {
 /**
  * The Purchaser's phone-first shell (pur-1-contract 4.1, 13.1): a top bar
  * (title, notification bell, user menu with Log out) and a bottom tab bar
- * "Orders" | "Purchases"; no sidebar. A PURCHASER gets it whatever extra codes
+ * "Orders" | "Purchases" (| "Account" with purchaser.account.own, PUR-2 13.1); no sidebar. A PURCHASER gets it whatever extra codes
  * an Owner grants him. Rendered inside SignedInApp, so the bell and the one
  * live stream work; the shell asks the stream for the two purchaser topics
  * (contract 10.2) while it is open. Touch targets are at least 44 px; the
@@ -32,8 +35,11 @@ export function purchaserTitle(pathname: string): string {
 export function PurchaserShell({ children }: { children: ReactNode }) {
   const { logout } = useAuth();
   const location = useLocation();
+  const can = useCan();
+  // PUR-2 (13.1): the Account tab and its live topic for a holder of purchaser.account.own.
+  const hasAccount = can('purchaser.account.own');
   const [changingPassword, setChangingPassword] = useState(false);
-  useExtraLiveTopics(['PURCHASER_PO', 'PURCHASER_PURCHASE']);
+  useExtraLiveTopics(hasAccount ? ['PURCHASER_PO', 'PURCHASER_PURCHASE', 'PURCHASER_ACCOUNT'] : ['PURCHASER_PO', 'PURCHASER_PURCHASE']);
   // Object URLs of bill photos never outlive the purchaser's session on this tab (13.8).
   useEffect(() => () => clearPhotoUrls(), []);
 
@@ -50,7 +56,8 @@ export function PurchaserShell({ children }: { children: ReactNode }) {
     </Link>
   );
   const onPurchases = location.pathname.startsWith('/buy/purchases');
-  const onOrders = !onPurchases && (location.pathname === '/buy' || location.pathname.startsWith('/buy/orders'));
+  const onAccount = location.pathname.startsWith('/buy/account');
+  const onOrders = !onPurchases && !onAccount && (location.pathname === '/buy' || location.pathname.startsWith('/buy/orders'));
 
   return (
     <div className="flex min-h-dvh flex-col bg-canvas-sunken text-ink" data-testid="purchaser-shell">
@@ -69,6 +76,7 @@ export function PurchaserShell({ children }: { children: ReactNode }) {
         <div className="mx-auto flex w-full max-w-[640px]">
           {tab('/buy', SHELL_TEXT.ordersTab, ClipboardListIcon, onOrders)}
           {tab('/buy/purchases', SHELL_TEXT.purchasesTab, ReceiptTextIcon, onPurchases)}
+          {hasAccount ? tab('/buy/account', ACCOUNT_TAB, UserIcon, onAccount) : null}
         </div>
       </nav>
       {changingPassword ? <ChangePasswordDialog onClose={() => setChangingPassword(false)} /> : null}

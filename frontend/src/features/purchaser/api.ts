@@ -1,8 +1,14 @@
 import { ApiError, apiClient, getAccessToken, refreshSession, SERVER_UNREACHABLE_MESSAGE } from '../../lib/api-client';
-import { getPage, queryString, type PageResult } from '../../lib/paging';
+import { getPage, NEXT_CURSOR_HEADER, queryString, type PageResult } from '../../lib/paging';
 import type { PurchaseListQuery } from './extra-types';
 import type {
+  AccountRow,
+  AccountView,
   AssignedOrder,
+  MatchDetail,
+  MatchRow,
+  MoneyResult,
+  Settlement,
   AssignedOrderRow,
   PhotoRef,
   PoPurchases,
@@ -95,6 +101,120 @@ export function getReceivable(poId: string): Promise<ReceivablePurchases> {
 /** 8.14 Active purchasers of the branch for the assign picker (po.assign). */
 export function listPurchasers(): Promise<PurchaserOption[]> {
   return apiClient.get<PurchaserOption[]>(`${PURCHASER_API}/purchasers`);
+}
+
+// ---------------------------------------------------------------------------
+// PUR-2 (pur-2-contract 8.3 – 8.11): the cash account, settlement and matching.
+// Every money POST carries an Idempotency-Key (8.1): one per form or dialog,
+// kept until success, so a retry after a lost answer writes once.
+// ---------------------------------------------------------------------------
+
+const withKey = (key: string) => ({ headers: { 'Idempotency-Key': key } });
+
+/** One page of an account: the view and the cursor of the next page of entries. */
+export interface AccountPage<T extends AccountView = AccountView> {
+  view: T;
+  nextCursor: string | null;
+}
+
+/** 8.3 Record my expense (purchaser.expense.record). */
+export function recordExpense(body: { amount: string; reason: string; spent_on: string }, key: string): Promise<MoneyResult> {
+  return apiClient.post<MoneyResult>(`${PURCHASER_API}/expenses`, body, withKey(key));
+}
+
+/** 8.4 My account: the balance and one page of entries (purchaser.account.own). */
+export async function getMyAccount(cursor: string | null = null, limit = 50): Promise<AccountPage> {
+  const { data, headers } = await apiClient.getWithHeaders<AccountView>(`${PURCHASER_API}/account${queryString({ limit, cursor })}`);
+  return { view: data, nextCursor: headers.get(NEXT_CURSOR_HEADER) };
+}
+
+/** 8.5 Every purchaser of the branch with his balance (purchaser.account.view_all). */
+export function listAccounts(): Promise<AccountRow[]> {
+  return apiClient.get<AccountRow[]>(`${PURCHASER_API}/accounts`);
+}
+
+export interface AccountQuery {
+  kind?: string;
+  date_from?: string;
+  date_to?: string;
+  limit?: number;
+  cursor?: string | null;
+}
+export type AccountDetail = AccountView & { settlements: Settlement[] };
+
+/** 8.5 One purchaser's account with the last settlements (purchaser.account.view_all). */
+export async function getAccount(userId: string, query: AccountQuery = {}): Promise<AccountPage<AccountDetail>> {
+  const { data, headers } = await apiClient.getWithHeaders<AccountDetail>(
+    `${PURCHASER_API}/accounts/${enc(userId)}${queryString({ limit: 50, ...query })}`,
+  );
+  return { view: data, nextCursor: headers.get(NEXT_CURSOR_HEADER) };
+}
+
+/** 8.6 Give an advance from hand or from my own open POS drawer. */
+export function giveAdvance(userId: string, body: { amount: string; source: 'HAND' | 'POS_DRAWER'; note?: string }, key: string): Promise<MoneyResult> {
+  return apiClient.post<MoneyResult>(`${PURCHASER_API}/accounts/${enc(userId)}/advances`, body, withKey(key));
+}
+
+/** 8.7 Settle (purchaser.account.settle). */
+export function settleAccount(userId: string, body: { expected_balance: string; amount: string; note?: string }, key: string): Promise<MoneyResult> {
+  return apiClient.post<MoneyResult>(`${PURCHASER_API}/accounts/${enc(userId)}/settlements`, body, withKey(key));
+}
+
+/** 8.8 Adjustment with a reason (purchaser.account.settle). */
+export function adjustAccount(userId: string, body: { amount: string; reason: string }, key: string): Promise<MoneyResult> {
+  return apiClient.post<MoneyResult>(`${PURCHASER_API}/accounts/${enc(userId)}/adjustments`, body, withKey(key));
+}
+
+export type MatchStatusFilter = 'NEEDS_REVIEW' | 'DIFFERENCE' | 'WAITING' | 'ALL';
+export interface MatchQuery {
+  status?: MatchStatusFilter;
+  date_from?: string;
+  date_to?: string;
+  purchaser_id?: string;
+  purchase_order_id?: string;
+  limit?: number;
+  cursor?: string;
+}
+
+/** 8.9 One page of the matching list; the header X-Purchaser-Match-Summary gives the "Needs review" count. */
+export async function listMatching(query: MatchQuery = {}): Promise<PageResult<MatchRow> & { needsReview: number | null }> {
+  const page = await getPage<MatchRow>(`${PURCHASER_API}/matching${queryString({ ...query })}`);
+  let needsReview: number | null = null;
+  const header = page.headers.get('X-Purchaser-Match-Summary');
+  if (header) {
+    try {
+      const parsed = JSON.parse(header) as { needs_review?: unknown };
+      needsReview = typeof parsed.needs_review === 'number' ? parsed.needs_review : null;
+    } catch {
+      needsReview = null;
+    }
+  }
+  return { rows: page.rows, nextCursor: page.nextCursor, needsReview };
+}
+
+/** 8.10 One PO line of the matching list with its purchases, receipts and reviews. */
+export function getMatch(poLineId: string): Promise<MatchDetail> {
+  return apiClient.get<MatchDetail>(`${PURCHASER_API}/matching/${enc(poLineId)}`);
+}
+
+export type ReviewBody =
+  | { outcome: 'ACCEPTED'; state: string; note?: string }
+  | { outcome: 'ADJUSTED'; state: string; note?: string; adjustment: { purchaser_id: string; amount: string; reason: string } };
+
+/** 8.11 Accept a difference or post an adjustment for it (purchaser.match.review). */
+export function reviewMatch(poLineId: string, body: ReviewBody, key: string): Promise<MatchDetail> {
+  return apiClient.post<MatchDetail>(`${PURCHASER_API}/matching/${enc(poLineId)}/review`, body, withKey(key));
+}
+
+/** The giver's own open POS shift for the "My POS drawer" choice (13.2; the public POS route). */
+export interface OwnShiftForAdvance {
+  id: string;
+  counter_name: string;
+  status: 'OPEN' | 'CLOSED';
+  figures: { expected_cash: string };
+}
+export function getOwnOpenShift(): Promise<{ shift: OwnShiftForAdvance | null }> {
+  return apiClient.get<{ shift: OwnShiftForAdvance | null }>('/api/pos/shifts/current');
 }
 
 // ---------------------------------------------------------------------------

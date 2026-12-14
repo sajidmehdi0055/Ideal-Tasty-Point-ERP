@@ -9,7 +9,7 @@ import type { ItemLookup } from '../item-lookup';
 import { codeSuffix, describeStockError } from '../format';
 import { ItemPicker } from '../ledger/ItemPicker';
 import { locationPath, orderLocationTree } from '../locations-tree';
-import { formatQuantityValue, parseQuantity } from '../quantity';
+import { formatQuantityValue, parseQuantity, toDecimalString } from '../quantity';
 import type { StockLocation } from '../types';
 import { createReceipt, getPurchaseOrder, listPurchaseOrders, listSuppliers } from './api';
 import {
@@ -147,7 +147,8 @@ export function ReceiveGoodsDialog({
   const [receiptDate, setReceiptDate] = useState(today);
   const [billNo, setBillNo] = useState('');
   const [directLines, setDirectLines] = useState<DirectLine[]>(() => [newDirectLine()]);
-  const [poInputs, setPoInputs] = useState<Record<string, PoLineInput>>({});
+  // PUR-2 (pur-2-contract 13.3, R-106): only what the Store Keeper typed; an untyped field shows the ticked purchaser figures.
+  const [typedInputs, setTypedInputs] = useState<Record<string, Partial<PoLineInput>>>({});
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
@@ -249,7 +250,8 @@ export function ReceiveGoodsDialog({
     billNo.trim() !== '' ||
     receiptDate !== today ||
     (mode === 'direct' && (supplierId !== '' || directLines.some(line => line.item || line.quantity.trim() || line.rate.trim()))) ||
-    (mode === 'po' && (poId !== (initialPoId ?? '') || Object.values(poInputs).some(input => input.quantity.trim() || input.rate.trim())));
+    (mode === 'po' &&
+      (poId !== (initialPoId ?? '') || ticked.size > 0 || Object.values(typedInputs).some(input => input.quantity?.trim() || input.rate?.trim())));
 
   function clearErrors() {
     setErrors({});
@@ -261,7 +263,7 @@ export function ReceiveGoodsDialog({
     setMode(next);
     setPoId('');
     setPo(null);
-    setPoInputs({});
+    setTypedInputs({});
     setSupplierId('');
     setDirectLines([newDirectLine()]);
     setReceivable(null);
@@ -274,7 +276,7 @@ export function ReceiveGoodsDialog({
     setPo(id ? { status: 'loading' } : null);
     setReceivable(id && showPurchaserEntries ? { status: 'loading' } : null);
     setTicked(new Set());
-    setPoInputs({});
+    setTypedInputs({});
     setSupplierId('');
     clearErrors();
   }
@@ -304,7 +306,7 @@ export function ReceiveGoodsDialog({
   }
 
   function setPoInput(lineId: string, patch: Partial<PoLineInput>) {
-    setPoInputs(current => ({ ...current, [lineId]: { quantity: '', rate: '', ...current[lineId], ...patch } }));
+    setTypedInputs(current => ({ ...current, [lineId]: { ...current[lineId], ...patch } }));
     setErrors(current => {
       if (!current.line?.[lineId]) return current;
       const line = { ...current.line };
@@ -330,6 +332,23 @@ export function ReceiveGoodsDialog({
     }
     return map;
   }, [receivableList, ticked]);
+
+  /**
+   * PUR-2 (pur-2-contract 13.3, R-106): the receipt starts filled from the
+   * ticked entries. Every PO line of a ticked pack whose quantity / rate the
+   * Store Keeper has not typed shows quantity = Σ ticked quantities and rate =
+   * the one rate, or round(Σ amount / Σ quantity, 2) when the rates differ.
+   * Unticking removes the share; a typed field is never overwritten.
+   */
+  const poInputs = useMemo(() => {
+    const inputs: Record<string, PoLineInput> = {};
+    for (const poLine of order?.lines ?? []) {
+      const typed = typedInputs[poLine.id] ?? {};
+      const fill = purchaserFill(purchaserByPack.get(poLine.pack_variant_id));
+      inputs[poLine.id] = { quantity: typed.quantity ?? fill?.quantity ?? '', rate: typed.rate ?? fill?.rate ?? '' };
+    }
+    return inputs;
+  }, [order, typedInputs, purchaserByPack]);
 
   function toggleTick(id: string, on: boolean) {
     setTicked(current => {
@@ -932,6 +951,27 @@ function DirectLineRow({ index, line, packs, errors, canRemove, disabled, onItem
       ) : null}
     </fieldset>
   );
+}
+
+/** The receipt figures of the ticked purchaser parts of one pack (13.3), as typed text. */
+export function purchaserFill(
+  purchaser: { quantity: bigint; parts: { quantity: string; rate: string }[] } | undefined,
+): { quantity: string; rate: string } | null {
+  if (!purchaser || purchaser.parts.length === 0 || purchaser.quantity <= 0n) return null;
+  const rates = purchaser.parts.map(part => parseQuantity(part.rate) ?? 0n);
+  let rate: bigint;
+  if (rates.every(value => value === rates[0])) rate = rates[0]!;
+  else {
+    // Σ round(q × r, 2) / Σ q, rounded half up to the paisa (amounts as the server computes them).
+    let cents = 0n;
+    purchaser.parts.forEach((part, index) => {
+      const product = (parseQuantity(part.quantity) ?? 0n) * rates[index]!; // millionths²
+      cents += (product + 5_000_000_000n) / 10_000_000_000n;
+    });
+    const rateCents = (cents * 2_000_000n + purchaser.quantity) / (2n * purchaser.quantity);
+    rate = rateCents * 10_000n;
+  }
+  return { quantity: toDecimalString(purchaser.quantity), rate: toDecimalString(rate) };
 }
 
 interface PoLineRowProps {

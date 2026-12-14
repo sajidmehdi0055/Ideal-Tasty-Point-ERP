@@ -10,6 +10,8 @@ export const LIVE_TOPICS = [
   'TRANSFER', 'REQUISITION', 'COUNT', 'STOCK_POSITION', 'MENU', 'POS_ORDER', 'KDS_TICKET', 'POS_RIDER',
   // PUR-1 (pur-1-contract 10.1, 10.2): user-scoped purchaser rows; never in BASE_LIVE_TOPICS.
   'PURCHASER_PO', 'PURCHASER_PURCHASE',
+  // PUR-2 (pur-2-contract 10.1, 10.2): the account (user-scoped) and the matching; no amounts; never in BASE_LIVE_TOPICS.
+  'PURCHASER_ACCOUNT', 'PURCHASER_MATCH',
 ] as const;
 export type LiveType = (typeof LIVE_TOPICS)[number];
 
