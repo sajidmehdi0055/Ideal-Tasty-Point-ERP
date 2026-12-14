@@ -334,6 +334,39 @@ ORDER BY po.order_date DESC, po.po_number DESC, l.line_no`,
 }
 
 /**
+ * Contract 5b, figures only (PUR-2 8.9 speed, 14.4): the same per-line figures
+ * as receivedByPoLines for every CURRENT line of the given POs of the branch,
+ * without labels and unordered, so the matching list can derive the status of
+ * every line of its window in one light statement and read the labels of its
+ * page only. The receipt sums are grouped once over the receipts of these POs
+ * (a PO receipt line always references a current line of its receipt's PO,
+ * inventory_validate_goods_receipt_line_po).
+ */
+export interface PoLineFiguresRow {
+  purchase_order_id: string; po_number: string; order_date: string; purchase_order_line_id: string; line_no: number; pack_variant_id: string;
+  ordered_quantity: string; received_quantity: string; received_value: string;
+}
+
+export async function poLineFigures(client: Reader, branchId: string, purchaseOrderIds: readonly string[]): Promise<PoLineFiguresRow[]> {
+  if (purchaseOrderIds.length === 0) return [];
+  const result = await client.query<PoLineFiguresRow>({
+    name: 'inventory-purchaser-po-line-figures-v1',
+    text: `SELECT po.id AS purchase_order_id, po.po_number, to_char(po.order_date, 'YYYY-MM-DD') AS order_date, l.id AS purchase_order_line_id, l.line_no,
+       l.pack_variant_id, l.ordered_quantity::text AS ordered_quantity,
+       COALESCE(r.received, 0)::text AS received_quantity, COALESCE(r.received_value, 0)::numeric(14,2)::text AS received_value
+FROM purchase_order po
+JOIN purchase_order_line l ON l.purchase_order_id = po.id AND l.revision = po.revision
+LEFT JOIN (SELECT grl.purchase_order_line_id AS id, sum(grl.pack_quantity) AS received, sum(round(grl.pack_quantity * grl.rate, 2)) AS received_value
+           FROM goods_receipt gr JOIN goods_receipt_line grl ON grl.goods_receipt_id = gr.id
+           WHERE gr.purchase_order_id = ANY($1::uuid[]) AND grl.purchase_order_line_id IS NOT NULL
+           GROUP BY grl.purchase_order_line_id) r ON r.id = l.id
+WHERE po.id = ANY($1::uuid[]) AND po.branch_id = $2`,
+    values: [[...new Set(purchaseOrderIds)], branchId],
+  });
+  return result.rows;
+}
+
+/**
  * Contract 5b companion (PUR-2 8.2 MatchDetail.receipts): the receipt lines of one PO line, oldest first.
  * A goods receipt has no number of its own: receipt_number is its supplier bill no, or its receipt date when it has none.
  */

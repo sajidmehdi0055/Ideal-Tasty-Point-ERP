@@ -15,7 +15,7 @@ import type { AccountRow, AccountView, AdvanceRecipient, MatchDetail, MoneyResul
 import {
   balanceOf, entryById, entryOfSettlement, entryPage, givenAdvance, insertEntry, lockAccount, queueAccountRow, recentSettlements, settlementById,
 } from './account-sql.js';
-import { computedLine, computeLines, matchDetail, matchingPage, toMatchRow, type ComputedLine } from './matching.js';
+import { computedLine, computeLines, lineState, matchDetail, matchingPage, toMatchRow, type ComputedLine } from './matching.js';
 import { inReadSnapshot } from './read-snapshot.js';
 import { karachiToday } from './purchase-write.js';
 
@@ -356,7 +356,7 @@ export class PgPurchaserMoneyRepository {
       if (line.status !== 'NEEDS_REVIEW') {
         throw new AppError(409, 'MATCH_NOT_REVIEWABLE', `This line is ${line.status}; only a line that needs review can be reviewed`, { row: toMatchRow(line, auth) });
       }
-      if (line.state !== input.state) {
+      if (lineState(line) !== input.state) {
         throw new AppError(409, 'MATCH_CHANGED', 'The figures of this line changed; check it again', { row: toMatchRow(line, auth) });
       }
       // Step 3.
