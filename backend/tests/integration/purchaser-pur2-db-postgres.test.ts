@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import { Pool, type PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { receivedByPoLines } from '../../src/inventory/contracts/purchaser-reads.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
 
@@ -293,6 +294,26 @@ describe('PUR-2 database (real PostgreSQL)', () => {
     await expect(account(ids.Keeper!)).rejects.toThrow(/belongs to a Purchaser of its branch/);
     await expect(runtime.query(`INSERT INTO purchaser_cash_entry (id, branch_id, purchaser_id, kind, amount, entry_date, reason, recorded_by, origin)
       VALUES ($1, $2, $3, 'EXPENSE', -1, ${TODAY}, 'fare', $3, 'MIGRATION')`, [randomUUID(), BRANCH, ids.Aslam])).rejects.toThrow(/permission denied/);
+  });
+
+  it('Inventory SQL contract 5b-SQL (B-2): read-only, schema-bound, EXECUTE for the runtime role only, same figures as 5b', async () => {
+    const fns = (await admin.query(`SELECT p.oid::regprocedure::text AS sig, p.provolatile, p.prosecdef, p.prosqlbody IS NOT NULL AS atomic,
+        has_function_privilege($2, p.oid, 'EXECUTE') AS runtime_can,
+        EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0) AS public_can, p.proacl IS NULL AS default_acl
+      FROM pg_proc p WHERE p.pronamespace = $1::regnamespace AND p.proname IN ('inventory_po_line_received', 'inventory_po_line_details')
+      ORDER BY 1`, [schema, role])).rows;
+    expect(fns.map(f => f.sig)).toEqual(['inventory_po_line_details(text,uuid[])', 'inventory_po_line_received(text,date,date)']);
+    for (const f of fns) expect(f).toMatchObject({ provolatile: 's', prosecdef: false, atomic: true, runtime_can: true, public_can: false, default_acl: false });
+    const order = await po(ids.Aslam!);
+    const figures = (await runtime.query(`SELECT purchase_order_line_id, ordered_quantity::text AS ordered, received_quantity::text AS received,
+        received_value::text AS value FROM inventory_po_line_received($1, ${TODAY} - 5, ${TODAY} - 5) WHERE purchase_order_id = $2`, [BRANCH, order.id])).rows;
+    const labels = (await runtime.query(`SELECT purchase_order_line_id, item_name, pack_label, supplier_name FROM inventory_po_line_details($1, $2::uuid[])`,
+      [BRANCH, [order.line]])).rows;
+    const five = (await receivedByPoLines(runtime, BRANCH, [order.id]))[0]!;
+    expect(figures).toEqual([{ purchase_order_line_id: order.line, ordered: five.ordered_quantity, received: five.received_quantity, value: five.received_value }]);
+    expect(labels).toEqual([{ purchase_order_line_id: order.line, item_name: five.item_name, pack_label: five.pack_label, supplier_name: five.supplier_name }]);
+    expect((await runtime.query(`SELECT count(*)::int AS n FROM inventory_po_line_received('other-branch', ${TODAY} - 5, ${TODAY} - 5)`)).rows[0].n).toBe(0);
+    expect((await runtime.query(`SELECT count(*)::int AS n FROM inventory_po_line_details('other-branch', $1::uuid[])`, [[order.line]])).rows[0].n).toBe(0);
   });
 
   it('as the runtime role: advances, expenses and drawer links (14.1 item 2; PKQ-15, PKQ-83)', async () => {

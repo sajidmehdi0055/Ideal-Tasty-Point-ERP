@@ -29,6 +29,7 @@ Only the owner's words quoted in 0 are CONFIRMED. Everything else business-facin
 
 ### 0.2 Change log
 
+- **Rev 3 speed note (2026-12-14, Master decision)**: the matching list (8.9) missed 14.4 (p95 415 – 433 ms). Inventory contract 5b gains an **SQL-level form owned by Inventory** (5.1 5b-SQL, B-2 extension): two read-only functions in the PUR-2 migration (section 11). The Purchaser list now runs as one statement over them; matching stays derived, never stored; the API answer is unchanged.
 - **Rev 3 integration note (2026-12-14)**: additive field `MatchDetail.purchases[].purchaser_id` (8.2) so the review's adjustment picker can offer only purchasers with a RECEIVED purchase on the line (`ADJUSTMENT_PURCHASER_INVALID`, 6.5). No other shape changed.
 - **Rev 3 (2026-12-14)**, after the independent Security design review (FAIL; nine findings, all fixed here):
   1. MAJOR — a Cashier could read the purchaser's balance through `entry.balance_after`. `MoneyResult` is now a union (8.2): `view: 'FULL'` (with `balance`, `balance_after`) only for a `purchaser.account.view_all` holder or the account holder himself; otherwise `view: 'GIVER'` with the reduced `GivenAdvance` entry that has **no** balance-like key (6.2 step 6, 8.6); test 14.2 item 8 scans the answer for any key containing `balance`.
@@ -795,6 +796,7 @@ A drawer advance needs `purchaser.advance.drawer` and `pos.cash.inout` (checked 
 
 - **1c** (PO lines without the assignee filter) and **5** (a goods receipt for linking and matching) — approved in PUR-1.
 - **5b (new) [BOUNDARY]**: `receivedByPoLines(client, branchId, purchaseOrderIds)` in `inventory/contracts/purchaser-reads.ts` → per **current** PO line `{ purchase_order_id, purchase_order_line_id, line_no, item_id, item_name, item_name_ur, item_code, brand_name, pack_variant_id, pack_label, ordered_quantity, po_rate, received_quantity, received_value }` where `received_quantity = Σ goods_receipt_line.pack_quantity` and `received_value = Σ round(pack_quantity × rate, 2)` over the receipt lines of that PO line; plus the PO header `{ po_number, order_date, status, supplier_name }`. One statement for the set (the matching list must be one request, 14.4). No stock, no movements. Called only after the Purchaser service checked `purchaser.match.view`.
+- **5b-SQL (extension of 5b, B-2; accepted by the Master 2026-12-14) [BOUNDARY]**: the same figures and labels as database functions **owned by Inventory**, defined in the PUR-2 migration section 11 (Inventory contract section), SQL-standard bodies (`BEGIN ATOMIC`, names bound at creation, inlined by the planner), `STABLE`, invoker rights, `EXECUTE` revoked from PUBLIC and granted to the runtime role (`scripts/runtime-grants.sql`). `inventory_po_line_received(branch_id, order_date_from, order_date_to)` → per current line of the branch's POs ordered in the window `{ purchase_order_id, po_number, order_date, purchase_order_line_id, line_no, pack_variant_id, ordered_quantity, received_quantity, received_value }` (definitions as 5b); `inventory_po_line_details(branch_id, purchase_order_line_ids[])` → per given current line of the branch `{ purchase_order_line_id, purchase_order_id, status, supplier_name, item_id, item_name, item_name_ur, item_code, brand_name, pack_label, po_rate }`. No stock, no movements, no writes. Purchaser SQL calls only these and names no Inventory table; used by the matching list (8.9) after the `purchaser.match.view` check. The TypeScript 5b functions stay for the detail, review and receipt-link paths.
 
 ### 5.2 POS drawer cash-out contract (POS defines and implements, Purchaser consumes) [BOUNDARY]
 
@@ -840,7 +842,7 @@ export interface DrawerCashOutContract {
 **Recorded 2026-12-14, accepted by the Master for PUR-2** (rev 3): B-1 in the POS and Purchaser records, B-2 in the Purchaser and Inventory records, B-3 in the Purchaser record.
 
 1. **B-1** POS offers a **drawer cash-out write contract** (5.2); consumer: Purchaser; Purchaser's dependencies gain "POS's drawer cash-out contract (from PUR-2)"; POS's consumers gain Purchaser. `purchaser_cash_entry` references `pos_cash_entry` read-only and the Purchaser entry guard reads it (2.2 8c). The POS screen (`MyShiftPage.tsx`) gains a "Purchaser advance" button that opens a **POS-owned** dialog (`features/pos/pay/PurchaserAdvanceDialog.tsx`) calling the public Purchaser API (8.6, 8.6a); POS imports no Purchaser code (rev 3); no POS route or table changes.
-2. **B-2** Inventory read contract **5b** (5.1).
+2. **B-2** Inventory read contract **5b** (5.1), and its SQL-level form 5b-SQL (5.1; accepted by the Master 2026-12-14, speed 14.4).
 3. **B-3** New live types `PURCHASER_ACCOUNT`, `PURCHASER_MATCH` (Purchaser-written) and entity type `PURCHASER_ACCOUNT`; events `purchaser.advance_given`, `purchaser.match_difference`.
 
 ---

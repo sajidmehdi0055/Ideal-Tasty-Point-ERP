@@ -393,3 +393,5 @@ GRANT INSERT (id, branch_id, purchase_order_id, purchase_order_line_id, outcome,
   received_quantity, purchaser_amount, store_amount, note, cash_entry_id, reviewed_by, session_id)
   ON purchaser_match_review TO :"runtime_role";
 GRANT INSERT (branch_id, actor_id, request_key, request_hash, action, result_id) ON purchaser_money_request TO :"runtime_role";
+-- Inventory read contract 5b at SQL level (migration section 11, B-2): read-only functions, EXECUTE only.
+GRANT EXECUTE ON FUNCTION inventory_po_line_received(text, date, date), inventory_po_line_details(text, uuid[]) TO :"runtime_role";

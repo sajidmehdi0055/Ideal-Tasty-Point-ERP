@@ -486,6 +486,68 @@ INSERT INTO role_permission (role, permission_code) VALUES
   ('CASHIER', 'purchaser.advance.drawer')
 ON CONFLICT (role, permission_code) DO NOTHING;
 
+-- 11. Inventory read contract 5b at SQL level (B-2 extension, accepted by the
+-- Master 2026-12-14; contract 5.1 5b, 14.4). OWNED BY INVENTORY: Inventory
+-- defines what these return; Purchaser SQL calls them and never names an
+-- Inventory table. Read-only (STABLE, invoker rights, no writes). SQL-standard
+-- bodies (BEGIN ATOMIC): the names are bound to this schema at creation (no
+-- search_path lookup at run time) and the planner inlines the body into the
+-- caller's statement (14.4). EXECUTE revoked from PUBLIC and granted to the
+-- runtime role in scripts/runtime-grants.sql. No stock, no movements, no
+-- Purchaser data.
+-- 11a. Per CURRENT line of the branch's POs with an order date in the window
+-- [p_order_date_from, p_order_date_to]: the figures of 5b (ordered quantity;
+-- received_quantity = sum of receipt pack quantities, received_value = sum of
+-- round(pack quantity x rate, 2) over the receipt lines of that PO line). A PO
+-- receipt line always references a current line of its receipt's PO
+-- (inventory_validate_goods_receipt_line_po). Plain parameters (no array of
+-- ids) so the caller's planner inlines it with one receipt aggregate.
+CREATE FUNCTION inventory_po_line_received(p_branch_id text, p_order_date_from date, p_order_date_to date)
+RETURNS TABLE (purchase_order_id uuid, po_number text, order_date date, purchase_order_line_id uuid, line_no integer,
+               pack_variant_id uuid, ordered_quantity numeric, received_quantity numeric, received_value numeric)
+LANGUAGE sql STABLE
+BEGIN ATOMIC
+  SELECT po.id, po.po_number, po.order_date, l.id, l.line_no, l.pack_variant_id, l.ordered_quantity,
+         COALESCE(r.received, 0), COALESCE(r.received_value, 0)::numeric(14,2)
+  FROM purchase_order po
+  JOIN purchase_order_line l ON l.purchase_order_id = po.id AND l.revision = po.revision
+  LEFT JOIN (SELECT grl.purchase_order_line_id AS id, sum(grl.pack_quantity) AS received,
+                    sum(round(grl.pack_quantity * grl.rate, 2)) AS received_value
+             FROM purchase_order rpo
+             JOIN goods_receipt gr ON gr.purchase_order_id = rpo.id
+             JOIN goods_receipt_line grl ON grl.goods_receipt_id = gr.id
+             WHERE rpo.branch_id = p_branch_id AND rpo.order_date >= p_order_date_from AND rpo.order_date <= p_order_date_to
+               AND grl.purchase_order_line_id IS NOT NULL
+             GROUP BY grl.purchase_order_line_id) r ON r.id = l.id
+  WHERE po.branch_id = p_branch_id AND po.order_date >= p_order_date_from AND po.order_date <= p_order_date_to;
+END;
+-- 11b. The given CURRENT PO lines of the branch (a page of the list): the
+-- labels contract 5b returns (PO header, item, brand, pack, PO rate) and the
+-- same figures as 11a.
+CREATE FUNCTION inventory_po_line_details(p_branch_id text, p_purchase_order_line_ids uuid[])
+RETURNS TABLE (purchase_order_line_id uuid, purchase_order_id uuid, status text, supplier_name text, item_id uuid, item_name text,
+               item_name_ur text, item_code text, brand_name text, pack_label text, po_rate numeric, ordered_quantity numeric,
+               received_quantity numeric, received_value numeric)
+LANGUAGE sql STABLE
+BEGIN ATOMIC
+  SELECT l.id, po.id, po.status, sm.name, i.id, i.item_name, i.name_ur, i.item_code, b.name,
+         pu.name || ' of ' || trim_scale(pv.conversion_factor)::text || ' ' || u.name, l.rate, l.ordered_quantity,
+         COALESCE(r.received, 0), COALESCE(r.received_value, 0)::numeric(14,2)
+  FROM purchase_order_line l
+  JOIN purchase_order po ON po.id = l.purchase_order_id AND po.revision = l.revision
+  JOIN supplier_master sm ON sm.id = po.supplier_id
+  JOIN item_master i ON i.id = l.item_id
+  JOIN uom_master u ON u.id = i.base_uom_id
+  JOIN brand_master b ON b.id = l.brand_id
+  JOIN pack_variant pv ON pv.id = l.pack_variant_id
+  JOIN uom_master pu ON pu.id = pv.pack_uom_id
+  LEFT JOIN LATERAL (SELECT sum(grl.pack_quantity) AS received, sum(round(grl.pack_quantity * grl.rate, 2)) AS received_value
+                     FROM goods_receipt_line grl WHERE grl.purchase_order_line_id = l.id) r ON true
+  WHERE l.id = ANY (p_purchase_order_line_ids) AND po.branch_id = p_branch_id;
+END;
+REVOKE ALL ON FUNCTION inventory_po_line_received(text, date, date) FROM PUBLIC;
+REVOKE ALL ON FUNCTION inventory_po_line_details(text, uuid[]) FROM PUBLIC;
+
 -- Down Migration
 -- Refuses (and changes nothing) once any PUR-2 record exists that is not
 -- derived from PUR-1 data: an APP cash entry, a settlement, a review, a retry
@@ -520,6 +582,8 @@ DELETE FROM role_permission WHERE permission_code IN ('purchaser.account.own', '
   'purchaser.account.view_all', 'purchaser.advance.give', 'purchaser.account.settle', 'purchaser.match.view',
   'purchaser.match.review', 'purchaser.advance.drawer');
 
+DROP FUNCTION inventory_po_line_details(text, uuid[]);
+DROP FUNCTION inventory_po_line_received(text, date, date);
 DROP TRIGGER data_change_purchaser_pur2 ON data_change;
 DROP FUNCTION purchaser_guard_data_change_pur2();
 ALTER TABLE data_change DROP CONSTRAINT data_change_user_scope;

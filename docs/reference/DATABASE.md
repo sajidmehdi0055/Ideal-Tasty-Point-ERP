@@ -6383,6 +6383,8 @@ Bodies are in the migration files.
 | `inventory_is_into_kitchen` | `p_from_id uuid, p_to_id uuid` | `boolean` | sql |
 | `inventory_kitchen_of` | `p_location_id uuid` | `uuid` | sql |
 | `inventory_lock_requisition_for_transfer_cancel` |  | `trigger` | plpgsql |
+| `inventory_po_line_details` | `p_branch_id text, p_purchase_order_line_ids uuid[]` | `TABLE(purchase_order_line_id uuid, purchase_order_id uuid, status text, supplier_name text, item_id uuid, item_name text, item_name_ur text, item_code text, brand_name text, pack_label text, po_rate numeric, ordered_quantity numeric, received_quantity numeric, received_value numeric)` | sql |
+| `inventory_po_line_received` | `p_branch_id text, p_order_date_from date, p_order_date_to date` | `TABLE(purchase_order_id uuid, po_number text, order_date date, purchase_order_line_id uuid, line_no integer, pack_variant_id uuid, ordered_quantity numeric, received_quantity numeric, received_value numeric)` | sql |
 | `inventory_preserve_generic_identity` |  | `trigger` | plpgsql |
 | `inventory_preserve_item_identity` |  | `trigger` | plpgsql |
 | `inventory_preserve_pack_variant_identity` |  | `trigger` | plpgsql |
