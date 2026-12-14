@@ -22,6 +22,11 @@ import { PgSupplierRepository } from '../../../src/inventory/persistence/pg-supp
 import { PgUomRepository } from '../../../src/inventory/persistence/pg-uom-repository.js';
 import { PgPurchaserRepository } from '../../../src/purchaser/persistence/pg-purchaser-repository.js';
 import { PurchaserReceiptLinks } from '../../../src/purchaser/persistence/receipt-link.js';
+import { PgPurchaserMoneyRepository } from '../../../src/purchaser/persistence/pg-purchaser-money-repository.js';
+import { PosDrawerCashOut } from '../../../src/pos/contracts/drawer-cash-out.js';
+import { PgPosRepository } from '../../../src/pos/persistence/pg-pos-repository.js';
+import { PgPosOrderRepository } from '../../../src/pos/persistence/pg-pos-order-repository.js';
+import { PgPosPaymentRepository } from '../../../src/pos/persistence/pg-pos-payment-repository.js';
 import { applyRuntimeGrants } from './runtime-grants.js';
 import { runAuthoritativeMigrate } from './migrate-cli.js';
 
@@ -49,6 +54,8 @@ export interface HarnessOptions {
   photoDir?: string | null;
   /** Upload limits / storage overrides passed to the app (tests 12a, 12c). */
   photo?: Record<string, unknown>;
+  /** PUR-2: also register the POS setup, day and shift routes (drawer advances, 14.2 item 8). */
+  pos?: boolean;
 }
 
 export function createHarness(prefix: string, options: HarnessOptions = {}) {
@@ -79,7 +86,13 @@ export function createHarness(prefix: string, options: HarnessOptions = {}) {
       purchaseOrderRepository: new PgPurchaseOrderRepository(runtime, receiptLinks), stockTransferRepository: new PgStockTransferRepository(runtime),
       requisitionRepository: new PgRequisitionRepository(runtime), stockCountRepository: new PgStockCountRepository(runtime),
       identity: { repository: identityRepository, config },
-      purchaser: { repository: purchaser, photos: { photoDir: state.photoDir || null, ...options.photo } },
+      purchaser: {
+        repository: purchaser, money: new PgPurchaserMoneyRepository(runtime, new PosDrawerCashOut()),
+        photos: { photoDir: state.photoDir || null, ...options.photo },
+      },
+      ...(options.pos ? {
+        posRepository: new PgPosRepository(runtime), posOrderRepository: new PgPosOrderRepository(runtime), posPaymentRepository: new PgPosPaymentRepository(runtime),
+      } : {}),
       health: { pool: runtime },
       notifications: {
         pool: runtime, directory: identityRepository, node: 'main', worker: false, workerPollMs: 200,

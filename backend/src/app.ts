@@ -64,6 +64,9 @@ import type { PosRepository } from './pos/application/pos-repository.js';
 import { registerPosRoutes } from './pos/api/register-pos.js';
 import { registerStaticFrontend } from './http/static-frontend.js';
 import type { PgPurchaserRepository } from './purchaser/persistence/pg-purchaser-repository.js';
+import { PgPurchaserMoneyRepository } from './purchaser/persistence/pg-purchaser-money-repository.js';
+import { PurchaserMoneyService } from './purchaser/application/purchaser-money-service.js';
+import { registerPurchaserMoneyRoutes } from './purchaser/api/register-purchaser-money.js';
 import { PurchaserService } from './purchaser/application/purchaser-service.js';
 import { registerPurchaserRoutes } from './purchaser/api/register-purchaser.js';
 import { registerPhotoRoutes } from './purchaser/api/photo-routes.js';
@@ -146,6 +149,11 @@ export interface AppOptions {
    */
   purchaser?: {
     repository: PgPurchaserRepository;
+    /**
+     * PUR-2 (docs/engineering/pur-2-contract.md 8): the cash account, settlements and matching, on the same pool.
+     * server.ts passes it with POS's drawer cash-out contract; when absent, one without a drawer is built (a drawer advance is refused).
+     */
+    money?: PgPurchaserMoneyRepository;
     /** Bill photos (7.4, 7.6): PURCHASER_PHOTO_* settings; without a folder the photo routes answer 503. */
     photos?: Partial<PurchaserPhotoConfig> & { freeBytes?: (dir: string) => Promise<number> };
   };
@@ -284,6 +292,8 @@ export function buildApp(options: AppOptions) {
   }
   if (options.purchaser) {
     registerPurchaserRoutes(app, new PurchaserService(options.purchaser.repository), authProvider);
+    registerPurchaserMoneyRoutes(app, new PurchaserMoneyService(options.purchaser.money ?? new PgPurchaserMoneyRepository(options.purchaser.repository.pool)),
+      authProvider);
     const photo = { ...PHOTO_DEFAULTS, photoDir: null, ...options.purchaser.photos };
     const storage = new PhotoStorage(photo.photoDir, {
       frontendDist: options.frontendDist, ...(photo.freeBytes ? { freeBytes: photo.freeBytes } : {}),

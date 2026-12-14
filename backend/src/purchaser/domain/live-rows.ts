@@ -28,3 +28,19 @@ export function purchaseLiveRow(row: PurchaseRow): PurchaseLiveFields {
     photo_count: row.photo_count, submitted_at: row.submitted_at, received_at: row.received_at,
   });
 }
+
+/**
+ * PUR-2 (pur-2-contract.md 10.1): PURCHASER_ACCOUNT and PURCHASER_MATCH rows,
+ * exactly these keys (live_version added by the writer), scalars only; never
+ * an amount, a quantity or a typed reason. The database guard
+ * (purchaser_guard_data_change_pur2) enforces the same key sets.
+ */
+export const accountLiveFields = z.object({
+  purchaser_id: id, purchaser_name: z.string().max(120), entry_count: z.number().int().min(0), last_entry_at: at.nullable(),
+}).strict();
+export type AccountLiveFields = z.infer<typeof accountLiveFields>;
+
+export const matchLiveFields = z.object({
+  purchase_order_line_id: id, purchase_order_id: id, last_review_id: id,
+}).strict();
+export type MatchLiveFields = z.infer<typeof matchLiveFields>;

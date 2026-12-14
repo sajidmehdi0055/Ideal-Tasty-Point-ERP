@@ -37,3 +37,20 @@ export function money(value: string): string {
 }
 
 export const maxMicro = (a: bigint, b: bigint): bigint => (a > b ? a : b);
+
+/* PUR-2 (pur-2-contract.md 2.1): money as integer paisa (bigint), never floats. */
+const PAISA_PER_MICRO = 10_000n;
+
+/** "-300.00" -> -30000n. Throws on more than two significant decimals. */
+export function toPaisa(value: string): bigint {
+  const micro = toMicro(value);
+  if (micro % PAISA_PER_MICRO !== 0n) throw new Error(`More than 2 decimals: ${value}`);
+  return micro / PAISA_PER_MICRO;
+}
+
+/** -30000n -> "-300.00"; 0n -> "0.00". */
+export function paisaText(paisa: bigint): string {
+  const negative = paisa < 0n;
+  const abs = negative ? -paisa : paisa;
+  return `${negative ? '-' : ''}${abs / 100n}.${(abs % 100n).toString().padStart(2, '0')}`;
+}
