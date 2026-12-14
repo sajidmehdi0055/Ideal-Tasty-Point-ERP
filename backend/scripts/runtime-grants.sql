@@ -373,3 +373,23 @@ GRANT INSERT (purchase_id, revision, position, photo_id) ON purchaser_purchase_p
 GRANT INSERT (branch_id, actor_id, request_key, request_hash, purchase_id) ON purchaser_purchase_request TO :"runtime_role";
 GRANT INSERT (id, branch_id, purchase_id, action, actor_id, actor_role, session_id, goods_receipt_id, before_data, after_data)
   ON purchaser_purchase_audit TO :"runtime_role";
+
+-- PUR-2 (migration 202612190010_purchaser_pur2, docs/engineering/pur-2-contract.md 2.3).
+-- Accounts: inserted on first use; only live_version is ever updated (guard).
+-- Entries, settlements, reviews, retry identities: insert-only. Stamped by
+-- triggers (no grant): recorded_role, reviewed_role, entry_date for every kind
+-- but PURCHASE / EXPENSE, settlement_number, created_at, reviewed_at. origin is
+-- never granted (MIGRATION rows exist only from the migration). No UPDATE of
+-- money rows, no DELETE or TRUNCATE anywhere.
+GRANT SELECT ON purchaser_account, purchaser_cash_entry, purchaser_settlement, purchaser_match_review, purchaser_money_request
+  TO :"runtime_role";
+GRANT INSERT (purchaser_id, branch_id), UPDATE (live_version) ON purchaser_account TO :"runtime_role";
+GRANT INSERT (id, branch_id, purchaser_id, kind, amount, entry_date, source, pos_cash_entry_id, purchase_id, settlement_id,
+  purchase_order_line_id, reason, recorded_by, session_id) ON purchaser_cash_entry TO :"runtime_role";
+GRANT USAGE ON SEQUENCE purchaser_settlement_no_seq TO :"runtime_role";
+GRANT INSERT (id, branch_id, purchaser_id, balance_before, returned_amount, paid_amount, balance_after, note, settled_by)
+  ON purchaser_settlement TO :"runtime_role";
+GRANT INSERT (id, branch_id, purchase_order_id, purchase_order_line_id, outcome, ordered_quantity, bought_quantity,
+  received_quantity, purchaser_amount, store_amount, note, cash_entry_id, reviewed_by, session_id)
+  ON purchaser_match_review TO :"runtime_role";
+GRANT INSERT (branch_id, actor_id, request_key, request_hash, action, result_id) ON purchaser_money_request TO :"runtime_role";
