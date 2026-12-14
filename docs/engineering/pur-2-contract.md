@@ -1,13 +1,13 @@
 # PUR-2 contract: Purchaser advance cash account, settlement, store matching
 
-Status: **DESIGN + CONTRACT for the parallel build** (Backend, Frontend). Nothing here is built yet. Revision 1.
-Date: 2026-12-13. Author: Architect / DB agent for the Master. Branch `feat/pur-2` (from main 8c8dacc: Inventory, notifications, live data, POS-1 … POS-4, RCP-1, PUR-1).
+Status: **DESIGN + CONTRACT for the parallel build** (Backend, Frontend). Nothing here is built yet. **Revision 2** (2026-12-14; change log 0.2).
+Date: 2026-12-13 (rev 1), 2026-12-14 (rev 2). Author: Architect / DB agent for the Master. Branch `feat/pur-2` (from main 8c8dacc: Inventory, notifications, live data, POS-1 … POS-4, RCP-1, PUR-1).
 **MONEY slice** (AGENTS.md, combined-gate exception): the build gets **two separate reviewers**, one QA and one Security / Review.
-Binding sources: [pos-kds-purchaser-plan.md](pos-kds-purchaser-plan.md) (B.9 **R-90 … R-106**, B.10 PKQ-15 / PKQ-16, C.0.3 role table, C.0.4 notifications, C.0.5, C.0.6, the **PUR-2** section; names and columns may change, rules may not); [pur-1-contract.md](pur-1-contract.md) (tables, lifecycle, matching 6.6, receipt link port 5.2, live data 10, the structure of this document); [pos-3-contract.md](pos-3-contract.md) (shift, `pos_cash_entry`, cash in / out 2.4, 6.7); [MODULE-BOUNDARIES.md](../architecture/MODULE-BOUNDARIES.md) (Purchaser, POS, Inventory records); ADR-0015 (permission matrix); ADR-0021 (speed); [live-data-events-contract.md](live-data-events-contract.md); [notifications-p1a-contract.md](notifications-p1a-contract.md).
+Binding sources: [pos-kds-purchaser-plan.md](pos-kds-purchaser-plan.md) (B.9 **R-90 … R-106**, B.10 PKQ-15 / PKQ-16 / PKQ-83, C.0.3 role table, C.0.4 notifications, C.0.5, C.0.6, the **PUR-2** section; names and columns may change, rules may not); [pur-1-contract.md](pur-1-contract.md) (tables, lifecycle, matching 6.6, receipt link port 5.2, live data 10, the structure of this document); [pos-3-contract.md](pos-3-contract.md) (shift, `pos_cash_entry`, cash in / out 2.4, 6.7); [MODULE-BOUNDARIES.md](../architecture/MODULE-BOUNDARIES.md) (Purchaser, POS, Inventory records); ADR-0015 (permission matrix); ADR-0021 (speed); [live-data-events-contract.md](live-data-events-contract.md); [notifications-p1a-contract.md](notifications-p1a-contract.md).
 
-Marks as in PUR-1: **[technical]** = a routine technical choice made here; **[DEFAULT]** = a business-facing default the Master (and the owner) may change, all listed in 16; **[BOUNDARY]** = needs the Master's record in MODULE-BOUNDARIES.md before merge (5.4). **[PENDING PKQ-15/16]** = built on the recommended option of a question the owner has not answered yet (section 0); each has a small switch (0.2).
+Marks as in PUR-1: **[technical]** = a routine technical choice made here; **[DEFAULT]** = a business-facing default the Master (and the owner) may change, all listed in 16; **[BOUNDARY]** = needs the Master's record in MODULE-BOUNDARIES.md before merge (5.4). Since rev 2 nothing is pending: PKQ-15, PKQ-16 and PKQ-83 are answered (section 0).
 
-Contents: 0 Owner answers and switches · 1 Scope · 2 Database (exact SQL) · 3 Rules and where each is enforced · 4 Permissions · 5 Module contracts · 6 Account, settlement and matching · 7 (no photos in this slice) · 8 API · 9 Inventory and POS changes · 10 Live data · 11 Notifications · 12 Audit · 13 Frontend · 14 Acceptance tests and speed · 15 Parallel build split · 16 Open points.
+Contents: 0 Owner answers, change log · 1 Scope · 2 Database (exact SQL) · 3 Rules and where each is enforced · 4 Permissions · 5 Module contracts · 6 Account, settlement and matching · 7 (no photos in this slice) · 8 API · 9 Inventory and POS changes · 10 Live data · 11 Notifications · 12 Audit · 13 Frontend · 14 Acceptance tests and speed · 15 Parallel build split · 16 Open points.
 
 ---
 
@@ -19,23 +19,18 @@ Contents: 0 Owner answers and switches · 1 Scope · 2 Database (exact SQL) · 3
 | PKQ-01 (2026-12-10), R-94 | The purchase is complete only at the Store Keeper's receipt; differences are visible | CONFIRMED. Matching derived per PO line (6.4); the purchaser's entries still never write stock or a purchase record |
 | R-100 | A purchase on credit at the shop does not reduce the advance | DEFAULT (plan). Only CASH purchases write a PURCHASE entry |
 | R-106 | The receipt form starts filled with the purchaser's quantity and rate; the Store Keeper changes what he counts | DEFAULT (plan); 13.7. PUR-1's "no entry ticked by default" (review MINOR-8) is kept: the lines fill from the entries he ticks (16 O-5) |
-| **PKQ-15 (OPEN)** | Asked now: "(a) Purchaser ko advance kaun deta hai aur kahan se (Owner, Manager, ya POS ka drawer)? (b) Kiraya / mazdoori jaise kharche advance se hote hain?" | **DEFAULT (Master), pending PKQ-15** — the recommended option: (a) "Owner / Manager app mein likhe, purchaser ko nazar aaye; POS drawer se ho to us shift ka cash-out bhi bane." (b) "Haan: 'doosra kharcha' raqam aur wajah ke saath." Here: an advance is recorded by an Owner or Manager with source **HAND** or **POS_DRAWER**; POS_DRAWER writes a CASH_OUT into **the giver's own open shift** in the same transaction, through a POS-owned contract (5.2); the purchaser records other expenses (amount, reason, date) |
-| **PKQ-16 (OPEN)** | Asked now: "Store ki ginti purchaser ki entry se kam / zyada ho to kya ho?" | **DEFAULT (Master), pending PKQ-16** — the recommended option: "Farq Manager / Owner ko dikhe; woh qabool kare ya purchaser ke khate mein wajah ke saath adjustment likhe. Khud ba khud kuch na kate." Here: the Matching list shows each difference to `purchaser.match.view` holders; a `purchaser.match.review` holder **accepts** it or posts an **adjustment** with a reason on one purchaser's account; nothing is ever deducted automatically (6.4, 6.5) |
+| **PKQ-15** (answered 2026-12-13 / 14) | "PKQ-15: Purchaser ko advance kaun de, aur kya kiraya/mazdoori bhi advance se likhe?" Picked **"Owner/Manager de; kharcha bhi likhe (Recommended)"** — description: "Owner ya Manager app mein advance likhe (POS drawer se diya to us shift ka Cash out bhi bane). Purchaser kiraya/mazdoori raqam aur wajah ke saath likhe." | CONFIRMED. Owner / Manager record an advance from **HAND** (`purchaser.advance.give`) or from **their own open POS shift** (POS_DRAWER: a CASH_OUT in the same transaction, 5.2); the purchaser records other expenses with amount and reason (8.3). DEFAULT (Master): the expense date window (today − 2 … today, as PKQ-79) |
+| **PKQ-16** (answered 2026-12-13 / 14) | "PKQ-16: Store ki ginti purchaser ki entry se kam ya zyada ho to kya ho?" Picked **"Farq dikhe; Manager faisla kare (Recommended)"** — description: "Farq Manager/Owner ko nazar aaye. Woh qabool kare, ya purchaser ke khate mein wajah ke saath adjustment likhe. Khud ba khud kuch na kate." | CONFIRMED. The Matching list shows each difference to `purchaser.match.view` holders; a `purchaser.match.review` holder **accepts** it or posts an **adjustment** with a reason on one purchaser's account; nothing is ever deducted automatically (6.4, 6.5) |
+| **PKQ-83** (rev 1 O-1; answered 2026-12-14) | "PKQ-83: POS drawer se purchaser ko advance diya jaye to ERP mein kaun likhe?" Picked **"Cashier apni shift se likhe (Recommended)"** — description: "Cashier POS par 'Purchaser advance' chun kar raqam de; us ki shift ka Cash out aur purchaser ka advance aik saath ban jayen. Cashier ko yeh ijazat milegi." | CONFIRMED. A Cashier records a drawer advance on the POS screen from **his own open shift**; one transaction writes his CASH_OUT and the purchaser's ADVANCE (13.4, 8.6). DEFAULT (Master): the permission shape (4.1: a separate drawer-only code `purchaser.advance.drawer`, so a Cashier cannot give a hand advance), the purchaser picker without balances (8.6a), the Cashier's answer without the balance (8.2) |
 
 ### 0.1 What is CONFIRMED, what is DEFAULT
 
-Only the rows marked CONFIRMED above are the owner's words. Everything about PKQ-15 / PKQ-16 is the recommendation and changes if he picks otherwise. Every other business-facing choice is listed in 16.
+Only the owner's words quoted in 0 are CONFIRMED. Everything else business-facing is DEFAULT (Master), listed in 16. The one remaining owner switch: R-106 "blind receipt" (the stricter choice in the plan) — frontend only: the receive dialog does not fill the inputs and hides the purchaser figures; matching unchanged.
 
-### 0.2 Switches if the owner picks differently (each is small; no table changes)
+### 0.2 Change log
 
-| Owner picks | Change |
-|---|---|
-| PKQ-15 (b) "No expenses from the advance" | Migration seed: drop `('PURCHASER', 'purchaser.expense.record')` (and the Manager's); the "Add expense" button follows the permission. Code and table stay (an Owner may grant it later). |
-| PKQ-15 (a) "Only the Owner gives the advance" | Migration seed: drop `('MANAGER', 'purchaser.advance.give')` (an exception to ADR-0015's "Manager starts with every new code", recorded with the answer). |
-| PKQ-15 (a) "Never from a POS drawer" | API: `source` accepts only `HAND` (one enum in `schemas.ts`); the dialog hides the choice. The CHECK keeps `POS_DRAWER` (harmless), the POS contract is not wired (5.2 unused). |
-| PKQ-15 (a) "A cashier gives it from his drawer" | Seed `('CASHIER', 'purchaser.advance.give')` + `purchaser.account.view_all`; the same POS_DRAWER path (his own shift) works unchanged. A new business rule: the Master asks. |
-| PKQ-16 "Deduct automatically" | Not designed (plan PUR-2 out of scope: "automatic deductions from a purchaser"). Needs a contract revision. |
-| R-106 "Blind receipt" (the stricter choice in the plan) | Frontend only: the receive dialog does not fill the inputs and hides the purchaser figures; matching unchanged. |
+- **Rev 2 (2026-12-14)**: PKQ-15, PKQ-16 answered (recommended options, as built in rev 1): `[PENDING]` marks and the rev 1 switch table removed. PKQ-83 (rev 1 O-1) answered: a Cashier gives a drawer advance from his own open shift on the POS screen. New code `purchaser.advance.drawer` (Owner, Manager, Cashier; requires `pos.cash.inout`); `purchaser.advance.give` is now hand only (Owner, Manager); database backstop on the giver's role (2.2 8c); new route 8.6a (purchaser picker); `balance` omitted for a giver without `purchaser.account.view_all` (8.2); POS screen action 13.4; tests 14.1 – 14.3; POS frontend file in scope (5.4 B-1, 15); new error `ADVANCE_ROLE_FORBIDDEN`.
+- Rev 1 (2026-12-13): first contract.
 
 ---
 
@@ -44,15 +39,15 @@ Only the rows marked CONFIRMED above are the owner's words. Everything about PKQ
 ### 1.1 In scope
 
 1. **Purchaser cash account**: one account per Purchaser user; entries ADVANCE, PURCHASE, PURCHASE_CANCELLED, EXPENSE, RETURNED, PAID_TO_PURCHASER, ADJUSTMENT; signed amounts; **balance = SUM, never stored** (R-95).
-2. **Advance** by an Owner / Manager, from **HAND** or from **his own open POS shift** (a linked CASH_OUT in the same transaction) [PENDING PKQ-15].
-3. **Other expenses** (fare, labour …) recorded by the purchaser himself: amount, reason, date [PENDING PKQ-15].
+2. **Advance** by an Owner / Manager from **HAND**, or by an Owner / Manager / **Cashier** from **his own open POS shift** (a linked CASH_OUT in the same transaction; PKQ-15, PKQ-83). The Cashier does it on the POS screen ("Purchaser advance" beside Cash out, 13.4).
+3. **Other expenses** (fare, labour …) recorded by the purchaser himself: amount, reason, date (PKQ-15).
 4. **Cash purchases** reduce the balance at submit; cancelling a submitted cash purchase gives it back; **credit purchases never touch it** (R-100). PUR-1 code paths (submit, cancel, Manager cancel) write the entries.
 5. **Backfill**: the migration writes the PURCHASE / PURCHASE_CANCELLED entries of every cash purchase PUR-1 already holds.
 6. **Settlement** (Owner / Manager): cash returned by him, or a shortfall paid to him, up to the balance; the rest carries forward.
 7. **Adjustment** (Owner / Manager) with a reason, free-standing or from a match review.
-8. **Matching** list per PO line (ordered / bought / received / difference, amounts with `purchase.view`), **derived, never stored**; **review**: accept or adjust [PENDING PKQ-16].
+8. **Matching** list per PO line (ordered / bought / received / difference, amounts with `purchase.view`), **derived, never stored**; **review**: accept or adjust (PKQ-16).
 9. Receipt form **filled** from the ticked purchaser entries (R-106); every existing receipt rule unchanged.
-10. Screens: phone **My account**, **Add expense**; ERP **Purchaser accounts** (list, detail, give advance, settle, adjust), **Matching** (list, review).
+10. Screens: phone **My account**, **Add expense**; ERP **Purchaser accounts** (list, detail, give advance, settle, adjust), **Matching** (list, review); POS **Purchaser advance** dialog on My shift (13.4).
 11. Live updates (`PURCHASER_ACCOUNT`, `PURCHASER_MATCH`), notifications (`purchaser.advance_given`, `purchaser.match_difference`, no figures), retry keys on every money POST, audit.
 
 ### 1.2 Out of scope
@@ -96,8 +91,8 @@ Supplier ledger and payments (Accounts); linking advances or settlements to an A
 ```sql
 -- Up Migration
 -- PUR-2 (docs/engineering/pur-2-contract.md; plan pos-kds-purchaser-plan.md B.9
--- R-95, R-100, R-104 ... R-106, PUR-2; PKQ-15 / PKQ-16 on the recommended
--- options, DEFAULT pending the owner): the purchaser cash account (append-only
+-- R-95, R-100, R-104 ... R-106, PUR-2; PKQ-15, PKQ-16, PKQ-83 answered
+-- 2026-12-13 / 14): the purchaser cash account (append-only
 -- signed entries, balance = SUM, never stored), settlements, match reviews,
 -- retry identities, the live types PURCHASER_ACCOUNT / PURCHASER_MATCH, the
 -- outbox / notification entity type PURCHASER_ACCOUNT, the starting
@@ -200,7 +195,7 @@ CREATE TABLE purchaser_cash_entry (
     'ADJUSTMENT')),
   amount numeric(14,2) NOT NULL CHECK (amount <> 0),
   entry_date date NOT NULL,
-  -- PKQ-15 (DEFAULT, pending): where the advance's cash came from.
+  -- PKQ-15 / PKQ-83: where the advance's cash came from.
   source text CHECK (source IN ('HAND', 'POS_DRAWER')),
   pos_cash_entry_id uuid UNIQUE REFERENCES pos_cash_entry (id) ON DELETE RESTRICT,
   purchase_id uuid REFERENCES purchaser_purchase (id) ON DELETE RESTRICT,
@@ -235,7 +230,7 @@ CREATE UNIQUE INDEX purchaser_cash_entry_one_purchase ON purchaser_cash_entry (p
 CREATE UNIQUE INDEX purchaser_cash_entry_one_cancel ON purchaser_cash_entry (purchase_id) WHERE kind = 'PURCHASE_CANCELLED';
 CREATE INDEX purchaser_cash_entry_po_line_idx ON purchaser_cash_entry (purchase_order_line_id) WHERE purchase_order_line_id IS NOT NULL;
 
--- 5. Match reviews (PKQ-16, DEFAULT pending): append-only; the latest review of
+-- 5. Match reviews (PKQ-16): append-only; the latest review of
 -- a PO line counts. The figures are those the reviewer saw (a record of the
 -- decision); matching itself is derived, never stored (contract 6.4).
 CREATE TABLE purchaser_match_review (
@@ -413,6 +408,11 @@ BEGIN
     NEW.entry_date := today;
   END IF;
   IF NEW.kind = 'ADVANCE' THEN
+    -- PKQ-15 / PKQ-83: hand advance by Owner / Manager; drawer advance by
+    -- Owner / Manager / Cashier, whatever the matrix says (contract 3).
+    IF NOT (actor.role IN ('OWNER', 'MANAGER') OR (actor.role = 'CASHIER' AND NEW.source = 'POS_DRAWER')) THEN
+      RAISE EXCEPTION 'A hand advance is given by an Owner or Manager; a drawer advance also by a Cashier';
+    END IF;
     SELECT active, role INTO holder FROM app_user WHERE id = NEW.purchaser_id;
     IF holder.active IS DISTINCT FROM true OR holder.role IS DISTINCT FROM 'PURCHASER' THEN
       RAISE EXCEPTION 'An advance is given only to an active Purchaser';
@@ -557,13 +557,14 @@ CREATE TRIGGER data_change_purchaser_pur2 BEFORE INSERT OR UPDATE ON data_change
 FOR EACH ROW EXECUTE FUNCTION purchaser_guard_data_change_pur2();
 
 -- 10. Permissions (contract 4). Manager starts with every new code (ADR-0015);
--- Purchaser with his own account and expenses (plan C.0.3; expenses pending
--- PKQ-15 (b)); others with none. ON CONFLICT: an Owner's earlier choice stays.
+-- Purchaser with his own account and expenses (plan C.0.3; PKQ-15); Cashier with
+-- the drawer advance only (PKQ-83); others with none. ON CONFLICT: an Owner's earlier choice stays.
 INSERT INTO role_permission (role, permission_code) VALUES
   ('MANAGER', 'purchaser.account.own'), ('MANAGER', 'purchaser.expense.record'),
   ('MANAGER', 'purchaser.account.view_all'), ('MANAGER', 'purchaser.advance.give'), ('MANAGER', 'purchaser.account.settle'),
-  ('MANAGER', 'purchaser.match.view'), ('MANAGER', 'purchaser.match.review'),
-  ('PURCHASER', 'purchaser.account.own'), ('PURCHASER', 'purchaser.expense.record')
+  ('MANAGER', 'purchaser.match.view'), ('MANAGER', 'purchaser.match.review'), ('MANAGER', 'purchaser.advance.drawer'),
+  ('PURCHASER', 'purchaser.account.own'), ('PURCHASER', 'purchaser.expense.record'),
+  ('CASHIER', 'purchaser.advance.drawer')
 ON CONFLICT (role, permission_code) DO NOTHING;
 
 -- Down Migration
@@ -591,14 +592,14 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM user_permission_override WHERE permission_code IN ('purchaser.account.own', 'purchaser.expense.record',
        'purchaser.account.view_all', 'purchaser.advance.give', 'purchaser.account.settle', 'purchaser.match.view',
-       'purchaser.match.review')) THEN
+       'purchaser.match.review', 'purchaser.advance.drawer')) THEN
     RAISE EXCEPTION 'Rollback of PUR-2 refused: per-user overrides of PUR-2 permissions exist; an Owner must remove them first';
   END IF;
 END $$;
 
 DELETE FROM role_permission WHERE permission_code IN ('purchaser.account.own', 'purchaser.expense.record',
   'purchaser.account.view_all', 'purchaser.advance.give', 'purchaser.account.settle', 'purchaser.match.view',
-  'purchaser.match.review');
+  'purchaser.match.review', 'purchaser.advance.drawer');
 
 DROP TRIGGER data_change_purchaser_pur2 ON data_change;
 DROP FUNCTION purchaser_guard_data_change_pur2();
@@ -714,12 +715,13 @@ No POS action ever takes a purchaser account lock, and the receipt link port tak
 | An advance goes only to an active Purchaser of the branch | R-95, R-104 | `404 PURCHASER_NOT_FOUND`, `409 PURCHASER_NOT_ACTIVE` | entry guard |
 | **Nobody** records an advance, settlement or adjustment on **his own** account | plan PUR-2 server rule; brief | `403 OWN_ACCOUNT_FORBIDDEN` | `recorded_by <> purchaser_id` (CHECK), `settled_by <> purchaser_id` |
 | A **Purchaser** never records an advance, settlement, adjustment or review, **whatever the matrix says** | plan PUR-2 ("a purchaser can never record his own …"); here for any account [DEFAULT, stricter] | `403 PURCHASER_ROLE_FORBIDDEN` | entry, settlement and review guards (role from `app_user`) |
-| Drawer advance = a CASH_OUT of **the giver's own OPEN shift**, same amount, same transaction; the drawer never below zero | PKQ-15 [PENDING] | POS's `409 NO_OPEN_SHIFT`, `409 CASH_OUT_EXCEEDS_DRAWER`, `403 FORBIDDEN` (no `pos.cash.inout`) | POS guards (unchanged); entry guard checks the linked CASH_OUT |
-| Expense: by the purchaser himself, amount > 0, reason 3 … 300, date today − 2 … today (Asia/Karachi) | PKQ-15 (b) [PENDING]; date window = PKQ-79's [DEFAULT] | `400 REASON_REQUIRED`, `400 EXPENSE_DATE_INVALID` | `recorded_by = purchaser_id`; entry guard (date) |
+| Hand advance only by an Owner / Manager; drawer advance by an Owner / Manager / Cashier, **whatever the matrix says** | PKQ-15, PKQ-83 (CONFIRMED); "whatever the matrix says" [DEFAULT] | `403 FORBIDDEN` (no code for the source, 4.1), `403 ADVANCE_ROLE_FORBIDDEN` | entry guard (role from `app_user`) |
+| Drawer advance = a CASH_OUT of **the giver's own OPEN shift**, same amount, same transaction; the drawer never below zero | PKQ-15, PKQ-83 | POS's `409 NO_OPEN_SHIFT`, `409 CASH_OUT_EXCEEDS_DRAWER`, `403 FORBIDDEN` (no `pos.cash.inout`) | POS guards (unchanged); entry guard checks the linked CASH_OUT |
+| Expense: by the purchaser himself, amount > 0, reason 3 … 300, date today − 2 … today (Asia/Karachi) | PKQ-15; date window = PKQ-79's [DEFAULT] | `400 REASON_REQUIRED`, `400 EXPENSE_DATE_INVALID` | `recorded_by = purchaser_id`; entry guard (date) |
 | A CASH purchase writes PURCHASE (−total) at submit; cancelling it after submit writes PURCHASE_CANCELLED (+total); CREDIT purchases and drafts write nothing | R-95, R-100 | (PUR-1 submit / cancel paths) | entry guard; unique indexes; deferred `purchaser_purchase_cash_entries` |
 | Settlement: within the balance, one direction; the balance the settler saw is the balance now | R-95 | `409 NOTHING_TO_SETTLE`, `400 SETTLEMENT_TOO_LARGE`, `409 BALANCE_CHANGED` | settlement CHECKs and guard (sum under the account lock); deferred "has its entry" |
-| Adjustment: amount ≠ 0, reason 3 … 300 | PKQ-16 [PENDING] | `400 VALIDATION_ERROR`, `400 REASON_REQUIRED` | CHECK |
-| Nothing is deducted automatically from a purchaser | PKQ-16 [PENDING] | no code path writes an ADJUSTMENT without a reviewer's request | ADJUSTMENT requires `recorded_by` (a person) and a reason |
+| Adjustment: amount ≠ 0, reason 3 … 300 | PKQ-16 | `400 VALIDATION_ERROR`, `400 REASON_REQUIRED` | CHECK |
+| Nothing is deducted automatically from a purchaser | PKQ-16 | no code path writes an ADJUSTMENT without a reviewer's request | ADJUSTMENT requires `recorded_by` (a person) and a reason |
 | A review uses the figures the reviewer saw | technical | `409 MATCH_CHANGED` (state token) | line advisory lock in the review guard |
 | A review's adjustment goes to a purchaser with a RECEIVED purchase on that PO line | [DEFAULT] | `400 ADJUSTMENT_PURCHASER_INVALID` | — |
 | Every money POST is retry-safe | C.0.5 | `Idempotency-Key` required; replay / `409 IDEMPOTENCY_CONFLICT` | `purchaser_money_request` PK |
@@ -736,29 +738,31 @@ No POS action ever takes a purchaser account lock, and the receipt link port tak
 | Code (group) | Label | Requires | Starting roles |
 |---|---|---|---|
 | `purchaser.account.own` (Purchaser) | See my cash account: advances, purchases, expenses, settlements, balance | — | Purchaser, Manager, Owner |
-| `purchaser.expense.record` (Purchaser) | Record my other expenses (fare, labour) with amount and reason | `purchaser.account.own` | Purchaser, Manager, Owner **[PENDING PKQ-15 (b)]** |
+| `purchaser.expense.record` (Purchaser) | Record my other expenses (fare, labour) with amount and reason | `purchaser.account.own` | Purchaser, Manager, Owner (PKQ-15) |
 | `purchaser.account.view_all` (Purchaser accounts) | See every purchaser's account and balance | — | Owner, Manager |
-| `purchaser.advance.give` (Purchaser accounts) | Give a purchaser an advance (from hand or from my own POS shift) | `purchaser.account.view_all` | Owner, Manager **[PENDING PKQ-15 (a)]** |
+| `purchaser.advance.give` (Purchaser accounts) | Give a purchaser an advance from my hand | `purchaser.account.view_all` | Owner, Manager (PKQ-15) |
+| `purchaser.advance.drawer` (POS payments) | Give a purchaser an advance from my own open POS drawer (a Cash out of my shift) | `pos.cash.inout` | Owner, Manager, **Cashier** (PKQ-83) [DEFAULT: separate drawer-only code, so a Cashier cannot give a hand advance or see balances] |
 | `purchaser.account.settle` (Purchaser accounts) | Settle a purchaser's account; post an adjustment with a reason | `purchaser.account.view_all` | Owner, Manager |
 | `purchaser.match.view` (Purchaser purchases) | See the matching of purchaser entries with store receipts | `po.view` | Owner, Manager |
-| `purchaser.match.review` (Purchaser purchases) | Accept a difference or post an adjustment for it | `purchaser.match.view` | Owner, Manager **[PENDING PKQ-16]** |
+| `purchaser.match.review` (Purchaser purchases) | Accept a difference or post an adjustment for it | `purchaser.match.view` | Owner, Manager (PKQ-16) |
 
-Drawer advance also needs `pos.cash.inout` (existing; checked by POS, 5.2). Amounts in the matching answer need `purchase.view` (existing; plan acceptance 6). A Manager holding `purchaser.account.own` / `expense.record` has no account (accounts are for PURCHASER users only): `GET /account` → `404 PURCHASER_NOT_FOUND`; the codes are seeded only because ADR-0015 gives the Manager every new code. `docs/reference/PERMISSIONS.md` regenerated.
+A drawer advance needs `purchaser.advance.drawer` and `pos.cash.inout` (checked again by POS, 5.2, so a per-user block of `pos.cash.inout` also stops it); a hand advance needs `purchaser.advance.give`. `CASHIER_STARTING_CODES` += `purchaser.advance.drawer`. Amounts in the matching answer need `purchase.view` (existing; plan acceptance 6). A Manager holding `purchaser.account.own` / `expense.record` has no account (accounts are for PURCHASER users only): `GET /account` → `404 PURCHASER_NOT_FOUND`; the codes are seeded only because ADR-0015 gives the Manager every new code. `docs/reference/PERMISSIONS.md` regenerated.
 
 ### 4.2 Who may do what (one table for QA)
 
-| Action | Purchaser (own) | Manager | Owner | Anyone on his **own** account |
-|---|---|---|---|---|
-| See my account and balance | yes | — | — | — |
-| Record my expense | yes [PENDING] | — | — | — |
-| Purchaser accounts list, detail | — | yes | yes | — |
-| Give advance (hand / own POS shift) | **never** | yes [PENDING] | yes | **never** |
-| Settle | **never** | yes | yes | **never** |
-| Adjustment | **never** | yes | yes | **never** |
-| Matching list | — | yes | yes | — |
-| Review (accept / adjust) | **never** | yes [PENDING] | yes | **never** (adjustment) |
+| Action | Purchaser (own) | Manager | Owner | Cashier | Anyone on his **own** account |
+|---|---|---|---|---|---|
+| See my account and balance | yes | — | — | — | — |
+| Record my expense | yes | — | — | — | — |
+| Purchaser accounts list, detail | — | yes | yes | — | — |
+| Give advance from hand | **never** | yes | yes | **never** | **never** |
+| Give advance from own open POS shift | **never** | yes | yes | yes (POS screen) | **never** |
+| Settle | **never** | yes | yes | — | **never** |
+| Adjustment | **never** | yes | yes | — | **never** |
+| Matching list | — | yes | yes | — | — |
+| Review (accept / adjust) | **never** | yes | yes | — | **never** (adjustment) |
 
-"Never" holds even if an Owner grants the code (3).
+"Never" holds even if an Owner grants the code (3); a Cashier never gives a hand advance, even with `purchaser.advance.give` granted (3).
 
 ---
 
@@ -808,7 +812,7 @@ export interface DrawerCashOutContract {
 
 ### 5.4 Boundary changes for MODULE-BOUNDARIES.md (the Master records them before merge)
 
-1. **B-1** POS offers a **drawer cash-out write contract** (5.2); consumer: Purchaser; Purchaser's dependencies gain "POS's drawer cash-out contract (from PUR-2)"; POS's consumers gain Purchaser. `purchaser_cash_entry` references `pos_cash_entry` read-only.
+1. **B-1** POS offers a **drawer cash-out write contract** (5.2); consumer: Purchaser; Purchaser's dependencies gain "POS's drawer cash-out contract (from PUR-2)"; POS's consumers gain Purchaser. `purchaser_cash_entry` references `pos_cash_entry` read-only. **Rev 2**: the POS screen (`MyShiftPage.tsx`) gains a "Purchaser advance" button that opens a Purchaser-owned dialog calling the Purchaser API (13.4); no POS route or table changes.
 2. **B-2** Inventory read contract **5b** (5.1).
 3. **B-3** New live types `PURCHASER_ACCOUNT`, `PURCHASER_MATCH` (Purchaser-written) and entity type `PURCHASER_ACCOUNT`; events `purchaser.advance_given`, `purchaser.match_difference`.
 
@@ -820,7 +824,7 @@ export interface DrawerCashOutContract {
 
 | Kind | Sign | Written by | When | Links |
 |---|---|---|---|---|
-| ADVANCE | + | Owner / Manager (`advance.give`) | 8.6 | `source` HAND / POS_DRAWER; `pos_cash_entry_id` for POS_DRAWER |
+| ADVANCE | + | HAND: Owner / Manager (`advance.give`); POS_DRAWER: Owner / Manager / Cashier (`advance.drawer`) | 8.6 | `source` HAND / POS_DRAWER; `pos_cash_entry_id` for POS_DRAWER |
 | PURCHASE | −total | the purchaser (PUR-1 submit) | a **CASH** purchase becomes SUBMITTED (also "Record purchase" with `submit: true`) | `purchase_id`; `entry_date = purchased_on` |
 | PURCHASE_CANCELLED | +total | whoever cancels (own, or `purchaser.purchase.manage`) | a **submitted CASH** purchase is cancelled | `purchase_id` |
 | EXPENSE | − | the purchaser (`expense.record`) | 8.3 | reason, date |
@@ -835,11 +839,11 @@ export interface DrawerCashOutContract {
 ### 6.2 Advance (8.6)
 
 1. Retry identity (`purchaser_money_request`, action ADVANCE): replay or `409 IDEMPOTENCY_CONFLICT`.
-2. Target: a user of the branch with role PURCHASER (else `404 PURCHASER_NOT_FOUND`), active (`409 PURCHASER_NOT_ACTIVE`); caller ≠ target (`403 OWN_ACCOUNT_FORBIDDEN`); caller role ≠ PURCHASER (`403 PURCHASER_ROLE_FORBIDDEN`).
+2. Target: a user of the branch with role PURCHASER (else `404 PURCHASER_NOT_FOUND`), active (`409 PURCHASER_NOT_ACTIVE`); caller ≠ target (`403 OWN_ACCOUNT_FORBIDDEN`); caller role ≠ PURCHASER (`403 PURCHASER_ROLE_FORBIDDEN`). The source's code: HAND needs `purchaser.advance.give`, POS_DRAWER needs `purchaser.advance.drawer` (`403 FORBIDDEN`); then the role: HAND only OWNER / MANAGER, POS_DRAWER only OWNER / MANAGER / CASHIER (`403 ADVANCE_ROLE_FORBIDDEN`).
 3. Lock the account (2.4 point 4).
 4. `source = 'POS_DRAWER'`: call the POS contract (5.2) with the new entry's id in the key; its errors pass through unchanged and roll back everything.
 5. Insert the ADVANCE entry; retry identity; outbox `purchaser.advance_given`; queue `PURCHASER_ACCOUNT`.
-6. Answer: the entry, the new balance, and for a drawer advance `{ shift_id, counter_name, drawer_after }`.
+6. Answer: the entry, the new balance (only for a caller with `purchaser.account.view_all`), and for a drawer advance `{ shift_id, counter_name, drawer_after }`.
 
 There is no "undo advance". A wrong advance is corrected by an adjustment with a reason (and, if the cash went back into a drawer, a normal POS CASH_IN by that cashier) [DEFAULT, 16 O-2].
 
@@ -864,7 +868,7 @@ For each **current** line of a PO that has at least one SUBMITTED or RECEIVED pu
 
 **Status** of a line: `WAITING` (no RECEIVED purchase yet) · `MATCHED` (both differences 0) · `NEEDS_REVIEW` (a difference, and no review, or the latest review's figures differ from the current ones) · `REVIEWED` (a difference equal to the latest review's figures). A rate-only difference counts as a difference; a caller without `purchase.view` sees the status but no amount [DEFAULT]. **State token**: `state = sha256(ordered|bought|received|purchaser_amount|store_amount|last_review_id)` (hex), returned on every row; a review must send the token it saw.
 
-### 6.5 Review (8.11) [PENDING PKQ-16]
+### 6.5 Review (8.11) (PKQ-16)
 
 1. Retry identity (action MATCH_REVIEW).
 2. Line lock (2.4 point 3); recompute the line; status not NEEDS_REVIEW (`WAITING` / `MATCHED` / already `REVIEWED`) → `409 MATCH_NOT_REVIEWABLE { row }`; token ≠ `state` → `409 MATCH_CHANGED { row }`.
@@ -918,7 +922,7 @@ export interface Settlement {
   returned_amount: Money; paid_amount: Money; balance_after: Money; note: string | null;
   settled_by_name: string; created_at: IsoTime;
 }
-export interface MoneyResult { entry: CashEntry; balance: Money;
+export interface MoneyResult { entry: CashEntry; balance?: Money;   // absent for a giver without purchaser.account.view_all (a Cashier)
   settlement?: Settlement; pos?: { shift_id: Uuid; counter_name: string; drawer_after: Money } }
 
 export type MatchStatus = 'WAITING' | 'MATCHED' | 'NEEDS_REVIEW' | 'REVIEWED';
@@ -952,9 +956,13 @@ export interface MatchDetail extends MatchRow {
 
 List → `200 AccountRow[]` (every PURCHASER of the branch, active first, then name; with or without an account row: balance `"0.00"`). Detail → `200 AccountView & { settlements: Settlement[] }` (the last 20) with query `kind` (comma list), `date_from`, `date_to` (entry_date), `limit`, `cursor`. Unknown / other branch / not a purchaser → `404 PURCHASER_NOT_FOUND`.
 
-### 8.6 `POST /api/purchaser/accounts/:userId/advances` (`purchaser.advance.give`, key)
+### 8.6 `POST /api/purchaser/accounts/:userId/advances` (`purchaser.advance.give` or `purchaser.advance.drawer`, key)
 
-`{ amount: Money (> 0), source: 'HAND' | 'POS_DRAWER', note?: string (3 … 300) }` → `201 MoneyResult`. Errors: 6.2; with POS_DRAWER also POS's `403 FORBIDDEN` (no `pos.cash.inout`), `409 NO_OPEN_SHIFT`, `409 CASH_OUT_EXCEEDS_DRAWER { expected_cash }`.
+`{ amount: Money (> 0), source: 'HAND' | 'POS_DRAWER', note?: string (3 … 300) }` → `201 MoneyResult`. The same route serves the ERP dialog and the POS screen. Errors: 6.2 (`403 FORBIDDEN` when the caller lacks the code of the chosen source; `403 ADVANCE_ROLE_FORBIDDEN`); with POS_DRAWER also POS's `403 FORBIDDEN` (no `pos.cash.inout`), `409 NO_OPEN_SHIFT`, `409 CASH_OUT_EXCEEDS_DRAWER { expected_cash }`.
+
+### 8.6a `GET /api/purchaser/advance-recipients` (`purchaser.advance.give` or `purchaser.advance.drawer`)
+
+→ `200 { purchaser_id: Uuid; name: string }[]`: the active PURCHASER users of the branch, by name, never the caller. No balance, no entries [DEFAULT: the Cashier picks a name only]. One request.
 
 ### 8.7 `POST /api/purchaser/accounts/:userId/settlements` (`purchaser.account.settle`, key)
 
@@ -988,6 +996,7 @@ Query: `status` = `NEEDS_REVIEW` (default) | `DIFFERENCE` (NEEDS_REVIEW + REVIEW
 | 409 | `PURCHASER_NOT_ACTIVE` | advance to an inactive purchaser |
 | 403 | `OWN_ACCOUNT_FORBIDDEN` | advance, settlement or adjustment on the caller's own account |
 | 403 | `PURCHASER_ROLE_FORBIDDEN` | a PURCHASER-role caller on advance, settlement, adjustment or review |
+| 403 | `ADVANCE_ROLE_FORBIDDEN` | HAND advance by a role other than OWNER / MANAGER; POS_DRAWER advance by a role other than OWNER / MANAGER / CASHIER (whatever the matrix says) |
 | 400 | `REASON_REQUIRED` | expense, adjustment without a reason |
 | 400 | `EXPENSE_DATE_INVALID` | `{ earliest, latest }` |
 | 409 | `BALANCE_CHANGED` | settlement: `{ balance }` |
@@ -1006,7 +1015,7 @@ A trigger message reaching a client is a bug (500) — the service checks first 
 ## 9. Inventory and POS changes
 
 - **Inventory**: contract 5b (5.1), read-only, in `inventory/contracts/purchaser-reads.ts`. Nothing else; the goods receipt, its stock movement and purchase record are unchanged (S-05 / S-06 tests pass unchanged).
-- **POS**: the drawer cash-out contract (5.2) and the refactor of `cashEntry` behind it. No POS table, migration or rule changes.
+- **POS**: the drawer cash-out contract (5.2) and the refactor of `cashEntry` behind it; on the frontend the "Purchaser advance" button on My shift (13.4). No POS route, table, migration or rule changes.
 - **Purchaser (PUR-1 code)**: submit / cancel write the money entries (6.1); the receipt link port and the Manager link emit `purchaser.match_difference` (5.3).
 
 ---
@@ -1036,7 +1045,7 @@ On an event the open screen re-reads with **one** request (account: 8.4 / 8.5; m
 
 | Event | Producer | Entity | Kind | Recipients | Title / body (no figures, no reason) | Link |
 |---|---|---|---|---|---|---|
-| `purchaser.advance_given` | Purchaser (advance) | `PURCHASER_ACCOUNT` (purchaser id) | INFO | **the named purchaser only** (`recipientFact: 'purchaser_user_id'`), active, of the branch, holding `purchaser.account.own`; never the giver | "Advance recorded" / "By Ali · from POS drawer" (or "· in hand") | `/buy/account` |
+| `purchaser.advance_given` | Purchaser (advance) | `PURCHASER_ACCOUNT` (purchaser id) | INFO | **the named purchaser only** (`recipientFact: 'purchaser_user_id'`), active, of the branch, holding `purchaser.account.own`; never the giver | "Advance recorded" / "By Ali · from Counter 1 drawer" (or "· in hand") | `/buy/account` |
 | `purchaser.match_difference` | Purchaser (receipt link port, Manager link) | `PURCHASE_ORDER` | INFO | `purchaser.match.review` holders; never the actor | "Purchase difference: PO-000045" / "Cooking oil · Aslam" | `/purchaser-matching?purchase_order_id=<po id>` |
 
 - Facts (strict zod, `purchaser/domain/events.ts`): advance `{ entry_id, purchaser_user_id, given_by_name, source }`; difference `{ purchase_order_id, po_number, purchase_order_line_id, item_name (≤ 60), purchaser_name }`. Dedupe: `pca:<entry id>`; `match:<po line id>:<goods receipt id>` (the receipt that caused it, also for a Manager link).
@@ -1064,7 +1073,7 @@ The money rows are their own audit [technical]: append-only, protected by trigge
 
 - **Purchaser accounts** (`/purchaser-accounts`, nav under Purchasing, `purchaser.account.view_all`): rows name, active, balance (signed, coloured), last entry, last settlement; buttons **Give advance** (`advance.give`), **Settle** (`account.settle`; disabled at 0). Live `PURCHASER_ACCOUNT`.
 - **Account detail** (`/purchaser-accounts/:userId`): balance, entries with filters (kind, dates), settlements; buttons Give advance, Settle, **Adjust**.
-- **Give advance** dialog: amount; **From**: "My hand" / "My POS drawer" — the drawer option only when the giver holds `pos.cash.inout`, showing his open shift from `GET /api/pos/shifts/current` ("Counter 1 · drawer Rs 34,200.00"), disabled with "Open your shift first" when he has none; note; confirm "Give Rs 20,000.00 to Aslam from Counter 1 drawer?". Errors mapped (`CASH_OUT_EXCEEDS_DRAWER` → "Only Rs … in your drawer").
+- **Give advance** dialog: amount; **From**: "My hand" / "My POS drawer" — the drawer option only when the giver holds `purchaser.advance.drawer` (and `pos.cash.inout`), showing his open shift from `GET /api/pos/shifts/current` ("Counter 1 · drawer Rs 34,200.00"), disabled with "Open your shift first" when he has none; note; confirm "Give Rs 20,000.00 to Aslam from Counter 1 drawer?". Errors mapped (`CASH_OUT_EXCEEDS_DRAWER` → "Only Rs … in your drawer").
 - **Settle** dialog: shows the balance and the direction ("Aslam returns" / "Pay Aslam"); amount defaults to the full balance, at most it; note; shows "Balance after". Sends `expected_balance`; `BALANCE_CHANGED` → reload and show the new figure.
 - **Adjust** dialog: direction ("Purchaser owes more (+)" / "Restaurant owes purchaser (−)"), amount, reason (required).
 - **Matching** (`/purchaser-matching`, `purchaser.match.view`): tile "Needs review (n)"; filters status, dates, purchaser, PO; rows PO, item (+ Urdu name), pack, ordered / purchaser / store / difference (amber when ≠ 0), amounts when present, status chip, last review. Row → drawer (8.10): the purchases and receipts of the line side by side, the reviews; actions (`match.review`): **Accept** (note) and **Adjust** (purchaser picker preselected when one, direction, amount, reason). Live: `PURCHASER_MATCH` and `PURCHASER_PURCHASE` → re-read the affected rows / page.
@@ -1075,6 +1084,12 @@ The money rows are their own audit [technical]: append-only, protected by trigge
 - Entries still start **unticked** (PUR-1 MINOR-8). When the Store Keeper ticks an entry, every PO line of its packs whose quantity and rate inputs **he has not typed in** is filled with the ticked total: quantity = Σ ticked quantities; rate = the single rate when all ticked parts have one rate, else `round(Σ amount / Σ quantity, 2)` with the parts shown ("10 @ 450 + 2 @ 470"). Unticking removes its share from untouched lines. A line he typed in is never overwritten. "Purchaser: qty @ rate" and the live difference stay as in PUR-1.
 - Everything else (validation, supplier, location, retry key, the receipt API) unchanged.
 
+### 13.4 POS screen: Purchaser advance (PKQ-83)
+
+- **My shift** (`frontend/src/features/pos/pay/MyShiftPage.tsx`): a **Purchaser advance** button beside Cash out, shown with `purchaser.advance.drawer` and an OPEN shift of the user (the same condition as Cash out).
+- Dialog (`frontend/src/features/purchaser/pos/PurchaserAdvanceDialog.tsx`, Purchaser-owned; POS imports only the component): purchaser (picker from 8.6a), amount (`inputmode="decimal"`, at most the expected cash shown: "In drawer Rs 34,200.00"), note (optional); confirm "Give Rs 20,000.00 to Aslam from your drawer?"; sends 8.6 with `source: 'POS_DRAWER'`; one `Idempotency-Key` per dialog kept until success or close.
+- After success: toast "Advance given to Aslam", the shift re-read (the CASH_OUT shows in the entries with the reason naming the purchaser; the POS_SHIFT live event as for Cash out). Errors: `CASH_OUT_EXCEEDS_DRAWER` → "Only Rs … in your drawer"; `NO_OPEN_SHIFT` / `SHIFT_NOT_OPEN` → "Open your shift first"; `PURCHASER_NOT_ACTIVE` / `PURCHASER_NOT_FOUND` → reload the picker. No balance shown.
+
 ---
 
 ## 14. Acceptance tests and speed
@@ -1082,7 +1097,7 @@ The money rows are their own audit [technical]: append-only, protected by trigge
 ### 14.1 Database (`purchaser-pur2-db-postgres.test.ts`)
 
 1. Migration: fresh, re-run, upgrade with PUR-1 data (6 purchase states) → exactly the backfill rows; Down refusals; Down after a clean Up restores the four lists and `data_change_user_scope` exactly; with POS-5's migration before and after.
-2. Refusals: UPDATE / DELETE / TRUNCATE of entries, settlements, reviews, requests; account update other than a `live_version` bump; ADVANCE with `recorded_by = purchaser_id`; ADVANCE / RETURNED / ADJUSTMENT by a PURCHASER-role user; ADVANCE to an inactive or non-PURCHASER user; POS_DRAWER advance without a matching CASH_OUT (other amount, other cashier); EXPENSE by someone else or dated today − 3; PURCHASE for a credit or draft purchase, with another amount, twice; settlement with a stale `balance_before`, both directions, more than the balance, without its entry at commit; a submitted cash purchase committed without its PURCHASE entry; a cash purchase cancelled after submit without PURCHASE_CANCELLED; ADJUSTED review without / with another's entry; `data_change` rows of the new types with an extra key, a nested value, a wrong scope.
+2. Refusals: UPDATE / DELETE / TRUNCATE of entries, settlements, reviews, requests; account update other than a `live_version` bump; ADVANCE with `recorded_by = purchaser_id`; ADVANCE / RETURNED / ADJUSTMENT by a PURCHASER-role user; ADVANCE to an inactive or non-PURCHASER user; HAND advance by a CASHIER / STORE_KEEPER; POS_DRAWER advance by a STORE_KEEPER; POS_DRAWER advance without a matching CASH_OUT (other amount, other cashier); EXPENSE by someone else or dated today − 3; PURCHASE for a credit or draft purchase, with another amount, twice; settlement with a stale `balance_before`, both directions, more than the balance, without its entry at commit; a submitted cash purchase committed without its PURCHASE entry; a cash purchase cancelled after submit without PURCHASE_CANCELLED; ADJUSTED review without / with another's entry; `data_change` rows of the new types with an extra key, a nested value, a wrong scope.
 3. Two pool clients: two settlements on one account at once → the second waits for the first and then fails its `balance_before` check; an advance and a purchase submit on one account at once → both commit, balance = sum.
 4. PUR-1's test 14.1 item 2 (role lists) still passes with the new role columns.
 
@@ -1097,8 +1112,8 @@ The plan's seven, then the rest:
 5. **(plan 5)** A receipt with and without purchaser entries writes the stock movement and the purchase record exactly as before (S-05 / S-06 tests unchanged); no PUR-2 path writes either (row counts).
 6. **(plan 6)** A caller without `purchase.view` gets matching rows and detail without any `*_amount`, `rate` or `amount` key.
 7. **(plan 7)** Speed: 14.4.
-8. **Drawer advance**: a Manager with an open shift (drawer 34 200) gives 20 000 from POS_DRAWER → one CASH_OUT `-20000.00` with the reason naming the purchaser in his shift, `pos_money_audit` CASH_OUT, the ADVANCE linked; the shift's expected cash drops by 20 000 and the close works as POS-3; no open shift → `409 NO_OPEN_SHIFT` and **nothing** written on either side; 40 000 → `409 CASH_OUT_EXCEEDS_DRAWER` and nothing written; without `pos.cash.inout` → `403` and nothing written; the existing POS cash-in / out route and its tests unchanged.
-9. **Expense**: saved with reason and date; −3 days → `400 EXPENSE_DATE_INVALID`; without reason → `400`; with the code removed (switch 0.2) → 403.
+8. **Drawer advance**: a Manager with an open shift (drawer 34 200) gives 20 000 from POS_DRAWER → one CASH_OUT `-20000.00` with the reason naming the purchaser in his shift, `pos_money_audit` CASH_OUT, the ADVANCE linked; the shift's expected cash drops by 20 000 and the close works as POS-3; no open shift → `409 NO_OPEN_SHIFT` and **nothing** written on either side; 40 000 → `409 CASH_OUT_EXCEEDS_DRAWER` and nothing written; without `pos.cash.inout` → `403` and nothing written; the existing POS cash-in / out route and its tests unchanged. **Cashier (PKQ-83)**: with his open shift gives 5 000 from POS_DRAWER → CASH_OUT in **his** shift, ADVANCE linked, answer without `balance`; HAND → `403 FORBIDDEN`; HAND with `purchaser.advance.give` granted by an Owner → `403 ADVANCE_ROLE_FORBIDDEN`; without `purchaser.advance.drawer` (blocked) → 403; `GET /accounts` → 403; 8.6a lists active purchasers without balances. A Manager without an open shift gives a HAND advance; with an open shift a POS_DRAWER one.
+9. **Expense**: saved with reason and date; −3 days → `400 EXPENSE_DATE_INVALID`; without reason → `400`; with the code blocked for that user → 403.
 10. **Retry**: every money POST with the same key and body → one record, `200` replay; another body → `409`; a replayed drawer advance writes no second CASH_OUT.
 11. **Backfill**: a database with PUR-1 purchases upgraded → balances equal −Σ submitted cash totals + Σ cancelled cash totals; credit purchases absent.
 12. **Live / visibility**: another purchaser never receives a `PURCHASER_ACCOUNT` row that is not his; a STATION / KITCHEN login never receives either type; rows carry exactly the allowed keys.
@@ -1106,7 +1121,7 @@ The plan's seven, then the rest:
 
 ### 14.3 Frontend
 
-My account renders signed amounts, the balance wording for > 0 / < 0 / 0, applies `PURCHASER_ACCOUNT` by re-reading; Add expense: date range, required reason, one key per form kept on retry, sessionStorage restore; advance dialog hides "My POS drawer" without `pos.cash.inout` and disables it without an open shift; settle dialog sends `expected_balance`, caps at the balance, handles `BALANCE_CHANGED`; adjust requires a reason; matching hides amounts when absent, maps `MATCH_CHANGED`; receive dialog: ticking fills untouched lines (one part, two parts with the average rate), unticking removes, typed lines never overwritten.
+My account renders signed amounts, the balance wording for > 0 / < 0 / 0, applies `PURCHASER_ACCOUNT` by re-reading; Add expense: date range, required reason, one key per form kept on retry, sessionStorage restore; advance dialog hides "My POS drawer" without `pos.cash.inout` and disables it without an open shift; POS My shift shows "Purchaser advance" only with `purchaser.advance.drawer` and an open shift, the dialog sends `source: 'POS_DRAWER'` with one key kept on retry and maps `CASH_OUT_EXCEEDS_DRAWER`; settle dialog sends `expected_balance`, caps at the balance, handles `BALANCE_CHANGED`; adjust requires a reason; matching hides amounts when absent, maps `MATCH_CHANGED`; receive dialog: ticking fills untouched lines (one part, two parts with the average rate), unticking removes, typed lines never overwritten.
 
 ### 14.4 Speed (ADR-0021 D-03; QA states the data volume)
 
@@ -1125,7 +1140,7 @@ My account renders signed amounts, the balance wording for > 0 / < 0 / 0, applie
 
 | | Backend (`feat/pur-2-be`) | Frontend (`feat/pur-2-fe`) |
 |---|---|---|
-| Owns | `backend/migrations/202612190010_purchaser_pur2.sql` (2.2; renumbered above main's highest at merge if needed), `scripts/runtime-grants.sql` (2.3); `src/purchaser/**` (account, settlement, matching, review, events, live rows, PUR-1 submit / cancel / link changes); `src/inventory/contracts/purchaser-reads.ts` (5b); `src/pos/contracts/drawer-cash-out.ts` + the `cashEntry` refactor in `src/pos/persistence/shift-sql.ts` (5.2, **cross-module, Master-authorized**); `src/platform/live/visibility.ts`, `outbox/data-change-writer.ts`, `record-locks.ts`; `src/notifications/domain/templates.ts`; `src/identity/domain/permissions.ts`; `server.ts` wiring; tests 14.1, 14.2 | `src/features/purchaser/**` (My account, Add expense, types 8.2, messages), ERP Purchaser accounts and Matching screens, `features/stock/receiving/ReceiveGoodsDialog.tsx` (13.3), `lib/live.ts`, routes and nav; tests 14.3 |
+| Owns | `backend/migrations/202612190010_purchaser_pur2.sql` (2.2; renumbered above main's highest at merge if needed), `scripts/runtime-grants.sql` (2.3); `src/purchaser/**` (account, settlement, matching, review, events, live rows, PUR-1 submit / cancel / link changes); `src/inventory/contracts/purchaser-reads.ts` (5b); `src/pos/contracts/drawer-cash-out.ts` + the `cashEntry` refactor in `src/pos/persistence/shift-sql.ts` (5.2, **cross-module, Master-authorized**); `src/platform/live/visibility.ts`, `outbox/data-change-writer.ts`, `record-locks.ts`; `src/notifications/domain/templates.ts`; `src/identity/domain/permissions.ts`; `server.ts` wiring; tests 14.1, 14.2 | `src/features/purchaser/**` (My account, Add expense, types 8.2, messages), ERP Purchaser accounts and Matching screens, `features/stock/receiving/ReceiveGoodsDialog.tsx` (13.3), `features/pos/pay/MyShiftPage.tsx` (the button only, 13.4, **cross-module, Master-authorized**), `lib/live.ts`, routes and nav; tests 14.3 |
 | Must not touch | frontend | backend, migrations |
 
 Checkpoints: (1) Backend lands migration, grants, catalog, the read routes 8.4, 8.5, 8.9, 8.10; (2) the types file equals 8.2 byte for byte; (3) integration on `feat/pur-2`; QA runs 14.1 – 14.4; **two separate reviewers** (money): QA, and Security / Review of the money paths (self-rules, POS contract, retry keys, locks, live payload allowlists, backfill).
@@ -1138,20 +1153,19 @@ Checkpoints: (1) Backend lands migration, grants, catalog, the read routes 8.4, 
 
 | Id | Point | Default here |
 |---|---|---|
-| PKQ-15 | Who gives the advance and from where; other expenses | **Recommended option** (0, 0.2 switches) |
-| PKQ-16 | What a difference does | **Recommended option** (0, 0.2) |
-| O-1 | A drawer advance comes from **the giver's own open shift**. If the Manager / Owner does not run a POS shift, the cash usually comes from a cashier's drawer: should the **cashier** record it (needs `purchaser.advance.give` for CASHIER: a new permission default), or should the Manager pick a cashier's shift (needs that cashier's confirmation: not designed)? | Own shift only. The Master may fold this into PKQ-15's follow-up if the owner picks "POS drawer" |
+| PKQ-15, PKQ-16, PKQ-83 | Answered 2026-12-13 / 14 (0) | — |
+| ~~O-1~~ | Answered as PKQ-83 (0): the Cashier records it from his own shift | Permission shape DEFAULT (4.1) |
 | O-2 | Settlement cash and corrections of a drawer advance go from / into a POS drawer? | No: hand only; a cashier records a normal POS cash in / out himself |
 | O-3 | May the purchaser correct or cancel his own expense? | No; a Manager corrects with an adjustment and a reason |
 | O-4 | Tell the purchaser by notification about settlements and adjustments? | No (he sees them live in My account); plan lists only `advance_given` |
-| O-5 | R-106 "starts filled" while PUR-1 keeps entries unticked (MINOR-8): the lines fill when he ticks an entry | As here; the owner may pick the blind receipt (0.2) |
+| O-5 | R-106 "starts filled" while PUR-1 keeps entries unticked (MINOR-8): the lines fill when he ticks an entry | As here; the owner may pick the blind receipt (0.1) |
 | O-6 | Opening balances: PUR-1 cash purchases backfilled with no advance give negative balances | The Manager records the real starting advance / adjustment once before use; trial data needs nothing |
 
 ### 16.2 Master / architecture
 
 | Id | Point | Default / recommendation |
 |---|---|---|
-| B-1 | POS drawer cash-out write contract consumed by Purchaser; FK to `pos_cash_entry`; POS file change inside PUR-2 (5.2, 5.4) | Accept and record in MODULE-BOUNDARIES.md before the build; authorize the POS file change; coordinate `shift-sql.ts` with POS-5 |
+| B-1 | POS drawer cash-out write contract consumed by Purchaser; FK to `pos_cash_entry`; POS file change inside PUR-2 (5.2, 5.4) | Accept and record in MODULE-BOUNDARIES.md before the build; authorize the POS file changes (`shift-sql.ts`, the new contract file, and in rev 2 `MyShiftPage.tsx`); coordinate `shift-sql.ts` and `MyShiftPage.tsx` with POS-5 |
 | B-2 | Inventory read contract 5b (5.1) | Accept |
 | B-3 | Live types and events (5.4) | Accept |
 | M-1 | A PURCHASER-role user is refused advance / settlement / adjustment / review for **any** account, not only his own (stricter reading of the plan's server rule) | As here |
