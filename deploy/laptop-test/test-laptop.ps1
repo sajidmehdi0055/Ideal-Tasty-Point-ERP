@@ -199,7 +199,10 @@ function Set-UserOnlyAcl([string]$Path, [switch]$Directory) {
         [System.Security.AccessControl.PropagationFlags]::None,
         [System.Security.AccessControl.AccessControlType]::Allow)
     $acl.AddAccessRule($rule)
-    Set-Acl -LiteralPath $Path -AclObject $acl
+    # Not Set-Acl: in Windows PowerShell 5.1 it also tries to write the audit (SACL) part,
+    # which needs SeSecurityPrivilege (admin) and stops a normal window. SetAccessControl
+    # writes only the parts changed here (the permission list).
+    (Get-Item -LiteralPath $Path -Force).SetAccessControl($acl)
 }
 
 # Writes a settings file that holds secrets: the permissions are set BEFORE the content goes in.
