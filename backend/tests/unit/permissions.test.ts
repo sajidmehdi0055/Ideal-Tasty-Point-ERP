@@ -527,6 +527,9 @@ const INVENTORY_ROUTES: { method: 'GET' | 'POST' | 'PATCH' | 'PUT'; url: string;
   { method: 'GET', url: '/api/inventory/batches', code: 'production.batch.view' },
   { method: 'GET', url: `/api/inventory/batches/${ID}`, code: 'production.batch.view' },
   { method: 'GET', url: '/api/inventory/batch-items', code: 'production.batch.record' },
+  // POS-6 (pos-6-contract.md 7.1, 7.2)
+  { method: 'GET', url: '/api/inventory/sales-without-recipe', code: 'recipe.view' },
+  { method: 'GET', url: '/api/inventory/sales-usage', code: 'stock.view' },
 ];
 const routeAllows = (route: { code: string | string[]; all?: true }, granted: Set<string>) => {
   const codes = Array.isArray(route.code) ? route.code : [route.code];

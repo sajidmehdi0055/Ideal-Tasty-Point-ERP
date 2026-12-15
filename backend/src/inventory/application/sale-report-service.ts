@@ -54,7 +54,12 @@ export interface SalesUsage { from: string; to: string; locations: SalesUsageLoc
 const MAX_TARGETS = 800;
 
 export class SaleReportService {
-  constructor(private readonly pool: Pool) {}
+  constructor(private readonly pool: Pool | undefined) {}
+
+  private db(): Pool {
+    if (!this.pool) throw new Error('POS-6 sale reports need the database pool of the notifications module');
+    return this.pool;
+  }
 
   /**
    * 7.1 "Sold without recipe" (R-89, recipe.view): NO_RECIPE rows from the
@@ -68,7 +73,7 @@ export class SaleReportService {
     const auth = requirePermission(context, 'recipe.view');
     const query = soldWithoutRecipeQuerySchema.parse(rawQuery ?? {});
     const { from, to } = resolveRange(query, 7);
-    const rows = (await readerFor(this.pool).query<{
+    const rows = (await readerFor(this.db()).query<{
       kind: 'NO_RECIPE' | 'NO_LOCATION'; target_kind: 'SIZE' | 'ADDON'; target_id: string; item_name: string | null; size_name: string | null;
       department_name: string | null; lines: number; quantity: number; first_at: Date; last_at: Date; has_recipe_now: boolean;
     }>({
@@ -117,7 +122,7 @@ export class SaleReportService {
     const auth = requirePermission(context, 'stock.view');
     const query = salesUsageQuerySchema.parse(rawQuery ?? {});
     const { from, to } = resolveRange(query, 1);
-    const db = readerFor(this.pool);
+    const db = readerFor(this.db());
     const scope = await allowedLocationIds(db as Pool, auth);
     if (query.location_id !== undefined) {
       const found = (await db.query<{ id: string }>({

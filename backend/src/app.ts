@@ -289,9 +289,10 @@ export function buildApp(options: AppOptions) {
     registerProductionRoutes(app, new ProductionService(options.productionRepository), authProvider);
   }
   // POS-6 (pos-6-contract.md 7.1, 7.2): read-only reports of stock taken by sales, on the shared pool of the notifications module
-  // (the same pool as every Inventory and POS repository); registered with the recipe routes.
-  if (options.recipeRepository && options.notifications) {
-    registerSaleReportRoutes(app, new SaleReportService(options.notifications.pool), authProvider);
+  // (the same pool as every Inventory and POS repository); registered with the recipe routes. Without that pool (unit apps) the
+  // permission checks still answer; an allowed read then fails loudly.
+  if (options.recipeRepository) {
+    registerSaleReportRoutes(app, new SaleReportService(options.notifications?.pool), authProvider);
   }
   if (options.posRepository) {
     registerPosRoutes(app, options.posRepository, authProvider);
