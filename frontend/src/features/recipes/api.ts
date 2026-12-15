@@ -14,6 +14,7 @@ import type {
   RecipeSummary,
   RecipeTargetKind,
   RecipeVersionSummary,
+  SoldWithoutRecipe,
 } from './types';
 
 /**
@@ -106,4 +107,17 @@ export function withdrawRecipeChange(versionId: string): Promise<RecipeReview> {
  */
 export function listItemPacks(itemId: string, activeOnly: boolean): Promise<PackVariantView[]> {
   return apiClient.get<PackVariantView[]>(`/api/inventory/pack-variants${queryString({ item_id: itemId, ...(activeOnly ? { active: true } : {}) })}`);
+}
+
+/** POS-6 7.1 query: `from` / `to` ISO instants (≤ 31 days); `include_fixed` false by default (P6-7, NIT-11). */
+export interface SoldWithoutRecipeQuery {
+  from: string;
+  to: string;
+  kind?: 'NO_RECIPE' | 'NO_LOCATION' | undefined;
+  include_fixed?: boolean | undefined;
+}
+
+/** `GET /api/inventory/sales-without-recipe` (`recipe.view`): Ready lines that deducted nothing, by size / add-on. */
+export function listSoldWithoutRecipe(query: SoldWithoutRecipeQuery): Promise<SoldWithoutRecipe> {
+  return apiClient.get<SoldWithoutRecipe>(`/api/inventory/sales-without-recipe${queryString({ ...query, include_fixed: query.include_fixed ? true : undefined })}`);
 }
