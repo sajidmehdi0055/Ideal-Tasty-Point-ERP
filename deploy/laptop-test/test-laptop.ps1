@@ -30,6 +30,7 @@
    7. Offers to create the Owner login whenever itp_test has none (you type the password,
       hidden). Offers the demo data when itp_test is new or setup was never finished
       (.local\setup-done.stamp missing); the stamp is written once an Owner exists.
+      With -LoadDemoStaff it then adds 30 dummy staff logins and dummy POS data.
    8. Builds backend and frontend (overwrites backend\dist and frontend\dist).
    9. Starts the ERP in this window: http://127.0.0.1:3100. Ctrl+C stops it.
 
@@ -52,6 +53,14 @@
   Load the demo data now (it is offered by itself only when the database is new or
   setup was never finished).
 
+.PARAMETER LoadDemoStaff
+  After the Owner and demo data step: add 30 dummy staff logins (Manager, Cashier, Store
+  Keeper, Kitchen, Purchaser, one department screen per POS department) and dummy POS data
+  (departments, menu, counters, tables, delivery areas, riders, credit customers). Needs an
+  Owner and the demo data. Asks twice, hidden, for ONE test password for all 30 staff (not a
+  real password); it is given only to that one command and never stored or shown. Running it
+  again adds nothing new.
+
 .PARAMETER CleanInstall
   Run npm ci in backend and frontend even when the lockfiles did not change.
 
@@ -69,6 +78,7 @@ param(
     [switch]$Reset,
     [switch]$SkipUpdate,
     [switch]$LoadDemo,
+    [switch]$LoadDemoStaff,
     [switch]$CleanInstall
 )
 
@@ -171,6 +181,24 @@ function Read-YesNo([string]$Question, [bool]$DefaultYes = $true) {
         if ($answer -match '^(n|no|nahi|nahin)$') { return $false }
         Write-Host '  Please type y (yes / haan) or n (no / nahi).'
     }
+}
+
+# Asks twice with hidden input; returns the text (in memory only) or '' when the two differ
+# or it is too short. Never shown, never written to a file.
+function Read-HiddenTwice([string]$Prompt, [int]$MinLength) {
+    $first = Read-Host -AsSecureString $Prompt
+    $second = Read-Host -AsSecureString 'Type it again'
+    $texts = @()
+    foreach ($secure in @($first, $second)) {
+        $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+        try { $texts += [System.Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) }
+        finally { [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+    }
+    $first.Dispose()
+    $second.Dispose()
+    if ($texts[0] -cne $texts[1]) { Write-Host '  The two entries do not match.'; return '' }
+    if ($texts[0].Length -lt $MinLength) { Write-Host "  Too short: use at least $MinLength characters."; return '' }
+    return $texts[0]
 }
 
 # KEY=value lines of an env file as a hashtable (comments and empty lines skipped).
@@ -663,6 +691,46 @@ GRANT CONNECT ON DATABASE {{DB}} TO {{APP}};
             Ok "Demo data loaded (as Owner $ownerUser)"
         } else {
             Ok 'Demo data skipped (later: run the script with -LoadDemo)'
+        }
+    }
+    if ($LoadDemoStaff) {
+        $kitchenSql = "SELECT count(*) FROM stock_location WHERE location_type = 'KITCHEN' AND active AND name IN ('Upper Kitchen', 'Lower Kitchen');"
+        if ($owners -eq 0) {
+            Warn 'The demo staff need an Owner login, so they were not added.'
+        } elseif ([int](Get-FirstValue (Invoke-TestDbSql $kitchenSql)) -lt 2) {
+            Warn 'The demo staff need the demo data first (its kitchens). Run the script with -LoadDemo -LoadDemoStaff.'
+        } else {
+            $staffOwner = Get-FirstValue (Invoke-TestDbSql "SELECT username FROM app_user WHERE role = 'OWNER' AND active ORDER BY created_at, username LIMIT 1;")
+            if ($staffOwner -cnotmatch '^[A-Za-z0-9._-]{3,50}$') { throw "Unexpected Owner username in $TestDatabase." }
+            $minLength = 8
+            $ownerSettings = Read-EnvFile $OwnerEnvFile
+            if ($ownerSettings.ContainsKey('AUTH_PASSWORD_MIN_LENGTH') -and "$($ownerSettings['AUTH_PASSWORD_MIN_LENGTH'])" -match '^[0-9]{1,3}$') {
+                $minLength = [int]$ownerSettings['AUTH_PASSWORD_MIN_LENGTH']
+            }
+            $ownerSettings = $null
+            Write-Host '  The 30 demo staff all get ONE test password (typed hidden, not a real password).'
+            Write-Host '  Each of them must choose a new password at the first sign-in.'
+            $staffText = ''
+            $tries = 0
+            while ($staffText -eq '' -and $tries -lt 3) {
+                $tries++
+                $staffText = Read-HiddenTwice '  Test password for the 30 demo staff (not a real password)' $minLength
+            }
+            if ($staffText -eq '') {
+                Warn 'No test password was set, so the demo staff were not added. Run the script with -LoadDemoStaff to try again.'
+            } else {
+                Invoke-WithEnvFile $OwnerEnvFile {
+                    # Only for this one child process; removed right after it.
+                    [System.Environment]::SetEnvironmentVariable('DEMO_STAFF_PASSWORD', $staffText, 'Process')
+                    try {
+                        Invoke-ItpNativeChecked -FilePath $npmCmd -ArgumentList @('run', 'demo:staff', '--', '--owner', $staffOwner) -WorkingDirectory $BackendDir -What 'Demo staff'
+                    } finally {
+                        [System.Environment]::SetEnvironmentVariable('DEMO_STAFF_PASSWORD', $null, 'Process')
+                    }
+                }
+                Ok "Demo staff and POS data ready (as Owner $staffOwner)"
+            }
+            $staffText = $null
         }
     }
     # Step 7 is finished once an Owner exists: the demo data is then not offered again by itself.

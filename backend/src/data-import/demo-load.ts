@@ -77,6 +77,27 @@ export async function assertOnlyDemoData(db: Queryable, database: string, dataDi
   }
 }
 
+/** The connected database's name, refused (DemoLoadRefused) unless it ends in _demo or _test. */
+export async function demoDatabaseName(db: Queryable): Promise<string> {
+  const database = (await db.query<{ name: string }>('SELECT current_database() AS name')).rows[0]?.name ?? '';
+  assertDemoDatabaseName(database);
+  return database;
+}
+
+/**
+ * The named user as an Owner context (every permission) for the demo scripts'
+ * audit rows; refused (DemoLoadRefused) unless the user is an active Owner.
+ */
+export async function demoOwnerContext(db: Queryable, ownerUsername: string, database: string): Promise<AuthContext> {
+  const owner = (await db.query<{ id: string; role: string; branch_id: string; active: boolean }>(
+    'SELECT id, role, branch_id, active FROM app_user WHERE lower(username) = lower($1)', [ownerUsername],
+  )).rows[0];
+  if (!owner || owner.role !== 'OWNER' || !owner.active) {
+    throw new DemoLoadRefused(`Refused: "${ownerUsername}" is not an active Owner in "${database}". Create one with npm run user:create-owner; nothing was changed.`);
+  }
+  return { userId: owner.id, role: 'OWNER', branchId: owner.branch_id, permissions: new Set(effectivePermissions('OWNER', [], [])) };
+}
+
 export interface DemoLoadResult {
   kind: ImportKind;
   rows_total: number;
@@ -98,24 +119,14 @@ export async function loadDemoData(options: {
   pool: Pool; ownerUsername: string; dataDir: string; log?: (line: string) => void;
 }): Promise<DemoLoadResult[]> {
   const log = options.log ?? (() => {});
-  const database = (await options.pool.query<{ name: string }>('SELECT current_database() AS name')).rows[0]?.name ?? '';
-  assertDemoDatabaseName(database);
-
-  const owner = (await options.pool.query<{ id: string; role: string; branch_id: string; active: boolean }>(
-    'SELECT id, role, branch_id, active FROM app_user WHERE lower(username) = lower($1)', [options.ownerUsername],
-  )).rows[0];
-  if (!owner || owner.role !== 'OWNER' || !owner.active) {
-    throw new DemoLoadRefused(`Refused: "${options.ownerUsername}" is not an active Owner in "${database}". Create one with npm run user:create-owner; nothing was changed.`);
-  }
-  const auth: AuthContext = {
-    userId: owner.id, role: 'OWNER', branchId: owner.branch_id, permissions: new Set(effectivePermissions('OWNER', [], [])),
-  };
+  const database = await demoDatabaseName(options.pool);
+  const auth = await demoOwnerContext(options.pool, options.ownerUsername, database);
 
   await assertOnlyDemoData(options.pool, database, options.dataDir);
 
   const service = createImportService(options.pool);
   const results: DemoLoadResult[] = [];
-  log(`Loading demo data into "${database}" as Owner "${options.ownerUsername}" (branch ${owner.branch_id}).`);
+  log(`Loading demo data into "${database}" as Owner "${options.ownerUsername}" (branch ${auth.branchId}).`);
   for (const kind of IMPORT_KINDS) {
     const fileName = `${kind}.csv`;
     const csv = decodeUtf8(await readFile(join(options.dataDir, fileName)));
