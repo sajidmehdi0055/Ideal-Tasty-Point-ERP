@@ -44,7 +44,6 @@ function errorCode(error: unknown): string {
   return 'PROCESSING_FAILED';
 }
 
-/** The user id named by `fact` in the event's facts; undefined when absent or not a string. */
 export class NotificationEventProcessor {
   constructor(
     private readonly pool: Pool,

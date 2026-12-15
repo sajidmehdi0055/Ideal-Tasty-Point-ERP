@@ -58,6 +58,9 @@ describe(`${MIGRATION} on a database with every migration`, () => {
       expect(latest).toBe(MIGRATION);
       const full = await fingerprint(admin, schema);
       expect(await purchaserObjects()).toEqual({ tables: 0, sequences: 0, functions: 0, columns: 0, grants: 0 });
+      // The no-delete trigger that Up switches off for its one DELETE is back on.
+      expect(await one(`SELECT t.tgenabled AS e FROM pg_trigger t WHERE t.tgrelid = 'data_change'::regclass AND t.tgname = 'data_change_no_delete'`))
+        .toEqual({ e: 'O' });
       // Kept: the value lists (only ever widened), the item's Urdu name, the PO guard without the live_version block.
       expect(await def('app_user', 'app_user_role_check')).toContain(`'PURCHASER'`);
       expect(await def('data_change', 'data_change_entity_type_check')).toContain(`'PURCHASER_PO'`);
@@ -98,6 +101,8 @@ describe(`${MIGRATION} on a database with every migration`, () => {
       expect(await count(`SELECT count(*) AS n FROM data_change WHERE entity_type LIKE 'PURCHASER\\_%'`)).toBe(0);
       expect((await admin.query('SELECT permission_code, effect FROM user_permission_override WHERE user_id = $1', [manager])).rows)
         .toEqual([{ permission_code: 'item.view', effect: 'DENY' }]);
+      expect(await one(`SELECT t.tgenabled AS e FROM pg_trigger t WHERE t.tgrelid = 'data_change'::regclass AND t.tgname = 'data_change_no_delete'`))
+        .toEqual({ e: 'O' });
       await admin.query('DELETE FROM user_permission_override WHERE user_id = $1', [manager]);
       expect(await fingerprint(admin, schema)).toEqual(full);
 
