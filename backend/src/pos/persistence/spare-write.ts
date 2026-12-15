@@ -11,7 +11,7 @@ import { kdsSpareFields, kdsTicketFields, posOrderFields } from '../domain/order
 import type { KdsTicket } from '../domain/order-types.js';
 import { appendMoneyAudit } from './money-audit.js';
 import { readCards, readOrderRow } from './order-sql.js';
-import { sessionOf } from './order-write.js';
+import { saleConsumeInputs, sessionOf, stockFromSales } from './order-write.js';
 import { mapPos5Race } from './pos5-common.js';
 import { readSpares, SPARE_SELECT } from './pos5-sql.js';
 
@@ -120,6 +120,14 @@ export async function useSpare(pool: Pool, auth: AuthContext, spareId: string, l
       text: `INSERT INTO pos_spare_use (id, branch_id, spare_id, line_id, ready_seq, quantity, used_by) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
       values: [randomUUID(), auth.branchId, spareId, lineId, readySeq, need, auth.userId],
     });
+    // POS-6 C5 (rule 3): this Ready came from the spare: FROM_SPARE, linked to the cancelled line's consumption, no movement.
+    const sourceLineId = (await client.query<{ line_id: string }>({
+      name: 'pos6-spare-source-line',
+      text: 'SELECT cl.line_id FROM pos_spare s JOIN pos_cancellation_line cl ON cl.id = s.cancellation_line_id WHERE s.id = $1',
+      values: [spareId],
+    })).rows[0]!.line_id;
+    const [saleInput] = await saleConsumeInputs(client, auth, [lineId], 'SPARE');
+    await stockFromSales.consumeOnReady(client, { ...saleInput!, fromSpare: { spareId, sourceOrderLineId: sourceLineId } });
     if (need === left) {
       await client.query({
         name: 'pos5-spare-used', text: `UPDATE pos_spare SET status = 'USED', closed_by = $2 WHERE id = $1`, values: [spareId, auth.userId],

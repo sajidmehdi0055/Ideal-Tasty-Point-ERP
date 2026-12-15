@@ -22,11 +22,22 @@ export class TicketOutOfScope extends Error {
  * `departmentScope` (a STATION's department) limits ticket reads and writes.
  * Permissions and request shapes are checked by the services first.
  */
+/** POS-6 7.3: one row per linked active department location, sorted by location name; count null = not counted this business day. */
+export interface DepartmentCountState {
+  department_names: string[];
+  location_id: string;
+  location_name: string;
+  count: { count_number: string; status: 'COUNTING' | 'SUBMITTED' | 'FINALISED' } | null;
+}
+export interface DepartmentCounts { day_id: string; locations: DepartmentCountState[] }
+
 export interface PosOrderRepository {
   start(auth: AuthContext): Promise<PosStart>;
   startDay(auth: AuthContext): Promise<BusinessDay>;
   closeDay(id: string, input: DayCloseInput, auth: AuthContext): Promise<BusinessDay>;
   listDays(query: DaysQuery, auth: AuthContext): Promise<Page<BusinessDay>>;
+  /** POS-6 (pos-6-contract.md 7.3): the day-close count reminder; names and count states only, never a quantity. */
+  departmentCounts(dayId: string, auth: AuthContext): Promise<DepartmentCounts>;
 
   createOrder(body: CreateOrderInput, retry: { key: string; hash: string }, auth: AuthContext): Promise<OrderAnswer>;
   addLines(orderId: string, body: AddLinesInput, retry: { key: string; hash: string }, auth: AuthContext): Promise<OrderAnswer>;

@@ -15,6 +15,7 @@ import { AREA_COLUMNS } from './rider-sql.js';
 import { applyCreateDiscount } from './discount-write.js';
 import { readOrderFigures } from './pos5-sql.js';
 import type { DeliveryArea } from '../domain/rider-types.js';
+import { createStockFromSales, type SaleCause, type SaleConsumeInput, type SaleTakeBackInput } from '../../inventory/application/stock-from-sales.js';
 
 /**
  * Order creation and "add items" (docs/engineering/pos-2-contract.md 2.4,
@@ -396,9 +397,10 @@ export async function appendTicketAudit(client: PoolClient, auth: AuthContext, t
  */
 export async function markDoneInTransaction(client: PoolClient, auth: AuthContext, input: {
   orderId: string; kitchenStatusBefore: string; tickets: LockedTicket[]; via?: 'RIDER_HANDOVER' | 'CANCEL';
-}): Promise<void> {
+}): Promise<{ forcedLineIds: string[] }> {
   // POS-5: only NEW tickets are forced Ready (a CANCELLED ticket stays CANCELLED).
   const open = input.tickets.filter(ticket => ticket.status === 'NEW');
+  const forcedLineIds: string[] = [];
   if (open.length > 0) {
     const lines = (await client.query<{ id: string; ticket_id: string }>({
       name: 'pos2-handover-lines',
@@ -411,6 +413,7 @@ export async function markDoneInTransaction(client: PoolClient, auth: AuthContex
       text: `UPDATE kds_ticket SET status = 'READY', ready_at = clock_timestamp(), ready_by = $2 WHERE order_id = $1 AND status = 'NEW'`,
       values: [input.orderId, auth.userId],
     });
+    forcedLineIds.push(...lines.map(line => line.id));
     for (const ticket of open) {
       const lineIds = lines.filter(line => line.ticket_id === ticket.id).map(line => line.id).sort();
       await appendTicketAudit(client, auth, ticket.id, input.orderId, 'HANDOVER_READY', lineIds);
@@ -426,6 +429,8 @@ export async function markDoneInTransaction(client: PoolClient, auth: AuthContex
     entityType: 'ORDER', entityId: input.orderId, action: 'DONE', before: { kitchen_status: input.kitchenStatusBefore },
     after: { kitchen_status: 'DONE', forced_ticket_ids: open.map(ticket => ticket.id).sort(), ...(input.via ? { via: input.via } : {}) },
   });
+  // POS-6 (6, C3 / C4): the lines forced Ready; the caller makes the one stock call (HANDOVER) before it publishes.
+  return { forcedLineIds };
 }
 
 /** The answer and live rows with the versions the writer drew (6.1: answers carry live_version). */
@@ -442,4 +447,54 @@ export function withVersions(created: CreatedOrder, versions: Map<string, string
       tickets: created.live.tickets.map(card => ({ ...card, live_version: version(card.id, card.live_version) })),
     },
   };
+}
+
+/**
+ * POS-6 (docs/engineering/pos-6-contract.md 6): the stock-from-sales contract,
+ * called once per transaction after POS changed its lines and before its
+ * audits and live rows. POS passes what Inventory needs and never puts a
+ * result in an answer or a live row (C.0.4).
+ */
+export const stockFromSales = createStockFromSales();
+
+const saleActor = (auth: AuthContext) => ({ userId: auth.userId, sessionId: sessionOf(auth) });
+
+/**
+ * The consume inputs of lines just made Ready (their new ready_seq): size,
+ * quantity left (POS-5), the add-ons (one each per unit) and the stock link
+ * of the line's department now (P6-3: the department of the line's ticket).
+ * A DEAL parent line is never passed (rule 11).
+ */
+export async function saleConsumeInputs(client: PoolClient, auth: AuthContext, lineIds: string[], cause: SaleCause): Promise<SaleConsumeInput[]> {
+  if (lineIds.length === 0) return [];
+  const rows = (await client.query<{ id: string; menu_item_size_id: string; ready_seq: number; quantity: number; location_id: string | null; addons: string[] }>({
+    name: 'pos6-sale-lines',
+    text: `SELECT l.id, l.menu_item_size_id, l.ready_seq, (l.quantity - pos_line_cancelled_quantity(l.id))::int AS quantity,
+                  d.stock_location_id AS location_id,
+                  ARRAY(SELECT a.addon_id::text FROM pos_order_line_addon a WHERE a.line_id = l.id ORDER BY a.sort_order, a.addon_id) AS addons
+           FROM pos_order_line l LEFT JOIN pos_department d ON d.id = l.department_id
+           WHERE l.id = ANY($1::uuid[]) AND l.line_kind <> 'DEAL'
+           ORDER BY l.id`,
+    values: [lineIds],
+  })).rows;
+  return rows.map(row => ({
+    branchId: auth.branchId, orderLineId: row.id, readySeq: row.ready_seq, locationId: row.location_id, menuItemSizeId: row.menu_item_size_id,
+    addons: row.addons.map(addonId => ({ addonId, quantity: 1 })), quantity: row.quantity, actor: saleActor(auth), cause,
+  }));
+}
+
+/** C1, C3, C4: one consume call for the lines made Ready in this transaction. */
+export async function consumeReadyLines(client: PoolClient, auth: AuthContext, lineIds: string[], cause: 'READY' | 'HANDOVER'): Promise<void> {
+  const inputs = await saleConsumeInputs(client, auth, lineIds, cause);
+  if (inputs.length > 0) await stockFromSales.consumeOnReadyBatch(client, inputs);
+}
+
+/** C2: the take-back of lines just put back to NEW (a recall keeps ready_seq). */
+export async function reverseTakenBackLines(client: PoolClient, auth: AuthContext, lineIds: string[]): Promise<void> {
+  if (lineIds.length === 0) return;
+  const rows = (await client.query<{ id: string; ready_seq: number }>({
+    name: 'pos6-takeback-lines', text: 'SELECT id, ready_seq FROM pos_order_line WHERE id = ANY($1::uuid[]) ORDER BY id', values: [lineIds],
+  })).rows;
+  const inputs: SaleTakeBackInput[] = rows.map(row => ({ branchId: auth.branchId, orderLineId: row.id, readySeq: row.ready_seq, actor: saleActor(auth) }));
+  await stockFromSales.reverseOnTakeBackBatch(client, inputs);
 }

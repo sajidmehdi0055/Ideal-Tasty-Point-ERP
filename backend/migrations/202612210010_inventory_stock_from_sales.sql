@@ -401,7 +401,11 @@ CREATE TRIGGER sale_movement_no_truncate BEFORE TRUNCATE ON sale_movement
   FOR EACH STATEMENT EXECUTE FUNCTION inventory_reject_history_mutation();
 
 -- At COMMIT: every SALE / SALE_REVERSAL movement has its link and (17.10) its audit row.
-CREATE FUNCTION inventory_check_sale_movement_linked() RETURNS trigger LANGUAGE plpgsql AS $$
+-- SECURITY DEFINER because the runtime role may never read audit tables (the
+-- precedent of inventory_check_approval_item_kitchen_stock_up_audited): owned
+-- by the migration owner, fixed search_path (this schema, then pg_temp), no
+-- EXECUTE for PUBLIC.
+CREATE FUNCTION inventory_check_sale_movement_linked() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM sale_movement WHERE movement_id = NEW.id) THEN
     RAISE EXCEPTION 'SALE movement % is not linked to a consumption', NEW.id;
@@ -411,6 +415,10 @@ BEGIN
   END IF;
   RETURN NULL;
 END $$;
+DO $$ BEGIN
+  EXECUTE format('ALTER FUNCTION inventory_check_sale_movement_linked() SET search_path = %I, pg_temp', current_schema());
+END $$;
+REVOKE ALL ON FUNCTION inventory_check_sale_movement_linked() FROM PUBLIC;
 CREATE CONSTRAINT TRIGGER stock_movement_sale_linked AFTER INSERT ON stock_movement
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.movement_type IN ('SALE', 'SALE_REVERSAL'))
   EXECUTE FUNCTION inventory_check_sale_movement_linked();
@@ -493,6 +501,32 @@ END $$;
 CREATE TRIGGER stock_movement_audit_sale_stamp BEFORE INSERT ON stock_movement_audit
   FOR EACH ROW EXECUTE FUNCTION inventory_stamp_sale_movement_audit();
 
+-- 8. The day report's department links and moves (contract 7.4, rcp-1 9
+-- rule 10): the menu_audit rows of a business day [opened_at, closed_at or
+-- now] where a department's stock link or an item's department changed. The
+-- runtime role may never read audit tables, so this one narrow read is a
+-- SECURITY DEFINER function (owner = the migration owner, fixed search_path,
+-- no EXECUTE for PUBLIC; the runtime role gets EXECUTE in runtime-grants.sql)
+-- returning only ids, names, who and when; never an audit row's other data.
+CREATE FUNCTION pos_day_stock_links(p_day_id uuid, p_branch_id text)
+RETURNS TABLE (entity_type text, entity_id uuid, actor_id text, occurred_at timestamptz, name text,
+               before_location_id text, after_location_id text, before_department_name text, after_department_name text)
+LANGUAGE sql STABLE SECURITY DEFINER AS $$
+  WITH t AS (SELECT d.branch_id, d.opened_at, COALESCE(d.closed_at, clock_timestamp()) AS at
+             FROM pos_business_day d WHERE d.id = p_day_id AND d.branch_id = p_branch_id)
+  SELECT a.entity_type, a.entity_id, a.actor_id, a.occurred_at, a.after_data ->> 'name',
+         a.before_data ->> 'stock_location_id', a.after_data ->> 'stock_location_id',
+         a.before_data ->> 'department_name', a.after_data ->> 'department_name'
+  FROM t JOIN menu_audit a ON a.branch_id = t.branch_id AND a.occurred_at >= t.opened_at AND a.occurred_at <= t.at
+  WHERE (a.entity_type = 'DEPARTMENT' AND (a.after_data ->> 'stock_location_id') IS DISTINCT FROM (a.before_data ->> 'stock_location_id'))
+     OR (a.entity_type = 'ITEM' AND a.before_data IS NOT NULL AND (a.after_data ->> 'department_id') IS DISTINCT FROM (a.before_data ->> 'department_id'))
+  ORDER BY a.occurred_at, a.id
+$$;
+DO $$ BEGIN
+  EXECUTE format('ALTER FUNCTION pos_day_stock_links(uuid, text) SET search_path = %I, pg_temp', current_schema());
+END $$;
+REVOKE ALL ON FUNCTION pos_day_stock_links(uuid, text) FROM PUBLIC;
+
 -- Down Migration
 -- Refuses (and changes nothing) once any POS-6 record exists: a
 -- consumption, a SALE / SALE_REVERSAL movement, or a movement audit row of a
@@ -540,6 +574,7 @@ BEGIN
     (SELECT string_agg(quote_literal(v), ', ') FROM unnest(wanted) AS v));
 END $$;
 
+DROP FUNCTION pos_day_stock_links(uuid, text);
 DROP TRIGGER stock_movement_audit_sale_stamp ON stock_movement_audit;
 DROP FUNCTION inventory_stamp_sale_movement_audit();
 SELECT pg_temp.pos6_set_values('stock_movement_audit', 'stock_movement_audit_actor_role_check', 'actor_role', ARRAY[]::text[], ARRAY['STATION']);

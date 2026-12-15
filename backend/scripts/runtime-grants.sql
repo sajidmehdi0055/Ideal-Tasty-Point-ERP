@@ -446,3 +446,5 @@ GRANT INSERT (id, branch_id, order_line_id, ready_seq, kind, cause, location_id,
 GRANT INSERT (consumption_id, part_no, target_kind, target_id, quantity, recipe_version_id) ON sale_consumption_part TO :"runtime_role";
 GRANT INSERT (movement_id, branch_id, consumption_id, direction, item_id, location_id, quantity_base, reverses_movement_id)
   ON sale_movement TO :"runtime_role";
+-- Contract 17 / 7.4: the day report's department links read menu_audit through this narrow function only.
+GRANT EXECUTE ON FUNCTION pos_day_stock_links(uuid, text) TO :"runtime_role";

@@ -54,6 +54,8 @@ import { registerRecipeRoutes } from './inventory/api/recipe-routes.js';
 import type { ProductionRepository } from './inventory/application/production-repository.js';
 import { ProductionService } from './inventory/application/production-service.js';
 import { registerProductionRoutes } from './inventory/api/production-routes.js';
+import { registerSaleReportRoutes } from './inventory/api/sale-report-routes.js';
+import { SaleReportService } from './inventory/application/sale-report-service.js';
 import { registerIdentity, type IdentityOptions } from './identity/api/register-identity.js';
 import type { ImportRepository } from './data-import/application/import-repository.js';
 import { ImportService } from './data-import/application/import-service.js';
@@ -285,6 +287,11 @@ export function buildApp(options: AppOptions) {
   }
   if (options.productionRepository) {
     registerProductionRoutes(app, new ProductionService(options.productionRepository), authProvider);
+  }
+  // POS-6 (pos-6-contract.md 7.1, 7.2): read-only reports of stock taken by sales, on the shared pool of the notifications module
+  // (the same pool as every Inventory and POS repository); registered with the recipe routes.
+  if (options.recipeRepository && options.notifications) {
+    registerSaleReportRoutes(app, new SaleReportService(options.notifications.pool), authProvider);
   }
   if (options.posRepository) {
     registerPosRoutes(app, options.posRepository, authProvider);

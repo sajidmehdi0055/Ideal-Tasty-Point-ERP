@@ -12,7 +12,7 @@ import { dayCloseSchema } from '../domain/rider-schemas.js';
 import { idSchema } from '../domain/schemas.js';
 import type { MenuItemRow, Versioned } from '../domain/types.js';
 import { viewAnswer, viewOrder, withCreditView } from './credit-view.js';
-import { TicketOutOfScope, type OrderAnswer, type PosOrderRepository } from './order-repository.js';
+import { TicketOutOfScope, type DepartmentCounts, type OrderAnswer, type PosOrderRepository } from './order-repository.js';
 import { useSpareSchema } from '../domain/approval-schemas.js';
 import type { Spare } from '../domain/approval-types.js';
 import { emptyBodySchema } from '../domain/pay-schemas.js';
@@ -52,6 +52,14 @@ export class OrderService {
     const input = dayCloseSchema.parse(body ?? {});
     if (!dayId.success) throw new AppError(404, 'POS_BUSINESS_DAY_NOT_FOUND', 'Business day not found');
     return this.repository.closeDay(dayId.data, input, auth);
+  }
+
+  /** POS-6 7.3: GET /api/pos/days/:id/department-counts (pos.day.manage); never blocks the close. */
+  departmentCounts(context: unknown, id: unknown): Promise<DepartmentCounts> {
+    const auth = requirePermission(context, 'pos.day.manage');
+    const dayId = idSchema.safeParse(id);
+    if (!dayId.success) throw new AppError(404, 'POS_BUSINESS_DAY_NOT_FOUND', 'Business day not found');
+    return this.repository.departmentCounts(dayId.data, auth);
   }
 
   listDays(context: unknown, query: unknown): Promise<Page<BusinessDay>> {

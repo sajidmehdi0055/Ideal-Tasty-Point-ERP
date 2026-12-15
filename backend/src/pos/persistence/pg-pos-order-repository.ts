@@ -27,14 +27,15 @@ import { readBillContext } from './bill-write.js';
 import { seedPaymentMethods } from './bill-settings-store.js';
 import { openShiftsOfDay, readOwnOpenShift } from './shift-sql.js';
 import type { MenuItemRow, Versioned } from '../domain/types.js';
-import { TicketOutOfScope, type OrderAnswer, type PosOrderRepository } from '../application/order-repository.js';
+import { TicketOutOfScope, type DepartmentCounts, type OrderAnswer, type PosOrderRepository } from '../application/order-repository.js';
+import { readCountStateForLocations } from '../../inventory/application/department-count-read-contract.js';
 import { itemNotFound, loadItemRow } from './item-store.js';
 import { appendMenuAudit } from './menu-audit.js';
 import { currentMenuVersion } from './menu-version.js';
 import { menuWrite, Unchanged } from './menu-write.js';
 import {
-  addLinesInTransaction, appendOrderAudit, appendTicketAudit, claimRetryIdentity, createOrderInTransaction, lockOrderTickets, markDoneInTransaction,
-  openTicketsOf, withVersions, type CreatedOrder,
+  addLinesInTransaction, appendOrderAudit, appendTicketAudit, claimRetryIdentity, consumeReadyLines, createOrderInTransaction, lockOrderTickets,
+  markDoneInTransaction, openTicketsOf, reverseTakenBackLines, withVersions, type CreatedOrder,
 } from './order-write.js';
 import {
   DAY_SELECT, ORDER_ROW_FROM, ORDER_ROW_SELECT, readBoardCards, readCards, readDay, readLateAfterMinutes, readOpenDay, readOrder,
@@ -366,6 +367,29 @@ export class PgPosOrderRepository implements PosOrderRepository {
     }));
   }
 
+  /** POS-6 7.3 (R-108, P6-9): active departments with a link -> Inventory's count-state read contract since the day's opened_at. */
+  async departmentCounts(dayId: string, auth: AuthContext): Promise<DepartmentCounts> {
+    const db = readerFor(this.pool);
+    const day = (await db.query<{ opened_at: string }>({
+      name: 'pos6-day-opened', text: 'SELECT opened_at::text AS opened_at FROM pos_business_day WHERE id = $1 AND branch_id = $2', values: [dayId, auth.branchId],
+    })).rows[0];
+    if (!day) throw new AppError(404, 'POS_BUSINESS_DAY_NOT_FOUND', 'Business day not found');
+    const departments = (await db.query<{ name: string; stock_location_id: string }>({
+      name: 'pos6-linked-departments',
+      text: `SELECT name, stock_location_id FROM pos_department WHERE branch_id = $1 AND active AND stock_location_id IS NOT NULL
+             ORDER BY sort_order, lower(name), id`,
+      values: [auth.branchId],
+    })).rows;
+    const states = await readCountStateForLocations(db, auth.branchId, departments.map(d => d.stock_location_id), day.opened_at);
+    return {
+      day_id: dayId,
+      locations: states.map(state => ({
+        department_names: departments.filter(d => d.stock_location_id === state.location_id).map(d => d.name),
+        location_id: state.location_id, location_name: state.location_name, count: state.count,
+      })),
+    };
+  }
+
   async listDays(query: DaysQuery, auth: AuthContext): Promise<Page<BusinessDay>> {
     const cursor = query.cursor ?? null;
     const rows = (await readerFor(this.pool).query<BusinessDay & { opened_at_text: string }>({
@@ -424,7 +448,9 @@ export class PgPosOrderRepository implements PosOrderRepository {
         throw new AppError(409, 'ORDER_NOT_READY', 'Some tickets are not marked Ready; confirm to hand over anyway', { tickets: open });
       }
       // R-39 (owner CONFIRMED 2026-12-11): the open lines count as Ready at hand-over, stamped with the cashier.
-      await markDoneInTransaction(client, auth, { orderId, kitchenStatusBefore: locked.kitchen_status, tickets });
+      const { forcedLineIds } = await markDoneInTransaction(client, auth, { orderId, kitchenStatusBefore: locked.kitchen_status, tickets });
+      // POS-6 C3 (R-39): the forced lines deduct once, the cashier as actor (cause HANDOVER), before the live rows.
+      await consumeReadyLines(client, auth, forcedLineIds, 'HANDOVER');
       const row = await readOrderRow(client, orderId);
       const cards = await readOrderCards(client, orderId);
       await publish(client, auth.branchId, [row], cards);
@@ -633,6 +659,9 @@ export class PgPosOrderRepository implements PosOrderRepository {
       } else if (order.kitchen_status === 'READY' && anyNew) {
         await client.query({ name: 'pos2-order-back', text: `UPDATE pos_order SET kitchen_status = 'IN_KITCHEN', ready_at = NULL WHERE id = $1`, values: [orderId] });
       }
+      // POS-6 C1 / C2: one stock call for the changed lines, after POS's line, ticket and order updates and before its audit and live rows.
+      if (action === 'READY') await consumeReadyLines(client, auth, changing, 'READY');
+      else await reverseTakenBackLines(client, auth, changing);
       await appendTicketAudit(client, auth, id, orderId, action, [...changing].sort());
       const row = await readOrderRow(client, orderId);
       const card = (await readCards(client, [id]))[0]!;

@@ -27,3 +27,13 @@ export const REPORT_SQL = {
   R4_credit_today: "-- R4_credit_today\nWITH t AS (SELECT d.id, d.branch_id, d.opened_at, d.closed_at, COALESCE(d.closed_at, clock_timestamp()) AS at FROM pos_business_day d WHERE d.id = $1)\nSELECT l.customer_id, l.kind, count(*) AS entries, sum(l.amount) AS amount\nFROM t JOIN pos_customer_ledger l ON l.branch_id = t.branch_id AND l.created_at >= t.opened_at AND l.created_at <= t.at\nWHERE l.kind IN ('CHARGE', 'COLLECTION', 'REVERSAL') GROUP BY l.customer_id, l.kind ORDER BY l.customer_id, l.kind;\n",
 } as const;
 export type ReportStatement = keyof typeof REPORT_SQL;
+
+/**
+ * POS-6 (docs/engineering/pos-6-contract.md 7.4, rcp-1 9 rule 10): the day's
+ * department links and item department moves from menu_audit in
+ * [opened_at, as_at], through the migration's SECURITY DEFINER read
+ * pos_day_stock_links (the runtime role never reads an audit table). Kept
+ * apart from REPORT_SQL, which is POS-5's contract text; it runs in the same
+ * transaction. $1 = the day id, $2 = the branch.
+ */
+export const STOCK_LINKS_SQL = 'SELECT * FROM pos_day_stock_links($1::uuid, $2)';

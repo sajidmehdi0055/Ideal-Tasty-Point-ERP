@@ -9,6 +9,8 @@ import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeM
  * only POS-5's values from the shared lists (RCP-1's, PUR-1's and PUR-2's stay), Up / Down / Up leave the schema byte for byte the same.
  */
 const MIGRATION = '202612200010_pos_discounts_cancels_refunds';
+/** POS-6 (pos-6-contract.md 12.1 D-4) lands on top of POS-5. */
+const POS6 = '202612210010_inventory_stock_from_sales';
 
 async function fingerprint(admin: Pool, schema: string): Promise<string[]> {
   return (await admin.query(`
@@ -28,7 +30,7 @@ async function fingerprint(admin: Pool, schema: string): Promise<string[]> {
 }
 
 describe(`${MIGRATION} on a database with every migration`, () => {
-  it('is the newest migration; Down removes only its own values (RCP-1, PUR-1 and PUR-2 values stay); Up / Down / Up identical', async () => {
+  it("POS-5's values survive POS-6 Up / Down; Down removes only its own values (RCP-1, PUR-1 and PUR-2 values stay); Up / Down / Up identical", async () => {
     const connectionString = process.env.TEST_DATABASE_URL!;
     const schema = `pos5mig_${randomUUID().replaceAll('-', '')}`;
     const admin = new Pool({ connectionString, options: `-c search_path=${schema}`, max: 2 });
@@ -45,9 +47,14 @@ describe(`${MIGRATION} on a database with every migration`, () => {
       await admin.query(`CREATE SCHEMA ${schema}`);
       await runAuthoritativeMigrate(connectionString, schema);
       const latest = (await admin.query<{ name: string }>('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 1')).rows[0]!.name;
-      expect(latest).toBe(MIGRATION);
+      expect(latest).toBe(POS6);
       const full = await fingerprint(admin, schema);
       const up = await lists();
+      // D-4: POS-6 Down / Up leaves every POS-5 value of the shared lists as it was.
+      await runAuthoritativeMigrateDown(connectionString, schema);
+      expect(await lists()).toEqual(up);
+      await runAuthoritativeMigrate(connectionString, schema);
+      expect(await fingerprint(admin, schema)).toEqual(full);
       for (const value of ['RECIPE_CHANGE', 'PURCHASE_ORDER', 'PURCHASER_PURCHASE', 'PURCHASER_ACCOUNT', 'POS_APPROVAL_REQUEST', 'POS_BUSINESS_DAY', 'POS_RIDER_WRITEOFF', 'POS_REFUND']) {
         expect([up.outbox, up.notification, up.action].every(d => d.includes(`'${value}'`))).toBe(true);
       }
@@ -76,6 +83,7 @@ describe(`${MIGRATION} on a database with every migration`, () => {
 
       await runAuthoritativeMigrate(connectionString, schema);
       expect(await fingerprint(admin, schema)).toEqual(full);
+      await runAuthoritativeMigrateDownTo(connectionString, schema, MIGRATION);
       await runAuthoritativeMigrateDown(connectionString, schema);
       expect(await fingerprint(admin, schema)).toEqual(withoutPos5);
       await runAuthoritativeMigrate(connectionString, schema);
