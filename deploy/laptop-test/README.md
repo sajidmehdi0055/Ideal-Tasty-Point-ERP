@@ -19,6 +19,9 @@ This runs a **separate test copy** of the ERP on your Windows laptop, at
   host name, not per port, so a test copy on `localhost:3100` and your development copy on `localhost`
   would sign each other out. With `127.0.0.1` the test sign-in stays separate.
   *Roman Urdu: localhost ki jagah 127.0.0.1 istemal karein, taake test ka sign-in development copy se alag rahe.*
+- Purchaser bill photos of the test copy are kept in `%LOCALAPPDATA%\ITP-ERP-Test\photos` (outside the project,
+  readable only by your Windows user). `-Reset` does not delete them; delete that folder yourself if you want.
+  *Roman Urdu: Test copy ki bill photos `%LOCALAPPDATA%\ITP-ERP-Test\photos` mein rehti hain.*
 - If your `Documents` folder is synced to **OneDrive**, the folder `deploy/laptop-test/.local/`
   (test-only passwords and secrets) is synced to OneDrive too. They are test-only, never your real ones.
 
