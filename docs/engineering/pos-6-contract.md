@@ -448,3 +448,16 @@ These override the sections above where they differ. The Backend agent applies t
 9. **NIT-9.** The session checks also require the session not revoked / not expired (same test as the route's session check).
 10. **NIT-10.** The deferred `stock_movement_sale_linked` check also requires the movement's audit row.
 11. **NIT-11.** `include_fixed=false` default is DEFAULT (Master), part of P6-7.
+
+## 18. Where the build differs (Backend, 2026-12-15; for the Master to accept)
+
+1. **SECURITY DEFINER.** `inventory_check_sale_movement_linked` (17.10 audit-row check) runs as the schema owner (fixed `search_path`, no PUBLIC execute): the runtime role cannot read `stock_movement_audit` (precedent 202612090050).
+2. **Day report 7.4.** The runtime role cannot read `menu_audit`, so the migration adds `pos_day_stock_links(day_id, branch_id)` (SECURITY DEFINER, read-only, EXECUTE for the runtime role in `runtime-grants.sql`); POS's report reads it through `report-store.ts`. The three lists go into the CSV **actions** section (codes `DEPARTMENT_FIRST_LINK`, `DEPARTMENT_LINK_CHANGE`, `ITEM_DEPARTMENT_MOVE`), not a new section, so the POS-5 section list and columns stay unchanged.
+3. **Files outside 13's list:** `pos/application/order-repository.ts` (the 7.3 method on the interface), `pos/persistence/report-store.ts` (7.4). The sale reports keep their SQL in `inventory/application/sale-report-service.ts` and use the notifications pool in `app.ts` (no server / harness change).
+4. **7.1:** `include_fixed=false` hides only NO_RECIPE rows whose target now has a recipe (a NO_LOCATION row has no "fix" by recipe). **7.2:** quantities are those of consumptions created in the range (not movement time), so a take-back shows under the day of its sale; default range the last 24 hours.
+5. **Rate limit:** the KDS limit is 10 writes / s per session (`KDS_WRITES_PER_SECOND`), not 1 / s; the tests still space calls > 1.1 s as 12.4 / 17.8 ask.
+6. **B-16** is run as a Done of 150 lines (3 orders × 50): a ticket cannot exceed the 50-line cart limit.
+7. **17.4 (e)** (other department's screen) is refused first by POS-2's trigger "A department screen marks Ready only in its own department"; the Inventory check stays as a backstop (the DB test accepts either message).
+8. **B-12:** the location of an inactive department cannot be switched off through the API while it holds stock (`LOCATION_HAS_STOCK`); the test switches it off as the schema owner to prove take-back at the stored location.
+9. **Result shape:** a DEDUCTED result also lists `missing` add-ons (add-ons without a recipe on a deducted line), so the caller never has to read parts.
+10. **12.4 volume** is bulk-loaded as the schema owner with triggers off (history only; order-line ids synthetic; SALE rows beyond the consumptions' links are filler). Measured: Ready 10 lines p95 111 ms, recall 96 ms, Done 104 ms; 7.1 ≤ 13 ms, 7.2 ≤ 30 ms, 7.3 3 ms; **minus list p95 2 733 ms at 600 000 movements** (2.5 risk: above the 200 ms list target; a balance snapshot is a separate perf slice).
