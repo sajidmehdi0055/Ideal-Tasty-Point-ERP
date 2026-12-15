@@ -3,8 +3,7 @@ import { z } from 'zod';
 /**
  * Plain-text rules shared by every module (moved unchanged from
  * pos/domain/schemas.ts and order-schemas.ts by PUR-1, pur-1-contract.md 5,
- * review MINOR-10; POS re-exports them). Purchaser and Inventory import them
- * from here.
+ * review MINOR-10; POS re-exports them). Inventory imports them from here.
  */
 
 /**

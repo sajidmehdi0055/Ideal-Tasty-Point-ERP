@@ -60,12 +60,13 @@ describe('demo:staff database guard (reused from demo:load)', () => {
 });
 
 describe('demo:staff data set', () => {
-  it('30 staff with unique valid usernames, only existing roles and never Owner', () => {
-    expect(DEMO_STAFF).toHaveLength(30);
-    expect(new Set(DEMO_STAFF.map(person => person.username)).size).toBe(30);
+  it('27 staff with unique valid usernames, only assignable roles, never Owner and never the retired Purchaser', () => {
+    expect(DEMO_STAFF).toHaveLength(27);
+    expect(new Set(DEMO_STAFF.map(person => person.username)).size).toBe(27);
     for (const person of DEMO_STAFF) {
       expect(ROLES).toContain(person.role);
       expect(person.role).not.toBe('OWNER');
+      expect(person.role).not.toBe('PURCHASER');
       expect(createUserSchema.safeParse({ username: person.username, display_name: person.display_name, role: person.role, temporary_password: GOOD }).success).toBe(true);
       expect(person.kitchen !== undefined).toBe(person.role === 'KITCHEN');
       expect(person.department !== undefined).toBe(person.role === 'STATION');

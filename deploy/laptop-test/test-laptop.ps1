@@ -30,7 +30,7 @@
    7. Offers to create the Owner login whenever itp_test has none (you type the password,
       hidden). Offers the demo data when itp_test is new or setup was never finished
       (.local\setup-done.stamp missing); the stamp is written once an Owner exists.
-      With -LoadDemoStaff it then adds 30 dummy staff logins and dummy POS data.
+      With -LoadDemoStaff it then adds 27 dummy staff logins and dummy POS data.
    8. Builds backend and frontend (overwrites backend\dist and frontend\dist).
    9. Starts the ERP in this window: http://127.0.0.1:3100. Ctrl+C stops it.
 
@@ -54,10 +54,10 @@
   setup was never finished).
 
 .PARAMETER LoadDemoStaff
-  After the Owner and demo data step: add 30 dummy staff logins (Manager, Cashier, Store
-  Keeper, Kitchen, Purchaser, one department screen per POS department) and dummy POS data
+  After the Owner and demo data step: add 27 dummy staff logins (Manager, Cashier, Store
+  Keeper, Kitchen, one department screen per POS department) and dummy POS data
   (departments, menu, counters, tables, delivery areas, riders, credit customers, 200 customers with dummy addresses). Needs an
-  Owner and the demo data. Asks twice, hidden, for ONE test password for all 30 staff (not a
+  Owner and the demo data. Asks twice, hidden, for ONE test password for all 27 staff (not a
   real password); it is given only to that one command and never stored or shown. Running it
   again adds nothing new.
 
@@ -500,11 +500,6 @@ try {
     Step 'Test settings (passwords and secrets stay in deploy\laptop-test\.local, never shown)'
     if (-not (Test-Path -LiteralPath $LocalDir)) { [void](New-Item -ItemType Directory -Path $LocalDir) }
     Set-UserOnlyAcl -Path $LocalDir -Directory
-    # Bill photos (Purchaser app): a folder OUTSIDE the project (the API refuses one inside it),
-    # only for this Windows user. Test photos only; kept across runs.
-    $photoDir = Join-Path $env:LOCALAPPDATA 'ITP-ERP-Test\photos'
-    if (-not (Test-Path -LiteralPath $photoDir)) { [void](New-Item -ItemType Directory -Path $photoDir -Force) }
-    Set-UserOnlyAcl -Path $photoDir -Directory
     $firstSettings = -not (Test-Path -LiteralPath $TestEnvFile)
     $ownerPw = Get-StoredPassword $OwnerEnvFile $OwnerRole
     $appPw = Get-StoredPassword $TestEnvFile $AppRole
@@ -531,7 +526,6 @@ try {
         'HOST=127.0.0.1'
         "PORT=$Port"
         "FRONTEND_DIST=$frontendDist"
-        "PURCHASER_PHOTO_DIR=$photoDir"
         'AUTH_COOKIE_SECURE=false'
         'AUTH_PASSWORD_MIN_LENGTH=8'
         'NODE_ID=laptop-test'
@@ -708,13 +702,13 @@ GRANT CONNECT ON DATABASE {{DB}} TO {{APP}};
                 $minLength = [int]$ownerSettings['AUTH_PASSWORD_MIN_LENGTH']
             }
             $ownerSettings = $null
-            Write-Host '  The 30 demo staff all get ONE test password (typed hidden, not a real password).'
+            Write-Host '  The 27 demo staff all get ONE test password (typed hidden, not a real password).'
             Write-Host '  Each of them must choose a new password at the first sign-in.'
             $staffText = ''
             $tries = 0
             while ($staffText -eq '' -and $tries -lt 3) {
                 $tries++
-                $staffText = Read-HiddenTwice '  Test password for the 30 demo staff (not a real password)' $minLength
+                $staffText = Read-HiddenTwice '  Test password for the 27 demo staff (not a real password)' $minLength
             }
             if ($staffText -eq '') {
                 Warn 'No test password was set, so the demo staff were not added. Run the script with -LoadDemoStaff to try again.'

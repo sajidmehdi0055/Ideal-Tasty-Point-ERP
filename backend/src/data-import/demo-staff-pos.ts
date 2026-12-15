@@ -17,7 +17,7 @@ import { PgPosRiderRepository } from '../pos/persistence/pg-pos-rider-repository
 import { DemoLoadRefused, demoDatabaseName, demoOwnerContext, type Queryable } from './demo-load.js';
 
 /**
- * `npm run demo:staff -- --owner <username>`: 30 dummy staff logins and dummy
+ * `npm run demo:staff -- --owner <username>`: 27 dummy staff logins and dummy
  * POS master data for a demo or test copy (owner request 2026-12-15, laptop
  * test copy). Same guards as demo:load (database name ending in _demo or
  * _test, an active Owner who is named in every audit row). Every record is
@@ -67,12 +67,12 @@ type Department = typeof DEMO_DEPARTMENTS[number];
 export interface DemoStaff {
   username: string;
   display_name: string;
-  role: Exclude<Role, 'OWNER'>;
+  role: Exclude<Role, 'OWNER' | 'PURCHASER'>;
   kitchen?: typeof DEMO_KITCHENS[number];
   department?: Department;
 }
 
-/** 30 dummy staff: 3 Manager, 8 Cashier, 4 Store Keeper, 6 Kitchen, 3 Purchaser, 6 Station (one per department screen). */
+/** 27 dummy staff: 3 Manager, 8 Cashier, 4 Store Keeper, 6 Kitchen, 6 Station (one per department screen). */
 export const DEMO_STAFF: readonly DemoStaff[] = Object.freeze([
   { username: 'ali.raza', display_name: 'Ali Raza', role: 'MANAGER' },
   { username: 'farhan.siddiqui', display_name: 'Farhan Siddiqui', role: 'MANAGER' },
@@ -95,9 +95,6 @@ export const DEMO_STAFF: readonly DemoStaff[] = Object.freeze([
   { username: 'naveed.akram', display_name: 'Naveed Akram', role: 'KITCHEN', kitchen: 'Lower Kitchen' },
   { username: 'sajjad.haider', display_name: 'Sajjad Haider', role: 'KITCHEN', kitchen: 'Lower Kitchen' },
   { username: 'irfan.ullah', display_name: 'Irfan Ullah', role: 'KITCHEN', kitchen: 'Lower Kitchen' },
-  { username: 'faisal.mehmood', display_name: 'Faisal Mehmood', role: 'PURCHASER' },
-  { username: 'adnan.sheikh', display_name: 'Adnan Sheikh', role: 'PURCHASER' },
-  { username: 'junaid.anwar', display_name: 'Junaid Anwar', role: 'PURCHASER' },
   { username: 'screen.bbq', display_name: 'BBQ Screen', role: 'STATION', department: 'BBQ' },
   { username: 'screen.karahi', display_name: 'Karahi & Handi Screen', role: 'STATION', department: 'Karahi & Handi' },
   { username: 'screen.fastfood', display_name: 'Fast Food Screen', role: 'STATION', department: 'Fast Food' },

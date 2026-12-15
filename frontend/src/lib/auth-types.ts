@@ -3,13 +3,21 @@
  * Kept in their own file so both the API client and the AuthProvider can use
  * them without importing each other.
  */
-export type Role = 'OWNER' | 'MANAGER' | 'STORE_KEEPER' | 'KITCHEN' | 'CASHIER' | 'STATION' | 'PURCHASER';
+export type Role = 'OWNER' | 'MANAGER' | 'STORE_KEEPER' | 'KITCHEN' | 'CASHIER' | 'STATION' | LegacyRole;
 
 /**
- * POS-2 (docs/engineering/pos-2-contract.md 4.1, 5.4): CASHIER and STATION ("Department screen") added.
- * PUR-1 (docs/engineering/pur-1-contract.md 4.1, 13.1): PURCHASER ("Purchaser") added.
+ * The Purchaser module was removed (owner decision 2026-12-15). A user saved
+ * earlier may still carry the PURCHASER role, so the type still accepts it and
+ * it keeps a label; it is no longer offered when a role is chosen, and such a
+ * user lands on the "No screens yet" page.
  */
-export const ROLES: readonly Role[] = ['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION', 'PURCHASER'];
+export type LegacyRole = 'PURCHASER';
+
+/**
+ * The roles that can be chosen for a user.
+ * POS-2 (docs/engineering/pos-2-contract.md 4.1, 5.4): CASHIER and STATION ("Department screen") added.
+ */
+export const ROLES: readonly Role[] = ['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION'];
 
 export const ROLE_LABELS: Record<Role, string> = {
   OWNER: 'Owner',

@@ -43,27 +43,3 @@ export function keepPendingSendOnlyFor(userId: string, branchId: string): void {
   const owner = pendingOwner();
   if (owner && (owner.userId !== userId || owner.branchId !== branchId)) clearPendingSendStorage();
 }
-
-/**
- * PUR-1 (pur-1-contract.md 21): the half-entered purchase forms
- * (`itp.pur1.form.*`, features/purchaser/form-store.ts) survive the idle
- * logout but not a sign-out: the next person on this phone must not see them.
- */
-export const PUR1_FORM_PREFIX = 'itp.pur1.form.';
-/** PUR-2 (pur-2-contract 13.1): the half-entered expense form, cleared with the purchase forms. */
-export const PUR2_EXPENSE_KEY = 'itp.pur2.expense';
-
-export function clearPurchaseFormStorage(): void {
-  const store = session();
-  if (!store) return;
-  try {
-    const keys: string[] = [];
-    for (let i = 0; i < store.length; i += 1) {
-      const key = store.key(i);
-      if (key?.startsWith(PUR1_FORM_PREFIX) || key === PUR2_EXPENSE_KEY) keys.push(key);
-    }
-    for (const key of keys) store.removeItem(key);
-  } catch {
-    // Best-effort only.
-  }
-}

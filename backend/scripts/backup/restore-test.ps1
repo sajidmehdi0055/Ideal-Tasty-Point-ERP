@@ -8,17 +8,10 @@
   3. pg_restore --no-owner of the dump into it.
   4. Compares the row count of every table in schema public with the source database,
      prints a table and PASS or FAIL.
-  5. With -PhotoFolder (PUR-1, docs/engineering/pur-1-contract.md 7.7 point 3): reads
-     storage_path, size_bytes and sha256 of every purchaser_photo row of the restored database and
-     checks that each file exists in the photo folder with that size and SHA-256 (every photo, every
-     run); prints "Photos: n present, m missing, k changed"; missing or changed photos FAIL.
-  6. Drops <Database>_restore_check (always, also on failure).
+  5. Drops <Database>_restore_check (always, also on failure).
   The source database is only read (row counts). Nothing is restored over it.
   Run it soon after the backup: rows added to the source since the backup show up as
   differences. Exit code 0 = PASS, 1 = FAIL.
-
-.PARAMETER PhotoFolder
-  Optional: the bill photo mirror (<BackupFolder>\purchaser-photos) to check against the restored rows.
 
   TRUST BOUNDARY: restore only backups from the owner's own protected backup folder
   (or the owner's own off-site copy). pg_restore runs as the database superuser, so a
@@ -49,9 +42,7 @@ param(
     [string]$Database = '',
 
     [ValidateSet('docker', 'local')]
-    [string]$Mode = 'docker',
-
-    [string]$PhotoFolder = ''
+    [string]$Mode = 'docker'
 )
 
 Set-StrictMode -Version 2.0
@@ -217,38 +208,7 @@ try {
     }
     Write-Host "Tables: $($tables.Count), different: $diffs"
 
-    # --- 5. Bill photos (PUR-1 7.7 point 3) ------------------------------------
-    $photoProblems = 0
-    if ($PhotoFolder) {
-        $photoRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PhotoFolder)
-        $hasPhotos = @(Invoke-Psql $checkDb "SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = 'purchaser_photo'")
-        $present = 0; $missing = 0; $changed = 0
-        if ($hasPhotos.Count -gt 0) {
-            foreach ($line in @(Invoke-Psql $checkDb "SELECT storage_path || '|' || size_bytes || '|' || sha256 FROM public.purchaser_photo ORDER BY storage_path")) {
-                $parts = $line.Split('|')
-                if ($parts.Count -ne 3 -or $parts[0] -cnotmatch '^[0-9]{4}/[0-9]{2}/[0-9a-f-]{36}\.(jpg|png|webp)$') { $missing++; continue }
-                $file = Join-Path $photoRoot ($parts[0] -replace '/', '\')
-                if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
-                    $missing++
-                    Write-Host "Photo missing: $($parts[0])"
-                    continue
-                }
-                $size = (Get-Item -LiteralPath $file).Length
-                $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
-                if ([string]$size -ne $parts[1] -or $hash -ne $parts[2]) {
-                    $changed++
-                    Write-Host "Photo changed: $($parts[0])"
-                    continue
-                }
-                $present++
-            }
-        }
-        Write-Host "Photos: $present present, $missing missing, $changed changed"
-        $photoProblems = $missing + $changed
-    }
-
     if ($restoreExit -ne 0) { throw "pg_restore reported errors (exit code $restoreExit, see above)" }
-    if ($photoProblems -gt 0) { throw "$photoProblems bill photo(s) missing or changed in $PhotoFolder (restore them from an older USB copy and tell the Master)" }
     if ($tables.Count -eq 0) { throw 'no tables found in schema public' }
     if ($diffs -gt 0) {
         throw "$diffs table(s) have different row counts (if the ERP was used after the backup, run a new backup and test again)"

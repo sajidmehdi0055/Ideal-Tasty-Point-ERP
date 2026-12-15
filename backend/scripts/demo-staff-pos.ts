@@ -1,7 +1,7 @@
 /**
  * npm run demo:staff -- --owner <username>
  *
- * After `npm run demo:load`: adds 30 dummy staff logins (every role except
+ * After `npm run demo:load`: adds 27 dummy staff logins (every role except
  * Owner) and dummy POS data (departments, counters, tables, menu, add-ons,
  * delivery areas, riders, credit customers, online payment methods) to the
  * database in DATABASE_URL, as the named active Owner. Refuses unless the

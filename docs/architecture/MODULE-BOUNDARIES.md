@@ -52,6 +52,8 @@ Approval evidence for all three records: the owner approved the plan [pos-kds-pu
 
 ### Purchaser (module)
 
+> **Removed 2026-12-15 (owner, PKQ-86):** the Purchaser module and boundary records B-1, B-2, B-3 were removed with migration 202612210010; the text below is history only. See [decision](../decisions/2026-12-15-remove-purchaser-module.md).
+
 - Module name and status: Purchaser — phone screens of the purchaser, purchaser cash account. Approved 2026-12-10. Not built.
 - Approved architecture/decision references: ADR-0020 D-05 and its update 2026-12-10; ADR-0010; ADR-0009; plan C.0.1.
 - Requirement IDs and purpose: plan R-90 to R-106. Buy against assigned POs, record what was bought, keep the advance account.

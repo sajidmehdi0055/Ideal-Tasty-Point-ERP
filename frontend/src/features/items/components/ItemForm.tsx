@@ -4,8 +4,7 @@ import {
   PRIMARY_ITEM_TYPES, PRIMARY_ITEM_TYPE_LABELS, GENERIC_BRAND, KITCHEN_APPROVAL_HELP_URDU, KITCHEN_APPROVAL_LABEL, WIP_APPROVAL_WARNING, WIP_APPROVAL_WARNING_URDU, type ItemInput,
 } from '../types';
 import { validateItemForm, type ItemFieldErrors } from '../validation';
-import { checkUrduName } from '../../purchaser/text';
-import { URDU_FONT_STACK } from '../../purchaser/urdu';
+import { checkUrduName, URDU_FONT_STACK } from '../urdu';
 
 const TYPE_OPTIONS: SelectOption[] = PRIMARY_ITEM_TYPES.map(type => ({
   value: type,
@@ -91,7 +90,7 @@ export function ItemForm({
         lang="ur"
         dir="rtl"
         autoComplete="off"
-        hint="Shown to the purchaser next to the English name."
+        hint="Shown next to the English name."
         value={nameUr}
         onChange={event => {
           setNameUr(event.target.value);

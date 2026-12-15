@@ -264,8 +264,7 @@ describe('STATION permissions: only kds.* (4.3)', () => {
     expect((await h.ok('Owner', 'GET', '/api/permissions')).json().roles.CASHIER).toEqual(['menu.view', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
       // POS-3 (pos-3-contract.md 4.1, migration 202612140010 part 16).
       'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint',
-      // PUR-2 (pur-2-contract.md 4.1, PKQ-83): the drawer advance, listed with the POS payment codes.
-      'purchaser.advance.drawer', 'customer.view', 'customer.credit.collect',
+      'customer.view', 'customer.credit.collect',
       // POS-5 (pos-5-contract.md 4.1, migration 202612200010 part 15).
       'pos.discount.request', 'pos.cancel.request', 'pos.refund.request',
       // POS-4 (pos-4-contract.md 4.1, migration 202612150010 part 14).

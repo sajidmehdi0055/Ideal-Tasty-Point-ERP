@@ -1,9 +1,17 @@
 import { z } from 'zod';
 
 /** POS-2 (pos-2-contract.md 4.1): CASHIER (own login per person) and STATION (one login per department screen, ADR-0023). */
-/** PUR-1 (pur-1-contract.md 4.1): PURCHASER (own login per person, standard session). */
+/**
+ * Every role a stored user may hold. PURCHASER is retired (Purchaser module
+ * removed, owner decision 2026-12-15): kept here and in the database CHECK
+ * because value lists are only widened, so an existing Purchaser user still
+ * loads and signs in (with no permission); it can no longer be given to anyone.
+ */
 export const ROLES = ['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION', 'PURCHASER'] as const;
 export type Role = typeof ROLES[number];
+export const RETIRED_ROLE = 'PURCHASER' satisfies Role;
+/** The roles a user can be created with or changed to (400 VALIDATION_ERROR otherwise). */
+export const ASSIGNABLE_ROLES = ['OWNER', 'MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION'] as const satisfies readonly Role[];
 
 /** Hard upper bound for every password field (identity-1a-contract.md). */
 export const PASSWORD_MAX_LENGTH = 200;
@@ -32,7 +40,7 @@ export const changePasswordSchema = z.object({
 export const createUserSchema = z.object({
   username: usernameSchema,
   display_name: displayNameSchema,
-  role: z.enum(ROLES),
+  role: z.enum(ASSIGNABLE_ROLES),
   branch_id: branchIdSchema.optional(),
   /** ADR-0019 D-02: required for KITCHEN, refused for other roles (null = not sent). */
   kitchen_location_id: z.uuid().nullable().optional(),
@@ -43,7 +51,7 @@ export const createUserSchema = z.object({
 
 export const patchUserSchema = z.object({
   display_name: displayNameSchema.optional(),
-  role: z.enum(ROLES).optional(),
+  role: z.enum(ASSIGNABLE_ROLES).optional(),
   active: z.boolean().optional(),
   /** ADR-0019 D-02: the Kitchen user's kitchen; null is only meaningful for a non-Kitchen role (no link). */
   kitchen_location_id: z.uuid().nullable().optional(),

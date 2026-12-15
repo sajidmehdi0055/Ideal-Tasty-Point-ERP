@@ -10,7 +10,7 @@ import {
 } from './api-client';
 import { can as hasPermission, type CurrentUser, type LoginResult, type PermissionCode } from './auth-types';
 import { formatDateTime } from './format';
-import { clearPendingSendStorage, clearPurchaseFormStorage, keepPendingSendOnlyFor } from './pending-send-owner';
+import { clearPendingSendStorage, keepPendingSendOnlyFor } from './pending-send-owner';
 
 /**
  * Real sign-in state (Identity 1A, ADR-0014; replaces the former DEV identity
@@ -71,8 +71,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // P1b: alerts already shown on this device belong to the person who just left.
     void closeShownNotifications();
     clearPendingSendStorage();
-    // PUR-1 (21): a half-entered purchase form is kept over the idle logout, never past a sign-out.
-    clearPurchaseFormStorage();
     clearSession();
     setState({ status: 'signed-out', user: null });
   }, []);

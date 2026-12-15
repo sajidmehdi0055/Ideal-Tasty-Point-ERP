@@ -2,7 +2,7 @@
 # Backup of the ERP PostgreSQL database (ADR-0017 D-03).
 #
 # Usage:
-#   backup.sh --folder DIR [--database NAME] [--retention-days N] [--mode docker|local] [--photo-folder DIR]
+#   backup.sh --folder DIR [--database NAME] [--retention-days N] [--mode docker|local]
 #
 #   --folder          Backup folder (required). Must be OUTSIDE the Git working tree:
 #                     backups contain password hashes and business data.
@@ -16,11 +16,6 @@
 #   --mode local      local pg_dump; connection from PGHOST, PGPORT, PGUSER and
 #                     PGPASSWORD (or a .pgpass file). No password is ever passed on
 #                     the command line.
-#   --photo-folder    PUR-1 (docs/engineering/pur-1-contract.md 7.7 point 5): after a
-#                     successful dump, mirrors the bill photo folder into
-#                     <folder>/purchaser-photos with rsync --ignore-existing (a file
-#                     already in the mirror is never overwritten; nothing is deleted
-#                     there; the _probe subfolder is skipped). Never pruned by retention.
 #
 # Output: itp-erp-<database>-<yyyyMMdd-HHmmss>.dump and .dump.sha256 (sha256sum format).
 # Exit code 0 = backup written; anything else = no new backup (message on stderr).
@@ -36,7 +31,6 @@ DATABASE="erp_local"
 FOLDER=""
 RETENTION_DAYS="14"
 MODE="docker"
-PHOTO_FOLDER=""
 
 fail() {
   echo "BACKUP FAILED: $*" >&2
@@ -44,7 +38,7 @@ fail() {
 }
 
 usage() {
-  sed -n '2,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [[ $# -gt 0 ]]; do
@@ -53,7 +47,6 @@ while [[ $# -gt 0 ]]; do
     --database) DATABASE="${2-}"; shift 2 || fail "--database needs a value" ;;
     --retention-days) RETENTION_DAYS="${2-}"; shift 2 || fail "--retention-days needs a value" ;;
     --mode) MODE="${2-}"; shift 2 || fail "--mode needs a value" ;;
-    --photo-folder) PHOTO_FOLDER="${2-}"; shift 2 || fail "--photo-folder needs a value" ;;
     -h|--help) usage; exit 0 ;;
     *) fail "unknown argument: $1 (use --help)" ;;
   esac
@@ -162,23 +155,4 @@ for f in "$FOLDER_ABS"/itp-erp-"$DATABASE"-*.dump; do
 done
 echo "Retention: $removed old backup(s) removed (keep $RETENTION_DAYS days)."
 
-# --- Bill photos (PUR-1 7.7 point 5): dump first, then photos ---------------------
-if [[ -n "$PHOTO_FOLDER" ]]; then
-  [[ -d "$PHOTO_FOLDER" ]] || fail "photo folder '$PHOTO_FOLDER' does not exist (the database backup above was written)"
-  mkdir -p -- "$FOLDER_ABS/purchaser-photos"
-  if command -v rsync >/dev/null; then
-    rsync -a --ignore-existing --exclude '_probe/' -- "${PHOTO_FOLDER%/}/" "$FOLDER_ABS/purchaser-photos/" \
-      || fail "copying the bill photos failed (the database backup above was written)"
-  else
-    # No rsync: a file that is already in the mirror is skipped, never overwritten.
-    (cd -- "$PHOTO_FOLDER" && find . -path ./_probe -prune -o -type f -print0 \
-      | while IFS= read -r -d '' f; do
-          target="$FOLDER_ABS/purchaser-photos/$f"
-          [[ -e "$target" ]] && continue
-          mkdir -p -- "$(dirname -- "$target")" && cp -p -- "$f" "$target" || exit 1
-        done) \
-      || fail "copying the bill photos failed (the database backup above was written)"
-  fi
-  echo "Photos: mirrored into $FOLDER_ABS/purchaser-photos (existing files never overwritten)"
-fi
 echo "BACKUP OK"

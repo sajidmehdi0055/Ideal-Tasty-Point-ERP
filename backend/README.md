@@ -189,11 +189,11 @@ Contract (endpoints, shapes, error codes, rules): [docs/engineering/pos-1-contra
 
 **Upgrading to POS-1:** stop the API, run `npm run migrate` with the migration-owner `DATABASE_URL` (owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the POS-1 grants **every POS write fails** with a permission error), then start the new build and the new frontend together.
 
-## Bill photos (PUR-1)
+## Purchaser module removed (owner decision 2026-12-15)
 
-The Purchaser module (`src/purchaser`, [pur-1-contract.md](../docs/engineering/pur-1-contract.md)) stores bill photos as files in `PURCHASER_PHOTO_DIR` (an absolute folder outside the project and outside `FRONTEND_DIST`; the server checks it at start with a real write in `<dir>/_probe`). Without it the API starts normally and only `/api/purchaser/photos*` answers `503 PHOTO_STORAGE_UNAVAILABLE`; `GET /api/health/details` (Owner) shows `photo_storage` and `photo_integrity`. The upload is the raw image body (`Content-Type: image/jpeg|png|webp`, at most 5 MiB, `Idempotency-Key`); the server reads the container structure itself (`src/purchaser/domain/image-meta.ts`, no image library) and drops all metadata except the orientation. Limits (`PURCHASER_PHOTO_*`, defaults in `.env.example`, 7.6) are technical; a value above the database ceiling stops the start. Files are never changed or deleted by the application; every served photo is checked against its SHA-256.
+PUR-1 (purchaser app, PO assignment, purchases with bill photos) and PUR-2 (purchaser cash account) were removed with their routes, permissions and tables. Migration `202612210010_remove_purchaser` drops every `purchaser_*` table, the PO assignment columns and `purchase_order.live_version`, `data_change.user_id`, the two PUR-2 read functions, and the purchaser permission grants and overrides. Kept: the value lists (role `PURCHASER` stays allowed, so existing Purchaser users still load and sign in, with no permission; the role can no longer be given), `item_master.name_ur`, all history (PO audit, outbox, notifications) and the POS cash outs of drawer advances. Its Down recreates the objects empty (no data comes back). `PURCHASER_PHOTO_*` settings are no longer read; photo files on disk are not touched (an old photo folder can be removed by hand).
 
-**Upgrading to PUR-1:** stop the API, run `npm run migrate` (migration `202612170010_purchaser_pur1`; owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql` (without the PUR-1 grants every purchaser write and every PO assignment fails with a permission error), set `PURCHASER_PHOTO_DIR` (the local-server installer does it), then start the new build and the new frontend together.
+**Upgrading:** stop the API, run `npm run migrate` (owner approval needed for `erp_local`), re-run `scripts/runtime-grants.sql`, then start the new build and the new frontend together.
 
 ## Import and demo data (ADR-0017 D-01, D-02)
 

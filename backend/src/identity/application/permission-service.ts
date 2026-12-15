@@ -13,7 +13,7 @@ import { holdsApproverCode } from '../domain/approver.js';
 
 export interface PermissionMatrix {
   catalog: PermissionDefinition[];
-  roles: { OWNER: string[]; MANAGER: string[]; STORE_KEEPER: string[]; KITCHEN: string[]; CASHIER: string[]; STATION: string[]; PURCHASER: string[] };
+  roles: { OWNER: string[]; MANAGER: string[]; STORE_KEEPER: string[]; KITCHEN: string[]; CASHIER: string[]; STATION: string[] };
 }
 
 export interface UserPermissions {
@@ -83,7 +83,6 @@ export class PermissionService {
         OWNER: [...ALL_PERMISSION_CODES], MANAGER: inCatalogOrder(roles.MANAGER),
         STORE_KEEPER: inCatalogOrder(roles.STORE_KEEPER), KITCHEN: inCatalogOrder(roles.KITCHEN),
         CASHIER: inCatalogOrder(roles.CASHIER), STATION: inCatalogOrder(roles.STATION),
-        PURCHASER: inCatalogOrder(roles.PURCHASER),
       },
     };
   }
@@ -91,7 +90,7 @@ export class PermissionService {
   async setRole(context: unknown, roleParam: unknown, body: unknown, meta: RequestMeta): Promise<PermissionMatrix> {
     const actor = requireUserManager(context);
     if (typeof roleParam !== 'string' || !(EDITABLE_ROLES as readonly string[]).includes(roleParam)) {
-      throw new AppError(409, 'ROLE_NOT_EDITABLE', 'Only the Manager, Store Keeper, Kitchen, Cashier, Department screen and Purchaser permissions can be edited');
+      throw new AppError(409, 'ROLE_NOT_EDITABLE', 'Only the Manager, Store Keeper, Kitchen, Cashier and Department screen permissions can be edited');
     }
     const role = roleParam as EditableRole;
     const input = rolePermissionsSchema.parse(body);

@@ -48,19 +48,6 @@ export const stockPositionLiveFields = z.object({
   item_id: id, location_id: id, quantity: z.string().regex(/^-?\d+(\.\d+)?$/), ledger_seq: version, live_version: version,
 }).strict();
 
-/**
- * PUR-1 (pur-1-contract.md 9.2, 10.1): the PURCHASER_PO row, written by
- * Inventory's PO transactions (queued, written at commit). The assignee's row
- * (no price, no stock) and a former assignee's row (the PO id only). The
- * database guard enforces the same key sets (re-check N-6).
- */
-export const purchaserPoAssigneeFields = z.object({
-  purchase_order_id: id, po_number: z.string(), supplier_name: z.string(), order_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  status: z.enum(['ISSUED', 'PARTIALLY_RECEIVED', 'RECEIVED', 'CLOSED', 'CANCELLED']), assigned: z.literal(true),
-  line_count: z.number().int().min(0), open_line_count: z.number().int().min(0), assigned_at: at,
-}).strict();
-export const purchaserPoFormerFields = z.object({ purchase_order_id: id, assigned: z.literal(false) }).strict();
-
 /** The Counts list row of a count from its answer (read in this transaction after its writes), without a query. */
 export function countRowOf(count: StockCountRecord): StockCountSummary {
   return {

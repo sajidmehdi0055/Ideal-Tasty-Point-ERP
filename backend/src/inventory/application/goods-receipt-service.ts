@@ -13,9 +13,6 @@ export class GoodsReceiptService {
       throw new AppError(400, 'INVALID_IDEMPOTENCY_KEY', 'Idempotency-Key must be 1–128 letters, digits, underscores or hyphens');
     }
     const input = goodsReceiptInputSchema.parse(body);
-    if (input.purchaser_purchase_ids && input.purchaser_purchase_ids.length > 0 && input.purchase_order_id === undefined) {
-      throw new AppError(400, 'PURCHASER_LINK_NEEDS_PO', 'Purchaser entries are linked only to a receipt against their purchase order');
-    }
     const receipt = idempotencyKey === undefined
       ? await this.repository.create(input, auth)
       : await this.repository.create(input, auth, idempotencyKey as string);

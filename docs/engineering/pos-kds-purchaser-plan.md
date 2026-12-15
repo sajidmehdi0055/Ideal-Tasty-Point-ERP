@@ -100,6 +100,8 @@ Marks at the end of a line: **[said]** = the owner said this · **[assumed]** = 
 
 ### A.8 The Purchaser's day
 
+> **Removed 2026-12-15 (owner, PKQ-86; [decision](../decisions/2026-12-15-remove-purchaser-module.md)):** PUR-1 and PUR-2 were taken out of the software with their tables. This section is history only; a purchaser app returns only with a new plan and owner approval.
+
 1. A Manager or Owner gives him an advance and records it. He sees it in his app. **[said: advance is recorded; ask 15]**
 2. A Manager or Owner assigns purchase orders to him. **[assumed]** He sees only his own orders: item, pack and quantity to buy. **[said]** He also sees the current stock of the items on his orders. **[said, 10 Dec]** Which stock figure: the stores' balance. **[assumed]**
 3. He sees the prices: the last two purchase prices. **[said, 10 Dec]** Both stock and prices are permissions that the Purchaser has from the start; an Owner can switch either off for one person. **[assumed]**
@@ -260,6 +262,8 @@ R-107 to R-111 are numbered after R-106 because they were added after B.9 was wr
 Why the double-counting risk is closed (R-80): the store sends stock by transfer, which is not consumption (INV-22), so the transfer only moves it. The sale deducts at the department location by recipe. The count finalised by a Manager or Owner (ADR-0019 D-04) writes only the difference, which is then wastage or shortage (R-86). A deal deducts only through its parts. PKQ-22 to PKQ-25 were answered on 2026-12-10 (R-107 to R-111); PKQ-26 (recipe changes after the first entry) is still open. The same idea protects purchases: if the purchaser's entry and the store receipt both counted, every purchase would appear twice (R-82).
 
 ### B.9 Purchaser (PUR-1, PUR-2)
+
+> **Removed 2026-12-15 (owner, PKQ-86; [decision](../decisions/2026-12-15-remove-purchaser-module.md)):** PUR-1 and PUR-2 were taken out of the software with their tables. This section is history only; a purchaser app returns only with a new plan and owner approval.
 
 | ID | Rule | Status | Source / note |
 |---|---|---|---|
@@ -946,6 +950,8 @@ The cart lives in the browser until Send; the server takes prices from the menu,
 
 ### PUR-1 — Purchaser role, assigned POs, record a purchase with the bill photo
 
+> **Removed 2026-12-15 (owner, PKQ-86; [decision](../decisions/2026-12-15-remove-purchaser-module.md)):** PUR-1 and PUR-2 were taken out of the software with their tables. This section is history only; a purchaser app returns only with a new plan and owner approval.
+
 **Needs:** plan approved and PKQ-01 (both 2026-12-10); PKQ-12, PKQ-13, PKQ-14 (answered 2026-12-11: R-101 to R-103). Does not depend on the POS slices.
 
 **Scope:** role Purchaser; assign a PO to a purchaser (PO form, PO list); phone screens: My orders, the order's lines (with current stock and the last two prices, each by permission: R-91, R-92), record a purchase (shop, lines with quantity and rate, bill number, photos), My purchases; cancel own purchase while the store has received nothing against it; the PO page shows the purchaser's purchases with photos.
@@ -987,6 +993,8 @@ The cart lives in the browser until Send; the server takes prices from the menu,
 ---
 
 ### PUR-2 — Advance cash account, settlement, store matching
+
+> **Removed 2026-12-15 (owner, PKQ-86; [decision](../decisions/2026-12-15-remove-purchaser-module.md)):** PUR-1 and PUR-2 were taken out of the software with their tables. This section is history only; a purchaser app returns only with a new plan and owner approval.
 
 **Needs:** PUR-1; PKQ-15, PKQ-16 and PKQ-83 answered 2026-12-13 / 14 (R-104, R-104a, R-105; detailed design [pur-2-contract.md](pur-2-contract.md)).
 

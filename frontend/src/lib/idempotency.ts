@@ -1,7 +1,6 @@
 /**
  * One `Idempotency-Key` per form: receive goods (README "Receipt retry
- * protection (ERP-REVIEW-FIX-002)"), POS, and since PUR-1 (contract 13.4)
- * each purchaser purchase form and each bill photo. The server accepts 1–128 letters,
+ * protection (ERP-REVIEW-FIX-002)") and POS. The server accepts 1–128 letters,
  * digits, `_` or `-`; a UUID fits. `crypto.randomUUID` needs a secure context
  * (https or localhost); elsewhere the key is built from `getRandomValues`.
  */

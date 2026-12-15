@@ -1,5 +1,7 @@
+import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { firstAllowedPath } from '../HomeRedirect';
+import { firstAllowedPath, HomeRedirect } from '../HomeRedirect';
+import { renderWithAuth } from '../../../test/auth';
 import { defaultPermissions } from '../../../test/permissions';
 
 describe('firstAllowedPath (Identity 1B home screen)', () => {
@@ -23,5 +25,11 @@ describe('firstAllowedPath (Identity 1B home screen)', () => {
     expect(firstAllowedPath(['supplier.view', 'location.view'])).toBe('/suppliers');
     expect(firstAllowedPath([])).toBeNull();
     expect(firstAllowedPath(['item.create', 'stock.adjust'])).toBeNull();
+  });
+
+  it('a user who still has the removed PURCHASER role gets the "No screens yet" page, not a crash', () => {
+    expect(firstAllowedPath(['purchaser.po.view'], 'PURCHASER')).toBeNull();
+    renderWithAuth(<HomeRedirect />, { role: 'PURCHASER', permissions: ['purchaser.po.view', 'purchaser.purchase.record'] });
+    expect(screen.getByText('No screens yet')).toBeInTheDocument();
   });
 });

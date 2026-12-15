@@ -81,18 +81,18 @@ describe('npm run demo:staff (fresh _test database, real PostgreSQL)', () => {
     expect(await count('SELECT count(*) FROM pos_department')).toBe(0);
   });
 
-  it('after demo:load: seeds 30 staff with their roles and links, and the POS data, all audited as the Owner', async () => {
+  it('after demo:load: seeds 27 staff with their roles and links, and the POS data, all audited as the Owner', async () => {
     await loadDemoData({ pool: demo, ownerUsername: 'demo.owner', dataDir: resolve('demo-data') });
     const lines: string[] = [];
     const result = await seedDemoStaffPos({ pool: demo, ownerUsername: 'demo.owner', password: STAFF_PASSWORD, passwordMinLength: 8, log: line => lines.push(line) });
-    expect(result.users).toHaveLength(30);
+    expect(result.users).toHaveLength(27);
     expect(result.users.every(user => user.created)).toBe(true);
     expect(lines[0]).toMatch(/as Owner "demo.owner"/);
 
     const roles = Object.fromEntries((await demo.query<{ role: string; n: number }>(
       `SELECT role, count(*)::int AS n FROM app_user WHERE username <> ALL($1) GROUP BY role`, [['demo.owner', 'demo.manager']],
     )).rows.map(row => [row.role, row.n]));
-    expect(roles).toEqual({ MANAGER: 3, CASHIER: 8, STORE_KEEPER: 4, KITCHEN: 6, PURCHASER: 3, STATION: 6 });
+    expect(roles).toEqual({ MANAGER: 3, CASHIER: 8, STORE_KEEPER: 4, KITCHEN: 6, STATION: 6 });
     expect(await count(`SELECT count(*) FROM app_user WHERE role = 'OWNER'`)).toBe(1);
 
     const staff = (await demo.query<{ username: string; role: string; password_hash: string; must_change_password: boolean; active: boolean; branch_id: string;
@@ -101,7 +101,7 @@ describe('npm run demo:staff (fresh _test database, real PostgreSQL)', () => {
        FROM app_user u LEFT JOIN stock_location l ON l.id = u.kitchen_location_id LEFT JOIN pos_department d ON d.id = u.pos_department_id
        WHERE u.username = ANY($1) ORDER BY u.username`, [DEMO_STAFF.map(person => person.username)],
     )).rows;
-    expect(staff).toHaveLength(30);
+    expect(staff).toHaveLength(27);
     for (const user of staff) {
       expect(user).toMatchObject({ must_change_password: true, active: true, branch_id: 'branch-main' });
       expect(user.kitchen_type).toBe(user.role === 'KITCHEN' ? 'KITCHEN' : null);
@@ -110,7 +110,7 @@ describe('npm run demo:staff (fresh _test database, real PostgreSQL)', () => {
     expect(new Set(staff.filter(user => user.role === 'STATION').map(user => user.department)).size).toBe(6);
     expect(await verifyPassword(STAFF_PASSWORD, staff[0]!.password_hash)).toBe(true);
     expect(staff.some(user => user.password_hash.includes(STAFF_PASSWORD))).toBe(false);
-    expect(await count(`SELECT count(*) FROM identity_audit WHERE event_type = 'USER_CREATED' AND actor_user_id = $1`, [ownerId])).toBe(30);
+    expect(await count(`SELECT count(*) FROM identity_audit WHERE event_type = 'USER_CREATED' AND actor_user_id = $1`, [ownerId])).toBe(27);
 
     const pos = (await demo.query(`SELECT
       (SELECT count(*) FROM pos_department)::int AS departments, (SELECT count(*) FROM pos_counter)::int AS counters,
@@ -141,7 +141,7 @@ describe('npm run demo:staff (fresh _test database, real PostgreSQL)', () => {
     const before = await snapshot();
     const { stdout, stderr } = await runCli(demoName, { DEMO_STAFF_PASSWORD: STAFF_PASSWORD });
     expect(await snapshot()).toEqual(before);
-    expect(stdout).toContain('user: 0 new, 30 already existed');
+    expect(stdout).toContain('user: 0 new, 27 already existed');
     expect(stdout).toContain('item: 0 new, 30 already existed');
     expect(stdout).toMatch(/ali\.raza\s+Ali Raza\s+MANAGER\s+already existed/);
     expect(stdout).toMatch(/screen\.bbq\s+BBQ Screen\s+STATION/);

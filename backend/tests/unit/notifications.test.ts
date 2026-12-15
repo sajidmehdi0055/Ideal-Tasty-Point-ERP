@@ -19,7 +19,6 @@ import { lockScreenText } from '../../src/notifications/push/lock-screen.js';
 import { creditApprovalNeededFacts, creditApprovalResolvedFacts } from '../../src/pos/domain/credit-events.js';
 import { riderOverdueFacts, riderOverdueResolvedFacts } from '../../src/pos/domain/rider-events.js';
 import { recipeChangeNeededFacts, recipeChangeResolvedFacts } from '../../src/inventory/domain/recipe-events.js';
-import { advanceGivenFacts, matchDifferenceFacts, purchaseSubmittedFacts } from '../../src/purchaser/domain/events.js';
 import {
   approvalNeededFacts as posApprovalNeededFacts, approvalResolvedFacts as posApprovalResolvedFacts, dayClosedFacts, refundCashPayoutFacts,
   riderWrittenOffFacts,
@@ -67,19 +66,6 @@ const SAMPLE_FACTS: Record<string, Record<string, unknown>> = {
     proposed_role: 'MANAGER', lines_added: 2, lines_removed: 0, lines_changed: 1, change_note: 'More cheese 0.18 kg per owner taste',
   },
   'recipe.change_approval_resolved': { version_id: id(12), outcome: 'APPROVED', by_name: 'Imran', at: AT },
-  // PUR-1 (pur-1-contract.md 11).
-  'po.assigned': {
-    purchase_order_id: id(9), po_number: 'PO-000045', supplier_name: 'Hafeez Traders', line_count: 6, assigned_user_id: id(10), assigned_by_name: 'Ali',
-  },
-  'purchaser.purchase_submitted': {
-    purchase_id: id(11), purchase_number: 'PUR-000123', purchase_order_id: id(9), po_number: 'PO-000045', purchaser_name: 'Aslam',
-    shop_name: 'Chacha Kiryana', line_count: 3, no_bill: true, purchased_on: '2026-12-13',
-  },
-  // PUR-2 (pur-2-contract.md 11).
-  'purchaser.advance_given': { entry_id: id(13), purchaser_user_id: id(10), given_by_name: 'Ali', source: 'POS_DRAWER' },
-  'purchaser.match_difference': {
-    purchase_order_id: id(9), po_number: 'PO-000045', purchase_order_line_id: id(14), item_name: 'Cooking oil', purchaser_name: 'Aslam',
-  },
   // POS-5 (pos-5-contract.md 11).
   'pos.discount_approval_needed': { request_id: id(20), request_number: 12, kind: 'DISCOUNT', order_number: 1043, token_no: 23, table_name: null, counter_name: 'POS 2',
     requested_by_name: 'Ali', bill_number: null, summary: '10 % on the order', amount: '255.00', bill_total_before: '2550.00',
@@ -109,9 +95,6 @@ const POS_EVENTS: Record<string, { facts: { safeParse: (v: unknown) => { success
   // RCP-1 recipe events (Inventory facts outside INVENTORY_EVENTS: their producer is the recipe repository).
   'recipe.change_approval_needed': { facts: recipeChangeNeededFacts },
   'recipe.change_approval_resolved': { facts: recipeChangeResolvedFacts },
-  'purchaser.purchase_submitted': { facts: purchaseSubmittedFacts },
-  'purchaser.advance_given': { facts: advanceGivenFacts },
-  'purchaser.match_difference': { facts: matchDifferenceFacts },
   'pos.discount_approval_needed': { facts: posApprovalNeededFacts },
   'pos.discount_approval_resolved': { facts: posApprovalResolvedFacts },
   'pos.cancel_approval_needed': { facts: posApprovalNeededFacts },

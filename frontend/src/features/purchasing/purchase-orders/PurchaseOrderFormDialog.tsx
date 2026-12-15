@@ -8,8 +8,6 @@ import { ItemPicker } from '../../stock/ledger/ItemPicker';
 import { codeSuffix, describeStockError } from '../../stock/format';
 import { parseQuantity, toDecimalString } from '../../stock/quantity';
 import { createPurchaseOrder, updatePurchaseOrder } from '../api';
-import { PO_PURCHASER_TEXT } from '../../purchaser/messages';
-import { purchaserOptionLabel, usePurchaserOptions } from './AssignPurchaserDialog';
 import { packSizeLabel, todayBusinessDate, validateBusinessDate, validatePositiveDecimal } from '../format';
 import { packOptionsFor, type CatalogState, type LoadState } from '../lookups';
 import { SupplierSelect } from '../SupplierPicker';
@@ -41,7 +39,6 @@ interface LineErrors {
 }
 
 interface FormErrors {
-  purchaser?: string | undefined;
   supplier?: string | undefined;
   date?: string | undefined;
   lines?: string | undefined;
@@ -58,8 +55,6 @@ interface PurchaseOrderFormDialogProps {
   onSaved: (order: PurchaseOrderView) => void;
   onClose: () => void;
   now?: Date | undefined;
-  /** PUR-1 (pur-1-contract 9.1, 13.7): po.assign — the optional "Purchaser" picker on the create form. */
-  canAssign?: boolean;
 }
 
 /** "10.000000" → "10", so a server value and the same typed value compare equal. */
@@ -108,7 +103,6 @@ export function PurchaseOrderFormDialog({
   onSaved,
   onClose,
   now,
-  canAssign = false,
 }: PurchaseOrderFormDialogProps) {
   const editing = order !== undefined;
   const [today] = useState(() => todayBusinessDate(now));
@@ -124,8 +118,6 @@ export function PurchaseOrderFormDialog({
   const [lineErrors, setLineErrors] = useState<Record<string, LineErrors>>({});
   const [formError, setFormError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
-  const [purchaserId, setPurchaserId] = useState('');
-  const purchasers = usePurchaserOptions(canAssign && !order);
 
   const catalogData = catalog.status === 'live' ? catalog.data : null;
   const usedPacks = new Set(lines.map(line => line.packId));
@@ -139,7 +131,7 @@ export function PurchaseOrderFormDialog({
   const supplierChanged = supplierId !== (order?.supplier_id ?? '');
   const dateChanged = date !== (order?.order_date ?? today);
   const linesChanged = linesSignature(lines) !== linesSignature(original);
-  const dirty = supplierChanged || dateChanged || linesChanged || addItem !== null || purchaserId !== '';
+  const dirty = supplierChanged || dateChanged || linesChanged || addItem !== null;
 
   function addLine() {
     if (!addItem || !catalogData) {
@@ -261,12 +253,6 @@ export function PurchaseOrderFormDialog({
       case 'INVALID_REFERENCE':
         setErrors({ supplier: `${error.message} ${codeSuffix(error)}` });
         return;
-      case 'PO_DATE_LOCKED':
-        setErrors({ date: `${PO_PURCHASER_TEXT.dateLocked} ${codeSuffix(error)}` });
-        return;
-      case 'PURCHASER_NOT_ASSIGNABLE':
-        setErrors({ purchaser: `${PO_PURCHASER_TEXT.notAssignable} ${codeSuffix(error)}` });
-        return;
       case 'PO_NOT_EDITABLE':
         setFormError(`${error.message}. Close this dialog and refresh the order. ${codeSuffix(error)}`);
         return;
@@ -307,7 +293,6 @@ export function PurchaseOrderFormDialog({
         supplier_id: supplierId,
         order_date: date.trim(),
         lines: lines.map(toInput),
-        ...(canAssign && purchaserId ? { assigned_purchaser_id: purchaserId } : {}),
       });
     }
     setSubmitting(true);
@@ -384,28 +369,6 @@ export function PurchaseOrderFormDialog({
             disabled={submitting}
           />
         </div>
-
-        {canAssign && !order ? (
-          <Select
-            label={`${PO_PURCHASER_TEXT.purchaser} (optional)`}
-            placeholder={purchasers.state.status === 'loading' ? 'Loading…' : 'No purchaser'}
-            options={purchasers.state.status === 'live' ? purchasers.state.options.map(option => ({ value: option.id, label: purchaserOptionLabel(option) })) : []}
-            value={purchaserId}
-            onChange={event => {
-              setPurchaserId(event.target.value);
-              setErrors(current => ({ ...current, purchaser: undefined }));
-            }}
-            hint={
-              purchasers.state.status === 'error'
-                ? purchasers.state.message
-                : purchasers.state.status === 'live' && purchasers.state.options.length === 0
-                  ? PO_PURCHASER_TEXT.noPurchasers
-                  : 'The purchaser sees this order on his phone.'
-            }
-            error={errors.purchaser}
-            disabled={submitting || purchasers.state.status !== 'live'}
-          />
-        ) : null}
 
         <fieldset className="flex flex-col gap-2.5 rounded-card border border-line p-3">
           <legend className="px-1 text-xs font-semibold text-ink">Add a line</legend>

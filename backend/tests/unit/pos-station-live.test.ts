@@ -16,11 +16,11 @@ const ctx = (role: string, permissions: string[], extra: Partial<AuthContext> = 
   ({ userId: id(90), role, branchId: 'b1', permissions: new Set(permissions), ...extra });
 const ticket = (n: number, department: string | null, over: Partial<LiveChange> = {}): LiveChange => ({
   branch_id: 'b1', type: 'KDS_TICKET', id: id(100 + n), location_ids: [], view_permission: 'kds.ticket.view', version: String(n), seq: n,
-  op: 'UPSERT', fields: { id: id(100 + n) }, department_id: department, user_id: null, ...over,
+  op: 'UPSERT', fields: { id: id(100 + n) }, department_id: department, ...over,
 });
 const order = (n: number): LiveChange => ({
   branch_id: 'b1', type: 'POS_ORDER', id: id(200 + n), location_ids: [], view_permission: 'pos.order.view', version: String(n), seq: n,
-  op: 'UPSERT', fields: { id: id(200 + n) }, department_id: null, user_id: null,
+  op: 'UPSERT', fields: { id: id(200 + n) }, department_id: null,
 });
 function frames(body: string) {
   return body.split('\n\n').filter(Boolean).filter(f => !f.startsWith(':')).map(frame => {

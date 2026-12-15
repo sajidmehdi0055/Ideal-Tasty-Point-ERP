@@ -45,12 +45,6 @@ function errorCode(error: unknown): string {
 }
 
 /** The user id named by `fact` in the event's facts; undefined when absent or not a string. */
-function namedRecipient(facts: unknown, fact: string): string | undefined {
-  if (facts === null || typeof facts !== 'object') return undefined;
-  const value = (facts as Record<string, unknown>)[fact];
-  return typeof value === 'string' ? value : undefined;
-}
-
 export class NotificationEventProcessor {
   constructor(
     private readonly pool: Pool,
@@ -130,10 +124,7 @@ export class NotificationEventProcessor {
     // A need whose resolve event (committed later, numbered higher) was processed first creates nothing (2.6).
     if (event.resolved_at) return [];
     const rendered = definition.render(event.facts);
-    const named = definition.recipientFact === undefined ? undefined : namedRecipient(event.facts, definition.recipientFact);
-    const recipients = (await this.recipients(client, event, definition.requiredPermission, definition.kitchenOnly))
-      // PUR-1 (pur-1-contract.md 11): a definition naming its recipient keeps only that holder (fails closed).
-      .filter(r => definition.recipientFact === undefined || (named !== undefined && r.userId === named));
+    const recipients = await this.recipients(client, event, definition.requiredPermission, definition.kitchenOnly);
     if (recipients.length === 0) {
       this.log.warn({ eventId: event.id, eventType: event.event_type }, 'NO_RECIPIENTS');
       return [];

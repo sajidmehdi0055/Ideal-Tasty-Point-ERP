@@ -150,8 +150,6 @@ export interface PurchaseOrderInput {
   supplier_id: string;
   order_date: string;
   lines: PurchaseOrderLineInput[];
-  /** PUR-1 (pur-1-contract 9.1): optional assignee on create; needs po.assign besides po.manage. */
-  assigned_purchaser_id?: string;
 }
 
 /** Edit (only while ISSUED): nonempty subset; `lines` replaces the whole line set as a new revision. */
@@ -207,18 +205,8 @@ export interface PurchaseOrder {
   receipts: PurchaseOrderReceiptRef[];
 }
 
-/**
- * PUR-1 (pur-1-contract 9.1): the PO's purchaser. Absent from a server
- * before PUR-1 (treated as "no purchaser").
- */
-export interface PurchaseOrderAssignment {
-  assigned_purchaser_id?: string | null;
-  assigned_purchaser_name?: string | null;
-  assigned_at?: string | null;
-}
-
-/** Every PO detail answer (get, create, edit, cancel, close, assign). */
-export interface PurchaseOrderView extends Omit<PurchaseOrder, 'lines'>, PurchaseOrderAssignment {
+/** Every PO detail answer (get, create, edit, cancel, close). */
+export interface PurchaseOrderView extends Omit<PurchaseOrder, 'lines'> {
   supplier_name: string;
   lines: PurchaseOrderLineView[];
 }
@@ -233,9 +221,6 @@ export interface PurchaseOrderListQuery {
   date_to?: string;
   /** PO number or supplier name (server, case-insensitive). */
   search?: string;
-  /** PUR-1 (9.1): one purchaser's orders, or assigned / not assigned. */
-  purchaser_id?: string;
-  assigned?: 'yes' | 'no';
   cursor?: string;
   limit?: number;
   summary?: boolean;
@@ -252,7 +237,4 @@ export interface PurchaseOrderSummary {
   receipt_count: number;
   created_at: string;
   updated_at: string;
-  /** PUR-1 (9.1); absent from a server before PUR-1. */
-  assigned_purchaser_id?: string | null;
-  assigned_purchaser_name?: string | null;
 }

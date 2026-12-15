@@ -348,12 +348,10 @@ export async function openShiftsOfDay(db: Db, dayId: string): Promise<ShiftSumma
 }
 
 /**
- * 2.4 "Cash in / out" after its replay check (PUR-2, pur-2-contract.md 5.2; B-1):
- * the caller's own shift locked FOR UPDATE, OPEN (409 SHIFT_NOT_OPEN), the
- * drawer never below zero (409 CASH_OUT_EXCEEDS_DRAWER), the entry with its
- * retry columns, and pos_money_audit SHIFT / CASH_IN or CASH_OUT. One code path
- * for the cash in / out route and the drawer cash-out contract
- * (pos/contracts/drawer-cash-out.ts). Runs in the caller's transaction.
+ * 2.4 "Cash in / out" after its replay check: the caller's own shift locked
+ * FOR UPDATE, OPEN (409 SHIFT_NOT_OPEN), the drawer never below zero (409
+ * CASH_OUT_EXCEEDS_DRAWER), the entry with its retry columns, and
+ * pos_money_audit SHIFT / CASH_IN or CASH_OUT. Runs in the caller's transaction.
  */
 export async function cashOutInShift(client: PoolClient, auth: AuthContext, shiftId: string,
   input: { kind: 'CASH_IN' | 'CASH_OUT'; amount: string; reason: string }, retry: { key: string; hash: string }): Promise<{ entryId: string; drawerAfter: string }> {

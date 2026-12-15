@@ -34,8 +34,8 @@ export interface ItemInput {
    */
   needs_kitchen_approval?: boolean;
   /**
-   * PUR-1 (pur-1-contract 9.4; owner PKQ-78 / O-2): the item's optional Urdu
-   * name, shown to the purchaser. Trimmed, 1–120 characters, POS text rules;
+   * Owner PKQ-78 / O-2: the item's optional Urdu name, shown next to the
+   * English name. Trimmed, 1–120 characters, POS text rules;
    * null clears it. Sent only when it changes; absent from older servers.
    */
   name_ur?: string | null;

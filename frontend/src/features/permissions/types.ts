@@ -1,9 +1,8 @@
-import type { PermissionCode, Role } from '../../lib/auth-types';
+import type { LegacyRole, PermissionCode, Role } from '../../lib/auth-types';
 
 /** Types from docs/engineering/identity-1b-contract.md; CASHIER and STATION added by POS-2 (pos-2-contract 4.1). */
-export type EditableRole = 'MANAGER' | 'STORE_KEEPER' | 'KITCHEN' | 'CASHIER' | 'STATION' | 'PURCHASER';
-/** PUR-1 (pur-1-contract 4.1, 13.7): PURCHASER added. */
-export const EDITABLE_ROLES: readonly EditableRole[] = ['MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION', 'PURCHASER'];
+export type EditableRole = 'MANAGER' | 'STORE_KEEPER' | 'KITCHEN' | 'CASHIER' | 'STATION';
+export const EDITABLE_ROLES: readonly EditableRole[] = ['MANAGER', 'STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION'];
 
 /**
  * POS-2 4.3: a Department screen (STATION) can only hold Kitchen screen
@@ -25,12 +24,11 @@ export interface PermissionInfo {
 
 export interface PermissionMatrix {
   catalog: PermissionInfo[];
-  /** KITCHEN is missing from a server older than ADR-0019 S1, CASHIER / STATION before POS-2, PURCHASER before PUR-1; treated as empty lists. */
-  roles: Record<Exclude<Role, 'KITCHEN' | 'CASHIER' | 'STATION' | 'PURCHASER'>, PermissionCode[]> & {
+  /** KITCHEN is missing from a server older than ADR-0019 S1, CASHIER / STATION before POS-2; treated as empty lists. Any other role in the answer is ignored. */
+  roles: Record<Exclude<Role, 'KITCHEN' | 'CASHIER' | 'STATION' | LegacyRole>, PermissionCode[]> & {
     KITCHEN?: PermissionCode[];
     CASHIER?: PermissionCode[];
     STATION?: PermissionCode[];
-    PURCHASER?: PermissionCode[];
   };
 }
 

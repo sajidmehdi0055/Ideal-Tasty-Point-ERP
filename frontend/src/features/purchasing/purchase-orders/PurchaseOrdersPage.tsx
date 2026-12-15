@@ -45,8 +45,6 @@ import {
   type PurchaseOrderView,
 } from '../types';
 import { PurchaseOrderFormDialog } from './PurchaseOrderFormDialog';
-import { PO_PURCHASER_TEXT } from '../../purchaser/messages';
-import { usePurchaserOptions } from './AssignPurchaserDialog';
 
 /** Rows per page of the purchase orders list. */
 export const PURCHASE_ORDERS_PAGE_SIZE = 100;
@@ -58,8 +56,6 @@ const COLUMNS: ColumnDef[] = [
   { id: 'supplier', label: 'Supplier', required: true, minWidth: 180 },
   { id: 'date', label: 'Order date', required: true, minWidth: 112, defaultWidth: 130 },
   { id: 'status', label: 'Status', required: true, minWidth: 140, defaultWidth: 170 },
-  // PUR-1 (pur-1-contract 13.7).
-  { id: 'purchaser', label: 'Purchaser', minWidth: 110, defaultWidth: 150 },
   { id: 'lines', label: 'Lines', minWidth: 72, defaultWidth: 90, align: 'right' },
   { id: 'receipts', label: 'Receipts', minWidth: 84, defaultWidth: 100, align: 'right' },
   { id: 'updated', label: 'Last change', minWidth: 140, defaultWidth: 160, defaultHidden: true },
@@ -80,7 +76,7 @@ export function PurchaseOrdersPage({ now }: { now?: Date | undefined } = {}) {
   if (!can('po.view')) {
     return <NoAccessState title="You don't have access to Purchase Orders" who="" message={NO_PERMISSION_MESSAGE} />;
   }
-  return <PurchaseOrdersContent now={now} canManage={can('po.manage')} canCatalog={can('pack_variant.view')} canAssign={can('po.assign')} />;
+  return <PurchaseOrdersContent now={now} canManage={can('po.manage')} canCatalog={can('pack_variant.view')} />;
 }
 
 function buildTiles(counts: PurchaseOrderStatusCounts | null): SummaryTile[] {
@@ -105,7 +101,7 @@ function buildTiles(counts: PurchaseOrderStatusCounts | null): SummaryTile[] {
   ];
 }
 
-function PurchaseOrdersContent({ now, canManage, canCatalog, canAssign }: { now: Date | undefined; canManage: boolean; canCatalog: boolean; canAssign: boolean }) {
+function PurchaseOrdersContent({ now, canManage, canCatalog }: { now: Date | undefined; canManage: boolean; canCatalog: boolean }) {
   const isWide = useMediaQuery('(min-width: 768px)');
   const navigate = useNavigate();
   const toast = useToast();
@@ -113,9 +109,6 @@ function PurchaseOrdersContent({ now, canManage, canCatalog, canAssign }: { now:
   const searchRef = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<PurchaseOrderStatus | ''>('');
   const [search, setSearch] = useState('');
-  // PUR-1 (13.7): "Assigned to" — all, anyone, nobody, or one purchaser (names need po.assign, 8.14).
-  const [assignedTo, setAssignedTo] = useState<string>('');
-  const purchaserOptions = usePurchaserOptions(canAssign);
   const [counts, setCounts] = useState<PurchaseOrderStatusCounts | null>(null);
   const [creating, setCreating] = useState(false);
   useSlashFocus(searchRef, { onClear: () => setSearch('') });
@@ -127,7 +120,6 @@ function PurchaseOrdersContent({ now, canManage, canCatalog, canAssign }: { now:
   const listQuery: PurchaseOrderListQuery = {
     ...(status ? { status } : {}),
     ...(appliedSearch ? { search: appliedSearch } : {}),
-    ...(assignedTo === 'yes' || assignedTo === 'no' ? { assigned: assignedTo } : assignedTo ? { purchaser_id: assignedTo } : {}),
   };
   const list = usePagedList<PurchaseOrderSummary>(
     JSON.stringify(listQuery),
@@ -158,7 +150,7 @@ function PurchaseOrdersContent({ now, canManage, canCatalog, canAssign }: { now:
 
   const shown = state.status === 'live' ? state.rows : [];
   const more = state.status === 'live' && state.nextCursor ? state.more : null;
-  const nothingYet = state.status === 'live' && !status && !appliedSearch && !assignedTo && shown.length === 0;
+  const nothingYet = state.status === 'live' && !status && !appliedSearch && shown.length === 0;
 
   const filters = (
     <>
@@ -188,26 +180,6 @@ function PurchaseOrdersContent({ now, canManage, canCatalog, canAssign }: { now:
         </select>
         <ChevronDownIcon className="pointer-events-none absolute right-2.5 h-4 w-4 text-ink-secondary" />
       </div>
-      <div className={`relative flex items-center ${isWide ? 'h-9 w-[200px]' : 'h-11 w-full'}`}>
-        <select
-          aria-label={PO_PURCHASER_TEXT.filterLabel}
-          value={assignedTo}
-          onChange={event => setAssignedTo(event.target.value)}
-          className="h-full w-full appearance-none truncate rounded-control border border-line-strong bg-canvas py-0 pl-3 pr-8 text-[13px] font-medium text-ink outline-none transition-colors focus:border-primary-500 focus:ring-2 focus:ring-primary-100"
-        >
-          <option value="">{PO_PURCHASER_TEXT.filterAll}</option>
-          <option value="yes">{PO_PURCHASER_TEXT.filterAnyone}</option>
-          <option value="no">{PO_PURCHASER_TEXT.filterNobody}</option>
-          {purchaserOptions.state.status === 'live'
-            ? purchaserOptions.state.options.map(option => (
-                <option key={option.id} value={option.id}>
-                  {option.display_name}
-                </option>
-              ))
-            : null}
-        </select>
-        <ChevronDownIcon className="pointer-events-none absolute right-2.5 h-4 w-4 text-ink-secondary" />
-      </div>
     </>
   );
 
@@ -228,7 +200,7 @@ function PurchaseOrdersContent({ now, canManage, canCatalog, canAssign }: { now:
   } else if (shown.length === 0) {
     body = (
       <p className="px-4 py-10 text-center text-[13px] text-ink-muted">
-        {appliedSearch || assignedTo || !status ? 'No purchase orders match your search.' : `No ${PO_STATUS_LABELS[status as PurchaseOrderStatus].toLowerCase()} purchase orders.`}
+        {appliedSearch || !status ? 'No purchase orders match your search.' : `No ${PO_STATUS_LABELS[status as PurchaseOrderStatus].toLowerCase()} purchase orders.`}
       </p>
     );
   } else {
@@ -250,11 +222,6 @@ function PurchaseOrdersContent({ now, canManage, canCatalog, canAssign }: { now:
                 <Badge tone={PO_STATUS_TONES[order.status]} dot>
                   {PO_STATUS_LABELS[order.status]}
                 </Badge>
-              </DataCell>
-            ) : null}
-            {settings.isVisible('purchaser') ? (
-              <DataCell title={order.assigned_purchaser_name ?? ''}>
-                {order.assigned_purchaser_name ?? <span className="text-ink-muted">—</span>}
               </DataCell>
             ) : null}
             {settings.isVisible('lines') ? <DataCell numeric>{order.line_count}</DataCell> : null}
@@ -325,7 +292,6 @@ function PurchaseOrdersContent({ now, canManage, canCatalog, canAssign }: { now:
       </section>
       {creating ? (
         <PurchaseOrderFormDialog
-          canAssign={canAssign}
           suppliers={suppliers.state}
           onRetrySuppliers={suppliers.retry}
           catalog={catalog.state}

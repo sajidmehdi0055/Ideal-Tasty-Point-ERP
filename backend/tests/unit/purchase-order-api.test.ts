@@ -30,7 +30,6 @@ const input = { supplier_id: supplierId, order_date: '2026-09-20', lines: [line]
 const saved: PurchaseOrderView = {
   id: poId, po_number: 'PO-000001', branch_id: 'branch-1', supplier_id: supplierId, supplier_name: 'Metro', order_date: '2026-09-20',
   status: 'ISSUED', status_reason: null, revision: 1, created_at: '2026-09-20T00:00:00Z', updated_at: '2026-09-20T00:00:00Z',
-  assigned_purchaser_id: null, assigned_purchaser_name: null, assigned_at: null,
   lines: [{ id: 'l1', line_no: 1, item_id: itemId, brand_id: brandId, pack_variant_id: packId, ordered_quantity: '10.000000', rate: '1500.000000',
     received_quantity: '0.000000', pending_quantity: '10.000000', excess_quantity: '0.000000',
     item_code: 'ITM-000001', item_name: 'Ghee', base_uom: 'kg', brand_name: 'Dalda', pack_uom_name: 'TIN', conversion_factor: '16.000000' }],

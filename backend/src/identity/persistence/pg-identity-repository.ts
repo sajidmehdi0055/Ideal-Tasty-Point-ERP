@@ -4,7 +4,7 @@ import { AppError } from '../../errors.js';
 import type {
   PermissionGrants, AuditEvent, IdentityRepository, IdentityTransaction, KitchenLinkLocation, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionListRow, SessionRecord, StandardLifetimes, StationLinkDepartment, UserChanges,
 } from '../application/identity-repository.js';
-import { effectivePermissions, type EditableRole, type PermissionOverride } from '../domain/permissions.js';
+import { EDITABLE_ROLES, effectivePermissions, type EditableRole, type PermissionOverride } from '../domain/permissions.js';
 import type { Role, UserRecord } from '../domain/user.js';
 import { approvalPhoneUserEligible, type ApprovalPhoneEndReason } from '../domain/session-class.js';
 import type { ApprovalDevice, PushDevicePort } from '../application/push-device-port.js';
@@ -423,9 +423,9 @@ export class PgIdentityRepository implements IdentityRepository {
 
   async listRolePermissions(): Promise<Record<EditableRole, string[]>> {
     const result = await this.pool.query<{ role: EditableRole; permission_code: string }>(
-      'SELECT role, permission_code FROM role_permission ORDER BY role, permission_code',
+      'SELECT role, permission_code FROM role_permission WHERE role = ANY($1::text[]) ORDER BY role, permission_code', [[...EDITABLE_ROLES]],
     );
-    const roles: Record<EditableRole, string[]> = { MANAGER: [], STORE_KEEPER: [], KITCHEN: [], CASHIER: [], STATION: [], PURCHASER: [] };
+    const roles: Record<EditableRole, string[]> = { MANAGER: [], STORE_KEEPER: [], KITCHEN: [], CASHIER: [], STATION: [] };
     for (const row of result.rows) roles[row.role].push(row.permission_code);
     return roles;
   }

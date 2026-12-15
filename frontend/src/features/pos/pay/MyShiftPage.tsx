@@ -11,7 +11,6 @@ import type { PosStart, ShiftDetail } from '../types';
 import { PrintPortal } from './receipt/print';
 import { ShiftReport } from './receipt/Receipts';
 import { CashEntryDialog, CloseShiftDialog, OpenShiftDialog, ShiftFiguresView } from './shift-parts';
-import { PurchaserAdvanceDialog } from './PurchaserAdvanceDialog';
 
 /**
  * My shift (`/pos/shift`, docs/engineering/pos-3-contract.md 13.6, 8;
@@ -37,13 +36,11 @@ function MyShiftScreen() {
   const user = useCurrentUser();
   const toast = useToast();
   const canCash = can(user, 'pos.cash.inout');
-  // PUR-2 (pur-2-contract 13.4, PKQ-83): a drawer advance to a purchaser, beside Cash out.
-  const canAdvance = canCash && can(user, 'purchaser.advance.drawer');
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [token, setToken] = useState(0);
   /** The shift this page just closed (the current shift is then null): its summary and report. */
   const [closed, setClosed] = useState<ShiftDetail | null>(null);
-  const [dialog, setDialog] = useState<'CASH_IN' | 'CASH_OUT' | 'CLOSE' | 'OPEN' | 'PURCHASER_ADVANCE' | null>(null);
+  const [dialog, setDialog] = useState<'CASH_IN' | 'CASH_OUT' | 'CLOSE' | 'OPEN' | null>(null);
   const [start, setStart] = useState<PosStart | null>(null);
   const [printing, setPrinting] = useState<ReactNode | null>(null);
   const donePrinting = useCallback(() => setPrinting(null), []);
@@ -118,11 +115,6 @@ function MyShiftScreen() {
           <Button variant="secondary" className="min-h-11" onClick={() => setDialog('CASH_OUT')}>
             Cash out
           </Button>
-          {canAdvance ? (
-            <Button variant="secondary" className="min-h-11" onClick={() => setDialog('PURCHASER_ADVANCE')}>
-              Purchaser advance
-            </Button>
-          ) : null}
         </>
       ) : null}
       <Button variant="danger" className="min-h-11" onClick={() => setDialog('CLOSE')}>
@@ -199,21 +191,6 @@ function MyShiftScreen() {
             setDialog(null);
             setStart(null);
           }}
-        />
-      ) : null}
-      {shift && dialog === 'PURCHASER_ADVANCE' ? (
-        <PurchaserAdvanceDialog
-          shift={shift}
-          onGiven={name => {
-            setDialog(null);
-            setToken(value => value + 1);
-            toast.success({ title: `Advance given to ${name}` });
-          }}
-          onShiftNotOpen={() => {
-            toast.error({ title: 'Your shift is not open' });
-            setToken(value => value + 1);
-          }}
-          onClose={() => setDialog(null)}
         />
       ) : null}
       {printing ? <PrintPortal onDone={donePrinting}>{printing}</PrintPortal> : null}

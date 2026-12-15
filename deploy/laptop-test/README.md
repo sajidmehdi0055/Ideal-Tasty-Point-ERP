@@ -19,9 +19,9 @@ This runs a **separate test copy** of the ERP on your Windows laptop, at
   host name, not per port, so a test copy on `localhost:3100` and your development copy on `localhost`
   would sign each other out. With `127.0.0.1` the test sign-in stays separate.
   *Roman Urdu: localhost ki jagah 127.0.0.1 istemal karein, taake test ka sign-in development copy se alag rahe.*
-- Purchaser bill photos of the test copy are kept in `%LOCALAPPDATA%\ITP-ERP-Test\photos` (outside the project,
-  readable only by your Windows user). `-Reset` does not delete them; delete that folder yourself if you want.
-  *Roman Urdu: Test copy ki bill photos `%LOCALAPPDATA%\ITP-ERP-Test\photos` mein rehti hain.*
+- The Purchaser module was removed (owner decision 2026-12-15): the script no longer creates a bill photo folder.
+  An old `%LOCALAPPDATA%\ITP-ERP-Test\photos` folder from an earlier run is not touched; delete it yourself if you want.
+  *Roman Urdu: Purchaser module hata diya gaya hai; purana `%LOCALAPPDATA%\ITP-ERP-Test\photos` folder aap khud mita sakte hain.*
 - If your `Documents` folder is synced to **OneDrive**, the folder `deploy/laptop-test/.local/`
   (test-only passwords and secrets) is synced to OneDrive too. They are test-only, never your real ones.
 
@@ -90,7 +90,7 @@ If it says "This test script itself was updated", just run the same command once
 | `-NoStart` | Do everything but do not start the ERP. |
 | `-Reset` | Delete the **test** database `itp_test` (and `.local\setup-done.stamp`) and start fresh (you must type `DELETE TEST`). Never touches `erp_local`. |
 | `-LoadDemo` | Load the demo data later. |
-| `-LoadDemoStaff` | Add 30 dummy staff logins and dummy POS data (see below). |
+| `-LoadDemoStaff` | Add 27 dummy staff logins and dummy POS data (see below). |
 | `-SkipUpdate` | Do not fetch new code (e.g. no internet). |
 | `-CleanInstall` | Reinstall the packages even if nothing changed. |
 
@@ -98,24 +98,24 @@ Example: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy\lapto
 
 ## Demo staff and POS data (`-LoadDemoStaff`)
 
-To try every screen (cashier, kitchen, department screens, store, purchaser, delivery), run:
+To try every screen (cashier, kitchen, department screens, store, delivery), run:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy\laptop-test\test-laptop.ps1 -LoadDemoStaff
 ```
 
 - It needs an Owner and the demo data (add `-LoadDemo` if the demo data was never loaded).
-- It asks twice, hidden, for **one test password for all 30 demo staff** (not a real password).
+- It asks twice, hidden, for **one test password for all 27 demo staff** (not a real password).
   The password is used only for that one command; it is never stored or shown.
-- It adds 30 dummy staff: 3 Manager, 8 Cashier, 4 Store Keeper, 6 Kitchen (Upper / Lower Kitchen),
-  3 Purchaser and 6 department screens (BBQ, Karahi & Handi, Fast Food, Chinese, Drinks, Desserts).
+- It adds 27 dummy staff: 3 Manager, 8 Cashier, 4 Store Keeper, 6 Kitchen (Upper / Lower Kitchen)
+  and 6 department screens (BBQ, Karahi & Handi, Fast Food, Chinese, Drinks, Desserts).
   The list of usernames is printed at the end. Each staff login must choose a new password at the first sign-in.
 - It also adds dummy POS data: the 6 departments, 7 menu categories, 30 menu items with sizes and prices,
   2 add-on groups, 3 POS counters, 10 tables, 5 delivery areas, 6 riders, 5 credit (udhaar) customers, 200 ordinary customers with dummy Karachi addresses (in the customer note),
   and the payment methods Card, JazzCash and Easypaisa (Cash and Credit are added by themselves).
 - Running it again adds nothing new. Recipes are not added (they need Owner approval in the app).
 
-*Roman Urdu: `-LoadDemoStaff` se 30 dummy staff (har role ke saath) aur POS ka dummy data (menu, tables, riders, customers) ban jata hai. Sab staff ke liye ek hi test password do dafa type karein (asli password nahi); pehli dafa sign in par har staff naya password chunega.*
+*Roman Urdu: `-LoadDemoStaff` se 27 dummy staff (har role ke saath) aur POS ka dummy data (menu, tables, riders, customers) ban jata hai. Sab staff ke liye ek hi test password do dafa type karein (asli password nahi); pehli dafa sign in par har staff naya password chunega.*
 
 ## If something stops
 

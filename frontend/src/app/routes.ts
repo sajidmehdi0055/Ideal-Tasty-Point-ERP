@@ -46,8 +46,6 @@ const loaders = {
   // RCP-1 / PRD-0 (docs/engineering/rcp-1-prd-0-contract.md 12): recipes (list, editor, approvals) and batch entry.
   recipes: () => import('../features/recipes'),
   batches: () => import('../features/stock/batches/BatchesPage'),
-  // PUR-1 (docs/engineering/pur-1-contract.md 13.1): the purchaser's screens and the Manager's Purchaser purchases.
-  purchaser: () => import('../features/purchaser'),
 } satisfies Record<string, Loader>;
 
 type LoaderKey = keyof typeof loaders;
@@ -112,19 +110,6 @@ export const Screens = {
   RecipeEditorPage: screen('recipes', 'RecipeEditorPage'),
   RecipeApprovalsPage: screen('recipes', 'RecipeApprovalsPage'),
   BatchesPage: screen('batches', 'BatchesPage'),
-  PurchaserMyOrdersPage: screen('purchaser', 'MyOrdersPage'),
-  PurchaserOrderPage: screen('purchaser', 'OrderPage'),
-  PurchaserNewPurchasePage: screen('purchaser', 'NewPurchasePage'),
-  PurchaserEditPurchasePage: screen('purchaser', 'EditPurchasePage'),
-  PurchaserMyPurchasesPage: screen('purchaser', 'MyPurchasesPage'),
-  PurchaserMyPurchaseDetailPage: screen('purchaser', 'MyPurchaseDetailPage'),
-  PurchaserPurchasesPage: screen('purchaser', 'PurchaserPurchasesPage'),
-  // PUR-2 (docs/engineering/pur-2-contract.md 13.1, 13.2).
-  PurchaserMyAccountPage: screen('purchaser', 'MyAccountPage'),
-  PurchaserAddExpensePage: screen('purchaser', 'AddExpensePage'),
-  PurchaserAccountsPage: screen('purchaser', 'PurchaserAccountsPage'),
-  PurchaserAccountDetailPage: screen('purchaser', 'PurchaserAccountDetailPage'),
-  PurchaserMatchingPage: screen('purchaser', 'PurchaserMatchingPage'),
 };
 
 /** Sidebar path → the chunk to preload (the first path segment decides). */
@@ -133,7 +118,6 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/catalog-settings/, 'catalog'],
   [/^\/suppliers/, 'suppliers'],
   [/^\/(purchases|purchase-orders)/, 'purchasing'],
-  [/^\/(purchaser-purchases|purchaser-accounts|purchaser-matching|buy)(\/|$)/, 'purchaser'],
   [/^\/stock\/locations/, 'locations'],
   [/^\/stock\/ledger/, 'ledger'],
   [/^\/receiving/, 'receiving'],

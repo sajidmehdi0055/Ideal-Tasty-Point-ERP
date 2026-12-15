@@ -344,57 +344,10 @@ GRANT INSERT (id, branch_id, kind, location_id, item_id, pack_variant_id, quanti
 GRANT INSERT (id, branch_id, batch_id, action, actor_id, session_id, after_data) ON production_audit TO :"runtime_role";
 GRANT USAGE ON SEQUENCE production_batch_no_seq TO :"runtime_role";
 
--- PUR-1 (migration 202612170010_purchaser_pur1, docs/engineering/pur-1-contract.md 2.3).
--- The item's Urdu name (PKQ-78 / PUR-1 O-2): set on create and edit like the item name.
+-- PUR-1 (migration 202612170010_purchaser_pur1): the item's Urdu name (PKQ-78 / PUR-1 O-2), set on create and edit like the
+-- item name. Kept when the Purchaser module was removed (owner 2026-12-15, migration 202612210010_remove_purchaser): it is a
+-- general item field; every other PUR-1 / PUR-2 object is dropped, so nothing else of them is granted.
 GRANT INSERT (name_ur), UPDATE (name_ur) ON item_master TO :"runtime_role";
--- Purchase order assignment: the assignee and who assigned it (assigned_at is
--- stamped by the trigger, no grant); live_version may only be bumped alone
--- (guard first block). Purchaser records: insert the columns the service sets;
--- update only what the guards allow to change. Stamped by triggers (no grant):
--- purchase_number, created_at, updated_at, submitted_at, received_at,
--- cancelled_at, photo created_at. Lines, photo links, retry identities and the
--- audit are insert-only; photos only get their purchase_id once. No DELETE or
--- TRUNCATE anywhere (also refused by triggers). data_change.user_id is covered
--- by the existing table-level INSERT and is never updated (no UPDATE grant).
-GRANT INSERT (assigned_purchaser_id, assigned_by), UPDATE (assigned_purchaser_id, assigned_by, live_version)
-  ON purchase_order TO :"runtime_role";
-GRANT SELECT ON purchaser_purchase, purchaser_purchase_line, purchaser_photo, purchaser_purchase_photo, purchaser_purchase_request,
-  purchaser_purchase_audit TO :"runtime_role";
-GRANT USAGE ON SEQUENCE purchaser_purchase_no_seq TO :"runtime_role";
-GRANT INSERT (id, branch_id, purchase_order_id, purchaser_id, supplier_id, shop_name, bill_no, purchased_on, payment, no_bill,
-  no_bill_reason, note, total),
-  UPDATE (status, revision, supplier_id, shop_name, bill_no, purchased_on, payment, no_bill, no_bill_reason, note, total,
-  received_goods_receipt_id, received_by, receive_source, cancelled_by, cancel_reason, live_version) ON purchaser_purchase TO :"runtime_role";
-GRANT INSERT (id, purchase_id, revision, line_no, purchase_order_line_id, pack_variant_id, quantity, rate, amount)
-  ON purchaser_purchase_line TO :"runtime_role";
-GRANT INSERT (id, branch_id, uploaded_by, request_key, media_type, size_bytes, original_size_bytes, width, height, sha256, storage_path),
-  UPDATE (purchase_id) ON purchaser_photo TO :"runtime_role";
-GRANT INSERT (purchase_id, revision, position, photo_id) ON purchaser_purchase_photo TO :"runtime_role";
-GRANT INSERT (branch_id, actor_id, request_key, request_hash, purchase_id) ON purchaser_purchase_request TO :"runtime_role";
-GRANT INSERT (id, branch_id, purchase_id, action, actor_id, actor_role, session_id, goods_receipt_id, before_data, after_data)
-  ON purchaser_purchase_audit TO :"runtime_role";
-
--- PUR-2 (migration 202612190010_purchaser_pur2, docs/engineering/pur-2-contract.md 2.3).
--- Accounts: inserted on first use; only live_version is ever updated (guard).
--- Entries, settlements, reviews, retry identities: insert-only. Stamped by
--- triggers (no grant): recorded_role, reviewed_role, entry_date for every kind
--- but PURCHASE / EXPENSE, settlement_number, created_at, reviewed_at. origin is
--- never granted (MIGRATION rows exist only from the migration). No UPDATE of
--- money rows, no DELETE or TRUNCATE anywhere.
-GRANT SELECT ON purchaser_account, purchaser_cash_entry, purchaser_settlement, purchaser_match_review, purchaser_money_request
-  TO :"runtime_role";
-GRANT INSERT (purchaser_id, branch_id), UPDATE (live_version) ON purchaser_account TO :"runtime_role";
-GRANT INSERT (id, branch_id, purchaser_id, kind, amount, entry_date, source, pos_cash_entry_id, purchase_id, settlement_id,
-  purchase_order_line_id, reason, recorded_by, session_id) ON purchaser_cash_entry TO :"runtime_role";
-GRANT USAGE ON SEQUENCE purchaser_settlement_no_seq TO :"runtime_role";
-GRANT INSERT (id, branch_id, purchaser_id, balance_before, returned_amount, paid_amount, balance_after, note, settled_by)
-  ON purchaser_settlement TO :"runtime_role";
-GRANT INSERT (id, branch_id, purchase_order_id, purchase_order_line_id, outcome, ordered_quantity, bought_quantity,
-  received_quantity, purchaser_amount, store_amount, note, cash_entry_id, reviewed_by, session_id)
-  ON purchaser_match_review TO :"runtime_role";
-GRANT INSERT (branch_id, actor_id, request_key, request_hash, action, result_id) ON purchaser_money_request TO :"runtime_role";
--- Inventory read contract 5b at SQL level (migration section 11, B-2): read-only functions, EXECUTE only.
-GRANT EXECUTE ON FUNCTION inventory_po_line_received(text, date, date), inventory_po_line_details(text, uuid[]) TO :"runtime_role";
 -- POS-5 (migration 202612200010_pos_discounts_cancels_refunds, docs/engineering/pos-5-contract.md 2.3).
 -- Insert the columns the service sets; update only what the guards allow to
 -- change. Stamped by triggers (no grant): created_tx, created_at, removed_at,

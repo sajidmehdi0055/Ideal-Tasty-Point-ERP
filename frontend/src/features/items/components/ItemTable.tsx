@@ -4,7 +4,7 @@ import { DataCell, DataRow, DataTable, type ColumnDef, type TableSettings } from
 import { unitLabel } from '../../../lib/format';
 import { PrimaryTypeBadge } from './PrimaryTypeBadge';
 import type { Item } from '../types';
-import { UrduName } from '../../purchaser/urdu';
+import { UrduName } from '../urdu';
 
 /** Item Master columns (screenId 'items'). Item and Actions can never be hidden. */
 export const ITEM_COLUMNS: readonly ColumnDef[] = [

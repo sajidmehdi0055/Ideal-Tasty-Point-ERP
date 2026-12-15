@@ -32,10 +32,4 @@ export interface PurchaseOrderRepository {
   statusCounts?(auth: AuthContext): Promise<PurchaseOrderStatusCounts>;
   /** Null when missing or in another branch. */
   get(id: string, auth: AuthContext): Promise<PurchaseOrderView | null>;
-  /**
-   * PUR-1 (pur-1-contract.md 9.1): set, change or remove (null) the assigned
-   * purchaser of an open PO. Null when missing / other branch; 409 PO_NOT_OPEN,
-   * 409 PURCHASER_NOT_ASSIGNABLE. Optional so light test doubles may leave it out.
-   */
-  assign?(id: string, purchaserId: string | null, auth: AuthContext): Promise<PurchaseOrderView | null>;
 }

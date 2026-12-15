@@ -16,13 +16,6 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (/^\/purchase-orders\/[^/]+$/.test(pathname)) {
     return { title: 'Purchase order', crumbs: ['Purchasing', 'Purchase Orders', 'Purchase order'] };
   }
-  if (pathname === '/purchaser-purchases') return { title: 'Purchaser purchases', crumbs: ['Purchasing', 'Purchaser purchases'] };
-  // PUR-2 (pur-2-contract 13.2).
-  if (pathname === '/purchaser-accounts') return { title: 'Purchaser accounts', crumbs: ['Purchasing', 'Purchaser accounts'] };
-  if (/^\/purchaser-accounts\/[^/]+$/.test(pathname)) {
-    return { title: 'Purchaser account', crumbs: ['Purchasing', 'Purchaser accounts', 'Purchaser account'] };
-  }
-  if (pathname === '/purchaser-matching') return { title: 'Purchaser matching', crumbs: ['Purchasing', 'Purchaser matching'] };
   if (pathname === '/stock/locations') return { title: 'Stock Locations', crumbs: ['Stock', 'Stock Locations'] };
   if (pathname === '/stock/ledger') return { title: 'Stock Ledger', crumbs: ['Stock', 'Stock Ledger'] };
   if (pathname === '/receiving') return { title: 'Goods Receiving', crumbs: ['Stock', 'Goods Receiving'] };
