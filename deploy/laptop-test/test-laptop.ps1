@@ -199,7 +199,10 @@ function Set-UserOnlyAcl([string]$Path, [switch]$Directory) {
         [System.Security.AccessControl.PropagationFlags]::None,
         [System.Security.AccessControl.AccessControlType]::Allow)
     $acl.AddAccessRule($rule)
-    Set-Acl -LiteralPath $Path -AclObject $acl
+    # Not Set-Acl: in Windows PowerShell 5.1 it also tries to write the audit (SACL) part,
+    # which needs SeSecurityPrivilege (admin) and stops a normal window. SetAccessControl
+    # writes only the parts changed here (the permission list).
+    (Get-Item -LiteralPath $Path -Force).SetAccessControl($acl)
 }
 
 # Writes a settings file that holds secrets: the permissions are set BEFORE the content goes in.
@@ -469,6 +472,11 @@ try {
     Step 'Test settings (passwords and secrets stay in deploy\laptop-test\.local, never shown)'
     if (-not (Test-Path -LiteralPath $LocalDir)) { [void](New-Item -ItemType Directory -Path $LocalDir) }
     Set-UserOnlyAcl -Path $LocalDir -Directory
+    # Bill photos (Purchaser app): a folder OUTSIDE the project (the API refuses one inside it),
+    # only for this Windows user. Test photos only; kept across runs.
+    $photoDir = Join-Path $env:LOCALAPPDATA 'ITP-ERP-Test\photos'
+    if (-not (Test-Path -LiteralPath $photoDir)) { [void](New-Item -ItemType Directory -Path $photoDir -Force) }
+    Set-UserOnlyAcl -Path $photoDir -Directory
     $firstSettings = -not (Test-Path -LiteralPath $TestEnvFile)
     $ownerPw = Get-StoredPassword $OwnerEnvFile $OwnerRole
     $appPw = Get-StoredPassword $TestEnvFile $AppRole
@@ -495,6 +503,7 @@ try {
         'HOST=127.0.0.1'
         "PORT=$Port"
         "FRONTEND_DIST=$frontendDist"
+        "PURCHASER_PHOTO_DIR=$photoDir"
         'AUTH_COOKIE_SECURE=false'
         'AUTH_PASSWORD_MIN_LENGTH=8'
         'NODE_ID=laptop-test'

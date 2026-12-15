@@ -2,7 +2,7 @@
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-14 (PUR-2 merged)._
+_Updated by the Master after every merge. Last update: 2026-12-15 (laptop-test fix 745eb0d)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -11,6 +11,7 @@ _Updated by the Master after every merge. Last update: 2026-12-14 (PUR-2 merged)
 - RCP-1 + PRD-0: recipes per size/add-on with versions and Owner approval (PKQ-26), department → kitchen stock location, Upper Kitchen WIP batch entry and reversal (migration 202612160030).
 - PUR-1: Purchaser phone app (assigned POs, purchases with bill photos, back-dated up to 2 days), Manager list, Store Keeper sees the PO's purchaser entries and photos while receiving (migration 202612170010). Check photo folder rights on the server PC (LOCAL-SERVER.md); Store Keeper needs receiving permissions granted by the Owner.
 - PUR-2: purchaser cash account (advance, cash purchases, other expenses, settlement, adjustment; append-only, balance = sum), hand advance by Owner/Manager, POS-drawer advance by the cashier from his own open shift (CASH_OUT + ADVANCE together, PKQ-83), matching list ordered / bought / received with review (accept or adjustment with reason, nothing automatic, PKQ-16), receipt form fills from ticked purchaser entries (migration 202612190010).
+- Laptop test copy fix (745eb0d, 2026-12-15): ACL set with SetAccessControl (owner's normal PowerShell stopped at step 3 with SeSecurityPrivilege; not reproduced later), and bill photos in `%LOCALAPPDATA%\ITP-ERP-Test\photos` (was photoStorage 'missing'). The owner's test copy runs at http://127.0.0.1:3100. Combined QA + Security PASS (f5cad0a) and PASS WITH NOTES (745eb0d; 8.3 short-name path would log 'unsafe').
 - Owner dashboard research (docs/research/owner-dashboard-research-2026-12-14.md), PKQ-81/82.
 - Governance: combined QA + Security review gate except money changes (AGENTS.md gate 4, decision 2026-12-14).
 
@@ -22,6 +23,8 @@ _Updated by the Master after every merge. Last update: 2026-12-14 (PUR-2 merged)
 2. DASH-1 — Owner dashboard (PKQ-81/82; after POS-6, before the trial). Start from docs/research/owner-dashboard-research-2026-12-14.md (its owner questions D1–D6 go to the owner first).
 3. Installation on the restaurant server PC (owner approvals first: plain HTTP on LAN, PostgreSQL 17 / Node 24 / Git install) → real data entry → store trial.
 4. After the trial: UX-1 / POS-7 (new POS design and themes, ADR-0024), UX-2, POS-8, CID-1, CRM-1.
+
+**Installation (2026-12-15, thread "Prepare server PC installation"):** owner asked to install on "isi pc" (his laptop DESKTOP-3868K1E: battery, WiFi Public, Docker PostgreSQL on 5432) → Master recommended the laptop test copy, owner picked "Test copy chalao"; the real server install stays for the restaurant PC. Asked in that thread, to be recorded in OWNER-QUESTIONS.md by the next slice branch: PKQ-84 (install PostgreSQL 17 / Node 24 / Git) — owner's words "ok ab isi pc pr install kro" (for that PC); PKQ-85 (plain HTTP on LAN, options "Haan, shartein ke saath" (Recommended) / "Nahi, pehle HTTPS") — **not answered yet**. POS-5 is being finished and pushed by the moved chat "ERPNext overview".
 
 **Owner items still open:** run `Run-Laptop-Test.cmd`; revoke the old OpenAI key in backend/.env; turn on auto-renew for idealtastypoint.com (expires 2027-02-23); plain-HTTP acceptance before installation; PKQ-02, PKQ-71, PKQ-80 (defaults in force); PKQ-53..56, 58..65 (after trial); O-24 customer data retention. Before using PUR-2 with real data: the Manager records each purchaser's real starting advance / adjustment once (PUR-1 cash purchases are backfilled and give negative balances, contract O-6).
 
