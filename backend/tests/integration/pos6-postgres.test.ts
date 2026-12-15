@@ -109,6 +109,17 @@ describe('Ready deducts the recipe at the department location (B-1, B-9, B-10)',
     expect(positions.every((r: Json) => r.view_permission === 'stock.view')).toBe(true);
   });
 
+  it('B-1b: an add-on recipe is deducted per unit and multiplied by the line quantity (rcp-1 9 rule 2)', async () => {
+    // Large ×3 with Extra cheese: cheese (0.15 + 0.05) × 3 = 0.6 kg, dough 3; size and add-on summed into one SALE per item.
+    const order = await send([ITEM(f.menu.pizza.large, 3, '5250.00', { addon_ids: [f.menu.cheese] })], '5250.00');
+    const before = { dough: await balance(f.dough.id, f.pizzaLoc.id), cheese: await balance(f.cheese.id, f.pizzaLoc.id) };
+    await h.ok('PizzaScreen', 'POST', `/api/kds/tickets/${ticketOf(order, f.menu.pizzaDept)}/ready`, {}, 200);
+    expect(await balance(f.dough.id, f.pizzaLoc.id)).toBeCloseTo(before.dough - 3, 6);
+    expect(await balance(f.cheese.id, f.pizzaLoc.id)).toBeCloseTo(before.cheese - 0.6, 6);
+    const [c] = await consumptions(order.lines[0].id);
+    expect(c).toMatchObject({ kind: 'DEDUCTED', quantity: 3, movement_count: 2 });
+    expect(c.versions).toEqual([await versionOf(f.menu.pizza.large), await versionOf(f.menu.cheese)]);
+  });
   it('B-10: an Owner with stock.view receives STOCK_POSITION of the moved pair on the stream', async () => {
     const order = await send([ITEM(f.menu.pizza.large, 1, '1600.00')], '1600.00');
     const stream = await h.openStream(h.users.Owner!.token, 'STOCK_POSITION');

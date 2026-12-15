@@ -88,7 +88,7 @@ async function stockLinks(client: PoolClient, auth: AuthContext, dayId: string):
     name: 'pos6-report-stock-links', text: STOCK_LINKS_SQL, values: [dayId, auth.branchId],
   })).rows;
   const locations = await readLocationNames(client, rows.filter(r => r.entity_type === 'DEPARTMENT')
-    .flatMap(r => [r.before_location_id, r.after_location_id]).filter((id): id is string => id !== null));
+    .flatMap(r => [r.before_location_id, r.after_location_id]).filter((id): id is string => id !== null), auth.branchId);
   const users = await names(client, 'app_user', rows.map(r => r.actor_id));
   const result: StockLinks = { first_links: [], link_changes: [], item_moves: [] };
   for (const r of rows) {

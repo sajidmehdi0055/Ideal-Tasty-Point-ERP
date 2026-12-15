@@ -461,3 +461,10 @@ These override the sections above where they differ. The Backend agent applies t
 8. **B-12:** the location of an inactive department cannot be switched off through the API while it holds stock (`LOCATION_HAS_STOCK`); the test switches it off as the schema owner to prove take-back at the stored location.
 9. **Result shape:** a DEDUCTED result also lists `missing` add-ons (add-ons without a recipe on a deducted line), so the caller never has to read parts.
 10. **12.4 volume** is bulk-loaded as the schema owner with triggers off (history only; order-line ids synthetic; SALE rows beyond the consumptions' links are filler). Measured: Ready 10 lines p95 111 ms, recall 96 ms, Done 104 ms; 7.1 ≤ 13 ms, 7.2 ≤ 30 ms, 7.3 3 ms; **minus list p95 2 733 ms at 600 000 movements** (2.5 risk: above the 200 ms list target; a balance snapshot is a separate perf slice).
+
+## 19. Build review of 007fd6b — QA PASS WITH NOTES, Security PASS WITH NOTES (two separate reviewers) — how each note is applied (Master, 2026-12-15)
+
+- QA MINOR (add-on deduction untested): test B-1b added (Large ×3 + Extra cheese → cheese −0.6 kg, dough −3, versions size + add-on).
+- Security MINOR-1: `readLocationNames` takes `branchId` and filters by it.
+- Accepted as notes (no change): NULL `session_id` skips the liveness check (real sessions always carry one); take-back guard relies on POS-2's recall trigger for the STATION department; `pos_day_stock_links` STABLE vs `clock_timestamp()` (harmless).
+- Minus list p95 ~2.3–2.7 s at 600 000 movements (pre-existing aggregate, grows ~10× faster with sales): follow-up speed slice (balance snapshot) to be scheduled before about a month of live use. Section 18 differences accepted by the Master.
