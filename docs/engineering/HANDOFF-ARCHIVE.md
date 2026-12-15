@@ -1,5 +1,27 @@
 # Handoff Archive
 
+## PUR-1 Purchaser app, bill photos, Store Keeper receive — fast-forwarded to main c1de6af
+
+Date: 2026-12-12 to 2026-12-14. Branch `feat/pur-1` (contract 734701a → rev 3 + addendum 123d75e after design reviews; backend and frontend built in parallel; integrated 46ab804; review fixes 5035224..3ccaa24 and c945e0d..622bb34; main f0e55fb and ac57991 merged 468610e / c1de6af). Authority: owner-approved plan, ADR-0020 D-05 (+ update), owner answers PKQ-77 to PKQ-79. Merge under AGENTS.md by the Master.
+
+## What
+
+- Migration `202612170010_purchaser_pur1` (role PURCHASER, 7 codes, item_master.name_ur, purchaser purchases/lines/photos, receipt link; role lists widened). **Upgrade:** run the migration and re-run `runtime-grants.sql`. Owner approval needed for `erp_local`.
+- Purchaser phone screens (English with item Urdu names): My orders, PO with stock and last prices, record purchase (shop from list or typed, bill number or "Bill nahi mila" with reason, up to 4 photos, back-dated up to 2 days with both dates), drafts, My purchases. Manager: Purchaser purchases list, tiles, link to receipt, cancel. PO assign / reassign (live), PO date locked once a purchase is submitted.
+- Bill photos: client downscale, server metadata stripping (JPEG/PNG/WebP, no EXIF/GPS/XMP/thumbnails), SHA-256 on serve, limits (1 upload per user, 2 server-wide, 60 s deadlines, hourly/daily caps, 8 per purchase, disk floor), serving cap 4/user 8 server-wide; folder rights + junction-safe backup/restore scripts (Windows parts statically checked only).
+- Store Keeper receive: the chosen PO's purchaser entries unticked by default, its bill photos while the PO is open (404 after RECEIVED/cancel), receipt linked in the same transaction.
+
+## Verification
+
+Backend 93 files / 1812 tests; frontend 115 files / 1344 tests; db:reference up to date; PowerShell static check 13 files. Speed at contract volume (quiet machine): GET /orders p95 27 ms, order with stock 65 ms, save purchase 50 ms, live < 0.5 s.
+
+## Independent review
+
+- Design: Security review PASS WITH NOTES → rev 2 re-check PASS WITH NOTES → rev 3. Build: QA PASS WITH NOTES; Security FAIL (upload slot leak) → fixes → combined re-check PASS WITH NOTES (serving slots held by a non-reading client) → fix → combined re-check of the merged head **PASS** on c1de6af. Reviewers are Claude agents like the implementers.
+- Notes: Store Keeper role does not include receiving permissions by default (Owner grants them); full-path robocopy calls not caught by the static check (none exist); a near-5 MiB photo needs ~85 KB/s within the 60 s deadline. Verify NTFS rights on the server PC before the trial (LOCAL-SERVER.md).
+
+---
+
 ## RCP-1 + PRD-0 recipes, department stock locations, Upper Kitchen batches — fast-forwarded to main 369a132
 
 Date: 2026-12-13 to 2026-12-14. Branch `feat/rcp-1` (contract rev 1 7616c98 → rev 3b 1d75580 after design reviews; backend and frontend built in parallel; integrated 05d1813; review fixes 8cfadae..8c25477; main 46f78dc merged 369a132). Authority: owner-approved plan; owner answers PKQ-26, PKQ-72 to PKQ-76 (2026-12-13). Merge under AGENTS.md by the Master.
