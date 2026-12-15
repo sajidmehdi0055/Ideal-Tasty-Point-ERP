@@ -178,6 +178,24 @@ const CUSTOMERS = [
   { name: 'Haji Sharif', phone: '0321-0000105', credit_limit: '25000' },
 ] as const;
 /**
+ * 200 ordinary (non-credit) dummy customers with made-up Karachi addresses, generated
+ * the same way on every run (so a re-run finds them by phone). The customer record has no
+ * address field yet (the customer directory comes with POS-7), so the address is kept in
+ * the customer's note, where the cashier sees it.
+ */
+const FIRST_NAMES = ['Ahmed', 'Bilal', 'Usman', 'Hamza', 'Faisal', 'Imran', 'Kamran', 'Saad', 'Waqas', 'Junaid',
+  'Ayesha', 'Fatima', 'Sana', 'Hina', 'Maryam', 'Nadia', 'Saima', 'Zainab', 'Rabia', 'Mehwish'] as const;
+const LAST_NAMES = ['Khan', 'Siddiqui', 'Qureshi', 'Sheikh', 'Butt', 'Malik', 'Ansari', 'Hashmi', 'Rizvi', 'Baig'] as const;
+const KARACHI_AREAS = ['Gulshan-e-Iqbal Block 13-D', 'Gulistan-e-Jauhar Block 15', 'North Nazimabad Block H', 'DHA Phase 6',
+  'Clifton Block 5', 'PECHS Block 2', 'Federal B Area Block 10', 'Nazimabad No. 3', 'Bahadurabad', 'Tariq Road',
+  'Malir Cantt', 'Korangi No. 5', 'Saddar', 'Shah Faisal Colony', 'Gulberg Block 7', 'North Karachi Sector 11-A',
+  'Scheme 33', 'Model Colony', 'Defence View', 'Garden East'] as const;
+export const BULK_CUSTOMERS: ReadonlyArray<{ name: string; phone: string; note: string }> = Array.from({ length: 200 }, (_, i) => ({
+  name: `${FIRST_NAMES[i % FIRST_NAMES.length]} ${LAST_NAMES[Math.floor(i / FIRST_NAMES.length) % LAST_NAMES.length]}`,
+  phone: `0333-${String(1001 + i).padStart(7, '0')}`,
+  note: `Address: House ${(i * 7) % 250 + 1}, Street ${(i % 18) + 1}, ${KARACHI_AREAS[i % KARACHI_AREAS.length]}, Karachi`,
+}));
+/**
  * Card (as in the branch's starting methods; the service adds Card itself only
  * at the first day start of a branch without methods) and two online methods.
  * Cash and Credit (udhaar) are added by the service whenever missing.
@@ -329,6 +347,11 @@ export async function seedDemoStaffPos(options: {
     await ensure('customer', async () => (await pool.query<{ id: string }>(
       'SELECT id FROM pos_customer WHERE branch_id = $1 AND phone_key = pos_phone_key($2) LIMIT 1', [branchId, customer.phone],
     )).rows[0]?.id ?? null, async () => (await customers.create(owner, { ...customer, credit_allowed: true })).id);
+  }
+  for (const customer of BULK_CUSTOMERS) {
+    await ensure('customer', async () => (await pool.query<{ id: string }>(
+      'SELECT id FROM pos_customer WHERE branch_id = $1 AND phone_key = pos_phone_key($2) LIMIT 1', [branchId, customer.phone],
+    )).rows[0]?.id ?? null, async () => (await customers.create(owner, { ...customer, credit_allowed: false, credit_limit: '0' })).id);
   }
   for (const method of PAYMENT_METHODS) {
     // Any existing method of the kind counts for Card (an Owner may have renamed it).

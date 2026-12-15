@@ -120,9 +120,10 @@ describe('npm run demo:staff (fresh _test database, real PostgreSQL)', () => {
       (SELECT count(*) FROM menu_item_addon_group)::int AS addon_links,
       (SELECT count(*) FROM pos_delivery_area)::int AS areas, (SELECT count(*) FROM pos_rider)::int AS riders,
       (SELECT count(*) FROM pos_customer WHERE credit_allowed AND credit_limit > 0)::int AS credit_customers,
+      (SELECT count(*) FROM pos_customer WHERE NOT credit_allowed AND note LIKE 'Address: %, Karachi')::int AS address_customers,
       (SELECT string_agg(name, ',' ORDER BY sort_order, name) FROM pos_payment_method)::text AS methods`)).rows[0];
     expect(pos).toMatchObject({
-      departments: 6, counters: 3, tables: 10, categories: 7, items: 30, addon_groups: 2, addons: 6, areas: 5, riders: 6, credit_customers: 5,
+      departments: 6, counters: 3, tables: 10, categories: 7, items: 30, addon_groups: 2, addons: 6, areas: 5, riders: 6, credit_customers: 5, address_customers: 200,
       methods: 'Cash,Card,JazzCash,Easypaisa,Credit (udhaar)',
     });
     expect(pos.sizes).toBeGreaterThan(30);

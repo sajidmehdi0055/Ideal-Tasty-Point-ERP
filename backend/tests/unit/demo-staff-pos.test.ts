@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { assertDemoDatabaseName, DemoLoadRefused } from '../../src/data-import/demo-load.js';
-import {
+import { BULK_CUSTOMERS,
   DEMO_DEPARTMENTS, DEMO_KITCHENS, DEMO_MENU, DEMO_STAFF, demoStaffPassword, formatStaffTable, parseDemoStaffArgs,
 } from '../../src/data-import/demo-staff-pos.js';
 import { createUserSchema, ROLES } from '../../src/identity/domain/user.js';
 import { createItemSchema } from '../../src/pos/domain/schemas.js';
+import { customerCreateSchema } from '../../src/pos/domain/pay-schemas.js';
 
 /** Test-only values; never a real password. */
 const GOOD = 'demo-test-pass-1';
@@ -73,6 +74,14 @@ describe('demo:staff data set', () => {
     const stations = DEMO_STAFF.filter(person => person.role === 'STATION').map(person => person.department);
     expect([...stations].sort()).toEqual([...DEMO_DEPARTMENTS].sort());
   });
+  it('200 address customers that pass the customer schema, with unique phones', () => {
+    expect(BULK_CUSTOMERS).toHaveLength(200);
+    expect(new Set(BULK_CUSTOMERS.map(c => c.phone)).size).toBe(200);
+    for (const c of BULK_CUSTOMERS) {
+      expect(customerCreateSchema.safeParse({ ...c, credit_allowed: false, credit_limit: '0' }).success).toBe(true);
+    }
+  });
+
   it('30 menu items that pass the item schema (sizes or one price, unique names)', () => {
     expect(DEMO_MENU).toHaveLength(30);
     expect(new Set(DEMO_MENU.map(item => item.name.toLowerCase())).size).toBe(30);
