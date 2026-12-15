@@ -71,7 +71,7 @@ export async function dayReport(pool: Pool, auth: AuthContext, dayIdAsked: strin
     const report = await assemble(client, auth, dayId, results);
     report.stock_links = await stockLinks(client, auth, dayId);
     return report;
-  }, 'Read and rollback failed');
+  }, 'Read and rollback failed', true);
 }
 
 /** 7.4: first links (no link before), link changes (incl. unlinking) and item department moves, oldest first; location names through Inventory's read contract. */

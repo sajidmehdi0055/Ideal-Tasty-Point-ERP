@@ -55,16 +55,26 @@ describe('inTransaction (platform/db)', () => {
   });
 });
 
+describe('keepOriginalError', () => {
+  it('throws only the original error when ROLLBACK fails, still releasing as broken', async () => {
+    const { pool, client } = fakePool({ work: true, rollback: true });
+    const error = await inTransaction(pool, 'BEGIN', c => c.query('SELECT 1'), 'x', true).catch((e: unknown) => e);
+    expect(error).not.toBeInstanceOf(AggregateError);
+    expect((error as Error).message).toBe('statement failed');
+    expect(client.release).toHaveBeenCalledWith(true);
+  });
+});
+
 describe('read snapshots of POS release a connection whose ROLLBACK failed as broken', () => {
   it('selling menu', async () => {
     const { pool, client } = fakePool({ work: true, rollback: true });
-    await expect(readSellingMenu(pool, 'b')).rejects.toBeInstanceOf(AggregateError);
+    await expect(readSellingMenu(pool, 'b')).rejects.toThrow('statement failed');
     expect(client.release).toHaveBeenCalledWith(true);
   });
 
   it('day report', async () => {
     const { pool, client } = fakePool({ work: true, rollback: true });
-    await expect(dayReport(pool, AUTH, undefined)).rejects.toBeInstanceOf(AggregateError);
+    await expect(dayReport(pool, AUTH, undefined)).rejects.toThrow('statement failed');
     expect(client.release).toHaveBeenCalledWith(true);
   });
 

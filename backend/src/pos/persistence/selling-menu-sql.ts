@@ -92,7 +92,7 @@ export async function readSellingMenu(pool: Pool, branchId: string): Promise<{ v
     // Wrapped as a subquery (its closing ';' dropped) so the menu column comes back as text.
     text: `SELECT m.menu_version, m.menu::text AS menu FROM (${SELLING_MENU_SQL.trim().replace(/;$/, '')}) m`,
     values: [branchId],
-  })).rows[0], 'Read and rollback failed');
+  })).rows[0], 'Read and rollback failed', true);
   if (!row) throw new Error('The selling menu statement returned no row');
   const version = row.menu_version ?? '0';
   // The menu text is a JSON object: '{' + its members. Put "menu_version" in front.
