@@ -1,5 +1,28 @@
 # Handoff Archive
 
+## POS-6 stock from sales by recipe — fast-forwarded to main cfdae0e
+
+Date: 2026-12-15. Branch `feat/pos-6` (contract a2083c0 → P6-13 60f545b → design-review fixes f84d60f; backend `feat/pos-6-be` and frontend `feat/pos-6-fe` built in parallel; integrated 007fd6b; review notes cfdae0e). Authority: owner-approved plan (R-80, R-83..R-89, R-107..R-111; PKQ-17..25, PKQ-31, PKQ-69), owner's go-ahead in the project chat 2026-12-15 ("han kro"). No new owner question (PKQ-86 still free). Merge under AGENTS.md by the Master.
+
+## What
+
+- Migration `202612210010_inventory_stock_from_sales` (`sale_consumption`, `sale_consumption_part`, `sale_movement`; ledger types SALE / SALE_REVERSAL widened relative; audit role list gains STATION; sale-actor check from effective permissions; DB backstops: location = ticket department's link, quantity, every add-on, ready_by = actor, live session, STATION own department; two SECURITY DEFINER read functions). **Upgrade:** close the business day (no open spare), run the migration, re-run `runtime-grants.sql`. Owner approval needed for `erp_local`.
+- Inventory contract `stock-from-sales.ts` (batch, ≤ 2 000 inputs, sorted locks, recipe shared lock); POS call sites: Ready, recall, Done / hand-over before Ready, rider hand-over, Use spare.
+- APIs: `GET /api/inventory/sales-without-recipe` (`recipe.view`), `GET /api/inventory/sales-usage` (`stock.view` + kitchen scope), `GET /api/pos/days/:id/department-counts` (`pos.day.manage`), day report `stock_links` (screen + CSV actions). No new permission, no new live type; no stock figure to STATION / cashier.
+- Master decisions: P6-13 (missing add-on recipe does not stop the size's deduction), P6-3 (line deducts at its ticket's department), contract 17 / 18 / 19 accepted.
+
+## Verification
+
+Node 24, PostgreSQL 16 (disposable). Backend 110 files / 1951 tests pass (+ B-1b after review), typecheck, lint, build; frontend 131 files / 1483 tests, typecheck, lint, build. Migration up / down / up identical schema; Up refused with an open day. Speed p95: Ready 10 lines 111–118 ms, recall ~100 ms, Done ~104 ms; new endpoints ≤ 30 ms; **minus list 2.3–2.7 s at 600 000 movements** (pre-existing aggregate → PERF-3).
+
+## Independent review
+
+- Design: combined QA + Security PASS WITH NOTES (2 MAJOR: batch cap, spares from before POS-6 → fixed in contract 17).
+- Build (treated as money: two separate reviewers) on 007fd6b: QA PASS WITH NOTES (add-on deduction untested), Security PASS WITH NOTES (location names without branch filter) → fixed in cfdae0e → combined re-check **PASS** on cfdae0e. Reviewers are Claude agents like the implementers.
+- Open notes: NULL session skips liveness check (never NULL in practice); take-back STATION-department check relies on POS-2's trigger; `pos_day_stock_links` STABLE vs clock_timestamp; no test for the location-name branch filter; department link changes during an open day are refused, so the report's "link changes" list is empty in practice.
+
+---
+
 ## POS-5 discounts, cancellations + spares, refunds, approvals, rider write-off, day report — fast-forwarded to main b30ead6
 
 Date: 2026-12-13 to 2026-12-15. Branch `feat/pos-5` (contract rev 1 2f8f2c0 → rev 3 + reconciliation after design reviews; backend + frontend built in parallel; integrated ecc02f1; review fixes edd6065..c1c62bd; main merged c52e3c7, b36e716 (PUR-2), b30ead6). Authority: owner-approved plan; owner answers PKQ-10, PKQ-11, PKQ-66 to PKQ-70; PKQ-71 / PKQ-80 open with DEFAULTs. Merge under AGENTS.md by the Master.
