@@ -27,6 +27,7 @@ const execFileAsync = promisify(execFile);
 /** node-pg-migrate's `up N`: every migration before PUR-1. */
 const PREVIOUS = String(readdirSync(resolve('migrations')).filter(name => name.endsWith('.sql') && name < '202612170010').length);
 const BRANCH = 'b1';
+const PUR1_MIGRATION = '202612170010_purchaser_pur1';
 
 async function dump(schema: string): Promise<string> {
   const { stdout } = await execFileAsync('pg_dump', ['--schema-only', '--no-owner', '--no-privileges', '-n', schema, '-d', connectionString!],
@@ -75,7 +76,31 @@ describe('PUR-1 database (real PostgreSQL)', () => {
   const addLine = (purchase: string, poLine: string, revision = 1, quantity = '2', rate = '5') => runtime.query(
     `INSERT INTO purchaser_purchase_line (id, purchase_id, revision, line_no, purchase_order_line_id, pack_variant_id, quantity, rate, amount)
      VALUES ($1, $2, $3, 1, $4, $5, $6, $7, round($6::numeric * $7::numeric, 2))`, [randomUUID(), purchase, revision, poLine, pack, quantity, rate]);
-  const submit = (purchase: string) => runtime.query(`UPDATE purchaser_purchase SET status = 'SUBMITTED' WHERE id = $1`, [purchase]);
+  /**
+   * Since PUR-2 (202612190010) a submitted cash purchase commits only with its
+   * PURCHASE cash entry (R-100), as the PUR-1 submit code now writes it.
+   */
+  const cashEntry = async (client: Pick<PoolClient, 'query'>, purchase: string) => {
+    await client.query(`INSERT INTO purchaser_account (purchaser_id, branch_id) SELECT purchaser_id, branch_id FROM purchaser_purchase WHERE id = $1
+      ON CONFLICT (purchaser_id) DO NOTHING`, [purchase]);
+    await client.query(`INSERT INTO purchaser_cash_entry (id, branch_id, purchaser_id, kind, amount, entry_date, purchase_id, recorded_by)
+      SELECT gen_random_uuid(), branch_id, purchaser_id, 'PURCHASE', -total, purchased_on, id, purchaser_id FROM purchaser_purchase
+      WHERE id = $1 AND status = 'SUBMITTED' AND payment = 'CASH' AND total > 0`, [purchase]);
+  };
+  const submit = async (purchase: string) => {
+    const client = await runtime.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`UPDATE purchaser_purchase SET status = 'SUBMITTED' WHERE id = $1`, [purchase]);
+      await cashEntry(client, purchase);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  };
   let photoSeq = 0;
   async function photo(uploader: string, size = 1000, client: Pick<PoolClient, 'query'> = runtime, ext: 'jpg' | 'png' = 'jpg', type = 'image/jpeg'): Promise<string> {
     const id = randomUUID();
@@ -282,6 +307,7 @@ describe('PUR-1 database (real PostgreSQL)', () => {
     try {
       await one.query('BEGIN');
       await one.query(`UPDATE purchaser_purchase SET status = 'SUBMITTED' WHERE id = $1`, [d]);
+      await cashEntry(one, d);
       await two.query('BEGIN');
       await two.query(`SET LOCAL lock_timeout = '5s'`);
       const edit = two.query(`UPDATE purchase_order SET order_date = order_date + 1 WHERE id = $1`, [a.id]);
@@ -322,8 +348,8 @@ describe('PUR-1 database (real PostgreSQL)', () => {
     const before = await dump(schema);
     const base = await make('pur1base', PREVIOUS);
     const full = await make('pur1full');
-    // Later slices (POS-5 202612180010 …, no data of their own here) are rolled back first: this Down test is of PUR-1 itself.
-    await runAuthoritativeMigrateDownTo(connectionString, full, '202612170010_purchaser_pur1');
+    // Later slices (PUR-2, POS-5 onwards) roll back first; their Down has no data to refuse here.
+    await runAuthoritativeMigrateDownTo(connectionString, full, PUR1_MIGRATION);
     const pool = new Pool({ connectionString, options: `-c search_path=${full}`, max: 2 });
     const basePool = new Pool({ connectionString, options: `-c search_path=${base}`, max: 2 });
     try {
@@ -357,7 +383,7 @@ describe('PUR-1 database (real PostgreSQL)', () => {
       await runAuthoritativeMigrateDown(connectionString, full);
       expect((await dump(full)).replaceAll(full, 'SCHEMA')).toBe((await dump(base)).replaceAll(base, 'SCHEMA'));
       expect(await seeds(pool)).toEqual(await seeds(basePool));
-      await runAuthoritativeMigrate(connectionString, full);
+      await runAuthoritativeMigrate(connectionString, full, PUR1_MIGRATION);
       expect((await pool.query(`SELECT count(*)::int AS n FROM role_permission WHERE role = 'PURCHASER'`)).rows[0].n).toBe(4);
       // Schema isolation: the main test schema (with PUR-1 and data) is byte-identical after the other schema's up / down / up.
       expect(await dump(schema)).toBe(before);

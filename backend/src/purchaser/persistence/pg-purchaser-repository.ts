@@ -20,6 +20,8 @@ import {
   queuePurchaseRow, submitStored, writeContent,
 } from './purchase-write.js';
 import { inReadSnapshot } from './read-snapshot.js';
+import { writePurchaseEntry } from './account-sql.js';
+import { notifyMatchDifferences } from './pg-purchaser-money-repository.js';
 
 export interface WriteResult { purchase: Purchase; replay: boolean }
 
@@ -246,6 +248,8 @@ export class PgPurchaserRepository {
       await client.query(`UPDATE purchaser_purchase SET status = 'CANCELLED', cancelled_by = $2, cancel_reason = $3 WHERE id = $1`,
         [id, auth.userId, storedReason]);
       await appendPurchaseAudit(client, auth, id, 'CANCEL', before, await auditSnapshot(client, id));
+      // PUR-2 (pur-2-contract.md 6.1): cancelling a submitted CASH purchase gives its total back to the account.
+      if (submitted) await writePurchaseEntry(client, auth, id, 'PURCHASE_CANCELLED');
       if (submitted) await queuePurchaseRow(client, auth.branchId, id);
       return detailOf(client, auth.branchId, id);
     });
@@ -276,6 +280,8 @@ export class PgPurchaserRepository {
       );
       await appendPurchaseAudit(client, auth, id, 'LINK', before, await auditSnapshot(client, id), receiptId);
       await queuePurchaseRow(client, auth.branchId, id);
+      // PUR-2 (pur-2-contract.md 5.3): the Manager link tells the reviewers of a difference too.
+      await notifyMatchDifferences(client, auth, { purchaseOrderId: row.purchase_order_id, goodsReceiptId: receiptId, purchaseIds: [id] });
       return detailOf(client, auth.branchId, id);
     });
   }

@@ -11,6 +11,7 @@ import { clip, PURCHASE_SUBMITTED, purchaseSubmittedFacts } from '../domain/even
 import { purchaseLiveRow } from '../domain/live-rows.js';
 import type { PurchaseFields } from '../domain/schemas.js';
 import type { Purchase } from '../domain/types.js';
+import { writePurchaseEntry } from './account-sql.js';
 import { auditSnapshot, boughtByPack, orderLine, purchaseDetails, purchaseRows } from './purchase-read.js';
 
 /**
@@ -264,11 +265,13 @@ export async function queuePurchaseRow(client: PoolClient, branchId: string, id:
   await queuePurchaseRows(client, branchId, [id]);
 }
 
-/** Submit (6.2): the status change, audit SUBMIT, the outbox event and the live row. */
+/** Submit (6.2): the status change, audit SUBMIT, the PUR-2 cash entry, the outbox event and the live row. */
 export async function submitStored(client: PoolClient, auth: AuthContext, id: string): Promise<void> {
   const before = await auditSnapshot(client, id);
   await client.query(`UPDATE purchaser_purchase SET status = 'SUBMITTED' WHERE id = $1`, [id]);
   await appendPurchaseAudit(client, auth, id, 'SUBMIT', before, await auditSnapshot(client, id));
+  // PUR-2 (pur-2-contract.md 6.1): a CASH purchase reduces the purchaser's advance at submit (R-95, R-100).
+  await writePurchaseEntry(client, auth, id, 'PURCHASE');
   const [row] = await purchaseRows(client, auth.branchId, [id]);
   if (!row) throw new Error('Submitted purchase disappeared inside its transaction');
   const facts = purchaseSubmittedFacts.parse({

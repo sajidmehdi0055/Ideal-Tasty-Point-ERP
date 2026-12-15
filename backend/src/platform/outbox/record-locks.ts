@@ -18,14 +18,23 @@
  *   connection with queuePurchaserChange (a later entry for the same key
  *   replaces an earlier one) and written by flushPendingLiveChanges right
  *   before COMMIT, so their seqs are drawn after every other write.
+ *   PUR-2 (pur-2-contract.md 10.3) adds the PURCHASER_ACCOUNT row (marked
+ *   after the account row lock) and the PURCHASER_MATCH row (marked after the
+ *   PO line's advisory lock).
  */
 export type LockedRecordType = 'TRANSFER' | 'REQUISITION' | 'COUNT' | 'POS_ORDER' | 'KDS_TICKET' | 'POS_RIDER' | 'PURCHASE_ORDER' | 'PURCHASER_PURCHASE'
+  | 'PURCHASER_ACCOUNT' | 'PURCHASER_MATCH'
   | 'KDS_SPARE';
 
-/** A queued PURCHASER_PO row (Inventory PO transactions) or PURCHASER_PURCHASE row (Purchaser transactions). */
+/**
+ * A queued PURCHASER_PO row (Inventory PO transactions) or PURCHASER_PURCHASE,
+ * PURCHASER_ACCOUNT, PURCHASER_MATCH row (Purchaser transactions).
+ */
 export type PurchaserChange =
   | { kind: 'order'; poId: string; userId: string; fields: Record<string, unknown> }
-  | { kind: 'purchase'; id: string; fields: Record<string, unknown> };
+  | { kind: 'purchase'; id: string; fields: Record<string, unknown> }
+  | { kind: 'account'; purchaserId: string; fields: Record<string, unknown> }
+  | { kind: 'match'; poLineId: string; fields: Record<string, unknown> };
 
 export interface StockPair { itemId: string; locationId: string }
 
@@ -35,7 +44,7 @@ interface TransactionState {
   moved: Map<string, { branchId: string; pair: StockPair }>;
   bulk: boolean;
   bulkTypes: Map<string, Set<string>>;
-  /** Per branch, keyed `order:<po>:<user>` / `purchase:<id>`, in first-queued order. */
+  /** Per branch, keyed `order:<po>:<user>` / `purchase:<id>` / `account:<user>` / `match:<po line>`, in first-queued order. */
   purchaser: Map<string, Map<string, PurchaserChange>>;
 }
 
@@ -131,7 +140,9 @@ export function queuePurchaserChange(client: object, branchId: string, change: P
     branch = new Map();
     state.purchaser.set(branchId, branch);
   }
-  const key = change.kind === 'order' ? `order:${change.poId}:${change.userId}` : `purchase:${change.id}`;
+  const key = change.kind === 'order' ? `order:${change.poId}:${change.userId}`
+    : change.kind === 'purchase' ? `purchase:${change.id}`
+      : change.kind === 'account' ? `account:${change.purchaserId}` : `match:${change.poLineId}`;
   branch.delete(key);
   branch.set(key, change);
 }

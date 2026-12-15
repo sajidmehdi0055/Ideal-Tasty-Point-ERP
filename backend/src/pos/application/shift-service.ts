@@ -5,6 +5,7 @@ import { idempotencyKeyOf, requestHash } from '../domain/order-schemas.js';
 import { cashEntrySchema, shiftCloseSchema, shiftOpenSchema, shiftReviewSchema, shiftsQuerySchema } from '../domain/pay-schemas.js';
 import type { ShiftDetail, ShiftSummary } from '../domain/pay-types.js';
 import type { PosPaymentRepository } from './payment-repository.js';
+import { PURCHASER_ADVANCE_KEY_PREFIX } from '../contracts/drawer-cash-out.js';
 import { shiftId } from './pay-ids.js';
 
 /** Either code: own shift (pos.shift.own) or every shift (pos.shift.manage); which one applies is decided per shift (6.7). */
@@ -37,6 +38,10 @@ export class ShiftService {
   cashEntry(context: unknown, id: unknown, body: unknown, keyHeader: string | string[] | undefined): Promise<{ shift: ShiftDetail; replay: boolean }> {
     const auth = requirePermission(context, 'pos.cash.inout');
     const key = idempotencyKeyOf(keyHeader);
+    // PUR-2 (pur-2-contract.md 5.2): keys "pur-adv-…" belong to the drawer advance contract only, never to a client.
+    if (key.toLowerCase().startsWith(PURCHASER_ADVANCE_KEY_PREFIX)) {
+      throw new AppError(400, 'INVALID_IDEMPOTENCY_KEY', `Idempotency-Key must not start with "${PURCHASER_ADVANCE_KEY_PREFIX}"`);
+    }
     const shift = shiftId(id);
     const input = cashEntrySchema.parse(body);
     return this.repository.cashEntry(shift, input, { key, hash: requestHash(`CASH:${shift}`, body) }, auth);

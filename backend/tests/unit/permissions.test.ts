@@ -39,6 +39,7 @@ const ADR_ORDER = [
   'menu.view', 'menu.manage', 'menu.price', 'menu.availability', 'pos.setup',
   'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage', 'pos.day.close.override',
   'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'pos.shift.manage', 'pos.bill.setup',
+  'purchaser.advance.drawer',
   'pos.credit.approve', 'customer.view', 'customer.credit.manage', 'customer.credit.collect',
   'pos.discount.request', 'pos.discount.approve', 'pos.cancel.request', 'pos.cancel.approve', 'pos.refund.request', 'pos.refund.approve',
   'pos.refund.cash_alert',
@@ -46,9 +47,14 @@ const ADR_ORDER = [
   'pos.rider.writeoff', 'pos.writeoff.alert', 'pos.report.view',
   'kds.ticket.view', 'kds.ticket.ready',
   'purchaser.po.view', 'purchaser.purchase.record', 'purchaser.price.view', 'purchaser.stock.view',
-  'purchaser.purchase.view_all', 'purchaser.purchase.manage',
+  'purchaser.account.own', 'purchaser.expense.record',
+  'purchaser.purchase.view_all', 'purchaser.purchase.manage', 'purchaser.match.view', 'purchaser.match.review',
+  'purchaser.account.view_all', 'purchaser.advance.give', 'purchaser.account.settle',
   'users.manage', 'data.import',
 ];
+/** PUR-2 codes (pur-2-contract.md 4.1), in catalog order. */
+const PUR2_CODES = ['purchaser.advance.drawer', 'purchaser.account.own', 'purchaser.expense.record', 'purchaser.match.view', 'purchaser.match.review',
+  'purchaser.account.view_all', 'purchaser.advance.give', 'purchaser.account.settle'];
 /** PUR-1 codes (pur-1-contract.md 4.2) other than po.assign: they guard /api/purchaser/* routes. */
 const PURCHASER_CODES = ['purchaser.po.view', 'purchaser.purchase.record', 'purchaser.price.view', 'purchaser.stock.view',
   'purchaser.purchase.view_all', 'purchaser.purchase.manage'];
@@ -72,14 +78,14 @@ describe('permission catalog (ADR-0015)', () => {
     expect(ALL_PERMISSION_CODES).toEqual(ADR_ORDER);
     expect(new Set(ALL_PERMISSION_CODES).size).toBe(ALL_PERMISSION_CODES.length);
     const groups = PERMISSION_CATALOG.map(d => d.group).filter((group, i, all) => i === 0 || all[i - 1] !== group);
-    expect(groups).toEqual(['Items', 'Catalog', 'Suppliers', 'Purchases', 'Purchase orders', 'Receiving', 'Locations', 'Stock', 'Transfers', 'Kitchen demands', 'Stock count', 'Recipes', 'Production', 'POS menu', 'POS setup', 'POS orders', 'POS payments', 'Customers and credit', 'POS approvals', 'Riders and delivery', 'POS reports', 'Kitchen screens', 'Purchaser', 'Purchaser purchases', 'Administration']);
+    expect(groups).toEqual(['Items', 'Catalog', 'Suppliers', 'Purchases', 'Purchase orders', 'Receiving', 'Locations', 'Stock', 'Transfers', 'Kitchen demands', 'Stock count', 'Recipes', 'Production', 'POS menu', 'POS setup', 'POS orders', 'POS payments', 'Customers and credit', 'POS approvals', 'Riders and delivery', 'POS reports', 'Kitchen screens', 'Purchaser', 'Purchaser purchases', 'Purchaser accounts', 'Administration']);
     expect(PERMISSION_CATALOG.every(d => d.label.length > 0 && /^[a-z_]+(\.[a-z_]+)+$/.test(d.code))).toBe(true);
   });
 
   it('marks exactly the seven Owner-only codes (RCP-1: recipe.approve, PKQ-26; POS-5: the two alerts)', () => {
     expect([...OWNER_ONLY_CODES].sort()).toEqual(['data.import', 'location.deactivate', 'pos.refund.cash_alert', 'pos.writeoff.alert', 'recipe.approve',
       'supplier.deactivate', 'users.manage']);
-    expect(GRANTABLE_CODES).toHaveLength(84);
+    expect(GRANTABLE_CODES).toHaveLength(92);
   });
 
   it('starting values: Owner all, Manager every grantable code, Store Keeper its OQ-5 set, Kitchen its ADR-0019 D-02 set', () => {
@@ -90,8 +96,8 @@ describe('permission catalog (ADR-0015)', () => {
       'production.batch.view']);
     expect(defaultRolePermissions('KITCHEN')).not.toContain('transfer.receive_excess');
     expect(defaultRolePermissions('CASHIER')).toEqual(['menu.view', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
-      'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'customer.view', 'customer.credit.collect',
-      'pos.discount.request', 'pos.cancel.request', 'pos.refund.request',
+      'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'purchaser.advance.drawer', 'customer.view',
+      'customer.credit.collect', 'pos.discount.request', 'pos.cancel.request', 'pos.refund.request',
       'pos.rider.view', 'pos.delivery.handover', 'pos.rider.receive', 'pos.delivery.charge.edit']);
     expect(defaultRolePermissions('STATION')).toEqual(['kds.ticket.view', 'kds.ticket.ready']);
     expect(defaultRolePermissions('STAFF')).toEqual([]);
@@ -146,7 +152,7 @@ describe('permission catalog (ADR-0015)', () => {
       '202612090020_identity_kitchen_role.sql', '202612090040_inventory_stock_count.sql', '202612090050_inventory_kitchen_demand.sql',
       '202612120010_pos_menu_setup.sql', '202612130010_pos_orders_kds.sql', '202612140010_pos_bills_payments_shifts.sql',
       '202612150010_pos_riders_delivery.sql', '202612160030_inventory_recipes_production.sql', '202612170010_purchaser_pur1.sql',
-      '202612180010_pos_discounts_cancels_refunds.sql']);
+      '202612190010_purchaser_pur2.sql', '202612200010_pos_discounts_cancels_refunds.sql']);
     expect(seeded.sort()).toEqual([...GRANTABLE_CODES].sort());
   });
 
@@ -163,13 +169,38 @@ describe('permission catalog (ADR-0015)', () => {
     ]);
     const file = ['202612170010_purchaser_pur1.sql'];
     expect(seededFor('MANAGER', file).sort()).toEqual(['po.assign', ...PURCHASER_CODES].sort());
-    expect(seededFor('PURCHASER', file).sort()).toEqual([...PURCHASER_STARTING_CODES].sort());
-    expect(defaultRolePermissions('PURCHASER')).toEqual(['purchaser.po.view', 'purchaser.purchase.record', 'purchaser.price.view', 'purchaser.stock.view']);
+    expect(seededFor('PURCHASER', [...file, '202612190010_purchaser_pur2.sql']).sort()).toEqual([...PURCHASER_STARTING_CODES].sort());
+    expect(defaultRolePermissions('PURCHASER')).toEqual(['purchaser.po.view', 'purchaser.purchase.record', 'purchaser.price.view', 'purchaser.stock.view',
+      'purchaser.account.own', 'purchaser.expense.record']);
     expect(missingRequirements(PURCHASER_STARTING_CODES)).toEqual([]);
     for (const role of ['STORE_KEEPER', 'KITCHEN', 'CASHIER', 'STATION']) {
       expect(seededFor(role, file)).toEqual([]);
       for (const code of ['po.assign', ...PURCHASER_CODES]) expect(defaultRolePermissions(role)).not.toContain(code);
     }
+  });
+
+  it('PUR-2 (pur-2-contract.md 4.1): the eight codes, their groups and requires; Manager all, Purchaser two, Cashier the drawer advance only', () => {
+    const pur2 = PERMISSION_CATALOG.filter(d => PUR2_CODES.includes(d.code));
+    expect(pur2.map(d => [d.group, d.code, d.owner_only, [...d.requires]])).toEqual([
+      ['POS payments', 'purchaser.advance.drawer', false, ['pos.cash.inout']],
+      ['Purchaser', 'purchaser.account.own', false, []],
+      ['Purchaser', 'purchaser.expense.record', false, ['purchaser.account.own']],
+      ['Purchaser purchases', 'purchaser.match.view', false, ['po.view']],
+      ['Purchaser purchases', 'purchaser.match.review', false, ['purchaser.match.view']],
+      ['Purchaser accounts', 'purchaser.account.view_all', false, []],
+      ['Purchaser accounts', 'purchaser.advance.give', false, ['purchaser.account.view_all']],
+      ['Purchaser accounts', 'purchaser.account.settle', false, ['purchaser.account.view_all']],
+    ]);
+    const file = ['202612190010_purchaser_pur2.sql'];
+    expect(seededFor('MANAGER', file).sort()).toEqual([...PUR2_CODES].sort());
+    expect(seededFor('PURCHASER', file).sort()).toEqual(['purchaser.account.own', 'purchaser.expense.record']);
+    expect(seededFor('CASHIER', file)).toEqual(['purchaser.advance.drawer']);
+    for (const role of ['STORE_KEEPER', 'KITCHEN', 'STATION']) {
+      expect(seededFor(role, file)).toEqual([]);
+      for (const code of PUR2_CODES) expect(defaultRolePermissions(role)).not.toContain(code);
+    }
+    expect(defaultRolePermissions('CASHIER')).not.toContain('purchaser.advance.give');
+    expect(defaultRolePermissions('CASHIER')).not.toContain('purchaser.account.view_all');
   });
 
   it('POS-2 (pos-2-contract.md 4.2): the seven codes, their groups and requires; Cashier / Station seeds = their starting codes', () => {
@@ -186,7 +217,7 @@ describe('permission catalog (ADR-0015)', () => {
     ]);
     const file = ['202612130010_pos_orders_kds.sql'];
     expect(seededFor('CASHIER', [...file, '202612140010_pos_bills_payments_shifts.sql', '202612150010_pos_riders_delivery.sql',
-      '202612180010_pos_discounts_cancels_refunds.sql']).sort())
+      '202612190010_purchaser_pur2.sql', '202612200010_pos_discounts_cancels_refunds.sql']).sort())
       .toEqual([...CASHIER_STARTING_CODES].sort());
     expect(seededFor('STATION', file).sort()).toEqual([...STATION_STARTING_CODES].sort());
     expect(missingRequirements(CASHIER_STARTING_CODES)).toEqual([]);
@@ -257,7 +288,7 @@ describe('permission catalog (ADR-0015)', () => {
       ['Riders and delivery', 'pos.writeoff.alert', true, ['pos.rider.view']],
       ['POS reports', 'pos.report.view', false, ['pos.order.view']],
     ]);
-    const file = ['202612180010_pos_discounts_cancels_refunds.sql'];
+    const file = ['202612200010_pos_discounts_cancels_refunds.sql'];
     expect(seededFor('MANAGER', file).sort()).toEqual([...POS5_CODES].sort());
     expect(seededFor('CASHIER', file).sort()).toEqual(['pos.cancel.request', 'pos.discount.request', 'pos.refund.request']);
     for (const role of ['STORE_KEEPER', 'KITCHEN', 'STATION']) {
@@ -341,7 +372,16 @@ describe('permission catalog (ADR-0015)', () => {
     expect(requiredBy('recipe.approve')).toEqual(['recipe.view']);
     expect(requiredBy('production.batch.view')).toEqual(['location.view', 'item.view']);
     expect(requiredBy('production.batch.record')).toEqual(['production.batch.view']);
-    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(75);
+    // PUR-2 (pur-2-contract.md 4.1).
+    expect(requiredBy('purchaser.account.own')).toEqual([]);
+    expect(requiredBy('purchaser.expense.record')).toEqual(['purchaser.account.own']);
+    expect(requiredBy('purchaser.account.view_all')).toEqual([]);
+    expect(requiredBy('purchaser.advance.give')).toEqual(['purchaser.account.view_all']);
+    expect(requiredBy('purchaser.advance.drawer')).toEqual(['pos.cash.inout']);
+    expect(requiredBy('purchaser.account.settle')).toEqual(['purchaser.account.view_all']);
+    expect(requiredBy('purchaser.match.view')).toEqual(['po.view']);
+    expect(requiredBy('purchaser.match.review')).toEqual(['purchaser.match.view']);
+    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(81);
     expect(missingRequirements(GRANTABLE_CODES)).toEqual([]);
     expect(closeUnderRequirements(GRANTABLE_CODES)).toEqual([...GRANTABLE_CODES]);
     expect(defaultRolePermissions('MANAGER')).toEqual(GRANTABLE_CODES);
@@ -356,7 +396,9 @@ describe('permission catalog (ADR-0015)', () => {
     }
     // POS-1 codes need nothing from Inventory and stay.
     expect(effective).toEqual(['uom.view', 'uom.manage', 'brand.view', 'brand.manage', 'supplier.view', 'supplier.manage', 'location.view', 'location.manage',
-      ...POS_CODES, 'purchaser.po.view', 'purchaser.purchase.record', 'purchaser.price.view', 'purchaser.stock.view']);
+      ...POS_CODES.slice(0, POS_CODES.indexOf('pos.bill.setup') + 1), 'purchaser.advance.drawer', ...POS_CODES.slice(POS_CODES.indexOf('pos.bill.setup') + 1),
+      'purchaser.po.view', 'purchaser.purchase.record', 'purchaser.price.view', 'purchaser.stock.view', 'purchaser.account.own', 'purchaser.expense.record',
+      'purchaser.account.view_all', 'purchaser.advance.give', 'purchaser.account.settle']);
   });
 
   it('closure: GRANT receipt.create alone gives nothing; with its requirements it is effective', () => {
@@ -524,7 +566,8 @@ describe('Inventory enforcement', () => {
     // The POS-1 codes guard the POS routes (tests/integration/pos-menu-postgres.test.ts), not Inventory ones.
     // recipe.approve (Owner-only, RCP-1) guards the recipe decision route.
     expect(new Set(INVENTORY_ROUTES.flatMap(r => r.code)))
-      .toEqual(new Set([...GRANTABLE_CODES.filter(code => code !== 'transfer.receive_excess' && !POS_CODES.includes(code) && !PURCHASER_CODES.includes(code)), 'recipe.approve']));
+      .toEqual(new Set([...GRANTABLE_CODES.filter(code => code !== 'transfer.receive_excess' && !POS_CODES.includes(code) && !PURCHASER_CODES.includes(code)
+        && !PUR2_CODES.includes(code)), 'recipe.approve']));
   });
 
   it('a Store Keeper holding one permission (and what it requires) can call only the matching routes', async () => {

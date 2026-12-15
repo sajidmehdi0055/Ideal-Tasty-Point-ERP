@@ -89,8 +89,9 @@ describe('Receive goods: purchaser entries (pur-1-contract 6.4, 13.7; O-1, MINOR
     await userEvent.click(tickB);
     const rice = within(dialog).getByRole('listitem', { name: 'PO line 1: Basmati Rice' });
     expect(within(rice).getByTestId('po-line-purchaser-pol-rice')).toHaveTextContent('Purchaser: 10 @ 450');
+    // PUR-2 R-106: the line starts filled from the ticked entry; the Store Keeper types what he counts.
+    await userEvent.clear(within(rice).getByLabelText('Received now (packs)'));
     await userEvent.type(within(rice).getByLabelText('Received now (packs)'), '9');
-    await userEvent.type(within(rice).getByLabelText('Rate per pack'), '450');
     expect(within(rice).getByTestId('po-line-purchaser-pol-rice')).toHaveTextContent('difference −1');
     await userEvent.click(tickB);
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Receiving location' }), 'loc-main');
@@ -116,11 +117,71 @@ describe('Receive goods: purchaser entries (pur-1-contract 6.4, 13.7; O-1, MINOR
     const dialog = await openOnPo();
     await userEvent.click(await within(dialog).findByRole('checkbox', { name: 'Goods of PUR-000123 arrived' }));
     const rice = within(dialog).getByRole('listitem', { name: 'PO line 1: Basmati Rice' });
-    await userEvent.type(within(rice).getByLabelText('Received now (packs)'), '10');
-    await userEvent.type(within(rice).getByLabelText('Rate per pack'), '450');
+    // PUR-2 R-106: filled from the ticked entry (10 @ 450).
+    expect(within(rice).getByLabelText('Received now (packs)')).toHaveValue('10');
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Receiving location' }), 'loc-main');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save receipt' }));
     expect(await within(dialog).findByText(/A ticked purchaser entry can no longer be received/)).toBeInTheDocument();
     await waitFor(() => expect(purchaserApi.getReceivable).toHaveBeenCalledTimes(2));
+  });
+
+  describe('PUR-2 R-106: the receipt starts filled from the ticked entries (pur-2-contract 13.3)', () => {
+    it('ticking fills the untouched lines of its pack; unticking removes its share; the body sends the filled figures', async () => {
+      const dialog = await openOnPo();
+      const rice = within(dialog).getByRole('listitem', { name: 'PO line 1: Basmati Rice' });
+      const quantity = within(rice).getByLabelText('Received now (packs)');
+      const rate = within(rice).getByLabelText('Rate per pack');
+      expect(quantity).toHaveValue('');
+      const tickA = await within(dialog).findByRole('checkbox', { name: 'Goods of PUR-000123 arrived' });
+      await userEvent.click(tickA);
+      expect(quantity).toHaveValue('10');
+      expect(rate).toHaveValue('450');
+      // The ghee line belongs to the other (unticked) entry: untouched.
+      const ghee = within(dialog).getByRole('listitem', { name: /PO line 2/ });
+      expect(within(ghee).getByLabelText('Received now (packs)')).toHaveValue('');
+      await userEvent.click(tickA);
+      expect(quantity).toHaveValue('');
+      expect(rate).toHaveValue('');
+      await userEvent.click(tickA);
+      await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Receiving location' }), 'loc-main');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Save receipt' }));
+      await waitFor(() => expect(api.createReceipt).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(api.createReceipt).mock.calls[0]![0]).toMatchObject({ purchaser_purchase_ids: ['pur-a'] });
+      expect(vi.mocked(api.createReceipt).mock.calls[0]![0].lines).toEqual([
+        expect.objectContaining({ purchase_order_line_id: 'pol-rice', pack_quantity: '10', rate: '450' }),
+      ]);
+    });
+
+    it('two parts of one pack: quantity = the sum, rate = round(Σ amount / Σ quantity, 2), the parts shown', async () => {
+      const second = {
+        ...RECEIVABLE.purchases[1]!,
+        id: 'pur-c',
+        purchase_number: 'PUR-000125',
+        lines: [{ purchase_order_line_id: 'pol-rice', pack_variant_id: 'pack-rice-bag', quantity: '2.000000', rate: '470.00' }],
+      };
+      vi.mocked(purchaserApi.getReceivable).mockResolvedValue({ ...RECEIVABLE_12, purchases: [RECEIVABLE_12.purchases[0]!, second] });
+      const dialog = await openOnPo();
+      await userEvent.click(await within(dialog).findByRole('checkbox', { name: 'Goods of PUR-000123 arrived' }));
+      await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Goods of PUR-000125 arrived' }));
+      const rice = within(dialog).getByRole('listitem', { name: 'PO line 1: Basmati Rice' });
+      expect(within(rice).getByLabelText('Received now (packs)')).toHaveValue('12');
+      expect(within(rice).getByLabelText('Rate per pack')).toHaveValue('453.33');
+      expect(within(rice).getByTestId('po-line-purchaser-pol-rice')).toHaveTextContent('10 @ 450 + 2 @ 470');
+      // Unticking one part leaves the other's figures.
+      await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Goods of PUR-000123 arrived' }));
+      expect(within(rice).getByLabelText('Received now (packs)')).toHaveValue('2');
+      expect(within(rice).getByLabelText('Rate per pack')).toHaveValue('470');
+    });
+
+    it('a line the Store Keeper typed in is never overwritten by a tick', async () => {
+      const dialog = await openOnPo();
+      const rice = within(dialog).getByRole('listitem', { name: 'PO line 1: Basmati Rice' });
+      await userEvent.type(within(rice).getByLabelText('Received now (packs)'), '8');
+      await userEvent.click(await within(dialog).findByRole('checkbox', { name: 'Goods of PUR-000123 arrived' }));
+      expect(within(rice).getByLabelText('Received now (packs)')).toHaveValue('8');
+      // The rate was not typed: it is filled.
+      expect(within(rice).getByLabelText('Rate per pack')).toHaveValue('450');
+      expect(within(rice).getByTestId('po-line-purchaser-pol-rice')).toHaveTextContent('difference −2');
+    });
   });
 });

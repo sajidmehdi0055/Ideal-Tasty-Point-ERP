@@ -307,13 +307,23 @@ export async function appendPosChanges(
   return versions;
 }
 
-/** PUR-1 (pur-1-contract.md 10.1): the two user-scoped purchaser types and their view permissions (also CHECKed in the database). */
-export const PURCHASER_VIEW_PERMISSION = { PURCHASER_PO: 'purchaser.po.view', PURCHASER_PURCHASE: 'purchaser.purchase.view_all' } as const;
+/**
+ * PUR-1 (pur-1-contract.md 10.1): the user-scoped purchaser types and their view permissions (also CHECKed in the database).
+ * PUR-2 (pur-2-contract.md 10.1): PURCHASER_ACCOUNT (user-scoped: the account holder) and PURCHASER_MATCH (branch-wide).
+ */
+export const PURCHASER_VIEW_PERMISSION = {
+  PURCHASER_PO: 'purchaser.po.view', PURCHASER_PURCHASE: 'purchaser.purchase.view_all',
+  PURCHASER_ACCOUNT: 'purchaser.account.view_all', PURCHASER_MATCH: 'purchaser.match.view',
+} as const;
 
 /** One PURCHASER_PO row: the PO, the user it is scoped to and its strict fields (without live_version, set here). */
 export interface PurchaserOrderChangeInput { poId: string; userId: string; fields: Record<string, unknown> }
 /** One PURCHASER_PURCHASE row: the purchase and its strict fields; its user is taken in SQL from the purchase. */
 export interface PurchaserPurchaseChangeInput { id: string; fields: Record<string, unknown> }
+/** PUR-2: one PURCHASER_ACCOUNT row: the account (its purchaser's user id) and its strict fields; the user is taken in SQL. */
+export interface PurchaserAccountChangeInput { purchaserId: string; fields: Record<string, unknown> }
+/** PUR-2: one PURCHASER_MATCH row: the reviewed PO line and its strict fields; live_version = the line's review count. */
+export interface PurchaserMatchChangeInput { poLineId: string; fields: Record<string, unknown> }
 
 /**
  * PUR-1 (pur-1-contract.md 10.3): written ONLY by flushPendingLiveChanges,
@@ -321,35 +331,53 @@ export interface PurchaserPurchaseChangeInput { id: string; fields: Record<strin
  * queuePurchaserChange, so the seqs are drawn after every other write of the
  * transaction (review MINOR-6). ONE named statement in the pattern of
  * appendPosChanges: refuses records the transaction has not marked locked
- * (PURCHASE_ORDER, PURCHASER_PURCHASE; DataChangeLockError), bumps
- * purchase_order.live_version / purchaser_purchase.live_version (FOR UPDATE
- * NOWAIT backstop), takes each purchase's user from
- * purchaser_purchase.purchaser_id in SQL (never from JS), draws the seqs,
- * upserts (an upsert never changes a key's user) and NOTIFY data_change.
- * The database guard (platform_guard_data_change_user) is the backstop for
- * the field allowlists. A PO's rows for several users share one bump.
+ * (PURCHASE_ORDER, PURCHASER_PURCHASE, PURCHASER_ACCOUNT, PURCHASER_MATCH;
+ * DataChangeLockError), bumps purchase_order.live_version /
+ * purchaser_purchase.live_version / purchaser_account.live_version (FOR
+ * UPDATE NOWAIT backstop), takes each purchase's and account's user from its
+ * row in SQL (never from JS), draws the seqs, upserts (an upsert never
+ * changes a key's user) and NOTIFY data_change. PUR-2 (10.3): a
+ * PURCHASER_MATCH row's live_version is the number of reviews of its line
+ * (append-only, so it only grows), read under the line's advisory lock. The
+ * database guards (platform_guard_data_change_user, purchaser_guard_data_change_pur2)
+ * are the backstop for the field allowlists. A PO's rows for several users share one bump.
  */
 export async function appendPurchaserChanges(
-  client: PoolClient, branchId: string, changes: { orders: PurchaserOrderChangeInput[]; purchases: PurchaserPurchaseChangeInput[] },
+  client: PoolClient, branchId: string, changes: {
+    orders: PurchaserOrderChangeInput[]; purchases: PurchaserPurchaseChangeInput[];
+    accounts?: PurchaserAccountChangeInput[]; matches?: PurchaserMatchChangeInput[];
+  },
 ): Promise<void> {
   const orders = [...new Map(changes.orders.map(c => [`${c.poId}:${c.userId}`, c])).values()];
   const purchases = [...new Map(changes.purchases.map(c => [c.id, c])).values()];
-  if (orders.length === 0 && purchases.length === 0) return;
+  const accounts = [...new Map((changes.accounts ?? []).map(c => [c.purchaserId, c])).values()];
+  const matches = [...new Map((changes.matches ?? []).map(c => [c.poLineId, c])).values()];
+  if (orders.length === 0 && purchases.length === 0 && accounts.length === 0 && matches.length === 0) return;
   for (const order of orders) if (!isRecordLocked(client, 'PURCHASE_ORDER', order.poId)) throw new DataChangeLockError();
   for (const purchase of purchases) if (!isRecordLocked(client, 'PURCHASER_PURCHASE', purchase.id)) throw new DataChangeLockError();
+  for (const account of accounts) if (!isRecordLocked(client, 'PURCHASER_ACCOUNT', account.purchaserId)) throw new DataChangeLockError();
+  for (const match of matches) if (!isRecordLocked(client, 'PURCHASER_MATCH', match.poLineId)) throw new DataChangeLockError();
   const rows = [
-    ...orders.map((change, i) => ({
-      ord: i + 1, entity_type: 'PURCHASER_PO', entity_id: change.poId, user_id: change.userId,
+    ...orders.map(change => ({
+      entity_type: 'PURCHASER_PO', entity_id: change.poId, user_id: change.userId,
       view_permission: PURCHASER_VIEW_PERMISSION.PURCHASER_PO, fields: change.fields,
     })),
-    ...purchases.map((change, i) => ({
-      ord: orders.length + i + 1, entity_type: 'PURCHASER_PURCHASE', entity_id: change.id, user_id: null,
+    ...purchases.map(change => ({
+      entity_type: 'PURCHASER_PURCHASE', entity_id: change.id, user_id: null,
       view_permission: PURCHASER_VIEW_PERMISSION.PURCHASER_PURCHASE, fields: change.fields,
     })),
-  ];
+    ...accounts.map(change => ({
+      entity_type: 'PURCHASER_ACCOUNT', entity_id: change.purchaserId, user_id: null,
+      view_permission: PURCHASER_VIEW_PERMISSION.PURCHASER_ACCOUNT, fields: change.fields,
+    })),
+    ...matches.map(change => ({
+      entity_type: 'PURCHASER_MATCH', entity_id: change.poLineId, user_id: null,
+      view_permission: PURCHASER_VIEW_PERMISSION.PURCHASER_MATCH, fields: change.fields,
+    })),
+  ].map((row, i) => ({ ord: i + 1, ...row }));
   const total = rows.length;
   const result = await client.query<{ entity_type: string; id: string }>({
-    name: 'live-data-purchaser-writer-v1',
+    name: 'live-data-purchaser-writer-v2',
     text: `WITH locked_o AS (
        SELECT id FROM purchase_order WHERE id = ANY($1::uuid[]) AND branch_id = $3 ORDER BY id FOR UPDATE NOWAIT
      ), bumped_o AS (
@@ -360,9 +388,20 @@ export async function appendPurchaserChanges(
      ), bumped_p AS (
        UPDATE purchaser_purchase h SET live_version = nextval('outbox_entity_seq') FROM locked_p l WHERE h.id = l.id
        RETURNING h.id, h.live_version, h.purchaser_id AS user_id
+     ), locked_a AS (
+       SELECT purchaser_id FROM purchaser_account WHERE purchaser_id = ANY($7::uuid[]) AND branch_id = $3 ORDER BY purchaser_id FOR UPDATE NOWAIT
+     ), bumped_a AS (
+       UPDATE purchaser_account h SET live_version = nextval('outbox_entity_seq') FROM locked_a l WHERE h.purchaser_id = l.purchaser_id
+       RETURNING h.purchaser_id AS id, h.live_version, h.purchaser_id AS user_id
+     ), counted_m AS (
+       SELECT m.id, (SELECT count(*) FROM purchaser_match_review r WHERE r.purchase_order_line_id = m.id AND r.branch_id = $3) AS live_version,
+              NULL::uuid AS user_id
+       FROM unnest($8::uuid[]) AS m(id)
      ), bumped AS (
        SELECT 'PURCHASER_PO'::text AS entity_type, id, live_version, user_id FROM bumped_o
        UNION ALL SELECT 'PURCHASER_PURCHASE'::text, id, live_version, user_id FROM bumped_p
+       UNION ALL SELECT 'PURCHASER_ACCOUNT'::text, id, live_version, user_id FROM bumped_a
+       UNION ALL SELECT 'PURCHASER_MATCH'::text, id, live_version, user_id FROM counted_m WHERE live_version > 0
      ), drawn AS (
        INSERT INTO data_change_cursor AS c (branch_id, last_seq) VALUES ($3, $4)
        ON CONFLICT (branch_id) DO UPDATE SET last_seq = c.last_seq + $4
@@ -386,7 +425,8 @@ export async function appendPurchaserChanges(
        RETURNING d.entity_type, d.entity_id
      )
      SELECT w.entity_type, w.entity_id::text AS id, pg_notify('data_change', $3) AS notified FROM written w`,
-    values: [[...new Set(orders.map(o => o.poId))].sort(), purchases.map(p => p.id).sort(), branchId, total, JSON.stringify(rows), nodeId()],
+    values: [[...new Set(orders.map(o => o.poId))].sort(), purchases.map(p => p.id).sort(), branchId, total, JSON.stringify(rows), nodeId(),
+      accounts.map(a => a.purchaserId).sort(), matches.map(m => m.poLineId).sort()],
   });
   // A record that is missing, of another branch or held by another transaction: refuse (rolls back).
   if (result.rows.length !== total) throw new DataChangeLockError();

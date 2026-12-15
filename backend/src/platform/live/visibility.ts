@@ -20,6 +20,7 @@ export interface LiveChange {
 /** Entity types a client may ask for in X-Live-Topics. */
 export const LIVE_TOPICS = [
   'TRANSFER', 'REQUISITION', 'COUNT', 'STOCK_POSITION', 'MENU', 'POS_ORDER', 'KDS_TICKET', 'POS_RIDER', 'PURCHASER_PO', 'PURCHASER_PURCHASE',
+  'PURCHASER_ACCOUNT', 'PURCHASER_MATCH',
   'KDS_SPARE',
 ] as const;
 export const TOPIC_PERMISSION: Record<string, string> = {
@@ -32,11 +33,14 @@ export const TOPIC_PERMISSION: Record<string, string> = {
   POS_RIDER: 'pos.rider.view',
   // PUR-1 (pur-1-contract.md 10.2): user-scoped; PURCHASER_PURCHASE is also accepted with purchaser.purchase.view_all (topicAllowed).
   PURCHASER_PO: 'purchaser.po.view', PURCHASER_PURCHASE: 'purchaser.po.view',
+  // PUR-2 (pur-2-contract.md 10.2): the account is user-scoped (also accepted with purchaser.account.view_all, topicAllowed);
+  // the matching row is branch-wide.
+  PURCHASER_ACCOUNT: 'purchaser.account.own', PURCHASER_MATCH: 'purchaser.match.view',
   // POS-5 (pos-5-contract.md 10.4): one row per spare, scoped to its department like KDS_TICKET.
   KDS_SPARE: 'kds.ticket.view',
 };
-/** PUR-1 (10.2): the user-scoped purchaser types (never for a STATION or KITCHEN login). */
-const PURCHASER_TYPES: readonly string[] = ['PURCHASER_PO', 'PURCHASER_PURCHASE'];
+/** PUR-1 (10.2), PUR-2 (10.2): the user-scoped purchaser types (never for a STATION or KITCHEN login). */
+const PURCHASER_TYPES: readonly string[] = ['PURCHASER_PO', 'PURCHASER_PURCHASE', 'PURCHASER_ACCOUNT'];
 /** The only type a department screen (STATION) may hold (9.2, security review MINOR 7). */
 const STATION_TOPICS: readonly string[] = ['KDS_TICKET', 'KDS_SPARE'];
 /** Department-scoped types: a STATION receives only its own department's rows (fails closed). */
@@ -54,6 +58,10 @@ export function canSeeChange(context: AuthContext, kitchenSet: readonly string[]
   if (PURCHASER_TYPES.includes(change.type)) {
     if (context.role === 'STATION' || context.role === 'KITCHEN') return false;
     if (change.branch_id !== context.branchId) return false;
+    if (change.type === 'PURCHASER_ACCOUNT') {
+      const mine = change.user_id !== null && change.user_id === context.userId && !!context.permissions?.has('purchaser.account.own');
+      return mine || !!context.permissions?.has('purchaser.account.view_all');
+    }
     const own = change.user_id !== null && change.user_id === context.userId && !!context.permissions?.has('purchaser.po.view');
     if (change.type === 'PURCHASER_PO') return own;
     return own || !!context.permissions?.has('purchaser.purchase.view_all');
@@ -82,5 +90,6 @@ export function acceptedTopics(header: string | undefined, context: AuthContext)
 
 function topicAllowed(context: AuthContext, topic: string): boolean {
   if (topic === 'PURCHASER_PURCHASE' && context.permissions?.has('purchaser.purchase.view_all')) return true;
+  if (topic === 'PURCHASER_ACCOUNT' && context.permissions?.has('purchaser.account.view_all')) return true;
   return !!context.permissions?.has(TOPIC_PERMISSION[topic]!);
 }

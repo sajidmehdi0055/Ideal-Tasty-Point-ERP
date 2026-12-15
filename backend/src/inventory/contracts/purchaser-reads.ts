@@ -289,3 +289,77 @@ export async function openAssignedCounts(client: Reader, branchId: string): Prom
   );
   return new Map(result.rows.map(row => [row.user_id, row.n]));
 }
+
+/**
+ * Contract 5b (PUR-2, docs/engineering/pur-2-contract.md 5.1; B-2 in
+ * MODULE-BOUNDARIES.md): per CURRENT line of each given PO of the branch, the
+ * PO header labels, the line's item / pack labels, the ordered quantity and
+ * PO rate, and what the store received on it: received_quantity = Σ receipt
+ * pack quantities, received_value = Σ round(pack quantity × rate, 2) over the
+ * receipt lines of that PO line. One statement for the whole set; no stock, no
+ * movements. The Purchaser service checks purchaser.match.view before calling.
+ * Ordered by PO order date desc, PO number desc, line no (the matching order).
+ * The matching list (8.9) reads the same figures and labels through the
+ * SQL-level form of this contract, the Inventory-owned functions
+ * inventory_po_line_received / inventory_po_line_details (PUR-2 migration
+ * section 11; B-2 extension accepted by the Master 2026-12-14).
+ */
+export interface ReceivedByPoLineRow {
+  purchase_order_id: string; po_number: string; order_date: string; status: string; supplier_name: string;
+  purchase_order_line_id: string; line_no: number; item_id: string; item_name: string; item_name_ur: string | null; item_code: string;
+  brand_name: string; pack_variant_id: string; pack_label: string; ordered_quantity: string; po_rate: string | null;
+  received_quantity: string; received_value: string;
+}
+
+export async function receivedByPoLines(client: Reader, branchId: string, purchaseOrderIds: readonly string[]): Promise<ReceivedByPoLineRow[]> {
+  if (purchaseOrderIds.length === 0) return [];
+  const result = await client.query<ReceivedByPoLineRow>({
+    name: 'inventory-purchaser-received-by-po-lines-v1',
+    text: `SELECT po.id AS purchase_order_id, po.po_number, to_char(po.order_date, 'YYYY-MM-DD') AS order_date, po.status, sm.name AS supplier_name,
+       l.id AS purchase_order_line_id, l.line_no, i.id AS item_id, i.item_name, i.name_ur AS item_name_ur, i.item_code, b.name AS brand_name,
+       pv.id AS pack_variant_id, pu.name || ' of ' || trim_scale(pv.conversion_factor)::text || ' ' || u.name AS pack_label,
+       l.ordered_quantity::text AS ordered_quantity, l.rate::text AS po_rate,
+       COALESCE(r.received, 0)::text AS received_quantity, COALESCE(r.received_value, 0)::numeric(14,2)::text AS received_value
+FROM purchase_order po
+JOIN supplier_master sm ON sm.id = po.supplier_id
+JOIN purchase_order_line l ON l.purchase_order_id = po.id AND l.revision = po.revision
+JOIN item_master i ON i.id = l.item_id
+JOIN uom_master u ON u.id = i.base_uom_id
+JOIN brand_master b ON b.id = l.brand_id
+JOIN pack_variant pv ON pv.id = l.pack_variant_id
+JOIN uom_master pu ON pu.id = pv.pack_uom_id
+LEFT JOIN LATERAL (SELECT sum(grl.pack_quantity) AS received, sum(round(grl.pack_quantity * grl.rate, 2)) AS received_value
+                   FROM goods_receipt_line grl WHERE grl.purchase_order_line_id = l.id) r ON true
+WHERE po.id = ANY($1::uuid[]) AND po.branch_id = $2
+ORDER BY po.order_date DESC, po.po_number DESC, l.line_no`,
+    values: [[...new Set(purchaseOrderIds)], branchId],
+  });
+  return result.rows;
+}
+
+/**
+ * Contract 5b companion (PUR-2 8.2 MatchDetail.receipts): the receipt lines of one PO line, oldest first.
+ * A goods receipt has no number of its own: receipt_number is its supplier bill no, or its receipt date when it has none.
+ */
+export interface ReceiptLineOfPoLine { goods_receipt_id: string; receipt_number: string; received_at: Date; quantity: string; rate: string }
+
+export async function receiptLinesOfPoLine(client: Reader, branchId: string, poLineId: string): Promise<ReceiptLineOfPoLine[]> {
+  const result = await client.query<ReceiptLineOfPoLine>(
+    `SELECT gr.id AS goods_receipt_id, COALESCE(gr.supplier_bill_no, to_char(gr.receipt_date, 'YYYY-MM-DD')) AS receipt_number, gr.created_at AS received_at, grl.pack_quantity::text AS quantity, grl.rate::text AS rate
+     FROM goods_receipt_line grl JOIN goods_receipt gr ON gr.id = grl.goods_receipt_id JOIN stock_location sl ON sl.id = gr.location_id
+     WHERE grl.purchase_order_line_id = $1 AND sl.branch_id = $2
+     ORDER BY gr.created_at, gr.id, grl.line_no`,
+    [poLineId, branchId],
+  );
+  return result.rows;
+}
+
+/** Contract 5b companion (PUR-2 8.10, 8.11): the PO of the branch a CURRENT PO line belongs to; null otherwise. No lock. */
+export async function orderOfCurrentLine(client: Reader, branchId: string, poLineId: string): Promise<{ purchase_order_id: string } | null> {
+  const result = await client.query<{ purchase_order_id: string }>(
+    `SELECT po.id AS purchase_order_id FROM purchase_order_line l JOIN purchase_order po ON po.id = l.purchase_order_id AND po.revision = l.revision
+     WHERE l.id = $1 AND po.branch_id = $2`,
+    [poLineId, branchId],
+  );
+  return result.rows[0] ?? null;
+}

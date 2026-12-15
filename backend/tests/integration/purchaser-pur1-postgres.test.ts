@@ -441,7 +441,9 @@ describe('PUR-1 purchaser purchases (real PostgreSQL)', () => {
     expect(JSON.stringify(without)).not.toMatch(/"po_rate"|"last"|"stores"/);
     await h.ok('Owner', 'PUT', `/api/users/${h.users.Aslam!.id}/permissions`, { overrides: [] }, 200);
     const matrix = (await h.ok('Owner', 'GET', '/api/permissions')).json();
-    expect(matrix.roles.PURCHASER).toEqual(['purchaser.po.view', 'purchaser.purchase.record', 'purchaser.price.view', 'purchaser.stock.view']);
+    // PUR-2 (pur-2-contract.md 4.1) adds his own account and expenses.
+    expect(matrix.roles.PURCHASER).toEqual(['purchaser.po.view', 'purchaser.purchase.record', 'purchaser.price.view', 'purchaser.stock.view',
+      'purchaser.account.own', 'purchaser.expense.record']);
     expect((await h.call('Owner', 'POST', '/api/inventory/items', {
       item_name: 'Salt', primary_item_type: 'RAW_MATERIAL', base_uom: 'kg', brand: 'Generic / No Brand', name_ur: 'نمک‮',
     })).statusCode).toBe(400);

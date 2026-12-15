@@ -119,6 +119,12 @@ export const Screens = {
   PurchaserMyPurchasesPage: screen('purchaser', 'MyPurchasesPage'),
   PurchaserMyPurchaseDetailPage: screen('purchaser', 'MyPurchaseDetailPage'),
   PurchaserPurchasesPage: screen('purchaser', 'PurchaserPurchasesPage'),
+  // PUR-2 (docs/engineering/pur-2-contract.md 13.1, 13.2).
+  PurchaserMyAccountPage: screen('purchaser', 'MyAccountPage'),
+  PurchaserAddExpensePage: screen('purchaser', 'AddExpensePage'),
+  PurchaserAccountsPage: screen('purchaser', 'PurchaserAccountsPage'),
+  PurchaserAccountDetailPage: screen('purchaser', 'PurchaserAccountDetailPage'),
+  PurchaserMatchingPage: screen('purchaser', 'PurchaserMatchingPage'),
 };
 
 /** Sidebar path → the chunk to preload (the first path segment decides). */
@@ -127,7 +133,7 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/catalog-settings/, 'catalog'],
   [/^\/suppliers/, 'suppliers'],
   [/^\/(purchases|purchase-orders)/, 'purchasing'],
-  [/^\/(purchaser-purchases|buy)(\/|$)/, 'purchaser'],
+  [/^\/(purchaser-purchases|purchaser-accounts|purchaser-matching|buy)(\/|$)/, 'purchaser'],
   [/^\/stock\/locations/, 'locations'],
   [/^\/stock\/ledger/, 'ledger'],
   [/^\/receiving/, 'receiving'],

@@ -4,11 +4,11 @@ import { describe, expect, it } from 'vitest';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 
 /**
- * POS-5 migration after the merge with main (pos-5-contract.md 16 item 1, 21.9): renumbered 202612180010, above
- * RCP-1 (202612160030) and PUR-1 (202612170010). On a database with every migration: Down removes only POS-5's
- * values from the shared lists (RCP-1's and PUR-1's stay), Up / Down / Up leave the schema byte for byte the same.
+ * POS-5 migration after the merge with main (pos-5-contract.md 16 item 1, 21.9): renumbered 202612200010 (21.10), above
+ * RCP-1 (202612160030), PUR-1 (202612170010) and PUR-2 (202612190010). On a database with every migration: Down removes
+ * only POS-5's values from the shared lists (RCP-1's, PUR-1's and PUR-2's stay), Up / Down / Up leave the schema byte for byte the same.
  */
-const MIGRATION = '202612180010_pos_discounts_cancels_refunds';
+const MIGRATION = '202612200010_pos_discounts_cancels_refunds';
 
 async function fingerprint(admin: Pool, schema: string): Promise<string[]> {
   return (await admin.query(`
@@ -28,7 +28,7 @@ async function fingerprint(admin: Pool, schema: string): Promise<string[]> {
 }
 
 describe(`${MIGRATION} on a database with every migration`, () => {
-  it('is the newest migration; Down removes only its own values (RCP-1 and PUR-1 values stay); Up / Down / Up identical', async () => {
+  it('is the newest migration; Down removes only its own values (RCP-1, PUR-1 and PUR-2 values stay); Up / Down / Up identical', async () => {
     const connectionString = process.env.TEST_DATABASE_URL!;
     const schema = `pos5mig_${randomUUID().replaceAll('-', '')}`;
     const admin = new Pool({ connectionString, options: `-c search_path=${schema}`, max: 2 });
@@ -48,10 +48,10 @@ describe(`${MIGRATION} on a database with every migration`, () => {
       expect(latest).toBe(MIGRATION);
       const full = await fingerprint(admin, schema);
       const up = await lists();
-      for (const value of ['RECIPE_CHANGE', 'PURCHASE_ORDER', 'PURCHASER_PURCHASE', 'POS_APPROVAL_REQUEST', 'POS_BUSINESS_DAY', 'POS_RIDER_WRITEOFF', 'POS_REFUND']) {
+      for (const value of ['RECIPE_CHANGE', 'PURCHASE_ORDER', 'PURCHASER_PURCHASE', 'PURCHASER_ACCOUNT', 'POS_APPROVAL_REQUEST', 'POS_BUSINESS_DAY', 'POS_RIDER_WRITEOFF', 'POS_REFUND']) {
         expect([up.outbox, up.notification, up.action].every(d => d.includes(`'${value}'`))).toBe(true);
       }
-      expect(['PURCHASER_PO', 'PURCHASER_PURCHASE', 'KDS_SPARE'].every(v => up.dataChange.includes(`'${v}'`))).toBe(true);
+      expect(['PURCHASER_PO', 'PURCHASER_PURCHASE', 'PURCHASER_ACCOUNT', 'PURCHASER_MATCH', 'KDS_SPARE'].every(v => up.dataChange.includes(`'${v}'`))).toBe(true);
       expect(up.role).toContain(`'PURCHASER'`);
 
       // Down (the helper keeps this a Down of POS-5 itself even if a later slice lands on top).
@@ -59,17 +59,19 @@ describe(`${MIGRATION} on a database with every migration`, () => {
       await runAuthoritativeMigrateDown(connectionString, schema);
       const down = await lists();
       for (const d of [down.outbox, down.notification, down.action]) {
-        for (const kept of ['RECIPE_CHANGE', 'PURCHASE_ORDER', 'PURCHASER_PURCHASE', 'POS_CREDIT_REQUEST', 'POS_RIDER_HANDOVER']) expect(d).toContain(`'${kept}'`);
+        for (const kept of ['RECIPE_CHANGE', 'PURCHASE_ORDER', 'PURCHASER_PURCHASE', 'PURCHASER_ACCOUNT', 'POS_CREDIT_REQUEST', 'POS_RIDER_HANDOVER']) expect(d).toContain(`'${kept}'`);
         for (const gone of ['POS_APPROVAL_REQUEST', 'POS_BUSINESS_DAY', 'POS_RIDER_WRITEOFF', 'POS_REFUND']) expect(d).not.toContain(`'${gone}'`);
       }
       expect(down.dataChange).toContain(`'PURCHASER_PO'`);
       expect(down.dataChange).toContain(`'PURCHASER_PURCHASE'`);
+      expect(down.dataChange).toContain(`'PURCHASER_ACCOUNT'`);
+      expect(down.dataChange).toContain(`'PURCHASER_MATCH'`);
       expect(down.dataChange).not.toContain(`'KDS_SPARE'`);
       expect(down.role).toBe(up.role);
       expect((await admin.query(`SELECT to_regclass('pos_discount') AS t`)).rows[0].t).toBeNull();
       expect(Number((await admin.query(`SELECT count(*) AS n FROM role_permission WHERE permission_code LIKE ANY (ARRAY['pos.discount.%', 'pos.cancel.%',
         'pos.refund.%', 'pos.report.view', 'pos.rider.writeoff', 'pos.writeoff.alert'])`)).rows[0].n)).toBe(0);
-      expect(Number((await admin.query(`SELECT count(*) AS n FROM role_permission WHERE role = 'PURCHASER'`)).rows[0].n)).toBe(4);
+      expect(Number((await admin.query(`SELECT count(*) AS n FROM role_permission WHERE role = 'PURCHASER'`)).rows[0].n)).toBe(6);
       const withoutPos5 = await fingerprint(admin, schema);
 
       await runAuthoritativeMigrate(connectionString, schema);

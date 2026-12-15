@@ -5,6 +5,7 @@ import type { PoReceiptLinkPort } from '../../inventory/application/po-receipt-l
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { auditSnapshots } from './purchase-read.js';
 import { appendPurchaseAudits, queuePurchaseRows } from './purchase-write.js';
+import { notifyMatchDifferences } from './pg-purchaser-money-repository.js';
 
 /**
  * The Purchaser implementation of Inventory's receipt link port
@@ -48,6 +49,8 @@ export class PurchaserReceiptLinks implements PoReceiptLinkPort {
       purchaseId: id, action: 'RECEIVE' as const, before: before.get(id)!, after: after.get(id)!, goodsReceiptId: input.goodsReceiptId,
     })));
     await queuePurchaseRows(client, auth.branchId, ids);
+    // PUR-2 (pur-2-contract.md 5.3): a line whose matching now needs review tells the reviewers (no figures).
+    await notifyMatchDifferences(client, auth, { purchaseOrderId: input.purchaseOrderId, goodsReceiptId: input.goodsReceiptId, purchaseIds: ids });
   }
 
   async hasSubmittedPurchases(client: PoolClient, branchId: string, purchaseOrderId: string): Promise<boolean> {

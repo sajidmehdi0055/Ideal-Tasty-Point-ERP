@@ -1,5 +1,27 @@
 # Handoff Archive
 
+## RCP-1 + PRD-0 recipes, department stock locations, Upper Kitchen batches — fast-forwarded to main 369a132
+
+Date: 2026-12-13 to 2026-12-14. Branch `feat/rcp-1` (contract rev 1 7616c98 → rev 3b 1d75580 after design reviews; backend and frontend built in parallel; integrated 05d1813; review fixes 8cfadae..8c25477; main 46f78dc merged 369a132). Authority: owner-approved plan; owner answers PKQ-26, PKQ-72 to PKQ-76 (2026-12-13). Merge under AGENTS.md by the Master.
+
+## What
+
+- Migration `202612160030_inventory_recipes_production`. **Upgrade:** run the migration and re-run `runtime-grants.sql`. Owner approval needed for `erp_local`.
+- Recipes per menu size / add-on (deals have none), lines in base unit or pack (stored base quantity and factor), versions that never change; first version by Owner/Manager direct, every later non-Owner change waits for an Owner's in-app approval with fresh figures (recipe.approve Owner-only); "copy from another size"; cost only with purchase.view; My changes for proposers.
+- POS department → one KITCHEN stock location (no change while a business day is open; location.view needed to link); base-unit change refused for an item in a recipe.
+- Upper Kitchen batch entry for WIP items (phone), Idempotency-Key, reversal same day by Kitchen, later Owner/Manager; Owner/Manager batches and approval items reversible only by Owner/Manager; transfer to department prefilled. Kitchen seeded with production.batch.view only (Owner grants Record batches).
+- POS-6 write interface specified (§9), not built. Also fixed: VAPID private key padded to 32 bytes (main bug).
+
+## Verification
+
+Backend 83 files / 1689 tests; frontend 108 files / 1279 tests; db:reference up to date; races file 5/5 repeated. Speed at contract volume: all p95 < 75 ms API; save on screen 134–257 ms.
+
+## Independent review
+
+- Design reviews of the contract (FAIL → rev 2 → PASS WITH NOTES → rev 3/3b PASS WITH NOTES). Build: Security PASS WITH NOTES, QA PASS WITH NOTES on 05d1813 → fixes → combined QA + Security re-check **PASS** on 8c25477; merged-head check of 369a132 PASS (docs-only main changes). Reviewers are Claude agents like the implementers.
+- Notes: untouched pack line above 100 000 base would be refused (unrealistic); an old 31-byte VAPID key must be regenerated with `npm run push:keys`. Docs still to update per contract §16 (MODULE-BOUNDARIES RP-3, ADR-0019 Q-046 extension, ADR-0018 note, P1a contract) — small docs follow-up.
+
+
 ## POS-4 riders and delivery (areas, charges, hand-over, receipt at any POS, rider late alert, day close with riders out) — fast-forwarded to main ee78d94
 
 Date: 2026-12-12 to 2026-12-13. Branch `feat/pos-4` (contract rev 2 after the Security design review; backend and frontend built in parallel; integrated 7497004; review fixes c683f95..064e254; main df6d496 merged in 0c6a128; ee78d94). Authority: owner-approved plan, owner answers PKQ-09, PKQ-39 to PKQ-43. Merge under AGENTS.md by the Master.

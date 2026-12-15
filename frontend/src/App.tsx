@@ -81,6 +81,10 @@ function SignedInApp() {
           <Route path="/purchase-orders/:id" element={<Screens.PurchaseOrderDetailPage />} />
           {/* PUR-1 (pur-1-contract 13.6). */}
           <Route path="/purchaser-purchases" element={<Screens.PurchaserPurchasesPage />} />
+          {/* PUR-2 (pur-2-contract 13.2). */}
+          <Route path="/purchaser-accounts" element={<Screens.PurchaserAccountsPage />} />
+          <Route path="/purchaser-accounts/:userId" element={<Screens.PurchaserAccountDetailPage />} />
+          <Route path="/purchaser-matching" element={<Screens.PurchaserMatchingPage />} />
           <Route path="/stock/locations" element={<Screens.StockLocationsPage />} />
           <Route path="/stock/ledger" element={<Screens.StockLedgerPage />} />
           <Route path="/receiving" element={<Screens.GoodsReceivingPage />} />
@@ -161,6 +165,9 @@ function PurchaserApp() {
             <Route path="/buy/purchases" element={<Screens.PurchaserMyPurchasesPage />} />
             <Route path="/buy/purchases/:id" element={<Screens.PurchaserMyPurchaseDetailPage />} />
             <Route path="/buy/purchases/:id/edit" element={<Screens.PurchaserEditPurchasePage />} />
+            {/* PUR-2 (pur-2-contract 13.1). */}
+            <Route path="/buy/account" element={<Screens.PurchaserMyAccountPage />} />
+            <Route path="/buy/account/expense" element={<Screens.PurchaserAddExpensePage />} />
             <Route path="/notifications" element={<Screens.NotificationCentrePage />} />
             <Route path="/notifications/:id" element={<Screens.NotificationPage />} />
             <Route path="/settings/notifications" element={<Screens.PhoneNotificationsPage />} />

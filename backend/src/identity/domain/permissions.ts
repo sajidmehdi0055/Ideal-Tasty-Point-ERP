@@ -90,6 +90,13 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'purchaser.stock.view': ['purchaser.po.view'],
   'purchaser.purchase.view_all': ['po.view'],
   'purchaser.purchase.manage': ['purchaser.purchase.view_all', 'receipt.view'],
+  // PUR-2 (docs/engineering/pur-2-contract.md 4.1).
+  'purchaser.expense.record': ['purchaser.account.own'],
+  'purchaser.advance.give': ['purchaser.account.view_all'],
+  'purchaser.advance.drawer': ['pos.cash.inout'],
+  'purchaser.account.settle': ['purchaser.account.view_all'],
+  'purchaser.match.view': ['po.view'],
+  'purchaser.match.review': ['purchaser.match.view'],
   // POS-5 (pos-5-contract.md 4.1).
   'pos.discount.request': ['pos.order.view'],
   'pos.discount.approve': ['pos.order.view'],
@@ -172,6 +179,7 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('POS payments', 'pos.bill.reprint', 'Reprint a receipt (printed "Duplicate")'),
   p('POS payments', 'pos.shift.manage', 'See every shift with its cash figures, close a shift left open, review closed shifts'),
   p('POS payments', 'pos.bill.setup', 'Payment methods, receipt text and the tax setting'),
+  p('POS payments', 'purchaser.advance.drawer', 'Give a purchaser an advance from my own open POS drawer (a Cash out of my shift)'),   // PUR-2 4.1
   p('Customers and credit', 'pos.credit.approve', "Approve or reject a credit bill over the customer's limit"),
   p('Customers and credit', 'customer.view', 'Find customers; see their outstanding, limit and ledger'),
   p('Customers and credit', 'customer.credit.manage', 'Add and edit customers, credit allowed and limit, enter the opening balance'),
@@ -202,8 +210,17 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Purchaser', 'purchaser.purchase.record', 'Record my purchases (drafts, submit, cancel before receipt) and upload bill photos'),
   p('Purchaser', 'purchaser.price.view', 'See the last two purchase prices and the PO rate of the items on my orders'),
   p('Purchaser', 'purchaser.stock.view', 'See the current store stock of the items on my orders'),
+  // PUR-2 (docs/engineering/pur-2-contract.md 4.1).
+  p('Purchaser', 'purchaser.account.own', 'See my cash account: advances, purchases, expenses, settlements, balance'),
+  p('Purchaser', 'purchaser.expense.record', 'Record my other expenses (fare, labour) with amount and reason'),
   p('Purchaser purchases', 'purchaser.purchase.view_all', 'See every purchaser\'s purchases with bill photos, the "No bill" list and the purchases on a PO'),
   p('Purchaser purchases', 'purchaser.purchase.manage', "Link a purchaser's purchase to a goods receipt; cancel a submitted purchase with a reason"),
+  // PUR-2 (docs/engineering/pur-2-contract.md 4.1).
+  p('Purchaser purchases', 'purchaser.match.view', 'See the matching of purchaser entries with store receipts'),
+  p('Purchaser purchases', 'purchaser.match.review', 'Accept a difference or post an adjustment for it'),
+  p('Purchaser accounts', 'purchaser.account.view_all', "See every purchaser's account and balance"),
+  p('Purchaser accounts', 'purchaser.advance.give', 'Give a purchaser an advance from my hand'),
+  p('Purchaser accounts', 'purchaser.account.settle', "Settle a purchaser's account; post an adjustment with a reason"),
   p('Administration', 'users.manage', 'Users, password resets, permissions', true),
   p('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
 ].map(definition => Object.freeze({ ...definition, requires: Object.freeze([...definition.requires]) })));
@@ -310,8 +327,11 @@ export const STORE_KEEPER_STARTING_CODES: readonly string[] = Object.freeze(
  */
 export const CASHIER_STARTING_CODES: readonly string[] = Object.freeze([
   'menu.view', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
-  'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'customer.view', 'customer.credit.collect',
-  // POS-5 (pos-5-contract.md 4.1, PKQ-10: a Cashier always asks; seeded by 202612180010).
+  'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint',
+  // PUR-2 (pur-2-contract.md 4.1, PKQ-83; seeded by 202612190010_purchaser_pur2): the drawer advance only (catalog order).
+  'purchaser.advance.drawer',
+  'customer.view', 'customer.credit.collect',
+  // POS-5 (pos-5-contract.md 4.1, PKQ-10: a Cashier always asks; seeded by 202612200010).
   'pos.discount.request', 'pos.cancel.request', 'pos.refund.request',
   'pos.rider.view', 'pos.delivery.handover', 'pos.rider.receive', 'pos.delivery.charge.edit',
 ]);
@@ -331,6 +351,8 @@ export function isStationCode(code: string): boolean {
  */
 export const PURCHASER_STARTING_CODES: readonly string[] = Object.freeze([
   'purchaser.po.view', 'purchaser.purchase.record', 'purchaser.price.view', 'purchaser.stock.view',
+  // PUR-2 (pur-2-contract.md 4.1, PKQ-15; seeded by 202612190010_purchaser_pur2): his own account and expenses.
+  'purchaser.account.own', 'purchaser.expense.record',
 ]);
 
 /**

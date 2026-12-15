@@ -192,12 +192,15 @@ describe('Identity 1B: permission matrix (real PostgreSQL)', () => {
       'menu.view', 'menu.manage', 'menu.price', 'menu.availability', 'pos.setup', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
       'pos.day.close.override',
       'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'pos.shift.manage', 'pos.bill.setup',
+      'purchaser.advance.drawer',
       'pos.credit.approve', 'customer.view', 'customer.credit.manage', 'customer.credit.collect',
       'pos.discount.request', 'pos.discount.approve', 'pos.cancel.request', 'pos.cancel.approve', 'pos.refund.request', 'pos.refund.approve',
       'pos.rider.view', 'pos.rider.manage', 'pos.delivery.handover', 'pos.rider.receive', 'pos.rider.alert', 'pos.delivery.charge.edit',
       'pos.rider.writeoff', 'pos.report.view',
       'kds.ticket.view', 'kds.ticket.ready',
-      'purchaser.po.view', 'purchaser.purchase.record', 'purchaser.price.view', 'purchaser.stock.view']);
+      'purchaser.po.view', 'purchaser.purchase.record', 'purchaser.price.view', 'purchaser.stock.view',
+      // PUR-2 (pur-2-contract.md 4.1): the codes that need no po.view stay too.
+      'purchaser.account.own', 'purchaser.expense.record', 'purchaser.account.view_all', 'purchaser.advance.give', 'purchaser.account.settle']);
     expect((await app.inject({ method: 'GET', url: '/api/inventory/stock/balances', headers: managerB.headers })).statusCode).toBe(200);
     expect((await admin.query('SELECT effect, set_by FROM user_permission_override WHERE user_id = $1', [managerA.id])).rows).toEqual([{ effect: 'DENY', set_by: ownerId }]);
     expect((await permissionAudit()).at(-1)).toMatchObject({

@@ -73,7 +73,7 @@ describe('queued purchaser rows (10.3, review MINOR-6)', () => {
     queuePurchaserChange(client, 'b1', { kind: 'order', poId: id(4), userId: ME, fields: { a: 2 } });
     queuePurchaserChange(client, 'b1', { kind: 'order', poId: id(4), userId: OTHER, fields: { assigned: false } });
     const taken = takePurchaserChanges(client).get('b1')!;
-    expect(taken.map(c => (c.kind === 'order' ? `${c.userId}:${JSON.stringify(c.fields)}` : c.id))).toEqual([id(5), `${ME}:{"a":2}`, `${OTHER}:{"assigned":false}`]);
+    expect(taken.map(c => (c.kind === 'order' ? `${c.userId}:${JSON.stringify(c.fields)}` : c.kind === 'purchase' ? c.id : c.kind))).toEqual([id(5), `${ME}:{"a":2}`, `${OTHER}:{"assigned":false}`]);
     expect(takePurchaserChanges(client).size).toBe(0);
     queuePurchaserChange(client, 'b1', { kind: 'purchase', id: id(5), fields: {} });
     clearRecordLocks(client);
