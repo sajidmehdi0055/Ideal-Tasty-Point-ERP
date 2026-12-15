@@ -38,6 +38,8 @@ export const MOVEMENT_TYPE_LABELS: Record<MovementType, string> = {
   TRANSFER_EXCESS_OUT: 'Transfer extra out',
   PRODUCTION_OUTPUT: 'Batch made',
   PRODUCTION_REVERSAL: 'Batch reversed',
+  SALE: 'Sale',
+  SALE_REVERSAL: 'Sale taken back',
 };
 
 /**
@@ -55,6 +57,9 @@ export const MOVEMENT_TYPE_TONES: Record<MovementType, BadgeTone> = {
   TRANSFER_EXCESS_OUT: 'neutral',
   PRODUCTION_OUTPUT: 'success',
   PRODUCTION_REVERSAL: 'warning',
+  // POS-6: a sale goes out like a transfer out (neutral); its take-back comes back in (info, like a transfer in).
+  SALE: 'neutral',
+  SALE_REVERSAL: 'info',
 };
 
 export function MovementTypeTag({ type }: { type: MovementType }) {

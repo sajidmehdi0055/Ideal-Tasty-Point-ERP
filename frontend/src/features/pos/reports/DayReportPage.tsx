@@ -13,7 +13,7 @@ import { describePosError, unpaidPrintText } from '../messages';
 import { formatMoney, paisaOf } from '../money';
 import { ORDER_TYPE_LABELS } from '../order/shared';
 import { PrintPortal } from '../pay/receipt/print';
-import type { BillSettings, BusinessDay, DayReport, DayReportSection, Money, SalesRow } from '../types';
+import type { BillSettings, BusinessDay, DayReport, DayReportSection, DayReportStockLinks, Money, SalesRow } from '../types';
 import { DaySummary80, longDate } from './DaySummary80';
 
 /**
@@ -23,6 +23,8 @@ import { DaySummary80, longDate } from './DaySummary80';
  * changes, refunds, spares, write-offs and approvals (who, when, why); Item sales and outstanding — each table
  * sortable, "as at" the close (or now). "Print summary (80 mm)", "Print (A4)", "Download CSV" per section.
  * Customer names and per-customer rows only with `customer.view` (MINOR-6).
+ * POS-6 (pos-6-contract 7.4, 11): a fifth card "Department links and moves" when the day linked a department
+ * to a stock location, changed a link or moved a menu item to another department (screen and A4 only).
  */
 export function DayReportPage() {
   const user = useCurrentUser();
@@ -666,7 +668,70 @@ function ReportBody({ report, seesCustomers }: { report: DayReport; seesCustomer
           <p className="text-[12.5px] text-ink-muted">Customer names need “See customers” (customer.view): totals only.</p>
         )}
       </Card>
+
+      {hasStockLinks(report.stock_links) ? <StockLinksCard links={report.stock_links} /> : null}
     </div>
+  );
+}
+
+/** POS-6 7.4: shown only when any list has a row (an answer from before POS-6 has no section). */
+export function hasStockLinks(links: DayReportStockLinks | undefined): links is DayReportStockLinks {
+  return !!links && links.first_links.length + links.link_changes.length + links.item_moves.length > 0;
+}
+
+const whoWhen = (row: { by_name: string; at: string }) => `${row.by_name} · ${formatTime(row.at)}`;
+
+function StockLinksCard({ links }: { links: DayReportStockLinks }) {
+  return (
+    <Card title="5 · Department links and moves" testId="report-stock-links">
+      {links.first_links.length > 0 ? (
+        <>
+          <Sub>Departments linked to a stock location</Sub>
+          <ReportTable
+            label="Department links"
+            rows={links.first_links}
+            rowKey={(row, index) => `${row.department_id}-${index}`}
+            columns={[
+              { key: 'department', label: 'Department', sort: row => row.department_name, render: row => row.department_name },
+              { key: 'location', label: 'Stock location', sort: row => row.location_name, render: row => row.location_name },
+              { key: 'who', label: 'By', sort: row => row.at, render: whoWhen },
+            ]}
+          />
+        </>
+      ) : null}
+      {links.link_changes.length > 0 ? (
+        <>
+          <Sub>Link changes</Sub>
+          <ReportTable
+            label="Link changes"
+            rows={links.link_changes}
+            rowKey={(row, index) => `${row.department_id}-${index}`}
+            columns={[
+              { key: 'department', label: 'Department', sort: row => row.department_name, render: row => row.department_name },
+              { key: 'from', label: 'From', render: row => row.from_location_name ?? 'Not linked' },
+              { key: 'to', label: 'To', render: row => row.to_location_name ?? 'Not linked' },
+              { key: 'who', label: 'By', sort: row => row.at, render: whoWhen },
+            ]}
+          />
+        </>
+      ) : null}
+      {links.item_moves.length > 0 ? (
+        <>
+          <Sub>Menu items moved to another department</Sub>
+          <ReportTable
+            label="Item moves"
+            rows={links.item_moves}
+            rowKey={(row, index) => `${row.menu_item_id}-${index}`}
+            columns={[
+              { key: 'item', label: 'Item', sort: row => row.item_name, render: row => row.item_name },
+              { key: 'from', label: 'From', render: row => row.from_department_name },
+              { key: 'to', label: 'To', render: row => row.to_department_name },
+              { key: 'who', label: 'By', sort: row => row.at, render: whoWhen },
+            ]}
+          />
+        </>
+      ) : null}
+    </Card>
   );
 }
 

@@ -689,6 +689,8 @@ describe('Movements — item search and type filter (UI-REFRESH-001-FIGMA-ALIGN,
       'Transfer extra out',
       'Batch made',
       'Batch reversed',
+      'Sale',
+      'Sale taken back',
     ]);
 
     expect(movementRows(table)).toHaveLength(6);

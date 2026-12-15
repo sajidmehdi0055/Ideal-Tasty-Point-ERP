@@ -275,6 +275,7 @@ export function dayReport(overrides: Partial<DayReport> = {}): DayReport {
       credit: { customers_owing: 3, outstanding: '12500.00', customers_advance: 1, advance: '300.00',
         today: [{ customer_id: 'cu1', name: 'Ali Traders', charged: '1795.00', collected: '1500.00', reversed: '0.00' }] },
     },
+    stock_links: { first_links: [], link_changes: [], item_moves: [] },
     server_time: '2026-12-13T18:45:00.000Z',
     ...overrides,
   };

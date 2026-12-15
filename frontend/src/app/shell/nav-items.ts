@@ -140,6 +140,8 @@ export const NAV_SECTIONS: NavSection[] = [
         badgeNoun: 'waiting',
       },
       { to: '/stock/batches', label: 'Batches', pending: false, icon: PackageCheckIcon, permissions: ['production.batch.view'] },
+      // POS-6 (pos-6-contract 11, 7.2): what sales took from each department location.
+      { to: '/stock/sales-usage', label: 'Sales usage', pending: false, icon: TrendingDownIcon, permissions: ['stock.view'] },
     ],
   },
   {
