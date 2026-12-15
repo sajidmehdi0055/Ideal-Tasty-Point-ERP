@@ -14,6 +14,22 @@
 -- list (STATION added relative) and one new BEFORE INSERT trigger on it.
 -- No existing row changes. No permission, notification or live type.
 -- Order: above main's highest 202612200010; --check-order false is never used.
+-- Design review of 60f545b (contract 17): Up refused while a business day or
+-- a spare is open (17.2); the consumption trigger also checks location,
+-- quantity, Ready actor and STATION department, and at COMMIT the add-on
+-- parts (17.4); sessions must be live (17.9); a sale movement needs its
+-- audit row at COMMIT (17.10); Down checks the shape CHECK text (17.5).
+
+-- Refusal first (contract 17.2, MAJOR-2): no business day and no spare may
+-- be OPEN, so no spare can name a Ready made before POS-6 (day close wastes
+-- open spares). The same rule as the POS-3 / POS-4 / POS-5 updates
+-- (scripts/pre-update-check.sql).
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pos_business_day WHERE status = 'OPEN') OR EXISTS (SELECT 1 FROM pos_spare WHERE status = 'OPEN') THEN
+    RAISE EXCEPTION 'POS-6 update refused: a business day or a spare is open; close the business day in POS (Business days) first';
+  END IF;
+END $$;
 
 -- 0. Helper (POS-5 revision 3's pos5_set_values, renamed): widens / narrows
 -- a plain value-list CHECK relative to its current definition; any other
@@ -195,22 +211,46 @@ BEGIN
 END $$;
 
 CREATE FUNCTION inventory_validate_sale_consumption() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE l record; loc record; src record; spare_line uuid;
+DECLARE l record; loc record; src record; spare_line uuid; link uuid; station_department uuid;
 BEGIN
   IF NEW.reversed_by IS NOT NULL OR NEW.reversed_role IS NOT NULL OR NEW.reversed_at IS NOT NULL OR NEW.reversed_session_id IS NOT NULL THEN
     RAISE EXCEPTION 'SALE_CONSUMPTION_INVALID: a consumption is written un-reversed';
   END IF;
   NEW.actor_role := inventory_sale_actor_role(NEW.actor_id, NEW.branch_id, NEW.cause);
-  IF NEW.session_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM user_session WHERE id = NEW.session_id AND user_id = NEW.actor_id) THEN
-    RAISE EXCEPTION 'SALE_ACTOR_INVALID: session % is not the actor''s', NEW.session_id;
+  -- 17.9: the actor's own session, not revoked, not past idle or absolute expiry (the route's session test).
+  IF NEW.session_id IS NOT NULL AND NOT EXISTS (
+       SELECT 1 FROM user_session WHERE id = NEW.session_id AND user_id = NEW.actor_id AND revoked_at IS NULL
+         AND clock_timestamp() < idle_expires_at AND clock_timestamp() < absolute_expires_at) THEN
+    RAISE EXCEPTION 'SALE_ACTOR_INVALID: session % is not a live session of the actor', NEW.session_id;
   END IF;
   -- The line is Ready now with this sequence; a deal line is never consumed (its parts are).
-  SELECT line_kind, menu_item_size_id, ready_seq, status INTO l FROM pos_order_line WHERE id = NEW.order_line_id;
+  SELECT line_kind, menu_item_size_id, ready_seq, status, quantity, department_id, ready_by,
+         pos_line_cancelled_quantity(id) AS cancelled INTO l FROM pos_order_line WHERE id = NEW.order_line_id;
   IF l.line_kind = 'DEAL' OR l.menu_item_size_id <> NEW.menu_item_size_id THEN
     RAISE EXCEPTION 'SALE_LINE_INVALID: line % is a deal line or of another size', NEW.order_line_id;
   END IF;
   IF l.status IS DISTINCT FROM 'READY' OR l.ready_seq <> NEW.ready_seq THEN
     RAISE EXCEPTION 'SALE_LINE_NOT_READY: line % is not Ready with sequence %', NEW.order_line_id, NEW.ready_seq;
+  END IF;
+  -- 17.4 (b): the quantity left on the line (POS-5: quantity less what was cancelled).
+  IF NEW.quantity <> l.quantity - l.cancelled THEN
+    RAISE EXCEPTION 'SALE_LINE_INVALID: quantity % is not the % left on line %', NEW.quantity, l.quantity - l.cancelled, NEW.order_line_id;
+  END IF;
+  -- 17.4 (d): the actor is who made the line Ready.
+  IF l.ready_by IS DISTINCT FROM NEW.actor_id THEN
+    RAISE EXCEPTION 'SALE_ACTOR_INVALID: user % did not make line % Ready', NEW.actor_id, NEW.order_line_id;
+  END IF;
+  -- 17.4 (e): a department screen acts only for its own department's lines.
+  IF NEW.actor_role = 'STATION' THEN
+    SELECT pos_department_id INTO station_department FROM app_user WHERE id = NEW.actor_id;
+    IF station_department IS DISTINCT FROM l.department_id THEN
+      RAISE EXCEPTION 'SALE_ACTOR_INVALID: the screen of another department may not consume line %', NEW.order_line_id;
+    END IF;
+  END IF;
+  -- 17.4 (a), P6-3: the location is the stock link of the line's (ticket's) department now; NO_LOCATION exactly when it has none.
+  SELECT d.stock_location_id INTO link FROM pos_department d WHERE d.id = l.department_id;
+  IF NEW.location_id IS DISTINCT FROM link THEN
+    RAISE EXCEPTION 'SALE_LOCATION_INVALID: location % is not the stock link of line %''s department', NEW.location_id, NEW.order_line_id;
   END IF;
   IF NEW.location_id IS NOT NULL THEN
     SELECT branch_id, location_type INTO loc FROM stock_location WHERE id = NEW.location_id FOR SHARE;
@@ -251,8 +291,10 @@ BEGIN
     RAISE EXCEPTION 'SALE_CONSUMPTION_IMMUTABLE: a consumption changes only once, by its take-back';
   END IF;
   NEW.reversed_role := inventory_sale_actor_role(NEW.reversed_by, NEW.branch_id, 'TAKE_BACK');
-  IF NEW.reversed_session_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM user_session WHERE id = NEW.reversed_session_id AND user_id = NEW.reversed_by) THEN
-    RAISE EXCEPTION 'SALE_ACTOR_INVALID: session % is not the actor''s', NEW.reversed_session_id;
+  IF NEW.reversed_session_id IS NOT NULL AND NOT EXISTS (
+       SELECT 1 FROM user_session WHERE id = NEW.reversed_session_id AND user_id = NEW.reversed_by AND revoked_at IS NULL
+         AND clock_timestamp() < idle_expires_at AND clock_timestamp() < absolute_expires_at) THEN
+    RAISE EXCEPTION 'SALE_ACTOR_INVALID: session % is not a live session of the actor', NEW.reversed_session_id;
   END IF;
   SELECT status, ready_seq INTO l FROM pos_order_line WHERE id = OLD.order_line_id;
   IF l.status IS DISTINCT FROM 'NEW' OR l.ready_seq <> OLD.ready_seq THEN
@@ -358,11 +400,14 @@ CREATE TRIGGER sale_movement_no_update BEFORE UPDATE OR DELETE ON sale_movement
 CREATE TRIGGER sale_movement_no_truncate BEFORE TRUNCATE ON sale_movement
   FOR EACH STATEMENT EXECUTE FUNCTION inventory_reject_history_mutation();
 
--- At COMMIT: every SALE / SALE_REVERSAL movement has its link.
+-- At COMMIT: every SALE / SALE_REVERSAL movement has its link and (17.10) its audit row.
 CREATE FUNCTION inventory_check_sale_movement_linked() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM sale_movement WHERE movement_id = NEW.id) THEN
     RAISE EXCEPTION 'SALE movement % is not linked to a consumption', NEW.id;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM stock_movement_audit WHERE stock_movement_id = NEW.id) THEN
+    RAISE EXCEPTION 'SALE movement % has no audit row', NEW.id;
   END IF;
   RETURN NULL;
 END $$;
@@ -371,10 +416,23 @@ CREATE CONSTRAINT TRIGGER stock_movement_sale_linked AFTER INSERT ON stock_movem
   EXECUTE FUNCTION inventory_check_sale_movement_linked();
 
 -- At COMMIT: a consumption has movement_count SALE links and its parts; a
--- reversed one has a reversal for every SALE.
+-- reversed one has a reversal for every SALE. 17.4 (c): the add-on parts of a
+-- DEDUCTED / NO_RECIPE consumption are exactly the line's add-ons, quantity 1
+-- each (pos_order_line_addon has one row per add-on and unit).
 CREATE FUNCTION inventory_check_sale_consumption_complete() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE sales int; reversals int; parts int; missing int; size_missing boolean;
+DECLARE sales int; reversals int; parts int; missing int; size_missing boolean; addons_differ boolean;
 BEGIN
+  IF NEW.kind IN ('DEDUCTED', 'NO_RECIPE') THEN
+    SELECT EXISTS (
+      (SELECT a.addon_id, 1::smallint FROM pos_order_line_addon a WHERE a.line_id = NEW.order_line_id
+       EXCEPT SELECT p.target_id, p.quantity FROM sale_consumption_part p WHERE p.consumption_id = NEW.id AND p.target_kind = 'ADDON')
+      UNION ALL
+      (SELECT p.target_id, p.quantity FROM sale_consumption_part p WHERE p.consumption_id = NEW.id AND p.target_kind = 'ADDON'
+       EXCEPT SELECT a.addon_id, 1::smallint FROM pos_order_line_addon a WHERE a.line_id = NEW.order_line_id)) INTO addons_differ;
+    IF addons_differ THEN
+      RAISE EXCEPTION 'SALE_CONSUMPTION_INCOMPLETE: consumption % does not name exactly the add-ons of its line', NEW.id;
+    END IF;
+  END IF;
   SELECT count(*) FILTER (WHERE direction = 'SALE'), count(*) FILTER (WHERE direction = 'SALE_REVERSAL') INTO sales, reversals
     FROM sale_movement WHERE consumption_id = NEW.id;
   SELECT count(*), count(*) FILTER (WHERE recipe_version_id IS NULL), coalesce(bool_or(part_no = 1 AND recipe_version_id IS NULL), false)
@@ -511,6 +569,15 @@ BEGIN
   EXECUTE replace(src, old_phrase, new_phrase);
 END $$;
 
+-- 17.5: the shape CHECK is rewritten only if it is exactly POS-6's text.
+DO $$
+BEGIN
+  IF (SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c
+      WHERE c.conname = 'stock_movement_check' AND c.conrelid = 'stock_movement'::regclass)
+     IS DISTINCT FROM 'CHECK ((((movement_type = ''OPENING''::text) AND (quantity_delta > (0)::numeric) AND (reason IS NULL)) OR ((movement_type = ''ADJUSTMENT''::text) AND (reason IS NOT NULL)) OR ((movement_type = ANY (ARRAY[''RECEIPT''::text, ''TRANSFER_IN''::text, ''TRANSFER_RETURN''::text, ''PRODUCTION_OUTPUT''::text, ''SALE_REVERSAL''::text])) AND (quantity_delta > (0)::numeric) AND (reason IS NULL)) OR ((movement_type = ANY (ARRAY[''TRANSFER_OUT''::text, ''TRANSFER_EXCESS_OUT''::text, ''PRODUCTION_REVERSAL''::text, ''SALE''::text])) AND (quantity_delta < (0)::numeric) AND (reason IS NULL))))' THEN
+    RAISE EXCEPTION 'stock_movement_check is not the POS-6 definition; another migration changed it: restore by hand';
+  END IF;
+END $$;
 ALTER TABLE stock_movement DROP CONSTRAINT stock_movement_check;
 ALTER TABLE stock_movement ADD CONSTRAINT stock_movement_check CHECK (
   (movement_type = 'OPENING' AND quantity_delta > 0 AND reason IS NULL)
