@@ -56,7 +56,7 @@
 .PARAMETER LoadDemoStaff
   After the Owner and demo data step: add 30 dummy staff logins (Manager, Cashier, Store
   Keeper, Kitchen, Purchaser, one department screen per POS department) and dummy POS data
-  (departments, menu, counters, tables, delivery areas, riders, credit customers). Needs an
+  (departments, menu, counters, tables, delivery areas, riders, credit customers, 200 customers with dummy addresses). Needs an
   Owner and the demo data. Asks twice, hidden, for ONE test password for all 30 staff (not a
   real password); it is given only to that one command and never stored or shown. Running it
   again adds nothing new.

@@ -111,7 +111,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy\laptop-test\tes
   3 Purchaser and 6 department screens (BBQ, Karahi & Handi, Fast Food, Chinese, Drinks, Desserts).
   The list of usernames is printed at the end. Each staff login must choose a new password at the first sign-in.
 - It also adds dummy POS data: the 6 departments, 7 menu categories, 30 menu items with sizes and prices,
-  2 add-on groups, 3 POS counters, 10 tables, 5 delivery areas, 6 riders, 5 credit (udhaar) customers,
+  2 add-on groups, 3 POS counters, 10 tables, 5 delivery areas, 6 riders, 5 credit (udhaar) customers, 200 ordinary customers with dummy Karachi addresses (in the customer note),
   and the payment methods Card, JazzCash and Easypaisa (Cash and Credit are added by themselves).
 - Running it again adds nothing new. Recipes are not added (they need Owner approval in the app).
 
