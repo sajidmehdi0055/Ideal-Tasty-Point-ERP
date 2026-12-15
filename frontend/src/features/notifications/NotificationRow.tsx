@@ -6,10 +6,12 @@ import { ApprovalActions } from './ApprovalActions';
 import { relativeTime, resolutionText, resolutionTone, safeLink } from './format';
 import { useNotifications } from './NotificationsProvider';
 import { RecipeNotificationActions } from './RecipeNotificationActions';
-import { ACTION_PERMISSION, CREDIT_APPROVAL_EVENT, RECIPE_APPROVAL_EVENT, type Notification, type NotificationChannel } from './types';
+import { ACTION_PERMISSION, CREDIT_APPROVAL_EVENT, POS_APPROVAL_EVENTS, RECIPE_APPROVAL_EVENT, type Notification, type NotificationChannel } from './types';
 
 // POS-3 (pos-3-contract 9.2, 13.8): the credit approval's figures and buttons load with their own small chunk.
 const CreditNotificationActions = lazy(async () => ({ default: (await import('../pos/pay')).CreditNotificationActions }));
+// POS-5 (pos-5-contract 14.6): discount / cancel / refund approvals — Approve opens the decision dialog (fresh read).
+const ApprovalNotificationActions = lazy(async () => ({ default: (await import('../pos/pay')).ApprovalNotificationActions }));
 
 interface NotificationRowProps {
   notification: Notification;
@@ -38,6 +40,7 @@ export function NotificationRow({ notification, channel, onNavigate, compact = f
   const showButtons = !hideActions && notification.resolved_at === null && notification.actions.length > 0 && permission !== undefined && can(permission);
   const credit = notification.event_type === CREDIT_APPROVAL_EVENT;
   const recipe = notification.event_type === RECIPE_APPROVAL_EVENT;
+  const posApproval = POS_APPROVAL_EVENTS.includes(notification.event_type);
 
   const open = () => {
     if (unread) void live?.markRead({ ids: [notification.id] });
@@ -87,6 +90,10 @@ export function NotificationRow({ notification, channel, onNavigate, compact = f
             </Suspense>
           ) : showButtons && recipe ? (
             <RecipeNotificationActions notification={notification} channel={channel} onNavigate={onNavigate} />
+          ) : showButtons && posApproval ? (
+            <Suspense fallback={null}>
+              <ApprovalNotificationActions requestId={notification.entity_id} notificationId={notification.id} channel={channel} onOpen={open} />
+            </Suspense>
           ) : showButtons ? (
             <ApprovalActions notification={notification} channel={channel} onOpen={open} autoStart={autoStart} />
           ) : null}

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
-import { withTransaction } from '../../inventory/persistence/transaction.js';
+import { withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { appendOutboxEvent } from '../../platform/outbox/outbox-writer.js';
 import { appendPosChanges } from '../../platform/outbox/data-change-writer.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
@@ -16,7 +16,8 @@ import type { HandoverInput } from '../domain/rider-schemas.js';
 import type { RiderRow, RiderSlip } from '../domain/rider-types.js';
 import { paisa } from '../domain/schemas.js';
 import { lockOwnOpenShift, type ShiftRow } from './bill-write.js';
-import { chargeNow } from './delivery-charge.js';
+import { readOrderMoney } from './pos5-sql.js';
+import { approvalPending } from './pos5-common.js';
 import { appendMoneyAudit, drawDocNumber } from './money-audit.js';
 import { readOrderCards, readOrderRow } from './order-sql.js';
 import { lockOrderTickets, markDoneInTransaction, openTicketsOf } from './order-write.js';
@@ -59,7 +60,7 @@ async function answerOf(client: Db, auth: AuthContext, slipId: string, versions:
 }
 
 export async function handOver(pool: Pool, auth: AuthContext, riderId: string, input: HandoverInput, retry: { key: string; hash: string }): Promise<HandoverAnswer> {
-  return mapRiderRace(pool, auth, () => withTransaction(pool, async client => {
+  return mapRiderRace(pool, auth, () => withRetriedTransaction(pool, async client => {
     // (1) the retry identity.
     await client.query({
       name: 'pos4-handover-lock', text: 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
@@ -144,6 +145,18 @@ export async function handOver(pool: Pool, auth: AuthContext, riderId: string, i
         order_ids: pending.map(p => p.order_id),
       });
     }
+    // POS-5 (2.4): no hand-over while an approval request waits, nor of an order cancelled whole.
+    const pos5 = (await client.query<{ order_id: string; approval_id: string | null; cancelled: boolean }>({
+      name: 'pos5-handover-orders-state',
+      text: `SELECT o.id AS order_id, (SELECT a.id FROM pos_approval_request a WHERE a.order_id = o.id AND a.status = 'PENDING') AS approval_id,
+                    EXISTS (SELECT 1 FROM pos_cancellation c WHERE c.order_id = o.id AND c.scope = 'ORDER') AS cancelled
+             FROM pos_order o WHERE o.id = ANY($1::uuid[]) ORDER BY o.id`,
+      values: [ids],
+    })).rows;
+    const cancelled = pos5.find(o => o.cancelled);
+    if (cancelled) throw new AppError(409, 'ORDER_CANCELLED', 'This order is cancelled', { order_ids: pos5.filter(o => o.cancelled).map(o => o.order_id) });
+    const waiting = pos5.find(o => o.approval_id);
+    if (waiting) throw await approvalPending(client, waiting.approval_id!);
     // (7) the tickets (POS-2 Done): not Ready without the confirmation -> ORDER_NOT_READY with every order's open tickets.
     const tickets = await lockOrderTickets(client, ids);
     const ticketsOf = (orderId: string) => tickets.filter(t => t.order_id === orderId);
@@ -164,7 +177,11 @@ export async function handOver(pool: Pool, auth: AuthContext, riderId: string, i
     })).rows[0];
     const tax: TaxSetting | null = setting?.tax_mode ? { mode: setting.tax_mode, rate: setting.tax_rate!, label: setting.tax_label! } : null;
     const bills = new Map<string, ReturnType<typeof computeBill>>();
-    for (const order of orders.filter(o => !o.paid)) bills.set(order.id, computeBill(order.items_total, tax, await chargeNow(client, order.id)));
+    for (const order of orders.filter(o => !o.paid)) {
+      // POS-5 (2.2 notes): the snapshot is the bill after cancellations and discount, read after the order lock.
+      const now = await readOrderMoney(client, order.id);
+      bills.set(order.id, computeBill(order.items_total, tax, now.delivery, now.cancelled, now.discount));
+    }
     // (9) the change: never more than the giver's drawer.
     if (shift) {
       const drawer = (await client.query<{ n: string }>({
@@ -196,13 +213,13 @@ export async function handOver(pool: Pool, auth: AuthContext, riderId: string, i
       const bill = bills.get(order.id) ?? null;
       const handoverId = randomUUID();
       const dueAt = (await client.query<{ due_at: string }>({
-        name: 'pos4-insert-handover',
+        name: 'pos5-insert-handover',
         text: `INSERT INTO pos_rider_handover (id, branch_id, slip_id, rider_id, order_id, business_day_id, delivery_area_id, return_minutes, paid_before,
-                 subtotal, delivery_charge, tax_mode, tax_rate, tax_label, tax_amount, amount_due)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING ${ts('due_at')} AS due_at`,
+                 subtotal, delivery_charge, tax_mode, tax_rate, tax_label, tax_amount, amount_due, cancelled_total, discount_total)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING ${ts('due_at')} AS due_at`,
         values: [handoverId, auth.branchId, slipId, riderId, order.id, day.id, area.id, area.return_minutes, order.paid,
           bill?.subtotal ?? null, bill?.delivery_charge ?? null, bill ? tax?.mode ?? null : null, bill ? tax?.rate ?? null : null,
-          bill ? tax?.label ?? null : null, bill?.tax_amount ?? null, bill?.total ?? '0.00'],
+          bill ? tax?.label ?? null : null, bill?.tax_amount ?? null, bill?.total ?? '0.00', bill?.cancelled_total ?? '0.00', bill?.discount_total ?? '0.00'],
       })).rows[0]!.due_at;
       // 9.1 / 9.2: the "rider late" alert, not due before due_at (the time comes from the database).
       await appendOutboxEvent(client, {

@@ -348,7 +348,7 @@ describe('PUR-1 database (real PostgreSQL)', () => {
     const before = await dump(schema);
     const base = await make('pur1base', PREVIOUS);
     const full = await make('pur1full');
-    // Later slices (PUR-2 onwards) roll back first; their Down has no data to refuse here.
+    // Later slices (PUR-2, POS-5 onwards) roll back first; their Down has no data to refuse here.
     await runAuthoritativeMigrateDownTo(connectionString, full, PUR1_MIGRATION);
     const pool = new Pool({ connectionString, options: `-c search_path=${full}`, max: 2 });
     const basePool = new Pool({ connectionString, options: `-c search_path=${base}`, max: 2 });

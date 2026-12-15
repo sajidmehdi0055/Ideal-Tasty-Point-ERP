@@ -1,7 +1,7 @@
 import type { CurrentUser } from '../../../lib/auth-types';
 import type { LiveEvent } from '../../../lib/live';
 import { fakeUser } from '../../../test/auth';
-import type { KdsBoard, KdsTicket, KdsTicketLine } from '../types';
+import type { KdsBoard, KdsTicket } from '../types';
 
 /**
  * Typed fixtures of the department screen (pos-2-contract 6.2, 6.11) — they
@@ -14,7 +14,10 @@ export const SERVER_TIME = '2026-12-13T12:00:00.000Z';
 export const PIZZA = { id: 'd1', name: 'Pizza' };
 export const DRINKS = { id: 'dep-drinks', name: 'Cold drinks' };
 
-export function kdsLine(overrides: Partial<KdsTicketLine> = {}): KdsTicketLine {
+/** A ticket line with the POS-5 fields (nothing cancelled, no spare). */
+export type KdsCardLine = NonNullable<KdsTicket['lines']>[number];
+
+export function kdsLine(overrides: Partial<KdsCardLine> = {}): KdsCardLine {
   return {
     id: 'line-1',
     kind: 'ITEM',
@@ -29,6 +32,11 @@ export function kdsLine(overrides: Partial<KdsTicketLine> = {}): KdsTicketLine {
     addons: [{ name: 'Extra cheese', name_ur: 'اضافی پنیر' }],
     instruction: 'No onion',
     status: 'NEW',
+    cancelled_quantity: 0,
+    spare_available: null,
+    from_spare: false,
+    // The server's answer (pos-5-contract 20 d): a plain Ready may be taken back; a NEW line has nothing to take back.
+    takeback_allowed: (overrides.status ?? 'NEW') === 'READY' && !overrides.from_spare && !((overrides.cancelled_quantity ?? 0) > 0),
     ...overrides,
   };
 }
@@ -46,6 +54,7 @@ export function kdsTicket(overrides: Partial<KdsTicket> = {}): KdsTicket {
     department_name: PIZZA.name,
     batch_no: 1,
     status: 'NEW',
+    cancel_alert: false,
     order_done: false,
     sent_at: '2026-12-13T11:55:00.000Z',
     ready_at: null,
@@ -81,6 +90,7 @@ export function kdsBoard(overrides: Partial<KdsBoard> = {}): KdsBoard {
     open: [kdsTicket()],
     recent_ready: [],
     truncated: false,
+    spares: [],
     ...overrides,
   };
 }

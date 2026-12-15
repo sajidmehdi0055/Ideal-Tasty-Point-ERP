@@ -88,6 +88,8 @@ export const chargeChangeSchema = z.object({
   delivery_charge: upTo100k('Delivery charge'),
   expected_delivery_charge: moneyZero,
   reason: requiredNote(3, 200, 'Reason'),
+  /** POS-5 (pos-5-contract.md 6.16, re-check N-1): "I know an unpaid bill was printed" (a decrease after a print). */
+  printed_bill_ack: z.boolean().optional(),
 }).strict();
 export type ChargeChangeInput = z.infer<typeof chargeChangeSchema>;
 

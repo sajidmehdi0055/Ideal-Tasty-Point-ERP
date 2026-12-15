@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import { hasPermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { toPage, type Page } from '../../inventory/domain/paging.js';
-import { readerFor, withTransaction } from '../../inventory/persistence/transaction.js';
+import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { appendOutboxEvent } from '../../platform/outbox/outbox-writer.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { computeBill, money, signedPaisa, splitBalance, type BillFigures } from '../domain/bill-math.js';
@@ -20,7 +20,7 @@ import { CREDIT_REQUEST_SELECT, readCreditRequest } from './credit-request-sql.j
 import { readCustomerRow } from './customer-store.js';
 import { appendMoneyAudit, drawDocNumber, userName } from './money-audit.js';
 import { publishOrderRow } from './order-publish.js';
-import { chargeNow } from './delivery-charge.js';
+import { readOrderMoney } from './pos5-sql.js';
 import { billReceipt, readBill, readBillOfOrder } from './receipt-sql.js';
 
 /**
@@ -159,7 +159,7 @@ export interface DecisionAnswer { credit_request: CreditRequest; bill?: Bill; re
 /** 2.4 "Credit request decision": Approve writes the bill in the CASHIER's shift exactly as planned; Reject leaves the order unpaid. */
 export async function decideCreditRequest(pool: Pool, auth: AuthContext, id: string, decision: 'APPROVE' | 'REJECT', note: string | null): Promise<DecisionAnswer> {
   let staleAnswer: AppError | null = null;
-  return mapStaleRace(() => withTransaction(pool, async client => {
+  return mapStaleRace(() => withRetriedTransaction(pool, async client => {
     const head = await readHead(client, auth.branchId, id, false);
     if (!head) throw creditRequestNotFound();
     if (head.requested_by === auth.userId) throw new AppError(403, 'OWN_CREDIT_REQUEST', 'Nobody decides his own credit request');
@@ -187,7 +187,9 @@ export async function decideCreditRequest(pool: Pool, auth: AuthContext, id: str
     }
     const context = await readBillContext(client, auth.branchId);
     // POS-4 (5.1): with the order's delivery charge now (it cannot change while the request waits, 5.6).
-    const figures = computeBill(order.items_total, context.settings.tax, await chargeNow(client, request.order_id));
+    // POS-5 (5.1): with the value cancelled and the discount now (neither can change while the request waits).
+    const now = await readOrderMoney(client, request.order_id);
+    const figures = computeBill(order.items_total, context.settings.tax, now.delivery, now.cancelled, now.discount);
     if (paisa(figures.total) !== paisa(request.bill_total)) {
       throw new AppError(409, 'CREDIT_REQUEST_STALE', 'The bill total changed since the request; ask the cashier to send it again', {
         reason: 'BILL_TOTAL_CHANGED', bill_total_now: figures.total, credit_request: await readCreditRequest(client, auth.branchId, id),
@@ -264,7 +266,7 @@ export async function decideCreditRequest(pool: Pool, auth: AuthContext, id: str
 
 /** Withdraw (9.2 point 5): the requester only; CANCELLED (WITHDRAWN). */
 export async function withdrawCreditRequest(pool: Pool, auth: AuthContext, id: string): Promise<CreditRequest> {
-  return withTransaction(pool, async client => {
+  return withRetriedTransaction(pool, async client => {
     const head = await readHead(client, auth.branchId, id, false);
     if (!head || head.requested_by !== auth.userId) throw creditRequestNotFound();
     await lockOrder(client, head.order_id);

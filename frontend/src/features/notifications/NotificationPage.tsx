@@ -7,12 +7,14 @@ import { getNotification } from './api';
 import { safeLink } from './format';
 import { NotificationRow } from './NotificationRow';
 import { useNotifications } from './NotificationsProvider';
-import { CREDIT_APPROVAL_EVENT, RECIPE_APPROVAL_EVENT, waitingLinesOf, type Notification } from './types';
+import { CREDIT_APPROVAL_EVENT, POS_APPROVAL_EVENTS, RECIPE_APPROVAL_EVENT, waitingLinesOf, type Notification } from './types';
 
 // POS-3 (pos-3-contract 9.2 step 3, 13.8; review M-2): the credit request read fresh, never decided on load.
 const FreshCreditRequest = lazy(async () => ({ default: (await import('../pos/pay')).FreshCreditRequest }));
 // RCP-1 (rcp-1-prd-0-contract 10, 12.4): the recipe change read fresh, never decided on load.
 const RecipeReviewPanel = lazy(async () => ({ default: (await import('../recipes')).RecipeReviewPanel }));
+// POS-5 (pos-5-contract 7.2): a discount / cancel / refund request read fresh, never decided on load.
+const FreshApprovalRequest = lazy(async () => ({ default: (await import('../pos/pay')).FreshApprovalRequest }));
 
 const OPEN_LABEL: Record<Notification['entity_type'], string> = {
   REQUISITION: 'Open demand',
@@ -22,6 +24,10 @@ const OPEN_LABEL: Record<Notification['entity_type'], string> = {
   POS_CREDIT_REQUEST: 'Open credit approvals',
   POS_RIDER_HANDOVER: 'Open riders',
   RECIPE_CHANGE: 'Open recipe approvals',
+  POS_APPROVAL_REQUEST: 'Open approvals',
+  POS_BUSINESS_DAY: 'Open day report',
+  POS_RIDER_WRITEOFF: 'Open riders',
+  POS_REFUND: 'Open day report',
 };
 
 /**
@@ -70,11 +76,12 @@ export function NotificationPage() {
   const lines = waitingLinesOf(notification);
   const credit = notification.event_type === CREDIT_APPROVAL_EVENT;
   const recipe = notification.event_type === RECIPE_APPROVAL_EVENT;
+  const posApproval = POS_APPROVAL_EVENTS.includes(notification.event_type);
 
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <Card className="overflow-hidden p-0">
-        {!credit && !recipe && fromPush && intent === 'approve' && notification.resolved_at === null ? (
+        {!credit && !recipe && !posApproval && fromPush && intent === 'approve' && notification.resolved_at === null ? (
           <p role="note" className="border-b border-line bg-canvas-muted px-4 py-2 text-[13px] text-ink-secondary">
             Check the lines below, then tap Approve.
           </p>
@@ -83,7 +90,7 @@ export function NotificationPage() {
           notification={notification}
           channel={fromPush ? 'PUSH' : 'CENTRE'}
           autoStart={fromPush && intent === 'reject' ? 'reject' : undefined}
-          hideActions={credit || recipe}
+          hideActions={credit || recipe || posApproval}
         />
         {recipe && notification.resolved_at === null ? (
           <div className="border-t border-line p-3">
@@ -92,6 +99,17 @@ export function NotificationPage() {
                 versionId={typeof notification.payload.version_id === 'string' ? notification.payload.version_id : notification.entity_id}
                 notification={{ id: notification.id, channel: fromPush ? 'PUSH' : 'CENTRE' }}
                 intro={intent === 'approve' || intent === 'reject' ? 'This is the change as it is now. Check it, then tap Approve or Reject.' : undefined}
+              />
+            </Suspense>
+          </div>
+        ) : null}
+        {posApproval && notification.resolved_at === null ? (
+          <div className="border-t border-line p-3">
+            <Suspense fallback={<p className="px-1 text-[13px] text-ink-muted">Reading the request…</p>}>
+              <FreshApprovalRequest
+                requestId={notification.entity_id}
+                notification={{ id: notification.id, channel: fromPush ? 'PUSH' : 'CENTRE' }}
+                intro={intent === 'approve' || intent === 'reject' ? 'These are the figures now. Check them, then decide.' : undefined}
               />
             </Suspense>
           </div>

@@ -1,6 +1,29 @@
-import { apiClient } from '../../lib/api-client';
+import { ApiError, apiClient, getAccessToken, refreshSession } from '../../lib/api-client';
 import { getPage, queryString, type PageResult } from '../../lib/paging';
 import type {
+  ApprovalDecisionBody,
+  ApprovalKind,
+  ApprovalRequest,
+  ApprovalStatus,
+  CancelInput,
+  CancelResult,
+  DayReport,
+  Money,
+  DayReportSection,
+  DebtPaymentBody,
+  DecisionResult,
+  DiscountInput,
+  DiscountResult,
+  Refund,
+  RefundBrief,
+  RefundInput,
+  RefundReceipt,
+  RefundResult,
+  RiderDebtPayment,
+  RiderDebtReceipt,
+  RiderWriteoff,
+  Spare,
+  WriteoffBody,
   CloseDayBody,
   DeliveryArea,
   DeliveryAreaInput,
@@ -501,4 +524,142 @@ export async function listRiderReceipts(query: { day_id?: string; rider_id?: str
 /** 6.8: a reprint ("DUPLICATE", not counted). */
 export function getRiderReceipt(receiptId: string): Promise<RiderReceipt> {
   return apiClient.get<RiderReceipt>(`/api/pos/rider-receipts/${id(receiptId)}`);
+}
+
+// ---------------------------------------------------------------------------
+// POS-5 (docs/engineering/pos-5-contract.md 6.4 – 6.16): discounts,
+// cancellations, refunds of paid bills, approval requests, spares, the rider
+// write-off and debt, the recorded unpaid-bill print, the day-close report.
+// `Idempotency-Key` on the five money POSTs (6.1); the browser makes a new key
+// whenever the dialog's body changes (POS-3 13.9).
+// ---------------------------------------------------------------------------
+
+/** 6.4.0: `201 { discount, order }` given directly, `202 { approval_request, order }` asked. */
+export function giveDiscount(orderId: string, body: DiscountInput, idempotencyKey: string): Promise<DiscountResult> {
+  return apiClient.post<DiscountResult>(`/api/pos/orders/${id(orderId)}/discounts`, body, withKey(idempotencyKey));
+}
+/** 6.4.1: remove an ACTIVE discount (raises the bill; a reason, no approval). */
+export function removeDiscount(discountId: string, reason: string): Promise<{ order: PosOrder }> {
+  return apiClient.post<{ order: PosOrder }>(`/api/pos/discounts/${id(discountId)}/remove`, { reason });
+}
+/** 6.5: `201 { cancellation, order }` cancelled directly, `202 { approval_request, order }` asked. */
+export function cancelOrderItems(orderId: string, body: CancelInput, idempotencyKey: string): Promise<CancelResult> {
+  return apiClient.post<CancelResult>(`/api/pos/orders/${id(orderId)}/cancellations`, body, withKey(idempotencyKey));
+}
+/** 6.6: `201 { refund, receipt, order }` refunded directly, `202 { approval_request, order }` asked. */
+export function refundBill(billId: string, body: RefundInput, idempotencyKey: string): Promise<RefundResult> {
+  return apiClient.post<RefundResult>(`/api/pos/bills/${id(billId)}/refunds`, body, withKey(idempotencyKey));
+}
+/** 6.6: a refund and its slip (a reprint is "DUPLICATE", not counted). */
+export function getRefund(refundId: string): Promise<{ refund: Refund; receipt: RefundReceipt }> {
+  return apiClient.get<{ refund: Refund; receipt: RefundReceipt }>(`/api/pos/refunds/${id(refundId)}`);
+}
+export async function listRefunds(query: { day_id?: string; limit?: number; cursor?: string | null } = {}): Promise<PageResult<RefundBrief>> {
+  const result = await getPage<RefundBrief>(`/api/pos/refunds${queryString({ ...query })}`);
+  return { rows: result.rows, nextCursor: result.nextCursor };
+}
+
+// --- Approval requests (6.7) ---------------------------------------------------
+export interface ApprovalListQuery {
+  status?: ApprovalStatus | undefined;
+  kind?: ApprovalKind | undefined;
+  limit?: number | undefined;
+  cursor?: string | null | undefined;
+}
+/** PENDING oldest first (the default), others newest first; without `now`. */
+export async function listApprovalRequests(query: ApprovalListQuery = {}): Promise<PageResult<ApprovalRequest>> {
+  const result = await getPage<ApprovalRequest>(`/api/pos/approval-requests${queryString({ ...query })}`);
+  return { rows: result.rows, nextCursor: result.nextCursor };
+}
+/** 7.2: read fresh; an approver of its kind gets `now` (the figures now, the drawer, each line's stage, stale). */
+export function getApprovalRequest(requestId: string): Promise<ApprovalRequest> {
+  return apiClient.get<ApprovalRequest>(`/api/pos/approval-requests/${id(requestId)}`);
+}
+/** 6.7: with the P1a headers when the decision comes from a notification. */
+export function decideApprovalRequest(requestId: string, body: ApprovalDecisionBody, notification?: { id: string; channel: string }): Promise<DecisionResult> {
+  return apiClient.post<DecisionResult>(
+    `/api/pos/approval-requests/${id(requestId)}/decision`,
+    body,
+    notification ? { headers: { 'X-Notification-Id': notification.id, 'X-Notification-Channel': notification.channel } } : {},
+  );
+}
+export function withdrawApprovalRequest(requestId: string): Promise<{ approval_request: ApprovalRequest; order: PosOrder }> {
+  return apiClient.post<{ approval_request: ApprovalRequest; order: PosOrder }>(`/api/pos/approval-requests/${id(requestId)}/withdraw`, {});
+}
+
+// --- Spares (6.13), the unpaid-bill print (6.15) ----------------------------------
+export function wasteSpare(spareId: string, reason: string): Promise<{ spare: Spare }> {
+  return apiClient.post<{ spare: Spare }>(`/api/pos/spares/${id(spareId)}/waste`, { reason });
+}
+export function listSpares(query: { day_id?: string; status?: Spare['status'] } = {}): Promise<Spare[]> {
+  return apiClient.get<Spare[]>(`/api/pos/spares${queryString({ ...query })}`);
+}
+/** 6.15: every unpaid-bill print goes through this route (recorded with the total printed, M-3). */
+export function printUnpaidBill(orderId: string): Promise<{ receipt: Receipt }> {
+  return apiClient.post<{ receipt: Receipt }>(`/api/pos/orders/${id(orderId)}/unpaid-bill/print`, {});
+}
+
+// --- Rider write-off and debt (6.9, 6.14) -------------------------------------------
+export function writeOffRider(riderId: string, body: WriteoffBody, idempotencyKey: string): Promise<{ writeoff: RiderWriteoff; rider: RiderRow }> {
+  return apiClient.post<{ writeoff: RiderWriteoff; rider: RiderRow }>(`/api/pos/riders/${id(riderId)}/writeoffs`, body, withKey(idempotencyKey));
+}
+export async function listRiderWriteoffs(query: { day_id?: string; rider_id?: string; limit?: number; cursor?: string | null } = {}): Promise<PageResult<RiderWriteoff>> {
+  const result = await getPage<RiderWriteoff>(`/api/pos/rider-writeoffs${queryString({ ...query })}`);
+  return { rows: result.rows, nextCursor: result.nextCursor };
+}
+export function payRiderDebt(
+  riderId: string,
+  body: DebtPaymentBody,
+  idempotencyKey: string,
+): Promise<{ payment: RiderDebtPayment; receipt: RiderDebtReceipt; rider: RiderRow }> {
+  return apiClient.post<{ payment: RiderDebtPayment; receipt: RiderDebtReceipt; rider: RiderRow }>(`/api/pos/riders/${id(riderId)}/debt-payments`, body, withKey(idempotencyKey));
+}
+export function getRiderDebt(riderId: string): Promise<{ debt: Money; writeoffs: RiderWriteoff[]; payments: RiderDebtPayment[] }> {
+  return apiClient.get<{ debt: Money; writeoffs: RiderWriteoff[]; payments: RiderDebtPayment[] }>(`/api/pos/riders/${id(riderId)}/debt`);
+}
+export function getRiderDebtPayment(paymentId: string): Promise<{ payment: RiderDebtPayment; receipt: RiderDebtReceipt }> {
+  return apiClient.get<{ payment: RiderDebtPayment; receipt: RiderDebtReceipt }>(`/api/pos/rider-debt-payments/${id(paymentId)}`);
+}
+
+// --- The day-close report (6.11) ------------------------------------------------
+/** Without `day_id`: the OPEN day ("so far"), else the newest closed. */
+export function getDayReport(dayId?: string | null): Promise<DayReport> {
+  return apiClient.get<DayReport>(`/api/pos/reports/day${queryString({ day_id: dayId ?? undefined })}`);
+}
+export function dayReportCsvPath(dayId: string, section: DayReportSection): string {
+  return `/api/pos/reports/day.csv${queryString({ day_id: dayId, section })}`;
+}
+/**
+ * 6.11: one section's CSV as a file. The JSON client cannot read a CSV body, so this one request goes through
+ * `fetch` with the same bearer token (one refresh on an expired token).
+ */
+export async function downloadDayCsv(dayId: string, section: DayReportSection): Promise<{ blob: Blob; filename: string }> {
+  const path = dayReportCsvPath(dayId, section);
+  const attempt = async () => {
+    const token = getAccessToken();
+    return fetch(path, { method: 'GET', headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  };
+  let response: Response;
+  try {
+    response = await attempt();
+    if (response.status === 401) {
+      await refreshSession();
+      response = await attempt();
+    }
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError(0, 'NETWORK_ERROR', 'The server could not be reached. Check the network and try again.');
+  }
+  if (!response.ok) {
+    let body: { error?: string; message?: string } = {};
+    try {
+      body = (await response.json()) as typeof body;
+    } catch {
+      // not JSON
+    }
+    throw new ApiError(response.status, body.error ?? 'UNKNOWN_ERROR', body.message ?? 'The CSV could not be made.', undefined, body as Record<string, unknown>);
+  }
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const match = /filename="([^"]+)"/.exec(disposition);
+  return { blob: await response.blob(), filename: match?.[1] ?? `day-${section}.csv` };
 }

@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
-import { withTransaction } from '../../inventory/persistence/transaction.js';
+import { withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { appendMenuChange } from '../../platform/outbox/data-change-writer.js';
 import { menuLiveFields } from '../domain/live.js';
 import type { Versioned } from '../domain/types.js';
@@ -29,7 +29,7 @@ export async function menuWrite<T>(
   pool: Pool, auth: AuthContext, work: (client: PoolClient, menuVersion: string) => Promise<T | Unchanged<T>>,
 ): Promise<Versioned<T>> {
   try {
-    return await mapDuplicates(() => withTransaction(pool, async client => {
+    return await mapDuplicates(() => withRetriedTransaction(pool, async client => {
       const menuVersion = await raiseMenuVersion(client, auth.branchId);
       const value = await work(client, menuVersion);
       if (value instanceof Unchanged) throw new RollBackUnchanged(value.value);
@@ -51,7 +51,7 @@ export async function writeMenuChange(client: PoolClient, branchId: string, menu
 /** A counter or table write: no menu version, no live change (contract 5.4, 6.1). Same Unchanged rule. */
 export async function setupWrite<T>(pool: Pool, work: (client: PoolClient) => Promise<T | Unchanged<T>>): Promise<T> {
   try {
-    return await mapDuplicates(() => withTransaction(pool, async client => {
+    return await mapDuplicates(() => withRetriedTransaction(pool, async client => {
       const value = await work(client);
       if (value instanceof Unchanged) throw new RollBackUnchanged(value.value);
       return value;

@@ -51,10 +51,13 @@ export class RiderService {
     const auth = requirePermission(context, 'pos.rider.manage');
     return this.repository.createRider(riderCreateSchema.parse(body), auth);
   }
-  patchRider(context: unknown, id: unknown, body: unknown): Promise<RiderRow> {
+  async patchRider(context: unknown, id: unknown, body: unknown): Promise<RiderRow | (RiderRow & { warning: { debt: string } })> {
     const auth = requirePermission(context, 'pos.rider.manage');
     const riderId = idOf(id, riderNotFound);
-    return this.repository.patchRider(riderId, riderPatchSchema.parse(body), auth);
+    const patch = riderPatchSchema.parse(body);
+    const row = await this.repository.patchRider(riderId, patch, auth);
+    // POS-5 (6.14, PKQ-70): switching off a rider who owes from write-offs is allowed, with a warning.
+    return patch.active === false && row.debt !== '0.00' ? { ...row, warning: { debt: row.debt } } : row;
   }
 
   /** 6.6: Idempotency-Key required; hash over HANDOVER:<rider id> and the body as sent. */
@@ -63,7 +66,8 @@ export class RiderService {
     const key = idempotencyKeyOf(keyHeader);
     const riderId = idOf(id, riderNotFound);
     const input = handoverSchema.parse(body);
-    return this.repository.handOver(riderId, input, { key, hash: requestHash(`HANDOVER:${riderId}`, body) }, auth)
+    // 21.6: a refusal 409 APPROVAL_PENDING carries the waiting request in the caller's view.
+    return withCreditView(auth, () => this.repository.handOver(riderId, input, { key, hash: requestHash(`HANDOVER:${riderId}`, body) }, auth))
       .then(answer => ({ ...answer, customer_bills: answer.customer_bills.map(receipt => viewReceipt(auth, receipt)) }));
   }
 

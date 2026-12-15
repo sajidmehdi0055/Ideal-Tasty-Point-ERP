@@ -70,3 +70,14 @@ SELECT to_regclass('pos_bill') IS NOT NULL AND to_regclass('pos_rider') IS NULL 
 SELECT 'A business day is open: close it in POS (Business days) before this update' AS problem
   FROM pos_business_day WHERE status = 'OPEN' LIMIT 1;
 \endif
+
+-- POS-5 upgrade (pos-5-contract.md 2.2 and 16 item 1): the POS-5 migration (202612200010)
+-- must run with no OPEN business day too (orders of a day open at that moment
+-- were made before discounts, cancellations and approvals existed). Read-only:
+-- it asks for the same day close as the POS-3 and POS-4 blocks. Skipped once
+-- POS-5 is installed (pos_discount exists) and on a database without POS-4.
+SELECT to_regclass('pos_rider') IS NOT NULL AND to_regclass('pos_discount') IS NULL AS itp_needs_closed_day_pos5 \gset
+\if :itp_needs_closed_day_pos5
+SELECT 'A business day is open: close it in POS (Business days) before this update' AS problem
+  FROM pos_business_day WHERE status = 'OPEN' LIMIT 1;
+\endif

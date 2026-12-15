@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { hasPermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { likePattern, toPage, type Page } from '../../inventory/domain/paging.js';
-import { readerFor, withTransaction } from '../../inventory/persistence/transaction.js';
+import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { appendPosChanges } from '../../platform/outbox/data-change-writer.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { kdsTicketFields, posOrderFields } from '../domain/order-live.js';
@@ -14,6 +14,14 @@ import type { DayCloseBlockers } from '../domain/pay-types.js';
 import type { DayCloseInput } from '../domain/rider-schemas.js';
 import type { DeliveryArea } from '../domain/rider-types.js';
 import { AREA_COLUMNS, listAreas, listRiderRows, readRidersOut } from './rider-sql.js';
+import { appendOutboxEvent } from '../../platform/outbox/outbox-writer.js';
+import { DAY_CLOSED, dayClosedFacts } from '../domain/approval-events.js';
+import type { ApprovalKind, PendingApprovalBrief } from '../domain/approval-types.js';
+import { publicRequest, readApprovalRequests, readOpenSpares, SPARE_SELECT } from './pos5-sql.js';
+import { useSpare, wasteDaySpares } from './spare-write.js';
+import { ackCancel } from './kds-cancel-ack.js';
+import { userName } from './money-audit.js';
+import type { Spare } from '../domain/approval-types.js';
 import { appendMoneyAudit } from './money-audit.js';
 import { readBillContext } from './bill-write.js';
 import { seedPaymentMethods } from './bill-settings-store.js';
@@ -108,13 +116,35 @@ async function readDayBlockers(db: Db, auth: AuthContext, dayId: string): Promis
     canOverride: hasPermission(auth, 'pos.day.close.override'), canView: hasPermission(auth, 'pos.rider.view'),
   });
   const unpaid = await db.query<OrderRowDb & { n: number }>({
-    name: 'pos4-day-unpaid-orders',
+    name: 'pos5-day-unpaid-orders',
     text: `${ORDER_ROW_SELECT}, count(*) OVER ()::int AS n ${ORDER_ROW_FROM}
-           WHERE o.business_day_id = $1 AND o.paid_at IS NULL AND rh.status IS DISTINCT FROM 'OUT' ORDER BY o.created_at, o.id LIMIT 50`,
+           WHERE o.business_day_id = $1 AND o.paid_at IS NULL AND rh.status IS DISTINCT FROM 'OUT' AND rh.status IS DISTINCT FROM 'WRITTEN_OFF'
+             AND NOT EXISTS (SELECT 1 FROM pos_cancellation cw WHERE cw.order_id = o.id AND cw.scope = 'ORDER')
+           ORDER BY o.created_at, o.id LIMIT 50`,
     values: [dayId],
   });
   const shifts = await openShiftsOfDay(db, dayId);
   const openCount = open.rows[0]?.n ?? 0;
+  // POS-5 (6.10): every PENDING request of the branch (any day's); a Cashier (no approve code) sees the reduced shape (nit).
+  const pendingIds = (await db.query<{ id: string; n: number }>({
+    name: 'pos5-day-pending-requests',
+    text: `SELECT id, count(*) OVER ()::int AS n FROM pos_approval_request WHERE branch_id = $1 AND status = 'PENDING' ORDER BY created_at, id LIMIT 50`,
+    values: [auth.branchId],
+  })).rows;
+  const requests = (await readApprovalRequests(db, pendingIds.map(r => r.id))).map(publicRequest);
+  const approver = (['pos.discount.approve', 'pos.cancel.approve', 'pos.refund.approve'] as const).some(code => hasPermission(auth, code));
+  const own = new Set((await db.query<{ id: string }>({
+    name: 'pos5-own-pending-requests', text: `SELECT id FROM pos_approval_request WHERE branch_id = $1 AND status = 'PENDING' AND requested_by = $2`,
+    values: [auth.branchId, auth.userId],
+  })).rows.map(r => r.id));
+  const briefs: PendingApprovalBrief[] = requests.map(r => ({
+    id: r.id, request_number: r.request_number, kind: r.kind as ApprovalKind, order_number: r.order.order_number, token_no: r.order.token_no,
+    requested_by_name: r.requested_by_name, created_at: r.created_at, own: own.has(r.id),
+  }));
+  const spares: Spare[] = (await db.query<Spare>({
+    name: 'pos5-day-open-spares-list', text: `${SPARE_SELECT} WHERE sp.business_day_id = $1 AND sp.status = 'OPEN' ORDER BY sp.created_at, sp.id LIMIT 200`,
+    values: [dayId],
+  })).rows;
   return {
     openCount,
     blockers: {
@@ -124,6 +154,8 @@ async function readDayBlockers(db: Db, auth: AuthContext, dayId: string): Promis
       // N-2: another cashier's cash out total only for a caller who manages shifts.
       open_shifts: hasPermission(auth, 'pos.shift.manage') ? shifts
         : shifts.map(shift => (shift.cashier_id === auth.userId ? shift : { ...shift, cash_out_total: null })),
+      pending_approvals: { count: pendingIds[0]?.n ?? 0, requests: approver ? requests : briefs },
+      open_spares: { count: spares.length, spares },
     },
   };
 }
@@ -137,10 +169,32 @@ async function mapDayCloseRace<T>(pool: Pool, auth: AuthContext, dayId: string, 
     return await work();
   } catch (error) {
     const message = messageOf(error);
+    if (message !== null && /requests waiting for approval cannot be closed/.test(message)) {
+      // POS-5 (MINOR B): a request committed while the close waited for the day lock.
+      const { blockers } = await readDayBlockers(readerFor(pool), auth, dayId);
+      throw new AppError(409, 'DAY_HAS_PENDING_APPROVALS', 'Requests are waiting for approval: an Owner or Manager must decide them, or the cashier withdraws his own', { blockers });
+    }
     if (message === null || !/names exactly the orders and change out with riders now|closed only with a Manager's confirmation/.test(message)) throw error;
     const { blockers } = await readDayBlockers(readerFor(pool), auth, dayId);
     throw new AppError(409, 'DAY_HAS_RIDERS_OUT', 'What is out with riders changed meanwhile; confirm the list again', { blockers });
   }
+}
+
+/** POS-5 (6.3): DIRECT with the action's approve code, REQUEST with only its request code, else null. */
+function modeOf(auth: AuthContext, action: 'discount' | 'cancel' | 'refund'): 'DIRECT' | 'REQUEST' | null {
+  if (hasPermission(auth, `pos.${action}.approve`)) return 'DIRECT';
+  return hasPermission(auth, `pos.${action}.request`) ? 'REQUEST' : null;
+}
+
+/** POS-5 (6.3): PENDING requests of the kinds the caller may decide, not his own. */
+async function countDecidable(db: Db, auth: AuthContext): Promise<number> {
+  const kinds = (['DISCOUNT', 'CANCEL', 'REFUND'] as const).filter(kind => hasPermission(auth, `pos.${kind.toLowerCase()}.approve`));
+  if (kinds.length === 0) return 0;
+  return (await db.query<{ n: number }>({
+    name: 'pos5-start-pending-approvals',
+    text: `SELECT count(*)::int AS n FROM pos_approval_request WHERE branch_id = $1 AND status = 'PENDING' AND kind = ANY($2::text[]) AND requested_by <> $3`,
+    values: [auth.branchId, kinds, auth.userId],
+  })).rows[0]!.n;
 }
 
 /** Publishes the save's rows (9.3) and returns them with their new versions. */
@@ -192,10 +246,12 @@ export class PgPosOrderRepository implements PosOrderRepository {
     const context = await readBillContext(db, auth.branchId);
     // POS-4 (6.4): the unpaid list of the open day also holds orders carried OUT with riders from closed days.
     const unpaid = day ? (await db.query<{ n: number }>({
-      name: 'pos4-start-unpaid',
+      name: 'pos5-start-unpaid',
       text: `SELECT count(*)::int AS n FROM pos_order o
              WHERE o.branch_id = $2 AND o.paid_at IS NULL
-               AND (o.business_day_id = $1 OR EXISTS (SELECT 1 FROM pos_rider_handover h WHERE h.order_id = o.id AND h.status = 'OUT'))`,
+               AND (o.business_day_id = $1 OR EXISTS (SELECT 1 FROM pos_rider_handover h WHERE h.order_id = o.id AND h.status = 'OUT'))
+               AND NOT EXISTS (SELECT 1 FROM pos_cancellation cw WHERE cw.order_id = o.id AND cw.scope = 'ORDER')
+               AND NOT EXISTS (SELECT 1 FROM pos_rider_handover hw WHERE hw.order_id = o.id AND hw.status = 'WRITTEN_OFF')`,
       values: [day.id, auth.branchId],
     })).rows[0]!.n : 0;
     // POS-4 (6.3): active delivery areas; riders (active, and inactive ones who still owe) for a holder of pos.rider.view.
@@ -206,6 +262,9 @@ export class PgPosOrderRepository implements PosOrderRepository {
       board: { in_kitchen: inKitchen.slice(0, 500), ready: ready.slice(0, 500), truncated },
       my_shift: myShift, payment_methods: [...context.methods.values()].filter(method => method.active), bill_settings: context.settings,
       unpaid_count: unpaid, delivery_areas: areas, ...riders,
+      // POS-5 (6.3): requests the caller may decide; direct / request / nothing per action.
+      pending_approvals: await countDecidable(db, auth),
+      can: { discount: modeOf(auth, 'discount'), cancel: modeOf(auth, 'cancel'), refund: modeOf(auth, 'refund') },
     };
   }
 
@@ -213,7 +272,7 @@ export class PgPosOrderRepository implements PosOrderRepository {
 
   async startDay(auth: AuthContext): Promise<BusinessDay> {
     try {
-      return await withTransaction(this.pool, async client => {
+      return await withRetriedTransaction(this.pool, async client => {
         await client.query({ name: 'pos2-setting-row', text: 'INSERT INTO pos_setting (branch_id) VALUES ($1) ON CONFLICT (branch_id) DO NOTHING', values: [auth.branchId] });
         // POS-3 (6.9 [technical]): a branch without payment methods gets the starting ones.
         await seedPaymentMethods(client, auth.branchId);
@@ -230,6 +289,12 @@ export class PgPosOrderRepository implements PosOrderRepository {
         return day;
       });
     } catch (error) {
+      // POS-5 (6.10, re-check MINOR C): only a server clock set back behind the latest business day reaches this guard.
+      const raised = messageOf(error);
+      if (raised !== null && /not opened for a date before the branch's latest business day/.test(raised)) {
+        const latest = /\(([0-9]{4}-[0-9]{2}-[0-9]{2})\)/.exec(raised)?.[1] ?? null;
+        throw new AppError(409, 'DAY_DATE_BEFORE_LATEST', "The computer's clock is behind the last business day; fix the date and time", { latest_date: latest });
+      }
       // A lost race on the one-open-day index (2.2 notes).
       if (typeof error === 'object' && error !== null && 'code' in error && error.code === UNIQUE_VIOLATION
         && 'constraint' in error && error.constraint === 'pos_business_day_one_open') {
@@ -240,9 +305,11 @@ export class PgPosOrderRepository implements PosOrderRepository {
   }
 
   async closeDay(id: string, input: DayCloseInput, auth: AuthContext): Promise<BusinessDay> {
-    return mapDayCloseRace(this.pool, auth, id, () => withTransaction(this.pool, async client => {
+    return mapDayCloseRace(this.pool, auth, id, () => withRetriedTransaction(this.pool, async client => {
+      // FOR NO KEY UPDATE, not FOR UPDATE: the close publishes spares (data_change_cursor) while holding the day, and
+      // another writer's foreign-key check needs KEY SHARE on it after its own cursor draw (pos-5-contract.md 21, QA F4).
       const locked = (await client.query<{ status: string }>({
-        name: 'pos2-lock-day-by-id', text: 'SELECT status FROM pos_business_day WHERE id = $1 AND branch_id = $2 FOR UPDATE', values: [id, auth.branchId],
+        name: 'pos2-lock-day-by-id', text: 'SELECT status FROM pos_business_day WHERE id = $1 AND branch_id = $2 FOR NO KEY UPDATE', values: [id, auth.branchId],
       })).rows[0];
       if (!locked) throw new AppError(404, 'POS_BUSINESS_DAY_NOT_FOUND', 'Business day not found');
       if (locked.status !== 'OPEN') throw new AppError(409, 'DAY_NOT_OPEN', 'This business day is already closed');
@@ -262,6 +329,11 @@ export class PgPosOrderRepository implements PosOrderRepository {
           ? 'Riders are still out; confirm what carries over to the next day'
           : 'Riders are still out. A Manager or the Owner can close the day; what they owe carries to the next day', { blockers });
       }
+      if (blockers.pending_approvals.count > 0) {
+        throw new AppError(409, 'DAY_HAS_PENDING_APPROVALS', 'Requests are waiting for approval: an Owner or Manager must decide them, or the cashier withdraws his own', {
+          blockers,
+        });
+      }
       if (blockers.unpaid_orders.count > 0) throw new AppError(409, 'DAY_HAS_UNPAID_ORDERS', 'Some orders of the day are not paid yet', { blockers });
       if (blockers.open_shifts.length > 0) throw new AppError(409, 'DAY_HAS_OPEN_SHIFTS', 'Some shifts of the day are still open', { blockers });
       const before = (await readDay(client, auth.branchId, id))!;
@@ -278,8 +350,16 @@ export class PgPosOrderRepository implements PosOrderRepository {
           entityType: 'BUSINESS_DAY', entityId: id, action: 'CLOSE_RIDERS_OUT', before: null, after: { ...figures, riders: ridersOut.riders },
         });
       }
+      // POS-5 (2.4 "Day close", PKQ-69): the day's unused spares WASTED ("Unused at day close") before the day row.
+      await wasteDaySpares(client, auth, id);
       await client.query({ name: 'pos2-close-day', text: `UPDATE pos_business_day SET status = 'CLOSED', closed_by = $2 WHERE id = $1`, values: [id, auth.userId] });
       const day = (await readDay(client, auth.branchId, id))!;
+      // POS-5 (11): "day closed" to the report holders (not the closer).
+      await appendOutboxEvent(client, {
+        eventType: DAY_CLOSED, branchId: auth.branchId, entityType: 'POS_BUSINESS_DAY', entityId: id, locationId: null,
+        facts: dayClosedFacts.parse({ day_id: id, business_date: day.business_date, closed_by_name: (await userName(client, auth.userId)) || 'Cashier', closed_at: day.closed_at }),
+        dedupeKey: `${DAY_CLOSED}:${id}`, actorId: auth.userId,
+      });
       // Screens stay signed in through day close (owner 2026-12-11): no session is touched.
       await appendOrderAudit(client, auth, { entityType: 'DAY', entityId: id, action: 'DAY_CLOSE', before, after: day });
       return day;
@@ -315,7 +395,7 @@ export class PgPosOrderRepository implements PosOrderRepository {
   }
 
   private async orderUnitOfWork(auth: AuthContext, retry: { key: string; hash: string }, body: (client: PoolClient) => Promise<CreatedOrder>): Promise<OrderAnswer> {
-    return mapMenuRace(this.pool, auth.branchId, () => withTransaction(this.pool, async client => {
+    return mapMenuRace(this.pool, auth.branchId, () => withRetriedTransaction(this.pool, async client => {
       const stored = await claimRetryIdentity(client, auth, retry);
       if (stored) {
         // Replay: the stored order's current detail; no write, no event.
@@ -331,7 +411,7 @@ export class PgPosOrderRepository implements PosOrderRepository {
   }
 
   async done(orderId: string, confirmNotReady: boolean, auth: AuthContext): Promise<PosOrder> {
-    return withTransaction(this.pool, async client => {
+    return withRetriedTransaction(this.pool, async client => {
       const locked = (await client.query<{ kitchen_status: string }>({
         name: 'pos2-lock-order-branch', text: 'SELECT kitchen_status FROM pos_order WHERE id = $1 AND branch_id = $2 FOR UPDATE', values: [orderId, auth.branchId],
       })).rows[0];
@@ -403,7 +483,7 @@ export class PgPosOrderRepository implements PosOrderRepository {
   }
 
   async updateSettings(lateAfterMinutes: number, auth: AuthContext): Promise<{ late_after_minutes: number }> {
-    return withTransaction(this.pool, async client => {
+    return withRetriedTransaction(this.pool, async client => {
       const before = (await client.query<{ late_after_minutes: number }>({
         name: 'pos2-lock-setting', text: 'SELECT late_after_minutes FROM pos_setting WHERE branch_id = $1 FOR UPDATE', values: [auth.branchId],
       })).rows[0];
@@ -449,6 +529,8 @@ export class PgPosOrderRepository implements PosOrderRepository {
       server_time: head.server_time, late_after_minutes: await readLateAfterMinutes(db, auth.branchId),
       department: department ? { id: department.id, name: department.name } : null, departments, day,
       open: cards.open.slice(0, 500), recent_ready: cards.ready, truncated: cards.open.length > 500,
+      // POS-5 (6.13): the department's OPEN spares (a STATION: its own).
+      spares: await readOpenSpares(db, auth.branchId, scope),
     };
   }
 
@@ -468,9 +550,19 @@ export class PgPosOrderRepository implements PosOrderRepository {
     return ticket;
   }
 
+  /* ---------- POS-5 department screen: "Seen" (6.8) and "Use spare" (6.13) ---------- */
+
+  ackCancel(id: string, departmentScope: string | null, auth: AuthContext): Promise<{ ticket: KdsTicket | null }> {
+    return ackCancel(this.pool, auth, id, departmentScope);
+  }
+
+  useSpare(id: string, lineId: string, departmentScope: string | null, auth: AuthContext): Promise<{ ticket: KdsTicket; spare: Spare }> {
+    return useSpare(this.pool, auth, id, lineId, departmentScope);
+  }
+
   /** Ready / take back (2.4, 6.11): per line or the whole ticket; nothing to change -> the current card, no write, no event. */
   async markLines(action: 'READY' | 'RECALL', id: string, lineIds: string[] | undefined, departmentScope: string | null, auth: AuthContext): Promise<KdsTicket> {
-    return withTransaction(this.pool, async client => {
+    return withRetriedTransaction(this.pool, async client => {
       const { order_id: orderId } = await this.ticketInScope(client, id, departmentScope, auth);
       const order = (await client.query<{ kitchen_status: string }>({
         name: 'pos2-lock-order-for-ticket', text: 'SELECT kitchen_status FROM pos_order WHERE id = $1 FOR UPDATE', values: [orderId],
@@ -495,6 +587,20 @@ export class PgPosOrderRepository implements PosOrderRepository {
       const from = action === 'READY' ? 'NEW' : 'READY';
       const changing = lines.filter(line => chosen.has(line.id) && line.status === from).map(line => line.id);
       if (changing.length === 0) return (await readCards(client, [id]))[0]!;
+      if (action === 'RECALL') {
+        // POS-5 (5.3, revision 3, Master): a Ready whose food became a spare (part of the line cancelled after Ready) or came from one is not taken back.
+        const tied = (await client.query<{ id: string }>({
+          name: 'pos5-takeback-tied',
+          text: `SELECT l.id FROM pos_order_line l WHERE l.id = ANY($1::uuid[])
+                   AND (EXISTS (SELECT 1 FROM pos_spare sp JOIN pos_cancellation_line cl ON cl.id = sp.cancellation_line_id WHERE cl.line_id = l.id)
+                        OR EXISTS (SELECT 1 FROM pos_spare_use u WHERE u.line_id = l.id AND u.ready_seq = l.ready_seq))
+                 ORDER BY l.id`,
+          values: [changing],
+        })).rows.map(row => row.id);
+        if (tied.length > 0) {
+          throw new AppError(409, 'READY_TAKEBACK_SPARE_EXISTS', 'This Ready is not taken back: its food became a spare or came from one', { line_ids: tied });
+        }
+      }
       await client.query(action === 'READY'
         ? {
           name: 'pos2-lines-ready',

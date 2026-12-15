@@ -46,6 +46,39 @@ export async function withTransaction<T>(pool: Pool, work: (client: PoolClient) 
   }
 }
 
+/** SQLSTATEs after which PostgreSQL has rolled the whole transaction back and a new attempt may succeed. */
+const RETRYABLE_SQLSTATES = new Set(['40P01', '40001']); // deadlock_detected, serialization_failure
+/** Retries after the first attempt (pos-5-contract.md 21, QA F4). */
+export const TRANSACTION_RETRIES = 3;
+
+export function isRetryableTransactionError(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && RETRYABLE_SQLSTATES.has(String((error as { code: unknown }).code));
+}
+
+/**
+ * withTransaction, run again (up to TRANSACTION_RETRIES times, after a short
+ * random pause) when PostgreSQL aborts it with a deadlock (40P01) or a
+ * serialization failure (40001). Safe because such an error rolls the WHOLE
+ * transaction back (nothing of the attempt is kept, the record-lock state is
+ * cleared) and `work` is re-run from its first statement: the POS write
+ * routes are idempotent by Idempotency-Key, and a replay finds the stored
+ * answer only if an attempt committed. Inside a shared transaction (an import,
+ * the lock-screen Approve) there is no retry here: the outer runner owns the
+ * transaction. Other errors and the last failure are thrown unchanged.
+ */
+export async function withRetriedTransaction<T>(pool: Pool, work: (client: PoolClient) => Promise<T>): Promise<T> {
+  if (shared.getStore()) return withTransaction(pool, work);
+  for (let retry = 0; ; retry += 1) {
+    try {
+      return await withTransaction(pool, work);
+    } catch (error) {
+      if (retry >= TRANSACTION_RETRIES || !isRetryableTransactionError(error)) throw error;
+      // A small jitter so two victims of the same cycle do not meet again at once.
+      await new Promise(resolve => setTimeout(resolve, 5 + Math.floor(Math.random() * 20) * (retry + 1)));
+    }
+  }
+}
+
 /**
  * Where a repository read should run: the client of the shared transaction
  * open on `pool` in this async call chain (an import), otherwise the pool.

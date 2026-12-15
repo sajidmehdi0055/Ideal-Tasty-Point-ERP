@@ -33,6 +33,7 @@ import { PurchaserReceiptLinks } from './purchaser/persistence/receipt-link.js';
 import { PgPurchaserMoneyRepository } from './purchaser/persistence/pg-purchaser-money-repository.js';
 import { PosDrawerCashOut } from './pos/contracts/drawer-cash-out.js';
 import { loadPurchaserConfig, PurchaserConfigError, type PurchaserPhotoConfig } from './purchaser/config.js';
+import { PgPosApprovalRepository } from './pos/persistence/pg-pos-approval-repository.js';
 
 const env = z.object({
   DATABASE_URL: z.string().min(1),
@@ -108,6 +109,7 @@ const app = buildApp({
   posRiderRepository: new PgPosRiderRepository(pool),
   // PUR-2 (pur-2-contract.md 5.2, B-1): POS's drawer cash-out contract, consumed by the Purchaser module.
   purchaser: { repository: new PgPurchaserRepository(pool), money: new PgPurchaserMoneyRepository(pool, new PosDrawerCashOut()), photos: purchaserPhotos },
+  posApprovalRepository: new PgPosApprovalRepository(pool),
   identity: { repository: identityRepository, config: identityConfig },
   health: { pool },
   ...(env.FRONTEND_DIST ? { frontendDist: env.FRONTEND_DIST } : {}),

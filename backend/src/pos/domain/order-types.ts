@@ -6,14 +6,19 @@
  */
 import type { BillSettings, CreditRequest, CreditRequestRef, PaymentMethod, ShiftSummary } from './pay-types.js';
 import type { DeliveryArea, DeliveryChargeChange, RiderHandoverBrief, RiderHandoverRef, RiderRow, RidersCarried } from './rider-types.js';
+import type {
+  ActionMode, ApprovalKind, ApprovalRequest, ApprovalRequestRef, Cancellation, Discount, OrderFigures, RefundBrief, Spare, UnpaidBillPrinted,
+} from './approval-types.js';
 
 export type Money = string;
 export type OrderType = 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
 export type KitchenStatus = 'IN_KITCHEN' | 'READY' | 'DONE';
 export type LineStatus = 'NEW' | 'READY' | 'CANCELLED';
-export type TicketStatus = 'NEW' | 'READY';
+/** POS-5 (pos-5-contract.md 10.2): a ticket whose lines are all cancelled is CANCELLED. */
+export type TicketStatus = 'NEW' | 'READY' | 'CANCELLED';
 /** POS-3 (pos-3-contract.md 6.2, 11); POS-4 (pos-4-contract.md 6.2): WITH_RIDER = unpaid and OUT with a rider. */
-export type PaymentState = 'UNPAID' | 'APPROVAL_PENDING' | 'WITH_RIDER' | 'PAID';
+/** POS-5 (10.1): + CANCELLED (cancelled whole), WRITTEN_OFF (its hand-over written off). */
+export type PaymentState = 'UNPAID' | 'APPROVAL_PENDING' | 'WITH_RIDER' | 'PAID' | 'CANCELLED' | 'WRITTEN_OFF';
 
 export interface BusinessDay {
   id: string; business_date: string;
@@ -34,6 +39,8 @@ export interface PosOrderRow {
   payment_state: PaymentState;
   /** POS-4 (11.1): the rider of the order's hand-over (OUT or SETTLED), else null. */
   rider_id: string | null;
+  /** POS-5 (10.1): the kind of the order's PENDING approval request, else null. */
+  pending_approval: ApprovalKind | null;
   live_version: string;
 }
 
@@ -53,7 +60,8 @@ export interface OrderTicket {
 export interface PosOrder extends PosOrderRow {
   pos_table_id: string | null; pos_counter_id: string; customer_phone: string | null; delivery_address: string | null;
   taken_by: string; taken_by_name: string; done_by_name: string | null; last_batch_no: number;
-  lines: OrderLine[];
+  /** POS-5 (6.2): each line with what is cancelled and left. */
+  lines: (OrderLine & { cancelled_quantity: number; left_quantity: number })[];
   tickets: OrderTicket[];
   /** POS-3 (pos-3-contract.md 6.2): the bill summary, and the PENDING credit request (else the newest). */
   bill: { id: string; bill_number: number; total: Money; paid_at: string } | null;
@@ -66,9 +74,17 @@ export interface PosOrder extends PosOrderRow {
   delivery_charge_changes: DeliveryChargeChange[];
   /** The brief, or only `{ rider_id, status }` for a caller without `pos.rider.view` (review fix MINOR-1, 22). */
   rider_handover: RiderHandoverBrief | RiderHandoverRef | null;
+  /** POS-5 (6.2): the figures now; discounts, cancellations, refunds (oldest first); the PENDING request, else the newest. */
+  figures: OrderFigures;
+  discounts: Discount[];
+  cancellations: Cancellation[];
+  refunds: RefundBrief[];
+  approval_request: ApprovalRequest | ApprovalRequestRef | null;
+  /** POS-5 (pos-5-contract.md 20 b): the newest unpaid-bill print of the order (M-3), REST only (not on the POS_ORDER live row). */
+  unpaid_bill_printed: UnpaidBillPrinted | null;
 }
 /** A PosOrder as read from the database, before the caller's view (MINOR-3) is applied. */
-export type PosOrderFull = PosOrder & { credit_request: CreditRequest | null; rider_handover: RiderHandoverBrief | null };
+export type PosOrderFull = PosOrder & { credit_request: CreditRequest | null; rider_handover: RiderHandoverBrief | null; approval_request: ApprovalRequest | null };
 
 /** Department screen: the KDS_TICKET live fields (strict). No price, no customer name, phone or address. */
 export interface KdsTicketLine {
@@ -77,11 +93,19 @@ export interface KdsTicketLine {
   deal_name: string | null; deal_name_ur: string | null; part_label: string | null;
   addons: { name: string; name_ur: string | null }[];
   instruction: string | null; status: LineStatus;
+  /** POS-5 (10.2): how much of the line is cancelled (0 when none). */
+  cancelled_quantity: number;
+  /** POS-5 (6.2, 14.5): an OPEN spare of the line's size ("Use spare"), made Ready from a spare, take-back allowed (5.3). */
+  spare_available: string | null;
+  from_spare: boolean;
+  takeback_allowed: boolean;
 }
 export interface KdsTicket {
   id: string; order_id: string; order_number: number; token_no: number | null; order_type: OrderType;
   table_name: string | null; department_id: string; department_name: string; batch_no: number;
   status: TicketStatus; order_done: boolean; sent_at: string; ready_at: string | null;
+  /** POS-5 (10.2): an unseen cancellation on one of its lines. */
+  cancel_alert: boolean;
   lines: KdsTicketLine[] | null;
   lines_omitted?: true;
   live_version: string;
@@ -95,6 +119,8 @@ export interface KdsBoard {
   open: KdsTicket[];
   recent_ready: KdsTicket[];
   truncated: boolean;
+  /** POS-5 (6.13): the department's OPEN spares, oldest first (a STATION: its own). */
+  spares: Spare[];
 }
 
 export interface PosStart {
@@ -113,5 +139,8 @@ export interface PosStart {
   /** POS-4 (6.3): active delivery areas (sort order); riders only for a holder of pos.rider.view (key absent otherwise). */
   delivery_areas: DeliveryArea[];
   riders?: RiderRow[];
+  /** POS-5 (6.3): PENDING requests the caller may decide; what the caller does (direct, request or nothing). */
+  pending_approvals: number;
+  can: { discount: ActionMode; cancel: ActionMode; refund: ActionMode };
 }
 

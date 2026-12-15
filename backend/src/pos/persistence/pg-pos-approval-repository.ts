@@ -1,0 +1,80 @@
+import type { Pool } from 'pg';
+import type { AuthContext } from '../../auth/context.js';
+import { AppError } from '../../errors.js';
+import { toPage, type Page } from '../../inventory/domain/paging.js';
+import { readerFor } from '../../inventory/persistence/transaction.js';
+import type {
+  ApprovalRequestsQuery, CancelBody, DebtPaymentBody, DiscountBody, RefundBody, RefundsQuery, WriteoffBody, WriteoffsQuery,
+} from '../domain/approval-schemas.js';
+import type { Refund, RefundBrief, RefundReceipt } from '../domain/approval-types.js';
+import type { Receipt } from '../domain/pay-types.js';
+import type { DayReport } from '../domain/report-types.js';
+import { decideApproval, getApprovalRequest, listApprovalRequests, withdrawApproval } from './approval-store.js';
+import { cancelOrder } from './cancel-write.js';
+import { giveDiscount, removeDiscount } from './discount-write.js';
+import { readRefund } from './pos5-sql.js';
+import type { RetryKey } from './pos5-common.js';
+import { refundBill, refundReceipt } from './refund-write.js';
+import { dayReport } from './report-store.js';
+import { getDebtPayment, getWriteoff, listWriteoffs, payRiderDebt, riderDebt, writeOffRider } from './rider-writeoff.js';
+import { listSpares, wasteSpare } from './spare-write.js';
+import { ts } from './sql-time.js';
+import { printUnpaidBill } from './unpaid-print.js';
+
+/**
+ * PostgreSQL implementation of POS-5 (docs/engineering/pos-5-contract.md 6, 8):
+ * one pool, the same as the notifications module (its writes add outbox events
+ * and live data changes). Every method is scoped to auth.branchId.
+ */
+export class PgPosApprovalRepository {
+  constructor(private readonly pool: Pool) {}
+
+  giveDiscount(orderId: string, body: DiscountBody, retry: RetryKey, mode: 'DIRECT' | 'REQUEST', auth: AuthContext) {
+    return giveDiscount(this.pool, auth, orderId, body, retry, mode);
+  }
+  removeDiscount(id: string, reason: string, auth: AuthContext) { return removeDiscount(this.pool, auth, id, reason); }
+  cancel(orderId: string, body: CancelBody, retry: RetryKey, mode: 'DIRECT' | 'REQUEST', auth: AuthContext) {
+    return cancelOrder(this.pool, auth, orderId, body, retry, mode);
+  }
+  refund(billId: string, body: RefundBody, retry: RetryKey, mode: 'DIRECT' | 'REQUEST', auth: AuthContext) {
+    return refundBill(this.pool, auth, billId, body, retry, mode);
+  }
+  async getRefund(id: string, auth: AuthContext): Promise<{ refund: Refund; receipt: RefundReceipt }> {
+    const db = readerFor(this.pool);
+    const refund = await readRefund(db, auth.branchId, id);
+    if (!refund) throw new AppError(404, 'REFUND_NOT_FOUND', 'Refund not found');
+    return { refund, receipt: await refundReceipt(db, refund, { duplicate: true }) };
+  }
+  async listRefunds(query: RefundsQuery, auth: AuthContext): Promise<Page<RefundBrief>> {
+    const cursor = query.cursor ?? null;
+    const rows = (await readerFor(this.pool).query<RefundBrief & { sort_text: string }>({
+      name: 'pos5-refunds-list',
+      text: `SELECT r.created_at::text AS sort_text, r.id, r.refund_number::int AS refund_number, r.amount::text AS amount, r.tax_amount::text AS tax_amount,
+                    r.reason, ru.display_name AS refunded_by_name, au.display_name AS approved_by_name, ${ts('r.created_at')} AS created_at,
+                    to_char(d.business_date, 'YYYY-MM-DD') AS business_date
+             FROM pos_refund r JOIN app_user ru ON ru.id = r.refunded_by LEFT JOIN app_user au ON au.id = r.approved_by
+             JOIN pos_business_day d ON d.id = r.business_day_id
+             WHERE r.branch_id = $1 AND ($2::uuid IS NULL OR r.business_day_id = $2)
+               AND ($3::timestamptz IS NULL OR (r.created_at, r.id) < ($3::timestamptz, $4::uuid))
+             ORDER BY r.created_at DESC, r.id DESC LIMIT $5`,
+      values: [auth.branchId, query.day_id ?? null, cursor?.[0] ?? null, cursor?.[1] ?? null, query.limit + 1],
+    })).rows;
+    return toPage(rows, query.limit, row => [row.sort_text, row.id], ({ sort_text: _s, ...row }) => { void _s; return row; });
+  }
+  listRequests(query: ApprovalRequestsQuery, auth: AuthContext) { return listApprovalRequests(this.pool, auth, query); }
+  getRequest(id: string, auth: AuthContext) { return getApprovalRequest(this.pool, auth, id); }
+  decide(id: string, decision: 'APPROVE' | 'REJECT' | 'MARK_STALE', note: string | null, auth: AuthContext) { return decideApproval(this.pool, auth, id, decision, note); }
+  withdraw(id: string, auth: AuthContext) { return withdrawApproval(this.pool, auth, id); }
+  writeOff(riderId: string, body: WriteoffBody, retry: RetryKey, auth: AuthContext) { return writeOffRider(this.pool, auth, riderId, body, retry); }
+  listWriteoffs(query: WriteoffsQuery, auth: AuthContext) { return listWriteoffs(this.pool, auth, query); }
+  getWriteoff(id: string, auth: AuthContext) { return getWriteoff(this.pool, auth, id); }
+  payDebt(riderId: string, body: DebtPaymentBody, retry: RetryKey, auth: AuthContext) { return payRiderDebt(this.pool, auth, riderId, body, retry); }
+  riderDebt(riderId: string, auth: AuthContext) { return riderDebt(this.pool, auth, riderId); }
+  getDebtPayment(id: string, auth: AuthContext) { return getDebtPayment(this.pool, auth, id); }
+  wasteSpare(id: string, reason: string, auth: AuthContext) { return wasteSpare(this.pool, auth, id, reason); }
+  listSpares(query: { day_id?: string | undefined; status?: string | undefined }, auth: AuthContext) { return listSpares(this.pool, auth, query); }
+  printUnpaid(orderId: string, auth: AuthContext): Promise<{ receipt: Receipt }> { return printUnpaidBill(this.pool, auth, orderId); }
+  dayReport(dayId: string | undefined, auth: AuthContext): Promise<DayReport> { return dayReport(this.pool, auth, dayId); }
+}
+
+export type PosApprovalRepository = PgPosApprovalRepository;

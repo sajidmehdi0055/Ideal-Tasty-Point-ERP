@@ -23,7 +23,8 @@
  *   PO line's advisory lock).
  */
 export type LockedRecordType = 'TRANSFER' | 'REQUISITION' | 'COUNT' | 'POS_ORDER' | 'KDS_TICKET' | 'POS_RIDER' | 'PURCHASE_ORDER' | 'PURCHASER_PURCHASE'
-  | 'PURCHASER_ACCOUNT' | 'PURCHASER_MATCH';
+  | 'PURCHASER_ACCOUNT' | 'PURCHASER_MATCH'
+  | 'KDS_SPARE';
 
 /**
  * A queued PURCHASER_PO row (Inventory PO transactions) or PURCHASER_PURCHASE,

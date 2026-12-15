@@ -161,6 +161,27 @@ export const NAV_SECTIONS: NavSection[] = [
         hiddenForKitchen: true,
         hiddenForRoles: ['STATION'],
       },
+      // POS-5 (pos-5-contract 14.1): Approvals (badge: requests the caller may decide, from the start data and the
+      // approvals list) and the Day report (Owner / Manager).
+      {
+        to: '/pos/approvals',
+        label: 'Approvals',
+        pending: false,
+        icon: ShieldCheckIcon,
+        permissions: ['pos.discount.approve', 'pos.cancel.approve', 'pos.refund.approve', 'pos.discount.request', 'pos.cancel.request', 'pos.refund.request'],
+        hiddenForKitchen: true,
+        hiddenForRoles: ['STATION'],
+        badgeNoun: 'waiting',
+      },
+      {
+        to: '/pos/reports/day',
+        label: 'Day report',
+        pending: false,
+        icon: ClipboardListIcon,
+        permissions: ['pos.report.view'],
+        hiddenForKitchen: true,
+        hiddenForRoles: ['STATION'],
+      },
       // POS-4 (pos-4-contract 14.1): Riders (badge: late riders, set by the Counter) and Delivery setup.
       { to: '/pos/riders', label: 'Riders', pending: false, icon: TruckIcon, permissions: ['pos.rider.view'], hiddenForKitchen: true, hiddenForRoles: ['STATION'] },
       {

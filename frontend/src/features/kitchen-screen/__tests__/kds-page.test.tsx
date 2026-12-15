@@ -68,7 +68,7 @@ describe('KdsPage (/kds)', () => {
       { role: 'MANAGER', permissions: ['kds.ticket.view', 'kds.ticket.ready'] },
     );
     await screen.findByRole('article', { name: /^Token 23,/ });
-    await waitFor(() => expect(streams.at(-1)?.headers['X-Live-Topics']).toBe([...BASE_LIVE_TOPICS, 'KDS_TICKET'].join(',')));
+    await waitFor(() => expect(streams.at(-1)?.headers['X-Live-Topics']).toBe([...BASE_LIVE_TOPICS, 'KDS_SPARE', 'KDS_TICKET'].join(',')));
     // A fresh hello carrying KDS_TICKET reads the board (again, when it was read before the stream answered).
     await waitFor(() => expect(calls('GET', '/api/kds/board').length).toBeGreaterThanOrEqual(1));
     // A KDS_TICKET event on the app stream reaches the page.

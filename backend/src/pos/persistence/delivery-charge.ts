@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
-import { withTransaction } from '../../inventory/persistence/transaction.js';
+import { withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import type { PosOrderFull } from '../domain/order-types.js';
 import type { ChargeChangeInput } from '../domain/rider-schemas.js';
@@ -15,6 +15,8 @@ import { readOrder } from './order-sql.js';
 import { readBillOfOrder } from './receipt-sql.js';
 import { brief, readHandoversOfOrders } from './rider-sql.js';
 import { ts } from './sql-time.js';
+import { newestUnpaidPrint } from './pos5-sql.js';
+import { unpaidBillPrinted } from './discount-write.js';
 
 /**
  * PKQ-41 (docs/engineering/pos-4-contract.md 5.6, 6.4.1): the cashier lowers
@@ -27,6 +29,8 @@ type Db = Pick<PoolClient, 'query'>;
 /** The change row and its money audit (ORDER / DELIVERY_CHARGE), in the caller's transaction; the order is locked. */
 export async function writeChargeChange(client: Db, auth: AuthContext, input: {
   orderId: string; orderNumber: number; area: { id: string; name: string }; areaCharge: string; oldCharge: string; newCharge: string; reason: string;
+  /** POS-5 (6.16, re-check N-1): a decrease after an unpaid-bill print, confirmed. */
+  printed?: { printed_at: string; total: string } | null;
 }): Promise<DeliveryChargeChange> {
   const row = (await client.query<DeliveryChargeChange>({
     name: 'pos4-insert-charge-change',
@@ -43,6 +47,7 @@ export async function writeChargeChange(client: Db, auth: AuthContext, input: {
     after: {
       order_number: input.orderNumber, area: input.area, old_charge: input.oldCharge, new_charge: input.newCharge,
       area_delivery_charge: input.areaCharge, reason: input.reason, change_no: row.change_no,
+      ...(input.printed ? { unpaid_bill_printed: input.printed, printed_bill_ack: true } : {}),
     },
   });
   return row;
@@ -59,7 +64,7 @@ const orderNotFound = () => new AppError(404, 'POS_ORDER_NOT_FOUND', 'Order not 
 
 /** 2.4 "Delivery charge change": plain read -> lock the order -> checks -> change row + audit -> POS_ORDER row LAST. */
 export async function changeDeliveryCharge(pool: Pool, auth: AuthContext, orderId: string, input: ChargeChangeInput): Promise<PosOrderFull> {
-  return withTransaction(pool, async client => {
+  return withRetriedTransaction(pool, async client => {
     const known = (await client.query({ name: 'pos4-order-known', text: 'SELECT 1 FROM pos_order WHERE id = $1 AND branch_id = $2', values: [orderId, auth.branchId] })).rowCount;
     if (!known) throw orderNotFound();
     const order = (await client.query<{ order_number: string; order_type: string; delivery_area_id: string | null; area_delivery_charge: string; paid: boolean;
@@ -90,6 +95,11 @@ export async function changeDeliveryCharge(pool: Pool, auth: AuthContext, orderI
         credit_request: await readCreditRequest(client, auth.branchId, pending.id),
       });
     }
+    // POS-5 (2.4): a cancelled order's charge does not change (a waiting approval request only becomes stale, O-10).
+    const cancelled = (await client.query({
+      name: 'pos5-order-cancelled-whole', text: `SELECT 1 FROM pos_cancellation WHERE order_id = $1 AND scope = 'ORDER'`, values: [orderId],
+    })).rowCount;
+    if (cancelled) throw new AppError(409, 'ORDER_CANCELLED', 'This order is cancelled');
     const now = await chargeNow(client, orderId);
     if (paisa(input.delivery_charge) === paisa(now)) return (await readOrder(client, auth.branchId, orderId))!;
     if (paisa(now) !== paisa(input.expected_delivery_charge)) {
@@ -101,9 +111,12 @@ export async function changeDeliveryCharge(pool: Pool, auth: AuthContext, orderI
         area_delivery_charge: order.area_delivery_charge,
       });
     }
+    // POS-5 (6.16, re-check N-1): a decrease after an unpaid bill was printed needs the changer's confirmation.
+    const print = paisa(input.delivery_charge) < paisa(now) ? await newestUnpaidPrint(client, orderId) : null;
+    if (print && input.printed_bill_ack !== true) throw unpaidBillPrinted(print);
     await writeChargeChange(client, auth, {
       orderId, orderNumber: Number(order.order_number), area: { id: order.delivery_area_id, name: order.area_name ?? '' },
-      areaCharge: order.area_delivery_charge, oldCharge: now, newCharge: input.delivery_charge, reason: input.reason,
+      areaCharge: order.area_delivery_charge, oldCharge: now, newCharge: input.delivery_charge, reason: input.reason, printed: print,
     });
     // LAST: the order's POS_ORDER row (version bump only: the row has no money).
     await publishOrderRow(client, auth.branchId, orderId);

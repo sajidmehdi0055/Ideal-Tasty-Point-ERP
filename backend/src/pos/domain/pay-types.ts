@@ -6,8 +6,9 @@
 import type { Money, OrderType } from './order-types.js';
 import type { TaxMode } from './bill-math.js';
 import type { RidersOut } from './rider-types.js';
+import type { ApprovalRequest, PendingApprovalBrief, RefundBrief, Spare } from './approval-types.js';
 
-export type PaymentState = 'UNPAID' | 'APPROVAL_PENDING' | 'WITH_RIDER' | 'PAID';
+export type { PaymentState } from './order-types.js';
 export type MethodKind = 'CASH' | 'CARD' | 'ONLINE' | 'CREDIT';
 
 export interface TaxSetting { mode: TaxMode; rate: Money; label: string }
@@ -16,6 +17,8 @@ export interface BillSettings { tax: TaxSetting | null; receipt_header: string |
 export interface PaymentMethod { id: string; name: string; kind: MethodKind; reference_required: boolean; sort_order: number; active: boolean }
 
 export interface BillPayment {
+  /** POS-5 (pos-5-contract.md 20 a): the payment part's id (RefundInput.parts[].payment_id) and what refunds took from it. */
+  id: string; refunded: Money;
   part_no: number; method_id: string; method_name: string; method_kind: MethodKind; amount: Money;
   reference: string | null; tendered: Money | null; change_due: Money | null;
   /** Left out for a caller without `customer.view` (MINOR-3). */
@@ -31,6 +34,11 @@ export interface Bill {
   /** POS-4 (6.2): the delivery line, whether its charge was changed (PKQ-41), the rider receipt that wrote the bill. */
   delivery_charge: Money; delivery_charge_changed: boolean; delivery_area_name: string | null;
   rider_receipt_number: number | null;
+  /** POS-5 (6.2): the value cancelled before payment, the discount lines, the refunds of the bill. */
+  cancelled_total: Money;
+  discounts: { label: string; amount: Money }[];
+  refunded_total: Money;
+  refunds: RefundBrief[];
 }
 
 export interface CreditRequestPart { method_name: string; method_kind: MethodKind; amount: Money; tendered: Money | null; reference: string | null }
@@ -63,7 +71,7 @@ export interface CustomerRow {
   note: string | null;
 }
 export interface LedgerEntry {
-  entry_no: number; kind: 'OPENING' | 'CHARGE' | 'COLLECTION'; amount: Money;
+  entry_no: number; kind: 'OPENING' | 'CHARGE' | 'COLLECTION' | 'REVERSAL'; amount: Money;
   balance_after: Money;
   bill_number: number | null; order_number: number | null; collection_number: number | null; credit_request_number: number | null;
   note: string | null; created_by_name: string; created_at: string;
@@ -82,11 +90,17 @@ export interface ShiftFigures {
   sales_total: Money; bill_count: number; credit_total: Money; pending_credit_requests: number;
   /** POS-4 (5.5): cash from riders (part of cash_sales), change given to riders, change back from riders. */
   rider_cash: Money; rider_change_out: Money; rider_change_back: Money;
+  /** POS-5 (5.6): cash paid back by refunds (positive), a rider's debt received, the refunds written in the shift. */
+  cash_refunds: Money; rider_debt_received: Money;
+  refunds_by_method: { method_name: string; kind: string; payout_kind: MethodKind; amount: Money; count: number }[];
 }
 export interface CashEntry {
-  id: string; kind: 'FLOAT' | 'SALE' | 'COLLECTION' | 'CASH_IN' | 'CASH_OUT' | 'RIDER_CHANGE' | 'RIDER_CHANGE_BACK'; amount: Money; reason: string | null;
+  id: string; kind: 'FLOAT' | 'SALE' | 'COLLECTION' | 'CASH_IN' | 'CASH_OUT' | 'RIDER_CHANGE' | 'RIDER_CHANGE_BACK' | 'REFUND' | 'RIDER_DEBT';
+  amount: Money; reason: string | null;
   bill_number: number | null; collection_number: number | null; created_at: string;
   rider_slip_number: number | null; rider_receipt_number: number | null;
+  /** POS-5 (5.6). */
+  refund_number: number | null; debt_payment_number: number | null; rider_name: string | null;
 }
 export interface ShiftSummary {
   id: string; business_day_id: string; business_date: string; counter_id: string; counter_name: string;
@@ -95,6 +109,8 @@ export interface ShiftSummary {
   expected_cash: Money | null; counted_cash: Money | null; cash_difference: Money | null;
   cash_out_total: Money;
   closed_by_id: string | null; reviewed: boolean;
+  /** POS-5 (5.6): cash paid back by refunds in the shift (positive). */
+  cash_refund_total: Money;
 }
 export interface ShiftDetail extends ShiftSummary {
   figures: ShiftFigures; entries: CashEntry[]; entries_truncated: boolean;
@@ -118,7 +134,10 @@ export interface Receipt {
   customer_name: string | null;
   customer_phone: string | null; delivery_address: string | null;
   counter_name: string; cashier_name: string | null; taken_by_name: string;
+  /** POS-5 (6.2): quantity = what was left when it was paid (UNPAID_BILL: now); fully cancelled lines left out. */
   lines: ReceiptLine[];
+  cancelled_total: Money;
+  discounts: { label: string; amount: Money }[];
   subtotal: Money; discount_total: Money; tax: (TaxSetting & { amount: Money }) | null; total: Money;
   payments: { method_name: string; method_kind: MethodKind; amount: Money; reference: string | null;
     tendered: Money | null; change_due: Money | null; customer_name: string | null }[];
@@ -162,4 +181,8 @@ export interface DayCloseBlockers<Row> {
    * shift open, not another cashier's cash figures.
    */
   open_shifts: (Omit<ShiftSummary, 'cash_out_total'> & { cash_out_total: Money | null })[];
+  /** POS-5 (6.10): every PENDING request of the branch (an approver: the full shape, ≤ 50; a Cashier: the reduced one). */
+  pending_approvals: { count: number; requests: ApprovalRequest[] | PendingApprovalBrief[] };
+  /** Not a blocker: closed as wasted by the close (5.3). */
+  open_spares: { count: number; spares: Spare[] };
 }

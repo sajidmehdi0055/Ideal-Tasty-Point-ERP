@@ -26,6 +26,7 @@ import { PgPosRepository } from '../../../src/pos/persistence/pg-pos-repository.
 import { PgPosOrderRepository } from '../../../src/pos/persistence/pg-pos-order-repository.js';
 import { PgPosPaymentRepository } from '../../../src/pos/persistence/pg-pos-payment-repository.js';
 import { PgPosRiderRepository } from '../../../src/pos/persistence/pg-pos-rider-repository.js';
+import { PgPosApprovalRepository } from '../../../src/pos/persistence/pg-pos-approval-repository.js';
 import { applyRuntimeGrants } from './runtime-grants.js';
 import { runAuthoritativeMigrate } from './migrate-cli.js';
 
@@ -67,6 +68,7 @@ export function createHarness(prefix: string, options: { clock?: { now: Date | n
     recipeRepository: new PgRecipeRepository(runtime), productionRepository: new PgProductionRepository(runtime),
     posRepository: new PgPosRepository(runtime), posOrderRepository: new PgPosOrderRepository(runtime),
     posPaymentRepository: new PgPosPaymentRepository(runtime), posRiderRepository: new PgPosRiderRepository(runtime),
+    posApprovalRepository: new PgPosApprovalRepository(runtime),
     identity: { repository: identityRepository, config, ...(clock ? { clock: () => clock.now ?? new Date() } : {}) },
     notifications: {
       pool: runtime, directory: identityRepository, node: 'main', worker: false, workerPollMs: 200,

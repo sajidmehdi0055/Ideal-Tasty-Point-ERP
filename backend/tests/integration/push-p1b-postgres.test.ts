@@ -32,6 +32,8 @@ import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeM
 import { withTransaction } from '../../src/inventory/persistence/transaction.js';
 import { appendOutboxEvent } from '../../src/platform/outbox/outbox-writer.js';
 
+/** POS-5 (pos-5-contract.md 4.1): a Manager also holds the three POS-5 approve codes (APPROVER_CODES); denied where a test needs one approver code alone. */
+const POS5_APPROVE_DENIED = ['pos.discount.approve', 'pos.cancel.approve', 'pos.refund.approve'].map(code => ({ code, effect: 'DENY' as const }));
 const connectionString = process.env.TEST_DATABASE_URL;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
 
@@ -656,13 +658,14 @@ describe('P1b phone push, lock-screen Approve and approval phones (real PostgreS
       expect(await reasons(g.l.sessionId)).toEqual(['DEVICE_MOVED']);
 
       g = await grantFor('Manager');
-      // POS-3 (ADR-0014 update 2026-12-11): a Manager also holds pos.credit.approve; removing one approver code keeps the phone ...
-      await as(users.Owner!.login, 'PUT', `/api/users/${users.Manager!.id}/permissions`, { overrides: [{ code: 'requisition.approve', effect: 'DENY' }] });
+      // POS-3 (ADR-0014 update 2026-12-11): a Manager also holds pos.credit.approve (and, POS-5, the three POS-5 approve codes);
+      // removing the other approver codes keeps the phone ...
+      await as(users.Owner!.login, 'PUT', `/api/users/${users.Manager!.id}/permissions`, { overrides: [{ code: 'requisition.approve', effect: 'DENY' }, ...POS5_APPROVE_DENIED] });
       expect(await reasons(g.l.sessionId)).toEqual([]);
       expect(await one('SELECT session_class FROM user_session WHERE id = $1', [g.l.sessionId])).toEqual({ session_class: 'APPROVAL_PHONE' });
-      // ... removing both ends it.
+      // ... removing every one ends it.
       await as(users.Owner!.login, 'PUT', `/api/users/${users.Manager!.id}/permissions`, { overrides: [
-        { code: 'requisition.approve', effect: 'DENY' }, { code: 'pos.credit.approve', effect: 'DENY' }] });
+        { code: 'requisition.approve', effect: 'DENY' }, { code: 'pos.credit.approve', effect: 'DENY' }, ...POS5_APPROVE_DENIED] });
       expect(await reasons(g.l.sessionId)).toEqual(['PERMISSION_CHANGED']);
       await as(users.Owner!.login, 'PUT', `/api/users/${users.Manager!.id}/permissions`, { overrides: [] });
 
@@ -690,7 +693,7 @@ describe('P1b phone push, lock-screen Approve and approval phones (real PostgreS
 
     it('POS-3 (4.1, review MINOR-4, re-review MINOR-B): a credit-only approver gets the tick and the approval phone, never lock-screen Approve; blocking his code ends the phone; the role matrix too', async () => {
       const credit = await addUser('CreditOnly', 'MANAGER');
-      await as(users.Owner!.login, 'PUT', `/api/users/${credit.id}/permissions`, { overrides: [{ code: 'requisition.approve', effect: 'DENY' }] });
+      await as(users.Owner!.login, 'PUT', `/api/users/${credit.id}/permissions`, { overrides: [{ code: 'requisition.approve', effect: 'DENY' }, ...POS5_APPROVE_DENIED] });
       const l = await login(credit.username);
       const device = (await subscribe(l, newDevice(), { lock_screen_ack: true })).json();
       expect(device).toMatchObject({ lock_screen_ack: true, approval_phone_eligible: true, lock_screen_approve: false });
@@ -699,7 +702,7 @@ describe('P1b phone push, lock-screen Approve and approval phones (real PostgreS
       const granted = await approvalPhone(l);
       expect([granted.statusCode, granted.json().session_class]).toEqual([200, 'APPROVAL_PHONE']);
       await as(users.Owner!.login, 'PUT', `/api/users/${credit.id}/permissions`, { overrides: [
-        { code: 'requisition.approve', effect: 'DENY' }, { code: 'pos.credit.approve', effect: 'DENY' }] });
+        { code: 'requisition.approve', effect: 'DENY' }, { code: 'pos.credit.approve', effect: 'DENY' }, ...POS5_APPROVE_DENIED] });
       const ended = (await admin.query(`SELECT details->>'reason' AS r FROM identity_audit WHERE event_type = 'APPROVAL_PHONE_ENDED' AND details->>'session_id' = $1`,
         [l.sessionId])).rows.map(r => r.r);
       expect(ended).toEqual(['PERMISSION_CHANGED']);
@@ -708,7 +711,7 @@ describe('P1b phone push, lock-screen Approve and approval phones (real PostgreS
       const sub = (await subscribe(none, newDevice())).json();
       expect((await as(none, 'POST', `/api/notifications/push/subscriptions/${sub.id}/lock-screen-ack`, { ack: true })).statusCode).toBe(403);
       // The role matrix: removing pos.credit.approve from MANAGER re-checks every phone; a Manager holding requisition.approve keeps his.
-      await as(users.Owner!.login, 'PUT', `/api/users/${credit.id}/permissions`, { overrides: [{ code: 'requisition.approve', effect: 'DENY' }] });
+      await as(users.Owner!.login, 'PUT', `/api/users/${credit.id}/permissions`, { overrides: [{ code: 'requisition.approve', effect: 'DENY' }, ...POS5_APPROVE_DENIED] });
       const again = await login(credit.username);
       await subscribe(again, newDevice(), { lock_screen_ack: true });
       expect((await approvalPhone(again)).statusCode).toBe(200);

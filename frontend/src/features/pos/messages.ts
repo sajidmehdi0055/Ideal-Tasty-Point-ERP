@@ -36,6 +36,16 @@ const NOT_FOUND: Record<string, string> = {
   RIDER_HANDOVER_NOT_FOUND: 'This hand-over no longer exists for your branch.',
   RIDER_SLIP_NOT_FOUND: 'This rider slip no longer exists for your branch.',
   RIDER_RECEIPT_NOT_FOUND: 'This rider receipt no longer exists for your branch.',
+  // POS-5 (pos-5-contract 6.12).
+  DISCOUNT_NOT_FOUND: 'This discount no longer exists for your branch.',
+  APPROVAL_REQUEST_NOT_FOUND: 'This approval request does not exist, or it is not yours to see.',
+  REFUND_NOT_FOUND: 'This refund no longer exists for your branch.',
+  RIDER_WRITEOFF_NOT_FOUND: 'This write-off no longer exists for your branch.',
+  POS_ORDER_LINE_NOT_FOUND: 'An item you chose is no longer on this order.',
+  PAYMENT_PART_NOT_FOUND: 'A payment you chose is not part of this bill.',
+  BUSINESS_DAY_NOT_FOUND: 'This business day does not exist for your branch.',
+  SPARE_NOT_FOUND: 'This spare no longer exists for your branch.',
+  RIDER_DEBT_PAYMENT_NOT_FOUND: "This rider's debt payment no longer exists for your branch.",
 };
 
 const DUPLICATE: Record<string, string> = {
@@ -84,6 +94,9 @@ export function describePosError(error: unknown): string {
   if (error.status === 401) return 'Not signed in — your session has ended. Sign in again.';
   if (error.status === 403 && (error.code === 'OWN_SHIFT_REVIEW' || error.code === 'OWN_CREDIT_REQUEST' || error.code === 'STATION_NOT_ALLOWED')) {
     return `${describePos3(error) ?? error.message} ${suffix}`;
+  }
+  if (error.status === 403 && (error.code === 'OWN_APPROVAL_REQUEST' || error.code === 'STATION_ACCESS_REFUSED')) {
+    return `${describePos5(error) ?? error.message} ${suffix}`;
   }
   if (error.status === 403) return NO_PERMISSION_MESSAGE;
   const notFound = NOT_FOUND[error.code];
@@ -136,8 +149,9 @@ export function describePosError(error: unknown): string {
     case 'INVALID_IDEMPOTENCY_KEY':
       return `The order could not be sent safely. Reload the page and try again. ${suffix}`;
     default: {
-      const pos3 = describePos3(error) ?? describePos4(error);
-      return pos3 ? `${pos3} ${suffix}` : error.message;
+      // POS-5 first: it reads POS-5 details of reused codes (ALREADY_DECIDED with a request, ORDER_ALREADY_PAID with a bill).
+      const known = describePos5(error) ?? describePos3(error) ?? describePos4(error);
+      return known ? `${known} ${suffix}` : error.message;
     }
   }
 }
@@ -248,6 +262,120 @@ export function describePos4(error: ApiError): string | null {
       return 'Riders are still out. A Manager or the Owner can close the day; what they owe carries to the next day.';
     case 'TAX_LOCKED_RIDERS_OUT':
       return 'The tax setting cannot change while unpaid bills are out with riders. Receive the riders\' money first.';
+    default:
+      return null;
+  }
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "2026-11-08" → "8 Nov" (a business date in a message). */
+function dateText(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  return match ? `${Number(match[3])} ${MONTHS[Number(match[2]) - 1] ?? match[2]}` : value;
+}
+
+/** "21:05" in Karachi time, as on the receipt. */
+function clockText(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const at = new Date(value);
+  if (Number.isNaN(at.getTime())) return null;
+  return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Karachi', hour: '2-digit', minute: '2-digit', hour12: false }).format(at);
+}
+
+/** "Unpaid bill printed 21:05 for Rs 2,550" (M-3, N-1), or null without a print. */
+export function unpaidPrintText(print: { printed_at: string; total: string } | null | undefined): string | null {
+  if (!print) return null;
+  const at = clockText(print.printed_at);
+  return `Unpaid bill printed${at ? ` ${at}` : ''} for Rs ${formatMoney(print.total)}`;
+}
+
+/** POS-5 codes (pos-5-contract 6.12): plain English, what happened and what to do. */
+export function describePos5(error: ApiError): string | null {
+  const details = error.details ?? {};
+  const money = (value: unknown) => (typeof value === 'string' ? ` (Rs ${formatMoney(value)})` : '');
+  const request = isRecord(details.approval_request) ? details.approval_request : null;
+  switch (error.code) {
+    case 'OWN_APPROVAL_REQUEST':
+      return 'You asked for this yourself. Another Owner or Manager must decide it.';
+    case 'STATION_ACCESS_REFUSED':
+      return 'A department screen cannot do this.';
+    case 'APPROVAL_PENDING':
+      return `A request for this order is already waiting for an Owner / Manager${request && typeof request.request_number === 'number' ? ` (AR-${request.request_number})` : ''}. Wait for the decision, or withdraw it.`;
+    case 'ALREADY_DECIDED': {
+      if (!request) return null; // POS-3's credit request text
+      const verb = request.status === 'APPROVED' ? 'approved' : request.status === 'REJECTED' ? 'rejected' : request.status === 'WITHDRAWN' ? 'withdrawn' : request.status === 'STALE' ? 'closed (the order changed)' : 'decided';
+      const by = typeof request.decided_by_name === 'string' ? ` by ${request.decided_by_name}` : '';
+      const at = clockText(request.decided_at);
+      return `This request was already ${verb}${by}${at ? ` · ${at}` : ''}.`;
+    }
+    case 'APPROVAL_STALE':
+      return 'The order changed since it was asked; it cannot be approved. Ask the cashier to send it again.';
+    case 'APPROVAL_NOT_STALE':
+      return 'The order is as it was asked again. Approve or reject the request.';
+    case 'ORDER_ALREADY_PAID':
+      return details.bill !== undefined ? 'This order is already paid. After payment, money goes back only by a refund of the bill.' : null;
+    case 'ORDER_CANCELLED':
+      return 'This order is cancelled.';
+    case 'ORDER_WRITTEN_OFF':
+      return 'This order was written off with its rider; it can no longer be paid or changed.';
+    case 'DISCOUNT_EXISTS':
+      return 'This already has a discount. Remove the current discount first to give another.';
+    case 'DISCOUNT_NOT_ACTIVE':
+      return 'This discount was already removed.';
+    case 'DISCOUNT_TOO_LARGE':
+      return `The discount is more than what is left to discount${money(details.base_amount)}.`;
+    case 'DISCOUNT_CHANGED':
+      return 'The order changed meanwhile (items added or cancelled). The new figures are shown — check them and try again.';
+    case 'NOTHING_TO_DISCOUNT':
+      return 'Nothing is left to discount on this order.';
+    case 'LINE_NOT_DISCOUNTABLE':
+      return details.why === 'DEAL_PART' ? 'A part of a deal cannot get its own discount — discount the whole deal.' : 'This item is cancelled; it cannot get a discount.';
+    case 'QUANTITY_EXCEEDS_LEFT':
+      return 'More than is left of an item was chosen (some was cancelled meanwhile). The items are shown again — choose again.';
+    case 'LINE_HAS_DISCOUNT':
+      return 'This item has a discount, so it is cancelled only whole (its discount is removed with it).';
+    case 'CANCEL_CHANGED':
+      return 'The order changed meanwhile. The new figures are shown — check them and cancel again.';
+    case 'REFUND_EXCEEDS_BILL':
+      return `That is more than is left to refund on this bill${money(details.refundable)}.`;
+    case 'REFUND_PART_EXCEEDS_PAYMENT':
+      return `A part is more than is left of that payment${money(details.left)}.`;
+    case 'REFUNDABLE_CHANGED':
+      return `Another refund of this bill was made meanwhile${typeof details.refundable === 'string' ? ` (Rs ${formatMoney(details.refundable)} left)` : ''}. The new figures are shown — check them and refund again.`;
+    case 'REFUND_EXCEEDS_DRAWER':
+      return `There is not that much cash in the drawer${money(details.expected_cash)}. Refund less in cash, or by the method it was paid with.`;
+    case 'BILL_FULLY_REFUNDED':
+      return 'This bill is already refunded in full.';
+    case 'REFUND_TOO_OLD': {
+      const last = dateText(details.last_refund_date);
+      const bill = dateText(details.bill_date);
+      return `Bills older than 7 days are not refunded${bill ? ` (bill of ${bill}` : ''}${bill && last ? `; the last refund day was ${last})` : bill ? ')' : ''}.`;
+    }
+    case 'UNPAID_BILL_PRINTED':
+      return `${unpaidPrintText(typeof details.printed_at === 'string' && typeof details.total === 'string' ? { printed_at: details.printed_at, total: details.total } : null) ?? 'An unpaid bill was printed'} — the customer may have this bill. Confirm to go on.`;
+    case 'DAY_DATE_BEFORE_LATEST':
+      return `The computer's clock is behind the last business day${dateText(details.latest_date) ? ` (${dateText(details.latest_date)})` : ''}; fix the date and time.`;
+    case 'READY_TAKEBACK_SPARE_EXISTS':
+      return 'This Ready cannot be taken back: its food became a spare, or came from one.';
+    case 'HANDOVER_PAID_BEFORE':
+      return 'An order paid before hand-over is not written off: nothing is owed on it.';
+    case 'HANDOVER_NOT_DUE':
+      return "Not due yet — tick 'Write off before due time' to go on.";
+    case 'SPARE_NOT_OPEN':
+      return 'This spare was already used or wasted (on another screen).';
+    case 'SPARE_NOT_SUITABLE':
+      return details.why === 'DAY' ? 'This spare belongs to another business day.' : details.why === 'LINE_NOT_NEW' ? 'This item is already Ready.' : 'This spare is not the same item, size or department.';
+    case 'SPARE_TOO_SMALL':
+      return `The spare is smaller than this item${typeof details.left === 'number' ? ` (only ${details.left} left)` : ''}.`;
+    case 'DEBT_EXCEEDED':
+      return `That is more than the rider owes${money(details.debt)}.`;
+    case 'DEBT_CHANGED':
+      return `What the rider owes changed meanwhile${money(details.debt)}. Check it and receive again.`;
+    case 'DAY_HAS_PENDING_APPROVALS':
+      return 'Requests are still waiting for an Owner / Manager. They decide them first (or the cashier withdraws his own), then close the day.';
+    case 'SHIFT_HAS_PENDING_REFUND':
+      return 'A refund request paying cash from this shift is still waiting. Wait for the decision or withdraw it, then close the shift.';
     default:
       return null;
   }

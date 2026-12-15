@@ -125,7 +125,8 @@ describe('delivery areas and riders (6.5, PKQ-09b, PKQ-39, PKQ-40)', () => {
       outstanding: '0.00', oldest_handed_at: null, next_due_at: null });
     const event = await stream.waitFor(e => e.event === 'data' && e.data.type === 'POS_RIDER' && e.data.id === imran);
     const row = ((await h.ok('Cashier', 'GET', '/api/pos/riders')).json() as Json[]).find(r => r.id === imran);
-    expect(event.data.fields).toEqual(row);
+    // POS-5 (pos-5-contract.md 10.3): the live row keeps its POS-4 shape; the list row also carries the debt.
+    expect(event.data.fields).toEqual({ ...row, debt: undefined });
     stream.close();
     bilal = (await h.ok('Manager', 'POST', '/api/pos/riders', { name: uniq('Bilal'), phone: '+92 301 4445556' })).json().id;
     const name = created.json().name as string;
@@ -335,7 +336,7 @@ describe('hand-over (6.6, 7; R-60, PKQ-31, PKQ-09a; 15.2 rows 1, 5, 6, 8)', () =
     // Live rows equal the read rows.
     const live = await liveFields('POS_RIDER', imran);
     const list = (await h.ok('Owner', 'GET', '/api/pos/riders/outstanding')).json();
-    expect(live).toEqual(list.riders.find((r: Json) => r.id === imran));
+    expect(live).toEqual({ ...list.riders.find((r: Json) => r.id === imran), debt: undefined });
     const order = await getOrder(orderA.id);
     const { live_version: _v, ...orderLive } = await liveFields('POS_ORDER', orderA.id);
     void _v;
@@ -674,7 +675,7 @@ describe('day close with riders out (PKQ-43, 6.10, 10.2; 15.2 row 10; build note
     const cashier = await close('Cashier');
     expect([cashier.statusCode, cashier.json().error]).toEqual([409, 'DAY_HAS_RIDERS_OUT']);
     const blockers = cashier.json().blockers;
-    expect(Object.keys(blockers).sort()).toEqual(['open_orders', 'open_shifts', 'riders_out', 'unpaid_orders']);
+    expect(Object.keys(blockers).sort()).toEqual(['open_orders', 'open_shifts', 'open_spares', 'pending_approvals', 'riders_out', 'unpaid_orders']);
     expect(blockers.riders_out).toMatchObject({ count: 3, can_close_with_riders_out: false,
       confirm: { handovers: 2, orders_due: '2050.00', change_slips: 1, change_out: '500.00', out_digest: expect.stringMatching(/^[0-9a-f]{32}$/) } });
     expect(blockers.riders_out.riders.map((r: Json) => [r.rider_id, r.outstanding]).sort()).toEqual([[bilal, '1550.00'], [imran, '1000.00']].sort());

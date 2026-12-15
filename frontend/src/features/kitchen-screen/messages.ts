@@ -29,6 +29,12 @@ export const KDS_TEXT = {
   noDay: 'No business day is open. Tickets appear once the counter starts the day.',
   soundOn: 'Sound on',
   soundOff: 'Sound off',
+  // POS-5 (pos-5-contract 14.5).
+  seen: 'SEEN',
+  cancelled: 'CANCELLED',
+  useSpare: 'Use spare',
+  fromSpare: 'from spare',
+  sparesTitle: 'Spares',
 } as const;
 
 const ORDER_TYPE_LABELS: Record<KdsTicket['order_type'], string> = {
@@ -78,6 +84,17 @@ export function describeKdsError(error: unknown): string {
       return `The screen sent something the server did not accept. Read the board again. ${suffix}`;
     case 'FORBIDDEN':
       return `${NO_PERMISSION_MESSAGE} ${suffix}`;
+    // POS-5 (pos-5-contract 6.12, 6.13).
+    case 'READY_TAKEBACK_SPARE_EXISTS':
+      return `This Ready cannot be taken back: its food became a spare, or came from one. ${suffix}`;
+    case 'SPARE_NOT_OPEN':
+      return `This spare was already used or wasted (on another screen). ${suffix}`;
+    case 'SPARE_NOT_FOUND':
+      return `This spare is no longer on this screen. ${suffix}`;
+    case 'SPARE_TOO_SMALL':
+      return `The spare is smaller than this item${typeof error.details?.left === 'number' ? ` (only ${error.details.left} left)` : ''}. ${suffix}`;
+    case 'SPARE_NOT_SUITABLE':
+      return `This spare is not the same item and size (or the item is already Ready). ${suffix}`;
     default:
       return `${error.message} ${suffix}`;
   }

@@ -64,4 +64,14 @@ export function registerPosOrderRoutes(
   };
   app.post<IdParams>('/api/kds/tickets/:id/ready', mark('READY'));
   app.post<IdParams>('/api/kds/tickets/:id/recall', mark('RECALL'));
+  /* POS-5 (pos-5-contract.md 6.8, 6.13): "Seen" on a cancel and "Use spare" (both open to a STATION of the department). */
+  app.post<IdParams>('/api/kds/tickets/:id/ack-cancel', async request => kds.ackCancel(await auth(request), request.params.id, request.body));
+  app.post<IdParams>('/api/kds/spares/:id/use', async (request, reply) => {
+    try {
+      return await kds.useSpare(await auth(request), request.params.id, request.body);
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'KDS_RATE_LIMITED') reply.header('retry-after', '1');
+      throw error;
+    }
+  });
 }

@@ -382,7 +382,8 @@ describe('card content (contract 3.20, 11.4; owner O-5)', () => {
     setup(kdsBoard({ open: [kdsTicket({ lines: [kdsLine({ id: 'x1', status: 'CANCELLED' }), kdsLine({ id: 'x2' })] })] }));
     await renderStation();
     const cancelled = card('Token 23').querySelector('[data-line-id="x1"]')!;
-    expect(cancelled).toHaveClass('line-through');
+    expect(cancelled.firstElementChild).toHaveClass('line-through');
+    expect(cancelled).toHaveTextContent('CANCELLED');
     expect(within(cancelled as HTMLElement).queryByRole('button')).not.toBeInTheDocument();
   });
 });

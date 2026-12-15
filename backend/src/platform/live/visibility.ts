@@ -21,6 +21,7 @@ export interface LiveChange {
 export const LIVE_TOPICS = [
   'TRANSFER', 'REQUISITION', 'COUNT', 'STOCK_POSITION', 'MENU', 'POS_ORDER', 'KDS_TICKET', 'POS_RIDER', 'PURCHASER_PO', 'PURCHASER_PURCHASE',
   'PURCHASER_ACCOUNT', 'PURCHASER_MATCH',
+  'KDS_SPARE',
 ] as const;
 export const TOPIC_PERMISSION: Record<string, string> = {
   TRANSFER: 'transfer.view', REQUISITION: 'requisition.view', COUNT: 'count.view', STOCK_POSITION: 'stock.view',
@@ -35,11 +36,15 @@ export const TOPIC_PERMISSION: Record<string, string> = {
   // PUR-2 (pur-2-contract.md 10.2): the account is user-scoped (also accepted with purchaser.account.view_all, topicAllowed);
   // the matching row is branch-wide.
   PURCHASER_ACCOUNT: 'purchaser.account.own', PURCHASER_MATCH: 'purchaser.match.view',
+  // POS-5 (pos-5-contract.md 10.4): one row per spare, scoped to its department like KDS_TICKET.
+  KDS_SPARE: 'kds.ticket.view',
 };
 /** PUR-1 (10.2), PUR-2 (10.2): the user-scoped purchaser types (never for a STATION or KITCHEN login). */
 const PURCHASER_TYPES: readonly string[] = ['PURCHASER_PO', 'PURCHASER_PURCHASE', 'PURCHASER_ACCOUNT'];
 /** The only type a department screen (STATION) may hold (9.2, security review MINOR 7). */
-const STATION_TOPICS: readonly string[] = ['KDS_TICKET'];
+const STATION_TOPICS: readonly string[] = ['KDS_TICKET', 'KDS_SPARE'];
+/** Department-scoped types: a STATION receives only its own department's rows (fails closed). */
+const DEPARTMENT_TYPES: readonly string[] = ['KDS_TICKET', 'KDS_SPARE'];
 
 /**
  * The one rule of who may receive a change (design 5): same branch, the view
@@ -63,7 +68,7 @@ export function canSeeChange(context: AuthContext, kitchenSet: readonly string[]
   }
   // POS-2 (9.2): a department screen sees only its own department's tickets; fails closed.
   if (context.role === 'STATION') {
-    return change.type === 'KDS_TICKET' && !!context.posDepartmentId && change.department_id === context.posDepartmentId
+    return DEPARTMENT_TYPES.includes(change.type) && !!context.posDepartmentId && change.department_id === context.posDepartmentId
       && change.branch_id === context.branchId && !!context.permissions?.has(change.view_permission);
   }
   if (change.branch_id !== context.branchId) return false;

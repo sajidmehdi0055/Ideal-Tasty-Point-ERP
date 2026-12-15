@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import { hasPermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { toPage, type Page } from '../../inventory/domain/paging.js';
-import { readerFor, withTransaction } from '../../inventory/persistence/transaction.js';
+import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { money, signedPaisa } from '../domain/bill-math.js';
 import type { ShiftsQuery } from '../domain/pay-schemas.js';
 import type { CashEntry, CreditRequest, ShiftDetail, ShiftFigures, ShiftSummary } from '../domain/pay-types.js';
@@ -11,6 +11,7 @@ import { paisa } from '../domain/schemas.js';
 import { CREDIT_REQUEST_SELECT } from './credit-request-sql.js';
 import { appendMoneyAudit } from './money-audit.js';
 import { ts } from './sql-time.js';
+import { publicRequest, readApprovalRequests } from './pos5-sql.js';
 
 /**
  * Cashier shifts and their cash account (docs/engineering/pos-3-contract.md
@@ -29,7 +30,8 @@ export const SHIFT_SUMMARY_SELECT = `SELECT s.id, s.business_day_id, to_char(d.b
   ${ts('s.opened_at')} AS opened_at, ${ts('s.closed_at')} AS closed_at, clu.display_name AS closed_by_name,
   s.expected_cash::text AS expected_cash, s.counted_cash::text AS counted_cash, s.cash_difference::text AS cash_difference,
   (SELECT COALESCE(-sum(e.amount), 0)::numeric(14,2)::text FROM pos_cash_entry e WHERE e.shift_id = s.id AND e.kind = 'CASH_OUT') AS cash_out_total,
-  s.closed_by AS closed_by_id, s.reviewed_at IS NOT NULL AS reviewed`;
+  s.closed_by AS closed_by_id, s.reviewed_at IS NOT NULL AS reviewed,
+  (SELECT COALESCE(-sum(e.amount), 0)::numeric(14,2)::text FROM pos_cash_entry e WHERE e.shift_id = s.id AND e.kind = 'REFUND') AS cash_refund_total`;
 export const SHIFT_FROM = `FROM pos_shift s
 JOIN pos_business_day d ON d.id = s.business_day_id
 JOIN pos_counter c ON c.id = s.pos_counter_id
@@ -38,21 +40,21 @@ LEFT JOIN app_user clu ON clu.id = s.closed_by`;
 
 export async function readShiftSummary(db: Db, branchId: string, id: string): Promise<ShiftSummary | null> {
   return (await db.query<ShiftSummary>({
-    name: 'pos3-shift-summary', text: `${SHIFT_SUMMARY_SELECT} ${SHIFT_FROM} WHERE s.id = $1 AND s.branch_id = $2`, values: [id, branchId],
+    name: 'pos5-shift-summary', text: `${SHIFT_SUMMARY_SELECT} ${SHIFT_FROM} WHERE s.id = $1 AND s.branch_id = $2`, values: [id, branchId],
   })).rows[0] ?? null;
 }
 
 /** The caller's OPEN shift (start data: one index lookup, no figures). */
 export async function readOwnOpenShift(db: Db, auth: AuthContext): Promise<ShiftSummary | null> {
   return (await db.query<ShiftSummary>({
-    name: 'pos3-own-open-shift',
+    name: 'pos5-own-open-shift',
     text: `${SHIFT_SUMMARY_SELECT} ${SHIFT_FROM} WHERE s.cashier_id = $1 AND s.branch_id = $2 AND s.status = 'OPEN'`, values: [auth.userId, auth.branchId],
   })).rows[0] ?? null;
 }
 
 export async function readFigures(db: Db, branchId: string, shiftId: string): Promise<ShiftFigures> {
   const row = (await db.query<Omit<ShiftFigures, 'by_method'> & { by_method: ShiftFigures['by_method']; status: string; stored_expected: string | null }>({
-    name: 'pos4-shift-figures',
+    name: 'pos5-shift-figures',
     text: `SELECT s.opening_float::text AS opening_float, s.status, s.expected_cash::text AS stored_expected,
                   COALESCE(e.sale, 0)::numeric(14,2)::text AS cash_sales, COALESCE(e.collection, 0)::numeric(14,2)::text AS cash_collections,
                   COALESCE(e.cash_in, 0)::numeric(14,2)::text AS cash_in, COALESCE(-e.cash_out, 0)::numeric(14,2)::text AS cash_out,
@@ -73,12 +75,19 @@ export async function readFigures(db: Db, branchId: string, shiftId: string): Pr
                   (SELECT COALESCE(sum(p.amount), 0)::numeric(14,2)::text FROM pos_payment p JOIN pos_bill b ON b.id = p.bill_id
                     WHERE p.shift_id = s.id AND p.method_kind = 'CASH' AND b.rider_settlement_id IS NOT NULL) AS rider_cash,
                   COALESCE(-e.rider_change, 0)::numeric(14,2)::text AS rider_change_out,
-                  COALESCE(e.rider_change_back, 0)::numeric(14,2)::text AS rider_change_back
+                  COALESCE(e.rider_change_back, 0)::numeric(14,2)::text AS rider_change_back,
+                  COALESCE(-e.refund, 0)::numeric(14,2)::text AS cash_refunds, COALESCE(e.rider_debt, 0)::numeric(14,2)::text AS rider_debt_received,
+                  COALESCE((SELECT jsonb_agg(jsonb_build_object('method_name', x.method_name, 'kind', x.method_kind, 'payout_kind', x.payout_kind,
+                              'amount', x.amount::numeric(14,2)::text, 'count', x.n) ORDER BY x.method_name, x.payout_kind)
+                            FROM (SELECT p.method_name, p.method_kind, p.payout_kind, sum(p.amount) AS amount, count(*)::int AS n
+                                  FROM pos_refund r JOIN pos_refund_part p ON p.refund_id = r.id WHERE r.shift_id = s.id
+                                  GROUP BY p.method_name, p.method_kind, p.payout_kind) x), '[]'::jsonb) AS refunds_by_method
            FROM pos_shift s
            LEFT JOIN LATERAL (SELECT sum(amount) FILTER (WHERE kind = 'SALE') AS sale, sum(amount) FILTER (WHERE kind = 'COLLECTION') AS collection,
                                      sum(amount) FILTER (WHERE kind = 'CASH_IN') AS cash_in, sum(amount) FILTER (WHERE kind = 'CASH_OUT') AS cash_out,
                                      sum(amount) FILTER (WHERE kind = 'RIDER_CHANGE') AS rider_change,
                                      sum(amount) FILTER (WHERE kind = 'RIDER_CHANGE_BACK') AS rider_change_back,
+                                     sum(amount) FILTER (WHERE kind = 'REFUND') AS refund, sum(amount) FILTER (WHERE kind = 'RIDER_DEBT') AS rider_debt,
                                      sum(amount) AS total
                               FROM pos_cash_entry WHERE shift_id = s.id) e ON true
            WHERE s.id = $1 AND s.branch_id = $2`,
@@ -91,10 +100,15 @@ export async function readFigures(db: Db, branchId: string, shiftId: string): Pr
 
 async function readEntries(db: Db, shiftId: string): Promise<CashEntry[]> {
   return (await db.query<CashEntry>({
-    name: 'pos4-shift-entries',
+    name: 'pos5-shift-entries',
     text: `SELECT e.id, e.kind, e.amount::text AS amount, e.reason, b.bill_number::int AS bill_number, k.collection_number::int AS collection_number,
-                  ${ts('e.created_at')} AS created_at, rs.slip_number::int AS rider_slip_number, rt.receipt_number::int AS rider_receipt_number
+                  ${ts('e.created_at')} AS created_at, rs.slip_number::int AS rider_slip_number, rt.receipt_number::int AS rider_receipt_number,
+                  rf.refund_number::int AS refund_number, dp.payment_number::int AS debt_payment_number, dr.name AS rider_name
            FROM pos_cash_entry e
+           LEFT JOIN pos_refund_part rfp ON rfp.id = e.refund_part_id
+           LEFT JOIN pos_refund rf ON rf.id = rfp.refund_id
+           LEFT JOIN pos_rider_debt_payment dp ON dp.id = e.rider_debt_payment_id
+           LEFT JOIN pos_rider dr ON dr.id = dp.rider_id
            LEFT JOIN pos_payment p ON p.id = e.payment_id
            LEFT JOIN pos_bill b ON b.id = p.bill_id
            LEFT JOIN pos_credit_collection k ON k.id = e.collection_id
@@ -108,7 +122,7 @@ async function readEntries(db: Db, shiftId: string): Promise<CashEntry[]> {
 export async function readShiftDetail(db: Db, branchId: string, id: string): Promise<ShiftDetail | null> {
   const head = (await db.query<ShiftSummary & { close_note: string | null; reviewed_by_name: string | null; reviewed_at: string | null;
     review_note: string | null; server_time: string }>({
-    name: 'pos3-shift-detail',
+    name: 'pos5-shift-detail',
     text: `${SHIFT_SUMMARY_SELECT}, s.close_note, ru.display_name AS reviewed_by_name, ${ts('s.reviewed_at')} AS reviewed_at, s.review_note,
                   ${ts('clock_timestamp()')} AS server_time
            ${SHIFT_FROM} LEFT JOIN app_user ru ON ru.id = s.reviewed_by WHERE s.id = $1 AND s.branch_id = $2`,
@@ -152,7 +166,7 @@ export async function openShift(pool: Pool, auth: AuthContext, input: { pos_coun
     return null;
   };
   try {
-    return await withTransaction(pool, async client => {
+    return await withRetriedTransaction(pool, async client => {
       const refs = (await client.query<{ day_id: string | null; counter: { name: string; active: boolean } | null }>({
         name: 'pos3-shift-refs',
         text: `SELECT (SELECT id FROM pos_business_day WHERE branch_id = $1 AND status = 'OPEN') AS day_id,
@@ -216,7 +230,7 @@ async function accountOf(client: Db, shiftId: string): Promise<string> {
 /** 2.4 "Cash in / out": retry identity, own OPEN shift, the drawer never below zero. */
 export async function cashEntry(pool: Pool, auth: AuthContext, shiftId: string, input: { kind: 'CASH_IN' | 'CASH_OUT'; amount: string; reason: string },
   retry: { key: string; hash: string }): Promise<{ shift: ShiftDetail; replay: boolean }> {
-  return withTransaction(pool, async client => {
+  return withRetriedTransaction(pool, async client => {
     await client.query({
       name: 'pos3-cash-lock', text: 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', values: [`pos-cash:${auth.branchId}:${auth.userId}:${retry.key}`],
     });
@@ -236,7 +250,7 @@ export async function cashEntry(pool: Pool, auth: AuthContext, shiftId: string, 
 
 /** 8.4 close: by its cashier, or by a pos.shift.manage holder for a shift left open. */
 export async function closeShift(pool: Pool, auth: AuthContext, shiftId: string, input: { counted_cash: string; expected_cash: string; note?: string | null | undefined }): Promise<ShiftDetail> {
-  return withTransaction(pool, async client => {
+  return withRetriedTransaction(pool, async client => {
     const shift = await lockShift(client, auth.branchId, shiftId);
     if (!shift || !maySee(auth, shift.cashier_id)) throw shiftNotFound();
     if (shift.status !== 'OPEN') throw new AppError(409, 'SHIFT_NOT_OPEN', 'This shift is already closed', { shift: await readShiftDetail(client, auth.branchId, shiftId) });
@@ -247,6 +261,16 @@ export async function closeShift(pool: Pool, auth: AuthContext, shiftId: string,
     if (pending.length > 0) {
       throw new AppError(409, 'SHIFT_HAS_PENDING_CREDIT', 'A credit approval of this shift is still waiting; withdraw it or wait for the decision', {
         credit_requests: pending,
+      });
+    }
+    // POS-5 (6.12, 3.5): a refund request naming this shift waits (the cash leaves this drawer on approval).
+    const refunds = (await client.query<{ id: string }>({
+      name: 'pos5-shift-pending-refunds', text: `SELECT id FROM pos_approval_request WHERE shift_id = $1 AND status = 'PENDING' ORDER BY created_at, id`,
+      values: [shiftId],
+    })).rows.map(row => row.id);
+    if (refunds.length > 0) {
+      throw new AppError(409, 'SHIFT_HAS_PENDING_REFUND', 'A refund request paid from this shift is waiting; it must be decided or withdrawn first', {
+        approval_requests: (await readApprovalRequests(client, refunds)).map(publicRequest),
       });
     }
     const expected = await accountOf(client, shiftId);
@@ -276,7 +300,7 @@ export async function closeShift(pool: Pool, auth: AuthContext, shiftId: string,
 
 /** 8.4 review: once, by a pos.shift.manage holder who is neither its cashier nor its closer (ADR-0005, review MINOR-2). */
 export async function reviewShift(pool: Pool, auth: AuthContext, shiftId: string, note: string | null): Promise<ShiftDetail> {
-  return withTransaction(pool, async client => {
+  return withRetriedTransaction(pool, async client => {
     const shift = await lockShift(client, auth.branchId, shiftId);
     if (!shift) throw shiftNotFound();
     if (shift.status !== 'CLOSED') throw new AppError(409, 'SHIFT_NOT_CLOSED', 'A shift is reviewed after it is closed');
@@ -318,7 +342,7 @@ export async function listShifts(pool: Pool, auth: AuthContext, query: ShiftsQue
 /** Open shifts of a day (day close blockers, 6.11). */
 export async function openShiftsOfDay(db: Db, dayId: string): Promise<ShiftSummary[]> {
   return (await db.query<ShiftSummary>({
-    name: 'pos3-day-open-shifts', text: `${SHIFT_SUMMARY_SELECT} ${SHIFT_FROM} WHERE s.business_day_id = $1 AND s.status = 'OPEN' ORDER BY s.opened_at, s.id`,
+    name: 'pos5-day-open-shifts', text: `${SHIFT_SUMMARY_SELECT} ${SHIFT_FROM} WHERE s.business_day_id = $1 AND s.status = 'OPEN' ORDER BY s.opened_at, s.id`,
     values: [dayId],
   })).rows;
 }

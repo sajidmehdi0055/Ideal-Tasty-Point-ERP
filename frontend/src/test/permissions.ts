@@ -86,6 +86,17 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   'recipe.approve': ['recipe.view'],
   'production.batch.view': ['location.view', 'item.view'],
   'production.batch.record': ['production.batch.view'],
+  // POS-5 (docs/engineering/pos-5-contract.md 4.1).
+  'pos.discount.request': ['pos.order.view'],
+  'pos.discount.approve': ['pos.order.view'],
+  'pos.cancel.request': ['pos.order.view'],
+  'pos.cancel.approve': ['pos.order.view'],
+  'pos.refund.request': ['pos.order.view'],
+  'pos.refund.approve': ['pos.order.view'],
+  'pos.rider.writeoff': ['pos.rider.view'],
+  'pos.report.view': ['pos.order.view'],
+  'pos.writeoff.alert': ['pos.rider.view'],
+  'pos.refund.cash_alert': ['pos.order.view'],
 };
 
 const entry = (group: string, code: string, label: string, owner_only = false): CatalogEntry => ({
@@ -163,12 +174,23 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Customers and credit', 'customer.view', 'Find customers; see their outstanding, limit and ledger'),
   entry('Customers and credit', 'customer.credit.manage', 'Add and edit customers, credit allowed and limit, enter the opening balance'),
   entry('Customers and credit', 'customer.credit.collect', "Receive a credit customer's payment at the counter (into my own shift)"),
+  // POS-5 (pos-5-contract 4.1): "POS approvals" after "Customers and credit".
+  entry('POS approvals', 'pos.discount.request', 'Ask for a discount on an unpaid order (an Owner or Manager approves)'),
+  entry('POS approvals', 'pos.discount.approve', 'Give a discount directly (with a reason) and approve or reject discount requests'),
+  entry('POS approvals', 'pos.cancel.request', 'Ask to cancel items or a whole order (an Owner or Manager approves)'),
+  entry('POS approvals', 'pos.cancel.approve', 'Cancel items or orders directly (with a reason) and approve or reject cancel requests'),
+  entry('POS approvals', 'pos.refund.request', 'Ask to refund a paid bill (cash from my own shift; an Owner or Manager approves)'),
+  entry('POS approvals', 'pos.refund.approve', 'Refund a paid bill directly (with a reason; cash from my own shift) and approve or reject refund requests'),
+  entry('POS approvals', 'pos.refund.cash_alert', 'Get the "card / JazzCash refunded in cash" notification', true),
   entry('Riders and delivery', 'pos.rider.view', 'See riders, what each owes and their hand-overs'),
   entry('Riders and delivery', 'pos.rider.manage', 'Riders list and delivery areas (charge and return time)'),
   entry('Riders and delivery', 'pos.delivery.handover', 'Hand delivery orders to a rider (and give him change from my shift)'),
   entry('Riders and delivery', 'pos.rider.receive', "Receive a rider's money for his orders (into my own shift)"),
   entry('Riders and delivery', 'pos.rider.alert', 'Get the "rider late" notification'),
   entry('Riders and delivery', 'pos.delivery.charge.edit', 'Change or remove the delivery charge of one order (with a reason)'),
+  entry('Riders and delivery', 'pos.rider.writeoff', 'Write off what a rider never brought back (orders and change), with a reason'),
+  entry('Riders and delivery', 'pos.writeoff.alert', 'Get the "rider written off" notification', true),
+  entry('POS reports', 'pos.report.view', 'See and print the day-close report (sales, payments and cash, discounts / cancels / refunds, items, outstanding)'),
   entry('Kitchen screens', 'kds.ticket.view', "See department tickets (a department screen: only its own department)"),
   entry('Kitchen screens', 'kds.ticket.ready', 'Mark tickets or lines Ready and take a Ready back'),
   entry('Recipes', 'recipe.view', 'See menu recipes, their history and waiting changes'),
@@ -201,6 +223,8 @@ export const CASHIER_CODES: PermissionCode[] = [
   'menu.view', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
   'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'customer.view', 'customer.credit.collect',
   'pos.rider.view', 'pos.delivery.handover', 'pos.rider.receive', 'pos.delivery.charge.edit',
+  // POS-5 4.1 (PKQ-10: a Cashier always asks).
+  'pos.discount.request', 'pos.cancel.request', 'pos.refund.request',
 ];
 
 /** POS-2 4.1 Department screen (STATION) starting values: only kds.* codes, ever (4.3). */

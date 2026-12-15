@@ -63,14 +63,14 @@ export const DHA: DeliveryArea = { id: 'ar2', name: 'DHA', name_ur: 'ڈی ایچ
 export const DAY: BusinessDay = {
   id: 'day1', business_date: '2026-12-13', status: 'OPEN', last_token: 22,
   opened_by_name: 'Sana Riaz', opened_at: '2026-12-13T05:00:00.000Z', closed_by_name: null, closed_at: null,
-  order_count: 3, open_order_count: 2,
+  order_count: 3, open_order_count: 2, report_available: true,
 };
 
 export function orderRow(overrides: Partial<PosOrderRow> & Pick<PosOrderRow, 'id'>): PosOrderRow {
   return {
     order_number: 1040, business_day_id: 'day1', token_no: 20, order_type: 'TAKEAWAY', table_name: null, customer_name: null,
     counter_name: 'POS 1', kitchen_status: 'IN_KITCHEN', tickets_total: 3, tickets_ready: 1, items_total: '4450.00',
-    created_at: '2026-12-13T11:48:00.000Z', ready_at: null, done_at: null, live_version: '10', payment_state: 'UNPAID', rider_id: null, ...overrides,
+    created_at: '2026-12-13T11:48:00.000Z', ready_at: null, done_at: null, live_version: '10', payment_state: 'UNPAID', rider_id: null, pending_approval: null, ...overrides,
   };
 }
 
@@ -92,6 +92,8 @@ export function posStart(overrides: Partial<PosStart> = {}): PosStart {
     unpaid_count: 3,
     delivery_areas: [GULBERG, DHA],
     riders: [],
+    pending_approvals: 0,
+    can: { discount: 'REQUEST', cancel: 'REQUEST', refund: 'REQUEST' },
     ...overrides,
   };
 }
@@ -103,19 +105,21 @@ export function createdOrder(overrides: Partial<PosOrder> = {}): PosOrder {
     pos_table_id: null, pos_counter_id: 'k1', customer_phone: null, delivery_address: null,
     taken_by: 'user-cashier', taken_by_name: 'Sana Riaz', done_by_name: null, last_batch_no: 1, bill: null, credit_request: null,
     delivery_area: null, area_delivery_charge: '0.00', delivery_charge: '0.00', delivery_charge_changes: [], rider_handover: null,
+    figures: { items_total: '1440.00', cancelled_total: '0.00', discount_total: '0.00', delivery_charge: '0.00', tax: null, bill_total: '1440.00', refunded_total: '0.00', refundable: '0.00' },
+    discounts: [], cancellations: [], refunds: [], approval_request: null, unpaid_bill_printed: null,
     lines: [
       {
         id: 'l1', batch_no: 1, line_no: 1, kind: 'ITEM', parent_line_id: null, menu_item_id: 'a1', menu_item_size_id: 'b1', deal_part_id: null,
         department_id: 'd1', ticket_id: 'tk1', item_name: 'Chicken Tikka Pizza', item_name_ur: 'چکن تکہ پیزا', size_name: 'Medium', size_name_ur: null, part_label: null,
         quantity: 1, unit_price: '1200.00', addons_unit_total: '150.00', line_total: '1350.00',
         addons: [{ addon_id: 'f2', name: 'Extra cheese', name_ur: null, unit_price: '150.00' }],
-        instruction: 'No onion', status: 'NEW', ready_at: null, ready_by_name: null,
+        instruction: 'No onion', status: 'NEW', ready_at: null, ready_by_name: null, cancelled_quantity: 0, left_quantity: 1,
       },
       {
         id: 'l2', batch_no: 1, line_no: 2, kind: 'ITEM', parent_line_id: null, menu_item_id: 'a2', menu_item_size_id: 'b3', deal_part_id: null,
         department_id: 'd2', ticket_id: 'tk2', item_name: 'Pepsi', item_name_ur: 'پیپسی', size_name: 'Regular', size_name_ur: null, part_label: null,
         quantity: 1, unit_price: '120.00', addons_unit_total: '0.00', line_total: '120.00', addons: [],
-        instruction: null, status: 'READY', ready_at: '2026-12-13T12:03:00.000Z', ready_by_name: 'Cold drinks screen',
+        instruction: null, status: 'READY', ready_at: '2026-12-13T12:03:00.000Z', ready_by_name: 'Cold drinks screen', cancelled_quantity: 0, left_quantity: 1,
       },
     ],
     tickets: [

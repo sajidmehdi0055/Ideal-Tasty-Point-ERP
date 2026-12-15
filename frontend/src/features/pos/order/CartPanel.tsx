@@ -53,6 +53,7 @@ export function CartPanel({
   bill,
   payAndSend,
   delivery = null,
+  discount = null,
 }: {
   views: EntryView[];
   /** Lines the server refused at the last Send (409 ITEM_NOT_AVAILABLE / DEAL_CHOICE_INVALID): entry key → text. */
@@ -82,6 +83,8 @@ export function CartPanel({
   payAndSend?: { blocked: string | null; onClick: () => void } | null;
   /** POS-4: the delivery areas and the chosen area's charge (new orders only). */
   delivery?: CartDelivery | null;
+  /** POS-5 (5.2, 14.1): the order discount of a new order, for a holder of `pos.discount.approve` (absent otherwise). */
+  discount?: { amount: string | null; label: string | null; onEdit: () => void } | null;
 }) {
   const adding = mode.kind === 'ADD';
   const offerPay = !adding && payAndSend !== null && payAndSend !== undefined;
@@ -93,8 +96,9 @@ export function CartPanel({
   const tax = !adding && bill?.tax ? taxLineText(bill.tax) : null;
   // POS-4 14.2: "Delivery charge (Gulberg) Rs 150" under the items (in the tax base, money.ts).
   const deliveryLine = !adding && orderType === 'DELIVERY' && delivery?.area ? delivery : null;
-  const showSubtotal = tax !== null || deliveryLine !== null;
-  const shownTotal = !adding && bill && (tax || deliveryLine) ? bill.total : total;
+  const discountLine = !adding && discount?.amount ? discount : null;
+  const showSubtotal = tax !== null || deliveryLine !== null || discountLine !== null;
+  const shownTotal = !adding && bill && (tax || deliveryLine || discountLine) ? bill.total : total;
   return (
     // Sticky and never taller than the window, so Send stays visible while the lines scroll (wide screens).
     <aside
@@ -162,6 +166,21 @@ export function CartPanel({
             </span>
             <span className="shrink-0 whitespace-nowrap tabular-nums">{formatRs(deliveryLine.charge)}</span>
           </div>
+        ) : null}
+        {discountLine ? (
+          <p className="flex items-baseline justify-between text-[13px] text-ink-secondary" data-testid="cart-discount">
+            <span>Discount{discountLine.label ? ` ${discountLine.label}` : ''}</span>
+            <span className="tabular-nums">−{formatMoney(discountLine.amount ?? '0.00')}</span>
+          </p>
+        ) : null}
+        {!adding && discount && views.length > 0 ? (
+          <button
+            type="button"
+            onClick={discount.onEdit}
+            className="self-start min-h-8 rounded-control text-[12.5px] font-semibold text-action underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+          >
+            {discount.amount ? 'Change discount' : 'Discount'}
+          </button>
         ) : null}
         {tax && bill?.tax?.mode === 'EXCLUSIVE' ? (
           <p className="flex items-baseline justify-between text-[13px] text-ink-secondary" data-testid="cart-tax">

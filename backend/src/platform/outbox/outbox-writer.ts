@@ -13,9 +13,10 @@ import { nodeId } from '../node.js';
  * PURCHASE_ORDER, PURCHASER_PURCHASE: PUR-1 (pur-1-contract.md 11, migration 202612170010 section 1).
  * PURCHASER_ACCOUNT: PUR-2 (pur-2-contract.md 11, migration 202612190010 section 1); entity id = the purchaser's user id.
  */
+/** POS-5 (pos-5-contract.md 11, migration 202612200010 part 14): approval requests, the day close, write-offs, card refunded in cash. */
 export const ENTITY_TYPES = [
   'REQUISITION', 'TRANSFER', 'COUNT', 'STOCK_POSITION', 'POS_CREDIT_REQUEST', 'POS_RIDER_HANDOVER', 'RECIPE_CHANGE', 'PURCHASE_ORDER',
-  'PURCHASER_PURCHASE', 'PURCHASER_ACCOUNT',
+  'PURCHASER_PURCHASE', 'PURCHASER_ACCOUNT', 'POS_APPROVAL_REQUEST', 'POS_BUSINESS_DAY', 'POS_RIDER_WRITEOFF', 'POS_REFUND',
 ] as const;
 export type OutboxEntityType = typeof ENTITY_TYPES[number];
 

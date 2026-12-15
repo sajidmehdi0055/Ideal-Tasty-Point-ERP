@@ -126,12 +126,14 @@ export function validatePlan(payment: PaymentInput, context: BillContext, auth: 
  * read after the order is locked) and the settings read; 409
  * BILL_TOTAL_CHANGED / PAYMENT_TOTAL_MISMATCH.
  */
-export function checkBill(itemsTotal: string, payment: PaymentInput, plan: PlannedPart[], settings: BillSettings, deliveryCharge = '0.00'): BillFigures {
-  const figures = computeBill(itemsTotal, settings.tax, deliveryCharge);
+export function checkBill(itemsTotal: string, payment: PaymentInput, plan: PlannedPart[], settings: BillSettings, deliveryCharge = '0.00',
+  cancelled = '0.00', discount = '0.00'): BillFigures {
+  // POS-5 (5.1): the value cancelled before payment and the discount (before tax), read after the order lock.
+  const figures = computeBill(itemsTotal, settings.tax, deliveryCharge, cancelled, discount);
   if (paisa(payment.expected_bill_total) !== paisa(figures.total)) {
     throw new AppError(409, 'BILL_TOTAL_CHANGED', 'The bill total changed; check the new total', {
       subtotal: figures.subtotal, delivery_charge: figures.delivery_charge, tax: settings.tax ? { ...settings.tax, amount: figures.tax_amount } : null,
-      total: figures.total, bill_settings: settings,
+      total: figures.total, bill_settings: settings, cancelled_total: figures.cancelled_total, discount_total: figures.discount_total,
     });
   }
   const partsTotal = plan.reduce((sum, part) => sum + paisa(part.amount), 0n);
@@ -197,14 +199,14 @@ export async function writeBill(client: Db, auth: AuthContext, input: WriteBillI
   const billNumber = await drawDocNumber(client, auth.branchId, 'BILL');
   const { tax, figures } = input;
   const paidAt = (await client.query<{ paid_at: string }>({
-    name: 'pos4-insert-bill',
+    name: 'pos5-insert-bill',
     text: `INSERT INTO pos_bill (id, branch_id, bill_number, order_id, business_day_id, shift_id, pos_counter_id, paid_by, subtotal, tax_mode,
-             tax_rate, tax_label, tax_amount, total, delivery_charge, rider_settlement_id)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+             tax_rate, tax_label, tax_amount, total, delivery_charge, rider_settlement_id, cancelled_total, discount_total)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
            RETURNING to_char(paid_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS paid_at`,
     values: [billId, auth.branchId, billNumber, input.orderId, input.shift.business_day_id, input.shift.id, input.shift.pos_counter_id,
       input.cashierId, figures.subtotal, tax?.mode ?? null, tax?.rate ?? null, tax?.label ?? null, figures.tax_amount, figures.total,
-      figures.delivery_charge, input.riderSettlementId ?? null],
+      figures.delivery_charge, input.riderSettlementId ?? null, figures.cancelled_total, figures.discount_total],
   })).rows[0]!.paid_at;
   const payments = input.plan.map(part => ({ ...part, id: randomUUID() }));
   if (payments.length > 0) {
@@ -247,7 +249,7 @@ export async function writeBill(client: Db, auth: AuthContext, input: WriteBillI
     entityType: 'BILL', entityId: billId, action: 'PAY', before: null,
     after: {
       bill_number: billNumber, order_id: input.orderId, shift_id: input.shift.id, paid_by: input.cashierId,
-      subtotal: figures.subtotal, delivery_charge: figures.delivery_charge, discount_total: figures.discount_total,
+      subtotal: figures.subtotal, cancelled_total: figures.cancelled_total, delivery_charge: figures.delivery_charge, discount_total: figures.discount_total,
       tax: tax ? { ...tax, amount: figures.tax_amount } : null, total: figures.total,
       parts: input.plan.map(p => ({
         part_no: p.part_no, method_id: p.method.id, method_kind: p.method.kind, method_name: p.method.name, amount: p.amount,

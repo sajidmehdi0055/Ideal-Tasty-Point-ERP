@@ -30,7 +30,7 @@ const counts = async () => ({
 });
 const getOrder = async (id: string) => (await h.ok('Owner', 'GET', `/api/pos/orders/${id}`)).json();
 const ROW_KEYS = ['id', 'order_number', 'business_day_id', 'token_no', 'order_type', 'table_name', 'customer_name', 'counter_name', 'kitchen_status',
-  'tickets_total', 'tickets_ready', 'items_total', 'created_at', 'ready_at', 'done_at', 'payment_state', 'rider_id', 'live_version'];
+  'tickets_total', 'tickets_ready', 'items_total', 'created_at', 'ready_at', 'done_at', 'payment_state', 'rider_id', 'pending_approval', 'live_version'];
 const boardRow = async (id: string) => {
   const order = await getOrder(id);
   return Object.fromEntries(ROW_KEYS.map(k => [k, order[k]]));
@@ -94,7 +94,7 @@ describe('Pay & Send (6.4, 7; plan points 2 – 5, 9, 11, 12)', () => {
     expect(response.headers['x-menu-version']).toBe(await h.menuVersion());
     const body = response.json();
     expect(body.bill).toMatchObject({ bill_number: 1, status: 'PAID', total: '850.00', tax: null, change_due: '150.00', reprint_count: 0, approved_by_name: null });
-    expect(body.bill.payments).toEqual([{ part_no: 1, method_id: methods.cash, method_name: 'Cash', method_kind: 'CASH', amount: '850.00', reference: null,
+    expect(body.bill.payments).toEqual([{ id: expect.any(String), refunded: '0.00', part_no: 1, method_id: methods.cash, method_name: 'Cash', method_kind: 'CASH', amount: '850.00', reference: null,
       tendered: '1000.00', change_due: '150.00', customer: null }]);
     expect(body.receipt).toMatchObject({ kind: 'RECEIPT', duplicate: false, reprint_no: null, bill_number: 1, token_no: body.order.token_no, total: '850.00',
       change_due: '150.00', cashier_name: 'Cashier Person', credit: null });
@@ -758,7 +758,7 @@ describe('day close (6.11, 8.5)', () => {
     const unpaid = await f.send('Cashier', f.takeaway(f.burger(), '850.00'));
     const refused = await h.call('Owner', 'POST', `/api/pos/days/${day}/close`, {});
     expect(refused.json().error).toBe('DAY_HAS_OPEN_ORDERS');
-    expect(Object.keys(refused.json().blockers).sort()).toEqual(['open_orders', 'open_shifts', 'riders_out', 'unpaid_orders']);
+    expect(Object.keys(refused.json().blockers).sort()).toEqual(['open_orders', 'open_shifts', 'open_spares', 'pending_approvals', 'riders_out', 'unpaid_orders']);
     const notDone = (await h.admin.query(`SELECT id FROM pos_order WHERE business_day_id = $1 AND kitchen_status <> 'DONE'`, [day])).rows.map(r => r.id);
     for (const id of notDone) await h.ok('Owner', 'POST', `/api/pos/orders/${id}/done`, { confirm_not_ready: true }, 200);
     const unpaidAnswer = (await h.call('Owner', 'POST', `/api/pos/days/${day}/close`, {})).json();

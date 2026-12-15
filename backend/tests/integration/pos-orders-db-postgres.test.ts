@@ -72,7 +72,8 @@ describe('order, line and ticket guards (2.2 parts 7 – 12)', () => {
       ['UPDATE pos_order_line SET quantity = 2 WHERE id = $1', [line.id], /keeps what was sold/],
       ['UPDATE pos_order_line SET unit_price = 1 WHERE id = $1', [line.id], /keeps what was sold|pos_order_line_total/],
       [`UPDATE pos_order_line SET status = 'READY', ready_at = now(), ready_by = $2 WHERE id = $1`, [line.id, h.users.Owner!.id], /ready_seq by one/],
-      [`UPDATE pos_order_line SET status = 'CANCELLED' WHERE id = $1`, [line.id], /cannot go from NEW to CANCELLED/],
+      // POS-5 (pos-5-contract.md 2.2): CANCELLED only with a cancellation of this transaction.
+      [`UPDATE pos_order_line SET status = 'CANCELLED' WHERE id = $1`, [line.id], /CANCELLED only when a cancellation of this transaction/],
       [`UPDATE pos_order_line SET status = 'READY', ready_seq = 1 WHERE id = $1`, [line.id], /pos_order_line_ready/],
       [`UPDATE kds_ticket SET status = 'READY', ready_at = now(), ready_by = $2 WHERE id = $1`, [line.ticket_id, h.users.Owner!.id], /lines say otherwise/],
       ['DELETE FROM pos_order_line WHERE id = $1', [line.id], /.+/],
@@ -151,10 +152,10 @@ describe('order, line and ticket guards (2.2 parts 7 – 12)', () => {
     expect(await refused(h.admin, [[`UPDATE pos_business_day SET last_token = last_token + 2 WHERE status = 'OPEN'`]])).toMatch(/grows by one/);
     expect(await refused(h.admin, [[`UPDATE pos_order_counter SET last_order_number = last_order_number + 1`]])).toMatch(/was drawn but no order has it/);
     expect(await refused(h.admin, [[`UPDATE pos_order_counter SET last_order_number = last_order_number + 2`]])).toMatch(/grows by one/);
-    expect(await asOwner(`INSERT INTO pos_business_day (id, branch_id, business_date, opened_by) VALUES ($1, $2, current_date, $3)`,
+    expect(await asOwner(`INSERT INTO pos_business_day (id, branch_id, business_date, opened_by) VALUES ($1, $2, (now() AT TIME ZONE 'Asia/Karachi')::date, $3)`,
       [randomUUID(), BRANCH, h.users.Owner!.id])).toMatch(/pos_business_day_one_open/);
     expect(await asOwner(`UPDATE pos_business_day SET status = 'CLOSED', closed_by = $1 WHERE status = 'OPEN'`, [h.users.Owner!.id])).toMatch(/not Done cannot be closed/);
-    expect(await asRuntime(`INSERT INTO pos_business_day (id, branch_id, business_date, opened_by, status) VALUES ($1, $2, current_date, $3, 'CLOSED')`,
+    expect(await asRuntime(`INSERT INTO pos_business_day (id, branch_id, business_date, opened_by, status) VALUES ($1, $2, (now() AT TIME ZONE 'Asia/Karachi')::date, $3, 'CLOSED')`,
       [randomUUID(), 'other-branch', h.users.Owner!.id])).toMatch(/permission denied/);
     expect(await asOwner('DELETE FROM pos_business_day')).toMatch(/.+/);
     expect(await asOwner(`DELETE FROM pos_order_audit`)).toMatch(/.+/);

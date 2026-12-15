@@ -112,6 +112,9 @@ export interface BillFigures {
   delivery_charge?: Money;
   /** The line's text ("Delivery charge (changed) (Gulberg)"), set by the screen. */
   delivery_label?: string;
+  /** POS-5 (pos-5-contract 5.1): cancelled items before payment and the discount; absent / "0.00" without. */
+  cancelled_total?: Money;
+  discount_total?: Money;
   tax: (TaxSetting & { amount: Money }) | null;
   total: Money;
 }
@@ -127,19 +130,32 @@ export function taxPaisa(basePaisa: bigint, tax: TaxSetting | null): bigint {
 }
 
 /**
- * 5.1: subtotal (the order's items total; no discount in POS-3), the tax line and the bill total. POS-4
- * (pos-4-contract 5.1): the delivery charge is a line of its own, in the tax base (DEFAULT O-6) and in the total.
+ * 5.1: subtotal (the order's items total), the tax line and the bill total. POS-4 (pos-4-contract 5.1): the
+ * delivery charge is a line of its own, in the tax base (DEFAULT O-6) and in the total. POS-5 (pos-5-contract
+ * 5.1): base = subtotal − cancelled + delivery − discount — the discount is taken before tax (PKQ-07).
  */
-export function computeBill(subtotal: Money, settings: Pick<BillSettings, 'tax'> | null, deliveryCharge: Money = '0.00'): BillFigures {
+export function computeBill(
+  subtotal: Money,
+  settings: Pick<BillSettings, 'tax'> | null,
+  deliveryCharge: Money = '0.00',
+  cancelled: Money = '0.00',
+  discount: Money = '0.00',
+): BillFigures {
   const items = paisaOf(subtotal);
   const charge = paisaOf(deliveryCharge);
-  const base = items + charge;
+  const cancelledPaisa = paisaOf(cancelled);
+  const discountPaisa = paisaOf(discount);
+  const base = items - cancelledPaisa + charge - discountPaisa;
   const tax = settings?.tax ?? null;
   const delivery = charge > 0n ? { delivery_charge: fromPaisa(charge) } : {};
-  if (!tax) return { subtotal: fromPaisa(items), ...delivery, tax: null, total: fromPaisa(base) };
+  const pos5 = {
+    ...(cancelledPaisa > 0n ? { cancelled_total: fromPaisa(cancelledPaisa) } : {}),
+    ...(discountPaisa > 0n ? { discount_total: fromPaisa(discountPaisa) } : {}),
+  };
+  if (!tax) return { subtotal: fromPaisa(items), ...delivery, ...pos5, tax: null, total: fromPaisa(base) };
   const amount = taxPaisa(base, tax);
   const total = tax.mode === 'EXCLUSIVE' ? base + amount : base;
-  return { subtotal: fromPaisa(items), ...delivery, tax: { ...tax, amount: fromPaisa(amount) }, total: fromPaisa(total) };
+  return { subtotal: fromPaisa(items), ...delivery, ...pos5, tax: { ...tax, amount: fromPaisa(amount) }, total: fromPaisa(total) };
 }
 
 /** "GST 16% 136.00" (exclusive, above the total) or "Includes GST 16% 234.48" (inclusive, below it). */

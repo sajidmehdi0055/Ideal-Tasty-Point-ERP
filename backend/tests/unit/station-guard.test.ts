@@ -66,6 +66,7 @@ function build() {
     stockRepository: stub() as never, goodsReceiptRepository: stub() as never, purchaseOrderRepository: stub() as never,
     stockTransferRepository: stub() as never, requisitionRepository: stub() as never, stockCountRepository: stub() as never,
     importRepository: stub() as never, posRepository: stub() as never, posOrderRepository: posOrders as never,
+    posApprovalRepository: stub() as never,
     identity: { repository, config: testConfig, clock: () => new Date(clock.now.getTime()) },
   });
   apps.push(app);
@@ -105,8 +106,15 @@ describe('STATION route guard (4.4)', () => {
       const exempt = ['POST /api/auth/login', 'POST /api/auth/refresh', 'POST /api/auth/logout'].includes(key);
       expect({ key, refused }).toEqual({ key, refused: !STATION_ALLOWED_ROUTES.has(key) && !exempt });
     }
-    for (const allowed of ['GET /api/kds/board', 'GET /api/kds/tickets/:id', 'POST /api/kds/tickets/:id/ready', 'POST /api/kds/tickets/:id/recall', 'GET /api/auth/me']) {
+    for (const allowed of ['GET /api/kds/board', 'GET /api/kds/tickets/:id', 'POST /api/kds/tickets/:id/ready', 'POST /api/kds/tickets/:id/recall', 'GET /api/auth/me',
+      'POST /api/kds/tickets/:id/ack-cancel', 'POST /api/kds/spares/:id/use']) {
       expect(seen.has(allowed)).toBe(true);
+    }
+    // POS-5 MINOR-2: every other POS-5 route was registered and refused above.
+    for (const posFive of ['POST /api/pos/orders/:id/discounts', 'POST /api/pos/orders/:id/cancellations', 'POST /api/pos/bills/:id/refunds',
+      'POST /api/pos/approval-requests/:id/decision', 'POST /api/pos/spares/:id/waste', 'POST /api/pos/riders/:id/writeoffs',
+      'POST /api/pos/riders/:id/debt-payments', 'POST /api/pos/orders/:id/unpaid-bill/print', 'GET /api/pos/reports/day', 'GET /api/pos/reports/day.csv']) {
+      expect([posFive, seen.has(posFive), STATION_ALLOWED_ROUTES.has(posFive)]).toEqual([posFive, true, false]);
     }
     const unknown = await ctx.app.inject({ method: 'GET', url: '/api/no/such/route?secret=1', headers: { authorization: headers.authorization } });
     expect(unknown.statusCode).toBe(403);

@@ -169,7 +169,7 @@ export interface PriceChangedTarget { target: PriceTarget; id: string; current_p
 export type OrderType = 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
 export type KitchenStatus = 'IN_KITCHEN' | 'READY' | 'DONE';
 export type LineStatus = 'NEW' | 'READY' | 'CANCELLED'; // CANCELLED only from POS-5
-export type TicketStatus = 'NEW' | 'READY';
+export type TicketStatus = 'NEW' | 'READY' | 'CANCELLED'; // CANCELLED only from POS-5 (every line cancelled)
 
 export interface BusinessDay {
   id: string; business_date: string; // "2026-12-13" (Asia/Karachi date at start)
@@ -178,6 +178,8 @@ export interface BusinessDay {
   order_count: number; open_order_count: number; // open = not DONE
   /** POS-4 (6.10): what a Manager / Owner carried over at the close (PKQ-43); absent / null otherwise. */
   riders_carried?: RidersCarried | null;
+  /** POS-5 (pos-5-contract 6.10): the caller holds `pos.report.view`. */
+  report_available: boolean;
 }
 
 /** The POS board row = the POS_ORDER live fields (strict schema; nothing else). */
@@ -191,6 +193,8 @@ export interface PosOrderRow {
   payment_state: PaymentState;
   /** POS-4 (pos-4-contract 6.2, 11.1): the hand-over's rider (OUT or SETTLED), or null. */
   rider_id: string | null;
+  /** POS-5 (pos-5-contract 6.2, 10.1): the PENDING approval request's kind, or null. */
+  pending_approval: ApprovalKind | null;
 }
 
 export interface OrderLineAddon { addon_id: string; name: string; name_ur: string | null; unit_price: Money }
@@ -209,7 +213,8 @@ export interface OrderTicket {
 export interface PosOrder extends PosOrderRow {
   pos_table_id: string | null; pos_counter_id: string; customer_phone: string | null; delivery_address: string | null;
   taken_by: string; taken_by_name: string; done_by_name: string | null; last_batch_no: number;
-  lines: OrderLine[]; // line_no order; parts right after their deal
+  /** POS-5 (6.2): POS-2 lines, each with what is cancelled / left. */
+  lines: (PosOrderLine & { cancelled_quantity: number; left_quantity: number })[]; // line_no order; parts right after their deal
   tickets: OrderTicket[]; // batch, then department name
   /** POS-3 (6.2): the bill summary and the credit request (the PENDING one, else the newest). */
   bill: { id: string; bill_number: number; total: Money; paid_at: string } | null;
@@ -222,7 +227,18 @@ export interface PosOrder extends PosOrderRow {
   delivery_charge_changes: DeliveryChargeChange[]; // oldest first; [] when never changed (PKQ-41)
   /** No phone / address here (review MINOR-3); only `{ rider_id, status }` for a caller without pos.rider.view (review fix MINOR-1, 22). */
   rider_handover: RiderHandoverBrief | RiderHandoverRef | null;
+  /** POS-5 (pos-5-contract 6.2). */
+  figures: OrderFigures;
+  discounts: Discount[];                  // oldest first, ACTIVE and REMOVED
+  cancellations: Cancellation[];          // oldest first
+  refunds: RefundBrief[];                 // oldest first
+  approval_request: ApprovalRequest | ApprovalRequestRef | null;   // the PENDING one, else the newest (reduced to ApprovalRequestRef unless the caller asked it or holds the kind's approve code, 21.6)
+  /** POS-5 (20 b): the newest unpaid-bill print of the order (M-3), REST only — not on the POS_ORDER live row. */
+  unpaid_bill_printed: { printed_at: string; total: Money } | null;
 }
+
+/** POS-2 line name used by the POS-5 contract (6.2). */
+export type PosOrderLine = OrderLine;
 
 /** 6.3 `GET /api/pos/start`. */
 export interface PosStart {
@@ -240,6 +256,9 @@ export interface PosStart {
   /** POS-4 (pos-4-contract 6.3): active delivery areas (sort order); riders for a holder of `pos.rider.view`. */
   delivery_areas?: DeliveryArea[];
   riders?: RiderRow[]; // active riders and any inactive one who still owes; by name
+  /** POS-5 (pos-5-contract 6.3): requests the caller may decide (PENDING; 0 without an approve code) and how each action goes. */
+  pending_approvals: number;
+  can: { discount: 'DIRECT' | 'REQUEST' | null; cancel: 'DIRECT' | 'REQUEST' | null; refund: 'DIRECT' | 'REQUEST' | null };
 }
 
 /** 6.5 `POST /api/pos/orders` (with `Idempotency-Key`). */
@@ -257,6 +276,8 @@ export interface CreateOrderBody {
   delivery_area_id?: string;
   expected_delivery_charge?: Money; // the area's charge as shown
   delivery_charge_change?: { delivery_charge: Money; reason: string }; // PKQ-41: lowered / removed in the cart
+  /** POS-5 (pos-5-contract 5.2): an order discount by a holder of `pos.discount.approve` (Pay & Send / Send). */
+  discount?: { kind: 'AMOUNT' | 'PERCENT'; value: Money; reason: string; expected_amount: Money };
 }
 export type CartLine = CartItemLine | CartDealLine;
 export interface CartItemLine {
@@ -305,7 +326,7 @@ export interface NotReadyTicket { id: string; department_name: string; batch_no:
 // POS-3 shapes — docs/engineering/pos-3-contract.md 6.2 and 10.2 verbatim
 // (bills, payments, shifts, customers and credit, receipts).
 // ---------------------------------------------------------------------------
-export type PaymentState = 'UNPAID' | 'APPROVAL_PENDING' | 'WITH_RIDER' | 'PAID'; // POS-4: + WITH_RIDER (unpaid and OUT with a rider)
+export type PaymentState = 'UNPAID' | 'APPROVAL_PENDING' | 'WITH_RIDER' | 'PAID' | 'CANCELLED' | 'WRITTEN_OFF';   // POS-4: + WITH_RIDER; POS-5: + CANCELLED, WRITTEN_OFF
 export type MethodKind = 'CASH' | 'CARD' | 'ONLINE' | 'CREDIT';
 
 export interface TaxSetting { mode: 'EXCLUSIVE' | 'INCLUSIVE'; rate: Money; label: string }
@@ -327,6 +348,8 @@ export interface PaymentInput {
 }
 
 export interface BillPayment {
+  /** POS-5 (pos-5-contract 20 a): the part's id (RefundInput.parts[].payment_id) and what refunds took from it. */
+  id: string; refunded: Money;
   part_no: number; method_id: string; method_name: string; method_kind: MethodKind; amount: Money;
   reference: string | null; tendered: Money | null; change_due: Money | null;
   /** Left out for a caller without `customer.view` (21, MINOR-3). */
@@ -342,6 +365,9 @@ export interface Bill {
   /** POS-4 (6.2): the delivery line and the rider receipt that wrote the bill. */
   delivery_charge: Money; delivery_charge_changed: boolean; delivery_area_name: string | null;
   rider_receipt_number: number | null;
+  /** POS-5 (pos-5-contract 6.2). */
+  cancelled_total: Money; discounts: { label: string; amount: Money }[];
+  refunded_total: Money; refunds: RefundBrief[];
 }
 
 export type CreditRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
@@ -398,13 +424,18 @@ export interface ShiftFigures {
   sales_total: Money; bill_count: number; credit_total: Money; pending_credit_requests: number;
   /** POS-4 (5.5, 6.11): cash from riders (part of cash_sales), change given to riders, change back from riders. */
   rider_cash: Money; rider_change_out: Money; rider_change_back: Money;
+  /** POS-5 (pos-5-contract 5.6, 6.2). */
+  cash_refunds: Money; rider_debt_received: Money;
+  refunds_by_method: { method_name: string; kind: string; payout_kind: PayKind; amount: Money; count: number }[];
 }
-export type CashEntryKind = 'FLOAT' | 'SALE' | 'COLLECTION' | 'CASH_IN' | 'CASH_OUT' | 'RIDER_CHANGE' | 'RIDER_CHANGE_BACK';
+export type CashEntryKind = 'FLOAT' | 'SALE' | 'COLLECTION' | 'CASH_IN' | 'CASH_OUT' | 'RIDER_CHANGE' | 'RIDER_CHANGE_BACK' | 'REFUND' | 'RIDER_DEBT';
 export interface CashEntry {
   id: string; kind: CashEntryKind; amount: Money; reason: string | null;
   bill_number: number | null; collection_number: number | null; created_at: string;
   /** POS-4 (6.2): RIDER_CHANGE names its slip, RIDER_CHANGE_BACK its rider receipt. */
   rider_slip_number: number | null; rider_receipt_number: number | null;
+  /** POS-5 (6.2): REFUND names its refund, RIDER_DEBT its debt payment and rider. */
+  refund_number: number | null; debt_payment_number: number | null; rider_name: string | null;
 }
 export interface ShiftSummary {
   id: string; business_day_id: string; business_date: string; counter_id: string; counter_name: string;
@@ -413,6 +444,8 @@ export interface ShiftSummary {
   expected_cash: Money | null; counted_cash: Money | null; cash_difference: Money | null; // CLOSED only
   cash_out_total: Money; // Σ CASH_OUT of the shift
   closed_by_id: string | null; reviewed: boolean; // closed_by_id: the screen hides Review for the closer (MINOR-2)
+  /** POS-5 (5.6): Σ REFUND cash of the shift (shown beside cash_out_total). */
+  cash_refund_total: Money;
 }
 export interface ShiftDetail extends ShiftSummary {
   figures: ShiftFigures; entries: CashEntry[]; entries_truncated: boolean; // newest first, ≤ 300
@@ -452,6 +485,9 @@ export interface Receipt {
   rider_name: string | null; // UNPAID_BILL of an order OUT: the slip's figures and the rider
   /** POS-4 (19.2 item 17): the rider receipt that paid this bill ("Rider receipt 45"); null otherwise and on an UNPAID_BILL. */
   rider_receipt_number: number | null;
+  /** POS-5 (pos-5-contract 6.2, 13). */
+  cancelled_total: Money;
+  discounts: { label: string; amount: Money }[];   // "Discount 10 %", "Discount · Pizza Large"; no reason printed
 }
 
 /**
@@ -487,6 +523,11 @@ export interface DayCloseBlockers {
   unpaid_orders: { count: number; orders: PosOrderRow[] };
   /** `cash_out_total` is null on another cashier's shift for a caller without `pos.shift.manage` (21, N-2). */
   open_shifts: (Omit<ShiftSummary, 'cash_out_total'> & { cash_out_total: Money | null })[];
+  /** POS-5 (pos-5-contract 6.2, 6.10). */
+  pending_approvals: { count: number;
+    requests: ApprovalRequest[] /* an approver: ≤ 50, oldest first, without `now` */
+            | PendingApprovalBrief[] /* a Cashier (no approve code): the reduced shape */ };
+  open_spares: { count: number; spares: Spare[] };   // not a blocker: closed as wasted by the close (5.3)
 }
 
 /** Request bodies (6.7 – 6.10). */
@@ -516,6 +557,8 @@ export interface RiderRow extends Rider {
   out_orders: number; orders_due: Money; change_out: Money; outstanding: Money; // outstanding = orders_due + change_out
   oldest_handed_at: string | null; next_due_at: string | null; // late when next_due_at < now
   live_version: string;
+  /** POS-5 (pos-5-contract 6.2, PKQ-70): "Owes from write-off Rs …" ("0.00" when none). */
+  debt: Money;
 }
 
 export interface RiderHandover {
@@ -526,7 +569,7 @@ export interface RiderHandover {
   handed_at: string; due_at: string; handed_by_name: string;
   paid_before: boolean;
   subtotal: Money | null; delivery_charge: Money | null; tax: (TaxSetting & { amount: Money }) | null; amount_due: Money;
-  status: 'OUT' | 'SETTLED'; settled_at: string | null;
+  status: 'OUT' | 'SETTLED' | 'CANCELLED' | 'WRITTEN_OFF'; settled_at: string | null; // POS-5 (6.9): + CANCELLED, WRITTEN_OFF
   business_date: string; // the hand-over's day; ≠ the OPEN day's date → "carried from 12 Dec" (PKQ-43)
   receipt: { id: string; receipt_number: number; received_by_name: string; counter_name: string } | null;
 }
@@ -577,7 +620,9 @@ export interface RidersOut {
 export interface RidersCarried { handovers: number; orders_due: Money; change_slips: number; change_out: Money; confirmed_by_name: string }
 
 /** Request bodies (6.4.1 – 6.10). */
-export interface DeliveryChargeBody { delivery_charge: Money; expected_delivery_charge: Money; reason: string }
+export interface DeliveryChargeBody { delivery_charge: Money; expected_delivery_charge: Money; reason: string;
+  /** POS-5 (pos-5-contract 6.16, re-check N-1): "I know an unpaid bill was printed" (a lower charge after a print). */
+  printed_bill_ack?: boolean }
 export interface DeliveryAreaInput { name: string; name_ur?: string | null; delivery_charge: Money; return_minutes: number; sort_order?: number }
 export interface DeliveryAreaPatch { name?: string; name_ur?: string | null; delivery_charge?: Money; return_minutes?: number; sort_order?: number; active?: boolean }
 export interface RiderInput { name: string; phone: string; note?: string | null }
@@ -594,3 +639,198 @@ export interface CloseDayBody { riders_out_confirm?: RidersOutConfirm }
 /** 6.6 / 6.7 answers. */
 export interface HandoverResult { slip: RiderSlip; rider: RiderRow; orders: PosOrderRow[]; customer_bills: Receipt[] }
 export interface ReceiveResult { receipt: RiderReceipt; rider: RiderRow; orders: PosOrderRow[] }
+
+// ---------------------------------------------------------------------------
+// POS-5 shapes — docs/engineering/pos-5-contract.md 6.2 and 9.1 verbatim
+// (discounts, cancellations, spares, refunds of paid bills, approval requests,
+// the rider write-off and debt, the day-close report). The fields POS-5 adds
+// to earlier shapes are written into those shapes above, marked "POS-5".
+// ---------------------------------------------------------------------------
+export type ApprovalKind = 'DISCOUNT' | 'CANCEL' | 'REFUND';
+export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN' | 'STALE';
+export type CancelStage = 'BEFORE_READY' | 'AFTER_READY' | 'AFTER_DONE';
+export type PayKind = 'CASH' | 'CARD' | 'ONLINE' | 'CREDIT';
+
+/** The order's money now (read after the lock; for a paid order: its bill's figures and the refunds). */
+export interface OrderFigures {
+  items_total: Money;            // as sent (Σ lines)
+  cancelled_total: Money;        // before payment
+  discount_total: Money;         // pos_order_discount_total now (paid: the bill's)
+  delivery_charge: Money;
+  tax: (TaxSetting & { amount: Money }) | null;
+  bill_total: Money;             // what is (or was) to pay
+  refunded_total: Money;         // Σ refunds of the bill ("0.00" unpaid)
+  refundable: Money;             // bill_total − refunded_total (paid), else "0.00"
+}
+
+export interface Discount {
+  id: string; line_id: string | null; line_label: string | null;     // "2 × Pizza Large"; null = the order
+  kind: 'AMOUNT' | 'PERCENT'; value: Money; base_amount: Money; amount: Money;
+  counted_amount: Money;                                             // what counts now (an order discount may have gone down; a removed one "0.00")
+  reason: string; requested_by_name: string; approved_by_name: string | null; approval_request_number: number | null;
+  status: 'ACTIVE' | 'REMOVED'; removed_by_name: string | null; removed_at: string | null; remove_reason: string | null; created_at: string;
+}
+export interface Cancellation {
+  id: string; scope: 'LINES' | 'ORDER'; reason: string; amount: Money; kept_as_spare: number;   // Σ quantities kept as spares (no wastage field: PKQ-69)
+  requested_by_name: string; approved_by_name: string | null; approval_request_number: number | null;
+  refund_number: number | null; created_at: string;
+  lines: { line_id: string; line_no: number; kind: 'ITEM' | 'DEAL' | 'DEAL_PART'; label: string; quantity: number; amount: Money;
+           stage: CancelStage; needs_seen: boolean; seen_by_name: string | null; seen_at: string | null; spare_id: string | null }[];
+}
+export interface Spare {   // PKQ-69; also the KDS_SPARE live row (no price)
+  id: string; department_id: string; menu_item_id: string; menu_item_size_id: string; item_name: string; size_name: string;
+  quantity: number; used: number; status: 'OPEN' | 'USED' | 'WASTED'; order_number: number; token_no: number | null;   // the cancelled order ("cancelled #45")
+  created_at: string; closed_by_name: string | null; closed_at: string | null; close_reason: string | null }
+export interface RefundPartOut { part_no: number; method_name: string; method_kind: PayKind; payout_kind: PayKind; amount: Money; reference: string | null;
+                          customer?: { id: string; name: string; phone: string } | null }   // left out without customer.view (POS-3 credit view)
+export interface RefundBrief { id: string; refund_number: number; amount: Money; tax_amount: Money; reason: string; refunded_by_name: string;
+                        approved_by_name: string | null; created_at: string; business_date: string }
+export interface Refund extends RefundBrief {
+  bill_id: string; bill_number: number; order_id: string; order_number: number; token_no: number | null;
+  counter_name: string | null;            // the refunding shift's counter (null: no cash part, no shift)
+  approval_request_number: number | null; parts: RefundPartOut[]; cancellation: Cancellation | null;
+  bill_total: Money; refunded_total: Money; refundable: Money;        // after this refund
+}
+
+/** Request bodies (also the request's `action`). */
+export interface DiscountInput { line_id: string | null; kind: 'AMOUNT' | 'PERCENT'; value: Money; reason: string; expected_amount: Money;
+                         printed_bill_ack?: boolean }   // direct only: "I know an unpaid bill was printed" (M-3)
+export interface CancelInput { scope: 'LINES' | 'ORDER'; lines?: { line_id: string; quantity: number }[];   // LINES: ITEM / DEAL lines, 1 … 50, distinct
+                        reason: string; expected_amount: Money;
+                        printed_bill_ack?: boolean;   // direct only: "I know an unpaid bill was printed" (re-check N-1)
+                        food_came_back?: boolean }    // 20 c: required when a cancelled line is AFTER_DONE or the order is out with a rider; refused otherwise
+export interface RefundInput { parts: { payment_id: string; amount: Money; payout_kind?: PayKind;   // default the payment's method; CASH for a CARD / ONLINE part = PKQ-66
+                                   reference?: string | null }[];   // 1 … 5, distinct payments; no reference on a cash payout
+                        reason: string; expected_refundable: Money;
+                        cancel?: { scope: 'LINES' | 'ORDER'; lines?: { line_id: string; quantity: number }[]; food_came_back?: boolean } | null }
+
+export interface ApprovalRequest {
+  id: string; request_number: number; kind: ApprovalKind; status: ApprovalStatus;
+  order: { id: string; order_number: number; token_no: number | null; order_type: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY'; table_name: string | null;
+           counter_name: string };
+  bill_number: number | null;                       // REFUND
+  shift_counter_name: string | null;                // REFUND with cash: whose drawer pays
+  requested_by_name: string; reason: string; created_at: string;
+  action: DiscountInput | CancelInput | RefundInput;
+  summary: string;                                  // server-made: "10 % on the order", "1 × Pizza Large (Ready), 1 × Combo (in kitchen)" — each line with its stage (MINOR-4), "Cash 300 · Card 200 → cash"; a DISCOUNT or CANCEL request of an order with a print ends "· Unpaid bill printed 21:05 for Rs 2,550" (N-1)
+  unpaid_bill_printed: { printed_at: string; total: Money } | null;   // DISCOUNT / CANCEL: the newest unpaid-bill print before the request (M-3, N-1): "Unpaid bill printed 21:05 for Rs 2,550"; REFUND: null
+  amount: Money;                                    // the discount, the value cancelled, the refund
+  bill_total_before: Money; bill_total_after: Money;   // REFUND: what is left of the bill before / after
+  decided_by_name: string | null; decided_at: string | null; decision_note: string | null;
+  now?: { stale: boolean; figures: OrderFigures; drawer: Money | null;      // on GET by an approver: fresh figures (7.2); drawer: the request's shift (REFUND with cash)
+          lines: { line_id: string; label: string; stage: CancelStage }[];   // each line's stage now (MINOR-4)
+          unpaid_bill_printed: { printed_at: string; total: Money } | null };  // the newest print now (M-3)
+}
+/**
+ * `PosOrder.approval_request` (and the request of `409 APPROVAL_PENDING`) for a caller who is neither its requester
+ * nor a holder of the kind's approve code (6.2, 21.6): no amount, action, reason or figures.
+ */
+export type ApprovalRequestRef = Pick<ApprovalRequest, 'id' | 'request_number' | 'kind' | 'status' | 'requested_by_name' | 'created_at'>;
+/** True when the request carries its action and figures (not the reduced `ApprovalRequestRef`). */
+export function isFullApprovalRequest(request: ApprovalRequest | ApprovalRequestRef): request is ApprovalRequest {
+  return 'action' in request;
+}
+
+export interface RefundReceipt {
+  kind: 'REFUND'; duplicate: boolean; printed_at: string; header: string | null; footer: string | null;
+  refund_number: number; bill_number: number; order_number: number; token_no: number | null;
+  lines: { label: string; quantity: number }[];   // the cancelled lines, if any
+  parts: { method_name: string; amount: Money; reference: string | null; customer_name: string | null }[];
+  amount: Money; tax_amount: Money; reason: string; refunded_by_name: string; approved_by_name: string | null; counter_name: string | null;
+  credit?: { customer_name: string; outstanding_after: Money; advance_after: Money } | null;   // without customer.view: left out
+}
+
+/** POS-4 RiderWriteoff. */
+export interface RiderWriteoff { id: string; writeoff_number: number; rider: { id: string; name: string }; business_date: string;
+  handovers: RiderHandoverBrief[]; change: { slip_id: string; slip_number: number; amount: Money }[];
+  orders_total: Money; change_total: Money; total: Money; reason: string; written_by_name: string; created_at: string;
+  before_due_confirmed: boolean }
+/** PKQ-70. */
+export interface RiderDebtPayment { id: string; payment_number: number; rider: { id: string; name: string }; amount: Money; note: string | null;
+  received_by_name: string; counter_name: string; created_at: string; debt_after: Money }
+export interface RiderDebtReceipt { kind: 'RIDER_DEBT'; duplicate: boolean; printed_at: string; header: string | null; footer: string | null;
+  payment_number: number; rider_name: string; amount: Money; debt_after: Money; received_by_name: string; counter_name: string }
+
+/** The reduced Cashier shape (nit): no amount, action, reason or figures. */
+export interface PendingApprovalBrief { id: string; request_number: number; kind: ApprovalKind; order_number: number; token_no: number | null;
+  requested_by_name: string; created_at: string; own: boolean }   // own: he may withdraw it
+
+/** Request bodies of 6.9 and 6.14. */
+export interface WriteoffBody { handover_ids: string[]; change_slip_ids: string[]; reason: string; expected_total: Money; before_due_confirmed?: boolean }
+export interface DebtPaymentBody { amount: Money; expected_debt: Money; note?: string }
+/** MARK_STALE (21.8): the approver closes a request whose order changed since it was asked (never approves it). */
+export interface ApprovalDecisionBody { decision: 'APPROVE' | 'REJECT' | 'MARK_STALE'; note?: string }
+
+/** 6.4 – 6.7 answers. */
+export type DiscountResult = { discount: Discount; order: PosOrder; approval_request?: undefined } | { approval_request: ApprovalRequest; order: PosOrder; discount?: undefined };
+export type CancelResult = { cancellation: Cancellation; order: PosOrder; approval_request?: undefined } | { approval_request: ApprovalRequest; order: PosOrder; cancellation?: undefined };
+export type RefundResult =
+  | { refund: Refund; receipt: RefundReceipt; order: PosOrder; approval_request?: undefined }
+  | { approval_request: ApprovalRequest; order: PosOrder; refund?: undefined; receipt?: undefined };
+export interface DecisionResult {
+  approval_request: ApprovalRequest; order: PosOrder;
+  discount?: Discount; cancellation?: Cancellation; refund?: Refund; receipt?: RefundReceipt;
+}
+
+// --- The day-close report (9.1) ---------------------------------------------
+export interface SalesRow {
+  orders: number;                // sold (not cancelled whole), billed or with a rider
+  orders_cancelled: number;      // cancelled whole
+  orders_open: number;           // OPEN day only: not yet paid, not with a rider
+  gross_items: Money;            // Σ items as sent
+  cancelled: Money;              // before payment (incl. orders cancelled whole)
+  discounts: Money; delivery_charges: Money; tax: Money;
+  sales_total: Money;            // Σ bill totals + unpaid hand-overs' amounts (5.7)
+  with_rider_unpaid: Money;      // carried: in sales, money not yet received (as at as_at)
+  written_off: Money;            // in sales, written off with the rider (never a hand-over paid before), as at as_at
+}
+export interface DayReport {
+  day: { id: string; business_date: string; status: 'OPEN' | 'CLOSED'; opened_at: string; closed_at: string | null;
+         opened_by_name: string; closed_by_name: string | null; as_at: string };          // as_at = closed_at, else now
+  sales: { total: SalesRow; by_counter: (SalesRow & { counter_id: string; counter_name: string })[];
+           by_cashier: (SalesRow & { user_id: string; name: string })[];               // who took the order (taken_by)
+           by_order_type: (SalesRow & { order_type: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY' })[];
+           refunds_today: Money; sales_less_refunds: Money };                          // labelled: refunds of bills up to 7 days old (PKQ-67)
+  money: {
+    by_method: { method_id: string; method_name: string; kind: 'CASH' | 'CARD' | 'ONLINE' | 'CREDIT';
+                 received: Money; refunded: Money; net: Money; parts: number; from_riders: Money }[];   // bills of this day (cash basis)
+    refunded_as_cash: { method_name: string; kind: 'CARD' | 'ONLINE'; amount: Money; count: number }[];   // "Card/JazzCash refunded as cash" (PKQ-66)
+    rider_debt_received: { rider_id: string; name: string; amount: Money; count: number }[];             // PKQ-70: cash of this day
+    collections: { method_name: string; kind: string; amount: Money; count: number }[];
+    tax_collected: Money;                                                                // Σ bills' tax − Σ refunds' tax of the day
+    shifts: { shift_id: string; counter_name: string; cashier_name: string; status: 'OPEN' | 'CLOSED';
+              opening_float: Money; cash_sales: Money; cash_collections: Money; cash_in: Money; cash_out: Money;
+              rider_change_out: Money; rider_change_back: Money; rider_debt_received: Money; cash_refunds: Money;
+              expected_cash: Money; counted_cash: Money | null; difference: Money | null; close_note: string | null;
+              closed_by_name: string | null; reviewed_by_name: string | null; reviewed_at: string | null; review_note: string | null }[];   // review as at as_at (MINOR A)
+    cash_total: { expected: Money; counted: Money | null; difference: Money | null };
+  };
+  actions: {
+    discounts: (Discount & { order_number: number; token_no: number | null;
+                 unpaid_bill_printed: { printed_at: string; total: Money } | null })[];   // flag "discount after unpaid bill printed" (M-3)
+    cancellations: (Cancellation & { order_number: number; token_no: number | null;
+                     unpaid_bill_printed: { printed_at: string; total: Money } | null;   // flag "cancelled after unpaid bill printed" (N-1; unpaid orders only)
+                     with_rider: { rider_id: string; rider_name: string; amount_due: Money } | null })[];   // "cancelled while out with Imran, slip Rs 1,000" (its hand-over CANCELLED by it)
+    delivery_charge_changes: { order_number: number; area_name: string; old_charge: Money; new_charge: Money; reason: string;
+                               changed_by_name: string; changed_at: string;
+                               unpaid_bill_printed: { printed_at: string; total: Money } | null }[];   // flag on a decrease after a print (N-1)
+    refunds: Refund[];
+    spares: Spare[];                       // kept, used, wasted; wasted = "Unused spare (counted as wastage)"
+    rider_writeoffs: RiderWriteoff[];
+    approvals: { request_number: number; kind: ApprovalKind; order_number: number; amount: Money; reason: string; status: ApprovalStatus;
+                 requested_by_name: string; decided_by_name: string | null; created_at: string; decided_at: string | null; decision_note: string | null }[];
+    totals: { discounts: Money; discounts_after_unpaid_print: number; cancellations_after_unpaid_print: number;
+              charge_reductions_after_unpaid_print: number; cancelled_before_payment: Money; unused_spares: Money;   // wastage = unused spares only
+              refunds: Money; refunded_as_cash: Money; charge_reductions: Money; written_off: Money };
+  };
+  items: { lines: { menu_item_id: string; menu_item_size_id: string; kind: 'ITEM' | 'DEAL' | 'DEAL_PART'; item_name: string; size_name: string;
+                    sold: number; cancelled: number; net_quantity: number; net_value: Money }[] };   // DEAL_PART: quantities only ("in deals")
+  outstanding: {
+    riders: { rider_id: string; name: string; orders_out: number; orders_due: Money; change_out: Money; total: Money; debt: Money }[];   // as at as_at; debt = write-offs − debt payments (PKQ-70)
+    riders_total: Money;
+    credit: { customers_owing: number; outstanding: Money; customers_advance: number; advance: Money;     // as at as_at
+              today: { customer_id: string; name: string; charged: Money; collected: Money; reversed: Money }[] };   // customer.view: names; else totals only
+  };
+  server_time: string;
+}
+export type DayReportSection = 'sales' | 'payments' | 'shifts' | 'actions' | 'items' | 'outstanding';

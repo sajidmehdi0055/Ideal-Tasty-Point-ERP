@@ -6,7 +6,7 @@ import { ConnectionDot, NotConnectedBar, useNotConnected } from './ConnectionBar
 import { KdsBoardView } from './KdsBoardView';
 import { isSoundEnabled, setSoundEnabled } from './sound';
 import type { KdsDepartment } from './types';
-import { KDS_TICKET_TOPIC, useBoardMeta, useKdsBoard } from './use-kds-board';
+import { KDS_SPARE_TOPIC, KDS_TICKET_TOPIC, useBoardMeta, useKdsBoard } from './use-kds-board';
 
 /**
  * `/kds` — "Kitchen screens", the All departments view for Owner / Manager
@@ -23,7 +23,7 @@ export function KdsPage() {
   const canView = can('kds.ticket.view');
   // A fresh connection caught nothing up: the board is read again (9.5). A resumed one brings the missed events.
   const [freshHellos, setFreshHellos] = useState(0);
-  useExtraLiveTopics(canView ? [KDS_TICKET_TOPIC] : [], hello => {
+  useExtraLiveTopics(canView ? [KDS_TICKET_TOPIC, KDS_SPARE_TOPIC] : [], hello => {
     if (hello.fresh) setFreshHellos(count => count + 1);
   });
   const status = useNotifications()?.status ?? 'connecting';

@@ -7,7 +7,7 @@ import { Pool, type PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { receivedByPoLines } from '../../src/inventory/contracts/purchaser-reads.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 
 /**
  * PUR-2 database rules (docs/engineering/pur-2-contract.md 2.2, 14.1): the
@@ -198,19 +198,22 @@ describe('PUR-2 database (real PostgreSQL)', () => {
         FROM purchaser_account a LEFT JOIN purchaser_cash_entry e ON e.purchaser_id = a.purchaser_id GROUP BY 1, 2 ORDER BY 3`)).rows;
       const expectedAccounts = [{ purchaser_id: u.Aslam, v: 0, balance: '-125.00' }, { purchaser_id: u.Bilal, v: 0, balance: '0' }];
 
-      await runAuthoritativeMigrate(connectionString, up);
+      // `up 1`: PUR-2 only (later slices, POS-5 202612200010 …, stay out until the no-op check below).
+      await runAuthoritativeMigrate(connectionString, up, '1');
       expect(await backfill()).toEqual(expected);
       expect(await accounts()).toEqual(expectedAccounts);
       // A clean Down (only MIGRATION rows) restores the schema exactly and keeps PUR-1's data; Up again writes the same backfill.
       await runAuthoritativeMigrateDown(connectionString, up);
       expect(await dump(up)).toBe(before);
       expect((await pool.query('SELECT count(*)::int AS n FROM purchaser_purchase')).rows[0].n).toBe(6);
-      await runAuthoritativeMigrate(connectionString, up);
+      await runAuthoritativeMigrate(connectionString, up, '1');
       expect(await backfill()).toEqual(expected);
       expect(await accounts()).toEqual(expectedAccounts);
-      // Up when already up is a no-op.
+      // Up to the head leaves PUR-2's backfill as it was; later slices (no data of their own here) roll back first,
+      // so every Down below is of PUR-2 itself.
       await runAuthoritativeMigrate(connectionString, up);
       expect(await backfill()).toEqual(expected);
+      await runAuthoritativeMigrateDownTo(connectionString, up, '202612190010_purchaser_pur2');
 
       const refuse = async (setup: (c: PoolClient) => Promise<unknown>, undo: string, message: RegExp) => {
         const c = await pool.connect();

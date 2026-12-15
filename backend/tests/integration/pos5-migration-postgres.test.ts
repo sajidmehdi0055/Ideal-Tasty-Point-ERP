@@ -1,0 +1,88 @@
+import { randomUUID } from 'node:crypto';
+import { Pool } from 'pg';
+import { describe, expect, it } from 'vitest';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
+
+/**
+ * POS-5 migration after the merge with main (pos-5-contract.md 16 item 1, 21.9): renumbered 202612200010 (21.10), above
+ * RCP-1 (202612160030), PUR-1 (202612170010) and PUR-2 (202612190010). On a database with every migration: Down removes
+ * only POS-5's values from the shared lists (RCP-1's, PUR-1's and PUR-2's stay), Up / Down / Up leave the schema byte for byte the same.
+ */
+const MIGRATION = '202612200010_pos_discounts_cancels_refunds';
+
+async function fingerprint(admin: Pool, schema: string): Promise<string[]> {
+  return (await admin.query(`
+    SELECT 'F ' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ') ' || pg_get_functiondef(p.oid) AS d
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = $1
+    UNION ALL SELECT 'C ' || r.relname || ' ' || c.conname || ' ' || pg_get_constraintdef(c.oid)
+      FROM pg_constraint c JOIN pg_class r ON r.oid = c.conrelid JOIN pg_namespace n ON n.oid = r.relnamespace WHERE n.nspname = $1
+    UNION ALL SELECT 'T ' || pg_get_triggerdef(t.oid)
+      FROM pg_trigger t JOIN pg_class r ON r.oid = t.tgrelid JOIN pg_namespace n ON n.oid = r.relnamespace WHERE n.nspname = $1 AND NOT t.tgisinternal
+    UNION ALL SELECT 'I ' || indexdef FROM pg_indexes WHERE schemaname = $1
+    UNION ALL SELECT 'V ' || table_name FROM information_schema.views WHERE table_schema = $1
+    UNION ALL SELECT 'S ' || sequence_name FROM information_schema.sequences WHERE sequence_schema = $1
+    UNION ALL SELECT 'A ' || table_name || '.' || column_name || ' ' || data_type || ' ' || is_nullable || ' ' || COALESCE(column_default, '')
+      FROM information_schema.columns WHERE table_schema = $1
+    UNION ALL SELECT 'P ' || role || ' ' || permission_code FROM role_permission
+    ORDER BY 1`, [schema])).rows.map(r => (r.d as string).replaceAll(schema, 'S'));
+}
+
+describe(`${MIGRATION} on a database with every migration`, () => {
+  it('is the newest migration; Down removes only its own values (RCP-1, PUR-1 and PUR-2 values stay); Up / Down / Up identical', async () => {
+    const connectionString = process.env.TEST_DATABASE_URL!;
+    const schema = `pos5mig_${randomUUID().replaceAll('-', '')}`;
+    const admin = new Pool({ connectionString, options: `-c search_path=${schema}`, max: 2 });
+    const def = async (table: string, constraint: string) => (await admin.query<{ d: string }>(
+      `SELECT pg_get_constraintdef(c.oid) AS d FROM pg_constraint c WHERE c.conrelid = $1::regclass AND c.conname = $2`, [table, constraint])).rows[0]?.d ?? '';
+    const lists = async () => ({
+      outbox: await def('outbox_event', 'outbox_event_entity_type_check'),
+      notification: await def('notification', 'notification_entity_type_check'),
+      action: await def('notification_action', 'notification_action_entity_type_check'),
+      dataChange: await def('data_change', 'data_change_entity_type_check'),
+      role: await def('app_user', 'app_user_role_check'),
+    });
+    try {
+      await admin.query(`CREATE SCHEMA ${schema}`);
+      await runAuthoritativeMigrate(connectionString, schema);
+      const latest = (await admin.query<{ name: string }>('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 1')).rows[0]!.name;
+      expect(latest).toBe(MIGRATION);
+      const full = await fingerprint(admin, schema);
+      const up = await lists();
+      for (const value of ['RECIPE_CHANGE', 'PURCHASE_ORDER', 'PURCHASER_PURCHASE', 'PURCHASER_ACCOUNT', 'POS_APPROVAL_REQUEST', 'POS_BUSINESS_DAY', 'POS_RIDER_WRITEOFF', 'POS_REFUND']) {
+        expect([up.outbox, up.notification, up.action].every(d => d.includes(`'${value}'`))).toBe(true);
+      }
+      expect(['PURCHASER_PO', 'PURCHASER_PURCHASE', 'PURCHASER_ACCOUNT', 'PURCHASER_MATCH', 'KDS_SPARE'].every(v => up.dataChange.includes(`'${v}'`))).toBe(true);
+      expect(up.role).toContain(`'PURCHASER'`);
+
+      // Down (the helper keeps this a Down of POS-5 itself even if a later slice lands on top).
+      await runAuthoritativeMigrateDownTo(connectionString, schema, MIGRATION);
+      await runAuthoritativeMigrateDown(connectionString, schema);
+      const down = await lists();
+      for (const d of [down.outbox, down.notification, down.action]) {
+        for (const kept of ['RECIPE_CHANGE', 'PURCHASE_ORDER', 'PURCHASER_PURCHASE', 'PURCHASER_ACCOUNT', 'POS_CREDIT_REQUEST', 'POS_RIDER_HANDOVER']) expect(d).toContain(`'${kept}'`);
+        for (const gone of ['POS_APPROVAL_REQUEST', 'POS_BUSINESS_DAY', 'POS_RIDER_WRITEOFF', 'POS_REFUND']) expect(d).not.toContain(`'${gone}'`);
+      }
+      expect(down.dataChange).toContain(`'PURCHASER_PO'`);
+      expect(down.dataChange).toContain(`'PURCHASER_PURCHASE'`);
+      expect(down.dataChange).toContain(`'PURCHASER_ACCOUNT'`);
+      expect(down.dataChange).toContain(`'PURCHASER_MATCH'`);
+      expect(down.dataChange).not.toContain(`'KDS_SPARE'`);
+      expect(down.role).toBe(up.role);
+      expect((await admin.query(`SELECT to_regclass('pos_discount') AS t`)).rows[0].t).toBeNull();
+      expect(Number((await admin.query(`SELECT count(*) AS n FROM role_permission WHERE permission_code LIKE ANY (ARRAY['pos.discount.%', 'pos.cancel.%',
+        'pos.refund.%', 'pos.report.view', 'pos.rider.writeoff', 'pos.writeoff.alert'])`)).rows[0].n)).toBe(0);
+      expect(Number((await admin.query(`SELECT count(*) AS n FROM role_permission WHERE role = 'PURCHASER'`)).rows[0].n)).toBe(6);
+      const withoutPos5 = await fingerprint(admin, schema);
+
+      await runAuthoritativeMigrate(connectionString, schema);
+      expect(await fingerprint(admin, schema)).toEqual(full);
+      await runAuthoritativeMigrateDown(connectionString, schema);
+      expect(await fingerprint(admin, schema)).toEqual(withoutPos5);
+      await runAuthoritativeMigrate(connectionString, schema);
+      expect(await fingerprint(admin, schema)).toEqual(full);
+    } finally {
+      await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+      await admin.end();
+    }
+  }, 300_000);
+});

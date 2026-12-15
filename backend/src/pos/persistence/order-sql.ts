@@ -4,6 +4,7 @@ import type {
 } from '../domain/order-types.js';
 import type { DeliveryChargeChange } from '../domain/rider-types.js';
 import { readOrderCreditRequest } from './credit-request-sql.js';
+import { newestUnpaidPrint, readCancellations, readDiscounts, readOrderApprovalRequest, readOrderFigures, readRefundBriefsOfOrder } from './pos5-sql.js';
 import { brief, readHandoversOfOrders } from './rider-sql.js';
 import { ts } from './sql-time.js';
 
@@ -20,20 +21,23 @@ export type Db = Pick<PoolClient, 'query'>;
 /** The POS board row (PosOrderRow = the POS_ORDER live fields). */
 export const ORDER_ROW_SELECT = `SELECT o.id, o.order_number::text AS order_number, o.business_day_id, o.token_no, o.order_type,
   tb.name AS table_name, o.customer_name, c.name AS counter_name, o.kitchen_status,
-  tk.total AS tickets_total, tk.ready AS tickets_ready, o.items_total::text AS items_total,
+  tk.total AS tickets_total, tk.ready AS tickets_ready, (o.items_total - pos_order_cancelled_total(o.id))::numeric(14,2)::text AS items_total,
   ${ts('o.created_at')} AS created_at, ${ts('o.ready_at')} AS ready_at, ${ts('o.done_at')} AS done_at,
-  CASE WHEN o.paid_at IS NOT NULL THEN 'PAID'
+  CASE WHEN EXISTS (SELECT 1 FROM pos_cancellation cw WHERE cw.order_id = o.id AND cw.scope = 'ORDER') THEN 'CANCELLED'
+       WHEN rh.status = 'WRITTEN_OFF' THEN 'WRITTEN_OFF'
+       WHEN o.paid_at IS NOT NULL THEN 'PAID'
        WHEN EXISTS (SELECT 1 FROM pos_credit_request r WHERE r.order_id = o.id AND r.status = 'PENDING') THEN 'APPROVAL_PENDING'
        WHEN rh.status = 'OUT' THEN 'WITH_RIDER'
        ELSE 'UNPAID' END AS payment_state,
   rh.rider_id,
+  (SELECT ar.kind FROM pos_approval_request ar WHERE ar.order_id = o.id AND ar.status = 'PENDING') AS pending_approval,
   o.live_version::text AS live_version`;
 /** POS-4 (pos-4-contract.md 11.1): the order's hand-over (unique per order), for WITH_RIDER and rider_id. */
 export const ORDER_ROW_FROM = `FROM pos_order o
   JOIN pos_counter c ON c.id = o.pos_counter_id
   LEFT JOIN pos_table tb ON tb.id = o.pos_table_id
   LEFT JOIN pos_rider_handover rh ON rh.order_id = o.id
-  CROSS JOIN LATERAL (SELECT count(*)::int AS total, count(*) FILTER (WHERE t.status = 'READY')::int AS ready
+  CROSS JOIN LATERAL (SELECT count(*) FILTER (WHERE t.status <> 'CANCELLED')::int AS total, count(*) FILTER (WHERE t.status = 'READY')::int AS ready
                       FROM kds_ticket t WHERE t.order_id = o.id) tk`;
 
 export interface OrderRowDb extends Omit<PosOrderRow, 'order_number'> { order_number: string }
@@ -42,7 +46,7 @@ export const toOrderRow = (row: OrderRowDb): PosOrderRow => ({
   order_type: row.order_type, table_name: row.table_name, customer_name: row.customer_name, counter_name: row.counter_name,
   kitchen_status: row.kitchen_status, tickets_total: row.tickets_total, tickets_ready: row.tickets_ready, items_total: row.items_total,
   created_at: row.created_at, ready_at: row.ready_at, done_at: row.done_at, payment_state: row.payment_state, rider_id: row.rider_id,
-  live_version: row.live_version,
+  pending_approval: row.pending_approval, live_version: row.live_version,
 });
 
 /** The extra header fields of the order detail. */
@@ -67,7 +71,8 @@ const LINES_SQL = `SELECT l.id, l.batch_no, l.line_no, l.line_kind AS kind, l.pa
   l.unit_price::text AS unit_price, l.addons_unit_total::text AS addons_unit_total, l.line_total::text AS line_total,
   COALESCE((SELECT jsonb_agg(jsonb_build_object('addon_id', a.addon_id, 'name', a.name, 'name_ur', a.name_ur, 'unit_price', a.unit_price::text)
                              ORDER BY a.sort_order, a.name) FROM pos_order_line_addon a WHERE a.line_id = l.id), '[]'::jsonb) AS addons,
-  l.instruction, l.status, ${ts('l.ready_at')} AS ready_at, u.display_name AS ready_by_name
+  l.instruction, l.status, ${ts('l.ready_at')} AS ready_at, u.display_name AS ready_by_name,
+  pos_line_cancelled_quantity(l.id) AS cancelled_quantity, l.quantity - pos_line_cancelled_quantity(l.id) AS left_quantity
 FROM pos_order_line l LEFT JOIN app_user u ON u.id = l.ready_by
 WHERE l.order_id = $1 ORDER BY l.line_no`;
 
@@ -87,12 +92,12 @@ export function ticketOrder(a: Pick<OrderTicket, 'batch_no' | 'department_name' 
 
 /** One order of the branch with its lines and tickets, or null. */
 export async function readOrder(db: Db, branchId: string, id: string): Promise<PosOrderFull | null> {
-  const header = (await db.query<OrderRowDb & Omit<PosOrder, keyof PosOrderRow | 'lines' | 'tickets' | 'credit_request' | 'rider_handover'>
-    & { delivery_charge_changes: DeliveryChargeChange[] }>({
+  const header = (await db.query<OrderRowDb & Omit<PosOrder, keyof PosOrderRow | 'lines' | 'tickets' | 'credit_request' | 'rider_handover'
+    | 'figures' | 'discounts' | 'cancellations' | 'refunds' | 'approval_request'> & { delivery_charge_changes: DeliveryChargeChange[] }>({
     name: 'pos2-order-detail', text: `${ORDER_DETAIL_SELECT} ${ORDER_DETAIL_FROM} WHERE o.id = $1 AND o.branch_id = $2`, values: [id, branchId],
   })).rows[0];
   if (!header) return null;
-  const lines = (await db.query<OrderLine>({ name: 'pos2-order-lines', text: LINES_SQL, values: [id] })).rows;
+  const lines = (await db.query<OrderLine & { cancelled_quantity: number; left_quantity: number }>({ name: 'pos5-order-lines', text: LINES_SQL, values: [id] })).rows;
   const tickets = (await db.query<OrderTicket>({ name: 'pos2-order-tickets', text: TICKETS_SQL, values: [id] })).rows;
   const creditRequest = await readOrderCreditRequest(db, id);
   const handover = header.rider_id ? (await readHandoversOfOrders(db, [id]))[0] ?? null : null;
@@ -102,6 +107,10 @@ export async function readOrder(db: Db, branchId: string, id: string): Promise<P
     last_batch_no: header.last_batch_no, lines, tickets, bill: header.bill, credit_request: creditRequest,
     delivery_area: header.delivery_area, area_delivery_charge: header.area_delivery_charge, delivery_charge: header.delivery_charge,
     delivery_charge_changes: header.delivery_charge_changes, rider_handover: handover ? brief(handover) : null,
+    // POS-5 (pos-5-contract.md 6.2).
+    figures: await readOrderFigures(db, id), discounts: await readDiscounts(db, id), cancellations: await readCancellations(db, id),
+    refunds: await readRefundBriefsOfOrder(db, id), approval_request: await readOrderApprovalRequest(db, id),
+    unpaid_bill_printed: await newestUnpaidPrint(db, id),
   };
 }
 
@@ -126,8 +135,21 @@ const CARD_SELECT = `SELECT t.id, o.id AS order_id, o.order_number::text AS orde
       'deal_name', p.item_name, 'deal_name_ur', p.item_name_ur, 'part_label', l.part_label,
       'addons', COALESCE((SELECT jsonb_agg(jsonb_build_object('name', a.name, 'name_ur', a.name_ur) ORDER BY a.sort_order, a.name)
                           FROM pos_order_line_addon a WHERE a.line_id = l.id), '[]'::jsonb),
-      'instruction', l.instruction, 'status', l.status) ORDER BY l.line_no)
+      'instruction', l.instruction, 'status', l.status,
+      'cancelled_quantity', pos_line_cancelled_quantity(l.id),
+      'spare_available', CASE WHEN l.status = 'NEW' THEN (SELECT sp.id FROM pos_spare sp
+          WHERE sp.status = 'OPEN' AND sp.menu_item_size_id = l.menu_item_size_id AND sp.department_id = l.department_id
+            AND sp.business_day_id = o.business_day_id
+            AND sp.quantity - (SELECT COALESCE(sum(u.quantity), 0) FROM pos_spare_use u WHERE u.spare_id = sp.id)
+                >= l.quantity - pos_line_cancelled_quantity(l.id)
+          ORDER BY sp.created_at, sp.id LIMIT 1) END,
+      'from_spare', l.ready_seq > 0 AND EXISTS (SELECT 1 FROM pos_spare_use u WHERE u.line_id = l.id AND u.ready_seq = l.ready_seq),
+      'takeback_allowed', l.status = 'READY'
+         AND NOT EXISTS (SELECT 1 FROM pos_spare_use u WHERE u.line_id = l.id AND u.ready_seq = l.ready_seq)
+         AND NOT EXISTS (SELECT 1 FROM pos_spare sp JOIN pos_cancellation_line x ON x.id = sp.cancellation_line_id WHERE x.line_id = l.id))
+      ORDER BY l.line_no)
     FROM pos_order_line l LEFT JOIN pos_order_line p ON p.id = l.parent_line_id WHERE l.ticket_id = t.id) AS lines,
+  EXISTS (SELECT 1 FROM pos_cancellation_line cl WHERE cl.ticket_id = t.id AND cl.seen_at IS NULL) AS cancel_alert,
   t.live_version::text AS live_version
 FROM kds_ticket t
 JOIN pos_order o ON o.id = t.order_id
@@ -138,24 +160,33 @@ interface CardDb extends Omit<KdsTicket, 'order_number' | 'lines'> { order_numbe
 const toCard = (row: CardDb): KdsTicket => ({
   id: row.id, order_id: row.order_id, order_number: Number(row.order_number), token_no: row.token_no, order_type: row.order_type,
   table_name: row.table_name, department_id: row.department_id, department_name: row.department_name, batch_no: row.batch_no,
-  status: row.status, order_done: row.order_done, sent_at: row.sent_at, ready_at: row.ready_at, lines: row.lines ?? [], live_version: row.live_version,
+  status: row.status, order_done: row.order_done, sent_at: row.sent_at, ready_at: row.ready_at, cancel_alert: row.cancel_alert,
+  lines: row.lines ?? [], live_version: row.live_version,
 });
 
 /** Board statements (two prepared statements, one department / all departments; 6.11). */
-const BOARD_OPEN_DEPT = `${CARD_SELECT} WHERE t.branch_id = $1 AND t.status = 'NEW' AND t.department_id = $2 ORDER BY t.created_at, t.id LIMIT 501`;
-const BOARD_OPEN_ALL = `${CARD_SELECT} WHERE t.branch_id = $1 AND t.status = 'NEW' ORDER BY t.created_at, t.id LIMIT 501`;
-const BOARD_READY_DEPT = `${CARD_SELECT} WHERE t.branch_id = $1 AND t.status = 'READY' AND o.kitchen_status <> 'DONE' AND t.department_id = $2
+/**
+ * POS-5 (6.8): the open column also holds CANCELLED tickets with an unseen
+ * cancellation (until "Seen"); the Ready column also holds READY tickets with
+ * an unseen cancellation (even when the order is Done).
+ */
+const UNSEEN = `EXISTS (SELECT 1 FROM pos_cancellation_line cl WHERE cl.ticket_id = t.id AND cl.seen_at IS NULL)`;
+const BOARD_OPEN_DEPT = `${CARD_SELECT} WHERE t.branch_id = $1 AND (t.status = 'NEW' OR (t.status = 'CANCELLED' AND ${UNSEEN})) AND t.department_id = $2
+  ORDER BY t.created_at, t.id LIMIT 501`;
+const BOARD_OPEN_ALL = `${CARD_SELECT} WHERE t.branch_id = $1 AND (t.status = 'NEW' OR (t.status = 'CANCELLED' AND ${UNSEEN}))
+  ORDER BY t.created_at, t.id LIMIT 501`;
+const BOARD_READY_DEPT = `${CARD_SELECT} WHERE t.branch_id = $1 AND t.status = 'READY' AND (o.kitchen_status <> 'DONE' OR ${UNSEEN}) AND t.department_id = $2
   ORDER BY t.ready_at DESC, t.id DESC LIMIT 20`;
-const BOARD_READY_ALL = `${CARD_SELECT} WHERE t.branch_id = $1 AND t.status = 'READY' AND o.kitchen_status <> 'DONE'
+const BOARD_READY_ALL = `${CARD_SELECT} WHERE t.branch_id = $1 AND t.status = 'READY' AND (o.kitchen_status <> 'DONE' OR ${UNSEEN})
   ORDER BY t.ready_at DESC, t.id DESC LIMIT 20`;
 
 export async function readBoardCards(db: Db, branchId: string, departmentId: string | null): Promise<{ open: KdsTicket[]; ready: KdsTicket[] }> {
   const open = departmentId
-    ? await db.query<CardDb>({ name: 'pos2-board-open-dept', text: BOARD_OPEN_DEPT, values: [branchId, departmentId] })
-    : await db.query<CardDb>({ name: 'pos2-board-open-all', text: BOARD_OPEN_ALL, values: [branchId] });
+    ? await db.query<CardDb>({ name: 'pos5-board-open-dept', text: BOARD_OPEN_DEPT, values: [branchId, departmentId] })
+    : await db.query<CardDb>({ name: 'pos5-board-open-all', text: BOARD_OPEN_ALL, values: [branchId] });
   const ready = departmentId
-    ? await db.query<CardDb>({ name: 'pos2-board-ready-dept', text: BOARD_READY_DEPT, values: [branchId, departmentId] })
-    : await db.query<CardDb>({ name: 'pos2-board-ready-all', text: BOARD_READY_ALL, values: [branchId] });
+    ? await db.query<CardDb>({ name: 'pos5-board-ready-dept', text: BOARD_READY_DEPT, values: [branchId, departmentId] })
+    : await db.query<CardDb>({ name: 'pos5-board-ready-all', text: BOARD_READY_ALL, values: [branchId] });
   return { open: open.rows.map(toCard), ready: ready.rows.map(toCard) };
 }
 

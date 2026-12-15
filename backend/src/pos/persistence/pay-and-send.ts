@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from 'pg';
 import { hasPermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { likePattern, toPage, type Page } from '../../inventory/domain/paging.js';
-import { readerFor, withTransaction } from '../../inventory/persistence/transaction.js';
+import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { appendPosChanges } from '../../platform/outbox/data-change-writer.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { money } from '../domain/bill-math.js';
@@ -21,7 +21,8 @@ import { customerNotFound, readCustomerRow } from './customer-store.js';
 import { appendMoneyAudit } from './money-audit.js';
 import { currentMenuVersion } from './menu-version.js';
 import { publishOrderRow } from './order-publish.js';
-import { chargeNow } from './delivery-charge.js';
+import { readOrderFigures, readOrderMoney } from './pos5-sql.js';
+import { approvalPending, orderCancelled, orderWrittenOff } from './pos5-common.js';
 import { mapDeliveryAreaRace } from './pg-pos-order-repository.js';
 import { ORDER_ROW_FROM, ORDER_ROW_SELECT, readOrder, readOrderRow, toOrderRow, type OrderRowDb } from './order-sql.js';
 import { claimRetryIdentity, createOrderInTransaction, withVersions, type RetryIdentity } from './order-write.js';
@@ -72,9 +73,10 @@ type Settled = { kind: 'PAID'; bill: WrittenBill } | { kind: 'REQUEST'; request:
 /** Steps (5) – (7) of 2.4 for an order the caller has locked (or just created). */
 async function settle(client: Db, auth: AuthContext, input: {
   shift: ShiftRow; orderId: string; itemsTotal: string; deliveryCharge: string; payment: PaymentInput; context: BillContext; plan: PlannedPart[];
-  pending: { id: string; request_number: number } | null;
+  pending: { id: string; request_number: number } | null; cancelled: string; discount: string;
 }): Promise<Settled> {
-  const figures = checkBill(input.itemsTotal, input.payment, input.plan, input.context.settings, input.deliveryCharge);
+  // POS-5 (5.1): the value cancelled before payment and the discount, read after the order lock.
+  const figures = checkBill(input.itemsTotal, input.payment, input.plan, input.context.settings, input.deliveryCharge, input.cancelled, input.discount);
   const credit = input.plan.find(part => part.method.kind === 'CREDIT');
   if (credit) {
     const customer = await lockCustomer(client, auth.branchId, credit.customer_id!);
@@ -126,7 +128,7 @@ async function payAndSendReplay(client: Db, auth: AuthContext, orderId: string):
 /** 7.1: retry identity -> own shift -> context and plan -> createOrderInTransaction (unchanged) -> bill or request -> live LAST. */
 export async function payAndSend(pool: Pool, auth: AuthContext, body: { order: CreateOrderInput; payment: PaymentInput }, retry: RetryIdentity,
   mapMenuRace: <T>(work: () => Promise<T>) => Promise<T>): Promise<PayAndSendAnswer> {
-  return mapPaymentRace(pool, auth.branchId, () => mapDeliveryAreaRace(pool, auth.branchId, body.order.delivery_area_id, () => mapMenuRace(() => withTransaction(pool, async client => {
+  return mapPaymentRace(pool, auth.branchId, () => mapDeliveryAreaRace(pool, auth.branchId, body.order.delivery_area_id, () => mapMenuRace(() => withRetriedTransaction(pool, async client => {
     const stored = await claimRetryIdentity(client, auth, retry);
     if (stored) return payAndSendReplay(client, auth, stored);
     const shift = await lockOwnOpenShift(client, auth);
@@ -138,10 +140,12 @@ export async function payAndSend(pool: Pool, auth: AuthContext, body: { order: C
     const context = await readBillContext(client, auth.branchId);
     const plan = validatePlan(body.payment, context, auth);
     const created = await createOrderInTransaction(client, { body: body.order, retry }, auth);
-    // POS-4 (5.1): the bill takes the order's charge (the area's, or the cart's change, written right after the order insert).
+    // POS-4 (5.1): the bill takes the order's charge (the area's, or the cart's change, written right after the order insert);
+    // POS-5 (5.2): and the order discount given with it.
+    const money = await readOrderMoney(client, created.order.id);
     const settled = await settle(client, auth, {
-      shift, orderId: created.order.id, itemsTotal: created.order.items_total, deliveryCharge: created.order.delivery_charge, payment: body.payment,
-      context, plan, pending: null,
+      shift, orderId: created.order.id, itemsTotal: created.order.items_total, deliveryCharge: money.delivery, payment: body.payment,
+      context, plan, pending: null, cancelled: money.cancelled, discount: money.discount,
     });
     const paymentState = settled.kind === 'PAID' ? 'PAID' as const : 'APPROVAL_PENDING' as const;
     const row: PosOrderRow = { ...created.live.order, payment_state: paymentState };
@@ -154,7 +158,8 @@ export async function payAndSend(pool: Pool, auth: AuthContext, body: { order: C
     if (settled.kind === 'PAID') {
       const bill = (await readBill(client, auth.branchId, settled.bill.id))!;
       return {
-        order: { ...answer.order, payment_state: paymentState, bill: billSummary(bill), credit_request: null },
+        // POS-5 (6.2): the figures of the paid order are its bill's (refundable included), read after the bill.
+        order: { ...answer.order, payment_state: paymentState, bill: billSummary(bill), credit_request: null, figures: await readOrderFigures(client, created.order.id) },
         bill, receipt: await billReceipt(client, bill, { duplicate: false }), menuVersion: answer.menuVersion, replay: false,
       };
     }
@@ -171,7 +176,7 @@ export type PayLaterAnswer =
 
 /** 2.4 "Pay later": retry identity -> shift -> order -> its pending request -> bill or request -> retry row -> live. */
 export async function payLater(pool: Pool, auth: AuthContext, orderId: string, payment: PaymentInput, retry: RetryIdentity): Promise<PayLaterAnswer> {
-  return mapPaymentRace(pool, auth.branchId, () => withTransaction(pool, async client => {
+  return mapPaymentRace(pool, auth.branchId, () => withRetriedTransaction(pool, async client => {
     await client.query({
       name: 'pos3-payment-lock', text: 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
       values: [`pos-payment:${auth.branchId}:${auth.userId}:${retry.key}`],
@@ -205,6 +210,17 @@ export async function payLater(pool: Pool, auth: AuthContext, orderId: string, p
     if (!order) throw orderNotFound();
     markRecordLocked(client, 'POS_ORDER', orderId);
     if (order.paid) throw new AppError(409, 'ORDER_ALREADY_PAID', 'This order is already paid', { bill: await readBillOfOrder(client, orderId) });
+    // POS-5 (2.4): a waiting approval request, a whole cancellation or a write-off refuse the payment.
+    const pos5 = (await client.query<{ approval_id: string | null; cancelled: boolean; written_off: boolean }>({
+      name: 'pos5-pay-order-state',
+      text: `SELECT (SELECT a.id FROM pos_approval_request a WHERE a.order_id = $1 AND a.status = 'PENDING') AS approval_id,
+                    EXISTS (SELECT 1 FROM pos_cancellation c WHERE c.order_id = $1 AND c.scope = 'ORDER') AS cancelled,
+                    EXISTS (SELECT 1 FROM pos_rider_handover h WHERE h.order_id = $1 AND h.status = 'WRITTEN_OFF') AS written_off`,
+      values: [orderId],
+    })).rows[0]!;
+    if (pos5.approval_id) throw await approvalPending(client, pos5.approval_id);
+    if (pos5.cancelled) throw orderCancelled();
+    if (pos5.written_off) throw orderWrittenOff();
     // POS-4 (2.4, 6.4): an order OUT with a rider is paid only by his rider receipt (also after its day is closed).
     const out = (await client.query<{ id: string; rider_name: string }>({
       name: 'pos4-order-out-handover',
@@ -224,8 +240,10 @@ export async function payLater(pool: Pool, auth: AuthContext, orderId: string, p
     const pending = await lockPendingRequest(client, orderId);
     const context = await readBillContext(client, auth.branchId);
     const plan = validatePlan(payment, context, auth);
-    const deliveryCharge = await chargeNow(client, orderId);
-    const settled = await settle(client, auth, { shift, orderId, itemsTotal: order.items_total, deliveryCharge, payment, context, plan, pending });
+    const money = await readOrderMoney(client, orderId);
+    const settled = await settle(client, auth, {
+      shift, orderId, itemsTotal: order.items_total, deliveryCharge: money.delivery, payment, context, plan, pending, cancelled: money.cancelled, discount: money.discount,
+    });
     await client.query({
       name: 'pos3-insert-payment-request',
       text: `INSERT INTO pos_payment_request (branch_id, actor_id, request_key, request_hash, order_id, bill_id, credit_request_id)
@@ -260,7 +278,7 @@ export async function getBill(pool: Pool, auth: AuthContext, id: string): Promis
 
 /** Reprint (R-46): reprint_count + 1 under the bill's lock, audited; the receipt says "DUPLICATE (n)". */
 export async function reprintBill(pool: Pool, auth: AuthContext, id: string): Promise<{ bill: Bill; receipt: Receipt }> {
-  return withTransaction(pool, async client => {
+  return withRetriedTransaction(pool, async client => {
     const locked = (await client.query<{ reprint_count: number }>({
       name: 'pos3-lock-bill', text: 'SELECT reprint_count FROM pos_bill WHERE id = $1 AND branch_id = $2 FOR UPDATE', values: [id, auth.branchId],
     })).rows[0];
@@ -293,9 +311,10 @@ export async function unpaidOrders(pool: Pool, auth: AuthContext, query: UnpaidQ
   const number = search !== null && /^[0-9]{1,15}$/.test(search) ? Number(search) : null;
   const cursor = query.cursor ?? null;
   const rows = (await db.query<OrderRowDb & { sort_text: string }>({
-    name: 'pos4-unpaid-orders',
+    name: 'pos5-unpaid-orders',
     text: `${ORDER_ROW_SELECT}, o.created_at::text AS sort_text ${ORDER_ROW_FROM}
            WHERE o.branch_id = $1 AND (o.business_day_id = $2 OR ($8::boolean AND rh.status = 'OUT')) AND o.paid_at IS NULL
+             AND rh.status IS DISTINCT FROM 'WRITTEN_OFF' AND NOT EXISTS (SELECT 1 FROM pos_cancellation cw WHERE cw.order_id = o.id AND cw.scope = 'ORDER')
              AND ($3::text IS NULL OR o.customer_name ILIKE $3 OR tb.name ILIKE $3 OR o.order_number = $4::bigint OR o.token_no = $4::bigint)
              AND ($5::timestamptz IS NULL OR (o.created_at, o.id) > ($5::timestamptz, $6::uuid))
            ORDER BY o.created_at, o.id LIMIT $7`,
