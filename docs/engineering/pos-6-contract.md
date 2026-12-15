@@ -74,7 +74,7 @@ What the triggers enforce (database backstop of rules 1–8; the service checks 
 - **Take-back (UPDATE):** only `reversed_by` / `reversed_session_id` from un-reversed, nothing else changes (`SALE_CONSUMPTION_IMMUTABLE`); `reversed_role` stamped with cause `TAKE_BACK`; the line must be back to `NEW` with the same `ready_seq` (`SALE_LINE_NOT_TAKEN_BACK`); `reversed_at` / `reversed_tx` stamped.
 - **Parts:** only in the consumption's own transaction and for `DEDUCTED` / `NO_RECIPE`; part 1 is the line's size (quantity 1); an add-on part must be on the line (`pos_order_line_addon`); `recipe_version_id` must equal the target's ACTIVE version at that moment, or be NULL exactly when none is ACTIVE.
 - **Sale movement link:** the movement's type, item, location and signed quantity match; the location is the consumption's stored location; a `SALE` only for a new un-reversed `DEDUCTED` consumption; a `SALE_REVERSAL` only in the take-back's transaction and equal (item, location, quantity) to the `SALE` it names (unique); one `SALE` per item per consumption (rule 2).
-- **At COMMIT:** every `SALE` / `SALE_REVERSAL` movement is linked; a consumption has exactly `movement_count` SALE links, its parts (`DEDUCTED`: ≥ 1, none missing; `NO_RECIPE`: ≥ 1 missing; others: none), and once reversed one reversal per SALE.
+- **At COMMIT:** every `SALE` / `SALE_REVERSAL` movement is linked; a consumption has exactly `movement_count` SALE links, its parts (`DEDUCTED`: ≥ 1, part 1 (the size) not missing, add-on parts may be missing; `NO_RECIPE`: part 1 missing; others: none) [Master decision P6-13], and once reversed one reversal per SALE.
 - **Movement audit:** for a sale movement the link must exist first; `actor_id` / `actor_role` are overwritten from the consumption (`reversed_*` for a reversal), whatever the service sent.
 
 ### 2.3 Runtime grants — appended to `backend/scripts/runtime-grants.sql` (committed)
@@ -187,7 +187,7 @@ Every input of one batch has the same `branchId` and `actor`; `consumeOnReady(x)
 ### 5.2 consumeOnReady — per input
 
 1. **Already there:** a consumption for (`orderLineId`, `readySeq`) exists → `ALREADY_DONE` (its id); nothing written.
-2. **Kind** (first that applies) [DEFAULT (Master): the order]: `fromSpare` set → `FROM_SPARE` (resolve the source: the un-reversed consumption of `sourceOrderLineId`; none → `SPARE_SOURCE_NOT_FOUND`); `locationId` null → `NO_LOCATION`; the size or any add-on has no ACTIVE version → `NO_RECIPE` (rule 1 as written: **nothing** is deducted for that line, also when only an add-on lacks a recipe; `missing` lists each); else `DEDUCTED`.
+2. **Kind** (first that applies) [DEFAULT (Master): the order]: `fromSpare` set → `FROM_SPARE` (resolve the source: the un-reversed consumption of `sourceOrderLineId`; none → `SPARE_SOURCE_NOT_FOUND`); `locationId` null → `NO_LOCATION`; the **size** has no ACTIVE version → `NO_RECIPE` (nothing is deducted for that line; `missing` lists the size and each add-on without a recipe); else `DEDUCTED` — the size and every add-on **with** an ACTIVE version are deducted, and an add-on without one is stored as a part with `recipe_version_id NULL` (deducts nothing, appears on the 7.1 list) [Master decision P6-13, replaces rcp-1 §9 rule 1's "or any add-on": add-on recipes are optional (RCP-1 5.6, R-87), so a missing add-on recipe must not stop the size's deduction]. The DEDUCTED result carries `missing` too (add-ons only, may be empty).
 3. **DEDUCTED:** per stock item Σ as R2 (numeric, 6 decimals, never floating point: sum in SQL or with a decimal helper); a "uses no stock" version adds nothing; items with total 0 get no movement; `movement_count` = items with a movement (may be 0).
 4. Write (2.4 step 7): consumption (`location_id` = `locationId` for every kind but NO_LOCATION; for FROM_SPARE the department's current link, may be null), parts (DEDUCTED / NO_RECIPE), movements `SALE` with `quantity_delta = −total`, links, audits.
 5. Result per rcp-1 9: `DEDUCTED { consumptionId, recipeVersionIds (size first, then add-ons), movementCount }`, `FROM_SPARE { consumptionId, sourceConsumptionId }`, `NO_RECIPE { consumptionId, missing }`, `NO_LOCATION { consumptionId }`, `ALREADY_DONE { consumptionId }`. **POS never puts any of it in an HTTP answer or a live row** (C.0.4); POS may log the kind at debug level only.
@@ -362,7 +362,7 @@ Fixture: rcp1-fixtures + Pizza department linked to the Pizza location; "Pizza L
 | B-4 | 3 | cancellation after Ready (spare) → no reversal; Use spare → FROM_SPARE linked to the source, no movement; take-back of either → `409 READY_TAKEBACK_SPARE_EXISTS` (POS-5), stock unchanged; cancel before Ready → no consumption |
 | B-5 | 4 | a deal → only the part's size recipe deducted; no consumption for the DEAL line |
 | B-6 | 5 | no stock at the location → Ready `200`, balance below zero, on `GET /api/stock/negative-balances` (Owner) with last movement SALE; no `stock.went_negative` outbox row |
-| B-7 | 6 | size without recipe → Ready `200`, NO_RECIPE, nothing deducted, listed in 7.1; an add-on without recipe → the whole line NO_RECIPE (rule 1), the add-on listed; juice (no link) → NO_LOCATION, listed |
+| B-7 | 6 | size without recipe → Ready `200`, NO_RECIPE, nothing deducted, listed in 7.1; an add-on without recipe on a size with recipe → DEDUCTED for the size (dough ball + cheese), the add-on deducts nothing and is listed (P6-13); juice (no link) → NO_LOCATION, listed |
 | B-8 | 7 | after sales: a transfer Store → Pizza is a move (TRANSFER_OUT/IN); a finalised count at Pizza writes only counted − book |
 | B-9 | 8 | recipe "1 dough ball" → the dough ball deducted at Pizza, not maida or oil |
 | B-10 | C.0.4 | the Ready / recall / Use spare answers and the STATION's live stream contain no stock field or figure; STOCK_POSITION reaches a `stock.view` user only |
@@ -414,8 +414,9 @@ All agents build from this file; a shape change needs the Master. No file is own
 | P6-10 | Day report `stock_links` on screen and CSV, not on the 80 mm print | 7.4 |
 | P6-11 | Linking a department switches its deduction on; nothing retroactive; no first-day wizard | 8.3 |
 | P6-12 | A take-back of a Ready made before POS-6 answers NOTHING_TO_REVERSE | 5.3 |
+| P6-13 | A missing add-on recipe does not stop the size's deduction; the add-on is listed (narrows rcp-1 §9 rule 1) | 5.2 |
 
-**Note for the Master (rule 1 as written, not changed):** an add-on without a recipe makes the whole line NO_RECIPE, so the pizza's dough ball is not deducted either and shows as a count difference. RCP-1 5.6 treats add-on recipes as optional. Before the trial every add-on on the menu needs a recipe (a "uses no stock" version counts), or the Master may change rule 1 to "deduct the size, list the add-on".
+**Master decision P6-13 (2026-12-15):** a size with a recipe is deducted even when an add-on on the line has no recipe; the add-on is listed (5.2 step 2). Rule 1 of rcp-1 §9 is narrowed accordingly.
 
 ## 15. Owner questions
 

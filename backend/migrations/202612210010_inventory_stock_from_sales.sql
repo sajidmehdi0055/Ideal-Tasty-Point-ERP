@@ -270,7 +270,8 @@ CREATE TRIGGER sale_consumption_no_truncate BEFORE TRUNCATE ON sale_consumption
   FOR EACH STATEMENT EXECUTE FUNCTION inventory_reject_history_mutation();
 
 -- 5. What was looked up (rule 1): the size (part 1) and each add-on of the
--- line, with the version in force at the call (NULL = none: NO_RECIPE).
+-- line, with the version in force at the call (NULL = none; the size NULL
+-- makes NO_RECIPE, an add-on NULL is listed only, P6-13).
 -- Written for DEDUCTED and NO_RECIPE only, in the consumption's transaction.
 CREATE TABLE sale_consumption_part (
   consumption_id uuid NOT NULL REFERENCES sale_consumption(id) ON DELETE RESTRICT,
@@ -372,15 +373,17 @@ CREATE CONSTRAINT TRIGGER stock_movement_sale_linked AFTER INSERT ON stock_movem
 -- At COMMIT: a consumption has movement_count SALE links and its parts; a
 -- reversed one has a reversal for every SALE.
 CREATE FUNCTION inventory_check_sale_consumption_complete() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE sales int; reversals int; parts int; missing int;
+DECLARE sales int; reversals int; parts int; missing int; size_missing boolean;
 BEGIN
   SELECT count(*) FILTER (WHERE direction = 'SALE'), count(*) FILTER (WHERE direction = 'SALE_REVERSAL') INTO sales, reversals
     FROM sale_movement WHERE consumption_id = NEW.id;
-  SELECT count(*), count(*) FILTER (WHERE recipe_version_id IS NULL) INTO parts, missing FROM sale_consumption_part WHERE consumption_id = NEW.id;
+  SELECT count(*), count(*) FILTER (WHERE recipe_version_id IS NULL), coalesce(bool_or(part_no = 1 AND recipe_version_id IS NULL), false)
+    INTO parts, missing, size_missing FROM sale_consumption_part WHERE consumption_id = NEW.id;
   IF sales <> NEW.movement_count
      OR (NEW.reversed_at IS NOT NULL AND reversals <> sales) OR (NEW.reversed_at IS NULL AND reversals <> 0)
-     OR (NEW.kind = 'DEDUCTED' AND (parts = 0 OR missing <> 0))
-     OR (NEW.kind = 'NO_RECIPE' AND missing = 0)
+     -- P6-13: DEDUCTED needs the size's recipe; an add-on part may be missing (listed, deducts nothing).
+     OR (NEW.kind = 'DEDUCTED' AND (parts = 0 OR size_missing))
+     OR (NEW.kind = 'NO_RECIPE' AND NOT size_missing)
      OR (NEW.kind IN ('FROM_SPARE', 'NO_LOCATION') AND parts <> 0) THEN
     RAISE EXCEPTION 'SALE_CONSUMPTION_INCOMPLETE: consumption % (% SALE of %, % reversals, % parts, % missing)',
       NEW.id, sales, NEW.movement_count, reversals, parts, missing;
