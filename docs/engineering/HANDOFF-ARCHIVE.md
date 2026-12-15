@@ -1,5 +1,26 @@
 # Handoff Archive
 
+## PUR-2 Purchaser advance, account, settlement, store matching — fast-forwarded to main 70bafb2
+
+Date: 2026-12-14. Branch `feat/pur-2` (contract 1aa83a6 → rev 2 7c6aed1 after owner answers → rev 3 27d700f after the Security design review; backend 5d06e1d..e55a85d and frontend 5550021 built in parallel; integration 0ea323d..225fcff; speed c02f83d, 70bafb2). Authority: owner-approved plan; owner answers PKQ-15, PKQ-16 (2026-12-14 02:16) and PKQ-83 (2026-12-14 13:36), given in the project chat. Merge under AGENTS.md by the Master.
+
+## What
+
+- Migration `202612190010_purchaser_pur2` (cash entries, settlements, match reviews, money request keys, append-only triggers, DB guards for self-dealing and roles, backfill of PUR-1 cash purchases, two Inventory-owned read functions `inventory_po_line_received` / `inventory_po_line_details`). **Upgrade:** run the migration and re-run `runtime-grants.sql`. Owner approval needed for `erp_local`.
+- Permissions: `purchaser.account.own`, `purchaser.expense.record` (Purchaser); `purchaser.advance.give` (hand, Owner/Manager), `purchaser.advance.drawer` (Owner/Manager/Cashier, own open shift, needs `pos.cash.inout`); `purchaser.account.view_all`, `purchaser.account.settle`, `purchaser.match.view`, `purchaser.match.review` (Owner/Manager). Nobody records money on his own account; a Purchaser never records an advance, settlement or adjustment.
+- Screens: phone My account + Add expense; ERP Purchaser accounts (give advance, settle, adjust) and Purchaser matching (accept / adjust); receipt form fills from ticked purchaser entries; POS "Purchaser advance" on My shift (names only, no balance shown to the cashier).
+- Live updates (two new live types, no amounts); notifications `purchaser.advance_given`, `purchaser.match_difference` (no figures).
+- Boundaries B-1 (POS drawer cash-out contract), B-2 (Inventory read contract 5b + SQL form), B-3 (live types) recorded in MODULE-BOUNDARIES.md, accepted by the Master.
+
+## Verification
+
+Node 24. Backend: unit 1123 / 44 files, integration 719 / 53 files, all pass; typecheck, lint, build; migration up / down / up; db:reference up to date. Frontend: 1383 tests pass, typecheck, lint, build. Speed (p95): account 71 ms, accounts 20 ms, matching 150–230 ms. The matching target was changed by the Master from 200 ms to 300 ms (contract 14.4; volume about 3× a realistic month; ADR-0021's 1 s unchanged).
+
+## Independent review
+
+- Design: Security FAIL (cashier could see balance; double cash-out on concurrent retry) → rev 3 → re-check PASS WITH NOTES. Build: QA **PASS WITH NOTES** and Security **PASS WITH NOTES**, two separate reviewers, both on 70bafb2. Reviewers are Claude agents like the implementers.
+- Open MINOR / notes (accepted by the Master, small follow-up): POS `shift-sql.ts` cash in/out body moved into `cashOutInShift` (behaviour same, POS-3 suite passes); wiring files outside contract §15 (`app.ts`, outbox live flush/writer); add explicit "no stock / purchase record written" count test and `PURCHASER_ROLE_FORBIDDEN` code check on own settlement; settlement guard excludes STATION but cash-entry and review guards do not (no STATION holds the codes); matching state token is an unkeyed hash (only matters if `match.view` is split from `purchase.view`); no API test for `OWN_ACCOUNT_FORBIDDEN` (DB CHECK tested).
+
 ## PUR-1 Purchaser app, bill photos, Store Keeper receive — fast-forwarded to main c1de6af
 
 Date: 2026-12-12 to 2026-12-14. Branch `feat/pur-1` (contract 734701a → rev 3 + addendum 123d75e after design reviews; backend and frontend built in parallel; integrated 46ab804; review fixes 5035224..3ccaa24 and c945e0d..622bb34; main f0e55fb and ac57991 merged 468610e / c1de6af). Authority: owner-approved plan, ADR-0020 D-05 (+ update), owner answers PKQ-77 to PKQ-79. Merge under AGENTS.md by the Master.
