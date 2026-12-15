@@ -10,6 +10,8 @@ import type {
   StockLocationInput,
   StockLocationPatch,
   MovementType,
+  SalesUsage,
+  SalesUsageQuery,
   StockMovement,
   StockQuery,
   StockTransferStatus,
@@ -136,4 +138,12 @@ export async function countTransfersInTransit(): Promise<number> {
 export function listTransfers(query: { status?: StockTransferStatus } = {}): Promise<StockTransferSummary[]> {
   const suffix = query.status ? `?status=${encodeURIComponent(query.status)}` : '';
   return apiClient.get<StockTransferSummary[]>(`${TRANSFERS_PATH}${suffix}`);
+}
+
+/**
+ * POS-6 7.2: `GET /api/inventory/sales-usage` (`stock.view`, kitchen scope) — what sales took from each
+ * department location in the range (`to − from` ≤ 31 days), by the location stored on each sale.
+ */
+export function getSalesUsage(query: SalesUsageQuery): Promise<SalesUsage> {
+  return apiClient.get<SalesUsage>(`/api/inventory/sales-usage${queryString({ ...query })}`);
 }
