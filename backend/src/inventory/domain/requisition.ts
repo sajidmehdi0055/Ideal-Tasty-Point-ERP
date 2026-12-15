@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { idSchema } from '../../platform/validation/schemas.js';
 import { cursorParam, limitParam, searchParam, timestampText } from './paging.js';
 import type { StockTransfer } from './stock-transfer.js';
 
@@ -12,7 +13,6 @@ const positiveQuantity = (field: string) => z.string()
 // The approved quantity is range-checked by the service (400 APPROVED_QUANTITY_INVALID), so 0 passes here.
 const decimalQuantity = (field: string) => z.string().regex(DECIMAL, `${field} must be a plain decimal string, e.g. "10" or "10.5"`);
 
-const idSchema = z.uuid().transform(value => value.toLowerCase());
 const text = (max: number, field: string) => z.string().trim().min(1, `${field} is required`).max(max)
   .refine(value => !value.includes('\u0000'), 'NUL characters are invalid');
 

@@ -81,6 +81,11 @@ const UNIT_LABELS: Record<string, string> = {
   PCS: 'pcs',
 };
 
+/** "1 item" / "3 items": the count, then the singular or plural word. */
+export function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
 /** Display label for a UOM code (KG → kg, LITER → L, …); unknown codes are lowercased. */
 export function unitLabel(code: string): string {
   return UNIT_LABELS[code.toUpperCase()] ?? code.toLowerCase();
@@ -141,7 +146,7 @@ export function formatTime(iso: string | Date): string {
   return p ? `${p.hour}:${p.minute}` : raw(iso);
 }
 
-/** "07 Oct 2026, 14:05" (Asia/Karachi) — same style as features/stock/format.ts. */
+/** "07 Oct 2026, 14:05" (Asia/Karachi; approved G2 format, UI-STOCK-001). */
 export function formatDateTime(iso: string | Date): string {
   const p = karachiParts(iso);
   return p ? `${p.day} ${monthName(p.month)} ${p.year}, ${p.hour}:${p.minute}` : raw(iso);
@@ -153,13 +158,41 @@ export function karachiDayKey(iso: string | Date): string {
   return p ? `${p.year}-${p.month}-${p.day}` : raw(iso);
 }
 
+/** Today's Asia/Karachi business date as "2026-12-09" — the same "today" the server uses (ADR-0009 A-01). */
+export function karachiToday(now: Date = new Date()): string {
+  return karachiDayKey(now);
+}
+
 const DAY_KEY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-/** Day key of the calendar day before `dayKey` (pure date arithmetic, no zone involved). */
-function previousDayKey(dayKey: string): string {
-  const [, y, m, d] = DAY_KEY_PATTERN.exec(dayKey) ?? [];
-  const date = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d) - 1));
-  return date.toISOString().slice(0, 10);
+/** Pure calendar arithmetic on YYYY-MM-DD (no time zone involved); other input is returned unchanged. */
+export function addDays(day: string, days: number): string {
+  const match = DAY_KEY_PATTERN.exec(day);
+  if (!match) return day;
+  return new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + days)).toISOString().slice(0, 10);
+}
+
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+/** Same check as the server's `isValidCalendarDate`: "YYYY-MM-DD", a real day of month, year 0001–9999. */
+export function isValidCalendarDate(value: string): boolean {
+  const match = DAY_KEY_PATTERN.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (year < 1 || year > 9999 || month < 1 || month > 12) return false;
+  const days = [31, isLeapYear(year) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1] ?? 0;
+  return day >= 1 && day <= days;
+}
+
+/** Whole minutes since `iso` on the server's clock (`offsetMs` = server time − this device's time); never below 0, 0 when unreadable. */
+export function minutesSince(iso: string, offsetMs: number, now: number = Date.now()): number {
+  const at = Date.parse(iso);
+  if (Number.isNaN(at)) return 0;
+  return Math.max(0, Math.floor((now + offsetMs - at) / 60_000));
 }
 
 /** "Today" / "Yesterday" / "Mon 05 Oct 2026", relative to Karachi's current date. */
@@ -168,7 +201,7 @@ export function formatDayGroupLabel(dayKey: string, now: Date = new Date()): str
   if (!match) return dayKey;
   const todayKey = karachiDayKey(now);
   if (dayKey === todayKey) return 'Today';
-  if (DAY_KEY_PATTERN.test(todayKey) && dayKey === previousDayKey(todayKey)) return 'Yesterday';
+  if (DAY_KEY_PATTERN.test(todayKey) && dayKey === addDays(todayKey, -1)) return 'Yesterday';
   const [, y = '', m = '', d = ''] = match;
   const weekday = WEEKDAYS[new Date(Date.UTC(Number(y), Number(m) - 1, Number(d))).getUTCDay()];
   return `${weekday} ${d} ${monthName(m)} ${y}`;

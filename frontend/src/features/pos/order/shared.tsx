@@ -73,18 +73,6 @@ export function Urdu({ children, className = '' }: { children: string | null | u
   );
 }
 
-/** Whole minutes since `iso`, on the server's clock (`offsetMs` = server time − this device's time). */
-export function minutesSince(iso: string, offsetMs: number, now: number = Date.now()): number {
-  const at = Date.parse(iso);
-  if (Number.isNaN(at)) return 0;
-  return Math.max(0, Math.floor((now + offsetMs - at) / 60_000));
-}
-
-/** Today's date in Asia/Karachi ("2026-12-13"), the business-date clock (6.4). */
-export function karachiToday(now: Date = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-}
-
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** "2026-12-13" → "13 Dec". */
 export function shortDate(businessDate: string): string {

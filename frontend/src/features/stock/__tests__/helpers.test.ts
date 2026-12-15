@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../lib/api-client';
 import { createAdjustment, listBalances, listMovements, listTransfers, updateLocation } from '../api';
-import { codeSuffix, describeStockError, formatDateTime } from '../format';
+import { formatDateTime } from '../../../lib/format';
+import { codeSuffix, describeStockError } from '../format';
 import { locationNamesNote, locationPath, orderLocationTree } from '../locations-tree';
 import {
-  formatQuantity,
+  formatExactQuantity,
   formatQuantityValue,
   isPositiveQuantity,
   isZeroQuantity,
@@ -45,13 +46,13 @@ describe('quantity helpers (exact decimals)', () => {
   });
 
   it('formats for display: no trailing zeros, grouping, true minus, optional plus', () => {
-    expect(formatQuantity('72.000000')).toBe('72');
-    expect(formatQuantity('38.500000')).toBe('38.5');
-    expect(formatQuantity('1234567.250000')).toBe('1,234,567.25');
-    expect(formatQuantity('-10.000000', { signed: true })).toBe('−10');
-    expect(formatQuantity('32.000000', { signed: true })).toBe('+32');
+    expect(formatExactQuantity('72.000000')).toBe('72');
+    expect(formatExactQuantity('38.500000')).toBe('38.5');
+    expect(formatExactQuantity('1234567.250000')).toBe('1,234,567.25');
+    expect(formatExactQuantity('-10.000000', { signed: true })).toBe('−10');
+    expect(formatExactQuantity('32.000000', { signed: true })).toBe('+32');
     expect(formatQuantityValue(-8_000_000n)).toBe('−8');
-    expect(formatQuantity('not-a-number')).toBe('not-a-number');
+    expect(formatExactQuantity('not-a-number')).toBe('not-a-number');
   });
 
   it('knows zero and positive balances', () => {

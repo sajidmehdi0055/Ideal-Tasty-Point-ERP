@@ -20,6 +20,7 @@ import type { PurchaseListQuery, PurchaseRecordView, PurchaseSummary } from '../
 import { PurchaseRecordsView } from './PurchaseRecordsView';
 import { EMPTY_TARGET, RateComparisonView, type RateTarget } from './RateComparisonView';
 import { RecordPurchaseDialog, type PurchaseSaved } from './RecordPurchaseDialog';
+import { plural } from '../../../lib/format';
 
 type Tab = 'records' | 'rates';
 
@@ -58,10 +59,6 @@ export function PurchasesPage({ now }: PurchasesPageProps = {}) {
     return <NoAccessState title="You don't have access to Purchases & Rates" who="" message={NO_PERMISSION_MESSAGE} />;
   }
   return <PurchasesContent now={now} canRecord={can('purchase.record')} canCatalog={can('pack_variant.view')} />;
-}
-
-function plural(count: number, one: string, many: string) {
-  return `${count} ${count === 1 ? one : many}`;
 }
 
 /** Tiles use only the server's whole-history figures (X-Purchase-Summary) — no figure the API does not give. */

@@ -1,7 +1,7 @@
 import { z } from 'zod';
+import { requiredText } from '../../platform/validation/schemas.js';
 import { AppError } from '../../errors.js';
 
-const requiredText = z.string().trim().min(1).refine(value => !value.includes('\u0000'), 'NUL characters are invalid');
 export const brandInputSchema = z.object({
   name: requiredText,
 }).strict();

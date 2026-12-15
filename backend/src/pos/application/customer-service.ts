@@ -1,6 +1,6 @@
 import { requirePermission } from '../../auth/context.js';
 import type { Page } from '../../inventory/domain/paging.js';
-import { idempotencyKeyOf, requestHash } from '../domain/order-schemas.js';
+import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
 import {
   collectionSchema, customerCreateSchema, customerPatchSchema, customersQuerySchema, ledgerQuerySchema, openingBalanceSchema,
 } from '../domain/pay-schemas.js';

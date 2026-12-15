@@ -6,7 +6,8 @@ import { markRecordLocked } from '../../src/platform/outbox/record-locks.js';
 import { withTransaction } from '../../src/inventory/persistence/transaction.js';
 import { createOrderInTransaction, claimRetryIdentity } from '../../src/pos/persistence/order-write.js';
 import { mapMenuRace } from '../../src/pos/persistence/pg-pos-order-repository.js';
-import { requestHash, createOrderSchema } from '../../src/pos/domain/order-schemas.js';
+import { createOrderSchema } from '../../src/pos/domain/order-schemas.js';
+import { requestHash } from '../../src/platform/idempotency/idempotency.js';
 import { BRANCH, createHarness, expectNoCustomerOrMoney, sleep, uniq } from './helpers/pos2-harness.js';
 
 /**

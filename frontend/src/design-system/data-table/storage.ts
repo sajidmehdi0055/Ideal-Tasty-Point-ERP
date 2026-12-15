@@ -1,4 +1,4 @@
-import { safeStorageGet, safeStorageSet } from '../../lib/safe-storage';
+import { getLocalStorage, safeStorageGet, safeStorageSet } from '../../lib/safe-storage';
 import { clampWidth, type ColumnDef, type Density } from './types';
 
 /**
@@ -25,14 +25,6 @@ export interface StoredTableSettings {
 }
 
 export const EMPTY_TABLE_SETTINGS: StoredTableSettings = { density: 'comfortable', widths: {}, hidden: [], shown: [] };
-
-function getLocalStorage(): Storage | null {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
+import { assertSameRequest } from '../../platform/idempotency/idempotency.js';
 import { withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { appendOutboxEvent } from '../../platform/outbox/outbox-writer.js';
 import { appendPosChanges } from '../../platform/outbox/data-change-writer.js';
@@ -72,7 +73,7 @@ export async function handOver(pool: Pool, auth: AuthContext, riderId: string, i
       values: [auth.branchId, auth.userId, retry.key],
     })).rows[0];
     if (stored) {
-      if (stored.request_hash !== retry.hash) throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This Idempotency-Key was already used for another request');
+      assertSameRequest(stored.request_hash, retry.hash);
       return answerOf(client, auth, stored.id, new Map(), true);
     }
     // (2) plain reads (404 before any state answer).

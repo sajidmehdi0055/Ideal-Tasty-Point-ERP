@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Link } from 'react-router-dom';
 import { isNewer } from '../../../lib/live';
 import { setNavBadge } from '../../../lib/nav-badges';
-import { formatTime } from '../../../lib/format';
+import { formatTime, karachiToday } from '../../../lib/format';
 import { Badge, Button, ErrorState, LoadingState, Modal, NoAccessState, useToast, useToastPlacement } from '../../../design-system/components';
 import { ApiError } from '../../../lib/api-client';
 import { useCurrentUser } from '../../../lib/auth';
@@ -68,7 +68,7 @@ import { OrderBoard, type BoardTab } from './OrderBoard';
 import { OrderDetail } from './OrderDetail';
 import { SellPanel } from './SellPanel';
 import { clearPendingSend, loadCounterId, loadPendingSend, saveCounterId, savePendingSend, type PendingPay, type PendingSend } from './send-store';
-import { karachiToday, orderHandle, orderLabel, shortDate, TouchButton } from './shared';
+import { orderHandle, orderLabel, shortDate, TouchButton } from './shared';
 import { usePosBoard } from './use-board';
 import { retryable, SEND_TIMEOUT_MS, withTimeout } from './send-utils';
 

@@ -1,4 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react';
+import { minutesSince } from '../../lib/format';
 
 /**
  * The cards' timers (pos-2-contract 11.4): "12 min", updated every 15 s from
@@ -28,13 +29,6 @@ function subscribe(listener: () => void): () => void {
       timer = null;
     }
   };
-}
-
-/** Whole minutes from `iso` to now on the server's clock (never below 0). */
-export function minutesSince(iso: string, serverOffsetMs: number, at: number = now): number {
-  const start = Date.parse(iso);
-  if (!Number.isFinite(start)) return 0;
-  return Math.max(0, Math.floor((at + serverOffsetMs - start) / 60_000));
 }
 
 export function useMinutesSince(iso: string, serverOffsetMs: number): number {

@@ -1,7 +1,7 @@
 import { hasPermission, requireAuthenticated, requirePermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import type { Page } from '../../inventory/domain/paging.js';
-import { idempotencyKeyOf, requestHash } from '../domain/order-schemas.js';
+import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
 import { cashEntrySchema, shiftCloseSchema, shiftOpenSchema, shiftReviewSchema, shiftsQuerySchema } from '../domain/pay-schemas.js';
 import type { ShiftDetail, ShiftSummary } from '../domain/pay-types.js';
 import type { PosPaymentRepository } from './payment-repository.js';

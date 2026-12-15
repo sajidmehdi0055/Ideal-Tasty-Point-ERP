@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
-import { safeStorageGet, safeStorageSet } from './safe-storage';
+import { getLocalStorage, safeStorageGet, safeStorageSet } from './safe-storage';
 import { useMediaQuery } from './use-media-query';
 
 /**
@@ -15,14 +15,6 @@ import { useMediaQuery } from './use-media-query';
 export type ThemeName = 'light' | 'dark';
 
 export const THEME_STORAGE_KEY = 'itp-erp:theme';
-
-function getLocalStorage(): Storage | null {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
 
 export function readStoredTheme(): ThemeName | null {
   const storage = getLocalStorage();

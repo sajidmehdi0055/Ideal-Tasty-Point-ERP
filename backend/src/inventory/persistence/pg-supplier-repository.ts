@@ -2,22 +2,18 @@ import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
+import { isUniqueViolation } from '../../platform/pg-errors.js';
 import type { SupplierRepository } from '../application/supplier-repository.js';
 import type { Supplier, SupplierInput, SupplierPatch } from '../domain/supplier.js';
 import { appendSupplierAudit } from './supplier-audit.js';
 import { readerFor, withTransaction } from './transaction.js';
 
 const SUPPLIER_COLUMNS = 'id, name, contact, type, active, created_at, updated_at';
-const UNIQUE_VIOLATION = '23505';
 
 type SupplierRow = Omit<Supplier, 'created_at' | 'updated_at'> & { created_at: Date; updated_at: Date };
 
 function toSupplier(row: SupplierRow): Supplier {
   return { ...row, created_at: row.created_at.toISOString(), updated_at: row.updated_at.toISOString() };
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === UNIQUE_VIOLATION;
 }
 
 export class PgSupplierRepository implements SupplierRepository {

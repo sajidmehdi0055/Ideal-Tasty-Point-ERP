@@ -5,7 +5,7 @@ import { getRefund, removeDiscount } from '../api';
 import { describePosError, unpaidPrintText } from '../messages';
 import { formatMoney, formatRs, paisaOf } from '../money';
 import { RefundSlips } from '../pay/receipt/RefundSlip';
-import { isFullApprovalRequest, type ApprovalRequest, type CancelInput, type Discount, type DiscountInput, type PosOrder, type PosStart } from '../types';
+import { type ApprovalRequest, type CancelInput, type Discount, type DiscountInput, type PosOrder, type PosStart } from '../types';
 import { CancelDialog } from './CancelDialog';
 import { DiscountDialog } from './DiscountDialog';
 import { ReasonField, reasonError, STAGE_TEXT, type UnpaidPrint } from './parts';
@@ -302,10 +302,4 @@ function RemoveDiscountDialog({ discount, onRemoved, onClose }: { discount: Disc
       </div>
     </Modal>
   );
-}
-
-/** The request a board row waits on, when the detail carries it in full. */
-export function pendingRequestOf(order: PosOrder): ApprovalRequest | null {
-  const request = order.approval_request;
-  return request && request.status === 'PENDING' && isFullApprovalRequest(request) ? request : null;
 }

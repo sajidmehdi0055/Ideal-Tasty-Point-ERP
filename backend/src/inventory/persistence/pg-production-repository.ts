@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
+import { fieldOf, UNIQUE_VIOLATION } from '../../platform/pg-errors.js';
+import { assertSameRequest } from '../../platform/idempotency/idempotency.js';
 import type { BatchAccess, ProductionRepository } from '../application/production-repository.js';
 import type { RetryIdentity } from '../application/recipe-repository.js';
 import { toPage, type Page } from '../domain/paging.js';
@@ -16,9 +18,6 @@ import { readerFor, withTransaction } from './transaction.js';
 type Db = Pick<PoolClient, 'query'>;
 
 const RAISED = 'P0001';
-const UNIQUE_VIOLATION = '23505';
-const fieldOf = (error: unknown, field: 'code' | 'message' | 'constraint'): string =>
-  typeof error === 'object' && error !== null && field in error ? String((error as Record<string, unknown>)[field]) : '';
 
 const locationNotFound = () => new AppError(404, 'LOCATION_NOT_FOUND', 'Kitchen not found');
 const batchNotFound = () => new AppError(404, 'BATCH_NOT_FOUND', 'Batch not found');
@@ -141,7 +140,7 @@ export class PgProductionRepository implements ProductionRepository {
       [auth.branchId, auth.userId, retry.key],
     )).rows[0];
     if (!prior) return null;
-    if (prior.request_hash !== retry.hash) throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This Idempotency-Key was already used with a different batch entry');
+    assertSameRequest(prior.request_hash, retry.hash, 'This Idempotency-Key was already used with a different batch entry');
     const actor = await readActor(client, auth, { lock: false });
     return toBatchRow((await readBatch(client, prior.id))!, actor.role, access);
   }
@@ -331,7 +330,7 @@ export class PgProductionRepository implements ProductionRepository {
 function mapRace(error: unknown): unknown {
   if (error instanceof AppError) return error;
   const code = fieldOf(error, 'code');
-  const message = fieldOf(error, 'message');
+  const message = fieldOf(error, 'message') ?? '';
   if (code === UNIQUE_VIOLATION && fieldOf(error, 'constraint') === 'production_batch_reversal_of_key') {
     return new AppError(409, 'BATCH_ALREADY_REVERSED', 'This batch was already taken back');
   }

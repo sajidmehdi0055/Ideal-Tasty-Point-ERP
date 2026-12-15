@@ -4,9 +4,10 @@ import type { AuthContext } from '../../src/auth/context.js';
 import type { NotificationRepository } from '../../src/notifications/application/ports.js';
 import { NotificationStreamHub, type LiveDataSource } from '../../src/notifications/application/stream-hub.js';
 import { acceptedTopics, canSeeChange, type LiveChange } from '../../src/platform/live/visibility.js';
-import { buildCart, money, type MenuSnapshot } from '../../src/pos/domain/cart.js';
+import { money } from '../../src/pos/domain/bill-math.js';
+import { buildCart, type MenuSnapshot } from '../../src/pos/domain/cart.js';
 import { jsonbTextBytes } from '../../src/pos/domain/order-live.js';
-import { canonicalJson, requestHash } from '../../src/pos/domain/order-schemas.js';
+import { canonicalJson, requestHash } from '../../src/platform/idempotency/idempotency.js';
 
 /** POS-2 live data (pos-2-contract.md 9.2, 9.4) and the pure cart rules (3.2 – 3.4, 8.2). */
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;

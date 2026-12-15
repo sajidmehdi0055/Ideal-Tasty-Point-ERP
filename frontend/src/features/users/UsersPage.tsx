@@ -24,7 +24,7 @@ import {
 import { UsersIcon } from '../../design-system/icons';
 import { useCurrentUser } from '../../lib/auth';
 import { can, ROLE_LABELS } from '../../lib/auth-types';
-import { formatDate, formatDateTime, formatTime } from '../../lib/format';
+import { formatDate, formatDateTime, formatTime, plural } from '../../lib/format';
 import { createUser, listUsers, resetUserPassword, revokeUserSessions, updateUser } from './api';
 import { describeUsersError, userStatus } from './messages';
 import type { CreateUserInput, UpdateUserInput, UserSummary } from './types';
@@ -62,10 +62,6 @@ export function UsersPage() {
     return <NoAccessState title="You don't have access to Users" who="an Owner" />;
   }
   return <UsersContent currentUserId={user.id} />;
-}
-
-function plural(count: number, one: string, many: string) {
-  return `${count} ${count === 1 ? one : many}`;
 }
 
 function UsersContent({ currentUserId }: { currentUserId: string }) {

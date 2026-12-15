@@ -1,4 +1,4 @@
-import { ApiError } from '../../lib/api-client';
+import { ApiError, codeSuffix } from '../../lib/api-client';
 import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
 import type { KdsTicket } from './types';
 
@@ -59,10 +59,6 @@ export function ticketTitle(ticket: Pick<KdsTicket, 'order_type' | 'token_no' | 
 
 export function minutesLabel(minutes: number): string {
   return minutes < 1 ? 'now' : `${minutes} min`;
-}
-
-function codeSuffix(error: ApiError): string {
-  return `(${error.status} · ${error.code})`;
 }
 
 /** One message for a failed board read, ticket read, Ready or take back. */

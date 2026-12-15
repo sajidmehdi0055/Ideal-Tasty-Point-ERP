@@ -1,5 +1,5 @@
-import { Button } from '../../../design-system/components';
-import { InfoIcon } from '../../../design-system/icons';
+import { Button } from '../design-system/components';
+import { InfoIcon } from '../design-system/icons';
 
 /**
  * Live data (design 7.3, ADR-0021 D-01.5): a form the person is filling is

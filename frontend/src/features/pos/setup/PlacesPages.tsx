@@ -23,7 +23,8 @@ import { describePosError } from '../messages';
 import type { DepartmentRow, SetupRow } from '../types';
 import { ConfirmSwitchOffDialog, NameFormDialog, type NameFormValues } from './dialogs';
 import { LinkLocationDialog, StockLocationCell, useStockLocations } from './DepartmentLocation';
-import { ErrorBanner, OnOffBadge, PosSetupScreen, plural } from './shared';
+import { plural } from '../../../lib/format';
+import { ErrorBanner, OnOffBadge, PosSetupScreen } from './shared';
 import { useMenuVersion } from './use-menu-version';
 
 /**

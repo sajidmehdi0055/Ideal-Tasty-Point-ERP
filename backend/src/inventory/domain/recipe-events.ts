@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isPlainText } from './free-text.js';
+import { isPlainText } from '../../platform/text/plain-text.js';
 
 /**
  * RCP-1 events for the transactional outbox (docs/engineering/rcp-1-prd-0-contract.md

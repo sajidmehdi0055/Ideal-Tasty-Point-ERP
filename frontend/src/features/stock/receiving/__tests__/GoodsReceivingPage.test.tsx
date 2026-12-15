@@ -10,7 +10,7 @@ import * as stockApi from '../../api';
 import { LOCATIONS } from '../../__tests__/fixtures';
 import * as api from '../api';
 import { GoodsReceivingPage } from '../GoodsReceivingPage';
-import { todayKarachi } from '../helpers';
+import { karachiToday } from '../../../../lib/format';
 import { IDEMPOTENCY_KEY_PATTERN } from '../idempotency';
 import type { GoodsReceipt, GoodsReceiptSummary } from '../types';
 import {
@@ -57,7 +57,7 @@ function serveReceipts(all: GoodsReceiptSummary[]) {
     const latest = all[0];
     const counts = {
       total: all.length,
-      this_month: all.filter(entry => entry.receipt_date.slice(0, 7) === todayKarachi().slice(0, 7)).length,
+      this_month: all.filter(entry => entry.receipt_date.slice(0, 7) === karachiToday().slice(0, 7)).length,
       against_po: all.filter(entry => entry.purchase_order_id !== null).length,
       suppliers: new Set(all.map(entry => entry.supplier_id)).size,
       latest: latest ? { receipt_date: latest.receipt_date, supplier_name: latest.supplier_name } : null,
@@ -99,7 +99,7 @@ async function fillDirectReceipt(dialog: HTMLElement) {
 const directBody = () => ({
   supplier_id: AL_REHMAN.id,
   location_id: 'loc-main',
-  receipt_date: todayKarachi(),
+  receipt_date: karachiToday(),
   supplier_bill_no: 'INV-901',
   lines: [{ item_id: GHEE.id, brand_id: 'brand-dalda', pack_variant_id: GHEE_TIN.id, pack_quantity: '2', rate: '5400' }],
 });
@@ -350,7 +350,7 @@ describe('Goods Receiving (Phase 2E, ADR-0009 / ADR-0010)', () => {
     expect(vi.mocked(api.createReceipt).mock.calls[0]![0]).toEqual({
       supplier_id: AL_REHMAN.id,
       location_id: 'loc-main',
-      receipt_date: todayKarachi(),
+      receipt_date: karachiToday(),
       purchase_order_id: PO_12.id,
       // The ghee line was left empty: a partial receipt sends only what came.
       lines: [

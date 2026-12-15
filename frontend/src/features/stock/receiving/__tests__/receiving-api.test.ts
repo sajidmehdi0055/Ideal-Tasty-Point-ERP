@@ -3,7 +3,8 @@ import { jsonResponse } from '../../../../test/auth';
 import { listTransferPage } from '../../transfers/api';
 import { listDemandPage } from '../../demands/api';
 import { createReceipt, listReceiptPage } from '../api';
-import { checkPositiveDecimal, formatPlainDate, isPlainDate, lineIndexFromMessage, multiplyQuantities } from '../helpers';
+import { isValidCalendarDate } from '../../../../lib/format';
+import { checkPositiveDecimal, formatPlainDate, lineIndexFromMessage, multiplyQuantities } from '../helpers';
 import { IDEMPOTENCY_KEY_PATTERN, newIdempotencyKey } from '../idempotency';
 
 describe('createReceipt (README "Receipt retry protection")', () => {
@@ -86,8 +87,8 @@ describe('receiving helpers', () => {
     expect(multiplyQuantities(2_500_000n, 16_000_000n)).toBe(40_000_000n);
     expect(multiplyQuantities(1n, 500_000n)).toBe(1n); // 0.000001 × 0.5 rounds half up
     expect(formatPlainDate('2026-12-05')).toBe('05 Dec 2026');
-    expect(isPlainDate('2026-02-30')).toBe(false);
-    expect(isPlainDate('2026-02-28')).toBe(true);
+    expect(isValidCalendarDate('2026-02-30')).toBe(false);
+    expect(isValidCalendarDate('2026-02-28')).toBe(true);
     expect(lineIndexFromMessage('lines[3]: item is inactive')).toBe(3);
     expect(lineIndexFromMessage('receipt_date cannot be in the future')).toBeNull();
   });

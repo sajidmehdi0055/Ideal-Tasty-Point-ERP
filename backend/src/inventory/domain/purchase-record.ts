@@ -1,15 +1,11 @@
 import { z } from 'zod';
+import { positiveDecimalSchema } from '../../platform/validation/schemas.js';
 import { isValidCalendarDate } from './calendar-date.js';
 import { cursorParam, dateParam, limitParam, searchParam, timestampText } from './paging.js';
 
 // Transported as decimal strings end-to-end (never JSON numbers), same as
 // Pack Variant's conversion_factor, so the NUMERIC(18,6) "never float"
 // guarantee holds at the API boundary too, not only at rest.
-function positiveDecimalSchema(label: string) {
-  return z.string()
-    .regex(/^\d{1,12}(\.\d{1,6})?$/, `${label} must be a plain decimal string, e.g. "10" or "10.5"`)
-    .refine(value => Number(value) > 0, `${label} must be greater than 0`);
-}
 
 function todayBusinessDateString(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());

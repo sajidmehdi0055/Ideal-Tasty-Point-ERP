@@ -5,7 +5,7 @@ import { ApiError } from '../../../lib/api-client';
 import { unitLabel } from '../../../lib/format';
 import { createAdjustment } from '../api';
 import { codeSuffix, describeStockError } from '../format';
-import { formatQuantity, formatQuantityValue, parseQuantity, QUANTITY_INPUT_PATTERN } from '../quantity';
+import { formatExactQuantity, formatQuantityValue, parseQuantity, QUANTITY_INPUT_PATTERN } from '../quantity';
 import type { SavedStockMovement } from '../api';
 import type { StockBalance } from '../types';
 
@@ -83,7 +83,7 @@ export function AdjustStockDialog({ balance, locationLabel, onSaved, onClose }: 
       setSubmitting(false);
       if (error instanceof ApiError && error.code === 'NEGATIVE_BALANCE') {
         setErrors({
-          quantity: `Not enough stock: ${locationLabel} has ${formatQuantity(balance.quantity)} ${unit} of ${
+          quantity: `Not enough stock: ${locationLabel} has ${formatExactQuantity(balance.quantity)} ${unit} of ${
             balance.item_name
           }. A balance cannot go below zero. ${codeSuffix(error)}`,
         });
@@ -165,7 +165,7 @@ export function AdjustStockDialog({ balance, locationLabel, onSaved, onClose }: 
           <dd className="text-[13px] font-medium text-ink">{locationLabel}</dd>
           <dt className="text-ink-muted">Current balance</dt>
           <dd className="text-[13px] font-medium text-ink">
-            {formatQuantity(balance.quantity)} {unit}
+            {formatExactQuantity(balance.quantity)} {unit}
           </dd>
         </dl>
 
@@ -241,7 +241,7 @@ export function AdjustStockDialog({ balance, locationLabel, onSaved, onClose }: 
         >
           <span className="text-ink-muted">Balance after saving</span>
           <span className="flex items-center gap-2 text-[13px] font-medium text-ink-secondary">
-            {formatQuantity(balance.quantity)} {unit}
+            {formatExactQuantity(balance.quantity)} {unit}
             <ArrowRightIcon className="h-3.5 w-3.5" />
             <span className={`font-semibold ${negativePreview ? 'text-danger-700' : 'text-ink'}`}>
               {after === null ? '—' : `${formatQuantityValue(after)} ${unit}`}

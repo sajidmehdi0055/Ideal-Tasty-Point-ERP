@@ -1,11 +1,9 @@
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { AppError } from '../../errors.js';
 import { cursorParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText } from '../../inventory/domain/paging.js';
 import { idSchema, normaliseMoney } from './schemas.js';
 
 export { stripVariationSelectors, freeText } from '../../platform/text/plain-text.js';
-import { freeText } from '../../platform/text/plain-text.js';
+import { codePoints, freeText } from '../../platform/text/plain-text.js';
 
 /**
  * Request schemas of POS-2 (docs/engineering/pos-2-contract.md 6.1, 6.4 –
@@ -68,7 +66,6 @@ const cartLines = z.array(cartLineSchema).min(1).max(50).superRefine((lines, ctx
 /** POS-4 (pos-4-contract.md 6.4): a delivery charge (0 … 100 000) and the area's charge the screen showed. */
 const deliveryMoney = z.string().regex(/^[0-9]{1,12}(\.[0-9]{1,2})?$/, 'must be an amount such as "150" or "150.50"').transform(normaliseMoney)
   .transform(value => value.replace(/^0+(?=[0-9])/, ''));
-const codePoints = (value: string) => [...value].length;
 
 export const createOrderSchema = z.object({
   pos_counter_id: idSchema,
@@ -171,32 +168,3 @@ export const daysQuerySchema = z.object({
   cursor: cursorParam(z.tuple([timestampText, z.uuid()])).optional(),
 }).strict();
 export type DaysQuery = z.infer<typeof daysQuerySchema>;
-
-/* ---------- Idempotency-Key (6.1) ---------- */
-
-export const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
-
-/** The Idempotency-Key header: 400 IDEMPOTENCY_KEY_REQUIRED / INVALID_IDEMPOTENCY_KEY. */
-export function idempotencyKeyOf(header: string | string[] | undefined): string {
-  const value = Array.isArray(header) ? header[0] : header;
-  if (value === undefined || value === '') throw new AppError(400, 'IDEMPOTENCY_KEY_REQUIRED', 'Send an Idempotency-Key header with this request');
-  if (!IDEMPOTENCY_KEY_PATTERN.test(value)) {
-    throw new AppError(400, 'INVALID_IDEMPOTENCY_KEY', 'Idempotency-Key: 1 … 128 letters, digits, "_" or "-"');
-  }
-  return value;
-}
-
-/** JSON with object keys sorted at every level (arrays keep their order). */
-export function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
-  if (value !== null && typeof value === 'object') {
-    const entries = Object.entries(value as Record<string, unknown>).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(',')}}`;
-  }
-  return JSON.stringify(value) ?? 'null';
-}
-
-/** request_hash (6.1): SHA-256 hex of the canonical JSON of { route, body }. */
-export function requestHash(route: string, body: unknown): string {
-  return createHash('sha256').update(canonicalJson({ route, body })).digest('hex');
-}

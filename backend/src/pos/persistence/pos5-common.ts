@@ -1,6 +1,8 @@
 import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
+import { fieldOf, UNIQUE_VIOLATION } from '../../platform/pg-errors.js';
+import { assertSameRequest } from '../../platform/idempotency/idempotency.js';
 import { readerFor } from '../../inventory/persistence/transaction.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import type { OrderType } from '../domain/order-types.js';
@@ -34,7 +36,7 @@ export async function claimActionRetry(client: Db, auth: AuthContext, retry: Ret
     values: [auth.branchId, auth.userId, retry.key],
   })).rows[0];
   if (!stored) return null;
-  if (stored.request_hash !== retry.hash) throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This Idempotency-Key was already used for another request');
+  assertSameRequest(stored.request_hash, retry.hash);
   return stored;
 }
 
@@ -138,9 +140,6 @@ export async function activeDiscountOf(client: Db, orderId: string, lineId: stri
 /* ---------- mapPos5Race (2.2 notes [technical]) ---------- */
 
 const RAISED = 'P0001';
-const UNIQUE_VIOLATION = '23505';
-const fieldOf = (error: unknown, field: 'code' | 'message' | 'constraint'): string | null =>
-  typeof error === 'object' && error !== null && field in error ? String((error as Record<string, unknown>)[field]) : null;
 
 export class StaleRace extends Error {
   constructor() { super('APPROVAL_STALE_RACE'); }

@@ -1,7 +1,7 @@
 import type { ComponentProps, ReactNode } from 'react';
 import { Link, Navigate, NavLink } from 'react-router-dom';
-import { Badge, Button, Input, NoAccessState, Tooltip } from '../../../design-system/components';
-import { InfoIcon, UploadIcon } from '../../../design-system/icons';
+import { Badge, Input, NoAccessState, Tooltip } from '../../../design-system/components';
+import { UploadIcon } from '../../../design-system/icons';
 import { useCurrentUser } from '../../../lib/auth';
 import { can, canAny, NO_PERMISSION_MESSAGE, type CurrentUser, type PermissionCode } from '../../../lib/auth-types';
 import { NOT_SELLABLE_TEXT } from '../messages';
@@ -177,22 +177,6 @@ export function ErrorBanner({ children }: { children: ReactNode }) {
   );
 }
 
-/** "Changed by someone else — Reload" (live data, contract 6.3; the transfers pattern). */
-export function ChangedElsewhereBar({ onReload, reloading = false }: { onReload: () => void; reloading?: boolean }) {
-  return (
-    <div
-      role="status"
-      className="flex items-center gap-2 rounded-control border border-warning-50 bg-warning-50 px-3 py-2 text-[13px] font-medium text-warning-700"
-    >
-      <InfoIcon className="h-4 w-4 shrink-0" />
-      <span className="min-w-0 flex-1">Changed by someone else — reload to see the latest.</span>
-      <Button size="sm" variant="secondary" onClick={onReload} loading={reloading}>
-        Reload
-      </Button>
-    </div>
-  );
-}
-
 /** Sort order input value → number (0 … 9999), or an error text. */
 export function parseSortOrder(text: string): { value: number } | { error: string } {
   const trimmed = text.trim();
@@ -207,8 +191,4 @@ export function nameError(text: string, max: number, what = 'a name'): string | 
   if (value === '') return `Enter ${what}.`;
   if (value.length > max) return `Use at most ${max} characters.`;
   return undefined;
-}
-
-export function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
 }

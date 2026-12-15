@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
+import { isUniqueViolation } from '../../platform/pg-errors.js';
 import type { StockRepository } from '../application/stock-repository.js';
 import { likePattern, toPage, withoutCursorText, type Page } from '../domain/paging.js';
 import type {
@@ -17,7 +18,6 @@ import { allowedLocationIds } from './kitchen-scope.js';
 import { lockStockPair } from './pair-lock.js';
 
 const MOVEMENT_COLUMNS = 'id, item_id, location_id, movement_type, quantity_delta, reason, created_at';
-const UNIQUE_VIOLATION = '23505';
 
 type MovementRow = Omit<StockMovement, 'created_at'> & { created_at: Date };
 type MovementListRow = Omit<StockMovementListRow, 'created_at'> & { created_at: Date; created_at_text: string };
@@ -42,10 +42,6 @@ const MOVEMENT_LIST_SELECT = `
 
 function toMovement(row: MovementRow): StockMovement {
   return { ...row, created_at: row.created_at.toISOString() };
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === UNIQUE_VIOLATION;
 }
 
 const openingExists = () => new AppError(409, 'OPENING_ALREADY_EXISTS',

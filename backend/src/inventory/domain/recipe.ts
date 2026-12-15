@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import { boolParam, idSchema } from '../../platform/validation/schemas.js';
 import { cursorParam, searchParam, timestampText } from './paging.js';
-import { plainText } from './free-text.js';
+import { plainText } from '../../platform/text/plain-text.js';
 
 /**
  * RCP-1 menu recipes (docs/engineering/rcp-1-prd-0-contract.md 5, 8.2 – 8.4).
@@ -26,7 +27,6 @@ export const MAX_QUANTITY = 100_000;
 export const RECIPE_PAGE_DEFAULT = 50;
 export const RECIPE_PAGE_MAX = 200;
 
-const idSchema = z.uuid().transform(value => value.toLowerCase());
 export const recipeIdSchema = idSchema;
 
 /** A quantity as a decimal string, 1 … 6 digits and up to 6 decimals, > 0, ≤ 100 000 (8.1). */
@@ -38,7 +38,6 @@ export const quantitySchema = (field = 'quantity') => z.string()
 /** `limit` 1 … 200 (8.1), as a query-string integer. */
 export const recipeLimitParam = z.string().regex(/^[0-9]+$/, 'limit must be a positive integer').transform(Number)
   .pipe(z.number().int().min(1).max(RECIPE_PAGE_MAX));
-const boolParam = z.enum(['true', 'false']).transform(value => value === 'true');
 
 export const recipeListQuerySchema = z.object({
   kind: z.enum(RECIPE_TARGET_KINDS).default('SIZE'),

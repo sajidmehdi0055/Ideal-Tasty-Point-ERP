@@ -74,3 +74,29 @@ export const stripVariationSelectors = (value: string) => value.replace(/[\ufe0e
 export const freeText = (max: number, field: string) => z.string().overwrite(stripVariationSelectors).trim().max(max)
   .refine(noRefused, refusedMessage(field))
   .transform(value => (hasVisible(value) ? value : null));
+
+/** Characters as the database counts them (char_length: code points). */
+export const codePoints = (value: string) => [...value].length;
+
+/**
+ * True when `value`, as stored, follows the plain-text rules for a text of
+ * min … max characters (trimmed, no refused character, one visible character).
+ */
+export function isPlainText(value: string, min: number, max: number): boolean {
+  return value === value.trim() && noRefused(value) && hasVisible(value)
+    && codePoints(value) >= min && codePoints(value) <= max;
+}
+
+/**
+ * Plain text of min … max characters (RCP-1 / PRD-0, rcp-1-prd-0-contract.md
+ * 8.1, review m-3, RP-16; moved from inventory/domain/free-text.ts): variation
+ * selectors removed, trimmed, refused characters answered 400 VALIDATION_ERROR
+ * naming the field. A text without any visible character counts as empty
+ * (→ min). Used for the notes of a recipe or a batch and the reason of a
+ * reversal; the database CHECKs *_plain_text are the backstop.
+ */
+export const plainText = (field: string, min: number, max: number) => z.string().max(4 * max)
+  .overwrite(stripVariationSelectors).trim()
+  .refine(noRefused, refusedMessage(field))
+  .refine(value => hasVisible(value) && codePoints(value) >= min && codePoints(value) <= max,
+    `${field}: ${min} … ${max} characters`);

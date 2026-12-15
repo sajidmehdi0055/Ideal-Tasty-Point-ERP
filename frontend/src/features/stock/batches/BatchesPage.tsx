@@ -5,14 +5,14 @@ import { CheckIcon, CircleAlertIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
 import { useCan, useCurrentUser } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
-import { formatQuantity, formatTime, unitLabel } from '../../../lib/format';
+import { formatQuantity, formatTime, karachiToday, unitLabel } from '../../../lib/format';
 import { usePagedList } from '../../../lib/paging';
 import { safeStorageGet, safeStorageSet } from '../../../lib/safe-storage';
 import { getItem } from '../../items/api';
 import type { Item } from '../../items/types';
 import { cleanFreeText, freeTextError } from '../../recipes/text';
 import { listLocations } from '../api';
-import { multiplyQuantities, todayKarachi } from '../receiving/helpers';
+import { multiplyQuantities } from '../receiving/helpers';
 import { newIdempotencyKey } from '../receiving/idempotency';
 import { parseQuantity, toDecimalString } from '../quantity';
 import { SendTransferDialog } from '../transfers/SendTransferDialog';
@@ -450,7 +450,7 @@ interface BatchListProps {
 }
 
 function BatchList({ kitchen, sendLocation, mayFilter, token, linkedDate, linkedBatch }: BatchListProps) {
-  const today = todayKarachi();
+  const today = karachiToday();
   const start = mayFilter && linkedDate && linkedDate <= today ? linkedDate : today;
   const [from, setFrom] = useState(start);
   const [to, setTo] = useState(start);

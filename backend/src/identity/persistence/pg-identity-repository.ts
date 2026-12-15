@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { AppError } from '../../errors.js';
+import { isUniqueViolation } from '../../platform/pg-errors.js';
+import { inTransaction } from '../../platform/db/pg-transaction.js';
 import type {
   PermissionGrants, AuditEvent, IdentityRepository, IdentityTransaction, KitchenLinkLocation, NewSession, NewUser, RefreshTokenMatch, RevokeReason, SessionListRow, SessionRecord, StandardLifetimes, StationLinkDepartment, UserChanges,
 } from '../application/identity-repository.js';
@@ -20,7 +22,6 @@ const USER_COLUMNS = `id, username, display_name, role, branch_id, kitchen_locat
   password_hash, must_change_password, active,
   failed_login_count, locked_until, last_login_at, password_changed_at, created_at, updated_at`;
 const SESSION_COLUMNS = 'id, user_id, created_at, last_used_at, idle_expires_at, absolute_expires_at, revoked_at, revoked_reason, session_class, class_changed_at';
-const UNIQUE_VIOLATION = '23505';
 
 /** Role codes and per-user overrides of user `u` (used in the session query and on their own). */
 const GRANTS_SELECT = `
@@ -36,10 +37,6 @@ const USER_UPDATABLE = new Set<keyof UserChanges>([
   'display_name', 'role', 'active', 'kitchen_location_id', 'pos_department_id', 'password_hash', 'must_change_password', 'failed_login_count',
   'locked_until', 'last_login_at', 'password_changed_at',
 ]);
-
-function isUniqueViolation(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === UNIQUE_VIOLATION;
-}
 
 /** Builds `col = $n` pairs from a whitelist; column names never come from input. */
 function setClause<K extends string>(changes: Partial<Record<K, unknown>>, allowed: Set<K>, firstIndex: number) {
@@ -362,24 +359,7 @@ export class PgIdentityRepository implements IdentityRepository {
   constructor(private readonly pool: Pool, private readonly devices: PushDevicePort = pushDeviceSql) {}
 
   async transaction<T>(work: (tx: IdentityTransaction) => Promise<T>): Promise<T> {
-    const client = await this.pool.connect();
-    let rollbackFailed = false;
-    try {
-      await client.query('BEGIN');
-      const result = await work(new PgIdentityTransaction(client, this.devices));
-      await client.query('COMMIT');
-      return result;
-    } catch (error) {
-      try {
-        await client.query('ROLLBACK');
-      } catch (rollbackError) {
-        rollbackFailed = true;
-        throw new AggregateError([error, rollbackError], 'Transaction and rollback failed');
-      }
-      throw error;
-    } finally {
-      client.release(rollbackFailed);
-    }
+    return inTransaction(this.pool, 'BEGIN', client => work(new PgIdentityTransaction(client, this.devices)));
   }
 
   async findUserByUsername(username: string): Promise<UserRecord | null> {

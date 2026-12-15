@@ -1,9 +1,6 @@
 import { apiClient } from '../../lib/api-client';
-import { getMaster } from '../../lib/master-data';
 import { getPage, queryString, type PageResult } from '../../lib/paging';
 import type {
-  Brand,
-  PackVariantView,
   PurchaseListQuery,
   PurchaseOrderInput,
   PurchaseOrderListQuery,
@@ -17,27 +14,16 @@ import type {
   PurchaseSummary,
   RateComparisonQuery,
   RateComparisonResult,
-  Supplier,
 } from './types';
 
-const PACK_VARIANTS_PATH = '/api/inventory/pack-variants';
 const PURCHASES_PATH = '/api/inventory/purchases';
 const PURCHASE_ORDERS_PATH = '/api/inventory/purchase-orders';
 
-/** `GET /api/inventory/suppliers` — every supplier (active and inactive), ordered by name (supplier.view). */
-export function listSuppliers(): Promise<Supplier[]> {
-  return getMaster<Supplier[]>('suppliers');
-}
-
-/** `GET /api/inventory/brands` (brand.view). */
-export function listBrands(): Promise<Brand[]> {
-  return getMaster<Brand[]>('brands');
-}
-
-/** `GET /api/inventory/pack-variants` — every pack variant of the branch, with names (pack_variant.view). */
-export function listPackVariants(): Promise<PackVariantView[]> {
-  return apiClient.get<PackVariantView[]>(PACK_VARIANTS_PATH);
-}
+// Master-data reads are owned by their master features; re-exported so the
+// purchasing screens (and their tests' `vi.mock('../api')`) keep one import.
+export { listSuppliers } from '../suppliers/api';
+export { listBrands } from '../catalog-settings/brands/api';
+export { listPackVariants } from '../catalog-settings/pack-variants/api';
 
 /**
  * `GET /api/inventory/purchases` — one page of the branch's purchases, newest

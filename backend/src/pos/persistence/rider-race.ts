@@ -1,6 +1,7 @@
 import type { Pool } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
+import { fieldOf, UNIQUE_VIOLATION } from '../../platform/pg-errors.js';
 import { readerFor } from '../../inventory/persistence/transaction.js';
 import { readBillContext } from './bill-write.js';
 import { brief, readHandoversOfOrders } from './rider-sql.js';
@@ -15,12 +16,9 @@ import { brief, readHandoversOfOrders } from './rider-sql.js';
  * which then replays the stored row. Anything else stays a 500.
  */
 const RAISED = 'P0001';
-const UNIQUE_VIOLATION = '23505';
 
 export const riderInactive = (name: string) => new AppError(409, 'RIDER_INACTIVE', `${name} is switched off; choose another rider`);
 
-const fieldOf = (error: unknown, field: 'code' | 'message' | 'constraint'): string | null =>
-  typeof error === 'object' && error !== null && field in error ? String((error as Record<string, unknown>)[field]) : null;
 
 export async function mapRiderRace<T>(pool: Pool, auth: AuthContext, work: () => Promise<T>, context: { orderIds?: string[] } = {}): Promise<T> {
   for (let attempt = 0; ; attempt += 1) {

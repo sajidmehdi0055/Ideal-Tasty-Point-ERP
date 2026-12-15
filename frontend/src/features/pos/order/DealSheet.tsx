@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Badge, Button, Modal } from '../../../design-system/components';
-import { formatMoney, toPaisa } from '../money';
+import { formatMoney, fromPaisa, toPaisa } from '../money';
 import type { SellingDealPart, SellingItem } from '../types';
 import {
   ADDONS_PER_LINE_MAX,
@@ -9,7 +9,6 @@ import {
   LINE_QUANTITY_MAX,
   offeredAddons,
   optionLabel,
-  paisaToMoney,
   partNeeds,
   type CartDealPartEntry,
   type MenuIndex,
@@ -143,7 +142,7 @@ export function DealSheet({
       footer={
         <>
           <span className="mr-auto text-[15px] font-bold tabular-nums" data-testid="sheet-total">
-            {formatMoney(paisaToMoney(total))}
+            {formatMoney(fromPaisa(total))}
           </span>
           <Button variant="secondary" onClick={onClose}>
             Cancel

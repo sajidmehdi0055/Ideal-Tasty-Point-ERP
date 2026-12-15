@@ -3,7 +3,8 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '../../../lib/api-client';
 import * as api from '../api';
-import { isValidCalendarDate, formatPercentChange, validateBusinessDate } from '../format';
+import { isValidCalendarDate } from '../../../lib/format';
+import { formatPercentChange, validateBusinessDate } from '../format';
 import { SupplierPicker } from '../SupplierPicker';
 import { AL_REHMAN, OLD_SUPPLIER, SUPPLIERS } from './fixtures';
 

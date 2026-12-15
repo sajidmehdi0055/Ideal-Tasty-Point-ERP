@@ -10,7 +10,7 @@ import {
   useToast,
   type SummaryTile,
 } from '../../../design-system/components';
-import { formatQuantity, formatSignedQuantity, unitLabel } from '../../../lib/format';
+import { formatQuantity, formatSignedQuantity, plural, unitLabel } from '../../../lib/format';
 import { useCan } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { isNewer, useLiveRows, VersionMemo } from '../../../lib/live';
@@ -81,10 +81,6 @@ export function StockLedgerPage({ now }: StockLedgerPageProps = {}) {
       canViewTransfers={can('transfer.view')}
     />
   );
-}
-
-function plural(count: number, one: string, many: string) {
-  return `${count} ${count === 1 ? one : many}`;
 }
 
 /** "1 store · 1 kitchen · 2 freezers" — active locations by type; types with none are left out. */

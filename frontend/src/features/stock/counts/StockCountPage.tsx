@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { isNewer, LIVE_REFETCH_DEBOUNCE_MS, useLiveRows } from '../../../lib/live';
-import { ChangedElsewhereBar } from '../components/ChangedElsewhereBar';
+import { ChangedElsewhereBar } from '../../../lib/changed-elsewhere-bar';
 import { Link, useParams } from 'react-router-dom';
 import { Button, ErrorState, LoadingState, NoAccessState, PageIntro, useToast } from '../../../design-system/components';
 import { TriangleAlertIcon } from '../../../design-system/icons';

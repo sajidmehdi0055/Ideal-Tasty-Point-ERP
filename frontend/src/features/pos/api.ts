@@ -9,14 +9,12 @@ import type {
   CancelResult,
   DayReport,
   DepartmentCounts,
-  Money,
   DayReportSection,
   DebtPaymentBody,
   DecisionResult,
   DiscountInput,
   DiscountResult,
   Refund,
-  RefundBrief,
   RefundInput,
   RefundReceipt,
   RefundResult,
@@ -330,9 +328,6 @@ export function payOrder(orderId: string, body: PaymentInput, idempotencyKey: st
 export function getOrderBill(orderId: string): Promise<{ bill: Bill | null; receipt: Receipt }> {
   return apiClient.get<{ bill: Bill | null; receipt: Receipt }>(`/api/pos/orders/${id(orderId)}/bill`);
 }
-export function getBill(billId: string): Promise<{ bill: Bill; receipt: Receipt }> {
-  return apiClient.get<{ bill: Bill; receipt: Receipt }>(`/api/pos/bills/${id(billId)}`);
-}
 /** 6.6: every press is one more counted reprint ("DUPLICATE (n)"). */
 export function reprintBill(billId: string): Promise<{ bill: Bill; receipt: Receipt }> {
   return apiClient.post<{ bill: Bill; receipt: Receipt }>(`/api/pos/bills/${id(billId)}/reprint`, {});
@@ -560,10 +555,6 @@ export function refundBill(billId: string, body: RefundInput, idempotencyKey: st
 export function getRefund(refundId: string): Promise<{ refund: Refund; receipt: RefundReceipt }> {
   return apiClient.get<{ refund: Refund; receipt: RefundReceipt }>(`/api/pos/refunds/${id(refundId)}`);
 }
-export async function listRefunds(query: { day_id?: string; limit?: number; cursor?: string | null } = {}): Promise<PageResult<RefundBrief>> {
-  const result = await getPage<RefundBrief>(`/api/pos/refunds${queryString({ ...query })}`);
-  return { rows: result.rows, nextCursor: result.nextCursor };
-}
 
 // --- Approval requests (6.7) ---------------------------------------------------
 export interface ApprovalListQuery {
@@ -619,12 +610,6 @@ export function payRiderDebt(
   idempotencyKey: string,
 ): Promise<{ payment: RiderDebtPayment; receipt: RiderDebtReceipt; rider: RiderRow }> {
   return apiClient.post<{ payment: RiderDebtPayment; receipt: RiderDebtReceipt; rider: RiderRow }>(`/api/pos/riders/${id(riderId)}/debt-payments`, body, withKey(idempotencyKey));
-}
-export function getRiderDebt(riderId: string): Promise<{ debt: Money; writeoffs: RiderWriteoff[]; payments: RiderDebtPayment[] }> {
-  return apiClient.get<{ debt: Money; writeoffs: RiderWriteoff[]; payments: RiderDebtPayment[] }>(`/api/pos/riders/${id(riderId)}/debt`);
-}
-export function getRiderDebtPayment(paymentId: string): Promise<{ payment: RiderDebtPayment; receipt: RiderDebtReceipt }> {
-  return apiClient.get<{ payment: RiderDebtPayment; receipt: RiderDebtReceipt }>(`/api/pos/rider-debt-payments/${id(paymentId)}`);
 }
 
 // --- The day-close report (6.11) ------------------------------------------------

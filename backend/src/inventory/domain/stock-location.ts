@@ -1,10 +1,11 @@
 import { z } from 'zod';
+import { requiredTextMax } from '../../platform/validation/schemas.js';
 
 // Owner decision 2026-09-26 (ADR-0008): STORE and KITCHEN are top-level
 // locations; every FREEZER is its own location under a STORE/KITCHEN parent.
 export const STOCK_LOCATION_TYPES = ['STORE', 'KITCHEN', 'FREEZER'] as const;
 
-const requiredText = z.string().trim().min(1).max(200).refine(value => !value.includes('\u0000'), 'NUL characters are invalid');
+const requiredText = requiredTextMax(200);
 
 export const stockLocationInputSchema = z.object({
   name: requiredText,

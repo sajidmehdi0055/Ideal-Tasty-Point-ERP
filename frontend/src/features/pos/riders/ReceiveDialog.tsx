@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Badge, Button, ErrorState, Input, LoadingState, Modal } from '../../../design-system/components';
 import { ApiError } from '../../../lib/api-client';
-import { formatTime } from '../../../lib/format';
+import { formatTime, karachiToday } from '../../../lib/format';
 import { newIdempotencyKey } from '../../stock/receiving/idempotency';
 import { getRiderOutstanding, receiveFromRider } from '../api';
 import { describePosError } from '../messages';
 import { formatRs, paisaOf } from '../money';
-import { karachiToday } from '../order/shared';
 import { retryable, withTimeout } from '../order/send-utils';
 import { autoPrintEnabled } from '../pay/receipt/print';
 import type { ChangeOut, PaymentMethod, ReceiveBody, ReceiveResult, RiderHandover, RiderHandoverBrief, RiderOutstanding } from '../types';

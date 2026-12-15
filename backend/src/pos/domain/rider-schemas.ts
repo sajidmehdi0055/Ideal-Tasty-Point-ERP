@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { boolParam } from '../../platform/validation/schemas.js';
 import { cursorParam, limitParam, PAGE_DEFAULT_LIMIT, timestampText } from '../../inventory/domain/paging.js';
 import { moneyZero, optionalNote, requiredNote } from './pay-schemas.js';
 import { idSchema, nameText, noRefused, paisa, refusedMessage, sortOrder, urduText } from './schemas.js';
@@ -9,7 +10,6 @@ import { idSchema, nameText, noRefused, paisa, refusedMessage, sortOrder, urduTe
  * a decimal string with at most 2 decimals, normalised to 2 decimals.
  */
 
-const boolParam = z.enum(['true', 'false']).transform(value => value === 'true');
 /** O-11 typo guard: a delivery charge or the change for a rider at most Rs 100 000. */
 export const RIDER_MONEY_MAX = '100000.00';
 const upTo100k = (field: string) => moneyZero.refine(value => paisa(value) <= paisa(RIDER_MONEY_MAX), `${field} can be at most Rs 100,000`);

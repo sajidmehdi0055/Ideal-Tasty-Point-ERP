@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import { describe, expect, it } from 'vitest';
 import { PgRecipeRepository } from '../../src/inventory/persistence/pg-recipe-repository.js';
 import { REFUSED_CHARACTERS } from '../../src/pos/domain/schemas.js';
-import { plainText, REFUSED_TEXT_CHARACTERS } from '../../src/inventory/domain/free-text.js';
+import { plainText, REFUSED_CHARACTERS as PLATFORM_REFUSED_CHARACTERS } from '../../src/platform/text/plain-text.js';
 import {
   diffCounts, diffLines, duplicateLines, quantitySchema, recipeSaveSchema, sameLines, saveModeFor, type RecipeLine,
 } from '../../src/inventory/domain/recipe.js';
@@ -14,8 +14,8 @@ const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')
 
 describe('free text (8.1, RP-16)', () => {
   it('uses exactly the POS refused-character class', () => {
-    expect(REFUSED_TEXT_CHARACTERS.source).toBe(REFUSED_CHARACTERS.source);
-    expect(REFUSED_TEXT_CHARACTERS.flags).toBe(REFUSED_CHARACTERS.flags);
+    // One shared class in platform/text (the former Inventory copy is gone); POS re-exports it.
+    expect(PLATFORM_REFUSED_CHARACTERS).toBe(REFUSED_CHARACTERS);
   });
 
   it('refuses controls, separators, U+2800, bidi controls; keeps ZWNJ / ZWJ / LRM / RLM; strips U+FE0E / U+FE0F; trims; lengths in code points', () => {

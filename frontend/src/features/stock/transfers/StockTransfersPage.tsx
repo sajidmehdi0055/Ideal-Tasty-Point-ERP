@@ -28,7 +28,7 @@ import { applyLiveRow, isNewer, LiveRowMemo, matchesSearch, useLiveRows } from '
 import { useDebouncedValue, usePagedList } from '../../../lib/paging';
 import { useMediaQuery } from '../../../lib/use-media-query';
 import { listLocations } from '../api';
-import { ChangedElsewhereBar } from '../components/ChangedElsewhereBar';
+import { ChangedElsewhereBar } from '../../../lib/changed-elsewhere-bar';
 import { ToolbarSelect } from '../components/ToolbarSelect';
 import { describeStockError } from '../format';
 import { unlabelledIds, useItemLookup } from '../item-lookup';
@@ -51,6 +51,7 @@ import {
   type StockTransferStatusCounts,
   type StockTransferSummary,
 } from './types';
+import { plural } from '../../../lib/format';
 
 /** ADR-0021 (batch 2): one server page at a time; filters and search run on the server. */
 export const TRANSFERS_PAGE_SIZE = 50;
@@ -83,10 +84,6 @@ type DialogState =
 const PAGE_TITLE = 'Stock transfers';
 const PAGE_DESCRIPTION =
   'Stock moved between stores, kitchens and freezers. Sent stock is in transit until the receiving side confirms what arrived.';
-
-function plural(count: number, one: string, many: string) {
-  return `${count} ${count === 1 ? one : many}`;
-}
 
 function transferTiles(counts: StockTransferStatusCounts | null): SummaryTile[] {
   const count = (status: StockTransferStatus) => (counts ? (counts[status] ?? 0) : '—');

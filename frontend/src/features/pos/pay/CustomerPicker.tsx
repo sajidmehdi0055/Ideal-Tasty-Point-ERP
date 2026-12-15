@@ -12,10 +12,6 @@ import type { CustomerRow } from '../types';
  */
 export const CUSTOMER_SEARCH_DELAY_MS = 250;
 
-export function customerLine(customer: CustomerRow): string {
-  return `${customer.name} · ${customer.phone} · Available ${formatRs(customer.available_credit)}`;
-}
-
 /** "Outstanding Rs 600" or "Outstanding 0 · Advance Rs 300" (PKQ-38). */
 export function balanceText(customer: Pick<CustomerRow, 'outstanding' | 'advance'>): string {
   return paisaOf(customer.advance) > 0n ? `Outstanding 0 · Advance ${formatRs(customer.advance)}` : `Outstanding ${formatRs(customer.outstanding)}`;

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { idSchema } from '../../platform/validation/schemas.js';
 import { cursorParam, limitParam, searchParam, timestampText } from './paging.js';
 
 // ADR-0011 (owner decisions 2026-09-27). Quantities are in the item's Base
@@ -16,7 +17,6 @@ const receivedQuantitySchema = z.string()
 
 // Ids are compared with the lowercase text PostgreSQL returns, so uppercase
 // (still valid) UUIDs are normalised here instead of silently not matching.
-const idSchema = z.uuid().transform(value => value.toLowerCase());
 
 const reasonSchema = z.string().trim().min(1, 'reason is required').max(500)
   .refine(value => !value.includes('\u0000'), 'NUL characters are invalid');

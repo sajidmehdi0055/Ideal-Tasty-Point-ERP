@@ -1,7 +1,7 @@
 import { requirePermission } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import type { Page } from '../../inventory/domain/paging.js';
-import { idempotencyKeyOf, requestHash } from '../domain/order-schemas.js';
+import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
 import type { PosOrder, PosOrderRow } from '../domain/order-types.js';
 import {
   activeQuerySchema, areaCreateSchema, areaPatchSchema, chargeChangeSchema, handoverSchema, handoversQuerySchema, receiptSchema, receiptsQuerySchema,

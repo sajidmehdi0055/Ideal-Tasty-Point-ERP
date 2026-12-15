@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
+import { assertSameRequest } from '../../platform/idempotency/idempotency.js';
 import { likePattern, toPage, type Page } from '../../inventory/domain/paging.js';
 import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { money, signedPaisa, splitBalance } from '../domain/bill-math.js';
@@ -269,7 +270,7 @@ export async function collect(pool: Pool, auth: AuthContext, customerId: string,
       values: [auth.branchId, auth.userId, retry.key],
     })).rows[0];
     if (stored) {
-      if (stored.request_hash !== retry.hash) throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This Idempotency-Key was already used for another request');
+      assertSameRequest(stored.request_hash, retry.hash);
       const collection = await readCollection(client, stored.id);
       return {
         collection, receipt: await collectionReceipt(client, auth.branchId, collection),

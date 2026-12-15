@@ -1,14 +1,8 @@
-import { karachiDayKey } from '../../../lib/format';
 import { parseQuantity, QUANTITY_DECIMALS, QUANTITY_INPUT_PATTERN } from '../quantity';
 
 const SCALE = 10n ** BigInt(QUANTITY_DECIMALS);
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const PLAIN_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-
-/** Today's Asia/Karachi business date as "2026-12-09" (ADR-0009 A-01). */
-export function todayKarachi(now: Date = new Date()): string {
-  return karachiDayKey(now);
-}
 
 /** A plain calendar date "2026-12-05" → "05 Dec 2026" (no time zone involved). */
 export function formatPlainDate(value: string): string {
@@ -16,14 +10,6 @@ export function formatPlainDate(value: string): string {
   if (!match) return value;
   const [, year, month, day] = match;
   return `${day} ${MONTHS[Number(month) - 1] ?? month} ${year}`;
-}
-
-export function isPlainDate(value: string): boolean {
-  const match = PLAIN_DATE.exec(value);
-  if (!match) return false;
-  const [, y, m, d] = match.map(Number) as [number, number, number, number];
-  const date = new Date(Date.UTC(y, m - 1, d));
-  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d && y > 0;
 }
 
 /**

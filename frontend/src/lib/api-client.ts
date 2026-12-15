@@ -14,6 +14,11 @@ export class ApiError extends Error {
   }
 }
 
+/** "(409 · CODE)" suffix the approved design shows after inline server errors, for support. */
+export function codeSuffix(error: ApiError): string {
+  return `(${error.status} · ${error.code})`;
+}
+
 interface ErrorBody {
   error: string;
   message?: string;

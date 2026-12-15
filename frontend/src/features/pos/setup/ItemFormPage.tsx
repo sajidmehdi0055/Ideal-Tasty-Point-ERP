@@ -33,7 +33,9 @@ import { formatMoney, moneyInputError, normalizeMoney, sameMoney } from '../mone
 import type { AddonGroupRow, CategoryRow, CreateDeal, CreateItem, DepartmentRow, ItemPatch, Kind, MenuItem, MenuSize, PriceChangedTarget } from '../types';
 import { ConfirmSwitchOffDialog } from './dialogs';
 import { emptyPart, PartsEditor, partsFromDeal, partsSignature, partsToInput, validateParts, type PartDraft } from './PartsEditor';
-import { ChangedElsewhereBar, ErrorBanner, MenuStatusBadge, nameError, parseSortOrder, plural, PosSetupScreen, UrduInput, UrduText, urduValue } from './shared';
+import { ChangedElsewhereBar } from '../../../lib/changed-elsewhere-bar';
+import { plural } from '../../../lib/format';
+import { ErrorBanner, MenuStatusBadge, nameError, parseSortOrder, PosSetupScreen, UrduInput, UrduText, urduValue } from './shared';
 import { useMenuVersion } from './use-menu-version';
 
 /**

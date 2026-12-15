@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { idSchema } from '../../platform/validation/schemas.js';
 
 // ADR-0019 D-04 / design 3.5 and 5. Quantities are in the item's Base UOM and
 // travel as decimal strings end to end (never JSON numbers), matching
@@ -9,7 +10,6 @@ const countedQuantitySchema = z.string()
   .regex(DECIMAL, 'counted_quantity must be a plain decimal string, e.g. "12" or "12.5", or null');
 
 // Ids are compared with the lowercase text PostgreSQL returns.
-const idSchema = z.uuid().transform(value => value.toLowerCase());
 
 const noNul = (value: string) => !value.includes('\u0000');
 const reasonSchema = z.string().trim().min(1, 'reason is required').max(500).refine(noNul, 'NUL characters are invalid');

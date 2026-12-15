@@ -1,6 +1,6 @@
 import { requirePermission } from '../../auth/context.js';
 import type { Page } from '../../inventory/domain/paging.js';
-import { idempotencyKeyOf, requestHash } from '../domain/order-schemas.js';
+import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
 import type { PosOrderRow } from '../domain/order-types.js';
 import { emptyBodySchema, parsePayAndSend, paymentSchema, unpaidQuerySchema } from '../domain/pay-schemas.js';
 import type { Bill, Receipt } from '../domain/pay-types.js';

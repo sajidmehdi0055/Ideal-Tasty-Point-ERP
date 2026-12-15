@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
+import { assertSameRequest } from '../../platform/idempotency/idempotency.js';
 import { toPage, type Page } from '../../inventory/domain/paging.js';
 import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { appendPosChanges } from '../../platform/outbox/data-change-writer.js';
@@ -266,7 +267,7 @@ export async function payRiderDebt(pool: Pool, auth: AuthContext, riderId: strin
       values: [auth.branchId, auth.userId, retry.key],
     })).rows[0];
     if (stored) {
-      if (stored.request_hash !== retry.hash) throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This Idempotency-Key was already used for another request');
+      assertSameRequest(stored.request_hash, retry.hash);
       const payment = (await readDebtPayments(client, { ids: [stored.id] }))[0]!;
       return { payment, receipt: await debtReceipt(client, payment, false), rider: (await readRiderRow(client, auth.branchId, riderId))!, replay: true };
     }

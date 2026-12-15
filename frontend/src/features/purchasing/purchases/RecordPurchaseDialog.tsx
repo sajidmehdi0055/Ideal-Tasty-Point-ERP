@@ -7,7 +7,8 @@ import type { Item } from '../../items/types';
 import { ItemPicker } from '../../stock/ledger/ItemPicker';
 import { codeSuffix, describeStockError } from '../../stock/format';
 import { createPurchase } from '../api';
-import { todayBusinessDate, validateBusinessDate, validatePositiveDecimal } from '../format';
+import { karachiToday } from '../../../lib/format';
+import { validateBusinessDate, validatePositiveDecimal } from '../format';
 import { packOptionsFor, type CatalogState, type LoadState } from '../lookups';
 import { SupplierSelect } from '../SupplierPicker';
 import type { PurchaseRecordView, Supplier } from '../types';
@@ -64,7 +65,7 @@ export function RecordPurchaseDialog({
   onClose,
   now,
 }: RecordPurchaseDialogProps) {
-  const [today] = useState(() => todayBusinessDate(now));
+  const [today] = useState(() => karachiToday(now));
   const [supplierId, setSupplierId] = useState('');
   const [date, setDate] = useState(today);
   const [dateUnreadable, setDateUnreadable] = useState(false);

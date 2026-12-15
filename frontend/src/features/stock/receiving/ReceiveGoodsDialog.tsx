@@ -3,7 +3,7 @@ import { Badge, Button, Input, Modal, Select } from '../../../design-system/comp
 import { CircleAlertIcon, InfoIcon, PlusIcon } from '../../../design-system/icons';
 import { ApiError, SERVER_UNREACHABLE_MESSAGE } from '../../../lib/api-client';
 import { INACTIVE_MASTER_MESSAGES, inactiveMasterMessage } from '../../../lib/inactive-masters';
-import { formatQuantity, unitLabel } from '../../../lib/format';
+import { formatQuantity, isValidCalendarDate, karachiToday, unitLabel } from '../../../lib/format';
 import type { Item } from '../../items/types';
 import type { ItemLookup } from '../item-lookup';
 import { codeSuffix, describeStockError } from '../format';
@@ -15,10 +15,8 @@ import { createReceipt, getPurchaseOrder, listPurchaseOrders, listSuppliers } fr
 import {
   checkPositiveDecimal,
   formatPlainDate,
-  isPlainDate,
   lineIndexFromMessage,
   multiplyQuantities,
-  todayKarachi,
 } from './helpers';
 import { newIdempotencyKey } from '../../../lib/idempotency';
 import type { PackLookup } from './pack-lookup';
@@ -122,7 +120,7 @@ export function ReceiveGoodsDialog({
 }: ReceiveGoodsDialogProps) {
   const modeName = useId();
   const [idempotencyKey] = useState(newIdempotencyKey);
-  const [today] = useState(() => todayKarachi());
+  const [today] = useState(() => karachiToday());
   const [mode, setMode] = useState<Mode>(initialPoId && canViewPurchaseOrders ? 'po' : 'direct');
   const [suppliers, setSuppliers] = useState<Loadable<Supplier[]>>({ status: 'loading' });
   const [orders, setOrders] = useState<Loadable<PurchaseOrderSummary[]>>({ status: 'loading' });
@@ -306,7 +304,7 @@ export function ReceiveGoodsDialog({
     if (!supplierId) next.supplier = 'Choose a supplier.';
     if (!location) next.location = 'Choose the location receiving the goods.';
     if (!receiptDate) next.date = 'Enter the receipt date.';
-    else if (!isPlainDate(receiptDate)) next.date = 'Enter a valid date.';
+    else if (!isValidCalendarDate(receiptDate)) next.date = 'Enter a valid date.';
     else if (receiptDate > today) next.date = 'The receipt date cannot be in the future.';
     else if (mode === 'po' && order && receiptDate < order.order_date) {
       next.date = `Not before the purchase order date (${formatPlainDate(order.order_date)}).`;

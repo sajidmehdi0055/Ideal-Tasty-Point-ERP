@@ -1,6 +1,6 @@
 import { hasPermission, requirePermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
-import { idempotencyKeyOf, requestHash } from '../../pos/domain/order-schemas.js';
+import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
 import { batchBodySchema, batchIdSchema, batchItemsQuerySchema, batchListQuerySchema, reasonSchema, reverseBodySchema } from '../domain/production.js';
 import type { BatchAccess, ProductionRepository } from './production-repository.js';
 

@@ -2,22 +2,18 @@ import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
+import { isUniqueViolation } from '../../platform/pg-errors.js';
 import type { BrandRepository } from '../application/brand-repository.js';
 import { assertBrandNameUnchanged, type Brand, type BrandInput, type BrandPatch } from '../domain/brand.js';
 import { appendBrandAudit } from './brand-audit.js';
 import { readerFor, withTransaction } from './transaction.js';
 
 const BRAND_COLUMNS = 'id, name, active, created_at, updated_at';
-const UNIQUE_VIOLATION = '23505';
 
 type BrandRow = Omit<Brand, 'created_at' | 'updated_at'> & { created_at: Date; updated_at: Date };
 
 function toBrand(row: BrandRow): Brand {
   return { ...row, created_at: row.created_at.toISOString(), updated_at: row.updated_at.toISOString() };
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === UNIQUE_VIOLATION;
 }
 
 export class PgBrandRepository implements BrandRepository {

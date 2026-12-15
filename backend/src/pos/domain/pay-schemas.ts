@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import { boolParam } from '../../platform/validation/schemas.js';
 import { cursorParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText } from '../../inventory/domain/paging.js';
 import { createOrderSchema, freeText } from './order-schemas.js';
 import { idSchema, nameText, noRefused, normaliseMoney, refusedMessage } from './schemas.js';
+import { codePoints } from '../../platform/text/plain-text.js';
 
 /**
  * Request schemas of POS-3 (docs/engineering/pos-3-contract.md 6.1 – 6.10).
@@ -28,7 +30,6 @@ const cappedMessage = (field: string) => `${field} can be at most Rs 99,999,999.
 export const moneyZeroCapped = (field: string) => moneyZero.refine(withinInputMax, cappedMessage(field));
 export const moneyPositiveCapped = (field: string) => moneyPositive.refine(withinInputMax, cappedMessage(field));
 
-const codePoints = (value: string) => [...value].length;
 /** A free text (6.1): POS-2 order text rules (U+FE0E / U+FE0F stripped), trimmed; empty -> null; min … max characters. */
 export const optionalNote = (min: number, max: number, field: string) => freeText(max, field)
   .refine(value => value === null || (codePoints(value) >= min && codePoints(value) <= max), `${field}: ${min} … ${max} characters`)
@@ -90,7 +91,6 @@ export const shiftCloseSchema = z.object({
 
 export const shiftReviewSchema = z.object({ note: optionalNote(1, 300, 'Note') }).strict();
 
-const boolParam = z.enum(['true', 'false']).transform(value => value === 'true');
 
 export const shiftsQuerySchema = z.object({
   day_id: idSchema.optional(),

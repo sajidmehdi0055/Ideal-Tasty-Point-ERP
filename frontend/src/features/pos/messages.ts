@@ -1,4 +1,4 @@
-import { ApiError } from '../../lib/api-client';
+import { ApiError, codeSuffix } from '../../lib/api-client';
 import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
 import { formatMoney } from './money';
 
@@ -7,9 +7,6 @@ import { formatMoney } from './money';
  * 5.8), in the pattern of features/stock/counts/messages.ts: the reason, what
  * to do, and "(status · CODE)" for support.
  */
-export function codeSuffix(error: ApiError): string {
-  return `(${error.status} · ${error.code})`;
-}
 
 const NOT_FOUND: Record<string, string> = {
   POS_DEPARTMENT_NOT_FOUND: 'This department no longer exists for your branch.',

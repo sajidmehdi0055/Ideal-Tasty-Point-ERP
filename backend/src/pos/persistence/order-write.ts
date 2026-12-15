@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
+import { assertSameRequest } from '../../platform/idempotency/idempotency.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { buildCart, cartReferences, type BuiltLine } from '../domain/cart.js';
 import type { AddLinesInput, CreateOrderInput } from '../domain/order-schemas.js';
@@ -57,9 +58,7 @@ export async function claimRetryIdentity(client: PoolClient, auth: AuthContext, 
     values: [auth.branchId, auth.userId, retry.key],
   })).rows[0];
   if (!stored) return null;
-  if (stored.request_hash !== retry.hash) {
-    throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This Idempotency-Key was already used for another request');
-  }
+  assertSameRequest(stored.request_hash, retry.hash);
   return stored.order_id;
 }
 

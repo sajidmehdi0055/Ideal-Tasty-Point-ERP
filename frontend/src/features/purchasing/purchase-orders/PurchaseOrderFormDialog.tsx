@@ -8,7 +8,8 @@ import { ItemPicker } from '../../stock/ledger/ItemPicker';
 import { codeSuffix, describeStockError } from '../../stock/format';
 import { parseQuantity, toDecimalString } from '../../stock/quantity';
 import { createPurchaseOrder, updatePurchaseOrder } from '../api';
-import { packSizeLabel, todayBusinessDate, validateBusinessDate, validatePositiveDecimal } from '../format';
+import { karachiToday } from '../../../lib/format';
+import { packSizeLabel, validateBusinessDate, validatePositiveDecimal } from '../format';
 import { packOptionsFor, type CatalogState, type LoadState } from '../lookups';
 import { SupplierSelect } from '../SupplierPicker';
 import {
@@ -105,7 +106,7 @@ export function PurchaseOrderFormDialog({
   now,
 }: PurchaseOrderFormDialogProps) {
   const editing = order !== undefined;
-  const [today] = useState(() => todayBusinessDate(now));
+  const [today] = useState(() => karachiToday(now));
   const [original] = useState(() => initialLines(order));
   const [supplierId, setSupplierId] = useState(order?.supplier_id ?? '');
   const [date, setDate] = useState(order?.order_date ?? today);

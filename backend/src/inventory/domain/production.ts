@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import { idSchema } from '../../platform/validation/schemas.js';
 import { cursorParam, dateParam, timestampText } from './paging.js';
-import { plainText } from './free-text.js';
+import { plainText } from '../../platform/text/plain-text.js';
 import { quantitySchema, RECIPE_PAGE_DEFAULT, recipeLimitParam, type Qty } from './recipe.js';
 
 /**
@@ -9,7 +10,6 @@ import { quantitySchema, RECIPE_PAGE_DEFAULT, recipeLimitParam, type Qty } from 
  * Idempotency-Key; a wrong batch is taken back as a whole by a linked
  * reversal with a reason. No raw material is deducted (R-111).
  */
-const idSchema = z.uuid().transform(value => value.toLowerCase());
 export const batchIdSchema = idSchema;
 
 export const batchBodySchema = z.object({

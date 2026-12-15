@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from 'pg';
 import { hasPermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
+import { assertSameRequest } from '../../platform/idempotency/idempotency.js';
 import { likePattern, toPage, type Page } from '../../inventory/domain/paging.js';
 import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { appendPosChanges } from '../../platform/outbox/data-change-writer.js';
@@ -187,7 +188,7 @@ export async function payLater(pool: Pool, auth: AuthContext, orderId: string, p
       values: [auth.branchId, auth.userId, retry.key],
     })).rows[0];
     if (stored) {
-      if (stored.request_hash !== retry.hash) throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This Idempotency-Key was already used for another request');
+      assertSameRequest(stored.request_hash, retry.hash);
       const row = await readOrderRow(client, stored.order_id);
       if (stored.bill_id) {
         const bill = (await readBill(client, auth.branchId, stored.bill_id))!;

@@ -8,7 +8,7 @@ import {
 } from '../domain/approval-schemas.js';
 import type { ApprovalRequest, Refund, RefundBrief, RefundReceipt, RiderWriteoff, Spare } from '../domain/approval-types.js';
 import { emptyBodySchema } from '../domain/pay-schemas.js';
-import { idempotencyKeyOf, requestHash } from '../domain/order-schemas.js';
+import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
 import type { PosOrder } from '../domain/order-types.js';
 import { reportCsv } from '../domain/report-csv.js';
 import type { DayReport } from '../domain/report-types.js';

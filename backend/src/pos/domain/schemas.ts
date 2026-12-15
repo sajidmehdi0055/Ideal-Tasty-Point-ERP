@@ -15,6 +15,7 @@ export {
   REFUSED_CHARACTERS, noRefused, refusedMessage, REFUSED_MESSAGE, hasVisible, stripEdgeJoiners, nameText, urduText,
 } from '../../platform/text/plain-text.js';
 import { nameText, urduText } from '../../platform/text/plain-text.js';
+import { idSchema } from '../../platform/validation/schemas.js';
 
 /**
  * The characters a name key ignores: every Default_Ignorable_Code_Point and
@@ -54,8 +55,8 @@ export function paisa(value: string): bigint {
 }
 
 export const sortOrder = z.number().int().min(0).max(9999);
-/** A uuid, lower-cased (ids are compared as text in the service). */
-export const idSchema = z.uuid().transform(value => value.toLowerCase());
+/** A uuid, lower-cased (ids are compared as text in the service); one definition in platform/validation. */
+export { idSchema };
 export const codeText = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._/-]{0,19}$/, 'code: 1 … 20 letters, digits, ". _ / -", starting with a letter or digit').nullable();
 
 const atLeastOne = <T extends Record<string, unknown>>(value: T) => Object.values(value).some(field => field !== undefined);

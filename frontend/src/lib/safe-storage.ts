@@ -3,6 +3,15 @@
 // wrappers make that failure mode a silent no-op everywhere storage is used,
 // since none of it holds data more important than a UI convenience.
 
+/** `window.localStorage`, or null where merely touching it throws (storage disabled, sandboxed frame). */
+export function getLocalStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
 export function safeStorageGet(storage: Storage, key: string): string | null {
   try {
     return storage.getItem(key);

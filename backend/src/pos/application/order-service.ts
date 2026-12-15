@@ -2,10 +2,11 @@ import { z } from 'zod';
 import { requireAuthenticated, requirePermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { SlidingWindowLimiter } from '../../http/session-rate-limit.js';
+import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
 import type { Page } from '../../inventory/domain/paging.js';
 import {
-  addLinesSchema, availabilitySchema, boardQuerySchema, createOrderSchema, daysQuerySchema, doneSchema, idempotencyKeyOf, lineIdsSchema,
-  ordersQuerySchema, requestHash, settingsSchema,
+  addLinesSchema, availabilitySchema, boardQuerySchema, createOrderSchema, daysQuerySchema, doneSchema, lineIdsSchema,
+  ordersQuerySchema, settingsSchema,
 } from '../domain/order-schemas.js';
 import type { BusinessDay, KdsBoard, KdsTicket, PosOrder, PosOrderRow, PosStart } from '../domain/order-types.js';
 import { dayCloseSchema } from '../domain/rider-schemas.js';

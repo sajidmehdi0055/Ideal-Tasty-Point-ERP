@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Input } from '../../../design-system/components';
-import { karachiDayKey } from '../../../lib/format';
+import { addDays, karachiDayKey } from '../../../lib/format';
 
 /**
  * The date range of the POS-6 reports (pos-6-contract 7.1, 7.2, 11): "Today"
@@ -17,15 +17,6 @@ export interface RangeChoice {
 }
 
 export const MAX_RANGE_DAYS = 31;
-
-const PLAIN_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-
-/** Pure calendar arithmetic on YYYY-MM-DD (no time zone involved). */
-export function addDays(day: string, days: number): string {
-  const match = PLAIN_DATE.exec(day);
-  if (!match) return day;
-  return new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + days)).toISOString().slice(0, 10);
-}
 
 /** 00:00 of a Karachi day as an ISO instant (Pakistan has no daylight saving: always +05:00). */
 export function karachiDayStart(day: string): string {

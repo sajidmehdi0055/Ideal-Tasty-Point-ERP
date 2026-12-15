@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { safeStorageGet, safeStorageSet } from '../../lib/safe-storage';
+import { getLocalStorage, safeStorageGet, safeStorageSet } from '../../lib/safe-storage';
 
 /**
  * Per-device UI preferences for the ERP Shell v2 sidebar. These are
@@ -8,14 +8,6 @@ import { safeStorageGet, safeStorageSet } from '../../lib/safe-storage';
  */
 export const SIDEBAR_PINNED_KEY = 'itp-erp:sidebar-pinned';
 export const SIDEBAR_COLLAPSED_GROUPS_KEY = 'itp-erp:sidebar-collapsed-groups';
-
-function getLocalStorage(): Storage | null {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
 
 function readPinned(): boolean {
   const storage = getLocalStorage();

@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from 'pg';
 import { hasPermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
+import { inTransaction } from '../../platform/db/pg-transaction.js';
 import type { ApprovalKind, ApprovalStatus, Cancellation, CancelStage, Discount, Spare } from '../domain/approval-types.js';
 import { money } from '../domain/bill-math.js';
 import type { DayReport, SalesRow, StockLinks } from '../domain/report-types.js';
@@ -61,9 +62,7 @@ const salesRow = (r: Row): SalesRow => ({
 
 /** GET /api/pos/reports/day (9.1). */
 export async function dayReport(pool: Pool, auth: AuthContext, dayIdAsked: string | undefined): Promise<DayReport> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+  return inTransaction(pool, 'BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY', async client => {
     const dayId = await reportDayId(client, auth, dayIdAsked);
     const run = async (name: ReportStatement): Promise<Row[]> =>
       (await client.query<Row>({ name: `pos5-report-${name}`, text: REPORT_SQL[name], values: [dayId] })).rows;
@@ -71,14 +70,8 @@ export async function dayReport(pool: Pool, auth: AuthContext, dayIdAsked: strin
     for (const name of Object.keys(REPORT_SQL) as ReportStatement[]) results[name] = await run(name);
     const report = await assemble(client, auth, dayId, results);
     report.stock_links = await stockLinks(client, auth, dayId);
-    await client.query('COMMIT');
     return report;
-  } catch (error) {
-    await client.query('ROLLBACK').catch(() => undefined);
-    throw error;
-  } finally {
-    client.release();
-  }
+  }, 'Read and rollback failed');
 }
 
 /** 7.4: first links (no link before), link changes (incl. unlinking) and item department moves, oldest first; location names through Inventory's read contract. */

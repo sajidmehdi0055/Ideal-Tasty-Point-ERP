@@ -1,8 +1,8 @@
 import { z } from 'zod';
+import { requiredText } from '../../platform/validation/schemas.js';
 
 export const UOM_UNIT_TYPES = ['WEIGHT', 'VOLUME', 'COUNT', 'PACKAGING'] as const;
 
-const requiredText = z.string().trim().min(1).refine(value => !value.includes('\u0000'), 'NUL characters are invalid');
 export const uomInputSchema = z.object({
   name: requiredText,
   unit_type: z.enum(UOM_UNIT_TYPES),

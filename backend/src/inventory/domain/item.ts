@@ -1,11 +1,11 @@
 import { z } from 'zod';
+import { requiredText } from '../../platform/validation/schemas.js';
 import { urduText } from '../../platform/text/plain-text.js';
 
 export const PRIMARY_ITEM_TYPES = [
   'RAW_MATERIAL', 'WIP_SEMI_FINISHED', 'FINISHED_SELLING_PRODUCT', 'DIRECT_PURCHASE_SALE',
 ] as const;
 
-const requiredText = z.string().trim().min(1).refine(value => !value.includes('\u0000'), 'NUL characters are invalid');
 export const itemInputSchema = z.object({
   item_name: requiredText,
   primary_item_type: z.enum(PRIMARY_ITEM_TYPES),

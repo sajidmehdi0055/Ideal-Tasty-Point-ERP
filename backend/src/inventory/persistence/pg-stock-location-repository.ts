@@ -2,22 +2,18 @@ import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
+import { isUniqueViolation } from '../../platform/pg-errors.js';
 import type { StockLocationRepository } from '../application/stock-location-repository.js';
 import type { StockLocation, StockLocationInput, StockLocationPatch } from '../domain/stock-location.js';
 import { appendStockLocationAudit } from './stock-audit.js';
 import { readerFor, withTransaction } from './transaction.js';
 
 const LOCATION_COLUMNS = 'id, branch_id, name, location_type, parent_id, active, created_at, updated_at';
-const UNIQUE_VIOLATION = '23505';
 
 type LocationRow = Omit<StockLocation, 'created_at' | 'updated_at'> & { created_at: Date; updated_at: Date };
 
 function toLocation(row: LocationRow): StockLocation {
   return { ...row, created_at: row.created_at.toISOString(), updated_at: row.updated_at.toISOString() };
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === UNIQUE_VIOLATION;
 }
 
 const duplicateName = () => new AppError(409, 'DUPLICATE_LOCATION_NAME', 'A stock location with this name already exists in this branch');

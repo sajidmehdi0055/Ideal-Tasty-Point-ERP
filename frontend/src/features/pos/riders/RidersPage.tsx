@@ -4,7 +4,7 @@ import { Badge, Button, EmptyState, ErrorState, LoadingState, LoadMore, NoAccess
 import { PrinterIcon, TruckIcon } from '../../../design-system/icons';
 import { useCurrentUser } from '../../../lib/auth';
 import { can, NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
-import { formatDateTime, formatTime } from '../../../lib/format';
+import { formatDateTime, formatTime, karachiToday } from '../../../lib/format';
 import { usePagedList } from '../../../lib/paging';
 import { useExtraLiveTopics } from '../../notifications/NotificationsProvider';
 import {
@@ -21,7 +21,6 @@ import {
 } from '../api';
 import { describePosError } from '../messages';
 import { formatRs, paisaOf } from '../money';
-import { karachiToday } from '../order/shared';
 import { PrintPortal } from '../pay/receipt/print';
 import type { BillSettings, PaymentMethod, RiderHandoverBrief, RiderOutstanding, RiderReceipt, RiderRow, RiderWriteoff } from '../types';
 import { DebtDialog } from './DebtDialog';

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Button, Modal } from '../../../design-system/components';
-import { formatMoney, toPaisa } from '../money';
+import { formatMoney, fromPaisa, toPaisa } from '../money';
 import type { SellingItem } from '../types';
 import {
   ADDONS_PER_LINE_MAX,
@@ -8,7 +8,6 @@ import {
   instructionError,
   LINE_QUANTITY_MAX,
   offeredAddons,
-  paisaToMoney,
   type CartItemEntry,
   type MenuIndex,
 } from './cart';
@@ -46,7 +45,7 @@ export function ItemSheet({
 
   let unit = size ? (toPaisa(size.price) ?? 0n) : 0n;
   for (const id of addonIds) unit += toPaisa(index.addons.get(id)?.price ?? '0') ?? 0n;
-  const total = paisaToMoney(unit * BigInt(quantity));
+  const total = fromPaisa(unit * BigInt(quantity));
 
   function toggleAddon(id: string) {
     setAddonIds(current => (current.includes(id) ? current.filter(other => other !== id) : current.length >= ADDONS_PER_LINE_MAX ? current : [...current, id]));

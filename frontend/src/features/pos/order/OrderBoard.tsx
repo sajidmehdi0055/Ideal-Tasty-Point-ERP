@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Badge, Button, EmptyState, ErrorState, LoadingState, LoadMore } from '../../../design-system/components';
-import { formatDate, formatTime } from '../../../lib/format';
+import { formatDate, formatTime, minutesSince } from '../../../lib/format';
 import { formatMoney, formatRs } from '../money';
 import type { PosOrderRow } from '../types';
-import { ORDER_TYPE_LABELS, minutesSince, orderHandle, PaymentBadge, PendingApprovalBadge } from './shared';
+import { ORDER_TYPE_LABELS, orderHandle, PaymentBadge, PendingApprovalBadge } from './shared';
 import { isCarried, type Board } from './use-board';
 
 export type BoardTab = 'IN_KITCHEN' | 'READY' | 'DONE' | 'UNPAID';

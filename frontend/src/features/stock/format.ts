@@ -1,25 +1,5 @@
-import { ApiError } from '../../lib/api-client';
+import { ApiError, codeSuffix } from '../../lib/api-client';
 import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
-
-// Times are shown in the restaurant's zone regardless of the device's zone
-// (UI-STOCK-001: "Times shown in Asia/Karachi").
-const DATE_TIME = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'Asia/Karachi',
-  day: '2-digit',
-  month: 'short',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-
-/** "03 Oct 2026, 10:12" (approved G2 format), built from parts so ICU locale quirks ("Sept") don't leak in. */
-export function formatDateTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  const parts = Object.fromEntries(DATE_TIME.formatToParts(date).map(part => [part.type, part.value]));
-  return `${parts.day} ${parts.month} ${parts.year}, ${parts.hour}:${parts.minute}`;
-}
 
 /** Page-level message for a failed read or an unexpected write error. */
 export function describeStockError(error: unknown): string {
@@ -46,7 +26,5 @@ export function describeActiveChangeError(error: unknown): string {
   return describeStockError(error);
 }
 
-/** "(409 · CODE)" suffix the approved design shows after inline server errors. */
-export function codeSuffix(error: ApiError): string {
-  return `(${error.status} · ${error.code})`;
-}
+// Kept here so the many stock / purchasing screens keep their one import; the helper lives in lib/api-client.ts.
+export { codeSuffix };

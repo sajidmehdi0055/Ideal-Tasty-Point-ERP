@@ -22,7 +22,8 @@ import { formatMoney, moneyInputError, normalizeMoney } from '../money';
 import type { AddonGroupRow, AddonRow } from '../types';
 import { ConfirmSwitchOffDialog, NameFormDialog, type NameFormValues } from './dialogs';
 import { activeQuery, SEARCH_DEBOUNCE_MS } from './PlacesPages';
-import { ErrorBanner, nameError, OnOffBadge, parseSortOrder, plural, PosSetupScreen, UrduInput, UrduText, urduValue } from './shared';
+import { plural } from '../../../lib/format';
+import { ErrorBanner, nameError, OnOffBadge, parseSortOrder, PosSetupScreen, UrduInput, UrduText, urduValue } from './shared';
 import { useMenuVersion } from './use-menu-version';
 
 /**

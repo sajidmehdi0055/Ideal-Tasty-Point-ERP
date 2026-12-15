@@ -48,8 +48,8 @@ export function formatQuantityValue(value: bigint, options: { signed?: boolean }
   return body;
 }
 
-/** Formats a server quantity string; shows the raw text if it cannot be parsed. */
-export function formatQuantity(text: string, options: { signed?: boolean } = {}): string {
+/** Formats a server quantity string at full precision (no rounding, unlike lib/format formatQuantity); shows the raw text if it cannot be parsed. */
+export function formatExactQuantity(text: string, options: { signed?: boolean } = {}): string {
   const value = parseQuantity(text);
   return value === null ? text : formatQuantityValue(value, options);
 }

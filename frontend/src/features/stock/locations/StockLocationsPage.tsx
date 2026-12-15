@@ -34,6 +34,7 @@ import { LOCATION_TYPE_LABELS, type StockLocation } from '../types';
 import { CannotDeactivateDialog, DeactivateDialog, isBlockedReason, type BlockedReason } from './DeactivateDialogs';
 import { LocationFormDialog, type LocationFormValues } from './LocationFormDialog';
 import { LOCATION_COLUMNS, LOCATION_COLUMNS_READ_ONLY, LocationCards, LocationsTable } from './LocationsList';
+import { plural } from '../../../lib/format';
 
 type Status = 'loading' | 'live' | 'error';
 
@@ -46,10 +47,6 @@ type DialogState =
 const PAGE_TITLE = 'Stores, kitchens and freezers';
 const PAGE_DESCRIPTION =
   'Where stock is kept. Freezers sit under their store or kitchen. A location with stock cannot be deactivated.';
-
-function plural(count: number, one: string, many: string) {
-  return `${count} ${count === 1 ? one : many}`;
-}
 
 /** Summary tiles — counts from the already-loaded location list (inactive locations included). */
 function locationTiles(locations: StockLocation[]): SummaryTile[] {

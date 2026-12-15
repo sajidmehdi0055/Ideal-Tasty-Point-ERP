@@ -32,7 +32,8 @@ import { formatMoney, formatPriceRange } from '../money';
 import type { CategoryRow, DepartmentRow, Kind, MenuItemRow } from '../types';
 import { ConfirmSwitchOffDialog, NameFormDialog, type NameFormValues } from './dialogs';
 import { activeQuery, SEARCH_DEBOUNCE_MS } from './PlacesPages';
-import { ErrorBanner, MenuStatusBadge, PosSetupScreen, plural, UrduText } from './shared';
+import { plural } from '../../../lib/format';
+import { ErrorBanner, MenuStatusBadge, PosSetupScreen, UrduText } from './shared';
 import { useMenuVersion } from './use-menu-version';
 
 export { PosSetupHome } from './shared';

@@ -26,7 +26,7 @@ import {
 import { ClipboardListIcon } from '../../../design-system/icons';
 import { useAuth, useCan } from '../../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
-import { formatDateTime } from '../../../lib/format';
+import { formatDateTime, plural } from '../../../lib/format';
 import { applyLiveRow, LiveRowMemo, useLiveRows } from '../../../lib/live';
 import { useMediaQuery } from '../../../lib/use-media-query';
 import { listLocations } from '../api';
@@ -64,8 +64,6 @@ export const COUNT_COLUMNS: readonly ColumnDef[] = [
 const PAGE_TITLE = 'Stock counts';
 const PAGE_DESCRIPTION =
   'Count what is physically on the shelf. The Store Keeper counts and submits; a Manager or Owner reviews the differences and finalises. Stock changes only on finalise.';
-
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 function countTiles(counts: StockCountSummary[]): SummaryTile[] {
   const of = (status: StockCountStatus) => counts.filter(count => count.status === status).length;

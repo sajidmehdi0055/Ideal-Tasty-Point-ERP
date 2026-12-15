@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
+import { fieldOf, UNIQUE_VIOLATION } from '../../platform/pg-errors.js';
+import { assertSameRequest } from '../../platform/idempotency/idempotency.js';
 import { appendOutboxEvent } from '../../platform/outbox/outbox-writer.js';
 import type { RecipeAccess, RecipeRepository, RetryIdentity } from '../application/recipe-repository.js';
 import { clip } from '../domain/events.js';
@@ -25,10 +27,7 @@ import {
 import { readerFor, withTransaction } from './transaction.js';
 
 const RAISED = 'P0001';
-const UNIQUE_VIOLATION = '23505';
 
-const fieldOf = (error: unknown, field: 'code' | 'message' | 'constraint'): string =>
-  typeof error === 'object' && error !== null && field in error ? String((error as Record<string, unknown>)[field]) : '';
 
 const targetNotFound = () => new AppError(404, 'RECIPE_TARGET_NOT_FOUND', 'Menu size or add-on not found');
 const versionNotFound = () => new AppError(404, 'RECIPE_VERSION_NOT_FOUND', 'Recipe version not found');
@@ -124,9 +123,7 @@ export class PgRecipeRepository implements RecipeRepository {
       [auth.branchId, auth.userId, retry.key],
     )).rows[0];
     if (prior) {
-      if (prior.request_hash !== retry.hash) {
-        throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This Idempotency-Key was already used with a different recipe save');
-      }
+      assertSameRequest(prior.request_hash, retry.hash, 'This Idempotency-Key was already used with a different recipe save');
       const viewer = await this.viewer(client, auth, access);
       const target = await readTarget(client, auth.branchId, prior.target_id);
       if (!target) throw targetNotFound();
@@ -344,7 +341,7 @@ export class PgRecipeRepository implements RecipeRepository {
   private async mapRace(error: unknown, auth: AuthContext, access: RecipeAccess, targetId: string | null): Promise<unknown> {
     if (error instanceof AppError) return error;
     const code = fieldOf(error, 'code');
-    const message = fieldOf(error, 'message');
+    const message = fieldOf(error, 'message') ?? '';
     const constraint = fieldOf(error, 'constraint');
     const current = async () => {
       if (!targetId) return {};

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
+import { inTransaction } from '../../platform/db/pg-transaction.js';
 import type { PurchaseOrderRepository } from '../application/purchase-order-repository.js';
 import { likePattern, toPage, withoutCursorText, type Page } from '../domain/paging.js';
 import { PURCHASE_ORDER_STATUSES } from '../domain/purchase-order.js';
@@ -313,24 +314,9 @@ export class PgPurchaseOrderRepository implements PurchaseOrderRepository {
   async get(id: string, auth: AuthContext): Promise<PurchaseOrderView | null> {
     // One snapshot for header, lines and receipts, so a concurrent receipt or
     // edit can never produce a mixed view.
-    const client = await this.pool.connect();
-    let rollbackFailed = false;
-    try {
-      await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    return inTransaction(this.pool, 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY', async client => {
       const header = await selectPurchaseOrderHeader(client, id, auth.branchId, false);
-      const order = header ? await withPurchaseOrderLabels(client, await loadPurchaseOrderDetail(client, header)) : null;
-      await client.query('COMMIT');
-      return order;
-    } catch (error) {
-      try {
-        await client.query('ROLLBACK');
-      } catch (rollbackError) {
-        rollbackFailed = true;
-        throw new AggregateError([error, rollbackError], 'Read and rollback failed');
-      }
-      throw error;
-    } finally {
-      client.release(rollbackFailed);
-    }
+      return header ? withPurchaseOrderLabels(client, await loadPurchaseOrderDetail(client, header)) : null;
+    }, 'Read and rollback failed');
   }
 }

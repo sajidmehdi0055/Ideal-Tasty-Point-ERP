@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
 import type { CartLine } from './order-schemas.js';
+import { money } from './bill-math.js';
 import { paisa } from './schemas.js';
 
 /**
@@ -66,12 +67,6 @@ export interface BuiltLine {
   instruction: string | null; addons: BuiltAddon[];
 }
 export interface BuiltCart { lines: BuiltLine[]; total: string; menuVersion: string }
-
-export function money(value: bigint): string {
-  const negative = value < 0n;
-  const abs = negative ? -value : value;
-  return `${negative ? '-' : ''}${abs / 100n}.${(abs % 100n).toString().padStart(2, '0')}`;
-}
 
 type UnavailableReason = 'INACTIVE' | 'NOT_AVAILABLE' | 'DEPARTMENT_INACTIVE' | 'SIZE_INACTIVE' | 'ADDON_NOT_OFFERED' | 'DEAL_PART_UNAVAILABLE';
 interface Unavailable { line_index: number; part_index?: number; menu_item_id: string; size_id?: string; addon_id?: string; reason: UnavailableReason }

@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { listUoms } from '../catalog-settings/uom/api';
 import type { Uom } from '../catalog-settings/uom/types';
-import { getItem, listItems } from '../items/api';
 import type { Item } from '../items/types';
 import { describeStockError } from '../stock/format';
 import { listBrands, listPackVariants, listSuppliers } from './api';
@@ -132,47 +131,4 @@ export function packOptionsFor(
   return catalog.packs
     .filter(pack => pack.item_id === item.id && (!activeOnly || isPackUsable(catalog, pack)))
     .map(pack => describePackVariant(catalog, pack, item.base_uom));
-}
-
-/** Server page cap for `GET /items` (INV-ITEM-LIST-001: limit 1–500). */
-const ITEM_LOOKUP_LIMIT = 500;
-
-/**
- * Items by id for the ids on screen: one `GET /items?limit=500`, then
- * `GET /items/:id` for any id that page did not include (large catalogs).
- * An id that cannot be read stays missing and the screen shows a fallback.
- */
-export function useItemsById(ids: readonly string[]): { items: Map<string, Item>; status: 'loading' | 'error' | 'live' } {
-  const key = useMemo(() => [...new Set(ids)].sort().join(','), [ids]);
-  const [answer, setAnswer] = useState<{ key: string; items: Map<string, Item>; failed: boolean } | null>(null);
-
-  useEffect(() => {
-    if (!key) return;
-    let ignore = false;
-    const wanted = key.split(',');
-    async function load() {
-      const items = new Map<string, Item>();
-      let failed = false;
-      try {
-        const page = await listItems({ limit: ITEM_LOOKUP_LIMIT });
-        for (const item of page.items) items.set(item.id, item);
-      } catch {
-        failed = true;
-      }
-      const missing = wanted.filter(id => !items.has(id));
-      if (!failed && missing.length > 0) {
-        const found = await Promise.all(missing.map(id => getItem(id).catch(() => null)));
-        for (const item of found) if (item) items.set(item.id, item);
-      }
-      if (!ignore) setAnswer({ key, items, failed });
-    }
-    void load();
-    return () => {
-      ignore = true;
-    };
-  }, [key]);
-
-  if (!key) return { items: new Map(), status: 'live' };
-  if (!answer || answer.key !== key) return { items: answer?.items ?? new Map(), status: 'loading' };
-  return { items: answer.items, status: answer.failed ? 'error' : 'live' };
 }

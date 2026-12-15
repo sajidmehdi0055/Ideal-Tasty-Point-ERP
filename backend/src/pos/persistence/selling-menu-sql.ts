@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { inTransaction } from '../../platform/db/pg-transaction.js';
 
 /**
  * The selling menu in ONE statement (docs/engineering/pos-1-contract.md
@@ -86,24 +87,14 @@ SELECT (SELECT version FROM pos_menu_version WHERE branch_id = $1)::text AS menu
  * from the database as text: no parse and stringify of a large document).
  */
 export async function readSellingMenu(pool: Pool, branchId: string): Promise<{ version: string; body: string }> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN READ ONLY');
-    const row = (await client.query<{ menu_version: string | null; menu: string }>({
-      name: 'pos-selling-menu-v1',
-      // Wrapped as a subquery (its closing ';' dropped) so the menu column comes back as text.
-      text: `SELECT m.menu_version, m.menu::text AS menu FROM (${SELLING_MENU_SQL.trim().replace(/;$/, '')}) m`,
-      values: [branchId],
-    })).rows[0];
-    await client.query('COMMIT');
-    if (!row) throw new Error('The selling menu statement returned no row');
-    const version = row.menu_version ?? '0';
-    // The menu text is a JSON object: '{' + its members. Put "menu_version" in front.
-    return { version, body: `{"menu_version":${JSON.stringify(version)},${row.menu.slice(1)}` };
-  } catch (error) {
-    await client.query('ROLLBACK').catch(() => undefined);
-    throw error;
-  } finally {
-    client.release();
-  }
+  const row = await inTransaction(pool, 'BEGIN READ ONLY', async client => (await client.query<{ menu_version: string | null; menu: string }>({
+    name: 'pos-selling-menu-v1',
+    // Wrapped as a subquery (its closing ';' dropped) so the menu column comes back as text.
+    text: `SELECT m.menu_version, m.menu::text AS menu FROM (${SELLING_MENU_SQL.trim().replace(/;$/, '')}) m`,
+    values: [branchId],
+  })).rows[0], 'Read and rollback failed');
+  if (!row) throw new Error('The selling menu statement returned no row');
+  const version = row.menu_version ?? '0';
+  // The menu text is a JSON object: '{' + its members. Put "menu_version" in front.
+  return { version, body: `{"menu_version":${JSON.stringify(version)},${row.menu.slice(1)}` };
 }

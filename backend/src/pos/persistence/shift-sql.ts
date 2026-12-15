@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { hasPermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
+import { assertSameRequest } from '../../platform/idempotency/idempotency.js';
 import { toPage, type Page } from '../../inventory/domain/paging.js';
 import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { money, signedPaisa } from '../domain/bill-math.js';
@@ -37,12 +38,6 @@ JOIN pos_business_day d ON d.id = s.business_day_id
 JOIN pos_counter c ON c.id = s.pos_counter_id
 JOIN app_user cu ON cu.id = s.cashier_id
 LEFT JOIN app_user clu ON clu.id = s.closed_by`;
-
-export async function readShiftSummary(db: Db, branchId: string, id: string): Promise<ShiftSummary | null> {
-  return (await db.query<ShiftSummary>({
-    name: 'pos5-shift-summary', text: `${SHIFT_SUMMARY_SELECT} ${SHIFT_FROM} WHERE s.id = $1 AND s.branch_id = $2`, values: [id, branchId],
-  })).rows[0] ?? null;
-}
 
 /** The caller's OPEN shift (start data: one index lookup, no figures). */
 export async function readOwnOpenShift(db: Db, auth: AuthContext): Promise<ShiftSummary | null> {
@@ -240,7 +235,7 @@ export async function cashEntry(pool: Pool, auth: AuthContext, shiftId: string, 
       values: [auth.branchId, auth.userId, retry.key],
     })).rows[0];
     if (stored) {
-      if (stored.request_hash !== retry.hash) throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This Idempotency-Key was already used for another request');
+      assertSameRequest(stored.request_hash, retry.hash);
       return { shift: (await readShiftDetail(client, auth.branchId, stored.shift_id))!, replay: true };
     }
     await cashOutInShift(client, auth, shiftId, input, retry);
@@ -353,7 +348,7 @@ export async function openShiftsOfDay(db: Db, dayId: string): Promise<ShiftSumma
  * CASH_OUT_EXCEEDS_DRAWER), the entry with its retry columns, and
  * pos_money_audit SHIFT / CASH_IN or CASH_OUT. Runs in the caller's transaction.
  */
-export async function cashOutInShift(client: PoolClient, auth: AuthContext, shiftId: string,
+async function cashOutInShift(client: PoolClient, auth: AuthContext, shiftId: string,
   input: { kind: 'CASH_IN' | 'CASH_OUT'; amount: string; reason: string }, retry: { key: string; hash: string }): Promise<{ entryId: string; drawerAfter: string }> {
   const shift = await lockShift(client, auth.branchId, shiftId);
   if (!shift || shift.cashier_id !== auth.userId) throw shiftNotFound();

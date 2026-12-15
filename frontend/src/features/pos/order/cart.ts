@@ -1,4 +1,4 @@
-import { formatMoney, toPaisa } from '../money';
+import { formatMoney, fromPaisa, toPaisa } from '../money';
 import type {
   CartDealLine,
   CartItemLine,
@@ -123,13 +123,8 @@ export function fromPrice(item: SellingItem): Money | null {
 // ---------------------------------------------------------------------------
 // Money
 // ---------------------------------------------------------------------------
-export function paisaToMoney(paisa: bigint): Money {
-  const negative = paisa < 0n;
-  const value = negative ? -paisa : paisa;
-  return `${negative ? '-' : ''}${(value / 100n).toString()}.${(value % 100n).toString().padStart(2, '0')}`;
-}
-
-function paisaOf(price: Money | undefined): bigint | null {
+/** Paisa of a menu price; null when the price is missing or unreadable. */
+function pricePaisa(price: Money | undefined): bigint | null {
   return price === undefined ? null : toPaisa(price);
 }
 
@@ -152,21 +147,21 @@ export function menuPrices(index: MenuIndex): PriceOf {
 /** Line total in paisa from a price source; null when a price is missing. */
 function lineTotalWith(entry: CartEntry, priceOf: PriceOf): bigint | null {
   if (entry.kind === 'ITEM') {
-    let unit = paisaOf(priceOf(`size:${entry.sizeId}`));
+    let unit = pricePaisa(priceOf(`size:${entry.sizeId}`));
     if (unit === null) return null;
     for (const addonId of entry.addonIds) {
-      const price = paisaOf(priceOf(`addon:${addonId}`));
+      const price = pricePaisa(priceOf(`addon:${addonId}`));
       if (price === null) return null;
       unit += price;
     }
     return unit * BigInt(entry.quantity);
   }
-  const deal = paisaOf(priceOf(`deal:${entry.itemId}`));
+  const deal = pricePaisa(priceOf(`deal:${entry.itemId}`));
   if (deal === null) return null;
   let total = deal * BigInt(entry.quantity);
   for (const part of entry.parts) {
     for (const addonId of part.addonIds) {
-      const price = paisaOf(priceOf(`addon:${addonId}`));
+      const price = pricePaisa(priceOf(`addon:${addonId}`));
       if (price === null) return null;
       total += price * BigInt(part.quantity);
     }
@@ -260,7 +255,7 @@ export function describeEntry(entry: CartEntry, index: MenuIndex): EntryView {
   const before = lineTotalWith(entry, seenPrices(entry));
   const priceNote =
     current !== null && before !== null && current !== before
-      ? `Price changed: ${formatMoney(paisaToMoney(before))} → ${formatMoney(paisaToMoney(current))}`
+      ? `Price changed: ${formatMoney(fromPaisa(before))} → ${formatMoney(fromPaisa(current))}`
       : null;
   if (entry.kind === 'ITEM') {
     const found = index.sizes.get(entry.sizeId);
@@ -273,7 +268,7 @@ export function describeEntry(entry: CartEntry, index: MenuIndex): EntryView {
       detail: sizeName && item && item.sizes.length > 1 ? [sizeName] : [],
       addonNames: entry.addonIds.map(id => addonName(index, id)),
       instruction: entry.instruction,
-      total: current === null ? null : paisaToMoney(current),
+      total: current === null ? null : fromPaisa(current),
       priceNote,
       problem,
       scalable: true,
@@ -307,7 +302,7 @@ export function describeEntry(entry: CartEntry, index: MenuIndex): EntryView {
     detail,
     addonNames,
     instruction,
-    total: current === null ? null : paisaToMoney(current),
+    total: current === null ? null : fromPaisa(current),
     priceNote,
     problem,
     scalable: [...grouped.values()].every(choices => choices.length === 1),
@@ -323,7 +318,7 @@ export function cartTotal(entries: readonly CartEntry[], index: MenuIndex): Mone
   let total = 0n;
   const prices = menuPrices(index);
   for (const entry of entries) total += lineTotalWith(entry, prices) ?? 0n;
-  return paisaToMoney(total);
+  return fromPaisa(total);
 }
 
 // ---------------------------------------------------------------------------
@@ -366,11 +361,6 @@ export function partNeeds(part: SellingDealPart, dealQuantity: number): number {
   return part.quantity * dealQuantity;
 }
 
-/** Remaining to choose for a part (negative = too many). */
-export function partRemaining(part: SellingDealPart, dealQuantity: number, chosen: readonly Pick<DealPartChoice, 'quantity'>[]): number {
-  return partNeeds(part, dealQuantity) - chosen.reduce((total, choice) => total + choice.quantity, 0);
-}
-
 // ---------------------------------------------------------------------------
 // The request body (6.5 / 6.6)
 // ---------------------------------------------------------------------------
@@ -380,7 +370,7 @@ function cleanInstruction(text: string): string | null {
 }
 
 export function toCartLine(entry: CartEntry, index: MenuIndex): CartLine {
-  const total = paisaToMoney(lineTotalWith(entry, menuPrices(index)) ?? 0n);
+  const total = fromPaisa(lineTotalWith(entry, menuPrices(index)) ?? 0n);
   if (entry.kind === 'ITEM') {
     const line: CartItemLine = { kind: 'ITEM', size_id: entry.sizeId, quantity: entry.quantity, expected_line_total: total };
     if (entry.addonIds.length > 0) line.addon_ids = [...entry.addonIds];

@@ -1,28 +1,7 @@
 import type { BadgeTone } from '../../design-system/components';
-import { formatQuantity, formatSignedQuantity, karachiDayKey, unitLabel } from '../../lib/format';
+import { formatQuantity, formatSignedQuantity, isValidCalendarDate, unitLabel } from '../../lib/format';
 import { QUANTITY_INPUT_PATTERN, parseQuantity } from '../stock/quantity';
 import type { PurchaseOrderStatus } from './types';
-
-/** Today's business date in Asia/Karachi ("2026-12-09"), the same "today" the server uses. */
-export function todayBusinessDate(now: Date = new Date()): string {
-  return karachiDayKey(now);
-}
-
-function isLeapYear(year: number): boolean {
-  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-}
-
-/** Same check as the server's `isValidCalendarDate`: real day of month, year 0001–9999 (no year 0000). */
-export function isValidCalendarDate(value: string): boolean {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return false;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (year < 1 || year > 9999 || month < 1 || month > 12) return false;
-  const days = [31, isLeapYear(year) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1] ?? 0;
-  return day >= 1 && day <= days;
-}
 
 /**
  * Client copy of the server's business-date rules (purchase_date / order_date):

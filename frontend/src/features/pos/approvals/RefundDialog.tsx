@@ -4,7 +4,7 @@ import { ApiError } from '../../../lib/api-client';
 import { getCurrentShift, getOrderBill, refundBill } from '../api';
 import { describePosError } from '../messages';
 import { formatRs, fromPaisa, paisaOf, parseAmount } from '../money';
-import { karachiToday } from '../order/shared';
+import { karachiToday } from '../../../lib/format';
 import { RefundSlips } from '../pay/receipt/RefundSlip';
 import type { ApprovalRequest, Bill, BillPayment, Money, PayKind, PosOrder, Refund, RefundInput, RefundReceipt } from '../types';
 import { CancelPicker, cancellableLines } from './CancelDialog';

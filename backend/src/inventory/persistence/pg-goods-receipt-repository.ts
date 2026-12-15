@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
+import { assertSameRequest } from '../../platform/idempotency/idempotency.js';
 import type { GoodsReceiptRepository } from '../application/goods-receipt-repository.js';
 import type {
   GoodsReceipt, GoodsReceiptCounts, GoodsReceiptInput, GoodsReceiptLine, GoodsReceiptLineView, GoodsReceiptListQuery, GoodsReceiptSummary,
@@ -97,7 +98,7 @@ export class PgGoodsReceiptRepository implements GoodsReceiptRepository {
           [auth.branchId, auth.userId, idempotencyKey]);
         const saved = previous.rows[0];
         if (saved) {
-          if (saved.request_hash !== requestHash) throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'Idempotency-Key was already used with a different receipt');
+          assertSameRequest(saved.request_hash, requestHash, 'Idempotency-Key was already used with a different receipt');
           const result = await client.query<HeaderRow>(
             `SELECT ${HEADER_COLUMNS} FROM goods_receipt gr JOIN stock_location sl ON sl.id=gr.location_id WHERE gr.id=$1 AND sl.branch_id=$2`, [saved.receipt_id, auth.branchId]);
           const row = result.rows[0];

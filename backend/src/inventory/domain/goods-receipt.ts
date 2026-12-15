@@ -1,14 +1,10 @@
 import { z } from 'zod';
+import { positiveDecimalSchema } from '../../platform/validation/schemas.js';
 import { cursorParam, dateParam, limitParam, searchParam, timestampText } from './paging.js';
 import { isValidCalendarDate } from './purchase-record.js';
 
 // ADR-0009 (owner decisions 2026-09-27). Quantities and rates travel as
 // decimal strings end to end (never JSON numbers), matching NUMERIC(18,6).
-function positiveDecimalSchema(label: string) {
-  return z.string()
-    .regex(/^\d{1,12}(\.\d{1,6})?$/, `${label} must be a plain decimal string, e.g. "10" or "10.5"`)
-    .refine(value => Number(value) > 0, `${label} must be greater than 0`);
-}
 
 // Format and calendar validity are checked here; "not in the future" and
 // "not before opening stock" are checked in the database transaction against

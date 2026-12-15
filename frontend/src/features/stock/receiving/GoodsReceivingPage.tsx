@@ -33,7 +33,8 @@ import { useItemLookup } from '../item-lookup';
 import { locationPath } from '../locations-tree';
 import type { StockLocation } from '../types';
 import { listReceiptPage } from './api';
-import { formatPlainDate, todayKarachi } from './helpers';
+import { formatPlainDate } from './helpers';
+import { karachiToday, plural } from '../../../lib/format';
 import { usePackLookup } from './pack-lookup';
 import { ReceiptDetailDialog } from './ReceiptDetailDialog';
 import { RECEIPT_COLUMNS, ReceiptCards, ReceiptsTable } from './ReceiptsList';
@@ -55,10 +56,6 @@ const SOURCE_OPTIONS: { value: SourceFilter; label: string }[] = [
 const PAGE_TITLE = 'Goods receiving';
 const PAGE_DESCRIPTION =
   'Every supplier delivery received into a store, kitchen or freezer — direct or against a purchase order. Receipts are final; corrections are stock adjustments.';
-
-function plural(count: number, one: string, many: string) {
-  return `${count} ${count === 1 ? one : many}`;
-}
 
 /** Tiles from `X-Receipt-Summary` (the whole branch, whatever the filters); "—" until it arrives. */
 function receiptTiles(counts: GoodsReceiptCounts | null): SummaryTile[] {
@@ -144,7 +141,7 @@ function GoodsReceivingContent({ canCreate, canViewPurchaseOrders, canViewPacks 
   const packs = usePackLookup(canViewPacks && packsWanted);
   const [search, setSearch] = useState('');
   const [source, setSource] = useState<SourceFilter>('all');
-  const [today] = useState(() => todayKarachi());
+  const [today] = useState(() => karachiToday());
   const poParam = searchParams.get('po');
   // `/receiving?po=<id>` opens the form on that order; the dialog state is derived from the URL so a link always works.
   const [dialog, setDialog] = useState<DialogState | null>(null);

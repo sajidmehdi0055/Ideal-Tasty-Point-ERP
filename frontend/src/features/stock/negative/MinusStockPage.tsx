@@ -20,7 +20,8 @@ import { useMediaQuery } from '../../../lib/use-media-query';
 import { listNegativeBalances } from '../api';
 import { isBelowZero, pairKey, positionOf } from '../live-positions';
 import { MovementTypeTag } from '../components/Tags';
-import { describeStockError, formatDateTime } from '../format';
+import { formatDateTime } from '../../../lib/format';
+import { describeStockError } from '../format';
 import { ItemNameCode, QuantityText, SignedQuantity } from '../ledger/cells';
 import type { NegativeStockBalance } from '../types';
 
