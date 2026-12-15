@@ -432,3 +432,17 @@ GRANT INSERT (id, branch_id, payment_number, rider_id, shift_id, received_by, am
 GRANT INSERT (id, branch_id, order_id, printed_total, printed_by) ON pos_unpaid_print TO :"runtime_role";
 GRANT INSERT (refund_part_id) ON pos_customer_ledger TO :"runtime_role";
 GRANT INSERT (cancelled_total, discount_total), UPDATE (cancellation_id, writeoff_id) ON pos_rider_handover TO :"runtime_role";
+
+-- POS-6 (migration 202612210010_inventory_stock_from_sales,
+-- docs/engineering/pos-6-contract.md 2.3). Stamped by triggers (no grant):
+-- actor_role, created_at, created_tx, reversed_role, reversed_at,
+-- reversed_tx; the movement audit's actor of a sale movement is overwritten
+-- from its consumption. A take-back names only who and which session. No
+-- DELETE or TRUNCATE; sale_movement and sale_consumption_part are insert-only.
+GRANT SELECT ON sale_consumption, sale_consumption_part, sale_movement TO :"runtime_role";
+GRANT INSERT (id, branch_id, order_line_id, ready_seq, kind, cause, location_id, menu_item_size_id, quantity, movement_count, spare_id,
+  source_consumption_id, actor_id, session_id),
+  UPDATE (reversed_by, reversed_session_id) ON sale_consumption TO :"runtime_role";
+GRANT INSERT (consumption_id, part_no, target_kind, target_id, quantity, recipe_version_id) ON sale_consumption_part TO :"runtime_role";
+GRANT INSERT (movement_id, branch_id, consumption_id, direction, item_id, location_id, quantity_base, reverses_movement_id)
+  ON sale_movement TO :"runtime_role";
