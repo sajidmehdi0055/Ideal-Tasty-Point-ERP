@@ -1,5 +1,32 @@
 # Handoff Archive
 
+## POS-5 discounts, cancellations + spares, refunds, approvals, rider write-off, day report — fast-forwarded to main b30ead6
+
+Date: 2026-12-13 to 2026-12-15. Branch `feat/pos-5` (contract rev 1 2f8f2c0 → rev 3 + reconciliation after design reviews; backend + frontend built in parallel; integrated ecc02f1; review fixes edd6065..c1c62bd; main merged c52e3c7, b36e716 (PUR-2), b30ead6). Authority: owner-approved plan; owner answers PKQ-10, PKQ-11, PKQ-66 to PKQ-70; PKQ-71 / PKQ-80 open with DEFAULTs. Merge under AGENTS.md by the Master.
+
+## What
+
+- Migration `202612200010_pos_discounts_cancels_refunds` (renamed twice to stay above main's highest; SQL unchanged). **Upgrade:** close the business day first (`pre-update-check.sql`), run the migration, re-run `runtime-grants.sql`. Owner approval needed for `erp_local`.
+- Approvals: Cashier asks, approve-code holders (Owner/Manager) act directly with reason; an approval executes exactly what was asked (DB-checked); one waiting request per order; STALE by fingerprint; Mark stale; never on the lock screen.
+- Unpaid-bill prints recorded; discount, cancel or delivery-charge decrease after a print needs confirmation and is flagged in the report.
+- Refunds as numbered documents per payment part; card/JazzCash paid out as cash only with approval (Owner notified); never above the drawer; 7 business days and 7 Karachi days.
+- Spares: after-Ready cancel → spare; Use spare (no second deduction); unused spares wasted at day close; Ready take-back refused once a spare is involved.
+- Rider write-off (due time or explicit tick) creates rider debt; debt paid at any POS.
+- Day-close report (four sections, as-at, A4 / 80 mm / CSV with formula prefixing, customer.view privacy).
+- Live rows degrade instead of failing when long Urdu names push them over 1024 B; notification payloads clipped by bytes.
+- Platform: dine-in Send and day close lock the day FOR NO KEY UPDATE (deadlock fixed); POS write transactions retried up to 3 times on 40P01/40001.
+
+## Verification
+
+Backend 105 files / 1900 tests; frontend 126 files / 1461 tests; db:reference up to date; concurrency test repeated (0 failures in 1,800+ orders). Speed: day report for a 1,500-order day p95 ~204 ms; writes p95 < 40 ms; live < 60 ms.
+
+## Independent review
+
+- Design: FAIL → rev 2 FAIL (new theft path) → rev 3 PASS WITH NOTES + docs reconciliation. Build (money slice, two reviewers): QA FAIL (spare live row, payload, deadlock) and Security PASS WITH NOTES on ecc02f1 → fixes → combined re-check **PASS** on b36e716 (incl. PUR-2 drawer advance interplay: refund vs advance race, shift expected cash, day report counts each advance once) → merged-head check PASS on b30ead6. Reviewers are Claude agents like the implementers.
+- Notes: PUR-2's migration/contract comments still name 202612180010 as POS-5's number (history only); `STATION_ACCESS_REFUSED` dead case in frontend messages (harmless).
+
+---
+
 ## PUR-2 Purchaser advance, account, settlement, store matching — fast-forwarded to main 70bafb2
 
 Date: 2026-12-14. Branch `feat/pur-2` (contract 1aa83a6 → rev 2 7c6aed1 after owner answers → rev 3 27d700f after the Security design review; backend 5d06e1d..e55a85d and frontend 5550021 built in parallel; integration 0ea323d..225fcff; speed c02f83d, 70bafb2). Authority: owner-approved plan; owner answers PKQ-15, PKQ-16 (2026-12-14 02:16) and PKQ-83 (2026-12-14 13:36), given in the project chat. Merge under AGENTS.md by the Master.
