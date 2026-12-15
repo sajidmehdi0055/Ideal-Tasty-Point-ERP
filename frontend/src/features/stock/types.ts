@@ -45,6 +45,9 @@ export const MOVEMENT_TYPES = [
   // RCP-1 / PRD-0 (rcp-1-prd-0-contract 2.2, 8.8): an Upper Kitchen batch and its reversal.
   'PRODUCTION_OUTPUT',
   'PRODUCTION_REVERSAL',
+  // POS-6 (pos-6-contract 7.5, ADR-0025): a sale's deduction at the department location and its take-back.
+  'SALE',
+  'SALE_REVERSAL',
 ] as const;
 export type MovementType = (typeof MOVEMENT_TYPES)[number];
 
