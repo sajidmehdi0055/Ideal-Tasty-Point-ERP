@@ -235,7 +235,7 @@ describe('D-3: the allowed write and each trigger refusal (2.2, 17.4, 17.9, 17.1
       { 'idempotency-key': `k-${randomUUID()}` });
     expect(cancelled.statusCode, cancelled.body).toBe(201);
     const spare = cancelled.json().cancellation.lines[0].spare_id as string;
-    const spareKind = { kind: 'FROM_SPARE', cause: 'SPARE', spare, source: srcId, count: 0, moves: [] as [string, string][], parts: [] as Write['parts'] };
+    const spareKind = { kind: 'FROM_SPARE', cause: 'SPARE', spare, source: srcId, count: 0, moves: [] as [string, string][], parts: [] as NonNullable<Write['parts']> };
     expect(await ok(o, spareKind)).toMatch(/^SALE_SPARE_INVALID: no use of spare/);
     const useSpare = async (c: PoolClient) => {
       await c.query(`INSERT INTO pos_spare_use (id, branch_id, spare_id, line_id, ready_seq, quantity, used_by)
