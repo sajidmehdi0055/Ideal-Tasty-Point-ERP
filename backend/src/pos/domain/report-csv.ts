@@ -108,6 +108,20 @@ export function reportCsv(report: DayReport, section: ReportSection, seesCustome
       rows.push([text('RIDER_WRITEOFF'), num(w.writeoff_number), num(null), text(w.rider.name), num(w.total), text(w.reason), text(w.written_by_name), text(null),
         text(w.before_due_confirmed ? 'BEFORE_DUE' : null), text(w.created_at), text(null)]);
     }
+    // POS-6 (7.4) "Department links and moves": in the actions section, its fixed columns (what = the change, requested_by = who).
+    const links = report.stock_links;
+    for (const x of links.first_links) {
+      rows.push([text('DEPARTMENT_FIRST_LINK'), num(null), num(null), text(`${x.department_name}: ${x.location_name}`), num(null), text(null), text(x.by_name),
+        text(null), text(null), text(x.at), text(null)]);
+    }
+    for (const x of links.link_changes) {
+      rows.push([text('DEPARTMENT_LINK_CHANGE'), num(null), num(null), text(`${x.department_name}: ${x.from_location_name ?? 'none'} -> ${x.to_location_name ?? 'none'}`),
+        num(null), text(null), text(x.by_name), text(null), text(null), text(x.at), text(null)]);
+    }
+    for (const x of links.item_moves) {
+      rows.push([text('ITEM_DEPARTMENT_MOVE'), num(null), num(null), text(`${x.item_name}: ${x.from_department_name} -> ${x.to_department_name}`), num(null),
+        text(null), text(x.by_name), text(null), text(null), text(x.at), text(null)]);
+    }
     for (const r of a.approvals) {
       rows.push([text(`APPROVAL_${r.kind}`), num(r.request_number), num(r.order_number), text(r.decision_note), num(r.amount), text(r.reason), text(r.requested_by_name),
         text(r.decided_by_name), text(r.status), text(r.created_at), text(null)]);

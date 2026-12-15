@@ -87,3 +87,9 @@ export function ageText(iso: string, now: number = Date.now()): string {
   if (hours < 48) return `${hours} h ago`;
   return `${Math.floor(hours / 24)} days ago`;
 }
+
+/** POS-6 7.1: why a Ready line deducted nothing ("Sold without recipe"). */
+export const SOLD_KIND_LABELS: Record<'NO_RECIPE' | 'NO_LOCATION', string> = {
+  NO_RECIPE: 'No recipe',
+  NO_LOCATION: 'Department not linked',
+};

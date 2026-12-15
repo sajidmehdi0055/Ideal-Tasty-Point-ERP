@@ -3,10 +3,11 @@ import { hasPermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import type { ApprovalKind, ApprovalStatus, Cancellation, CancelStage, Discount, Spare } from '../domain/approval-types.js';
 import { money } from '../domain/bill-math.js';
-import type { DayReport, SalesRow } from '../domain/report-types.js';
+import type { DayReport, SalesRow, StockLinks } from '../domain/report-types.js';
 import { paisa } from '../domain/schemas.js';
 import { readDiscounts, readRefunds, readSpares, rupees } from './pos5-sql.js';
-import { REPORT_SQL, type ReportStatement } from './report-sql.js';
+import { REPORT_SQL, STOCK_LINKS_SQL, type ReportStatement } from './report-sql.js';
+import { readLocationNames } from '../../inventory/application/location-read-contract.js';
 import { readWriteoffs } from './rider-writeoff.js';
 import { ts } from './sql-time.js';
 
@@ -69,6 +70,7 @@ export async function dayReport(pool: Pool, auth: AuthContext, dayIdAsked: strin
     const results = {} as Record<ReportStatement, Row[]>;
     for (const name of Object.keys(REPORT_SQL) as ReportStatement[]) results[name] = await run(name);
     const report = await assemble(client, auth, dayId, results);
+    report.stock_links = await stockLinks(client, auth, dayId);
     await client.query('COMMIT');
     return report;
   } catch (error) {
@@ -77,6 +79,34 @@ export async function dayReport(pool: Pool, auth: AuthContext, dayIdAsked: strin
   } finally {
     client.release();
   }
+}
+
+/** 7.4: first links (no link before), link changes (incl. unlinking) and item department moves, oldest first; location names through Inventory's read contract. */
+async function stockLinks(client: PoolClient, auth: AuthContext, dayId: string): Promise<StockLinks> {
+  const rows = (await client.query<{ entity_type: string; entity_id: string; actor_id: string; occurred_at: Date; name: string | null;
+    before_location_id: string | null; after_location_id: string | null; before_department_name: string | null; after_department_name: string | null }>({
+    name: 'pos6-report-stock-links', text: STOCK_LINKS_SQL, values: [dayId, auth.branchId],
+  })).rows;
+  const locations = await readLocationNames(client, rows.filter(r => r.entity_type === 'DEPARTMENT')
+    .flatMap(r => [r.before_location_id, r.after_location_id]).filter((id): id is string => id !== null), auth.branchId);
+  const users = await names(client, 'app_user', rows.map(r => r.actor_id));
+  const result: StockLinks = { first_links: [], link_changes: [], item_moves: [] };
+  for (const r of rows) {
+    const at = iso(r.occurred_at)!;
+    const by = users.get(r.actor_id) ?? '';
+    if (r.entity_type === 'ITEM') {
+      result.item_moves.push({ menu_item_id: r.entity_id, item_name: r.name ?? '', from_department_name: r.before_department_name ?? '',
+        to_department_name: r.after_department_name ?? '', at, by_name: by });
+    } else if (r.before_location_id === null && r.after_location_id !== null) {
+      result.first_links.push({ department_id: r.entity_id, department_name: r.name ?? '', location_id: r.after_location_id,
+        location_name: locations.get(r.after_location_id) ?? '', at, by_name: by });
+    } else {
+      result.link_changes.push({ department_id: r.entity_id, department_name: r.name ?? '',
+        from_location_name: r.before_location_id === null ? null : locations.get(r.before_location_id) ?? '',
+        to_location_name: r.after_location_id === null ? null : locations.get(r.after_location_id) ?? '', at, by_name: by });
+    }
+  }
+  return result;
 }
 
 async function assemble(client: PoolClient, auth: AuthContext, dayId: string, r: Record<ReportStatement, Row[]>): Promise<DayReport> {
@@ -295,7 +325,7 @@ async function assemble(client: PoolClient, auth: AuthContext, dayId: string, r:
       id: head.id, business_date: head.business_date, status: head.status, opened_at: head.opened_at, closed_at: head.closed_at,
       opened_by_name: head.opened_by_name, closed_by_name: head.closed_by_name, as_at: head.as_at,
     },
-    sales, money: moneySection, actions, items,
+    sales, money: moneySection, actions, items, stock_links: { first_links: [], link_changes: [], item_moves: [] },
     outstanding: {
       riders: riderRows, riders_total: money(riderRows.reduce((sum, x) => sum + paisa(x.total), 0n)),
       credit: {

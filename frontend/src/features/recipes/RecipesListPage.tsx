@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Badge, EmptyState, ErrorState, LoadingState, LoadMore, NoAccessState, PageIntro, SearchField, Select } from '../../design-system/components';
 import { useCan, useCurrentUser } from '../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
@@ -9,9 +9,11 @@ import { useDebouncedValue, usePagedList } from '../../lib/paging';
 import { safeStorageGet, safeStorageSet } from '../../lib/safe-storage';
 import { listPlaces } from '../pos/api';
 import { useNotifications } from '../notifications/NotificationsProvider';
-import { getRecipeSummary, listRecipeChanges, listRecipes } from './api';
+import { presetRange, rangeQuery } from '../stock/sales-usage/range';
+import { getRecipeSummary, listRecipeChanges, listRecipes, listSoldWithoutRecipe } from './api';
 import { describeRecipeError, roleLabel, STATUS_TONES, targetTitle } from './messages';
 import { RecipeReviewDialog } from './RecipeReview';
+import { SoldWithoutRecipe } from './SoldWithoutRecipe';
 import type { RecipeChangeRow, RecipeListRow, RecipeState, RecipeSummary, RecipeTargetKind } from './types';
 
 /**
@@ -22,6 +24,8 @@ import type { RecipeChangeRow, RecipeListRow, RecipeState, RecipeSummary, Recipe
  * and, for `recipe.manage` holders who are not Owners, My changes (the
  * proposer learns the decision there, PKQ-74); department, server search,
  * "Show switched-off items"; paged 50 with "Load more"; ↑ ↓ Enter.
+ * POS-6 (pos-6-contract 11): a third tab "Sold without recipe" (`?tab=sold`)
+ * with a badge of its default answer's `total_lines` when > 0.
  */
 export function RecipesListPage() {
   const can = useCan();
@@ -59,6 +63,28 @@ function RecipesScreen() {
   const [search, setSearch] = useState('');
   const [showOff, setShowOff] = useState(false);
   const term = useDebouncedValue(search.trim(), 250);
+  const [params, setParams] = useSearchParams();
+  const sold = params.get('tab') === 'sold';
+  const [soldTotal, setSoldTotal] = useState<number | null>(null);
+  const onSoldTotal = useCallback((total: number) => setSoldTotal(total), []);
+
+  // POS-6: the "Sold without recipe" badge — the tab's default answer (7 days, all reasons, fixed hidden).
+  // While the tab is open it reports the same figure itself. A failed read shows no badge.
+  useEffect(() => {
+    if (sold) return undefined;
+    const span = rangeQuery(presetRange('WEEK'));
+    if ('error' in span) return undefined;
+    let ignore = false;
+    listSoldWithoutRecipe(span).then(
+      value => {
+        if (!ignore) setSoldTotal(value.total_lines);
+      },
+      () => {},
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [sold]);
 
   useEffect(() => {
     let ignore = false;
@@ -152,53 +178,73 @@ function RecipesScreen() {
             key={option}
             type="button"
             role="tab"
-            aria-selected={kind === option}
-            onClick={() => setKind(option)}
-            className={`-mb-px border-b-2 px-3 py-2 text-[13.5px] font-semibold ${kind === option ? 'border-action text-ink' : 'border-transparent text-ink-secondary hover:text-ink'}`}
+            aria-selected={!sold && kind === option}
+            onClick={() => {
+              setKind(option);
+              if (sold) setParams({});
+            }}
+            className={`-mb-px border-b-2 px-3 py-2 text-[13.5px] font-semibold ${!sold && kind === option ? 'border-action text-ink' : 'border-transparent text-ink-secondary hover:text-ink'}`}
           >
             {option === 'SIZE' ? 'Sizes' : 'Add-ons'}
           </button>
         ))}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={sold}
+          onClick={() => setParams({ tab: 'sold' })}
+          className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-[13.5px] font-semibold ${sold ? 'border-action text-ink' : 'border-transparent text-ink-secondary hover:text-ink'}`}
+        >
+          Sold without recipe
+          {soldTotal !== null && soldTotal > 0 ? (
+            <span data-testid="sold-badge">
+              <Badge tone="danger">{soldTotal}</Badge>
+            </span>
+          ) : null}
+        </button>
       </div>
-      <div className="flex flex-wrap items-end gap-3">
-        <div role="group" aria-label="Show" className="flex flex-wrap gap-1.5">
-          {chips.map(entry => (
-            <button
-              key={entry.id}
-              type="button"
-              aria-pressed={chip === entry.id}
-              onClick={() => pick(entry.id)}
-              className={`min-h-9 rounded-full border px-3.5 text-[13px] font-semibold ${
-                chip === entry.id ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink hover:bg-canvas-hover'
-              }`}
-            >
-              {entry.label}
-            </button>
-          ))}
+      {sold ? <SoldWithoutRecipe onDefaultTotal={onSoldTotal} /> : null}
+      {!sold ? (
+        <div className="flex flex-wrap items-end gap-3">
+          <div role="group" aria-label="Show" className="flex flex-wrap gap-1.5">
+            {chips.map(entry => (
+              <button
+                key={entry.id}
+                type="button"
+                aria-pressed={chip === entry.id}
+                onClick={() => pick(entry.id)}
+                className={`min-h-9 rounded-full border px-3.5 text-[13px] font-semibold ${
+                  chip === entry.id ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink hover:bg-canvas-hover'
+                }`}
+              >
+                {entry.label}
+              </button>
+            ))}
+          </div>
+          {chip !== 'MINE' ? (
+            <>
+              {kind === 'SIZE' && departments.length > 0 ? (
+                <div className="w-[190px]">
+                  <Select label="Department" options={[{ value: '', label: 'All departments' }, ...departments]} value={department} onChange={event => setDepartment(event.target.value)} />
+                </div>
+              ) : null}
+              <SearchField
+                label="Search recipes"
+                placeholder="Item, size or code"
+                value={search}
+                onChange={event => setSearch(event.target.value)}
+                onClear={() => setSearch('')}
+                className="w-[260px]"
+              />
+              <label className="flex h-10 items-center gap-2 text-[13px] font-semibold text-ink">
+                <input type="checkbox" checked={showOff} onChange={event => setShowOff(event.target.checked)} className="h-4 w-4 accent-action" />
+                Show switched-off items
+              </label>
+            </>
+          ) : null}
         </div>
-        {chip !== 'MINE' ? (
-          <>
-            {kind === 'SIZE' && departments.length > 0 ? (
-              <div className="w-[190px]">
-                <Select label="Department" options={[{ value: '', label: 'All departments' }, ...departments]} value={department} onChange={event => setDepartment(event.target.value)} />
-              </div>
-            ) : null}
-            <SearchField
-              label="Search recipes"
-              placeholder="Item, size or code"
-              value={search}
-              onChange={event => setSearch(event.target.value)}
-              onClear={() => setSearch('')}
-              className="w-[260px]"
-            />
-            <label className="flex h-10 items-center gap-2 text-[13px] font-semibold text-ink">
-              <input type="checkbox" checked={showOff} onChange={event => setShowOff(event.target.checked)} className="h-4 w-4 accent-action" />
-              Show switched-off items
-            </label>
-          </>
-        ) : null}
-      </div>
-      {chip === null ? (
+      ) : null}
+      {sold ? null : chip === null ? (
         <LoadingState label="Loading recipes…" rows={5} />
       ) : chip === 'MINE' ? (
         <MyChanges />

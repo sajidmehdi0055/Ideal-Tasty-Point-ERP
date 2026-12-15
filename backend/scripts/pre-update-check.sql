@@ -81,3 +81,15 @@ SELECT to_regclass('pos_rider') IS NOT NULL AND to_regclass('pos_discount') IS N
 SELECT 'A business day is open: close it in POS (Business days) before this update' AS problem
   FROM pos_business_day WHERE status = 'OPEN' LIMIT 1;
 \endif
+
+-- POS-6 upgrade (pos-6-contract.md 17 item 2, review MAJOR-2): the POS-6 migration (202612210010)
+-- refuses while a business day or a spare is OPEN, so no spare can name a Ready made before
+-- stock from sales existed (the day close wastes the open spares). Read-only. Skipped once
+-- POS-6 is installed (sale_consumption exists) and on a database without POS-5 (no pos_spare).
+SELECT to_regclass('pos_spare') IS NOT NULL AND to_regclass('sale_consumption') IS NULL AS itp_needs_closed_day_pos6 \gset
+\if :itp_needs_closed_day_pos6
+SELECT 'A business day is open: close it in POS (Business days) before this update' AS problem
+  FROM pos_business_day WHERE status = 'OPEN' LIMIT 1;
+SELECT 'A spare is still open: close the business day in POS (Business days) before this update' AS problem
+  FROM pos_spare WHERE status = 'OPEN' LIMIT 1;
+\endif

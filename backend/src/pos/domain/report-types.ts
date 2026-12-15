@@ -64,5 +64,13 @@ export interface DayReport {
     credit: { customers_owing: number; outstanding: Money; customers_advance: number; advance: Money;     // as at as_at
               today: { customer_id: string; name: string; charged: Money; collected: Money; reversed: Money }[] };   // customer.view: names; else totals only
   };
+  /** POS-6 (pos-6-contract.md 7.4): the day's first department links, link changes and item department moves (menu_audit). */
+  stock_links: StockLinks;
   server_time: string;
+}
+
+export interface StockLinks {
+  first_links: { department_id: string; department_name: string; location_id: string; location_name: string; at: string; by_name: string }[];
+  link_changes: { department_id: string; department_name: string; from_location_name: string | null; to_location_name: string | null; at: string; by_name: string }[];
+  item_moves: { menu_item_id: string; item_name: string; from_department_name: string; to_department_name: string; at: string; by_name: string }[];
 }

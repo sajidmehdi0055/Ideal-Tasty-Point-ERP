@@ -121,3 +121,17 @@ export interface RecipeSaveBody {
 export interface RecipeSaveResult { outcome: 'ACTIVE' | 'PENDING'; version: RecipeVersion; recipe: RecipeDetail }
 
 export interface DecisionBody { decision: 'APPROVE' | 'REJECT'; note?: string }   // note 1 … 300
+
+/**
+ * POS-6 "Sold without recipe" (docs/engineering/pos-6-contract.md 7.1, R-89):
+ * `GET /api/inventory/sales-without-recipe`, shapes copied from the contract.
+ */
+export interface SoldWithoutRecipeRow {
+  kind: 'NO_RECIPE' | 'NO_LOCATION';
+  target_kind: 'SIZE' | 'ADDON';              // NO_LOCATION rows are by size
+  target_id: string; item_name: string; size_name: string; department_name: string | null;   // names from pos_menu_recipe_target (current)
+  lines: number; quantity: number;            // Ready lines and units in the range (reversed consumptions excluded)
+  first_at: string; last_at: string;
+  has_recipe_now: boolean;                     // an ACTIVE version exists now
+}
+export interface SoldWithoutRecipe { from: string; to: string; rows: SoldWithoutRecipeRow[]; total_lines: number }

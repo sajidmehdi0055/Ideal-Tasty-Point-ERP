@@ -5,14 +5,14 @@ import { ApiError } from '../../../lib/api-client';
 import { useCurrentUser } from '../../../lib/auth';
 import { can } from '../../../lib/auth-types';
 import { formatTime } from '../../../lib/format';
-import { closeDay, getBillSettings, getDayReport, listDays, startDay, withdrawApprovalRequest } from '../api';
+import { closeDay, getBillSettings, getDayReport, getDepartmentCounts, listDays, startDay, withdrawApprovalRequest } from '../api';
 import { KIND_LABELS } from '../approvals/parts';
 import { PrintPortal } from '../pay/receipt/print';
 import { DaySummary80 } from '../reports/DaySummary80';
 import { describePosError } from '../messages';
 import { formatMoney, formatRs, paisaOf } from '../money';
 import { carriedFrom, sumMoney } from '../riders/rider-math';
-import { isFullApprovalRequest, type ApprovalRequest, type BusinessDay, type DayCloseBlockers, type PendingApprovalBrief, type PosOrder, type PosOrderRow, type RidersOut, type RidersOutConfirm, type ShiftSummary, type Spare } from '../types';
+import { isFullApprovalRequest, type ApprovalRequest, type BusinessDay, type DayCloseBlockers, type DepartmentCountState, type PendingApprovalBrief, type PosOrder, type PosOrderRow, type RidersOut, type RidersOutConfirm, type ShiftSummary, type Spare } from '../types';
 import { useHandOver } from './HandOver';
 import { ORDER_TYPE_LABELS, orderLabel, shortDate } from './shared';
 
@@ -36,6 +36,11 @@ import { ORDER_TYPE_LABELS, orderLabel, shortDate } from './shared';
  * each rider, and the close then sends `riders_out_confirm` = the
  * `riders_out.confirm` figures shown, unchanged (with `out_digest`). A Cashier
  * reads "A Manager or the Owner can close the day with riders out".
+ *
+ * POS-6 (pos-6-contract 7.3, 11; R-108): on open, beside the day read, the
+ * department locations' count state of this business day; a calm reminder of
+ * the ones not counted ("count after the kitchen closes"). Names and state
+ * only, never a quantity; it never disables Close; a failed read shows nothing.
  */
 export function useStartDay(onStarted: (day: BusinessDay) => void): { start: () => void; starting: boolean } {
   const toast = useToast();
@@ -93,6 +98,19 @@ export function CloseDayDialog({
       page => {
         const fresh = page.rows.find(row => row.id === day.id);
         if (!ignore && fresh) setShown(fresh);
+      },
+      () => {},
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [day.id]);
+  const [counts, setCounts] = useState<DepartmentCountState[]>([]);
+  useEffect(() => {
+    let ignore = false;
+    getDepartmentCounts(day.id).then(
+      answer => {
+        if (!ignore) setCounts(answer.locations);
       },
       () => {},
     );
@@ -191,6 +209,7 @@ export function CloseDayDialog({
           <p>
             Business day {shortDate(shown.business_date)} · {shown.order_count} {shown.order_count === 1 ? 'order' : 'orders'}.
           </p>
+          {counts.length > 0 ? <CountReminder locations={counts} /> : null}
           {problem ? (
             <p role="alert" className="font-medium text-danger-700">
               {problem}
@@ -619,6 +638,35 @@ function PendingRequests({
           {problem}
         </p>
       ) : null}
+    </section>
+  );
+}
+
+const COUNT_STATE_LABELS: Record<NonNullable<DepartmentCountState['count']>['status'], string> = {
+  COUNTING: 'Counting',
+  SUBMITTED: 'Waiting for review',
+  FINALISED: 'Finalised',
+};
+
+/** POS-6 (7.3, 11): "Not counted today: Pizza, Juice — count after the kitchen closes", then each location's state. */
+function CountReminder({ locations }: { locations: DepartmentCountState[] }) {
+  const missing = locations.filter(location => location.count === null);
+  return (
+    <section className="flex flex-col gap-1 rounded-control border border-line bg-canvas-muted px-3 py-2" aria-label="Department counts today" data-testid="count-reminder">
+      <p className="font-semibold text-ink">
+        {missing.length > 0
+          ? `Not counted today: ${missing.map(location => location.location_name).join(', ')} — count after the kitchen closes.`
+          : 'Every department location has a count today.'}
+      </p>
+      <ul className="flex flex-col text-[12.5px]">
+        {locations.map(location => (
+          <li key={location.location_id} data-testid={`count-state-${location.location_id}`}>
+            {location.location_name}
+            {location.department_names.length > 0 && location.department_names.join(', ') !== location.location_name ? ` (${location.department_names.join(', ')})` : ''}:{' '}
+            {location.count ? `${COUNT_STATE_LABELS[location.count.status]} · ${location.count.count_number}` : 'not counted'}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

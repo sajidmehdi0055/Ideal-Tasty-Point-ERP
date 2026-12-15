@@ -1,6 +1,6 @@
 # PUR-1 contract: Purchaser role, assigned purchase orders, record a purchase with the bill photo
 
-> **Removed 2026-12-15 (owner, PKQ-86):** this slice was taken out of the software with its tables (migration 202612210010). History only. See ../decisions/2026-12-15-remove-purchaser-module.md.
+> **Removed 2026-12-15 (owner, PKQ-86):** this slice was taken out of the software with its tables (migration 202612220010). History only. See ../decisions/2026-12-15-remove-purchaser-module.md.
 
 Status: **DESIGN + CONTRACT for the parallel build** (Backend, Frontend). Nothing here is built yet.
 Date: 2026-12-13. Author: Architect / DB agent for the Master. Branch `feat/pur-1` (from main ab573cf: Inventory modules, notifications, live data, POS-1 … POS-3).

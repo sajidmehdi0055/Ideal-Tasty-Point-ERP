@@ -25,6 +25,8 @@ describe('Goods Receiving and Stock Transfers in the shell (Phase 2E / 2F)', () 
       'Stock Ledger',
       'Goods Receiving',
       'Stock Transfers',
+      // POS-6: the department-location report (stock.view).
+      'Sales usage',
     ]);
     expect(stock(['receipt.view'])).toEqual(['Goods Receiving']);
     expect(stock(['transfer.view'])).toEqual(['Stock Transfers']);
@@ -43,7 +45,7 @@ describe('Goods Receiving and Stock Transfers in the shell (Phase 2E / 2F)', () 
     expect(labels('STORE_KEEPER')).toEqual(['Item Master', 'Stock Locations', 'Stock Transfers']);
     // Extra screens an Owner grants to a Kitchen user do appear.
     expect(navSectionsFor([...kitchen, 'stock.view'], 'KITCHEN').flatMap(section => section.items.map(item => item.label)))
-      .toEqual(['Stock Ledger', 'Stock Transfers']);
+      .toEqual(['Stock Ledger', 'Stock Transfers', 'Sales usage']);
   });
 
   it('has titles and breadcrumbs for /receiving and /transfers', () => {

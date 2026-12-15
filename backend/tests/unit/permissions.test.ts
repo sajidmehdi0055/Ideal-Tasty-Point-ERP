@@ -47,7 +47,7 @@ const ADR_ORDER = [
   'kds.ticket.view', 'kds.ticket.ready',
   'users.manage', 'data.import',
 ];
-/** The codes of the removed Purchaser module (PUR-1 4.2, PUR-2 4.1; owner decision 2026-12-15, migration 202612210010). */
+/** The codes of the removed Purchaser module (PUR-1 4.2, PUR-2 4.1; owner decision 2026-12-15, migration 202612220010). */
 const REMOVED_PURCHASER_CODES = ['po.assign', 'purchaser.po.view', 'purchaser.purchase.record', 'purchaser.price.view', 'purchaser.stock.view',
   'purchaser.purchase.view_all', 'purchaser.purchase.manage', 'purchaser.account.own', 'purchaser.expense.record', 'purchaser.account.view_all',
   'purchaser.advance.give', 'purchaser.account.settle', 'purchaser.match.view', 'purchaser.match.review', 'purchaser.advance.drawer'];
@@ -152,12 +152,12 @@ describe('permission catalog (ADR-0015)', () => {
     expect(seeded.sort()).toEqual([...GRANTABLE_CODES].sort());
   });
 
-  it('Purchaser removed (202612210010): no code of it in the catalog; its Up deletes every grant PUR-1 / PUR-2 seeded', () => {
+  it('Purchaser removed (202612220010): no code of it in the catalog; its Up deletes every grant PUR-1 / PUR-2 seeded', () => {
     expect(ALL_PERMISSION_CODES.filter(code => REMOVED_PURCHASER_CODES.includes(code) || code.startsWith('purchaser.'))).toEqual([]);
     const pur = ['202612170010_purchaser_pur1.sql', '202612190010_purchaser_pur2.sql'];
     const seeded = [...new Set(['MANAGER', 'PURCHASER', 'CASHIER', 'STORE_KEEPER', 'KITCHEN', 'STATION'].flatMap(role => seededFor(role, pur)))];
     expect(seeded.sort()).toEqual([...REMOVED_PURCHASER_CODES].sort());
-    const up = readFileSync(resolve('migrations', '202612210010_remove_purchaser.sql'), 'utf8').split('-- Down Migration')[0]!;
+    const up = readFileSync(resolve('migrations', '202612220010_remove_purchaser.sql'), 'utf8').split('-- Down Migration')[0]!;
     const deletes = [...up.matchAll(/DELETE FROM (role_permission|user_permission_override) WHERE[^;]*;/g)];
     expect(deletes.map(m => m[1]).sort()).toEqual(['role_permission', 'user_permission_override']);
     for (const [statement] of deletes) {
@@ -478,6 +478,9 @@ const INVENTORY_ROUTES: { method: 'GET' | 'POST' | 'PATCH' | 'PUT'; url: string;
   { method: 'GET', url: '/api/inventory/batches', code: 'production.batch.view' },
   { method: 'GET', url: `/api/inventory/batches/${ID}`, code: 'production.batch.view' },
   { method: 'GET', url: '/api/inventory/batch-items', code: 'production.batch.record' },
+  // POS-6 (pos-6-contract.md 7.1, 7.2)
+  { method: 'GET', url: '/api/inventory/sales-without-recipe', code: 'recipe.view' },
+  { method: 'GET', url: '/api/inventory/sales-usage', code: 'stock.view' },
 ];
 const routeAllows = (route: { code: string | string[]; all?: true }, granted: Set<string>) => {
   const codes = Array.isArray(route.code) ? route.code : [route.code];

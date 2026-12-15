@@ -4,13 +4,13 @@ import { describe, expect, it } from 'vitest';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 
 /**
- * 202612210010_remove_purchaser (owner decision 2026-12-15: the Purchaser module and its tables go). On a database with
+ * 202612220010_remove_purchaser (owner decision 2026-12-15: the Purchaser module and its tables go). On a database with
  * every migration: Up drops every PUR-1 / PUR-2 table, column, function and grant, keeps the shared value lists, the
  * Purchaser users, item_master.name_ur and history; Down recreates the PUR-1 / PUR-2 objects empty; Up / Down / Up
  * leave the schema byte for byte the same. Rows written while PUR-1 / PUR-2 existed are removed by Up (purchaser
  * data, live rows, grants), except the user and other modules' rows.
  */
-const MIGRATION = '202612210010_remove_purchaser';
+const MIGRATION = '202612220010_remove_purchaser';
 const HASH = 'scrypt$16384$8$1$c2FsdHNhbHRzYWx0c2FsdA==$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g=';
 
 async function fingerprint(admin: Pool, schema: string): Promise<string[]> {

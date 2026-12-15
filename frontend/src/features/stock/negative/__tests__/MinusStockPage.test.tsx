@@ -104,7 +104,7 @@ describe('Minus stock (ADR-0018 D-03)', () => {
   it('is in the Stock group only with stock.negative.view, with its breadcrumb', () => {
     const stock = (permissions: string[]) =>
       navSectionsFor(permissions).find(section => section.label === 'Stock')?.items.map(item => item.label) ?? [];
-    expect(stock(NEGATIVE_VIEW)).toEqual(['Stock Locations', 'Stock Ledger', 'Minus stock']);
+    expect(stock(NEGATIVE_VIEW)).toEqual(['Stock Locations', 'Stock Ledger', 'Minus stock', 'Sales usage']);
     expect(stock(['stock.view', 'location.view', 'item.view'])).not.toContain('Minus stock');
     expect(stock(defaultPermissions('MANAGER'))).toContain('Minus stock');
     expect(stock(defaultPermissions('OWNER'))).toContain('Minus stock');

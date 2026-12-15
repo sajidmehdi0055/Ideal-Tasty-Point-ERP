@@ -12,6 +12,8 @@ import type {
   RecipeTarget,
   RecipeVersion,
   RecipeVersionSummary,
+  SoldWithoutRecipe,
+  SoldWithoutRecipeRow,
 } from '../types';
 import type { RecipeRate } from '../api';
 
@@ -170,6 +172,22 @@ export function batchRow(overrides: Partial<BatchRow> = {}): BatchRow {
   };
 }
 
+/** POS-6 7.1 (docs/engineering/pos-6-contract.md): "Sold without recipe" answers. */
+export const SOLD_NO_RECIPE: SoldWithoutRecipeRow = {
+  kind: 'NO_RECIPE', target_kind: 'SIZE', target_id: 'size-tikka-s', item_name: 'Tikka Pizza', size_name: 'Small', department_name: 'Pizza',
+  lines: 7, quantity: 9, first_at: '2026-12-14T07:10:00.000Z', last_at: '2026-12-15T09:30:00.000Z', has_recipe_now: false,
+};
+export const SOLD_ADDON: SoldWithoutRecipeRow = {
+  kind: 'NO_RECIPE', target_kind: 'ADDON', target_id: 'addon-cheese', item_name: 'Extras', size_name: 'Extra cheese', department_name: null,
+  lines: 3, quantity: 3, first_at: '2026-12-15T08:00:00.000Z', last_at: '2026-12-15T08:40:00.000Z', has_recipe_now: true,
+};
+export const SOLD_NO_LOCATION: SoldWithoutRecipeRow = {
+  kind: 'NO_LOCATION', target_kind: 'SIZE', target_id: 'size-juice', item_name: 'Mango Juice', size_name: 'Regular', department_name: 'Juice',
+  lines: 2, quantity: 2, first_at: '2026-12-15T06:00:00.000Z', last_at: '2026-12-15T06:20:00.000Z', has_recipe_now: false,
+};
+export const SOLD: SoldWithoutRecipe = { from: '2026-12-08T19:00:00.000Z', to: '2026-12-15T10:00:00.000Z', rows: [SOLD_NO_RECIPE, SOLD_ADDON, SOLD_NO_LOCATION], total_lines: 12 };
+export const SOLD_EMPTY: SoldWithoutRecipe = { ...SOLD, rows: [], total_lines: 0 };
+
 /** Default handlers for every route of 8.3, 8.4 and 8.8 (a test replaces what it checks). */
 export function rcpRoutes(routes: Record<string, RouteHandler> = {}): Record<string, RouteHandler> {
   return {
@@ -186,6 +204,7 @@ export function rcpRoutes(routes: Record<string, RouteHandler> = {}): Record<str
     'GET /api/inventory/pack-variants': ({ url }) => json(url.searchParams.get('item_id') === 'item-box' ? [PACK_BOX10] : []),
     'GET /api/inventory/batch-items': () => json(BATCH_ITEMS),
     'GET /api/inventory/batches': () => json([batchRow()]),
+    'GET /api/inventory/sales-without-recipe': () => json(SOLD_EMPTY),
     ...routes,
   };
 }

@@ -27,6 +27,7 @@ export function registerPosOrderRoutes(
   /* Business day (6.4). */
   app.post('/api/pos/days/start', async (request, reply) => reply.code(201).send(await orders.startDay(await auth(request), request.body)));
   app.post<IdParams>('/api/pos/days/:id/close', async request => orders.closeDay(await auth(request), request.params.id, request.body));
+  app.get<IdParams>('/api/pos/days/:id/department-counts', async request => orders.departmentCounts(await auth(request), request.params.id));
   app.get('/api/pos/days', async (request, reply) => sendPage(reply, await orders.listDays(await auth(request), request.query)));
 
   /* Orders (6.5 – 6.8). */

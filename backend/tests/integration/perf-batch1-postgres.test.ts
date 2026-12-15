@@ -159,7 +159,7 @@ describe('Performance batch 1 (real PostgreSQL)', () => {
         expect(await get(`item_id=${item.id}&date_from=${day}&date_to=${day}`)).toHaveLength(3);
         expect(await get(`item_id=${item.id}&date_from=2000-01-01&date_to=2000-01-31`)).toEqual([]);
         for (const bad of ['limit=0', 'limit=501', 'cursor=not-a-cursor', `cursor=${Buffer.from('["x"]').toString('base64url')}`,
-          'movement_type=SALE', 'date_from=2026-02-30', 'date_from=2026-12-09&date_to=2026-12-01', 'search=a&search=b',
+          'movement_type=SPOILAGE', 'date_from=2026-02-30', 'date_from=2026-12-09&date_to=2026-12-01', 'search=a&search=b',
           `cursor=${Buffer.from('["s","9999999999999999999"]').toString('base64url')}`,
           `cursor=${Buffer.from(`["t","2026-13-40 99:99:99+00","${randomUUID()}"]`).toString('base64url')}`]) {
           const response = await app.inject({ method: 'GET', url: `/api/inventory/stock/movements?${bad}` });

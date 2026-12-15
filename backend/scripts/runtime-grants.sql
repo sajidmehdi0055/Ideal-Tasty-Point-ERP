@@ -345,7 +345,7 @@ GRANT INSERT (id, branch_id, batch_id, action, actor_id, session_id, after_data)
 GRANT USAGE ON SEQUENCE production_batch_no_seq TO :"runtime_role";
 
 -- PUR-1 (migration 202612170010_purchaser_pur1): the item's Urdu name (PKQ-78 / PUR-1 O-2), set on create and edit like the
--- item name. Kept when the Purchaser module was removed (owner 2026-12-15, migration 202612210010_remove_purchaser): it is a
+-- item name. Kept when the Purchaser module was removed (owner 2026-12-15, migration 202612220010_remove_purchaser): it is a
 -- general item field; every other PUR-1 / PUR-2 object is dropped, so nothing else of them is granted.
 GRANT INSERT (name_ur), UPDATE (name_ur) ON item_master TO :"runtime_role";
 -- POS-5 (migration 202612200010_pos_discounts_cancels_refunds, docs/engineering/pos-5-contract.md 2.3).
@@ -385,3 +385,19 @@ GRANT INSERT (id, branch_id, payment_number, rider_id, shift_id, received_by, am
 GRANT INSERT (id, branch_id, order_id, printed_total, printed_by) ON pos_unpaid_print TO :"runtime_role";
 GRANT INSERT (refund_part_id) ON pos_customer_ledger TO :"runtime_role";
 GRANT INSERT (cancelled_total, discount_total), UPDATE (cancellation_id, writeoff_id) ON pos_rider_handover TO :"runtime_role";
+
+-- POS-6 (migration 202612210010_inventory_stock_from_sales,
+-- docs/engineering/pos-6-contract.md 2.3). Stamped by triggers (no grant):
+-- actor_role, created_at, created_tx, reversed_role, reversed_at,
+-- reversed_tx; the movement audit's actor of a sale movement is overwritten
+-- from its consumption. A take-back names only who and which session. No
+-- DELETE or TRUNCATE; sale_movement and sale_consumption_part are insert-only.
+GRANT SELECT ON sale_consumption, sale_consumption_part, sale_movement TO :"runtime_role";
+GRANT INSERT (id, branch_id, order_line_id, ready_seq, kind, cause, location_id, menu_item_size_id, quantity, movement_count, spare_id,
+  source_consumption_id, actor_id, session_id),
+  UPDATE (reversed_by, reversed_session_id) ON sale_consumption TO :"runtime_role";
+GRANT INSERT (consumption_id, part_no, target_kind, target_id, quantity, recipe_version_id) ON sale_consumption_part TO :"runtime_role";
+GRANT INSERT (movement_id, branch_id, consumption_id, direction, item_id, location_id, quantity_base, reverses_movement_id)
+  ON sale_movement TO :"runtime_role";
+-- Contract 17 / 7.4: the day report's department links read menu_audit through this narrow function only.
+GRANT EXECUTE ON FUNCTION pos_day_stock_links(uuid, text) TO :"runtime_role";

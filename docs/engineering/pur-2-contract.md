@@ -1,6 +1,6 @@
 # PUR-2 contract: Purchaser advance cash account, settlement, store matching
 
-> **Removed 2026-12-15 (owner, PKQ-86):** this slice was taken out of the software with its tables (migration 202612210010). History only. See ../decisions/2026-12-15-remove-purchaser-module.md.
+> **Removed 2026-12-15 (owner, PKQ-86):** this slice was taken out of the software with its tables (migration 202612220010). History only. See ../decisions/2026-12-15-remove-purchaser-module.md.
 
 Status: **DESIGN + CONTRACT for the parallel build** (Backend, Frontend). Nothing here is built yet. **Revision 3** (2026-12-14; change log 0.2).
 Date: 2026-12-13 (rev 1), 2026-12-14 (rev 2, rev 3). Author: Architect / DB agent for the Master. Branch `feat/pur-2` (from main 8c8dacc: Inventory, notifications, live data, POS-1 … POS-4, RCP-1, PUR-1).

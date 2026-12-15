@@ -18,7 +18,7 @@ function files(dir: string): string[] {
 }
 
 describe('migration order', () => {
-  it('names sort the same as their numeric prefixes, every prefix is unique, the purchaser removal follows PUR-2', () => {
+  it('names sort the same as their numeric prefixes, every prefix is unique, the purchaser removal follows PUR-2 and POS-6', () => {
     const names = readdirSync(MIGRATIONS).filter(name => name.endsWith('.sql'));
     const prefix = (name: string) => BigInt(name.split('_')[0]!);
     const byName = [...names].sort();
@@ -26,7 +26,8 @@ describe('migration order', () => {
     expect(byName).toEqual(byNumber);
     expect(new Set(names.map(prefix)).size).toBe(names.length);
     expect(names.every(name => /^\d{12}_[a-z0-9_]+\.sql$/.test(name))).toBe(true);
-    expect(byName.indexOf('202612210010_remove_purchaser.sql')).toBeGreaterThan(byName.indexOf('202612190010_purchaser_pur2.sql'));
+    expect(byName.indexOf('202612220010_remove_purchaser.sql')).toBeGreaterThan(byName.indexOf('202612190010_purchaser_pur2.sql'));
+    expect(byName.indexOf('202612220010_remove_purchaser.sql')).toBeGreaterThan(byName.indexOf('202612210010_inventory_stock_from_sales.sql'));
   });
 
   it('no script, test, package file or deploy script turns the order check off', () => {

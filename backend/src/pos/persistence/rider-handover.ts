@@ -20,7 +20,7 @@ import { readOrderMoney } from './pos5-sql.js';
 import { approvalPending } from './pos5-common.js';
 import { appendMoneyAudit, drawDocNumber } from './money-audit.js';
 import { readOrderCards, readOrderRow } from './order-sql.js';
-import { lockOrderTickets, markDoneInTransaction, openTicketsOf } from './order-write.js';
+import { consumeReadyLines, lockOrderTickets, markDoneInTransaction, openTicketsOf } from './order-write.js';
 import { unpaidReceipt } from './receipt-sql.js';
 import { mapRiderRace, riderInactive } from './rider-race.js';
 import { brief, readHandoversOfOrders, readRiderRow, readSlip } from './rider-sql.js';
@@ -203,10 +203,12 @@ export async function handOver(pool: Pool, auth: AuthContext, riderId: string, i
       values: [slipId, auth.branchId, slipNumber, day.id, riderId, auth.userId, shift?.id ?? null, change, retry.key, retry.hash],
     })).rows[0]!;
     const doneOrders: string[] = [];
+    const forcedLineIds: string[] = [];
     const auditOrders: Record<string, unknown>[] = [];
     for (const order of orders) {
       if (order.kitchen_status !== 'DONE') {
-        await markDoneInTransaction(client, auth, { orderId: order.id, kitchenStatusBefore: order.kitchen_status, tickets: ticketsOf(order.id), via: 'RIDER_HANDOVER' });
+        const done = await markDoneInTransaction(client, auth, { orderId: order.id, kitchenStatusBefore: order.kitchen_status, tickets: ticketsOf(order.id), via: 'RIDER_HANDOVER' });
+        forcedLineIds.push(...done.forcedLineIds);
         doneOrders.push(order.id);
       }
       const area = areas.get(order.delivery_area_id!)!;
@@ -235,6 +237,8 @@ export async function handOver(pool: Pool, auth: AuthContext, riderId: string, i
         area: { id: area.id, name: area.name }, return_minutes: area.return_minutes, due_at: dueAt,
       });
     }
+    // POS-6 C4: every line forced Ready by this hand-over, all orders, in ONE stock call (one sorted set of pair locks, 2.4).
+    await consumeReadyLines(client, auth, forcedLineIds, 'HANDOVER');
     if (shift) {
       await client.query({
         name: 'pos4-insert-rider-change',

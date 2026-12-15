@@ -45,6 +45,9 @@ export const MOVEMENT_TYPES = [
   // RCP-1 / PRD-0 (rcp-1-prd-0-contract 2.2, 8.8): an Upper Kitchen batch and its reversal.
   'PRODUCTION_OUTPUT',
   'PRODUCTION_REVERSAL',
+  // POS-6 (pos-6-contract 7.5, ADR-0025): a sale's deduction at the department location and its take-back.
+  'SALE',
+  'SALE_REVERSAL',
 ] as const;
 export type MovementType = (typeof MOVEMENT_TYPES)[number];
 
@@ -122,4 +125,23 @@ export interface StockTransferSummary {
   updated_at: string;
   /** Live data (live-data-events design 4.3): bumped on every change of the record; newer wins. Absent from older servers. */
   live_version?: string;
+}
+
+/**
+ * POS-6 department-location report (docs/engineering/pos-6-contract.md 7.2,
+ * rule 10): `GET /api/inventory/sales-usage`, grouped by the location stored
+ * on each consumption. Shapes copied from the contract.
+ */
+export interface SalesUsageLocation {
+  location_id: string; location_name: string;
+  counts: { deducted: number; from_spare: number; no_recipe: number; reversed: number };   // consumptions in range by kind; reversed counted separately
+  items: { item_id: string; item_code: string; item_name: string; base_uom: string;
+           sold: string; reversed: string; net: string }[];   // Σ SALE, Σ SALE_REVERSAL (base unit, 6 decimals as text)
+}
+export interface SalesUsage { from: string; to: string; locations: SalesUsageLocation[] }
+
+export interface SalesUsageQuery {
+  from: string;
+  to: string;
+  location_id?: string | undefined;
 }

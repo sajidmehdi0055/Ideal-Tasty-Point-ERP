@@ -8,6 +8,7 @@ import type {
   CancelInput,
   CancelResult,
   DayReport,
+  DepartmentCounts,
   Money,
   DayReportSection,
   DebtPaymentBody,
@@ -291,6 +292,11 @@ export function startDay(): Promise<BusinessDay> {
  */
 export function closeDay(dayId: string, body: CloseDayBody = {}): Promise<BusinessDay> {
   return apiClient.post<BusinessDay>(`/api/pos/days/${id(dayId)}/close`, body);
+}
+
+/** POS-6 7.3 (`pos.day.manage`): which department locations were counted during this business day — names and state only. */
+export function getDepartmentCounts(dayId: string): Promise<DepartmentCounts> {
+  return apiClient.get<DepartmentCounts>(`/api/pos/days/${id(dayId)}/department-counts`);
 }
 
 export async function listDays(query: { limit?: number; cursor?: string | null } = {}): Promise<PageResult<BusinessDay>> {

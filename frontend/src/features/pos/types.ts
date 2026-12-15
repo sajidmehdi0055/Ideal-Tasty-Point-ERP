@@ -831,6 +831,22 @@ export interface DayReport {
     credit: { customers_owing: number; outstanding: Money; customers_advance: number; advance: Money;     // as at as_at
               today: { customer_id: string; name: string; charged: Money; collected: Money; reversed: Money }[] };   // customer.view: names; else totals only
   };
+  /** POS-6 (pos-6-contract 7.4): department links and item moves of the day ("Department links and moves"). */
+  stock_links: DayReportStockLinks;
   server_time: string;
 }
+/** POS-6 7.4, copied from the contract (from `menu_audit` in [opened_at, as_at]). */
+export interface DayReportStockLinks {
+  first_links: { department_id: string; department_name: string; location_id: string; location_name: string; at: string; by_name: string }[];
+  link_changes: { department_id: string; department_name: string; from_location_name: string | null; to_location_name: string | null; at: string; by_name: string }[];
+  item_moves: { menu_item_id: string; item_name: string; from_department_name: string; to_department_name: string; at: string; by_name: string }[];
+}
+
+/** POS-6 7.3: `GET /api/pos/days/:id/department-counts` — the day-close count reminder (R-108); never a quantity. */
+export interface DepartmentCountState {
+  department_names: string[];                 // one location per department (RCP-1 6.2); array kept for safety
+  location_id: string; location_name: string;
+  count: { count_number: string; status: 'COUNTING' | 'SUBMITTED' | 'FINALISED' } | null;   // null = not counted today
+}
+export interface DepartmentCounts { day_id: string; locations: DepartmentCountState[] }   // sorted by location name
 export type DayReportSection = 'sales' | 'payments' | 'shifts' | 'actions' | 'items' | 'outstanding';

@@ -46,6 +46,8 @@ const loaders = {
   // RCP-1 / PRD-0 (docs/engineering/rcp-1-prd-0-contract.md 12): recipes (list, editor, approvals) and batch entry.
   recipes: () => import('../features/recipes'),
   batches: () => import('../features/stock/batches/BatchesPage'),
+  // POS-6 (docs/engineering/pos-6-contract.md 11): the department-location report.
+  salesUsage: () => import('../features/stock/sales-usage/SalesUsagePage'),
 } satisfies Record<string, Loader>;
 
 type LoaderKey = keyof typeof loaders;
@@ -110,6 +112,7 @@ export const Screens = {
   RecipeEditorPage: screen('recipes', 'RecipeEditorPage'),
   RecipeApprovalsPage: screen('recipes', 'RecipeApprovalsPage'),
   BatchesPage: screen('batches', 'BatchesPage'),
+  SalesUsagePage: screen('salesUsage', 'SalesUsagePage'),
 };
 
 /** Sidebar path → the chunk to preload (the first path segment decides). */
@@ -127,6 +130,7 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/stock\/counts/, 'counts'],
   [/^\/stock\/(recipes|recipe-approvals)/, 'recipes'],
   [/^\/stock\/batches/, 'batches'],
+  [/^\/stock\/sales-usage/, 'salesUsage'],
   [/^\/admin\/users/, 'users'],
   [/^\/admin\/permissions/, 'permissions'],
   [/^\/admin\/import/, 'dataImport'],

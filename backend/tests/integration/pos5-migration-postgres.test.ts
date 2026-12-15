@@ -7,9 +7,12 @@ import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeM
  * POS-5 migration after the merge with main (pos-5-contract.md 16 item 1, 21.9): renumbered 202612200010 (21.10), above
  * RCP-1 (202612160030), PUR-1 (202612170010) and PUR-2 (202612190010). On a database with every migration: Down removes
  * only POS-5's values from the shared lists (RCP-1's, PUR-1's and PUR-2's stay), Up / Down / Up leave the schema byte for byte the same.
- * 202612210010_remove_purchaser (owner 2026-12-15) follows it; the test first steps back over it (its Down recreates PUR-1 / PUR-2 empty).
+ * POS-6 (202612210010) follows it, then 202612220010_remove_purchaser (owner 2026-12-15); the test first steps back over the
+ * removal (its Down recreates PUR-1 / PUR-2 empty), then re-applies only POS-5 / POS-6 with counted Ups.
  */
 const MIGRATION = '202612200010_pos_discounts_cancels_refunds';
+/** POS-6 (pos-6-contract.md 12.1 D-4) lands on top of POS-5. */
+const POS6 = '202612210010_inventory_stock_from_sales';
 
 async function fingerprint(admin: Pool, schema: string): Promise<string[]> {
   return (await admin.query(`
@@ -29,7 +32,7 @@ async function fingerprint(admin: Pool, schema: string): Promise<string[]> {
 }
 
 describe(`${MIGRATION} on a database with every migration`, () => {
-  it('is followed only by the Purchaser removal; Down removes only its own values (RCP-1, PUR-1 and PUR-2 values stay); Up / Down / Up identical', async () => {
+  it("POS-5's values survive POS-6 Up / Down; Down removes only its own values (RCP-1, PUR-1 and PUR-2 values stay); Up / Down / Up identical", async () => {
     const connectionString = process.env.TEST_DATABASE_URL!;
     const schema = `pos5mig_${randomUUID().replaceAll('-', '')}`;
     const admin = new Pool({ connectionString, options: `-c search_path=${schema}`, max: 2 });
@@ -46,17 +49,23 @@ describe(`${MIGRATION} on a database with every migration`, () => {
       await admin.query(`CREATE SCHEMA ${schema}`);
       await runAuthoritativeMigrate(connectionString, schema);
       const latest = (await admin.query<{ name: string }>('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 2')).rows.map(r => r.name);
-      expect(latest).toEqual(['202612210010_remove_purchaser', MIGRATION]);
-      await runAuthoritativeMigrateDownTo(connectionString, schema, MIGRATION);
+      expect(latest).toEqual(['202612220010_remove_purchaser', POS6]);
+      await runAuthoritativeMigrateDownTo(connectionString, schema, POS6);
       const full = await fingerprint(admin, schema);
       const up = await lists();
+      // D-4: POS-6 Down / Up leaves every POS-5 value of the shared lists as it was.
+      await runAuthoritativeMigrateDown(connectionString, schema);
+      expect(await lists()).toEqual(up);
+      await runAuthoritativeMigrate(connectionString, schema, '1');
+      expect(await fingerprint(admin, schema)).toEqual(full);
       for (const value of ['RECIPE_CHANGE', 'PURCHASE_ORDER', 'PURCHASER_PURCHASE', 'PURCHASER_ACCOUNT', 'POS_APPROVAL_REQUEST', 'POS_BUSINESS_DAY', 'POS_RIDER_WRITEOFF', 'POS_REFUND']) {
         expect([up.outbox, up.notification, up.action].every(d => d.includes(`'${value}'`))).toBe(true);
       }
       expect(['PURCHASER_PO', 'PURCHASER_PURCHASE', 'PURCHASER_ACCOUNT', 'PURCHASER_MATCH', 'KDS_SPARE'].every(v => up.dataChange.includes(`'${v}'`))).toBe(true);
       expect(up.role).toContain(`'PURCHASER'`);
 
-      // Down of POS-5 itself.
+      // Down (the helper keeps this a Down of POS-5 itself even if a later slice lands on top).
+      await runAuthoritativeMigrateDownTo(connectionString, schema, MIGRATION);
       await runAuthoritativeMigrateDown(connectionString, schema);
       const down = await lists();
       for (const d of [down.outbox, down.notification, down.action]) {
@@ -75,11 +84,13 @@ describe(`${MIGRATION} on a database with every migration`, () => {
       expect(Number((await admin.query(`SELECT count(*) AS n FROM role_permission WHERE role = 'PURCHASER'`)).rows[0].n)).toBe(6);
       const withoutPos5 = await fingerprint(admin, schema);
 
-      await runAuthoritativeMigrate(connectionString, schema, '1');
+      // Counted Ups re-apply POS-5 and POS-6 only; the Purchaser removal stays rolled back.
+      await runAuthoritativeMigrate(connectionString, schema, '2');
       expect(await fingerprint(admin, schema)).toEqual(full);
+      await runAuthoritativeMigrateDownTo(connectionString, schema, MIGRATION);
       await runAuthoritativeMigrateDown(connectionString, schema);
       expect(await fingerprint(admin, schema)).toEqual(withoutPos5);
-      await runAuthoritativeMigrate(connectionString, schema, '1');
+      await runAuthoritativeMigrate(connectionString, schema, '2');
       expect(await fingerprint(admin, schema)).toEqual(full);
     } finally {
       await admin.query(`DROP SCHEMA ${schema} CASCADE`);
