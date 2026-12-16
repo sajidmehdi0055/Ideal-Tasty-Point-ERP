@@ -55,6 +55,7 @@ function Get-ApiLogPath([string]$Day) {
 function Test-MustNotRun {
     if (Test-Path -LiteralPath $paths.StopFlag) { Log 'stop file present; not running (use start.ps1)'; return $true }
     if (Test-Path -LiteralPath $paths.UpdateMarker) { Log 'an update is unfinished; not running (use update.ps1 -Resume or -Rollback)'; return $true }
+    if (Test-ItpQuickLoginLine $paths.EnvFile) { Log 'erp.env contains TEST_QUICK_LOGIN (password-free test login, laptop test copy only); not running. Remove that line.'; return $true }
     return $false
 }
 

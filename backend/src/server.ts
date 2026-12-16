@@ -29,6 +29,8 @@ import { PgPosOrderRepository } from './pos/persistence/pg-pos-order-repository.
 import { PgPosPaymentRepository } from './pos/persistence/pg-pos-payment-repository.js';
 import { PgPosRiderRepository } from './pos/persistence/pg-pos-rider-repository.js';
 import { PgPosApprovalRepository } from './pos/persistence/pg-pos-approval-repository.js';
+import { QUICK_LOGIN_FLAG, QuickLoginConfigError, resolveQuickLogin } from './identity/quick-login.js';
+import { DEMO_DATABASE_NAME } from './data-import/demo-load.js';
 
 const env = z.object({
   DATABASE_URL: z.string().min(1),
@@ -67,6 +69,21 @@ try {
   process.exit(1);
 }
 const pool = new Pool({ connectionString: env.DATABASE_URL });
+// TEST COPY ONLY: password-free quick login. Off unless TEST_QUICK_LOGIN is set; set but not on the
+// laptop test copy (loopback HOST, NODE_ID laptop-test, a _test / _demo database) -> the API does not start.
+let quickTestLogin = false;
+try {
+  quickTestLogin = await resolveQuickLogin({
+    flag: process.env[QUICK_LOGIN_FLAG], host: env.HOST, nodeId: process.env.NODE_ID,
+    databaseName: async () => (await pool.query<{ name: string }>('SELECT current_database() AS name')).rows[0]?.name ?? '',
+    isTestDatabase: name => DEMO_DATABASE_NAME.test(name),
+  });
+} catch (error) {
+  if (!(error instanceof QuickLoginConfigError)) throw error;
+  console.error(`${error.message}\nThe API was not started.`);
+  await pool.end();
+  process.exit(1);
+}
 const identityRepository = new PgIdentityRepository(pool);
 // The real AuthContext provider (ADR-0014): Bearer access token -> session and
 // user loaded from the database on every request. No header-to-role shortcut.
@@ -92,7 +109,7 @@ const app = buildApp({
   posPaymentRepository: new PgPosPaymentRepository(pool),
   posRiderRepository: new PgPosRiderRepository(pool),
   posApprovalRepository: new PgPosApprovalRepository(pool),
-  identity: { repository: identityRepository, config: identityConfig },
+  identity: { repository: identityRepository, config: identityConfig, quickTestLogin },
   health: { pool },
   ...(env.FRONTEND_DIST ? { frontendDist: env.FRONTEND_DIST } : {}),
   // ADR-0020 D-03 / P1a: live notifications; the worker runs in this process unless NOTIFICATION_WORKER=off.
@@ -106,6 +123,9 @@ const app = buildApp({
     push: { config: pushConfig },
   },
 });
+if (quickTestLogin) {
+  app.log.warn(`${QUICK_LOGIN_FLAG}=on: TEST COPY quick login is ACTIVE - anyone who can open this page signs in as any active user without a password. Never use this on the real install.`);
+}
 if (!pushConfig.enabled) app.log.info('Phone notifications are off: VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY are not set (npm run push:keys).');
 if (!identityConfig.cookieSecure) {
   app.log.warn('AUTH_COOKIE_SECURE is false: the refresh cookie is sent without the Secure flag. Any deployment served over HTTPS must set AUTH_COOKIE_SECURE=true.');

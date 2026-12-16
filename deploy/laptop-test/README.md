@@ -68,6 +68,8 @@ What happens, step by step:
    *Roman Urdu: App tayyar (build) hoti hai.*
 9. Starts it. When you see **"Open http://127.0.0.1:3100 - press Ctrl+C to stop"**, open that address in Chrome or Edge and sign in with the Owner login.
    *Roman Urdu: Browser mein http://127.0.0.1:3100 kholein aur Owner login se sign in karein. Band karne ke liye PowerShell mein Ctrl+C dabayein.*
+   **Quick login (test copy only):** the login page shows a red "TEST COPY - quick login" box with one button per active user (grouped by role); click a name to sign in as that user without a password, and the first-password-change screen is skipped for these quick sign-ins. The restaurant server never has this: the API refuses `TEST_QUICK_LOGIN` unless it runs on 127.0.0.1 with `NODE_ID=laptop-test` and a `_test`/`_demo` database.
+   *Roman Urdu: Test copy mein login page par har user ka button hota hai; naam par click karein aur bina password ke usi user se login ho jayega. Yeh sirf test copy mein hai, asli restaurant server par yeh kabhi nahi chalta.*
 
 ## Next times
 

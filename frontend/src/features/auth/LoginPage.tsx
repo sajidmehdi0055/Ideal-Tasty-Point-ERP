@@ -4,6 +4,7 @@ import { ApiError } from '../../lib/api-client';
 import { useAuth } from '../../lib/auth';
 import { AuthLayout, FormAlert } from './AuthLayout';
 import { describeLoginError } from './messages';
+import { QuickLoginPanel } from './QuickLoginPanel';
 
 interface FieldErrors {
   username?: string;
@@ -42,6 +43,7 @@ export function LoginPage() {
 
   return (
     <AuthLayout title="Sign in" description="Sign in to Ideal Tasty Point ERP.">
+      <QuickLoginPanel />
       <form noValidate onSubmit={event => void handleSubmit(event)} className="flex flex-col gap-4">
         {formError || notice ? <FormAlert>{formError ?? notice}</FormAlert> : null}
         <Input

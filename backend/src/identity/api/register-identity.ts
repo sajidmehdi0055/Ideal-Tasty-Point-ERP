@@ -10,11 +10,18 @@ import { registerAuthRoutes } from './auth-routes.js';
 import { registerUserRoutes } from './user-routes.js';
 import { registerPermissionRoutes } from './permission-routes.js';
 import { registerStationGuard, StationRefusalLog } from './station-guard.js';
+import { registerQuickLoginRoutes } from './quick-login-routes.js';
+import { QuickTestSessions } from '../quick-login.js';
 
 export interface IdentityOptions {
   repository: IdentityRepository;
   config: IdentityConfig;
   clock?: () => Date;
+  /**
+   * TEST COPY ONLY: true only after resolveQuickLogin (identity/quick-login.ts)
+   * passed every start-up guard. Registers the password-free quick-login routes.
+   */
+  quickTestLogin?: boolean;
 }
 
 /** Who opened a live stream and until when its access token is valid (used by the notification stream). */
@@ -55,7 +62,7 @@ export interface RegisteredIdentity {
  */
 export function registerIdentity(app: FastifyInstance, options: IdentityOptions): RegisteredIdentity {
   const clock = options.clock ?? (() => new Date());
-  const auth = new AuthService(options.repository, options.config, clock);
+  const auth = new AuthService(options.repository, options.config, clock, options.quickTestLogin === true ? new QuickTestSessions() : undefined);
   const users = new UserService(options.repository, options.config, clock);
 
   // One verification per request, however many times it is asked for.
@@ -105,6 +112,7 @@ export function registerIdentity(app: FastifyInstance, options: IdentityOptions)
   };
 
   registerAuthRoutes(app, auth, resolveSession, options.config.cookieSecure);
+  if (options.quickTestLogin === true) registerQuickLoginRoutes(app, auth, options.config.cookieSecure);
   registerUserRoutes(app, users, provider);
   registerPermissionRoutes(app, new PermissionService(options.repository, clock, {
     idleMinutes: options.config.sessionIdleMinutes, maxHours: options.config.sessionMaxHours,

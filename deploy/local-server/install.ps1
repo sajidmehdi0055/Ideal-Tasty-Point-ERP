@@ -367,6 +367,10 @@ try {
     Set-EnvLine $paths.EnvFile 'PORT' ([string]$Port)
     Set-EnvLine $paths.EnvFile 'FRONTEND_DIST' (Join-Path $paths.App 'frontend\dist')
     Set-EnvLine $paths.EnvFile 'STOP_FILE' $paths.StopFlag
+    # The password-free test login is never part of the restaurant server (laptop test copy only).
+    if (Test-ItpQuickLoginLine $paths.EnvFile) {
+        throw "SAFETY STOP: erp.env contains TEST_QUICK_LOGIN (password-free test login, laptop test copy only). Remove that line from $($paths.EnvFile), then run install.ps1 again."
+    }
 
     # ------------------------------------------------------------------------------
     Step 5 'Database'

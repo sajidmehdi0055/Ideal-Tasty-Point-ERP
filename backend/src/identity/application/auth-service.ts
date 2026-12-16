@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import type { IdentityConfig } from '../config.js';
@@ -15,6 +16,7 @@ import {
   STATION_REFRESH_COOKIE_MAX_AGE_SECONDS, type SessionClass,
 } from '../domain/session-class.js';
 import type { AuditActor, AuditEvent, IdentityRepository, PermissionGrants, SessionRecord, StandardLifetimes } from './identity-repository.js';
+import type { QuickTestSessions } from '../quick-login.js';
 
 export interface RequestMeta { ip: string | null; userAgent: string | null }
 
@@ -83,6 +85,16 @@ function contextOf(user: UserRecord, permissions: readonly string[], sessionId: 
   };
 }
 
+/** One quick-login button (test copy only): never more than these four fields. */
+export interface QuickLoginUser { id: string; username: string; display_name: string; role: UserRecord['role'] }
+
+const quickLoginSchema = z.object({ user_id: z.uuid() }).strict();
+
+/** Internal invariant: the quick-login routes exist only when it is switched on, so this is never reached through HTTP. */
+function quickLoginOff(): Error {
+  return new Error('Quick login is not switched on in this process');
+}
+
 /** Who a wrong-password attempt is recorded for, and how. */
 interface FailedAttempt {
   userId: string;
@@ -99,9 +111,21 @@ export class AuthService {
     private readonly repository: IdentityRepository,
     private readonly config: IdentityConfig,
     private readonly clock: () => Date,
+    /** Set only when the test-copy quick login is active (identity/quick-login.ts). */
+    private readonly quickTest?: QuickTestSessions,
   ) {}
 
-  private async issue(user: UserRecord, session: Pick<SessionRecord, 'id' | 'absolute_expires_at'>, refreshToken: string, now: Date): Promise<IssuedSession> {
+  /**
+   * The user as this session sees it: for a quick test login session (test
+   * copy only) the forced first password change is waived; every other
+   * session sees the stored row unchanged.
+   */
+  private viewFor(user: UserRecord, sessionId: string): UserRecord {
+    return user.must_change_password && this.quickTest?.has(sessionId) ? { ...user, must_change_password: false } : user;
+  }
+
+  private async issue(stored: UserRecord, session: Pick<SessionRecord, 'id' | 'absolute_expires_at'>, refreshToken: string, now: Date): Promise<IssuedSession> {
+    const user = this.viewFor(stored, session.id);
     const lifetime = this.config.accessTokenMinutes * 60;
     const permissions = permissionsOf(user, await this.repository.findPermissionGrants(user.id, user.role));
     return {
@@ -214,6 +238,22 @@ export class AuthService {
       throw invalidCredentials();
     }
 
+    return this.openSession(user, meta, now, { attempted, failed, details: {} });
+  }
+
+  /**
+   * The successful end of a sign-in (password login and the test-copy quick
+   * login): one transaction that re-checks the LOCKED user row (still active,
+   * password unchanged, not locked), resets the counter, opens the session
+   * (a department screen gets its STATION_SCREEN session and replaces its
+   * other open one, ADR-0023) and writes LOGIN_SUCCEEDED; then the tokens.
+   */
+  private async openSession(
+    user: UserRecord, meta: RequestMeta, now: Date,
+    audit: { attempted: string | null; failed: (target: string | null, reason: string) => AuditEvent; details: Record<string, unknown> },
+    afterCommit?: (sessionId: string) => void,
+  ): Promise<IssuedSession> {
+    const { attempted, failed } = audit;
     const standardAbsolute = new Date(now.getTime() + this.config.sessionMaxHours * 3_600_000);
     const sessionId = randomUUID();
     const refreshToken = newRefreshToken();
@@ -248,13 +288,50 @@ export class AuthService {
       });
       await tx.appendAudit({
         event_type: 'LOGIN_SUCCEEDED', actor: actorOf(current), target_user_id: current.id,
-        username_attempted: attempted, ip: meta.ip, details: { session_id: sessionId },
+        username_attempted: attempted, ip: meta.ip, details: { session_id: sessionId, ...audit.details },
       });
       return { kind: 'OK' as const, user: updated, absolute };
     });
     if (outcome.kind === 'INVALID') throw invalidCredentials();
     if (outcome.kind === 'LOCKED') throw accountLocked(outcome.lockedUntil);
+    afterCommit?.(sessionId);
     return this.issue(outcome.user, { id: sessionId, absolute_expires_at: outcome.absolute }, refreshToken, now);
+  }
+
+  /** TEST COPY ONLY: the active users the quick-login buttons show (id, username, name, role; nothing else). */
+  async quickLoginUsers(): Promise<QuickLoginUser[]> {
+    if (!this.quickTest) throw quickLoginOff();
+    return (await this.repository.listUsers())
+      .filter(user => user.active)
+      .map(user => ({ id: user.id, username: user.username, display_name: user.display_name, role: user.role }));
+  }
+
+  /**
+   * TEST COPY ONLY (resolveQuickLogin guards): signs in as the chosen active
+   * user without a password. The same checks after the password (active, not
+   * locked), the same session, cookie and LOGIN_SUCCEEDED row as a password
+   * login, the row marked quick_test_login: true. The forced first password
+   * change is skipped for this session only (QuickTestSessions).
+   */
+  async quickLogin(body: unknown, meta: RequestMeta): Promise<IssuedSession> {
+    if (!this.quickTest) throw quickLoginOff();
+    const quickTest = this.quickTest;
+    const input = quickLoginSchema.parse(body);
+    const now = this.clock();
+    const failed = (target: string | null, reason: string): AuditEvent => ({
+      event_type: 'LOGIN_FAILED', actor: null, target_user_id: target, username_attempted: null, ip: meta.ip,
+      details: { reason, source: 'quick-test-login', quick_test_login: true },
+    });
+    const user = await this.repository.findUserById(input.user_id);
+    if (!user || !user.active) {
+      await this.repository.appendAudit(failed(user?.id ?? null, user ? 'INACTIVE' : 'UNKNOWN_USER'));
+      throw invalidCredentials();
+    }
+    if (isLocked(user, now) && user.locked_until) {
+      await this.repository.appendAudit(failed(user.id, 'ACCOUNT_LOCKED'));
+      throw accountLocked(user.locked_until);
+    }
+    return this.openSession(user, meta, now, { attempted: null, failed, details: { quick_test_login: true } }, id => quickTest.add(id));
   }
 
   /**
@@ -372,7 +449,8 @@ export class AuthService {
     if (!claims) return null;
     const found = await this.repository.findSessionWithUser(claims.sid);
     if (!found) return null;
-    const { user, grants } = found;
+    const { grants } = found;
+    const user = this.viewFor(found.user, found.session.id);
     let session = found.session;
     if (session.user_id !== claims.sub || session.revoked_at) return null;
     const permissions = permissionsOf(user, grants);
@@ -401,7 +479,8 @@ export class AuthService {
   async resolveSessionById(sessionId: string): Promise<SessionById> {
     const found = await this.repository.findSessionWithUser(sessionId);
     if (!found) return { ok: false };
-    const { user, grants } = found;
+    const { grants } = found;
+    const user = this.viewFor(found.user, found.session.id);
     const now = this.clock();
     const permissions = permissionsOf(user, grants);
     if (found.session.revoked_at) return { ok: false };
@@ -475,7 +554,8 @@ export class AuthService {
   async recheckSession(sessionId: string): Promise<AuthContext | null> {
     const found = await this.repository.findSessionWithUser(sessionId);
     if (!found) return null;
-    const { session, user, grants } = found;
+    const { session, grants } = found;
+    const user = this.viewFor(found.user, session.id);
     const now = this.clock();
     if (session.revoked_at || now >= session.idle_expires_at || now >= session.absolute_expires_at) return null;
     if (!user.active || user.must_change_password) return null;

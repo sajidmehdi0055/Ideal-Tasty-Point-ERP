@@ -29,7 +29,7 @@ export const testConfig: IdentityConfig = {
 };
 
 /** Builds the full app with a fake identity repository, a controllable clock and an Inventory supplier list. */
-export function identityApp(config: IdentityConfig = testConfig, authProvider?: AuthContextProvider) {
+export function identityApp(config: IdentityConfig = testConfig, authProvider?: AuthContextProvider, options: { quickTestLogin?: boolean } = {}) {
   const repository = new InMemoryIdentityRepository();
   const clock = { now: new Date('2026-12-09T08:00:00.000Z') };
   const supplierRepository: SupplierRepository = {
@@ -64,7 +64,7 @@ export function identityApp(config: IdentityConfig = testConfig, authProvider?: 
       withdraw: vi.fn(), rates: vi.fn(),
     } satisfies RecipeRepository,
     productionRepository: { record: vi.fn(), reverse: vi.fn(), list: vi.fn(), get: vi.fn(), items: vi.fn() } satisfies ProductionRepository,
-    identity: { repository, config, clock: () => new Date(clock.now.getTime()) },
+    identity: { repository, config, clock: () => new Date(clock.now.getTime()), ...(options.quickTestLogin ? { quickTestLogin: true } : {}) },
     ...(authProvider ? { authProvider } : {}),
   });
   return { app, repository, clock, supplierRepository, repositories };

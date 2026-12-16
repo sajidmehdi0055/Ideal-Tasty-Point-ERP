@@ -32,6 +32,13 @@ export interface AuthContextValue {
   login: (username: string, password: string) => Promise<CurrentUser>;
   logout: () => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<CurrentUser>;
+  /**
+   * TEST COPY ONLY: sign in as the chosen user without a password
+   * (`POST /api/auth/quick-login`, exists only when the server runs with
+   * TEST_QUICK_LOGIN=on on the laptop test copy). Optional so screens that
+   * wrap the context keep working unchanged.
+   */
+  quickLogin?: (userId: string) => Promise<CurrentUser>;
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);
@@ -40,6 +47,8 @@ export const AUTH_PATHS = {
   login: '/api/auth/login',
   logout: '/api/auth/logout',
   changePassword: '/api/auth/change-password',
+  quickLoginUsers: '/api/auth/quick-login/users',
+  quickLogin: '/api/auth/quick-login',
 } as const;
 
 interface State {
@@ -117,6 +126,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [signIn],
   );
 
+  const quickLogin = useCallback(
+    async (userId: string) => {
+      const result = await apiClient.post<LoginResult>(AUTH_PATHS.quickLogin, { user_id: userId });
+      signIn(result);
+      return result.user;
+    },
+    [signIn],
+  );
+
   const logout = useCallback(async () => {
     try {
       // Never fails by contract; even if the server is unreachable the local session ends.
@@ -150,8 +168,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<AuthContextValue>(
-    () => ({ status: state.status, user: state.user, notice: state.notice ?? null, login, logout, changePassword }),
-    [state, login, logout, changePassword],
+    () => ({ status: state.status, user: state.user, notice: state.notice ?? null, login, logout, changePassword, quickLogin }),
+    [state, login, logout, changePassword, quickLogin],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
