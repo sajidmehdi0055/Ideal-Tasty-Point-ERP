@@ -305,7 +305,8 @@ describe('the Counter: cart, Send and the order board (contract 11.2, 11.3, 13.3
     expect(screen.getByText('Choose the table.')).toBeInTheDocument();
     expect(api.calls('POST', '/api/pos/orders')).toHaveLength(0);
 
-    await user.click(screen.getByRole('button', { name: 'Table T4' }));
+    // Counter v2 Part 1: the table is a select.
+    await user.selectOptions(screen.getByLabelText(/^Table/), 'T4');
     await user.click(sendButton());
     await screen.findByText('Table T4 · #1043 sent');
     const body = api.calls('POST', '/api/pos/orders')[0]!.body as Record<string, unknown>;
@@ -326,7 +327,8 @@ describe('the Counter: cart, Send and the order board (contract 11.2, 11.3, 13.3
     // POS-4 (pos-4-contract 14.2): the delivery area is required.
     await user.click(sendButton());
     expect(screen.getByText('Choose the delivery area.')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Gulberg · Rs 150' }));
+    // Counter v2 Part 1: the delivery area is a select.
+    await user.selectOptions(screen.getByLabelText(/^Delivery area/), 'ar1');
     await user.click(sendButton());
     await screen.findByText('Token 23 · #1043 sent');
     expect(api.calls('POST', '/api/pos/orders')[0]!.body).toMatchObject({

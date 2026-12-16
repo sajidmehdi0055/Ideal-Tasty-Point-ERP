@@ -8,7 +8,8 @@ import { Urdu } from './shared';
 /**
  * Left and centre of the Counter (docs/engineering/pos-2-contract.md 11.2):
  * the menu's categories and item tiles (name, Urdu name, "from" price; ≥ 64 px
- * high). The search box filters the cached menu locally — no request. Keyboard:
+ * high; Counter v2: a 4-column grid). The search box looks across all the
+ * categories of the cached menu locally — no request. Keyboard:
  * "/" focuses the search, Enter in the search picks the first match.
  */
 export function SellPanel({ menu, onPick }: { menu: SellingMenu; onPick: (item: SellingItem) => void }) {
@@ -44,7 +45,7 @@ export function SellPanel({ menu, onPick }: { menu: SellingMenu; onPick: (item: 
 
   return (
     <div className="flex min-h-0 gap-3">
-      <nav aria-label="Menu categories" className="flex w-[150px] shrink-0 flex-col gap-1.5 overflow-y-auto">
+      <nav aria-label="Menu categories" className="flex w-[160px] shrink-0 flex-col gap-1.5 overflow-y-auto">
         {categories.map(category => {
           const selected = search.trim() === '' && category.id === activeCategory?.id;
           return (
@@ -77,12 +78,17 @@ export function SellPanel({ menu, onPick }: { menu: SellingMenu; onPick: (item: 
           onKeyDown={onSearchKey}
           shortcutHint="/"
         />
+        {search.trim() ? (
+          <p className="text-[12.5px] text-ink-secondary" data-testid="search-count">
+            Search: {items.length} {items.length === 1 ? 'item' : 'items'} found
+          </p>
+        ) : null}
         {items.length === 0 ? (
           <p className="rounded-control border border-dashed border-line p-6 text-center text-[13.5px] text-ink-muted">
             {search.trim() ? `Nothing on the menu matches “${search.trim()}”.` : 'This category has nothing to sell now.'}
           </p>
         ) : (
-          <ul className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2" aria-label="Menu items">
+          <ul className="grid grid-cols-4 gap-2" aria-label="Menu items">
             {items.map(item => {
               const price = fromPrice(item);
               return (

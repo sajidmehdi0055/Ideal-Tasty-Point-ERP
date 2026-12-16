@@ -12,10 +12,12 @@ export function outstandingText(row: Pick<RiderRow, 'out_orders' | 'orders_due' 
 
 /**
  * The Counter's "Riders (n out)" tab (docs/engineering/pos-4-contract.md
- * 14.4): live from POS_RIDER rows — each rider's orders out, amount, change
- * and total, "late 12 min" in red once his earliest due time has passed
- * (re-rendered each minute by the caller's clock), oldest first. A tap opens
- * his orders with "Payment received".
+ * 14.4; Counter v2 Part 1: rider cards only, the hand-over starts from Order
+ * history): live from POS_RIDER rows — each rider out shows his orders out,
+ * amount, change and total, "late 12 min" in red once his earliest due time
+ * has passed (re-rendered each minute by the caller's clock), oldest first;
+ * a tap opens his orders with "Payment received". Riders not out are cards
+ * without an action.
  */
 export function RidersPanel({ riders, offsetMs, now, onOpen }: { riders: readonly RiderRow[]; offsetMs: number; now: number; onOpen: (rider: RiderRow) => void }) {
   const out = riders.filter(isOut);
@@ -24,9 +26,13 @@ export function RidersPanel({ riders, offsetMs, now, onOpen }: { riders: readonl
     return <EmptyState title="No rider yet" message="An Owner or Manager adds riders under Delivery setup." />;
   }
   return (
-    <section aria-label="Riders" className="flex flex-col gap-3" data-testid="riders-panel">
+    <section aria-label="Riders" className="flex flex-col gap-3 rounded-card border border-line bg-canvas p-3 shadow-card" data-testid="riders-panel">
+      <div>
+        <h2 className="text-[16px] font-extrabold text-ink">Riders</h2>
+        <p className="text-[12.5px] text-ink-secondary">A delivery order goes to a rider from Order history.</p>
+      </div>
       {out.length === 0 ? <p className="rounded-card border border-line bg-canvas px-4 py-3 text-[13.5px] text-ink-secondary">No rider is out. Every rider has paid.</p> : null}
-      <ul className="flex flex-col gap-2" aria-label="Riders out">
+      <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="Riders out">
         {out.map(row => {
           const late = row.out_orders > 0 && isLate(row.next_due_at, offsetMs, now);
           return (
@@ -36,36 +42,59 @@ export function RidersPanel({ riders, offsetMs, now, onOpen }: { riders: readonl
                 onClick={() => onOpen(row)}
                 data-testid={`rider-row-${row.id}`}
                 data-late={late || undefined}
-                className={`flex min-h-16 w-full items-center gap-3 rounded-card border bg-canvas px-4 py-2 text-left shadow-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
+                className={`flex min-h-24 w-full flex-col gap-2 rounded-card border bg-canvas p-3 text-left shadow-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
                   late ? 'border-danger-600' : 'border-line'
                 } hover:bg-canvas-hover`}
                 aria-label={`${row.name}: ${outstandingText(row)}${late ? ', late' : ''}`}
               >
-                <span className="min-w-0 flex-1">
-                  <span className="flex flex-wrap items-center gap-2">
-                    <span className="text-[18px] font-extrabold text-ink">{row.name}</span>
-                    {!row.active ? <Badge tone="neutral">Switched off</Badge> : null}
-                    {late ? (
-                      <Badge tone="danger" dot>
-                        late {minutesPast(row.next_due_at, offsetMs, now)} min
-                      </Badge>
-                    ) : null}
-                  </span>
-                  <span className="block text-[13.5px] text-ink-secondary" data-testid="rider-outstanding">
+                <span className="flex w-full flex-wrap items-center gap-2">
+                  <RiderInitials name={row.name} />
+                  <span className="min-w-0 flex-1 text-[15px] font-extrabold text-ink">{row.name}</span>
+                  {!row.active ? <Badge tone="neutral">Switched off</Badge> : null}
+                  {late ? (
+                    <Badge tone="danger" dot>
+                      late {minutesPast(row.next_due_at, offsetMs, now)} min
+                    </Badge>
+                  ) : (
+                    <Badge tone="warning">Out</Badge>
+                  )}
+                </span>
+                <span className="flex w-full items-baseline justify-between gap-2">
+                  <span className="block text-[13px] text-ink-secondary" data-testid="rider-outstanding">
                     {outstandingText(row)}
                   </span>
+                  <span className="shrink-0 text-[18px] font-extrabold tabular-nums text-ink">{formatRs(row.outstanding)}</span>
                 </span>
-                <span className="shrink-0 text-[20px] font-extrabold tabular-nums text-ink">{formatRs(row.outstanding)}</span>
               </button>
             </li>
           );
         })}
       </ul>
       {idle.length > 0 ? (
-        <p className="text-[12.5px] text-ink-muted">
-          Not out: {idle.map(row => row.name).join(', ')}
-        </p>
+        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="Riders not out">
+          {idle.map(row => (
+            <li key={row.id} className="flex items-center gap-2 rounded-card border border-line bg-canvas p-3 shadow-card" data-testid={`rider-idle-${row.id}`}>
+              <RiderInitials name={row.name} />
+              <span className="min-w-0 flex-1 text-[15px] font-bold text-ink">{row.name}</span>
+              <Badge tone="success">Free</Badge>
+            </li>
+          ))}
+        </ul>
       ) : null}
     </section>
+  );
+}
+
+function RiderInitials({ name }: { name: string }) {
+  const initials = name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map(word => word[0]!.toUpperCase())
+    .join('');
+  return (
+    <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-50 text-[13px] font-bold text-primary-700">
+      {initials}
+    </span>
   );
 }

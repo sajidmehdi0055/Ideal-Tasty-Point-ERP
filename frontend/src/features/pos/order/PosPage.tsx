@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
+import { useHeaderSlot } from '../../../app/shell/Header';
 import { isNewer } from '../../../lib/live';
 import { setNavBadge } from '../../../lib/nav-badges';
 import { formatTime, karachiToday } from '../../../lib/format';
@@ -66,6 +68,7 @@ import { useHandOver } from './HandOver';
 import { ItemSheet, type ItemChoice } from './ItemSheet';
 import { OrderBoard, type BoardTab } from './OrderBoard';
 import { OrderDetail } from './OrderDetail';
+import { OrderHistory } from './OrderHistory';
 import { SellPanel } from './SellPanel';
 import { clearPendingSend, loadCounterId, loadPendingSend, saveCounterId, savePendingSend, type PendingPay, type PendingSend } from './send-store';
 import { orderHandle, orderLabel, shortDate, TouchButton } from './shared';
@@ -563,7 +566,7 @@ function PosScreen() {
   }, []);
 
   // --- Board, detail, hand-over --------------------------------------------------------
-  const [view, setView] = useState<'SELL' | 'ORDERS' | 'RIDERS'>(canSell ? 'SELL' : 'ORDERS');
+  const [view, setView] = useState<'SELL' | 'ORDERS' | 'HISTORY' | 'RIDERS'>(canSell ? 'SELL' : 'ORDERS');
   // POS-4: the hand-over dialog (14.3) and the receive dialog (14.5).
   const [handoverFor, setHandoverFor] = useState<PosOrderRow | PosOrder | null>(null);
   const [receiveFor, setReceiveFor] = useState<{ id: string; name: string } | null>(null);
@@ -577,6 +580,8 @@ function PosScreen() {
   const [closeDayOpen, setCloseDayOpen] = useState(false);
   const [openShiftOpen, setOpenShiftOpen] = useState(false);
   const startDay = useStartDay(() => reloadStart());
+  // Counter v2 Part 1 (contract 1): the view tabs sit in the app header's row (inline when there is no shell).
+  const headerSlot = useHeaderSlot();
 
   // --- Render ---------------------------------------------------------------------------
   if (startState.status === 'loading') return <LoadingState label="Opening the Counter…" />;
@@ -594,7 +599,7 @@ function PosScreen() {
   else if (!menu || !index) sellArea = <LoadingState label="Loading the menu…" />;
   else
     sellArea = (
-      <div className="grid min-h-[calc(100vh-190px)] grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="grid min-h-[calc(100vh-190px)] grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_480px]">
         <div className="min-w-0 rounded-card border border-line bg-canvas p-3 shadow-card">
           {menu.categories.length === 0 ? (
             <p className="p-6 text-center text-[13.5px] text-ink-muted">Nothing is offered on the POS yet. An Owner sets up the menu under POS setup.</p>
@@ -647,12 +652,164 @@ function PosScreen() {
       </div>
     );
 
+  const counterTabs = (
+    <div role="tablist" aria-label="Counter" className="flex shrink-0 gap-1.5">
+      {canSell ? (
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === 'SELL'}
+          onClick={() => setView('SELL')}
+          className={`min-h-10 whitespace-nowrap rounded-control border px-3 text-[14px] font-bold ${view === 'SELL' ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
+        >
+          {mode.kind === 'ADD' ? `Adding to ${orderHandle(mode.order)}` : 'New order'}
+        </button>
+      ) : null}
+      <button
+        type="button"
+        role="tab"
+        aria-selected={view === 'ORDERS'}
+        onClick={() => setView('ORDERS')}
+        data-highlighted={board.highlighted.size > 0 || undefined}
+        className={`min-h-10 whitespace-nowrap rounded-control border px-3 text-[14px] font-bold ${
+          view === 'ORDERS' ? 'border-action bg-action text-on-action' : board.highlighted.size > 0 ? 'border-success-600 bg-success-50 text-success-700' : 'border-line-strong bg-canvas text-ink'
+        }`}
+      >
+        Orders · {board.inKitchen.length} in kitchen · {board.ready.length} ready
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={view === 'HISTORY'}
+        onClick={() => setView('HISTORY')}
+        className={`min-h-10 whitespace-nowrap rounded-control border px-3 text-[14px] font-bold ${view === 'HISTORY' ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
+      >
+        Order history
+      </button>
+      {canViewRiders ? (
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === 'RIDERS'}
+          onClick={() => setView('RIDERS')}
+          data-testid="riders-tab"
+          className={`min-h-10 whitespace-nowrap rounded-control border px-3 text-[14px] font-bold ${
+            view === 'RIDERS' ? 'border-action bg-action text-on-action' : riders.lateCount > 0 ? 'border-danger-600 bg-danger-50 text-danger-700' : 'border-line-strong bg-canvas text-ink'
+          }`}
+        >
+          Riders ({riders.outCount} out){riders.lateCount > 0 ? ` · ${riders.lateCount} late` : ''}
+        </button>
+      ) : null}
+    </div>
+  );
+
   const detailRow = detailId ? board.rowById(detailId) : undefined;
 
   return (
     <div className="flex flex-col gap-3">
-      <header className="flex flex-wrap items-center gap-2 rounded-card border border-line bg-canvas px-3 py-2 shadow-card">
-        <h1 className="mr-2 text-[18px] font-extrabold text-ink">Counter</h1>
+
+      {restored && !failure ? (
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-control border border-warning-50 bg-warning-50 px-3 py-2 text-[13px] text-warning-700">
+          <span className="min-w-0 flex-1">
+            An order was being sent when this page was closed ({restored.label}). Send it again — if it already arrived, it is not taken twice.
+          </span>
+          <Button
+            size="sm"
+            onClick={() => {
+              if (restored.kind === 'CREATE' || restored.kind === 'ADD_LINES') void deliver(restored, []);
+              else {
+                setRestored(null);
+                setPay({
+                  target:
+                    restored.kind === 'PAY'
+                      ? { kind: 'ORDER', orderId: restored.orderId, label: restored.label }
+                      : { kind: 'CART', label: restored.label, subtotal: restored.body.expected_total, orderBody: restored.body },
+                  retry: restored,
+                  sentKeys: [],
+                });
+              }
+            }}
+            loading={sending}
+          >
+            Send again
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              clearPendingSend();
+              setRestored(null);
+            }}
+          >
+            Discard
+          </Button>
+        </div>
+      ) : null}
+
+      {watching.size > 0 ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-control border border-warning-50 bg-warning-50 px-3 py-2 text-[13px] text-warning-700" data-testid="watching-bar">
+          <span className="font-semibold">Waiting for approval:</span>
+          {[...watching].map(([orderId, entry]) => {
+            const row = board.rowById(orderId);
+            return (
+              <Button
+                key={orderId}
+                size="xs"
+                variant="secondary"
+                onClick={() =>
+                  setPay({
+                    target: { kind: 'ORDER', orderId, label: row ? orderLabel(row) : entry.label },
+                    resume: { phase: 'waiting', orderId, request: entry.request, sinceVersion: entry.version },
+                    sentKeys: [],
+                  })
+                }
+              >
+                {row ? orderHandle(row) : entry.label} ({entry.label})
+              </Button>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {headerSlot ? createPortal(counterTabs, headerSlot) : counterTabs}
+
+      {view === 'SELL' && canSell ? (
+        sellArea
+      ) : view === 'HISTORY' ? (
+        <OrderHistory
+          board={board}
+          onView={row => setDetailId(row.id)}
+          canReprint={canReprint}
+          print={print}
+          canPay={canTakePayment && payBlocked === null}
+          onPay={row => payOrderLater(row)}
+          onRider={canHandoverRider && canViewRiders ? row => setHandoverFor(row) : undefined}
+          riderName={canViewRiders ? id => riders.byId(id)?.name : undefined}
+        />
+      ) : view === 'RIDERS' && canViewRiders ? (
+        <RidersPanel riders={riders.rows} offsetMs={startState.offsetMs} now={minuteNow} onOpen={row => setReceiveFor({ id: row.id, name: row.name })} />
+      ) : (
+        <OrderBoard
+          board={board}
+          tab={boardTab}
+          onTab={setBoardTab}
+          clockOffsetMs={startState.offsetMs}
+          canHandOver={canHandOver}
+          handOverBusyId={handOver.busyId}
+          onOpen={row => setDetailId(row.id)}
+          onHandOver={row => handOver.start({ id: row.id, label: orderLabel(row) })}
+          canPay={canTakePayment && payBlocked === null}
+          onPay={row => payOrderLater(row)}
+          riderName={canViewRiders ? id => riders.byId(id)?.name : undefined}
+          collectOf={collectOf}
+          onHandOverRider={canHandoverRider && canViewRiders ? row => setHandoverFor(row) : undefined}
+        />
+      )}
+
+      <footer
+        aria-label="Status bar"
+        className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-card border border-line bg-canvas px-3 py-2 shadow-card"
+      >
         {day ? (
           <span className="flex flex-wrap items-center gap-2 text-[13px] text-ink-secondary" data-testid="day-status">
             <Badge tone="success" dot>
@@ -727,132 +884,7 @@ function PosScreen() {
             </Link>
           ) : null}
         </div>
-      </header>
-
-      {restored && !failure ? (
-        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-control border border-warning-50 bg-warning-50 px-3 py-2 text-[13px] text-warning-700">
-          <span className="min-w-0 flex-1">
-            An order was being sent when this page was closed ({restored.label}). Send it again — if it already arrived, it is not taken twice.
-          </span>
-          <Button
-            size="sm"
-            onClick={() => {
-              if (restored.kind === 'CREATE' || restored.kind === 'ADD_LINES') void deliver(restored, []);
-              else {
-                setRestored(null);
-                setPay({
-                  target:
-                    restored.kind === 'PAY'
-                      ? { kind: 'ORDER', orderId: restored.orderId, label: restored.label }
-                      : { kind: 'CART', label: restored.label, subtotal: restored.body.expected_total, orderBody: restored.body },
-                  retry: restored,
-                  sentKeys: [],
-                });
-              }
-            }}
-            loading={sending}
-          >
-            Send again
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => {
-              clearPendingSend();
-              setRestored(null);
-            }}
-          >
-            Discard
-          </Button>
-        </div>
-      ) : null}
-
-      {watching.size > 0 ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-control border border-warning-50 bg-warning-50 px-3 py-2 text-[13px] text-warning-700" data-testid="watching-bar">
-          <span className="font-semibold">Waiting for approval:</span>
-          {[...watching].map(([orderId, entry]) => {
-            const row = board.rowById(orderId);
-            return (
-              <Button
-                key={orderId}
-                size="xs"
-                variant="secondary"
-                onClick={() =>
-                  setPay({
-                    target: { kind: 'ORDER', orderId, label: row ? orderLabel(row) : entry.label },
-                    resume: { phase: 'waiting', orderId, request: entry.request, sinceVersion: entry.version },
-                    sentKeys: [],
-                  })
-                }
-              >
-                {row ? orderHandle(row) : entry.label} ({entry.label})
-              </Button>
-            );
-          })}
-        </div>
-      ) : null}
-
-      <div role="tablist" aria-label="Counter" className="flex gap-2">
-        {canSell ? (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={view === 'SELL'}
-            onClick={() => setView('SELL')}
-            className={`min-h-12 rounded-control border px-5 text-[15px] font-bold ${view === 'SELL' ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
-          >
-            {mode.kind === 'ADD' ? `Adding to ${orderHandle(mode.order)}` : 'New order'}
-          </button>
-        ) : null}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={view === 'ORDERS'}
-          onClick={() => setView('ORDERS')}
-          data-highlighted={board.highlighted.size > 0 || undefined}
-          className={`min-h-12 rounded-control border px-5 text-[15px] font-bold ${
-            view === 'ORDERS' ? 'border-action bg-action text-on-action' : board.highlighted.size > 0 ? 'border-success-600 bg-success-50 text-success-700' : 'border-line-strong bg-canvas text-ink'
-          }`}
-        >
-          Orders · {board.inKitchen.length} in kitchen · {board.ready.length} ready
-        </button>
-        {canViewRiders ? (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={view === 'RIDERS'}
-            onClick={() => setView('RIDERS')}
-            data-testid="riders-tab"
-            className={`min-h-12 rounded-control border px-5 text-[15px] font-bold ${
-              view === 'RIDERS' ? 'border-action bg-action text-on-action' : riders.lateCount > 0 ? 'border-danger-600 bg-danger-50 text-danger-700' : 'border-line-strong bg-canvas text-ink'
-            }`}
-          >
-            Riders ({riders.outCount} out){riders.lateCount > 0 ? ` · ${riders.lateCount} late` : ''}
-          </button>
-        ) : null}
-      </div>
-
-      {view === 'SELL' && canSell ? (
-        sellArea
-      ) : view === 'RIDERS' && canViewRiders ? (
-        <RidersPanel riders={riders.rows} offsetMs={startState.offsetMs} now={minuteNow} onOpen={row => setReceiveFor({ id: row.id, name: row.name })} />
-      ) : (
-        <OrderBoard
-          board={board}
-          tab={boardTab}
-          onTab={setBoardTab}
-          clockOffsetMs={startState.offsetMs}
-          canHandOver={canHandOver}
-          handOverBusyId={handOver.busyId}
-          onOpen={row => setDetailId(row.id)}
-          onHandOver={row => handOver.start({ id: row.id, label: orderLabel(row) })}
-          canPay={canTakePayment && payBlocked === null}
-          onPay={row => payOrderLater(row)}
-          riderName={canViewRiders ? id => riders.byId(id)?.name : undefined}
-          collectOf={collectOf}
-          onHandOverRider={canHandoverRider && canViewRiders ? row => setHandoverFor(row) : undefined}
-        />
-      )}
+      </footer>
 
       {sheet && index ? (
         sheet.item.kind === 'DEAL' ? (

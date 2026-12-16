@@ -90,6 +90,12 @@ async function fillDelivery(user: User) {
   await user.type(screen.getByLabelText(/^Phone/), '0300 1234567');
   await user.type(screen.getByLabelText(/^Delivery address/), 'House 4, Street 9');
 }
+/** Counter v2 Part 1: the delivery area select (option text "Gulberg · Rs 150 · گلبرگ"). */
+async function chooseArea(user: User, label: string) {
+  const select = screen.getByLabelText(/^Delivery area/);
+  const option = within(select).getAllByRole('option').find(entry => entry.textContent?.startsWith(label));
+  await user.selectOptions(select, option!);
+}
 /** The POS_RIDER live row's fields (11.2): the RiderRow without live_version (the event carries the version). */
 function riderFields(row: RiderRow): Record<string, unknown> {
   const fields: Partial<RiderRow> = { ...row };
@@ -121,20 +127,20 @@ describe('Cart: delivery area and charge (14.2)', () => {
     const user = await openCounter();
     await addPepsi(user, 2);
     await fillDelivery(user);
-    const picker = screen.getByTestId('area-picker');
-    expect(within(picker).getByRole('button', { name: 'Gulberg · Rs 150' })).toHaveTextContent('گلبرگ');
+    // Counter v2 Part 1: the area is a select next to the address; each option shows the charge and the Urdu name.
+    expect(within(screen.getByTestId('area-picker')).getByRole('option', { name: /^Gulberg · Rs 150/ })).toHaveTextContent('گلبرگ');
     await user.click(screen.getByRole('button', { name: 'Send to kitchen' }));
     expect(screen.getByText('Choose the delivery area.')).toBeInTheDocument();
     expect(api.calls('POST', '/api/pos/orders')).toHaveLength(0);
 
-    await user.click(within(picker).getByRole('button', { name: 'Gulberg · Rs 150' }));
+    await chooseArea(user, 'Gulberg · Rs 150');
     // 240 + 150 = 390; GST 16 % exclusive on the larger base → 62.40; total 452.40.
     expect(screen.getByTestId('cart-delivery')).toHaveTextContent('Delivery charge (Gulberg)');
     expect(screen.getByTestId('cart-delivery')).toHaveTextContent('Rs 150');
     expect(screen.getByTestId('cart-tax')).toHaveTextContent('62.40');
     expect(screen.getByTestId('cart-total')).toHaveTextContent('452.40');
     // Another area takes its own charge.
-    await user.click(within(picker).getByRole('button', { name: 'DHA · Rs 200' }));
+    await chooseArea(user, 'DHA · Rs 200');
     expect(screen.getByTestId('cart-total')).toHaveTextContent('510.40'); // 440 × 1.16
   });
 
@@ -148,7 +154,7 @@ describe('Cart: delivery area and charge (14.2)', () => {
     const user = await openCounter();
     await addPepsi(user);
     await fillDelivery(user);
-    await user.click(screen.getByRole('button', { name: 'Gulberg · Rs 150' }));
+    await chooseArea(user, 'Gulberg · Rs 150');
     await user.click(screen.getByRole('button', { name: 'Send to kitchen' }));
     expect(await screen.findByText(/Gulberg is now Rs 180/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId('cart-delivery')).toHaveTextContent('Rs 180'));
@@ -162,7 +168,7 @@ describe('Cart: delivery area and charge (14.2)', () => {
     const user = await openCounter();
     await addPepsi(user);
     await fillDelivery(user);
-    await user.click(screen.getByRole('button', { name: 'Gulberg · Rs 150' }));
+    await chooseArea(user, 'Gulberg · Rs 150');
     await user.click(within(screen.getByTestId('cart-delivery')).getByRole('button', { name: 'Change delivery charge' }));
     const dialog = dialogOf('charge-dialog');
     expect(within(dialog).getByTestId('charge-area')).toHaveTextContent('Gulberg · Rs 150');
@@ -194,7 +200,7 @@ describe('Cart: delivery area and charge (14.2)', () => {
     const user = await openCounter('CASHIER', defaultPermissions('CASHIER').filter(code => code !== 'pos.delivery.charge.edit'));
     await addPepsi(user);
     await fillDelivery(user);
-    await user.click(screen.getByRole('button', { name: 'Gulberg · Rs 150' }));
+    await chooseArea(user, 'Gulberg · Rs 150');
     expect(within(screen.getByTestId('cart-delivery')).queryByRole('button', { name: 'Change delivery charge' })).not.toBeInTheDocument();
   });
 });

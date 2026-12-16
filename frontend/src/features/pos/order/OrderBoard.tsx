@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Badge, Button, EmptyState, ErrorState, LoadingState, LoadMore } from '../../../design-system/components';
 import { formatDate, formatTime, minutesSince } from '../../../lib/format';
 import { formatMoney, formatRs } from '../money';
@@ -89,37 +89,52 @@ export function OrderBoard({
     );
   } else {
     body = (
-      <ul className="flex flex-col gap-2" aria-label={`${tabs.find(entry => entry.id === tab)?.label ?? ''} orders`}>
-        {rows.map(row => (
-          <BoardRow
-            key={row.id}
-            row={row}
-            now={now}
-            clockOffsetMs={clockOffsetMs}
-            highlighted={board.highlighted.has(row.id)}
-            canHandOver={canHandOver && row.kitchen_status === 'READY'}
-            busy={handOverBusyId === row.id}
-            onOpen={() => onOpen(row)}
-            onHandOver={() => onHandOver(row)}
-            riderName={row.rider_id ? riderName?.(row.rider_id) : undefined}
-            collect={row.rider_id ? collectOf?.(row.id) : undefined}
-            carried={isCarried(row, board.dayId)}
-            onRider={
-              onHandOverRider && row.order_type === 'DELIVERY' && !row.rider_id && row.kitchen_status === 'READY' && row.payment_state !== 'APPROVAL_PENDING'
-                ? () => onHandOverRider(row)
-                : undefined
-            }
-            payable={tab === 'UNPAID' && canPay && row.payment_state === 'UNPAID' && !row.pending_approval && onPay !== undefined}
-            onPay={() => onPay?.(row)}
-          />
-        ))}
-      </ul>
+      <div className="overflow-x-auto rounded-card border border-line">
+        <table className="w-full border-collapse text-left text-[13.5px]" aria-label={`${tabs.find(entry => entry.id === tab)?.label ?? ''} orders`}>
+          <thead className="bg-canvas-sunken">
+            <tr>
+              <ResizableHeader>Token</ResizableHeader>
+              <ResizableHeader>Type</ResizableHeader>
+              <ResizableHeader>Customer</ResizableHeader>
+              <ResizableHeader>Status</ResizableHeader>
+              <ResizableHeader>Payment</ResizableHeader>
+              <ResizableHeader align="right">Amount</ResizableHeader>
+              <ResizableHeader align="right">Actions</ResizableHeader>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {rows.map(row => (
+              <BoardRow
+                key={row.id}
+                row={row}
+                now={now}
+                clockOffsetMs={clockOffsetMs}
+                highlighted={board.highlighted.has(row.id)}
+                canHandOver={canHandOver && row.kitchen_status === 'READY'}
+                busy={handOverBusyId === row.id}
+                onOpen={() => onOpen(row)}
+                onHandOver={() => onHandOver(row)}
+                riderName={row.rider_id ? riderName?.(row.rider_id) : undefined}
+                collect={row.rider_id ? collectOf?.(row.id) : undefined}
+                carried={isCarried(row, board.dayId)}
+                onRider={
+                  onHandOverRider && row.order_type === 'DELIVERY' && !row.rider_id && row.kitchen_status === 'READY' && row.payment_state !== 'APPROVAL_PENDING'
+                    ? () => onHandOverRider(row)
+                    : undefined
+                }
+                payable={tab === 'UNPAID' && canPay && row.payment_state === 'UNPAID' && !row.pending_approval && onPay !== undefined}
+                onPay={() => onPay?.(row)}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
     );
   }
 
   return (
-    <section aria-label="Order board" className="flex flex-col gap-3">
-      <div role="tablist" aria-label="Order board" className="flex gap-2">
+    <section aria-label="Order board" className="flex flex-col gap-3 rounded-card border border-line bg-canvas p-3 shadow-card">
+      <div role="tablist" aria-label="Order board" className="flex flex-wrap items-center gap-2">
         {tabs.map(entry => (
           <button
             key={entry.id}
@@ -127,7 +142,7 @@ export function OrderBoard({
             role="tab"
             aria-selected={tab === entry.id}
             onClick={() => onTab(entry.id)}
-            className={`min-h-12 flex-1 rounded-control border px-3 text-[14px] font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
+            className={`min-h-9 rounded-full border px-4 text-[13.5px] font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
               tab === entry.id ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink hover:bg-canvas-hover'
             }`}
           >
@@ -180,67 +195,89 @@ function BoardRow({
   carried?: boolean;
 }) {
   const minutes = minutesSince(row.created_at, clockOffsetMs, now);
+  const cell = 'px-3 py-2 align-middle';
   return (
-    <li
+    <tr
       data-testid={`board-row-${row.id}`}
       data-highlighted={highlighted || undefined}
-      className={`flex items-center gap-3 rounded-card border bg-canvas p-2 shadow-card transition-colors ${
-        highlighted ? 'border-success-600 bg-success-50' : 'border-line'
-      }`}
+      className={`transition-colors ${highlighted ? 'bg-success-50' : 'hover:bg-canvas-hover'}`}
     >
-      <button
-        type="button"
-        onClick={onOpen}
-        className="flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-control px-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
-        aria-label={`Open ${orderHandle(row)}, order ${row.order_number}`}
-      >
-        <span className="min-w-[110px] text-[20px] font-extrabold leading-tight text-ink">{orderHandle(row)}</span>
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex flex-wrap items-center gap-1.5 text-[12.5px]">
-            <Badge tone="info">{ORDER_TYPE_LABELS[row.order_type]}</Badge>
-            <span className="text-ink-muted">#{row.order_number}</span>
-            {row.customer_name ? <span className="truncate font-medium text-ink">{row.customer_name}</span> : null}
-            <PaymentBadge state={row.payment_state} riderName={riderName} />
-            <PendingApprovalBadge kind={row.pending_approval} />
-            {row.payment_state === 'PAID' && row.rider_id && riderName ? <Badge tone="info">Rider {riderName}</Badge> : null}
-            {carried ? <Badge tone="warning">From {formatDate(row.created_at)}</Badge> : null}
+      <td className={cell}>
+        <button
+          type="button"
+          onClick={onOpen}
+          className="flex min-h-11 flex-col justify-center rounded-control text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+          aria-label={`Open ${orderHandle(row)}, order ${row.order_number}`}
+        >
+          <span className="text-[16px] font-extrabold leading-tight text-ink">{orderHandle(row)}</span>
+          <span className="text-[12px] text-ink-muted">#{row.order_number}</span>
+        </button>
+      </td>
+      <td className={cell}>
+        <Badge tone="info">{ORDER_TYPE_LABELS[row.order_type]}</Badge>
+        {carried ? (
+          <span className="ml-1">
+            <Badge tone="warning">From {formatDate(row.created_at)}</Badge>
           </span>
-          <span className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-ink-secondary">
-            {row.kitchen_status === 'DONE' ? (
-              <span>Done {row.done_at ? formatTime(row.done_at) : ''}</span>
-            ) : (
-              <>
-                <Badge tone={row.tickets_ready === row.tickets_total ? 'success' : 'warning'} dot>
-                  {row.tickets_ready} of {row.tickets_total} ready
-                </Badge>
-                <span data-testid="board-minutes">{minutes} min</span>
-              </>
-            )}
+        ) : null}
+      </td>
+      <td className={`${cell} text-ink`}>{row.customer_name ? <span className="font-medium">{row.customer_name}</span> : <span className="text-ink-muted">—</span>}</td>
+      <td className={`${cell} text-[12.5px] text-ink-secondary`}>
+        {row.kitchen_status === 'DONE' ? (
+          <span>Done {row.done_at ? formatTime(row.done_at) : ''}</span>
+        ) : (
+          <span className="flex flex-wrap items-center gap-1.5">
+            <Badge tone={row.tickets_ready === row.tickets_total ? 'success' : 'warning'} dot>
+              {row.tickets_ready} of {row.tickets_total} ready
+            </Badge>
+            <span data-testid="board-minutes">{minutes} min</span>
           </span>
+        )}
+      </td>
+      <td className={cell}>
+        <span className="flex flex-wrap items-center gap-1">
+          <PaymentBadge state={row.payment_state} riderName={riderName} />
+          <PendingApprovalBadge kind={row.pending_approval} />
+          {row.payment_state === 'PAID' && row.rider_id && riderName ? <Badge tone="info">Rider {riderName}</Badge> : null}
         </span>
+      </td>
+      <td className={`${cell} text-right`}>
         {collect !== undefined ? (
-          <span className="shrink-0 whitespace-nowrap text-[15px] font-bold tabular-nums text-info-700" data-testid="board-collect">
+          <span className="whitespace-nowrap text-[14px] font-bold tabular-nums text-info-700" data-testid="board-collect">
             Collect {formatRs(collect)}
           </span>
         ) : (
-          <span className="shrink-0 text-[15px] font-bold tabular-nums text-ink">{formatMoney(row.items_total)}</span>
+          <span className="text-[14px] font-bold tabular-nums text-ink">{formatMoney(row.items_total)}</span>
         )}
-      </button>
-      {payable ? (
-        <Button onClick={onPay} aria-label={`Pay ${orderHandle(row)}`} className="min-h-12">
-          Pay
-        </Button>
-      ) : null}
-      {onRider ? (
-        <Button onClick={onRider} aria-label={`Hand over ${orderHandle(row)} to a rider`} className="min-h-12">
-          Hand over
-        </Button>
-      ) : canHandOver ? (
-        <Button onClick={onHandOver} loading={busy} aria-label={`Done: hand over ${orderHandle(row)}`} className="min-h-12">
-          Done
-        </Button>
-      ) : null}
-    </li>
+      </td>
+      <td className={`${cell} whitespace-nowrap text-right`}>
+        <span className="inline-flex items-center gap-1.5">
+          {payable ? (
+            <Button size="sm" onClick={onPay} aria-label={`Pay ${orderHandle(row)}`}>
+              Pay
+            </Button>
+          ) : null}
+          {onRider ? (
+            <Button size="sm" onClick={onRider} aria-label={`Hand over ${orderHandle(row)} to a rider`}>
+              Hand over
+            </Button>
+          ) : canHandOver ? (
+            <Button size="sm" onClick={onHandOver} loading={busy} aria-label={`Done: hand over ${orderHandle(row)}`}>
+              Done
+            </Button>
+          ) : null}
+        </span>
+      </td>
+    </tr>
+  );
+}
+
+/** A table header cell whose width the cashier can drag (CSS `resize: horizontal`, no library). */
+export function ResizableHeader({ children, align = 'left' }: { children: ReactNode; align?: 'left' | 'right' }) {
+  return (
+    <th scope="col" className="border-b border-r border-dashed border-line p-0 text-[12px] font-bold text-ink-muted last:border-r-0">
+      <div className={`min-w-[50px] resize-x overflow-hidden px-3 py-2 ${align === 'right' ? 'text-right' : ''}`}>{children}</div>
+    </th>
   );
 }
 

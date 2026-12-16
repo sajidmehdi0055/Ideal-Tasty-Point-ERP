@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { Button, Input } from '../../../design-system/components';
+import { Button, Input, Select } from '../../../design-system/components';
 import { XIcon } from '../../../design-system/icons';
 import { formatMoney, formatRs, paisaOf, taxLineText, type BillFigures } from '../money';
 import type { DeliveryArea, Money, OrderType, PosOrder } from '../types';
 import { ADDRESS_MAX, CUSTOMER_NAME_MAX, LINE_QUANTITY_MAX, type CustomerErrors, type CustomerFields, type EntryView } from './cart';
-import { ORDER_TYPE_LABELS, orderLabel, Stepper, TouchButton, Urdu } from './shared';
+import { ORDER_TYPE_LABELS, orderLabel, Stepper, Urdu } from './shared';
 
 export type CartMode = { kind: 'NEW' } | { kind: 'ADD'; order: PosOrder };
 
@@ -103,7 +103,7 @@ export function CartPanel({
     // Sticky and never taller than the window, so Send stays visible while the lines scroll (wide screens).
     <aside
       aria-label="Cart"
-      className="flex min-h-0 flex-col gap-3 rounded-card border border-line bg-canvas p-3 shadow-card lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:self-start"
+      className="flex min-h-0 flex-col gap-3 rounded-card border border-line bg-canvas p-3 shadow-card xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:self-start"
     >
       {adding ? (
         <div className="flex items-center justify-between gap-2 rounded-control bg-info-50 px-3 py-2 text-[13.5px] font-semibold text-info-700" role="status">
@@ -218,10 +218,10 @@ export function CartPanel({
             {payAndSend.blocked}
           </p>
         ) : null}
-        {/* POS-3 13.3: Pay & Send next to Send (pos-2-contract 12.4's hook). */}
-        <div className={`flex gap-2 ${payFirst ? 'flex-col' : ''}`}>
+        {/* POS-3 13.3: Pay & Send next to Send (pos-2-contract 12.4's hook); Counter v2: small buttons in one row. */}
+        <div className="flex gap-2">
           {payFirst ? (
-            <Button onClick={payAndSend.onClick} disabled={payDisabled} className="min-h-16 flex-1 text-[18px]!">
+            <Button onClick={payAndSend.onClick} disabled={payDisabled} className="min-h-11 flex-1 text-[14px]!">
               Pay &amp; Send
             </Button>
           ) : null}
@@ -230,13 +230,13 @@ export function CartPanel({
             loading={sending && !failure}
             disabled={sendDisabled}
             variant={payFirst ? 'secondary' : 'primary'}
-            className={`${payFirst ? 'min-h-12' : 'min-h-14'} flex-1 text-[16px]!`}
+            className="min-h-11 flex-1 text-[14px]!"
             aria-keyshortcuts="Control+Enter"
           >
             {sendLabel}
           </Button>
           {offerPay && !payFirst ? (
-            <Button onClick={payAndSend.onClick} disabled={payDisabled} variant="secondary" className="min-h-14 flex-1 text-[16px]!">
+            <Button onClick={payAndSend.onClick} disabled={payDisabled} variant="secondary" className="min-h-11 flex-1 text-[14px]!">
               Pay &amp; Send
             </Button>
           ) : null}
@@ -263,30 +263,19 @@ function CartLineRow({
     serverProblem ??
     (view.problem === 'NOT_AVAILABLE' ? 'Not available today' : view.problem === 'DEAL_CHANGED' ? 'This deal changed on the menu — remove it and add it again' : null);
   return (
-    <li className={`flex flex-col gap-1.5 py-2 ${problem ? 'rounded-control bg-danger-50 px-2' : ''}`} data-testid={`cart-line-${view.entry.key}`} data-problem={problem ? 'true' : undefined}>
-      <div className="flex items-start gap-2">
+    <li className={`flex flex-col gap-1 py-2 ${problem ? 'rounded-control bg-danger-50 px-2' : ''}`} data-testid={`cart-line-${view.entry.key}`} data-problem={problem ? 'true' : undefined}>
+      <div className="flex items-center gap-2">
         <button type="button" onClick={onEdit} className="min-w-0 flex-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" aria-label={`Change ${view.name}`}>
-          <span className="block text-[14px] font-bold text-ink">{view.name}</span>
-          <Urdu className="block text-[13px] text-ink-secondary">{view.nameUr}</Urdu>
+          <span className="block truncate text-[14px] font-bold text-ink">{view.name}</span>
+          <Urdu className="block truncate text-[12.5px] text-ink-secondary">{view.nameUr}</Urdu>
           {view.detail.map(text => (
-            <span key={text} className="block text-[12.5px] text-ink-secondary">
+            <span key={text} className="block text-[12px] text-ink-secondary">
               {text}
             </span>
           ))}
-          {view.addonNames.length > 0 ? <span className="block text-[12.5px] text-ink-secondary">+ {view.addonNames.join(', ')}</span> : null}
-          {view.instruction ? <span className="block text-[12.5px] font-medium text-warning-700">“{view.instruction}”</span> : null}
+          {view.addonNames.length > 0 ? <span className="block text-[12px] text-ink-secondary">+ {view.addonNames.join(', ')}</span> : null}
+          {view.instruction ? <span className="block text-[12px] font-medium text-warning-700">“{view.instruction}”</span> : null}
         </button>
-        <span className="shrink-0 text-[14px] font-bold tabular-nums text-ink">{view.total ? formatMoney(view.total) : '—'}</span>
-        <button
-          type="button"
-          onClick={onRemove}
-          aria-label={`Remove ${view.name}`}
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control text-ink-muted hover:bg-canvas-hover hover:text-danger-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
-        >
-          <XIcon className="h-4 w-4" />
-        </button>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
         <Stepper
           value={view.entry.quantity}
           min={1}
@@ -295,8 +284,17 @@ function CartLineRow({
           label={`Quantity of ${view.name}`}
           disabled={!view.scalable}
         />
-        {!view.scalable ? <span className="text-[11.5px] text-ink-muted">Tap the deal to change it</span> : null}
+        <span className="w-20 shrink-0 text-right text-[14px] font-bold tabular-nums text-ink">{view.total ? formatMoney(view.total) : '—'}</span>
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label={`Remove ${view.name}`}
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-control text-ink-muted hover:bg-canvas-hover hover:text-danger-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+        >
+          <XIcon className="h-4 w-4" />
+        </button>
       </div>
+      {!view.scalable ? <span className="text-[11.5px] text-ink-muted">Tap the deal to change it</span> : null}
       {view.priceNote ? (
         <p className="text-[12.5px] font-semibold text-warning-700" data-testid="price-note">
           {view.priceNote}
@@ -347,25 +345,21 @@ function OrderTypeFields({
         ))}
       </div>
       {orderType === 'DINE_IN' ? (
-        <fieldset className="flex flex-col gap-1.5">
-          <legend className="mb-1 text-[13px] font-semibold text-ink">Table</legend>
-          {tables.length === 0 ? (
-            <p className="text-[12.5px] text-warning-700">No table is set up. An Owner adds tables under POS setup → Tables.</p>
-          ) : (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(64px,1fr))] gap-1.5">
-              {tables.map(table => (
-                <TouchButton key={table.id} pressed={customer.tableId === table.id} onClick={() => onCustomer({ tableId: table.id })} className="text-center" label={`Table ${table.name}`}>
-                  {table.name}
-                </TouchButton>
-              ))}
-            </div>
-          )}
-          {errors.tableId ? (
-            <p role="alert" className="text-[12.5px] font-medium text-danger-600">
-              {errors.tableId}
-            </p>
-          ) : null}
-        </fieldset>
+        tables.length === 0 ? (
+          <p className="text-[12.5px] text-warning-700">No table is set up. An Owner adds tables under POS setup → Tables.</p>
+        ) : (
+          <div className="grid grid-cols-2 gap-2">
+            <Select
+              label="Table"
+              placeholder="Choose a table"
+              options={tables.map(table => ({ value: table.id, label: table.name }))}
+              value={customer.tableId}
+              onChange={event => onCustomer({ tableId: event.target.value })}
+              error={errors.tableId}
+              required
+            />
+          </div>
+        )
       ) : (
         <div className="grid grid-cols-2 gap-2">
           <Input
@@ -387,12 +381,7 @@ function OrderTypeFields({
             required={orderType === 'DELIVERY'}
           />
           {orderType === 'DELIVERY' ? (
-            <div className="col-span-2">
-              <AreaPicker areas={delivery?.areas ?? []} selected={customer.areaId ?? ''} onSelect={areaId => onCustomer({ areaId })} error={errors.areaId} />
-            </div>
-          ) : null}
-          {orderType === 'DELIVERY' ? (
-            <div className="col-span-2">
+            <div className="col-span-2 grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
               <Input
                 label="Delivery address"
                 value={customer.address}
@@ -402,6 +391,7 @@ function OrderTypeFields({
                 autoComplete="off"
                 required
               />
+              <AreaPicker areas={delivery?.areas ?? []} selected={customer.areaId ?? ''} onSelect={areaId => onCustomer({ areaId })} error={errors.areaId} />
             </div>
           ) : null}
         </div>
@@ -411,46 +401,42 @@ function OrderTypeFields({
 }
 
 /**
- * POS-4 (pos-4-contract 14.2): the delivery area, required — large buttons in
- * sort order with the charge ("Gulberg · Rs 150") and the Urdu name under it;
- * a search field when there are more than 12.
+ * POS-4 (pos-4-contract 14.2): the delivery area, required — in sort order with
+ * the charge ("Gulberg · Rs 150") and the Urdu name; a search field when there
+ * are more than 12. Counter v2 Part 1: a select next to the address.
  */
 function AreaPicker({ areas, selected, onSelect, error }: { areas: DeliveryArea[]; selected: string; onSelect: (areaId: string) => void; error: string | undefined }) {
   const [search, setSearch] = useState('');
   const active = areas.filter(area => area.active);
   const needle = search.trim().toLowerCase();
-  const shown = needle === '' ? active : active.filter(area => area.name.toLowerCase().includes(needle) || (area.name_ur ?? '').includes(search.trim()));
+  const shown =
+    needle === ''
+      ? active
+      : active.filter(area => area.id === selected || area.name.toLowerCase().includes(needle) || (area.name_ur ?? '').includes(search.trim()));
+  if (active.length === 0) {
+    return (
+      <p className="self-end text-[12.5px] text-warning-700" data-testid="no-areas">
+        No delivery area is set up. An Owner or Manager adds areas under Delivery setup.
+      </p>
+    );
+  }
   return (
-    <fieldset className="flex flex-col gap-1.5" aria-label="Delivery area">
-      <legend className="mb-1 text-[13px] font-semibold text-ink">
-        Delivery area <span className="text-danger-600">*</span>
-      </legend>
-      {active.length === 0 ? (
-        <p className="text-[12.5px] text-warning-700" data-testid="no-areas">
-          No delivery area is set up. An Owner or Manager adds areas under Delivery setup.
-        </p>
-      ) : (
-        <>
-          {active.length > AREA_SEARCH_FROM ? (
-            <Input label="Find area" value={search} onChange={event => setSearch(event.target.value)} autoComplete="off" />
-          ) : null}
-          <div className="grid grid-cols-2 gap-1.5" data-testid="area-picker">
-            {shown.map(area => (
-              <TouchButton key={area.id} pressed={selected === area.id} onClick={() => onSelect(area.id)} label={`${area.name} · ${formatRs(area.delivery_charge)}`}>
-                <span className="block">
-                  {area.name} · {paisaOf(area.delivery_charge) === 0n ? 'Free' : formatRs(area.delivery_charge)}
-                </span>
-                <Urdu className="block text-[13px] font-normal">{area.name_ur}</Urdu>
-              </TouchButton>
-            ))}
-          </div>
-        </>
-      )}
-      {error ? (
-        <p role="alert" className="text-[12.5px] font-medium text-danger-600">
-          {error}
-        </p>
+    <div className="flex flex-col gap-1.5" data-testid="area-picker">
+      {active.length > AREA_SEARCH_FROM ? (
+        <Input label="Find area" value={search} onChange={event => setSearch(event.target.value)} autoComplete="off" />
       ) : null}
-    </fieldset>
+      <Select
+        label="Delivery area"
+        placeholder="Choose the area"
+        options={shown.map(area => ({
+          value: area.id,
+          label: `${area.name} · ${paisaOf(area.delivery_charge) === 0n ? 'Free' : formatRs(area.delivery_charge)}${area.name_ur ? ` · ${area.name_ur}` : ''}`,
+        }))}
+        value={selected}
+        onChange={event => onSelect(event.target.value)}
+        error={error}
+        required
+      />
+    </div>
   );
 }

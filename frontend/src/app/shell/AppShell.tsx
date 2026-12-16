@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { SidebarPanel, SidebarRail } from './Sidebar';
-import { Header } from './Header';
+import { Header, HeaderSlotContext } from './Header';
 import { useCollapsedGroups, useSidebarPinned } from './sidebar-prefs';
 import { useMediaQuery } from '../../lib/use-media-query';
 import { useCurrentUser } from '../../lib/auth';
@@ -40,6 +40,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [peekOpen, setPeekOpen] = useState(false);
   const [peekFocusIndex, setPeekFocusIndex] = useState<number | undefined>(undefined);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // The header's page slot (the Counter's tabs, pos-counter-v2-part1-contract 1): set once the header is mounted.
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
 
   const navTriggerRef = useRef<HTMLButtonElement>(null);
   const railExpandRef = useRef<HTMLButtonElement>(null);
@@ -295,10 +297,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Inert while a modal overlay is open, so Tab/Shift+Tab can't reach it. */}
       <div className="flex min-h-screen min-w-0 flex-1 flex-col" inert={contentInert} data-testid="shell-content">
-        <Header showMenuButton={!isWide} onOpenNav={() => setDrawerOpen(true)} triggerRef={navTriggerRef} />
+        <Header showMenuButton={!isWide} onOpenNav={() => setDrawerOpen(true)} triggerRef={navTriggerRef} slotRef={setHeaderSlot} />
         {/* Page gutter: 16px on phones, 28px (--itp-gutter) from tablet up. */}
         <main className="flex-1 p-4 md:p-gutter">
-          <div className={fullWidth ? 'w-full' : 'mx-auto w-full max-w-[1600px]'}>{children}</div>
+          <div className={fullWidth ? 'w-full' : 'mx-auto w-full max-w-[1600px]'}>
+            <HeaderSlotContext.Provider value={headerSlot}>{children}</HeaderSlotContext.Provider>
+          </div>
         </main>
       </div>
     </div>

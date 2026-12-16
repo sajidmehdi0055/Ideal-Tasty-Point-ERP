@@ -452,9 +452,10 @@ describe('the board: Unpaid tab, badges, paid orders (13.5)', () => {
     await user.click(screen.getByRole('tab', { name: /^Orders/ }));
     expect(screen.getByTestId('board-count-UNPAID')).toHaveTextContent('(3)');
     await user.click(screen.getByRole('tab', { name: /^Unpaid/ }));
-    const list = await screen.findByRole('list', { name: 'Unpaid orders' });
+    // Counter v2 Part 1: the board is a table (one header row).
+    const table = await screen.findByRole('table', { name: 'Unpaid orders' });
     expect(api.calls('GET', '/api/pos/orders/unpaid')).toHaveLength(1);
-    expect(within(list).getAllByRole('listitem')).toHaveLength(4);
+    expect(within(table).getAllByRole('row')).toHaveLength(5);
     expect(within(screen.getByTestId('board-row-o5')).getByText('Waiting for approval')).toBeInTheDocument();
     expect(within(screen.getByTestId('board-row-o1')).getByText('Unpaid')).toBeInTheDocument();
     expect(screen.getByTestId('board-count-UNPAID')).toHaveTextContent('(4)');

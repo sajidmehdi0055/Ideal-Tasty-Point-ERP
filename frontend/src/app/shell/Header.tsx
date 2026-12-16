@@ -1,4 +1,4 @@
-import { useState, type RefObject } from 'react';
+import { createContext, useContext, useState, type RefObject } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
 import { ChangePasswordDialog } from '../../features/auth/ChangePassword';
@@ -14,6 +14,19 @@ interface HeaderProps {
   showMenuButton: boolean;
   onOpenNav: () => void;
   triggerRef?: RefObject<HTMLButtonElement | null>;
+  /** The header's page slot (Counter v2 Part 1: the Counter's tabs sit in the header row). */
+  slotRef?: (element: HTMLDivElement | null) => void;
+}
+
+/**
+ * The header's page slot: the element a page may portal its own header controls into (only the Counter's
+ * view tabs use it, docs/engineering/pos-counter-v2-part1-contract.md 1). Null outside the app shell
+ * (tests rendering a page alone): the page then shows the controls in its own body.
+ */
+export const HeaderSlotContext = createContext<HTMLElement | null>(null);
+
+export function useHeaderSlot(): HTMLElement | null {
+  return useContext(HeaderSlotContext);
 }
 
 /**
@@ -22,7 +35,7 @@ interface HeaderProps {
  * switcher; it is intentionally NOT rendered because switching branches is
  * not built (ADR-0014 "Not in 1A") — the UI must not invent it.
  */
-export function Header({ showMenuButton, onOpenNav, triggerRef }: HeaderProps) {
+export function Header({ showMenuButton, onOpenNav, triggerRef, slotRef }: HeaderProps) {
   const location = useLocation();
   const { title, crumbs } = getBreadcrumb(location.pathname);
   const { logout } = useAuth();
@@ -62,6 +75,7 @@ export function Header({ showMenuButton, onOpenNav, triggerRef }: HeaderProps) {
         {/* UI-REFRESH-001 (Direction A): 20px / 800 title on tablet and desktop. */}
         <h1 className="truncate text-base font-extrabold leading-tight tracking-tight text-ink md:text-[20px]">{title}</h1>
       </div>
+      <div ref={slotRef} data-testid="header-slot" className="flex min-w-0 shrink items-center overflow-x-auto empty:hidden" />
       <div className="flex shrink-0 items-center gap-2 md:gap-3">
         <NotificationBell />
         <ThemeToggle />
