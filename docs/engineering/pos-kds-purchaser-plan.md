@@ -7,6 +7,8 @@ Update 2026-12-12 (POS screen v2 and themes): at 17:10 the owner asked for order
 
 Update 2026-12-13: at 15:31 the owner approved the visual direction of the prototype screenshots he was shown ([docs/design/](../design/pos-v2-prototype.html); D.1 row 9). At about 15:40 he answered one question form: PKQ-57 **"Trial ke baad"** (the new design and the new POS screen come after the store trial; the trial runs in the present look), PKQ-52 (Owner sets the default, every user may change his own theme, colour and language), PKQ-10 (a Manager at the counter gives a discount or a cancellation himself, with a reason) and PKQ-11 (the day-close reports, all four groups) (B.10, "Answered 2026-12-13"). The order of work is changed accordingly (R-08a; Part C, "Order of work with POS screen v2"). New open questions PKQ-58 to PKQ-65 (prototype details, for UX-1 / POS-7 after the trial). UX-1 and POS-7 stay proposals (ADR-0024, Proposed) until their details are approved, after the trial.
 
+Update 2026-12-16 (PKQ-87): the owner approved a Counter screen design made with him step by step ([docs/design/pos-counter-v2-design.dc.html](../design/pos-counter-v2-design.dc.html), artifact "ITP POS Counter screen (abhi wali)") and picked **"Abhi, hisson mein"**: the new Counter screen is built now, before the trial, in parts (this changes PKQ-57 for the Counter screen only; the rest of UX-1 / POS-7 stays after the trial). Part 1 (layout with existing functions, frontend only): [pos-counter-v2-part1-contract.md](pos-counter-v2-part1-contract.md). Then Part 2 Hold order, Part 3 Pay in Bank, Part 4 rider from Order history; each part with its own owner questions where a business rule is new.
+
 ## 0. How to read this
 
 | Mark | Meaning |

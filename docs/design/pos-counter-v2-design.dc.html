@@ -1,0 +1,668 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Counter – new order</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#aab6ff}a:hover{color:#c3cbff}
+[data-theme=light]{--app:#f6f7fb;--surf:#fff;--hov:#f1f3f8;--ink:#0f172a;--ink2:#475569;--mut:#5f6b7e;--line:#e6e9f0;--line2:#cfd5e0;--act:#3346d3;--sb:#fff;--sbtxt:#475569;--sbact:#3346d3;--sbactbg:#eef2ff;--ok:#0b7a4b;--okbg:#e3f6ec;--warn:#a15c00;--warnbg:#fff2dc;--bad:#c0262d;--badbg:#fde8e8;--overlay:rgba(15,23,42,.35)}
+[data-theme=dark]{--app:#0d1017;--surf:#151a24;--hov:#1b2130;--ink:#e7eaf2;--ink2:#b4bccb;--mut:#8d97ab;--line:#252c3a;--line2:#343c4d;--act:#5566f0;--sb:#10141d;--sbtxt:#97a1b5;--sbact:#c3cbff;--sbactbg:#1d2546;--ok:#4fd39a;--okbg:#10301f;--warn:#f3b35a;--warnbg:#352611;--bad:#ff7b7f;--badbg:#3a1517;--overlay:rgba(0,0,0,.55)}
+button{font-family:inherit;cursor:pointer}
+input,select{font-family:inherit}
+.b3{box-shadow:inset 0 1px 0 rgba(255,255,255,.10),0 2px 0 rgba(0,0,0,.35),0 4px 8px rgba(0,0,0,.25);transition:transform .08s}.b3:active{transform:translateY(1px);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 1px 0 rgba(0,0,0,.35)}[data-theme=light] .b3{box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 2px 0 rgba(15,23,42,.10),0 4px 8px rgba(15,23,42,.08)}.card3{box-shadow:0 1px 0 rgba(255,255,255,.04) inset,0 6px 16px rgba(0,0,0,.28)}[data-theme=light] .card3{box-shadow:0 6px 16px rgba(15,23,42,.08)}
+.ic{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.fld{height:42px;border:1px solid var(--line2);border-radius:9px;background:var(--app);padding:0 12px;font-size:14px;color:var(--ink);min-width:0}
+.rz{resize:horizontal;overflow:hidden;min-width:50px;padding:10px 12px;box-sizing:border-box}.th{text-align:left;font-size:12px;font-weight:700;color:var(--mut);padding:0;border-bottom:1px solid var(--line);border-right:1px dashed var(--line)}
+.td{padding:10px 12px;border-bottom:1px solid var(--line);font-size:14px;vertical-align:middle}
+@media (prefers-reduced-motion: reduce){.b3{transition:none}}
+</style>
+</helmet>
+<div data-theme="{{theme}}" style="position: relative; width: 100%; min-height: 980px; box-sizing: border-box; display: flex; flex-wrap: wrap; background: var(--app); color: var(--ink); font-family: Manrope, system-ui, sans-serif; font-size: 14px">
+
+<aside aria-label="Navigation" style="width: {{ sideW }}; flex: 0 0 {{ sideW }}; box-sizing: border-box; display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 12px 8px; background: var(--sb); border-right: 1px solid var(--line); color: var(--sbtxt)">
+<span style="width: 40px; height: 40px; border-radius: 10px; background: var(--line); margin: 0 0 18px 4px"></span>
+<button aria-label="Counter" onClick="{{ nav.counter }}" style="height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 14px; border: 0; border-radius: 10px; background: {{ nb.counter }}; color: {{ nc.counter }}; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="20" r="1.3"></circle><circle cx="18" cy="20" r="1.3"></circle><path d="M2.5 3.5h3l2.6 12h11l2-8.5H6.6"></path></svg><sc-if value="{{ sideOpen }}" hint-placeholder-val="{{ false }}"><span>Counter</span></sc-if></button>
+<button aria-label="My shift" onClick="{{ nav.shift }}" style="height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 14px; border: 0; border-radius: 10px; background: {{ nb.shift }}; color: {{ nc.shift }}; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg><sc-if value="{{ sideOpen }}" hint-placeholder-val="{{ false }}"><span>My shift</span></sc-if></button>
+<button aria-label="Approvals" onClick="{{ nav.approvals }}" style="height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 14px; border: 0; border-radius: 10px; background: {{ nb.approvals }}; color: {{ nc.approvals }}; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"></path><path d="M9 12l2 2 4-4"></path></svg><sc-if value="{{ sideOpen }}" hint-placeholder-val="{{ false }}"><span>Approvals</span></sc-if></button>
+<button aria-label="Riders" onClick="{{ nav.riders }}" style="height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 14px; border: 0; border-radius: 10px; background: {{ nb.riders }}; color: {{ nc.riders }}; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h11v10H2zM13 10h4l3 3v3h-7"></path><circle cx="6" cy="18" r="2"></circle><circle cx="17" cy="18" r="2"></circle></svg><sc-if value="{{ sideOpen }}" hint-placeholder-val="{{ false }}"><span>Riders</span></sc-if></button>
+<button aria-label="Business days" onClick="{{ nav.days }}" style="height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 14px; border: 0; border-radius: 10px; background: {{ nb.days }}; color: {{ nc.days }}; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"></rect><path d="M3.5 10h17M8 3v4M16 3v4M8 14h2M12 14h2"></path></svg><sc-if value="{{ sideOpen }}" hint-placeholder-val="{{ false }}"><span>Business days</span></sc-if></button>
+<span style="flex: 1"></span>
+<button aria-label="Expand menu" onClick="{{ toggleSide }}" style="height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 14px; border: 0; border-radius: 10px; background: transparent; color: var(--sbtxt); font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="2"></rect><path d="M9 4v16M13 10l2 2-2 2"></path></svg><sc-if value="{{ sideOpen }}" hint-placeholder-val="{{ false }}"><span>Menu chhota karein</span></sc-if></button>
+</aside>
+
+<div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+<header style="position: relative; min-height: 76px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 36px; background: var(--app); border-bottom: 1px solid var(--line)">
+<div style="min-width: 120px; margin-right: 16px"><div style="font-size: 14px; color: var(--ink2)">POS <span style="color: var(--mut)">›</span> {{ crumb }}</div><h1 style="margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -.01em">{{ crumb }}</h1></div>
+<div role="tablist" aria-label="Counter views" style="display: flex; flex-wrap: wrap; gap: 6px">
+<sc-for list="{{ tabsA }}" as="tb" hint-placeholder-count="1">
+<button role="tab" onClick="{{ tb.pick }}" class="b3" style="min-height: 44px; padding: 0 12px; border-radius: 9px; font-size: 14px; font-weight: 700; border: 1px solid {{ tb.border }}; background: {{ tb.bg }}; color: {{ tb.color }}">{{ tb.label }}</button>
+</sc-for>
+<button onClick="{{ openHeld }}" class="b3" style="min-height: 44px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--warn); background: {{ heldBg }}; color: {{ heldFg }}; font-size: 14px; font-weight: 700">Hold orders ({{ heldCount }})</button>
+<sc-for list="{{ tabsB }}" as="tb" hint-placeholder-count="3">
+<button role="tab" onClick="{{ tb.pick }}" class="b3" style="min-height: 44px; padding: 0 12px; border-radius: 9px; font-size: 14px; font-weight: 700; border: 1px solid {{ tb.border }}; background: {{ tb.bg }}; color: {{ tb.color }}">{{ tb.label }}</button>
+</sc-for>
+</div>
+<span style="flex: 1"></span>
+<button aria-label="Notifications" onClick="{{ toggleNotif }}" style="position: relative; width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent; color: var(--ink); display: flex; align-items: center; justify-content: center"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg><sc-if value="{{ hasNotif }}" hint-placeholder-val="{{ true }}"><span style="position: absolute; top: 8px; right: 9px; width: 9px; height: 9px; border-radius: 99px; background: var(--bad)"></span></sc-if></button>
+<div style="display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 10px">
+<button aria-label="Light theme" onClick="{{ setLight }}" style="width: 38px; height: 38px; border: 0; border-radius: 8px; background: {{ lightBg }}; color: var(--ink2); display: flex; align-items: center; justify-content: center"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg></button>
+<button aria-label="Dark theme" onClick="{{ setDark }}" style="width: 38px; height: 38px; border: 0; border-radius: 8px; background: {{ darkBg }}; color: var(--ink); display: flex; align-items: center; justify-content: center"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg></button>
+</div>
+<button onClick="{{ toggleUser }}" style="display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 8px; border: 0; border-radius: 10px; background: transparent; color: var(--ink); text-align: left"><span style="width: 40px; height: 40px; border-radius: 99px; background: var(--sbactbg); color: var(--sbact); display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700">AK</span><span><span style="display: block; font-size: 16px; font-weight: 600">Ayesha Khan</span><span style="display: block; font-size: 13px; color: var(--mut)">Cashier</span></span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width: 16px; height: 16px"><path d="M6 9l6 6 6-6"></path></svg></button>
+
+<sc-if value="{{ notifOpen }}" hint-placeholder-val="{{ false }}">
+<div class="card3" style="position: absolute; z-index: 5; top: 70px; right: 200px; width: 340px; padding: 8px; border: 1px solid var(--line2); border-radius: 12px; background: var(--surf)">
+<div style="padding: 6px 8px 8px; font-size: 14px; font-weight: 800">Notifications</div>
+<sc-for list="{{ notifs }}" as="n" hint-placeholder-count="3">
+<div style="padding: 10px 8px; border-top: 1px solid var(--line); font-size: 14px"><div style="font-weight: 600">{{ n.t }}</div><div style="font-size: 12px; color: var(--mut)">{{ n.w }}</div></div>
+</sc-for>
+<sc-if value="{{ noNotif }}" hint-placeholder-val="{{ false }}"><div style="padding: 10px 8px; border-top: 1px solid var(--line); font-size: 14px; color: var(--ink2)">Koi nayi notification nahi.</div></sc-if>
+<button onClick="{{ clearNotif }}" style="width: 100%; min-height: 40px; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--ink2); font-size: 13px; font-weight: 600">Sab parh liye</button>
+</div>
+</sc-if>
+<sc-if value="{{ userOpen }}" hint-placeholder-val="{{ false }}">
+<div class="card3" style="position: absolute; z-index: 5; top: 70px; right: 36px; width: 220px; padding: 6px; border: 1px solid var(--line2); border-radius: 12px; background: var(--surf); display: flex; flex-direction: column">
+<button onClick="{{ nav.shift }}" style="min-height: 42px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); text-align: left; font-size: 14px; font-weight: 600">My shift</button>
+<button onClick="{{ pwToast }}" style="min-height: 42px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); text-align: left; font-size: 14px; font-weight: 600">Password badlein</button>
+<button onClick="{{ logout }}" style="min-height: 42px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--bad); text-align: left; font-size: 14px; font-weight: 600">Log out</button>
+</div>
+</sc-if>
+</header>
+
+<main style="flex: 1; padding: 20px 36px 16px; display: flex; flex-direction: column; gap: 16px">
+
+<sc-if value="{{ showNew }}" hint-placeholder-val="{{ true }}">
+<div style="flex: 1; display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch">
+<section aria-label="Menu" class="card3" style="flex: 999 1 560px; min-width: 0; display: flex; gap: 14px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surf); min-height: 560px">
+<nav aria-label="Menu categories" style="width: 170px; flex-shrink: 0; display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{ cats }}" as="c" hint-placeholder-count="7">
+<button onClick="{{ c.pick }}" class="b3" style="min-height: 56px; padding: 0 14px; text-align: left; border-radius: 9px; font-size: 15px; font-weight: 600; border: 1px solid {{ c.border }}; background: {{ c.bg }}; color: {{ c.color }}">{{ c.name }}</button>
+</sc-for>
+</nav>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+<label style="display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 14px; border: 1px solid var(--line2); border-radius: 10px; background: var(--surf); color: var(--mut)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width: 18px; height: 18px"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg><input aria-label="Search the menu" placeholder="Search the menu (naam likhein)" value="{{ searchVal }}" onChange="{{ onSearch }}" style="border: 0; outline: 0; background: transparent; color: var(--ink); font-size: 16px; flex: 1; min-width: 0"><sc-if value="{{ searching }}" hint-placeholder-val="{{ false }}"><button aria-label="Clear search" onClick="{{ clearSearch }}" style="border: 0; background: transparent; color: var(--ink2); font-size: 18px">×</button></sc-if></label>
+<sc-if value="{{ searching }}" hint-placeholder-val="{{ false }}"><div style="font-size: 13px; color: var(--ink2)">Search: {{ itemCount }} items mile</div></sc-if>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: start">
+<sc-for list="{{ items }}" as="it" hint-placeholder-count="5">
+<button onClick="{{ it.tap }}" class="b3" style="display: flex; flex-direction: column; gap: 4px; min-height: 72px; padding: 12px 14px; text-align: left; border: 1px solid var(--line); border-radius: 12px; background: var(--surf); color: var(--ink)"><span style="font-size: 15px; font-weight: 700; line-height: 1.3">{{ it.name }}</span><span style="font-size: 14px; color: var(--ink2)">{{ it.priceLabel }}</span></button>
+</sc-for>
+</div>
+</div>
+</section>
+
+<section aria-label="Cart" class="card3" style="flex: 1 1 520px; max-width: 600px; display: flex; flex-direction: column; gap: 14px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surf)">
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{ types }}" as="t" hint-placeholder-count="3">
+<button onClick="{{ t.pick }}" class="b3" style="min-height: 44px; min-width: 0; padding: 0 8px; border-radius: 9px; font-size: 15px; font-weight: 600; border: 1px solid {{ t.border }}; background: {{ t.bg }}; color: {{ t.color }}">{{ t.name }}</button>
+</sc-for>
+</div>
+<div style="position: relative; display: flex; flex-direction: column; gap: 6px">
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">{{ nameLabel }}<input class="fld" placeholder="Naam likhein" value="{{ nameVal }}" onChange="{{ onName }}"></label>
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">{{ phoneLabel }}<input class="fld" placeholder="03xx-xxxxxxx" inputmode="tel" value="{{ phoneVal }}" onChange="{{ onPhone }}"></label>
+</div>
+<sc-if value="{{ showList }}" hint-placeholder-val="{{ false }}">
+<ul aria-label="Saved customers" class="card3" style="list-style: none; margin: 0; padding: 4px; border: 1px solid var(--line2); border-radius: 10px; background: var(--surf); display: flex; flex-direction: column; gap: 2px">
+<sc-for list="{{ matches }}" as="m" hint-placeholder-count="4">
+<li><button onClick="{{ m.pick }}" style="width: 100%; display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); text-align: left; font-size: 14px"><b style="width: 120px; font-variant-numeric: tabular-nums">{{ m.phone }}</b><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ m.name }}</span><span style="font-size: 12px; color: var(--mut)">{{ m.info }}</span></button></li>
+</sc-for>
+<sc-if value="{{ noMatch }}" hint-placeholder-val="{{ false }}">
+<li style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; font-size: 14px; color: var(--ink2)"><span style="flex: 1">Koi saved customer nahi mila.</span><button onClick="{{ openAdd }}" class="b3" style="min-height: 36px; padding: 0 12px; border-radius: 8px; border: 0; background: var(--act); color: #fff; font-size: 13px; font-weight: 700">+ Naya customer add karein</button></li>
+</sc-if>
+</ul>
+</sc-if>
+<sc-if value="{{ showAddLink }}" hint-placeholder-val="{{ true }}"><button onClick="{{ openAdd }}" style="align-self: flex-start; border: 0; background: transparent; color: var(--sbact); font-size: 13px; font-weight: 700; padding: 2px 0">+ Naya customer</button></sc-if>
+<sc-if value="{{ picked }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ok)"><span style="width: 7px; height: 7px; border-radius: 99px; background: var(--ok)"></span>Saved customer · {{ pickedInfo }}<button onClick="{{ clearCust }}" style="margin-left: auto; border: 0; background: transparent; color: var(--ink2); font-size: 13px; font-weight: 600">Hatayen</button></div>
+</sc-if>
+<sc-if value="{{ isDine }}" hint-placeholder-val="{{ false }}">
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">Table<select class="fld" onChange="{{ onTable }}"><option>Table chunein</option><option>T-1</option><option>T-2</option><option>T-3</option><option>T-4</option><option>T-5</option><option>T-6</option><option>T-7</option><option>T-8</option><option>T-9</option><option>T-10</option></select></label>
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">Waiter (optional)<select class="fld"><option>—</option><option>Imran</option><option>Shakeel</option><option>Akbar</option></select></label>
+</div>
+</sc-if>
+<sc-if value="{{ isDel }}" hint-placeholder-val="{{ false }}">
+<div style="display: grid; grid-template-columns: 2fr 1fr; gap: 12px">
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">Address<input class="fld" placeholder="Ghar / gali / nishani" value="{{ addrVal }}" onChange="{{ onAddr }}"></label>
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">Area<select class="fld" onChange="{{ onArea }}"><sc-for list="{{ areas }}" as="ar" hint-placeholder-count="5"><option value="{{ ar.name }}">{{ ar.label }}</option></sc-for></select></label>
+</div>
+</sc-if>
+</div>
+<div style="flex: 1; min-height: 160px; display: flex; flex-direction: column">
+<sc-if value="{{ empty }}" hint-placeholder-val="{{ true }}">
+<p style="margin: auto; color: var(--ink2); font-size: 16px">Tap an item to start the order.</p>
+</sc-if>
+<sc-if value="{{ hasLines }}" hint-placeholder-val="{{ false }}">
+<ul style="list-style: none; margin: 0; padding: 0">
+<sc-for list="{{ lines }}" as="l" hint-placeholder-count="2">
+<li style="display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); white-space: nowrap">
+<span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 15px; font-weight: 700">{{ l.label }}</span>
+<button aria-label="Less" onClick="{{ l.less }}" class="b3" style="width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink); font-size: 17px; line-height: 1">−</button>
+<b style="min-width: 22px; text-align: center; font-size: 15px">{{ l.qty }}</b>
+<button aria-label="More" onClick="{{ l.more }}" class="b3" style="width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink); font-size: 17px; line-height: 1">+</button>
+<b style="width: 72px; text-align: right; font-size: 15px">{{ l.amount }}</b>
+</li>
+</sc-for>
+</ul>
+<button onClick="{{ clearCart }}" style="align-self: flex-start; margin-top: 8px; border: 0; background: transparent; color: var(--bad); font-size: 13px; font-weight: 600; padding: 4px 0">Cart khali karein</button>
+</sc-if>
+</div>
+<sc-if value="{{ hasDelCharge }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; justify-content: space-between; font-size: 14px; color: var(--ink2)"><span>Delivery charge ({{ areaName }})</span><span>{{ delCharge }}</span></div>
+</sc-if>
+<div style="display: flex; justify-content: space-between; align-items: baseline; padding-top: 14px; border-top: 1px solid var(--line); font-size: 20px; font-weight: 800"><span>Total</span><span>{{ total }}</span></div>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px">
+<button onClick="{{ openPay }}" class="b3" style="min-height: 40px; padding: 0 4px; border: 0; border-radius: 8px; background: {{ payBg }}; color: {{ payColor }}; font-size: 13px; font-weight: 700; line-height: 1.15">Pay &amp; Send</button>
+<button onClick="{{ openBank }}" class="b3" style="min-height: 40px; padding: 0 4px; border: 0; border-radius: 8px; background: {{ bankBg }}; color: {{ payColor }}; font-size: 13px; font-weight: 700; line-height: 1.15">Pay in Bank</button>
+<button onClick="{{ sendUnpaid }}" class="b3" style="min-height: 40px; padding: 0 4px; border: 1px solid var(--line2); border-radius: 8px; background: var(--surf); color: {{ sendColor }}; font-size: 12px; font-weight: 600; line-height: 1.15">Send without payment</button>
+<button onClick="{{ holdOrder }}" class="b3" style="min-height: 40px; padding: 0 4px; border: 1px solid var(--warn); border-radius: 8px; background: var(--surf); color: {{ holdColor }}; font-size: 13px; font-weight: 600; line-height: 1.15">Hold order</button>
+</div>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{ showOrders }}" hint-placeholder-val="{{ false }}">
+<section aria-label="Orders" class="card3" style="flex: 1; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surf); display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center"><h2 style="margin: 0 12px 0 0; font-size: 18px; font-weight: 800">Aaj ke orders</h2>
+<sc-for list="{{ ofilters }}" as="f" hint-placeholder-count="4"><button onClick="{{ f.pick }}" class="b3" style="min-height: 36px; padding: 0 14px; border-radius: 99px; font-size: 13px; font-weight: 700; border: 1px solid {{ f.border }}; background: {{ f.bg }}; color: {{ f.color }}">{{ f.label }}</button></sc-for></div>
+<div style="overflow-x: auto"><table style="width: 100%; border-collapse: collapse"><thead><tr><th class="th"><div class="rz">Token</div></th><th class="th"><div class="rz">Type</div></th><th class="th"><div class="rz">Customer</div></th><th class="th"><div class="rz">Items</div></th><th class="th"><div class="rz" style="text-align: right">Raqam</div></th><th class="th"><div class="rz">Payment</div></th><th class="th"><div class="rz">Status</div></th><th class="th"><div class="rz" style="text-align: right">Kaam</div></th></tr></thead><tbody>
+<sc-for list="{{ orderRows }}" as="o" hint-placeholder-count="5">
+<tr><td class="td"><b>{{ o.token }}</b><div style="font-size: 12px; color: var(--mut)">{{ o.time }}</div></td><td class="td">{{ o.type }}</td><td class="td">{{ o.cust }}</td><td class="td" style="max-width: 240px; color: var(--ink2); font-size: 13px">{{ o.items }}</td><td class="td" style="text-align: right; font-weight: 700">{{ o.amount }}</td>
+<td class="td"><span style="padding: 3px 10px; border-radius: 99px; font-size: 12px; font-weight: 700; background: {{ o.payBg }}; color: {{ o.payFg }}">{{ o.payLabel }}</span></td>
+<td class="td"><span style="padding: 3px 10px; border-radius: 99px; font-size: 12px; font-weight: 700; background: {{ o.stBg }}; color: {{ o.stFg }}">{{ o.status }}</span></td>
+<td class="td" style="text-align: right; white-space: nowrap"><sc-if value="{{ o.canPay }}" hint-placeholder-val="{{ false }}"><button onClick="{{ o.pay }}" class="b3" style="min-height: 34px; padding: 0 12px; margin-left: 6px; border-radius: 8px; border: 0; background: var(--act); color: #fff; font-size: 13px; font-weight: 700">Pay</button></sc-if><sc-if value="{{ o.canNext }}" hint-placeholder-val="{{ true }}"><button onClick="{{ o.next }}" class="b3" style="min-height: 34px; padding: 0 12px; margin-left: 6px; border-radius: 8px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink); font-size: 13px; font-weight: 700">{{ o.nextLabel }}</button></sc-if><sc-if value="{{ o.canCancel }}" hint-placeholder-val="{{ false }}"><button onClick="{{ o.cancel }}" style="min-height: 34px; padding: 0 10px; margin-left: 6px; border-radius: 8px; border: 0; background: transparent; color: var(--bad); font-size: 13px; font-weight: 700">Cancel</button></sc-if></td></tr>
+</sc-for>
+</tbody></table></div>
+<sc-if value="{{ noOrders }}" hint-placeholder-val="{{ false }}"><p style="margin: 20px 0; text-align: center; color: var(--ink2)">Is list mein koi order nahi.</p></sc-if>
+</section>
+</sc-if>
+
+<sc-if value="{{ showHistory }}" hint-placeholder-val="{{ false }}">
+<section aria-label="Order history" class="card3" style="flex: 1; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surf); display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center"><h2 style="margin: 0 12px 0 0; font-size: 18px; font-weight: 800">Order history</h2>
+<sc-for list="{{ htabs }}" as="h" hint-placeholder-count="3"><button onClick="{{ h.pick }}" class="b3" style="min-height: 38px; padding: 0 16px; border-radius: 9px; font-size: 14px; font-weight: 700; border: 1px solid {{ h.border }}; background: {{ h.bg }}; color: {{ h.color }}">{{ h.label }}</button></sc-for></div>
+<div style="overflow-x: auto"><table style="width: 100%; border-collapse: collapse"><thead><tr><th class="th"><div class="rz">Token</div></th><th class="th"><div class="rz">Type</div></th><th class="th"><div class="rz">Customer</div></th><th class="th"><div class="rz" style="text-align: right">Raqam</div></th><th class="th"><div class="rz">Status</div></th><th class="th"><div class="rz">Rider</div></th><th class="th"><div class="rz">Payment</div></th><th class="th"><div class="rz" style="text-align: right">Kaam</div></th></tr></thead><tbody>
+<sc-for list="{{ histRows }}" as="o" hint-placeholder-count="5">
+<tr><td class="td"><b>{{ o.token }}</b><div style="font-size: 12px; color: var(--mut)">{{ o.time }}</div></td><td class="td">{{ o.type }}</td><td class="td">{{ o.cust }}</td><td class="td" style="text-align: right; font-weight: 700">{{ o.amount }}</td>
+<td class="td"><span style="padding: 3px 10px; border-radius: 99px; font-size: 12px; font-weight: 700; background: {{ o.stBg }}; color: {{ o.stFg }}">{{ o.status }}</span></td>
+<td class="td"><sc-if value="{{ o.canAssign }}" hint-placeholder-val="{{ false }}"><select class="fld" style="height: 36px; font-size: 13px" onChange="{{ o.assign }}"><option>Rider chunein</option><sc-for list="{{ o.free }}" as="fr" hint-placeholder-count="3"><option value="{{ fr.name }}">{{ fr.name }}</option></sc-for></select></sc-if><sc-if value="{{ o.hasRider }}" hint-placeholder-val="{{ false }}"><span style="font-weight: 600">{{ o.rider }}</span></sc-if><sc-if value="{{ o.noRiderCol }}" hint-placeholder-val="{{ true }}"><span style="color: var(--mut)">—</span></sc-if></td>
+<td class="td"><span style="padding: 3px 10px; border-radius: 99px; font-size: 12px; font-weight: 700; background: {{ o.payBg }}; color: {{ o.payFg }}">{{ o.payLabel }}</span><div style="font-size: 12px; color: var(--mut); margin-top: 3px">{{ o.payBy }}</div></td>
+<td class="td" style="text-align: right; white-space: nowrap"><button onClick="{{ o.view }}" aria-label="View" title="View" class="b3" style="width: 34px; height: 34px; margin-left: 4px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink); opacity: 1"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width: 17px; height: 17px"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg></button><button onClick="{{ o.printBill }}" aria-label="Bill print" title="Bill print" class="b3" style="width: 34px; height: 34px; margin-left: 4px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink); opacity: 1"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width: 17px; height: 17px"><path d="M6 9V3h12v6"></path><rect x="3" y="9" width="18" height="8" rx="2"></rect><path d="M6 14h12v7H6z"></path></svg></button><sc-if value="{{ o.isDel }}" hint-placeholder-val="{{ false }}"><button onClick="{{ o.changeRider }}" aria-label="Rider change" title="Rider change" class="b3" style="width: 34px; height: 34px; margin-left: 4px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink); opacity: 1"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width: 17px; height: 17px"><path d="M2 6h11v10H2zM13 10h4l3 3v3h-7"></path><circle cx="6" cy="18" r="2"></circle><circle cx="17" cy="18" r="2"></circle></svg></button></sc-if><sc-if value="{{ o.notDel }}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="display: inline-block; width: 34px; height: 34px; margin-left: 4px; vertical-align: middle"></span></sc-if><button onClick="{{ o.printKot }}" aria-label="Kitchen slip print" title="Kitchen slip print" class="b3" style="width: 34px; height: 34px; margin-left: 4px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink); opacity: 1"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width: 17px; height: 17px"><path d="M7 3h10v18l-2.5-1.5L12 21l-2.5-1.5L7 21z"></path><path d="M10 8h4M10 12h4"></path></svg></button><button onClick="{{ o.receive }}" aria-label="Receive bill" title="Receive bill" class="b3" style="width: 34px; height: 34px; margin-left: 4px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid var(--line2); background: var(--surf); color: var(--ok); opacity: {{ o.recvOp }}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width: 17px; height: 17px"><rect x="2.5" y="6" width="19" height="12" rx="2"></rect><circle cx="12" cy="12" r="2.5"></circle><path d="M6 9v.01M18 15v.01"></path></svg></button></td></tr>
+</sc-for>
+</tbody></table></div>
+<sc-if value="{{ noHist }}" hint-placeholder-val="{{ false }}"><p style="margin: 20px 0; text-align: center; color: var(--ink2)">Is tab mein koi order nahi.</p></sc-if>
+</section>
+</sc-if>
+
+<sc-if value="{{ showRiders }}" hint-placeholder-val="{{ false }}">
+<section aria-label="Riders" class="card3" style="flex: 1; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surf); display: flex; flex-direction: column; gap: 12px">
+<div><h2 style="margin: 0; font-size: 18px; font-weight: 800">Riders</h2><p style="margin: 4px 0 0; font-size: 13px; color: var(--ink2)">Rider ko order "Order history" mein Delivery tab se diya jata hai.</p></div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">
+<sc-for list="{{ riderRows }}" as="r" hint-placeholder-count="6">
+<div class="card3" style="display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surf)">
+<div style="display: flex; align-items: center; gap: 10px"><span style="width: 38px; height: 38px; border-radius: 99px; background: var(--sbactbg); color: var(--sbact); display: flex; align-items: center; justify-content: center; font-weight: 700">{{ r.ini }}</span><div style="flex: 1"><div style="font-weight: 700; font-size: 15px">{{ r.name }}</div><div style="font-size: 12px; color: var(--mut)">{{ r.phone }}</div></div><span style="padding: 3px 10px; border-radius: 99px; font-size: 12px; font-weight: 700; background: {{ r.stBg }}; color: {{ r.stFg }}">{{ r.status }}</span></div>
+<div style="font-size: 13px; color: var(--ink2); min-height: 18px">{{ r.note }}</div>
+</div>
+</sc-for>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{ showPage }}" hint-placeholder-val="{{ false }}">
+<section class="card3" style="flex: 1; padding: 40px; border: 1px solid var(--line); border-radius: 14px; background: var(--surf); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center">
+<h2 style="margin: 0; font-size: 22px; font-weight: 800">{{ pageName }}</h2>
+<p style="margin: 0; max-width: 46ch; color: var(--ink2); font-size: 15px">Yeh screen ERP mein maujood hai, magar is design mein abhi nahi banayi. Is ka design alag se banega.</p>
+<button onClick="{{ nav.counter }}" class="b3" style="min-height: 44px; padding: 0 18px; border-radius: 9px; border: 0; background: var(--act); color: #fff; font-size: 15px; font-weight: 700">Counter par wapas</button>
+</section>
+</sc-if>
+</main>
+
+<footer aria-label="Status bar" class="card3" style="margin: 0 36px 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surf)">
+<span style="display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: 99px; font-size: 14px; font-weight: 600; background: {{ dayBg }}; color: {{ dayFg }}"><span style="width: 7px; height: 7px; border-radius: 99px; background: {{ dayFg }}"></span>{{ dayLabel }}</span>
+<button onClick="{{ nav.shift }}" style="display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px; border: 0; border-radius: 99px; background: var(--okbg); color: var(--ok); font-size: 14px; font-weight: 600"><span style="width: 8px; height: 8px; border-radius: 99px; background: var(--ok)"></span>Shift open · Counter 1 · since 00:39 · mere cash: {{ myCash }}</button>
+<span style="flex: 1"></span>
+<button onClick="{{ openClose }}" class="b3" style="height: 34px; padding: 0 12px; border-radius: 8px; font-size: 14px; font-weight: 600; background: var(--surf); color: var(--ink); border: 1px solid var(--line2)">Close day</button>
+<button onClick="{{ nav.days }}" style="height: 34px; padding: 0 8px; border: 0; background: transparent; font-size: 14px; font-weight: 600; color: var(--ink)">Business days</button>
+</footer>
+</div>
+
+<sc-if value="{{ sheetOpen }}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; z-index: 10; background: var(--overlay); display: flex; align-items: center; justify-content: center; padding: 24px">
+<div role="dialog" aria-label="Choose size" class="card3" style="width: 420px; max-width: 100%; display: flex; flex-direction: column; gap: 12px; padding: 20px; border-radius: 14px; background: var(--surf); border: 1px solid var(--line)">
+<h3 style="margin: 0; font-size: 20px; font-weight: 800">{{ sheetName }}</h3>
+<span style="font-size: 14px; color: var(--ink2)">Size chunein</span>
+<sc-for list="{{ sheetSizes }}" as="s" hint-placeholder-count="2">
+<button onClick="{{ s.add }}" class="b3" style="display: flex; justify-content: space-between; align-items: center; min-height: 56px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink); font-size: 17px; font-weight: 600"><span>{{ s.name }}</span><span>{{ s.price }}</span></button>
+</sc-for>
+<button onClick="{{ closeSheet }}" style="min-height: 48px; border: 0; border-radius: 10px; background: transparent; color: var(--ink2); font-size: 16px; font-weight: 600">Cancel</button>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ payOpen }}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; z-index: 10; background: var(--overlay); display: flex; align-items: center; justify-content: center; padding: 24px">
+<div role="dialog" aria-label="Payment" class="card3" style="width: 480px; max-width: 100%; display: flex; flex-direction: column; gap: 14px; padding: 22px; border-radius: 14px; background: var(--surf); border: 1px solid var(--line)">
+<div style="display: flex; justify-content: space-between; align-items: baseline"><h3 style="margin: 0; font-size: 20px; font-weight: 800">Payment</h3><span style="font-size: 13px; color: var(--ink2)">{{ payFor }}</span></div>
+<div style="display: flex; justify-content: space-between; font-size: 24px; font-weight: 800"><span>Total</span><span>{{ payTotal }}</span></div>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{ methods }}" as="pm" hint-placeholder-count="4"><button onClick="{{ pm.pick }}" class="b3" style="min-height: 44px; border-radius: 9px; font-size: 14px; font-weight: 700; border: 1px solid {{ pm.border }}; background: {{ pm.bg }}; color: {{ pm.color }}">{{ pm.name }}</button></sc-for>
+</div>
+<sc-if value="{{ isCash }}" hint-placeholder-val="{{ true }}">
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">Customer ne kitne diye<input class="fld" inputmode="numeric" placeholder="{{ payTotal }}" value="{{ givenVal }}" onChange="{{ onGiven }}" style="font-size: 18px; height: 48px"></label>
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><sc-for list="{{ quick }}" as="qk" hint-placeholder-count="4"><button onClick="{{ qk.pick }}" class="b3" style="min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink); font-size: 14px; font-weight: 700">{{ qk.label }}</button></sc-for></div>
+<div style="display: flex; justify-content: space-between; font-size: 18px; font-weight: 800; color: {{ changeColor }}"><span>{{ changeLabel }}</span><span>{{ changeAmt }}</span></div>
+</sc-if>
+<sc-if value="{{ needRef }}" hint-placeholder-val="{{ false }}">
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">Transaction ID<input class="fld" placeholder="Maslan 0123456789"></label>
+</sc-if>
+<div style="display: grid; grid-template-columns: 1fr 2fr; gap: 10px">
+<button onClick="{{ closePay }}" class="b3" style="min-height: 52px; border-radius: 9px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink); font-size: 15px; font-weight: 600">Cancel</button>
+<button onClick="{{ confirmPay }}" class="b3" style="min-height: 52px; border: 0; border-radius: 9px; background: {{ confirmBg }}; color: #fff; font-size: 17px; font-weight: 700">{{ confirmLabel }}</button>
+</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ closeOpen }}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; z-index: 10; background: var(--overlay); display: flex; align-items: center; justify-content: center; padding: 24px">
+<div role="dialog" aria-label="Close day" class="card3" style="width: 460px; max-width: 100%; display: flex; flex-direction: column; gap: 12px; padding: 22px; border-radius: 14px; background: var(--surf); border: 1px solid var(--line)">
+<h3 style="margin: 0; font-size: 20px; font-weight: 800">Day close karein?</h3>
+<p style="margin: 0; color: var(--ink2); font-size: 15px">{{ closeMsg }}</p>
+<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px">
+<button onClick="{{ closeClose }}" class="b3" style="min-height: 48px; border-radius: 9px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink); font-size: 15px; font-weight: 600">Wapas</button>
+<button onClick="{{ doClose }}" class="b3" style="min-height: 48px; border: 0; border-radius: 9px; background: {{ closeBtnBg }}; color: #fff; font-size: 15px; font-weight: 700">{{ closeBtnLabel }}</button>
+</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ addOpen }}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; z-index: 10; background: var(--overlay); display: flex; align-items: center; justify-content: center; padding: 24px">
+<div role="dialog" aria-label="Naya customer" class="card3" style="width: 460px; max-width: 100%; display: flex; flex-direction: column; gap: 12px; padding: 22px; border-radius: 14px; background: var(--surf); border: 1px solid var(--line)">
+<h3 style="margin: 0; font-size: 20px; font-weight: 800">Naya customer</h3>
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">Naam<input class="fld" value="{{ ncName }}" onChange="{{ onNcName }}" placeholder="Customer ka naam"></label>
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">Phone<input class="fld" inputmode="tel" value="{{ ncPhone }}" onChange="{{ onNcPhone }}" placeholder="03xx-xxxxxxx"></label>
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">Address (optional)<input class="fld" value="{{ ncAddr }}" onChange="{{ onNcAddr }}" placeholder="Ghar / gali / nishani"></label>
+<div style="display: grid; grid-template-columns: 1fr 2fr; gap: 10px">
+<button onClick="{{ closeAdd }}" class="b3" style="min-height: 48px; border-radius: 9px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink); font-size: 15px; font-weight: 600">Cancel</button>
+<button onClick="{{ saveAdd }}" class="b3" style="min-height: 48px; border: 0; border-radius: 9px; background: var(--act); color: #fff; font-size: 15px; font-weight: 700">Save karein</button>
+</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ viewOpen }}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; z-index: 10; background: var(--overlay); display: flex; align-items: center; justify-content: center; padding: 24px">
+<div role="dialog" aria-label="Order" class="card3" style="width: 480px; max-width: 100%; display: flex; flex-direction: column; gap: 10px; padding: 22px; border-radius: 14px; background: var(--surf); border: 1px solid var(--line)">
+<div style="display: flex; justify-content: space-between; align-items: baseline"><h3 style="margin: 0; font-size: 20px; font-weight: 800">Order {{ vo.token }}</h3><span style="font-size: 13px; color: var(--ink2)">{{ vo.time }}</span></div>
+<div style="display: grid; grid-template-columns: 110px 1fr; gap: 6px 12px; font-size: 14px"><span style="color: var(--mut)">Type</span><span>{{ vo.type }}</span><span style="color: var(--mut)">Customer</span><span>{{ vo.cust }}</span><span style="color: var(--mut)">Items</span><span>{{ vo.items }}</span><span style="color: var(--mut)">Status</span><span>{{ vo.status }}</span><span style="color: var(--mut)">Rider</span><span>{{ vo.rider }}</span><span style="color: var(--mut)">Payment</span><span>{{ vo.payment }}</span></div>
+<div style="display: flex; justify-content: space-between; padding-top: 10px; border-top: 1px solid var(--line); font-size: 20px; font-weight: 800"><span>Total</span><span>{{ vo.amount }}</span></div>
+<button onClick="{{ closeView }}" class="b3" style="min-height: 46px; border-radius: 9px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink); font-size: 15px; font-weight: 600">Band karein</button>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ rcOpen }}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; z-index: 10; background: var(--overlay); display: flex; align-items: center; justify-content: center; padding: 24px">
+<div role="dialog" aria-label="Rider change" class="card3" style="width: 420px; max-width: 100%; display: flex; flex-direction: column; gap: 10px; padding: 22px; border-radius: 14px; background: var(--surf); border: 1px solid var(--line)">
+<h3 style="margin: 0; font-size: 20px; font-weight: 800">Rider badlein · {{ rcToken }}</h3>
+<span style="font-size: 14px; color: var(--ink2)">Abhi: {{ rcCurrent }}</span>
+<sc-for list="{{ rcList }}" as="rr" hint-placeholder-count="4"><button onClick="{{ rr.pick }}" class="b3" style="min-height: 46px; padding: 0 14px; border-radius: 9px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink); text-align: left; font-size: 15px; font-weight: 600">{{ rr.name }}</button></sc-for>
+<sc-if value="{{ rcNone }}" hint-placeholder-val="{{ false }}"><span style="font-size: 14px; color: var(--ink2)">Koi free rider nahi.</span></sc-if>
+<button onClick="{{ closeRc }}" style="min-height: 44px; border: 0; background: transparent; color: var(--ink2); font-size: 15px; font-weight: 600">Cancel</button>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ bankOpen }}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; z-index: 10; background: var(--overlay); display: flex; align-items: center; justify-content: center; padding: 24px">
+<div role="dialog" aria-label="Pay in bank" class="card3" style="width: 480px; max-width: 100%; display: flex; flex-direction: column; gap: 12px; padding: 22px; border-radius: 14px; background: var(--surf); border: 1px solid var(--line)">
+<h3 style="margin: 0; font-size: 20px; font-weight: 800">Pay in Bank</h3>
+<div style="display: flex; justify-content: space-between; font-size: 22px; font-weight: 800"><span>Total</span><span>{{ total }}</span></div>
+<span style="font-size: 14px; font-weight: 600">Bank chunein</span>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{ banks }}" as="bk" hint-placeholder-count="4"><button onClick="{{ bk.pick }}" class="b3" style="min-height: 48px; padding: 0 12px; border-radius: 9px; text-align: left; font-size: 14px; font-weight: 700; border: 1px solid {{ bk.border }}; background: {{ bk.bg }}; color: {{ bk.color }}">{{ bk.name }}<span style="display: block; font-size: 11px; font-weight: 500; opacity: .8">{{ bk.acc }}</span></button></sc-for>
+</div>
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">Transaction / reference no.<input class="fld" placeholder="Maslan TRX-123456"></label>
+<p style="margin: 0; font-size: 12px; color: var(--mut)">Banks ki list setup mein Owner/Manager add karenge. Yeh sirf misaal hai.</p>
+<div style="display: grid; grid-template-columns: 1fr 2fr; gap: 10px">
+<button onClick="{{ closeBank }}" class="b3" style="min-height: 50px; border-radius: 9px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink); font-size: 15px; font-weight: 600">Cancel</button>
+<button onClick="{{ confirmBank }}" class="b3" style="min-height: 50px; border: 0; border-radius: 9px; background: var(--act); color: #fff; font-size: 16px; font-weight: 700">Bank mein paid · Send</button>
+</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ heldOpen }}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; z-index: 10; background: var(--overlay); display: flex; align-items: center; justify-content: center; padding: 24px">
+<div role="dialog" aria-label="Hold orders" class="card3" style="width: 560px; max-width: 100%; display: flex; flex-direction: column; gap: 10px; padding: 22px; border-radius: 14px; background: var(--surf); border: 1px solid var(--line)">
+<h3 style="margin: 0; font-size: 20px; font-weight: 800">Hold orders</h3>
+<sc-for list="{{ heldRows }}" as="hd" hint-placeholder-count="2">
+<div style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px">
+<div style="flex: 1; min-width: 0"><div style="font-weight: 700; font-size: 15px">{{ hd.title }}</div><div style="font-size: 13px; color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ hd.items }}</div></div>
+<b style="font-size: 15px">{{ hd.total }}</b>
+<button onClick="{{ hd.restore }}" class="b3" style="min-height: 38px; padding: 0 12px; border-radius: 8px; border: 0; background: var(--act); color: #fff; font-size: 13px; font-weight: 700">Wapas laayen</button>
+<button onClick="{{ hd.remove }}" aria-label="Hold order hatayen" style="min-height: 38px; padding: 0 8px; border: 0; background: transparent; color: var(--bad); font-size: 13px; font-weight: 700">Hatayen</button>
+</div>
+</sc-for>
+<sc-if value="{{ noHeld }}" hint-placeholder-val="{{ false }}"><p style="margin: 8px 0; color: var(--ink2)">Koi order hold par nahi.</p></sc-if>
+<button onClick="{{ closeHeld }}" style="min-height: 44px; border: 0; background: transparent; color: var(--ink2); font-size: 15px; font-weight: 600">Band karein</button>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}">
+<div role="status" class="card3" style="position: absolute; z-index: 20; left: 50%; bottom: 90px; transform: translateX(-50%); padding: 12px 20px; border-radius: 12px; background: var(--ink); color: var(--app); font-size: 15px; font-weight: 700; white-space: nowrap">{{ toast }}</div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark","section":"Theme"},"$preview":{"width":1440,"height":980}}'>
+class Component extends DCLogic {
+say(msg) {
+clearTimeout(this._t);
+this.setState({ toast: msg });
+this._t = setTimeout(() => this.setState({ toast: null }), 2600);
+}
+componentWillUnmount() { clearTimeout(this._t); }
+renderVals() {
+const st = this.state;
+const S = (o) => this.setState(o);
+const theme = st.theme ?? this.props.theme ?? 'dark';
+const H = (h, f) => [['Half', h], ['Full', f]];
+const menu = {
+'BBQ': [['Chicken Tikka', [['Leg', 450], ['Breast', 480]]], ['Chicken Malai Boti', H(650, 1200)], ['Beef Seekh Kabab', [['4 Pcs', 700], ['8 Pcs', 1350]]], ['Chicken Reshmi Kabab', H(600, 1150)], ['Mutton Chops', H(1400, 2700)]],
+'Naan & Roti': [['Plain Naan', 40], ['Roghni Naan', 70], ['Garlic Naan', 100], ['Tandoori Roti', 30]],
+'Karahi & Handi': [['Chicken Karahi', H(1300, 2400)], ['Mutton Karahi', H(2400, 4600)], ['Chicken White Handi', H(1400, 2600)], ['Chicken Makhni Handi', H(1450, 2700)], ['Daal Mash', 550]],
+'Fast Food': [['Zinger Burger', 550], ['Chicken Shawarma', [['Regular', 300], ['Large', 450]]], ['Club Sandwich', 650], ['French Fries', [['Regular', 250], ['Large', 400]]], ['Chicken Tikka Pizza', [['Small', 700], ['Medium', 1300], ['Large', 1900]]]],
+'Chinese': [['Chicken Chowmein', 950], ['Egg Fried Rice', 850], ['Chicken Manchurian', 1100], ['Hot and Sour Soup', [['Single', 350], ['Family', 900]]]],
+'Drinks': [['Soft Drink', [['345 ml', 120], ['1.5 Litre', 300]]], ['Mineral Water', [['Small', 80], ['Large', 150]]], ['Fresh Lime', 250], ['Mint Margarita', 350]],
+'Desserts': [['Kheer', 300], ['Gulab Jamun', 200], ['Kulfi', 250]]
+};
+const fmt = (n) => Math.round(n).toLocaleString('en-US');
+const on = (sel) => sel ? { bg: 'var(--act)', border: 'var(--act)', color: '#fff' } : { bg: 'var(--surf)', border: 'var(--line2)', color: 'var(--ink)' };
+const pill = { kitchen: ['var(--warnbg)', 'var(--warn)'], ready: ['var(--okbg)', 'var(--ok)'], done: ['var(--hov)', 'var(--ink2)'], out: ['var(--sbactbg)', 'var(--sbact)'], cancelled: ['var(--badbg)', 'var(--bad)'] };
+
+const view = st.view ?? 'new';
+const page = st.page ?? null;
+const pages = { shift: 'My shift', customers: 'Customers', approvals: 'Approvals', days: 'Business days' };
+const go = (k) => () => {
+if (k === 'counter') S({ view: 'new', page: null, userOpen: false });
+else if (k === 'riders') S({ view: 'riders', page: null, userOpen: false });
+else S({ view: 'page', page: k, userOpen: false });
+};
+const activeNav = view === 'page' ? page : (view === 'riders' ? 'riders' : 'counter');
+const nav = {}, nb = {}, nc = {};
+['counter', 'shift', 'customers', 'approvals', 'riders', 'days'].forEach((k) => { nav[k] = go(k); nb[k] = k === activeNav ? 'var(--sbactbg)' : 'transparent'; nc[k] = k === activeNav ? 'var(--sbact)' : 'var(--sbtxt)'; });
+const sideOpen = !!st.sideOpen;
+
+const seed = [
+{ id: 11, token: 'T-11', type: 'Takeaway', cust: 'Walk-in', items: 'Zinger Burger ×2, French Fries (Large)', amount: 1500, paid: true, status: 'kitchen', time: '00:12' },
+{ id: 12, token: 'T-12', type: 'Dine-in · T-4', cust: 'Walk-in', items: 'Chicken Karahi (Full), Roghni Naan ×4', amount: 2680, paid: false, status: 'kitchen', time: '00:20' },
+{ id: 13, token: 'T-13', type: 'Delivery · Gulberg', cust: 'Khalid Mehmood', items: 'Chicken Tikka Pizza (Large)', amount: 2050, paid: false, status: 'ready', time: '00:25' },
+{ id: 14, token: 'T-14', type: 'Takeaway', cust: 'Sara Ahmed', items: 'Chicken Shawarma ×3', amount: 900, paid: true, status: 'ready', time: '00:31' },
+{ id: 15, token: 'T-15', type: 'Dine-in · T-2', cust: 'Walk-in', items: 'Beef Seekh Kabab (8 Pcs), Fresh Lime ×2', amount: 1850, paid: false, status: 'ready', time: '00:34' }
+];
+const orders = st.orders ?? seed;
+const nextNo = st.nextNo ?? 16;
+const setOrder = (id, patch) => S({ orders: (this.state.orders ?? seed).map((o) => o.id === id ? { ...o, ...patch } : o) });
+const inKitchen = orders.filter((o) => o.status === 'kitchen').length;
+const ready = orders.filter((o) => o.status === 'ready').length;
+
+const riderSeed = [['Shahzad Ali', '0300-0000201'], ['Rizwan Ahmed', '0300-0000202'], ['Babar Hussain', '0300-0000203'], ['Tahir Mehmood', '0300-0000204'], ['Zeeshan Akhtar', '0300-0000205'], ['Nasir Khan', '0300-0000206']];
+const ridersOut = st.ridersOut ?? {};
+const outCount = Object.keys(ridersOut).length;
+const riderRows = riderSeed.map(([name, phone]) => {
+const oid = ridersOut[name];
+const ro0 = oid ? orders.find((x) => x.id === oid) : null;
+return { name, phone, ini: name.split(' ').map((w) => w[0]).join(''), status: ro0 ? 'Bahar' : 'Free',
+stBg: ro0 ? 'var(--warnbg)' : 'var(--okbg)', stFg: ro0 ? 'var(--warn)' : 'var(--ok)',
+note: ro0 ? (ro0.token + ' le kar gaya · ' + (ro0.paid ? 'paid' : 'wasool karna: ' + fmt(ro0.amount))) : 'Counter par maujood',
+actLabel: ro0 ? (ro0.paid ? 'Wapas aa gaya' : 'Wapas aaya · paise jama karein') : 'Order de kar bhejein',
+act: () => {
+const list = this.state.orders ?? seed;
+if (ro0) {
+if (!ro0.paid) { S({ pay: { orderId: ro0.id, rider: name }, method: 'Cash', given: '' }); return; }
+const ro = { ...(this.state.ridersOut ?? {}) }; delete ro[name];
+S({ ridersOut: ro, orders: list.map((x) => x.id === ro0.id ? { ...x, status: 'done' } : x) }); this.say(name + ' wapas aa gaya'); return;
+}
+const o = list.find((x) => x.type.indexOf('Delivery') === 0 && x.status === 'ready');
+if (!o) { this.say('Koi tayyar delivery order nahi'); return; }
+const ro = { ...(this.state.ridersOut ?? {}) }; ro[name] = o.id;
+S({ ridersOut: ro, orders: list.map((x) => x.id === o.id ? { ...x, status: 'out' } : x) }); this.say(o.token + ' ' + name + ' ko de diya (payment rider laayega)');
+} };
+});
+
+const tabs = [['new', 'New order'], ['orders', 'Orders · ' + inKitchen + ' in kitchen · ' + ready + ' ready'], ['history', 'Order history'], ['riders', 'Riders (' + outCount + ' out)']]
+.map(([k, label]) => ({ label, ...on(view === k), pick: () => S({ view: k, page: null }) }));
+const tabsA = tabs.slice(0, 1), tabsB = tabs.slice(1);
+
+const cat = st.cat ?? 'BBQ';
+const search = (st.search ?? '').trim().toLowerCase();
+const addLine = (name, size, price) => {
+const c = (this.state.cart ?? []).slice();
+const i = c.findIndex((x) => x.name === name && x.size === size);
+if (i >= 0) c[i] = { ...c[i], qty: c[i].qty + 1 }; else c.push({ name, size, price, qty: 1 });
+S({ cart: c, sheet: null });
+};
+const changeQty = (i, d) => {
+const c = (this.state.cart ?? []).slice();
+const q = c[i].qty + d;
+if (q <= 0) c.splice(i, 1); else c[i] = { ...c[i], qty: q };
+S({ cart: c });
+};
+const cats = Object.keys(menu).map((name) => ({ name, ...on(!search && name === cat), border: !search && name === cat ? 'var(--act)' : 'var(--line)', pick: () => S({ cat: name, search: '' }) }));
+const pool = search ? Object.values(menu).flat().filter(([n]) => n.toLowerCase().includes(search)) : menu[cat];
+const items = pool.map(([name, p]) => Array.isArray(p)
+? { name, priceLabel: 'from ' + fmt(p[0][1]), tap: () => S({ sheet: { name, sizes: p } }) }
+: { name, priceLabel: fmt(p), tap: () => addLine(name, '', p) });
+
+const type = st.type ?? 'Takeaway';
+const types = ['Takeaway', 'Dine-in', 'Delivery'].map((name) => ({ name, ...on(name === type), pick: () => S({ type: name }) }));
+const areaList = [['Gulberg', 150], ['Model Town', 200], ['Johar Town', 250], ['Township', 150], ['Garden Town', 200]];
+const area = st.area ?? 'Gulberg';
+const areaCharge = (areaList.find((a) => a[0] === area) || areaList[0])[1];
+const areas = areaList.map(([n, c]) => ({ name: n, label: n + ' (+' + c + ')' }));
+const custs = [...(st.added ?? []), ...[['Khalid Mehmood','0321-0000101','12 orders'],['Shabana Riaz','0321-0000102','5 orders'],['Amjad Pervaiz','0321-0000103','8 orders'],['Rubina Aslam','0321-0000104','3 orders'],['Haji Sharif','0321-0000105','20 orders'],['Imran Ali','0300-1234567','7 orders'],['Imran Butt','0300-1239876','2 orders'],['Sara Ahmed','0301-2223344','4 orders'],['Faisal Khan','0333-4567890','9 orders'],['Nadeem Shah','0345-1112233','1 order']]];
+const nameVal = st.nameQ ?? '';
+const phoneVal = st.phoneQ ?? '';
+const field = st.field;
+const q = (field === 'phone' ? phoneVal.replace(/\D/g, '') : nameVal.trim().toLowerCase());
+const list = (!st.cust && q.length > 0) ? custs.filter((c) => field === 'phone' ? c[1].replace(/\D/g, '').startsWith(q) : c[0].toLowerCase().includes(q)).slice(0, 4) : [];
+const matches = list.map((c) => ({ name: c[0], phone: c[1], info: c[2], pick: () => S({ cust: c, nameQ: c[0], phoneQ: c[1] }) }));
+const showList = !st.cust && q.length > 0;
+
+const cart = st.cart ?? [];
+const lines = cart.map((l, i) => ({ label: l.size ? l.name + ' (' + l.size + ')' : l.name, qty: l.qty, amount: fmt(l.price * l.qty), less: () => changeQty(i, -1), more: () => changeQty(i, 1) }));
+const sub = cart.reduce((a, l) => a + l.price * l.qty, 0);
+const has = cart.length > 0;
+const isDel = type === 'Delivery';
+const grand = sub + (isDel && has ? areaCharge : 0);
+const resetOrder = { cart: [], nameQ: '', phoneQ: '', cust: null, addr: '', table: null };
+const check = () => {
+if (!has) { this.say('Pehle koi item add karein'); return false; }
+if (type === 'Dine-in' && !this.state.table) { this.say('Dine-in ke liye table chunein'); return false; }
+if (isDel && (!phoneVal || !(this.state.addr ?? '').trim())) { this.say('Delivery ke liye phone aur address likhein'); return false; }
+return true;
+};
+const newOrder = (paid) => {
+const typeLabel = type === 'Dine-in' ? 'Dine-in · ' + this.state.table : (isDel ? 'Delivery · ' + area : 'Takeaway');
+const d = new Date(); const time = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+return { id: nextNo, token: 'T-' + nextNo, type: typeLabel, cust: nameVal.trim() || 'Walk-in', items: cart.map((l) => (l.size ? l.name + ' (' + l.size + ')' : l.name) + (l.qty > 1 ? ' ×' + l.qty : '')).join(', '), amount: grand, paid, status: 'kitchen', time };
+};
+
+const banks = [['Meezan Bank', 'A/c ...4521'], ['HBL', 'A/c ...0098'], ['UBL', 'A/c ...7710'], ['Bank Alfalah', 'A/c ...3346']].map(([n, acc]) => ({ name: n, acc, ...on(n === (st.bank ?? 'Meezan Bank')), pick: () => S({ bank: n }) }));
+const held = st.held ?? [];
+const snap = () => ({ id: Date.now(), cart, type, nameQ: nameVal, phoneQ: phoneVal, cust: st.cust ?? null, addr: st.addr ?? '', area, table: st.table ?? null, total: grand, at: (() => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); })() });
+const heldRows = held.map((h) => ({ title: (h.nameQ || 'Walk-in') + ' · ' + h.type + ' · ' + h.at, items: h.cart.map((l) => (l.size ? l.name + ' (' + l.size + ')' : l.name) + (l.qty > 1 ? ' ×' + l.qty : '')).join(', '), total: fmt(h.total),
+restore: () => {
+const rest = (this.state.held ?? []).filter((x) => x.id !== h.id);
+const hadCur = (this.state.cart ?? []).length > 0;
+const cur = hadCur ? [snap(), ...rest] : rest;
+S({ held: cur, heldOpen: false, cart: h.cart, type: h.type, nameQ: h.nameQ, phoneQ: h.phoneQ, cust: h.cust, addr: h.addr, area: h.area, table: h.table, view: 'new', page: null });
+this.say(hadCur ? 'Order wapas aa gaya · current order hold par chala gaya' : 'Hold order wapas aa gaya');
+},
+remove: () => S({ held: (this.state.held ?? []).filter((x) => x.id !== h.id) }) }));
+const pay = st.pay;
+const method = st.method ?? 'Cash';
+const payOrder = pay && pay.orderId ? orders.find((o) => o.id === pay.orderId) : null;
+const payAmount = pay ? (payOrder ? payOrder.amount : grand) : 0;
+const given = parseFloat(String(st.given ?? '').replace(/,/g, '')) || 0;
+const isCash = method === 'Cash';
+const short = isCash && given > 0 && given < payAmount;
+const methods = ['Cash', 'Card', 'JazzCash', 'Easypaisa'].map((n) => ({ name: n, ...on(n === method), pick: () => S({ method: n }) }));
+const quick = [payAmount, Math.ceil(payAmount / 500) * 500, Math.ceil(payAmount / 1000) * 1000, 5000].filter((v, i, a) => v > 0 && v >= payAmount && a.indexOf(v) === i).map((v) => ({ label: fmt(v), pick: () => S({ given: String(v) }) }));
+const confirmPay = () => {
+if (short) { this.say('Raqam total se kam hai'); return; }
+if (payOrder) {
+const list = this.state.orders ?? seed;
+const rider = Object.keys(this.state.ridersOut ?? {}).find((k) => (this.state.ridersOut ?? {})[k] === payOrder.id);
+if (rider) { const ro = { ...(this.state.ridersOut ?? {}) }; delete ro[rider]; S({ ridersOut: ro, orders: list.map((x) => x.id === payOrder.id ? { ...x, paid: true, status: 'done', paidBy: 'Ayesha Khan', paidMethod: method } : x), pay: null, given: '' }); this.say(rider + ' ne ' + payOrder.token + ' ke paise Ayesha Khan ko jama kara diye'); return; }
+setOrder(payOrder.id, { paid: true, paidBy: 'Ayesha Khan', paidMethod: method }); S({ pay: null, given: '' }); this.say(payOrder.token + ' ki payment ho gayi'); return; }
+const o = { ...newOrder(true), paidBy: 'Ayesha Khan', paidMethod: method };
+S({ ...resetOrder, orders: [...orders, o], nextNo: nextNo + 1, pay: null, given: '' });
+this.say(o.token + ' kitchen ko bhej diya · payment ho gayi');
+};
+
+const ofilter = st.ofilter ?? 'open';
+const ofilters = [['open', 'Chal rahe'], ['kitchen', 'Kitchen mein'], ['ready', 'Ready'], ['out', 'Rider ke paas'], ['done', 'Done'], ['cancelled', 'Cancelled']].map(([k, label]) => ({ label, ...on(k === ofilter), pick: () => S({ ofilter: k }) }));
+const shown = orders.filter((o) => ofilter === 'open' ? (o.status === 'kitchen' || o.status === 'ready' || o.status === 'out') : o.status === ofilter).slice().reverse();
+const stName = { out: 'Rider ke paas', kitchen: 'In kitchen', ready: 'Ready', done: 'Done', cancelled: 'Cancelled' };
+const orderRows = shown.map((o) => ({
+token: o.token, time: o.time, type: o.type, cust: o.cust, items: o.items, amount: fmt(o.amount),
+payLabel: o.paid ? 'Paid' : 'Unpaid', payBg: o.paid ? 'var(--okbg)' : 'var(--badbg)', payFg: o.paid ? 'var(--ok)' : 'var(--bad)',
+status: stName[o.status], stBg: pill[o.status][0], stFg: pill[o.status][1],
+canPay: !o.paid && o.status !== 'cancelled', pay: () => S({ pay: { orderId: o.id }, method: 'Cash', given: '' }),
+canNext: o.status === 'kitchen' || o.status === 'ready', nextLabel: o.status === 'kitchen' ? 'Ready' : (o.type.indexOf('Delivery') === 0 ? 'Rider ko dein' : 'Hand over'),
+next: () => {
+if (o.status === 'ready' && o.type.indexOf('Delivery') === 0) { S({ view: 'history', page: null, htab: 'delivery' }); return; }
+if (o.status === 'ready' && !o.paid) { this.say('Pehle payment lein, phir hand over'); return; }
+setOrder(o.id, { status: o.status === 'kitchen' ? 'ready' : 'done' }); this.say(o.token + (o.status === 'kitchen' ? ' ready ho gaya' : ' hand over ho gaya'));
+},
+canCancel: o.status === 'kitchen', cancel: () => { setOrder(o.id, { status: 'cancelled' }); this.say(o.token + ' cancel ho gaya'); }
+}));
+
+const htab = st.htab ?? 'all';
+const htabs = [['all', 'All'], ['delivery', 'Delivery'], ['takeaway', 'Takeaway']].map(([k, label]) => ({ label, ...on(k === htab), pick: () => S({ htab: k }) }));
+const isDelO = (o) => o.type.indexOf('Delivery') === 0;
+const busy = Object.keys(ridersOut);
+const freeR = riderSeed.filter(([n]) => !busy.includes(n)).map(([n]) => ({ name: n }));
+const histRows = orders.filter((o) => htab === 'all' ? true : htab === 'delivery' ? isDelO(o) : o.type === 'Takeaway').slice().reverse().map((o) => {
+const rider = Object.keys(ridersOut).find((k) => ridersOut[k] === o.id) || o.riderName || '';
+const canAssign = isDelO(o) && (o.status === 'kitchen' || o.status === 'ready') && !rider;
+return { token: o.token, time: o.time, type: o.type, cust: o.cust, amount: fmt(o.amount),
+status: stName[o.status], stBg: pill[o.status][0], stFg: pill[o.status][1],
+canAssign, free: freeR, hasRider: !!rider, rider, noRiderCol: !canAssign && !rider,
+assign: (e) => {
+if (e.target.selectedIndex === 0) return;
+const n = e.target.value; const ro = { ...(this.state.ridersOut ?? {}) }; ro[n] = o.id;
+const list = this.state.orders ?? seed;
+S({ ridersOut: ro, orders: list.map((x) => x.id === o.id ? { ...x, status: 'out', riderName: n } : x) }); this.say(o.token + ' ' + n + ' ko de diya');
+},
+payLabel: o.paid ? 'Paid' : 'Unpaid', payBg: o.paid ? 'var(--okbg)' : 'var(--badbg)', payFg: o.paid ? 'var(--ok)' : 'var(--bad)',
+payBy: o.paid && o.paidBy ? (o.paidBy + ' ke hisaab mein' + (o.paidMethod ? ' · ' + o.paidMethod : '')) : '',
+isDel: isDelO(o), notDel: !isDelO(o), view: () => S({ viewId: o.id }),
+printBill: () => this.say(o.token + ' ka bill print ho raha hai'),
+printKot: () => this.say(o.token + ' ki kitchen slip print ho rahi hai'),
+riderOp: isDelO(o) && o.status !== 'done' && o.status !== 'cancelled' ? '1' : '.35',
+changeRider: () => { if (!isDelO(o)) { this.say('Rider sirf delivery order par'); return; } if (o.status === 'done' || o.status === 'cancelled') { this.say('Yeh order band ho chuka'); return; } S({ rcId: o.id }); },
+recvOp: o.paid || o.status === 'cancelled' ? '.35' : '1',
+receive: () => { if (o.paid) { this.say(o.token + ' ki payment pehle ho chuki'); return; } if (o.status === 'cancelled') { this.say('Cancelled order'); return; } S({ pay: { orderId: o.id, rider }, method: 'Cash', given: '' }); }
+};
+});
+const vOrd = st.viewId ? orders.find((o) => o.id === st.viewId) : null;
+const riderOf = (id) => Object.keys(ridersOut).find((k) => ridersOut[k] === id) || '';
+const vo = vOrd ? { token: vOrd.token, time: vOrd.time, type: vOrd.type, cust: vOrd.cust, items: vOrd.items, status: stName[vOrd.status], rider: riderOf(vOrd.id) || vOrd.riderName || '—', payment: vOrd.paid ? ('Paid' + (vOrd.paidBy ? ' · ' + vOrd.paidBy : '') + (vOrd.paidMethod ? ' · ' + vOrd.paidMethod : '')) : 'Unpaid', amount: fmt(vOrd.amount) } : {};
+const rcOrd = st.rcId ? orders.find((o) => o.id === st.rcId) : null;
+const rcCur = rcOrd ? riderOf(rcOrd.id) : '';
+const rcList = rcOrd ? riderSeed.filter(([n]) => !Object.keys(ridersOut).includes(n)).map(([n]) => ({ name: n, pick: () => {
+const ro = { ...(this.state.ridersOut ?? {}) }; if (rcCur) delete ro[rcCur]; ro[n] = rcOrd.id;
+const list = this.state.orders ?? seed;
+S({ ridersOut: ro, rcId: null, orders: list.map((x) => x.id === rcOrd.id ? { ...x, status: 'out', riderName: n } : x) }); this.say(rcOrd.token + ' ab ' + n + ' ke paas');
+} })) : [];
+const myCash = orders.filter((o) => o.paid && o.paidBy === 'Ayesha Khan' && o.paidMethod === 'Cash').reduce((a, o) => a + o.amount, 0);
+const outOrders = orders.filter((o) => o.status === 'out').length;
+const open = inKitchen + ready + outOrders;
+const dayClosed = !!st.dayClosed;
+const notifs = st.notifRead ? [] : [{ t: 'T-13 delivery ready hai', w: '2 minute pehle' }, { t: 'T-12 ka bill abhi baqi hai', w: '5 minute pehle' }, { t: 'Manager ne discount approve kiya', w: '12 minute pehle' }];
+const sheet = st.sheet;
+
+return {
+bankBg: has ? '#0e7a5a' : (theme === 'dark' ? '#1d3b31' : '#9fd3bf'), holdColor: has ? 'var(--warn)' : 'var(--mut)',
+openBank: () => { if (check()) S({ bankOpen: true }); }, closeBank: () => S({ bankOpen: false }), bankOpen: !!st.bankOpen, banks,
+confirmBank: () => { const b = this.state.bank ?? 'Meezan Bank'; const o = { ...newOrder(true), paidBy: 'Ayesha Khan', paidMethod: 'Bank · ' + b }; S({ ...resetOrder, orders: [...orders, o], nextNo: nextNo + 1, bankOpen: false }); this.say(o.token + ' kitchen ko bhej diya · ' + b + ' mein paid'); },
+holdOrder: () => { if (!has) { this.say('Hold ke liye cart mein item hon'); return; } S({ held: [...held, snap()], ...resetOrder }); this.say('Order hold par chala gaya · naya order shuru karein'); },
+openHeld: () => S({ heldOpen: true }), closeHeld: () => S({ heldOpen: false }), heldOpen: !!st.heldOpen, heldRows, noHeld: held.length === 0, heldCount: held.length,
+heldBg: held.length ? 'var(--warnbg)' : 'var(--surf)', heldFg: held.length ? 'var(--warn)' : 'var(--ink2)',
+viewOpen: !!vOrd, vo, closeView: () => S({ viewId: null }), rcOpen: !!rcOrd, rcToken: rcOrd ? rcOrd.token : '', rcCurrent: rcCur || 'koi nahi', rcList, rcNone: !!rcOrd && rcList.length === 0, closeRc: () => S({ rcId: null }),
+htabs, histRows, noHist: histRows.length === 0, showHistory: view === 'history', myCash: fmt(myCash),
+showAddLink: !st.cust && !showList,
+addOpen: !!st.addOpen, ncName: st.ncName ?? '', ncPhone: st.ncPhone ?? '', ncAddr: st.ncAddr ?? '',
+openAdd: () => S({ addOpen: true, ncName: field === 'name' ? nameVal : '', ncPhone: field === 'phone' ? phoneVal : '', ncAddr: '' }),
+closeAdd: () => S({ addOpen: false }),
+onNcName: (e) => S({ ncName: e.target.value }), onNcPhone: (e) => S({ ncPhone: e.target.value }), onNcAddr: (e) => S({ ncAddr: e.target.value }),
+saveAdd: () => {
+const n = (this.state.ncName ?? '').trim(), ph = (this.state.ncPhone ?? '').trim();
+if (!n || ph.replace(/\D/g, '').length < 10) { this.say('Naam aur poora phone number likhein'); return; }
+if (custs.some((c) => c[1].replace(/\D/g, '') === ph.replace(/\D/g, ''))) { this.say('Yeh number pehle se saved hai'); return; }
+const c = [n, ph, 'Naya customer'];
+S({ added: [c, ...(this.state.added ?? [])], addOpen: false, cust: c, nameQ: n, phoneQ: ph, addr: (this.state.ncAddr ?? '').trim() || (this.state.addr ?? '') });
+this.say(n + ' save ho gaya');
+},
+theme, nav, nb, nc, sideOpen, sideW: sideOpen ? '210px' : '64px', toggleSide: () => S({ sideOpen: !this.state.sideOpen }),
+crumb: view === 'page' ? pages[page] : (view === 'riders' ? 'Riders' : (view === 'history' ? 'Order history' : 'Counter')),
+tabs, tabsA, tabsB, showNew: view === 'new', showOrders: view === 'orders', showRiders: view === 'riders', showPage: view === 'page', pageName: view === 'page' ? pages[page] : '',
+lightBg: theme === 'light' ? 'var(--hov)' : 'transparent', darkBg: theme === 'dark' ? 'var(--hov)' : 'transparent',
+setLight: () => S({ theme: 'light' }), setDark: () => S({ theme: 'dark' }),
+notifOpen: !!st.notifOpen, toggleNotif: () => S({ notifOpen: !this.state.notifOpen, userOpen: false }), notifs, hasNotif: notifs.length > 0, noNotif: notifs.length === 0,
+clearNotif: () => S({ notifRead: true, notifOpen: false }),
+userOpen: !!st.userOpen, toggleUser: () => S({ userOpen: !this.state.userOpen, notifOpen: false }),
+pwToast: () => { S({ userOpen: false }); this.say('Password badalne ki screen khulegi'); },
+logout: () => { S({ userOpen: false }); this.say('Log out (design mein sirf misaal)'); },
+cats, items, searchVal: st.search ?? '', searching: !!search, itemCount: items.length,
+onSearch: (e) => S({ search: e.target.value }), clearSearch: () => S({ search: '' }),
+types, isDine: type === 'Dine-in', isDel,
+nameLabel: isDel ? 'Name' : 'Name (optional)', phoneLabel: isDel ? 'Phone' : 'Phone (optional)',
+onTable: (e) => S({ table: e.target.selectedIndex > 0 ? e.target.value : null }),
+addrVal: st.addr ?? '', onAddr: (e) => S({ addr: e.target.value }), areas, onArea: (e) => S({ area: e.target.value }),
+hasDelCharge: isDel && has, areaName: area, delCharge: fmt(areaCharge),
+nameVal, phoneVal, matches, showList, noMatch: showList && matches.length === 0,
+picked: !!st.cust, pickedInfo: st.cust ? st.cust[2] : '',
+onName: (e) => S({ nameQ: e.target.value, field: 'name', cust: null }),
+onPhone: (e) => S({ phoneQ: e.target.value, field: 'phone', cust: null }),
+clearCust: () => S({ cust: null, nameQ: '', phoneQ: '' }),
+lines, empty: !has, hasLines: has, total: fmt(grand), clearCart: () => S({ cart: [] }),
+payBg: has ? 'var(--act)' : (theme === 'dark' ? '#35408a' : '#8f99e7'), payColor: has ? '#fff' : (theme === 'dark' ? '#c9cff5' : '#fff'),
+sendColor: has ? 'var(--ink)' : 'var(--mut)',
+openPay: () => { if (check()) S({ pay: { orderId: null }, method: 'Cash', given: '' }); },
+sendUnpaid: () => { if (!check()) return; const o = newOrder(false); S({ ...resetOrder, orders: [...orders, o], nextNo: nextNo + 1 }); this.say(o.token + ' kitchen ko bhej diya · payment baqi'); },
+payOpen: !!pay, payFor: payOrder ? ('Order ' + payOrder.token + (pay && pay.rider ? ' · rider ' + pay.rider : '')) : 'Naya order', payTotal: fmt(payAmount),
+methods, isCash, needRef: method === 'JazzCash' || method === 'Easypaisa', givenVal: st.given ?? '', onGiven: (e) => S({ given: e.target.value }), quick,
+changeLabel: short ? 'Kam hain' : 'Wapas dena hai', changeAmt: given > 0 ? fmt(Math.abs(given - payAmount)) : '0', changeColor: short ? 'var(--bad)' : 'var(--ok)',
+confirmBg: short ? 'var(--line2)' : 'var(--act)', confirmLabel: payOrder ? 'Payment lein' : 'Pay & Send', closePay: () => S({ pay: null }), confirmPay,
+ofilters, orderRows, noOrders: orderRows.length === 0, riderRows,
+dayLabel: dayClosed ? 'Day 17 Dec · closed' : 'Day 17 Dec', dayBg: dayClosed ? 'var(--badbg)' : 'var(--okbg)', dayFg: dayClosed ? 'var(--bad)' : 'var(--ok)',
+closeOpen: !!st.closeOpen, openClose: () => S({ closeOpen: true }), closeClose: () => S({ closeOpen: false }),
+closeMsg: dayClosed ? 'Din pehle hi band ho chuka hai.' : (open > 0 ? (open + ' order abhi chal rahe hain. Day close se pehle unhein Done ya Cancel karein.') : 'Sab orders mukammal hain. Din band ho jayega aur report ban jayegi.'),
+closeBtnLabel: open > 0 && !dayClosed ? 'Orders dekhein' : 'Haan, close karein', closeBtnBg: open > 0 && !dayClosed ? 'var(--act)' : 'var(--bad)',
+doClose: () => {
+if (dayClosed) { S({ closeOpen: false }); return; }
+if (open > 0) { S({ closeOpen: false, view: 'orders', page: null, ofilter: 'open' }); return; }
+S({ closeOpen: false, dayClosed: true }); this.say('Din band ho gaya');
+},
+sheetOpen: !!sheet, sheetName: sheet ? sheet.name : '',
+sheetSizes: sheet ? sheet.sizes.map(([n, pr]) => ({ name: n, price: fmt(pr), add: () => addLine(sheet.name, n, pr) })) : [],
+closeSheet: () => S({ sheet: null }),
+hasToast: !!st.toast, toast: st.toast ?? ''
+};
+}
+}
+</script>
+</body>
+</html>
