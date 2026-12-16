@@ -26,7 +26,7 @@ export type RefusalReason = 'ROUTE_NOT_ALLOWED' | 'MUST_CHANGE_PASSWORD' | 'OTHE
 export interface RefusedCaller { userId: string; branchId: string; sessionId: string }
 
 /** Exempt: they need no access, and logout must always work (step 6). */
-const EXEMPT = new Set(['POST /api/auth/login', 'POST /api/auth/refresh', 'POST /api/auth/logout']);
+const EXEMPT = new Set(['POST /api/auth/login', 'POST /api/auth/quick-login', 'POST /api/auth/refresh', 'POST /api/auth/logout']);
 /** A must-change STATION may call only these (step 7; the regression of M-1). */
 const MUST_CHANGE_ALLOWED = new Set(['GET /api/auth/me', 'POST /api/auth/change-password']);
 /**

@@ -5,6 +5,7 @@ import { hashPassword } from '../../src/identity/crypto/password.js';
 import { QuickLoginConfigError, resolveQuickLogin, type QuickLoginGuardInput } from '../../src/identity/quick-login.js';
 import { DEMO_DATABASE_NAME } from '../../src/data-import/demo-load.js';
 import { addUser, identityApp, refreshCookieOf, testConfig } from './helpers/identity-app.js';
+import { isLoopbackHostHeader } from '../../src/identity/api/quick-login-routes.js';
 
 const PASSWORD = 'good-password-1';
 let passwordHash: string;
@@ -174,5 +175,14 @@ describe('quick-login routes', () => {
     const response = await ctx.app.inject({ method: 'POST', url: '/api/auth/quick-login', payload });
     expect(response.statusCode).toBe(400);
     expect(response.json().error).toBe('VALIDATION_ERROR');
+  });
+});
+
+describe('quick login Host header (DNS rebinding)', () => {
+  it.each(['127.0.0.1', '127.0.0.1:3100', 'localhost:3100', 'LOCALHOST', '[::1]:3100'])('accepts %s', host => {
+    expect(isLoopbackHostHeader(host)).toBe(true);
+  });
+  it.each([undefined, '', 'evil.example:3100', '127.0.0.1.evil.example', '192.168.1.4:3100', 'localhost.evil:3100', '[::1]x'])('refuses %s', host => {
+    expect(isLoopbackHostHeader(host)).toBe(false);
   });
 });
