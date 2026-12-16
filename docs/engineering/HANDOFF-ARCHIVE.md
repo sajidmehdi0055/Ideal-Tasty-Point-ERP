@@ -1,5 +1,25 @@
 # Handoff Archive
 
+## Purchaser module (PUR-1, PUR-2) removed with its tables — fast-forwarded to main 92e136f
+
+Date: 2026-12-15. Branch `feat/remove-purchaser` (removal 3fc8ae6; review notes ef8f786; main f768542 merged 92e136f with our migration renumbered 202612210010 → 202612220010 after POS-6). Authority: owner request in the thread "Remove purchaser module and clean code" and decision card PKQ-86 "Sab kuch, tables bhi delete" (2026-12-15 20:17 UTC). Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: src/purchaser/**, POS drawer-cash-out contract and "pur-adv-" key guard, Inventory purchaser reads, PO assign route/filters, goods-receipt purchaser links, purchaser live types / notifications / permission codes (15 + po.assign), photo config and health detail removed. PURCHASER is a retired role: no permissions even if granted, not assignable (400), not editable (409). Demo staff 27.
+- Frontend: purchaser app and ERP screens, POS "Purchaser advance", PO assignment, receiving purchaser panel removed; Urdu item name kept (moved to features/items/urdu.tsx).
+- Deploy: purchaser photo folder, ACL, backup mirror and restore-photos.ps1 removed; no files deleted on PCs.
+- Migration `202612220010_remove_purchaser`: drops all 11 purchaser_* tables, their functions/triggers, inventory_po_line_received/details, purchase_order assigned_* and live_version, data_change.user_id (PURCHASER_* live rows deleted with the no-delete trigger off for that one statement, back on after), purchaser grants/overrides. Shared value lists not narrowed; pos_cash_entry, PO audit, outbox, notifications kept. Down recreates the objects empty. **Upgrade:** backup first, run the migration, re-run runtime-grants.sql. Owner approval needed for erp_local.
+
+## Verification
+
+Node 24, throwaway PostgreSQL 16. On 92e136f: backend unit 45 files / 1072, integration 53 files / 733; frontend 122 files / 1386; typecheck, lint, build; db:reference up to date; check-powershell OK. Migration probe on main's schema with real PUR-1/PUR-2 rows: pos_cash_entry unchanged (11 rows, CASH_OUT −26 500), CHECK lists unchanged.
+
+## Independent review
+
+- Money change, two separate reviewers on 3fc8ae6: QA PASS WITH NOTES, Security PASS WITH NOTES (minors fixed in ef8f786). Combined re-check of 92e136f after main merged: **PASS**. Reviewers are Claude agents like the implementers.
+- Notes: frontend sales-usage/range.tsx has a local addDays copy (shared date helper later); `cashOutInShift` export only used in its file; check-powershell #10 has nothing left to check; Up also removes any non-purchaser grants that were on PURCHASER and Down does not bring them back.
+
 ## POS-6 stock from sales by recipe — fast-forwarded to main cfdae0e
 
 Date: 2026-12-15. Branch `feat/pos-6` (contract a2083c0 → P6-13 60f545b → design-review fixes f84d60f; backend `feat/pos-6-be` and frontend `feat/pos-6-fe` built in parallel; integrated 007fd6b; review notes cfdae0e). Authority: owner-approved plan (R-80, R-83..R-89, R-107..R-111; PKQ-17..25, PKQ-31, PKQ-69), owner's go-ahead in the project chat 2026-12-15 ("han kro"). No new owner question (PKQ-86 still free). Merge under AGENTS.md by the Master.
