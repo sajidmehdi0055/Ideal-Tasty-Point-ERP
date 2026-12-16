@@ -27,8 +27,12 @@ export function historyRows(rows: readonly PosOrderRow[], tab: HistoryTab): PosO
   return [...shown].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
 }
 
-/** "Rider chunein": a delivery order not yet with a rider — the hand-over dialog's own rule for the orders it takes. */
+/**
+ * "Rider chunein": a delivery order not yet with a rider — the hand-over dialog's own rule for the orders it takes —
+ * and not cancelled or written off (review MINOR: the server would refuse those).
+ */
 export function riderAssignable(row: PosOrderRow): boolean {
+  if (row.payment_state === 'CANCELLED' || row.payment_state === 'WRITTEN_OFF') return false;
   return handoverCandidates([row], new Set()).length > 0;
 }
 

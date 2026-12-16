@@ -146,6 +146,8 @@ describe('Order history: icon actions (contract 6)', () => {
     expect(riderAssignable({ ...ROW_DELIVERY, rider_id: 'r1' })).toBe(false);
     expect(riderAssignable({ ...ROW_DELIVERY, payment_state: 'APPROVAL_PENDING' })).toBe(false);
     expect(riderAssignable({ ...ROW_DELIVERY, payment_state: 'WITH_RIDER' })).toBe(false);
+    expect(riderAssignable({ ...ROW_DELIVERY, payment_state: 'CANCELLED' })).toBe(false);
+    expect(riderAssignable({ ...ROW_DELIVERY, payment_state: 'WRITTEN_OFF' })).toBe(false);
   });
 
   it('without pos.delivery.handover there is no "Rider chunein"', async () => {
