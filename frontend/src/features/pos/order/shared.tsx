@@ -21,7 +21,10 @@ const STATUS_TONES: Record<KitchenStatus, BadgeTone> = { IN_KITCHEN: 'warning', 
 
 /** 7.3: "Token 23" (takeaway, delivery) or "Table T4" (dine-in). */
 export function orderHandle(row: Pick<PosOrderRow, 'order_type' | 'token_no' | 'table_name'>): string {
-  if (row.order_type === 'DINE_IN') return `Table ${row.table_name ?? '?'}`;
+  if (row.order_type === 'DINE_IN') {
+    const name = row.table_name ?? '?';
+    return /^table\b/i.test(name) ? name : `Table ${name}`; // a table already named "Table 3" is not shown as "Table Table 3"
+  }
   return row.token_no === null ? 'No token' : `Token ${row.token_no}`;
 }
 

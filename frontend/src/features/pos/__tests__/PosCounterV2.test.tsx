@@ -8,6 +8,7 @@ import { stubApi, type RouteHandler } from '../../catalog-settings/__tests__/fet
 import { PosPage } from '../order/PosPage';
 import { historyRows, riderAssignable } from '../order/OrderHistory';
 import { SLIP_ROOT_ID } from '../order/KitchenSlip';
+import { orderHandle } from '../order/shared';
 import type { PosStart } from '../types';
 import { createdOrder } from './pos2-fixtures';
 import { bill, json, orderRow, payRoutes, payStart, receipt } from './pos3-fixtures';
@@ -234,5 +235,14 @@ describe('Counter v2 layout (contract 1, 2)', () => {
     expect(within(bar).getByRole('button', { name: 'Close day' })).toBeInTheDocument();
     expect(within(bar).getByRole('link', { name: 'Business days' })).toBeInTheDocument();
     slot.remove();
+  });
+});
+
+describe('orderHandle', () => {
+  it('does not double the word Table for a table already named "Table 3"', () => {
+    expect(orderHandle({ order_type: 'DINE_IN', token_no: null, table_name: 'Table 3' })).toBe('Table 3');
+    expect(orderHandle({ order_type: 'DINE_IN', token_no: null, table_name: 'T4' })).toBe('Table T4');
+    expect(orderHandle({ order_type: 'DINE_IN', token_no: null, table_name: 'Tablet' })).toBe('Table Tablet');
+    expect(orderHandle({ order_type: 'TAKEAWAY', token_no: 7, table_name: null })).toBe('Token 7');
   });
 });

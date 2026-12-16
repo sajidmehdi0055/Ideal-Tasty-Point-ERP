@@ -706,7 +706,7 @@ function PosScreen() {
   const detailRow = detailId ? board.rowById(detailId) : undefined;
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex min-h-[calc(100vh-124px)] flex-col gap-3">
 
       {restored && !failure ? (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-control border border-warning-50 bg-warning-50 px-3 py-2 text-[13px] text-warning-700">
@@ -808,7 +808,7 @@ function PosScreen() {
 
       <footer
         aria-label="Status bar"
-        className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-card border border-line bg-canvas px-3 py-2 shadow-card"
+        className="sticky bottom-0 z-10 mt-auto flex flex-wrap items-center gap-2 rounded-card border border-line bg-canvas px-3 py-2 shadow-card"
       >
         {day ? (
           <span className="flex flex-wrap items-center gap-2 text-[13px] text-ink-secondary" data-testid="day-status">
