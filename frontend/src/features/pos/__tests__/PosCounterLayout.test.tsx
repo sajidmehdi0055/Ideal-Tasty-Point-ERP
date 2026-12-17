@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { renderWithAuth } from '../../../test/auth';
 import { PosPage } from '../order/PosPage';
 import { SHOW_CATEGORIES_KEY } from '../order/SellPanel';
-import { json, posStart, stubCounterApi } from './pos2-fixtures';
+import { createdOrder, json, posStart, stubCounterApi } from './pos2-fixtures';
 
 /* Mahir parity slice 1.1 — Counter layout (docs/engineering/mahir-1.1-counter-layout-contract.md, Must 2–7). */
 
@@ -159,5 +159,30 @@ describe('Mahir 1.1: the cart (Must 4–7)', () => {
       expect(screen.queryByText(/first order|last order|no of orders/i)).not.toBeInTheDocument();
       expect(screen.queryByRole('switch', { name: 'Images' })).not.toBeInTheDocument();
     }
+  });
+
+  it('Clear while adding to a sent order empties only the new lines and keeps "Adding to"', async () => {
+    const api = stubCounterApi({
+      'GET /api/pos/orders/o1': () => json(createdOrder({ id: 'o1', order_number: 1041, token_no: 21, live_version: '10' })),
+    });
+    const { user } = await openCounter();
+    await user.click(screen.getByRole('tab', { name: /^Orders/ }));
+    await user.click(screen.getByRole('button', { name: 'Open Token 21, order 1041' }));
+    const detail = await screen.findByRole('dialog', { name: 'Token 21 · #1041' });
+    await user.click(await within(detail).findByRole('button', { name: 'Add items' }));
+    await addPepsi(user);
+    await user.click(within(cart()).getByRole('button', { name: 'Clear' }));
+    expect(within(cart()).getByText('Abhi koi item nahi: item search kar ke add karein')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Adding to Token 21 · #1041');
+    expect(api.calls('POST', '/api/pos/orders/o1/lines')).toHaveLength(0);
+  });
+
+  it('Clear is disabled while a failed send waits for Retry', async () => {
+    stubCounterApi({ 'POST /api/pos/orders': () => { throw new TypeError('Failed to fetch'); } });
+    const { user } = await openCounter();
+    await addPepsi(user);
+    await user.click(screen.getByRole('button', { name: /^(Send to kitchen|Send without payment)$/ }));
+    expect(await screen.findByRole('button', { name: 'Retry sending' })).toBeInTheDocument();
+    expect(within(cart()).getByRole('button', { name: 'Clear' })).toBeDisabled();
   });
 });

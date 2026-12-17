@@ -242,7 +242,7 @@ export function CartPanel({
               Discount
             </Button>
           ) : null}
-          <Button variant="ghost" onClick={onClear} disabled={sending || (views.length === 0 && (adding || !customerEntered))} className={`${ROW1} bg-danger-50! text-danger-700!`}>
+          <Button variant="ghost" onClick={onClear} disabled={sending || failure !== null || (views.length === 0 && (adding || !customerEntered))} className={`${ROW1} bg-danger-50! text-danger-700!`}>
             Clear
           </Button>
         </div>
