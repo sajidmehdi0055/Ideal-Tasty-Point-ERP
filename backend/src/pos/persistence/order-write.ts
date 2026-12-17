@@ -179,10 +179,6 @@ export async function createOrderInTransaction(
   }
   // POS-4 (pos-4-contract.md 2.4 "Order create", 6.4): a delivery order's area (no lock; the guard re-checks) and its charge now.
   const area = body.order_type === 'DELIVERY' ? await readDeliveryAreaForOrder(client, branch, body) : null;
-  // Mahir parity 1.2 (contract 3 A9): the customer record of the order; its name and phone are the order's snapshot.
-  const customer = body.customer_id === undefined ? null : await readCustomerForOrder(client, branch, body.customer_id);
-  const customerName = customer ? customer.name : body.customer_name ?? null;
-  const customerPhone = customer ? customer.phone : body.customer_phone ?? null;
   // (2) the menu rows of the cart in one statement; every price from the menu.
   const menu = await readCartMenu(client, branch, cartReferences(body.lines));
   const cart = buildCart(body.lines, menu, { expectedTotal: body.expected_total, totalField: 'expected_total' });
@@ -196,6 +192,12 @@ export async function createOrderInTransaction(
     : { name: 'pos2-lock-day', text: `SELECT id, NULL::int AS last_token FROM pos_business_day WHERE branch_id = $1 AND status = 'OPEN' FOR NO KEY UPDATE`, values: [branch] },
   )).rows[0];
   if (!day) throw new AppError(409, 'NO_OPEN_DAY', 'The business day is not started; start the day first');
+  // Mahir parity 1.2 (contract 3 A9): the customer record of the order; its name and phone are the order's snapshot.
+  // Locked AFTER the day row (lock order day -> customer, as refund-to-credit and settle take it; re-check MAJOR: a
+  // customer-first lock deadlocked against refunds to credit).
+  const customer = body.customer_id === undefined ? null : await readCustomerForOrder(client, branch, body.customer_id);
+  const customerName = customer ? customer.name : body.customer_name ?? null;
+  const customerPhone = customer ? customer.phone : body.customer_phone ?? null;
   const orderNumber = (await client.query<{ last_order_number: string }>({
     name: 'pos2-draw-order-number',
     text: `INSERT INTO pos_order_counter AS c (branch_id, last_order_number) VALUES ($1, 1)
