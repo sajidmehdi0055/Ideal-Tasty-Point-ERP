@@ -26,6 +26,8 @@ const NOT_FOUND: Record<string, string> = {
   POS_BILL_NOT_FOUND: 'This bill no longer exists for your branch.',
   PAYMENT_METHOD_NOT_FOUND: 'This payment method no longer exists for your branch.',
   CUSTOMER_NOT_FOUND: 'This customer no longer exists for your branch.',
+  // Mahir 1.2 (mahir-1.2-customer-address-contract.md 3).
+  ADDRESS_NOT_FOUND: 'This address no longer exists for the customer.',
   CREDIT_REQUEST_NOT_FOUND: 'This credit request does not exist, or it is not yours to see.',
   // POS-4 (pos-4-contract 6.12).
   DELIVERY_AREA_NOT_FOUND: 'This delivery area no longer exists for your branch.',
@@ -69,6 +71,8 @@ const INACTIVE: Record<string, string> = {
   TABLE_INACTIVE: 'This table was switched off. Choose another table.',
   DELIVERY_AREA_INACTIVE: 'This delivery area was switched off. Choose another area.',
   RIDER_INACTIVE: 'This rider is switched off. Choose another rider (he can still pay what he owes).',
+  // Mahir 1.2 (contract 3).
+  CUSTOMER_INACTIVE: 'This customer is switched off. Choose another customer, or switch this one on under Customers.',
 };
 
 /** True for every `DUPLICATE_*` code of the contract. */
@@ -142,6 +146,13 @@ export function describePosError(error: unknown): string {
       return `This order already has the most added batches (99). Take a new order instead. ${suffix}`;
     case 'IDEMPOTENCY_CONFLICT':
       return `This send was already used for a different cart. Press Send again. ${suffix}`;
+    // Mahir 1.2 (mahir-1.2-customer-address-contract.md 3).
+    case 'DUPLICATE_ADDRESS':
+      return `The customer already has this address. Choose it from the list. ${suffix}`;
+    case 'ADDRESS_LIMIT':
+      return `The customer already has the most saved addresses (20). Switch one off under Customers first. ${suffix}`;
+    case 'CUSTOMER_REQUIRED':
+      return `A delivery order needs a saved customer. Choose the customer or add a new one, then send again. ${suffix}`;
     case 'IDEMPOTENCY_KEY_REQUIRED':
     case 'INVALID_IDEMPOTENCY_KEY':
       return `The order could not be sent safely. Reload the page and try again. ${suffix}`;

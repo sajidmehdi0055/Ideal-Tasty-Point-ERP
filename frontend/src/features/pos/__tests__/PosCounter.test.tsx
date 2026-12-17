@@ -286,17 +286,17 @@ describe('the Counter: cart, Send and the order board (contract 11.2, 11.3, 13.3
     expect(sendButton()).toBeDisabled();
   });
 
-  it('order types: dine-in needs a table (no customer fields sent); delivery needs name, phone and address', async () => {
+  it('order types: dine-in needs a table (no customer fields sent); delivery needs a saved customer and the address; a typed takeaway phone is checked', async () => {
     const api = stubCounterApi({ 'POST /api/pos/orders': () => json(createdOrder({ order_type: 'DINE_IN', token_no: null, table_name: 'T4' }), 201) });
     const { user } = await openCounter();
     await addPepsi(user);
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Order type' }), 'DELIVERY');
     await user.click(sendButton());
-    expect(screen.getByText('Enter the customer’s name.')).toBeInTheDocument();
-    expect(screen.getByText('Enter the customer’s phone number.')).toBeInTheDocument();
+    expect(screen.getByText('Customer chunein ya add karein.')).toBeInTheDocument();
     expect(screen.getByText('Enter the delivery address.')).toBeInTheDocument();
-    await user.type(screen.getByLabelText(/^Phone/), '12');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Order type' }), 'TAKEAWAY');
+    await user.type(screen.getByLabelText('Customer naam ya phone'), '12');
     await user.click(sendButton());
     expect(screen.getByText(/Enter a phone number like/)).toBeInTheDocument();
 
@@ -316,13 +316,13 @@ describe('the Counter: cart, Send and the order board (contract 11.2, 11.3, 13.3
     expect(body).not.toHaveProperty('delivery_address');
   });
 
-  it('a delivery order sends name, phone and address', async () => {
+  it('a delivery order sends the saved customer, the address and the area (Mahir 1.2: name and phone come from the record)', async () => {
     const api = stubCounterApi({ 'POST /api/pos/orders': () => json(createdOrder({ order_type: 'DELIVERY' }), 201) });
     const { user } = await openCounter();
     await addPepsi(user);
     await user.selectOptions(screen.getByRole('combobox', { name: 'Order type' }), 'DELIVERY');
-    await user.type(screen.getByLabelText(/^Customer name/), ' Ali Raza ');
-    await user.type(screen.getByLabelText(/^Phone/), '0300 1234567');
+    await user.type(screen.getByLabelText('Customer naam ya phone'), 'Ali');
+    await user.click(await screen.findByRole('button', { name: /Ali Khan/ }));
     await user.type(screen.getByLabelText(/^Delivery address/), 'House 4, Street 9');
     // POS-4 (pos-4-contract 14.2): the delivery area is required.
     await user.click(sendButton());
@@ -332,9 +332,11 @@ describe('the Counter: cart, Send and the order board (contract 11.2, 11.3, 13.3
     await user.click(sendButton());
     await screen.findByText('Token 23 · #1043 sent');
     expect(api.calls('POST', '/api/pos/orders')[0]!.body).toMatchObject({
-      order_type: 'DELIVERY', customer_name: 'Ali Raza', customer_phone: '0300 1234567', delivery_address: 'House 4, Street 9',
+      order_type: 'DELIVERY', customer_id: 'cu1', delivery_address: 'House 4, Street 9',
       delivery_area_id: 'ar1', expected_delivery_charge: '150.00',
     });
+    expect(api.calls('POST', '/api/pos/orders')[0]!.body).not.toHaveProperty('customer_name');
+    expect(api.calls('POST', '/api/pos/orders')[0]!.body).not.toHaveProperty('customer_phone');
   });
 
   it('board: a POS_ORDER event moves a row to Ready with one sound (not on the initial load); an older event is ignored', async () => {

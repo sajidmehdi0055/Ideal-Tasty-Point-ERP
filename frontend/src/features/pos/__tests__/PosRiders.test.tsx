@@ -86,8 +86,9 @@ async function addPepsi(user: User, times = 1) {
 }
 async function fillDelivery(user: User) {
   await user.selectOptions(within(cart()).getByRole('combobox', { name: 'Order type' }), 'DELIVERY');
-  await user.type(screen.getByLabelText(/^Customer name/), 'Ali Khan');
-  await user.type(screen.getByLabelText(/^Phone/), '0300 1234567');
+  // Mahir 1.2 (contract 6.6): a delivery is linked to a saved customer, picked from the search.
+  await user.type(within(cart()).getByLabelText('Customer naam ya phone'), 'Ali');
+  await user.click(await screen.findByRole('button', { name: /Ali Khan/ }));
   await user.type(screen.getByLabelText(/^Delivery address/), 'House 4, Street 9');
 }
 /** Counter v2 Part 1: the delivery area select (option text "Gulberg · Rs 150 · گلبرگ"). */

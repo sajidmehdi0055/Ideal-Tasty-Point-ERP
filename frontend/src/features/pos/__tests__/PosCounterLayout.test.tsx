@@ -106,7 +106,7 @@ describe('Mahir 1.1: the cart (Must 4–7)', () => {
     // Dine-in: the table select joins the top row; delivery: address, area and the read-only charge.
     await user.selectOptions(type, 'DINE_IN');
     expect(within(cart()).getByLabelText(/^Table/)).toBeInTheDocument();
-    expect(within(cart()).queryByLabelText(/^Name/)).not.toBeInTheDocument();
+    expect(within(cart()).queryByLabelText('Customer naam ya phone')).not.toBeInTheDocument();
     await user.selectOptions(type, 'DELIVERY');
     expect(within(cart()).getByLabelText(/^Delivery address/)).toBeInTheDocument();
     expect(within(cart()).getByLabelText(/^Delivery area/)).toBeInTheDocument();
@@ -120,10 +120,10 @@ describe('Mahir 1.1: the cart (Must 4–7)', () => {
     const api = stubCounterApi();
     const { user } = await openCounter();
     await addPepsi(user);
-    await user.type(within(cart()).getByLabelText(/^Name/), 'Ali');
+    await user.type(within(cart()).getByLabelText('Customer naam ya phone'), 'Ali');
     await user.click(within(cart()).getByRole('button', { name: 'Clear' }));
     expect(within(cart()).getByText('Abhi koi item nahi: item search kar ke add karein')).toBeInTheDocument();
-    expect(within(cart()).getByLabelText(/^Name/)).toHaveValue('');
+    expect(within(cart()).getByLabelText('Customer naam ya phone')).toHaveValue('');
     expect(within(cart()).getByRole('button', { name: 'Clear' })).toBeDisabled();
     expect(api.calls('POST', '/api/pos/orders')).toHaveLength(0);
   });
@@ -145,18 +145,17 @@ describe('Mahir 1.1: the cart (Must 4–7)', () => {
     expect(within(cart()).getByRole('button', { name: 'Clear' })).toBeInTheDocument();
   });
 
-  it('does not show what later slices bring: Remarks, Hold order, Pay in Bank, waiter, reference, customer stats, "+ Naya customer", Images', async () => {
+  it('does not show what later slices bring: Remarks, Hold order, Pay in Bank, waiter, reference, Images (customer "+", history and stats came with 1.2)', async () => {
     stubCounterApi({ 'GET /api/pos/start': () => json(posStart({ can: { discount: 'DIRECT', cancel: 'DIRECT', refund: 'DIRECT' } })) });
     const { user } = await openCounter('MANAGER');
     await addPepsi(user);
     for (const type of ['TAKEAWAY', 'DINE_IN', 'DELIVERY']) {
       await user.selectOptions(within(cart()).getByRole('combobox', { name: 'Order type' }), type);
-      for (const name of [/remarks/i, /hold/i, /pay in bank/i, /naya customer/i, /naya address/i, /pichle orders/i]) {
+      for (const name of [/remarks/i, /hold/i, /pay in bank/i]) {
         expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
       }
       expect(screen.queryByLabelText(/waiter/i)).not.toBeInTheDocument();
       expect(screen.queryByLabelText(/reference/i)).not.toBeInTheDocument();
-      expect(screen.queryByText(/first order|last order|no of orders/i)).not.toBeInTheDocument();
       expect(screen.queryByRole('switch', { name: 'Images' })).not.toBeInTheDocument();
     }
   });

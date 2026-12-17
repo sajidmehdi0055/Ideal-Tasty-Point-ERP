@@ -407,6 +407,10 @@ export interface CustomerFields {
   address: string;
   /** POS-4 (pos-4-contract 14.2): the delivery area (DELIVERY only, required there). */
   areaId?: string;
+  /** Mahir 1.2: the saved customer picked at the Counter (required for DELIVERY); name and phone then come from the record. */
+  customerId?: string;
+  /** Mahir 1.2: the saved address chosen in the address select (its text and area fill `address` and `areaId`). */
+  addressId?: string;
 }
 
 export type CustomerErrors = Partial<Record<keyof CustomerFields, string>>;
@@ -420,11 +424,13 @@ export function validateCustomer(type: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY', fiel
     if (!fields.tableId) errors.tableId = 'Choose the table.';
     return errors;
   }
-  if (type === 'DELIVERY' && name === '') errors.name = 'Enter the customer’s name.';
-  else if (name.length > CUSTOMER_NAME_MAX) errors.name = `Use at most ${CUSTOMER_NAME_MAX} characters.`;
-  else if (CONTROL.test(name)) errors.name = 'Use plain text only.';
-  if (type === 'DELIVERY' && phone === '') errors.phone = 'Enter the customer’s phone number.';
-  else if (phone !== '' && !PHONE_PATTERN.test(phone)) errors.phone = 'Enter a phone number like 0300 1234567 (digits, spaces or dashes).';
+  // Mahir 1.2 (contract 6.6, PKQ-44): every delivery order is linked to a saved customer; a picked customer's name and phone are the record's.
+  if (type === 'DELIVERY' && !fields.customerId) errors.customerId = 'Customer chunein ya add karein.';
+  if (!fields.customerId) {
+    if (name.length > CUSTOMER_NAME_MAX) errors.name = `Use at most ${CUSTOMER_NAME_MAX} characters.`;
+    else if (CONTROL.test(name)) errors.name = 'Use plain text only.';
+    if (phone !== '' && !PHONE_PATTERN.test(phone)) errors.phone = 'Enter a phone number like 0300 1234567 (digits, spaces or dashes).';
+  }
   if (type === 'DELIVERY') {
     if (!fields.areaId) errors.areaId = 'Choose the delivery area.';
     if (address === '') errors.address = 'Enter the delivery address.';

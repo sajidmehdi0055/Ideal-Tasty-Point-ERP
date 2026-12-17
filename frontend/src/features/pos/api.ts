@@ -50,7 +50,13 @@ import type {
   CreditDecisionBody,
   CreditRequest,
   CreditRequestStatus,
+  AddressInput,
+  AddressPatch,
+  CounterCustomer,
+  CounterCustomerInput,
+  CustomerAddress,
   CustomerDetail,
+  CustomerHistory,
   CustomerInput,
   CustomerPatch,
   CustomerRow,
@@ -396,6 +402,25 @@ export function createCustomer(body: CustomerInput): Promise<CustomerRow> {
 }
 export function updateCustomer(customerId: string, body: CustomerPatch): Promise<CustomerRow> {
   return apiClient.patch<CustomerRow>(`/api/pos/customers/${id(customerId)}`, body);
+}
+// --- Mahir 1.2: Counter customer lookup, quick add, address book, history (contract 3, A1–A6) ---------
+export async function lookupCustomers(q: string, limit = 8): Promise<CounterCustomer[]> {
+  return (await apiClient.get<{ items: CounterCustomer[] }>(`/api/pos/customers/lookup${queryString({ q, limit })}`)).items;
+}
+export function createCounterCustomer(body: CounterCustomerInput): Promise<CounterCustomer> {
+  return apiClient.post<CounterCustomer>('/api/pos/customers/counter', body);
+}
+export async function listCustomerAddresses(customerId: string): Promise<CustomerAddress[]> {
+  return (await apiClient.get<{ items: CustomerAddress[] }>(`/api/pos/customers/${id(customerId)}/addresses`)).items;
+}
+export function addCustomerAddress(customerId: string, body: AddressInput): Promise<CustomerAddress> {
+  return apiClient.post<CustomerAddress>(`/api/pos/customers/${id(customerId)}/addresses`, body);
+}
+export function updateCustomerAddress(customerId: string, addressId: string, body: AddressPatch): Promise<CustomerAddress> {
+  return apiClient.patch<CustomerAddress>(`/api/pos/customers/${id(customerId)}/addresses/${id(addressId)}`, body);
+}
+export function getCustomerHistory(customerId: string): Promise<CustomerHistory> {
+  return apiClient.get<CustomerHistory>(`/api/pos/customers/${id(customerId)}/history`);
 }
 export function addOpeningBalance(customerId: string, body: { amount: string; note: string }): Promise<CustomerRow> {
   return apiClient.post<CustomerRow>(`/api/pos/customers/${id(customerId)}/opening-balance`, body);

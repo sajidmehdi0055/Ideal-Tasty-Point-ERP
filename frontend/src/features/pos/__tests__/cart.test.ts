@@ -99,11 +99,13 @@ describe('cart model', () => {
     const empty = { tableId: '', name: '', phone: '', address: '' };
     expect(validateCustomer('TAKEAWAY', empty)).toEqual({});
     expect(validateCustomer('DINE_IN', empty)).toEqual({ tableId: 'Choose the table.' });
-    expect(Object.keys(validateCustomer('DELIVERY', empty)).sort()).toEqual(['address', 'areaId', 'name', 'phone']);
-    // POS-4 14.2: the area is required for a delivery.
-    expect(validateCustomer('DELIVERY', { tableId: '', name: 'Ali', phone: '03001234567', address: 'House 4', areaId: 'ar1' })).toEqual({});
+    // Mahir 1.2 (contract 6.6): a delivery needs a saved customer (its name and phone are the record's), the address and the area (POS-4 14.2).
+    expect(Object.keys(validateCustomer('DELIVERY', empty)).sort()).toEqual(['address', 'areaId', 'customerId']);
+    expect(validateCustomer('DELIVERY', empty).customerId).toBe('Customer chunein ya add karein.');
+    expect(validateCustomer('DELIVERY', { tableId: '', name: 'Ali', phone: '03001234567', address: 'House 4', areaId: 'ar1' })).toEqual({ customerId: 'Customer chunein ya add karein.' });
+    expect(validateCustomer('DELIVERY', { tableId: '', name: 'Ali', phone: '03001234567', address: 'House 4', areaId: 'ar1', customerId: 'cu1' })).toEqual({});
     expect(validateCustomer('TAKEAWAY', { ...empty, phone: '+92 300-1234567' })).toEqual({});
     expect(validateCustomer('TAKEAWAY', { ...empty, phone: 'abc' }).phone).toBeDefined();
-    expect(validateCustomer('DELIVERY', { tableId: '', name: 'x'.repeat(61), phone: '03001234567', address: 'A' }).name).toBeDefined();
+    expect(validateCustomer('TAKEAWAY', { tableId: '', name: 'x'.repeat(61), phone: '', address: '' }).name).toBeDefined();
   });
 });

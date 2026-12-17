@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import { Button, FormField, Input, Select } from '../../../design-system/components';
-import { XIcon } from '../../../design-system/icons';
+import { HistoryIcon, XIcon } from '../../../design-system/icons';
 import { formatMoney, formatRs, paisaOf, taxLineText, type BillFigures } from '../money';
-import type { DeliveryArea, Money, OrderType, PosOrder } from '../types';
-import { ADDRESS_MAX, CUSTOMER_NAME_MAX, LINE_QUANTITY_MAX, type CustomerErrors, type CustomerFields, type EntryView } from './cart';
+import type { CounterCustomer, CustomerAddress, DeliveryArea, HistoryOrder, Money, OrderType, PosOrder } from '../types';
+import { addressCartFields, addressOption, AddressPopup } from './AddressPopup';
+import { CustomerHistoryPopup, CustomerStatsRow } from './CustomerHistory';
+import { CustomerQuickAdd, CustomerSearch, looksLikePhone } from './CustomerQuickAdd';
+import { ADDRESS_MAX, LINE_QUANTITY_MAX, type CustomerErrors, type CustomerFields, type EntryView } from './cart';
 import { ORDER_TYPE_LABELS, orderLabel, Stepper, Urdu } from './shared';
 
 export type CartMode = { kind: 'NEW' } | { kind: 'ADD'; order: PosOrder };
@@ -16,6 +19,23 @@ export interface CartDelivery {
   changed: boolean;
   /** "Change delivery charge" (absent without `pos.delivery.charge.edit`). */
   onChangeCharge: (() => void) | null;
+}
+
+/**
+ * Mahir 1.2 (mahir-1.2-customer-address-contract.md 6): the saved customer of the
+ * new order — search (A1, `customer.view`), "+" quick add and "+ address"
+ * (A2 / A4: `pos.order.create` + `customer.view`, Q-1), history and "Dobara order".
+ */
+export interface CustomerBook {
+  picked: CounterCustomer | null;
+  canLookup: boolean;
+  canAdd: boolean;
+  onPick: (customer: CounterCustomer | null) => void;
+  /** A new address was saved at the Counter: the caller adds it to the picked customer and selects it. */
+  onAddressAdded: (address: CustomerAddress) => void;
+  /** "Dobara order" (null while it cannot be used). */
+  onRepeat: ((order: HistoryOrder) => void) | null;
+  repeatNote: string | null;
 }
 
 /** Above this many areas the picker gets a search field (14.2). */
@@ -75,6 +95,8 @@ export function CartPanel({
   payAndSend,
   delivery = null,
   discount = null,
+  customerBook,
+  notice = null,
 }: {
   views: EntryView[];
   /** Lines the server refused at the last Send (409 ITEM_NOT_AVAILABLE / DEAL_CHOICE_INVALID): entry key → text. */
@@ -108,6 +130,10 @@ export function CartPanel({
   delivery?: CartDelivery | null;
   /** POS-5 (5.2, 14.1): the order discount of a new order, for a holder of `pos.discount.approve` (absent otherwise). */
   discount?: { amount: string | null; label: string | null; onEdit: () => void } | null;
+  /** Mahir 1.2: the saved customer, search, quick add, addresses and history. */
+  customerBook: CustomerBook;
+  /** A notice on the cart (e.g. what "Dobara order" left out), until dismissed. */
+  notice?: { text: string; onDismiss: () => void } | null;
 }) {
   const adding = mode.kind === 'ADD';
   const offerPay = !adding && payAndSend !== null && payAndSend !== undefined;
@@ -144,8 +170,17 @@ export function CartPanel({
           onCustomer={onCustomer}
           errors={customerErrors}
           delivery={delivery}
+          book={customerBook}
         />
       )}
+      {notice ? (
+        <div role="status" className="flex items-start gap-2 rounded-control bg-warning-50 px-3 py-2 text-[13px] font-medium text-warning-700" data-testid="cart-notice">
+          <span className="min-w-0 flex-1">{notice.text}</span>
+          <button type="button" onClick={notice.onDismiss} aria-label="Notice band karein" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-control hover:bg-canvas-hover">
+            <XIcon className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ) : null}
 
       <div className="flex min-h-[160px] flex-1 flex-col overflow-y-auto">
         {views.length === 0 ? (
@@ -343,6 +378,7 @@ function OrderTypeFields({
   onCustomer,
   errors,
   delivery,
+  book,
 }: {
   orderType: OrderType;
   onOrderType: (type: OrderType) => void;
@@ -351,8 +387,15 @@ function OrderTypeFields({
   onCustomer: (change: Partial<CustomerFields>) => void;
   errors: CustomerErrors;
   delivery: CartDelivery | null;
+  book: CustomerBook;
 }) {
-  // Mahir slice 1.1 Must 4: one compact top row — the table (dine-in) or the customer's name and phone — and the order type.
+  const [adding, setAdding] = useState<string | null>(null);
+  const [addingAddress, setAddingAddress] = useState(false);
+  const [history, setHistory] = useState(false);
+  const picked = book.picked;
+  const areas = delivery?.areas ?? [];
+  const square = 'flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-control text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-50';
+  // Mahir slice 1.1 Must 4 / 1.2 (design): one compact top row — the table (dine-in), or "+", history and the customer search — and the order type.
   return (
     <div className="flex flex-col gap-2.5">
       <div className="flex items-start gap-2">
@@ -374,50 +417,135 @@ function OrderTypeFields({
             </div>
           )
         ) : (
-          <div className="grid min-w-0 flex-1 grid-cols-2 gap-2">
-            <Input
-              label={orderType === 'DELIVERY' ? 'Customer name' : 'Name (optional)'}
-              value={customer.name}
-              maxLength={CUSTOMER_NAME_MAX + 10}
-              onChange={event => onCustomer({ name: event.target.value })}
-              error={errors.name}
-              autoComplete="off"
-              required={orderType === 'DELIVERY'}
-              className={FIELD}
+          <>
+            {book.canAdd ? (
+              <button type="button" onClick={() => setAdding(picked ? '' : customer.phone || customer.name)} aria-label="Naya customer" title="Naya customer" className={`${square} bg-action text-[24px] font-bold`}>
+                +
+              </button>
+            ) : null}
+            {book.canLookup ? (
+              <button type="button" onClick={() => setHistory(true)} disabled={!picked} aria-label="Customer ke pichle orders" title="Pichle orders" className={`${square} bg-info-600`}>
+                <HistoryIcon className="h-5 w-5" />
+              </button>
+            ) : null}
+            <CustomerSearch
+              text={customer.phone || customer.name}
+              picked={picked}
+              canLookup={book.canLookup}
+              canAdd={book.canAdd}
+              autoAdd={orderType === 'DELIVERY'}
+              onType={text => onCustomer(looksLikePhone(text) ? { phone: text, name: '' } : { name: text, phone: '' })}
+              onPick={book.onPick}
+              onClear={() => book.onPick(null)}
+              onAdd={setAdding}
+              error={errors.customerId ?? errors.name ?? errors.phone}
             />
-            <Input
-              label={orderType === 'DELIVERY' ? 'Phone' : 'Phone (optional)'}
-              value={customer.phone}
-              inputMode="tel"
-              onChange={event => onCustomer({ phone: event.target.value })}
-              error={errors.phone}
-              autoComplete="off"
-              required={orderType === 'DELIVERY'}
-              className={FIELD}
-            />
-          </div>
+          </>
         )}
         <OrderTypeSelect value={orderType} onChange={onOrderType} />
       </div>
+      {orderType !== 'DINE_IN' && picked ? <CustomerFlag customer={picked} /> : null}
       {orderType === 'DELIVERY' ? (
         <>
-          <Input
-            label="Delivery address"
-            value={customer.address}
-            maxLength={ADDRESS_MAX + 10}
-            onChange={event => onCustomer({ address: event.target.value })}
-            error={errors.address}
-            autoComplete="off"
-            required
-            className={FIELD}
-          />
+          <div className="flex items-end gap-2">
+            {book.canAdd && picked ? (
+              <button type="button" onClick={() => setAddingAddress(true)} aria-label="Naya address" title="Naya address" className={`${square} bg-action text-[24px] font-bold`}>
+                +
+              </button>
+            ) : null}
+            <div className="min-w-0 flex-1">
+              {picked && picked.addresses.length > 0 ? (
+                <Select
+                  label="Address"
+                  options={picked.addresses.map(address => ({ value: address.id, label: addressOption(address) }))}
+                  value={customer.addressId ?? ''}
+                  placeholder="Address chunein"
+                  onChange={event => onCustomer(addressCartFields(picked.addresses.find(address => address.id === event.target.value), areas))}
+                  error={errors.address}
+                  required
+                  className={FIELD}
+                />
+              ) : (
+                <Input
+                  label="Delivery address"
+                  value={customer.address}
+                  maxLength={ADDRESS_MAX + 10}
+                  onChange={event => onCustomer({ address: event.target.value })}
+                  error={errors.address}
+                  autoComplete="off"
+                  required
+                  className={FIELD}
+                />
+              )}
+            </div>
+          </div>
           <div className="grid grid-cols-2 items-start gap-2">
-            <AreaPicker areas={delivery?.areas ?? []} selected={customer.areaId ?? ''} onSelect={areaId => onCustomer({ areaId })} error={errors.areaId} />
+            <AreaPicker areas={areas} selected={customer.areaId ?? ''} onSelect={areaId => onCustomer({ areaId })} error={errors.areaId} />
             {/* Read-only: the area's charge, or the cashier's changed one (POS-4 14.2, 14.2a; changed through "Change delivery charge"). */}
             <Input label="Delivery charge" value={delivery?.area ? formatRs(delivery.charge) : ''} readOnly tabIndex={-1} className={`${FIELD} bg-canvas-muted`} />
           </div>
         </>
       ) : null}
+      {orderType !== 'DINE_IN' && picked ? <CustomerStatsRow stats={picked.stats} /> : null}
+      {adding !== null ? (
+        <CustomerQuickAdd
+          initial={adding}
+          areas={areas}
+          onCreated={created => {
+            setAdding(null);
+            book.onPick(created);
+          }}
+          onExisting={existing => {
+            setAdding(null);
+            book.onPick(existing);
+          }}
+          onClose={() => setAdding(null)}
+        />
+      ) : null}
+      {addingAddress && picked ? (
+        <AddressPopup
+          customer={picked}
+          areas={areas}
+          onSaved={address => {
+            setAddingAddress(false);
+            book.onAddressAdded(address);
+          }}
+          onClose={() => setAddingAddress(false)}
+        />
+      ) : null}
+      {history && picked ? (
+        <CustomerHistoryPopup
+          customer={picked}
+          repeatNote={book.repeatNote}
+          onRepeat={
+            book.onRepeat
+              ? order => {
+                  setHistory(false);
+                  book.onRepeat?.(order);
+                }
+              : null
+          }
+          onClose={() => setHistory(false)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** Red for a blacklisted customer, amber for a note (PKQ-44); it never blocks sending. */
+function CustomerFlag({ customer }: { customer: CounterCustomer }) {
+  if (!customer.blacklisted && !customer.note) return null;
+  const text = customer.blacklisted ? `Blacklist${customer.note ? `: ${customer.note}` : ''}` : `Note: ${customer.note}`;
+  return (
+    <div
+      role="note"
+      title={text}
+      data-testid="customer-flag"
+      data-tone={customer.blacklisted ? 'danger' : 'warning'}
+      className={`flex items-center gap-2.5 rounded-control px-3 py-2 text-[14px] font-bold ${customer.blacklisted ? 'bg-danger-50 text-danger-700' : 'bg-warning-50 text-warning-700'}`}
+    >
+      <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full bg-current" />
+      <span className="min-w-0 flex-1">{text}</span>
     </div>
   );
 }
