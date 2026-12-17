@@ -1,5 +1,6 @@
 import { formatMoney, fromPaisa, toPaisa } from '../money';
-import { isDeliveryLike, ORDER_REFERENCE_MAX, type OrderType } from '../order-types';
+import { COVERS_RANGE_MESSAGE } from '../messages';
+import { COVERS_MAX, COVERS_MIN, isDeliveryLike, ORDER_REFERENCE_MAX, type OrderType } from '../order-types';
 import type {
   CartDealLine,
   CartItemLine,
@@ -402,7 +403,12 @@ export const ADDRESS_MAX = 300;
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
 export interface CustomerFields {
+  /** Dine-in: the table, optional ('' = none: the order gets the day's token, Mahir 1.4 D-1, D-2). */
   tableId: string;
+  /** Mahir 1.4 (D-3): dine-in only, optional: the waiter ('' = none). */
+  waiterId?: string;
+  /** Mahir 1.4 (D-5): dine-in only, optional: covers as typed ('' = none; a whole number 1 … 99). */
+  covers?: string;
   name: string;
   phone: string;
   address: string;
@@ -429,7 +435,8 @@ export function validateCustomer(type: OrderType, fields: CustomerFields): Custo
   else if (reference.length > ORDER_REFERENCE_MAX) errors.reference = `Use at most ${ORDER_REFERENCE_MAX} characters.`;
   else if (CONTROL.test(reference)) errors.reference = 'Use plain text only (one line).';
   if (type === 'DINE_IN') {
-    if (!fields.tableId) errors.tableId = 'Choose the table.';
+    // Mahir 1.4 (D-1, D-5): the table and waiter are optional; covers, when typed, a whole number 1 … 99.
+    if (coversValue(fields.covers ?? '') === undefined) errors.covers = COVERS_RANGE_MESSAGE;
     return errors;
   }
   // Mahir 1.2 (contract 6.6, PKQ-44): every delivery order is linked to a saved customer; a picked customer's name and phone are the record's.
@@ -446,6 +453,18 @@ export function validateCustomer(type: OrderType, fields: CustomerFields): Custo
     else if (CONTROL.test(address)) errors.address = 'Use plain text only (one line).';
   }
   return errors;
+}
+
+/**
+ * Mahir 1.4 (D-5): the covers box as sent — null when empty, the number when a whole number 1 … 99,
+ * undefined when it is not one (the box shows COVERS_RANGE_MESSAGE).
+ */
+export function coversValue(text: string): number | null | undefined {
+  const trimmed = text.trim();
+  if (trimmed === '') return null;
+  if (!/^[0-9]{1,2}$/.test(trimmed)) return undefined;
+  const value = Number(trimmed);
+  return value >= COVERS_MIN && value <= COVERS_MAX ? value : undefined;
 }
 
 /** Instruction text check (≤ 140 characters, plain text). */

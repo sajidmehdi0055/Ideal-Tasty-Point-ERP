@@ -93,6 +93,7 @@ export const Screens = {
   PosDepartmentsPage: screen('posPlaces', 'PosDepartmentsPage'),
   PosCountersPage: screen('posPlaces', 'PosCountersPage'),
   PosTablesPage: screen('posPlaces', 'PosTablesPage'),
+  PosWaitersPage: screen('posPlaces', 'PosWaitersPage'),
   PosPreviewPage: screen('posPreview', 'PosPreviewPage'),
   PosPage: screen('posOrder', 'PosPage'),
   PosDaysPage: screen('posOrder', 'DaysPage'),

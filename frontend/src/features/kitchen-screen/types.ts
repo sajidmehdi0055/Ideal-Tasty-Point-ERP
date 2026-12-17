@@ -47,6 +47,9 @@ export interface KdsTicket {
   table_name: string | null;
   /** Mahir 1.3 (6.4, D-9): the Reference / Token / Car no. (no price, no customer). */
   order_reference: string | null;
+  /** Mahir 1.4 (5.4, D-8): the dine-in order's waiter and covers (no money, no customer). */
+  waiter_name: string | null;
+  covers: number | null;
   department_id: string;
   department_name: string;
   /** batch > 1 = "Added items". */

@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { formatDateTime, formatTime } from '../../../../lib/format';
 import { formatMoney, fromPaisa, paisaOf, taxLineText } from '../../money';
 import { URDU_FONT_STACK } from '../../setup/shared';
-import { ORDER_TYPE_LABELS, referenceText } from '../../order-types';
+import { dineInText, hasTable, ORDER_TYPE_LABELS, referenceText } from '../../order-types';
 import type { Bill, CollectionReceipt, OrderType, Receipt, ReceiptLine, ShiftDetail } from '../../types';
 
 /**
@@ -90,8 +90,9 @@ export function BillReceipt({ receipt, refunds }: { receipt: Receipt; refunds?: 
   const subtotal = unpaid || cancelled === 0n ? receipt.subtotal : fromPaisa(paisaOf(receipt.subtotal) - cancelled);
   const refunded = refunds ? paisaOf(refunds.refunded_total ?? '0.00') : 0n;
   const fullyRefunded = refunds !== undefined && refunded > 0n && refunded >= paisaOf(refunds.total);
+  // Mahir 1.4 (F-10, D-2): TABLE with a table, else the TOKEN (a dine-in order without a table has one).
   const handle =
-    receipt.order_type === 'DINE_IN' ? (
+    hasTable(receipt) ? (
       <div style={{ ...S.center, fontSize: '32px', fontWeight: 800 }} data-testid="receipt-table">
         TABLE {receipt.table_name ?? ''}
       </div>
@@ -127,6 +128,7 @@ export function BillReceipt({ receipt, refunds }: { receipt: Receipt; refunds?: 
         {receipt.bill_number !== null ? `Bill ${receipt.bill_number} · ` : ''}Order #{receipt.order_number} · {ORDER_TYPE_LABELS[receipt.order_type]}
       </div>
       <ReferenceLine type={receipt.order_type} reference={receipt.order_reference} />
+      <DineInLine waiterName={receipt.waiter_name} covers={receipt.covers} />
       <div style={S.center}>
         {formatDateTime(receipt.paid_at ?? receipt.printed_at)} · {receipt.counter_name}
         {receipt.cashier_name ? ` · ${receipt.cashier_name}` : ''}
@@ -217,21 +219,36 @@ function ReferenceLine({ type, reference }: { type: OrderType; reference: string
   );
 }
 
+/** Mahir 1.4 (D-8, F-10): "Waiter: Ali · Covers: 4" on the receipt and the token slip, or nothing. */
+function DineInLine({ waiterName, covers }: { waiterName: string | null | undefined; covers: number | null | undefined }) {
+  const text = dineInText(waiterName, covers);
+  if (!text) return null;
+  return (
+    <div style={S.center} data-testid="receipt-dine-in">
+      {text}
+    </div>
+  );
+}
+
 /** The token slip after "Send without payment" (10.3): the token, the order, "Not paid" — no items, no prices. */
 export function TokenSlip({
   token,
 }: {
-  token: { token_no: number | null; table_name: string | null; order_number: number; order_type: OrderType; created_at: string; order_reference?: string | null };
+  token: {
+    token_no: number | null; table_name: string | null; order_number: number; order_type: OrderType; created_at: string; order_reference?: string | null;
+    waiter_name?: string | null; covers?: number | null;
+  };
 }) {
   return (
     <div style={S.page} data-testid="token-slip">
       <div style={{ ...S.center, fontSize: '56px', fontWeight: 800, lineHeight: 1.05 }}>
-        {token.order_type === 'DINE_IN' ? `TABLE ${token.table_name ?? ''}` : `TOKEN ${token.token_no ?? ''}`}
+        {hasTable(token) ? `TABLE ${token.table_name ?? ''}` : `TOKEN ${token.token_no ?? ''}`}
       </div>
       <div style={S.center}>
         Order #{token.order_number} · {ORDER_TYPE_LABELS[token.order_type]}
       </div>
       <ReferenceLine type={token.order_type} reference={token.order_reference} />
+      <DineInLine waiterName={token.waiter_name} covers={token.covers} />
       <div style={S.center}>{formatTime(token.created_at)}</div>
       <div style={{ ...S.banner, marginTop: '6px' }}>Not paid</div>
     </div>

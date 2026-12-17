@@ -8,7 +8,7 @@ import { OrderMoney, type Pos5Actions } from '../approvals/OrderMoney';
 import { newestPrint, type UnpaidPrint } from '../approvals/parts';
 import { describePosError } from '../messages';
 import { formatMoney, formatRs, paisaOf } from '../money';
-import { isDeliveryLike, referenceLabel, riderCanTake } from '../order-types';
+import { dineInText, isDeliveryLike, referenceLabel, riderCanTake } from '../order-types';
 import { sumMoney } from '../riders/rider-math';
 import { DeliveryChargeDialog } from '../riders/DeliveryChargeDialog';
 import { BillReceipt, TokenSlip } from '../pay/receipt/Receipts';
@@ -189,6 +189,7 @@ export function OrderDetail({
 function OrderBody({ order, onPrint }: { order: PosOrder; onPrint: (ticket: OrderTicket) => void }) {
   const batches = [...new Set(order.lines.map(line => line.batch_no))].sort((a, b) => a - b);
   const ticketsById = new Map(order.tickets.map(ticket => [ticket.id, ticket]));
+  const dineIn = dineInText(order.waiter_name, order.covers);
   return (
     <div className="flex flex-col gap-4" data-testid="order-detail">
       <div className="flex flex-wrap items-center gap-2">
@@ -200,6 +201,15 @@ function OrderBody({ order, onPrint }: { order: PosOrder; onPrint: (ticket: Orde
         </span>
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px]">
+        {dineIn ? (
+          // Mahir 1.4 (D-8, F-8): the dine-in order's waiter and covers.
+          <>
+            <dt className="text-ink-muted">Dine-in</dt>
+            <dd className="text-ink" data-testid="detail-dine-in">
+              {dineIn}
+            </dd>
+          </>
+        ) : null}
         {order.order_reference ? (
           // Mahir 1.3 (8.3): the Reference / Token / Car no. (fixed at send).
           <>
@@ -521,8 +531,9 @@ function PaymentBlock({
     }
   }
 
+  // Mahir 1.4 (F-8): whenever the order has a token (a dine-in order without a table has one too).
   const tokenButton =
-    order.order_type !== 'DINE_IN' ? (
+    order.token_no !== null ? (
       <Button size="sm" variant="ghost" onClick={() => actions.print(<TokenSlip token={order} />)}>
         <PrinterIcon className="h-4 w-4" /> Print token
       </Button>

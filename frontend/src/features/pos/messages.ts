@@ -60,7 +60,20 @@ const DUPLICATE: Record<string, string> = {
   DUPLICATE_PAYMENT_METHOD_NAME: 'A payment method with this name already exists',
   DUPLICATE_DELIVERY_AREA_NAME: 'A delivery area with this name already exists',
   DUPLICATE_RIDER_NAME: 'A rider with this name already exists',
+  // Mahir 1.4 (contract 5.5): its own Roman Urdu text in WAITER_TEXT.
+  DUPLICATE_WAITER_NAME: 'Is naam ka waiter pehle se hai',
 };
+
+/** Mahir 1.4 (mahir-1.4-waiter-covers-contract.md 5.5): the Counter's Roman Urdu messages of the waiter codes. */
+export const WAITER_TEXT: Record<string, string> = {
+  POS_WAITER_NOT_FOUND: 'Waiter nahi mila; list dobara kholein.',
+  DUPLICATE_WAITER_NAME: 'Is naam ka waiter pehle se hai.',
+  WAITER_INACTIVE: 'Yeh waiter band hai; doosra waiter chunein.',
+  NOT_A_DINE_IN_ORDER: 'Waiter aur mehman sirf dine-in order par.',
+};
+
+/** Mahir 1.4 (5.5): covers outside 1 … 99. */
+export const COVERS_RANGE_MESSAGE = 'Mehman 1 se 99 tak likhein.';
 
 const INACTIVE: Record<string, string> = {
   DEPARTMENT_INACTIVE: 'The chosen department is switched off. Choose an active department, or switch it on first.',
@@ -102,6 +115,9 @@ export function describePosError(error: unknown): string {
     return `${describePos5(error) ?? error.message} ${suffix}`;
   }
   if (error.status === 403) return NO_PERMISSION_MESSAGE;
+  const waiter = WAITER_TEXT[error.code];
+  if (waiter) return `${waiter} ${suffix}`;
+  if (error.code === 'VALIDATION_ERROR' && error.issues?.[0]?.path.includes('covers')) return `${COVERS_RANGE_MESSAGE} ${suffix}`;
   const notFound = NOT_FOUND[error.code];
   if (notFound) return `${notFound} Reload the page. ${suffix}`;
   const duplicate = DUPLICATE[error.code];

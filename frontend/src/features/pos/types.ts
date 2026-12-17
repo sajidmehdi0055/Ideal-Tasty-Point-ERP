@@ -201,6 +201,10 @@ export interface PosOrderRow {
   /** Mahir 1.3 (contract 6.1, 6.4): the Reference / Token / Car no. (fixed at send), and the saved customer (credit-only pay of Market Delivery, 7.3). */
   order_reference: string | null;
   customer_id: string | null;
+  /** Mahir 1.4 (contract 5.4): the dine-in order's waiter and covers (null on other types). `waiter_name` is null with `names_omitted`. */
+  waiter_id: string | null;
+  waiter_name: string | null;
+  covers: number | null;
 }
 
 export interface OrderLineAddon { addon_id: string; name: string; name_ur: string | null; unit_price: Money }
@@ -252,6 +256,8 @@ export interface PosStart {
   day: BusinessDay | null; // the OPEN day, or null
   counters: { id: string; name: string; open_shift: { cashier_name: string } | null }[]; // active, sort order (POS-3: + open_shift)
   tables: { id: string; name: string }[]; // active, sort order
+  /** Mahir 1.4 (contract 5.1): active waiters of the branch, sort order (absent from an older server). */
+  waiters?: { id: string; name: string }[];
   late_after_minutes: number;
   /** Mahir 1.3 (6.3, D-8): Car Service is offered at the Counter (per branch, default off). */
   car_service_enabled: boolean;
@@ -273,7 +279,10 @@ export interface PosStart {
 export interface CreateOrderBody {
   pos_counter_id: string;
   order_type: OrderType;
-  pos_table_id?: string | null; // DINE_IN: required; others: absent / null
+  pos_table_id?: string | null; // DINE_IN: optional (none = the day's token, Mahir 1.4 D-1, D-2); others: absent / null
+  /** Mahir 1.4 (5.2): DINE_IN only, optional: an active waiter of the branch, and covers 1 … 99. */
+  waiter_id?: string | null;
+  covers?: number | null;
   customer_name?: string | null; // DELIVERY: required; TAKEAWAY: optional; DINE_IN: absent
   customer_phone?: string | null; // DELIVERY: required; TAKEAWAY: optional; DINE_IN: absent
   delivery_address?: string | null; // DELIVERY: required; others: absent
@@ -318,6 +327,9 @@ export interface AddLinesBody {
   menu_version: string;
   expected_batch_total: Money;
   lines: CartLine[];
+  /** Mahir 1.4 (5.3, D-6): DINE_IN only. Absent = unchanged; null = cleared; a value = set. */
+  waiter_id?: string | null;
+  covers?: number | null;
 }
 
 /** 6.7 `POST /api/pos/orders/:id/done`. */
@@ -530,6 +542,8 @@ export interface Receipt {
   header: string | null; footer: string | null; // bill settings (multi-line text)
   bill_number: number | null; // null for the unpaid bill
   order_number: number; token_no: number | null; order_type: OrderType; table_name: string | null;
+  /** Mahir 1.4 (5.4): the dine-in order's waiter and covers (optional here: the bill setup preview has none). */
+  waiter_name?: string | null; covers?: number | null;
   customer_name: string | null; // takeaway / delivery as typed on the order
   customer_phone: string | null; delivery_address: string | null; // delivery-like only (DELIVERY, MARKET_DELIVERY)
   /** Mahir 1.3 (6.4): the Reference / Token / Car no. (optional here: the bill setup preview has none). */

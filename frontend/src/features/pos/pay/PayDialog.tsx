@@ -6,6 +6,7 @@ import { isNewer } from '../../../lib/live';
 import { newIdempotencyKey } from '../../stock/receiving/idempotency';
 import { getCreditRequest, getCustomer, getOrderBill, payAndSend, payOrder, withdrawCreditRequest } from '../api';
 import { describePosError } from '../messages';
+import { orderHandle } from '../order-types';
 import { computeBill, formatMoney, formatRs, paisaOf, taxLineText, type BillFigures } from '../money';
 import { clearPendingSend, savePendingSend, type PendingPay } from '../order/send-store';
 import { retryable, withTimeout } from '../order/send-utils';
@@ -1075,7 +1076,8 @@ function formatPlain(paisa: bigint): string {
 }
 
 function PaidPanel({ bill, already, onTap }: { bill: Bill; already: boolean; onTap: () => void }) {
-  const handle = bill.order_type === 'DINE_IN' ? null : bill.token_no !== null ? `Token ${bill.token_no}` : null;
+  // Mahir 1.4 (F-9): the token when the order has one (a dine-in order without a table has one too); the bill carries no table.
+  const handle = bill.token_no !== null ? orderHandle({ order_type: bill.order_type, token_no: bill.token_no, table_name: null }) : null;
   const change = paisaOf(bill.change_due);
   return (
     <button type="button" onClick={onTap} className="flex w-full flex-col items-center gap-2 rounded-control bg-success-50 px-4 py-6 text-center" data-testid="pay-result">

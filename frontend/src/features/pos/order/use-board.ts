@@ -191,10 +191,13 @@ export function usePosBoard({
         return;
       }
       // pos-5-contract.md 21.2: a row over 1 KB comes without the customer, table and counter names. The names held
-      // stay meanwhile (a known order), and the order is read for them; an unknown order waits for that read.
+      // (Mahir 1.4: and the waiter name) stay meanwhile (a known order), and the order is read for them; an unknown order waits for that read.
       const known = rowsRef.current.get(fields.id);
       if (known) {
-        apply({ ...fields, customer_name: known.customer_name, table_name: known.table_name, counter_name: known.counter_name, live_version: version }, true);
+        apply(
+          { ...fields, customer_name: known.customer_name, table_name: known.table_name, counter_name: known.counter_name, waiter_name: known.waiter_name, live_version: version },
+          true,
+        );
       }
       getOrder(fields.id).then(
         order => apply(rowOf(order), !known, true),

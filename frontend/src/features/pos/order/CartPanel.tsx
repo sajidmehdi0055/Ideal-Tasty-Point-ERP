@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Button, FormField, Input, Select } from '../../../design-system/components';
 import { HistoryIcon, XIcon } from '../../../design-system/icons';
 import { formatMoney, formatRs, paisaOf, taxLineText, type BillFigures } from '../money';
-import { COUNTER_ORDER_TYPES, isDeliveryLike, ORDER_REFERENCE_MAX, ORDER_TYPE_COLOURS, paysFirst } from '../order-types';
+import { COUNTER_ORDER_TYPES, isDeliveryLike, ORDER_REFERENCE_MAX, ORDER_TYPE_COLOURS, orderHandle, paysFirst } from '../order-types';
 import type { CounterCustomer, CustomerAddress, CustomerRow, DeliveryArea, HistoryOrder, Money, OrderType, PosOrder } from '../types';
 import { addressCartFields, addressOption, AddressPopup } from './AddressPopup';
 import { CustomerHistoryPopup, CustomerStatsRow } from './CustomerHistory';
@@ -50,6 +50,19 @@ export function creditUsable(customer: CustomerRow): boolean {
   return customer.active && customer.credit_allowed;
 }
 
+/** Mahir 1.4 (D-6): the waiter and covers of the open dine-in order, changed with "Add items" (prefilled from the order). */
+export interface AddExtras {
+  waiterId: string;
+  covers: string;
+  onChange: (change: Partial<Pick<CustomerFields, 'waiterId' | 'covers'>>) => void;
+  errors: Pick<CustomerErrors, 'waiterId' | 'covers'>;
+}
+
+/** Mahir 1.4 (D-2, F-5): the new dine-in cart's handle — "Table T4", or "Dine-in · Token" without a table (it gets the day's token). */
+export function dineInCartLabel(tableName: string | null | undefined): string {
+  return tableName ? orderHandle({ order_type: 'DINE_IN', token_no: null, table_name: tableName }) : 'Dine-in · Token';
+}
+
 /** Above this many areas the picker gets a search field (14.2). */
 export const AREA_SEARCH_FROM = 12;
 
@@ -77,12 +90,13 @@ const CART_LINES = 'flex min-h-[160px] flex-1 shrink-[1000] flex-col overflow-y-
  * Right side of the Counter (docs/engineering/pos-2-contract.md 11.2): the
  * cart — name, size, add-ons, instruction, quantity stepper, line total,
  * remove ✕ (free before Send, R-37) — the order type (Takeaway default ·
- * Dine-in with a table · Delivery with name, phone, address) and Send.
+ * Dine-in with an optional table, waiter and covers (Mahir 1.4) · Delivery with
+ * name, phone, address) and Send.
  * Lines the menu no longer offers are red and block Send. Mahir slice 1.1
  * (mahir-1.1-counter-layout-contract.md): the approved design's layout — a
  * compact top row with a coloured order type select, the discount / subtotal
  * row, the GRAND TOTAL bar and two button rows (Discount, Clear; Send, Pay &
- * Send). Remarks, Hold, Pay in Bank, waiter and reference come in later slices.
+ * Send). Remarks, Hold and Pay in Bank come in later slices.
  */
 export function CartPanel({
   views,
@@ -92,6 +106,8 @@ export function CartPanel({
   orderType,
   onOrderType,
   tables,
+  waiters = [],
+  addExtras = null,
   customer,
   onCustomer,
   customerErrors,
@@ -122,6 +138,10 @@ export function CartPanel({
   orderType: OrderType;
   onOrderType: (type: OrderType) => void;
   tables: { id: string; name: string }[];
+  /** Mahir 1.4 (5.1): the active waiters (start data). */
+  waiters?: { id: string; name: string }[];
+  /** Mahir 1.4 (D-6): adding to a dine-in order: its waiter and covers (null otherwise). */
+  addExtras?: AddExtras | null;
   customer: CustomerFields;
   onCustomer: (change: Partial<CustomerFields>) => void;
   customerErrors: CustomerErrors;
@@ -217,6 +237,18 @@ export function CartPanel({
               New order instead
             </Button>
           </div>
+          {addExtras && mode.order.order_type === 'DINE_IN' ? (
+            <DineInRow
+              waiters={withCurrentWaiter(waiters, mode.order)}
+              tables={tables}
+              waiterId={addExtras.waiterId}
+              tableId=""
+              fixedTable={mode.order.table_name ?? orderHandle(mode.order)}
+              covers={addExtras.covers}
+              onChange={addExtras.onChange}
+              errors={addExtras.errors}
+            />
+          ) : null}
           <div className={CART_MIDDLE}>{middle}</div>
         </>
       ) : (
@@ -226,6 +258,7 @@ export function CartPanel({
           carServiceEnabled={carServiceEnabled}
           marketCredit={marketCredit}
           tables={tables}
+          waiters={waiters}
           customer={customer}
           onCustomer={onCustomer}
           errors={customerErrors}
@@ -429,6 +462,7 @@ function OrderTypeFields({
   carServiceEnabled,
   marketCredit,
   tables,
+  waiters,
   customer,
   onCustomer,
   errors,
@@ -441,6 +475,7 @@ function OrderTypeFields({
   carServiceEnabled: boolean;
   marketCredit: MarketCredit | null;
   tables: { id: string; name: string }[];
+  waiters: { id: string; name: string }[];
   customer: CustomerFields;
   onCustomer: (change: Partial<CustomerFields>) => void;
   errors: CustomerErrors;
@@ -462,22 +497,10 @@ function OrderTypeFields({
     <>
       <div className="flex shrink-0 items-start gap-2">
         {orderType === 'DINE_IN' ? (
-          tables.length === 0 ? (
-            <p className="min-w-0 flex-1 self-center text-[12.5px] text-warning-700">No table is set up. An Owner adds tables under POS setup → Tables.</p>
-          ) : (
-            <div className="min-w-0 flex-1">
-              <Select
-                label="Table"
-                placeholder="Choose a table"
-                options={tables.map(table => ({ value: table.id, label: table.name }))}
-                value={customer.tableId}
-                onChange={event => onCustomer({ tableId: event.target.value })}
-                error={errors.tableId}
-                required
-                className={FIELD}
-              />
-            </div>
-          )
+          // Mahir 1.4 (D-1, D-2): the handle the order will get — the table, or the day's token without one.
+          <p className="min-w-0 flex-1 self-end truncate pb-2 text-[20px] font-extrabold text-ink" data-testid="dine-in-handle">
+            {dineInCartLabel(tables.find(table => table.id === customer.tableId)?.name)}
+          </p>
         ) : (
           <>
             {book.canAdd ? (
@@ -509,6 +532,17 @@ function OrderTypeFields({
       <div className={CART_MIDDLE}>
         {/* Mahir 1.3 (8.2): the Reference / Token / Car no. box is on every order, so the details are always shown. */}
         <div className={CART_DETAILS} data-testid="cart-customer-details">
+          {orderType === 'DINE_IN' ? (
+            <DineInRow
+              waiters={waiters}
+              tables={tables}
+              waiterId={customer.waiterId ?? ''}
+              tableId={customer.tableId}
+              covers={customer.covers ?? ''}
+              onChange={onCustomer}
+              errors={errors}
+            />
+          ) : null}
           {orderType !== 'DINE_IN' && picked ? <CustomerFlag customer={picked} /> : null}
           {deliveryLike ? (
             <>
@@ -671,6 +705,76 @@ function MarketCreditLine({ credit }: { credit: MarketCredit }) {
 }
 
 /** The order type as a coloured select (Mahir slice 1.1 Must 4; 1.3: five types, Car Service only while switched on). */
+/** The open order's waiter stays choosable while adding items even when he was switched off since (unchanged = not sent). */
+function withCurrentWaiter(waiters: { id: string; name: string }[], order: PosOrder): { id: string; name: string }[] {
+  if (!order.waiter_id || waiters.some(waiter => waiter.id === order.waiter_id)) return waiters;
+  return [...waiters, { id: order.waiter_id, name: order.waiter_name ?? 'Waiter' }];
+}
+
+/**
+ * Mahir 1.4 (contract 7.2, 7.3; design): the Dine-in row — Waiter, Table and Mehman (covers) side by side, all
+ * optional. While adding items to an open order the table is shown read-only (it never changes).
+ */
+function DineInRow({
+  waiters,
+  tables,
+  waiterId,
+  tableId,
+  fixedTable,
+  covers,
+  onChange,
+  errors,
+}: {
+  waiters: { id: string; name: string }[];
+  tables: { id: string; name: string }[];
+  waiterId: string;
+  tableId: string;
+  /** Adding items: the order's table, or its token without one (read-only); undefined on a new order. */
+  fixedTable?: string;
+  covers: string;
+  onChange: (change: Partial<CustomerFields>) => void;
+  errors: CustomerErrors;
+}) {
+  return (
+    <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_88px] items-start gap-2" data-testid="dine-in-row">
+      <Select
+        label="Waiter"
+        options={[{ value: '', label: 'Waiter (koi nahi)' }, ...waiters.map(waiter => ({ value: waiter.id, label: waiter.name }))]}
+        value={waiterId}
+        onChange={event => onChange({ waiterId: event.target.value })}
+        error={errors.waiterId}
+        data-testid="waiter-select"
+        className={FIELD}
+      />
+      {fixedTable === undefined ? (
+        <Select
+          label="Table"
+          options={[{ value: '', label: 'Table (koi nahi)' }, ...tables.map(table => ({ value: table.id, label: table.name }))]}
+          value={tableId}
+          onChange={event => onChange({ tableId: event.target.value })}
+          error={errors.tableId}
+          data-testid="table-select"
+          className={FIELD}
+        />
+      ) : (
+        <Input label="Table" value={fixedTable} readOnly tabIndex={-1} data-testid="table-fixed" className={`${FIELD} bg-canvas-muted`} />
+      )}
+      <Input
+        label="Mehman"
+        value={covers}
+        inputMode="numeric"
+        maxLength={3}
+        placeholder="—"
+        onChange={event => onChange({ covers: event.target.value })}
+        error={errors.covers}
+        autoComplete="off"
+        data-testid="covers-input"
+        className={`${FIELD} w-full text-center`}
+      />
+    </div>
+  );
+}
+
 function OrderTypeSelect({ value, onChange, carServiceEnabled }: { value: OrderType; onChange: (type: OrderType) => void; carServiceEnabled: boolean }) {
   // A cart already on Car Service keeps its option while the switch is turned off (the next send is refused, 8.4).
   const types = COUNTER_ORDER_TYPES.filter(type => type !== 'CAR_SERVICE' || carServiceEnabled || value === 'CAR_SERVICE');
