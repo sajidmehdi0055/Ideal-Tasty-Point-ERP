@@ -13,16 +13,18 @@
 2. "kam krnay ka plan bnao" / "kam krny ka plan bnao aor dobar dekha k".
 3. Answers to the plan's 11 questions: "1a,2a,3a,4a,5a,6a,7a,8fbr invoice setting ma on off ho saky,9 abhi food panda wagher ni ha filhal is jaga markeet delivery jo credit customers k liay ha woh use ho gi, stock order tyar hotay he km ho".
 4. "ok abhi coding ni krna aor ik waqt ma kitnay kam kro gay", then "ni ik he theik ha zayda sy zyada 2 krna shoro kro".
+5. 19:14 Asia/Karachi: "yeh bhe dhyan rakhna code duplectae na krna".
 
 ## Decision
 
 1. **Goal.** The ERP gets every feature of Mahir RMS (POS, KDS, menu, ingredients, purchase, recipe / packing / production, wastage, inventory reports, user rights, sales reports, customers, tables, riders, expenses, accounting, staff, settings, dashboard, apps). The owner customises them afterwards. Existing features that differ are changed to work like Mahir, except where an answer below keeps ours.
 2. **Features only.** Mahir's way of working is copied. Mahir's code, name, logo, help text and images are not. Our own design and colours stay; only layout and behaviour follow Mahir.
-3. **The present software keeps working.** Every change goes through its own branch, the full existing test suite and independent review before main. Screens that change behaviour (Counter, KDS, roles) go behind a switch first and replace the old screen only after the owner's "theek hai".
-4. **Data safety.** Only new tables or columns; no deletion or rewrite of existing data without a separate approval (AGENTS.md guardrail 7).
-5. **Phases.** Phase 0 (preparation, no code) then Phases 1 to 12, about 90 slices. Listed in [ERP-ROADMAP.md](../engineering/ERP-ROADMAP.md) section 4a.
-6. **Parallel work.** One chat at a time, at most two, on separate parts (CONFIRMED, PKQ-101).
-7. **Answers** (details in OWNER-QUESTIONS.md):
+3. **The present software keeps working.** Every change goes through its own branch, the full existing test suite and independent review before main. DEFAULT (Master): screens that change behaviour (Counter, KDS, roles) go behind a switch first and replace the old screen only after the owner's "theek hai".
+4. **No duplicate code** (CONFIRMED, owner's words item 5). Each slice first looks for existing code that does the job and reuses or extends it; the review checks for duplicated logic (AGENTS.md guardrail 5).
+5. **Data safety.** Only new tables or columns; no deletion or rewrite of existing data without a separate approval (AGENTS.md guardrail 7).
+6. **Phases.** Phase 0 (preparation, no code) then Phases 1 to 12, about 90 slices. Listed in [ERP-ROADMAP.md](../engineering/ERP-ROADMAP.md) section 4a.
+7. **Parallel work.** One chat at a time, at most two, on separate parts (CONFIRMED, PKQ-101).
+8. **Answers** (details in OWNER-QUESTIONS.md):
    - Trial after Phases 1, 2, 4 and 5 (PKQ-88).
    - Recipe owner approval is kept; Mahir's other recipe features are added (PKQ-89).
    - Our refund rules are kept (PKQ-90).
@@ -44,9 +46,9 @@
 - **ADR-0024** (POS screen v2 and themes, Proposed): its themes and the Counter v2 work continue inside Phase 1.
 - **PKQ-10** (counter discount by a Manager with a reason): replaced by the popup of PKQ-91 when slice 1.8 is built; until then the present rules hold.
 - **Purchaser module** stays removed (PKQ-86). Mahir's purchase screens are built inside Phase 4 as part of the store, not as the old Purchaser app.
-- No earlier record is deleted. Superseded lines get a "superseded by" note.
+- No earlier record is deleted. PKQ-57, PKQ-10, R-08a and ADR-0024 carry a "superseded" note pointing here.
 
 ## Not decided here
 
 - Changes to AGENTS.md, CLAUDE.md and the project instructions (proposed text in the thread; owner approval needed each time).
-- Any migration or run on `erp_local`, any installation, and pushing apart from the standing permission.
+- Any migration or run on `erp_local`, and any installation. Pushing main follows the owner's standing permission in the project instructions ("push main to GitHub (owner allowed this)").

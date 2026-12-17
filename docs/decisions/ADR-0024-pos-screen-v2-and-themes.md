@@ -5,6 +5,8 @@ Status: **PROPOSED.** The features come from the owner's picks (CONFIRMED, PKQ-4
 Scope: Frontend design system (whole app; POS and department screens first); POS module (customers, order screen, menu setup). Plan: [pos-kds-purchaser-plan.md](../engineering/pos-kds-purchaser-plan.md) A.9, B.10 ("Answered 2026-12-12, POS screen v2", "Answered 2026-12-13"), B.11 (R-120 to R-142), Part C (UX-1, POS-7, later items, order of work), D.
 Related: ADR-0021 (speed), ADR-0022 (local server, no internet needed), ADR-0015 (permission matrix), ADR-0023 (department screens), POS-3 contract (customers), POS-4 contract (delivery areas, outbox `notBefore`, on `feat/pos-4`).
 
+Update 2026-12-17: the order of work here (after the trial, PKQ-57) is superseded by the Mahir parity decision ([2026-12-17-mahir-a-to-z-parity.md](2026-12-17-mahir-a-to-z-parity.md)); the themes and Counter v2 continue in parity Phase 1.
+
 ## Source
 
 - Owner's message, 2026-12-12, 17:10 Asia/Karachi, written in Hindi script (meaning as relayed by the Master; the original text is not in this repository): order types need their own fields (delivery: search and pick the customer, address in the address bar, a button for the last 2–3 orders; takeaway: search the customer, his phone comes; dine-in: table and waiter optional); research about ten big POS screens and let him choose; "UI bilkul alag kar do" with themes he can switch; 3–4 menu views (category-wise, item-wise, grid, list).
