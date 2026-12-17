@@ -2,7 +2,7 @@
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-17 (Mahir A-to-Z parity, Phase 0 docs, a5310ae)._
+_Updated by the Master after every merge. Last update: 2026-12-17 (AGENTS.md Mahir parity bullet, 2eb03fe)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -24,7 +24,7 @@ _Updated by the Master after every merge. Last update: 2026-12-17 (Mahir A-to-Z 
 **Built, in final review / waiting to merge:** nothing.
 
 **Next (one chat at a time, max 2; order = ERP-ROADMAP section 4a):**
-0. Phase 0 rest: owner approval of the AGENTS.md / project-instructions text (asked in thread "Redesign cashier POS screen"); test baseline (may run at the start of slice 1.1). Owner said "abhi coding ni krna": start Phase 1 only when he says so.
+0. Phase 0 rest: AGENTS.md parity bullet merged (2eb03fe, owner approved 2026-12-17 "Haan, dono daal do"; reviewer PASS); owner pastes the new project-instructions text himself (given in thread "Redesign cashier POS screen"); test baseline (may run at the start of slice 1.1). Owner said "abhi coding ni krna": start Phase 1 only when he says so.
 1. Phase 1 POS and Counter, slices 1.1–1.11 (1.1 = Counter v2 layout, continues PKQ-87 Parts 2–4: Hold → 1.6, Pay in Bank → 1.9, discount → 1.8). Each slice: Mahir screen list → design artifact → owner OK → contract → build.
 2. Phase 2 order lists and KDS → Phase 4 stock/purchase → Phase 5 recipe/production/wastage → installation and store trial (PKQ-88) → Phases 3, 6–12.
 3. Carried over, to be placed in the phases: DASH-1 (→ Phase 12 / earlier if owner asks), PERF-3 stock snapshot (before one month of live use).
