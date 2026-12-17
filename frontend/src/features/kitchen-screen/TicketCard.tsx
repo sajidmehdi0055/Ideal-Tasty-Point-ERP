@@ -2,7 +2,7 @@ import { memo } from 'react';
 import { CheckIcon } from '../../design-system/icons';
 import type { KdsAction, KdsBoardStore } from './board-store';
 import { useMinutesSince } from './clock';
-import { KDS_TEXT, minutesLabel, orderTypeLabel, ticketReference, ticketTitle } from './messages';
+import { KDS_TEXT, minutesLabel, orderTypeLabel, ticketDineIn, ticketReference, ticketTitle } from './messages';
 import type { KdsTicket } from './types';
 
 type CardLine = NonNullable<KdsTicket['lines']>[number];
@@ -207,6 +207,7 @@ function TicketCardImpl({
   const late = minutes >= meta.lateAfterMinutes && !cancelledTicket;
   const title = ticketTitle(ticket);
   const reference = ticketReference(ticket);
+  const dineIn = ticketDineIn(ticket);
   // POS-5 (14.5): the red band "Cancelled: 1 × Pizza Large" until "Seen".
   const cancelledLines = (ticket.lines ?? []).filter(line => line.cancelled_quantity > 0 || line.status === 'CANCELLED');
   return (
@@ -241,6 +242,12 @@ function TicketCardImpl({
         {reference ? (
           <p className={`text-[20px] leading-tight ${ticket.order_type === 'CAR_SERVICE' ? 'font-extrabold' : 'font-semibold'}`} data-testid="ticket-reference">
             {reference}
+          </p>
+        ) : null}
+        {dineIn ? (
+          // Mahir 1.4 (D-8, F-12): the waiter and covers.
+          <p className="text-[20px] font-semibold leading-tight" data-testid="ticket-dine-in">
+            {dineIn}
           </p>
         ) : null}
       </header>

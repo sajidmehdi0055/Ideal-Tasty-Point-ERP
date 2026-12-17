@@ -286,7 +286,7 @@ describe('the Counter: cart, Send and the order board (contract 11.2, 11.3, 13.3
     expect(sendButton()).toBeDisabled();
   });
 
-  it('order types: dine-in needs a table (no customer fields sent); delivery needs a saved customer and the address; a typed takeaway phone is checked', async () => {
+  it('order types: dine-in sends its table (no customer fields sent); delivery needs a saved customer and the address; a typed takeaway phone is checked', async () => {
     const api = stubCounterApi({ 'POST /api/pos/orders': () => json(createdOrder({ order_type: 'DINE_IN', token_no: null, table_name: 'T4' }), 201) });
     const { user } = await openCounter();
     await addPepsi(user);
@@ -301,8 +301,7 @@ describe('the Counter: cart, Send and the order board (contract 11.2, 11.3, 13.3
     expect(screen.getByText(/Enter a phone number like/)).toBeInTheDocument();
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Order type' }), 'DINE_IN');
-    await user.click(sendButton());
-    expect(screen.getByText('Choose the table.')).toBeInTheDocument();
+    // Mahir 1.4 (D-1): the table is optional (was: "Choose the table." on Send; a no-table send is in PosWaiterCovers.test.tsx).
     expect(api.calls('POST', '/api/pos/orders')).toHaveLength(0);
 
     // Counter v2 Part 1: the table is a select.

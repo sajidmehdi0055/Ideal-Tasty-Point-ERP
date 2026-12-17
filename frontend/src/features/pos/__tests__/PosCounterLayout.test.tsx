@@ -161,7 +161,7 @@ describe('Mahir 1.1: the cart (Must 4–7)', () => {
     expect(within(cart()).getByRole('button', { name: 'Clear' })).toBeInTheDocument();
   });
 
-  it('does not show what later slices bring: Remarks, Hold order, Pay in Bank, waiter, Images (customer "+", history and stats came with 1.2; the reference with 1.3)', async () => {
+  it('does not show what later slices bring: Remarks, Hold order, Pay in Bank, Images (customer "+", history and stats came with 1.2; the reference with 1.3; the waiter on Dine-in with 1.4)', async () => {
     stubCounterApi({ 'GET /api/pos/start': () => json(posStart({ can: { discount: 'DIRECT', cancel: 'DIRECT', refund: 'DIRECT' } })) });
     const { user } = await openCounter('MANAGER');
     await addPepsi(user);
@@ -170,7 +170,9 @@ describe('Mahir 1.1: the cart (Must 4–7)', () => {
       for (const name of [/remarks/i, /hold/i, /pay in bank/i]) {
         expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
       }
-      expect(screen.queryByLabelText(/waiter/i)).not.toBeInTheDocument();
+      // Mahir 1.4: the waiter came with the Dine-in row (only on Dine-in).
+      if (type === 'DINE_IN') expect(within(cart()).getByLabelText('Waiter')).toBeInTheDocument();
+      else expect(screen.queryByLabelText(/waiter/i)).not.toBeInTheDocument();
       expect(screen.queryByRole('switch', { name: 'Images' })).not.toBeInTheDocument();
     }
   });

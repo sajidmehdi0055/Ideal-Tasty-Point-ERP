@@ -57,3 +57,42 @@ export function referenceLabel(type: OrderType): string {
 export function referenceText(type: OrderType, reference: string | null | undefined): string | null {
   return reference ? `${referenceLabel(type)}: ${reference}` : null;
 }
+
+// ---------------------------------------------------------------------------
+// Mahir 1.4 (docs/engineering/mahir-1.4-waiter-covers-contract.md 3, D-2, D-5):
+// the order handle (table or token) and the waiter / covers text, one helper
+// each for the Counter, slips, receipt and the kitchen screen.
+// ---------------------------------------------------------------------------
+
+/** Covers (number of guests) on a dine-in order: an optional whole number 1 … 99 (D-5). */
+export const COVERS_MIN = 1;
+export const COVERS_MAX = 99;
+
+/** The fields the handle is read from (an order row, detail, receipt, ticket or token slip). */
+export interface HandleFields {
+  order_type: OrderType;
+  token_no: number | null;
+  table_name: string | null;
+}
+
+/** True when the order shows its table: a dine-in order with a table (D-2; without one it has the day's token). */
+export function hasTable(row: HandleFields): boolean {
+  return row.order_type === 'DINE_IN' && row.table_name !== null && row.table_name !== '';
+}
+
+/** "Table T4" (dine-in with a table), else "Token 23", else "No token" (D-2, contract F-1). */
+export function orderHandle(row: HandleFields): string {
+  if (hasTable(row)) {
+    const name = row.table_name ?? '';
+    return /^table\b/i.test(name) ? name : `Table ${name}`; // a table already named "Table 3" is not shown as "Table Table 3"
+  }
+  return row.token_no === null ? 'No token' : `Token ${row.token_no}`;
+}
+
+/** "Waiter: Ali · Covers: 4", "Waiter: Ali", "Covers: 4", or null with neither (D-8). */
+export function dineInText(waiterName: string | null | undefined, covers: number | null | undefined): string | null {
+  const parts = [waiterName ? `Waiter: ${waiterName}` : null, typeof covers === 'number' ? `Covers: ${covers}` : null].filter(
+    (part): part is string => part !== null,
+  );
+  return parts.length > 0 ? parts.join(' · ') : null;
+}

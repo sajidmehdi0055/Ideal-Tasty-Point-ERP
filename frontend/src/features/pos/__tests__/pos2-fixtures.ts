@@ -71,7 +71,7 @@ export function orderRow(overrides: Partial<PosOrderRow> & Pick<PosOrderRow, 'id
     order_number: 1040, business_day_id: 'day1', token_no: 20, order_type: 'TAKEAWAY', table_name: null, customer_name: null,
     counter_name: 'POS 1', kitchen_status: 'IN_KITCHEN', tickets_total: 3, tickets_ready: 1, items_total: '4450.00',
     created_at: '2026-12-13T11:48:00.000Z', ready_at: null, done_at: null, live_version: '10', payment_state: 'UNPAID', rider_id: null, pending_approval: null,
-    order_reference: null, customer_id: null, ...overrides,
+    order_reference: null, customer_id: null, waiter_id: null, waiter_name: null, covers: null, ...overrides,
   };
 }
 

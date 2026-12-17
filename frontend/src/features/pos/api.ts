@@ -147,8 +147,8 @@ export interface ListQuery {
   cursor?: string | null | undefined;
 }
 
-// --- Departments, counters, tables (5.4) -----------------------------------
-export type PlaceKind = 'departments' | 'counters' | 'tables';
+// --- Departments, counters, tables (5.4); Mahir 1.4: waiters (contract 5.1) ---
+export type PlaceKind = 'departments' | 'counters' | 'tables' | 'waiters';
 
 export function listPlaces(kind: 'departments', query: ListQuery): Promise<MenuPage<DepartmentRow>>;
 export function listPlaces(kind: PlaceKind, query: ListQuery): Promise<MenuPage<SetupRow | DepartmentRow>>;

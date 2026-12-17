@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Badge, type BadgeTone } from '../../../design-system/components';
 import { URDU_FONT_STACK } from '../setup/shared';
-import { referenceText } from '../order-types';
+import { dineInText, orderHandle, referenceText } from '../order-types';
 import type { ApprovalKind, KitchenStatus, OrderType, PaymentState, PosOrder, PosOrderRow } from '../types';
 
 /** Shared bits of the Counter screens (docs/engineering/pos-2-contract.md 7.3, 11.2, 11.3). */
@@ -17,14 +17,8 @@ export const KITCHEN_STATUS_LABELS: Record<KitchenStatus, string> = {
 
 const STATUS_TONES: Record<KitchenStatus, BadgeTone> = { IN_KITCHEN: 'warning', READY: 'success', DONE: 'neutral' };
 
-/** 7.3: "Token 23" (takeaway, delivery) or "Table T4" (dine-in). */
-export function orderHandle(row: Pick<PosOrderRow, 'order_type' | 'token_no' | 'table_name'>): string {
-  if (row.order_type === 'DINE_IN') {
-    const name = row.table_name ?? '?';
-    return /^table\b/i.test(name) ? name : `Table ${name}`; // a table already named "Table 3" is not shown as "Table Table 3"
-  }
-  return row.token_no === null ? 'No token' : `Token ${row.token_no}`;
-}
+// Mahir 1.4 (contract 3, F-1): the handle (table, else token) lives in the leaf order-types.ts; re-exported here.
+export { orderHandle } from '../order-types';
 
 /** "Token 23 · #1043". */
 export function orderLabel(row: Pick<PosOrderRow, 'order_type' | 'token_no' | 'table_name' | 'order_number'>): string {
@@ -63,6 +57,9 @@ export function rowOf(order: PosOrder | PosOrderRow): PosOrderRow {
     pending_approval: order.pending_approval ?? null,
     order_reference: order.order_reference ?? null,
     customer_id: order.customer_id ?? null,
+    waiter_id: order.waiter_id ?? null,
+    waiter_name: order.waiter_name ?? null,
+    covers: order.covers ?? null,
   };
 }
 
@@ -72,6 +69,17 @@ export function ReferenceNote({ type, reference, className = '' }: { type: Order
   if (!text) return null;
   return (
     <span className={`text-[12px] ${type === 'CAR_SERVICE' ? 'font-bold text-ink' : 'text-ink-secondary'} ${className}`} data-testid="order-reference-note">
+      {text}
+    </span>
+  );
+}
+
+/** Mahir 1.4 (D-8, F-14): "Waiter: Ali · Covers: 4" in the order lists and detail, or nothing. */
+export function DineInNote({ waiterName, covers, className = '' }: { waiterName: string | null | undefined; covers: number | null | undefined; className?: string }) {
+  const text = dineInText(waiterName, covers);
+  if (!text) return null;
+  return (
+    <span className={`text-[12px] text-ink-secondary ${className}`} data-testid="dine-in-note">
       {text}
     </span>
   );

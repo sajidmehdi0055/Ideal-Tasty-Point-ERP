@@ -10,7 +10,7 @@ import { handoverCandidates } from '../riders/HandoverDialog';
 import type { OrderTicket, OrderType, PosOrder, PosOrderRow } from '../types';
 import { PrintSlip } from './KitchenSlip';
 import { ResizableHeader } from './OrderBoard';
-import { KitchenStatusBadge, ORDER_TYPE_LABELS, orderHandle, orderLabel, PaymentBadge, PendingApprovalBadge, ReferenceNote } from './shared';
+import { DineInNote, KitchenStatusBadge, ORDER_TYPE_LABELS, orderHandle, orderLabel, PaymentBadge, PendingApprovalBadge, ReferenceNote } from './shared';
 import type { Board } from './use-board';
 
 export type HistoryTab = 'ALL' | Extract<OrderType, 'DELIVERY' | 'TAKEAWAY' | 'MARKET_DELIVERY' | 'CAR_SERVICE'>;
@@ -172,6 +172,7 @@ export function OrderHistory({
                       #{row.order_number} · {formatTime(row.created_at)}
                     </span>
                     <ReferenceNote type={row.order_type} reference={row.order_reference} className="block" />
+                    <DineInNote waiterName={row.waiter_name} covers={row.covers} className="block" />
                   </td>
                   <td className="px-3 py-2 align-middle text-ink">{ORDER_TYPE_LABELS[row.order_type]}</td>
                   <td className="px-3 py-2 align-middle text-ink">{row.customer_name ?? <span className="text-ink-muted">—</span>}</td>
