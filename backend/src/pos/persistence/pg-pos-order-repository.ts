@@ -8,8 +8,8 @@ import { readerFor, withRetriedTransaction } from '../../inventory/persistence/t
 import { appendPosChanges } from '../../platform/outbox/data-change-writer.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { kdsTicketFields, posOrderFields } from '../domain/order-live.js';
-import type { AddLinesInput, CreateOrderInput, DaysQuery, OrdersQuery } from '../domain/order-schemas.js';
-import type { BusinessDay, KdsBoard, KdsTicket, PosOrder, PosOrderRow, PosStart } from '../domain/order-types.js';
+import type { AddLinesInput, CreateOrderInput, DaysQuery, OrdersQuery, SettingsInput } from '../domain/order-schemas.js';
+import type { BusinessDay, KdsBoard, KdsTicket, OrderSettings, PosOrder, PosOrderRow, PosStart } from '../domain/order-types.js';
 import type { DayCloseBlockers } from '../domain/pay-types.js';
 import type { DayCloseInput } from '../domain/rider-schemas.js';
 import type { DeliveryArea } from '../domain/rider-types.js';
@@ -35,10 +35,10 @@ import { currentMenuVersion } from './menu-version.js';
 import { menuWrite, Unchanged } from './menu-write.js';
 import {
   addLinesInTransaction, appendOrderAudit, appendTicketAudit, claimRetryIdentity, consumeReadyLines, createOrderInTransaction, lockOrderTickets,
-  markDoneInTransaction, openTicketsOf, reverseTakenBackLines, withVersions, type CreatedOrder,
+  markDoneInTransaction, openTicketsOf, orderTypeOff, reverseTakenBackLines, withVersions, type CreatedOrder,
 } from './order-write.js';
 import {
-  DAY_SELECT, ORDER_ROW_FROM, ORDER_ROW_SELECT, readBoardCards, readCards, readDay, readLateAfterMinutes, readOpenDay, readOrder,
+  DAY_SELECT, ORDER_ROW_FROM, ORDER_ROW_SELECT, readBoardCards, readCards, readDay, readLateAfterMinutes, readOpenDay, readOrder, readOrderSettings,
   readOrderCards, readOrderRow, toOrderRow, ts, type Db, type OrderRowDb,
 } from './order-sql.js';
 
@@ -76,13 +76,15 @@ export async function mapMenuRace<T>(pool: Pool, branchId: string, work: () => P
  * POS-4 (pos-4-contract.md 2.2 notes, review MINOR-2): the area is read
  * without a lock, so an area edit committed between the read and the order
  * insert reaches here as a guard message -> the clean 409 with the area read
- * again. Anything else goes on.
+ * again. Mahir 1.3 (6.1): Car Service switched off between the order's read of
+ * the switch and its insert -> 409 ORDER_TYPE_OFF. Anything else goes on.
  */
 export async function mapDeliveryAreaRace<T>(pool: Pool, branchId: string, areaId: string | undefined, work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (error) {
     const message = messageOf(error);
+    if (message !== null && /Car Service is switched off/.test(message)) throw orderTypeOff('CAR_SERVICE');
     if (message === null || areaId === undefined) throw error;
     const reread = async () => (await readerFor(pool).query<DeliveryArea>({
       name: 'pos4-area-race', text: `SELECT ${AREA_COLUMNS} FROM pos_delivery_area WHERE id = $1 AND branch_id = $2`, values: [areaId, branchId],
@@ -229,7 +231,7 @@ export class PgPosOrderRepository implements PosOrderRepository {
                     ${ts('clock_timestamp()')} AS server_time`,
       values: [auth.branchId],
     })).rows[0]!;
-    const late = await readLateAfterMinutes(db, auth.branchId);
+    const settings = await readOrderSettings(db, auth.branchId);
     let inKitchen: PosOrderRow[] = [];
     let ready: PosOrderRow[] = [];
     if (day) {
@@ -259,7 +261,8 @@ export class PgPosOrderRepository implements PosOrderRepository {
     const areas = await listAreas(db, auth.branchId, true);
     const riders = hasPermission(auth, 'pos.rider.view') ? { riders: await listRiderRows(db, auth.branchId, 'ACTIVE_OR_OWING') } : {};
     return {
-      server_time: lists.server_time, day, counters: lists.counters, tables: lists.tables, late_after_minutes: late,
+      server_time: lists.server_time, day, counters: lists.counters, tables: lists.tables, late_after_minutes: settings.late_after_minutes,
+      car_service_enabled: settings.car_service_enabled,
       board: { in_kitchen: inKitchen.slice(0, 500), ready: ready.slice(0, 500), truncated },
       my_shift: myShift, payment_methods: [...context.methods.values()].filter(method => method.active), bill_settings: context.settings,
       unpaid_count: unpaid, delivery_areas: areas, ...riders,
@@ -508,23 +511,29 @@ export class PgPosOrderRepository implements PosOrderRepository {
     });
   }
 
-  async updateSettings(lateAfterMinutes: number, auth: AuthContext): Promise<{ late_after_minutes: number }> {
+  /** POS-2 (6.10) + Mahir 1.3 (6.3): the row locked, the changed keys written and audited (before / after: those keys only). */
+  async updateSettings(input: SettingsInput, auth: AuthContext): Promise<OrderSettings> {
     return withRetriedTransaction(this.pool, async client => {
-      const before = (await client.query<{ late_after_minutes: number }>({
-        name: 'pos2-lock-setting', text: 'SELECT late_after_minutes FROM pos_setting WHERE branch_id = $1 FOR UPDATE', values: [auth.branchId],
+      const row = (await client.query<OrderSettings>({
+        name: 'mahir13-lock-setting', text: 'SELECT late_after_minutes, car_service_enabled FROM pos_setting WHERE branch_id = $1 FOR UPDATE',
+        values: [auth.branchId],
       })).rows[0];
-      if (before?.late_after_minutes === lateAfterMinutes) return { late_after_minutes: lateAfterMinutes };
+      const before: OrderSettings = row ?? { late_after_minutes: 15, car_service_enabled: false };
+      const after: OrderSettings = {
+        late_after_minutes: input.late_after_minutes ?? before.late_after_minutes, car_service_enabled: input.car_service_enabled ?? before.car_service_enabled,
+      };
+      const changed = (['late_after_minutes', 'car_service_enabled'] as const).filter(field => after[field] !== before[field]);
+      if (changed.length === 0) return after;
       await client.query({
-        name: 'pos2-upsert-setting',
-        text: `INSERT INTO pos_setting AS s (branch_id, late_after_minutes, updated_by) VALUES ($1, $2, $3)
-               ON CONFLICT (branch_id) DO UPDATE SET late_after_minutes = EXCLUDED.late_after_minutes, updated_by = EXCLUDED.updated_by`,
-        values: [auth.branchId, lateAfterMinutes, auth.userId],
+        name: 'mahir13-upsert-setting',
+        text: `INSERT INTO pos_setting AS s (branch_id, late_after_minutes, car_service_enabled, updated_by) VALUES ($1, $2, $3, $4)
+               ON CONFLICT (branch_id) DO UPDATE SET late_after_minutes = EXCLUDED.late_after_minutes,
+                 car_service_enabled = EXCLUDED.car_service_enabled, updated_by = EXCLUDED.updated_by`,
+        values: [auth.branchId, after.late_after_minutes, after.car_service_enabled, auth.userId],
       });
-      await appendOrderAudit(client, auth, {
-        entityType: 'SETTING', entityId: null, action: 'UPDATE',
-        before: { late_after_minutes: before?.late_after_minutes ?? 15 }, after: { late_after_minutes: lateAfterMinutes },
-      });
-      return { late_after_minutes: lateAfterMinutes };
+      const pick = (settings: OrderSettings) => Object.fromEntries(changed.map(field => [field, settings[field]]));
+      await appendOrderAudit(client, auth, { entityType: 'SETTING', entityId: null, action: 'UPDATE', before: pick(before), after: pick(after) });
+      return after;
     });
   }
 

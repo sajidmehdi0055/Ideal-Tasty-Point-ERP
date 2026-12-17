@@ -4,7 +4,7 @@ import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
-import type { PosOrderFull } from '../domain/order-types.js';
+import { isDeliveryLike, type OrderType, type PosOrderFull } from '../domain/order-types.js';
 import type { ChargeChangeInput } from '../domain/rider-schemas.js';
 import type { DeliveryChargeChange } from '../domain/rider-types.js';
 import { paisa } from '../domain/schemas.js';
@@ -67,7 +67,7 @@ export async function changeDeliveryCharge(pool: Pool, auth: AuthContext, orderI
   return withRetriedTransaction(pool, async client => {
     const known = (await client.query({ name: 'pos4-order-known', text: 'SELECT 1 FROM pos_order WHERE id = $1 AND branch_id = $2', values: [orderId, auth.branchId] })).rowCount;
     if (!known) throw orderNotFound();
-    const order = (await client.query<{ order_number: string; order_type: string; delivery_area_id: string | null; area_delivery_charge: string; paid: boolean;
+    const order = (await client.query<{ order_number: string; order_type: OrderType; delivery_area_id: string | null; area_delivery_charge: string; paid: boolean;
       area_name: string | null }>({
       name: 'pos4-lock-order-charge',
       text: `SELECT o.order_number::text AS order_number, o.order_type, o.delivery_area_id, o.area_delivery_charge::text AS area_delivery_charge,
@@ -76,7 +76,7 @@ export async function changeDeliveryCharge(pool: Pool, auth: AuthContext, orderI
       values: [orderId],
     })).rows[0]!;
     markRecordLocked(client, 'POS_ORDER', orderId);
-    if (order.order_type !== 'DELIVERY') throw new AppError(409, 'NOT_A_DELIVERY_ORDER', 'Only a delivery order has a delivery charge');
+    if (!isDeliveryLike(order.order_type)) throw new AppError(409, 'NOT_A_DELIVERY_ORDER', 'Only a delivery order has a delivery charge');
     if (order.delivery_area_id === null) {
       throw new AppError(409, 'ORDER_HAS_NO_DELIVERY_AREA', 'This delivery order was taken before delivery areas; its charge cannot be changed');
     }

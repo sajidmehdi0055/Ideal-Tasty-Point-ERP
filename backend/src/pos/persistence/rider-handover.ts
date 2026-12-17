@@ -9,7 +9,7 @@ import { appendPosChanges } from '../../platform/outbox/data-change-writer.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { computeBill, money } from '../domain/bill-math.js';
 import { kdsTicketFields, posOrderFields } from '../domain/order-live.js';
-import type { KdsTicket, PosOrderRow } from '../domain/order-types.js';
+import { isDeliveryLike, type KdsTicket, type OrderType, type PosOrderRow } from '../domain/order-types.js';
 import type { Receipt, TaxSetting } from '../domain/pay-types.js';
 import { RIDER_OVERDUE, riderOverdueFacts } from '../domain/rider-events.js';
 import { posRiderFields } from '../domain/rider-live.js';
@@ -42,7 +42,7 @@ type Db = Pick<PoolClient, 'query'>;
 export interface HandoverAnswer { slip: RiderSlip; rider: RiderRow; orders: PosOrderRow[]; customer_bills: Receipt[]; replay: boolean }
 
 interface LockedOrder {
-  id: string; order_number: string; token_no: number | null; order_type: string; business_day_id: string; kitchen_status: string;
+  id: string; order_number: string; token_no: number | null; order_type: OrderType; business_day_id: string; kitchen_status: string;
   delivery_area_id: string | null; items_total: string; paid: boolean;
 }
 
@@ -122,7 +122,7 @@ export async function handOver(pool: Pool, auth: AuthContext, riderId: string, i
       values: [ids],
     })).rows;
     for (const order of orders) markRecordLocked(client, 'POS_ORDER', order.id);
-    const notDelivery = orders.filter(o => o.order_type !== 'DELIVERY').map(o => o.id);
+    const notDelivery = orders.filter(o => !isDeliveryLike(o.order_type)).map(o => o.id);
     if (notDelivery.length > 0) throw new AppError(409, 'NOT_A_DELIVERY_ORDER', 'Only a delivery order is handed to a rider', { order_ids: notDelivery });
     const otherDay = orders.filter(o => o.business_day_id !== day.id).map(o => o.id);
     if (otherDay.length > 0) {
@@ -144,6 +144,13 @@ export async function handOver(pool: Pool, auth: AuthContext, riderId: string, i
     if (pending.length > 0) {
       throw new AppError(409, 'CREDIT_APPROVAL_PENDING', 'A credit approval of an order is waiting; it cannot be handed over now', {
         order_ids: pending.map(p => p.order_id),
+      });
+    }
+    // Mahir 1.3 (B-7, D-6, PKQ-104): a Market Delivery order goes with a rider only once its bill is on credit.
+    const notCharged = orders.filter(o => o.order_type === 'MARKET_DELIVERY' && !o.paid).map(o => o.id);
+    if (notCharged.length > 0) {
+      throw new AppError(409, 'MARKET_DELIVERY_NOT_CHARGED', "A Market Delivery order goes with a rider only after its bill is on the customer's credit", {
+        order_ids: notCharged,
       });
     }
     // POS-5 (2.4): no hand-over while an approval request waits, nor of an order cancelled whole.

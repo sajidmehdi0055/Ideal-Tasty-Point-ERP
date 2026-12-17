@@ -30,7 +30,8 @@ const counts = async () => ({
 });
 const getOrder = async (id: string) => (await h.ok('Owner', 'GET', `/api/pos/orders/${id}`)).json();
 const ROW_KEYS = ['id', 'order_number', 'business_day_id', 'token_no', 'order_type', 'table_name', 'customer_name', 'counter_name', 'kitchen_status',
-  'tickets_total', 'tickets_ready', 'items_total', 'created_at', 'ready_at', 'done_at', 'payment_state', 'rider_id', 'pending_approval', 'live_version'];
+  'tickets_total', 'tickets_ready', 'items_total', 'created_at', 'ready_at', 'done_at', 'payment_state', 'rider_id', 'pending_approval',
+  'order_reference', 'customer_id', 'live_version'];
 const boardRow = async (id: string) => {
   const order = await getOrder(id);
   return Object.fromEntries(ROW_KEYS.map(k => [k, order[k]]));

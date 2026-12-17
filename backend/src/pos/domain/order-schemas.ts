@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { cursorParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText } from '../../inventory/domain/paging.js';
 import { AppError } from '../../errors.js';
 import { idSchema, normaliseMoney } from './schemas.js';
+import { isDeliveryLike, ORDER_TYPES } from './order-types.js';
 
 export { stripVariationSelectors, freeText } from '../../platform/text/plain-text.js';
 import { codePoints, freeText } from '../../platform/text/plain-text.js';
@@ -22,7 +23,7 @@ const shownMoney = z.string().regex(/^(0|[1-9][0-9]{0,10})(\.[0-9]{1,2})?$/, 'mu
 /** Ids, each once. */
 const uniqueIds = (max: number, label: string) => z.array(idSchema).max(max).refine(ids => new Set(ids).size === ids.length, `${label}: each id once`);
 
-export const ORDER_TYPES = ['DINE_IN', 'TAKEAWAY', 'DELIVERY'] as const;
+export { ORDER_TYPES };
 
 const cartItemLine = z.object({
   kind: z.literal('ITEM'),
@@ -84,7 +85,12 @@ export const createOrderSchema = z.object({
    * the name and phone from the record, so customer_name / customer_phone are not sent.
    */
   customer_id: idSchema.optional(),
-  /** POS-4 (6.4): required for DELIVERY, refused for other types. */
+  /**
+   * Mahir parity 1.3 (contract 6.1, D-9): the Reference / Token / Car no., any type; 1 … 30 characters, one line;
+   * empty -> null; required for CAR_SERVICE (the car number). Set at send, never changed.
+   */
+  order_reference: optionalText(30, 'Reference'),
+  /** POS-4 (6.4): required for delivery-like types (DELIVERY, MARKET_DELIVERY), refused for other types. */
   delivery_area_id: idSchema.optional(),
   expected_delivery_charge: deliveryMoney.optional(),
   /** PKQ-41 (6.4): the cashier lowers or removes the charge in the cart (DELIVERY only; pos.delivery.charge.edit). */
@@ -119,16 +125,19 @@ export const createOrderSchema = z.object({
     }
   } else {
     if (has(value.pos_table_id)) issue('pos_table_id', 'Only a dine-in order has a table');
-    if (value.order_type === 'TAKEAWAY' && has(value.delivery_address)) issue('delivery_address', 'A takeaway order has no delivery address');
+    // Mahir 1.3 (B-3): TAKEAWAY and CAR_SERVICE (takeaway-like) have no address.
+    if (!isDeliveryLike(value.order_type) && has(value.delivery_address)) issue('delivery_address', 'A takeaway order has no delivery address');
     if (has(value.customer_id)) {
       for (const field of ['customer_name', 'customer_phone'] as const) {
         if (has(value[field])) issue(field, 'With customer_id the name and phone are taken from the customer record');
       }
     }
-    if (value.order_type === 'DELIVERY' && !has(value.delivery_address)) issue('delivery_address', 'A delivery order needs the delivery address');
+    if (isDeliveryLike(value.order_type) && !has(value.delivery_address)) issue('delivery_address', 'A delivery order needs the delivery address');
   }
-  // POS-4 (6.4): the delivery area and the charge the screen showed, for DELIVERY only.
-  if (value.order_type === 'DELIVERY') {
+  // Mahir 1.3 (D-7): a Car Service order names the car.
+  if (value.order_type === 'CAR_SERVICE' && !has(value.order_reference)) issue('order_reference', 'Car Service needs the car number');
+  // POS-4 (6.4): the delivery area and the charge the screen showed, for delivery-like types only.
+  if (isDeliveryLike(value.order_type)) {
     if (!has(value.delivery_area_id)) issue('delivery_area_id', 'A delivery order needs its delivery area');
     if (!has(value.expected_delivery_charge)) issue('expected_delivery_charge', 'Send the delivery charge the screen showed');
   } else {
@@ -143,10 +152,21 @@ export const createOrderSchema = z.object({
 });
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;
 
-/** PKQ-44 default (mahir-1.2 contract 3 A9): every delivery order names a customer record; 422 otherwise. */
+/** PKQ-44 default (mahir-1.2 contract 3 A9): every delivery-like order names a customer record; 422 otherwise. */
 export function requireDeliveryCustomer(input: CreateOrderInput): CreateOrderInput {
-  if (input.order_type === 'DELIVERY' && input.customer_id === undefined) {
+  if (isDeliveryLike(input.order_type) && input.customer_id === undefined) {
     throw new AppError(422, 'CUSTOMER_REQUIRED', 'A delivery order needs a customer: pick one or add one');
+  }
+  return input;
+}
+
+/**
+ * PKQ-104 (Mahir 1.3 contract 6.1, D-6): a Market Delivery order is sent only with its bill on credit (Pay & Send),
+ * never by "Send to kitchen" (POST /api/pos/orders); 422 otherwise.
+ */
+export function refuseUnpaidMarketDelivery(input: CreateOrderInput): CreateOrderInput {
+  if (input.order_type === 'MARKET_DELIVERY') {
+    throw new AppError(422, 'MARKET_DELIVERY_CREDIT_ONLY', "A Market Delivery order is sent with its bill on the customer's credit (Pay & Send)");
   }
   return input;
 }
@@ -164,7 +184,13 @@ export const lineIdsSchema = z.object({
   line_ids: z.array(idSchema).min(1).max(200).refine(ids => new Set(ids).size === ids.length, 'line_ids: each id once').optional(),
 }).strict();
 
-export const settingsSchema = z.object({ late_after_minutes: z.number().int().min(1).max(240) }).strict();
+/** POS-2 (6.10) + Mahir 1.3 (6.3, D-8): at least one of the late colour minutes and the Car Service switch. */
+export const settingsSchema = z.object({
+  late_after_minutes: z.number().int().min(1).max(240).optional(),
+  car_service_enabled: z.boolean().optional(),
+}).strict().refine(value => value.late_after_minutes !== undefined || value.car_service_enabled !== undefined,
+  'Send late_after_minutes, car_service_enabled or both');
+export type SettingsInput = z.infer<typeof settingsSchema>;
 export const availabilitySchema = z.object({ available: z.boolean() }).strict();
 export const boardQuerySchema = z.object({ department_id: idSchema.optional() }).strict();
 

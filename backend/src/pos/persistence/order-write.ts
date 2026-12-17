@@ -6,10 +6,11 @@ import { assertSameRequest } from '../../platform/idempotency/idempotency.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { buildCart, cartReferences, type BuiltLine } from '../domain/cart.js';
 import type { AddLinesInput, CreateOrderInput } from '../domain/order-schemas.js';
-import type { KdsTicket, OrderLine, OrderTicket, PosOrder, PosOrderRow } from '../domain/order-types.js';
+import { isDeliveryLike, type KdsTicket, type OrderLine, type OrderTicket, type OrderType, type PosOrder, type PosOrderRow } from '../domain/order-types.js';
 import { paisa } from '../domain/schemas.js';
 import { readCartMenu } from './order-menu-read.js';
 import { readCreditRequest } from './credit-request-sql.js';
+import { readCustomerRow } from './customer-store.js';
 import { writeChargeChange } from './delivery-charge.js';
 import { readCards, readOrder, ticketOrder, ts } from './order-sql.js';
 import { AREA_COLUMNS } from './rider-sql.js';
@@ -162,23 +163,27 @@ export async function createOrderInTransaction(
   const body = input.body;
   const branch = auth.branchId;
   // Counter, table and the taker's name (one statement); 404 / 409 before anything is written.
+  // Mahir 1.3 (6.1, D-8): + the branch's Car Service switch (no setting row = off; plain read, the guard re-checks).
   const refs = (await client.query<{
     counter: { id: string; name: string; active: boolean } | null; table: { id: string; name: string; active: boolean } | null; user_name: string | null;
+    car_service_enabled: boolean;
   }>({
-    name: 'pos2-order-refs',
+    name: 'mahir13-order-refs',
     text: `SELECT (SELECT jsonb_build_object('id', id, 'name', name, 'active', active) FROM pos_counter WHERE id = $2 AND branch_id = $1) AS counter,
                   (SELECT jsonb_build_object('id', id, 'name', name, 'active', active) FROM pos_table WHERE id = $3 AND branch_id = $1) AS "table",
-                  (SELECT display_name FROM app_user WHERE id = $4) AS user_name`,
+                  (SELECT display_name FROM app_user WHERE id = $4) AS user_name,
+                  COALESCE((SELECT car_service_enabled FROM pos_setting WHERE branch_id = $1), false) AS car_service_enabled`,
     values: [branch, body.pos_counter_id, body.pos_table_id ?? null, auth.userId],
   })).rows[0]!;
   if (!refs.counter) throw new AppError(404, 'POS_COUNTER_NOT_FOUND', 'POS counter not found');
   if (!refs.counter.active) throw new AppError(409, 'COUNTER_INACTIVE', `${refs.counter.name} is switched off`);
+  if (body.order_type === 'CAR_SERVICE' && !refs.car_service_enabled) throw orderTypeOff('CAR_SERVICE');
   if (body.order_type === 'DINE_IN') {
     if (!refs.table) throw new AppError(404, 'POS_TABLE_NOT_FOUND', 'Table not found');
     if (!refs.table.active) throw new AppError(409, 'TABLE_INACTIVE', `${refs.table.name} is switched off`);
   }
-  // POS-4 (pos-4-contract.md 2.4 "Order create", 6.4): a delivery order's area (no lock; the guard re-checks) and its charge now.
-  const area = body.order_type === 'DELIVERY' ? await readDeliveryAreaForOrder(client, branch, body) : null;
+  // POS-4 (pos-4-contract.md 2.4 "Order create", 6.4): a delivery(-like) order's area (no lock; the guard re-checks) and its charge now.
+  const area = isDeliveryLike(body.order_type) ? await readDeliveryAreaForOrder(client, branch, body) : null;
   // (2) the menu rows of the cart in one statement; every price from the menu.
   const menu = await readCartMenu(client, branch, cartReferences(body.lines));
   const cart = buildCart(body.lines, menu, { expectedTotal: body.expected_total, totalField: 'expected_total' });
@@ -195,7 +200,7 @@ export async function createOrderInTransaction(
   // Mahir parity 1.2 (contract 3 A9): the customer record of the order; its name and phone are the order's snapshot.
   // Locked AFTER the day row (lock order day -> customer, as refund-to-credit and settle take it; re-check MAJOR: a
   // customer-first lock deadlocked against refunds to credit).
-  const customer = body.customer_id === undefined ? null : await readCustomerForOrder(client, branch, body.customer_id);
+  const customer = body.customer_id === undefined ? null : await readCustomerForOrder(client, branch, body.customer_id, body.order_type);
   const customerName = customer ? customer.name : body.customer_name ?? null;
   const customerPhone = customer ? customer.phone : body.customer_phone ?? null;
   const orderNumber = (await client.query<{ last_order_number: string }>({
@@ -206,14 +211,15 @@ export async function createOrderInTransaction(
   })).rows[0]!.last_order_number;
   // (5) the order.
   const orderId = randomUUID();
+  const orderReference = body.order_reference ?? null;
   const inserted = (await client.query<{ created_at: string }>({
-    name: 'mahir12-insert-order',
+    name: 'mahir13-insert-order',
     text: `INSERT INTO pos_order (id, branch_id, order_number, business_day_id, token_no, order_type, pos_table_id, customer_name, customer_phone,
-             delivery_address, pos_counter_id, taken_by, items_total, delivery_area_id, area_delivery_charge, customer_id)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING ${ts('created_at')} AS created_at`,
+             delivery_address, pos_counter_id, taken_by, items_total, delivery_area_id, area_delivery_charge, customer_id, order_reference)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING ${ts('created_at')} AS created_at`,
     values: [orderId, branch, orderNumber, day.id, tokenOrder ? day.last_token : null, body.order_type, body.pos_table_id ?? null,
       customerName, customerPhone, body.delivery_address ?? null, body.pos_counter_id, auth.userId, cart.total,
-      area?.id ?? null, area?.delivery_charge ?? '0.00', customer?.id ?? null],
+      area?.id ?? null, area?.delivery_charge ?? '0.00', customer?.id ?? null, orderReference],
   })).rows[0]!;
   markRecordLocked(client, 'POS_ORDER', orderId);
   // PKQ-41 (6.4): the cashier's change of the charge, right after the order insert (the order is locked by its own insert).
@@ -235,6 +241,7 @@ export async function createOrderInTransaction(
       counter: { id: refs.counter.id, name: refs.counter.name }, items_total: cart.total, lines: auditLines(lines),
       ...(area ? { delivery_area: { id: area.id, name: area.name }, area_delivery_charge: area.delivery_charge } : {}),
       ...(customer ? { customer_id: customer.id } : {}),
+      ...(orderReference !== null ? { order_reference: orderReference } : {}),
     },
   });
 
@@ -243,7 +250,8 @@ export async function createOrderInTransaction(
     id: orderId, order_number: Number(orderNumber), business_day_id: day.id, token_no: tokenOrder ? day.last_token : null,
     order_type: body.order_type, table_name: tableName, customer_name: customerName, counter_name: refs.counter.name,
     kitchen_status: 'IN_KITCHEN', tickets_total: tickets.length, tickets_ready: 0, items_total: cart.total,
-    created_at: inserted.created_at, ready_at: null, done_at: null, payment_state: 'UNPAID', rider_id: null, pending_approval: null, live_version: '0',
+    created_at: inserted.created_at, ready_at: null, done_at: null, payment_state: 'UNPAID', rider_id: null, pending_approval: null,
+    order_reference: orderReference, customer_id: customer?.id ?? null, live_version: '0',
   };
   const orderTickets: OrderTicket[] = tickets.map(ticket => ({
     id: ticket.id, department_id: ticket.department_id, department_name: ticket.department_name, batch_no: 1, status: 'NEW' as const,
@@ -337,7 +345,7 @@ export function rowOf(order: PosOrder): PosOrderRow {
     table_name: order.table_name, customer_name: order.customer_name, counter_name: order.counter_name, kitchen_status: order.kitchen_status,
     tickets_total: order.tickets_total, tickets_ready: order.tickets_ready, items_total: order.items_total, created_at: order.created_at,
     ready_at: order.ready_at, done_at: order.done_at, payment_state: order.payment_state, rider_id: order.rider_id,
-    pending_approval: order.pending_approval, live_version: order.live_version,
+    pending_approval: order.pending_approval, order_reference: order.order_reference, customer_id: order.customer_id, live_version: order.live_version,
   };
 }
 
@@ -345,15 +353,23 @@ export function rowOf(order: PosOrder): PosOrderRow {
  * The order's customer (contract 3 A9): another branch's or an unknown id is "not found"; a blacklisted one is allowed (PKQ-44).
  * Locked FOR UPDATE, the same lock as lockCustomer (bill-write.ts), so a concurrent edit waits instead of failing the order
  * trigger with a 500, and pay-and-send (which locks the customer again in settle) cannot deadlock on a shared lock (re-check MAJOR).
+ * Mahir 1.3 (D-3, PKQ-104): a Market Delivery order's customer is allowed credit (409 CREDIT_NOT_ALLOWED, as settle answers).
  */
-async function readCustomerForOrder(client: PoolClient, branchId: string, customerId: string): Promise<{ id: string; name: string; phone: string }> {
-  const customer = (await client.query<{ id: string; name: string; phone: string; active: boolean }>({
-    name: 'mahir12-order-customer', text: 'SELECT id, name, phone, active FROM pos_customer WHERE id = $1 AND branch_id = $2 FOR UPDATE', values: [customerId, branchId],
+async function readCustomerForOrder(client: PoolClient, branchId: string, customerId: string, orderType: OrderType): Promise<{ id: string; name: string; phone: string }> {
+  const customer = (await client.query<{ id: string; name: string; phone: string; active: boolean; credit_allowed: boolean }>({
+    name: 'mahir13-order-customer', text: 'SELECT id, name, phone, active, credit_allowed FROM pos_customer WHERE id = $1 AND branch_id = $2 FOR UPDATE',
+    values: [customerId, branchId],
   })).rows[0];
   if (!customer) throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Customer not found');
   if (!customer.active) throw new AppError(409, 'CUSTOMER_INACTIVE', `${customer.name} is switched off; choose another customer`);
-  return customer;
+  if (orderType === 'MARKET_DELIVERY' && !customer.credit_allowed) {
+    throw new AppError(409, 'CREDIT_NOT_ALLOWED', `${customer.name} is not allowed credit`, { customer: await readCustomerRow(client, branchId, customer.id) });
+  }
+  return { id: customer.id, name: customer.name, phone: customer.phone };
 }
+
+/** Mahir 1.3 (6.1, D-8): an order type switched off for the branch (Car Service). */
+export const orderTypeOff = (orderType: OrderType) => new AppError(409, 'ORDER_TYPE_OFF', 'Car Service is switched off for this branch', { order_type: orderType });
 
 /**
  * POS-4 (2.4 "Order create", 6.4): the area of a delivery order, read without

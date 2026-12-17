@@ -31,7 +31,7 @@ export const ORDER_ROW_SELECT = `SELECT o.id, o.order_number::text AS order_numb
        ELSE 'UNPAID' END AS payment_state,
   rh.rider_id,
   (SELECT ar.kind FROM pos_approval_request ar WHERE ar.order_id = o.id AND ar.status = 'PENDING') AS pending_approval,
-  o.live_version::text AS live_version`;
+  o.order_reference, o.customer_id, o.live_version::text AS live_version`;
 /** POS-4 (pos-4-contract.md 11.1): the order's hand-over (unique per order), for WITH_RIDER and rider_id. */
 export const ORDER_ROW_FROM = `FROM pos_order o
   JOIN pos_counter c ON c.id = o.pos_counter_id
@@ -46,7 +46,7 @@ export const toOrderRow = (row: OrderRowDb): PosOrderRow => ({
   order_type: row.order_type, table_name: row.table_name, customer_name: row.customer_name, counter_name: row.counter_name,
   kitchen_status: row.kitchen_status, tickets_total: row.tickets_total, tickets_ready: row.tickets_ready, items_total: row.items_total,
   created_at: row.created_at, ready_at: row.ready_at, done_at: row.done_at, payment_state: row.payment_state, rider_id: row.rider_id,
-  pending_approval: row.pending_approval, live_version: row.live_version,
+  pending_approval: row.pending_approval, order_reference: row.order_reference, customer_id: row.customer_id, live_version: row.live_version,
 });
 
 /** The extra header fields of the order detail. */
@@ -126,7 +126,8 @@ export async function readOrderRow(db: Db, id: string): Promise<PosOrderRow> {
  * table; lines with size, deal and part, add-on names and instruction; no price,
  * no customer name, phone or address.
  */
-const CARD_SELECT = `SELECT t.id, o.id AS order_id, o.order_number::text AS order_number, o.token_no, o.order_type, tb.name AS table_name,
+const CARD_SELECT = `SELECT t.id, o.id AS order_id, o.order_number::text AS order_number, o.token_no, o.order_type, o.order_reference,
+  tb.name AS table_name,
   t.department_id, d.name AS department_name, t.batch_no, t.status, o.kitchen_status = 'DONE' AS order_done,
   ${ts('t.created_at')} AS sent_at, ${ts('t.ready_at')} AS ready_at,
   (SELECT jsonb_agg(jsonb_build_object(
@@ -159,7 +160,7 @@ LEFT JOIN pos_table tb ON tb.id = o.pos_table_id`;
 interface CardDb extends Omit<KdsTicket, 'order_number' | 'lines'> { order_number: string; lines: KdsTicketLine[] | null }
 const toCard = (row: CardDb): KdsTicket => ({
   id: row.id, order_id: row.order_id, order_number: Number(row.order_number), token_no: row.token_no, order_type: row.order_type,
-  table_name: row.table_name, department_id: row.department_id, department_name: row.department_name, batch_no: row.batch_no,
+  order_reference: row.order_reference, table_name: row.table_name, department_id: row.department_id, department_name: row.department_name, batch_no: row.batch_no,
   status: row.status, order_done: row.order_done, sent_at: row.sent_at, ready_at: row.ready_at, cancel_alert: row.cancel_alert,
   lines: row.lines ?? [], live_version: row.live_version,
 });
@@ -221,10 +222,15 @@ export async function readOpenDay(db: Db, branchId: string): Promise<BusinessDay
   return (await db.query<BusinessDay>({ name: 'pos2-day-open', text: `${DAY_SELECT} WHERE d.branch_id = $1 AND d.status = 'OPEN'`, values: [branchId] })).rows[0] ?? null;
 }
 
+/** The order settings of the branch (POS-2 6.10, Mahir 1.3 6.3): 15 minutes and Car Service off before the first setting. */
+export async function readOrderSettings(db: Db, branchId: string): Promise<{ late_after_minutes: number; car_service_enabled: boolean }> {
+  const row = (await db.query<{ late_after_minutes: number; car_service_enabled: boolean }>({
+    name: 'mahir13-order-settings', text: 'SELECT late_after_minutes, car_service_enabled FROM pos_setting WHERE branch_id = $1', values: [branchId],
+  })).rows[0];
+  return { late_after_minutes: row?.late_after_minutes ?? 15, car_service_enabled: row?.car_service_enabled ?? false };
+}
+
 /** late_after_minutes of the branch (15 before the first setting). */
 export async function readLateAfterMinutes(db: Db, branchId: string): Promise<number> {
-  const row = (await db.query<{ late_after_minutes: number }>({
-    name: 'pos2-late-minutes', text: 'SELECT late_after_minutes FROM pos_setting WHERE branch_id = $1', values: [branchId],
-  })).rows[0];
-  return row?.late_after_minutes ?? 15;
+  return (await readOrderSettings(db, branchId)).late_after_minutes;
 }

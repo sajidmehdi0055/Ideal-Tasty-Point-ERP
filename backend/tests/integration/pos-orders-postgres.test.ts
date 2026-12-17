@@ -48,7 +48,8 @@ const recall = (who: string, ticketId: string, lineIds?: string[]) =>
 const getOrder = async (id: string) => (await h.ok('Owner', 'GET', `/api/pos/orders/${id}`)).json();
 /** The PosOrderRow fields (6.2) of the order detail. */
 const ROW_KEYS = ['id', 'order_number', 'business_day_id', 'token_no', 'order_type', 'table_name', 'customer_name', 'counter_name', 'kitchen_status',
-  'tickets_total', 'tickets_ready', 'items_total', 'created_at', 'ready_at', 'done_at', 'payment_state', 'rider_id', 'pending_approval', 'live_version'];
+  'tickets_total', 'tickets_ready', 'items_total', 'created_at', 'ready_at', 'done_at', 'payment_state', 'rider_id', 'pending_approval',
+  'order_reference', 'customer_id', 'live_version'];
 const boardRow = async (orderId: string) => {
   const order = await getOrder(orderId);
   return Object.fromEntries(ROW_KEYS.map(k => [k, order[k]]));
@@ -430,7 +431,9 @@ describe('Ready, take back, add items (plan points 4, 5) and live data', () => {
       tickets_total: 99, tickets_ready: 99, items_total: '99999999999.99', created_at: '2026-12-11T10:00:00.123456Z',
       ready_at: '2026-12-11T10:00:00.123456Z', done_at: '2026-12-11T10:00:00.123456Z', payment_state: 'APPROVAL_PENDING',
       // POS-5 (pos-5-contract.md 10.1): + pending_approval, the longest kind.
-      rider_id: randomUUID(), pending_approval: 'DISCOUNT', live_version: '9223372036854775807',
+      rider_id: randomUUID(), pending_approval: 'DISCOUNT',
+      // Mahir 1.3 (6.4): + the reference at its maximum and the customer id.
+      order_reference: 'ر'.repeat(30), customer_id: randomUUID(), live_version: '9223372036854775807',
     });
     const size = (await h.admin.query(`SELECT octet_length(($1::jsonb || jsonb_build_object('live_version', '9223372036854775807'))::text) AS n`,
       [JSON.stringify(worst)])).rows[0].n;
@@ -594,7 +597,7 @@ describe('order board, days list and branch (6.3, 6.4, 6.8)', () => {
 
   it('settings: pos.setup changes late minutes (audited); the board carries it', async () => {
     expect((await h.call('Cashier', 'PATCH', '/api/pos/settings', { late_after_minutes: 20 })).statusCode).toBe(403);
-    expect((await h.ok('Manager', 'PATCH', '/api/pos/settings', { late_after_minutes: 20 })).json()).toEqual({ late_after_minutes: 20 });
+    expect((await h.ok('Manager', 'PATCH', '/api/pos/settings', { late_after_minutes: 20 })).json()).toEqual({ late_after_minutes: 20, car_service_enabled: false });
     expect((await h.ok('PizzaScreen', 'GET', '/api/kds/board')).json().late_after_minutes).toBe(20);
     const audit = (await h.admin.query(`SELECT before_data, after_data FROM pos_order_audit WHERE entity_type = 'SETTING'`)).rows;
     expect(audit).toEqual([{ before_data: { late_after_minutes: 15 }, after_data: { late_after_minutes: 20 } }]);

@@ -3,7 +3,7 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BRANCH, createHarness, uniq } from './helpers/pos2-harness.js';
 import { ITEM, key, pos3, type Menu } from './helpers/pos3-fixtures.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 
 /**
  * Mahir parity slice 1.2 on real PostgreSQL (docs/engineering/mahir-1.2-customer-address-contract.md 2, 3, 9):
@@ -315,6 +315,8 @@ describe('migration 202612230010 Down', () => {
     try {
       await admin.query(`CREATE SCHEMA ${schema}`);
       await runAuthoritativeMigrate(connectionString, schema);
+      // Later slices (no data of their own) step back first, so the next Down is 1.2's.
+      await runAuthoritativeMigrateDownTo(connectionString, schema, '202612230010_pos_customer_address_book');
       const full = await columns();
       const user = randomUUID();
       await admin.query(`INSERT INTO app_user (id, username, display_name, role, branch_id, password_hash, must_change_password)

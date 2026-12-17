@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { KdsTicket, PosOrderRow } from './order-types.js';
+import { ORDER_TYPES, type KdsTicket, type PosOrderRow } from './order-types.js';
 
 /**
  * The POS_ORDER and KDS_TICKET live fields (docs/engineering/pos-2-contract.md
@@ -12,7 +12,7 @@ const uuid = z.uuid();
 
 export const posOrderLiveFields = z.object({
   id: uuid, order_number: z.number().int().positive(), business_day_id: uuid, token_no: z.number().int().positive().nullable(),
-  order_type: z.enum(['DINE_IN', 'TAKEAWAY', 'DELIVERY']), table_name: z.string().nullable(), customer_name: z.string().nullable(),
+  order_type: z.enum(ORDER_TYPES), table_name: z.string().nullable(), customer_name: z.string().nullable(),
   /** null only with names_omitted (21.2). */
   counter_name: z.string().nullable(), kitchen_status: z.enum(['IN_KITCHEN', 'READY', 'DONE']),
   tickets_total: z.number().int().min(0), tickets_ready: z.number().int().min(0),
@@ -23,6 +23,8 @@ export const posOrderLiveFields = z.object({
   rider_id: uuid.nullable(),
   /** POS-5 (pos-5-contract.md 10.1): the kind of the order's PENDING approval request. */
   pending_approval: z.enum(['DISCOUNT', 'CANCEL', 'REFUND']).nullable(),
+  /** Mahir 1.3 (B-11, 6.4): the Reference / Token / Car no. (at most 30 characters); the customer record's id (no name, no money). */
+  order_reference: z.string().max(30).nullable(), customer_id: uuid.nullable(),
   /**
    * Build review fix (pos-5-contract.md 21.2, Security MINOR-4): set when the customer, table and counter names were
    * left out (null) to keep the row within 1 KB; the board / detail then reads the order for them.
@@ -43,7 +45,7 @@ const kdsLine = z.object({
 
 export const kdsTicketLiveFields = z.object({
   id: uuid, order_id: uuid, order_number: z.number().int().positive(), token_no: z.number().int().positive().nullable(),
-  order_type: z.enum(['DINE_IN', 'TAKEAWAY', 'DELIVERY']), table_name: z.string().nullable(),
+  order_type: z.enum(ORDER_TYPES), order_reference: z.string().max(30).nullable(), table_name: z.string().nullable(),
   department_id: uuid, department_name: z.string(), batch_no: z.number().int().min(1).max(99),
   status: z.enum(['NEW', 'READY', 'CANCELLED']), order_done: z.boolean(), sent_at: iso, ready_at: iso.nullable(),
   /** POS-5 (10.2): an unseen cancellation on one of its lines. */

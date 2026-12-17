@@ -1,8 +1,8 @@
 import type { AuthContext } from '../../auth/context.js';
 import type { Page } from '../../inventory/domain/paging.js';
-import type { AddLinesInput, CreateOrderInput, DaysQuery, OrdersQuery } from '../domain/order-schemas.js';
+import type { AddLinesInput, CreateOrderInput, DaysQuery, OrdersQuery, SettingsInput } from '../domain/order-schemas.js';
 import type { DayCloseInput } from '../domain/rider-schemas.js';
-import type { BusinessDay, KdsBoard, KdsTicket, PosOrder, PosOrderRow, PosStart } from '../domain/order-types.js';
+import type { BusinessDay, KdsBoard, KdsTicket, OrderSettings, PosOrder, PosOrderRow, PosStart } from '../domain/order-types.js';
 import type { MenuItemRow, Versioned } from '../domain/types.js';
 import type { Spare } from '../domain/approval-types.js';
 
@@ -46,7 +46,8 @@ export interface PosOrderRepository {
   getOrder(id: string, auth: AuthContext): Promise<PosOrder>;
 
   setAvailability(itemId: string, available: boolean, auth: AuthContext): Promise<Versioned<MenuItemRow>>;
-  updateSettings(lateAfterMinutes: number, auth: AuthContext): Promise<{ late_after_minutes: number }>;
+  /** POS-2 (6.10) + Mahir 1.3 (6.3): the changed keys only; same values write nothing. */
+  updateSettings(input: SettingsInput, auth: AuthContext): Promise<OrderSettings>;
 
   board(departmentId: string | null, stationDepartment: string | null, auth: AuthContext): Promise<KdsBoard>;
   ticket(id: string, departmentScope: string | null, auth: AuthContext): Promise<KdsTicket>;

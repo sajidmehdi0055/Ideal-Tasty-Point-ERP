@@ -413,3 +413,10 @@ GRANT EXECUTE ON FUNCTION pos_day_stock_links(uuid, text) TO :"runtime_role";
 GRANT SELECT, INSERT (id, branch_id, customer_id, label, address_text, landmark, delivery_area_id, created_by),
   UPDATE (label, address_text, landmark, delivery_area_id, active, updated_by) ON pos_customer_address TO :"runtime_role";
 GRANT INSERT (customer_id) ON pos_order TO :"runtime_role";
+
+-- Mahir parity slice 1.3 (migration 202612240010_pos_order_types_reference,
+-- docs/engineering/mahir-1.3-order-types-contract.md 3.7). The reference is set once,
+-- at insert. The Car Service switch is part of the per-branch POS setting row.
+GRANT INSERT (order_reference) ON pos_order TO :"runtime_role";
+GRANT INSERT (car_service_enabled), UPDATE (car_service_enabled) ON pos_setting TO :"runtime_role";
+GRANT EXECUTE ON FUNCTION pos_order_delivery_like(text) TO :"runtime_role";

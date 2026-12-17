@@ -2,6 +2,7 @@
  * The day-close report shape (docs/engineering/pos-5-contract.md 9.1, the
  * contract; the frontend copies it). Money is a decimal string.
  */
+import type { OrderType } from './order-types.js';
 import type { ApprovalKind, ApprovalStatus, Cancellation, Discount, Refund, RiderWriteoff, Spare } from './approval-types.js';
 
 type Money = string;
@@ -22,7 +23,7 @@ export interface DayReport {
          opened_by_name: string; closed_by_name: string | null; as_at: string };          // as_at = closed_at, else now
   sales: { total: SalesRow; by_counter: (SalesRow & { counter_id: string; counter_name: string })[];
            by_cashier: (SalesRow & { user_id: string; name: string })[];               // who took the order (taken_by)
-           by_order_type: (SalesRow & { order_type: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY' })[];
+           by_order_type: (SalesRow & { order_type: OrderType })[];
            refunds_today: Money; sales_less_refunds: Money };                          // labelled: refunds of bills up to 7 days old (PKQ-67)
   money: {
     by_method: { method_id: string; method_name: string; kind: 'CASH' | 'CARD' | 'ONLINE' | 'CREDIT';

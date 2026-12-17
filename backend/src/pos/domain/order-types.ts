@@ -4,6 +4,7 @@
  * src/features/kitchen-screen/types.ts). Times are ISO strings (UTC, with
  * microseconds); money is a decimal string; live_version a decimal string.
  */
+import { AppError } from '../../errors.js';
 import type { BillSettings, CreditRequest, CreditRequestRef, PaymentMethod, ShiftSummary } from './pay-types.js';
 import type { DeliveryArea, DeliveryChargeChange, RiderHandoverBrief, RiderHandoverRef, RiderRow, RidersCarried } from './rider-types.js';
 import type {
@@ -11,7 +12,33 @@ import type {
 } from './approval-types.js';
 
 export type Money = string;
-export type OrderType = 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
+
+/**
+ * Mahir parity 1.3 (docs/engineering/mahir-1.3-order-types-contract.md 4): the ONE list of order types of the
+ * backend, and the one answer to "is this a delivery?" (the database's pos_order_delivery_like). Every schema,
+ * live shape, report row and check takes them from here.
+ */
+export const ORDER_TYPES = ['DINE_IN', 'TAKEAWAY', 'DELIVERY', 'MARKET_DELIVERY', 'CAR_SERVICE'] as const;
+export type OrderType = typeof ORDER_TYPES[number];
+/** Delivery-like: customer, address, area and charge, rider hand-over (PKQ-104: Market Delivery works like Delivery). */
+export const DELIVERY_LIKE_TYPES: readonly OrderType[] = ['DELIVERY', 'MARKET_DELIVERY'];
+export const isDeliveryLike = (type: OrderType | string): boolean => (DELIVERY_LIKE_TYPES as readonly string[]).includes(type);
+
+/**
+ * PKQ-104 (contract 6.1, 6.2, 7.1): a Market Delivery bill goes to the order's own customer's credit only. With the
+ * existing rules (parts add up to the bill, at most one CREDIT part) "every part is CREDIT for the order's customer, at
+ * most one part" is exactly one CREDIT part of the whole bill (none only for a bill of 0). Pure; other types pass.
+ * Called by Pay & Send (before the order insert) and by pay later; the database guard pos_guard_market_delivery_credit
+ * is the backstop. A rejected over-limit approval does not open cash / card (Q-1 default): this is the one place.
+ */
+export function assertMarketDeliveryPlan(
+  order: { order_type: OrderType; customer_id?: string | null | undefined },
+  parts: readonly { method: { kind: string }; customer_id: string | null }[],
+): void {
+  if (order.order_type !== 'MARKET_DELIVERY') return;
+  if (parts.length <= 1 && parts.every(part => part.method.kind === 'CREDIT' && part.customer_id === (order.customer_id ?? null))) return;
+  throw new AppError(422, 'MARKET_DELIVERY_CREDIT_ONLY', "A Market Delivery order is sent with its bill on the customer's credit: one credit part of the whole bill, for the order's customer");
+}
 export type KitchenStatus = 'IN_KITCHEN' | 'READY' | 'DONE';
 export type LineStatus = 'NEW' | 'READY' | 'CANCELLED';
 /** POS-5 (pos-5-contract.md 10.2): a ticket whose lines are all cancelled is CANCELLED. */
@@ -41,6 +68,10 @@ export interface PosOrderRow {
   rider_id: string | null;
   /** POS-5 (10.1): the kind of the order's PENDING approval request, else null. */
   pending_approval: ApprovalKind | null;
+  /** Mahir 1.3 (6.4): the Reference / Token / Car no. sent with the order (fixed), else null. */
+  order_reference: string | null;
+  /** Mahir 1.3 (6.1, 7.3): the order's customer record (1.2), else null; the pay-later dialog reads the customer by it. */
+  customer_id: string | null;
   live_version: string;
 }
 
@@ -102,6 +133,8 @@ export interface KdsTicketLine {
 }
 export interface KdsTicket {
   id: string; order_id: string; order_number: number; token_no: number | null; order_type: OrderType;
+  /** Mahir 1.3 (6.4): the order's Reference / Token / Car no., else null. */
+  order_reference: string | null;
   table_name: string | null; department_id: string; department_name: string; batch_no: number;
   status: TicketStatus; order_done: boolean; sent_at: string; ready_at: string | null;
   /** POS-5 (10.2): an unseen cancellation on one of its lines. */
@@ -123,6 +156,9 @@ export interface KdsBoard {
   spares: Spare[];
 }
 
+/** POS-2 (6.10) + Mahir 1.3 (6.3): the branch's order settings (PATCH /api/pos/settings answer). */
+export interface OrderSettings { late_after_minutes: number; car_service_enabled: boolean }
+
 export interface PosStart {
   server_time: string;
   day: BusinessDay | null;
@@ -130,6 +166,8 @@ export interface PosStart {
   counters: { id: string; name: string; open_shift: { cashier_name: string } | null }[];
   tables: { id: string; name: string }[];
   late_after_minutes: number;
+  /** Mahir 1.3 (6.3, D-8): the branch's Car Service switch (no setting row = false). */
+  car_service_enabled: boolean;
   board: { in_kitchen: PosOrderRow[]; ready: PosOrderRow[]; truncated: boolean };
   /** POS-3 (6.3): the caller's OPEN shift (no figures), active methods, bill settings, unpaid orders of the open day. */
   my_shift: ShiftSummary | null;

@@ -9,7 +9,7 @@ import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { money } from '../domain/bill-math.js';
 import { kdsTicketFields, posOrderFields } from '../domain/order-live.js';
 import type { CreateOrderInput } from '../domain/order-schemas.js';
-import type { PosOrder, PosOrderRow } from '../domain/order-types.js';
+import { assertMarketDeliveryPlan, type OrderType, type PosOrder, type PosOrderRow } from '../domain/order-types.js';
 import type { PaymentInput, UnpaidQuery } from '../domain/pay-schemas.js';
 import type { Bill, CreditRequest, Receipt } from '../domain/pay-types.js';
 import {
@@ -140,6 +140,8 @@ export async function payAndSend(pool: Pool, auth: AuthContext, body: { order: C
     }
     const context = await readBillContext(client, auth.branchId);
     const plan = validatePlan(body.payment, context, auth);
+    // Mahir 1.3 (7.1, PKQ-104): a Market Delivery bill is one CREDIT part for the order's own customer; before the order insert.
+    assertMarketDeliveryPlan(body.order, plan);
     const created = await createOrderInTransaction(client, { body: body.order, retry }, auth);
     // POS-4 (5.1): the bill takes the order's charge (the area's, or the cart's change, written right after the order insert);
     // POS-5 (5.2): and the order discount given with it.
@@ -201,10 +203,12 @@ export async function payLater(pool: Pool, auth: AuthContext, orderId: string, p
     const known = (await client.query({ name: 'pos3-order-known', text: 'SELECT 1 FROM pos_order WHERE id = $1 AND branch_id = $2', values: [orderId, auth.branchId] })).rowCount;
     if (!known) throw orderNotFound();
     const shift = await lockOwnOpenShift(client, auth);
-    const order = (await client.query<{ items_total: string; paid: boolean; day_status: string; business_date: string }>({
-      name: 'pos3-lock-order-to-pay',
+    const order = (await client.query<{
+      items_total: string; paid: boolean; day_status: string; business_date: string; order_type: OrderType; customer_id: string | null;
+    }>({
+      name: 'mahir13-lock-order-to-pay',
       text: `SELECT o.items_total::text AS items_total, o.paid_at IS NOT NULL AS paid, d.status AS day_status,
-                    to_char(d.business_date, 'YYYY-MM-DD') AS business_date
+                    to_char(d.business_date, 'YYYY-MM-DD') AS business_date, o.order_type, o.customer_id
              FROM pos_order o JOIN pos_business_day d ON d.id = o.business_day_id WHERE o.id = $1 AND o.branch_id = $2 FOR UPDATE OF o`,
       values: [orderId, auth.branchId],
     })).rows[0];
@@ -241,6 +245,8 @@ export async function payLater(pool: Pool, auth: AuthContext, orderId: string, p
     const pending = await lockPendingRequest(client, orderId);
     const context = await readBillContext(client, auth.branchId);
     const plan = validatePlan(payment, context, auth);
+    // Mahir 1.3 (6.2, Q-1 default): a Market Delivery order is paid on its customer's credit only, also after a rejected approval.
+    assertMarketDeliveryPlan(order, plan);
     const money = await readOrderMoney(client, orderId);
     const settled = await settle(client, auth, {
       shift, orderId, itemsTotal: order.items_total, deliveryCharge: money.delivery, payment, context, plan, pending, cancelled: money.cancelled, discount: money.discount,

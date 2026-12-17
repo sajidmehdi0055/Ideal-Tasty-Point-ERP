@@ -216,8 +216,8 @@ export async function customerHistory(pool: Pool, branchId: string, customerId: 
   })).rows[0];
   if (!head) throw customerNotFound();
   const lastOrders = (await db.query<HistoryOrder>({
-    name: 'mahir12-history-orders',
-    text: `SELECT o.id AS order_id, o.order_number::int AS order_number, ${ts('o.created_at')} AS created_at, o.order_type,
+    name: 'mahir13-history-orders',
+    text: `SELECT o.id AS order_id, o.order_number::int AS order_number, ${ts('o.created_at')} AS created_at, o.order_type, o.order_reference,
              o.items_total::text AS items_total,
              EXISTS (SELECT 1 FROM pos_cancellation x WHERE x.order_id = o.id AND x.scope = 'ORDER') AS cancelled_whole,
              COALESCE((SELECT jsonb_agg(jsonb_build_object('line_id', l.id, 'line_kind', l.line_kind, 'menu_item_id', l.menu_item_id,

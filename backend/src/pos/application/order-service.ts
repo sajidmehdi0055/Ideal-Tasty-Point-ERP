@@ -5,10 +5,10 @@ import { SlidingWindowLimiter } from '../../http/session-rate-limit.js';
 import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
 import type { Page } from '../../inventory/domain/paging.js';
 import {
-  addLinesSchema, availabilitySchema, requireDeliveryCustomer, boardQuerySchema, createOrderSchema, daysQuerySchema, doneSchema, lineIdsSchema,
+  addLinesSchema, availabilitySchema, refuseUnpaidMarketDelivery, requireDeliveryCustomer, boardQuerySchema, createOrderSchema, daysQuerySchema, doneSchema, lineIdsSchema,
   ordersQuerySchema, settingsSchema,
 } from '../domain/order-schemas.js';
-import type { BusinessDay, KdsBoard, KdsTicket, PosOrder, PosOrderRow, PosStart } from '../domain/order-types.js';
+import type { BusinessDay, KdsBoard, KdsTicket, OrderSettings, PosOrder, PosOrderRow, PosStart } from '../domain/order-types.js';
 import { dayCloseSchema } from '../domain/rider-schemas.js';
 import { idSchema } from '../domain/schemas.js';
 import type { MenuItemRow, Versioned } from '../domain/types.js';
@@ -72,7 +72,8 @@ export class OrderService {
   createOrder(context: unknown, body: unknown, keyHeader: string | string[] | undefined): Promise<OrderAnswer> {
     const auth = requirePermission(context, 'pos.order.create');
     const key = idempotencyKeyOf(keyHeader);
-    const input = requireDeliveryCustomer(createOrderSchema.parse(body));
+    // Mahir 1.3 (6.1, D-6): a Market Delivery order goes only through Pay & Send (its bill on credit).
+    const input = refuseUnpaidMarketDelivery(requireDeliveryCustomer(createOrderSchema.parse(body)));
     // PKQ-41 (6.4): a change of the charge in the cart needs pos.delivery.charge.edit.
     if (input.delivery_charge_change) requirePermission(auth, 'pos.delivery.charge.edit');
     // POS-5 (5.2, O-17): an order discount with the order only for a holder of pos.discount.approve.
@@ -114,9 +115,9 @@ export class OrderService {
     return this.repository.setAvailability(itemId.data, input.available, auth);
   }
 
-  updateSettings(context: unknown, body: unknown): Promise<{ late_after_minutes: number }> {
+  updateSettings(context: unknown, body: unknown): Promise<OrderSettings> {
     const auth = requirePermission(context, 'pos.setup');
-    return this.repository.updateSettings(settingsSchema.parse(body).late_after_minutes, auth);
+    return this.repository.updateSettings(settingsSchema.parse(body), auth);
   }
 
   /** A malformed id is just an unknown order (404, like another branch's). */

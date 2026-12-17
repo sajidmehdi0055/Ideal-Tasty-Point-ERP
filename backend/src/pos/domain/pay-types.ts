@@ -100,6 +100,8 @@ export interface HistoryOrderLine {
 }
 export interface HistoryOrder {
   order_id: string; order_number: number; created_at: string; order_type: OrderType; items_total: Money; cancelled_whole: boolean;
+  /** Mahir 1.3 (6.4): the order's Reference / Token / Car no., else null. */
+  order_reference: string | null;
   lines: HistoryOrderLine[];
 }
 export interface CustomerHistory { stats: CustomerOrderStats; last_orders: HistoryOrder[] }
@@ -164,6 +166,8 @@ export interface Receipt {
   header: string | null; footer: string | null;
   bill_number: number | null;
   order_number: number; token_no: number | null; order_type: OrderType; table_name: string | null;
+  /** Mahir 1.3 (6.4): the order's Reference / Token / Car no., else null ("Ref:" / "Car no.:" line). */
+  order_reference: string | null;
   customer_name: string | null;
   customer_phone: string | null; delivery_address: string | null;
   counter_name: string; cashier_name: string | null; taken_by_name: string;

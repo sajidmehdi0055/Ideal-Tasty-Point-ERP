@@ -43,10 +43,11 @@ export class PgPosRiderRepository implements PosRiderRepository {
    */
   async handoverCandidates(auth: AuthContext): Promise<PosOrderRow[]> {
     const rows = (await readerFor(this.pool).query<OrderRowDb>({
-      name: 'pos4-handover-candidates',
+      name: 'mahir13-handover-candidates',
       text: `${ORDER_ROW_SELECT} ${ORDER_ROW_FROM}
              JOIN pos_business_day d ON d.id = o.business_day_id AND d.status = 'OPEN'
-             WHERE o.branch_id = $1 AND o.order_type = 'DELIVERY' AND o.delivery_area_id IS NOT NULL AND rh.id IS NULL
+             WHERE o.branch_id = $1 AND pos_order_delivery_like(o.order_type) AND (o.order_type <> 'MARKET_DELIVERY' OR o.paid_at IS NOT NULL)
+               AND o.delivery_area_id IS NOT NULL AND rh.id IS NULL
                AND o.kitchen_status IN ('READY', 'DONE')
                AND NOT EXISTS (SELECT 1 FROM pos_credit_request r WHERE r.order_id = o.id AND r.status = 'PENDING')
              ORDER BY o.created_at, o.id LIMIT 50`,

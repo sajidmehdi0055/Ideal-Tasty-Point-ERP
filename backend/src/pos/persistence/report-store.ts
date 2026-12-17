@@ -4,6 +4,7 @@ import { AppError } from '../../errors.js';
 import { inTransaction } from '../../platform/db/pg-transaction.js';
 import type { ApprovalKind, ApprovalStatus, Cancellation, CancelStage, Discount, Spare } from '../domain/approval-types.js';
 import { money } from '../domain/bill-math.js';
+import type { OrderType } from '../domain/order-types.js';
 import type { DayReport, SalesRow, StockLinks } from '../domain/report-types.js';
 import { paisa } from '../domain/schemas.js';
 import { readDiscounts, readRefunds, readSpares, rupees } from './pos5-sql.js';
@@ -132,7 +133,7 @@ async function assemble(client: PoolClient, auth: AuthContext, dayId: string, r:
     total: salesTotal,
     by_counter: r.R1_sales.filter(x => x.pos_counter_id !== null).map(x => ({ ...salesRow(x), counter_id: String(x.pos_counter_id), counter_name: counters.get(String(x.pos_counter_id)) ?? '' })),
     by_cashier: r.R1_sales.filter(x => x.taken_by !== null).map(x => ({ ...salesRow(x), user_id: String(x.taken_by), name: users.get(String(x.taken_by)) ?? '' })),
-    by_order_type: r.R1_sales.filter(x => x.order_type !== null).map(x => ({ ...salesRow(x), order_type: x.order_type as 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY' })),
+    by_order_type: r.R1_sales.filter(x => x.order_type !== null).map(x => ({ ...salesRow(x), order_type: x.order_type as OrderType })),
     refunds_today: money(refundsToday), sales_less_refunds: money(paisa(salesTotal.sales_total) - refundsToday),
   };
 

@@ -45,10 +45,12 @@ describe('KDS_SPARE live row (21.1, QA F1)', () => {
 
 describe('POS_ORDER live row (21.2, Security MINOR-4)', () => {
   const order = (text: (n: number) => string): PosOrderRow => ({
-    id: uuid, order_number: 999999999999, business_day_id: uuid, token_no: 2147483647, order_type: 'DELIVERY',
+    id: uuid, order_number: 999999999999, business_day_id: uuid, token_no: 2147483647,
     table_name: text(40), customer_name: text(60), counter_name: text(40), // pos_table ≤ 40, customer_name ≤ 60, pos_counter ≤ 40
     kitchen_status: 'IN_KITCHEN', tickets_total: 32767, tickets_ready: 32767, items_total: '999999999999.99',
     created_at: iso, ready_at: iso, done_at: iso, payment_state: 'APPROVAL_PENDING', rider_id: uuid, pending_approval: 'DISCOUNT',
+    // Mahir 1.3: the longest type, the reference at its maximum (30) and the customer id.
+    order_type: 'MARKET_DELIVERY', order_reference: text(30), customer_id: uuid,
     live_version: '9223372036854775807',
   });
 
