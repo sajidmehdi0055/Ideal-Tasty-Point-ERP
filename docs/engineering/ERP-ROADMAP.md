@@ -154,6 +154,6 @@ Record: [2026-12-17-mahir-a-to-z-parity.md](../decisions/2026-12-17-mahir-a-to-z
 
 ## 5. Not planned yet
 
-Note 2026-12-17: the Mahir parity phases (section 4a) now plan branch support (PKQ-93) and a QR menu (Phase 3); those items below are superseded there.
+Note 2026-12-17: the Mahir parity phases (section 4a) now plan the branch in the database (PKQ-93; branch screens still later) and a QR menu (Phase 3); the other items below stay unplanned.
 
 Branch switching in the UI, barcode / QR, Figma-to-code synchronisation for every screen, CTI / call integration. They enter the roadmap only by owner decision.
