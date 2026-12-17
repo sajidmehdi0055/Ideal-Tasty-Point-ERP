@@ -1,5 +1,28 @@
 # Handoff Archive
 
+## Mahir A-to-Z parity, Phase 0 docs — fast-forwarded to main a5310ae
+## What
+
+- Decision record docs/decisions/2026-12-17-mahir-a-to-z-parity.md (owner's words, answers, effect on PKQ-57, PKQ-10, R-08a, ADR-0024, PKQ-86) + index row.
+- OWNER-QUESTIONS.md: PKQ-88..101 (CONFIRMED / DEFAULT (Master) / open PKQ-97 WhatsApp); superseded notes on PKQ-57, PKQ-10, two blocks lines.
+- ERP-ROADMAP.md section 4a (8 steps per slice, phases 0–12, Part C mapping, branch ADR note); section 5 cross-reference.
+- pos-kds-purchaser-plan.md: Part C order and R-08a marked superseded (nothing deleted). ADR-0024 update note.
+- docs/requirements/mahir-parity/README.md: 22-module inventory (8 new, 11 extend, 3 change).
+
+## Verification
+
+Docs only; code checks NOT APPLICABLE (no code changed). Links checked by the reviewer.
+
+## Independent review
+
+Combined QA + Security reviewer (Claude, same provider): FAIL on 8dc481b (1 MAJOR push wording, 4 MINOR) → fixed in d68a22f → PASS with 1 MINOR → fixed in a5310ae → PASS.
+
+## Notes / later
+
+- Governance files (AGENTS.md, project instructions) are NOT changed; proposed text waits for owner approval.
+- AGENTS.md says every push needs owner approval; the project instructions give a standing push permission after merges. Proposed to align in the AGENTS.md change.
+
+
 ## POS Counter v2 Part 1 (new Counter layout) — fast-forwarded to main cd3bae7
 
 ## What
