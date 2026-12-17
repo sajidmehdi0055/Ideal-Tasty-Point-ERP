@@ -341,12 +341,12 @@ export function rowOf(order: PosOrder): PosOrderRow {
 
 /**
  * The order's customer (contract 3 A9): another branch's or an unknown id is "not found"; a blacklisted one is allowed (PKQ-44).
- * Read FOR SHARE (slice 1.2 review MINOR) so a concurrent rename / phone change / switch-off waits for this order instead of
- * failing the order trigger with a 500.
+ * Locked FOR UPDATE, the same lock as lockCustomer (bill-write.ts), so a concurrent edit waits instead of failing the order
+ * trigger with a 500, and pay-and-send (which locks the customer again in settle) cannot deadlock on a shared lock (re-check MAJOR).
  */
 async function readCustomerForOrder(client: PoolClient, branchId: string, customerId: string): Promise<{ id: string; name: string; phone: string }> {
   const customer = (await client.query<{ id: string; name: string; phone: string; active: boolean }>({
-    name: 'mahir12-order-customer', text: 'SELECT id, name, phone, active FROM pos_customer WHERE id = $1 AND branch_id = $2 FOR SHARE', values: [customerId, branchId],
+    name: 'mahir12-order-customer', text: 'SELECT id, name, phone, active FROM pos_customer WHERE id = $1 AND branch_id = $2 FOR UPDATE', values: [customerId, branchId],
   })).rows[0];
   if (!customer) throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Customer not found');
   if (!customer.active) throw new AppError(409, 'CUSTOMER_INACTIVE', `${customer.name} is switched off; choose another customer`);
