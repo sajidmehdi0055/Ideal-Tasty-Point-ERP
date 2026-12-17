@@ -1,5 +1,33 @@
 # Handoff Archive
 
+## POS Counter v2 Part 1 (new Counter layout) — fast-forwarded to main cd3bae7
+
+## What
+
+- Frontend only: app/shell Header + AppShell (header slot via context + createPortal), pos/order PosPage, SellPanel, CartPanel, OrderBoard, new OrderHistory, shared (orderHandle no longer shows "Table Table 3"), riders/RidersPanel; tests PosCounterV2 (new), PosCounter, PosRiders, PosPay updated for moved layout.
+- Docs: PKQ-87 in OWNER-QUESTIONS.md, plan update line, brief pos-counter-v2-part1-contract.md, design copy docs/design/pos-counter-v2-design.dc.html.
+- No API, DB, migration, permission, dependency or money-rule change.
+
+## Verification
+
+Node 24. On cd3bae7: frontend typecheck, lint, vitest 124 files / 1403, build. Master's own check: app run on a throwaway PostgreSQL 16 with demo data, screenshots at 1440×900 and 1366×768, dark and light; found "Table Table 3" and a floating status bar, both fixed in cd3bae7.
+
+## Independent review
+
+Money screen, so two separate reviewers on 93af22e: QA PASS WITH NOTES (mutation checks), Security PASS WITH NOTES. MINOR fixed in bb90a8d (no "Rider chunein" on cancelled / written-off), combined re-check PASS WITH NOTES; screenshot fixes cd3bae7 combined re-check PASS WITH NOTES. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- Between 1024 and 1279 px the cart sits below the menu (side by side from 1280 px).
+- "Rider chunein" also shows on in-kitchen / Done delivery orders (the hand-over dialog's existing rule); old orders without an area get the server's 409.
+- Shift chip shows no "mere cash" yet (no live figure for an open shift).
+- The Orders "In kitchen" tab shows no row actions (as before).
+- Other places still build "Table X" themselves (KitchenSlip line 2, Receipts, CreditDecision, kitchen-screen ticketTitle): one shared label helper later.
+- `handoverCandidates` itself does not exclude CANCELLED / WRITTEN_OFF (server refuses).
+
+---
+
+
 ## Duplicate-code cleanup and rollback-release fix — fast-forwarded to main 9f398bc
 
 Date: 2026-12-15. Branch `fix/cleanup-duplicates` (scan → refactor 7873842 → review note 9f398bc). Authority: owner request in the thread "Remove purchaser module and clean code" ("dobara code ko dekho debug kro aor duplecate code ko theike kro"). Merge under AGENTS.md by the Master.

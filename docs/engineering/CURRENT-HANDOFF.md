@@ -1,8 +1,8 @@
-# Current Handoff — Mahir A-to-Z parity, Phase 0 docs — fast-forwarded to main a5310ae
+# Current Handoff — Mahir slice 1.1 Counter layout — fast-forwarded to main 1e68048
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-17 (AGENTS.md Mahir parity bullet, 2eb03fe)._
+_Updated by the Master after every merge. Last update: 2026-12-17 (Mahir slice 1.1 Counter layout, 1e68048)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -19,13 +19,14 @@ _Updated by the Master after every merge. Last update: 2026-12-17 (AGENTS.md Mah
 - **POS Counter v2 Part 1** (cd3bae7, 2026-12-17, owner PKQ-87 "Abhi, hisson mein": the Counter screen design he approved, docs/design/pos-counter-v2-design.dc.html, is built now, before the trial, in parts): Counter tabs in the header (New order · Orders · Order history · Riders), bottom status bar (day, shift, Close day, Business days), 4-column menu, one-row cart lines, table / area dropdowns, small action buttons in one row, Orders board as a table with pill filters and resizable columns, new Order history (All / Delivery / Takeaway; View, Bill print, Kitchen slip, Receive bill, "Rider chunein" → existing hand-over), Riders as cards. Frontend only; no API, DB, permission or money-rule change. Brief: docs/engineering/pos-counter-v2-part1-contract.md.
 - Owner dashboard research (docs/research/owner-dashboard-research-2026-12-14.md), PKQ-81/82.
 - **Mahir A-to-Z parity decided** (a5310ae, 2026-12-17, docs only): every Mahir RMS feature is built; differing features change to Mahir style except where kept (recipe approval, refund rules, stock on Ready). Record docs/decisions/2026-12-17-mahir-a-to-z-parity.md; answers PKQ-88..101; phases 0–12 and slice lists in ERP-ROADMAP section 4a; screen inventory docs/requirements/mahir-parity/README.md; plan Claude Doc https://claude.ai/artifact/AHB38JXBbtA28H62rpcVDX. Part C order of pos-kds-purchaser-plan and PKQ-57 superseded. Owner: no duplicate code; no coding until told; one chat at a time, max 2.
+- **Mahir slice 1.1 Counter layout** (1e68048, 2026-12-17, frontend only): design light palette inside `.pos-counter`, Categories on/off switch (localStorage `pos.show_categories`), larger item cards with Urdu name when `name_ur` exists, order type as a coloured select, discount row + GRAND TOTAL, buttons Discount · Clear / Send · Pay & Send (R-43 kept). Remarks, Hold, Pay in Bank, waiter, reference, customer stats hidden until their slices. Contract docs/engineering/mahir-1.1-counter-layout-contract.md; screen list docs/requirements/mahir-parity/1.1-counter-layout.md.
 - Governance: combined QA + Security review gate except money changes (AGENTS.md gate 4, decision 2026-12-14).
 
 **Built, in final review / waiting to merge:** nothing.
 
 **Next (one chat at a time, max 2; order = ERP-ROADMAP section 4a):**
-0. Phase 0 rest: AGENTS.md parity bullet merged (2eb03fe, owner approved 2026-12-17 "Haan, dono daal do"; reviewer PASS); owner pastes the new project-instructions text himself (given in thread "Redesign cashier POS screen"); test baseline (may run at the start of slice 1.1). Owner said "abhi coding ni krna": start Phase 1 only when he says so.
-1. Phase 1 POS and Counter, slices 1.1–1.11 (1.1 = Counter v2 layout, continues PKQ-87 Parts 2–4: Hold → 1.6, Pay in Bank → 1.9, discount → 1.8). Each slice: Mahir screen list → design artifact → owner OK → contract → build.
+0. Phase 0 done: AGENTS.md parity bullet merged (2eb03fe, owner approved 2026-12-17 "Haan, dono daal do"; reviewer PASS); owner pastes the new project-instructions text himself (given in thread "Redesign cashier POS screen"); project instructions updated; owner said "kam shoror kro" (coding started). Baseline on b0098f2: backend 1854/1855 (flaky: pos-approvals-postgres.test.ts:173 regex /1200|price/ matches a random UUID; fix with word boundaries), frontend 1403.
+1. Phase 1 POS and Counter: 1.1 done; next 1.2 customer record and address book, then 1.3–1.11 ( continues PKQ-87 Parts 2–4: Hold → 1.6, Pay in Bank → 1.9, discount → 1.8). Each slice: Mahir screen list → design artifact → owner OK → contract → build.
 2. Phase 2 order lists and KDS → Phase 4 stock/purchase → Phase 5 recipe/production/wastage → installation and store trial (PKQ-88) → Phases 3, 6–12.
 3. Carried over, to be placed in the phases: DASH-1 (→ Phase 12 / earlier if owner asks), PERF-3 stock snapshot (before one month of live use).
 
@@ -43,6 +44,27 @@ _Updated by the Master after every merge. Last update: 2026-12-17 (AGENTS.md Mah
 Date: 2026-12-17. Branch `feat/pos-counter-v2-part1` (docs e6167d4 → build 93af22e → review fix bb90a8d → screenshot fixes cd3bae7). Authority: owner PKQ-87 "Abhi, hisson mein" (thread "Redesign cashier POS screen"). Merge under AGENTS.md by the Master.
 
 
+## What
+
+- Frontend: features/pos/order/SellPanel.tsx, CartPanel.tsx, PosPage.tsx; styles/index.css (POS light palette, Counter colours); tests PosCounterLayout (new, 10), PosCounter / PosPay / PosRiders (selectors moved only).
+- Docs: contract, Mahir screen list 1.1, design copy refreshed (docs/design/pos-counter-v2-design.dc.html).
+- No API, DB, migration, permission, dependency or money-rule change. New Clear button reuses resetCart (while adding to a sent order only the new lines go; disabled during a failed send).
+
+## Verification
+
+Node 24 on 1e68048: frontend typecheck, lint, vitest 125 files / 1413, build. Master's screenshots on a throwaway PostgreSQL 16 (erp_shot_test, dropped): 1366 and 1440, light, dark, categories off, delivery. Seen: with categories off the page scrolls under the sticky status bar (as before); dark Clear text is low-contrast (existing danger tokens).
+
+## Independent review
+
+Money screen, two reviewers on 7ed7490: QA PASS WITH NOTES (mutation checks), Security PASS WITH NOTES. MINORs fixed in 1e68048 (Clear disabled during a failed send; test for Clear while adding); combined re-check PASS. Reviewers are Claude agents like the implementer.
+
+## Notes / later
+
+- Order-type colours with white text are below 4.5:1 (design colours); revisit in UX work.
+- Urdu names show only where the POS menu item has `name_ur` (demo data has none).
+- Sidebar logo is an empty box in the test copy (not part of this slice).
+
+## Previous handoff — Mahir A-to-Z parity, Phase 0 docs — fast-forwarded to main a5310ae
 ## What
 
 - Decision record docs/decisions/2026-12-17-mahir-a-to-z-parity.md (owner's words, answers, effect on PKQ-57, PKQ-10, R-08a, ADR-0024, PKQ-86) + index row.
@@ -63,30 +85,3 @@ Combined QA + Security reviewer (Claude, same provider): FAIL on 8dc481b (1 MAJO
 
 - Governance files (AGENTS.md, project instructions) are NOT changed; proposed text waits for owner approval.
 - AGENTS.md says every push needs owner approval; the project instructions give a standing push permission after merges. Proposed to align in the AGENTS.md change.
-
-## Previous handoff — POS Counter v2 Part 1 (new Counter layout) — fast-forwarded to main cd3bae7
-
-## What
-
-- Frontend only: app/shell Header + AppShell (header slot via context + createPortal), pos/order PosPage, SellPanel, CartPanel, OrderBoard, new OrderHistory, shared (orderHandle no longer shows "Table Table 3"), riders/RidersPanel; tests PosCounterV2 (new), PosCounter, PosRiders, PosPay updated for moved layout.
-- Docs: PKQ-87 in OWNER-QUESTIONS.md, plan update line, brief pos-counter-v2-part1-contract.md, design copy docs/design/pos-counter-v2-design.dc.html.
-- No API, DB, migration, permission, dependency or money-rule change.
-
-## Verification
-
-Node 24. On cd3bae7: frontend typecheck, lint, vitest 124 files / 1403, build. Master's own check: app run on a throwaway PostgreSQL 16 with demo data, screenshots at 1440×900 and 1366×768, dark and light; found "Table Table 3" and a floating status bar, both fixed in cd3bae7.
-
-## Independent review
-
-Money screen, so two separate reviewers on 93af22e: QA PASS WITH NOTES (mutation checks), Security PASS WITH NOTES. MINOR fixed in bb90a8d (no "Rider chunein" on cancelled / written-off), combined re-check PASS WITH NOTES; screenshot fixes cd3bae7 combined re-check PASS WITH NOTES. Reviewers are Claude agents like the implementers.
-
-## Notes / later
-
-- Between 1024 and 1279 px the cart sits below the menu (side by side from 1280 px).
-- "Rider chunein" also shows on in-kitchen / Done delivery orders (the hand-over dialog's existing rule); old orders without an area get the server's 409.
-- Shift chip shows no "mere cash" yet (no live figure for an open shift).
-- The Orders "In kitchen" tab shows no row actions (as before).
-- Other places still build "Table X" themselves (KitchenSlip line 2, Receipts, CreditDecision, kitchen-screen ticketTitle): one shared label helper later.
-- `handoverCandidates` itself does not exclude CANCELLED / WRITTEN_OFF (server refuses).
-
----
