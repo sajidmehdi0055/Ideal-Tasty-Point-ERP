@@ -24,6 +24,7 @@ Frontend (engineer B; starts from the API shapes in section 5, needs no backend 
 - `frontend/src/features/pos/order/CartPanel.tsx`, `cart.ts`, `PosPage.tsx`, `shared.tsx`, `use-board.ts`, `OrderBoard.tsx`, `OrderHistory.tsx`, `OrderDetail.tsx`, `KitchenSlip.tsx`.
 - `frontend/src/features/pos/pay/receipt/Receipts.tsx`, `pay/PayDialog.tsx` (only the order handle line, F-9).
 - `frontend/src/features/kitchen-screen/types.ts`, `messages.ts`, `TicketCard.tsx`.
+- `frontend/src/features/pos/messages.ts` (Roman Urdu messages of 5.5; added at build, QA note).
 - Tests in `frontend/src/features/pos/__tests__/` and `frontend/src/features/kitchen-screen/__tests__/`.
 
 Excluded: waiter login, Waiter role, waiter app or QR (PKQ-53 / PKQ-94); waiter-wise sales, sales per cover and any change to the day report, day close or its CSV (Phase 8, D-9); Dine In List (Phase 2.6); floor plan, table move / merge / split, reservations (Phase 9); a separate "edit order header" route (D-6); any change to bill math, payments, credit, discounts, cancellations, refunds, shifts, riders; permission catalog changes; changing approval / credit-request / notification payloads (they already fall back from table to token); a new dependency.
@@ -178,7 +179,7 @@ Reused: `POS_TABLE_NOT_FOUND`, `TABLE_INACTIVE` (only when a table is sent).
 | B-7 | `notifications/domain/templates.ts`, `credit-request-*`, `pos5-sql.ts` | token first, then table, then order # | unchanged (already correct for no-table dine-in) |
 | F-1 | `order/shared.tsx:21` `orderHandle` | `DINE_IN` → `Table ${table_name ?? '?'}` | moved to the leaf: table when `table_name`, else `Token n`, else "No token" (D-2) |
 | F-2 | `cart.ts:431` `validateCustomer` | `DINE_IN` → "Choose the table." | no table error; covers check 1–99 ("Mehman 1 se 99 tak likhein.") |
-| F-3 | `CartPanel.tsx:464` Table select | required; "No table is set up…" blocks the row | optional ("Table nahi" first option); + Waiter select ("Waiter (optional)", active list from start; hidden with a hint when the list is empty) and a Mehman / covers number box (1–99), all on the Dine-in row |
+| F-3 | `CartPanel.tsx:464` Table select | required; "No table is set up…" blocks the row | optional ("Table nahi" first option); + Waiter select ("Waiter (optional)", active list from start; kept visible with only "Waiter (koi nahi)" when the list is empty — changed at build, DEFAULT (Master): the order still goes without a waiter, and the empty list shows the Owner / Manager that waiters are not set up yet) and a Mehman / covers number box (1–99), all on the Dine-in row |
 | F-4 | `PosPage.tsx:537` body | `pos_table_id` always | only when chosen; + `waiter_id`, `covers` when set |
 | F-5 | `PosPage.tsx:632` cart title | `Table ${name}` | table name, else "Dine-in" |
 | F-6 | `PosPage.tsx:440` token slip after send | not for `DINE_IN` | whenever the order has a token (`token_no !== null`) (D-2) |
@@ -221,6 +222,8 @@ API: waiter CRUD by Manager (201, audit), by Cashier (403), duplicate (409 `exis
 Frontend: Dine-in sends without a table; waiter select lists start waiters; covers box rejects 0 / 100 with "Mehman 1 se 99 tak likhein."; body has `waiter_id` / `covers` only for Dine-in; token slip prints for a no-table dine-in; `orderHandle` and `dineInText` unit tests (table, token, none; waiter only, covers only, both, neither); kitchen title "Dine-in 23"; Waiters setup page list / add / switch off; error messages of 5.5; add-items cart prefilled and sends only changed values.
 
 ## 10. Money and review gate
+
+**Master decision (2026-12-17, after QA):** the slice edits money-area files for display only (`receipt-sql.ts`, `Receipts.tsx`, `PayDialog.tsx`, the add-items statement that also raises `items_total`). Under the AGENTS.md rule "if in doubt, treat it as money-related", it gets **two separate reviewers** (QA + Security / Review).
 
 Not money-related: no amount, bill, payment, credit, discount, cancel, refund, shift, rider money, day report or day close rule or code changes, and no permission controlling them. Touched money-area files get display-only changes (receipt / bill handle and a waiter / covers line in `Receipts.tsx`; the paid-panel handle in `PayDialog.tsx`); the add-items path gains two header fields and leaves its total logic untouched. A combined QA + Security reviewer must confirm exactly that (diff of `Receipts.tsx`, `PayDialog.tsx`, `order-write.ts` add-items). If the owner later wants covers in the day report (D-9), that change is money-related and gets two reviewers.
 
