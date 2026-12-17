@@ -11,6 +11,7 @@ import { paisa } from '../domain/schemas.js';
 import { readCartMenu } from './order-menu-read.js';
 import { readCreditRequest } from './credit-request-sql.js';
 import { readCustomerRow } from './customer-store.js';
+import { waiterNotFound } from './setup-store.js';
 import { writeChargeChange } from './delivery-charge.js';
 import { readCards, readOrder, ticketOrder, ts } from './order-sql.js';
 import { AREA_COLUMNS } from './rider-sql.js';
@@ -164,24 +165,29 @@ export async function createOrderInTransaction(
   const branch = auth.branchId;
   // Counter, table and the taker's name (one statement); 404 / 409 before anything is written.
   // Mahir 1.3 (6.1, D-8): + the branch's Car Service switch (no setting row = off; plain read, the guard re-checks).
+  // Mahir 1.4 (5.2): + the waiter (plain read, the guard re-checks); the table only when one is sent (D-1).
   const refs = (await client.query<{
-    counter: { id: string; name: string; active: boolean } | null; table: { id: string; name: string; active: boolean } | null; user_name: string | null;
-    car_service_enabled: boolean;
+    counter: { id: string; name: string; active: boolean } | null; table: { id: string; name: string; active: boolean } | null;
+    waiter: WaiterRef | null; user_name: string | null; car_service_enabled: boolean;
   }>({
-    name: 'mahir13-order-refs',
+    name: 'mahir14-order-refs',
     text: `SELECT (SELECT jsonb_build_object('id', id, 'name', name, 'active', active) FROM pos_counter WHERE id = $2 AND branch_id = $1) AS counter,
                   (SELECT jsonb_build_object('id', id, 'name', name, 'active', active) FROM pos_table WHERE id = $3 AND branch_id = $1) AS "table",
+                  (SELECT jsonb_build_object('id', id, 'name', name, 'active', active) FROM pos_waiter WHERE id = $5 AND branch_id = $1) AS waiter,
                   (SELECT display_name FROM app_user WHERE id = $4) AS user_name,
                   COALESCE((SELECT car_service_enabled FROM pos_setting WHERE branch_id = $1), false) AS car_service_enabled`,
-    values: [branch, body.pos_counter_id, body.pos_table_id ?? null, auth.userId],
+    values: [branch, body.pos_counter_id, body.pos_table_id ?? null, auth.userId, body.waiter_id ?? null],
   })).rows[0]!;
   if (!refs.counter) throw new AppError(404, 'POS_COUNTER_NOT_FOUND', 'POS counter not found');
   if (!refs.counter.active) throw new AppError(409, 'COUNTER_INACTIVE', `${refs.counter.name} is switched off`);
   if (body.order_type === 'CAR_SERVICE' && !refs.car_service_enabled) throw orderTypeOff('CAR_SERVICE');
-  if (body.order_type === 'DINE_IN') {
+  const hasTable = body.order_type === 'DINE_IN' && body.pos_table_id != null;
+  if (hasTable) {
     if (!refs.table) throw new AppError(404, 'POS_TABLE_NOT_FOUND', 'Table not found');
     if (!refs.table.active) throw new AppError(409, 'TABLE_INACTIVE', `${refs.table.name} is switched off`);
   }
+  const waiter = body.waiter_id == null ? null : checkWaiter(refs.waiter);
+  const covers = body.covers ?? null;
   // POS-4 (pos-4-contract.md 2.4 "Order create", 6.4): a delivery(-like) order's area (no lock; the guard re-checks) and its charge now.
   const area = isDeliveryLike(body.order_type) ? await readDeliveryAreaForOrder(client, branch, body) : null;
   // (2) the menu rows of the cart in one statement; every price from the menu.
@@ -191,7 +197,8 @@ export async function createOrderInTransaction(
   // The day row is taken FOR NO KEY UPDATE (as the takeaway's token UPDATE does), never FOR UPDATE: the live writer of
   // any other transaction re-checks pos_order's foreign keys (KEY SHARE on this day row) AFTER it drew data_change_cursor,
   // so a FOR UPDATE here waiting for that cursor closed a deadlock cycle (pos-5-contract.md 21, QA F4).
-  const tokenOrder = body.order_type !== 'DINE_IN';
+  // Mahir 1.4 (D-2): a dine-in order without a table draws the day's token like takeaway (pos_order_token_by_type).
+  const tokenOrder = body.order_type !== 'DINE_IN' || !hasTable;
   const day = (await client.query<{ id: string; last_token: number | null }>(tokenOrder
     ? { name: 'pos2-draw-token', text: `UPDATE pos_business_day SET last_token = last_token + 1 WHERE branch_id = $1 AND status = 'OPEN' RETURNING id, last_token`, values: [branch] }
     : { name: 'pos2-lock-day', text: `SELECT id, NULL::int AS last_token FROM pos_business_day WHERE branch_id = $1 AND status = 'OPEN' FOR NO KEY UPDATE`, values: [branch] },
@@ -213,13 +220,14 @@ export async function createOrderInTransaction(
   const orderId = randomUUID();
   const orderReference = body.order_reference ?? null;
   const inserted = (await client.query<{ created_at: string }>({
-    name: 'mahir13-insert-order',
+    name: 'mahir14-insert-order',
     text: `INSERT INTO pos_order (id, branch_id, order_number, business_day_id, token_no, order_type, pos_table_id, customer_name, customer_phone,
-             delivery_address, pos_counter_id, taken_by, items_total, delivery_area_id, area_delivery_charge, customer_id, order_reference)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING ${ts('created_at')} AS created_at`,
+             delivery_address, pos_counter_id, taken_by, items_total, delivery_area_id, area_delivery_charge, customer_id, order_reference,
+             waiter_id, covers)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) RETURNING ${ts('created_at')} AS created_at`,
     values: [orderId, branch, orderNumber, day.id, tokenOrder ? day.last_token : null, body.order_type, body.pos_table_id ?? null,
       customerName, customerPhone, body.delivery_address ?? null, body.pos_counter_id, auth.userId, cart.total,
-      area?.id ?? null, area?.delivery_charge ?? '0.00', customer?.id ?? null, orderReference],
+      area?.id ?? null, area?.delivery_charge ?? '0.00', customer?.id ?? null, orderReference, waiter?.id ?? null, covers],
   })).rows[0]!;
   markRecordLocked(client, 'POS_ORDER', orderId);
   // PKQ-41 (6.4): the cashier's change of the charge, right after the order insert (the order is locked by its own insert).
@@ -232,16 +240,18 @@ export async function createOrderInTransaction(
   // (6) – (8) tickets, lines, add-ons; (9) the retry identity; (10) the audit.
   const { tickets, lines } = await insertBatch(client, auth, orderId, 1, 1, cart.lines);
   await insertRetryIdentity(client, auth, input.retry, 'CREATE', orderId, 1);
-  const tableName = body.order_type === 'DINE_IN' ? refs.table!.name : null;
+  const tableName = hasTable ? refs.table!.name : null;
   await appendOrderAudit(client, auth, {
     entityType: 'ORDER', entityId: orderId, action: 'CREATE', before: null,
     after: {
       order_number: Number(orderNumber), token_no: tokenOrder ? day.last_token : null, order_type: body.order_type,
-      table: body.order_type === 'DINE_IN' ? { id: refs.table!.id, name: tableName } : null,
+      table: hasTable ? { id: refs.table!.id, name: tableName } : null,
       counter: { id: refs.counter.id, name: refs.counter.name }, items_total: cart.total, lines: auditLines(lines),
       ...(area ? { delivery_area: { id: area.id, name: area.name }, area_delivery_charge: area.delivery_charge } : {}),
       ...(customer ? { customer_id: customer.id } : {}),
       ...(orderReference !== null ? { order_reference: orderReference } : {}),
+      ...(waiter ? { waiter: { id: waiter.id, name: waiter.name } } : {}),
+      ...(covers !== null ? { covers } : {}),
     },
   });
 
@@ -251,7 +261,8 @@ export async function createOrderInTransaction(
     order_type: body.order_type, table_name: tableName, customer_name: customerName, counter_name: refs.counter.name,
     kitchen_status: 'IN_KITCHEN', tickets_total: tickets.length, tickets_ready: 0, items_total: cart.total,
     created_at: inserted.created_at, ready_at: null, done_at: null, payment_state: 'UNPAID', rider_id: null, pending_approval: null,
-    order_reference: orderReference, customer_id: customer?.id ?? null, live_version: '0',
+    order_reference: orderReference, customer_id: customer?.id ?? null, waiter_id: waiter?.id ?? null, waiter_name: waiter?.name ?? null, covers,
+    live_version: '0',
   };
   const orderTickets: OrderTicket[] = tickets.map(ticket => ({
     id: ticket.id, department_id: ticket.department_id, department_name: ticket.department_name, batch_no: 1, status: 'NEW' as const,
@@ -297,9 +308,12 @@ export async function addLinesInTransaction(
   if (!exists) throw orderNotFound();
   const menu = await readCartMenu(client, branch, cartReferences(input.body.lines));
   const cart = buildCart(input.body.lines, menu, { expectedTotal: input.body.expected_batch_total, totalField: 'expected_batch_total' });
-  const locked = (await client.query<{ kitchen_status: string; last_batch_no: number; items_total: string; paid: boolean }>({
-    name: 'pos3-lock-order', text: `SELECT kitchen_status, last_batch_no, items_total::text AS items_total, paid_at IS NOT NULL AS paid
-                                   FROM pos_order WHERE id = $1 FOR UPDATE`,
+  const locked = (await client.query<{
+    kitchen_status: string; last_batch_no: number; items_total: string; paid: boolean; order_type: OrderType; waiter_id: string | null; covers: number | null;
+  }>({
+    name: 'mahir14-lock-order', text: `SELECT kitchen_status, last_batch_no, items_total::text AS items_total, paid_at IS NOT NULL AS paid,
+                                         order_type, waiter_id, covers::int AS covers
+                                       FROM pos_order WHERE id = $1 FOR UPDATE`,
     values: [input.orderId],
   })).rows[0]!;
   markRecordLocked(client, 'POS_ORDER', input.orderId);
@@ -315,12 +329,15 @@ export async function addLinesInTransaction(
   }
   if (locked.kitchen_status === 'DONE') throw new AppError(409, 'ORDER_DONE', 'This order is Done; take a new order instead');
   if (locked.last_batch_no >= 99) throw new AppError(409, 'BATCH_LIMIT', 'An order can have at most 99 batches of added items');
+  // Mahir 1.4 (5.3, D-6): the waiter and covers of a dine-in order, changed only with "Add items" (absent = unchanged, null = cleared).
+  const header = await dineInChange(client, branch, input.body, locked);
   const batchNo = locked.last_batch_no + 1;
   const after = (await client.query<{ items_total: string }>({
-    name: 'pos2-raise-batch',
-    text: `UPDATE pos_order SET last_batch_no = last_batch_no + 1, items_total = items_total + $2::numeric, kitchen_status = 'IN_KITCHEN', ready_at = NULL
+    name: 'mahir14-raise-batch',
+    text: `UPDATE pos_order SET last_batch_no = last_batch_no + 1, items_total = items_total + $2::numeric, kitchen_status = 'IN_KITCHEN', ready_at = NULL,
+             waiter_id = CASE WHEN $3::boolean THEN $4::uuid ELSE waiter_id END, covers = CASE WHEN $5::boolean THEN $6::smallint ELSE covers END
            WHERE id = $1 RETURNING items_total::text AS items_total`,
-    values: [input.orderId, cart.total],
+    values: [input.orderId, cart.total, header.waiterChanged, header.waiterId, header.coversChanged, header.covers],
   })).rows[0]!;
   const maxLine = (await client.query<{ n: number }>({
     name: 'pos2-max-line', text: 'SELECT COALESCE(max(line_no), 0)::int AS n FROM pos_order_line WHERE order_id = $1', values: [input.orderId],
@@ -329,12 +346,24 @@ export async function addLinesInTransaction(
   await insertRetryIdentity(client, auth, input.retry, 'ADD_LINES', input.orderId, batchNo);
   await appendOrderAudit(client, auth, {
     entityType: 'ORDER', entityId: input.orderId, action: 'ADD_LINES',
-    before: { items_total: locked.items_total, last_batch_no: locked.last_batch_no },
-    after: { items_total: after.items_total, last_batch_no: batchNo, lines: auditLines(lines) },
+    before: {
+      items_total: locked.items_total, last_batch_no: locked.last_batch_no,
+      ...(header.waiterChanged ? { waiter_id: locked.waiter_id } : {}), ...(header.coversChanged ? { covers: locked.covers } : {}),
+    },
+    after: {
+      items_total: after.items_total, last_batch_no: batchNo, lines: auditLines(lines),
+      ...(header.waiterChanged ? { waiter_id: header.waiterId } : {}), ...(header.coversChanged ? { covers: header.covers } : {}),
+    },
   });
   // The whole order is the answer (6.6); read in this transaction, it is the save's own state.
   const order = (await readOrder(client, branch, input.orderId))!;
-  const cards = await readCards(client, tickets.map(ticket => ticket.id));
+  const newTicketIds = new Set(tickets.map(ticket => ticket.id));
+  // Mahir 1.4 (5.3): a changed waiter / covers re-publishes the order's other tickets that are not CANCELLED (the KDS
+  // card shows them); lock order orders -> tickets (POS-4 2.4).
+  const others = header.waiterChanged || header.coversChanged
+    ? (await lockOrderTickets(client, [input.orderId])).filter(ticket => !newTicketIds.has(ticket.id) && ticket.status !== 'CANCELLED').map(ticket => ticket.id)
+    : [];
+  const cards = await readCards(client, [...newTicketIds, ...others]);
   return { order, menuVersion: cart.menuVersion, live: { order: rowOf(order), tickets: cards } };
 }
 
@@ -345,8 +374,47 @@ export function rowOf(order: PosOrder): PosOrderRow {
     table_name: order.table_name, customer_name: order.customer_name, counter_name: order.counter_name, kitchen_status: order.kitchen_status,
     tickets_total: order.tickets_total, tickets_ready: order.tickets_ready, items_total: order.items_total, created_at: order.created_at,
     ready_at: order.ready_at, done_at: order.done_at, payment_state: order.payment_state, rider_id: order.rider_id,
-    pending_approval: order.pending_approval, order_reference: order.order_reference, customer_id: order.customer_id, live_version: order.live_version,
+    pending_approval: order.pending_approval, order_reference: order.order_reference, customer_id: order.customer_id,
+    waiter_id: order.waiter_id, waiter_name: order.waiter_name, covers: order.covers, live_version: order.live_version,
   };
+}
+
+/* ---------- Mahir parity 1.4: waiter and covers (mahir-1.4-waiter-covers-contract.md 5.2, 5.3) ---------- */
+
+interface WaiterRef { id: string; name: string; active: boolean }
+
+/** The 409 of a switched-off waiter (with the waiter), shared with the guard's race mapping. */
+export const waiterInactive = (waiter: { id: string; name: string } | null) =>
+  new AppError(409, 'WAITER_INACTIVE', waiter ? `${waiter.name} is switched off; choose another waiter` : 'This waiter is switched off; choose another waiter',
+    waiter ? { waiter: { id: waiter.id, name: waiter.name } } : undefined);
+
+/** A waiter read for an order: unknown / another branch's -> 404, switched off -> 409 (before anything is written). */
+function checkWaiter(waiter: WaiterRef | null): WaiterRef {
+  if (!waiter) throw waiterNotFound();
+  if (!waiter.active) throw waiterInactive(waiter);
+  return waiter;
+}
+
+/**
+ * Add items (5.3): after the existing checks, either key on a non-dine-in order -> 409 NOT_A_DINE_IN_ORDER; a waiter
+ * changed to a non-null value is read (plain read, the guard re-checks) -> 404 / 409. What changed is returned.
+ */
+async function dineInChange(
+  client: PoolClient, branchId: string, body: AddLinesInput, locked: { order_type: OrderType; waiter_id: string | null; covers: number | null },
+): Promise<{ waiterChanged: boolean; waiterId: string | null; coversChanged: boolean; covers: number | null }> {
+  if ((body.waiter_id !== undefined || body.covers !== undefined) && locked.order_type !== 'DINE_IN') {
+    throw new AppError(409, 'NOT_A_DINE_IN_ORDER', 'Only a dine-in order has a waiter and covers');
+  }
+  const waiterId = body.waiter_id === undefined ? locked.waiter_id : body.waiter_id;
+  const covers = body.covers === undefined ? locked.covers : body.covers;
+  const waiterChanged = waiterId !== locked.waiter_id;
+  if (waiterChanged && waiterId !== null) {
+    const waiter = (await client.query<WaiterRef>({
+      name: 'mahir14-order-waiter', text: 'SELECT id, name, active FROM pos_waiter WHERE id = $1 AND branch_id = $2', values: [waiterId, branchId],
+    })).rows[0] ?? null;
+    checkWaiter(waiter);
+  }
+  return { waiterChanged, waiterId, coversChanged: covers !== locked.covers, covers };
 }
 
 /**

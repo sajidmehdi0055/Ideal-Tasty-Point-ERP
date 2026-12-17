@@ -4,7 +4,7 @@ import { formatDate, formatTime, minutesSince } from '../../../lib/format';
 import { formatMoney, formatRs } from '../money';
 import { riderCanTake } from '../order-types';
 import type { PosOrderRow } from '../types';
-import { ORDER_TYPE_LABELS, orderHandle, PaymentBadge, PendingApprovalBadge, ReferenceNote } from './shared';
+import { DineInNote, ORDER_TYPE_LABELS, orderHandle, PaymentBadge, PendingApprovalBadge, ReferenceNote } from './shared';
 import { isCarried, type Board } from './use-board';
 
 export type BoardTab = 'IN_KITCHEN' | 'READY' | 'DONE' | 'UNPAID';
@@ -213,6 +213,7 @@ function BoardRow({
           <span className="text-[16px] font-extrabold leading-tight text-ink">{orderHandle(row)}</span>
           <span className="text-[12px] text-ink-muted">#{row.order_number}</span>
           <ReferenceNote type={row.order_type} reference={row.order_reference} />
+          <DineInNote waiterName={row.waiter_name} covers={row.covers} />
         </button>
       </td>
       <td className={cell}>

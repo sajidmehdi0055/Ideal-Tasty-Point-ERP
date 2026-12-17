@@ -98,7 +98,8 @@ describe('cart model', () => {
   it('order-type fields (3.1, 6.1)', () => {
     const empty = { tableId: '', name: '', phone: '', address: '' };
     expect(validateCustomer('TAKEAWAY', empty)).toEqual({});
-    expect(validateCustomer('DINE_IN', empty)).toEqual({ tableId: 'Choose the table.' });
+    // Mahir 1.4 (D-1): the table is optional on Dine-in (was: 'Choose the table.').
+    expect(validateCustomer('DINE_IN', empty)).toEqual({});
     // Mahir 1.2 (contract 6.6): a delivery needs a saved customer (its name and phone are the record's), the address and the area (POS-4 14.2).
     expect(Object.keys(validateCustomer('DELIVERY', empty)).sort()).toEqual(['address', 'areaId', 'customerId']);
     expect(validateCustomer('DELIVERY', empty).customerId).toBe('Customer chunein ya add karein.');

@@ -13,7 +13,7 @@ import { useExtraLiveTopics } from '../../notifications/NotificationsProvider';
 import { newIdempotencyKey } from '../../stock/receiving/idempotency';
 import { addOrderLines, createOrder, getCustomer, getPosStart } from '../api';
 import { readSellingMenu, useSellingMenu } from '../menu-cache';
-import { describePosError } from '../messages';
+import { COVERS_RANGE_MESSAGE, describePosError, WAITER_TEXT } from '../messages';
 import type {
   AddLinesBody,
   CounterCustomer,
@@ -59,6 +59,7 @@ import {
   snapshotPrices,
   toCartLine,
   validateCustomer,
+  coversValue,
   withQuantity,
   type CartEntry,
   type CustomerErrors,
@@ -66,7 +67,7 @@ import {
   type MenuIndex,
 } from './cart';
 import { addressCartFields } from './AddressPopup';
-import { CartPanel, creditUsable, type CartMode, type MarketCredit } from './CartPanel';
+import { CartPanel, creditUsable, dineInCartLabel, type CartMode, type MarketCredit } from './CartPanel';
 import { repeatOrder } from './repeat-order';
 import { CloseDayDialog, useStartDay } from './DayDialogs';
 import { DealSheet, type DealChoice } from './DealSheet';
@@ -238,6 +239,9 @@ function PosScreen() {
   /** POS-5 (5.2): the order discount given in the cart by a holder of `pos.discount.approve`, sent with the order. */
   const [cartDiscount, setCartDiscount] = useState<CartDiscount | null>(null);
   const [cartDiscountDialog, setCartDiscountDialog] = useState(false);
+  /** Mahir 1.4 (D-6, F-7): adding to a dine-in order: its waiter and covers, prefilled from the order; only changes are sent. */
+  const [addFields, setAddFields] = useState<{ waiterId: string; covers: string }>({ waiterId: '', covers: '' });
+  const [addErrors, setAddErrors] = useState<Pick<CustomerErrors, 'waiterId' | 'covers'>>({});
   /** The key of the current cart (11.7): made at the first Send, kept while the cart and its body are unchanged. */
   const keyRef = useRef<{ key: string; body: string } | null>(null);
 
@@ -436,8 +440,8 @@ function PosScreen() {
       setRestored(null);
       board.applySaved(order);
       toast.success({ title: pending.kind === 'CREATE' ? `${orderLabel(order)} sent` : `Added to ${orderLabel(order)}` });
-      // 10.3: the token slip after "Send without payment" of a takeaway / delivery (device setting "print after payment").
-      if (pending.kind === 'CREATE' && order.order_type !== 'DINE_IN' && autoPrintEnabled()) print(<TokenSlip token={order} />);
+      // 10.3: the token slip after "Send without payment" of an order with a token (Mahir 1.4 F-6: also a dine-in order without a table).
+      if (pending.kind === 'CREATE' && order.token_no !== null && autoPrintEnabled()) print(<TokenSlip token={order} />);
       if (sentKeys.length > 0) resetCart();
     } catch (error) {
       if (retryable(error)) {
@@ -515,6 +519,13 @@ function PosScreen() {
       setCustomerErrors({ tableId: 'This table is switched off. Choose another table.' });
       reloadStart();
     }
+    // Mahir 1.4 (5.2, 5.3): the waiter was switched off (or is gone) meanwhile: the list is read again, the cart stays.
+    if (code === 'WAITER_INACTIVE' || code === 'POS_WAITER_NOT_FOUND') {
+      const message = WAITER_TEXT[code] ?? describePosError(error);
+      if (mode.kind === 'ADD') setAddErrors({ waiterId: message });
+      else setCustomerErrors({ waiterId: message });
+      reloadStart();
+    }
     if (code === 'ORDER_DONE' || code === 'POS_ORDER_NOT_FOUND') setMode({ kind: 'NEW' });
     toast.error({ title: "The order was not sent", detail: describePosError(error) });
   }
@@ -531,10 +542,14 @@ function PosScreen() {
     // Mahir 1.2 (A9): a saved customer is sent by id; the server copies the name and phone from the record.
     const saved = orderType !== 'DINE_IN' && customer.customerId ? customer.customerId : null;
     const reference = (customer.reference ?? '').trim();
+    const covers = coversValue(customer.covers ?? '');
     return {
       pos_counter_id: counter.id,
       order_type: orderType,
-      ...(orderType === 'DINE_IN' ? { pos_table_id: customer.tableId } : {}),
+      // Mahir 1.4 (D-1, D-3, D-5): table, waiter and covers are optional and only on Dine-in (no table = the day's token).
+      ...(orderType === 'DINE_IN' && customer.tableId ? { pos_table_id: customer.tableId } : {}),
+      ...(orderType === 'DINE_IN' && customer.waiterId ? { waiter_id: customer.waiterId } : {}),
+      ...(orderType === 'DINE_IN' && covers !== null && covers !== undefined ? { covers } : {}),
       ...(saved ? { customer_id: saved } : {}),
       ...(orderType !== 'DINE_IN' && !saved && name ? { customer_name: name } : {}),
       ...(orderType !== 'DINE_IN' && !saved && phone ? { customer_phone: phone } : {}),
@@ -572,7 +587,9 @@ function PosScreen() {
       if (!body) return;
       pending = { ...owner, key: '', kind: 'CREATE', orderId: null, label: 'New order', body };
     } else {
-      const body: AddLinesBody = { menu_version: index.menu.menu_version, expected_batch_total: total, lines };
+      const extras = addedExtras(mode.order);
+      if (!extras) return;
+      const body: AddLinesBody = { menu_version: index.menu.menu_version, expected_batch_total: total, lines, ...extras };
       pending = { ...owner, key: '', kind: 'ADD_LINES', orderId: mode.order.id, label: orderLabel(mode.order), body };
     }
     const bodyText = JSON.stringify(pending.body);
@@ -580,6 +597,24 @@ function PosScreen() {
     pending = { ...pending, key: keyRef.current.key };
     savePendingSend(pending);
     void deliver(pending, sentKeys);
+  }
+
+  /**
+   * Mahir 1.4 (5.3, D-6, F-7): the waiter / covers keys of an "Add items" body — only what the cashier changed
+   * (absent = unchanged, null = cleared); null when the covers box is not valid (the error shows).
+   */
+  function addedExtras(order: PosOrder): Pick<AddLinesBody, 'waiter_id' | 'covers'> | null {
+    if (order.order_type !== 'DINE_IN') return {};
+    const covers = coversValue(addFields.covers);
+    if (covers === undefined) {
+      setAddErrors({ covers: COVERS_RANGE_MESSAGE });
+      return null;
+    }
+    const waiterId = addFields.waiterId || null;
+    return {
+      ...(waiterId !== (order.waiter_id ?? null) ? { waiter_id: waiterId } : {}),
+      ...(covers !== (order.covers ?? null) ? { covers } : {}),
+    };
   }
 
   // --- Pay & Send, pay later (POS-3 13.3, 13.4) -------------------------------------------------------
@@ -629,7 +664,7 @@ function PosScreen() {
   }
 
   function cartLabel(): string {
-    if (orderType === 'DINE_IN') return `Table ${start?.tables.find(table => table.id === customer.tableId)?.name ?? ''}`.trim();
+    if (orderType === 'DINE_IN') return dineInCartLabel(start?.tables.find(table => table.id === customer.tableId)?.name);
     const name = customer.name.trim();
     return `${ORDER_TYPE_LABELS[orderType]}${name ? ` · ${name}` : ''}`;
   }
@@ -738,6 +773,23 @@ function PosScreen() {
           orderType={orderType}
           onOrderType={changeOrderType}
           tables={liveStart.tables}
+          waiters={liveStart.waiters ?? []}
+          addExtras={
+            mode.kind === 'ADD'
+              ? {
+                  ...addFields,
+                  errors: addErrors,
+                  onChange: change => {
+                    setAddFields(current => ({ ...current, ...change }));
+                    setAddErrors(current => {
+                      const next = { ...current };
+                      for (const field of Object.keys(change) as (keyof typeof next)[]) delete next[field];
+                      return next;
+                    });
+                  },
+                }
+              : null
+          }
           customer={customer}
           onCustomer={changeCustomer}
           customerErrors={customerErrors}
@@ -1263,6 +1315,8 @@ function PosScreen() {
   function addItemsTo(order: PosOrder) {
     setDetailId(null);
     setMode({ kind: 'ADD', order });
+    setAddFields({ waiterId: order.waiter_id ?? '', covers: order.covers === null ? '' : String(order.covers) });
+    setAddErrors({});
     setView('SELL');
     touched();
   }

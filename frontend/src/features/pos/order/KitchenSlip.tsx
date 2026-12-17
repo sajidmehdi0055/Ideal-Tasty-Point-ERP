@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { formatTime } from '../../../lib/format';
-import { referenceText } from '../order-types';
+import { dineInText, hasTable, referenceText } from '../order-types';
 import type { OrderLine, OrderTicket, PosOrder } from '../types';
 import { ORDER_TYPE_LABELS, orderHandle, Urdu } from './shared';
 
@@ -33,13 +33,20 @@ export function slipLines(order: PosOrder, ticket: OrderTicket): { line: OrderLi
 
 export function KitchenSlip({ order, ticket }: { order: PosOrder; ticket: OrderTicket }) {
   const lines = slipLines(order, ticket);
+  const dineIn = dineInText(order.waiter_name, order.covers);
   return (
     <div data-testid="kitchen-slip">
       <p style={{ fontSize: '22pt', fontWeight: 800, margin: 0 }}>{orderHandle(order)}</p>
       <p style={{ fontSize: '10pt', margin: '2pt 0' }}>
         #{order.order_number} · {ORDER_TYPE_LABELS[order.order_type]}
-        {order.order_type === 'DINE_IN' && order.table_name ? ` · Table ${order.table_name}` : ''}
+        {hasTable(order) ? ` · Table ${order.table_name ?? ''}` : ''}
       </p>
+      {dineIn ? (
+        // Mahir 1.4 (D-8, F-11): the waiter and covers.
+        <p style={{ fontSize: '11pt', fontWeight: 600, margin: '2pt 0' }} data-testid="slip-dine-in">
+          {dineIn}
+        </p>
+      ) : null}
       {order.order_reference ? (
         // Mahir 1.3 (8.3): the Reference / Car no. (bold for Car Service).
         <p style={{ fontSize: order.order_type === 'CAR_SERVICE' ? '14pt' : '11pt', fontWeight: order.order_type === 'CAR_SERVICE' ? 800 : 600, margin: '2pt 0' }} data-testid="slip-reference">

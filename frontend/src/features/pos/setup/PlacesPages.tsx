@@ -29,7 +29,8 @@ import { ErrorBanner, OnOffBadge, PosSetupScreen } from './shared';
 import { useMenuVersion } from './use-menu-version';
 
 /**
- * Departments, POS counters and tables (docs/engineering/pos-1-contract.md 8.2):
+ * Departments, POS counters, tables (docs/engineering/pos-1-contract.md 8.2) and
+ * waiters (Mahir 1.4):
  * one shared list — name, order, active badge (departments also "n items");
  * create / rename / order / switch on-off in a dialog. Nothing is deleted.
  */
@@ -74,6 +75,16 @@ const CONFIG: Record<PlaceKind, PlaceConfig> = {
     maxName: 40,
     view: ['pos.setup'],
   },
+  // Mahir 1.4 (contract 3, 7.1): a POS setup list like tables (names only, no login; pos.setup).
+  waiters: {
+    title: 'Waiters',
+    one: 'waiter',
+    description: 'Waiters who serve dine-in tables (names only, no login).',
+    emptyTitle: 'No waiters yet',
+    emptyMessage: 'No waiters yet — add names to pick them on Dine-in.',
+    maxName: 40,
+    view: ['pos.setup'],
+  },
 };
 
 type ActiveFilter = 'all' | 'active' | 'off';
@@ -98,6 +109,9 @@ export function PosCountersPage() {
 }
 export function PosTablesPage() {
   return <PlacesScreen kind="tables" />;
+}
+export function PosWaitersPage() {
+  return <PlacesScreen kind="waiters" />;
 }
 
 function PlacesScreen({ kind }: { kind: PlaceKind }) {

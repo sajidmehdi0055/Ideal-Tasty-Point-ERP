@@ -168,6 +168,8 @@ export interface Receipt {
   order_number: number; token_no: number | null; order_type: OrderType; table_name: string | null;
   /** Mahir 1.3 (6.4): the order's Reference / Token / Car no., else null ("Ref:" / "Car no.:" line). */
   order_reference: string | null;
+  /** Mahir 1.4 (5.4, D-8): a dine-in order's waiter name and covers, else null. */
+  waiter_name: string | null; covers: number | null;
   customer_name: string | null;
   customer_phone: string | null; delivery_address: string | null;
   counter_name: string; cashier_name: string | null; taken_by_name: string;

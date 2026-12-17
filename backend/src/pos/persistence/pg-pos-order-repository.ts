@@ -35,7 +35,7 @@ import { currentMenuVersion } from './menu-version.js';
 import { menuWrite, Unchanged } from './menu-write.js';
 import {
   addLinesInTransaction, appendOrderAudit, appendTicketAudit, claimRetryIdentity, consumeReadyLines, createOrderInTransaction, lockOrderTickets,
-  markDoneInTransaction, openTicketsOf, orderTypeOff, reverseTakenBackLines, withVersions, type CreatedOrder,
+  markDoneInTransaction, openTicketsOf, orderTypeOff, reverseTakenBackLines, waiterInactive, withVersions, type CreatedOrder,
 } from './order-write.js';
 import {
   DAY_SELECT, ORDER_ROW_FROM, ORDER_ROW_SELECT, readBoardCards, readCards, readDay, readLateAfterMinutes, readOpenDay, readOrder, readOrderSettings,
@@ -77,7 +77,8 @@ export async function mapMenuRace<T>(pool: Pool, branchId: string, work: () => P
  * without a lock, so an area edit committed between the read and the order
  * insert reaches here as a guard message -> the clean 409 with the area read
  * again. Mahir 1.3 (6.1): Car Service switched off between the order's read of
- * the switch and its insert -> 409 ORDER_TYPE_OFF. Anything else goes on.
+ * the switch and its insert -> 409 ORDER_TYPE_OFF. Mahir 1.4 (5.2): a waiter
+ * switched off meanwhile -> 409 WAITER_INACTIVE. Anything else goes on.
  */
 export async function mapDeliveryAreaRace<T>(pool: Pool, branchId: string, areaId: string | undefined, work: () => Promise<T>): Promise<T> {
   try {
@@ -85,6 +86,7 @@ export async function mapDeliveryAreaRace<T>(pool: Pool, branchId: string, areaI
   } catch (error) {
     const message = messageOf(error);
     if (message !== null && /Car Service is switched off/.test(message)) throw orderTypeOff('CAR_SERVICE');
+    if (message !== null && message.startsWith('WAITER_INACTIVE')) throw await waiterRace(pool, branchId, error);
     if (message === null || areaId === undefined) throw error;
     const reread = async () => (await readerFor(pool).query<DeliveryArea>({
       name: 'pos4-area-race', text: `SELECT ${AREA_COLUMNS} FROM pos_delivery_area WHERE id = $1 AND branch_id = $2`, values: [areaId, branchId],
@@ -95,6 +97,29 @@ export async function mapDeliveryAreaRace<T>(pool: Pool, branchId: string, areaI
     if (/names an active delivery area/.test(message)) {
       throw new AppError(409, 'DELIVERY_AREA_INACTIVE', 'This delivery area was switched off; choose another area', { delivery_area: await reread() });
     }
+    throw error;
+  }
+}
+
+/**
+ * Mahir 1.4 (5.2, 5.3): the waiter guard's refusal (a switch-off between the order's read of the waiter and its write;
+ * the guard names the waiter in DETAIL) -> the same 409 WAITER_INACTIVE as the check, with the waiter read again.
+ */
+async function waiterRace(pool: Pool, branchId: string, error: unknown): Promise<AppError> {
+  const waiterId = typeof error === 'object' && error !== null && 'detail' in error ? String(error.detail) : '';
+  const waiter = z.uuid().safeParse(waiterId).success ? (await readerFor(pool).query<{ id: string; name: string }>({
+    name: 'mahir14-waiter-race', text: 'SELECT id, name FROM pos_waiter WHERE id = $1 AND branch_id = $2', values: [waiterId, branchId],
+  })).rows[0] ?? null : null;
+  return waiterInactive(waiter);
+}
+
+/** Mahir 1.4 (5.3): "Add items" with the waiter race mapped (as order create maps it in mapDeliveryAreaRace). */
+async function mapWaiterRace<T>(pool: Pool, branchId: string, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    const message = messageOf(error);
+    if (message !== null && message.startsWith('WAITER_INACTIVE')) throw await waiterRace(pool, branchId, error);
     throw error;
   }
 }
@@ -220,14 +245,18 @@ export class PgPosOrderRepository implements PosOrderRepository {
   async start(auth: AuthContext): Promise<PosStart> {
     const db = readerFor(this.pool);
     const day = await readOpenDay(db, auth.branchId);
-    const lists = (await db.query<{ counters: PosStart['counters']; tables: { id: string; name: string }[]; server_time: string }>({
-      name: 'pos3-start-lists',
+    const lists = (await db.query<{
+      counters: PosStart['counters']; tables: { id: string; name: string }[]; waiters: { id: string; name: string }[]; server_time: string;
+    }>({
+      name: 'mahir14-start-lists',
       text: `SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'open_shift',
                                 (SELECT jsonb_build_object('cashier_name', u.display_name) FROM pos_shift s JOIN app_user u ON u.id = s.cashier_id
                                  WHERE s.pos_counter_id = c.id AND s.status = 'OPEN')) ORDER BY c.sort_order, lower(c.name), c.id)
                               FROM pos_counter c WHERE c.branch_id = $1 AND c.active), '[]'::jsonb) AS counters,
                     COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name) ORDER BY sort_order, lower(name), id)
                               FROM pos_table WHERE branch_id = $1 AND active), '[]'::jsonb) AS tables,
+                    COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name) ORDER BY sort_order, lower(name), id)
+                              FROM pos_waiter WHERE branch_id = $1 AND active), '[]'::jsonb) AS waiters,
                     ${ts('clock_timestamp()')} AS server_time`,
       values: [auth.branchId],
     })).rows[0]!;
@@ -261,7 +290,7 @@ export class PgPosOrderRepository implements PosOrderRepository {
     const areas = await listAreas(db, auth.branchId, true);
     const riders = hasPermission(auth, 'pos.rider.view') ? { riders: await listRiderRows(db, auth.branchId, 'ACTIVE_OR_OWING') } : {};
     return {
-      server_time: lists.server_time, day, counters: lists.counters, tables: lists.tables, late_after_minutes: settings.late_after_minutes,
+      server_time: lists.server_time, day, counters: lists.counters, tables: lists.tables, waiters: lists.waiters, late_after_minutes: settings.late_after_minutes,
       car_service_enabled: settings.car_service_enabled,
       board: { in_kitchen: inKitchen.slice(0, 500), ready: ready.slice(0, 500), truncated },
       my_shift: myShift, payment_methods: [...context.methods.values()].filter(method => method.active), bill_settings: context.settings,
@@ -418,7 +447,7 @@ export class PgPosOrderRepository implements PosOrderRepository {
   }
 
   async addLines(orderId: string, body: AddLinesInput, retry: { key: string; hash: string }, auth: AuthContext): Promise<OrderAnswer> {
-    return this.orderUnitOfWork(auth, retry, client => addLinesInTransaction(client, { orderId, body, retry }, auth));
+    return mapWaiterRace(this.pool, auth.branchId, () => this.orderUnitOfWork(auth, retry, client => addLinesInTransaction(client, { orderId, body, retry }, auth)));
   }
 
   private async orderUnitOfWork(auth: AuthContext, retry: { key: string; hash: string }, body: (client: PoolClient) => Promise<CreatedOrder>): Promise<OrderAnswer> {

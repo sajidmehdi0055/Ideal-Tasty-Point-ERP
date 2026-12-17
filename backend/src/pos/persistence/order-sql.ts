@@ -31,11 +31,12 @@ export const ORDER_ROW_SELECT = `SELECT o.id, o.order_number::text AS order_numb
        ELSE 'UNPAID' END AS payment_state,
   rh.rider_id,
   (SELECT ar.kind FROM pos_approval_request ar WHERE ar.order_id = o.id AND ar.status = 'PENDING') AS pending_approval,
-  o.order_reference, o.customer_id, o.live_version::text AS live_version`;
-/** POS-4 (pos-4-contract.md 11.1): the order's hand-over (unique per order), for WITH_RIDER and rider_id. */
+  o.order_reference, o.customer_id, o.waiter_id, w.name AS waiter_name, o.covers::int AS covers, o.live_version::text AS live_version`;
+/** POS-4 (pos-4-contract.md 11.1): the order's hand-over (unique per order), for WITH_RIDER and rider_id. Mahir 1.4 (5.4): + the waiter. */
 export const ORDER_ROW_FROM = `FROM pos_order o
   JOIN pos_counter c ON c.id = o.pos_counter_id
   LEFT JOIN pos_table tb ON tb.id = o.pos_table_id
+  LEFT JOIN pos_waiter w ON w.id = o.waiter_id
   LEFT JOIN pos_rider_handover rh ON rh.order_id = o.id
   CROSS JOIN LATERAL (SELECT count(*) FILTER (WHERE t.status <> 'CANCELLED')::int AS total, count(*) FILTER (WHERE t.status = 'READY')::int AS ready
                       FROM kds_ticket t WHERE t.order_id = o.id) tk`;
@@ -46,7 +47,8 @@ export const toOrderRow = (row: OrderRowDb): PosOrderRow => ({
   order_type: row.order_type, table_name: row.table_name, customer_name: row.customer_name, counter_name: row.counter_name,
   kitchen_status: row.kitchen_status, tickets_total: row.tickets_total, tickets_ready: row.tickets_ready, items_total: row.items_total,
   created_at: row.created_at, ready_at: row.ready_at, done_at: row.done_at, payment_state: row.payment_state, rider_id: row.rider_id,
-  pending_approval: row.pending_approval, order_reference: row.order_reference, customer_id: row.customer_id, live_version: row.live_version,
+  pending_approval: row.pending_approval, order_reference: row.order_reference, customer_id: row.customer_id,
+  waiter_id: row.waiter_id, waiter_name: row.waiter_name, covers: row.covers, live_version: row.live_version,
 });
 
 /** The extra header fields of the order detail. */
@@ -123,11 +125,11 @@ export async function readOrderRow(db: Db, id: string): Promise<PosOrderRow> {
 
 /**
  * The department ticket card (6.11 reference statement): token, order type and
- * table; lines with size, deal and part, add-on names and instruction; no price,
+ * table (Mahir 1.4: + waiter name and covers); lines with size, deal and part, add-on names and instruction; no price,
  * no customer name, phone or address.
  */
 const CARD_SELECT = `SELECT t.id, o.id AS order_id, o.order_number::text AS order_number, o.token_no, o.order_type, o.order_reference,
-  tb.name AS table_name,
+  tb.name AS table_name, w.name AS waiter_name, o.covers::int AS covers,
   t.department_id, d.name AS department_name, t.batch_no, t.status, o.kitchen_status = 'DONE' AS order_done,
   ${ts('t.created_at')} AS sent_at, ${ts('t.ready_at')} AS ready_at,
   (SELECT jsonb_agg(jsonb_build_object(
@@ -155,12 +157,13 @@ const CARD_SELECT = `SELECT t.id, o.id AS order_id, o.order_number::text AS orde
 FROM kds_ticket t
 JOIN pos_order o ON o.id = t.order_id
 JOIN pos_department d ON d.id = t.department_id
-LEFT JOIN pos_table tb ON tb.id = o.pos_table_id`;
+LEFT JOIN pos_table tb ON tb.id = o.pos_table_id
+LEFT JOIN pos_waiter w ON w.id = o.waiter_id`;
 
 interface CardDb extends Omit<KdsTicket, 'order_number' | 'lines'> { order_number: string; lines: KdsTicketLine[] | null }
 const toCard = (row: CardDb): KdsTicket => ({
   id: row.id, order_id: row.order_id, order_number: Number(row.order_number), token_no: row.token_no, order_type: row.order_type,
-  order_reference: row.order_reference, table_name: row.table_name, department_id: row.department_id, department_name: row.department_name, batch_no: row.batch_no,
+  order_reference: row.order_reference, table_name: row.table_name, waiter_name: row.waiter_name, covers: row.covers, department_id: row.department_id, department_name: row.department_name, batch_no: row.batch_no,
   status: row.status, order_done: row.order_done, sent_at: row.sent_at, ready_at: row.ready_at, cancel_alert: row.cancel_alert,
   lines: row.lines ?? [], live_version: row.live_version,
 });

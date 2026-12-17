@@ -127,9 +127,10 @@ export const priceHistoryQuerySchema = z.object({
   { message: 'Give exactly one of size_id, addon_id or item_id', path: ['size_id'] });
 export type PriceHistoryQuery = z.infer<typeof priceHistoryQuerySchema>;
 
-/* ---------- departments, counters, tables, categories ---------- */
+/* ---------- departments, counters, tables, waiters, categories ---------- */
 
-export const SETUP_NAME_MAX = { DEPARTMENT: 60, COUNTER: 40, TABLE: 40 } as const;
+/** Mahir parity 1.4 (contract 3, 5.1): waiters are a setup list like tables (names only, no login). */
+export const SETUP_NAME_MAX = { DEPARTMENT: 60, COUNTER: 40, TABLE: 40, WAITER: 40 } as const;
 export type SetupKind = keyof typeof SETUP_NAME_MAX;
 
 export const setupCreateSchema = (kind: SetupKind) => z.object({

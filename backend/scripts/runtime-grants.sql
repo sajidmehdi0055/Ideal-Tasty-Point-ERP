@@ -420,3 +420,11 @@ GRANT INSERT (customer_id) ON pos_order TO :"runtime_role";
 GRANT INSERT (order_reference) ON pos_order TO :"runtime_role";
 GRANT INSERT (car_service_enabled), UPDATE (car_service_enabled) ON pos_setting TO :"runtime_role";
 GRANT EXECUTE ON FUNCTION pos_order_delivery_like(text) TO :"runtime_role";
+
+-- Mahir parity slice 1.4 (migration 202612250010_pos_waiter_covers,
+-- docs/engineering/mahir-1.4-waiter-covers-contract.md 4.5). Waiters are a POS
+-- setup list like tables (pos.setup); switched off, never deleted. An order's
+-- waiter and covers are set at insert and changed with "Add items" (guarded).
+GRANT SELECT ON pos_waiter TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, sort_order), UPDATE (name, sort_order, active) ON pos_waiter TO :"runtime_role";
+GRANT INSERT (waiter_id, covers), UPDATE (waiter_id, covers) ON pos_order TO :"runtime_role";

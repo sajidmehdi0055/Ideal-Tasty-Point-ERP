@@ -15,17 +15,22 @@ import { menuWrite, setupWrite, Unchanged } from './menu-write.js';
 
 type Db = Pick<PoolClient, 'query'>;
 
-const TABLE: Record<SetupKind, string> = { DEPARTMENT: 'pos_department', COUNTER: 'pos_counter', TABLE: 'pos_table' };
+const TABLE: Record<SetupKind, string> = { DEPARTMENT: 'pos_department', COUNTER: 'pos_counter', TABLE: 'pos_table', WAITER: 'pos_waiter' };
+
+/** Mahir parity 1.4 (contract 5.1, 5.2): an unknown or another branch's waiter (setup and order). */
+export const waiterNotFound = () => new AppError(404, 'POS_WAITER_NOT_FOUND', 'Waiter not found');
 
 const notFound: Record<SetupKind, () => AppError> = {
   DEPARTMENT: () => new AppError(404, 'POS_DEPARTMENT_NOT_FOUND', 'Department not found'),
   COUNTER: () => new AppError(404, 'POS_COUNTER_NOT_FOUND', 'POS counter not found'),
   TABLE: () => new AppError(404, 'POS_TABLE_NOT_FOUND', 'Table not found'),
+  WAITER: () => waiterNotFound(),
 };
 const duplicate: Record<SetupKind, (existingId: string) => AppError> = {
   DEPARTMENT: existing_id => new AppError(409, 'DUPLICATE_DEPARTMENT_NAME', 'A department with this name already exists', { existing_id }),
   COUNTER: existing_id => new AppError(409, 'DUPLICATE_COUNTER_NAME', 'A POS counter with this name already exists', { existing_id }),
   TABLE: existing_id => new AppError(409, 'DUPLICATE_TABLE_NAME', 'A table with this name already exists', { existing_id }),
+  WAITER: existing_id => new AppError(409, 'DUPLICATE_WAITER_NAME', 'A waiter with this name already exists', { existing_id }),
 };
 /**
  * POS-2 (pos-2-contract.md 5.4): a department an active department screen
@@ -167,9 +172,9 @@ async function sameName(db: Db, table: string, branchId: string, name: string, e
 }
 
 /**
- * Departments, POS counters, tables (contract 5.4) and menu categories.
- * Department and category writes raise the menu version (they are part of
- * the selling menu); counter and table writes do not.
+ * Departments, POS counters, tables (contract 5.4), waiters (Mahir 1.4) and
+ * menu categories. Department and category writes raise the menu version (they
+ * are part of the selling menu); counter, table and waiter writes do not.
  */
 export class SetupStore {
   constructor(private readonly pool: Pool) {}

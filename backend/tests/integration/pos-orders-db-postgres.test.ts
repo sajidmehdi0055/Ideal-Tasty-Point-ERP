@@ -100,8 +100,10 @@ describe('order, line and ticket guards (2.2 parts 7 – 12)', () => {
       department_id, ticket_id, item_name, size_name, part_label, quantity, unit_price, line_total, status) VALUES `;
     const error = await refused(h.admin, [
       [`UPDATE pos_order_counter SET last_order_number = last_order_number + 1 WHERE branch_id = $1`, [BRANCH]],
-      [`INSERT INTO pos_order (id, branch_id, order_number, business_day_id, order_type, pos_counter_id, taken_by, items_total, token_no)
-        VALUES ($1, $2, (SELECT last_order_number FROM pos_order_counter WHERE branch_id = $2), $3, 'DINE_IN', $4, $5, 2000, NULL)`, [fresh, BRANCH, day, counter, h.users.Owner!.id]],
+      // Mahir 1.4: with its table (a dine-in order without one has a token), so the deal check at COMMIT is what refuses.
+      [`INSERT INTO pos_order (id, branch_id, order_number, business_day_id, order_type, pos_table_id, pos_counter_id, taken_by, items_total, token_no)
+        VALUES ($1, $2, (SELECT last_order_number FROM pos_order_counter WHERE branch_id = $2), $3, 'DINE_IN', $6, $4, $5, 2000, NULL)`,
+      [fresh, BRANCH, day, counter, h.users.Owner!.id, m.table]],
       [`INSERT INTO kds_ticket (id, branch_id, order_id, department_id, batch_no) VALUES ($1, $2, $3, $4, 1), ($5, $2, $3, $6, 1)`,
         [ticket, BRANCH, fresh, m.pizzaDept, drinkTicket, m.drinksDept]],
       [`${base} ($1, $2, $3, 1, 1, 'DEAL', NULL, $4, $5, NULL, NULL, NULL, 'Deal', 'Regular', NULL, 1, 2000, 2000, NULL)`, [dealLine, BRANCH, fresh, m.deal.id, m.deal.size]],

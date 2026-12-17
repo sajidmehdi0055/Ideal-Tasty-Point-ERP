@@ -25,6 +25,8 @@ const DUPLICATE_BY_KEY_CONSTRAINT: Readonly<Record<string, () => AppError>> = {
   menu_item_size_name_key_unique: DUPLICATE_BY_CONSTRAINT.menu_item_size_name_unique!,
   menu_addon_group_branch_name_key_unique: DUPLICATE_BY_CONSTRAINT.menu_addon_group_branch_name_unique!,
   menu_addon_name_key_unique: DUPLICATE_BY_CONSTRAINT.menu_addon_name_unique!,
+  // Mahir parity 1.4 (migration 202612250010): the waiter list has only the name-key index.
+  pos_waiter_branch_name_key_unique: () => new AppError(409, 'DUPLICATE_WAITER_NAME', 'A waiter with this name already exists'),
 };
 
 /** The DUPLICATE_* error of a unique violation on one of the POS-1 name / code indexes, else null. */

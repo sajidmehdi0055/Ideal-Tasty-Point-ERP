@@ -72,6 +72,8 @@ export interface PosOrderRow {
   order_reference: string | null;
   /** Mahir 1.3 (6.1, 7.3): the order's customer record (1.2), else null; the pay-later dialog reads the customer by it. */
   customer_id: string | null;
+  /** Mahir 1.4 (5.4): a dine-in order's waiter (id and name now) and covers, else null. */
+  waiter_id: string | null; waiter_name: string | null; covers: number | null;
   live_version: string;
 }
 
@@ -135,7 +137,10 @@ export interface KdsTicket {
   id: string; order_id: string; order_number: number; token_no: number | null; order_type: OrderType;
   /** Mahir 1.3 (6.4): the order's Reference / Token / Car no., else null. */
   order_reference: string | null;
-  table_name: string | null; department_id: string; department_name: string; batch_no: number;
+  table_name: string | null;
+  /** Mahir 1.4 (5.4): a dine-in order's waiter name and covers, else null. */
+  waiter_name: string | null; covers: number | null;
+  department_id: string; department_name: string; batch_no: number;
   status: TicketStatus; order_done: boolean; sent_at: string; ready_at: string | null;
   /** POS-5 (10.2): an unseen cancellation on one of its lines. */
   cancel_alert: boolean;
@@ -165,6 +170,8 @@ export interface PosStart {
   /** POS-3 (pos-3-contract.md 6.3): each counter with its open shift's cashier. */
   counters: { id: string; name: string; open_shift: { cashier_name: string } | null }[];
   tables: { id: string; name: string }[];
+  /** Mahir 1.4 (5.1): the branch's active waiters (sort order), as the tables. */
+  waiters: { id: string; name: string }[];
   late_after_minutes: number;
   /** Mahir 1.3 (6.3, D-8): the branch's Car Service switch (no setting row = false). */
   car_service_enabled: boolean;

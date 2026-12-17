@@ -49,7 +49,7 @@ const getOrder = async (id: string) => (await h.ok('Owner', 'GET', `/api/pos/ord
 /** The PosOrderRow fields (6.2) of the order detail. */
 const ROW_KEYS = ['id', 'order_number', 'business_day_id', 'token_no', 'order_type', 'table_name', 'customer_name', 'counter_name', 'kitchen_status',
   'tickets_total', 'tickets_ready', 'items_total', 'created_at', 'ready_at', 'done_at', 'payment_state', 'rider_id', 'pending_approval',
-  'order_reference', 'customer_id', 'live_version'];
+  'order_reference', 'customer_id', 'waiter_id', 'waiter_name', 'covers', 'live_version'];
 const boardRow = async (orderId: string) => {
   const order = await getOrder(orderId);
   return Object.fromEntries(ROW_KEYS.map(k => [k, order[k]]));
@@ -182,9 +182,10 @@ describe('orders, department split and line content (plan points 1 – 3)', () =
     expect(wrongTotal.json()).toMatchObject({ error: 'MENU_CHANGED', expected_total: '1500.00', total: '1600.00', lines: [] });
   });
 
-  it('order types: dine-in needs a table and no customer (no token); delivery needs name, phone, address (gets a token); 400 otherwise', async () => {
+  it('order types: dine-in has no customer (with a table no token; Mahir 1.4: the table is optional); delivery needs name, phone, address (gets a token); 400 otherwise', async () => {
     const bad: Record<string, unknown>[] = [
-      { order_type: 'DINE_IN' },
+      // Mahir 1.4 (D-1): a dine-in order without a table is no longer refused (mahir-1.4-waiter-covers.test.ts); a table on takeaway is.
+      { order_type: 'TAKEAWAY', pos_table_id: m.table },
       { order_type: 'DINE_IN', pos_table_id: m.table, customer_name: 'X' },
       { order_type: 'DELIVERY', customer_name: 'X', customer_phone: '03001234567' },
       { order_type: 'TAKEAWAY', delivery_address: 'Street 1' },
@@ -433,7 +434,9 @@ describe('Ready, take back, add items (plan points 4, 5) and live data', () => {
       // POS-5 (pos-5-contract.md 10.1): + pending_approval, the longest kind.
       rider_id: randomUUID(), pending_approval: 'DISCOUNT',
       // Mahir 1.3 (6.4): + the reference at its maximum and the customer id.
-      order_reference: 'ر'.repeat(30), customer_id: randomUUID(), live_version: '9223372036854775807',
+      order_reference: 'ر'.repeat(30), customer_id: randomUUID(),
+      // Mahir 1.4 (5.4): + the waiter at its maximum name and the most covers.
+      waiter_id: randomUUID(), waiter_name: 'و'.repeat(40), covers: 99, live_version: '9223372036854775807',
     });
     const size = (await h.admin.query(`SELECT octet_length(($1::jsonb || jsonb_build_object('live_version', '9223372036854775807'))::text) AS n`,
       [JSON.stringify(worst)])).rows[0].n;

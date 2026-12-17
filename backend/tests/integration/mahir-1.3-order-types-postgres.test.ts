@@ -6,7 +6,7 @@ import { Pool, type PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BRANCH, createHarness, uniq } from './helpers/pos2-harness.js';
 import { ITEM, key, pos3, type Menu, type Methods } from './helpers/pos3-fixtures.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 
 /**
  * Mahir parity slice 1.3 on real PostgreSQL (docs/engineering/mahir-1.3-order-types-contract.md 3, 6, 7, 10): Market
@@ -15,6 +15,7 @@ import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/
  * Real login, the shipped runtime-grants.sql, the real CLI migration.
  */
 const h = createHarness('mahir13');
+const LAST_13 = '202612240010_pos_order_types_reference';
 const f = pos3(h);
 let m: Menu;
 let methods: Methods;
@@ -373,6 +374,8 @@ describe('migration 202612240010 Down', () => {
       await runAuthoritativeMigrate(connectionString, schema, undefined, mainDir);
       const before = await shape();
       await runAuthoritativeMigrate(connectionString, schema);
+      // Later slices (no data of their own) step back first, so the next Down is 1.3's.
+      await runAuthoritativeMigrateDownTo(connectionString, schema, LAST_13);
       const full = await shape();
       expect(full).not.toEqual(before);
       expect(full).toContain('A pos_order.order_reference');
@@ -382,7 +385,7 @@ describe('migration 202612240010 Down', () => {
       await admin.query(`UPDATE pos_setting SET car_service_enabled = false`);
       await runAuthoritativeMigrateDown(connectionString, schema);
       expect(await shape()).toEqual(before);
-      await runAuthoritativeMigrate(connectionString, schema);
+      await runAuthoritativeMigrate(connectionString, schema, LAST_13);
       expect(await shape()).toEqual(full);
     } finally {
       rmSync(mainDir, { recursive: true, force: true });
@@ -392,7 +395,10 @@ describe('migration 202612240010 Down', () => {
   }, 180_000);
 
   it('refuses while the harness schema holds Market Delivery orders and references', async () => {
+    // Later slices (no data of their own here) step back first, so the next Down is 1.3's; applied again after.
+    await runAuthoritativeMigrateDownTo(process.env.TEST_DATABASE_URL!, h.schema, LAST_13);
     await expect(runAuthoritativeMigrateDown(process.env.TEST_DATABASE_URL!, h.schema)).rejects.toThrow(/Rollback of slice 1.3 refused/);
     expect(await h.count(`SELECT count(*) AS n FROM information_schema.columns WHERE table_schema = $1 AND column_name = 'order_reference'`, [h.schema])).toBe(1);
+    await runAuthoritativeMigrate(process.env.TEST_DATABASE_URL!, h.schema);
   }, 60_000);
 });
