@@ -3,11 +3,11 @@ import type { Page } from '../../inventory/domain/paging.js';
 import type { CreateOrderInput } from '../domain/order-schemas.js';
 import type { PosOrder, PosOrderRow } from '../domain/order-types.js';
 import type {
-  BillSettingsInput, CollectionInput, CreditRequestsQuery, CustomerCreateInput, CustomerPatchInput, CustomersQuery, LedgerQuery,
+  AddressCreateInput, AddressPatchInput, BillSettingsInput, CollectionInput, CounterCustomerInput, CustomerLookupQuery, CreditRequestsQuery, CustomerCreateInput, CustomerPatchInput, CustomersQuery, LedgerQuery,
   MethodPatchInput, PaymentInput, ShiftsQuery, UnpaidQuery,
 } from '../domain/pay-schemas.js';
 import type {
-  Bill, BillSettings, Collection, CollectionReceipt, CreditRequest, CustomerRow, LedgerEntry, PaymentMethod, Receipt, ShiftDetail, ShiftSummary,
+  Bill, BillSettings, Collection, CollectionReceipt, CounterCustomer, CreditRequest, CustomerAddress, CustomerHistory, CustomerRow, LedgerEntry, PaymentMethod, Receipt, ShiftDetail, ShiftSummary,
 } from '../domain/pay-types.js';
 
 export interface RetryKey { key: string; hash: string }
@@ -49,6 +49,13 @@ export interface PosPaymentRepository {
   openingBalance(id: string, input: { amount: string; note: string }, auth: AuthContext): Promise<CustomerRow>;
   collect(id: string, input: CollectionInput, retry: RetryKey, auth: AuthContext):
     Promise<{ collection: Collection; receipt: CollectionReceipt; customer: CustomerRow; replay: boolean }>;
+  /* Mahir parity 1.2 (mahir-1.2-customer-address-contract.md 3, A1 – A6): the Counter's customer record and address book. */
+  lookupCustomers(query: CustomerLookupQuery, auth: AuthContext): Promise<{ items: CounterCustomer[] }>;
+  createCounterCustomer(input: CounterCustomerInput, auth: AuthContext): Promise<CounterCustomer>;
+  addresses(customerId: string, auth: AuthContext): Promise<{ items: CustomerAddress[] }>;
+  addAddress(customerId: string, input: AddressCreateInput, auth: AuthContext): Promise<CustomerAddress>;
+  updateAddress(customerId: string, addressId: string, patch: AddressPatchInput, auth: AuthContext): Promise<CustomerAddress>;
+  customerHistory(customerId: string, auth: AuthContext): Promise<CustomerHistory>;
 
   billSettings(auth: AuthContext): Promise<BillSettings>;
   putBillSettings(input: BillSettingsInput, auth: AuthContext): Promise<BillSettings>;

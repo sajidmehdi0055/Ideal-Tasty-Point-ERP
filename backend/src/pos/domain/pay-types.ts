@@ -62,7 +62,13 @@ export interface CreditRequest {
  */
 export type CreditRequestRef = Pick<CreditRequest, 'id' | 'request_number' | 'status'>;
 
-export interface CustomerRow {
+/** Mahir parity 1.2 (mahir-1.2-customer-address-contract.md 2.1, 3): the profile fields of a customer. */
+export interface CustomerProfile {
+  customer_type: 'INDIVIDUAL' | 'BUSINESS'; alt_phone: string | null; landline: string | null; email: string | null;
+  /** YYYY-MM-DD */
+  date_of_birth: string | null; city: string | null; ntn: string | null; blacklisted: boolean;
+}
+export interface CustomerRow extends CustomerProfile {
   id: string; name: string; phone: string; credit_allowed: boolean; credit_limit: Money; active: boolean;
   outstanding: Money; advance: Money;
   available_credit: Money;
@@ -70,6 +76,33 @@ export interface CustomerRow {
   opening_balance_allowed: boolean;
   note: string | null;
 }
+
+/* ---------- Counter address book (Mahir parity 1.2, contract 3) ---------- */
+
+export interface CustomerAddress {
+  id: string; label: 'GHAR' | 'DAFTAR' | 'DOOSRA'; address_text: string; landmark: string | null;
+  delivery_area_id: string | null; delivery_area_name: string | null; delivery_area_active: boolean | null;
+  active: boolean; created_at: string;
+}
+/** Orders of the customer, without the orders cancelled whole (Q-3 default). */
+export interface CustomerOrderStats { first_order_at: string | null; last_order_at: string | null; order_count: number }
+/** What the Counter sees of a customer: never a credit field. */
+export interface CounterCustomer extends CustomerProfile {
+  id: string; name: string; phone: string; note: string | null; active: boolean;
+  /** Active addresses, first address first. */
+  addresses: CustomerAddress[];
+  stats: CustomerOrderStats;
+}
+export interface HistoryOrderLine {
+  line_id: string; line_kind: 'ITEM' | 'DEAL' | 'DEAL_PART'; menu_item_id: string; menu_item_size_id: string; deal_part_id: string | null;
+  parent_line_id: string | null; item_name: string; size_name: string; quantity: number; unit_price: Money;
+  addons: { addon_id: string; name: string; unit_price: Money }[]; instruction: string | null;
+}
+export interface HistoryOrder {
+  order_id: string; order_number: number; created_at: string; order_type: OrderType; items_total: Money; cancelled_whole: boolean;
+  lines: HistoryOrderLine[];
+}
+export interface CustomerHistory { stats: CustomerOrderStats; last_orders: HistoryOrder[] }
 export interface LedgerEntry {
   entry_no: number; kind: 'OPENING' | 'CHARGE' | 'COLLECTION' | 'REVERSAL'; amount: Money;
   balance_after: Money;

@@ -194,8 +194,9 @@ describe('hand-over before Ready (B-3)', () => {
   it('B-3: a rider hand-over of 2 orders deducts both orders\' forced lines (one call)', async () => {
     const area = await h.deliveryAreaFixture();
     const rider = (await h.ok('Manager', 'POST', '/api/pos/riders', { name: uniq('Imran'), phone: '0300 1112223' })).json().id;
+    const sara = (await h.ok('Owner', 'POST', '/api/pos/customers', { name: 'Sara', phone: '0300 7654399', credit_allowed: false, credit_limit: '0' })).json().id;
     const delivery = (lines: unknown[], total: string) => ({ pos_counter_id: f.menu.counter, order_type: 'DELIVERY', menu_version: '1', expected_total: total, lines,
-      customer_name: 'Sara', customer_phone: '0300 7654321', delivery_address: 'House 1', ...area.fields });
+      customer_id: sara, delivery_address: 'House 1', ...area.fields });
     const orders: Json[] = [];
     for (const total of ['1600.00', '1600.00']) {
       const response = await h.call('Cashier', 'POST', '/api/pos/orders', delivery([ITEM(f.menu.pizza.large, 1, total)], total), { 'idempotency-key': key() });

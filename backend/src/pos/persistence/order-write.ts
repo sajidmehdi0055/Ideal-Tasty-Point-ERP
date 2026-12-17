@@ -179,6 +179,10 @@ export async function createOrderInTransaction(
   }
   // POS-4 (pos-4-contract.md 2.4 "Order create", 6.4): a delivery order's area (no lock; the guard re-checks) and its charge now.
   const area = body.order_type === 'DELIVERY' ? await readDeliveryAreaForOrder(client, branch, body) : null;
+  // Mahir parity 1.2 (contract 3 A9): the customer record of the order; its name and phone are the order's snapshot.
+  const customer = body.customer_id === undefined ? null : await readCustomerForOrder(client, branch, body.customer_id);
+  const customerName = customer ? customer.name : body.customer_name ?? null;
+  const customerPhone = customer ? customer.phone : body.customer_phone ?? null;
   // (2) the menu rows of the cart in one statement; every price from the menu.
   const menu = await readCartMenu(client, branch, cartReferences(body.lines));
   const cart = buildCart(body.lines, menu, { expectedTotal: body.expected_total, totalField: 'expected_total' });
@@ -201,13 +205,13 @@ export async function createOrderInTransaction(
   // (5) the order.
   const orderId = randomUUID();
   const inserted = (await client.query<{ created_at: string }>({
-    name: 'pos4-insert-order',
+    name: 'mahir12-insert-order',
     text: `INSERT INTO pos_order (id, branch_id, order_number, business_day_id, token_no, order_type, pos_table_id, customer_name, customer_phone,
-             delivery_address, pos_counter_id, taken_by, items_total, delivery_area_id, area_delivery_charge)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING ${ts('created_at')} AS created_at`,
+             delivery_address, pos_counter_id, taken_by, items_total, delivery_area_id, area_delivery_charge, customer_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING ${ts('created_at')} AS created_at`,
     values: [orderId, branch, orderNumber, day.id, tokenOrder ? day.last_token : null, body.order_type, body.pos_table_id ?? null,
-      body.customer_name ?? null, body.customer_phone ?? null, body.delivery_address ?? null, body.pos_counter_id, auth.userId, cart.total,
-      area?.id ?? null, area?.delivery_charge ?? '0.00'],
+      customerName, customerPhone, body.delivery_address ?? null, body.pos_counter_id, auth.userId, cart.total,
+      area?.id ?? null, area?.delivery_charge ?? '0.00', customer?.id ?? null],
   })).rows[0]!;
   markRecordLocked(client, 'POS_ORDER', orderId);
   // PKQ-41 (6.4): the cashier's change of the charge, right after the order insert (the order is locked by its own insert).
@@ -228,13 +232,14 @@ export async function createOrderInTransaction(
       table: body.order_type === 'DINE_IN' ? { id: refs.table!.id, name: tableName } : null,
       counter: { id: refs.counter.id, name: refs.counter.name }, items_total: cart.total, lines: auditLines(lines),
       ...(area ? { delivery_area: { id: area.id, name: area.name }, area_delivery_charge: area.delivery_charge } : {}),
+      ...(customer ? { customer_id: customer.id } : {}),
     },
   });
 
   // The answer and the live rows, from the save's own data (no re-read).
   const row: PosOrderRow = {
     id: orderId, order_number: Number(orderNumber), business_day_id: day.id, token_no: tokenOrder ? day.last_token : null,
-    order_type: body.order_type, table_name: tableName, customer_name: body.customer_name ?? null, counter_name: refs.counter.name,
+    order_type: body.order_type, table_name: tableName, customer_name: customerName, counter_name: refs.counter.name,
     kitchen_status: 'IN_KITCHEN', tickets_total: tickets.length, tickets_ready: 0, items_total: cart.total,
     created_at: inserted.created_at, ready_at: null, done_at: null, payment_state: 'UNPAID', rider_id: null, pending_approval: null, live_version: '0',
   };
@@ -258,7 +263,7 @@ export async function createOrderInTransaction(
   const figures = await readOrderFigures(client, orderId);
   return {
     order: {
-      ...row, pos_table_id: body.pos_table_id ?? null, pos_counter_id: body.pos_counter_id, customer_phone: body.customer_phone ?? null,
+      ...row, pos_table_id: body.pos_table_id ?? null, pos_counter_id: body.pos_counter_id, customer_phone: customerPhone,
       delivery_address: body.delivery_address ?? null, taken_by: auth.userId, taken_by_name: refs.user_name ?? '', done_by_name: null,
       last_batch_no: 1, lines: orderLines, tickets: orderTickets, bill: null, credit_request: null,
       delivery_area: area ? { id: area.id, name: area.name, name_ur: area.name_ur } : null,
@@ -339,6 +344,16 @@ export function rowOf(order: PosOrder): PosOrderRow {
  * a lock (review MINOR-2: an edit committed meanwhile is mapped from the guard,
  * mapDeliveryAreaRace); 404 / 409 before anything is written.
  */
+/** The order's customer (contract 3 A9): another branch's or an unknown id is "not found"; a blacklisted one is allowed (PKQ-44). */
+async function readCustomerForOrder(client: PoolClient, branchId: string, customerId: string): Promise<{ id: string; name: string; phone: string }> {
+  const customer = (await client.query<{ id: string; name: string; phone: string; active: boolean }>({
+    name: 'mahir12-order-customer', text: 'SELECT id, name, phone, active FROM pos_customer WHERE id = $1 AND branch_id = $2', values: [customerId, branchId],
+  })).rows[0];
+  if (!customer) throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Customer not found');
+  if (!customer.active) throw new AppError(409, 'CUSTOMER_INACTIVE', `${customer.name} is switched off; choose another customer`);
+  return customer;
+}
+
 async function readDeliveryAreaForOrder(client: PoolClient, branchId: string, body: CreateOrderInput): Promise<DeliveryArea> {
   const area = (await client.query<DeliveryArea>({
     name: 'pos4-order-area', text: `SELECT ${AREA_COLUMNS} FROM pos_delivery_area WHERE id = $1 AND branch_id = $2`, values: [body.delivery_area_id, branchId],

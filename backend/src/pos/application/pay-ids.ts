@@ -11,5 +11,6 @@ export const orderId = (id: unknown) => parsed(id) ?? (() => { throw new AppErro
 export const billId = (id: unknown) => parsed(id) ?? (() => { throw new AppError(404, 'POS_BILL_NOT_FOUND', 'Bill not found'); })();
 export const shiftId = (id: unknown) => parsed(id) ?? (() => { throw new AppError(404, 'POS_SHIFT_NOT_FOUND', 'Shift not found'); })();
 export const customerId = (id: unknown) => parsed(id) ?? (() => { throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Customer not found'); })();
+export const addressId = (id: unknown) => parsed(id) ?? (() => { throw new AppError(404, 'ADDRESS_NOT_FOUND', 'Address not found'); })();
 export const methodId = (id: unknown) => parsed(id) ?? (() => { throw new AppError(404, 'PAYMENT_METHOD_NOT_FOUND', 'Payment method not found'); })();
 export const creditRequestId = (id: unknown) => parsed(id) ?? (() => { throw new AppError(404, 'CREDIT_REQUEST_NOT_FOUND', 'Credit request not found'); })();

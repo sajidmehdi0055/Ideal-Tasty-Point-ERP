@@ -2,11 +2,20 @@ import { requirePermission } from '../../auth/context.js';
 import type { Page } from '../../inventory/domain/paging.js';
 import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
 import {
-  collectionSchema, customerCreateSchema, customerPatchSchema, customersQuerySchema, ledgerQuerySchema, openingBalanceSchema,
+  addressCreateSchema, addressPatchSchema, collectionSchema, counterCustomerSchema, customerCreateSchema, customerLookupSchema, customerPatchSchema, customersQuerySchema, ledgerQuerySchema, openingBalanceSchema,
 } from '../domain/pay-schemas.js';
-import type { Collection, CollectionReceipt, CreditRequest, CustomerRow, LedgerEntry } from '../domain/pay-types.js';
+import type {
+  Collection, CollectionReceipt, CounterCustomer, CreditRequest, CustomerAddress, CustomerHistory, CustomerRow, LedgerEntry,
+} from '../domain/pay-types.js';
 import type { PosPaymentRepository } from './payment-repository.js';
-import { customerId } from './pay-ids.js';
+import { addressId, customerId } from './pay-ids.js';
+import { requireAllPermissions } from './pos-permissions.js';
+
+/**
+ * Who may add a customer or an address at the Counter (mahir-1.2 contract 5, Q-1 option a: whoever takes orders and
+ * sees customers; no credit, no editing of existing customers). The one place to change if the owner answers otherwise.
+ */
+export const COUNTER_CUSTOMER_ADD: readonly [string, ...string[]] = ['pos.order.create', 'customer.view'];
 
 /** Customers, credit ledger, opening balance and collection (docs/engineering/pos-3-contract.md 6.8; PKQ-08, PKQ-33, PKQ-34, PKQ-38). */
 export class CustomerService {
@@ -37,6 +46,41 @@ export class CustomerService {
     const auth = requirePermission(context, 'customer.credit.manage');
     const customer = customerId(id);
     return this.repository.updateCustomer(customer, customerPatchSchema.parse(body), auth);
+  }
+
+  /* ---------- Counter (Mahir parity 1.2, contract 3 A1 – A6) ---------- */
+
+  lookup(context: unknown, query: unknown): Promise<{ items: CounterCustomer[] }> {
+    const auth = requirePermission(context, 'customer.view');
+    return this.repository.lookupCustomers(customerLookupSchema.parse(query ?? {}), auth);
+  }
+
+  createAtCounter(context: unknown, body: unknown): Promise<CounterCustomer> {
+    const auth = requireAllPermissions(context, COUNTER_CUSTOMER_ADD);
+    return this.repository.createCounterCustomer(counterCustomerSchema.parse(body), auth);
+  }
+
+  addresses(context: unknown, id: unknown): Promise<{ items: CustomerAddress[] }> {
+    const auth = requirePermission(context, 'customer.view');
+    return this.repository.addresses(customerId(id), auth);
+  }
+
+  addAddress(context: unknown, id: unknown, body: unknown): Promise<CustomerAddress> {
+    const auth = requireAllPermissions(context, COUNTER_CUSTOMER_ADD);
+    const customer = customerId(id);
+    return this.repository.addAddress(customer, addressCreateSchema.parse(body), auth);
+  }
+
+  updateAddress(context: unknown, id: unknown, address: unknown, body: unknown): Promise<CustomerAddress> {
+    const auth = requirePermission(context, 'customer.credit.manage');
+    const customer = customerId(id);
+    const target = addressId(address);
+    return this.repository.updateAddress(customer, target, addressPatchSchema.parse(body), auth);
+  }
+
+  history(context: unknown, id: unknown): Promise<CustomerHistory> {
+    const auth = requireAllPermissions(context, ['customer.view', 'pos.order.view']);
+    return this.repository.customerHistory(customerId(id), auth);
   }
 
   openingBalance(context: unknown, id: unknown, body: unknown): Promise<CustomerRow> {

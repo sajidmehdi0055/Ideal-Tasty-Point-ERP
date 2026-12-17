@@ -205,9 +205,12 @@ describe('orders, department split and line content (plan points 1 – 3)', () =
     expect((await card(dineIn.tickets[0].id))).toMatchObject({ order_type: 'DINE_IN', table_name: dineIn.table_name, token_no: null });
     // POS-4 (pos-4-contract.md 16 item 6): a delivery order names its delivery area.
     const area = await h.deliveryAreaFixture();
+    // Mahir parity 1.2 (contract 3 A9): a delivery order names its customer record; the name and phone are copied from it.
+    const sara = (await h.ok('Owner', 'POST', '/api/pos/customers', { name: 'Sara', phone: '+92 300 1234567', credit_allowed: false, credit_limit: '0' })).json();
     const delivery = await created('Cashier', takeaway([ITEM(m.mango.size, 1, '300.00')], '300.00', {
-      order_type: 'DELIVERY', customer_name: 'Sara', customer_phone: '+92 300 1234567', delivery_address: 'House 1, Street 2', ...area.fields,
+      order_type: 'DELIVERY', customer_id: sara.id, delivery_address: 'House 1, Street 2', ...area.fields,
     }));
+    expect([delivery.customer_name, delivery.customer_phone]).toEqual(['Sara', '+92 300 1234567']);
     expect(delivery.token_no).toBeGreaterThan(0);
     expect(delivery.delivery_address).toBe('House 1, Street 2');
     expectNoCustomerOrMoney(await card(delivery.tickets[0].id), 'delivery card');

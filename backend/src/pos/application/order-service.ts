@@ -5,7 +5,7 @@ import { SlidingWindowLimiter } from '../../http/session-rate-limit.js';
 import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
 import type { Page } from '../../inventory/domain/paging.js';
 import {
-  addLinesSchema, availabilitySchema, boardQuerySchema, createOrderSchema, daysQuerySchema, doneSchema, lineIdsSchema,
+  addLinesSchema, availabilitySchema, requireDeliveryCustomer, boardQuerySchema, createOrderSchema, daysQuerySchema, doneSchema, lineIdsSchema,
   ordersQuerySchema, settingsSchema,
 } from '../domain/order-schemas.js';
 import type { BusinessDay, KdsBoard, KdsTicket, PosOrder, PosOrderRow, PosStart } from '../domain/order-types.js';
@@ -72,7 +72,7 @@ export class OrderService {
   createOrder(context: unknown, body: unknown, keyHeader: string | string[] | undefined): Promise<OrderAnswer> {
     const auth = requirePermission(context, 'pos.order.create');
     const key = idempotencyKeyOf(keyHeader);
-    const input = createOrderSchema.parse(body);
+    const input = requireDeliveryCustomer(createOrderSchema.parse(body));
     // PKQ-41 (6.4): a change of the charge in the cart needs pos.delivery.charge.edit.
     if (input.delivery_charge_change) requirePermission(auth, 'pos.delivery.charge.edit');
     // POS-5 (5.2, O-17): an order discount with the order only for a holder of pos.discount.approve.

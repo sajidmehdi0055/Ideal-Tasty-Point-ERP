@@ -272,8 +272,10 @@ GRANT SELECT ON pos_payment_method, pos_customer, pos_shift, pos_doc_counter, po
   pos_customer_ledger, pos_payment_request, pos_credit_request, pos_credit_collection TO :"runtime_role";
 GRANT INSERT (id, branch_id, name, kind, reference_required, sort_order, active, created_by),
   UPDATE (name, reference_required, sort_order, active, updated_by) ON pos_payment_method TO :"runtime_role";
-GRANT INSERT (id, branch_id, name, phone, credit_allowed, credit_limit, note, active, created_by),
-  UPDATE (name, phone, credit_allowed, credit_limit, note, active, updated_by) ON pos_customer TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, phone, credit_allowed, credit_limit, note, active, created_by, customer_type, alt_phone, landline, email,
+  date_of_birth, city, ntn, blacklisted),
+  UPDATE (name, phone, credit_allowed, credit_limit, note, active, updated_by, customer_type, alt_phone, landline, email, date_of_birth, city,
+  ntn, blacklisted) ON pos_customer TO :"runtime_role";
 GRANT INSERT (id, branch_id, business_day_id, pos_counter_id, cashier_id, opening_float),
   UPDATE (status, expected_cash, counted_cash, cash_difference, close_note, closed_by, reviewed_by, review_note) ON pos_shift TO :"runtime_role";
 GRANT INSERT (branch_id, doc_kind, last_number), UPDATE (last_number) ON pos_doc_counter TO :"runtime_role";
@@ -401,3 +403,13 @@ GRANT INSERT (movement_id, branch_id, consumption_id, direction, item_id, locati
   ON sale_movement TO :"runtime_role";
 -- Contract 17 / 7.4: the day report's department links read menu_audit through this narrow function only.
 GRANT EXECUTE ON FUNCTION pos_day_stock_links(uuid, text) TO :"runtime_role";
+
+-- Mahir parity slice 1.2 (migration 202612230010_pos_customer_address_book,
+-- docs/engineering/mahir-1.2-customer-address-contract.md 2.5). The customer
+-- profile columns are in the POS-3 pos_customer line above; alt_phone_key is
+-- generated (no grant). Addresses: branch_id and customer_id only at insert;
+-- removed by active = false. An order's customer is set once, at insert.
+-- Stamped by triggers (no grant): created_at, updated_at. No DELETE or TRUNCATE.
+GRANT SELECT, INSERT (id, branch_id, customer_id, label, address_text, landmark, delivery_area_id, created_by),
+  UPDATE (label, address_text, landmark, delivery_area_id, active, updated_by) ON pos_customer_address TO :"runtime_role";
+GRANT INSERT (customer_id) ON pos_order TO :"runtime_role";

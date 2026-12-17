@@ -51,9 +51,14 @@ describe(`${MIGRATION} on a database with every migration`, () => {
     });
     const def = async (table: string, constraint: string) => (await one(
       `SELECT pg_get_constraintdef(c.oid) AS d FROM pg_constraint c WHERE c.conrelid = $1::regclass AND c.conname = $2`, [table, constraint]))?.d ?? '';
+    // Every migration, then back to this one: later migrations (no data of their own) do not change what is compared here.
+    const upToMigration = async () => {
+      await runAuthoritativeMigrate(connectionString, schema);
+      await runAuthoritativeMigrateDownTo(connectionString, schema, MIGRATION);
+    };
     try {
       await admin.query(`CREATE SCHEMA ${schema}`);
-      await runAuthoritativeMigrate(connectionString, schema);
+      await upToMigration();
       const latest = (await one('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 1')).name;
       expect(latest).toBe(MIGRATION);
       const full = await fingerprint(admin, schema);
@@ -95,7 +100,7 @@ describe(`${MIGRATION} on a database with every migration`, () => {
       await admin.query(`INSERT INTO user_permission_override (user_id, permission_code, effect, set_by) VALUES
         ($1, 'purchaser.po.view', 'GRANT', $1), ($1, 'item.view', 'DENY', $1)`, [manager]);
 
-      await runAuthoritativeMigrate(connectionString, schema);
+      await upToMigration();
       expect(await purchaserObjects()).toEqual({ tables: 0, sequences: 0, functions: 0, columns: 0, grants: 0 });
       expect(await one('SELECT role, active FROM app_user WHERE id = $1', [purchaser])).toEqual({ role: 'PURCHASER', active: true });
       expect(await count(`SELECT count(*) AS n FROM data_change WHERE entity_type LIKE 'PURCHASER\\_%'`)).toBe(0);
@@ -109,7 +114,7 @@ describe(`${MIGRATION} on a database with every migration`, () => {
       // Up / Down / Up on the same schema.
       await runAuthoritativeMigrateDown(connectionString, schema);
       expect(await fingerprint(admin, schema)).toEqual(withoutRemoval);
-      await runAuthoritativeMigrate(connectionString, schema);
+      await upToMigration();
       expect(await fingerprint(admin, schema)).toEqual(full);
 
       // Older slices still step back over it (their Downs need the PUR objects the Down recreates). PUR-1's own Down
@@ -117,7 +122,7 @@ describe(`${MIGRATION} on a database with every migration`, () => {
       await runAuthoritativeMigrateDownTo(connectionString, schema, '202612190010_purchaser_pur2');
       await runAuthoritativeMigrateDown(connectionString, schema);
       expect(await count(`SELECT count(*) AS n FROM pg_tables WHERE schemaname = $1 AND tablename LIKE 'purchaser\\_%'`, [schema])).toBe(6);
-      await runAuthoritativeMigrate(connectionString, schema);
+      await upToMigration();
       expect(await fingerprint(admin, schema)).toEqual(full);
     } finally {
       await admin.query(`DROP SCHEMA ${schema} CASCADE`);

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { boolParam } from '../../platform/validation/schemas.js';
-import { cursorParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText } from '../../inventory/domain/paging.js';
-import { createOrderSchema, freeText } from './order-schemas.js';
+import { cursorParam, dateParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText } from '../../inventory/domain/paging.js';
+import { createOrderSchema, freeText, requireDeliveryCustomer } from './order-schemas.js';
 import { idSchema, nameText, noRefused, normaliseMoney, refusedMessage } from './schemas.js';
 import { codePoints } from '../../platform/text/plain-text.js';
 
@@ -67,7 +67,7 @@ const payAndSendEnvelope = z.object({ payment: paymentSchema }).catchall(z.unkno
 export function parsePayAndSend(body: unknown) {
   const envelope = payAndSendEnvelope.parse(body);
   const { payment, ...order } = envelope;
-  return { order: createOrderSchema.parse(order), payment };
+  return { order: requireDeliveryCustomer(createOrderSchema.parse(order)), payment };
 }
 
 /* ---------- shifts (6.7) ---------- */
@@ -109,12 +109,43 @@ const phoneText = z.string().trim().regex(PHONE, 'phone: digits, spaces or "-", 
 const customerName = z.string().trim().min(1).max(60).refine(noRefused, refusedMessage('Name'))
   .refine(value => codePoints(value) <= 60, 'at most 60 characters');
 
+/* Mahir parity 1.2 (mahir-1.2-customer-address-contract.md 4): the profile fields of a customer, all optional. */
+export const CUSTOMER_TYPES = ['INDIVIDUAL', 'BUSINESS'] as const;
+/** An optional phone: trimmed; empty or null -> null (clears the field on a PATCH). */
+const optionalPhone = z.string().trim().transform(value => (value === '' ? null : value)).pipe(phoneText.nullable()).nullable().optional();
+const optionalEmail = z.string().trim().transform(value => (value === '' ? null : value))
+  .pipe(z.string().min(3).max(120).regex(/^[^@\s]+@[^@\s]+$/, 'email: one "@" and no spaces').refine(noRefused, refusedMessage('Email')).nullable())
+  .nullable().optional();
+const karachiToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const dateOfBirth = dateParam.refine(value => value >= '1900-01-01', 'date_of_birth: from 1900-01-01')
+  .refine(value => value <= karachiToday(), 'date_of_birth cannot be in the future').nullable().optional();
+const ntnText = z.string().trim().transform(value => (value === '' ? null : value))
+  .pipe(z.string().regex(/^[0-9A-Za-z-]{1,20}$/, 'ntn: 1 … 20 letters, digits or "-"').nullable()).nullable().optional();
+
+/** The profile fields (no default here, so a PATCH leaves an absent field unchanged). */
+const profileFields = {
+  customer_type: z.enum(CUSTOMER_TYPES).optional(),
+  alt_phone: optionalPhone,
+  landline: optionalPhone,
+  email: optionalEmail,
+  date_of_birth: dateOfBirth,
+  city: optionalNote(1, 60, 'City'),
+  ntn: ntnText,
+  note: optionalNote(3, 200, 'Note'),
+  blacklisted: z.boolean().optional(),
+};
+export type CustomerProfileInput = {
+  customer_type?: 'INDIVIDUAL' | 'BUSINESS' | undefined; alt_phone?: string | null | undefined; landline?: string | null | undefined;
+  email?: string | null | undefined; date_of_birth?: string | null | undefined; city?: string | null | undefined; ntn?: string | null | undefined;
+  note?: string | null | undefined; blacklisted?: boolean | undefined;
+};
+
 export const customerCreateSchema = z.object({
   name: customerName,
   phone: phoneText,
   credit_allowed: z.boolean(),
   credit_limit: moneyZeroCapped('Credit limit'),
-  note: optionalNote(3, 200, 'Note'),
+  ...profileFields,
 }).strict();
 export type CustomerCreateInput = z.infer<typeof customerCreateSchema>;
 
@@ -123,10 +154,46 @@ export const customerPatchSchema = z.object({
   phone: phoneText.optional(),
   credit_allowed: z.boolean().optional(),
   credit_limit: moneyZeroCapped('Credit limit').optional(),
-  note: optionalNote(3, 200, 'Note'),
   active: z.boolean().optional(),
+  ...profileFields,
 }).strict().refine(value => Object.values(value).some(field => field !== undefined), 'At least one editable field is required');
 export type CustomerPatchInput = z.infer<typeof customerPatchSchema>;
+
+/* ---------- Counter address book (Mahir parity 1.2, contract 3 – 4) ---------- */
+
+export const ADDRESS_LABELS = ['GHAR', 'DAFTAR', 'DOOSRA'] as const;
+export const addressCreateSchema = z.object({
+  label: z.enum(ADDRESS_LABELS),
+  address_text: requiredNote(1, 200, 'Address'),
+  landmark: optionalNote(1, 80, 'Landmark'),
+  delivery_area_id: idSchema.nullable().optional(),
+}).strict();
+export type AddressCreateInput = z.infer<typeof addressCreateSchema>;
+
+export const addressPatchSchema = z.object({
+  label: z.enum(ADDRESS_LABELS).optional(),
+  address_text: requiredNote(1, 200, 'Address').optional(),
+  landmark: optionalNote(1, 80, 'Landmark'),
+  delivery_area_id: idSchema.nullable().optional(),
+  active: z.boolean().optional(),
+}).strict().refine(value => Object.values(value).some(field => field !== undefined), 'At least one editable field is required');
+export type AddressPatchInput = z.infer<typeof addressPatchSchema>;
+
+/** A2: a customer added at the Counter. No credit fields and no `active` (strict: such a key is a 400). */
+export const counterCustomerSchema = z.object({
+  name: customerName,
+  phone: phoneText,
+  ...profileFields,
+  address: addressCreateSchema.optional(),
+}).strict();
+export type CounterCustomerInput = z.infer<typeof counterCustomerSchema>;
+
+/** A1: the Counter search by phone or name. */
+export const customerLookupSchema = z.object({
+  q: z.string().trim().min(2).max(60).refine(noRefused, refusedMessage('Search')),
+  limit: z.string().regex(/^[0-9]+$/, 'limit must be a positive integer').transform(Number).pipe(z.number().int().min(1).max(10)).default(8),
+}).strict();
+export type CustomerLookupQuery = z.infer<typeof customerLookupSchema>;
 
 export const openingBalanceSchema = z.object({ amount: moneyPositiveCapped('Opening balance'), note: requiredNote(3, 200, 'Note') }).strict();
 

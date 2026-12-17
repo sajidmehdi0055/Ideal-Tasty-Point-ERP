@@ -81,6 +81,16 @@ export function registerPosPaymentRoutes(app: FastifyInstance, repository: PosPa
     return reply.code(201).send({ collection: answer.collection, receipt: answer.receipt, customer: answer.customer });
   });
 
+  /* Counter customer record and address book (Mahir parity 1.2, contract 3 A1 – A6). Static paths win over /:id. */
+  app.get('/api/pos/customers/lookup', async request => customers.lookup(await auth(request), request.query));
+  app.post('/api/pos/customers/counter', async (request, reply) => reply.code(201).send(await customers.createAtCounter(await auth(request), request.body)));
+  app.get<IdParams>('/api/pos/customers/:id/addresses', async request => customers.addresses(await auth(request), request.params.id));
+  app.post<IdParams>('/api/pos/customers/:id/addresses', async (request, reply) =>
+    reply.code(201).send(await customers.addAddress(await auth(request), request.params.id, request.body)));
+  app.patch<{ Params: { id: string; addressId: string } }>('/api/pos/customers/:id/addresses/:addressId', async request =>
+    customers.updateAddress(await auth(request), request.params.id, request.params.addressId, request.body));
+  app.get<IdParams>('/api/pos/customers/:id/history', async request => customers.history(await auth(request), request.params.id));
+
   /* Bill settings and payment methods (6.9). */
   app.get('/api/pos/bill-settings', async request => settings.get(await auth(request)));
   app.put('/api/pos/bill-settings', async request => settings.put(await auth(request), request.body));

@@ -19,6 +19,7 @@ export function pos3(h: Harness) {
   let methods: Methods;
   /** POS-4: the fixture delivery area (charge 0) every DELIVERY order of these tests names. */
   let area: { delivery_area_id: string; expected_delivery_charge: string };
+  let deliveryCustomer: string;
 
   /** The menu, three counters, the OPEN day (its start seeds the payment methods of a new branch) and the methods. */
   async function setUpMenu(): Promise<{ m: Menu; methods: Methods }> {
@@ -32,6 +33,9 @@ export function pos3(h: Harness) {
     m = { ...base, burger: burger.sizes[0].id as string, counter2, counter3 };
     await h.ok('Owner', 'POST', '/api/pos/days/start', {});
     area = (await h.deliveryAreaFixture()).fields as typeof area;
+    // Mahir parity 1.2 (contract 3 A9): every DELIVERY order of these tests names this customer (no credit).
+    deliveryCustomer = (await h.ok('Owner', 'POST', '/api/pos/customers', { name: 'Sara', phone: '0300 7654321', credit_allowed: false, credit_limit: '0' }))
+      .json().id as string;
     return { m, methods: await readMethods() };
   }
 
@@ -49,7 +53,7 @@ export function pos3(h: Harness) {
     ({ pos_counter_id: counter, order_type: 'DINE_IN', pos_table_id: m.table, menu_version: '1', expected_total: total, lines });
   const delivery = (lines: unknown[], total: string, counter = m.counter) => ({
     pos_counter_id: counter, order_type: 'DELIVERY', menu_version: '1', expected_total: total, lines,
-    customer_name: 'Sara', customer_phone: '0300 7654321', delivery_address: 'House 1, Street 2', ...area,
+    customer_id: deliveryCustomer, delivery_address: 'House 1, Street 2', ...area,
   });
   /** One burger (850). */
   const burger = (n = 1) => [ITEM(m.burger, n, `${850 * n}.00`)];
@@ -107,5 +111,6 @@ export function pos3(h: Harness) {
   return {
     setUpMenu, readMethods, takeaway, dineIn, delivery, burger, seventeen, cash, card, credit, payment, payAndSend, paid, send, payLater,
     openShift, currentShift, closeOwnShift, customer, customerRow, drainOutbox, m: () => m, methods: () => methods,
+    deliveryCustomer: () => deliveryCustomer,
   };
 }

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { cursorParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText } from '../../inventory/domain/paging.js';
+import { AppError } from '../../errors.js';
 import { idSchema, normaliseMoney } from './schemas.js';
 
 export { stripVariationSelectors, freeText } from '../../platform/text/plain-text.js';
@@ -77,6 +78,12 @@ export const createOrderSchema = z.object({
   menu_version: z.string().regex(/^[0-9]{1,19}$/, 'menu_version: the selling menu version'),
   expected_total: shownMoney,
   lines: cartLines,
+  /**
+   * Mahir parity 1.2 (mahir-1.2-customer-address-contract.md 3 A9): the customer record of a takeaway or delivery
+   * order (required for DELIVERY: 422 CUSTOMER_REQUIRED, see requireDeliveryCustomer). With it the server copies
+   * the name and phone from the record, so customer_name / customer_phone are not sent.
+   */
+  customer_id: idSchema.optional(),
   /** POS-4 (6.4): required for DELIVERY, refused for other types. */
   delivery_area_id: idSchema.optional(),
   expected_delivery_charge: deliveryMoney.optional(),
@@ -107,17 +114,18 @@ export const createOrderSchema = z.object({
   const has = (field: unknown) => field !== undefined && field !== null;
   if (value.order_type === 'DINE_IN') {
     if (!has(value.pos_table_id)) issue('pos_table_id', 'A dine-in order needs a table');
-    for (const field of ['customer_name', 'customer_phone', 'delivery_address'] as const) {
+    for (const field of ['customer_name', 'customer_phone', 'delivery_address', 'customer_id'] as const) {
       if (has(value[field])) issue(field, 'A dine-in order has no customer details');
     }
   } else {
     if (has(value.pos_table_id)) issue('pos_table_id', 'Only a dine-in order has a table');
     if (value.order_type === 'TAKEAWAY' && has(value.delivery_address)) issue('delivery_address', 'A takeaway order has no delivery address');
-    if (value.order_type === 'DELIVERY') {
-      for (const field of ['customer_name', 'customer_phone', 'delivery_address'] as const) {
-        if (!has(value[field])) issue(field, 'A delivery order needs the customer name, phone and address');
+    if (has(value.customer_id)) {
+      for (const field of ['customer_name', 'customer_phone'] as const) {
+        if (has(value[field])) issue(field, 'With customer_id the name and phone are taken from the customer record');
       }
     }
+    if (value.order_type === 'DELIVERY' && !has(value.delivery_address)) issue('delivery_address', 'A delivery order needs the delivery address');
   }
   // POS-4 (6.4): the delivery area and the charge the screen showed, for DELIVERY only.
   if (value.order_type === 'DELIVERY') {
@@ -134,6 +142,14 @@ export const createOrderSchema = z.object({
   }
 });
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;
+
+/** PKQ-44 default (mahir-1.2 contract 3 A9): every delivery order names a customer record; 422 otherwise. */
+export function requireDeliveryCustomer(input: CreateOrderInput): CreateOrderInput {
+  if (input.order_type === 'DELIVERY' && input.customer_id === undefined) {
+    throw new AppError(422, 'CUSTOMER_REQUIRED', 'A delivery order needs a customer: pick one or add one');
+  }
+  return input;
+}
 
 export const addLinesSchema = z.object({
   menu_version: z.string().regex(/^[0-9]{1,19}$/, 'menu_version: the selling menu version'),

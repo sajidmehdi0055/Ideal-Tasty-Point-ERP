@@ -47,7 +47,7 @@ const cash = (total: string) => ({ expected_bill_total: total, parts: [{ method_
 const delivery = (i: number) => ({
   pos_counter_id: m.counter, order_type: 'DELIVERY', menu_version: '1', expected_total: '300.00',
   lines: [{ kind: 'ITEM', size_id: m.mango.size, quantity: 1, expected_line_total: '300.00' }],
-  customer_name: 'Customer', customer_phone: '0300 7654321', delivery_address: `House ${i}, Street 2`,
+  customer_id: f.deliveryCustomer(), delivery_address: `House ${i}, Street 2`,
   delivery_area_id: areas[i % areas.length]!.id, expected_delivery_charge: '100',
 });
 async function inBatches<T>(count: number, size: number, make: (i: number) => Promise<T>): Promise<T[]> {

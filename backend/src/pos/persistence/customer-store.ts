@@ -27,7 +27,11 @@ const UNIQUE_VIOLATION = '23505';
 
 export const customerNotFound = () => new AppError(404, 'CUSTOMER_NOT_FOUND', 'Customer not found');
 
-const CUSTOMER_SELECT = `SELECT c.id, c.name, c.phone, c.credit_allowed, c.credit_limit::text AS credit_limit, c.active, c.note,
+/** Mahir parity 1.2 (contract 2.1): the profile columns of a customer, shared by the Customers screen and the Counter reads. */
+export const PROFILE_COLUMNS = `c.customer_type, c.alt_phone, c.landline, c.email, to_char(c.date_of_birth, 'YYYY-MM-DD') AS date_of_birth, c.city, c.ntn,
+  c.blacklisted`;
+
+const CUSTOMER_SELECT = `SELECT c.id, c.name, c.phone, c.credit_allowed, c.credit_limit::text AS credit_limit, c.active, c.note, ${PROFILE_COLUMNS},
   GREATEST(b.balance, 0)::numeric(14,2)::text AS outstanding, GREATEST(-b.balance, 0)::numeric(14,2)::text AS advance,
   (CASE WHEN c.active AND c.credit_allowed THEN GREATEST(c.credit_limit - b.balance, 0) ELSE 0 END)::numeric(14,2)::text AS available_credit,
   EXISTS (SELECT 1 FROM pos_customer_ledger l WHERE l.customer_id = c.id AND l.kind = 'OPENING') AS has_opening_balance,
@@ -42,23 +46,38 @@ export async function readCustomerRow(db: Db, branchId: string, id: string): Pro
   })).rows[0] ?? null;
 }
 
-export async function listCustomers(pool: Pool, branchId: string, query: CustomersQuery): Promise<Page<CustomerRow>> {
-  const search = query.search ?? null;
+/**
+ * The one customer search (Customers screen list and Counter lookup, mahir-1.2 contract 3 A1): digits match the start
+ * or end of the phone or the alternate phone (+92 / 0092 / 92 written as 0, like pos_phone_key); other text matches
+ * the name. `at` is the number of the first of its four parameters ($at search, digits, name pattern, phone start).
+ */
+export function customerSearch(search: string | null, at: number): { where: string; values: (string | null)[] } {
   const digits = search !== null && /^[+0-9 -]+$/.test(search) ? search.replace(/[^0-9]/g, '') : '';
   // The start of a phone typed with its country code: +92 / 0092 / 92 are written as 0, like pos_phone_key.
   const start = digits.startsWith('0092') ? `0${digits.slice(4)}` : digits.startsWith('92') ? `0${digits.slice(2)}` : digits;
+  const [q, d, name, first] = [at, at + 1, at + 2, at + 3].map(n => `$${n}`);
+  const phone = (column: string) => `${column} LIKE ${first}::text || '%' OR ${column} LIKE ${d} || '%' OR ${column} LIKE '%' || ${d}`;
+  return {
+    where: `(${q}::text IS NULL OR (${d}::text <> '' AND (${phone('c.phone_key')} OR ${phone('c.alt_phone_key')}))
+             OR (${d}::text = '' AND c.name ILIKE ${name}))`,
+    values: [search, digits, search === null ? null : likePattern(search), start],
+  };
+}
+
+const LIST_SEARCH = customerSearch(null, 2).where;
+
+export async function listCustomers(pool: Pool, branchId: string, query: CustomersQuery): Promise<Page<CustomerRow>> {
+  const search = customerSearch(query.search ?? null, 2);
   const cursor = query.cursor ?? null;
   const rows = (await readerFor(pool).query<CustomerRow & { sort_name: string }>({
-    name: 'pos3-customers',
+    name: 'mahir12-customers',
     text: `${CUSTOMER_SELECT.replace('SELECT c.id,', 'SELECT lower(c.name) AS sort_name, c.id,')}
-           WHERE c.branch_id = $1
-             AND ($2::text IS NULL OR ($3::text <> '' AND (c.phone_key LIKE $10::text || '%' OR c.phone_key LIKE $3 || '%' OR c.phone_key LIKE '%' || $3))
-                  OR ($3::text = '' AND c.name ILIKE $4))
-             AND ($5::boolean IS NULL OR c.credit_allowed = $5) AND ($6::boolean IS NULL OR c.active = $6)
-             AND ($7::text IS NULL OR (lower(c.name), c.id) > ($7::text, $8::uuid))
-           ORDER BY lower(c.name), c.id LIMIT $9`,
-    values: [branchId, search, digits, search === null ? null : likePattern(search), query.credit_allowed ?? null, query.active ?? null,
-      cursor?.[0] ?? null, cursor?.[1] ?? null, query.limit + 1, start],
+           WHERE c.branch_id = $1 AND ${LIST_SEARCH}
+             AND ($6::boolean IS NULL OR c.credit_allowed = $6) AND ($7::boolean IS NULL OR c.active = $7)
+             AND ($8::text IS NULL OR (lower(c.name), c.id) > ($8::text, $9::uuid))
+           ORDER BY lower(c.name), c.id LIMIT $10`,
+    values: [branchId, ...search.values, query.credit_allowed ?? null, query.active ?? null,
+      cursor?.[0] ?? null, cursor?.[1] ?? null, query.limit + 1],
   })).rows;
   return toPage(rows, query.limit, row => [row.sort_name, row.id], ({ sort_name: _s, ...row }) => { void _s; return row; });
 }
@@ -101,10 +120,13 @@ export async function customerDetail(pool: Pool, branchId: string, id: string): 
   return { ...row, ledger, pending_credit_requests: pending };
 }
 
-const duplicatePhone = async (db: Db, branchId: string, existingId: string) =>
-  new AppError(409, 'DUPLICATE_CUSTOMER_PHONE', 'A customer with this phone number already exists', { customer: await readCustomerRow(db, branchId, existingId) });
+/** Reads the existing customer a 409 DUPLICATE_CUSTOMER_PHONE carries (the Counter routes pass their own, credit-free reader). */
+export type CustomerReader = (db: Db, branchId: string, id: string) => Promise<unknown>;
 
-async function phoneOwner(db: Db, branchId: string, phone: string, exceptId: string | null): Promise<string | null> {
+export const duplicatePhone = async (db: Db, branchId: string, existingId: string, reader: CustomerReader = readCustomerRow) =>
+  new AppError(409, 'DUPLICATE_CUSTOMER_PHONE', 'A customer with this phone number already exists', { customer: await reader(db, branchId, existingId) });
+
+export async function phoneOwner(db: Db, branchId: string, phone: string, exceptId: string | null): Promise<string | null> {
   return (await db.query<{ id: string }>({
     name: 'pos3-customer-phone-owner',
     text: 'SELECT id FROM pos_customer WHERE branch_id = $1 AND phone_key = pos_phone_key($2) AND ($3::uuid IS NULL OR id <> $3)',
@@ -113,14 +135,15 @@ async function phoneOwner(db: Db, branchId: string, phone: string, exceptId: str
 }
 
 /** A lost race on the phone index (2.2 notes) -> 409 DUPLICATE_CUSTOMER_PHONE with the existing customer. */
-async function mapPhoneRace<T>(pool: Pool, branchId: string, phone: string | undefined, work: () => Promise<T>): Promise<T> {
+export async function mapPhoneRace<T>(pool: Pool, branchId: string, phone: string | undefined, work: () => Promise<T>,
+  reader: CustomerReader = readCustomerRow): Promise<T> {
   try {
     return await work();
   } catch (error) {
     if (phone !== undefined && typeof error === 'object' && error !== null && 'code' in error && error.code === UNIQUE_VIOLATION
       && 'constraint' in error && error.constraint === 'pos_customer_phone_unique') {
       const owner = await phoneOwner(pool, branchId, phone, null);
-      throw owner ? await duplicatePhone(pool, branchId, owner) : new AppError(409, 'DUPLICATE_CUSTOMER_PHONE', 'A customer with this phone number already exists');
+      throw owner ? await duplicatePhone(pool, branchId, owner, reader) : new AppError(409, 'DUPLICATE_CUSTOMER_PHONE', 'A customer with this phone number already exists');
     }
     throw error;
   }
@@ -128,22 +151,35 @@ async function mapPhoneRace<T>(pool: Pool, branchId: string, phone: string | und
 
 const auditFields = (row: CustomerRow) => ({
   name: row.name, phone: row.phone, credit_allowed: row.credit_allowed, credit_limit: row.credit_limit, note: row.note, active: row.active,
+  customer_type: row.customer_type, alt_phone: row.alt_phone, landline: row.landline, email: row.email, date_of_birth: row.date_of_birth,
+  city: row.city, ntn: row.ntn, blacklisted: row.blacklisted,
 });
 
+/**
+ * The insert of a new customer with its CREATE audit row, on the caller's transaction (Customers screen and Counter,
+ * mahir-1.2 contract 3 A2 / A8). 409 DUPLICATE_CUSTOMER_PHONE carries the existing customer read by `reader`.
+ */
+export async function insertCustomer(client: Db, auth: AuthContext, input: CustomerCreateInput, reader: CustomerReader = readCustomerRow): Promise<string> {
+  const owner = await phoneOwner(client, auth.branchId, input.phone, null);
+  if (owner) throw await duplicatePhone(client, auth.branchId, owner, reader);
+  const id = randomUUID();
+  await client.query({
+    name: 'mahir12-insert-customer',
+    text: `INSERT INTO pos_customer (id, branch_id, name, phone, credit_allowed, credit_limit, note, created_by, customer_type, alt_phone, landline,
+             email, date_of_birth, city, ntn, blacklisted)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+    values: [id, auth.branchId, input.name, input.phone, input.credit_allowed, input.credit_limit, input.note ?? null, auth.userId,
+      input.customer_type ?? 'INDIVIDUAL', input.alt_phone ?? null, input.landline ?? null, input.email ?? null, input.date_of_birth ?? null,
+      input.city ?? null, input.ntn ?? null, input.blacklisted ?? false],
+  });
+  const row = (await readCustomerRow(client, auth.branchId, id))!;
+  await appendMoneyAudit(client, auth, { entityType: 'CUSTOMER', entityId: id, action: 'CREATE', before: null, after: auditFields(row) });
+  return id;
+}
+
 export async function createCustomer(pool: Pool, auth: AuthContext, input: CustomerCreateInput): Promise<CustomerRow> {
-  return mapPhoneRace(pool, auth.branchId, input.phone, () => withRetriedTransaction(pool, async client => {
-    const owner = await phoneOwner(client, auth.branchId, input.phone, null);
-    if (owner) throw await duplicatePhone(client, auth.branchId, owner);
-    const id = randomUUID();
-    await client.query({
-      name: 'pos3-insert-customer',
-      text: `INSERT INTO pos_customer (id, branch_id, name, phone, credit_allowed, credit_limit, note, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      values: [id, auth.branchId, input.name, input.phone, input.credit_allowed, input.credit_limit, input.note ?? null, auth.userId],
-    });
-    const row = (await readCustomerRow(client, auth.branchId, id))!;
-    await appendMoneyAudit(client, auth, { entityType: 'CUSTOMER', entityId: id, action: 'CREATE', before: null, after: auditFields(row) });
-    return row;
-  }));
+  return mapPhoneRace(pool, auth.branchId, input.phone, () => withRetriedTransaction(pool, async client =>
+    (await readCustomerRow(client, auth.branchId, await insertCustomer(client, auth, input)))!));
 }
 
 /**
@@ -163,6 +199,13 @@ export async function updateCustomer(pool: Pool, auth: AuthContext, id: string, 
       name: patch.name ?? before.name, phone: patch.phone ?? before.phone, credit_allowed: patch.credit_allowed ?? before.credit_allowed,
       credit_limit: patch.credit_limit ?? before.credit_limit, note: patch.note === undefined ? before.note : patch.note,
       active: patch.active ?? before.active,
+      customer_type: patch.customer_type ?? before.customer_type, blacklisted: patch.blacklisted ?? before.blacklisted,
+      alt_phone: patch.alt_phone === undefined ? before.alt_phone : patch.alt_phone,
+      landline: patch.landline === undefined ? before.landline : patch.landline,
+      email: patch.email === undefined ? before.email : patch.email,
+      date_of_birth: patch.date_of_birth === undefined ? before.date_of_birth : patch.date_of_birth,
+      city: patch.city === undefined ? before.city : patch.city,
+      ntn: patch.ntn === undefined ? before.ntn : patch.ntn,
     };
     const changed = (Object.keys(next) as (keyof typeof next)[]).filter(key =>
       key === 'credit_limit' ? paisa(next.credit_limit) !== paisa(before.credit_limit) : next[key] !== before[key]);
@@ -172,9 +215,12 @@ export async function updateCustomer(pool: Pool, auth: AuthContext, id: string, 
       if (owner) throw await duplicatePhone(client, auth.branchId, owner);
     }
     await client.query({
-      name: 'pos3-update-customer',
-      text: `UPDATE pos_customer SET name = $2, phone = $3, credit_allowed = $4, credit_limit = $5, note = $6, active = $7, updated_by = $8 WHERE id = $1`,
-      values: [id, next.name, next.phone, next.credit_allowed, next.credit_limit, next.note, next.active, auth.userId],
+      name: 'mahir12-update-customer',
+      text: `UPDATE pos_customer SET name = $2, phone = $3, credit_allowed = $4, credit_limit = $5, note = $6, active = $7, updated_by = $8,
+               customer_type = $9, alt_phone = $10, landline = $11, email = $12, date_of_birth = $13, city = $14, ntn = $15, blacklisted = $16
+             WHERE id = $1`,
+      values: [id, next.name, next.phone, next.credit_allowed, next.credit_limit, next.note, next.active, auth.userId, next.customer_type,
+        next.alt_phone, next.landline, next.email, next.date_of_birth, next.city, next.ntn, next.blacklisted],
     });
     const after = (await readCustomerRow(client, auth.branchId, id))!;
     const creditStopped = (before.credit_allowed && !after.credit_allowed) || (before.active && !after.active);

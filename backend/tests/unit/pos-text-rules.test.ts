@@ -111,11 +111,11 @@ describe('order free text (S-MINOR-2)', () => {
     const parsed = createOrderSchema.parse(takeaway({ customer_name: ' ‌‏ ' }, '‎ '));
     expect(parsed.customer_name).toBeNull();
     expect(parsed.lines[0]!.kind === 'ITEM' && parsed.lines[0]!.instruction).toBeNull();
-    for (const field of ['customer_name', 'delivery_address']) {
-      const result = createOrderSchema.safeParse(delivery({ [field]: '‏ ‌' }));
-      expect(result.success, field).toBe(false);
-      expect(JSON.stringify(result.error?.issues)).toContain('needs the customer name, phone and address');
-    }
+    const result = createOrderSchema.safeParse(delivery({ delivery_address: '‏ ‌' }));
+    expect(result.success).toBe(false);
+    expect(JSON.stringify(result.error?.issues)).toContain('needs the delivery address');
+    // Mahir parity 1.2 (contract 3 A9): the name of a delivery order comes from its customer record (customer_id, else 422).
+    expect(createOrderSchema.parse(delivery({ customer_name: '‏ ‌' })).customer_name).toBeNull();
   });
 
   it('keeps real Urdu text and ordinary punctuation', () => {

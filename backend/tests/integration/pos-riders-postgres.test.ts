@@ -933,10 +933,11 @@ describe('review fixes (22)', () => {
     const area = (await h.ok('Broken', 'POST', '/api/pos/delivery-areas', { name: uniq('Area'), delivery_charge: '0', return_minutes: 30 })).json();
     const rider = (await h.ok('Broken', 'POST', '/api/pos/riders', { name: uniq('Rider'), phone: '0300 1110000' })).json().id;
     const version = (await h.admin.query(`SELECT version::text AS v FROM pos_menu_version WHERE branch_id = 'branch-broken'`)).rows[0].v;
+    const sara = (await h.ok('Broken', 'POST', '/api/pos/customers', { name: 'Sara', phone: '0300 7654321', credit_allowed: false, credit_limit: '0' })).json().id;
     const order = await f.send('Broken', {
       pos_counter_id: counter, order_type: 'DELIVERY', menu_version: version, expected_total: '500.00',
       lines: [{ kind: 'ITEM', size_id: item.sizes[0].id, quantity: 1, expected_line_total: '500.00' }],
-      customer_name: 'Sara', customer_phone: '0300 7654321', delivery_address: 'House 1, Street 2', delivery_area_id: area.id, expected_delivery_charge: '0.00',
+      customer_id: sara, delivery_address: 'House 1, Street 2', delivery_area_id: area.id, expected_delivery_charge: '0.00',
     });
     const slip = (await handed('Broken', rider, { order_ids: [order.id], confirm_not_ready: true })).slip;
     const answer = await received('Broken', rider, { handovers: [{ handover_id: slip.handovers[0].id }], change_slip_ids: [], expected_total: '500.00' });

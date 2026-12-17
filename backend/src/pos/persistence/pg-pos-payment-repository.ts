@@ -4,7 +4,7 @@ import { readerFor } from '../../inventory/persistence/transaction.js';
 import type { PosPaymentRepository, RetryKey } from '../application/payment-repository.js';
 import type { CreateOrderInput } from '../domain/order-schemas.js';
 import type {
-  BillSettingsInput, CollectionInput, CreditRequestsQuery, CustomerCreateInput, CustomerPatchInput, CustomersQuery, LedgerQuery,
+  AddressCreateInput, AddressPatchInput, BillSettingsInput, CollectionInput, CounterCustomerInput, CustomerLookupQuery, CreditRequestsQuery, CustomerCreateInput, CustomerPatchInput, CustomersQuery, LedgerQuery,
   MethodPatchInput, PaymentInput, ShiftsQuery, UnpaidQuery,
 } from '../domain/pay-schemas.js';
 import { createMethod, listMethods, patchMethod, putBillSettings, readBillSettings } from './bill-settings-store.js';
@@ -12,6 +12,7 @@ import { decideCreditRequest, getCreditRequest, listCreditRequests, withdrawCred
 import {
   collect, createCustomer, customerDetail, customerLedger, listCustomers, openingBalance, updateCustomer,
 } from './customer-store.js';
+import { addAddress, createCounterCustomer, customerHistory, listAddresses, lookupCustomers, updateAddress } from './customer-address-store.js';
 import { getBill, orderBill, payAndSend, payLater, reprintBill, unpaidOrders } from './pay-and-send.js';
 import { mapMenuRace } from './pg-pos-order-repository.js';
 import { cashEntry, closeShift, currentShift, getShift, listShifts, openShift, reviewShift } from './shift-sql.js';
@@ -48,6 +49,14 @@ export class PgPosPaymentRepository implements PosPaymentRepository {
   updateCustomer(id: string, patch: CustomerPatchInput, auth: AuthContext) { return updateCustomer(this.pool, auth, id, patch); }
   openingBalance(id: string, input: { amount: string; note: string }, auth: AuthContext) { return openingBalance(this.pool, auth, id, input); }
   collect(id: string, input: CollectionInput, retry: RetryKey, auth: AuthContext) { return collect(this.pool, auth, id, input, retry); }
+  lookupCustomers(query: CustomerLookupQuery, auth: AuthContext) { return lookupCustomers(this.pool, auth.branchId, query); }
+  createCounterCustomer(input: CounterCustomerInput, auth: AuthContext) { return createCounterCustomer(this.pool, auth, input); }
+  addresses(customerId: string, auth: AuthContext) { return listAddresses(this.pool, auth.branchId, customerId); }
+  addAddress(customerId: string, input: AddressCreateInput, auth: AuthContext) { return addAddress(this.pool, auth, customerId, input); }
+  updateAddress(customerId: string, addressId: string, patch: AddressPatchInput, auth: AuthContext) {
+    return updateAddress(this.pool, auth, customerId, addressId, patch);
+  }
+  customerHistory(customerId: string, auth: AuthContext) { return customerHistory(this.pool, auth.branchId, customerId); }
 
   billSettings(auth: AuthContext) { return readBillSettings(readerFor(this.pool), auth.branchId); }
   putBillSettings(input: BillSettingsInput, auth: AuthContext) { return putBillSettings(this.pool, auth, input); }

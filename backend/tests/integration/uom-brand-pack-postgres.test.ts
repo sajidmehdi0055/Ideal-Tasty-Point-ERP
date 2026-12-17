@@ -544,6 +544,7 @@ describe('S-02 base_uom migration safety refinement (real authoritative CLI comm
         '202612200010_pos_discounts_cancels_refunds',
         '202612210010_inventory_stock_from_sales',
         '202612220010_remove_purchaser',
+        '202612230010_pos_customer_address_book',
       ]);
 
       // Step i: confirm successful backfill, FK, preserved legacy text, Pack Variant structures, and valid Item behavior.
