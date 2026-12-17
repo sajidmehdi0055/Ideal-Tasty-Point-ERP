@@ -1,0 +1,104 @@
+import type { HistoryOrder, HistoryOrderLine, Money } from '../types';
+import { describeEntry, entryProblem, LINE_QUANTITY_MAX, newEntryKey, offeredAddons, type CartDealPartEntry, type CartEntry, type MenuIndex } from './cart';
+
+/**
+ * "Dobara order" (mahir-1.2-customer-address-contract.md 3, 6.5; PKQ-44): a
+ * past order's lines become a new cart at today's prices. No price logic is
+ * copied here: each entry's `seen` holds the old order's prices, so the cart's
+ * own "Price changed: old → new" note (cart.ts `describeEntry`) marks every
+ * line whose price differs today, and the cart total is today's menu. Items,
+ * sizes, add-ons or deals no longer on sale are left out and named.
+ */
+export interface RepeatResult {
+  entries: CartEntry[];
+  /** Lines whose price today differs from the old order. */
+  changed: number;
+  /** What was left out ("Pepsi", "Extra cheese on Chicken Tikka Pizza"). */
+  skipped: string[];
+}
+
+function lineName(line: HistoryOrderLine): string {
+  return line.size_name && line.size_name !== 'Regular' ? `${line.item_name} ${line.size_name}` : line.item_name;
+}
+
+function quantityOf(value: number): number {
+  return Math.min(LINE_QUANTITY_MAX, Math.max(1, Math.trunc(value)));
+}
+
+/** The add-ons still offered for these add-on groups; the others are named in `skipped`. */
+function keepAddons(line: HistoryOrderLine, groupIds: readonly string[], index: MenuIndex, skipped: string[]) {
+  const offered = new Set(offeredAddons(index, groupIds).flatMap(entry => entry.addons.map(addon => addon.id)));
+  const kept = line.addons.filter(addon => offered.has(addon.addon_id));
+  for (const addon of line.addons) if (!offered.has(addon.addon_id)) skipped.push(`${addon.name} on ${lineName(line)}`);
+  return kept;
+}
+
+function instructionOf(line: HistoryOrderLine): string {
+  return line.instruction ?? '';
+}
+
+/** The deal's parts: by `parent_line_id` when the lines carry their id, else the DEAL_PART lines right after the deal. */
+function partsOf(order: HistoryOrder, at: number): HistoryOrderLine[] {
+  const deal = order.lines[at]!;
+  if (deal.line_id) return order.lines.filter(line => line.line_kind === 'DEAL_PART' && line.parent_line_id === deal.line_id);
+  const parts: HistoryOrderLine[] = [];
+  for (let next = at + 1; next < order.lines.length && order.lines[next]!.line_kind === 'DEAL_PART'; next += 1) parts.push(order.lines[next]!);
+  return parts;
+}
+
+export function repeatOrder(order: HistoryOrder, index: MenuIndex): RepeatResult {
+  const entries: CartEntry[] = [];
+  const skipped: string[] = [];
+  order.lines.forEach((line, at) => {
+    if (line.line_kind === 'ITEM') {
+      const found = index.sizes.get(line.menu_item_size_id);
+      if (!found || found.item.id !== line.menu_item_id) {
+        skipped.push(lineName(line));
+        return;
+      }
+      const addons = keepAddons(line, found.item.addon_group_ids, index, skipped);
+      const seen: Record<string, Money> = { [`size:${line.menu_item_size_id}`]: line.unit_price };
+      for (const addon of addons) seen[`addon:${addon.addon_id}`] = addon.unit_price;
+      entries.push({
+        key: newEntryKey(),
+        kind: 'ITEM',
+        itemId: line.menu_item_id,
+        sizeId: line.menu_item_size_id,
+        addonIds: addons.map(addon => addon.addon_id),
+        instruction: instructionOf(line),
+        quantity: quantityOf(line.quantity),
+        seen,
+      });
+      return;
+    }
+    if (line.line_kind !== 'DEAL') return; // DEAL_PART lines are read with their deal
+    const deal = index.items.get(line.menu_item_id);
+    if (!deal || deal.kind !== 'DEAL') {
+      skipped.push(line.item_name);
+      return;
+    }
+    const seen: Record<string, Money> = { [`deal:${line.menu_item_id}`]: line.unit_price };
+    const parts: CartDealPartEntry[] = [];
+    for (const part of partsOf(order, at)) {
+      const option = deal.deal_parts?.find(candidate => candidate.id === part.deal_part_id)?.options.find(candidate => candidate.size_id === part.menu_item_size_id);
+      const addons = option ? keepAddons(part, option.addon_group_ids, index, skipped) : [];
+      for (const addon of addons) seen[`addon:${addon.addon_id}`] = addon.unit_price;
+      parts.push({
+        partId: part.deal_part_id ?? '',
+        sizeId: part.menu_item_size_id,
+        quantity: part.quantity,
+        addonIds: addons.map(addon => addon.addon_id),
+        instruction: instructionOf(part),
+      });
+    }
+    const entry: CartEntry = { key: newEntryKey(), kind: 'DEAL', itemId: line.menu_item_id, quantity: quantityOf(line.quantity), parts, seen };
+    // A deal whose parts or options changed cannot be rebuilt as it was (cart.ts `entryProblem`): left out, named.
+    if (entryProblem(entry, index) !== null) {
+      skipped.push(line.item_name);
+      return;
+    }
+    entries.push(entry);
+  });
+  const changed = entries.filter(entry => describeEntry(entry, index).priceNote !== null).length;
+  return { entries, changed, skipped };
+}

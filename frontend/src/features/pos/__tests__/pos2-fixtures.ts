@@ -1,5 +1,5 @@
 import { stubApi, type RouteHandler } from '../../catalog-settings/__tests__/fetch-routes';
-import type { BusinessDay, DeliveryArea, PosOrder, PosOrderRow, PosStart, SellingMenu } from '../types';
+import type { BusinessDay, CounterCustomer, DeliveryArea, PosOrder, PosOrderRow, PosStart, SellingMenu } from '../types';
 import { SELLING_MENU } from './fixtures';
 import { menuEtag } from './pos-fake-api';
 
@@ -137,6 +137,17 @@ export function json(body: unknown, status = 200, headers: Record<string, string
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
 }
 
+/** Mahir 1.2 (contract 3): a saved customer as the Counter's lookup (A1) answers it — no addresses, no orders yet. */
+export function counterCustomer(overrides: Partial<CounterCustomer> = {}): CounterCustomer {
+  return {
+    id: 'cu1', name: 'Ali Khan', phone: '0300 1234567', customer_type: 'INDIVIDUAL', alt_phone: null, landline: null, email: null,
+    date_of_birth: null, city: null, ntn: null, note: null, blacklisted: false, active: true, addresses: [],
+    stats: { first_order_at: null, last_order_at: null, order_count: 0 },
+    ...overrides,
+  };
+}
+export const ALI = counterCustomer();
+
 export function counterRoutes(routes: Record<string, RouteHandler> = {}): Record<string, RouteHandler> {
   return {
     'GET /api/pos/start': () => json(posStart()),
@@ -146,6 +157,11 @@ export function counterRoutes(routes: Record<string, RouteHandler> = {}): Record
       const sent = (init?.headers as Record<string, string> | undefined)?.['If-None-Match'];
       if (sent === etag) return new Response(null, { status: 304, headers: { ETag: etag } });
       return json(menuHolder.menu, 200, { ETag: etag, 'X-Menu-Version': menuHolder.menu.menu_version });
+    },
+    // Mahir 1.2 (A1): "Ali" or "0300" finds Ali Khan; anything else finds nobody.
+    'GET /api/pos/customers/lookup': ({ url }) => {
+      const q = (url.searchParams.get('q') ?? '').toLowerCase();
+      return json({ items: 'ali khan'.includes(q) || ALI.phone.replace(/\D/g, '').startsWith(q.replace(/\D/g, '') || '-') ? [ALI] : [] });
     },
     ...routes,
   };

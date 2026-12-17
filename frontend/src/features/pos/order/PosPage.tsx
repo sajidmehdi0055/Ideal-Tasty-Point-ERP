@@ -16,10 +16,13 @@ import { readSellingMenu, useSellingMenu } from '../menu-cache';
 import { describePosError } from '../messages';
 import type {
   AddLinesBody,
+  CounterCustomer,
   CreateOrderBody,
+  CustomerAddress,
   CreditRequest,
   DeliveryArea,
   HandoverResult,
+  HistoryOrder,
   Money,
   OrderType,
   PosOrder,
@@ -61,7 +64,9 @@ import {
   type CustomerFields,
   type MenuIndex,
 } from './cart';
+import { addressCartFields } from './AddressPopup';
 import { CartPanel, type CartMode } from './CartPanel';
+import { repeatOrder } from './repeat-order';
 import { CloseDayDialog, useStartDay } from './DayDialogs';
 import { DealSheet, type DealChoice } from './DealSheet';
 import { useHandOver } from './HandOver';
@@ -124,6 +129,9 @@ function PosScreen() {
   const canHandoverRider = can(user, 'pos.delivery.handover');
   const canReceiveRider = can(user, 'pos.rider.receive');
   const canEditCharge = can(user, 'pos.delivery.charge.edit');
+  // Mahir 1.2 (contract 5; Q-1 assumed): search with `customer.view`; add a customer or an address with `pos.order.create` + `customer.view`.
+  const canViewCustomers = can(user, 'customer.view');
+  const canAddCustomer = canSell && canViewCustomers;
 
   // --- Start data (6.3) -------------------------------------------------------
   const [startState, setStartState] = useState<StartState>({ status: 'loading' });
@@ -209,6 +217,10 @@ function PosScreen() {
   const [orderType, setOrderType] = useState<OrderType>('TAKEAWAY');
   const [customer, setCustomer] = useState<CustomerFields>(EMPTY_CUSTOMER);
   const [customerErrors, setCustomerErrors] = useState<CustomerErrors>({});
+  /** Mahir 1.2: the saved customer picked for the new order (its id is sent; name and phone come from the record). */
+  const [counterCustomer, setCounterCustomer] = useState<CounterCustomer | null>(null);
+  /** Mahir 1.2: what "Dobara order" changed or left out, shown on the cart until dismissed. */
+  const [repeatNotice, setRepeatNotice] = useState<string | null>(null);
   const [serverBlocked, setServerBlocked] = useState<ReadonlyMap<string, string>>(new Map());
   const [sheet, setSheet] = useState<{ item: SellingItem; editKey: string | null } | null>(null);
   const [sending, setSending] = useState(false);
@@ -309,6 +321,39 @@ function PosScreen() {
     touched();
   }
 
+  /** Mahir 1.2 (contract 6.1): picking fills name, phone, the first address (+ landmark) and its area; × removes the customer. */
+  function pickCustomer(picked: CounterCustomer | null) {
+    setCounterCustomer(picked);
+    if (!picked) {
+      changeCustomer({ customerId: '', name: '', phone: '', addressId: '', address: '', areaId: '' });
+      return;
+    }
+    changeCustomer({ customerId: picked.id, name: picked.name, phone: picked.phone, ...addressCartFields(picked.addresses[0], areas) });
+  }
+
+  /** Contract 6.3: an address added at the Counter joins the customer's list and is selected. */
+  function addressAdded(address: CustomerAddress) {
+    setCounterCustomer(current => (current ? { ...current, addresses: [...current.addresses.filter(entry => entry.id !== address.id), address] } : current));
+    changeCustomer(addressCartFields(address, areas));
+  }
+
+  /** "Dobara order" (contract 3, 6.5): a new cart from the old order's lines at today's prices; changed prices marked on the lines. */
+  function repeat(order: HistoryOrder) {
+    if (!index || mode.kind !== 'NEW' || sending) return;
+    const result = repeatOrder(order, index);
+    changeEntries(() => result.entries);
+    setServerBlocked(new Map());
+    setCartDiscount(null);
+    if (order.order_type !== 'DINE_IN' && order.order_type !== orderType) changeOrderType(order.order_type);
+    const parts = [
+      result.changed > 0 ? `${result.changed} line${result.changed === 1 ? '' : 's'}: aaj ki qeemat pichle order se mukhtalif hai (line par nishan).` : null,
+      result.skipped.length > 0 ? `Aaj menu par nahi, chhor diya: ${result.skipped.join(', ')}.` : null,
+    ].filter((part): part is string => part !== null);
+    setRepeatNotice(parts.length > 0 ? parts.join(' ') : null);
+    if (result.entries.length === 0) toast.error({ title: `Order #${order.order_number}: koi item aaj menu par nahi` });
+    else toast.success({ title: `Order #${order.order_number} cart mein, aaj ki qeemat par` });
+  }
+
   function changeOrderType(type: OrderType) {
     setOrderType(type);
     setCustomerErrors({});
@@ -324,6 +369,8 @@ function PosScreen() {
     setMode({ kind: 'NEW' });
     setChargeChange(null);
     setCartDiscount(null);
+    setCounterCustomer(null);
+    setRepeatNotice(null);
     keyRef.current = null;
   }
 
@@ -444,12 +491,15 @@ function PosScreen() {
     if (Object.keys(errors).length > 0 || !counter) return null;
     const name = customer.name.trim();
     const phone = customer.phone.trim();
+    // Mahir 1.2 (A9): a saved customer is sent by id; the server copies the name and phone from the record.
+    const saved = orderType !== 'DINE_IN' && customer.customerId ? customer.customerId : null;
     return {
       pos_counter_id: counter.id,
       order_type: orderType,
       ...(orderType === 'DINE_IN' ? { pos_table_id: customer.tableId } : {}),
-      ...(orderType !== 'DINE_IN' && name ? { customer_name: name } : {}),
-      ...(orderType !== 'DINE_IN' && phone ? { customer_phone: phone } : {}),
+      ...(saved ? { customer_id: saved } : {}),
+      ...(orderType !== 'DINE_IN' && !saved && name ? { customer_name: name } : {}),
+      ...(orderType !== 'DINE_IN' && !saved && phone ? { customer_phone: phone } : {}),
       ...(orderType === 'DELIVERY' ? { delivery_address: customer.address.trim() } : {}),
       // POS-4 (6.4): the area, its charge as shown, and the cashier's change of it (PKQ-41).
       ...(orderType === 'DELIVERY' && cartArea
@@ -661,6 +711,16 @@ function PosScreen() {
                 }
               : null
           }
+          customerBook={{
+            picked: counterCustomer,
+            canLookup: canViewCustomers,
+            canAdd: canAddCustomer,
+            onPick: pickCustomer,
+            onAddressAdded: addressAdded,
+            onRepeat: mode.kind === 'NEW' ? repeat : null,
+            repeatNote: entries.length > 0 ? `Cart ki ${entries.length} line${entries.length === 1 ? '' : 's'} hat kar naya cart banega.` : null,
+          }}
+          notice={repeatNotice ? { text: repeatNotice, onDismiss: () => setRepeatNotice(null) } : null}
         />
       </div>
     );

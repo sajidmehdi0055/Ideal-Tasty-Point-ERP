@@ -269,6 +269,8 @@ export interface CreateOrderBody {
   customer_name?: string | null; // DELIVERY: required; TAKEAWAY: optional; DINE_IN: absent
   customer_phone?: string | null; // DELIVERY: required; TAKEAWAY: optional; DINE_IN: absent
   delivery_address?: string | null; // DELIVERY: required; others: absent
+  /** Mahir 1.2 (A9): the saved customer; required for DELIVERY, refused for DINE_IN. With it, name and phone are left out (the server copies them). */
+  customer_id?: string;
   menu_version: string;
   expected_total: Money;
   lines: CartLine[]; // 1 … 50
@@ -392,7 +394,7 @@ export function isFullCreditRequest(request: CreditRequest | CreditRequestRef): 
   return 'customer' in request;
 }
 
-export interface CustomerRow {
+export interface CustomerRow extends Partial<CustomerProfile> {
   id: string; name: string; phone: string; credit_allowed: boolean; credit_limit: Money; active: boolean;
   outstanding: Money; advance: Money; // max(balance, 0), max(−balance, 0) (PKQ-38)
   available_credit: Money; // max(0, limit − balance) when active and credit-allowed, else 0
@@ -400,6 +402,55 @@ export interface CustomerRow {
   opening_balance_allowed: boolean; // no ledger entry yet (review MINOR-1): the button shows only then
   note: string | null;
 }
+
+// --- Mahir 1.2: customer record and address book (mahir-1.2-customer-address-contract.md 3) -------------
+export type CustomerType = 'INDIVIDUAL' | 'BUSINESS';
+export type AddressLabel = 'GHAR' | 'DAFTAR' | 'DOOSRA';
+/** The profile fields beyond name, phone and note (A2, A7, A8); never credit. */
+export interface CustomerProfile {
+  customer_type: CustomerType;
+  alt_phone: string | null; landline: string | null; email: string | null;
+  date_of_birth: string | null; // ISO date
+  city: string | null; ntn: string | null;
+  blacklisted: boolean;
+}
+export interface CustomerAddress {
+  id: string; label: AddressLabel; address_text: string; landmark: string | null;
+  delivery_area_id: string | null; delivery_area_name: string | null; delivery_area_active: boolean | null;
+  active: boolean; created_at: string;
+}
+export interface CustomerStats { first_order_at: string | null; last_order_at: string | null; order_count: number }
+/** A1 / A2: the customer as the Counter sees it — no credit fields. Addresses: active only, first address first. */
+export interface CounterCustomer extends CustomerProfile {
+  id: string; name: string; phone: string; note: string | null; active: boolean;
+  addresses: CustomerAddress[];
+  stats: CustomerStats;
+}
+/** A2 body (strict: no credit_allowed / credit_limit / active). */
+export interface CounterCustomerInput extends Partial<CustomerProfile> {
+  name: string; phone: string; note?: string | null;
+  address?: AddressInput;
+}
+/** A4 body. */
+export interface AddressInput { label: AddressLabel; address_text: string; landmark?: string | null; delivery_area_id?: string | null }
+/** A5 body (Customers screen, `customer.credit.manage`). */
+export type AddressPatch = Partial<AddressInput> & { active?: boolean };
+export interface HistoryOrderLine {
+  /** Not in the contract list; used when sent to tie parts to their deal (else the line order is used). */
+  line_id?: string;
+  line_kind: 'ITEM' | 'DEAL' | 'DEAL_PART';
+  menu_item_id: string; menu_item_size_id: string; deal_part_id: string | null; parent_line_id: string | null;
+  item_name: string; size_name: string | null; quantity: number; unit_price: Money;
+  addons: { addon_id: string; name: string; unit_price: Money }[];
+  instruction: string | null;
+}
+export interface HistoryOrder {
+  order_id: string; order_number: number; created_at: string; order_type: OrderType; items_total: Money;
+  cancelled_whole: boolean;
+  lines: HistoryOrderLine[];
+}
+/** A6. */
+export interface CustomerHistory { stats: CustomerStats; last_orders: HistoryOrder[] }
 export interface LedgerEntry {
   entry_no: number; kind: 'OPENING' | 'CHARGE' | 'COLLECTION'; amount: Money;
   balance_after: Money; // signed: "-300.00" = advance 300
@@ -534,8 +585,8 @@ export interface DayCloseBlockers {
 export interface OpenShiftBody { pos_counter_id: string; opening_float: Money }
 export interface CashEntryBody { kind: 'CASH_IN' | 'CASH_OUT'; amount: Money; reason: string }
 export interface CloseShiftBody { counted_cash: Money; expected_cash: Money; note?: string }
-export interface CustomerInput { name: string; phone: string; credit_allowed: boolean; credit_limit: Money; note?: string | null }
-export interface CustomerPatch { name?: string; phone?: string; credit_allowed?: boolean; credit_limit?: Money; note?: string | null; active?: boolean }
+export interface CustomerInput extends Partial<CustomerProfile> { name: string; phone: string; credit_allowed: boolean; credit_limit: Money; note?: string | null }
+export interface CustomerPatch extends Partial<CustomerProfile> { name?: string; phone?: string; credit_allowed?: boolean; credit_limit?: Money; note?: string | null; active?: boolean }
 export interface CollectionBody { method_id: string; amount: Money; tendered?: Money; reference?: string | null; note?: string | null }
 export interface PaymentMethodInput { name: string; kind: 'CARD' | 'ONLINE'; reference_required: boolean; sort_order?: number }
 export interface PaymentMethodPatch { name?: string; reference_required?: boolean; sort_order?: number; active?: boolean }

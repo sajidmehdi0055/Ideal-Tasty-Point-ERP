@@ -27,15 +27,20 @@ import {
   collectPayment,
   createCustomer,
   getCustomer,
+  listCustomerAddresses,
   listCustomers,
+  listDeliveryAreas,
   listLedger,
   listPaymentMethods,
   updateCustomer,
+  updateCustomerAddress,
 } from '../api';
+import { ADDRESS_LABELS, addressLine, AddressPopup } from '../order/AddressPopup';
+import { CustomerTypeSwitch, ProfileFields, profileDraftOf, profilePatch, profileValues, validateProfile, type ProfileDraft } from '../order/CustomerQuickAdd';
 import { describePosError } from '../messages';
 import { formatRs, fromPaisa, paisaOf, parseAmount } from '../money';
 import { retryable } from '../order/send-utils';
-import type { CustomerDetail, CustomerInput, CustomerPatch, CustomerRow, LedgerEntry, PaymentMethod } from '../types';
+import type { CustomerAddress, CustomerDetail, CustomerInput, CustomerPatch, CustomerRow, DeliveryArea, LedgerEntry, PaymentMethod } from '../types';
 import { balanceText } from './CustomerPicker';
 import { quickTenders, REFERENCE_MAX, TENDER_GUARD_PAISA } from './pay-plan';
 import { autoPrintEnabled, PrintPortal } from './receipt/print';
@@ -296,6 +301,8 @@ function CustomerDrawer({
           </div>
         </dl>
         <p className="text-[13px] text-ink-secondary">{balanceText(detail)}{detail.note ? ` · ${detail.note}` : ''}</p>
+        <ProfileSummary customer={detail} />
+        <AddressBook customerId={detail.id} customerName={detail.name} canManage={canManage} />
         {paisaOf(detail.advance) > 0n && (!detail.credit_allowed || !detail.active) ? (
           <p className="rounded-control bg-warning-50 px-3 py-2 text-[13px] font-semibold text-warning-700" data-testid="advance-blocked">
             Advance {formatRs(detail.advance)} cannot be used while credit is off.
@@ -453,6 +460,8 @@ export function CustomerFormDialog({
   const [limit, setLimit] = useState(customer ? String(Number.parseFloat(customer.credit_limit)) : '0');
   const [note, setNote] = useState(customer?.note ?? '');
   const [active, setActive] = useState(customer?.active ?? true);
+  // Mahir 1.2 (contract 4, 6.7): the profile fields, shared with the Counter's quick add.
+  const [profile, setProfile] = useState<ProfileDraft>(() => profileDraftOf(customer));
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -464,7 +473,8 @@ export function CustomerFormDialog({
   const limitError = limitPaisa === null ? 'Type the limit like 5000 (0 = no credit).' : undefined;
   const noteLength = note.trim().length;
   const noteError = noteLength > 0 && (noteLength < REASON_MIN || noteLength > NOTE_MAX) ? `A note has ${REASON_MIN} to ${NOTE_MAX} characters (or none).` : undefined;
-  const valid = !nameError && !phoneError && !limitError && !noteError;
+  const profileErrors = validateProfile(profile);
+  const valid = !nameError && !phoneError && !limitError && !noteError && Object.keys(profileErrors).length === 0;
   const advance = customer ? paisaOf(customer.advance) : 0n;
 
   function body(): CustomerInput | CustomerPatch {
@@ -475,8 +485,8 @@ export function CustomerFormDialog({
       credit_limit: fromPaisa(limitPaisa ?? 0n),
       note: note.trim() || null,
     };
-    if (!customer) return values;
-    const patch: CustomerPatch = {};
+    if (!customer) return { ...values, ...profileValues(profile) };
+    const patch: CustomerPatch = { ...profilePatch(profile, customer) };
     if (values.name !== customer.name) patch.name = values.name;
     if (values.phone !== customer.phone) patch.phone = values.phone;
     if (values.credit_allowed !== customer.credit_allowed) patch.credit_allowed = values.credit_allowed;
@@ -557,6 +567,13 @@ export function CustomerFormDialog({
           </p>
         ) : null}
         <Input label="Note (optional)" value={note} maxLength={NOTE_MAX + 10} onChange={event => setNote(event.target.value)} error={noteError} />
+        <CustomerTypeSwitch value={profile.customerType} onChange={customerType => setProfile(current => ({ ...current, customerType }))} />
+        <details className="rounded-control border border-line px-3 py-2" open={Object.keys(profileErrors).length > 0 || undefined}>
+          <summary className="cursor-pointer text-[13.5px] font-bold">Mazeed (optional)</summary>
+          <div className="mt-3">
+            <ProfileFields draft={profile} onChange={change => setProfile(current => ({ ...current, ...change }))} errors={profileErrors} />
+          </div>
+        </details>
         {error ? (
           <p role="alert" className="text-[13px] font-medium text-danger-700">
             {error}
@@ -570,6 +587,167 @@ export function CustomerFormDialog({
         <button type="submit" hidden />
       </form>
     </Modal>
+  );
+}
+
+// --- Mahir 1.2: profile and address book (contract 6.7) ------------------------------------------
+function ProfileSummary({ customer }: { customer: CustomerRow }) {
+  const rows: [string, string | null | undefined][] = [
+    ['Doosra number', customer.alt_phone],
+    ['Landline', customer.landline],
+    ['Email', customer.email],
+    ['Date of birth', customer.date_of_birth],
+    ['City', customer.city],
+    ['NTN', customer.ntn],
+  ];
+  const shown = rows.filter((row): row is [string, string] => typeof row[1] === 'string' && row[1] !== '');
+  return (
+    <div className="flex flex-col gap-1.5" data-testid="customer-profile">
+      <div className="flex flex-wrap gap-2">
+        <Badge>{customer.customer_type === 'BUSINESS' ? 'Business' : 'Individual'}</Badge>
+        {customer.blacklisted ? <Badge tone="danger">Blacklist</Badge> : null}
+      </div>
+      {shown.length > 0 ? (
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[13px]">
+          {shown.map(([label, value]) => (
+            <div key={label} className="contents">
+              <dt className="text-ink-muted">{label}</dt>
+              <dd className="text-ink">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+    </div>
+  );
+}
+
+/** The customer's active addresses (A3); edit and switch off (A5) with `customer.credit.manage`. */
+function AddressBook({ customerId, customerName, canManage }: { customerId: string; customerName: string; canManage: boolean }) {
+  const toast = useToast();
+  const [state, setState] = useState<{ status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; rows: CustomerAddress[] }>({ status: 'loading' });
+  const [token, setToken] = useState(0);
+  const [editing, setEditing] = useState<CustomerAddress | null>(null);
+  const [removing, setRemoving] = useState<CustomerAddress | null>(null);
+  const [areas, setAreas] = useState<DeliveryArea[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let ignore = false;
+    listCustomerAddresses(customerId).then(
+      rows => {
+        if (!ignore) setState({ status: 'live', rows });
+      },
+      (failure: unknown) => {
+        if (!ignore) setState({ status: 'error', message: describePosError(failure) });
+      },
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [customerId, token]);
+
+  function edit(address: CustomerAddress) {
+    setEditing(address);
+    // The area list for the select; when it cannot be read the saved area stays as it is.
+    listDeliveryAreas({ active: true }).then(setAreas, () => setAreas([]));
+  }
+
+  function replace(address: CustomerAddress) {
+    setState(current => (current.status === 'live' ? { status: 'live', rows: current.rows.map(row => (row.id === address.id ? address : row)).filter(row => row.active) } : current));
+  }
+
+  async function remove(address: CustomerAddress) {
+    setBusy(true);
+    setRemoveError(null);
+    try {
+      replace(await updateCustomerAddress(customerId, address.id, { active: false }));
+      setRemoving(null);
+      toast.success({ title: 'Address switched off', detail: 'The change is recorded.' });
+    } catch (failure) {
+      setRemoveError(describePosError(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section aria-label="Addresses" className="flex flex-col gap-1">
+      <h3 className="text-[13px] font-bold uppercase tracking-wide text-ink-secondary">Addresses</h3>
+      {state.status === 'loading' ? <p className="text-[13px] text-ink-muted">Loading…</p> : null}
+      {state.status === 'error' ? (
+        <p role="alert" className="text-[13px] text-danger-700">
+          {state.message}{' '}
+          <button type="button" className="font-semibold underline" onClick={() => setToken(value => value + 1)}>
+            Try again
+          </button>
+        </p>
+      ) : null}
+      {state.status === 'live' && state.rows.length === 0 ? <p className="text-[13px] text-ink-muted">No saved address.</p> : null}
+      {state.status === 'live' && state.rows.length > 0 ? (
+        <ul className="flex flex-col divide-y divide-line text-[13px]">
+          {state.rows.map(address => (
+            <li key={address.id} className="flex items-center gap-2 py-1.5" data-testid={`address-${address.id}`}>
+              <span className="min-w-0 flex-1">
+                <span className="font-semibold text-ink">{ADDRESS_LABELS[address.label]}</span> · {addressLine(address)}
+                {address.delivery_area_name ? <span className="text-ink-secondary"> · {address.delivery_area_name}{address.delivery_area_active === false ? ' (switched off)' : ''}</span> : null}
+              </span>
+              {canManage ? (
+                <>
+                  <Button size="xs" variant="secondary" onClick={() => edit(address)}>
+                    Change
+                  </Button>
+                  <Button size="xs" variant="secondary" onClick={() => setRemoving(address)}>
+                    Switch off
+                  </Button>
+                </>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {editing ? (
+        <AddressPopup
+          customer={{ id: customerId, name: customerName }}
+          address={editing}
+          areas={areas}
+          onSaved={address => {
+            replace(address);
+            setEditing(null);
+            toast.success({ title: 'Address saved', detail: 'The change is recorded.' });
+          }}
+          onClose={() => setEditing(null)}
+        />
+      ) : null}
+      {removing ? (
+        <Modal
+          open
+          size="small"
+          title="Switch off this address?"
+          onClose={() => setRemoving(null)}
+          dismissible={!busy}
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setRemoving(null)} disabled={busy}>
+                Cancel
+              </Button>
+              <Button variant="danger" onClick={() => void remove(removing)} loading={busy}>
+                Switch off
+              </Button>
+            </>
+          }
+        >
+          <p className="text-[13.5px] text-ink">
+            {ADDRESS_LABELS[removing.label]} · {addressLine(removing)} will no longer be offered at the Counter. Past orders keep their address.
+          </p>
+          {removeError ? (
+            <p role="alert" className="mt-2 text-[13px] font-medium text-danger-700">
+              {removeError}
+            </p>
+          ) : null}
+        </Modal>
+      ) : null}
+    </section>
   );
 }
 
