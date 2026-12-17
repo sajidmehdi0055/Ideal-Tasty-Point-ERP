@@ -111,6 +111,13 @@ PKQ-22 to PKQ-25 were answered on 2026-12-10, PKQ-05 to PKQ-08, PKQ-12, PKQ-13, 
 | PKQ-100 (new) | Stock kab kam ho? | (a) har order ke Ready hote hi (Recommended); (b) day close par; (c) dono setting mein | "stock order tyar hotay he km ho" (= a) | CONFIRMED. Present behaviour stays |
 | PKQ-101 (new) | Ek waqt mein kitne kaam (chats)? | Asked by the owner himself: "ik waqt ma kitnay kam kro gay" | "ni ik he theik ha zayda sy zyada 2 krna shoro kro" | CONFIRMED: one chat at a time, at most two, on separate parts |
 
+**Answered 2026-12-17, slice 1.2 and working rule** (thread "Build Mahir-style Counter (Phase 1)", member Anas on the owner's behalf).
+
+| ID | Question, options and answer | Date | Effect |
+|---|---|---|---|
+| PKQ-102 (new) | Asked "Cashier Counter se khud naya customer aur address add kar sake?" Options: "Haan, cashier bhi add kare" (Recommended) — "Counter par order lene wala har cashier naya customer aur address bana sakega. Udhaar ki had sirf Owner aur Manager hi lagayenge."; "Nahi, sirf Owner aur Manager". Picked **"Haan, cashier bhi add kare"** (18:22 UTC) | 2026-12-17 | CONFIRMED. Slice 1.2 contract Q-1 option (a): `pos.order.create` + `customer.view` may add a customer and addresses from the Counter (constant `COUNTER_CUSTOMER_ADD`); credit stays with `customer.credit.manage` |
+| PKQ-103 (new) | Not a question; owner instruction typed 23:23 Asia/Karachi: "agar ma kisi km pr  meri ray chaheay ho aor ma nahon to dosra kam shoro kr dia kro yeh md files ma bhe add kr do yeh bat" | 2026-12-17 | CONFIRMED working rule, added to AGENTS.md: while an owner answer is pending, start other unblocked work instead of waiting |
+
 ### PKQ-71 (POS-5 O-23) — Discount, cancellation or delivery-charge decrease after a printed unpaid bill
 - Blocks: nothing in the POS-5 build (the default below is built). Raised by the Security / Design review of the POS-5 contract (M-3), widened by its re-check (N-1: a cancellation or a delivery-charge decrease after the print is the same risk).
 - Question: Agar customer ko bina payment wala bill de diya gaya ho aur us ke baad discount, cancel ya delivery charge kam ho, to kya naya bill dobara print karna aur purana wapas lena lazmi ho?
