@@ -111,7 +111,7 @@ input,select{font-family:inherit}
 <button onClick="{{ openAdd }}" aria-label="Naya customer" title="Naya customer" class="b3" style="width: 46px; flex-shrink: 0; border: 0; border-radius: 9px; background: var(--act); color: #fff; font-size: 24px; font-weight: 700">+</button>
 <button onClick="{{ custHist }}" aria-label="Customer ke pichle orders" title="Pichle orders" class="b3" style="width: 46px; flex-shrink: 0; border: 0; border-radius: 9px; background: #3f6fe8; color: #fff; display: flex; align-items: center; justify-content: center"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path><path d="M3 3v5h5M12 7v5l3 2"></path></svg></button>
 <label style="flex: 1; min-width: 0; display: flex; align-items: center; height: 46px; padding: 0 10px; border: 1px solid var(--line2); border-radius: 9px; background: var(--app)"><input aria-label="Customer naam ya phone" placeholder="Walk-In (naam ya phone)" value="{{ custVal }}" onChange="{{ onCust }}" style="flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font-size: 16px"><sc-if value="{{ picked }}" hint-placeholder-val="{{ false }}"><button onClick="{{ clearCust }}" aria-label="Customer hatayen" style="border: 0; background: transparent; color: var(--ink2); font-size: 18px">×</button></sc-if></label>
-<select aria-label="Order type" onChange="{{ onType }}" style="width: 170px; flex-shrink: 0; height: 46px; padding: 0 10px; border: 0; border-radius: 9px; background: {{ typeBg }}; color: #fff; font-size: 17px; font-weight: 800"><sc-for list="{{ typeOpts }}" as="t" hint-placeholder-count="3"><option value="{{ t.name }}">{{ t.name }}</option></sc-for></select>
+<select aria-label="Order type" onChange="{{ onType }}" style="width: 190px; flex-shrink: 0; height: 46px; padding: 0 10px; border: 0; border-radius: 9px; background: {{ typeBg }}; color: #fff; font-size: 17px; font-weight: 800"><sc-for list="{{ typeOpts }}" as="t" hint-placeholder-count="3"><option value="{{ t.name }}">{{ t.name }}</option></sc-for></select>
 <sc-if value="{{ showList }}" hint-placeholder-val="{{ false }}">
 <ul aria-label="Saved customers" class="card3" style="position: absolute; z-index: 5; top: 52px; left: 108px; right: 178px; list-style: none; margin: 0; padding: 4px; border: 1px solid var(--line2); border-radius: 10px; background: var(--surf); display: flex; flex-direction: column; gap: 2px">
 <sc-for list="{{ matches }}" as="m" hint-placeholder-count="4">
@@ -130,7 +130,8 @@ input,select{font-family:inherit}
 <select class="fld" aria-label="Delivery area" onChange="{{ onArea }}" style="height: 46px; font-size: 16px"><option>None</option><sc-for list="{{ areas }}" as="ar" hint-placeholder-count="5"><option value="{{ ar.name }}">{{ ar.label }}</option></sc-for></select>
 <input class="fld" aria-label="Delivery charge" readonly value="{{ chargeVal }}" style="height: 46px; font-size: 16px">
 </div>
-<input class="fld" aria-label="Reference" placeholder="Reference / Token / Car no." style="width: 50%; height: 46px; font-size: 16px">
+<sc-if value="{{ isMkt }}" hint-placeholder-val="{{ false }}"><div role="note" style="padding: 8px 12px; border-radius: 9px; background: var(--disbg); color: var(--disfg); font-size: 14px; font-weight: 700">Market Delivery: sirf udhaar (credit) wale customer; bill unke khate mein jayega</div></sc-if>
+<input class="fld" aria-label="Reference" placeholder="{{ refPh }}" style="width: 50%; height: 46px; font-size: 16px; border-color: {{ refBorder }}">
 <div style="display: grid; grid-template-columns: repeat(3, 1fr); padding: 8px 12px; border-radius: 8px; background: var(--hov); font-size: 13px; font-weight: 700; letter-spacing: .04em; color: var(--ink2)"><span>FIRST ORDER</span><span>LAST ORDER</span><span>NO OF ORDERS</span></div>
 <sc-if value="{{ picked }}" hint-placeholder-val="{{ false }}"><div style="display: grid; grid-template-columns: repeat(3, 1fr); padding: 0 12px; font-size: 15px; font-weight: 600"><span>{{ firstOrd }}</span><span>{{ lastOrd }}</span><span>{{ ordCount }}</span></div></sc-if>
 <div style="flex: 1; min-height: 160px; display: flex; flex-direction: column">
@@ -547,14 +548,16 @@ const q = (field === 'phone' ? phoneVal.replace(/\D/g, '') : nameVal.trim().toLo
 const list = (!st.cust && q.length > 0) ? custs.filter((c) => field === 'phone' ? c[1].replace(/\D/g, '').startsWith(q) : c[0].toLowerCase().includes(q)).slice(0, 4) : [];
 const matches = list.map((c) => ({ name: c[0], phone: c[1], info: c[2], pick: () => { const ci = CINFO[c[1]]; const a0 = ci && ci.addrs && ci.addrs[0]; S({ cust: c, nameQ: c[0], phoneQ: c[1], ...(a0 ? { addr: a0[1], area: a0[2] } : {}) }); } }));
 const showList = !st.cust && q.length > 0;
-const TCOL = { 'Takeaway': '#1f9d63', 'Dine-in': '#e07a2e', 'Delivery': '#e5383b' };
-const typeOpts = ['Takeaway', 'Dine-in', 'Delivery'].map((name) => ({ name, sel: name === type }));
+const TCOL = { 'Takeaway': '#1f9d63', 'Dine-in': '#e07a2e', 'Delivery': '#e5383b', 'Market Delivery': '#7c4dd8', 'Car Service': '#0f8fa8' };
+const typeOpts = ['Takeaway', 'Dine-in', 'Delivery', 'Market Delivery', 'Car Service'].map((name) => ({ name, sel: name === type }));
 
 const cart = st.cart ?? [];
 const lines = cart.map((l, i) => ({ label: l.size ? l.name + ' (' + l.size + ')' : l.name, qty: l.qty, amount: fmt(l.price * l.qty), less: () => changeQty(i, -1), more: () => changeQty(i, 1) }));
 const sub = cart.reduce((a, l) => a + l.price * l.qty, 0);
 const has = cart.length > 0;
-const isDel = type === 'Delivery';
+const isDel = type === 'Delivery' || type === 'Market Delivery';
+const isMkt = type === 'Market Delivery';
+const isCar = type === 'Car Service';
 const grand = sub + (isDel && has ? areaCharge : 0);
 const resetOrder = { cart: [], nameQ: '', phoneQ: '', cust: null, addr: '', table: null };
 const check = () => {
@@ -709,7 +712,7 @@ picked: !!st.cust, pickedInfo: st.cust ? st.cust[2] : '',
 onName: (e) => S({ nameQ: e.target.value, field: 'name', cust: null }),
 onPhone: (e) => S({ phoneQ: e.target.value, field: 'phone', cust: null }),
 clearCust: () => S({ cust: null, nameQ: '', phoneQ: '' }),
-typeOpts, typeBg: TCOL[type],
+typeOpts, typeBg: TCOL[type], isMkt, refPh: isCar ? 'Car no. (zaroori), maslan LEA-1234' : 'Reference / Token / Car no.', refBorder: isCar ? 'var(--act)' : 'var(--line2)',
 imgOn, togImg: () => S({ imgOn: !imgOn }), imgTrack: imgOn ? 'var(--act)' : 'var(--line2)', imgKnob: imgOn ? '23px' : '3px',
 showCats: st.catsOn !== false, togCats: () => S({ catsOn: st.catsOn === false }), catTrack: st.catsOn !== false ? 'var(--act)' : 'var(--line2)', catKnob: st.catsOn !== false ? '23px' : '3px', onType: (e) => S({ type: e.target.value }),
 custVal: st.cust ? st.cust[0] + ' (' + st.cust[1] + ')' : (field === 'phone' ? phoneVal : nameVal),
