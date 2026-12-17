@@ -340,20 +340,24 @@ export function rowOf(order: PosOrder): PosOrderRow {
 }
 
 /**
- * POS-4 (2.4 "Order create", 6.4): the area of a delivery order, read without
- * a lock (review MINOR-2: an edit committed meanwhile is mapped from the guard,
- * mapDeliveryAreaRace); 404 / 409 before anything is written.
+ * The order's customer (contract 3 A9): another branch's or an unknown id is "not found"; a blacklisted one is allowed (PKQ-44).
+ * Read FOR SHARE (slice 1.2 review MINOR) so a concurrent rename / phone change / switch-off waits for this order instead of
+ * failing the order trigger with a 500.
  */
-/** The order's customer (contract 3 A9): another branch's or an unknown id is "not found"; a blacklisted one is allowed (PKQ-44). */
 async function readCustomerForOrder(client: PoolClient, branchId: string, customerId: string): Promise<{ id: string; name: string; phone: string }> {
   const customer = (await client.query<{ id: string; name: string; phone: string; active: boolean }>({
-    name: 'mahir12-order-customer', text: 'SELECT id, name, phone, active FROM pos_customer WHERE id = $1 AND branch_id = $2', values: [customerId, branchId],
+    name: 'mahir12-order-customer', text: 'SELECT id, name, phone, active FROM pos_customer WHERE id = $1 AND branch_id = $2 FOR SHARE', values: [customerId, branchId],
   })).rows[0];
   if (!customer) throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Customer not found');
   if (!customer.active) throw new AppError(409, 'CUSTOMER_INACTIVE', `${customer.name} is switched off; choose another customer`);
   return customer;
 }
 
+/**
+ * POS-4 (2.4 "Order create", 6.4): the area of a delivery order, read without
+ * a lock (review MINOR-2: an edit committed meanwhile is mapped from the guard,
+ * mapDeliveryAreaRace); 404 / 409 before anything is written.
+ */
 async function readDeliveryAreaForOrder(client: PoolClient, branchId: string, body: CreateOrderInput): Promise<DeliveryArea> {
   const area = (await client.query<DeliveryArea>({
     name: 'pos4-order-area', text: `SELECT ${AREA_COLUMNS} FROM pos_delivery_area WHERE id = $1 AND branch_id = $2`, values: [body.delivery_area_id, branchId],
