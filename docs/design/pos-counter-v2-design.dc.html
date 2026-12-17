@@ -121,9 +121,10 @@ input,select{font-family:inherit}
 </ul>
 </sc-if>
 </div>
+<sc-if value="{{ custFlag }}" hint-placeholder-val="{{ false }}"><div role="note" style="display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 9px; background: {{ flagBg }}; color: {{ flagFg }}; font-size: 14px; font-weight: 700"><span style="width: 9px; height: 9px; border-radius: 99px; background: {{ flagFg }}"></span><span style="flex: 1">{{ flagText }}</span></div></sc-if>
 <div style="display: flex; gap: 8px">
-<button onClick="{{ openAdd }}" aria-label="Naya address" class="b3" style="width: 46px; flex-shrink: 0; border: 0; border-radius: 9px; background: var(--act); color: #fff; font-size: 24px; font-weight: 700">+</button>
-<input class="fld" aria-label="Address" placeholder="--- (address)" value="{{ addrVal }}" onChange="{{ onAddr }}" style="flex: 1; height: 46px; font-size: 16px; border-color: var(--act)">
+<button onClick="{{ openAddr }}" aria-label="Naya address" class="b3" style="width: 46px; flex-shrink: 0; border: 0; border-radius: 9px; background: var(--act); color: #fff; font-size: 24px; font-weight: 700">+</button>
+<sc-if value="{{ hasAddrs }}" hint-placeholder-val="{{ false }}"><select class="fld" aria-label="Address" onChange="{{ onAddrPick }}" style="flex: 1; height: 46px; font-size: 16px; border-color: var(--act)"><sc-for list="{{ addrOpts }}" as="ad" hint-placeholder-count="2"><option value="{{ ad.i }}">{{ ad.label }}</option></sc-for></select></sc-if><sc-if value="{{ noAddrs }}" hint-placeholder-val="{{ true }}"><input class="fld" aria-label="Address" placeholder="--- (address)" value="{{ addrVal }}" onChange="{{ onAddr }}" style="flex: 1; height: 46px; font-size: 16px; border-color: var(--act)"></sc-if>
 </div>
 <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
 <select class="fld" aria-label="Delivery area" onChange="{{ onArea }}" style="height: 46px; font-size: 16px"><option>None</option><sc-for list="{{ areas }}" as="ar" hint-placeholder-count="5"><option value="{{ ar.name }}">{{ ar.label }}</option></sc-for></select>
@@ -287,15 +288,77 @@ input,select{font-family:inherit}
 
 <sc-if value="{{ addOpen }}" hint-placeholder-val="{{ false }}">
 <div style="position: absolute; inset: 0; z-index: 10; background: var(--overlay); display: flex; align-items: center; justify-content: center; padding: 24px">
-<div role="dialog" aria-label="Naya customer" class="card3" style="width: 460px; max-width: 100%; display: flex; flex-direction: column; gap: 12px; padding: 22px; border-radius: 14px; background: var(--surf); border: 1px solid var(--line)">
-<h3 style="margin: 0; font-size: 20px; font-weight: 800">Naya customer</h3>
-<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">Naam<input class="fld" value="{{ ncName }}" onChange="{{ onNcName }}" placeholder="Customer ka naam"></label>
-<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">Phone<input class="fld" inputmode="tel" value="{{ ncPhone }}" onChange="{{ onNcPhone }}" placeholder="03xx-xxxxxxx"></label>
-<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">Address (optional)<input class="fld" value="{{ ncAddr }}" onChange="{{ onNcAddr }}" placeholder="Ghar / gali / nishani"></label>
+<div role="dialog" aria-label="Naya customer" class="card3" style="width: 760px; max-width: 100%; max-height: 100%; overflow: auto; display: flex; flex-direction: column; gap: 14px; padding: 22px; border-radius: 14px; background: var(--surf); border: 1px solid var(--line)">
+<div style="display: flex; align-items: center; gap: 12px"><h3 style="margin: 0; flex: 1; font-size: 20px; font-weight: 800">Naya customer</h3><div role="radiogroup" aria-label="Customer type" style="display: flex; gap: 6px"><sc-for list="{{ ctypes }}" as="ct" hint-placeholder-count="2"><button onClick="{{ ct.pick }}" class="b3" style="min-height: 38px; padding: 0 14px; border-radius: 99px; border: 1px solid {{ ct.border }}; background: {{ ct.bg }}; color: {{ ct.fg }}; font-size: 14px; font-weight: 700">{{ ct.name }}</button></sc-for></div></div>
+<b style="font-size: 13px; letter-spacing: .05em; color: var(--ink2)">ZAROORI</b>
+<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px">
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">{{ ncNameLabel }} *<input class="fld" value="{{ ncName }}" onChange="{{ onNcName }}" placeholder="Poora naam"></label>
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">Mobile *<input class="fld" inputmode="tel" value="{{ ncPhone }}" onChange="{{ onNcPhone }}" placeholder="03xx-xxxxxxx"></label>
+</div>
+<b style="font-size: 13px; letter-spacing: .05em; color: var(--ink2)">PEHLA ADDRESS (delivery ke liye)</b>
+<div style="display: grid; grid-template-columns: 140px 1fr; gap: 12px">
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">Naam<select class="fld"><option>Ghar</option><option>Daftar</option><option>Doosra</option></select></label>
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">Address<input class="fld" value="{{ ncAddr }}" onChange="{{ onNcAddr }}" placeholder="Ghar no., gali, block"></label>
+</div>
+<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px">
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">Nishani (landmark)<input class="fld" placeholder="Masjid ke saath, gate 2"></label>
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">Area<select class="fld"><option>Area chunein</option><sc-for list="{{ areas }}" as="ar" hint-placeholder-count="5"><option>{{ ar.label }}</option></sc-for></select></label>
+</div>
+<details style="border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px"><summary style="cursor: pointer; font-size: 15px; font-weight: 700">Mazeed (optional)</summary>
+<div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-top: 12px">
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">Doosra number<input class="fld" inputmode="tel" placeholder="03xx-xxxxxxx"></label>
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">Landline<input class="fld" inputmode="tel" placeholder="021-xxxxxxx"></label>
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">Email<input class="fld" placeholder="naam@example.com"></label>
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">Date of birth<input class="fld" type="date"></label>
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">City<input class="fld" value="Karachi"></label>
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">NTN (business)<input class="fld" placeholder="Sirf business ke liye"></label>
+</div>
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px; margin-top: 12px">Note (rider / counter ke liye)<input class="fld" placeholder="Maslan: gate number 2 se aana"></label>
+<label style="display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 15px; font-weight: 700; color: var(--bad)"><input type="checkbox" style="width: 20px; height: 20px"> Blacklist (order par laal nishan, order rukega nahi)</label>
+</details>
+<p style="margin: 0; font-size: 13px; color: var(--ink2)">Udhaar (credit) ki ijazat aur had pehle ki tarah Customers screen se, sirf jin ke paas haq hai.</p>
 <div style="display: grid; grid-template-columns: 1fr 2fr; gap: 10px">
 <button onClick="{{ closeAdd }}" class="b3" style="min-height: 48px; border-radius: 9px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink); font-size: 15px; font-weight: 600">Cancel</button>
 <button onClick="{{ saveAdd }}" class="b3" style="min-height: 48px; border: 0; border-radius: 9px; background: var(--act); color: #fff; font-size: 15px; font-weight: 700">Save karein</button>
 </div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ addrOpen }}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; z-index: 10; background: var(--overlay); display: flex; align-items: center; justify-content: center; padding: 24px">
+<div role="dialog" aria-label="Naya address" class="card3" style="width: 520px; max-width: 100%; display: flex; flex-direction: column; gap: 12px; padding: 22px; border-radius: 14px; background: var(--surf); border: 1px solid var(--line)">
+<h3 style="margin: 0; font-size: 20px; font-weight: 800">Naya address · {{ addrFor }}</h3>
+<div style="display: grid; grid-template-columns: 140px 1fr; gap: 12px">
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">Naam<select class="fld" onChange="{{ onNaLabel }}"><option>Ghar</option><option>Daftar</option><option>Doosra</option></select></label>
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">Address<input class="fld" value="{{ naText }}" onChange="{{ onNaText }}" placeholder="Ghar no., gali, block"></label>
+</div>
+<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px">
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">Nishani (landmark)<input class="fld" placeholder="Masjid ke saath"></label>
+<label style="font-size: 14px; font-weight: 600; display: flex; flex-direction: column; gap: 6px">Area<select class="fld"><option>Area chunein</option><sc-for list="{{ areas }}" as="ar" hint-placeholder-count="5"><option>{{ ar.label }}</option></sc-for></select></label>
+</div>
+<div style="display: grid; grid-template-columns: 1fr 2fr; gap: 10px">
+<button onClick="{{ closeAddr }}" class="b3" style="min-height: 48px; border-radius: 9px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink); font-size: 15px; font-weight: 600">Cancel</button>
+<button onClick="{{ saveAddr }}" class="b3" style="min-height: 48px; border: 0; border-radius: 9px; background: var(--act); color: #fff; font-size: 15px; font-weight: 700">Address save karein</button>
+</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ histOpen }}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; z-index: 10; background: var(--overlay); display: flex; align-items: center; justify-content: center; padding: 24px">
+<div role="dialog" aria-label="Pichle orders" class="card3" style="width: 560px; max-width: 100%; display: flex; flex-direction: column; gap: 12px; padding: 22px; border-radius: 14px; background: var(--surf); border: 1px solid var(--line)">
+<h3 style="margin: 0; font-size: 20px; font-weight: 800">Pichle orders · {{ histFor }}</h3>
+<div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; font-size: 13px; color: var(--ink2)"><span>Pehla order<br><b style="font-size: 15px; color: var(--ink)">{{ firstOrd }}</b></span><span>Aakhri order<br><b style="font-size: 15px; color: var(--ink)">{{ lastOrd }}</b></span><span>Kul orders<br><b style="font-size: 15px; color: var(--ink)">{{ ordCount }}</b></span></div>
+<sc-for list="{{ pastOrders }}" as="po" hint-placeholder-count="3">
+<div style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px">
+<div style="flex: 1; min-width: 0"><div style="font-size: 13px; color: var(--ink2)">{{ po.date }} · {{ po.type }}</div><div style="font-size: 15px; font-weight: 600">{{ po.items }}</div></div>
+<b style="font-size: 15px">{{ po.amount }}</b>
+<button onClick="{{ po.again }}" class="b3" style="min-height: 40px; padding: 0 12px; border: 0; border-radius: 9px; background: var(--act); color: #fff; font-size: 14px; font-weight: 700">Dobara order</button>
+</div>
+</sc-for>
+<p style="margin: 0; font-size: 13px; color: var(--ink2)">Dobara order aaj ki qeemat par naya order banata hai; qeemat badli ho to line par nishan aata hai.</p>
+<button onClick="{{ closeHist }}" class="b3" style="min-height: 46px; border-radius: 9px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink); font-size: 15px; font-weight: 600">Band karein</button>
 </div>
 </div>
 </sc-if>
@@ -473,13 +536,16 @@ const areaList = [['Gulberg', 150], ['Model Town', 200], ['Johar Town', 250], ['
 const area = st.area ?? 'Gulberg';
 const areaCharge = (areaList.find((a) => a[0] === area) || areaList[0])[1];
 const areas = areaList.map(([n, c]) => ({ name: n, label: n + ' (+' + c + ')' }));
+const CINFO = { '0321-0000101': { addrs: [['Ghar','House 14, Street 3, Block C','Gulberg'],['Daftar','Office 2, Main Boulevard','Model Town']], note: 'Gate number 2 se aana' }, '0321-0000105': { addrs: [['Ghar','Flat B-7, Block 15','Johar Town']], bl: 'Blacklist: pichli dafa delivery wapas aayi' }, '0300-1234567': { addrs: [['Ghar','House 9, Street 4','Township']] } };
 const custs = [...(st.added ?? []), ...[['Khalid Mehmood','0321-0000101','12 orders'],['Shabana Riaz','0321-0000102','5 orders'],['Amjad Pervaiz','0321-0000103','8 orders'],['Rubina Aslam','0321-0000104','3 orders'],['Haji Sharif','0321-0000105','20 orders'],['Imran Ali','0300-1234567','7 orders'],['Imran Butt','0300-1239876','2 orders'],['Sara Ahmed','0301-2223344','4 orders'],['Faisal Khan','0333-4567890','9 orders'],['Nadeem Shah','0345-1112233','1 order']]];
+const cInfo = st.cust ? CINFO[st.cust[1]] : null;
+const cAddrs = st.cust ? [...((cInfo && cInfo.addrs) || []), ...((st.extraAddr ?? {})[st.cust[1]] ?? [])] : [];
 const nameVal = st.nameQ ?? '';
 const phoneVal = st.phoneQ ?? '';
 const field = st.field;
 const q = (field === 'phone' ? phoneVal.replace(/\D/g, '') : nameVal.trim().toLowerCase());
 const list = (!st.cust && q.length > 0) ? custs.filter((c) => field === 'phone' ? c[1].replace(/\D/g, '').startsWith(q) : c[0].toLowerCase().includes(q)).slice(0, 4) : [];
-const matches = list.map((c) => ({ name: c[0], phone: c[1], info: c[2], pick: () => S({ cust: c, nameQ: c[0], phoneQ: c[1] }) }));
+const matches = list.map((c) => ({ name: c[0], phone: c[1], info: c[2], pick: () => { const ci = CINFO[c[1]]; const a0 = ci && ci.addrs && ci.addrs[0]; S({ cust: c, nameQ: c[0], phoneQ: c[1], ...(a0 ? { addr: a0[1], area: a0[2] } : {}) }); } }));
 const showList = !st.cust && q.length > 0;
 const TCOL = { 'Takeaway': '#1f9d63', 'Dine-in': '#e07a2e', 'Delivery': '#e5383b' };
 const typeOpts = ['Takeaway', 'Dine-in', 'Delivery'].map((name) => ({ name, sel: name === type }));
@@ -648,8 +714,19 @@ imgOn, togImg: () => S({ imgOn: !imgOn }), imgTrack: imgOn ? 'var(--act)' : 'var
 showCats: st.catsOn !== false, togCats: () => S({ catsOn: st.catsOn === false }), catTrack: st.catsOn !== false ? 'var(--act)' : 'var(--line2)', catKnob: st.catsOn !== false ? '23px' : '3px', onType: (e) => S({ type: e.target.value }),
 custVal: st.cust ? st.cust[0] + ' (' + st.cust[1] + ')' : (field === 'phone' ? phoneVal : nameVal),
 onCust: (e) => { const v = e.target.value; if (/^[0-9+\- ]+$/.test(v)) S({ field: 'phone', phoneQ: v, nameQ: '' }); else S({ field: 'name', nameQ: v, phoneQ: '' }); },
-custHist: () => this.say(st.cust ? st.cust[0] + ': pichle orders ka popup (POS-7)' : 'Pehle customer chunein'),
-firstOrd: '02-03-26', lastOrd: '14-12-26', ordCount: st.cust ? (st.cust[2] || '').replace(/\D/g, '') || '1' : '',
+custHist: () => { if (!st.cust) { this.say('Pehle customer chunein'); return; } S({ histOpen: true }); },
+histOpen: !!st.histOpen && !!st.cust, histFor: st.cust ? st.cust[0] : '', closeHist: () => S({ histOpen: false }),
+pastOrders: [['14-12-26','Delivery','Chicken Tikka x2, Naan x4','1,060'],['02-12-26','Takeaway','Beef Seekh Kabab, Pepsi 1.5L','880'],['21-11-26','Delivery','Chicken Karahi (half), Roti x6','1,480']].map(([d,t,i,a]) => ({ date: d, type: t, items: i, amount: a + ' Rs', again: () => { S({ histOpen: false }); this.say('Yeh order cart mein aa gaya (aaj ki qeemat)'); } })),
+custFlag: !!(st.cust && cInfo && (cInfo.bl || cInfo.note)), flagText: cInfo ? (cInfo.bl || ('Note: ' + cInfo.note)) : '', flagBg: cInfo && cInfo.bl ? 'var(--badbg)' : 'var(--warnbg)', flagFg: cInfo && cInfo.bl ? 'var(--bad)' : 'var(--warn)',
+hasAddrs: cAddrs.length > 0, noAddrs: cAddrs.length === 0, addrOpts: cAddrs.map((x, i) => ({ i: String(i), label: x[0] + ': ' + x[1] + ' (' + x[2] + ')' })),
+onAddrPick: (e) => { const x = cAddrs[Number(e.target.value)]; if (x) S({ addr: x[1], area: x[2] }); },
+openAddr: () => { if (!st.cust) { S({ addOpen: true, ncName: '', ncPhone: '', ncAddr: '' }); return; } S({ addrOpen: true, naText: '', naLabel: 'Ghar' }); },
+addrOpen: !!st.addrOpen, addrFor: st.cust ? st.cust[0] : '', closeAddr: () => S({ addrOpen: false }),
+naText: st.naText ?? '', onNaText: (e) => S({ naText: e.target.value }), onNaLabel: (e) => S({ naLabel: e.target.value }),
+saveAddr: () => { const t = (this.state.naText ?? '').trim(); if (!t) { this.say('Address likhein'); return; } const k = st.cust[1]; const ex = this.state.extraAddr ?? {}; S({ addrOpen: false, addr: t, extraAddr: { ...ex, [k]: [...(ex[k] ?? []), [this.state.naLabel || 'Ghar', t, area]] } }); this.say('Address save ho gaya'); },
+ctypes: ['Individual','Business'].map((n) => { const on = (st.ctype ?? 'Individual') === n; return { name: n, bg: on ? 'var(--sbactbg)' : 'var(--surf)', fg: on ? 'var(--sbact)' : 'var(--ink2)', border: on ? 'var(--act)' : 'var(--line2)', pick: () => S({ ctype: n }) }; }),
+ncNameLabel: (st.ctype ?? 'Individual') === 'Business' ? 'Business ka naam' : 'Naam',
+firstOrd: st.cust ? '02-03-26' : '', lastOrd: st.cust ? '14-12-26' : '', ordCount: st.cust ? (st.cust[2] || '').replace(/\D/g, '') || '1' : '',
 chargeVal: isDel ? String(areaCharge) : '0',
 remarks: () => this.say('Remarks: item par kitchen note likhein'), discountBtn: () => this.say('Discount: Manager ki manzoori ke saath'),
 lines, empty: !has, hasLines: has, total: fmt(grand) + ' Rs', subTotal: fmt(sub) + ' Rs', clearCart: () => S({ cart: [] }),
