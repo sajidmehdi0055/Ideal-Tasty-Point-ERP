@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Button,
+  Card,
   EmptyState,
   ErrorState,
   LoadMore,
@@ -18,7 +19,7 @@ import {
 } from '../../../design-system/components';
 import { useCan } from '../../../lib/auth';
 import { upsertRow, useDebouncedValue, usePagedList } from '../../../lib/paging';
-import { createPlace, listPlaces, updatePlace, type PlaceKind } from '../api';
+import { createPlace, getPosStart, listPlaces, updatePlace, updatePosSettings, type PlaceKind } from '../api';
 import { describePosError } from '../messages';
 import type { DepartmentRow, SetupRow } from '../types';
 import { ConfirmSwitchOffDialog, NameFormDialog, type NameFormValues } from './dialogs';
@@ -104,7 +105,101 @@ function PlacesScreen({ kind }: { kind: PlaceKind }) {
   return (
     <PosSetupScreen permissions={config.view} title={config.title}>
       <PlacesList key={kind} kind={kind} />
+      {/* Mahir 1.3 (8.5): the order types switch sits with the counters (the Counter's own setup). */}
+      {kind === 'counters' ? <OrderTypesCard /> : null}
     </PosSetupScreen>
+  );
+}
+
+type SwitchState = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; enabled: boolean } | { status: 'no-read' };
+
+/**
+ * Mahir 1.3 (contract 6.3, 8.5; D-8, PKQ-99): "Car Service" on / off for this branch — off by default; a holder
+ * of `pos.setup` (Owner, Manager) changes it with `PATCH /api/pos/settings`. The current value comes with the
+ * Counter's start data (`GET /api/pos/start`, `pos.order.view`): there is no other read of the setting.
+ */
+export function OrderTypesCard() {
+  const can = useCan();
+  const toast = useToast();
+  const canRead = can('pos.order.view');
+  const canChange = can('pos.setup');
+  const [state, setState] = useState<SwitchState>(canRead ? { status: 'loading' } : { status: 'no-read' });
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const [token, setToken] = useState(0);
+  useEffect(() => {
+    if (!canRead) return undefined;
+    let ignore = false;
+    getPosStart().then(
+      start => {
+        if (!ignore) setState({ status: 'live', enabled: start.car_service_enabled === true });
+      },
+      (error: unknown) => {
+        if (!ignore) setState({ status: 'error', message: describePosError(error) });
+      },
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [canRead, token]);
+
+  async function change(next: boolean) {
+    setSaving(true);
+    setProblem(undefined);
+    try {
+      const saved = await updatePosSettings({ car_service_enabled: next });
+      setState({ status: 'live', enabled: saved.car_service_enabled });
+      toast.success({ title: `Car Service switched ${saved.car_service_enabled ? 'on' : 'off'}` });
+    } catch (error) {
+      setProblem(`Couldn't switch Car Service ${next ? 'on' : 'off'}: ${describePosError(error)}`);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  let body;
+  if (state.status === 'loading') body = <LoadingState label="Loading the order types…" rows={1} />;
+  else if (state.status === 'error')
+    body = (
+      <ErrorState
+        title="Couldn't load the order types"
+        message={state.message}
+        onRetry={() => {
+          setState({ status: 'loading' });
+          setToken(value => value + 1);
+        }}
+      />
+    );
+  else if (state.status === 'no-read') body = <p className="text-[13px] text-ink-muted">You need access to the Counter (POS orders) to see this setting.</p>;
+  else
+    body = (
+      <div className="flex items-center gap-3">
+        <span className="min-w-0 flex-1">
+          <span className="block text-[14px] font-semibold text-ink">Car Service</span>
+          <span className="block text-[12.5px] text-ink-secondary">Offered at the Counter as an order type; the car number is required on each order. Off by default.</span>
+        </span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={state.enabled}
+          aria-label="Car Service"
+          disabled={!canChange || saving}
+          onClick={() => void change(!state.enabled)}
+          className={`relative h-8 w-14 shrink-0 rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-50 ${
+            state.enabled ? 'bg-success-600' : 'bg-line-strong'
+          }`}
+        >
+          <span aria-hidden="true" className={`absolute top-1 h-6 w-6 rounded-full bg-white shadow transition-all ${state.enabled ? 'left-7' : 'left-1'}`} />
+        </button>
+      </div>
+    );
+  return (
+    <Card title="Order types" data-testid="order-types-card">
+      <div className="flex flex-col gap-2">
+        {body}
+        <ErrorBanner>{problem}</ErrorBanner>
+      </div>
+    </Card>
   );
 }
 

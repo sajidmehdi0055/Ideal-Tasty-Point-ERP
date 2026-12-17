@@ -1,15 +1,13 @@
 import type { ReactNode } from 'react';
 import { Badge, type BadgeTone } from '../../../design-system/components';
 import { URDU_FONT_STACK } from '../setup/shared';
+import { referenceText } from '../order-types';
 import type { ApprovalKind, KitchenStatus, OrderType, PaymentState, PosOrder, PosOrderRow } from '../types';
 
 /** Shared bits of the Counter screens (docs/engineering/pos-2-contract.md 7.3, 11.2, 11.3). */
 
-export const ORDER_TYPE_LABELS: Record<OrderType, string> = {
-  TAKEAWAY: 'Takeaway',
-  DINE_IN: 'Dine-in',
-  DELIVERY: 'Delivery',
-};
+// Mahir 1.3 (contract 4): the labels come from the one list in order-types.ts.
+export { ORDER_TYPE_LABELS } from '../order-types';
 
 export const KITCHEN_STATUS_LABELS: Record<KitchenStatus, string> = {
   IN_KITCHEN: 'In kitchen',
@@ -63,7 +61,20 @@ export function rowOf(order: PosOrder | PosOrderRow): PosOrderRow {
     payment_state: order.payment_state,
     rider_id: order.rider_id ?? null,
     pending_approval: order.pending_approval ?? null,
+    order_reference: order.order_reference ?? null,
+    customer_id: order.customer_id ?? null,
   };
+}
+
+/** Mahir 1.3 (8.3): the order's Reference / Token / Car no. in the order lists ("Ref: 45", "Car no.: LEA-1234" bold). */
+export function ReferenceNote({ type, reference, className = '' }: { type: OrderType; reference: string | null | undefined; className?: string }) {
+  const text = referenceText(type, reference);
+  if (!text) return null;
+  return (
+    <span className={`text-[12px] ${type === 'CAR_SERVICE' ? 'font-bold text-ink' : 'text-ink-secondary'} ${className}`} data-testid="order-reference-note">
+      {text}
+    </span>
+  );
 }
 
 /** An Urdu name, right to left, with the POS-1 Urdu font stack (no font file). */

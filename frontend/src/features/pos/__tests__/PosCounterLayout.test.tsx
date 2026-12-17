@@ -89,12 +89,12 @@ describe('Mahir 1.1: item buttons (Must 3)', () => {
 });
 
 describe('Mahir 1.1: the cart (Must 4–7)', () => {
-  it('empty cart text, the order type select with the three existing types, the discount / subtotal row and GRAND TOTAL', async () => {
+  it('empty cart text, the order type select (Mahir 1.3: four types while Car Service is off), the discount / subtotal row and GRAND TOTAL', async () => {
     stubCounterApi();
     const { user } = await openCounter();
     expect(within(cart()).getByText('Abhi koi item nahi: item search kar ke add karein')).toBeInTheDocument();
     const type = within(cart()).getByRole('combobox', { name: 'Order type' });
-    expect(within(type).getAllByRole('option').map(option => option.textContent)).toEqual(['Takeaway', 'Dine-in', 'Delivery']);
+    expect(within(type).getAllByRole('option').map(option => option.textContent)).toEqual(['Takeaway', 'Dine-in', 'Delivery', 'Market Delivery']);
     expect(type).toHaveValue('TAKEAWAY');
 
     await addPepsi(user);
@@ -161,7 +161,7 @@ describe('Mahir 1.1: the cart (Must 4–7)', () => {
     expect(within(cart()).getByRole('button', { name: 'Clear' })).toBeInTheDocument();
   });
 
-  it('does not show what later slices bring: Remarks, Hold order, Pay in Bank, waiter, reference, Images (customer "+", history and stats came with 1.2)', async () => {
+  it('does not show what later slices bring: Remarks, Hold order, Pay in Bank, waiter, Images (customer "+", history and stats came with 1.2; the reference with 1.3)', async () => {
     stubCounterApi({ 'GET /api/pos/start': () => json(posStart({ can: { discount: 'DIRECT', cancel: 'DIRECT', refund: 'DIRECT' } })) });
     const { user } = await openCounter('MANAGER');
     await addPepsi(user);
@@ -171,7 +171,6 @@ describe('Mahir 1.1: the cart (Must 4–7)', () => {
         expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
       }
       expect(screen.queryByLabelText(/waiter/i)).not.toBeInTheDocument();
-      expect(screen.queryByLabelText(/reference/i)).not.toBeInTheDocument();
       expect(screen.queryByRole('switch', { name: 'Images' })).not.toBeInTheDocument();
     }
   });

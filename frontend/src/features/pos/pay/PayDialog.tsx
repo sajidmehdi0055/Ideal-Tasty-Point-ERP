@@ -4,7 +4,7 @@ import { XIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
 import { isNewer } from '../../../lib/live';
 import { newIdempotencyKey } from '../../stock/receiving/idempotency';
-import { getCreditRequest, getOrderBill, payAndSend, payOrder, withdrawCreditRequest } from '../api';
+import { getCreditRequest, getCustomer, getOrderBill, payAndSend, payOrder, withdrawCreditRequest } from '../api';
 import { describePosError } from '../messages';
 import { computeBill, formatMoney, formatRs, paisaOf, taxLineText, type BillFigures } from '../money';
 import { clearPendingSend, savePendingSend, type PendingPay } from '../order/send-store';
@@ -52,6 +52,11 @@ import { BillReceipt } from './receipt/Receipts';
  * Over the limit (9.2): "Ask for approval" re-sends with `REQUEST_APPROVAL`;
  * the waiting panel follows the order's live row and closes on PAID (the
  * receipt prints) or UNPAID (the rejection is shown).
+ *
+ * Mahir 1.3 credit-only mode (mahir-1.3-order-types-contract.md 7.3, PKQ-104):
+ * a Market Delivery bill is one Credit part of the whole bill for the order's
+ * own customer — no part can be added, changed or removed, and the over-limit,
+ * waiting and rejected panels offer no cash / card.
  */
 export const RESULT_PANEL_MS = 15_000;
 
@@ -73,8 +78,16 @@ type Phase =
   | { phase: 'rejected'; orderId: string; request: CreditRequest }
   | { phase: 'paid'; bill: Bill; receipt: Receipt; already: boolean };
 
+/** Mahir 1.3 (7.3): the bill goes to this customer's credit only; the customer is read by id when not given. */
+export interface CreditOnly {
+  customerId: string;
+  customer?: CustomerRow | null;
+}
+
 export interface PayDialogProps {
   target: PayTarget;
+  /** Mahir 1.3 (7.3): credit-only mode (a Market Delivery order). */
+  creditOnly?: CreditOnly | null | undefined;
   methods: PaymentMethod[];
   billSettings: BillSettings;
   /** `pos.payment.credit`: the Credit method is offered and approval can be asked. */
@@ -104,14 +117,54 @@ const CART_ERRORS = new Set([
   'POS_COUNTER_NOT_FOUND', 'TABLE_INACTIVE', 'POS_TABLE_NOT_FOUND', 'VALIDATION_ERROR',
   // POS-4 (pos-4-contract 6.4): the cart re-reads the areas and shows the new charge.
   'DELIVERY_CHARGE_CHANGED', 'DELIVERY_CHARGE_ABOVE_AREA', 'DELIVERY_AREA_INACTIVE', 'DELIVERY_AREA_NOT_FOUND',
+  // Mahir 1.3 (6.1): Car Service was switched off meanwhile: the cart goes back to Takeaway.
+  'ORDER_TYPE_OFF',
 ]);
 
 export function PayDialog(props: PayDialogProps) {
   const { methods, billSettings, canCredit, owner, liveRowOf, onOrder, onCartSent, onCartRefusal, onStartChanged, onWatch, print, onClose } = props;
   const [target, setTarget] = useState<PayTarget>(props.target);
+  const creditOnly = props.creditOnly ?? null;
+  const creditMode = creditOnly !== null;
   const offered = useMemo(
-    () => methods.filter(method => method.active && (canCredit || method.kind !== 'CREDIT')).sort((a, b) => kindOrder(a) - kindOrder(b) || a.sort_order - b.sort_order),
-    [methods, canCredit],
+    () =>
+      methods
+        .filter(method => method.active && (canCredit || method.kind !== 'CREDIT') && (!creditMode || method.kind === 'CREDIT'))
+        .sort((a, b) => kindOrder(a) - kindOrder(b) || a.sort_order - b.sort_order),
+    [methods, canCredit, creditMode],
+  );
+  // Mahir 1.3 (7.3): the credit customer of a credit-only bill (given by the Counter, or read once by id).
+  const [creditCustomer, setCreditCustomer] = useState<CustomerRow | null>(creditOnly?.customer ?? null);
+  const [creditLoadError, setCreditLoadError] = useState<string | null>(null);
+  const creditCustomerRef = useRef(creditCustomer);
+  const creditCustomerId = creditOnly && !creditOnly.customer ? creditOnly.customerId : null;
+  useEffect(() => {
+    if (!creditCustomerId) return undefined;
+    let ignore = false;
+    getCustomer(creditCustomerId).then(
+      customer => {
+        if (ignore) return;
+        creditCustomerRef.current = customer;
+        setCreditCustomer(customer);
+        // The plan may already be made (a cart's bill): the customer joins its one Credit part.
+        setPartsState(current => current.map(part => (part.kind === 'CREDIT' ? { ...part, customer } : part)));
+      },
+      (failure: unknown) => {
+        if (!ignore) setCreditLoadError(describePosError(failure));
+      },
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [creditCustomerId]);
+  /** The default plan: Cash first (13.4), or in credit-only mode one Credit part of the whole bill for the order's customer. */
+  const planFor = useCallback(
+    (billTotal: Money, customer: CustomerRow | null): PartDraft[] => {
+      if (!creditMode) return initialPlan(billTotal, offered);
+      const credit = offered[0];
+      return credit ? singleMethodPlan(credit, billTotal).map(part => ({ ...part, customer })) : [];
+    },
+    [creditMode, offered],
   );
 
   // --- Figures (5.1): the cart computes them; an unpaid order reads its bill once. -------------
@@ -136,7 +189,7 @@ export function PayDialog(props: PayDialogProps) {
     if (props.resume?.phase === 'waiting') return { ...props.resume };
     return target.kind === 'CART' ? { phase: 'form' } : { phase: 'loading' };
   });
-  const [parts, setPartsState] = useState<PartDraft[]>(() => (cartFigures ? initialPlan(cartFigures.total, offered) : []));
+  const [parts, setPartsState] = useState<PartDraft[]>(() => (cartFigures ? planFor(cartFigures.total, creditCustomer) : []));
   const [partErrors, setPartErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -186,7 +239,7 @@ export function PayDialog(props: PayDialogProps) {
             : {}),
         };
         setOrderFigures(next);
-        setPartsState(initialPlan(next.total, offered));
+        setPartsState(planFor(next.total, creditCustomerRef.current));
         setState({ phase: 'form' });
       },
       (failure: unknown) => {
@@ -196,7 +249,7 @@ export function PayDialog(props: PayDialogProps) {
     return () => {
       ignore = true;
     };
-  }, [loadOrderId, offered]);
+  }, [loadOrderId, planFor]);
 
   const check = useMemo(() => checkPlan(parts, total), [parts, total]);
 
@@ -399,7 +452,8 @@ export function PayDialog(props: PayDialogProps) {
         return;
       }
       case 'CREDIT_NOT_ALLOWED':
-        setParts(current => current.map(part => (part.kind === 'CREDIT' ? { ...part, customer: null } : part)));
+        // Credit-only (7.3): the order's customer stays; the message says why.
+        if (!creditMode) setParts(current => current.map(part => (part.kind === 'CREDIT' ? { ...part, customer: null } : part)));
         setError(describePosError(failure));
         return;
       case 'REFERENCE_REQUIRED': {
@@ -444,6 +498,7 @@ export function PayDialog(props: PayDialogProps) {
 
   function pay(overLimit: { request: boolean; note: string } | null = null) {
     if (sending || !figures) return;
+    if (creditMode && (!creditCustomer || offered.length === 0)) return;
     if (!overLimit && !check.valid) return;
     void submit(buildPending(overLimit));
   }
@@ -458,7 +513,7 @@ export function PayDialog(props: PayDialogProps) {
       setState({ phase: 'loading' });
       return;
     }
-    setParts(current => withoutCredit(current, offered, total));
+    setParts(current => (creditMode ? current : withoutCredit(current, offered, total)));
     setState({ phase: 'form' });
   }
 
@@ -484,7 +539,7 @@ export function PayDialog(props: PayDialogProps) {
 
   // --- Render ---------------------------------------------------------------------------------------
   const isCart = target.kind === 'CART';
-  const payLabel = `Pay ${formatRs(total)}${isCart ? ' & Send' : ''}`;
+  const payLabel = creditMode ? `${isCart ? 'Send (udhaar)' : 'Udhaar'} ${formatRs(total)}` : `Pay ${formatRs(total)}${isCart ? ' & Send' : ''}`;
   let title = isCart ? `Pay & Send · ${target.label}` : `Pay · ${target.label}`;
   let body: ReactNode;
   let footer: ReactNode = null;
@@ -523,9 +578,11 @@ export function PayDialog(props: PayDialogProps) {
         <Button variant="secondary" onClick={() => void withdraw(orderId, request)} loading={sending}>
           Withdraw request
         </Button>
-        <Button variant="secondary" onClick={() => cashInstead(orderId)} disabled={sending}>
-          Pay by cash / card instead
-        </Button>
+        {!creditMode ? (
+          <Button variant="secondary" onClick={() => cashInstead(orderId)} disabled={sending}>
+            Pay by cash / card instead
+          </Button>
+        ) : null}
         <Button onClick={onClose} disabled={sending}>
           Serve the next customer
         </Button>
@@ -533,14 +590,18 @@ export function PayDialog(props: PayDialogProps) {
     );
   } else if (state.phase === 'rejected') {
     title = state.request.status === 'REJECTED' ? 'Credit not approved' : 'Credit request closed';
-    body = <RejectedPanel request={state.request} />;
+    body = <RejectedPanel request={state.request} creditOnly={creditMode} />;
     const { orderId } = state;
     footer = (
       <>
         <Button variant="secondary" onClick={onClose}>
           Close (pay later)
         </Button>
-        <Button onClick={() => cashInstead(orderId)}>Take payment (cash / card)</Button>
+        {creditMode ? (
+          <Button onClick={() => cashInstead(orderId)}>Udhaar again</Button>
+        ) : (
+          <Button onClick={() => cashInstead(orderId)}>Take payment (cash / card)</Button>
+        )}
       </>
     );
   } else if (state.phase === 'over-limit') {
@@ -551,6 +612,7 @@ export function PayDialog(props: PayDialogProps) {
         customer={over.customer}
         overBy={over.overBy}
         canRequest={over.canRequest}
+        creditOnly={creditMode}
         note={creditNote}
         onNote={setCreditNote}
       />
@@ -560,15 +622,78 @@ export function PayDialog(props: PayDialogProps) {
         <Button variant="secondary" onClick={onClose} disabled={sending}>
           Cancel
         </Button>
-        <Button variant="secondary" onClick={() => cashInstead(null)} disabled={sending}>
-          Pay by cash / card instead
-        </Button>
+        {!creditMode ? (
+          <Button variant="secondary" onClick={() => cashInstead(null)} disabled={sending}>
+            Pay by cash / card instead
+          </Button>
+        ) : null}
         {over.canRequest ? (
           <Button onClick={() => pay({ request: true, note: creditNote })} loading={sending} disabled={!noteLengthOk(creditNote)}>
             Ask for approval
           </Button>
         ) : null}
       </>
+    );
+  } else if (creditMode) {
+    // Mahir 1.3 (7.3): the one Credit part of the whole bill, fixed.
+    const part = parts[0];
+    body = (
+      <>
+        <Figures figures={figures} />
+        {offered.length === 0 ? (
+          <p role="alert" className="text-[13px] text-warning-700">
+            The Credit payment method is not switched on. An Owner or Manager sets it up under Billing setup.
+          </p>
+        ) : creditLoadError ? (
+          <p role="alert" className="text-[13px] text-danger-700">
+            {creditLoadError}
+          </p>
+        ) : !creditCustomer ? (
+          <p className="py-2 text-[13.5px] text-ink-muted">Reading the customer…</p>
+        ) : (
+          <div className="flex flex-col gap-2 rounded-control border border-line p-3" data-testid="credit-only">
+            <span className="text-[15px] font-bold text-ink">Udhaar (credit) · whole bill</span>
+            <div className="flex flex-wrap items-center gap-2 text-[13.5px]" data-testid="credit-customer">
+              <span className="font-semibold text-ink">
+                {creditCustomer.name} · {creditCustomer.phone}
+              </span>
+              <span className="text-ink-secondary">{balanceText(creditCustomer)}</span>
+              <span className="font-semibold text-ink">Available {formatRs(creditCustomer.available_credit)}</span>
+            </div>
+            {part && check.parts[0]?.overBy ? (
+              <p className="rounded-control bg-warning-50 px-3 py-2 text-[13.5px] font-semibold text-warning-700" data-testid="over-limit-warning">
+                Over the limit by {formatRs(check.parts[0].overBy)} — approval needed
+              </p>
+            ) : null}
+          </div>
+        )}
+      </>
+    );
+    footer = (
+      <div className="flex w-full flex-wrap items-center justify-end gap-2">
+        <span className="mr-auto">
+          <Checkbox
+            label="Print receipt after payment"
+            checked={autoPrint}
+            onChange={checked => {
+              setAutoPrint(checked);
+              setAutoPrintState(checked);
+            }}
+          />
+        </span>
+        <Button variant="secondary" onClick={onClose} disabled={sending}>
+          Cancel
+        </Button>
+        <Button
+          onClick={() => pay()}
+          loading={sending && !failure}
+          disabled={!check.valid || failure !== null || !creditCustomer || offered.length === 0}
+          className="min-h-12 px-6 text-[16px]!"
+          aria-keyshortcuts="Enter"
+        >
+          {payLabel}
+        </Button>
+      </div>
     );
   } else {
     body = (
@@ -997,7 +1122,7 @@ function WaitingPanel({ request }: { request: CreditRequest }) {
   );
 }
 
-function RejectedPanel({ request }: { request: CreditRequest }) {
+function RejectedPanel({ request, creditOnly }: { request: CreditRequest; creditOnly: boolean }) {
   const cash = cashPartOf(request);
   let text: string;
   if (request.status === 'REJECTED') text = `Not approved${request.decided_by_name ? ` by ${request.decided_by_name}` : ''}${request.decision_note ? `: ${request.decision_note}` : ''}`;
@@ -1008,7 +1133,11 @@ function RejectedPanel({ request }: { request: CreditRequest }) {
       <p role="alert" className="rounded-control bg-danger-50 px-4 py-3 text-[16px] font-bold text-danger-700">
         {text}
       </p>
-      <p className="text-[13.5px] text-ink-secondary">The order is not paid. Take cash or card now (PKQ-35), or later from the Unpaid list.</p>
+      <p className="text-[13.5px] text-ink-secondary">
+        {creditOnly
+          ? 'The order is not paid. A Market Delivery bill goes to the customer\'s credit only: ask again later (for example after the limit is raised), or cancel the order.'
+          : 'The order is not paid. Take cash or card now (PKQ-35), or later from the Unpaid list.'}
+      </p>
       {cash > 0n ? (
         <p className="rounded-control border-2 border-warning-600 px-3 py-2 text-[15px] font-bold text-warning-700" data-testid="cash-give-back">
           Give back {formatRs(cash)} or take it as the payment
@@ -1022,12 +1151,14 @@ function OverLimitPanel({
   customer,
   overBy,
   canRequest,
+  creditOnly,
   note,
   onNote,
 }: {
   customer: CustomerRow | null;
   overBy: Money;
   canRequest: boolean;
+  creditOnly: boolean;
   note: string;
   onNote: (note: string) => void;
 }) {
@@ -1056,7 +1187,7 @@ function OverLimitPanel({
           {!noteLengthOk(note) ? <span className="text-danger-600">A note has {NOTE_MIN} to {CREDIT_NOTE_MAX} characters (or none).</span> : null}
         </label>
       ) : (
-        <p className="text-[13.5px] text-ink-secondary">You cannot ask for an approval. Take cash or card instead.</p>
+        <p className="text-[13.5px] text-ink-secondary">{creditOnly ? 'You cannot ask for an approval.' : 'You cannot ask for an approval. Take cash or card instead.'}</p>
       )}
       <p className="text-[13px] text-ink-secondary">
         Ask for approval sends the order to the kitchen now; the payment waits for an Owner or Manager.

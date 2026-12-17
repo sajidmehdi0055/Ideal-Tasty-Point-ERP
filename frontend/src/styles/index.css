@@ -165,6 +165,8 @@
   --itp-pos-type-takeaway: #1f9d63;
   --itp-pos-type-dine-in: #e07a2e;
   --itp-pos-type-delivery: #e5383b;
+  --itp-pos-type-market: #7c4dd8;
+  --itp-pos-type-car: #0f8fa8;
 }
 
 :root[data-theme="dark"] {
@@ -250,6 +252,8 @@
   --color-pos-type-takeaway: var(--itp-pos-type-takeaway);
   --color-pos-type-dine-in: var(--itp-pos-type-dine-in);
   --color-pos-type-delivery: var(--itp-pos-type-delivery);
+  --color-pos-type-market: var(--itp-pos-type-market);
+  --color-pos-type-car: var(--itp-pos-type-car);
 
   /* Layout: h-row-comfortable / h-row-compact / h-row-header, px-gutter */
   --spacing-row-comfortable: var(--itp-row-comfortable);

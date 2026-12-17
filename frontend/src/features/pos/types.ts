@@ -1,3 +1,5 @@
+import type { OrderType } from './order-types';
+
 /**
  * POS-1 shapes — docs/engineering/pos-1-contract.md section 5.2 verbatim
  * (plus the selling menu of 5.3 and the request bodies of 5.4–5.6). The
@@ -166,7 +168,8 @@ export interface PriceChangedTarget { target: PriceTarget; id: string; current_p
 // POS-2 shapes — docs/engineering/pos-2-contract.md 6.2 – 6.8 verbatim (the
 // KDS shapes live in features/kitchen-screen/types.ts).
 // ---------------------------------------------------------------------------
-export type OrderType = 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
+// Mahir 1.3 (contract 4): the one list of order types lives in the leaf order-types.ts.
+export type { OrderType } from './order-types';
 export type KitchenStatus = 'IN_KITCHEN' | 'READY' | 'DONE';
 export type LineStatus = 'NEW' | 'READY' | 'CANCELLED'; // CANCELLED only from POS-5
 export type TicketStatus = 'NEW' | 'READY' | 'CANCELLED'; // CANCELLED only from POS-5 (every line cancelled)
@@ -195,6 +198,9 @@ export interface PosOrderRow {
   rider_id: string | null;
   /** POS-5 (pos-5-contract 6.2, 10.1): the PENDING approval request's kind, or null. */
   pending_approval: ApprovalKind | null;
+  /** Mahir 1.3 (contract 6.1, 6.4): the Reference / Token / Car no. (fixed at send), and the saved customer (credit-only pay of Market Delivery, 7.3). */
+  order_reference: string | null;
+  customer_id: string | null;
 }
 
 export interface OrderLineAddon { addon_id: string; name: string; name_ur: string | null; unit_price: Money }
@@ -247,6 +253,8 @@ export interface PosStart {
   counters: { id: string; name: string; open_shift: { cashier_name: string } | null }[]; // active, sort order (POS-3: + open_shift)
   tables: { id: string; name: string }[]; // active, sort order
   late_after_minutes: number;
+  /** Mahir 1.3 (6.3, D-8): Car Service is offered at the Counter (per branch, default off). */
+  car_service_enabled: boolean;
   board: { in_kitchen: PosOrderRow[]; ready: PosOrderRow[]; truncated: boolean }; // of the OPEN day, oldest first, ≤ 500 each
   /** POS-3 (pos-3-contract 6.3). */
   my_shift: ShiftSummary | null; // the caller's OPEN shift, without figures
@@ -280,6 +288,8 @@ export interface CreateOrderBody {
   delivery_charge_change?: { delivery_charge: Money; reason: string }; // PKQ-41: lowered / removed in the cart
   /** POS-5 (pos-5-contract 5.2): an order discount by a holder of `pos.discount.approve` (Pay & Send / Send). */
   discount?: { kind: 'AMOUNT' | 'PERCENT'; value: Money; reason: string; expected_amount: Money };
+  /** Mahir 1.3 (contract 6.1): Reference / Token / Car no., 1 … 30 characters, any type; required for CAR_SERVICE. */
+  order_reference?: string | null;
 }
 export type CartLine = CartItemLine | CartDealLine;
 export interface CartItemLine {
@@ -447,6 +457,8 @@ export interface HistoryOrderLine {
 export interface HistoryOrder {
   order_id: string; order_number: number; created_at: string; order_type: OrderType; items_total: Money;
   cancelled_whole: boolean;
+  /** Mahir 1.3 (6.4). */
+  order_reference: string | null;
   lines: HistoryOrderLine[];
 }
 /** A6. */
@@ -519,7 +531,9 @@ export interface Receipt {
   bill_number: number | null; // null for the unpaid bill
   order_number: number; token_no: number | null; order_type: OrderType; table_name: string | null;
   customer_name: string | null; // takeaway / delivery as typed on the order
-  customer_phone: string | null; delivery_address: string | null; // DELIVERY only
+  customer_phone: string | null; delivery_address: string | null; // delivery-like only (DELIVERY, MARKET_DELIVERY)
+  /** Mahir 1.3 (6.4): the Reference / Token / Car no. (optional here: the bill setup preview has none). */
+  order_reference?: string | null;
   counter_name: string; cashier_name: string | null; taken_by_name: string;
   lines: ReceiptLine[];
   subtotal: Money; discount_total: Money; tax: (TaxSetting & { amount: Money }) | null; total: Money;
@@ -757,7 +771,7 @@ export interface RefundInput { parts: { payment_id: string; amount: Money; payou
 
 export interface ApprovalRequest {
   id: string; request_number: number; kind: ApprovalKind; status: ApprovalStatus;
-  order: { id: string; order_number: number; token_no: number | null; order_type: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY'; table_name: string | null;
+  order: { id: string; order_number: number; token_no: number | null; order_type: OrderType; table_name: string | null;
            counter_name: string };
   bill_number: number | null;                       // REFUND
   shift_counter_name: string | null;                // REFUND with cash: whose drawer pays
@@ -840,7 +854,7 @@ export interface DayReport {
          opened_by_name: string; closed_by_name: string | null; as_at: string };          // as_at = closed_at, else now
   sales: { total: SalesRow; by_counter: (SalesRow & { counter_id: string; counter_name: string })[];
            by_cashier: (SalesRow & { user_id: string; name: string })[];               // who took the order (taken_by)
-           by_order_type: (SalesRow & { order_type: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY' })[];
+           by_order_type: (SalesRow & { order_type: OrderType })[];
            refunds_today: Money; sales_less_refunds: Money };                          // labelled: refunds of bills up to 7 days old (PKQ-67)
   money: {
     by_method: { method_id: string; method_name: string; kind: 'CASH' | 'CARD' | 'ONLINE' | 'CREDIT';

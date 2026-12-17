@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { formatDateTime, formatTime } from '../../../../lib/format';
 import { formatMoney, fromPaisa, paisaOf, taxLineText } from '../../money';
 import { URDU_FONT_STACK } from '../../setup/shared';
+import { ORDER_TYPE_LABELS, referenceText } from '../../order-types';
 import type { Bill, CollectionReceipt, OrderType, Receipt, ReceiptLine, ShiftDetail } from '../../types';
 
 /**
@@ -11,8 +12,6 @@ import type { Bill, CollectionReceipt, OrderType, Receipt, ReceiptLine, ShiftDet
  * the customer's outstanding / advance as of that bill, from `receipt.credit`.
  * The same components draw the live preview of Billing setup.
  */
-const TYPE_LABELS: Record<OrderType, string> = { TAKEAWAY: 'Takeaway', DINE_IN: 'Dine-in', DELIVERY: 'Delivery' };
-
 export const S = {
   page: { fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', fontSize: '12px', lineHeight: 1.35, color: '#000' } satisfies CSSProperties,
   center: { textAlign: 'center' } satisfies CSSProperties,
@@ -125,8 +124,9 @@ export function BillReceipt({ receipt, refunds }: { receipt: Receipt; refunds?: 
       ) : null}
       {handle}
       <div style={S.center}>
-        {receipt.bill_number !== null ? `Bill ${receipt.bill_number} · ` : ''}Order #{receipt.order_number} · {TYPE_LABELS[receipt.order_type]}
+        {receipt.bill_number !== null ? `Bill ${receipt.bill_number} · ` : ''}Order #{receipt.order_number} · {ORDER_TYPE_LABELS[receipt.order_type]}
       </div>
+      <ReferenceLine type={receipt.order_type} reference={receipt.order_reference} />
       <div style={S.center}>
         {formatDateTime(receipt.paid_at ?? receipt.printed_at)} · {receipt.counter_name}
         {receipt.cashier_name ? ` · ${receipt.cashier_name}` : ''}
@@ -206,11 +206,22 @@ export function BillReceipt({ receipt, refunds }: { receipt: Receipt; refunds?: 
   );
 }
 
+/** Mahir 1.3 (8.3): "Ref: 45", or "Car no.: LEA-1234" in bold for Car Service. */
+function ReferenceLine({ type, reference }: { type: OrderType; reference: string | null | undefined }) {
+  const text = referenceText(type, reference);
+  if (!text) return null;
+  return (
+    <div style={{ ...S.center, ...(type === 'CAR_SERVICE' ? { fontWeight: 800, fontSize: '15px' } : {}) }} data-testid="receipt-reference">
+      {text}
+    </div>
+  );
+}
+
 /** The token slip after "Send without payment" (10.3): the token, the order, "Not paid" — no items, no prices. */
 export function TokenSlip({
   token,
 }: {
-  token: { token_no: number | null; table_name: string | null; order_number: number; order_type: OrderType; created_at: string };
+  token: { token_no: number | null; table_name: string | null; order_number: number; order_type: OrderType; created_at: string; order_reference?: string | null };
 }) {
   return (
     <div style={S.page} data-testid="token-slip">
@@ -218,8 +229,9 @@ export function TokenSlip({
         {token.order_type === 'DINE_IN' ? `TABLE ${token.table_name ?? ''}` : `TOKEN ${token.token_no ?? ''}`}
       </div>
       <div style={S.center}>
-        Order #{token.order_number} · {TYPE_LABELS[token.order_type]}
+        Order #{token.order_number} · {ORDER_TYPE_LABELS[token.order_type]}
       </div>
+      <ReferenceLine type={token.order_type} reference={token.order_reference} />
       <div style={S.center}>{formatTime(token.created_at)}</div>
       <div style={{ ...S.banner, marginTop: '6px' }}>Not paid</div>
     </div>

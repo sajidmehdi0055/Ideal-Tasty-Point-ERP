@@ -2,7 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { Button, FormField, Input, Select } from '../../../design-system/components';
 import { HistoryIcon, XIcon } from '../../../design-system/icons';
 import { formatMoney, formatRs, paisaOf, taxLineText, type BillFigures } from '../money';
-import type { CounterCustomer, CustomerAddress, DeliveryArea, HistoryOrder, Money, OrderType, PosOrder } from '../types';
+import { COUNTER_ORDER_TYPES, isDeliveryLike, ORDER_REFERENCE_MAX, ORDER_TYPE_COLOURS, paysFirst } from '../order-types';
+import type { CounterCustomer, CustomerAddress, CustomerRow, DeliveryArea, HistoryOrder, Money, OrderType, PosOrder } from '../types';
 import { addressCartFields, addressOption, AddressPopup } from './AddressPopup';
 import { CustomerHistoryPopup, CustomerStatsRow } from './CustomerHistory';
 import { CustomerQuickAdd, CustomerSearch, looksLikePhone } from './CustomerQuickAdd';
@@ -38,10 +39,19 @@ export interface CustomerBook {
   repeatNote: string | null;
 }
 
+/**
+ * Mahir 1.3 (contract 7.2): the picked Market Delivery customer's credit, read with
+ * `GET /api/pos/customers/:id` (the 1.2 Counter customer carries no credit fields).
+ */
+export type MarketCredit = { status: 'loading' } | { status: 'live'; customer: CustomerRow } | { status: 'error'; message: string };
+
+/** The Market Delivery customer may take the bill on credit (active and credit-allowed, D-3). */
+export function creditUsable(customer: CustomerRow): boolean {
+  return customer.active && customer.credit_allowed;
+}
+
 /** Above this many areas the picker gets a search field (14.2). */
 export const AREA_SEARCH_FROM = 12;
-
-const TYPES: OrderType[] = ['TAKEAWAY', 'DINE_IN', 'DELIVERY'];
 
 /** Design sizes of the two button rows (approved Counter design, PKQ-87). */
 const ROW1 = 'h-auto! min-h-[46px] rounded-control text-[16px]! font-bold! disabled:opacity-50';
@@ -62,13 +72,6 @@ const FIELD = 'h-[46px]! text-[16px]!';
 const CART_MIDDLE = '-mx-1 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-1';
 const CART_DETAILS = '-mx-1 flex min-h-0 flex-col gap-2 overflow-y-auto px-1';
 const CART_LINES = 'flex min-h-[160px] flex-1 shrink-[1000] flex-col overflow-y-auto xl:min-h-18';
-
-/** The order type colours of the approved design (Takeaway green, Dine-in orange, Delivery red). */
-const TYPE_COLOURS: Record<OrderType, string> = {
-  TAKEAWAY: 'bg-pos-type-takeaway',
-  DINE_IN: 'bg-pos-type-dine-in',
-  DELIVERY: 'bg-pos-type-delivery',
-};
 
 /**
  * Right side of the Counter (docs/engineering/pos-2-contract.md 11.2): the
@@ -108,6 +111,8 @@ export function CartPanel({
   discount = null,
   customerBook,
   notice = null,
+  carServiceEnabled = false,
+  marketCredit = null,
 }: {
   views: EntryView[];
   /** Lines the server refused at the last Send (409 ITEM_NOT_AVAILABLE / DEAL_CHOICE_INVALID): entry key → text. */
@@ -145,17 +150,23 @@ export function CartPanel({
   customerBook: CustomerBook;
   /** A notice on the cart (e.g. what "Dobara order" left out), until dismissed. */
   notice?: { text: string; onDismiss: () => void } | null;
+  /** Mahir 1.3 (D-8): Car Service is offered in the order type select. */
+  carServiceEnabled?: boolean;
+  /** Mahir 1.3 (7.2): the Market Delivery customer's credit (null: no customer picked or another type). */
+  marketCredit?: MarketCredit | null;
 }) {
   const adding = mode.kind === 'ADD';
-  const offerPay = !adding && payAndSend !== null && payAndSend !== undefined;
-  // DEFAULT R-43 (O-2): takeaway pays first; dine-in and delivery send first.
-  const payFirst = offerPay && orderType === 'TAKEAWAY';
+  // Mahir 1.3 (D-4, D-6, 7.2): a Market Delivery order is sent only with its bill on the customer's credit: one button, "Send (udhaar)".
+  const creditOnly = !adding && orderType === 'MARKET_DELIVERY';
+  const offerPay = !adding && !creditOnly && payAndSend !== null && payAndSend !== undefined;
+  // DEFAULT R-43 (O-2): takeaway (and Car Service, contract F-2) pays first; dine-in and delivery send first.
+  const payFirst = offerPay && paysFirst(orderType);
   const sendLabel = adding ? 'Send added items' : payFirst ? 'Send without payment' : 'Send to kitchen';
   const sendDisabled = views.length === 0 || sendBlocked !== null || failure !== null;
   const payDisabled = sendDisabled || (payAndSend?.blocked ?? null) !== null;
   const tax = !adding && bill?.tax ? taxLineText(bill.tax) : null;
   // POS-4 14.2: "Delivery charge (Gulberg) Rs 150" under the items (in the tax base, money.ts).
-  const deliveryLine = !adding && orderType === 'DELIVERY' && delivery?.area ? delivery : null;
+  const deliveryLine = !adding && isDeliveryLike(orderType) && delivery?.area ? delivery : null;
   const discountLine = !adding && discount?.amount ? discount : null;
   const customerEntered = Object.values(customer).some(value => typeof value === 'string' && value.trim() !== '');
   const shownTotal = !adding && bill && (tax || deliveryLine || discountLine) ? bill.total : total;
@@ -212,6 +223,8 @@ export function CartPanel({
         <OrderTypeFields
           orderType={orderType}
           onOrderType={onOrderType}
+          carServiceEnabled={carServiceEnabled}
+          marketCredit={marketCredit}
           tables={tables}
           customer={customer}
           onCustomer={onCustomer}
@@ -287,9 +300,14 @@ export function CartPanel({
             {sendBlocked}
           </p>
         ) : null}
-        {offerPay && payAndSend?.blocked && views.length > 0 && !sendBlocked && !failure ? (
+        {(offerPay || creditOnly) && payAndSend?.blocked && views.length > 0 && !sendBlocked && !failure ? (
           <p className="text-[12.5px] font-medium text-warning-700" data-testid="pay-blocked-hint">
             {payAndSend.blocked}
+          </p>
+        ) : null}
+        {creditOnly && !payAndSend && views.length > 0 && !sendBlocked && !failure ? (
+          <p className="text-[12.5px] font-medium text-warning-700" data-testid="pay-blocked-hint">
+            Market Delivery is sent with its bill on credit: you cannot take payments.
           </p>
         ) : null}
         {/* Mahir slice 1.1 Must 7, row 1: Discount (the existing POS-5 flow; only for whom it is offered today) and Clear. */}
@@ -307,23 +325,36 @@ export function CartPanel({
           Row 2: Send without payment / Send to kitchen, then Pay & Send (POS-3 13.3). The filled button is the default of the
           order type (DEFAULT R-43: takeaway pays first; dine-in and delivery send first).
         */}
-        <div className={`grid gap-2 ${offerPay ? 'grid-cols-[1fr_1.2fr]' : 'grid-cols-1'}`}>
+        {creditOnly ? (
           <Button
             variant="ghost"
-            onClick={onSend}
+            onClick={payAndSend?.onClick}
             loading={sending && !failure}
-            disabled={sendDisabled}
-            className={payFirst ? SEND_OUTLINE : SEND_SOLID}
+            disabled={sendDisabled || !payAndSend || payAndSend.blocked !== null}
+            className={SEND_SOLID}
             aria-keyshortcuts="Control+Enter"
           >
-            {sendLabel}
+            Send (udhaar)
           </Button>
-          {offerPay ? (
-            <Button variant="ghost" onClick={payAndSend.onClick} disabled={payDisabled} className={`${payFirst ? SEND_SOLID : SEND_OUTLINE} text-[20px]!`}>
-              Pay &amp; Send
+        ) : (
+          <div className={`grid gap-2 ${offerPay ? 'grid-cols-[1fr_1.2fr]' : 'grid-cols-1'}`}>
+            <Button
+              variant="ghost"
+              onClick={onSend}
+              loading={sending && !failure}
+              disabled={sendDisabled}
+              className={payFirst ? SEND_OUTLINE : SEND_SOLID}
+              aria-keyshortcuts="Control+Enter"
+            >
+              {sendLabel}
             </Button>
-          ) : null}
-        </div>
+            {offerPay ? (
+              <Button variant="ghost" onClick={payAndSend.onClick} disabled={payDisabled} className={`${payFirst ? SEND_SOLID : SEND_OUTLINE} text-[20px]!`}>
+                Pay &amp; Send
+              </Button>
+            ) : null}
+          </div>
+        )}
       </div>
     </aside>
   );
@@ -395,6 +426,8 @@ function CartLineRow({
 function OrderTypeFields({
   orderType,
   onOrderType,
+  carServiceEnabled,
+  marketCredit,
   tables,
   customer,
   onCustomer,
@@ -405,6 +438,8 @@ function OrderTypeFields({
 }: {
   orderType: OrderType;
   onOrderType: (type: OrderType) => void;
+  carServiceEnabled: boolean;
+  marketCredit: MarketCredit | null;
   tables: { id: string; name: string }[];
   customer: CustomerFields;
   onCustomer: (change: Partial<CustomerFields>) => void;
@@ -419,7 +454,8 @@ function OrderTypeFields({
   const [history, setHistory] = useState(false);
   const picked = book.picked;
   const areas = delivery?.areas ?? [];
-  const showDetails = orderType === 'DELIVERY' || (orderType !== 'DINE_IN' && picked !== null);
+  const deliveryLike = isDeliveryLike(orderType);
+  const isCar = orderType === 'CAR_SERVICE';
   const square = 'flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-control text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-50';
   // Mahir slice 1.1 Must 4 / 1.2 (design): one compact top row — the table (dine-in), or "+", history and the customer search — and the order type.
   return (
@@ -459,7 +495,7 @@ function OrderTypeFields({
               picked={picked}
               canLookup={book.canLookup}
               canAdd={book.canAdd}
-              autoAdd={orderType === 'DELIVERY'}
+              autoAdd={deliveryLike}
               onType={text => onCustomer(looksLikePhone(text) ? { phone: text, name: '' } : { name: text, phone: '' })}
               onPick={book.onPick}
               onClear={() => book.onPick(null)}
@@ -468,56 +504,77 @@ function OrderTypeFields({
             />
           </>
         )}
-        <OrderTypeSelect value={orderType} onChange={onOrderType} />
+        <OrderTypeSelect value={orderType} onChange={onOrderType} carServiceEnabled={carServiceEnabled} />
       </div>
       <div className={CART_MIDDLE}>
-        {showDetails ? (
-          <div className={CART_DETAILS} data-testid="cart-customer-details">
-            {picked ? <CustomerFlag customer={picked} /> : null}
-            {orderType === 'DELIVERY' ? (
-              <>
-                <div className="flex items-end gap-2">
-                  {book.canAdd && picked ? (
-                    <button type="button" onClick={() => setAddingAddress(true)} aria-label="Naya address" title="Naya address" className={`${square} bg-action text-[24px] font-bold`}>
-                      +
-                    </button>
-                  ) : null}
-                  <div className="min-w-0 flex-1">
-                    {picked && picked.addresses.length > 0 ? (
-                      <Select
-                        label="Address"
-                        options={picked.addresses.map(address => ({ value: address.id, label: addressOption(address) }))}
-                        value={customer.addressId ?? ''}
-                        placeholder="Address chunein"
-                        onChange={event => onCustomer(addressCartFields(picked.addresses.find(address => address.id === event.target.value), areas))}
-                        error={errors.address}
-                        required
-                        className={FIELD}
-                      />
-                    ) : (
-                      <Input
-                        label="Delivery address"
-                        value={customer.address}
-                        maxLength={ADDRESS_MAX + 10}
-                        onChange={event => onCustomer({ address: event.target.value })}
-                        error={errors.address}
-                        autoComplete="off"
-                        required
-                        className={FIELD}
-                      />
-                    )}
-                  </div>
+        {/* Mahir 1.3 (8.2): the Reference / Token / Car no. box is on every order, so the details are always shown. */}
+        <div className={CART_DETAILS} data-testid="cart-customer-details">
+          {orderType !== 'DINE_IN' && picked ? <CustomerFlag customer={picked} /> : null}
+          {deliveryLike ? (
+            <>
+              <div className="flex items-end gap-2">
+                {book.canAdd && picked ? (
+                  <button type="button" onClick={() => setAddingAddress(true)} aria-label="Naya address" title="Naya address" className={`${square} bg-action text-[24px] font-bold`}>
+                    +
+                  </button>
+                ) : null}
+                <div className="min-w-0 flex-1">
+                  {picked && picked.addresses.length > 0 ? (
+                    <Select
+                      label="Address"
+                      options={picked.addresses.map(address => ({ value: address.id, label: addressOption(address) }))}
+                      value={customer.addressId ?? ''}
+                      placeholder="Address chunein"
+                      onChange={event => onCustomer(addressCartFields(picked.addresses.find(address => address.id === event.target.value), areas))}
+                      error={errors.address}
+                      required
+                      className={FIELD}
+                    />
+                  ) : (
+                    <Input
+                      label="Delivery address"
+                      value={customer.address}
+                      maxLength={ADDRESS_MAX + 10}
+                      onChange={event => onCustomer({ address: event.target.value })}
+                      error={errors.address}
+                      autoComplete="off"
+                      required
+                      className={FIELD}
+                    />
+                  )}
                 </div>
-                <div className="grid grid-cols-2 items-start gap-2">
-                  <AreaPicker areas={areas} selected={customer.areaId ?? ''} onSelect={areaId => onCustomer({ areaId })} error={errors.areaId} />
-                  {/* Read-only: the area's charge, or the cashier's changed one (POS-4 14.2, 14.2a; changed through "Change delivery charge"). */}
-                  <Input label="Delivery charge" value={delivery?.area ? formatRs(delivery.charge) : ''} readOnly tabIndex={-1} className={`${FIELD} bg-canvas-muted`} />
-                </div>
-              </>
-            ) : null}
-            {picked ? <CustomerStatsRow stats={picked.stats} /> : null}
+              </div>
+              <div className="grid grid-cols-2 items-start gap-2">
+                <AreaPicker areas={areas} selected={customer.areaId ?? ''} onSelect={areaId => onCustomer({ areaId })} error={errors.areaId} />
+                {/* Read-only: the area's charge, or the cashier's changed one (POS-4 14.2, 14.2a; changed through "Change delivery charge"). */}
+                <Input label="Delivery charge" value={delivery?.area ? formatRs(delivery.charge) : ''} readOnly tabIndex={-1} className={`${FIELD} bg-canvas-muted`} />
+              </div>
+            </>
+          ) : null}
+          {orderType === 'MARKET_DELIVERY' ? (
+            <>
+              <div role="note" className="shrink-0 rounded-control bg-pos-discount-bg px-3 py-2 text-[14px] font-bold text-pos-discount-text" data-testid="market-note">
+                Market Delivery: sirf udhaar (credit) wale customer; bill unke khate mein jayega
+              </div>
+              {picked && marketCredit ? <MarketCreditLine credit={marketCredit} /> : null}
+            </>
+          ) : null}
+          <div className="w-1/2 shrink-0">
+            <Input
+              label={isCar ? 'Car no.' : 'Reference'}
+              placeholder={isCar ? 'Car no. (zaroori), maslan LEA-1234' : 'Reference / Token / Car no.'}
+              value={customer.reference ?? ''}
+              maxLength={ORDER_REFERENCE_MAX + 5}
+              onChange={event => onCustomer({ reference: event.target.value })}
+              error={errors.reference}
+              required={isCar}
+              autoComplete="off"
+              data-testid="order-reference"
+              className={`${FIELD} ${isCar && !errors.reference ? 'border-action!' : ''}`}
+            />
           </div>
-        ) : null}
+          {orderType !== 'DINE_IN' && picked ? <CustomerStatsRow stats={picked.stats} /> : null}
+        </div>
         {children}
       </div>
       {adding !== null ? (
@@ -583,10 +640,42 @@ function CustomerFlag({ customer }: { customer: CounterCustomer }) {
   );
 }
 
-/** The order type as a coloured select (Mahir slice 1.1 Must 4); the same three types as before. */
-function OrderTypeSelect({ value, onChange }: { value: OrderType; onChange: (type: OrderType) => void }) {
+/** Mahir 1.3 (7.2): "Udhaar: available Rs X", or why this customer cannot take the bill on credit. */
+function MarketCreditLine({ credit }: { credit: MarketCredit }) {
+  if (credit.status === 'loading') {
+    return (
+      <p className="shrink-0 px-1 text-[13px] text-ink-secondary" data-testid="market-credit" role="status">
+        Udhaar check ho raha hai…
+      </p>
+    );
+  }
+  if (credit.status === 'error') {
+    return (
+      <p className="shrink-0 px-1 text-[13px] font-semibold text-danger-700" data-testid="market-credit" role="alert">
+        {credit.message}
+      </p>
+    );
+  }
+  if (!creditUsable(credit.customer)) {
+    return (
+      <p className="shrink-0 rounded-control bg-danger-50 px-3 py-1.5 text-[14px] font-bold text-danger-700" data-testid="market-credit" role="alert">
+        Yeh customer udhaar wala nahi
+      </p>
+    );
+  }
   return (
-    <div className="w-[150px] shrink-0">
+    <p className="shrink-0 px-1 text-[14px] font-semibold text-ink" data-testid="market-credit">
+      Udhaar: available {formatRs(credit.customer.available_credit)}
+    </p>
+  );
+}
+
+/** The order type as a coloured select (Mahir slice 1.1 Must 4; 1.3: five types, Car Service only while switched on). */
+function OrderTypeSelect({ value, onChange, carServiceEnabled }: { value: OrderType; onChange: (type: OrderType) => void; carServiceEnabled: boolean }) {
+  // A cart already on Car Service keeps its option while the switch is turned off (the next send is refused, 8.4).
+  const types = COUNTER_ORDER_TYPES.filter(type => type !== 'CAR_SERVICE' || carServiceEnabled || value === 'CAR_SERVICE');
+  return (
+    <div className="w-[190px] shrink-0">
       <FormField label="Order type">
         {({ id }) => (
           <select
@@ -594,9 +683,9 @@ function OrderTypeSelect({ value, onChange }: { value: OrderType; onChange: (typ
             value={value}
             onChange={event => onChange(event.target.value as OrderType)}
             data-testid="order-type"
-            className={`h-[46px] w-full rounded-control border-0 px-2.5 text-[17px] font-extrabold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${TYPE_COLOURS[value]}`}
+            className={`h-[46px] w-full rounded-control border-0 px-2.5 text-[17px] font-extrabold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${ORDER_TYPE_COLOURS[value]}`}
           >
-            {TYPES.map(type => (
+            {types.map(type => (
               <option key={type} value={type} className="bg-canvas text-ink">
                 {ORDER_TYPE_LABELS[type]}
               </option>

@@ -50,6 +50,7 @@ export function kdsTicket(overrides: Partial<KdsTicket> = {}): KdsTicket {
     token_no: 23,
     order_type: 'TAKEAWAY',
     table_name: null,
+    order_reference: null,
     department_id: PIZZA.id,
     department_name: PIZZA.name,
     batch_no: 1,

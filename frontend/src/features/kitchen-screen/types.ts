@@ -8,7 +8,10 @@
  * the screen cannot show one.
  */
 
-export type OrderType = 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
+import type { OrderType } from '../pos/order-types';
+
+/** Mahir 1.3 (contract 4): the one list of order types (a leaf module: it pulls nothing else into this chunk). */
+export type { OrderType } from '../pos/order-types';
 /** CANCELLED only from POS-5 (drawn struck through; POS-2 never sends one). */
 export type LineStatus = 'NEW' | 'READY' | 'CANCELLED';
 /** POS-5 (pos-5-contract 6.2, 10.2): + CANCELLED (every line of the ticket cancelled). */
@@ -42,6 +45,8 @@ export interface KdsTicket {
   token_no: number | null;
   order_type: OrderType;
   table_name: string | null;
+  /** Mahir 1.3 (6.4, D-9): the Reference / Token / Car no. (no price, no customer). */
+  order_reference: string | null;
   department_id: string;
   department_name: string;
   /** batch > 1 = "Added items". */

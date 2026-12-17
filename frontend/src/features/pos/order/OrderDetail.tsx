@@ -8,6 +8,7 @@ import { OrderMoney, type Pos5Actions } from '../approvals/OrderMoney';
 import { newestPrint, type UnpaidPrint } from '../approvals/parts';
 import { describePosError } from '../messages';
 import { formatMoney, formatRs, paisaOf } from '../money';
+import { isDeliveryLike, referenceLabel, riderCanTake } from '../order-types';
 import { sumMoney } from '../riders/rider-math';
 import { DeliveryChargeDialog } from '../riders/DeliveryChargeDialog';
 import { BillReceipt, TokenSlip } from '../pay/receipt/Receipts';
@@ -104,7 +105,7 @@ export function OrderDetail({
     body = (
       <>
         <OrderBody order={order} onPrint={setPrinting} />
-        {order.order_type === 'DELIVERY' ? (
+        {isDeliveryLike(order.order_type) ? (
           <DeliveryBlock
             order={order}
             riderName={delivery?.riderName}
@@ -126,7 +127,8 @@ export function OrderDetail({
   // POS-4 (14.3): a delivery order not yet with a rider goes to a rider ("Hand over to rider" first, "Customer collected" second).
   const riderable =
     order !== null &&
-    order.order_type === 'DELIVERY' &&
+    // Mahir 1.3 (F-8, D-6): delivery-like; a Market Delivery order only once its bill is on credit.
+    riderCanTake(order.order_type, paymentState ?? order.payment_state) &&
     order.delivery_area !== null &&
     order.delivery_area !== undefined &&
     !order.rider_handover &&
@@ -152,7 +154,7 @@ export function OrderDetail({
           ) : null}
           {order && canHandOver && !done ? (
             <Button variant={riderable ? 'secondary' : 'primary'} onClick={() => onHandOver(order)} loading={handOverBusy}>
-              {order.order_type === 'DELIVERY' && riderable ? 'Customer collected (Done)' : 'Done (hand over)'}
+              {riderable ? 'Customer collected (Done)' : 'Done (hand over)'}
             </Button>
           ) : null}
           {order && riderable ? <Button onClick={() => delivery?.onHandOverRider?.(order)}>Hand over to rider</Button> : null}
@@ -198,6 +200,15 @@ function OrderBody({ order, onPrint }: { order: PosOrder; onPrint: (ticket: Orde
         </span>
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px]">
+        {order.order_reference ? (
+          // Mahir 1.3 (8.3): the Reference / Token / Car no. (fixed at send).
+          <>
+            <dt className="text-ink-muted">{referenceLabel(order.order_type)}</dt>
+            <dd className={order.order_type === 'CAR_SERVICE' ? 'font-bold text-ink' : 'text-ink'} data-testid="detail-reference">
+              {order.order_reference}
+            </dd>
+          </>
+        ) : null}
         {order.customer_name ? (
           <>
             <dt className="text-ink-muted">Customer</dt>
@@ -346,7 +357,7 @@ export interface DeliveryActions {
 /** 14.2a: only an unpaid delivery order with an area, not handed to a rider, no credit approval waiting, with a charge to lower. */
 export function chargeEditable(order: PosOrder): boolean {
   return (
-    order.order_type === 'DELIVERY' &&
+    isDeliveryLike(order.order_type) &&
     order.delivery_area !== null &&
     order.payment_state === 'UNPAID' &&
     !order.rider_handover &&

@@ -70,7 +70,8 @@ export function orderRow(overrides: Partial<PosOrderRow> & Pick<PosOrderRow, 'id
   return {
     order_number: 1040, business_day_id: 'day1', token_no: 20, order_type: 'TAKEAWAY', table_name: null, customer_name: null,
     counter_name: 'POS 1', kitchen_status: 'IN_KITCHEN', tickets_total: 3, tickets_ready: 1, items_total: '4450.00',
-    created_at: '2026-12-13T11:48:00.000Z', ready_at: null, done_at: null, live_version: '10', payment_state: 'UNPAID', rider_id: null, pending_approval: null, ...overrides,
+    created_at: '2026-12-13T11:48:00.000Z', ready_at: null, done_at: null, live_version: '10', payment_state: 'UNPAID', rider_id: null, pending_approval: null,
+    order_reference: null, customer_id: null, ...overrides,
   };
 }
 
@@ -85,6 +86,7 @@ export function posStart(overrides: Partial<PosStart> = {}): PosStart {
     counters: [{ id: 'k1', name: 'POS 1', open_shift: null }, { id: 'k2', name: 'POS 2', open_shift: null }],
     tables: [{ id: 't1', name: 'T1' }, { id: 't4', name: 'T4' }],
     late_after_minutes: 15,
+    car_service_enabled: false,
     board: { in_kitchen: [ROW_KITCHEN, ROW_TABLE], ready: [ROW_READY], truncated: false },
     my_shift: null,
     payment_methods: [],

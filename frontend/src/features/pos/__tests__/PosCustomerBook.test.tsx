@@ -30,7 +30,7 @@ const SARA: CounterCustomer = counterCustomer({
 });
 
 const HISTORY_ORDER: HistoryOrder = {
-  order_id: 'o77', order_number: 1001, created_at: '2026-12-14T09:00:00.000Z', order_type: 'DELIVERY', items_total: '3100.00', cancelled_whole: false,
+  order_id: 'o77', order_number: 1001, created_at: '2026-12-14T09:00:00.000Z', order_type: 'DELIVERY', items_total: '3100.00', cancelled_whole: false, order_reference: null,
   lines: [
     // Pizza Medium was 1,100 then (today 1,200), with Extra cheese 150 (same today).
     { line_kind: 'ITEM', menu_item_id: 'a1', menu_item_size_id: 'b1', deal_part_id: null, parent_line_id: null, item_name: 'Chicken Tikka Pizza', size_name: 'Medium', quantity: 1, unit_price: '1100.00', addons: [{ addon_id: 'f2', name: 'Extra cheese', unit_price: '150.00' }], instruction: 'No onion' },

@@ -1,4 +1,5 @@
 import { formatMoney, fromPaisa, toPaisa } from '../money';
+import { isDeliveryLike, ORDER_REFERENCE_MAX, type OrderType } from '../order-types';
 import type {
   CartDealLine,
   CartItemLine,
@@ -405,33 +406,40 @@ export interface CustomerFields {
   name: string;
   phone: string;
   address: string;
-  /** POS-4 (pos-4-contract 14.2): the delivery area (DELIVERY only, required there). */
+  /** POS-4 (pos-4-contract 14.2): the delivery area (delivery-like types only, required there). */
   areaId?: string;
-  /** Mahir 1.2: the saved customer picked at the Counter (required for DELIVERY); name and phone then come from the record. */
+  /** Mahir 1.2: the saved customer picked at the Counter (required for delivery-like types); name and phone then come from the record. */
   customerId?: string;
   /** Mahir 1.2: the saved address chosen in the address select (its text and area fill `address` and `areaId`). */
   addressId?: string;
+  /** Mahir 1.3 (D-9): Reference / Token / Car no., any type; required for Car Service. */
+  reference?: string;
 }
 
 export type CustomerErrors = Partial<Record<keyof CustomerFields, string>>;
 
-export function validateCustomer(type: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY', fields: CustomerFields): CustomerErrors {
+export function validateCustomer(type: OrderType, fields: CustomerFields): CustomerErrors {
   const errors: CustomerErrors = {};
   const name = fields.name.trim();
   const phone = fields.phone.trim();
   const address = fields.address.trim();
+  // Mahir 1.3 (D-7, D-9): one line of at most 30 characters; Car Service needs the car number.
+  const reference = (fields.reference ?? '').trim();
+  if (reference === '' && type === 'CAR_SERVICE') errors.reference = 'Car no. likhein.';
+  else if (reference.length > ORDER_REFERENCE_MAX) errors.reference = `Use at most ${ORDER_REFERENCE_MAX} characters.`;
+  else if (CONTROL.test(reference)) errors.reference = 'Use plain text only (one line).';
   if (type === 'DINE_IN') {
     if (!fields.tableId) errors.tableId = 'Choose the table.';
     return errors;
   }
   // Mahir 1.2 (contract 6.6, PKQ-44): every delivery order is linked to a saved customer; a picked customer's name and phone are the record's.
-  if (type === 'DELIVERY' && !fields.customerId) errors.customerId = 'Customer chunein ya add karein.';
+  if (isDeliveryLike(type) && !fields.customerId) errors.customerId = 'Customer chunein ya add karein.';
   if (!fields.customerId) {
     if (name.length > CUSTOMER_NAME_MAX) errors.name = `Use at most ${CUSTOMER_NAME_MAX} characters.`;
     else if (CONTROL.test(name)) errors.name = 'Use plain text only.';
     if (phone !== '' && !PHONE_PATTERN.test(phone)) errors.phone = 'Enter a phone number like 0300 1234567 (digits, spaces or dashes).';
   }
-  if (type === 'DELIVERY') {
+  if (isDeliveryLike(type)) {
     if (!fields.areaId) errors.areaId = 'Choose the delivery area.';
     if (address === '') errors.address = 'Enter the delivery address.';
     else if (address.length > ADDRESS_MAX) errors.address = `Use at most ${ADDRESS_MAX} characters.`;
