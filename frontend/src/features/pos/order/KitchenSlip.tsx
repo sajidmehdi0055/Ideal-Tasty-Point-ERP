@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { formatTime } from '../../../lib/format';
+import { referenceText } from '../order-types';
 import type { OrderLine, OrderTicket, PosOrder } from '../types';
 import { ORDER_TYPE_LABELS, orderHandle, Urdu } from './shared';
 
@@ -39,6 +40,12 @@ export function KitchenSlip({ order, ticket }: { order: PosOrder; ticket: OrderT
         #{order.order_number} · {ORDER_TYPE_LABELS[order.order_type]}
         {order.order_type === 'DINE_IN' && order.table_name ? ` · Table ${order.table_name}` : ''}
       </p>
+      {order.order_reference ? (
+        // Mahir 1.3 (8.3): the Reference / Car no. (bold for Car Service).
+        <p style={{ fontSize: order.order_type === 'CAR_SERVICE' ? '14pt' : '11pt', fontWeight: order.order_type === 'CAR_SERVICE' ? 800 : 600, margin: '2pt 0' }} data-testid="slip-reference">
+          {referenceText(order.order_type, order.order_reference)}
+        </p>
+      ) : null}
       <p style={{ fontSize: '14pt', fontWeight: 700, margin: '4pt 0' }}>
         {ticket.department_name}
         {ticket.batch_no > 1 ? ' · Added items' : ''}

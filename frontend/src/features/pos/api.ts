@@ -253,6 +253,12 @@ export function getPosStart(): Promise<PosStart> {
   return apiClient.get<PosStart>('/api/pos/start');
 }
 
+/** POS settings of the branch (`pos.setup`; Mahir 1.3 contract 6.3): send only the keys that change. */
+export interface PosSettings { late_after_minutes: number; car_service_enabled: boolean }
+export function updatePosSettings(body: Partial<PosSettings>): Promise<PosSettings> {
+  return apiClient.patch<PosSettings>('/api/pos/settings', body);
+}
+
 /** 6.5: create and send (`Idempotency-Key` required; a retry with the same key and body gets the first answer). */
 export function createOrder(body: CreateOrderBody, idempotencyKey: string): Promise<PosOrder> {
   return apiClient.post<PosOrder>('/api/pos/orders', body, { headers: { [IDEMPOTENCY_HEADER]: idempotencyKey } });

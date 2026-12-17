@@ -2,8 +2,9 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Badge, Button, EmptyState, ErrorState, LoadingState, LoadMore } from '../../../design-system/components';
 import { formatDate, formatTime, minutesSince } from '../../../lib/format';
 import { formatMoney, formatRs } from '../money';
+import { riderCanTake } from '../order-types';
 import type { PosOrderRow } from '../types';
-import { ORDER_TYPE_LABELS, orderHandle, PaymentBadge, PendingApprovalBadge } from './shared';
+import { ORDER_TYPE_LABELS, orderHandle, PaymentBadge, PendingApprovalBadge, ReferenceNote } from './shared';
 import { isCarried, type Board } from './use-board';
 
 export type BoardTab = 'IN_KITCHEN' | 'READY' | 'DONE' | 'UNPAID';
@@ -118,7 +119,7 @@ export function OrderBoard({
                 collect={row.rider_id ? collectOf?.(row.id) : undefined}
                 carried={isCarried(row, board.dayId)}
                 onRider={
-                  onHandOverRider && row.order_type === 'DELIVERY' && !row.rider_id && row.kitchen_status === 'READY' && row.payment_state !== 'APPROVAL_PENDING'
+                  onHandOverRider && riderCanTake(row.order_type, row.payment_state) && !row.rider_id && row.kitchen_status === 'READY' && row.payment_state !== 'APPROVAL_PENDING'
                     ? () => onHandOverRider(row)
                     : undefined
                 }
@@ -211,6 +212,7 @@ function BoardRow({
         >
           <span className="text-[16px] font-extrabold leading-tight text-ink">{orderHandle(row)}</span>
           <span className="text-[12px] text-ink-muted">#{row.order_number}</span>
+          <ReferenceNote type={row.order_type} reference={row.order_reference} />
         </button>
       </td>
       <td className={cell}>

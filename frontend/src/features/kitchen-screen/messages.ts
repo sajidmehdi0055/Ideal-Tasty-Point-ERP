@@ -1,5 +1,6 @@
 import { ApiError, codeSuffix } from '../../lib/api-client';
 import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
+import { ORDER_TYPE_LABELS, referenceText } from '../pos/order-types';
 import type { KdsTicket } from './types';
 
 /**
@@ -37,24 +38,24 @@ export const KDS_TEXT = {
   sparesTitle: 'Spares',
 } as const;
 
-const ORDER_TYPE_LABELS: Record<KdsTicket['order_type'], string> = {
-  DINE_IN: 'Dine-in',
-  TAKEAWAY: 'Takeaway',
-  DELIVERY: 'Delivery',
-};
-
 export function orderTypeLabel(type: KdsTicket['order_type']): string {
   return ORDER_TYPE_LABELS[type] ?? type;
 }
 
 /**
  * The card's big title (contract 7.3, 11.4): "Token 23" (takeaway),
- * "Delivery 17" (delivery, with its token), "Table T4" (dine-in).
+ * "Delivery 17" (delivery, with its token), "Table T4" (dine-in); Mahir 1.3
+ * (F-11): "Market Delivery 23", "Car Service 23".
  */
 export function ticketTitle(ticket: Pick<KdsTicket, 'order_type' | 'token_no' | 'table_name' | 'order_number'>): string {
   if (ticket.order_type === 'DINE_IN') return ticket.table_name ? `Table ${ticket.table_name}` : 'Dine-in';
   const token = ticket.token_no ?? '—';
-  return ticket.order_type === 'DELIVERY' ? `Delivery ${token}` : `Token ${token}`;
+  return ticket.order_type === 'TAKEAWAY' ? `Token ${token}` : `${orderTypeLabel(ticket.order_type)} ${token}`;
+}
+
+/** Mahir 1.3 (8.3): the line under the title ("Ref: 45", "Car no.: LEA-1234"), or null. */
+export function ticketReference(ticket: Pick<KdsTicket, 'order_type' | 'order_reference'>): string | null {
+  return referenceText(ticket.order_type, ticket.order_reference);
 }
 
 export function minutesLabel(minutes: number): string {

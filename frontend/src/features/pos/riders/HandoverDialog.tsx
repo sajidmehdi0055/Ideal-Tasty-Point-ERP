@@ -7,6 +7,7 @@ import { newIdempotencyKey } from '../../stock/receiving/idempotency';
 import { getCurrentShift, getOrder, handOverToRider, listHandoverCandidates } from '../api';
 import { describePosError } from '../messages';
 import { formatRs, fromPaisa, paisaOf, parseAmount } from '../money';
+import { riderCanTake } from '../order-types';
 import { orderLabel } from '../order/shared';
 import { retryable, withTimeout } from '../order/send-utils';
 import { BillReceipt } from '../pay/receipt/Receipts';
@@ -60,7 +61,8 @@ export function handoverCandidates(rows: readonly PosOrderRow[], exclude: Readon
   for (const row of [...rows, ...more]) {
     if (seen.has(row.id)) continue;
     seen.add(row.id);
-    if (row.order_type === 'DELIVERY' && !row.rider_id && row.payment_state !== 'APPROVAL_PENDING' && row.payment_state !== 'WITH_RIDER') offered.push(row);
+    // Mahir 1.3 (F-10, D-6): delivery-like; a Market Delivery order only once its bill is on credit.
+    if (riderCanTake(row.order_type, row.payment_state) && !row.rider_id && row.payment_state !== 'APPROVAL_PENDING' && row.payment_state !== 'WITH_RIDER') offered.push(row);
   }
   return offered;
 }

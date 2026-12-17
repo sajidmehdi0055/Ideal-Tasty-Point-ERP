@@ -7,19 +7,21 @@ import { describePosError } from '../messages';
 import { formatMoney } from '../money';
 import { BillReceipt } from '../pay/receipt/Receipts';
 import { handoverCandidates } from '../riders/HandoverDialog';
-import type { OrderTicket, PosOrder, PosOrderRow } from '../types';
+import type { OrderTicket, OrderType, PosOrder, PosOrderRow } from '../types';
 import { PrintSlip } from './KitchenSlip';
 import { ResizableHeader } from './OrderBoard';
-import { KitchenStatusBadge, ORDER_TYPE_LABELS, orderHandle, orderLabel, PaymentBadge, PendingApprovalBadge } from './shared';
+import { KitchenStatusBadge, ORDER_TYPE_LABELS, orderHandle, orderLabel, PaymentBadge, PendingApprovalBadge, ReferenceNote } from './shared';
 import type { Board } from './use-board';
 
-export type HistoryTab = 'ALL' | 'DELIVERY' | 'TAKEAWAY';
+export type HistoryTab = 'ALL' | Extract<OrderType, 'DELIVERY' | 'TAKEAWAY' | 'MARKET_DELIVERY' | 'CAR_SERVICE'>;
 
-const TABS: { id: HistoryTab; label: string }[] = [
-  { id: 'ALL', label: 'All' },
-  { id: 'DELIVERY', label: 'Delivery' },
-  { id: 'TAKEAWAY', label: 'Takeaway' },
-];
+/** Mahir 1.3 (F-12): + Market Delivery, + Car Service (shown while switched on, or when today has such orders). */
+const TAB_TYPES: Exclude<HistoryTab, 'ALL'>[] = ['DELIVERY', 'TAKEAWAY', 'MARKET_DELIVERY', 'CAR_SERVICE'];
+
+export function historyTabs(rows: readonly PosOrderRow[], carServiceEnabled: boolean): { id: HistoryTab; label: string }[] {
+  const types = TAB_TYPES.filter(type => type !== 'CAR_SERVICE' || carServiceEnabled || rows.some(row => row.order_type === 'CAR_SERVICE'));
+  return [{ id: 'ALL', label: 'All' }, ...types.map(type => ({ id: type, label: ORDER_TYPE_LABELS[type] }))];
+}
 
 /** The history tab's rows: today's orders, newest first, filtered by order type on the client. */
 export function historyRows(rows: readonly PosOrderRow[], tab: HistoryTab): PosOrderRow[] {
@@ -60,6 +62,7 @@ export function OrderHistory({
   onPay,
   onRider,
   riderName,
+  carServiceEnabled = false,
 }: {
   board: Board;
   onView: (row: PosOrderRow) => void;
@@ -72,6 +75,8 @@ export function OrderHistory({
   /** `pos.delivery.handover` with `pos.rider.view` (absent otherwise). */
   onRider?: ((row: PosOrderRow) => void) | undefined;
   riderName?: ((id: string) => string | undefined) | undefined;
+  /** Mahir 1.3 (D-8): Car Service is switched on for the branch. */
+  carServiceEnabled?: boolean;
 }) {
   const toast = useToast();
   const [tab, setTab] = useState<HistoryTab>('ALL');
@@ -89,6 +94,7 @@ export function OrderHistory({
     return [...byId.values()];
   }, [board.inKitchen, board.ready, board.done]);
   const rows = useMemo(() => historyRows(all, tab), [all, tab]);
+  const tabs = useMemo(() => historyTabs(all, carServiceEnabled), [all, carServiceEnabled]);
   const doneSlip = useCallback(() => setSlip(null), []);
 
   async function printBill(row: PosOrderRow) {
@@ -165,6 +171,7 @@ export function OrderHistory({
                     <span className="block text-[12px] text-ink-muted">
                       #{row.order_number} · {formatTime(row.created_at)}
                     </span>
+                    <ReferenceNote type={row.order_type} reference={row.order_reference} className="block" />
                   </td>
                   <td className="px-3 py-2 align-middle text-ink">{ORDER_TYPE_LABELS[row.order_type]}</td>
                   <td className="px-3 py-2 align-middle text-ink">{row.customer_name ?? <span className="text-ink-muted">—</span>}</td>
@@ -234,7 +241,7 @@ export function OrderHistory({
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="mr-2 text-[16px] font-extrabold text-ink">Order history</h2>
         <div role="tablist" aria-label="Order history" className="flex flex-wrap gap-1.5">
-          {TABS.map(entry => (
+          {tabs.map(entry => (
             <button
               key={entry.id}
               type="button"

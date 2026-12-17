@@ -11,7 +11,7 @@ import { useCurrentUser } from '../../../lib/auth';
 import { can, NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { useExtraLiveTopics } from '../../notifications/NotificationsProvider';
 import { newIdempotencyKey } from '../../stock/receiving/idempotency';
-import { addOrderLines, createOrder, getPosStart } from '../api';
+import { addOrderLines, createOrder, getCustomer, getPosStart } from '../api';
 import { readSellingMenu, useSellingMenu } from '../menu-cache';
 import { describePosError } from '../messages';
 import type {
@@ -34,6 +34,7 @@ import type {
   ShiftSummary,
 } from '../types';
 import { computeBill, formatRs, paisaOf } from '../money';
+import { isDeliveryLike, ORDER_TYPE_LABELS } from '../order-types';
 import { DiscountDialog, type CartDiscount } from '../approvals/DiscountDialog';
 import { discountAmount } from '../approvals/discount-math';
 import { SparesDialog } from '../approvals/SparesDialog';
@@ -43,7 +44,7 @@ import { ReceiveDialog } from '../riders/ReceiveDialog';
 import { RidersPanel } from '../riders/RidersPanel';
 import { useRiderCollect } from '../riders/use-rider-collect';
 import { useMinuteTick, useRiders } from '../riders/use-riders';
-import { PayDialog, type PayResume, type PayTarget } from '../pay/PayDialog';
+import { PayDialog, type CreditOnly, type PayResume, type PayTarget } from '../pay/PayDialog';
 import { autoPrintEnabled, PrintPortal } from '../pay/receipt/print';
 import { TokenSlip } from '../pay/receipt/Receipts';
 import { OpenShiftDialog } from '../pay/shift-parts';
@@ -65,7 +66,7 @@ import {
   type MenuIndex,
 } from './cart';
 import { addressCartFields } from './AddressPopup';
-import { CartPanel, type CartMode } from './CartPanel';
+import { CartPanel, creditUsable, type CartMode, type MarketCredit } from './CartPanel';
 import { repeatOrder } from './repeat-order';
 import { CloseDayDialog, useStartDay } from './DayDialogs';
 import { DealSheet, type DealChoice } from './DealSheet';
@@ -82,7 +83,7 @@ import { retryable, SEND_TIMEOUT_MS, withTimeout } from './send-utils';
 
 export { SEND_TIMEOUT_MS } from './send-utils';
 
-const EMPTY_CUSTOMER: CustomerFields = { tableId: '', name: '', phone: '', address: '' };
+const EMPTY_CUSTOMER: CustomerFields = { tableId: '', name: '', phone: '', address: '', reference: '' };
 
 /**
  * The Counter — the POS selling screen and the order board
@@ -137,9 +138,11 @@ function PosScreen() {
   const [startState, setStartState] = useState<StartState>({ status: 'loading' });
   const [startToken, setStartToken] = useState(0);
   const reloadStart = useCallback(() => setStartToken(value => value + 1), []);
-  const [pay, setPay] = useState<{ target: PayTarget; resume?: PayResume; retry?: PendingPay; sentKeys: string[] } | null>(null);
+  const [pay, setPay] = useState<{ target: PayTarget; resume?: PayResume; retry?: PendingPay; sentKeys: string[]; creditOnly?: CreditOnly | null } | null>(null);
   /** Credit requests waiting for an approval, asked from this screen: followed on the live rows (9.2 step 6). */
-  const [watching, setWatching] = useState<ReadonlyMap<string, { request: CreditRequest; version: string | null; label: string }>>(new Map());
+  const [watching, setWatching] = useState<
+    ReadonlyMap<string, { request: CreditRequest; version: string | null; label: string; creditOnly: CreditOnly | null }>
+  >(new Map());
   const [printJob, setPrintJob] = useState<{ id: number; node: ReactNode } | null>(null);
   const print = useCallback((node: ReactNode) => setPrintJob(current => ({ id: (current?.id ?? 0) + 1, node })), []);
   const donePrinting = useCallback(() => setPrintJob(null), []);
@@ -219,6 +222,8 @@ function PosScreen() {
   const [customerErrors, setCustomerErrors] = useState<CustomerErrors>({});
   /** Mahir 1.2: the saved customer picked for the new order (its id is sent; name and phone come from the record). */
   const [counterCustomer, setCounterCustomer] = useState<CounterCustomer | null>(null);
+  /** Mahir 1.3 (7.2): the picked Market Delivery customer's credit, read with `GET /api/pos/customers/:id`. */
+  const [marketCredit, setMarketCredit] = useState<{ customerId: string; credit: MarketCredit } | null>(null);
   /** Mahir 1.2: what "Dobara order" changed or left out, shown on the cart until dismissed. */
   const [repeatNotice, setRepeatNotice] = useState<string | null>(null);
   const [serverBlocked, setServerBlocked] = useState<ReadonlyMap<string, string>>(new Map());
@@ -344,7 +349,9 @@ function PosScreen() {
     changeEntries(() => result.entries);
     setServerBlocked(new Map());
     setCartDiscount(null);
-    if (order.order_type !== 'DINE_IN' && order.order_type !== orderType) changeOrderType(order.order_type);
+    // Car Service only while it is switched on (D-8).
+    const carOff = order.order_type === 'CAR_SERVICE' && start?.car_service_enabled !== true;
+    if (order.order_type !== 'DINE_IN' && !carOff && order.order_type !== orderType) changeOrderType(order.order_type);
     const parts = [
       result.changed > 0 ? `${result.changed} line${result.changed === 1 ? '' : 's'}: aaj ki qeemat pichle order se mukhtalif hai (line par nishan).` : null,
       result.skipped.length > 0 ? `Aaj menu par nahi, chhor diya: ${result.skipped.join(', ')}.` : null,
@@ -359,6 +366,29 @@ function PosScreen() {
     setCustomerErrors({});
     touched();
   }
+
+  // Mahir 1.3 (7.2): a Market Delivery cart reads its customer's credit once per picked customer.
+  const marketCustomerId = orderType === 'MARKET_DELIVERY' && mode.kind === 'NEW' && counterCustomer ? counterCustomer.id : null;
+  useEffect(() => {
+    if (!marketCustomerId) return undefined;
+    let ignore = false;
+    getCustomer(marketCustomerId).then(
+      customer => {
+        if (!ignore) setMarketCredit({ customerId: marketCustomerId, credit: { status: 'live', customer } });
+      },
+      (error: unknown) => {
+        if (!ignore) setMarketCredit({ customerId: marketCustomerId, credit: { status: 'error', message: describePosError(error) } });
+      },
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [marketCustomerId]);
+  const cartCredit: MarketCredit | null = !marketCustomerId
+    ? null
+    : marketCredit?.customerId === marketCustomerId
+      ? marketCredit.credit
+      : { status: 'loading' };
 
   function resetCart() {
     setEntries([]);
@@ -465,6 +495,13 @@ function PosScreen() {
       }
       return;
     }
+    // Mahir 1.3 (8.4): Car Service was switched off meanwhile: the cart goes to Takeaway and keeps its lines.
+    if (code === 'ORDER_TYPE_OFF') {
+      reloadStart();
+      changeOrderType('TAKEAWAY');
+      toast.error({ title: 'Car Service band hai', detail: 'Cart Takeaway par aa gaya; lines wahi hain. Check karein, phir bhejein.' });
+      return;
+    }
     if (code === 'NO_OPEN_DAY' || code === 'DAY_NOT_OPEN') {
       reloadStart();
       toast.error({ title: 'Day not started', detail: describePosError(error) });
@@ -486,13 +523,14 @@ function PosScreen() {
   function createBody(): CreateOrderBody | null {
     if (!index) return null;
     const errors = validateCustomer(orderType, customer);
-    if (orderType === 'DELIVERY' && customer.areaId && !cartArea) errors.areaId = 'This area was switched off. Choose another area.';
+    if (isDeliveryLike(orderType) && customer.areaId && !cartArea) errors.areaId = 'This area was switched off. Choose another area.';
     setCustomerErrors(errors);
     if (Object.keys(errors).length > 0 || !counter) return null;
     const name = customer.name.trim();
     const phone = customer.phone.trim();
     // Mahir 1.2 (A9): a saved customer is sent by id; the server copies the name and phone from the record.
     const saved = orderType !== 'DINE_IN' && customer.customerId ? customer.customerId : null;
+    const reference = (customer.reference ?? '').trim();
     return {
       pos_counter_id: counter.id,
       order_type: orderType,
@@ -500,9 +538,11 @@ function PosScreen() {
       ...(saved ? { customer_id: saved } : {}),
       ...(orderType !== 'DINE_IN' && !saved && name ? { customer_name: name } : {}),
       ...(orderType !== 'DINE_IN' && !saved && phone ? { customer_phone: phone } : {}),
-      ...(orderType === 'DELIVERY' ? { delivery_address: customer.address.trim() } : {}),
+      ...(isDeliveryLike(orderType) ? { delivery_address: customer.address.trim() } : {}),
+      // Mahir 1.3 (6.1, D-9): the Reference / Token / Car no.
+      ...(reference ? { order_reference: reference } : {}),
       // POS-4 (6.4): the area, its charge as shown, and the cashier's change of it (PKQ-41).
-      ...(orderType === 'DELIVERY' && cartArea
+      ...(isDeliveryLike(orderType) && cartArea
         ? {
             delivery_area_id: cartArea.id,
             expected_delivery_charge: cartArea.delivery_charge,
@@ -519,6 +559,11 @@ function PosScreen() {
 
   function send() {
     if (!index || sending || sendBlocked) return;
+    // Mahir 1.3 (D-6): a Market Delivery order is never sent unpaid; its one button is "Send (udhaar)".
+    if (mode.kind === 'NEW' && orderType === 'MARKET_DELIVERY') {
+      payAndSend();
+      return;
+    }
     const lines = entries.map(entry => toCartLine(entry, index));
     const sentKeys = entries.map(entry => entry.key);
     let pending: SendPending;
@@ -539,7 +584,7 @@ function PosScreen() {
 
   // --- Pay & Send, pay later (POS-3 13.3, 13.4) -------------------------------------------------------
   // POS-4 (5.1, 14.2): a delivery's charge is a line of its own, in the tax base.
-  const cartArea = orderType === 'DELIVERY' && customer.areaId ? (areas.find(area => area.id === customer.areaId && area.active) ?? null) : null;
+  const cartArea = isDeliveryLike(orderType) && customer.areaId ? (areas.find(area => area.id === customer.areaId && area.active) ?? null) : null;
   const deliveryCharge: Money = mode.kind === 'NEW' && cartArea ? (chargeChange?.charge ?? cartArea.delivery_charge) : '0.00';
   const canGiveDiscount = (start?.can?.discount ?? null) === 'DIRECT';
   // The cart's order discount follows the cart: its money is recomputed on the items now (5.2, never the delivery charge).
@@ -551,11 +596,26 @@ function PosScreen() {
     [total, start?.bill_settings, deliveryCharge, discountMoney],
   );
 
+  /** Mahir 1.3 (7.2): why "Send (udhaar)" cannot be pressed for this Market Delivery cart (null = it can). */
+  function marketBlocked(): string | null {
+    if (orderType !== 'MARKET_DELIVERY' || mode.kind !== 'NEW') return null;
+    if (!canCredit) return 'Market Delivery is sent with its bill on credit: you cannot take credit payments.';
+    if (!counterCustomer) return null; // the customer error shows at Send
+    if (!cartCredit || cartCredit.status === 'loading') return 'Udhaar check ho raha hai…';
+    if (cartCredit.status === 'error') return cartCredit.message;
+    return creditUsable(cartCredit.customer) ? null : 'Yeh customer udhaar wala nahi: Market Delivery sirf udhaar wale customer ke liye hai.';
+  }
+
   function payAndSend() {
     if (!index || sending || sendBlocked || payBlocked || mode.kind !== 'NEW') return;
+    if (marketBlocked()) return;
     const body = createBody();
     if (!body) return;
+    const creditOnly: CreditOnly | null =
+      orderType === 'MARKET_DELIVERY' && cartCredit?.status === 'live' ? { customerId: cartCredit.customer.id, customer: cartCredit.customer } : null;
+    if (orderType === 'MARKET_DELIVERY' && !creditOnly) return;
     setPay({
+      creditOnly,
       target: {
         kind: 'CART',
         label: cartLabel(),
@@ -571,18 +631,18 @@ function PosScreen() {
   function cartLabel(): string {
     if (orderType === 'DINE_IN') return `Table ${start?.tables.find(table => table.id === customer.tableId)?.name ?? ''}`.trim();
     const name = customer.name.trim();
-    return `${orderType === 'DELIVERY' ? 'Delivery' : 'Takeaway'}${name ? ` · ${name}` : ''}`;
+    return `${ORDER_TYPE_LABELS[orderType]}${name ? ` · ${name}` : ''}`;
   }
 
-  function payOrderLater(order: Pick<PosOrderRow, 'id' | 'order_type' | 'token_no' | 'table_name' | 'order_number'>) {
+  function payOrderLater(order: Pick<PosOrderRow, 'id' | 'order_type' | 'token_no' | 'table_name' | 'order_number' | 'customer_id'>) {
     setDetailId(null);
-    setPay({ target: { kind: 'ORDER', orderId: order.id, label: orderLabel(order) }, sentKeys: [] });
+    setPay({ target: { kind: 'ORDER', orderId: order.id, label: orderLabel(order) }, sentKeys: [], creditOnly: creditOnlyOf(order) });
   }
 
   const watch = useCallback((orderId: string, request: CreditRequest | null, version: string | null) => {
     setWatching(current => {
       const next = new Map(current);
-      if (request) next.set(orderId, { request, version, label: `CR-${request.request_number}` });
+      if (request) next.set(orderId, { request, version, label: `CR-${request.request_number}`, creditOnly: payRef.current?.creditOnly ?? null });
       else next.delete(orderId);
       return next;
     });
@@ -603,6 +663,7 @@ function PosScreen() {
         target: { kind: 'ORDER' as const, orderId, label: orderLabel(row) },
         resume: { phase: 'waiting' as const, orderId, request: entry.request, sinceVersion: entry.version },
         sentKeys: [],
+        creditOnly: entry.creditOnly ?? creditOnlyOf(row),
       };
       payRef.current = next;
       setPay(next);
@@ -694,7 +755,7 @@ function PosScreen() {
           onRetry={() => failure && void deliver(failure.pending, entries.map(entry => entry.key))}
           onClear={clearCart}
           bill={bill}
-          payAndSend={canTakePayment ? { blocked: payBlocked, onClick: payAndSend } : null}
+          payAndSend={canTakePayment ? { blocked: payBlocked ?? marketBlocked(), onClick: payAndSend } : null}
           delivery={{
             areas,
             area: cartArea,
@@ -721,6 +782,8 @@ function PosScreen() {
             repeatNote: entries.length > 0 ? `Cart ki ${entries.length} line${entries.length === 1 ? '' : 's'} hat kar naya cart banega.` : null,
           }}
           notice={repeatNotice ? { text: repeatNotice, onDismiss: () => setRepeatNotice(null) } : null}
+          carServiceEnabled={liveStart.car_service_enabled === true}
+          marketCredit={cartCredit}
         />
       </div>
     );
@@ -799,6 +862,7 @@ function PosScreen() {
                       : { kind: 'CART', label: restored.label, subtotal: restored.body.expected_total, orderBody: restored.body },
                   retry: restored,
                   sentKeys: [],
+                  creditOnly: restoredCreditOnly(restored, board.rowById),
                 });
               }
             }}
@@ -834,6 +898,7 @@ function PosScreen() {
                     target: { kind: 'ORDER', orderId, label: row ? orderLabel(row) : entry.label },
                     resume: { phase: 'waiting', orderId, request: entry.request, sinceVersion: entry.version },
                     sentKeys: [],
+                    creditOnly: entry.creditOnly ?? (row ? creditOnlyOf(row) : null),
                   })
                 }
               >
@@ -858,6 +923,7 @@ function PosScreen() {
           onPay={row => payOrderLater(row)}
           onRider={canHandoverRider && canViewRiders ? row => setHandoverFor(row) : undefined}
           riderName={canViewRiders ? id => riders.byId(id)?.name : undefined}
+          carServiceEnabled={liveStart.car_service_enabled === true}
         />
       ) : view === 'RIDERS' && canViewRiders ? (
         <RidersPanel riders={riders.rows} offsetMs={startState.offsetMs} now={minuteNow} onOpen={row => setReceiveFor({ id: row.id, name: row.name })} />
@@ -1147,6 +1213,7 @@ function PosScreen() {
         <PayDialog
           key={`${pay.target.kind}-${pay.target.kind === 'ORDER' ? pay.target.orderId : 'cart'}-${pay.resume?.phase ?? ''}`}
           target={pay.target}
+          creditOnly={pay.creditOnly ?? null}
           resume={pay.resume}
           retry={pay.retry}
           methods={liveStart.payment_methods ?? []}
@@ -1199,6 +1266,20 @@ function PosScreen() {
     setView('SELL');
     touched();
   }
+}
+
+/** Mahir 1.3 (7.3): a Market Delivery order is paid in credit-only mode, for its own customer. */
+function creditOnlyOf(order: Pick<PosOrderRow, 'order_type' | 'customer_id'>): CreditOnly | null {
+  return order.order_type === 'MARKET_DELIVERY' && order.customer_id ? { customerId: order.customer_id } : null;
+}
+
+/** A payment kept from before a reload (13.9): a Pay & Send of a Market Delivery cart, or a pay later of a Market Delivery order. */
+function restoredCreditOnly(restored: PendingPay, rowById: (id: string) => PosOrderRow | undefined): CreditOnly | null {
+  if (restored.kind === 'PAY_AND_SEND') {
+    return restored.body.order_type === 'MARKET_DELIVERY' && restored.body.customer_id ? { customerId: restored.body.customer_id } : null;
+  }
+  const row = rowById(restored.orderId);
+  return row ? creditOnlyOf(row) : null;
 }
 
 function withoutKey(map: ReadonlyMap<string, string>, key: string): Map<string, string> {
