@@ -91,7 +91,7 @@ const isOrder = (value: unknown): value is Pick<PosOrder, 'credit_request'> =>
 
 /**
  * Runs `work` and applies the caller's view to its refusals: the credit fields (ORDER_ALREADY_PAID,
- * CREDIT_APPROVAL_PENDING) and the waiting request of APPROVAL_PENDING (21.6).
+ * CREDIT_APPROVAL_PENDING, CREDIT_NOT_ALLOWED) and the waiting request of APPROVAL_PENDING (21.6).
  */
 export async function withCreditView<T>(auth: AuthContext, work: () => Promise<T>): Promise<T> {
   try {
@@ -108,6 +108,8 @@ export async function withCreditView<T>(auth: AuthContext, work: () => Promise<T
     if (error.code === 'CREDIT_APPROVAL_PENDING' && details.credit_request) {
       details.credit_request = creditRequestRef(details.credit_request as CreditRequest);
     }
+    // Slice 1.3 security MINOR: CREDIT_NOT_ALLOWED carries the customer's credit row; without the credit view it goes.
+    if (error.code === 'CREDIT_NOT_ALLOWED' && details.customer) delete details.customer;
     throw error;
   }
 }

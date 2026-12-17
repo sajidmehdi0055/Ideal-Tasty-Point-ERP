@@ -193,3 +193,21 @@ describe('routes (contract 6.1, 6.3)', () => {
     expect(settingsSchema.safeParse({ car_service_enabled: true }).success).toBe(true);
   });
 });
+
+describe('slice 1.3 review MINORs', () => {
+  it('two CREDIT parts for the order\'s own customer are refused (one part only)', () => {
+    const part = { method: { kind: 'CREDIT' }, customer_id: CUSTOMER };
+    expect(() => assertMarketDeliveryPlan({ order_type: 'MARKET_DELIVERY', customer_id: CUSTOMER }, [part, part])).toThrow();
+  });
+
+  it('CREDIT_NOT_ALLOWED keeps the customer row only for a caller with the credit view (customer.view)', async () => {
+    const { withCreditView } = await import('../../src/pos/application/credit-view.js');
+    const refuse = () => { throw new AppError(409, 'CREDIT_NOT_ALLOWED', 'no credit', { customer: { id: CUSTOMER, credit_limit: '5000.00' } }); };
+    const viewer = withRoleDefaults({ userId: 'm-1', role: 'MANAGER', branchId: 'b-1' }) as AuthContext;
+    const blind: AuthContext = { ...viewer, permissions: new Set([...(viewer.permissions ?? [])].filter(code => code !== 'customer.view')) } as AuthContext;
+    await expect(withCreditView(viewer, async () => refuse())).rejects.toMatchObject({ details: { customer: { id: CUSTOMER } } });
+    const error = await withCreditView(blind, async () => refuse()).catch((caught: unknown) => caught as AppError);
+    expect(error.code).toBe('CREDIT_NOT_ALLOWED');
+    expect(error.details).not.toHaveProperty('customer');
+  });
+});

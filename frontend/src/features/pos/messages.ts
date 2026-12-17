@@ -73,6 +73,8 @@ const INACTIVE: Record<string, string> = {
   RIDER_INACTIVE: 'This rider is switched off. Choose another rider (he can still pay what he owes).',
   // Mahir 1.2 (contract 3).
   CUSTOMER_INACTIVE: 'This customer is switched off. Choose another customer, or switch this one on under Customers.',
+  MARKET_DELIVERY_CREDIT_ONLY: 'Market Delivery: the bill goes only on this customer\'s credit (udhaar). Use Pay & Send with credit.',
+  MARKET_DELIVERY_NOT_CHARGED: 'Market Delivery: put the bill on the customer\'s credit before the rider takes it.',
 };
 
 /** True for every `DUPLICATE_*` code of the contract. */
