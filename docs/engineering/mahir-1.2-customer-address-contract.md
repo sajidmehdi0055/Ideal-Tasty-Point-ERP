@@ -181,7 +181,7 @@ Frontend: search → pick fills address and area; not found → popup opens with
 
 ## 10. Open questions (for the Master → owner)
 
-- **Q-1 (permission, blocks A2 / A4 permission only).** Who may add a customer and an address from the Counter? Today "Add customers" is part of `customer.credit.manage` (Owner, Manager; not Cashier). PKQ-44 asks for the add popup at the Counter, where the Cashier works. Options: (a) whoever may take orders (`pos.order.create`) and see customers (`customer.view`) — no credit, no editing of existing customers (Recommended, no new right); (b) a new separate right given to the Cashier by default.
+- **Q-1 — ANSWERED 2026-12-17 (PKQ-102): option (a), "Haan, cashier bhi add kare".** (permission, blocks A2 / A4 permission only) Who may add a customer and an address from the Counter? Today "Add customers" is part of `customer.credit.manage` (Owner, Manager; not Cashier). PKQ-44 asks for the add popup at the Counter, where the Cashier works. Options: (a) whoever may take orders (`pos.order.create`) and see customers (`customer.view`) — no credit, no editing of existing customers (Recommended, no new right); (b) a new separate right given to the Cashier by default.
 - **Q-2 (history of old orders, not blocking).** Orders taken before 1.2 have no customer link, so FIRST / LAST / NO OF ORDERS and "Dobara order" start from 1.2. Linking old orders by phone would rewrite order history and needs the owner's explicit approval with a recovery plan (guardrail 7). Default: no backfill.
 - **Q-3 (confirmation, not blocking).** NO OF ORDERS leaves out orders cancelled whole [DEFAULT, Master].
 
