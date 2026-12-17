@@ -313,7 +313,7 @@ describe('Mahir 1.3: credit-only pay later of a Market Delivery order (7.3)', ()
     const user = userEvent.setup();
     await screen.findByTestId('credit-only');
     await user.click(screen.getByRole('button', { name: 'Udhaar Rs 850' }));
-    expect(await screen.findByTestId('pay-error')).toHaveTextContent("on the customer's credit");
+    expect(await screen.findByTestId('pay-error')).toHaveTextContent("only on this customer's credit");
   });
 });
 
