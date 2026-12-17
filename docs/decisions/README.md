@@ -33,6 +33,7 @@ Use ADR-0001-short-title.md and subsequent unique numbers for new records. Inven
 | [ADR-0023](ADR-0023-department-screen-login-and-session.md) | Department screen login and all-day session | 2026-12-10 |
 | [ADR-0024](ADR-0024-pos-screen-v2-and-themes.md) | POS screen v2 and themes (Proposed; after the trial, update 2026-12-13) | 2026-12-12 |
 | [ADR-0025](ADR-0025-sale-movements-below-zero.md) | Sale movements may take a stock balance below zero (Proposed; POS-6) | 2026-12-15 |
+| [ADR-0026](ADR-0026-branch-on-new-tables.md) | Every new table carries the branch (PKQ-93; Proposed, accepted when slice 1.2 merges) | 2026-12-17 |
 | [2026-10-03](2026-10-03-erp-review-fixes.md) | ERP review fixes | 2026-10-03 |
 | [2026-12-08](2026-12-08-claude-only-development.md) | Claude-only development | 2026-12-08 |
 | [2026-12-09](2026-12-09-team-roadmap-merge-authority.md) | Team, roadmap and merge authority | 2026-12-09 |
