@@ -1,5 +1,26 @@
 # Handoff Archive
 
+## Duplicate-code cleanup and rollback-release fix — fast-forwarded to main 9f398bc
+
+Date: 2026-12-15. Branch `fix/cleanup-duplicates` (scan → refactor 7873842 → review note 9f398bc). Authority: owner request in the thread "Remove purchaser module and clean code" ("dobara code ko dekho debug kro aor duplecate code ko theike kro"). Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: `platform/db/pg-transaction.ts` (`inTransaction`; replaces 4 local BEGIN/ROLLBACK wrappers; a failed ROLLBACK releases the connection as broken — the bug fix; POS day report and selling menu keep the original error), `platform/idempotency/idempotency.ts` (key, canonical hash, `assertSameRequest`; 11 inline conflict checks, same messages and hashes), `platform/text/plain-text.ts` (inventory free-text.ts removed), `platform/validation/schemas.ts`, `platform/pg-errors.ts`; one `money()`; `readShiftSummary` removed, `cashOutInShift` no longer exported.
+- Frontend: Karachi today / addDays / calendar-date check / minutesSince / plural / formatDateTime in lib/format.ts; one `fromPaisa`; supplier/brand/pack/PO list APIs owned by their master-data features; getLocalStorage in lib/safe-storage; lib/changed-elsewhere-bar.tsx; 12 dead exports removed; stock `formatQuantity` renamed `formatExactQuantity`. Receiving date check now accepts years 0001–0099 like the server.
+- No migration, no new dependency, no API or screen change.
+
+## Verification
+
+Node 24, throwaway PostgreSQL 16. On 7873842: backend unit 1078, integration 733; frontend 1386; typecheck, lint, build; db:reference up to date. On 9f398bc: backend typecheck, lint, build, unit 1079.
+
+## Independent review
+
+- Money paths touched (idempotency in POS payments, shifts, rider money), so two separate reviewers on 7873842: QA PASS WITH NOTES (hash and date equivalence probed, mutation checks), Security PASS WITH NOTES. Note fixed in 9f398bc; combined re-check PASS WITH NOTES. Reviewers are Claude agents like the implementers.
+- Later work (not done): move inventory/persistence/transaction.ts and paging to platform (about 40 POS imports); goods receipt keeps its optional Idempotency-Key and JSON.stringify hash (drift); 9 local UNIQUE_VIOLATION constants; `fieldOf` returns null (callers safe); receiving frontend imports purchasing/suppliers/catalog APIs; add a test that an AppError keeps its status through `keepOriginalError`.
+
+
+
 ## Purchaser module (PUR-1, PUR-2) removed with its tables — fast-forwarded to main 92e136f
 
 Date: 2026-12-15. Branch `feat/remove-purchaser` (removal 3fc8ae6; review notes ef8f786; main f768542 merged 92e136f with our migration renumbered 202612210010 → 202612220010 after POS-6). Authority: owner request in the thread "Remove purchaser module and clean code" and decision card PKQ-86 "Sab kuch, tables bhi delete" (2026-12-15 20:17 UTC). Merge under AGENTS.md by the Master.

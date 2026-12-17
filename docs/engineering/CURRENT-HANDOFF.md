@@ -1,8 +1,8 @@
-# Current Handoff — POS Counter v2 Part 1 (new Counter layout) — fast-forwarded to main cd3bae7
+# Current Handoff — Mahir A-to-Z parity, Phase 0 docs — fast-forwarded to main a5310ae
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-17 (POS Counter v2 Part 1, cd3bae7)._
+_Updated by the Master after every merge. Last update: 2026-12-17 (Mahir A-to-Z parity, Phase 0 docs, a5310ae)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -18,16 +18,16 @@ _Updated by the Master after every merge. Last update: 2026-12-17 (POS Counter v
 - Code cleanup (9f398bc, 2026-12-15, owner request "dobara code ko dekho debug kro aor duplecate code ko theike kro"): shared helpers moved to backend platform/ (db/pg-transaction, idempotency, text/plain-text, validation/schemas, pg-errors) and frontend lib/ (dates, plural, safe-storage, changed-elsewhere bar, master-data API owners); dead exports removed; Inventory no longer imports POS internals. Bug fixed: a connection whose ROLLBACK failed was returned to the pool (now destroyed). No API, DB or screen change.
 - **POS Counter v2 Part 1** (cd3bae7, 2026-12-17, owner PKQ-87 "Abhi, hisson mein": the Counter screen design he approved, docs/design/pos-counter-v2-design.dc.html, is built now, before the trial, in parts): Counter tabs in the header (New order · Orders · Order history · Riders), bottom status bar (day, shift, Close day, Business days), 4-column menu, one-row cart lines, table / area dropdowns, small action buttons in one row, Orders board as a table with pill filters and resizable columns, new Order history (All / Delivery / Takeaway; View, Bill print, Kitchen slip, Receive bill, "Rider chunein" → existing hand-over), Riders as cards. Frontend only; no API, DB, permission or money-rule change. Brief: docs/engineering/pos-counter-v2-part1-contract.md.
 - Owner dashboard research (docs/research/owner-dashboard-research-2026-12-14.md), PKQ-81/82.
+- **Mahir A-to-Z parity decided** (a5310ae, 2026-12-17, docs only): every Mahir RMS feature is built; differing features change to Mahir style except where kept (recipe approval, refund rules, stock on Ready). Record docs/decisions/2026-12-17-mahir-a-to-z-parity.md; answers PKQ-88..101; phases 0–12 and slice lists in ERP-ROADMAP section 4a; screen inventory docs/requirements/mahir-parity/README.md; plan Claude Doc https://claude.ai/artifact/AHB38JXBbtA28H62rpcVDX. Part C order of pos-kds-purchaser-plan and PKQ-57 superseded. Owner: no duplicate code; no coding until told; one chat at a time, max 2.
 - Governance: combined QA + Security review gate except money changes (AGENTS.md gate 4, decision 2026-12-14).
 
 **Built, in final review / waiting to merge:** nothing.
 
-**Next (one slice per chat, max 2 chats at once):**
-0. POS Counter v2 Parts 2–4 (PKQ-87, before the trial; thread "Redesign cashier POS screen"): Part 2 Hold order (park cart + restore list; needs backend), Part 3 Pay in Bank (bank list set by Owner/Manager + reference; maybe ONLINE payment methods, owner to confirm), Part 4 rider from Order history (hand-over already reused in Part 1; "Rider change" needs backend). Open owner questions for them: waiter on dine-in, cart customer add with address (cashier create right), Customers link removal, "mere cash" figure on the shift chip.
-1. DASH-1 — Owner dashboard (PKQ-81/82; before the trial). Start from docs/research/owner-dashboard-research-2026-12-14.md (its owner questions D1–D6 go to the owner first).
-2. PERF-3 (proposed by the Master, small): stock balance snapshot so the minus list stays fast as sales fill the ledger (POS-6 measured p95 ~2.3–2.7 s at 600 000 movements ≈ 2 months of sales; target 200 ms). Before about one month of live use.
-3. Installation on the restaurant server PC (owner approvals first: plain HTTP on LAN, PostgreSQL 17 / Node 24 / Git install) → real data entry (recipes for every menu size, department locations + links, first-day count and transfers, pos-6-contract 8.3) → store trial.
-4. After the trial: UX-1 / POS-7 (new design and themes, ADR-0024; the Counter screen is now done earlier under PKQ-87), UX-2, POS-8, CID-1, CRM-1.
+**Next (one chat at a time, max 2; order = ERP-ROADMAP section 4a):**
+0. Phase 0 rest: owner approval of the AGENTS.md / project-instructions text (asked in thread "Redesign cashier POS screen"); test baseline (may run at the start of slice 1.1). Owner said "abhi coding ni krna": start Phase 1 only when he says so.
+1. Phase 1 POS and Counter, slices 1.1–1.11 (1.1 = Counter v2 layout, continues PKQ-87 Parts 2–4: Hold → 1.6, Pay in Bank → 1.9, discount → 1.8). Each slice: Mahir screen list → design artifact → owner OK → contract → build.
+2. Phase 2 order lists and KDS → Phase 4 stock/purchase → Phase 5 recipe/production/wastage → installation and store trial (PKQ-88) → Phases 3, 6–12.
+3. Carried over, to be placed in the phases: DASH-1 (→ Phase 12 / earlier if owner asks), PERF-3 stock snapshot (before one month of live use).
 
 **Installation (2026-12-15, thread "Prepare server PC installation"):** owner asked to install on "isi pc" (his laptop DESKTOP-3868K1E: battery, WiFi Public, Docker PostgreSQL on 5432) → Master recommended the laptop test copy, owner picked "Test copy chalao"; the real server install stays for the restaurant PC. Asked in that thread, to be recorded in OWNER-QUESTIONS.md by the next slice branch: PKQ-84 (install PostgreSQL 17 / Node 24 / Git) — owner's words "ok ab isi pc pr install kro" (for that PC); PKQ-85 (plain HTTP on LAN, options "Haan, shartein ke saath" (Recommended) / "Nahi, pehle HTTPS") — **not answered yet**. Owner also asked to open the test copy on his phone over WiFi (decision card open). 2026-12-16: owner picked "Isi laptop par" for the real install (steps given: PostgreSQL 17.12 on port 5433, install.ps1 -PgPort 5433), then paused it ("trial par hi test kr letay hain"); real install waits until the trial. Owner picked "Test copy poori saaf karo" (-Reset) but then asked for quick login instead; reset not run yet.
 
@@ -41,6 +41,30 @@ _Updated by the Master after every merge. Last update: 2026-12-17 (POS Counter v
 ---
 
 Date: 2026-12-17. Branch `feat/pos-counter-v2-part1` (docs e6167d4 → build 93af22e → review fix bb90a8d → screenshot fixes cd3bae7). Authority: owner PKQ-87 "Abhi, hisson mein" (thread "Redesign cashier POS screen"). Merge under AGENTS.md by the Master.
+
+
+## What
+
+- Decision record docs/decisions/2026-12-17-mahir-a-to-z-parity.md (owner's words, answers, effect on PKQ-57, PKQ-10, R-08a, ADR-0024, PKQ-86) + index row.
+- OWNER-QUESTIONS.md: PKQ-88..101 (CONFIRMED / DEFAULT (Master) / open PKQ-97 WhatsApp); superseded notes on PKQ-57, PKQ-10, two blocks lines.
+- ERP-ROADMAP.md section 4a (8 steps per slice, phases 0–12, Part C mapping, branch ADR note); section 5 cross-reference.
+- pos-kds-purchaser-plan.md: Part C order and R-08a marked superseded (nothing deleted). ADR-0024 update note.
+- docs/requirements/mahir-parity/README.md: 22-module inventory (8 new, 11 extend, 3 change).
+
+## Verification
+
+Docs only; code checks NOT APPLICABLE (no code changed). Links checked by the reviewer.
+
+## Independent review
+
+Combined QA + Security reviewer (Claude, same provider): FAIL on 8dc481b (1 MAJOR push wording, 4 MINOR) → fixed in d68a22f → PASS with 1 MINOR → fixed in a5310ae → PASS.
+
+## Notes / later
+
+- Governance files (AGENTS.md, project instructions) are NOT changed; proposed text waits for owner approval.
+- AGENTS.md says every push needs owner approval; the project instructions give a standing push permission after merges. Proposed to align in the AGENTS.md change.
+
+## Previous handoff — POS Counter v2 Part 1 (new Counter layout) — fast-forwarded to main cd3bae7
 
 ## What
 
@@ -66,23 +90,3 @@ Money screen, so two separate reviewers on 93af22e: QA PASS WITH NOTES (mutation
 - `handoverCandidates` itself does not exclude CANCELLED / WRITTEN_OFF (server refuses).
 
 ---
-
-## Previous handoff — Duplicate-code cleanup and rollback-release fix — fast-forwarded to main 9f398bc
-
-Date: 2026-12-15. Branch `fix/cleanup-duplicates` (scan → refactor 7873842 → review note 9f398bc). Authority: owner request in the thread "Remove purchaser module and clean code" ("dobara code ko dekho debug kro aor duplecate code ko theike kro"). Merge under AGENTS.md by the Master.
-
-## What
-
-- Backend: `platform/db/pg-transaction.ts` (`inTransaction`; replaces 4 local BEGIN/ROLLBACK wrappers; a failed ROLLBACK releases the connection as broken — the bug fix; POS day report and selling menu keep the original error), `platform/idempotency/idempotency.ts` (key, canonical hash, `assertSameRequest`; 11 inline conflict checks, same messages and hashes), `platform/text/plain-text.ts` (inventory free-text.ts removed), `platform/validation/schemas.ts`, `platform/pg-errors.ts`; one `money()`; `readShiftSummary` removed, `cashOutInShift` no longer exported.
-- Frontend: Karachi today / addDays / calendar-date check / minutesSince / plural / formatDateTime in lib/format.ts; one `fromPaisa`; supplier/brand/pack/PO list APIs owned by their master-data features; getLocalStorage in lib/safe-storage; lib/changed-elsewhere-bar.tsx; 12 dead exports removed; stock `formatQuantity` renamed `formatExactQuantity`. Receiving date check now accepts years 0001–0099 like the server.
-- No migration, no new dependency, no API or screen change.
-
-## Verification
-
-Node 24, throwaway PostgreSQL 16. On 7873842: backend unit 1078, integration 733; frontend 1386; typecheck, lint, build; db:reference up to date. On 9f398bc: backend typecheck, lint, build, unit 1079.
-
-## Independent review
-
-- Money paths touched (idempotency in POS payments, shifts, rider money), so two separate reviewers on 7873842: QA PASS WITH NOTES (hash and date equivalence probed, mutation checks), Security PASS WITH NOTES. Note fixed in 9f398bc; combined re-check PASS WITH NOTES. Reviewers are Claude agents like the implementers.
-- Later work (not done): move inventory/persistence/transaction.ts and paging to platform (about 40 POS imports); goods receipt keeps its optional Idempotency-Key and JSON.stringify hash (drift); 9 local UNIQUE_VIOLATION constants; `fieldOf` returns null (callers safe); receiving frontend imports purchasing/suppliers/catalog APIs; add a test that an AppError keeps its status through `keepOriginalError`.
-
