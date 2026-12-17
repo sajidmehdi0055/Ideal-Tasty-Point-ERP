@@ -73,6 +73,8 @@ describe('one order type list, one delivery-like helper (contract 4)', () => {
       id: ID, order_number: 1, business_day_id: ID, token_no: 3, order_type: 'CAR_SERVICE', table_name: null, customer_name: null, counter_name: 'POS 1',
       kitchen_status: 'IN_KITCHEN', tickets_total: 1, tickets_ready: 0, items_total: '100.00', created_at: '2026-12-17T10:00:00.000000Z', ready_at: null,
       done_at: null, payment_state: 'PAID', rider_id: null, pending_approval: null, order_reference: 'LEA-1234', customer_id: null,
+      // Mahir 1.4 (5.4): the row also carries the waiter and covers (null off Dine-in).
+      waiter_id: null, waiter_name: null, covers: null,
     };
     expect(posOrderLiveFields.safeParse(row).success).toBe(true);
     expect(posOrderLiveFields.safeParse({ ...row, order_type: 'MARKET_DELIVERY', customer_id: CUSTOMER }).success).toBe(true);

@@ -2,13 +2,13 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 
-export type MenuAuditEntity = 'DEPARTMENT' | 'COUNTER' | 'TABLE' | 'CATEGORY' | 'ITEM' | 'SIZE' | 'ADDON_GROUP' | 'ADDON' | 'PRICES' | 'IMPORT';
+export type MenuAuditEntity = 'DEPARTMENT' | 'COUNTER' | 'TABLE' | 'WAITER' | 'CATEGORY' | 'ITEM' | 'SIZE' | 'ADDON_GROUP' | 'ADDON' | 'PRICES' | 'IMPORT';
 export type MenuAuditAction = 'CREATE' | 'UPDATE' | 'PRICE_CHANGE' | 'IMPORT';
 
 /**
  * Append-only audit of every POS-1 setup change (contract section 7), written
  * in the same transaction as the change. `menuVersion` is the version the
- * change raised; null only for counters and tables. No API reads it.
+ * change raised; null only for counters, tables and waiters. No API reads it.
  */
 export async function appendMenuAudit(client: PoolClient, auth: AuthContext, entry: {
   entityType: MenuAuditEntity; entityId: string | null; action: MenuAuditAction; menuVersion: string | null;

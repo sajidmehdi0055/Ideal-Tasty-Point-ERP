@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, uniq } from './helpers/pos2-harness.js';
 import { ITEM, key, pos3, type Menu } from './helpers/pos3-fixtures.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 
 /**
@@ -44,6 +44,8 @@ describe('upgrade over existing orders', () => {
     const firstSlip = await handover(rider, [delOut.id]);
 
     // Step 1.3 back (nothing of 1.3 exists) and apply it again over these rows; grants as a deployment applies them.
+    // Later slices (no data of their own here) step back first.
+    await runAuthoritativeMigrateDownTo(process.env.TEST_DATABASE_URL!, h.schema, '202612240010_pos_order_types_reference');
     await runAuthoritativeMigrateDown(process.env.TEST_DATABASE_URL!, h.schema);
     expect(await h.count(`SELECT count(*) AS n FROM information_schema.columns WHERE table_schema = $1 AND column_name = 'order_reference'`, [h.schema])).toBe(0);
     await runAuthoritativeMigrate(process.env.TEST_DATABASE_URL!, h.schema);

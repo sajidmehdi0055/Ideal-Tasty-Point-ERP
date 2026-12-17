@@ -9,6 +9,8 @@ import { ORDER_TYPES, type KdsTicket, type PosOrderRow } from './order-types.js'
  */
 const iso = z.string().min(20).max(40);
 const uuid = z.uuid();
+const waiterName = z.string().min(1).max(40).nullable();
+const covers = z.number().int().min(1).max(99).nullable();
 
 export const posOrderLiveFields = z.object({
   id: uuid, order_number: z.number().int().positive(), business_day_id: uuid, token_no: z.number().int().positive().nullable(),
@@ -25,9 +27,11 @@ export const posOrderLiveFields = z.object({
   pending_approval: z.enum(['DISCOUNT', 'CANCEL', 'REFUND']).nullable(),
   /** Mahir 1.3 (B-11, 6.4): the Reference / Token / Car no. (at most 30 characters); the customer record's id (no name, no money). */
   order_reference: z.string().max(30).nullable(), customer_id: uuid.nullable(),
+  /** Mahir 1.4 (5.4): a dine-in order's waiter (id, name at most 40 characters) and covers (1 … 99); waiter_name null with names_omitted. */
+  waiter_id: uuid.nullable(), waiter_name: waiterName, covers,
   /**
-   * Build review fix (pos-5-contract.md 21.2, Security MINOR-4): set when the customer, table and counter names were
-   * left out (null) to keep the row within 1 KB; the board / detail then reads the order for them.
+   * Build review fix (pos-5-contract.md 21.2, Security MINOR-4): set when the customer, table, counter (and, Mahir 1.4,
+   * waiter) names were left out (null) to keep the row within 1 KB; the board / detail then reads the order for them.
    */
   names_omitted: z.literal(true).optional(),
 }).strict().refine(row => row.counter_name !== null || row.names_omitted === true, 'counter_name is null only with names_omitted');
@@ -46,6 +50,8 @@ const kdsLine = z.object({
 export const kdsTicketLiveFields = z.object({
   id: uuid, order_id: uuid, order_number: z.number().int().positive(), token_no: z.number().int().positive().nullable(),
   order_type: z.enum(ORDER_TYPES), order_reference: z.string().max(30).nullable(), table_name: z.string().nullable(),
+  /** Mahir 1.4 (5.4): a dine-in order's waiter name and covers. */
+  waiter_name: waiterName, covers,
   department_id: uuid, department_name: z.string(), batch_no: z.number().int().min(1).max(99),
   status: z.enum(['NEW', 'READY', 'CANCELLED']), order_done: z.boolean(), sent_at: iso, ready_at: iso.nullable(),
   /** POS-5 (10.2): an unseen cancellation on one of its lines. */
@@ -82,15 +88,15 @@ const fitsLiveRow = (fields: unknown) => jsonbTextBytes(fields) + LIVE_ROW_MARGI
 
 /**
  * The POS_ORDER live fields of a board row (validated). Never fails for size (21.2, Security MINOR-4): a row that
- * would exceed 1 KB (long names in 3- or 4-byte characters) is sent with customer_name, table_name and counter_name
- * null and `names_omitted: true`; the screens then read the order.
+ * would exceed 1 KB (long names in 3- or 4-byte characters) is sent with customer_name, table_name, counter_name and
+ * waiter_name null and `names_omitted: true`; the screens then read the order.
  */
 export function posOrderFields(row: PosOrderRow): Record<string, unknown> {
   const { live_version: _version, ...fields } = row;
   void _version;
   const full = posOrderLiveFields.parse(fields);
   if (fitsLiveRow(full)) return full;
-  return posOrderLiveFields.parse({ ...fields, customer_name: null, table_name: null, counter_name: null, names_omitted: true });
+  return posOrderLiveFields.parse({ ...fields, customer_name: null, table_name: null, counter_name: null, waiter_name: null, names_omitted: true });
 }
 
 /**

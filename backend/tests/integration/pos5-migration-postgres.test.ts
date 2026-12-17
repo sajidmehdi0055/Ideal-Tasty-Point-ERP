@@ -48,8 +48,9 @@ describe(`${MIGRATION} on a database with every migration`, () => {
     try {
       await admin.query(`CREATE SCHEMA ${schema}`);
       await runAuthoritativeMigrate(connectionString, schema);
-      const latest = (await admin.query<{ name: string }>('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 4')).rows.map(r => r.name);
-      expect(latest).toEqual(['202612240010_pos_order_types_reference', '202612230010_pos_customer_address_book', '202612220010_remove_purchaser', POS6]);
+      const latest = (await admin.query<{ name: string }>('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 5')).rows.map(r => r.name);
+      expect(latest).toEqual(['202612250010_pos_waiter_covers', '202612240010_pos_order_types_reference', '202612230010_pos_customer_address_book',
+        '202612220010_remove_purchaser', POS6]);
       await runAuthoritativeMigrateDownTo(connectionString, schema, POS6);
       const full = await fingerprint(admin, schema);
       const up = await lists();

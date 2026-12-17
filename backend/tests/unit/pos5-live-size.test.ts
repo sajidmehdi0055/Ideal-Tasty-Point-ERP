@@ -51,18 +51,20 @@ describe('POS_ORDER live row (21.2, Security MINOR-4)', () => {
     created_at: iso, ready_at: iso, done_at: iso, payment_state: 'APPROVAL_PENDING', rider_id: uuid, pending_approval: 'DISCOUNT',
     // Mahir 1.3: the longest type, the reference at its maximum (30) and the customer id.
     order_type: 'MARKET_DELIVERY', order_reference: text(30), customer_id: uuid,
+    // Mahir 1.4 (5.4): + the waiter at its maximum name (40) and the most covers.
+    waiter_id: uuid, waiter_name: text(40), covers: 99,
     live_version: '9223372036854775807',
   });
 
   it.each([['3-byte', three], ['4-byte', four]])('every name at its maximum in %s characters: ≤ 1 024 bytes, names_omitted', (_label, text) => {
     const fields = posOrderFields(order(text));
     expect(withVersion(fields)).toBeLessThanOrEqual(LIVE_ROW_MAX_FIELD_BYTES);
-    expect(fields).toMatchObject({ customer_name: null, table_name: null, counter_name: null, names_omitted: true, order_number: 999999999999 });
+    expect(fields).toMatchObject({ customer_name: null, table_name: null, counter_name: null, waiter_name: null, names_omitted: true, order_number: 999999999999 });
   });
 
   it('a row that fits keeps its names (no flag)', () => {
-    const fields = posOrderFields({ ...order(three), table_name: 'T4', customer_name: 'Sara', counter_name: 'POS 1' });
-    expect(fields).toMatchObject({ table_name: 'T4', customer_name: 'Sara', counter_name: 'POS 1' });
+    const fields = posOrderFields({ ...order(three), table_name: 'T4', customer_name: 'Sara', counter_name: 'POS 1', waiter_name: 'Ali' });
+    expect(fields).toMatchObject({ table_name: 'T4', customer_name: 'Sara', counter_name: 'POS 1', waiter_name: 'Ali', covers: 99 });
     expect(fields).not.toHaveProperty('names_omitted');
   });
 });

@@ -65,6 +65,14 @@ const cartLines = z.array(cartLineSchema).min(1).max(50).superRefine((lines, ctx
   }
 });
 
+/**
+ * Mahir parity 1.4 (mahir-1.4-waiter-covers-contract.md 5.2, 5.3, D-3, D-5): the waiter of a dine-in order (an active
+ * waiter of the branch) and its covers (guests), a whole number 1 … 99; absent or null = none.
+ */
+const waiterField = idSchema.nullable().optional();
+const coversField = z.number().int('Covers: a whole number 1 … 99').min(1, 'Covers: a whole number 1 … 99').max(99, 'Covers: a whole number 1 … 99')
+  .nullable().optional();
+
 /** POS-4 (pos-4-contract.md 6.4): a delivery charge (0 … 100 000) and the area's charge the screen showed. */
 const deliveryMoney = z.string().regex(/^[0-9]{1,12}(\.[0-9]{1,2})?$/, 'must be an amount such as "150" or "150.50"').transform(normaliseMoney)
   .transform(value => value.replace(/^0+(?=[0-9])/, ''));
@@ -72,7 +80,11 @@ const deliveryMoney = z.string().regex(/^[0-9]{1,12}(\.[0-9]{1,2})?$/, 'must be 
 export const createOrderSchema = z.object({
   pos_counter_id: idSchema,
   order_type: z.enum(ORDER_TYPES),
+  /** Mahir 1.4 (D-1, D-2): optional on DINE_IN; a dine-in order without a table draws the day's token. */
   pos_table_id: idSchema.nullable().optional(),
+  /** Mahir 1.4 (5.2): DINE_IN only. */
+  waiter_id: waiterField,
+  covers: coversField,
   customer_name: optionalText(60, 'Customer name'),
   customer_phone: phoneText,
   delivery_address: optionalText(300, 'Delivery address'),
@@ -119,12 +131,15 @@ export const createOrderSchema = z.object({
   const issue = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
   const has = (field: unknown) => field !== undefined && field !== null;
   if (value.order_type === 'DINE_IN') {
-    if (!has(value.pos_table_id)) issue('pos_table_id', 'A dine-in order needs a table');
     for (const field of ['customer_name', 'customer_phone', 'delivery_address', 'customer_id'] as const) {
       if (has(value[field])) issue(field, 'A dine-in order has no customer details');
     }
   } else {
     if (has(value.pos_table_id)) issue('pos_table_id', 'Only a dine-in order has a table');
+    // Mahir 1.4 (5.2, D-3, D-5).
+    for (const field of ['waiter_id', 'covers'] as const) {
+      if (has(value[field])) issue(field, 'Only a dine-in order has a waiter and covers');
+    }
     // Mahir 1.3 (B-3): TAKEAWAY and CAR_SERVICE (takeaway-like) have no address.
     if (!isDeliveryLike(value.order_type) && has(value.delivery_address)) issue('delivery_address', 'A takeaway order has no delivery address');
     if (has(value.customer_id)) {
@@ -175,6 +190,9 @@ export const addLinesSchema = z.object({
   menu_version: z.string().regex(/^[0-9]{1,19}$/, 'menu_version: the selling menu version'),
   expected_batch_total: shownMoney,
   lines: cartLines,
+  /** Mahir 1.4 (5.3, D-6): a dine-in order's waiter and covers, changed only with "Add items"; absent = unchanged, null = cleared. */
+  waiter_id: waiterField,
+  covers: coversField,
 }).strict();
 export type AddLinesInput = z.infer<typeof addLinesSchema>;
 
