@@ -85,7 +85,7 @@ async function addPepsi(user: User, times = 1) {
   for (let i = 0; i < times; i += 1) await user.click(screen.getByTestId('tile-a2'));
 }
 async function fillDelivery(user: User) {
-  await user.click(within(cart()).getByRole('tab', { name: 'Delivery' }));
+  await user.selectOptions(within(cart()).getByRole('combobox', { name: 'Order type' }), 'DELIVERY');
   await user.type(screen.getByLabelText(/^Customer name/), 'Ali Khan');
   await user.type(screen.getByLabelText(/^Phone/), '0300 1234567');
   await user.type(screen.getByLabelText(/^Delivery address/), 'House 4, Street 9');

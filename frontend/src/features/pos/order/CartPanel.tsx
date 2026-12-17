@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Input, Select } from '../../../design-system/components';
+import { Button, FormField, Input, Select } from '../../../design-system/components';
 import { XIcon } from '../../../design-system/icons';
 import { formatMoney, formatRs, paisaOf, taxLineText, type BillFigures } from '../money';
 import type { DeliveryArea, Money, OrderType, PosOrder } from '../types';
@@ -23,12 +23,32 @@ export const AREA_SEARCH_FROM = 12;
 
 const TYPES: OrderType[] = ['TAKEAWAY', 'DINE_IN', 'DELIVERY'];
 
+/** Design sizes of the two button rows (approved Counter design, PKQ-87). */
+const ROW1 = 'h-auto! min-h-[46px] rounded-control text-[16px]! font-bold! disabled:opacity-50';
+const SEND_BASE = 'h-auto! min-h-14 rounded-[10px]! px-3! text-[16px]! font-extrabold! leading-tight disabled:opacity-50';
+const SEND_SOLID = `${SEND_BASE} bg-pos-pay! text-white! hover:opacity-90`;
+const SEND_OUTLINE = `${SEND_BASE} border-2 border-pos-pay text-success-700!`;
+
+/** Design size of the cart's fields (46 px, 16 px text). */
+const FIELD = 'h-[46px]! text-[16px]!';
+
+/** The order type colours of the approved design (Takeaway green, Dine-in orange, Delivery red). */
+const TYPE_COLOURS: Record<OrderType, string> = {
+  TAKEAWAY: 'bg-pos-type-takeaway',
+  DINE_IN: 'bg-pos-type-dine-in',
+  DELIVERY: 'bg-pos-type-delivery',
+};
+
 /**
  * Right side of the Counter (docs/engineering/pos-2-contract.md 11.2): the
  * cart — name, size, add-ons, instruction, quantity stepper, line total,
  * remove ✕ (free before Send, R-37) — the order type (Takeaway default ·
  * Dine-in with a table · Delivery with name, phone, address) and Send.
- * Lines the menu no longer offers are red and block Send.
+ * Lines the menu no longer offers are red and block Send. Mahir slice 1.1
+ * (mahir-1.1-counter-layout-contract.md): the approved design's layout — a
+ * compact top row with a coloured order type select, the discount / subtotal
+ * row, the GRAND TOTAL bar and two button rows (Discount, Clear; Send, Pay &
+ * Send). Remarks, Hold, Pay in Bank, waiter and reference come in later slices.
  */
 export function CartPanel({
   views,
@@ -50,6 +70,7 @@ export function CartPanel({
   sendBlocked,
   failure,
   onRetry,
+  onClear,
   bill,
   payAndSend,
   delivery = null,
@@ -77,6 +98,8 @@ export function CartPanel({
   /** The last send did not reach the server (network error, timeout, 5xx): Retry sends the same body with the same key. */
   failure: string | null;
   onRetry: () => void;
+  /** Clear (Mahir slice 1.1): empties the cart before it is sent (nothing reaches the server). */
+  onClear: () => void;
   /** POS-3 13.3: the bill total with the tax line when tax is on (money.ts, 5.1). */
   bill?: BillFigures | null;
   /** POS-3 13.3: Pay & Send next to Send (absent without `pos.payment.take`). */
@@ -97,13 +120,13 @@ export function CartPanel({
   // POS-4 14.2: "Delivery charge (Gulberg) Rs 150" under the items (in the tax base, money.ts).
   const deliveryLine = !adding && orderType === 'DELIVERY' && delivery?.area ? delivery : null;
   const discountLine = !adding && discount?.amount ? discount : null;
-  const showSubtotal = tax !== null || deliveryLine !== null || discountLine !== null;
+  const customerEntered = Object.values(customer).some(value => typeof value === 'string' && value.trim() !== '');
   const shownTotal = !adding && bill && (tax || deliveryLine || discountLine) ? bill.total : total;
   return (
     // Sticky and never taller than the window, so Send stays visible while the lines scroll (wide screens).
     <aside
       aria-label="Cart"
-      className="flex min-h-0 flex-col gap-3 rounded-card border border-line bg-canvas p-3 shadow-card xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:self-start"
+      className="flex min-h-0 flex-col gap-2.5 rounded-card border border-line bg-canvas p-3.5 shadow-card xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:self-start"
     >
       {adding ? (
         <div className="flex items-center justify-between gap-2 rounded-control bg-info-50 px-3 py-2 text-[13.5px] font-semibold text-info-700" role="status">
@@ -124,9 +147,9 @@ export function CartPanel({
         />
       )}
 
-      <div className="flex min-h-[120px] flex-1 flex-col overflow-y-auto">
+      <div className="flex min-h-[160px] flex-1 flex-col overflow-y-auto">
         {views.length === 0 ? (
-          <p className="m-auto p-4 text-center text-[13.5px] text-ink-muted">Tap an item to start the order.</p>
+          <p className="m-auto p-4 text-center text-[18px] text-ink-secondary">Abhi koi item nahi: item search kar ke add karein</p>
         ) : (
           <ul className="flex flex-col divide-y divide-line" aria-label="Cart lines">
             {views.map(view => (
@@ -143,15 +166,9 @@ export function CartPanel({
         )}
       </div>
 
-      <div className="flex flex-col gap-2 border-t border-line pt-3">
-        {showSubtotal ? (
-          <p className="flex items-baseline justify-between text-[13px] text-ink-secondary">
-            <span>Subtotal</span>
-            <span className="tabular-nums">{formatMoney(total)}</span>
-          </p>
-        ) : null}
+      <div className="flex flex-col gap-2">
         {deliveryLine?.area ? (
-          <div className="flex items-baseline justify-between gap-2 text-[13px] text-ink-secondary" data-testid="cart-delivery">
+          <div className="flex items-baseline justify-between gap-2 text-[14px] text-ink-secondary" data-testid="cart-delivery">
             <span className="min-w-0">
               Delivery charge{deliveryLine.changed ? ' (changed)' : ''} ({deliveryLine.area.name})
               {deliveryLine.onChangeCharge ? (
@@ -167,35 +184,35 @@ export function CartPanel({
             <span className="shrink-0 whitespace-nowrap tabular-nums">{formatRs(deliveryLine.charge)}</span>
           </div>
         ) : null}
-        {discountLine ? (
-          <p className="flex items-baseline justify-between text-[13px] text-ink-secondary" data-testid="cart-discount">
-            <span>Discount{discountLine.label ? ` ${discountLine.label}` : ''}</span>
-            <span className="tabular-nums">−{formatMoney(discountLine.amount ?? '0.00')}</span>
-          </p>
-        ) : null}
-        {!adding && discount && views.length > 0 ? (
-          <button
-            type="button"
-            onClick={discount.onEdit}
-            className="self-start min-h-8 rounded-control text-[12.5px] font-semibold text-action underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
-          >
-            {discount.amount ? 'Change discount' : 'Discount'}
-          </button>
+        {!adding ? (
+          // Mahir slice 1.1 Must 6: the discount already given to this cart (read-only; given through the Discount button) and the subtotal.
+          <div className="flex flex-wrap items-center gap-3 rounded-[10px] bg-canvas-hover px-3.5 py-2.5 text-[14px] font-bold tracking-[.04em] text-ink-secondary">
+            <span className="flex items-baseline gap-2" data-testid="cart-discount">
+              <span>DISCOUNT{discountLine?.label ? ` ${discountLine.label}` : ''} (RS):</span>
+              <span className="text-[16px] text-ink tabular-nums">{discountLine ? `−${formatMoney(discountLine.amount ?? '0.00')}` : '0'}</span>
+            </span>
+            <span className="flex min-w-0 flex-1 items-baseline justify-between gap-2 border-l border-line-strong pl-3.5">
+              <span>SUB TOTAL</span>
+              <span className="text-[18px] text-ink tabular-nums" data-testid="cart-subtotal">
+                {formatMoney(total)}
+              </span>
+            </span>
+          </div>
         ) : null}
         {tax && bill?.tax?.mode === 'EXCLUSIVE' ? (
-          <p className="flex items-baseline justify-between text-[13px] text-ink-secondary" data-testid="cart-tax">
+          <p className="flex items-baseline justify-between px-1 text-[13px] text-ink-secondary" data-testid="cart-tax">
             <span>{tax.label}</span>
             <span className="tabular-nums">{tax.amount}</span>
           </p>
         ) : null}
-        <p className="flex items-baseline justify-between text-[18px] font-extrabold text-ink">
-          <span>{adding ? 'Added items' : 'Total'}</span>
+        <p className="flex items-center justify-between rounded-[10px] bg-canvas-hover px-3.5 py-3 text-[22px] font-extrabold text-ink">
+          <span>{adding ? 'Added items' : 'GRAND TOTAL'}</span>
           <span className="tabular-nums" data-testid="cart-total">
             {formatMoney(shownTotal)}
           </span>
         </p>
         {tax && bill?.tax?.mode === 'INCLUSIVE' ? (
-          <p className="flex items-baseline justify-between text-[12.5px] text-ink-secondary" data-testid="cart-tax">
+          <p className="flex items-baseline justify-between px-1 text-[12.5px] text-ink-secondary" data-testid="cart-tax">
             <span>{tax.label}</span>
             <span className="tabular-nums">{tax.amount}</span>
           </p>
@@ -218,25 +235,34 @@ export function CartPanel({
             {payAndSend.blocked}
           </p>
         ) : null}
-        {/* POS-3 13.3: Pay & Send next to Send (pos-2-contract 12.4's hook); Counter v2: small buttons in one row. */}
-        <div className="flex gap-2">
-          {payFirst ? (
-            <Button onClick={payAndSend.onClick} disabled={payDisabled} className="min-h-11 flex-1 text-[14px]!">
-              Pay &amp; Send
+        {/* Mahir slice 1.1 Must 7, row 1: Discount (the existing POS-5 flow; only for whom it is offered today) and Clear. */}
+        <div className="grid grid-flow-col auto-cols-fr gap-2">
+          {!adding && discount ? (
+            <Button variant="ghost" onClick={discount.onEdit} disabled={views.length === 0} className={`${ROW1} bg-pos-discount-bg! text-pos-discount-text!`}>
+              Discount
             </Button>
           ) : null}
+          <Button variant="ghost" onClick={onClear} disabled={sending || (views.length === 0 && (adding || !customerEntered))} className={`${ROW1} bg-danger-50! text-danger-700!`}>
+            Clear
+          </Button>
+        </div>
+        {/*
+          Row 2: Send without payment / Send to kitchen, then Pay & Send (POS-3 13.3). The filled button is the default of the
+          order type (DEFAULT R-43: takeaway pays first; dine-in and delivery send first).
+        */}
+        <div className={`grid gap-2 ${offerPay ? 'grid-cols-[1fr_1.2fr]' : 'grid-cols-1'}`}>
           <Button
+            variant="ghost"
             onClick={onSend}
             loading={sending && !failure}
             disabled={sendDisabled}
-            variant={payFirst ? 'secondary' : 'primary'}
-            className="min-h-11 flex-1 text-[14px]!"
+            className={payFirst ? SEND_OUTLINE : SEND_SOLID}
             aria-keyshortcuts="Control+Enter"
           >
             {sendLabel}
           </Button>
-          {offerPay && !payFirst ? (
-            <Button onClick={payAndSend.onClick} disabled={payDisabled} variant="secondary" className="min-h-11 flex-1 text-[14px]!">
+          {offerPay ? (
+            <Button variant="ghost" onClick={payAndSend.onClick} disabled={payDisabled} className={`${payFirst ? SEND_SOLID : SEND_OUTLINE} text-[20px]!`}>
               Pay &amp; Send
             </Button>
           ) : null}
@@ -266,7 +292,7 @@ function CartLineRow({
     <li className={`flex flex-col gap-1 py-2 ${problem ? 'rounded-control bg-danger-50 px-2' : ''}`} data-testid={`cart-line-${view.entry.key}`} data-problem={problem ? 'true' : undefined}>
       <div className="flex items-center gap-2">
         <button type="button" onClick={onEdit} className="min-w-0 flex-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" aria-label={`Change ${view.name}`}>
-          <span className="block truncate text-[14px] font-bold text-ink">{view.name}</span>
+          <span className="block truncate text-[17px] font-bold text-ink">{view.name}</span>
           <Urdu className="block truncate text-[12.5px] text-ink-secondary">{view.nameUr}</Urdu>
           {view.detail.map(text => (
             <span key={text} className="block text-[12px] text-ink-secondary">
@@ -284,7 +310,7 @@ function CartLineRow({
           label={`Quantity of ${view.name}`}
           disabled={!view.scalable}
         />
-        <span className="w-20 shrink-0 text-right text-[14px] font-bold tabular-nums text-ink">{view.total ? formatMoney(view.total) : '—'}</span>
+        <span className="w-[84px] shrink-0 text-right text-[17px] font-bold tabular-nums text-ink">{view.total ? formatMoney(view.total) : '—'}</span>
         <button
           type="button"
           onClick={onRemove}
@@ -326,76 +352,97 @@ function OrderTypeFields({
   errors: CustomerErrors;
   delivery: CartDelivery | null;
 }) {
+  // Mahir slice 1.1 Must 4: one compact top row — the table (dine-in) or the customer's name and phone — and the order type.
   return (
     <div className="flex flex-col gap-2.5">
-      <div role="tablist" aria-label="Order type" className="grid grid-cols-3 gap-1.5">
-        {TYPES.map(type => (
-          <button
-            key={type}
-            type="button"
-            role="tab"
-            aria-selected={orderType === type}
-            onClick={() => onOrderType(type)}
-            className={`min-h-12 rounded-control border text-[14px] font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
-              orderType === type ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink hover:bg-canvas-hover'
-            }`}
-          >
-            {ORDER_TYPE_LABELS[type]}
-          </button>
-        ))}
-      </div>
-      {orderType === 'DINE_IN' ? (
-        tables.length === 0 ? (
-          <p className="text-[12.5px] text-warning-700">No table is set up. An Owner adds tables under POS setup → Tables.</p>
+      <div className="flex items-start gap-2">
+        {orderType === 'DINE_IN' ? (
+          tables.length === 0 ? (
+            <p className="min-w-0 flex-1 self-center text-[12.5px] text-warning-700">No table is set up. An Owner adds tables under POS setup → Tables.</p>
+          ) : (
+            <div className="min-w-0 flex-1">
+              <Select
+                label="Table"
+                placeholder="Choose a table"
+                options={tables.map(table => ({ value: table.id, label: table.name }))}
+                value={customer.tableId}
+                onChange={event => onCustomer({ tableId: event.target.value })}
+                error={errors.tableId}
+                required
+                className={FIELD}
+              />
+            </div>
+          )
         ) : (
-          <div className="grid grid-cols-2 gap-2">
-            <Select
-              label="Table"
-              placeholder="Choose a table"
-              options={tables.map(table => ({ value: table.id, label: table.name }))}
-              value={customer.tableId}
-              onChange={event => onCustomer({ tableId: event.target.value })}
-              error={errors.tableId}
-              required
+          <div className="grid min-w-0 flex-1 grid-cols-2 gap-2">
+            <Input
+              label={orderType === 'DELIVERY' ? 'Customer name' : 'Name (optional)'}
+              value={customer.name}
+              maxLength={CUSTOMER_NAME_MAX + 10}
+              onChange={event => onCustomer({ name: event.target.value })}
+              error={errors.name}
+              autoComplete="off"
+              required={orderType === 'DELIVERY'}
+              className={FIELD}
+            />
+            <Input
+              label={orderType === 'DELIVERY' ? 'Phone' : 'Phone (optional)'}
+              value={customer.phone}
+              inputMode="tel"
+              onChange={event => onCustomer({ phone: event.target.value })}
+              error={errors.phone}
+              autoComplete="off"
+              required={orderType === 'DELIVERY'}
+              className={FIELD}
             />
           </div>
-        )
-      ) : (
-        <div className="grid grid-cols-2 gap-2">
+        )}
+        <OrderTypeSelect value={orderType} onChange={onOrderType} />
+      </div>
+      {orderType === 'DELIVERY' ? (
+        <>
           <Input
-            label={orderType === 'DELIVERY' ? 'Customer name' : 'Name (optional)'}
-            value={customer.name}
-            maxLength={CUSTOMER_NAME_MAX + 10}
-            onChange={event => onCustomer({ name: event.target.value })}
-            error={errors.name}
+            label="Delivery address"
+            value={customer.address}
+            maxLength={ADDRESS_MAX + 10}
+            onChange={event => onCustomer({ address: event.target.value })}
+            error={errors.address}
             autoComplete="off"
-            required={orderType === 'DELIVERY'}
+            required
+            className={FIELD}
           />
-          <Input
-            label={orderType === 'DELIVERY' ? 'Phone' : 'Phone (optional)'}
-            value={customer.phone}
-            inputMode="tel"
-            onChange={event => onCustomer({ phone: event.target.value })}
-            error={errors.phone}
-            autoComplete="off"
-            required={orderType === 'DELIVERY'}
-          />
-          {orderType === 'DELIVERY' ? (
-            <div className="col-span-2 grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-              <Input
-                label="Delivery address"
-                value={customer.address}
-                maxLength={ADDRESS_MAX + 10}
-                onChange={event => onCustomer({ address: event.target.value })}
-                error={errors.address}
-                autoComplete="off"
-                required
-              />
-              <AreaPicker areas={delivery?.areas ?? []} selected={customer.areaId ?? ''} onSelect={areaId => onCustomer({ areaId })} error={errors.areaId} />
-            </div>
-          ) : null}
-        </div>
-      )}
+          <div className="grid grid-cols-2 items-start gap-2">
+            <AreaPicker areas={delivery?.areas ?? []} selected={customer.areaId ?? ''} onSelect={areaId => onCustomer({ areaId })} error={errors.areaId} />
+            {/* Read-only: the area's charge, or the cashier's changed one (POS-4 14.2, 14.2a; changed through "Change delivery charge"). */}
+            <Input label="Delivery charge" value={delivery?.area ? formatRs(delivery.charge) : ''} readOnly tabIndex={-1} className={`${FIELD} bg-canvas-muted`} />
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** The order type as a coloured select (Mahir slice 1.1 Must 4); the same three types as before. */
+function OrderTypeSelect({ value, onChange }: { value: OrderType; onChange: (type: OrderType) => void }) {
+  return (
+    <div className="w-[150px] shrink-0">
+      <FormField label="Order type">
+        {({ id }) => (
+          <select
+            id={id}
+            value={value}
+            onChange={event => onChange(event.target.value as OrderType)}
+            data-testid="order-type"
+            className={`h-[46px] w-full rounded-control border-0 px-2.5 text-[17px] font-extrabold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${TYPE_COLOURS[value]}`}
+          >
+            {TYPES.map(type => (
+              <option key={type} value={type} className="bg-canvas text-ink">
+                {ORDER_TYPE_LABELS[type]}
+              </option>
+            ))}
+          </select>
+        )}
+      </FormField>
     </div>
   );
 }
@@ -436,6 +483,7 @@ function AreaPicker({ areas, selected, onSelect, error }: { areas: DeliveryArea[
         onChange={event => onSelect(event.target.value)}
         error={error}
         required
+        className={FIELD}
       />
     </div>
   );

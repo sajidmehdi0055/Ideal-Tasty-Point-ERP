@@ -291,7 +291,7 @@ describe('the Counter: cart, Send and the order board (contract 11.2, 11.3, 13.3
     const { user } = await openCounter();
     await addPepsi(user);
 
-    await user.click(screen.getByRole('tab', { name: 'Delivery' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Order type' }), 'DELIVERY');
     await user.click(sendButton());
     expect(screen.getByText('Enter the customer’s name.')).toBeInTheDocument();
     expect(screen.getByText('Enter the customer’s phone number.')).toBeInTheDocument();
@@ -300,7 +300,7 @@ describe('the Counter: cart, Send and the order board (contract 11.2, 11.3, 13.3
     await user.click(sendButton());
     expect(screen.getByText(/Enter a phone number like/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: 'Dine-in' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Order type' }), 'DINE_IN');
     await user.click(sendButton());
     expect(screen.getByText('Choose the table.')).toBeInTheDocument();
     expect(api.calls('POST', '/api/pos/orders')).toHaveLength(0);
@@ -320,7 +320,7 @@ describe('the Counter: cart, Send and the order board (contract 11.2, 11.3, 13.3
     const api = stubCounterApi({ 'POST /api/pos/orders': () => json(createdOrder({ order_type: 'DELIVERY' }), 201) });
     const { user } = await openCounter();
     await addPepsi(user);
-    await user.click(screen.getByRole('tab', { name: 'Delivery' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Order type' }), 'DELIVERY');
     await user.type(screen.getByLabelText(/^Customer name/), ' Ali Raza ');
     await user.type(screen.getByLabelText(/^Phone/), '0300 1234567');
     await user.type(screen.getByLabelText(/^Delivery address/), 'House 4, Street 9');
@@ -559,8 +559,8 @@ describe('the Counter: cart, Send and the order board (contract 11.2, 11.3, 13.3
     const detail = await screen.findByRole('dialog', { name: 'Token 21 · #1041' });
     await user.click(await within(detail).findByRole('button', { name: 'Add items' }));
     expect(screen.getByRole('status')).toHaveTextContent('Adding to Token 21 · #1041');
-    // Type, table and customer are fixed: no order-type tabs while adding.
-    expect(screen.queryByRole('tab', { name: 'Delivery' })).not.toBeInTheDocument();
+    // Type, table and customer are fixed: no order type select while adding.
+    expect(screen.queryByRole('combobox', { name: 'Order type' })).not.toBeInTheDocument();
     await addPepsi(user);
     await user.click(screen.getByRole('button', { name: 'Send added items' }));
     await screen.findByText('Added to Token 21 · #1041');

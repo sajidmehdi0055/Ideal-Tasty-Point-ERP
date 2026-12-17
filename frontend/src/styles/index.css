@@ -131,6 +131,47 @@
   --itp-neutral-700: #b4bccb;
 }
 
+/*
+ * POS Counter (Mahir parity slice 1.1, docs/engineering/mahir-1.1-counter-layout-contract.md
+ * Must 1; approved design docs/design/pos-counter-v2-design.dc.html). The Light
+ * theme of the Counter uses the design's palette (app #f4f6f9, ink #212529,
+ * accent #2f6fed) inside `.pos-counter` only; the Dark theme keeps the app's
+ * Dark values. The user's theme toggle still decides which one shows (PKQ-52).
+ * action-hover #2659c9 (≈15% darker #2f6fed); action-disabled #97b7f6 (45% toward white).
+ */
+:root:not([data-theme="dark"]) .pos-counter {
+  --itp-bg-app: #f4f6f9;
+  --itp-bg-hover: #f5f6f8;
+  --itp-text-primary: #212529;
+  --itp-text-secondary: #495057;
+  --itp-text-muted: #6c757d;
+  --itp-border: #e5e8ec;
+  --itp-border-strong: #d4d9df;
+  --itp-action: #2f6fed;
+  --itp-action-hover: #2659c9;
+  --itp-action-disabled: #97b7f6;
+  --itp-focus: #2f6fed;
+  --itp-focus-soft: #e8effd;
+  --itp-info-50: #e8effd;
+  --itp-info-600: #2f6fed;
+  --itp-info-700: #2f6fed;
+}
+
+/* Counter-only colours of the design: discount button, order type select, pay buttons. */
+:root {
+  --itp-pos-discount-bg: #efe8fb;
+  --itp-pos-discount-text: #7c4dd8;
+  --itp-pos-pay: #1f9d63;
+  --itp-pos-type-takeaway: #1f9d63;
+  --itp-pos-type-dine-in: #e07a2e;
+  --itp-pos-type-delivery: #e5383b;
+}
+
+:root[data-theme="dark"] {
+  --itp-pos-discount-bg: #2b2148;
+  --itp-pos-discount-text: #b9a4ff;
+}
+
 /* Theme-independent layout tokens (UI-REFRESH-001): table row heights and page gutter. */
 :root {
   --itp-row-comfortable: 48px;
@@ -201,6 +242,14 @@
   --color-neutral-50: var(--itp-neutral-50);
   --color-neutral-600: var(--itp-neutral-600);
   --color-neutral-700: var(--itp-neutral-700);
+
+  /* POS Counter (slice 1.1) */
+  --color-pos-discount-bg: var(--itp-pos-discount-bg);
+  --color-pos-discount-text: var(--itp-pos-discount-text);
+  --color-pos-pay: var(--itp-pos-pay);
+  --color-pos-type-takeaway: var(--itp-pos-type-takeaway);
+  --color-pos-type-dine-in: var(--itp-pos-type-dine-in);
+  --color-pos-type-delivery: var(--itp-pos-type-delivery);
 
   /* Layout: h-row-comfortable / h-row-compact / h-row-header, px-gutter */
   --spacing-row-comfortable: var(--itp-row-comfortable);

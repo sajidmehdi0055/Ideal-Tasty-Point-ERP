@@ -327,6 +327,18 @@ function PosScreen() {
     keyRef.current = null;
   }
 
+  /** Clear (Mahir slice 1.1 Must 7): a new order's cart starts again; while adding to a sent order only the lines go. */
+  function clearCart() {
+    if (sending) return;
+    if (mode.kind === 'ADD') {
+      changeEntries(() => []);
+      setServerBlocked(new Map());
+      return;
+    }
+    resetCart();
+    touched();
+  }
+
   const lineProblem = views.some(view => view.problem !== null || view.total === null) || entries.some(entry => serverBlocked.has(entry.key));
   let sendBlocked: string | null = null;
   if (!index) sendBlocked = 'The menu is loading.';
@@ -599,8 +611,8 @@ function PosScreen() {
   else if (!menu || !index) sellArea = <LoadingState label="Loading the menu…" />;
   else
     sellArea = (
-      <div className="grid min-h-[calc(100vh-190px)] grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_480px]">
-        <div className="min-w-0 rounded-card border border-line bg-canvas p-3 shadow-card">
+      <div className="grid min-h-[calc(100vh-190px)] grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_500px]">
+        <div className="min-w-0 rounded-card border border-line bg-canvas p-3.5 shadow-card">
           {menu.categories.length === 0 ? (
             <p className="p-6 text-center text-[13.5px] text-ink-muted">Nothing is offered on the POS yet. An Owner sets up the menu under POS setup.</p>
           ) : (
@@ -630,6 +642,7 @@ function PosScreen() {
           sendBlocked={sendBlocked}
           failure={failure?.message ?? null}
           onRetry={() => failure && void deliver(failure.pending, entries.map(entry => entry.key))}
+          onClear={clearCart}
           bill={bill}
           payAndSend={canTakePayment ? { blocked: payBlocked, onClick: payAndSend } : null}
           delivery={{
@@ -706,7 +719,7 @@ function PosScreen() {
   const detailRow = detailId ? board.rowById(detailId) : undefined;
 
   return (
-    <div className="flex min-h-[calc(100vh-124px)] flex-col gap-3">
+    <div className="pos-counter flex min-h-[calc(100vh-124px)] flex-col gap-3">
 
       {restored && !failure ? (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-control border border-warning-50 bg-warning-50 px-3 py-2 text-[13px] text-warning-700">

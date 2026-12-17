@@ -1,0 +1,163 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { renderWithAuth } from '../../../test/auth';
+import { PosPage } from '../order/PosPage';
+import { SHOW_CATEGORIES_KEY } from '../order/SellPanel';
+import { json, posStart, stubCounterApi } from './pos2-fixtures';
+
+/* Mahir parity slice 1.1 — Counter layout (docs/engineering/mahir-1.1-counter-layout-contract.md, Must 2–7). */
+
+type User = ReturnType<typeof userEvent.setup>;
+
+beforeEach(() => {
+  localStorage.setItem('pos.counter_id', 'k1');
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+async function openCounter(role: 'CASHIER' | 'MANAGER' = 'CASHIER') {
+  const user = userEvent.setup();
+  const view = renderWithAuth(<PosPage />, { role, route: '/pos' });
+  await screen.findByTestId('tile-a1');
+  return { user, view };
+}
+
+const categoriesSwitch = () => screen.getByRole('switch', { name: 'Categories' });
+const cart = () => screen.getByRole('complementary', { name: 'Cart' });
+
+async function addPepsi(user: User) {
+  await user.click(within(screen.getByRole('navigation', { name: 'Menu categories' })).getByRole('button', { name: /^Drinks/ }));
+  await user.click(screen.getByTestId('tile-a2'));
+}
+
+describe('Mahir 1.1: the Categories switch (Must 2)', () => {
+  it('is on by default; off hides the categories column and shows every item; the choice is remembered on this device', async () => {
+    stubCounterApi();
+    const { user, view } = await openCounter();
+    expect(categoriesSwitch()).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('navigation', { name: 'Menu categories' })).toBeInTheDocument();
+    // The first category only: the Drinks items are not on the grid.
+    expect(screen.queryByTestId('tile-a2')).not.toBeInTheDocument();
+
+    await user.click(categoriesSwitch());
+    expect(categoriesSwitch()).toHaveAttribute('aria-checked', 'false');
+    expect(screen.queryByRole('navigation', { name: 'Menu categories' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('tile-a1')).toBeInTheDocument();
+    expect(screen.getByTestId('tile-a2')).toBeInTheDocument();
+    expect(screen.getByTestId('tile-a3')).toBeInTheDocument();
+    expect(localStorage.getItem(SHOW_CATEGORIES_KEY)).toBe('false');
+
+    // Opened again on the same device: still off.
+    view.unmount();
+    await openCounter();
+    expect(categoriesSwitch()).toHaveAttribute('aria-checked', 'false');
+    expect(screen.queryByRole('navigation', { name: 'Menu categories' })).not.toBeInTheDocument();
+
+    await user.click(categoriesSwitch());
+    expect(screen.getByRole('navigation', { name: 'Menu categories' })).toBeInTheDocument();
+    expect(localStorage.getItem(SHOW_CATEGORIES_KEY)).toBe('true');
+  });
+
+  it('with the column off the search still narrows the grid', async () => {
+    localStorage.setItem(SHOW_CATEGORIES_KEY, 'false');
+    stubCounterApi();
+    const { user } = await openCounter();
+    await user.type(screen.getByLabelText('Search the menu'), 'pep');
+    expect(screen.getByTestId('tile-a2')).toBeInTheDocument();
+    expect(screen.queryByTestId('tile-a1')).not.toBeInTheDocument();
+    expect(screen.getByTestId('search-count')).toHaveTextContent('Search: 1 item found');
+  });
+});
+
+describe('Mahir 1.1: item buttons (Must 3)', () => {
+  it('show the Urdu name under the English one only when the menu item has one', async () => {
+    stubCounterApi();
+    const { user } = await openCounter();
+    await user.click(within(screen.getByRole('navigation', { name: 'Menu categories' })).getByRole('button', { name: /^Drinks/ }));
+    const pepsi = screen.getByTestId('tile-a2');
+    const urdu = pepsi.querySelector('[lang="ur"]');
+    expect(urdu).toHaveTextContent('پیپسی');
+    expect(urdu).toHaveAttribute('dir', 'rtl');
+    expect(screen.getByTestId('tile-a3').querySelector('[lang="ur"]')).toBeNull();
+    expect(screen.getByTestId('tile-a3')).toHaveTextContent('7up');
+  });
+});
+
+describe('Mahir 1.1: the cart (Must 4–7)', () => {
+  it('empty cart text, the order type select with the three existing types, the discount / subtotal row and GRAND TOTAL', async () => {
+    stubCounterApi();
+    const { user } = await openCounter();
+    expect(within(cart()).getByText('Abhi koi item nahi: item search kar ke add karein')).toBeInTheDocument();
+    const type = within(cart()).getByRole('combobox', { name: 'Order type' });
+    expect(within(type).getAllByRole('option').map(option => option.textContent)).toEqual(['Takeaway', 'Dine-in', 'Delivery']);
+    expect(type).toHaveValue('TAKEAWAY');
+
+    await addPepsi(user);
+    expect(within(cart()).getByText('GRAND TOTAL')).toBeInTheDocument();
+    expect(screen.getByTestId('cart-total')).toHaveTextContent('120');
+    expect(screen.getByTestId('cart-subtotal')).toHaveTextContent('120');
+    expect(screen.getByTestId('cart-discount')).toHaveTextContent('DISCOUNT (RS):0');
+
+    // Dine-in: the table select joins the top row; delivery: address, area and the read-only charge.
+    await user.selectOptions(type, 'DINE_IN');
+    expect(within(cart()).getByLabelText(/^Table/)).toBeInTheDocument();
+    expect(within(cart()).queryByLabelText(/^Name/)).not.toBeInTheDocument();
+    await user.selectOptions(type, 'DELIVERY');
+    expect(within(cart()).getByLabelText(/^Delivery address/)).toBeInTheDocument();
+    expect(within(cart()).getByLabelText(/^Delivery area/)).toBeInTheDocument();
+    const charge = within(cart()).getByLabelText(/^Delivery charge/);
+    expect(charge).toHaveAttribute('readonly');
+    await user.selectOptions(within(cart()).getByLabelText(/^Delivery area/), 'ar1');
+    expect(charge).toHaveValue('Rs 150');
+  });
+
+  it('Clear empties the cart and starts the order again (nothing is sent)', async () => {
+    const api = stubCounterApi();
+    const { user } = await openCounter();
+    await addPepsi(user);
+    await user.type(within(cart()).getByLabelText(/^Name/), 'Ali');
+    await user.click(within(cart()).getByRole('button', { name: 'Clear' }));
+    expect(within(cart()).getByText('Abhi koi item nahi: item search kar ke add karein')).toBeInTheDocument();
+    expect(within(cart()).getByLabelText(/^Name/)).toHaveValue('');
+    expect(within(cart()).getByRole('button', { name: 'Clear' })).toBeDisabled();
+    expect(api.calls('POST', '/api/pos/orders')).toHaveLength(0);
+  });
+
+  it('Discount opens the existing cart discount dialog for whom it is offered today; it is absent otherwise', async () => {
+    stubCounterApi({ 'GET /api/pos/start': () => json(posStart({ can: { discount: 'DIRECT', cancel: 'DIRECT', refund: 'DIRECT' } })) });
+    const { user } = await openCounter('MANAGER');
+    const discount = within(cart()).getByRole('button', { name: 'Discount' });
+    expect(discount).toBeDisabled();
+    await addPepsi(user);
+    await user.click(discount);
+    expect(await screen.findByRole('dialog', { name: 'Discount on this order' })).toBeInTheDocument();
+  });
+
+  it('without the discount right the Discount button is not shown', async () => {
+    stubCounterApi();
+    await openCounter();
+    expect(within(cart()).queryByRole('button', { name: 'Discount' })).not.toBeInTheDocument();
+    expect(within(cart()).getByRole('button', { name: 'Clear' })).toBeInTheDocument();
+  });
+
+  it('does not show what later slices bring: Remarks, Hold order, Pay in Bank, waiter, reference, customer stats, "+ Naya customer", Images', async () => {
+    stubCounterApi({ 'GET /api/pos/start': () => json(posStart({ can: { discount: 'DIRECT', cancel: 'DIRECT', refund: 'DIRECT' } })) });
+    const { user } = await openCounter('MANAGER');
+    await addPepsi(user);
+    for (const type of ['TAKEAWAY', 'DINE_IN', 'DELIVERY']) {
+      await user.selectOptions(within(cart()).getByRole('combobox', { name: 'Order type' }), type);
+      for (const name of [/remarks/i, /hold/i, /pay in bank/i, /naya customer/i, /naya address/i, /pichle orders/i]) {
+        expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+      }
+      expect(screen.queryByLabelText(/waiter/i)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(/reference/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/first order|last order|no of orders/i)).not.toBeInTheDocument();
+      expect(screen.queryByRole('switch', { name: 'Images' })).not.toBeInTheDocument();
+    }
+  });
+});

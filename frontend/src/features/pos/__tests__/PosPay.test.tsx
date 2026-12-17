@@ -71,16 +71,21 @@ afterEach(() => {
 });
 
 describe('Pay & Send and the pay dialog (13.3, 13.4)', () => {
-  it('cart buttons per order type: Takeaway has Pay & Send first; Dine-in and Delivery have Send to kitchen first', async () => {
+  // Mahir slice 1.1: Send sits left and Pay & Send right in every type; the filled (default) one follows the type.
+  it('cart buttons per order type: Takeaway has Pay & Send filled; Dine-in and Delivery have Send to kitchen filled', async () => {
     stub();
     const user = await openCounter();
     await addPepsi(user);
     const cart = screen.getByRole('complementary', { name: 'Cart' });
     const takeaway = within(cart).getAllByRole('button').filter(button => /Send/.test(button.textContent ?? ''));
-    expect(takeaway.map(button => button.textContent)).toEqual(['Pay & Send', 'Send without payment']);
-    await user.click(within(cart).getByRole('tab', { name: 'Dine-in' }));
+    expect(takeaway.map(button => button.textContent)).toEqual(['Send without payment', 'Pay & Send']);
+    expect(takeaway[1]).toHaveClass('bg-pos-pay!');
+    expect(takeaway[0]).not.toHaveClass('bg-pos-pay!');
+    await user.selectOptions(within(cart).getByRole('combobox', { name: 'Order type' }), 'DINE_IN');
     const dineIn = within(cart).getAllByRole('button').filter(button => /Send/.test(button.textContent ?? ''));
     expect(dineIn.map(button => button.textContent)).toEqual(['Send to kitchen', 'Pay & Send']);
+    expect(dineIn[0]).toHaveClass('bg-pos-pay!');
+    expect(dineIn[1]).not.toHaveClass('bg-pos-pay!');
   });
 
   it('without a shift: Pay & Send is disabled with "Open your shift to take payments"; Send without payment still works; the chip opens the shift dialog', async () => {
