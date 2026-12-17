@@ -9,6 +9,8 @@ Update 2026-12-13: at 15:31 the owner approved the visual direction of the proto
 
 Update 2026-12-16 (PKQ-87): the owner approved a Counter screen design made with him step by step ([docs/design/pos-counter-v2-design.dc.html](../design/pos-counter-v2-design.dc.html), artifact "ITP POS Counter screen (abhi wali)") and picked **"Abhi, hisson mein"**: the new Counter screen is built now, before the trial, in parts (this changes PKQ-57 for the Counter screen only; the rest of UX-1 / POS-7 stays after the trial). Part 1 (layout with existing functions, frontend only): [pos-counter-v2-part1-contract.md](pos-counter-v2-part1-contract.md). Then Part 2 Hold order, Part 3 Pay in Bank, Part 4 rider from Order history; each part with its own owner questions where a business rule is new.
 
+Update 2026-12-17 (Mahir A-to-Z parity): the owner decided to build every Mahir RMS feature and to change differing features to work like Mahir ([2026-12-17-mahir-a-to-z-parity.md](../decisions/2026-12-17-mahir-a-to-z-parity.md), PKQ-88 to PKQ-101). The order of work in Part C and R-08a is **superseded** by [ERP-ROADMAP.md](ERP-ROADMAP.md) section 4a; PKQ-57 is superseded by PKQ-88 (the trial comes after parity Phases 1, 2, 4 and 5). Part C stays as history and as the design outline for slices already built; the mapping of its open slices is in ERP-ROADMAP section 4a. Nothing here is deleted.
+
 ## 0. How to read this
 
 | Mark | Meaning |
@@ -527,6 +529,8 @@ R-113 to R-119 are left free for the slices in progress. Slice POS-7 is not requ
 ---
 
 ## Part C — Build plan
+
+> **Superseded order (2026-12-17).** The order of work below is replaced by the Mahir parity phases in [ERP-ROADMAP.md](ERP-ROADMAP.md) section 4a. The rules of slices already built still hold.
 
 Each slice runs as usual (ERP-ROADMAP section 3): Architect's detailed design and contract → Backend and Frontend on their own branches → independent QA and Security / Review → fast-forward merge by the Master. Everything in Part C is a design **outline**; names and columns may change in the detailed design, rules may not.
 

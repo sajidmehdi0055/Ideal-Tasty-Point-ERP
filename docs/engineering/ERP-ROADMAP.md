@@ -125,6 +125,33 @@ For each module, in this order: requirements interview (module discussion chat o
 | 5 | Recovery app | Collects from credit customers (Q-043); rider cash is collected at the POS counter |
 | 6 | Production / recipes, Accounts, HR, CRM | Production links Upper Kitchen preparation to Inventory (INV-02, INV-21, INV-34) |
 
+## 4a. Mahir A-to-Z parity (owner decision 2026-12-17)
+
+Record: [2026-12-17-mahir-a-to-z-parity.md](../decisions/2026-12-17-mahir-a-to-z-parity.md); answers PKQ-88 to PKQ-101. Full plan with the slice tables: Claude Doc "Mahir A to Z: mukammal plan" (https://claude.ai/artifact/AHB38JXBbtA28H62rpcVDX). From 2026-12-17 this section sets the order of work. It supersedes the order in [pos-kds-purchaser-plan.md](pos-kds-purchaser-plan.md) Part C (R-08a); the phases in section 4 above stay as history and for work already done.
+
+**Each slice, 8 steps:** (1) Claude lists the Mahir screen: every field, button and rule (docs/requirements/mahir-parity/); (2) design artifact; (3) owner reviews and decides; (4) contract: what is built, what is not touched, which old tests must pass; (5) build on its own branch; (6) all old + new tests, then independent review (two reviewers for money); (7) fast-forward merge, push, handoff; (8) owner tries it on the test copy. A problem in step 6 or 8 stops the next slice. Features only: never Mahir's code, name, logo, help text or images. At most two chats at once (PKQ-101).
+
+| Phase | Scope | Size | Status |
+|---|---|---|---|
+| 0 Preparation | Decision record, owner answers, this section, Mahir screen inventory, governance text for owner approval, test baseline | Small | In progress (docs only) |
+| 1 POS and Counter (11 slices) | 1.1 Counter layout (design artifact; images / categories; Urdu names) · 1.2 Customer record and address book · 1.3 Order types incl. Market Delivery (PKQ-98) and Car Service with a setting (PKQ-99); reference / token / car no · 1.4 Waiter and covers · 1.5 Remarks (ready Urdu notes; kitchen and bill remarks) · 1.6 Draft / Hold and Draft list · 1.7 Place Order, Place & Print, Quick Order · 1.8 Discount popup with manager password (PKQ-91) · 1.9 Pay in Bank and banks list · 1.10 Top bar: Add Expense, Expense List, Cash Handover, Register Detail · 1.11 Blacklist customer, delivery addresses, assign rider & area | Large | Next |
+| 2 Order lists and KDS (8 slices) | 2.1 KDS new card design · 2.2 Cancelled and type-wise lists · 2.3 Done Orders filters, Excel / PDF, columns · 2.4 Done Orders actions (Edit, Mark unpaid, KOT again, Item History) · 2.5 Due Orders · 2.6 Dine In List · 2.7 Delivery List · 2.8 Dispatcher | Large | Planned |
+| 3 Menu | Variants and categories; deal wizard; add-ons studio; food timing; menu changes and undo; bulk edit, price groups; export / import; QR menu | Medium | Planned |
+| 4 Ingredients, purchase, stock | Price and average cost; reorder levels; purchase (discount, tax, payment, document); purchase demand; PO and return; supplier payment, price list, standing orders; issuance and department status; adjustment reasons; closing inventory and reconciliation | Large | Planned |
+| 5 Recipe, production, wastage | Order-type recipe lines (packing); recipe groups, copy, scale, import; batch waste % and unit cost; production types; wastage; expiry labels. Owner recipe approval kept (PKQ-89); stock reduced on Ready (PKQ-100) | Large | Planned |
+| — Store trial | After Phases 1, 2, 4 and 5 (PKQ-88); installation on the server PC needs owner approval | — | — |
+| 6 Inventory reports | Stock with value; daily movement and variance; food cost & margin; usage; low stock | Medium | Planned |
+| 7 User rights | About 450 rights; roles screen; map old roles; who can do what; devices and sessions | Medium | Planned |
+| 8 Sales reports | Z-report and registers; date / invoice / order type / cashier / shift; item / category / department; hourly; rider and kitchen timing; cancelled, discount; menu engineering | Large | Planned |
+| 9 Customers, discounts, tables, riders | Groups, loyalty, wallet, membership; offers, vouchers; complaints, reviews; floors, split / merge, reservations; rider hub | Large | Planned |
+| 10 Expenses and accounting | Full accounting (PKQ-95 DEFAULT): COA, 9 voucher types, cash / bank book, ledger, trial balance, P&L, balance sheet, PDC, fiscal year close | Largest | Planned |
+| 11 Staff and settings | Employees; tax, invoice scheme, printers; POS settings; FBR on / off (PKQ-96); WhatsApp (PKQ-97, ask again); audit screens | Medium | Planned |
+| 12 Dashboard, apps, AI | Owner dashboard; rider, waiter, owner, customer apps (last, PKQ-94); AI assistant (needs a new decision: AI was removed by ADR-0013) | Large | Planned |
+
+**Mapping of the old Part C slices:** UX-1 and POS-7 → Phase 1 (1.1 to 1.8) and Phase 2.1 · UX-2 → each phase's screens · POS-8 (stock count on buttons) → Phase 3 / 4 · CID-1 (caller ID) → Phase 1.2 area, needs its own owner approval · CRM-1 → Phase 9 · POS-6 (stock from sales) → done earlier; extended in Phase 5 · PUR-1 / PUR-2 → removed with the Purchaser module (PKQ-86); purchase screens come in Phase 4 · Installation → before the trial.
+
+**Branch (PKQ-93):** new tables carry a branch from Phase 1 on; this needs an ADR in slice 1.2 before the first such table.
+
 ## 5. Not planned yet
 
 Branch switching in the UI, barcode / QR, Figma-to-code synchronisation for every screen, CTI / call integration. They enter the roadmap only by owner decision.
