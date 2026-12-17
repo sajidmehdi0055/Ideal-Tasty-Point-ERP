@@ -1,5 +1,27 @@
 # Handoff Archive
 
+## Mahir slice 1.1 Counter layout — fast-forwarded to main 1e68048
+## What
+
+- Frontend: features/pos/order/SellPanel.tsx, CartPanel.tsx, PosPage.tsx; styles/index.css (POS light palette, Counter colours); tests PosCounterLayout (new, 10), PosCounter / PosPay / PosRiders (selectors moved only).
+- Docs: contract, Mahir screen list 1.1, design copy refreshed (docs/design/pos-counter-v2-design.dc.html).
+- No API, DB, migration, permission, dependency or money-rule change. New Clear button reuses resetCart (while adding to a sent order only the new lines go; disabled during a failed send).
+
+## Verification
+
+Node 24 on 1e68048: frontend typecheck, lint, vitest 125 files / 1413, build. Master's screenshots on a throwaway PostgreSQL 16 (erp_shot_test, dropped): 1366 and 1440, light, dark, categories off, delivery. Seen: with categories off the page scrolls under the sticky status bar (as before); dark Clear text is low-contrast (existing danger tokens).
+
+## Independent review
+
+Money screen, two reviewers on 7ed7490: QA PASS WITH NOTES (mutation checks), Security PASS WITH NOTES. MINORs fixed in 1e68048 (Clear disabled during a failed send; test for Clear while adding); combined re-check PASS. Reviewers are Claude agents like the implementer.
+
+## Notes / later
+
+- Order-type colours with white text are below 4.5:1 (design colours); revisit in UX work.
+- Urdu names show only where the POS menu item has `name_ur` (demo data has none).
+- Sidebar logo is an empty box in the test copy (not part of this slice).
+
+
 ## Mahir A-to-Z parity, Phase 0 docs — fast-forwarded to main a5310ae
 ## What
 

@@ -1,8 +1,8 @@
-# Current Handoff — Mahir slice 1.2 customer record and address book — fast-forwarded to main 4f5e409
+# Current Handoff — Mahir slice 1.3 order types and reference — fast-forwarded to main d4c020a
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-18 (Mahir slice 1.2 customer record and address book, 4f5e409)._
+_Updated by the Master after every merge. Last update: 2026-12-18 (Mahir slice 1.3 order types and reference, d4c020a)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -21,6 +21,7 @@ _Updated by the Master after every merge. Last update: 2026-12-18 (Mahir slice 1
 - **Mahir A-to-Z parity decided** (a5310ae, 2026-12-17, docs only): every Mahir RMS feature is built; differing features change to Mahir style except where kept (recipe approval, refund rules, stock on Ready). Record docs/decisions/2026-12-17-mahir-a-to-z-parity.md; answers PKQ-88..101; phases 0–12 and slice lists in ERP-ROADMAP section 4a; screen inventory docs/requirements/mahir-parity/README.md; plan Claude Doc https://claude.ai/artifact/AHB38JXBbtA28H62rpcVDX. Part C order of pos-kds-purchaser-plan and PKQ-57 superseded. Owner: no duplicate code; no coding until told; one chat at a time, max 2.
 - **Mahir slice 1.1 Counter layout** (1e68048, 2026-12-17, frontend only): design light palette inside `.pos-counter`, Categories on/off switch (localStorage `pos.show_categories`), larger item cards with Urdu name when `name_ur` exists, order type as a coloured select, discount row + GRAND TOTAL, buttons Discount · Clear / Send · Pay & Send (R-43 kept). Remarks, Hold, Pay in Bank, waiter, reference, customer stats hidden until their slices. Contract docs/engineering/mahir-1.1-counter-layout-contract.md; screen list docs/requirements/mahir-parity/1.1-counter-layout.md.
 - **Mahir slice 1.2 customer record and address book** (4f5e409, 2026-12-18): pos_customer extended (type, alt phone, landline, email, DOB, city, NTN, blacklisted); new pos_customer_address (several per customer, label, landmark, area; no delete, active flag; first table under ADR-0026 branch rule); pos_order.customer_id (required on new DELIVERY orders by an insert trigger; old orders not backfilled, PKQ-44 default / Q-2); Counter: customer search by name/phone, quick-add form, address select + add, blacklist/note badge, stats, history popup with last 3 orders and "Dobara order" at today's prices. Cashier may add customers/addresses (PKQ-102, constant COUNTER_CUSTOMER_ADD); credit only via customer.credit.manage. Migration 202612230010. Contract docs/engineering/mahir-1.2-customer-address-contract.md. ADR-0026 accepted with this merge.
+- **Mahir slice 1.3 order types and reference** (d4c020a, 2026-12-18): order types MARKET_DELIVERY (PKQ-98/104: like Delivery, credit-allowed customer, bill only as one CREDIT part via the existing Pay & Send / pay-later credit code and approvals; no send without payment; rider takes it only once on credit; rejected over-limit approval does not allow cash) and CAR_SERVICE (PKQ-99: pos_setting.car_service_enabled, default OFF, pos.setup, audited; car no. required); order_reference (≤30, immutable) on KDS ticket, bill and lists. One delivery-like helper per side (SQL pos_order_delivery_like, backend isDeliveryLike, frontend features/pos/order-types.ts). Migration 202612240010. Contract docs/engineering/mahir-1.3-order-types-contract.md.
 - Working rule PKQ-103 (AGENTS.md): while an owner answer is pending, start the next unblocked work.
 - Governance: combined QA + Security review gate except money changes (AGENTS.md gate 4, decision 2026-12-14).
 
@@ -28,7 +29,7 @@ _Updated by the Master after every merge. Last update: 2026-12-18 (Mahir slice 1
 
 **Next (one chat at a time, max 2; order = ERP-ROADMAP section 4a):**
 0. Phase 0 done: AGENTS.md parity bullet merged (2eb03fe, owner approved 2026-12-17 "Haan, dono daal do"; reviewer PASS); owner pastes the new project-instructions text himself (given in thread "Redesign cashier POS screen"); project instructions updated; owner said "kam shoror kro" (coding started). Baseline on b0098f2: backend 1854/1855 (flaky: pos-approvals-postgres.test.ts:173 regex /1200|price/ matches a random UUID; fix with word boundaries), frontend 1403.
-1. Phase 1 POS and Counter: 1.1 and 1.2 done; next 1.3 order types (Market Delivery PKQ-98, Car Service PKQ-99) and reference / token / car no, then 1.4–1.11 ( continues PKQ-87 Parts 2–4: Hold → 1.6, Pay in Bank → 1.9, discount → 1.8). Each slice: Mahir screen list → design artifact → owner OK → contract → build.
+1. Phase 1 POS and Counter: 1.1–1.3 done; next 1.4 waiter and covers (dine-in), then 1.5–1.11 ( continues PKQ-87 Parts 2–4: Hold → 1.6, Pay in Bank → 1.9, discount → 1.8). Each slice: Mahir screen list → design artifact → owner OK → contract → build.
 2. Phase 2 order lists and KDS → Phase 4 stock/purchase → Phase 5 recipe/production/wastage → installation and store trial (PKQ-88) → Phases 3, 6–12.
 3. Carried over, to be placed in the phases: DASH-1 (→ Phase 12 / earlier if owner asks), PERF-3 stock snapshot (before one month of live use).
 
@@ -48,6 +49,27 @@ Date: 2026-12-17. Branch `feat/pos-counter-v2-part1` (docs e6167d4 → build 93a
 
 ## What
 
+- Backend: migration 202612240010_pos_order_types_reference.sql (+Down; widens order_type; 4 trigger bodies replaced, Down restores them), runtime-grants.sql, pos/domain order-types.ts (new) + schemas/live/report types, application (credit-view strips CREDIT_NOT_ALLOWED customer row without customer.view), persistence (order-write, pay-and-send, bill-write, receipt-sql, settings, start); DATABASE.md / ERROR-CODES.md regenerated; 3 new test files.
+- Frontend: features/pos/order-types.ts (new: one list, labels, colours, isDeliveryLike), CartPanel, PosPage, cart, PayDialog (credit-only mode), OrderBoard / OrderDetail / OrderHistory, KitchenSlip, Receipts, HandoverDialog, PlacesPages (Car Service switch), kitchen TicketCard, messages; tests PosOrderTypes (26), kds-order-types (2).
+- Docs: contract, Mahir screen list 1.3, PKQ-104 (CONFIRMED), design copy.
+
+## Verification
+
+Node 24, disposable PostgreSQL 16: QA full runs on 8fe68fa — backend 106 files / 1909, frontend 128 / 1457 (one flaky run in RolesPermissionsPage.test.tsx:204, untouched file); typecheck, lint, build both sides; migration fresh / re-run / Down. Probes: 6 concurrent Market Delivery Pay & Sends vs limit (2×201, 4×409, 0 deadlocks); Pay & Send vs refund-to-credit 12/12, 0 deadlocks. Fix commits re-checked: backend unit 1143, integration mahir-1.3/pos-payments/pos-approvals 78/78, frontend pos 432, full frontend 1457 (Master), build.
+
+## Independent review
+
+Money, two reviewers on 8fe68fa: QA PASS WITH NOTES (7 mutation checks), Security PASS WITH NOTES. MINORs fixed in 1cc304d / d4c020a (credit row stripped from CREDIT_NOT_ALLOWED; two-CREDIT-parts test; Market Delivery messages); combined re-check PASS (4 mutation checks). Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- Open question (default built): after a rejected over-limit approval a Market Delivery bill cannot be paid in cash/card (ask again or cancel). Owner may change later ("bad ma tabdeel kr len gay").
+- No screenshots of 1.3 in the running app; owner to check on the test copy. Car Service switch sits on the POS counters page (no settings GET).
+- Flaky frontend test RolesPermissionsPage.test.tsx:204 (indeterminate checkbox) seen once under load; backend flaky pos-approvals-postgres.test.ts:173 still open.
+
+## Previous handoff — Mahir slice 1.2 customer record and address book — fast-forwarded to main 4f5e409
+## What
+
 - Backend: migration 202612230010_pos_customer_address_book.sql (+Down), runtime-grants.sql, customer-address-store.ts (new), customer-service/store, order-write (customer_id; customer locked FOR UPDATE after the day row), pay-schemas/types, order-schemas, register-pos-payments, repositories, money-audit; DATABASE.md / ERROR-CODES.md regenerated.
 - Frontend: CustomerQuickAdd, AddressPopup, CustomerHistory, repeat-order.ts (new); CartPanel, PosPage, cart.ts, api.ts, types.ts, CustomersPage, messages.ts; tests PosCustomerBook (new) and updated POS tests (delivery needs a customer).
 - Docs: contract, ADR-0026 + index, Mahir screen list 1.2, PKQ-102 / PKQ-103, AGENTS.md working rule (owner instruction), design copy.
@@ -65,24 +87,3 @@ Money-adjacent (customer credit), two reviewers on 23447e5: QA PASS WITH NOTES (
 - MINOR open: no regression test for the deadlock (probe at /tmp/qa12r-probe.test.ts.txt was not committed); at 1366x768 with badge + address the customer section scrolls inside the cart and cuts a field; stats row can sit on the scroll edge at 1440.
 - Takeaway walk-in now uses one "naam ya phone" box; the add popup opens by itself only on Delivery.
 - Email / DOB / NTN visible to every role with customer.view (contract allows; owner may want to narrow later).
-
-## Previous handoff — Mahir slice 1.1 Counter layout — fast-forwarded to main 1e68048
-## What
-
-- Frontend: features/pos/order/SellPanel.tsx, CartPanel.tsx, PosPage.tsx; styles/index.css (POS light palette, Counter colours); tests PosCounterLayout (new, 10), PosCounter / PosPay / PosRiders (selectors moved only).
-- Docs: contract, Mahir screen list 1.1, design copy refreshed (docs/design/pos-counter-v2-design.dc.html).
-- No API, DB, migration, permission, dependency or money-rule change. New Clear button reuses resetCart (while adding to a sent order only the new lines go; disabled during a failed send).
-
-## Verification
-
-Node 24 on 1e68048: frontend typecheck, lint, vitest 125 files / 1413, build. Master's screenshots on a throwaway PostgreSQL 16 (erp_shot_test, dropped): 1366 and 1440, light, dark, categories off, delivery. Seen: with categories off the page scrolls under the sticky status bar (as before); dark Clear text is low-contrast (existing danger tokens).
-
-## Independent review
-
-Money screen, two reviewers on 7ed7490: QA PASS WITH NOTES (mutation checks), Security PASS WITH NOTES. MINORs fixed in 1e68048 (Clear disabled during a failed send; test for Clear while adding); combined re-check PASS. Reviewers are Claude agents like the implementer.
-
-## Notes / later
-
-- Order-type colours with white text are below 4.5:1 (design colours); revisit in UX work.
-- Urdu names show only where the POS menu item has `name_ur` (demo data has none).
-- Sidebar logo is an empty box in the test copy (not part of this slice).
