@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button, FormField, Input, Select } from '../../../design-system/components';
 import { HistoryIcon, XIcon } from '../../../design-system/icons';
 import { formatMoney, formatRs, paisaOf, taxLineText, type BillFigures } from '../money';
@@ -51,6 +51,17 @@ const SEND_OUTLINE = `${SEND_BASE} border-2 border-pos-pay text-success-700!`;
 
 /** Design size of the cart's fields (46 px, 16 px text). */
 const FIELD = 'h-[46px]! text-[16px]!';
+
+/**
+ * The cart's middle part (customer details, notice, lines) between the fixed top row and the fixed totals and buttons.
+ * On wide screens the cart is bounded, so GRAND TOTAL and the buttons always stay visible: the lines give up height
+ * first (shrink-[1000]) and scroll inside it; only below their minimum height (one line, xl:min-h-18) do the customer
+ * details give up height too and scroll on their own. The customer search (with its drop-down list) stays outside,
+ * so the list is never clipped. The -mx-1 px-1 pairs leave room for the focus rings.
+ */
+const CART_MIDDLE = '-mx-1 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-1';
+const CART_DETAILS = '-mx-1 flex min-h-0 flex-col gap-2 overflow-y-auto px-1';
+const CART_LINES = 'flex min-h-[160px] flex-1 shrink-[1000] flex-col overflow-y-auto xl:min-h-18';
 
 /** The order type colours of the approved design (Takeaway green, Dine-in orange, Delivery red). */
 const TYPE_COLOURS: Record<OrderType, string> = {
@@ -148,31 +159,9 @@ export function CartPanel({
   const discountLine = !adding && discount?.amount ? discount : null;
   const customerEntered = Object.values(customer).some(value => typeof value === 'string' && value.trim() !== '');
   const shownTotal = !adding && bill && (tax || deliveryLine || discountLine) ? bill.total : total;
-  return (
-    // Sticky and never taller than the window, so Send stays visible while the lines scroll (wide screens).
-    <aside
-      aria-label="Cart"
-      className="flex min-h-0 flex-col gap-2.5 rounded-card border border-line bg-canvas p-3.5 shadow-card xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:self-start"
-    >
-      {adding ? (
-        <div className="flex items-center justify-between gap-2 rounded-control bg-info-50 px-3 py-2 text-[13.5px] font-semibold text-info-700" role="status">
-          <span>Adding to {orderLabel(mode.order)}</span>
-          <Button size="xs" variant="secondary" onClick={onCancelAdd}>
-            New order instead
-          </Button>
-        </div>
-      ) : (
-        <OrderTypeFields
-          orderType={orderType}
-          onOrderType={onOrderType}
-          tables={tables}
-          customer={customer}
-          onCustomer={onCustomer}
-          errors={customerErrors}
-          delivery={delivery}
-          book={customerBook}
-        />
-      )}
+  // Notice and lines: the scrolling middle of the cart (CART_MIDDLE).
+  const middle = (
+    <>
       {notice ? (
         <div role="status" className="flex items-start gap-2 rounded-control bg-warning-50 px-3 py-2 text-[13px] font-medium text-warning-700" data-testid="cart-notice">
           <span className="min-w-0 flex-1">{notice.text}</span>
@@ -182,7 +171,7 @@ export function CartPanel({
         </div>
       ) : null}
 
-      <div className="flex min-h-[160px] flex-1 flex-col overflow-y-auto">
+      <div className={CART_LINES} data-testid="cart-lines">
         {views.length === 0 ? (
           <p className="m-auto p-4 text-center text-[18px] text-ink-secondary">Abhi koi item nahi: item search kar ke add karein</p>
         ) : (
@@ -200,17 +189,50 @@ export function CartPanel({
           </ul>
         )}
       </div>
+    </>
+  );
+  return (
+    // Wide screens: sticky and never taller than the sell area (PosPage: the window less the header and the status bar),
+    // so GRAND TOTAL and Send stay visible above the status bar while the lines scroll.
+    <aside
+      aria-label="Cart"
+      className="flex min-h-0 flex-col gap-2 rounded-card border border-line bg-canvas p-3.5 shadow-card xl:sticky xl:top-20 xl:max-h-[calc(100vh-190px)] xl:self-start"
+    >
+      {adding ? (
+        <>
+          <div className="flex items-center justify-between gap-2 rounded-control bg-info-50 px-3 py-2 text-[13.5px] font-semibold text-info-700" role="status">
+            <span>Adding to {orderLabel(mode.order)}</span>
+            <Button size="xs" variant="secondary" onClick={onCancelAdd}>
+              New order instead
+            </Button>
+          </div>
+          <div className={CART_MIDDLE}>{middle}</div>
+        </>
+      ) : (
+        <OrderTypeFields
+          orderType={orderType}
+          onOrderType={onOrderType}
+          tables={tables}
+          customer={customer}
+          onCustomer={onCustomer}
+          errors={customerErrors}
+          delivery={delivery}
+          book={customerBook}
+        >
+          {middle}
+        </OrderTypeFields>
+      )}
 
-      <div className="flex flex-col gap-2">
+      <div className="flex shrink-0 flex-col gap-2">
         {deliveryLine?.area ? (
-          <div className="flex items-baseline justify-between gap-2 text-[14px] text-ink-secondary" data-testid="cart-delivery">
+          <div className="flex items-center justify-between gap-2 text-[14px] text-ink-secondary" data-testid="cart-delivery">
             <span className="min-w-0">
               Delivery charge{deliveryLine.changed ? ' (changed)' : ''} ({deliveryLine.area.name})
               {deliveryLine.onChangeCharge ? (
                 <button
                   type="button"
                   onClick={deliveryLine.onChangeCharge}
-                  className="block min-h-8 rounded-control text-[12.5px] font-semibold text-action underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+                  className="ml-2 inline-flex min-h-8 items-center rounded-control text-[12.5px] font-semibold text-action underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
                 >
                   Change delivery charge
                 </button>
@@ -240,7 +262,7 @@ export function CartPanel({
             <span className="tabular-nums">{tax.amount}</span>
           </p>
         ) : null}
-        <p className="flex items-center justify-between rounded-[10px] bg-canvas-hover px-3.5 py-3 text-[22px] font-extrabold text-ink">
+        <p className="flex items-center justify-between rounded-[10px] bg-canvas-hover px-3.5 py-2.5 text-[22px] font-extrabold text-ink">
           <span>{adding ? 'Added items' : 'GRAND TOTAL'}</span>
           <span className="tabular-nums" data-testid="cart-total">
             {formatMoney(shownTotal)}
@@ -379,6 +401,7 @@ function OrderTypeFields({
   errors,
   delivery,
   book,
+  children,
 }: {
   orderType: OrderType;
   onOrderType: (type: OrderType) => void;
@@ -388,17 +411,20 @@ function OrderTypeFields({
   errors: CustomerErrors;
   delivery: CartDelivery | null;
   book: CustomerBook;
+  /** The notice and the lines, under the customer details in the cart's scrolling middle (CART_MIDDLE). */
+  children: ReactNode;
 }) {
   const [adding, setAdding] = useState<string | null>(null);
   const [addingAddress, setAddingAddress] = useState(false);
   const [history, setHistory] = useState(false);
   const picked = book.picked;
   const areas = delivery?.areas ?? [];
+  const showDetails = orderType === 'DELIVERY' || (orderType !== 'DINE_IN' && picked !== null);
   const square = 'flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-control text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-50';
   // Mahir slice 1.1 Must 4 / 1.2 (design): one compact top row — the table (dine-in), or "+", history and the customer search — and the order type.
   return (
-    <div className="flex flex-col gap-2.5">
-      <div className="flex items-start gap-2">
+    <>
+      <div className="flex shrink-0 items-start gap-2">
         {orderType === 'DINE_IN' ? (
           tables.length === 0 ? (
             <p className="min-w-0 flex-1 self-center text-[12.5px] text-warning-700">No table is set up. An Owner adds tables under POS setup → Tables.</p>
@@ -444,49 +470,56 @@ function OrderTypeFields({
         )}
         <OrderTypeSelect value={orderType} onChange={onOrderType} />
       </div>
-      {orderType !== 'DINE_IN' && picked ? <CustomerFlag customer={picked} /> : null}
-      {orderType === 'DELIVERY' ? (
-        <>
-          <div className="flex items-end gap-2">
-            {book.canAdd && picked ? (
-              <button type="button" onClick={() => setAddingAddress(true)} aria-label="Naya address" title="Naya address" className={`${square} bg-action text-[24px] font-bold`}>
-                +
-              </button>
+      <div className={CART_MIDDLE}>
+        {showDetails ? (
+          <div className={CART_DETAILS} data-testid="cart-customer-details">
+            {picked ? <CustomerFlag customer={picked} /> : null}
+            {orderType === 'DELIVERY' ? (
+              <>
+                <div className="flex items-end gap-2">
+                  {book.canAdd && picked ? (
+                    <button type="button" onClick={() => setAddingAddress(true)} aria-label="Naya address" title="Naya address" className={`${square} bg-action text-[24px] font-bold`}>
+                      +
+                    </button>
+                  ) : null}
+                  <div className="min-w-0 flex-1">
+                    {picked && picked.addresses.length > 0 ? (
+                      <Select
+                        label="Address"
+                        options={picked.addresses.map(address => ({ value: address.id, label: addressOption(address) }))}
+                        value={customer.addressId ?? ''}
+                        placeholder="Address chunein"
+                        onChange={event => onCustomer(addressCartFields(picked.addresses.find(address => address.id === event.target.value), areas))}
+                        error={errors.address}
+                        required
+                        className={FIELD}
+                      />
+                    ) : (
+                      <Input
+                        label="Delivery address"
+                        value={customer.address}
+                        maxLength={ADDRESS_MAX + 10}
+                        onChange={event => onCustomer({ address: event.target.value })}
+                        error={errors.address}
+                        autoComplete="off"
+                        required
+                        className={FIELD}
+                      />
+                    )}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 items-start gap-2">
+                  <AreaPicker areas={areas} selected={customer.areaId ?? ''} onSelect={areaId => onCustomer({ areaId })} error={errors.areaId} />
+                  {/* Read-only: the area's charge, or the cashier's changed one (POS-4 14.2, 14.2a; changed through "Change delivery charge"). */}
+                  <Input label="Delivery charge" value={delivery?.area ? formatRs(delivery.charge) : ''} readOnly tabIndex={-1} className={`${FIELD} bg-canvas-muted`} />
+                </div>
+              </>
             ) : null}
-            <div className="min-w-0 flex-1">
-              {picked && picked.addresses.length > 0 ? (
-                <Select
-                  label="Address"
-                  options={picked.addresses.map(address => ({ value: address.id, label: addressOption(address) }))}
-                  value={customer.addressId ?? ''}
-                  placeholder="Address chunein"
-                  onChange={event => onCustomer(addressCartFields(picked.addresses.find(address => address.id === event.target.value), areas))}
-                  error={errors.address}
-                  required
-                  className={FIELD}
-                />
-              ) : (
-                <Input
-                  label="Delivery address"
-                  value={customer.address}
-                  maxLength={ADDRESS_MAX + 10}
-                  onChange={event => onCustomer({ address: event.target.value })}
-                  error={errors.address}
-                  autoComplete="off"
-                  required
-                  className={FIELD}
-                />
-              )}
-            </div>
+            {picked ? <CustomerStatsRow stats={picked.stats} /> : null}
           </div>
-          <div className="grid grid-cols-2 items-start gap-2">
-            <AreaPicker areas={areas} selected={customer.areaId ?? ''} onSelect={areaId => onCustomer({ areaId })} error={errors.areaId} />
-            {/* Read-only: the area's charge, or the cashier's changed one (POS-4 14.2, 14.2a; changed through "Change delivery charge"). */}
-            <Input label="Delivery charge" value={delivery?.area ? formatRs(delivery.charge) : ''} readOnly tabIndex={-1} className={`${FIELD} bg-canvas-muted`} />
-          </div>
-        </>
-      ) : null}
-      {orderType !== 'DINE_IN' && picked ? <CustomerStatsRow stats={picked.stats} /> : null}
+        ) : null}
+        {children}
+      </div>
       {adding !== null ? (
         <CustomerQuickAdd
           initial={adding}
@@ -528,7 +561,7 @@ function OrderTypeFields({
           onClose={() => setHistory(false)}
         />
       ) : null}
-    </div>
+    </>
   );
 }
 
@@ -542,7 +575,7 @@ function CustomerFlag({ customer }: { customer: CounterCustomer }) {
       title={text}
       data-testid="customer-flag"
       data-tone={customer.blacklisted ? 'danger' : 'warning'}
-      className={`flex items-center gap-2.5 rounded-control px-3 py-2 text-[14px] font-bold ${customer.blacklisted ? 'bg-danger-50 text-danger-700' : 'bg-warning-50 text-warning-700'}`}
+      className={`flex shrink-0 items-center gap-2.5 rounded-control px-3 py-1.5 text-[14px] font-bold ${customer.blacklisted ? 'bg-danger-50 text-danger-700' : 'bg-warning-50 text-warning-700'}`}
     >
       <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full bg-current" />
       <span className="min-w-0 flex-1">{text}</span>

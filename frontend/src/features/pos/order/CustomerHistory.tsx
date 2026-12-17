@@ -25,13 +25,13 @@ export function statsFigures(stats: CustomerStats): { first: string; last: strin
 export function CustomerStatsRow({ stats }: { stats: CustomerStats }) {
   const figures = statsFigures(stats);
   return (
-    <div className="rounded-control bg-canvas-hover px-3 py-2" data-testid="customer-stats">
-      <div className="grid grid-cols-3 text-[12px] font-bold tracking-[.04em] text-ink-secondary">
+    <div className="shrink-0 rounded-control bg-canvas-hover px-3 py-1.5" data-testid="customer-stats">
+      <div className="grid grid-cols-3 text-[11.5px] leading-4 font-bold tracking-[.04em] text-ink-secondary">
         <span>FIRST ORDER</span>
         <span>LAST ORDER</span>
         <span>NO OF ORDERS</span>
       </div>
-      <div className="grid grid-cols-3 text-[15px] font-semibold tabular-nums text-ink">
+      <div className="grid grid-cols-3 text-[15px] leading-5 font-semibold tabular-nums text-ink">
         <span>{figures.first}</span>
         <span>{figures.last}</span>
         <span>{figures.count}</span>

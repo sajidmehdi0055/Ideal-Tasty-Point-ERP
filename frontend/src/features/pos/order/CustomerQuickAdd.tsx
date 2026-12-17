@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button, Checkbox, Input, Modal, Spinner } from '../../../design-system/components';
 import { XIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
@@ -335,6 +335,16 @@ export function CustomerSearch({
   const asking = canLookup && !picked && query.length >= 2;
   const active = canLookup && !picked && typed.length >= 2;
   const autoAdded = useRef<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const pickedText = picked ? `${picked.name} · ${picked.phone}` : null;
+
+  // A picked customer shows from the start (name first; a long one ends in "…"), not scrolled to where the typing ended.
+  useLayoutEffect(() => {
+    const field = input.current;
+    if (!pickedText || !field) return;
+    field.setSelectionRange(0, 0);
+    field.scrollLeft = 0;
+  }, [pickedText]);
 
   useEffect(() => {
     if (!asking) return undefined;
@@ -384,7 +394,9 @@ export function CustomerSearch({
         <input
           aria-label="Customer naam ya phone"
           placeholder="Walk-In (naam ya phone)"
-          value={picked ? `${picked.name} · ${picked.phone}` : text}
+          ref={input}
+          value={pickedText ?? text}
+          title={pickedText ?? undefined}
           readOnly={picked !== null}
           onChange={event => {
             onType(event.target.value);
@@ -400,7 +412,7 @@ export function CustomerSearch({
           }}
           autoComplete="off"
           aria-invalid={error ? true : undefined}
-          className="min-w-0 flex-1 border-0 bg-transparent text-[16px] text-ink outline-none"
+          className="min-w-0 flex-1 truncate border-0 bg-transparent text-[16px] text-ink outline-none"
         />
         {picked ? (
           <button type="button" onClick={onClear} aria-label="Customer hatayen" className="flex h-8 w-8 items-center justify-center rounded-control text-ink-secondary hover:bg-canvas-hover">

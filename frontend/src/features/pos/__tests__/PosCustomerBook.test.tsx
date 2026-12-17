@@ -90,6 +90,10 @@ describe('Mahir 1.2: Counter customer search, address and stats (contract 6.1, 6
     // Debounced: one request for the whole typed text.
     expect(api.calls('GET', '/api/pos/customers/lookup')).toHaveLength(1);
     expect(search()).toHaveValue('Sara Ahmed · 0321 0000101');
+    // Shown from the start (name first, not scrolled to where the typing ended); the full text on hover.
+    expect(search()).toHaveAttribute('title', 'Sara Ahmed · 0321 0000101');
+    expect((search() as HTMLInputElement).selectionStart).toBe(0);
+    expect(search()).toHaveClass('truncate');
     const addressSelect = within(cart()).getByRole('combobox', { name: /^Address/ });
     expect(addressSelect).toHaveValue('ad1');
     expect(within(cart()).getByLabelText(/^Delivery area/)).toHaveValue('ar1');

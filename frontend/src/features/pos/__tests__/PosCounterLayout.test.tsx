@@ -116,6 +116,22 @@ describe('Mahir 1.1: the cart (Must 4–7)', () => {
     expect(charge).toHaveValue('Rs 150');
   });
 
+  it('the cart is bounded on wide screens: the lines scroll inside it, while the customer search, GRAND TOTAL and the buttons stay outside the scrolling part', async () => {
+    stubCounterApi();
+    const { user } = await openCounter();
+    await addPepsi(user);
+    await user.selectOptions(within(cart()).getByRole('combobox', { name: 'Order type' }), 'DELIVERY');
+    expect(cart()).toHaveClass('xl:max-h-[calc(100vh-190px)]');
+    const lines = screen.getByTestId('cart-lines');
+    expect(lines).toHaveClass('flex-1', 'overflow-y-auto');
+    const middle = lines.parentElement!;
+    expect(middle).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto');
+    expect(middle).toContainElement(within(cart()).getByLabelText(/^Delivery area/));
+    expect(middle).not.toContainElement(within(cart()).getByLabelText('Customer naam ya phone'));
+    expect(middle).not.toContainElement(screen.getByTestId('cart-total'));
+    expect(middle).not.toContainElement(within(cart()).getByRole('button', { name: 'Send to kitchen' }));
+  });
+
   it('Clear empties the cart and starts the order again (nothing is sent)', async () => {
     const api = stubCounterApi();
     const { user } = await openCounter();
