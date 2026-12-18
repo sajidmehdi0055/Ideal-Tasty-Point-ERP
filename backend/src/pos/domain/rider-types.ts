@@ -3,7 +3,7 @@
  * the frontend copies them into src/features/pos/types.ts). Money is a decimal
  * string; times are ISO strings (UTC, microseconds), as POS-2 / POS-3.
  */
-import type { Money } from './order-types.js';
+import type { Money, OrderType } from './order-types.js';
 import type { MethodKind, TaxSetting } from './pay-types.js';
 
 /** PKQ-41: one change of an order's delivery charge. */
@@ -37,6 +37,8 @@ export interface RiderHandover {
   status: 'OUT' | 'SETTLED' | 'CANCELLED' | 'WRITTEN_OFF'; settled_at: string | null;
   business_date: string;
   receipt: { id: string; receipt_number: number; received_by_name: string; counter_name: string } | null;
+  /** Mahir parity 2.8 (owner answer 4): when the rider delivered the order and who marked it; null until then. Changes no money. */
+  delivered_at: string | null; delivered_by_name: string | null;
 }
 /** Review MINOR-3: no customer phone or address (409 bodies, day-close blockers, history, PosOrder.rider_handover). */
 export type RiderHandoverBrief = Omit<RiderHandover, 'customer_phone' | 'delivery_address'>;
@@ -84,3 +86,53 @@ export interface RidersOut {
 
 /** A day closed with riders out (6.10): on the close answer and on GET /api/pos/days. */
 export interface RidersCarried { handovers: number; orders_due: Money; change_slips: number; change_out: Money; confirmed_by_name: string }
+
+/* ---------- Mahir parity 2.8: the Dispatcher (docs/engineering/mahir-2-order-lists-contract.md, slice 2.8) ---------- */
+
+/**
+ * One hand-over on the Dispatcher. Times are ISO strings; minutes are whole minutes (rounded down). The customer's
+ * name, phone and address are null for a caller without `customer.view`.
+ * - `late_minutes`: OUT: minutes past `due_at` now (0 when not late); SETTLED: minutes past `due_at` at the receipt;
+ *   CANCELLED / WRITTEN_OFF: null.
+ * - `round_trip_minutes`: SETTLED: rider out (`handed_at`) to rider back (`back_at`, his receipt); else null.
+ * - `delivery_minutes`: `handed_at` to `delivered_at`; null until Delivered.
+ * - `amount`: what the order is worth to the rider: the hand-over's amount to collect, or (paid before) the bill total.
+ * - `to_collect`: cash the rider still brings for it (OUT, not paid before), else "0.00".
+ * - `credit_amount`: the CREDIT part of the order's bill (Market Delivery on credit), else "0.00".
+ * - `carried`: handed over on an earlier business day and still OUT (PKQ-43).
+ */
+export interface DispatcherOrder {
+  handover_id: string; slip_id: string; slip_number: number; order_id: string; order_number: number; token_no: number | null;
+  order_type: OrderType;
+  customer_name: string | null; customer_phone: string | null; delivery_address: string | null;
+  area: { id: string; name: string; name_ur: string | null };
+  placed_at: string; ready_at: string | null; handed_at: string; delivered_at: string | null; delivered_by_name: string | null;
+  due_at: string; back_at: string | null; closed_at: string | null;
+  status: RiderHandover['status']; late: boolean; late_minutes: number | null; round_trip_minutes: number | null; delivery_minutes: number | null;
+  paid_before: boolean; amount: Money; to_collect: Money; credit_amount: Money; carried: boolean;
+}
+
+/**
+ * One rider on the Dispatcher: state LATE (an OUT hand-over past its due time), OUT (out, none late) or BACK (none
+ * out); `trips`: his rider slips of the day; `avg_round_trip_minutes`: the average out-to-back of his hand-overs of
+ * the day received so far (null: none); money with him: the existing outstanding (RiderRow: orders due + change out).
+ */
+export interface DispatcherRider {
+  rider: { id: string; name: string; phone: string; active: boolean };
+  state: 'OUT' | 'LATE' | 'BACK';
+  trips: number; avg_round_trip_minutes: number | null;
+  orders_due: Money; change_out: Money; outstanding: Money;
+  orders: DispatcherOrder[];
+}
+
+/**
+ * GET /api/pos/dispatcher: the riders with a hand-over of the business day (and, on the OPEN day, every rider with a
+ * hand-over still OUT from an earlier day), LATE first, then OUT, then BACK, by name. `avg_delivery_minutes`: the
+ * day's average rider-out to Delivered of the hand-overs marked Delivered (`delivered_count`); null when none.
+ */
+export interface Dispatcher {
+  business_day_id: string | null; business_date: string | null; day_open: boolean;
+  riders: DispatcherRider[];
+  avg_delivery_minutes: number | null; delivered_count: number; riders_out: number; riders_back: number;
+  server_time: string;
+}

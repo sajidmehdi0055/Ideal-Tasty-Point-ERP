@@ -5,13 +5,15 @@ import { toPage, type Page } from '../../inventory/domain/paging.js';
 import { readerFor } from '../../inventory/persistence/transaction.js';
 import type { PosRiderRepository } from '../application/rider-repository.js';
 import type {
-  AreaCreateInput, AreaPatchInput, ChargeChangeInput, HandoverInput, HandoversQuery, ReceiptInput, ReceiptsQuery, RiderCreateInput, RiderPatchInput,
+  AreaCreateInput, AreaPatchInput, ChargeChangeInput, DispatcherQuery, HandoverInput, HandoversQuery, ReceiptInput, ReceiptsQuery, RiderCreateInput, RiderPatchInput,
 } from '../domain/rider-schemas.js';
 import type { PosOrderRow } from '../domain/order-types.js';
 import type { RiderHandoverBrief, RiderOutstanding, RiderReceipt, RiderRow, RiderSlip } from '../domain/rider-types.js';
 import { changeDeliveryCharge } from './delivery-charge.js';
 import { handOver } from './rider-handover.js';
 import { receiveFromRider } from './rider-receipt.js';
+import { markDelivered } from './rider-delivered.js';
+import { readDispatcher } from './rider-dispatcher-sql.js';
 import { brief, HANDOVER_SELECT, listRiderRows, readOutstanding, readReceipt, readSlip, RECEIPT_SELECT, toHandover, type HandoverDb } from './rider-sql.js';
 import { areas, createArea, createRider, patchArea, patchRider, riderNotFound, riders } from './rider-store.js';
 import { ts } from './sql-time.js';
@@ -123,4 +125,10 @@ export class PgPosRiderRepository implements PosRiderRepository {
     if (!receipt) throw new AppError(404, 'RIDER_RECEIPT_NOT_FOUND', 'Rider receipt not found');
     return receipt;
   }
+
+  /** Mahir parity 2.8: "Delivered" (rider-delivered.ts). */
+  markDelivered(handoverId: string, retry: { key: string; hash: string }, auth: AuthContext) { return markDelivered(this.pool, auth, handoverId, retry); }
+
+  /** Mahir parity 2.8: the Dispatcher (rider-dispatcher-sql.ts). */
+  dispatcher(query: DispatcherQuery, auth: AuthContext) { return readDispatcher(readerFor(this.pool), auth.branchId, query.day_id); }
 }

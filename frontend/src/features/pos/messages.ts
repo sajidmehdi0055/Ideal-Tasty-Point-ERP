@@ -295,7 +295,7 @@ function describePos3(error: ApiError): string | null {
   const details = error.details ?? {};
   switch (error.code) {
     case 'NO_OPEN_SHIFT':
-      return 'You have no open shift. Open your shift (float in the drawer) to take payments; Send without payment still works.';
+      return 'You have no open shift. Open your shift (float in the drawer) to take payments; Quick Order still works.';
     case 'SHIFT_ALREADY_OPEN':
       return 'You already have an open shift.';
     case 'COUNTER_HAS_OPEN_SHIFT':
@@ -388,6 +388,9 @@ export function describePos4(error: ApiError): string | null {
       return 'This order was already received from the rider, at this or another POS.';
     case 'HANDOVER_OTHER_RIDER':
       return 'This order is out with another rider.';
+    // Mahir 2.8 (owner answer 4): the Delivered step.
+    case 'HANDOVER_ALREADY_DELIVERED':
+      return 'This order was already marked delivered (at this or another POS).';
     case 'CHANGE_NOT_OUT':
       return "This rider's change was already counted back.";
     case 'RIDER_TOTAL_CHANGED':
@@ -534,3 +537,27 @@ export const NOT_SELLABLE_TEXT: Record<string, string> = {
   DEPARTMENT_INACTIVE: 'Its department is switched off',
   DEAL_PART_UNAVAILABLE: 'A part of this deal has no option that can be sold now',
 };
+
+/** Mahir 1.7 (mahir-1.7-place-order-contract.md 7.5): Send & Print and Cash & Send. */
+export const PLACE_TEXT = {
+  sendAndPrint: 'Send & Print',
+  sendAndPrintKeys: 'Ctrl+Shift+Enter',
+  cashAndSend: 'Cash & Send',
+  cashAndSendKeys: 'F9',
+  cashOff: 'Cash method band hai',
+  printFailed: (order: string, reason: string) => `${order} bhej diya gaya, lekin bill print nahi hua: ${reason}. Order detail se 'Print bill (unpaid)' karein.`,
+  /** PKQ-113 (contract 13, Q-1): the unpaid send on every order type (was "Send without payment" / "Send to kitchen"). */
+  quickOrder: 'Quick Order',
+  quickOrderKeys: 'Ctrl+Enter',
+} as const;
+
+/**
+ * Mahir 2.8: the message of a failed "Delivered". HANDOVER_NOT_OUT here means the order is no longer out with the
+ * rider (received, written off or cancelled), not only received.
+ */
+export function describeDeliveredError(error: unknown): string {
+  if (error instanceof ApiError && error.code === 'HANDOVER_NOT_OUT') {
+    return `This order is no longer out with the rider (received, written off or cancelled). ${codeSuffix(error)}`;
+  }
+  return describePosError(error);
+}

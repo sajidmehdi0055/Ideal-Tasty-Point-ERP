@@ -7,6 +7,7 @@ import type {
 } from '../domain/order-types.js';
 import type { MenuItemRow, Versioned } from '../domain/types.js';
 import type { Spare } from '../domain/approval-types.js';
+import type { OrderHistoryRow } from '../domain/order-history.js';
 
 /** A create / add-items answer: the order, the menu version read, and whether it is a replay of a stored request. */
 export interface OrderAnswer { order: PosOrder; menuVersion: string; replay: boolean }
@@ -52,6 +53,8 @@ export interface PosOrderRepository {
   exportOrders(filters: OrderFilters, cap: number, auth: AuthContext): Promise<PosOrderListRow[]>;
   /** Mahir 2.2: whole-order and line cancellations with their order and spare states, newest first. */
   listCancellations(query: CancellationsQuery, auth: AuthContext): Promise<Page<OrderCancellationRow>>;
+  /** Mahir parity 2.4: the order's history rows (null: no such order in the caller's branch). */
+  orderHistory(orderId: string, auth: AuthContext): Promise<{ order_number: number; events: OrderHistoryRow[]; server_time: string } | null>;
   getOrder(id: string, auth: AuthContext): Promise<PosOrder>;
 
   setAvailability(itemId: string, available: boolean, auth: AuthContext): Promise<Versioned<MenuItemRow>>;

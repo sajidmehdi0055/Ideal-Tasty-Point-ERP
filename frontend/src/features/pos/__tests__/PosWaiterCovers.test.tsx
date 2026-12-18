@@ -9,7 +9,6 @@ import { KitchenSlip } from '../order/KitchenSlip';
 import { PosPage } from '../order/PosPage';
 import { coversValue, validateCustomer } from '../order/cart';
 import { COVERS_MAX, dineInText, hasTable, orderHandle } from '../order-types';
-import { PRINT_ROOT_ID } from '../pay/receipt/print';
 import { BillReceipt, TokenSlip } from '../pay/receipt/Receipts';
 import { PosWaitersPage } from '../setup/PlacesPages';
 import type { PosStart, SetupRow } from '../types';
@@ -127,11 +126,8 @@ describe('Mahir 1.4: the Counter Dine-in row (7.2, F-2 … F-7)', () => {
     expect(screen.queryByTestId('dine-in-row')).not.toBeInTheDocument();
   });
 
-  it('Dine-in sends without a table, with the waiter and covers; the token slip prints for its token', async () => {
-    let printed = '';
-    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {
-      printed = document.getElementById(PRINT_ROOT_ID)?.textContent ?? '';
-    });
+  it('Dine-in sends without a table, with the waiter and covers; Quick Order prints no token slip (PKQ-113)', async () => {
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
     const api = stub({
       'POST /api/pos/orders': () =>
         json(createdOrder({ order_type: 'DINE_IN', token_no: 24, table_name: null, waiter_id: 'w1', waiter_name: 'Ali', covers: 4 }), 201),
@@ -141,14 +137,12 @@ describe('Mahir 1.4: the Counter Dine-in row (7.2, F-2 … F-7)', () => {
     await user.selectOptions(orderType(), 'DINE_IN');
     await user.selectOptions(waiterSelect(), 'w1');
     await user.type(covers(), '4');
-    await user.click(screen.getByRole('button', { name: 'Send to kitchen' }));
+    await user.click(screen.getByRole('button', { name: 'Quick Order' }));
     await screen.findByText('Token 24 · #1043 sent');
     const body = api.calls('POST', '/api/pos/orders')[0]!.body as Record<string, unknown>;
     expect(body).toMatchObject({ order_type: 'DINE_IN', waiter_id: 'w1', covers: 4 });
     expect(body).not.toHaveProperty('pos_table_id');
-    await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
-    expect(printed).toContain('TOKEN 24');
-    expect(printed).toContain('Waiter: Ali · Covers: 4');
+    expect(printSpy).not.toHaveBeenCalled();
   });
 
   it('Dine-in without waiter or covers sends neither key; a table is sent when chosen', async () => {
@@ -157,13 +151,13 @@ describe('Mahir 1.4: the Counter Dine-in row (7.2, F-2 … F-7)', () => {
     await addPepsi(user);
     await user.selectOptions(orderType(), 'DINE_IN');
     await user.selectOptions(within(cart()).getByLabelText('Table'), 't4');
-    await user.click(screen.getByRole('button', { name: 'Send to kitchen' }));
+    await user.click(screen.getByRole('button', { name: 'Quick Order' }));
     await screen.findByText('Table T4 · #1043 sent');
     const body = api.calls('POST', '/api/pos/orders')[0]!.body as Record<string, unknown>;
     expect(body).toMatchObject({ order_type: 'DINE_IN', pos_table_id: 't4' });
     expect(body).not.toHaveProperty('waiter_id');
     expect(body).not.toHaveProperty('covers');
-    // A table's order has no token: no token slip.
+    // Quick Order prints nothing (PKQ-113).
     expect(window.print).not.toHaveBeenCalled();
   });
 
@@ -175,7 +169,7 @@ describe('Mahir 1.4: the Counter Dine-in row (7.2, F-2 … F-7)', () => {
     for (const bad of ['0', '100']) {
       await user.clear(covers());
       await user.type(covers(), bad);
-      await user.click(screen.getByRole('button', { name: 'Send to kitchen' }));
+      await user.click(screen.getByRole('button', { name: 'Quick Order' }));
       expect(within(cart()).getByText('Mehman 1 se 99 tak likhein.')).toBeInTheDocument();
     }
     expect(api.calls('POST', '/api/pos/orders')).toHaveLength(0);
@@ -189,7 +183,7 @@ describe('Mahir 1.4: the Counter Dine-in row (7.2, F-2 … F-7)', () => {
     await user.selectOptions(waiterSelect(), 'w2');
     await user.type(covers(), '3');
     await user.selectOptions(orderType(), 'TAKEAWAY');
-    await user.click(screen.getByRole('button', { name: 'Send without payment' }));
+    await user.click(screen.getByRole('button', { name: 'Quick Order' }));
     await screen.findByText('Token 23 · #1043 sent');
     const body = api.calls('POST', '/api/pos/orders')[0]!.body as Record<string, unknown>;
     expect(body).not.toHaveProperty('waiter_id');
@@ -203,7 +197,7 @@ describe('Mahir 1.4: the Counter Dine-in row (7.2, F-2 … F-7)', () => {
     await user.selectOptions(orderType(), 'DINE_IN');
     await user.selectOptions(waiterSelect(), 'w1');
     const starts = api.calls('GET', '/api/pos/start').length;
-    await user.click(screen.getByRole('button', { name: 'Send to kitchen' }));
+    await user.click(screen.getByRole('button', { name: 'Quick Order' }));
     expect(await within(cart()).findByText('Yeh waiter band hai; doosra waiter chunein.')).toBeInTheDocument();
     await waitFor(() => expect(api.calls('GET', '/api/pos/start').length).toBeGreaterThan(starts));
   });

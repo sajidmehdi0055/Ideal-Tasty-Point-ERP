@@ -50,6 +50,8 @@ export function registerPosOrderRoutes(
   });
   app.get('/api/pos/orders/cancellations', async (request, reply) => sendPage(reply, await orders.listCancellations(await auth(request), request.query)));
   app.get<IdParams>('/api/pos/orders/:id', async request => orders.getOrder(await auth(request), request.params.id));
+  /* Mahir parity 2.4: Item history (read only). */
+  app.get<IdParams>('/api/pos/orders/:id/history', async request => orders.orderHistory(await auth(request), request.params.id, request.query));
 
   /* "Not available today" (6.9) and the late-minutes setting (6.10). */
   app.patch<IdParams>('/api/pos/menu/items/:id/availability', async (request, reply) => {

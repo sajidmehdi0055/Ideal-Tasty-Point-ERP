@@ -37,7 +37,7 @@ export function assertMarketDeliveryPlan(
 ): void {
   if (order.order_type !== 'MARKET_DELIVERY') return;
   if (parts.length <= 1 && parts.every(part => part.method.kind === 'CREDIT' && part.customer_id === (order.customer_id ?? null))) return;
-  throw new AppError(422, 'MARKET_DELIVERY_CREDIT_ONLY', "A Market Delivery order is sent with its bill on the customer's credit: one credit part of the whole bill, for the order's customer");
+  throw new AppError(422, 'MARKET_DELIVERY_CREDIT_ONLY', "A Market Delivery bill goes to the customer's credit only: one credit part of the whole bill, for the order's customer");
 }
 export type KitchenStatus = 'IN_KITCHEN' | 'READY' | 'DONE';
 export type LineStatus = 'NEW' | 'READY' | 'CANCELLED';

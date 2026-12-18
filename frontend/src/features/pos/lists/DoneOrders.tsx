@@ -5,23 +5,28 @@ import { formatDateTime, formatTime, karachiDayKey } from '../../../lib/format';
 import { useLiveRows } from '../../../lib/live';
 import { usePagedList } from '../../../lib/paging';
 import { ActionMenu, type ActionMenuItem } from '../../stock/components/ActionMenu';
-import { downloadOrdersCsv, getOrderSummary, listOrderRows, listShifts, type OrderListFilters } from '../api';
+import { downloadOrdersCsv, getOrder, getOrderSummary, listOrderRows, listShifts, type OrderListFilters } from '../api';
+import { RefundDialog } from '../approvals/RefundDialog';
+import { orderClosed } from '../approvals/OrderMoney';
 import { describePosError, ORDER_RANGE_MESSAGE } from '../messages';
-import { formatMoney, paisaOf } from '../money';
+import { formatMoney, formatRs, paisaOf } from '../money';
 import { ORDER_TYPES } from '../order-types';
 import { ResizableHeader } from '../order/OrderBoard';
 import { ORDER_TYPE_LABELS, orderHandle, PaymentBadge, PendingApprovalBadge, ReferenceNote } from '../order/shared';
 import { A4Print } from '../reports/DayReportPage';
-import type { OrderListSummary, OrderType, PaymentState, PosOrderListRow, PosOrderRow, ShiftSummary } from '../types';
+import type { OrderListSummary, OrderType, PaymentState, PosOrder, PosOrderListRow, PosOrderRow, PosStart, ShiftSummary } from '../types';
 import { ColumnChooser, usePersistedColumns, type ChoosableColumn } from './ColumnChooser';
-import { billPrintAllowed, receivable, riderAssignable, useOrderPrints } from './order-actions';
+import { ItemHistoryDialog } from './ItemHistory';
+import { billPrintAllowed, editable, receivable, refundOffered, riderAssignable, useOrderPrints } from './order-actions';
 
 /**
  * Mahir parity 2.3 — Done orders (docs/requirements/mahir-parity/2.2-2.8-order-lists.md; contract
  * docs/engineering/mahir-2-order-lists-contract.md). Replaces the Counter's Order history: any time range (default
  * today, Asia/Karachi), server-side filters, `view=full` rows paged with Load more, a column chooser kept on this
  * computer, totals of every matching order (`/summary`), the CSV file (`/export.csv`, pos.report.view) and a
- * browser print (Save as PDF). Each row's Action menu holds the existing actions only. Live POS_ORDER rows re-read
+ * browser print (Save as PDF). Each row's Action menu holds the existing actions; Part B (2.4) adds Item history,
+ * Refund (the existing refund dialog and rules, paid orders only) and Edit order (owner answer 2: only before
+ * payment — the existing Add items flow; Cancel items opens the order detail's existing cancel). Live POS_ORDER rows re-read
  * the first page and the totals (debounced), merged into the rows shown — never a page reload (ADR-0021).
  */
 
@@ -203,6 +208,14 @@ const plain = (value: string | null | undefined) => (value ? value : '—');
 /** A discount shown as taken off ("-150"); none "0". */
 const minus = (value: string) => (paisaOf(value) > 0n ? `-${formatMoney(value)}` : formatMoney(value));
 
+/** Mahir 2.4: the refund of a paid order (absent: `start.can.refund` is null). */
+export interface DoneRefund {
+  mode: NonNullable<PosStart['can']['refund']>;
+  hasShift: boolean;
+  openDate: string | null;
+  onSaved: (order: PosOrder) => void;
+}
+
 export interface DoneOrdersOptions {
   methods: readonly { id: string; name: string }[];
   tables: readonly { id: string; name: string }[];
@@ -225,6 +238,9 @@ export function DoneOrders({
   onPay,
   onRider,
   onView,
+  onEdit,
+  canCancel = false,
+  refund,
 }: {
   options: DoneOrdersOptions;
   carServiceEnabled?: boolean;
@@ -242,8 +258,16 @@ export function DoneOrders({
   /** `pos.delivery.handover` with `pos.rider.view` (absent otherwise). */
   onRider?: ((row: PosOrderRow) => void) | undefined;
   onView: (row: PosOrderRow) => void;
+  /** `pos.order.create`: Edit order (the Add items flow; owner answer 2: only before payment). */
+  onEdit?: ((row: PosOrderRow) => void) | undefined;
+  /** `start.can.cancel` set: "Cancel items" opens the order detail (its existing cancel) on an unpaid order. */
+  canCancel?: boolean;
+  refund?: DoneRefund | undefined;
 }) {
   const toast = useToast();
+  const [historyOf, setHistoryOf] = useState<PosOrderListRow | null>(null);
+  const [refundOf, setRefundOf] = useState<PosOrder | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
   const [draft, setDraft] = useState<DoneFilterDraft>(() => todayDraft());
   const [applied, setApplied] = useState<DoneFilterDraft>(draft);
   const [showErrors, setShowErrors] = useState(false);
@@ -459,7 +483,28 @@ export function DoneOrders({
     items.push({ label: 'Kitchen slip (KOT)', onSelect: () => void prints.printKitchenSlip(row) });
     if (receivable(row, canPay)) items.push({ label: 'Receive bill', onSelect: () => onPay(row) });
     if (onRider && riderAssignable(row)) items.push({ label: 'Rider chunein', onSelect: () => onRider(row) });
+    items.push({ label: 'Item history', onSelect: () => setHistoryOf(row) });
+    if (refund && refundOffered(row)) items.push({ label: refund.mode === 'DIRECT' ? 'Refund' : 'Ask for refund', onSelect: () => void openRefund(row) });
+    if (onEdit && editable(row) && row.kitchen_status !== 'DONE') items.push({ label: 'Edit order', onSelect: () => onEdit(row) });
+    if (canCancel && editable(row)) items.push({ label: 'Cancel items', onSelect: () => onView(row) });
     return items;
+  }
+
+  /** The refund dialog needs the whole order (its bill and what is still refundable). */
+  async function openRefund(row: PosOrderListRow) {
+    setOpening(row.id);
+    try {
+      const order = await getOrder(row.id);
+      if (order.payment_state !== 'PAID' || orderClosed(order) || paisaOf(order.figures.refundable) <= 0n) {
+        toast.error({ title: `Nothing left to refund on ${orderHandle(row)}` });
+      } else if (order.approval_request?.status === 'PENDING') {
+        toast.error({ title: `A request is waiting on ${orderHandle(row)}`, detail: 'Open the order to see it.' });
+      } else setRefundOf(order);
+    } catch (error) {
+      toast.error({ title: `Couldn't load ${orderHandle(row)}`, detail: describePosError(error) });
+    } finally {
+      setOpening(null);
+    }
   }
 
   let body;
@@ -483,7 +528,7 @@ export function DoneOrders({
           </thead>
           <tbody className="divide-y divide-line">
             {rowsShown.map(row => (
-              <tr key={row.id} data-testid={`done-row-${row.id}`} className="hover:bg-canvas-hover" aria-busy={prints.busy?.endsWith(row.id) || undefined}>
+              <tr key={row.id} data-testid={`done-row-${row.id}`} className="hover:bg-canvas-hover" aria-busy={prints.busy?.endsWith(row.id) || opening === row.id || undefined}>
                 {visible.map(column => (
                   <td
                     key={column.id}
@@ -585,6 +630,27 @@ export function DoneOrders({
       {body}
       {list.state.status === 'live' && list.state.nextCursor ? <LoadMore noun="orders" state={list.state.more} onLoadMore={list.loadMore} /> : null}
       {prints.overlay}
+      {historyOf ? <ItemHistoryDialog order={historyOf} onClose={() => setHistoryOf(null)} /> : null}
+      {refundOf && refund ? (
+        <RefundDialog
+          order={refundOf}
+          mode={refund.mode}
+          hasShift={refund.hasShift}
+          openDate={refund.openDate}
+          print={print}
+          onClose={() => setRefundOf(null)}
+          onDone={outcome => {
+            setRefundOf(null);
+            refund.onSaved(outcome.order);
+            refresh();
+            if (outcome.kind === 'ASKED') {
+              toast.success({ title: `Asked for approval (AR-${outcome.request.request_number})`, detail: 'An Owner or Manager decides it; this order waits until then.' });
+            } else {
+              toast.success({ title: `Refund ${outcome.refund.refund_number} · ${formatRs(outcome.refund.amount)}`, detail: 'The refund slip is printing (two copies).' });
+            }
+          }}
+        />
+      ) : null}
       {printing && list.state.status === 'live' ? (
         <A4Print key={printing.id} onDone={donePrinting}>
           <h1 style={{ fontSize: '14px', fontWeight: 800 }}>Done orders</h1>

@@ -21,7 +21,8 @@ interface PendingOwner {
 
 export type PendingSend = PendingOwner &
   (
-    | { key: string; kind: 'CREATE'; orderId: null; label: string; body: CreateOrderBody }
+    // Mahir 1.7 (F-1): `printAfter` = "Send & Print": the unpaid bill prints once the send succeeds (also after a retry or a reload).
+    | { key: string; kind: 'CREATE'; orderId: null; label: string; body: CreateOrderBody; printAfter?: true }
     | { key: string; kind: 'ADD_LINES'; orderId: string; label: string; body: AddLinesBody }
     // POS-3 13.9: Pay & Send and pay later are kept the same way (the key and the exact body with the payment).
     | { key: string; kind: 'PAY_AND_SEND'; orderId: null; label: string; body: CreateOrderBody & { payment: PaymentInput } }

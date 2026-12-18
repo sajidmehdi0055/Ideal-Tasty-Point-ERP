@@ -15,7 +15,7 @@ import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 const h = createHarness('mahir53');
 let f: Awaited<ReturnType<typeof rcp1Fixtures>>;
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-const MIGRATION = '202612300010_inventory_batch_recipes';
+const MIGRATION = '202612310010_inventory_batch_recipes';
 
 const wip = async (name: string, base = f.kg) => (await h.ok('Owner', 'POST', '/api/inventory/items',
   { item_name: uniq(name), primary_item_type: 'WIP_SEMI_FINISHED', base_uom: base.name, brand: 'House' }, 201)).json() as { id: string; item_name: string };

@@ -48,8 +48,8 @@ async function openCounter(options: { role?: 'CASHIER' | 'MANAGER' | 'OWNER'; pe
 
 const category = (name: RegExp) => within(screen.getByRole('navigation', { name: 'Menu categories' })).getByRole('button', { name });
 const cartLines = () => within(screen.getByRole('complementary', { name: 'Cart' })).queryAllByTestId(/^cart-line-/);
-// POS-3 13.3: a takeaway's Send is "Send without payment" next to the primary "Pay & Send"; dine-in / delivery keep "Send to kitchen".
-const sendButton = () => screen.getByRole('button', { name: /^(Send to kitchen|Send without payment)$/ });
+// PKQ-113 (Mahir 1.7 contract 13, Q-1): the unpaid send is "Quick Order" on every order type.
+const sendButton = () => screen.getByRole('button', { name: 'Quick Order' });
 
 async function addPepsi(user: ReturnType<typeof userEvent.setup>, times = 1) {
   await user.click(category(/^Drinks/));
@@ -60,7 +60,7 @@ describe('the Counter: cart, Send and the order board (contract 11.2, 11.3, 13.3
   beforeEach(() => {
     menuHolder.menu = POS2_MENU;
     localStorage.setItem(COUNTER_STORAGE_KEY, 'k1');
-    // POS-3 10.3: a takeaway sent without payment prints its token slip (jsdom has no print).
+    // jsdom has no print (Send & Print and receipts call it).
     vi.spyOn(window, 'print').mockImplementation(() => {});
     sessionStorage.clear();
     resetReadySound();
