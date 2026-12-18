@@ -106,6 +106,59 @@ export const REMARKS_TEXT = {
   set: 'remarks lagay hain',
 } as const;
 
+/** Mahir 1.6 (mahir-1.6-hold-drafts-contract.md 5.6): the Roman Urdu messages of the held-order codes. */
+export const DRAFT_TEXT: Record<string, string> = {
+  DRAFT_LIMIT_REACHED: 'Is counter par 20 orders pehle se hold par hain; pehle koi wapas laayen ya hatayen.',
+  POS_DRAFT_NOT_FOUND: 'Hold order nahi mila; list dobara kholein.',
+  DRAFT_OTHER_COUNTER: 'Yeh hold order {counter_name} ka hai; wahin se wapas laayen.',
+  DRAFT_NOT_OPEN: 'Yeh order ab hold par nahi (wapas liya ja chuka, hataya gaya ya din band ho gaya).',
+};
+
+/** Mahir 1.6 (contract 7): the Counter's hold texts. */
+export const HOLD_TEXT = {
+  holdButton: 'Hold order',
+  holdEmpty: 'Hold ke liye cart mein item hon',
+  headerButton: (count: number) => `Hold orders (${count})`,
+  title: 'Hold orders',
+  empty: 'Koi order hold par nahi.',
+  walkIn: 'Walk-in',
+  resume: 'Wapas laayen',
+  discard: 'Hatayen',
+  discardAsk: 'Yeh hold order hata dein? Wapas nahi aayega.',
+  discardYes: 'Haan, hata dein',
+  discardNo: 'Nahi',
+  todayPrice: 'aaj ki qeemat',
+  heldBy: (name: string) => `Hold kiya: ${name}`,
+  ownCounter: 'Yeh counter',
+  allCounters: 'Sab counters',
+  otherCounter: (counter: string) => `${counter} se wapas laayen`,
+  cartFull: (lines: number) => `Cart mein ${lines} line${lines === 1 ? '' : 's'} hain. Pehle current order hold karein ya cart clear karein.`,
+  cartHoldFirst: 'Current order hold karke wapas laayen',
+  cartClearFirst: 'Cart clear karke wapas laayen',
+  cancel: 'Cancel',
+  close: 'Band karein',
+  loadError: 'Hold orders nahi khul sake.',
+  retry: 'Dobara koshish',
+  addingRefused: 'Pehle yeh order bhejein ya Clear karein',
+  held: 'Order hold par chala gaya · naya order shuru karein',
+  holdFailed: 'Order hold nahi hua',
+  resumed: 'Hold order wapas aa gaya',
+  swapped: 'Order wapas aa gaya · current order hold par chala gaya',
+  resumeFailed: 'Hold order wapas nahi aaya',
+  noneOnMenu: 'Hold order: koi item aaj menu par nahi',
+  discarded: 'Hold order hata diya',
+  discardFailed: 'Hold order nahi hata',
+  customerGone: 'Saved customer ab nahi mila (ya band hai): naam aur phone wahi hain, customer dobara chunein.',
+} as const;
+
+/** Mahir 1.6 (5.6): the text of a held-order code, or null for any other error. */
+export function describeDraftCode(error: ApiError): string | null {
+  const text = DRAFT_TEXT[error.code];
+  if (!text) return null;
+  const counter = typeof error.details?.counter_name === 'string' ? error.details.counter_name : 'doosre counter';
+  return text.replace('{counter_name}', counter);
+}
+
 const INACTIVE: Record<string, string> = {
   DEPARTMENT_INACTIVE: 'The chosen department is switched off. Choose an active department, or switch it on first.',
   MENU_CATEGORY_INACTIVE: 'The chosen category is switched off. Choose an active category, or switch it on first.',
@@ -153,6 +206,8 @@ export function describePosError(error: unknown): string {
   if (readyNote) return `${readyNote} ${suffix}`;
   const remarkPath = error.issues?.[0]?.path;
   if (error.code === 'VALIDATION_ERROR' && (remarkPath?.includes('kitchen_remark') || remarkPath?.includes('bill_remark'))) return `${REMARK_TEXT_MESSAGE} ${suffix}`;
+  const draft = describeDraftCode(error);
+  if (draft) return `${draft} ${suffix}`;
   const notFound = NOT_FOUND[error.code];
   if (notFound) return `${notFound} Reload the page. ${suffix}`;
   const duplicate = DUPLICATE[error.code];
