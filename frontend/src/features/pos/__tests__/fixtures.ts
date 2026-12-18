@@ -34,13 +34,13 @@ export const COUNTER_1: SetupRow = { id: 'k1', name: 'POS 1', sort_order: 0, act
 export const TABLE_1: SetupRow = { id: 't1', name: 'T1', sort_order: 0, active: true, created_at: T0, updated_at: T0 };
 
 export const CAT_PIZZA: CategoryRow = {
-  id: 'c1', name: 'Pizza', name_ur: 'پیزا', sort_order: 0, active: true, active_item_count: 1, created_at: T0, updated_at: T0,
+  id: 'c1', name: 'Pizza', name_ur: 'پیزا', sort_order: 0, active: true, color: null, active_item_count: 1, created_at: T0, updated_at: T0,
 };
 export const CAT_DEALS: CategoryRow = {
-  id: 'c2', name: 'Deals', name_ur: null, sort_order: 1, active: true, active_item_count: 1, created_at: T0, updated_at: T0,
+  id: 'c2', name: 'Deals', name_ur: null, sort_order: 1, active: true, color: null, active_item_count: 1, created_at: T0, updated_at: T0,
 };
 export const CAT_DRINKS: CategoryRow = {
-  id: 'c3', name: 'Drinks', name_ur: null, sort_order: 2, active: true, active_item_count: 2, created_at: T0, updated_at: T0,
+  id: 'c3', name: 'Drinks', name_ur: null, sort_order: 2, active: true, color: null, active_item_count: 2, created_at: T0, updated_at: T0,
 };
 
 export const PIZZA_ROW: MenuItemRow = {
@@ -68,8 +68,8 @@ export const PIZZA: MenuItem = {
   department_id: 'd1', department_name: 'Pizza', department_active: true,
   sort_order: 0, active: true, available: true, sellable: true, not_sellable_reason: null,
   sizes: [
-    { id: 'b1', name: 'Medium', name_ur: null, price: '1200.00', sort_order: 0, active: true, used_in_deals: 1 },
-    { id: 'b2', name: 'Large', name_ur: null, price: '1650.00', sort_order: 1, active: true, used_in_deals: 0 },
+    { id: 'b1', name: 'Medium', name_ur: null, price: '1200.00', sort_order: 0, active: true, variant_id: null, used_in_deals: 1 },
+    { id: 'b2', name: 'Large', name_ur: null, price: '1650.00', sort_order: 1, active: true, variant_id: null, used_in_deals: 0 },
   ],
   addon_groups: [{ addon_group_id: 'f1', name: 'Extras', name_ur: null, sort_order: 0, group_active: true }],
   deal_parts: null,
@@ -82,7 +82,7 @@ export const DEAL: MenuItem = {
   category_id: 'c2', category_name: 'Deals', category_active: true,
   department_id: null, department_name: null, department_active: null,
   sort_order: 0, active: true, available: true, sellable: true, not_sellable_reason: null,
-  sizes: [{ id: 'b0de', name: 'Regular', name_ur: null, price: '1500.00', sort_order: 0, active: true, used_in_deals: 0 }],
+  sizes: [{ id: 'b0de', name: 'Regular', name_ur: null, price: '1500.00', sort_order: 0, active: true, variant_id: null, used_in_deals: 0 }],
   addon_groups: [],
   deal_parts: [
     {

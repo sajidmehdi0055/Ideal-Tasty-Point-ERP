@@ -11,7 +11,7 @@ import { inTransaction } from '../../platform/db/pg-transaction.js';
 export const SELLING_MENU_SQL = `
 WITH
 dept AS (SELECT id, name, sort_order FROM pos_department WHERE branch_id = $1 AND active),
-cat AS (SELECT id, name, name_ur, sort_order FROM menu_category WHERE branch_id = $1 AND active),
+cat AS (SELECT id, name, name_ur, color, sort_order FROM menu_category WHERE branch_id = $1 AND active),
 grp AS (
   SELECT g.id, g.name, g.name_ur, g.sort_order,
          jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'name_ur', a.name_ur, 'price', a.price::text)
@@ -73,7 +73,7 @@ items AS (
 SELECT (SELECT version FROM pos_menu_version WHERE branch_id = $1)::text AS menu_version,
   jsonb_build_object(
     'departments', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name) ORDER BY sort_order, lower(name), id) FROM dept), '[]'::jsonb),
-    'categories', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', cat.id, 'name', cat.name, 'name_ur', cat.name_ur, 'items', items.items)
+    'categories', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', cat.id, 'name', cat.name, 'name_ur', cat.name_ur, 'color', cat.color, 'items', items.items)
                                              ORDER BY cat.sort_order, lower(cat.name), cat.id)
                             FROM cat JOIN items ON items.category_id = cat.id), '[]'::jsonb),
     'addon_groups', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name, 'name_ur', name_ur, 'addons', addons)

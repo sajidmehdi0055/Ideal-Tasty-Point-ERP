@@ -443,3 +443,13 @@ GRANT INSERT (kitchen_remark, bill_remark) ON pos_order TO :"runtime_role";
 -- ended_at stamped by the trigger). Never deleted. data_change is already granted.
 GRANT SELECT, INSERT (id, branch_id, business_day_id, pos_counter_id, snapshot, created_by, request_key, request_hash),
   UPDATE (status, ended_by) ON pos_order_draft TO :"runtime_role";
+
+-- Mahir parity slice 3.1 (migration 202612280010_menu_variants,
+-- docs/engineering/mahir-3.1-variants-categories-contract.md 3). Variants are a
+-- MENU record (menu.manage; raise the menu version); switched off, never
+-- deleted. A size's variant link and a category's colour are editable columns.
+GRANT SELECT ON menu_variant TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, name_ur, letter, sort_order), UPDATE (name, name_ur, letter, sort_order, active)
+  ON menu_variant TO :"runtime_role";
+GRANT INSERT (variant_id), UPDATE (variant_id) ON menu_item_size TO :"runtime_role";
+GRANT INSERT (color), UPDATE (color) ON menu_category TO :"runtime_role";

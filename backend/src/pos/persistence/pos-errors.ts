@@ -27,6 +27,9 @@ const DUPLICATE_BY_KEY_CONSTRAINT: Readonly<Record<string, () => AppError>> = {
   menu_addon_name_key_unique: DUPLICATE_BY_CONSTRAINT.menu_addon_name_unique!,
   // Mahir parity 1.4 (migration 202612250010): the waiter list has only the name-key index.
   pos_waiter_branch_name_key_unique: () => new AppError(409, 'DUPLICATE_WAITER_NAME', 'A waiter with this name already exists'),
+  // Mahir parity 3.1 (migration 202612280010): the variant list's name-key and letter indexes.
+  menu_variant_branch_name_key_unique: () => new AppError(409, 'DUPLICATE_VARIANT_NAME', 'A variant with this name already exists'),
+  menu_variant_branch_letter_unique: () => new AppError(409, 'DUPLICATE_VARIANT_LETTER', 'Another variant already has this letter'),
 };
 
 /** The DUPLICATE_* error of a unique violation on one of the POS-1 name / code indexes, else null. */

@@ -14,7 +14,7 @@ import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/
  * (6.15) for every order type it is offered on; Cash & Send = Pay & Send with one CASH part tendered = the bill total.
  * Update 13 Q-2 (PKQ-109): a Market Delivery order is sent unpaid (Quick Order) and received later on its customer's
  * credit only (within the limit / over it with approval), never cash or card; the rider takes it only once charged;
- * migration 202612280005 up / down. Real login, the shipped runtime-grants.sql, the real CLI migration.
+ * migration 202612290010 up / down. Real login, the shipped runtime-grants.sql, the real CLI migration.
  */
 const h = createHarness('mahir17');
 const f = pos3(h);
@@ -286,8 +286,8 @@ describe('Market Delivery sent unpaid (contract 13 Q-2, PKQ-109; replaces 1.3 D-
   });
 });
 
-describe('migration 202612280005 Down', () => {
-  const LAST = '202612280005_pos_market_delivery_unpaid_send';
+describe('migration 202612290010 Down', () => {
+  const LAST = '202612290010_pos_market_delivery_unpaid_send';
   const refused = /Rollback of the Market Delivery unpaid send refused/;
 
   it('fresh run: drops the check; Down restores 202612240010\'s function and trigger exactly; Up again', async () => {
@@ -302,7 +302,7 @@ describe('migration 202612280005 Down', () => {
         WHERE c.relnamespace = $1::text::regnamespace AND NOT t.tgisinternal
       ORDER BY 1`, [schema])).rows.map(r => (r.d as string).replaceAll(schema, 'S'));
     const mainDir = mkdtempSync(join(tmpdir(), 'mahir17-main-'));
-    for (const file of readdirSync('migrations').filter(name => name < '202612280005')) copyFileSync(join('migrations', file), join(mainDir, file));
+    for (const file of readdirSync('migrations').filter(name => name < '202612290010')) copyFileSync(join('migrations', file), join(mainDir, file));
     try {
       await admin.query(`CREATE SCHEMA ${schema}`);
       await runAuthoritativeMigrate(connectionString, schema, undefined, mainDir);

@@ -301,7 +301,7 @@ describe('database guards and grants (contract 3)', () => {
       ['MARKET_DELIVERY', 'CAR_SERVICE'])).rows[0]).toEqual({ a: true, b: false, c: false });
   });
 
-  // Mahir 1.7 (contract 13 Q-2, PKQ-109) replaced D-6: 202612280005 dropped the deferred check, so an unpaid Market
+  // Mahir 1.7 (contract 13 Q-2, PKQ-109) replaced D-6: 202612290010 dropped the deferred check, so an unpaid Market
   // Delivery order commits; the other 1.3 guards (customer, credit-allowed, bill, hand-over) stay and are tested here.
   it('a Market Delivery order commits without its bill (the deferred check of D-6 is gone, 1.7 Q-2)', async () => {
     // The order's other deferred checks (lines, bill) are not this one's subject: the insert passes every immediate guard
