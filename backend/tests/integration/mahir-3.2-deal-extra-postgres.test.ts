@@ -181,6 +181,21 @@ describe('setup: the extra amount of a choice option (D-3)', () => {
     expect((await setExtra('Manager', '50')).statusCode).toBe(200);
   });
 
+  it('switching a priced option back on needs menu.price (403, nothing changed); with it the old extra comes back', async () => {
+    const drink = (opts: string[]) => ({ parts: [
+      { id: pizzaPart, label: 'Pizza', quantity: 1, kind: 'FIXED', option_size_ids: [m.pizza.medium] },
+      { id: drinkPart, label: 'Drink', quantity: 2, kind: 'CHOICE', option_size_ids: opts },
+    ] });
+    expect((await h.call('Manager', 'PUT', `/api/pos/menu/items/${deal.id}/deal-parts`, drink([m.pepsi.size, m.pizza.medium]))).statusCode).toBe(200);
+    const before = await version();
+    const denied = await h.call('NoPrice', 'PUT', `/api/pos/menu/items/${deal.id}/deal-parts`, drink([m.pepsi.size, m.sevenUp.size]));
+    expect([denied.statusCode, denied.json().error]).toEqual([403, 'FORBIDDEN']);
+    expect(await version()).toBe(before);
+    const back = await h.call('Manager', 'PUT', `/api/pos/menu/items/${deal.id}/deal-parts`, drink([m.pepsi.size, m.sevenUp.size]));
+    expect(back.statusCode).toBe(200);
+    expect(optionOf(back.json(), 'Drink', m.sevenUp.size).extra_price).toBe('50.00');
+  });
+
   it('database: an extra changed without history refused at COMMIT; an extra on a FIXED option refused; the runtime grants allow the columns', async () => {
     const sevenUp = optionOf(deal, 'Drink', m.sevenUp.size).id;
     const fixedOption = optionOf(deal, 'Pizza', m.pizza.medium).id;

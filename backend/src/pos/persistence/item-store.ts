@@ -503,6 +503,10 @@ export class ItemStore {
             return;
           }
           const extra = extraPrice === null || paisa(extraPrice) === paisa(option.extra_price) ? option.extra_price : extraPrice;
+          // Switching a priced option back on changes what is charged: menu.price too (review 3.2 QA note 5).
+          if (!option.active && paisa(extra) > 0n && !hasPermission(auth, 'menu.price')) {
+            throw new AppError(403, 'FORBIDDEN', 'This action needs the permission "menu.price"');
+          }
           if (extra !== option.extra_price) prices.push({ target: 'DEAL_OPTION', id: option.id, oldPrice: option.extra_price, newPrice: extra });
           if (!option.active || option.sort_order !== optionIndex || extra !== option.extra_price) {
             updates.push({ id: option.id, active: true, sortOrder: optionIndex, extraPrice: extra });
