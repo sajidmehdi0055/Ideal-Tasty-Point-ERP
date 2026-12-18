@@ -54,6 +54,21 @@ export function initialPlan(total: Money, methods: readonly PaymentMethod[]): Pa
   return first ? [draftOf(first, paisaOf(total), true)] : [];
 }
 
+/**
+ * Mahir 1.7 (F-7, D-7): the first plan of "Cash & Send" — `initialPlan` with the Cash part's amount given set to
+ * the total (what "Exact" sets), so the change is 0. Without a Cash method it is `initialPlan` unchanged.
+ */
+export function exactCashPlan(total: Money, methods: readonly PaymentMethod[]): PartDraft[] {
+  return initialPlan(total, methods).map(part => (part.kind === 'CASH' ? { ...part, tendered: formatPlain(paisaOf(total)) } : part));
+}
+
+/** An amount as the cashier types it: "1700", or "1700.50" when it has paisa. */
+export function formatPlain(paisa: bigint): string {
+  const whole = paisa / 100n;
+  const fraction = paisa % 100n;
+  return fraction === 0n ? whole.toString() : `${whole.toString()}.${fraction.toString().padStart(2, '0')}`;
+}
+
 /** One method for the whole bill (the big method buttons). */
 export function singleMethodPlan(method: PaymentMethod, total: Money): PartDraft[] {
   if (paisaOf(total) === 0n) return [];

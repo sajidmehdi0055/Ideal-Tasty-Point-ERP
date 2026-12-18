@@ -517,3 +517,13 @@ export const NOT_SELLABLE_TEXT: Record<string, string> = {
   DEPARTMENT_INACTIVE: 'Its department is switched off',
   DEAL_PART_UNAVAILABLE: 'A part of this deal has no option that can be sold now',
 };
+
+/** Mahir 1.7 (mahir-1.7-place-order-contract.md 7.5): Send & Print and Cash & Send. */
+export const PLACE_TEXT = {
+  sendAndPrint: 'Send & Print',
+  sendAndPrintKeys: 'Ctrl+Shift+Enter',
+  cashAndSend: 'Cash & Send',
+  cashAndSendKeys: 'F9',
+  cashOff: 'Cash method band hai',
+  printFailed: (order: string, reason: string) => `${order} bhej diya gaya, lekin bill print nahi hua: ${reason}. Order detail se 'Print bill (unpaid)' karein.`,
+} as const;

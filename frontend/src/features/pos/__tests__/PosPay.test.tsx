@@ -77,15 +77,18 @@ describe('Pay & Send and the pay dialog (13.3, 13.4)', () => {
     const user = await openCounter();
     await addPepsi(user);
     const cart = screen.getByRole('complementary', { name: 'Cart' });
-    const takeaway = within(cart).getAllByRole('button').filter(button => /Send/.test(button.textContent ?? ''));
-    expect(takeaway.map(button => button.textContent)).toEqual(['Send without payment', 'Pay & Send']);
-    expect(takeaway[1]).toHaveClass('bg-pos-pay!');
-    expect(takeaway[0]).not.toHaveClass('bg-pos-pay!');
+    // Mahir 1.7 (F-5): Send & Print and (pay-first types) Cash & Send sit in a row above them; neither is filled.
+    const sendNames = () => within(cart).getAllByRole('button').filter(button => /Send/.test(button.textContent ?? ''));
+    const takeaway = sendNames();
+    expect(takeaway.map(button => button.getAttribute('aria-keyshortcuts') ?? '')).toEqual(['Control+Shift+Enter', 'F9', 'Control+Enter', '']);
+    expect(takeaway.map(button => button.textContent)).toEqual(['Send & PrintCtrl+Shift+Enter', 'Cash & SendF9', 'Send without payment', 'Pay & Send']);
+    expect(takeaway[3]).toHaveClass('bg-pos-pay!');
+    expect(takeaway.slice(0, 3).filter(button => button.classList.contains('bg-pos-pay!'))).toHaveLength(0);
     await user.selectOptions(within(cart).getByRole('combobox', { name: 'Order type' }), 'DINE_IN');
-    const dineIn = within(cart).getAllByRole('button').filter(button => /Send/.test(button.textContent ?? ''));
-    expect(dineIn.map(button => button.textContent)).toEqual(['Send to kitchen', 'Pay & Send']);
-    expect(dineIn[0]).toHaveClass('bg-pos-pay!');
-    expect(dineIn[1]).not.toHaveClass('bg-pos-pay!');
+    const dineIn = sendNames();
+    expect(dineIn.map(button => button.textContent)).toEqual(['Send & PrintCtrl+Shift+Enter', 'Send to kitchen', 'Pay & Send']);
+    expect(dineIn[1]).toHaveClass('bg-pos-pay!');
+    expect(dineIn[2]).not.toHaveClass('bg-pos-pay!');
   });
 
   it('without a shift: Pay & Send is disabled with "Open your shift to take payments"; Send without payment still works; the chip opens the shift dialog', async () => {
