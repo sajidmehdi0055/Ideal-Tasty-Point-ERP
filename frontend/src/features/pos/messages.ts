@@ -543,7 +543,7 @@ export const PLACE_TEXT = {
   cashAndSendKeys: 'F9',
   cashOff: 'Cash method band hai',
   printFailed: (order: string, reason: string) => `${order} bhej diya gaya, lekin bill print nahi hua: ${reason}. Order detail se 'Print bill (unpaid)' karein.`,
-  /** PKQ-109 (contract 13, Q-1): the unpaid send on every order type (was "Send without payment" / "Send to kitchen"). */
+  /** PKQ-113 (contract 13, Q-1): the unpaid send on every order type (was "Send without payment" / "Send to kitchen"). */
   quickOrder: 'Quick Order',
   quickOrderKeys: 'Ctrl+Enter',
 } as const;

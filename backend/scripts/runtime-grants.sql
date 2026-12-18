@@ -453,3 +453,8 @@ GRANT INSERT (id, branch_id, name, name_ur, letter, sort_order), UPDATE (name, n
   ON menu_variant TO :"runtime_role";
 GRANT INSERT (variant_id), UPDATE (variant_id) ON menu_item_size TO :"runtime_role";
 GRANT INSERT (color), UPDATE (color) ON menu_category TO :"runtime_role";
+
+-- Mahir parity slice 5.1 (migration 202612290010_inventory_recipe_line_order_types,
+-- docs/engineering/mahir-5.1-packing-order-type-contract.md 2). A recipe line's
+-- order types are written with the line (sorted, all five -> NULL by the trigger).
+GRANT INSERT (order_types) ON menu_recipe_line TO :"runtime_role";

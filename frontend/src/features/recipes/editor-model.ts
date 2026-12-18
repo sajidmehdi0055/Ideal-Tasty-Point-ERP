@@ -3,6 +3,8 @@ import { baseOf, checkLineQuantity, CHANGE_NOTE_MAX, CHANGE_NOTE_MIN, multiplyTe
 import { parseQuantity } from '../stock/quantity';
 import { cleanFreeText, freeTextError } from './text';
 import type { Money, RecipeLine, RecipeSaveBody } from './types';
+import type { OrderType } from '../pos/order-types';
+import { normaliseOrderTypes } from './line-order-types';
 
 /** One editable line of the recipe editor (contract 12.2). */
 export interface EditorLine {
@@ -11,6 +13,8 @@ export interface EditorLine {
   /** null = the item's base unit. */
   packId: string | null;
   quantity: string;
+  /** Mahir 5.1: the order types the line is deducted for; null = all. */
+  orderTypes: OrderType[] | null;
   /**
    * QA M1: a pack line of the version being edited, as stored (its pack,
    * factor and base quantity). Cleared as soon as the user edits the line.
@@ -29,6 +33,7 @@ export interface LineErrors {
   item?: string;
   quantity?: string;
   unit?: string;
+  orderTypes?: string;
 }
 
 /** A rate per base unit of an item (5.5): from the detail's saved lines or `GET /recipe-rates`. */
@@ -40,7 +45,7 @@ export interface Rate {
 let counter = 0;
 export function newLine(partial: Partial<EditorLine> = {}): EditorLine {
   counter += 1;
-  return { key: `recipe-line-${counter}`, item: null, packId: null, quantity: '', ...partial };
+  return { key: `recipe-line-${counter}`, item: null, packId: null, quantity: '', orderTypes: null, ...partial };
 }
 
 export function pickedOf(line: Pick<RecipeLine, 'item_id' | 'item_code' | 'item_name' | 'item_type' | 'base_uom'>): PickedItem {
@@ -57,6 +62,7 @@ export function linesFromVersion(lines: RecipeLine[], multiplier: bigint | null 
     newLine({
       item: pickedOf(line),
       packId: line.pack_variant_id,
+      orderTypes: normaliseOrderTypes(line.order_types),
       quantity: multiplier === null ? trimQuantity(line.quantity) : multiplyText(line.quantity, multiplier),
       ...(keepStored && line.pack_variant_id
         ? { stored: { packId: line.pack_variant_id, factor: line.conversion_factor, quantityBase: line.quantity_base } }
@@ -117,6 +123,7 @@ export function lineErrors(lines: EditorLine[], { includeEmpty }: { includeEmpty
       const quantity = checkLineQuantity(line.quantity);
       if ('error' in quantity) errs.quantity = quantity.error;
     }
+    if (line.orderTypes !== null && line.orderTypes.length === 0) errs.orderTypes = 'Choose at least one order type, or "Sab order types".';
     if (Object.keys(errs).length > 0) errors[line.key] = errs;
   });
   return errors;
@@ -162,9 +169,10 @@ export function buildBody(
       base_version_id: baseVersionId,
       lines: filled.map(line => {
         const kept = keptBase.get(line.key);
+        const orderTypes = normaliseOrderTypes(line.orderTypes);
         return kept === undefined
-          ? { item_id: line.item?.id ?? '', pack_variant_id: line.packId, quantity: line.quantity.trim() }
-          : { item_id: line.item?.id ?? '', pack_variant_id: null, quantity: trimQuantity(kept) };
+          ? { item_id: line.item?.id ?? '', pack_variant_id: line.packId, quantity: line.quantity.trim(), order_types: orderTypes }
+          : { item_id: line.item?.id ?? '', pack_variant_id: null, quantity: trimQuantity(kept), order_types: orderTypes };
       }),
       ...(filled.length === 0 ? { uses_no_stock: true } : {}),
       ...(note ? { change_note: note } : {}),

@@ -1,6 +1,6 @@
 -- Up Migration
 -- Mahir parity slice 1.7 update, Quick Order (docs/engineering/mahir-1.7-place-order-contract.md 13 Q-2;
--- owner answer PKQ-109 "2a"): a Market Delivery order may be sent unpaid. This replaces slice 1.3 D-6
+-- owner answer PKQ-113 "2a"): a Market Delivery order may be sent unpaid. This replaces slice 1.3 D-6
 -- ("never sent unpaid"): the deferred check pos_check_market_delivery_sent (202612240010, 5c) goes.
 -- Everything else of 1.3 stays as it is: the customer is required and allowed credit
 -- (pos_guard_order_customer), its bill (or credit request) is one CREDIT part for the order's own customer

@@ -72,7 +72,7 @@ afterEach(() => {
 
 describe('Pay & Send and the pay dialog (13.3, 13.4)', () => {
   // Mahir slice 1.1: Send sits left and Pay & Send right in every type; the filled (default) one follows the type.
-  it('cart buttons per order type: Takeaway has Pay & Send filled; Dine-in and Delivery have Quick Order filled (PKQ-109)', async () => {
+  it('cart buttons per order type: Takeaway has Pay & Send filled; Dine-in and Delivery have Quick Order filled (PKQ-113)', async () => {
     stub();
     const user = await openCounter();
     await addPepsi(user);
@@ -435,7 +435,7 @@ describe('Pay & Send and the pay dialog (13.3, 13.4)', () => {
   });
 });
 
-describe('Quick Order prints nothing at the counter (PKQ-109, contract 13, Q-1)', () => {
+describe('Quick Order prints nothing at the counter (PKQ-113, contract 13, Q-1)', () => {
   it('"Quick Order" of a takeaway with a token sends once unpaid and prints no token slip, even with automatic printing on', async () => {
     const api = stub({ 'POST /api/pos/orders': () => json(createdOrder(), 201) });
     const user = await openCounter();

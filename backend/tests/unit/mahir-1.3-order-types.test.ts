@@ -112,7 +112,7 @@ describe('Market Delivery plan (contract 6.1, 6.2, 7.1; PKQ-104, Q-1 default)', 
     }
   });
 
-  // Mahir 1.7 (contract 13 Q-2, PKQ-109) replaced D-6: the plain send of a Market Delivery order is no longer refused.
+  // Mahir 1.7 (contract 13 Q-2, PKQ-113) replaced D-6: the plain send of a Market Delivery order is no longer refused.
   it('a Market Delivery order without bill (plain send) parses with its customer; Pay & Send parses it', () => {
     expect(requireDeliveryCustomer(createOrderSchema.parse(order(market))).order_type).toBe('MARKET_DELIVERY');
     expect(parsePayAndSend({ ...order(market), payment: { expected_bill_total: '150', parts: [] } }).order.order_type).toBe('MARKET_DELIVERY');
@@ -165,7 +165,7 @@ describe('create order body for the new types (contract 6.1, D-2, D-7, D-9)', ()
 });
 
 describe('routes (contract 6.1, 6.3)', () => {
-  // Mahir 1.7 (contract 13 Q-2, PKQ-109) replaced D-6: a Market Delivery order is sent unpaid through the repository;
+  // Mahir 1.7 (contract 13 Q-2, PKQ-113) replaced D-6: a Market Delivery order is sent unpaid through the repository;
   // without its customer it is still 422 CUSTOMER_REQUIRED before the repository.
   it('POST /api/pos/orders with Market Delivery: reaches the repository; without a customer 422 before it', async () => {
     const { app, calls } = setup(ctx('OWNER'));

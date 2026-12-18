@@ -2,7 +2,7 @@ import type { PoolClient } from 'pg';
 import { likePattern, toPage, type Page } from '../domain/paging.js';
 import {
   diffCounts, diffLines, saveModeFor, type LineCost, type Person, type RecipeChangeRow, type RecipeChangesQuery, type RecipeDetail,
-  type RecipeLine, type RecipeListQuery, type RecipeListRow, type RecipeRate, type RecipeReview, type RecipeSummary, type RecipeTarget,
+  type RecipeLine, type RecipeListQuery, type RecipeListRow, type RecipeOrderType, type RecipeRate, type RecipeReview, type RecipeSummary, type RecipeTarget,
   type RecipeTargetKind, type RecipeVersion, type RecipeVersionStatus, type RecipeVersionSummary, type RecipeVersionsQuery, type StockItemType,
 } from '../domain/recipe.js';
 import type { ActorRow } from './actor-row.js';
@@ -78,6 +78,7 @@ const VERSION_SELECT = `
 interface LineRow {
   version_id: string; line_no: number; item_id: string; item_code: string; item_name: string; item_type: StockItemType; base_uom: string;
   pack_variant_id: string | null; pack_label: string | null; quantity: string; conversion_factor: string; quantity_base: string;
+  order_types: RecipeOrderType[] | null;
   rate_per_base?: string | null; rate_date?: string | null; line_cost?: string | null;
 }
 
@@ -104,7 +105,7 @@ async function readLines(db: Db, versionIds: string[], withCost: boolean): Promi
             l.pack_variant_id,
             CASE WHEN l.pack_variant_id IS NULL THEN NULL ELSE pu.name || ' of ' || trim_scale(l.conversion_factor)::text || ' ' || bu.name END AS pack_label,
             trim_scale(l.quantity)::text AS quantity, trim_scale(l.conversion_factor)::text AS conversion_factor,
-            trim_scale(l.quantity_base)::text AS quantity_base
+            trim_scale(l.quantity_base)::text AS quantity_base, l.order_types
             ${withCost ? `, round(r.rate, 2)::text AS rate_per_base, r.purchase_date::text AS rate_date,
               round(l.quantity_base * r.rate, 2)::text AS line_cost` : ''}
      FROM menu_recipe_line l
@@ -122,7 +123,7 @@ async function readLines(db: Db, versionIds: string[], withCost: boolean): Promi
     const line: RecipeLine = {
       line_no: row.line_no, item_id: row.item_id, item_code: row.item_code, item_name: row.item_name, item_type: row.item_type,
       base_uom: row.base_uom, pack_variant_id: row.pack_variant_id, pack_label: row.pack_label, quantity: row.quantity,
-      conversion_factor: row.conversion_factor, quantity_base: row.quantity_base,
+      conversion_factor: row.conversion_factor, quantity_base: row.quantity_base, order_types: row.order_types,
     };
     if (withCost) {
       const cost: LineCost = { rate_per_base: row.rate_per_base ?? null, rate_date: row.rate_date ?? null, line_cost: row.line_cost ?? null };

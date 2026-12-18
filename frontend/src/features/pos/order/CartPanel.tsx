@@ -201,7 +201,7 @@ export function CartPanel({
   const offerPay = !adding && payAndSend !== null && payAndSend !== undefined;
   // DEFAULT R-43 (O-2): takeaway (and Car Service, contract F-2) pays first; dine-in, delivery and Market Delivery send first.
   const payFirst = offerPay && paysFirst(orderType);
-  // PKQ-109 (contract 13, Q-1): the unpaid send is "Quick Order" on every order type.
+  // PKQ-113 (contract 13, Q-1): the unpaid send is "Quick Order" on every order type.
   const sendLabel = adding ? 'Send added items' : PLACE_TEXT.quickOrder;
   const sendDisabled = views.length === 0 || sendBlocked !== null || failure !== null;
   const payDisabled = sendDisabled || (payAndSend?.blocked ?? null) !== null;
@@ -458,7 +458,7 @@ export function CartPanel({
           </div>
         ) : null}
         {/*
-          Row 2: Quick Order (PKQ-109), then Pay & Send (POS-3 13.3) — "Send (udhaar)" on Market Delivery (Mahir 1.3). The
+          Row 2: Quick Order (PKQ-113), then Pay & Send (POS-3 13.3) — "Send (udhaar)" on Market Delivery (Mahir 1.3). The
           filled button is the default of the order type (DEFAULT R-43: takeaway pays first; the other types send first).
         */}
         <div className={`grid gap-2 ${offerPay ? 'grid-cols-[1fr_1.2fr]' : 'grid-cols-1'}`}>

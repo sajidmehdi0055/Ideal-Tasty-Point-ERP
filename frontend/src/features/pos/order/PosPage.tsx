@@ -583,7 +583,7 @@ function PosScreen() {
   else sendBlocked = marketCustomerBlocked();
 
   /**
-   * Mahir 1.3 (7.2), PKQ-109 (contract 13, Q-2): a Market Delivery cart is sent (Quick Order or "Send (udhaar)") only
+   * Mahir 1.3 (7.2), PKQ-113 (contract 13, Q-2): a Market Delivery cart is sent (Quick Order or "Send (udhaar)") only
    * for a credit-allowed customer (null = it can be sent; no customer picked = the customer error shows at Send).
    */
   function marketCustomerBlocked(): string | null {
@@ -606,7 +606,7 @@ function PosScreen() {
       board.applySaved(order);
       toast.success({ title: pending.kind === 'CREATE' ? `${orderLabel(order)} sent` : `Added to ${orderLabel(order)}` });
       // Mahir 1.7 (F-3, D-3): "Send & Print" prints the unpaid bill only (it carries the token or table: no token slip).
-      // PKQ-109 (contract 13, Q-1): "Quick Order" (the plain send) prints nothing at the counter; the token slip stays in Order detail.
+      // PKQ-113 (contract 13, Q-1): "Quick Order" (the plain send) prints nothing at the counter; the token slip stays in Order detail.
       if (pending.kind === 'CREATE' && pending.printAfter === true) void printPlaced(order);
       if (sentKeys.length > 0) resetCart();
     } catch (error) {
@@ -757,7 +757,7 @@ function PosScreen() {
   }
 
   /**
-   * Send = "Quick Order" (PKQ-109, contract 13, Q-1: every order type, Market Delivery included, unpaid, nothing printed);
+   * Send = "Quick Order" (PKQ-113, contract 13, Q-1: every order type, Market Delivery included, unpaid, nothing printed);
    * with `print` (Mahir 1.7 F-2) "Send & Print": a new order only, never Market Delivery (D-5, D-6).
    */
   function send({ print: printAfter = false }: { print?: boolean } = {}) {

@@ -156,8 +156,8 @@ export class PgRecipeRepository implements RecipeRepository {
       throw new AppError(409, 'RECIPE_CHANGED', 'Someone changed this recipe meanwhile', { current: await readDetail(client, target, viewer) });
     }
     if (state.lastInForceId) {
-      const base = (await client.query<{ item_id: string; pack_variant_id: string | null; quantity: string }>(
-        'SELECT item_id, pack_variant_id, quantity::text AS quantity FROM menu_recipe_line WHERE version_id = $1', [state.lastInForceId],
+      const base = (await client.query<{ item_id: string; pack_variant_id: string | null; quantity: string; order_types: string[] | null }>(
+        'SELECT item_id, pack_variant_id, quantity::text AS quantity, order_types FROM menu_recipe_line WHERE version_id = $1', [state.lastInForceId],
       )).rows;
       if (sameLines(input.lines, base)) throw new AppError(409, 'RECIPE_UNCHANGED', 'Nothing changed: the recipe in force has exactly these lines');
       if (!input.change_note) throw new AppError(400, 'CHANGE_NOTE_REQUIRED', 'Write the reason for the change');
@@ -175,14 +175,16 @@ export class PgRecipeRepository implements RecipeRepository {
       [versionId, auth.branchId, recipeId, direct ? 'ACTIVE' : 'PENDING', state.lastInForceId, input.lines.length,
         input.change_note ?? null, actor.id, !direct, retry.key, retry.hash],
     );
-    // (8) The lines in one statement.
+    // (8) The lines in one statement. Order types (5.1, already sorted, all five as null) travel as one comma-joined
+    // text per line (unnest cannot carry arrays of different lengths); the values are the validated list (no commas).
     if (input.lines.length > 0) {
       await client.query(
-        `INSERT INTO menu_recipe_line (id, branch_id, version_id, line_no, item_id, pack_variant_id, quantity)
-         SELECT u.id, $1, $2, u.line_no, u.item_id, u.pack_variant_id, u.quantity
-         FROM unnest($3::uuid[], $4::smallint[], $5::uuid[], $6::uuid[], $7::numeric[]) AS u(id, line_no, item_id, pack_variant_id, quantity)`,
+        `INSERT INTO menu_recipe_line (id, branch_id, version_id, line_no, item_id, pack_variant_id, quantity, order_types)
+         SELECT u.id, $1, $2, u.line_no, u.item_id, u.pack_variant_id, u.quantity, string_to_array(u.order_types, ',')
+         FROM unnest($3::uuid[], $4::smallint[], $5::uuid[], $6::uuid[], $7::numeric[], $8::text[])
+           AS u(id, line_no, item_id, pack_variant_id, quantity, order_types)`,
         [auth.branchId, versionId, input.lines.map(() => randomUUID()), input.lines.map((_, i) => i + 1), input.lines.map(l => l.item_id),
-          input.lines.map(l => l.pack_variant_id), input.lines.map(l => l.quantity)],
+          input.lines.map(l => l.pack_variant_id), input.lines.map(l => l.quantity), input.lines.map(l => l.order_types?.join(',') ?? null)],
       );
     }
     const versions = await readVersions(client, [versionId, state.lastInForceId], access.withCost);
@@ -196,7 +198,9 @@ export class PgRecipeRepository implements RecipeRepository {
         version_no: version.version_no, base_version_id: version.base_version_id, needs_approval: version.needs_approval,
         proposed_role: version.proposed_by.role, change_note: version.change_note,
         replaced_version_id: direct ? state.activeId : null,
-        lines: version.lines.map(l => ({ item_id: l.item_id, pack_variant_id: l.pack_variant_id, quantity: l.quantity, quantity_base: l.quantity_base })),
+        lines: version.lines.map(l => ({
+          item_id: l.item_id, pack_variant_id: l.pack_variant_id, quantity: l.quantity, quantity_base: l.quantity_base, order_types: l.order_types,
+        })),
       },
     });
     // (10) The Owners' notification (PENDING only), under the recipe lock.

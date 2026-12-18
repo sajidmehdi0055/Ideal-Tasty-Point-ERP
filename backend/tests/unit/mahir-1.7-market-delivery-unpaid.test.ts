@@ -7,7 +7,7 @@ import type { PosOrderRepository } from '../../src/pos/application/order-reposit
 import { withRoleDefaults } from '../helpers/role-defaults.js';
 
 /**
- * Mahir parity slice 1.7 update without a database (docs/engineering/mahir-1.7-place-order-contract.md 13 Q-2, PKQ-109):
+ * Mahir parity slice 1.7 update without a database (docs/engineering/mahir-1.7-place-order-contract.md 13 Q-2, PKQ-113):
  * POST /api/pos/orders sends a Market Delivery order unpaid through the repository, and its 409 CREDIT_NOT_ALLOWED
  * (customer without credit, raised by the order write) carries the customer's row only for a caller with customer.view,
  * as on Pay & Send.

@@ -190,7 +190,7 @@ export class PgStockFromSales implements StockFromSales {
       const located = fresh.filter(input => !input.fromSpare && input.locationId !== null);
       const targets = [...new Set(located.flatMap(input => [input.menuItemSizeId, ...input.addons.map(addon => addon.addonId)]))];
       const versions = new Map<string, string>();
-      const lines = new Map<string, { itemId: string; quantityBase: string }[]>();
+      const lines = new Map<string, { itemId: string; quantityBase: string; orderTypes: string[] | null }[]>();
       if (targets.length > 0) {
         await tx.query({
           name: 'pos6-recipe-locks',
@@ -198,9 +198,10 @@ export class PgStockFromSales implements StockFromSales {
                  FROM (SELECT id FROM menu_recipe WHERE target_id = ANY($1::uuid[]) ORDER BY id) AS r`,
           values: [targets],
         });
-        for (const row of (await tx.query<{ target_id: string; version_id: string; item_id: string | null; quantity_base: string | null }>({
+        for (const row of (await tx.query<{ target_id: string; version_id: string; item_id: string | null; quantity_base: string | null;
+          order_types: string[] | null }>({
           name: 'pos6-recipes-in-force',
-          text: `SELECT r.target_id, v.id AS version_id, l.item_id, l.quantity_base::text AS quantity_base
+          text: `SELECT r.target_id, v.id AS version_id, l.item_id, l.quantity_base::text AS quantity_base, l.order_types
                  FROM menu_recipe r
                  JOIN menu_recipe_version v ON v.recipe_id = r.id AND v.status = 'ACTIVE'
                  LEFT JOIN menu_recipe_line l ON l.version_id = v.id
@@ -210,7 +211,7 @@ export class PgStockFromSales implements StockFromSales {
         })).rows) {
           versions.set(row.target_id, row.version_id);
           if (!lines.has(row.target_id)) lines.set(row.target_id, []);
-          if (row.item_id !== null) lines.get(row.target_id)!.push({ itemId: row.item_id, quantityBase: row.quantity_base! });
+          if (row.item_id !== null) lines.get(row.target_id)!.push({ itemId: row.item_id, quantityBase: row.quantity_base!, orderTypes: row.order_types });
         }
       }
       // Kinds (5.2 step 2, P6-6, P6-13) and quantities (rule 2).
@@ -230,6 +231,8 @@ export class PgStockFromSales implements StockFromSales {
         for (const part of parts) {
           if (part.versionId === null) continue;
           for (const line of lines.get(part.targetId) ?? []) {
+            // Mahir 5.1: a line limited to order types counts only for those (NULL = all); all filtered -> DEDUCTED, 0 movements.
+            if (line.orderTypes !== null && !line.orderTypes.includes(input.orderType)) continue;
             totals.set(line.itemId, (totals.get(line.itemId) ?? 0n) + toMicro(line.quantityBase) * BigInt(part.quantity * input.quantity));
           }
         }

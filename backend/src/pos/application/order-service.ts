@@ -81,7 +81,7 @@ export class OrderService {
   createOrder(context: unknown, body: unknown, keyHeader: string | string[] | undefined): Promise<OrderAnswer> {
     const auth = requirePermission(context, 'pos.order.create');
     const key = idempotencyKeyOf(keyHeader);
-    // Mahir 1.7 (contract 13 Q-2, PKQ-109): a Market Delivery order may be sent unpaid (replaces 1.3 D-6); its customer is
+    // Mahir 1.7 (contract 13 Q-2, PKQ-113): a Market Delivery order may be sent unpaid (replaces 1.3 D-6); its customer is
     // still required here and allowed credit in the order write; its bill is taken later on credit only.
     const input = requireDeliveryCustomer(createOrderSchema.parse(body));
     // PKQ-41 (6.4): a change of the charge in the cart needs pos.delivery.charge.edit.

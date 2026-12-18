@@ -127,7 +127,7 @@ describe('the reference on every type and every read (D-9; contract 6.4)', () =>
 describe('Market Delivery through the existing credit path (PKQ-104; contract 6.1, 6.2, 7)', () => {
   it('plain send 201 unpaid (1.7 Q-2); no customer 422; customer without credit 409 CREDIT_NOT_ALLOWED; cash / card / other customer 422', async () => {
     const shop = await customer();
-    // Mahir 1.7 (contract 13 Q-2, PKQ-109) replaced D-6: the plain send of a Market Delivery order is accepted, unpaid.
+    // Mahir 1.7 (contract 13 Q-2, PKQ-113) replaced D-6: the plain send of a Market Delivery order is accepted, unpaid.
     // It is received on credit at once, so the 1.3 Down check at the end of this file still meets only 1.3's own refusal.
     const plain = await createOrder('Cashier', marketOrder(shop.id));
     expect([plain.statusCode, plain.json().payment_state]).toEqual([201, 'UNPAID']);
@@ -301,7 +301,7 @@ describe('database guards and grants (contract 3)', () => {
       ['MARKET_DELIVERY', 'CAR_SERVICE'])).rows[0]).toEqual({ a: true, b: false, c: false });
   });
 
-  // Mahir 1.7 (contract 13 Q-2, PKQ-109) replaced D-6: 202612290010 dropped the deferred check, so an unpaid Market
+  // Mahir 1.7 (contract 13 Q-2, PKQ-113) replaced D-6: 202612290020 dropped the deferred check, so an unpaid Market
   // Delivery order commits; the other 1.3 guards (customer, credit-allowed, bill, hand-over) stay and are tested here.
   it('a Market Delivery order commits without its bill (the deferred check of D-6 is gone, 1.7 Q-2)', async () => {
     // The order's other deferred checks (lines, bill) are not this one's subject: the insert passes every immediate guard

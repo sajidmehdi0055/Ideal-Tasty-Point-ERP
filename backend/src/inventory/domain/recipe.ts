@@ -70,10 +70,33 @@ export const recipeRatesQuerySchema = z.object({
     .pipe(z.array(z.uuid()).min(1).max(MAX_RECIPE_LINES)),
 }).strict();
 
+/**
+ * Mahir 5.1 (docs/engineering/mahir-5.1-packing-order-type-contract.md 1.1):
+ * Inventory's own copy of the POS order-type list (POS's ORDER_TYPES in
+ * src/pos/domain/order-types.ts; a unit test keeps the two equal). Inventory
+ * never imports POS internals.
+ */
+export const RECIPE_ORDER_TYPES = ['DINE_IN', 'TAKEAWAY', 'DELIVERY', 'MARKET_DELIVERY', 'CAR_SERVICE'] as const;
+export type RecipeOrderType = typeof RECIPE_ORDER_TYPES[number];
+
+/** Sorted ("C" order, as the database) and the full set as null (= all order types). */
+export function normaliseOrderTypes(types: readonly RecipeOrderType[] | null | undefined): RecipeOrderType[] | null {
+  if (types === null || types === undefined) return null;
+  const sorted = [...types].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return sorted.length === RECIPE_ORDER_TYPES.length ? null : sorted;
+}
+
+/** 5.1 contract 1.4: absent or null = all; otherwise 1 … 5 distinct valid values; stored sorted, all five as null. */
+export const recipeLineOrderTypesSchema = z.array(z.enum(RECIPE_ORDER_TYPES)).min(1, 'order_types needs at least one order type, or null for all')
+  .max(RECIPE_ORDER_TYPES.length)
+  .refine(types => new Set(types).size === types.length, 'order_types names an order type once')
+  .nullable().optional().transform(types => normaliseOrderTypes(types));
+
 const recipeLineInput = z.object({
   item_id: idSchema,
   pack_variant_id: idSchema.nullable(),
   quantity: quantitySchema(),
+  order_types: recipeLineOrderTypesSchema,
 }).strict();
 
 export const recipeSaveSchema = z.object({
@@ -153,6 +176,8 @@ export interface RecipeLine {
   quantity: Qty;
   conversion_factor: Qty;
   quantity_base: Qty;
+  /** Mahir 5.1: the order types this line is deducted for; null = all (sorted). */
+  order_types: RecipeOrderType[] | null;
   cost?: LineCost;
 }
 
@@ -196,6 +221,9 @@ export interface RecipeLineDiff {
   after_base: Qty | null;
   before_label: string | null;
   after_label: string | null;
+  /** Mahir 5.1 (additive): the line's order types before / after (null = all, or the side is absent). */
+  before_order_types: RecipeOrderType[] | null;
+  after_order_types: RecipeOrderType[] | null;
 }
 
 export interface RecipeReview {
@@ -238,16 +266,20 @@ export function saveModeFor(role: string, everInForce: boolean): SaveMode {
   return 'NEEDS_APPROVAL';
 }
 
-/** The lines of a body equal the base's: same items, packs and quantities, in any order (3.10). */
-export function sameLines(
-  a: readonly { item_id: string; pack_variant_id: string | null; quantity: string }[],
-  b: readonly { item_id: string; pack_variant_id: string | null; quantity: string }[],
-): boolean {
+/** Two normalised order-type sets (null = all) are equal. */
+export const sameOrderTypes = (a: readonly string[] | null, b: readonly string[] | null) =>
+  a === null || b === null ? a === b : a.length === b.length && a.every((type, index) => type === b[index]);
+
+type ComparableLine = { item_id: string; pack_variant_id: string | null; quantity: string; order_types: readonly string[] | null };
+
+/** The lines of a body equal the base's: same items, packs, quantities and order types (5.1), in any order (3.10). */
+export function sameLines(a: readonly ComparableLine[], b: readonly ComparableLine[]): boolean {
   if (a.length !== b.length) return false;
   const byItem = new Map(b.map(line => [line.item_id, line]));
   return a.every(line => {
     const other = byItem.get(line.item_id);
-    return other !== undefined && other.pack_variant_id === line.pack_variant_id && sameDecimal(other.quantity, line.quantity);
+    return other !== undefined && other.pack_variant_id === line.pack_variant_id && sameDecimal(other.quantity, line.quantity)
+      && sameOrderTypes(other.order_types, line.order_types);
   });
 }
 
@@ -258,7 +290,8 @@ export const lineLabel = (line: Pick<RecipeLine, 'quantity' | 'pack_label' | 'ba
 /**
  * A version against its base (8.2 RecipeLineDiff): added (before null),
  * removed (after null), changed (another base quantity or another pack /
- * typed quantity), items in name order; unchanged items are not listed.
+ * typed quantity, or other order types, 5.1), items in name order;
+ * unchanged items are not listed.
  */
 export function diffLines(version: readonly RecipeLine[], base: readonly RecipeLine[]): RecipeLineDiff[] {
   const before = new Map(base.map(line => [line.item_id, line]));
@@ -267,12 +300,14 @@ export function diffLines(version: readonly RecipeLine[], base: readonly RecipeL
   for (const id of new Set([...before.keys(), ...after.keys()])) {
     const b = before.get(id);
     const a = after.get(id);
-    if (a && b && sameDecimal(a.quantity_base, b.quantity_base) && a.pack_variant_id === b.pack_variant_id && sameDecimal(a.quantity, b.quantity)) continue;
+    if (a && b && sameDecimal(a.quantity_base, b.quantity_base) && a.pack_variant_id === b.pack_variant_id && sameDecimal(a.quantity, b.quantity)
+      && sameOrderTypes(a.order_types, b.order_types)) continue;
     const any = (a ?? b)!;
     rows.push({
       item_id: id, item_name: any.item_name, base_uom: any.base_uom,
       before_base: b ? b.quantity_base : null, after_base: a ? a.quantity_base : null,
       before_label: b ? lineLabel(b) : null, after_label: a ? lineLabel(a) : null,
+      before_order_types: b ? b.order_types : null, after_order_types: a ? a.order_types : null,
     });
   }
   return rows.sort((x, y) => x.item_name.localeCompare(y.item_name, 'en', { sensitivity: 'base' }) || (x.item_id < y.item_id ? -1 : 1));
