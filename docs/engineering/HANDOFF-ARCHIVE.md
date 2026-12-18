@@ -1,5 +1,29 @@
 # Handoff Archive
 
+## Mahir slice 1.3 order types and reference — fast-forwarded to main d4c020a
+Date: 2026-12-17. Branch `feat/pos-counter-v2-part1` (docs e6167d4 → build 93af22e → review fix bb90a8d → screenshot fixes cd3bae7). Authority: owner PKQ-87 "Abhi, hisson mein" (thread "Redesign cashier POS screen"). Merge under AGENTS.md by the Master.
+
+
+## What
+
+- Backend: migration 202612240010_pos_order_types_reference.sql (+Down; widens order_type; 4 trigger bodies replaced, Down restores them), runtime-grants.sql, pos/domain order-types.ts (new) + schemas/live/report types, application (credit-view strips CREDIT_NOT_ALLOWED customer row without customer.view), persistence (order-write, pay-and-send, bill-write, receipt-sql, settings, start); DATABASE.md / ERROR-CODES.md regenerated; 3 new test files.
+- Frontend: features/pos/order-types.ts (new: one list, labels, colours, isDeliveryLike), CartPanel, PosPage, cart, PayDialog (credit-only mode), OrderBoard / OrderDetail / OrderHistory, KitchenSlip, Receipts, HandoverDialog, PlacesPages (Car Service switch), kitchen TicketCard, messages; tests PosOrderTypes (26), kds-order-types (2).
+- Docs: contract, Mahir screen list 1.3, PKQ-104 (CONFIRMED), design copy.
+
+## Verification
+
+Node 24, disposable PostgreSQL 16: QA full runs on 8fe68fa — backend 106 files / 1909, frontend 128 / 1457 (one flaky run in RolesPermissionsPage.test.tsx:204, untouched file); typecheck, lint, build both sides; migration fresh / re-run / Down. Probes: 6 concurrent Market Delivery Pay & Sends vs limit (2×201, 4×409, 0 deadlocks); Pay & Send vs refund-to-credit 12/12, 0 deadlocks. Fix commits re-checked: backend unit 1143, integration mahir-1.3/pos-payments/pos-approvals 78/78, frontend pos 432, full frontend 1457 (Master), build.
+
+## Independent review
+
+Money, two reviewers on 8fe68fa: QA PASS WITH NOTES (7 mutation checks), Security PASS WITH NOTES. MINORs fixed in 1cc304d / d4c020a (credit row stripped from CREDIT_NOT_ALLOWED; two-CREDIT-parts test; Market Delivery messages); combined re-check PASS (4 mutation checks). Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- Open question (default built): after a rejected over-limit approval a Market Delivery bill cannot be paid in cash/card (ask again or cancel). Owner may change later ("bad ma tabdeel kr len gay").
+- No screenshots of 1.3 in the running app; owner to check on the test copy. Car Service switch sits on the POS counters page (no settings GET).
+- Flaky frontend test RolesPermissionsPage.test.tsx:204 (indeterminate checkbox) seen once under load; backend flaky pos-approvals-postgres.test.ts:173 still open.
+
 ## Mahir slice 1.2 customer record and address book — fast-forwarded to main 4f5e409
 ## What
 

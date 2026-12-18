@@ -144,6 +144,8 @@ export interface KdsTicket {
   waiter_name: string | null; covers: number | null;
   /** Mahir 1.5 (5.3, D-6): the order's kitchen remark, else null (never the bill remark). */
   kitchen_remark: string | null;
+  /** Mahir 2.1 (PKQ-107): the order's customer name (null for dine-in) and the name of the user who took the order. */
+  customer_name: string | null; taken_by_name: string;
   department_id: string; department_name: string; batch_no: number;
   status: TicketStatus; order_done: boolean; sent_at: string; ready_at: string | null;
   /** POS-5 (10.2): an unseen cancellation on one of its lines. */

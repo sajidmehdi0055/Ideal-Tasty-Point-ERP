@@ -79,7 +79,8 @@ describe('KDS_TICKET live row with the order kitchen remark (Mahir 1.5 5.4)', ()
   });
   const ticket = (lines: KdsTicketLine[], remark: string | null): KdsTicket => ({
     id: uuid, order_id: uuid, order_number: 999999999999, token_no: 2147483647, order_type: 'MARKET_DELIVERY', order_reference: three(30),
-    table_name: three(40), waiter_name: three(40), covers: 99, kitchen_remark: remark, department_id: uuid, department_name: three(60), batch_no: 99,
+    table_name: three(40), waiter_name: three(40), covers: 99, kitchen_remark: remark,
+    customer_name: three(60), taken_by_name: three(100), department_id: uuid, department_name: three(60), batch_no: 99,
     status: 'NEW', order_done: false, sent_at: iso, ready_at: iso, cancel_alert: true, lines, live_version: '9223372036854775807',
   });
 
