@@ -210,7 +210,7 @@ describe('Ready and take back (contract 11.4, 12.1)', () => {
     const answer = deferred<Response>();
     const { calls } = setup(kdsBoard(), { 'POST /api/kds/tickets/ticket-1/ready': () => answer.promise });
     await renderStation();
-    await userEvent.click(screen.getByRole('button', { name: 'READY: Token 23' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Prepared: Token 23' }));
 
     // At once: out of the grid, in the Ready strip (pending), before the server answered.
     expect(within(openRegion()).queryByRole('article')).not.toBeInTheDocument();
@@ -230,7 +230,7 @@ describe('Ready and take back (contract 11.4, 12.1)', () => {
         json(kdsTicket({ status: 'READY', ready_at: SERVER_TIME, live_version: '11', lines: kdsTicket().lines!.map(line => ({ ...line, status: 'READY' })) })),
     });
     await renderStation();
-    await userEvent.click(screen.getByRole('button', { name: 'READY: Token 23' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Prepared: Token 23' }));
     await waitFor(() => expect(within(readyRegion()).getByText('Token 23').closest('li')).toHaveAttribute('data-pending', 'false'));
     expect(within(openRegion()).queryByRole('article')).not.toBeInTheDocument();
   });
@@ -303,7 +303,7 @@ describe('Ready and take back (contract 11.4, 12.1)', () => {
       },
     });
     await renderStation();
-    await userEvent.click(screen.getByRole('button', { name: 'READY: Token 23' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Prepared: Token 23' }));
     await waitFor(() => expect(calls('POST', '/api/kds/tickets/ticket-1/ready')).toHaveLength(1));
     expect(within(readyRegion()).getByText('Token 23').closest('li')).toHaveAttribute('data-pending', 'true');
     await act(() => vi.advanceTimersByTimeAsync(RATE_LIMIT_RETRY_MS));
@@ -316,7 +316,7 @@ describe('Ready and take back (contract 11.4, 12.1)', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     setup(kdsBoard(), { 'POST /api/kds/tickets/ticket-1/ready': () => apiError(429, 'KDS_RATE_LIMITED') });
     await renderStation();
-    await userEvent.click(screen.getByRole('button', { name: 'READY: Token 23' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Prepared: Token 23' }));
     await act(() => vi.advanceTimersByTimeAsync(RATE_LIMIT_RETRY_MS + 100));
     expect(await screen.findByRole('alert')).toHaveTextContent('Too many taps at once.');
     expect(within(openRegion()).getByRole('article', { name: /^Token 23,/ })).toBeInTheDocument();
@@ -328,7 +328,7 @@ describe('Ready and take back (contract 11.4, 12.1)', () => {
       'GET /api/kds/tickets/ticket-1': () => json(kdsTicket({ status: 'READY', ready_at: SERVER_TIME, order_done: true, live_version: '15' })),
     });
     await renderStation();
-    await userEvent.click(screen.getByRole('button', { name: 'READY: Token 23' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Prepared: Token 23' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('already handed over');
     await waitFor(() => expect(screen.queryByText('Token 23')).not.toBeInTheDocument());
     expect(calls('GET', '/api/kds/tickets/ticket-1')).toHaveLength(1);

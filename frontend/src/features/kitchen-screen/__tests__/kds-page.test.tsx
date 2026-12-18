@@ -102,7 +102,8 @@ describe('KdsPage (/kds)', () => {
     routes();
     renderWithAuth(<KdsPage />, { role: 'MANAGER', permissions: ['kds.ticket.view'] });
     const card = await screen.findByRole('article', { name: /^Token 23,/ });
-    expect(within(card).queryByRole('button')).not.toBeInTheDocument();
+    // Mahir 2.1 (K-4): only the read-only History / Items popups; no Prepared, no line taps.
+    expect(within(card).getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual(['History: Token 23', 'Items: Token 23']);
   });
 
   it('without kds.ticket.view: no access, no request', async () => {

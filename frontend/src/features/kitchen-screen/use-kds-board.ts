@@ -277,6 +277,11 @@ export function useBoardLists(store: KdsBoardStore): BoardLists {
   return useSyncExternalStore(store.subscribeLists, store.getLists, store.getLists);
 }
 
+/** Mahir 2.1 (K-2): changes with any ticket (read the cards with `store.getView`). */
+export function useBoardVersion(store: KdsBoardStore): number {
+  return useSyncExternalStore(store.subscribeAny, store.getVersion, store.getVersion);
+}
+
 export function useBoardMeta(store: KdsBoardStore): BoardMeta {
   return useSyncExternalStore(store.subscribeMeta, store.getMeta, store.getMeta);
 }
