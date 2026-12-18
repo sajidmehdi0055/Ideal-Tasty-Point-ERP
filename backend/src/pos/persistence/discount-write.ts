@@ -14,8 +14,8 @@ import { appendMoneyAudit } from './money-audit.js';
 import { publishOrderRow } from './order-publish.js';
 import { readOrder } from './order-sql.js';
 import {
-  activeDiscountOf, alreadyHandedOver, approvalPending, claimActionRetry, creditApprovalPending, insertActionRetry, lockOrder, mapPos5Race,
-  orderAlreadyPaid, orderCancelled, orderOfBranch, shareOpenDay, type LockedOrder, type RetryKey,
+  activeDiscountOf, alreadyHandedOver, approvalPending, claimActionRetry, creditApprovalPending, findActionRetry, insertActionRetry, lockOrder, mapPos5Race,
+  orderAlreadyPaid, orderCancelled, orderOfBranch, shareOpenDay, type LockedOrder, type RetryKey, type StoredAction,
 } from './pos5-common.js';
 import {
   billTotalOf, karachiClock, newestUnpaidPrint, publicRequest, readApprovalRequests, readBillState, readDiscount, readOrderFigures, rupees,
@@ -79,6 +79,8 @@ export async function checkDiscount(client: PoolClient, auth: AuthContext, order
 export async function applyDiscount(client: PoolClient, auth: AuthContext, input: {
   order: Pick<LockedOrder, 'id' | 'order_number'>; target: DiscountTarget; baseAmount: string; amount: string; reason: string;
   requestedBy: string; approvedBy: string | null; request: { id: string; number: number } | null; print: UnpaidBillPrinted | null; ack: boolean;
+  /** Mahir 1.8 (B-7): approved at the counter with the approver's password (no request). */
+  counter?: boolean;
 }): Promise<string> {
   const id = randomUUID();
   await client.query({
@@ -94,6 +96,7 @@ export async function applyDiscount(client: PoolClient, auth: AuthContext, input
       order_id: input.order.id, order_number: input.order.order_number, line_id: input.target.line_id, kind: input.target.kind, value: input.target.value,
       base_amount: input.baseAmount, amount: input.amount, reason: input.reason, requested_by: input.requestedBy, approved_by: input.approvedBy,
       approval_request_number: input.request?.number ?? null,
+      ...(input.counter ? { approved_at_counter: true } : {}),
       ...(input.print ? { unpaid_bill_printed: input.print, printed_bill_ack: input.ack } : {}),
     },
   });
@@ -103,6 +106,26 @@ export async function applyDiscount(client: PoolClient, auth: AuthContext, input
 export type DiscountAnswer =
   | { status: 201; discount: Discount; order: PosOrderFull; replay: boolean }
   | { status: 202; approval_request: ApprovalRequest; order: PosOrderFull; replay: boolean };
+
+/**
+ * Mahir 1.8 (B-6, contract 6 step 3): the stored answer of this key and hash,
+ * read-only (no advisory lock, nothing written), or null when the key is new;
+ * another hash -> 409 IDEMPOTENCY_CONFLICT. A counter discount replays without
+ * the approver's password.
+ */
+export async function findDiscountReplay(pool: Pool, auth: AuthContext, orderId: string, retry: RetryKey): Promise<DiscountAnswer | null> {
+  return withRetriedTransaction(pool, async client => {
+    const stored = await findActionRetry(client, auth, retry);
+    if (!stored) return null;
+    return discountReplay(client, auth, orderId, stored);
+  });
+}
+
+async function discountReplay(client: PoolClient, auth: AuthContext, orderId: string, stored: StoredAction): Promise<DiscountAnswer> {
+  const replay = await replayAction(client, auth, orderId, stored);
+  if (replay.status === 202) return replay;
+  return { status: 201, discount: (await readDiscount(client, orderId, stored.discount_id!))!, order: replay.order, replay: true };
+}
 
 /** Replay (6.1): the stored result in its current state. */
 export async function replayAction(client: PoolClient, auth: AuthContext, orderId: string, stored: { discount_id?: string | null; approval_request_id: string | null }) {
@@ -114,15 +137,18 @@ export async function replayAction(client: PoolClient, auth: AuthContext, orderI
   return { status: 201 as const, order, replay: true, discountId: stored.discount_id ?? null };
 }
 
+/**
+ * How a discount is given: DIRECT (a holder of pos.discount.approve), REQUEST
+ * (an approval request), or COUNTER (Mahir 1.8: a Cashier's discount approved
+ * at the counter by `approvedBy`, whose password Identity has just checked).
+ */
+export type DiscountMode = 'DIRECT' | 'REQUEST' | { counter: string };
+
 /** 6.4.0 POST /api/pos/orders/:id/discounts (2.4 "Discount"). */
-export async function giveDiscount(pool: Pool, auth: AuthContext, orderId: string, body: DiscountBody, retry: RetryKey, mode: 'DIRECT' | 'REQUEST'): Promise<DiscountAnswer> {
+export async function giveDiscount(pool: Pool, auth: AuthContext, orderId: string, body: Omit<DiscountBody, 'approver'>, retry: RetryKey, mode: DiscountMode): Promise<DiscountAnswer> {
   return mapPos5Race(pool, () => withRetriedTransaction(pool, async client => {
     const stored = await claimActionRetry(client, auth, retry);
-    if (stored) {
-      const replay = await replayAction(client, auth, orderId, stored);
-      if (replay.status === 202) return replay;
-      return { status: 201, discount: (await readDiscount(client, orderId, stored.discount_id!))!, order: replay.order, replay: true };
-    }
+    if (stored) return discountReplay(client, auth, orderId, stored);
     await orderOfBranch(client, auth.branchId, orderId);
     if (mode === 'REQUEST') await shareOpenDay(client, auth.branchId);
     const order = await lockOrder(client, auth.branchId, orderId);
@@ -133,11 +159,13 @@ export async function giveDiscount(pool: Pool, auth: AuthContext, orderId: strin
         base_amount: checked.baseAmount, amount: checked.amount, figures: await readOrderFigures(client, orderId),
       });
     }
-    if (mode === 'DIRECT') {
+    if (mode !== 'REQUEST') {
+      // Mahir 1.8 (D-6): a counter approval is a direct act, so the same unpaid-bill acknowledgement.
       if (checked.print && body.printed_bill_ack !== true) throw unpaidBillPrinted(checked.print);
+      const approvedBy = mode === 'DIRECT' ? null : mode.counter;
       const id = await applyDiscount(client, auth, {
-        order, target, baseAmount: checked.baseAmount, amount: checked.amount, reason: body.reason, requestedBy: auth.userId, approvedBy: null,
-        request: null, print: checked.print, ack: body.printed_bill_ack === true,
+        order, target, baseAmount: checked.baseAmount, amount: checked.amount, reason: body.reason, requestedBy: auth.userId, approvedBy,
+        request: null, print: checked.print, ack: body.printed_bill_ack === true, counter: approvedBy !== null,
       });
       await insertActionRetry(client, auth, retry, 'DISCOUNT', { discount_id: id });
       await publishOrderRow(client, auth.branchId, orderId);
@@ -194,9 +222,11 @@ export async function removeDiscount(pool: Pool, auth: AuthContext, discountId: 
  * POS-5 (5.2, O-17): an order discount given with the order (Send / Pay &
  * Send) by a holder of pos.discount.approve, right after the order insert in
  * the same transaction (the order is new: nothing cancelled, no print).
+ * Mahir 1.8 (D-3): or by a Cashier, approved at the counter by `approvedBy`.
  */
 export async function applyCreateDiscount(client: PoolClient, auth: AuthContext, input: {
   orderId: string; itemsTotal: string; orderNumber: number; discount: { kind: 'AMOUNT' | 'PERCENT'; value: string; reason: string; expected_amount: string };
+  approvedBy: string | null;
 }): Promise<Discount> {
   markRecordLocked(client, 'POS_ORDER', input.orderId);
   const base = input.itemsTotal;
@@ -212,7 +242,8 @@ export async function applyCreateDiscount(client: PoolClient, auth: AuthContext,
   }
   const id = await applyDiscount(client, auth, {
     order: { id: input.orderId, order_number: input.orderNumber }, target: { line_id: null, kind: input.discount.kind, value: input.discount.value },
-    baseAmount: base, amount, reason: input.discount.reason, requestedBy: auth.userId, approvedBy: null, request: null, print: null, ack: false,
+    baseAmount: base, amount, reason: input.discount.reason, requestedBy: auth.userId, approvedBy: input.approvedBy, request: null, print: null, ack: false,
+    counter: input.approvedBy !== null,
   });
   return (await readDiscount(client, input.orderId, id))!;
 }

@@ -3,6 +3,10 @@ import { cursorParam, limitParam, PAGE_DEFAULT_LIMIT, timestampText } from '../.
 import { jsonbTextBytes } from './order-live.js';
 import { moneyPositive, moneyZero, optionalNote, requiredNote } from './pay-schemas.js';
 import { idSchema, noRefused, paisa, refusedMessage } from './schemas.js';
+import { approverSchema } from './order-schemas.js';
+
+/** Mahir 1.8 (contract 6, B-3): defined with the order schemas (import order), used here for the discount route too. */
+export { approverSchema, withoutApproverPassword, type ApproverInput } from './order-schemas.js';
 
 /**
  * Request schemas of POS-5 (docs/engineering/pos-5-contract.md 6.1 – 6.16).
@@ -38,6 +42,8 @@ export const discountSchema = z.object({
   reason,
   expected_amount: moneyZero,
   printed_bill_ack: z.boolean().optional(),
+  /** Mahir 1.8 (D-2): a Cashier's discount approved at the counter by the approver typing his password (mode COUNTER). */
+  approver: approverSchema.optional(),
 }).strict().superRefine((value, ctx) => {
   if (value.kind === 'PERCENT' && paisa(value.value) > 10_000n) ctx.addIssue({ code: 'custom', path: ['value'], message: 'A percent is 0.01 … 100.00' });
   if (value.kind === 'AMOUNT' && paisa(value.value) > 10_000_000n) ctx.addIssue({ code: 'custom', path: ['value'], message: 'An amount is at most 100000.00' });

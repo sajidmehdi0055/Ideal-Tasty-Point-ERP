@@ -13,7 +13,7 @@ import {
   collect, createCustomer, customerDetail, customerLedger, listCustomers, openingBalance, updateCustomer,
 } from './customer-store.js';
 import { addAddress, createCounterCustomer, customerHistory, listAddresses, lookupCustomers, updateAddress } from './customer-address-store.js';
-import { getBill, orderBill, payAndSend, payLater, reprintBill, unpaidOrders } from './pay-and-send.js';
+import { findPayAndSendReplay, getBill, orderBill, payAndSend, payLater, reprintBill, unpaidOrders } from './pay-and-send.js';
 import { mapMenuRace } from './pg-pos-order-repository.js';
 import { cashEntry, closeShift, currentShift, getShift, listShifts, openShift, reviewShift } from './shift-sql.js';
 
@@ -21,9 +21,10 @@ import { cashEntry, closeShift, currentShift, getShift, listShifts, openShift, r
 export class PgPosPaymentRepository implements PosPaymentRepository {
   constructor(private readonly pool: Pool) {}
 
-  payAndSend(body: { order: CreateOrderInput; payment: PaymentInput }, retry: RetryKey, auth: AuthContext) {
-    return payAndSend(this.pool, auth, body, retry, work => mapMenuRace(this.pool, auth.branchId, work));
+  payAndSend(body: { order: CreateOrderInput; payment: PaymentInput }, retry: RetryKey, auth: AuthContext, approvedBy: string | null = null) {
+    return payAndSend(this.pool, auth, body, retry, work => mapMenuRace(this.pool, auth.branchId, work), approvedBy);
   }
+  findPayAndSendReplay(retry: RetryKey, auth: AuthContext) { return findPayAndSendReplay(this.pool, auth, retry); }
   payLater(orderId: string, payment: PaymentInput, retry: RetryKey, auth: AuthContext) { return payLater(this.pool, auth, orderId, payment, retry); }
   orderBill(orderId: string, auth: AuthContext) { return orderBill(this.pool, auth, orderId); }
   getBill(id: string, auth: AuthContext) { return getBill(this.pool, auth, id); }

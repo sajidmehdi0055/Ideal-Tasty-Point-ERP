@@ -3,6 +3,7 @@ import { cursorParam, limitParam, PAGE_DEFAULT_LIMIT, searchParam, timestampText
 import { AppError } from '../../errors.js';
 import { idSchema, normaliseMoney } from './schemas.js';
 import { isDeliveryLike, ORDER_TYPES } from './order-types.js';
+import { loginPasswordSchema, loginUsernameSchema } from '../../identity/domain/user.js';
 
 export { stripVariationSelectors, freeText } from '../../platform/text/plain-text.js';
 import { codePoints, freeText } from '../../platform/text/plain-text.js';
@@ -11,6 +12,39 @@ import { codePoints, freeText } from '../../platform/text/plain-text.js';
  * Request schemas of POS-2 (docs/engineering/pos-2-contract.md 6.1, 6.4 –
  * 6.11). Every object is strict (unknown property -> 400 VALIDATION_ERROR).
  */
+
+/**
+ * Mahir 1.8 (mahir-1.8-discount-popup-contract.md 6): the approver a Cashier's
+ * discount names — the login's user name and password fields. The password may
+ * be left out only to replay a request already done (step 3 of 6); it is never
+ * stored, logged or hashed into the retry row (withoutApproverPassword). Kept
+ * here, not in approval-schemas.ts, because that file imports pay-schemas.ts,
+ * which imports this one.
+ */
+export const approverSchema = z.object({
+  username: loginUsernameSchema,
+  password: loginPasswordSchema.optional(),
+}).strict();
+export type ApproverInput = z.infer<typeof approverSchema>;
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * A deep copy of a request body without `approver.password` and
+ * `discount.approver.password` (S-4): the request hash of a discount, a create
+ * or a Pay & Send is computed over this, so the stored row never depends on
+ * the password and a retry without it replays.
+ */
+export function withoutApproverPassword(raw: unknown): unknown {
+  if (!isRecord(raw)) return raw;
+  const copy = structuredClone(raw);
+  const strip = (holder: unknown) => {
+    if (isRecord(holder) && isRecord(holder.approver)) delete holder.approver.password;
+  };
+  strip(copy);
+  strip(copy.discount);
+  return copy;
+}
 
 const optionalText = (max: number, field: string) => freeText(max, field).nullable().optional();
 /** The phone as typed, trimmed; empty -> null. */
@@ -119,8 +153,9 @@ export const createOrderSchema = z.object({
       .transform(value => value as string),
   }).strict().optional(),
   /**
-   * POS-5 (pos-5-contract.md 5.2, O-17): an order discount given with the order, only by a holder of
-   * pos.discount.approve (a Cashier asks after Send); written right after the order insert.
+   * POS-5 (pos-5-contract.md 5.2, O-17): an order discount given with the order by a holder of
+   * pos.discount.approve; written right after the order insert. Mahir 1.8 (D-3): a Cashier (pos.discount.request)
+   * gives it with an approver's user name and password typed at Send / Pay & Send (`approver`).
    */
   discount: z.object({
     kind: z.enum(['AMOUNT', 'PERCENT']),
@@ -128,6 +163,7 @@ export const createOrderSchema = z.object({
     reason: freeText(200, 'Reason').refine(value => value !== null && codePoints(value) >= 3 && codePoints(value) <= 200, 'Reason: 3 … 200 characters')
       .transform(value => value as string),
     expected_amount: shownMoney,
+    approver: approverSchema.optional(),
   }).strict().superRefine((value, ctx) => {
     const [whole, fraction = ''] = value.value.split('.');
     const hundredths = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));

@@ -226,6 +226,9 @@ export function buildApp(options: AppOptions) {
       method, route, reason)
     : Promise.resolve();
   const authProvider = remembered.provider;
+  // Mahir 1.8 (mahir-1.8-discount-popup-contract.md 7): the approver check of the counter discount, only with the real
+  // identity (an app with an injected test provider answers 503 APPROVER_CHECK_UNAVAILABLE on that path).
+  const approverVerifier = identity ? identity.verifyApprover : undefined;
   const services = {
     items: new ItemService(options.repository),
     uoms: new UomService(options.uomRepository),
@@ -272,7 +275,7 @@ export function buildApp(options: AppOptions) {
     registerPosRoutes(app, options.posRepository, authProvider);
   }
   if (options.posOrderRepository) {
-    registerPosOrderRoutes(app, options.posOrderRepository, authProvider, stationRefusal);
+    registerPosOrderRoutes(app, options.posOrderRepository, authProvider, stationRefusal, approverVerifier);
   }
   if (options.posRiderRepository) {
     registerPosRiderRoutes(app, options.posRiderRepository, authProvider);
@@ -281,10 +284,10 @@ export function buildApp(options: AppOptions) {
     registerPosDraftRoutes(app, options.posDraftRepository, authProvider);
   }
   if (options.posApprovalRepository) {
-    registerPosApprovalRoutes(app, options.posApprovalRepository, authProvider);
+    registerPosApprovalRoutes(app, options.posApprovalRepository, authProvider, approverVerifier);
   }
   if (options.posPaymentRepository) {
-    registerPosPaymentRoutes(app, options.posPaymentRepository, authProvider);
+    registerPosPaymentRoutes(app, options.posPaymentRepository, authProvider, approverVerifier);
   }
   if (options.importRepository) {
     registerImportRoutes(app, new ImportService(options.importRepository, services), authProvider);

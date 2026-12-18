@@ -29,6 +29,11 @@ export async function claimActionRetry(client: Db, auth: AuthContext, retry: Ret
   await client.query({
     name: 'pos5-action-lock', text: 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', values: [`pos-action:${auth.branchId}:${auth.userId}:${retry.key}`],
   });
+  return findActionRetry(client, auth, retry);
+}
+
+/** Mahir 1.8 (B-6): the stored result of (branch, user, key), read-only (no lock); another body -> 409 IDEMPOTENCY_CONFLICT. */
+export async function findActionRetry(client: Db, auth: AuthContext, retry: RetryKey): Promise<StoredAction | null> {
   const stored = (await client.query<StoredAction & { request_hash: string }>({
     name: 'pos5-action-read',
     text: `SELECT request_hash, discount_id, cancellation_id, refund_id, writeoff_id, approval_request_id FROM pos_action_request

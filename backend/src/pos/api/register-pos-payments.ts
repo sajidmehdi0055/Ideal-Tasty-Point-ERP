@@ -8,6 +8,8 @@ import type { PosPaymentRepository } from '../application/payment-repository.js'
 import { PaymentService } from '../application/payment-service.js';
 import { ShiftService } from '../application/shift-service.js';
 import { MENU_VERSION_HEADER } from './register-pos.js';
+import type { ApproverVerifier } from '../application/approver-port.js';
+import { requestMeta } from '../../identity/api/auth-routes.js';
 
 type IdParams = { Params: { id: string } };
 const REPLAY_HEADER = 'idempotent-replay';
@@ -18,7 +20,9 @@ const NOT_REVIEWED_HEADER = 'x-not-reviewed-count';
  * route: nothing of POS-3 is ever deleted. A STATION is refused by the POS-2
  * route guard on every one of them (only /api/kds/* is open to it).
  */
-export function registerPosPaymentRoutes(app: FastifyInstance, repository: PosPaymentRepository, authProvider: AuthContextProvider) {
+export function registerPosPaymentRoutes(
+  app: FastifyInstance, repository: PosPaymentRepository, authProvider: AuthContextProvider, verifier?: ApproverVerifier,
+) {
   const payments = new PaymentService(repository);
   const shifts = new ShiftService(repository);
   const customers = new CustomerService(repository);
@@ -29,7 +33,7 @@ export function registerPosPaymentRoutes(app: FastifyInstance, repository: PosPa
 
   /* Pay & Send (6.4) and pay later (6.5). */
   app.post('/api/pos/orders/pay-and-send', async (request, reply) => {
-    const answer = await payments.payAndSend(await auth(request), request.body, request.headers['idempotency-key']);
+    const answer = await payments.payAndSend(await auth(request), request.body, request.headers['idempotency-key'], { verifier, meta: requestMeta(request) });
     reply.code(201).header(MENU_VERSION_HEADER, answer.menuVersion);
     replayed(reply, answer.replay);
     return reply.send({ order: answer.order, bill: answer.bill, receipt: answer.receipt, ...(answer.credit_request ? { credit_request: answer.credit_request } : {}) });

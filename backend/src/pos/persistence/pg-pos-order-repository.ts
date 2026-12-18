@@ -34,7 +34,7 @@ import { appendMenuAudit } from './menu-audit.js';
 import { currentMenuVersion } from './menu-version.js';
 import { menuWrite, Unchanged } from './menu-write.js';
 import {
-  addLinesInTransaction, appendOrderAudit, appendTicketAudit, claimRetryIdentity, consumeReadyLines, createOrderInTransaction, lockOrderTickets,
+  addLinesInTransaction, appendOrderAudit, appendTicketAudit, claimRetryIdentity, consumeReadyLines, createOrderInTransaction, findRetryIdentity, lockOrderTickets,
   markDoneInTransaction, openTicketsOf, orderTypeOff, reverseTakenBackLines, waiterInactive, withVersions, type CreatedOrder,
 } from './order-write.js';
 import {
@@ -445,9 +445,24 @@ export class PgPosOrderRepository implements PosOrderRepository {
   /* ---------- orders (6.5 – 6.8) ---------- */
 
   /** The unit of work of 6.5 (12.4): idempotency lock -> createOrderInTransaction -> appendPosChanges -> COMMIT. */
-  async createOrder(body: CreateOrderInput, retry: { key: string; hash: string }, auth: AuthContext): Promise<OrderAnswer> {
+  async createOrder(body: CreateOrderInput, retry: { key: string; hash: string }, auth: AuthContext, approvedBy: string | null = null): Promise<OrderAnswer> {
     return mapDeliveryAreaRace(this.pool, auth.branchId, body.delivery_area_id,
-      () => this.orderUnitOfWork(auth, retry, client => createOrderInTransaction(client, { body, retry }, auth)));
+      () => this.orderUnitOfWork(auth, retry, client => createOrderInTransaction(client, { body, retry, approvedBy }, auth)));
+  }
+
+  /** Mahir 1.8 (B-6): the stored answer of this key and hash, read-only, or null (another hash: 409 IDEMPOTENCY_CONFLICT). */
+  async findCreateReplay(retry: { key: string; hash: string }, auth: AuthContext): Promise<OrderAnswer | null> {
+    return withRetriedTransaction(this.pool, async client => {
+      const stored = await findRetryIdentity(client, auth, retry);
+      return stored ? this.replayOrder(client, auth, stored) : null;
+    });
+  }
+
+  private async replayOrder(client: PoolClient, auth: AuthContext, orderId: string): Promise<OrderAnswer> {
+    // Replay: the stored order's current detail; no write, no event.
+    const order = await readOrder(client, auth.branchId, orderId);
+    if (!order) throw orderNotFound();
+    return { order, menuVersion: await currentMenuVersion(client, auth.branchId), replay: true };
   }
 
   async addLines(orderId: string, body: AddLinesInput, retry: { key: string; hash: string }, auth: AuthContext): Promise<OrderAnswer> {
@@ -457,12 +472,7 @@ export class PgPosOrderRepository implements PosOrderRepository {
   private async orderUnitOfWork(auth: AuthContext, retry: { key: string; hash: string }, body: (client: PoolClient) => Promise<CreatedOrder>): Promise<OrderAnswer> {
     return mapMenuRace(this.pool, auth.branchId, () => withRetriedTransaction(this.pool, async client => {
       const stored = await claimRetryIdentity(client, auth, retry);
-      if (stored) {
-        // Replay: the stored order's current detail; no write, no event.
-        const order = await readOrder(client, auth.branchId, stored);
-        if (!order) throw orderNotFound();
-        return { order, menuVersion: await currentMenuVersion(client, auth.branchId), replay: true };
-      }
+      if (stored) return this.replayOrder(client, auth, stored);
       const created = await body(client);
       const versions = await publish(client, auth.branchId, [created.live.order], created.live.tickets);
       const answer = withVersions(created, versions);

@@ -36,6 +36,12 @@ export class SlidingWindowLimiter {
     return allowed;
   }
 
+  /** Read-only: would `hit` allow `key` now? Records nothing (Mahir 1.8 S-5: failures are counted, the check before is not). */
+  peek(key: string): boolean {
+    const at = this.now();
+    return (this.hits.get(key)?.times ?? []).filter(time => at - time < this.windowMs).length < this.limit;
+  }
+
   get size(): number {
     return this.hits.size;
   }

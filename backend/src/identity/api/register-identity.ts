@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { AuthContext, AuthContextProvider } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
-import { AuthService, type ResolvedSession } from '../application/auth-service.js';
+import { AuthService, type ApproverCheck, type RequestMeta, type ResolvedSession, type VerifiedApprover } from '../application/auth-service.js';
 import type { IdentityRepository } from '../application/identity-repository.js';
 import { UserService } from '../application/user-service.js';
 import { PermissionService } from '../application/permission-service.js';
@@ -50,6 +50,8 @@ export interface RegisteredIdentity {
   sessionById: (sessionId: string) => Promise<{ ok: true; context: AuthContext } | { ok: false }>;
   /** The standard lifetimes an approval phone falls back to. */
   standard: { idleMinutes: number; maxHours: number };
+  /** Mahir 1.8 (mahir-1.8-discount-popup-contract.md 7): an approver's password checked on the caller's screen; no session or token. */
+  verifyApprover: (check: ApproverCheck, meta: RequestMeta) => Promise<VerifiedApprover>;
 }
 
 /**
@@ -130,5 +132,6 @@ export function registerIdentity(app: FastifyInstance, options: IdentityOptions)
   return {
     provider, resolveSession, stationRefusals, streamAuth, sessionOf, sessionById,
     standard: { idleMinutes: options.config.sessionIdleMinutes, maxHours: options.config.sessionMaxHours },
+    verifyApprover: (check, meta) => auth.verifyApprover(check, meta),
   };
 }

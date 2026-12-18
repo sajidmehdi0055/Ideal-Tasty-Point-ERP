@@ -39,7 +39,10 @@ export interface PosOrderRepository {
   /** POS-6 (pos-6-contract.md 7.3): the day-close count reminder; names and count states only, never a quantity. */
   departmentCounts(dayId: string, auth: AuthContext): Promise<DepartmentCounts>;
 
-  createOrder(body: CreateOrderInput, retry: { key: string; hash: string }, auth: AuthContext): Promise<OrderAnswer>;
+  /** `approvedBy`: Mahir 1.8, the approver of a Cashier's order discount, checked by Identity before the call. */
+  createOrder(body: CreateOrderInput, retry: { key: string; hash: string }, auth: AuthContext, approvedBy?: string | null): Promise<OrderAnswer>;
+  /** Mahir 1.8 (B-6): the stored answer of this key and hash, read-only, or null. */
+  findCreateReplay(retry: { key: string; hash: string }, auth: AuthContext): Promise<OrderAnswer | null>;
   addLines(orderId: string, body: AddLinesInput, retry: { key: string; hash: string }, auth: AuthContext): Promise<OrderAnswer>;
   done(orderId: string, confirmNotReady: boolean, auth: AuthContext): Promise<PosOrder>;
   listOrders(query: OrdersQuery, auth: AuthContext): Promise<Page<PosOrderRow>>;

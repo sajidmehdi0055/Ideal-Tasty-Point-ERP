@@ -3,6 +3,8 @@ import type { AuthContextProvider } from '../../auth/context.js';
 import { sendPage } from '../../inventory/api/paging-reply.js';
 import { ApprovalService } from '../application/approval-service.js';
 import type { PosApprovalRepository } from '../persistence/pg-pos-approval-repository.js';
+import type { ApproverVerifier } from '../application/approver-port.js';
+import { requestMeta } from '../../identity/api/auth-routes.js';
 
 type IdParams = { Params: { id: string } };
 const REPLAY_HEADER = 'idempotent-replay';
@@ -14,7 +16,9 @@ const REPLAY_HEADER = 'idempotent-replay';
  * of POS-5 is ever deleted. A STATION is refused by the route guard on every
  * one of them (its two POS-5 routes are under /api/kds, register-pos-orders.ts).
  */
-export function registerPosApprovalRoutes(app: FastifyInstance, repository: PosApprovalRepository, authProvider: AuthContextProvider) {
+export function registerPosApprovalRoutes(
+  app: FastifyInstance, repository: PosApprovalRepository, authProvider: AuthContextProvider, verifier?: ApproverVerifier,
+) {
   const service = new ApprovalService(repository);
   const auth = (request: FastifyRequest) => authProvider(request);
   /** 201 (done) or 202 (asked), and Idempotent-Replay on a replay (6.1). */
@@ -26,7 +30,8 @@ export function registerPosApprovalRoutes(app: FastifyInstance, repository: PosA
 
   /* Discounts (6.4), cancellations (6.5), refunds (6.6). */
   app.post<IdParams>('/api/pos/orders/:id/discounts', async (request, reply) =>
-    send(reply, await service.discount(await auth(request), request.params.id, request.body, request.headers['idempotency-key'])));
+    send(reply, await service.discount(await auth(request), request.params.id, request.body, request.headers['idempotency-key'],
+      { verifier, meta: requestMeta(request) })));
   app.post<IdParams>('/api/pos/discounts/:id/remove', async request => service.removeDiscount(await auth(request), request.params.id, request.body));
   app.post<IdParams>('/api/pos/orders/:id/cancellations', async (request, reply) =>
     send(reply, await service.cancel(await auth(request), request.params.id, request.body, request.headers['idempotency-key'])));

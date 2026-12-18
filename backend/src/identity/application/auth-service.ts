@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
+import { OncePerWindow, SlidingWindowLimiter } from '../../http/session-rate-limit.js';
 import type { IdentityConfig } from '../config.js';
 import { signAccessToken, verifyAccessToken } from '../crypto/jwt.js';
 import { hashPassword, verifyDummy, verifyPassword } from '../crypto/password.js';
@@ -101,19 +102,56 @@ interface FailedAttempt {
   reason: 'WRONG_PASSWORD' | 'WRONG_CURRENT_PASSWORD';
   actor: AuditActor | null;
   usernameAttempted: string | null;
-  source: 'login' | 'change-password';
+  source: 'login' | 'change-password' | 'counter-approval';
   /** When the attempt sets the lock, also end every session of the user. */
   revokeSessionsOnLock: boolean;
+  /** Extra audit details (the counter approval's purpose and order). */
+  details?: Record<string, unknown>;
+}
+
+/**
+ * Mahir 1.8 (docs/engineering/mahir-1.8-discount-popup-contract.md 4, 7): an
+ * approver's user name and password typed on the caller's screen. The password
+ * lives only in this object for the length of one check.
+ */
+export interface ApproverCheck {
+  caller: AuthContext;
+  username: string;
+  password: string;
+  permission: 'pos.discount.approve';
+  purpose: 'DISCOUNT';
+  orderId: string | null;
+}
+export interface VerifiedApprover { id: string; display_name: string }
+
+/** S-3: one answer for every refusal except a locked account, so a user name cannot be probed. Never 401 (the browser would sign the caller out). */
+function approverNotAccepted(): AppError {
+  return new AppError(403, 'APPROVER_NOT_ACCEPTED', 'The user name or password is wrong, or this user may not approve a discount');
+}
+function approverLocked(lockedUntil: Date): AppError {
+  return new AppError(423, 'APPROVER_LOCKED', 'Too many wrong passwords; this account is locked for now', { locked_until: lockedUntil.toISOString() });
+}
+function approverTooManyTries(): AppError {
+  return new AppError(429, 'APPROVER_TOO_MANY_TRIES', 'Too many wrong approver tries from this login; wait a little and try again');
 }
 
 export class AuthService {
+  /** S-5: failed approver checks per calling user, with the login lock's own settings (in-process). */
+  private readonly approverFailures: SlidingWindowLimiter;
+  /** S-7: one TOO_MANY_TRIES row per calling user per window. */
+  private readonly approverThrottleLog: OncePerWindow;
+
   constructor(
     private readonly repository: IdentityRepository,
     private readonly config: IdentityConfig,
     private readonly clock: () => Date,
     /** Set only when the test-copy quick login is active (identity/quick-login.ts). */
     private readonly quickTest?: QuickTestSessions,
-  ) {}
+  ) {
+    const windowMs = config.lockoutMinutes * 60_000;
+    this.approverFailures = new SlidingWindowLimiter(config.lockoutThreshold, windowMs, () => clock().getTime());
+    this.approverThrottleLog = new OncePerWindow(windowMs, () => clock().getTime());
+  }
 
   /**
    * The user as this session sees it: for a quick test login session (test
@@ -178,7 +216,7 @@ export class AuthService {
   private async recordWrongPassword(attempt: FailedAttempt, meta: RequestMeta, now: Date): Promise<{ lockedUntil: Date | null; newlyLocked: boolean }> {
     const failed = (reason: string, extra: Record<string, unknown> = {}): AuditEvent => ({
       event_type: 'LOGIN_FAILED', actor: attempt.actor, target_user_id: attempt.userId,
-      username_attempted: attempt.usernameAttempted, ip: meta.ip, details: { reason, source: attempt.source, ...extra },
+      username_attempted: attempt.usernameAttempted, ip: meta.ip, details: { reason, source: attempt.source, ...attempt.details, ...extra },
     });
     return this.repository.transaction(async tx => {
       const current = await tx.lockUser(attempt.userId);
@@ -199,7 +237,8 @@ export class AuthService {
       const sessionsRevoked = attempt.revokeSessionsOnLock ? await tx.revokeUserSessions(current.id, 'ACCOUNT_LOCKED', now) : 0;
       await tx.appendAudit({
         event_type: 'ACCOUNT_LOCKED', actor: attempt.actor, target_user_id: current.id, username_attempted: attempt.usernameAttempted,
-        ip: meta.ip, details: { source: attempt.source, failed_attempts: count, locked_until: lockedUntil.toISOString(), sessions_revoked: sessionsRevoked },
+        ip: meta.ip,
+        details: { source: attempt.source, ...attempt.details, failed_attempts: count, locked_until: lockedUntil.toISOString(), sessions_revoked: sessionsRevoked },
       });
       return { lockedUntil, newlyLocked: true };
     });
@@ -296,6 +335,109 @@ export class AuthService {
     if (outcome.kind === 'LOCKED') throw accountLocked(outcome.lockedUntil);
     afterCommit?.(sessionId);
     return this.issue(outcome.user, { id: sessionId, absolute_expires_at: outcome.absolute }, refreshToken, now);
+  }
+
+  /**
+   * Mahir 1.8 step-up check (contract 4 S-1 … S-8): is this the password of an
+   * active user of the caller's branch, not the caller, who may approve
+   * (`permission`, effective permissions), is not a STATION / KITCHEN user and
+   * need not change his password? Answers only id and name: no session, no
+   * token, no cookie, no last_login_at (S-1). The same scrypt check, wrong
+   * password counter and lock as login (S-2); every refusal but a lock is one
+   * 403 after one scrypt run (S-3); a locked account answers 423 without a
+   * password check. Failed checks are counted per calling user; when the
+   * window is full the answer is 429 before any password work (S-5). Every
+   * outcome is audited, never with the password (S-7). Never reads the quick
+   * login sessions (S-8).
+   */
+  async verifyApprover(check: ApproverCheck, meta: RequestMeta): Promise<VerifiedApprover> {
+    const now = this.clock();
+    const { caller } = check;
+    const actor: AuditActor = { userId: caller.userId, role: caller.role, branchId: caller.branchId };
+    const throttleKey = caller.userId;
+    // Only a well-formed user name is kept in the log: a password typed into the user name field is not.
+    const formatValid = USERNAME_PATTERN.test(check.username);
+    const attempted = formatValid ? check.username : null;
+    const context = { source: 'counter-approval', purpose: check.purpose, order_id: check.orderId };
+    const failed = (target: string | null, reason: string): AuditEvent => ({
+      event_type: 'LOGIN_FAILED', actor, target_user_id: target, username_attempted: attempted, ip: meta.ip,
+      details: { reason, ...context, ...(formatValid ? {} : { username_format_invalid: true }) },
+    });
+    const refuse = async (target: string | null, reason: string, error: AppError = approverNotAccepted()): Promise<AppError> => {
+      this.approverFailures.hit(throttleKey);
+      await this.repository.appendAudit(failed(target, reason));
+      return error;
+    };
+
+    if (!this.approverFailures.peek(throttleKey)) {
+      if (this.approverThrottleLog.take(throttleKey) !== null) await this.repository.appendAudit(failed(null, 'TOO_MANY_TRIES'));
+      throw approverTooManyTries();
+    }
+    const user = formatValid ? await this.repository.findUserByUsername(check.username) : null;
+    if (!user || !user.active) {
+      // Same work and same answer as a wrong password.
+      await verifyDummy(check.password);
+      throw await refuse(user?.id ?? null, user ? 'INACTIVE' : 'UNKNOWN_USER');
+    }
+    if (isLocked(user, now) && user.locked_until) {
+      // Answered without checking the password and without extending the lock, as login does.
+      throw await refuse(user.id, 'ACCOUNT_LOCKED', approverLocked(user.locked_until));
+    }
+    if (!await verifyPassword(check.password, user.password_hash)) {
+      const outcome = await this.recordWrongPassword({
+        userId: user.id, reason: 'WRONG_PASSWORD', actor, usernameAttempted: attempted, source: 'counter-approval', revokeSessionsOnLock: false,
+        details: { purpose: check.purpose, order_id: check.orderId },
+      }, meta, now);
+      this.approverFailures.hit(throttleKey);
+      // The attempt that sets the lock still answers like any wrong password.
+      if (outcome.lockedUntil && !outcome.newlyLocked) throw approverLocked(outcome.lockedUntil);
+      throw approverNotAccepted();
+    }
+    const permissions = permissionsOf(user, await this.repository.findPermissionGrants(user.id, user.role));
+    const ineligible = (candidate: UserRecord): string | null => {
+      if (candidate.id === caller.userId) return 'SELF';
+      if (candidate.branch_id !== caller.branchId) return 'OTHER_BRANCH';
+      if (candidate.role === 'STATION' || candidate.role === 'KITCHEN' || !permissions.includes(check.permission)) return 'NOT_APPROVER';
+      if (candidate.must_change_password) return 'PASSWORD_CHANGE_REQUIRED';
+      return null;
+    };
+    const refused = ineligible(user);
+    if (refused) throw await refuse(user.id, refused);
+
+    // As openSession: the LOCKED row is re-checked (still active, same password, not locked); the counter is reset.
+    const outcome = await this.repository.transaction(async tx => {
+      const current = await tx.lockUser(user.id);
+      if (!current || !current.active || current.password_hash !== user.password_hash) {
+        await tx.appendAudit(failed(user.id, current?.active === false ? 'INACTIVE' : 'PASSWORD_CHANGED_DURING_CHECK'));
+        return { kind: 'INVALID' as const };
+      }
+      if (isLocked(current, now) && current.locked_until) {
+        await tx.appendAudit(failed(current.id, 'ACCOUNT_LOCKED'));
+        return { kind: 'LOCKED' as const, lockedUntil: current.locked_until };
+      }
+      const changed = ineligible(current);
+      if (changed) {
+        await tx.appendAudit(failed(current.id, changed));
+        return { kind: 'INVALID' as const };
+      }
+      if (current.failed_login_count !== 0 || current.locked_until !== null) {
+        await tx.updateUser(current.id, { failed_login_count: 0, locked_until: null }, now);
+      }
+      await tx.appendAudit({
+        event_type: 'APPROVER_VERIFIED', actor, target_user_id: current.id, username_attempted: attempted, ip: meta.ip,
+        details: { purpose: check.purpose, order_id: check.orderId, caller_session_id: caller.sessionId ?? null },
+      });
+      return { kind: 'OK' as const, user: current };
+    });
+    if (outcome.kind === 'INVALID') {
+      this.approverFailures.hit(throttleKey);
+      throw approverNotAccepted();
+    }
+    if (outcome.kind === 'LOCKED') {
+      this.approverFailures.hit(throttleKey);
+      throw approverLocked(outcome.lockedUntil);
+    }
+    return { id: outcome.user.id, display_name: outcome.user.display_name };
   }
 
   /** TEST COPY ONLY: the active users the quick-login buttons show (id, username, name, role; nothing else). */
