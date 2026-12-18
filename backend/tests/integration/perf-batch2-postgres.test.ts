@@ -18,6 +18,7 @@ import { PgRequisitionRepository } from '../../src/inventory/persistence/pg-requ
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { removeLiveDataRowsForDownTest } from './helpers/notification-rows.js';
+import { removeItemCostRowsForDownTest } from './helpers/item-cost-rows.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
@@ -314,6 +315,8 @@ describe('Performance batch 2 (real PostgreSQL)', () => {
     expect(await viewSql()).toMatch(/cl\.stock_requisition_line_id = l\.id/);
     // L1 live data (newer) holds rows written by the producers here: clear them so its Down passes.
     await removeLiveDataRowsForDownTest(admin);
+    // Mahir 4.1 (newer) holds average cost rows of the receipts made here: clear them so its Down passes.
+    await removeItemCostRowsForDownTest(admin);
     await runAuthoritativeMigrateDownTo(connectionString, schema, BATCH2_MIGRATION);
     await runAuthoritativeMigrateDown(connectionString, schema);
     expect(await present()).toEqual([]);

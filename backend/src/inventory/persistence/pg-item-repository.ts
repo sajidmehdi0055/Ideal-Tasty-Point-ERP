@@ -2,8 +2,17 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
-import type { ItemListResult, ItemRepository } from '../application/item-repository.js';
+import type { ItemListResult, ItemRepository, ItemView } from '../application/item-repository.js';
 import type { Item, ItemInput, ItemListQuery } from '../domain/item.js';
+import {
+  levelsInOrder, REORDER_STATUSES, type CostHistoryQuery, type CostHistoryRow, type ItemLevels, type ItemValueSummary, type LevelStatus,
+  type ReorderListQuery, type ReorderRow,
+} from '../domain/item-levels.js';
+import { toPage, withoutCursorText, type Page } from '../domain/paging.js';
+import { fieldOf } from '../../platform/pg-errors.js';
+import { itemLevelsCtes, LEVELS_COLUMNS, type LevelsColumns } from './item-cost.js';
+import { syncStockAlertState } from './store-levels.js';
+import { PgItemCategoryRepository } from './pg-item-category-repository.js';
 import { appendItemAudit } from './item-audit.js';
 import { emitRequisitionEvents, type RequisitionSnapshot } from './outbox-events.js';
 import { loadRequisitionSnapshots } from './requisition-store.js';
@@ -11,17 +20,74 @@ import { writeLiveChanges } from './live-changes.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { readerFor, withTransaction } from './transaction.js';
 
-type ItemRow = Omit<Item, 'created_at' | 'updated_at'> & {
+type ItemRow = Omit<Item, 'created_at' | 'updated_at' | 'levels'> & {
   created_at: Date;
   updated_at: Date;
 };
 
+// Mahir 4.1: category, levels and the default price (the service removes default_price for callers without item.cost.view).
 const ITEM_SELECT_COLUMNS = `im.id, im.item_code, im.branch_id, im.item_name, im.primary_item_type,
-  um.name AS base_uom, im.brand, im.needs_kitchen_approval, im.name_ur, im.active, im.created_at, im.updated_at`;
-const ITEM_RETURNING_COLUMNS = `id, item_code, branch_id, item_name, primary_item_type, brand, needs_kitchen_approval, name_ur, active, created_at, updated_at`;
+  um.name AS base_uom, im.brand, im.needs_kitchen_approval, im.name_ur, im.category_id, cat.name AS category_name,
+  im.alert_qty::text AS alert_qty, im.reorder_qty::text AS reorder_qty, im.max_qty::text AS max_qty, im.default_price::text AS default_price,
+  im.active, im.created_at, im.updated_at`;
+/** item_master im with its base unit and category. */
+const ITEM_FROM = 'item_master im JOIN uom_master um ON um.id = im.base_uom_id LEFT JOIN item_category cat ON cat.id = im.category_id';
 
 function toItem(row: ItemRow): Item {
   return { ...row, created_at: row.created_at.toISOString(), updated_at: row.updated_at.toISOString() };
+}
+
+function levelsOf(row: LevelsColumns): ItemLevels {
+  return {
+    store_stock: row.lv_store_stock, branch_stock: row.lv_branch_stock, status: row.lv_status as LevelStatus,
+    suggested_qty: row.lv_suggested_qty, last_rate: row.lv_last_rate, min_rate: row.lv_min_rate, max_rate: row.lv_max_rate,
+    last_purchase_date: row.lv_last_purchase_date, avg_cost: row.lv_avg_cost, cost_source: row.lv_cost_source, stock_value: row.lv_stock_value,
+  };
+}
+
+function withoutLevelColumns<T extends object>(row: T): Omit<T, keyof LevelsColumns> {
+  return Object.fromEntries(Object.entries(row).filter(([key]) => !key.startsWith('lv_'))) as Omit<T, keyof LevelsColumns>;
+}
+
+/** The list filters (branch, search, active, category) on item_master im; parameters $1..$4. */
+const ITEM_FILTER = `im.branch_id = $1
+  AND ($2::text IS NULL OR im.item_name ILIKE $2 ESCAPE '\\' OR im.item_code ILIKE $2 ESCAPE '\\')
+  AND ($3::boolean IS NULL OR im.active = $3)
+  AND ($4::uuid IS NULL OR im.category_id = $4)`;
+
+/** Item settings of Mahir 4.1 (category, levels, default price) after a create or a patch. */
+interface ItemSettings { category_id: string | null; default_price: string | null; alert_qty: string | null; reorder_qty: string | null; max_qty: string | null }
+
+/** 400 INVALID_ITEM_LEVELS (D-6) when max is below reorder or alert. */
+function assertLevelsInOrder(settings: ItemSettings): void {
+  if (!levelsInOrder(settings)) {
+    throw new AppError(400, 'INVALID_ITEM_LEVELS', 'The max quantity must not be below the reorder or the alert quantity');
+  }
+}
+
+/** The DB backstops of a 4.1 setting as the service's answers (a race or a direct check failure). */
+function settingError(error: unknown): AppError | null {
+  const constraint = fieldOf(error, 'constraint');
+  if (fieldOf(error, 'code') === '23514' && constraint === 'item_master_levels_order') {
+    return new AppError(400, 'INVALID_ITEM_LEVELS', 'The max quantity must not be below the reorder or the alert quantity');
+  }
+  if (fieldOf(error, 'code') === '23503' && constraint === 'item_master_category_same_branch') {
+    return new AppError(404, 'ITEM_CATEGORY_NOT_FOUND', 'Item category not found');
+  }
+  return null;
+}
+
+/**
+ * A category newly set on an item (contract 4.2): one of the caller's branch (404 ITEM_CATEGORY_NOT_FOUND) and
+ * switched on (409 ITEM_CATEGORY_INACTIVE). Read FOR SHARE: it cannot be switched off before this commits.
+ */
+async function assertCategoryUsable(client: PoolClient, categoryId: string, branchId: string): Promise<void> {
+  const result = await client.query<{ active: boolean }>(
+    'SELECT active FROM item_category WHERE id = $1 AND branch_id = $2 FOR SHARE', [categoryId, branchId],
+  );
+  const category = result.rows[0];
+  if (!category) throw new AppError(404, 'ITEM_CATEGORY_NOT_FOUND', 'Item category not found');
+  if (!category.active) throw new AppError(409, 'ITEM_CATEGORY_INACTIVE', 'This category is switched off; switch it on or choose another');
 }
 
 /** Makes a user search term literal inside an ILIKE pattern (escape character: backslash). */
@@ -66,7 +132,18 @@ async function demandsAffectedByItem(client: PoolClient, itemId: string, branchI
 }
 
 export class PgItemRepository implements ItemRepository {
-  constructor(private readonly pool: Pool, private readonly options: PgItemRepositoryOptions = {}) {}
+  /** Mahir 4.1 (contract 5.1): the branch's item categories, on the same pool. */
+  readonly categories: PgItemCategoryRepository;
+
+  constructor(private readonly pool: Pool, private readonly options: PgItemRepositoryOptions = {}) {
+    this.categories = new PgItemCategoryRepository(pool);
+  }
+
+  /** One item of the branch with its unit and category names (in the caller's transaction or on the pool). */
+  private async selectItem(db: Pick<PoolClient, 'query'>, id: string, branchId: string): Promise<Item | null> {
+    const result = await db.query<ItemRow>(`SELECT ${ITEM_SELECT_COLUMNS} FROM ${ITEM_FROM} WHERE im.id = $1 AND im.branch_id = $2`, [id, branchId]);
+    return result.rows[0] ? toItem(result.rows[0]) : null;
+  }
 
   /** base_uom is resolved against uom_master here, keeping the Item/ItemInput
    * contract (base_uom as a plain name string) stable while storage uses a FK. */
@@ -81,20 +158,33 @@ export class PgItemRepository implements ItemRepository {
   }
 
   async create(input: ItemInput, auth: AuthContext): Promise<Item> {
-    return withTransaction(this.pool, async (client) => {
-      const uom = await this.resolveActiveUom(client, input.base_uom);
-      const result = await client.query<Omit<ItemRow, 'base_uom'>>(
-        `INSERT INTO item_master (id, branch_id, item_name, primary_item_type, base_uom_id, brand, needs_kitchen_approval, name_ur)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${ITEM_RETURNING_COLUMNS}`,
-        [randomUUID(), auth.branchId, input.item_name, input.primary_item_type, uom.id, input.brand, input.needs_kitchen_approval ?? false,
-          input.name_ur ?? null],
-      );
-      const row = result.rows[0];
-      if (!row) throw new Error('Item insert did not return a record');
-      const item = toItem({ ...row, base_uom: uom.name });
-      await appendItemAudit(client, auth, 'CREATE', null, item);
-      return item;
-    });
+    const settings: ItemSettings = {
+      category_id: input.category_id ?? null, default_price: input.default_price ?? null,
+      alert_qty: input.alert_qty ?? null, reorder_qty: input.reorder_qty ?? null, max_qty: input.max_qty ?? null,
+    };
+    assertLevelsInOrder(settings);
+    try {
+      return await withTransaction(this.pool, async (client) => {
+        const uom = await this.resolveActiveUom(client, input.base_uom);
+        if (settings.category_id !== null) await assertCategoryUsable(client, settings.category_id, auth.branchId);
+        const id = randomUUID();
+        await client.query(
+          `INSERT INTO item_master (id, branch_id, item_name, primary_item_type, base_uom_id, brand, needs_kitchen_approval, name_ur,
+             category_id, default_price, alert_qty, reorder_qty, max_qty)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+          [id, auth.branchId, input.item_name, input.primary_item_type, uom.id, input.brand, input.needs_kitchen_approval ?? false,
+            input.name_ur ?? null, settings.category_id, settings.default_price, settings.alert_qty, settings.reorder_qty, settings.max_qty],
+        );
+        const item = await this.selectItem(client, id, auth.branchId);
+        if (!item) throw new Error('Item insert did not return a record');
+        await appendItemAudit(client, auth, 'CREATE', null, item);
+        // D-11: a level set with the item updates the stock-low state silently.
+        if (settings.alert_qty !== null) await syncStockAlertState(client, id, auth.branchId);
+        return item;
+      });
+    } catch (error) {
+      throw settingError(error) ?? error;
+    }
   }
 
   /**
@@ -114,7 +204,7 @@ export class PgItemRepository implements ItemRepository {
         throw new AppError(409, 'ITEM_IN_ACTIVE_RECIPE',
           'This item is used by a recipe in force or waiting for approval; change those recipes first (its base unit and active status cannot change)');
       }
-      throw error;
+      throw settingError(error) ?? error;
     }
   }
 
@@ -157,8 +247,7 @@ export class PgItemRepository implements ItemRepository {
     demands: { setting: boolean; demandIds: string[]; before?: RequisitionSnapshot[] } | null,
   ): Promise<Item | null> {
     const existing = await client.query<ItemRow>(
-      `SELECT ${ITEM_SELECT_COLUMNS} FROM item_master im JOIN uom_master um ON um.id = im.base_uom_id
-       WHERE im.id = $1 AND im.branch_id = $2 FOR UPDATE OF im`,
+      `SELECT ${ITEM_SELECT_COLUMNS} FROM ${ITEM_FROM} WHERE im.id = $1 AND im.branch_id = $2 FOR UPDATE OF im`,
       [id, auth.branchId],
     );
     const row = existing.rows[0];
@@ -172,20 +261,37 @@ export class PgItemRepository implements ItemRepository {
       }
     }
     const before = toItem(row);
+    // Mahir 4.1: the settings after this patch (undefined keeps, null removes).
+    const settings: ItemSettings = {
+      category_id: input.category_id === undefined ? before.category_id : input.category_id,
+      default_price: input.default_price === undefined ? before.default_price ?? null : input.default_price,
+      alert_qty: input.alert_qty === undefined ? before.alert_qty : input.alert_qty,
+      reorder_qty: input.reorder_qty === undefined ? before.reorder_qty : input.reorder_qty,
+      max_qty: input.max_qty === undefined ? before.max_qty : input.max_qty,
+    };
+    assertLevelsInOrder(settings);
+    // A switched-off category keeps its items but cannot be newly set (contract 4.2).
+    if (settings.category_id !== null && settings.category_id !== before.category_id) {
+      await assertCategoryUsable(client, settings.category_id, auth.branchId);
+    }
     const newUom = input.base_uom === undefined ? null : await this.resolveActiveUom(client, input.base_uom);
-    const result = await client.query<Omit<ItemRow, 'base_uom'>>(
+    const result = await client.query(
       `UPDATE item_master SET item_name = $3, primary_item_type = $4,
-        base_uom_id = COALESCE($5, base_uom_id), brand = $6, needs_kitchen_approval = $7, name_ur = $8, updated_at = clock_timestamp()
-       WHERE id = $1 AND branch_id = $2 RETURNING ${ITEM_RETURNING_COLUMNS}`,
+        base_uom_id = COALESCE($5, base_uom_id), brand = $6, needs_kitchen_approval = $7, name_ur = $8,
+        category_id = $9, default_price = $10, alert_qty = $11, reorder_qty = $12, max_qty = $13, updated_at = clock_timestamp()
+       WHERE id = $1 AND branch_id = $2`,
       [id, auth.branchId, input.item_name ?? before.item_name,
         input.primary_item_type ?? before.primary_item_type, newUom?.id ?? null,
         input.brand ?? before.brand, input.needs_kitchen_approval ?? before.needs_kitchen_approval,
-        input.name_ur === undefined ? before.name_ur : input.name_ur],
+        input.name_ur === undefined ? before.name_ur : input.name_ur,
+        settings.category_id, settings.default_price, settings.alert_qty, settings.reorder_qty, settings.max_qty],
     );
-    const updated = result.rows[0];
-    if (!updated) throw new Error('Locked item update did not return a record');
-    const after = toItem({ ...updated, base_uom: newUom?.name ?? before.base_uom });
+    if (result.rowCount !== 1) throw new Error('Locked item update did not change a record');
+    const after = await this.selectItem(client, id, auth.branchId);
+    if (!after) throw new Error('Locked item update did not return a record');
     await appendItemAudit(client, auth, 'UPDATE', before, after);
+    // D-11: setting or changing a level updates the stock-low state silently (no notification).
+    if (input.alert_qty !== undefined) await syncStockAlertState(client, id, auth.branchId);
     if (demands?.before && demands.before.length > 0) {
       const cause = `item:${id}:${randomUUID()}`;
       const afterById = await loadRequisitionSnapshots(client, demands.before.map(d => d.id), auth.branchId);
@@ -199,29 +305,131 @@ export class PgItemRepository implements ItemRepository {
     return after;
   }
 
-  /** Branch-scoped; fetches one row beyond the limit to tell whether the list was cut off. */
+  /**
+   * Branch-scoped; fetches one row beyond the limit to tell whether the list was cut off. With `levels`
+   * (Mahir 4.1, 5.2) each item carries its full levels; the service removes what the caller may not see.
+   */
   async list(query: ItemListQuery, auth: AuthContext): Promise<ItemListResult> {
     const pattern = query.search === undefined ? null : `%${escapeLikePattern(query.search)}%`;
-    const result = await readerFor(this.pool).query<ItemRow>(
-      `SELECT ${ITEM_SELECT_COLUMNS} FROM item_master im JOIN uom_master um ON um.id = im.base_uom_id
-       WHERE im.branch_id = $1
-         AND ($2::text IS NULL OR im.item_name ILIKE $2 ESCAPE '\\' OR im.item_code ILIKE $2 ESCAPE '\\')
-         AND ($3::boolean IS NULL OR im.active = $3)
-       ORDER BY im.item_name, im.item_code
-       LIMIT $4`,
-      [auth.branchId, pattern, query.active ?? null, query.limit + 1],
+    const params = [auth.branchId, pattern, query.active ?? null, query.category_id ?? null, query.limit + 1];
+    if (!query.levels) {
+      const result = await readerFor(this.pool).query<ItemRow>(
+        `SELECT ${ITEM_SELECT_COLUMNS} FROM ${ITEM_FROM} WHERE ${ITEM_FILTER} ORDER BY im.item_name, im.item_code LIMIT $5`, params,
+      );
+      const truncated = result.rows.length > query.limit;
+      return { items: result.rows.slice(0, query.limit).map(toItem), truncated };
+    }
+    const result = await readerFor(this.pool).query<ItemRow & LevelsColumns>(
+      `WITH page AS (
+         SELECT ${ITEM_SELECT_COLUMNS} FROM ${ITEM_FROM} WHERE ${ITEM_FILTER} ORDER BY im.item_name, im.item_code LIMIT $5
+       ), base AS (
+         SELECT p.id, im.alert_qty, im.reorder_qty, im.max_qty, im.default_price FROM page p JOIN item_master im ON im.id = p.id
+       ), ${itemLevelsCtes('$1')}
+       SELECT p.*, ${LEVELS_COLUMNS} FROM page p JOIN levels lv ON lv.item_id = p.id ORDER BY p.item_name, p.item_code`,
+      params,
     );
     const truncated = result.rows.length > query.limit;
-    return { items: result.rows.slice(0, query.limit).map(toItem), truncated };
+    return {
+      items: result.rows.slice(0, query.limit).map(row => ({ ...toItem(withoutLevelColumns(row) as ItemRow), levels: levelsOf(row) })),
+      truncated,
+    };
   }
 
-  async get(id: string, auth: AuthContext): Promise<Item | null> {
-    const result = await readerFor(this.pool).query<ItemRow>(
-      `SELECT ${ITEM_SELECT_COLUMNS} FROM item_master im JOIN uom_master um ON um.id = im.base_uom_id
-       WHERE im.id = $1 AND im.branch_id = $2`,
-      [id, auth.branchId],
+  /** D-13 `X-Item-Value-Summary` over every item matching the list filters (no limit). */
+  async valueSummary(query: ItemListQuery, auth: AuthContext): Promise<ItemValueSummary> {
+    const pattern = query.search === undefined ? null : `%${escapeLikePattern(query.search)}%`;
+    const result = await readerFor(this.pool).query<{ total: string; without_price: number }>(
+      `WITH base AS (
+         SELECT im.id, im.alert_qty, im.reorder_qty, im.max_qty, im.default_price FROM item_master im WHERE ${ITEM_FILTER}
+       ), ${itemLevelsCtes('$1')}
+       SELECT COALESCE(sum(stock_value), 0)::numeric(20,2)::text AS total, count(*) FILTER (WHERE unit_cost IS NULL)::int AS without_price
+       FROM levels`,
+      [auth.branchId, pattern, query.active ?? null, query.category_id ?? null],
+    );
+    const row = result.rows[0]!;
+    return { total_stock_value: row.total, items_without_price: row.without_price };
+  }
+
+  async get(id: string, auth: AuthContext, view?: ItemView): Promise<Item | null> {
+    if (!view?.levels) return this.selectItem(readerFor(this.pool), id, auth.branchId);
+    const result = await readerFor(this.pool).query<ItemRow & LevelsColumns>(
+      `WITH base AS (SELECT im.id, im.alert_qty, im.reorder_qty, im.max_qty, im.default_price FROM item_master im
+         WHERE im.id = $2 AND im.branch_id = $1), ${itemLevelsCtes('$1')}
+       SELECT ${ITEM_SELECT_COLUMNS}, ${LEVELS_COLUMNS} FROM ${ITEM_FROM} JOIN levels lv ON lv.item_id = im.id`,
+      [auth.branchId, id],
     );
     const row = result.rows[0];
-    return row ? toItem(row) : null;
+    return row ? { ...toItem(withoutLevelColumns(row) as ItemRow), levels: levelsOf(row) } : null;
+  }
+
+  /** Contract 5.3: the item's average cost history, newest first; null when the item is not in the branch. */
+  async costHistory(id: string, query: CostHistoryQuery & { limit: number }, auth: AuthContext): Promise<Page<CostHistoryRow> | null> {
+    const db = readerFor(this.pool);
+    const item = await db.query('SELECT 1 FROM item_master WHERE id = $1 AND branch_id = $2', [id, auth.branchId]);
+    if (item.rowCount === 0) return null;
+    const cursor = query.cursor ?? null;
+    const result = await db.query<Omit<CostHistoryRow, 'created_at'> & { created_at: Date; created_at_text: string }>(
+      `SELECT h.id, h.source, h.created_at, h.created_at::text AS created_at_text, gr.id AS receipt_id,
+              to_char(gr.receipt_date, 'YYYY-MM-DD') AS receipt_date, sm.name AS supplier_name,
+              h.stock_before::text AS stock_before, h.avg_before::text AS avg_before, h.quantity::text AS quantity,
+              h.line_value::text AS line_value, h.avg_after::text AS avg_after, u.display_name AS actor_name
+       FROM item_cost_history h
+       LEFT JOIN goods_receipt_line l ON l.id = h.goods_receipt_line_id
+       LEFT JOIN goods_receipt gr ON gr.id = l.goods_receipt_id
+       LEFT JOIN supplier_master sm ON sm.id = gr.supplier_id
+       LEFT JOIN app_user u ON u.id::text = h.actor_id
+       WHERE h.branch_id = $1 AND h.item_id = $2
+         AND ($3::timestamptz IS NULL OR (h.created_at, h.id) < ($3::timestamptz, $4::uuid))
+       ORDER BY h.created_at DESC, h.id DESC
+       LIMIT $5`,
+      [auth.branchId, id, cursor?.[0] ?? null, cursor?.[1] ?? null, query.limit + 1],
+    );
+    return toPage(result.rows, query.limit, row => [row.created_at_text, row.id],
+      row => ({ ...withoutCursorText(row), created_at: row.created_at.toISOString() }));
+  }
+
+  /**
+   * Contract 5.4 (D-7): every active item of the branch with status OUT, LOW or REORDER, with its last purchase
+   * (supplier, brand, pack and the rate per pack of the latest purchase record). Bounded by the branch's items.
+   */
+  async reorderList(query: ReorderListQuery, auth: AuthContext): Promise<ReorderRow[]> {
+    const pattern = query.search === undefined ? null : `%${escapeLikePattern(query.search)}%`;
+    const result = await readerFor(this.pool).query<Omit<ReorderRow, 'last_purchase'> & {
+      lp_supplier_id: string | null; lp_supplier_name: string | null; lp_supplier_active: boolean | null; lp_brand_id: string | null;
+      lp_brand_name: string | null; lp_pack_variant_id: string | null; lp_pack_uom_name: string | null; lp_conversion_factor: string | null;
+      lp_pack_active: boolean | null; lp_rate: string | null;
+    }>(
+      `WITH base AS (
+         SELECT im.id, im.alert_qty, im.reorder_qty, im.max_qty, im.default_price FROM item_master im WHERE ${ITEM_FILTER}
+       ), ${itemLevelsCtes('$1')}
+       SELECT im.id AS item_id, im.item_code, im.item_name, um.name AS base_uom, cat.name AS category_name,
+              lv.store_stock::text AS store_stock, im.alert_qty::text AS alert_qty, im.reorder_qty::text AS reorder_qty,
+              im.max_qty::text AS max_qty, lv.status, lv.suggested_qty::text AS suggested_qty,
+              pr.supplier_id AS lp_supplier_id, sup.name AS lp_supplier_name, sup.active AS lp_supplier_active,
+              pr.brand_id AS lp_brand_id, br.name AS lp_brand_name, pr.pack_variant_id AS lp_pack_variant_id,
+              pu.name AS lp_pack_uom_name, pv.conversion_factor::text AS lp_conversion_factor, pv.active AS lp_pack_active,
+              pr.rate::text AS lp_rate
+       FROM levels lv
+       JOIN (${ITEM_FROM}) ON im.id = lv.item_id
+       LEFT JOIN purchase_record pr ON pr.id = lv.last_purchase_record_id
+       LEFT JOIN supplier_master sup ON sup.id = pr.supplier_id
+       LEFT JOIN brand_master br ON br.id = pr.brand_id
+       LEFT JOIN pack_variant pv ON pv.id = pr.pack_variant_id
+       LEFT JOIN uom_master pu ON pu.id = pv.pack_uom_id
+       WHERE lv.status = ANY($5::text[])
+       ORDER BY im.item_name, im.item_code`,
+      [auth.branchId, pattern, true, query.category_id ?? null, REORDER_STATUSES],
+    );
+    return result.rows.map(row => ({
+      item_id: row.item_id, item_code: row.item_code, item_name: row.item_name, base_uom: row.base_uom, category_name: row.category_name,
+      store_stock: row.store_stock, alert_qty: row.alert_qty, reorder_qty: row.reorder_qty, max_qty: row.max_qty,
+      status: row.status, suggested_qty: row.suggested_qty,
+      last_purchase: row.lp_supplier_id === null ? null : {
+        supplier_id: row.lp_supplier_id, supplier_name: row.lp_supplier_name!, supplier_active: row.lp_supplier_active!,
+        brand_id: row.lp_brand_id!, brand_name: row.lp_brand_name!, pack_variant_id: row.lp_pack_variant_id!,
+        pack_uom_name: row.lp_pack_uom_name!, conversion_factor: row.lp_conversion_factor!, pack_active: row.lp_pack_active!,
+        rate: row.lp_rate!,
+      },
+    }));
   }
 }

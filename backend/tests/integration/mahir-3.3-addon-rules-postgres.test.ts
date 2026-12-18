@@ -280,7 +280,7 @@ describe('database checks and grants', () => {
   });
 });
 
-describe('migration 202612310030 Down', () => {
+describe('migration 202612310050 Down', () => {
   it('up → down → up on a fresh schema restores 3.2 exactly; refuses while a group has a min or a max', async () => {
     const connectionString = process.env.TEST_DATABASE_URL!;
     const schema = `mahir33down_${randomUUID().replaceAll('-', '')}`;
@@ -297,7 +297,7 @@ describe('migration 202612310030 Down', () => {
       ORDER BY 1`, [schema])).rows.map(r => (r.d as string).replaceAll(schema, 'S'));
     const refused = /Rollback of slice 3\.3 refused/;
     const mainDir = mkdtempSync(join(tmpdir(), 'mahir33-main-'));
-    for (const file of readdirSync('migrations').filter(name => name < '202612310030')) copyFileSync(join('migrations', file), join(mainDir, file));
+    for (const file of readdirSync('migrations').filter(name => name < '202612310050')) copyFileSync(join('migrations', file), join(mainDir, file));
     /** As the owner with every trigger and foreign key off (a fixture row only). */
     const raw = async (sql: string, params: unknown[] = []) => {
       const client = await admin.connect();

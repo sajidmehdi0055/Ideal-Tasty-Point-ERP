@@ -1,4 +1,5 @@
-import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import type { ItemLevels } from '../../items/types';
 import { Badge, Button, Input, Modal, Select } from '../../../design-system/components';
 import { CircleAlertIcon, InfoIcon, PlusIcon } from '../../../design-system/icons';
 import { ApiError, SERVER_UNREACHABLE_MESSAGE } from '../../../lib/api-client';
@@ -11,7 +12,8 @@ import { ItemPicker } from '../ledger/ItemPicker';
 import { locationPath, orderLocationTree } from '../locations-tree';
 import { formatQuantityValue, parseQuantity } from '../quantity';
 import type { StockLocation } from '../types';
-import { createReceipt, getPurchaseOrder, listPurchaseOrders, listSuppliers } from './api';
+import { createReceipt, getItemWithLevels, getPurchaseOrder, getRateComparison, listPurchaseOrders, listSuppliers } from './api';
+import { useCan } from '../../../lib/auth';
 import {
   checkPositiveDecimal,
   formatPlainDate,
@@ -851,6 +853,9 @@ function DirectLineRow({ index, line, packs, errors, canRemove, disabled, onItem
           disabled={disabled}
         />
       </div>
+      {line.item ? (
+        <LineCostHints itemId={line.item.id} brandId={pack?.brand_id ?? ''} packId={pack?.id ?? ''} rate={line.rate} unit={unit} />
+      ) : null}
       {errors?.line ? (
         <p role="alert" className="text-xs font-medium text-danger-600">
           {errors.line}
@@ -932,6 +937,7 @@ function PoLineRow({ line, input, items, packs, errors, disabled, onChange }: Po
           disabled={disabled}
         />
       </div>
+      <LineCostHints itemId={line.item_id} brandId={line.brand_id} packId={line.pack_variant_id} rate={input?.rate ?? ''} unit={unit} />
       {after !== null ? (
         <p className="flex flex-wrap items-center gap-2 text-xs text-ink-secondary" data-testid={`po-line-after-${line.id}`}>
           After this receipt: {formatQuantityValue(after)} of {formatQuantity(line.ordered_quantity).text} received
@@ -949,5 +955,114 @@ function PoLineRow({ line, input, items, packs, errors, disabled, onChange }: Po
         </p>
       ) : null}
     </li>
+  );
+}
+
+/** The rate badge reads the last rate this long after the pack is chosen (contract F-4: fetched once per pack, debounced). */
+export const RATE_LOOKUP_DEBOUNCE_MS = 300;
+
+type Lookup<T> = { status: 'idle' | 'loading' } | { status: 'error' } | { status: 'live'; value: T };
+
+/**
+ * Mahir 4.1 F-4, information only (INV-18, contract 7.3): never blocks Save,
+ * asks for no confirmation and sets no threshold.
+ * - "+7% pichli rate se" / "−5% pichli rate se" / "First purchase": the typed
+ *   rate against the last rate of the same item + brand + pack (purchase.view).
+ * - "Avg now Rs x / unit": the item's average cost before this receipt
+ *   (item.cost.view with stock.view).
+ */
+function LineCostHints({ itemId, brandId, packId, rate, unit }: { itemId: string; brandId: string; packId: string; rate: string; unit: string }) {
+  const can = useCan();
+  const showRate = can('purchase.view');
+  const showAvg = can('item.cost.view') && can('stock.view');
+  const [last, setLast] = useState<Lookup<string | null> & { key?: string }>({ status: 'idle' });
+  const [levels, setLevels] = useState<Lookup<ItemLevels | undefined> & { key?: string }>({ status: 'idle' });
+  const packKey = brandId && packId ? `${itemId}|${brandId}|${packId}` : '';
+
+  useEffect(() => {
+    if (!showRate || !packKey) return;
+    let ignore = false;
+    const timer = setTimeout(() => {
+      setLast({ status: 'loading', key: packKey });
+      getRateComparison({ item_id: itemId, brand_id: brandId, pack_variant_id: packId })
+        .then(result => {
+          if (!ignore) setLast({ status: 'live', value: result.current_rate, key: packKey });
+        })
+        .catch(() => {
+          if (!ignore) setLast({ status: 'error', key: packKey });
+        });
+    }, RATE_LOOKUP_DEBOUNCE_MS);
+    return () => {
+      ignore = true;
+      clearTimeout(timer);
+    };
+  }, [showRate, packKey, itemId, brandId, packId]);
+
+  useEffect(() => {
+    if (!showAvg || !itemId) return;
+    let ignore = false;
+    getItemWithLevels(itemId)
+      .then(item => {
+        if (!ignore) setLevels({ status: 'live', value: item.levels, key: itemId });
+      })
+      .catch(() => {
+        if (!ignore) setLevels({ status: 'error', key: itemId });
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [showAvg, itemId]);
+
+  const badges: ReactNode[] = [];
+  if (showRate && packKey && last.key === packKey) {
+    if (last.status === 'error') {
+      badges.push(<span key="rate" className="text-ink-muted">Last rate not available.</span>);
+    } else if (last.status === 'live') {
+      const badge = rateChangeBadge(rate, last.value);
+      if (badge) badges.push(<span key="rate">{badge}</span>);
+    }
+  }
+  if (showAvg && levels.key === itemId) {
+    if (levels.status === 'live' && levels.value && 'avg_cost' in levels.value) {
+      const avg = levels.value.avg_cost;
+      badges.push(
+        <span key="avg" className="text-ink-secondary" data-testid="avg-now">
+          {avg ? (
+            <>
+              Avg now <span className="font-semibold text-ink">Rs {formatQuantity(avg).text}</span> / {unit || 'unit'}
+              {levels.value.cost_source === 'DEFAULT' ? ' (default)' : ''}
+            </>
+          ) : (
+            'Avg now: no price yet'
+          )}
+        </span>,
+      );
+    } else if (levels.status === 'error') {
+      badges.push(<span key="avg" className="text-ink-muted">Average cost not available.</span>);
+    }
+  }
+  if (badges.length === 0) return null;
+  return (
+    <p className="flex flex-wrap items-center gap-3 text-xs" role="note" aria-label="Rate information">
+      {badges}
+    </p>
+  );
+}
+
+/** The INV-18 rate badge: up / down / same against the last rate, or "First purchase". Null while the rate is not a valid number. */
+function rateChangeBadge(typed: string, lastRate: string | null) {
+  if (lastRate === null) return <Badge tone="info">First purchase</Badge>;
+  const value = checkPositiveDecimal(typed, '');
+  const last = parseQuantity(lastRate);
+  if (!('value' in value) || last === null || last <= 0n) return null;
+  // Whole percent, rounded half away from zero, from exact millionths.
+  const diff = value.value - last;
+  const scaled = (diff * 1000n) / last; // tenths of a percent
+  const percent = Number(scaled >= 0n ? (scaled + 5n) / 10n : (scaled - 5n) / 10n);
+  if (percent === 0) return <Badge tone="neutral">Same as last rate</Badge>;
+  return percent > 0 ? (
+    <Badge tone="warning">+{percent}% pichli rate se</Badge>
+  ) : (
+    <Badge tone="success">−{Math.abs(percent)}% pichli rate se</Badge>
   );
 }

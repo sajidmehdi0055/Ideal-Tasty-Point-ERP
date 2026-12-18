@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Badge, Button, ErrorState, LoadingState, Modal } from '../../../design-system/components';
 import { InfoIcon } from '../../../design-system/icons';
+import { useCan } from '../../../lib/auth';
 import { formatDateTime, formatQuantity } from '../../../lib/format';
 import { lineName, lineUnit, unlabelledIds, type ItemLookup } from '../item-lookup';
 import { describeStockError } from '../format';
@@ -26,6 +27,7 @@ interface ReceiptDetailDialogProps {
 export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUnlabelled, onClose }: ReceiptDetailDialogProps) {
   const [state, setState] = useState<DetailState>({ status: 'loading' });
   const [retry, setRetry] = useState(0);
+  const can = useCan();
   const ensureItems = items.ensure;
   const unlabelledRef = useRef(onUnlabelled);
   useEffect(() => {
@@ -67,6 +69,8 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
     );
   } else {
     const { receipt } = state;
+    // Mahir 4.1 F-5: cost columns only for item.cost.view, and only when the server sent the figures.
+    const showCost = can('item.cost.view') && receipt.lines.some(line => line.cost);
     body = (
       <div className="flex flex-col gap-4">
         <dl className="grid grid-cols-[130px_1fr] gap-x-2 gap-y-2 rounded-control bg-canvas-sunken px-3.5 py-3 text-xs leading-[normal]">
@@ -87,7 +91,7 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
         </dl>
 
         <div className="overflow-x-auto rounded-control border border-line">
-          <table className="w-full min-w-[540px] text-left text-xs">
+          <table className={`w-full text-left text-xs ${showCost ? 'min-w-[760px]' : 'min-w-[540px]'}`}>
             <caption className="sr-only">Receipt lines</caption>
             <thead className="bg-canvas-sunken text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
               <tr>
@@ -106,6 +110,16 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
                 <th scope="col" className="px-3 py-2 text-right">
                   Rate / pack
                 </th>
+                {showCost ? (
+                  <>
+                    <th scope="col" className="px-3 py-2 text-right">
+                      Unit rate
+                    </th>
+                    <th scope="col" className="px-3 py-2 text-right">
+                      Avg cost: pehle → baad
+                    </th>
+                  </>
+                ) : null}
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -131,6 +145,26 @@ export function ReceiptDetailDialog({ summary, locationLabel, items, packs, onUn
                       {formatQuantity(line.base_quantity).text} {unit}
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums text-ink">{formatQuantity(line.rate).text}</td>
+                    {showCost ? (
+                      line.cost ? (
+                        <>
+                          <td className="px-3 py-2 text-right tabular-nums text-ink-secondary" title={formatQuantity(line.cost.unit_rate).full}>
+                            {formatQuantity(line.cost.unit_rate).text}
+                            {unit ? <span className="text-ink-muted"> / {unit}</span> : null}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
+                            <span className="text-ink-secondary">{line.cost.avg_before ? formatQuantity(line.cost.avg_before).text : 'none'}</span>
+                            {' → '}
+                            <span className="font-semibold text-ink">{formatQuantity(line.cost.avg_after).text}</span>
+                          </td>
+                        </>
+                      ) : (
+                        <>
+                          <td className="px-3 py-2 text-right text-ink-muted">—</td>
+                          <td className="px-3 py-2 text-right text-ink-muted">—</td>
+                        </>
+                      )
+                    ) : null}
                   </tr>
                 );
               })}

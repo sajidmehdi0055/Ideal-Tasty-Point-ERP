@@ -17,7 +17,7 @@ Add-on prices and price history, deal pricing (3.2), discounts, cancellations, p
 
 ## 3. Migration
 
-`202612310030_addon_group_rules.sql` (number above main's highest at merge time): two columns + checks on `menu_addon_group`; runtime grants (INSERT / UPDATE of the two columns). Down refuses once any group has min > 0 or a max set.
+`202612310050_addon_group_rules.sql` (number above main's highest at merge time): two columns + checks on `menu_addon_group`; runtime grants (INSERT / UPDATE of the two columns). Down refuses once any group has min > 0 or a max set.
 
 ## 4. Tests
 
