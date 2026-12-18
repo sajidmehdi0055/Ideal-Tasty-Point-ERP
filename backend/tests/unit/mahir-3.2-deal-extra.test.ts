@@ -152,7 +152,7 @@ describe('cart price of a deal part (D-4)', () => {
 });
 
 describe('a deal\'s value (D-6: discount base)', () => {
-  it('the deal line total and its parts\' extras × quantity; the parts\' add-ons stay out (today\'s rule)', () => {
+  it('the deal line total and its parts\' extras × quantity; since 3.3a (PKQ-115) the parts\' add-ons too', () => {
     const line = (lineId: string, kind: 'DEAL' | 'DEAL_PART' | 'ITEM', parent: string | null, quantity: number, unitPrice: string, lineTotal: string) => ({
       id: lineId, kind, parent_line_id: parent, quantity, cancelled: 0, unit: unitPrice, unit_price: unitPrice, line_total: lineTotal, status: null,
       ready_seq: 0, ticket_id: null, department_id: null, menu_item_id: id(1), menu_item_size_id: id(2), line_no: 1,
@@ -161,7 +161,7 @@ describe('a deal\'s value (D-6: discount base)', () => {
       line('d', 'DEAL', null, 2, '2000.00', '4000.00'), { ...line('p1', 'DEAL_PART', 'd', 3, '0.00', '60.00'), unit: '20.00' },
       line('p2', 'DEAL_PART', 'd', 1, '50.00', '50.00'), line('x', 'DEAL', null, 1, '900.00', '900.00'), line('p3', 'DEAL_PART', 'x', 2, '25.00', '50.00'),
     ] } as BillState;
-    expect(dealValue(state, state.lines[0]!)).toBe(405_000n);
+    expect(dealValue(state, state.lines[0]!)).toBe(411_000n);   // 4000 + p1 (0 + add-ons 20) × 3 + p2 50 × 1
     expect(dealValue(state, state.lines[3]!)).toBe(95_000n);
   });
 });
