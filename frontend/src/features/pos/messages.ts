@@ -112,6 +112,7 @@ export const DRAFT_TEXT: Record<string, string> = {
   POS_DRAFT_NOT_FOUND: 'Hold order nahi mila; list dobara kholein.',
   DRAFT_OTHER_COUNTER: 'Yeh hold order {counter_name} ka hai; wahin se wapas laayen.',
   DRAFT_NOT_OPEN: 'Yeh order ab hold par nahi (wapas liya ja chuka, hataya gaya ya din band ho gaya).',
+  DRAFT_TOO_LARGE: 'Yeh order hold ke liye bohat bara hai; isay bhej dein ya kuch lines kam karein.',
 };
 
 /** Mahir 1.6 (contract 7): the Counter's hold texts. */

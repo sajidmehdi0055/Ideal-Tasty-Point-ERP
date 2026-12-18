@@ -1,13 +1,13 @@
 import { requirePermission } from '../../auth/context.js';
 import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
 import { draftEndSchema, draftHoldSchema, draftListQuerySchema, draftSnapshotOf } from '../domain/draft-schemas.js';
-import { draftNotFound, type DraftEnd, type PosDraft } from '../domain/draft-types.js';
+import { draftNotFound, draftTooLarge, MAX_DRAFT_SNAPSHOT_BYTES, snapshotTextBytes, type DraftEnd, type PosDraft } from '../domain/draft-types.js';
 import { idSchema } from '../domain/schemas.js';
 import type { HoldResult, PosDraftRepository } from './draft-repository.js';
 
 /**
  * Mahir parity slice 1.6, Hold / Draft orders (docs/engineering/mahir-1.6-hold-drafts-contract.md 5): permission
- * first (403), then the request (400), then the repository. Hold, resume and discard need pos.order.create; the list of
+ * first (403), then the request (400, a snapshot over the CHECK's 256 KB included), then the repository. Hold, resume and discard need pos.order.create; the list of
  * every counter needs pos.shift.manage (D-14, read only).
  */
 export class DraftService {
@@ -18,7 +18,10 @@ export class DraftService {
     const auth = requirePermission(context, 'pos.order.create');
     const key = idempotencyKeyOf(keyHeader);
     const input = draftHoldSchema.parse(body);
-    return this.repository.hold(input.pos_counter_id, draftSnapshotOf(input), { key, hash: requestHash('DRAFT_HOLD', body) }, auth);
+    const snapshot = draftSnapshotOf(input);
+    const bytes = snapshotTextBytes(snapshot);
+    if (bytes > MAX_DRAFT_SNAPSHOT_BYTES) throw draftTooLarge(bytes);
+    return this.repository.hold(input.pos_counter_id, snapshot, { key, hash: requestHash('DRAFT_HOLD', body) }, auth);
   }
 
   /** 5.2: one counter's open held orders (pos.order.create), or every counter's with all=true (pos.shift.manage). */

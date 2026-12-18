@@ -6,6 +6,7 @@ import { Pool, type PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BRANCH, createHarness, sleep, uniq } from './helpers/pos2-harness.js';
 import { key, pos3, type Menu } from './helpers/pos3-fixtures.js';
+import { snapshotTextBytes } from '../../src/pos/domain/draft-types.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 
 /**
@@ -137,6 +138,22 @@ describe('hold (5.1)', () => {
     expect((await hold('Cashier', body(counter, { lines: Array.from({ length: 50 }, () => itemLine()) }))).statusCode).toBe(201);
     expect((await hold('Cashier', body(counter, { lines: [deal[0], ...Array.from({ length: 199 }, () => deal[1])] }))).statusCode).toBe(201);
     expect(await h.count('SELECT count(*) AS n FROM pos_order_draft WHERE pos_counter_id = $1', [counter])).toBe(2);
+  });
+
+  it('a valid body whose snapshot passes 256 KB: 400 DRAFT_TOO_LARGE { bytes, limit }, no row; the size counted as PostgreSQL writes it', async () => {
+    const counter = await newCounter();
+    const deal = dealLines();
+    const addons = Array.from({ length: 10 }, (_, i) => ({ addon_id: m.cheese, name: `${i} ${'Extra cheese topping '.repeat(4)}`.slice(0, 80), unit_price: '100' }));
+    const part = { ...deal[1], item_name: 'P'.repeat(120), size_name: 'S'.repeat(40), addons, instruction: 'I'.repeat(140) };
+    const big = await hold('Cashier', body(counter, { lines: [deal[0], ...Array.from({ length: 199 }, () => part)] }));
+    expect(errorOf(big)).toEqual([400, 'DRAFT_TOO_LARGE']);
+    expect(big.json().limit).toBe(262_144);
+    expect(big.json().bytes).toBeGreaterThan(262_144);
+    expect(await h.count('SELECT count(*) AS n FROM pos_order_draft WHERE pos_counter_id = $1', [counter])).toBe(0);
+    // The count the service checks is the CHECK's octet_length(snapshot::text), byte for byte (Urdu text included).
+    const stored = await held('Cashier', counter, { customer_name: 'سارہ', lines: [deal[0], { ...part, addons: addons.slice(0, 3) }, deal[2]] });
+    const row = (await h.admin.query('SELECT snapshot, octet_length(snapshot::text) AS n FROM pos_order_draft WHERE id = $1', [stored.id])).rows[0];
+    expect(snapshotTextBytes(row.snapshot)).toBe(row.n);
   });
 
   it('counter switched off 409 COUNTER_INACTIVE; unknown or another branch\'s counter 404; without pos.order.create 403', async () => {
