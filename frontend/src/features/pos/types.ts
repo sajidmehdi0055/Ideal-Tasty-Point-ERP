@@ -64,6 +64,8 @@ export interface MenuSize {
 export interface ItemAddonGroupLink { addon_group_id: string; name: string; name_ur: string | null; sort_order: number; group_active: boolean }
 export interface DealOption {
   id: string; size_id: string; item_id: string; item_name: string; size_name: string; price: Money; // the size's own price, for information
+  /** Mahir 3.2 (D-3): added per unit when this option is chosen ("0.00": none; a FIXED part: always "0.00"). */
+  extra_price: Money;
   sort_order: number;
   offered: boolean; // size and item active and available, item's department active
 }
@@ -87,18 +89,18 @@ export interface AddonGroupRow {
 }
 export interface PriceRow {
   // the price grid (5.6)
-  target: 'SIZE' | 'ADDON'; id: string;
-  parent_id: string; parent_name: string; parent_name_ur: string | null; // item / deal, or add-on group
+  target: PriceTarget; id: string;
+  parent_id: string; parent_name: string; parent_name_ur: string | null; // item / deal, or add-on group (DEAL_OPTION: the deal)
   item_kind: Kind | null; // SIZE only
   category_name: string | null; // SIZE only
-  name: string; name_ur: string | null; // size or add-on
+  name: string; name_ur: string | null; // size or add-on (DEAL_OPTION: "<part>: <item> <size>")
   price: Money;
   active: boolean; // the row itself
   parent_active: boolean;
   last_changed_at: string | null; last_changed_by_name: string | null; // newest history row; both null without menu.price (O-4)
 }
 export interface PriceHistoryRow {
-  id: string; target: 'SIZE' | 'ADDON'; target_id: string; parent_name: string; name: string;
+  id: string; target: PriceTarget; target_id: string; parent_name: string; name: string;
   old_price: Money | null; // null = first price (record created)
   new_price: Money; source: 'SCREEN' | 'IMPORT';
   changed_by: string; changed_by_name: string | null; changed_at: string;
@@ -111,6 +113,8 @@ export interface SellingSize { id: string; name: string; name_ur: string | null;
 export interface SellingDealOption {
   size_id: string; item_id: string; item_name: string; item_name_ur: string | null;
   size_name: string; size_name_ur: string | null; department_id: string; addon_group_ids: string[];
+  /** Mahir 3.2 (D-3, D-5): per unit, "0.00" when none (absent from a menu cached before 3.2 = none). */
+  extra_price?: Money;
 }
 export interface SellingDealPart {
   id: string; label: string; label_ur: string | null; quantity: number; kind: 'FIXED' | 'CHOICE';
@@ -165,8 +169,10 @@ export interface CreateItem {
 export interface DealPartInput {
   id?: string; // PUT only: an existing active part of this deal (kept, edited); absent = new part
   label: string; label_ur?: string | null; quantity: number; kind: 'FIXED' | 'CHOICE';
-  option_size_ids: string[]; // FIXED exactly 1; CHOICE 2 … 30; each once; sizes of ITEM items, active, item active
+  /** FIXED exactly 1; CHOICE 2 … 30; each size once; sizes of ITEM items, active, item active. Mahir 3.2 (D-3): extra 0 … 999999, above 0 on CHOICE only. */
+  options: DealOptionInput[];
 }
+export interface DealOptionInput { size_id: string; extra_price: Money }
 export interface CreateDeal {
   kind: 'DEAL'; code?: string | null; name: string; name_ur?: string | null;
   category_id: string; sort_order?: number;
@@ -184,7 +190,8 @@ export interface AddonGroupInput { name: string; name_ur?: string | null; sort_o
 export interface AddonGroupPatch { name?: string; name_ur?: string | null; sort_order?: number; active?: boolean }
 export interface AddonPatch { name?: string; name_ur?: string | null; sort_order?: number; active?: boolean }
 
-export type PriceTarget = 'SIZE' | 'ADDON';
+/** Mahir 3.2 (D-3): DEAL_OPTION = a deal choice option's extra amount. */
+export type PriceTarget = 'SIZE' | 'ADDON' | 'DEAL_OPTION';
 export interface PriceChange { target: PriceTarget; id: string; price: Money; expected_price: Money }
 export interface PriceChangeResult {
   menu_version: string;
@@ -373,7 +380,7 @@ export interface CartDealLine {
   kind: 'DEAL'; item_id: string;
   quantity: number; // 1 … 99 (deals)
   parts: DealPartChoice[]; // 1 … 40 entries
-  expected_line_total: Money; // deal price × quantity + Σ part add-ons × part quantity
+  expected_line_total: Money; // deal price × quantity + Σ part quantity × (option extra + add-ons) (Mahir 3.2 D-4)
 }
 export interface DealPartChoice {
   part_id: string;
@@ -594,7 +601,7 @@ export interface ReceiptLine {
   kind: 'ITEM' | 'DEAL' | 'DEAL_PART'; quantity: number;
   name: string; name_ur: string | null; size_name: string; size_name_ur: string | null; part_label: string | null;
   addons: { name: string; name_ur: string | null; unit_price: Money }[];
-  unit_price: Money; line_total: Money; // DEAL_PART: 0, printed without price under its deal
+  unit_price: Money; line_total: Money; // DEAL_PART: unit_price = the option's extra (Mahir 3.2, usually 0), printed under its deal
 }
 export interface Receipt {
   kind: 'RECEIPT' | 'UNPAID_BILL';

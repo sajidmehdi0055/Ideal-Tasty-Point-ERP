@@ -465,7 +465,14 @@ GRANT INSERT (order_types) ON menu_recipe_line TO :"runtime_role";
 -- OUT (guarded); delivered_at is stamped by the guard (no grant).
 GRANT UPDATE (delivered_by, delivered_request_key, delivered_request_hash) ON pos_rider_handover TO :"runtime_role";
 
--- Mahir parity slice 4.1 (migration 202612310010_inventory_prices_levels,
+-- Mahir parity slice 3.2 (migration 202612310010_deal_option_extra,
+-- docs/engineering/mahir-3.2-deal-wizard-contract.md 3). A deal choice
+-- option's extra amount is an editable column (a price: history required);
+-- price history takes the option as its third target. INSERT-only as before.
+GRANT INSERT (extra_price), UPDATE (extra_price) ON menu_deal_part_option TO :"runtime_role";
+GRANT INSERT (menu_deal_part_option_id) ON menu_price_history TO :"runtime_role";
+
+-- Mahir parity slice 4.1 (migration 202612310020_inventory_prices_levels,
 -- docs/engineering/mahir-4.1-prices-levels-contract.md 4.5). Categories are a
 -- branch list (switched off, never deleted). The average cost is written only
 -- by goods receipt lines (history append-only; the current row points at its

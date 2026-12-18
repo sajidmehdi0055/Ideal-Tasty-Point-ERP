@@ -4,7 +4,7 @@ import { XIcon } from '../../../design-system/icons';
 import { useDebouncedValue } from '../../../lib/paging';
 import { listPrices } from '../api';
 import { describePosError } from '../messages';
-import { formatMoney } from '../money';
+import { extraInputError, formatMoney, formatRs, normalizeExtra, paisaOf, toPaisa } from '../money';
 import type { DealPart, DealPartInput, Money, PriceRow } from '../types';
 import { UrduInput, urduValue } from './shared';
 
@@ -13,6 +13,8 @@ import { UrduInput, urduValue } from './shared';
  * label, quantity, FIXED / CHOICE, options chosen with the option picker
  * (`GET /prices?target=SIZE&item_kind=ITEM&active=true&search=`). FIXED takes
  * exactly one option, CHOICE two or more — checked before sending.
+ * Mahir 3.2 (D-3): an option of a CHOICE part may carry an extra amount
+ * ("Extra Rs", per unit, default 0), typed only by `menu.price` holders.
  */
 export interface OptionDraft {
   size_id: string;
@@ -21,6 +23,8 @@ export interface OptionDraft {
   price: Money;
   /** From the saved deal; null for an option picked here (the picker offers active sizes only). */
   offered: boolean | null;
+  /** Mahir 3.2 (D-3): the extra amount as typed ("" = 0); sent for a CHOICE part only. */
+  extra: string;
 }
 
 export interface PartDraft {
@@ -63,14 +67,32 @@ export function partsFromDeal(parts: DealPart[] | null): PartDraft[] {
       size_name: option.size_name,
       price: option.price,
       offered: option.offered,
+      extra: extraText(option.extra_price),
     })),
   }));
+}
+
+/** A saved extra as an input text ("50.00" → "50", "49.50" stays, "0.00" → "0"). */
+function extraText(value: Money): string {
+  return value.endsWith('.00') ? value.slice(0, -3) : value;
+}
+
+/** The extra amount a part's option is sent with: a FIXED part has none (D-3). */
+function optionExtra(part: PartDraft, option: OptionDraft): Money | null {
+  return part.kind === 'CHOICE' ? normalizeExtra(option.extra) : '0.00';
 }
 
 /** What a save would send, as text: equal signatures = nothing to save (the "Save parts" button stays disabled). */
 export function partsSignature(parts: PartDraft[]): string {
   return JSON.stringify(
-    parts.map(part => [part.id ?? null, part.label.trim(), part.labelUr.trim(), part.quantity.trim(), part.kind, part.options.map(option => option.size_id)]),
+    parts.map(part => [
+      part.id ?? null,
+      part.label.trim(),
+      part.labelUr.trim(),
+      part.quantity.trim(),
+      part.kind,
+      part.options.map(option => [option.size_id, optionExtra(part, option) ?? option.extra]),
+    ]),
   );
 }
 
@@ -90,6 +112,7 @@ export function validateParts(parts: PartDraft[]): { list?: string; parts: Recor
     else if (part.kind === 'FIXED' && ids.length !== 1) problem = 'A fixed part needs exactly one option.';
     else if (part.kind === 'CHOICE' && ids.length < 2) problem = 'A choice part needs at least two options.';
     else if (part.kind === 'CHOICE' && ids.length > MAX_CHOICE_OPTIONS) problem = `A choice part has at most ${MAX_CHOICE_OPTIONS} options.`;
+    else if (part.kind === 'CHOICE') problem = part.options.map(option => extraInputError(option.extra)).find(entry => entry !== null) ?? undefined;
     if (problem) result.parts[index] = problem;
   });
   return result;
@@ -102,8 +125,36 @@ export function partsToInput(parts: PartDraft[]): DealPartInput[] {
     label_ur: urduValue(part.labelUr),
     quantity: Number(part.quantity.trim()),
     kind: part.kind,
-    option_size_ids: part.options.map(option => option.size_id),
+    // Mahir 3.2: always `options` (validateParts has checked every extra).
+    options: part.options.map(option => ({ size_id: option.size_id, extra_price: optionExtra(part, option)! })),
   }));
+}
+
+// ---------------------------------------------------------------------------
+// Mahir 3.2 (D-1, D-2): the deal's "normal price" (setup only, never on a bill)
+// ---------------------------------------------------------------------------
+/** The part's quantity × its cheapest option's size price (FIXED: its one option); null without a readable option. */
+export function partNormalPaisa(part: PartDraft): bigint | null {
+  const quantity = /^\d{1,2}$/.test(part.quantity.trim()) ? BigInt(part.quantity.trim()) : null;
+  let cheapest: bigint | null = null;
+  for (const option of part.options) {
+    const price = toPaisa(option.price);
+    if (price !== null && (cheapest === null || price < cheapest)) cheapest = price;
+  }
+  return quantity === null || cheapest === null ? null : cheapest * quantity;
+}
+
+/** Σ over the parts of partNormalPaisa (parts without a readable option add nothing). */
+export function dealNormalPaisa(parts: PartDraft[]): bigint {
+  return parts.reduce((total, part) => total + (partNormalPaisa(part) ?? 0n), 0n);
+}
+
+/** "Customer saves": normal − deal price and its whole percent of normal (half up); null when it is not above 0. */
+export function dealSaving(normal: bigint, dealPrice: Money | null): { amount: bigint; percent: bigint } | null {
+  if (dealPrice === null) return null;
+  const amount = normal - paisaOf(dealPrice);
+  if (amount <= 0n || normal <= 0n) return null;
+  return { amount, percent: (amount * 200n + normal) / (normal * 2n) };
 }
 
 function OptionPicker({ onPick, label }: { onPick: (row: PriceRow) => void; label: string }) {
@@ -179,9 +230,11 @@ interface PartsEditorProps {
   /** Problems by part index (local checks or the server's DEAL_PART_OPTIONS_INVALID). */
   errors: Record<number, string>;
   readOnly: boolean;
+  /** `menu.price`: the extra amount of a choice option can be typed (else it is shown only). */
+  canPrice: boolean;
 }
 
-export function PartsEditor({ parts, onChange, errors, readOnly }: PartsEditorProps) {
+export function PartsEditor({ parts, onChange, errors, readOnly, canPrice }: PartsEditorProps) {
   const update = (index: number, change: Partial<PartDraft>) => onChange(parts.map((part, i) => (i === index ? { ...part, ...change } : part)));
   const move = (index: number, by: -1 | 1) => {
     const target = index + by;
@@ -256,6 +309,27 @@ export function PartsEditor({ parts, onChange, errors, readOnly }: PartsEditorPr
                       {option.item_name} — {option.size_name}
                     </span>
                     {option.offered === false ? <Badge tone="warning">Not on POS</Badge> : null}
+                    {part.kind === 'CHOICE' && canPrice && !readOnly ? (
+                      <label className="flex items-center gap-1 text-[11.5px] text-ink-muted">
+                        Extra Rs
+                        <input
+                          aria-label={`Extra Rs for ${option.item_name} — ${option.size_name}`}
+                          inputMode="decimal"
+                          value={option.extra}
+                          aria-invalid={extraInputError(option.extra) ? true : undefined}
+                          onChange={event =>
+                            update(index, {
+                              options: part.options.map(entry => (entry.size_id === option.size_id ? { ...entry, extra: event.target.value } : entry)),
+                            })
+                          }
+                          className={`h-6 w-16 rounded-control border bg-canvas px-1.5 text-right text-[12px] tabular-nums text-ink outline-none focus:border-primary-500 ${
+                            extraInputError(option.extra) ? 'border-danger-600' : 'border-line-strong'
+                          }`}
+                        />
+                      </label>
+                    ) : part.kind === 'CHOICE' && (toPaisa(option.extra) ?? 0n) > 0n ? (
+                      <span className="text-[11.5px] font-semibold tabular-nums text-ink-secondary">+{formatRs(normalizeExtra(option.extra) ?? '0.00')}</span>
+                    ) : null}
                     {!readOnly ? (
                       <button
                         type="button"
@@ -273,7 +347,7 @@ export function PartsEditor({ parts, onChange, errors, readOnly }: PartsEditorPr
                 <OptionPicker
                   label={`Add option to ${title}`}
                   onPick={row => {
-                    const option: OptionDraft = { size_id: row.id, item_name: row.parent_name, size_name: row.name, price: row.price, offered: null };
+                    const option: OptionDraft = { size_id: row.id, item_name: row.parent_name, size_name: row.name, price: row.price, offered: null, extra: '0' };
                     if (part.options.some(entry => entry.size_id === row.id)) return;
                     // FIXED holds one option: picking another replaces it.
                     update(index, { options: part.kind === 'FIXED' ? [option] : [...part.options, option] });

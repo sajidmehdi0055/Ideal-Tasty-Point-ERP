@@ -1,8 +1,8 @@
-# Current Handoff — Mahir slice 1.7 Quick Order, Send & Print, Cash & Send — fast-forwarded to main 71065d2
+# Current Handoff — Mahir slice 3.2 deal wizard and choice extra amount — fast-forwarded to main d3d52e4
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-18 (Mahir slice 1.7 Quick Order, 71065d2)._
+_Updated by the Master after every merge. Last update: 2026-12-18 (Mahir slice 3.2 deal wizard and choice extra amount, d3d52e4)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -37,11 +37,12 @@ _Updated by the Master after every merge. Last update: 2026-12-18 (Mahir slice 1
 - **Mahir Phase 2 Part B order lists (2.4, 2.5, 2.8)** (af4ddee, 2026-12-18): Counter tabs + Due orders (customer.view + pos.order.view) and Dispatcher (pos.rider.view). Due orders: 5 cards, Customer / Order type / Customer type wise, aging summary, customer ledger, "Paisay lo" = existing collection (display rule DEFAULT Master: collections count against the oldest credit bills first; owner may change). Dispatcher: rider cards with OT / Ready / Out / Delivered / Back / Round times, late, call (tel:) and WhatsApp (wa.me link only, no API), Bill / Slip, Delivered, Wapas, waiting list with Rider out. New **Delivered** step (owner CONFIRMED "Haan, Delivered button"): POST /api/pos/rider-handovers/:id/delivered (pos.delivery.handover, idempotent, once, only while OUT, time by the database, no money change); migration 202612300010_pos_rider_delivered (+Down refuses with data). Done orders Action menu: Item history (GET /orders/:id/history), Refund (existing, paid only), Edit order and Cancel items only before payment (owner CONFIRMED "Sirf payment se pehle"). Owner answers: export CONFIRMED "CSV (Excel) + Print/PDF"; Mark as unpaid first "Haan, manager approval se", then, told it needs the PKQ-27 paid-bill rule changed, picked "Abhi nahi, refund + naya order" → **not built** (14:26 UTC). PKQ rows for these answers to be added to OWNER-QUESTIONS.md by the next order-lists branch.
 
 - **Mahir slice 1.7 Quick Order, Send & Print, Cash & Send** (71065d2, 2026-12-18): "Send without payment" renamed **Quick Order** (Ctrl+Enter) on every order type, unpaid, no print at the counter (auto token slip removed); **Market Delivery may be sent unpaid** (migration 202612300020 drops the 1.3 deferred check; customer required + credit-allowed; payment later only as one CREDIT part; rider only after charged); **Send & Print** (Ctrl+Shift+Enter) sends and prints the customer's unpaid bill (not on Market Delivery); **Cash & Send** (F9, Takeaway / Car Service) opens Pay & Send with exact cash prefilled, Enter confirms. Send / Pay & Send guarded while a failed send waits for Retry. PKQ-113 CONFIRMED (owner's words; Delivery keeps customer + address). No kitchen printer yet (R-27, Phase 11). Contract docs/engineering/mahir-1.7-place-order-contract.md.
+- **Mahir slice 3.2 deal wizard and choice extra amount** (d3d52e4, 2026-12-18; PKQ-109: deal choice extra yes, default 0; money change, two reviewers): new deals are made in a 4-step wizard (Details · Parts · Price · Check; parts' normal price from the cheapest option and the customer's saving shown in setup only); existing deals keep the form. menu_deal_part_option.extra_price (CHOICE only, ≤ 999,999; price history target DEAL_OPTION, audit, menu version; `menu.price` to set, change or switch a priced option back on); a DEAL_PART line's unit_price = the option's extra at send (DB insert check), included in totals, MENU_CHANGED, deal discount base and deal cancellation value; Counter deal window and receipt show "+Rs" (per unit), kitchen never shows prices; Prices page tab "Deal options". RolesPermissionsPage now uses the shared lib/leave-guard. Migration 202612310010. Contract docs/engineering/mahir-3.2-deal-wizard-contract.md.
 - Owner 2026-12-18 18:14: Counter screen not yet fully Mahir-like; **pause new Counter work** (1.8 frontend, 1.9–1.11) until he says; small issues later; no duplicate code. Slice 1.8 backend is built on branch feat/mahir-1.8-discount-popup (d27346b, migration 202612280010 must be renumbered, not reviewed). Duplicate-code audit done (report in thread "Build Mahir-style Counter (Phase 1)"): main items — old Done tab vs new Done orders, draft-schemas repeats order-schemas helpers, KDS ticketTitle "Table Table 3", a few unused messages / helpers.
 
 **Built, in final review / waiting to merge:** nothing.
 
-**Next (parallel chats, no fixed limit — PKQ-106, 2026-12-18; order = ERP-ROADMAP section 4a):** threads running: Counter (Phase 1, 1.7 next), Order lists (Phase 2 done: 2.2–2.8; small follow-ups only), Menu (Phase 3, 3.2 deal wizard next), Stock and purchase (Phase 4), Recipes and wastage (Phase 5: 5.1 done; next 5.3 batch recipe, 5.4 production, 5.5 wastage, then 5.2 tools and 5.6 label setting); held: Phases 6–12.
+**Next (parallel chats, no fixed limit — PKQ-106, 2026-12-18; order = ERP-ROADMAP section 4a):** threads running: Counter (Phase 1, 1.8 next), Order lists (Phase 2 done: 2.2–2.8; small follow-ups only), Menu (Phase 3, 3.3 add-ons studio next), Stock and purchase (Phase 4), Recipes and wastage (Phase 5: 5.1 done; next 5.3 batch recipe, 5.4 production, 5.5 wastage, then 5.2 tools and 5.6 label setting); held: Phases 6–12.
 0. Phase 0 done: AGENTS.md parity bullet merged (2eb03fe, owner approved 2026-12-17 "Haan, dono daal do"; reviewer PASS); owner pastes the new project-instructions text himself (given in thread "Redesign cashier POS screen"); project instructions updated; owner said "kam shoror kro" (coding started). Baseline on b0098f2: backend 1854/1855 (flaky: pos-approvals-postgres.test.ts:173 regex /1200|price/ matches a random UUID; fix with word boundaries), frontend 1403.
 1. Phase 1 POS and Counter: 1.1–1.6 done; next 1.7 Place Order, Place & Print, Quick Order, then 1.8–1.11 ( continues PKQ-87 Parts 2–4: Hold → 1.6, Pay in Bank → 1.9, discount → 1.8). Each slice: Mahir screen list → design artifact → owner OK → contract → build.
 2. Phase 2 order lists and KDS: 2.1 done; next 2.2 Cancelled and type-wise lists → Phase 4 stock/purchase → Phase 5 recipe/production/wastage → installation and store trial (PKQ-88) → Phases 3, 6–12.
@@ -54,6 +55,26 @@ _Updated by the Master after every merge. Last update: 2026-12-18 (Mahir slice 1
 **How a new chat starts:** read AGENTS.md, this section, OWNER-QUESTIONS.md and the slice's plan/contract; work on its own branch; reply to the owner in Roman Urdu; keep agents and test runs to the minimum (token discipline). Tests need Node 24 (`/opt/node24/bin` in the cloud container); under Node 22 some photo tests fail spuriously.
 
 ---
+
+Date: 2026-12-18. Branch `feat/mahir-3-menu` (contract a53b919 → backend a73ae26 → frontend e965a26 → main merge 47d08da → review fix 83921f2 → main merges d3a1095 / d3d52e4; migration renumbered twice to 202612310010). Authority: ERP-ROADMAP 4a Phase 3; PKQ-109. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310010_deal_option_extra.sql (+Down, refuses with an extra, an option history row or a priced deal-part line; restores every function and check exactly), grants; deal create / PUT deal-parts accept `options: [{size_id, extra_price}]` (old option_size_ids kept); cart.ts part price; pos_guard_discount / pos_guard_cancellation_line and discount-write / cancel-write value deal parts' extras; prices DEAL_OPTION target; tests unit mahir-3.2-deal-extra (9), integration mahir-3.2-deal-extra-postgres (18).
+- Frontend: DealWizard.tsx, item-form-shared.tsx (shared header / sections of the item form and the wizard), lib/leave-guard.tsx (also used by RolesPermissionsPage), PartsEditor extra column, cart.ts / DealSheet / drafts / repeat-order, Receipts and OrderDetail "+Rs", PricesPage "Deal options"; tests DealWizard, Mahir32DealExtra.
+- Merge fixes: migration-list tests, mahir-5.1 and mahir-1.7 Down tests roll later slices back first (1.7 shape test uses migrations up to 1.7).
+
+## Verification and review
+
+Node 24, disposable PostgreSQL 16. Separate QA PASS WITH NOTES and Security PASS WITH NOTES on 47d08da (money probes: deal × 2 with split choices + add-on = 6420, discount base 6270, cancellation 6270, day totals; 4 mutation checks killed); QA note 5 (reactivating a priced option without menu.price) fixed in 83921f2; combined re-check PASS on d3a1095 and again after the 1.7 merge on d3d52e4: backend unit 1219, integration full 906/906, frontend 1649/1649, builds, DATABASE.md / ERROR-CODES.md regenerated and identical. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- OWNER CARD OPEN (asked 2026-12-18 in thread "Build Mahir-style menu setup (Phase 3)", record as the next free PKQ when answered): "Deal cancel ho to us ke items ke add-ons bhi wapas hon?" — today a deal part's add-ons are not in the deal's cancellation value or deal discount base (POS-5 "part valued 0"), so a cancelled deal / fully cancelled order keeps them owing (safe direction: never over-refunds). Fix if yes: pos_guard_cancellation_line, pos_guard_discount, cancel-write.ts, dealValue() in pos5-sql.ts.
+- MINOR: day report R4 items shows deal parts by quantity only (extras only in totals). MINOR: an extra changed between menu read and insert may surface as a general error rather than 409 (DB check). NOTE: Prices page DEAL_OPTION needs menu.price only (like sizes). NOTE: mahir-1.7 Down test bound '202612300030' must move if a migration is numbered between.
+- No running-app screenshots of 3.2 yet; owner to check on the test copy (needs migrations up to 202612310010 there, owner approval).
+
+## Previous handoff — Mahir slice 1.7 Quick Order, Send & Print, Cash & Send — fast-forwarded to main 71065d2
 
 Date: 2026-12-18. Branch `feat/mahir-1.7-place-order` (+ `-fe`, `-fe2`). Authority: ERP-ROADMAP 4a 1.7, PKQ-113. Main merged in four times (menu 3.1, recipes 5.1, order lists A and B); migration renumbered each time, last 202612300020.
 
@@ -70,24 +91,3 @@ Money gate, two reviewers: first build d6472d4 QA PASS WITH NOTES + Security PAS
 - Market Delivery Down migration refuses while any unpaid Market Delivery order exists (also cancelled ones).
 - assertMarketDeliveryPlan accepts zero parts (pre-existing; DB trigger guards every payment row).
 - No running-app screenshots of 1.7.
-
-## Previous handoff — Mahir Phase 2 Part B order lists — fast-forwarded to main af4ddee
-Date: 2026-12-18. Branch `feat/mahir-2-order-lists` (backend 0de5f13 → frontend c52d7a9 → main merges 70d5442 (3.1) and af4ddee (5.1), migration renumbered 202612280010 → 202612290010 → 202612300010). Authority: ERP-ROADMAP 4a Phase 2; owner answers in the contract section 5.
-
-## What
-
-- Backend: migration 202612300010_pos_rider_delivered (delivered_at stamped by the guard, delivered_by, request key/hash; guard otherwise unchanged; money_audit ORDER/DELIVERED), runtime grant without delivered_at; rider-delivered.ts, rider-dispatcher-sql.ts, due-orders-sql.ts, order-history-sql.ts, due-order-service.ts; new error HANDOVER_ALREADY_DELIVERED. Tests mahir-2-part-b (unit 10, integration 13), mahir-2.8-delivered-upgrade (1); migration lists updated; mahir-5.1 Down test now rolls later migrations back first.
-- Frontend: lists/DueOrders, Dispatcher, ItemHistory, delivered.tsx; DoneOrders Action menu; DeliveryList Delivered; PosPage tab bar; CustomersPage exports CustomerDrawer / CollectionDialog (reused). Tests PosOrderListsB (28).
-
-## Verification and review
-
-Money: separate QA (PASS WITH NOTES, 7 mutation checks; backend unit 1193, integration 847, frontend 1585) and Security (PASS WITH NOTES; guard diff line by line) on c52d7a9. Combined re-checks after main merges: 70d5442 PASS WITH NOTES, af4ddee PASS (backend unit 1208, integration 869, frontend 1612, db:reference --check up to date, migration up/down/up). Reviewers are Claude agents like the implementers.
-
-## Notes / later
-
-- Delivered 200 answer returns the full hand-over (phone, address) as the existing hand-over answer does (Security MINOR): trim to brief later.
-- Due orders refresh only on POS_ORDER events (a collection on another counter is not live) (QA MINOR).
-- Item history: no kitchen take-back events, reprints only as a count (audit tables are insert-only for the app).
-- Flaky regex tests in pos-approvals-postgres.test.ts (:173, :407) match random ids; fix with anchored regex.
-- Any local DB that ran the branch's old migration names (202612280010 / 202612290010 _pos_rider_delivered) needs reset; never touch erp_local without owner approval.
-- No running-app screenshots; owner to check on the test copy (needs the new migration there, owner approval).

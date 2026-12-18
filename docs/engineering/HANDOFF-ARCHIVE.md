@@ -1,5 +1,27 @@
 # Handoff Archive
 
+## Mahir Phase 2 Part B order lists — fast-forwarded to main af4ddee
+Date: 2026-12-18. Branch `feat/mahir-2-order-lists` (backend 0de5f13 → frontend c52d7a9 → main merges 70d5442 (3.1) and af4ddee (5.1), migration renumbered 202612280010 → 202612290010 → 202612300010). Authority: ERP-ROADMAP 4a Phase 2; owner answers in the contract section 5.
+
+## What
+
+- Backend: migration 202612300010_pos_rider_delivered (delivered_at stamped by the guard, delivered_by, request key/hash; guard otherwise unchanged; money_audit ORDER/DELIVERED), runtime grant without delivered_at; rider-delivered.ts, rider-dispatcher-sql.ts, due-orders-sql.ts, order-history-sql.ts, due-order-service.ts; new error HANDOVER_ALREADY_DELIVERED. Tests mahir-2-part-b (unit 10, integration 13), mahir-2.8-delivered-upgrade (1); migration lists updated; mahir-5.1 Down test now rolls later migrations back first.
+- Frontend: lists/DueOrders, Dispatcher, ItemHistory, delivered.tsx; DoneOrders Action menu; DeliveryList Delivered; PosPage tab bar; CustomersPage exports CustomerDrawer / CollectionDialog (reused). Tests PosOrderListsB (28).
+
+## Verification and review
+
+Money: separate QA (PASS WITH NOTES, 7 mutation checks; backend unit 1193, integration 847, frontend 1585) and Security (PASS WITH NOTES; guard diff line by line) on c52d7a9. Combined re-checks after main merges: 70d5442 PASS WITH NOTES, af4ddee PASS (backend unit 1208, integration 869, frontend 1612, db:reference --check up to date, migration up/down/up). Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- Delivered 200 answer returns the full hand-over (phone, address) as the existing hand-over answer does (Security MINOR): trim to brief later.
+- Due orders refresh only on POS_ORDER events (a collection on another counter is not live) (QA MINOR).
+- Item history: no kitchen take-back events, reprints only as a count (audit tables are insert-only for the app).
+- Flaky regex tests in pos-approvals-postgres.test.ts (:173, :407) match random ids; fix with anchored regex.
+- Any local DB that ran the branch's old migration names (202612280010 / 202612290010 _pos_rider_delivered) needs reset; never touch erp_local without owner approval.
+- No running-app screenshots; owner to check on the test copy (needs the new migration there, owner approval).
+
+
 ## Mahir slice 5.1 packing by order type — fast-forwarded to main 2f6bbfc
 
 Date: 2026-12-18. Branch `feat/mahir-5-recipe-production` (docs bdfb3f0 … db429b0 → build 8ff979a → main merge 2bbab00 → DATABASE.md 2f6bbfc). Authority: ERP-ROADMAP 4a Phase 5; owner design OK "ok start" 2026-12-18 17:13 Asia/Karachi. Merge under AGENTS.md by the Master.

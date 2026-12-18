@@ -5,8 +5,8 @@ import { Route, Routes } from 'react-router-dom';
 import { dispatchLiveData, LIVE_RESET_DEBOUNCE_MS } from '../../../lib/live';
 import { renderWithAuth } from '../../../test/auth';
 import { PosItemFormPage } from '../setup/ItemFormPage';
-import type { CreateDeal, CreateItem, MenuItem } from '../types';
-import { ALL_POS, DEAL, PIZZA, PRICE_7UP, PRICE_LARGE, PRICE_MEDIUM, PRICE_PEPSI, T1 } from './fixtures';
+import type { CreateItem, MenuItem } from '../types';
+import { ALL_POS, DEAL, PIZZA, T1 } from './fixtures';
 import { fake, posError, posJson, stubPosApi } from './pos-fake-api';
 
 const ui = (
@@ -277,63 +277,6 @@ describe('Item form (contract 8.2)', () => {
   });
 
   describe('deals', () => {
-    async function pick(part: HTMLElement, search: string, option: RegExp) {
-      const user = userEvent.setup();
-      await user.type(within(part).getByRole('searchbox'), search);
-      await user.click(await within(part).findByRole('button', { name: option }));
-    }
-
-    it('FIXED takes exactly one option, CHOICE needs two; the POST has a price, parts and no department', async () => {
-      const api = stubPosApi({
-        'GET /api/pos/menu/prices': ({ url }) => {
-          expect(url.searchParams.get('item_kind')).toBe('ITEM');
-          expect(url.searchParams.get('active')).toBe('true');
-          expect(url.searchParams.get('limit')).toBe('20');
-          return posJson([PRICE_MEDIUM, PRICE_LARGE, PRICE_PEPSI, PRICE_7UP].filter(row =>
-            `${row.parent_name} ${row.name}`.toLowerCase().includes(url.searchParams.get('search')!.toLowerCase())));
-        },
-        'POST /api/pos/menu/items': () => posJson(DEAL, { status: 201, menuVersion: '59' }),
-      });
-      const user = userEvent.setup();
-      open('/pos-setup/deals/new');
-      expect(screen.queryByRole('combobox', { name: /Department/ })).not.toBeInTheDocument();
-      await user.type(field(/^Name\*?$/), 'Deal 1');
-      await waitFor(() => expect(within(screen.getByRole('combobox', { name: /Category/ })).getAllByRole('option').length).toBeGreaterThan(1));
-      await user.selectOptions(screen.getByRole('combobox', { name: /Category/ }), 'c2');
-      await user.type(screen.getByRole('textbox', { name: /^Deal price/ }), '1500');
-
-      const fixed = screen.getByTestId('deal-part-0');
-      await user.type(within(fixed).getByLabelText(/^Label\*?$/), 'Medium pizza');
-      await pick(fixed, 'tikka', /Chicken Tikka Pizza — Medium/);
-      await pick(fixed, 'large', /Chicken Tikka Pizza — Large/);
-      // FIXED holds one option: the second pick replaced the first.
-      expect(within(fixed).queryByText('Chicken Tikka Pizza — Medium')).not.toBeInTheDocument();
-      expect(within(fixed).getByText('Chicken Tikka Pizza — Large')).toBeInTheDocument();
-
-      await user.click(screen.getByRole('button', { name: 'Add choice part' }));
-      const choice = screen.getByTestId('deal-part-1');
-      await user.type(within(choice).getByLabelText(/^Label\*?$/), 'Drink');
-      await user.clear(within(choice).getByLabelText('Quantity'));
-      await user.type(within(choice).getByLabelText('Quantity'), '2');
-      await pick(choice, 'pepsi', /Pepsi — Regular/);
-      await user.click(screen.getByRole('button', { name: 'Add deal' }));
-      expect(await within(choice).findByText('A choice part needs at least two options.')).toBeInTheDocument();
-      expect(api.calls('POST', '/api/pos/menu/items')).toHaveLength(0);
-
-      await pick(choice, '7up', /7up — Regular/);
-      await user.click(screen.getByRole('button', { name: 'Add deal' }));
-      await screen.findByRole('heading', { name: 'Deal 1' });
-      const body = api.calls('POST', '/api/pos/menu/items')[0]!.body as CreateDeal;
-      expect(body).toEqual({
-        kind: 'DEAL', code: null, name: 'Deal 1', name_ur: null, category_id: 'c2', sort_order: 0, price: '1500.00',
-        parts: [
-          { label: 'Medium pizza', label_ur: null, quantity: 1, kind: 'FIXED', option_size_ids: ['b2'] },
-          { label: 'Drink', label_ur: null, quantity: 2, kind: 'CHOICE', option_size_ids: ['b3', 'b4'] },
-        ],
-      });
-      expect('department_id' in body).toBe(false);
-    });
-
     it('saving parts is one PUT …/deal-parts keeping part ids; DEAL_PART_OPTIONS_INVALID marks the part', async () => {
       let refuse = true;
       const api = stubPosApi({
@@ -357,8 +300,11 @@ describe('Item form (contract 8.2)', () => {
       expect(screen.getByTestId('deal-part-0')).not.toHaveAttribute('aria-invalid');
       expect(api.calls('PUT', '/api/pos/menu/items/de1/deal-parts')[0]!.body).toEqual({
         parts: [
-          { id: 'e1', label: 'Medium pizza s', label_ur: null, quantity: 1, kind: 'FIXED', option_size_ids: ['b1'] },
-          { id: 'e2', label: 'Drink', label_ur: null, quantity: 2, kind: 'CHOICE', option_size_ids: ['b3', 'b4'] },
+          { id: 'e1', label: 'Medium pizza s', label_ur: null, quantity: 1, kind: 'FIXED', options: [{ size_id: 'b1', extra_price: '0.00' }] },
+          {
+            id: 'e2', label: 'Drink', label_ur: null, quantity: 2, kind: 'CHOICE',
+            options: [{ size_id: 'b3', extra_price: '0.00' }, { size_id: 'b4', extra_price: '0.00' }],
+          },
         ],
       });
       refuse = false;

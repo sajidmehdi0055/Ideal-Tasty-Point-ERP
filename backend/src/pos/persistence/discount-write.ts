@@ -18,7 +18,7 @@ import {
   orderAlreadyPaid, orderCancelled, orderOfBranch, shareOpenDay, type LockedOrder, type RetryKey,
 } from './pos5-common.js';
 import {
-  billTotalOf, karachiClock, newestUnpaidPrint, publicRequest, readApprovalRequests, readBillState, readDiscount, readOrderFigures, rupees,
+  billTotalOf, dealValue, karachiClock, newestUnpaidPrint, publicRequest, readApprovalRequests, readBillState, readDiscount, readOrderFigures, rupees,
 } from './pos5-sql.js';
 
 /**
@@ -58,7 +58,7 @@ export async function checkDiscount(client: PoolClient, auth: AuthContext, order
   if (existing) throw new AppError(409, 'DISCOUNT_EXISTS', 'This already has a discount; remove it first to give another', { discount: existing });
   let base: bigint;
   if (line) {
-    base = line.kind === 'DEAL' ? (line.cancelled === 0 ? paisa(line.line_total) : 0n) : paisa(line.unit) * BigInt(line.quantity - line.cancelled);
+    base = line.kind === 'DEAL' ? (line.cancelled === 0 ? dealValue(state, line) : 0n) : paisa(line.unit) * BigInt(line.quantity - line.cancelled);
   } else {
     const live = new Set(state.lines.filter(l => l.quantity > l.cancelled).map(l => l.id));
     const lineDiscounts = state.discounts.filter(d => d.line_id !== null && live.has(d.line_id)).reduce((sum, d) => sum + paisa(d.amount), 0n);

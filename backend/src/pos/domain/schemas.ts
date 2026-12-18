@@ -98,17 +98,20 @@ export type ItemListQuery = z.infer<typeof itemListQuerySchema>;
 const sizeKeyset = z.tuple([z.literal('SIZE'), cursorText, z.uuid(), z.number().int().min(0).max(9999), cursorText, z.uuid()]);
 const addonKeyset = z.tuple([z.literal('ADDON'), z.number().int().min(0).max(9999), cursorText, z.uuid(),
   z.number().int().min(0).max(9999), cursorText, z.uuid()]);
+/** Mahir 3.2 (D-3): a deal choice option's extra amount: lower(deal name), deal id, part sort order, option sort order, option id. */
+const dealOptionKeyset = z.tuple([z.literal('DEAL_OPTION'), cursorText, z.uuid(), z.number().int().min(0).max(9999),
+  z.number().int().min(0).max(9999), z.uuid()]);
 
 export const priceListQuerySchema = z.object({
-  target: z.enum(['SIZE', 'ADDON']).default('SIZE'),
+  target: z.enum(['SIZE', 'ADDON', 'DEAL_OPTION']).default('SIZE'),
   item_kind: z.enum(['ITEM', 'DEAL']).optional(),
   category_id: idSchema.optional(),
   active: activeParam.optional(),
   search: searchParam.optional(),
   limit: limitParam.default(PAGE_DEFAULT_LIMIT),
-  cursor: cursorParam(z.union([sizeKeyset, addonKeyset])).optional(),
+  cursor: cursorParam(z.union([sizeKeyset, addonKeyset, dealOptionKeyset])).optional(),
 }).strict().superRefine((value, ctx) => {
-  if (value.target === 'ADDON' && (value.item_kind !== undefined || value.category_id !== undefined)) {
+  if (value.target !== 'SIZE' && (value.item_kind !== undefined || value.category_id !== undefined)) {
     ctx.addIssue({ code: 'custom', path: ['target'], message: 'item_kind and category_id apply to target=SIZE only' });
   }
   if (value.cursor && value.cursor[0] !== value.target) {
@@ -230,14 +233,22 @@ const uniqueIds = (max: number, label: string) => z.array(idSchema).max(max).ref
   ids => new Set(ids).size === ids.length, `${label}: each id once`,
 );
 
+/** Mahir 3.2 (D-3, 5): a deal choice option's extra amount, 0 … 999999 (a price: "100" or "99.50"). */
+export const EXTRA_PRICE_MAX = '999999.00';
+export const extraPriceText = moneyText.refine(value => paisa(value) <= paisa(EXTRA_PRICE_MAX), 'an extra amount is at most 999999');
+
 export const dealPartInput = z.object({
   id: idSchema.optional(),
   label: nameText(80),
   label_ur: urduText(80).optional(),
   quantity: z.number().int().min(1).max(99),
   kind: z.enum(['FIXED', 'CHOICE']),
-  // FIXED exactly 1, CHOICE 2 … 30, each once: checked by the service (400 DEAL_PART_OPTIONS_INVALID).
-  option_size_ids: z.array(idSchema).min(1).max(30),
+  // Exactly one of the two (checked by the service, 400 VALIDATION_ERROR). FIXED exactly 1, CHOICE 2 … 30, each once:
+  // checked by the service (400 DEAL_PART_OPTIONS_INVALID).
+  /** The options as sizes (before Mahir 3.2): a new option gets extra 0, a kept option keeps its extra. */
+  option_size_ids: z.array(idSchema).min(1).max(30).optional(),
+  /** Mahir 3.2 (D-3): the options with their extra amount (an extra above 0 only on a CHOICE part). */
+  options: z.array(z.object({ size_id: idSchema, extra_price: extraPriceText }).strict()).min(1).max(30).optional(),
 }).strict();
 export type DealPartInput = z.infer<typeof dealPartInput>;
 
@@ -337,11 +348,16 @@ export type AddonPatch = z.infer<typeof addonPatchSchema>;
 
 export const priceChangesSchema = z.object({
   changes: z.array(z.object({
-    target: z.enum(['SIZE', 'ADDON']),
+    target: z.enum(['SIZE', 'ADDON', 'DEAL_OPTION']),
     id: idSchema,
     price: moneyText,
     expected_price: moneyText,
-  }).strict()).min(1).max(500).refine(
+  }).strict().superRefine((change, ctx) => {
+    // Mahir 3.2 (D-3): a deal option's extra amount is at most 999999.
+    if (change.target === 'DEAL_OPTION' && paisa(change.price) > paisa(EXTRA_PRICE_MAX)) {
+      ctx.addIssue({ code: 'custom', path: ['price'], message: 'an extra amount is at most 999999' });
+    }
+  })).min(1).max(500).refine(
     changes => new Set(changes.map(change => `${change.target}:${change.id}`)).size === changes.length,
     'changes: each target and id once',
   ),

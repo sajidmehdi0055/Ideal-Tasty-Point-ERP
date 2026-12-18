@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 
 /**
- * Test-only, for the Down tests of migrations OLDER than Mahir 4.1 (202612310010_inventory_prices_levels):
+ * Test-only, for the Down tests of migrations OLDER than Mahir 4.1 (202612310020_inventory_prices_levels):
  * their schemas now hold average cost rows written by goods receipts, so the 4.1 Down (which rightly refuses
  * while such rows exist) would stop the roll-back before the migration under test is reached. In a disposable
  * test schema, as the schema owner, the no-delete triggers are bypassed for this one statement batch

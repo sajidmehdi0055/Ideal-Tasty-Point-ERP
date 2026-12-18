@@ -33,7 +33,7 @@ item_groups AS (
 opt AS (
   SELECT o.deal_part_id, count(*) AS n,
          jsonb_agg(jsonb_build_object('size_id', ss.id, 'item_id', i.id, 'item_name', i.name, 'item_name_ur', i.name_ur,
-                     'size_name', ss.name, 'size_name_ur', ss.name_ur, 'department_id', i.department_id,
+                     'size_name', ss.name, 'size_name_ur', ss.name_ur, 'extra_price', o.extra_price::text, 'department_id', i.department_id,
                      'addon_group_ids', COALESCE(ig.ids, '[]'::jsonb)) ORDER BY o.sort_order, o.id) AS options
   FROM menu_deal_part_option o
   JOIN sel_size ss ON ss.id = o.menu_item_size_id

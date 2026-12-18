@@ -356,6 +356,8 @@ function LineRow({ line, ticket }: { line: OrderLine & { cancelled_quantity?: nu
           {cancelled > 0 && !gone ? `${line.quantity} → ${line.left_quantity ?? line.quantity}` : line.quantity} × {part && line.part_label ? `${line.part_label}: ` : ''}
           {line.item_name}
           {line.size_name !== 'Regular' ? ` ${line.size_name}` : ''}
+          {/* Mahir 3.2 (D-5): the option's extra amount per unit. */}
+          {part && paisaOf(line.unit_price) > 0n ? <span className="ml-1.5 tabular-nums text-ink-secondary">+{formatRs(line.unit_price)}</span> : null}
         </span>{' '}
         <Urdu className="text-ink-secondary">{line.item_name_ur}</Urdu>
         {line.addons.length > 0 ? <span className="block text-[12.5px] text-ink-secondary">+ {line.addons.map(addon => addon.name).join(', ')}</span> : null}
