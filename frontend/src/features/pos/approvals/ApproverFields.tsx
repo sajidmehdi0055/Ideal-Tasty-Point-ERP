@@ -17,6 +17,7 @@ export function ApproverFields({
   onEnter,
   disabled,
   problem,
+  autoFocus = false,
 }: {
   username: string;
   onUsername: (value: string) => void;
@@ -26,6 +27,8 @@ export function ApproverFields({
   onEnter: () => void;
   disabled: boolean;
   problem: string | null;
+  /** In the popup (ApproverDialog): the first empty field takes the focus when it opens. */
+  autoFocus?: boolean;
 }) {
   const enter = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') {
@@ -47,6 +50,7 @@ export function ApproverFields({
           autoCapitalize="off"
           spellCheck={false}
           disabled={disabled}
+          {...(autoFocus && username === '' ? { 'data-autofocus': true } : {})}
         />
         <Input
           label={APPROVER_TEXT.password}
@@ -57,6 +61,7 @@ export function ApproverFields({
           onKeyDown={enter}
           autoComplete="off"
           disabled={disabled}
+          {...(autoFocus && username !== '' ? { 'data-autofocus': true } : {})}
         />
       </div>
       <p className="text-[12px] text-ink-secondary">{APPROVER_TEXT.note}</p>

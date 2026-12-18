@@ -378,7 +378,8 @@ export interface CreateOrderBody {
   expected_delivery_charge?: Money; // the area's charge as shown
   delivery_charge_change?: { delivery_charge: Money; reason: string }; // PKQ-41: lowered / removed in the cart
   /** POS-5 (pos-5-contract 5.2): an order discount by a holder of `pos.discount.approve` (Pay & Send / Send). */
-  discount?: { kind: 'AMOUNT' | 'PERCENT'; value: Money; reason: string; expected_amount: Money };
+  discount?: { kind: 'AMOUNT' | 'PERCENT'; value: Money; reason: string; expected_amount: Money;
+              approver?: ApproverInput };   // Mahir 1.8 (D-3): a Cashier's cart discount, approved at the counter at Send / Pay & Send
   /** Mahir 1.3 (contract 6.1): Reference / Token / Car no., 1 … 30 characters, any type; required for CAR_SERVICE. */
   order_reference?: string | null;
   /** Mahir 1.5 (5.2): the order's kitchen remark (every kitchen ticket) and bill remark (the bill only), ≤ 140 each; sent only when set. */

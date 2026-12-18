@@ -6,6 +6,7 @@ import { APPROVER_TEXT, describeApproverError, describePosError } from '../messa
 import { computeBill, formatMoney, formatRs, fromPaisa, paisaOf, parseAmount } from '../money';
 import type { ApprovalRequest, BillSettings, Discount, DiscountInput, Money, PosOrder } from '../types';
 import { ApproverFields } from './ApproverFields';
+import { useApproverEntry } from './use-approver-entry';
 import { activeDiscount, discountableLine, discountPaisa, lineValueLeftPaisa, previewDiscount, type DiscountKind, type DiscountPreview } from './discount-math';
 import { BeforeAfter, DISCOUNT_REASON_CHIPS, newestPrint, PrintedBillBanner, PrintedBillConfirm, printOf, ReasonField, reasonError, useActionKey, type UnpaidPrint } from './parts';
 
@@ -21,12 +22,17 @@ export type DiscountOutcome =
   | { kind: 'GIVEN'; order: PosOrder; discount: Discount }
   | { kind: 'ASKED'; order: PosOrder; request: ApprovalRequest };
 
-/** The cart's order discount (direct holders only, 5.2): written with the order by Send / Pay & Send. */
+/**
+ * The cart's order discount (5.2): written with the order by Send / Pay & Send. Mahir 1.8 (D-3, F-2): `SELF` = given
+ * by a holder of `pos.discount.approve`; `COUNTER` = a Cashier's, "Manager approval needed": an Owner / Manager types
+ * his password in the popup at Send, Send & Print, Pay & Send or Cash & Send.
+ */
 export interface CartDiscount {
   kind: DiscountKind;
   value: Money;
   reason: string;
   expected_amount: Money;
+  approval: 'SELF' | 'COUNTER';
 }
 
 /**
@@ -59,7 +65,15 @@ export function DiscountDialog(
         cart?: undefined;
       }
     | {
-        cart: { subtotal: Money; deliveryCharge: Money; settings: Pick<BillSettings, 'tax'> | null; current: CartDiscount | null; onApply: (discount: CartDiscount | null) => void };
+        cart: {
+          subtotal: Money;
+          deliveryCharge: Money;
+          settings: Pick<BillSettings, 'tax'> | null;
+          current: CartDiscount | null;
+          /** Mahir 1.8 (D-3): `COUNTER` for a Cashier (`REQUEST`): the discount waits for the popup at Send / Pay. */
+          approval: 'SELF' | 'COUNTER';
+          onApply: (discount: CartDiscount | null) => void;
+        };
         onClose: () => void;
         order?: undefined;
       },
@@ -76,13 +90,11 @@ export function DiscountDialog(
   const [problem, setProblem] = useState<string | null>(null);
   const [confirmPrint, setConfirmPrint] = useState<UnpaidPrint | null>(null);
   const [existing, setExisting] = useState<Discount | null>(null);
-  // Mahir 1.8: the approver's user name and password (only in these fields; the password is cleared after every try).
-  const [approverName, setApproverName] = useState('');
-  const [approverPassword, setApproverPassword] = useState('');
-  const [approverProblem, setApproverProblem] = useState<string | null>(null);
   const [printSince, setPrintSince] = useState<UnpaidPrint | null>(null);
   /** Double-submit guard: a second press before React re-renders the disabled buttons sends nothing. */
   const busy = useRef(false);
+  // Mahir 1.8: the approver's user name and password (only in these fields; the password is cleared after every try).
+  const approver = useApproverEntry({ guard: busy });
   const [removeReason, setRemoveReason] = useState('');
   const keyFor = useActionKey();
   const direct = cart ? true : props.mode === 'DIRECT';
@@ -122,7 +134,7 @@ export function DiscountDialog(
     if (valuePaisa === null || valueProblem || reasonError(reason) || (order && preview.problem)) return;
     const body = { kind, value: fromPaisa(valuePaisa), reason: reason.trim(), expected_amount: preview.amount };
     if (cart) {
-      cart.onApply(body);
+      cart.onApply({ ...body, approval: cart.approval });
       return;
     }
     if (!order || !props.order) return;
@@ -161,12 +173,6 @@ export function DiscountDialog(
   async function approveAtCounter() {
     setTouched(true);
     if (busy.current || !order || !props.order || valuePaisa === null || valueProblem || reasonError(reason) || preview.problem) return;
-    const username = approverName.trim();
-    const password = approverPassword;
-    if (username === '' || password === '') {
-      setApproverProblem(APPROVER_TEXT.missing);
-      return;
-    }
     // D-6: the banner is on screen, so the approver confirms the printed bill with his password.
     const input: DiscountInput = {
       line_id: lineId, kind, value: fromPaisa(valuePaisa), reason: reason.trim(), expected_amount: preview.amount, ...(knownPrint ? { printed_bill_ack: true } : {}),
@@ -174,35 +180,29 @@ export function DiscountDialog(
     // The key is taken over the body without the approver: a retry after a refusal keeps it (the server hashes without the password).
     const key = keyFor(input);
     const onDone = props.onDone;
-    busy.current = true;
-    setApproverPassword('');
-    setSaving(true);
-    setProblem(null);
-    setApproverProblem(null);
-    try {
-      const answer = await giveDiscount(order.id, { ...input, approver: { username, password } }, key);
-      if (answer.discount) onDone({ kind: 'GIVEN', order: answer.order, discount: answer.discount });
-      else onDone({ kind: 'ASKED', order: answer.order, request: answer.approval_request });
-    } catch (error) {
-      const code = error instanceof ApiError ? error.code : '';
-      const details = error instanceof ApiError ? error.details : undefined;
-      const refused = describeApproverError(error);
-      if (refused) {
-        setApproverProblem(refused);
-        return;
+    await approver.attempt(async credentials => {
+      setSaving(true);
+      setProblem(null);
+      try {
+        const answer = await giveDiscount(order.id, { ...input, approver: credentials }, key);
+        if (answer.discount) onDone({ kind: 'GIVEN', order: answer.order, discount: answer.discount });
+        else onDone({ kind: 'ASKED', order: answer.order, request: answer.approval_request });
+      } catch (error) {
+        if (describeApproverError(error) !== null) throw error;
+        const code = error instanceof ApiError ? error.code : '';
+        const details = error instanceof ApiError ? error.details : undefined;
+        if (code === 'UNPAID_BILL_PRINTED' && printOf(details)) {
+          setPrintSince(printOf(details));
+          approver.setProblem(APPROVER_TEXT.printedSince);
+          return;
+        }
+        if (code === 'DISCOUNT_EXISTS' && details && typeof details.discount === 'object' && details.discount !== null) setExisting(details.discount as Discount);
+        if (code === 'DISCOUNT_CHANGED' || code === 'DISCOUNT_EXISTS' || code === 'DISCOUNT_TOO_LARGE' || code === 'NOTHING_TO_DISCOUNT') void refresh();
+        setProblem(describePosError(error));
+      } finally {
+        setSaving(false);
       }
-      if (code === 'UNPAID_BILL_PRINTED' && printOf(details)) {
-        setPrintSince(printOf(details));
-        setApproverProblem(APPROVER_TEXT.printedSince);
-        return;
-      }
-      if (code === 'DISCOUNT_EXISTS' && details && typeof details.discount === 'object' && details.discount !== null) setExisting(details.discount as Discount);
-      if (code === 'DISCOUNT_CHANGED' || code === 'DISCOUNT_EXISTS' || code === 'DISCOUNT_TOO_LARGE' || code === 'NOTHING_TO_DISCOUNT') void refresh();
-      setProblem(describePosError(error));
-    } finally {
-      busy.current = false;
-      setSaving(false);
-    }
+    });
   }
 
   async function removeExisting() {
@@ -339,6 +339,11 @@ export function DiscountDialog(
         {order && preview.problem && !existing ? <p className="text-[13px] font-medium text-warning-700">{preview.problem}</p> : null}
         <ReasonField value={reason} onChange={setReason} chips={DISCOUNT_REASON_CHIPS} showError={touched} />
         {!direct ? <p className="text-[12.5px] text-ink-secondary">An Owner or Manager approves it. The order waits (no payment) until then.</p> : null}
+        {cart?.approval === 'COUNTER' ? (
+          <p className="text-[12.5px] font-medium text-warning-700" data-testid="cart-discount-counter-note">
+            {APPROVER_TEXT.cartNote}
+          </p>
+        ) : null}
         {existing ? (
           <div className="flex flex-col gap-2 rounded-control border border-line px-3 py-2" data-testid="remove-existing">
             <p className="text-[13px] font-semibold text-ink">
@@ -364,13 +369,13 @@ export function DiscountDialog(
       </form>
       {counter ? (
         <ApproverFields
-          username={approverName}
-          onUsername={setApproverName}
-          password={approverPassword}
-          onPassword={setApproverPassword}
+          username={approver.username}
+          onUsername={approver.setUsername}
+          password={approver.password}
+          onPassword={approver.setPassword}
           onEnter={() => void approveAtCounter()}
           disabled={saving}
-          problem={approverProblem}
+          problem={approver.problem}
         />
       ) : null}
       </div>

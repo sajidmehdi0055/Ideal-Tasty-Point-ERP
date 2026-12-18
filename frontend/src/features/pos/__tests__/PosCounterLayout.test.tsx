@@ -155,7 +155,8 @@ describe('Mahir 1.1: the cart (Must 4–7)', () => {
   });
 
   it('without the discount right the Discount button is not shown', async () => {
-    stubCounterApi();
+    // Mahir 1.8 (F-3): a Cashier (REQUEST) now has it too; no discount right at all = no button.
+    stubCounterApi({ 'GET /api/pos/start': () => json(posStart({ can: { discount: null, cancel: null, refund: null } })) });
     await openCounter();
     expect(within(cart()).queryByRole('button', { name: 'Discount' })).not.toBeInTheDocument();
     expect(within(cart()).getByRole('button', { name: 'Clear' })).toBeInTheDocument();

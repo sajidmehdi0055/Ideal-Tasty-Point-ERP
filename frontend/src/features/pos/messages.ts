@@ -585,6 +585,14 @@ export const APPROVER_TEXT = {
   passwordAgain: 'Password dobara likhein.',
   printedSince: 'Is dauran unpaid bill print hua — banner dekh kar Manager dobara password de.',
   counterLabel: 'counter',
+  // Cart (new order, D-3, F-1, F-3): the discount waits in the cart; the popup comes at Send / Pay & Send.
+  dialogTitle: 'Discount ki manzoori',
+  back: 'Wapas',
+  cartBadge: 'Manager approval needed',
+  cartNote: 'Yeh discount cart mein rahega. Send ya Pay & Send par Manager / Owner apna user name aur password dega.',
+  summaryDiscount: 'Discount',
+  summaryNewTotal: 'Naya total',
+  summaryReason: 'Wajah',
 } as const;
 
 /** The approver refusals that keep the popup open (403 / 423 / 429 / 409 APPROVER_PASSWORD_REQUIRED), or null for any other error. */
