@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import {
   approvalNeededFacts, arrivalResolvedFacts, approvalResolvedFacts, countSubmittedFacts, excessReceivedFacts, readyResolvedFacts,
-  readyToSendFacts, reviewResolvedFacts, transferArrivedFacts, wentNegativeFacts,
+  readyToSendFacts, reviewResolvedFacts, transferArrivedFacts, wentNegativeFacts, belowAlertFacts,
 } from '../../inventory/domain/events.js';
 import { creditApprovalNeededFacts, creditApprovalResolvedFacts, creditRequestLabel } from '../../pos/domain/credit-events.js';
 import { localClock, riderOverdueFacts, riderOverdueResolvedFacts } from '../../pos/domain/rider-events.js';
@@ -207,6 +207,18 @@ export const EVENT_DEFINITIONS: Readonly<Record<string, EventDefinition>> = {
         body: `${f.item_code} · through ${f.document_number}`,
         payload: { item_code: f.item_code, item_name: f.item_name, location_name: f.location_name, document_number: f.document_number },
         link: '/stock/negative', actions: [],
+      });
+    },
+  },
+  /* Mahir 4.1 (contract 5.6): no quantity or level in the text (as stock.went_negative). */
+  'stock.below_alert': {
+    role: 'INFO', kind: 'INFO', requiredPermission: 'stock.level.alert', kitchenOnly: false,
+    render: (raw) => {
+      const f = belowAlertFacts.parse(raw);
+      return finish({
+        title: `Stock low: ${f.item_name}`, body: `${f.item_code} · below its alert level`,
+        payload: { item_code: f.item_code, item_name: f.item_name },
+        link: '/stock/reorder', actions: [],
       });
     },
   },
@@ -446,6 +458,7 @@ export const PAYLOAD_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
     'waiting_lines.line_id', 'waiting_lines.item_code', 'waiting_lines.item_name', 'waiting_lines.requested_quantity', 'waiting_lines.unit'],
   'requisition.ready_to_send': ['requisition_number', 'kitchen_name', 'lines_ready', 'needed_by'],
   'stock.went_negative': ['item_code', 'item_name', 'location_name', 'document_number'],
+  'stock.below_alert': ['item_code', 'item_name'],
   'transfer.excess_received': ['transfer_number', 'from_name', 'to_name', 'received_by_name', 'excess_line_count', 'lines',
     'lines.item_name', 'lines.sent_quantity', 'lines.received_quantity', 'lines.unit'],
   'transfer.arrived': ['transfer_number', 'from_name', 'to_name', 'requisition_number', 'line_count'],

@@ -27,7 +27,7 @@ const unusedStockRepository: StockRepository = { createOpening: vi.fn(), createA
 const id = 'e0a8f673-2a55-4c83-8831-a6c4b6358245';
 const input: ItemInput = { item_name: 'Flour', primary_item_type: 'RAW_MATERIAL', base_uom: 'kg', brand: 'Generic / No Brand' };
 const owner: AuthContext = withRoleDefaults({ userId: 'owner-1', role: 'OWNER', branchId: 'branch-2' });
-const saved: Item = { ...input, needs_kitchen_approval: false, name_ur: null, id, item_code: 'ITM-000001', branch_id: owner.branchId, active: true, created_at: '2026-09-17T00:00:00Z', updated_at: '2026-09-17T00:00:00Z' };
+const saved: Item = { ...input, needs_kitchen_approval: false, name_ur: null, category_id: null, category_name: null, alert_qty: null, reorder_qty: null, max_qty: null, id, item_code: 'ITM-000001', branch_id: owner.branchId, active: true, created_at: '2026-09-17T00:00:00Z', updated_at: '2026-09-17T00:00:00Z' };
 const apps: FastifyInstance[] = [];
 // S-02 unrelated to item behavior: buildApp now also wires UOM/Brand/Pack Variant,
 // but item-repository's own contract (base_uom stays a plain string) is unchanged,
@@ -222,8 +222,9 @@ describe('INV-ITEM-LIST-001 item list and get-by-id', () => {
     const query = vi.fn().mockResolvedValue({ rows: [] });
     await new PgItemRepository({ query } as unknown as Pool).list({ limit: 5 }, owner);
     const [sql, params] = query.mock.calls[0] as [string, unknown[]];
-    expect(sql.replace(/\s+/g, ' ')).toMatch(/WHERE im\.branch_id = \$1 .* ORDER BY im\.item_name, im\.item_code LIMIT \$4$/);
-    expect(params).toEqual([owner.branchId, null, null, 6]);
+    // Mahir 4.1 (5.2): + the category filter ($4); the limit is $5.
+    expect(sql.replace(/\s+/g, ' ')).toMatch(/WHERE im\.branch_id = \$1 .* ORDER BY im\.item_name, im\.item_code LIMIT \$5$/);
+    expect(params).toEqual([owner.branchId, null, null, null, 6]);
   });
   it('defends list/get service calls bypassing HTTP', async () => {
     const { repository } = setup(); const service = new ItemService(repository);
@@ -232,7 +233,7 @@ describe('INV-ITEM-LIST-001 item list and get-by-id', () => {
     await expect(service.get(id, null)).rejects.toMatchObject({ status: 401 });
     await expect(service.list({ limit: 'x' }, owner)).rejects.toThrow();
     noRepositoryCall(repository);
-    await expect(service.list(undefined, owner)).resolves.toEqual({ items: [saved], truncated: false });
+    await expect(service.list(undefined, owner)).resolves.toEqual({ items: [saved], truncated: false, summary: null });
     expect(repository.list).toHaveBeenCalledWith({ limit: ITEM_LIST_DEFAULT_LIMIT }, owner);
   });
 });

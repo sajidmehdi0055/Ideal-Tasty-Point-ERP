@@ -22,6 +22,9 @@ const p = (group: string, code: string, label: string, ownerOnly = false): Permi
 const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'item.create': ['item.view'],
   'item.edit': ['item.view'],
+  // Mahir 4.1 (mahir-4.1-prices-levels-contract.md D-8).
+  'item.cost.view': ['item.view'],
+  'stock.level.alert': ['stock.view'],
   'uom.manage': ['uom.view'],
   'brand.manage': ['brand.view'],
   'pack_variant.view': ['item.view', 'brand.view', 'uom.view'],
@@ -105,6 +108,8 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Items', 'item.view', 'List and open items'),
   p('Items', 'item.create', 'Create items'),
   p('Items', 'item.edit', 'Edit items'),
+  // Mahir 4.1 (contract D-8): average cost, stock value and default price.
+  p('Items', 'item.cost.view', 'See average cost, stock value and default price'),
   p('Catalog', 'uom.view', 'List units'),
   p('Catalog', 'uom.manage', 'Create, edit, activate and deactivate units'),
   p('Catalog', 'brand.view', 'List brands'),
@@ -127,6 +132,8 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Stock', 'stock.opening', 'Enter opening stock'),
   p('Stock', 'stock.adjust', 'Stock adjustments'),
   p('Stock', 'stock.negative.view', 'See items below zero'),
+  // Mahir 4.1 (contract D-8, 5.6): as pos.rider.alert.
+  p('Stock', 'stock.level.alert', "Get the 'stock low' notification"),
   p('Transfers', 'transfer.view', 'List and open transfers'),
   p('Transfers', 'transfer.send', 'Send a transfer'),
   p('Transfers', 'transfer.receive', 'Receive a transfer'),
@@ -264,7 +271,7 @@ export function inCatalogOrder(codes: Iterable<string>): string[] {
  * demands (own kitchen only). Not receiving more than was sent. RCP-1 / PRD-0
  * (migration 202612160030_inventory_recipes_production, contract 4.1, review
  * m-1): see batch entries only; the Owner grants "Record batches" per person.
- * Mahir 5.5 (migration 202612310040_inventory_wastage, PKQ-111): see and write wastage (own kitchen and its freezers).
+ * Mahir 5.5 (migration 202612310060_inventory_wastage, PKQ-111): see and write wastage (own kitchen and its freezers).
  */
 export const KITCHEN_STARTING_CODES: readonly string[] = Object.freeze([
   'item.view', 'location.view', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create', 'production.batch.view',
@@ -286,7 +293,7 @@ export const STORE_KEEPER_DEMAND_CODES: readonly string[] = Object.freeze([
  */
 export const STORE_KEEPER_COUNT_CODES: readonly string[] = Object.freeze(['item.view', 'location.view', 'count.view', 'count.enter']);
 
-/** Store Keeper starting permissions for wastage (Mahir 5.5, seeded by migration 202612310040_inventory_wastage, PKQ-111). */
+/** Store Keeper starting permissions for wastage (Mahir 5.5, seeded by migration 202612310060_inventory_wastage, PKQ-111). */
 export const STORE_KEEPER_WASTAGE_CODES: readonly string[] = Object.freeze(['item.view', 'location.view', 'wastage.view', 'wastage.record']);
 
 /**

@@ -67,7 +67,11 @@ export interface MenuItem extends Omit<MenuItemRow, 'size_count' | 'price_from' 
 export interface AddonRow { id: string; name: string; name_ur: string | null; price: Money; sort_order: number; active: boolean }
 export interface AddonGroupRow {
   id: string; name: string; name_ur: string | null; sort_order: number; active: boolean;
+  /** Mahir 3.3 (D-1): at least / at most this many of its add-ons on a line (max null = no limit). */
+  min_select: number; max_select: number | null;
   item_count: number;
+  /** Mahir 3.3 (D-2): the items that offer the group now (active links), in id order. */
+  item_ids: string[];
   addons: AddonRow[];
   created_at: string; updated_at: string;
 }

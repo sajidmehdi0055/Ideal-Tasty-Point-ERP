@@ -16,8 +16,6 @@ const h = createHarness('mahir53');
 let f: Awaited<ReturnType<typeof rcp1Fixtures>>;
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const MIGRATION = '202612310020_inventory_batch_recipes';
-/** Slice 5.5 (wastage) comes after 5.3; it is rolled back first so that 5.3 is the newest. */
-const LATEST = '202612310040_inventory_wastage';
 
 const wip = async (name: string, base = f.kg) => (await h.ok('Owner', 'POST', '/api/inventory/items',
   { item_name: uniq(name), primary_item_type: 'WIP_SEMI_FINISHED', base_uom: base.name, brand: 'House' }, 201)).json() as { id: string; item_name: string };
@@ -67,7 +65,7 @@ afterAll(() => h.tearDown());
 describe('migration (contract 2)', () => {
   it('is the latest; Down without batch recipes removes only 5.3 and keeps RCP-1 / 5.1 data; Up again; a re-run is a no-op', async () => {
     const latest = async () => (await h.admin.query('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 1')).rows[0].name;
-    expect(await latest()).toBe(LATEST);
+    // Later slices (e.g. Mahir 4.1, 3.3) are rolled back first so the Down targets 5.3 itself.
     await runAuthoritativeMigrateDownTo(process.env.TEST_DATABASE_URL!, h.schema, MIGRATION);
     expect(await latest()).toBe(MIGRATION);
     const menuRows = async () => (await h.admin.query(
@@ -89,7 +87,7 @@ describe('migration (contract 2)', () => {
     // Upgrade from 202612310010 with the data present.
     await runAuthoritativeMigrate(process.env.TEST_DATABASE_URL!, h.schema);
     await applyRuntimeGrants(h.admin, h.role, h.schema);
-    expect(await latest()).toBe(LATEST);
+    expect(await h.count('SELECT count(*) AS n FROM pgmigrations WHERE name = $1', [MIGRATION])).toBe(1);
     expect(await columns()).toHaveLength(7);
     expect(await menuRows()).toEqual(before);
     expect(await h.count(`SELECT count(*) AS n FROM menu_recipe_line WHERE quantity_stock_base <> quantity_base OR waste_pct IS NOT NULL`)).toBe(0);

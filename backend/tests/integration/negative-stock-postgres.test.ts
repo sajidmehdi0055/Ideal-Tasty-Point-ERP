@@ -19,6 +19,7 @@ import type { StockTransfer } from '../../src/inventory/domain/stock-transfer.js
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { removeLiveDataRowsForDownTest, removeNotificationRowsForDownTest } from './helpers/notification-rows.js';
+import { removeItemCostRowsForDownTest } from './helpers/item-cost-rows.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
 
 const connectionString = process.env.TEST_DATABASE_URL;
@@ -385,6 +386,8 @@ describe('ADR-0018 negative stock on transfers (real PostgreSQL)', () => {
     // The later ADR-0019 migrations (no data of their own here) roll back first.
     // P1a (newer) holds outbox events written by the producer hooks here; remove them so its Down passes and this one is tested.
     await removeNotificationRowsForDownTest(admin);
+    // Mahir 4.1 (newer) holds average cost rows of the receipts made here; remove them so its Down passes.
+    await removeItemCostRowsForDownTest(admin);
     await runAuthoritativeMigrateDownTo(connectionString, schema, '202612090010_inventory_negative_stock_transfers');
     expect(await count('pgmigrations', `name = '202612090050_inventory_kitchen_demand'`)).toBe(0);
     expect(await count('pgmigrations', `name = '202612090020_identity_kitchen_role'`)).toBe(0);

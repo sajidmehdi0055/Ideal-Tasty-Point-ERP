@@ -3,7 +3,7 @@ import { AppError } from '../../errors.js';
 import { ifNoneMatchHits } from '../../http/performance-hooks.js';
 import type { Page } from '../../inventory/domain/paging.js';
 import {
-  addonCreateSchema, addonGroupCreateSchema, addonGroupLinksSchema, addonGroupPatchSchema, addonPatchSchema, categoryCreateSchema, categoryOrderSchema,
+  addonCreateSchema, addonGroupCreateSchema, addonGroupLinksSchema, addonGroupPatchSchema, addonGroupStudioSchema, addonPatchSchema, categoryCreateSchema, categoryOrderSchema,
   categoryPatchSchema, createMenuItemSchema, dealPartsSchema, idSchema, itemListQuerySchema, itemPatchSchema, priceChangesSchema,
   priceHistoryQuerySchema, priceListQuerySchema, setupListQuerySchema, sizeCreateSchema, sizePatchSchema,
 } from '../domain/schemas.js';
@@ -178,6 +178,13 @@ export class MenuService {
     const auth = requirePermission(context, 'menu.manage');
     const groupId = idSchema.parse(id);
     return this.repository.updateAddonGroup(groupId, addonGroupPatchSchema.parse(body), auth);
+  }
+
+  /** Mahir 3.3 (D-2): PUT …/addon-groups/:id/studio, the rule and the items that offer the group in one Save (menu.manage). */
+  async saveAddonGroupStudio(id: unknown, body: unknown, context: unknown): Promise<Versioned<AddonGroupRow>> {
+    const auth = requirePermission(context, 'menu.manage');
+    const groupId = idSchema.parse(id);
+    return this.repository.saveAddonGroupStudio(groupId, addonGroupStudioSchema.parse(body), auth);
   }
 
   async addAddon(id: unknown, body: unknown, context: unknown): Promise<Versioned<AddonGroupRow>> {

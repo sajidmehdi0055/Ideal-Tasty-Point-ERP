@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Badge, type BadgeTone } from '../../../design-system/components';
 import { URDU_FONT_STACK } from '../setup/shared';
+import { isLazmi, ruleHint, ruleRange, type AddonRule } from '../addon-rules';
 import { dineInText, orderHandle, referenceText } from '../order-types';
 import type { ApprovalKind, KitchenStatus, OrderType, PaymentState, PosOrder, PosOrderRow } from '../types';
 
@@ -92,6 +93,28 @@ export function Urdu({ children, className = '' }: { children: string | null | u
     <span dir="rtl" lang="ur" className={className} style={{ fontFamily: URDU_FONT_STACK }}>
       {children}
     </span>
+  );
+}
+
+/**
+ * Mahir 3.3 (D-3): an add-on group's heading in the item and deal windows (first child of its fieldset): the name,
+ * the rule ("0 se 3"), a "Lazmi" mark when min ≥ 1, and what is still needed ("1 aur chunein").
+ */
+export function AddonGroupRuleLegend({ name, rule, chosen }: { name: string; rule: AddonRule; chosen: number }) {
+  const hint = ruleHint(rule, chosen);
+  return (
+    <legend className="mb-1 flex flex-wrap items-center gap-2 text-[13px] font-semibold text-ink">
+      <span>{name}</span>
+      <span className="text-[12px] font-normal text-ink-muted" data-testid="addon-rule">
+        {ruleRange(rule)}
+      </span>
+      {isLazmi(rule) ? <Badge tone="warning">Lazmi</Badge> : null}
+      {hint ? (
+        <span className="text-[12px] font-semibold text-danger-600" data-testid="addon-rule-hint">
+          {hint}
+        </span>
+      ) : null}
+    </legend>
   );
 }
 

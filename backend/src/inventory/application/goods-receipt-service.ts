@@ -1,8 +1,23 @@
-import { requirePermission } from '../../auth/context.js';
+import { hasPermission, requirePermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { goodsReceiptIdSchema, goodsReceiptInputSchema, goodsReceiptListQuerySchema } from '../domain/goods-receipt.js';
 import { PAGE_DEFAULT_LIMIT } from '../domain/paging.js';
+import type { GoodsReceiptView } from '../domain/goods-receipt.js';
 import type { GoodsReceiptRepository } from './goods-receipt-repository.js';
+
+/** Mahir 4.1 (5.5, 7.2): the lines' `cost` only for callers with item.cost.view (key absent otherwise). */
+function withCostVisibility(receipt: GoodsReceiptView, auth: AuthContext): GoodsReceiptView {
+  if (hasPermission(auth, 'item.cost.view')) return receipt;
+  return {
+    ...receipt,
+    lines: receipt.lines.map(line => {
+      if (!('cost' in line)) return line;
+      const copy = { ...line };
+      delete copy.cost;
+      return copy;
+    }),
+  };
+}
 
 export class GoodsReceiptService {
   constructor(private readonly repository: GoodsReceiptRepository) {}
@@ -17,7 +32,7 @@ export class GoodsReceiptService {
       ? await this.repository.create(input, auth)
       : await this.repository.create(input, auth, idempotencyKey as string);
     if (!receipt) throw new AppError(404, 'NOT_FOUND', 'Referenced location or item not found');
-    return receipt;
+    return withCostVisibility(receipt, auth);
   }
 
   async list(query: unknown, context: unknown) {
@@ -34,6 +49,6 @@ export class GoodsReceiptService {
     const auth = requirePermission(context, 'receipt.view');
     const receipt = await this.repository.get(goodsReceiptIdSchema.parse(id), auth);
     if (!receipt) throw new AppError(404, 'RECEIPT_NOT_FOUND', 'Goods receipt not found');
-    return receipt;
+    return withCostVisibility(receipt, auth);
   }
 }

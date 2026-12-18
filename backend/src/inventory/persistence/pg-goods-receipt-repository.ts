@@ -22,6 +22,7 @@ import {
 } from './pg-purchase-order-repository.js';
 import type { PurchaseOrder } from '../domain/purchase-order.js';
 import { lockStockPair } from './pair-lock.js';
+import { applyReceiptLineCost, lockItemCosts } from './item-cost.js';
 
 /**
  * Business date for "not in the future" and "not before opening stock"
@@ -59,18 +60,26 @@ async function withReceiptLabels(client: Pool | PoolClient, receipt: GoodsReceip
      WHERE sm.id = $1 AND sl.id = $2`,
     [receipt.supplier_id, receipt.location_id, receipt.purchase_order_id],
   );
-  const labels = await client.query<Omit<GoodsReceiptLineView, keyof GoodsReceiptLine> & { id: string }>(
-    `SELECT l.id, im.item_code, im.item_name, bu.name AS base_uom, b.name AS brand_name, pu.name AS pack_uom_name
+  // Mahir 4.1 (5.5, B-2): the line's cost row; the service removes `cost` for callers without item.cost.view.
+  const labels = await client.query<Omit<GoodsReceiptLineView, keyof GoodsReceiptLine | 'cost'> & {
+    id: string; unit_rate: string; avg_before: string | null; avg_after: string | null;
+  }>(
+    `SELECT l.id, im.item_code, im.item_name, bu.name AS base_uom, b.name AS brand_name, pu.name AS pack_uom_name,
+            round(l.pack_quantity * l.rate / l.base_quantity, 6)::text AS unit_rate, h.avg_before::text AS avg_before,
+            h.avg_after::text AS avg_after
      FROM goods_receipt_line l
      JOIN item_master im ON im.id = l.item_id
      JOIN uom_master bu ON bu.id = im.base_uom_id
      JOIN brand_master b ON b.id = l.brand_id
      JOIN pack_variant pv ON pv.id = l.pack_variant_id
      JOIN uom_master pu ON pu.id = pv.pack_uom_id
+     LEFT JOIN item_cost_history h ON h.goods_receipt_line_id = l.id
      WHERE l.goods_receipt_id = $1`,
     [receipt.id],
   );
-  const byLine = new Map(labels.rows.map(({ id, ...label }) => [id, label]));
+  const byLine = new Map(labels.rows.map(({ id, unit_rate, avg_before, avg_after, ...label }) => [id, {
+    ...label, ...(avg_after === null ? {} : { cost: { unit_rate, avg_before, avg_after } }),
+  }]));
   const names = header.rows[0];
   if (!names) throw new Error('Goods receipt references a missing supplier or location');
   return {
@@ -207,6 +216,8 @@ export class PgGoodsReceiptRepository implements GoodsReceiptRepository {
       for (const itemId of itemIds) {
         await lockStockPair(client, itemId, input.location_id);
       }
+      // Mahir 4.1 (B-1): the items' average costs, after the pair locks, in item id order.
+      await lockItemCosts(client, itemIds);
       const openings = await client.query<{ item_id: string; opening_date: string }>(
         `SELECT item_id, to_char((created_at AT TIME ZONE '${BUSINESS_TIME_ZONE}')::date, 'YYYY-MM-DD') AS opening_date
          FROM stock_movement WHERE location_id = $1 AND item_id = ANY($2::uuid[]) AND movement_type = 'OPENING'`,
@@ -252,7 +263,10 @@ export class PgGoodsReceiptRepository implements GoodsReceiptRepository {
             line.pack_quantity, factors[i], quantities.rows[i]!.base, line.rate, purchaseRecord.id, movement.id,
             line.purchase_order_line_id ?? null],
         );
-        lines.push(saved.rows[0]!);
+        const savedLine = saved.rows[0]!;
+        // Mahir 4.1 (D-2, B-1): the item's weighted average cost, line by line in line order.
+        await applyReceiptLineCost(client, auth, savedLine);
+        lines.push(savedLine);
       }
       const receipt: GoodsReceipt = { ...iso(headerRow), lines };
       if (po && poBefore) await refreshPurchaseOrderAfterReceipt(client, po, poBefore, receipt.id, auth);

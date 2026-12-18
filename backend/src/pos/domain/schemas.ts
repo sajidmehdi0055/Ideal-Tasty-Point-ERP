@@ -326,6 +326,19 @@ const addonInput = z.object({
 }).strict();
 export type AddonInput = z.infer<typeof addonInput>;
 
+/**
+ * Mahir 3.3 (D-1, 5): an add-on group's rule. min_select 0 … 9 (1 or more = "lazmi", must choose); max_select
+ * 1 … 20 or null (no limit); max never below min (400 VALIDATION_ERROR on max_select). min above the group's
+ * active add-on count is the service's 409 ADDON_GROUP_MIN_TOO_HIGH (it depends on the stored add-ons).
+ */
+export const minSelect = z.number().int().min(0).max(9);
+export const maxSelect = z.number().int().min(1).max(20).nullable();
+const selectRange = (value: { min_select?: number | undefined; max_select?: number | null | undefined }, ctx: z.RefinementCtx) => {
+  if (value.min_select !== undefined && value.max_select !== undefined && value.max_select !== null && value.max_select < value.min_select) {
+    ctx.addIssue({ code: 'custom', path: ['max_select'], message: 'max_select cannot be below min_select' });
+  }
+};
+
 export const addonGroupCreateSchema = z.object({
   name: nameText(80),
   name_ur: urduText(80).optional(),
@@ -333,10 +346,20 @@ export const addonGroupCreateSchema = z.object({
   addons: z.array(addonInput).max(50).refine(
     addons => new Set(addons.map(addon => nameKey(addon.name))).size === addons.length, 'add-on names must differ (ignoring letter case)',
   ).optional(),
-}).strict();
+  min_select: minSelect.optional(),
+  max_select: maxSelect.optional(),
+}).strict().superRefine(selectRange);
 export type AddonGroupCreate = z.infer<typeof addonGroupCreateSchema>;
-export const addonGroupPatchSchema = z.object(namedPatchFields).strict().refine(atLeastOne, AT_LEAST_ONE);
+export const addonGroupPatchSchema = z.object({ ...namedPatchFields, min_select: minSelect.optional(), max_select: maxSelect.optional() })
+  .strict().refine(atLeastOne, AT_LEAST_ONE).superRefine(selectRange);
 export type AddonGroupPatch = z.infer<typeof addonGroupPatchSchema>;
+/** Mahir 3.3 (D-2): the studio's one Save: the rule and the ITEMs that offer the group (exactly these, each once). */
+export const addonGroupStudioSchema = z.object({
+  min_select: minSelect,
+  max_select: maxSelect,
+  item_ids: uniqueIds(1000, 'item_ids'),
+}).strict().superRefine(selectRange);
+export type AddonGroupStudio = z.infer<typeof addonGroupStudioSchema>;
 export const addonCreateSchema = addonInput;
 export const addonPatchSchema = z.object({
   name: nameText(80).optional(),

@@ -1,8 +1,8 @@
-# Current Handoff — Mahir slice 5.3 batch recipes — fast-forwarded to main 72f9ae6
+# Current Handoff — Mahir slice 3.3 add-on group rules and Add-ons studio — fast-forwarded to main 2d5a2e4
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-18 (Mahir slice 5.3 batch recipes, 72f9ae6)._
+_Updated by the Master after every merge. Last update: 2026-12-18 (Mahir slice 3.3 add-on group rules and Add-ons studio, 2d5a2e4)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -40,10 +40,12 @@ _Updated by the Master after every merge. Last update: 2026-12-18 (Mahir slice 5
 - **Mahir slice 3.2 deal wizard and choice extra amount** (d3d52e4, 2026-12-18; PKQ-109: deal choice extra yes, default 0; money change, two reviewers): new deals are made in a 4-step wizard (Details · Parts · Price · Check; parts' normal price from the cheapest option and the customer's saving shown in setup only); existing deals keep the form. menu_deal_part_option.extra_price (CHOICE only, ≤ 999,999; price history target DEAL_OPTION, audit, menu version; `menu.price` to set, change or switch a priced option back on); a DEAL_PART line's unit_price = the option's extra at send (DB insert check), included in totals, MENU_CHANGED, deal discount base and deal cancellation value; Counter deal window and receipt show "+Rs" (per unit), kitchen never shows prices; Prices page tab "Deal options". RolesPermissionsPage now uses the shared lib/leave-guard. Migration 202612310010. Contract docs/engineering/mahir-3.2-deal-wizard-contract.md.
 - Owner 2026-12-18 18:14: Counter screen not yet fully Mahir-like; **pause new Counter work** (1.8 frontend, 1.9–1.11) until he says; small issues later; no duplicate code. Slice 1.8 backend is built on branch feat/mahir-1.8-discount-popup (d27346b, migration 202612280010 must be renumbered, not reviewed). Duplicate-code audit done (report in thread "Build Mahir-style Counter (Phase 1)"): main items — old Done tab vs new Done orders, draft-schemas repeats order-schemas helpers, KDS ticketTitle "Table Table 3", a few unused messages / helpers.
 - **Mahir slice 5.3 batch recipes** (72f9ae6, 2026-12-18; Phase 5 design OK "ok start"): batch recipe for a WIP item on the menu recipe tables (menu_recipe target kind BATCH + wip_item_id; target_id NULL so POS-6 never reads it); version header output per batch (base unit), extra cost, instructions; line waste % and stored "stock se kam hoga"; nested WIP lines with no cycles (DB check at commit under a graph lock); same versions and Owner approval (PKQ-26 / PKQ-89); cost preview: one rule (batchLineRate) — WIP lines priced by their batch recipe unit cost, else unknown; unit cost = (ingredients + extra) / output; shown only with purchase.view. Frontend: Batch recipes list / editor as mode="BATCH" of the existing recipe pages. No stock change (production is 5.4). Migration 202612310020. Contract docs/engineering/mahir-5.3-batch-recipe-contract.md. Also on main: 5.4 production contract (docs, not built; waits for owner cards: several Manual outputs and cost split; below-zero inputs).
+- **Mahir slice 4.1 prices, average cost, levels** (dad7413, 2026-12-18; design OK + "start", weighted average PKQ-113 (4.1 row), push approved by the owner 23:09): item category list; default / last / min / max / weighted-average price per base unit (avg changes only on goods receipt; branch stock includes goods in transit, SQL inventory_item_in_transit); stock value; alert / reorder / max qty on the store total; Reorder list with "make PO" into the existing PO dialog; rate badge on receiving (info only); stock-low notification; permissions item.cost.view and stock.level.alert (MANAGER). Phase 5 read contract readItemUnitCosts (not called yet). Migration 202612310040. Contract docs/engineering/mahir-4.1-prices-levels-contract.md. Station "My stock" (read-only) agreed for 4.5 (PKQ-114 (4.1 row)).
+- **Mahir slice 3.3 add-on group rules and Add-ons studio** (2d5a2e4, 2026-12-18; PKQ-109 design OK): menu_addon_group.min_select / max_select (0–10, min ≤ max; menu.manage, audited, raises the menu version); Add-ons studio page (one screen: group rules, add-ons, which items use the group; PUT /api/pos/menu/addon-groups/:id/studio, one shared writeItemAddonGroups in item-store); Counter item / deal windows show "choose 1–2" and block Add until the rule holds; server refuses a broken line (ADDON_RULE_BROKEN) and a min above the add-on count (ADDON_GROUP_MIN_TOO_HIGH); repeat order marks lines that break today's rules. Migration 202612310050. Contract docs/engineering/mahir-3.3-addons-studio-contract.md.
 
 **Built, in final review / waiting to merge:** nothing.
 
-**Next (parallel chats, no fixed limit — PKQ-106, 2026-12-18; order = ERP-ROADMAP section 4a):** threads running: Counter (Phase 1, 1.8 next), Order lists (Phase 2 done: 2.2–2.8; small follow-ups only), Menu (Phase 3, 3.3 add-ons studio next), Stock and purchase (Phase 4), Recipes and wastage (Phase 5: 5.1 and 5.3 done; next 5.4 production (owner cards open), 5.5 wastage, then 5.2 tools and 5.6 label setting); held: Phases 6–12.
+**Next (parallel chats, no fixed limit — PKQ-106, 2026-12-18; order = ERP-ROADMAP section 4a):** threads running: Counter (Phase 1, 1.8 next), Order lists (Phase 2 done: 2.2–2.8; small follow-ups only), Menu (Phase 3: 3.1–3.3 done; next 3.4 food timing, then 3.5 changes + undo, 3.6 bulk edit / price groups, 3.7 export / import; 3.8 QR after the trial), Stock and purchase (Phase 4: 4.1 done; next 4.2 purchase bill), Recipes and wastage (Phase 5: 5.1 and 5.3 done; next 5.4 production (owner cards open), 5.5 wastage, then 5.2 tools and 5.6 label setting); held: Phases 6–12.
 0. Phase 0 done: AGENTS.md parity bullet merged (2eb03fe, owner approved 2026-12-17 "Haan, dono daal do"; reviewer PASS); owner pastes the new project-instructions text himself (given in thread "Redesign cashier POS screen"); project instructions updated; owner said "kam shoror kro" (coding started). Baseline on b0098f2: backend 1854/1855 (flaky: pos-approvals-postgres.test.ts:173 regex /1200|price/ matches a random UUID; fix with word boundaries), frontend 1403.
 1. Phase 1 POS and Counter: 1.1–1.6 done; next 1.7 Place Order, Place & Print, Quick Order, then 1.8–1.11 ( continues PKQ-87 Parts 2–4: Hold → 1.6, Pay in Bank → 1.9, discount → 1.8). Each slice: Mahir screen list → design artifact → owner OK → contract → build.
 2. Phase 2 order lists and KDS: 2.1 done; next 2.2 Cancelled and type-wise lists → Phase 4 stock/purchase → Phase 5 recipe/production/wastage → installation and store trial (PKQ-88) → Phases 3, 6–12.
@@ -58,40 +60,45 @@ _Updated by the Master after every merge. Last update: 2026-12-18 (Mahir slice 5
 
 ---
 
-Date: 2026-12-18. Branch `feat/mahir-5-recipe-production` (contract 52b969b → build 88b635c → review MINORs 12481fb → 5.4 contract e414ade → main merges 56c05aa / be3c225 / 72f9ae6). Authority: ERP-ROADMAP 4a Phase 5; owner "ok start". Merge under AGENTS.md by the Master.
+Date: 2026-12-18. Branch `feat/mahir-3-menu` (contract decdf16 → backend 6db4365 → frontend d7b3d57 → renumber 786f168 → main merges 89e1437 (5.3) and 2d5a2e4 (4.1); migration renumbered 202612310020 → 310030 → 310050). Authority: ERP-ROADMAP 4a Phase 3; PKQ-109. Merge under AGENTS.md by the Master.
 
 ## What
 
-- Backend: migration 202612310020_inventory_batch_recipes.sql (+Down, refuses with batch recipes), grants INSERT-only on the new columns, recipe domain / service / repository / SQL / routes extended (no parallel module), batchLineRate.
-- Frontend: features/recipes mode="BATCH" (list, editor, review, history, approvals), BatchRecipeParts.tsx, nav and routes.
-- Docs: contracts 5.3 and 5.4.
+- Backend: migration 202612310050_addon_group_rules.sql (+Down): min_select / max_select with checks; studio save route; cart rule check (ADDON_RULE_BROKEN) for items and deal parts; ADDON_GROUP_MIN_TOO_HIGH; shared writeItemAddonGroups; grants block; references regenerated.
+- Frontend: AddonsPage reworked as the Add-ons studio (tab "Add-ons studio"), addon-rules.ts shared by ItemSheet / DealSheet / repeat order / PayDialog, messages.
+- Other slices' tests changed only for the migration order (lists, LIMIT 15, 5.3 and 4.1 Down tests roll back to their own slice first).
 
 ## Verification and review
 
-Node 24, throwaway PostgreSQL 16. 88b635c: backend unit 1217, integration 870/870, frontend 1592; combined QA + Security (not money) PASS WITH NOTES (2 MINOR, 1 NIT, 1 NOTE; mutation checks). Fixes 12481fb. Head 72f9ae6 after two main merges: backend unit 1239, integration 922/922 (serial), frontend 1660; combined re-check PASS (lock test and cost-rule mutations caught). Reviewers are Claude too (same provider).
+Node 24, throwaway PostgreSQL 16. Separate QA (PASS WITH NOTES, 9 mutations killed) and Security (PASS WITH NOTES) on d7b3d57; combined re-checks PASS on 89e1437 and on 2d5a2e4: backend unit 1262, integration 967, frontend 1710, typecheck / lint both sides, db:reference check up to date. Reviewers are Claude agents like the implementers.
 
 ## Notes / later
 
-- Once a batch recipe exists, its WIP item's base unit can never change (as for menu recipes).
-- Flaky seen once under load: frontend RolesPermissionsPage.test.tsx "group tick box … some".
-- Owner to check on the test copy (needs migrations 202612290010 and 202612310020 there, owner approval).
+- Security note: the sum of mins over all groups of one item can exceed the 10-add-ons-per-line cap, which makes that item unsellable until fixed in setup. To refuse at save in a later 3.x slice.
+- Rules are read without a row lock at send (same as prices); a rule change racing a send is caught by the menu version.
+- Open owner card in thread "Build Mahir-style menu setup (Phase 3)": should a deal cancellation also return its parts' add-on money (pre-existing gap in pos_guard_cancellation_line / pos_guard_discount / cancel-write / dealValue)? Recommended yes; record with the next free PKQ when answered.
+- A local database that ran the old name 202612310020/310030_addon_group_rules needs that migration rolled back first (erp_local never ran this branch).
+- NOTE: batch-recipes test title still says "is the latest".
 
-## Previous handoff — Mahir slice 3.2 deal wizard and choice extra amount — fast-forwarded to main d3d52e4
+## Previous handoff — Mahir slice 4.1 prices, average cost and levels — fast-forwarded to main dad7413
 
-Date: 2026-12-18. Branch `feat/mahir-3-menu` (contract a53b919 → backend a73ae26 → frontend e965a26 → main merge 47d08da → review fix 83921f2 → main merges d3a1095 / d3d52e4; migration renumbered twice to 202612310010). Authority: ERP-ROADMAP 4a Phase 3; PKQ-109. Merge under AGENTS.md by the Master.
+Date: 2026-12-18. Branch `feat/mahir-4.1-prices-levels` (+ `-fe`). Authority: ERP-ROADMAP 4a Phase 4 (slice list 4.1–4.7 in docs/requirements/mahir-parity/4.1-prices-average-cost-levels.md), owner design OK and "start" (Anas, 17:14), weighted average (card), push to main (23:09). Main merged in four times (2.B, 1.7, 3.2, 5.3); migration renumbered 300010 → 310010 → 310020 → 310040.
 
 ## What
 
-- Backend: migration 202612310010_deal_option_extra.sql (+Down, refuses with an extra, an option history row or a priced deal-part line; restores every function and check exactly), grants; deal create / PUT deal-parts accept `options: [{size_id, extra_price}]` (old option_size_ids kept); cart.ts part price; pos_guard_discount / pos_guard_cancellation_line and discount-write / cancel-write value deal parts' extras; prices DEAL_OPTION target; tests unit mahir-3.2-deal-extra (9), integration mahir-3.2-deal-extra-postgres (18).
-- Frontend: DealWizard.tsx, item-form-shared.tsx (shared header / sections of the item form and the wizard), lib/leave-guard.tsx (also used by RolesPermissionsPage), PartsEditor extra column, cart.ts / DealSheet / drafts / repeat-order, Receipts and OrderDetail "+Rs", PricesPage "Deal options"; tests DealWizard, Mahir32DealExtra.
-- Merge fixes: migration-list tests, mahir-5.1 and mahir-1.7 Down tests roll later slices back first (1.7 shape test uses migrations up to 1.7).
+- Backend: migration 202612310040_inventory_prices_levels.sql (+Down, refuses with 4.1 data): item_category (+audit), item_master category / default price / alert / reorder / max, item_cost + append-only item_cost_history (START rows from the last purchase record), item_stock_alert, function inventory_item_in_transit; costing inside the receipt transaction under a per-item advisory lock; levels SQL in item-cost.ts; store-levels.ts (alert state + stock.below_alert); category and reorder routes; item-cost-read-contract.ts; permissions item.cost.view, stock.level.alert; grants block; reference docs regenerated.
+- Frontend: items list (KPIs, cost columns only with item.cost.view, status pills), item form tab "Qeemat aur levels" (+ cost history), Catalog settings → Categories, receiving rate badge and avg before → after, Reorder list page with make-PO (PurchaseOrderFormDialog `draft` prop), nav `alsoRequires`.
+- Tests updated in other slices' files only for the migration order (migration lists, Down tests now roll back to their own slice first).
 
 ## Verification and review
 
-Node 24, disposable PostgreSQL 16. Separate QA PASS WITH NOTES and Security PASS WITH NOTES on 47d08da (money probes: deal × 2 with split choices + add-on = 6420, discount base 6270, cancellation 6270, day totals; 4 mutation checks killed); QA note 5 (reactivating a priced option without menu.price) fixed in 83921f2; combined re-check PASS on d3a1095 and again after the 1.7 merge on d3d52e4: backend unit 1219, integration full 906/906, frontend 1649/1649, builds, DATABASE.md / ERROR-CODES.md regenerated and identical. Reviewers are Claude agents like the implementers.
+Node 24, throwaway PostgreSQL 16. Combined QA + Security (stock valuation, not on the money list): FAIL on 4817180 (MAJOR: goods in transit missing from average / stock value) → fixed c77a7ac → re-checks after fix and after each main merge: PASS on ffed3d9, 4b2ce22, ad58821; PASS WITH NOTES on dad7413: backend unit 1252, integration 951, frontend 1695, typecheck / lint / build both sides, db:reference check. 9 mutation checks in the first review. Reviewers are Claude agents like the implementers.
 
 ## Notes / later
 
-- OWNER CARD OPEN (asked 2026-12-18 in thread "Build Mahir-style menu setup (Phase 3)", record as the next free PKQ when answered): "Deal cancel ho to us ke items ke add-ons bhi wapas hon?" — today a deal part's add-ons are not in the deal's cancellation value or deal discount base (POS-5 "part valued 0"), so a cancelled deal / fully cancelled order keeps them owing (safe direction: never over-refunds). Fix if yes: pos_guard_cancellation_line, pos_guard_discount, cancel-write.ts, dealValue() in pos5-sql.ts.
-- MINOR: day report R4 items shows deal parts by quantity only (extras only in totals). MINOR: an extra changed between menu read and insert may surface as a general error rather than 409 (DB check). NOTE: Prices page DEAL_OPTION needs menu.price only (like sizes). NOTE: mahir-1.7 Down test bound '202612300030' must move if a migration is numbered between.
-- No running-app screenshots of 3.2 yet; owner to check on the test copy (needs migrations up to 202612310010 there, owner approval).
+- PKQ number clash: the 4.1 rows in OWNER-QUESTIONS.md are numbered PKQ-113 / PKQ-114, but PKQ-113 is also slice 1.7's Quick Order answer. Next 4.x branch renumbers the 4.1 rows to the next free numbers.
+- Q-2..Q-8 of the 4.1 contract run on the recommended defaults (Owner / Manager see cost; start cost = last purchase rate; levels on both stores' total; one average per item across brands; make-PO prefill; negative stock "—" in value; max ≥ reorder).
+- Phase 5 batch cost preview still uses the last-purchase rate (recipe-sql.ts); switch it to readItemUnitCosts in a 5.x slice.
+- MINOR: stale comment mahir-4.1-db-postgres.test.ts:22 ("Main's head 202612270010").
+- Purchase return (4.3) must define its effect on average cost; no receipt reversal exists today.
+- Owner to check on the test copy (needs migration 202612310040 there, owner approval).

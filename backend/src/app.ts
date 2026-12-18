@@ -27,6 +27,9 @@ import { SupplierService } from './inventory/application/supplier-service.js';
 import type { PurchaseRecordRepository } from './inventory/application/purchase-record-repository.js';
 import { PurchaseRecordService } from './inventory/application/purchase-record-service.js';
 import { registerItemRoutes } from './inventory/api/item-routes.js';
+import { ItemCategoryService } from './inventory/application/item-category-service.js';
+import { registerItemCategoryRoutes } from './inventory/api/item-category-routes.js';
+import { registerReorderRoutes } from './inventory/api/reorder-routes.js';
 import { registerUomRoutes } from './inventory/api/uom-routes.js';
 import { registerBrandRoutes } from './inventory/api/brand-routes.js';
 import { registerPackVariantRoutes } from './inventory/api/pack-variant-routes.js';
@@ -245,6 +248,9 @@ export function buildApp(options: AppOptions) {
     stockTransfers: new StockTransferService(options.stockTransferRepository),
   };
   registerItemRoutes(app, services.items, authProvider);
+  // Mahir 4.1 (contract 5.1, 5.4): categories (on the item repository's pool) and the reorder list.
+  registerItemCategoryRoutes(app, new ItemCategoryService(options.repository.categories ?? null), authProvider);
+  registerReorderRoutes(app, services.items, authProvider);
   registerUomRoutes(app, services.uoms, authProvider);
   registerBrandRoutes(app, services.brands, authProvider);
   registerPackVariantRoutes(app, services.packVariants, authProvider);

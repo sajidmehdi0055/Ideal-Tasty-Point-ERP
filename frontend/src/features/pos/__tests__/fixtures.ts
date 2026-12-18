@@ -101,12 +101,12 @@ export const DEAL: MenuItem = {
 };
 
 export const EXTRAS: AddonGroupRow = {
-  id: 'f1', name: 'Extras', name_ur: null, sort_order: 0, active: true, item_count: 1,
+  id: 'f1', name: 'Extras', name_ur: null, sort_order: 0, active: true, min_select: 0, max_select: null, item_count: 1, item_ids: ['a1'],
   addons: [{ id: 'f2', name: 'Extra cheese', name_ur: null, price: '150.00', sort_order: 0, active: true }],
   created_at: T0, updated_at: T0,
 };
 export const SAUCES: AddonGroupRow = {
-  id: 'f3', name: 'Sauces', name_ur: 'چٹنی', sort_order: 1, active: true, item_count: 0,
+  id: 'f3', name: 'Sauces', name_ur: 'چٹنی', sort_order: 1, active: true, min_select: 0, max_select: null, item_count: 0, item_ids: [],
   addons: [], created_at: T0, updated_at: T0,
 };
 

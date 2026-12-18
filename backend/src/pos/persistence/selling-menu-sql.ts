@@ -6,14 +6,14 @@ import { inTransaction } from '../../platform/db/pg-transaction.js';
  * 5.3.2, the reference statement unchanged): `$1` = branch id. Returns the
  * menu version of the same snapshot (NULL before the first menu change) and
  * the menu object (departments, categories with their offered items and
- * deals, add-on groups). Offered only: the rules of 5.3.1.
+ * deals, add-on groups with their min / max rule, Mahir 3.3 D-3). Offered only: the rules of 5.3.1.
  */
 export const SELLING_MENU_SQL = `
 WITH
 dept AS (SELECT id, name, sort_order FROM pos_department WHERE branch_id = $1 AND active),
 cat AS (SELECT id, name, name_ur, color, sort_order FROM menu_category WHERE branch_id = $1 AND active),
 grp AS (
-  SELECT g.id, g.name, g.name_ur, g.sort_order,
+  SELECT g.id, g.name, g.name_ur, g.sort_order, g.min_select, g.max_select,
          jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'name_ur', a.name_ur, 'price', a.price::text)
                    ORDER BY a.sort_order, lower(a.name), a.id) AS addons
   FROM menu_addon_group g JOIN menu_addon a ON a.addon_group_id = g.id AND a.active
@@ -76,7 +76,8 @@ SELECT (SELECT version FROM pos_menu_version WHERE branch_id = $1)::text AS menu
     'categories', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', cat.id, 'name', cat.name, 'name_ur', cat.name_ur, 'color', cat.color, 'items', items.items)
                                              ORDER BY cat.sort_order, lower(cat.name), cat.id)
                             FROM cat JOIN items ON items.category_id = cat.id), '[]'::jsonb),
-    'addon_groups', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name, 'name_ur', name_ur, 'addons', addons)
+    'addon_groups', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name, 'name_ur', name_ur,
+                                                                  'min_select', min_select, 'max_select', max_select, 'addons', addons)
                                                ORDER BY sort_order, lower(name), id) FROM grp), '[]'::jsonb)
   ) AS menu;
 `;

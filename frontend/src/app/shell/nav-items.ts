@@ -31,6 +31,8 @@ export interface NavItem {
   icon: ComponentType<SVGProps<SVGSVGElement>>;
   /** Identity 1B: shown only when the user has at least one of these (the screen's view permission). */
   permissions: readonly PermissionCode[];
+  /** Mahir 4.1: codes that must ALL be held as well (a screen needing two view permissions, e.g. the Reorder list). */
+  alsoRequires?: readonly PermissionCode[];
   /**
    * ADR-0019 D-02 / design section 4: not offered to a Kitchen user in the
    * sidebar. Their view permission is held only because transfers require it
@@ -124,6 +126,8 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: '/stock/wastage', label: 'Wastage', pending: false, icon: TriangleAlertIcon, permissions: ['wastage.view'], badgeNoun: 'waiting' },
       // POS-6 (pos-6-contract 11, 7.2): what sales took from each department location.
       { to: '/stock/sales-usage', label: 'Sales usage', pending: false, icon: TrendingDownIcon, permissions: ['stock.view'] },
+      // Mahir 4.1 F-6: the page needs stock.view and po.view.
+      { to: '/stock/reorder', label: 'Reorder list', pending: false, icon: ClipboardListIcon, permissions: ['stock.view'], alsoRequires: ['po.view'], hiddenForKitchen: true },
     ],
   },
   {
@@ -236,6 +240,7 @@ export function navSectionsFor(permissions: readonly PermissionCode[], role?: Ro
   const user = { permissions: [...permissions] };
   const visible = (item: NavItem) =>
     canAny(user, item.permissions) &&
+    (item.alsoRequires ?? []).every(code => canAny(user, [code])) &&
     !(role === 'KITCHEN' && item.hiddenForKitchen) &&
     !(role !== undefined && item.hiddenForRoles?.includes(role));
   return NAV_SECTIONS.map(section => ({ ...section, items: section.items.filter(visible) })).filter(

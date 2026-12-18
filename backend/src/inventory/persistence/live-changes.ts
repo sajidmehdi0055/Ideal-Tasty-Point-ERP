@@ -9,6 +9,7 @@ import {
 import type { StockTransferView } from '../domain/stock-transfer.js';
 import type { Requisition } from '../domain/requisition.js';
 import { requisitionRowsByIds } from './pg-requisition-repository.js';
+import { applyStockLevelAlerts } from './store-levels.js';
 import { transferRowsByIds } from './pg-stock-transfer-repository.js';
 
 /**
@@ -32,6 +33,8 @@ export async function writeLiveChanges(
     wastages?: { id: string; status: string; location_id: string; live_version: string }[];
   },
 ): Promise<Map<string, string>> {
+  // Mahir 4.1 (D-11): the stock-low state of the moved store items, before the moved pairs are taken.
+  await applyStockLevelAlerts(client);
   if (isBulkMode(client)) {
     if ((docs.wastages ?? []).length > 0) addBulkType(client, auth.branchId, 'WASTAGE');
     if ((docs.transfers ?? []).length > 0) addBulkType(client, auth.branchId, 'TRANSFER');

@@ -1,3 +1,4 @@
+import { addonRule, ruleStatus, type AddonRule } from '../addon-rules';
 import { formatMoney, fromPaisa, toPaisa } from '../money';
 import { COVERS_RANGE_MESSAGE, REMARK_TOO_LONG } from '../messages';
 import { COVERS_MAX, COVERS_MIN, isDeliveryLike, ORDER_REFERENCE_MAX, type OrderType } from '../order-types';
@@ -112,6 +113,46 @@ function offeredAddonIds(index: MenuIndex, groupIds: readonly string[]): Set<str
   return new Set(offeredAddons(index, groupIds).flatMap(entry => entry.addons.map(addon => addon.id)));
 }
 
+// ---------------------------------------------------------------------------
+// Add-on group rules (Mahir 3.3 D-3): one check for the item window, the deal window, the cart and a resumed draft
+// ---------------------------------------------------------------------------
+export interface AddonGroupCount {
+  group: SellingAddonGroup;
+  addons: SellingAddon[];
+  rule: AddonRule;
+  /** How many of the group's add-ons the line (or deal part piece) has. */
+  chosen: number;
+}
+
+/** Each group offered now (the server's rule: only these count), its rule and how many of its add-ons are chosen. */
+export function addonGroupCounts(index: MenuIndex, groupIds: readonly string[], addonIds: readonly string[]): AddonGroupCount[] {
+  return offeredAddons(index, groupIds).map(({ group, addons }) => ({
+    group,
+    addons,
+    rule: addonRule(group),
+    chosen: addons.filter(addon => addonIds.includes(addon.id)).length,
+  }));
+}
+
+/** True when every offered group's count is within its min … max. */
+export function addonRulesMet(index: MenuIndex, groupIds: readonly string[], addonIds: readonly string[]): boolean {
+  return addonGroupCounts(index, groupIds, addonIds).every(count => ruleStatus(count.rule, count.chosen) === 'OK');
+}
+
+/** May this add-on be ticked now? Not when its group is at its max or the line has ADDONS_PER_LINE_MAX (a ticked one may always be unticked). */
+export function canPickAddon(index: MenuIndex, groupIds: readonly string[], addonIds: readonly string[], addonId: string): boolean {
+  if (addonIds.includes(addonId)) return true;
+  if (addonIds.length >= ADDONS_PER_LINE_MAX) return false;
+  const count = addonGroupCounts(index, groupIds, addonIds).find(entry => entry.addons.some(addon => addon.id === addonId));
+  return !count || count.rule.max === null || count.chosen < count.rule.max;
+}
+
+/** One tap on an add-on: off when on; on only when `canPickAddon`. */
+export function pickAddon(index: MenuIndex, groupIds: readonly string[], addonIds: readonly string[], addonId: string): string[] {
+  if (addonIds.includes(addonId)) return addonIds.filter(id => id !== addonId);
+  return canPickAddon(index, groupIds, addonIds, addonId) ? [...addonIds, addonId] : [...addonIds];
+}
+
 /** The deal's price: its one size (POS-1: a deal has exactly one size). */
 export function dealPrice(deal: SellingItem): Money | null {
   return deal.sizes[0]?.price ?? null;
@@ -222,13 +263,22 @@ export function snapshotPrices(entry: Omit<CartItemEntry, 'seen'> | Omit<CartDea
 // ---------------------------------------------------------------------------
 // Checking an entry against the current menu
 // ---------------------------------------------------------------------------
-export type EntryProblem = 'NOT_AVAILABLE' | 'DEAL_CHANGED';
+export type EntryProblem = 'NOT_AVAILABLE' | 'DEAL_CHANGED' | 'ADDON_RULE';
+
+/** What a cart line with a problem says (also the text of the server's refusal of that line). */
+export const ENTRY_PROBLEM_TEXT: Record<EntryProblem, string> = {
+  NOT_AVAILABLE: 'Not available today',
+  DEAL_CHANGED: 'This deal changed on the menu — remove it and add it again',
+  ADDON_RULE: 'Add-on ka qaida poora nahi — line par tap karke add-on theek karein',
+};
 
 /**
  * Is the entry still sellable exactly as built (11.2 "Menu changes while the
  * screen is open")? An item, size, add-on or deal option no longer offered →
  * NOT_AVAILABLE; a deal whose parts no longer match (a part added, removed
- * or its quantity changed) → DEAL_CHANGED. Both block Send.
+ * or its quantity changed) → DEAL_CHANGED; Mahir 3.3 (D-3): an add-on group's
+ * count outside its min … max (e.g. a held draft from before the rule) →
+ * ADDON_RULE, fixed by opening the line. All block Send.
  */
 export function entryProblem(entry: CartEntry, index: MenuIndex): EntryProblem | null {
   if (entry.kind === 'ITEM') {
@@ -236,7 +286,7 @@ export function entryProblem(entry: CartEntry, index: MenuIndex): EntryProblem |
     if (!found || found.item.id !== entry.itemId) return 'NOT_AVAILABLE';
     const offered = offeredAddonIds(index, found.item.addon_group_ids);
     if (entry.addonIds.some(id => !offered.has(id))) return 'NOT_AVAILABLE';
-    return null;
+    return addonRulesMet(index, found.item.addon_group_ids, entry.addonIds) ? null : 'ADDON_RULE';
   }
   const deal = index.items.get(entry.itemId);
   if (!deal || deal.kind !== 'DEAL' || !deal.deal_parts || dealPrice(deal) === null) return 'NOT_AVAILABLE';
@@ -252,6 +302,10 @@ export function entryProblem(entry: CartEntry, index: MenuIndex): EntryProblem |
   for (const part of deal.deal_parts) {
     const sum = entry.parts.filter(choice => choice.partId === part.id).reduce((total, choice) => total + choice.quantity, 0);
     if (sum !== part.quantity * entry.quantity) return 'DEAL_CHANGED';
+  }
+  for (const choice of entry.parts) {
+    const option = parts.get(choice.partId)!.options.find(candidate => candidate.size_id === choice.sizeId)!;
+    if (choice.quantity > 0 && !addonRulesMet(index, option.addon_group_ids, choice.addonIds)) return 'ADDON_RULE';
   }
   return null;
 }

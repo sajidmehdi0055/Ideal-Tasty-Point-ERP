@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { requiredText } from '../../platform/validation/schemas.js';
 import { urduText } from '../../platform/text/plain-text.js';
+import { defaultPriceSchema, levelQuantitySchema, type ItemLevels } from './item-levels.js';
 
 export const PRIMARY_ITEM_TYPES = [
   'RAW_MATERIAL', 'WIP_SEMI_FINISHED', 'FINISHED_SELLING_PRODUCT', 'DIRECT_PURCHASE_SALE',
@@ -17,6 +18,14 @@ export const itemInputSchema = z.object({
   needs_kitchen_approval: z.boolean().optional(),
   // PUR-1 (pur-1-contract.md 9.4, PKQ-78): optional Urdu name, POS urduText rules (empty -> null).
   name_ur: urduText(120).optional(),
+  // Mahir 4.1 (contract 5.2): one optional category of the branch; null removes it.
+  category_id: z.uuid().nullable().optional(),
+  // Mahir 4.1 (D-6): stock levels in the base unit; null removes one. Setting them needs item.edit.
+  alert_qty: levelQuantitySchema('alert_qty').optional(),
+  reorder_qty: levelQuantitySchema('reorder_qty').optional(),
+  max_qty: levelQuantitySchema('max_qty').optional(),
+  // Mahir 4.1 (D-3, D-9): Rs per base unit; setting it needs item.edit and item.cost.view.
+  default_price: defaultPriceSchema.optional(),
 }).strict();
 
 export const itemPatchSchema = itemInputSchema.partial().refine(
@@ -36,13 +45,29 @@ export const itemListQuerySchema = z.object({
   active: z.enum(['true', 'false']).transform(value => value === 'true').optional(),
   limit: z.string().regex(/^[0-9]+$/, 'limit must be a positive integer').transform(Number)
     .pipe(z.number().int().min(1).max(ITEM_LIST_MAX_LIMIT)).default(ITEM_LIST_DEFAULT_LIMIT),
+  // Mahir 4.1 (5.2): items of one category; `levels=true` adds each item's levels (needs stock.view).
+  category_id: z.uuid().optional(),
+  levels: z.enum(['true', 'false']).transform(value => value === 'true').optional(),
 }).strict();
+/** GET /api/inventory/items/:id: `levels=true` adds the item's levels (needs stock.view). */
+export const itemGetQuerySchema = itemListQuerySchema.pick({ levels: true });
 export type ItemListQuery = z.infer<typeof itemListQuerySchema>;
 export type ItemInput = z.infer<typeof itemInputSchema>;
-export interface Item extends Omit<ItemInput, 'needs_kitchen_approval' | 'name_ur'> {
+type ItemSettingKey = 'needs_kitchen_approval' | 'name_ur' | 'category_id' | 'alert_qty' | 'reorder_qty' | 'max_qty' | 'default_price';
+export interface Item extends Omit<ItemInput, ItemSettingKey> {
   needs_kitchen_approval: boolean;
   /** PUR-1 (9.4): the item's Urdu name, null when it has none. */
   name_ur: string | null;
+  /** Mahir 4.1 (5.2): category and levels (base unit); null when not set. */
+  category_id: string | null;
+  category_name: string | null;
+  alert_qty: string | null;
+  reorder_qty: string | null;
+  max_qty: string | null;
+  /** Only for callers with item.cost.view (key absent otherwise). */
+  default_price?: string | null | undefined;
+  /** Only with `levels=true` (stock.view). */
+  levels?: ItemLevels;
   id: string;
   item_code: string;
   branch_id: string;

@@ -83,7 +83,13 @@ export interface MenuItem extends Omit<MenuItemRow, 'size_count' | 'price_from' 
 export interface AddonRow { id: string; name: string; name_ur: string | null; price: Money; sort_order: number; active: boolean }
 export interface AddonGroupRow {
   id: string; name: string; name_ur: string | null; sort_order: number; active: boolean;
+  /** Mahir 3.3 (D-1): at least this many of the group's add-ons per line (0 … 9; 1 or more = "lazmi", must choose). */
+  min_select: number;
+  /** Mahir 3.3 (D-1): at most this many per line (1 … 20), null = no limit. */
+  max_select: number | null;
   item_count: number; // active links
+  /** Mahir 3.3 (D-2): the items that offer the group (active links). */
+  item_ids: string[];
   addons: AddonRow[]; // all add-ons of the group, active first
   created_at: string; updated_at: string;
 }
@@ -134,7 +140,12 @@ export interface SellingCategory {
   items: SellingItem[];
 }
 export interface SellingAddon { id: string; name: string; name_ur: string | null; price: Money }
-export interface SellingAddonGroup { id: string; name: string; name_ur: string | null; addons: SellingAddon[] }
+export interface SellingAddonGroup {
+  id: string; name: string; name_ur: string | null; addons: SellingAddon[];
+  /** Mahir 3.3 (D-3): the group's rule per line (absent from a menu cached before 3.3 = 0 / no limit). */
+  min_select?: number;
+  max_select?: number | null;
+}
 export interface SellingMenu {
   menu_version: string;
   departments: { id: string; name: string }[];
@@ -186,8 +197,14 @@ export interface ItemPatch {
 export interface SizePatch { name?: string; name_ur?: string | null; sort_order?: number; active?: boolean; variant_id?: string | null }
 
 export interface AddonInput { name: string; name_ur?: string | null; price: Money; sort_order?: number }
-export interface AddonGroupInput { name: string; name_ur?: string | null; sort_order?: number; addons?: AddonInput[] }
-export interface AddonGroupPatch { name?: string; name_ur?: string | null; sort_order?: number; active?: boolean }
+export interface AddonGroupInput {
+  name: string; name_ur?: string | null; sort_order?: number; addons?: AddonInput[];
+  /** Mahir 3.3 (D-1): 0 … 9 and 1 … 20 or null (no limit). */
+  min_select?: number; max_select?: number | null;
+}
+export interface AddonGroupPatch { name?: string; name_ur?: string | null; sort_order?: number; active?: boolean; min_select?: number; max_select?: number | null }
+/** Mahir 3.3 (D-2): `PUT /api/pos/menu/addon-groups/:id/studio`, the rule and exactly the ITEMs that offer the group. */
+export interface AddonGroupStudioInput { min_select: number; max_select: number | null; item_ids: string[] }
 export interface AddonPatch { name?: string; name_ur?: string | null; sort_order?: number; active?: boolean }
 
 /** Mahir 3.2 (D-3): DEAL_OPTION = a deal choice option's extra amount. */

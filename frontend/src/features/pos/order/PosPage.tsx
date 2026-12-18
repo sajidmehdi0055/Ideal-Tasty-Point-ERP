@@ -66,6 +66,8 @@ import {
   type CustomerErrors,
   type CustomerFields,
   type MenuIndex,
+  ENTRY_PROBLEM_TEXT,
+  type EntryProblem,
 } from './cart';
 import { addressCartFields } from './AddressPopup';
 import { CartPanel, creditUsable, dineInCartLabel, type CartMode, type MarketCredit } from './CartPanel';
@@ -92,6 +94,14 @@ import { usePosBoard } from './use-board';
 import { retryable, SEND_TIMEOUT_MS, withTimeout } from './send-utils';
 
 export { SEND_TIMEOUT_MS } from './send-utils';
+
+/** Refusals that name the cart lines they concern (`details.lines[].line_index`): how each line is marked. */
+const LINE_REFUSALS: Record<string, { problem: EntryProblem; title: string } | undefined> = {
+  ITEM_NOT_AVAILABLE: { problem: 'NOT_AVAILABLE', title: 'Some items are not available today' },
+  DEAL_CHOICE_INVALID: { problem: 'DEAL_CHANGED', title: 'A deal changed' },
+  // Mahir 3.3 (D-3).
+  ADDON_RULE_BROKEN: { problem: 'ADDON_RULE', title: 'Add-on ka qaida poora nahi' },
+};
 
 const EMPTY_CUSTOMER: CustomerFields = { tableId: '', name: '', phone: '', address: '', reference: '' };
 
@@ -650,16 +660,18 @@ function PosScreen() {
       toast.error({ title: 'Prices changed', detail: 'The cart shows the new prices. Check them with the customer, then send again.' });
       return;
     }
-    if ((code === 'ITEM_NOT_AVAILABLE' || code === 'DEAL_CHOICE_INVALID') && error instanceof ApiError) {
+    // Mahir 3.3 (D-3): ADDON_RULE_BROKEN marks its lines the same way (the menu is read again: the rules may have changed).
+    const lineRefusal = LINE_REFUSALS[code];
+    if (lineRefusal && error instanceof ApiError) {
       const lines = Array.isArray(error.details?.lines) ? (error.details.lines as { line_index?: unknown }[]) : [];
       const marked = new Map(serverBlocked);
       for (const line of lines) {
         const key = typeof line.line_index === 'number' ? sentKeys[line.line_index] : undefined;
-        if (key) marked.set(key, code === 'ITEM_NOT_AVAILABLE' ? 'Not available today' : 'This deal changed on the menu — remove it and add it again');
+        if (key) marked.set(key, ENTRY_PROBLEM_TEXT[lineRefusal.problem]);
       }
       setServerBlocked(marked);
       void readSellingMenu().catch(() => undefined);
-      toast.error({ title: code === 'ITEM_NOT_AVAILABLE' ? 'Some items are not available today' : 'A deal changed', detail: describePosError(error) });
+      toast.error({ title: lineRefusal.title, detail: describePosError(error) });
       return;
     }
     // POS-4 (14.2): the area's charge changed or the area was switched off meanwhile: read start again, the cart stays.

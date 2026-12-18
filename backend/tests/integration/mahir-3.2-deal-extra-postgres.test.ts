@@ -427,7 +427,7 @@ describe('migration 202612310010 Down', () => {
   }, 240_000);
 
   it('refuses while the harness schema holds deal extras', async () => {
-    // Later slices (e.g. Mahir 5.3) are rolled back first so the Down targets 3.2 itself.
+    // Later slices (e.g. Mahir 5.3, 3.3) are rolled back first so the Down targets 3.2 itself.
     await runAuthoritativeMigrateDownTo(process.env.TEST_DATABASE_URL!, h.schema, LAST_32);
     await expect(runAuthoritativeMigrateDown(process.env.TEST_DATABASE_URL!, h.schema)).rejects.toThrow(/Rollback of slice 3\.2 refused/);
     expect(await h.count(`SELECT count(*) AS n FROM information_schema.columns WHERE table_schema = $1 AND column_name = 'extra_price'`, [h.schema])).toBe(1);
