@@ -59,7 +59,7 @@ describe('Recipe editor (12.2)', () => {
 
     const input = screen.getByRole('combobox', { name: 'Stock item, line 1' });
     await user.type(input, 'd');
-    const options = await screen.findAllByRole('option');
+    const options = await within(await screen.findByRole('listbox', { name: 'Stock items' })).findAllByRole('option');
     expect(within(options[0]!).getByTestId('type-WIP_SEMI_FINISHED')).toHaveClass('bg-primary-600');
     await user.click(screen.getByRole('option', { name: /Pizza box/ }));
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Unit, line 1' }), 'pv-box10');
@@ -173,7 +173,7 @@ describe('Recipe editor (12.2)', () => {
     expect(within(dialog).getByText('A number from 0.01 to 100, e.g. 1.5.')).toBeInTheDocument();
     await user.clear(multiplier);
     await user.type(multiplier, '1.5');
-    await user.click(within(dialog).getByRole('button', { name: 'Replace lines' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Replace recipe' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.getByRole('textbox', { name: 'Quantity, line 1' })).toHaveValue('1.5');
     expect(screen.getByRole('textbox', { name: 'Quantity, line 2' })).toHaveValue('0.225');

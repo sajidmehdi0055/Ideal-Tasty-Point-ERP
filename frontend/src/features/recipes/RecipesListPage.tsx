@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Badge, EmptyState, ErrorState, LoadingState, LoadMore, NoAccessState, PageIntro, SearchField, Select } from '../../design-system/components';
+import { Badge, Button, EmptyState, ErrorState, getButtonClassName, LoadingState, LoadMore, NoAccessState, PageIntro, SearchField, Select } from '../../design-system/components';
 import { useCan, useCurrentUser } from '../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
 import { formatDate } from '../../lib/format';
@@ -14,6 +14,7 @@ import { getRecipeSummary, listRecipeChanges, listRecipes, listSoldWithoutRecipe
 import { describeRecipeError, editorPath, roleLabel, STATUS_TONES, targetTitle } from './messages';
 import { quantityLabel } from './lines';
 import { RecipeReviewDialog } from './RecipeReview';
+import { groupFilterOptions, groupLabel, RecipeGroupsDialog, useRecipeGroups } from './RecipeGroups';
 import { SoldWithoutRecipe } from './SoldWithoutRecipe';
 import type { RecipeChangeRow, RecipeListRow, RecipeState, RecipeSummary, RecipeTargetKind } from './types';
 
@@ -30,6 +31,10 @@ import type { RecipeChangeRow, RecipeListRow, RecipeState, RecipeSummary, Recipe
  * Mahir 5.3 (mahir-5.3-batch-recipe-contract.md 4): `mode="BATCH"` lists the
  * branch's WIP items and their batch recipes (`kind=BATCH`) — no size /
  * add-on tabs, no department filter, no "Sold without recipe".
+ * Mahir 5.2 (mahir-5.2-recipe-tools-contract.md 4): a group filter (All ·
+ * groups · No group, switched-off groups last) and a Group column on every
+ * tab; "Recipe groups" opens the groups dialog; the Owner (`data.import`)
+ * gets "Import (Excel → CSV)" to the data-import screen.
  */
 export function RecipesListPage({ mode = 'MENU' }: { mode?: RecipeMode }) {
   const can = useCan();
@@ -82,6 +87,11 @@ function RecipesScreen({ mode }: { mode: RecipeMode }) {
   const [departments, setDepartments] = useState<{ value: string; label: string }[]>([]);
   const [search, setSearch] = useState('');
   const [showOff, setShowOff] = useState(false);
+  /** Mahir 5.2: '' = all groups, 'none' = no group, else a group id. */
+  const [group, setGroup] = useState('');
+  const [groupsToken, setGroupsToken] = useState(0);
+  const [groupsOpen, setGroupsOpen] = useState(false);
+  const groups = useRecipeGroups(groupsToken);
   const term = useDebouncedValue(search.trim(), 250);
   const [params, setParams] = useSearchParams();
   const sold = !batch && params.get('tab') === 'sold';
@@ -166,6 +176,19 @@ function RecipesScreen({ mode }: { mode: RecipeMode }) {
     ...(showMine ? [{ id: 'MINE' as const, label: 'My changes' }] : []),
   ];
 
+  const listActions = (
+    <>
+      <Button variant="secondary" onClick={() => setGroupsOpen(true)}>
+        Recipe groups
+      </Button>
+      {can('data.import') ? (
+        <Link to={`/admin/import?kind=${batch ? 'batch_recipes' : 'menu_recipes'}`} className={getButtonClassName({ variant: 'secondary' })}>
+          Import (Excel → CSV)
+        </Link>
+      ) : null}
+    </>
+  );
+
   let header = <span className="text-ink-muted">Counting…</span>;
   if (summary.status === 'live') {
     const { sizes, addons, batches } = summary.value;
@@ -197,11 +220,16 @@ function RecipesScreen({ mode }: { mode: RecipeMode }) {
   return (
     <div className="flex flex-col gap-4">
       {batch ? (
-        <PageIntro title="Batch recipes" description="What one batch of each prepared (WIP) item — dough, gravy, masala — uses from stock, with waste % and the cost of a batch." />
+        <PageIntro
+          title="Batch recipes"
+          description="What one batch of each prepared (WIP) item — dough, gravy, masala — uses from stock, with waste % and the cost of a batch."
+          actions={listActions}
+        />
       ) : (
         <PageIntro
           title="Recipes"
           description="What each menu size and add-on uses from stock. Every size needs a recipe before sales can reduce stock."
+          actions={listActions}
         />
       )}
       <p className="text-[13.5px] text-ink">{header}</p>
@@ -263,6 +291,11 @@ function RecipesScreen({ mode }: { mode: RecipeMode }) {
                   <Select label="Department" options={[{ value: '', label: 'All departments' }, ...departments]} value={department} onChange={event => setDepartment(event.target.value)} />
                 </div>
               ) : null}
+              {groups.status === 'live' ? (
+                <div className="w-[190px]">
+                  <Select label="Recipe group" options={groupFilterOptions(groups.groups)} value={group} onChange={event => setGroup(event.target.value)} />
+                </div>
+              ) : null}
               <SearchField
                 label="Search recipes"
                 placeholder={batch ? 'WIP item or code' : 'Item, size or code'}
@@ -288,10 +321,20 @@ function RecipesScreen({ mode }: { mode: RecipeMode }) {
           kind={kind}
           state={chip === 'ALL' ? undefined : chip}
           department={kind === 'SIZE' ? department : ''}
+          group={group}
           search={term}
           showOff={showOff}
         />
       )}
+      {groupsOpen ? (
+        <RecipeGroupsDialog
+          canManage={can('recipe.manage')}
+          onClose={() => {
+            setGroupsOpen(false);
+            setGroupsToken(value => value + 1);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -320,10 +363,24 @@ function stateBadge(row: RecipeListRow) {
   );
 }
 
-function RecipeRows({ kind, state, department, search, showOff }: { kind: RecipeTargetKind; state: RecipeState | undefined; department: string; search: string; showOff: boolean }) {
+function RecipeRows({
+  kind,
+  state,
+  department,
+  group,
+  search,
+  showOff,
+}: {
+  kind: RecipeTargetKind;
+  state: RecipeState | undefined;
+  department: string;
+  group: string;
+  search: string;
+  showOff: boolean;
+}) {
   const batch = kind === 'BATCH';
   const navigate = useNavigate();
-  const query = { kind, state, department_id: department || undefined, search: search || undefined, ...(showOff ? { active: false } : {}) };
+  const query = { kind, state, department_id: department || undefined, group_id: group || undefined, search: search || undefined, ...(showOff ? { active: false } : {}) };
   const key = JSON.stringify(query);
   const load = useCallback((cursor: string | null) => listRecipes({ ...(JSON.parse(key) as typeof query), limit: PAGE, cursor }), [key]);
   const { state: list, loadMore, retry } = usePagedList<RecipeListRow>(key, load, describeRecipeError);
@@ -335,7 +392,7 @@ function RecipeRows({ kind, state, department, search, showOff }: { kind: Recipe
       <EmptyState
         title={state === 'MISSING' ? (batch ? 'Every WIP item here has a batch recipe' : 'Every size here has a recipe') : 'Nothing here'}
         message={
-          search || department
+          search || department || group
             ? 'Nothing matches your search or filter.'
             : batch
               ? 'WIP / semi-finished items appear here as they are added to the item list.'
@@ -364,6 +421,7 @@ function RecipeRows({ kind, state, department, search, showOff }: { kind: Recipe
               <th className="px-4 py-2">{batch ? 'WIP item' : kind === 'SIZE' ? 'Item' : 'Add-on group'}</th>
               <th className="px-3 py-2">{batch ? 'Output per batch' : kind === 'SIZE' ? 'Size' : 'Add-on'}</th>
               {kind === 'SIZE' ? <th className="px-3 py-2">Department</th> : null}
+              <th className="px-3 py-2">Group</th>
               <th className="px-3 py-2">Recipe</th>
               <th className="px-3 py-2">Last change</th>
             </tr>
@@ -398,6 +456,9 @@ function RecipeRows({ kind, state, department, search, showOff }: { kind: Recipe
                     <td className="px-3 py-2 text-ink">{row.target.name}</td>
                   )}
                   {kind === 'SIZE' ? <td className="px-3 py-2 text-ink-secondary">{row.target.department_name ?? '—'}</td> : null}
+                  <td className="px-3 py-2 text-ink-secondary" data-testid={`group-${row.target.id}`}>
+                    {row.group ? groupLabel(row.group) : '—'}
+                  </td>
                   <td className="px-3 py-2">{stateBadge(row)}</td>
                   <td className="px-3 py-2 text-ink-secondary">{last ? formatDate(last) : '—'}</td>
                 </tr>

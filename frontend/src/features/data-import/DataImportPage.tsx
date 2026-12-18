@@ -1,4 +1,5 @@
 import { useId, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Badge,
   Button,
@@ -40,6 +41,7 @@ import {
   ROW_STATUS_LABELS,
   ROW_STATUS_ORDER,
   countOf,
+  isImportKind,
   stepFor,
   templateUrl,
   type ImportBatch,
@@ -89,7 +91,10 @@ interface Previewed {
 function DataImportContent() {
   const fileInputId = useId();
   const requestRef = useRef(0);
-  const [kind, setKind] = useState<ImportKind>('units');
+  // `?kind=menu_recipes` (Mahir 5.2: "Import (Excel → CSV)" on the recipe lists) opens that step.
+  const [params] = useSearchParams();
+  const asked = params.get('kind');
+  const [kind, setKind] = useState<ImportKind>(isImportKind(asked) ? asked : 'units');
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string>();
   const [previewing, setPreviewing] = useState(false);

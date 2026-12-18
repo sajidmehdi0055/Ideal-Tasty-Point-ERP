@@ -122,7 +122,8 @@ describe('Batch recipe editor (Mahir 5.3)', () => {
     expect(screen.getByRole('link', { name: '← Batch recipes' })).toHaveAttribute('href', '/stock/batch-recipes');
     expect(screen.getByTestId('batch-item')).toHaveTextContent('Biryani masala');
     // Menu-only parts are hidden.
-    expect(screen.queryByRole('button', { name: 'Copy from…' })).not.toBeInTheDocument();
+    // Mahir 5.2: "Copy from…" is offered in batch recipes too.
+    expect(screen.getByRole('button', { name: 'Copy from…' })).toBeInTheDocument();
     expect(screen.queryByText('This item uses no stock')).not.toBeInTheDocument();
     expect(screen.queryByText('Kis order type par kam ho')).not.toBeInTheDocument();
     expect(screen.queryByText('Ready par kya kam hoga')).not.toBeInTheDocument();

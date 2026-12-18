@@ -6,7 +6,7 @@ import { Pool, type PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, uniq } from './helpers/pos2-harness.js';
 import { ITEM, key as posKey, pos3 } from './helpers/pos3-fixtures.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { key, rcp1Fixtures } from './helpers/rcp1-fixtures.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 
@@ -105,6 +105,9 @@ afterAll(() => h.tearDown());
 describe('migration (contract 3, 3.4)', () => {
   it('is the latest; Down without wastage data removes only 5.5 and keeps stock, menu and recipes; upgrade from main\'s head; re-run is a no-op', async () => {
     const latest = async () => (await h.admin.query('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 1')).rows[0].name;
+    // Later slices (5.2's 202612310090) are rolled back first so that 5.5 is the newest; they come back with the Up below.
+    const head = await latest();
+    await runAuthoritativeMigrateDownTo(connectionString(), h.schema, MIGRATION);
     expect(await latest()).toBe(MIGRATION);
     const data = async () => ({
       movements: await h.count('SELECT count(*) AS n FROM stock_movement'),
@@ -126,7 +129,7 @@ describe('migration (contract 3, 3.4)', () => {
     expect(await data()).toEqual({ ...before, seeds: [] });
     await runAuthoritativeMigrate(connectionString(), h.schema);
     await applyRuntimeGrants(h.admin, h.role, h.schema);
-    expect(await latest()).toBe(MIGRATION);
+    expect(await latest()).toBe(head);
     expect(await data()).toEqual(before);
     const names = async () => (await h.admin.query('SELECT name FROM pgmigrations ORDER BY name')).rows.map((r: Json) => r.name);
     const applied = await names();
@@ -158,7 +161,7 @@ describe('migration (contract 3, 3.4)', () => {
       await admin.query(`CREATE SCHEMA ${schema}`);
       await runAuthoritativeMigrate(connectionString(), schema, undefined, mainDir);
       const before = await shape();
-      await runAuthoritativeMigrate(connectionString(), schema);
+      await runAuthoritativeMigrate(connectionString(), schema, MIGRATION);
       const up = await phrases();
       expect(up.check).toContain(`'SALE'::text, 'WASTAGE'::text]`);
       expect(up.fn).toContain(`NOT IN ('TRANSFER_OUT', 'TRANSFER_EXCESS_OUT', 'SALE', 'WASTAGE')`);
@@ -176,7 +179,7 @@ describe('migration (contract 3, 3.4)', () => {
         EXECUTE replace(src, '''SALE'')', '''SALE'', ''PRODUCTION_INPUT'')');
       END $$`);
       const with54 = await phrases();
-      await runAuthoritativeMigrate(connectionString(), schema);
+      await runAuthoritativeMigrate(connectionString(), schema, MIGRATION);
       const both = await phrases();
       expect(both.check).toContain(`'SALE'::text, 'WASTAGE'::text, 'PRODUCTION_INPUT'::text]`);
       expect(both.fn).toContain(`NOT IN ('TRANSFER_OUT', 'TRANSFER_EXCESS_OUT', 'SALE', 'WASTAGE', 'PRODUCTION_INPUT')`);
@@ -392,8 +395,12 @@ describe('database rules (contract 3.1, 3.4) as the schema owner', () => {
   it('Down is refused while wastage history or a per-user override of the codes exists', async () => {
     const entry = await h.call('Manager', 'POST', '/api/inventory/wastage', { kind: 'RAW', location_id: f.store.id, item_id: rice.id, quantity: '1', reason: 'SPOILED' }, key());
     expect(entry.statusCode).toBe(201);
+    await runAuthoritativeMigrateDownTo(connectionString(), h.schema, MIGRATION);
     await expect(runAuthoritativeMigrateDown(connectionString(), h.schema)).rejects.toThrow(/Rollback of slice 5\.5 refused/);
     expect(await h.count(`SELECT count(*) AS n FROM pgmigrations WHERE name = $1`, [MIGRATION])).toBe(1);
+    // The later slices rolled back above come back for the tests that follow.
+    await runAuthoritativeMigrate(connectionString(), h.schema);
+    await applyRuntimeGrants(h.admin, h.role, h.schema);
   }, 60_000);
 });
 

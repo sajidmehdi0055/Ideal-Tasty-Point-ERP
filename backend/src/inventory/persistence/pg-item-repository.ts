@@ -12,7 +12,7 @@ import { toPage, withoutCursorText, type Page } from '../domain/paging.js';
 import { fieldOf } from '../../platform/pg-errors.js';
 import { itemLevelsCtes, LEVELS_COLUMNS, type LevelsColumns } from './item-cost.js';
 import { syncStockAlertState } from './store-levels.js';
-import { PgItemCategoryRepository } from './pg-item-category-repository.js';
+import { pgItemCategoryRepository } from './pg-item-category-repository.js';
 import { appendItemAudit } from './item-audit.js';
 import { emitRequisitionEvents, type RequisitionSnapshot } from './outbox-events.js';
 import { loadRequisitionSnapshots } from './requisition-store.js';
@@ -133,10 +133,10 @@ async function demandsAffectedByItem(client: PoolClient, itemId: string, branchI
 
 export class PgItemRepository implements ItemRepository {
   /** Mahir 4.1 (contract 5.1): the branch's item categories, on the same pool. */
-  readonly categories: PgItemCategoryRepository;
+  readonly categories: ReturnType<typeof pgItemCategoryRepository>;
 
   constructor(private readonly pool: Pool, private readonly options: PgItemRepositoryOptions = {}) {
-    this.categories = new PgItemCategoryRepository(pool);
+    this.categories = pgItemCategoryRepository(pool);
   }
 
   /** One item of the branch with its unit and category names (in the caller's transaction or on the pool). */

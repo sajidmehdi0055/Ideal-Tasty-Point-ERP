@@ -7,6 +7,8 @@ import type {
   Money,
   RecipeChangeRow,
   RecipeDetail,
+  RecipeGroup,
+  RecipeGroupRef,
   RecipeListRow,
   RecipeReview,
   RecipeSaveBody,
@@ -40,6 +42,8 @@ export interface RecipeListQuery {
   kind?: RecipeTargetKind | undefined;
   state?: RecipeState | undefined;
   department_id?: string | undefined;
+  /** Mahir 5.2: a group id, or `none` for recipes without a group. */
+  group_id?: string | undefined;
   active?: boolean | undefined;
   search?: string | undefined;
   limit?: number | undefined;
@@ -48,6 +52,32 @@ export interface RecipeListQuery {
 
 export function listRecipes(query: RecipeListQuery): Promise<PageResult<RecipeListRow>> {
   return getPage<RecipeListRow>(`${RECIPES}${queryString({ ...query })}`);
+}
+
+const GROUPS = '/api/inventory/recipe-groups';
+
+/** Mahir 5.2 `GET /api/inventory/recipe-groups[?active=&search=]` (recipe.view), ordered by name. */
+export function listRecipeGroups(query: { active?: boolean; search?: string } = {}): Promise<RecipeGroup[]> {
+  return apiClient.get<RecipeGroup[]>(`${GROUPS}${queryString({ active: query.active, search: query.search?.trim() })}`);
+}
+
+/** `POST` (recipe.manage). 409 DUPLICATE_RECIPE_GROUP_NAME when the name is taken in the branch. */
+export function createRecipeGroup(input: { name: string }): Promise<RecipeGroup> {
+  return apiClient.post<RecipeGroup>(GROUPS, input);
+}
+
+/** `PATCH /:id { name?, active? }` (recipe.manage). */
+export function updateRecipeGroup(groupId: string, patch: { name?: string; active?: boolean }): Promise<RecipeGroup> {
+  return apiClient.patch<RecipeGroup>(`${GROUPS}/${id(groupId)}`, patch);
+}
+
+/**
+ * Mahir 5.2 `PUT /recipes/:targetId/group` or `/batch-recipes/:itemId/group`
+ * `{ group_id }` (recipe.manage): the recipe head's group, no version, no
+ * approval; same value again = 200, nothing written.
+ */
+export function setRecipeGroup(targetId: string, groupId: string | null, mode: RecipeMode = 'MENU'): Promise<{ group: RecipeGroupRef | null }> {
+  return apiClient.put<{ group: RecipeGroupRef | null }>(`${headOf(mode, targetId)}/group`, { group_id: groupId });
 }
 
 export function getRecipeSummary(): Promise<RecipeSummary> {

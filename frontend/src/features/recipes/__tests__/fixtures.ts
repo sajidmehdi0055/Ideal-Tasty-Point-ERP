@@ -5,6 +5,7 @@ import type { BatchItem, BatchRow } from '../../stock/batches/types';
 import type {
   RecipeChangeRow,
   RecipeDetail,
+  RecipeGroup,
   RecipeLine,
   RecipeListRow,
   RecipeReview,
@@ -84,7 +85,7 @@ export const V4_PENDING = version({
 export function detail(overrides: Partial<RecipeDetail> = {}): RecipeDetail {
   return {
     target: TARGET_LARGE, recipe_id: 'r-large', active: V3, waiting: null, save_mode: 'DIRECT', can_decide: false, can_withdraw: false,
-    server_time: T1, ...overrides,
+    server_time: T1, group: null, ...overrides,
   };
 }
 
@@ -93,7 +94,7 @@ export const EMPTY_DETAIL: RecipeDetail = detail({ target: TARGET_SMALL, recipe_
 export function listRow(target: RecipeTarget, overrides: Partial<RecipeListRow> = {}): RecipeListRow {
   return {
     target, recipe_id: `r-${target.id}`, active_version: { id: `v-${target.id}`, version_no: 3, line_count: 2, effective_from: T0, uses_no_stock: false, output_quantity: null },
-    waiting_change: null, has_inactive_item: false, ...overrides,
+    waiting_change: null, has_inactive_item: false, group: null, ...overrides,
   };
 }
 
@@ -190,6 +191,13 @@ export const SOLD_NO_LOCATION: SoldWithoutRecipeRow = {
 export const SOLD: SoldWithoutRecipe = { from: '2026-12-08T19:00:00.000Z', to: '2026-12-15T10:00:00.000Z', rows: [SOLD_NO_RECIPE, SOLD_ADDON, SOLD_NO_LOCATION], total_lines: 12 };
 export const SOLD_EMPTY: SoldWithoutRecipe = { ...SOLD, rows: [], total_lines: 0 };
 
+// --- Mahir 5.2 recipe groups (docs/engineering/mahir-5.2-recipe-tools-contract.md 3.1) ---
+
+export const GROUP_BIRYANI: RecipeGroup = { id: 'g-biryani', name: 'Biryani', active: true, recipe_count: 4, created_at: T0, updated_at: T0 };
+export const GROUP_PIZZA: RecipeGroup = { id: 'g-pizza', name: 'Pizza', active: true, recipe_count: 9, created_at: T0, updated_at: T0 };
+export const GROUP_OLD: RecipeGroup = { id: 'g-old', name: 'Old menu', active: false, recipe_count: 1, created_at: T0, updated_at: T1 };
+export const GROUPS: RecipeGroup[] = [GROUP_BIRYANI, GROUP_OLD, GROUP_PIZZA];
+
 /** Default handlers for every route of 8.3, 8.4 and 8.8 (a test replaces what it checks). */
 export function rcpRoutes(routes: Record<string, RouteHandler> = {}): Record<string, RouteHandler> {
   return {
@@ -207,6 +215,7 @@ export function rcpRoutes(routes: Record<string, RouteHandler> = {}): Record<str
     'GET /api/inventory/batch-items': () => json(BATCH_ITEMS),
     'GET /api/inventory/batches': () => json([batchRow()]),
     'GET /api/inventory/sales-without-recipe': () => json(SOLD_EMPTY),
+    'GET /api/inventory/recipe-groups': () => json(GROUPS),
     ...routes,
   };
 }

@@ -485,6 +485,12 @@ const INVENTORY_ROUTES: { method: 'GET' | 'POST' | 'PATCH' | 'PUT'; url: string;
   { method: 'GET', url: `/api/inventory/batch-recipes/${ID}`, code: 'recipe.view' },
   { method: 'PUT', url: `/api/inventory/batch-recipes/${ID}`, code: 'recipe.manage' },
   { method: 'GET', url: `/api/inventory/batch-recipes/${ID}/versions`, code: 'recipe.view' },
+  // Mahir 5.2: recipe groups and the group of a recipe (no approval).
+  { method: 'GET', url: '/api/inventory/recipe-groups', code: 'recipe.view' },
+  { method: 'POST', url: '/api/inventory/recipe-groups', code: 'recipe.manage' },
+  { method: 'PATCH', url: `/api/inventory/recipe-groups/${ID}`, code: 'recipe.manage' },
+  { method: 'PUT', url: `/api/inventory/recipes/${ID}/group`, code: 'recipe.manage' },
+  { method: 'PUT', url: `/api/inventory/batch-recipes/${ID}/group`, code: 'recipe.manage' },
   { method: 'GET', url: `/api/inventory/recipe-versions/${ID}`, code: 'recipe.view' },
   { method: 'POST', url: `/api/inventory/recipe-versions/${ID}/decision`, code: 'recipe.approve' },
   { method: 'POST', url: `/api/inventory/recipe-versions/${ID}/withdraw`, code: 'recipe.manage' },
@@ -538,6 +544,10 @@ describe('Inventory enforcement', () => {
       const source = readFileSync(resolve(dir, file), 'utf8');
       for (const match of source.matchAll(/app\.(get|post|patch|put|delete)(?:<[^>]*>)?\('([^']+)'/g)) {
         registered.add(`${match[1]!.toUpperCase()} ${match[2]}`);
+      }
+      // A branch named list (Mahir 5.2, item categories and recipe groups): GET and POST at the path, PATCH at path/:id.
+      for (const match of source.matchAll(/registerBranchNamedListRoutes\(app, '([^']+)'/g)) {
+        for (const route of [`GET ${match[1]}`, `POST ${match[1]}`, `PATCH ${match[1]}/:id`]) registered.add(route);
       }
     }
     const mapped = new Set(INVENTORY_ROUTES.map(r => `${r.method} ${r.url.replace(ID, ':id').replace(LINE_ID, ':lineId')}`));

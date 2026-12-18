@@ -2,25 +2,28 @@ import { useState, type FormEvent } from 'react';
 import { Button, Input, Modal } from '../../../design-system/components';
 import { ApiError } from '../../../lib/api-client';
 import { ActiveSwitch, describeMasterError, DialogFormError, validationFieldErrors } from '../shared';
-import type { ItemCategory, ItemCategoryPatch } from './types';
+import { ITEM_CATEGORY_LIST, NAMED_LIST_NAME_MAX, type NamedListPatch, type NamedListRow, type NamedListTexts } from './named-list';
 
 interface CategoryFormDialogProps {
   mode: 'create' | 'edit';
-  category?: ItemCategory | undefined;
+  category?: NamedListRow | undefined;
   /** create: `{ name }`; edit: only the changed fields. Rejects with the ApiError on failure. */
-  onSubmit: (values: ItemCategoryPatch) => Promise<void>;
+  onSubmit: (values: NamedListPatch) => Promise<void>;
   onClose: () => void;
+  /** Which named list (default: item categories). */
+  config?: NamedListTexts;
 }
 
 const NUL = String.fromCharCode(0);
-/** Server rule (contract 4.1): 1–60 characters after trimming. */
-export const CATEGORY_NAME_MAX = 60;
 
 /**
  * New category / Edit category (Mahir 4.1 F-3) — same layout as the Brands
- * dialog. Unlike a brand, a category may be renamed (contract 5.1).
+ * dialog. Unlike a brand, a category may be renamed (contract 5.1). The same
+ * dialog serves every branch named list (Mahir 5.2 recipe groups).
  */
-export function CategoryFormDialog({ mode, category, onSubmit, onClose }: CategoryFormDialogProps) {
+export function CategoryFormDialog({ mode, category, onSubmit, onClose, config = ITEM_CATEGORY_LIST }: CategoryFormDialogProps) {
+  const list = config;
+  const [singular] = list.noun;
   const [name, setName] = useState(category?.name ?? '');
   const [active, setActive] = useState(category?.active ?? true);
   const [nameError, setNameError] = useState<string>();
@@ -42,13 +45,13 @@ export function CategoryFormDialog({ mode, category, onSubmit, onClose }: Catego
       setNameError('NUL characters are invalid');
       return;
     }
-    if (trimmed.length > CATEGORY_NAME_MAX) {
-      setNameError(`Use at most ${CATEGORY_NAME_MAX} characters.`);
+    if (trimmed.length > NAMED_LIST_NAME_MAX) {
+      setNameError(`Use at most ${NAMED_LIST_NAME_MAX} characters.`);
       return;
     }
     setNameError(undefined);
 
-    let values: ItemCategoryPatch = { name: trimmed };
+    let values: NamedListPatch = { name: trimmed };
     if (mode === 'edit' && category) {
       values = {};
       if (trimmed !== category.name) values.name = trimmed;
@@ -63,11 +66,11 @@ export function CategoryFormDialog({ mode, category, onSubmit, onClose }: Catego
     try {
       await onSubmit(values);
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'DUPLICATE_ITEM_CATEGORY_NAME') {
-        setNameError('A category with this name already exists in this branch.');
+      if (error instanceof ApiError && error.code === list.duplicateCode) {
+        setNameError(`A ${singular} with this name already exists in this branch.`);
         setFormError('Please fix the highlighted fields.');
-      } else if (error instanceof ApiError && error.code === 'ITEM_CATEGORY_NOT_FOUND') {
-        setFormError('This category no longer exists. Close this dialog and refresh the list.');
+      } else if (error instanceof ApiError && error.code === list.notFoundCode) {
+        setFormError(`This ${singular} no longer exists. Close this dialog and refresh the list.`);
       } else {
         const fields = validationFieldErrors(error, ['name'] as const);
         if (fields.name) {
@@ -83,7 +86,7 @@ export function CategoryFormDialog({ mode, category, onSubmit, onClose }: Catego
     <Modal
       open
       size="small"
-      title={mode === 'create' ? 'New category' : 'Edit category'}
+      title={mode === 'create' ? `New ${singular}` : `Edit ${singular}`}
       onClose={onClose}
       dirty={dirty}
       dismissible={!submitting}
@@ -93,7 +96,7 @@ export function CategoryFormDialog({ mode, category, onSubmit, onClose }: Catego
             Cancel
           </Button>
           <Button type="submit" form="category-form" loading={submitting}>
-            {mode === 'create' ? 'Create category' : 'Save changes'}
+            {mode === 'create' ? `Create ${singular}` : 'Save changes'}
           </Button>
         </>
       )}
@@ -103,8 +106,8 @@ export function CategoryFormDialog({ mode, category, onSubmit, onClose }: Catego
         <Input
           label="Name"
           required
-          placeholder="e.g. Dairy"
-          hint="Must be unique in this branch. Capital/small letters are ignored (Dairy = dairy)."
+          placeholder={`e.g. ${list.nameExample}`}
+          hint={`Must be unique in this branch. Capital/small letters are ignored (${list.nameExample} = ${list.nameExample.toLowerCase()}).`}
           value={name}
           onChange={event => setName(event.target.value)}
           error={nameError}
@@ -116,7 +119,7 @@ export function CategoryFormDialog({ mode, category, onSubmit, onClose }: Catego
             checked={active}
             onChange={setActive}
             disabled={submitting}
-            hint="Categories are never deleted. An inactive category keeps its items but cannot be chosen for another item."
+            hint={list.inactiveHint}
           />
         ) : null}
       </form>

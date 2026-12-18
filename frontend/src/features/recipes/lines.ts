@@ -54,6 +54,23 @@ export function checkMultiplier(text: string): { value: bigint } | { error: stri
   return { value };
 }
 
+/** Mahir 5.2 "Scale %": 1 … 10 000 %, up to 2 decimals; 100 changes nothing. */
+export const SCALE_PERCENT_PATTERN = /^[0-9]{1,5}(\.[0-9]{1,2})?$/;
+const PERCENT_MIN = 1_000_000n; // 1 %
+const PERCENT_MAX = 10_000_000_000n; // 10 000 %
+
+/**
+ * The Scale % field → the multiplier in millionths (120 → 1.2), or an error
+ * text. Exact: a percent with ≤ 2 decimals divided by 100 fits 6 decimals.
+ */
+export function checkScalePercent(text: string): { value: bigint } | { error: string } {
+  const trimmed = text.trim();
+  const percent = SCALE_PERCENT_PATTERN.test(trimmed) ? parseQuantity(trimmed) : null;
+  if (percent === null || percent < PERCENT_MIN || percent > PERCENT_MAX) return { error: 'A percent from 1 to 10,000 with up to 2 decimals, e.g. 120.' };
+  if (percent === 100n * 1_000_000n) return { error: '100% is the same recipe — nothing to change.' };
+  return { value: percent / 100n };
+}
+
 /** A copied quantity × the multiplier, 6 decimals stored (5.4), as the editor's text. */
 export function multiplyText(quantity: Qty, multiplier: bigint): string {
   const value = parseQuantity(quantity);
