@@ -195,7 +195,7 @@ function BoardRow({
   payable: boolean;
   onPay: () => void;
   riderName?: string | undefined;
-  /** QA MINOR-4 (22): an order OUT with a rider shows what he collects ("Collect Rs 1,850"; "Rs 0" when paid before). */
+  /** QA MINOR-4 (22): an order OUT with a rider shows what he collects ("Collect Rs 1,850"). */
   collect?: string | undefined;
   onRider?: (() => void) | undefined;
   /** POS-4 (6.4, PKQ-43): an earlier day's order still out with a rider (Unpaid tab only). */
@@ -247,7 +247,6 @@ function BoardRow({
         <span className="flex flex-wrap items-center gap-1">
           <PaymentBadge state={row.payment_state} riderName={riderName} />
           <PendingApprovalBadge kind={row.pending_approval} />
-          {row.payment_state === 'PAID' && row.rider_id && riderName ? <Badge tone="info">Rider {riderName}</Badge> : null}
         </span>
       </td>
       <td className={`${cell} text-right`}>
