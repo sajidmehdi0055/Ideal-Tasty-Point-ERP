@@ -1,3 +1,4 @@
+import { readOrderHistory } from './order-history-sql.js';
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
@@ -533,6 +534,15 @@ export class PgPosOrderRepository implements PosOrderRepository {
     if (dayId === undefined) return { rows: [], next_cursor: null };
     const rows = await readCancellationList(db, auth.branchId, dayId, query, query.limit + 1);
     return toPage(rows, query.limit, row => [row.sort_text, row.id], ({ sort_text: _sortText, ...row }) => { void _sortText; return row; });
+  }
+
+  /** Mahir parity 2.4: Item history (order-history-sql.ts), with the server time. */
+  async orderHistory(orderId: string, auth: AuthContext) {
+    const db = readerFor(this.pool);
+    const history = await readOrderHistory(db, auth.branchId, orderId);
+    if (!history) return null;
+    const now = (await db.query<{ t: string }>({ name: 'pos4-server-time', text: `SELECT ${ts('clock_timestamp()')} AS t` })).rows[0]!.t;
+    return { ...history, server_time: now };
   }
 
   /** The day filter of a list: the one asked; with from / to none (null); else the open / newest day (undefined: no day yet). */

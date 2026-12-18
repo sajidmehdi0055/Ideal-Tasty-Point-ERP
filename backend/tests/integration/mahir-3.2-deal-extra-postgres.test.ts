@@ -22,7 +22,7 @@ const f = pos3(h);
 let m: Menu;
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const LAST_32 = '202612300010_deal_option_extra';
+const LAST_32 = '202612310010_deal_option_extra';
 let category: string;
 /** Deal 2000: Pizza (FIXED, Medium) + 2 × Drink (CHOICE: Pepsi +0, 7up +50). */
 let deal: Json;
@@ -344,7 +344,7 @@ describe('orders: a deal part is sold at its option\'s extra (D-4, D-6)', () => 
   });
 });
 
-describe('migration 202612300010 Down', () => {
+describe('migration 202612310010 Down', () => {
   it('up → down → up on a fresh schema restores 3.1 exactly; refuses with an extra, an option history row or a priced deal part line', async () => {
     const connectionString = process.env.TEST_DATABASE_URL!;
     const schema = `mahir32down_${randomUUID().replaceAll('-', '')}`;
@@ -360,7 +360,7 @@ describe('migration 202612300010 Down', () => {
       ORDER BY 1`, [schema])).rows.map(r => (r.d as string).replaceAll(schema, 'S'));
     const refused = /Rollback of slice 3\.2 refused/;
     const mainDir = mkdtempSync(join(tmpdir(), 'mahir32-main-'));
-    for (const file of readdirSync('migrations').filter(name => name < '202612300010')) copyFileSync(join('migrations', file), join(mainDir, file));
+    for (const file of readdirSync('migrations').filter(name => name < '202612310010')) copyFileSync(join('migrations', file), join(mainDir, file));
     /** As the owner with every trigger and foreign key off (a fixture row only). */
     const raw = async (sql: string, params: unknown[] = []) => {
       const client = await admin.connect();

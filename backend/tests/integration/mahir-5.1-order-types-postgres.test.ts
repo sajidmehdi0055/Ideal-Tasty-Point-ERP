@@ -217,7 +217,7 @@ describe('migration Down (contract 2)', () => {
   it('refuses, changing nothing, while recipe lines are limited to order types', async () => {
     const limited = await h.count('SELECT count(*) AS n FROM menu_recipe_line WHERE order_types IS NOT NULL');
     expect(limited).toBeGreaterThan(0);
-    // Later slices (e.g. Mahir 3.2) are rolled back first so the Down targets 5.1 itself.
+    // Later migrations (e.g. 202612300010) are rolled back first so that 5.1 is the newest.
     await runAuthoritativeMigrateDownTo(process.env.TEST_DATABASE_URL!, h.schema, '202612290010_inventory_recipe_line_order_types');
     await expect(runAuthoritativeMigrateDown(process.env.TEST_DATABASE_URL!, h.schema)).rejects.toThrow(/Rollback of slice 5\.1 refused/);
     expect(await h.count('SELECT count(*) AS n FROM menu_recipe_line WHERE order_types IS NOT NULL')).toBe(limited);

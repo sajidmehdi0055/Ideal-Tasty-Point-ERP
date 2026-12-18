@@ -44,7 +44,7 @@ export function handover(overrides: Partial<RiderHandover> = {}): RiderHandover 
     area: { id: 'ar1', name: 'Gulberg', name_ur: 'گلبرگ' }, return_minutes: 45,
     handed_at: '2026-12-13T11:45:00.000Z', due_at: '2026-12-13T12:30:00.000Z', handed_by_name: 'Sana Riaz',
     paid_before: false, subtotal: '1700.00', delivery_charge: '150.00', tax: null, amount_due: '1850.00',
-    status: 'OUT', settled_at: null, business_date: '2026-12-13', receipt: null,
+    status: 'OUT', settled_at: null, business_date: '2026-12-13', receipt: null, delivered_at: null, delivered_by_name: null,
     ...overrides,
   };
 }

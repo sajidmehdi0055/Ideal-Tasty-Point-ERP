@@ -49,4 +49,12 @@ export function registerPosRiderRoutes(app: FastifyInstance, repository: PosRide
   app.get<IdParams>('/api/pos/rider-slips/:id', async request => service.slip(await auth(request), request.params.id));
   app.get('/api/pos/rider-receipts', async (request, reply) => sendPage(reply, await service.receipts(await auth(request), request.query)));
   app.get<IdParams>('/api/pos/rider-receipts/:id', async request => service.receipt(await auth(request), request.params.id));
+
+  /* Mahir parity 2.8 (mahir-2-order-lists-contract.md 5, owner answer 4): "Delivered" (no money) and the Dispatcher read. */
+  app.post<IdParams>('/api/pos/rider-handovers/:id/delivered', async (request, reply) => {
+    const { replay, handover } = await service.markDelivered(await auth(request), request.params.id, request.body, request.headers['idempotency-key']);
+    replayed(reply, replay);
+    return reply.code(200).send({ handover });
+  });
+  app.get('/api/pos/dispatcher', async request => service.dispatcher(await auth(request), request.query));
 }

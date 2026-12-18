@@ -86,7 +86,8 @@ const HANDOVER_SELECT = `SELECT h.id, h.slip_id, sl.slip_number::int AS slip_num
   h.tax_mode, h.tax_rate::text AS tax_rate, h.tax_label, h.tax_amount::text AS tax_amount, h.amount_due::text AS amount_due,
   h.status, ${ts('h.settled_at')} AS settled_at, to_char(d.business_date, 'YYYY-MM-DD') AS business_date,
   CASE WHEN t.id IS NULL THEN NULL ELSE jsonb_build_object('id', t.id, 'receipt_number', t.receipt_number, 'received_by_name', tu.display_name,
-    'counter_name', tc.name) END AS receipt
+    'counter_name', tc.name) END AS receipt,
+  ${ts('h.delivered_at')} AS delivered_at, dvu.display_name AS delivered_by_name
 FROM pos_rider_handover h
 JOIN pos_rider_slip sl ON sl.id = h.slip_id
 JOIN pos_rider r ON r.id = h.rider_id
@@ -97,7 +98,8 @@ JOIN app_user hu ON hu.id = sl.handed_by
 LEFT JOIN pos_rider_settlement t ON t.id = h.settlement_id
 LEFT JOIN app_user tu ON tu.id = t.received_by
 LEFT JOIN pos_shift tsh ON tsh.id = t.shift_id
-LEFT JOIN pos_counter tc ON tc.id = tsh.pos_counter_id`;
+LEFT JOIN pos_counter tc ON tc.id = tsh.pos_counter_id
+LEFT JOIN app_user dvu ON dvu.id = h.delivered_by`;
 
 interface HandoverDb extends Omit<RiderHandover, 'tax'> {
   tax_mode: TaxSetting['mode'] | null; tax_rate: string | null; tax_label: string | null; tax_amount: string | null;
