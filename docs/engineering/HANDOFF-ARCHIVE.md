@@ -1,5 +1,30 @@
 # Handoff Archive
 
+## Mahir slice 2.1 KDS new card design — fast-forwarded to main 7c230ca
+Date: 2026-12-18. Branch `feat/mahir-2.1-kds-cards` (ba675a4 build → fd21ad2 review fix → 015d1a9 PKQ-107 names → a11ada6 / 7c230ca tests). Authority: ERP-ROADMAP 4a Phase 2 slice 2.1; owner picked "Kitchen screen (KDS)" in thread "Redesign cashier POS screen"; PKQ-107, PKQ-108. Merge under AGENTS.md by the Master.
+
+## What
+
+- Frontend (features/kitchen-screen): KdsBoardView (toolbar, Kul items, Ready strip, Recent mode, filters), TicketCard (new card, History / Items popups via design-system Modal), kds-view.ts (new: tabs, view mode, token match, item totals), board-store subscribeAny / version, messages, types; tests kds-cards (8) + updated labels ("Prepared: Token 23"), read-only test, snapshot.
+- Backend: KDS CARD_SELECT + toCard + KdsTicket + strict kdsTicketLiveFields with customer_name (≤ 60) and taken_by_name (app_user.display_name of taken_by, 1–100); unit test mahir-2.1-kds-names; integration asserts in mahir-1.5-remarks; pos2-harness no longer forbids customer_name on kitchen payloads (phone / address / money still forbidden). No migration, no grant change.
+- Docs: contract, Mahir screen list 2.1, PKQ-107 / PKQ-108, O-5 change note in pos-2-contract.
+
+## Verification
+
+Node 24, disposable PostgreSQL 16. Frontend full 133 files / 1506 (Master, on 015d1a9), typecheck, lint, build. Backend full run on 015d1a9: 1967 / 1970 — the 3 failures were pos-orders-postgres asserting "no customer_name" on kitchen payloads, fixed in 7c230ca (pos-orders 27/27 re-run); unit 1166, typecheck, lint.
+
+## Independent review
+
+Not money-related: one combined QA + Security agent. ba675a4 PASS WITH NOTES (MINOR late timer pill on red header → fixed; MINOR Recent counts → contract wording). Re-check ba675a4..015d1a9 PASS WITH NOTES (MINOR no real customer name asserted end to end → fixed a11ada6). Re-check 015d1a9..7c230ca PASS WITH NOTES (tests only). Reviewers are Claude agents like the implementer.
+
+## Notes / later
+
+- Helper name `expectNoCustomerOrMoney` and pos-orders test title at line 123 still say "customer data" (only the name is allowed now).
+- Kul items group by item name + size (two items with the same name merge); a renamed table is re-filtered only on the next list change; History popup shows original quantity, Items popup the net.
+- PKQ numbers 107 / 108 taken while slice 1.6 runs in parallel: 1.6 takes the next free number at its merge.
+- No running-app screenshot yet; owner to check on the test copy (frontend + backend only, no migration needed).
+
+
 ## Mahir slices 1.4 waiter and covers + 1.5 remarks — fast-forwarded to main 6037280
 Date: 2026-12-18. Branches `feat/mahir-1.4-waiter-covers` (+ `-fe`) and `feat/mahir-1.5-remarks` (+ `-fe`); 1.5 was built on top of 1.4, main fast-forwarded once to 6037280. Authority: ERP-ROADMAP 4a Phase 1 (owner decision 2026-12-17), PKQ-46, PKQ-50, PKQ-105. Merge under AGENTS.md by the Master.
 
