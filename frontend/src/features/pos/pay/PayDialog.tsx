@@ -129,6 +129,8 @@ const CART_ERRORS = new Set([
   'ORDER_TYPE_OFF',
   // Mahir 3.3 (D-3): a line's add-ons break a group rule: the cart marks the line.
   'ADDON_RULE_BROKEN',
+  // Mahir 3.4 (D-6): a line is outside its timing now: the cart marks the line.
+  'ITEM_OUTSIDE_TIME',
 ]);
 
 export function PayDialog(props: PayDialogProps) {
