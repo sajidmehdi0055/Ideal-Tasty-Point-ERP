@@ -472,7 +472,14 @@ GRANT UPDATE (delivered_by, delivered_request_key, delivered_request_hash) ON po
 GRANT INSERT (extra_price), UPDATE (extra_price) ON menu_deal_part_option TO :"runtime_role";
 GRANT INSERT (menu_deal_part_option_id) ON menu_price_history TO :"runtime_role";
 
--- Mahir parity slice 4.1 (migration 202612310020_inventory_prices_levels,
+-- Mahir parity slice 5.3 (migration 202612310020_inventory_batch_recipes,
+-- docs/engineering/mahir-5.3-batch-recipe-contract.md 2.2): batch recipes on the
+-- menu recipe tables. Stamped / generated (no grant): output_uom_id, quantity_stock_base.
+GRANT INSERT (wip_item_id) ON menu_recipe TO :"runtime_role";
+GRANT INSERT (output_quantity, extra_cost, instructions) ON menu_recipe_version TO :"runtime_role";
+GRANT INSERT (waste_pct) ON menu_recipe_line TO :"runtime_role";
+
+-- Mahir parity slice 4.1 (migration 202612310040_inventory_prices_levels,
 -- docs/engineering/mahir-4.1-prices-levels-contract.md 4.5). Categories are a
 -- branch list (switched off, never deleted). The average cost is written only
 -- by goods receipt lines (history append-only; the current row points at its

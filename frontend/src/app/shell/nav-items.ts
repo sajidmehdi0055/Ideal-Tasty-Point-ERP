@@ -110,6 +110,8 @@ export const NAV_SECTIONS: NavSection[] = [
       { to: '/stock/counts', label: 'Stock counts', pending: false, icon: ClipboardCheckIcon, permissions: ['count.view'] },
       // RCP-1 / PRD-0 (rcp-1-prd-0-contract 12): Recipes, Recipe approvals (Owner; badge = waiting changes), Batches.
       { to: '/stock/recipes', label: 'Recipes', pending: false, icon: UtensilsIcon, permissions: ['recipe.view'] },
+      // Mahir 5.3 (mahir-5.3-batch-recipe-contract.md 4): batch recipes of WIP items.
+      { to: '/stock/batch-recipes', label: 'Batch recipes', pending: false, icon: UtensilsIcon, permissions: ['recipe.view'] },
       {
         to: '/stock/recipe-approvals',
         label: 'Recipe approvals',

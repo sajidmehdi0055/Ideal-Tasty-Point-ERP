@@ -11,7 +11,8 @@ import { cleanFreeText, freeTextError } from './text';
 import type { OrderType } from '../pos/order-types';
 import { normaliseOrderTypes, orderTypesText, sameOrderTypes } from './line-order-types';
 import { OrderTypeChip } from './OrderTypePicker';
-import type { RecipeLine, RecipeLineDiff, RecipeReview, RecipeVersion, RecipeVersionSummary } from './types';
+import type { BatchHeader, RecipeLine, RecipeLineDiff, RecipeReview, RecipeVersion, RecipeVersionSummary } from './types';
+import { unitLabel } from '../../lib/format';
 import { paisaOf } from '../pos/money';
 
 /**
@@ -34,7 +35,31 @@ export function diffKind(row: RecipeLineDiff, lines?: { before?: RecipeLine | un
   if (row.after_base === null) return 'removed';
   if (row.before_base !== row.after_base || row.before_label !== row.after_label) return 'changed';
   if (orderTypesChange(row, lines)) return 'changed';
+  if (wasteChange(row, lines)) return 'changed';
   return 'same';
+}
+
+/** "2" from "2.00"; null stays null. */
+function wasteText(value: string | null | undefined): string {
+  if (value === null || value === undefined) return '0';
+  return formatQuantity(value).text;
+}
+
+/**
+ * Mahir 5.3: the line's waste % before and after when they differ (from the
+ * diff row's fields, else from the two versions' lines), or null.
+ */
+export function wasteChange(
+  row: RecipeLineDiff,
+  lines?: { before?: RecipeLine | undefined; after?: RecipeLine | undefined },
+): { before: string; after: string } | null {
+  if (row.before_base === null || row.after_base === null) return null;
+  const before = row.before_waste_pct !== undefined ? row.before_waste_pct : lines?.before?.waste_pct;
+  const after = row.after_waste_pct !== undefined ? row.after_waste_pct : lines?.after?.waste_pct;
+  if ((before ?? null) === null && (after ?? null) === null) return null;
+  const a = parseQuantity(before ?? '0') ?? 0n;
+  const b = parseQuantity(after ?? '0') ?? 0n;
+  return a === b ? null : { before: wasteText(before), after: wasteText(after) };
 }
 
 /**
@@ -81,7 +106,13 @@ function Side({ line, fallback, factors }: { line: RecipeLine | undefined; fallb
     return (
       <span className="inline-flex flex-wrap items-center gap-1.5">
         {lineText(line, line.pack_variant_id ? factors.get(line.pack_variant_id) : undefined)}
-        {line.order_types !== undefined ? <OrderTypeChip types={line.order_types} /> : null}
+        {line.waste_pct !== null && line.waste_pct !== undefined ? (
+          <span className="text-[12px] text-ink-secondary">
+            + {wasteText(line.waste_pct)}% waste = {quantityLabel(line.quantity_stock_base, line.base_uom)}
+          </span>
+        ) : line.order_types !== undefined ? (
+          <OrderTypeChip types={line.order_types} />
+        ) : null}
       </span>
     );
   }
@@ -110,6 +141,7 @@ export function RecipeDiffTable({ review, factors = new Map() }: { review: Pick<
           const sides = { before: before.get(row.item_id), after: after.get(row.item_id) };
           const kind = diffKind(row, sides);
           const typesChange = orderTypesChange(row, sides);
+          const waste = wasteChange(row, sides);
           const quantityChanged = row.before_base !== row.after_base;
           return (
             <tr key={row.item_id} className={`border-b border-line ${KIND_CLASS[kind]}`} data-testid={`diff-${row.item_id}`} data-kind={kind}>
@@ -121,14 +153,19 @@ export function RecipeDiffTable({ review, factors = new Map() }: { review: Pick<
                 <Side line={after.get(row.item_id)} fallback={row.after_label} factors={factors} />
               </td>
               <td className="py-1.5 text-[12px] font-semibold">
-                {kind === 'changed' && row.before_base && row.after_base && (quantityChanged || !typesChange)
+                {kind === 'changed' && row.before_base && row.after_base && (quantityChanged || (!typesChange && !waste))
                   ? `${quantityLabel(row.before_base, row.base_uom).split(' ')[0]} → ${quantityLabel(row.after_base, row.base_uom)}`
-                  : kind === 'changed' && typesChange
+                  : kind === 'changed' && (typesChange || waste)
                     ? null
                     : KIND_LABEL[kind]}
                 {typesChange ? (
                   <span className="block" data-testid={`diff-order-types-${row.item_id}`}>
                     Order types: {orderTypesText(typesChange.before)} → {orderTypesText(typesChange.after)}
+                  </span>
+                ) : null}
+                {waste ? (
+                  <span className="block" data-testid={`diff-waste-${row.item_id}`}>
+                    Waste: {waste.before}% → {waste.after}%
                   </span>
                 ) : null}
               </td>
@@ -153,6 +190,54 @@ export function CostCompare({ before, after }: { before: RecipeVersion | null; a
       <strong>{costText(now)}</strong>
       {delta !== null && delta !== 0n ? ` (${delta > 0n ? '+' : '−'}${costText(delta > 0n ? delta : -delta)} each)` : ''}
       {missing > 0 ? ` · ${missing} ${missing === 1 ? 'line' : 'lines'} without price` : ''}
+    </p>
+  );
+}
+
+/**
+ * Mahir 5.3: the batch header of a version against the version it was based
+ * on — output per batch, extra cost, instructions (changed rows amber).
+ */
+export function BatchHeaderCompare({ before, after }: { before: BatchHeader | null; after: BatchHeader }) {
+  const output = (header: BatchHeader) => `${formatQuantity(header.output_quantity).text} ${unitLabel(header.output_uom)}`;
+  const rows: { label: string; key: string; then: string | null; now: string }[] = [
+    { label: 'Ek batch mein kitna banta hai', key: 'output', then: before ? output(before) : null, now: output(after) },
+    { label: 'Extra cost (gas, mazdoori)', key: 'extra', then: before ? costText(paisaOf(before.extra_cost)) : null, now: costText(paisaOf(after.extra_cost)) },
+    { label: 'Banane ka tareeqa', key: 'instructions', then: before ? before.instructions ?? '—' : null, now: after.instructions ?? '—' },
+  ];
+  return (
+    <table className="w-full border-collapse text-[13px]" data-testid="batch-header-diff">
+      <thead>
+        <tr className="border-b border-line text-left text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted">
+          <th className="py-1.5 pr-3">Batch</th>
+          <th className="py-1.5 pr-3">In force</th>
+          <th className="py-1.5 pr-3">Proposed</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(row => {
+          const changed = row.then !== null && row.then !== row.now;
+          return (
+            <tr key={row.key} className={`border-b border-line align-top ${changed ? KIND_CLASS.changed : ''}`} data-testid={`batch-diff-${row.key}`} data-kind={changed ? 'changed' : 'same'}>
+              <td className="py-1.5 pr-3 font-semibold">{row.label}</td>
+              <td dir="auto" className="whitespace-pre-wrap py-1.5 pr-3">{row.then ?? '—'}</td>
+              <td dir="auto" className="whitespace-pre-wrap py-1.5 pr-3">{row.now}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+/** Mahir 5.3: "Unit cost at today's rates: Rs 85 / kg" (purchase.view only: `batch_cost` present). */
+function BatchUnitCost({ version }: { version: RecipeVersion }) {
+  if (!version.batch || !version.batch_cost) return null;
+  const { total, unit_cost: unitCost } = version.batch_cost;
+  return (
+    <p className="text-[13px] text-ink" data-testid="batch-unit-cost">
+      Batch at today&apos;s rates: {total !== null ? <strong>{costText(paisaOf(total))}</strong> : '—'}
+      {unitCost !== null ? ` · unit cost ${costText(paisaOf(unitCost))} / ${unitLabel(version.batch.output_uom)}` : ' · unit cost not known (a line has no rate)'}
     </p>
   );
 }
@@ -307,8 +392,10 @@ export function RecipeReviewPanel({
           The recipe in force is now v{inForce.version_no}, not v{base.version_no} this change was based on.
         </p>
       ) : null}
+      {version.batch ? <BatchHeaderCompare before={base?.batch ?? null} after={version.batch} /> : null}
       <RecipeDiffTable review={state.review} factors={factors} />
       <CostCompare before={base} after={version} />
+      <BatchUnitCost version={version} />
       {outcome ? (
         <p
           role="status"

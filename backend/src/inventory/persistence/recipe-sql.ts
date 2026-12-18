@@ -1,9 +1,9 @@
 import type { PoolClient } from 'pg';
 import { likePattern, toPage, type Page } from '../domain/paging.js';
 import {
-  diffCounts, diffLines, saveModeFor, type LineCost, type Person, type RecipeChangeRow, type RecipeChangesQuery, type RecipeDetail,
+  batchCost, batchHeaderChanged, batchLineRate, batchUnitCosts, diffCounts, diffLines, refOfKind, saveModeFor, type BatchCostSource, type BatchHeader, type LineCost, type Person, type RecipeChangeRow, type RecipeChangesQuery, type RecipeDetail,
   type RecipeLine, type RecipeListQuery, type RecipeListRow, type RecipeOrderType, type RecipeRate, type RecipeReview, type RecipeSummary, type RecipeTarget,
-  type RecipeTargetKind, type RecipeVersion, type RecipeVersionStatus, type RecipeVersionSummary, type RecipeVersionsQuery, type StockItemType,
+  type RecipeTargetKind, type RecipeTargetRef, type RecipeVersion, type RecipeVersionStatus, type RecipeVersionSummary, type RecipeVersionsQuery, type StockItemType,
 } from '../domain/recipe.js';
 import type { ActorRow } from './actor-row.js';
 
@@ -13,6 +13,12 @@ import type { ActorRow } from './actor-row.js';
  * pos_menu_recipe_target (MODULE-BOUNDARIES). Cost (5.5) only when the
  * caller may see purchase rates: the last purchase record of the item (any
  * supplier, brand or pack) ÷ its pack's factor; a WIP item has no price.
+ *
+ * Mahir 5.3 (docs/engineering/mahir-5.3-batch-recipe-contract.md 3): a batch
+ * recipe's target is a WIP item of item_master, read in the same TargetRow
+ * shape (kind BATCH, size_name = the item's base unit); its head is found
+ * by menu_recipe.wip_item_id (target_id is NULL). In a batch version a WIP
+ * line is priced from that item's batch recipe in force (batchUnitCosts).
  */
 export type Db = Pick<PoolClient, 'query'>;
 
@@ -28,6 +34,8 @@ export interface TargetRow {
   target_kind: RecipeTargetKind; target_id: string; branch_id: string; menu_item_id: string | null; item_code: string | null;
   item_name: string; item_name_ur: string | null; size_name: string; size_name_ur: string | null; category_name: string | null;
   department_id: string | null; department_name: string | null; active: boolean; item_sort: number; size_sort: number;
+  /** 5.3: the stock item's type of a BATCH target; null for a menu target. */
+  stock_item_type: string | null;
 }
 
 export function toTarget(row: TargetRow): RecipeTarget {
@@ -39,21 +47,40 @@ export function toTarget(row: TargetRow): RecipeTarget {
 }
 
 const TARGET_COLUMNS = `t.target_kind, t.target_id, t.branch_id, t.menu_item_id, t.item_code, t.item_name, t.item_name_ur, t.size_name,
-  t.size_name_ur, t.category_name, t.department_id, t.department_name, t.active, t.item_sort, t.size_sort`;
+  t.size_name_ur, t.category_name, t.department_id, t.department_name, t.active, t.item_sort, t.size_sort, t.stock_item_type`;
 
-export async function readTarget(db: Db, branchId: string, targetId: string): Promise<TargetRow | null> {
+/** Menu targets: POS's read contract. */
+const MENU_TARGETS = '(SELECT m.*, NULL::text AS stock_item_type FROM pos_menu_recipe_target m) t';
+/** 5.3 batch targets: stock items in the same shape (only WIP items get a batch recipe; the caller checks the type). */
+const BATCH_TARGETS = `(SELECT 'BATCH'::text AS target_kind, im.id AS target_id, im.branch_id, NULL::uuid AS menu_item_id, im.item_code,
+    im.item_name, im.name_ur AS item_name_ur, bu.name AS size_name, NULL::text AS size_name_ur, NULL::text AS category_name,
+    NULL::uuid AS department_id, NULL::text AS department_name, im.active, 0 AS item_sort, 0 AS size_sort, im.primary_item_type AS stock_item_type
+  FROM item_master im JOIN uom_master bu ON bu.id = im.base_uom_id) t`;
+const targetsOf = (kind: RecipeTargetRef['kind']) => (kind === 'BATCH' ? BATCH_TARGETS : MENU_TARGETS);
+/** The head column a target id is found in: target_id (size / add-on) or wip_item_id (5.3). */
+const headColumn = (kind: RecipeTargetRef['kind']) => (kind === 'BATCH' ? 'r.wip_item_id' : 'r.target_id');
+/** The target id of a stored head (alias r). */
+export const HEAD_TARGET = 'r.target_kind, COALESCE(r.target_id, r.wip_item_id) AS target_id';
+export const refOfTarget = (row: Pick<TargetRow, 'target_kind' | 'target_id'>) => refOfKind(row.target_kind, row.target_id);
+
+export async function readTarget(db: Db, branchId: string, ref: RecipeTargetRef): Promise<TargetRow | null> {
   const result = await db.query<TargetRow>(
-    `SELECT ${TARGET_COLUMNS} FROM pos_menu_recipe_target t WHERE t.target_id = $1 AND t.branch_id = $2`, [targetId, branchId],
+    `SELECT ${TARGET_COLUMNS} FROM ${targetsOf(ref.kind)} WHERE t.target_id = $1 AND t.branch_id = $2`, [ref.id, branchId],
   );
   return result.rows[0] ?? null;
 }
 
-async function readTargets(db: Db, branchId: string, targetIds: string[]): Promise<Map<string, RecipeTarget>> {
-  if (targetIds.length === 0) return new Map();
-  const result = await db.query<TargetRow>(
-    `SELECT ${TARGET_COLUMNS} FROM pos_menu_recipe_target t WHERE t.target_id = ANY($1::uuid[]) AND t.branch_id = $2`, [targetIds, branchId],
-  );
-  return new Map(result.rows.map(row => [row.target_id, toTarget(row)]));
+async function readTargets(db: Db, branchId: string, refs: RecipeTargetRef[]): Promise<Map<string, RecipeTarget>> {
+  const targets = new Map<string, RecipeTarget>();
+  for (const kind of ['MENU', 'BATCH'] as const) {
+    const ids = [...new Set(refs.filter(ref => ref.kind === kind).map(ref => ref.id))];
+    if (ids.length === 0) continue;
+    const result = await db.query<TargetRow>(
+      `SELECT ${TARGET_COLUMNS} FROM ${targetsOf(kind)} WHERE t.target_id = ANY($1::uuid[]) AND t.branch_id = $2`, [ids, branchId],
+    );
+    for (const row of result.rows) targets.set(row.target_id, toTarget(row));
+  }
+  return targets;
 }
 
 /* ---------- versions with their lines ---------- */
@@ -63,22 +90,28 @@ interface VersionRow {
   change_note: string | null; proposed_by: string; proposed_by_name: string; proposed_role: string; proposed_at: Date; needs_approval: boolean;
   decided_by: string | null; decided_by_name: string | null; decided_role: string | null; decided_at: Date | null; decision_note: string | null;
   effective_from: Date | null; effective_to: Date | null; line_count: number;
+  output_quantity: string | null; output_uom: string | null; extra_cost: string | null; instructions: string | null;
 }
+
+/** 5.3: the batch header of a version (alias v; the output unit joined as ou). */
+const BATCH_HEADER_COLUMNS = `trim_scale(v.output_quantity)::text AS output_quantity, ou.name AS output_uom, v.extra_cost::text AS extra_cost,
+  v.instructions`;
 
 const VERSION_SELECT = `
   SELECT v.id, v.recipe_id, v.version_no, v.status, v.base_version_id, b.version_no AS base_version_no, v.change_note,
          v.proposed_by, pu.display_name AS proposed_by_name, v.proposed_role, v.proposed_at, v.needs_approval,
          v.decided_by, du.display_name AS decided_by_name, v.decided_role, v.decided_at, v.decision_note,
-         v.effective_from, v.effective_to, v.line_count
+         v.effective_from, v.effective_to, v.line_count, ${BATCH_HEADER_COLUMNS}
   FROM menu_recipe_version v
   JOIN app_user pu ON pu.id = v.proposed_by
   LEFT JOIN app_user du ON du.id = v.decided_by
-  LEFT JOIN menu_recipe_version b ON b.id = v.base_version_id`;
+  LEFT JOIN menu_recipe_version b ON b.id = v.base_version_id
+  LEFT JOIN uom_master ou ON ou.id = v.output_uom_id`;
 
 interface LineRow {
   version_id: string; line_no: number; item_id: string; item_code: string; item_name: string; item_type: StockItemType; base_uom: string;
   pack_variant_id: string | null; pack_label: string | null; quantity: string; conversion_factor: string; quantity_base: string;
-  order_types: RecipeOrderType[] | null;
+  order_types: RecipeOrderType[] | null; waste_pct: string | null; quantity_stock_base: string; in_batch: boolean;
   rate_per_base?: string | null; rate_date?: string | null; line_cost?: string | null;
 }
 
@@ -99,16 +132,47 @@ function person(id: string, name: string, role: string): Person {
   return { id, name, role };
 }
 
+/**
+ * 5.3: the batch versions in force of these WIP items, with their lines and
+ * last purchase rates (the loader of batchUnitCosts).
+ */
+async function loadBatchCostSources(db: Db, itemIds: string[]): Promise<Map<string, BatchCostSource>> {
+  const result = await db.query<{ wip_item_id: string; output_quantity: string; extra_cost: string; item_id: string; quantity_stock_base: string;
+    is_wip: boolean; rate: string | null }>(
+    `SELECT h.wip_item_id, v.output_quantity::text AS output_quantity, v.extra_cost::text AS extra_cost, l.item_id,
+            l.quantity_stock_base::text AS quantity_stock_base, im.primary_item_type = 'WIP_SEMI_FINISHED' AS is_wip, r.rate::text AS rate
+     FROM menu_recipe h
+     JOIN menu_recipe_version v ON v.recipe_id = h.id AND v.status = 'ACTIVE'
+     JOIN menu_recipe_line l ON l.version_id = v.id
+     JOIN item_master im ON im.id = l.item_id
+     ${RATE_LATERAL}
+     WHERE h.wip_item_id = ANY($1::uuid[])`,
+    [itemIds],
+  );
+  const sources = new Map<string, BatchCostSource>();
+  for (const row of result.rows) {
+    const source = sources.get(row.wip_item_id) ?? { output_quantity: Number(row.output_quantity), extra_cost: Number(row.extra_cost), lines: [] };
+    source.lines.push({ item_id: row.item_id, quantity_stock_base: Number(row.quantity_stock_base), is_wip: row.is_wip,
+      purchase_rate: row.rate === null ? null : Number(row.rate) });
+    sources.set(row.wip_item_id, source);
+  }
+  return sources;
+}
+
 async function readLines(db: Db, versionIds: string[], withCost: boolean): Promise<Map<string, RecipeLine[]>> {
   const result = await db.query<LineRow>(
     `SELECT l.version_id, l.line_no, l.item_id, im.item_code, im.item_name, im.primary_item_type AS item_type, bu.name AS base_uom,
             l.pack_variant_id,
             CASE WHEN l.pack_variant_id IS NULL THEN NULL ELSE pu.name || ' of ' || trim_scale(l.conversion_factor)::text || ' ' || bu.name END AS pack_label,
             trim_scale(l.quantity)::text AS quantity, trim_scale(l.conversion_factor)::text AS conversion_factor,
-            trim_scale(l.quantity_base)::text AS quantity_base, l.order_types
+            trim_scale(l.quantity_base)::text AS quantity_base, l.order_types,
+            trim_scale(l.waste_pct)::text AS waste_pct, trim_scale(l.quantity_stock_base)::text AS quantity_stock_base,
+            h.target_kind = 'BATCH' AS in_batch
             ${withCost ? `, round(r.rate, 2)::text AS rate_per_base, r.purchase_date::text AS rate_date,
-              round(l.quantity_base * r.rate, 2)::text AS line_cost` : ''}
+              round(l.quantity_stock_base * r.rate, 2)::text AS line_cost` : ''}
      FROM menu_recipe_line l
+     JOIN menu_recipe_version lv ON lv.id = l.version_id
+     JOIN menu_recipe h ON h.id = lv.recipe_id
      JOIN item_master im ON im.id = l.item_id
      JOIN uom_master bu ON bu.id = l.base_uom_id
      LEFT JOIN pack_variant pv ON pv.id = l.pack_variant_id
@@ -118,15 +182,30 @@ async function readLines(db: Db, versionIds: string[], withCost: boolean): Promi
      ORDER BY l.version_id, l.line_no`,
     [versionIds],
   );
+  // 5.3: a WIP line of a batch version costs the unit cost of that item's batch recipe in force (menu WIP lines: no price, RCP-1 5.5).
+  const nested = withCost
+    ? await batchUnitCosts(result.rows.filter(row => row.in_batch && row.item_type === 'WIP_SEMI_FINISHED').map(row => row.item_id),
+      ids => loadBatchCostSources(db, ids))
+    : new Map<string, number | null>();
   const lines = new Map<string, RecipeLine[]>();
   for (const row of result.rows) {
     const line: RecipeLine = {
       line_no: row.line_no, item_id: row.item_id, item_code: row.item_code, item_name: row.item_name, item_type: row.item_type,
       base_uom: row.base_uom, pack_variant_id: row.pack_variant_id, pack_label: row.pack_label, quantity: row.quantity,
       conversion_factor: row.conversion_factor, quantity_base: row.quantity_base, order_types: row.order_types,
+      waste_pct: row.waste_pct, quantity_stock_base: row.quantity_stock_base,
     };
     if (withCost) {
-      const cost: LineCost = { rate_per_base: row.rate_per_base ?? null, rate_date: row.rate_date ?? null, line_cost: row.line_cost ?? null };
+      // One rule with the nested cost (batchLineRate); a WIP line of a menu version has no batch unit here (no price, RCP-1 5.5).
+      const purchase = row.rate_per_base === null || row.rate_per_base === undefined ? null : Number(row.rate_per_base);
+      const rate = batchLineRate(row.item_type === 'WIP_SEMI_FINISHED', purchase, () => (row.in_batch ? nested.get(row.item_id) ?? null : null));
+      const cost: LineCost = rate === null
+        ? { rate_per_base: null, rate_date: null, line_cost: null, rate_source: null }
+        : rate.source === 'PURCHASE'
+          // The purchase figures as the SQL rounded them (line cost from the unrounded rate, RCP-1 5.5).
+          ? { rate_per_base: row.rate_per_base!, rate_date: row.rate_date ?? null, line_cost: row.line_cost ?? null, rate_source: 'PURCHASE' }
+          : { rate_per_base: rate.rate.toFixed(2), rate_date: null,
+            line_cost: (Math.round(Number(row.quantity_stock_base) * rate.rate * 100) / 100).toFixed(2), rate_source: 'BATCH_RECIPE' };
       line.cost = cost;
     }
     const list = lines.get(row.version_id) ?? [];
@@ -145,7 +224,7 @@ function toVersion(row: VersionRow, lines: RecipeLine[], withCost: boolean): Rec
     decided_by: row.decided_by === null ? null : person(row.decided_by, row.decided_by_name ?? '', row.decided_role ?? ''),
     decided_at: isoOrNull(row.decided_at), decision_note: row.decision_note,
     effective_from: isoOrNull(row.effective_from), effective_to: isoOrNull(row.effective_to),
-    uses_no_stock: row.line_count === 0, lines,
+    uses_no_stock: row.line_count === 0, lines, batch: batchHeaderOf(row),
   };
   if (withCost) {
     const priced = lines.filter(line => line.cost?.line_cost !== null && line.cost?.line_cost !== undefined);
@@ -153,8 +232,20 @@ function toVersion(row: VersionRow, lines: RecipeLine[], withCost: boolean): Rec
       known: money(priced.reduce((sum, line) => sum + cents(line.cost!.line_cost!), 0)),
       lines_without_price: lines.length - priced.length,
     };
+    if (version.batch) {
+      // Total = the shown line costs + extra cost; unit cost = total ÷ output (5.5 of the contract, decision 4).
+      const cost = batchCost(lines.map(line => (line.cost?.line_cost ? cents(line.cost.line_cost) : null)), cents(version.batch.extra_cost),
+        Number(version.batch.output_quantity));
+      version.batch_cost = cost ? { total: money(cost.total), unit_cost: money(Math.round(cost.unit)) } : { total: null, unit_cost: null };
+    }
   }
   return version;
+}
+
+function batchHeaderOf(row: VersionRow): BatchHeader | null {
+  return row.output_quantity === null
+    ? null
+    : { output_quantity: row.output_quantity, output_uom: row.output_uom ?? '', extra_cost: row.extra_cost ?? '0.00', instructions: row.instructions };
 }
 
 /** Full versions (lines, names, base number; cost with `withCost`) by id. */
@@ -190,15 +281,15 @@ export interface RecipeState {
   lastInForceId: string | null;
 }
 
-export async function readRecipeState(db: Db, targetId: string): Promise<RecipeState> {
+export async function readRecipeState(db: Db, ref: RecipeTargetRef): Promise<RecipeState> {
   const result = await db.query<{ recipe_id: string; active_id: string | null; pending_id: string | null; last_id: string | null }>(
     `SELECT r.id AS recipe_id,
             (SELECT id FROM menu_recipe_version WHERE recipe_id = r.id AND status = 'ACTIVE') AS active_id,
             (SELECT id FROM menu_recipe_version WHERE recipe_id = r.id AND status = 'PENDING') AS pending_id,
             (SELECT id FROM menu_recipe_version WHERE recipe_id = r.id AND effective_from IS NOT NULL
               ORDER BY effective_from DESC, version_no DESC LIMIT 1) AS last_id
-     FROM menu_recipe r WHERE r.target_id = $1`,
-    [targetId],
+     FROM menu_recipe r WHERE ${headColumn(ref.kind)} = $1`,
+    [ref.id],
   );
   const row = result.rows[0];
   return row
@@ -218,7 +309,7 @@ const mayWithdraw = (viewer: RecipeViewer, version: RecipeVersion | null) =>
   version !== null && version.status === 'PENDING' && viewer.canManage && version.proposed_by.id === viewer.actor.id;
 
 export async function readDetail(db: Db, target: TargetRow, viewer: RecipeViewer): Promise<RecipeDetail> {
-  const state = await readRecipeState(db, target.target_id);
+  const state = await readRecipeState(db, refOfTarget(target));
   const versions = await readVersions(db, [state.activeId, state.pendingId], viewer.withCost);
   const active = state.activeId ? versions.get(state.activeId) ?? null : null;
   const waiting = state.pendingId ? versions.get(state.pendingId) ?? null : null;
@@ -230,14 +321,15 @@ export async function readDetail(db: Db, target: TargetRow, viewer: RecipeViewer
 
 /** The review of one version (8.4): fresh lines, costs at today's rates, the diff against its base. Null outside the branch. */
 export async function readReview(db: Db, branchId: string, versionId: string, viewer: RecipeViewer): Promise<RecipeReview | null> {
-  const head = (await db.query<{ id: string; recipe_id: string; target_id: string; base_version_id: string | null; active_id: string | null }>(
-    `SELECT v.id, v.recipe_id, r.target_id, v.base_version_id,
+  const head = (await db.query<{ id: string; recipe_id: string; target_kind: RecipeTargetKind; target_id: string; base_version_id: string | null;
+    active_id: string | null }>(
+    `SELECT v.id, v.recipe_id, ${HEAD_TARGET}, v.base_version_id,
             (SELECT a.id FROM menu_recipe_version a WHERE a.recipe_id = v.recipe_id AND a.status = 'ACTIVE') AS active_id
      FROM menu_recipe_version v JOIN menu_recipe r ON r.id = v.recipe_id WHERE v.id = $1 AND v.branch_id = $2`,
     [versionId, branchId],
   )).rows[0];
   if (!head) return null;
-  const target = await readTarget(db, branchId, head.target_id);
+  const target = await readTarget(db, branchId, refOfTarget(head));
   if (!target) return null;
   const versions = await readVersions(db, [head.id, head.base_version_id, head.active_id], viewer.withCost);
   const version = versions.get(head.id)!;
@@ -253,25 +345,29 @@ export async function readReview(db: Db, branchId: string, versionId: string, vi
 
 interface ListDbRow extends TargetRow {
   sort_name: string; recipe_id: string | null;
-  a_id: string | null; a_no: number | null; a_lines: number | null; a_from: Date | null;
+  a_id: string | null; a_no: number | null; a_lines: number | null; a_from: Date | null; a_output: string | null;
   p_id: string | null; p_no: number | null; p_by: string | null; p_at: Date | null;
 }
 
+/** 5.3: a list of kind BATCH has the branch's WIP items as rows (searched by name / code, no department). */
 export async function listRecipes(db: Db, branchId: string, query: RecipeListQuery): Promise<Page<RecipeListRow>> {
   const cursor = query.cursor ?? null;
   const state = query.state ?? null;
+  const kind = query.kind === 'BATCH' ? 'BATCH' : 'MENU';
   const result = await db.query<ListDbRow>(
     `SELECT ${TARGET_COLUMNS}, lower(t.item_name) AS sort_name, r.id AS recipe_id,
             a.id AS a_id, a.version_no AS a_no, a.line_count AS a_lines, a.effective_from AS a_from,
+            trim_scale(a.output_quantity)::text AS a_output,
             p.id AS p_id, p.version_no AS p_no, pu.display_name AS p_by, p.proposed_at AS p_at
-     FROM pos_menu_recipe_target t
-     LEFT JOIN menu_recipe r ON r.target_id = t.target_id
+     FROM ${targetsOf(kind)}
+     LEFT JOIN menu_recipe r ON ${headColumn(kind)} = t.target_id
      LEFT JOIN menu_recipe_version a ON a.recipe_id = r.id AND a.status = 'ACTIVE'
      LEFT JOIN menu_recipe_version p ON p.recipe_id = r.id AND p.status = 'PENDING'
      LEFT JOIN app_user pu ON pu.id = p.proposed_by
      WHERE t.branch_id = $1 AND t.target_kind = $2 AND t.active = $3
+       ${kind === 'BATCH' ? "AND t.stock_item_type = 'WIP_SEMI_FINISHED'" : ''}
        AND ($4::uuid IS NULL OR t.department_id = $4)
-       AND ($5::text IS NULL OR t.item_name ILIKE $5 OR t.size_name ILIKE $5 OR t.item_code ILIKE $5)
+       AND ($5::text IS NULL OR t.item_name ILIKE $5 ${kind === 'BATCH' ? '' : 'OR t.size_name ILIKE $5'} OR t.item_code ILIKE $5)
        AND ($6::text IS NULL OR ($6 = 'MISSING' AND a.id IS NULL) OR ($6 = 'DONE' AND a.id IS NOT NULL) OR ($6 = 'WAITING' AND p.id IS NOT NULL))
        AND ($7::text IS NULL OR (lower(t.item_name), t.size_sort, t.target_id) > ($7::text, $8::int, $9::uuid))
      ORDER BY lower(t.item_name), t.size_sort, t.target_id
@@ -284,6 +380,7 @@ export async function listRecipes(db: Db, branchId: string, query: RecipeListQue
     recipe_id: row.recipe_id,
     active_version: row.a_id === null ? null : {
       id: row.a_id, version_no: row.a_no!, line_count: row.a_lines!, effective_from: ISO(row.a_from!), uses_no_stock: row.a_lines === 0,
+      output_quantity: row.a_output,
     },
     waiting_change: row.p_id === null ? null : { id: row.p_id, version_no: row.p_no!, proposed_by_name: row.p_by ?? '', proposed_at: ISO(row.p_at!) },
     has_inactive_item: false,
@@ -308,9 +405,22 @@ export async function recipeSummary(db: Db, branchId: string): Promise<RecipeSum
   const of = (kind: RecipeTargetKind) => result.rows.find(row => row.target_kind === kind);
   const sizes = of('SIZE');
   const addons = of('ADDON');
+  // 5.3: the branch's WIP items and their batch recipes.
+  const batches = (await db.query<{ total_active: number; with_recipe: number; waiting: number }>(
+    `SELECT (count(*) FILTER (WHERE im.active))::int AS total_active,
+            (count(*) FILTER (WHERE im.active AND a.id IS NOT NULL))::int AS with_recipe,
+            count(p.id)::int AS waiting
+     FROM item_master im
+     LEFT JOIN menu_recipe r ON r.wip_item_id = im.id
+     LEFT JOIN menu_recipe_version a ON a.recipe_id = r.id AND a.status = 'ACTIVE'
+     LEFT JOIN menu_recipe_version p ON p.recipe_id = r.id AND p.status = 'PENDING'
+     WHERE im.branch_id = $1 AND im.primary_item_type = 'WIP_SEMI_FINISHED'`,
+    [branchId],
+  )).rows[0];
   return {
     sizes: { total_active: sizes?.total_active ?? 0, missing: sizes?.missing ?? 0, waiting: sizes?.waiting ?? 0 },
     addons: { total_active: addons?.total_active ?? 0, with_recipe: addons?.with_recipe ?? 0, waiting: addons?.waiting ?? 0 },
+    batches: { total_active: batches?.total_active ?? 0, with_recipe: batches?.with_recipe ?? 0, waiting: batches?.waiting ?? 0 },
   };
 }
 
@@ -327,16 +437,17 @@ export async function listChanges(db: Db, branchId: string, query: RecipeChanges
   const pending = query.status === 'PENDING';
   const cursor = query.cursor ?? null;
   const sortAt = pending ? 'v.proposed_at' : 'v.decided_at';
-  const result = await db.query<VersionRow & { target_id: string; sort_at: string }>(
+  const result = await db.query<VersionRow & { target_kind: RecipeTargetKind; target_id: string; sort_at: string }>(
     `SELECT v.id, v.recipe_id, v.version_no, v.status, v.base_version_id, b.version_no AS base_version_no, v.change_note,
             v.proposed_by, pu.display_name AS proposed_by_name, v.proposed_role, v.proposed_at, v.needs_approval,
             v.decided_by, du.display_name AS decided_by_name, v.decided_role, v.decided_at, v.decision_note,
-            v.effective_from, v.effective_to, v.line_count, r.target_id, ${sortAt}::text AS sort_at
+            v.effective_from, v.effective_to, v.line_count, ${BATCH_HEADER_COLUMNS}, ${HEAD_TARGET}, ${sortAt}::text AS sort_at
      FROM menu_recipe_version v
      JOIN menu_recipe r ON r.id = v.recipe_id
      JOIN app_user pu ON pu.id = v.proposed_by
      LEFT JOIN app_user du ON du.id = v.decided_by
      LEFT JOIN menu_recipe_version b ON b.id = v.base_version_id
+     LEFT JOIN uom_master ou ON ou.id = v.output_uom_id
      WHERE v.branch_id = $1 AND v.needs_approval AND ${pending ? "v.status = 'PENDING'" : "v.status <> 'PENDING'"}
        AND ($2::uuid IS NULL OR v.proposed_by = $2)
        AND ($3::text IS NULL OR (${sortAt}, v.id) ${pending ? '>' : '<'} ($3::timestamptz, $4::uuid))
@@ -345,7 +456,7 @@ export async function listChanges(db: Db, branchId: string, query: RecipeChanges
     [branchId, onlyOf, cursor?.[0] ?? null, cursor?.[1] ?? null, query.limit + 1],
   );
   const kept = result.rows.slice(0, query.limit);
-  const targets = await readTargets(db, branchId, [...new Set(kept.map(row => row.target_id))]);
+  const targets = await readTargets(db, branchId, kept.map(refOfTarget));
   const versions = await readVersions(db, kept.flatMap(row => [row.id, row.base_version_id]), false);
   return toPage(result.rows, query.limit, row => [row.sort_at, row.id], (row): RecipeChangeRow => {
     const version = versions.get(row.id);
@@ -354,7 +465,7 @@ export async function listChanges(db: Db, branchId: string, query: RecipeChanges
     return {
       version_id: row.id, target: targets.get(row.target_id)!, version_no: row.version_no, base_version_no: row.base_version_no,
       change_note: row.change_note, proposed_by_name: row.proposed_by_name, proposed_role: row.proposed_role, proposed_at: ISO(row.proposed_at),
-      ...counts, status: row.status,
+      ...counts, status: row.status, header_changed: batchHeaderChanged(version?.batch ?? null, base?.batch ?? null),
       // Filled only for APPROVED (ACTIVE / REPLACED with a decision) and REJECTED; a withdrawal is decided by the proposer himself.
       ...(row.status === 'PENDING' || row.status === 'WITHDRAWN'
         ? { decided_by_name: null, decision_note: null }

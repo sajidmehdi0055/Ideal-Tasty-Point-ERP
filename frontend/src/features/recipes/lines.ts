@@ -110,3 +110,51 @@ export function totalText(total: CostTotal): string {
 export function storedBase(line: Pick<RecipeLine, 'quantity_base'>): bigint {
   return parseQuantity(line.quantity_base) ?? 0n;
 }
+
+// --- Mahir 5.3 batch recipe (mahir-5.3-batch-recipe-contract.md 1, 3, 7) ---------
+
+/** Waste % "0" … "99.99", up to 2 decimals (API `wastePctSchema`). */
+export const WASTE_PATTERN = /^[0-9]{1,2}(\.[0-9]{1,2})?$/;
+/** Extra cost per batch: Rs 0 … 10,000,000, up to 2 decimals (7.8). */
+export const EXTRA_COST_PATTERN = /^[0-9]{1,8}(\.[0-9]{1,2})?$/;
+export const MAX_EXTRA_COST_PAISA = 1_000_000_000n;
+export const INSTRUCTIONS_MAX = 2000;
+
+/** Waste % text → millionths of a percent, or an error text. Blank = 0 (the default). */
+export function checkWaste(text: string): { value: bigint } | { error: string } {
+  const trimmed = text.trim();
+  if (trimmed === '') return { value: 0n };
+  const value = WASTE_PATTERN.test(trimmed) ? parseQuantity(trimmed) : null;
+  if (value === null) return { error: 'Waste %: 0 to 99.99, up to 2 decimals.' };
+  return { value };
+}
+
+/** Extra cost text → paisa, or an error text. Blank = 0 (the default). */
+export function checkExtraCost(text: string): { value: bigint } | { error: string } {
+  const trimmed = text.trim();
+  if (trimmed === '') return { value: 0n };
+  if (!EXTRA_COST_PATTERN.test(trimmed)) return { error: 'A plain amount in Rs with up to 2 decimals, e.g. 300.' };
+  const value = paisaOf(trimmed);
+  if (value > MAX_EXTRA_COST_PAISA) return { error: 'At most Rs 10,000,000.' };
+  return { value };
+}
+
+/**
+ * "Stock se kam hoga" = base × (1 + waste % / 100), 6 decimals rounded half
+ * up (as the server's generated `quantity_stock_base`). A preview only; the
+ * saved value comes from the server. Null while the waste is not a number.
+ */
+export function stockBaseOf(base: bigint, waste: string | null | undefined): bigint | null {
+  if (waste === null || waste === undefined) return base;
+  const checked = checkWaste(waste);
+  if ('error' in checked) return null;
+  // waste in millionths of a percent: factor = (100e6 + w) / 100e6.
+  const scale = 100_000_000n;
+  return (base * (scale + checked.value) + scale / 2n) / scale;
+}
+
+/** Unit cost = total ÷ output (output in millionths), in paisa rounded half up. */
+export function unitCostPaisa(totalPaisa: bigint, output: bigint): bigint | null {
+  if (output <= 0n) return null;
+  return (totalPaisa * 1_000_000n + output / 2n) / output;
+}

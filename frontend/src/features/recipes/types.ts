@@ -6,17 +6,18 @@ import type { OrderType } from '../pos/order-types';
 
 export type Qty = string;            // decimal string, up to 6 decimals
 export type Money = string;          // 2 decimals
-export type RecipeTargetKind = 'SIZE' | 'ADDON';
+/** Mahir 5.3 (mahir-5.3-batch-recipe-contract.md 3): BATCH = the batch recipe of a WIP item. */
+export type RecipeTargetKind = 'SIZE' | 'ADDON' | 'BATCH';
 export type RecipeVersionStatus = 'PENDING' | 'ACTIVE' | 'REPLACED' | 'REJECTED' | 'WITHDRAWN';
 export type RecipeState = 'MISSING' | 'DONE' | 'WAITING';          // WAITING = a change waits (may also be DONE)
 
 export interface RecipeTarget {
   kind: RecipeTargetKind;
-  id: string;                    // size id or add-on id (= menu_recipe.target_id)
+  id: string;                    // size id or add-on id (= menu_recipe.target_id); BATCH: the WIP item id
   item_id: string | null;        // SIZE: the menu item; ADDON: null
   item_name: string;             // SIZE: item name; ADDON: add-on group name
   item_name_ur: string | null;
-  name: string;                  // size name ("Large") or add-on name ("Extra cheese")
+  name: string;                  // size name ("Large") or add-on name ("Extra cheese"); BATCH: the item's base unit code
   name_ur: string | null;
   category_name: string | null;  // SIZE only
   department_id: string | null;  // SIZE only
@@ -27,7 +28,8 @@ export interface RecipeTarget {
 export interface RecipeListRow {
   target: RecipeTarget;
   recipe_id: string | null;
-  active_version: { id: string; version_no: number; line_count: number; effective_from: string; uses_no_stock: boolean } | null;
+  /** Mahir 5.3: `output_quantity` of a batch version in force (in the unit `target.name`); null on menu rows. */
+  active_version: { id: string; version_no: number; line_count: number; effective_from: string; uses_no_stock: boolean; output_quantity: Qty | null } | null;
   waiting_change: { id: string; version_no: number; proposed_by_name: string; proposed_at: string } | null;
   has_inactive_item: false;      // always false today (items cannot be switched off while in a recipe, 3.13); kept for the archive feature
 }
@@ -35,6 +37,8 @@ export interface RecipeListRow {
 export interface RecipeSummary {
   sizes: { total_active: number; missing: number; waiting: number };
   addons: { total_active: number; with_recipe: number; waiting: number };
+  /** Mahir 5.3: WIP items of the branch and their batch recipes. */
+  batches: { total_active: number; with_recipe: number; waiting: number };
 }
 
 export interface RecipeLine {
@@ -49,8 +53,12 @@ export interface RecipeLine {
   quantity_base: Qty;
   /** Mahir 5.1 (mahir-5.1-packing-order-type-contract.md 1.4): the order types the line is deducted for; null = all. */
   order_types: OrderType[] | null;
+  /** Mahir 5.3: waste % of a batch recipe line ("2.00"); null on menu lines. */
+  waste_pct: string | null;
+  /** Mahir 5.3: "Stock se kam hoga" = quantity_base × (1 + waste % / 100), stored (menu lines: = quantity_base). */
+  quantity_stock_base: Qty;
   // only with purchase.view (omitted otherwise):
-  cost?: { rate_per_base: Money | null; rate_date: string | null; line_cost: Money | null };
+  cost?: { rate_per_base: Money | null; rate_date: string | null; line_cost: Money | null; rate_source: 'PURCHASE' | 'BATCH_RECIPE' | null };
 }
 
 export interface RecipeVersion {
@@ -64,6 +72,18 @@ export interface RecipeVersion {
   uses_no_stock: boolean;                   // line_count = 0
   lines: RecipeLine[];
   cost_total?: { known: Money; lines_without_price: number };   // purchase.view only
+  /** Mahir 5.3: the batch header (null on menu versions). */
+  batch: BatchHeader | null;
+  /** Mahir 5.3, purchase.view only: total and unit cost; null when a line has no rate. */
+  batch_cost?: { total: Money | null; unit_cost: Money | null };
+}
+
+/** Mahir 5.3: output per batch (in the item's base unit), extra cost per batch, instructions. */
+export interface BatchHeader {
+  output_quantity: Qty;
+  output_uom: string;
+  extra_cost: Money;
+  instructions: string | null;
 }
 
 export interface RecipeDetail {
@@ -95,6 +115,9 @@ export interface RecipeLineDiff {
   /** Mahir 5.1: the line's order types before / after (null = all); read defensively — absent on older servers. */
   before_order_types?: OrderType[] | null;
   after_order_types?: OrderType[] | null;
+  /** Mahir 5.3: the line's waste % before / after (null on menu lines). */
+  before_waste_pct: string | null;
+  after_waste_pct: string | null;
 }
 
 export interface RecipeReview {          // GET /api/inventory/recipe-versions/:id
@@ -117,6 +140,8 @@ export interface RecipeChangeRow {       // approval queue
   // The note is plain text under the same rules as decision_note (8.1).
   decided_by_name: string | null;
   decision_note: string | null;
+  /** Mahir 5.3: the batch output, extra cost or instructions changed. */
+  header_changed: boolean;
 }
 
 export interface RecipeSaveBody {
@@ -124,6 +149,15 @@ export interface RecipeSaveBody {
   lines: { item_id: string; pack_variant_id: string | null; quantity: Qty; order_types?: OrderType[] | null }[];   // 0..40, distinct item_id; order_types null = all (Mahir 5.1)
   uses_no_stock?: boolean;          // required true when lines is empty
   change_note?: string;             // required when base_version_id is not null (3 … 300)
+}
+/** Mahir 5.3 `PUT /api/inventory/batch-recipes/:itemId` (1 … 40 lines; no order types, no "uses no stock"). */
+export interface BatchRecipeSaveBody {
+  base_version_id: string | null;
+  lines: { item_id: string; pack_variant_id: string | null; quantity: Qty; waste_pct?: string }[];
+  output_quantity: Qty;
+  extra_cost?: Money;               // default "0"
+  instructions?: string | null;     // 1 … 2000, "\n" allowed
+  change_note?: string;
 }
 export interface RecipeSaveResult { outcome: 'ACTIVE' | 'PENDING'; version: RecipeVersion; recipe: RecipeDetail }
 

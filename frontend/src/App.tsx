@@ -87,6 +87,9 @@ function SignedInApp() {
           {/* RCP-1 / PRD-0 (docs/engineering/rcp-1-prd-0-contract.md 12). */}
           <Route path="/stock/recipes" element={<Screens.RecipesListPage />} />
           <Route path="/stock/recipes/:targetId" element={<Screens.RecipeEditorPage />} />
+          {/* Mahir 5.3 (docs/engineering/mahir-5.3-batch-recipe-contract.md 4). */}
+          <Route path="/stock/batch-recipes" element={<Screens.BatchRecipesListPage />} />
+          <Route path="/stock/batch-recipes/:itemId" element={<Screens.BatchRecipeEditorPage />} />
           <Route path="/stock/recipe-approvals" element={<Screens.RecipeApprovalsPage />} />
           <Route path="/stock/batches" element={<Screens.BatchesPage />} />
           <Route path="/stock/sales-usage" element={<Screens.SalesUsagePage />} />

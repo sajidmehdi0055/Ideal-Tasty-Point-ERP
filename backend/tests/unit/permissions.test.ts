@@ -148,7 +148,7 @@ describe('permission catalog (ADR-0015)', () => {
       '202612090020_identity_kitchen_role.sql', '202612090040_inventory_stock_count.sql', '202612090050_inventory_kitchen_demand.sql',
       '202612120010_pos_menu_setup.sql', '202612130010_pos_orders_kds.sql', '202612140010_pos_bills_payments_shifts.sql',
       '202612150010_pos_riders_delivery.sql', '202612160030_inventory_recipes_production.sql',
-      '202612200010_pos_discounts_cancels_refunds.sql', '202612310020_inventory_prices_levels.sql']);
+      '202612200010_pos_discounts_cancels_refunds.sql', '202612310040_inventory_prices_levels.sql']);
     expect(seeded.sort()).toEqual([...GRANTABLE_CODES].sort());
   });
 
@@ -475,6 +475,10 @@ const INVENTORY_ROUTES: { method: 'GET' | 'POST' | 'PATCH' | 'PUT'; url: string;
   { method: 'GET', url: `/api/inventory/recipes/${ID}`, code: 'recipe.view' },
   { method: 'PUT', url: `/api/inventory/recipes/${ID}`, code: 'recipe.manage' },
   { method: 'GET', url: `/api/inventory/recipes/${ID}/versions`, code: 'recipe.view' },
+  // Mahir 5.3 batch recipes (mahir-5.3-batch-recipe-contract.md 3).
+  { method: 'GET', url: `/api/inventory/batch-recipes/${ID}`, code: 'recipe.view' },
+  { method: 'PUT', url: `/api/inventory/batch-recipes/${ID}`, code: 'recipe.manage' },
+  { method: 'GET', url: `/api/inventory/batch-recipes/${ID}/versions`, code: 'recipe.view' },
   { method: 'GET', url: `/api/inventory/recipe-versions/${ID}`, code: 'recipe.view' },
   { method: 'POST', url: `/api/inventory/recipe-versions/${ID}/decision`, code: 'recipe.approve' },
   { method: 'POST', url: `/api/inventory/recipe-versions/${ID}/withdraw`, code: 'recipe.manage' },

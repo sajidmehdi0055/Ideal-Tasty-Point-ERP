@@ -20,7 +20,7 @@ const KG = 'a0000000-0000-4000-8000-000000000001';
 const TIN = 'a0000000-0000-4000-8000-000000000009';
 const GENERIC = 'b0000000-0000-4000-8000-000000000001';
 /** Main's head (202612270010_pos_order_drafts): the number of migrations before 4.1 (the CLI's `up N` is a count). */
-const MAIN_HEAD = String(readdirSync(resolve('migrations')).filter(name => name.endsWith('.sql') && name < '202612310020').length);
+const MAIN_HEAD = String(readdirSync(resolve('migrations')).filter(name => name.endsWith('.sql') && name < '202612310040').length);
 
 describe('upgrade from main\'s head, START rows, re-run, Down (real PostgreSQL)', () => {
   const schema = `mahir41up_${randomUUID().replaceAll('-', '')}`;
@@ -50,7 +50,7 @@ describe('upgrade from main\'s head, START rows, re-run, Down (real PostgreSQL)'
      FROM item_cost_history h JOIN item_cost c ON c.last_history_id = h.id WHERE h.source = 'START' ORDER BY h.item_id`)).rows;
   const downRefused = async (pattern: RegExp) => {
     await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(pattern);
-    expect(await n(`SELECT count(*) AS n FROM pgmigrations WHERE name = '202612310020_inventory_prices_levels'`)).toBe(1);
+    expect(await n(`SELECT count(*) AS n FROM pgmigrations WHERE name = '202612310040_inventory_prices_levels'`)).toBe(1);
   };
 
   beforeAll(async () => {

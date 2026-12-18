@@ -46,6 +46,7 @@ export function line(overrides: Partial<RecipeLine> = {}): RecipeLine {
   return {
     line_no: 1, item_id: 'item-dough', item_code: 'WIP-001', item_name: 'Dough ball', item_type: 'WIP_SEMI_FINISHED', base_uom: 'PCS',
     pack_variant_id: null, pack_label: null, quantity: '1.000000', conversion_factor: '1.000000', quantity_base: '1.000000', order_types: null,
+    waste_pct: null, quantity_stock_base: overrides.quantity_base ?? '1.000000',
     ...overrides,
   };
 }
@@ -55,7 +56,7 @@ export const CHEESE_015 = line({
   line_no: 2, item_id: 'item-cheese', item_code: 'RM-010', item_name: 'Mozzarella cheese', item_type: 'RAW_MATERIAL', base_uom: 'KG',
   quantity: '0.150000', quantity_base: '0.150000',
 });
-export const CHEESE_018 = { ...CHEESE_015, quantity: '0.180000', quantity_base: '0.180000' };
+export const CHEESE_018 = { ...CHEESE_015, quantity: '0.180000', quantity_base: '0.180000', quantity_stock_base: '0.180000' };
 export const BOX_LINE = line({
   line_no: 3, item_id: 'item-box', item_code: 'PK-002', item_name: 'Pizza box', item_type: 'DIRECT_PURCHASE_SALE', base_uom: 'PCS',
   pack_variant_id: 'pv-box10', pack_label: 'BOX of 10 pcs', quantity: '0.100000', conversion_factor: '10.000000', quantity_base: '1.000000',
@@ -63,14 +64,14 @@ export const BOX_LINE = line({
 
 /** With purchase.view the lines carry their cost (5.5). */
 export function withCost(value: RecipeLine, rate: string | null, lineCost: string | null): RecipeLine {
-  return { ...value, cost: { rate_per_base: rate, rate_date: rate ? '2026-12-03' : null, line_cost: lineCost } };
+  return { ...value, cost: { rate_per_base: rate, rate_date: rate ? '2026-12-03' : null, line_cost: lineCost, rate_source: rate ? 'PURCHASE' : null } };
 }
 
 export function version(overrides: Partial<RecipeVersion> = {}): RecipeVersion {
   return {
     id: 'v3', recipe_id: 'r-large', version_no: 3, status: 'ACTIVE', base_version_id: 'v2', base_version_no: 2, change_note: 'Less sauce',
     proposed_by: PEOPLE.owner, proposed_at: T0, needs_approval: false, decided_by: null, decided_at: null, decision_note: null,
-    effective_from: T0, effective_to: null, uses_no_stock: false, lines: [DOUGH, CHEESE_015], ...overrides,
+    effective_from: T0, effective_to: null, uses_no_stock: false, lines: [DOUGH, CHEESE_015], batch: null, ...overrides,
   };
 }
 
@@ -91,7 +92,7 @@ export const EMPTY_DETAIL: RecipeDetail = detail({ target: TARGET_SMALL, recipe_
 
 export function listRow(target: RecipeTarget, overrides: Partial<RecipeListRow> = {}): RecipeListRow {
   return {
-    target, recipe_id: `r-${target.id}`, active_version: { id: `v-${target.id}`, version_no: 3, line_count: 2, effective_from: T0, uses_no_stock: false },
+    target, recipe_id: `r-${target.id}`, active_version: { id: `v-${target.id}`, version_no: 3, line_count: 2, effective_from: T0, uses_no_stock: false, output_quantity: null },
     waiting_change: null, has_inactive_item: false, ...overrides,
   };
 }
@@ -99,9 +100,10 @@ export function listRow(target: RecipeTarget, overrides: Partial<RecipeListRow> 
 export const ROW_LARGE = listRow(TARGET_LARGE, { waiting_change: { id: 'v4', version_no: 4, proposed_by_name: 'Kashif', proposed_at: T1 } });
 export const ROW_MEDIUM = listRow(TARGET_MEDIUM);
 export const ROW_SMALL_MISSING = listRow(TARGET_SMALL, { recipe_id: null, active_version: null });
-export const ROW_CHEESE = listRow(TARGET_CHEESE, { active_version: { id: 'v-ch', version_no: 1, line_count: 1, effective_from: T0, uses_no_stock: false } });
+export const ROW_CHEESE = listRow(TARGET_CHEESE, { active_version: { id: 'v-ch', version_no: 1, line_count: 1, effective_from: T0, uses_no_stock: false, output_quantity: null } });
 
-export const SUMMARY: RecipeSummary = { sizes: { total_active: 600, missing: 212, waiting: 3 }, addons: { total_active: 40, with_recipe: 12, waiting: 1 } };
+export const SUMMARY: RecipeSummary = { sizes: { total_active: 600, missing: 212, waiting: 3 }, addons: { total_active: 40, with_recipe: 12, waiting: 1 },
+  batches: { total_active: 8, with_recipe: 5, waiting: 0 } };
 
 export const REVIEW_V4: RecipeReview = {
   target: TARGET_LARGE,
@@ -109,9 +111,9 @@ export const REVIEW_V4: RecipeReview = {
   base: V3,
   in_force: V3,
   diff: [
-    { item_id: 'item-dough', item_name: 'Dough ball', base_uom: 'PCS', before_base: '1.000000', after_base: '1.000000', before_label: '1 pcs', after_label: '1 pcs' },
-    { item_id: 'item-cheese', item_name: 'Mozzarella cheese', base_uom: 'KG', before_base: '0.150000', after_base: '0.180000', before_label: '0.15 kg', after_label: '0.18 kg' },
-    { item_id: 'item-box', item_name: 'Pizza box', base_uom: 'PCS', before_base: null, after_base: '1.000000', before_label: null, after_label: '0.1 BOX of 10 pcs' },
+    { item_id: 'item-dough', item_name: 'Dough ball', base_uom: 'PCS', before_base: '1.000000', after_base: '1.000000', before_label: '1 pcs', after_label: '1 pcs', before_waste_pct: null, after_waste_pct: null },
+    { item_id: 'item-cheese', item_name: 'Mozzarella cheese', base_uom: 'KG', before_base: '0.150000', after_base: '0.180000', before_label: '0.15 kg', after_label: '0.18 kg', before_waste_pct: null, after_waste_pct: null },
+    { item_id: 'item-box', item_name: 'Pizza box', base_uom: 'PCS', before_base: null, after_base: '1.000000', before_label: null, after_label: '0.1 BOX of 10 pcs', before_waste_pct: null, after_waste_pct: null },
   ],
   can_decide: true,
   can_withdraw: false,
@@ -129,7 +131,7 @@ export function summaryOf(value: RecipeVersion): RecipeVersionSummary {
 export const CHANGE_V4: RecipeChangeRow = {
   version_id: 'v4', target: TARGET_LARGE, version_no: 4, base_version_no: 3, change_note: V4_PENDING.change_note, proposed_by_name: 'Kashif',
   proposed_role: 'MANAGER', proposed_at: T1, lines_added: 1, lines_removed: 0, lines_changed: 1, status: 'PENDING',
-  decided_by_name: null, decision_note: null,
+  decided_by_name: null, decision_note: null, header_changed: false,
 };
 
 export const RATES: RecipeRate[] = [
@@ -208,3 +210,40 @@ export function rcpRoutes(routes: Record<string, RouteHandler> = {}): Record<str
     ...routes,
   };
 }
+
+// --- Mahir 5.3 batch recipes (docs/engineering/mahir-5.3-batch-recipe-contract.md 3) ---
+
+export const TARGET_RICE: RecipeTarget = {
+  kind: 'BATCH', id: 'item-rice-batch', item_id: 'item-rice-batch', item_name: 'Biryani rice', item_name_ur: null, name: 'kg', name_ur: null,
+  category_name: null, department_id: null, department_name: null, active: true,
+};
+export const TARGET_MASALA: RecipeTarget = { ...TARGET_RICE, id: 'item-masala', item_id: 'item-masala', item_name: 'Biryani masala' };
+
+export const RICE_LINE = line({
+  line_no: 1, item_id: 'item-basmati', item_code: 'RM-100', item_name: 'Basmati rice', item_type: 'RAW_MATERIAL', base_uom: 'kg',
+  quantity: '8.000000', quantity_base: '8.000000', order_types: null, waste_pct: '2.00', quantity_stock_base: '8.160000',
+});
+export const MASALA_LINE = line({
+  line_no: 2, item_id: 'item-masala', item_code: 'WIP-200', item_name: 'Biryani masala', item_type: 'WIP_SEMI_FINISHED', base_uom: 'kg',
+  quantity: '0.500000', quantity_base: '0.500000', order_types: null, waste_pct: '0.00', quantity_stock_base: '0.500000',
+});
+export const RICE_HEADER = { output_quantity: '20.000000', output_uom: 'kg', extra_cost: '300.00', instructions: 'Chawal 30 minute bhigo kar.\nDum par 25 minute.' };
+
+export const RICE_V1 = version({
+  id: 'bv1', recipe_id: 'r-rice', version_no: 1, base_version_id: null, base_version_no: null, change_note: null,
+  lines: [RICE_LINE, MASALA_LINE], batch: RICE_HEADER,
+});
+
+export function batchDetail(overrides: Partial<RecipeDetail> = {}): RecipeDetail {
+  return detail({ target: TARGET_RICE, recipe_id: 'r-rice', active: RICE_V1, ...overrides });
+}
+
+export const BATCH_ROW_RICE = listRow(TARGET_RICE, { recipe_id: 'r-rice', active_version: { id: 'bv1', version_no: 1, line_count: 2, effective_from: T0, uses_no_stock: false, output_quantity: '20.000000' } });
+export const BATCH_ROW_MASALA = listRow(TARGET_MASALA, { recipe_id: null, active_version: null });
+
+export const ITEMS_WITH_BATCH: Item[] = [
+  ...ITEMS,
+  stockItem('item-rice-batch', 'WIP-100', 'Biryani rice', 'WIP_SEMI_FINISHED', 'kg'),
+  stockItem('item-basmati', 'RM-100', 'Basmati rice', 'RAW_MATERIAL', 'kg'),
+  stockItem('item-masala', 'WIP-200', 'Biryani masala', 'WIP_SEMI_FINISHED', 'kg'),
+];

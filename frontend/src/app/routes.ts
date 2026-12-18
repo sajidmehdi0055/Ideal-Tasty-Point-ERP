@@ -116,6 +116,9 @@ export const Screens = {
   RecipesListPage: screen('recipes', 'RecipesListPage'),
   RecipeEditorPage: screen('recipes', 'RecipeEditorPage'),
   RecipeApprovalsPage: screen('recipes', 'RecipeApprovalsPage'),
+  // Mahir 5.3: the same chunk (the recipe pages with mode BATCH).
+  BatchRecipesListPage: screen('recipes', 'BatchRecipesListPage'),
+  BatchRecipeEditorPage: screen('recipes', 'BatchRecipeEditorPage'),
   BatchesPage: screen('batches', 'BatchesPage'),
   SalesUsagePage: screen('salesUsage', 'SalesUsagePage'),
   ReorderPage: screen('reorder', 'ReorderPage'),
@@ -134,7 +137,7 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/stock\/negative/, 'negative'],
   [/^\/stock\/demands/, 'demands'],
   [/^\/stock\/counts/, 'counts'],
-  [/^\/stock\/(recipes|recipe-approvals)/, 'recipes'],
+  [/^\/stock\/(recipes|recipe-approvals|batch-recipes)/, 'recipes'],
   [/^\/stock\/batches/, 'batches'],
   [/^\/stock\/sales-usage/, 'salesUsage'],
   [/^\/stock\/reorder/, 'reorder'],

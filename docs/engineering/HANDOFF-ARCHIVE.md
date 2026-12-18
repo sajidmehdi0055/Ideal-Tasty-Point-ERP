@@ -1,5 +1,23 @@
 # Handoff Archive
 
+## Mahir slice 1.7 Quick Order, Send & Print, Cash & Send — fast-forwarded to main 71065d2
+
+Date: 2026-12-18. Branch `feat/mahir-1.7-place-order` (+ `-fe`, `-fe2`). Authority: ERP-ROADMAP 4a 1.7, PKQ-113. Main merged in four times (menu 3.1, recipes 5.1, order lists A and B); migration renumbered each time, last 202612300020.
+
+## Verification
+
+Node 24, disposable PostgreSQL 16. Final head 71065d2: backend full 127 files / 2098, frontend full 1635, typecheck / lint / build both sides (implementer after the last main merge).
+
+## Independent review
+
+Money gate, two reviewers: first build d6472d4 QA PASS WITH NOTES + Security PASS; F9 guard fix re-check PASS; PKQ-113 rework e8f79df QA PASS WITH NOTES (4 mutations) + Security PASS; re-checks after each main merge PASS (ed2f982, c2618ad, 71065d2). Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- Market Delivery Down migration refuses while any unpaid Market Delivery order exists (also cancelled ones).
+- assertMarketDeliveryPlan accepts zero parts (pre-existing; DB trigger guards every payment row).
+- No running-app screenshots of 1.7.
+
 ## Mahir Phase 2 Part B order lists — fast-forwarded to main af4ddee
 Date: 2026-12-18. Branch `feat/mahir-2-order-lists` (backend 0de5f13 → frontend c52d7a9 → main merges 70d5442 (3.1) and af4ddee (5.1), migration renumbered 202612280010 → 202612290010 → 202612300010). Authority: ERP-ROADMAP 4a Phase 2; owner answers in the contract section 5.
 

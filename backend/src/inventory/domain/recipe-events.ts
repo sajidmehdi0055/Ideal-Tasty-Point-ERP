@@ -24,7 +24,7 @@ export const RECIPE_CHANGE_APPROVAL_RESOLVED = 'recipe.change_approval_resolved'
 
 export const recipeChangeNeededFacts = z.object({
   version_id: id,
-  target_kind: z.enum(['SIZE', 'ADDON']),
+  target_kind: z.enum(['SIZE', 'ADDON', 'BATCH']),
   item_name: name,
   size_name: name,
   version_no: z.number().int().positive(),
