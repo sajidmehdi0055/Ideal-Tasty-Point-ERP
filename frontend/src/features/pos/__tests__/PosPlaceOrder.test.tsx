@@ -103,7 +103,7 @@ describe('Send & Print (D-2, D-3, F-2, F-3)', () => {
     expect(within(screen.getByTestId('cart-lines')).getByText(/Abhi koi item nahi/)).toBeInTheDocument();
   });
 
-  it('prints even when the device does not print automatically; Quick Order then prints nothing (PKQ-109)', async () => {
+  it('prints even when the device does not print automatically; Quick Order then prints nothing (PKQ-113)', async () => {
     localStorage.setItem(AUTO_PRINT_KEY, 'off');
     const api = stub({ 'POST /api/pos/orders': () => json(createdOrder(), 201), [UNPAID_PRINT]: () => json({ receipt: unpaidReceipt() }) });
     const user = await openCounter();
@@ -117,7 +117,7 @@ describe('Send & Print (D-2, D-3, F-2, F-3)', () => {
     expect(api.calls('POST', '/api/pos/orders/o9/unpaid-bill/print')).toHaveLength(1);
   });
 
-  it('Quick Order (PKQ-109, contract 13, Q-1) shows Ctrl+Enter, sends once, prints nothing (no token slip) and never calls the print route', async () => {
+  it('Quick Order (PKQ-113, contract 13, Q-1) shows Ctrl+Enter, sends once, prints nothing (no token slip) and never calls the print route', async () => {
     const api = stub({ 'POST /api/pos/orders': () => json(createdOrder(), 201), [UNPAID_PRINT]: () => json({ receipt: unpaidReceipt() }) });
     const user = await openCounter();
     await addPepsi(user);
@@ -272,7 +272,7 @@ describe('keyboard (D-10)', () => {
   });
 });
 
-describe('Cash & Send (D-7, F-4 – F-7; PKQ-109 option 1)', () => {
+describe('Cash & Send (D-7, F-4 – F-7; PKQ-113 option 1)', () => {
   it('only on Takeaway and Car Service with pos.payment.take; not on Dine-in, Delivery or Market Delivery', async () => {
     stub({}, payStart({ car_service_enabled: true }));
     const user = await openCounter();

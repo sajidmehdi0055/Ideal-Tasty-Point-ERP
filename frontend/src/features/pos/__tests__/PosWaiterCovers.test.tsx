@@ -126,7 +126,7 @@ describe('Mahir 1.4: the Counter Dine-in row (7.2, F-2 … F-7)', () => {
     expect(screen.queryByTestId('dine-in-row')).not.toBeInTheDocument();
   });
 
-  it('Dine-in sends without a table, with the waiter and covers; Quick Order prints no token slip (PKQ-109)', async () => {
+  it('Dine-in sends without a table, with the waiter and covers; Quick Order prints no token slip (PKQ-113)', async () => {
     const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
     const api = stub({
       'POST /api/pos/orders': () =>
@@ -157,7 +157,7 @@ describe('Mahir 1.4: the Counter Dine-in row (7.2, F-2 … F-7)', () => {
     expect(body).toMatchObject({ order_type: 'DINE_IN', pos_table_id: 't4' });
     expect(body).not.toHaveProperty('waiter_id');
     expect(body).not.toHaveProperty('covers');
-    // Quick Order prints nothing (PKQ-109).
+    // Quick Order prints nothing (PKQ-113).
     expect(window.print).not.toHaveBeenCalled();
   });
 

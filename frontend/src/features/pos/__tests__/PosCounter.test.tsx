@@ -48,7 +48,7 @@ async function openCounter(options: { role?: 'CASHIER' | 'MANAGER' | 'OWNER'; pe
 
 const category = (name: RegExp) => within(screen.getByRole('navigation', { name: 'Menu categories' })).getByRole('button', { name });
 const cartLines = () => within(screen.getByRole('complementary', { name: 'Cart' })).queryAllByTestId(/^cart-line-/);
-// PKQ-109 (Mahir 1.7 contract 13, Q-1): the unpaid send is "Quick Order" on every order type.
+// PKQ-113 (Mahir 1.7 contract 13, Q-1): the unpaid send is "Quick Order" on every order type.
 const sendButton = () => screen.getByRole('button', { name: 'Quick Order' });
 
 async function addPepsi(user: ReturnType<typeof userEvent.setup>, times = 1) {

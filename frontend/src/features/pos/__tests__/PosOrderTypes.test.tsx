@@ -143,7 +143,7 @@ describe('Mahir 1.3: Market Delivery at the Counter (7.2, PKQ-104)', () => {
     expect(screen.getByTestId('market-note')).toHaveTextContent('Market Delivery: sirf udhaar (credit) wale customer; bill unke khate mein jayega');
     expect(within(cart()).getByLabelText(/^Delivery address/)).toBeInTheDocument();
     expect(within(cart()).getByTestId('area-picker')).toBeInTheDocument();
-    // PKQ-109 (contract 13, Q-1, Q-2): the unpaid send "Quick Order" (filled, Ctrl+Enter) and "Send (udhaar)"; no cash / card Pay & Send.
+    // PKQ-113 (contract 13, Q-1, Q-2): the unpaid send "Quick Order" (filled, Ctrl+Enter) and "Send (udhaar)"; no cash / card Pay & Send.
     expect(within(cart()).queryByRole('button', { name: 'Pay & Send' })).not.toBeInTheDocument();
     expect(within(cart()).getByRole('button', { name: 'Quick Order' })).toHaveClass('bg-pos-pay!');
     expect(within(cart()).getByRole('button', { name: 'Quick Order' })).toHaveAttribute('aria-keyshortcuts', 'Control+Enter');
@@ -184,7 +184,7 @@ describe('Mahir 1.3: Market Delivery at the Counter (7.2, PKQ-104)', () => {
     expect(within(cart()).getByRole('button', { name: 'Quick Order' })).toBeEnabled();
   });
 
-  it('PKQ-109 (Q-1, Q-2): "Quick Order" sends a Market Delivery order unpaid once — customer and address in the body, no Pay window, nothing printed', async () => {
+  it('PKQ-113 (Q-1, Q-2): "Quick Order" sends a Market Delivery order unpaid once — customer and address in the body, no Pay window, nothing printed', async () => {
     const api = stub({
       'GET /api/pos/customers/cu1': () => json(customerDetail()),
       'POST /api/pos/orders': () => json(createdOrder({ order_type: 'MARKET_DELIVERY', customer_id: 'cu1' }), 201),
@@ -207,7 +207,7 @@ describe('Mahir 1.3: Market Delivery at the Counter (7.2, PKQ-104)', () => {
     expect(window.print).not.toHaveBeenCalled();
   });
 
-  it('PKQ-109: Ctrl+Enter on a Market Delivery cart is Quick Order (sends unpaid), not the credit Pay window', async () => {
+  it('PKQ-113: Ctrl+Enter on a Market Delivery cart is Quick Order (sends unpaid), not the credit Pay window', async () => {
     const api = stub({
       'GET /api/pos/customers/cu1': () => json(customerDetail()),
       'POST /api/pos/orders': () => json(createdOrder({ order_type: 'MARKET_DELIVERY', customer_id: 'cu1' }), 201),
@@ -223,7 +223,7 @@ describe('Mahir 1.3: Market Delivery at the Counter (7.2, PKQ-104)', () => {
     expect(screen.queryByTestId('pay-dialog')).not.toBeInTheDocument();
   });
 
-  it('PKQ-109 (Q-3): Pay on an unpaid Market Delivery order in Orders → Unpaid opens the credit-only Pay window for its customer', async () => {
+  it('PKQ-113 (Q-3): Pay on an unpaid Market Delivery order in Orders → Unpaid opens the credit-only Pay window for its customer', async () => {
     const unpaid = orderRow({ id: 'o9', order_number: 1043, token_no: 23, order_type: 'MARKET_DELIVERY', customer_id: 'cu1', payment_state: 'UNPAID' });
     const api = stub({
       'GET /api/pos/orders/unpaid': () => json([unpaid]),
@@ -391,7 +391,7 @@ describe('Mahir 1.3: Car Service and the Reference box (8.2 – 8.4)', () => {
     await user.selectOptions(orderType(), 'CAR_SERVICE');
     expect(reference()).toHaveAttribute('placeholder', 'Car no. (zaroori), maslan LEA-1234');
     expect(within(cart()).getByLabelText(/^Car no\./)).toBeInTheDocument();
-    // Takeaway-like: Pay & Send is the filled default, the unpaid send is "Quick Order" (F-2, PKQ-109).
+    // Takeaway-like: Pay & Send is the filled default, the unpaid send is "Quick Order" (F-2, PKQ-113).
     const send = within(cart()).getByRole('button', { name: 'Quick Order' });
     await user.click(send);
     expect(await within(cart()).findByText('Car no. likhein.')).toBeInTheDocument();

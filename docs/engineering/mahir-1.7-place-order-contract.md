@@ -1,6 +1,6 @@
 # Mahir parity slice 1.7 — Place Order, Place & Print, Quick Order
 
-Status: **Design (Architect), for the owner's look before code** (parity rule: "a design the owner sees before code"). One new owner question, **PKQ-109** (Quick Order), asked now and built to its Recommended option 1 while it waits (PKQ-103); section 11 says what changes with options 2 and 3.
+Status: **Design (Architect), for the owner's look before code** (parity rule: "a design the owner sees before code"). One new owner question, **PKQ-113** (Quick Order), asked now and built to its Recommended option 1 while it waits (PKQ-103); section 11 says what changes with options 2 and 3.
 Authority: owner decision 2026-12-17 (Mahir A-to-Z parity, ERP-ROADMAP section 4a, Phase 1 slice 1.7 "Place Order, Place & Print, Quick Order"); **PKQ-05 / R-43** CONFIRMED (one Pay & Send button; send first and pay later also allowed) with its DEFAULT (takeaway pays first; "Send without payment" allowed); **PKQ-49** CONFIRMED (keyboard shortcuts for the whole order and payment; "the shortcut map in POS-7"); **R-27** DEFAULT (no kitchen printers; the counter prints a department slip only when a screen fails); **PKQ-71** DEFAULT in force (every unpaid-bill print is recorded, pos-5-contract 6.15, M-3); slice 1.3 D-6 (Market Delivery only through "Send (udhaar)"); owner "code duplectae na krna".
 Module: POS (Counter cart and send, Pay dialog). No backend production code, no database change.
 Screen list: [docs/requirements/mahir-parity/1.7-place-order.md](../requirements/mahir-parity/1.7-place-order.md).
@@ -33,7 +33,7 @@ Excluded: every backend route, schema, SQL, guard and permission; the payment ru
 | D-4 | A printed unpaid bill brings the existing PKQ-71 rule: a later discount, cancellation or delivery-charge decrease on that order shows "Unpaid bill printed …" and needs the existing confirmation. Nothing new; stated so the owner knows Send & Print triggers it | DEFAULT in force | PKQ-71, pos-5 M-3 |
 | D-5 | Send & Print is offered wherever Send is offered for a **new** order, except Market Delivery (1.3 D-6: only "Send (udhaar)", whose credit receipt prints as today) | DEFAULT (Master) | 1.3 D-6 |
 | D-6 | Not offered while adding items to a sent order ("Send added items" as today; the updated unpaid bill prints from Order detail) | DEFAULT (Master), smallest change | — |
-| D-7 | **Quick Order = "Cash & Send"**, on **Takeaway and Car Service only** (the pay-first types of R-43): the existing Pay & Send of the cart with **one Cash part for the whole bill and the amount given filled as exact** (change 0). Option 1 of PKQ-109 (built): the Pay window opens filled, focus on Pay, **Enter confirms**; receipt prints on PAID as today; Enter again = next customer (existing). Needs what Pay & Send needs (`pos.payment.take`, own open shift, an active Cash method) | **PKQ-109 asked now**, built to option 1 | PKQ-109, R-43 |
+| D-7 | **Quick Order = "Cash & Send"**, on **Takeaway and Car Service only** (the pay-first types of R-43): the existing Pay & Send of the cart with **one Cash part for the whole bill and the amount given filled as exact** (change 0). Option 1 of PKQ-113 (built): the Pay window opens filled, focus on Pay, **Enter confirms**; receipt prints on PAID as today; Enter again = next customer (existing). Needs what Pay & Send needs (`pos.payment.take`, own open shift, an active Cash method) | **PKQ-113 asked now**, built to option 1 | PKQ-113, R-43 |
 | D-8 | Plain **Pay & Send stays as it is** (amount given typed or "Exact" tapped) | CONFIRMED (R-43) | — |
 | D-9 | Shift cash, change, bill, receipt, tax, discount and delivery charge of a Cash & Send are exactly those of a Pay & Send paid in exact cash: no new money path, no server change | DEFAULT (Master), reuse | — |
 | D-10 | Shortcuts (PKQ-49): **Ctrl+Enter** send (kept; Market Delivery → "Send (udhaar)" kept); **Ctrl+Shift+Enter** Send & Print (new; before 1.7 it also sent, now it sends and prints); **F9** Cash & Send (new); in the Pay window **Enter** pays and **Enter** again closes (kept); `/` menu search (kept). All are ignored while any dialog is open or when the button is disabled (existing rule). Each button shows its key (`aria-keyshortcuts` and a small hint) | CONFIRMED (PKQ-49) · DEFAULT (Master) for the keys | PKQ-49 |
@@ -72,7 +72,7 @@ Reuse (owner: no duplicate code):
 | F-3 | `order/PosPage.tsx` `deliver()` | on a CREATE success: `printAfter` → `printPlaced(order)` (no token slip); else today's token-slip rule. `printPlaced`: `printUnpaidBill(order.id)` → `print(<BillReceipt … />)`; on error the order stays sent, toast of 7.5 with `describePosError`; no automatic retry |
 | F-4 | `order/PosPage.tsx` `payAndSend()` and the `keydown` listener | `payAndSend(quick?: 'CONFIRM')` passes `quick` to `setPay` (only Takeaway / Car Service, D-7); listener: Ctrl+Shift+Enter → `send({ print: true })`, Ctrl+Enter → `send()`, F9 → `payAndSend('CONFIRM')` when its button is enabled; `preventDefault` on each; nothing while `dialog[open]` |
 | F-5 | `order/CartPanel.tsx` | new props `sendAndPrint?: { onClick } \| null` (absent in Add-items mode and on Market Delivery) and `quickCash?: { blocked: string \| null; onClick } \| null` (absent unless `pos.payment.take` and a pay-first type). As built (follows the approved design): for new orders a new row sits above the unchanged `[Send …] [Pay & Send]` row: `[Send & Print] [Cash & Send]` on Takeaway / Car Service, `[Send & Print]` alone on Dine-in / Delivery (no new row on Market Delivery or in Add-items mode). The filled (default) button stays as today (R-43: Pay & Send on pay-first types, Send on the others). Disabled states follow Send (`sendDisabled`) and Pay & Send (`payDisabled`); Cash & Send also disabled with "Cash method band hai" when no active Cash method. Shortcut guards (F-4): with an empty cart the keys do nothing; with a failed send waiting for Retry, `send()` and `payAndSend()` themselves return, so Ctrl+Enter, Ctrl+Shift+Enter, F9 and the buttons do nothing (no Pay window, no second create) |
-| F-6 | `pay/PayDialog.tsx` | optional prop `quick?: 'CONFIRM' \| 'AUTO'` (CART target, not credit-only; ignored otherwise): the first plan is `exactCashPlan`; `CONFIRM` focuses the Pay button (`data-autofocus`); `AUTO` (only if PKQ-109 option 2) calls `pay()` once when the plan is valid. Everything after is today's flow |
+| F-6 | `pay/PayDialog.tsx` | optional prop `quick?: 'CONFIRM' \| 'AUTO'` (CART target, not credit-only; ignored otherwise): the first plan is `exactCashPlan`; `CONFIRM` focuses the Pay button (`data-autofocus`); `AUTO` (only if PKQ-113 option 2) calls `pay()` once when the plan is valid. Everything after is today's flow |
 | F-7 | `pay/pay-plan.ts` | `exactCashPlan(total, methods)`: `initialPlan(total, methods)` with the CASH part's `tendered` = total (`formatPlain`); no Cash method → `initialPlan` unchanged (the button is disabled anyway) |
 | F-8 | `messages.ts` | texts of 7.5 |
 
@@ -112,7 +112,7 @@ Frontend: Send & Print posts the same body and key rule as Send, then calls the 
 
 **Before asking:** the repository names Mahir's Quick Order but does not describe it; the Master checks section 1 of the Mahir analysis doc first. If Mahir's Quick Order is something else (for example a separate fast screen), the question below is reworded before it is asked.
 
-**PKQ-109 (new, asked now)** — "Counter par Quick Order (jaldi cash order) kaise chale?"
+**PKQ-113 (new, asked now)** — "Counter par Quick Order (jaldi cash order) kaise chale?"
 - **Option 1 (Recommended): "Cash tayyar, Enter se pakka"** — "Takeaway / Car Service par aik button (F9): payment ka khana poori raqam cash ke saath khud bhar jaye; cashier raqam dekh kar Enter dabaye, order kitchen ko aur raseed print. Ghalat tap se paid order nahi banta." Built now.
 - **Option 2: "Aik tap mein paid"** — "Button dabate hi poori raqam cash mein wusool, order kitchen ko aur raseed print; koi confirm nahi. Sab se tez, lekin ghalat tap ka paid order sirf refund (manzoori ke saath) se theek hoga." Change: `quick: 'AUTO'` instead of `'CONFIRM'` (F-6, one line in `PosPage`) and its tests; Security re-check of the no-confirm path. About an hour.
 - **Option 3: "Quick Order nahi chahiye"** — "Abhi wala Pay & Send (Exact + Enter) kaafi hai; sirf Send & Print banayen." Change: the Cash & Send button, F9, `quick` and `exactCashPlan` are left out. Less code.
@@ -122,7 +122,7 @@ DEFAULTs the owner sees in the design (not separate questions): what Send & Prin
 
 ## 12. Risks
 
-- **Mahir behaviour not verified in the repo** (11): the Quick Order mapping rests on the brief and the button name; mitigated by the Master's check before asking PKQ-109.
+- **Mahir behaviour not verified in the repo** (11): the Quick Order mapping rests on the brief and the button name; mitigated by the Master's check before asking PKQ-113.
 - **Delivery gets two bills**: one at Send & Print, one at rider hand-over (POS-4 13.2). Both are recorded; the cashier chooses Send & Print. Stated for the owner's look.
 - **Send & Print triggers PKQ-71**: later discounts / cancellations on that order need the "bill printed" confirmation; correct by design, but cashiers will see it more often.
 - **Two calls, not one**: a power cut between the send answer and the print leaves a sent order without its bill printed; the bill prints from Order detail. No money effect.
@@ -131,7 +131,7 @@ DEFAULTs the owner sees in the design (not separate questions): what Send & Prin
 - **Duplicated two lines** (unpaid-bill print call) in `PosPage`, `OrderDetail` and `OrderHistory`, left for Phase 2 to fold into one helper rather than colliding with its thread now.
 
 
-## 13. Update 2026-12-18 — PKQ-109 answered (Quick Order)
+## 13. Update 2026-12-18 — PKQ-113 answered (Quick Order)
 
 Owner's words (member Anas, 16:31 Asia/Karachi, Hindi script, meaning): Quick Order works on every order type (Delivery, Takeaway, Dine-in, Market Delivery, any); one click punches the order at once, unpaid, to the kitchen; no receipt or print at the cash counter (a printer at the kitchen side may print later); the bill shows unpaid in bill history; whichever cashier later receives the payment gets it in his account. Follow-up answers "1b, 2a, 3b": (1b) Delivery keeps customer and address required; (2a) Market Delivery: customer required, the order goes unpaid, and when payment is taken the bill goes to the customer's credit; (3b) keep Cash & Send (F9) as well.
 

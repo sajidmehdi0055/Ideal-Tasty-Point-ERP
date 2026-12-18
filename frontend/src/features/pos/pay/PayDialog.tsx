@@ -114,9 +114,9 @@ export interface PayDialogProps {
   print: (node: ReactNode) => void;
   onClose: () => void;
   /**
-   * Mahir 1.7 (F-6, D-7, PKQ-109 option 1): "Cash & Send" — a cart's dialog opens with one Cash part of the whole
+   * Mahir 1.7 (F-6, D-7, PKQ-113 option 1): "Cash & Send" — a cart's dialog opens with one Cash part of the whole
    * bill and the amount given = the total, the focus on Pay; Enter (or a tap) confirms. Ignored for an order or
-   * in credit-only mode. (PKQ-109 option 2 would add an 'AUTO' value that pays without the confirmation.)
+   * in credit-only mode. (PKQ-113 option 2 would add an 'AUTO' value that pays without the confirmation.)
    */
   quick?: 'CONFIRM' | undefined;
 }
