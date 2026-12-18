@@ -9,6 +9,11 @@ import { sendPage } from './paging-reply.js';
  * (docs/engineering/rcp-1-prd-0-contract.md 8.3, 8.4). No DELETE route:
  * nothing of a recipe is ever deleted (3.22). The decision route is a P1a
  * notification action (notifications/api/action-audit.ts).
+ *
+ * Mahir 5.3 (docs/engineering/mahir-5.3-batch-recipe-contract.md 3): the batch
+ * recipe of a WIP item at /batch-recipes/:itemId (detail, save, versions) uses
+ * the same service methods with the target kind BATCH; its versions are
+ * reviewed, decided and withdrawn through the recipe-versions routes.
  */
 export function registerRecipeRoutes(app: FastifyInstance, service: RecipeService, authProvider: AuthContextProvider) {
   app.get('/api/inventory/recipes', async (request, reply) => {
@@ -23,19 +28,36 @@ export function registerRecipeRoutes(app: FastifyInstance, service: RecipeServic
 
   app.get<{ Params: { id: string } }>('/api/inventory/recipes/:id', async request => {
     const context = requireAuthenticated(await authProvider(request));
-    return service.detail(request.params.id, context);
+    return service.detail('MENU', request.params.id, context);
   });
 
   app.put<{ Params: { id: string } }>('/api/inventory/recipes/:id', async (request, reply) => {
     const context = requireAuthenticated(await authProvider(request));
-    const { result, replay } = await service.save(request.params.id, request.body, request.headers['idempotency-key'], context);
+    const { result, replay } = await service.save('MENU', request.params.id, request.body, request.headers['idempotency-key'], context);
     if (replay) reply.header('idempotent-replay', 'true');
     return result;
   });
 
   app.get<{ Params: { id: string } }>('/api/inventory/recipes/:id/versions', async (request, reply) => {
     const context = requireAuthenticated(await authProvider(request));
-    return sendPage(reply, await service.versions(request.params.id, request.query, context));
+    return sendPage(reply, await service.versions('MENU', request.params.id, request.query, context));
+  });
+
+  app.get<{ Params: { id: string } }>('/api/inventory/batch-recipes/:id', async request => {
+    const context = requireAuthenticated(await authProvider(request));
+    return service.detail('BATCH', request.params.id, context);
+  });
+
+  app.put<{ Params: { id: string } }>('/api/inventory/batch-recipes/:id', async (request, reply) => {
+    const context = requireAuthenticated(await authProvider(request));
+    const { result, replay } = await service.save('BATCH', request.params.id, request.body, request.headers['idempotency-key'], context);
+    if (replay) reply.header('idempotent-replay', 'true');
+    return result;
+  });
+
+  app.get<{ Params: { id: string } }>('/api/inventory/batch-recipes/:id/versions', async (request, reply) => {
+    const context = requireAuthenticated(await authProvider(request));
+    return sendPage(reply, await service.versions('BATCH', request.params.id, request.query, context));
   });
 
   app.get<{ Params: { id: string } }>('/api/inventory/recipe-versions/:id', async request => {

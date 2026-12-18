@@ -10,8 +10,9 @@ import { safeStorageGet, safeStorageSet } from '../../lib/safe-storage';
 import { listPlaces } from '../pos/api';
 import { useNotifications } from '../notifications/NotificationsProvider';
 import { presetRange, rangeQuery } from '../stock/sales-usage/range';
-import { getRecipeSummary, listRecipeChanges, listRecipes, listSoldWithoutRecipe } from './api';
-import { describeRecipeError, roleLabel, STATUS_TONES, targetTitle } from './messages';
+import { getRecipeSummary, listRecipeChanges, listRecipes, listSoldWithoutRecipe, type RecipeMode } from './api';
+import { describeRecipeError, editorPath, roleLabel, STATUS_TONES, targetTitle } from './messages';
+import { quantityLabel } from './lines';
 import { RecipeReviewDialog } from './RecipeReview';
 import { SoldWithoutRecipe } from './SoldWithoutRecipe';
 import type { RecipeChangeRow, RecipeListRow, RecipeState, RecipeSummary, RecipeTargetKind } from './types';
@@ -26,34 +27,53 @@ import type { RecipeChangeRow, RecipeListRow, RecipeState, RecipeSummary, Recipe
  * "Show switched-off items"; paged 50 with "Load more"; ↑ ↓ Enter.
  * POS-6 (pos-6-contract 11): a third tab "Sold without recipe" (`?tab=sold`)
  * with a badge of its default answer's `total_lines` when > 0.
+ * Mahir 5.3 (mahir-5.3-batch-recipe-contract.md 4): `mode="BATCH"` lists the
+ * branch's WIP items and their batch recipes (`kind=BATCH`) — no size /
+ * add-on tabs, no department filter, no "Sold without recipe".
  */
-export function RecipesListPage() {
+export function RecipesListPage({ mode = 'MENU' }: { mode?: RecipeMode }) {
   const can = useCan();
   if (!can('recipe.view')) {
-    return <NoAccessState title="You don't have access to Recipes" who="an Owner or Manager" message={NO_PERMISSION_MESSAGE} />;
+    return (
+      <NoAccessState
+        title={mode === 'BATCH' ? "You don't have access to Batch recipes" : "You don't have access to Recipes"}
+        who="an Owner or Manager"
+        message={NO_PERMISSION_MESSAGE}
+      />
+    );
   }
-  return <RecipesScreen />;
+  return <RecipesScreen mode={mode} />;
+}
+
+/** `/stock/batch-recipes` (Mahir 5.3). */
+export function BatchRecipesListPage() {
+  return <RecipesListPage mode="BATCH" />;
 }
 
 type Chip = 'ALL' | RecipeState | 'MINE';
 const CHIP_KEY = 'itp-recipes-chip';
+const BATCH_CHIP_KEY = 'itp-batch-recipes-chip';
 const PAGE = 50;
 
 export const APPROVALS_PATH = '/stock/recipe-approvals';
 
-/** Waiting changes of sizes and add-ons (the "Recipe approvals" badge). */
+/** Waiting changes of sizes, add-ons and batch recipes (the "Recipe approvals" badge). */
 export function waitingCount(summary: RecipeSummary): number {
-  return summary.sizes.waiting + summary.addons.waiting;
+  // Read defensively: a server before Mahir 5.3 has no `batches`.
+  return summary.sizes.waiting + summary.addons.waiting + (summary.batches?.waiting ?? 0);
 }
 
-function RecipesScreen() {
+function RecipesScreen({ mode }: { mode: RecipeMode }) {
   const can = useCan();
   const user = useCurrentUser();
+  const batch = mode === 'BATCH';
+  const chipKey = batch ? BATCH_CHIP_KEY : CHIP_KEY;
   const mayDecide = can('recipe.approve');
   const showMine = can('recipe.manage') && user.role !== 'OWNER';
-  const [kind, setKind] = useState<RecipeTargetKind>('SIZE');
+  const [menuKind, setKind] = useState<RecipeTargetKind>('SIZE');
+  const kind: RecipeTargetKind = batch ? 'BATCH' : menuKind;
   const [chosen, setChosen] = useState<Chip | null>(() => {
-    const stored = safeStorageGet(sessionStorage, CHIP_KEY);
+    const stored = safeStorageGet(sessionStorage, chipKey);
     return stored === 'ALL' || stored === 'MISSING' || stored === 'WAITING' || stored === 'DONE' || (stored === 'MINE' && showMine) ? stored : null;
   });
   const [summary, setSummary] = useState<{ status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; value: RecipeSummary }>({ status: 'loading' });
@@ -64,14 +84,14 @@ function RecipesScreen() {
   const [showOff, setShowOff] = useState(false);
   const term = useDebouncedValue(search.trim(), 250);
   const [params, setParams] = useSearchParams();
-  const sold = params.get('tab') === 'sold';
+  const sold = !batch && params.get('tab') === 'sold';
   const [soldTotal, setSoldTotal] = useState<number | null>(null);
   const onSoldTotal = useCallback((total: number) => setSoldTotal(total), []);
 
   // POS-6: the "Sold without recipe" badge — the tab's default answer (7 days, all reasons, fixed hidden).
   // While the tab is open it reports the same figure itself. A failed read shows no badge.
   useEffect(() => {
-    if (sold) return undefined;
+    if (sold || batch) return undefined;
     const span = rangeQuery(presetRange('WEEK'));
     if ('error' in span) return undefined;
     let ignore = false;
@@ -84,7 +104,7 @@ function RecipesScreen() {
     return () => {
       ignore = true;
     };
-  }, [sold]);
+  }, [sold, batch]);
 
   useEffect(() => {
     let ignore = false;
@@ -104,7 +124,7 @@ function RecipesScreen() {
   }, [summaryToken, mayDecide]);
 
   // The department filter uses the POS department list (menu.view / pos.setup); without it the select is hidden.
-  const mayListDepartments = can('menu.view') || can('pos.setup');
+  const mayListDepartments = !batch && (can('menu.view') || can('pos.setup'));
   useEffect(() => {
     if (!mayListDepartments) return undefined;
     let ignore = false;
@@ -131,10 +151,11 @@ function RecipesScreen() {
     setSummaryToken(value => value + 1);
   }
 
-  const chip: Chip | null = chosen ?? (summary.status === 'live' ? (summary.value.sizes.missing > 0 ? 'MISSING' : 'ALL') : summary.status === 'error' ? 'ALL' : null);
+  const anyMissing = (value: RecipeSummary) => (batch ? (value.batches?.with_recipe ?? 0) < (value.batches?.total_active ?? 0) : value.sizes.missing > 0);
+  const chip: Chip | null = chosen ?? (summary.status === 'live' ? (anyMissing(summary.value) ? 'MISSING' : 'ALL') : summary.status === 'error' ? 'ALL' : null);
   const pick = (next: Chip) => {
     setChosen(next);
-    safeStorageSet(sessionStorage, CHIP_KEY, next);
+    safeStorageSet(sessionStorage, chipKey, next);
   };
 
   const chips: { id: Chip; label: string }[] = [
@@ -147,11 +168,19 @@ function RecipesScreen() {
 
   let header = <span className="text-ink-muted">Counting…</span>;
   if (summary.status === 'live') {
-    const { sizes, addons } = summary.value;
+    const { sizes, addons, batches } = summary.value;
     const waiting = waitingCount(summary.value);
     header = (
       <span data-testid="recipe-summary">
-        <strong>{sizes.missing}</strong> of {sizes.total_active} sizes have no recipe · {addons.with_recipe} of {addons.total_active} add-ons have one ·{' '}
+        {batch ? (
+          <>
+            <strong>{batches?.with_recipe ?? 0}</strong> of {batches?.total_active ?? 0} WIP items have a batch recipe ·{' '}
+          </>
+        ) : (
+          <>
+            <strong>{sizes.missing}</strong> of {sizes.total_active} sizes have no recipe · {addons.with_recipe} of {addons.total_active} add-ons have one ·{' '}
+          </>
+        )}
         <strong>{waiting}</strong> {waiting === 1 ? 'change' : 'changes'} waiting
         {mayDecide && waiting > 0 ? (
           <>
@@ -167,11 +196,16 @@ function RecipesScreen() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageIntro
-        title="Recipes"
-        description="What each menu size and add-on uses from stock. Every size needs a recipe before sales can reduce stock."
-      />
+      {batch ? (
+        <PageIntro title="Batch recipes" description="What one batch of each prepared (WIP) item — dough, gravy, masala — uses from stock, with waste % and the cost of a batch." />
+      ) : (
+        <PageIntro
+          title="Recipes"
+          description="What each menu size and add-on uses from stock. Every size needs a recipe before sales can reduce stock."
+        />
+      )}
       <p className="text-[13.5px] text-ink">{header}</p>
+      {batch ? null : (
       <div role="tablist" aria-label="Recipe targets" className="flex gap-1.5 border-b border-line">
         {(['SIZE', 'ADDON'] as const).map(option => (
           <button
@@ -203,6 +237,7 @@ function RecipesScreen() {
           ) : null}
         </button>
       </div>
+      )}
       {sold ? <SoldWithoutRecipe onDefaultTotal={onSoldTotal} /> : null}
       {!sold ? (
         <div className="flex flex-wrap items-end gap-3">
@@ -230,7 +265,7 @@ function RecipesScreen() {
               ) : null}
               <SearchField
                 label="Search recipes"
-                placeholder="Item, size or code"
+                placeholder={batch ? 'WIP item or code' : 'Item, size or code'}
                 value={search}
                 onChange={event => setSearch(event.target.value)}
                 onClear={() => setSearch('')}
@@ -286,6 +321,7 @@ function stateBadge(row: RecipeListRow) {
 }
 
 function RecipeRows({ kind, state, department, search, showOff }: { kind: RecipeTargetKind; state: RecipeState | undefined; department: string; search: string; showOff: boolean }) {
+  const batch = kind === 'BATCH';
   const navigate = useNavigate();
   const query = { kind, state, department_id: department || undefined, search: search || undefined, ...(showOff ? { active: false } : {}) };
   const key = JSON.stringify(query);
@@ -297,13 +333,19 @@ function RecipeRows({ kind, state, department, search, showOff }: { kind: Recipe
   if (list.rows.length === 0) {
     return (
       <EmptyState
-        title={state === 'MISSING' ? 'Every size here has a recipe' : 'Nothing here'}
-        message={search || department ? 'Nothing matches your search or filter.' : 'Menu sizes and add-ons appear here as POS setup adds them.'}
+        title={state === 'MISSING' ? (batch ? 'Every WIP item here has a batch recipe' : 'Every size here has a recipe') : 'Nothing here'}
+        message={
+          search || department
+            ? 'Nothing matches your search or filter.'
+            : batch
+              ? 'WIP / semi-finished items appear here as they are added to the item list.'
+              : 'Menu sizes and add-ons appear here as POS setup adds them.'
+        }
       />
     );
   }
 
-  const open = (row: RecipeListRow) => navigate(`/stock/recipes/${encodeURIComponent(row.target.id)}`);
+  const open = (row: RecipeListRow) => navigate(editorPath(row.target));
   function onKeyDown(event: KeyboardEvent<HTMLTableRowElement>, row: RecipeListRow) {
     if (event.key === 'Enter') open(row);
     else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -316,11 +358,11 @@ function RecipeRows({ kind, state, department, search, showOff }: { kind: Recipe
   return (
     <div className="flex flex-col gap-2">
       <div className="overflow-x-auto rounded-card border border-line bg-canvas">
-        <table className="w-full border-collapse text-[13px]" aria-label="Recipes">
+        <table className="w-full border-collapse text-[13px]" aria-label={batch ? 'Batch recipes' : 'Recipes'}>
           <thead>
             <tr className="border-b border-line bg-canvas-sunken text-left text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted">
-              <th className="px-4 py-2">{kind === 'SIZE' ? 'Item' : 'Add-on group'}</th>
-              <th className="px-3 py-2">{kind === 'SIZE' ? 'Size' : 'Add-on'}</th>
+              <th className="px-4 py-2">{batch ? 'WIP item' : kind === 'SIZE' ? 'Item' : 'Add-on group'}</th>
+              <th className="px-3 py-2">{batch ? 'Output per batch' : kind === 'SIZE' ? 'Size' : 'Add-on'}</th>
               {kind === 'SIZE' ? <th className="px-3 py-2">Department</th> : null}
               <th className="px-3 py-2">Recipe</th>
               <th className="px-3 py-2">Last change</th>
@@ -348,7 +390,13 @@ function RecipeRows({ kind, state, department, search, showOff }: { kind: Recipe
                     ) : null}
                     {!row.target.active ? <span className="ml-2 text-[11.5px] text-ink-muted">(switched off)</span> : null}
                   </td>
-                  <td className="px-3 py-2 text-ink">{row.target.name}</td>
+                  {batch ? (
+                    <td className="px-3 py-2 tabular-nums text-ink" data-testid={`output-${row.target.id}`}>
+                      {row.active_version?.output_quantity ? quantityLabel(row.active_version.output_quantity, row.target.name) : '—'}
+                    </td>
+                  ) : (
+                    <td className="px-3 py-2 text-ink">{row.target.name}</td>
+                  )}
                   {kind === 'SIZE' ? <td className="px-3 py-2 text-ink-secondary">{row.target.department_name ?? '—'}</td> : null}
                   <td className="px-3 py-2">{stateBadge(row)}</td>
                   <td className="px-3 py-2 text-ink-secondary">{last ? formatDate(last) : '—'}</td>
@@ -442,6 +490,7 @@ export function ChangeRowButton({ row, onOpen, statusLabel, age }: { row: Recipe
           <span className="text-success-700">+{row.lines_added}</span> <span className="text-danger-700">−{row.lines_removed}</span>{' '}
           <span className="text-warning-700">~{row.lines_changed}</span>
         </span>
+        {row.header_changed ? <Badge tone="info">Batch details changed</Badge> : null}
       </span>
       <span className="text-[12.5px] text-ink-secondary">
         {row.proposed_by_name} ({roleLabel(row.proposed_role)}) · {age ?? formatDate(row.proposed_at)}

@@ -28,6 +28,9 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   // RCP-1 / PRD-0 (rcp-1-prd-0-contract 12).
   if (pathname === '/stock/recipes') return { title: 'Recipes', crumbs: ['Stock', 'Recipes'] };
   if (/^\/stock\/recipes\/[^/]+$/.test(pathname)) return { title: 'Recipe', crumbs: ['Stock', 'Recipes', 'Recipe'] };
+  // Mahir 5.3 (mahir-5.3-batch-recipe-contract.md 4).
+  if (pathname === '/stock/batch-recipes') return { title: 'Batch recipes', crumbs: ['Stock', 'Batch recipes'] };
+  if (/^\/stock\/batch-recipes\/[^/]+$/.test(pathname)) return { title: 'Batch recipe', crumbs: ['Stock', 'Batch recipes', 'Batch recipe'] };
   if (pathname === '/stock/recipe-approvals') return { title: 'Recipe approvals', crumbs: ['Stock', 'Recipe approvals'] };
   if (pathname === '/stock/batches') return { title: 'Batches', crumbs: ['Stock', 'Batches'] };
   // POS-6 (pos-6-contract 11).

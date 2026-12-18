@@ -49,6 +49,7 @@ export function RecipeItemPicker({
   error,
   disabled = false,
   autoFocus = false,
+  excludeId,
 }: {
   value: PickedItem | null;
   onChange: (item: PickedItem | null) => void;
@@ -57,6 +58,8 @@ export function RecipeItemPicker({
   disabled?: boolean;
   /** Focus the input when it mounts with true or turns true (a row added with Enter, QA M3). */
   autoFocus?: boolean;
+  /** Mahir 5.3: an item not offered (a batch recipe's own output item). */
+  excludeId?: string | undefined;
 }) {
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -78,7 +81,7 @@ export function RecipeItemPicker({
           if (ignore) return;
           setAnswer({
             term,
-            items: page.items.map(item => ({ id: item.id, code: item.item_code, name: item.item_name, type: item.primary_item_type, base_uom: item.base_uom })),
+            items: page.items.filter(item => item.id !== excludeId).map(item => ({ id: item.id, code: item.item_code, name: item.item_name, type: item.primary_item_type, base_uom: item.base_uom })),
           });
         })
         .catch((reason: unknown) => {
@@ -89,7 +92,7 @@ export function RecipeItemPicker({
       ignore = true;
       window.clearTimeout(timer);
     };
-  }, [open, term]);
+  }, [open, term, excludeId]);
 
   const items = answer?.term === term ? answer.items : [];
   const status = answer?.term !== term ? 'Searching items…' : answer.error ? answer.error : items.length === 0 ? 'No active item matches.' : null;

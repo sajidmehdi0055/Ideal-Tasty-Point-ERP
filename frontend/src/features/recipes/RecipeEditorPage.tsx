@@ -8,9 +8,11 @@ import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
 import { formatDate, formatQuantity, unitLabel } from '../../lib/format';
 import { newIdempotencyKey } from '../stock/receiving/idempotency';
 import { useNotifications } from '../notifications/NotificationsProvider';
-import { getRecipe, getRecipeRates, listItemPacks, saveRecipe } from './api';
+import { getRecipe, getRecipeRates, listItemPacks, saveRecipe, type RecipeMode } from './api';
+import { BatchCostCard, BatchHeaderCard, BatchTag } from './BatchRecipeParts';
 import { CopyFromDialog } from './CopyFromDialog';
 import {
+  batchFormOf,
   buildBody,
   isBlank,
   lineErrors as liveLineErrors,
@@ -18,13 +20,28 @@ import {
   newLine,
   packChangeOf,
   previewBase,
+  type BatchForm,
   type EditorLine,
   type FormErrors,
   type LineErrors,
   type PackOption,
   type Rate,
 } from './editor-model';
-import { costText, lineCostPaisa, MAX_RECIPE_LINES, packLabelOf, quantityLabel, rateText, storedBase, totalCost, totalText, CHANGE_NOTE_MAX } from './lines';
+import {
+  checkExtraCost,
+  checkLineQuantity,
+  costText,
+  lineCostPaisa,
+  MAX_RECIPE_LINES,
+  packLabelOf,
+  quantityLabel,
+  rateText,
+  stockBaseOf,
+  storedBase,
+  totalCost,
+  totalText,
+  CHANGE_NOTE_MAX,
+} from './lines';
 import { ageText, describeRecipeError, roleLabel, sinceText, targetTitle } from './messages';
 import { RecipeHistory } from './RecipeHistory';
 import { RecipeItemPicker } from './RecipeItemPicker';
@@ -40,19 +57,38 @@ import type { RecipeDetail, RecipeLine } from './types';
  * item uses no stock", the reason for a change, Save / Send for approval from
  * `save_mode`, and the version history. Re-reads when a `recipe.change_*`
  * notification arrives (10).
+ *
+ * Mahir 5.3 (mahir-5.3-batch-recipe-contract.md 4): `mode="BATCH"` is the
+ * batch recipe of a WIP item `/stock/batch-recipes/:itemId` — a header card
+ * (output per batch, extra cost, instructions), waste % and "Stock se kam
+ * hoga" per line, the "Batch ki qeemat" card; no order types, "Ready par kya
+ * kam hoga", "uses no stock" or "Copy from…".
  */
-export function RecipeEditorPage() {
+export function RecipeEditorPage({ mode = 'MENU' }: { mode?: RecipeMode }) {
   const can = useCan();
   if (!can('recipe.view')) {
-    return <NoAccessState title="You don't have access to Recipes" who="an Owner or Manager" message={NO_PERMISSION_MESSAGE} />;
+    return (
+      <NoAccessState
+        title={mode === 'BATCH' ? "You don't have access to Batch recipes" : "You don't have access to Recipes"}
+        who="an Owner or Manager"
+        message={NO_PERMISSION_MESSAGE}
+      />
+    );
   }
-  return <RecipeEditorScreen />;
+  return <RecipeEditorScreen mode={mode} />;
+}
+
+/** `/stock/batch-recipes/:itemId` (Mahir 5.3). */
+export function BatchRecipeEditorPage() {
+  return <RecipeEditorPage mode="BATCH" />;
 }
 
 type Loaded = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; detail: RecipeDetail };
 
-function RecipeEditorScreen() {
-  const { targetId = '' } = useParams();
+function RecipeEditorScreen({ mode }: { mode: RecipeMode }) {
+  const params = useParams();
+  const targetId = (mode === 'BATCH' ? params.itemId : params.targetId) ?? '';
+  const batch = mode === 'BATCH';
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [token, setToken] = useState(0);
   const [tab, setTab] = useState<'recipe' | 'history'>('recipe');
@@ -63,18 +99,18 @@ function RecipeEditorScreen() {
 
   useEffect(() => {
     let ignore = false;
-    getRecipe(targetId).then(
+    getRecipe(targetId, mode).then(
       detail => {
         if (!ignore) setLoaded({ status: 'live', detail });
       },
       (error: unknown) => {
-        if (!ignore) setLoaded({ status: 'error', message: describeRecipeError(error) });
+        if (!ignore) setLoaded({ status: 'error', message: describeRecipeError(error, batch) });
       },
     );
     return () => {
       ignore = true;
     };
-  }, [targetId, token]);
+  }, [targetId, token, mode, batch]);
 
   // 10: an open editor re-reads when a recipe.change_* notification arrives (decided, withdrawn, new waiting change).
   const live = useNotifications();
@@ -88,8 +124,9 @@ function RecipeEditorScreen() {
     setToken(value => value + 1);
   }
 
-  if (loaded.status === 'loading') return <LoadingState label="Loading recipe…" rows={4} />;
-  if (loaded.status === 'error') return <ErrorState title="Couldn't load the recipe" message={loaded.message} onRetry={() => setToken(value => value + 1)} />;
+  if (loaded.status === 'loading') return <LoadingState label={batch ? 'Loading batch recipe…' : 'Loading recipe…'} rows={4} />;
+  if (loaded.status === 'error')
+    return <ErrorState title={batch ? "Couldn't load the batch recipe" : "Couldn't load the recipe"} message={loaded.message} onRetry={() => setToken(value => value + 1)} />;
   const { detail } = loaded;
   const { target, active, waiting } = detail;
   const reload = () => setToken(value => value + 1);
@@ -97,16 +134,14 @@ function RecipeEditorScreen() {
   return (
     <div className="flex max-w-[1240px] flex-col gap-4">
       <div className="flex flex-col gap-1">
-        <Link to="/stock/recipes" className="text-[12.5px] font-semibold text-primary-700 hover:underline">
-          ← Recipes
+        <Link to={batch ? '/stock/batch-recipes' : '/stock/recipes'} className="text-[12.5px] font-semibold text-primary-700 hover:underline">
+          {batch ? '← Batch recipes' : '← Recipes'}
         </Link>
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-[20px] font-extrabold text-ink">
-            {target.item_name} · {target.name}
-          </h1>
-          {target.item_name_ur || target.name_ur ? (
+          <h1 className="text-[20px] font-extrabold text-ink">{batch ? `${target.item_name} (batch)` : `${target.item_name} · ${target.name}`}</h1>
+          {target.item_name_ur || (!batch && target.name_ur) ? (
             <span dir="rtl" lang="ur" className="text-[14px] text-ink-secondary">
-              {[target.item_name_ur, target.name_ur].filter(Boolean).join(' · ')}
+              {(batch ? [target.item_name_ur] : [target.item_name_ur, target.name_ur]).filter(Boolean).join(' · ')}
             </span>
           ) : null}
           {active ? (
@@ -121,7 +156,11 @@ function RecipeEditorScreen() {
           {!target.active ? <Badge tone="neutral">Switched off</Badge> : null}
         </div>
         <p className="text-[13px] text-ink-secondary">
-          {target.kind === 'SIZE' ? `Category: ${target.category_name ?? '—'} · Department: ${target.department_name ?? '—'}` : 'Add-on'}
+          {target.kind === 'SIZE'
+            ? `Category: ${target.category_name ?? '—'} · Department: ${target.department_name ?? '—'}`
+            : target.kind === 'BATCH'
+              ? 'Batch recipe of a WIP item — what one batch uses from stock'
+              : 'Add-on'}
         </p>
       </div>
 
@@ -178,6 +217,7 @@ function RecipeEditorScreen() {
         <RecipeForm
           key={`${active?.id ?? 'none'}:${waiting?.id ?? 'none'}:${applyAside ? 'aside' : ''}`}
           detail={detail}
+          mode={mode}
           initialLines={applyAside}
           onSaved={next => {
             setAside(null);
@@ -192,7 +232,7 @@ function RecipeEditorScreen() {
           onPending={reload}
         />
       ) : (
-        <RecipeHistory targetId={target.id} onOpen={setReviewing} />
+        <RecipeHistory targetId={target.id} mode={mode} onOpen={setReviewing} />
       )}
 
       {reviewing ? (
@@ -209,13 +249,15 @@ function RecipeEditorScreen() {
 
 interface RecipeFormProps {
   detail: RecipeDetail;
+  mode: RecipeMode;
   initialLines: EditorLine[] | null;
   onSaved: (detail: RecipeDetail) => void;
   onStale: (lines: EditorLine[]) => void;
   onPending: () => void;
 }
 
-function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: RecipeFormProps) {
+function RecipeForm({ detail, mode, initialLines, onSaved, onStale, onPending }: RecipeFormProps) {
+  const isBatch = mode === 'BATCH';
   const can = useCan();
   const toast = useToast();
   const showCost = can('purchase.view');
@@ -227,6 +269,9 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
     return editable && saved.length === 0 ? [newLine()] : saved;
   });
   const [usesNoStock, setUsesNoStock] = useState(false);
+  /** Mahir 5.3: the batch header (output, extra cost, instructions); unused on menu recipes. */
+  const [batchForm, setBatchForm] = useState<BatchForm>(() => batchFormOf(active?.batch));
+  const batchUnit = active?.batch?.output_uom ?? detail.target.name;
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<FormErrors>({});
   const [formError, setFormError] = useState<{ text: string; stale?: boolean } | null>(null);
@@ -242,7 +287,12 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
   const savedFactors = useMemo(() => new Map([...knownPacks].map(([id, pack]) => [id, pack.factor])), [knownPacks]);
   const [packs, setPacks] = useState<Map<string, PackOption[]>>(new Map());
   const [rates, setRates] = useState<Map<string, Rate>>(
-    () => new Map((active?.lines ?? []).filter(line => line.cost).map(line => [line.item_id, { rate_per_base: line.cost?.rate_per_base ?? null, rate_date: line.cost?.rate_date ?? null }])),
+    () =>
+      new Map(
+        (active?.lines ?? [])
+          .filter(line => line.cost)
+          .map(line => [line.item_id, { rate_per_base: line.cost?.rate_per_base ?? null, rate_date: line.cost?.rate_date ?? null, source: line.cost?.rate_source ?? null }]),
+      ),
   );
   const requested = useRef<{ packs: Set<string>; rates: Set<string> }>({ packs: new Set(), rates: new Set() });
 
@@ -278,7 +328,7 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itemIds, editable, showCost]);
 
-  const shownErrors: Record<string, LineErrors> = { ...liveLineErrors(lines, { includeEmpty: false }), ...(errors.lines ?? {}) };
+  const shownErrors: Record<string, LineErrors> = { ...liveLineErrors(lines, { includeEmpty: false, batch: isBatch }), ...(errors.lines ?? {}) };
   const filled = lines.filter(line => !isBlank(line));
   const baseVersionId = active?.id ?? null;
 
@@ -307,6 +357,19 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
     setFormError(null);
   }
 
+  /** Mahir 5.3: the line's waste %; the quantity stays as it was (an untouched pack line keeps its stored base, QA M1). */
+  function updateWaste(key: string, waste: string) {
+    setLines(current => current.map(line => (line.key === key ? { ...line, waste } : line)));
+    setErrors(current => {
+      const lineErrs = current.lines?.[key];
+      if (!lineErrs?.waste) return current;
+      const rest = { ...lineErrs };
+      delete rest.waste;
+      return { ...current, lines: { ...current.lines, [key]: rest } };
+    });
+    setFormError(null);
+  }
+
   function addLine(focus = false) {
     if (lines.length >= MAX_RECIPE_LINES) return;
     const line = newLine();
@@ -330,8 +393,17 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
         onPending();
         return;
       case 'RECIPE_UNCHANGED':
-        setFormError({ text: 'Nothing changed — the lines are the same as the recipe in force.' });
+        setFormError({
+          text: isBatch ? 'Nothing changed — the lines and the batch details are the same as the recipe in force.' : 'Nothing changed — the lines are the same as the recipe in force.',
+        });
         return;
+      case 'RECIPE_CYCLE': {
+        const line = lineIndex === null ? undefined : sentLines[lineIndex];
+        const text = `${line?.item?.name ?? 'This item'} uses ${detail.target.item_name} itself (directly or through its own batch recipe) — a recipe cannot contain itself.`;
+        if (line) setErrors({ lines: { [line.key]: { item: text } } });
+        else setFormError({ text: describeRecipeError(error, true) });
+        return;
+      }
       case 'CHANGE_NOTE_REQUIRED':
         setErrors({ note: 'Write the reason for the change (3 to 300 characters).' });
         return;
@@ -361,11 +433,22 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
       for (const issue of error.issues) {
         const [field, position, lineField] = issue.path;
         if (field === 'change_note') next.note = issue.message;
+        else if (field === 'output_quantity') next.output = issue.message;
+        else if (field === 'extra_cost') next.extraCost = issue.message;
+        else if (field === 'instructions') next.instructions = issue.message;
         else if (field === 'lines' && typeof position === 'number' && sentLines[position]) {
           const key = sentLines[position].key;
           map[key] = {
             ...map[key],
-            [lineField === 'item_id' ? 'item' : lineField === 'pack_variant_id' ? 'unit' : lineField === 'order_types' ? 'orderTypes' : 'quantity']: issue.message,
+            [lineField === 'item_id'
+              ? 'item'
+              : lineField === 'pack_variant_id'
+                ? 'unit'
+                : lineField === 'order_types'
+                  ? 'orderTypes'
+                  : lineField === 'waste_pct'
+                    ? 'waste'
+                    : 'quantity']: issue.message,
           };
         }
       }
@@ -375,7 +458,7 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
         return;
       }
     }
-    setFormError({ text: describeRecipeError(error) });
+    setFormError({ text: describeRecipeError(error, isBatch) });
   }
 
   async function submit(event: FormEvent) {
@@ -386,7 +469,7 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
       const change = line.item ? packChangeOf(line, packs.get(line.item.id)) : null;
       if (change) kept.set(line.key, change.quantityBase);
     }
-    const built = buildBody({ lines, usesNoStock, note }, baseVersionId, kept);
+    const built = buildBody({ lines, usesNoStock, note, batch: isBatch ? batchForm : undefined }, baseVersionId, kept);
     if ('errors' in built) {
       setErrors(built.errors);
       setFormError(built.errors.form ? { text: built.errors.form } : null);
@@ -398,7 +481,7 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
     setErrors({});
     setFormError(null);
     try {
-      const result = await saveRecipe(detail.target.id, built.body, attempt.current.key);
+      const result = await saveRecipe(detail.target.id, built.body, attempt.current.key, mode);
       attempt.current = null;
       toast.success({
         title: result.outcome === 'ACTIVE' ? `v${result.version.version_no} is in force` : `v${result.version.version_no} sent for approval`,
@@ -417,9 +500,15 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
     const packChange = line.item ? packChangeOf(line, packs.get(line.item.id)) : null;
     const base = !line.item ? null : packChange ? storedBase({ quantity_base: packChange.quantityBase }) : previewBase(line, packs.get(line.item.id), savedFactors);
     const rate = line.item ? rates.get(line.item.id) : undefined;
-    return { line, base, rate, packChange };
+    // Mahir 5.3: what leaves stock (with waste); menu lines: = the base quantity.
+    const stock = base === null ? null : isBatch ? stockBaseOf(base, line.waste) : base;
+    return { line, base, stock, rate, packChange };
   });
-  const total = totalCost(costRows.filter(row => row.line.item).map(row => ({ base: row.base, rate: row.rate?.rate_per_base })));
+  const total = totalCost(costRows.filter(row => row.line.item).map(row => ({ base: row.stock, rate: row.rate?.rate_per_base })));
+  const headerErrors = { output: errors.output, extraCost: errors.extraCost, instructions: errors.instructions };
+  const outputValue = checkLineQuantity(batchForm.output);
+  const extraValue = checkExtraCost(batchForm.extraCost);
+  const columns = 5 + (isBatch ? 2 : 1) + (showCost ? 1 : 0) + (editable ? 1 : 0);
 
   return (
     <form noValidate onSubmit={event => void submit(event)} className="flex flex-col gap-4" aria-label="Recipe lines">
@@ -438,8 +527,29 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
         <p className="text-[13px] text-ink-secondary">You can see this recipe; an Owner or Manager changes it.</p>
       ) : null}
 
+      {isBatch ? (
+        <BatchHeaderCard
+          itemName={detail.target.item_name}
+          unit={batchUnit}
+          value={batchForm}
+          onChange={patch => {
+            setBatchForm(current => ({ ...current, ...patch }));
+            setErrors(current => {
+              const next = { ...current };
+              for (const field of Object.keys(patch) as (keyof BatchForm)[]) delete next[field];
+              return next;
+            });
+            setFormError(null);
+          }}
+          errors={headerErrors}
+          editable={editable}
+          disabled={saving}
+        />
+      ) : null}
+
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_260px]">
       <div className="overflow-x-auto rounded-card border border-line bg-canvas">
+        {isBatch ? <h2 className="border-b border-line px-3 py-2 text-[13.5px] font-bold text-ink">Ingredients (ek batch ke liye)</h2> : null}
         <table className="w-full min-w-[860px] border-collapse text-[13px]">
           <thead>
             <tr className="border-b border-line bg-canvas-sunken text-left text-[11.5px] font-semibold uppercase tracking-wide text-ink-muted">
@@ -448,13 +558,20 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
               <th className="w-56 px-2 py-2">Unit</th>
               <th className="w-28 px-2 py-2">Quantity</th>
               <th className="w-32 px-2 py-2">= Base</th>
-              <th className="w-52 px-2 py-2">Kis order type par kam ho</th>
-              {showCost ? <th className="w-56 px-2 py-2">Cost</th> : null}
+              {isBatch ? (
+                <>
+                  <th className="w-24 px-2 py-2">Waste %</th>
+                  <th className="w-36 px-2 py-2">Stock se kam hoga</th>
+                </>
+              ) : (
+                <th className="w-52 px-2 py-2">Kis order type par kam ho</th>
+              )}
+              {showCost ? <th className="w-56 px-2 py-2">{isBatch ? 'Rate* → Cost' : 'Cost'}</th> : null}
               {editable ? <th className="w-20 px-2 py-2" /> : null}
             </tr>
           </thead>
           <tbody>
-            {costRows.map(({ line, base, rate, packChange }, index) => {
+            {costRows.map(({ line, base, stock, rate, packChange }, index) => {
               const errs = shownErrors[line.key];
               const options = line.item ? packs.get(line.item.id) : undefined;
               const savedPack = line.packId ? knownPacks.get(line.packId) : undefined;
@@ -470,12 +587,14 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
                         error={errs?.item}
                         disabled={saving}
                         autoFocus={line.key === focusKey}
+                        excludeId={isBatch ? detail.target.id : undefined}
                       />
                     ) : (
                       <span className="font-medium text-ink">
                         {line.item?.name} <span className="text-ink-muted">{line.item?.code}</span>
                       </span>
                     )}
+                    {isBatch && line.item?.type === 'WIP_SEMI_FINISHED' ? <BatchTag /> : null}
                   </td>
                   <td className="px-2 py-2">
                     {editable && line.item ? (
@@ -538,16 +657,42 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
                   <td className="px-2 py-2 tabular-nums text-ink-secondary" data-testid={`base-${index}`}>
                     {line.item && base !== null ? `= ${quantityLabel(base, line.item.base_uom)}` : ''}
                   </td>
-                  <td className="px-2 py-2" data-testid={`order-types-${index}`}>
-                    <OrderTypeCell
-                      lineNo={index + 1}
-                      value={line.orderTypes}
-                      onChange={value => setOrderTypes(line.key, value)}
-                      editable={editable}
-                      disabled={saving}
-                      error={errs?.orderTypes}
-                    />
-                  </td>
+                  {isBatch ? (
+                    <>
+                      <td className="px-2 py-2">
+                        {editable ? (
+                          <>
+                            <input
+                              aria-label={`Waste %, line ${index + 1}`}
+                              inputMode="decimal"
+                              autoComplete="off"
+                              value={line.waste}
+                              onChange={event => updateWaste(line.key, event.target.value)}
+                              disabled={saving}
+                              className={`h-9 w-full rounded-control border bg-canvas px-2 text-right text-[13px] tabular-nums text-ink ${errs?.waste ? 'border-danger-600' : 'border-line-strong'}`}
+                            />
+                            {errs?.waste ? <p role="alert" className="mt-1 text-xs font-medium text-danger-600">{errs.waste}</p> : null}
+                          </>
+                        ) : (
+                          <span className="tabular-nums">{line.waste}%</span>
+                        )}
+                      </td>
+                      <td className="px-2 py-2 tabular-nums font-semibold text-ink" data-testid={`stock-${index}`}>
+                        {line.item && stock !== null ? quantityLabel(stock, line.item.base_uom) : ''}
+                      </td>
+                    </>
+                  ) : (
+                    <td className="px-2 py-2" data-testid={`order-types-${index}`}>
+                      <OrderTypeCell
+                        lineNo={index + 1}
+                        value={line.orderTypes}
+                        onChange={value => setOrderTypes(line.key, value)}
+                        editable={editable}
+                        disabled={saving}
+                        error={errs?.orderTypes}
+                      />
+                    </td>
+                  )}
                   {showCost ? (
                     <td className="px-2 py-2 text-[12.5px]" data-testid={`cost-${index}`}>
                       {line.item ? (
@@ -555,10 +700,11 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
                           <span>
                             {rateText(rate.rate_per_base, line.item.base_uom)}
                             {rate.rate_date ? <span className="text-ink-muted"> ({formatDate(rate.rate_date).slice(0, 6)})</span> : null}
-                            {base !== null ? <strong> → {costText(lineCostPaisa(base, rate.rate_per_base))}</strong> : null}
+                            {rate.source === 'BATCH_RECIPE' ? <span className="text-ink-muted"> (batch)</span> : null}
+                            {stock !== null ? <strong> → {costText(lineCostPaisa(stock, rate.rate_per_base))}</strong> : null}
                           </span>
                         ) : rate ? (
-                          <span className="text-ink-muted">no price</span>
+                          <span className="text-ink-muted">{isBatch ? 'no rate' : 'no price'}</span>
                         ) : (
                           <span className="text-ink-muted">…</span>
                         )
@@ -577,16 +723,16 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
             })}
             {lines.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-3 py-4 text-center text-[13px] text-ink-muted">
+                <td colSpan={columns} className="px-3 py-4 text-center text-[13px] text-ink-muted">
                   {active?.uses_no_stock ? 'This item uses no stock.' : 'No lines.'}
                 </td>
               </tr>
             ) : null}
           </tbody>
-          {showCost && filled.length > 0 ? (
+          {showCost && filled.length > 0 && !isBatch ? (
             <tfoot>
               <tr>
-                <td colSpan={editable ? 8 : 7} className="px-3 py-2 text-right text-[13px] font-semibold text-ink" data-testid="cost-total">
+                <td colSpan={columns} className="px-3 py-2 text-right text-[13px] font-semibold text-ink" data-testid="cost-total">
                   Total {totalText(total)}
                 </td>
               </tr>
@@ -594,7 +740,15 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
           ) : null}
         </table>
       </div>
-      {filled.length > 0 ? (
+      {isBatch ? (
+        <BatchCostCard
+          showCost={showCost}
+          total={total}
+          extraCost={'value' in extraValue ? extraValue.value : null}
+          output={'value' in outputValue ? outputValue.value : null}
+          unit={batchUnit}
+        />
+      ) : filled.length > 0 ? (
         <ReadyPreview
           showCost={showCost}
           rows={costRows
@@ -618,10 +772,12 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
               <PlusIcon className="h-3.5 w-3.5" />
               Add line
             </Button>
-            <Button variant="secondary" size="sm" onClick={() => setCopying(true)} disabled={saving}>
-              Copy from…
-            </Button>
-            {filled.length === 0 ? (
+            {isBatch ? null : (
+              <Button variant="secondary" size="sm" onClick={() => setCopying(true)} disabled={saving}>
+                Copy from…
+              </Button>
+            )}
+            {filled.length === 0 && !isBatch ? (
               <label className="ml-2 flex items-center gap-2 text-[13px] font-semibold text-ink">
                 <input type="checkbox" checked={usesNoStock} onChange={event => setUsesNoStock(event.target.checked)} className="h-4 w-4 accent-action" />
                 This item uses no stock
@@ -630,7 +786,9 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
           </div>
           <p className="flex gap-2 text-[12.5px] text-ink-secondary">
             <InfoIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            For dough, gravy, marinated chicken choose the prepared item (WIP) — the Upper Kitchen records those batches.
+            {isBatch
+              ? 'Recipe ke andar recipe: a WIP item on a line (tag "batch") has its own batch recipe — production reduces that prepared item\'s stock, not its raw materials.'
+              : 'For dough, gravy, marinated chicken choose the prepared item (WIP) — the Upper Kitchen records those batches.'}
           </p>
           <label className="flex max-w-2xl flex-col gap-1 text-xs font-semibold text-ink">
             {baseVersionId ? 'Reason for the change (required)' : 'Note (optional)'}

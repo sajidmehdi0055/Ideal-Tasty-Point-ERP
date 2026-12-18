@@ -31,3 +31,19 @@ export function freeTextError(raw: string, field: string, min: number, max: numb
   if (length < min || length > max) return `${field}: ${min} to ${max} characters.`;
   return null;
 }
+
+/**
+ * Mahir 5.3 batch instructions ("Banane ka tareeqa"): plain text, 1 … 2000
+ * characters, line breaks allowed ("\r\n" → "\n"), otherwise the rules above.
+ */
+export function cleanInstructions(raw: string): string {
+  return cleanFreeText(raw.replace(/\r\n?/g, '\n'));
+}
+
+export function instructionsError(raw: string, max: number): string | null {
+  const text = cleanInstructions(raw);
+  if (text === '') return null;
+  if (REFUSED_CHARACTERS.test(text.replace(/\n/g, ''))) return 'Instructions have a hidden or special character; please retype them.';
+  if (textLength(text) > max) return `Instructions: at most ${max} characters.`;
+  return null;
+}

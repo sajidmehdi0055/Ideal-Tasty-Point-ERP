@@ -2,6 +2,7 @@ import { apiClient } from '../../lib/api-client';
 import { getPage, queryString, type PageResult } from '../../lib/paging';
 import type { PackVariantView } from '../catalog-settings/pack-variants/types';
 import type {
+  BatchRecipeSaveBody,
   DecisionBody,
   Money,
   RecipeChangeRow,
@@ -26,6 +27,15 @@ const RECIPES = '/api/inventory/recipes';
 const VERSIONS = '/api/inventory/recipe-versions';
 const id = (value: string) => encodeURIComponent(value);
 
+/**
+ * Which recipes a screen works on: MENU = sizes and add-ons
+ * (`/recipes/:targetId`), BATCH = the batch recipe of a WIP item
+ * (`/batch-recipes/:itemId`, mahir-5.3-batch-recipe-contract.md 3).
+ */
+export type RecipeMode = 'MENU' | 'BATCH';
+const BATCH_RECIPES = '/api/inventory/batch-recipes';
+const headOf = (mode: RecipeMode, targetId: string) => `${mode === 'BATCH' ? BATCH_RECIPES : RECIPES}/${id(targetId)}`;
+
 export interface RecipeListQuery {
   kind?: RecipeTargetKind | undefined;
   state?: RecipeState | undefined;
@@ -44,16 +54,20 @@ export function getRecipeSummary(): Promise<RecipeSummary> {
   return apiClient.get<RecipeSummary>(`${RECIPES}/summary`);
 }
 
-export function getRecipe(targetId: string): Promise<RecipeDetail> {
-  return apiClient.get<RecipeDetail>(`${RECIPES}/${id(targetId)}`);
+export function getRecipe(targetId: string, mode: RecipeMode = 'MENU'): Promise<RecipeDetail> {
+  return apiClient.get<RecipeDetail>(headOf(mode, targetId));
 }
 
-export function saveRecipe(targetId: string, body: RecipeSaveBody, idempotencyKey: string): Promise<RecipeSaveResult> {
-  return apiClient.put<RecipeSaveResult>(`${RECIPES}/${id(targetId)}`, body, { headers: { 'Idempotency-Key': idempotencyKey } });
+export function saveRecipe(
+  targetId: string, body: RecipeSaveBody | BatchRecipeSaveBody, idempotencyKey: string, mode: RecipeMode = 'MENU',
+): Promise<RecipeSaveResult> {
+  return apiClient.put<RecipeSaveResult>(headOf(mode, targetId), body, { headers: { 'Idempotency-Key': idempotencyKey } });
 }
 
-export function listRecipeVersions(targetId: string, query: { limit?: number; cursor?: string | null } = {}): Promise<PageResult<RecipeVersionSummary>> {
-  return getPage<RecipeVersionSummary>(`${RECIPES}/${id(targetId)}/versions${queryString({ ...query })}`);
+export function listRecipeVersions(
+  targetId: string, query: { limit?: number; cursor?: string | null } = {}, mode: RecipeMode = 'MENU',
+): Promise<PageResult<RecipeVersionSummary>> {
+  return getPage<RecipeVersionSummary>(`${headOf(mode, targetId)}/versions${queryString({ ...query })}`);
 }
 
 export function getRecipeReview(versionId: string): Promise<RecipeReview> {

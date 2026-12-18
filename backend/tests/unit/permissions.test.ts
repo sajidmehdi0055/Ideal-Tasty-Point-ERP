@@ -466,6 +466,10 @@ const INVENTORY_ROUTES: { method: 'GET' | 'POST' | 'PATCH' | 'PUT'; url: string;
   { method: 'GET', url: `/api/inventory/recipes/${ID}`, code: 'recipe.view' },
   { method: 'PUT', url: `/api/inventory/recipes/${ID}`, code: 'recipe.manage' },
   { method: 'GET', url: `/api/inventory/recipes/${ID}/versions`, code: 'recipe.view' },
+  // Mahir 5.3 batch recipes (mahir-5.3-batch-recipe-contract.md 3).
+  { method: 'GET', url: `/api/inventory/batch-recipes/${ID}`, code: 'recipe.view' },
+  { method: 'PUT', url: `/api/inventory/batch-recipes/${ID}`, code: 'recipe.manage' },
+  { method: 'GET', url: `/api/inventory/batch-recipes/${ID}/versions`, code: 'recipe.view' },
   { method: 'GET', url: `/api/inventory/recipe-versions/${ID}`, code: 'recipe.view' },
   { method: 'POST', url: `/api/inventory/recipe-versions/${ID}/decision`, code: 'recipe.approve' },
   { method: 'POST', url: `/api/inventory/recipe-versions/${ID}/withdraw`, code: 'recipe.manage' },

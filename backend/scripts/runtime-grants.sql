@@ -458,3 +458,10 @@ GRANT INSERT (color), UPDATE (color) ON menu_category TO :"runtime_role";
 -- docs/engineering/mahir-5.1-packing-order-type-contract.md 2). A recipe line's
 -- order types are written with the line (sorted, all five -> NULL by the trigger).
 GRANT INSERT (order_types) ON menu_recipe_line TO :"runtime_role";
+
+-- Mahir parity slice 5.3 (migration 202612300010_inventory_batch_recipes,
+-- docs/engineering/mahir-5.3-batch-recipe-contract.md 2.2): batch recipes on the
+-- menu recipe tables. Stamped / generated (no grant): output_uom_id, quantity_stock_base.
+GRANT INSERT (wip_item_id) ON menu_recipe TO :"runtime_role";
+GRANT INSERT (output_quantity, extra_cost, instructions) ON menu_recipe_version TO :"runtime_role";
+GRANT INSERT (waste_pct) ON menu_recipe_line TO :"runtime_role";
