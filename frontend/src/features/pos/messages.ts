@@ -278,7 +278,7 @@ function describePos3(error: ApiError): string | null {
   const details = error.details ?? {};
   switch (error.code) {
     case 'NO_OPEN_SHIFT':
-      return 'You have no open shift. Open your shift (float in the drawer) to take payments; Send without payment still works.';
+      return 'You have no open shift. Open your shift (float in the drawer) to take payments; Quick Order still works.';
     case 'SHIFT_ALREADY_OPEN':
       return 'You already have an open shift.';
     case 'COUNTER_HAS_OPEN_SHIFT':
@@ -526,4 +526,7 @@ export const PLACE_TEXT = {
   cashAndSendKeys: 'F9',
   cashOff: 'Cash method band hai',
   printFailed: (order: string, reason: string) => `${order} bhej diya gaya, lekin bill print nahi hua: ${reason}. Order detail se 'Print bill (unpaid)' karein.`,
+  /** PKQ-109 (contract 13, Q-1): the unpaid send on every order type (was "Send without payment" / "Send to kitchen"). */
+  quickOrder: 'Quick Order',
+  quickOrderKeys: 'Ctrl+Enter',
 } as const;

@@ -103,7 +103,7 @@ describe('Send & Print (D-2, D-3, F-2, F-3)', () => {
     expect(within(screen.getByTestId('cart-lines')).getByText(/Abhi koi item nahi/)).toBeInTheDocument();
   });
 
-  it('prints even when the device does not print automatically; plain Send then prints nothing (today\'s rule)', async () => {
+  it('prints even when the device does not print automatically; Quick Order then prints nothing (PKQ-109)', async () => {
     localStorage.setItem(AUTO_PRINT_KEY, 'off');
     const api = stub({ 'POST /api/pos/orders': () => json(createdOrder(), 201), [UNPAID_PRINT]: () => json({ receipt: unpaidReceipt() }) });
     const user = await openCounter();
@@ -111,19 +111,24 @@ describe('Send & Print (D-2, D-3, F-2, F-3)', () => {
     await user.click(sendAndPrint()!);
     await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
     await addPepsi(user);
-    await user.click(within(cart()).getByRole('button', { name: 'Send without payment' }));
+    await user.click(within(cart()).getByRole('button', { name: 'Quick Order' }));
     await waitFor(() => expect(api.calls('POST', '/api/pos/orders')).toHaveLength(2));
     expect(printSpy).toHaveBeenCalledTimes(1);
     expect(api.calls('POST', '/api/pos/orders/o9/unpaid-bill/print')).toHaveLength(1);
   });
 
-  it('Send still prints the token slip and never calls the print route', async () => {
+  it('Quick Order (PKQ-109, contract 13, Q-1) shows Ctrl+Enter, sends once, prints nothing (no token slip) and never calls the print route', async () => {
     const api = stub({ 'POST /api/pos/orders': () => json(createdOrder(), 201), [UNPAID_PRINT]: () => json({ receipt: unpaidReceipt() }) });
     const user = await openCounter();
     await addPepsi(user);
-    await user.click(within(cart()).getByRole('button', { name: 'Send without payment' }));
-    await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
-    expect(printed[0]).toContain('TOKEN 23');
+    const quick = within(cart()).getByRole('button', { name: 'Quick Order' });
+    expect(quick).toHaveAttribute('aria-keyshortcuts', 'Control+Enter');
+    expect(quick).toHaveTextContent('Ctrl+Enter');
+    await user.click(quick);
+    await screen.findByText('Token 23 · #1043 sent');
+    expect(api.calls('POST', '/api/pos/orders')).toHaveLength(1);
+    expect(printSpy).not.toHaveBeenCalled();
+    expect(printed).toHaveLength(0);
     expect(api.calls('POST', '/api/pos/orders/o9/unpaid-bill/print')).toHaveLength(0);
   });
 
@@ -171,7 +176,7 @@ describe('Send & Print (D-2, D-3, F-2, F-3)', () => {
 
   it.each([
     ['with printAfter prints the unpaid bill', true, 1],
-    ['without printAfter (an older entry) does not', false, 0],
+    ['without printAfter (an older entry or a Quick Order) prints nothing', false, 0],
   ])('a send restored after a reload %s', async (_label, printAfter, prints) => {
     sessionStorage.setItem(PENDING_SEND_KEY, JSON.stringify({
       userId: 'user-cashier', branchId: 'branch-main', key: 'kept-key-1', kind: 'CREATE', orderId: null, label: 'New order',
@@ -182,10 +187,11 @@ describe('Send & Print (D-2, D-3, F-2, F-3)', () => {
     const user = await openCounter();
     await user.click(screen.getByRole('button', { name: 'Send again' }));
     await screen.findByText('Token 23 · #1043 sent');
-    await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(prints));
     expect(keysOf(api, '/api/pos/orders')).toEqual(['kept-key-1']);
     expect(api.calls('POST', '/api/pos/orders/o9/unpaid-bill/print')).toHaveLength(prints);
-    expect(printed[0]).toContain(printAfter ? 'UNPAID BILL' : 'TOKEN 23');
+    if (printAfter) expect(printed[0]).toContain('UNPAID BILL');
+    else expect(printed).toHaveLength(0);
   });
 
   it('is offered on Dine-in and Delivery too, not on Market Delivery (D-5): Ctrl+Shift+Enter there sends nothing', async () => {
@@ -222,7 +228,7 @@ describe('Send & Print (D-2, D-3, F-2, F-3)', () => {
 });
 
 describe('keyboard (D-10)', () => {
-  it('Ctrl+Shift+Enter = Send & Print, Ctrl+Enter = Send; both inert while a dialog is open or the cart is empty', async () => {
+  it('Ctrl+Shift+Enter = Send & Print, Ctrl+Enter = Quick Order; both inert while a dialog is open or the cart is empty', async () => {
     const api = stub({ 'POST /api/pos/orders': () => json(createdOrder(), 201), [UNPAID_PRINT]: () => json({ receipt: unpaidReceipt() }) });
     const user = await openCounter();
     await pressCtrlEnter(user);
@@ -248,7 +254,7 @@ describe('keyboard (D-10)', () => {
     const api = stub({ 'POST /api/pos/orders': () => { throw new TypeError('Failed to fetch'); } });
     const user = await openCounter();
     await addPepsi(user);
-    await user.click(within(cart()).getByRole('button', { name: 'Send without payment' }));
+    await user.click(within(cart()).getByRole('button', { name: 'Quick Order' }));
     await screen.findByRole('button', { name: 'Retry sending' });
     expect(api.calls('POST', '/api/pos/orders')).toHaveLength(1);
 

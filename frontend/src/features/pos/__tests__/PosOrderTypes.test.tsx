@@ -138,7 +138,7 @@ describe('Mahir 1.3: the order type select (8.1)', () => {
 });
 
 describe('Mahir 1.3: Market Delivery at the Counter (7.2, PKQ-104)', () => {
-  it('shows the note, area and address like Delivery, one "Send (udhaar)" button, and the credit available', async () => {
+  it('shows the note, area and address like Delivery, "Quick Order" and "Send (udhaar)" (no cash / card Pay & Send), and the credit available', async () => {
     const api = stub({ 'GET /api/pos/customers/cu1': () => json(customerDetail()) });
     const user = await openCounter();
     await addPepsi(user);
@@ -146,9 +146,12 @@ describe('Mahir 1.3: Market Delivery at the Counter (7.2, PKQ-104)', () => {
     expect(screen.getByTestId('market-note')).toHaveTextContent('Market Delivery: sirf udhaar (credit) wale customer; bill unke khate mein jayega');
     expect(within(cart()).getByLabelText(/^Delivery address/)).toBeInTheDocument();
     expect(within(cart()).getByTestId('area-picker')).toBeInTheDocument();
-    // No unpaid send and no cash / card Pay & Send (D-6).
-    expect(within(cart()).queryByRole('button', { name: /^(Send to kitchen|Send without payment|Pay & Send)$/ })).not.toBeInTheDocument();
-    expect(within(cart()).getByRole('button', { name: 'Send (udhaar)' })).toBeInTheDocument();
+    // PKQ-109 (contract 13, Q-1, Q-2): the unpaid send "Quick Order" (filled, Ctrl+Enter) and "Send (udhaar)"; no cash / card Pay & Send.
+    expect(within(cart()).queryByRole('button', { name: 'Pay & Send' })).not.toBeInTheDocument();
+    expect(within(cart()).getByRole('button', { name: 'Quick Order' })).toHaveClass('bg-pos-pay!');
+    expect(within(cart()).getByRole('button', { name: 'Quick Order' })).toHaveAttribute('aria-keyshortcuts', 'Control+Enter');
+    expect(within(cart()).getByRole('button', { name: 'Send (udhaar)' })).not.toHaveClass('bg-pos-pay!');
+    expect(within(cart()).getByRole('button', { name: 'Send (udhaar)' })).not.toHaveAttribute('aria-keyshortcuts');
 
     await pickAli(user);
     expect(await screen.findByTestId('market-credit')).toHaveTextContent('Udhaar: available Rs 400');
@@ -158,9 +161,10 @@ describe('Mahir 1.3: Market Delivery at the Counter (7.2, PKQ-104)', () => {
     expect(screen.getByTestId('cart-delivery')).toHaveTextContent('Gulberg');
     expect(screen.getByTestId('cart-total')).toHaveTextContent('270');
     expect(within(cart()).getByRole('button', { name: 'Send (udhaar)' })).toBeEnabled();
+    expect(within(cart()).getByRole('button', { name: 'Quick Order' })).toBeEnabled();
   });
 
-  it('a customer who is not credit-allowed keeps "Send (udhaar)" disabled', async () => {
+  it('a customer who is not credit-allowed keeps "Quick Order" and "Send (udhaar)" disabled', async () => {
     stub({ 'GET /api/pos/customers/cu1': () => json(customerDetail({ credit_allowed: false, available_credit: '0.00' })) });
     const user = await openCounter();
     await addPepsi(user);
@@ -169,16 +173,78 @@ describe('Mahir 1.3: Market Delivery at the Counter (7.2, PKQ-104)', () => {
     expect(await screen.findByTestId('market-credit')).toHaveTextContent('Yeh customer udhaar wala nahi');
     await fillAddress(user);
     expect(within(cart()).getByRole('button', { name: 'Send (udhaar)' })).toBeDisabled();
-    expect(screen.getByTestId('pay-blocked-hint')).toHaveTextContent('udhaar wala nahi');
+    expect(within(cart()).getByRole('button', { name: 'Quick Order' })).toBeDisabled();
+    expect(screen.getByTestId('send-blocked')).toHaveTextContent('udhaar wala nahi');
   });
 
-  it('without the credit right the cart says why and cannot send', async () => {
+  it('without the credit right "Send (udhaar)" is disabled and says why; "Quick Order" (unpaid) still sends', async () => {
     stub();
     const user = await openCounter('CASHIER', ['menu.view', 'pos.order.view', 'pos.order.create', 'pos.payment.take', 'pos.shift.own', 'customer.view']);
     await addPepsi(user);
     await user.selectOptions(orderType(), 'MARKET_DELIVERY');
     expect(within(cart()).getByRole('button', { name: 'Send (udhaar)' })).toBeDisabled();
     expect(screen.getByTestId('pay-blocked-hint')).toHaveTextContent('cannot take credit payments');
+    expect(within(cart()).getByRole('button', { name: 'Quick Order' })).toBeEnabled();
+  });
+
+  it('PKQ-109 (Q-1, Q-2): "Quick Order" sends a Market Delivery order unpaid once — customer and address in the body, no Pay window, nothing printed', async () => {
+    const api = stub({
+      'GET /api/pos/customers/cu1': () => json(customerDetail()),
+      'POST /api/pos/orders': () => json(createdOrder({ order_type: 'MARKET_DELIVERY', customer_id: 'cu1' }), 201),
+    });
+    const user = await openCounter();
+    await addPepsi(user);
+    await user.selectOptions(orderType(), 'MARKET_DELIVERY');
+    // Without a customer nothing is sent: the customer error shows (customer required, Q-2).
+    await user.click(within(cart()).getByRole('button', { name: 'Quick Order' }));
+    expect(api.calls('POST', '/api/pos/orders')).toHaveLength(0);
+    await pickAli(user);
+    await screen.findByText('Udhaar: available Rs 400');
+    await fillAddress(user);
+    await user.click(within(cart()).getByRole('button', { name: 'Quick Order' }));
+    await waitFor(() => expect(api.calls('POST', '/api/pos/orders')).toHaveLength(1));
+    expect(api.calls('POST', '/api/pos/orders')[0]!.body).toMatchObject({ order_type: 'MARKET_DELIVERY', customer_id: 'cu1', delivery_area_id: 'ar1', delivery_address: 'House 1, Street 2' });
+    expect(api.calls('POST', '/api/pos/orders')[0]!.body).not.toHaveProperty('payment');
+    expect(api.calls('POST', '/api/pos/orders/pay-and-send')).toHaveLength(0);
+    expect(screen.queryByTestId('pay-dialog')).not.toBeInTheDocument();
+    expect(window.print).not.toHaveBeenCalled();
+  });
+
+  it('PKQ-109: Ctrl+Enter on a Market Delivery cart is Quick Order (sends unpaid), not the credit Pay window', async () => {
+    const api = stub({
+      'GET /api/pos/customers/cu1': () => json(customerDetail()),
+      'POST /api/pos/orders': () => json(createdOrder({ order_type: 'MARKET_DELIVERY', customer_id: 'cu1' }), 201),
+    });
+    const user = await openCounter();
+    await addPepsi(user);
+    await user.selectOptions(orderType(), 'MARKET_DELIVERY');
+    await pickAli(user);
+    await screen.findByText('Udhaar: available Rs 400');
+    await fillAddress(user);
+    await user.keyboard('{Control>}{Enter}{/Control}');
+    await waitFor(() => expect(api.calls('POST', '/api/pos/orders')).toHaveLength(1));
+    expect(screen.queryByTestId('pay-dialog')).not.toBeInTheDocument();
+  });
+
+  it('PKQ-109 (Q-3): Pay on an unpaid Market Delivery order in Orders → Unpaid opens the credit-only Pay window for its customer', async () => {
+    const unpaid = orderRow({ id: 'o9', order_number: 1043, token_no: 23, order_type: 'MARKET_DELIVERY', customer_id: 'cu1', payment_state: 'UNPAID' });
+    const api = stub({
+      'GET /api/pos/orders/unpaid': () => json([unpaid]),
+      'GET /api/pos/orders/o9/bill': () => json({ bill: null, receipt: receipt({ kind: 'UNPAID_BILL', order_type: 'MARKET_DELIVERY', bill_number: null, total: '850.00', paid_at: null, payments: [] }) }),
+      'GET /api/pos/customers/cu1': () => json(customerDetail({ available_credit: '900.00' })),
+      'POST /api/pos/orders/o9/payments': () => json({ order: paidOrder({ order_type: 'MARKET_DELIVERY' }), bill: bill(), receipt: receipt(), credit_request: null }, 201),
+    });
+    const user = await openCounter();
+    await user.click(screen.getByRole('tab', { name: /^Orders/ }));
+    await user.click(screen.getByRole('tab', { name: /^Unpaid/ }));
+    await user.click(await within(await screen.findByTestId('board-row-o9')).findByRole('button', { name: 'Pay Token 23' }));
+    const dialog = payDialog();
+    expect(await within(dialog).findByTestId('credit-only')).toHaveTextContent('Available Rs 900');
+    expect(within(dialog).queryByRole('group', { name: 'Pay by' })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /^Cash$|^Card$|Add method/ })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Udhaar Rs 850' }));
+    await screen.findByTestId('pay-result');
+    expect(api.calls('POST', '/api/pos/orders/o9/payments')[0]!.body).toMatchObject({ parts: [{ method_id: 'm-credit', amount: '850.00', customer_id: 'cu1' }] });
   });
 
   it('"Send (udhaar)" opens the credit-only pay dialog: no cash or card; Pay & Send sends one Credit part of the whole bill for the order customer, with the reference', async () => {
@@ -328,8 +394,8 @@ describe('Mahir 1.3: Car Service and the Reference box (8.2 – 8.4)', () => {
     await user.selectOptions(orderType(), 'CAR_SERVICE');
     expect(reference()).toHaveAttribute('placeholder', 'Car no. (zaroori), maslan LEA-1234');
     expect(within(cart()).getByLabelText(/^Car no\./)).toBeInTheDocument();
-    // Takeaway-like: Pay & Send is the filled default, the unpaid send is "Send without payment" (F-2).
-    const send = within(cart()).getByRole('button', { name: 'Send without payment' });
+    // Takeaway-like: Pay & Send is the filled default, the unpaid send is "Quick Order" (F-2, PKQ-109).
+    const send = within(cart()).getByRole('button', { name: 'Quick Order' });
     await user.click(send);
     expect(await within(cart()).findByText('Car no. likhein.')).toBeInTheDocument();
     expect(api.calls('POST', '/api/pos/orders')).toHaveLength(0);
@@ -346,7 +412,7 @@ describe('Mahir 1.3: Car Service and the Reference box (8.2 – 8.4)', () => {
     await addPepsi(user);
     await user.selectOptions(orderType(), 'CAR_SERVICE');
     await user.type(reference(), 'LEA-1234');
-    await user.click(within(cart()).getByRole('button', { name: 'Send without payment' }));
+    await user.click(within(cart()).getByRole('button', { name: 'Quick Order' }));
     expect(await screen.findByText('Car Service band hai')).toBeInTheDocument();
     expect(orderType()).toHaveValue('TAKEAWAY');
     expect(within(screen.getByTestId('cart-lines')).getByText('Pepsi')).toBeInTheDocument();
@@ -361,12 +427,12 @@ describe('Mahir 1.3: Car Service and the Reference box (8.2 – 8.4)', () => {
     }
     await user.selectOptions(orderType(), 'TAKEAWAY');
     await addPepsi(user);
-    await user.click(within(cart()).getByRole('button', { name: 'Send without payment' }));
+    await user.click(within(cart()).getByRole('button', { name: 'Quick Order' }));
     await screen.findByText(/sent$/);
     expect(api.calls('POST', '/api/pos/orders')[0]!.body).not.toHaveProperty('order_reference');
     await addPepsi(user);
     await user.type(reference(), '  Table 9 wala  ');
-    await user.click(within(cart()).getByRole('button', { name: 'Send without payment' }));
+    await user.click(within(cart()).getByRole('button', { name: 'Quick Order' }));
     await waitFor(() => expect(api.calls('POST', '/api/pos/orders')).toHaveLength(2));
     expect(api.calls('POST', '/api/pos/orders')[1]!.body).toMatchObject({ order_reference: 'Table 9 wala' });
   });

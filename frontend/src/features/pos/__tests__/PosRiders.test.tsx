@@ -130,7 +130,7 @@ describe('Cart: delivery area and charge (14.2)', () => {
     await fillDelivery(user);
     // Counter v2 Part 1: the area is a select next to the address; each option shows the charge and the Urdu name.
     expect(within(screen.getByTestId('area-picker')).getByRole('option', { name: /^Gulberg · Rs 150/ })).toHaveTextContent('گلبرگ');
-    await user.click(screen.getByRole('button', { name: 'Send to kitchen' }));
+    await user.click(screen.getByRole('button', { name: 'Quick Order' }));
     expect(screen.getByText('Choose the delivery area.')).toBeInTheDocument();
     expect(api.calls('POST', '/api/pos/orders')).toHaveLength(0);
 
@@ -156,7 +156,7 @@ describe('Cart: delivery area and charge (14.2)', () => {
     await addPepsi(user);
     await fillDelivery(user);
     await chooseArea(user, 'Gulberg · Rs 150');
-    await user.click(screen.getByRole('button', { name: 'Send to kitchen' }));
+    await user.click(screen.getByRole('button', { name: 'Quick Order' }));
     expect(await screen.findByText(/Gulberg is now Rs 180/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId('cart-delivery')).toHaveTextContent('Rs 180'));
     expect(api.calls('GET', '/api/pos/start')).toHaveLength(2);
@@ -187,7 +187,7 @@ describe('Cart: delivery area and charge (14.2)', () => {
     expect(screen.getByTestId('cart-delivery')).toHaveTextContent('Delivery charge (changed) (Gulberg)');
     expect(screen.getByTestId('cart-delivery')).toHaveTextContent('Rs 0');
     expect(screen.getByTestId('cart-total')).toHaveTextContent('120');
-    await user.click(screen.getByRole('button', { name: 'Send to kitchen' }));
+    await user.click(screen.getByRole('button', { name: 'Quick Order' }));
     await screen.findByText('Token 23 · #1043 sent');
     expect(api.calls('POST', '/api/pos/orders')[0]!.body).toMatchObject({
       delivery_area_id: 'ar1',
