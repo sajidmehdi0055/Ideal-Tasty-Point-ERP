@@ -9,6 +9,11 @@ import { emitBelowAlert } from './outbox-events.js';
  */
 type Db = Pick<PoolClient, 'query'>;
 
+/** The store total of one item (D-6): its stock at the given store locations (a SQL subquery), 0 when none. */
+function storeTotalSql(item: string, storeLocations: string): string {
+  return `COALESCE((SELECT sum(sm.quantity_delta) FROM stock_movement sm WHERE sm.item_id = ${item} AND sm.location_id IN (${storeLocations})), 0)`;
+}
+
 /**
  * Setting or changing a level (item create / edit) updates the state silently: below = alert set and store
  * total < alert. No notification (D-11 silent-on-edit).
@@ -17,8 +22,7 @@ export async function syncStockAlertState(client: Db, itemId: string, branchId: 
   await client.query(
     `INSERT INTO item_stock_alert (item_id, branch_id, below_alert)
      SELECT im.id, im.branch_id,
-            im.alert_qty IS NOT NULL AND COALESCE((SELECT sum(sm.quantity_delta) FROM stock_movement sm
-              WHERE sm.item_id = im.id AND sm.location_id IN (${storeLocationsSql('$2')})), 0) < im.alert_qty
+            im.alert_qty IS NOT NULL AND ${storeTotalSql('im.id', storeLocationsSql('$2'))} < im.alert_qty
      FROM item_master im WHERE im.id = $1 AND im.branch_id = $2
      ON CONFLICT (item_id) DO UPDATE SET below_alert = EXCLUDED.below_alert, changed_at = clock_timestamp()
        WHERE item_stock_alert.below_alert IS DISTINCT FROM EXCLUDED.below_alert`,
@@ -64,8 +68,7 @@ export async function applyStockLevelAlerts(client: Db & object): Promise<void> 
        moved AS (SELECT * FROM unnest($3::uuid[], $4::uuid[]) AS m(item_id, location_id) WHERE m.location_id IN (SELECT id FROM store_loc)),
        totals AS (
          SELECT im.id AS item_id, im.item_code, im.item_name, im.alert_qty,
-                COALESCE((SELECT sum(sm.quantity_delta) FROM stock_movement sm
-                  WHERE sm.item_id = im.id AND sm.location_id IN (SELECT id FROM store_loc)), 0) AS store_total,
+                ${storeTotalSql('im.id', 'SELECT id FROM store_loc')} AS store_total,
                 (SELECT max(sm.ledger_seq) FROM stock_movement sm
                   WHERE sm.item_id = im.id AND sm.location_id IN (SELECT id FROM store_loc)) AS ledger_seq,
                 (SELECT min(m.location_id::text) FROM moved m WHERE m.item_id = im.id) AS location_id
