@@ -21,16 +21,16 @@ import { useCan } from '../../../lib/auth';
 import { upsertRow, useDebouncedValue, usePagedList } from '../../../lib/paging';
 import { createPlace, getPosStart, listPlaces, updatePlace, updatePosSettings, type PlaceKind } from '../api';
 import { describePosError } from '../messages';
-import type { DepartmentRow, SetupRow } from '../types';
+import type { DepartmentRow, ReadyNoteRow, SetupRow } from '../types';
 import { ConfirmSwitchOffDialog, NameFormDialog, type NameFormValues } from './dialogs';
 import { LinkLocationDialog, StockLocationCell, useStockLocations } from './DepartmentLocation';
 import { plural } from '../../../lib/format';
-import { ErrorBanner, OnOffBadge, PosSetupScreen } from './shared';
+import { ErrorBanner, OnOffBadge, PosSetupScreen, UrduText } from './shared';
 import { useMenuVersion } from './use-menu-version';
 
 /**
  * Departments, POS counters, tables (docs/engineering/pos-1-contract.md 8.2) and
- * waiters (Mahir 1.4):
+ * waiters (Mahir 1.4) and ready notes (Mahir 1.5, with an Urdu text):
  * one shared list — name, order, active badge (departments also "n items");
  * create / rename / order / switch on-off in a dialog. Nothing is deleted.
  */
@@ -45,6 +45,8 @@ interface PlaceConfig {
   emptyMessage: string;
   maxName: number;
   view: readonly string[];
+  /** Mahir 1.5 (F-1): the list keeps an optional Urdu text (ready notes only). */
+  withUrdu?: boolean;
 }
 
 const CONFIG: Record<PlaceKind, PlaceConfig> = {
@@ -85,6 +87,17 @@ const CONFIG: Record<PlaceKind, PlaceConfig> = {
     maxName: 40,
     view: ['pos.setup'],
   },
+  // Mahir 1.5 (contract D-2, D-3, F-1): a POS setup list like tables and waiters (pos.setup), with an Urdu text.
+  'ready-notes': {
+    title: 'Ready notes',
+    one: 'note',
+    description: 'Short kitchen notes offered as buttons at the Counter (Kam mirch, No onion …). Free: anything with a price is an add-on.',
+    emptyTitle: 'No ready notes yet',
+    emptyMessage: 'No ready notes yet — add Kam mirch, No onion …',
+    maxName: 40,
+    view: ['pos.setup'],
+    withUrdu: true,
+  },
 };
 
 type ActiveFilter = 'all' | 'active' | 'off';
@@ -98,7 +111,12 @@ export function activeQuery(filter: ActiveFilter): boolean | undefined {
   return filter === 'all' ? undefined : filter === 'active';
 }
 
-type Row = SetupRow | DepartmentRow;
+type Row = SetupRow | DepartmentRow | ReadyNoteRow;
+
+/** Mahir 1.5: the Urdu text of a ready-note row (other rows have none). */
+function urduOf(row: Row): string | null {
+  return 'name_ur' in row ? row.name_ur : null;
+}
 type Dialog = { kind: 'create' } | { kind: 'edit'; row: Row } | { kind: 'off'; row: DepartmentRow } | { kind: 'location'; row: DepartmentRow };
 
 export function PosDepartmentsPage() {
@@ -112,6 +130,9 @@ export function PosTablesPage() {
 }
 export function PosWaitersPage() {
   return <PlacesScreen kind="waiters" />;
+}
+export function PosReadyNotesPage() {
+  return <PlacesScreen kind="ready-notes" />;
 }
 
 function PlacesScreen({ kind }: { kind: PlaceKind }) {
@@ -262,13 +283,18 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
 
   async function save(values: NameFormValues) {
     if (dialog?.kind === 'create') {
-      const { data, menuVersion } = await createPlace<Row>(kind, { name: values.name, sort_order: values.sort_order });
+      const { data, menuVersion } = await createPlace<Row>(kind, {
+        name: values.name,
+        ...(config.withUrdu && values.name_ur !== null ? { name_ur: values.name_ur } : {}),
+        sort_order: values.sort_order,
+      });
       applySaved(data, menuVersion);
       toast.success({ title: `${data.name} added` });
     } else if (dialog?.kind === 'edit') {
       const row = dialog.row;
       const patch = {
         ...(values.name !== row.name ? { name: values.name } : {}),
+        ...(config.withUrdu && values.name_ur !== urduOf(row) ? { name_ur: values.name_ur } : {}),
         ...(values.sort_order !== row.sort_order ? { sort_order: values.sort_order } : {}),
       };
       if (Object.keys(patch).length > 0) {
@@ -332,7 +358,10 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
         <TableBody>
           {rows.map(row => (
             <tr key={row.id} data-testid={`place-row-${row.id}`}>
-              <TableCell className="font-semibold">{row.name}</TableCell>
+              <TableCell className="font-semibold">
+                {row.name}
+                {config.withUrdu ? <UrduText className="block font-normal">{urduOf(row)}</UrduText> : null}
+              </TableCell>
               <TableCell className="text-right tabular-nums">{row.sort_order}</TableCell>
               {kind === 'departments' ? (
                 <TableCell className="text-right tabular-nums">
@@ -407,8 +436,8 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
         <NameFormDialog
           title={dialog.kind === 'create' ? `New ${config.one}` : `Edit ${dialog.row.name}`}
           maxName={config.maxName}
-          withUrdu={false}
-          initial={dialog.kind === 'edit' ? dialog.row : undefined}
+          withUrdu={config.withUrdu === true}
+          initial={dialog.kind === 'edit' ? { ...dialog.row, name_ur: urduOf(dialog.row) } : undefined}
           submitLabel={dialog.kind === 'create' ? `Add ${config.one}` : 'Save'}
           onSubmit={save}
           onOpenExisting={(_id, name) => {

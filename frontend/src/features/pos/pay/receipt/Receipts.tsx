@@ -129,6 +129,12 @@ export function BillReceipt({ receipt, refunds }: { receipt: Receipt; refunds?: 
       </div>
       <ReferenceLine type={receipt.order_type} reference={receipt.order_reference} />
       <DineInLine waiterName={receipt.waiter_name} covers={receipt.covers} />
+      {receipt.bill_remark ? (
+        // Mahir 1.5 (D-7, F-11): the bill remark (RECEIPT and UNPAID_BILL); the kitchen remark is never printed here.
+        <div style={S.center} data-testid="receipt-bill-remark">
+          Remarks: {receipt.bill_remark}
+        </div>
+      ) : null}
       <div style={S.center}>
         {formatDateTime(receipt.paid_at ?? receipt.printed_at)} · {receipt.counter_name}
         {receipt.cashier_name ? ` · ${receipt.cashier_name}` : ''}

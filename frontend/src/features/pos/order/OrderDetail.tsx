@@ -219,6 +219,24 @@ function OrderBody({ order, onPrint }: { order: PosOrder; onPrint: (ticket: Orde
             </dd>
           </>
         ) : null}
+        {order.kitchen_remark ? (
+          // Mahir 1.5 (D-6, F-8): the order's kitchen remark (fixed at send).
+          <>
+            <dt className="text-ink-muted">Kitchen remarks</dt>
+            <dd className="text-ink" data-testid="detail-kitchen-remark">
+              {order.kitchen_remark}
+            </dd>
+          </>
+        ) : null}
+        {order.bill_remark ? (
+          // Mahir 1.5 (D-7, F-8): the order's bill remark (fixed at send).
+          <>
+            <dt className="text-ink-muted">Bill remarks</dt>
+            <dd className="text-ink" data-testid="detail-bill-remark">
+              {order.bill_remark}
+            </dd>
+          </>
+        ) : null}
         {order.customer_name ? (
           <>
             <dt className="text-ink-muted">Customer</dt>

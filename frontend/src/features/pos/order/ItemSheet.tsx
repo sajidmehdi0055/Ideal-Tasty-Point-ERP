@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { Button, Modal } from '../../../design-system/components';
 import { formatMoney, fromPaisa, toPaisa } from '../money';
-import type { SellingItem } from '../types';
+import type { ReadyNote, SellingItem } from '../types';
 import {
   ADDONS_PER_LINE_MAX,
   INSTRUCTION_MAX_LENGTH,
   instructionError,
   LINE_QUANTITY_MAX,
   offeredAddons,
+  remarkHasNote,
+  toggleReadyNote,
   type CartItemEntry,
   type MenuIndex,
 } from './cart';
@@ -19,16 +21,20 @@ export type ItemChoice = Pick<CartItemEntry, 'sizeId' | 'addonIds' | 'instructio
  * The item sheet (docs/engineering/pos-2-contract.md 11.2): size buttons,
  * add-on chips (each once, price shown), instruction (≤ 140, plain text),
  * quantity stepper, "Add". No request: everything comes from the cached menu.
+ * Mahir 1.5 (F-3): the active ready notes as tap buttons above the instruction.
  */
 export function ItemSheet({
   item,
   index,
+  notes = [],
   initial,
   onAdd,
   onClose,
 }: {
   item: SellingItem;
   index: MenuIndex;
+  /** Mahir 1.5 (5.1): the active ready notes (start data). */
+  notes?: readonly ReadyNote[];
   /** Editing a cart line: its current choices. */
   initial?: ItemChoice | undefined;
   onAdd: (choice: ItemChoice) => void;
@@ -117,7 +123,7 @@ export function ItemSheet({
             </div>
           </fieldset>
         ))}
-        <InstructionField value={instruction} onChange={setInstruction} error={instructionProblem} />
+        <InstructionField value={instruction} onChange={setInstruction} error={instructionProblem} notes={notes} />
         <div className="flex items-center gap-3">
           <span className="text-[13px] font-semibold text-ink">Quantity</span>
           <Stepper value={quantity} min={1} max={LINE_QUANTITY_MAX} onChange={setQuantity} label="Quantity" />
@@ -127,33 +133,77 @@ export function ItemSheet({
   );
 }
 
-/** Free text for the kitchen (O-24: ≤ 140 characters, no preset chips). */
+/**
+ * Free text for the kitchen (O-24: ≤ 140 characters, plain text). Mahir 1.5 (F-3, D-5): with `notes`, a row of
+ * ready-note buttons above the box (note text, Urdu text under it); a button is on while its text is in the
+ * remark, and a tap adds or removes it (`toggleReadyNote`). Also the kitchen remark of the Remarks window (F-6).
+ */
 export function InstructionField({
   value,
   onChange,
   error,
   label = 'Instruction for the kitchen',
+  notes = [],
+  placeholder = 'e.g. No onion',
+  hint,
 }: {
   value: string;
   onChange: (value: string) => void;
   error: string | null;
   label?: string;
+  notes?: readonly ReadyNote[];
+  placeholder?: string;
+  hint?: string | undefined;
 }) {
-  return (
+  const [noteError, setNoteError] = useState<string | null>(null);
+  const shownError = error ?? noteError;
+  function tap(note: ReadyNote) {
+    const result = toggleReadyNote(value, note.name);
+    if ('error' in result) {
+      setNoteError(result.error);
+      return;
+    }
+    setNoteError(null);
+    onChange(result.text);
+  }
+  const field = (
     <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-ink">
       {label}
       <input
         type="text"
         value={value}
         maxLength={INSTRUCTION_MAX_LENGTH + 20}
-        placeholder="e.g. No onion"
-        onChange={event => onChange(event.target.value)}
-        aria-invalid={error ? true : undefined}
+        placeholder={placeholder}
+        onChange={event => {
+          setNoteError(null);
+          onChange(event.target.value);
+        }}
+        aria-invalid={shownError ? true : undefined}
         className="h-11 rounded-control border border-line-strong bg-canvas px-3 text-[14px] font-normal text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
       />
-      <span className={`text-[11.5px] font-normal ${error ? 'text-danger-600' : 'text-ink-muted'}`}>
-        {error ?? `${value.trim().length} / ${INSTRUCTION_MAX_LENGTH}`}
+      <span className={`text-[11.5px] font-normal ${shownError ? 'text-danger-600' : 'text-ink-muted'}`} role={shownError ? 'alert' : undefined}>
+        {shownError ?? `${value.trim().length} / ${INSTRUCTION_MAX_LENGTH}${hint ? ` · ${hint}` : ''}`}
       </span>
     </label>
+  );
+  if (notes.length === 0) return field;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Ready notes" data-testid="ready-notes">
+        {notes.map(note => (
+          <TouchButton
+            key={note.id}
+            pressed={remarkHasNote(value, note.name)}
+            onClick={() => tap(note)}
+            label={note.name}
+            className="min-h-10! px-2.5! py-1! text-center text-[13px]!"
+          >
+            <span className="block">{note.name}</span>
+            <Urdu className="block text-[12px] font-normal">{note.name_ur}</Urdu>
+          </TouchButton>
+        ))}
+      </div>
+      {field}
+    </div>
   );
 }

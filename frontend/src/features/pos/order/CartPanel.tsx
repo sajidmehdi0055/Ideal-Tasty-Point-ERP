@@ -8,6 +8,7 @@ import { addressCartFields, addressOption, AddressPopup } from './AddressPopup';
 import { CustomerHistoryPopup, CustomerStatsRow } from './CustomerHistory';
 import { CustomerQuickAdd, CustomerSearch, looksLikePhone } from './CustomerQuickAdd';
 import { ADDRESS_MAX, LINE_QUANTITY_MAX, type CustomerErrors, type CustomerFields, type EntryView } from './cart';
+import { REMARKS_TEXT } from '../messages';
 import { ORDER_TYPE_LABELS, orderLabel, Stepper, Urdu } from './shared';
 
 export type CartMode = { kind: 'NEW' } | { kind: 'ADD'; order: PosOrder };
@@ -95,8 +96,10 @@ const CART_LINES = 'flex min-h-[160px] flex-1 shrink-[1000] flex-col overflow-y-
  * Lines the menu no longer offers are red and block Send. Mahir slice 1.1
  * (mahir-1.1-counter-layout-contract.md): the approved design's layout — a
  * compact top row with a coloured order type select, the discount / subtotal
- * row, the GRAND TOTAL bar and two button rows (Discount, Clear; Send, Pay &
- * Send). Remarks, Hold and Pay in Bank come in later slices.
+ * row, the GRAND TOTAL bar and two button rows (Remarks, Discount, Clear; Send,
+ * Pay & Send). Mahir 1.5 (F-5): Remarks opens the order's kitchen / bill
+ * remarks; a dot on it and one muted line each when set. Hold and Pay in Bank
+ * come in later slices.
  */
 export function CartPanel({
   views,
@@ -129,6 +132,7 @@ export function CartPanel({
   notice = null,
   carServiceEnabled = false,
   marketCredit = null,
+  remarks = null,
 }: {
   views: EntryView[];
   /** Lines the server refused at the last Send (409 ITEM_NOT_AVAILABLE / DEAL_CHOICE_INVALID): entry key → text. */
@@ -174,6 +178,8 @@ export function CartPanel({
   carServiceEnabled?: boolean;
   /** Mahir 1.3 (7.2): the Market Delivery customer's credit (null: no customer picked or another type). */
   marketCredit?: MarketCredit | null;
+  /** Mahir 1.5 (F-5, F-7): the order remarks — the cart's, or the sent order's while adding (read-only) — and the Remarks button. */
+  remarks?: { kitchen: string; bill: string; onOpen: () => void } | null;
 }) {
   const adding = mode.kind === 'ADD';
   // Mahir 1.3 (D-4, D-6, 7.2): a Market Delivery order is sent only with its bill on the customer's credit: one button, "Send (udhaar)".
@@ -188,7 +194,10 @@ export function CartPanel({
   // POS-4 14.2: "Delivery charge (Gulberg) Rs 150" under the items (in the tax base, money.ts).
   const deliveryLine = !adding && isDeliveryLike(orderType) && delivery?.area ? delivery : null;
   const discountLine = !adding && discount?.amount ? discount : null;
-  const customerEntered = Object.values(customer).some(value => typeof value === 'string' && value.trim() !== '');
+  const kitchenRemark = remarks?.kitchen.trim() ?? '';
+  const billRemark = remarks?.bill.trim() ?? '';
+  const remarksSet = kitchenRemark !== '' || billRemark !== '';
+  const customerEntered = Object.values(customer).some(value => typeof value === 'string' && value.trim() !== '') || (!adding && remarksSet);
   const shownTotal = !adding && bill && (tax || deliveryLine || discountLine) ? bill.total : total;
   // Notice and lines: the scrolling middle of the cart (CART_MIDDLE).
   const middle = (
@@ -343,8 +352,37 @@ export function CartPanel({
             Market Delivery is sent with its bill on credit: you cannot take payments.
           </p>
         ) : null}
-        {/* Mahir slice 1.1 Must 7, row 1: Discount (the existing POS-5 flow; only for whom it is offered today) and Clear. */}
+        {remarksSet ? (
+          // Mahir 1.5 (F-5): the set remarks, one muted line each.
+          <div className="flex flex-col px-1 text-[12.5px] text-ink-secondary" data-testid="cart-remarks">
+            {kitchenRemark ? (
+              <span className="truncate" title={kitchenRemark} data-testid="cart-remark-kitchen">
+                {REMARKS_TEXT.kitchenShort}: {kitchenRemark}
+              </span>
+            ) : null}
+            {billRemark ? (
+              <span className="truncate" title={billRemark} data-testid="cart-remark-bill">
+                {REMARKS_TEXT.billShort}: {billRemark}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+        {/* Mahir slice 1.1 Must 7, row 1: Remarks (Mahir 1.5), Discount (the existing POS-5 flow; only for whom it is offered today) and Clear. */}
         <div className="grid grid-flow-col auto-cols-fr gap-2">
+          {remarks ? (
+            <Button
+              variant="ghost"
+              onClick={remarks.onOpen}
+              disabled={sending}
+              aria-label={remarksSet ? `${REMARKS_TEXT.button} (${REMARKS_TEXT.set})` : REMARKS_TEXT.button}
+              className={`${ROW1} relative bg-info-50! text-info-700!`}
+            >
+              {REMARKS_TEXT.button}
+              {remarksSet ? (
+                <span aria-hidden="true" data-testid="remarks-dot" className="absolute top-1.5 right-1.5 h-2.5 w-2.5 rounded-full bg-info-700" />
+              ) : null}
+            </Button>
+          ) : null}
           {!adding && discount ? (
             <Button variant="ghost" onClick={discount.onEdit} disabled={views.length === 0} className={`${ROW1} bg-pos-discount-bg! text-pos-discount-text!`}>
               Discount

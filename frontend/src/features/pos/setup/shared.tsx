@@ -27,6 +27,7 @@ export const POS_TABS: readonly PosTab[] = [
   { to: '/pos-setup/counters', label: 'Counters', permissions: ['pos.setup'] },
   { to: '/pos-setup/tables', label: 'Tables', permissions: ['pos.setup'] },
   { to: '/pos-setup/waiters', label: 'Waiters', permissions: ['pos.setup'] },
+  { to: '/pos-setup/ready-notes', label: 'Ready notes', permissions: ['pos.setup'] },
   { to: '/pos-setup/preview', label: 'Preview', permissions: ['menu.view'] },
 ];
 

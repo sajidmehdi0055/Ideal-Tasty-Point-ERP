@@ -1,5 +1,5 @@
 import { formatMoney, fromPaisa, toPaisa } from '../money';
-import { COVERS_RANGE_MESSAGE } from '../messages';
+import { COVERS_RANGE_MESSAGE, REMARK_TOO_LONG } from '../messages';
 import { COVERS_MAX, COVERS_MIN, isDeliveryLike, ORDER_REFERENCE_MAX, type OrderType } from '../order-types';
 import type {
   CartDealLine,
@@ -472,4 +472,38 @@ export function instructionError(text: string): string | null {
   if (text.trim().length > INSTRUCTION_MAX_LENGTH) return `Use at most ${INSTRUCTION_MAX_LENGTH} characters.`;
   if (CONTROL.test(text)) return 'Use plain text only (one line).';
   return null;
+}
+
+/**
+ * Mahir 1.5 (contract F-4, D-4): the parts of a remark ("Kam mirch, No onion" → two parts), split on commas,
+ * trimmed; empty parts dropped.
+ */
+function remarkParts(text: string): string[] {
+  return text
+    .split(',')
+    .map(part => part.trim())
+    .filter(part => part !== '');
+}
+
+/** Mahir 1.5 (F-3): a ready-note button is "on" when its text is one of the remark's parts (trimmed, any case). */
+export function remarkHasNote(text: string, noteText: string): boolean {
+  const note = noteText.trim().toLocaleLowerCase();
+  return note !== '' && remarkParts(text).some(part => part.toLocaleLowerCase() === note);
+}
+
+/**
+ * Mahir 1.5 (F-4): one tap on a ready note. When the note is a part of the remark (trimmed, any case) it is
+ * removed; otherwise its text is appended after ", ". The note text is copied, never linked (D-4). A remark is
+ * never longer than 140 characters: an append that would pass it is refused with the Roman Urdu message.
+ */
+export function toggleReadyNote(text: string, noteText: string): { text: string } | { error: string } {
+  const note = noteText.trim();
+  if (remarkHasNote(text, note)) {
+    const lower = note.toLocaleLowerCase();
+    return { text: remarkParts(text).filter(part => part.toLocaleLowerCase() !== lower).join(', ') };
+  }
+  const current = text.trim().replace(/,\s*$/, '');
+  const next = current === '' ? note : `${current}, ${note}`;
+  if (next.length > INSTRUCTION_MAX_LENGTH) return { error: REMARK_TOO_LONG };
+  return { text: next };
 }

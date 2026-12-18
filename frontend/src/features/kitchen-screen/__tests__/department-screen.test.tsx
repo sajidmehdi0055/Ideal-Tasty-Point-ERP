@@ -375,7 +375,8 @@ describe('card content (contract 3.20, 11.4; owner O-5)', () => {
     expect(ticket).not.toHaveTextContent('Regular');
     expect(ticket).toHaveTextContent('Deal 1 · Pizza');
     expect(ticket).toHaveTextContent('+ Extra cheese');
-    expect(within(ticket).getByText('No onion')).toHaveClass('bg-warning-50');
+    // Mahir 1.5 (F-10): the line remark reads "Remarks: …".
+    expect(within(ticket).getByText('Remarks: No onion')).toHaveClass('bg-warning-50');
   });
 
   it('a cancelled line (POS-5) is struck through and cannot be tapped', async () => {

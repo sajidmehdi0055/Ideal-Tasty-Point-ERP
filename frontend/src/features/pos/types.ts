@@ -12,6 +12,12 @@ export interface SetupRow {
   // pos_counter, pos_table
   id: string; name: string; sort_order: number; active: boolean; created_at: string; updated_at: string;
 }
+/** Mahir 1.5 (contract 5.1, D-3): a ready note of POS setup — note text (what the kitchen reads) and an optional Urdu text. */
+export interface ReadyNoteRow extends SetupRow {
+  name_ur: string | null;
+}
+/** Mahir 1.5 (5.1): an active ready note as the Counter gets it (`GET /api/pos/start`). */
+export interface ReadyNote { id: string; name: string; name_ur: string | null }
 export interface DepartmentRow extends SetupRow {
   active_item_count: number; // active ITEM items in it
   /** RCP-1 (rcp-1-prd-0-contract 6.2, 8.2, 8.6): the KITCHEN stock location of the department; null = not linked. */
@@ -115,8 +121,9 @@ export interface SellingMenu {
 // ---------------------------------------------------------------------------
 // Request bodies (5.4–5.6).
 // ---------------------------------------------------------------------------
-export interface SetupInput { name: string; sort_order?: number }
-export interface SetupPatch { name?: string; sort_order?: number; active?: boolean }
+/** Mahir 1.5 (5.1): `name_ur` only for ready notes (the server refuses it for the other kinds). */
+export interface SetupInput { name: string; name_ur?: string | null; sort_order?: number }
+export interface SetupPatch { name?: string; name_ur?: string | null; sort_order?: number; active?: boolean }
 /** RCP-1 8.6: `PATCH /api/pos/departments/:id` also takes the stock location (or null to clear it). */
 export interface DepartmentPatch extends SetupPatch { stock_location_id?: string | null }
 export interface CategoryInput { name: string; name_ur?: string | null; sort_order?: number }
@@ -245,6 +252,9 @@ export interface PosOrder extends PosOrderRow {
   approval_request: ApprovalRequest | ApprovalRequestRef | null;   // the PENDING one, else the newest (reduced to ApprovalRequestRef unless the caller asked it or holds the kind's approve code, 21.6)
   /** POS-5 (20 b): the newest unpaid-bill print of the order (M-3), REST only — not on the POS_ORDER live row. */
   unpaid_bill_printed: { printed_at: string; total: Money } | null;
+  /** Mahir 1.5 (5.3, D-6 … D-8): the order's kitchen and bill remarks, written at send and never changed. Not on the board row. */
+  kitchen_remark: string | null;
+  bill_remark: string | null;
 }
 
 /** POS-2 line name used by the POS-5 contract (6.2). */
@@ -258,6 +268,8 @@ export interface PosStart {
   tables: { id: string; name: string }[]; // active, sort order
   /** Mahir 1.4 (contract 5.1): active waiters of the branch, sort order (absent from an older server). */
   waiters?: { id: string; name: string }[];
+  /** Mahir 1.5 (contract 5.1): active ready notes of the branch, sort order (absent from an older server). */
+  ready_notes?: ReadyNote[];
   late_after_minutes: number;
   /** Mahir 1.3 (6.3, D-8): Car Service is offered at the Counter (per branch, default off). */
   car_service_enabled: boolean;
@@ -299,6 +311,9 @@ export interface CreateOrderBody {
   discount?: { kind: 'AMOUNT' | 'PERCENT'; value: Money; reason: string; expected_amount: Money };
   /** Mahir 1.3 (contract 6.1): Reference / Token / Car no., 1 … 30 characters, any type; required for CAR_SERVICE. */
   order_reference?: string | null;
+  /** Mahir 1.5 (5.2): the order's kitchen remark (every kitchen ticket) and bill remark (the bill only), ≤ 140 each; sent only when set. */
+  kitchen_remark?: string | null;
+  bill_remark?: string | null;
 }
 export type CartLine = CartItemLine | CartDealLine;
 export interface CartItemLine {
@@ -548,6 +563,8 @@ export interface Receipt {
   customer_phone: string | null; delivery_address: string | null; // delivery-like only (DELIVERY, MARKET_DELIVERY)
   /** Mahir 1.3 (6.4): the Reference / Token / Car no. (optional here: the bill setup preview has none). */
   order_reference?: string | null;
+  /** Mahir 1.5 (5.3, D-7): the bill remark (optional here: the bill setup preview has none). Never a kitchen remark. */
+  bill_remark?: string | null;
   counter_name: string; cashier_name: string | null; taken_by_name: string;
   lines: ReceiptLine[];
   subtotal: Money; discount_total: Money; tax: (TaxSetting & { amount: Money }) | null; total: Money;
