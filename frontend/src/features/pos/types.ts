@@ -690,6 +690,8 @@ export interface RiderHandover {
   status: 'OUT' | 'SETTLED' | 'CANCELLED' | 'WRITTEN_OFF'; settled_at: string | null; // POS-5 (6.9): + CANCELLED, WRITTEN_OFF
   business_date: string; // the hand-over's day; ≠ the OPEN day's date → "carried from 12 Dec" (PKQ-43)
   receipt: { id: string; receipt_number: number; received_by_name: string; counter_name: string } | null;
+  /** Mahir 2.8 (owner answer 4): when the rider delivered the order and who marked it; null until then. Changes no money. */
+  delivered_at: string | null; delivered_by_name: string | null;
 }
 /** Review MINOR-3: the customer's phone and address appear only in RiderSlip, RiderOutstanding and customer_bills. */
 export type RiderHandoverBrief = Omit<RiderHandover, 'customer_phone' | 'delivery_address'>;
@@ -1009,3 +1011,63 @@ export interface PosDraft {
   created_by_name: string; created_at: string; ended_by_name: string | null; ended_at: string | null;
   snapshot: DraftSnapshot;
 }
+
+/* ---------- Mahir parity 2 Part B (docs/engineering/mahir-2-order-lists-contract.md): backend/src/pos/domain/rider-types.ts, due-orders.ts, order-history.ts ---------- */
+
+/** 2.8: one hand-over on the Dispatcher (customer name / phone / address null without customer.view). */
+export interface DispatcherOrder {
+  handover_id: string; slip_id: string; slip_number: number; order_id: string; order_number: number; token_no: number | null;
+  order_type: OrderType;
+  customer_name: string | null; customer_phone: string | null; delivery_address: string | null;
+  area: { id: string; name: string; name_ur: string | null };
+  placed_at: string; ready_at: string | null; handed_at: string; delivered_at: string | null; delivered_by_name: string | null;
+  due_at: string; back_at: string | null; closed_at: string | null;
+  status: RiderHandover['status']; late: boolean; late_minutes: number | null; round_trip_minutes: number | null; delivery_minutes: number | null;
+  paid_before: boolean; amount: Money; to_collect: Money; credit_amount: Money; carried: boolean;
+}
+/** 2.8: one rider on the Dispatcher (LATE first, then OUT, then BACK). */
+export interface DispatcherRider {
+  rider: { id: string; name: string; phone: string; active: boolean };
+  state: 'OUT' | 'LATE' | 'BACK';
+  trips: number; avg_round_trip_minutes: number | null;
+  orders_due: Money; change_out: Money; outstanding: Money;
+  orders: DispatcherOrder[];
+}
+/** 2.8: `GET /api/pos/dispatcher`. */
+export interface Dispatcher {
+  business_day_id: string | null; business_date: string | null; day_open: boolean;
+  riders: DispatcherRider[];
+  avg_delivery_minutes: number | null; delivered_count: number; riders_out: number; riders_back: number;
+  server_time: string;
+}
+
+/** 2.5: Due orders. */
+export type DueKind = 'UNPAID_ORDER' | 'CREDIT_BILL' | 'OPENING_BALANCE';
+export type DueGroup = 'customer' | 'order_type' | 'customer_type';
+export type DueBucketKey = '0-7' | '8-30' | '31-60' | '60+';
+export type DueAgingAmounts = Record<DueBucketKey, Money>;
+export interface DueSummary {
+  orders_due: number; customers_due: number; amount_due: Money;
+  older_than_30_amount: Money; older_than_30_count: number;
+  oldest: { kind: DueKind; order_number: number | null; days: number; customer_name: string | null } | null;
+  server_time: string;
+}
+export interface DueGroupRow {
+  key: string | null; label: string | null;
+  customer_id: string | null; phone: string | null; customer_type: CustomerType | null; credit_limit: Money | null;
+  orders: number; amount_due: Money; oldest_days: number; aging: DueAgingAmounts;
+}
+export interface DueGroups { group: DueGroup; rows: DueGroupRow[]; total: { orders: number; amount_due: Money }; server_time: string }
+export interface DueBucket { key: DueBucketKey; from_days: number; to_days: number | null; amount: Money; count: number }
+export interface DueAging { buckets: DueBucket[]; total: Money; count: number; server_time: string }
+
+/** 2.4: Item history (`GET /api/pos/orders/:id/history`). */
+export type OrderHistoryKind =
+  | 'ORDER_CREATED' | 'LINES_ADDED' | 'DISCOUNT_APPLIED' | 'DISCOUNT_REMOVED' | 'APPROVAL_REQUESTED' | 'APPROVAL_DECIDED' | 'CANCELLED' | 'CANCEL_SEEN'
+  | 'SPARE_USED' | 'TICKET_READY' | 'ORDER_DONE' | 'DELIVERY_CHARGE_CHANGED' | 'UNPAID_BILL_PRINTED' | 'CREDIT_REQUESTED' | 'CREDIT_DECIDED' | 'PAID'
+  | 'RIDER_HANDOVER' | 'RIDER_DELIVERED' | 'RIDER_RECEIVED' | 'RIDER_WRITTEN_OFF' | 'RIDER_HANDOVER_CANCELLED' | 'REFUNDED';
+export interface OrderHistoryEvent {
+  at: string; kind: OrderHistoryKind; by_name: string | null; counter_name: string | null; department_name: string | null;
+  details: Record<string, unknown>;
+}
+export interface OrderHistory { order_id: string; order_number: number; events: OrderHistoryEvent[]; server_time: string }

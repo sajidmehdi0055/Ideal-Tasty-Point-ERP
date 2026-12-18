@@ -78,21 +78,20 @@ function renderDone(permissions: PermissionCode[] = defaultPermissions('CASHIER'
 
 const lastQuery = (api: ReturnType<typeof stubApi>, path = '/api/pos/orders') => api.calls('GET', path).at(-1)!.url.searchParams;
 
-describe('Counter tabs (Mahir 2 Part A)', () => {
-  it('New order · Orders · Done orders · Dine-in · Delivery · Riders; no Order history, no Part B tabs', async () => {
+describe('Counter tabs (Mahir 2 Part A + B)', () => {
+  it('New order · Orders · Done orders · Due orders · Dine-in · Delivery · Dispatcher · Riders; no Order history', async () => {
     stubApi(payRoutes({ 'GET /api/pos/shifts/current': () => json({ shift: null }) }, payStart({ riders: [IMRAN] })));
     renderWithAuth(<PosPage />, { role: 'CASHIER', route: '/pos' });
     await screen.findByTestId('tile-a1');
     const tabs = within(screen.getByRole('tablist', { name: 'Counter' }))
       .getAllByRole('tab')
       .map(tab => tab.textContent ?? '');
-    expect(tabs).toHaveLength(6);
+    expect(tabs).toHaveLength(8);
     expect(tabs[0]).toBe('New order');
     expect(tabs[1]).toMatch(/^Orders/);
-    expect(tabs.slice(2, 5)).toEqual(['Done orders', 'Dine-in', 'Delivery']);
-    expect(tabs[5]).toMatch(/^Riders/);
+    expect(tabs.slice(2, 7)).toEqual(['Done orders', 'Due orders', 'Dine-in', 'Delivery', 'Dispatcher']);
+    expect(tabs[7]).toMatch(/^Riders/);
     expect(screen.queryByRole('tab', { name: 'Order history' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: /Due orders|Dispatcher/ })).not.toBeInTheDocument();
   });
 });
 
@@ -329,13 +328,13 @@ describe('Done orders: CSV and print (2.3)', () => {
     await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
   });
 
-  it('the Action menu holds only the existing actions', async () => {
+  it('the Action menu holds the existing actions and Item history (Part B items need their props)', async () => {
     stubApi(doneRoutes());
     const user = userEvent.setup();
     const { onView, onPay } = renderDone();
     await screen.findByTestId('done-row-o1');
     await user.click(screen.getByRole('button', { name: 'Actions: Token 21 #1041' }));
-    expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map(item => item.textContent)).toEqual(['View', 'Bill print', 'Kitchen slip (KOT)', 'Receive bill']);
+    expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map(item => item.textContent)).toEqual(['View', 'Bill print', 'Kitchen slip (KOT)', 'Receive bill', 'Item history']);
     await user.click(screen.getByRole('menuitem', { name: 'Receive bill' }));
     expect(onPay).toHaveBeenCalledWith(expect.objectContaining({ id: 'o1' }));
     await user.click(screen.getByRole('button', { name: 'Actions: Token 5 #1020' }));
@@ -519,7 +518,7 @@ function brief(overrides: Parameters<typeof handover>[0]): RiderHandoverBrief {
 const OUT_ROW = orderRow({ id: 'o21', order_number: 1021, token_no: 6, order_type: 'DELIVERY', kitchen_status: 'DONE', payment_state: 'WITH_RIDER', rider_id: 'r1', live_version: '6' });
 const LATE_ROW = orderRow({ id: 'o22', order_number: 1022, token_no: 7, order_type: 'MARKET_DELIVERY', kitchen_status: 'DONE', payment_state: 'WITH_RIDER', rider_id: 'r1', live_version: '7' });
 
-async function openDelivery(permissions?: PermissionCode[]): Promise<User> {
+async function openDelivery(permissions?: PermissionCode[], routes: Record<string, RouteHandler> = {}): Promise<User> {
   stubApi(
     payRoutes(
       {
@@ -532,6 +531,7 @@ async function openDelivery(permissions?: PermissionCode[]): Promise<User> {
         'GET /api/pos/orders/o10': () => json(deliveryOrder({ ...ROW_DELIVERY_2, figures: { ...deliveryOrder().figures, discount_total: '100.00' } })),
         'GET /api/pos/orders/o21': () => json(deliveryOrder({ ...OUT_ROW, rider_handover: brief({ order_id: 'o21', due_at: '2026-12-13T12:30:00.000Z' }) })),
         'GET /api/pos/orders/o22': () => json(deliveryOrder({ ...LATE_ROW, rider_handover: brief({ id: 'h22', order_id: 'o22', due_at: '2026-12-13T11:50:00.000Z' }) })),
+        ...routes,
       },
       payStart({ riders: [IMRAN], board: { in_kitchen: [ROW_DELIVERY_2], ready: [ROW_DELIVERY], truncated: false } }),
     ),
@@ -597,5 +597,22 @@ describe('Delivery list (2.7)', () => {
     const kitchen = screen.getByTestId('delivery-card-o10');
     expect(await within(kitchen).findByRole('button', { name: 'Add items: Token 24' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Rider chunein/ })).not.toBeInTheDocument();
+  });
+
+  it('Part B (2.8): Delivered on a card out with a rider posts once and shows the delivered time', async () => {
+    const delivered = handover({ order_id: 'o21', delivered_at: '2026-12-13T11:58:00.000Z', delivered_by_name: 'Sana Riaz' });
+    const user = await openDelivery(undefined, { 'POST /api/pos/rider-handovers/h1/delivered': () => json({ handover: delivered }) });
+    const out = screen.getByTestId('delivery-card-o21');
+    await user.click(await within(out).findByRole('button', { name: 'Delivered: Token 6' }));
+    expect(await within(out).findByTestId('delivery-delivered')).toHaveTextContent(/^Delivered \d{1,2}:\d{2}/);
+    expect(within(out).queryByRole('button', { name: /^Delivered/ })).not.toBeInTheDocument();
+    // A ready order (no rider yet) has no Delivered.
+    expect(within(screen.getByTestId('delivery-card-o9')).queryByRole('button', { name: /^Delivered/ })).not.toBeInTheDocument();
+  });
+
+  it('Part B (2.8): no Delivered without pos.delivery.handover', async () => {
+    await openDelivery(defaultPermissions('CASHIER').filter(code => code !== 'pos.delivery.handover'));
+    await within(screen.getByTestId('delivery-card-o21')).findByRole('button', { name: 'Rider wapas: Token 6' });
+    expect(screen.queryByRole('button', { name: /^Delivered/ })).not.toBeInTheDocument();
   });
 });
