@@ -453,3 +453,10 @@ GRANT INSERT (id, branch_id, name, name_ur, letter, sort_order), UPDATE (name, n
   ON menu_variant TO :"runtime_role";
 GRANT INSERT (variant_id), UPDATE (variant_id) ON menu_item_size TO :"runtime_role";
 GRANT INSERT (color), UPDATE (color) ON menu_category TO :"runtime_role";
+
+-- Mahir parity slice 3.2 (migration 202612290010_deal_option_extra,
+-- docs/engineering/mahir-3.2-deal-wizard-contract.md 3). A deal choice
+-- option's extra amount is an editable column (a price: history required);
+-- price history takes the option as its third target. INSERT-only as before.
+GRANT INSERT (extra_price), UPDATE (extra_price) ON menu_deal_part_option TO :"runtime_role";
+GRANT INSERT (menu_deal_part_option_id) ON menu_price_history TO :"runtime_role";

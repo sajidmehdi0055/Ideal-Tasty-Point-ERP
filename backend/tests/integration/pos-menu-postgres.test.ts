@@ -641,7 +641,7 @@ describe('POS-1 menu and setup API (real PostgreSQL)', () => {
       const parts = entry.deal_parts as { kind: string; label_ur: string | null; quantity: number; options: Record<string, unknown>[] }[];
       expect(parts.map(p => [p.kind, p.quantity])).toEqual([['FIXED', 1], ['CHOICE', 2]]);
       expect(parts[0]!.options).toEqual([{ size_id: pizza.sizes[0].id, item_id: pizza.id, item_name: pizza.name, item_name_ur: null,
-        size_name: 'Medium', size_name_ur: null, department_id: pizzaDept, addon_group_ids: [g.id] }]);
+        size_name: 'Medium', size_name_ur: null, extra_price: '0.00', department_id: pizzaDept, addon_group_ids: [g.id] }]);
       expect(parts[1]!.options.map(o => o.size_id)).toEqual(drinks);
       expect(parts[1]!.label_ur).toBe('مشروب');
       for (const option of parts.flatMap(p => p.options)) expect(option).not.toHaveProperty('price');

@@ -23,8 +23,13 @@ export interface MenuDealRow {
   item_id: string; kind: 'ITEM' | 'DEAL'; name: string; name_ur: string | null; active: boolean; available: boolean;
   size: { id: string; name: string; name_ur: string | null; price: string; active: boolean } | null;
 }
-/** An active part of a deal with its active options (size ids). */
-export interface MenuPartRow { id: string; deal_item_id: string; label: string; quantity: number; kind: 'FIXED' | 'CHOICE'; option_size_ids: string[] }
+/**
+ * An active part of a deal with its active options (size ids) and, at the same index, each option's extra amount per
+ * unit (Mahir 3.2, D-3 / D-4; "0.00" for none).
+ */
+export interface MenuPartRow {
+  id: string; deal_item_id: string; label: string; quantity: number; kind: 'FIXED' | 'CHOICE'; option_size_ids: string[]; option_extra_prices: string[];
+}
 /** An add-on, with the items that offer it now (active add-on, active group, active link). */
 export interface MenuAddonRow { id: string; name: string; name_ur: string | null; price: string; offered_by: string[] }
 
@@ -209,12 +214,16 @@ export function buildCart(
         const part = parts.find(p => p.id === choice.part_id)!;
         const size = menu.sizes.get(choice.size_id)!;
         const { addons, total: addonTotal } = addonsOf(choice.addon_ids ?? []);
-        const partTotal = addonTotal * BigInt(choice.quantity);
+        // Mahir 3.2 (D-4): the part's unit price is the chosen option's extra amount of this moment (0 when none).
+        const extra = part.option_extra_prices[part.option_size_ids.indexOf(size.size_id)];
+        if (extra === undefined) throw new Error(`The menu read gave no extra amount for option ${size.size_id} of part ${part.id}`);
+        const unitPrice = paisa(extra);
+        const partTotal = (unitPrice + addonTotal) * BigInt(choice.quantity);
         lineTotal += partTotal;
         built.push({
           kind: 'DEAL_PART', parent, menu_item_id: size.item_id, menu_item_size_id: size.size_id, deal_part_id: part.id, department_id: size.department_id,
           item_name: size.item_name, item_name_ur: size.item_name_ur, size_name: size.size_name, size_name_ur: size.size_name_ur, part_label: part.label,
-          quantity: choice.quantity, unit_price: '0.00', addons_unit_total: money(addonTotal), line_total: money(partTotal),
+          quantity: choice.quantity, unit_price: money(unitPrice), addons_unit_total: money(addonTotal), line_total: money(partTotal),
           instruction: choice.instruction ?? null, addons,
         });
       }

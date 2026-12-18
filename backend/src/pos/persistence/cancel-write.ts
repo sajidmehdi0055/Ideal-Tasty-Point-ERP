@@ -127,7 +127,9 @@ export async function planCancellation(client: PoolClient, auth: AuthContext, or
   }
   const cameBack = askBack ? spec.food_came_back === true : true;
   const lines: PlannedLine[] = staged.map(({ line, quantity, stage }) => {
-    const amount = line.kind === 'ITEM' ? money(paisa(line.unit) * BigInt(quantity)) : line.kind === 'DEAL' ? line.line_total : '0.00';
+    // A deal part: its extra amount × quantity (Mahir 3.2, D-6; 0 before 3.2), so a cancelled deal takes its parts' extras too.
+    const amount = line.kind === 'ITEM' ? money(paisa(line.unit) * BigInt(quantity))
+      : line.kind === 'DEAL' ? line.line_total : money(paisa(line.unit_price) * BigInt(quantity));
     // PKQ-69: made food is a spare (AFTER_READY); after hand-over only when it came back (20 c), and only in an OPEN day.
     const spare = line.kind !== 'DEAL' && cameBack && (stage === 'AFTER_READY' || (stage === 'AFTER_DONE' && ctx.hasOpenDay));
     return { line, quantity, amount, stage, ticketId: done ? null : line.ticket_id, spare };

@@ -48,6 +48,8 @@ export interface MenuSize {
 export interface ItemAddonGroupLink { addon_group_id: string; name: string; name_ur: string | null; sort_order: number; group_active: boolean }
 export interface DealOption {
   id: string; size_id: string; item_id: string; item_name: string; size_name: string; price: Money;
+  /** Mahir 3.2 (D-3): added to the order when this option is chosen, per unit ("0.00": nothing; a FIXED part: always "0.00"). */
+  extra_price: Money;
   sort_order: number;
   offered: boolean;
 }
@@ -69,7 +71,8 @@ export interface AddonGroupRow {
   addons: AddonRow[];
   created_at: string; updated_at: string;
 }
-export type PriceTarget = 'SIZE' | 'ADDON';
+/** Mahir 3.2 (D-3): DEAL_OPTION = a deal choice option's extra amount. */
+export type PriceTarget = 'SIZE' | 'ADDON' | 'DEAL_OPTION';
 export interface PriceRow {
   target: PriceTarget; id: string;
   parent_id: string; parent_name: string; parent_name_ur: string | null;

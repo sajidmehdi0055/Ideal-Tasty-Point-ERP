@@ -7,14 +7,16 @@ import type { Db } from './order-sql.js';
  * triggers check prices and availability again): the named sizes and every
  * active option size of the named deals' active parts (with item and
  * department), the deals with their one size, their active parts with active
- * options, the named add-ons with the items that offer them now, and the
+ * options (and each option's extra amount, Mahir 3.2), the named add-ons with the items that offer them now, and the
  * branch's menu version of the same snapshot.
  */
 const CART_MENU_SQL = `
 WITH parts AS (
   SELECT p.id, p.deal_item_id, p.label, p.quantity, p.kind, p.sort_order,
          COALESCE((SELECT array_agg(o.menu_item_size_id ORDER BY o.sort_order, o.id) FROM menu_deal_part_option o
-                   WHERE o.deal_part_id = p.id AND o.active), '{}'::uuid[]) AS option_size_ids
+                   WHERE o.deal_part_id = p.id AND o.active), '{}'::uuid[]) AS option_size_ids,
+         COALESCE((SELECT array_agg(o.extra_price::text ORDER BY o.sort_order, o.id) FROM menu_deal_part_option o
+                   WHERE o.deal_part_id = p.id AND o.active), '{}'::text[]) AS option_extra_prices
   FROM menu_deal_part p WHERE p.branch_id = $1 AND p.active AND p.deal_item_id = ANY($3::uuid[])),
 size_ids AS (SELECT unnest($2::uuid[]) AS id UNION SELECT unnest(option_size_ids) FROM parts)
 SELECT
@@ -30,7 +32,8 @@ SELECT
                FROM menu_item_size s WHERE s.menu_item_id = i.id ORDER BY s.active DESC, s.sort_order, s.id LIMIT 1)))
     FROM menu_item i WHERE i.branch_id = $1 AND i.id = ANY($3::uuid[])), '[]'::jsonb) AS deals,
   COALESCE((SELECT jsonb_agg(jsonb_build_object('id', p.id, 'deal_item_id', p.deal_item_id, 'label', p.label, 'quantity', p.quantity,
-      'kind', p.kind, 'option_size_ids', to_jsonb(p.option_size_ids)) ORDER BY p.sort_order, p.id) FROM parts p), '[]'::jsonb) AS parts,
+      'kind', p.kind, 'option_size_ids', to_jsonb(p.option_size_ids), 'option_extra_prices', to_jsonb(p.option_extra_prices))
+      ORDER BY p.sort_order, p.id) FROM parts p), '[]'::jsonb) AS parts,
   COALESCE((SELECT jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'name_ur', a.name_ur, 'price', a.price::text,
       'offered_by', COALESCE((SELECT jsonb_agg(l.menu_item_id) FROM menu_item_addon_group l
                               JOIN menu_addon_group g ON g.id = l.addon_group_id AND g.active
