@@ -54,6 +54,8 @@ export const KDS_TEXT = {
   recentTitle: 'Recent (ready)',
   noRecent: 'No ready tickets yet.',
   sentAt: 'OT',
+  customer: 'Cust',
+  punchedBy: 'Punched',
 } as const;
 
 export function orderTypeLabel(type: KdsTicket['order_type']): string {

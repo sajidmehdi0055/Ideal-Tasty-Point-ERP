@@ -17,8 +17,8 @@ import { useBoardMeta, useCardView } from './use-kds-board';
  * timer from `sent_at` on the server clock, red header once late. Lines:
  * quantity × name — Urdu large when present, English below — size (not
  * "Regular"), deal and part, add-ons, instruction in a yellow box ("Remarks: …",
- * Mahir 1.5; the order's kitchen remark in the same box under the header). No prices
- * and no customer data: the ticket type has none (owner O-5).
+ * Mahir 1.5; the order's kitchen remark in the same box under the header). No prices,
+ * phone or address: the ticket type has none (owner O-5); Mahir 2.1 (PKQ-107): customer and cashier name.
  *
  * Subscribes to its own ticket only: an event for another ticket never
  * re-renders this card.
@@ -275,6 +275,17 @@ function TicketCardImpl({
           </span>
           {ticket.batch_no > 1 ? <span className="rounded-control bg-info-50 px-2 text-[14px] font-bold text-info-700">{KDS_TEXT.addedItems}</span> : null}
           {showDepartment ? <span className="text-ink-secondary">{ticket.department_name}</span> : null}
+        </div>
+        {/* Mahir 2.1 (PKQ-107): the customer and the cashier who took the order. */}
+        <div className="flex flex-wrap items-center gap-x-3" data-testid="ticket-names">
+          {ticket.customer_name ? (
+            <span className="min-w-0 truncate">
+              <b>{KDS_TEXT.customer}:</b> {ticket.customer_name}
+            </span>
+          ) : null}
+          <span className="min-w-0 truncate">
+            <b>{KDS_TEXT.punchedBy}:</b> {ticket.taken_by_name}
+          </span>
         </div>
         {reference ? (
           <p className={`text-[17px] leading-tight ${ticket.order_type === 'CAR_SERVICE' ? 'font-extrabold' : 'font-semibold'}`} data-testid="ticket-reference">

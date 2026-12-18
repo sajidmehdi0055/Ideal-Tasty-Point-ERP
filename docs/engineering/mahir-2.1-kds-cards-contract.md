@@ -4,25 +4,24 @@ Status: build brief, 2026-12-18. Authority: ERP-ROADMAP 4a Phase 2 slice 2.1; ow
 
 ## 1. Scope
 
-Frontend only, inside `frontend/src/features/kitchen-screen`. Both screens that use `KdsBoardView` change: the STATION app and `/kds` (Kitchen screens).
+Frontend inside `frontend/src/features/kitchen-screen`, plus one backend read change for Q-1 (K-7). Both screens that use `KdsBoardView` change: the STATION app and `/kds` (Kitchen screens).
 
 - K-1 Toolbar: order-type tabs with open counts (All + the five types of `features/pos/order-types.ts`, existing colours; the counts are of the list shown: open tickets, or ready tickets in Recent mode); Classic / Compact (localStorage `kds.view`, default Classic); "Recent" toggle; token box (exact match of token, table name or order number; trimmed).
 - K-2 Left panel "Kul items": totals of NEW lines (quantity − cancelled) of all open, non-cancelled tickets on this board (not filtered by tab), by item + size, largest first; then "Ready (n)" list (last 10, Undo as before; region name "Ready tickets").
 - K-3 Card: header in the order type colour with title and minutes; red timer when late; info row (type + table, "OT" sent time, #order, Added items, department on All, reference, waiter / covers); kitchen remark box; cancel band and Seen (unchanged); item table Sr# / Food / Qty / Status pill (Processing / Ready; tap = Ready / take back; `aria-pressed`); Use spare (unchanged).
 - K-4 Footer: "Prepared · n" (whole-ticket Ready, existing call), "History" popup, "Items" popup.
 - K-5 Recent mode: the grid shows the Ready tickets (store list `ready`) as cards; lines can be taken back by tapping (existing rules incl. `takeback_allowed`).
+- K-7 (PKQ-107) Backend: the KDS card statement (`backend/src/pos/persistence/order-sql.ts` CARD_SELECT) adds `o.customer_name` and `app_user.display_name` of `o.taken_by` as `taken_by_name`; `KdsTicket` type and the strict `kdsTicketLiveFields` (customer_name ≤ 60 nullable, taken_by_name 1–100) carry them on the board, the ticket read and the KDS_TICKET live row. The card shows "Cust:" (when present) and "Punched:". No migration, no grant change, no phone / address / price.
 - K-6 Grid: up to 5 columns on wide screens (auto-fill, min 260 px).
 
 ## 2. Not touched
 
-Backend, database, API, live events, permissions, sound, STATION login and sign-out, spare rules, `features/pos`. No new dependency.
+Database, permissions, any other API or live type, sound, STATION login and sign-out, spare rules, `features/pos`. No new dependency.
 
-## 3. Owner questions (asked 2026-12-18; built on the recommended option)
+## 3. Owner questions (asked and answered 2026-12-18)
 
-- Q-1 (PKQ-107) Customer and cashier name on the kitchen card. Options: "Dono nahi (abhi jaisa)" (Recommended; keeps O-5) / "Customer aur cashier dono" / "Sirf cashier ka naam". DEFAULT (Master) until answered: neither (O-5).
-- Q-2 (PKQ-108) Prepared and Served. Options: "Prepared se card Recent mein" (Recommended; no Served button) / "Mahir jaisa: Served par hate" (needs a new status in the database). DEFAULT (Master) until answered: option 1.
-
-Either non-default answer is a follow-up slice with a backend change.
+- Q-1 (PKQ-107) Customer and cashier name on the kitchen card. Options: "Dono nahi (abhi jaisa)" (Recommended; keeps O-5) / "Customer aur cashier dono" / "Sirf cashier ka naam". **CONFIRMED: "Customer aur cashier dono"** → K-7.
+- Q-2 (PKQ-108) Prepared and Served. Options: "Prepared se card Recent mein" (Recommended; no Served button) / "Mahir jaisa: Served par hate" (needs a new status in the database). **CONFIRMED: "Prepared se card Recent mein"** (as built; no Served button).
 
 ## 4. DEFAULT (Master) choices
 

@@ -120,6 +120,12 @@ describe('Mahir 2.1 KDS board', () => {
     expect(within(card).getByRole('button', { name: /^Prepared: Token 23/ })).toHaveTextContent('Prepared 🔔 1');
   });
 
+  it('PKQ-107: the customer and the cashier names on the card (no phone)', async () => {
+    await renderStation(kdsBoard({ open: [kdsTicket({ customer_name: 'Imran Ali', order_type: 'DELIVERY' }), kdsTicket({ id: 'w', token_no: 9 })] }));
+    expect(within(article(/^Delivery 23,/)).getByTestId('ticket-names')).toHaveTextContent('Cust: Imran AliPunched: Ayesha');
+    expect(within(article(/^Token 9,/)).getByTestId('ticket-names')).toHaveTextContent(/^Punched: Ayesha$/);
+  });
+
   it('K-4: History and Items open read-only popups', async () => {
     await renderStation(kdsBoard());
     await userEvent.click(screen.getByRole('button', { name: 'History: Token 23' }));
