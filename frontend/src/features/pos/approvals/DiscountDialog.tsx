@@ -281,7 +281,7 @@ export function DiscountDialog(
                 return (
                   <Choice key={line.id} selected={lineId === line.id} disabled={!allowed} onClick={() => setLineId(line.id)}>
                     {line.left_quantity} × {line.item_name}
-                    {line.size_name !== 'Regular' ? ` ${line.size_name}` : ''} · {formatRs(fromPaisa(lineValueLeftPaisa(line)))}
+                    {line.size_name !== 'Regular' ? ` ${line.size_name}` : ''} · {formatRs(fromPaisa(lineValueLeftPaisa(line, order.lines)))}
                     {has ? ' · has a discount' : ''}
                   </Choice>
                 );

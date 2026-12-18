@@ -35,10 +35,19 @@ export function itemValuePaisa(line: Pick<OrderLine, 'unit_price' | 'addons_unit
   return (paisaOf(line.unit_price) + paisaOf(line.addons_unit_total)) * BigInt(quantity);
 }
 
-/** 5.2 / 5.3: what a line is worth now — ITEM: (unit + add-ons) × the quantity left; DEAL: its line total (0 once cancelled); a deal part 0. */
-export function lineValueLeftPaisa(line: OrderLine): bigint {
+/**
+ * A deal's value (Mahir 3.2 D-6, 3.3a PKQ-115): its line total + each part's (extra + add-ons) × quantity — the base of
+ * a discount on it and what cancelling it takes off the bill. Same rule as the backend's dealValue().
+ */
+export function dealValuePaisa(lines: readonly OrderLine[], deal: OrderLine): bigint {
+  return lines.filter(part => part.parent_line_id === deal.id)
+    .reduce((sum, part) => sum + itemValuePaisa(part, part.quantity), paisaOf(deal.line_total));
+}
+
+/** 5.2 / 5.3: what a line is worth now — ITEM: (unit + add-ons) × the quantity left; DEAL: its deal value (0 once cancelled); a deal part 0. */
+export function lineValueLeftPaisa(line: OrderLine, lines: readonly OrderLine[]): bigint {
   if (line.kind === 'ITEM') return itemValuePaisa(line, line.left_quantity);
-  if (line.kind === 'DEAL') return line.left_quantity > 0 ? paisaOf(line.line_total) : 0n;
+  if (line.kind === 'DEAL') return line.left_quantity > 0 ? dealValuePaisa(lines, line) : 0n;
   return 0n;
 }
 
@@ -97,7 +106,7 @@ export function previewDiscount(order: Pick<PosOrder, 'figures' | 'discounts' | 
   const cancelled = paisaOf(figures.cancelled_total);
   const lineDiscounts = lineDiscountsPaisa(order);
   const line = lineId ? order.lines.find(entry => entry.id === lineId) : undefined;
-  const base = line ? lineValueLeftPaisa(line) : orderBasePaisa(paisaOf(figures.items_total), cancelled, lineDiscounts);
+  const base = line ? lineValueLeftPaisa(line, order.lines) : orderBasePaisa(paisaOf(figures.items_total), cancelled, lineDiscounts);
   const amount = value === null ? 0n : discountPaisa(base, kind, value);
   const existing = activeDiscount(order.discounts, lineId);
   let problem: string | null = null;
@@ -114,14 +123,14 @@ export interface CancelPick {
   quantity: number;
 }
 
-/** 5.3: the value of a cancellation (ITEM (unit + add-ons) × quantity; DEAL its line total; a deal part 0). */
+/** 5.3: the value of a cancellation (ITEM (unit + add-ons) × quantity; DEAL its deal value, with its parts; a deal part 0 — it goes with its deal). */
 export function cancelValuePaisa(order: Pick<PosOrder, 'lines'>, picks: readonly CancelPick[]): bigint {
   const byId = new Map(order.lines.map(line => [line.id, line]));
   return picks.reduce((sum, pick) => {
     const line = byId.get(pick.line_id);
     if (!line || pick.quantity <= 0) return sum;
     if (line.kind === 'ITEM') return sum + itemValuePaisa(line, pick.quantity);
-    if (line.kind === 'DEAL') return sum + paisaOf(line.line_total);
+    if (line.kind === 'DEAL') return sum + dealValuePaisa(order.lines, line);
     return sum;
   }, 0n);
 }

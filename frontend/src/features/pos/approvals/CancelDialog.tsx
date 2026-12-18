@@ -6,7 +6,7 @@ import { describePosError } from '../messages';
 import { formatRs, fromPaisa } from '../money';
 import { Stepper } from '../order/shared';
 import type { ApprovalRequest, CancelInput, CancelStage, Cancellation, PosOrder } from '../types';
-import { activeDiscount, cancelValuePaisa, itemValuePaisa, previewCancel, type CancelPick } from './discount-math';
+import { activeDiscount, cancelValuePaisa, dealValuePaisa, itemValuePaisa, previewCancel, type CancelPick } from './discount-math';
 import { BeforeAfter, CANCEL_REASON_CHIPS, FoodBackQuestion, newestPrint, PrintedBillBanner, PrintedBillConfirm, printOf, ReasonField, reasonError, STAGE_TEXT, useActionKey, type UnpaidPrint } from './parts';
 
 type Line = PosOrder['lines'][number];
@@ -65,7 +65,7 @@ export function CancelPicker({
           <li key={line.id} className="flex flex-wrap items-center gap-3 px-3 py-2" data-testid={`cancel-line-${line.id}`}>
             <span className="min-w-0 flex-1">
               <span className="block text-[14px] font-semibold text-ink">
-                {line.left_quantity} × {lineName(line)} <span className="font-normal text-ink-secondary">· {formatRs(line.kind === 'DEAL' ? line.line_total : fromPaisa(itemValuePaisa(line, line.left_quantity)))}</span>
+                {line.left_quantity} × {lineName(line)} <span className="font-normal text-ink-secondary">· {formatRs(fromPaisa(line.kind === 'DEAL' ? dealValuePaisa(order.lines, line) : itemValuePaisa(line, line.left_quantity)))}</span>
               </span>
               {parts.length > 0 ? <span className="block text-[12px] text-ink-secondary">{parts.map(part => `${part.quantity} × ${lineName(part)}`).join(', ')}</span> : null}
               <span className="mt-0.5 flex flex-wrap items-center gap-1.5">

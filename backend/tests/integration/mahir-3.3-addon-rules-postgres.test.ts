@@ -8,6 +8,8 @@ import { BRANCH, createHarness, uniq } from './helpers/pos2-harness.js';
 import { ITEM, key, pos3, type Menu } from './helpers/pos3-fixtures.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 
+const LAST_33 = '202612310050_addon_group_rules';
+
 /**
  * Mahir parity slice 3.3 on real PostgreSQL (docs/engineering/mahir-3.3-addons-studio-contract.md D-1 – D-3, 3, 4):
  * an add-on group's min / max rule on create / edit (limits, min above the active add-ons refused, switching an add-on
@@ -281,8 +283,6 @@ describe('database checks and grants', () => {
 });
 
 describe('migration 202612310050 Down', () => {
-  // Later slices (e.g. Mahir 1.8) are not applied / are rolled back first so each Down targets 3.3 itself.
-  const MIGRATION_33 = '202612310050_addon_group_rules';
   it('up → down → up on a fresh schema restores 3.2 exactly; refuses while a group has a min or a max', async () => {
     const connectionString = process.env.TEST_DATABASE_URL!;
     const schema = `mahir33down_${randomUUID().replaceAll('-', '')}`;
@@ -315,7 +315,9 @@ describe('migration 202612310050 Down', () => {
       await admin.query(`CREATE SCHEMA ${schema}`);
       await runAuthoritativeMigrate(connectionString, schema, undefined, mainDir);
       const before = await shape();
-      await runAuthoritativeMigrate(connectionString, schema, MIGRATION_33);
+      await runAuthoritativeMigrate(connectionString, schema);
+      // Later slices (e.g. 3.3a) are rolled back first so the Down targets 3.3 itself.
+      await runAuthoritativeMigrateDownTo(connectionString, schema, LAST_33);
       const full = await shape();
       expect(full.some(d => d.startsWith('A menu_addon_group.min_select smallint 0 NO'))).toBe(true);
       expect(full.some(d => d.startsWith('A menu_addon_group.max_select smallint  YES'))).toBe(true);
@@ -330,7 +332,7 @@ describe('migration 202612310050 Down', () => {
       await raw(`INSERT INTO menu_addon_group (id, branch_id, name) VALUES ($1, 'b1', 'g')`, [randomUUID()]);
       await runAuthoritativeMigrateDown(connectionString, schema);
       expect(await shape()).toEqual(before);
-      await runAuthoritativeMigrate(connectionString, schema, MIGRATION_33);
+      await runAuthoritativeMigrate(connectionString, schema, LAST_33);
       expect(await shape()).toEqual(full);
     } finally {
       rmSync(mainDir, { recursive: true, force: true });
@@ -340,7 +342,7 @@ describe('migration 202612310050 Down', () => {
   }, 240_000);
 
   it('refuses while the harness schema holds group rules', async () => {
-    await runAuthoritativeMigrateDownTo(process.env.TEST_DATABASE_URL!, h.schema, MIGRATION_33);
+    await runAuthoritativeMigrateDownTo(process.env.TEST_DATABASE_URL!, h.schema, LAST_33);
     await expect(runAuthoritativeMigrateDown(process.env.TEST_DATABASE_URL!, h.schema)).rejects.toThrow(/Rollback of slice 3\.3 refused/);
     expect(await h.count(`SELECT count(*) AS n FROM information_schema.columns WHERE table_schema = $1 AND column_name = 'min_select'`, [h.schema])).toBe(1);
   }, 60_000);

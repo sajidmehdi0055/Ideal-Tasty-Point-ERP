@@ -7,7 +7,7 @@ import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 
 /**
- * Mahir parity slice 1.8, migration 202612310060 (docs/engineering/mahir-1.8-discount-popup-contract.md 5 "Proof"),
+ * Mahir parity slice 1.8, migration 202612310090 (docs/engineering/mahir-1.8-discount-popup-contract.md 5 "Proof"),
  * on a disposable per-run schema: POS-5 discounts (direct and request-approved) made before; 1.8 stepped back (no 1.8
  * data: both CHECKs restored, a counter row refused) and applied again over them, the shipped grants applied again;
  * the widened CHECK accepts a counter row and still refuses a self-approval and a request without an approver; Down
@@ -17,7 +17,7 @@ const h = createHarness('mahir18up');
 const f = pos3(h);
 let m: Menu;
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-const MIGRATION = '202612310060_pos_counter_discount_approval';
+const MIGRATION = '202612310090_pos_counter_discount_approval';
 const url = () => process.env.TEST_DATABASE_URL!;
 const def = async (table: string, constraint: string) => (await h.admin.query<{ d: string }>(
   'SELECT pg_get_constraintdef(c.oid) AS d FROM pg_constraint c WHERE c.conrelid = $1::regclass AND c.conname = $2', [table, constraint])).rows[0]?.d ?? '';
