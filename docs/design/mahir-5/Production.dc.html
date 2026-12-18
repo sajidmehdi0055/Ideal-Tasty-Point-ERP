@@ -39,7 +39,7 @@ input,select{font-family:inherit}
 </div>
 </sc-for>
 </div>
-<div style="font-size:12px;color:#6c757d;line-height:1.5">Ghalat Finalized production ka ulta (reversal) reason ke saath, jaisa abhi batch entry mein hai: Kitchen usi din, baad mein Manager / Owner.</div>
+<div style="font-size:12px;color:#6c757d;line-height:1.5">Ek hi Production screen: upar Jagah (Store ya koi kitchen) aur tareeqa (Recipe se / Manual). Ghalat Finalized production ka ulta (reversal) reason ke saath, jaisa abhi batch entry mein hai: Kitchen usi din, baad mein Manager / Owner.</div>
 </section>
 <section style="flex:1;background:#fff;border:1px solid #e5e8ec;border-radius:12px;padding:18px;display:flex;flex-direction:column;gap:14px;min-width:0">
 <div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0;font-size:18px;font-weight:800">PRD-0142 · Draft</h2><span style="font-size:12px;color:#6c757d">Upper Kitchen login</span></div>
@@ -58,16 +58,16 @@ input,select{font-family:inherit}
 <tbody><sc-for list="{{ing}}" as="i" hint-placeholder-count="6"><tr><td style="padding:8px;border-bottom:1px solid #eef0f3;font-weight:600">{{i.item}}</td><td style="padding:8px;border-bottom:1px solid #eef0f3">{{i.plan}}</td><td style="padding:8px;border-bottom:1px solid #eef0f3"><input value="{{i.act}}" style="height:30px;width:110px;border:1px solid #d4d9df;border-radius:6px;padding:0 8px"></td><td style="padding:8px;border-bottom:1px solid #eef0f3;color:{{i.stFg}}">{{i.stock}}</td></tr></sc-for></tbody>
 </table>
 <div style="display:flex;gap:16px;align-items:flex-start;margin-top:auto">
-<div style="flex:1;font-size:13px;line-height:1.6;color:#495057"><b>Finalize</b> par: Biryani rice +39.5 kg; upar wala kacha maal usi jagah se kam (sawal Q-A). Kul cost Rs 8,090 · unit cost Rs 205 / kg.
-<div style="display:flex;gap:10px;margin-top:10px"><button style="height:44px;padding:0 16px;border:1px solid #d4d9df;background:#fff;border-radius:8px;font-weight:700">Save draft</button><button style="height:44px;padding:0 18px;border:0;background:#0b7a4b;color:#fff;border-radius:8px;font-weight:700">Finalize + label print</button></div></div>
-<div style="width:250px;border:1px dashed #6c757d;border-radius:6px;padding:12px;font-family:'Courier New',monospace;font-size:12px;line-height:1.5;background:#fff">
+<div style="flex:1;font-size:13px;line-height:1.6;color:#495057"><b>Finalize</b> par: Biryani rice +39.5 kg; upar wala kacha maal usi jagah se kam (aap ka faisla). Kul cost Rs 8,090 · unit cost Rs 205 / kg.
+<div style="display:flex;gap:10px;margin-top:10px"><button style="height:44px;padding:0 16px;border:1px solid #d4d9df;background:#fff;border-radius:8px;font-weight:700">Save draft</button><button style="height:44px;padding:0 18px;border:0;background:#0b7a4b;color:#fff;border-radius:8px;font-weight:700">Finalize</button></div></div>
+<div style="width:250px;opacity:.55;border:1px dashed #6c757d;border-radius:6px;padding:12px;font-family:'Courier New',monospace;font-size:12px;line-height:1.5;background:#fff">
 <div style="font-weight:700;font-size:14px">BIRYANI RICE</div>
 <div style="font-family:'Noto Nastaliq Urdu',serif;font-size:14px">بریانی چاول</div>
 <div>Batch: PRD-0142 · 39.5 kg</div>
 <div>Bana: 18-12-2026 10:30</div>
 <div style="font-weight:700">Use before: 18-12 18:30</div>
 <div>By: Upper Kitchen</div>
-<div style="font-size:11px;color:#6c757d;margin-top:4px">Expiry label (5.6), receipt printer par</div>
+<div style="font-size:11px;color:#6c757d;margin-top:4px">Expiry label: Settings mein on/off (abhi off)</div>
 </div>
 </div>
 </section>
@@ -76,12 +76,12 @@ input,select{font-family:inherit}
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
-  constructor(p){super(p);this.state={t:'DEPT'};}
+  constructor(p){super(p);this.state={t:'RECIPE'};}
   renderVals() {
-    const T={STORE:['Store production','Store mein banti cheez (jaise masala pees kar packet). Batch recipe se.'],DEPT:['Department production','Kitchen / department mein batch (jaise biryani rice, dough). Batch recipe se.'],RAW:['Raw production','Kacha maal se kacha maal, bina recipe: jaise 10 kg whole chicken se 7 kg boneless + 2.5 kg haddi. Andar aur bahar dono haath se.']};
+    const T={RECIPE:['Recipe se','Batch recipe se saamaan bhar jayega; "Kitna banana hai" ke hisaab se kam / zyada. Asal miqdar badal sakte hain.'],MANUAL:['Manual','Poori list khali; kitchen khud likhe kya kya kitna dala (jaise chicken kaat kar boneless + haddi).']};
     const types=Object.keys(T).map(k=>({label:T[k][0],pick:()=>this.setState({t:k}),bg:this.state.t===k?'#2f6fed':'#fff',fg:this.state.t===k?'#fff':'#495057',bd:this.state.t===k?'#2f6fed':'#d4d9df'}));
     const ok={sBg:'#e3f6ec',sFg:'#0b7a4b'},dr={sBg:'#fff2dc',sFg:'#a15c00'},rv={sBg:'#fde8e8',sFg:'#c0262d'};
-    const list=[['Biryani rice','39.5 kg','Department','Upper Kitchen','10:30','Draft',dr,'#f3f7ff'],['Pizza dough','60 ball','Department','Upper Kitchen','09:10','Finalized',ok,'#fff'],['Boneless chicken','7 kg','Raw','Store','08:40','Finalized',ok,'#fff'],['Biryani masala','2 kg','Store','Store','08:15','Finalized',ok,'#fff'],['Raita','30 cup','Department','Upper Kitchen','Kal','Reversed',rv,'#fff']].map(x=>({item:x[0],qty:x[1],type:x[2],loc:x[3],time:x[4],status:x[5],sBg:x[6].sBg,sFg:x[6].sFg,bg:x[7]}));
+    const list=[['Biryani rice','39.5 kg','Recipe','Upper Kitchen','10:30','Draft',dr,'#f3f7ff'],['Pizza dough','60 ball','Recipe','Upper Kitchen','09:10','Finalized',ok,'#fff'],['Boneless chicken','7 kg','Manual','Store','08:40','Finalized',ok,'#fff'],['Biryani masala','2 kg','Recipe','Store','08:15','Finalized',ok,'#fff'],['Raita','30 cup','Recipe','Upper Kitchen','Kal','Reversed',rv,'#fff']].map(x=>({item:x[0],qty:x[1],type:x[2],loc:x[3],time:x[4],status:x[5],sBg:x[6].sBg,sFg:x[6].sFg,bg:x[7]}));
     const ing=[['Basmati rice','16.32 kg','16.5','42 kg'],['Chicken yakhni','12 L','12','18 L'],['Cooking oil','2.4 L','2.4','9 L'],['Onion','6.6 kg','6.6','4 kg'],['Biryani masala','1 kg','1','2 kg'],['Salt','0.4 kg','0.4','5 kg']].map(x=>({item:x[0],plan:x[1],act:x[2],stock:x[3],stFg:x[0]==='Onion'?'#c0262d':'#495057'}));
     return {types,typeHelp:T[this.state.t][1],list,ing};
   }
