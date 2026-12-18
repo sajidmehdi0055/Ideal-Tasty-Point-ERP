@@ -119,6 +119,16 @@ export const reviewResolvedFacts = z.object({
   at,
 }).strict();
 
+/**
+ * Mahir 4.1 (contract 5.6, D-11): an item's store total crossed below its alert level. No quantity, no
+ * level (as `stock.went_negative`): the Reorder list shows them to people allowed to see stock.
+ */
+export const belowAlertFacts = z.object({
+  item_id: id,
+  item_code: z.string().min(1).max(40),
+  item_name: name,
+}).strict();
+
 /** Every Inventory event type with its record type and fact schema. */
 export const INVENTORY_EVENTS = {
   'requisition.approval_needed': { entityType: 'REQUISITION', facts: approvalNeededFacts },
@@ -126,6 +136,7 @@ export const INVENTORY_EVENTS = {
   'requisition.ready_to_send': { entityType: 'REQUISITION', facts: readyToSendFacts },
   'requisition.ready_resolved': { entityType: 'REQUISITION', facts: readyResolvedFacts },
   'stock.went_negative': { entityType: 'STOCK_POSITION', facts: wentNegativeFacts },
+  'stock.below_alert': { entityType: 'STOCK_POSITION', facts: belowAlertFacts },
   'transfer.excess_received': { entityType: 'TRANSFER', facts: excessReceivedFacts },
   'transfer.arrived': { entityType: 'TRANSFER', facts: transferArrivedFacts },
   'transfer.arrival_resolved': { entityType: 'TRANSFER', facts: arrivalResolvedFacts },
