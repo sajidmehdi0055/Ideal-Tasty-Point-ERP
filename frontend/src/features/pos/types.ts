@@ -946,3 +946,36 @@ export interface DepartmentCountState {
 }
 export interface DepartmentCounts { day_id: string; locations: DepartmentCountState[] }   // sorted by location name
 export type DayReportSection = 'sales' | 'payments' | 'shifts' | 'actions' | 'items' | 'outstanding';
+
+// --- Mahir 1.6: Hold / draft orders (docs/engineering/mahir-1.6-hold-drafts-contract.md 5.1 – 5.4) -------------
+/** 5.1 `DraftLine`: the `HistoryOrderLine` shape without `line_id` / `parent_line_id` (names and prices informational only, D-13). */
+export interface DraftLine {
+  line_kind: 'ITEM' | 'DEAL' | 'DEAL_PART';
+  menu_item_id: string;
+  /** null only on a DEAL. */
+  menu_item_size_id: string | null;
+  /** On a DEAL_PART, else null. */
+  deal_part_id: string | null;
+  item_name: string; size_name: string | null; quantity: number; unit_price: Money;
+  addons: { addon_id: string; name: string; unit_price: Money }[];
+  instruction: string | null;
+}
+/** 5.1: `POST /api/pos/drafts` body (D-7: no discount, no delivery charge change, no payment). */
+export interface HoldDraftBody {
+  pos_counter_id: string;
+  order_type: OrderType;
+  customer_id: string | null; customer_name: string | null; customer_phone: string | null;
+  delivery_address_id: string | null; delivery_address: string | null; delivery_area_id: string | null;
+  pos_table_id: string | null; waiter_id: string | null; covers: number | null;
+  order_reference: string | null; kitchen_remark: string | null; bill_remark: string | null;
+  lines: DraftLine[];
+}
+/** 5.4: the held cart (the 5.1 body without `pos_counter_id`, plus `v`). */
+export type DraftSnapshot = Omit<HoldDraftBody, 'pos_counter_id'> & { v: number };
+export type DraftStatus = 'OPEN' | 'RESUMED' | 'DISCARDED' | 'EXPIRED';
+/** 5.4 `PosDraft`. */
+export interface PosDraft {
+  id: string; pos_counter_id: string; counter_name: string; status: DraftStatus;
+  created_by_name: string; created_at: string; ended_by_name: string | null; ended_at: string | null;
+  snapshot: DraftSnapshot;
+}

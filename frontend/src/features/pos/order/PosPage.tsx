@@ -11,9 +11,9 @@ import { useCurrentUser } from '../../../lib/auth';
 import { can, NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { useExtraLiveTopics } from '../../notifications/NotificationsProvider';
 import { newIdempotencyKey } from '../../stock/receiving/idempotency';
-import { addOrderLines, createOrder, getCustomer, getPosStart } from '../api';
+import { addOrderLines, createOrder, discardDraft, getCustomer, getPosStart, holdDraft, lookupCustomers, resumeDraft } from '../api';
 import { readSellingMenu, useSellingMenu } from '../menu-cache';
-import { COVERS_RANGE_MESSAGE, describePosError, WAITER_TEXT } from '../messages';
+import { COVERS_RANGE_MESSAGE, describePosError, HOLD_TEXT, WAITER_TEXT } from '../messages';
 import type {
   AddLinesBody,
   CounterCustomer,
@@ -25,6 +25,7 @@ import type {
   HistoryOrder,
   Money,
   OrderType,
+  PosDraft,
   PosOrder,
   PosOrderRow,
   PosStart,
@@ -68,7 +69,10 @@ import {
 } from './cart';
 import { addressCartFields } from './AddressPopup';
 import { CartPanel, creditUsable, dineInCartLabel, type CartMode, type MarketCredit } from './CartPanel';
-import { repeatOrder } from './repeat-order';
+import { repeatNotice as repeatNoticeText, repeatOrder, type RepeatResult } from './repeat-order';
+import { draftCartFields, draftLines, toHoldBody } from './drafts';
+import { HoldOrdersDialog, type CartFirst } from './HoldOrdersDialog';
+import { useDrafts } from './use-drafts';
 import { CloseDayDialog, useStartDay } from './DayDialogs';
 import { DealSheet, type DealChoice } from './DealSheet';
 import { useHandOver } from './HandOver';
@@ -193,6 +197,11 @@ function PosScreen() {
     if (hello.fresh) reloadStart();
   });
 
+  // Mahir 1.6 (F-8, 5.5): the counter's held-order count, for a seller; a fresh connection reads start (and the list) again.
+  useExtraLiveTopics(canSell ? ['POS_DRAFT'] : [], hello => {
+    if (hello.fresh) reloadStart();
+  });
+
   // POS_ORDER on the app stream only while the Counter is open (9.5). A fresh connection caught nothing up: read again.
   useExtraLiveTopics(['POS_ORDER'], hello => {
     if (hello.fresh) reloadStart();
@@ -215,6 +224,16 @@ function PosScreen() {
   const [counterDialog, setCounterDialog] = useState(false);
   const mustChooseCounter = canSell && start !== null && counter === null;
   const payBlocked = !myShift ? 'Open your shift to take payments.' : null;
+  // Mahir 1.6 (F-5, D-3): this counter's held orders, read again on every start reload and on its live row.
+  const drafts = useDrafts(counter?.id ?? null, canSell, startToken);
+  const canSeeAllDrafts = can(user, 'pos.shift.manage');
+  const [holdOpen, setHoldOpen] = useState(false);
+  const [holding, setHolding] = useState(false);
+  const [draftBusy, setDraftBusy] = useState<string | null>(null);
+  /** The key of the current hold (7.1): kept until an answer, so a retry after a lost answer gives one held order. */
+  const holdKeyRef = useRef<{ key: string; body: string } | null>(null);
+  /** Bumped whenever the cart's customer changes: a saved customer read for a resumed order applies only to its own cart. */
+  const restoreSeq = useRef(0);
 
   // --- Cart ---------------------------------------------------------------------
   const [entries, setEntries] = useState<CartEntry[]>([]);
@@ -325,6 +344,7 @@ function PosScreen() {
   function changeCustomer(change: Partial<CustomerFields>) {
     // A new area takes its own charge: a charge changed for the old area does not carry over (14.2).
     if (change.areaId !== undefined && change.areaId !== customer.areaId) setChargeChange(null);
+    restoreSeq.current += 1;
     setCustomer(current => ({ ...current, ...change }));
     setCustomerErrors(current => {
       const next = { ...current };
@@ -360,13 +380,126 @@ function PosScreen() {
     // Car Service only while it is switched on (D-8).
     const carOff = order.order_type === 'CAR_SERVICE' && start?.car_service_enabled !== true;
     if (order.order_type !== 'DINE_IN' && !carOff && order.order_type !== orderType) changeOrderType(order.order_type);
-    const parts = [
-      result.changed > 0 ? `${result.changed} line${result.changed === 1 ? '' : 's'}: aaj ki qeemat pichle order se mukhtalif hai (line par nishan).` : null,
-      result.skipped.length > 0 ? `Aaj menu par nahi, chhor diya: ${result.skipped.join(', ')}.` : null,
-    ].filter((part): part is string => part !== null);
-    setRepeatNotice(parts.length > 0 ? parts.join(' ') : null);
+    setRepeatNotice(repeatNoticeText(result, 'order'));
     if (result.entries.length === 0) toast.error({ title: `Order #${order.order_number}: koi item aaj menu par nahi` });
     else toast.success({ title: `Order #${order.order_number} cart mein, aaj ki qeemat par` });
+  }
+
+  // --- Hold / Draft orders (Mahir 1.6, contract 7.1, 7.4, 7.5) ------------------------------------------
+  /** 7.1: the new order's cart goes on hold (D-6, D-7) and the cart is cleared; true when it was held. */
+  async function hold({ swap = false }: { swap?: boolean } = {}): Promise<boolean> {
+    if (!index || !counter || mode.kind !== 'NEW' || entries.length === 0 || sending || holding || failure) return false;
+    const body = toHoldBody({ counterId: counter.id, orderType, customer, remarks }, entries, index);
+    const bodyText = JSON.stringify(body);
+    if (!holdKeyRef.current || holdKeyRef.current.body !== bodyText) holdKeyRef.current = { key: newIdempotencyKey(), body: bodyText };
+    setHolding(true);
+    try {
+      await holdDraft(body, holdKeyRef.current.key);
+      holdKeyRef.current = null;
+      resetCart();
+      touched();
+      drafts.reload();
+      if (!swap) toast.success({ title: HOLD_TEXT.held });
+      return true;
+    } catch (error) {
+      // An answer was given: the next hold is a new request. Without an answer the key is kept for a safe retry.
+      if (!retryable(error)) holdKeyRef.current = null;
+      const code = error instanceof ApiError ? error.code : '';
+      if (code === 'NO_OPEN_DAY' || code === 'COUNTER_INACTIVE' || code === 'POS_COUNTER_NOT_FOUND') reloadStart();
+      toast.error({ title: HOLD_TEXT.holdFailed, detail: describePosError(error) });
+      return false;
+    } finally {
+      setHolding(false);
+    }
+  }
+
+  /** 7.4: the cart becomes the held order (lines at today's prices through "Dobara order"; no discount or charge change, D-7). */
+  function restoreDraft(draft: PosDraft): RepeatResult | null {
+    if (!index) return null;
+    const result = repeatOrder({ lines: draftLines(draft) }, index);
+    const fields = draftCartFields(draft.snapshot, start?.car_service_enabled === true);
+    resetCart();
+    changeEntries(() => result.entries);
+    setOrderType(fields.orderType);
+    setCustomer(fields.customer);
+    setRemarks(fields.remarks);
+    const notice = repeatNoticeText(result, 'hold');
+    setRepeatNotice(notice);
+    const wanted = fields.customerId;
+    if (wanted) {
+      // A saved customer is read again (gone or switched off: the id and saved address are dropped; name and phone stay).
+      const seq = (restoreSeq.current += 1);
+      const q = (fields.customer.phone || fields.customer.name).trim();
+      const read = canViewCustomers && q ? lookupCustomers(q).then(found => found.find(entry => entry.id === wanted && entry.active) ?? null) : Promise.resolve(null);
+      const apply = (found: CounterCustomer | null) => {
+        if (seq !== restoreSeq.current) return;
+        if (found) {
+          setCounterCustomer(found);
+          setCustomer(current => ({ ...current, customerId: found.id, addressId: found.addresses.some(entry => entry.id === current.addressId) ? (current.addressId ?? '') : '' }));
+          return;
+        }
+        setCustomer(current => ({ ...current, addressId: '' }));
+        setRepeatNotice(current => (current ? `${current} ${HOLD_TEXT.customerGone}` : HOLD_TEXT.customerGone));
+      };
+      read.then(apply, () => apply(null));
+    }
+    return result;
+  }
+
+  /** 7.4 "Wapas laayen": with lines in the cart, the cart is held (or cleared) first, as chosen in the window (D-9). */
+  async function resumeHeld(draft: PosDraft, cartFirst: CartFirst) {
+    if (mode.kind === 'ADD') {
+      toast.error({ title: HOLD_TEXT.addingRefused });
+      return;
+    }
+    if (!index || !counter || sending || holding || draftBusy) return;
+    setDraftBusy(draft.id);
+    try {
+      const swap = entries.length > 0 && cartFirst !== 'CLEAR';
+      if (swap && !(await hold({ swap: true }))) return;
+      let resumed: PosDraft;
+      try {
+        resumed = await resumeDraft(draft.id, counter.id);
+      } catch (error) {
+        refusedDraft(error);
+        toast.error({ title: HOLD_TEXT.resumeFailed, detail: describePosError(error) });
+        return;
+      }
+      drafts.drop(draft.id);
+      drafts.reload();
+      const result = restoreDraft(resumed);
+      setHoldOpen(false);
+      setView('SELL');
+      if (result && result.entries.length === 0) toast.error({ title: HOLD_TEXT.noneOnMenu });
+      else toast.success({ title: swap ? HOLD_TEXT.swapped : HOLD_TEXT.resumed });
+    } finally {
+      setDraftBusy(null);
+    }
+  }
+
+  /** 7.5 "Hatayen" (asked first in the window): the held order is removed; its record is kept on the server. */
+  async function discardHeld(draft: PosDraft): Promise<boolean> {
+    if (!counter || draftBusy) return false;
+    setDraftBusy(draft.id);
+    try {
+      await discardDraft(draft.id, counter.id);
+      drafts.drop(draft.id);
+      drafts.reload();
+      toast.success({ title: HOLD_TEXT.discarded });
+      return true;
+    } catch (error) {
+      refusedDraft(error);
+      toast.error({ title: HOLD_TEXT.discardFailed, detail: describePosError(error) });
+      return false;
+    } finally {
+      setDraftBusy(null);
+    }
+  }
+
+  /** 7.4: a held order that ended meanwhile (or is not found) — the list is read again. */
+  function refusedDraft(error: unknown) {
+    const code = error instanceof ApiError ? error.code : '';
+    if (code === 'DRAFT_NOT_OPEN' || code === 'POS_DRAFT_NOT_FOUND' || code === 'DRAFT_OTHER_COUNTER') drafts.reload();
   }
 
   function changeOrderType(type: OrderType) {
@@ -411,6 +544,7 @@ function PosScreen() {
     setRepeatNotice(null);
     setRemarks(NO_REMARKS);
     keyRef.current = null;
+    restoreSeq.current += 1;
   }
 
   /** Clear (Mahir slice 1.1 Must 7): a new order's cart starts again; while adding to a sent order only the lines go. */
@@ -851,56 +985,71 @@ function PosScreen() {
               ? { kitchen: mode.order.kitchen_remark ?? '', bill: mode.order.bill_remark ?? '', onOpen: () => setRemarksOpen(true) }
               : { ...remarks, onOpen: () => setRemarksOpen(true) }
           }
+          hold={canSell && mode.kind === 'NEW' ? { onClick: () => void hold(), busy: holding } : null}
         />
       </div>
     );
 
   const counterTabs = (
-    <div role="tablist" aria-label="Counter" className="flex shrink-0 gap-1.5">
-      {canSell ? (
+    <div className="flex shrink-0 gap-1.5">
+      <div role="tablist" aria-label="Counter" className="flex shrink-0 gap-1.5">
+        {canSell ? (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'SELL'}
+            onClick={() => setView('SELL')}
+            className={`min-h-10 whitespace-nowrap rounded-control border px-3 text-[14px] font-bold ${view === 'SELL' ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
+          >
+            {mode.kind === 'ADD' ? `Adding to ${orderHandle(mode.order)}` : 'New order'}
+          </button>
+        ) : null}
         <button
           type="button"
           role="tab"
-          aria-selected={view === 'SELL'}
-          onClick={() => setView('SELL')}
-          className={`min-h-10 whitespace-nowrap rounded-control border px-3 text-[14px] font-bold ${view === 'SELL' ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
-        >
-          {mode.kind === 'ADD' ? `Adding to ${orderHandle(mode.order)}` : 'New order'}
-        </button>
-      ) : null}
-      <button
-        type="button"
-        role="tab"
-        aria-selected={view === 'ORDERS'}
-        onClick={() => setView('ORDERS')}
-        data-highlighted={board.highlighted.size > 0 || undefined}
-        className={`min-h-10 whitespace-nowrap rounded-control border px-3 text-[14px] font-bold ${
-          view === 'ORDERS' ? 'border-action bg-action text-on-action' : board.highlighted.size > 0 ? 'border-success-600 bg-success-50 text-success-700' : 'border-line-strong bg-canvas text-ink'
-        }`}
-      >
-        Orders · {board.inKitchen.length} in kitchen · {board.ready.length} ready
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={view === 'HISTORY'}
-        onClick={() => setView('HISTORY')}
-        className={`min-h-10 whitespace-nowrap rounded-control border px-3 text-[14px] font-bold ${view === 'HISTORY' ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
-      >
-        Order history
-      </button>
-      {canViewRiders ? (
-        <button
-          type="button"
-          role="tab"
-          aria-selected={view === 'RIDERS'}
-          onClick={() => setView('RIDERS')}
-          data-testid="riders-tab"
+          aria-selected={view === 'ORDERS'}
+          onClick={() => setView('ORDERS')}
+          data-highlighted={board.highlighted.size > 0 || undefined}
           className={`min-h-10 whitespace-nowrap rounded-control border px-3 text-[14px] font-bold ${
-            view === 'RIDERS' ? 'border-action bg-action text-on-action' : riders.lateCount > 0 ? 'border-danger-600 bg-danger-50 text-danger-700' : 'border-line-strong bg-canvas text-ink'
+            view === 'ORDERS' ? 'border-action bg-action text-on-action' : board.highlighted.size > 0 ? 'border-success-600 bg-success-50 text-success-700' : 'border-line-strong bg-canvas text-ink'
           }`}
         >
-          Riders ({riders.outCount} out){riders.lateCount > 0 ? ` · ${riders.lateCount} late` : ''}
+          Orders · {board.inKitchen.length} in kitchen · {board.ready.length} ready
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === 'HISTORY'}
+          onClick={() => setView('HISTORY')}
+          className={`min-h-10 whitespace-nowrap rounded-control border px-3 text-[14px] font-bold ${view === 'HISTORY' ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
+        >
+          Order history
+        </button>
+        {canViewRiders ? (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'RIDERS'}
+            onClick={() => setView('RIDERS')}
+            data-testid="riders-tab"
+            className={`min-h-10 whitespace-nowrap rounded-control border px-3 text-[14px] font-bold ${
+              view === 'RIDERS' ? 'border-action bg-action text-on-action' : riders.lateCount > 0 ? 'border-danger-600 bg-danger-50 text-danger-700' : 'border-line-strong bg-canvas text-ink'
+            }`}
+          >
+            Riders ({riders.outCount} out){riders.lateCount > 0 ? ` · ${riders.lateCount} late` : ''}
+          </button>
+        ) : null}
+      </div>
+      {canSell ? (
+        // Mahir 1.6 (7.2): this counter's held orders, live; warning colours while any is held (design).
+        <button
+          type="button"
+          onClick={() => setHoldOpen(true)}
+          data-testid="hold-orders-button"
+          data-held={drafts.count > 0 || undefined}
+          className={`min-h-10 whitespace-nowrap rounded-control border border-warning-700 px-3 text-[14px] font-bold ${drafts.count > 0 ? 'bg-warning-50 text-warning-700' : 'bg-canvas text-ink'}`}
+        >
+          {HOLD_TEXT.headerButton(drafts.count)}
         </button>
       ) : null}
     </div>
@@ -1118,6 +1267,22 @@ function PosScreen() {
             }}
           />
         )
+      ) : null}
+
+      {holdOpen && canSell ? (
+        <HoldOrdersDialog
+          own={drafts.list}
+          onRetry={drafts.reload}
+          counterId={counter?.id ?? null}
+          canSeeAll={canSeeAllDrafts}
+          index={index}
+          tables={liveStart.tables}
+          cartLines={mode.kind === 'NEW' ? entries.length : 0}
+          busyId={draftBusy}
+          onResume={(draft, cartFirst) => void resumeHeld(draft, cartFirst)}
+          onDiscard={discardHeld}
+          onClose={() => setHoldOpen(false)}
+        />
       ) : null}
 
       {remarksOpen ? (
