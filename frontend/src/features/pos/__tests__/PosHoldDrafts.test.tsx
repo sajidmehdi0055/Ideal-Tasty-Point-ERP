@@ -175,10 +175,10 @@ describe('Mahir 1.6: cart ↔ held order (F-3, F-4)', () => {
   });
 
   it('repeatNotice keeps the 1.2 "Dobara order" text; null when nothing changed', () => {
-    expect(repeatNotice({ entries: [], changed: 2, skipped: ['Zinger Burger'] }, 'order')).toBe(
+    expect(repeatNotice({ entries: [], changed: 2, skipped: ['Zinger Burger'], ruleBroken: 0 }, 'order')).toBe(
       '2 lines: aaj ki qeemat pichle order se mukhtalif hai (line par nishan). Aaj menu par nahi, chhor diya: Zinger Burger.',
     );
-    expect(repeatNotice({ entries: [], changed: 0, skipped: [] }, 'order')).toBeNull();
+    expect(repeatNotice({ entries: [], changed: 0, skipped: [], ruleBroken: 0 }, 'order')).toBeNull();
   });
 
   it('draftCartFields: a Car Service draft comes back as Takeaway while Car Service is off; the saved customer id is apart', () => {

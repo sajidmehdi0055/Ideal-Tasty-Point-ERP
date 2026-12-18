@@ -3,19 +3,21 @@ import { Badge, Button, Modal } from '../../../design-system/components';
 import { formatMoney, formatRs, fromPaisa, paisaOf } from '../money';
 import type { ReadyNote, SellingDealPart, SellingItem } from '../types';
 import {
-  ADDONS_PER_LINE_MAX,
+  addonGroupCounts,
+  addonRulesMet,
+  canPickAddon,
   instructionError,
   LINE_QUANTITY_MAX,
   menuLineTotal,
-  offeredAddons,
   optionExtra,
   optionLabel,
   partNeeds,
+  pickAddon,
   type CartDealPartEntry,
   type MenuIndex,
 } from './cart';
 import { InstructionField } from './ItemSheet';
-import { Stepper, TouchButton, Urdu } from './shared';
+import { AddonGroupRuleLegend, Stepper, TouchButton, Urdu } from './shared';
 
 export interface DealChoice {
   quantity: number;
@@ -73,6 +75,8 @@ function fromEntries(entries: readonly CartDealPartEntry[]): Choices {
  * Mahir 3.2 (D-5): an option with an extra amount shows "+Rs 100"; the total
  * is the cart's own line total (cart.ts), extras included.
  * Mahir 1.5 (F-3): each instruction offers the active ready notes as tap buttons.
+ * Mahir 3.3 (D-3): a chosen option's add-ons are shown per group with its rule (per piece, as on the item window);
+ * "Add" also waits until every chosen option's groups are within their rules.
  */
 export function DealSheet({
   deal,
@@ -116,7 +120,11 @@ export function DealSheet({
       .map(state => instructionError(state.instruction))
       .filter((problem): problem is string => problem !== null),
   );
-  const complete = parts.length > 0 && parts.every(part => remaining(part) === 0) && instructionProblems.length === 0;
+  const groupsOf = (part: SellingDealPart, sizeId: string) => part.options.find(option => option.size_id === sizeId)?.addon_group_ids ?? [];
+  const rulesMet = parts.every(part =>
+    Object.entries(choices[part.id] ?? {}).every(([sizeId, state]) => state.quantity <= 0 || addonRulesMet(index, groupsOf(part, sizeId), state.addonIds)),
+  );
+  const complete = parts.length > 0 && parts.every(part => remaining(part) === 0) && instructionProblems.length === 0 && rulesMet;
 
   function chosen(): CartDealPartEntry[] {
     const entries: CartDealPartEntry[] = [];
@@ -183,7 +191,7 @@ export function DealSheet({
               )}
               {part.options.map(option => {
                 const state = choices[part.id]?.[option.size_id] ?? EMPTY;
-                const groups = offeredAddons(index, option.addon_group_ids);
+                const groups = addonGroupCounts(index, option.addon_group_ids, state.addonIds);
                 return (
                   <div key={option.size_id} className="flex flex-col gap-2 border-t border-line pt-2 first:border-t-0 first:pt-0">
                     {part.kind === 'CHOICE' ? (
@@ -201,31 +209,27 @@ export function DealSheet({
                         />
                       </div>
                     ) : null}
-                    {state.quantity > 0 && groups.length > 0 ? (
-                      <div className="flex flex-wrap gap-2">
-                        {groups.flatMap(({ addons }) =>
-                          addons.map(addon => (
-                            <TouchButton
-                              key={addon.id}
-                              pressed={state.addonIds.includes(addon.id)}
-                              label={`${optionLabel(option)}: ${addon.name} + ${formatMoney(addon.price)}`}
-                              onClick={() =>
-                                update(part.id, option.size_id, {
-                                  addonIds: state.addonIds.includes(addon.id)
-                                    ? state.addonIds.filter(id => id !== addon.id)
-                                    : state.addonIds.length >= ADDONS_PER_LINE_MAX
-                                      ? state.addonIds
-                                      : [...state.addonIds, addon.id],
-                                })
-                              }
-                            >
-                              {addon.name} <span className="font-normal tabular-nums">+{formatMoney(addon.price)}</span>
-                              {state.quantity > 1 ? <span className="font-normal"> ×{state.quantity}</span> : null}
-                            </TouchButton>
-                          )),
-                        )}
-                      </div>
-                    ) : null}
+                    {state.quantity > 0
+                      ? groups.map(({ group, addons, rule, chosen }) => (
+                          <fieldset key={group.id} className="flex flex-col gap-2" data-testid={`addon-group-${part.id}-${option.size_id}-${group.id}`}>
+                            <AddonGroupRuleLegend name={group.name} rule={rule} chosen={chosen} />
+                            <div className="flex flex-wrap gap-2">
+                              {addons.map(addon => (
+                                <TouchButton
+                                  key={addon.id}
+                                  pressed={state.addonIds.includes(addon.id)}
+                                  disabled={!canPickAddon(index, option.addon_group_ids, state.addonIds, addon.id)}
+                                  label={`${optionLabel(option)}: ${addon.name} + ${formatMoney(addon.price)}`}
+                                  onClick={() => update(part.id, option.size_id, { addonIds: pickAddon(index, option.addon_group_ids, state.addonIds, addon.id) })}
+                                >
+                                  {addon.name} <span className="font-normal tabular-nums">+{formatMoney(addon.price)}</span>
+                                  {state.quantity > 1 ? <span className="font-normal"> ×{state.quantity}</span> : null}
+                                </TouchButton>
+                              ))}
+                            </div>
+                          </fieldset>
+                        ))
+                      : null}
                     {state.quantity > 0 ? (
                       <InstructionField
                         label={`Instruction: ${optionLabel(option)}`}

@@ -264,6 +264,15 @@ export function describePosError(error: unknown): string {
       return `Some items in the cart can no longer be sold today. Remove the lines marked in red, then send again. ${suffix}`;
     case 'DEAL_CHOICE_INVALID':
       return `A deal in the cart no longer matches the menu (its parts changed). Remove it and add it again. ${suffix}`;
+    // Mahir 3.3 (mahir-3.3-addons-studio-contract.md D-1 … D-3).
+    case 'ADDON_RULE_BROKEN':
+      return `Kuch lines ke add-on group ka qaida (kam se kam / zyada se zyada) poora nahi. Laal line par tap karke add-on theek karein, phir bhejein. ${suffix}`;
+    case 'ADDON_GROUP_MIN_TOO_HIGH': {
+      const count = typeof error.details?.active_addon_count === 'number' ? error.details.active_addon_count : null;
+      return `Kam se kam utne hi ho sakte hain jitne is group mein chalu add-on hain${count !== null ? ` (abhi ${count})` : ''}. Pehle add-on barhayein ya "Kam se kam" kam karein. ${suffix}`;
+    }
+    case 'MENU_ITEM_INACTIVE':
+      return `Band (switched-off) item par add-on group nahi lag sakta. Pehle item chalu karein. ${suffix}`;
     case 'ORDER_DONE':
       return `This order is already Done and cannot change. ${suffix}`;
     case 'ORDER_NOT_READY':

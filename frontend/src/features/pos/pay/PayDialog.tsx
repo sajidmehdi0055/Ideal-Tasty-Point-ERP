@@ -128,6 +128,8 @@ const CART_ERRORS = new Set([
   'DELIVERY_CHARGE_CHANGED', 'DELIVERY_CHARGE_ABOVE_AREA', 'DELIVERY_AREA_INACTIVE', 'DELIVERY_AREA_NOT_FOUND',
   // Mahir 1.3 (6.1): Car Service was switched off meanwhile: the cart goes back to Takeaway.
   'ORDER_TYPE_OFF',
+  // Mahir 3.3 (D-3): a line's add-ons break a group rule: the cart marks the line.
+  'ADDON_RULE_BROKEN',
 ]);
 
 export function PayDialog(props: PayDialogProps) {
