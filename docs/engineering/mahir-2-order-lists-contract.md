@@ -1,6 +1,6 @@
 # Mahir parity Phase 2 — Order lists (slices 2.2 to 2.8) — contract
 
-Status: **DRAFT (Master), waiting for the owner's design OK and four answers.** No code until the owner OKs the design (project instructions). Screen list: [2.2-2.8-order-lists.md](../requirements/mahir-parity/2.2-2.8-order-lists.md). Design: "Order lists design (Phase 2)" https://claude.ai/artifact/E67HekegLm9gH7NBq2uAnC (copy in docs/design/order-lists-phase2/). Branch `feat/mahir-2-order-lists`. Parallel chats: Counter (1.6–1.11), KDS (2.1, `feat/mahir-2.1-kds-cards`), Menu, Stock, Recipe — their files are not touched.
+Status: **Design OK by the owner 2026-12-18 14:46 Asia/Karachi ("ok theik hashoro kro"); Part A in build. Part B waits for answers 1–3 (4 CONFIRMED).** No code until the owner OKs the design (project instructions). Screen list: [2.2-2.8-order-lists.md](../requirements/mahir-parity/2.2-2.8-order-lists.md). Design: "Order lists design (Phase 2)" https://claude.ai/artifact/E67HekegLm9gH7NBq2uAnC (copy in docs/design/order-lists-phase2/). Branch `feat/mahir-2-order-lists`. Parallel chats: Counter (1.6–1.11), KDS (2.1, `feat/mahir-2.1-kds-cards`), Menu, Stock, Recipe — their files are not touched.
 
 ## 1. Parts and build order
 
