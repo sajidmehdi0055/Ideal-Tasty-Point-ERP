@@ -29,6 +29,8 @@ import {
   canAdd,
   checkPlan,
   CREDIT_NOTE_MAX,
+  exactCashPlan,
+  formatPlain,
   initialPlan,
   paymentInput,
   quickTenders,
@@ -111,6 +113,12 @@ export interface PayDialogProps {
   onWatch: (orderId: string, request: CreditRequest | null, version: string | null) => void;
   print: (node: ReactNode) => void;
   onClose: () => void;
+  /**
+   * Mahir 1.7 (F-6, D-7, PKQ-113 option 1): "Cash & Send" — a cart's dialog opens with one Cash part of the whole
+   * bill and the amount given = the total, the focus on Pay; Enter (or a tap) confirms. Ignored for an order or
+   * in credit-only mode. (PKQ-113 option 2 would add an 'AUTO' value that pays without the confirmation.)
+   */
+  quick?: 'CONFIRM' | undefined;
 }
 
 const CART_ERRORS = new Set([
@@ -127,6 +135,8 @@ export function PayDialog(props: PayDialogProps) {
   const [target, setTarget] = useState<PayTarget>(props.target);
   const creditOnly = props.creditOnly ?? null;
   const creditMode = creditOnly !== null;
+  // Mahir 1.7 (F-6): only a cart's Pay & Send, never credit-only.
+  const quick = props.quick === 'CONFIRM' && props.target.kind === 'CART' && !creditMode;
   const offered = useMemo(
     () =>
       methods
@@ -190,7 +200,9 @@ export function PayDialog(props: PayDialogProps) {
     if (props.resume?.phase === 'waiting') return { ...props.resume };
     return target.kind === 'CART' ? { phase: 'form' } : { phase: 'loading' };
   });
-  const [parts, setPartsState] = useState<PartDraft[]>(() => (cartFigures ? planFor(cartFigures.total, creditCustomer) : []));
+  const [parts, setPartsState] = useState<PartDraft[]>(() =>
+    !cartFigures ? [] : quick ? exactCashPlan(cartFigures.total, offered) : planFor(cartFigures.total, creditCustomer),
+  );
   const [partErrors, setPartErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -708,6 +720,7 @@ export function PayDialog(props: PayDialogProps) {
         adding={adding}
         onAdding={setAdding}
         onParts={setParts}
+        focusPay={quick}
       />
     );
     footer = (
@@ -725,7 +738,15 @@ export function PayDialog(props: PayDialogProps) {
         <Button variant="secondary" onClick={onClose} disabled={sending}>
           Cancel
         </Button>
-        <Button onClick={() => pay()} loading={sending && !failure} disabled={!check.valid || failure !== null} className="min-h-12 px-6 text-[16px]!" aria-keyshortcuts="Enter">
+        <Button
+          onClick={() => pay()}
+          loading={sending && !failure}
+          disabled={!check.valid || failure !== null}
+          className="min-h-12 px-6 text-[16px]!"
+          aria-keyshortcuts="Enter"
+          // Mahir 1.7 (F-6): Cash & Send opens with the focus here, so Enter confirms.
+          data-autofocus={quick ? '' : undefined}
+        >
           {payLabel}
         </Button>
       </div>
@@ -844,6 +865,7 @@ function PlanForm({
   adding,
   onAdding,
   onParts,
+  focusPay = false,
 }: {
   figures: BillFigures | null;
   parts: PartDraft[];
@@ -854,6 +876,8 @@ function PlanForm({
   adding: boolean;
   onAdding: (adding: boolean) => void;
   onParts: (update: (current: PartDraft[]) => PartDraft[]) => void;
+  /** Mahir 1.7 (F-6): the Pay button takes the first focus (Cash & Send), not the amount given. */
+  focusPay?: boolean;
 }) {
   const single = parts.length === 1 ? parts[0] : undefined;
   const update = (key: string, change: Partial<PartDraft>) => onParts(current => current.map(part => (part.key === key ? { ...part, ...change } : part)));
@@ -891,7 +915,7 @@ function PlanForm({
                 check={check.parts[index]!}
                 serverProblem={partErrors[part.key] ?? null}
                 removable={parts.length > 1}
-                first={index === 0}
+                first={index === 0 && !focusPay}
                 onChange={change => update(part.key, change)}
                 onRemove={() =>
                   onParts(current => {
@@ -1066,13 +1090,6 @@ function PartRow({
       ) : null}
     </li>
   );
-}
-
-/** Paisa as typed text: 170000n → "1700", 170050n → "1700.50". */
-function formatPlain(paisa: bigint): string {
-  const whole = paisa / 100n;
-  const fraction = paisa % 100n;
-  return fraction === 0n ? whole.toString() : `${whole.toString()}.${fraction.toString().padStart(2, '0')}`;
 }
 
 function PaidPanel({ bill, already, onTap }: { bill: Bill; already: boolean; onTap: () => void }) {

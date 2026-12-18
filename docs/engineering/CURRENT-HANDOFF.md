@@ -1,8 +1,8 @@
-# Current Handoff — Mahir Phase 2 Part B order lists — fast-forwarded to main af4ddee
+# Current Handoff — Mahir slice 1.7 Quick Order, Send & Print, Cash & Send — fast-forwarded to main 71065d2
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-18 (Mahir Phase 2 Part B order lists, af4ddee)._
+_Updated by the Master after every merge. Last update: 2026-12-18 (Mahir slice 1.7 Quick Order, 71065d2)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -36,6 +36,9 @@ _Updated by the Master after every merge. Last update: 2026-12-18 (Mahir Phase 2
 
 - **Mahir Phase 2 Part B order lists (2.4, 2.5, 2.8)** (af4ddee, 2026-12-18): Counter tabs + Due orders (customer.view + pos.order.view) and Dispatcher (pos.rider.view). Due orders: 5 cards, Customer / Order type / Customer type wise, aging summary, customer ledger, "Paisay lo" = existing collection (display rule DEFAULT Master: collections count against the oldest credit bills first; owner may change). Dispatcher: rider cards with OT / Ready / Out / Delivered / Back / Round times, late, call (tel:) and WhatsApp (wa.me link only, no API), Bill / Slip, Delivered, Wapas, waiting list with Rider out. New **Delivered** step (owner CONFIRMED "Haan, Delivered button"): POST /api/pos/rider-handovers/:id/delivered (pos.delivery.handover, idempotent, once, only while OUT, time by the database, no money change); migration 202612300010_pos_rider_delivered (+Down refuses with data). Done orders Action menu: Item history (GET /orders/:id/history), Refund (existing, paid only), Edit order and Cancel items only before payment (owner CONFIRMED "Sirf payment se pehle"). Owner answers: export CONFIRMED "CSV (Excel) + Print/PDF"; Mark as unpaid first "Haan, manager approval se", then, told it needs the PKQ-27 paid-bill rule changed, picked "Abhi nahi, refund + naya order" → **not built** (14:26 UTC). PKQ rows for these answers to be added to OWNER-QUESTIONS.md by the next order-lists branch.
 
+- **Mahir slice 1.7 Quick Order, Send & Print, Cash & Send** (71065d2, 2026-12-18): "Send without payment" renamed **Quick Order** (Ctrl+Enter) on every order type, unpaid, no print at the counter (auto token slip removed); **Market Delivery may be sent unpaid** (migration 202612300020 drops the 1.3 deferred check; customer required + credit-allowed; payment later only as one CREDIT part; rider only after charged); **Send & Print** (Ctrl+Shift+Enter) sends and prints the customer's unpaid bill (not on Market Delivery); **Cash & Send** (F9, Takeaway / Car Service) opens Pay & Send with exact cash prefilled, Enter confirms. Send / Pay & Send guarded while a failed send waits for Retry. PKQ-113 CONFIRMED (owner's words; Delivery keeps customer + address). No kitchen printer yet (R-27, Phase 11). Contract docs/engineering/mahir-1.7-place-order-contract.md.
+- Owner 2026-12-18 18:14: Counter screen not yet fully Mahir-like; **pause new Counter work** (1.8 frontend, 1.9–1.11) until he says; small issues later; no duplicate code. Slice 1.8 backend is built on branch feat/mahir-1.8-discount-popup (d27346b, migration 202612280010 must be renumbered, not reviewed). Duplicate-code audit done (report in thread "Build Mahir-style Counter (Phase 1)"): main items — old Done tab vs new Done orders, draft-schemas repeats order-schemas helpers, KDS ticketTitle "Table Table 3", a few unused messages / helpers.
+
 **Built, in final review / waiting to merge:** nothing.
 
 **Next (parallel chats, no fixed limit — PKQ-106, 2026-12-18; order = ERP-ROADMAP section 4a):** threads running: Counter (Phase 1, 1.7 next), Order lists (Phase 2 done: 2.2–2.8; small follow-ups only), Menu (Phase 3, 3.2 deal wizard next), Stock and purchase (Phase 4), Recipes and wastage (Phase 5: 5.1 done; next 5.3 batch recipe, 5.4 production, 5.5 wastage, then 5.2 tools and 5.6 label setting); held: Phases 6–12.
@@ -52,6 +55,23 @@ _Updated by the Master after every merge. Last update: 2026-12-18 (Mahir Phase 2
 
 ---
 
+Date: 2026-12-18. Branch `feat/mahir-1.7-place-order` (+ `-fe`, `-fe2`). Authority: ERP-ROADMAP 4a 1.7, PKQ-113. Main merged in four times (menu 3.1, recipes 5.1, order lists A and B); migration renumbered each time, last 202612300020.
+
+## Verification
+
+Node 24, disposable PostgreSQL 16. Final head 71065d2: backend full 127 files / 2098, frontend full 1635, typecheck / lint / build both sides (implementer after the last main merge).
+
+## Independent review
+
+Money gate, two reviewers: first build d6472d4 QA PASS WITH NOTES + Security PASS; F9 guard fix re-check PASS; PKQ-113 rework e8f79df QA PASS WITH NOTES (4 mutations) + Security PASS; re-checks after each main merge PASS (ed2f982, c2618ad, 71065d2). Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- Market Delivery Down migration refuses while any unpaid Market Delivery order exists (also cancelled ones).
+- assertMarketDeliveryPlan accepts zero parts (pre-existing; DB trigger guards every payment row).
+- No running-app screenshots of 1.7.
+
+## Previous handoff — Mahir Phase 2 Part B order lists — fast-forwarded to main af4ddee
 Date: 2026-12-18. Branch `feat/mahir-2-order-lists` (backend 0de5f13 → frontend c52d7a9 → main merges 70d5442 (3.1) and af4ddee (5.1), migration renumbered 202612280010 → 202612290010 → 202612300010). Authority: ERP-ROADMAP 4a Phase 2; owner answers in the contract section 5.
 
 ## What
@@ -71,24 +91,3 @@ Money: separate QA (PASS WITH NOTES, 7 mutation checks; backend unit 1193, integ
 - Flaky regex tests in pos-approvals-postgres.test.ts (:173, :407) match random ids; fix with anchored regex.
 - Any local DB that ran the branch's old migration names (202612280010 / 202612290010 _pos_rider_delivered) needs reset; never touch erp_local without owner approval.
 - No running-app screenshots; owner to check on the test copy (needs the new migration there, owner approval).
-
-## Previous handoff — Mahir slice 5.1 packing by order type — fast-forwarded to main 2f6bbfc
-
-Date: 2026-12-18. Branch `feat/mahir-5-recipe-production` (docs bdfb3f0 … db429b0 → build 8ff979a → main merge 2bbab00 → DATABASE.md 2f6bbfc). Authority: ERP-ROADMAP 4a Phase 5; owner design OK "ok start" 2026-12-18 17:13 Asia/Karachi. Merge under AGENTS.md by the Master.
-
-## What
-
-- Backend: migration 202612290010_inventory_recipe_line_order_types.sql (+Down, refuses with limited lines), runtime grant INSERT (order_types), recipe domain / repository / SQL (order_types, sameLines, diff before/after_order_types), SaleConsumeInput.orderType from pos_order (server side), pg-stock-from-sales filter.
-- Frontend: features/recipes OrderTypePicker.tsx, line-order-types.ts (labels reused from features/pos/order-types), editor column, review diff.
-- Docs: Phase 5 screen list, design copy docs/design/mahir-5/, contract 5.1, PKQ-110..112.
-
-## Verification and review
-
-Node 24, throwaway PostgreSQL 16. 8ff979a: backend unit 1189, integration 843/843, frontend 1564/1564, typecheck / lint / build. Combined QA + Security (not money) PASS WITH NOTES on 8ff979a (3 mutation checks caught). After main merge, 2f6bbfc: backend unit 1198, integration full 855/855, frontend 1582; combined re-check PASS on 2f6bbfc. Reviewers are Claude too (same provider).
-
-## Notes / later
-
-- NIT: stock is taken by the order type at Ready; an order-type change after Ready does not recalculate (PKQ-100 behaviour).
-- Frontend sorts order types in POS order, backend in "C" order; all comparisons sort first.
-- Full backend integration suite now takes about 22 minutes.
-- Owner to check on the test copy (needs migration 202612290010 there, owner approval).

@@ -129,7 +129,7 @@ describe('Mahir 1.1: the cart (Must 4–7)', () => {
     expect(middle).toContainElement(within(cart()).getByLabelText(/^Delivery area/));
     expect(middle).not.toContainElement(within(cart()).getByLabelText('Customer naam ya phone'));
     expect(middle).not.toContainElement(screen.getByTestId('cart-total'));
-    expect(middle).not.toContainElement(within(cart()).getByRole('button', { name: 'Send to kitchen' }));
+    expect(middle).not.toContainElement(within(cart()).getByRole('button', { name: 'Quick Order' }));
   });
 
   it('Clear empties the cart and starts the order again (nothing is sent)', async () => {
@@ -199,7 +199,7 @@ describe('Mahir 1.1: the cart (Must 4–7)', () => {
     stubCounterApi({ 'POST /api/pos/orders': () => { throw new TypeError('Failed to fetch'); } });
     const { user } = await openCounter();
     await addPepsi(user);
-    await user.click(screen.getByRole('button', { name: /^(Send to kitchen|Send without payment)$/ }));
+    await user.click(screen.getByRole('button', { name: 'Quick Order' }));
     expect(await screen.findByRole('button', { name: 'Retry sending' })).toBeInTheDocument();
     expect(within(cart()).getByRole('button', { name: 'Clear' })).toBeDisabled();
   });
