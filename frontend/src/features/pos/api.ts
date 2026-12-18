@@ -88,6 +88,7 @@ import type {
   AddonGroupInput,
   AddonGroupPatch,
   AddonGroupRow,
+  AddonGroupStudioInput,
   AddonInput,
   AddonPatch,
   BusinessDay,
@@ -247,6 +248,10 @@ export function createAddonGroup(body: AddonGroupInput): Promise<Saved<AddonGrou
 }
 export function updateAddonGroup(groupId: string, body: AddonGroupPatch): Promise<Saved<AddonGroupRow>> {
   return write<AddonGroupRow>('PATCH', `/api/pos/menu/addon-groups/${id(groupId)}`, body);
+}
+/** Mahir 3.3 (D-2): the add-on studio's one Save (rule + the items that offer the group). */
+export function saveAddonGroupStudio(groupId: string, body: AddonGroupStudioInput): Promise<Saved<AddonGroupRow>> {
+  return write<AddonGroupRow>('PUT', `/api/pos/menu/addon-groups/${id(groupId)}/studio`, body);
 }
 export function createAddon(groupId: string, body: AddonInput): Promise<Saved<AddonGroupRow>> {
   return write<AddonGroupRow>('POST', `/api/pos/menu/addon-groups/${id(groupId)}/addons`, body);

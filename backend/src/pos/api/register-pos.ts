@@ -109,6 +109,8 @@ export function registerPosRoutes(app: FastifyInstance, repository: PosRepositor
     reply.code(201).send(versioned(reply, await menu.createAddonGroup(request.body, await auth(request)))));
   app.patch<IdParams>('/api/pos/menu/addon-groups/:id', async (request, reply) =>
     versioned(reply, await menu.updateAddonGroup(request.params.id, request.body, await auth(request))));
+  app.put<IdParams>('/api/pos/menu/addon-groups/:id/studio', async (request, reply) =>
+    versioned(reply, await menu.saveAddonGroupStudio(request.params.id, request.body, await auth(request))));
   app.post<IdParams>('/api/pos/menu/addon-groups/:id/addons', async (request, reply) =>
     reply.code(201).send(versioned(reply, await menu.addAddon(request.params.id, request.body, await auth(request)))));
   app.patch<{ Params: { id: string; addonId: string } }>('/api/pos/menu/addon-groups/:id/addons/:addonId', async (request, reply) =>

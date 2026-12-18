@@ -30,8 +30,10 @@ export interface MenuDealRow {
 export interface MenuPartRow {
   id: string; deal_item_id: string; label: string; quantity: number; kind: 'FIXED' | 'CHOICE'; option_size_ids: string[]; option_extra_prices: string[];
 }
-/** An add-on, with the items that offer it now (active add-on, active group, active link). */
-export interface MenuAddonRow { id: string; name: string; name_ur: string | null; price: string; offered_by: string[] }
+/** An add-on, its group, and the items that offer it now (active add-on, active group, active link). */
+export interface MenuAddonRow { id: string; name: string; name_ur: string | null; price: string; addon_group_id: string; offered_by: string[] }
+/** Mahir 3.3 (D-1, D-3): the min / max rule of a group an item offers now (only groups with a rule). */
+export interface MenuGroupRule { addon_group_id: string; min_select: number; max_select: number | null }
 
 export interface MenuSnapshot {
   version: string;
@@ -39,6 +41,8 @@ export interface MenuSnapshot {
   deals: Map<string, MenuDealRow>;
   parts: Map<string, MenuPartRow[]>;
   addons: Map<string, MenuAddonRow>;
+  /** By item id: the rules of the groups the item offers now (Mahir 3.3). */
+  groupRules: Map<string, MenuGroupRule[]>;
 }
 
 /** What the menu read needs: every size, deal and add-on id the cart names. */
@@ -77,6 +81,7 @@ type UnavailableReason = 'INACTIVE' | 'NOT_AVAILABLE' | 'DEPARTMENT_INACTIVE' | 
 interface Unavailable { line_index: number; part_index?: number; menu_item_id: string; size_id?: string; addon_id?: string; reason: UnavailableReason }
 type DealReason = 'UNKNOWN_PART' | 'NOT_AN_OPTION' | 'MISSING_PART' | 'QUANTITY_MISMATCH';
 interface DealProblem { line_index: number; part_id?: string; reason: DealReason }
+interface RuleBroken { line_index: number; part_index?: number; addon_group_id: string; min_select: number; max_select: number | null; chosen: number }
 
 function sizeReason(size: MenuSizeRow): UnavailableReason | null {
   if (!size.item_active) return 'INACTIVE';
@@ -95,8 +100,10 @@ function invalid(path: (string | number)[], message: string): z.ZodError {
  * Checks the cart against the menu and builds its lines, in the order of 6.5:
  * unknown ids (404 MENU_ITEM_NOT_FOUND) and wrong kinds (400), then every size
  * / deal / part / add-on still offered (409 ITEM_NOT_AVAILABLE), then the deal
- * structure (409 DEAL_CHOICE_INVALID), then every line total and the total
- * from the menu compared with what the screen showed (409 MENU_CHANGED).
+ * structure (409 DEAL_CHOICE_INVALID), then every add-on group rule of an
+ * ITEM line and of each deal part choice (409 ADDON_RULE_BROKEN, Mahir 3.3
+ * D-3), then every line total and the total from the menu compared with what
+ * the screen showed (409 MENU_CHANGED).
  */
 export function buildCart(
   lines: readonly CartLine[], menu: MenuSnapshot, shown: { expectedTotal: string; totalField: 'expected_total' | 'expected_batch_total' },
@@ -175,6 +182,28 @@ export function buildCart(
     }
   });
   if (problems.length > 0) throw new AppError(409, 'DEAL_CHOICE_INVALID', 'A deal of the cart does not match its parts', { lines: problems });
+
+  // Mahir 3.3 (D-3, 5): per line (per deal part choice: each piece has the same add-ons), every group the item offers
+  // with a rule: the number of its add-ons chosen is within min … max. Every chosen add-on is offered by the item here.
+  const broken: RuleBroken[] = [];
+  const checkRules = (lineIndex: number, partIndex: number | undefined, itemId: string, addonIds: readonly string[]) => {
+    for (const rule of menu.groupRules.get(itemId) ?? []) {
+      const chosen = addonIds.filter(addonId => menu.addons.get(addonId)!.addon_group_id === rule.addon_group_id).length;
+      if (chosen < rule.min_select || (rule.max_select !== null && chosen > rule.max_select)) {
+        broken.push({ line_index: lineIndex, ...(partIndex === undefined ? {} : { part_index: partIndex }), addon_group_id: rule.addon_group_id,
+          min_select: rule.min_select, max_select: rule.max_select, chosen });
+      }
+    }
+  };
+  lines.forEach((line, index) => {
+    if (line.kind === 'ITEM') checkRules(index, undefined, menu.sizes.get(line.size_id)!.item_id, line.addon_ids ?? []);
+    else line.parts.forEach((choice, partIndex) => checkRules(index, partIndex, menu.sizes.get(choice.size_id)!.item_id, choice.addon_ids ?? []));
+  });
+  if (broken.length > 0) {
+    throw new AppError(409, 'ADDON_RULE_BROKEN', 'Some lines do not follow their add-on group rules (at least / at most)', {
+      menu_version: menu.version, lines: broken,
+    });
+  }
 
   const built: BuiltLine[] = [];
   const addonsOf = (ids: readonly string[]): { addons: BuiltAddon[]; total: bigint } => {

@@ -65,7 +65,7 @@ afterAll(() => h.tearDown());
 describe('migration (contract 2)', () => {
   it('is the latest; Down without batch recipes removes only 5.3 and keeps RCP-1 / 5.1 data; Up again; a re-run is a no-op', async () => {
     const latest = async () => (await h.admin.query('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 1')).rows[0].name;
-    // Later slices (e.g. Mahir 4.1) are rolled back first so the Down targets 5.3 itself.
+    // Later slices (e.g. Mahir 4.1, 3.3) are rolled back first so the Down targets 5.3 itself.
     await runAuthoritativeMigrateDownTo(process.env.TEST_DATABASE_URL!, h.schema, MIGRATION);
     expect(await latest()).toBe(MIGRATION);
     const menuRows = async () => (await h.admin.query(

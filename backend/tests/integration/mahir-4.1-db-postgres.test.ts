@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { Pool, type PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness } from './helpers/pos2-harness.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { insertOwnerOnOldSchema } from './helpers/old-schema-owner.js';
 
@@ -48,7 +48,10 @@ describe('upgrade from main\'s head, START rows, re-run, Down (real PostgreSQL)'
   const startRows = async () => (await q(
     `SELECT h.item_id::text, h.avg_after::text, h.stock_before::text, h.purchase_record_id::text, c.avg_cost::text AS current
      FROM item_cost_history h JOIN item_cost c ON c.last_history_id = h.id WHERE h.source = 'START' ORDER BY h.item_id`)).rows;
+  // Later slices (e.g. Mahir 3.3) are rolled back first so each Down targets 4.1 itself.
+  const downTo41 = () => runAuthoritativeMigrateDownTo(connectionString, schema, '202612310040_inventory_prices_levels');
   const downRefused = async (pattern: RegExp) => {
+    await downTo41();
     await expect(runAuthoritativeMigrateDown(connectionString, schema)).rejects.toThrow(pattern);
     expect(await n(`SELECT count(*) AS n FROM pgmigrations WHERE name = '202612310040_inventory_prices_levels'`)).toBe(1);
   };
@@ -137,6 +140,7 @@ describe('upgrade from main\'s head, START rows, re-run, Down (real PostgreSQL)'
 
   it('Down works without 4.1 data (START rows are derived) and Up gives the same averages', async () => {
     const before = (await startRows()).map(r => [r.item_id, r.avg_after, r.stock_before]);
+    await downTo41();
     await runAuthoritativeMigrateDown(connectionString, schema);
     expect(await n(`SELECT count(*) AS n FROM information_schema.tables WHERE table_schema = $1 AND table_name LIKE 'item_c%'`, [schema])).toBe(0);
     expect(await n(`SELECT count(*) AS n FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'item_master'
@@ -174,6 +178,7 @@ describe('upgrade from main\'s head, START rows, re-run, Down (real PostgreSQL)'
     await downRefused(/stock-low notifications exist/);
     await tx(c => c.query(`DELETE FROM outbox_event WHERE event_type = 'stock.below_alert'`).then(() => undefined), true);
 
+    await downTo41();
     await runAuthoritativeMigrateDown(connectionString, schema);
     await runAuthoritativeMigrate(connectionString, schema);
   }, 180_000);

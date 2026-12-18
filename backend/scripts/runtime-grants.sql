@@ -496,3 +496,7 @@ GRANT INSERT (id, branch_id, item_id, source, goods_receipt_line_id, purchase_re
 GRANT INSERT (item_id, branch_id, below_alert), UPDATE (below_alert, changed_at) ON item_stock_alert TO :"runtime_role";
 -- Branch stock (D-1, D-13) adds the open in-transit quantity through this one function.
 GRANT EXECUTE ON FUNCTION inventory_item_in_transit(uuid) TO :"runtime_role";
+-- Mahir parity slice 3.3 (migration 202612310050_addon_group_rules,
+-- docs/engineering/mahir-3.3-addons-studio-contract.md D-1, 3). An add-on
+-- group's min / max rule is an editable column (menu.manage; audited).
+GRANT INSERT (min_select, max_select), UPDATE (min_select, max_select) ON menu_addon_group TO :"runtime_role";

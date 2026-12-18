@@ -7,7 +7,7 @@ import type { CounterCustomer, CustomerAddress, CustomerRow, DeliveryArea, Histo
 import { addressCartFields, addressOption, AddressPopup } from './AddressPopup';
 import { CustomerHistoryPopup, CustomerStatsRow } from './CustomerHistory';
 import { CustomerQuickAdd, CustomerSearch, looksLikePhone } from './CustomerQuickAdd';
-import { ADDRESS_MAX, LINE_QUANTITY_MAX, type CustomerErrors, type CustomerFields, type EntryView } from './cart';
+import { ADDRESS_MAX, ENTRY_PROBLEM_TEXT, LINE_QUANTITY_MAX, type CustomerErrors, type CustomerFields, type EntryView } from './cart';
 import { HOLD_TEXT, PLACE_TEXT, REMARKS_TEXT } from '../messages';
 import { ORDER_TYPE_LABELS, orderLabel, Stepper, Urdu } from './shared';
 
@@ -499,9 +499,7 @@ function CartLineRow({
   onRemove: () => void;
   onEdit: () => void;
 }) {
-  const problem =
-    serverProblem ??
-    (view.problem === 'NOT_AVAILABLE' ? 'Not available today' : view.problem === 'DEAL_CHANGED' ? 'This deal changed on the menu — remove it and add it again' : null);
+  const problem = serverProblem ?? (view.problem ? ENTRY_PROBLEM_TEXT[view.problem] : null);
   return (
     <li className={`flex flex-col gap-1 py-2 ${problem ? 'rounded-control bg-danger-50 px-2' : ''}`} data-testid={`cart-line-${view.entry.key}`} data-problem={problem ? 'true' : undefined}>
       <div className="flex items-center gap-2">

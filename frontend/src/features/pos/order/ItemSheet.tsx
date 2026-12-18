@@ -3,17 +3,19 @@ import { Button, Modal } from '../../../design-system/components';
 import { formatMoney, fromPaisa, toPaisa } from '../money';
 import type { ReadyNote, SellingItem } from '../types';
 import {
-  ADDONS_PER_LINE_MAX,
+  addonGroupCounts,
+  addonRulesMet,
+  canPickAddon,
   INSTRUCTION_MAX_LENGTH,
   instructionError,
   LINE_QUANTITY_MAX,
-  offeredAddons,
+  pickAddon,
   remarkHasNote,
   toggleReadyNote,
   type CartItemEntry,
   type MenuIndex,
 } from './cart';
-import { Stepper, TouchButton, Urdu } from './shared';
+import { AddonGroupRuleLegend, Stepper, TouchButton, Urdu } from './shared';
 
 export type ItemChoice = Pick<CartItemEntry, 'sizeId' | 'addonIds' | 'instruction' | 'quantity'>;
 
@@ -22,6 +24,8 @@ export type ItemChoice = Pick<CartItemEntry, 'sizeId' | 'addonIds' | 'instructio
  * add-on chips (each once, price shown), instruction (≤ 140, plain text),
  * quantity stepper, "Add". No request: everything comes from the cached menu.
  * Mahir 1.5 (F-3): the active ready notes as tap buttons above the instruction.
+ * Mahir 3.3 (D-3): each add-on group shows its rule ("lazmi" when min ≥ 1); a group at its max takes no more
+ * ticks; "Add" waits until every group is within its rule (cart.ts `addonRulesMet`, the server's check).
  */
 export function ItemSheet({
   item,
@@ -45,7 +49,8 @@ export function ItemSheet({
   const [instruction, setInstruction] = useState(initial?.instruction ?? '');
   const [quantity, setQuantity] = useState(initial?.quantity ?? 1);
   const [touched, setTouched] = useState(false);
-  const groups = offeredAddons(index, item.addon_group_ids);
+  const groups = addonGroupCounts(index, item.addon_group_ids, addonIds);
+  const rulesMet = addonRulesMet(index, item.addon_group_ids, addonIds);
   const size = item.sizes.find(candidate => candidate.id === sizeId);
   const instructionProblem = instructionError(instruction);
 
@@ -54,12 +59,12 @@ export function ItemSheet({
   const total = fromPaisa(unit * BigInt(quantity));
 
   function toggleAddon(id: string) {
-    setAddonIds(current => (current.includes(id) ? current.filter(other => other !== id) : current.length >= ADDONS_PER_LINE_MAX ? current : [...current, id]));
+    setAddonIds(current => pickAddon(index, item.addon_group_ids, current, id));
   }
 
   function submit() {
     setTouched(true);
-    if (!size || instructionProblem) return;
+    if (!size || instructionProblem || !rulesMet) return;
     onAdd({ sizeId, addonIds, instruction: instruction.trim(), quantity });
   }
 
@@ -77,7 +82,7 @@ export function ItemSheet({
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={submit} disabled={!size}>
+          <Button onClick={submit} disabled={!size || !rulesMet}>
             {initial ? 'Save line' : 'Add'}
           </Button>
         </>
@@ -110,12 +115,18 @@ export function ItemSheet({
             ) : null}
           </fieldset>
         ) : null}
-        {groups.map(({ group, addons }) => (
-          <fieldset key={group.id} className="flex flex-col gap-2">
-            <legend className="mb-1 text-[13px] font-semibold text-ink">{group.name}</legend>
+        {groups.map(({ group, addons, rule, chosen }) => (
+          <fieldset key={group.id} className="flex flex-col gap-2" data-testid={`addon-group-${group.id}`}>
+            <AddonGroupRuleLegend name={group.name} rule={rule} chosen={chosen} />
             <div className="flex flex-wrap gap-2">
               {addons.map(addon => (
-                <TouchButton key={addon.id} pressed={addonIds.includes(addon.id)} onClick={() => toggleAddon(addon.id)} label={`${addon.name} + ${formatMoney(addon.price)}`}>
+                <TouchButton
+                  key={addon.id}
+                  pressed={addonIds.includes(addon.id)}
+                  disabled={!canPickAddon(index, item.addon_group_ids, addonIds, addon.id)}
+                  onClick={() => toggleAddon(addon.id)}
+                  label={`${addon.name} + ${formatMoney(addon.price)}`}
+                >
                   {addon.name} <span className="font-normal tabular-nums">+{formatMoney(addon.price)}</span>
                   <Urdu className="block text-[12.5px] font-normal">{addon.name_ur}</Urdu>
                 </TouchButton>
