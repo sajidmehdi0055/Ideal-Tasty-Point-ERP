@@ -12,7 +12,7 @@ import { nodeId } from '../node.js';
  * RECIPE_CHANGE: RCP-1 recipe change approvals (rcp-1-prd-0-contract.md 10, migration 202612160030 part 8); entity id = the version id.
  */
 /** POS-5 (pos-5-contract.md 11, migration 202612200010 part 14): approval requests, the day close, write-offs, card refunded in cash. */
-/** WASTAGE: Mahir 5.5 wastage approvals (mahir-5.5-wastage-contract.md 4, migration 202612310060 part 8); entity id = the entry id. */
+/** WASTAGE: Mahir 5.5 wastage approvals (mahir-5.5-wastage-contract.md 4, migration 202612310070 part 8); entity id = the entry id. */
 export const ENTITY_TYPES = [
   'REQUISITION', 'TRANSFER', 'COUNT', 'STOCK_POSITION', 'POS_CREDIT_REQUEST', 'POS_RIDER_HANDOVER', 'RECIPE_CHANGE',
   'POS_APPROVAL_REQUEST', 'POS_BUSINESS_DAY', 'POS_RIDER_WRITEOFF', 'POS_REFUND', 'WASTAGE',

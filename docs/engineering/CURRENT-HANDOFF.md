@@ -1,8 +1,8 @@
-# Current Handoff — Duplicate-code cleanup (old Done tab removed) — fast-forwarded to main 47b19d1
+# Current Handoff — Mahir slice 3.3a deal cancel includes parts' add-ons (PKQ-115) — fast-forwarded to main 1e6dfc7
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-18 (duplicate-code cleanup, old Done tab removed, 47b19d1)._
+_Updated by the Master after every merge. Last update: 2026-12-18 (Mahir slice 3.3a deal cancel with add-ons, 1e6dfc7)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -43,6 +43,7 @@ _Updated by the Master after every merge. Last update: 2026-12-18 (duplicate-cod
 - **Mahir slice 4.1 prices, average cost, levels** (dad7413, 2026-12-18; design OK + "start", weighted average PKQ-113 (4.1 row), push approved by the owner 23:09): item category list; default / last / min / max / weighted-average price per base unit (avg changes only on goods receipt; branch stock includes goods in transit, SQL inventory_item_in_transit); stock value; alert / reorder / max qty on the store total; Reorder list with "make PO" into the existing PO dialog; rate badge on receiving (info only); stock-low notification; permissions item.cost.view and stock.level.alert (MANAGER). Phase 5 read contract readItemUnitCosts (not called yet). Migration 202612310040. Contract docs/engineering/mahir-4.1-prices-levels-contract.md. Station "My stock" (read-only) agreed for 4.5 (PKQ-114 (4.1 row)).
 - **Mahir slice 3.3 add-on group rules and Add-ons studio** (2d5a2e4, 2026-12-18; PKQ-109 design OK): menu_addon_group.min_select / max_select (0–10, min ≤ max; menu.manage, audited, raises the menu version); Add-ons studio page (one screen: group rules, add-ons, which items use the group; PUT /api/pos/menu/addon-groups/:id/studio, one shared writeItemAddonGroups in item-store); Counter item / deal windows show "choose 1–2" and block Add until the rule holds; server refuses a broken line (ADDON_RULE_BROKEN) and a min above the add-on count (ADDON_GROUP_MIN_TOO_HIGH); repeat order marks lines that break today's rules. Migration 202612310050. Contract docs/engineering/mahir-3.3-addons-studio-contract.md.
 - **Duplicate-code cleanup** (47b19d1, 2026-12-18, owner "han kr kr do sf" on the audit offer incl. removing the old Done tab): old "Done" tab removed from the Orders board (Done orders list stays; Delivery list still loads done orders); KDS title uses orderHandle for tables (no "Table Table 3"); unused hasRemarks, KDS_TEXT.ready, HOLD_TEXT.retry, WAITING_LABELS removed; one MONTHS list (lib/format.ts); formatPlain moved into pos/money.ts (output byte-identical); offeredOrderTypes helper; one usePrintOnce for receipt / kitchen slip / A4 print; backend draft-schemas reuse order-schemas fields (same limits and messages); new agreement test order list vs readOrderFigures. No migration, API, permission or money-rule change.
+- **Mahir slice 3.3a deal cancel includes parts' add-ons** (1e6dfc7, 2026-12-18; PKQ-115 CONFIRMED "han sab kuch he wapis ho ga"; money change, two reviewers): a cancelled deal now takes off the deal price + parts' choice extras + parts' add-ons; the same value is the deal's discount base. One rule in TS (pos5-sql.ts cancelLineValue / dealValue), SQL (pos_guard_cancellation_line, pos_guard_discount) and the browser (approvals/discount-math.ts dealValuePaisa), so the Cancel / Discount dialogs show what the server expects (also fixes a 409 CANCEL_CHANGED on deals with choice extras since 3.2). Old cancellations unchanged. Migration 202612310060. Contract docs/engineering/mahir-3.3a-deal-cancel-addons-contract.md.
 
 **Built, in final review / waiting to merge:** nothing.
 
@@ -61,6 +62,25 @@ _Updated by the Master after every merge. Last update: 2026-12-18 (duplicate-cod
 
 ---
 
+Date: 2026-12-18. Branch `feat/mahir-3-menu` (backend + frontend be91a46 → PKQ-115 record 685d45f → main merge 1e6dfc7). Authority: owner answer PKQ-115 (typed by the member Anas, relayed by the coordinator). Merge under AGENTS.md by the Master.
+
+## What
+
+- Migration 202612310060_deal_cancel_addons.sql (+Down restores the 3.2 bodies exactly): pos_guard_discount and pos_guard_cancellation_line value a DEAL_PART at (unit_price + addons_unit_total) × quantity. No table, grant or permission change.
+- Backend cancelLineValue / dealValue (pos5-sql.ts), cancel-write.ts; frontend discount-math.ts dealValuePaisa, CancelDialog, DiscountDialog. PKQ-115 row in OWNER-QUESTIONS.md.
+
+## Verification and review
+
+Money change: separate QA (PASS: backend unit 1265, integration 975/976 with the pos-approvals flake passing on rerun, frontend 1713; own probes with deal qty 2, mixed discount + cancel; 4 mutations killed) and Security (PASS: guards identical except the formula, no SECURITY / grant change, no over-refund possible) on 685d45f; combined re-check PASS on 1e6dfc7 after main (Counter cleanup) was merged in: unit 1265, integration 977, frontend 1715. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- A cancel approval asked before this migration for a deal with add-ons is refused as CANCEL_CHANGED; the cashier asks again (switch-over only).
+- Day report R4 (item-wise) still values a deal at the deal price only (parts' extras / add-ons not in item value, same on sold and cancelled sides); a question for the owner only if he wants them there.
+- The 3.3 security note (sum of group mins > 10 makes an item unsellable) is still open for a later 3.x slice.
+
+## Previous handoff — Duplicate-code cleanup (old Done tab removed) — fast-forwarded to main 47b19d1
+
 Date: 2026-12-18. Branch `chore/dup-code-cleanup` (build bf7def1 → main merge 549f4d0 → review MINORs 99c5d47 → main merge 47b19d1 (3.3)). Authority: owner "han kr kr do sf" (Anas, 23:08) on the audit offer in thread "Build Mahir-style Counter (Phase 1)". Merge under AGENTS.md by the Master.
 
 ## What
@@ -76,25 +96,3 @@ Node 24, throwaway PostgreSQL 16. Treated as money (money display): separate QA 
 
 - NOTE (QA): the agreement test has no discounted order that is out with a rider; add one when order lists are next touched.
 - Counter work (1.8 frontend, 1.9–1.11) stays paused until the owner says.
-
-## Previous handoff — Mahir slice 3.3 add-on group rules and Add-ons studio — fast-forwarded to main 2d5a2e4
-
-Date: 2026-12-18. Branch `feat/mahir-3-menu` (contract decdf16 → backend 6db4365 → frontend d7b3d57 → renumber 786f168 → main merges 89e1437 (5.3) and 2d5a2e4 (4.1); migration renumbered 202612310020 → 310030 → 310050). Authority: ERP-ROADMAP 4a Phase 3; PKQ-109. Merge under AGENTS.md by the Master.
-
-## What
-
-- Backend: migration 202612310050_addon_group_rules.sql (+Down): min_select / max_select with checks; studio save route; cart rule check (ADDON_RULE_BROKEN) for items and deal parts; ADDON_GROUP_MIN_TOO_HIGH; shared writeItemAddonGroups; grants block; references regenerated.
-- Frontend: AddonsPage reworked as the Add-ons studio (tab "Add-ons studio"), addon-rules.ts shared by ItemSheet / DealSheet / repeat order / PayDialog, messages.
-- Other slices' tests changed only for the migration order (lists, LIMIT 15, 5.3 and 4.1 Down tests roll back to their own slice first).
-
-## Verification and review
-
-Node 24, throwaway PostgreSQL 16. Separate QA (PASS WITH NOTES, 9 mutations killed) and Security (PASS WITH NOTES) on d7b3d57; combined re-checks PASS on 89e1437 and on 2d5a2e4: backend unit 1262, integration 967, frontend 1710, typecheck / lint both sides, db:reference check up to date. Reviewers are Claude agents like the implementers.
-
-## Notes / later
-
-- Security note: the sum of mins over all groups of one item can exceed the 10-add-ons-per-line cap, which makes that item unsellable until fixed in setup. To refuse at save in a later 3.x slice.
-- Rules are read without a row lock at send (same as prices); a rule change racing a send is caught by the menu version.
-- Open owner card in thread "Build Mahir-style menu setup (Phase 3)": should a deal cancellation also return its parts' add-on money (pre-existing gap in pos_guard_cancellation_line / pos_guard_discount / cancel-write / dealValue)? Recommended yes; record with the next free PKQ when answered.
-- A local database that ran the old name 202612310020/310030_addon_group_rules needs that migration rolled back first (erp_local never ran this branch).
-- NOTE: batch-recipes test title still says "is the latest".

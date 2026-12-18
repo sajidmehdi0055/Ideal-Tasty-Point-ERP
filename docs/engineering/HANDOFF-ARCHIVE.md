@@ -1,5 +1,27 @@
 # Handoff Archive
 
+## Mahir slice 3.3 add-on group rules and Add-ons studio — fast-forwarded to main 2d5a2e4
+
+Date: 2026-12-18. Branch `feat/mahir-3-menu` (contract decdf16 → backend 6db4365 → frontend d7b3d57 → renumber 786f168 → main merges 89e1437 (5.3) and 2d5a2e4 (4.1); migration renumbered 202612310020 → 310030 → 310050). Authority: ERP-ROADMAP 4a Phase 3; PKQ-109. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310050_addon_group_rules.sql (+Down): min_select / max_select with checks; studio save route; cart rule check (ADDON_RULE_BROKEN) for items and deal parts; ADDON_GROUP_MIN_TOO_HIGH; shared writeItemAddonGroups; grants block; references regenerated.
+- Frontend: AddonsPage reworked as the Add-ons studio (tab "Add-ons studio"), addon-rules.ts shared by ItemSheet / DealSheet / repeat order / PayDialog, messages.
+- Other slices' tests changed only for the migration order (lists, LIMIT 15, 5.3 and 4.1 Down tests roll back to their own slice first).
+
+## Verification and review
+
+Node 24, throwaway PostgreSQL 16. Separate QA (PASS WITH NOTES, 9 mutations killed) and Security (PASS WITH NOTES) on d7b3d57; combined re-checks PASS on 89e1437 and on 2d5a2e4: backend unit 1262, integration 967, frontend 1710, typecheck / lint both sides, db:reference check up to date. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- Security note: the sum of mins over all groups of one item can exceed the 10-add-ons-per-line cap, which makes that item unsellable until fixed in setup. To refuse at save in a later 3.x slice.
+- Rules are read without a row lock at send (same as prices); a rule change racing a send is caught by the menu version.
+- Open owner card in thread "Build Mahir-style menu setup (Phase 3)": should a deal cancellation also return its parts' add-on money (pre-existing gap in pos_guard_cancellation_line / pos_guard_discount / cancel-write / dealValue)? Recommended yes; record with the next free PKQ when answered.
+- A local database that ran the old name 202612310020/310030_addon_group_rules needs that migration rolled back first (erp_local never ran this branch).
+- NOTE: batch-recipes test title still says "is the latest".
+
 ## Mahir slice 4.1 prices, average cost and levels — fast-forwarded to main dad7413
 
 Date: 2026-12-18. Branch `feat/mahir-4.1-prices-levels` (+ `-fe`). Authority: ERP-ROADMAP 4a Phase 4 (slice list 4.1–4.7 in docs/requirements/mahir-parity/4.1-prices-average-cost-levels.md), owner design OK and "start" (Anas, 17:14), weighted average (card), push to main (23:09). Main merged in four times (2.B, 1.7, 3.2, 5.3); migration renumbered 300010 → 310010 → 310020 → 310040.

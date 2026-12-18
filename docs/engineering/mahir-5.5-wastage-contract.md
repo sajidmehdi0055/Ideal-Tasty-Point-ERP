@@ -22,7 +22,7 @@ Money: no bill, payment, cash or price; it lowers stock and stores a cost figure
 - **Every other role with the code:** any active `STORE`, `KITCHEN` or `FREEZER` of the branch (no location scope exists for them in code); `location_id` required (`400 LOCATION_REQUIRED`). **FOOD only at a `KITCHEN`** (`409 WASTAGE_LOCATION_INVALID`).
 - **Decide:** `wastage.approve` and role OWNER / MANAGER (`403 WASTAGE_DECIDER_NOT_MANAGER` otherwise), any location of the branch. Role always from the caller's `app_user` row (M-1); the database repeats every rule.
 
-## 3. Database — migration `202612310060_inventory_wastage.sql`
+## 3. Database — migration `202612310070_inventory_wastage.sql`
 
 Provisional number: main's highest is `202612310020`; 5.4 takes `202612310030`; both are renumbered above main's highest at merge. Up starts with `pg_temp.wst55_set_values` = `pg_temp.pos6_set_values` copied verbatim from `202612210010` section 0, renamed (Down starts with it too). Text in `wastage_entry_plain_text` uses the exact control-character class of `menu_recipe_version_plain_text`. Run as written below on PG 16 (section 3.4).
 
@@ -314,7 +314,7 @@ ON CONFLICT (role, permission_code) DO NOTHING;
 **Grants** — append to `backend/scripts/runtime-grants.sql`:
 
 ```sql
--- Mahir parity slice 5.5 (migration 202612310060_inventory_wastage, docs/engineering/mahir-5.5-wastage-contract.md 3.2).
+-- Mahir parity slice 5.5 (migration 202612310070_inventory_wastage, docs/engineering/mahir-5.5-wastage-contract.md 3.2).
 -- Stamped (no grant): wastage_number, conversion_factor, quantity_base, base_uom_id, recorded_role, created_at, business_date,
 -- decided_role, decided_at, total_cost, unpriced_lines; lines: base_uom_id, cost; audit: actor_role, occurred_at. No DELETE / TRUNCATE.
 GRANT SELECT, INSERT (id, branch_id, kind, location_id, item_id, pack_variant_id, menu_item_size_id, order_type, quantity, reason, note,

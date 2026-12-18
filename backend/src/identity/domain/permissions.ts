@@ -271,7 +271,7 @@ export function inCatalogOrder(codes: Iterable<string>): string[] {
  * demands (own kitchen only). Not receiving more than was sent. RCP-1 / PRD-0
  * (migration 202612160030_inventory_recipes_production, contract 4.1, review
  * m-1): see batch entries only; the Owner grants "Record batches" per person.
- * Mahir 5.5 (migration 202612310060_inventory_wastage, PKQ-111): see and write wastage (own kitchen and its freezers).
+ * Mahir 5.5 (migration 202612310070_inventory_wastage, PKQ-111): see and write wastage (own kitchen and its freezers).
  */
 export const KITCHEN_STARTING_CODES: readonly string[] = Object.freeze([
   'item.view', 'location.view', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create', 'production.batch.view',
@@ -293,7 +293,7 @@ export const STORE_KEEPER_DEMAND_CODES: readonly string[] = Object.freeze([
  */
 export const STORE_KEEPER_COUNT_CODES: readonly string[] = Object.freeze(['item.view', 'location.view', 'count.view', 'count.enter']);
 
-/** Store Keeper starting permissions for wastage (Mahir 5.5, seeded by migration 202612310060_inventory_wastage, PKQ-111). */
+/** Store Keeper starting permissions for wastage (Mahir 5.5, seeded by migration 202612310070_inventory_wastage, PKQ-111). */
 export const STORE_KEEPER_WASTAGE_CODES: readonly string[] = Object.freeze(['item.view', 'location.view', 'wastage.view', 'wastage.record']);
 
 /**

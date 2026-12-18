@@ -52,7 +52,7 @@ export type StockAdjustmentInput = z.infer<typeof stockAdjustmentInputSchema>;
 export type StockQuery = z.infer<typeof stockQuerySchema>;
 /**
  * PRODUCTION_OUTPUT / PRODUCTION_REVERSAL: PRD-0 batch entry and its reversal (rcp-1-prd-0-contract.md 8.8, migration 202612160030).
- * WASTAGE: an approved wastage entry (mahir-5.5-wastage-contract.md 1, migration 202612310060).
+ * WASTAGE: an approved wastage entry (mahir-5.5-wastage-contract.md 1, migration 202612310070).
  */
 export const STOCK_MOVEMENT_TYPES = ['OPENING', 'ADJUSTMENT', 'RECEIPT', 'TRANSFER_OUT', 'TRANSFER_IN', 'TRANSFER_RETURN', 'TRANSFER_EXCESS_OUT',
   'PRODUCTION_OUTPUT', 'PRODUCTION_REVERSAL', 'SALE', 'SALE_REVERSAL', 'WASTAGE'] as const;

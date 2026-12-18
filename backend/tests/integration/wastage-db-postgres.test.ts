@@ -16,8 +16,8 @@ import { applyRuntimeGrants } from './helpers/runtime-grants.js';
  * data and exact without, the order with 5.4's phrases, the runtime grants, every refusal of 3.4 as the schema owner,
  * and the POS-5 spare rows through POS's read contract pos_spare_wastage_read.
  */
-const MIGRATION = '202612310060_inventory_wastage';
-const MAIN_HEAD = '202612310050_addon_group_rules';
+const MIGRATION = '202612310070_inventory_wastage';
+const MAIN_HEAD = '202612310060_deal_cancel_addons';
 const h = createHarness('wst55db');
 let f: Awaited<ReturnType<typeof rcp1Fixtures>>;
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any

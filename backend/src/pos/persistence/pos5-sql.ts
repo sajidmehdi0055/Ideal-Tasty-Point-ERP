@@ -424,13 +424,23 @@ export async function readBillState(db: Db, orderId: string): Promise<BillState>
 }
 
 /**
- * The value of a DEAL line (the base of a discount on it): its line total (deal price × quantity) and its parts' extra
- * amounts (unit_price × quantity, Mahir 3.2 D-4 / D-6; 0 before 3.2). The parts' add-ons keep today's rule (not in it).
- * The database's pos_guard_discount() computes the same.
+ * The value of one cancelled line (Mahir 3.3a, PKQ-115): a DEAL line its line total (deal price × quantity); an ITEM or
+ * DEAL_PART line (unit price + add-ons) × the quantity, so a deal part brings its extra amount (Mahir 3.2 D-4 / D-6)
+ * and its add-ons (e.g. extra cheese on the deal's pizza). The database's pos_guard_cancellation_line() computes the same.
+ */
+export function cancelLineValue(line: BillState['lines'][number], quantity: number): bigint {
+  return line.kind === 'DEAL' ? paisa(line.line_total) : paisa(line.unit) * BigInt(quantity);
+}
+
+/**
+ * The value of a DEAL line (the base of a discount on it; the amount a cancellation of it takes off the bill): its line
+ * total and each part's cancelLineValue (extra + add-ons) × the part's quantity (Mahir 3.3a, PKQ-115: "sab kuch he
+ * wapis ho ga"). The database's pos_guard_discount() computes the same. Cancellations recorded before migration
+ * 202612310060 keep their amounts (no backfill).
  */
 export function dealValue(state: BillState, deal: BillState['lines'][number]): bigint {
   return state.lines.filter(part => part.parent_line_id === deal.id)
-    .reduce((sum, part) => sum + paisa(part.unit_price) * BigInt(part.quantity), paisa(deal.line_total));
+    .reduce((sum, part) => sum + cancelLineValue(part, part.quantity), paisa(deal.line_total));
 }
 
 /** The bill total of a state, with extra cancelled quantities per line and an extra discount (a request's "bill after", 5.1 / 5.2). */
