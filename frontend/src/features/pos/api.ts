@@ -1,6 +1,13 @@
 import { ApiError, apiClient, getAccessToken, refreshSession } from '../../lib/api-client';
 import { getPage, queryString, type PageResult } from '../../lib/paging';
 import type {
+  Dispatcher,
+  DueAging,
+  DueGroup,
+  DueGroups,
+  DueSummary,
+  OrderHistory,
+  RiderHandover,
   OrderCancellationRow,
   OrderType,
   OrderListSummary,
@@ -609,6 +616,28 @@ export function receiveFromRider(riderId: string, body: ReceiveBody, idempotency
 /** Review fix Nit-2 (22): the OPEN day's Ready / Done delivery orders with an area and no hand-over (≤ 50, oldest first). */
 export function listHandoverCandidates(): Promise<PosOrderRow[]> {
   return apiClient.get<PosOrderRow[]>('/api/pos/orders/handover-candidates');
+}
+/** Mahir 2.8 (owner answer 4): "Delivered" on one hand-over still OUT (pos.delivery.handover; no money changes). */
+export function markHandoverDelivered(handoverId: string, idempotencyKey: string): Promise<{ handover: RiderHandover }> {
+  return apiClient.post<{ handover: RiderHandover }>(`/api/pos/rider-handovers/${id(handoverId)}/delivered`, {}, withKey(idempotencyKey));
+}
+/** Mahir 2.8: the Dispatcher of a business day (the OPEN day without `day_id`; pos.rider.view). */
+export function getDispatcher(dayId?: string | null): Promise<Dispatcher> {
+  return apiClient.get<Dispatcher>(`/api/pos/dispatcher${queryString(dayId ? { day_id: dayId } : {})}`);
+}
+/** Mahir 2.5: Due orders (customer.view + pos.order.view; read only). */
+export function getDueSummary(): Promise<DueSummary> {
+  return apiClient.get<DueSummary>('/api/pos/due-orders/summary');
+}
+export function listDueGroups(group: DueGroup): Promise<DueGroups> {
+  return apiClient.get<DueGroups>(`/api/pos/due-orders${queryString({ group })}`);
+}
+export function getDueAging(): Promise<DueAging> {
+  return apiClient.get<DueAging>('/api/pos/due-orders/aging');
+}
+/** Mahir 2.4: the order's Item history (pos.order.view). */
+export function getOrderHistory(orderId: string): Promise<OrderHistory> {
+  return apiClient.get<OrderHistory>(`/api/pos/orders/${id(orderId)}/history`);
 }
 export function getRidersOutstanding(): Promise<{ riders: RiderRow[]; server_time: string }> {
   return apiClient.get<{ riders: RiderRow[]; server_time: string }>('/api/pos/riders/outstanding');

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { requireAuthenticated, requirePermission, type AuthContext } from '../../auth/context.js';
+import { hasPermission, requireAuthenticated, requirePermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { SlidingWindowLimiter } from '../../http/session-rate-limit.js';
 import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
@@ -20,6 +20,7 @@ import { TicketOutOfScope, type DepartmentCounts, type OrderAnswer, type PosOrde
 import { useSpareSchema } from '../domain/approval-schemas.js';
 import type { Spare } from '../domain/approval-types.js';
 import { emptyBodySchema } from '../domain/pay-schemas.js';
+import { viewHistoryEvent, type OrderHistory } from '../domain/order-history.js';
 
 /** Mahir 2.3: the most orders one CSV export holds (contract 4: "row cap"). */
 export const ORDER_EXPORT_MAX_ROWS = 5000;
@@ -139,6 +140,20 @@ export class OrderService {
   listCancellations(context: unknown, query: unknown): Promise<Page<OrderCancellationRow>> {
     const auth = requirePermission(context, 'pos.order.view');
     return this.repository.listCancellations(cancellationsQuerySchema.parse(query ?? {}), auth);
+  }
+
+  /**
+   * Mahir parity 2.4: Item history (pos.order.view, read only). Rider, credit and approval details as the existing
+   * reads show them (domain/order-history.ts).
+   */
+  async orderHistory(context: unknown, id: unknown, query: unknown): Promise<OrderHistory> {
+    const auth = requirePermission(context, 'pos.order.view');
+    const orderId = this.orderId(id);
+    emptyBody.parse(query ?? {});
+    const history = await this.repository.orderHistory(orderId, auth);
+    if (!history) throw new AppError(404, 'POS_ORDER_NOT_FOUND', 'Order not found');
+    const viewer = { seesRiders: seesRiders(auth), seesCredit: seesCredit(auth), userId: auth.userId, can: (code: string) => hasPermission(auth, code) };
+    return { order_id: orderId, order_number: history.order_number, events: history.events.map(row => viewHistoryEvent(row, viewer)), server_time: history.server_time };
   }
 
   getOrder(context: unknown, id: unknown): Promise<PosOrder> {

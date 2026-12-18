@@ -202,7 +202,7 @@ function balanceAfter(value: string): ReactNode {
   return paisa < 0n ? <span className="font-semibold text-success-700">Advance {formatRs(-paisa)}</span> : formatRs(paisa);
 }
 
-function CustomerDrawer({
+export function CustomerDrawer({
   customerId,
   onSaved,
   onClose,
@@ -810,7 +810,7 @@ function OpeningBalanceDialog({ customer, onSaved, onClose }: { customer: Custom
 }
 
 // --- Receive payment (9.3, PKQ-34, PKQ-38) -----------------------------------------------------------
-function CollectionDialog({
+export function CollectionDialog({
   customer,
   onSaved,
   onClose,

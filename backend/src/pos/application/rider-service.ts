@@ -4,13 +4,14 @@ import type { Page } from '../../inventory/domain/paging.js';
 import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
 import type { PosOrder, PosOrderRow } from '../domain/order-types.js';
 import {
-  activeQuerySchema, areaCreateSchema, areaPatchSchema, chargeChangeSchema, handoverSchema, handoversQuerySchema, receiptSchema, receiptsQuerySchema,
+  activeQuerySchema, areaCreateSchema, areaPatchSchema, chargeChangeSchema, dispatcherQuerySchema, handoverSchema, handoversQuerySchema, receiptSchema, receiptsQuerySchema,
   riderCreateSchema, riderPatchSchema,
 } from '../domain/rider-schemas.js';
-import type { DeliveryArea, RiderHandoverBrief, RiderOutstanding, RiderReceipt, RiderRow, RiderSlip } from '../domain/rider-types.js';
+import type { DeliveryArea, Dispatcher, RiderHandoverBrief, RiderOutstanding, RiderReceipt, RiderRow, RiderSlip } from '../domain/rider-types.js';
 import { idSchema } from '../domain/schemas.js';
-import { viewOrder, viewReceipt, withCreditView } from './credit-view.js';
-import type { HandoverResult, PosRiderRepository, ReceiptResult } from './rider-repository.js';
+import { emptyBodySchema } from '../domain/pay-schemas.js';
+import { seesCredit, viewOrder, viewReceipt, withCreditView } from './credit-view.js';
+import type { DeliveredResult, HandoverResult, PosRiderRepository, ReceiptResult } from './rider-repository.js';
 
 /** A malformed id is just an unknown record (404, like another branch's). */
 function idOf(id: unknown, notFound: () => AppError): string {
@@ -115,5 +116,34 @@ export class RiderService {
   receipt(context: unknown, id: unknown): Promise<RiderReceipt> {
     const auth = requirePermission(context, 'pos.rider.view');
     return this.repository.receipt(idOf(id, () => new AppError(404, 'RIDER_RECEIPT_NOT_FOUND', 'Rider receipt not found')), auth);
+  }
+
+  /**
+   * Mahir parity 2.8 (owner answer 4): "Delivered" on one hand-over, with the hand-over permission
+   * (pos.delivery.handover, no new permission). Idempotency-Key required; hash over DELIVERED:<hand-over id> and the
+   * (empty) body as sent. Changes no money.
+   */
+  markDelivered(context: unknown, id: unknown, body: unknown, keyHeader: string | string[] | undefined): Promise<DeliveredResult> {
+    const auth = requirePermission(context, 'pos.delivery.handover');
+    const key = idempotencyKeyOf(keyHeader);
+    const handoverId = idOf(id, () => new AppError(404, 'RIDER_HANDOVER_NOT_FOUND', 'Hand-over not found'));
+    emptyBodySchema.parse(body ?? {});
+    return this.repository.markDelivered(handoverId, { key, hash: requestHash(`DELIVERED:${handoverId}`, body ?? {}) }, auth);
+  }
+
+  /**
+   * Mahir parity 2.8: the Dispatcher (pos.rider.view, as every rider read). The customer's name, phone and address
+   * only for a caller who also holds customer.view; the area, times and money stay.
+   */
+  async dispatcher(context: unknown, query: unknown): Promise<Dispatcher> {
+    const auth = requirePermission(context, 'pos.rider.view');
+    const answer = await this.repository.dispatcher(dispatcherQuerySchema.parse(query ?? {}), auth);
+    if (seesCredit(auth)) return answer;
+    return {
+      ...answer,
+      riders: answer.riders.map(rider => ({
+        ...rider, orders: rider.orders.map(order => ({ ...order, customer_name: null, customer_phone: null, delivery_address: null })),
+      })),
+    };
   }
 }

@@ -11,7 +11,7 @@ import { useCurrentUser } from '../../../lib/auth';
 import { can, NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { useExtraLiveTopics } from '../../notifications/NotificationsProvider';
 import { newIdempotencyKey } from '../../stock/receiving/idempotency';
-import { addOrderLines, createOrder, discardDraft, getCustomer, getPosStart, holdDraft, lookupCustomers, printUnpaidBill, resumeDraft } from '../api';
+import { addOrderLines, createOrder, discardDraft, getCustomer, getOrder, getPosStart, holdDraft, lookupCustomers, printUnpaidBill, resumeDraft } from '../api';
 import { readSellingMenu, useSellingMenu } from '../menu-cache';
 import { COVERS_RANGE_MESSAGE, describePosError, HOLD_TEXT, PLACE_TEXT, WAITER_TEXT } from '../messages';
 import type {
@@ -83,6 +83,8 @@ import { OrderDetail } from './OrderDetail';
 import { DoneOrders } from '../lists/DoneOrders';
 import { DineInList } from '../lists/DineInList';
 import { DeliveryList } from '../lists/DeliveryList';
+import { Dispatcher } from '../lists/Dispatcher';
+import { DueOrders } from '../lists/DueOrders';
 import { SellPanel } from './SellPanel';
 import { clearPendingSend, loadCounterId, loadPendingSend, saveCounterId, savePendingSend, type PendingPay, type PendingSend } from './send-store';
 import { orderHandle, orderLabel, shortDate, TouchButton } from './shared';
@@ -915,7 +917,8 @@ function PosScreen() {
 
   // --- Board, detail, hand-over --------------------------------------------------------
   // Mahir 2 Part A: Done orders replaces Order history; + Dine-in and Delivery lists.
-  const [view, setView] = useState<'SELL' | 'ORDERS' | 'DONE' | 'DINE_IN' | 'DELIVERY' | 'RIDERS'>(canSell ? 'SELL' : 'ORDERS');
+  // Mahir 2 Part B: + Due orders (customer.view + pos.order.view) and Dispatcher (pos.rider.view).
+  const [view, setView] = useState<'SELL' | 'ORDERS' | 'DONE' | 'DUE' | 'DINE_IN' | 'DELIVERY' | 'DISPATCHER' | 'RIDERS'>(canSell ? 'SELL' : 'ORDERS');
   // POS-4: the hand-over dialog (14.3) and the receive dialog (14.5).
   const [handoverFor, setHandoverFor] = useState<PosOrderRow | PosOrder | null>(null);
   const [receiveFor, setReceiveFor] = useState<{ id: string; name: string } | null>(null);
@@ -1067,11 +1070,15 @@ function PosScreen() {
         </button>
         {(
           [
-            ['DONE', 'Done orders'],
-            ['DINE_IN', 'Dine-in'],
-            ['DELIVERY', 'Delivery'],
+            ['DONE', 'Done orders', true],
+            ['DUE', 'Due orders', canViewCustomers],
+            ['DINE_IN', 'Dine-in', true],
+            ['DELIVERY', 'Delivery', true],
+            ['DISPATCHER', 'Dispatcher', canViewRiders],
           ] as const
-        ).map(([id, label]) => (
+        )
+          .filter(([, , shown]) => shown)
+          .map(([id, label]) => (
           <button
             key={id}
             type="button"
@@ -1207,6 +1214,27 @@ function PosScreen() {
           onPay={row => payOrderLater(row)}
           onRider={canHandoverRider && canViewRiders ? row => setHandoverFor(row) : undefined}
           onView={row => setDetailId(row.id)}
+          onEdit={canSell ? row => void editOrder(row) : undefined}
+          canCancel={liveStart.can?.cancel != null}
+          refund={
+            liveStart.can?.refund
+              ? { mode: liveStart.can.refund, hasShift: myShift !== null, openDate: day?.business_date ?? null, onSaved: order => board.applySaved(order) }
+              : undefined
+          }
+        />
+      ) : view === 'DUE' && canViewCustomers ? (
+        <DueOrders print={print} />
+      ) : view === 'DISPATCHER' && canViewRiders ? (
+        <Dispatcher
+          dayId={day?.id ?? null}
+          now={minuteNow}
+          offsetMs={startState.offsetMs}
+          canMarkDelivered={canHandoverRider}
+          canReprint={canReprint}
+          print={print}
+          receiptText={{ header: liveStart.bill_settings?.receipt_header ?? null, footer: liveStart.bill_settings?.receipt_footer ?? null }}
+          onRiderOut={canHandoverRider ? row => setHandoverFor(row) : undefined}
+          onRiderBack={entry => setReceiveFor(entry)}
         />
       ) : view === 'DINE_IN' ? (
         <DineInList
@@ -1239,6 +1267,7 @@ function PosScreen() {
           print={print}
           onRider={canHandoverRider && canViewRiders ? row => setHandoverFor(row) : undefined}
           onRiderBack={canViewRiders ? entry => setReceiveFor(entry) : undefined}
+          canMarkDelivered={canHandoverRider && canViewRiders}
           onView={row => setDetailId(row.id)}
         />
       ) : view === 'RIDERS' && canViewRiders ? (
@@ -1609,6 +1638,15 @@ function PosScreen() {
       ) : null}
     </div>
   );
+
+  /** Mahir 2.4 "Edit order" (owner answer 2: only before payment): the existing Add items flow for the order. */
+  async function editOrder(row: PosOrderRow) {
+    try {
+      addItemsTo(await getOrder(row.id));
+    } catch (error) {
+      toast.error({ title: `Couldn't open ${orderHandle(row)}`, detail: describePosError(error) });
+    }
+  }
 
   function addItemsTo(order: PosOrder) {
     setDetailId(null);
