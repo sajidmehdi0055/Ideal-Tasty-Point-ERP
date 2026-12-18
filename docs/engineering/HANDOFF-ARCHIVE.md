@@ -1,5 +1,26 @@
 # Handoff Archive
 
+## Mahir slice 1.2 customer record and address book — fast-forwarded to main 4f5e409
+## What
+
+- Backend: migration 202612230010_pos_customer_address_book.sql (+Down), runtime-grants.sql, customer-address-store.ts (new), customer-service/store, order-write (customer_id; customer locked FOR UPDATE after the day row), pay-schemas/types, order-schemas, register-pos-payments, repositories, money-audit; DATABASE.md / ERROR-CODES.md regenerated.
+- Frontend: CustomerQuickAdd, AddressPopup, CustomerHistory, repeat-order.ts (new); CartPanel, PosPage, cart.ts, api.ts, types.ts, CustomersPage, messages.ts; tests PosCustomerBook (new) and updated POS tests (delivery needs a customer).
+- Docs: contract, ADR-0026 + index, Mahir screen list 1.2, PKQ-102 / PKQ-103, AGENTS.md working rule (owner instruction), design copy.
+
+## Verification
+
+Node 24, disposable PostgreSQL 16 (erp_test): backend 103 files / 1876 tests, typecheck, lint, build; frontend 126 files / 1429 tests, typecheck, lint, build; migration up / re-run / down-refuses-with-data / up again. Concurrency probes (credit pay-and-send x6; refund-to-credit vs new orders): 0 deadlocks after the lock-order fix. Master's screenshots of the running app (cashier, 1440x900): forms, badge, history fine; cart overflow and cut name found and fixed (4f5e409, render check 1366 and 1440).
+
+## Independent review
+
+Money-adjacent (customer credit), two reviewers on 23447e5: QA PASS WITH NOTES (7 mutation checks), Security PASS WITH NOTES. MINOR (unlocked customer read) → FOR SHARE (b744abe) → re-check FAIL (deadlock with settle) → FOR UPDATE (f81005e) → re-check FAIL (deadlock with refund to credit) → lock after the day row (5c280bc) → re-check PASS incl. full suite and probes. Layout fix 4f5e409 re-check PASS. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- MINOR open: no regression test for the deadlock (probe at /tmp/qa12r-probe.test.ts.txt was not committed); at 1366x768 with badge + address the customer section scrolls inside the cart and cuts a field; stats row can sit on the scroll edge at 1440.
+- Takeaway walk-in now uses one "naam ya phone" box; the add popup opens by itself only on Delivery.
+- Email / DOB / NTN visible to every role with customer.view (contract allows; owner may want to narrow later).
+
 ## Mahir slice 1.1 Counter layout — fast-forwarded to main 1e68048
 ## What
 
