@@ -85,6 +85,7 @@ import type {
   AddonPatch,
   BusinessDay,
   CategoryInput,
+  CategoryOrderInput,
   CategoryPatch,
   CategoryRow,
   CreateDeal,
@@ -112,6 +113,7 @@ import type {
   SetupRow,
   SizeInput,
   SizePatch,
+  VariantRow,
 } from './types';
 
 /**
@@ -154,19 +156,30 @@ export interface ListQuery {
   cursor?: string | null | undefined;
 }
 
-// --- Departments, counters, tables (5.4); Mahir 1.4: waiters; Mahir 1.5: ready notes (contract 5.1) ---
-export type PlaceKind = 'departments' | 'counters' | 'tables' | 'waiters' | 'ready-notes';
+// --- Departments, counters, tables (5.4); Mahir 1.4: waiters; Mahir 1.5: ready notes (contract 5.1);
+// Mahir 3.1: variants (mahir-3.1-variants-categories-contract.md D-1, D-2) ---
+export type PlaceKind = 'departments' | 'counters' | 'tables' | 'waiters' | 'ready-notes' | 'variants';
 
 export function listPlaces(kind: 'departments', query: ListQuery): Promise<MenuPage<DepartmentRow>>;
+export function listPlaces(kind: 'variants', query: ListQuery): Promise<MenuPage<VariantRow>>;
 export function listPlaces(kind: PlaceKind, query: ListQuery): Promise<MenuPage<SetupRow | DepartmentRow>>;
 export function listPlaces(kind: PlaceKind, query: ListQuery) {
-  return page<SetupRow | DepartmentRow>(`/api/pos/${kind}`, { ...query });
+  return page<SetupRow | DepartmentRow | VariantRow>(`/api/pos/${kind}`, { ...query });
 }
 export function createPlace<T extends SetupRow>(kind: PlaceKind, body: SetupInput): Promise<Saved<T>> {
   return write<T>('POST', `/api/pos/${kind}`, body);
 }
 export function updatePlace<T extends SetupRow>(kind: PlaceKind, placeId: string, body: SetupPatch | DepartmentPatch): Promise<Saved<T>> {
   return write<T>('PATCH', `/api/pos/${kind}/${id(placeId)}`, body);
+}
+
+/** Mahir 3.1 (D-4): how many unlinked item sizes have the name of an active variant (`menu.manage`). */
+export function previewLinkSizesByName(): Promise<{ count: number }> {
+  return apiClient.get<{ count: number }>('/api/pos/variants/link-by-name');
+}
+/** Mahir 3.1 (D-4): link them (names do not change); answers how many were linked. */
+export function linkSizesByName(): Promise<Saved<{ count: number }>> {
+  return write<{ count: number }>('POST', '/api/pos/variants/link-by-name', {});
 }
 
 // --- Categories (5.4) ------------------------------------------------------
@@ -178,6 +191,10 @@ export function createCategory(body: CategoryInput): Promise<Saved<CategoryRow>>
 }
 export function updateCategory(categoryId: string, body: CategoryPatch): Promise<Saved<CategoryRow>> {
   return write<CategoryRow>('PATCH', `/api/pos/menu/categories/${id(categoryId)}`, body);
+}
+/** Mahir 3.1 (D-7): the new order of the moved categories, in one request. */
+export function reorderCategories(body: CategoryOrderInput): Promise<Saved<{ rows: CategoryRow[] }>> {
+  return write<{ rows: CategoryRow[] }>('PUT', '/api/pos/menu/categories/order', body);
 }
 
 // --- Items and deals (5.5) -------------------------------------------------

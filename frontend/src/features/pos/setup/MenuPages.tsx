@@ -23,13 +23,14 @@ import {
   useTableSettings,
   type ColumnDef,
 } from '../../../design-system/data-table';
-import { PlusIcon } from '../../../design-system/icons';
+import { GripVerticalIcon, PlusIcon } from '../../../design-system/icons';
 import { useCan } from '../../../lib/auth';
 import { upsertRow, useDebouncedValue, usePagedList } from '../../../lib/paging';
-import { createCategory, listCategories, listItems, listPlaces, updateCategory } from '../api';
+import { createCategory, listCategories, listItems, listPlaces, reorderCategories, updateCategory } from '../api';
+import { CategoryColorMark, CategoryColorPicker, categoryColorOf } from '../category-colors';
 import { describePosError } from '../messages';
 import { formatMoney, formatPriceRange } from '../money';
-import type { CategoryRow, DepartmentRow, Kind, MenuItemRow } from '../types';
+import type { CategoryColor, CategoryRow, DepartmentRow, Kind, MenuItemRow } from '../types';
 import { ConfirmSwitchOffDialog, NameFormDialog, type NameFormValues } from './dialogs';
 import { activeQuery, SEARCH_DEBOUNCE_MS } from './PlacesPages';
 import { plural } from '../../../lib/format';
@@ -98,6 +99,24 @@ function NewButton({ kind }: { kind: Kind }) {
 // --- Category panel ------------------------------------------------------
 type CategoryDialog = { kind: 'create' } | { kind: 'edit'; row: CategoryRow } | { kind: 'off'; row: CategoryRow };
 
+/**
+ * Mahir 3.1 (D-7): the list after moving `from` to `to`, numbered 0, 1, 2 … in that order, and the
+ * `{id, sort_order}` of the rows whose number changed (what the order request sends).
+ */
+export function moveCategory(rows: CategoryRow[], from: number, to: number): { rows: CategoryRow[]; changes: { id: string; sort_order: number }[] } {
+  const next = rows.slice();
+  const [moved] = next.splice(from, 1);
+  if (!moved) return { rows, changes: [] };
+  next.splice(to, 0, moved);
+  const changes: { id: string; sort_order: number }[] = [];
+  const numbered = next.map((row, index) => {
+    if (row.sort_order === index) return row;
+    changes.push({ id: row.id, sort_order: index });
+    return { ...row, sort_order: index };
+  });
+  return { rows: numbered, changes };
+}
+
 function CategoryPanel({
   list,
   selected,
@@ -113,14 +132,44 @@ function CategoryPanel({
   const toast = useToast();
   const canManage = can('menu.manage');
   const [dialog, setDialog] = useState<CategoryDialog | null>(null);
+  const [color, setColor] = useState<CategoryColor | null>(null);
   const [busyId, setBusyId] = useState<string>();
   const [error, setError] = useState<string>();
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [overIndex, setOverIndex] = useState<number | null>(null);
+  const [ordering, setOrdering] = useState(false);
   const state = list.state;
   const rows = state.status === 'live' ? state.rows : [];
+  // D-7: the order is written for the whole list; with more pages than shown it is not offered.
+  const canOrder = canManage && state.status === 'live' && !state.nextCursor && rows.length > 1;
+
+  function openDialog(next: CategoryDialog) {
+    setColor(next.kind === 'edit' ? categoryColorOf(next.row.color) : null);
+    setDialog(next);
+  }
+
+  /** D-7: one request for the moved rows; the list shows the new order once the server answers. */
+  async function move(from: number, to: number) {
+    if (ordering || from === to || to < 0 || to >= rows.length) return;
+    const { rows: next, changes } = moveCategory(rows, from, to);
+    if (changes.length === 0) return;
+    setOrdering(true);
+    setError(undefined);
+    try {
+      const { data, menuVersion } = await reorderCategories({ categories: changes });
+      const saved = new Map(data.rows.map(row => [row.id, row]));
+      list.patch(() => next.map(row => saved.get(row.id) ?? row));
+      onSaved(data.rows[0] ?? next[to]!, menuVersion);
+    } catch (failure) {
+      setError(`Couldn't change the order: ${describePosError(failure)}`);
+    } finally {
+      setOrdering(false);
+    }
+  }
 
   async function save(values: NameFormValues) {
     if (dialog?.kind === 'create') {
-      const { data, menuVersion } = await createCategory(values);
+      const { data, menuVersion } = await createCategory({ ...values, ...(color ? { color } : {}) });
       onSaved(data, menuVersion);
       toast.success({ title: `${data.name} added` });
     } else if (dialog?.kind === 'edit') {
@@ -129,6 +178,7 @@ function CategoryPanel({
         ...(values.name !== row.name ? { name: values.name } : {}),
         ...(values.name_ur !== row.name_ur ? { name_ur: values.name_ur } : {}),
         ...(values.sort_order !== row.sort_order ? { sort_order: values.sort_order } : {}),
+        ...(color !== categoryColorOf(row.color) ? { color } : {}),
       };
       if (Object.keys(patch).length > 0) {
         const { data, menuVersion } = await updateCategory(row.id, patch);
@@ -169,11 +219,12 @@ function CategoryPanel({
       <div className="flex items-center justify-between gap-2 px-1">
         <h3 className="text-[13px] font-bold uppercase tracking-wide text-ink-muted">Categories</h3>
         {canManage ? (
-          <Button size="xs" variant="secondary" onClick={() => setDialog({ kind: 'create' })}>
+          <Button size="xs" variant="secondary" onClick={() => openDialog({ kind: 'create' })}>
             Add
           </Button>
         ) : null}
       </div>
+      {canOrder ? <p className="px-1 text-[12px] text-ink-muted">Drag a category, or use ↑ ↓, to change the order.</p> : null}
       <ErrorBanner>{error}</ErrorBanner>
       {state.status === 'loading' ? <LoadingState label="Loading categories…" rows={3} /> : null}
       {state.status === 'error' ? (
@@ -191,8 +242,41 @@ function CategoryPanel({
               All categories
             </button>
           </li>
-          {rows.map(row => (
-            <li key={row.id} data-testid={`category-${row.id}`} className="group flex items-start gap-1">
+          {rows.map((row, index) => (
+            <li
+              key={row.id}
+              data-testid={`category-${row.id}`}
+              className={`group flex items-start gap-1 rounded-control ${overIndex === index && dragIndex !== null && dragIndex !== index ? 'outline outline-2 outline-focus' : ''} ${dragIndex === index ? 'opacity-50' : ''}`}
+              draggable={canOrder && !ordering}
+              onDragStart={event => {
+                if (!canOrder) return;
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData('text/plain', row.id);
+                setDragIndex(index);
+              }}
+              onDragOver={event => {
+                if (dragIndex === null) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'move';
+                setOverIndex(index);
+              }}
+              onDrop={event => {
+                event.preventDefault();
+                const from = dragIndex;
+                setDragIndex(null);
+                setOverIndex(null);
+                if (from !== null) void move(from, index);
+              }}
+              onDragEnd={() => {
+                setDragIndex(null);
+                setOverIndex(null);
+              }}
+            >
+              {canOrder ? (
+                <span aria-hidden="true" className="flex shrink-0 cursor-grab items-center self-stretch text-ink-muted">
+                  <GripVerticalIcon className="h-4 w-4" />
+                </span>
+              ) : null}
               {/* min-w-0 + flex-1: a long name (often Urdu) truncates instead of pushing Edit / Off out of the panel. */}
               <button
                 type="button"
@@ -202,7 +286,10 @@ function CategoryPanel({
                 onClick={() => onSelect(row.id)}
               >
                 <span className="min-w-0">
-                  <span className="block truncate">{row.name}</span>
+                  <span className="flex items-center gap-1.5">
+                    <CategoryColorMark color={row.color} />
+                    <span className="block truncate">{row.name}</span>
+                  </span>
                   <UrduText className="truncate">{row.name_ur}</UrduText>
                 </span>
                 <span className="flex shrink-0 items-center gap-1">
@@ -211,7 +298,23 @@ function CategoryPanel({
               </button>
               {canManage ? (
                 <div className="flex shrink-0 gap-0.5 pt-1">
-                  <Button size="xs" variant="ghost" aria-label={`Edit ${row.name}`} onClick={() => setDialog({ kind: 'edit', row })}>
+                  {canOrder ? (
+                    <>
+                      <Button size="xs" variant="ghost" aria-label={`Move ${row.name} up`} disabled={index === 0 || ordering} onClick={() => void move(index, index - 1)}>
+                        ↑
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        aria-label={`Move ${row.name} down`}
+                        disabled={index === rows.length - 1 || ordering}
+                        onClick={() => void move(index, index + 1)}
+                      >
+                        ↓
+                      </Button>
+                    </>
+                  ) : null}
+                  <Button size="xs" variant="ghost" aria-label={`Edit ${row.name}`} onClick={() => openDialog({ kind: 'edit', row })}>
                     Edit
                   </Button>
                   {row.active ? (
@@ -251,6 +354,7 @@ function CategoryPanel({
           maxName={80}
           withUrdu
           initial={dialog.kind === 'edit' ? dialog.row : undefined}
+          extraDirty={color !== (dialog.kind === 'edit' ? categoryColorOf(dialog.row.color) : null)}
           submitLabel={dialog.kind === 'create' ? 'Add category' : 'Save'}
           onSubmit={save}
           onOpenExisting={existingId => {
@@ -258,7 +362,9 @@ function CategoryPanel({
             onSelect(existingId);
           }}
           onClose={() => setDialog(null)}
-        />
+        >
+          <CategoryColorPicker value={color} onChange={setColor} />
+        </NameFormDialog>
       ) : null}
       {dialog?.kind === 'off' ? (
         <ConfirmSwitchOffDialog

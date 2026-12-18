@@ -23,8 +23,21 @@ export interface DepartmentRow extends SetupRow {
   /** RCP-1 (rcp-1-prd-0-contract 6.2, 8.2, 8.6): the KITCHEN stock location of the department; null = not linked. */
   stock_location_id: string | null;
 }
+/**
+ * Mahir 3.1 (mahir-3.1-variants-categories-contract.md D-1, D-5): a size variant of POS setup (Small, Medium, Large …);
+ * `items_using` = active items with an active size linked to it. Never deleted.
+ */
+export interface VariantRow extends ReadyNoteRow {
+  letter: string | null;
+  items_using: number;
+}
+/** Mahir 3.1 (D-6): the 10 fixed category colour keys; the frontend maps each to a theme colour (category-colors.tsx). */
+export const CATEGORY_COLORS = ['red', 'orange', 'amber', 'green', 'teal', 'blue', 'indigo', 'purple', 'pink', 'grey'] as const;
+export type CategoryColor = (typeof CATEGORY_COLORS)[number];
 export interface CategoryRow {
   id: string; name: string; name_ur: string | null; sort_order: number; active: boolean;
+  /** Mahir 3.1 (D-6): one of the 10 colour keys, or null (today's look). */
+  color: CategoryColor | null;
   active_item_count: number; // active items and deals in it
   created_at: string; updated_at: string;
 }
@@ -44,6 +57,8 @@ export interface MenuItemRow {
 }
 export interface MenuSize {
   id: string; name: string; name_ur: string | null; price: Money; sort_order: number; active: boolean;
+  /** Mahir 3.1 (D-3): the variant the size was made from (its name was copied once), or null. */
+  variant_id: string | null;
   used_in_deals: number; // active options of active parts of active deals using this size
 }
 export interface ItemAddonGroupLink { addon_group_id: string; name: string; name_ur: string | null; sort_order: number; group_active: boolean }
@@ -108,7 +123,12 @@ export interface SellingItem {
   addon_group_ids: string[];
   deal_parts: SellingDealPart[] | null;
 }
-export interface SellingCategory { id: string; name: string; name_ur: string | null; items: SellingItem[] }
+export interface SellingCategory {
+  id: string; name: string; name_ur: string | null;
+  /** Mahir 3.1 (D-6): the category colour key (absent from a menu cached before 3.1). */
+  color?: CategoryColor | null;
+  items: SellingItem[];
+}
 export interface SellingAddon { id: string; name: string; name_ur: string | null; price: Money }
 export interface SellingAddonGroup { id: string; name: string; name_ur: string | null; addons: SellingAddon[] }
 export interface SellingMenu {
@@ -122,14 +142,18 @@ export interface SellingMenu {
 // Request bodies (5.4–5.6).
 // ---------------------------------------------------------------------------
 /** Mahir 1.5 (5.1): `name_ur` only for ready notes (the server refuses it for the other kinds). */
-export interface SetupInput { name: string; name_ur?: string | null; sort_order?: number }
-export interface SetupPatch { name?: string; name_ur?: string | null; sort_order?: number; active?: boolean }
+/** Mahir 1.5 / 3.1: `name_ur` for ready notes and variants; `letter` for variants only. */
+export interface SetupInput { name: string; name_ur?: string | null; letter?: string | null; sort_order?: number }
+export interface SetupPatch { name?: string; name_ur?: string | null; letter?: string | null; sort_order?: number; active?: boolean }
 /** RCP-1 8.6: `PATCH /api/pos/departments/:id` also takes the stock location (or null to clear it). */
 export interface DepartmentPatch extends SetupPatch { stock_location_id?: string | null }
-export interface CategoryInput { name: string; name_ur?: string | null; sort_order?: number }
-export interface CategoryPatch { name?: string; name_ur?: string | null; sort_order?: number; active?: boolean }
+export interface CategoryInput { name: string; name_ur?: string | null; sort_order?: number; color?: CategoryColor | null }
+export interface CategoryPatch { name?: string; name_ur?: string | null; sort_order?: number; active?: boolean; color?: CategoryColor | null }
+/** Mahir 3.1 (D-7): `PUT /api/pos/menu/categories/order`, 1 … 500 rows, each id once. */
+export interface CategoryOrderInput { categories: { id: string; sort_order: number }[] }
 
-export interface SizeInput { name: string; name_ur?: string | null; price: Money; sort_order?: number }
+/** Mahir 3.1 (D-3): `variant_id` = the active variant the size was made from (names copied), null / absent = a free name. */
+export interface SizeInput { name: string; name_ur?: string | null; price: Money; sort_order?: number; variant_id?: string | null }
 export interface CreateItem {
   kind: 'ITEM'; code?: string | null; name: string; name_ur?: string | null;
   category_id: string; department_id: string; sort_order?: number;
@@ -153,7 +177,7 @@ export interface ItemPatch {
   code?: string | null; name?: string; name_ur?: string | null; category_id?: string;
   department_id?: string; sort_order?: number; active?: boolean;
 }
-export interface SizePatch { name?: string; name_ur?: string | null; sort_order?: number; active?: boolean }
+export interface SizePatch { name?: string; name_ur?: string | null; sort_order?: number; active?: boolean; variant_id?: string | null }
 
 export interface AddonInput { name: string; name_ur?: string | null; price: Money; sort_order?: number }
 export interface AddonGroupInput { name: string; name_ur?: string | null; sort_order?: number; addons?: AddonInput[] }
