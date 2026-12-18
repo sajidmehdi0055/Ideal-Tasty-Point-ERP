@@ -42,10 +42,26 @@ export function receivable(row: Pick<PosOrderRow, 'payment_state' | 'pending_app
   return canPay && row.payment_state === 'UNPAID' && !row.pending_approval;
 }
 
+/**
+ * Mahir 2.4 "Edit order" / "Cancel items" (owner answer 2: only before payment): an unpaid order with no approval
+ * waiting — the order detail's own Add items rule (R-49 / PKQ-27). Add items also needs the kitchen not Done.
+ */
+export function editable(row: Pick<PosOrderRow, 'payment_state' | 'pending_approval'>): boolean {
+  return row.payment_state === 'UNPAID' && !row.pending_approval;
+}
+
+/** Mahir 2.4 "Refund": a paid order with no request waiting (the refund dialog's own rules decide the rest). */
+export function refundOffered(row: Pick<PosOrderRow, 'payment_state' | 'pending_approval'>): boolean {
+  return row.payment_state === 'PAID' && !row.pending_approval;
+}
+
+/** What a bill print needs of an order (a list row, or a Dispatcher hand-over's order). */
+export type BillPrintTarget = Pick<PosOrderRow, 'id' | 'payment_state' | 'order_type' | 'token_no' | 'table_name' | 'order_number'>;
+
 export interface OrderPrints {
   /** `bill-<id>` / `slip-<id>` while a print is being made, else null. */
   busy: string | null;
-  printBill: (row: PosOrderRow) => Promise<void>;
+  printBill: (row: BillPrintTarget) => Promise<void>;
   printKitchenSlip: (row: PosOrderRow) => Promise<void>;
   /** The kitchen slip being printed and the slip chooser (render it once in the list). */
   overlay: ReactNode;
@@ -58,7 +74,7 @@ export function useOrderPrints(print: (node: ReactNode) => void): OrderPrints {
   const [chooser, setChooser] = useState<PosOrder | null>(null);
   const doneSlip = useCallback(() => setSlip(null), []);
 
-  async function printBill(row: PosOrderRow) {
+  async function printBill(row: BillPrintTarget) {
     const kind = billPrintKind(row);
     if (!kind) return;
     setBusy(`bill-${row.id}`);

@@ -12,6 +12,7 @@ import { decideCreditRequest, getCreditRequest, listCreditRequests, withdrawCred
 import {
   collect, createCustomer, customerDetail, customerLedger, listCustomers, openingBalance, updateCustomer,
 } from './customer-store.js';
+import { readDueItems } from './due-orders-sql.js';
 import { addAddress, createCounterCustomer, customerHistory, listAddresses, lookupCustomers, updateAddress } from './customer-address-store.js';
 import { getBill, orderBill, payAndSend, payLater, reprintBill, unpaidOrders } from './pay-and-send.js';
 import { mapMenuRace } from './pg-pos-order-repository.js';
@@ -70,4 +71,6 @@ export class PgPosPaymentRepository implements PosPaymentRepository {
   creditRequest(id: string, auth: AuthContext) { return getCreditRequest(this.pool, auth, id); }
   decide(id: string, decision: 'APPROVE' | 'REJECT', note: string | null, auth: AuthContext) { return decideCreditRequest(this.pool, auth, id, decision, note); }
   withdraw(id: string, auth: AuthContext) { return withdrawCreditRequest(this.pool, auth, id); }
+
+  dueItems(auth: AuthContext) { return readDueItems(readerFor(this.pool), auth.branchId); }
 }

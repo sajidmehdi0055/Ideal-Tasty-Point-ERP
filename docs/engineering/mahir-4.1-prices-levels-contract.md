@@ -8,7 +8,7 @@ Screen list: [docs/requirements/mahir-parity/4.1-prices-average-cost-levels.md](
 ## 1. Scope (allowed files)
 
 Backend (engineer A):
-- `backend/migrations/202612300010_inventory_prices_levels.sql` (new; renumber above main's highest at merge if parallel slices take 202612270010+).
+- `backend/migrations/202612310010_inventory_prices_levels.sql` (new; renumber above main's highest at merge if parallel slices take 202612270010+).
 - `backend/scripts/runtime-grants.sql` (a new 4.1 block at the end).
 - `backend/src/identity/domain/permissions.ts` (two codes, section 2 D-8).
 - `backend/src/inventory/domain/`: `item.ts` (fields), `goods-receipt.ts` (line cost view), `events.ts` (`stock.below_alert`), new `item-category.ts`, new `item-levels.ts` (schemas, types, status rule of D-6).
@@ -60,7 +60,7 @@ Excluded: features/pos, kitchen-screen, recipes (other chats); batch / productio
 - **Notifications**: existing `emitInventoryEvent`, templates, push; entity type `STOCK_POSITION` already allowed.
 - **Live**: existing `STOCK_POSITION` (every movement, incl. receipts) triggers the row refresh; no new live type. **Paging**: `paging.ts`, `paging-reply.ts`, `toPage`.
 
-## 4. Migration outline (`202612300010_inventory_prices_levels.sql`)
+## 4. Migration outline (`202612310010_inventory_prices_levels.sql`)
 
 Additive only; no existing row is rewritten (new columns NULL). Down refuses when 4.1 data exists.
 

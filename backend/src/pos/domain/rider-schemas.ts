@@ -113,6 +113,10 @@ export const receiptsQuerySchema = z.object({
 }).strict();
 export type ReceiptsQuery = z.infer<typeof receiptsQuerySchema>;
 
+/** Mahir parity 2.8: GET /api/pos/dispatcher (default day: the OPEN one, else the newest). */
+export const dispatcherQuerySchema = z.object({ day_id: idSchema.optional() }).strict();
+export type DispatcherQuery = z.infer<typeof dispatcherQuerySchema>;
+
 /* ---------- day close (6.10) ---------- */
 
 export const dayCloseSchema = z.object({

@@ -148,7 +148,7 @@ describe('permission catalog (ADR-0015)', () => {
       '202612090020_identity_kitchen_role.sql', '202612090040_inventory_stock_count.sql', '202612090050_inventory_kitchen_demand.sql',
       '202612120010_pos_menu_setup.sql', '202612130010_pos_orders_kds.sql', '202612140010_pos_bills_payments_shifts.sql',
       '202612150010_pos_riders_delivery.sql', '202612160030_inventory_recipes_production.sql',
-      '202612200010_pos_discounts_cancels_refunds.sql', '202612300010_inventory_prices_levels.sql']);
+      '202612200010_pos_discounts_cancels_refunds.sql', '202612310010_inventory_prices_levels.sql']);
     expect(seeded.sort()).toEqual([...GRANTABLE_CODES].sort());
   });
 

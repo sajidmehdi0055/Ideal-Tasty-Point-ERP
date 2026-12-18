@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PgRecipeRepository } from '../../src/inventory/persistence/pg-recipe-repository.js';
 import { createHarness, uniq } from './helpers/pos2-harness.js';
-import { runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { key as recipeKey, rcp1Fixtures } from './helpers/rcp1-fixtures.js';
 
 /**
@@ -217,8 +217,8 @@ describe('migration Down (contract 2)', () => {
   it('refuses, changing nothing, while recipe lines are limited to order types', async () => {
     const limited = await h.count('SELECT count(*) AS n FROM menu_recipe_line WHERE order_types IS NOT NULL');
     expect(limited).toBeGreaterThan(0);
-    // Slice 4.1 (202612300010) is newer: roll it back first (no 4.1 data in this schema), then 5.1 must refuse.
-    await runAuthoritativeMigrateDown(process.env.TEST_DATABASE_URL!, h.schema);
+    // Later migrations (e.g. 202612300010) are rolled back first so that 5.1 is the newest.
+    await runAuthoritativeMigrateDownTo(process.env.TEST_DATABASE_URL!, h.schema, '202612290010_inventory_recipe_line_order_types');
     await expect(runAuthoritativeMigrateDown(process.env.TEST_DATABASE_URL!, h.schema)).rejects.toThrow(/Rollback of slice 5\.1 refused/);
     expect(await h.count('SELECT count(*) AS n FROM menu_recipe_line WHERE order_types IS NOT NULL')).toBe(limited);
     expect((await h.admin.query(`SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 1`)).rows[0].name)

@@ -1,12 +1,13 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { Badge, Button, EmptyState, ErrorState, LoadingState, type BadgeTone } from '../../../design-system/components';
-import { minutesSince } from '../../../lib/format';
+import { formatTime, minutesSince } from '../../../lib/format';
 import { formatMoney, formatRs, paisaOf } from '../money';
 import { ORDER_TYPE_LABELS, orderHandle, PaymentBadge, PendingApprovalBadge } from '../order/shared';
 import { owesMoney, type Board } from '../order/use-board';
 import { isHandoverBrief, type DeliveryArea, type OrderType, type PosOrder, type PosOrderRow, type RiderRow } from '../types';
 import { CardLines, OrderCard, Timer, useOpenOrders } from './card-parts';
 import { billPrintAllowed, riderAssignable, useOrderPrints } from './order-actions';
+import { useMarkDelivered } from './delivered';
 import { useOrderDetails } from './use-order-details';
 
 /**
@@ -16,6 +17,8 @@ import { useOrderDetails } from './use-order-details';
  * phone and address as the order detail shows them, area, rider and his phone, items, discount, total, and a timer
  * against the area's return minutes (with a rider: since the hand-over, late after its `due_at`). The buttons are the
  * existing actions: Add items (before payment), Bill print, Rider chunein (hand-over) or Rider wapas (receive).
+ * Part B (2.8, owner answer 4): "Delivered" on a card out with a rider (pos.delivery.handover, hand-over OUT and not
+ * yet delivered); the delivered time shows after.
  */
 const DELIVERY_TYPES: readonly OrderType[] = ['DELIVERY', 'MARKET_DELIVERY'];
 
@@ -90,6 +93,7 @@ export function DeliveryList({
   print,
   onRider,
   onRiderBack,
+  canMarkDelivered = false,
   onView,
 }: {
   board: Board;
@@ -109,6 +113,8 @@ export function DeliveryList({
   onRider?: ((row: PosOrderRow) => void) | undefined;
   /** `pos.rider.view`: the receive dialog of the rider (absent otherwise). */
   onRiderBack?: ((rider: { id: string; name: string }) => void) | undefined;
+  /** `pos.delivery.handover` (with pos.rider.view): the Delivered button. */
+  canMarkDelivered?: boolean;
   onView: (row: PosOrderRow) => void;
 }) {
   const open = useCallback((row: PosOrderRow) => deliveryOpen(row, isOut), [isOut]);
@@ -116,6 +122,11 @@ export function DeliveryList({
   const details = useOrderDetails(rows);
   const prints = useOrderPrints(print);
   const [pill, setPill] = useState<DeliveryPill>('ALL');
+  // Delivered answers shown at once (the order's live row re-reads the detail too).
+  const [delivered, setDelivered] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const deliver = useMarkDelivered(handover => {
+    if (handover.delivered_at) setDelivered(current => new Map(current).set(handover.id, handover.delivered_at!));
+  });
 
   const cards = rows.map(row => {
     const order = details.detail(row.id);
@@ -141,6 +152,8 @@ export function DeliveryList({
           const out = timing.state === 'WITH_RIDER' || (timing.state === 'LATE' && riderId !== null);
           const late = timing.state === 'LATE';
           const discount = order ? paisaOf(order.figures.discount_total) : 0n;
+          const brief = isHandoverBrief(handover) ? handover : null;
+          const deliveredAt = brief ? (brief.delivered_at ?? delivered.get(brief.id) ?? null) : null;
           return (
             <OrderCard key={row.id} late={late} testId={`delivery-card-${row.id}`} label={`${handle} · #${row.order_number}`}>
               <div className="flex items-start justify-between gap-2">
@@ -165,6 +178,11 @@ export function DeliveryList({
                 <span data-testid="delivery-rider">
                   Rider: {riderName ? [riderName, riderRow?.phone].filter(Boolean).join(' · ') : riderId ? 'Rider' : '—'}
                 </span>
+                {deliveredAt ? (
+                  <span className="font-semibold text-success-700" data-testid="delivery-delivered">
+                    Delivered {formatTime(deliveredAt)}
+                  </span>
+                ) : null}
               </div>
               {order ? (
                 <CardLines order={order} withState={false} />
@@ -203,6 +221,18 @@ export function DeliveryList({
                 {onRider && !out && riderAssignable(row) ? (
                   <Button size="xs" onClick={() => onRider(row)} aria-label={`Rider chunein: ${handle}`}>
                     Rider chunein
+                  </Button>
+                ) : null}
+                {canMarkDelivered && brief && brief.status === 'OUT' && !deliveredAt ? (
+                  <Button
+                    size="xs"
+                    variant="secondary"
+                    onClick={() => void deliver.mark(brief.id, handle)}
+                    loading={deliver.busyId === brief.id}
+                    disabled={deliver.busyId !== null}
+                    aria-label={`Delivered: ${handle}`}
+                  >
+                    Delivered
                   </Button>
                 ) : null}
                 {onRiderBack && out && riderId && riderName ? (

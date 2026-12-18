@@ -388,6 +388,9 @@ export function describePos4(error: ApiError): string | null {
       return 'This order was already received from the rider, at this or another POS.';
     case 'HANDOVER_OTHER_RIDER':
       return 'This order is out with another rider.';
+    // Mahir 2.8 (owner answer 4): the Delivered step.
+    case 'HANDOVER_ALREADY_DELIVERED':
+      return 'This order was already marked delivered (at this or another POS).';
     case 'CHANGE_NOT_OUT':
       return "This rider's change was already counted back.";
     case 'RIDER_TOTAL_CHANGED':
@@ -534,3 +537,14 @@ export const NOT_SELLABLE_TEXT: Record<string, string> = {
   DEPARTMENT_INACTIVE: 'Its department is switched off',
   DEAL_PART_UNAVAILABLE: 'A part of this deal has no option that can be sold now',
 };
+
+/**
+ * Mahir 2.8: the message of a failed "Delivered". HANDOVER_NOT_OUT here means the order is no longer out with the
+ * rider (received, written off or cancelled), not only received.
+ */
+export function describeDeliveredError(error: unknown): string {
+  if (error instanceof ApiError && error.code === 'HANDOVER_NOT_OUT') {
+    return `This order is no longer out with the rider (received, written off or cancelled). ${codeSuffix(error)}`;
+  }
+  return describePosError(error);
+}
