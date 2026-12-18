@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wastage entry and list</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#2f6fed}a:hover{color:#1d4fc4}
+button{font-family:inherit;cursor:pointer}
+input,select{font-family:inherit}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;display:flex;font-family:Manrope,system-ui,sans-serif;background:#f4f6f9;color:#212529;font-size:14px">
+<nav style="width:220px;background:#fff;border-right:1px solid #e5e8ec;padding:20px 12px;display:flex;flex-direction:column;gap:4px;box-sizing:border-box">
+<div style="font-weight:800;font-size:16px;padding:0 10px 16px">Ideal Tasty Point</div>
+<div style="font-size:11px;font-weight:700;color:#6c757d;padding:8px 10px 4px;letter-spacing:.06em">RECIPE AUR PRODUCTION</div>
+<a href="Main.dc.html" style="padding:10px;border-radius:8px;color:#495057;text-decoration:none">Food recipes</a>
+<a href="Batch.dc.html" style="padding:10px;border-radius:8px;color:#495057;text-decoration:none">Batch recipes</a>
+<a href="Production.dc.html" style="padding:10px;border-radius:8px;color:#495057;text-decoration:none">Production</a>
+<a href="Wastage.dc.html" style="padding:10px;border-radius:8px;background:#e8effd;color:#2f6fed;font-weight:700;text-decoration:none">Wastage</a>
+<div style="padding:10px;color:#495057">Approvals <span style="background:#fff2dc;color:#a15c00;border-radius:10px;padding:1px 8px;font-size:12px;font-weight:700">2</span></div>
+<div style="padding:10px;color:#495057">Sold without recipe</div>
+</nav>
+<main style="flex:1;padding:24px 28px;display:flex;gap:16px;min-width:0">
+<section style="width:430px;background:#fff;border:1px solid #e5e8ec;border-radius:12px;padding:18px;display:flex;flex-direction:column;gap:14px">
+<h1 style="margin:0;font-size:22px;font-weight:800">Wastage likhein</h1>
+<div style="display:flex;gap:6px;flex-wrap:wrap">
+<sc-for list="{{kinds}}" as="k" hint-placeholder-count="3"><button onClick="{{k.pick}}" style="height:40px;padding:0 12px;border-radius:8px;border:1px solid {{k.bd}};background:{{k.bg}};color:{{k.fg}};font-weight:700;font-size:13px">{{k.label}}</button></sc-for>
+</div>
+<label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:#495057;font-weight:600">Jagah (department / store)<select style="height:38px;border:1px solid #d4d9df;border-radius:8px;padding:0 10px;background:#fff"><option>Biryani department</option></select></label>
+<label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:#495057;font-weight:600">{{itemLabel}}<select style="height:38px;border:1px solid #d4d9df;border-radius:8px;padding:0 10px;background:#fff"><option>{{itemVal}}</option></select></label>
+<div style="display:flex;gap:12px"><label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:#495057;font-weight:600;flex:1">Miqdar<input value="{{qty}}" style="height:38px;border:1px solid #d4d9df;border-radius:8px;padding:0 10px;background:#fff"></label><label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:#495057;font-weight:600;flex:1">Wajah<select style="height:38px;border:1px solid #d4d9df;border-radius:8px;padding:0 10px;background:#fff"><option>Kharab ho gaya</option><option>Gir gaya</option><option>Expiry guzar gayi</option><option>Jal gaya</option><option>Doosri</option></select></label></div>
+<label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:#495057;font-weight:600">Note<input value="Fridge raat ko band raha" style="height:38px;border:1px solid #d4d9df;border-radius:8px;padding:0 10px;background:#fff"></label>
+<sc-if value="{{isFood}}" hint-placeholder-val="{{false}}">
+<div style="background:#f5f6f8;border-radius:8px;padding:10px 12px;font-size:13px;line-height:1.6"><b>Recipe se kam hoga (2 plate, Dine-in):</b><br>Chicken 0.36 kg · Biryani rice 0.5 kg · Raita 2 cup · Salad 0.1 kg</div>
+</sc-if>
+<button style="height:46px;border:0;background:#2f6fed;color:#fff;border-radius:8px;font-weight:700;font-size:15px;margin-top:auto">Manzoori ke liye bhejo</button>
+<div style="font-size:12px;color:#6c757d;line-height:1.5">Sawal Q-B: Manager / Owner manzoor kare tab stock kam ho (Recommended), ya likhte hi kam ho.</div>
+</section>
+<section style="flex:1;display:flex;flex-direction:column;gap:12px;min-width:0">
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">
+<div style="background:#fff;border:1px solid #e5e8ec;border-radius:12px;padding:14px"><div style="font-size:12px;color:#6c757d;font-weight:600">Aaj ki wastage</div><div style="font-size:24px;font-weight:800">Rs 3,180</div><div style="font-size:12px;color:#6c757d">7 entries</div></div>
+<div style="background:#fff;border:1px solid #e5e8ec;border-radius:12px;padding:14px"><div style="font-size:12px;color:#6c757d;font-weight:600">Manzoori baqi</div><div style="font-size:24px;font-weight:800;color:#a15c00">2</div><div style="font-size:12px;color:#6c757d">stock abhi kam nahi hua</div></div>
+<div style="background:#fff;border:1px solid #e5e8ec;border-radius:12px;padding:14px"><div style="font-size:12px;color:#6c757d;font-weight:600">Sab se zyada wajah</div><div style="font-size:24px;font-weight:800">Kharab</div><div style="font-size:12px;color:#6c757d">is hafte</div></div>
+</div>
+<div style="background:#fff;border:1px solid #e5e8ec;border-radius:12px;padding:16px;flex:1">
+<div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap"><span style="padding:6px 12px;border-radius:14px;background:#2f6fed;color:#fff;font-size:12px;font-weight:700">Sab</span><span style="padding:6px 12px;border-radius:14px;border:1px solid #d4d9df;font-size:12px;font-weight:700">Manzoori baqi</span><span style="padding:6px 12px;border-radius:14px;border:1px solid #d4d9df;font-size:12px;font-weight:700">Manzoor</span><span style="padding:6px 12px;border-radius:14px;border:1px solid #d4d9df;font-size:12px;font-weight:700">Rad</span><span style="margin-left:auto;padding:6px 12px;border-radius:8px;border:1px solid #d4d9df;font-size:12px;font-weight:700">Export Excel</span></div>
+<table style="width:100%;border-collapse:collapse;font-size:13px">
+<thead><tr style="text-align:left;color:#6c757d;font-size:12px"><th style="padding:8px;border-bottom:1px solid #e5e8ec">Waqt</th><th style="padding:8px;border-bottom:1px solid #e5e8ec">Qism</th><th style="padding:8px;border-bottom:1px solid #e5e8ec">Cheez</th><th style="padding:8px;border-bottom:1px solid #e5e8ec">Miqdar</th><th style="padding:8px;border-bottom:1px solid #e5e8ec">Jagah</th><th style="padding:8px;border-bottom:1px solid #e5e8ec">Wajah</th><th style="padding:8px;border-bottom:1px solid #e5e8ec;text-align:right">Rs*</th><th style="padding:8px;border-bottom:1px solid #e5e8ec">Status</th></tr></thead>
+<tbody><sc-for list="{{rows}}" as="r" hint-placeholder-count="7"><tr><td style="padding:9px 8px;border-bottom:1px solid #eef0f3">{{r.t}}</td><td style="padding:9px 8px;border-bottom:1px solid #eef0f3">{{r.k}}</td><td style="padding:9px 8px;border-bottom:1px solid #eef0f3;font-weight:600">{{r.i}}</td><td style="padding:9px 8px;border-bottom:1px solid #eef0f3">{{r.q}}</td><td style="padding:9px 8px;border-bottom:1px solid #eef0f3">{{r.l}}</td><td style="padding:9px 8px;border-bottom:1px solid #eef0f3">{{r.w}}</td><td style="padding:9px 8px;border-bottom:1px solid #eef0f3;text-align:right">{{r.rs}}</td><td style="padding:9px 8px;border-bottom:1px solid #eef0f3"><span style="border-radius:12px;padding:3px 10px;font-size:12px;font-weight:700;background:{{r.sBg}};color:{{r.sFg}}">{{r.s}}</span></td></tr></sc-for></tbody>
+</table>
+<div style="font-size:12px;color:#6c757d;margin-top:10px">* Rs = last purchase rate (abhi); Phase 4 ke baad average cost. "Spare (cancel)" POS-5 ki purani entries hain, yahan sirf nazar aati hain. Din ki ginti ka farq alag rahega: wastage likhne se woh farq kam ho jayega, double nahi katega.</div>
+</div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(p){super(p);this.state={k:'FOOD'};}
+  renderVals() {
+    const K={RAW:['Kacha maal','Stock item','Chicken','2 kg'],WIP:['Tayyar cheez (batch)','Batch item','Biryani rice','3 kg'],FOOD:['Food item (bana khana)','Menu item + size','Chicken Biryani · Full','2']};
+    const kinds=Object.keys(K).map(x=>({label:K[x][0],pick:()=>this.setState({k:x}),bg:this.state.k===x?'#2f6fed':'#fff',fg:this.state.k===x?'#fff':'#495057',bd:this.state.k===x?'#2f6fed':'#d4d9df'}));
+    const P={sBg:'#fff2dc',sFg:'#a15c00'},A={sBg:'#e3f6ec',sFg:'#0b7a4b'},R={sBg:'#fde8e8',sFg:'#c0262d'},S={sBg:'#eef0f3',sFg:'#495057'};
+    const rows=[['11:05','Food','Chicken Biryani Full','2','Biryani','Gir gaya','Rs 340','Baqi',P],['10:40','Kacha','Chicken','2 kg','Lower Kitchen','Kharab','Rs 1,100','Baqi',P],['09:30','Batch','Raita','6 cup','Upper Kitchen','Expiry','Rs 108','Manzoor',A],['09:10','Kacha','Tomato','1.5 kg','Lower Kitchen','Kharab','Rs 180','Manzoor',A],['Kal','Food','Zinger burger','1','FC','Jal gaya','Rs 260','Rad',R],['Kal','Spare (cancel)','Pizza Large','1','Pizza','Cancel #45','Rs 610','POS-5',S],['Kal','Batch','Pizza dough','4 ball','Pizza','Kharab','Rs 120','Manzoor',A]].map(x=>({t:x[0],k:x[1],i:x[2],q:x[3],l:x[4],w:x[5],rs:x[6],s:x[7],sBg:x[8].sBg,sFg:x[8].sFg}));
+    return {kinds,itemLabel:K[this.state.k][1],itemVal:K[this.state.k][2],qty:K[this.state.k][3],isFood:this.state.k==='FOOD',rows};
+  }
+}
+</script>
+</body>
+</html>

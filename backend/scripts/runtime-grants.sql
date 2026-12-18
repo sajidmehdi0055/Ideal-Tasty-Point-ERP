@@ -454,7 +454,12 @@ GRANT INSERT (id, branch_id, name, name_ur, letter, sort_order), UPDATE (name, n
 GRANT INSERT (variant_id), UPDATE (variant_id) ON menu_item_size TO :"runtime_role";
 GRANT INSERT (color), UPDATE (color) ON menu_category TO :"runtime_role";
 
--- Mahir parity slice 3.2 (migration 202612290010_deal_option_extra,
+-- Mahir parity slice 5.1 (migration 202612290010_inventory_recipe_line_order_types,
+-- docs/engineering/mahir-5.1-packing-order-type-contract.md 2). A recipe line's
+-- order types are written with the line (sorted, all five -> NULL by the trigger).
+GRANT INSERT (order_types) ON menu_recipe_line TO :"runtime_role";
+
+-- Mahir parity slice 3.2 (migration 202612300010_deal_option_extra,
 -- docs/engineering/mahir-3.2-deal-wizard-contract.md 3). A deal choice
 -- option's extra amount is an editable column (a price: history required);
 -- price history takes the option as its third target. INSERT-only as before.

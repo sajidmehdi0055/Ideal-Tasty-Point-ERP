@@ -1,0 +1,9 @@
+{"v":3,"createdOnFiles":{"v":1,"at":"2026-12-18T09:55:00Z"},"title":"Phase 5: Recipe, production, wastage design","launch":{"view":"canvas"},"pages":[],
+"boards":{
+"Main.dc.html":{"x":0,"y":0,"w":1440,"h":900,"title":"5.1 + 5.2 Food recipe: packing by order type, groups, scale"},
+"Batch.dc.html":{"x":1520,"y":0,"w":1440,"h":900,"title":"5.3 Batch recipe: waste %, output, unit cost"},
+"Production.dc.html":{"x":0,"y":1020,"w":1440,"h":900,"title":"5.4 + 5.6 Production and expiry label"},
+"Wastage.dc.html":{"x":1520,"y":1020,"w":1440,"h":900,"title":"5.5 Wastage entry and list"}},
+"order":["Main.dc.html","Batch.dc.html","Production.dc.html","Wastage.dc.html"],
+"notes":{"t1":{"x":0,"y":-300,"text":"Phase 5: recipe, production, wastage (design for owner review)","kind":"title1","maxW":2960}},
+"designSystems":[]}

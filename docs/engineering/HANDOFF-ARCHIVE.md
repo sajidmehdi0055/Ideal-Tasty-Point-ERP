@@ -1,5 +1,27 @@
 # Handoff Archive
 
+## Mahir Phase 2 Part A order lists — fast-forwarded to main 4301352
+
+Date: 2026-12-18. Branch `feat/mahir-2-order-lists` (docs 4028256 → backend 2bc7e2a → frontend b1a1102 → main merges 23be004 / ef2fe62 → MINOR fix 4301352). Authority: ERP-ROADMAP 4a Phase 2; owner design OK 2026-12-18. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: new pos/persistence/order-list-sql.ts (one filter builder for list, summary, CSV), widened ordersQuerySchema, routes /orders/summary, /orders/export.csv, /orders/cancellations; report-csv ordersCsv; new error ORDER_EXPORT_TOO_LARGE (ERROR-CODES.md regenerated). Tests: unit mahir-2-order-lists (10), integration mahir-2-order-lists-postgres (9).
+- Frontend: features/pos/lists/* (DoneOrders, CancelledList, DineInList, DeliveryList, ColumnChooser, order-actions moved out of the deleted OrderHistory.tsx), OrderBoard Cancelled pill, PosPage tab bar only. Tests PosOrderLists (30) + updated Counter tests.
+- Docs: screen list, contract, design copy docs/design/order-lists-phase2/.
+
+## Verification and review
+
+Combined QA + Security (read-only lists; no money path changed) on 23be004: PASS WITH NOTES — backend unit 1176, integration 813 (serial), frontend 1533, typecheck / lint / build; 5 mutation checks. Re-check after merging main 8328be2 (1.6 drafts; PosPage / api / messages conflicts resolved by hand) and the MINOR fix, on 4301352: PASS WITH NOTES — backend unit 1183, integration 833, frontend 1556, build. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- `paid` = bill total (refunds not subtracted) and `due` = 0 once a bill exists (also on credit): display choice, to settle with Part B Due orders.
+- Delivery card "Late" before hand-over uses the area's return minutes (DEFAULT Master); one GET /orders/:id per delivery card (fine at today's volume).
+- Payment-state chips "Udhaar" / "Refunded" from the design are not built (no such state); Received by / Placed by options come from loaded rows.
+- DoneOrders imports features/stock/components/ActionMenu.tsx (move to design-system later); old comment above ORDER_RANGE_MESSAGE in messages.ts; form check builds `to` with :59 while the request sends :59.999.
+- No running-app screenshots; owner to check on the test copy.
+
 ## Mahir slice 1.6 Hold / Draft orders — fast-forwarded to main de03df7
 
 Date: 2026-12-18. Branches `feat/mahir-1.6-hold-drafts` (+ `-fe`). Authority: ERP-ROADMAP 4a Phase 1, PKQ-50, PKQ-63 (CONFIRMED 2026-12-18). Merged main 1310d76 (KDS 2.1) into the branch before the fast-forward.

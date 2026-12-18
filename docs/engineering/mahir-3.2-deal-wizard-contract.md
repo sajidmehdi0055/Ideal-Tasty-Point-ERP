@@ -19,7 +19,7 @@ Deal price itself, add-on pricing, tax rules, payment, credit, rider money, day-
 
 ## 3. Migration
 
-`202612290010_deal_option_extra.sql` (number above main's highest at merge time): add `menu_deal_part_option.extra_price` (default 0, so no existing row changes in meaning); widen `menu_price_history` with `menu_deal_part_option_id` (+ same-branch FK, one-target CHECK widened to 3 targets, price-history backstop trigger for option extra changes, only when extra_price changes or a new option has extra > 0); relax `pos_order_line_by_kind` for DEAL_PART from `unit_price = 0` to `unit_price >= 0` (the line total CHECK stays). Runtime grants. Down refuses once any option has extra_price > 0, any option price-history row exists, or any DEAL_PART line has unit_price > 0; otherwise restores every check exactly.
+`202612300010_deal_option_extra.sql` (number above main's highest at merge time): add `menu_deal_part_option.extra_price` (default 0, so no existing row changes in meaning); widen `menu_price_history` with `menu_deal_part_option_id` (+ same-branch FK, one-target CHECK widened to 3 targets, price-history backstop trigger for option extra changes, only when extra_price changes or a new option has extra > 0); relax `pos_order_line_by_kind` for DEAL_PART from `unit_price = 0` to `unit_price >= 0` (the line total CHECK stays). Runtime grants. Down refuses once any option has extra_price > 0, any option price-history row exists, or any DEAL_PART line has unit_price > 0; otherwise restores every check exactly.
 
 ## 4. Tests
 

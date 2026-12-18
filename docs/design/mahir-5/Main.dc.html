@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Food recipe: packing by order type</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#2f6fed}a:hover{color:#1d4fc4}
+button{font-family:inherit;cursor:pointer}
+input,select{font-family:inherit}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;display:flex;font-family:Manrope,system-ui,sans-serif;background:#f4f6f9;color:#212529;font-size:14px">
+<nav style="width:220px;background:#fff;border-right:1px solid #e5e8ec;padding:20px 12px;display:flex;flex-direction:column;gap:4px;box-sizing:border-box">
+<div style="font-weight:800;font-size:16px;padding:0 10px 16px">Ideal Tasty Point</div>
+<div style="font-size:11px;font-weight:700;color:#6c757d;padding:8px 10px 4px;letter-spacing:.06em">RECIPE AUR PRODUCTION</div>
+<a href="Main.dc.html" style="padding:10px;border-radius:8px;background:#e8effd;color:#2f6fed;font-weight:700;text-decoration:none">Food recipes</a>
+<a href="Batch.dc.html" style="padding:10px;border-radius:8px;color:#495057;text-decoration:none">Batch recipes</a>
+<a href="Production.dc.html" style="padding:10px;border-radius:8px;color:#495057;text-decoration:none">Production</a>
+<a href="Wastage.dc.html" style="padding:10px;border-radius:8px;color:#495057;text-decoration:none">Wastage</a>
+<div style="padding:10px;color:#495057">Approvals <span style="background:#fff2dc;color:#a15c00;border-radius:10px;padding:1px 8px;font-size:12px;font-weight:700">2</span></div>
+<div style="padding:10px;color:#495057">Sold without recipe</div>
+</nav>
+<main style="flex:1;padding:24px 28px;display:flex;flex-direction:column;gap:16px;min-width:0">
+<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+<div style="flex:1;min-width:300px">
+<div style="font-size:12px;color:#6c757d">Food recipes › Biryani group</div>
+<h1 style="margin:4px 0 0;font-size:24px;font-weight:800">Chicken Biryani · Full <span style="font-family:'Noto Nastaliq Urdu',serif;font-weight:500;font-size:18px;color:#495057">چکن بریانی</span></h1>
+</div>
+<span style="background:#e3f6ec;color:#0b7a4b;border-radius:14px;padding:6px 12px;font-weight:700;font-size:12px">Version 3 · in force</span>
+<button style="height:40px;padding:0 14px;border:1px solid #d4d9df;background:#fff;border-radius:8px;font-weight:600">Copy from…</button>
+<button style="height:40px;padding:0 14px;border:1px solid #d4d9df;background:#fff;border-radius:8px;font-weight:600">Scale %</button>
+<button style="height:40px;padding:0 16px;border:0;background:#2f6fed;color:#fff;border-radius:8px;font-weight:700">Save (Owner approval)</button>
+</div>
+<div style="display:flex;gap:12px;flex-wrap:wrap">
+<label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:#495057;font-weight:600">Recipe group<select style="height:38px;width:200px;border:1px solid #d4d9df;border-radius:8px;padding:0 8px;background:#fff"><option>Biryani</option></select></label>
+<label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:#495057;font-weight:600">Department<select style="height:38px;width:200px;border:1px solid #d4d9df;border-radius:8px;padding:0 8px;background:#fff"><option>Biryani</option></select></label>
+<label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:#495057;font-weight:600">Change note (zaroori)<input value="Delivery par spoon add kiya" style="height:36px;width:360px;border:1px solid #d4d9df;border-radius:8px;padding:0 10px"></label>
+</div>
+<div style="display:flex;gap:16px;min-height:0;flex:1">
+<section style="flex:1;background:#fff;border:1px solid #e5e8ec;border-radius:12px;padding:16px;min-width:0">
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+<h2 style="margin:0;font-size:16px;font-weight:800">Recipe lines</h2>
+<button style="height:36px;padding:0 12px;border:1px dashed #2f6fed;color:#2f6fed;background:#fff;border-radius:8px;font-weight:700">+ Add line</button>
+</div>
+<table style="width:100%;border-collapse:collapse;font-size:13px">
+<thead><tr style="text-align:left;color:#6c757d;font-size:12px">
+<th style="padding:8px;border-bottom:1px solid #e5e8ec">#</th><th style="padding:8px;border-bottom:1px solid #e5e8ec">Stock item</th><th style="padding:8px;border-bottom:1px solid #e5e8ec">Qty</th><th style="padding:8px;border-bottom:1px solid #e5e8ec">Unit</th><th style="padding:8px;border-bottom:1px solid #e5e8ec">Kis order type par kam ho</th><th style="padding:8px;border-bottom:1px solid #e5e8ec;text-align:right">Cost*</th></tr></thead>
+<tbody>
+<sc-for list="{{lines}}" as="l" hint-placeholder-count="7">
+<tr style="background:{{l.bg}}"><td style="padding:9px 8px;border-bottom:1px solid #eef0f3;color:#6c757d">{{l.n}}</td><td style="padding:9px 8px;border-bottom:1px solid #eef0f3;font-weight:600">{{l.item}} <span style="color:#6c757d;font-weight:500;font-size:12px">{{l.kind}}</span></td><td style="padding:9px 8px;border-bottom:1px solid #eef0f3">{{l.qty}}</td><td style="padding:9px 8px;border-bottom:1px solid #eef0f3">{{l.unit}}</td><td style="padding:9px 8px;border-bottom:1px solid #eef0f3"><span style="display:inline-block;border-radius:12px;padding:3px 10px;font-size:12px;font-weight:700;background:{{l.chipBg}};color:{{l.chipFg}}">{{l.types}}</span></td><td style="padding:9px 8px;border-bottom:1px solid #eef0f3;text-align:right">{{l.cost}}</td></tr>
+</sc-for>
+</tbody>
+</table>
+<div style="margin-top:12px;padding:12px;border:1px solid #c9d7fb;background:#f3f7ff;border-radius:10px;width:420px">
+<div style="font-weight:700;font-size:13px;margin-bottom:8px">Line 7 · Spoon: kis order type par kam ho?</div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 16px;font-size:13px">
+<label><input type="radio" name="t"> Sab order types</label><label><input type="radio" name="t" checked> Sirf yeh:</label>
+<label><input type="checkbox"> Dine-in</label><label><input type="checkbox" checked> Takeaway</label>
+<label><input type="checkbox" checked> Delivery</label><label><input type="checkbox" checked> Market delivery</label>
+<label><input type="checkbox"> Car service</label>
+</div>
+</div>
+<div style="font-size:12px;color:#6c757d;margin-top:10px">* Cost = last purchase rate (abhi ki tarah). Phase 4 ke baad average cost.</div>
+</section>
+<aside style="width:330px;display:flex;flex-direction:column;gap:12px">
+<section style="background:#fff;border:1px solid #e5e8ec;border-radius:12px;padding:16px">
+<h2 style="margin:0 0 10px;font-size:15px;font-weight:800">Ready par kya kam hoga</h2>
+<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">
+<sc-for list="{{tabs}}" as="t" hint-placeholder-count="3"><button onClick="{{t.pick}}" style="height:34px;padding:0 12px;border-radius:17px;border:1px solid {{t.bd}};background:{{t.bg}};color:{{t.fg}};font-weight:700;font-size:12px">{{t.label}}</button></sc-for>
+</div>
+<sc-for list="{{preview}}" as="p" hint-placeholder-count="5"><div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #eef0f3;font-size:13px"><span>{{p.item}}</span><span style="color:#495057">{{p.qty}}</span></div></sc-for>
+<div style="display:flex;justify-content:space-between;padding-top:10px;font-weight:800"><span>Cost per plate</span><span>{{total}}</span></div>
+</section>
+<section style="background:#fff2dc;border-radius:12px;padding:14px;font-size:13px;color:#5c3a00;line-height:1.5">
+Purani recipes par har line "Sab order types" rahegi, is liye kuch nahi badlega. Tabdeeli Owner ki manzoori ke baad hi chalegi (PKQ-89).
+</section>
+<section style="background:#fff;border:1px solid #e5e8ec;border-radius:12px;padding:14px;font-size:13px;line-height:1.6">
+<div style="font-weight:800;margin-bottom:4px">Recipes list par naye buttons</div>
+Group filter · Import Excel (data import wala) · Copy from kisi bhi recipe · Scale % (jaise 120% = har miqdar 1.2 guna)
+</section>
+</aside>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(p){super(p);this.state={tab:'DELIVERY'};}
+  renderVals() {
+    const ALL={bg:'#eef0f3',fg:'#495057'}, SOME={bg:'#e8effd',fg:'#2f6fed'};
+    const raw=[
+      ['Chicken','raw','0.180','kg','All',ALL,99,['DINE','TAKE','DELIVERY']],
+      ['Biryani rice','batch','0.250','kg','All',ALL,45,['DINE','TAKE','DELIVERY']],
+      ['Raita','batch','1','cup','All',ALL,18,['DINE','TAKE','DELIVERY']],
+      ['Salad','raw','0.050','kg','Dine-in',SOME,6,['DINE']],
+      ['Biryani box','packing','1','pcs','Takeaway, Delivery, Market',SOME,22,['TAKE','DELIVERY']],
+      ['Shopper','packing','1','pcs','Delivery, Market',SOME,4,['DELIVERY']],
+      ['Spoon','packing','1','pcs','Takeaway, Delivery, Market',SOME,2,['TAKE','DELIVERY']]];
+    const lines=raw.map((r,i)=>({n:i+1,item:r[0],kind:r[1],qty:r[2],unit:r[3],types:r[4],chipBg:r[5].bg,chipFg:r[5].fg,cost:'Rs '+r[6],bg:i===6?'#f3f7ff':'#fff'}));
+    const labels={DINE:'Dine-in',TAKE:'Takeaway',DELIVERY:'Delivery'};
+    const tabs=Object.keys(labels).map(k=>({label:labels[k],pick:()=>this.setState({tab:k}),bg:this.state.tab===k?'#2f6fed':'#fff',fg:this.state.tab===k?'#fff':'#495057',bd:this.state.tab===k?'#2f6fed':'#d4d9df'}));
+    const used=raw.filter(r=>r[7].includes(this.state.tab));
+    return {lines,tabs,preview:used.map(r=>({item:r[0],qty:r[2]+' '+r[3]})),total:'Rs '+used.reduce((a,r)=>a+r[6],0)};
+  }
+}
+</script>
+</body>
+</html>

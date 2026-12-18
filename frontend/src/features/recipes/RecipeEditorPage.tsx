@@ -28,6 +28,7 @@ import { costText, lineCostPaisa, MAX_RECIPE_LINES, packLabelOf, quantityLabel, 
 import { ageText, describeRecipeError, roleLabel, sinceText, targetTitle } from './messages';
 import { RecipeHistory } from './RecipeHistory';
 import { RecipeItemPicker } from './RecipeItemPicker';
+import { OrderTypeCell, ReadyPreview } from './OrderTypePicker';
 import { RecipeReviewDialog } from './RecipeReview';
 import type { RecipeDetail, RecipeLine } from './types';
 
@@ -293,6 +294,19 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
     setFormError(null);
   }
 
+  /** Mahir 5.1: the line's order types; the quantity stays as it was (an untouched pack line keeps its stored base, QA M1). */
+  function setOrderTypes(key: string, orderTypes: EditorLine['orderTypes']) {
+    setLines(current => current.map(line => (line.key === key ? { ...line, orderTypes } : line)));
+    setErrors(current => {
+      const lineErrs = current.lines?.[key];
+      if (!lineErrs?.orderTypes) return current;
+      const rest = { ...lineErrs };
+      delete rest.orderTypes;
+      return { ...current, lines: { ...current.lines, [key]: rest } };
+    });
+    setFormError(null);
+  }
+
   function addLine(focus = false) {
     if (lines.length >= MAX_RECIPE_LINES) return;
     const line = newLine();
@@ -349,7 +363,10 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
         if (field === 'change_note') next.note = issue.message;
         else if (field === 'lines' && typeof position === 'number' && sentLines[position]) {
           const key = sentLines[position].key;
-          map[key] = { ...map[key], [lineField === 'item_id' ? 'item' : lineField === 'pack_variant_id' ? 'unit' : 'quantity']: issue.message };
+          map[key] = {
+            ...map[key],
+            [lineField === 'item_id' ? 'item' : lineField === 'pack_variant_id' ? 'unit' : lineField === 'order_types' ? 'orderTypes' : 'quantity']: issue.message,
+          };
         }
       }
       if (Object.keys(map).length > 0) next.lines = map;
@@ -421,6 +438,7 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
         <p className="text-[13px] text-ink-secondary">You can see this recipe; an Owner or Manager changes it.</p>
       ) : null}
 
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_260px]">
       <div className="overflow-x-auto rounded-card border border-line bg-canvas">
         <table className="w-full min-w-[860px] border-collapse text-[13px]">
           <thead>
@@ -430,6 +448,7 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
               <th className="w-56 px-2 py-2">Unit</th>
               <th className="w-28 px-2 py-2">Quantity</th>
               <th className="w-32 px-2 py-2">= Base</th>
+              <th className="w-52 px-2 py-2">Kis order type par kam ho</th>
               {showCost ? <th className="w-56 px-2 py-2">Cost</th> : null}
               {editable ? <th className="w-20 px-2 py-2" /> : null}
             </tr>
@@ -519,6 +538,16 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
                   <td className="px-2 py-2 tabular-nums text-ink-secondary" data-testid={`base-${index}`}>
                     {line.item && base !== null ? `= ${quantityLabel(base, line.item.base_uom)}` : ''}
                   </td>
+                  <td className="px-2 py-2" data-testid={`order-types-${index}`}>
+                    <OrderTypeCell
+                      lineNo={index + 1}
+                      value={line.orderTypes}
+                      onChange={value => setOrderTypes(line.key, value)}
+                      editable={editable}
+                      disabled={saving}
+                      error={errs?.orderTypes}
+                    />
+                  </td>
                   {showCost ? (
                     <td className="px-2 py-2 text-[12.5px]" data-testid={`cost-${index}`}>
                       {line.item ? (
@@ -548,7 +577,7 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
             })}
             {lines.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-3 py-4 text-center text-[13px] text-ink-muted">
+                <td colSpan={8} className="px-3 py-4 text-center text-[13px] text-ink-muted">
                   {active?.uses_no_stock ? 'This item uses no stock.' : 'No lines.'}
                 </td>
               </tr>
@@ -557,13 +586,29 @@ function RecipeForm({ detail, initialLines, onSaved, onStale, onPending }: Recip
           {showCost && filled.length > 0 ? (
             <tfoot>
               <tr>
-                <td colSpan={editable ? 7 : 6} className="px-3 py-2 text-right text-[13px] font-semibold text-ink" data-testid="cost-total">
+                <td colSpan={editable ? 8 : 7} className="px-3 py-2 text-right text-[13px] font-semibold text-ink" data-testid="cost-total">
                   Total {totalText(total)}
                 </td>
               </tr>
             </tfoot>
           ) : null}
         </table>
+      </div>
+      {filled.length > 0 ? (
+        <ReadyPreview
+          showCost={showCost}
+          rows={costRows
+            .filter(row => row.line.item)
+            .map(row => ({
+              key: row.line.key,
+              name: row.line.item?.name ?? '',
+              baseUom: row.line.item?.base_uom ?? '',
+              base: row.base,
+              orderTypes: row.line.orderTypes,
+              rate: row.rate?.rate_per_base,
+            }))}
+        />
+      ) : null}
       </div>
 
       {editable ? (
