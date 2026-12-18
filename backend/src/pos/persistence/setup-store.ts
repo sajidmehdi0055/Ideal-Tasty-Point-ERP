@@ -7,9 +7,11 @@ import { readerFor } from '../../inventory/persistence/transaction.js';
 import { readLocationForDepartmentLink } from '../../inventory/application/location-read-contract.js';
 import type { SetupResult } from '../application/pos-repository.js';
 import type {
-  CategoryCreate, CategoryPatch, SetupCreate, SetupKind, SetupListQuery, SetupPatch,
+  CategoryCreate, CategoryOrder, CategoryPatch, SetupCreate, SetupKind, SetupListQuery, SetupPatch,
 } from '../domain/schemas.js';
-import type { CategoryRow, DepartmentRow, ReadyNoteRow, SetupRow, Versioned } from '../domain/types.js';
+import type {
+  CategoryOrderResult, CategoryRow, DepartmentRow, LinkSizesResult, ReadyNoteRow, SetupRow, VariantRow, Versioned,
+} from '../domain/types.js';
 import { appendMenuAudit } from './menu-audit.js';
 import { menuWrite, setupWrite, Unchanged } from './menu-write.js';
 
@@ -17,9 +19,12 @@ type Db = Pick<PoolClient, 'query'>;
 
 const TABLE: Record<SetupKind, string> = {
   DEPARTMENT: 'pos_department', COUNTER: 'pos_counter', TABLE: 'pos_table', WAITER: 'pos_waiter', READY_NOTE: 'pos_ready_note',
+  VARIANT: 'menu_variant',
 };
-/** Mahir parity 1.5 (contract 3, 5.1): the one kind with an Urdu text (`name_ur`). */
-const withUrdu = (kind: SetupKind) => kind === 'READY_NOTE';
+/** Mahir parity 1.5 (contract 3, 5.1) and 3.1 (D-1): the kinds with an Urdu text (`name_ur`). */
+const withUrdu = (kind: SetupKind) => kind === 'READY_NOTE' || kind === 'VARIANT';
+/** The kinds that are part of the menu: their writes raise the menu version (Mahir 3.1 D-2: variants too). */
+const isMenuKind = (kind: SetupKind) => kind === 'DEPARTMENT' || kind === 'VARIANT';
 
 /** Mahir parity 1.4 (contract 5.1, 5.2): an unknown or another branch's waiter (setup and order). */
 export const waiterNotFound = () => new AppError(404, 'POS_WAITER_NOT_FOUND', 'Waiter not found');
@@ -30,6 +35,7 @@ const notFound: Record<SetupKind, () => AppError> = {
   TABLE: () => new AppError(404, 'POS_TABLE_NOT_FOUND', 'Table not found'),
   WAITER: () => waiterNotFound(),
   READY_NOTE: () => new AppError(404, 'POS_READY_NOTE_NOT_FOUND', 'Ready note not found'),
+  VARIANT: () => variantNotFound(),
 };
 const duplicate: Record<SetupKind, (existingId: string) => AppError> = {
   DEPARTMENT: existing_id => new AppError(409, 'DUPLICATE_DEPARTMENT_NAME', 'A department with this name already exists', { existing_id }),
@@ -37,7 +43,12 @@ const duplicate: Record<SetupKind, (existingId: string) => AppError> = {
   TABLE: existing_id => new AppError(409, 'DUPLICATE_TABLE_NAME', 'A table with this name already exists', { existing_id }),
   WAITER: existing_id => new AppError(409, 'DUPLICATE_WAITER_NAME', 'A waiter with this name already exists', { existing_id }),
   READY_NOTE: existing_id => new AppError(409, 'DUPLICATE_READY_NOTE_NAME', 'A ready note with this text already exists', { existing_id }),
+  VARIANT: existing_id => new AppError(409, 'DUPLICATE_VARIANT_NAME', 'A variant with this name already exists', { existing_id }),
 };
+/** Mahir 3.1 (D-1): an unknown or another branch's variant (setup and size link). */
+const variantNotFound = () => new AppError(404, 'MENU_VARIANT_NOT_FOUND', 'Variant not found');
+const duplicateLetter = (existing_id: string) =>
+  new AppError(409, 'DUPLICATE_VARIANT_LETTER', 'Another variant already has this letter', { existing_id });
 /**
  * POS-2 (pos-2-contract.md 5.4): a department an active department screen
  * (STATION user) is linked to cannot be switched off: 409
@@ -59,16 +70,27 @@ export const categoryNotFound = () => new AppError(404, 'MENU_CATEGORY_NOT_FOUND
 interface SetupDbRow {
   id: string; name: string; sort_order: number; active: boolean; created_at: Date; updated_at: Date; sort_name: string;
   active_item_count?: number; name_ur?: string | null; stock_location_id?: string | null;
+  letter?: string | null; items_using?: number; color?: CategoryRow['color'];
 }
 
 const setupColumns = (kind: SetupKind) => `t.id, t.name, t.sort_order, t.active, t.created_at, t.updated_at, lower(t.name) AS sort_name${
   kind === 'DEPARTMENT' ? ', (SELECT count(*)::int FROM menu_item i WHERE i.department_id = t.id AND i.active) AS active_item_count, t.stock_location_id' : ''}${
-  withUrdu(kind) ? ', t.name_ur' : ''}`;
-const CATEGORY_COLUMNS = `t.id, t.name, t.name_ur, t.sort_order, t.active, t.created_at, t.updated_at, lower(t.name) AS sort_name,
+  withUrdu(kind) ? ', t.name_ur' : ''}${
+  // Mahir 3.1 (D-5): items using = active items with an active size linked to the variant.
+  kind === 'VARIANT' ? `, t.letter, (SELECT count(DISTINCT s.menu_item_id)::int FROM menu_item_size s JOIN menu_item i ON i.id = s.menu_item_id
+    WHERE s.variant_id = t.id AND s.active AND i.active) AS items_using` : ''}`;
+const CATEGORY_COLUMNS = `t.id, t.name, t.name_ur, t.sort_order, t.active, t.color, t.created_at, t.updated_at, lower(t.name) AS sort_name,
   (SELECT count(*)::int FROM menu_item i WHERE i.category_id = t.id AND i.active) AS active_item_count`;
 
-function toSetupRow(row: SetupDbRow): SetupRow | DepartmentRow | ReadyNoteRow {
-  // Mahir 1.5 (5.1): a ready note (the only setup row read with name_ur) carries its Urdu text after the name.
+function toSetupRow(row: SetupDbRow): SetupRow | DepartmentRow | ReadyNoteRow | VariantRow {
+  // Mahir 3.1 (D-1, D-5): a variant carries its Urdu name, letter and items-using count.
+  if (row.letter !== undefined) {
+    return {
+      id: row.id, name: row.name, name_ur: row.name_ur ?? null, letter: row.letter, sort_order: row.sort_order, active: row.active,
+      items_using: row.items_using ?? 0, created_at: row.created_at.toISOString(), updated_at: row.updated_at.toISOString(),
+    };
+  }
+  // Mahir 1.5 (5.1): a ready note carries its Urdu text after the name.
   if (row.name_ur !== undefined) {
     return {
       id: row.id, name: row.name, name_ur: row.name_ur, sort_order: row.sort_order, active: row.active,
@@ -145,7 +167,7 @@ export function mapLinkRace(error: unknown): unknown {
 
 function toCategoryRow(row: SetupDbRow): CategoryRow {
   return {
-    id: row.id, name: row.name, name_ur: row.name_ur ?? null, sort_order: row.sort_order, active: row.active,
+    id: row.id, name: row.name, name_ur: row.name_ur ?? null, sort_order: row.sort_order, active: row.active, color: row.color ?? null,
     active_item_count: row.active_item_count ?? 0, created_at: row.created_at.toISOString(), updated_at: row.updated_at.toISOString(),
   };
 }
@@ -178,6 +200,27 @@ async function readOne(db: Db, table: string, columns: string, branchId: string,
   return result.rows[0];
 }
 
+/** Mahir 3.1 (D-1): another variant of the branch with this letter (ignoring letter case). */
+async function sameLetter(db: Db, branchId: string, letter: string, exceptId: string | null): Promise<string | null> {
+  const result = await db.query<{ id: string }>(
+    'SELECT id FROM menu_variant WHERE branch_id = $1 AND lower(letter) = lower($2) AND ($3::uuid IS NULL OR id <> $3)', [branchId, letter, exceptId],
+  );
+  return result.rows[0]?.id ?? null;
+}
+
+/**
+ * Mahir 3.1 (D-4): the branch's unlinked sizes of items whose name key equals an active variant's name key, each
+ * with that variant (names are unique per branch by key, so at most one). Locked when `lock` (the apply).
+ */
+async function sizesToLink(db: Db, branchId: string, lock: boolean): Promise<{ size_id: string; variant_id: string }[]> {
+  return (await db.query<{ size_id: string; variant_id: string }>(
+    `SELECT s.id AS size_id, v.id AS variant_id
+     FROM menu_item_size s JOIN menu_variant v ON v.branch_id = s.branch_id AND v.active AND pos_name_key(v.name) = pos_name_key(s.name)
+     WHERE s.branch_id = $1 AND s.item_kind = 'ITEM' AND s.variant_id IS NULL
+     ORDER BY s.id${lock ? ' FOR UPDATE OF s' : ''}`, [branchId],
+  )).rows;
+}
+
 async function sameName(db: Db, table: string, branchId: string, name: string, exceptId: string | null): Promise<string | null> {
   const result = await db.query<{ id: string }>(
     `SELECT id FROM ${table} WHERE branch_id = $1 AND pos_name_key(name) = pos_name_key($2) AND ($3::uuid IS NULL OR id <> $3)`, [branchId, name, exceptId],
@@ -194,7 +237,7 @@ async function sameName(db: Db, table: string, branchId: string, name: string, e
 export class SetupStore {
   constructor(private readonly pool: Pool) {}
 
-  async list(kind: SetupKind, query: SetupListQuery, auth: AuthContext): Promise<Page<SetupRow | DepartmentRow>> {
+  async list(kind: SetupKind, query: SetupListQuery, auth: AuthContext): Promise<Page<SetupRow | DepartmentRow | VariantRow>> {
     const rows = await listOrdered(readerFor(this.pool), TABLE[kind], setupColumns(kind), auth.branchId, query, withUrdu(kind));
     return pageOf(rows, query.limit, toSetupRow);
   }
@@ -205,7 +248,14 @@ export class SetupStore {
       const existing = await sameName(client, table, auth.branchId, input.name, null);
       if (existing) throw duplicate[kind](existing);
       const id = randomUUID();
-      if (withUrdu(kind)) {
+      if (kind === 'VARIANT') {
+        if (input.letter) {
+          const taken = await sameLetter(client, auth.branchId, input.letter, null);
+          if (taken) throw duplicateLetter(taken);
+        }
+        await client.query('INSERT INTO menu_variant (id, branch_id, name, name_ur, letter, sort_order) VALUES ($1, $2, $3, $4, $5, $6)',
+          [id, auth.branchId, input.name, input.name_ur ?? null, input.letter ?? null, input.sort_order ?? 0]);
+      } else if (withUrdu(kind)) {
         await client.query(`INSERT INTO ${table} (id, branch_id, name, name_ur, sort_order) VALUES ($1, $2, $3, $4, $5)`,
           [id, auth.branchId, input.name, input.name_ur ?? null, input.sort_order ?? 0]);
       } else {
@@ -216,7 +266,7 @@ export class SetupStore {
       await appendMenuAudit(client, auth, { entityType: kind, entityId: id, action: 'CREATE', menuVersion, before: null, after: row });
       return row;
     };
-    if (kind === 'DEPARTMENT') return menuWrite(this.pool, auth, write);
+    if (isMenuKind(kind)) return menuWrite(this.pool, auth, write);
     return this.setupWrite(kind, input.name, auth, client => write(client, null));
   }
 
@@ -228,22 +278,31 @@ export class SetupStore {
       const before = toSetupRow(current);
       const beforeLocation = 'stock_location_id' in before ? before.stock_location_id : null;
       const beforeUrdu = 'name_ur' in before ? before.name_ur : null;
+      const beforeLetter = 'letter' in before ? before.letter : null;
       const next = {
         name: patch.name ?? before.name, sort_order: patch.sort_order ?? before.sort_order, active: patch.active ?? before.active,
         stock_location_id: patch.stock_location_id === undefined ? beforeLocation : patch.stock_location_id,
         name_ur: patch.name_ur === undefined ? beforeUrdu : patch.name_ur,
+        letter: patch.letter === undefined ? beforeLetter : patch.letter,
       };
       if (next.name === before.name && next.sort_order === before.sort_order && next.active === before.active
-        && next.stock_location_id === beforeLocation && next.name_ur === beforeUrdu) return new Unchanged(before);
+        && next.stock_location_id === beforeLocation && next.name_ur === beforeUrdu && next.letter === beforeLetter) return new Unchanged(before);
       if (next.name !== before.name) {
         const existing = await sameName(client, table, auth.branchId, next.name, id);
         if (existing) throw duplicate[kind](existing);
+      }
+      if (next.letter !== null && next.letter.toLowerCase() !== beforeLetter?.toLowerCase()) {
+        const taken = await sameLetter(client, auth.branchId, next.letter, id);
+        if (taken) throw duplicateLetter(taken);
       }
       if (kind === 'DEPARTMENT' && before.active && !next.active) await checkNoStationUsers(client, id);
       if (kind === 'DEPARTMENT') {
         await checkStockLocation(client, auth.branchId, id, before as DepartmentRow, next);
         await client.query('UPDATE pos_department SET name = $2, sort_order = $3, active = $4, stock_location_id = $5 WHERE id = $1',
           [id, next.name, next.sort_order, next.active, next.stock_location_id]);
+      } else if (kind === 'VARIANT') {
+        await client.query('UPDATE menu_variant SET name = $2, name_ur = $3, letter = $4, sort_order = $5, active = $6 WHERE id = $1',
+          [id, next.name, next.name_ur, next.letter, next.sort_order, next.active]);
       } else if (withUrdu(kind)) {
         await client.query(`UPDATE ${table} SET name = $2, name_ur = $3, sort_order = $4, active = $5 WHERE id = $1`,
           [id, next.name, next.name_ur, next.sort_order, next.active]);
@@ -254,6 +313,7 @@ export class SetupStore {
       await appendMenuAudit(client, auth, { entityType: kind, entityId: id, action: 'UPDATE', menuVersion, before, after });
       return after;
     };
+    if (kind === 'VARIANT') return menuWrite(this.pool, auth, write);
     if (kind === 'DEPARTMENT') {
       try {
         return await menuWrite(this.pool, auth, write);
@@ -289,8 +349,8 @@ export class SetupStore {
       const existing = await sameName(client, 'menu_category', auth.branchId, input.name, null);
       if (existing) throw new AppError(409, 'DUPLICATE_MENU_CATEGORY_NAME', 'A menu category with this name already exists', { existing_id: existing });
       const id = randomUUID();
-      await client.query('INSERT INTO menu_category (id, branch_id, name, name_ur, sort_order) VALUES ($1, $2, $3, $4, $5)',
-        [id, auth.branchId, input.name, input.name_ur ?? null, input.sort_order ?? 0]);
+      await client.query('INSERT INTO menu_category (id, branch_id, name, name_ur, sort_order, color) VALUES ($1, $2, $3, $4, $5, $6)',
+        [id, auth.branchId, input.name, input.name_ur ?? null, input.sort_order ?? 0, input.color ?? null]);
       const row = toCategoryRow((await readOne(client, 'menu_category', CATEGORY_COLUMNS, auth.branchId, id, false))!);
       await appendMenuAudit(client, auth, { entityType: 'CATEGORY', entityId: id, action: 'CREATE', menuVersion, before: null, after: row });
       return row;
@@ -305,19 +365,77 @@ export class SetupStore {
       const next = {
         name: patch.name ?? before.name, name_ur: patch.name_ur === undefined ? before.name_ur : patch.name_ur,
         sort_order: patch.sort_order ?? before.sort_order, active: patch.active ?? before.active,
+        color: patch.color === undefined ? before.color : patch.color,
       };
-      if (next.name === before.name && next.name_ur === before.name_ur && next.sort_order === before.sort_order && next.active === before.active) {
+      if (next.name === before.name && next.name_ur === before.name_ur && next.sort_order === before.sort_order && next.active === before.active
+        && next.color === before.color) {
         return new Unchanged(before);
       }
       if (next.name !== before.name) {
         const existing = await sameName(client, 'menu_category', auth.branchId, next.name, id);
         if (existing) throw new AppError(409, 'DUPLICATE_MENU_CATEGORY_NAME', 'A menu category with this name already exists', { existing_id: existing });
       }
-      await client.query('UPDATE menu_category SET name = $2, name_ur = $3, sort_order = $4, active = $5 WHERE id = $1',
-        [id, next.name, next.name_ur, next.sort_order, next.active]);
+      await client.query('UPDATE menu_category SET name = $2, name_ur = $3, sort_order = $4, active = $5, color = $6 WHERE id = $1',
+        [id, next.name, next.name_ur, next.sort_order, next.active, next.color]);
       const after = toCategoryRow((await readOne(client, 'menu_category', CATEGORY_COLUMNS, auth.branchId, id, false))!);
       await appendMenuAudit(client, auth, { entityType: 'CATEGORY', entityId: id, action: 'UPDATE', menuVersion, before, after });
       return after;
+    });
+  }
+
+  /**
+   * Mahir 3.1 (D-7): the drag order of the Categories list. Every id must be a category of the branch (404 with
+   * `ids`); the rows whose sort_order changes are written in one menu write (one version raise, one CATEGORY_ORDER
+   * audit row with the old and new order of those rows). Nothing changed: nothing written, current version.
+   */
+  async reorderCategories(input: CategoryOrder, auth: AuthContext): Promise<Versioned<CategoryOrderResult>> {
+    const ids = input.categories.map(row => row.id);
+    const read = async (db: Db) => (await db.query<SetupDbRow>(
+      `SELECT ${CATEGORY_COLUMNS} FROM menu_category t WHERE t.branch_id = $1 AND t.id = ANY($2::uuid[]) ORDER BY t.id FOR UPDATE`, [auth.branchId, ids],
+    )).rows.map(toCategoryRow);
+    const inGivenOrder = (rows: CategoryRow[]) => {
+      const byId = new Map(rows.map(row => [row.id, row]));
+      return { rows: ids.map(id => byId.get(id)!) };
+    };
+    return menuWrite(this.pool, auth, async (client, menuVersion) => {
+      const current = await read(client);
+      const found = new Map(current.map(row => [row.id, row]));
+      const missing = ids.filter(id => !found.has(id));
+      if (missing.length > 0) throw new AppError(404, 'MENU_CATEGORY_NOT_FOUND', 'Menu category not found', { ids: missing });
+      const moved = input.categories.filter(row => found.get(row.id)!.sort_order !== row.sort_order);
+      if (moved.length === 0) return new Unchanged(inGivenOrder(current));
+      await client.query(
+        `UPDATE menu_category c SET sort_order = u.sort_order FROM unnest($1::uuid[], $2::int[]) AS u(id, sort_order) WHERE c.id = u.id`,
+        [moved.map(row => row.id), moved.map(row => row.sort_order)],
+      );
+      await appendMenuAudit(client, auth, { entityType: 'CATEGORY_ORDER', entityId: null, action: 'UPDATE', menuVersion,
+        before: moved.map(row => ({ id: row.id, sort_order: found.get(row.id)!.sort_order })), after: moved });
+      return inGivenOrder(await read(client));
+    });
+  }
+
+  /** Mahir 3.1 (D-4): how many unlinked item sizes "Link sizes by name" would link now. */
+  async previewLinkSizes(auth: AuthContext): Promise<LinkSizesResult> {
+    return { count: (await sizesToLink(readerFor(this.pool), auth.branchId, false)).length };
+  }
+
+  /**
+   * Mahir 3.1 (D-4): links every unlinked item size of the branch whose name matches an active variant's name (by
+   * name key) to that variant, in one menu write with one SIZE_LINK audit row. Names never change. Nothing to link:
+   * nothing written, current version.
+   */
+  async linkSizes(auth: AuthContext): Promise<Versioned<LinkSizesResult>> {
+    return menuWrite(this.pool, auth, async (client, menuVersion) => {
+      const links = await sizesToLink(client, auth.branchId, true);
+      if (links.length === 0) return new Unchanged({ count: 0 });
+      await client.query(
+        `UPDATE menu_item_size s SET variant_id = l.variant_id FROM unnest($1::uuid[], $2::uuid[]) AS l(size_id, variant_id)
+         WHERE s.id = l.size_id AND s.variant_id IS NULL`,
+        [links.map(link => link.size_id), links.map(link => link.variant_id)],
+      );
+      await appendMenuAudit(client, auth, { entityType: 'SIZE_LINK', entityId: null, action: 'UPDATE', menuVersion,
+        before: links.map(link => ({ size_id: link.size_id, variant_id: null })), after: links });
+      return { count: links.length };
     });
   }
 }

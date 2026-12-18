@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import type { PosRepository } from '../application/pos-repository.js';
 import type {
-  AddonGroupCreate, AddonGroupPatch, AddonInput, AddonPatch, CategoryCreate, CategoryPatch, CreateMenuItem, DealPartInput, ItemListQuery,
+  AddonGroupCreate, AddonGroupPatch, AddonInput, AddonPatch, CategoryCreate, CategoryOrder, CategoryPatch, CreateMenuItem, DealPartInput, ItemListQuery,
   ItemPatch, PriceChanges, PriceHistoryQuery, PriceListQuery, SetupCreate, SetupKind, SetupListQuery, SetupPatch, SizeInput, SizePatch,
 } from '../domain/schemas.js';
 import { AddonStore } from './addon-store.js';
@@ -36,6 +36,9 @@ export class PgPosRepository implements PosRepository {
   listCategories(query: SetupListQuery, auth: AuthContext) { return this.setup.listCategories(query, auth); }
   createCategory(input: CategoryCreate, auth: AuthContext) { return this.setup.createCategory(input, auth); }
   updateCategory(id: string, patch: CategoryPatch, auth: AuthContext) { return this.setup.updateCategory(id, patch, auth); }
+  reorderCategories(input: CategoryOrder, auth: AuthContext) { return this.setup.reorderCategories(input, auth); }
+  previewLinkSizes(auth: AuthContext) { return this.setup.previewLinkSizes(auth); }
+  linkSizes(auth: AuthContext) { return this.setup.linkSizes(auth); }
 
   listItems(query: ItemListQuery, auth: AuthContext) { return this.items.list(query, auth); }
   getItem(id: string, auth: AuthContext) { return this.items.get(id, auth); }

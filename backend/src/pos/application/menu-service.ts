@@ -3,12 +3,12 @@ import { AppError } from '../../errors.js';
 import { ifNoneMatchHits } from '../../http/performance-hooks.js';
 import type { Page } from '../../inventory/domain/paging.js';
 import {
-  addonCreateSchema, addonGroupCreateSchema, addonGroupLinksSchema, addonGroupPatchSchema, addonPatchSchema, categoryCreateSchema,
+  addonCreateSchema, addonGroupCreateSchema, addonGroupLinksSchema, addonGroupPatchSchema, addonPatchSchema, categoryCreateSchema, categoryOrderSchema,
   categoryPatchSchema, createMenuItemSchema, dealPartsSchema, idSchema, itemListQuerySchema, itemPatchSchema, priceChangesSchema,
   priceHistoryQuerySchema, priceListQuerySchema, setupListQuerySchema, sizeCreateSchema, sizePatchSchema,
 } from '../domain/schemas.js';
 import type {
-  AddonGroupRow, CategoryRow, MenuItem, MenuItemRow, PriceChangeResult, PriceHistoryRow, PriceRow, Versioned,
+  AddonGroupRow, CategoryOrderResult, CategoryRow, MenuItem, MenuItemRow, PriceChangeResult, PriceHistoryRow, PriceRow, Versioned,
 } from '../domain/types.js';
 import { checkDealPartOptions } from '../domain/deal-rules.js';
 import type { PosRepository } from './pos-repository.js';
@@ -89,6 +89,12 @@ export class MenuService {
     const auth = requirePermission(context, 'menu.manage');
     const categoryId = idSchema.parse(id);
     return this.repository.updateCategory(categoryId, categoryPatchSchema.parse(body), auth);
+  }
+
+  /** Mahir 3.1 (D-7): the drag order of the Categories list (menu.manage). */
+  async reorderCategories(body: unknown, context: unknown): Promise<Versioned<CategoryOrderResult>> {
+    const auth = requirePermission(context, 'menu.manage');
+    return this.repository.reorderCategories(categoryOrderSchema.parse(body), auth);
   }
 
   /* ---------- items and deals ---------- */
