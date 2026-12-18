@@ -17,7 +17,7 @@ export interface LiveChange {
 
 /** Entity types a client may ask for in X-Live-Topics. */
 export const LIVE_TOPICS = [
-  'TRANSFER', 'REQUISITION', 'COUNT', 'STOCK_POSITION', 'MENU', 'POS_ORDER', 'KDS_TICKET', 'POS_RIDER', 'KDS_SPARE',
+  'TRANSFER', 'REQUISITION', 'COUNT', 'STOCK_POSITION', 'MENU', 'POS_ORDER', 'KDS_TICKET', 'POS_RIDER', 'KDS_SPARE', 'POS_DRAFT',
 ] as const;
 export const TOPIC_PERMISSION: Record<string, string> = {
   TRANSFER: 'transfer.view', REQUISITION: 'requisition.view', COUNT: 'count.view', STOCK_POSITION: 'stock.view',
@@ -29,6 +29,9 @@ export const TOPIC_PERMISSION: Record<string, string> = {
   POS_RIDER: 'pos.rider.view',
   // POS-5 (pos-5-contract.md 10.4): one row per spare, scoped to its department like KDS_TICKET.
   KDS_SPARE: 'kds.ticket.view',
+  // Mahir 1.6 (mahir-1.6-hold-drafts-contract.md 5.5): one row per counter (its open held orders count), branch-wide,
+  // no location, no customer data; never a STATION's (not in STATION_TOPICS).
+  POS_DRAFT: 'pos.order.create',
 };
 /** The only type a department screen (STATION) may hold (9.2, security review MINOR 7). */
 const STATION_TOPICS: readonly string[] = ['KDS_TICKET', 'KDS_SPARE'];

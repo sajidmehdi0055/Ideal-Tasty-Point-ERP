@@ -200,6 +200,47 @@ export async function appendMenuChange(client: PoolClient, branchId: string, men
   if (result.rows.length !== 1) throw new DataChangeLockError();
 }
 
+/** Mahir 1.6 (5.5): the view permission of POS_DRAFT (also CHECKed in the database). */
+export const POS_DRAFT_VIEW_PERMISSION = 'pos.order.create';
+
+/**
+ * Mahir parity 1.6 (mahir-1.6-hold-drafts-contract.md 5.5): the "held orders of this counter" signal, one POS_DRAFT
+ * row per counter (`entity_key` = `entity_id` = the counter id, no location, no department, `pos.order.create`), with
+ * the counter's open count in the OPEN day; no customer data. Called once, as the last write, by every transaction
+ * that holds, resumes or discards a draft, after it locked the counter row (contract 4.5: counter -> draft ->
+ * data_change_cursor). ONE named statement, the appendMenuChange pattern: counts, draws one data seq, upserts the row
+ * (live_version from outbox_entity_seq), NOTIFY data_change. Returns the new live_version (decimal string).
+ */
+export async function appendDraftCountChange(client: PoolClient, branchId: string, counterId: string): Promise<string> {
+  const result = await client.query<{ live_version: string }>({
+    name: 'live-data-pos-draft-writer-v1',
+    text: `WITH counted AS (
+       SELECT count(*)::int AS open_count FROM pos_order_draft dr
+       JOIN pos_business_day d ON d.id = dr.business_day_id AND d.status = 'OPEN'
+       WHERE dr.branch_id = $1 AND dr.pos_counter_id = $2 AND dr.status = 'OPEN'
+     ), versioned AS (
+       SELECT nextval('outbox_entity_seq') AS live_version
+     ), drawn AS (
+       INSERT INTO data_change_cursor AS c (branch_id, last_seq) VALUES ($1, 1)
+       ON CONFLICT (branch_id) DO UPDATE SET last_seq = c.last_seq + 1
+       RETURNING last_seq
+     ), written AS (
+       INSERT INTO data_change AS d (branch_id, entity_type, entity_key, entity_id, location_ids, view_permission, live_version, seq, op, fields, home_node)
+       SELECT $1, 'POS_DRAFT', $2::uuid::text, $2::uuid, '{}'::uuid[], $3, v.live_version, drawn.last_seq, 'UPSERT',
+              jsonb_build_object('pos_counter_id', $2::uuid::text, 'open_count', counted.open_count, 'live_version', v.live_version::text), $4
+       FROM drawn CROSS JOIN counted CROSS JOIN versioned v
+       ON CONFLICT (branch_id, entity_type, entity_key) DO UPDATE SET
+         location_ids = EXCLUDED.location_ids, view_permission = EXCLUDED.view_permission, live_version = EXCLUDED.live_version,
+         seq = EXCLUDED.seq, op = EXCLUDED.op, fields = EXCLUDED.fields, home_node = EXCLUDED.home_node, changed_at = clock_timestamp()
+       RETURNING d.live_version
+     )
+     SELECT w.live_version::text AS live_version, pg_notify('data_change', $1) AS notified FROM written w`,
+    values: [branchId, counterId, POS_DRAFT_VIEW_PERMISSION, nodeId()],
+  });
+  if (result.rows.length !== 1) throw new Error('POS_DRAFT live row not written');
+  return result.rows[0]!.live_version;
+}
+
 /** POS-2 (pos-2-contract.md 9.1): the POS types and their view permissions (also CHECKed in the database); POS-4 (11.2) POS_RIDER. */
 export const POS_VIEW_PERMISSION = { POS_ORDER: 'pos.order.view', KDS_TICKET: 'kds.ticket.view', POS_RIDER: 'pos.rider.view', KDS_SPARE: 'kds.ticket.view' } as const;
 

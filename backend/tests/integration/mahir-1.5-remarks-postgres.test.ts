@@ -112,7 +112,7 @@ describe('order remarks (5.2, 5.3, D-6 – D-8)', () => {
   const bill = 'Office party';
 
   it('Send with both: create answer, detail, KDS card / ticket / live row (kitchen only), unpaid bill (bill only), audit; board row neither', async () => {
-    const response = await createOrder(takeaway({ kitchen_remark: ` ${kitchen} `, bill_remark: bill }));
+    const response = await createOrder(takeaway({ kitchen_remark: ` ${kitchen} `, bill_remark: bill, customer_name: 'Imran Ali' }));
     expect(response.statusCode).toBe(201);
     const order = response.json();
     expect(order).toMatchObject({ kitchen_remark: kitchen, bill_remark: bill });
@@ -126,6 +126,14 @@ describe('order remarks (5.2, 5.3, D-6 – D-8)', () => {
     expect((await h.ok('Owner', 'GET', `/api/kds/tickets/${card.id}`)).json()).toMatchObject({ kitchen_remark: kitchen });
     const liveCard = (await live('KDS_TICKET', card.id)).fields;
     expect(liveCard.kitchen_remark).toBe(kitchen);
+    // Mahir 2.1 (PKQ-107): the customer name and the order taker's name on the card, the ticket and the live row; never the phone.
+    const names = { customer_name: detail.customer_name, taken_by_name: detail.taken_by_name };
+    expect(names.customer_name).toBe('Imran Ali');
+    expect(names.taken_by_name).toEqual(expect.any(String));
+    expect(card).toMatchObject(names);
+    expect((await h.ok('Owner', 'GET', `/api/kds/tickets/${card.id}`)).json()).toMatchObject(names);
+    expect(liveCard).toMatchObject(names);
+    expect(card).not.toHaveProperty('customer_phone');
     expect(liveCard).not.toHaveProperty('bill_remark');
     const receipt = (await h.ok('Cashier', 'GET', `/api/pos/orders/${order.id}/bill`)).json().receipt;
     expect(receipt).toMatchObject({ kind: 'UNPAID_BILL', bill_remark: bill });

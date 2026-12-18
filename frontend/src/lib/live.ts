@@ -10,6 +10,8 @@ export const LIVE_TOPICS = [
   'TRANSFER', 'REQUISITION', 'COUNT', 'STOCK_POSITION', 'MENU', 'POS_ORDER', 'KDS_TICKET', 'POS_RIDER',
   // POS-5 (pos-5-contract 10.4): a department's spares, scoped like KDS_TICKET.
   'KDS_SPARE',
+  // Mahir 1.6 (hold-drafts contract 5.5): one open-count signal row per counter; added by /pos only (not a base topic).
+  'POS_DRAFT',
 ] as const;
 export type LiveType = (typeof LIVE_TOPICS)[number];
 

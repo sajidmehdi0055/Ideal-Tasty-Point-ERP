@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Orders board with Cancelled</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#aab6ff}a:hover{color:#c3cbff}
+button{font-family:inherit;cursor:pointer}
+.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.fld{height:38px;border:1px solid #343c4d;border-radius:9px;background:#0d1017;padding:0 10px;font-size:13px;color:#e7eaf2;font-family:inherit;min-width:0;box-sizing:border-box}
+.lb{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;color:#8d97ab}
+.th{text-align:left;font-size:12px;font-weight:700;color:#8d97ab;padding:10px 10px;border-bottom:1px solid #252c3a;white-space:nowrap}
+.td{padding:10px;border-bottom:1px solid #252c3a;font-size:13px;white-space:nowrap}
+</style>
+</helmet>
+<div style="min-height: 720px; box-sizing: border-box; background: #0d1017; color: #e7eaf2; font-family: Manrope, system-ui, sans-serif; font-size: 14px; display: flex; flex-direction: column">
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 16px; background: #10141d; border-bottom: 1px solid #252c3a">
+<strong style="font-size: 16px; margin-right: 14px">Counter 1</strong>
+<a href="#" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">New order</a>
+<a href="TypeLists.dc.html" style="padding: 8px 12px; border-radius: 8px; background: #1d2546; color: #c3cbff; font-weight: 700; text-decoration: none">Orders</a>
+<a href="Main.dc.html" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">Done orders</a>
+<a href="DueOrders.dc.html" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">Due orders</a>
+<a href="DineIn.dc.html" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">Dine-in</a>
+<a href="Delivery.dc.html" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">Delivery</a>
+<a href="Dispatcher.dc.html" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">Dispatcher</a>
+<a href="#" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">Riders</a>
+<span style="flex: 1"></span>
+</header>
+<main style="flex: 1; padding: 16px; display: flex; flex-direction: column; gap: 12px; max-width: 1440px; width: 100%; box-sizing: border-box">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+<h1 style="margin: 0 12px 0 0; font-size: 22px">Orders</h1>
+<sc-for list="{{ pills }}" as="p" hint-placeholder-count="8">
+<button style="height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid {{ p.bd }}; background: {{ p.bg }}; color: {{ p.fg }}; font-weight: 700">{{ p.label }} <span style="opacity: .75">{{ p.n }}</span></button>
+</sc-for>
+<span style="flex: 1"></span>
+<span style="font-size: 12px; color: #8d97ab">Naya: "Cancelled" pill. Baqi pills pehle se hain.</span>
+</div>
+<p style="margin: 0; font-size: 13px; color: #b4bccb">Cancelled: aaj ke poore cancel orders aur woh orders jin ki kuch lines cancel hui. Spare istemal hua ya waste, dono dikhte hain. Sirf dekhna; cancel ke qawaid wahi (POS-5).</p>
+<div style="overflow-x: auto; background: #151a24; border: 1px solid #252c3a; border-radius: 12px">
+<table style="border-collapse: collapse; width: 100%">
+<thead><tr><th class="th">Order</th><th class="th">Type</th><th class="th">Token</th><th class="th">Kya cancel hua</th><th class="th" style="text-align:right">Raqam</th><th class="th">Wajah</th><th class="th">Kis ne</th><th class="th">Approval</th><th class="th">Spare</th><th class="th">Waqt</th><th class="th"><span style="position:absolute;left:-9999px">View</span></th></tr></thead>
+<tbody>
+<sc-for list="{{ rows }}" as="r" hint-placeholder-count="6">
+<tr><td class="td">#{{ r.no }}</td><td class="td">{{ r.type }}</td><td class="td">{{ r.token }}</td><td class="td" style="white-space: normal">{{ r.what }}</td><td class="td" style="text-align:right; font-weight: 700; color: #ff7b7f">{{ r.amt }}</td><td class="td">{{ r.why }}</td><td class="td">{{ r.by }}</td><td class="td">{{ r.ok }}</td>
+<td class="td"><span style="padding: 3px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; background: {{ r.sbg }}; color: {{ r.sfg }}">{{ r.spare }}</span></td><td class="td">{{ r.t }}</td>
+<td class="td"><button style="height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid #343c4d; background: #1b2130; color: #e7eaf2">View</button></td></tr>
+</sc-for>
+</tbody></table></div>
+<div style="display: flex; gap: 12px; flex-wrap: wrap">
+<div style="background: #151a24; border: 1px solid #252c3a; border-radius: 12px; padding: 12px 16px"><div style="font-size: 12px; color: #8d97ab; font-weight: 700">Aaj cancel</div><div style="font-size: 22px; font-weight: 800">6 orders · Rs 4,980</div></div>
+<div style="background: #151a24; border: 1px solid #252c3a; border-radius: 12px; padding: 12px 16px"><div style="font-size: 12px; color: #8d97ab; font-weight: 700">Spare waste</div><div style="font-size: 22px; font-weight: 800">Rs 1,240</div></div>
+</div>
+
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":720}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const pills = [['All',42],['Dine-in',9],['Takeaway',14],['Delivery',12],['Market Delivery',3],['Car Service',4],['Cancelled',6]].map(([l,n]) => {
+      const on = l === 'Cancelled';
+      return { label: l, n, bg: on ? '#3a1517' : '#151a24', fg: on ? '#ff7b7f' : '#b4bccb', bd: on ? '#ff7b7f' : '#343c4d' };
+    });
+    const S = { 'Wasted':['#3a1517','#ff7b7f'], 'Used':['#10301f','#4fd39a'], 'Open':['#352611','#f3b35a'], '—':['#1b2130','#b4bccb'] };
+    const rows = [
+      [1044,'Delivery','D-13','Poora order (3 lines)','2,150','Customer ne phone band','Ali','Manager: Raza','Open','13:05'],
+      [1042,'Delivery','D-12','1 x Raita','80','Customer ne mana kiya','Ali','—','Wasted','12:55'],
+      [1033,'Dine-in','T-4','2 x Pepsi 345ml','240','Ghalat item','Sana','—','Used','11:02'],
+      [1029,'Takeaway','8','Poora order (1 line)','1,450','Customer chala gaya','Sana','Manager: Raza','Wasted','10:40'],
+      [1021,'Dine-in','T-1','1 x Zinger Burger','520','Der ho gayi','Ali','—','Used','10:12'],
+      [1015,'Takeaway','3','Poora order (unsent)','540','Galti se','Ali','—','—','09:44']
+    ].map(d => ({ no:d[0], type:d[1], token:d[2], what:d[3], amt:d[4], why:d[5], by:d[6], ok:d[7], spare:d[8], t:d[9], sbg:S[d[8]][0], sfg:S[d[8]][1] }));
+    return { pills, rows };
+  }
+}
+
+</script>
+</body>
+</html>

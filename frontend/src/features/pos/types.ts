@@ -214,6 +214,28 @@ export interface PosOrderRow {
   covers: number | null;
 }
 
+/**
+ * Mahir 2.3 (mahir-2-order-lists-contract.md 4): a `GET /api/pos/orders?view=full` row: the board row plus the
+ * Done-orders columns (`rider_name` null without pos.rider.view; `due` "0.00" once paid, cancelled or written off).
+ */
+export interface PosOrderListRow extends PosOrderRow {
+  pos_table_id: string | null;
+  placed_by: string; placed_by_name: string;
+  bill_id: string | null; bill_number: number | null; paid_at: string | null; shift_id: string | null;
+  received_by: string | null; received_by_name: string | null;
+  payment_methods: string[];
+  rider_name: string | null;
+  delivery_area_id: string | null; area_name: string | null; area_name_ur: string | null;
+  subtotal: Money; cancelled_total: Money; discount_total: Money; tax_amount: Money; delivery_charge: Money; grand_total: Money;
+  paid: Money; due: Money;
+}
+/** Mahir 2.3: `GET /api/pos/orders/summary`: the totals of every order matching the filters (not one page). */
+export interface OrderListSummary {
+  count: number;
+  subtotal: Money; cancelled_total: Money; discount_total: Money; tax_amount: Money; delivery_charge: Money; grand_total: Money;
+  paid: Money; due: Money;
+}
+
 export interface OrderLineAddon { addon_id: string; name: string; name_ur: string | null; unit_price: Money }
 export interface OrderLine {
   id: string; batch_no: number; line_no: number; kind: 'ITEM' | 'DEAL' | 'DEAL_PART'; parent_line_id: string | null;
@@ -773,6 +795,14 @@ export interface Cancellation {
   lines: { line_id: string; line_no: number; kind: 'ITEM' | 'DEAL' | 'DEAL_PART'; label: string; quantity: number; amount: Money;
            stage: CancelStage; needs_seen: boolean; seen_by_name: string | null; seen_at: string | null; spare_id: string | null }[];
 }
+/** Mahir 2.2 (mahir-2-order-lists-contract.md 4): the state of a cancelled line's spare (NONE: not kept as a spare). */
+export type SpareState = 'OPEN' | 'USED' | 'WASTED' | 'NONE';
+/** Mahir 2.2: `GET /api/pos/orders/cancellations` row: one cancellation (whole order or lines) with its order. */
+export interface OrderCancellationRow extends Omit<Cancellation, 'lines'> {
+  order_id: string; order_number: number; order_type: OrderType; token_no: number | null; order_reference: string | null;
+  business_day_id: string;
+  lines: (Cancellation['lines'][number] & { spare_state: SpareState })[];
+}
 export interface Spare {   // PKQ-69; also the KDS_SPARE live row (no price)
   id: string; department_id: string; menu_item_id: string; menu_item_size_id: string; item_name: string; size_name: string;
   quantity: number; used: number; status: 'OPEN' | 'USED' | 'WASTED'; order_number: number; token_no: number | null;   // the cancelled order ("cancelled #45")
@@ -946,3 +976,36 @@ export interface DepartmentCountState {
 }
 export interface DepartmentCounts { day_id: string; locations: DepartmentCountState[] }   // sorted by location name
 export type DayReportSection = 'sales' | 'payments' | 'shifts' | 'actions' | 'items' | 'outstanding';
+
+// --- Mahir 1.6: Hold / draft orders (docs/engineering/mahir-1.6-hold-drafts-contract.md 5.1 – 5.4) -------------
+/** 5.1 `DraftLine`: the `HistoryOrderLine` shape without `line_id` / `parent_line_id` (names and prices informational only, D-13). */
+export interface DraftLine {
+  line_kind: 'ITEM' | 'DEAL' | 'DEAL_PART';
+  menu_item_id: string;
+  /** null only on a DEAL. */
+  menu_item_size_id: string | null;
+  /** On a DEAL_PART, else null. */
+  deal_part_id: string | null;
+  item_name: string; size_name: string | null; quantity: number; unit_price: Money;
+  addons: { addon_id: string; name: string; unit_price: Money }[];
+  instruction: string | null;
+}
+/** 5.1: `POST /api/pos/drafts` body (D-7: no discount, no delivery charge change, no payment). */
+export interface HoldDraftBody {
+  pos_counter_id: string;
+  order_type: OrderType;
+  customer_id: string | null; customer_name: string | null; customer_phone: string | null;
+  delivery_address_id: string | null; delivery_address: string | null; delivery_area_id: string | null;
+  pos_table_id: string | null; waiter_id: string | null; covers: number | null;
+  order_reference: string | null; kitchen_remark: string | null; bill_remark: string | null;
+  lines: DraftLine[];
+}
+/** 5.4: the held cart (the 5.1 body without `pos_counter_id`, plus `v`). */
+export type DraftSnapshot = Omit<HoldDraftBody, 'pos_counter_id'> & { v: number };
+export type DraftStatus = 'OPEN' | 'RESUMED' | 'DISCARDED' | 'EXPIRED';
+/** 5.4 `PosDraft`. */
+export interface PosDraft {
+  id: string; pos_counter_id: string; counter_name: string; status: DraftStatus;
+  created_by_name: string; created_at: string; ended_by_name: string | null; ended_at: string | null;
+  snapshot: DraftSnapshot;
+}

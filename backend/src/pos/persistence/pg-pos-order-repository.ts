@@ -3,13 +3,16 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import { hasPermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
-import { likePattern, toPage, type Page } from '../../inventory/domain/paging.js';
+import { toPage, type Page } from '../../inventory/domain/paging.js';
 import { readerFor, withRetriedTransaction } from '../../inventory/persistence/transaction.js';
 import { appendPosChanges } from '../../platform/outbox/data-change-writer.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
 import { kdsTicketFields, posOrderFields } from '../domain/order-live.js';
-import type { AddLinesInput, CreateOrderInput, DaysQuery, OrdersQuery, SettingsInput } from '../domain/order-schemas.js';
-import type { BusinessDay, KdsBoard, KdsTicket, OrderSettings, PosOrder, PosOrderRow, PosStart } from '../domain/order-types.js';
+import type { AddLinesInput, CancellationsQuery, CreateOrderInput, DaysQuery, OrderFilters, OrdersQuery, SettingsInput } from '../domain/order-schemas.js';
+import type {
+  BusinessDay, KdsBoard, KdsTicket, OrderCancellationRow, OrderListSummary, OrderSettings, PosOrder, PosOrderListRow, PosOrderRow, PosStart,
+} from '../domain/order-types.js';
+import { defaultDayId, readCancellationList, readOrderList, readOrderSummary, toListRow, type FullDb } from './order-list-sql.js';
 import type { DayCloseBlockers } from '../domain/pay-types.js';
 import type { DayCloseInput } from '../domain/rider-schemas.js';
 import type { DeliveryArea } from '../domain/rider-types.js';
@@ -494,30 +497,49 @@ export class PgPosOrderRepository implements PosOrderRepository {
     });
   }
 
-  async listOrders(query: OrdersQuery, auth: AuthContext): Promise<Page<PosOrderRow>> {
+  /**
+   * POS-2 board list, widened by Mahir 2.3 (mahir-2-order-lists-contract.md 4): without from / to the day is the one
+   * asked or the open / newest one (as before); with from / to no day unless one is asked.
+   */
+  async listOrders(query: OrdersQuery, auth: AuthContext): Promise<Page<PosOrderRow | PosOrderListRow>> {
     const db = readerFor(this.pool);
-    const dayId = query.day_id ?? (await db.query<{ id: string }>({
-      name: 'pos2-default-day',
-      text: `SELECT id FROM pos_business_day WHERE branch_id = $1 ORDER BY (status = 'OPEN') DESC, opened_at DESC, id DESC LIMIT 1`,
-      values: [auth.branchId],
-    })).rows[0]?.id;
-    if (!dayId) return { rows: [], next_cursor: null };
-    const done = query.state === 'DONE';
-    const sortColumn = done ? 'o.done_at' : 'o.created_at';
-    const cursor = query.cursor ?? null;
-    const search = query.search ?? null;
-    const number = search !== null && /^[0-9]{1,15}$/.test(search) ? Number(search) : null;
-    const rows = (await db.query<OrderRowDb & { sort_text: string }>({
-      name: `pos2-orders-${done ? 'done' : 'open'}`,
-      text: `${ORDER_ROW_SELECT}, ${sortColumn}::text AS sort_text ${ORDER_ROW_FROM}
-             WHERE o.branch_id = $1 AND o.business_day_id = $2 AND o.kitchen_status = $3
-               AND ($4::text IS NULL OR o.customer_name ILIKE $4 OR tb.name ILIKE $4 OR o.order_number = $5::bigint OR o.token_no = $5::bigint)
-               AND ($6::timestamptz IS NULL OR (${sortColumn}, o.id) ${done ? '<' : '>'} ($6::timestamptz, $7::uuid))
-             ORDER BY ${sortColumn} ${done ? 'DESC' : 'ASC'}, o.id ${done ? 'DESC' : 'ASC'}
-             LIMIT $8`,
-      values: [auth.branchId, dayId, query.state, search === null ? null : likePattern(search), number, cursor?.[0] ?? null, cursor?.[1] ?? null, query.limit + 1],
-    })).rows;
-    return toPage(rows, query.limit, row => [row.sort_text, row.id], toOrderRow);
+    const dayId = await this.listDay(db, query, auth);
+    if (dayId === undefined) return { rows: [], next_cursor: null };
+    const full = query.view === 'full';
+    const rows = await readOrderList(db, auth.branchId, dayId, query, full, query.limit + 1);
+    return toPage(rows, query.limit, row => [row.sort_text, row.id], row => (full ? toListRow(row as FullDb) : toOrderRow(row)));
+  }
+
+  async orderSummary(filters: OrderFilters, auth: AuthContext): Promise<OrderListSummary> {
+    const db = readerFor(this.pool);
+    const dayId = await this.listDay(db, filters, auth);
+    if (dayId === undefined) {
+      return { count: 0, subtotal: '0.00', cancelled_total: '0.00', discount_total: '0.00', tax_amount: '0.00', delivery_charge: '0.00',
+        grand_total: '0.00', paid: '0.00', due: '0.00' };
+    }
+    return readOrderSummary(db, auth.branchId, dayId, filters);
+  }
+
+  async exportOrders(filters: OrderFilters, cap: number, auth: AuthContext): Promise<PosOrderListRow[]> {
+    const db = readerFor(this.pool);
+    const dayId = await this.listDay(db, filters, auth);
+    if (dayId === undefined) return [];
+    return (await readOrderList(db, auth.branchId, dayId, filters, true, cap + 1)).map(row => toListRow(row as FullDb));
+  }
+
+  async listCancellations(query: CancellationsQuery, auth: AuthContext): Promise<Page<OrderCancellationRow>> {
+    const db = readerFor(this.pool);
+    const dayId = await this.listDay(db, query, auth);
+    if (dayId === undefined) return { rows: [], next_cursor: null };
+    const rows = await readCancellationList(db, auth.branchId, dayId, query, query.limit + 1);
+    return toPage(rows, query.limit, row => [row.sort_text, row.id], ({ sort_text: _sortText, ...row }) => { void _sortText; return row; });
+  }
+
+  /** The day filter of a list: the one asked; with from / to none (null); else the open / newest day (undefined: no day yet). */
+  private async listDay(db: Db, query: { day_id?: string | undefined; from?: string | undefined }, auth: AuthContext): Promise<string | null | undefined> {
+    if (query.day_id !== undefined) return query.day_id;
+    if (query.from !== undefined) return null;
+    return (await defaultDayId(db, auth.branchId)) ?? undefined;
   }
 
   async getOrder(id: string, auth: AuthContext): Promise<PosOrder> {
