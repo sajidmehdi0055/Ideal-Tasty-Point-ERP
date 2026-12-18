@@ -6,8 +6,9 @@ import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
 import { UomMasterPanel } from './uom/UomMasterPanel';
 import { BrandsPanel } from './brands/BrandsPanel';
 import { PackVariantsPanel } from './pack-variants/PackVariantsPanel';
+import { CategoriesPanel } from './categories/CategoriesPanel';
 
-type TabKey = 'uom' | 'brands' | 'pack-variants';
+type TabKey = 'uom' | 'brands' | 'pack-variants' | 'categories';
 
 interface LocationState {
   tab?: TabKey;
@@ -19,6 +20,9 @@ const TABS: { key: TabKey; label: string; pending: boolean; view: string }[] = [
   { key: 'uom', label: 'Units of measure', pending: false, view: 'uom.view' },
   { key: 'brands', label: 'Brands', pending: false, view: 'brand.view' },
   { key: 'pack-variants', label: 'Pack variants', pending: false, view: 'pack_variant.view' },
+  // Mahir 4.1 F-3 (contract 5.1): the branch's item categories, kept by item.edit holders. (item.view
+  // alone reads the names through the item screens; this settings page stays closed to it, as before.)
+  { key: 'categories', label: 'Categories', pending: false, view: 'item.edit' },
 ];
 
 export function CatalogSettingsPage() {
@@ -71,5 +75,6 @@ export function CatalogSettingsPage() {
 
   if (activeTab === 'uom') return <UomMasterPanel tabs={tabs} canManage={can('uom.manage')} />;
   if (activeTab === 'brands') return <BrandsPanel tabs={tabs} canManage={can('brand.manage')} />;
+  if (activeTab === 'categories') return <CategoriesPanel tabs={tabs} canManage={can('item.edit')} />;
   return <PackVariantsPanel tabs={tabs} canManage={can('pack_variant.manage')} />;
 }

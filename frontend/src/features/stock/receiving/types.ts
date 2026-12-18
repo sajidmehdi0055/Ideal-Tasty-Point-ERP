@@ -46,6 +46,17 @@ export interface GoodsReceiptLine {
   base_uom?: string;
   brand_name?: string;
   pack_uom_name?: string;
+  /**
+   * Mahir 4.1 (contract 5.5): the line's effect on the item's average cost,
+   * per base unit. Sent only to an `item.cost.view` holder (absent otherwise).
+   */
+  cost?: GoodsReceiptLineCost;
+}
+
+export interface GoodsReceiptLineCost {
+  unit_rate: string;
+  avg_before: string | null;
+  avg_after: string;
 }
 
 export interface GoodsReceipt {

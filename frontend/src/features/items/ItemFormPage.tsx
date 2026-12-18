@@ -15,6 +15,13 @@ const FORM_WIDTH = 'w-full max-w-2xl';
 
 type LoadStatus ='idle' | 'loading' | 'loaded' | 'error';
 
+/** Mahir 4.1 item errors (contract 5.2) → the field they belong to and the text shown. */
+const ITEM_LEVEL_ERRORS: Record<string, [keyof ItemFieldErrors, string] | undefined> = {
+  ITEM_CATEGORY_INACTIVE: ['category_id', 'This category is switched off. Choose another, or switch it on in Catalog Settings.'],
+  ITEM_CATEGORY_NOT_FOUND: ['category_id', 'This category no longer exists in your branch. Choose another.'],
+  INVALID_ITEM_LEVELS: ['max_qty', 'Max quantity cannot be below the reorder or alert quantity.'],
+};
+
 function describeItemError(error: ApiError): string {
   if (error.status === 401) {
     return 'Not signed in — your session has ended. Sign in again.';
@@ -33,6 +40,8 @@ export function ItemFormPage() {
   const can = useCan();
   // Create needs item.create; edit needs item.edit (and item.view to load the item) — ADR-0015.
   const canEditItems = mode === 'create' ? can('item.create') : can('item.edit') && can('item.view');
+  // Mahir 4.1: levels (stock.view) come with the item for the "Qeemat aur levels" tab.
+  const withLevels = can('stock.view');
   const toast = useToast();
 
   const [item, setItem] = useState<Item | undefined>(undefined);
@@ -71,7 +80,7 @@ export function ItemFormPage() {
 
       setLoadStatus('loading');
       try {
-        const fetched = await getItem(id!);
+        const fetched = withLevels ? await getItem(id!, { levels: true }) : await getItem(id!);
         if (ignore) return;
         setItem(fetched);
         setLoadStatus('loaded');
@@ -87,7 +96,7 @@ export function ItemFormPage() {
       ignore = true;
       if (activeTokenRef.current === token) activeTokenRef.current = undefined;
     };
-  }, [mode, id, reloadToken, canEditItems]);
+  }, [mode, id, reloadToken, canEditItems, withLevels]);
 
   if (!canEditItems) {
     return (
@@ -152,6 +161,11 @@ export function ItemFormPage() {
       } else if (err instanceof ApiError && err.code === 'INVALID_BASE_UOM') {
         setFieldErrors({ base_uom: 'This unit is not an active unit in UOM Master.' });
         setServerError('Please fix the highlighted fields.');
+      } else if (err instanceof ApiError && ITEM_LEVEL_ERRORS[err.code]) {
+        // Mahir 4.1 (contract 5.2): shown on the Qeemat aur levels field.
+        const [field, text] = ITEM_LEVEL_ERRORS[err.code]!;
+        setFieldErrors({ [field]: text });
+        setServerError('Please fix the highlighted fields.');
       } else if (err instanceof ApiError) {
         setServerError(describeItemError(err));
       } else {
@@ -174,6 +188,10 @@ export function ItemFormPage() {
           serverFieldErrors={fieldErrors}
           onSubmit={values => void handleSubmit(values)}
           canSetKitchenApproval={can('item.edit')}
+          savedItem={mode === 'edit' ? item : undefined}
+          canEditLevels={can('item.edit')}
+          canViewCost={can('item.cost.view')}
+          canViewRates={can('purchase.view')}
           onCancel={() => navigate('/items')}
         />
       ) : null}

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, uniq } from './helpers/pos2-harness.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { key, rcp1Fixtures } from './helpers/rcp1-fixtures.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 
@@ -65,6 +65,8 @@ afterAll(() => h.tearDown());
 describe('migration (contract 2)', () => {
   it('is the latest; Down without batch recipes removes only 5.3 and keeps RCP-1 / 5.1 data; Up again; a re-run is a no-op', async () => {
     const latest = async () => (await h.admin.query('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 1')).rows[0].name;
+    // Later slices (e.g. Mahir 4.1) are rolled back first so the Down targets 5.3 itself.
+    await runAuthoritativeMigrateDownTo(process.env.TEST_DATABASE_URL!, h.schema, MIGRATION);
     expect(await latest()).toBe(MIGRATION);
     const menuRows = async () => (await h.admin.query(
       `SELECT r.target_id, l.item_id, l.quantity_base::text AS q, l.order_types FROM menu_recipe r JOIN menu_recipe_version v ON v.recipe_id = r.id
@@ -85,7 +87,7 @@ describe('migration (contract 2)', () => {
     // Upgrade from 202612310010 with the data present.
     await runAuthoritativeMigrate(process.env.TEST_DATABASE_URL!, h.schema);
     await applyRuntimeGrants(h.admin, h.role, h.schema);
-    expect(await latest()).toBe(MIGRATION);
+    expect(await h.count('SELECT count(*) AS n FROM pgmigrations WHERE name = $1', [MIGRATION])).toBe(1);
     expect(await columns()).toHaveLength(7);
     expect(await menuRows()).toEqual(before);
     expect(await h.count(`SELECT count(*) AS n FROM menu_recipe_line WHERE quantity_stock_base <> quantity_base OR waste_pct IS NOT NULL`)).toBe(0);
@@ -447,6 +449,7 @@ describe('POS-6 never reads a batch head (contract 1.6)', () => {
 describe('migration Down with batch recipes (contract 2.2)', () => {
   it('refuses and changes nothing', async () => {
     const heads = await h.count(`SELECT count(*) AS n FROM menu_recipe WHERE target_kind = 'BATCH'`);
+    await runAuthoritativeMigrateDownTo(process.env.TEST_DATABASE_URL!, h.schema, MIGRATION);
     await expect(runAuthoritativeMigrateDown(process.env.TEST_DATABASE_URL!, h.schema)).rejects.toThrow(/Rollback of slice 5\.3 refused/);
     expect(await h.count(`SELECT count(*) AS n FROM menu_recipe WHERE target_kind = 'BATCH'`)).toBe(heads);
     expect((await h.admin.query('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 1')).rows[0].name).toBe(MIGRATION);

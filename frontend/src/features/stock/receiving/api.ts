@@ -4,6 +4,9 @@ import * as brandsApi from '../../catalog-settings/brands/api';
 import * as packVariantsApi from '../../catalog-settings/pack-variants/api';
 import * as purchasingApi from '../../purchasing/api';
 import * as suppliersApi from '../../suppliers/api';
+import * as itemsApi from '../../items/api';
+import type { Item } from '../../items/types';
+import type { RateComparisonQuery, RateComparisonResult } from '../../purchasing/types';
 import type {
   Brand,
   GoodsReceipt,
@@ -74,4 +77,14 @@ export function listPackVariants(): Promise<PackVariant[]> {
 /** `GET /api/inventory/brands` (brand.view). */
 export function listBrands(): Promise<Brand[]> {
   return brandsApi.listBrands();
+}
+
+/** `GET /api/inventory/purchases/rate-comparison` (purchase.view): the last rate of this item + brand + pack (Mahir 4.1 F-4). */
+export function getRateComparison(query: RateComparisonQuery): Promise<RateComparisonResult> {
+  return purchasingApi.getRateComparison(query);
+}
+
+/** `GET /api/inventory/items/:id?levels=true` (stock.view): the item's average cost now (Mahir 4.1 F-4, item.cost.view). */
+export function getItemWithLevels(id: string): Promise<Item> {
+  return itemsApi.getItem(id, { levels: true });
 }

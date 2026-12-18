@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Pool, PoolClient } from 'pg';
 import { flushPendingLiveChanges } from '../../platform/outbox/live-flush.js';
 import { clearRecordLocks, setBulkMode } from '../../platform/outbox/record-locks.js';
+import { applyStockLevelAlerts } from './store-levels.js';
 
 interface SharedTransaction { pool: Pool; client: PoolClient }
 
@@ -28,6 +29,8 @@ export async function withTransaction<T>(pool: Pool, work: (client: PoolClient) 
     // Live data (design 4.1): what this transaction locked starts empty.
     clearRecordLocks(client);
     const result = await work(client);
+    // Mahir 4.1 (D-11): the stock-low state of the moved store items, before the moved pairs are taken.
+    await applyStockLevelAlerts(client);
     // Live data (design 4.2, 4.3): positions of stock moved without a writer call, or an import's BULK rows.
     await flushPendingLiveChanges(client);
     await client.query('COMMIT');
