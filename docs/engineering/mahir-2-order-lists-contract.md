@@ -34,7 +34,7 @@ Order rows and badges (`shared.tsx`), resizable header (`OrderBoard.tsx`), bill 
 1. Export: CSV + Print/PDF (Recommended) or .xlsx (new library).
 2. Edit order: before payment only (Recommended) or after payment with approval.
 3. Mark as unpaid: with manager approval (Recommended) or not built.
-4. Delivered button for riders (Recommended) or only out / back.
+4. Delivered button for riders (Recommended) or only out / back. **CONFIRMED 2026-12-18 09:43 UTC: owner tapped "Haan, Delivered button"** → 2.8 adds a Delivered step with its time (migration in Part B).
 
 ## 6. Must / must not / done when
 
