@@ -191,6 +191,15 @@ describe('Mahir 3.4: the Counter (D-5, D-6)', () => {
     expect(screen.queryByRole('dialog', { name: 'Time se bahar bechein?' })).not.toBeInTheDocument();
   });
 
+  it('a cashier pressing Enter in the search on an item outside its time gets "abhi nahi", no dialog and no line', async () => {
+    stubCounterApi();
+    const user = await openCounter();
+    await user.type(screen.getByPlaceholderText('Search the menu (press /)'), 'Pepsi{Enter}');
+    expect(await screen.findByText(/Pepsi: abhi nahi · .*07:00–11:30/)).toBeInTheDocument();
+    expect(cartLines()).toHaveLength(0);
+    expect(screen.queryByRole('dialog', { name: 'Time se bahar bechein?' })).not.toBeInTheDocument();
+  });
+
   it('with menu.availability: one confirmation adds the line marked "Time se bahar"; Send carries sell_outside_time', async () => {
     const api = stubCounterApi({ 'POST /api/pos/orders': () => json(createdOrder(), 201) });
     const user = await openCounter(WITH_OVERRIDE);

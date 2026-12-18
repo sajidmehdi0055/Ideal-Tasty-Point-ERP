@@ -365,7 +365,9 @@ function PosScreen() {
   function pick(item: SellingItem, outside = false) {
     if (!canSell || sending) return;
     if (!outside && isOutsideTiming(item.timing, clock)) {
+      // A greyed tile cannot be tapped, but Enter in the search can still pick it: say why nothing is added.
       if (canAvailability) setOutsideAsk(item);
+      else if (item.timing) toast.error({ title: `${item.name}: abhi nahi · ${timingText(item.timing)}` });
       return;
     }
     if (item.kind === 'ITEM' && item.sizes.length === 1 && item.addon_group_ids.length === 0) {
