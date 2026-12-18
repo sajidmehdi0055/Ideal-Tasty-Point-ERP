@@ -104,7 +104,7 @@ describe('Done orders: filters (2.3)', () => {
     const day = karachiDayKey(new Date());
     const query = lastQuery(api);
     expect(query.get('from')).toBe(`${day}T00:00:00+05:00`);
-    expect(query.get('to')).toBe(`${day}T23:59:59+05:00`);
+    expect(query.get('to')).toBe(`${day}T23:59:59.999+05:00`);
     expect(query.get('view')).toBe('full');
     expect(query.get('limit')).toBe('50');
     expect(query.get('state')).toBeNull();

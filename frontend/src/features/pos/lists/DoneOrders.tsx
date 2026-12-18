@@ -141,7 +141,7 @@ export function filtersOf(draft: DoneFilterDraft): OrderListFilters {
   const text = (value: string) => (value.trim() === '' ? undefined : value.trim());
   return {
     from: `${draft.from}:00${KARACHI_OFFSET}`,
-    to: `${draft.to}:59${KARACHI_OFFSET}`,
+    to: `${draft.to}:59.999${KARACHI_OFFSET}`,
     order_type: draft.orderTypes.length > 0 ? draft.orderTypes : undefined,
     payment_state: draft.paymentStates.length > 0 ? draft.paymentStates : undefined,
     method: text(draft.method),
