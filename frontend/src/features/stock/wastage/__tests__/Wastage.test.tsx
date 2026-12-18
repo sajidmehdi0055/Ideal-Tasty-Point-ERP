@@ -247,6 +247,19 @@ describe('Decide (contract 1.2, 5)', () => {
     expect(within(row).queryByRole('button', { name: /Approve/ })).toBeNull();
   });
 
+  it('409 WASTAGE_COUNT_OPEN keeps the row pending and says to approve after the count is finalised or cancelled', async () => {
+    stubApi(
+      wastageRoutes({
+        'POST /api/inventory/wastage/w1/decision': () => apiError(409, 'WASTAGE_COUNT_OPEN', 'A stock count is still open'),
+      }),
+    );
+    renderPage(owner());
+    const row = await screen.findByTestId('wastage-row-w1');
+    await userEvent.click(within(row).getByRole('button', { name: 'Approve WST-000001' }));
+    expect(await screen.findByText(/stock count of this item at this place is still open\. Approve this wastage after the count is finalised or cancelled/)).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Approve WST-000001' })).toBeInTheDocument();
+  });
+
   it('?open=<id> opens the entry: lines, stock now, Rs, a line covered by a count, and Manzoor', async () => {
     const detail = detailOf(entryRow(), {
       lines: [

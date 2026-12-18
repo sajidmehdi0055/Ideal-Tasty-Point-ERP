@@ -508,6 +508,6 @@ GRANT SELECT, INSERT (id, branch_id, kind, location_id, item_id, pack_variant_id
 GRANT UPDATE (status, decided_by, decision_note, decide_key, decide_hash, recipe_version_id, live_version) ON wastage_entry TO :"runtime_role";
 GRANT SELECT, INSERT (id, branch_id, wastage_id, line_no, item_id, quantity_base, rate, rate_source, stock_movement_id, covered_by_count_line_id)
   ON wastage_line TO :"runtime_role";
-GRANT SELECT, INSERT (id, branch_id, wastage_id, action, actor_id, session_id, after_data) ON wastage_audit TO :"runtime_role";
+GRANT INSERT (id, branch_id, wastage_id, action, actor_id, session_id, after_data) ON wastage_audit TO :"runtime_role";
 GRANT USAGE ON SEQUENCE wastage_no_seq TO :"runtime_role";
 GRANT SELECT ON pos_spare_wastage_read TO :"runtime_role";

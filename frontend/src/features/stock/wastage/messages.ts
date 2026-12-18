@@ -67,6 +67,7 @@ const TEXT: Record<string, string> = {
   WASTAGE_NOTE_REQUIRED: 'Write a note (required for "Doosri", and to reject: 3 to 200 characters).',
   WASTAGE_DECIDER_NOT_MANAGER: 'Only an Owner or Manager approves or rejects wastage.',
   WASTAGE_NOT_PENDING: 'This wastage was already decided by someone else. The row now shows the decision.',
+  WASTAGE_COUNT_OPEN: 'A stock count of this item at this place is still open. Approve this wastage after the count is finalised or cancelled.',
   WASTAGE_NOT_FOUND: 'This wastage entry no longer exists, or it is not one you can see.',
   WASTAGE_EXPORT_TOO_LARGE: 'Too many rows for one file (at most 5,000). Choose a shorter date range or more filters.',
   IDEMPOTENCY_CONFLICT: 'This entry was already sent with other figures. Start a new entry.',

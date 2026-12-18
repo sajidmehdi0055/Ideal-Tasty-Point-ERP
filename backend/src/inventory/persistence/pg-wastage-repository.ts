@@ -170,22 +170,35 @@ async function balances(db: Db, locationId: string, itemIds: readonly string[]):
 }
 
 /**
- * Count interplay (PKQ-21 / PKQ-23, D-7): per item, the first count line of this location not CANCELLED that was
- * counted after the entry was written — the loss is already in that count's difference. The database trigger
- * repeats exactly this query (WASTAGE_COUNT_COVER).
+ * Count interplay (PKQ-21 / PKQ-23, D-7): per item, the first count line of this location in a FINALISED count that
+ * was counted after the entry was written — the loss is already in that count's difference. A finalised count is
+ * frozen, so the cover never changes afterwards. `open` lists the items (without such a cover) that a count still
+ * open (COUNTING or SUBMITTED) counted after the entry was written: the approval waits for that count (409
+ * WASTAGE_COUNT_OPEN). The database trigger repeats exactly these queries (WASTAGE_COUNT_COVER / WASTAGE_COUNT_OPEN).
  */
 async function coveringCountLines(db: Db, entryId: string, locationId: string, itemIds: readonly string[]):
-Promise<Map<string, { lineId: string; countNumber: string }>> {
-  if (itemIds.length === 0) return new Map();
-  const result = await db.query<{ item_id: string; line_id: string; count_number: string }>(
-    `SELECT DISTINCT ON (l.item_id) l.item_id, l.id AS line_id, c.count_number
+Promise<{ covers: Map<string, { lineId: string; countNumber: string }>; open: Set<string> }> {
+  if (itemIds.length === 0) return { covers: new Map(), open: new Set() };
+  const result = await db.query<{ item_id: string; line_id: string; count_number: string; status: string }>(
+    `SELECT DISTINCT ON (l.item_id) l.item_id, l.id AS line_id, c.count_number, c.status
      FROM stock_count_line l JOIN stock_count c ON c.id = l.stock_count_id
-     WHERE c.location_id = $2 AND l.item_id = ANY($3::uuid[]) AND c.status <> 'CANCELLED'
+     WHERE c.location_id = $2 AND l.item_id = ANY($3::uuid[]) AND c.status IN ('FINALISED', 'COUNTING', 'SUBMITTED')
        AND l.counted_at > (SELECT created_at FROM wastage_entry WHERE id = $1)
-     ORDER BY l.item_id, l.counted_at, l.id`,
+     ORDER BY l.item_id, c.status = 'FINALISED' DESC, l.counted_at, l.id`,
     [entryId, locationId, [...new Set(itemIds)]],
   );
-  return new Map(result.rows.map(row => [row.item_id, { lineId: row.line_id, countNumber: row.count_number }]));
+  const covers = new Map<string, { lineId: string; countNumber: string }>();
+  const open = new Set<string>();
+  for (const row of result.rows) {
+    if (row.status === 'FINALISED') covers.set(row.item_id, { lineId: row.line_id, countNumber: row.count_number });
+    else open.add(row.item_id);
+  }
+  return { covers, open };
+}
+
+function countOpen(): AppError {
+  return new AppError(409, 'WASTAGE_COUNT_OPEN',
+    'A stock count of this item at this place is still open; approve this wastage after the count is finalised or cancelled');
 }
 
 /** The planned lines of pending entries (RAW / WIP: the entry's own item; FOOD: the recipe in force now; none without one). */
@@ -283,7 +296,7 @@ async function detailOf(db: Db, branchId: string, entry: EntryDbRow, actor: Acto
     const ids = plannedLines.map(line => line.itemId);
     // One after another: inside a write the reader is the transaction's single client.
     const items = await itemRefs(db, ids);
-    const covers = await coveringCountLines(db, entry.id, entry.location_id, ids);
+    const { covers } = await coveringCountLines(db, entry.id, entry.location_id, ids);
     const stock = access.canSeeStock ? await balances(db, entry.location_id, ids) : new Map<string, string>();
     const rates = access.canSeeCost ? await readLineRates(db, branchId, ids) : new Map<string, LineRate>();
     const priced = price(plannedLines, rates);
@@ -350,7 +363,8 @@ async function approveLocked(client: PoolClient, auth: AuthContext, actor: Actor
   await checkOutflowStock(client, entry.location_id, planned, short => new AppError(409, 'WASTAGE_STOCK_SHORT',
     'Not enough stock at this location for this wastage', { lines: short }));
   const rates = await readLineRates(client, auth.branchId, ids);
-  const covers = await coveringCountLines(client, entry.id, entry.location_id, ids);
+  const { covers, open } = await coveringCountLines(client, entry.id, entry.location_id, ids);
+  if (open.size > 0) throw countOpen();
   const decider = withActorRole(auth, actor);
   const movements = new Map<string, string>();
   for (const line of [...planned].sort((a, b) => (a.itemId < b.itemId ? -1 : 1))) {
@@ -399,6 +413,7 @@ function mapRace(error: unknown): unknown {
   if (message.startsWith('BATCH_PACK_INVALID')) return packInvalid();
   if (message.startsWith('WASTAGE_NO_RECIPE')) return noRecipe();
   if (message.startsWith('WASTAGE_DECIDER_NOT_MANAGER')) return notManager();
+  if (message.startsWith('WASTAGE_COUNT_OPEN')) return countOpen();
   if (message.startsWith('WASTAGE_NOT_PENDING')) return new AppError(409, 'WASTAGE_NOT_PENDING', 'This wastage was already decided');
   return error;
 }

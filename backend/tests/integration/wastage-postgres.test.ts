@@ -221,6 +221,25 @@ describe('decide (contract 1.2, 1.3, 2)', () => {
     expect(await outbox('wastage.approval_resolved', entry.id)).toBe(1);
   });
 
+  it('the API refuses a non-Owner / Manager decider itself (the trigger\'s role check switched off for this test)', async () => {
+    const entry = await created('Upper', { kind: 'RAW', item_id: rice.id, quantity: '1', reason: 'DROPPED' });
+    const source = (await h.admin.query(`SELECT pg_get_functiondef('inventory_guard_wastage_update'::regproc) AS d`)).rows[0].d as string;
+    const phrase = "IF NEW.decided_role NOT IN ('OWNER', 'MANAGER') THEN";
+    expect(source.split(phrase)).toHaveLength(2);
+    await h.admin.query(source.replace(phrase, 'IF false THEN'));
+    try {
+      for (const body of [{ decision: 'APPROVE' }, { decision: 'REJECT', note: 'Not wasted, found it' }]) {
+        const boss = await decide('UpperBoss', entry.id, body);
+        expect([boss.statusCode, boss.json().error], body.decision).toEqual([403, 'WASTAGE_DECIDER_NOT_MANAGER']);
+      }
+    } finally {
+      await h.admin.query(source);
+    }
+    expect((await h.ok('Manager', 'GET', `/api/inventory/wastage/${entry.id}`)).json().status).toBe('PENDING');
+    expect(await h.count('SELECT count(*) AS n FROM wastage_line WHERE wastage_id = $1', [entry.id])).toBe(0);
+    expect((await decide('Manager', entry.id, { decision: 'REJECT', note: 'Test entry, not wasted' })).statusCode).toBe(200);
+  });
+
   it('two Managers decide at once: one wins, the other gets WASTAGE_NOT_PENDING; the stock goes down once', async () => {
     const entry = await created('Upper', { kind: 'RAW', item_id: box.id, quantity: '3', reason: 'DROPPED' });
     const before = Number(await balance(box.id, f.upper.id));
@@ -295,12 +314,52 @@ describe('Owner / Manager self-approval; food (D-1, D-2, D-3)', () => {
 });
 
 describe('count cover, below zero, costs (D-6, D-7, D-8)', () => {
-  it('a count line counted after the entry covers it: no movement, the line names the count; a later entry moves', async () => {
+  it('a count still open that counted the item after the entry refuses the approval (409); cancelled -> the approval moves stock', async () => {
     const entry = await created('Keeper', { kind: 'RAW', location_id: f.store.id, item_id: rice.id, quantity: '0.5', reason: 'SPOILED' });
     const count = (await h.ok('Owner', 'POST', '/api/inventory/counts', { location_id: f.store.id, item_ids: [rice.id] })).json();
     const line = count.lines.find((l: Json) => l.item_id === rice.id);
     await h.ok('Owner', 'PUT', `/api/inventory/counts/${count.id}/entries`, { entries: [{ line_id: line.id, counted_quantity: '7' }] }, 200);
     const before = await balance(rice.id, f.store.id);
+    for (const step of ['COUNTING', 'SUBMITTED']) {
+      const refused = await decide('Owner', entry.id, { decision: 'APPROVE' });
+      expect([refused.statusCode, refused.json().error], step).toEqual([409, 'WASTAGE_COUNT_OPEN']);
+      expect(refused.json().message).toMatch(/after the count is finalised or cancelled/);
+      if (step === 'COUNTING') await h.ok('Owner', 'POST', `/api/inventory/counts/${count.id}/submit`, {}, 200);
+    }
+    const pending = (await h.ok('Owner', 'GET', `/api/inventory/wastage/${entry.id}`)).json();
+    expect([pending.status, pending.lines[0].covered_by_count]).toEqual(['PENDING', null]);
+    expect(await h.count('SELECT count(*) AS n FROM wastage_line WHERE wastage_id = $1', [entry.id])).toBe(0);
+    await h.ok('Owner', 'POST', `/api/inventory/counts/${count.id}/cancel`, { reason: 'Wastage test cancel' }, 200);
+    const moved = await approved('Owner', entry.id);
+    expect(moved.lines).toEqual([expect.objectContaining({ quantity_base: '0.5', covered_by_count: null })]);
+    expect(Number(await balance(rice.id, f.store.id))).toBeCloseTo(Number(before) - 0.5, 6);
+    expect((await h.ok('Owner', 'GET', `/api/inventory/wastage/${entry.id}`)).json().lines[0].covered_by_count).toBeNull();
+  });
+
+  it('a line cleared in an open count no longer holds the approval: it moves stock', async () => {
+    const entry = await created('Keeper', { kind: 'RAW', location_id: f.store.id, item_id: rice.id, quantity: '0.5', reason: 'SPOILED' });
+    const count = (await h.ok('Owner', 'POST', '/api/inventory/counts', { location_id: f.store.id, item_ids: [rice.id] })).json();
+    const line = count.lines.find((l: Json) => l.item_id === rice.id);
+    await h.ok('Owner', 'PUT', `/api/inventory/counts/${count.id}/entries`, { entries: [{ line_id: line.id, counted_quantity: '7' }] }, 200);
+    expect((await decide('Owner', entry.id, { decision: 'APPROVE' })).json().error).toBe('WASTAGE_COUNT_OPEN');
+    await h.ok('Owner', 'PUT', `/api/inventory/counts/${count.id}/entries`, { entries: [{ line_id: line.id, counted_quantity: null }] }, 200);
+    const before = await balance(rice.id, f.store.id);
+    expect((await approved('Owner', entry.id)).lines[0].covered_by_count).toBeNull();
+    expect(Number(await balance(rice.id, f.store.id))).toBeCloseTo(Number(before) - 0.5, 6);
+    await h.ok('Owner', 'POST', `/api/inventory/counts/${count.id}/cancel`, { reason: 'Wastage test cancel' }, 200);
+  });
+
+  it('a finalised count that counted the item after the entry covers it: no movement, the line names the count; a later entry moves', async () => {
+    const entry = await created('Keeper', { kind: 'RAW', location_id: f.store.id, item_id: rice.id, quantity: '0.5', reason: 'SPOILED' });
+    const count = (await h.ok('Owner', 'POST', '/api/inventory/counts', { location_id: f.store.id, item_ids: [rice.id] })).json();
+    const line = count.lines.find((l: Json) => l.item_id === rice.id);
+    await h.ok('Owner', 'PUT', `/api/inventory/counts/${count.id}/entries`, { entries: [{ line_id: line.id, counted_quantity: '7' }] }, 200);
+    await h.ok('Owner', 'POST', `/api/inventory/counts/${count.id}/submit`, {}, 200);
+    await h.ok('Owner', 'POST', `/api/inventory/counts/${count.id}/finalise`, { round: 1 }, 200);
+    const pending = (await h.ok('Owner', 'GET', `/api/inventory/wastage/${entry.id}`)).json();
+    expect(pending.lines[0].covered_by_count).toEqual({ count_number: count.count_number });
+    const before = await balance(rice.id, f.store.id);
+    expect(before).toBe('7');
     const covered = await approved('Owner', entry.id);
     expect(covered.lines).toEqual([expect.objectContaining({ quantity_base: '0.5', covered_by_count: { count_number: count.count_number } })]);
     expect(await balance(rice.id, f.store.id)).toBe(before);

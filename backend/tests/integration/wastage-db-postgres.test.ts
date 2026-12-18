@@ -202,6 +202,7 @@ describe('grants (contract 3.2)', () => {
     expect(await may('wastage_line', 'cost', 'INSERT')).toBe(false);
     expect(await may('wastage_line', 'base_uom_id', 'INSERT')).toBe(false);
     expect(await may('wastage_audit', 'actor_role', 'INSERT')).toBe(false);
+    expect((await h.admin.query('SELECT has_table_privilege($1, $2, $3) AS ok', [h.role, `${h.schema}.wastage_audit`, 'SELECT'])).rows[0].ok).toBe(false);
     for (const table of ['wastage_entry', 'wastage_line', 'wastage_audit']) {
       for (const privilege of ['DELETE', 'TRUNCATE']) {
         expect((await h.admin.query('SELECT has_table_privilege($1, $2, $3) AS ok', [h.role, `${h.schema}.${table}`, privilege])).rows[0].ok, `${table} ${privilege}`).toBe(false);
@@ -342,7 +343,7 @@ describe('database rules (contract 3.1, 3.4) as the schema owner', () => {
     for (const [name, statements, error] of cases) expect(String(await refused(statements)), name).toMatch(error);
   });
 
-  it('count cover: a count line counted after the entry must be named (no movement); one counted before must not', async () => {
+  it('count cover: only a finalised count line counted after the entry is named; an open one refuses (WASTAGE_COUNT_OPEN)', async () => {
     const count = (await h.ok('Owner', 'POST', '/api/inventory/counts', { location_id: f.store.id, item_ids: [rice.id] })).json();
     const countLine = count.lines[0].id as string;
     // Counted before the entry: the line moves normally and may not name the count.
@@ -356,19 +357,36 @@ describe('database rules (contract 3.1, 3.4) as the schema owner', () => {
       const e = await insertEntry(c, { item: rice.id });
       await line(c, e.id, 1, rice.id, '1', { cover: countLine });
     }))).toMatch(/WASTAGE_COUNT_COVER/);
-    // Counted after the entry (the count line re-counted inside the same transaction): covered, no movement allowed.
+    // Counted after the entry in a count still open (re-counted inside the same transaction): no line at all.
+    for (const extra of [{ cover: countLine }, null]) {
+      expect(String(await refused(async c => {
+        const e = await insertEntry(c, { item: rice.id });
+        await c.query('UPDATE stock_count_line SET counted_quantity = 8 WHERE id = $1', [countLine]);
+        await line(c, e.id, 1, rice.id, '1', extra ?? { movement: await movement(c, rice.id, f.store.id, '-1') });
+      })), String(extra)).toMatch(/WASTAGE_COUNT_OPEN/);
+    }
+    await h.ok('Owner', 'POST', `/api/inventory/counts/${count.id}/cancel`, { reason: 'Test count' }, 200);
+    // A pending entry written now (committed through the API), then a count of rice finalised after it.
+    const pending = (await h.call('Keeper', 'POST', '/api/inventory/wastage',
+      { kind: 'RAW', location_id: f.store.id, item_id: rice.id, quantity: '1', reason: 'SPOILED' }, key())).json();
+    expect(pending.status).toBe('PENDING');
+    // A finalised count counted after the entry: the line must name it and move nothing; the count stays frozen.
+    const done = (await h.ok('Owner', 'POST', '/api/inventory/counts', { location_id: f.store.id, item_ids: [rice.id] })).json();
+    const doneLine = done.lines[0].id as string;
+    await h.ok('Owner', 'PUT', `/api/inventory/counts/${done.id}/entries`, { entries: [{ line_id: doneLine, counted_quantity: '9' }] }, 200);
+    await h.ok('Owner', 'POST', `/api/inventory/counts/${done.id}/submit`, {}, 200);
+    await h.ok('Owner', 'POST', `/api/inventory/counts/${done.id}/finalise`, { round: 1 }, 200);
     expect(String(await refused(async c => {
-      const e = await insertEntry(c, { item: rice.id });
-      await c.query('UPDATE stock_count_line SET counted_quantity = 8 WHERE id = $1', [countLine]);
-      await line(c, e.id, 1, rice.id, '1', { movement: await movement(c, rice.id, f.store.id, '-1') });
+      await line(c, pending.id, 1, rice.id, '1', { movement: await movement(c, rice.id, f.store.id, '-1') });
     }))).toMatch(/WASTAGE_COUNT_COVER/);
     expect(await refused(async c => {
-      const e = await insertEntry(c, { item: rice.id });
-      await c.query('UPDATE stock_count_line SET counted_quantity = 8 WHERE id = $1', [countLine]);
-      await line(c, e.id, 1, rice.id, '1', { cover: countLine });
-      await approve(c, e.id);
+      await line(c, pending.id, 1, rice.id, '1', { cover: doneLine });
+      await approve(c, pending.id, 'Manager');
     })).toBeNull();
-    await h.ok('Owner', 'POST', `/api/inventory/counts/${count.id}/cancel`, { reason: 'Test count' }, 200);
+    expect(String(await refused(c => c.query(`UPDATE stock_count SET status = 'CANCELLED', status_reason = 'x' WHERE id = $1`, [done.id]))))
+      .toMatch(/final and cannot be changed/);
+    expect(String(await refused(c => c.query('UPDATE stock_count_line SET counted_quantity = NULL WHERE id = $1', [doneLine]))))
+      .toMatch(/only be changed while the count is COUNTING/);
   });
 
   it('Down is refused while wastage history or a per-user override of the codes exists', async () => {

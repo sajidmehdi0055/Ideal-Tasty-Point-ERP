@@ -187,13 +187,20 @@ BEGIN
   SELECT branch_id, base_uom_id INTO it FROM item_master WHERE id = NEW.item_id;
   IF it.branch_id IS DISTINCT FROM NEW.branch_id THEN RAISE EXCEPTION 'A wastage line names an item of its branch'; END IF;
   NEW.base_uom_id := it.base_uom_id; NEW.cost := CASE WHEN NEW.rate IS NULL THEN NULL ELSE round(NEW.quantity_base * NEW.rate, 2) END;
-  -- Count interplay (PKQ-21 / PKQ-23): a non-cancelled count of this item here, counted after the entry was written,
-  -- already holds this loss in its difference; the line then moves nothing (no double counting).
+  -- Count interplay (PKQ-21 / PKQ-23): a FINALISED count of this item here, counted after the entry was written,
+  -- already holds this loss in its difference; the line then moves nothing (no double counting). A finalised count
+  -- is frozen, so the cover never changes afterwards. Without such a cover, a count still open (COUNTING or
+  -- SUBMITTED) that counted the item after the entry was written refuses the approval until it is finalised or
+  -- cancelled (one open count per location; the pair lock orders this against count saves and finalisation).
   SELECT l.id INTO cover FROM stock_count_line l JOIN stock_count c ON c.id = l.stock_count_id
-   WHERE c.location_id = h.location_id AND l.item_id = NEW.item_id AND c.status <> 'CANCELLED' AND l.counted_at > h.created_at
+   WHERE c.location_id = h.location_id AND l.item_id = NEW.item_id AND c.status = 'FINALISED' AND l.counted_at > h.created_at
    ORDER BY l.counted_at, l.id LIMIT 1;
+  IF cover IS NULL AND EXISTS (SELECT 1 FROM stock_count_line l JOIN stock_count c ON c.id = l.stock_count_id
+      WHERE c.location_id = h.location_id AND l.item_id = NEW.item_id AND c.status IN ('COUNTING', 'SUBMITTED') AND l.counted_at > h.created_at) THEN
+    RAISE EXCEPTION 'WASTAGE_COUNT_OPEN: a stock count still open has counted this item here; approve after it is finalised or cancelled';
+  END IF;
   IF NEW.covered_by_count_line_id IS DISTINCT FROM cover THEN
-    RAISE EXCEPTION 'WASTAGE_COUNT_COVER: the line must name exactly the first count line that already counted this loss (or none)';
+    RAISE EXCEPTION 'WASTAGE_COUNT_COVER: the line must name exactly the first finalised count line that already counted this loss (or none)';
   END IF;
   IF NEW.stock_movement_id IS NOT NULL THEN
     SELECT movement_type, item_id, location_id, quantity_delta INTO mv FROM stock_movement WHERE id = NEW.stock_movement_id;
