@@ -56,6 +56,7 @@ describe('Mahir 1.3: kitchen labels', () => {
     expect(ticketTitle({ ...base, order_type: 'MARKET_DELIVERY' })).toBe('Market Delivery 23');
     expect(ticketTitle({ ...base, order_type: 'CAR_SERVICE' })).toBe('Car Service 23');
     expect(ticketTitle({ ...base, token_no: null, order_type: 'DINE_IN', table_name: 'T4' })).toBe('Table T4');
+    expect(ticketTitle({ ...base, token_no: null, order_type: 'DINE_IN', table_name: 'Table 3' })).toBe('Table 3');
     expect(orderTypeLabel('MARKET_DELIVERY')).toBe('Market Delivery');
     expect(ticketReference({ order_type: 'CAR_SERVICE', order_reference: 'LEA-1234' })).toBe('Car no.: LEA-1234');
     expect(ticketReference({ order_type: 'TAKEAWAY', order_reference: '45' })).toBe('Ref: 45');

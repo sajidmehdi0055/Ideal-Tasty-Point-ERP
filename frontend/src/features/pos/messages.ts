@@ -1,5 +1,6 @@
 import { ApiError, codeSuffix } from '../../lib/api-client';
 import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
+import { MONTHS } from '../../lib/format';
 import { formatMoney } from './money';
 
 /**
@@ -144,7 +145,6 @@ export const HOLD_TEXT = {
   cancel: 'Cancel',
   close: 'Band karein',
   loadError: 'Hold orders nahi khul sake.',
-  retry: 'Dobara koshish',
   addingRefused: 'Pehle yeh order bhejein ya Clear karein',
   held: 'Order hold par chala gaya · naya order shuru karein',
   holdFailed: 'Order hold nahi hua',
@@ -404,7 +404,6 @@ export function describePos4(error: ApiError): string | null {
   }
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** "2026-11-08" → "8 Nov" (a business date in a message). */
 function dateText(value: unknown): string | null {
   if (typeof value !== 'string') return null;

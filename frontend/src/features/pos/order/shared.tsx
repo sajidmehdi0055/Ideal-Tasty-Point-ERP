@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Badge, type BadgeTone } from '../../../design-system/components';
+import { MONTHS } from '../../../lib/format';
 import { URDU_FONT_STACK } from '../setup/shared';
 import { dineInText, orderHandle, referenceText } from '../order-types';
 import type { ApprovalKind, KitchenStatus, OrderType, PaymentState, PosOrder, PosOrderRow } from '../types';
@@ -95,7 +96,6 @@ export function Urdu({ children, className = '' }: { children: string | null | u
   );
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** "2026-12-13" → "13 Dec". */
 export function shortDate(businessDate: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(businessDate);

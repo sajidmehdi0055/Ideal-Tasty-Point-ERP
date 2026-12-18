@@ -7,7 +7,7 @@ import { newIdempotencyKey } from '../../stock/receiving/idempotency';
 import { getCreditRequest, getCustomer, getOrderBill, payAndSend, payOrder, withdrawCreditRequest } from '../api';
 import { describePosError } from '../messages';
 import { orderHandle } from '../order-types';
-import { computeBill, formatMoney, formatRs, paisaOf, taxLineText, type BillFigures } from '../money';
+import { computeBill, formatMoney, formatPlain, formatRs, paisaOf, taxLineText, type BillFigures } from '../money';
 import { clearPendingSend, savePendingSend, type PendingPay } from '../order/send-store';
 import { retryable, withTimeout } from '../order/send-utils';
 import type {
@@ -30,7 +30,6 @@ import {
   checkPlan,
   CREDIT_NOTE_MAX,
   exactCashPlan,
-  formatPlain,
   initialPlan,
   paymentInput,
   quickTenders,

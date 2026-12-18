@@ -24,10 +24,19 @@ export function toPaisa(text: string): bigint | null {
 /** "1250.00" → "1,250"; "1250.50" → "1,250.50". The raw text is shown when it cannot be read. */
 export function formatMoney(value: Money): string {
   const paisa = toPaisa(value);
-  if (paisa === null) return value;
+  return paisa === null ? value : amountText(paisa, true);
+}
+
+/** An amount as the cashier types it: "1700", or "1700.50" when it has paisa. */
+export function formatPlain(paisa: bigint): string {
+  return amountText(paisa, false);
+}
+
+/** Rupees with paisa only when there are any; the rupees grouped ("1,250") or plain ("1250"). */
+function amountText(paisa: bigint, grouped: boolean): string {
   const whole = paisa / 100n;
   const fraction = paisa % 100n;
-  const body = GROUPING.format(whole);
+  const body = grouped ? GROUPING.format(whole) : whole.toString();
   return fraction === 0n ? body : `${body}.${fraction.toString().padStart(2, '0')}`;
 }
 

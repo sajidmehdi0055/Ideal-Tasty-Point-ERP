@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Button, FormField, Input, Select } from '../../../design-system/components';
 import { HistoryIcon, XIcon } from '../../../design-system/icons';
 import { formatMoney, formatRs, paisaOf, taxLineText, type BillFigures } from '../money';
-import { COUNTER_ORDER_TYPES, isDeliveryLike, ORDER_REFERENCE_MAX, ORDER_TYPE_COLOURS, orderHandle, paysFirst } from '../order-types';
+import { COUNTER_ORDER_TYPES, isDeliveryLike, offeredOrderTypes, ORDER_REFERENCE_MAX, ORDER_TYPE_COLOURS, orderHandle, paysFirst } from '../order-types';
 import type { CounterCustomer, CustomerAddress, CustomerRow, DeliveryArea, HistoryOrder, Money, OrderType, PosOrder } from '../types';
 import { addressCartFields, addressOption, AddressPopup } from './AddressPopup';
 import { CustomerHistoryPopup, CustomerStatsRow } from './CustomerHistory';
@@ -870,7 +870,7 @@ function DineInRow({
 
 function OrderTypeSelect({ value, onChange, carServiceEnabled }: { value: OrderType; onChange: (type: OrderType) => void; carServiceEnabled: boolean }) {
   // A cart already on Car Service keeps its option while the switch is turned off (the next send is refused, 8.4).
-  const types = COUNTER_ORDER_TYPES.filter(type => type !== 'CAR_SERVICE' || carServiceEnabled || value === 'CAR_SERVICE');
+  const types = offeredOrderTypes(COUNTER_ORDER_TYPES, carServiceEnabled, [value]);
   return (
     <div className="w-[190px] shrink-0">
       <FormField label="Order type">

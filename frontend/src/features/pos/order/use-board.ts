@@ -7,7 +7,8 @@ import { playReadySound } from './sound';
 
 /**
  * The order board (docs/engineering/pos-2-contract.md 11.3, 9.5): In kitchen
- * and Ready from `start.board`, Done paged on demand; every newer row — from a
+ * and Ready from `start.board`, the first Done page on demand (for the Delivery
+ * list); every newer row — from a
  * POS_ORDER event, the Send answer or a Done answer — replaces the row and
  * moves it between the tabs, never by reloading the list (ADR-0021). A row the
  * board knew as IN_KITCHEN arriving as READY plays one sound and is
@@ -27,6 +28,7 @@ export interface DoneState {
 export interface Board {
   inKitchen: PosOrderRow[];
   ready: PosOrderRow[];
+  /** The first page of the day's done orders, loaded on demand (the Delivery list). */
   done: PosOrderRow[];
   doneState: DoneState;
   /** POS-3 13.5: unpaid and waiting-for-approval orders of the day, oldest first. */
@@ -45,18 +47,12 @@ export interface Board {
   /** The start data (first load and every re-read): the truth for In kitchen and Ready. */
   applyStart: (start: PosStart) => void;
   loadDone: () => void;
-  loadMoreDone: () => void;
   /** The open day the board shows (null before the start data / with no open day). */
   dayId: string | null;
 }
 
 const byCreated = (a: PosOrderRow, b: PosOrderRow) =>
   a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-const byDoneDesc = (a: PosOrderRow, b: PosOrderRow) => {
-  const left = a.done_at ?? '';
-  const right = b.done_at ?? '';
-  return left < right ? 1 : left > right ? -1 : a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
-};
 
 export function usePosBoard({
   onDataReset,
@@ -118,7 +114,7 @@ export function usePosBoard({
       setTruncated(start.board.truncated);
       setUnpaidBase(current => ({ base: start.unpaid_count ?? 0, delta: 0, exact: sameDay && current.exact }));
       const next = new Map<string, PosOrderRow>();
-      // Done rows already shown (the Done and Unpaid tabs) stay; so do orders of an earlier day still out with a
+      // Done rows already shown (the Delivery list and the Unpaid tab) stay; so do orders of an earlier day still out with a
       // rider (pos-4-contract 6.4 / PKQ-43: the Unpaid list carries them and `unpaid_count` counts them).
       for (const row of rowsRef.current.values()) {
         if ((row.kitchen_status === 'DONE' && row.business_day_id === day) || isCarried(row, day)) next.set(row.id, row);
@@ -237,16 +233,6 @@ export function usePosBoard({
     );
   }, [loadPage, setDoneState]);
 
-  const loadMoreDone = useCallback(() => {
-    const cursor = doneState.nextCursor;
-    if (!cursor) return;
-    setDoneState(current => ({ ...current, more: 'loading' }));
-    loadPage(cursor).then(
-      next => setDoneState({ status: 'live', nextCursor: next, more: 'idle' }),
-      () => setDoneState(current => ({ ...current, more: 'error' })),
-    );
-  }, [doneState.nextCursor, loadPage, setDoneState]);
-
   const loadUnpaidPage = useCallback(
     (cursor: string | null) => {
       const day = dayRef.current;
@@ -299,7 +285,7 @@ export function usePosBoard({
       else if (row.kitchen_status === 'READY') ready.push(row);
       else done.push(row);
     }
-    return { inKitchen: inKitchen.sort(byCreated), ready: ready.sort(byCreated), done: done.sort(byDoneDesc), unpaid: unpaid.sort(byCreated) };
+    return { inKitchen: inKitchen.sort(byCreated), ready: ready.sort(byCreated), done, unpaid: unpaid.sort(byCreated) };
   }, [rows, dayId]);
   const unpaidCount = unpaidBase.exact ? lists.unpaid.length : Math.max(0, unpaidBase.base + unpaidBase.delta);
 
@@ -318,7 +304,6 @@ export function usePosBoard({
     applySaved,
     applyStart,
     loadDone,
-    loadMoreDone,
     dayId,
   };
 }

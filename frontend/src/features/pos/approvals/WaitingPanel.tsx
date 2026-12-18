@@ -5,7 +5,7 @@ import { formatTime } from '../../../lib/format';
 import { withdrawApprovalRequest } from '../api';
 import { describePosError } from '../messages';
 import { formatMoney, formatRs } from '../money';
-import { isFullApprovalRequest, type ApprovalKind, type ApprovalRequest, type ApprovalRequestRef, type PosOrder } from '../types';
+import { isFullApprovalRequest, type ApprovalRequest, type ApprovalRequestRef, type PosOrder } from '../types';
 import { KIND_LABELS } from './parts';
 
 /** "10 % discount", "1 × Pizza Large (Ready)", "Refund Rs 500" — the waiting line's short text (14.6). */
@@ -18,8 +18,6 @@ export function requestText(request: ApprovalRequest | ApprovalRequestRef): stri
   if (request.kind === 'REFUND') return `Refund ${formatRs(request.amount)}`;
   return `Cancel ${formatRs(request.amount)}`;
 }
-
-export const WAITING_LABELS: Record<ApprovalKind, string> = { DISCOUNT: 'Discount waiting', CANCEL: 'Cancel waiting', REFUND: 'Refund waiting' };
 
 /** "Approved by Bilal · 14:05", "Not approved by Ahmed: <note>", "The order changed — ask again". */
 export function outcomeText(request: ApprovalRequest | ApprovalRequestRef): string | null {
