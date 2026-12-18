@@ -1,7 +1,7 @@
+import { MONTHS } from '../../../lib/format';
 import { parseQuantity, QUANTITY_DECIMALS, QUANTITY_INPUT_PATTERN } from '../quantity';
 
 const SCALE = 10n ** BigInt(QUANTITY_DECIMALS);
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const PLAIN_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** A plain calendar date "2026-12-05" → "05 Dec 2026" (no time zone involved). */

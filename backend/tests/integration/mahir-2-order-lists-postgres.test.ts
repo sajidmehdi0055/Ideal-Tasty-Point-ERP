@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, uniq } from './helpers/pos2-harness.js';
 import { ITEM, key, pos3, type Menu } from './helpers/pos3-fixtures.js';
+import { readOrderFigures } from '../../src/pos/persistence/pos5-sql.js';
 
 /**
  * Mahir parity 2.2 / 2.3 on real PostgreSQL (docs/engineering/mahir-2-order-lists-contract.md 4): the widened
@@ -301,5 +302,43 @@ describe('branch isolation and permissions', () => {
       const response = await h.call('PizzaScreen', 'GET', url);
       expect([url, response.statusCode]).toEqual([url, 403]);
     }
+  });
+});
+
+describe('the order-list money agrees with readOrderFigures (order-list-sql.ts FULL_SELECT is a deliberate copy)', () => {
+  it('for every listed order (bill, rider hand-over, money now; discount, cancellation, delivery charge, tax, refund) the figures are equal', async () => {
+    // H: a delivery order (area charge 150) with 50 off, paid in cash to the Manager, then 100 of it refunded from his drawer.
+    const h1 = await f.send('Cashier', { ...f.delivery(f.burger(1), '850.00'), ...area.fields });
+    await posted('Manager', `/api/pos/orders/${h1.id}/discounts`, { line_id: null, kind: 'AMOUNT', value: '50', reason: 'Late delivery', expected_amount: '50' });
+    const before = await readOrderFigures(h.runtime, h1.id);
+    const pay = await f.payLater('Manager', h1.id, f.payment(before.bill_total, [f.cash(before.bill_total)]));
+    if (pay.statusCode !== 201) throw new Error(`pay: ${pay.statusCode} ${pay.body}`);
+    const bill = pay.json().bill;
+    const cashPart = (await h.admin.query('SELECT id FROM pos_payment WHERE bill_id = $1', [bill.id])).rows[0].id;
+    await posted('Manager', `/api/pos/bills/${bill.id}/refunds`,
+      { parts: [{ payment_id: cashPart, amount: '100' }], reason: 'Cold food', expected_refundable: before.bill_total });
+
+    const rows = await list('Manager', `${range}&view=full`);
+    expect(rows.map(row => row.id)).toContain(h1.id);
+    const seen = { bill: 0, handover: 0, now: 0, discount: 0, cancelled: 0, delivery: 0, tax: 0, refund: 0 };
+    for (const row of rows) {
+      const figures = await readOrderFigures(h.runtime, row.id);
+      expect([row.order_number, row.subtotal, row.cancelled_total, row.discount_total, row.delivery_charge, row.tax_amount, row.grand_total])
+        .toEqual([row.order_number, figures.items_total, figures.cancelled_total, figures.discount_total, figures.delivery_charge,
+          figures.tax?.amount ?? '0.00', figures.bill_total]);
+      expect([row.order_number, row.paid]).toEqual([row.order_number, row.bill_id === null ? '0.00' : figures.bill_total]);
+      if (row.bill_id !== null) seen.bill += 1;
+      else if (row.payment_state === 'WITH_RIDER') seen.handover += 1;
+      else seen.now += 1;
+      if (figures.discount_total !== '0.00') seen.discount += 1;
+      if (figures.cancelled_total !== '0.00') seen.cancelled += 1;
+      if (figures.delivery_charge !== '0.00') seen.delivery += 1;
+      if ((figures.tax?.amount ?? '0.00') !== '0.00') seen.tax += 1;
+      if (figures.refunded_total !== '0.00') seen.refund += 1;
+    }
+    // Every case is really covered (A, F, H billed; C with the rider; B a discount and a cancellation; H refunded).
+    for (const [name, n] of Object.entries(seen)) expect([name, n > 0]).toEqual([name, true]);
+    const hRow = rows.find(row => row.id === h1.id)!;
+    expect(hRow).toMatchObject({ discount_total: '50.00', delivery_charge: '150.00', paid: before.bill_total, due: '0.00' });
   });
 });

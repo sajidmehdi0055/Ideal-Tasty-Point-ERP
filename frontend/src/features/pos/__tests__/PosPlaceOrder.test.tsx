@@ -71,6 +71,7 @@ describe('exactCashPlan (F-7)', () => {
     expect(rest).toHaveLength(0);
     expect(part).toMatchObject({ kind: 'CASH', methodId: 'm-cash', auto: true, tendered: '120' });
     expect(exactCashPlan('120.50', METHODS)[0]).toMatchObject({ tendered: '120.50' });
+    expect(exactCashPlan('1700.00', METHODS)[0]).toMatchObject({ tendered: '1700' });
   });
 
   it('without a Cash method it is the ordinary first plan (amount given empty); a total of 0 has no part', () => {

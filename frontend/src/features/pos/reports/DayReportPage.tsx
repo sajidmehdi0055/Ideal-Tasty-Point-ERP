@@ -12,7 +12,7 @@ import { STAGE_TEXT } from '../approvals/parts';
 import { describePosError, unpaidPrintText } from '../messages';
 import { formatMoney, paisaOf } from '../money';
 import { ORDER_TYPE_LABELS } from '../order/shared';
-import { PrintPortal } from '../pay/receipt/print';
+import { PrintPortal, usePrintOnce } from '../pay/receipt/print';
 import type { BillSettings, BusinessDay, DayReport, DayReportSection, DayReportStockLinks, Money, SalesRow } from '../types';
 import { DaySummary80, longDate } from './DaySummary80';
 
@@ -190,28 +190,7 @@ export const A4_PRINT_ROOT_ID = 'pos-a4-print';
 
 /** The A4 detail print (9.4: `@page { size: A4 }`), through a portal outside the app, like the 80 mm receipts. */
 export function A4Print({ children, onDone }: { children: ReactNode; onDone: () => void }) {
-  useEffect(() => {
-    let finished = false;
-    const finish = () => {
-      if (finished) return;
-      finished = true;
-      onDone();
-    };
-    window.addEventListener('afterprint', finish);
-    const timer = window.setTimeout(() => {
-      try {
-        window.print();
-      } catch {
-        // no print in this browser
-      } finally {
-        finish();
-      }
-    }, 0);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('afterprint', finish);
-    };
-  }, [onDone]);
+  usePrintOnce(onDone);
   return createPortal(
     <div id={A4_PRINT_ROOT_ID} data-testid="a4-print-root">
       <style>{`

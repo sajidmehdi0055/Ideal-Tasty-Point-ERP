@@ -1,7 +1,7 @@
-import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { formatTime } from '../../../lib/format';
 import { dineInText, hasTable, referenceText } from '../order-types';
+import { usePrintOnce } from '../pay/receipt/print';
 import type { OrderLine, OrderTicket, PosOrder } from '../types';
 import { ORDER_TYPE_LABELS, orderHandle, Urdu } from './shared';
 
@@ -102,27 +102,7 @@ export function KitchenSlip({ order, ticket }: { order: PosOrder; ticket: OrderT
 
 /** Renders the slip outside the app (print only) and opens the print dialog once; `onDone` after printing. */
 export function PrintSlip({ order, ticket, onDone }: { order: PosOrder; ticket: OrderTicket; onDone: () => void }) {
-  useEffect(() => {
-    let finished = false;
-    const finish = () => {
-      if (finished) return;
-      finished = true;
-      onDone();
-    };
-    window.addEventListener('afterprint', finish);
-    // After the slip is in the page: print() blocks in most browsers until the dialog closes.
-    const timer = window.setTimeout(() => {
-      try {
-        window.print();
-      } finally {
-        finish();
-      }
-    }, 0);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('afterprint', finish);
-    };
-  }, [onDone]);
+  usePrintOnce(onDone, false);
   return createPortal(
     <div id={SLIP_ROOT_ID}>
       <style>{PRINT_CSS}</style>

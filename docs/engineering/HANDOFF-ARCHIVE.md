@@ -1,5 +1,28 @@
 # Handoff Archive
 
+## Mahir slice 4.1 prices, average cost and levels — fast-forwarded to main dad7413
+
+Date: 2026-12-18. Branch `feat/mahir-4.1-prices-levels` (+ `-fe`). Authority: ERP-ROADMAP 4a Phase 4 (slice list 4.1–4.7 in docs/requirements/mahir-parity/4.1-prices-average-cost-levels.md), owner design OK and "start" (Anas, 17:14), weighted average (card), push to main (23:09). Main merged in four times (2.B, 1.7, 3.2, 5.3); migration renumbered 300010 → 310010 → 310020 → 310040.
+
+## What
+
+- Backend: migration 202612310040_inventory_prices_levels.sql (+Down, refuses with 4.1 data): item_category (+audit), item_master category / default price / alert / reorder / max, item_cost + append-only item_cost_history (START rows from the last purchase record), item_stock_alert, function inventory_item_in_transit; costing inside the receipt transaction under a per-item advisory lock; levels SQL in item-cost.ts; store-levels.ts (alert state + stock.below_alert); category and reorder routes; item-cost-read-contract.ts; permissions item.cost.view, stock.level.alert; grants block; reference docs regenerated.
+- Frontend: items list (KPIs, cost columns only with item.cost.view, status pills), item form tab "Qeemat aur levels" (+ cost history), Catalog settings → Categories, receiving rate badge and avg before → after, Reorder list page with make-PO (PurchaseOrderFormDialog `draft` prop), nav `alsoRequires`.
+- Tests updated in other slices' files only for the migration order (migration lists, Down tests now roll back to their own slice first).
+
+## Verification and review
+
+Node 24, throwaway PostgreSQL 16. Combined QA + Security (stock valuation, not on the money list): FAIL on 4817180 (MAJOR: goods in transit missing from average / stock value) → fixed c77a7ac → re-checks after fix and after each main merge: PASS on ffed3d9, 4b2ce22, ad58821; PASS WITH NOTES on dad7413: backend unit 1252, integration 951, frontend 1695, typecheck / lint / build both sides, db:reference check. 9 mutation checks in the first review. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- PKQ number clash: the 4.1 rows in OWNER-QUESTIONS.md are numbered PKQ-113 / PKQ-114, but PKQ-113 is also slice 1.7's Quick Order answer. Next 4.x branch renumbers the 4.1 rows to the next free numbers.
+- Q-2..Q-8 of the 4.1 contract run on the recommended defaults (Owner / Manager see cost; start cost = last purchase rate; levels on both stores' total; one average per item across brands; make-PO prefill; negative stock "—" in value; max ≥ reorder).
+- Phase 5 batch cost preview still uses the last-purchase rate (recipe-sql.ts); switch it to readItemUnitCosts in a 5.x slice.
+- MINOR: stale comment mahir-4.1-db-postgres.test.ts:22 ("Main's head 202612270010").
+- Purchase return (4.3) must define its effect on average cost; no receipt reversal exists today.
+- Owner to check on the test copy (needs migration 202612310040 there, owner approval).
+
 ## Mahir slice 5.3 batch recipes — fast-forwarded to main 72f9ae6
 
 Date: 2026-12-18. Branch `feat/mahir-5-recipe-production` (contract 52b969b → build 88b635c → review MINORs 12481fb → 5.4 contract e414ade → main merges 56c05aa / be3c225 / 72f9ae6). Authority: ERP-ROADMAP 4a Phase 5; owner "ok start". Merge under AGENTS.md by the Master.

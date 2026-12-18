@@ -11,7 +11,7 @@ import { RefundDialog } from '../approvals/RefundDialog';
 import { orderClosed } from '../approvals/OrderMoney';
 import { describePosError, ORDER_RANGE_MESSAGE } from '../messages';
 import { formatMoney, formatRs, paisaOf } from '../money';
-import { ORDER_TYPES } from '../order-types';
+import { offeredOrderTypes, ORDER_TYPES } from '../order-types';
 import { ResizableHeader } from '../order/OrderBoard';
 import { ORDER_TYPE_LABELS, orderHandle, PaymentBadge, PendingApprovalBadge, ReferenceNote } from '../order/shared';
 import { A4Print } from '../reports/DayReportPage';
@@ -386,10 +386,11 @@ export function DoneOrders({
   const donePrinting = useCallback(() => setPrinting(null), []);
 
   const visible = DONE_COLUMNS.filter(column => columns.has(column.id));
-  const typeChoices = ORDER_TYPES.filter(type => type !== 'CAR_SERVICE' || carServiceEnabled || draft.orderTypes.includes('CAR_SERVICE'));
+  const typeChoices = offeredOrderTypes(ORDER_TYPES, carServiceEnabled, draft.orderTypes);
   const rangeText = `${formatDateTime(filters.from!)} – ${formatDateTime(filters.to!)}`;
   const count = shownSummary?.status === 'live' ? shownSummary.data.count : null;
 
+  /** A cell on screen: badges for the type and payment, the order with its reference; every other cell as printed. */
   function cell(row: PosOrderListRow, id: ColumnId): ReactNode {
     switch (id) {
       case 'type':
@@ -401,18 +402,6 @@ export function DoneOrders({
             <ReferenceNote type={row.order_type} reference={row.order_reference} />
           </span>
         );
-      case 'bill':
-        return row.bill_number !== null ? `B-${row.bill_number}` : '—';
-      case 'token':
-        return orderHandle(row);
-      case 'order_time':
-        return formatTime(row.created_at);
-      case 'paid_time':
-        return row.paid_at ? formatTime(row.paid_at) : '—';
-      case 'waiter':
-        return plain(row.waiter_name);
-      case 'customer':
-        return plain(row.customer_name);
       case 'payment':
         return (
           <span className="flex flex-wrap items-center gap-1">
@@ -420,34 +409,10 @@ export function DoneOrders({
             <PendingApprovalBadge kind={row.pending_approval} />
           </span>
         );
-      case 'subtotal':
-        return formatMoney(row.subtotal);
-      case 'discount':
-        return minus(row.discount_total);
-      case 'tax':
-        return formatMoney(row.tax_amount);
-      case 'delivery':
-        return formatMoney(row.delivery_charge);
       case 'grand_total':
         return <span className="font-bold text-ink">{formatMoney(row.grand_total)}</span>;
-      case 'due':
-        return formatMoney(row.due);
-      case 'received_by':
-        return plain(row.received_by_name);
-      case 'rider':
-        return plain(row.rider_name);
-      case 'area':
-        return plain(row.area_name);
-      case 'table':
-        return plain(row.table_name);
-      case 'covers':
-        return row.covers ?? '—';
-      case 'reference':
-        return plain(row.order_reference);
-      case 'shift':
-        return shiftName(row.shift_id);
-      case 'methods':
-        return row.payment_methods.length > 0 ? row.payment_methods.join(', ') : '—';
+      default:
+        return printText(row, id, shiftName);
     }
   }
 
