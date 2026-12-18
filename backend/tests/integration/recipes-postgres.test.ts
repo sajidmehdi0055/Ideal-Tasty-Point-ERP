@@ -103,7 +103,7 @@ describe('recipes: first version, changes, approval (13.2 items 1 – 5)', () =>
     const { PgRecipeRepository } = await import('../../src/inventory/persistence/pg-recipe-repository.js');
     const repo = new PgRecipeRepository(h.runtime);
     const forged = { ...(await h.contextOf(h.users.Head!.id)), role: 'OWNER' };
-    await expect(repo.save(f.menu.pizza.medium, { base_version_id: null, lines: [line(f.oil.id, '0.01')] }, { key: 'forged-1', hash: 'a'.repeat(64) },
+    await expect(repo.save(f.menu.pizza.medium, { base_version_id: null, lines: [{ ...line(f.oil.id, '0.01'), order_types: null }] }, { key: 'forged-1', hash: 'a'.repeat(64) },
       forged, { withCost: false, canManage: true, canApprove: true })).rejects.toMatchObject({ code: 'RECIPE_CHANGE_PENDING' });
     // The Head withdraws; resolved WITHDRAWN.
     const withdrawn = await h.call('Head', 'POST', `/api/inventory/recipe-versions/${waiting}/withdraw`, {});
@@ -112,7 +112,7 @@ describe('recipes: first version, changes, approval (13.2 items 1 – 5)', () =>
     await f.drainOutbox();
     expect((await notifications(waiting)).every(r => r.resolution?.outcome === 'WITHDRAWN')).toBe(true);
     // With the forged OWNER label and nothing waiting, the version still waits: proposed_role is KITCHEN.
-    const second = await repo.save(f.menu.pizza.medium, { base_version_id: null, lines: [line(f.oil.id, '0.01')] }, { key: 'forged-2', hash: 'b'.repeat(64) },
+    const second = await repo.save(f.menu.pizza.medium, { base_version_id: null, lines: [{ ...line(f.oil.id, '0.01'), order_types: null }] }, { key: 'forged-2', hash: 'b'.repeat(64) },
       forged, { withCost: false, canManage: true, canApprove: true });
     expect(second.result).toMatchObject({ outcome: 'PENDING', version: { proposed_by: { role: 'KITCHEN' } } });
     // The Owner rejects it (clean-up for the next cases).
