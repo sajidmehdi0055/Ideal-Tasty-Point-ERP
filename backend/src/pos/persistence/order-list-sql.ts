@@ -83,6 +83,9 @@ function whereOf(filters: Filters, branchId: string, dayId: string | null) {
  * The Done-orders columns (view=full). Money as readOrderFigures (pos5-sql.ts): the bill's figures when paid, the
  * hand-over's while it is OUT unpaid, else the order's money now through the database's own functions
  * (pos_order_cancelled_total, pos_order_discount_total, pos_order_delivery_charge, pos_bill_tax: computeBill's twin).
+ * A deliberate copy of readOrderFigures' bill figures, in SQL so the list, its summary and the CSV can filter and sum
+ * them in one statement: change both together. The agreement test is in
+ * tests/integration/mahir-2-order-lists-postgres.test.ts ("agrees with readOrderFigures").
  */
 const FULL_SELECT = `, o.pos_table_id, o.taken_by AS placed_by, tu.display_name AS placed_by_name,
   b.id AS bill_id, b.bill_number::int AS bill_number, ${ts('b.paid_at')} AS paid_at, b.shift_id, b.paid_by AS received_by, bu.display_name AS received_by_name,

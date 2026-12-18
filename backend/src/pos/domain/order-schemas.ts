@@ -12,9 +12,21 @@ import { codePoints, freeText } from '../../platform/text/plain-text.js';
  * 6.11). Every object is strict (unknown property -> 400 VALIDATION_ERROR).
  */
 
-const optionalText = (max: number, field: string) => freeText(max, field).nullable().optional();
+export const optionalText = (max: number, field: string) => freeText(max, field).nullable().optional();
+/** The longest customer phone, as typed (the order's phone pattern and the held order's plain text alike). */
+export const CUSTOMER_PHONE_MAX = 40;
+/**
+ * Text fields an order request and a held order (draft-schemas.ts, Mahir 1.6) share: the same length limits and the
+ * same messages.
+ */
+export const instructionField = optionalText(140, 'Instruction');
+export const customerNameField = optionalText(60, 'Customer name');
+export const deliveryAddressField = optionalText(300, 'Delivery address');
+export const orderReferenceField = optionalText(30, 'Reference');
+export const kitchenRemarkField = optionalText(140, 'Kitchen remarks');
+export const billRemarkField = optionalText(140, 'Bill remarks');
 /** The phone as typed, trimmed; empty -> null. */
-const phoneText = z.string().trim().max(40).transform(value => (value === '' ? null : value))
+const phoneText = z.string().trim().max(CUSTOMER_PHONE_MAX).transform(value => (value === '' ? null : value))
   .pipe(z.string().regex(/^[+]?[0-9][0-9 -]{5,18}[0-9]$/, 'phone: digits, spaces or "-", 7 … 20 characters, may start with "+"').nullable())
   .nullable().optional();
 /** Money the screen showed ("1250", "1250.5", "1250.50"), normalised to two decimals; 0 … 99 999 999 999.99. */
@@ -30,7 +42,7 @@ const cartItemLine = z.object({
   size_id: idSchema,
   quantity: z.number().int().min(1).max(99),
   addon_ids: uniqueIds(10, 'addon_ids').optional(),
-  instruction: optionalText(140, 'Instruction'),
+  instruction: instructionField,
   expected_line_total: shownMoney,
 }).strict();
 
@@ -39,7 +51,7 @@ const dealPartChoice = z.object({
   size_id: idSchema,
   quantity: z.number().int().min(1).max(999),
   addon_ids: uniqueIds(10, 'addon_ids').optional(),
-  instruction: optionalText(140, 'Instruction'),
+  instruction: instructionField,
 }).strict();
 
 const cartDealLine = z.object({
@@ -70,7 +82,7 @@ const cartLines = z.array(cartLineSchema).min(1).max(50).superRefine((lines, ctx
  * waiter of the branch) and its covers (guests), a whole number 1 … 99; absent or null = none.
  */
 const waiterField = idSchema.nullable().optional();
-const coversField = z.number().int('Covers: a whole number 1 … 99').min(1, 'Covers: a whole number 1 … 99').max(99, 'Covers: a whole number 1 … 99')
+export const coversField = z.number().int('Covers: a whole number 1 … 99').min(1, 'Covers: a whole number 1 … 99').max(99, 'Covers: a whole number 1 … 99')
   .nullable().optional();
 
 /** POS-4 (pos-4-contract.md 6.4): a delivery charge (0 … 100 000) and the area's charge the screen showed. */
@@ -85,9 +97,9 @@ export const createOrderSchema = z.object({
   /** Mahir 1.4 (5.2): DINE_IN only. */
   waiter_id: waiterField,
   covers: coversField,
-  customer_name: optionalText(60, 'Customer name'),
+  customer_name: customerNameField,
   customer_phone: phoneText,
-  delivery_address: optionalText(300, 'Delivery address'),
+  delivery_address: deliveryAddressField,
   menu_version: z.string().regex(/^[0-9]{1,19}$/, 'menu_version: the selling menu version'),
   expected_total: shownMoney,
   lines: cartLines,
@@ -101,14 +113,14 @@ export const createOrderSchema = z.object({
    * Mahir parity 1.3 (contract 6.1, D-9): the Reference / Token / Car no., any type; 1 … 30 characters, one line;
    * empty -> null; required for CAR_SERVICE (the car number). Set at send, never changed.
    */
-  order_reference: optionalText(30, 'Reference'),
+  order_reference: orderReferenceField,
   /**
    * Mahir parity 1.5 (mahir-1.5-remarks-contract.md 5.2, D-6 – D-8, D-11): the order's kitchen remark (every kitchen
    * ticket of the order) and bill remark (bill / receipt only); any type; one plain line of at most 140 characters,
    * blank -> null. Written at send, never changed ("Add items" does not take them).
    */
-  kitchen_remark: optionalText(140, 'Kitchen remarks'),
-  bill_remark: optionalText(140, 'Bill remarks'),
+  kitchen_remark: kitchenRemarkField,
+  bill_remark: billRemarkField,
   /** POS-4 (6.4): required for delivery-like types (DELIVERY, MARKET_DELIVERY), refused for other types. */
   delivery_area_id: idSchema.optional(),
   expected_delivery_charge: deliveryMoney.optional(),

@@ -21,6 +21,11 @@ export const ORDER_TYPE_LABELS: Record<OrderType, string> = {
 /** The Counter's order type select, in the approved design's order (Car Service only while switched on, D-8). */
 export const COUNTER_ORDER_TYPES: readonly OrderType[] = ['TAKEAWAY', 'DINE_IN', 'DELIVERY', 'MARKET_DELIVERY', 'CAR_SERVICE'];
 
+/** The types to offer from a list: Car Service only while switched on, or when it is already chosen (D-8). */
+export function offeredOrderTypes(types: readonly OrderType[], carServiceEnabled: boolean, chosen: readonly OrderType[]): OrderType[] {
+  return types.filter(type => type !== 'CAR_SERVICE' || carServiceEnabled || chosen.includes('CAR_SERVICE'));
+}
+
 /** The design's colours (Takeaway green, Dine-in orange, Delivery red, Market Delivery purple, Car Service teal); tokens in styles/index.css. */
 export const ORDER_TYPE_COLOURS: Record<OrderType, string> = {
   TAKEAWAY: 'bg-pos-type-takeaway',

@@ -1,6 +1,6 @@
 import { ApiError, codeSuffix } from '../../lib/api-client';
 import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
-import { dineInText, hasTable, ORDER_TYPE_LABELS, referenceText } from '../pos/order-types';
+import { dineInText, hasTable, ORDER_TYPE_LABELS, orderHandle, referenceText } from '../pos/order-types';
 import type { KdsTicket } from './types';
 
 /**
@@ -20,7 +20,6 @@ export const KDS_TEXT = {
   noOpen: 'No open tickets',
   noOpenHint: 'New orders appear here by themselves.',
   readyStrip: 'Ready',
-  ready: 'READY',
   undo: 'Undo',
   addedItems: 'Added items',
   truncated: 'More than 500 open tickets: the oldest 500 are shown. Mark some Ready to see the rest.',
@@ -69,7 +68,7 @@ export function orderTypeLabel(type: KdsTicket['order_type']): string {
  * order without a table "Dine-in 23" (its token).
  */
 export function ticketTitle(ticket: Pick<KdsTicket, 'order_type' | 'token_no' | 'table_name' | 'order_number'>): string {
-  if (hasTable(ticket)) return `Table ${ticket.table_name ?? ''}`;
+  if (hasTable(ticket)) return orderHandle(ticket); // the shared handle: a table named "Table 3" is not "Table Table 3"
   const token = ticket.token_no ?? '—';
   return ticket.order_type === 'TAKEAWAY' ? `Token ${token}` : `${orderTypeLabel(ticket.order_type)} ${token}`;
 }

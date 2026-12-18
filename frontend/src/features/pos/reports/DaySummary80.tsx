@@ -1,10 +1,9 @@
-import { formatTime } from '../../../lib/format';
+import { formatTime, MONTHS } from '../../../lib/format';
 import { formatMoney, paisaOf } from '../money';
 import { ORDER_TYPE_LABELS } from '../order/shared';
 import { Lines, Row, S } from '../pay/receipt/Receipts';
 import type { DayReport } from '../types';
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** "2026-12-13" → "13 Dec 2026". */
 export function longDate(businessDate: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(businessDate);

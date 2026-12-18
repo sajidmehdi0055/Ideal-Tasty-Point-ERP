@@ -52,8 +52,12 @@ export function printCss(widthMm: 80 | 58 = receiptWidthMm()): string {
 }`;
 }
 
-/** Renders `children` outside the app (print only) and opens the print once; `onDone` after printing. */
-export function PrintPortal({ children, onDone }: { children: ReactNode; onDone: () => void }) {
+/**
+ * The one print-and-close of the POS prints (receipts, kitchen slips, A4): once the print content is in the page,
+ * `window.print()` once, then `onDone` once (on `afterprint` or when print() returns, whichever comes first).
+ * `catchPrintError` false lets an error of print() surface (the kitchen slip).
+ */
+export function usePrintOnce(onDone: () => void, catchPrintError = true): void {
   useEffect(() => {
     let finished = false;
     const finish = () => {
@@ -62,12 +66,13 @@ export function PrintPortal({ children, onDone }: { children: ReactNode; onDone:
       onDone();
     };
     window.addEventListener('afterprint', finish);
-    // After the receipt is in the page: print() blocks in most browsers until the dialog closes.
+    // After the content is in the page: print() blocks in most browsers until the dialog closes.
     const timer = window.setTimeout(() => {
       try {
         window.print();
-      } catch {
-        // A browser without print (tests, kiosk misconfigured): nothing to do.
+      } catch (error) {
+        // A browser without print (tests, kiosk misconfigured): nothing to do, unless the caller wants it seen.
+        if (!catchPrintError) throw error;
       } finally {
         finish();
       }
@@ -76,7 +81,12 @@ export function PrintPortal({ children, onDone }: { children: ReactNode; onDone:
       window.clearTimeout(timer);
       window.removeEventListener('afterprint', finish);
     };
-  }, [onDone]);
+  }, [onDone, catchPrintError]);
+}
+
+/** Renders `children` outside the app (print only) and opens the print once; `onDone` after printing. */
+export function PrintPortal({ children, onDone }: { children: ReactNode; onDone: () => void }) {
+  usePrintOnce(onDone);
   return createPortal(
     <div id={PRINT_ROOT_ID} data-testid="print-root">
       <style>{printCss()}</style>

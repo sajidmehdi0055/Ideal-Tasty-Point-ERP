@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import { freeText, MAX_PRODUCED_LINES, ORDER_TYPES, shownMoney } from './order-schemas.js';
+import {
+  billRemarkField, coversField, CUSTOMER_PHONE_MAX, customerNameField, deliveryAddressField, freeText, instructionField,
+  kitchenRemarkField, MAX_PRODUCED_LINES, optionalText, ORDER_TYPES, orderReferenceField, shownMoney,
+} from './order-schemas.js';
 import { idSchema } from './schemas.js';
 import type { DraftLine, DraftSnapshot } from './draft-types.js';
 
@@ -13,7 +16,6 @@ import type { DraftLine, DraftSnapshot } from './draft-types.js';
 export const MAX_DRAFT_TOP_LINES = 50;
 export const MAX_DRAFT_LINES = 250;
 
-const optionalText = (max: number, field: string) => freeText(max, field).nullable().optional();
 const requiredText = (max: number, field: string) => freeText(max, field)
   .refine(value => value !== null, `${field}: 1 … ${max} characters`).transform(value => value as string);
 const optionalId = idSchema.nullable().optional();
@@ -34,7 +36,7 @@ export const draftLineSchema = z.object({
   quantity: z.number().int().min(1).max(999),
   unit_price: shownMoney,
   addons: z.array(draftAddonSchema).max(10).optional(),
-  instruction: optionalText(140, 'Instruction'),
+  instruction: instructionField,
 }).strict().superRefine((line, ctx) => {
   const issue = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
   if (line.line_kind !== 'DEAL' && line.menu_item_size_id == null) issue('menu_item_size_id', 'Only a deal line has no size');
@@ -67,25 +69,22 @@ const draftLines = z.array(draftLineSchema).min(1).max(MAX_DRAFT_LINES).superRef
   });
 });
 
-const coversField = z.number().int('Covers: a whole number 1 … 99').min(1, 'Covers: a whole number 1 … 99').max(99, 'Covers: a whole number 1 … 99')
-  .nullable().optional();
-
 /** 5.1 Hold. The cart may be half filled: no order-type rule and no phone pattern here (every Send check runs again). */
 export const draftHoldSchema = z.object({
   pos_counter_id: idSchema,
   order_type: z.enum(ORDER_TYPES),
   customer_id: optionalId,
-  customer_name: optionalText(60, 'Customer name'),
-  customer_phone: optionalText(40, 'Customer phone'),
+  customer_name: customerNameField,
+  customer_phone: optionalText(CUSTOMER_PHONE_MAX, 'Customer phone'),
   delivery_address_id: optionalId,
-  delivery_address: optionalText(300, 'Delivery address'),
+  delivery_address: deliveryAddressField,
   delivery_area_id: optionalId,
   pos_table_id: optionalId,
   waiter_id: optionalId,
   covers: coversField,
-  order_reference: optionalText(30, 'Reference'),
-  kitchen_remark: optionalText(140, 'Kitchen remarks'),
-  bill_remark: optionalText(140, 'Bill remarks'),
+  order_reference: orderReferenceField,
+  kitchen_remark: kitchenRemarkField,
+  bill_remark: billRemarkField,
   lines: draftLines,
 }).strict();
 export type DraftHoldInput = z.infer<typeof draftHoldSchema>;

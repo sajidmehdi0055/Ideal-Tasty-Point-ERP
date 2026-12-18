@@ -13,11 +13,6 @@ export interface CartRemarks {
 
 export const NO_REMARKS: CartRemarks = { kitchen: '', bill: '' };
 
-/** True when either order remark has text. */
-export function hasRemarks(remarks: CartRemarks): boolean {
-  return remarks.kitchen.trim() !== '' || remarks.bill.trim() !== '';
-}
-
 /**
  * The cart's Remarks window (docs/engineering/mahir-1.5-remarks-contract.md F-6, approved Counter design):
  * "Kitchen remarks" — the ready-note buttons and free text (≤ 140; on every kitchen ticket of the order, the
