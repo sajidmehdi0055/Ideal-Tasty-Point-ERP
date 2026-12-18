@@ -1,4 +1,4 @@
-import { ApiError, apiClient, getAccessToken, refreshSession } from '../../lib/api-client';
+import { apiClient, downloadCsv } from '../../lib/api-client';
 import { getPage, queryString, type PageResult } from '../../lib/paging';
 import type {
   Dispatcher,
@@ -773,37 +773,6 @@ export function dayReportCsvPath(dayId: string, section: DayReportSection): stri
  */
 export function downloadDayCsv(dayId: string, section: DayReportSection): Promise<{ blob: Blob; filename: string }> {
   return downloadCsv(dayReportCsvPath(dayId, section), `day-${section}.csv`);
-}
-
-/** A CSV body as a file through `fetch` (the JSON client cannot read it), with one refresh on an expired token. */
-async function downloadCsv(path: string, fallbackName: string): Promise<{ blob: Blob; filename: string }> {
-  const attempt = async () => {
-    const token = getAccessToken();
-    return fetch(path, { method: 'GET', headers: token ? { Authorization: `Bearer ${token}` } : {} });
-  };
-  let response: Response;
-  try {
-    response = await attempt();
-    if (response.status === 401) {
-      await refreshSession();
-      response = await attempt();
-    }
-  } catch (error) {
-    if (error instanceof ApiError) throw error;
-    throw new ApiError(0, 'NETWORK_ERROR', 'The server could not be reached. Check the network and try again.');
-  }
-  if (!response.ok) {
-    let body: { error?: string; message?: string } = {};
-    try {
-      body = (await response.json()) as typeof body;
-    } catch {
-      // not JSON
-    }
-    throw new ApiError(response.status, body.error ?? 'UNKNOWN_ERROR', body.message ?? 'The CSV could not be made.', undefined, body as Record<string, unknown>);
-  }
-  const disposition = response.headers.get('Content-Disposition') ?? '';
-  const match = /filename="([^"]+)"/.exec(disposition);
-  return { blob: await response.blob(), filename: match?.[1] ?? fallbackName };
 }
 
 // ---------------------------------------------------------------------------

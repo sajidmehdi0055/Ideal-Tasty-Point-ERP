@@ -12,6 +12,7 @@ import type {
   BusinessDay, KdsBoard, KdsTicket, OrderCancellationRow, OrderListSummary, OrderSettings, PosOrder, PosOrderListRow, PosOrderRow, PosStart,
 } from '../domain/order-types.js';
 import { ordersCsv } from '../domain/report-csv.js';
+import { CSV_EXPORT_MAX_ROWS } from '../../platform/text/csv.js';
 import { dayCloseSchema } from '../domain/rider-schemas.js';
 import { idSchema } from '../domain/schemas.js';
 import type { MenuItemRow, Versioned } from '../domain/types.js';
@@ -23,8 +24,8 @@ import { emptyBodySchema } from '../domain/pay-schemas.js';
 import { orderDiscountApproval, withoutApprover, type CounterApproval } from './approver-port.js';
 import { viewHistoryEvent, type OrderHistory } from '../domain/order-history.js';
 
-/** Mahir 2.3: the most orders one CSV export holds (contract 4: "row cap"). */
-export const ORDER_EXPORT_MAX_ROWS = 5000;
+/** Mahir 2.3: the most orders one CSV export holds (contract 4: "row cap"); the shared export limit since 5.5. */
+export const ORDER_EXPORT_MAX_ROWS = CSV_EXPORT_MAX_ROWS;
 
 /** A list row through the caller's rider view (POS-4 MINOR-1): the rider's name only with pos.rider.view. */
 const viewListRow = (auth: AuthContext, row: PosOrderListRow): PosOrderListRow => (seesRiders(auth) ? row : { ...row, rider_name: null });

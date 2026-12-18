@@ -12,6 +12,8 @@ export const LIVE_TOPICS = [
   'KDS_SPARE',
   // Mahir 1.6 (hold-drafts contract 5.5): one open-count signal row per counter; added by /pos only (not a base topic).
   'POS_DRAFT',
+  // Mahir 5.5 (mahir-5.5-wastage-contract 4): one row per wastage entry ({ id, status, location_ids, live_version }); added by /stock/wastage.
+  'WASTAGE',
 ] as const;
 export type LiveType = (typeof LIVE_TOPICS)[number];
 

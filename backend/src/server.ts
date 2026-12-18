@@ -18,6 +18,7 @@ import { PgStockTransferRepository } from './inventory/persistence/pg-stock-tran
 import { PgRequisitionRepository } from './inventory/persistence/pg-requisition-repository.js';
 import { PgRecipeRepository } from './inventory/persistence/pg-recipe-repository.js';
 import { PgProductionRepository } from './inventory/persistence/pg-production-repository.js';
+import { PgWastageRepository } from './inventory/persistence/pg-wastage-repository.js';
 import { IdentityConfigError, loadIdentityConfig, type IdentityConfig } from './identity/config.js';
 import { loadPushConfig, PushConfigError, type PushConfig } from './notifications/push/config.js';
 import { PgIdentityRepository } from './identity/persistence/pg-identity-repository.js';
@@ -105,6 +106,7 @@ const app = buildApp({
   stockCountRepository: new PgStockCountRepository(pool),
   recipeRepository: new PgRecipeRepository(pool),
   productionRepository: new PgProductionRepository(pool),
+  wastageRepository: new PgWastageRepository(pool),
   posRepository: new PgPosRepository(pool),
   posOrderRepository: new PgPosOrderRepository(pool),
   posPaymentRepository: new PgPosPaymentRepository(pool),

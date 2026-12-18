@@ -1,6 +1,7 @@
 import type { ReportSection } from './approval-schemas.js';
 import type { PosOrderListRow } from './order-types.js';
 import type { DayReport } from './report-types.js';
+import { csvFile, num, text, type Cell } from '../../platform/text/csv.js';
 
 /**
  * CSV export of the day report (docs/engineering/pos-5-contract.md 6.11;
@@ -14,34 +15,9 @@ import type { DayReport } from './report-types.js';
  * 4. Customer names only with customer.view ("Credit customer" otherwise);
  *    never a phone number or an address.
  * 5. Each section's columns are fixed here (a test lists them); no HTML.
- * UTF-8 with BOM, comma, CRLF, a header row.
+ * UTF-8 with BOM, comma, CRLF, a header row. Rules 1 – 3 and the file shape
+ * live in platform/text/csv.ts (moved by Mahir 5.5, shared with Inventory).
  */
-const TRIGGERS = ['=', '+', '-', '@', '\t', '\r', '＝', '＋', '－', '＠'];
-/** Invisible marks a cell may start with (LRM, RLM, ZWNJ, ZWJ): rule 1 looks at the first VISIBLE character (21.7). */
-const INVISIBLE_LEAD = /^[\u200e\u200f\u200c\u200d]*/u;
-
-export type Cell = { text: string | null } | { number: string | number | null };
-export const text = (value: string | null | undefined): Cell => ({ text: value ?? null });
-export const num = (value: string | number | null | undefined): Cell => ({ number: value ?? null });
-
-/** One cell as CSV (rules 1 – 3). */
-export function csvCell(cell: Cell): string {
-  if ('number' in cell) {
-    if (cell.number === null) return '';
-    const value = String(cell.number);
-    if (!/^-?[0-9]+(\.[0-9]+)?$/.test(value)) throw new Error(`Not a number cell: ${value}`);
-    return value;
-  }
-  if (cell.text === null) return '';
-  let value = cell.text;
-  const first = value.replace(INVISIBLE_LEAD, '')[0];
-  if (first !== undefined && TRIGGERS.includes(first)) value = `'${value}`;
-  if (/[",\r\n]/.test(value)) value = `"${value.replaceAll('"', '""')}"`;
-  return value;
-}
-
-export const csvRow = (cells: Cell[]) => cells.map(csvCell).join(',');
-
 /** The fixed columns of every section (rule 5). */
 export const CSV_COLUMNS: Readonly<Record<ReportSection, readonly string[]>> = {
   sales: ['group', 'key', 'name', 'orders', 'orders_cancelled', 'orders_open', 'gross_items', 'cancelled', 'discounts', 'delivery_charges', 'tax',
@@ -142,8 +118,7 @@ export function reportCsv(report: DayReport, section: ReportSection, seesCustome
       rows.push([text('CREDIT_TODAY'), text(x.name), num(null), num(null), num(null), num(null), num(null), num(x.charged), num(x.collected), num(x.reversed)]);
     }
   }
-  const header = CSV_COLUMNS[section].join(',');
-  return `﻿${[header, ...rows.map(csvRow)].join('\r\n')}\r\n`;
+  return csvFile(CSV_COLUMNS[section], rows);
 }
 
 /**
@@ -156,11 +131,10 @@ export const ORDER_CSV_COLUMNS: readonly string[] = ['order_number', 'bill_numbe
   'subtotal', 'cancelled', 'discount', 'tax', 'delivery_charge', 'grand_total', 'paid', 'due'];
 
 export function ordersCsv(rows: readonly PosOrderListRow[], seesCustomers: boolean): string {
-  const lines = rows.map(x => csvRow([
+  return csvFile(ORDER_CSV_COLUMNS, rows.map(x => [
     num(x.order_number), num(x.bill_number), num(x.token_no), text(x.order_type), text(x.order_reference), text(x.kitchen_status), text(x.payment_state),
     text(x.created_at), text(x.paid_at), text(x.counter_name), text(x.table_name), text(x.waiter_name), num(x.covers),
     text(seesCustomers ? x.customer_name : null), text(x.placed_by_name), text(x.received_by_name), text(x.payment_methods.join('; ')), text(x.rider_name),
     text(x.area_name), num(x.subtotal), num(x.cancelled_total), num(x.discount_total), num(x.tax_amount), num(x.delivery_charge), num(x.grand_total),
     num(x.paid), num(x.due)]));
-  return `\ufeff${[ORDER_CSV_COLUMNS.join(','), ...lines].join('\r\n')}\r\n`;
 }

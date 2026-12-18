@@ -48,6 +48,8 @@ const loaders = {
   batches: () => import('../features/stock/batches/BatchesPage'),
   // POS-6 (docs/engineering/pos-6-contract.md 11): the department-location report.
   salesUsage: () => import('../features/stock/sales-usage/SalesUsagePage'),
+  // Mahir 5.5 (docs/engineering/mahir-5.5-wastage-contract.md 5): wastage entry and list.
+  wastage: () => import('../features/stock/wastage/WastagePage'),
   // Mahir 4.1 (docs/engineering/mahir-4.1-prices-levels-contract.md F-6): the Reorder list.
   reorder: () => import('../features/stock/reorder/ReorderPage'),
 } satisfies Record<string, Loader>;
@@ -121,6 +123,7 @@ export const Screens = {
   BatchRecipeEditorPage: screen('recipes', 'BatchRecipeEditorPage'),
   BatchesPage: screen('batches', 'BatchesPage'),
   SalesUsagePage: screen('salesUsage', 'SalesUsagePage'),
+  WastagePage: screen('wastage', 'WastagePage'),
   ReorderPage: screen('reorder', 'ReorderPage'),
 };
 
@@ -140,6 +143,7 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/stock\/(recipes|recipe-approvals|batch-recipes)/, 'recipes'],
   [/^\/stock\/batches/, 'batches'],
   [/^\/stock\/sales-usage/, 'salesUsage'],
+  [/^\/stock\/wastage/, 'wastage'],
   [/^\/stock\/reorder/, 'reorder'],
   [/^\/admin\/users/, 'users'],
   [/^\/admin\/permissions/, 'permissions'],

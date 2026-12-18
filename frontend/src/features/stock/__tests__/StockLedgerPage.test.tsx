@@ -691,6 +691,8 @@ describe('Movements — item search and type filter (UI-REFRESH-001-FIGMA-ALIGN,
       'Batch reversed',
       'Sale',
       'Sale taken back',
+      // Mahir 5.5.
+      'Wastage',
     ]);
 
     expect(movementRows(table)).toHaveLength(6);

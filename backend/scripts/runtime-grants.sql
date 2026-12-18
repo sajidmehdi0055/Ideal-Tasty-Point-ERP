@@ -500,3 +500,14 @@ GRANT EXECUTE ON FUNCTION inventory_item_in_transit(uuid) TO :"runtime_role";
 -- docs/engineering/mahir-3.3-addons-studio-contract.md D-1, 3). An add-on
 -- group's min / max rule is an editable column (menu.manage; audited).
 GRANT INSERT (min_select, max_select), UPDATE (min_select, max_select) ON menu_addon_group TO :"runtime_role";
+-- Mahir parity slice 5.5 (migration 202612310070_inventory_wastage, docs/engineering/mahir-5.5-wastage-contract.md 3.2).
+-- Stamped (no grant): wastage_number, conversion_factor, quantity_base, base_uom_id, recorded_role, created_at, business_date,
+-- decided_role, decided_at, total_cost, unpriced_lines; lines: base_uom_id, cost; audit: actor_role, occurred_at. No DELETE / TRUNCATE.
+GRANT SELECT, INSERT (id, branch_id, kind, location_id, item_id, pack_variant_id, menu_item_size_id, order_type, quantity, reason, note,
+  recorded_by, session_id, request_key, request_hash) ON wastage_entry TO :"runtime_role";
+GRANT UPDATE (status, decided_by, decision_note, decide_key, decide_hash, recipe_version_id, live_version) ON wastage_entry TO :"runtime_role";
+GRANT SELECT, INSERT (id, branch_id, wastage_id, line_no, item_id, quantity_base, rate, rate_source, stock_movement_id, covered_by_count_line_id)
+  ON wastage_line TO :"runtime_role";
+GRANT INSERT (id, branch_id, wastage_id, action, actor_id, session_id, after_data) ON wastage_audit TO :"runtime_role";
+GRANT USAGE ON SEQUENCE wastage_no_seq TO :"runtime_role";
+GRANT SELECT ON pos_spare_wastage_read TO :"runtime_role";

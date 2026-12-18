@@ -258,3 +258,49 @@ export const apiClient = {
   writeWithHeaders: <T>(method: 'POST' | 'PATCH' | 'PUT', path: string, body: unknown) =>
     send<T>(path, { method, body: JSON.stringify(body) }, true),
 };
+
+/**
+ * A CSV body as a file through `fetch` (the JSON client cannot read it), with one refresh on an expired token.
+ * Shared by the POS reports (orders, day report) and the wastage export (mahir-5.5 contract 5).
+ */
+export async function downloadCsv(path: string, fallbackName: string): Promise<{ blob: Blob; filename: string }> {
+  const attempt = async () => {
+    const token = getAccessToken();
+    return fetch(path, { method: 'GET', headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  };
+  let response: Response;
+  try {
+    response = await attempt();
+    if (response.status === 401) {
+      await refreshSession();
+      response = await attempt();
+    }
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError(0, 'NETWORK_ERROR', 'The server could not be reached. Check the network and try again.');
+  }
+  if (!response.ok) {
+    let body: { error?: string; message?: string } = {};
+    try {
+      body = (await response.json()) as typeof body;
+    } catch {
+      // not JSON
+    }
+    throw new ApiError(response.status, body.error ?? 'UNKNOWN_ERROR', body.message ?? 'The CSV could not be made.', undefined, body as Record<string, unknown>);
+  }
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const match = /filename="([^"]+)"/.exec(disposition);
+  return { blob: await response.blob(), filename: match?.[1] ?? fallbackName };
+}
+
+/** Hands a downloaded file to the browser ("Save as" with its name). */
+export function saveDownload({ blob, filename }: { blob: Blob; filename: string }): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
