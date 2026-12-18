@@ -76,9 +76,9 @@ interface SetupDbRow {
 const setupColumns = (kind: SetupKind) => `t.id, t.name, t.sort_order, t.active, t.created_at, t.updated_at, lower(t.name) AS sort_name${
   kind === 'DEPARTMENT' ? ', (SELECT count(*)::int FROM menu_item i WHERE i.department_id = t.id AND i.active) AS active_item_count, t.stock_location_id' : ''}${
   withUrdu(kind) ? ', t.name_ur' : ''}${
-  // Mahir 3.1 (D-5): items using = active items with an active size linked to the variant.
+  // Mahir 3.1 (D-5): items using = active items (never deals) with an active size linked to the variant.
   kind === 'VARIANT' ? `, t.letter, (SELECT count(DISTINCT s.menu_item_id)::int FROM menu_item_size s JOIN menu_item i ON i.id = s.menu_item_id
-    WHERE s.variant_id = t.id AND s.active AND i.active) AS items_using` : ''}`;
+    WHERE s.variant_id = t.id AND s.active AND i.active AND i.kind = 'ITEM') AS items_using` : ''}`;
 const CATEGORY_COLUMNS = `t.id, t.name, t.name_ur, t.sort_order, t.active, t.color, t.created_at, t.updated_at, lower(t.name) AS sort_name,
   (SELECT count(*)::int FROM menu_item i WHERE i.category_id = t.id AND i.active) AS active_item_count`;
 

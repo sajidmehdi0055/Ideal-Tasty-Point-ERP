@@ -364,8 +364,12 @@ export class ItemStore {
         )).rows[0];
         if (same) throw duplicateSizeName(same.id);
       }
-      // Mahir 3.1 (D-3): a new or changed link needs an active variant of the branch (unlinking needs nothing).
-      if (next.variant_id !== null && next.variant_id !== current.variant_id) await checkVariants(client, branch, [next.variant_id]);
+      // Mahir 3.1 (D-3): a new or changed link needs an active variant of the branch (unlinking needs nothing);
+      // a deal's one size is never linked (review MINOR 1: link-by-name and items using skip deals too).
+      if (next.variant_id !== null && next.variant_id !== current.variant_id) {
+        if (item.kind === 'DEAL') throw validationError(['variant_id'], 'A deal\'s size is not linked to a variant');
+        await checkVariants(client, branch, [next.variant_id]);
+      }
       await client.query('UPDATE menu_item_size SET name = $2, name_ur = $3, sort_order = $4, active = $5, variant_id = $6 WHERE id = $1',
         [sizeId, next.name, next.name_ur, next.sort_order, next.active, next.variant_id]);
       await appendMenuAudit(client, auth, { entityType: 'SIZE', entityId: sizeId, action: 'UPDATE', menuVersion,

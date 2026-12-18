@@ -258,6 +258,44 @@ describe('category colour (D-6) and drag order (D-7)', () => {
   });
 });
 
+describe('deals and other branches (review MINOR 1-3)', () => {
+  it('a deal size is never linked: PATCH variant_id 400, skipped by link-by-name, not counted in items using even if linked in the database', async () => {
+    const regular = await addVariant({ name: 'Regular' });
+    const item = await addItem([{ name: uniq('Plain'), price: '100' }]);
+    const deal = (await h.ok('Manager', 'POST', '/api/pos/menu/items', { kind: 'DEAL', name: uniq('Deal'), category_id: category, price: '500',
+      parts: [{ label: 'Item', quantity: 1, kind: 'FIXED', option_size_ids: [item.sizes[0].id] }] })).json();
+    const dealSize = deal.sizes[0];
+    expect(dealSize.name).toBe('Regular');
+    const refused = await h.call('Manager', 'PATCH', `/api/pos/menu/items/${deal.id}/sizes/${dealSize.id}`, { variant_id: regular.id });
+    expect([refused.statusCode, refused.json().error]).toEqual([400, 'VALIDATION_ERROR']);
+    const itemRegular = (await h.admin.query(`SELECT count(*)::int AS n FROM menu_item_size WHERE branch_id = $1 AND item_kind = 'ITEM'
+      AND variant_id IS NULL AND pos_name_key(name) = pos_name_key('Regular')`, [BRANCH])).rows[0].n;
+    expect((await h.ok('Manager', 'GET', '/api/pos/variants/link-by-name')).json()).toEqual({ count: itemRegular });
+    await h.ok('Manager', 'POST', '/api/pos/variants/link-by-name', {}, 200);
+    expect((await h.admin.query('SELECT variant_id FROM menu_item_size WHERE id = $1', [dealSize.id])).rows[0].variant_id).toBeNull();
+    const before = (await variantRow(regular.id)).items_using;
+    expect(await asRuntime(c => c.query('UPDATE menu_item_size SET variant_id = $2 WHERE id = $1', [dealSize.id, regular.id]))).toBeNull();
+    expect((await variantRow(regular.id)).items_using).toBe(before);
+  });
+
+  it('link-by-name ignores another branch\'s variants; reorder with another branch\'s category is 404 and changes nothing', async () => {
+    const name = uniq('Elsewhere');
+    await addItem([{ name, price: '10' }]);
+    expect(await asRuntime(c => c.query('INSERT INTO menu_variant (id, branch_id, name) VALUES ($1, $2, $3)', [randomUUID(), OTHER_BRANCH, name]),
+      OTHER_BRANCH)).toBeNull();
+    expect(await h.admin.query(`SELECT 1 FROM menu_item_size s JOIN menu_variant v ON v.branch_id = $1 AND v.active
+      AND pos_name_key(v.name) = pos_name_key(s.name) WHERE s.branch_id = $1 AND s.variant_id IS NULL AND s.item_kind = 'ITEM'`, [BRANCH])
+      .then(r => r.rowCount)).toBe(0);
+    expect((await h.ok('Manager', 'GET', '/api/pos/variants/link-by-name')).json()).toEqual({ count: 0 });
+    const otherCategory = randomUUID();
+    expect(await asRuntime(c => c.query('INSERT INTO menu_category (id, branch_id, name, sort_order) VALUES ($1, $2, $3, 7)',
+      [otherCategory, OTHER_BRANCH, uniq('OtherCat')]), OTHER_BRANCH)).toBeNull();
+    const res = await h.call('Manager', 'PUT', '/api/pos/menu/categories/order', { categories: [{ id: otherCategory, sort_order: 1 }] });
+    expect([res.statusCode, res.json().error, res.json().ids]).toEqual([404, 'MENU_CATEGORY_NOT_FOUND', [otherCategory]]);
+    expect((await h.admin.query('SELECT sort_order FROM menu_category WHERE id = $1', [otherCategory])).rows[0].sort_order).toBe(7);
+  });
+});
+
 describe('database guards and grants (3)', () => {
   it('runtime role: no DELETE / TRUNCATE; id, branch, created_at fixed; letter / colour CHECK; letter unique; same-branch FK; inactive variant refused; version backstop; audit VARIANT needs a version', async () => {
     const variant = await addVariant({ letter: 'Q1' });
