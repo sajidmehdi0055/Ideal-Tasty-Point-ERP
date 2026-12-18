@@ -87,13 +87,13 @@ export const DEAL: MenuItem = {
   deal_parts: [
     {
       id: 'e1', label: 'Medium pizza', label_ur: null, quantity: 1, kind: 'FIXED', sort_order: 0,
-      options: [{ id: 'o1', size_id: 'b1', item_id: 'a1', item_name: 'Chicken Tikka Pizza', size_name: 'Medium', price: '1200.00', sort_order: 0, offered: true }],
+      options: [{ id: 'o1', size_id: 'b1', item_id: 'a1', item_name: 'Chicken Tikka Pizza', size_name: 'Medium', price: '1200.00', extra_price: '0.00', sort_order: 0, offered: true }],
     },
     {
       id: 'e2', label: 'Drink', label_ur: null, quantity: 2, kind: 'CHOICE', sort_order: 1,
       options: [
-        { id: 'o2', size_id: 'b3', item_id: 'a2', item_name: 'Pepsi', size_name: 'Regular', price: '120.00', sort_order: 0, offered: true },
-        { id: 'o3', size_id: 'b4', item_id: 'a3', item_name: '7up', size_name: 'Regular', price: '120.00', sort_order: 1, offered: true },
+        { id: 'o2', size_id: 'b3', item_id: 'a2', item_name: 'Pepsi', size_name: 'Regular', price: '120.00', extra_price: '0.00', sort_order: 0, offered: true },
+        { id: 'o3', size_id: 'b4', item_id: 'a3', item_name: '7up', size_name: 'Regular', price: '120.00', extra_price: '0.00', sort_order: 1, offered: true },
       ],
     },
   ],
@@ -160,13 +160,13 @@ export const SELLING_MENU: SellingMenu = {
         deal_parts: [
           {
             id: 'e1', label: 'Medium pizza', label_ur: null, quantity: 1, kind: 'FIXED',
-            options: [{ size_id: 'b1', item_id: 'a1', item_name: 'Chicken Tikka Pizza', item_name_ur: null, size_name: 'Medium', size_name_ur: null, department_id: 'd1', addon_group_ids: ['f1'] }],
+            options: [{ size_id: 'b1', item_id: 'a1', item_name: 'Chicken Tikka Pizza', item_name_ur: null, size_name: 'Medium', size_name_ur: null, department_id: 'd1', addon_group_ids: ['f1'], extra_price: '0.00' }],
           },
           {
             id: 'e2', label: 'Drink', label_ur: null, quantity: 2, kind: 'CHOICE',
             options: [
-              { size_id: 'b3', item_id: 'a2', item_name: 'Pepsi', item_name_ur: null, size_name: 'Regular', size_name_ur: null, department_id: 'd2', addon_group_ids: [] },
-              { size_id: 'b4', item_id: 'a3', item_name: '7up', item_name_ur: null, size_name: 'Regular', size_name_ur: null, department_id: 'd2', addon_group_ids: [] },
+              { size_id: 'b3', item_id: 'a2', item_name: 'Pepsi', item_name_ur: null, size_name: 'Regular', size_name_ur: null, department_id: 'd2', addon_group_ids: [], extra_price: '0.00' },
+              { size_id: 'b4', item_id: 'a3', item_name: '7up', item_name_ur: null, size_name: 'Regular', size_name_ur: null, department_id: 'd2', addon_group_ids: [], extra_price: '0.00' },
             ],
           },
         ],

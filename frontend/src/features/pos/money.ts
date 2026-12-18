@@ -62,6 +62,24 @@ export function moneyInputError(input: string): string | null {
   return null;
 }
 
+/** Mahir 3.2 (D-3, 5): a deal choice option's extra amount is 0 … 999,999 (paisa). */
+export const EXTRA_PRICE_MAX_PAISA = 99_999_900n;
+
+/** Plain-English problem with a typed extra amount, or null when it can be sent; empty = 0. */
+export function extraInputError(input: string): string | null {
+  const text = input.trim();
+  if (text === '') return null;
+  const paisa = MONEY_INPUT_PATTERN.test(text) ? toPaisa(text) : null;
+  if (paisa === null || paisa > EXTRA_PRICE_MAX_PAISA) return 'Extra amount: enter 0 or an amount like 100 or 99.50 (up to 999,999).';
+  return null;
+}
+
+/** The wire form of a typed extra amount ("" → "0.00", "100" → "100.00"); null when it is not valid. */
+export function normalizeExtra(input: string): Money | null {
+  if (extraInputError(input) !== null) return null;
+  return normalizeMoney(input.trim() === '' ? '0' : input);
+}
+
 // ---------------------------------------------------------------------------
 // POS-3 (docs/engineering/pos-3-contract.md 5.1, 5.2, 13.1): the bill's tax,
 // split parts and change — BigInt paisa, never floats. The same algorithm as

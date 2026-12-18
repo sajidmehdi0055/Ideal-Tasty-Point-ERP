@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { Badge, Button, Modal } from '../../../design-system/components';
-import { formatMoney, fromPaisa, toPaisa } from '../money';
+import { formatMoney, formatRs, fromPaisa, paisaOf } from '../money';
 import type { ReadyNote, SellingDealPart, SellingItem } from '../types';
 import {
   ADDONS_PER_LINE_MAX,
-  dealPrice,
   instructionError,
   LINE_QUANTITY_MAX,
+  menuLineTotal,
   offeredAddons,
+  optionExtra,
   optionLabel,
   partNeeds,
   type CartDealPartEntry,
@@ -69,6 +70,8 @@ function fromEntries(entries: readonly CartDealPartEntry[]): Choices {
  * until the chosen quantity = part quantity × deal quantity (a choice may be
  * split, e.g. 3 Pepsi + 1 7up for 2 deals, O-8); optional add-ons and an
  * instruction per chosen option. "Add" is enabled only when every part adds up.
+ * Mahir 3.2 (D-5): an option with an extra amount shows "+Rs 100"; the total
+ * is the cart's own line total (cart.ts), extras included.
  * Mahir 1.5 (F-3): each instruction offers the active ready notes as tap buttons.
  */
 export function DealSheet({
@@ -115,17 +118,7 @@ export function DealSheet({
   );
   const complete = parts.length > 0 && parts.every(part => remaining(part) === 0) && instructionProblems.length === 0;
 
-  let total = (toPaisa(dealPrice(deal) ?? '0') ?? 0n) * BigInt(quantity);
-  for (const part of parts) {
-    for (const state of Object.values(choices[part.id] ?? {})) {
-      if (state.quantity <= 0) continue;
-      for (const id of state.addonIds) total += (toPaisa(index.addons.get(id)?.price ?? '0') ?? 0n) * BigInt(state.quantity);
-    }
-  }
-
-  function submit() {
-    setTouched(true);
-    if (!complete) return;
+  function chosen(): CartDealPartEntry[] {
     const entries: CartDealPartEntry[] = [];
     for (const part of parts) {
       for (const option of part.options) {
@@ -134,7 +127,14 @@ export function DealSheet({
         entries.push({ partId: part.id, sizeId: option.size_id, quantity: state.quantity, addonIds: state.addonIds, instruction: state.instruction.trim() });
       }
     }
-    onAdd({ quantity, parts: entries });
+    return entries;
+  }
+  const total = menuLineTotal({ kind: 'DEAL', itemId: deal.id, quantity, parts: chosen() }, index) ?? 0n;
+
+  function submit() {
+    setTouched(true);
+    if (!complete) return;
+    onAdd({ quantity, parts: chosen() });
   }
 
   return (
@@ -174,6 +174,7 @@ export function DealSheet({
               {part.kind === 'FIXED' ? (
                 <p className="text-[14px] font-semibold text-ink">
                   {part.options[0] ? optionLabel(part.options[0]) : 'Not offered now'} ×{needs}
+                  {part.options[0] ? <ExtraTag option={part.options[0]} /> : null}
                 </p>
               ) : (
                 <p className={`text-[12.5px] font-semibold ${left === 0 ? 'text-success-700' : 'text-warning-700'}`} role="status" data-testid="part-remaining">
@@ -189,6 +190,7 @@ export function DealSheet({
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-[14px] font-semibold text-ink">
                           {optionLabel(option)} <Urdu className="font-normal">{option.item_name_ur}</Urdu>
+                          <ExtraTag option={option} />
                         </span>
                         <Stepper
                           value={state.quantity}
@@ -248,4 +250,11 @@ export function DealSheet({
       </div>
     </Modal>
   );
+}
+
+/** Mahir 3.2 (D-5): "+Rs 100" (per unit) on an option with an extra amount; nothing for 0. */
+function ExtraTag({ option }: { option: SellingDealPart['options'][number] }) {
+  const extra = optionExtra(option);
+  if (paisaOf(extra) <= 0n) return null;
+  return <span className="ml-1.5 text-[13px] font-semibold tabular-nums text-warning-700">+{formatRs(extra)}</span>;
 }

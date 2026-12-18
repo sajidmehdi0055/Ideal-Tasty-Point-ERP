@@ -55,7 +55,7 @@ export interface CartDealEntry {
   itemId: string;
   quantity: number;
   parts: CartDealPartEntry[];
-  /** Prices when added: `deal:<item id>` and `addon:<id>` → price. */
+  /** Prices when added: `deal:<item id>`, `extra:<part id>:<size id>` (Mahir 3.2) and `addon:<id>` → price. */
   seen: Record<string, Money>;
 }
 
@@ -71,15 +71,19 @@ export interface MenuIndex {
   sizes: Map<string, { item: SellingItem; size: SellingSize }>;
   addons: Map<string, SellingAddon>;
   groups: Map<string, SellingAddonGroup>;
+  /** Mahir 3.2: `<part id>:<size id>` → the deal option (for its extra amount). */
+  dealOptions: Map<string, SellingDealOption>;
 }
 
 export function indexMenu(menu: SellingMenu): MenuIndex {
   const items = new Map<string, SellingItem>();
   const sizes = new Map<string, { item: SellingItem; size: SellingSize }>();
+  const dealOptions = new Map<string, SellingDealOption>();
   for (const category of menu.categories) {
     for (const item of category.items) {
       items.set(item.id, item);
       if (item.kind === 'ITEM') for (const size of item.sizes) sizes.set(size.id, { item, size });
+      for (const part of item.deal_parts ?? []) for (const option of part.options) dealOptions.set(`${part.id}:${option.size_id}`, option);
     }
   }
   const addons = new Map<string, SellingAddon>();
@@ -88,7 +92,12 @@ export function indexMenu(menu: SellingMenu): MenuIndex {
     groups.set(group.id, group);
     for (const addon of group.addons) addons.set(addon.id, addon);
   }
-  return { menu, items, sizes, addons, groups };
+  return { menu, items, sizes, addons, groups, dealOptions };
+}
+
+/** Mahir 3.2 (D-3): a deal option's extra amount per unit ("0.00" when none, or from a menu cached before 3.2). */
+export function optionExtra(option: SellingDealOption): Money {
+  return option.extra_price ?? '0.00';
 }
 
 /** The add-ons an item (or a deal option's item) offers, in group order. */
@@ -142,12 +151,24 @@ export function menuPrices(index: MenuIndex): PriceOf {
       const deal = index.items.get(id);
       return deal && deal.kind === 'DEAL' ? (dealPrice(deal) ?? undefined) : undefined;
     }
+    if (kind === 'extra') {
+      const option = index.dealOptions.get(key.slice('extra:'.length));
+      return option ? optionExtra(option) : undefined;
+    }
     return undefined;
   };
 }
 
-/** Line total in paisa from a price source; null when a price is missing. */
-function lineTotalWith(entry: CartEntry, priceOf: PriceOf): bigint | null {
+export const extraKey = (part: Pick<CartDealPartEntry, 'partId' | 'sizeId'>) => `extra:${part.partId}:${part.sizeId}`;
+
+/** What a line total depends on (an entry, or the deal sheet's choice before it is added). */
+export type PricedEntry = Omit<CartItemEntry, 'key' | 'seen'> | Omit<CartDealEntry, 'key' | 'seen'>;
+
+/**
+ * Line total in paisa from a price source; null when a price is missing. ITEM: (size + add-ons) × quantity.
+ * DEAL (Mahir 3.2 D-4, the server's rule): deal price × quantity + Σ part quantity × (option extra + add-ons).
+ */
+function lineTotalWith(entry: PricedEntry, priceOf: PriceOf): bigint | null {
   if (entry.kind === 'ITEM') {
     let unit = pricePaisa(priceOf(`size:${entry.sizeId}`));
     if (unit === null) return null;
@@ -162,6 +183,9 @@ function lineTotalWith(entry: CartEntry, priceOf: PriceOf): bigint | null {
   if (deal === null) return null;
   let total = deal * BigInt(entry.quantity);
   for (const part of entry.parts) {
+    const extra = pricePaisa(priceOf(extraKey(part)));
+    if (extra === null) return null;
+    total += extra * BigInt(part.quantity);
     for (const addonId of part.addonIds) {
       const price = pricePaisa(priceOf(`addon:${addonId}`));
       if (price === null) return null;
@@ -169,6 +193,11 @@ function lineTotalWith(entry: CartEntry, priceOf: PriceOf): bigint | null {
     }
   }
   return total;
+}
+
+/** The line total at the current menu prices (paisa); null when a price is missing. */
+export function menuLineTotal(entry: PricedEntry, index: MenuIndex): bigint | null {
+  return lineTotalWith(entry, menuPrices(index));
 }
 
 export function seenPrices(entry: CartEntry): PriceOf {
@@ -181,7 +210,7 @@ export function snapshotPrices(entry: Omit<CartItemEntry, 'seen'> | Omit<CartDea
   const keys =
     entry.kind === 'ITEM'
       ? [`size:${entry.sizeId}`, ...entry.addonIds.map(id => `addon:${id}`)]
-      : [`deal:${entry.itemId}`, ...entry.parts.flatMap(part => part.addonIds.map(id => `addon:${id}`))];
+      : [`deal:${entry.itemId}`, ...entry.parts.flatMap(part => [extraKey(part), ...part.addonIds.map(id => `addon:${id}`)])];
   const seen: Record<string, Money> = {};
   for (const key of keys) {
     const price = prices(key);
