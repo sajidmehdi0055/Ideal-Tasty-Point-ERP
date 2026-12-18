@@ -27,6 +27,7 @@ _Updated by the Master after every merge. Last update: 2026-12-18 (Mahir slice 1
 - **Mahir slice 2.1 KDS new card design** (7c230ca, 2026-12-18, run in parallel with Counter slice 1.6): department screen and `/kds` get order-type tabs with counts, Classic / Compact (localStorage `kds.view`), Recent (ready tickets as cards), token / table / order no. search, "Kul items" panel (NEW quantities still to make), cards coloured by order type with Sr# / Food / Qty / Processing-Ready pills, Prepared (= existing whole-ticket Ready) · History · Items popups. PKQ-107 CONFIRMED "Customer aur cashier dono": KDS card / ticket / KDS_TICKET live row carry customer_name and taken_by_name (no phone, address, price; O-5 changed for the name only). PKQ-108 CONFIRMED "Prepared se card Recent mein" (no Served button). No migration. Contract docs/engineering/mahir-2.1-kds-cards-contract.md; screen list docs/requirements/mahir-parity/2.1-kds-cards.md.
 - Working rule PKQ-103 (AGENTS.md): while an owner answer is pending, start the next unblocked work.
 - Governance: combined QA + Security review gate except money changes (AGENTS.md gate 4, decision 2026-12-14).
+- Governance 2026-12-18 (75e40ab): no fixed limit on parallel chats (PKQ-106, owner instruction, replaces PKQ-101 "max 2"); AGENTS.md parity bullet, ERP-ROADMAP 4a and the parity decision record updated. Reviewer PASS WITH NOTES (ee67458), re-checks PASS (906c734, 75e40ab).
 - **Mahir slice 1.6 Hold / Draft orders** (de03df7, 2026-12-18): new pos_order_draft (cart snapshot as checked JSON ≤256 KB, branch, counter, business day, held/ended by; no delete; OPEN / RESUMED / DISCARDED; open drafts of a closed day read EXPIRED, day close untouched and never blocked). Cart "Hold order", header "Hold orders (n)" with live count (POS_DRAFT row, never to stations), dialog with Wapas laen (today's prices via repeat-order, was/now marks; with a non-empty cart it asks hold-current or clear) and Hatayen. PKQ-63 CONFIRMED: own counter; Owner / Manager see all counters via pos.shift.manage (read only); 20 per counter (DEFAULT). Drafts never reach orders, KDS, stock, bills or reports. Migration 202612270010. Contract docs/engineering/mahir-1.6-hold-drafts-contract.md.
 
 **Built, in final review / waiting to merge:** nothing.
@@ -66,7 +67,7 @@ Money gate (day close interplay), two reviewers on d859612: QA PASS WITH NOTES (
 - Accepted risk: "own counter" relies on the counter id the device sends; a cashier can list / discard another counter's draft by sending its id (no money at risk). Hardening later: require the open shift's counter.
 - Same user resuming the same draft twice (two tabs) gets 200 twice (by contract).
 - No frontend test shows the DRAFT_TOO_LARGE text; no running-app screenshots of 1.6.
-- Governance branch docs/parallel-chats-no-limit (PKQ-106) reviewed PASS, merges next.
+- Governance branch docs/parallel-chats-no-limit (PKQ-106) merged at 75e40ab.
 
 ## Previous handoff — Mahir slice 2.1 KDS new card design — fast-forwarded to main 7c230ca
 Date: 2026-12-18. Branch `feat/mahir-2.1-kds-cards` (ba675a4 build → fd21ad2 review fix → 015d1a9 PKQ-107 names → a11ada6 / 7c230ca tests). Authority: ERP-ROADMAP 4a Phase 2 slice 2.1; owner picked "Kitchen screen (KDS)" in thread "Redesign cashier POS screen"; PKQ-107, PKQ-108. Merge under AGENTS.md by the Master.
