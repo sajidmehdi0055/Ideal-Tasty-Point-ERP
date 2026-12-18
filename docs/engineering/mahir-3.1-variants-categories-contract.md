@@ -1,8 +1,8 @@
-# Mahir slice 3.1 — Variants list and category colour / order: contract (DRAFT)
+# Mahir slice 3.1 — Variants list and category colour / order: contract
 
-Status: **DRAFT — waits for the owner's OK of the Phase 3 design** ("Menu setup design (Phase 3)", https://claude.ai/artifact/8rrYQWkmxmL3CUhu3FSx8G). No code before that OK (project instructions; ERP-ROADMAP 4a step 3).
+Status: **Approved for build** — owner OK of the Phase 3 design on 2026-12-18 (PKQ-109, "Theek hai, aage barho"; design "Menu setup design (Phase 3)", https://claude.ai/artifact/8rrYQWkmxmL3CUhu3FSx8G).
 Screen list: [docs/requirements/mahir-parity/3-menu.md](../requirements/mahir-parity/3-menu.md) rows "Food Variant tab", "Food Category tab", "Food Items tab".
-Branch: `feat/mahir-3-menu` (docs) → `feat/mahir-3.1-variants` (build). Module: POS menu setup. Reviewer: one combined QA + Security agent (no money rule changes: prices are not touched; if the reviewer finds otherwise, two reviewers).
+Branch: `feat/mahir-3-menu` (docs and build). Module: POS menu setup. Reviewer: one combined QA + Security agent (no money rule changes: prices are not touched; if the reviewer finds otherwise, two reviewers).
 
 ## 1. What is built
 
@@ -20,7 +20,7 @@ Prices, price history, deals, add-ons, orders, payments, KDS, recipes, stock. No
 
 ## 3. Migration
 
-`2026122x0010_menu_variants.sql` (number above main's highest at merge time): create `menu_variant` (+ guards: no delete / truncate, fixed id / branch / created_at), add `menu_item_size.variant_id` (+ FK, active-reference check in `pos_check_active_references`), add `menu_category.color` (+ CHECK on the 10 keys), widen `menu_audit.entity_type` with `VARIANT` (menu version required). Runtime grants. Down refuses once a variant, a linked size, a category colour or a VARIANT audit row exists.
+`202612280010_menu_variants.sql` (number above main's highest at merge time): create `menu_variant` (+ guards: no delete / truncate, fixed id / branch / created_at), add `menu_item_size.variant_id` (+ FK, active-reference check in `pos_check_active_references`), add `menu_category.color` (+ CHECK on the 10 keys), widen `menu_audit.entity_type` with `VARIANT` (menu version required). Runtime grants. Down refuses once a variant, a linked size, a category colour or a VARIANT audit row exists.
 
 ## 4. Tests
 
