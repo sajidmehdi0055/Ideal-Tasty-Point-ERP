@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg';
 import { likePattern, toPage, type Page } from '../domain/paging.js';
 import {
-  batchCost, batchHeaderChanged, batchUnitCosts, diffCounts, diffLines, refOfKind, saveModeFor, type BatchCostSource, type BatchHeader, type LineCost, type Person, type RecipeChangeRow, type RecipeChangesQuery, type RecipeDetail,
+  batchCost, batchHeaderChanged, batchLineRate, batchUnitCosts, diffCounts, diffLines, refOfKind, saveModeFor, type BatchCostSource, type BatchHeader, type LineCost, type Person, type RecipeChangeRow, type RecipeChangesQuery, type RecipeDetail,
   type RecipeLine, type RecipeListQuery, type RecipeListRow, type RecipeOrderType, type RecipeRate, type RecipeReview, type RecipeSummary, type RecipeTarget,
   type RecipeTargetKind, type RecipeTargetRef, type RecipeVersion, type RecipeVersionStatus, type RecipeVersionSummary, type RecipeVersionsQuery, type StockItemType,
 } from '../domain/recipe.js';
@@ -196,13 +196,16 @@ async function readLines(db: Db, versionIds: string[], withCost: boolean): Promi
       waste_pct: row.waste_pct, quantity_stock_base: row.quantity_stock_base,
     };
     if (withCost) {
-      const unit = nested.get(row.item_id) ?? null;
-      const cost: LineCost = row.rate_per_base !== null && row.rate_per_base !== undefined
-        ? { rate_per_base: row.rate_per_base, rate_date: row.rate_date ?? null, line_cost: row.line_cost ?? null, rate_source: 'PURCHASE' }
-        : row.in_batch && unit !== null
-          ? { rate_per_base: unit.toFixed(2), rate_date: null, line_cost: (Math.round(Number(row.quantity_stock_base) * unit * 100) / 100).toFixed(2),
-            rate_source: 'BATCH_RECIPE' }
-          : { rate_per_base: null, rate_date: null, line_cost: null, rate_source: null };
+      // One rule with the nested cost (batchLineRate); a WIP line of a menu version has no batch unit here (no price, RCP-1 5.5).
+      const purchase = row.rate_per_base === null || row.rate_per_base === undefined ? null : Number(row.rate_per_base);
+      const rate = batchLineRate(row.item_type === 'WIP_SEMI_FINISHED', purchase, () => (row.in_batch ? nested.get(row.item_id) ?? null : null));
+      const cost: LineCost = rate === null
+        ? { rate_per_base: null, rate_date: null, line_cost: null, rate_source: null }
+        : rate.source === 'PURCHASE'
+          // The purchase figures as the SQL rounded them (line cost from the unrounded rate, RCP-1 5.5).
+          ? { rate_per_base: row.rate_per_base!, rate_date: row.rate_date ?? null, line_cost: row.line_cost ?? null, rate_source: 'PURCHASE' }
+          : { rate_per_base: rate.rate.toFixed(2), rate_date: null,
+            line_cost: (Math.round(Number(row.quantity_stock_base) * rate.rate * 100) / 100).toFixed(2), rate_source: 'BATCH_RECIPE' };
       line.cost = cost;
     }
     const list = lines.get(row.version_id) ?? [];

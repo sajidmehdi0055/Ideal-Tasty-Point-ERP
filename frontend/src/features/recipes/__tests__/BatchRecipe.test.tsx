@@ -244,6 +244,52 @@ describe('Batch recipe editor (Mahir 5.3)', () => {
     expect(await within(screen.getByTestId('line-1')).findByText(/Biryani masala uses Biryani rice itself/)).toBeInTheDocument();
   });
 
+  it('409 RECIPE_CHANGED: "Re-apply my lines" restores the typed header (output, extra cost, instructions) with the lines', async () => {
+    let reads = 0;
+    const bodies: BatchRecipeSaveBody[] = [];
+    stubApi(
+      batchRoutes({
+        'GET /api/inventory/batch-recipes/item-rice-batch': () => {
+          reads += 1;
+          return json(reads === 1 ? batchDetail() : batchDetail({ active: version({ ...RICE_V1, id: 'bv2', version_no: 2, base_version_id: 'bv1', base_version_no: 1 }) }));
+        },
+        'PUT /api/inventory/batch-recipes/item-rice-batch': ({ body }) => {
+          bodies.push(body as BatchRecipeSaveBody);
+          return bodies.length === 1 ? apiError(409, 'RECIPE_CHANGED', 'changed', { current: batchDetail() }) : apiError(409, 'RECIPE_UNCHANGED');
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    renderRcp(fakeUser('OWNER'), '/stock/batch-recipes/item-rice-batch');
+    const output = await screen.findByLabelText('Ek batch mein kitna banta hai');
+    await user.clear(output);
+    await user.type(output, '25');
+    const extra = screen.getByLabelText('Extra cost (gas, mazdoori)');
+    await user.clear(extra);
+    await user.type(extra, '450');
+    const instructions = screen.getByLabelText(/Banane ka tareeqa/);
+    await user.clear(instructions);
+    await user.type(instructions, 'Naya tareeqa');
+    const waste = screen.getByRole('textbox', { name: 'Waste %, line 1' });
+    await user.clear(waste);
+    await user.type(waste, '3');
+    await user.type(screen.getByLabelText(/Reason for the change/), 'More rice');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Someone changed this recipe meanwhile.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Reload' }));
+    expect(await screen.findByText(/Your lines are kept aside/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Ek batch mein kitna banta hai')).toHaveValue('20');
+    await user.click(screen.getByRole('button', { name: 'Re-apply my lines' }));
+    expect(await screen.findByLabelText('Ek batch mein kitna banta hai')).toHaveValue('25');
+    expect(screen.getByLabelText('Extra cost (gas, mazdoori)')).toHaveValue('450');
+    expect(screen.getByLabelText(/Banane ka tareeqa/)).toHaveValue('Naya tareeqa');
+    expect(screen.getByRole('textbox', { name: 'Waste %, line 1' })).toHaveValue('3');
+    await user.type(screen.getByLabelText(/Reason for the change/), 'More rice');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toMatchObject({ base_version_id: 'bv2', output_quantity: '25', extra_cost: '450', instructions: 'Naya tareeqa' });
+  });
+
   it('shows the loading, not-found and no-access states', async () => {
     stubApi(batchRoutes({ 'GET /api/inventory/batch-recipes/item-rice-batch': () => apiError(404, 'RECIPE_TARGET_NOT_FOUND') }));
     const first = renderRcp(fakeUser('OWNER'), '/stock/batch-recipes/item-rice-batch');

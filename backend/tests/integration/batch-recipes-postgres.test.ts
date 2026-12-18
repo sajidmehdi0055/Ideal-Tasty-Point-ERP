@@ -280,6 +280,50 @@ describe('no cycle (contract 1.3, 2.1)', () => {
     expect(results.find(r => r.statusCode === 409)!.json().error).toBe('RECIPE_CYCLE');
   });
 
+  it('graph lock, interleaved by hand: the second writer of a closing edge waits for the first to commit, then is refused', async () => {
+    const [p, q] = [await wip('Lock P'), await wip('Lock Q')];
+    const branch = (await h.admin.query('SELECT branch_id FROM item_master WHERE id = $1', [p.id])).rows[0].branch_id;
+    /** Head, first version (Owner: direct, ACTIVE) and one line `output ⊃ item`, as raw SQL in the client's open transaction. */
+    const write = async (client: Json, output: string, item: string) => {
+      const head = randomUUID();
+      const version = randomUUID();
+      await client.query(`INSERT INTO menu_recipe (id, branch_id, target_kind, wip_item_id) VALUES ($1, $2, 'BATCH', $3)`, [head, branch, output]);
+      await client.query(`INSERT INTO menu_recipe_version (id, branch_id, recipe_id, status, line_count, proposed_by, needs_approval, output_quantity)
+        VALUES ($1, $2, $3, 'ACTIVE', 1, $4, false, 1)`, [version, branch, head, h.users.Owner!.id]);
+      await client.query(`INSERT INTO menu_recipe_line (id, branch_id, version_id, line_no, item_id, quantity) VALUES ($1, $2, $3, 1, $4, 1)`,
+        [randomUUID(), branch, version, item]);
+    };
+    const [first, second] = [await h.admin.connect(), await h.admin.connect()];
+    try {
+      await first.query('BEGIN');
+      await write(first, p.id, q.id); // P ⊃ Q, not committed: holds the branch's graph lock.
+      await second.query('BEGIN');
+      const secondPid = (await second.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+      const secondRun = (async () => {
+        await write(second, q.id, p.id); // Q ⊃ P would close the cycle.
+        await second.query('COMMIT');
+      })().then(() => null, (error: Error) => error);
+      // The second writer must be waiting on the advisory graph lock while the first is open.
+      let waiting = false;
+      for (let i = 0; i < 100 && !waiting; i += 1) {
+        waiting = (await h.admin.query(
+          `SELECT count(*)::int AS n FROM pg_locks WHERE pid = $1 AND locktype = 'advisory' AND NOT granted`, [secondPid])).rows[0].n > 0;
+        if (!waiting) await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      expect(waiting).toBe(true);
+      await first.query('COMMIT');
+      const error = await secondRun;
+      expect(error?.message).toMatch(/^RECIPE_CYCLE/);
+    } finally {
+      await second.query('ROLLBACK').catch(() => undefined);
+      await first.query('ROLLBACK').catch(() => undefined);
+      first.release();
+      second.release();
+    }
+    expect(await h.count('SELECT count(*) AS n FROM menu_recipe WHERE wip_item_id = $1', [p.id])).toBe(1);
+    expect(await h.count('SELECT count(*) AS n FROM menu_recipe WHERE wip_item_id = $1', [q.id])).toBe(0);
+  });
+
   it('the database refuses a cycle at COMMIT whoever writes (no service pre-check)', async () => {
     const [e, g] = [await wip('Db E'), await wip('Db G')];
     await saved('Owner', g.id, { lines: [line(e.id, '1')] });

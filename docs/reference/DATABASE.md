@@ -1668,13 +1668,13 @@ Generated from migrations up to `202612300010_inventory_batch_recipes` (45 appli
 | Name | Definition |
 | --- | --- |
 | `menu_recipe_version_batch_cycle` | `AFTER INSERT DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION inventory_check_batch_recipe_cycle()` |
-| `menu_recipe_version_batch_header` | `BEFORE INSERT FOR EACH ROW EXECUTE FUNCTION inventory_validate_batch_recipe_version()` |
 | `menu_recipe_version_batch_header_frozen` | `BEFORE UPDATE FOR EACH ROW EXECUTE FUNCTION inventory_guard_batch_recipe_header()` |
 | `menu_recipe_version_guard_update` | `BEFORE UPDATE FOR EACH ROW EXECUTE FUNCTION inventory_guard_recipe_version_update()` |
 | `menu_recipe_version_no_delete` | `BEFORE DELETE FOR EACH ROW EXECUTE FUNCTION inventory_reject_history_mutation()` |
 | `menu_recipe_version_no_truncate` | `BEFORE TRUNCATE FOR EACH STATEMENT EXECUTE FUNCTION inventory_reject_history_mutation()` |
 | `menu_recipe_version_state` | `AFTER INSERT OR UPDATE DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION inventory_check_recipe_version_state()` |
 | `menu_recipe_version_validate_insert` | `BEFORE INSERT FOR EACH ROW EXECUTE FUNCTION inventory_validate_recipe_version_insert()` |
+| `menu_recipe_version_validate_insert_batch` | `BEFORE INSERT FOR EACH ROW EXECUTE FUNCTION inventory_validate_batch_recipe_version()` |
 
 ### menu_variant
 

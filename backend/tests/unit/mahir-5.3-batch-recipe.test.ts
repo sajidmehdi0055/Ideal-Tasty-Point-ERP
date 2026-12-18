@@ -4,7 +4,7 @@ import { buildApp } from '../../src/app.js';
 import type { AuthContext } from '../../src/auth/context.js';
 import type { RecipeRepository } from '../../src/inventory/application/recipe-repository.js';
 import {
-  batchCost, batchHeaderChanged, batchRecipeSaveSchema, batchUnitCosts, diffCounts, diffLines, MAX_BATCH_COST_DEPTH, RECIPE_TARGET_KINDS,
+  batchCost, batchHeaderChanged, batchLineRate, batchRecipeSaveSchema, batchUnitCosts, diffCounts, diffLines, MAX_BATCH_COST_DEPTH, RECIPE_TARGET_KINDS,
   recipeListQuerySchema, sameBatchHeader, sameLines, saveRows, type BatchCostSource, type RecipeLine,
 } from '../../src/inventory/domain/recipe.js';
 import { recipeChangeNeededFacts } from '../../src/inventory/domain/recipe-events.js';
@@ -147,6 +147,19 @@ describe('batch cost (contract 1.5, 3)', () => {
     expect(costs.get('D')).toBeNull();
     expect([...loaded].sort()).toEqual(['A', 'B', 'C', 'D', 'NONE']);
     expect(new Set(loaded).size).toBe(loaded.length);
+  });
+
+  it('one rate rule (batchLineRate): WIP -> batch unit cost else none, its purchase rate never used; other -> purchase rate', async () => {
+    const unit = vi.fn(() => 60);
+    expect(batchLineRate(true, 999, unit)).toEqual({ rate: 60, source: 'BATCH_RECIPE' });
+    expect(batchLineRate(true, 999, () => null)).toBeNull();
+    expect(batchLineRate(false, 12.5, unit)).toEqual({ rate: 12.5, source: 'PURCHASE' });
+    expect(batchLineRate(false, null, unit)).toBeNull();
+    expect(unit).toHaveBeenCalledTimes(1);
+    // The nested cost follows the same rule: a WIP line with a stray purchase rate and no batch recipe is unpriced.
+    const costs = await batchUnitCosts(['X'], async ids =>
+      new Map(ids.filter(id => id === 'X').map(id => [id, source(1, 0, [{ item_id: 'W', quantity_stock_base: 1, is_wip: true, purchase_rate: 5 }])])));
+    expect(costs.get('X')).toBeNull();
   });
 
   it('depth limit: a chain deeper than the limit has no rate; within it, it is priced', async () => {

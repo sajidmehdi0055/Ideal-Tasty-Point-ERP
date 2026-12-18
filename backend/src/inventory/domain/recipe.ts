@@ -413,6 +413,24 @@ export interface BatchCostSource {
 }
 
 /**
+ * 5.3 the one rate rule of a batch line (contract 5.5), used for the lines
+ * shown (recipe-sql readLines) and inside nested unit costs
+ * (batchUnitCosts): a WIP item costs the unit cost of its batch recipe in
+ * force, else it has no rate (a purchase rate of a WIP item is never used);
+ * any other item costs its last purchase rate, else no rate. `batchUnit` is
+ * called only for a WIP item.
+ */
+export function batchLineRate(
+  isWip: boolean, purchaseRate: number | null, batchUnit: () => number | null,
+): { rate: number; source: 'PURCHASE' | 'BATCH_RECIPE' } | null {
+  if (isWip) {
+    const unit = batchUnit();
+    return unit === null ? null : { rate: unit, source: 'BATCH_RECIPE' };
+  }
+  return purchaseRate === null ? null : { rate: purchaseRate, source: 'PURCHASE' };
+}
+
+/**
  * 5.3 unit cost of WIP items from their batch recipes in force, recursively
  * (a WIP line costs its own batch's unit cost). Loads level by level (one
  * query per level, each item once: the per-request memo) down to
@@ -442,8 +460,8 @@ export async function batchUnitCosts(
     if (!source || busy.has(id)) return null;
     busy.add(id);
     const costs = source.lines.map(line => {
-      const rate = line.is_wip ? unitOf(line.item_id) : line.purchase_rate;
-      return rate === null ? null : line.quantity_stock_base * rate;
+      const rate = batchLineRate(line.is_wip, line.purchase_rate, () => unitOf(line.item_id));
+      return rate === null ? null : line.quantity_stock_base * rate.rate;
     });
     busy.delete(id);
     const unit = batchCost(costs, source.extra_cost, source.output_quantity)?.unit ?? null;

@@ -93,9 +93,9 @@ function RecipeEditorScreen({ mode }: { mode: RecipeMode }) {
   const [token, setToken] = useState(0);
   const [tab, setTab] = useState<'recipe' | 'history'>('recipe');
   const [reviewing, setReviewing] = useState<string | null>(null);
-  /** RECIPE_CHANGED: the user's lines kept aside to re-apply after the reload (12.2). */
-  const [aside, setAside] = useState<EditorLine[] | null>(null);
-  const [applyAside, setApplyAside] = useState<EditorLine[] | null>(null);
+  /** RECIPE_CHANGED: the user's lines (and, 5.3, batch header) kept aside to re-apply after the reload (12.2). */
+  const [aside, setAside] = useState<KeptAside | null>(null);
+  const [applyAside, setApplyAside] = useState<KeptAside | null>(null);
 
   useEffect(() => {
     let ignore = false;
@@ -218,14 +218,14 @@ function RecipeEditorScreen({ mode }: { mode: RecipeMode }) {
           key={`${active?.id ?? 'none'}:${waiting?.id ?? 'none'}:${applyAside ? 'aside' : ''}`}
           detail={detail}
           mode={mode}
-          initialLines={applyAside}
+          initial={applyAside}
           onSaved={next => {
             setAside(null);
             setApplyAside(null);
             setLoaded({ status: 'live', detail: next });
           }}
-          onStale={lines => {
-            setAside(lines);
+          onStale={kept => {
+            setAside(kept);
             setApplyAside(null);
             reload();
           }}
@@ -250,13 +250,19 @@ function RecipeEditorScreen({ mode }: { mode: RecipeMode }) {
 interface RecipeFormProps {
   detail: RecipeDetail;
   mode: RecipeMode;
-  initialLines: EditorLine[] | null;
+  initial: KeptAside | null;
   onSaved: (detail: RecipeDetail) => void;
-  onStale: (lines: EditorLine[]) => void;
+  onStale: (kept: KeptAside) => void;
   onPending: () => void;
 }
 
-function RecipeForm({ detail, mode, initialLines, onSaved, onStale, onPending }: RecipeFormProps) {
+/** What a stale save keeps aside: the typed lines and, on a batch recipe, the typed header (output, extra cost, instructions). */
+interface KeptAside {
+  lines: EditorLine[];
+  batch: BatchForm | null;
+}
+
+function RecipeForm({ detail, mode, initial, onSaved, onStale, onPending }: RecipeFormProps) {
   const isBatch = mode === 'BATCH';
   const can = useCan();
   const toast = useToast();
@@ -264,13 +270,13 @@ function RecipeForm({ detail, mode, initialLines, onSaved, onStale, onPending }:
   const { active, waiting } = detail;
   const editable = detail.save_mode !== null && waiting === null;
   const [lines, setLines] = useState<EditorLine[]>(() => {
-    if (initialLines) return initialLines;
+    if (initial) return initial.lines;
     const saved = linesFromVersion(active?.lines ?? [], null, true);
     return editable && saved.length === 0 ? [newLine()] : saved;
   });
   const [usesNoStock, setUsesNoStock] = useState(false);
   /** Mahir 5.3: the batch header (output, extra cost, instructions); unused on menu recipes. */
-  const [batchForm, setBatchForm] = useState<BatchForm>(() => batchFormOf(active?.batch));
+  const [batchForm, setBatchForm] = useState<BatchForm>(() => initial?.batch ?? batchFormOf(active?.batch));
   const batchUnit = active?.batch?.output_uom ?? detail.target.name;
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<FormErrors>({});
@@ -517,7 +523,7 @@ function RecipeForm({ detail, mode, initialLines, onSaved, onStale, onPending }:
           <CircleAlertIcon className="h-4 w-4 shrink-0" />
           {formError.text}
           {formError.stale ? (
-            <Button size="sm" variant="secondary" onClick={() => onStale(lines)}>
+            <Button size="sm" variant="secondary" onClick={() => onStale({ lines, batch: isBatch ? batchForm : null })}>
               Reload
             </Button>
           ) : null}

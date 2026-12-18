@@ -88,7 +88,9 @@ BEGIN
   NEW.extra_cost := COALESCE(NEW.extra_cost, 0);
   RETURN NEW;
 END $$;
-CREATE TRIGGER menu_recipe_version_batch_header BEFORE INSERT ON menu_recipe_version
+-- Named to fire after menu_recipe_version_validate_insert (BEFORE triggers run in name order), so a raw-SQL
+-- writer takes the recipe lock and the proposer's user row before the graph lock, as the service does.
+CREATE TRIGGER menu_recipe_version_validate_insert_batch BEFORE INSERT ON menu_recipe_version
 FOR EACH ROW EXECUTE FUNCTION inventory_validate_batch_recipe_version();
 
 -- The header is content: it never changes (the RCP-1 update guard is unchanged).
@@ -194,7 +196,7 @@ DROP FUNCTION inventory_validate_batch_recipe_line();
 ALTER TABLE menu_recipe_line DROP COLUMN quantity_stock_base, DROP COLUMN waste_pct;
 DROP TRIGGER menu_recipe_version_batch_header_frozen ON menu_recipe_version;
 DROP FUNCTION inventory_guard_batch_recipe_header();
-DROP TRIGGER menu_recipe_version_batch_header ON menu_recipe_version;
+DROP TRIGGER menu_recipe_version_validate_insert_batch ON menu_recipe_version;
 DROP FUNCTION inventory_validate_batch_recipe_version();
 ALTER TABLE menu_recipe_version DROP CONSTRAINT menu_recipe_version_batch_header,
   DROP COLUMN instructions, DROP COLUMN extra_cost, DROP COLUMN output_uom_id, DROP COLUMN output_quantity;
