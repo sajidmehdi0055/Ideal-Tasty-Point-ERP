@@ -596,7 +596,7 @@ describe('Riders panel (14.4) and the board (11.1)', () => {
     const row = await screen.findByTestId('board-row-o9');
     expect(row).toHaveTextContent('With Imran');
     expect(within(row).getByTestId('board-collect')).toHaveTextContent('Collect Rs 1,850');
-    await user.click(screen.getByRole('tab', { name: /^Done/ }));
+    await user.click(screen.getByRole('tab', { name: 'Done' }));
     expect(within(await screen.findByTestId('board-row-o11')).getByTestId('board-collect')).toHaveTextContent('Collect Rs 0');
     const plain = screen.getByTestId('board-row-o12');
     expect(within(plain).queryByTestId('board-collect')).not.toBeInTheDocument();
@@ -618,7 +618,7 @@ describe('Riders panel (14.4) and the board (11.1)', () => {
     expect(row).toHaveTextContent('From 12 Dec');
     expect(within(row).queryByRole('button', { name: /^Pay/ })).not.toBeInTheDocument();
     expect(screen.getByTestId('board-count-UNPAID')).toHaveTextContent('(1)');
-    await user.click(screen.getByRole('tab', { name: /^Done/ }));
+    await user.click(screen.getByRole('tab', { name: 'Done' }));
     expect(screen.queryByTestId('board-row-o-old')).not.toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: /^Unpaid/ }));
     const { live_version: _v, ...paidFields } = { ...carried, payment_state: 'PAID' as const }; void _v;

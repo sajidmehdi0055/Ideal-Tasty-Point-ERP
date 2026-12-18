@@ -121,6 +121,9 @@ export class KdsBoardStore {
   private readonly ticketListeners = new Map<string, Set<Listener>>();
   private readonly listListeners = new Set<Listener>();
   private readonly metaListeners = new Set<Listener>();
+  /** Mahir 2.1 (K-2): any ticket change (the "Kul items" panel); `version` is its snapshot. */
+  private readonly anyListeners = new Set<Listener>();
+  private version = 0;
   private lists: BoardLists = { open: [], ready: [] };
   private meta: BoardMeta = {
     loaded: false,
@@ -158,6 +161,13 @@ export class KdsBoardStore {
     this.listListeners.add(listener);
     return () => this.listListeners.delete(listener);
   };
+
+  subscribeAny = (listener: Listener): (() => void) => {
+    this.anyListeners.add(listener);
+    return () => this.anyListeners.delete(listener);
+  };
+
+  getVersion = (): number => this.version;
 
   subscribeMeta = (listener: Listener): (() => void) => {
     this.metaListeners.add(listener);
@@ -376,5 +386,7 @@ export class KdsBoardStore {
 
   private notifyTicket(id: string): void {
     for (const listener of [...(this.ticketListeners.get(id) ?? [])]) listener();
+    this.version += 1;
+    for (const listener of [...this.anyListeners]) listener();
   }
 }

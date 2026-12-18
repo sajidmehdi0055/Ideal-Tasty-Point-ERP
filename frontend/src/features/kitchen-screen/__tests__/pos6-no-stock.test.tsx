@@ -58,7 +58,7 @@ describe('Kitchen screen after POS-6 (F-6)', () => {
     await userEvent.click(screen.getByRole('button', { name: /Tap to start/ }));
     expect(document.body.textContent).not.toMatch(STOCK_TEXT);
 
-    await userEvent.click(screen.getByRole('button', { name: 'READY: Token 23' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Prepared: Token 23' }));
     await waitFor(() => expect(within(screen.getByRole('region', { name: 'Ready tickets' })).getByText('Token 23').closest('li')).toHaveAttribute('data-pending', 'false'));
     act(() =>
       dispatchLiveData({

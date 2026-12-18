@@ -54,6 +54,8 @@ export const kdsTicketLiveFields = z.object({
   waiter_name: waiterName, covers,
   /** Mahir 1.5 (5.3, 5.4): the order's kitchen remark (at most 140 characters); never the bill remark. */
   kitchen_remark: z.string().max(140).nullable(),
+  /** Mahir 2.1 (PKQ-107): customer name (at most 60 characters) and the order taker's display name; no phone or address. */
+  customer_name: z.string().max(60).nullable(), taken_by_name: z.string().min(1).max(100),
   department_id: uuid, department_name: z.string(), batch_no: z.number().int().min(1).max(99),
   status: z.enum(['NEW', 'READY', 'CANCELLED']), order_done: z.boolean(), sent_at: iso, ready_at: iso.nullable(),
   /** POS-5 (10.2): an unseen cancellation on one of its lines. */

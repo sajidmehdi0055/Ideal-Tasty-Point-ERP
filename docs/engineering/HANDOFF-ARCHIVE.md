@@ -1,5 +1,79 @@
 # Handoff Archive
 
+## Mahir slice 2.1 KDS new card design — fast-forwarded to main 7c230ca
+Date: 2026-12-18. Branch `feat/mahir-2.1-kds-cards` (ba675a4 build → fd21ad2 review fix → 015d1a9 PKQ-107 names → a11ada6 / 7c230ca tests). Authority: ERP-ROADMAP 4a Phase 2 slice 2.1; owner picked "Kitchen screen (KDS)" in thread "Redesign cashier POS screen"; PKQ-107, PKQ-108. Merge under AGENTS.md by the Master.
+
+## What
+
+- Frontend (features/kitchen-screen): KdsBoardView (toolbar, Kul items, Ready strip, Recent mode, filters), TicketCard (new card, History / Items popups via design-system Modal), kds-view.ts (new: tabs, view mode, token match, item totals), board-store subscribeAny / version, messages, types; tests kds-cards (8) + updated labels ("Prepared: Token 23"), read-only test, snapshot.
+- Backend: KDS CARD_SELECT + toCard + KdsTicket + strict kdsTicketLiveFields with customer_name (≤ 60) and taken_by_name (app_user.display_name of taken_by, 1–100); unit test mahir-2.1-kds-names; integration asserts in mahir-1.5-remarks; pos2-harness no longer forbids customer_name on kitchen payloads (phone / address / money still forbidden). No migration, no grant change.
+- Docs: contract, Mahir screen list 2.1, PKQ-107 / PKQ-108, O-5 change note in pos-2-contract.
+
+## Verification
+
+Node 24, disposable PostgreSQL 16. Frontend full 133 files / 1506 (Master, on 015d1a9), typecheck, lint, build. Backend full run on 015d1a9: 1967 / 1970 — the 3 failures were pos-orders-postgres asserting "no customer_name" on kitchen payloads, fixed in 7c230ca (pos-orders 27/27 re-run); unit 1166, typecheck, lint.
+
+## Independent review
+
+Not money-related: one combined QA + Security agent. ba675a4 PASS WITH NOTES (MINOR late timer pill on red header → fixed; MINOR Recent counts → contract wording). Re-check ba675a4..015d1a9 PASS WITH NOTES (MINOR no real customer name asserted end to end → fixed a11ada6). Re-check 015d1a9..7c230ca PASS WITH NOTES (tests only). Reviewers are Claude agents like the implementer.
+
+## Notes / later
+
+- Helper name `expectNoCustomerOrMoney` and pos-orders test title at line 123 still say "customer data" (only the name is allowed now).
+- Kul items group by item name + size (two items with the same name merge); a renamed table is re-filtered only on the next list change; History popup shows original quantity, Items popup the net.
+- PKQ numbers 107 / 108 taken while slice 1.6 runs in parallel: 1.6 takes the next free number at its merge.
+- No running-app screenshot yet; owner to check on the test copy (frontend + backend only, no migration needed).
+
+
+## Mahir slices 1.4 waiter and covers + 1.5 remarks — fast-forwarded to main 6037280
+Date: 2026-12-18. Branches `feat/mahir-1.4-waiter-covers` (+ `-fe`) and `feat/mahir-1.5-remarks` (+ `-fe`); 1.5 was built on top of 1.4, main fast-forwarded once to 6037280. Authority: ERP-ROADMAP 4a Phase 1 (owner decision 2026-12-17), PKQ-46, PKQ-50, PKQ-105. Merge under AGENTS.md by the Master.
+
+## What
+
+- 1.4: migration 202612250010 (+Down, refuses with 1.4 data), runtime grants, setup kind WAITER, order schemas / write / SQL / live / receipt; frontend dine-in row (Waiter · Table · Mehman), Waiters setup page, waiter / covers on board, history, detail, slip, receipt, KDS. Tests: backend 3 new files, frontend PosWaiterCovers (20), kds-waiter-covers (2).
+- 1.5: migration 202612260010 (+Down), setup kind READY_NOTE, kitchen_remark / bill_remark; frontend RemarksDialog, ready-note buttons in ItemSheet / DealSheet, Ready notes setup page, remarks on KDS / slip / detail / receipt. Tests: backend 3 new files, frontend PosRemarks (18), kds-remarks (1).
+- Docs: contracts and Mahir screen lists 1.4 and 1.5, PKQ-105 in OWNER-QUESTIONS.md, design artifact (Dine-in row, Remarks popup).
+
+## Verification
+
+Node 24, disposable PostgreSQL 16. 1.4 on 0ebba96: backend full 1941/1941, frontend 1479 (flaky RolesPermissionsPage.test.tsx:204 passed on rerun), typecheck / lint / build both sides. 1.5 on 7eb1100: backend full 1968/1968, frontend 1498/1498, build; migration 1.5 down → 1.4 down → up on a fresh schema. Final commits after 7eb1100 are docs only (PKQ-105 record).
+
+## Independent review
+
+Treated as money-related (display changes in receipt / PayDialog / add-items SQL), so two reviewers each: 1.4 QA PASS WITH NOTES (mutation checks) + Security PASS (code); its MAJOR process finding (PKQ-105 unanswered) closed by the owner's pick. 1.5 QA PASS WITH NOTES (4 mutation checks) + Security PASS WITH NOTES. Docs delta 7eb1100..6037280 combined re-check PASS WITH NOTES. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- MINOR 1.5: a ready note containing a comma never shows as selected and a second tap adds it again; removing a chip rewrites "2,3" to "2, 3" (frontend cart.ts remarkParts / toggleReadyNote). Fix: match whole notes or refuse commas in note text.
+- MINOR docs: stale "PKQ-105 open / asked now" wording in mahir-1.4-waiter-covers-contract.md (lines 3, 39–40, 232) and docs/requirements/mahir-parity/1.4-waiter-covers.md (5, 11, 21); OWNER-QUESTIONS row says some things twice.
+- Notes: Waiter select stays visible with only "Waiter (koi nahi)" when no waiters exist (contract updated); "Remarks" label is a constant in TicketCard.tsx; ready-note setup dialog uses the shared Name / Name (Urdu) labels; bill_remark visible to anyone who can read order details (same reach as phone / address); kitchen ticket title can show "Table Table 3" (old).
+- No running-app screenshots of 1.4 / 1.5 yet; owner to check on the test copy (needs the new migrations on the test copy database, owner approval).
+- Integration suites must not run in parallel on the same test database (migration lock).
+
+## Mahir slice 1.3 order types and reference — fast-forwarded to main d4c020a
+Date: 2026-12-17. Branch `feat/pos-counter-v2-part1` (docs e6167d4 → build 93af22e → review fix bb90a8d → screenshot fixes cd3bae7). Authority: owner PKQ-87 "Abhi, hisson mein" (thread "Redesign cashier POS screen"). Merge under AGENTS.md by the Master.
+
+
+## What
+
+- Backend: migration 202612240010_pos_order_types_reference.sql (+Down; widens order_type; 4 trigger bodies replaced, Down restores them), runtime-grants.sql, pos/domain order-types.ts (new) + schemas/live/report types, application (credit-view strips CREDIT_NOT_ALLOWED customer row without customer.view), persistence (order-write, pay-and-send, bill-write, receipt-sql, settings, start); DATABASE.md / ERROR-CODES.md regenerated; 3 new test files.
+- Frontend: features/pos/order-types.ts (new: one list, labels, colours, isDeliveryLike), CartPanel, PosPage, cart, PayDialog (credit-only mode), OrderBoard / OrderDetail / OrderHistory, KitchenSlip, Receipts, HandoverDialog, PlacesPages (Car Service switch), kitchen TicketCard, messages; tests PosOrderTypes (26), kds-order-types (2).
+- Docs: contract, Mahir screen list 1.3, PKQ-104 (CONFIRMED), design copy.
+
+## Verification
+
+Node 24, disposable PostgreSQL 16: QA full runs on 8fe68fa — backend 106 files / 1909, frontend 128 / 1457 (one flaky run in RolesPermissionsPage.test.tsx:204, untouched file); typecheck, lint, build both sides; migration fresh / re-run / Down. Probes: 6 concurrent Market Delivery Pay & Sends vs limit (2×201, 4×409, 0 deadlocks); Pay & Send vs refund-to-credit 12/12, 0 deadlocks. Fix commits re-checked: backend unit 1143, integration mahir-1.3/pos-payments/pos-approvals 78/78, frontend pos 432, full frontend 1457 (Master), build.
+
+## Independent review
+
+Money, two reviewers on 8fe68fa: QA PASS WITH NOTES (7 mutation checks), Security PASS WITH NOTES. MINORs fixed in 1cc304d / d4c020a (credit row stripped from CREDIT_NOT_ALLOWED; two-CREDIT-parts test; Market Delivery messages); combined re-check PASS (4 mutation checks). Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- Open question (default built): after a rejected over-limit approval a Market Delivery bill cannot be paid in cash/card (ask again or cancel). Owner may change later ("bad ma tabdeel kr len gay").
+- No screenshots of 1.3 in the running app; owner to check on the test copy. Car Service switch sits on the POS counters page (no settings GET).
+- Flaky frontend test RolesPermissionsPage.test.tsx:204 (indeterminate checkbox) seen once under load; backend flaky pos-approvals-postgres.test.ts:173 still open.
+
 ## Mahir slice 1.2 customer record and address book — fast-forwarded to main 4f5e409
 ## What
 

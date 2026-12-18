@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dispatcher</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#aab6ff}a:hover{color:#c3cbff}
+button{font-family:inherit;cursor:pointer}
+.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.fld{height:38px;border:1px solid #343c4d;border-radius:9px;background:#0d1017;padding:0 10px;font-size:13px;color:#e7eaf2;font-family:inherit;min-width:0;box-sizing:border-box}
+.lb{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;color:#8d97ab}
+.th{text-align:left;font-size:12px;font-weight:700;color:#8d97ab;padding:10px 10px;border-bottom:1px solid #252c3a;white-space:nowrap}
+.td{padding:10px;border-bottom:1px solid #252c3a;font-size:13px;white-space:nowrap}
+</style>
+</helmet>
+<div style="min-height: 720px; box-sizing: border-box; background: #0d1017; color: #e7eaf2; font-family: Manrope, system-ui, sans-serif; font-size: 14px; display: flex; flex-direction: column">
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 16px; background: #10141d; border-bottom: 1px solid #252c3a">
+<strong style="font-size: 16px; margin-right: 14px">Counter 1</strong>
+<a href="#" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">New order</a>
+<a href="TypeLists.dc.html" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">Orders</a>
+<a href="Main.dc.html" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">Done orders</a>
+<a href="DueOrders.dc.html" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">Due orders</a>
+<a href="DineIn.dc.html" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">Dine-in</a>
+<a href="Delivery.dc.html" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">Delivery</a>
+<a href="Dispatcher.dc.html" style="padding: 8px 12px; border-radius: 8px; background: #1d2546; color: #c3cbff; font-weight: 700; text-decoration: none">Dispatcher</a>
+<a href="#" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">Riders</a>
+<span style="flex: 1"></span>
+</header>
+<main style="flex: 1; padding: 16px; display: flex; flex-direction: column; gap: 12px; max-width: 1440px; width: 100%; box-sizing: border-box">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+<h1 style="margin: 0; font-size: 22px">Dispatcher</h1>
+<span style="font-size: 13px; color: #8d97ab">Aaj average delivery: 26 min · 4 rider bahar · 2 rider wapas</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: #b4bccb">
+<span>OT = order ka waqt</span><span>RT = ready</span><span>Out = rider nikla</span><span>Del = delivered (sawal 4)</span><span>Late = kitni der</span><span>Back = rider wapas</span><span>Round = out se back</span><span>Avg = rider ki average</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">
+<sc-for list="{{ riders }}" as="r" hint-placeholder-count="3">
+<section style="background: #151a24; border: 1px solid #252c3a; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 8px"><strong style="font-size: 17px">{{ r.name }}</strong><span style="font-size: 12px; color: #8d97ab">{{ r.phone }}</span><span style="flex: 1"></span><span style="font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: {{ r.bg }}; color: {{ r.fg }}">{{ r.state }}</span></div>
+<div style="font-size: 12px; color: #b4bccb">Avg {{ r.avg }} · aaj {{ r.trips }} chakkar · paas Rs {{ r.cash }}</div>
+<sc-for list="{{ r.orders }}" as="o" hint-placeholder-count="2">
+<article style="border: 1px solid {{ o.bd }}; border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 6px; background: #10141d">
+<div style="display: flex; align-items: center; gap: 8px"><strong>{{ o.token }}</strong><span style="font-size: 12px; color: #8d97ab">#{{ o.no }}</span><span style="flex: 1"></span><span style="font-size: 13px; font-weight: 800; color: {{ o.tfg }}">{{ o.late }}</span></div>
+<div style="font-size: 13px">{{ o.cust }} · {{ o.addr }}</div>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; font-size: 11px; color: #b4bccb">
+<span>OT {{ o.ot }}</span><span>RT {{ o.rt }}</span><span>Out {{ o.out }}</span><span>Del {{ o.del }}</span><span>Back {{ o.back }}</span><span>Round {{ o.round }}</span><span>Rs {{ o.amt }}</span><span>{{ o.paid }}</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px">
+<a href="#" aria-label="Customer ko call" style="height: 32px; border-radius: 8px; border: 1px solid #343c4d; background: #1b2130; color: #e7eaf2; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; text-decoration: none">Call</a>
+<a href="#" aria-label="WhatsApp" style="height: 32px; border-radius: 8px; border: 1px solid #343c4d; background: #1b2130; color: #4fd39a; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; text-decoration: none">WhatsApp</a>
+<button style="height: 32px; border-radius: 8px; border: 1px solid #343c4d; background: #1b2130; color: #e7eaf2; font-size: 11px; font-weight: 700">Bill</button>
+<button style="height: 32px; border-radius: 8px; border: 1px dashed #f3b35a; background: #1b2130; color: #f3b35a; font-size: 11px; font-weight: 700">Delivered</button>
+<button style="height: 32px; border-radius: 8px; border: 0; background: #5566f0; color: #fff; font-size: 11px; font-weight: 700">Wapas</button>
+</div>
+</article>
+</sc-for>
+</section>
+</sc-for>
+</div>
+<section style="background: #151a24; border: 1px solid #252c3a; border-radius: 12px; padding: 12px">
+<h2 style="margin: 0 0 8px; font-size: 15px">Ready, rider ka intezar (3)</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<sc-for list="{{ waiting }}" as="w" hint-placeholder-count="3"><div style="border: 1px solid #343c4d; border-radius: 10px; padding: 8px 12px; display: flex; gap: 10px; align-items: center; font-size: 13px"><strong>{{ w.t }}</strong><span>{{ w.a }}</span><span style="color: #f3b35a; font-weight: 700">{{ w.m }}</span><button style="height: 32px; padding: 0 10px; border-radius: 8px; border: 0; background: #5566f0; color: #fff; font-weight: 700; font-size: 12px">Rider out</button></div></sc-for>
+</div>
+</section>
+<p style="margin: 0; font-size: 12px; color: #8d97ab">Call aur WhatsApp sirf phone / WhatsApp kholte hain (ERP khud message nahi bhejta). "Rider out" aur "Wapas" purane hand-over aur receipt hain. "Delivered" sirf sawal 4 ki "Haan" par banega.</p>
+
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":720}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const mk = (token,no,cust,addr,ot,rt,out,del,back,round,amt,paid,late,isLate) => ({ token,no,cust,addr,ot,rt,out,del,back,round,amt,paid,late, tfg: isLate ? '#ff7b7f' : '#4fd39a', bd: isLate ? '#5a2226' : '#252c3a' });
+    const riders = [
+      { name:'Imran', phone:'0300-2223334', state:'Bahar', bg:'#1d2546', fg:'#c3cbff', avg:'24 min', trips:6, cash:'2,800', orders:[
+        mk('D-12',1047,'Usman','Street 7, Nipa','12:40','12:58','13:01','—','—','—','1,680','Cash lena hai','22 / 25 min',false),
+        mk('D-9',1036,'Ahmed','Plot 21, Sector 11','12:20','12:41','13:01','—','—','—','1,120','Paid','11 / 40 min',false)] },
+      { name:'Asif', phone:'0301-5556667', state:'Late', bg:'#3a1517', fg:'#ff7b7f', avg:'31 min', trips:4, cash:'4,100', orders:[
+        mk('D-11',1043,'Faisal Store','Shop 3, Main Rd','12:15','12:30','12:35','12:58','—','—','4,100','Udhaar','+8 min late',true)] },
+      { name:'Kamran', phone:'0302-7778889', state:'Wapas', bg:'#10301f', fg:'#4fd39a', avg:'22 min', trips:5, cash:'0', orders:[
+        mk('D-7',1030,'Nadia','House 5, Block 2','11:50','12:05','12:08','12:24','12:36','28 min','1,450','Jama ho gaya','On time',false)] }
+    ];
+    const waiting = [['D-13','Johar','17 min'],['D-15','Gulshan','5 min'],['D-16','North','2 min']].map(d => ({ t:d[0], a:d[1], m:d[2] }));
+    return { riders, waiting };
+  }
+}
+
+</script>
+</body>
+</html>
