@@ -23,7 +23,7 @@
 4. **No duplicate code** (CONFIRMED, owner's words item 5). Each slice first looks for existing code that does the job and reuses or extends it; the review checks for duplicated logic (AGENTS.md guardrail 5).
 5. **Data safety.** Only new tables or columns; no deletion or rewrite of existing data without a separate approval (AGENTS.md guardrail 7).
 6. **Phases.** Phase 0 (preparation, no code) then Phases 1 to 12, about 90 slices. Listed in [ERP-ROADMAP.md](../engineering/ERP-ROADMAP.md) section 4a.
-7. **Parallel work.** One chat at a time, at most two, on separate parts (CONFIRMED, PKQ-101).
+7. **Parallel work.** One chat at a time, at most two, on separate parts (CONFIRMED, PKQ-101). **Update 2026-12-18:** replaced by PKQ-106: no fixed limit; as many parts at once as do not collide on files or duplicate code.
 8. **Answers** (details in OWNER-QUESTIONS.md):
    - Trial after Phases 1, 2, 4 and 5 (PKQ-88).
    - Recipe owner approval is kept; Mahir's other recipe features are added (PKQ-89).

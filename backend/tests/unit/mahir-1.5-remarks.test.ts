@@ -107,7 +107,7 @@ describe('live shapes (5.3, 5.4)', () => {
   const iso = '2026-12-18T10:00:00.123456Z';
   const card = {
     id: ID, order_id: ID, order_number: 1, token_no: 23, order_type: 'TAKEAWAY', order_reference: null, table_name: null, waiter_name: null, covers: null,
-    kitchen_remark: 'Kam mirch', department_id: ID, department_name: 'Pizza', batch_no: 1, status: 'NEW', order_done: false, sent_at: iso, ready_at: null,
+    kitchen_remark: 'Kam mirch', customer_name: 'Walk-in', taken_by_name: 'Ayesha', department_id: ID, department_name: 'Pizza', batch_no: 1, status: 'NEW', order_done: false, sent_at: iso, ready_at: null,
     cancel_alert: false, lines: [],
   };
 

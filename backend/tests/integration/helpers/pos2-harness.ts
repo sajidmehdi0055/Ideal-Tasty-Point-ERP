@@ -256,6 +256,7 @@ export function expectNoCustomerOrMoney(value: unknown, where: string) {
     else if (v !== null && typeof v === 'object') for (const [k, x] of Object.entries(v)) { keys.push(k); walk(x); }
   };
   walk(value);
-  const bad = keys.filter(k => /price|total/.test(k) || ['customer_phone', 'delivery_address', 'customer_name'].includes(k));
+  // Mahir 2.1 (PKQ-107, owner 2026-12-18 "Customer aur cashier dono"): the customer NAME may reach the kitchen; phone, address and money never.
+  const bad = keys.filter(k => /price|total/.test(k) || ['customer_phone', 'delivery_address'].includes(k));
   expect({ where, bad }).toEqual({ where, bad: [] });
 }

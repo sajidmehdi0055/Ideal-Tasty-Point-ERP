@@ -4,8 +4,9 @@
  *
  * Owner O-5 (2026-12-11), contract 3.20: a department ticket carries the token
  * and the order type (Delivery / Takeaway / Dine-in with the table) and NO
- * price, customer name, phone or address. These types have no such field, so
- * the screen cannot show one.
+ * price, phone or address. These types have no such field, so the screen
+ * cannot show one. Mahir 2.1 (PKQ-107, owner 2026-12-18 "Customer aur cashier
+ * dono"): + the customer name and the order taker's name.
  */
 
 import type { OrderType } from '../pos/order-types';
@@ -52,6 +53,9 @@ export interface KdsTicket {
   covers: number | null;
   /** Mahir 1.5 (5.3, D-6, D-7): the order's kitchen remark (every ticket of the order). Never the bill remark. */
   kitchen_remark: string | null;
+  /** Mahir 2.1 (PKQ-107): the order's customer name (null when none) and the name of the user who took the order. */
+  customer_name: string | null;
+  taken_by_name: string;
   department_id: string;
   department_name: string;
   /** batch > 1 = "Added items". */
