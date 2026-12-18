@@ -1,5 +1,25 @@
 # Handoff Archive
 
+## Mahir slice 3.2 deal wizard and choice extra amount — fast-forwarded to main d3d52e4
+
+Date: 2026-12-18. Branch `feat/mahir-3-menu` (contract a53b919 → backend a73ae26 → frontend e965a26 → main merge 47d08da → review fix 83921f2 → main merges d3a1095 / d3d52e4; migration renumbered twice to 202612310010). Authority: ERP-ROADMAP 4a Phase 3; PKQ-109. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310010_deal_option_extra.sql (+Down, refuses with an extra, an option history row or a priced deal-part line; restores every function and check exactly), grants; deal create / PUT deal-parts accept `options: [{size_id, extra_price}]` (old option_size_ids kept); cart.ts part price; pos_guard_discount / pos_guard_cancellation_line and discount-write / cancel-write value deal parts' extras; prices DEAL_OPTION target; tests unit mahir-3.2-deal-extra (9), integration mahir-3.2-deal-extra-postgres (18).
+- Frontend: DealWizard.tsx, item-form-shared.tsx (shared header / sections of the item form and the wizard), lib/leave-guard.tsx (also used by RolesPermissionsPage), PartsEditor extra column, cart.ts / DealSheet / drafts / repeat-order, Receipts and OrderDetail "+Rs", PricesPage "Deal options"; tests DealWizard, Mahir32DealExtra.
+- Merge fixes: migration-list tests, mahir-5.1 and mahir-1.7 Down tests roll later slices back first (1.7 shape test uses migrations up to 1.7).
+
+## Verification and review
+
+Node 24, disposable PostgreSQL 16. Separate QA PASS WITH NOTES and Security PASS WITH NOTES on 47d08da (money probes: deal × 2 with split choices + add-on = 6420, discount base 6270, cancellation 6270, day totals; 4 mutation checks killed); QA note 5 (reactivating a priced option without menu.price) fixed in 83921f2; combined re-check PASS on d3a1095 and again after the 1.7 merge on d3d52e4: backend unit 1219, integration full 906/906, frontend 1649/1649, builds, DATABASE.md / ERROR-CODES.md regenerated and identical. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- OWNER CARD OPEN (asked 2026-12-18 in thread "Build Mahir-style menu setup (Phase 3)", record as the next free PKQ when answered): "Deal cancel ho to us ke items ke add-ons bhi wapas hon?" — today a deal part's add-ons are not in the deal's cancellation value or deal discount base (POS-5 "part valued 0"), so a cancelled deal / fully cancelled order keeps them owing (safe direction: never over-refunds). Fix if yes: pos_guard_cancellation_line, pos_guard_discount, cancel-write.ts, dealValue() in pos5-sql.ts.
+- MINOR: day report R4 items shows deal parts by quantity only (extras only in totals). MINOR: an extra changed between menu read and insert may surface as a general error rather than 409 (DB check). NOTE: Prices page DEAL_OPTION needs menu.price only (like sizes). NOTE: mahir-1.7 Down test bound '202612300030' must move if a migration is numbered between.
+- No running-app screenshots of 3.2 yet; owner to check on the test copy (needs migrations up to 202612310010 there, owner approval).
+
 ## Mahir slice 1.7 Quick Order, Send & Print, Cash & Send — fast-forwarded to main 71065d2
 
 Date: 2026-12-18. Branch `feat/mahir-1.7-place-order` (+ `-fe`, `-fe2`). Authority: ERP-ROADMAP 4a 1.7, PKQ-113. Main merged in four times (menu 3.1, recipes 5.1, order lists A and B); migration renumbered each time, last 202612300020.
