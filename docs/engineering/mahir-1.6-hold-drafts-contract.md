@@ -248,7 +248,7 @@ The code touches no amount, payment, bill, credit, discount, cancel, refund, shi
 
 ## 11. Open questions (for the Master → owner)
 
-**PKQ-63** (asked now on a card). Built to option 1, "Har counter ke apne, din band par khatam". What changes with the other answers:
+**PKQ-63** — **CONFIRMED 2026-12-18: option 1** "Har counter ke apne, din band par khatam" (picked on the card). Built to option 1, "Har counter ke apne, din band par khatam". What changes with the other answers:
 - **Option 2, "Sab counters par sab ke"**: no database change. API: the list drops `pos_counter_id` (every `pos.order.create` holder sees the branch's open drafts; `all=true` and its `pos.shift.manage` check go); resume / discard drop the `DRAFT_OTHER_COUNTER` check (the order is then sent from the resuming counter); the limit of 20 becomes per branch or stays per counter (Master asks with the change); the live signal becomes one branch row (`entity_key 'BRANCH'`) or the Counter sums the counter rows; the header count = the branch total; the window shows the counter name on every row. About half a day.
 - **Option 3, "Har counter ke apne, agle din tak rahen"**: the guard (4.2) and the EXPIRED rule change from "its day is CLOSED" to "its day **and the next business day** are closed" (a draft held today can be resumed tomorrow and ends at tomorrow's close); hold still needs an open day; the list and count read "OPEN and not yet expired by that rule"; the limit counts drafts of both days. One migration function and one SQL condition change; no table change; day close still untouched. About half a day.
 If PKQ-63 is answered before code starts, the engineer builds that answer directly.
