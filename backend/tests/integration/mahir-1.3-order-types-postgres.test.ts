@@ -125,10 +125,13 @@ describe('the reference on every type and every read (D-9; contract 6.4)', () =>
 });
 
 describe('Market Delivery through the existing credit path (PKQ-104; contract 6.1, 6.2, 7)', () => {
-  it('plain send 422; no customer 422; customer without credit 409 CREDIT_NOT_ALLOWED; cash / card / other customer 422', async () => {
+  it('plain send 201 unpaid (1.7 Q-2); no customer 422; customer without credit 409 CREDIT_NOT_ALLOWED; cash / card / other customer 422', async () => {
     const shop = await customer();
+    // Mahir 1.7 (contract 13 Q-2, PKQ-109) replaced D-6: the plain send of a Market Delivery order is accepted, unpaid.
+    // It is received on credit at once, so the 1.3 Down check at the end of this file still meets only 1.3's own refusal.
     const plain = await createOrder('Cashier', marketOrder(shop.id));
-    expect([plain.statusCode, plain.json().error]).toEqual([422, 'MARKET_DELIVERY_CREDIT_ONLY']);
+    expect([plain.statusCode, plain.json().payment_state]).toEqual([201, 'UNPAID']);
+    expect((await f.payLater('Cashier', plain.json().id, creditPlan(shop.id))).statusCode).toBe(201);
     const noCustomer = await f.payAndSend('Cashier', marketOrder(undefined, { customer_name: 'Shop', customer_phone: '0300 1234567' }), f.payment('900.00', [f.cash('900.00')]));
     expect([noCustomer.statusCode, noCustomer.json().error]).toEqual([422, 'CUSTOMER_REQUIRED']);
     const noCredit = await f.payAndSend('Cashier', marketOrder(f.deliveryCustomer()), creditPlan(f.deliveryCustomer()));
@@ -139,7 +142,8 @@ describe('Market Delivery through the existing credit path (PKQ-104; contract 6.
       const response = await f.payAndSend('Cashier', marketOrder(shop.id), pay);
       expect([response.statusCode, response.json().error]).toEqual([422, 'MARKET_DELIVERY_CREDIT_ONLY']);
     }
-    expect(await h.count(`SELECT count(*) AS n FROM pos_order WHERE order_type = 'MARKET_DELIVERY'`)).toBe(0);
+    // Only the plain send above made an order (1.7 Q-2); none of the refusals did.
+    expect(await h.count(`SELECT count(*) AS n FROM pos_order WHERE order_type = 'MARKET_DELIVERY'`)).toBe(1);
   });
 
   it('within the limit: paid by one CREDIT part with the ledger CHARGE; receipt with phone, address, charge; rider owes nothing', async () => {
@@ -297,11 +301,14 @@ describe('database guards and grants (contract 3)', () => {
       ['MARKET_DELIVERY', 'CAR_SERVICE'])).rows[0]).toEqual({ a: true, b: false, c: false });
   });
 
-  it('a Market Delivery order is committed only with its bill or a pending credit request (deferred)', async () => {
+  // Mahir 1.7 (contract 13 Q-2, PKQ-109) replaced D-6: 202612280005 dropped the deferred check, so an unpaid Market
+  // Delivery order commits; the other 1.3 guards (customer, credit-allowed, bill, hand-over) stay and are tested here.
+  it('a Market Delivery order commits without its bill (the deferred check of D-6 is gone, 1.7 Q-2)', async () => {
+    // The order's other deferred checks (lines, bill) are not this one's subject: the insert passes every immediate guard
+    // and the deferred check it used to meet no longer exists.
+    expect(await insert(md())).toBeNull();
     expect(await insert(md(), c => c.query('SET CONSTRAINTS pos_order_market_delivery_sent IMMEDIATE')))
-      .toMatch(/Market Delivery order is sent with its bill on credit/);
-    // A Takeaway / Delivery order is not touched by it.
-    expect(await insert({}, c => c.query('SET CONSTRAINTS pos_order_market_delivery_sent IMMEDIATE'))).toBeNull();
+      .toMatch(/constraint "pos_order_market_delivery_sent" does not exist/);
   });
 
   it('a Market Delivery bill and credit request: one CREDIT part for the order\'s customer only (the earlier guards set aside)', async () => {

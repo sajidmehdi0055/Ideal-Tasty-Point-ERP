@@ -5,7 +5,7 @@ import type { AuthContext } from '../../src/auth/context.js';
 import { AppError } from '../../src/errors.js';
 import type { PosOrderRepository } from '../../src/pos/application/order-repository.js';
 import { kdsTicketLiveFields, posOrderLiveFields } from '../../src/pos/domain/order-live.js';
-import { createOrderSchema, refuseUnpaidMarketDelivery, requireDeliveryCustomer, settingsSchema } from '../../src/pos/domain/order-schemas.js';
+import { createOrderSchema, requireDeliveryCustomer, settingsSchema } from '../../src/pos/domain/order-schemas.js';
 import { assertMarketDeliveryPlan, DELIVERY_LIKE_TYPES, isDeliveryLike, ORDER_TYPES } from '../../src/pos/domain/order-types.js';
 import { parsePayAndSend } from '../../src/pos/domain/pay-schemas.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
@@ -112,10 +112,9 @@ describe('Market Delivery plan (contract 6.1, 6.2, 7.1; PKQ-104, Q-1 default)', 
     }
   });
 
-  it('a Market Delivery order without bill (plain send): 422; Pay & Send parses it', () => {
-    const parsed = requireDeliveryCustomer(createOrderSchema.parse(order(market)));
-    expect(thrown(() => refuseUnpaidMarketDelivery(parsed))).toMatchObject({ status: 422, code: 'MARKET_DELIVERY_CREDIT_ONLY' });
-    expect(refuseUnpaidMarketDelivery(createOrderSchema.parse(order({}))).order_type).toBe('TAKEAWAY');
+  // Mahir 1.7 (contract 13 Q-2, PKQ-109) replaced D-6: the plain send of a Market Delivery order is no longer refused.
+  it('a Market Delivery order without bill (plain send) parses with its customer; Pay & Send parses it', () => {
+    expect(requireDeliveryCustomer(createOrderSchema.parse(order(market))).order_type).toBe('MARKET_DELIVERY');
     expect(parsePayAndSend({ ...order(market), payment: { expected_bill_total: '150', parts: [] } }).order.order_type).toBe('MARKET_DELIVERY');
   });
 });
@@ -166,11 +165,17 @@ describe('create order body for the new types (contract 6.1, D-2, D-7, D-9)', ()
 });
 
 describe('routes (contract 6.1, 6.3)', () => {
-  it('POST /api/pos/orders with Market Delivery: 422 before the repository', async () => {
+  // Mahir 1.7 (contract 13 Q-2, PKQ-109) replaced D-6: a Market Delivery order is sent unpaid through the repository;
+  // without its customer it is still 422 CUSTOMER_REQUIRED before the repository.
+  it('POST /api/pos/orders with Market Delivery: reaches the repository; without a customer 422 before it', async () => {
     const { app, calls } = setup(ctx('OWNER'));
-    const response = await app.inject({ method: 'POST', url: '/api/pos/orders', headers: { 'idempotency-key': 'k-md-1' }, payload: order(market) });
-    expect([response.statusCode, response.json().error]).toEqual([422, 'MARKET_DELIVERY_CREDIT_ONLY']);
+    const noCustomer = await app.inject({ method: 'POST', url: '/api/pos/orders', headers: { 'idempotency-key': 'k-md-0' },
+      payload: order({ ...market, customer_id: undefined, customer_name: 'Shop', customer_phone: '0300 1234567' }) });
+    expect([noCustomer.statusCode, noCustomer.json().error]).toEqual([422, 'CUSTOMER_REQUIRED']);
     expect(calls).toEqual([]);
+    await app.inject({ method: 'POST', url: '/api/pos/orders', headers: { 'idempotency-key': 'k-md-1' }, payload: order(market) });
+    expect(calls.map(c => [c.method, (c.args[0] as { order_type: string }).order_type])).toEqual([['createOrder', 'MARKET_DELIVERY']]);
+    calls.splice(0);
     const carNoRef = await app.inject({ method: 'POST', url: '/api/pos/orders', headers: { 'idempotency-key': 'k-car-1' }, payload: car(undefined) });
     expect([carNoRef.statusCode, carNoRef.json().error]).toEqual([400, 'VALIDATION_ERROR']);
     expect(calls).toEqual([]);

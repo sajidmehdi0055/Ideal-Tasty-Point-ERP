@@ -182,17 +182,6 @@ export function requireDeliveryCustomer(input: CreateOrderInput): CreateOrderInp
   return input;
 }
 
-/**
- * PKQ-104 (Mahir 1.3 contract 6.1, D-6): a Market Delivery order is sent only with its bill on credit (Pay & Send),
- * never by "Send to kitchen" (POST /api/pos/orders); 422 otherwise.
- */
-export function refuseUnpaidMarketDelivery(input: CreateOrderInput): CreateOrderInput {
-  if (input.order_type === 'MARKET_DELIVERY') {
-    throw new AppError(422, 'MARKET_DELIVERY_CREDIT_ONLY', "A Market Delivery order is sent with its bill on the customer's credit (Pay & Send)");
-  }
-  return input;
-}
-
 export const addLinesSchema = z.object({
   menu_version: z.string().regex(/^[0-9]{1,19}$/, 'menu_version: the selling menu version'),
   expected_batch_total: shownMoney,
