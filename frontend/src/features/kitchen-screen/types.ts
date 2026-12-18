@@ -50,6 +50,8 @@ export interface KdsTicket {
   /** Mahir 1.4 (5.4, D-8): the dine-in order's waiter and covers (no money, no customer). */
   waiter_name: string | null;
   covers: number | null;
+  /** Mahir 1.5 (5.3, D-6, D-7): the order's kitchen remark (every ticket of the order). Never the bill remark. */
+  kitchen_remark: string | null;
   department_id: string;
   department_name: string;
   /** batch > 1 = "Added items". */

@@ -73,6 +73,7 @@ import { CloseDayDialog, useStartDay } from './DayDialogs';
 import { DealSheet, type DealChoice } from './DealSheet';
 import { useHandOver } from './HandOver';
 import { ItemSheet, type ItemChoice } from './ItemSheet';
+import { NO_REMARKS, RemarksDialog, type CartRemarks } from './RemarksDialog';
 import { OrderBoard, type BoardTab } from './OrderBoard';
 import { OrderDetail } from './OrderDetail';
 import { OrderHistory } from './OrderHistory';
@@ -242,6 +243,9 @@ function PosScreen() {
   /** Mahir 1.4 (D-6, F-7): adding to a dine-in order: its waiter and covers, prefilled from the order; only changes are sent. */
   const [addFields, setAddFields] = useState<{ waiterId: string; covers: string }>({ waiterId: '', covers: '' });
   const [addErrors, setAddErrors] = useState<Pick<CustomerErrors, 'waiterId' | 'covers'>>({});
+  /** Mahir 1.5 (F-7): the new order's kitchen and bill remarks (sent with it, never changed after); the Remarks window. */
+  const [remarks, setRemarks] = useState<CartRemarks>(NO_REMARKS);
+  const [remarksOpen, setRemarksOpen] = useState(false);
   /** The key of the current cart (11.7): made at the first Send, kept while the cart and its body are unchanged. */
   const keyRef = useRef<{ key: string; body: string } | null>(null);
 
@@ -405,6 +409,7 @@ function PosScreen() {
     setCartDiscount(null);
     setCounterCustomer(null);
     setRepeatNotice(null);
+    setRemarks(NO_REMARKS);
     keyRef.current = null;
   }
 
@@ -543,6 +548,8 @@ function PosScreen() {
     const saved = orderType !== 'DINE_IN' && customer.customerId ? customer.customerId : null;
     const reference = (customer.reference ?? '').trim();
     const covers = coversValue(customer.covers ?? '');
+    const kitchenRemark = remarks.kitchen.trim();
+    const billRemark = remarks.bill.trim();
     return {
       pos_counter_id: counter.id,
       order_type: orderType,
@@ -556,6 +563,9 @@ function PosScreen() {
       ...(isDeliveryLike(orderType) ? { delivery_address: customer.address.trim() } : {}),
       // Mahir 1.3 (6.1, D-9): the Reference / Token / Car no.
       ...(reference ? { order_reference: reference } : {}),
+      // Mahir 1.5 (5.2, F-7): the order remarks, each only when set.
+      ...(kitchenRemark ? { kitchen_remark: kitchenRemark } : {}),
+      ...(billRemark ? { bill_remark: billRemark } : {}),
       // POS-4 (6.4): the area, its charge as shown, and the cashier's change of it (PKQ-41).
       ...(isDeliveryLike(orderType) && cartArea
         ? {
@@ -836,6 +846,11 @@ function PosScreen() {
           notice={repeatNotice ? { text: repeatNotice, onDismiss: () => setRepeatNotice(null) } : null}
           carServiceEnabled={liveStart.car_service_enabled === true}
           marketCredit={cartCredit}
+          remarks={
+            mode.kind === 'ADD'
+              ? { kitchen: mode.order.kitchen_remark ?? '', bill: mode.order.bill_remark ?? '', onOpen: () => setRemarksOpen(true) }
+              : { ...remarks, onOpen: () => setRemarksOpen(true) }
+          }
         />
       </div>
     );
@@ -1082,6 +1097,7 @@ function PosScreen() {
           <DealSheet
             deal={sheet.item}
             index={index}
+            notes={liveStart.ready_notes ?? []}
             initial={sheetInitialDeal(entries, sheet.editKey)}
             onClose={() => setSheet(null)}
             onAdd={choice => {
@@ -1093,6 +1109,7 @@ function PosScreen() {
           <ItemSheet
             item={sheet.item}
             index={index}
+            notes={liveStart.ready_notes ?? []}
             initial={sheetInitialItem(entries, sheet.editKey)}
             onClose={() => setSheet(null)}
             onAdd={choice => {
@@ -1101,6 +1118,20 @@ function PosScreen() {
             }}
           />
         )
+      ) : null}
+
+      {remarksOpen ? (
+        <RemarksDialog
+          initial={mode.kind === 'ADD' ? { kitchen: mode.order.kitchen_remark ?? '', bill: mode.order.bill_remark ?? '' } : remarks}
+          notes={liveStart.ready_notes ?? []}
+          readOnly={mode.kind === 'ADD'}
+          onClose={() => setRemarksOpen(false)}
+          onSave={saved => {
+            setRemarks(saved);
+            setRemarksOpen(false);
+            touched();
+          }}
+        />
       ) : null}
 
       {detailId ? (

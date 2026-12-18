@@ -13,7 +13,8 @@ import { useBoardMeta, useCardView } from './use-kds-board';
  * order type, the order number small, "Added items" for a later batch, a
  * timer from `sent_at` on the server clock, red header once late. Lines:
  * quantity × name — Urdu large when present, English below — size (not
- * "Regular"), deal and part, add-ons, instruction in a yellow box. No prices
+ * "Regular"), deal and part, add-ons, instruction in a yellow box ("Remarks: …",
+ * Mahir 1.5; the order's kitchen remark in the same box under the header). No prices
  * and no customer data: the ticket type has none (owner O-5).
  *
  * Subscribes to its own ticket only: an event for another ticket never
@@ -56,6 +57,11 @@ function isRegular(size: string): boolean {
   return size.trim().toLowerCase() === 'regular';
 }
 
+/** Mahir 1.5 (design): the label of a kitchen remark ("Remarks: Kam mirch"). */
+const REMARKS_LABEL = 'Remarks';
+/** The yellow box of a kitchen remark (a line's own, and the order's at the top of the card). */
+const REMARK_BOX = 'mt-1 rounded-control border-2 border-warning-600 bg-warning-50 px-2 py-1 text-[20px] font-bold text-warning-700';
+
 function LineBody({ line }: { line: CardLine }) {
   const deal = line.kind === 'DEAL_PART' && (line.deal_name || line.part_label)
     ? [line.deal_name, line.part_label].filter(Boolean).join(' · ')
@@ -84,8 +90,9 @@ function LineBody({ line }: { line: CardLine }) {
         </span>
       ))}
       {line.instruction ? (
-        <span className="mt-1 rounded-control border-2 border-warning-600 bg-warning-50 px-2 py-1 text-[20px] font-bold text-warning-700">
-          {line.instruction}
+        // Mahir 1.5 (F-10, design): "Remarks: Kam mirch" under the line.
+        <span className={REMARK_BOX} data-testid="line-remark">
+          {REMARKS_LABEL}: {line.instruction}
         </span>
       ) : null}
     </span>
@@ -251,6 +258,12 @@ function TicketCardImpl({
           </p>
         ) : null}
       </header>
+      {ticket.kitchen_remark ? (
+        // Mahir 1.5 (D-6, F-10): the order's kitchen remark on every ticket of the order (never the bill remark).
+        <p className={`${REMARK_BOX} mx-2`} data-testid="ticket-kitchen-remark">
+          {REMARKS_LABEL}: {ticket.kitchen_remark}
+        </p>
+      ) : null}
       {ticket.cancel_alert ? (
         <div role="alert" className="flex items-center gap-2 bg-danger-solid px-3 py-2 text-on-action" data-testid="cancel-band">
           <span className="min-w-0 flex-1 text-[20px] font-extrabold leading-tight">

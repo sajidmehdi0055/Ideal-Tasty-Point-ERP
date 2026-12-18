@@ -53,6 +53,7 @@ export function kdsTicket(overrides: Partial<KdsTicket> = {}): KdsTicket {
     order_reference: null,
     waiter_name: null,
     covers: null,
+    kitchen_remark: null,
     department_id: PIZZA.id,
     department_name: PIZZA.name,
     batch_no: 1,

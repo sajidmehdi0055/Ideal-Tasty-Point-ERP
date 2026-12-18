@@ -62,6 +62,8 @@ const DUPLICATE: Record<string, string> = {
   DUPLICATE_RIDER_NAME: 'A rider with this name already exists',
   // Mahir 1.4 (contract 5.5): its own Roman Urdu text in WAITER_TEXT.
   DUPLICATE_WAITER_NAME: 'Is naam ka waiter pehle se hai',
+  // Mahir 1.5 (contract 5.5): its own Roman Urdu text in READY_NOTE_TEXT.
+  DUPLICATE_READY_NOTE_NAME: 'Yeh note pehle se list mein hai',
 };
 
 /** Mahir 1.4 (mahir-1.4-waiter-covers-contract.md 5.5): the Counter's Roman Urdu messages of the waiter codes. */
@@ -74,6 +76,35 @@ export const WAITER_TEXT: Record<string, string> = {
 
 /** Mahir 1.4 (5.5): covers outside 1 … 99. */
 export const COVERS_RANGE_MESSAGE = 'Mehman 1 se 99 tak likhein.';
+
+/** Mahir 1.5 (mahir-1.5-remarks-contract.md 5.5): the Roman Urdu messages of the ready-note codes. */
+export const READY_NOTE_TEXT: Record<string, string> = {
+  POS_READY_NOTE_NOT_FOUND: 'Note nahi mila; list dobara kholein.',
+  DUPLICATE_READY_NOTE_NAME: 'Yeh note pehle se list mein hai.',
+};
+
+/** Mahir 1.5 (5.5): a kitchen or bill remark longer than 140 characters or with refused characters. */
+export const REMARK_TEXT_MESSAGE = 'Remarks 140 huroof tak, aik line mein.';
+/** Mahir 1.5 (F-4): a ready note that would make the remark longer than 140 characters. */
+export const REMARK_TOO_LONG = 'Remarks 140 huroof tak.';
+
+/** Mahir 1.5 (F-5, F-6, F-7): the Counter's Remarks window and cart texts (Roman Urdu, approved Counter design). */
+export const REMARKS_TEXT = {
+  button: 'Remarks',
+  title: 'Remarks',
+  kitchenLabel: 'Kitchen remarks (poore order ke liye, kitchen screen aur slip par)',
+  billLabel: 'Bill remarks (sirf bill par, kitchen ko nahi jata)',
+  hint: "Kisi item ka apna note item kholte waqt likhein. Order bhejne ke baad remarks nahi badalte.",
+  privacy: 'Sirf khane ki hidayat; customer ka naam / phone na likhein.',
+  save: 'Remarks save karein',
+  cancel: 'Cancel',
+  close: 'Band karein',
+  fixed: 'Bhejne ke baad remarks nahi badalte',
+  none: 'Koi remarks nahi',
+  kitchenShort: 'Kitchen',
+  billShort: 'Bill',
+  set: 'remarks lagay hain',
+} as const;
 
 const INACTIVE: Record<string, string> = {
   DEPARTMENT_INACTIVE: 'The chosen department is switched off. Choose an active department, or switch it on first.',
@@ -118,6 +149,10 @@ export function describePosError(error: unknown): string {
   const waiter = WAITER_TEXT[error.code];
   if (waiter) return `${waiter} ${suffix}`;
   if (error.code === 'VALIDATION_ERROR' && error.issues?.[0]?.path.includes('covers')) return `${COVERS_RANGE_MESSAGE} ${suffix}`;
+  const readyNote = READY_NOTE_TEXT[error.code];
+  if (readyNote) return `${readyNote} ${suffix}`;
+  const remarkPath = error.issues?.[0]?.path;
+  if (error.code === 'VALIDATION_ERROR' && (remarkPath?.includes('kitchen_remark') || remarkPath?.includes('bill_remark'))) return `${REMARK_TEXT_MESSAGE} ${suffix}`;
   const notFound = NOT_FOUND[error.code];
   if (notFound) return `${notFound} Reload the page. ${suffix}`;
   const duplicate = DUPLICATE[error.code];

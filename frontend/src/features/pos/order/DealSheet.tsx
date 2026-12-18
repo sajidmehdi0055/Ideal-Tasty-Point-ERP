@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Badge, Button, Modal } from '../../../design-system/components';
 import { formatMoney, fromPaisa, toPaisa } from '../money';
-import type { SellingDealPart, SellingItem } from '../types';
+import type { ReadyNote, SellingDealPart, SellingItem } from '../types';
 import {
   ADDONS_PER_LINE_MAX,
   dealPrice,
@@ -69,16 +69,20 @@ function fromEntries(entries: readonly CartDealPartEntry[]): Choices {
  * until the chosen quantity = part quantity × deal quantity (a choice may be
  * split, e.g. 3 Pepsi + 1 7up for 2 deals, O-8); optional add-ons and an
  * instruction per chosen option. "Add" is enabled only when every part adds up.
+ * Mahir 1.5 (F-3): each instruction offers the active ready notes as tap buttons.
  */
 export function DealSheet({
   deal,
   index,
+  notes = [],
   initial,
   onAdd,
   onClose,
 }: {
   deal: SellingItem;
   index: MenuIndex;
+  /** Mahir 1.5 (5.1): the active ready notes (start data). */
+  notes?: readonly ReadyNote[];
   initial?: DealChoice | undefined;
   onAdd: (choice: DealChoice) => void;
   onClose: () => void;
@@ -226,6 +230,7 @@ export function DealSheet({
                         value={state.instruction}
                         onChange={value => update(part.id, option.size_id, { instruction: value })}
                         error={instructionError(state.instruction)}
+                        notes={notes}
                       />
                     ) : null}
                   </div>
