@@ -7249,6 +7249,7 @@ Bodies are in the migration files.
 | `inventory_guard_stock_requisition_update` |  | `trigger` | plpgsql |
 | `inventory_guard_stock_transfer_update` |  | `trigger` | plpgsql |
 | `inventory_is_into_kitchen` | `p_from_id uuid, p_to_id uuid` | `boolean` | sql |
+| `inventory_item_in_transit` | `p_item_id uuid` | `numeric` | sql |
 | `inventory_kitchen_of` | `p_location_id uuid` | `uuid` | sql |
 | `inventory_lock_requisition_for_transfer_cancel` |  | `trigger` | plpgsql |
 | `inventory_preserve_generic_identity` |  | `trigger` | plpgsql |

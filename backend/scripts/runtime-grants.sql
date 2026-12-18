@@ -459,3 +459,5 @@ GRANT INSERT (item_id, branch_id, avg_cost, last_history_id), UPDATE (avg_cost, 
 GRANT INSERT (id, branch_id, item_id, source, goods_receipt_line_id, purchase_record_id, stock_before, avg_before, quantity, line_value,
   avg_after, actor_id) ON item_cost_history TO :"runtime_role";
 GRANT INSERT (item_id, branch_id, below_alert), UPDATE (below_alert, changed_at) ON item_stock_alert TO :"runtime_role";
+-- Branch stock (D-1, D-13) adds the open in-transit quantity through this one function.
+GRANT EXECUTE ON FUNCTION inventory_item_in_transit(uuid) TO :"runtime_role";

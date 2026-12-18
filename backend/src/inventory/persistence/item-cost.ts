@@ -23,8 +23,8 @@ export async function lockItemCosts(client: Db, itemIds: readonly string[]): Pro
 
 /**
  * D-2 / D-3 for one receipt line, after its movement and line are written (under lockItemCosts):
- * old stock = the item's branch stock before this line's movement (all locations; earlier lines of the same
- * receipt included); old stock ≤ 0 → new avg = the line's unit rate (pack_quantity × rate ÷ base_quantity);
+ * old stock = the item's branch stock before this line's movement (all locations plus goods in transit between
+ * them, SQL inventory_item_in_transit; earlier lines of the same receipt included); old stock ≤ 0 → new avg = the line's unit rate (pack_quantity × rate ÷ base_quantity);
  * otherwise new avg = round((old stock × old avg + pack_quantity × rate) ÷ (old stock + base_quantity), 6), where
  * an unknown old avg is the default price, else the line's unit rate. Writes one RECEIPT history row and the
  * current row. Never refuses: a failure is an error and rolls the receipt back.
@@ -33,7 +33,8 @@ export async function applyReceiptLineCost(client: Db, auth: AuthContext, line: 
   const history = await client.query<{ id: string; branch_id: string; avg_after: string }>(
     `WITH facts AS (
        SELECT im.branch_id, im.default_price, ic.avg_cost AS avg_before,
-              (SELECT COALESCE(sum(sm.quantity_delta), 0) FROM stock_movement sm WHERE sm.item_id = im.id AND sm.id <> $2) AS stock_before,
+              (SELECT COALESCE(sum(sm.quantity_delta), 0) FROM stock_movement sm WHERE sm.item_id = im.id AND sm.id <> $2)
+                + inventory_item_in_transit(im.id) AS stock_before,
               $3::numeric AS pack_quantity, $4::numeric AS rate, $5::numeric AS base_quantity
        FROM item_master im LEFT JOIN item_cost ic ON ic.item_id = im.id
        WHERE im.id = $1 AND im.branch_id = $6
@@ -75,7 +76,8 @@ export function storeLocationsSql(branch: string): string {
  * The levels CTEs (contract 3 "Levels SQL"). Expects a preceding CTE `base` with the columns id, alert_qty,
  * reorder_qty, max_qty and default_price of the items wanted (one branch: `branch`, a SQL parameter), and adds
  * the CTE `levels` with one row per base item:
- * item_id, store_stock, branch_stock, status, suggested_qty (D-6, D-7), last_rate, min_rate, max_rate,
+ * item_id, store_stock (physical store locations only; goods in transit are in no location), branch_stock (all
+ * locations plus goods in transit, SQL inventory_item_in_transit), status, suggested_qty (D-6, D-7), last_rate, min_rate, max_rate,
  * last_purchase_date, last_purchase_record_id (D-5: per base unit, all purchase records of the item; the receipt
  * line's snapshot factor, else the pack's current one), avg_cost, cost_source, unit_cost, stock_value (D-13:
  * branch stock × (avg, else default price), rounded to 2 decimals; NULL for negative stock or no price).
@@ -100,7 +102,8 @@ export function itemLevelsCtes(branch: string): string {
     ORDER BY item_id, purchase_date DESC, created_at DESC, id DESC),
   levels_raw AS (
     SELECT b.id AS item_id, b.alert_qty, b.reorder_qty, b.max_qty,
-           round(COALESCE(s.store_stock, 0), 6) AS store_stock, round(COALESCE(s.branch_stock, 0), 6) AS branch_stock,
+           round(COALESCE(s.store_stock, 0), 6) AS store_stock,
+           round(COALESCE(s.branch_stock, 0) + inventory_item_in_transit(b.id), 6) AS branch_stock,
            lb.unit_rate AS last_rate, rr.min_rate, rr.max_rate, lb.purchase_date AS last_purchase_date, lb.id AS last_purchase_record_id,
            ic.avg_cost, COALESCE(ic.avg_cost, b.default_price) AS unit_cost,
            CASE WHEN ic.avg_cost IS NOT NULL THEN 'AVERAGE' WHEN b.default_price IS NOT NULL THEN 'DEFAULT' END AS cost_source

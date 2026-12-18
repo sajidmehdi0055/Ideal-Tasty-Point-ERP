@@ -138,9 +138,21 @@ FOR EACH ROW EXECUTE FUNCTION inventory_reject_history_mutation();
 CREATE TRIGGER item_cost_no_truncate BEFORE TRUNCATE ON item_cost
 FOR EACH STATEMENT EXECUTE FUNCTION inventory_reject_history_mutation();
 
+-- Open in-transit quantity of an item (D-1, D-13: branch stock includes goods in transit between locations), in its
+-- base unit: the sent quantity of every line of a transfer still SENT. Exact: a settlement (receive with variance or
+-- excess, or cancel) exists only together with the final status RECEIVED / CANCELLED (S-07, ADR-0018), so a SENT
+-- line is wholly in transit and a settled one not at all. The single definition, used by the receipt costing, the
+-- levels query (branch stock and stock value) and the start rows below.
+CREATE FUNCTION inventory_item_in_transit(p_item_id uuid) RETURNS numeric LANGUAGE sql STABLE AS $$
+  SELECT COALESCE(sum(l.sent_quantity), 0) FROM stock_transfer_line l
+  JOIN stock_transfer t ON t.id = l.stock_transfer_id
+  WHERE l.item_id = p_item_id AND t.status = 'SENT'
+$$;
+REVOKE ALL ON FUNCTION inventory_item_in_transit(uuid) FROM PUBLIC;
+
 -- Start rows (D-4): avg = the latest purchase record's rate / pack factor (the receipt line's snapshot factor;
 -- for a standalone record the pack's current factor); latest = purchase_date, created_at, id, newest first.
--- stock_before = the item's branch stock now (information). A rate that rounds to 0 at 6 decimals gets no
+-- stock_before = the item's branch stock now, in transit included (information). A rate that rounds to 0 at 6 decimals gets no
 -- start row (the item shows "No price" until a receipt or a default price).
 WITH latest AS (
   SELECT DISTINCT ON (pr.item_id) pr.item_id, pr.id AS purchase_record_id, im.branch_id,
@@ -153,7 +165,8 @@ WITH latest AS (
 )
 INSERT INTO item_cost_history (id, branch_id, item_id, source, purchase_record_id, stock_before, avg_after)
 SELECT gen_random_uuid(), latest.branch_id, latest.item_id, 'START', latest.purchase_record_id,
-       (SELECT COALESCE(sum(sm.quantity_delta), 0) FROM stock_movement sm WHERE sm.item_id = latest.item_id),
+       (SELECT COALESCE(sum(sm.quantity_delta), 0) FROM stock_movement sm WHERE sm.item_id = latest.item_id)
+         + inventory_item_in_transit(latest.item_id),
        latest.unit_rate
 FROM latest WHERE latest.unit_rate > 0;
 INSERT INTO item_cost (item_id, branch_id, avg_cost, last_history_id)
@@ -221,6 +234,7 @@ DROP TABLE item_cost;
 DROP FUNCTION inventory_guard_item_cost();
 DROP TABLE item_cost_history;
 DROP FUNCTION inventory_guard_item_cost_history();
+DROP FUNCTION inventory_item_in_transit(uuid);
 DROP INDEX item_master_category_idx;
 ALTER TABLE item_master
   DROP CONSTRAINT item_master_levels_order,

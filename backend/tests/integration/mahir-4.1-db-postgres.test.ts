@@ -80,6 +80,15 @@ describe('upgrade from main\'s head, START rows, re-run, Down (real PostgreSQL)'
         base_quantity, rate, purchase_record_id, stock_movement_id) VALUES ($1, $2, 1, $3, $4, $5, 1, 10, 10, 500, $6, $7)`,
       [ids.line1, receipt, ids.i1, GENERIC, ids.p1, ids.pr1, movement]);
       await c.query(`UPDATE pack_variant SET conversion_factor = 20 WHERE id = $1`, [ids.p1]);
+      // I1: 4 kg sent to a kitchen, not yet received (in transit): the store has 6, the branch still owns 10.
+      const kitchen = randomUUID();
+      const transfer = randomUUID();
+      const out = randomUUID();
+      await c.query(`INSERT INTO stock_location (id, branch_id, name, location_type) VALUES ($1, 'branch-a', 'Kitchen', 'KITCHEN')`, [kitchen]);
+      await c.query(`INSERT INTO stock_transfer (id, from_location_id, to_location_id) VALUES ($1, $2, $3)`, [transfer, ids.store, kitchen]);
+      await c.query(`INSERT INTO stock_movement (id, item_id, location_id, movement_type, quantity_delta) VALUES ($1, $2, $3, 'TRANSFER_OUT', -4)`, [out, ids.i1, ids.store]);
+      await c.query(`INSERT INTO stock_transfer_line (id, stock_transfer_id, line_no, item_id, sent_quantity, out_movement_id) VALUES ($1, $2, 1, $3, 4, $4)`,
+        [randomUUID(), transfer, ids.i1, out]);
       // I2: standalone records only; latest by purchase_date, then created_at: 160 / 4 = 40.
       const record = (item: string, pack: string, rate: string, date: string) => c.query(
         `INSERT INTO purchase_record (id, supplier_id, item_id, brand_id, pack_variant_id, quantity, rate, purchase_date)
@@ -109,7 +118,7 @@ describe('upgrade from main\'s head, START rows, re-run, Down (real PostgreSQL)'
   it('applies over existing data: START rows by the D-4 rule, current rows match; re-run is a no-op; grants apply', async () => {
     await runAuthoritativeMigrate(connectionString, schema);
     const expected = [
-      [ids.i1, '50.000000', '10.000000', ids.pr1],
+      [ids.i1, '50.000000', '10.000000', ids.pr1], // 6 in the store + 4 in transit
       [ids.i2, '40.000000', '0.000000', null],
       [ids.i3, '30.000000', '-3.000000', null],
       [ids.i4, '25.000000', '0.000000', null],

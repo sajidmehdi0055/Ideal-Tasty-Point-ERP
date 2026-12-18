@@ -42,6 +42,12 @@ const history = async (itemId: string) => (await h.admin.query(
    FROM item_cost_history WHERE item_id = $1 ORDER BY created_at, id`, [itemId])).rows;
 const sendTransfer = (from: string, to: string, itemId: string, quantity: string) =>
   post('Owner', '/api/inventory/transfers', { from_location_id: from, to_location_id: to, confirmNegative: true, lines: [{ item_id: itemId, quantity }] });
+/** Receives the one line of a transfer: `received` with a reason when it differs from the sent quantity. */
+const receiveTransfer = (transfer: Json, received: string, reason?: string) =>
+  post('Owner', `/api/inventory/transfers/${transfer.id}/receive`, {
+    confirmNegative: true, lines: [{ line_id: transfer.lines[0].id, received_quantity: received, ...(reason ? { variance_reason: reason } : {}) }],
+  }, 200);
+const levelsOf = async (itemId: string) => (await get('Owner', `/api/inventory/items/${itemId}?levels=true`)).levels;
 
 beforeAll(async () => {
   await h.setUp();
@@ -99,8 +105,8 @@ describe('costing (D-2, D-3): only goods receipt lines change the average', () =
   it('old stock 0 or below zero -> the line unit rate (not the formula)', async () => {
     const c = await product('10');
     await receive(store, [c.line('1', '500')]);
-    // In transit: out of the store, not yet in the kitchen -> branch stock -5.
-    await sendTransfer(store, kitchen, c.item.id, '15');
+    // 15 sent, none received (15 short, lost): branch stock -5.
+    await receiveTransfer(await sendTransfer(store, kitchen, c.item.id, '15'), '0', 'Lost on the way');
     expect(await avgOf(c.item.id)).toBe('50.000000');
     const after = await receive(store, [c.line('1', '800')]);
     expect(after.lines[0].cost).toEqual({ unit_rate: '80.000000', avg_before: '50.000000', avg_after: '80.000000' });
@@ -152,6 +158,49 @@ describe('costing (D-2, D-3): only goods receipt lines change the average', () =
   });
 });
 
+describe('goods in transit belong to the branch (D-1, D-13): old stock and stock value include them', () => {
+  it('10 kg @ 50, 15 kg in transit, then 10 kg @ 70 -> 60; the store shows only what is in it', async () => {
+    const p = await product('10');
+    await receive(store, [p.line('1', '500')]);
+    await sendTransfer(store, kitchen, p.item.id, '15');
+    expect(await levelsOf(p.item.id)).toMatchObject({ store_stock: '-5.000000', branch_stock: '10.000000', stock_value: '500.00' });
+    const line = (await receive(store, [p.line('1', '700')])).lines[0];
+    expect(line.cost).toEqual({ unit_rate: '70.000000', avg_before: '50.000000', avg_after: '60.000000' });
+    expect((await history(p.item.id))[1]!.stock_before).toBe('10.000000');
+    expect(await levelsOf(p.item.id)).toMatchObject({ store_stock: '5.000000', branch_stock: '20.000000', stock_value: '1200.00' });
+  });
+
+  it('10 kg @ 50, 8 kg in transit, then 10 kg @ 70 -> 60', async () => {
+    const p = await product('10');
+    await receive(store, [p.line('1', '500')]);
+    await sendTransfer(store, kitchen, p.item.id, '8');
+    expect((await receive(store, [p.line('1', '700')])).lines[0].cost.avg_after).toBe('60.000000');
+    expect(await levelsOf(p.item.id)).toMatchObject({ store_stock: '12.000000', branch_stock: '20.000000', stock_value: '1200.00' });
+  });
+
+  it('settled transfers leave transit: short receipt (variance lost), excess receipt, cancel; open ones still count', async () => {
+    const p = await product('10');
+    await receive(store, [p.line('1', '500')]); // store 10
+    // Partial receipt: 8 sent, 5 received, 3 short (lost): store 2, kitchen 5, branch 7, nothing in transit.
+    await receiveTransfer(await sendTransfer(store, kitchen, p.item.id, '8'), '5', 'Bag torn');
+    expect(await levelsOf(p.item.id)).toMatchObject({ store_stock: '2.000000', branch_stock: '7.000000' });
+    // Excess: 2 sent, 4 received (2 more taken from the store at receipt): store -2, kitchen 9, branch 7.
+    await receiveTransfer(await sendTransfer(store, kitchen, p.item.id, '2'), '4', 'Counted more');
+    expect(await levelsOf(p.item.id)).toMatchObject({ store_stock: '-2.000000', branch_stock: '7.000000' });
+    // Cancel: 3 sent and returned: unchanged.
+    const cancelled = await sendTransfer(kitchen, store2, p.item.id, '3');
+    await post('Owner', `/api/inventory/transfers/${cancelled.id}/cancel`, { reason: 'Not needed' }, 200);
+    expect(await levelsOf(p.item.id)).toMatchObject({ store_stock: '-2.000000', branch_stock: '7.000000' });
+    // Open: 4 from the kitchen to the dry store, not yet received: kitchen 5, in transit 4, branch still 7 (store total unchanged).
+    await sendTransfer(kitchen, store2, p.item.id, '4');
+    expect(await levelsOf(p.item.id)).toMatchObject({ store_stock: '-2.000000', branch_stock: '7.000000', stock_value: '350.00' });
+    // (7 × 50 + 700) / 17
+    expect((await receive(store, [p.line('1', '700')])).lines[0].cost.avg_after).toBe('61.764706');
+    expect((await history(p.item.id))[1]!.stock_before).toBe('7.000000');
+    expect(await levelsOf(p.item.id)).toMatchObject({ store_stock: '8.000000', branch_stock: '17.000000' });
+  });
+});
+
 describe('levels, rates, value and permissions (5.2, 5.3; D-5, D-6, D-9, D-13)', () => {
   it('status and suggested quantity on the store total (STORE + store freezer; kitchen excluded)', async () => {
     const l = await product('10');
@@ -167,6 +216,21 @@ describe('levels, rates, value and permissions (5.2, 5.3; D-5, D-6, D-9, D-13)',
     expect(await levels()).toMatchObject({ store_stock: '45.000000', status: 'OK', suggested_qty: null });
     const plain = await product('10');
     expect((await get('Owner', `/api/inventory/items/${plain.item.id}?levels=true`)).levels).toMatchObject({ status: 'NO_LEVELS', suggested_qty: null });
+  });
+
+  it('a store total exactly at the alert qty is not LOW: REORDER when at or below reorder, else OK', async () => {
+    const withReorder = await product('10');
+    await patch('Owner', `/api/inventory/items/${withReorder.item.id}`, { alert_qty: '10', reorder_qty: '20' });
+    await receive(store, [withReorder.line('1', '500')]); // 10 = alert
+    expect(await levelsOf(withReorder.item.id)).toMatchObject({ store_stock: '10.000000', status: 'REORDER', suggested_qty: '10.000000' });
+    const alertOnly = await product('10');
+    await patch('Owner', `/api/inventory/items/${alertOnly.item.id}`, { alert_qty: '10' });
+    await receive(store, [alertOnly.line('1', '500')]);
+    expect(await levelsOf(alertOnly.item.id)).toMatchObject({ store_stock: '10.000000', status: 'OK', suggested_qty: null });
+    const reorderBelow = await product('10');
+    await patch('Owner', `/api/inventory/items/${reorderBelow.item.id}`, { alert_qty: '10', reorder_qty: '5' });
+    await receive(store, [reorderBelow.line('1', '500')]);
+    expect(await levelsOf(reorderBelow.item.id)).toMatchObject({ status: 'OK' });
   });
 
   it('level rules: max below reorder or alert -> 400 INVALID_ITEM_LEVELS; negative -> 400; null removes', async () => {
@@ -228,7 +292,7 @@ describe('levels, rates, value and permissions (5.2, 5.3; D-5, D-6, D-9, D-13)',
     await receive(store, [priced.line('2', '500')]); // 20 kg @ 50 = 1000
     const negative = await product('10', { category_id: cat.id });
     await receive(store, [negative.line('1', '500')]);
-    await sendTransfer(store, kitchen, negative.item.id, '15'); // -5 in the branch (in transit)
+    await receiveTransfer(await sendTransfer(store, kitchen, negative.item.id, '15'), '0', 'Lost on the way'); // -5 in the branch
     const byDefault = await product('10', { category_id: cat.id, default_price: '7.5' });
     await post('Owner', '/api/inventory/stock/opening', { item_id: byDefault.item.id, location_id: store, quantity: '4' }); // 30
     const unpriced = await product('10', { category_id: cat.id });
