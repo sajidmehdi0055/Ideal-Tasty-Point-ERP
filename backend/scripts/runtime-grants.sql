@@ -478,3 +478,15 @@ GRANT INSERT (menu_deal_part_option_id) ON menu_price_history TO :"runtime_role"
 GRANT INSERT (wip_item_id) ON menu_recipe TO :"runtime_role";
 GRANT INSERT (output_quantity, extra_cost, instructions) ON menu_recipe_version TO :"runtime_role";
 GRANT INSERT (waste_pct) ON menu_recipe_line TO :"runtime_role";
+
+-- Mahir parity slice 5.5 (migration 202612310040_inventory_wastage, docs/engineering/mahir-5.5-wastage-contract.md 3.2).
+-- Stamped (no grant): wastage_number, conversion_factor, quantity_base, base_uom_id, recorded_role, created_at, business_date,
+-- decided_role, decided_at, total_cost, unpriced_lines; lines: base_uom_id, cost; audit: actor_role, occurred_at. No DELETE / TRUNCATE.
+GRANT SELECT, INSERT (id, branch_id, kind, location_id, item_id, pack_variant_id, menu_item_size_id, order_type, quantity, reason, note,
+  recorded_by, session_id, request_key, request_hash) ON wastage_entry TO :"runtime_role";
+GRANT UPDATE (status, decided_by, decision_note, decide_key, decide_hash, recipe_version_id, live_version) ON wastage_entry TO :"runtime_role";
+GRANT SELECT, INSERT (id, branch_id, wastage_id, line_no, item_id, quantity_base, rate, rate_source, stock_movement_id, covered_by_count_line_id)
+  ON wastage_line TO :"runtime_role";
+GRANT SELECT, INSERT (id, branch_id, wastage_id, action, actor_id, session_id, after_data) ON wastage_audit TO :"runtime_role";
+GRANT USAGE ON SEQUENCE wastage_no_seq TO :"runtime_role";
+GRANT SELECT ON pos_spare_wastage_read TO :"runtime_role";

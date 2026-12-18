@@ -133,6 +133,8 @@ describe('Roles & permissions — the matrix', () => {
       'Kitchen screens',
       'Recipes',
       'Production',
+      // Mahir 5.5 (mahir-5.5-wastage-contract 2).
+      'Wastage',
       'Administration',
     ]);
 

@@ -8,11 +8,11 @@ import type { BatchAccess, ProductionRepository } from '../application/productio
 import type { RetryIdentity } from '../application/recipe-repository.js';
 import { toPage, type Page } from '../domain/paging.js';
 import { BATCH_OWNER_MANAGER_ROLES, type BatchInput, type BatchItem, type BatchListQuery, type BatchRow } from '../domain/production.js';
-import { APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY_MESSAGE, type StockMovement } from '../domain/stock.js';
+import { APPROVAL_ITEM_KITCHEN_OWNER_MANAGER_ONLY_MESSAGE } from '../domain/stock.js';
 import { readActor, withActorRole, type ActorRow } from './actor-row.js';
 import { lockStockPair } from './pair-lock.js';
 import { sessionIdOf } from './recipe-audit.js';
-import { appendStockMovementAudit } from './stock-audit.js';
+import { appendMovement } from './stock-audit.js';
 import { readerFor, withTransaction } from './transaction.js';
 
 type Db = Pick<PoolClient, 'query'>;
@@ -89,19 +89,6 @@ async function readBatch(db: Db, id: string): Promise<BatchDbRow | null> {
 
 /** The only location a Kitchen login works at here: its main kitchen (review m-1); null = any of the branch. */
 const kitchenOf = (actor: ActorRow): string | null | 'NONE' => (actor.role === 'KITCHEN' ? actor.kitchen_location_id ?? 'NONE' : null);
-
-async function insertMovement(client: PoolClient, auth: AuthContext, itemId: string, locationId: string,
-  type: 'PRODUCTION_OUTPUT' | 'PRODUCTION_REVERSAL', delta: string): Promise<StockMovement> {
-  const row = (await client.query<Omit<StockMovement, 'created_at'> & { created_at: Date }>(
-    `INSERT INTO stock_movement (id, item_id, location_id, movement_type, quantity_delta, reason)
-     VALUES ($1, $2, $3, $4, $5, NULL) RETURNING id, item_id, location_id, movement_type, quantity_delta::text AS quantity_delta, reason, created_at`,
-    [randomUUID(), itemId, locationId, type, delta],
-  )).rows[0]!;
-  const movement: StockMovement = { ...row, created_at: row.created_at.toISOString() };
-  // Marks the pair moved: the transaction writes its live STOCK_POSITION at the end (existing hook).
-  await appendStockMovementAudit(client, auth, movement);
-  return movement;
-}
 
 async function appendProductionAudit(client: Db, auth: AuthContext, batchId: string, action: 'RECORD' | 'REVERSE', after: Record<string, unknown>) {
   // actor_id = the batch's recorded_by = the session user; actor_role stamped by the database (MINOR-2).
@@ -193,7 +180,7 @@ export class PgProductionRepository implements ProductionRepository {
       await lockStockPair(client, input.item_id, locationId);
       const base = (await client.query<{ base: string }>('SELECT round($1::numeric * $2::numeric, 6)::text AS base', [input.quantity, factor])).rows[0]!.base;
       if (Number(base) <= 0) throw new AppError(400, 'VALIDATION_ERROR', 'The quantity is below 0.000001 of the base unit');
-      const movement = await insertMovement(client, withActorRole(auth, actor), input.item_id, locationId, 'PRODUCTION_OUTPUT', base);
+      const movement = await appendMovement(client, withActorRole(auth, actor), input.item_id, locationId, 'PRODUCTION_OUTPUT', base);
       const batchId = randomUUID();
       await client.query(
         `INSERT INTO production_batch (id, branch_id, kind, location_id, item_id, pack_variant_id, quantity, note, reversal_of, reason,
@@ -250,7 +237,7 @@ export class PgProductionRepository implements ProductionRepository {
           `Not enough left at ${original.location_name} to take this batch back. Record the correct batch first, then reverse this one.`,
           access.canSeeStock ? { balance, quantity_base: original.quantity_base } : undefined);
       }
-      const movement = await insertMovement(client, withActorRole(auth, actor), original.item_id, original.location_id, 'PRODUCTION_REVERSAL',
+      const movement = await appendMovement(client, withActorRole(auth, actor), original.item_id, original.location_id, 'PRODUCTION_REVERSAL',
         `-${original.quantity_base}`);
       const reversalId = randomUUID();
       await client.query(

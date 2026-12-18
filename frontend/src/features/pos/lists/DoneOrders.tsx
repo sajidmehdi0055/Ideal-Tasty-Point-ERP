@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Badge, Button, EmptyState, ErrorState, Input, LoadingState, LoadMore, Select, useToast } from '../../../design-system/components';
 import { DownloadIcon, PrinterIcon, SlidersHorizontalIcon } from '../../../design-system/icons';
+import { saveDownload } from '../../../lib/api-client';
 import { formatDateTime, formatTime, karachiDayKey } from '../../../lib/format';
 import { useLiveRows } from '../../../lib/live';
 import { usePagedList } from '../../../lib/paging';
@@ -375,15 +376,7 @@ export function DoneOrders({
   async function downloadCsv() {
     setDownloading(true);
     try {
-      const { blob, filename } = await downloadOrdersCsv(filters);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 0);
+      saveDownload(await downloadOrdersCsv(filters));
     } catch (error) {
       toast.error({ title: "Couldn't download the CSV", detail: describePosError(error) });
     } finally {

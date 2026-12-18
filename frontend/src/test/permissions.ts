@@ -79,6 +79,10 @@ export const REQUIRES: Record<PermissionCode, PermissionCode[]> = {
   'recipe.approve': ['recipe.view'],
   'production.batch.view': ['location.view', 'item.view'],
   'production.batch.record': ['production.batch.view'],
+  // Mahir 5.5 (docs/engineering/mahir-5.5-wastage-contract.md 2).
+  'wastage.view': ['location.view', 'item.view'],
+  'wastage.record': ['wastage.view'],
+  'wastage.approve': ['wastage.view'],
   // POS-5 (docs/engineering/pos-5-contract.md 4.1).
   'pos.discount.request': ['pos.order.view'],
   'pos.discount.approve': ['pos.order.view'],
@@ -184,6 +188,9 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Recipes', 'recipe.approve', 'Approve or reject recipe changes', true),
   entry('Production', 'production.batch.view', 'See batch entries (a Kitchen login: its own kitchen)'),
   entry('Production', 'production.batch.record', 'Record a batch made in a kitchen and reverse a wrong one'),
+  entry('Wastage', 'wastage.view', 'See wastage (a Kitchen login: its own kitchen)'),
+  entry('Wastage', 'wastage.record', 'Write wastage for approval'),
+  entry('Wastage', 'wastage.approve', 'Approve or reject wastage (works only for Owner and Manager logins)'),
   entry('Administration', 'users.manage', 'Users, password resets, permissions', true),
   entry('Administration', 'data.import', 'Import master data and opening stock from CSV files', true),
 ];
@@ -194,11 +201,15 @@ export const GRANTABLE_CODES: PermissionCode[] = PERMISSION_CATALOG.filter(item 
 /** ADR-0019 D-02 Kitchen starting values (migrations 202612090020 + 202612090050), RCP-1 4.1 adds production.batch.view only (m-1). */
 export const KITCHEN_CODES: PermissionCode[] = [
   'item.view', 'location.view', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create', 'production.batch.view',
+  // Mahir 5.5 (contract 2): Kitchen writes wastage for approval.
+  'wastage.view', 'wastage.record',
 ];
 
 /** ADR-0019 OQ-5 Store Keeper starting values (migrations 202612090040 counts + 202612090050 demands). */
 export const STORE_KEEPER_CODES: PermissionCode[] = [
   'item.view', 'location.view', 'transfer.view', 'transfer.send', 'requisition.view', 'requisition.fulfil', 'count.view', 'count.enter',
+  // Mahir 5.5 (contract 2): Store Keeper writes wastage for approval.
+  'wastage.view', 'wastage.record',
 ];
 
 /**

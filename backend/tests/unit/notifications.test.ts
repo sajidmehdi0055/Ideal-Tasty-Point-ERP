@@ -19,6 +19,7 @@ import { lockScreenText } from '../../src/notifications/push/lock-screen.js';
 import { creditApprovalNeededFacts, creditApprovalResolvedFacts } from '../../src/pos/domain/credit-events.js';
 import { riderOverdueFacts, riderOverdueResolvedFacts } from '../../src/pos/domain/rider-events.js';
 import { recipeChangeNeededFacts, recipeChangeResolvedFacts } from '../../src/inventory/domain/recipe-events.js';
+import { wastageNeededFacts, wastageResolvedFacts } from '../../src/inventory/domain/wastage-events.js';
 import {
   approvalNeededFacts as posApprovalNeededFacts, approvalResolvedFacts as posApprovalResolvedFacts, dayClosedFacts, refundCashPayoutFacts,
   riderWrittenOffFacts,
@@ -66,6 +67,12 @@ const SAMPLE_FACTS: Record<string, Record<string, unknown>> = {
     proposed_role: 'MANAGER', lines_added: 2, lines_removed: 0, lines_changed: 1, change_note: 'More cheese 0.18 kg per owner taste',
   },
   'recipe.change_approval_resolved': { version_id: id(12), outcome: 'APPROVED', by_name: 'Imran', at: AT },
+  // Mahir 5.5 (mahir-5.5-wastage-contract.md): no value, no note.
+  'wastage.approval_needed': {
+    wastage_id: id(14), wastage_number: 'WST-000007', kind: 'FOOD', item_name: 'Tikka Pizza', size_name: 'Large', quantity: '2', unit: 'plate',
+    location_name: 'Pizza Kitchen', reason: 'BURNT', recorded_by_name: 'Kashif',
+  },
+  'wastage.approval_resolved': { wastage_id: id(14), outcome: 'REJECTED', by_name: 'Imran', at: AT },
   // POS-5 (pos-5-contract.md 11).
   'pos.discount_approval_needed': { request_id: id(20), request_number: 12, kind: 'DISCOUNT', order_number: 1043, token_no: 23, table_name: null, counter_name: 'POS 2',
     requested_by_name: 'Ali', bill_number: null, summary: '10 % on the order', amount: '255.00', bill_total_before: '2550.00',
@@ -95,6 +102,9 @@ const POS_EVENTS: Record<string, { facts: { safeParse: (v: unknown) => { success
   // RCP-1 recipe events (Inventory facts outside INVENTORY_EVENTS: their producer is the recipe repository).
   'recipe.change_approval_needed': { facts: recipeChangeNeededFacts },
   'recipe.change_approval_resolved': { facts: recipeChangeResolvedFacts },
+  // Mahir 5.5 wastage events (producer: the wastage repository).
+  'wastage.approval_needed': { facts: wastageNeededFacts },
+  'wastage.approval_resolved': { facts: wastageResolvedFacts },
   'pos.discount_approval_needed': { facts: posApprovalNeededFacts },
   'pos.discount_approval_resolved': { facts: posApprovalResolvedFacts },
   'pos.cancel_approval_needed': { facts: posApprovalNeededFacts },

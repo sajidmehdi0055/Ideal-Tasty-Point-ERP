@@ -159,6 +159,35 @@ async function loadBatchCostSources(db: Db, itemIds: string[]): Promise<Map<stri
   return sources;
 }
 
+/** A stock line's rate per base unit (5.3 rule): its value as text (unrounded) and where it comes from; null = no rate. */
+export type LineRate = { rate: string; source: 'PURCHASE' | 'BATCH_RECIPE' } | null;
+
+/**
+ * Mahir 5.4 / 5.5 (mahir-5.4-production-contract.md 4, mahir-5.5-wastage-contract.md 1.6): the rate per base unit
+ * of each stock item of the branch, for costs stored at Finalize / approval. One rule with the recipe screens
+ * (batchLineRate): a non-WIP item costs its last purchase rate (RATE_LATERAL, unrounded); a WIP item the unit cost
+ * of its batch recipe in force (batchUnitCosts, nested); else no rate. Phase 4's average cost later replaces the
+ * rate here only.
+ */
+export async function readLineRates(db: Db, branchId: string, itemIds: readonly string[]): Promise<Map<string, LineRate>> {
+  const ids = [...new Set(itemIds)];
+  if (ids.length === 0) return new Map();
+  const result = await db.query<{ id: string; is_wip: boolean; rate: string | null }>(
+    `SELECT im.id, im.primary_item_type = 'WIP_SEMI_FINISHED' AS is_wip, r.rate::text AS rate
+     FROM item_master im ${RATE_LATERAL}
+     WHERE im.id = ANY($1::uuid[]) AND im.branch_id = $2`,
+    [ids, branchId],
+  );
+  const nested = await batchUnitCosts(result.rows.filter(row => row.is_wip).map(row => row.id), wip => loadBatchCostSources(db, wip));
+  const rates = new Map<string, LineRate>();
+  for (const row of result.rows) {
+    const rate = batchLineRate(row.is_wip, row.rate === null ? null : Number(row.rate), () => nested.get(row.id) ?? null);
+    rates.set(row.id, rate === null ? null
+      : rate.source === 'PURCHASE' ? { rate: row.rate!, source: 'PURCHASE' } : { rate: rate.rate.toFixed(6), source: 'BATCH_RECIPE' });
+  }
+  return rates;
+}
+
 async function readLines(db: Db, versionIds: string[], withCost: boolean): Promise<Map<string, RecipeLine[]>> {
   const result = await db.query<LineRow>(
     `SELECT l.version_id, l.line_no, l.item_id, im.item_code, im.item_name, im.primary_item_type AS item_type, bu.name AS base_uom,

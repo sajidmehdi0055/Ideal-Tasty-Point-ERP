@@ -6,6 +6,7 @@ import {
 import { creditApprovalNeededFacts, creditApprovalResolvedFacts, creditRequestLabel } from '../../pos/domain/credit-events.js';
 import { localClock, riderOverdueFacts, riderOverdueResolvedFacts } from '../../pos/domain/rider-events.js';
 import { recipeChangeNeededFacts, recipeChangeResolvedFacts } from '../../inventory/domain/recipe-events.js';
+import { WASTAGE_REASON_LABEL, wastageNeededFacts, wastageResolvedFacts } from '../../inventory/domain/wastage-events.js';
 import { roleLabel } from '../../inventory/domain/recipe.js';
 import {
   approvalNeededFacts as posApprovalNeededFacts, approvalRequestLabel, approvalResolvedFacts as posApprovalResolvedFacts, dayClosedFacts,
@@ -340,6 +341,29 @@ export const EVENT_DEFINITIONS: Readonly<Record<string, EventDefinition>> = {
   'recipe.change_approval_resolved': {
     role: 'RESOLVE', resolves: 'recipe.change_approval_needed', resolution: resolutionOf(recipeChangeResolvedFacts),
   },
+  /*
+   * Mahir 5.5 wastage approval (mahir-5.5-wastage-contract.md 4, PKQ-111): to holders of wastage.approve (the API and
+   * the database accept the decision only from an Owner or Manager), never the writer (the actor). No value, no
+   * note. "Open" only: a reject needs a note, so no buttons and no lock-screen token.
+   */
+  'wastage.approval_needed': {
+    role: 'NEED', kind: 'ACTION', requiredPermission: 'wastage.approve', kitchenOnly: false,
+    render: (raw) => {
+      const f = wastageNeededFacts.parse(raw);
+      return finish({
+        title: `Wastage to approve: ${f.item_name}${f.size_name ? ` · ${f.size_name}` : ''}`,
+        body: `${f.wastage_number} · ${f.quantity} ${f.unit} at ${f.location_name} · ${WASTAGE_REASON_LABEL[f.reason]} · by ${f.recorded_by_name}`,
+        payload: {
+          wastage_id: f.wastage_id, wastage_number: f.wastage_number, kind: f.kind, item_name: f.item_name, size_name: f.size_name,
+          quantity: f.quantity, unit: f.unit, location_name: f.location_name, reason: f.reason, recorded_by_name: f.recorded_by_name,
+        },
+        link: `/stock/wastage?open=${f.wastage_id}`, actions: [],
+      });
+    },
+  },
+  'wastage.approval_resolved': {
+    role: 'RESOLVE', resolves: 'wastage.approval_needed', resolution: resolutionOf(wastageResolvedFacts),
+  },
   'pos.rider_overdue_resolved': {
     role: 'RESOLVE', resolves: 'pos.rider_overdue',
     resolution: (raw) => {
@@ -434,6 +458,9 @@ export const PAYLOAD_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
   // RCP-1 (10, RP-16): no quantity, no cost; the proposer's note only here (never title, body, lock screen, push or resolve facts).
   'recipe.change_approval_needed': ['version_id', 'target_kind', 'item_name', 'size_name', 'version_no', 'proposed_by_name', 'proposed_role',
     'lines_added', 'lines_removed', 'lines_changed', 'change_note'],
+  // Mahir 5.5 (contract 4): what, how much, where, the fixed reason code and who; no value, no note.
+  'wastage.approval_needed': ['wastage_id', 'wastage_number', 'kind', 'item_name', 'size_name', 'quantity', 'unit', 'location_name', 'reason',
+    'recorded_by_name'],
   // POS-5 (pos-5-contract.md 11): the request's figures and reason, in-app only (C.0.4 exception, as POS-3 O-10).
   ...Object.fromEntries(['pos.discount_approval_needed', 'pos.cancel_approval_needed', 'pos.refund_approval_needed'].map(type => [type, [
     'request_id', 'request_number', 'kind', 'order_number', 'token_no', 'table_name', 'counter_name', 'requested_by_name', 'bill_number', 'summary',

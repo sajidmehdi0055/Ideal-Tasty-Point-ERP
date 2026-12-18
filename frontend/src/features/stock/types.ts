@@ -48,6 +48,8 @@ export const MOVEMENT_TYPES = [
   // POS-6 (pos-6-contract 7.5, ADR-0025): a sale's deduction at the department location and its take-back.
   'SALE',
   'SALE_REVERSAL',
+  // Mahir 5.5 (mahir-5.5-wastage-contract 1.3): an approved wastage entry's deduction (WST-000001).
+  'WASTAGE',
 ] as const;
 export type MovementType = (typeof MOVEMENT_TYPES)[number];
 

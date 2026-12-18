@@ -36,6 +36,7 @@ const ADR_ORDER = [
   'requisition.view', 'requisition.create', 'requisition.approve', 'requisition.fulfil', 'requisition.cancel',
   'count.view', 'count.enter', 'count.finalise',
   'recipe.view', 'recipe.manage', 'recipe.approve', 'production.batch.view', 'production.batch.record',
+  'wastage.view', 'wastage.record', 'wastage.approve',
   'menu.view', 'menu.manage', 'menu.price', 'menu.availability', 'pos.setup',
   'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage', 'pos.day.close.override',
   'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'pos.shift.manage', 'pos.bill.setup',
@@ -71,22 +72,23 @@ describe('permission catalog (ADR-0015)', () => {
     expect(ALL_PERMISSION_CODES).toEqual(ADR_ORDER);
     expect(new Set(ALL_PERMISSION_CODES).size).toBe(ALL_PERMISSION_CODES.length);
     const groups = PERMISSION_CATALOG.map(d => d.group).filter((group, i, all) => i === 0 || all[i - 1] !== group);
-    expect(groups).toEqual(['Items', 'Catalog', 'Suppliers', 'Purchases', 'Purchase orders', 'Receiving', 'Locations', 'Stock', 'Transfers', 'Kitchen demands', 'Stock count', 'Recipes', 'Production', 'POS menu', 'POS setup', 'POS orders', 'POS payments', 'Customers and credit', 'POS approvals', 'Riders and delivery', 'POS reports', 'Kitchen screens', 'Administration']);
+    expect(groups).toEqual(['Items', 'Catalog', 'Suppliers', 'Purchases', 'Purchase orders', 'Receiving', 'Locations', 'Stock', 'Transfers', 'Kitchen demands', 'Stock count', 'Recipes', 'Production', 'Wastage', 'POS menu', 'POS setup', 'POS orders', 'POS payments', 'Customers and credit', 'POS approvals', 'Riders and delivery', 'POS reports', 'Kitchen screens', 'Administration']);
     expect(PERMISSION_CATALOG.every(d => d.label.length > 0 && /^[a-z_]+(\.[a-z_]+)+$/.test(d.code))).toBe(true);
   });
 
   it('marks exactly the seven Owner-only codes (RCP-1: recipe.approve, PKQ-26; POS-5: the two alerts)', () => {
     expect([...OWNER_ONLY_CODES].sort()).toEqual(['data.import', 'location.deactivate', 'pos.refund.cash_alert', 'pos.writeoff.alert', 'recipe.approve',
       'supplier.deactivate', 'users.manage']);
-    expect(GRANTABLE_CODES).toHaveLength(77);
+    expect(GRANTABLE_CODES).toHaveLength(80);
   });
 
   it('starting values: Owner all, Manager every grantable code, Store Keeper its OQ-5 set, Kitchen its ADR-0019 D-02 set', () => {
     expect(defaultRolePermissions('OWNER')).toEqual(ALL_PERMISSION_CODES);
     expect(defaultRolePermissions('MANAGER')).toEqual(GRANTABLE_CODES);
-    expect(defaultRolePermissions('STORE_KEEPER')).toEqual(['item.view', 'location.view', 'transfer.view', 'transfer.send', 'requisition.view', 'requisition.fulfil', 'count.view', 'count.enter']);
+    expect(defaultRolePermissions('STORE_KEEPER')).toEqual(['item.view', 'location.view', 'transfer.view', 'transfer.send', 'requisition.view', 'requisition.fulfil', 'count.view', 'count.enter',
+      'wastage.view', 'wastage.record']);
     expect(defaultRolePermissions('KITCHEN')).toEqual(['item.view', 'location.view', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create',
-      'production.batch.view']);
+      'production.batch.view', 'wastage.view', 'wastage.record']);
     expect(defaultRolePermissions('KITCHEN')).not.toContain('transfer.receive_excess');
     expect(defaultRolePermissions('CASHIER')).toEqual(['menu.view', 'pos.order.view', 'pos.order.create', 'pos.order.done', 'pos.day.manage',
       'pos.shift.own', 'pos.cash.inout', 'pos.payment.take', 'pos.payment.credit', 'pos.bill.reprint', 'customer.view',
@@ -116,7 +118,7 @@ describe('permission catalog (ADR-0015)', () => {
 
   it('the Kitchen seeds (migrations 202612090020 + 202612090050 + RCP-1 202612160030) equal KITCHEN_STARTING_CODES and are closed under requires', () => {
     const seeded = seededFor('KITCHEN', ['202612090020_identity_kitchen_role.sql', '202612090050_inventory_kitchen_demand.sql',
-      '202612160030_inventory_recipes_production.sql']);
+      '202612160030_inventory_recipes_production.sql', '202612310040_inventory_wastage.sql']);
     expect(seeded.sort()).toEqual([...KITCHEN_STARTING_CODES].sort());
     expect(missingRequirements(KITCHEN_STARTING_CODES)).toEqual([]);
   });
@@ -128,7 +130,8 @@ describe('permission catalog (ADR-0015)', () => {
   });
 
   it('STORE_KEEPER_STARTING_CODES is what the S2 and S3 seeds give together, closed under requires', () => {
-    const seeded = seededFor('STORE_KEEPER', ['202612090040_inventory_stock_count.sql', '202612090050_inventory_kitchen_demand.sql']);
+    const seeded = seededFor('STORE_KEEPER', ['202612090040_inventory_stock_count.sql', '202612090050_inventory_kitchen_demand.sql',
+      '202612310040_inventory_wastage.sql']);
     expect(seeded.sort()).toEqual([...STORE_KEEPER_STARTING_CODES].sort());
     expect(missingRequirements(STORE_KEEPER_STARTING_CODES)).toEqual([]);
   });
@@ -148,7 +151,7 @@ describe('permission catalog (ADR-0015)', () => {
       '202612090020_identity_kitchen_role.sql', '202612090040_inventory_stock_count.sql', '202612090050_inventory_kitchen_demand.sql',
       '202612120010_pos_menu_setup.sql', '202612130010_pos_orders_kds.sql', '202612140010_pos_bills_payments_shifts.sql',
       '202612150010_pos_riders_delivery.sql', '202612160030_inventory_recipes_production.sql',
-      '202612200010_pos_discounts_cancels_refunds.sql']);
+      '202612200010_pos_discounts_cancels_refunds.sql', '202612310040_inventory_wastage.sql']);
     expect(seeded.sort()).toEqual([...GRANTABLE_CODES].sort());
   });
 
@@ -335,7 +338,10 @@ describe('permission catalog (ADR-0015)', () => {
     expect(requiredBy('recipe.approve')).toEqual(['recipe.view']);
     expect(requiredBy('production.batch.view')).toEqual(['location.view', 'item.view']);
     expect(requiredBy('production.batch.record')).toEqual(['production.batch.view']);
-    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(69);
+    // Mahir 5.5 (mahir-5.5-wastage-contract.md 2).
+    expect(requiredBy('wastage.view')).toEqual(['location.view', 'item.view']);
+    for (const code of ['wastage.record', 'wastage.approve']) expect(requiredBy(code)).toEqual(['wastage.view']);
+    expect(PERMISSION_CATALOG.filter(d => d.requires.length > 0)).toHaveLength(72);
     expect(missingRequirements(GRANTABLE_CODES)).toEqual([]);
     expect(closeUnderRequirements(GRANTABLE_CODES)).toEqual([...GRANTABLE_CODES]);
     expect(defaultRolePermissions('MANAGER')).toEqual(GRANTABLE_CODES);
@@ -485,6 +491,14 @@ const INVENTORY_ROUTES: { method: 'GET' | 'POST' | 'PATCH' | 'PUT'; url: string;
   // POS-6 (pos-6-contract.md 7.1, 7.2)
   { method: 'GET', url: '/api/inventory/sales-without-recipe', code: 'recipe.view' },
   { method: 'GET', url: '/api/inventory/sales-usage', code: 'stock.view' },
+  // Mahir 5.5 wastage (mahir-5.5-wastage-contract.md 4).
+  { method: 'GET', url: '/api/inventory/wastage', code: 'wastage.view' },
+  { method: 'GET', url: '/api/inventory/wastage/summary', code: 'wastage.view' },
+  { method: 'GET', url: '/api/inventory/wastage/export.csv', code: 'wastage.view' },
+  { method: 'GET', url: '/api/inventory/wastage/preview', code: ['wastage.record', 'wastage.approve'] },
+  { method: 'GET', url: `/api/inventory/wastage/${ID}`, code: 'wastage.view' },
+  { method: 'POST', url: '/api/inventory/wastage', code: 'wastage.record' },
+  { method: 'POST', url: `/api/inventory/wastage/${ID}/decision`, code: 'wastage.approve' },
 ];
 const routeAllows = (route: { code: string | string[]; all?: true }, granted: Set<string>) => {
   const codes = Array.isArray(route.code) ? route.code : [route.code];

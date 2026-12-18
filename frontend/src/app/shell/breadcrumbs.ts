@@ -33,6 +33,8 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   if (/^\/stock\/batch-recipes\/[^/]+$/.test(pathname)) return { title: 'Batch recipe', crumbs: ['Stock', 'Batch recipes', 'Batch recipe'] };
   if (pathname === '/stock/recipe-approvals') return { title: 'Recipe approvals', crumbs: ['Stock', 'Recipe approvals'] };
   if (pathname === '/stock/batches') return { title: 'Batches', crumbs: ['Stock', 'Batches'] };
+  // Mahir 5.5 (mahir-5.5-wastage-contract 5).
+  if (pathname === '/stock/wastage') return { title: 'Wastage', crumbs: ['Stock', 'Wastage'] };
   // POS-6 (pos-6-contract 11).
   if (pathname === '/stock/sales-usage') return { title: 'Sales usage', crumbs: ['Stock', 'Sales usage'] };
   if (pathname === '/admin/users') return { title: 'Users', crumbs: ['Administration', 'Users'] };

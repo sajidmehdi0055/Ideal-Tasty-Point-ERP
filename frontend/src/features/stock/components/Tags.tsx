@@ -18,6 +18,7 @@ export const MOVEMENT_TYPE_LABELS: Record<MovementType, string> = {
   PRODUCTION_REVERSAL: 'Batch reversed',
   SALE: 'Sale',
   SALE_REVERSAL: 'Sale taken back',
+  WASTAGE: 'Wastage',
 };
 
 /**
@@ -38,6 +39,8 @@ export const MOVEMENT_TYPE_TONES: Record<MovementType, BadgeTone> = {
   // POS-6: a sale goes out like a transfer out (neutral); its take-back comes back in (info, like a transfer in).
   SALE: 'neutral',
   SALE_REVERSAL: 'info',
+  // Mahir 5.5 (contract 5): wastage is a loss (danger).
+  WASTAGE: 'danger',
 };
 
 export function MovementTypeTag({ type }: { type: MovementType }) {

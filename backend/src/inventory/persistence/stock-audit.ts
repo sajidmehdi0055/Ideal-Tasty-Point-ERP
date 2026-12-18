@@ -35,3 +35,20 @@ export async function appendStockMovementAudit(client: PoolClient, auth: AuthCon
     [randomUUID(), after.id, auth.branchId, auth.userId, auth.role, JSON.stringify(after)],
   );
 }
+
+/**
+ * One ledger row without a reason and its audit (moved from PRD-0's pg-production-repository.ts by Mahir 5.5; used by
+ * batches and wastage): the caller holds the pair lock; `auth.role` is the role read from the user row.
+ */
+export async function appendMovement(client: PoolClient, auth: AuthContext, itemId: string, locationId: string,
+  type: 'PRODUCTION_OUTPUT' | 'PRODUCTION_REVERSAL' | 'WASTAGE', delta: string): Promise<StockMovement> {
+  const row = (await client.query<Omit<StockMovement, 'created_at'> & { created_at: Date }>(
+    `INSERT INTO stock_movement (id, item_id, location_id, movement_type, quantity_delta, reason)
+     VALUES ($1, $2, $3, $4, $5, NULL) RETURNING id, item_id, location_id, movement_type, quantity_delta::text AS quantity_delta, reason, created_at`,
+    [randomUUID(), itemId, locationId, type, delta],
+  )).rows[0]!;
+  const movement: StockMovement = { ...row, created_at: row.created_at.toISOString() };
+  // Marks the pair moved: the transaction writes its live STOCK_POSITION at the end (existing hook).
+  await appendStockMovementAudit(client, auth, movement);
+  return movement;
+}

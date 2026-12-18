@@ -3,7 +3,9 @@ import type { AuthContext } from '../../auth/context.js';
 import { appendDataChanges, type DataChangeInput } from '../../platform/outbox/data-change-writer.js';
 import { addBulkType, isBulkMode, takeMovedPairs } from '../../platform/outbox/record-locks.js';
 import type { StockCountRecord } from '../domain/stock-count.js';
-import { countLiveFields, countRowOf, requisitionLiveFields, requisitionRowOf, transferLiveFields, transferRowOf } from '../domain/live-rows.js';
+import {
+  countLiveFields, countRowOf, requisitionLiveFields, requisitionRowOf, transferLiveFields, transferRowOf, wastageLiveFields,
+} from '../domain/live-rows.js';
 import type { StockTransferView } from '../domain/stock-transfer.js';
 import type { Requisition } from '../domain/requisition.js';
 import { requisitionRowsByIds } from './pg-requisition-repository.js';
@@ -24,9 +26,14 @@ import { transferRowsByIds } from './pg-stock-transfer-repository.js';
  */
 export async function writeLiveChanges(
   client: PoolClient, auth: AuthContext,
-  docs: { transfers?: (string | StockTransferView)[]; requisitions?: (string | Requisition)[]; counts?: StockCountRecord[] },
+  docs: {
+    transfers?: (string | StockTransferView)[]; requisitions?: (string | Requisition)[]; counts?: StockCountRecord[];
+    /** Mahir 5.5: wastage entries (locked or inserted by this transaction), as written. */
+    wastages?: { id: string; status: string; location_id: string; live_version: string }[];
+  },
 ): Promise<Map<string, string>> {
   if (isBulkMode(client)) {
+    if ((docs.wastages ?? []).length > 0) addBulkType(client, auth.branchId, 'WASTAGE');
     if ((docs.transfers ?? []).length > 0) addBulkType(client, auth.branchId, 'TRANSFER');
     if ((docs.requisitions ?? []).length > 0) addBulkType(client, auth.branchId, 'REQUISITION');
     if ((docs.counts ?? []).length > 0) addBulkType(client, auth.branchId, 'COUNT');
@@ -39,6 +46,12 @@ export async function writeLiveChanges(
     changes.push({
       entityType: 'COUNT', entityId: row.id, locationIds: [row.location_id], viewPermission: 'count.view',
       fields: countLiveFields.parse(row),
+    });
+  }
+  for (const entry of docs.wastages ?? []) {
+    changes.push({
+      entityType: 'WASTAGE', entityId: entry.id, locationIds: [entry.location_id], viewPermission: 'wastage.view',
+      fields: wastageLiveFields.parse({ id: entry.id, status: entry.status, location_ids: [entry.location_id], live_version: entry.live_version }),
     });
   }
   const labelled = (docs.transfers ?? []).filter((doc): doc is StockTransferView => typeof doc !== 'string');

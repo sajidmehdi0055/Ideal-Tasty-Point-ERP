@@ -48,6 +48,8 @@ const loaders = {
   batches: () => import('../features/stock/batches/BatchesPage'),
   // POS-6 (docs/engineering/pos-6-contract.md 11): the department-location report.
   salesUsage: () => import('../features/stock/sales-usage/SalesUsagePage'),
+  // Mahir 5.5 (docs/engineering/mahir-5.5-wastage-contract.md 5): wastage entry and list.
+  wastage: () => import('../features/stock/wastage/WastagePage'),
 } satisfies Record<string, Loader>;
 
 type LoaderKey = keyof typeof loaders;
@@ -119,6 +121,7 @@ export const Screens = {
   BatchRecipeEditorPage: screen('recipes', 'BatchRecipeEditorPage'),
   BatchesPage: screen('batches', 'BatchesPage'),
   SalesUsagePage: screen('salesUsage', 'SalesUsagePage'),
+  WastagePage: screen('wastage', 'WastagePage'),
 };
 
 /** Sidebar path → the chunk to preload (the first path segment decides). */
@@ -137,6 +140,7 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/stock\/(recipes|recipe-approvals|batch-recipes)/, 'recipes'],
   [/^\/stock\/batches/, 'batches'],
   [/^\/stock\/sales-usage/, 'salesUsage'],
+  [/^\/stock\/wastage/, 'wastage'],
   [/^\/admin\/users/, 'users'],
   [/^\/admin\/permissions/, 'permissions'],
   [/^\/admin\/import/, 'dataImport'],
