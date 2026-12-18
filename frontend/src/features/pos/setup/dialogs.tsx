@@ -9,7 +9,12 @@ export interface NameFormValues {
   name: string;
   name_ur: string | null;
   sort_order: number;
+  /** Mahir 3.1 (D-1): only with `withLetter` (variants); null = no letter. */
+  letter?: string | null;
 }
+
+/** Mahir 3.1 (D-1): a variant's letter, 1 … 3 letters or digits (the server's rule). */
+export const LETTER_PATTERN = /^[A-Za-z0-9]{1,3}$/;
 
 interface NameFormDialogProps {
   title: string;
@@ -17,7 +22,11 @@ interface NameFormDialogProps {
   maxName: number;
   /** Categories and add-on groups have an Urdu name; departments, counters, tables do not (12 O-15). */
   withUrdu: boolean;
-  initial?: { name: string; name_ur?: string | null; sort_order: number } | undefined;
+  /** Mahir 3.1 (D-1): variants also have an optional letter. */
+  withLetter?: boolean;
+  initial?: { name: string; name_ur?: string | null; letter?: string | null; sort_order: number } | undefined;
+  /** A change made in `children` (e.g. the category colour): asks before closing like the fields do. */
+  extraDirty?: boolean;
   submitLabel: string;
   /** Throws the ApiError of a refused save; resolves once the row is shown. */
   onSubmit: (values: NameFormValues) => Promise<void>;
@@ -33,7 +42,9 @@ export function NameFormDialog({
   title,
   maxName,
   withUrdu,
+  withLetter = false,
   initial,
+  extraDirty = false,
   submitLabel,
   onSubmit,
   onOpenExisting,
@@ -43,14 +54,19 @@ export function NameFormDialog({
 }: NameFormDialogProps) {
   const [name, setName] = useState(initial?.name ?? '');
   const [nameUr, setNameUr] = useState(initial?.name_ur ?? '');
+  const [letter, setLetter] = useState(initial?.letter ?? '');
   const [sort, setSort] = useState(String(initial?.sort_order ?? 0));
-  const [errors, setErrors] = useState<{ name?: string; name_ur?: string; sort_order?: string }>({});
+  const [errors, setErrors] = useState<{ name?: string; name_ur?: string; letter?: string; sort_order?: string }>({});
   const [formError, setFormError] = useState<string>();
   const [existingId, setExistingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const dirty =
-    name !== (initial?.name ?? '') || nameUr !== (initial?.name_ur ?? '') || sort !== String(initial?.sort_order ?? 0);
+    extraDirty ||
+    name !== (initial?.name ?? '') ||
+    nameUr !== (initial?.name_ur ?? '') ||
+    letter !== (initial?.letter ?? '') ||
+    sort !== String(initial?.sort_order ?? 0);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -58,6 +74,7 @@ export function NameFormDialog({
     const nameProblem = nameError(name, maxName);
     if (nameProblem) next.name = nameProblem;
     if (withUrdu && nameUr.trim().length > maxName) next.name_ur = `Use at most ${maxName} characters.`;
+    if (withLetter && letter.trim() !== '' && !LETTER_PATTERN.test(letter.trim())) next.letter = 'Use 1 to 3 letters or digits, or leave it empty.';
     const order = parseSortOrder(sort);
     if ('error' in order) next.sort_order = order.error;
     setErrors(next);
@@ -66,9 +83,19 @@ export function NameFormDialog({
     if (Object.keys(next).length > 0 || 'error' in order) return;
     setSaving(true);
     try {
-      await onSubmit({ name: name.trim(), name_ur: withUrdu ? urduValue(nameUr) : null, sort_order: order.value });
+      await onSubmit({
+        name: name.trim(),
+        name_ur: withUrdu ? urduValue(nameUr) : null,
+        sort_order: order.value,
+        ...(withLetter ? { letter: letter.trim() === '' ? null : letter.trim() } : {}),
+      });
     } catch (error) {
       setSaving(false);
+      if (isDuplicateError(error) && error.code === 'DUPLICATE_VARIANT_LETTER') {
+        setErrors({ letter: describePosError(error) });
+        setExistingId(existingIdOf(error));
+        return;
+      }
       if (isDuplicateError(error)) {
         setErrors({ name: describePosError(error) });
         setExistingId(existingIdOf(error));
@@ -78,7 +105,7 @@ export function NameFormDialog({
         const fields: typeof errors = {};
         for (const issue of error.issues) {
           const field = issue.path[0];
-          if (field === 'name' || field === 'name_ur' || field === 'sort_order') fields[field] = issue.message;
+          if (field === 'name' || field === 'name_ur' || field === 'letter' || field === 'sort_order') fields[field] = issue.message;
         }
         if (Object.keys(fields).length > 0) {
           setErrors(fields);
@@ -120,6 +147,16 @@ export function NameFormDialog({
         ) : null}
         {withUrdu ? (
           <UrduInput label="Name (Urdu)" value={nameUr} onChange={event => setNameUr(event.target.value)} error={errors.name_ur} />
+        ) : null}
+        {withLetter ? (
+          <Input
+            label="Letter"
+            hint="Optional short code, 1 to 3 letters or digits (e.g. S, M, L). Each variant has its own."
+            value={letter}
+            maxLength={10}
+            onChange={event => setLetter(event.target.value)}
+            error={errors.letter}
+          />
         ) : null}
         <Input
           label="Order"

@@ -325,8 +325,8 @@ describe('D-1: Down refused with a consumption; Up / Down / Up; Up refused with 
     try {
       await admin.query(`CREATE SCHEMA ${schema}`);
       await runAuthoritativeMigrate(connectionString, schema);
-      expect((await admin.query('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 8')).rows.map(r => r.name))
-        .toEqual(['202612280010_pos_rider_delivered', '202612270010_pos_order_drafts', '202612260010_pos_remarks', '202612250010_pos_waiter_covers', '202612240010_pos_order_types_reference',
+      expect((await admin.query('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 9')).rows.map(r => r.name))
+        .toEqual(['202612290010_pos_rider_delivered', '202612280010_menu_variants', '202612270010_pos_order_drafts', '202612260010_pos_remarks', '202612250010_pos_waiter_covers', '202612240010_pos_order_types_reference',
           '202612230010_pos_customer_address_book', REMOVE_PURCHASER, MIGRATION]);
       await runAuthoritativeMigrateDownTo(connectionString, schema, MIGRATION);
       const full = await fingerprint();

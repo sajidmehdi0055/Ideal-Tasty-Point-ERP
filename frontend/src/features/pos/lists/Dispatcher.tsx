@@ -50,7 +50,7 @@ function lateNote(order: DispatcherOrder): ReactNode {
   if (order.late || order.late_minutes > 0) {
     return (
       <span className="whitespace-nowrap text-[13px] font-bold tabular-nums text-danger-700" data-testid="dispatch-late">
-        +{order.late_minutes} min late
+        +{Math.max(1, order.late_minutes)} min late
       </span>
     );
   }
