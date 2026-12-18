@@ -38,7 +38,7 @@ function instructionOf(line: HistoryOrderLine): string {
 }
 
 /** The deal's parts: by `parent_line_id` when the lines carry their id, else the DEAL_PART lines right after the deal. */
-function partsOf(order: HistoryOrder, at: number): HistoryOrderLine[] {
+function partsOf(order: Pick<HistoryOrder, 'lines'>, at: number): HistoryOrderLine[] {
   const deal = order.lines[at]!;
   if (deal.line_id) return order.lines.filter(line => line.line_kind === 'DEAL_PART' && line.parent_line_id === deal.line_id);
   const parts: HistoryOrderLine[] = [];
@@ -46,7 +46,8 @@ function partsOf(order: HistoryOrder, at: number): HistoryOrderLine[] {
   return parts;
 }
 
-export function repeatOrder(order: HistoryOrder, index: MenuIndex): RepeatResult {
+/** Mahir 1.6 (F-3): a held order's lines (`drafts.ts` `draftLines`) are rebuilt by the same code. */
+export function repeatOrder(order: Pick<HistoryOrder, 'lines'>, index: MenuIndex): RepeatResult {
   const entries: CartEntry[] = [];
   const skipped: string[] = [];
   order.lines.forEach((line, at) => {
@@ -101,4 +102,17 @@ export function repeatOrder(order: HistoryOrder, index: MenuIndex): RepeatResult
   });
   const changed = entries.filter(entry => describeEntry(entry, index).priceNote !== null).length;
   return { entries, changed, skipped };
+}
+
+/**
+ * The cart notice of a rebuilt cart (Mahir 1.2 "Dobara order"; Mahir 1.6 F-3 resume of a held order): how many
+ * lines' prices differ today and what was left out; null when nothing changed.
+ */
+export function repeatNotice(result: RepeatResult, since: 'order' | 'hold'): string | null {
+  const from = since === 'order' ? 'pichle order se' : 'hold ke waqt se';
+  const parts = [
+    result.changed > 0 ? `${result.changed} line${result.changed === 1 ? '' : 's'}: aaj ki qeemat ${from} mukhtalif hai (line par nishan).` : null,
+    result.skipped.length > 0 ? `Aaj menu par nahi, chhor diya: ${result.skipped.join(', ')}.` : null,
+  ].filter((part): part is string => part !== null);
+  return parts.length > 0 ? parts.join(' ') : null;
 }

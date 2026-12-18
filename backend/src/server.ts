@@ -28,6 +28,7 @@ import { PgPosRepository } from './pos/persistence/pg-pos-repository.js';
 import { PgPosOrderRepository } from './pos/persistence/pg-pos-order-repository.js';
 import { PgPosPaymentRepository } from './pos/persistence/pg-pos-payment-repository.js';
 import { PgPosRiderRepository } from './pos/persistence/pg-pos-rider-repository.js';
+import { PgPosDraftRepository } from './pos/persistence/pg-pos-draft-repository.js';
 import { PgPosApprovalRepository } from './pos/persistence/pg-pos-approval-repository.js';
 import { QUICK_LOGIN_FLAG, QuickLoginConfigError, resolveQuickLogin } from './identity/quick-login.js';
 import { DEMO_DATABASE_NAME } from './data-import/demo-load.js';
@@ -108,6 +109,7 @@ const app = buildApp({
   posOrderRepository: new PgPosOrderRepository(pool),
   posPaymentRepository: new PgPosPaymentRepository(pool),
   posRiderRepository: new PgPosRiderRepository(pool),
+  posDraftRepository: new PgPosDraftRepository(pool),
   posApprovalRepository: new PgPosApprovalRepository(pool),
   identity: { repository: identityRepository, config: identityConfig, quickTestLogin },
   health: { pool },

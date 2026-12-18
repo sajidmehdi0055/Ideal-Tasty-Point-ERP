@@ -166,6 +166,8 @@ export function counterRoutes(routes: Record<string, RouteHandler> = {}): Record
       const q = (url.searchParams.get('q') ?? '').toLowerCase();
       return json({ items: 'ali khan'.includes(q) || ALI.phone.replace(/\D/g, '').startsWith(q.replace(/\D/g, '') || '-') ? [ALI] : [] });
     },
+    // Mahir 1.6 (contract 5.2): the counter's held orders (none unless a test says so).
+    'GET /api/pos/drafts': () => json({ items: [] }),
     ...routes,
   };
 }

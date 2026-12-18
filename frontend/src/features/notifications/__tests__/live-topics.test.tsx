@@ -68,7 +68,7 @@ describe('live topics per page (contract 9.5)', () => {
     await waitFor(() => expect(streamHeaders(fetchMock)).toHaveLength(1));
     const first = streamHeaders(fetchMock)[0]!;
     expect(first['X-Live-Topics']).toBe(BASE_LIVE_TOPICS.join(','));
-    expect(first['X-Live-Topics']).not.toMatch(/POS_ORDER|KDS_TICKET/);
+    expect(first['X-Live-Topics']).not.toMatch(/POS_ORDER|KDS_TICKET|POS_DRAFT/);
     // Wait until the hello set the resume id.
     await new Promise(resolve => setTimeout(resolve, 20));
 
@@ -77,7 +77,8 @@ describe('live topics per page (contract 9.5)', () => {
     await waitFor(() => expect(streamHeaders(fetchMock)).toHaveLength(2));
     const second = streamHeaders(fetchMock)[1]!;
     // POS-4 (pos-4-contract 11.2): a Cashier holds pos.rider.view, so /pos adds POS_RIDER too.
-    expect(second['X-Live-Topics']).toBe([...BASE_LIVE_TOPICS, 'POS_ORDER', 'POS_RIDER'].join(','));
+    // Mahir 1.6 (hold-drafts contract F-8): a seller's /pos adds POS_DRAFT (the held-order count).
+    expect(second['X-Live-Topics']).toBe([...BASE_LIVE_TOPICS, 'POS_DRAFT', 'POS_ORDER', 'POS_RIDER'].join(','));
     expect(second['X-Live-Topics']).not.toContain('KDS_TICKET');
     expect(second['Last-Event-ID']).toBe('v2:main:5:100');
     // A topic switch resumes notifications from the last id: no second notification list read.
