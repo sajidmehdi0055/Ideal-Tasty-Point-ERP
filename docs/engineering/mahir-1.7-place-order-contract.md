@@ -129,3 +129,16 @@ DEFAULTs the owner sees in the design (not separate questions): what Send & Prin
 - **Shortcut change**: Ctrl+Shift+Enter, which sent before, now sends and prints.
 - **Shared files**: `PosPage.tsx` and `CartPanel.tsx` are shared by every Counter slice (one engineer at a time); `messages.ts` is shared with the other POS threads (append only); `PayDialog.tsx` will be edited again by slice 1.9 (Pay in Bank), which must start after 1.7 merges or rebase on it.
 - **Duplicated two lines** (unpaid-bill print call) in `PosPage`, `OrderDetail` and `OrderHistory`, left for Phase 2 to fold into one helper rather than colliding with its thread now.
+
+
+## 13. Update 2026-12-18 — PKQ-109 answered (Quick Order)
+
+Owner's words (member Anas, 16:31 Asia/Karachi, Hindi script, meaning): Quick Order works on every order type (Delivery, Takeaway, Dine-in, Market Delivery, any); one click punches the order at once, unpaid, to the kitchen; no receipt or print at the cash counter (a printer at the kitchen side may print later); the bill shows unpaid in bill history; whichever cashier later receives the payment gets it in his account. Follow-up answers "1b, 2a, 3b": (1b) Delivery keeps customer and address required; (2a) Market Delivery: customer required, the order goes unpaid, and when payment is taken the bill goes to the customer's credit; (3b) keep Cash & Send (F9) as well.
+
+What changes (DEFAULT (Master) for the mechanics):
+- Q-1 **Quick Order = the existing "Send without payment" (Place Order) path**, renamed on the button to "Quick Order" and offered on **every** order type, so no second send code exists. Shortcut Ctrl+Enter stays. It prints nothing at the counter (it never did). Send & Print, Cash & Send and Pay & Send stay.
+- Q-2 **Market Delivery may be sent unpaid** (replaces 1.3 D-6 "never sent unpaid"): the deferred check `pos_check_market_delivery_sent` is dropped (new migration `202612280005_pos_market_delivery_unpaid_send.sql`, number above main's highest at merge; Down restores it and refuses while an unpaid sent Market Delivery order exists). Everything else of 1.3 stays: customer required and credit-allowed; payment only as one CREDIT part of the whole bill for the order's own customer (limit check / over-limit approval at that time); no cash or card; the rider takes it only after its bill is on credit (409 `MARKET_DELIVERY_NOT_CHARGED`, unchanged).
+- Q-3 Receiving an unpaid Market Delivery bill (Order history / Orders "Receive bill") opens the Pay window in the existing credit-only mode.
+- Q-4 Delivery keeps customer, address and area required (1b) — no change.
+- Q-5 Kitchen-side printer: not in the system (R-27); comes with Phase 11 printers. The KDS shows the order at once, as today.
+- Tests: backend — Market Delivery create without payment succeeds (unpaid, token, KDS ticket), later CREDIT receive succeeds within limit / goes to approval over limit, cash / card refused, rider hand-over refused until charged, migration up / down; frontend — "Quick Order" label on every type incl. Market Delivery, sends once with no print, Market Delivery receive opens credit-only mode.
