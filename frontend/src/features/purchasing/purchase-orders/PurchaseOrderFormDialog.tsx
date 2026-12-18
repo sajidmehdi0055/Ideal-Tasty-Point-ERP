@@ -46,9 +46,34 @@ interface FormErrors {
   add?: string | undefined;
 }
 
+/**
+ * Mahir 4.1 (contract F-7, 7.4): lines to start a new order with — the Reorder
+ * list's "Make PO". A line whose last pack is no longer usable comes with
+ * `pack_variant_id: null` and is listed with the inactive-master message
+ * instead of being put on the order.
+ */
+export interface PurchaseOrderDraft {
+  supplier_id: string;
+  lines: PurchaseOrderDraftLine[];
+}
+
+export interface PurchaseOrderDraftLine {
+  item_id: string;
+  item_name: string;
+  item_code: string;
+  brand_id: string;
+  pack_variant_id: string | null;
+  /** "Guard · BAG of 25 kg" */
+  pack_label: string;
+  pack_uom_name?: string | undefined;
+  ordered_quantity: string;
+}
+
 interface PurchaseOrderFormDialogProps {
   /** Edit an ISSUED order (no receipts yet); omitted = create. Its lines carry their names (ADR-0021). */
   order?: PurchaseOrderView | undefined;
+  /** Create only: prefilled supplier and lines (Mahir 4.1 Reorder list). Ignored when `order` is given. */
+  draft?: PurchaseOrderDraft | undefined;
   suppliers: LoadState<Supplier[]>;
   onRetrySuppliers: () => void;
   catalog: CatalogState;
@@ -71,8 +96,23 @@ function linesSignature(lines: { itemId: string; brandId: string; packId: string
 let keySeed = 0;
 const nextKey = () => `line-${++keySeed}`;
 
-function initialLines(order: PurchaseOrderView | undefined): LineDraft[] {
-  if (!order) return [];
+function initialLines(order: PurchaseOrderView | undefined, draft?: PurchaseOrderDraft): LineDraft[] {
+  if (!order) {
+    return (draft?.lines ?? [])
+      .filter((line): line is PurchaseOrderDraftLine & { pack_variant_id: string } => line.pack_variant_id !== null)
+      .map(line => ({
+        key: nextKey(),
+        itemId: line.item_id,
+        itemName: line.item_name,
+        itemCode: line.item_code,
+        brandId: line.brand_id,
+        packId: line.pack_variant_id,
+        packLabel: line.pack_label,
+        packUnit: line.pack_uom_name,
+        quantity: line.ordered_quantity,
+        rate: '',
+      }));
+  }
   return order.lines.map(line => ({
     key: nextKey(),
     itemId: line.item_id,
@@ -97,6 +137,7 @@ function initialLines(order: PurchaseOrderView | undefined): LineDraft[] {
  */
 export function PurchaseOrderFormDialog({
   order,
+  draft,
   suppliers,
   onRetrySuppliers,
   catalog,
@@ -106,12 +147,15 @@ export function PurchaseOrderFormDialog({
   now,
 }: PurchaseOrderFormDialogProps) {
   const editing = order !== undefined;
+  const fromDraft = editing ? undefined : draft;
   const [today] = useState(() => karachiToday(now));
   const [original] = useState(() => initialLines(order));
-  const [supplierId, setSupplierId] = useState(order?.supplier_id ?? '');
+  const [draftLines] = useState(() => (fromDraft ? initialLines(undefined, fromDraft) : []));
+  const leftOut = fromDraft?.lines.filter(line => line.pack_variant_id === null) ?? [];
+  const [supplierId, setSupplierId] = useState(order?.supplier_id ?? fromDraft?.supplier_id ?? '');
   const [date, setDate] = useState(order?.order_date ?? today);
   const [dateUnreadable, setDateUnreadable] = useState(false);
-  const [lines, setLines] = useState<LineDraft[]>(original);
+  const [lines, setLines] = useState<LineDraft[]>(fromDraft ? draftLines : original);
   const [addItem, setAddItem] = useState<Item | null>(null);
   const [addPackId, setAddPackId] = useState('');
   const [pickerKey, setPickerKey] = useState(0);
@@ -119,6 +163,18 @@ export function PurchaseOrderFormDialog({
   const [lineErrors, setLineErrors] = useState<Record<string, LineErrors>>({});
   const [formError, setFormError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
+
+  // A drafted supplier that is no longer active is left out, with the inactive-master message (contract 7.4).
+  const draftSupplierInactive =
+    fromDraft?.supplier_id && suppliers.status === 'live'
+      ? suppliers.data.some(supplier => supplier.id === fromDraft.supplier_id && !supplier.active)
+      : false;
+  const [supplierChecked, setSupplierChecked] = useState(false);
+  if (draftSupplierInactive && !supplierChecked) {
+    setSupplierChecked(true);
+    if (supplierId === fromDraft?.supplier_id) setSupplierId('');
+    setErrors(current => ({ ...current, supplier: INACTIVE_MASTER_MESSAGES.SUPPLIER_INACTIVE }));
+  }
 
   const catalogData = catalog.status === 'live' ? catalog.data : null;
   const usedPacks = new Set(lines.map(line => line.packId));
@@ -416,6 +472,17 @@ export function PurchaseOrderFormDialog({
             <p className="text-[11px] text-ink-muted">A purchase order holds at most {MAX_PURCHASE_ORDER_LINES} lines.</p>
           ) : null}
         </fieldset>
+
+        {leftOut.length > 0 ? (
+          <ul role="note" aria-label="Lines left out" className="flex flex-col gap-1 rounded-control bg-warning-50 px-3 py-2 text-xs text-warning-700">
+            {leftOut.map(line => (
+              <li key={line.item_id}>
+                <span className="font-semibold">{line.item_name}</span> ({line.pack_label}): {INACTIVE_MASTER_MESSAGES.PACK_VARIANT_INACTIVE}{' '}
+                Add it above with an active pack.
+              </li>
+            ))}
+          </ul>
+        ) : null}
 
         <section aria-label="Order lines" className="flex flex-col gap-2">
           <h3 className="text-xs font-semibold text-ink">

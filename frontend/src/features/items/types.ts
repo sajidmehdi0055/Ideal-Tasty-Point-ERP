@@ -39,6 +39,17 @@ export interface ItemInput {
    * null clears it. Sent only when it changes; absent from older servers.
    */
   name_ur?: string | null;
+  /**
+   * Mahir 4.1 (docs/engineering/mahir-4.1-prices-levels-contract.md 5.2):
+   * optional category, levels in the base unit and the default price
+   * (Rs per base unit; only for `item.cost.view`). Sent only when they change,
+   * so a server before 4.1 never sees them.
+   */
+  category_id?: string | null;
+  alert_qty?: string | null;
+  reorder_qty?: string | null;
+  max_qty?: string | null;
+  default_price?: string | null;
 }
 
 /** ADR-0019 D-01: on-screen label and the owner's Urdu wording (help text). */
@@ -58,4 +69,67 @@ export interface Item extends ItemInput {
   active: boolean;
   created_at: string;
   updated_at: string;
+  /** Mahir 4.1: absent from older servers. */
+  category_name?: string | null;
+  /** Mahir 4.1: only with `?levels=true` (stock.view). */
+  levels?: ItemLevels;
 }
+
+// --- Mahir 4.1: prices, average cost and stock levels (contract 5.2–5.3) ---
+
+/** D-6: OUT (≤ 0) > LOW (< alert) > REORDER (≤ reorder) > OK; NO_LEVELS when no level is set. */
+export const ITEM_STOCK_STATUSES = ['OUT', 'LOW', 'REORDER', 'OK', 'NO_LEVELS'] as const;
+export type ItemStockStatus = (typeof ITEM_STOCK_STATUSES)[number];
+
+export const ITEM_STOCK_STATUS_LABELS: Record<ItemStockStatus, string> = {
+  OUT: 'Out',
+  LOW: 'Low',
+  REORDER: 'Reorder',
+  OK: 'OK',
+  NO_LEVELS: 'No level',
+};
+
+/** The statuses the Reorder list shows (D-7). */
+export const NEEDS_REORDER: readonly ItemStockStatus[] = ['OUT', 'LOW', 'REORDER'];
+
+/**
+ * `levels` of an item (contract 5.2). Quantities in the base unit; rates and
+ * costs per base unit. Rate keys only for `purchase.view`; cost keys only for
+ * `item.cost.view` — absent otherwise (not null).
+ */
+export interface ItemLevels {
+  store_stock: string;
+  branch_stock: string;
+  status: ItemStockStatus;
+  suggested_qty: string | null;
+  last_rate?: string | null;
+  min_rate?: string | null;
+  max_rate?: string | null;
+  last_purchase_date?: string | null;
+  avg_cost?: string | null;
+  cost_source?: 'AVERAGE' | 'DEFAULT' | null;
+  stock_value?: string | null;
+}
+
+/** `X-Item-Value-Summary` (levels=true, item.cost.view): over the filtered branch items (D-13). */
+export interface ItemValueSummary {
+  total_stock_value: string;
+  items_without_price: number;
+}
+
+/** One row of `GET /items/:id/cost-history` (contract 5.3), newest first. */
+export interface ItemCostHistoryEntry {
+  id: string;
+  source: 'START' | 'RECEIPT';
+  created_at: string;
+  receipt_id: string | null;
+  receipt_date: string | null;
+  supplier_name: string | null;
+  stock_before: string | null;
+  avg_before: string | null;
+  quantity: string | null;
+  line_value: string | null;
+  avg_after: string;
+  actor_name: string | null;
+}
+
