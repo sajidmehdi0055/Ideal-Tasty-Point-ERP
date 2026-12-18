@@ -1,6 +1,6 @@
 # Mahir parity slice 4.1 — Ingredient prices, average cost and stock levels
 
-Status: **Design (Architect), for the owner's look before code.** Q-1 CONFIRMED weighted average (PKQ-109, 2026-12-18); built on the Master's recommended answers to Q-2..Q-8 (DEFAULT, pending owner); new questions Q-5..Q-8 in section 11. Code waits for the owner's answers to Q-1..Q-4 (a different answer to Q-1 changes sections 4.3 and 6).
+Status: **Approved for build.** Owner OK on the design and "start" (member Anas, 2026-12-18 17:14 Asia/Karachi). Q-1 CONFIRMED weighted average (PKQ-109). Q-2..Q-8 not answered: the Master's recommended answers apply as DEFAULT (PKQ-103 rule); a later owner answer may change them.
 Authority: owner decision 2026-12-17 (Mahir A-to-Z parity, ERP-ROADMAP 4a Phase 4 slice 4.1); INV-07, INV-12, INV-18 CONFIRMED; D-05, D-09 open (answered by Q-1..Q-4); ADR-0009 (receiving: rate per pack, factor snapshot, one entry two effects), ADR-0010 (PO: saved = ISSUED, no draft), ADR-0015 (permissions), ADR-0018 / ADR-0025 (below zero), ADR-0021 (speed, live < 1 s), ADR-0026 (branch on new tables); owner "code duplectae na krna".
 Module: Inventory (items, item categories, receiving, stock levels, reorder list). Integration: Identity (two permission codes), Notifications (one event), Phase 5 (cost read contract).
 Screen list: [docs/requirements/mahir-parity/4.1-prices-average-cost-levels.md](../requirements/mahir-parity/4.1-prices-average-cost-levels.md). Money: section 10.
