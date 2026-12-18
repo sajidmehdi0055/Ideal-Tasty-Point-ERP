@@ -472,7 +472,14 @@ GRANT UPDATE (delivered_by, delivered_request_key, delivered_request_hash) ON po
 GRANT INSERT (extra_price), UPDATE (extra_price) ON menu_deal_part_option TO :"runtime_role";
 GRANT INSERT (menu_deal_part_option_id) ON menu_price_history TO :"runtime_role";
 
--- Mahir parity slice 3.3 (migration 202612310020_addon_group_rules,
+-- Mahir parity slice 5.3 (migration 202612310020_inventory_batch_recipes,
+-- docs/engineering/mahir-5.3-batch-recipe-contract.md 2.2): batch recipes on the
+-- menu recipe tables. Stamped / generated (no grant): output_uom_id, quantity_stock_base.
+GRANT INSERT (wip_item_id) ON menu_recipe TO :"runtime_role";
+GRANT INSERT (output_quantity, extra_cost, instructions) ON menu_recipe_version TO :"runtime_role";
+GRANT INSERT (waste_pct) ON menu_recipe_line TO :"runtime_role";
+
+-- Mahir parity slice 3.3 (migration 202612310030_addon_group_rules,
 -- docs/engineering/mahir-3.3-addons-studio-contract.md D-1, 3). An add-on
 -- group's min / max rule is an editable column (menu.manage; audited).
 GRANT INSERT (min_select, max_select), UPDATE (min_select, max_select) ON menu_addon_group TO :"runtime_role";

@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import { Badge, Button, EmptyState, ErrorState, LoadingState, LoadMore } from '../../design-system/components';
 import { formatDateTime } from '../../lib/format';
 import { usePagedList } from '../../lib/paging';
-import { listRecipeVersions } from './api';
+import { listRecipeVersions, type RecipeMode } from './api';
 import { describeRecipeError, roleLabel, STATUS_LABELS, STATUS_TONES } from './messages';
 import type { RecipeVersionSummary } from './types';
 
@@ -12,9 +12,9 @@ import type { RecipeVersionSummary } from './types';
  * "Open" shows the version read-only with its differences to the version it
  * was based on ("compare with previous", the same component as 12.4).
  */
-export function RecipeHistory({ targetId, onOpen }: { targetId: string; onOpen: (versionId: string) => void }) {
-  const load = useCallback((cursor: string | null) => listRecipeVersions(targetId, { limit: 50, cursor }), [targetId]);
-  const { state, loadMore, retry } = usePagedList<RecipeVersionSummary>(`versions-${targetId}`, load, describeRecipeError);
+export function RecipeHistory({ targetId, mode = 'MENU', onOpen }: { targetId: string; mode?: RecipeMode; onOpen: (versionId: string) => void }) {
+  const load = useCallback((cursor: string | null) => listRecipeVersions(targetId, { limit: 50, cursor }, mode), [targetId, mode]);
+  const { state, loadMore, retry } = usePagedList<RecipeVersionSummary>(`versions-${mode}-${targetId}`, load, describeRecipeError);
   if (state.status === 'loading') return <LoadingState label="Loading history…" rows={3} />;
   if (state.status === 'error') return <ErrorState title="Couldn't load the history" message={state.message} onRetry={retry} />;
   if (state.rows.length === 0) return <EmptyState title="No versions yet" message="The first save of this recipe becomes v1." />;

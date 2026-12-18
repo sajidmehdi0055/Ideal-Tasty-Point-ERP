@@ -97,7 +97,7 @@ describe('recipe API and database (contract 1.1, 1.4, 2)', () => {
     const repo = new PgRecipeRepository(h.runtime);
     const owner = await h.contextOf(h.users.Owner!.id);
     const access = { withCost: false, canManage: true, canApprove: true };
-    const write = (order_types: unknown) => repo.save(f.menu.pepsi.size,
+    const write = (order_types: unknown) => repo.save({ kind: 'MENU', id: f.menu.pepsi.size },
       { base_version_id: null, lines: [{ item_id: f.oil.id, pack_variant_id: null, quantity: '1', order_types: order_types as null }] },
       { key: `db-${randomUUID()}`, hash: randomUUID().replaceAll('-', '').padEnd(64, '0') }, owner, access);
     for (const bad of [[], ['TAKEAWAY', 'TAKEAWAY'], ['TAKE_AWAY']]) {
@@ -217,7 +217,7 @@ describe('migration Down (contract 2)', () => {
   it('refuses, changing nothing, while recipe lines are limited to order types', async () => {
     const limited = await h.count('SELECT count(*) AS n FROM menu_recipe_line WHERE order_types IS NOT NULL');
     expect(limited).toBeGreaterThan(0);
-    // Later migrations (e.g. 202612300010 and slice 1.7's 202612300020) are rolled back first so that 5.1 is the newest.
+    // Later migrations (e.g. 202612300010, slice 1.7's 202612300020, slice 3.2's 202612310010 and slice 5.3's 202612310020) are rolled back first so that 5.1 is the newest.
     await runAuthoritativeMigrateDownTo(process.env.TEST_DATABASE_URL!, h.schema, '202612290010_inventory_recipe_line_order_types');
     await expect(runAuthoritativeMigrateDown(process.env.TEST_DATABASE_URL!, h.schema)).rejects.toThrow(/Rollback of slice 5\.1 refused/);
     expect(await h.count('SELECT count(*) AS n FROM menu_recipe_line WHERE order_types IS NOT NULL')).toBe(limited);

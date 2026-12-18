@@ -48,13 +48,13 @@ describe('sameLines and diffLines with order types (contract 1.2)', () => {
   it('diffLines: an order-type-only change is a changed line with before / after order types', () => {
     const rl = (types: RecipeLine['order_types']): RecipeLine => ({
       line_no: 1, item_id: ID(1), item_code: 'ITM-1', item_name: 'Box', item_type: 'RAW_MATERIAL', base_uom: 'PCS', pack_variant_id: null,
-      pack_label: null, quantity: '1', conversion_factor: '1', quantity_base: '1', order_types: types,
+      pack_label: null, quantity: '1', conversion_factor: '1', quantity_base: '1', order_types: types, waste_pct: null, quantity_stock_base: '1',
     });
     expect(diffLines([rl(['TAKEAWAY'])], [rl(['TAKEAWAY'])])).toEqual([]);
     const diff = diffLines([rl(['DELIVERY', 'TAKEAWAY'])], [rl(['TAKEAWAY'])]);
     expect(diff).toEqual([{
       item_id: ID(1), item_name: 'Box', base_uom: 'PCS', before_base: '1', after_base: '1', before_label: '1 PCS', after_label: '1 PCS',
-      before_order_types: ['TAKEAWAY'], after_order_types: ['DELIVERY', 'TAKEAWAY'],
+      before_order_types: ['TAKEAWAY'], after_order_types: ['DELIVERY', 'TAKEAWAY'], before_waste_pct: null, after_waste_pct: null,
     }]);
     expect(diffCounts(diff)).toEqual({ lines_added: 0, lines_removed: 0, lines_changed: 1 });
     expect(diffLines([rl(null)], [rl(['TAKEAWAY'])])).toHaveLength(1);

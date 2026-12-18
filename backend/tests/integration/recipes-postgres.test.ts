@@ -103,7 +103,7 @@ describe('recipes: first version, changes, approval (13.2 items 1 – 5)', () =>
     const { PgRecipeRepository } = await import('../../src/inventory/persistence/pg-recipe-repository.js');
     const repo = new PgRecipeRepository(h.runtime);
     const forged = { ...(await h.contextOf(h.users.Head!.id)), role: 'OWNER' };
-    await expect(repo.save(f.menu.pizza.medium, { base_version_id: null, lines: [{ ...line(f.oil.id, '0.01'), order_types: null }] }, { key: 'forged-1', hash: 'a'.repeat(64) },
+    await expect(repo.save({ kind: 'MENU', id: f.menu.pizza.medium }, { base_version_id: null, lines: [{ ...line(f.oil.id, '0.01'), order_types: null }] }, { key: 'forged-1', hash: 'a'.repeat(64) },
       forged, { withCost: false, canManage: true, canApprove: true })).rejects.toMatchObject({ code: 'RECIPE_CHANGE_PENDING' });
     // The Head withdraws; resolved WITHDRAWN.
     const withdrawn = await h.call('Head', 'POST', `/api/inventory/recipe-versions/${waiting}/withdraw`, {});
@@ -112,7 +112,7 @@ describe('recipes: first version, changes, approval (13.2 items 1 – 5)', () =>
     await f.drainOutbox();
     expect((await notifications(waiting)).every(r => r.resolution?.outcome === 'WITHDRAWN')).toBe(true);
     // With the forged OWNER label and nothing waiting, the version still waits: proposed_role is KITCHEN.
-    const second = await repo.save(f.menu.pizza.medium, { base_version_id: null, lines: [{ ...line(f.oil.id, '0.01'), order_types: null }] }, { key: 'forged-2', hash: 'b'.repeat(64) },
+    const second = await repo.save({ kind: 'MENU', id: f.menu.pizza.medium }, { base_version_id: null, lines: [{ ...line(f.oil.id, '0.01'), order_types: null }] }, { key: 'forged-2', hash: 'b'.repeat(64) },
       forged, { withCost: false, canManage: true, canApprove: true });
     expect(second.result).toMatchObject({ outcome: 'PENDING', version: { proposed_by: { role: 'KITCHEN' } } });
     // The Owner rejects it (clean-up for the next cases).
@@ -219,9 +219,9 @@ describe('recipes: refusals, idempotency, cost, lists, history (13.2 items 6 –
   it('8. cost with purchase.view (last purchase ÷ pack factor; WIP without price); without it the cost fields are absent on every recipe route', async () => {
     const detail = (await h.ok('Owner', 'GET', `/api/inventory/recipes/${f.menu.pizza.large}`)).json();
     const cheese = detail.active.lines.find((l: { item_id: string }) => l.item_id === f.cheese.id);
-    expect(cheese.cost).toEqual({ rate_per_base: '1450.00', rate_date: '2026-12-03', line_cost: '261.00' });
+    expect(cheese.cost).toEqual({ rate_per_base: '1450.00', rate_date: '2026-12-03', line_cost: '261.00', rate_source: 'PURCHASE' });
     const dough = detail.active.lines.find((l: { item_id: string }) => l.item_id === f.dough.id);
-    expect(dough.cost).toEqual({ rate_per_base: null, rate_date: null, line_cost: null });
+    expect(dough.cost).toEqual({ rate_per_base: null, rate_date: null, line_cost: null, rate_source: null });
     expect(detail.active.cost_total).toEqual({ known: '261.00', lines_without_price: 1 });
     const rates = (await h.ok('Owner', 'GET', `/api/inventory/recipe-rates?item_ids=${f.cheese.id},${f.dough.id}`)).json();
     expect(rates).toEqual(expect.arrayContaining([
