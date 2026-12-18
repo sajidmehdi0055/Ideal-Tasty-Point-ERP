@@ -342,7 +342,7 @@ describe('card content (contract 3.20, 11.4; owner O-5)', () => {
     kdsTicket({ id: 't-dine', token_no: null, order_type: 'DINE_IN', table_name: 'T4', order_number: 1045, batch_no: 2, sent_at: '2026-12-13T11:57:00.000Z' }),
   ];
 
-  it('shows token / table, the order type and order number; no price and no customer data anywhere', async () => {
+  it('shows token / table, the order type and order number; no price, phone or address anywhere (customer name only when the order has one, PKQ-107)', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['Date'] });
     vi.setSystemTime(new Date(SERVER_TIME));
     setup(kdsBoard({ open: tickets }));
