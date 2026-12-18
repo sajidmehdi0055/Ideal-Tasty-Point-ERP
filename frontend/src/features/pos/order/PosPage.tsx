@@ -743,7 +743,7 @@ function PosScreen() {
 
   /** Send; with `print` (Mahir 1.7 F-2) "Send & Print": a new order only, never Market Delivery (D-5, D-6). */
   function send({ print: printAfter = false }: { print?: boolean } = {}) {
-    if (!index || sending || sendBlocked) return;
+    if (!index || sending || sendBlocked || failure) return;
     if (printAfter && (mode.kind !== 'NEW' || orderType === 'MARKET_DELIVERY')) return;
     // Mahir 1.3 (D-6): a Market Delivery order is never sent unpaid; its one button is "Send (udhaar)".
     if (mode.kind === 'NEW' && orderType === 'MARKET_DELIVERY') {
@@ -815,7 +815,7 @@ function PosScreen() {
 
   /** Pay & Send; with `quick` (Mahir 1.7 F-4, D-7) "Cash & Send": Takeaway / Car Service only, with an active Cash method. */
   function payAndSend(quick?: 'CONFIRM') {
-    if (!index || sending || sendBlocked || payBlocked || mode.kind !== 'NEW') return;
+    if (!index || sending || sendBlocked || payBlocked || failure || mode.kind !== 'NEW') return;
     if (quick && (!paysFirst(orderType) || cashOff)) return;
     if (marketBlocked()) return;
     const body = createBody();
@@ -883,7 +883,8 @@ function PosScreen() {
   }
 
   // Keyboard (PKQ-49; Mahir 1.7 F-4, D-10): Ctrl+Enter sends, Ctrl+Shift+Enter sends and prints, F9 = Cash & Send.
-  // Never while a dialog is open or while the cart's buttons are disabled (empty cart, a failed send waiting for Retry).
+  // Never while a dialog is open or while the cart's buttons are disabled: an empty cart here; a failed send waiting
+  // for Retry inside send() and payAndSend() themselves, so every entry point (buttons, keys) is guarded.
   const shortcutRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
   useEffect(() => {
     shortcutRef.current = (event: KeyboardEvent) => {
@@ -891,7 +892,7 @@ function PosScreen() {
       const f9 = event.key === 'F9' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
       if ((!enter && !f9) || document.querySelector('dialog[open]')) return;
       event.preventDefault();
-      if (entries.length === 0 || failure) return;
+      if (entries.length === 0) return;
       if (f9) {
         if (canTakePayment) payAndSend('CONFIRM');
       } else send({ print: event.shiftKey });

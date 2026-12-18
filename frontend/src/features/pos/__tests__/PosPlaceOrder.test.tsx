@@ -243,6 +243,27 @@ describe('keyboard (D-10)', () => {
     await waitFor(() => expect(api.calls('POST', '/api/pos/orders')).toHaveLength(2));
     expect(api.calls('POST', '/api/pos/orders/o9/unpaid-bill/print')).toHaveLength(1);
   });
+
+  it('a failed send waiting for Retry: F9, Cash & Send, Pay & Send, Ctrl+Enter and Ctrl+Shift+Enter open no Pay window and post nothing', async () => {
+    const api = stub({ 'POST /api/pos/orders': () => { throw new TypeError('Failed to fetch'); } });
+    const user = await openCounter();
+    await addPepsi(user);
+    await user.click(within(cart()).getByRole('button', { name: 'Send without payment' }));
+    await screen.findByRole('button', { name: 'Retry sending' });
+    expect(api.calls('POST', '/api/pos/orders')).toHaveLength(1);
+
+    await user.keyboard('{F9}');
+    expect(cashAndSend()).toBeDisabled();
+    await user.click(cashAndSend()!);
+    expect(within(cart()).getByRole('button', { name: 'Pay & Send' })).toBeDisabled();
+    await user.click(within(cart()).getByRole('button', { name: 'Pay & Send' }));
+    await pressCtrlEnter(user);
+    await pressCtrlShiftEnter(user);
+    expect(screen.queryByTestId('pay-dialog')).not.toBeInTheDocument();
+    expect(api.calls('POST', '/api/pos/orders')).toHaveLength(1);
+    expect(api.calls('POST', '/api/pos/orders/pay-and-send')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Retry sending' })).toBeInTheDocument();
+  });
 });
 
 describe('Cash & Send (D-7, F-4 – F-7; PKQ-109 option 1)', () => {
