@@ -121,6 +121,8 @@ describe('Users → Permissions', () => {
       'Kitchen screens',
       'Recipes',
       'Production',
+      // Mahir 5.5.
+      'Wastage',
     ]);
 
     // Blocked on top of the role: role ✓, Block chosen, result –.

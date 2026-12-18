@@ -453,5 +453,7 @@ describe('migration Down with batch recipes (contract 2.2)', () => {
     await expect(runAuthoritativeMigrateDown(process.env.TEST_DATABASE_URL!, h.schema)).rejects.toThrow(/Rollback of slice 5\.3 refused/);
     expect(await h.count(`SELECT count(*) AS n FROM menu_recipe WHERE target_kind = 'BATCH'`)).toBe(heads);
     expect((await h.admin.query('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 1')).rows[0].name).toBe(MIGRATION);
+    await runAuthoritativeMigrate(process.env.TEST_DATABASE_URL!, h.schema);
+    await applyRuntimeGrants(h.admin, h.role, h.schema);
   }, 60_000);
 });

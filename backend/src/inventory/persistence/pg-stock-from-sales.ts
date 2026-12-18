@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { AppError } from '../../errors.js';
-import { markPairLocked, markPairMoved } from '../../platform/outbox/record-locks.js';
+import { fromMicro, recipeTotals } from '../domain/recipe-totals.js';
+import { markPairMoved } from '../../platform/outbox/record-locks.js';
+import { lockStockPairs } from './pair-lock.js';
 import {
   validateConsumeBatch, validateTakeBackBatch, type SaleCause, type SaleConsumeInput, type SaleConsumeResult, type SaleTakeBackInput,
   type SaleTakeBackResult, type StockFromSales,
@@ -26,20 +28,6 @@ const chunks = <T>(rows: T[]): T[][] => {
   for (let at = 0; at < rows.length; at += CHUNK) out.push(rows.slice(at, at + CHUNK));
   return out;
 };
-
-/** Exact decimal sums: numeric(18,6) quantities as integer millionths (never floating point, 5.2 step 3). */
-const SCALE = 1_000_000n;
-function toMicro(text: string): bigint {
-  const negative = text.startsWith('-');
-  const [whole = '0', fraction = ''] = (negative ? text.slice(1) : text).split('.');
-  const value = BigInt(whole) * SCALE + BigInt((fraction + '000000').slice(0, 6));
-  return negative ? -value : value;
-}
-function fromMicro(value: bigint): string {
-  const negative = value < 0n;
-  const abs = negative ? -value : value;
-  return `${negative ? '-' : ''}${abs / SCALE}.${(abs % SCALE).toString().padStart(6, '0')}`;
-}
 
 /** SALE_ACTOR_INVALID from the database (user switched off or permission removed after the route check) -> 403 (5.4). */
 function mapActorError(error: unknown): unknown {
@@ -77,21 +65,6 @@ async function lockItems(tx: PoolClient, ids: string[]): Promise<void> {
   await tx.query({
     name: 'pos6-lock-items', text: 'SELECT id FROM item_master WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE', values: [[...new Set(ids)]],
   });
-}
-
-/** Step 6: every pair of the call, sorted (item, location), one statement; recorded for the live writer. */
-async function lockPairs(tx: PoolClient, pairs: { itemId: string; locationId: string }[]): Promise<void> {
-  const sorted = [...new Map(pairs.map(pair => [`${pair.itemId}:${pair.locationId}`, pair])).values()]
-    .sort((a, b) => (a.itemId === b.itemId ? (a.locationId < b.locationId ? -1 : 1) : a.itemId < b.itemId ? -1 : 1));
-  if (sorted.length === 0) return;
-  // unnest returns the rows in array order; each lock is the ledger trigger's key (pair-lock.ts).
-  await tx.query({
-    name: 'pos6-lock-pairs',
-    text: `SELECT pg_advisory_xact_lock(hashtextextended(p.item_id || ':' || p.location_id, 0))
-           FROM unnest($1::text[], $2::text[]) AS p(item_id, location_id)`,
-    values: [sorted.map(pair => pair.itemId), sorted.map(pair => pair.locationId)],
-  });
-  for (const pair of sorted) markPairLocked(tx, pair.itemId, pair.locationId);
 }
 
 interface MovementRow { id: string; consumptionId: string; itemId: string; locationId: string; quantityBase: string; reverses: string | null }
@@ -227,22 +200,15 @@ export class PgStockFromSales implements StockFromSales {
           })),
         ];
         if (sizeVersion === null) return { ...base, kind: 'NO_RECIPE', parts };
-        const totals = new Map<string, bigint>();
-        for (const part of parts) {
-          if (part.versionId === null) continue;
-          for (const line of lines.get(part.targetId) ?? []) {
-            // Mahir 5.1: a line limited to order types counts only for those (NULL = all); all filtered -> DEDUCTED, 0 movements.
-            if (line.orderTypes !== null && !line.orderTypes.includes(input.orderType)) continue;
-            totals.set(line.itemId, (totals.get(line.itemId) ?? 0n) + toMicro(line.quantityBase) * BigInt(part.quantity * input.quantity));
-          }
-        }
-        for (const [itemId, total] of totals) if (total === 0n) totals.delete(itemId);
+        // Mahir 5.1: a line limited to order types counts only for those (NULL = all); all filtered -> DEDUCTED, 0 movements.
+        const totals = recipeTotals(parts.filter(part => part.versionId !== null)
+          .map(part => ({ lines: lines.get(part.targetId) ?? [], multiplier: part.quantity * input.quantity })), input.orderType);
         return { ...base, kind: 'DEDUCTED', parts, totals };
       });
-      // (5) Stock items FOR SHARE (id order); (6) pair locks of the whole call.
+      // (5) Stock items FOR SHARE (id order); (6) pair locks of the whole call, sorted, one statement.
       const pairs = planned.flatMap(plan => [...plan.totals.keys()].map(itemId => ({ itemId, locationId: plan.input.locationId! })));
       await lockItems(tx, pairs.map(pair => pair.itemId));
-      await lockPairs(tx, pairs);
+      await lockStockPairs(tx, pairs);
       // (7) consumptions -> parts -> SALE movements -> links -> audits.
       for (const part of chunks(planned)) {
         await tx.query({
@@ -319,7 +285,7 @@ export class PgStockFromSales implements StockFromSales {
       // (3) stored locations, (5) stored items FOR SHARE (no active check, rule 6); (6) the stored pairs.
       await lockLocations(tx, open.flatMap(row => (row.location_id ? [row.location_id] : [])));
       await lockItems(tx, sales.map(row => row.item_id));
-      await lockPairs(tx, sales.map(row => ({ itemId: row.item_id, locationId: row.location_id })));
+      await lockStockPairs(tx, sales.map(row => ({ itemId: row.item_id, locationId: row.location_id })));
       // (7) the take-back stamps -> SALE_REVERSAL per stored SALE -> links -> audits.
       if (open.length > 0) {
         await tx.query({

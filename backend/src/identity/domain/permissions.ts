@@ -61,6 +61,9 @@ const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'recipe.approve': ['recipe.view'],
   'production.batch.view': ['location.view', 'item.view'],
   'production.batch.record': ['production.batch.view'],
+  'wastage.view': ['location.view', 'item.view'],
+  'wastage.record': ['wastage.view'],
+  'wastage.approve': ['wastage.view'],
   // POS menu (POS-1, docs/engineering/pos-1-contract.md section 4).
   'menu.manage': ['menu.view'],
   'menu.price': ['menu.view'],
@@ -151,6 +154,10 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Recipes', 'recipe.approve', 'Approve or reject recipe changes', true),
   p('Production', 'production.batch.view', 'See batch entries (a Kitchen login: its own kitchen)'),
   p('Production', 'production.batch.record', 'Record a batch made in a kitchen and reverse a wrong one'),
+  // Mahir 5.5 (docs/engineering/mahir-5.5-wastage-contract.md 2, PKQ-111): the API and the database accept a decision only from an Owner or Manager.
+  p('Wastage', 'wastage.view', 'See wastage (a Kitchen login: its own kitchen)'),
+  p('Wastage', 'wastage.record', 'Write wastage for approval'),
+  p('Wastage', 'wastage.approve', 'Approve or reject wastage (works only for Owner and Manager logins)'),
   // POS-1 (docs/engineering/pos-1-contract.md section 4).
   p('POS menu', 'menu.view', 'See the menu, deals, add-ons, prices and departments'),
   p('POS menu', 'menu.manage', "Create and edit categories, items, sizes, add-ons and deals; switch them on or off; set an item's department"),
@@ -264,9 +271,11 @@ export function inCatalogOrder(codes: Iterable<string>): string[] {
  * demands (own kitchen only). Not receiving more than was sent. RCP-1 / PRD-0
  * (migration 202612160030_inventory_recipes_production, contract 4.1, review
  * m-1): see batch entries only; the Owner grants "Record batches" per person.
+ * Mahir 5.5 (migration 202612310070_inventory_wastage, PKQ-111): see and write wastage (own kitchen and its freezers).
  */
 export const KITCHEN_STARTING_CODES: readonly string[] = Object.freeze([
   'item.view', 'location.view', 'transfer.view', 'transfer.receive', 'requisition.view', 'requisition.create', 'production.batch.view',
+  'wastage.view', 'wastage.record',
 ]);
 
 /**
@@ -284,12 +293,15 @@ export const STORE_KEEPER_DEMAND_CODES: readonly string[] = Object.freeze([
  */
 export const STORE_KEEPER_COUNT_CODES: readonly string[] = Object.freeze(['item.view', 'location.view', 'count.view', 'count.enter']);
 
+/** Store Keeper starting permissions for wastage (Mahir 5.5, seeded by migration 202612310070_inventory_wastage, PKQ-111). */
+export const STORE_KEEPER_WASTAGE_CODES: readonly string[] = Object.freeze(['item.view', 'location.view', 'wastage.view', 'wastage.record']);
+
 /**
- * Store Keeper starting permissions (ADR-0019 OQ-5): what the S2 and S3
- * migrations seed together, in catalog order.
+ * Store Keeper starting permissions (ADR-0019 OQ-5): what the S2, S3 and
+ * Mahir 5.5 migrations seed together, in catalog order.
  */
 export const STORE_KEEPER_STARTING_CODES: readonly string[] = Object.freeze(
-  inCatalogOrder([...STORE_KEEPER_DEMAND_CODES, ...STORE_KEEPER_COUNT_CODES]),
+  inCatalogOrder([...STORE_KEEPER_DEMAND_CODES, ...STORE_KEEPER_COUNT_CODES, ...STORE_KEEPER_WASTAGE_CODES]),
 );
 
 /**

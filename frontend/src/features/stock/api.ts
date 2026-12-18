@@ -67,6 +67,8 @@ export interface StockMovementRow extends StockMovement {
    * sends the field.
    */
   batch_number: string | null;
+  /** Mahir 5.5 (mahir-5.5-wastage-contract 4 "Ledger"): the entry number (`WST-000001`) of a WASTAGE row; absent / null otherwise. */
+  wastage_number?: string | null;
 }
 
 /** Server filters of the movements list; `cursor` asks for the page after an earlier one. */

@@ -137,7 +137,7 @@ describe('Kitchen demands list (ADR-0019 D-03)', () => {
   it('nav and breadcrumbs: Kitchen demands under Stock for requisition.view, Kitchen included', () => {
     const stock = (permissions: string[], role?: 'KITCHEN') =>
       navSectionsFor(permissions, role).find(section => section.label === 'Stock')?.items.map(item => item.label) ?? [];
-    expect(stock(defaultPermissions('KITCHEN'), 'KITCHEN')).toEqual(['Stock Transfers', 'Kitchen demands', 'Batches']);
+    expect(stock(defaultPermissions('KITCHEN'), 'KITCHEN')).toEqual(['Stock Transfers', 'Kitchen demands', 'Batches', 'Wastage']);
     expect(stock(defaultPermissions('STORE_KEEPER'))).toContain('Kitchen demands');
     expect(stock(['item.view', 'location.view'])).not.toContain('Kitchen demands');
     expect(getBreadcrumb('/stock/demands')).toEqual({ title: 'Kitchen demands', crumbs: ['Stock', 'Kitchen demands'] });

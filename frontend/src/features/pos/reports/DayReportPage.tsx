@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { Badge, Button, ErrorState, LoadingState, NoAccessState, PageIntro, useToast } from '../../../design-system/components';
 import { DownloadIcon, PrinterIcon } from '../../../design-system/icons';
-import { ApiError } from '../../../lib/api-client';
+import { ApiError, saveDownload } from '../../../lib/api-client';
 import { useCurrentUser } from '../../../lib/auth';
 import { can, NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { formatTime } from '../../../lib/format';
@@ -91,15 +91,7 @@ function DayReportScreen() {
     if (load.status !== 'live') return;
     setDownloading(section);
     try {
-      const { blob, filename } = await downloadDayCsv(load.report.day.id, section);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 0);
+      saveDownload(await downloadDayCsv(load.report.day.id, section));
     } catch (error) {
       toast.error({ title: "Couldn't download the CSV", detail: describePosError(error) });
     } finally {

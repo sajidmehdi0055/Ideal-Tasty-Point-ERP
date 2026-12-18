@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { computeBill, discountAmount, orderDiscountTotal, refundTax } from '../../src/pos/domain/bill-math.js';
-import { CSV_COLUMNS, csvCell, csvRow, num, text } from '../../src/pos/domain/report-csv.js';
+import { CSV_COLUMNS } from '../../src/pos/domain/report-csv.js';
+import { csvCell, csvRow, num, text } from '../../src/platform/text/csv.js';
 import { REPORT_SECTIONS } from '../../src/pos/domain/approval-schemas.js';
 import { REPORT_SQL } from '../../src/pos/persistence/report-sql.js';
 

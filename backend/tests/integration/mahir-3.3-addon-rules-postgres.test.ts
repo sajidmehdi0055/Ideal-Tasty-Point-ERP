@@ -316,7 +316,7 @@ describe('migration 202612310050 Down', () => {
       await runAuthoritativeMigrate(connectionString, schema, undefined, mainDir);
       const before = await shape();
       await runAuthoritativeMigrate(connectionString, schema);
-      // Later slices (e.g. 3.3a) are rolled back first so the Down targets 3.3 itself.
+      // Later slices (e.g. 3.3a, 5.5) are rolled back first so the Down targets 3.3 itself.
       await runAuthoritativeMigrateDownTo(connectionString, schema, LAST_33);
       const full = await shape();
       expect(full.some(d => d.startsWith('A menu_addon_group.min_select smallint 0 NO'))).toBe(true);

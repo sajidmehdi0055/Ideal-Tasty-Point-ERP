@@ -16,7 +16,7 @@ import type { ActionRecord, NotificationRepository } from '../application/ports.
 interface ActionRoute {
   method: string;
   url: string;
-  entityType: 'REQUISITION' | 'POS_CREDIT_REQUEST' | 'RECIPE_CHANGE' | 'POS_APPROVAL_REQUEST';
+  entityType: 'REQUISITION' | 'POS_CREDIT_REQUEST' | 'RECIPE_CHANGE' | 'POS_APPROVAL_REQUEST' | 'WASTAGE';
   /** APPROVE / REJECT read from the business body; null = no action (not recorded). */
   actionOf: (body: unknown) => 'APPROVE' | 'REJECT' | null;
   /** Error codes that mean "already handled by someone" (ALREADY_DONE) for this route. */
@@ -58,6 +58,11 @@ export const NOTIFICATION_ACTION_ROUTES: readonly ActionRoute[] = [
   {
     method: 'POST', url: '/api/pos/approval-requests/:id/decision', entityType: 'POS_APPROVAL_REQUEST', actionOf: decisionActionOf,
     alreadyDone: new Set(['ALREADY_DECIDED']),
+  },
+  // Mahir 5.5 (mahir-5.5-wastage-contract.md 4): a decision made after opening the wastage notification; ALREADY_DONE for WASTAGE_NOT_PENDING.
+  {
+    method: 'POST', url: '/api/inventory/wastage/:id/decision', entityType: 'WASTAGE', actionOf: decisionActionOf,
+    alreadyDone: new Set(['WASTAGE_NOT_PENDING']),
   },
 ];
 

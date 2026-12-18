@@ -41,6 +41,15 @@ export const countLiveFields = z.object({
 }).strict();
 
 /**
+ * WASTAGE (Mahir 5.5, mahir-5.5-wastage-contract.md 4; the COUNT pattern): the
+ * entry's id, status and location only — no item, quantity, value or note. The
+ * screen reloads its page and cards when it arrives.
+ */
+export const wastageLiveFields = z.object({
+  id, status: z.enum(['PENDING', 'APPROVED', 'REJECTED']), location_ids: z.array(id).length(1), live_version: version,
+}).strict();
+
+/**
  * STOCK_POSITION (design 4.2, 5.3; `stock.view` only): built in SQL by the
  * writer from the pair's final state; this schema documents and tests it.
  */

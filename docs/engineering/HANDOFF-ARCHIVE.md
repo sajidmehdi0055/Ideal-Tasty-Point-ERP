@@ -1,5 +1,23 @@
 # Handoff Archive
 
+## Duplicate-code cleanup (old Done tab removed) — fast-forwarded to main 47b19d1
+
+Date: 2026-12-18. Branch `chore/dup-code-cleanup` (build bf7def1 → main merge 549f4d0 → review MINORs 99c5d47 → main merge 47b19d1 (3.3)). Authority: owner "han kr kr do sf" (Anas, 23:08) on the audit offer in thread "Build Mahir-style Counter (Phase 1)". Merge under AGENTS.md by the Master.
+
+## What
+
+- Frontend (27 files incl. backend): OrderBoard.tsx / use-board.ts old Done tab and its dead rider badge removed; kitchen-screen/messages.ts ticketTitle; lib/format.ts MONTHS used by pos, purchasing and stock helpers; pos/money.ts formatPlain; order-types.ts offeredOrderTypes; pay/receipt/print.tsx usePrintOnce; DoneOrders cells reuse printText; tests PosRiders (Done-tab steps removed), PosPlaceOrder, new print-once.test.tsx.
+- Backend: order-schemas.ts exports shared fields; draft-schemas.ts imports them; comments link order-list-sql FULL_SELECT and pos5-sql readOrderFigures; agreement test in mahir-2-order-lists-postgres.test.ts.
+
+## Verification and review
+
+Node 24, throwaway PostgreSQL 16. Treated as money (money display): separate QA PASS (549f4d0: frontend 1695, backend unit 1252, integration 952; formatMoney/formatPlain byte-identical on ~86,000 values; 5 mutations killed) and Security PASS (549f4d0); combined re-check PASS on 47b19d1 (frontend 1712, backend unit 1262, changed integration files). Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- NOTE (QA): the agreement test has no discounted order that is out with a rider; add one when order lists are next touched.
+- Counter work (1.8 frontend, 1.9–1.11) stays paused until the owner says.
+
 ## Mahir slice 3.3 add-on group rules and Add-ons studio — fast-forwarded to main 2d5a2e4
 
 Date: 2026-12-18. Branch `feat/mahir-3-menu` (contract decdf16 → backend 6db4365 → frontend d7b3d57 → renumber 786f168 → main merges 89e1437 (5.3) and 2d5a2e4 (4.1); migration renumbered 202612310020 → 310030 → 310050). Authority: ERP-ROADMAP 4a Phase 3; PKQ-109. Merge under AGENTS.md by the Master.

@@ -8,11 +8,13 @@ import { addBulkType, isBulkMode, isPairLocked, isRecordLocked, type LockedRecor
  * document it changed and every stock pair it moved. Platform code, next to
  * the outbox writer.
  */
-export type DataChangeType = 'TRANSFER' | 'REQUISITION' | 'COUNT';
+/** WASTAGE: Mahir 5.5 (mahir-5.5-wastage-contract.md 4, ADR-0021, the COUNT pattern). */
+export type DataChangeType = 'TRANSFER' | 'REQUISITION' | 'COUNT' | 'WASTAGE';
 
 /** The view permission of each type (design 5.1), also used for BULK rows. MENU: POS-1 (pos-1-contract.md 6.1). */
 export const VIEW_PERMISSION: Record<DataChangeType | 'STOCK_POSITION' | 'MENU', string> = {
-  TRANSFER: 'transfer.view', REQUISITION: 'requisition.view', COUNT: 'count.view', STOCK_POSITION: 'stock.view', MENU: 'menu.view',
+  TRANSFER: 'transfer.view', REQUISITION: 'requisition.view', COUNT: 'count.view', WASTAGE: 'wastage.view', STOCK_POSITION: 'stock.view',
+  MENU: 'menu.view',
 };
 
 export interface DataChangeInput {
@@ -27,7 +29,9 @@ export interface DataChangeInput {
   fields: Record<string, unknown>;
 }
 
-const HEADER_TABLE: Record<DataChangeType, string> = { TRANSFER: 'stock_transfer', REQUISITION: 'stock_requisition', COUNT: 'stock_count' };
+const HEADER_TABLE: Record<DataChangeType, string> = {
+  TRANSFER: 'stock_transfer', REQUISITION: 'stock_requisition', COUNT: 'stock_count', WASTAGE: 'wastage_entry',
+};
 
 export class DataChangeLockError extends Error {
   constructor() {
@@ -79,12 +83,13 @@ export async function appendDataChanges(
   const total = unique.length + uniquePairs.length;
   // A named statement: planned once per connection, not on every save.
   const result = await client.query<{ entity_type: string; id: string | null; live_version: string }>({
-    name: 'live-data-change-writer-v2',
-    text: `WITH ${bump('t', 'TRANSFER', 1)}, ${bump('r', 'REQUISITION', 2)}, ${bump('c', 'COUNT', 9)},
+    name: 'live-data-change-writer-v3',
+    text: `WITH ${bump('t', 'TRANSFER', 1)}, ${bump('r', 'REQUISITION', 2)}, ${bump('c', 'COUNT', 9)}, ${bump('w', 'WASTAGE', 11)},
      bumped AS (
        SELECT 'TRANSFER'::text AS entity_type, id, live_version FROM bumped_t
        UNION ALL SELECT 'REQUISITION'::text, id, live_version FROM bumped_r
        UNION ALL SELECT 'COUNT'::text, id, live_version FROM bumped_c
+       UNION ALL SELECT 'WASTAGE'::text, id, live_version FROM bumped_w
      ), pairs AS (
        SELECT p.item_id, p.location_id, pg_try_advisory_xact_lock(hashtextextended(p.item_id::text || ':' || p.location_id::text, 0)) AS held
        FROM unnest($7::uuid[], $8::uuid[]) AS p(item_id, location_id)
@@ -123,7 +128,7 @@ export async function appendDataChanges(
      SELECT w.entity_type, w.entity_id::text AS id, w.live_version::text AS live_version, pg_notify('data_change', $3) AS notified FROM written w`,
     values: [
       idsOf('TRANSFER'), idsOf('REQUISITION'), branchId, total, JSON.stringify(rows), nodeId(),
-      uniquePairs.map(p => p.itemId), uniquePairs.map(p => p.locationId), idsOf('COUNT'), unique.length,
+      uniquePairs.map(p => p.itemId), uniquePairs.map(p => p.locationId), idsOf('COUNT'), unique.length, idsOf('WASTAGE'),
     ],
   });
   // A missing document, a pair without movements or a pair another transaction holds: refuse (rolls back).
