@@ -172,7 +172,7 @@ export function CartPanel({
   onClear: () => void;
   /** POS-3 13.3: the bill total with the tax line when tax is on (money.ts, 5.1). */
   bill?: BillFigures | null;
-  /** POS-3 13.3: Pay & Send next to Send (absent without `pos.payment.take`). */
+  /** POS-3 13.3: Pay & Send next to Quick Order — "Send (udhaar)" on Market Delivery (absent without `pos.payment.take`). */
   payAndSend?: { blocked: string | null; onClick: () => void } | null;
   /** POS-4: the delivery areas and the chosen area's charge (new orders only). */
   delivery?: CartDelivery | null;
@@ -196,12 +196,13 @@ export function CartPanel({
   quickCash?: { blocked: string | null; onClick: () => void } | null;
 }) {
   const adding = mode.kind === 'ADD';
-  // Mahir 1.3 (D-4, D-6, 7.2): a Market Delivery order is sent only with its bill on the customer's credit: one button, "Send (udhaar)".
+  // Mahir 1.3 (D-4, 7.2): a Market Delivery bill is paid only on the customer's credit: its pay button is "Send (udhaar)".
   const creditOnly = !adding && orderType === 'MARKET_DELIVERY';
-  const offerPay = !adding && !creditOnly && payAndSend !== null && payAndSend !== undefined;
-  // DEFAULT R-43 (O-2): takeaway (and Car Service, contract F-2) pays first; dine-in and delivery send first.
+  const offerPay = !adding && payAndSend !== null && payAndSend !== undefined;
+  // DEFAULT R-43 (O-2): takeaway (and Car Service, contract F-2) pays first; dine-in, delivery and Market Delivery send first.
   const payFirst = offerPay && paysFirst(orderType);
-  const sendLabel = adding ? 'Send added items' : payFirst ? 'Send without payment' : 'Send to kitchen';
+  // PKQ-109 (contract 13, Q-1): the unpaid send is "Quick Order" on every order type.
+  const sendLabel = adding ? 'Send added items' : PLACE_TEXT.quickOrder;
   const sendDisabled = views.length === 0 || sendBlocked !== null || failure !== null;
   const payDisabled = sendDisabled || (payAndSend?.blocked ?? null) !== null;
   // Mahir 1.7 (F-5): Send & Print wherever Send is offered for a new order (not Market Delivery); Cash & Send only on the pay-first types.
@@ -360,7 +361,7 @@ export function CartPanel({
             {sendBlocked}
           </p>
         ) : null}
-        {(offerPay || creditOnly) && payAndSend?.blocked && views.length > 0 && !sendBlocked && !failure ? (
+        {offerPay && payAndSend?.blocked && views.length > 0 && !sendBlocked && !failure ? (
           <p className="text-[12.5px] font-medium text-warning-700" data-testid="pay-blocked-hint">
             {payAndSend.blocked}
           </p>
@@ -368,11 +369,6 @@ export function CartPanel({
         {cashBlocked && !payAndSend?.blocked && views.length > 0 && !sendBlocked && !failure ? (
           <p className="text-[12.5px] font-medium text-warning-700" data-testid="cash-blocked-hint">
             {cashBlocked}
-          </p>
-        ) : null}
-        {creditOnly && !payAndSend && views.length > 0 && !sendBlocked && !failure ? (
-          <p className="text-[12.5px] font-medium text-warning-700" data-testid="pay-blocked-hint">
-            Market Delivery is sent with its bill on credit: you cannot take payments.
           </p>
         ) : null}
         {remarksSet ? (
@@ -462,39 +458,29 @@ export function CartPanel({
           </div>
         ) : null}
         {/*
-          Row 2: Send without payment / Send to kitchen, then Pay & Send (POS-3 13.3). The filled button is the default of the
-          order type (DEFAULT R-43: takeaway pays first; dine-in and delivery send first).
+          Row 2: Quick Order (PKQ-109), then Pay & Send (POS-3 13.3) — "Send (udhaar)" on Market Delivery (Mahir 1.3). The
+          filled button is the default of the order type (DEFAULT R-43: takeaway pays first; the other types send first).
         */}
-        {creditOnly ? (
+        <div className={`grid gap-2 ${offerPay ? 'grid-cols-[1fr_1.2fr]' : 'grid-cols-1'}`}>
           <Button
             variant="ghost"
-            onClick={payAndSend?.onClick}
+            onClick={onSend}
             loading={sending && !failure}
-            disabled={sendDisabled || !payAndSend || payAndSend.blocked !== null}
-            className={SEND_SOLID}
+            disabled={sendDisabled}
+            className={`${payFirst ? SEND_OUTLINE : SEND_SOLID} flex-wrap gap-x-2!`}
             aria-keyshortcuts="Control+Enter"
           >
-            Send (udhaar)
+            {sendLabel}
+            <span aria-hidden="true" className={KEY_HINT}>
+              {PLACE_TEXT.quickOrderKeys}
+            </span>
           </Button>
-        ) : (
-          <div className={`grid gap-2 ${offerPay ? 'grid-cols-[1fr_1.2fr]' : 'grid-cols-1'}`}>
-            <Button
-              variant="ghost"
-              onClick={onSend}
-              loading={sending && !failure}
-              disabled={sendDisabled}
-              className={payFirst ? SEND_OUTLINE : SEND_SOLID}
-              aria-keyshortcuts="Control+Enter"
-            >
-              {sendLabel}
+          {offerPay ? (
+            <Button variant="ghost" onClick={payAndSend.onClick} disabled={payDisabled} className={`${payFirst ? SEND_SOLID : SEND_OUTLINE} text-[20px]!`}>
+              {creditOnly ? 'Send (udhaar)' : 'Pay & Send'}
             </Button>
-            {offerPay ? (
-              <Button variant="ghost" onClick={payAndSend.onClick} disabled={payDisabled} className={`${payFirst ? SEND_SOLID : SEND_OUTLINE} text-[20px]!`}>
-                Pay &amp; Send
-              </Button>
-            ) : null}
-          </div>
-        )}
+          ) : null}
+        </div>
       </div>
     </aside>
   );

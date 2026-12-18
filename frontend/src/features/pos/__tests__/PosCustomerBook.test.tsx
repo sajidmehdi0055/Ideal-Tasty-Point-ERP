@@ -48,7 +48,7 @@ const HISTORY_ORDER: HistoryOrder = {
 const cart = () => screen.getByRole('complementary', { name: 'Cart' });
 const search = () => within(cart()).getByLabelText('Customer naam ya phone');
 const orderType = () => within(cart()).getByRole('combobox', { name: 'Order type' });
-const sendButton = () => screen.getByRole('button', { name: /^(Send to kitchen|Send without payment)$/ });
+const sendButton = () => screen.getByRole('button', { name: 'Quick Order' });
 const category = (name: RegExp) => within(screen.getByRole('navigation', { name: 'Menu categories' })).getByRole('button', { name });
 
 async function openCounter(options: { role?: 'CASHIER' | 'MANAGER'; permissions?: string[] } = {}) {

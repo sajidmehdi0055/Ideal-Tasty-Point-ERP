@@ -46,8 +46,8 @@ import { RidersPanel } from '../riders/RidersPanel';
 import { useRiderCollect } from '../riders/use-rider-collect';
 import { useMinuteTick, useRiders } from '../riders/use-riders';
 import { PayDialog, type CreditOnly, type PayResume, type PayTarget } from '../pay/PayDialog';
-import { autoPrintEnabled, PrintPortal } from '../pay/receipt/print';
-import { BillReceipt, TokenSlip } from '../pay/receipt/Receipts';
+import { PrintPortal } from '../pay/receipt/print';
+import { BillReceipt } from '../pay/receipt/Receipts';
 import { OpenShiftDialog } from '../pay/shift-parts';
 import { AvailabilityPanel } from './AvailabilityPanel';
 import {
@@ -576,6 +576,18 @@ function PosScreen() {
   else if (mode.kind === 'NEW' && !counter) sendBlocked = "Choose this device's counter first.";
   else if (lineProblem) sendBlocked = 'Remove the lines marked in red to send.';
   else if (entries.length > CART_LINES_MAX) sendBlocked = `An order has at most ${CART_LINES_MAX} lines. Send these and add the rest to the order.`;
+  else sendBlocked = marketCustomerBlocked();
+
+  /**
+   * Mahir 1.3 (7.2), PKQ-109 (contract 13, Q-2): a Market Delivery cart is sent (Quick Order or "Send (udhaar)") only
+   * for a credit-allowed customer (null = it can be sent; no customer picked = the customer error shows at Send).
+   */
+  function marketCustomerBlocked(): string | null {
+    if (orderType !== 'MARKET_DELIVERY' || mode.kind !== 'NEW' || !counterCustomer) return null;
+    if (!cartCredit || cartCredit.status === 'loading') return 'Udhaar check ho raha hai…';
+    if (cartCredit.status === 'error') return cartCredit.message;
+    return creditUsable(cartCredit.customer) ? null : 'Yeh customer udhaar wala nahi: Market Delivery sirf udhaar wale customer ke liye hai.';
+  }
 
   // --- Send (6.5 / 6.6, 11.7) ------------------------------------------------------
   async function deliver(pending: SendPending, sentKeys: string[]) {
@@ -590,9 +602,8 @@ function PosScreen() {
       board.applySaved(order);
       toast.success({ title: pending.kind === 'CREATE' ? `${orderLabel(order)} sent` : `Added to ${orderLabel(order)}` });
       // Mahir 1.7 (F-3, D-3): "Send & Print" prints the unpaid bill only (it carries the token or table: no token slip).
+      // PKQ-109 (contract 13, Q-1): "Quick Order" (the plain send) prints nothing at the counter; the token slip stays in Order detail.
       if (pending.kind === 'CREATE' && pending.printAfter === true) void printPlaced(order);
-      // 10.3: the token slip after "Send without payment" of an order with a token (Mahir 1.4 F-6: also a dine-in order without a table).
-      else if (pending.kind === 'CREATE' && order.token_no !== null && autoPrintEnabled()) print(<TokenSlip token={order} />);
       if (sentKeys.length > 0) resetCart();
     } catch (error) {
       if (retryable(error)) {
@@ -741,15 +752,13 @@ function PosScreen() {
     };
   }
 
-  /** Send; with `print` (Mahir 1.7 F-2) "Send & Print": a new order only, never Market Delivery (D-5, D-6). */
+  /**
+   * Send = "Quick Order" (PKQ-109, contract 13, Q-1: every order type, Market Delivery included, unpaid, nothing printed);
+   * with `print` (Mahir 1.7 F-2) "Send & Print": a new order only, never Market Delivery (D-5, D-6).
+   */
   function send({ print: printAfter = false }: { print?: boolean } = {}) {
     if (!index || sending || sendBlocked || failure) return;
     if (printAfter && (mode.kind !== 'NEW' || orderType === 'MARKET_DELIVERY')) return;
-    // Mahir 1.3 (D-6): a Market Delivery order is never sent unpaid; its one button is "Send (udhaar)".
-    if (mode.kind === 'NEW' && orderType === 'MARKET_DELIVERY') {
-      payAndSend();
-      return;
-    }
     const lines = entries.map(entry => toCartLine(entry, index));
     const sentKeys = entries.map(entry => entry.key);
     let pending: SendPending;
@@ -803,14 +812,10 @@ function PosScreen() {
     [total, start?.bill_settings, deliveryCharge, discountMoney],
   );
 
-  /** Mahir 1.3 (7.2): why "Send (udhaar)" cannot be pressed for this Market Delivery cart (null = it can). */
+  /** Mahir 1.3 (7.2): why "Send (udhaar)" cannot be pressed for this Market Delivery cart (null = it can; the customer is in `sendBlocked`). */
   function marketBlocked(): string | null {
     if (orderType !== 'MARKET_DELIVERY' || mode.kind !== 'NEW') return null;
-    if (!canCredit) return 'Market Delivery is sent with its bill on credit: you cannot take credit payments.';
-    if (!counterCustomer) return null; // the customer error shows at Send
-    if (!cartCredit || cartCredit.status === 'loading') return 'Udhaar check ho raha hai…';
-    if (cartCredit.status === 'error') return cartCredit.message;
-    return creditUsable(cartCredit.customer) ? null : 'Yeh customer udhaar wala nahi: Market Delivery sirf udhaar wale customer ke liye hai.';
+    return canCredit ? null : 'You cannot take credit payments: send it with Quick Order (unpaid).';
   }
 
   /** Pay & Send; with `quick` (Mahir 1.7 F-4, D-7) "Cash & Send": Takeaway / Car Service only, with an active Cash method. */
@@ -882,7 +887,7 @@ function PosScreen() {
     return false;
   }
 
-  // Keyboard (PKQ-49; Mahir 1.7 F-4, D-10): Ctrl+Enter sends, Ctrl+Shift+Enter sends and prints, F9 = Cash & Send.
+  // Keyboard (PKQ-49; Mahir 1.7 F-4, D-10): Ctrl+Enter = Quick Order (every type), Ctrl+Shift+Enter sends and prints, F9 = Cash & Send.
   // Never while a dialog is open or while the cart's buttons are disabled: an empty cart here; a failed send waiting
   // for Retry inside send() and payAndSend() themselves, so every entry point (buttons, keys) is guarded.
   const shortcutRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
