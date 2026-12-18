@@ -1,5 +1,25 @@
 # Handoff Archive
 
+## Mahir slice 5.3 batch recipes — fast-forwarded to main 72f9ae6
+
+Date: 2026-12-18. Branch `feat/mahir-5-recipe-production` (contract 52b969b → build 88b635c → review MINORs 12481fb → 5.4 contract e414ade → main merges 56c05aa / be3c225 / 72f9ae6). Authority: ERP-ROADMAP 4a Phase 5; owner "ok start". Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310020_inventory_batch_recipes.sql (+Down, refuses with batch recipes), grants INSERT-only on the new columns, recipe domain / service / repository / SQL / routes extended (no parallel module), batchLineRate.
+- Frontend: features/recipes mode="BATCH" (list, editor, review, history, approvals), BatchRecipeParts.tsx, nav and routes.
+- Docs: contracts 5.3 and 5.4.
+
+## Verification and review
+
+Node 24, throwaway PostgreSQL 16. 88b635c: backend unit 1217, integration 870/870, frontend 1592; combined QA + Security (not money) PASS WITH NOTES (2 MINOR, 1 NIT, 1 NOTE; mutation checks). Fixes 12481fb. Head 72f9ae6 after two main merges: backend unit 1239, integration 922/922 (serial), frontend 1660; combined re-check PASS (lock test and cost-rule mutations caught). Reviewers are Claude too (same provider).
+
+## Notes / later
+
+- Once a batch recipe exists, its WIP item's base unit can never change (as for menu recipes).
+- Flaky seen once under load: frontend RolesPermissionsPage.test.tsx "group tick box … some".
+- Owner to check on the test copy (needs migrations 202612290010 and 202612310020 there, owner approval).
+
 ## Mahir slice 3.2 deal wizard and choice extra amount — fast-forwarded to main d3d52e4
 
 Date: 2026-12-18. Branch `feat/mahir-3-menu` (contract a53b919 → backend a73ae26 → frontend e965a26 → main merge 47d08da → review fix 83921f2 → main merges d3a1095 / d3d52e4; migration renumbered twice to 202612310010). Authority: ERP-ROADMAP 4a Phase 3; PKQ-109. Merge under AGENTS.md by the Master.

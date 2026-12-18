@@ -1,8 +1,8 @@
-# Current Handoff — Mahir slice 4.1 prices, average cost and levels — fast-forwarded to main dad7413
+# Current Handoff — Mahir slice 3.3 add-on group rules and Add-ons studio — fast-forwarded to main 2d5a2e4
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-18 (Mahir slice 4.1 prices, average cost and levels, dad7413)._
+_Updated by the Master after every merge. Last update: 2026-12-18 (Mahir slice 3.3 add-on group rules and Add-ons studio, 2d5a2e4)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -41,10 +41,11 @@ _Updated by the Master after every merge. Last update: 2026-12-18 (Mahir slice 4
 - Owner 2026-12-18 18:14: Counter screen not yet fully Mahir-like; **pause new Counter work** (1.8 frontend, 1.9–1.11) until he says; small issues later; no duplicate code. Slice 1.8 backend is built on branch feat/mahir-1.8-discount-popup (d27346b, migration 202612280010 must be renumbered, not reviewed). Duplicate-code audit done (report in thread "Build Mahir-style Counter (Phase 1)"): main items — old Done tab vs new Done orders, draft-schemas repeats order-schemas helpers, KDS ticketTitle "Table Table 3", a few unused messages / helpers.
 - **Mahir slice 5.3 batch recipes** (72f9ae6, 2026-12-18; Phase 5 design OK "ok start"): batch recipe for a WIP item on the menu recipe tables (menu_recipe target kind BATCH + wip_item_id; target_id NULL so POS-6 never reads it); version header output per batch (base unit), extra cost, instructions; line waste % and stored "stock se kam hoga"; nested WIP lines with no cycles (DB check at commit under a graph lock); same versions and Owner approval (PKQ-26 / PKQ-89); cost preview: one rule (batchLineRate) — WIP lines priced by their batch recipe unit cost, else unknown; unit cost = (ingredients + extra) / output; shown only with purchase.view. Frontend: Batch recipes list / editor as mode="BATCH" of the existing recipe pages. No stock change (production is 5.4). Migration 202612310020. Contract docs/engineering/mahir-5.3-batch-recipe-contract.md. Also on main: 5.4 production contract (docs, not built; waits for owner cards: several Manual outputs and cost split; below-zero inputs).
 - **Mahir slice 4.1 prices, average cost, levels** (dad7413, 2026-12-18; design OK + "start", weighted average PKQ-113 (4.1 row), push approved by the owner 23:09): item category list; default / last / min / max / weighted-average price per base unit (avg changes only on goods receipt; branch stock includes goods in transit, SQL inventory_item_in_transit); stock value; alert / reorder / max qty on the store total; Reorder list with "make PO" into the existing PO dialog; rate badge on receiving (info only); stock-low notification; permissions item.cost.view and stock.level.alert (MANAGER). Phase 5 read contract readItemUnitCosts (not called yet). Migration 202612310040. Contract docs/engineering/mahir-4.1-prices-levels-contract.md. Station "My stock" (read-only) agreed for 4.5 (PKQ-114 (4.1 row)).
+- **Mahir slice 3.3 add-on group rules and Add-ons studio** (2d5a2e4, 2026-12-18; PKQ-109 design OK): menu_addon_group.min_select / max_select (0–10, min ≤ max; menu.manage, audited, raises the menu version); Add-ons studio page (one screen: group rules, add-ons, which items use the group; PUT /api/pos/menu/addon-groups/:id/studio, one shared writeItemAddonGroups in item-store); Counter item / deal windows show "choose 1–2" and block Add until the rule holds; server refuses a broken line (ADDON_RULE_BROKEN) and a min above the add-on count (ADDON_GROUP_MIN_TOO_HIGH); repeat order marks lines that break today's rules. Migration 202612310050. Contract docs/engineering/mahir-3.3-addons-studio-contract.md.
 
 **Built, in final review / waiting to merge:** nothing.
 
-**Next (parallel chats, no fixed limit — PKQ-106, 2026-12-18; order = ERP-ROADMAP section 4a):** threads running: Counter (Phase 1, 1.8 next), Order lists (Phase 2 done: 2.2–2.8; small follow-ups only), Menu (Phase 3, 3.3 add-ons studio next), Stock and purchase (Phase 4: 4.1 done; next 4.2 purchase bill), Recipes and wastage (Phase 5: 5.1 and 5.3 done; next 5.4 production (owner cards open), 5.5 wastage, then 5.2 tools and 5.6 label setting); held: Phases 6–12.
+**Next (parallel chats, no fixed limit — PKQ-106, 2026-12-18; order = ERP-ROADMAP section 4a):** threads running: Counter (Phase 1, 1.8 next), Order lists (Phase 2 done: 2.2–2.8; small follow-ups only), Menu (Phase 3: 3.1–3.3 done; next 3.4 food timing, then 3.5 changes + undo, 3.6 bulk edit / price groups, 3.7 export / import; 3.8 QR after the trial), Stock and purchase (Phase 4: 4.1 done; next 4.2 purchase bill), Recipes and wastage (Phase 5: 5.1 and 5.3 done; next 5.4 production (owner cards open), 5.5 wastage, then 5.2 tools and 5.6 label setting); held: Phases 6–12.
 0. Phase 0 done: AGENTS.md parity bullet merged (2eb03fe, owner approved 2026-12-17 "Haan, dono daal do"; reviewer PASS); owner pastes the new project-instructions text himself (given in thread "Redesign cashier POS screen"); project instructions updated; owner said "kam shoror kro" (coding started). Baseline on b0098f2: backend 1854/1855 (flaky: pos-approvals-postgres.test.ts:173 regex /1200|price/ matches a random UUID; fix with word boundaries), frontend 1403.
 1. Phase 1 POS and Counter: 1.1–1.6 done; next 1.7 Place Order, Place & Print, Quick Order, then 1.8–1.11 ( continues PKQ-87 Parts 2–4: Hold → 1.6, Pay in Bank → 1.9, discount → 1.8). Each slice: Mahir screen list → design artifact → owner OK → contract → build.
 2. Phase 2 order lists and KDS: 2.1 done; next 2.2 Cancelled and type-wise lists → Phase 4 stock/purchase → Phase 5 recipe/production/wastage → installation and store trial (PKQ-88) → Phases 3, 6–12.
@@ -58,6 +59,28 @@ _Updated by the Master after every merge. Last update: 2026-12-18 (Mahir slice 4
 
 
 ---
+
+Date: 2026-12-18. Branch `feat/mahir-3-menu` (contract decdf16 → backend 6db4365 → frontend d7b3d57 → renumber 786f168 → main merges 89e1437 (5.3) and 2d5a2e4 (4.1); migration renumbered 202612310020 → 310030 → 310050). Authority: ERP-ROADMAP 4a Phase 3; PKQ-109. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310050_addon_group_rules.sql (+Down): min_select / max_select with checks; studio save route; cart rule check (ADDON_RULE_BROKEN) for items and deal parts; ADDON_GROUP_MIN_TOO_HIGH; shared writeItemAddonGroups; grants block; references regenerated.
+- Frontend: AddonsPage reworked as the Add-ons studio (tab "Add-ons studio"), addon-rules.ts shared by ItemSheet / DealSheet / repeat order / PayDialog, messages.
+- Other slices' tests changed only for the migration order (lists, LIMIT 15, 5.3 and 4.1 Down tests roll back to their own slice first).
+
+## Verification and review
+
+Node 24, throwaway PostgreSQL 16. Separate QA (PASS WITH NOTES, 9 mutations killed) and Security (PASS WITH NOTES) on d7b3d57; combined re-checks PASS on 89e1437 and on 2d5a2e4: backend unit 1262, integration 967, frontend 1710, typecheck / lint both sides, db:reference check up to date. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- Security note: the sum of mins over all groups of one item can exceed the 10-add-ons-per-line cap, which makes that item unsellable until fixed in setup. To refuse at save in a later 3.x slice.
+- Rules are read without a row lock at send (same as prices); a rule change racing a send is caught by the menu version.
+- Open owner card in thread "Build Mahir-style menu setup (Phase 3)": should a deal cancellation also return its parts' add-on money (pre-existing gap in pos_guard_cancellation_line / pos_guard_discount / cancel-write / dealValue)? Recommended yes; record with the next free PKQ when answered.
+- A local database that ran the old name 202612310020/310030_addon_group_rules needs that migration rolled back first (erp_local never ran this branch).
+- NOTE: batch-recipes test title still says "is the latest".
+
+## Previous handoff — Mahir slice 4.1 prices, average cost and levels — fast-forwarded to main dad7413
 
 Date: 2026-12-18. Branch `feat/mahir-4.1-prices-levels` (+ `-fe`). Authority: ERP-ROADMAP 4a Phase 4 (slice list 4.1–4.7 in docs/requirements/mahir-parity/4.1-prices-average-cost-levels.md), owner design OK and "start" (Anas, 17:14), weighted average (card), push to main (23:09). Main merged in four times (2.B, 1.7, 3.2, 5.3); migration renumbered 300010 → 310010 → 310020 → 310040.
 
@@ -79,23 +102,3 @@ Node 24, throwaway PostgreSQL 16. Combined QA + Security (stock valuation, not o
 - MINOR: stale comment mahir-4.1-db-postgres.test.ts:22 ("Main's head 202612270010").
 - Purchase return (4.3) must define its effect on average cost; no receipt reversal exists today.
 - Owner to check on the test copy (needs migration 202612310040 there, owner approval).
-
-## Previous handoff — Mahir slice 5.3 batch recipes — fast-forwarded to main 72f9ae6
-
-Date: 2026-12-18. Branch `feat/mahir-5-recipe-production` (contract 52b969b → build 88b635c → review MINORs 12481fb → 5.4 contract e414ade → main merges 56c05aa / be3c225 / 72f9ae6). Authority: ERP-ROADMAP 4a Phase 5; owner "ok start". Merge under AGENTS.md by the Master.
-
-## What
-
-- Backend: migration 202612310020_inventory_batch_recipes.sql (+Down, refuses with batch recipes), grants INSERT-only on the new columns, recipe domain / service / repository / SQL / routes extended (no parallel module), batchLineRate.
-- Frontend: features/recipes mode="BATCH" (list, editor, review, history, approvals), BatchRecipeParts.tsx, nav and routes.
-- Docs: contracts 5.3 and 5.4.
-
-## Verification and review
-
-Node 24, throwaway PostgreSQL 16. 88b635c: backend unit 1217, integration 870/870, frontend 1592; combined QA + Security (not money) PASS WITH NOTES (2 MINOR, 1 NIT, 1 NOTE; mutation checks). Fixes 12481fb. Head 72f9ae6 after two main merges: backend unit 1239, integration 922/922 (serial), frontend 1660; combined re-check PASS (lock test and cost-rule mutations caught). Reviewers are Claude too (same provider).
-
-## Notes / later
-
-- Once a batch recipe exists, its WIP item's base unit can never change (as for menu recipes).
-- Flaky seen once under load: frontend RolesPermissionsPage.test.tsx "group tick box … some".
-- Owner to check on the test copy (needs migrations 202612290010 and 202612310020 there, owner approval).
