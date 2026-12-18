@@ -8,7 +8,7 @@ import { addressCartFields, addressOption, AddressPopup } from './AddressPopup';
 import { CustomerHistoryPopup, CustomerStatsRow } from './CustomerHistory';
 import { CustomerQuickAdd, CustomerSearch, looksLikePhone } from './CustomerQuickAdd';
 import { ADDRESS_MAX, LINE_QUANTITY_MAX, type CustomerErrors, type CustomerFields, type EntryView } from './cart';
-import { HOLD_TEXT, REMARKS_TEXT } from '../messages';
+import { HOLD_TEXT, PLACE_TEXT, REMARKS_TEXT } from '../messages';
 import { ORDER_TYPE_LABELS, orderLabel, Stepper, Urdu } from './shared';
 
 export type CartMode = { kind: 'NEW' } | { kind: 'ADD'; order: PosOrder };
@@ -72,6 +72,11 @@ const ROW1 = 'h-auto! min-h-[46px] rounded-control text-[16px]! font-bold! disab
 const SEND_BASE = 'h-auto! min-h-14 rounded-[10px]! px-3! text-[16px]! font-extrabold! leading-tight disabled:opacity-50';
 const SEND_SOLID = `${SEND_BASE} bg-pos-pay! text-white! hover:opacity-90`;
 const SEND_OUTLINE = `${SEND_BASE} border-2 border-pos-pay text-success-700!`;
+/** Mahir 1.7 (F-5): the Send & Print / Cash & Send row above Send — row-1 height, so the 1366 × 768 cart keeps every button visible. */
+const PLACE_BASE = 'h-auto! min-h-[46px] flex-wrap gap-x-2! rounded-[10px]! border-2 px-3! text-[16px]! font-extrabold! leading-tight disabled:opacity-50';
+const PRINT_OUTLINE = `${PLACE_BASE} border-info-700 text-info-700!`;
+const CASH_OUTLINE = `${PLACE_BASE} border-pos-pay text-success-700!`;
+const KEY_HINT = 'text-[11.5px] font-semibold opacity-80';
 
 /** Design size of the cart's fields (46 px, 16 px text). */
 const FIELD = 'h-[46px]! text-[16px]!';
@@ -134,6 +139,8 @@ export function CartPanel({
   marketCredit = null,
   remarks = null,
   hold = null,
+  sendAndPrint = null,
+  quickCash = null,
 }: {
   views: EntryView[];
   /** Lines the server refused at the last Send (409 ITEM_NOT_AVAILABLE / DEAL_CHOICE_INVALID): entry key → text. */
@@ -183,6 +190,10 @@ export function CartPanel({
   remarks?: { kitchen: string; bill: string; onOpen: () => void } | null;
   /** Mahir 1.6 (F-7, D-6): "Hold order" — puts the new order's cart on hold (absent without `pos.order.create`; hidden while adding). */
   hold?: { onClick: () => void; busy: boolean } | null;
+  /** Mahir 1.7 (F-5, D-2, D-5, D-6): "Send & Print" — the same send, then the unpaid bill prints (absent while adding and on Market Delivery). */
+  sendAndPrint?: { onClick: () => void } | null;
+  /** Mahir 1.7 (F-5, D-7): "Cash & Send" — Pay & Send with the whole bill in exact cash (absent without `pos.payment.take` or on a send-first type). */
+  quickCash?: { blocked: string | null; onClick: () => void } | null;
 }) {
   const adding = mode.kind === 'ADD';
   // Mahir 1.3 (D-4, D-6, 7.2): a Market Delivery order is sent only with its bill on the customer's credit: one button, "Send (udhaar)".
@@ -193,6 +204,10 @@ export function CartPanel({
   const sendLabel = adding ? 'Send added items' : payFirst ? 'Send without payment' : 'Send to kitchen';
   const sendDisabled = views.length === 0 || sendBlocked !== null || failure !== null;
   const payDisabled = sendDisabled || (payAndSend?.blocked ?? null) !== null;
+  // Mahir 1.7 (F-5): Send & Print wherever Send is offered for a new order (not Market Delivery); Cash & Send only on the pay-first types.
+  const offerPrint = !adding && !creditOnly && sendAndPrint !== null;
+  const offerCash = payFirst && quickCash !== null;
+  const cashBlocked = offerCash ? (quickCash?.blocked ?? null) : null;
   const tax = !adding && bill?.tax ? taxLineText(bill.tax) : null;
   // POS-4 14.2: "Delivery charge (Gulberg) Rs 150" under the items (in the tax base, money.ts).
   const deliveryLine = !adding && isDeliveryLike(orderType) && delivery?.area ? delivery : null;
@@ -350,6 +365,11 @@ export function CartPanel({
             {payAndSend.blocked}
           </p>
         ) : null}
+        {cashBlocked && !payAndSend?.blocked && views.length > 0 && !sendBlocked && !failure ? (
+          <p className="text-[12.5px] font-medium text-warning-700" data-testid="cash-blocked-hint">
+            {cashBlocked}
+          </p>
+        ) : null}
         {creditOnly && !payAndSend && views.length > 0 && !sendBlocked && !failure ? (
           <p className="text-[12.5px] font-medium text-warning-700" data-testid="pay-blocked-hint">
             Market Delivery is sent with its bill on credit: you cannot take payments.
@@ -407,6 +427,40 @@ export function CartPanel({
             </Button>
           ) : null}
         </div>
+        {offerPrint || offerCash ? (
+          // Mahir 1.7 (F-5, approved Counter design): Send & Print (blue) and, on Takeaway / Car Service, Cash & Send (green), above row 2.
+          <div className={`grid gap-2 ${offerPrint && offerCash ? 'grid-cols-[1fr_1.2fr]' : 'grid-cols-1'}`} data-testid="place-row">
+            {offerPrint ? (
+              <Button
+                variant="ghost"
+                onClick={sendAndPrint?.onClick}
+                disabled={sendDisabled || sending}
+                className={PRINT_OUTLINE}
+                aria-keyshortcuts="Control+Shift+Enter"
+              >
+                {PLACE_TEXT.sendAndPrint}
+                <span aria-hidden="true" className={KEY_HINT}>
+                  {PLACE_TEXT.sendAndPrintKeys}
+                </span>
+              </Button>
+            ) : null}
+            {offerCash ? (
+              <Button
+                variant="ghost"
+                onClick={quickCash?.onClick}
+                disabled={payDisabled || sending || cashBlocked !== null}
+                className={CASH_OUTLINE}
+                aria-keyshortcuts="F9"
+                title={cashBlocked ?? undefined}
+              >
+                {PLACE_TEXT.cashAndSend}
+                <span aria-hidden="true" className={KEY_HINT}>
+                  {PLACE_TEXT.cashAndSendKeys}
+                </span>
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
         {/*
           Row 2: Send without payment / Send to kitchen, then Pay & Send (POS-3 13.3). The filled button is the default of the
           order type (DEFAULT R-43: takeaway pays first; dine-in and delivery send first).
