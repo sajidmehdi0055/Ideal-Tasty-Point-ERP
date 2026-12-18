@@ -258,7 +258,7 @@ function TicketCardImpl({
       <header className={`flex items-center gap-2 px-3 py-1.5 text-on-action ${ORDER_TYPE_COLOURS[ticket.order_type]}`}>
         <h3 className="min-w-0 flex-1 truncate text-[30px] font-extrabold leading-tight tracking-tight">{title}</h3>
         <span
-          className={`shrink-0 rounded-control px-2 text-[20px] font-bold tabular-nums ${late ? 'bg-danger-solid' : 'bg-black/15'}`}
+          className={`shrink-0 rounded-control px-2 text-[20px] font-bold tabular-nums ${late ? 'bg-canvas text-danger-700' : 'bg-black/15'}`}
           aria-label={`Waiting ${minutesLabel(minutes)}`}
         >
           {minutesLabel(minutes)}
