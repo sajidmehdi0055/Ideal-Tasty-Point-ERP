@@ -436,3 +436,10 @@ GRANT INSERT (waiter_id, covers), UPDATE (waiter_id, covers) ON pos_order TO :"r
 GRANT SELECT ON pos_ready_note TO :"runtime_role";
 GRANT INSERT (id, branch_id, name, name_ur, sort_order), UPDATE (name, name_ur, sort_order, active) ON pos_ready_note TO :"runtime_role";
 GRANT INSERT (kitchen_remark, bill_remark) ON pos_order TO :"runtime_role";
+
+-- Mahir parity slice 1.6 (migration 202612270010_pos_order_drafts,
+-- docs/engineering/mahir-1.6-hold-drafts-contract.md 4.4). A held order is
+-- inserted once; its only change is OPEN -> RESUMED / DISCARDED (guarded,
+-- ended_at stamped by the trigger). Never deleted. data_change is already granted.
+GRANT SELECT, INSERT (id, branch_id, business_day_id, pos_counter_id, snapshot, created_by, request_key, request_hash),
+  UPDATE (status, ended_by) ON pos_order_draft TO :"runtime_role";

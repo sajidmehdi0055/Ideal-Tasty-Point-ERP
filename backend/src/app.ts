@@ -8,6 +8,8 @@ import type { PosPaymentRepository } from './pos/application/payment-repository.
 import { registerPosPaymentRoutes } from './pos/api/register-pos-payments.js';
 import type { PosRiderRepository } from './pos/application/rider-repository.js';
 import { registerPosRiderRoutes } from './pos/api/register-pos-riders.js';
+import type { PosDraftRepository } from './pos/application/draft-repository.js';
+import { registerPosDraftRoutes } from './pos/api/register-pos-drafts.js';
 import type { PosApprovalRepository } from './pos/persistence/pg-pos-approval-repository.js';
 import { registerPosApprovalRoutes } from './pos/api/register-pos-approvals.js';
 import { AppError } from './errors.js';
@@ -135,6 +137,11 @@ export interface AppOptions {
    * notifications module (live data, outbox).
    */
   posRiderRepository?: PosRiderRepository;
+  /**
+   * Registers the Mahir parity slice 1.6 routes (held / draft orders; docs/engineering/mahir-1.6-hold-drafts-contract.md
+   * 5). Same pool as the other POS repositories and the notifications module (live data).
+   */
+  posDraftRepository?: PosDraftRepository;
   /**
    * Registers the POS-5 routes (discounts, cancellations, refunds, approval
    * requests, rider write-off and debt, spares, the unpaid-bill print, the day
@@ -269,6 +276,9 @@ export function buildApp(options: AppOptions) {
   }
   if (options.posRiderRepository) {
     registerPosRiderRoutes(app, options.posRiderRepository, authProvider);
+  }
+  if (options.posDraftRepository) {
+    registerPosDraftRoutes(app, options.posDraftRepository, authProvider);
   }
   if (options.posApprovalRepository) {
     registerPosApprovalRoutes(app, options.posApprovalRepository, authProvider);

@@ -18,7 +18,7 @@ const phoneText = z.string().trim().max(40).transform(value => (value === '' ? n
   .pipe(z.string().regex(/^[+]?[0-9][0-9 -]{5,18}[0-9]$/, 'phone: digits, spaces or "-", 7 … 20 characters, may start with "+"').nullable())
   .nullable().optional();
 /** Money the screen showed ("1250", "1250.5", "1250.50"), normalised to two decimals; 0 … 99 999 999 999.99. */
-const shownMoney = z.string().regex(/^(0|[1-9][0-9]{0,10})(\.[0-9]{1,2})?$/, 'must be an amount such as "1250" or "1250.50"').transform(normaliseMoney);
+export const shownMoney = z.string().regex(/^(0|[1-9][0-9]{0,10})(\.[0-9]{1,2})?$/, 'must be an amount such as "1250" or "1250.50"').transform(normaliseMoney);
 
 /** Ids, each once. */
 const uniqueIds = (max: number, label: string) => z.array(idSchema).max(max).refine(ids => new Set(ids).size === ids.length, `${label}: each id once`);
