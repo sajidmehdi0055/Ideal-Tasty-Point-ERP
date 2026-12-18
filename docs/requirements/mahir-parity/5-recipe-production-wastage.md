@@ -2,7 +2,7 @@
 
 Source: read-only review of Mahir RMS (2026-12-17; analysis doc "Mahir RMS ka screen-by-screen analysis" section 4a, https://claude.ai/artifact/8eCyjD8BbgrMgob1enXbzT; module inventory rows 9 and 10 in [README.md](README.md)). Features only; no Mahir text, images or data copied. Approved scope: ERP-ROADMAP section 4a, Phase 5 ("Order-type recipe lines (packing); recipe groups, copy, scale, import; batch waste % and unit cost; production types; wastage; expiry labels. Owner recipe approval kept (PKQ-89); stock reduced on Ready (PKQ-100)").
 
-Status: screen list (step 1). Becomes requirements after the owner's review of the design (step 3). Questions for the owner are in the last section; nothing is built before he says start.
+Status: screen list (step 1) and design (step 2): artifact https://claude.ai/artifact/3ADmbiDJZ6ZJo3GAvhK3i6, copy in `docs/design/mahir-5/`. Becomes requirements after the owner's review (step 3). Questions for the owner are in the last section; nothing is built before he says start.
 
 ## What we already have (reuse, do not duplicate)
 
