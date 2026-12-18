@@ -53,8 +53,8 @@ Order: 5.1 → 5.3 → 5.4 → 5.5 → 5.2 → 5.6 (packing and production chang
 
 ## Owner questions (to ask with the design)
 
-- **Q-A Production par kacha maal kam ho?** (a) Haan, batch recipe ke hisaab se Finalize par kam ho (Recommended) — ginti ka farq sirf asli zaya dikhaye ga; (b) Nahi, jaisa abhi: sirf tayyar cheez barhe, kacha maal ginti se.
-- **Q-B Wastage kaun likhe, manzoori?** (a) Kitchen / Store likhe, Manager ya Owner manzoor kare tab stock kam ho (Recommended); (b) Likhte hi stock kam, Manager ko list mein nazar aaye.
-- **Q-C Expiry label kis printer par?** (a) Abhi wale receipt printer par chhota label (Recommended); (b) Alag sticker / label printer (khareedna hoga).
+- **Q-A (PKQ-109 provisional) Production par kacha maal kam ho?** ANSWERED 2026-12-18: the member Anas asked first how partial batches work ("biryani ka ek batch 8 kilo ka, ek 12 kilo ka, hamne 6 kilo pakani hai"); the Master proposed "how much to make" scaled from one batch recipe plus quick-size buttons; he replied (Hindi script, transliterated) "dono cheezen daal sakte hain, misaal ke taur par recipe ya phir manual saamaan ke biryani ban jaye, us mein manual daalne ke liye woh poora khana khul jayega ke is mein kya kya cheezen daalni hain. Woh us ki jo qeemat hogi us ke hisaab se ham phir store ka maal count karenge." **CONFIRMED**: Finalize reduces raw stock; two modes — from the batch recipe (scaled to the quantity to make) or manual (full ingredient list typed by the kitchen); stock and cost follow what was entered. Card closed as option (a). Original question: (a) Haan, batch recipe ke hisaab se Finalize par kam ho (Recommended) — ginti ka farq sirf asli zaya dikhaye ga; (b) Nahi, jaisa abhi: sirf tayyar cheez barhe, kacha maal ginti se.
+- **Q-B (PKQ-110 provisional) Wastage kaun likhe, manzoori?** (a) Kitchen / Store likhe, Manager ya Owner manzoor kare tab stock kam ho (Recommended); (b) Likhte hi stock kam, Manager ko list mein nazar aaye.
+- **Q-C (PKQ-111 provisional) Expiry label kis printer par?** (a) Abhi wale receipt printer par chhota label (Recommended); (b) Alag sticker / label printer (khareedna hoga).
 
 Everything else above is DEFAULT (Master) until the owner reviews the design.
