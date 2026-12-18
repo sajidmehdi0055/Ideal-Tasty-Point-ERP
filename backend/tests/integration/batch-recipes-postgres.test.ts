@@ -72,7 +72,7 @@ describe('migration (contract 2)', () => {
     const before = await menuRows();
     expect(before.some((r: Json) => r.order_types !== null)).toBe(true);
     await runAuthoritativeMigrateDown(process.env.TEST_DATABASE_URL!, h.schema);
-    expect(await latest()).toBe('202612290010_inventory_recipe_line_order_types');
+    expect(await latest()).toBe('202612300020_pos_market_delivery_unpaid_send');
     const columns = async () => (await h.admin.query(
       `SELECT table_name || '.' || column_name AS c FROM information_schema.columns WHERE table_schema = $1
        AND column_name IN ('wip_item_id', 'output_quantity', 'output_uom_id', 'extra_cost', 'instructions', 'waste_pct', 'quantity_stock_base')
@@ -82,7 +82,7 @@ describe('migration (contract 2)', () => {
       `SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conrelid = 'menu_recipe'::regclass AND conname = 'menu_recipe_target_kind_check'`)).rows[0].d)
       .toBe("CHECK ((target_kind = ANY (ARRAY['SIZE'::text, 'ADDON'::text])))");
     expect(await menuRows()).toEqual(before);
-    // Upgrade from 202612290010 with the data present.
+    // Upgrade from 202612300020 with the data present.
     await runAuthoritativeMigrate(process.env.TEST_DATABASE_URL!, h.schema);
     await applyRuntimeGrants(h.admin, h.role, h.schema);
     expect(await latest()).toBe(MIGRATION);

@@ -6,7 +6,7 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, uniq } from './helpers/pos2-harness.js';
 import { ITEM, key, pos3, type Menu } from './helpers/pos3-fixtures.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 
 /**
  * Mahir parity slice 1.7 on real PostgreSQL (docs/engineering/mahir-1.7-place-order-contract.md 3, 5, 9 "Server", 13):
@@ -309,17 +309,19 @@ describe('migration 202612300020 Down', () => {
       const before = await shape();
       expect(before.some(d => d.startsWith('F pos_check_market_delivery_sent '))).toBe(true);
       expect(before.some(d => d.startsWith('T pos_order_market_delivery_sent ') && d.includes('DEFERRABLE INITIALLY DEFERRED'))).toBe(true);
-      await runAuthoritativeMigrate(connectionString, schema);
+      // Later migrations (e.g. slice 5.3's 202612310010) stay out, so that 202612300020 is the newest.
+      copyFileSync(join('migrations', `${LAST}.sql`), join(mainDir, `${LAST}.sql`));
+      await runAuthoritativeMigrate(connectionString, schema, undefined, mainDir);
       expect((await admin.query('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 1')).rows[0].name).toBe(LAST);
       const full = await shape();
       // The function, the constraint trigger and its pg_constraint row go; nothing else changes.
       expect(before.filter(d => d.includes('market_delivery_sent'))).toHaveLength(3);
       expect(full).toEqual(before.filter(d => !d.includes('market_delivery_sent')));
-      await runAuthoritativeMigrate(connectionString, schema);
+      await runAuthoritativeMigrate(connectionString, schema, undefined, mainDir);
       expect(await shape()).toEqual(full);
       await runAuthoritativeMigrateDown(connectionString, schema);
       expect(await shape()).toEqual(before);
-      await runAuthoritativeMigrate(connectionString, schema);
+      await runAuthoritativeMigrate(connectionString, schema, undefined, mainDir);
       expect(await shape()).toEqual(full);
     } finally {
       rmSync(mainDir, { recursive: true, force: true });
@@ -335,6 +337,7 @@ describe('migration 202612300020 Down', () => {
       lines: mango(), customer_id: shop.id, delivery_address: 'Shop 9', ...area });
     expect(created.statusCode).toBe(201);
     const fn = `SELECT count(*) AS n FROM pg_proc WHERE proname = 'pos_check_market_delivery_sent' AND pronamespace = $1::text::regnamespace`;
+    await runAuthoritativeMigrateDownTo(process.env.TEST_DATABASE_URL!, h.schema, LAST);
     const error = await runAuthoritativeMigrateDown(process.env.TEST_DATABASE_URL!, h.schema).then(() => null, (e: Error) => e.message);
     expect(error).toMatch(refused);
     expect(await h.count(fn, [h.schema])).toBe(0);
