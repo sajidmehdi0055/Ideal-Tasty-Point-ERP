@@ -347,7 +347,7 @@ describe('the sale actor (B-11, rule 8)', () => {
       await client.query(`UPDATE pos_order SET kitchen_status = 'READY', ready_at = clock_timestamp() WHERE id = $1`, [order.id]);
       await client.query('UPDATE app_user SET active = false WHERE id = $1', [manager.id]);
       const error = await createStockFromSales().consumeOnReady(client, {
-        branchId: 'branch-main', orderLineId: lineId, readySeq: 1, locationId: f.pizzaLoc.id, menuItemSizeId: f.menu.pizza.large, addons: [], quantity: 1,
+        branchId: 'branch-main', orderLineId: lineId, readySeq: 1, locationId: f.pizzaLoc.id, menuItemSizeId: f.menu.pizza.large, orderType: 'TAKEAWAY', addons: [], quantity: 1,
         actor: { userId: manager.id, sessionId: null }, cause: 'READY',
       }).catch(e => e);
       expect(error).toBeInstanceOf(AppError);

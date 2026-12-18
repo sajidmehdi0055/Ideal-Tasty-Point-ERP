@@ -290,6 +290,14 @@ describe('Dispatcher (2.8)', () => {
     expect(within(kamran).getByTestId('dispatch-money')).toHaveTextContent('Received');
   });
 
+  it('just past the due time (late, 0 whole minutes) shows "+1 min late"', async () => {
+    const justLate: DispatcherData = { ...DISPATCH, riders: [dRider({ orders: [dOrder({ handover_id: 'h9', late: true, late_minutes: 0 })] })] };
+    stubApi(dispatchRoutes({ 'GET /api/pos/dispatcher': () => json(justLate) }));
+    renderDispatcher();
+    const card = await screen.findByTestId('dispatch-order-h9');
+    expect(within(card).getByTestId('dispatch-late')).toHaveTextContent('+1 min late');
+  });
+
   it('a late order is red: card border and "+8 min late"; on time is green', async () => {
     stubApi(dispatchRoutes());
     renderDispatcher();

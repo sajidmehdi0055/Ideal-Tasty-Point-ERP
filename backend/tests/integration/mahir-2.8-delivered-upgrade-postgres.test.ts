@@ -5,13 +5,13 @@ import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeM
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 
 /**
- * Mahir parity 2.8, migration 202612290010_pos_rider_delivered: Up / Down / Up over a hand-over already OUT (made
+ * Mahir parity 2.8, migration 202612300010_pos_rider_delivered: Up / Down / Up over a hand-over already OUT (made
  * before the migration), the shipped grants applied again; that old hand-over is then marked Delivered and received
  * as before; once a Delivered exists the Down refuses and changes nothing.
  */
 const h = createHarness('mahir28up');
 const f = pos3(h);
-const MIGRATION = '202612290010_pos_rider_delivered';
+const MIGRATION = '202612300010_pos_rider_delivered';
 const columns = () => h.count(`SELECT count(*) AS n FROM information_schema.columns WHERE table_schema = $1 AND table_name = 'pos_rider_handover'
   AND column_name LIKE 'delivered%'`, [h.schema]);
 

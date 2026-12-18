@@ -454,7 +454,12 @@ GRANT INSERT (id, branch_id, name, name_ur, letter, sort_order), UPDATE (name, n
 GRANT INSERT (variant_id), UPDATE (variant_id) ON menu_item_size TO :"runtime_role";
 GRANT INSERT (color), UPDATE (color) ON menu_category TO :"runtime_role";
 
--- Mahir parity slice 2.8 (migration 202612290010_pos_rider_delivered,
+-- Mahir parity slice 5.1 (migration 202612290010_inventory_recipe_line_order_types,
+-- docs/engineering/mahir-5.1-packing-order-type-contract.md 2). A recipe line's
+-- order types are written with the line (sorted, all five -> NULL by the trigger).
+GRANT INSERT (order_types) ON menu_recipe_line TO :"runtime_role";
+
+-- Mahir parity slice 2.8 (migration 202612300010_pos_rider_delivered,
 -- docs/engineering/mahir-2-order-lists-contract.md 5, owner answer 4). "Delivered"
 -- sets who marked it and the request's Idempotency-Key once, while the hand-over is
 -- OUT (guarded); delivered_at is stamped by the guard (no grant).

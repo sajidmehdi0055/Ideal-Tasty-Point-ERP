@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Production and expiry label</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#2f6fed}a:hover{color:#1d4fc4}
+button{font-family:inherit;cursor:pointer}
+input,select{font-family:inherit}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;display:flex;font-family:Manrope,system-ui,sans-serif;background:#f4f6f9;color:#212529;font-size:14px">
+<nav style="width:220px;background:#fff;border-right:1px solid #e5e8ec;padding:20px 12px;display:flex;flex-direction:column;gap:4px;box-sizing:border-box">
+<div style="font-weight:800;font-size:16px;padding:0 10px 16px">Ideal Tasty Point</div>
+<div style="font-size:11px;font-weight:700;color:#6c757d;padding:8px 10px 4px;letter-spacing:.06em">RECIPE AUR PRODUCTION</div>
+<a href="Main.dc.html" style="padding:10px;border-radius:8px;color:#495057;text-decoration:none">Food recipes</a>
+<a href="Batch.dc.html" style="padding:10px;border-radius:8px;color:#495057;text-decoration:none">Batch recipes</a>
+<a href="Production.dc.html" style="padding:10px;border-radius:8px;background:#e8effd;color:#2f6fed;font-weight:700;text-decoration:none">Production</a>
+<a href="Wastage.dc.html" style="padding:10px;border-radius:8px;color:#495057;text-decoration:none">Wastage</a>
+<div style="padding:10px;color:#495057">Approvals <span style="background:#fff2dc;color:#a15c00;border-radius:10px;padding:1px 8px;font-size:12px;font-weight:700">2</span></div>
+<div style="padding:10px;color:#495057">Sold without recipe</div>
+</nav>
+<main style="flex:1;padding:24px 28px;display:flex;gap:16px;min-width:0">
+<section style="width:420px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;justify-content:space-between;align-items:center"><h1 style="margin:0;font-size:22px;font-weight:800">Production</h1><button style="height:40px;padding:0 14px;border:0;background:#2f6fed;color:#fff;border-radius:8px;font-weight:700">+ Nayi production</button></div>
+<div style="display:flex;gap:6px"><span style="padding:6px 12px;border-radius:14px;background:#2f6fed;color:#fff;font-size:12px;font-weight:700">Aaj</span><span style="padding:6px 12px;border-radius:14px;border:1px solid #d4d9df;font-size:12px;font-weight:700;background:#fff">Draft</span><span style="padding:6px 12px;border-radius:14px;border:1px solid #d4d9df;font-size:12px;font-weight:700;background:#fff">Finalized</span></div>
+<div style="background:#fff;border:1px solid #e5e8ec;border-radius:12px;overflow:hidden">
+<sc-for list="{{list}}" as="p" hint-placeholder-count="5">
+<div style="padding:12px 14px;border-bottom:1px solid #eef0f3;display:flex;gap:10px;align-items:center;background:{{p.bg}}">
+<div style="flex:1"><div style="font-weight:700">{{p.item}} · {{p.qty}}</div><div style="font-size:12px;color:#6c757d">{{p.type}} · {{p.loc}} · {{p.time}}</div></div>
+<span style="border-radius:12px;padding:3px 10px;font-size:12px;font-weight:700;background:{{p.sBg}};color:{{p.sFg}}">{{p.status}}</span>
+</div>
+</sc-for>
+</div>
+<div style="font-size:12px;color:#6c757d;line-height:1.5">Ek hi Production screen: upar Jagah (Store ya koi kitchen) aur tareeqa (Recipe se / Manual). Ghalat Finalized production ka ulta (reversal) reason ke saath, jaisa abhi batch entry mein hai: Kitchen usi din, baad mein Manager / Owner.</div>
+</section>
+<section style="flex:1;background:#fff;border:1px solid #e5e8ec;border-radius:12px;padding:18px;display:flex;flex-direction:column;gap:14px;min-width:0">
+<div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0;font-size:18px;font-weight:800">PRD-0142 · Draft</h2><span style="font-size:12px;color:#6c757d">Upper Kitchen login</span></div>
+<div style="display:flex;gap:6px;flex-wrap:wrap">
+<sc-for list="{{types}}" as="t" hint-placeholder-count="3"><button onClick="{{t.pick}}" style="height:40px;padding:0 14px;border-radius:8px;border:1px solid {{t.bd}};background:{{t.bg}};color:{{t.fg}};font-weight:700;font-size:13px">{{t.label}}</button></sc-for>
+</div>
+<div style="font-size:13px;color:#495057;background:#f5f6f8;border-radius:8px;padding:8px 12px">{{typeHelp}}</div>
+<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px">
+<label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:#495057;font-weight:600">Jagah (location)<select style="height:38px;border:1px solid #d4d9df;border-radius:8px;padding:0 8px;background:#fff"><option>Upper Kitchen</option></select></label>
+<label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:#495057;font-weight:600">Tayyar cheez<select style="height:38px;border:1px solid #d4d9df;border-radius:8px;padding:0 8px;background:#fff"><option>Biryani rice</option></select></label>
+<label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:#495057;font-weight:600">Kitna banana hai<input value="40 kg" style="height:36px;border:1px solid #d4d9df;border-radius:8px;padding:0 10px"><span style="display:flex;gap:4px;margin-top:2px"><span style="padding:2px 8px;border:1px solid #d4d9df;border-radius:10px;font-size:11px">6 kg</span><span style="padding:2px 8px;border:1px solid #d4d9df;border-radius:10px;font-size:11px">8 kg</span><span style="padding:2px 8px;border:1px solid #d4d9df;border-radius:10px;font-size:11px">12 kg</span><span style="font-size:11px;color:#2f6fed">= recipe (20 kg) x 200%</span></span></label>
+<label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:#495057;font-weight:600">Asal output<input value="39.5 kg" style="height:36px;border:1px solid #d4d9df;border-radius:8px;padding:0 10px"></label>
+</div>
+<table style="width:100%;border-collapse:collapse;font-size:13px">
+<thead><tr style="text-align:left;color:#6c757d;font-size:12px"><th style="padding:8px;border-bottom:1px solid #e5e8ec">Kacha maal</th><th style="padding:8px;border-bottom:1px solid #e5e8ec">Recipe ke hisaab se</th><th style="padding:8px;border-bottom:1px solid #e5e8ec">Asal laga (badal sakte hain)</th><th style="padding:8px;border-bottom:1px solid #e5e8ec">Stock abhi</th></tr></thead>
+<tbody><sc-for list="{{ing}}" as="i" hint-placeholder-count="6"><tr><td style="padding:8px;border-bottom:1px solid #eef0f3;font-weight:600">{{i.item}}</td><td style="padding:8px;border-bottom:1px solid #eef0f3">{{i.plan}}</td><td style="padding:8px;border-bottom:1px solid #eef0f3"><input value="{{i.act}}" style="height:30px;width:110px;border:1px solid #d4d9df;border-radius:6px;padding:0 8px"></td><td style="padding:8px;border-bottom:1px solid #eef0f3;color:{{i.stFg}}">{{i.stock}}</td></tr></sc-for></tbody>
+</table>
+<div style="display:flex;gap:16px;align-items:flex-start;margin-top:auto">
+<div style="flex:1;font-size:13px;line-height:1.6;color:#495057"><b>Finalize</b> par: Biryani rice +39.5 kg; upar wala kacha maal usi jagah se kam (aap ka faisla). Kul cost Rs 8,090 · unit cost Rs 205 / kg.
+<div style="display:flex;gap:10px;margin-top:10px"><button style="height:44px;padding:0 16px;border:1px solid #d4d9df;background:#fff;border-radius:8px;font-weight:700">Save draft</button><button style="height:44px;padding:0 18px;border:0;background:#0b7a4b;color:#fff;border-radius:8px;font-weight:700">Finalize</button></div></div>
+<div style="width:250px;opacity:.55;border:1px dashed #6c757d;border-radius:6px;padding:12px;font-family:'Courier New',monospace;font-size:12px;line-height:1.5;background:#fff">
+<div style="font-weight:700;font-size:14px">BIRYANI RICE</div>
+<div style="font-family:'Noto Nastaliq Urdu',serif;font-size:14px">بریانی چاول</div>
+<div>Batch: PRD-0142 · 39.5 kg</div>
+<div>Bana: 18-12-2026 10:30</div>
+<div style="font-weight:700">Use before: 18-12 18:30</div>
+<div>By: Upper Kitchen</div>
+<div style="font-size:11px;color:#6c757d;margin-top:4px">Expiry label: Settings mein on/off (abhi off)</div>
+</div>
+</div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(p){super(p);this.state={t:'RECIPE'};}
+  renderVals() {
+    const T={RECIPE:['Recipe se','Batch recipe se saamaan bhar jayega; "Kitna banana hai" ke hisaab se kam / zyada. Asal miqdar badal sakte hain.'],MANUAL:['Manual','Poori list khali; kitchen khud likhe kya kya kitna dala (jaise chicken kaat kar boneless + haddi).']};
+    const types=Object.keys(T).map(k=>({label:T[k][0],pick:()=>this.setState({t:k}),bg:this.state.t===k?'#2f6fed':'#fff',fg:this.state.t===k?'#fff':'#495057',bd:this.state.t===k?'#2f6fed':'#d4d9df'}));
+    const ok={sBg:'#e3f6ec',sFg:'#0b7a4b'},dr={sBg:'#fff2dc',sFg:'#a15c00'},rv={sBg:'#fde8e8',sFg:'#c0262d'};
+    const list=[['Biryani rice','39.5 kg','Recipe','Upper Kitchen','10:30','Draft',dr,'#f3f7ff'],['Pizza dough','60 ball','Recipe','Upper Kitchen','09:10','Finalized',ok,'#fff'],['Boneless chicken','7 kg','Manual','Store','08:40','Finalized',ok,'#fff'],['Biryani masala','2 kg','Recipe','Store','08:15','Finalized',ok,'#fff'],['Raita','30 cup','Recipe','Upper Kitchen','Kal','Reversed',rv,'#fff']].map(x=>({item:x[0],qty:x[1],type:x[2],loc:x[3],time:x[4],status:x[5],sBg:x[6].sBg,sFg:x[6].sFg,bg:x[7]}));
+    const ing=[['Basmati rice','16.32 kg','16.5','42 kg'],['Chicken yakhni','12 L','12','18 L'],['Cooking oil','2.4 L','2.4','9 L'],['Onion','6.6 kg','6.6','4 kg'],['Biryani masala','1 kg','1','2 kg'],['Salt','0.4 kg','0.4','5 kg']].map(x=>({item:x[0],plan:x[1],act:x[2],stock:x[3],stFg:x[0]==='Onion'?'#c0262d':'#495057'}));
+    return {types,typeHelp:T[this.state.t][1],list,ing};
+  }
+}
+</script>
+</body>
+</html>

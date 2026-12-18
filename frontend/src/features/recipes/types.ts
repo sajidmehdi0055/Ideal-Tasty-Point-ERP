@@ -2,6 +2,8 @@
  * RCP-1 shapes: docs/engineering/rcp-1-prd-0-contract.md 8.2, copied byte for
  * byte (only `export` added). A shape change needs the Master (contract 14).
  */
+import type { OrderType } from '../pos/order-types';
+
 export type Qty = string;            // decimal string, up to 6 decimals
 export type Money = string;          // 2 decimals
 export type RecipeTargetKind = 'SIZE' | 'ADDON';
@@ -45,6 +47,8 @@ export interface RecipeLine {
   quantity: Qty;                            // as entered (in the pack or the base unit)
   conversion_factor: Qty;                   // stored with the version
   quantity_base: Qty;
+  /** Mahir 5.1 (mahir-5.1-packing-order-type-contract.md 1.4): the order types the line is deducted for; null = all. */
+  order_types: OrderType[] | null;
   // only with purchase.view (omitted otherwise):
   cost?: { rate_per_base: Money | null; rate_date: string | null; line_cost: Money | null };
 }
@@ -88,6 +92,9 @@ export interface RecipeLineDiff {
   after_base: Qty | null;      // null = removed
   before_label: string | null; // "0.15 kg" / "1 BOX of 10 PCS"
   after_label: string | null;
+  /** Mahir 5.1: the line's order types before / after (null = all); read defensively — absent on older servers. */
+  before_order_types?: OrderType[] | null;
+  after_order_types?: OrderType[] | null;
 }
 
 export interface RecipeReview {          // GET /api/inventory/recipe-versions/:id
@@ -114,7 +121,7 @@ export interface RecipeChangeRow {       // approval queue
 
 export interface RecipeSaveBody {
   base_version_id: string | null;   // the version the editor started from
-  lines: { item_id: string; pack_variant_id: string | null; quantity: Qty }[];   // 0..40, distinct item_id
+  lines: { item_id: string; pack_variant_id: string | null; quantity: Qty; order_types?: OrderType[] | null }[];   // 0..40, distinct item_id; order_types null = all (Mahir 5.1)
   uses_no_stock?: boolean;          // required true when lines is empty
   change_note?: string;             // required when base_version_id is not null (3 … 300)
 }

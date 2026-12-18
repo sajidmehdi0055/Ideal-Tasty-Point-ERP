@@ -80,8 +80,8 @@ describe('Recipe editor (12.2)', () => {
     expect(saved).toEqual({
       base_version_id: null,
       lines: [
-        { item_id: 'item-box', pack_variant_id: 'pv-box10', quantity: '0.1' },
-        { item_id: 'item-cheese', pack_variant_id: null, quantity: '0.18' },
+        { item_id: 'item-box', pack_variant_id: 'pv-box10', quantity: '0.1', order_types: null },
+        { item_id: 'item-cheese', pack_variant_id: null, quantity: '0.18', order_types: null },
       ],
     });
     expect(headerOf(api, 'PUT', '/api/inventory/recipes/size-tikka-s', 'Idempotency-Key')).toMatch(/^[A-Za-z0-9_-]{1,128}$/);
@@ -113,8 +113,8 @@ describe('Recipe editor (12.2)', () => {
     expect(body).toEqual({
       base_version_id: 'v3',
       lines: [
-        { item_id: 'item-dough', pack_variant_id: null, quantity: '1' },
-        { item_id: 'item-cheese', pack_variant_id: null, quantity: '0.18' },
+        { item_id: 'item-dough', pack_variant_id: null, quantity: '1', order_types: null },
+        { item_id: 'item-cheese', pack_variant_id: null, quantity: '0.18', order_types: null },
       ],
       change_note: 'More cheese',
     });
@@ -354,8 +354,8 @@ describe('Recipe editor (12.2)', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]!.lines).toEqual([
-      { item_id: 'item-dough', pack_variant_id: null, quantity: '2' },
-      { item_id: 'item-cheese', pack_variant_id: null, quantity: '0.2' },
+      { item_id: 'item-dough', pack_variant_id: null, quantity: '2', order_types: null },
+      { item_id: 'item-cheese', pack_variant_id: null, quantity: '0.2', order_types: null },
     ]);
     // Editing the cheese line itself takes the pack at its current factor (the warning goes).
     const cheese = screen.getByRole('textbox', { name: 'Quantity, line 2' });
@@ -365,6 +365,6 @@ describe('Recipe editor (12.2)', () => {
     expect(screen.getByTestId('base-1')).toHaveTextContent('= 0.25 kg');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(bodies).toHaveLength(2));
-    expect(bodies[1]!.lines[1]).toEqual({ item_id: 'item-cheese', pack_variant_id: 'pv-block', quantity: '0.1' });
+    expect(bodies[1]!.lines[1]).toEqual({ item_id: 'item-cheese', pack_variant_id: 'pv-block', quantity: '0.1', order_types: null });
   });
 });
