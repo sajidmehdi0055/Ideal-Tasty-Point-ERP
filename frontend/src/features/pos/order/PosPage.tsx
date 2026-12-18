@@ -76,7 +76,9 @@ import { ItemSheet, type ItemChoice } from './ItemSheet';
 import { NO_REMARKS, RemarksDialog, type CartRemarks } from './RemarksDialog';
 import { OrderBoard, type BoardTab } from './OrderBoard';
 import { OrderDetail } from './OrderDetail';
-import { OrderHistory } from './OrderHistory';
+import { DoneOrders } from '../lists/DoneOrders';
+import { DineInList } from '../lists/DineInList';
+import { DeliveryList } from '../lists/DeliveryList';
 import { SellPanel } from './SellPanel';
 import { clearPendingSend, loadCounterId, loadPendingSend, saveCounterId, savePendingSend, type PendingPay, type PendingSend } from './send-store';
 import { orderHandle, orderLabel, shortDate, TouchButton } from './shared';
@@ -160,6 +162,8 @@ function PosScreen() {
   const riders = useRiders(startState.status === 'live' ? startState.offsetMs : 0, { badge: canViewRiders });
   const resetRiders = riders.reset;
   const collectOf = useRiderCollect(canViewRiders, riders.rows);
+  /** Mahir 2.7: an order OUT with a rider (from the same hand-over read; false without pos.rider.view). */
+  const isOutWithRider = useCallback((orderId: string) => collectOf(orderId) !== undefined, [collectOf]);
   useEffect(() => {
     let ignore = false;
     getPosStart().then(
@@ -734,7 +738,8 @@ function PosScreen() {
   }, []);
 
   // --- Board, detail, hand-over --------------------------------------------------------
-  const [view, setView] = useState<'SELL' | 'ORDERS' | 'HISTORY' | 'RIDERS'>(canSell ? 'SELL' : 'ORDERS');
+  // Mahir 2 Part A: Done orders replaces Order history; + Dine-in and Delivery lists.
+  const [view, setView] = useState<'SELL' | 'ORDERS' | 'DONE' | 'DINE_IN' | 'DELIVERY' | 'RIDERS'>(canSell ? 'SELL' : 'ORDERS');
   // POS-4: the hand-over dialog (14.3) and the receive dialog (14.5).
   const [handoverFor, setHandoverFor] = useState<PosOrderRow | PosOrder | null>(null);
   const [receiveFor, setReceiveFor] = useState<{ id: string; name: string } | null>(null);
@@ -880,15 +885,24 @@ function PosScreen() {
       >
         Orders · {board.inKitchen.length} in kitchen · {board.ready.length} ready
       </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={view === 'HISTORY'}
-        onClick={() => setView('HISTORY')}
-        className={`min-h-10 whitespace-nowrap rounded-control border px-3 text-[14px] font-bold ${view === 'HISTORY' ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
-      >
-        Order history
-      </button>
+      {(
+        [
+          ['DONE', 'Done orders'],
+          ['DINE_IN', 'Dine-in'],
+          ['DELIVERY', 'Delivery'],
+        ] as const
+      ).map(([id, label]) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          aria-selected={view === id}
+          onClick={() => setView(id)}
+          className={`min-h-10 whitespace-nowrap rounded-control border px-3 text-[14px] font-bold ${view === id ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
+        >
+          {label}
+        </button>
+      ))}
       {canViewRiders ? (
         <button
           type="button"
@@ -980,17 +994,59 @@ function PosScreen() {
 
       {view === 'SELL' && canSell ? (
         sellArea
-      ) : view === 'HISTORY' ? (
-        <OrderHistory
-          board={board}
-          onView={row => setDetailId(row.id)}
+      ) : view === 'DONE' ? (
+        <DoneOrders
+          options={{
+            methods: liveStart.payment_methods ?? [],
+            tables: liveStart.tables,
+            waiters: liveStart.waiters ?? [],
+            riders: canViewRiders ? riders.rows : null,
+            areas: areas,
+            items: menu ? menu.categories.flatMap(category => category.items) : [],
+          }}
+          carServiceEnabled={liveStart.car_service_enabled === true}
+          myShift={myShift}
+          canListShifts={can(user, 'pos.shift.manage')}
+          canExport={can(user, 'pos.report.view')}
           canReprint={canReprint}
           print={print}
           canPay={canTakePayment && payBlocked === null}
           onPay={row => payOrderLater(row)}
           onRider={canHandoverRider && canViewRiders ? row => setHandoverFor(row) : undefined}
-          riderName={canViewRiders ? id => riders.byId(id)?.name : undefined}
-          carServiceEnabled={liveStart.car_service_enabled === true}
+          onView={row => setDetailId(row.id)}
+        />
+      ) : view === 'DINE_IN' ? (
+        <DineInList
+          board={board}
+          now={minuteNow}
+          offsetMs={startState.offsetMs}
+          lateAfterMinutes={liveStart.late_after_minutes}
+          canAddItems={canSell}
+          onAddItems={order => addItemsTo(order)}
+          canReprint={canReprint}
+          print={print}
+          canPay={canTakePayment && payBlocked === null}
+          onPay={row => payOrderLater(row)}
+          canDone={canHandOver}
+          doneBusyId={handOver.busyId}
+          onDone={row => handOver.start({ id: row.id, label: orderLabel(row) })}
+          onView={row => setDetailId(row.id)}
+        />
+      ) : view === 'DELIVERY' ? (
+        <DeliveryList
+          board={board}
+          now={minuteNow}
+          offsetMs={startState.offsetMs}
+          areas={areas}
+          rider={id => (canViewRiders ? riders.byId(id) : undefined)}
+          isOut={isOutWithRider}
+          canAddItems={canSell}
+          onAddItems={order => addItemsTo(order)}
+          canReprint={canReprint}
+          print={print}
+          onRider={canHandoverRider && canViewRiders ? row => setHandoverFor(row) : undefined}
+          onRiderBack={canViewRiders ? entry => setReceiveFor(entry) : undefined}
+          onView={row => setDetailId(row.id)}
         />
       ) : view === 'RIDERS' && canViewRiders ? (
         <RidersPanel riders={riders.rows} offsetMs={startState.offsetMs} now={minuteNow} onOpen={row => setReceiveFor({ id: row.id, name: row.name })} />
@@ -1009,6 +1065,7 @@ function PosScreen() {
           riderName={canViewRiders ? id => riders.byId(id)?.name : undefined}
           collectOf={collectOf}
           onHandOverRider={canHandoverRider && canViewRiders ? row => setHandoverFor(row) : undefined}
+          onOpenOrder={id => setDetailId(id)}
         />
       )}
 

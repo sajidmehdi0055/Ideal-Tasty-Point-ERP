@@ -134,6 +134,9 @@ export function existingIdOf(error: unknown): string | null {
 }
 
 /** One message for any failed POS-1 read or save. */
+/** Mahir 2.3: the order lists take a time range of at most 31 days (the server's ORDER_LIST_MAX_RANGE_DAYS). */
+export const ORDER_RANGE_MESSAGE = 'Pick a From time before the To time, at most 31 days apart.';
+
 export function describePosError(error: unknown): string {
   if (!(error instanceof ApiError)) return 'Something went wrong.';
   const suffix = codeSuffix(error);
@@ -153,6 +156,14 @@ export function describePosError(error: unknown): string {
   if (readyNote) return `${readyNote} ${suffix}`;
   const remarkPath = error.issues?.[0]?.path;
   if (error.code === 'VALIDATION_ERROR' && (remarkPath?.includes('kitchen_remark') || remarkPath?.includes('bill_remark'))) return `${REMARK_TEXT_MESSAGE} ${suffix}`;
+  // Mahir 2.3 (mahir-2-order-lists-contract.md 4): the Done-orders CSV and the order-list time range.
+  if (error.code === 'ORDER_EXPORT_TOO_LARGE') {
+    const max = typeof error.details?.max_rows === 'number' ? error.details.max_rows : null;
+    return `Too many orders for one file${max !== null ? ` (at most ${max.toLocaleString('en-US')})` : ''}. Narrow the dates or filters, then download again. ${suffix}`;
+  }
+  if (error.code === 'VALIDATION_ERROR' && (error.issues?.[0]?.path.includes('from') || error.issues?.[0]?.path.includes('to'))) {
+    return `${ORDER_RANGE_MESSAGE} ${suffix}`;
+  }
   const notFound = NOT_FOUND[error.code];
   if (notFound) return `${notFound} Reload the page. ${suffix}`;
   const duplicate = DUPLICATE[error.code];

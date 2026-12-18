@@ -214,6 +214,28 @@ export interface PosOrderRow {
   covers: number | null;
 }
 
+/**
+ * Mahir 2.3 (mahir-2-order-lists-contract.md 4): a `GET /api/pos/orders?view=full` row: the board row plus the
+ * Done-orders columns (`rider_name` null without pos.rider.view; `due` "0.00" once paid, cancelled or written off).
+ */
+export interface PosOrderListRow extends PosOrderRow {
+  pos_table_id: string | null;
+  placed_by: string; placed_by_name: string;
+  bill_id: string | null; bill_number: number | null; paid_at: string | null; shift_id: string | null;
+  received_by: string | null; received_by_name: string | null;
+  payment_methods: string[];
+  rider_name: string | null;
+  delivery_area_id: string | null; area_name: string | null; area_name_ur: string | null;
+  subtotal: Money; cancelled_total: Money; discount_total: Money; tax_amount: Money; delivery_charge: Money; grand_total: Money;
+  paid: Money; due: Money;
+}
+/** Mahir 2.3: `GET /api/pos/orders/summary`: the totals of every order matching the filters (not one page). */
+export interface OrderListSummary {
+  count: number;
+  subtotal: Money; cancelled_total: Money; discount_total: Money; tax_amount: Money; delivery_charge: Money; grand_total: Money;
+  paid: Money; due: Money;
+}
+
 export interface OrderLineAddon { addon_id: string; name: string; name_ur: string | null; unit_price: Money }
 export interface OrderLine {
   id: string; batch_no: number; line_no: number; kind: 'ITEM' | 'DEAL' | 'DEAL_PART'; parent_line_id: string | null;
@@ -772,6 +794,14 @@ export interface Cancellation {
   refund_number: number | null; created_at: string;
   lines: { line_id: string; line_no: number; kind: 'ITEM' | 'DEAL' | 'DEAL_PART'; label: string; quantity: number; amount: Money;
            stage: CancelStage; needs_seen: boolean; seen_by_name: string | null; seen_at: string | null; spare_id: string | null }[];
+}
+/** Mahir 2.2 (mahir-2-order-lists-contract.md 4): the state of a cancelled line's spare (NONE: not kept as a spare). */
+export type SpareState = 'OPEN' | 'USED' | 'WASTED' | 'NONE';
+/** Mahir 2.2: `GET /api/pos/orders/cancellations` row: one cancellation (whole order or lines) with its order. */
+export interface OrderCancellationRow extends Omit<Cancellation, 'lines'> {
+  order_id: string; order_number: number; order_type: OrderType; token_no: number | null; order_reference: string | null;
+  business_day_id: string;
+  lines: (Cancellation['lines'][number] & { spare_state: SpareState })[];
 }
 export interface Spare {   // PKQ-69; also the KDS_SPARE live row (no price)
   id: string; department_id: string; menu_item_id: string; menu_item_size_id: string; item_name: string; size_name: string;

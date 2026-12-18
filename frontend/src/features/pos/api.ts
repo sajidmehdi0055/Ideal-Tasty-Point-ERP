@@ -1,6 +1,11 @@
 import { ApiError, apiClient, getAccessToken, refreshSession } from '../../lib/api-client';
 import { getPage, queryString, type PageResult } from '../../lib/paging';
 import type {
+  OrderCancellationRow,
+  OrderType,
+  OrderListSummary,
+  PaymentState,
+  PosOrderListRow,
   ApprovalDecisionBody,
   ApprovalKind,
   ApprovalRequest,
@@ -288,6 +293,64 @@ export interface OrderListQuery {
 /** 6.8: IN_KITCHEN / READY oldest first; DONE newest first. */
 export async function listOrders(query: OrderListQuery): Promise<PageResult<PosOrderRow>> {
   const result = await getPage<PosOrderRow>(`/api/pos/orders${queryString({ ...query })}`);
+  return { rows: result.rows, nextCursor: result.nextCursor };
+}
+
+/**
+ * Mahir 2.3 (docs/engineering/mahir-2-order-lists-contract.md 4): the filters of the order lists, every one
+ * optional and ANDed. `from` / `to` are ISO times with an offset (at most 31 days apart); without them a `state`
+ * is needed. The lists go as comma lists; the numbers as typed (digits).
+ */
+export interface OrderListFilters {
+  state?: KitchenStatus | undefined;
+  day_id?: string | undefined;
+  from?: string | undefined;
+  to?: string | undefined;
+  order_type?: readonly OrderType[] | undefined;
+  payment_state?: readonly PaymentState[] | undefined;
+  method?: string | undefined;
+  shift_id?: string | undefined;
+  customer?: string | undefined;
+  item_id?: string | undefined;
+  table_id?: string | undefined;
+  waiter_id?: string | undefined;
+  rider_id?: string | undefined;
+  received_by?: string | undefined;
+  placed_by?: string | undefined;
+  area_id?: string | undefined;
+  token?: string | undefined;
+  bill_no?: string | undefined;
+  order_no?: string | undefined;
+  reference?: string | undefined;
+}
+/** The query parameters of the filters (empty values left out: the server's schemas are strict). */
+export function orderFilterParams(filters: OrderListFilters): Record<string, string | undefined> {
+  const params: Record<string, string | undefined> = {};
+  for (const [name, value] of Object.entries(filters) as [string, string | readonly string[] | undefined][]) {
+    if (value === undefined) continue;
+    const text = typeof value === 'string' ? value.trim() : value.join(',');
+    if (text !== '') params[name] = text;
+  }
+  return params;
+}
+/** Mahir 2.3: one page of the order list with the Done-orders columns (`view=full`). */
+export async function listOrderRows(filters: OrderListFilters, page: { limit?: number; cursor?: string | null } = {}): Promise<PageResult<PosOrderListRow>> {
+  const result = await getPage<PosOrderListRow>(`/api/pos/orders${queryString({ ...orderFilterParams(filters), view: 'full', limit: page.limit, cursor: page.cursor })}`);
+  return { rows: result.rows, nextCursor: result.nextCursor };
+}
+/** Mahir 2.3: the totals of every order matching the filters. */
+export function getOrderSummary(filters: OrderListFilters): Promise<OrderListSummary> {
+  return apiClient.get<OrderListSummary>(`/api/pos/orders/summary${queryString(orderFilterParams(filters))}`);
+}
+/** Mahir 2.3: the filtered list as a CSV file (pos.report.view; `400 ORDER_EXPORT_TOO_LARGE` with `max_rows`). */
+export function downloadOrdersCsv(filters: OrderListFilters): Promise<{ blob: Blob; filename: string }> {
+  return downloadCsv(`/api/pos/orders/export.csv${queryString(orderFilterParams(filters))}`, 'orders.csv');
+}
+/** Mahir 2.2: the cancellations of a business day (default: the open or newest) or of a time range, newest first. */
+export async function listCancellations(
+  query: { day_id?: string | undefined; from?: string | undefined; to?: string | undefined; limit?: number; cursor?: string | null } = {},
+): Promise<PageResult<OrderCancellationRow>> {
+  const result = await getPage<OrderCancellationRow>(`/api/pos/orders/cancellations${queryString({ ...query })}`);
   return { rows: result.rows, nextCursor: result.nextCursor };
 }
 
@@ -655,8 +718,12 @@ export function dayReportCsvPath(dayId: string, section: DayReportSection): stri
  * 6.11: one section's CSV as a file. The JSON client cannot read a CSV body, so this one request goes through
  * `fetch` with the same bearer token (one refresh on an expired token).
  */
-export async function downloadDayCsv(dayId: string, section: DayReportSection): Promise<{ blob: Blob; filename: string }> {
-  const path = dayReportCsvPath(dayId, section);
+export function downloadDayCsv(dayId: string, section: DayReportSection): Promise<{ blob: Blob; filename: string }> {
+  return downloadCsv(dayReportCsvPath(dayId, section), `day-${section}.csv`);
+}
+
+/** A CSV body as a file through `fetch` (the JSON client cannot read it), with one refresh on an expired token. */
+async function downloadCsv(path: string, fallbackName: string): Promise<{ blob: Blob; filename: string }> {
   const attempt = async () => {
     const token = getAccessToken();
     return fetch(path, { method: 'GET', headers: token ? { Authorization: `Bearer ${token}` } : {} });
@@ -683,5 +750,5 @@ export async function downloadDayCsv(dayId: string, section: DayReportSection): 
   }
   const disposition = response.headers.get('Content-Disposition') ?? '';
   const match = /filename="([^"]+)"/.exec(disposition);
-  return { blob: await response.blob(), filename: match?.[1] ?? `day-${section}.csv` };
+  return { blob: await response.blob(), filename: match?.[1] ?? fallbackName };
 }
