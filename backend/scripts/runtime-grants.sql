@@ -443,3 +443,19 @@ GRANT INSERT (kitchen_remark, bill_remark) ON pos_order TO :"runtime_role";
 -- ended_at stamped by the trigger). Never deleted. data_change is already granted.
 GRANT SELECT, INSERT (id, branch_id, business_day_id, pos_counter_id, snapshot, created_by, request_key, request_hash),
   UPDATE (status, ended_by) ON pos_order_draft TO :"runtime_role";
+
+-- Mahir parity slice 4.1 (migration 202612300010_inventory_prices_levels,
+-- docs/engineering/mahir-4.1-prices-levels-contract.md 4.5). Categories are a
+-- branch list (switched off, never deleted). The average cost is written only
+-- by goods receipt lines (history append-only; the current row points at its
+-- latest history row). item_stock_alert is the stock-low state. branch_id is in
+-- no UPDATE list; no DELETE or TRUNCATE.
+GRANT SELECT ON item_category, item_category_audit, item_cost, item_cost_history, item_stock_alert TO :"runtime_role";
+GRANT INSERT (id, branch_id, name), UPDATE (name, active, updated_at) ON item_category TO :"runtime_role";
+GRANT INSERT ON item_category_audit TO :"runtime_role";
+GRANT INSERT (category_id, default_price, alert_qty, reorder_qty, max_qty),
+  UPDATE (category_id, default_price, alert_qty, reorder_qty, max_qty) ON item_master TO :"runtime_role";
+GRANT INSERT (item_id, branch_id, avg_cost, last_history_id), UPDATE (avg_cost, last_history_id, updated_at) ON item_cost TO :"runtime_role";
+GRANT INSERT (id, branch_id, item_id, source, goods_receipt_line_id, purchase_record_id, stock_before, avg_before, quantity, line_value,
+  avg_after, actor_id) ON item_cost_history TO :"runtime_role";
+GRANT INSERT (item_id, branch_id, below_alert), UPDATE (below_alert, changed_at) ON item_stock_alert TO :"runtime_role";
