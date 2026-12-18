@@ -143,8 +143,8 @@ describe('cart rules (3.2 – 3.4, 8.2)', () => {
     deals: new Map([[id(30), { item_id: id(30), kind: 'DEAL', name: 'Deal', name_ur: null, active: true, available: true,
       size: { id: id(31), name: 'Regular', name_ur: null, price: '2000.00', active: true } }]]),
     parts: new Map([[id(30), [
-      { id: id(41), deal_item_id: id(30), label: 'Pizza', quantity: 1, kind: 'FIXED', option_size_ids: [id(11)] },
-      { id: id(42), deal_item_id: id(30), label: 'Drink', quantity: 2, kind: 'CHOICE', option_size_ids: [id(12), id(13)] },
+      { id: id(41), deal_item_id: id(30), label: 'Pizza', quantity: 1, kind: 'FIXED', option_size_ids: [id(11)], option_extra_prices: ['0.00'] },
+      { id: id(42), deal_item_id: id(30), label: 'Drink', quantity: 2, kind: 'CHOICE', option_size_ids: [id(12), id(13)], option_extra_prices: ['0.00', '0.00'] },
     ]]]),
     addons: new Map([[id(51), { id: id(51), name: 'Cheese', name_ur: null, price: '150.00', offered_by: [id(21)] }]]),
   });

@@ -1,5 +1,5 @@
 import type { HistoryOrder, HistoryOrderLine, Money } from '../types';
-import { describeEntry, entryProblem, LINE_QUANTITY_MAX, newEntryKey, offeredAddons, type CartDealPartEntry, type CartEntry, type MenuIndex } from './cart';
+import { describeEntry, entryProblem, extraKey, LINE_QUANTITY_MAX, newEntryKey, offeredAddons, type CartDealPartEntry, type CartEntry, type MenuIndex } from './cart';
 
 /**
  * "Dobara order" (mahir-1.2-customer-address-contract.md 3, 6.5; PKQ-44): a
@@ -84,6 +84,8 @@ export function repeatOrder(order: Pick<HistoryOrder, 'lines'>, index: MenuIndex
       const option = deal.deal_parts?.find(candidate => candidate.id === part.deal_part_id)?.options.find(candidate => candidate.size_id === part.menu_item_size_id);
       const addons = option ? keepAddons(part, option.addon_group_ids, index, skipped) : [];
       for (const addon of addons) seen[`addon:${addon.addon_id}`] = addon.unit_price;
+      // Mahir 3.2 (D-4): the part was sold at its option's extra amount of that moment.
+      seen[extraKey({ partId: part.deal_part_id ?? '', sizeId: part.menu_item_size_id })] = part.unit_price;
       parts.push({
         partId: part.deal_part_id ?? '',
         sizeId: part.menu_item_size_id,

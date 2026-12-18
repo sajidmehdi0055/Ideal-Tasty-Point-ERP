@@ -113,7 +113,7 @@ describe('Mahir 1.6: cart ↔ held order (F-3, F-4)', () => {
   const entries: CartEntry[] = [
     { key: 'k-a', kind: 'ITEM', itemId: 'a1', sizeId: 'b1', addonIds: ['f2'], instruction: 'No onion', quantity: 2, seen: { 'size:b1': '1200.00', 'addon:f2': '150.00' } },
     {
-      key: 'k-b', kind: 'DEAL', itemId: 'de1', quantity: 1, seen: { 'deal:de1': '1500.00' },
+      key: 'k-b', kind: 'DEAL', itemId: 'de1', quantity: 1, seen: { 'deal:de1': '1500.00', 'extra:e1:b1': '0.00', 'extra:e2:b3': '0.00', 'extra:e2:b4': '0.00' },
       parts: [
         { partId: 'e1', sizeId: 'b1', quantity: 1, addonIds: [], instruction: 'Well done' },
         { partId: 'e2', sizeId: 'b3', quantity: 1, addonIds: [], instruction: '' },

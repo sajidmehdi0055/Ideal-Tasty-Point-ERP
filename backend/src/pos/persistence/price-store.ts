@@ -10,6 +10,7 @@ import { itemNotFound } from './item-store.js';
 import { appendMenuAudit } from './menu-audit.js';
 import { menuWrite, Unchanged } from './menu-write.js';
 import { appendPriceHistory } from './price-history.js';
+import { validationError } from './pos-errors.js';
 
 type Db = Pick<PoolClient, 'query'>;
 
@@ -34,8 +35,27 @@ const ADDON_ROWS = `SELECT 'ADDON' AS target, a.id, g.id AS parent_id, g.name AS
                      WHERE ph.menu_addon_id = a.id ORDER BY ph.changed_at DESC, ph.id DESC LIMIT 1) h ON true
   LEFT JOIN app_user u ON u.id::text = h.actor_id`;
 
+/**
+ * Mahir 3.2 (D-3): the extra amount of an option of a deal's CHOICE part (a FIXED part's option has none). Its name is
+ * "<part label>: <item> <size>"; active = option, part and deal all on.
+ */
+const DEAL_OPTION_ROWS = `SELECT 'DEAL_OPTION' AS target, o.id, d.id AS parent_id, d.name AS parent_name, d.name_ur AS parent_name_ur, d.kind AS item_kind,
+    c.name AS category_name, p.label || ': ' || oi.name || ' ' || os.name AS name, NULL AS name_ur, o.extra_price::text AS price,
+    o.active AND p.active AS active, d.active AS parent_active,
+    COALESCE(h.changed_at, o.updated_at) AS last_changed_at, u.display_name AS last_changed_by_name,
+    lower(d.name) AS k_parent, p.sort_order AS k_part_order, o.sort_order AS k_order
+  FROM menu_deal_part_option o
+  JOIN menu_deal_part p ON p.id = o.deal_part_id AND p.kind = 'CHOICE'
+  JOIN menu_item d ON d.id = p.deal_item_id
+  JOIN menu_category c ON c.id = d.category_id
+  JOIN menu_item_size os ON os.id = o.menu_item_size_id
+  JOIN menu_item oi ON oi.id = os.menu_item_id
+  LEFT JOIN LATERAL (SELECT ph.changed_at, ph.actor_id FROM menu_price_history ph
+                     WHERE ph.menu_deal_part_option_id = o.id ORDER BY ph.changed_at DESC, ph.id DESC LIMIT 1) h ON true
+  LEFT JOIN app_user u ON u.id::text = h.actor_id`;
+
 interface PriceDbRow extends Omit<PriceRow, 'last_changed_at'> {
-  last_changed_at: Date; k_parent: string; k_order: number; k_name: string; k_group_order?: number;
+  last_changed_at: Date; k_parent: string; k_order: number; k_name: string; k_group_order?: number; k_part_order?: number;
 }
 
 const toPriceRow = (row: PriceDbRow): PriceRow => ({
@@ -45,7 +65,7 @@ const toPriceRow = (row: PriceDbRow): PriceRow => ({
   last_changed_at: row.last_changed_at.toISOString(), last_changed_by_name: row.last_changed_by_name,
 });
 
-async function priceRowsByIds(db: Db, branchId: string, sizeIds: string[], addonIds: string[]): Promise<PriceRow[]> {
+async function priceRowsByIds(db: Db, branchId: string, sizeIds: string[], addonIds: string[], optionIds: string[] = []): Promise<PriceRow[]> {
   const rows: PriceDbRow[] = [];
   if (sizeIds.length > 0) {
     rows.push(...(await db.query<PriceDbRow>(`${SIZE_ROWS} WHERE s.branch_id = $1 AND s.id = ANY($2::uuid[])
@@ -54,6 +74,10 @@ async function priceRowsByIds(db: Db, branchId: string, sizeIds: string[], addon
   if (addonIds.length > 0) {
     rows.push(...(await db.query<PriceDbRow>(`${ADDON_ROWS} WHERE a.branch_id = $1 AND a.id = ANY($2::uuid[])
       ORDER BY g.sort_order, lower(g.name), g.id, a.sort_order, lower(a.name), a.id`, [branchId, addonIds])).rows);
+  }
+  if (optionIds.length > 0) {
+    rows.push(...(await db.query<PriceDbRow>(`${DEAL_OPTION_ROWS} WHERE o.branch_id = $1 AND o.id = ANY($2::uuid[])
+      ORDER BY lower(d.name), d.id, p.sort_order, o.sort_order, o.id`, [branchId, optionIds])).rows);
   }
   return rows.map(toPriceRow);
 }
@@ -82,6 +106,20 @@ export class PriceStore {
       )).rows;
       return toPage(rows, query.limit, row => ['SIZE', row.k_parent, row.parent_id, row.k_order, row.k_name, row.id], toPriceRow);
     }
+    if (query.target === 'DEAL_OPTION') {
+      const cursor = query.cursor?.[0] === 'DEAL_OPTION' ? query.cursor : null;
+      const rows = (await db.query<PriceDbRow>(
+        `${DEAL_OPTION_ROWS}
+         WHERE o.branch_id = $1 AND ($2::boolean IS NULL OR (o.active AND p.active AND d.active) = $2)
+           AND ($3::text IS NULL OR d.name ILIKE $3 OR d.name_ur ILIKE $3 OR d.code ILIKE $3 OR p.label ILIKE $3 OR oi.name ILIKE $3 OR os.name ILIKE $3)
+           AND ($4::text IS NULL OR (lower(d.name), d.id, p.sort_order, o.sort_order, o.id) > ($4::text, $5::uuid, $6::int, $7::int, $8::uuid))
+         ORDER BY lower(d.name), d.id, p.sort_order, o.sort_order, o.id
+         LIMIT $9`,
+        [auth.branchId, query.active ?? null, search, cursor?.[1] ?? null, cursor?.[2] ?? null, cursor?.[3] ?? null, cursor?.[4] ?? null,
+          cursor?.[5] ?? null, query.limit + 1],
+      )).rows;
+      return toPage(rows, query.limit, row => ['DEAL_OPTION', row.k_parent, row.parent_id, row.k_part_order!, row.k_order, row.id], toPriceRow);
+    }
     const cursor = query.cursor?.[0] === 'ADDON' ? query.cursor : null;
     const rows = (await db.query<PriceDbRow>(
       `${ADDON_ROWS}
@@ -108,6 +146,7 @@ export class PriceStore {
       const changes = [...input.changes].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
       const sizeIds = changes.filter(c => c.target === 'SIZE').map(c => c.id);
       const addonIds = changes.filter(c => c.target === 'ADDON').map(c => c.id);
+      const optionIds = changes.filter(c => c.target === 'DEAL_OPTION').map(c => c.id);
       // Locks in id order, after the version row (which already orders every menu writer of the branch).
       const locked = [
         ...(await client.query<{ id: string; price: string }>(
@@ -116,10 +155,18 @@ export class PriceStore {
         ...(await client.query<{ id: string; price: string }>(
           'SELECT id, price::text AS price FROM menu_addon WHERE branch_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR UPDATE',
           [auth.branchId, addonIds])).rows.map(row => ({ ...row, target: 'ADDON' as const })),
+        // Mahir 3.2 (D-3): a deal option's extra amount.
+        ...(await client.query<{ id: string; price: string; kind: 'FIXED' | 'CHOICE' }>(
+          `SELECT o.id, o.extra_price::text AS price, p.kind FROM menu_deal_part_option o JOIN menu_deal_part p ON p.id = o.deal_part_id
+           WHERE o.branch_id = $1 AND o.id = ANY($2::uuid[]) ORDER BY o.id FOR UPDATE OF o`,
+          [auth.branchId, optionIds])).rows.map(row => ({ ...row, target: 'DEAL_OPTION' as const })),
       ];
       const current = new Map(locked.map(row => [`${row.target}:${row.id}`, row.price]));
       const missing = changes.filter(c => !current.has(`${c.target}:${c.id}`)).map(c => ({ target: c.target, id: c.id }));
-      if (missing.length > 0) throw new AppError(404, 'PRICE_TARGET_NOT_FOUND', 'A size or add-on to price was not found', { targets: missing });
+      if (missing.length > 0) throw new AppError(404, 'PRICE_TARGET_NOT_FOUND', 'A size, add-on or deal option to price was not found', { targets: missing });
+      const fixed = new Set(locked.filter(row => 'kind' in row && row.kind === 'FIXED').map(row => row.id));
+      const onFixed = input.changes.findIndex(c => c.target === 'DEAL_OPTION' && fixed.has(c.id));
+      if (onFixed >= 0) throw validationError(['changes', onFixed, 'id'], 'Only an option of a choice deal part has an extra amount');
       const stale = changes.filter(c => paisa(current.get(`${c.target}:${c.id}`)!) !== paisa(c.expected_price))
         .map(c => ({ target: c.target, id: c.id, current_price: current.get(`${c.target}:${c.id}`)! }));
       if (stale.length > 0) {
@@ -138,11 +185,15 @@ export class PriceStore {
         await client.query(`UPDATE menu_addon a SET price = c.price FROM unnest($1::uuid[], $2::numeric[]) AS c(id, price) WHERE a.id = c.id`,
           [set('ADDON').map(c => c.id), set('ADDON').map(c => c.new_price)]);
       }
+      if (set('DEAL_OPTION').length > 0) {
+        await client.query(`UPDATE menu_deal_part_option o SET extra_price = c.price FROM unnest($1::uuid[], $2::numeric[]) AS c(id, price) WHERE o.id = c.id`,
+          [set('DEAL_OPTION').map(c => c.id), set('DEAL_OPTION').map(c => c.new_price)]);
+      }
       await appendPriceHistory(client, auth, changed.map(c => ({ target: c.target, id: c.id, oldPrice: c.old_price, newPrice: c.new_price })));
       await appendMenuAudit(client, auth, { entityType: 'PRICES', entityId: null, action: 'PRICE_CHANGE', menuVersion,
         before: changed.map(c => ({ target: c.target, id: c.id, price: c.old_price })),
         after: changed.map(c => ({ target: c.target, id: c.id, price: c.new_price })) });
-      const rows = await priceRowsByIds(client, auth.branchId, set('SIZE').map(c => c.id), set('ADDON').map(c => c.id));
+      const rows = await priceRowsByIds(client, auth.branchId, set('SIZE').map(c => c.id), set('ADDON').map(c => c.id), set('DEAL_OPTION').map(c => c.id));
       return { menu_version: menuVersion, changed, unchanged, rows };
     });
     return { ...result.value, menu_version: result.menuVersion };
@@ -162,9 +213,10 @@ export class PriceStore {
     }
     const cursor = query.cursor ?? null;
     const rows = (await db.query<HistoryDbRow>(
-      `SELECT h.id, CASE WHEN h.menu_item_size_id IS NOT NULL THEN 'SIZE' ELSE 'ADDON' END AS target,
-              COALESCE(h.menu_item_size_id, h.menu_addon_id) AS target_id,
-              COALESCE(i.name, g.name) AS parent_name, COALESCE(s.name, a.name) AS name,
+      `SELECT h.id, CASE WHEN h.menu_item_size_id IS NOT NULL THEN 'SIZE' WHEN h.menu_addon_id IS NOT NULL THEN 'ADDON' ELSE 'DEAL_OPTION' END AS target,
+              COALESCE(h.menu_item_size_id, h.menu_addon_id, h.menu_deal_part_option_id) AS target_id,
+              COALESCE(i.name, g.name, od.name) AS parent_name,
+              COALESCE(s.name, a.name, op.label || ': ' || osi.name || ' ' || os.name) AS name,
               h.old_price::text AS old_price, h.new_price::text AS new_price, h.source,
               h.actor_id AS changed_by, u.display_name AS changed_by_name, h.changed_at, h.changed_at::text AS changed_at_text
        FROM menu_price_history h
@@ -172,11 +224,18 @@ export class PriceStore {
        LEFT JOIN menu_item i ON i.id = s.menu_item_id
        LEFT JOIN menu_addon a ON a.id = h.menu_addon_id
        LEFT JOIN menu_addon_group g ON g.id = a.addon_group_id
+       LEFT JOIN menu_deal_part_option o ON o.id = h.menu_deal_part_option_id
+       LEFT JOIN menu_deal_part op ON op.id = o.deal_part_id
+       LEFT JOIN menu_item od ON od.id = op.deal_item_id
+       LEFT JOIN menu_item_size os ON os.id = o.menu_item_size_id
+       LEFT JOIN menu_item osi ON osi.id = os.menu_item_id
        LEFT JOIN app_user u ON u.id::text = h.actor_id
        WHERE h.branch_id = $1
          AND ($2::uuid IS NULL OR h.menu_item_size_id = $2)
          AND ($3::uuid IS NULL OR h.menu_addon_id = $3)
-         AND ($4::uuid IS NULL OR h.menu_item_size_id IN (SELECT id FROM menu_item_size WHERE menu_item_id = $4))
+         AND ($4::uuid IS NULL OR h.menu_item_size_id IN (SELECT id FROM menu_item_size WHERE menu_item_id = $4)
+              OR h.menu_deal_part_option_id IN (SELECT o.id FROM menu_deal_part_option o JOIN menu_deal_part p ON p.id = o.deal_part_id
+                                                WHERE p.deal_item_id = $4))
          AND ($5::timestamptz IS NULL OR (h.changed_at, h.id) < ($5::timestamptz, $6::uuid))
        ORDER BY h.changed_at DESC, h.id DESC
        LIMIT $7`,

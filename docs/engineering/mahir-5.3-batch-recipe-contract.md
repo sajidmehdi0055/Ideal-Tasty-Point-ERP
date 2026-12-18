@@ -14,7 +14,7 @@ Not money: no bill, payment, price, cash or stock change (the cost figures are a
 6. **POS-6 never sees a batch recipe** (by construction: a batch head has `target_id` NULL and POS-6 reads only `target_id = ANY(size / add-on ids)`; section 2.1). 5.3 deducts no stock and does not change PRD-0 batch entry. 5.4 Production will use the batch version in force, scaled to "kitna banana hai", or a manual list (PKQ-110).
 7. **Hooks, not built:** recipe group (5.2) and shelf life (5.6, a field on the item form) get no column, field or UI here; the editor header (section 4) leaves their rows out and 5.2 / 5.6 add them.
 
-## 2. Database — migration `202612310010_inventory_batch_recipes.sql`
+## 2. Database — migration `202612310020_inventory_batch_recipes.sql`
 
 Number = next above main's highest (now `202612290010`); renumbered above main's highest at merge if another slice lands first (`--check-order false` is never used; the migration-list test is updated with the name).
 
@@ -225,7 +225,7 @@ The dropped columns hold no information when the guard passes (all NULL; `quanti
 **Grants** — append to `backend/scripts/runtime-grants.sql` (SELECT on the three tables exists; `output_uom_id` and `quantity_stock_base` get no grant):
 
 ```sql
--- Mahir parity slice 5.3 (migration 202612310010_inventory_batch_recipes,
+-- Mahir parity slice 5.3 (migration 202612310020_inventory_batch_recipes,
 -- docs/engineering/mahir-5.3-batch-recipe-contract.md 2.2): batch recipes on the
 -- menu recipe tables. Stamped / generated (no grant): output_uom_id, quantity_stock_base.
 GRANT INSERT (wip_item_id) ON menu_recipe TO :"runtime_role";

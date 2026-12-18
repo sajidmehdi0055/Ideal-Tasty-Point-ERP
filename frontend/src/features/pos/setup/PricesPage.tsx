@@ -26,7 +26,7 @@ import { formatDateTime } from '../../../lib/format';
 import { useDebouncedValue, usePagedList } from '../../../lib/paging';
 import { listPriceHistory, listPrices, savePrices } from '../api';
 import { describePosError } from '../messages';
-import { formatMoney, moneyInputError, normalizeMoney, sameMoney } from '../money';
+import { extraInputError, formatMoney, moneyInputError, normalizeMoney, sameMoney } from '../money';
 import type { Kind, PriceChangedTarget, PriceHistoryRow, PriceRow, PriceTarget } from '../types';
 import { activeQuery, SEARCH_DEBOUNCE_MS } from './PlacesPages';
 import { ErrorBanner, PosSetupScreen, UrduText } from './shared';
@@ -65,6 +65,25 @@ interface Draft {
 }
 
 const keyOf = (target: PriceTarget, id: string) => `${target}:${id}`;
+
+/** A typed price's problem; a deal option's extra amount (Mahir 3.2, D-3) is 0 … 999,999 and cannot be left empty here. */
+function inputProblem(target: PriceTarget, input: string): string | null {
+  if (target !== 'DEAL_OPTION') return moneyInputError(input);
+  return input.trim() === '' ? 'Enter an amount (0 for none).' : extraInputError(input);
+}
+
+/** Column texts per tab. */
+const TAB_TEXT: Record<PriceTarget, { parent: string; name: string; price: string; search: string; empty: string; emptyHint: string }> = {
+  SIZE: {
+    parent: 'Item or deal', name: 'Size', price: 'Price', search: 'Search item, deal, size or code',
+    empty: 'No items or deals yet', emptyHint: 'Prices appear here once items and deals are added on the Menu and Deals tabs.',
+  },
+  ADDON: { parent: 'Group', name: 'Add-on', price: 'Price', search: 'Search group or add-on', empty: 'No add-ons yet', emptyHint: 'Add add-ons on the Add-ons tab.' },
+  DEAL_OPTION: {
+    parent: 'Deal', name: 'Choice option', price: 'Extra (Rs)', search: 'Search deal, part or item',
+    empty: 'No deal choice options yet', emptyHint: 'The options of choice parts appear here once a deal with a choice part is added on the Deals tab.',
+  },
+};
 
 export function PosPricesPage() {
   return (
@@ -112,14 +131,14 @@ function PricesScreen() {
   const state = list.state;
   const rows = state.status === 'live' ? state.rows : [];
   const pending = Object.values(drafts);
-  const invalid = pending.some(draft => moneyInputError(draft.input) !== null);
+  const invalid = pending.some(draft => inputProblem(draft.target, draft.input) !== null);
 
   function edit(row: PriceRow, input: string) {
     const key = keyOf(row.target, row.id);
     setDrafts(current => {
       const next = { ...current };
       const expected = current[key]?.expected ?? row.price;
-      if (sameMoney(input, expected) && moneyInputError(input) === null) delete next[key];
+      if (sameMoney(input, expected) && inputProblem(row.target, input) === null) delete next[key];
       else next[key] = { target: row.target, id: row.id, input, expected };
       return next;
     });
@@ -169,10 +188,7 @@ function PricesScreen() {
   else if (state.status === 'error') body = <ErrorState title="Couldn't load the prices" message={state.message} onRetry={list.retry} />;
   else if (rows.length === 0 && !filtered) {
     body = (
-      <EmptyState
-        title={tab === 'SIZE' ? 'No items or deals yet' : 'No add-ons yet'}
-        message={tab === 'SIZE' ? 'Prices appear here once items and deals are added on the Menu and Deals tabs.' : 'Add add-ons on the Add-ons tab.'}
-      />
+      <EmptyState title={TAB_TEXT[tab].empty} message={TAB_TEXT[tab].emptyHint} />
     );
   } else if (rows.length === 0) body = <p className="px-4 py-10 text-center text-[13px] text-ink-muted">Nothing matches your search or filter.</p>;
   else {
@@ -180,10 +196,10 @@ function PricesScreen() {
       <Table>
         <TableHead>
           <TableRow>
-            <TableHeaderCell>{tab === 'SIZE' ? 'Item or deal' : 'Group'}</TableHeaderCell>
+            <TableHeaderCell>{TAB_TEXT[tab].parent}</TableHeaderCell>
             {tab === 'SIZE' ? <TableHeaderCell>Category</TableHeaderCell> : null}
-            <TableHeaderCell>{tab === 'SIZE' ? 'Size' : 'Add-on'}</TableHeaderCell>
-            <TableHeaderCell className="w-44 text-right">Price</TableHeaderCell>
+            <TableHeaderCell>{TAB_TEXT[tab].name}</TableHeaderCell>
+            <TableHeaderCell className="w-44 text-right">{TAB_TEXT[tab].price}</TableHeaderCell>
             {/* Who changed a price and when: menu.price holders only (O-4); the server sends null to others. */}
             {canPrice ? <TableHeaderCell>Last changed</TableHeaderCell> : null}
             {canPrice ? (
@@ -197,14 +213,14 @@ function PricesScreen() {
           {rows.map(row => {
             const key = keyOf(row.target, row.id);
             const draft = drafts[key];
-            const problem = draft ? moneyInputError(draft.input) : null;
+            const problem = draft ? inputProblem(draft.target, draft.input) : null;
             const conflict = conflicts.has(key);
-            const label = `${row.parent_name} ${row.name} price`;
+            const label = `${row.parent_name} ${row.name} ${row.target === 'DEAL_OPTION' ? 'extra' : 'price'}`;
             return (
               <tr key={key} data-testid={`price-row-${row.id}`} className={draft ? 'bg-warning-50' : ''}>
                 <TableCell>
                   <span className="font-semibold">{row.parent_name}</span>
-                  {row.item_kind === 'DEAL' ? <Badge className="ml-2">Deal</Badge> : null}
+                  {row.item_kind === 'DEAL' && row.target === 'SIZE' ? <Badge className="ml-2">Deal</Badge> : null}
                   {!row.parent_active ? <Badge className="ml-2">Off</Badge> : null}
                   <UrduText>{row.parent_name_ur}</UrduText>
                 </TableCell>
@@ -294,11 +310,12 @@ function PricesScreen() {
       <div role="tablist" aria-label="Prices" className="flex gap-6 border-b border-line">
         {tabButton('SIZE', 'Items & deals')}
         {tabButton('ADDON', 'Add-ons')}
+        {tabButton('DEAL_OPTION', 'Deal options')}
       </div>
       <div className="flex flex-wrap items-end gap-3">
         <SearchField
           label="Search prices"
-          placeholder={tab === 'SIZE' ? 'Search item, deal, size or code' : 'Search group or add-on'}
+          placeholder={TAB_TEXT[tab].search}
           value={search}
           onChange={event => setSearch(event.target.value)}
           onClear={() => setSearch('')}
@@ -323,9 +340,13 @@ function PricesScreen() {
 
 const SOURCE_LABEL: Record<PriceHistoryRow['source'], string> = { SCREEN: 'Screen', IMPORT: 'Import' };
 
-/** Price history of one size or add-on, newest first, paged (`menu.price`, 12 O-4). */
+/**
+ * Price history of one size or add-on, newest first, paged (`menu.price`, 12 O-4). A deal option's extra amount
+ * (Mahir 3.2) has no history of its own on the API: its deal's history is shown (deal price and option extras, named).
+ */
 export function PriceHistoryDialog({ row, onClose }: { row: PriceRow; onClose: () => void }) {
-  const of = row.target === 'SIZE' ? { size_id: row.id } : { addon_id: row.id };
+  const ofDeal = row.target === 'DEAL_OPTION';
+  const of = row.target === 'SIZE' ? { size_id: row.id } : row.target === 'ADDON' ? { addon_id: row.id } : { item_id: row.parent_id };
   const list = usePagedList<PriceHistoryRow>(
     JSON.stringify(of),
     cursor => listPriceHistory(of, { limit: HISTORY_PAGE_SIZE, cursor }),
@@ -333,7 +354,12 @@ export function PriceHistoryDialog({ row, onClose }: { row: PriceRow; onClose: (
   );
   const state = list.state;
   return (
-    <Modal open size="medium" title={`Price history — ${row.parent_name}, ${row.name}`} onClose={onClose}>
+    <Modal
+      open
+      size="medium"
+      title={ofDeal ? `Price history — ${row.parent_name} (deal price and option extras)` : `Price history — ${row.parent_name}, ${row.name}`}
+      onClose={onClose}
+    >
       {state.status === 'loading' ? <LoadingState label="Loading price history…" rows={3} /> : null}
       {state.status === 'error' ? <ErrorState title="Couldn't load the price history" message={state.message} onRetry={list.retry} /> : null}
       {state.status === 'live' ? (
@@ -344,6 +370,7 @@ export function PriceHistoryDialog({ row, onClose }: { row: PriceRow; onClose: (
             {state.rows.map(entry => (
               <li key={entry.id} data-testid={`history-${entry.id}`} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[13px]">
                 <span className="text-ink-secondary">{formatDateTime(entry.changed_at)}</span>
+                {ofDeal ? <span className="font-semibold text-ink">{entry.target === 'DEAL_OPTION' ? `${entry.name} (extra)` : `Deal price (${entry.name})`}</span> : null}
                 <span className="tabular-nums text-ink">
                   {entry.old_price === null ? 'First price' : formatMoney(entry.old_price)} → <b>{formatMoney(entry.new_price)}</b>
                 </span>
