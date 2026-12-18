@@ -1,10 +1,37 @@
 import { useId, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Button, Input, Select, type SelectOption } from '../../../design-system/components';
 import {
-  PRIMARY_ITEM_TYPES, PRIMARY_ITEM_TYPE_LABELS, GENERIC_BRAND, KITCHEN_APPROVAL_HELP_URDU, KITCHEN_APPROVAL_LABEL, WIP_APPROVAL_WARNING, WIP_APPROVAL_WARNING_URDU, type ItemInput,
+  PRIMARY_ITEM_TYPES, PRIMARY_ITEM_TYPE_LABELS, GENERIC_BRAND, KITCHEN_APPROVAL_HELP_URDU, KITCHEN_APPROVAL_LABEL, WIP_APPROVAL_WARNING, WIP_APPROVAL_WARNING_URDU, type Item, type ItemInput,
 } from '../types';
-import { validateItemForm, type ItemFieldErrors } from '../validation';
+import {
+  PRICES_LEVELS_FIELDS,
+  validateItemForm,
+  validatePricesLevels,
+  type ItemFieldErrors,
+  type PricesLevelsErrors,
+  type PricesLevelsField,
+  type PricesLevelsValues,
+} from '../validation';
 import { checkUrduName, URDU_FONT_STACK } from '../urdu';
+import { PRICES_LEVELS_TAB_LABEL, PricesLevelsTab } from './PricesLevelsTab';
+
+type FormTab = 'details' | 'prices';
+
+/** "10.000000" → "10" for the inputs; null → "" (not set). */
+function decimalText(value: string | null | undefined): string {
+  if (value === null || value === undefined) return '';
+  return value.includes('.') ? value.replace(/\.?0+$/, '') : value;
+}
+
+function initialPricesLevels(values: ItemInput | undefined): PricesLevelsValues {
+  return {
+    category_id: values?.category_id ?? '',
+    default_price: decimalText(values?.default_price),
+    alert_qty: decimalText(values?.alert_qty),
+    reorder_qty: decimalText(values?.reorder_qty),
+    max_qty: decimalText(values?.max_qty),
+  };
+}
 
 const TYPE_OPTIONS: SelectOption[] = PRIMARY_ITEM_TYPES.map(type => ({
   value: type,
@@ -21,6 +48,14 @@ interface ItemFormProps {
   onCancel: () => void;
   /** ADR-0019 D-01: only item.edit may change "Needs approval before sending to a kitchen" (disabled otherwise). */
   canSetKitchenApproval?: boolean;
+  /** Mahir 4.1: the saved item (edit), with `levels` when read with levels=true. */
+  savedItem?: Item | undefined;
+  /** Mahir 4.1 D-9: item.edit may set the category and levels. */
+  canEditLevels?: boolean;
+  /** Mahir 4.1 D-8: item.cost.view sees the average cost, default price and history. */
+  canViewCost?: boolean;
+  /** Mahir 4.1 D-9: purchase.view sees last / min / max price. */
+  canViewRates?: boolean;
 }
 
 export function ItemForm({
@@ -32,8 +67,19 @@ export function ItemForm({
   onSubmit,
   onCancel,
   canSetKitchenApproval = false,
+  savedItem,
+  canEditLevels = false,
+  canViewCost = false,
+  canViewRates = false,
 }: ItemFormProps) {
   const approvalId = useId();
+  const tabsId = useId();
+  const [tab, setTab] = useState<FormTab>('details');
+  // The prices tab mounts when first opened (it reads categories and history), then stays mounted.
+  const [pricesOpened, setPricesOpened] = useState(false);
+  const [initialPrices] = useState(() => initialPricesLevels(initialValues));
+  const [prices, setPrices] = useState<PricesLevelsValues>(initialPrices);
+  const [pricesErrors, setPricesErrors] = useState<PricesLevelsErrors>({});
   const [needsApproval, setNeedsApproval] = useState(initialValues?.needs_kitchen_approval ?? false);
   const [values, setValues] = useState({
     item_name: initialValues?.item_name ?? '',
@@ -48,7 +94,47 @@ export function ItemForm({
 
   const fieldErrors: ItemFieldErrors = { ...clientErrors, ...serverFieldErrors };
   const urduError = nameUrError ?? (serverFieldErrors as Record<string, string | undefined> | undefined)?.name_ur;
+  const shownPricesErrors: PricesLevelsErrors = { ...pricesErrors };
+  for (const name of PRICES_LEVELS_FIELDS) if (serverFieldErrors?.[name]) shownPricesErrors[name] = serverFieldErrors[name];
+  const pricesHaveErrors = Object.values(shownPricesErrors).some(Boolean);
 
+  function openTab(next: FormTab) {
+    setTab(next);
+    if (next === 'prices') setPricesOpened(true);
+  }
+
+  // A server error on a Qeemat aur levels field opens that tab, so the message is seen.
+  // (State adjusted while rendering when a new error object arrives — no effect needed.)
+  const [seenServerErrors, setSeenServerErrors] = useState(serverFieldErrors);
+  if (seenServerErrors !== serverFieldErrors) {
+    setSeenServerErrors(serverFieldErrors);
+    if (serverFieldErrors && PRICES_LEVELS_FIELDS.some(name => serverFieldErrors[name])) {
+      setTab('prices');
+      setPricesOpened(true);
+    }
+  }
+
+  function changePrice(field: PricesLevelsField, value: string) {
+    setPrices(current => ({ ...current, [field]: value }));
+    setPricesErrors(current => ({ ...current, [field]: undefined }));
+  }
+
+  /**
+   * Mahir 4.1 fields for the body: only what this user may set (item.edit;
+   * the default price also needs item.cost.view, else the server answers 403),
+   * and only what changed — empty text clears to null.
+   */
+  function pricesPatch(): Partial<ItemInput> {
+    if (!canEditLevels) return {};
+    const patch: Partial<ItemInput> = {};
+    const fields = PRICES_LEVELS_FIELDS.filter(name => name !== 'default_price' || canViewCost);
+    for (const name of fields) {
+      const text = prices[name].trim();
+      if (text === initialPrices[name].trim()) continue;
+      patch[name] = text === '' ? null : text;
+    }
+    return patch;
+  }
   function handleChange(field: keyof typeof values) {
     return (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
       const { value } = event.target;
@@ -62,13 +148,43 @@ export function ItemForm({
     setClientErrors(errors);
     const urdu = checkUrduName(nameUr);
     setNameUrError('error' in urdu ? urdu.error : undefined);
-    if (!data || 'error' in urdu) return;
+    const levelErrors = canEditLevels ? validatePricesLevels(prices) : {};
+    setPricesErrors(levelErrors);
+    if (!data || 'error' in urdu) {
+      openTab('details');
+      return;
+    }
+    if (Object.keys(levelErrors).length > 0) {
+      openTab('prices');
+      return;
+    }
     // Sent only when it changes (create: when given), so a server before PUR-1 never sees the field.
     const urduChanged = urdu.value !== (initialValues?.name_ur ?? null);
-    const withUrdu = urduChanged ? { ...data, name_ur: urdu.value } : data;
+    const withUrdu = { ...(urduChanged ? { ...data, name_ur: urdu.value } : data), ...pricesPatch() };
     // The setting is sent only by someone allowed to change it (the server refuses true without item.edit).
     onSubmit(canSetKitchenApproval ? { ...withUrdu, needs_kitchen_approval: needsApproval } : withUrdu);
   }
+
+  const tabButton = (key: FormTab, label: string, hasError: boolean) => {
+    const selected = tab === key;
+    return (
+      <button
+        id={`${tabsId}-${key}`}
+        type="button"
+        role="tab"
+        aria-selected={selected}
+        aria-controls={`${tabsId}-${key}-panel`}
+        onClick={() => openTab(key)}
+        className={`-mb-px flex items-center gap-1.5 border-b-2 pb-2.5 pt-1 text-[13.5px] leading-[normal] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus ${
+          selected ? 'border-action font-bold text-ink' : 'border-transparent font-medium text-ink-muted hover:text-ink'
+        }`}
+      >
+        {label}
+        {hasError ? <span aria-label="has errors" className="h-1.5 w-1.5 rounded-full bg-danger-600" /> : null}
+      </button>
+    );
+  };
+  const detailsHaveErrors = Boolean(urduError) || (['item_name', 'primary_item_type', 'base_uom', 'brand'] as const).some(name => fieldErrors[name]);
 
   return (
     <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
@@ -77,6 +193,17 @@ export function ItemForm({
           {serverError}
         </p>
       ) : null}
+      <div role="tablist" aria-label="Item form" className="flex gap-6 border-b border-line">
+        {tabButton('details', 'Details', detailsHaveErrors)}
+        {tabButton('prices', PRICES_LEVELS_TAB_LABEL, pricesHaveErrors)}
+      </div>
+      <div
+        id={`${tabsId}-details-panel`}
+        role="tabpanel"
+        aria-labelledby={`${tabsId}-details`}
+        hidden={tab !== 'details'}
+        className="flex flex-col gap-5"
+      >
       <Input
         label="Item name"
         required
@@ -156,6 +283,22 @@ export function ItemForm({
           </p>
         ) : null}
       </div>
+      </div>
+      {pricesOpened ? (
+        <div id={`${tabsId}-prices-panel`} role="tabpanel" aria-labelledby={`${tabsId}-prices`} hidden={tab !== 'prices'}>
+          <PricesLevelsTab
+            values={prices}
+            onChange={changePrice}
+            errors={shownPricesErrors}
+            item={savedItem}
+            baseUom={values.base_uom}
+            canEdit={canEditLevels}
+            canViewCost={canViewCost}
+            canViewRates={canViewRates}
+            disabled={submitting}
+          />
+        </div>
+      ) : null}
       <div className="flex justify-end gap-2 pt-2">
         <Button type="button" variant="secondary" onClick={onCancel} disabled={submitting}>
           Cancel
