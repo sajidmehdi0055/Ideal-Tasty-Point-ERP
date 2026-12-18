@@ -161,6 +161,23 @@ export async function readOrderSummary(db: Db, branchId: string, dayId: string |
     FROM (${innerSql(true, sort.column, inner)}) x ${outer.length > 0 ? `WHERE ${outer.join(' AND ')}` : ''}`, values)).rows[0]!;
 }
 
+/**
+ * Mahir 2.5 (due orders): every order of the branch with no bill (any business day), not cancelled whole and not
+ * written off, with its amount still to receive > 0: exactly the Done list's `due` (DUE above, the same money), its
+ * age in whole days from the order's time.
+ */
+export async function readUnpaidDues(db: Db, branchId: string): Promise<{ id: string; order_number: string; order_type: OrderType;
+  customer_id: string | null; customer_name: string | null; created_at: string; days: number; due: string }[]> {
+  return (await db.query({
+    name: 'mahir25-unpaid-dues',
+    text: `SELECT x.id, x.order_number, x.order_type, x.customer_id, x.customer_name, x.created_at,
+                  floor(extract(epoch FROM clock_timestamp() - x.sort_at) / 86400)::int AS days, ${m2(DUE)} AS due
+           FROM (${innerSql(true, 'o.created_at', ['o.branch_id = $1', 'o.paid_at IS NULL'])}) x
+           WHERE ${DUE} > 0 ORDER BY x.sort_at, x.id`,
+    values: [branchId],
+  })).rows;
+}
+
 /* ---------- Mahir 2.2: cancellations ---------- */
 
 /**

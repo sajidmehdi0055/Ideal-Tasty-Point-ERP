@@ -443,3 +443,9 @@ GRANT INSERT (kitchen_remark, bill_remark) ON pos_order TO :"runtime_role";
 -- ended_at stamped by the trigger). Never deleted. data_change is already granted.
 GRANT SELECT, INSERT (id, branch_id, business_day_id, pos_counter_id, snapshot, created_by, request_key, request_hash),
   UPDATE (status, ended_by) ON pos_order_draft TO :"runtime_role";
+
+-- Mahir parity slice 2.8 (migration 202612280010_pos_rider_delivered,
+-- docs/engineering/mahir-2-order-lists-contract.md 5, owner answer 4). "Delivered"
+-- sets who marked it and the request's Idempotency-Key once, while the hand-over is
+-- OUT (guarded); delivered_at is stamped by the guard (no grant).
+GRANT UPDATE (delivered_by, delivered_request_key, delivered_request_hash) ON pos_rider_handover TO :"runtime_role";
