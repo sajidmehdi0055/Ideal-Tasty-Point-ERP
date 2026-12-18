@@ -145,8 +145,7 @@ describe('All items — stock and price columns (F-1)', () => {
   });
 
   it('leaves the cost and rate columns out (not blank) for a user without item.cost.view and purchase.view', async () => {
-    const { levels: _full, ...plain } = ghee;
-    const storeView: Item = { ...plain, levels: { store_stock: '8', branch_stock: '9', status: 'LOW', suggested_qty: '42' } };
+    const storeView: Item = { ...ghee, levels: { store_stock: '8', branch_stock: '9', status: 'LOW', suggested_qty: '42' } };
     vi.mocked(itemsApi.listItems).mockResolvedValue({ items: [storeView], truncated: false, valueSummary: null });
     renderList(STOCK_ONLY);
     const table = await screen.findByRole('table', { name: 'Items' });
@@ -163,7 +162,9 @@ describe('All items — stock and price columns (F-1)', () => {
   });
 
   it('without stock.view reads the plain list (no levels) and shows no stock columns', async () => {
-    vi.mocked(itemsApi.listItems).mockResolvedValue({ items: [{ ...ghee, levels: undefined }], truncated: false });
+    const plain: Item = { ...ghee };
+    delete plain.levels;
+    vi.mocked(itemsApi.listItems).mockResolvedValue({ items: [plain], truncated: false });
     renderList(userWith(['item.view']));
     const table = await screen.findByRole('table', { name: 'Items' });
     expect(itemsApi.listItems).toHaveBeenCalledWith({});
@@ -269,7 +270,8 @@ describe('Item form — "Qeemat aur levels" (F-2)', () => {
   });
 
   it('shows no default price, average or history without item.cost.view (and never sends default_price)', async () => {
-    const { default_price: _price, ...noCost } = ghee;
+    const noCost: Item = { ...ghee };
+    delete noCost.default_price;
     vi.mocked(itemsApi.getItem).mockResolvedValue({
       ...noCost,
       levels: { store_stock: '8', branch_stock: '9', status: 'LOW', suggested_qty: '42' },

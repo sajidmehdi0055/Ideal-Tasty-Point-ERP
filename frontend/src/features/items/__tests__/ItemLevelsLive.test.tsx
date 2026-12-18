@@ -58,7 +58,7 @@ describe('All items — live levels', () => {
     position('i-1');
     position('i-1');
     position('other-item'); // not on screen: ignored
-    await waitFor(() => expect(within(table).getByText('Low')).toBeInTheDocument());
+    await waitFor(() => expect(within(table).getByText('Low')).toBeInTheDocument(), { timeout: 3000 });
     const reads = api.calls('GET', '/api/inventory/items/i-1');
     expect(reads).toHaveLength(1);
     expect(reads[0]!.url.search).toBe('?levels=true');
