@@ -5,7 +5,7 @@ import { SlidingWindowLimiter } from '../../http/session-rate-limit.js';
 import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
 import type { Page } from '../../inventory/domain/paging.js';
 import {
-  addLinesSchema, availabilitySchema, refuseUnpaidMarketDelivery, requireDeliveryCustomer, boardQuerySchema, createOrderSchema, daysQuerySchema, doneSchema, lineIdsSchema,
+  addLinesSchema, availabilitySchema, requireDeliveryCustomer, boardQuerySchema, createOrderSchema, daysQuerySchema, doneSchema, lineIdsSchema,
   ordersQuerySchema, settingsSchema, orderFiltersSchema, cancellationsQuerySchema,
 } from '../domain/order-schemas.js';
 import type {
@@ -82,13 +82,15 @@ export class OrderService {
   createOrder(context: unknown, body: unknown, keyHeader: string | string[] | undefined): Promise<OrderAnswer> {
     const auth = requirePermission(context, 'pos.order.create');
     const key = idempotencyKeyOf(keyHeader);
-    // Mahir 1.3 (6.1, D-6): a Market Delivery order goes only through Pay & Send (its bill on credit).
-    const input = refuseUnpaidMarketDelivery(requireDeliveryCustomer(createOrderSchema.parse(body)));
+    // Mahir 1.7 (contract 13 Q-2, PKQ-113): a Market Delivery order may be sent unpaid (replaces 1.3 D-6); its customer is
+    // still required here and allowed credit in the order write; its bill is taken later on credit only.
+    const input = requireDeliveryCustomer(createOrderSchema.parse(body));
     // PKQ-41 (6.4): a change of the charge in the cart needs pos.delivery.charge.edit.
     if (input.delivery_charge_change) requirePermission(auth, 'pos.delivery.charge.edit');
     // POS-5 (5.2, O-17): an order discount with the order only for a holder of pos.discount.approve.
     if (input.discount) requirePermission(auth, 'pos.discount.approve');
-    return this.repository.createOrder(input, { key, hash: requestHash('CREATE', body) }, auth).then(answer => viewAnswer(auth, answer));
+    // A Market Delivery customer without credit answers 409 CREDIT_NOT_ALLOWED with the customer's row: narrowed as on Pay & Send.
+    return withCreditView(auth, async () => viewAnswer(auth, await this.repository.createOrder(input, { key, hash: requestHash('CREATE', body) }, auth)));
   }
 
   addLines(context: unknown, id: unknown, body: unknown, keyHeader: string | string[] | undefined): Promise<OrderAnswer> {

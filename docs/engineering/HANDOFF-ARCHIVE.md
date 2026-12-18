@@ -1,5 +1,26 @@
 # Handoff Archive
 
+## Mahir slice 5.1 packing by order type — fast-forwarded to main 2f6bbfc
+
+Date: 2026-12-18. Branch `feat/mahir-5-recipe-production` (docs bdfb3f0 … db429b0 → build 8ff979a → main merge 2bbab00 → DATABASE.md 2f6bbfc). Authority: ERP-ROADMAP 4a Phase 5; owner design OK "ok start" 2026-12-18 17:13 Asia/Karachi. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612290010_inventory_recipe_line_order_types.sql (+Down, refuses with limited lines), runtime grant INSERT (order_types), recipe domain / repository / SQL (order_types, sameLines, diff before/after_order_types), SaleConsumeInput.orderType from pos_order (server side), pg-stock-from-sales filter.
+- Frontend: features/recipes OrderTypePicker.tsx, line-order-types.ts (labels reused from features/pos/order-types), editor column, review diff.
+- Docs: Phase 5 screen list, design copy docs/design/mahir-5/, contract 5.1, PKQ-110..112.
+
+## Verification and review
+
+Node 24, throwaway PostgreSQL 16. 8ff979a: backend unit 1189, integration 843/843, frontend 1564/1564, typecheck / lint / build. Combined QA + Security (not money) PASS WITH NOTES on 8ff979a (3 mutation checks caught). After main merge, 2f6bbfc: backend unit 1198, integration full 855/855, frontend 1582; combined re-check PASS on 2f6bbfc. Reviewers are Claude too (same provider).
+
+## Notes / later
+
+- NIT: stock is taken by the order type at Ready; an order-type change after Ready does not recalculate (PKQ-100 behaviour).
+- Frontend sorts order types in POS order, backend in "C" order; all comparisons sort first.
+- Full backend integration suite now takes about 22 minutes.
+- Owner to check on the test copy (needs migration 202612290010 there, owner approval).
+
 ## Mahir slice 3.1 menu variants and category colour — fast-forwarded to main a311a22
 
 Date: 2026-12-18. Branch `feat/mahir-3-menu` (docs e05f870 / 605c207 / b379f7b → backend 1d65887 → frontend ce7a90a → review fix a311a22). Authority: ERP-ROADMAP 4a Phase 3; owner design OK PKQ-109. Merge under AGENTS.md by the Master.

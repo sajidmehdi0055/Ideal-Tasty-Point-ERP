@@ -552,6 +552,7 @@ describe('S-02 base_uom migration safety refinement (real authoritative CLI comm
         '202612280010_menu_variants',
         '202612290010_inventory_recipe_line_order_types',
         '202612300010_pos_rider_delivered',
+        '202612300020_pos_market_delivery_unpaid_send',
         '202612310010_deal_option_extra',
       ]);
 
