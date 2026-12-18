@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event';
 import { renderWithAuth } from '../../../test/auth';
 import { apiError, stubApi, type RouteHandler } from '../../catalog-settings/__tests__/fetch-routes';
 import { KitchenSlip } from '../order/KitchenSlip';
-import { historyTabs } from '../order/OrderHistory';
 import { PosPage } from '../order/PosPage';
 import { validateCustomer, type CustomerFields } from '../order/cart';
 import {
@@ -27,6 +26,7 @@ import { ToastProvider } from '../../../design-system/components';
 import { createdOrder } from './pos2-fixtures';
 import { posJson, stubPosApi } from './pos-fake-api';
 import { dayReport } from './pos5-fixtures';
+import { listRow, SUMMARY } from './mahir2-fixtures';
 import { bill, creditRequest, customer, customerDetail, json, METHODS, NO_TAX, orderRow, paidOrder, payRoutes, payStart, receipt } from './pos3-fixtures';
 
 /*
@@ -107,14 +107,11 @@ describe('Mahir 1.3: the one order type list (contract 4)', () => {
     expect(validateCustomer('MARKET_DELIVERY', base)).toMatchObject({ customerId: expect.any(String), areaId: expect.any(String), address: expect.any(String) });
   });
 
-  it('hand-over candidates and history tabs: an unpaid Market Delivery is not offered; Car Service tab only when on or used today', () => {
+  it('hand-over candidates: an unpaid Market Delivery is not offered', () => {
     const unpaid = orderRow({ id: 'm1', order_type: 'MARKET_DELIVERY', payment_state: 'UNPAID' });
     const paid = orderRow({ id: 'm2', order_type: 'MARKET_DELIVERY', payment_state: 'PAID' });
     const delivery = orderRow({ id: 'd1', order_type: 'DELIVERY', payment_state: 'UNPAID' });
     expect(handoverCandidates([unpaid, paid, delivery], new Set()).map(row => row.id)).toEqual(['m2', 'd1']);
-    expect(historyTabs([], false).map(tab => tab.label)).toEqual(['All', 'Delivery', 'Takeaway', 'Market Delivery']);
-    expect(historyTabs([], true).map(tab => tab.label)).toContain('Car Service');
-    expect(historyTabs([orderRow({ id: 'c1', order_type: 'CAR_SERVICE' })], false).map(tab => tab.label)).toContain('Car Service');
   });
 });
 
@@ -405,16 +402,23 @@ describe('Mahir 1.3: the reference on the lists, detail and prints (8.3); hand-o
     expect(screen.getByRole('button', { name: 'Hand over Token 32 to a rider' })).toBeInTheDocument();
   });
 
-  it('history rows carry the reference and the Market Delivery tab filters exactly', async () => {
-    stub({ 'GET /api/pos/orders': () => json([]) }, payStart({ board: { in_kitchen: [CAR, MD_READY], ready: [], truncated: false } }));
+  it('Done orders rows carry the reference; the Market Delivery type filter goes to the server (Mahir 2.3)', async () => {
+    const api = stub(
+      {
+        'GET /api/pos/orders': () => json([listRow({ ...MD_READY, id: 'm1' }), listRow({ ...CAR, id: 'c1' })]),
+        'GET /api/pos/orders/summary': () => json(SUMMARY),
+      },
+      payStart({ board: { in_kitchen: [CAR, MD_READY], ready: [], truncated: false } }),
+    );
     const user = await openCounter();
-    await user.click(screen.getByRole('tab', { name: 'Order history' }));
-    expect(await screen.findByTestId('history-row-m1')).toHaveTextContent('Ref: Shop 4');
-    // Car Service is off but today has a Car Service order: its tab shows.
-    expect(screen.getByRole('tab', { name: 'Car Service' })).toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: 'Market Delivery' }));
-    expect(screen.getByTestId('history-row-m1')).toBeInTheDocument();
-    expect(screen.queryByTestId('history-row-c1')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Done orders' }));
+    expect(await screen.findByTestId('done-row-m1')).toHaveTextContent('Ref: Shop 4');
+    // Car Service is switched off: no Car Service choice in the type filter.
+    const types = screen.getByRole('group', { name: 'Order type' });
+    expect(within(types).queryByRole('button', { name: 'Car Service' })).not.toBeInTheDocument();
+    await user.click(within(types).getByRole('button', { name: 'Market Delivery' }));
+    await user.click(screen.getByRole('button', { name: 'Dikhao' }));
+    await waitFor(() => expect(api.calls('GET', '/api/pos/orders').at(-1)?.url.searchParams.get('order_type')).toBe('MARKET_DELIVERY'));
   });
 
   it('the order detail shows the reference', async () => {

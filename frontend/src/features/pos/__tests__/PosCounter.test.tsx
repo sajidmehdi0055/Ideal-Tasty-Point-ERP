@@ -78,6 +78,8 @@ describe('the Counter: cart, Send and the order board (contract 11.2, 11.3, 13.3
     const { user } = await openCounter();
     expect(api.calls('GET', '/api/pos/start')).toHaveLength(1);
     expect(api.calls('GET', '/api/pos/menu')).toHaveLength(1);
+    // Mahir 1.6: the counter's held-order list loads once on open, possibly after the first tile; the baseline waits for it.
+    await waitFor(() => expect(api.calls('GET', '/api/pos/drafts')).toHaveLength(1));
     const before = api.fetchMock.mock.calls.length;
 
     // One size, no add-ons: a tap adds it; another tap adds 1.

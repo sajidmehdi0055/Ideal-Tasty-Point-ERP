@@ -36,6 +36,26 @@ export const KDS_TEXT = {
   useSpare: 'Use spare',
   fromSpare: 'from spare',
   sparesTitle: 'Spares',
+  // Mahir 2.1 (mahir-2.1-kds-cards-contract.md).
+  prepared: 'Prepared',
+  history: 'History',
+  items: 'Items',
+  recent: 'Recent',
+  classic: 'Classic',
+  compact: 'Compact',
+  allOrders: 'All orders',
+  tokenSearch: 'Token no.',
+  tokenSearchHint: 'Token, table or order no.',
+  itemTotals: 'Kul items',
+  itemTotalsEmpty: 'Nothing left to make.',
+  noneInList: 'No tickets in this list.',
+  processing: 'Processing',
+  lineReady: 'Ready',
+  recentTitle: 'Recent (ready)',
+  noRecent: 'No ready tickets yet.',
+  sentAt: 'OT',
+  customer: 'Cust',
+  punchedBy: 'Punched',
 } as const;
 
 export function orderTypeLabel(type: KdsTicket['order_type']): string {

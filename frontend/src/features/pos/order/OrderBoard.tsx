@@ -1,13 +1,15 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Badge, Button, EmptyState, ErrorState, LoadingState, LoadMore } from '../../../design-system/components';
 import { formatDate, formatTime, minutesSince } from '../../../lib/format';
+import { CancelledList } from '../lists/CancelledList';
 import { formatMoney, formatRs } from '../money';
 import { riderCanTake } from '../order-types';
 import type { PosOrderRow } from '../types';
 import { DineInNote, ORDER_TYPE_LABELS, orderHandle, PaymentBadge, PendingApprovalBadge, ReferenceNote } from './shared';
 import { isCarried, type Board } from './use-board';
 
-export type BoardTab = 'IN_KITCHEN' | 'READY' | 'DONE' | 'UNPAID';
+/** Mahir 2.2: + CANCELLED (the day's cancellations, read only). */
+export type BoardTab = 'IN_KITCHEN' | 'READY' | 'DONE' | 'UNPAID' | 'CANCELLED';
 
 /**
  * The order board on the Counter (docs/engineering/pos-2-contract.md 11.3):
@@ -33,6 +35,7 @@ export function OrderBoard({
   riderName,
   collectOf,
   onHandOverRider,
+  onOpenOrder,
 }: {
   board: Board;
   tab: BoardTab;
@@ -51,6 +54,8 @@ export function OrderBoard({
   collectOf?: ((orderId: string) => string | undefined) | undefined;
   /** POS-4 (14.3): a Ready delivery order's quick action opens the hand-over dialog (`pos.delivery.handover`). */
   onHandOverRider?: ((row: PosOrderRow) => void) | undefined;
+  /** Mahir 2.2: View of a cancellation opens its order's detail. */
+  onOpenOrder?: ((orderId: string) => void) | undefined;
 }) {
   const now = useMinuteClock();
   const { loadDone, doneState, loadUnpaid, unpaidState } = board;
@@ -64,12 +69,15 @@ export function OrderBoard({
     { id: 'READY', label: 'Ready', count: board.ready.length },
     { id: 'DONE', label: 'Done', count: null },
     { id: 'UNPAID', label: 'Unpaid', count: board.unpaidCount },
+    { id: 'CANCELLED', label: 'Cancelled', count: null },
   ];
   const rows = tab === 'IN_KITCHEN' ? board.inKitchen : tab === 'READY' ? board.ready : tab === 'DONE' ? board.done : board.unpaid;
   const paged = tab === 'DONE' ? doneState : tab === 'UNPAID' ? unpaidState : null;
 
   let body;
-  if (paged && (paged.status === 'loading' || paged.status === 'idle') && rows.length === 0) {
+  if (tab === 'CANCELLED') {
+    body = <CancelledList dayId={board.dayId} onView={onOpenOrder} />;
+  } else if (paged && (paged.status === 'loading' || paged.status === 'idle') && rows.length === 0) {
     body = <LoadingState label={tab === 'DONE' ? 'Loading done orders…' : 'Loading unpaid orders…'} rows={4} />;
   } else if (paged && paged.status === 'error') {
     body = (
@@ -152,7 +160,7 @@ export function OrderBoard({
           </button>
         ))}
       </div>
-      {board.truncated && tab !== 'DONE' ? (
+      {board.truncated && tab !== 'DONE' && tab !== 'CANCELLED' ? (
         <p className="text-[12.5px] text-warning-700">Showing the oldest 500 orders of this tab. Hand over older orders to see the rest.</p>
       ) : null}
       {body}

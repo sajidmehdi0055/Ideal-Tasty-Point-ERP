@@ -197,7 +197,7 @@ function DayReportScreen() {
 export const A4_PRINT_ROOT_ID = 'pos-a4-print';
 
 /** The A4 detail print (9.4: `@page { size: A4 }`), through a portal outside the app, like the 80 mm receipts. */
-function A4Print({ children, onDone }: { children: ReactNode; onDone: () => void }) {
+export function A4Print({ children, onDone }: { children: ReactNode; onDone: () => void }) {
   useEffect(() => {
     let finished = false;
     const finish = () => {

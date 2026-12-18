@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Delivery list</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#aab6ff}a:hover{color:#c3cbff}
+button{font-family:inherit;cursor:pointer}
+.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.fld{height:38px;border:1px solid #343c4d;border-radius:9px;background:#0d1017;padding:0 10px;font-size:13px;color:#e7eaf2;font-family:inherit;min-width:0;box-sizing:border-box}
+.lb{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;color:#8d97ab}
+.th{text-align:left;font-size:12px;font-weight:700;color:#8d97ab;padding:10px 10px;border-bottom:1px solid #252c3a;white-space:nowrap}
+.td{padding:10px;border-bottom:1px solid #252c3a;font-size:13px;white-space:nowrap}
+</style>
+</helmet>
+<div style="min-height: 720px; box-sizing: border-box; background: #0d1017; color: #e7eaf2; font-family: Manrope, system-ui, sans-serif; font-size: 14px; display: flex; flex-direction: column">
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 16px; background: #10141d; border-bottom: 1px solid #252c3a">
+<strong style="font-size: 16px; margin-right: 14px">Counter 1</strong>
+<a href="#" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">New order</a>
+<a href="TypeLists.dc.html" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">Orders</a>
+<a href="Main.dc.html" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">Done orders</a>
+<a href="DueOrders.dc.html" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">Due orders</a>
+<a href="DineIn.dc.html" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">Dine-in</a>
+<a href="Delivery.dc.html" style="padding: 8px 12px; border-radius: 8px; background: #1d2546; color: #c3cbff; font-weight: 700; text-decoration: none">Delivery</a>
+<a href="Dispatcher.dc.html" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">Dispatcher</a>
+<a href="#" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">Riders</a>
+<span style="flex: 1"></span>
+</header>
+<main style="flex: 1; padding: 16px; display: flex; flex-direction: column; gap: 12px; max-width: 1440px; width: 100%; box-sizing: border-box">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+<h1 style="margin: 0; font-size: 22px">Delivery list</h1>
+<sc-for list="{{ pills }}" as="p" hint-placeholder-count="5"><button style="height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid {{ p.bd }}; background: {{ p.bg }}; color: {{ p.fg }}; font-weight: 700">{{ p.l }}</button></sc-for>
+</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">
+<sc-for list="{{ cards }}" as="c" hint-placeholder-count="6">
+<article style="background: #151a24; border: 1px solid {{ c.bd }}; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; align-items: center; gap: 8px"><strong style="font-size: 17px">{{ c.token }}</strong><span style="font-size: 12px; color: #8d97ab">#{{ c.no }} · {{ c.bill }} · {{ c.type }}</span><span style="flex: 1"></span><span style="font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: {{ c.sbg }}; color: {{ c.sfg }}">{{ c.state }}</span></div>
+<div style="font-size: 13px"><strong>{{ c.cust }}</strong> · {{ c.phone }}</div>
+<div style="font-size: 12px; color: #b4bccb">{{ c.addr }} · Area: {{ c.area }}</div>
+<div style="font-size: 12px; color: #b4bccb">Rider: {{ c.rider }}</div>
+<div style="font-size: 13px; color: #e7eaf2">{{ c.items }}</div>
+<div style="display: flex; align-items: center; gap: 8px; border-top: 1px solid #252c3a; padding-top: 8px; font-size: 13px"><span>Discount {{ c.disc }}</span><span style="font-weight: 800">Rs {{ c.total }}</span><span style="flex: 1"></span><span style="font-weight: 800; color: {{ c.tfg }}">{{ c.timer }}</span><span style="font-size: 11px; color: #8d97ab">/ {{ c.target }}</span></div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px">
+<button style="height: 34px; border-radius: 8px; border: 1px solid #343c4d; background: #1b2130; color: #e7eaf2; font-size: 12px; font-weight: 700">+ Items</button>
+<button style="height: 34px; border-radius: 8px; border: 1px solid #343c4d; background: #1b2130; color: #e7eaf2; font-size: 12px; font-weight: 700">Bill print</button>
+<button style="height: 34px; border-radius: 8px; border: 0; background: #5566f0; color: #fff; font-size: 12px; font-weight: 700">{{ c.main }}</button>
+</div>
+</article>
+</sc-for>
+</div>
+<p style="margin: 0; font-size: 12px; color: #8d97ab">Target = area ki wapsi minutes (pehle se setup mein). Rider ke saath jaane ke baad timer laal hota hai jab der ho. "+ Items" sirf payment se pehle.</p>
+
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":720}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const pills = [['Sab 12',true],['Kitchen 4',false],['Ready, rider nahi 3',false],['Rider ke saath 4',false],['Late 1',false]]
+      .map(([l,on]) => ({ l, bg: on ? '#1d2546' : '#151a24', fg: on ? '#c3cbff' : '#b4bccb', bd: on ? '#5566f0' : '#343c4d' }));
+    const S = { 'Kitchen':['#352611','#f3b35a'], 'Ready':['#10301f','#4fd39a'], 'Rider ke saath':['#1d2546','#c3cbff'], 'Late':['#3a1517','#ff7b7f'] };
+    const raw = [
+      ['D-14',1054,'—','Delivery','Kitchen','Bilal','0333-1112223','House 12, Block 5','Gulshan','—','2 x Chicken Biryani, 1 x Raita','0','1,340','9 min','30 min',false,'Rider chunein'],
+      ['D-13',1050,'B-0990','Delivery','Ready','Hina','0345-9998887','Flat 4, Safari Blvd','Johar','—','1 x Pizza Large, 1 x Coke 1.5L','-100','2,250','17 min','30 min',false,'Rider chunein'],
+      ['D-12',1047,'B-0987','Delivery','Rider ke saath','Usman','0312-4443332','Street 7, Nipa','Nipa','Imran · 0300-2223334','3 x Zinger Burger','0','1,680','22 min','25 min',false,'Rider wapas'],
+      ['D-11',1043,'B-0983','Market Delivery','Late','Faisal Store','0300-1234567','Shop 3, Main Rd','Gulshan','Asif · 0301-5556667','5 x Chicken Biryani','0','4,100','38 min','30 min',true,'Rider wapas'],
+      ['D-10',1039,'—','Delivery','Kitchen','Sara','0322-1231231','House 88, Block 13','Gulshan','—','1 x Family Deal','0','3,050','4 min','30 min',false,'Rider chunein'],
+      ['D-9',1036,'B-0975','Delivery','Rider ke saath','Ahmed','0333-9090909','Plot 21, Sector 11','North','Imran · 0300-2223334','2 x Club Sandwich','-80','1,120','11 min','40 min',false,'Rider wapas']
+    ];
+    const cards = raw.map(d => ({ token:d[0], no:d[1], bill:d[2], type:d[3], state:d[4], sbg:S[d[4]][0], sfg:S[d[4]][1], cust:d[5], phone:d[6], addr:d[7], area:d[8], rider:d[9], items:d[10], disc:d[11], total:d[12], timer:d[13], target:d[14], tfg: d[15] ? '#ff7b7f' : '#4fd39a', bd: d[15] ? '#5a2226' : '#252c3a', main:d[16] }));
+    return { pills, cards };
+  }
+}
+
+</script>
+</body>
+</html>

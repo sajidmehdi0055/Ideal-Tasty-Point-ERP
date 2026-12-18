@@ -128,10 +128,12 @@ export async function readOrderRow(db: Db, id: string): Promise<PosOrderRow> {
 /**
  * The department ticket card (6.11 reference statement): token, order type and
  * table (Mahir 1.4: + waiter name and covers; Mahir 1.5: + the order's kitchen remark, never the bill remark); lines
- * with size, deal and part, add-on names and instruction; no price, no customer name, phone or address.
+ * with size, deal and part, add-on names and instruction; no price, phone or address. Mahir 2.1 (PKQ-107, owner
+ * 2026-12-18 "Customer aur cashier dono"): + the order's customer name and the name of the user who took the order.
  */
 const CARD_SELECT = `SELECT t.id, o.id AS order_id, o.order_number::text AS order_number, o.token_no, o.order_type, o.order_reference,
   tb.name AS table_name, w.name AS waiter_name, o.covers::int AS covers, o.kitchen_remark,
+  o.customer_name, tu.display_name AS taken_by_name,
   t.department_id, d.name AS department_name, t.batch_no, t.status, o.kitchen_status = 'DONE' AS order_done,
   ${ts('t.created_at')} AS sent_at, ${ts('t.ready_at')} AS ready_at,
   (SELECT jsonb_agg(jsonb_build_object(
@@ -160,13 +162,15 @@ FROM kds_ticket t
 JOIN pos_order o ON o.id = t.order_id
 JOIN pos_department d ON d.id = t.department_id
 LEFT JOIN pos_table tb ON tb.id = o.pos_table_id
-LEFT JOIN pos_waiter w ON w.id = o.waiter_id`;
+LEFT JOIN pos_waiter w ON w.id = o.waiter_id
+JOIN app_user tu ON tu.id = o.taken_by`;
 
 interface CardDb extends Omit<KdsTicket, 'order_number' | 'lines'> { order_number: string; lines: KdsTicketLine[] | null }
 const toCard = (row: CardDb): KdsTicket => ({
   id: row.id, order_id: row.order_id, order_number: Number(row.order_number), token_no: row.token_no, order_type: row.order_type,
   order_reference: row.order_reference, table_name: row.table_name, waiter_name: row.waiter_name, covers: row.covers,
-  kitchen_remark: row.kitchen_remark, department_id: row.department_id, department_name: row.department_name, batch_no: row.batch_no,
+  kitchen_remark: row.kitchen_remark, customer_name: row.customer_name, taken_by_name: row.taken_by_name,
+  department_id: row.department_id, department_name: row.department_name, batch_no: row.batch_no,
   status: row.status, order_done: row.order_done, sent_at: row.sent_at, ready_at: row.ready_at, cancel_alert: row.cancel_alert,
   lines: row.lines ?? [], live_version: row.live_version,
 });

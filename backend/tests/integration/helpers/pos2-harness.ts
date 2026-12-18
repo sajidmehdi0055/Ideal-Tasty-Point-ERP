@@ -26,6 +26,7 @@ import { PgPosRepository } from '../../../src/pos/persistence/pg-pos-repository.
 import { PgPosOrderRepository } from '../../../src/pos/persistence/pg-pos-order-repository.js';
 import { PgPosPaymentRepository } from '../../../src/pos/persistence/pg-pos-payment-repository.js';
 import { PgPosRiderRepository } from '../../../src/pos/persistence/pg-pos-rider-repository.js';
+import { PgPosDraftRepository } from '../../../src/pos/persistence/pg-pos-draft-repository.js';
 import { PgPosApprovalRepository } from '../../../src/pos/persistence/pg-pos-approval-repository.js';
 import { applyRuntimeGrants } from './runtime-grants.js';
 import { runAuthoritativeMigrate } from './migrate-cli.js';
@@ -68,7 +69,7 @@ export function createHarness(prefix: string, options: { clock?: { now: Date | n
     recipeRepository: new PgRecipeRepository(runtime), productionRepository: new PgProductionRepository(runtime),
     posRepository: new PgPosRepository(runtime), posOrderRepository: new PgPosOrderRepository(runtime),
     posPaymentRepository: new PgPosPaymentRepository(runtime), posRiderRepository: new PgPosRiderRepository(runtime),
-    posApprovalRepository: new PgPosApprovalRepository(runtime),
+    posApprovalRepository: new PgPosApprovalRepository(runtime), posDraftRepository: new PgPosDraftRepository(runtime),
     identity: { repository: identityRepository, config, ...(clock ? { clock: () => clock.now ?? new Date() } : {}) },
     notifications: {
       pool: runtime, directory: identityRepository, node: 'main', worker: false, workerPollMs: 200,
@@ -256,6 +257,7 @@ export function expectNoCustomerOrMoney(value: unknown, where: string) {
     else if (v !== null && typeof v === 'object') for (const [k, x] of Object.entries(v)) { keys.push(k); walk(x); }
   };
   walk(value);
-  const bad = keys.filter(k => /price|total/.test(k) || ['customer_phone', 'delivery_address', 'customer_name'].includes(k));
+  // Mahir 2.1 (PKQ-107, owner 2026-12-18 "Customer aur cashier dono"): the customer NAME may reach the kitchen; phone, address and money never.
+  const bad = keys.filter(k => /price|total/.test(k) || ['customer_phone', 'delivery_address'].includes(k));
   expect({ where, bad }).toEqual({ where, bad: [] });
 }
