@@ -61,7 +61,7 @@ describe('Discount dialog (14.2)', () => {
     await user.type(within(dialog).getByLabelText('Amount (Rs)'), '100');
     expect(within(dialog).getByTestId('discount-live')).toHaveTextContent('Discount Rs 100 · New total Rs 2,450');
     await user.type(within(dialog).getByLabelText(/^Reason/), 'Complaint about taste');
-    await user.click(within(dialog).getByRole('button', { name: 'Ask for approval' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Request bhejein' }));
     await waitFor(() => expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ kind: 'ASKED' })));
     expect(stub.calls('POST', '/api/pos/orders/o9/discounts')[0]?.body).toMatchObject({ line_id: 'l1', kind: 'AMOUNT', value: '100.00', expected_amount: '100.00' });
   });

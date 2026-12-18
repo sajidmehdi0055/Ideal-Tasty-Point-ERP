@@ -870,7 +870,8 @@ export interface Refund extends RefundBrief {
 
 /** Request bodies (also the request's `action`). */
 export interface DiscountInput { line_id: string | null; kind: 'AMOUNT' | 'PERCENT'; value: Money; reason: string; expected_amount: Money;
-                         printed_bill_ack?: boolean }   // direct only: "I know an unpaid bill was printed" (M-3)
+                         printed_bill_ack?: boolean;    // direct (and approved at the counter, Mahir 1.8 D-6): "I know an unpaid bill was printed" (M-3)
+                         approver?: ApproverInput }     // Mahir 1.8 (D-2): a Cashier's discount approved at the counter
 export interface CancelInput { scope: 'LINES' | 'ORDER'; lines?: { line_id: string; quantity: number }[];   // LINES: ITEM / DEAL lines, 1 … 50, distinct
                         reason: string; expected_amount: Money;
                         printed_bill_ack?: boolean;   // direct only: "I know an unpaid bill was printed" (re-check N-1)
@@ -1119,3 +1120,7 @@ export interface OrderHistoryEvent {
   details: Record<string, unknown>;
 }
 export interface OrderHistory { order_id: string; order_number: number; events: OrderHistoryEvent[]; server_time: string }
+
+// Mahir 1.8 (docs/engineering/mahir-1.8-discount-popup-contract.md 6): the Manager / Owner who approves a
+// Cashier's discount at the counter. The password is never stored (S-4): it lives only in the popup's field.
+export interface ApproverInput { username: string; password?: string }

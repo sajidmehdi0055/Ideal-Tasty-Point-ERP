@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Button, Input, Modal } from '../../../design-system/components';
 import { ApiError } from '../../../lib/api-client';
 import { giveDiscount, getOrder, removeDiscount } from '../api';
-import { describePosError } from '../messages';
+import { APPROVER_TEXT, describeApproverError, describePosError } from '../messages';
 import { computeBill, formatMoney, formatRs, fromPaisa, paisaOf, parseAmount } from '../money';
 import type { ApprovalRequest, BillSettings, Discount, DiscountInput, Money, PosOrder } from '../types';
+import { ApproverFields } from './ApproverFields';
 import { activeDiscount, discountableLine, discountPaisa, lineValueLeftPaisa, previewDiscount, type DiscountKind, type DiscountPreview } from './discount-math';
 import { BeforeAfter, DISCOUNT_REASON_CHIPS, newestPrint, PrintedBillBanner, PrintedBillConfirm, printOf, ReasonField, reasonError, useActionKey, type UnpaidPrint } from './parts';
 
@@ -36,6 +37,13 @@ export interface CartDiscount {
  * `DISCOUNT_CHANGED` re-reads the order; `DISCOUNT_EXISTS` offers "Remove the current discount";
  * `UNPAID_BILL_PRINTED` (a direct discount after an unpaid-bill print, M-3) asks to confirm and resends with
  * `printed_bill_ack`. In the cart (direct holders) it only returns the order discount, sent with the order.
+ *
+ * Mahir 1.8 (mahir-1.8-discount-popup-contract.md 2 D-2, D-5, D-6, 9 F-2; owner-approved "Discount" popup): on a
+ * sent order a Cashier (`REQUEST`) also sees "Manager / Owner ki manzoori" (user name + password) with two
+ * buttons: "Request bhejein" (the remote approval request, unchanged) and "Manager se pakka" (the same call with
+ * `approver`: given at once, approved at the counter). The password is cleared after every try and never kept
+ * elsewhere (S-4); a refusal (403 / 423 / 429) stays in the popup. A known unpaid-bill print shows the banner
+ * and the call carries `printed_bill_ack`; a print in between (409) shows it and asks for the password again.
  */
 export function DiscountDialog(
   props:
@@ -68,10 +76,19 @@ export function DiscountDialog(
   const [problem, setProblem] = useState<string | null>(null);
   const [confirmPrint, setConfirmPrint] = useState<UnpaidPrint | null>(null);
   const [existing, setExisting] = useState<Discount | null>(null);
+  // Mahir 1.8: the approver's user name and password (only in these fields; the password is cleared after every try).
+  const [approverName, setApproverName] = useState('');
+  const [approverPassword, setApproverPassword] = useState('');
+  const [approverProblem, setApproverProblem] = useState<string | null>(null);
+  const [printSince, setPrintSince] = useState<UnpaidPrint | null>(null);
+  /** Double-submit guard: a second press before React re-renders the disabled buttons sends nothing. */
+  const busy = useRef(false);
   const [removeReason, setRemoveReason] = useState('');
   const keyFor = useActionKey();
   const direct = cart ? true : props.mode === 'DIRECT';
-  const knownPrint = props.order ? newestPrint(props.knownPrint, props.order.unpaid_bill_printed) : null;
+  const knownPrint = props.order ? newestPrint(newestPrint(props.knownPrint, props.order.unpaid_bill_printed), printSince) : null;
+  /** Mahir 1.8 D-2: a Cashier on a sent order may have the discount approved at the counter. */
+  const counter = !cart && !direct;
 
   const valuePaisa = parseAmount(value);
   const preview: DiscountPreview = order
@@ -114,6 +131,8 @@ export function DiscountDialog(
       return;
     }
     const input: DiscountInput = { line_id: lineId, ...body, ...(ack ? { printed_bill_ack: true } : {}) };
+    if (busy.current) return;
+    busy.current = true;
     setSaving(true);
     setProblem(null);
     try {
@@ -133,6 +152,55 @@ export function DiscountDialog(
       if (code === 'DISCOUNT_CHANGED' || code === 'DISCOUNT_EXISTS' || code === 'DISCOUNT_TOO_LARGE' || code === 'NOTHING_TO_DISCOUNT') void refresh();
       setProblem(describePosError(error));
     } finally {
+      busy.current = false;
+      setSaving(false);
+    }
+  }
+
+  /** Mahir 1.8 "Manager se pakka": the discount with the approver's user name and password, in one call. */
+  async function approveAtCounter() {
+    setTouched(true);
+    if (busy.current || !order || !props.order || valuePaisa === null || valueProblem || reasonError(reason) || preview.problem) return;
+    const username = approverName.trim();
+    const password = approverPassword;
+    if (username === '' || password === '') {
+      setApproverProblem(APPROVER_TEXT.missing);
+      return;
+    }
+    // D-6: the banner is on screen, so the approver confirms the printed bill with his password.
+    const input: DiscountInput = {
+      line_id: lineId, kind, value: fromPaisa(valuePaisa), reason: reason.trim(), expected_amount: preview.amount, ...(knownPrint ? { printed_bill_ack: true } : {}),
+    };
+    // The key is taken over the body without the approver: a retry after a refusal keeps it (the server hashes without the password).
+    const key = keyFor(input);
+    const onDone = props.onDone;
+    busy.current = true;
+    setApproverPassword('');
+    setSaving(true);
+    setProblem(null);
+    setApproverProblem(null);
+    try {
+      const answer = await giveDiscount(order.id, { ...input, approver: { username, password } }, key);
+      if (answer.discount) onDone({ kind: 'GIVEN', order: answer.order, discount: answer.discount });
+      else onDone({ kind: 'ASKED', order: answer.order, request: answer.approval_request });
+    } catch (error) {
+      const code = error instanceof ApiError ? error.code : '';
+      const details = error instanceof ApiError ? error.details : undefined;
+      const refused = describeApproverError(error);
+      if (refused) {
+        setApproverProblem(refused);
+        return;
+      }
+      if (code === 'UNPAID_BILL_PRINTED' && printOf(details)) {
+        setPrintSince(printOf(details));
+        setApproverProblem(APPROVER_TEXT.printedSince);
+        return;
+      }
+      if (code === 'DISCOUNT_EXISTS' && details && typeof details.discount === 'object' && details.discount !== null) setExisting(details.discount as Discount);
+      if (code === 'DISCOUNT_CHANGED' || code === 'DISCOUNT_EXISTS' || code === 'DISCOUNT_TOO_LARGE' || code === 'NOTHING_TO_DISCOUNT') void refresh();
+      setProblem(describePosError(error));
+    } finally {
+      busy.current = false;
       setSaving(false);
     }
   }
@@ -172,12 +240,24 @@ export function DiscountDialog(
           <Button variant="secondary" onClick={props.onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button onClick={() => void submit()} loading={saving && !confirmPrint} disabled={confirmPrint !== null}>
-            {cart ? 'Apply discount' : direct ? 'Give discount' : 'Ask for approval'}
-          </Button>
+          {counter ? (
+            <>
+              <Button variant="secondary" onClick={() => void submit()} disabled={saving}>
+                {APPROVER_TEXT.request}
+              </Button>
+              <Button onClick={() => void approveAtCounter()} loading={saving}>
+                {APPROVER_TEXT.approve}
+              </Button>
+            </>
+          ) : (
+            <Button onClick={() => void submit()} loading={saving && !confirmPrint} disabled={confirmPrint !== null}>
+              {cart ? 'Apply discount' : 'Give discount'}
+            </Button>
+          )}
         </>
       }
     >
+      <div className="flex flex-col gap-3">
       <form
         className="flex flex-col gap-3"
         noValidate
@@ -282,6 +362,18 @@ export function DiscountDialog(
         ) : null}
         <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
       </form>
+      {counter ? (
+        <ApproverFields
+          username={approverName}
+          onUsername={setApproverName}
+          password={approverPassword}
+          onPassword={setApproverPassword}
+          onEnter={() => void approveAtCounter()}
+          disabled={saving}
+          problem={approverProblem}
+        />
+      ) : null}
+      </div>
     </Modal>
   );
 }
