@@ -113,6 +113,8 @@ describe('cart price of a deal part (D-4)', () => {
     ]]]),
     addons: new Map([[id(51), { id: id(51), name: 'Ice', name_ur: null, price: '20.00', addon_group_id: id(50), offered_by: [id(23)] }]]),
     groupRules: new Map(),
+    timings: new Map(),
+    clock: { iso_day: 1, minute: 0 },
   });
   const deal = (quantity: number, parts: { part_id: string; size_id: string; quantity: number; addon_ids?: string[] }[], total: string) =>
     ({ kind: 'DEAL' as const, item_id: id(30), quantity, parts, expected_line_total: total });

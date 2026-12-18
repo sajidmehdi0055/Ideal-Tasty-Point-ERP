@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
-import type { AuthContext } from '../../auth/context.js';
+import { hasPermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { assertSameRequest } from '../../platform/idempotency/idempotency.js';
 import { markRecordLocked } from '../../platform/outbox/record-locks.js';
@@ -151,7 +151,12 @@ export async function appendOrderAudit(client: PoolClient, auth: AuthContext, en
 const auditLines = (lines: InsertedLine[]) => lines.map(line => ({
   line_no: line.line_no, kind: line.kind, size_id: line.menu_item_size_id, quantity: line.quantity, unit_price: line.unit_price,
   addon_ids: line.addons.map(addon => addon.addon_id),
+  // Mahir 3.4 (D-7): sold outside its timing with the override (who and when: this audit row).
+  ...(line.sold_outside_time ? { sold_outside_time: true } : {}),
 }));
+
+/** Mahir 3.4 (D-6, D-8): selling outside an item's timing reuses menu.availability (Owner / Manager by default). */
+const cartAccess = (auth: AuthContext) => ({ maySellOutsideTime: hasPermission(auth, 'menu.availability') });
 
 function orderNotFound(): AppError {
   return new AppError(404, 'POS_ORDER_NOT_FOUND', 'Order not found');
@@ -192,7 +197,7 @@ export async function createOrderInTransaction(
   const area = isDeliveryLike(body.order_type) ? await readDeliveryAreaForOrder(client, branch, body) : null;
   // (2) the menu rows of the cart in one statement; every price from the menu.
   const menu = await readCartMenu(client, branch, cartReferences(body.lines));
-  const cart = buildCart(body.lines, menu, { expectedTotal: body.expected_total, totalField: 'expected_total' });
+  const cart = buildCart(body.lines, menu, { expectedTotal: body.expected_total, totalField: 'expected_total' }, cartAccess(auth));
   // (3) the day (and its token), (4) the order number: lock order day -> counter.
   // The day row is taken FOR NO KEY UPDATE (as the takeaway's token UPDATE does), never FOR UPDATE: the live writer of
   // any other transaction re-checks pos_order's foreign keys (KEY SHARE on this day row) AFTER it drew data_change_cursor,
@@ -314,7 +319,8 @@ export async function addLinesInTransaction(
   })).rows[0];
   if (!exists) throw orderNotFound();
   const menu = await readCartMenu(client, branch, cartReferences(input.body.lines));
-  const cart = buildCart(input.body.lines, menu, { expectedTotal: input.body.expected_batch_total, totalField: 'expected_batch_total' });
+  const cart = buildCart(input.body.lines, menu, { expectedTotal: input.body.expected_batch_total, totalField: 'expected_batch_total' },
+    cartAccess(auth));
   const locked = (await client.query<{
     kitchen_status: string; last_batch_no: number; items_total: string; paid: boolean; order_type: OrderType; waiter_id: string | null; covers: number | null;
   }>({

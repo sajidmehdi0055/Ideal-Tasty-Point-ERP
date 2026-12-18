@@ -3,6 +3,7 @@ import { AppError } from '../../errors.js';
 import type { CartLine } from './order-schemas.js';
 import { money } from './bill-math.js';
 import { paisa } from './schemas.js';
+import { isWithinTiming, type LocalClock, type SellTiming } from './timing.js';
 
 /**
  * The server side of a cart (docs/engineering/pos-2-contract.md 3.2 – 3.5,
@@ -43,7 +44,13 @@ export interface MenuSnapshot {
   addons: Map<string, MenuAddonRow>;
   /** By item id: the rules of the groups the item offers now (Mahir 3.3). */
   groupRules: Map<string, MenuGroupRule[]>;
+  /** By item / deal id: the selling timing that applies (its own, else its category's); none = always (Mahir 3.4 D-2). */
+  timings: Map<string, SellTiming>;
+  /** The Asia/Karachi wall clock of the same statement (Mahir 3.4 D-3). */
+  clock: LocalClock;
 }
+/** Mahir 3.4 (D-6): may the caller sell a line outside its timing (`sell_outside_time`)? (menu.availability) */
+export interface CartAccess { maySellOutsideTime: boolean }
 
 /** What the menu read needs: every size, deal and add-on id the cart names. */
 export function cartReferences(lines: readonly CartLine[]): { sizeIds: string[]; dealIds: string[]; addonIds: string[] } {
@@ -74,6 +81,8 @@ export interface BuiltLine {
   item_name: string; item_name_ur: string | null; size_name: string; size_name_ur: string | null; part_label: string | null;
   quantity: number; unit_price: string; addons_unit_total: string; line_total: string;
   instruction: string | null; addons: BuiltAddon[];
+  /** Mahir 3.4 (D-7): an ITEM / DEAL line sold outside its timing with the override (for the order audit). */
+  sold_outside_time?: true;
 }
 export interface BuiltCart { lines: BuiltLine[]; total: string; menuVersion: string }
 
@@ -81,6 +90,7 @@ type UnavailableReason = 'INACTIVE' | 'NOT_AVAILABLE' | 'DEPARTMENT_INACTIVE' | 
 interface Unavailable { line_index: number; part_index?: number; menu_item_id: string; size_id?: string; addon_id?: string; reason: UnavailableReason }
 type DealReason = 'UNKNOWN_PART' | 'NOT_AN_OPTION' | 'MISSING_PART' | 'QUANTITY_MISMATCH';
 interface DealProblem { line_index: number; part_id?: string; reason: DealReason }
+interface OutsideTime { line_index: number; menu_item_id: string; timing: SellTiming }
 interface RuleBroken { line_index: number; part_index?: number; addon_group_id: string; min_select: number; max_select: number | null; chosen: number }
 
 function sizeReason(size: MenuSizeRow): UnavailableReason | null {
@@ -99,14 +109,18 @@ function invalid(path: (string | number)[], message: string): z.ZodError {
 /**
  * Checks the cart against the menu and builds its lines, in the order of 6.5:
  * unknown ids (404 MENU_ITEM_NOT_FOUND) and wrong kinds (400), then every size
- * / deal / part / add-on still offered (409 ITEM_NOT_AVAILABLE), then the deal
- * structure (409 DEAL_CHOICE_INVALID), then every add-on group rule of an
+ * / deal / part / add-on still offered (409 ITEM_NOT_AVAILABLE), then every
+ * ITEM line's item and DEAL line's deal inside its selling timing now (Mahir
+ * 3.4 D-6: 409 ITEM_OUTSIDE_TIME; a line with `sell_outside_time` passes when
+ * `access` allows it, 403 FORBIDDEN when not; a deal's parts follow the deal),
+ * then the deal structure (409 DEAL_CHOICE_INVALID), then every add-on group rule of an
  * ITEM line and of each deal part choice (409 ADDON_RULE_BROKEN, Mahir 3.3
  * D-3), then every line total and the total from the menu compared with what
  * the screen showed (409 MENU_CHANGED).
  */
 export function buildCart(
   lines: readonly CartLine[], menu: MenuSnapshot, shown: { expectedTotal: string; totalField: 'expected_total' | 'expected_batch_total' },
+  access: CartAccess = { maySellOutsideTime: false },
 ): BuiltCart {
   const unknown: { line_index: number; part_index?: number }[] = [];
   lines.forEach((line, index) => {
@@ -162,6 +176,23 @@ export function buildCart(
   });
   if (unavailable.length > 0) {
     throw new AppError(409, 'ITEM_NOT_AVAILABLE', 'Some items of the cart are not available now', { menu_version: menu.version, lines: unavailable });
+  }
+
+  // Mahir 3.4 (D-6): the override is only for holders of menu.availability (Owner / Manager by default), whatever the time.
+  if (!access.maySellOutsideTime && lines.some(line => line.sell_outside_time)) {
+    throw new AppError(403, 'FORBIDDEN', 'Selling an item outside its time needs the permission "menu.availability"');
+  }
+  const outside: OutsideTime[] = [];
+  const overridden = new Set<number>();
+  lines.forEach((line, index) => {
+    const itemId = line.kind === 'ITEM' ? menu.sizes.get(line.size_id)!.item_id : line.item_id;
+    const timing = menu.timings.get(itemId);
+    if (!timing || isWithinTiming(timing, menu.clock)) return;
+    if (line.sell_outside_time) overridden.add(index);
+    else outside.push({ line_index: index, menu_item_id: itemId, timing });
+  });
+  if (outside.length > 0) {
+    throw new AppError(409, 'ITEM_OUTSIDE_TIME', 'Some items of the cart are not sold at this time', { menu_version: menu.version, lines: outside });
   }
 
   const problems: DealProblem[] = [];
@@ -226,7 +257,7 @@ export function buildCart(
         kind: 'ITEM', parent: null, menu_item_id: size.item_id, menu_item_size_id: size.size_id, deal_part_id: null, department_id: size.department_id,
         item_name: size.item_name, item_name_ur: size.item_name_ur, size_name: size.size_name, size_name_ur: size.size_name_ur, part_label: null,
         quantity: line.quantity, unit_price: money(price), addons_unit_total: money(addonTotal), line_total: money(lineTotal),
-        instruction: line.instruction ?? null, addons,
+        instruction: line.instruction ?? null, addons, ...(overridden.has(index) ? { sold_outside_time: true as const } : {}),
       });
     } else {
       const deal = menu.deals.get(line.item_id)!;
@@ -238,6 +269,7 @@ export function buildCart(
         kind: 'DEAL', parent: null, menu_item_id: deal.item_id, menu_item_size_id: deal.size!.id, deal_part_id: null, department_id: null,
         item_name: deal.name, item_name_ur: deal.name_ur, size_name: deal.size!.name, size_name_ur: deal.size!.name_ur, part_label: null,
         quantity: line.quantity, unit_price: money(price), addons_unit_total: '0.00', line_total: money(lineTotal), instruction: null, addons: [],
+        ...(overridden.has(index) ? { sold_outside_time: true as const } : {}),
       });
       for (const choice of line.parts) {
         const part = parts.find(p => p.id === choice.part_id)!;

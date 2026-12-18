@@ -37,6 +37,9 @@ const uniqueIds = (max: number, label: string) => z.array(idSchema).max(max).ref
 
 export { ORDER_TYPES };
 
+/** Mahir 3.4 (D-6): "sell it anyway" outside the item's / deal's timing (menu.availability); only `true` or absent. */
+const sellOutsideTime = z.literal(true).optional();
+
 const cartItemLine = z.object({
   kind: z.literal('ITEM'),
   size_id: idSchema,
@@ -44,6 +47,7 @@ const cartItemLine = z.object({
   addon_ids: uniqueIds(10, 'addon_ids').optional(),
   instruction: instructionField,
   expected_line_total: shownMoney,
+  sell_outside_time: sellOutsideTime,
 }).strict();
 
 const dealPartChoice = z.object({
@@ -60,6 +64,7 @@ const cartDealLine = z.object({
   quantity: z.number().int().min(1).max(99),
   parts: z.array(dealPartChoice).min(1).max(40),
   expected_line_total: shownMoney,
+  sell_outside_time: sellOutsideTime,
 }).strict();
 
 export const cartLineSchema = z.discriminatedUnion('kind', [cartItemLine, cartDealLine]);

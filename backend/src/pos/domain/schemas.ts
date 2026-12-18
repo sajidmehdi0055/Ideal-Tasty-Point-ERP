@@ -16,6 +16,7 @@ export {
 } from '../../platform/text/plain-text.js';
 import { nameText, urduText } from '../../platform/text/plain-text.js';
 import { idSchema } from '../../platform/validation/schemas.js';
+import { sellTimingSchema } from './timing.js';
 
 /**
  * The characters a name key ignores: every Default_Ignorable_Code_Point and
@@ -193,6 +194,8 @@ export const categoryCreateSchema = z.object({
   name_ur: urduText(80).optional(),
   sort_order: sortOrder.optional(),
   color: categoryColor.optional(),
+  /** Mahir 3.4 (D-1, D-4): the category's selling days and hours; null / absent = none. */
+  timing: sellTimingSchema.optional(),
 }).strict();
 /** Name, Urdu name, order, on / off: categories and add-on groups. */
 const namedPatchFields = {
@@ -201,7 +204,8 @@ const namedPatchFields = {
   sort_order: sortOrder.optional(),
   active: z.boolean().optional(),
 };
-export const categoryPatchSchema = z.object({ ...namedPatchFields, color: categoryColor.optional() }).strict().refine(atLeastOne, AT_LEAST_ONE);
+export const categoryPatchSchema = z.object({ ...namedPatchFields, color: categoryColor.optional(), timing: sellTimingSchema.optional() }).strict()
+  .refine(atLeastOne, AT_LEAST_ONE);
 export type CategoryCreate = z.infer<typeof categoryCreateSchema>;
 export type CategoryPatch = z.infer<typeof categoryPatchSchema>;
 
@@ -258,6 +262,8 @@ const itemHeader = {
   name_ur: urduText(120).optional(),
   category_id: idSchema,
   sort_order: sortOrder.optional(),
+  /** Mahir 3.4 (D-1, D-4): the item's or deal's own selling days and hours (replaces its category's); null / absent = none. */
+  timing: sellTimingSchema.optional(),
 };
 
 export const createItemSchema = z.object({
@@ -294,6 +300,8 @@ export const itemPatchSchema = z.object({
   department_id: idSchema.nullable().optional(),
   sort_order: sortOrder.optional(),
   active: z.boolean().optional(),
+  /** Mahir 3.4 (D-4): absent = unchanged, null = removed. */
+  timing: sellTimingSchema.optional(),
 }).strict().refine(atLeastOne, AT_LEAST_ONE);
 export type ItemPatch = z.infer<typeof itemPatchSchema>;
 
