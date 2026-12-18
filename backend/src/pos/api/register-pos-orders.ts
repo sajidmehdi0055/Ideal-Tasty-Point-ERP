@@ -42,6 +42,13 @@ export function registerPosOrderRoutes(
     sendOrder(reply, await orders.addLines(await auth(request), request.params.id, request.body, request.headers['idempotency-key'])));
   app.post<IdParams>('/api/pos/orders/:id/done', async request => orders.done(await auth(request), request.params.id, request.body));
   app.get('/api/pos/orders', async (request, reply) => sendPage(reply, await orders.listOrders(await auth(request), request.query)));
+  /* Mahir parity 2.2 / 2.3 (mahir-2-order-lists-contract.md 4): read-only list totals, CSV and cancellations (static paths before /:id). */
+  app.get('/api/pos/orders/summary', async request => orders.orderSummary(await auth(request), request.query));
+  app.get('/api/pos/orders/export.csv', async (request, reply) => {
+    const csv = await orders.exportOrders(await auth(request), request.query);
+    return reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="${csv.filename}"`).send(csv.body);
+  });
+  app.get('/api/pos/orders/cancellations', async (request, reply) => sendPage(reply, await orders.listCancellations(await auth(request), request.query)));
   app.get<IdParams>('/api/pos/orders/:id', async request => orders.getOrder(await auth(request), request.params.id));
 
   /* "Not available today" (6.9) and the late-minutes setting (6.10). */

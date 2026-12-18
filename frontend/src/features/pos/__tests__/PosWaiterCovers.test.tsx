@@ -275,9 +275,9 @@ describe('Mahir 1.4: "Add items" on a dine-in order (D-6, F-7)', () => {
 describe('Mahir 1.4: lists, detail and prints (D-8, F-8 … F-14)', () => {
   const NO_TABLE = orderRow({ id: 'o7', order_number: 1047, token_no: 27, order_type: 'DINE_IN', table_name: null, waiter_id: 'w2', waiter_name: 'Bilal', covers: null });
 
-  it('a no-table dine-in order shows its token on the board, history and detail, with "Print token"', async () => {
+  it('a no-table dine-in order shows its token on the board, the Dine-in list and detail, with "Print token"', async () => {
     stub(
-      { 'GET /api/pos/orders/o7': () => json(createdOrder({ ...NO_TABLE, id: 'o7' })), 'GET /api/pos/orders': () => json([]) },
+      { 'GET /api/pos/orders/o7': () => json(createdOrder({ ...NO_TABLE, id: 'o7' })), 'GET /api/pos/orders/unpaid': () => json([]) },
       payStart({ waiters: WAITERS, board: { in_kitchen: [NO_TABLE], ready: [], truncated: false } }),
     );
     const user = await openCounter();
@@ -285,8 +285,10 @@ describe('Mahir 1.4: lists, detail and prints (D-8, F-8 … F-14)', () => {
     expect(screen.getByTestId('board-row-o7')).toHaveTextContent('Token 27');
     expect(screen.getByTestId('board-row-o7')).toHaveTextContent('Waiter: Bilal');
     expect(screen.getByTestId('board-row-o7')).not.toHaveTextContent('Covers');
-    await user.click(screen.getByRole('tab', { name: 'Order history' }));
-    expect(await screen.findByTestId('history-row-o7')).toHaveTextContent('Waiter: Bilal');
+    await user.click(screen.getByRole('tab', { name: 'Dine-in' }));
+    expect(await screen.findByTestId('dine-card-o7')).toHaveTextContent('No table');
+    expect(screen.getByTestId('dine-card-o7')).toHaveTextContent('Token 27');
+    expect(screen.getByTestId('dine-card-o7')).toHaveTextContent('Waiter: Bilal');
     await user.click(screen.getByRole('tab', { name: /^Orders/ }));
     await user.click(screen.getByRole('button', { name: 'Open Token 27, order 1047' }));
     const detail = await screen.findByRole('dialog', { name: 'Token 27 · #1047' });

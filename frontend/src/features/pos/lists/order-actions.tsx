@@ -1,0 +1,126 @@
+import { useCallback, useState, type ReactNode } from 'react';
+import { Button, Modal, useToast } from '../../../design-system/components';
+import { PrinterIcon } from '../../../design-system/icons';
+import { getOrder, getOrderBill, printUnpaidBill as recordUnpaidPrint, reprintBill } from '../api';
+import { describePosError } from '../messages';
+import { BillReceipt } from '../pay/receipt/Receipts';
+import { handoverCandidates } from '../riders/HandoverDialog';
+import { PrintSlip } from '../order/KitchenSlip';
+import { orderHandle, orderLabel } from '../order/shared';
+import type { OrderTicket, PosOrder, PosOrderRow } from '../types';
+
+/**
+ * The row actions of the order lists (moved from the Counter v2 Order history, now Done orders — Mahir 2.3, 2.6,
+ * 2.7; docs/engineering/mahir-2-order-lists-contract.md 3): Bill print (the bill reprint, or the recorded unpaid
+ * bill), Kitchen slip print (the department slip), and the rules of "Receive bill" and "Rider chunein".
+ */
+
+/**
+ * "Rider chunein": a delivery order not yet with a rider — the hand-over dialog's own rule for the orders it takes —
+ * and not cancelled or written off (review MINOR: the server would refuse those).
+ */
+export function riderAssignable(row: PosOrderRow): boolean {
+  if (row.payment_state === 'CANCELLED' || row.payment_state === 'WRITTEN_OFF') return false;
+  return handoverCandidates([row], new Set()).length > 0;
+}
+
+/** The bill print of a row: the stored bill's reprint once paid; the recorded unpaid bill before (as in the order detail). */
+export function billPrintKind(row: Pick<PosOrderRow, 'payment_state'>): 'REPRINT' | 'UNPAID' | null {
+  if (row.payment_state === 'PAID') return 'REPRINT';
+  if (row.payment_state === 'UNPAID' || row.payment_state === 'APPROVAL_PENDING') return 'UNPAID';
+  return null;
+}
+
+/** Bill print is offered: an unpaid bill always; a paid bill's counted reprint with `pos.bill.reprint`. */
+export function billPrintAllowed(row: Pick<PosOrderRow, 'payment_state'>, canReprint: boolean): boolean {
+  const kind = billPrintKind(row);
+  return kind === 'UNPAID' || (kind === 'REPRINT' && canReprint);
+}
+
+/** "Receive bill" (pay later): `pos.payment.take` with an open shift, an unpaid order, no approval waiting. */
+export function receivable(row: Pick<PosOrderRow, 'payment_state' | 'pending_approval'>, canPay: boolean): boolean {
+  return canPay && row.payment_state === 'UNPAID' && !row.pending_approval;
+}
+
+export interface OrderPrints {
+  /** `bill-<id>` / `slip-<id>` while a print is being made, else null. */
+  busy: string | null;
+  printBill: (row: PosOrderRow) => Promise<void>;
+  printKitchenSlip: (row: PosOrderRow) => Promise<void>;
+  /** The kitchen slip being printed and the slip chooser (render it once in the list). */
+  overlay: ReactNode;
+}
+
+export function useOrderPrints(print: (node: ReactNode) => void): OrderPrints {
+  const toast = useToast();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [slip, setSlip] = useState<{ order: PosOrder; ticket: OrderTicket } | null>(null);
+  const [chooser, setChooser] = useState<PosOrder | null>(null);
+  const doneSlip = useCallback(() => setSlip(null), []);
+
+  async function printBill(row: PosOrderRow) {
+    const kind = billPrintKind(row);
+    if (!kind) return;
+    setBusy(`bill-${row.id}`);
+    try {
+      if (kind === 'UNPAID') {
+        // POS-5 (6.15): every unpaid-bill print goes through the recording route (M-3).
+        const answer = await recordUnpaidPrint(row.id);
+        print(<BillReceipt receipt={answer.receipt} />);
+      } else {
+        const stored = await getOrderBill(row.id);
+        if (!stored.bill) throw new Error('This order has no bill yet.');
+        const answer = await reprintBill(stored.bill.id);
+        print(<BillReceipt receipt={answer.receipt} refunds={answer.bill} />);
+      }
+    } catch (error) {
+      toast.error({ title: `Couldn't print the bill of ${orderHandle(row)}`, detail: describePosError(error) });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function printKitchenSlip(row: PosOrderRow) {
+    setBusy(`slip-${row.id}`);
+    try {
+      const order = await getOrder(row.id);
+      if (order.tickets.length === 1) setSlip({ order, ticket: order.tickets[0]! });
+      else if (order.tickets.length > 1) setChooser(order);
+      else toast.error({ title: `${orderHandle(row)} has no kitchen ticket` });
+    } catch (error) {
+      toast.error({ title: `Couldn't load ${orderHandle(row)}`, detail: describePosError(error) });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const overlay = (
+    <>
+      {slip ? <PrintSlip order={slip.order} ticket={slip.ticket} onDone={doneSlip} /> : null}
+      {chooser ? (
+        <Modal open size="small" title={`Kitchen slips — ${orderLabel(chooser)}`} onClose={() => setChooser(null)}>
+          <ul className="flex flex-col gap-2" aria-label="Kitchen tickets">
+            {chooser.tickets.map(ticket => (
+              <li key={ticket.id}>
+                <Button
+                  variant="secondary"
+                  className="w-full justify-start"
+                  onClick={() => {
+                    setSlip({ order: chooser, ticket });
+                    setChooser(null);
+                  }}
+                  aria-label={`Print kitchen slip: ${ticket.department_name}${ticket.batch_no > 1 ? ` (batch ${ticket.batch_no})` : ''}`}
+                >
+                  <PrinterIcon className="h-4 w-4" /> {ticket.department_name}
+                  {ticket.batch_no > 1 ? ` · Added items (batch ${ticket.batch_no})` : ''}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Modal>
+      ) : null}
+    </>
+  );
+
+  return { busy, printBill, printKitchenSlip, overlay };
+}
