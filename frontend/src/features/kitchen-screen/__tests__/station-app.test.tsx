@@ -136,7 +136,7 @@ describe('the screen signs out only by itself or from elsewhere (owner 2026-12-1
     const view = startApp();
     await openScreen();
     await userEvent.click(screen.getByRole('button', { name: /Tap to start/ }));
-    await userEvent.click(screen.getByRole('button', { name: 'READY: Token 23' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Prepared: Token 23' }));
 
     expect(await screen.findByText(STATION_SIGNED_OUT_MESSAGE)).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([input]) => String(input) === '/api/auth/refresh')).toBe(true);
