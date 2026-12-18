@@ -8,7 +8,7 @@ import { addressCartFields, addressOption, AddressPopup } from './AddressPopup';
 import { CustomerHistoryPopup, CustomerStatsRow } from './CustomerHistory';
 import { CustomerQuickAdd, CustomerSearch, looksLikePhone } from './CustomerQuickAdd';
 import { ADDRESS_MAX, LINE_QUANTITY_MAX, type CustomerErrors, type CustomerFields, type EntryView } from './cart';
-import { REMARKS_TEXT } from '../messages';
+import { HOLD_TEXT, REMARKS_TEXT } from '../messages';
 import { ORDER_TYPE_LABELS, orderLabel, Stepper, Urdu } from './shared';
 
 export type CartMode = { kind: 'NEW' } | { kind: 'ADD'; order: PosOrder };
@@ -98,8 +98,8 @@ const CART_LINES = 'flex min-h-[160px] flex-1 shrink-[1000] flex-col overflow-y-
  * compact top row with a coloured order type select, the discount / subtotal
  * row, the GRAND TOTAL bar and two button rows (Remarks, Discount, Clear; Send,
  * Pay & Send). Mahir 1.5 (F-5): Remarks opens the order's kitchen / bill
- * remarks; a dot on it and one muted line each when set. Hold and Pay in Bank
- * come in later slices.
+ * remarks; a dot on it and one muted line each when set. Mahir 1.6 (F-7): Hold
+ * order in the first row. Pay in Bank comes in a later slice.
  */
 export function CartPanel({
   views,
@@ -133,6 +133,7 @@ export function CartPanel({
   carServiceEnabled = false,
   marketCredit = null,
   remarks = null,
+  hold = null,
 }: {
   views: EntryView[];
   /** Lines the server refused at the last Send (409 ITEM_NOT_AVAILABLE / DEAL_CHOICE_INVALID): entry key → text. */
@@ -180,6 +181,8 @@ export function CartPanel({
   marketCredit?: MarketCredit | null;
   /** Mahir 1.5 (F-5, F-7): the order remarks — the cart's, or the sent order's while adding (read-only) — and the Remarks button. */
   remarks?: { kitchen: string; bill: string; onOpen: () => void } | null;
+  /** Mahir 1.6 (F-7, D-6): "Hold order" — puts the new order's cart on hold (absent without `pos.order.create`; hidden while adding). */
+  hold?: { onClick: () => void; busy: boolean } | null;
 }) {
   const adding = mode.kind === 'ADD';
   // Mahir 1.3 (D-4, D-6, 7.2): a Market Delivery order is sent only with its bill on the customer's credit: one button, "Send (udhaar)".
@@ -391,6 +394,18 @@ export function CartPanel({
           <Button variant="ghost" onClick={onClear} disabled={sending || failure !== null || (views.length === 0 && (adding || !customerEntered))} className={`${ROW1} bg-danger-50! text-danger-700!`}>
             Clear
           </Button>
+          {!adding && hold ? (
+            <Button
+              variant="ghost"
+              onClick={hold.onClick}
+              loading={hold.busy}
+              disabled={views.length === 0 || sending || failure !== null || hold.busy}
+              title={views.length === 0 ? HOLD_TEXT.holdEmpty : undefined}
+              className={`${ROW1} border-2 border-warning-700 text-warning-700! font-extrabold!`}
+            >
+              {HOLD_TEXT.holdButton}
+            </Button>
+          ) : null}
         </div>
         {/*
           Row 2: Send without payment / Send to kitchen, then Pay & Send (POS-3 13.3). The filled button is the default of the

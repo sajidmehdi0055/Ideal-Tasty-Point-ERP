@@ -1,6 +1,8 @@
 import { ApiError, apiClient, getAccessToken, refreshSession } from '../../lib/api-client';
 import { getPage, queryString, type PageResult } from '../../lib/paging';
 import type {
+  HoldDraftBody,
+  PosDraft,
   ApprovalDecisionBody,
   ApprovalKind,
   ApprovalRequest,
@@ -684,4 +686,25 @@ export async function downloadDayCsv(dayId: string, section: DayReportSection): 
   const disposition = response.headers.get('Content-Disposition') ?? '';
   const match = /filename="([^"]+)"/.exec(disposition);
   return { blob: await response.blob(), filename: match?.[1] ?? `day-${section}.csv` };
+}
+
+// ---------------------------------------------------------------------------
+// Mahir 1.6 (docs/engineering/mahir-1.6-hold-drafts-contract.md 5.1 – 5.3): held orders of a counter.
+// ---------------------------------------------------------------------------
+/** 5.1: hold the cart (`Idempotency-Key` required; a retry with the same key and body gets the same draft). */
+export function holdDraft(body: HoldDraftBody, idempotencyKey: string): Promise<PosDraft> {
+  return apiClient.post<PosDraft>('/api/pos/drafts', body, { headers: { [IDEMPOTENCY_HEADER]: idempotencyKey } });
+}
+/** 5.2: one counter's open held orders (newest first), or every counter's (`all`, `pos.shift.manage`). */
+export async function listDrafts(of: { counterId: string } | { all: true }): Promise<PosDraft[]> {
+  const query = 'all' in of ? queryString({ all: 'true' }) : queryString({ pos_counter_id: of.counterId });
+  return (await apiClient.get<{ items: PosDraft[] }>(`/api/pos/drafts${query}`)).items;
+}
+/** 5.3: bring a held order back (its snapshot rebuilds the cart at today's prices). */
+export function resumeDraft(draftId: string, counterId: string): Promise<PosDraft> {
+  return apiClient.post<PosDraft>(`/api/pos/drafts/${id(draftId)}/resume`, { pos_counter_id: counterId });
+}
+/** 5.3: remove a held order ("Hatayen"; the record is kept). */
+export function discardDraft(draftId: string, counterId: string): Promise<PosDraft> {
+  return apiClient.post<PosDraft>(`/api/pos/drafts/${id(draftId)}/discard`, { pos_counter_id: counterId });
 }

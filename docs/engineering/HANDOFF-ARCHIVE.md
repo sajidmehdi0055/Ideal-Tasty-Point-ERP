@@ -1,5 +1,30 @@
 # Handoff Archive
 
+## Mahir slices 1.4 waiter and covers + 1.5 remarks — fast-forwarded to main 6037280
+Date: 2026-12-18. Branches `feat/mahir-1.4-waiter-covers` (+ `-fe`) and `feat/mahir-1.5-remarks` (+ `-fe`); 1.5 was built on top of 1.4, main fast-forwarded once to 6037280. Authority: ERP-ROADMAP 4a Phase 1 (owner decision 2026-12-17), PKQ-46, PKQ-50, PKQ-105. Merge under AGENTS.md by the Master.
+
+## What
+
+- 1.4: migration 202612250010 (+Down, refuses with 1.4 data), runtime grants, setup kind WAITER, order schemas / write / SQL / live / receipt; frontend dine-in row (Waiter · Table · Mehman), Waiters setup page, waiter / covers on board, history, detail, slip, receipt, KDS. Tests: backend 3 new files, frontend PosWaiterCovers (20), kds-waiter-covers (2).
+- 1.5: migration 202612260010 (+Down), setup kind READY_NOTE, kitchen_remark / bill_remark; frontend RemarksDialog, ready-note buttons in ItemSheet / DealSheet, Ready notes setup page, remarks on KDS / slip / detail / receipt. Tests: backend 3 new files, frontend PosRemarks (18), kds-remarks (1).
+- Docs: contracts and Mahir screen lists 1.4 and 1.5, PKQ-105 in OWNER-QUESTIONS.md, design artifact (Dine-in row, Remarks popup).
+
+## Verification
+
+Node 24, disposable PostgreSQL 16. 1.4 on 0ebba96: backend full 1941/1941, frontend 1479 (flaky RolesPermissionsPage.test.tsx:204 passed on rerun), typecheck / lint / build both sides. 1.5 on 7eb1100: backend full 1968/1968, frontend 1498/1498, build; migration 1.5 down → 1.4 down → up on a fresh schema. Final commits after 7eb1100 are docs only (PKQ-105 record).
+
+## Independent review
+
+Treated as money-related (display changes in receipt / PayDialog / add-items SQL), so two reviewers each: 1.4 QA PASS WITH NOTES (mutation checks) + Security PASS (code); its MAJOR process finding (PKQ-105 unanswered) closed by the owner's pick. 1.5 QA PASS WITH NOTES (4 mutation checks) + Security PASS WITH NOTES. Docs delta 7eb1100..6037280 combined re-check PASS WITH NOTES. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- MINOR 1.5: a ready note containing a comma never shows as selected and a second tap adds it again; removing a chip rewrites "2,3" to "2, 3" (frontend cart.ts remarkParts / toggleReadyNote). Fix: match whole notes or refuse commas in note text.
+- MINOR docs: stale "PKQ-105 open / asked now" wording in mahir-1.4-waiter-covers-contract.md (lines 3, 39–40, 232) and docs/requirements/mahir-parity/1.4-waiter-covers.md (5, 11, 21); OWNER-QUESTIONS row says some things twice.
+- Notes: Waiter select stays visible with only "Waiter (koi nahi)" when no waiters exist (contract updated); "Remarks" label is a constant in TicketCard.tsx; ready-note setup dialog uses the shared Name / Name (Urdu) labels; bill_remark visible to anyone who can read order details (same reach as phone / address); kitchen ticket title can show "Table Table 3" (old).
+- No running-app screenshots of 1.4 / 1.5 yet; owner to check on the test copy (needs the new migrations on the test copy database, owner approval).
+- Integration suites must not run in parallel on the same test database (migration lock).
+
 ## Mahir slice 1.3 order types and reference — fast-forwarded to main d4c020a
 Date: 2026-12-17. Branch `feat/pos-counter-v2-part1` (docs e6167d4 → build 93af22e → review fix bb90a8d → screenshot fixes cd3bae7). Authority: owner PKQ-87 "Abhi, hisson mein" (thread "Redesign cashier POS screen"). Merge under AGENTS.md by the Master.
 
