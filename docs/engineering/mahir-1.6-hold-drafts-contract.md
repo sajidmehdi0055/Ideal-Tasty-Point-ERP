@@ -258,7 +258,7 @@ The code touches no amount, payment, bill, credit, discount, cancel, refund, shi
 - **Option 3, "Har counter ke apne, agle din tak rahen"**: the guard (4.2) and the EXPIRED rule change from "its day is CLOSED" to "its day **and the next business day** are closed" (a draft held today can be resumed tomorrow and ends at tomorrow's close); hold still needs an open day; the list and count read "OPEN and not yet expired by that rule"; the limit counts drafts of both days. One migration function and one SQL condition change; no table change; day close still untouched. About half a day.
 If PKQ-63 is answered before code starts, the engineer builds that answer directly.
 
-No new PKQ is needed (PKQ-108 not used): the limit of 20, "no number" and "ended at day close with a record" are earlier R-139 (a) defaults; discard without approval (D-10), what is copied (D-7), Manager seeing all through `pos.shift.manage` (D-14) are DEFAULT (Master) recorded here.
+No new PKQ is needed (1.6 takes no PKQ number; PKQ-107 and PKQ-108 went to slice 2.1): the limit of 20, "no number" and "ended at day close with a record" are earlier R-139 (a) defaults; discard without approval (D-10), what is copied (D-7), Manager seeing all through `pos.shift.manage` (D-14) are DEFAULT (Master) recorded here.
 
 ## 12. Risks
 
