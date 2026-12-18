@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness } from './helpers/pos2-harness.js';
 import { ITEM, key, pos3, type Menu } from './helpers/pos3-fixtures.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 
 /**
@@ -49,6 +49,8 @@ describe('upgrade over existing orders', () => {
     const car = await send(f.takeaway(mango(), '300.00', m.counter, { order_type: 'CAR_SERVICE', order_reference: 'LEA-1' }));
 
     // Step 1.4 back (nothing of 1.4 exists) and apply it again over these rows; grants as a deployment applies them.
+    // Later slices (no data of their own here) step back first.
+    await runAuthoritativeMigrateDownTo(process.env.TEST_DATABASE_URL!, h.schema, '202612250010_pos_waiter_covers');
     await runAuthoritativeMigrateDown(process.env.TEST_DATABASE_URL!, h.schema);
     expect(await h.count(`SELECT count(*) AS n FROM information_schema.columns WHERE table_schema = $1 AND column_name = 'waiter_id'`, [h.schema])).toBe(0);
     await runAuthoritativeMigrate(process.env.TEST_DATABASE_URL!, h.schema);

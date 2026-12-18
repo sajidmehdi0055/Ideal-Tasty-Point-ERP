@@ -92,6 +92,8 @@ export interface OrderTicket {
 }
 export interface PosOrder extends PosOrderRow {
   pos_table_id: string | null; pos_counter_id: string; customer_phone: string | null; delivery_address: string | null;
+  /** Mahir 1.5 (5.3, D-6 – D-8): the order's kitchen and bill remarks (set at send, never changed), else null. */
+  kitchen_remark: string | null; bill_remark: string | null;
   taken_by: string; taken_by_name: string; done_by_name: string | null; last_batch_no: number;
   /** POS-5 (6.2): each line with what is cancelled and left. */
   lines: (OrderLine & { cancelled_quantity: number; left_quantity: number })[];
@@ -140,6 +142,8 @@ export interface KdsTicket {
   table_name: string | null;
   /** Mahir 1.4 (5.4): a dine-in order's waiter name and covers, else null. */
   waiter_name: string | null; covers: number | null;
+  /** Mahir 1.5 (5.3, D-6): the order's kitchen remark, else null (never the bill remark). */
+  kitchen_remark: string | null;
   department_id: string; department_name: string; batch_no: number;
   status: TicketStatus; order_done: boolean; sent_at: string; ready_at: string | null;
   /** POS-5 (10.2): an unseen cancellation on one of its lines. */
@@ -172,6 +176,8 @@ export interface PosStart {
   tables: { id: string; name: string }[];
   /** Mahir 1.4 (5.1): the branch's active waiters (sort order), as the tables. */
   waiters: { id: string; name: string }[];
+  /** Mahir 1.5 (5.1): the branch's active ready notes (sort order), as the tables. */
+  ready_notes: { id: string; name: string; name_ur: string | null }[];
   late_after_minutes: number;
   /** Mahir 1.3 (6.3, D-8): the branch's Car Service switch (no setting row = false). */
   car_service_enabled: boolean;

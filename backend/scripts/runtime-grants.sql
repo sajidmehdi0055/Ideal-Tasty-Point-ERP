@@ -428,3 +428,11 @@ GRANT EXECUTE ON FUNCTION pos_order_delivery_like(text) TO :"runtime_role";
 GRANT SELECT ON pos_waiter TO :"runtime_role";
 GRANT INSERT (id, branch_id, name, sort_order), UPDATE (name, sort_order, active) ON pos_waiter TO :"runtime_role";
 GRANT INSERT (waiter_id, covers), UPDATE (waiter_id, covers) ON pos_order TO :"runtime_role";
+
+-- Mahir parity slice 1.5 (migration 202612260010_pos_remarks,
+-- docs/engineering/mahir-1.5-remarks-contract.md 4.4). Ready notes are a POS
+-- setup list like tables and waiters (pos.setup); switched off, never deleted.
+-- An order's kitchen and bill remarks are set once, at insert.
+GRANT SELECT ON pos_ready_note TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, name_ur, sort_order), UPDATE (name, name_ur, sort_order, active) ON pos_ready_note TO :"runtime_role";
+GRANT INSERT (kitchen_remark, bill_remark) ON pos_order TO :"runtime_role";

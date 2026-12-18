@@ -102,6 +102,13 @@ export const createOrderSchema = z.object({
    * empty -> null; required for CAR_SERVICE (the car number). Set at send, never changed.
    */
   order_reference: optionalText(30, 'Reference'),
+  /**
+   * Mahir parity 1.5 (mahir-1.5-remarks-contract.md 5.2, D-6 – D-8, D-11): the order's kitchen remark (every kitchen
+   * ticket of the order) and bill remark (bill / receipt only); any type; one plain line of at most 140 characters,
+   * blank -> null. Written at send, never changed ("Add items" does not take them).
+   */
+  kitchen_remark: optionalText(140, 'Kitchen remarks'),
+  bill_remark: optionalText(140, 'Bill remarks'),
   /** POS-4 (6.4): required for delivery-like types (DELIVERY, MARKET_DELIVERY), refused for other types. */
   delivery_area_id: idSchema.optional(),
   expected_delivery_charge: deliveryMoney.optional(),

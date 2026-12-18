@@ -134,7 +134,7 @@ describe('live shapes (5.4)', () => {
 
   it('KDS_TICKET carries waiter_name and covers (no waiter id, no money)', () => {
     const card = {
-      id: ID, order_id: ID, order_number: 1, token_no: 23, order_type: 'DINE_IN', order_reference: null, table_name: null, waiter_name: 'Ali', covers: 4,
+      id: ID, order_id: ID, order_number: 1, token_no: 23, order_type: 'DINE_IN', order_reference: null, table_name: null, waiter_name: 'Ali', covers: 4, kitchen_remark: null,
       department_id: ID, department_name: 'Pizza', batch_no: 1, status: 'NEW', order_done: false, sent_at: iso, ready_at: null, cancel_alert: false, lines: [],
     };
     expect(kdsTicketLiveFields.safeParse(card).success).toBe(true);

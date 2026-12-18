@@ -246,9 +246,10 @@ export class PgPosOrderRepository implements PosOrderRepository {
     const db = readerFor(this.pool);
     const day = await readOpenDay(db, auth.branchId);
     const lists = (await db.query<{
-      counters: PosStart['counters']; tables: { id: string; name: string }[]; waiters: { id: string; name: string }[]; server_time: string;
+      counters: PosStart['counters']; tables: { id: string; name: string }[]; waiters: { id: string; name: string }[];
+      ready_notes: PosStart['ready_notes']; server_time: string;
     }>({
-      name: 'mahir14-start-lists',
+      name: 'mahir15-start-lists',
       text: `SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'open_shift',
                                 (SELECT jsonb_build_object('cashier_name', u.display_name) FROM pos_shift s JOIN app_user u ON u.id = s.cashier_id
                                  WHERE s.pos_counter_id = c.id AND s.status = 'OPEN')) ORDER BY c.sort_order, lower(c.name), c.id)
@@ -257,6 +258,8 @@ export class PgPosOrderRepository implements PosOrderRepository {
                               FROM pos_table WHERE branch_id = $1 AND active), '[]'::jsonb) AS tables,
                     COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name) ORDER BY sort_order, lower(name), id)
                               FROM pos_waiter WHERE branch_id = $1 AND active), '[]'::jsonb) AS waiters,
+                    COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'name', name, 'name_ur', name_ur) ORDER BY sort_order, lower(name), id)
+                              FROM pos_ready_note WHERE branch_id = $1 AND active), '[]'::jsonb) AS ready_notes,
                     ${ts('clock_timestamp()')} AS server_time`,
       values: [auth.branchId],
     })).rows[0]!;
@@ -290,7 +293,8 @@ export class PgPosOrderRepository implements PosOrderRepository {
     const areas = await listAreas(db, auth.branchId, true);
     const riders = hasPermission(auth, 'pos.rider.view') ? { riders: await listRiderRows(db, auth.branchId, 'ACTIVE_OR_OWING') } : {};
     return {
-      server_time: lists.server_time, day, counters: lists.counters, tables: lists.tables, waiters: lists.waiters, late_after_minutes: settings.late_after_minutes,
+      server_time: lists.server_time, day, counters: lists.counters, tables: lists.tables, waiters: lists.waiters,
+      ready_notes: lists.ready_notes, late_after_minutes: settings.late_after_minutes,
       car_service_enabled: settings.car_service_enabled,
       board: { in_kitchen: inKitchen.slice(0, 500), ready: ready.slice(0, 500), truncated },
       my_shift: myShift, payment_methods: [...context.methods.values()].filter(method => method.active), bill_settings: context.settings,

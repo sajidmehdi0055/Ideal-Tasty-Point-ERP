@@ -73,6 +73,8 @@ interface OrderPrintDb {
   order_number: number; token_no: number | null; order_type: Receipt['order_type']; order_reference: string | null; table_name: string | null;
   /** Mahir 1.4 (5.4, D-8): a dine-in order's waiter name and covers. */
   waiter_name: string | null; covers: number | null;
+  /** Mahir 1.5 (5.3, D-7): the order's bill remark. */
+  bill_remark: string | null;
   customer_name: string | null; customer_phone: string | null; delivery_address: string | null; counter_name: string; taken_by_name: string; items_total: string;
   lines: ReceiptLine[]; printed_at: string;
   tax_mode: TaxSetting['mode'] | null; tax_rate: string | null; tax_label: string | null; receipt_header: string | null; receipt_footer: string | null;
@@ -96,11 +98,11 @@ const leftLines = (lines: (ReceiptLine & { left: number })[]): ReceiptLine[] => 
 /** The order part of a receipt and the current bill settings (one statement); lines with what was left at `at` (null: now). */
 async function readOrderPrint(db: Db, orderId: string, at: string | null = null): Promise<OrderPrintDb> {
   return (await db.query<OrderPrintDb>({
-    name: 'mahir14-order-print',
+    name: 'mahir15-order-print',
     text: `SELECT o.order_number::int AS order_number, o.token_no, o.order_type, tb.name AS table_name, o.customer_name,
                   CASE WHEN pos_order_delivery_like(o.order_type) THEN o.customer_phone END AS customer_phone,
                   CASE WHEN pos_order_delivery_like(o.order_type) THEN o.delivery_address END AS delivery_address, o.order_reference,
-                  w.name AS waiter_name, o.covers::int AS covers,
+                  w.name AS waiter_name, o.covers::int AS covers, o.bill_remark,
                   c.name AS counter_name, tu.display_name AS taken_by_name, o.items_total::text AS items_total,
                   COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', l.line_kind, 'quantity', l.quantity, 'name', l.item_name, 'name_ur', l.item_name_ur,
                               'size_name', l.size_name, 'size_name_ur', l.size_name_ur, 'part_label', l.part_label,
@@ -160,7 +162,7 @@ export async function billReceipt(db: Db, bill: Bill, options: { duplicate: bool
     kind: 'RECEIPT', duplicate: options.duplicate, reprint_no: options.duplicate ? bill.reprint_count : null, printed_at: print.printed_at,
     header: print.receipt_header ?? null, footer: print.receipt_footer ?? null, bill_number: bill.bill_number,
     order_number: print.order_number, token_no: print.token_no, order_type: print.order_type, order_reference: print.order_reference,
-    table_name: print.table_name, waiter_name: print.waiter_name, covers: print.covers,
+    table_name: print.table_name, waiter_name: print.waiter_name, covers: print.covers, bill_remark: print.bill_remark,
     customer_name: print.customer_name, customer_phone: print.customer_phone, delivery_address: print.delivery_address,
     counter_name: bill.counter_name, cashier_name: bill.paid_by_name, taken_by_name: print.taken_by_name,
     lines: leftLines(print.lines as (ReceiptLine & { left: number })[]), cancelled_total: bill.cancelled_total, discounts: bill.discounts,
@@ -198,7 +200,7 @@ export async function unpaidReceipt(db: Db, orderId: string): Promise<Receipt> {
     kind: 'UNPAID_BILL', duplicate: false, reprint_no: null, printed_at: print.printed_at, header: settings.receipt_header,
     footer: settings.receipt_footer, bill_number: null, order_number: print.order_number, token_no: print.token_no, order_type: print.order_type,
     order_reference: print.order_reference, table_name: print.table_name, waiter_name: print.waiter_name, covers: print.covers,
-    customer_name: print.customer_name, customer_phone: print.customer_phone,
+    bill_remark: print.bill_remark, customer_name: print.customer_name, customer_phone: print.customer_phone,
     delivery_address: print.delivery_address, counter_name: print.counter_name, cashier_name: null, taken_by_name: print.taken_by_name,
     lines: leftLines(print.lines as (ReceiptLine & { left: number })[]), cancelled_total: figures.cancelled_total,
     discounts: figures.discount_total === '0.00' ? [] : discountLines(await readDiscounts(db, orderId)),

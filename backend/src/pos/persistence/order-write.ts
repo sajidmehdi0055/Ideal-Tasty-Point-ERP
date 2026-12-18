@@ -219,15 +219,19 @@ export async function createOrderInTransaction(
   // (5) the order.
   const orderId = randomUUID();
   const orderReference = body.order_reference ?? null;
+  // Mahir 1.5 (5.2, D-8): the order's kitchen and bill remarks, written here once and never changed.
+  const kitchenRemark = body.kitchen_remark ?? null;
+  const billRemark = body.bill_remark ?? null;
   const inserted = (await client.query<{ created_at: string }>({
-    name: 'mahir14-insert-order',
+    name: 'mahir15-insert-order',
     text: `INSERT INTO pos_order (id, branch_id, order_number, business_day_id, token_no, order_type, pos_table_id, customer_name, customer_phone,
              delivery_address, pos_counter_id, taken_by, items_total, delivery_area_id, area_delivery_charge, customer_id, order_reference,
-             waiter_id, covers)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) RETURNING ${ts('created_at')} AS created_at`,
+             waiter_id, covers, kitchen_remark, bill_remark)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) RETURNING ${ts('created_at')} AS created_at`,
     values: [orderId, branch, orderNumber, day.id, tokenOrder ? day.last_token : null, body.order_type, body.pos_table_id ?? null,
       customerName, customerPhone, body.delivery_address ?? null, body.pos_counter_id, auth.userId, cart.total,
-      area?.id ?? null, area?.delivery_charge ?? '0.00', customer?.id ?? null, orderReference, waiter?.id ?? null, covers],
+      area?.id ?? null, area?.delivery_charge ?? '0.00', customer?.id ?? null, orderReference, waiter?.id ?? null, covers,
+      kitchenRemark, billRemark],
   })).rows[0]!;
   markRecordLocked(client, 'POS_ORDER', orderId);
   // PKQ-41 (6.4): the cashier's change of the charge, right after the order insert (the order is locked by its own insert).
@@ -252,6 +256,8 @@ export async function createOrderInTransaction(
       ...(orderReference !== null ? { order_reference: orderReference } : {}),
       ...(waiter ? { waiter: { id: waiter.id, name: waiter.name } } : {}),
       ...(covers !== null ? { covers } : {}),
+      ...(kitchenRemark !== null ? { kitchen_remark: kitchenRemark } : {}),
+      ...(billRemark !== null ? { bill_remark: billRemark } : {}),
     },
   });
 
@@ -285,7 +291,8 @@ export async function createOrderInTransaction(
   return {
     order: {
       ...row, pos_table_id: body.pos_table_id ?? null, pos_counter_id: body.pos_counter_id, customer_phone: customerPhone,
-      delivery_address: body.delivery_address ?? null, taken_by: auth.userId, taken_by_name: refs.user_name ?? '', done_by_name: null,
+      delivery_address: body.delivery_address ?? null, kitchen_remark: kitchenRemark, bill_remark: billRemark,
+      taken_by: auth.userId, taken_by_name: refs.user_name ?? '', done_by_name: null,
       last_batch_no: 1, lines: orderLines, tickets: orderTickets, bill: null, credit_request: null,
       delivery_area: area ? { id: area.id, name: area.name, name_ur: area.name_ur } : null,
       area_delivery_charge: area?.delivery_charge ?? '0.00', delivery_charge: change?.new_charge ?? area?.delivery_charge ?? '0.00',

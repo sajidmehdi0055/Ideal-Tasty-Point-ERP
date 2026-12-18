@@ -6,7 +6,7 @@ import { Pool, type PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BRANCH, createHarness, uniq } from './helpers/pos2-harness.js';
 import { ITEM, key, pos3, type Menu } from './helpers/pos3-fixtures.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { mapDeliveryAreaRace } from '../../src/pos/persistence/pg-pos-order-repository.js';
 
 /**
@@ -35,6 +35,8 @@ const waiterAudits = async (id: string) => (await h.admin.query(`SELECT action, 
 const orderAudit = async (id: string, action: string) => (await h.admin.query(`SELECT before_data, after_data FROM pos_order_audit
   WHERE entity_type = 'ORDER' AND entity_id = $1 AND action = $2 ORDER BY occurred_at DESC LIMIT 1`, [id, action])).rows[0];
 const OTHER_BRANCH = 'branch-other';
+/** The last migration of slice 1.4: later slices (no data of their own here) step back to it before 1.4's Down. */
+const LAST_14 = '202612250010_pos_waiter_covers';
 
 beforeAll(async () => {
   await h.setUp();
@@ -419,10 +421,12 @@ describe('migration 202612250010 Down', () => {
       await runAuthoritativeMigrate(connectionString, schema, undefined, mainDir);
       const before = await shape();
       await runAuthoritativeMigrate(connectionString, schema);
+      // Later slices (no data of their own) step back first, so the next Down is 1.4's.
+      await runAuthoritativeMigrateDownTo(connectionString, schema, LAST_14);
       const full = await shape();
       expect(full).toContain('A pos_order.waiter_id');
       expect(full).toContain('A pos_waiter.name');
-      await runAuthoritativeMigrate(connectionString, schema);
+      await runAuthoritativeMigrate(connectionString, schema, LAST_14);
       expect(await shape()).toEqual(full);
 
       const user = randomUUID();
@@ -469,7 +473,7 @@ describe('migration 202612250010 Down', () => {
       await asOwner(orderSql, [randomUUID(), 3, dayId, null, table, counter, user, null], [['pos_order', 'pos_order_state']]);
       await runAuthoritativeMigrateDown(connectionString, schema);
       expect(await shape()).toEqual(before);
-      await runAuthoritativeMigrate(connectionString, schema);
+      await runAuthoritativeMigrate(connectionString, schema, LAST_14);
       expect(await shape()).toEqual(full);
     } finally {
       rmSync(mainDir, { recursive: true, force: true });
@@ -479,7 +483,10 @@ describe('migration 202612250010 Down', () => {
   }, 240_000);
 
   it('refuses while the harness schema holds waiters and waiter orders', async () => {
+    // Later slices (no data of their own here) step back first, so the next Down is 1.4's; applied again after.
+    await runAuthoritativeMigrateDownTo(process.env.TEST_DATABASE_URL!, h.schema, LAST_14);
     await expect(runAuthoritativeMigrateDown(process.env.TEST_DATABASE_URL!, h.schema)).rejects.toThrow(/Rollback of slice 1\.4 refused/);
     expect(await h.count(`SELECT count(*) AS n FROM information_schema.columns WHERE table_schema = $1 AND column_name = 'waiter_id'`, [h.schema])).toBe(1);
+    await runAuthoritativeMigrate(process.env.TEST_DATABASE_URL!, h.schema);
   }, 60_000);
 });

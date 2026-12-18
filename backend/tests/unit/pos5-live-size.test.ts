@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { jsonbTextBytes, kdsSpareFields, LIVE_ROW_MAX_FIELD_BYTES, posOrderFields } from '../../src/pos/domain/order-live.js';
-import type { PosOrderRow } from '../../src/pos/domain/order-types.js';
+import {
+  jsonbTextBytes, kdsSpareFields, kdsTicketFields, KDS_TICKET_MAX_FIELD_BYTES, LIVE_ROW_MAX_FIELD_BYTES, posOrderFields,
+} from '../../src/pos/domain/order-live.js';
+import type { KdsTicket, KdsTicketLine, PosOrderRow } from '../../src/pos/domain/order-types.js';
 
 /**
  * pos-5-contract.md 21.1 (QA F1) and 21.2 (Security MINOR-4): the KDS_SPARE and POS_ORDER live rows never exceed the
@@ -66,5 +68,36 @@ describe('POS_ORDER live row (21.2, Security MINOR-4)', () => {
     const fields = posOrderFields({ ...order(three), table_name: 'T4', customer_name: 'Sara', counter_name: 'POS 1', waiter_name: 'Ali' });
     expect(fields).toMatchObject({ table_name: 'T4', customer_name: 'Sara', counter_name: 'POS 1', waiter_name: 'Ali', covers: 99 });
     expect(fields).not.toHaveProperty('names_omitted');
+  });
+});
+
+describe('KDS_TICKET live row with the order kitchen remark (Mahir 1.5 5.4)', () => {
+  const line = (text: (n: number) => string): KdsTicketLine => ({
+    id: uuid, kind: 'ITEM', item_name: text(120), item_name_ur: text(120), size_name: text(40), size_name_ur: text(40), quantity: 2147483647,
+    deal_name: null, deal_name_ur: null, part_label: null, addons: [], instruction: text(140), status: 'NEW',
+    cancelled_quantity: 0, spare_available: null, from_spare: false, takeback_allowed: false,
+  });
+  const ticket = (lines: KdsTicketLine[], remark: string | null): KdsTicket => ({
+    id: uuid, order_id: uuid, order_number: 999999999999, token_no: 2147483647, order_type: 'MARKET_DELIVERY', order_reference: three(30),
+    table_name: three(40), waiter_name: three(40), covers: 99, kitchen_remark: remark, department_id: uuid, department_name: three(60), batch_no: 99,
+    status: 'NEW', order_done: false, sent_at: iso, ready_at: iso, cancel_alert: true, lines, live_version: '9223372036854775807',
+  });
+
+  it('a 140-character kitchen remark (3-byte characters) with full lines stays within the card limit, lines kept', () => {
+    const fields = kdsTicketFields(ticket([line(three), line(three), line(three)], three(140)));
+    expect(fields).toMatchObject({ kitchen_remark: three(140) });
+    expect(fields).not.toHaveProperty('lines_omitted');
+    expect(fields).not.toHaveProperty('bill_remark');
+    expect(withVersion(fields)).toBeLessThanOrEqual(KDS_TICKET_MAX_FIELD_BYTES);
+  });
+
+  it('a card too big for the limit drops its lines but keeps the kitchen remark', () => {
+    const fields = kdsTicketFields(ticket(Array.from({ length: 50 }, () => line(three)), three(140)));
+    expect(fields).toMatchObject({ kitchen_remark: three(140), lines: null, lines_omitted: true });
+    expect(withVersion(fields)).toBeLessThanOrEqual(KDS_TICKET_MAX_FIELD_BYTES);
+  });
+
+  it('a kitchen remark over 140 characters is refused by the live shape', () => {
+    expect(() => kdsTicketFields(ticket([], 'x'.repeat(141)))).toThrow();
   });
 });

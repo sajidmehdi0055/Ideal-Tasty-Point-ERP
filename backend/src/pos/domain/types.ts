@@ -10,6 +10,8 @@ export interface SetupRow {
 }
 /** RCP-1 (rcp-1-prd-0-contract.md 8.2, 8.6): `stock_location_id` = the department's KITCHEN stock location, or null. */
 export interface DepartmentRow extends SetupRow { active_item_count: number; stock_location_id: string | null }
+/** Mahir parity 1.5 (mahir-1.5-remarks-contract.md 5.1, D-3): a ready note; `name` is the note text the kitchen reads. */
+export interface ReadyNoteRow extends SetupRow { name_ur: string | null }
 export interface CategoryRow {
   id: string; name: string; name_ur: string | null; sort_order: number; active: boolean;
   active_item_count: number;

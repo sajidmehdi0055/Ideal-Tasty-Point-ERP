@@ -170,6 +170,8 @@ export interface Receipt {
   order_reference: string | null;
   /** Mahir 1.4 (5.4, D-8): a dine-in order's waiter name and covers, else null. */
   waiter_name: string | null; covers: number | null;
+  /** Mahir 1.5 (5.3, D-7): the order's bill remark ("Remarks:" line), else null; never the kitchen remark. */
+  bill_remark: string | null;
   customer_name: string | null;
   customer_phone: string | null; delivery_address: string | null;
   counter_name: string; cashier_name: string | null; taken_by_name: string;

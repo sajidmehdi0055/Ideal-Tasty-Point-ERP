@@ -9,13 +9,17 @@ import type { SetupResult } from '../application/pos-repository.js';
 import type {
   CategoryCreate, CategoryPatch, SetupCreate, SetupKind, SetupListQuery, SetupPatch,
 } from '../domain/schemas.js';
-import type { CategoryRow, DepartmentRow, SetupRow, Versioned } from '../domain/types.js';
+import type { CategoryRow, DepartmentRow, ReadyNoteRow, SetupRow, Versioned } from '../domain/types.js';
 import { appendMenuAudit } from './menu-audit.js';
 import { menuWrite, setupWrite, Unchanged } from './menu-write.js';
 
 type Db = Pick<PoolClient, 'query'>;
 
-const TABLE: Record<SetupKind, string> = { DEPARTMENT: 'pos_department', COUNTER: 'pos_counter', TABLE: 'pos_table', WAITER: 'pos_waiter' };
+const TABLE: Record<SetupKind, string> = {
+  DEPARTMENT: 'pos_department', COUNTER: 'pos_counter', TABLE: 'pos_table', WAITER: 'pos_waiter', READY_NOTE: 'pos_ready_note',
+};
+/** Mahir parity 1.5 (contract 3, 5.1): the one kind with an Urdu text (`name_ur`). */
+const withUrdu = (kind: SetupKind) => kind === 'READY_NOTE';
 
 /** Mahir parity 1.4 (contract 5.1, 5.2): an unknown or another branch's waiter (setup and order). */
 export const waiterNotFound = () => new AppError(404, 'POS_WAITER_NOT_FOUND', 'Waiter not found');
@@ -25,12 +29,14 @@ const notFound: Record<SetupKind, () => AppError> = {
   COUNTER: () => new AppError(404, 'POS_COUNTER_NOT_FOUND', 'POS counter not found'),
   TABLE: () => new AppError(404, 'POS_TABLE_NOT_FOUND', 'Table not found'),
   WAITER: () => waiterNotFound(),
+  READY_NOTE: () => new AppError(404, 'POS_READY_NOTE_NOT_FOUND', 'Ready note not found'),
 };
 const duplicate: Record<SetupKind, (existingId: string) => AppError> = {
   DEPARTMENT: existing_id => new AppError(409, 'DUPLICATE_DEPARTMENT_NAME', 'A department with this name already exists', { existing_id }),
   COUNTER: existing_id => new AppError(409, 'DUPLICATE_COUNTER_NAME', 'A POS counter with this name already exists', { existing_id }),
   TABLE: existing_id => new AppError(409, 'DUPLICATE_TABLE_NAME', 'A table with this name already exists', { existing_id }),
   WAITER: existing_id => new AppError(409, 'DUPLICATE_WAITER_NAME', 'A waiter with this name already exists', { existing_id }),
+  READY_NOTE: existing_id => new AppError(409, 'DUPLICATE_READY_NOTE_NAME', 'A ready note with this text already exists', { existing_id }),
 };
 /**
  * POS-2 (pos-2-contract.md 5.4): a department an active department screen
@@ -56,11 +62,19 @@ interface SetupDbRow {
 }
 
 const setupColumns = (kind: SetupKind) => `t.id, t.name, t.sort_order, t.active, t.created_at, t.updated_at, lower(t.name) AS sort_name${
-  kind === 'DEPARTMENT' ? ', (SELECT count(*)::int FROM menu_item i WHERE i.department_id = t.id AND i.active) AS active_item_count, t.stock_location_id' : ''}`;
+  kind === 'DEPARTMENT' ? ', (SELECT count(*)::int FROM menu_item i WHERE i.department_id = t.id AND i.active) AS active_item_count, t.stock_location_id' : ''}${
+  withUrdu(kind) ? ', t.name_ur' : ''}`;
 const CATEGORY_COLUMNS = `t.id, t.name, t.name_ur, t.sort_order, t.active, t.created_at, t.updated_at, lower(t.name) AS sort_name,
   (SELECT count(*)::int FROM menu_item i WHERE i.category_id = t.id AND i.active) AS active_item_count`;
 
-function toSetupRow(row: SetupDbRow): SetupRow | DepartmentRow {
+function toSetupRow(row: SetupDbRow): SetupRow | DepartmentRow | ReadyNoteRow {
+  // Mahir 1.5 (5.1): a ready note (the only setup row read with name_ur) carries its Urdu text after the name.
+  if (row.name_ur !== undefined) {
+    return {
+      id: row.id, name: row.name, name_ur: row.name_ur, sort_order: row.sort_order, active: row.active,
+      created_at: row.created_at.toISOString(), updated_at: row.updated_at.toISOString(),
+    };
+  }
   const base: SetupRow = {
     id: row.id, name: row.name, sort_order: row.sort_order, active: row.active,
     created_at: row.created_at.toISOString(), updated_at: row.updated_at.toISOString(),
@@ -172,15 +186,16 @@ async function sameName(db: Db, table: string, branchId: string, name: string, e
 }
 
 /**
- * Departments, POS counters, tables (contract 5.4), waiters (Mahir 1.4) and
- * menu categories. Department and category writes raise the menu version (they
- * are part of the selling menu); counter, table and waiter writes do not.
+ * Departments, POS counters, tables (contract 5.4), waiters (Mahir 1.4), ready
+ * notes (Mahir 1.5) and menu categories. Department and category writes raise
+ * the menu version (they are part of the selling menu); counter, table, waiter
+ * and ready-note writes do not.
  */
 export class SetupStore {
   constructor(private readonly pool: Pool) {}
 
   async list(kind: SetupKind, query: SetupListQuery, auth: AuthContext): Promise<Page<SetupRow | DepartmentRow>> {
-    const rows = await listOrdered(readerFor(this.pool), TABLE[kind], setupColumns(kind), auth.branchId, query, false);
+    const rows = await listOrdered(readerFor(this.pool), TABLE[kind], setupColumns(kind), auth.branchId, query, withUrdu(kind));
     return pageOf(rows, query.limit, toSetupRow);
   }
 
@@ -190,8 +205,13 @@ export class SetupStore {
       const existing = await sameName(client, table, auth.branchId, input.name, null);
       if (existing) throw duplicate[kind](existing);
       const id = randomUUID();
-      await client.query(`INSERT INTO ${table} (id, branch_id, name, sort_order) VALUES ($1, $2, $3, $4)`,
-        [id, auth.branchId, input.name, input.sort_order ?? 0]);
+      if (withUrdu(kind)) {
+        await client.query(`INSERT INTO ${table} (id, branch_id, name, name_ur, sort_order) VALUES ($1, $2, $3, $4, $5)`,
+          [id, auth.branchId, input.name, input.name_ur ?? null, input.sort_order ?? 0]);
+      } else {
+        await client.query(`INSERT INTO ${table} (id, branch_id, name, sort_order) VALUES ($1, $2, $3, $4)`,
+          [id, auth.branchId, input.name, input.sort_order ?? 0]);
+      }
       const row = toSetupRow((await readOne(client, table, setupColumns(kind), auth.branchId, id, false))!);
       await appendMenuAudit(client, auth, { entityType: kind, entityId: id, action: 'CREATE', menuVersion, before: null, after: row });
       return row;
@@ -207,12 +227,14 @@ export class SetupStore {
       if (!current) throw notFound[kind]();
       const before = toSetupRow(current);
       const beforeLocation = 'stock_location_id' in before ? before.stock_location_id : null;
+      const beforeUrdu = 'name_ur' in before ? before.name_ur : null;
       const next = {
         name: patch.name ?? before.name, sort_order: patch.sort_order ?? before.sort_order, active: patch.active ?? before.active,
         stock_location_id: patch.stock_location_id === undefined ? beforeLocation : patch.stock_location_id,
+        name_ur: patch.name_ur === undefined ? beforeUrdu : patch.name_ur,
       };
       if (next.name === before.name && next.sort_order === before.sort_order && next.active === before.active
-        && next.stock_location_id === beforeLocation) return new Unchanged(before);
+        && next.stock_location_id === beforeLocation && next.name_ur === beforeUrdu) return new Unchanged(before);
       if (next.name !== before.name) {
         const existing = await sameName(client, table, auth.branchId, next.name, id);
         if (existing) throw duplicate[kind](existing);
@@ -222,6 +244,9 @@ export class SetupStore {
         await checkStockLocation(client, auth.branchId, id, before as DepartmentRow, next);
         await client.query('UPDATE pos_department SET name = $2, sort_order = $3, active = $4, stock_location_id = $5 WHERE id = $1',
           [id, next.name, next.sort_order, next.active, next.stock_location_id]);
+      } else if (withUrdu(kind)) {
+        await client.query(`UPDATE ${table} SET name = $2, name_ur = $3, sort_order = $4, active = $5 WHERE id = $1`,
+          [id, next.name, next.name_ur, next.sort_order, next.active]);
       } else {
         await client.query(`UPDATE ${table} SET name = $2, sort_order = $3, active = $4 WHERE id = $1`, [id, next.name, next.sort_order, next.active]);
       }

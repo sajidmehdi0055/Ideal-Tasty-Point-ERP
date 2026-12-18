@@ -127,28 +127,44 @@ export const priceHistoryQuerySchema = z.object({
   { message: 'Give exactly one of size_id, addon_id or item_id', path: ['size_id'] });
 export type PriceHistoryQuery = z.infer<typeof priceHistoryQuerySchema>;
 
-/* ---------- departments, counters, tables, waiters, categories ---------- */
+/* ---------- departments, counters, tables, waiters, ready notes, categories ---------- */
 
-/** Mahir parity 1.4 (contract 3, 5.1): waiters are a setup list like tables (names only, no login). */
-export const SETUP_NAME_MAX = { DEPARTMENT: 60, COUNTER: 40, TABLE: 40, WAITER: 40 } as const;
+/**
+ * Mahir parity 1.4 (contract 3, 5.1): waiters are a setup list like tables (names only, no login).
+ * Mahir parity 1.5 (mahir-1.5-remarks-contract.md 3, 5.1, D-3): ready notes too (note text 1 … 40, + an optional Urdu text).
+ */
+export const SETUP_NAME_MAX = { DEPARTMENT: 60, COUNTER: 40, TABLE: 40, WAITER: 40, READY_NOTE: 40 } as const;
 export type SetupKind = keyof typeof SETUP_NAME_MAX;
 
-export const setupCreateSchema = (kind: SetupKind) => z.object({
-  name: nameText(SETUP_NAME_MAX[kind]),
-  sort_order: sortOrder.optional(),
-}).strict();
+/** Mahir 1.5 (5.1): only a ready note has an Urdu text (at most 40; empty -> null). */
+const setupUrdu = urduText(SETUP_NAME_MAX.READY_NOTE).optional();
+
+export const setupCreateSchema = (kind: SetupKind): z.ZodType<SetupCreate> => {
+  const fields = { name: nameText(SETUP_NAME_MAX[kind]), sort_order: sortOrder.optional() };
+  return kind === 'READY_NOTE' ? z.object({ ...fields, name_ur: setupUrdu }).strict() : z.object(fields).strict();
+};
 const setupPatchFields = (kind: SetupKind) => ({
   name: nameText(SETUP_NAME_MAX[kind]).optional(),
   sort_order: sortOrder.optional(),
   active: z.boolean().optional(),
 });
-export const setupPatchSchema = (kind: SetupKind): z.ZodType<SetupPatch> => (kind === 'DEPARTMENT'
+export const setupPatchSchema = (kind: SetupKind): z.ZodType<SetupPatch> => {
   // RCP-1 (rcp-1-prd-0-contract.md 6.2, 8.6): a department's stock location, or null to clear it.
-  ? z.object({ ...setupPatchFields(kind), stock_location_id: idSchema.nullable().optional() }).strict().refine(atLeastOne, AT_LEAST_ONE)
-  : z.object(setupPatchFields(kind)).strict().refine(atLeastOne, AT_LEAST_ONE));
-export type SetupCreate = { name: string; sort_order?: number | undefined };
+  if (kind === 'DEPARTMENT') {
+    return z.object({ ...setupPatchFields(kind), stock_location_id: idSchema.nullable().optional() }).strict().refine(atLeastOne, AT_LEAST_ONE);
+  }
+  if (kind === 'READY_NOTE') return z.object({ ...setupPatchFields(kind), name_ur: setupUrdu }).strict().refine(atLeastOne, AT_LEAST_ONE);
+  return z.object(setupPatchFields(kind)).strict().refine(atLeastOne, AT_LEAST_ONE);
+};
+export type SetupCreate = {
+  name: string; sort_order?: number | undefined;
+  /** Ready notes only (Mahir 1.5 5.1). */
+  name_ur?: string | null | undefined;
+};
 export type SetupPatch = {
   name?: string | undefined; sort_order?: number | undefined; active?: boolean | undefined;
+  /** Ready notes only (Mahir 1.5 5.1); null clears it. */
+  name_ur?: string | null | undefined;
   /** Departments only (RCP-1 8.6). */
   stock_location_id?: string | null | undefined;
 };

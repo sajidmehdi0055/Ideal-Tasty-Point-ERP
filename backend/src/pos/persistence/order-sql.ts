@@ -52,7 +52,8 @@ export const toOrderRow = (row: OrderRowDb): PosOrderRow => ({
 });
 
 /** The extra header fields of the order detail. */
-const ORDER_DETAIL_SELECT = `${ORDER_ROW_SELECT}, o.pos_table_id, o.pos_counter_id, o.customer_phone, o.delivery_address, o.taken_by,
+const ORDER_DETAIL_SELECT = `${ORDER_ROW_SELECT}, o.pos_table_id, o.pos_counter_id, o.customer_phone, o.delivery_address,
+  o.kitchen_remark, o.bill_remark, o.taken_by,
   tu.display_name AS taken_by_name, du.display_name AS done_by_name, o.last_batch_no,
   (SELECT jsonb_build_object('id', b.id, 'bill_number', b.bill_number, 'total', b.total::text, 'paid_at', ${ts('b.paid_at')})
      FROM pos_bill b WHERE b.order_id = o.id) AS bill,
@@ -105,7 +106,8 @@ export async function readOrder(db: Db, branchId: string, id: string): Promise<P
   const handover = header.rider_id ? (await readHandoversOfOrders(db, [id]))[0] ?? null : null;
   return {
     ...toOrderRow(header), pos_table_id: header.pos_table_id, pos_counter_id: header.pos_counter_id, customer_phone: header.customer_phone,
-    delivery_address: header.delivery_address, taken_by: header.taken_by, taken_by_name: header.taken_by_name, done_by_name: header.done_by_name,
+    delivery_address: header.delivery_address, kitchen_remark: header.kitchen_remark, bill_remark: header.bill_remark,
+    taken_by: header.taken_by, taken_by_name: header.taken_by_name, done_by_name: header.done_by_name,
     last_batch_no: header.last_batch_no, lines, tickets, bill: header.bill, credit_request: creditRequest,
     delivery_area: header.delivery_area, area_delivery_charge: header.area_delivery_charge, delivery_charge: header.delivery_charge,
     delivery_charge_changes: header.delivery_charge_changes, rider_handover: handover ? brief(handover) : null,
@@ -125,11 +127,11 @@ export async function readOrderRow(db: Db, id: string): Promise<PosOrderRow> {
 
 /**
  * The department ticket card (6.11 reference statement): token, order type and
- * table (Mahir 1.4: + waiter name and covers); lines with size, deal and part, add-on names and instruction; no price,
- * no customer name, phone or address.
+ * table (Mahir 1.4: + waiter name and covers; Mahir 1.5: + the order's kitchen remark, never the bill remark); lines
+ * with size, deal and part, add-on names and instruction; no price, no customer name, phone or address.
  */
 const CARD_SELECT = `SELECT t.id, o.id AS order_id, o.order_number::text AS order_number, o.token_no, o.order_type, o.order_reference,
-  tb.name AS table_name, w.name AS waiter_name, o.covers::int AS covers,
+  tb.name AS table_name, w.name AS waiter_name, o.covers::int AS covers, o.kitchen_remark,
   t.department_id, d.name AS department_name, t.batch_no, t.status, o.kitchen_status = 'DONE' AS order_done,
   ${ts('t.created_at')} AS sent_at, ${ts('t.ready_at')} AS ready_at,
   (SELECT jsonb_agg(jsonb_build_object(
@@ -163,7 +165,8 @@ LEFT JOIN pos_waiter w ON w.id = o.waiter_id`;
 interface CardDb extends Omit<KdsTicket, 'order_number' | 'lines'> { order_number: string; lines: KdsTicketLine[] | null }
 const toCard = (row: CardDb): KdsTicket => ({
   id: row.id, order_id: row.order_id, order_number: Number(row.order_number), token_no: row.token_no, order_type: row.order_type,
-  order_reference: row.order_reference, table_name: row.table_name, waiter_name: row.waiter_name, covers: row.covers, department_id: row.department_id, department_name: row.department_name, batch_no: row.batch_no,
+  order_reference: row.order_reference, table_name: row.table_name, waiter_name: row.waiter_name, covers: row.covers,
+  kitchen_remark: row.kitchen_remark, department_id: row.department_id, department_name: row.department_name, batch_no: row.batch_no,
   status: row.status, order_done: row.order_done, sent_at: row.sent_at, ready_at: row.ready_at, cancel_alert: row.cancel_alert,
   lines: row.lines ?? [], live_version: row.live_version,
 });

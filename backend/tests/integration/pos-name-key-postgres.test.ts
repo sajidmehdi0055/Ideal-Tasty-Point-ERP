@@ -122,8 +122,8 @@ describe('look-alike names already in the database (MINOR-5)', () => {
     expect((await h.admin.query(embedded('scripts/pre-update-check.sql'))).rows).toEqual([]);
     await runAuthoritativeMigrate(connectionString, h.schema);
     // The eight POS-1 name indexes, since POS-3 pos_payment_method_name_key_unique, since POS-4 the area and rider ones (16 item 6),
-    // since Mahir 1.4 the waiter one.
-    expect(await indexes()).toBe(12);
+    // since Mahir 1.4 the waiter one, since Mahir 1.5 the ready-note one.
+    expect(await indexes()).toBe(13);
     expect(grill.name).toBe(base);
   }, 120_000);
 });
