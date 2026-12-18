@@ -500,7 +500,7 @@ GRANT EXECUTE ON FUNCTION inventory_item_in_transit(uuid) TO :"runtime_role";
 -- docs/engineering/mahir-3.3-addons-studio-contract.md D-1, 3). An add-on
 -- group's min / max rule is an editable column (menu.manage; audited).
 GRANT INSERT (min_select, max_select), UPDATE (min_select, max_select) ON menu_addon_group TO :"runtime_role";
--- Mahir parity slice 3.4 (migration 202612310070_menu_food_timing,
+-- Mahir parity slice 3.4 (migration 202612310090_menu_food_timing,
 -- docs/engineering/mahir-3.4-food-timing-contract.md D-1, D-4, 3). A category's
 -- or item's selling days and hours are editable columns (menu.manage; audited).
 GRANT INSERT (sell_days, sell_from, sell_to), UPDATE (sell_days, sell_from, sell_to) ON menu_category, menu_item TO :"runtime_role";

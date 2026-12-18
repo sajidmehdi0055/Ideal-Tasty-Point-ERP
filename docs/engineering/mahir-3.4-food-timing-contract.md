@@ -21,7 +21,7 @@ Prices and price history, add-ons, deal pricing, discounts, cancellations, payme
 
 ## 3. Migration
 
-`202612310070_menu_food_timing.sql`: the three columns on `menu_category` and on `menu_item` with CHECKs (all-or-none, days 1–127, whole minutes). Runtime grants: INSERT / UPDATE of the three columns on both tables. Down refuses (changes nothing) once any category or item has a timing; otherwise drops the columns and checks.
+`202612310090_menu_food_timing.sql`: the three columns on `menu_category` and on `menu_item` with CHECKs (all-or-none, days 1–127, whole minutes). Runtime grants: INSERT / UPDATE of the three columns on both tables. Down refuses (changes nothing) once any category or item has a timing; otherwise drops the columns and checks.
 
 ## 4. Tests
 
