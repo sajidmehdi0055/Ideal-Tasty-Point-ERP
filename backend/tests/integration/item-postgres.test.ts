@@ -112,6 +112,7 @@ describe('S-01 real PostgreSQL migration and persistence', () => {
       '202612300010_pos_rider_delivered',
       '202612300020_pos_market_delivery_unpaid_send',
       '202612310010_deal_option_extra',
+      '202612310020_addon_group_rules',
     ]);
     // Re-running the same authoritative command against an up-to-date schema
     // must be a genuine no-op: same migrations recorded, nothing duplicated.

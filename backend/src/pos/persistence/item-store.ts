@@ -178,6 +178,48 @@ async function insertLinks(client: PoolClient, branchId: string, itemId: string,
   );
 }
 
+/**
+ * The one link writer of an item's add-on groups (item form PUT …/addon-groups and, Mahir 3.3 D-2, the add-on
+ * studio's Save): inside a menu write, locks the item (404 / a deal 400), asks `wanted` for the new list from the
+ * current active list (in order), and makes the links exactly that list by difference (switched on / off, reordered,
+ * inserted; nothing deleted; a group newly offered must be active) with one ITEM audit row. False when nothing changed.
+ */
+export async function writeItemAddonGroups(client: PoolClient, auth: AuthContext, menuVersion: string, itemId: string,
+  wanted: (current: string[]) => string[]): Promise<boolean> {
+  const branch = auth.branchId;
+  const item = await lockItem(client, branch, itemId);
+  if (item.kind === 'DEAL') throw validationError(['addon_group_ids'], 'A deal offers no add-on groups (the items in its parts do)');
+  const links = (await client.query<{ id: string; addon_group_id: string; active: boolean; sort_order: number }>(
+    'SELECT id, addon_group_id, active, sort_order FROM menu_item_addon_group WHERE menu_item_id = $1 FOR UPDATE', [itemId],
+  )).rows;
+  const beforeIds = links.filter(link => link.active).sort((a, b) => a.sort_order - b.sort_order).map(link => link.addon_group_id);
+  const groupIds = wanted(beforeIds);
+  const byGroup = new Map(links.map(link => [link.addon_group_id, link]));
+  const keep = new Set(groupIds);
+  const switchedOn = new Set(groupIds.filter(groupId => !byGroup.get(groupId)?.active));
+  await checkAddonGroups(client, branch, groupIds, switchedOn);
+  const updates: { id: string; active: boolean; sortOrder: number }[] = [];
+  const inserts: { groupId: string; sortOrder: number }[] = [];
+  groupIds.forEach((groupId, index) => {
+    const link = byGroup.get(groupId);
+    if (!link) inserts.push({ groupId, sortOrder: index });
+    else if (!link.active || link.sort_order !== index) updates.push({ id: link.id, active: true, sortOrder: index });
+  });
+  for (const link of links) if (link.active && !keep.has(link.addon_group_id)) updates.push({ id: link.id, active: false, sortOrder: link.sort_order });
+  if (updates.length === 0 && inserts.length === 0) return false;
+  if (updates.length > 0) {
+    await client.query(
+      `UPDATE menu_item_addon_group l SET active = u.active, sort_order = u.sort_order
+       FROM unnest($1::uuid[], $2::boolean[], $3::int[]) AS u(id, active, sort_order) WHERE l.id = u.id`,
+      [updates.map(u => u.id), updates.map(u => u.active), updates.map(u => u.sortOrder)],
+    );
+  }
+  await insertLinks(client, branch, itemId, inserts);
+  await appendMenuAudit(client, auth, { entityType: 'ITEM', entityId: itemId, action: 'UPDATE', menuVersion,
+    before: { addon_group_ids: beforeIds }, after: { addon_group_ids: groupIds } });
+  return true;
+}
+
 /** A new part and its options; the price history entries of its options' extras above 0 (Mahir 3.2, D-3). */
 async function insertPart(client: PoolClient, branchId: string, dealId: string, part: DealPartInput, sortOrder: number): Promise<PriceHistoryEntry[]> {
   const partId = randomUUID();
@@ -400,37 +442,9 @@ export class ItemStore {
   /** PUT …/addon-groups: the item's links become exactly this list, in order (by difference; nothing is deleted). */
   async setAddonGroups(itemId: string, groupIds: string[], auth: AuthContext): Promise<Versioned<MenuItem>> {
     return menuWrite(this.pool, auth, async (client, menuVersion) => {
-      const branch = auth.branchId;
-      const item = await lockItem(client, branch, itemId);
-      if (item.kind === 'DEAL') throw validationError(['addon_group_ids'], 'A deal offers no add-on groups (the items in its parts do)');
-      const links = (await client.query<{ id: string; addon_group_id: string; active: boolean; sort_order: number }>(
-        'SELECT id, addon_group_id, active, sort_order FROM menu_item_addon_group WHERE menu_item_id = $1 FOR UPDATE', [itemId],
-      )).rows;
-      const byGroup = new Map(links.map(link => [link.addon_group_id, link]));
-      const wanted = new Set(groupIds);
-      const switchedOn = new Set(groupIds.filter(groupId => !byGroup.get(groupId)?.active));
-      await checkAddonGroups(client, branch, groupIds, switchedOn);
-      const updates: { id: string; active: boolean; sortOrder: number }[] = [];
-      const inserts: { groupId: string; sortOrder: number }[] = [];
-      groupIds.forEach((groupId, index) => {
-        const link = byGroup.get(groupId);
-        if (!link) inserts.push({ groupId, sortOrder: index });
-        else if (!link.active || link.sort_order !== index) updates.push({ id: link.id, active: true, sortOrder: index });
-      });
-      for (const link of links) if (link.active && !wanted.has(link.addon_group_id)) updates.push({ id: link.id, active: false, sortOrder: link.sort_order });
-      const beforeIds = links.filter(link => link.active).sort((a, b) => a.sort_order - b.sort_order).map(link => link.addon_group_id);
-      if (updates.length === 0 && inserts.length === 0) return new Unchanged((await loadItem(client, branch, itemId))!);
-      if (updates.length > 0) {
-        await client.query(
-          `UPDATE menu_item_addon_group l SET active = u.active, sort_order = u.sort_order
-           FROM unnest($1::uuid[], $2::boolean[], $3::int[]) AS u(id, active, sort_order) WHERE l.id = u.id`,
-          [updates.map(u => u.id), updates.map(u => u.active), updates.map(u => u.sortOrder)],
-        );
-      }
-      await insertLinks(client, branch, itemId, inserts);
-      await appendMenuAudit(client, auth, { entityType: 'ITEM', entityId: itemId, action: 'UPDATE', menuVersion,
-        before: { addon_group_ids: beforeIds }, after: { addon_group_ids: groupIds } });
-      return (await loadItem(client, branch, itemId))!;
+      const changed = await writeItemAddonGroups(client, auth, menuVersion, itemId, () => groupIds);
+      const item = (await loadItem(client, auth.branchId, itemId))!;
+      return changed ? item : new Unchanged(item);
     });
   }
 

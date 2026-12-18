@@ -1,7 +1,7 @@
 import type { AuthContext } from '../../auth/context.js';
 import type { Page } from '../../inventory/domain/paging.js';
 import type {
-  AddonGroupCreate, AddonGroupPatch, AddonInput, AddonPatch, CategoryCreate, CategoryOrder, CategoryPatch, CreateMenuItem, DealPartInput, ItemListQuery,
+  AddonGroupCreate, AddonGroupPatch, AddonGroupStudio, AddonInput, AddonPatch, CategoryCreate, CategoryOrder, CategoryPatch, CreateMenuItem, DealPartInput, ItemListQuery,
   ItemPatch, PriceChanges, PriceHistoryQuery, PriceListQuery, SetupCreate, SetupKind, SetupListQuery, SetupPatch, SizeInput, SizePatch,
 } from '../domain/schemas.js';
 import type {
@@ -49,6 +49,8 @@ export interface PosRepository {
   listAddonGroups(query: SetupListQuery, auth: AuthContext): Promise<Page<AddonGroupRow>>;
   createAddonGroup(input: AddonGroupCreate, auth: AuthContext): Promise<Versioned<AddonGroupRow>>;
   updateAddonGroup(id: string, patch: AddonGroupPatch, auth: AuthContext): Promise<Versioned<AddonGroupRow>>;
+  /** Mahir 3.3 (D-2): the add-on studio's Save (rule + the items that offer the group, one write). */
+  saveAddonGroupStudio(id: string, input: AddonGroupStudio, auth: AuthContext): Promise<Versioned<AddonGroupRow>>;
   addAddon(groupId: string, input: AddonInput, auth: AuthContext): Promise<Versioned<AddonGroupRow>>;
   updateAddon(groupId: string, addonId: string, patch: AddonPatch, auth: AuthContext): Promise<Versioned<AddonGroupRow>>;
 

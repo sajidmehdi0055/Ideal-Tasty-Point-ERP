@@ -471,3 +471,8 @@ GRANT UPDATE (delivered_by, delivered_request_key, delivered_request_hash) ON po
 -- price history takes the option as its third target. INSERT-only as before.
 GRANT INSERT (extra_price), UPDATE (extra_price) ON menu_deal_part_option TO :"runtime_role";
 GRANT INSERT (menu_deal_part_option_id) ON menu_price_history TO :"runtime_role";
+
+-- Mahir parity slice 3.3 (migration 202612310020_addon_group_rules,
+-- docs/engineering/mahir-3.3-addons-studio-contract.md D-1, 3). An add-on
+-- group's min / max rule is an editable column (menu.manage; audited).
+GRANT INSERT (min_select, max_select), UPDATE (min_select, max_select) ON menu_addon_group TO :"runtime_role";
