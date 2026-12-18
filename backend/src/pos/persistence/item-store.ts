@@ -8,7 +8,7 @@ import type { CreateMenuItem, DealPartInput, ItemListQuery, ItemPatch, SizeInput
 import type { DealPart, Kind, MenuItem, MenuItemRow, MenuSize, NotSellableReason, Versioned } from '../domain/types.js';
 import { appendMenuAudit } from './menu-audit.js';
 import {
-  checkAddonGroups, checkCategory, checkDepartment, checkOptionSizes, duplicateItemCode, duplicateItemName, duplicateSizeName,
+  checkAddonGroups, checkCategory, checkDepartment, checkOptionSizes, checkVariants, duplicateItemCode, duplicateItemName, duplicateSizeName,
   itemWithCode, itemWithName,
 } from './menu-references.js';
 import { menuWrite, Unchanged } from './menu-write.js';
@@ -50,7 +50,7 @@ const ITEM_ROW_FROM = `FROM menu_item i
 /** The detail of one item (MenuItem): every size, the active links, the active parts with their active options. */
 const ITEM_DETAIL_COLUMNS = `,
   (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'name_ur', s.name_ur, 'price', s.price::text,
-       'sort_order', s.sort_order, 'active', s.active,
+       'sort_order', s.sort_order, 'active', s.active, 'variant_id', s.variant_id,
        'used_in_deals', (SELECT count(*)::int FROM menu_deal_part_option o
                          JOIN menu_deal_part p ON p.id = o.deal_part_id AND p.active
                          JOIN menu_item di ON di.id = p.deal_item_id AND di.active
@@ -157,11 +157,13 @@ const headerSnapshot = (item: ItemHeader) => ({
 
 async function insertSizes(client: PoolClient, auth: AuthContext, itemId: string, sizes: (SizeInput & { sort_order: number })[]): Promise<void> {
   const ids = sizes.map(() => randomUUID());
+  await checkVariants(client, auth.branchId, sizes.flatMap(s => (s.variant_id ? [s.variant_id] : [])));
   await client.query(
-    `INSERT INTO menu_item_size (id, branch_id, menu_item_id, name, name_ur, price, sort_order)
-     SELECT s.id, $1::text, $2::uuid, s.name, s.name_ur, s.price, s.sort_order
-     FROM unnest($3::uuid[], $4::text[], $5::text[], $6::numeric[], $7::int[]) AS s(id, name, name_ur, price, sort_order)`,
-    [auth.branchId, itemId, ids, sizes.map(s => s.name), sizes.map(s => s.name_ur ?? null), sizes.map(s => s.price), sizes.map(s => s.sort_order)],
+    `INSERT INTO menu_item_size (id, branch_id, menu_item_id, name, name_ur, price, sort_order, variant_id)
+     SELECT s.id, $1::text, $2::uuid, s.name, s.name_ur, s.price, s.sort_order, s.variant_id
+     FROM unnest($3::uuid[], $4::text[], $5::text[], $6::numeric[], $7::int[], $8::uuid[]) AS s(id, name, name_ur, price, sort_order, variant_id)`,
+    [auth.branchId, itemId, ids, sizes.map(s => s.name), sizes.map(s => s.name_ur ?? null), sizes.map(s => s.price), sizes.map(s => s.sort_order),
+      sizes.map(s => s.variant_id ?? null)],
   );
   await appendPriceHistory(client, auth, sizes.map((size, i) => ({ target: 'SIZE', id: ids[i]!, oldPrice: null, newPrice: size.price })));
 }
@@ -313,13 +315,14 @@ export class ItemStore {
         'SELECT id FROM menu_item_size WHERE menu_item_id = $1 AND pos_name_key(name) = pos_name_key($2)', [itemId, input.name],
       )).rows[0];
       if (same) throw duplicateSizeName(same.id);
+      if (input.variant_id) await checkVariants(client, branch, [input.variant_id]);
       const sizeId = randomUUID();
       // Without sort_order a new size goes last.
       await client.query(
-        `INSERT INTO menu_item_size (id, branch_id, menu_item_id, name, name_ur, price, sort_order)
+        `INSERT INTO menu_item_size (id, branch_id, menu_item_id, name, name_ur, price, sort_order, variant_id)
          VALUES ($1, $2, $3, $4, $5, $6,
-                 COALESCE($7::int, (SELECT LEAST(COALESCE(max(sort_order) + 1, 0), 9999) FROM menu_item_size WHERE menu_item_id = $3)))`,
-        [sizeId, branch, itemId, input.name, input.name_ur ?? null, input.price, input.sort_order ?? null],
+                 COALESCE($7::int, (SELECT LEAST(COALESCE(max(sort_order) + 1, 0), 9999) FROM menu_item_size WHERE menu_item_id = $3)), $8)`,
+        [sizeId, branch, itemId, input.name, input.name_ur ?? null, input.price, input.sort_order ?? null, input.variant_id ?? null],
       );
       await appendPriceHistory(client, auth, [{ target: 'SIZE', id: sizeId, oldPrice: null, newPrice: input.price }]);
       const loaded = (await loadItem(client, branch, itemId))!;
@@ -335,7 +338,7 @@ export class ItemStore {
       const branch = auth.branchId;
       const item = await lockItem(client, branch, itemId);
       const current = (await client.query<SizeRecord>(
-        `SELECT id, name, name_ur, price::text AS price, sort_order, active FROM menu_item_size
+        `SELECT id, name, name_ur, price::text AS price, sort_order, active, variant_id FROM menu_item_size
          WHERE id = $1 AND menu_item_id = $2 AND branch_id = $3 FOR UPDATE`, [sizeId, itemId, branch],
       )).rows[0];
       if (!current) throw sizeNotFound();
@@ -345,6 +348,7 @@ export class ItemStore {
         name_ur: patch.name_ur === undefined ? current.name_ur : patch.name_ur,
         sort_order: patch.sort_order ?? current.sort_order,
         active: patch.active ?? current.active,
+        variant_id: patch.variant_id === undefined ? current.variant_id : patch.variant_id,
       };
       if (JSON.stringify(sizeSnapshot(current)) === JSON.stringify(sizeSnapshot(next))) return new Unchanged((await loadItem(client, branch, itemId))!);
       if (current.active && !next.active) {
@@ -360,8 +364,14 @@ export class ItemStore {
         )).rows[0];
         if (same) throw duplicateSizeName(same.id);
       }
-      await client.query('UPDATE menu_item_size SET name = $2, name_ur = $3, sort_order = $4, active = $5 WHERE id = $1',
-        [sizeId, next.name, next.name_ur, next.sort_order, next.active]);
+      // Mahir 3.1 (D-3): a new or changed link needs an active variant of the branch (unlinking needs nothing);
+      // a deal's one size is never linked (review MINOR 1: link-by-name and items using skip deals too).
+      if (next.variant_id !== null && next.variant_id !== current.variant_id) {
+        if (item.kind === 'DEAL') throw validationError(['variant_id'], 'A deal\'s size is not linked to a variant');
+        await checkVariants(client, branch, [next.variant_id]);
+      }
+      await client.query('UPDATE menu_item_size SET name = $2, name_ur = $3, sort_order = $4, active = $5, variant_id = $6 WHERE id = $1',
+        [sizeId, next.name, next.name_ur, next.sort_order, next.active, next.variant_id]);
       await appendMenuAudit(client, auth, { entityType: 'SIZE', entityId: sizeId, action: 'UPDATE', menuVersion,
         before: sizeSnapshot(current), after: sizeSnapshot(next) });
       return (await loadItem(client, branch, itemId))!;
@@ -493,8 +503,9 @@ export class ItemStore {
   }
 }
 
-interface SizeRecord { id: string; name: string; name_ur: string | null; price: string; sort_order: number; active: boolean }
+interface SizeRecord { id: string; name: string; name_ur: string | null; price: string; sort_order: number; active: boolean; variant_id: string | null }
 
 const sizeSnapshot = (size: SizeRecord | MenuSize) => ({
   id: size.id, name: size.name, name_ur: size.name_ur, price: size.price, sort_order: size.sort_order, active: size.active,
+  variant_id: size.variant_id,
 });

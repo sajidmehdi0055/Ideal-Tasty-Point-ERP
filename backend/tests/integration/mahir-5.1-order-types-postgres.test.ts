@@ -220,6 +220,6 @@ describe('migration Down (contract 2)', () => {
     await expect(runAuthoritativeMigrateDown(process.env.TEST_DATABASE_URL!, h.schema)).rejects.toThrow(/Rollback of slice 5\.1 refused/);
     expect(await h.count('SELECT count(*) AS n FROM menu_recipe_line WHERE order_types IS NOT NULL')).toBe(limited);
     expect((await h.admin.query(`SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 1`)).rows[0].name)
-      .toBe('202612280010_inventory_recipe_line_order_types');
+      .toBe('202612290010_inventory_recipe_line_order_types');
   }, 60_000);
 });

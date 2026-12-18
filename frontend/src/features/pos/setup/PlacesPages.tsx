@@ -19,10 +19,12 @@ import {
 } from '../../../design-system/components';
 import { useCan } from '../../../lib/auth';
 import { upsertRow, useDebouncedValue, usePagedList } from '../../../lib/paging';
+import { PlusIcon } from '../../../design-system/icons';
 import { createPlace, getPosStart, listPlaces, updatePlace, updatePosSettings, type PlaceKind } from '../api';
 import { describePosError } from '../messages';
-import type { DepartmentRow, ReadyNoteRow, SetupRow } from '../types';
+import type { DepartmentRow, ReadyNoteRow, SetupRow, VariantRow } from '../types';
 import { ConfirmSwitchOffDialog, NameFormDialog, type NameFormValues } from './dialogs';
+import { LinkSizesByNameButton } from './LinkSizesByName';
 import { LinkLocationDialog, StockLocationCell, useStockLocations } from './DepartmentLocation';
 import { plural } from '../../../lib/format';
 import { ErrorBanner, OnOffBadge, PosSetupScreen, UrduText } from './shared';
@@ -30,7 +32,7 @@ import { useMenuVersion } from './use-menu-version';
 
 /**
  * Departments, POS counters, tables (docs/engineering/pos-1-contract.md 8.2) and
- * waiters (Mahir 1.4) and ready notes (Mahir 1.5, with an Urdu text):
+ * waiters (Mahir 1.4), ready notes (Mahir 1.5, with an Urdu text) and variants (Mahir 3.1, Urdu name, letter, items using):
  * one shared list — name, order, active badge (departments also "n items");
  * create / rename / order / switch on-off in a dialog. Nothing is deleted.
  */
@@ -45,8 +47,16 @@ interface PlaceConfig {
   emptyMessage: string;
   maxName: number;
   view: readonly string[];
-  /** Mahir 1.5 (F-1): the list keeps an optional Urdu text (ready notes only). */
+  /** Who may add / edit / switch on-off (default `pos.setup`; variants: `menu.manage`, contract D-2). */
+  manage?: string;
+  /** Mahir 1.5 (F-1): the list keeps an optional Urdu text (ready notes, variants). */
   withUrdu?: boolean;
+  /** Mahir 3.1 (D-1, D-5): variants: a letter, the "Items using" count and the design's columns (Order · Name · Urdu · Letter · Items using · Status). */
+  variant?: boolean;
+  /** The create button's text (default "Add {one}"). */
+  addLabel?: string;
+  /** A short line under the toolbar (variants: "never deleted"). */
+  note?: string;
 }
 
 const CONFIG: Record<PlaceKind, PlaceConfig> = {
@@ -98,6 +108,21 @@ const CONFIG: Record<PlaceKind, PlaceConfig> = {
     view: ['pos.setup'],
     withUrdu: true,
   },
+  // Mahir 3.1 (contract D-1, D-2, D-5): size names of the menu; view menu.view, changes menu.manage.
+  variants: {
+    title: 'Variants',
+    one: 'variant',
+    description: 'Size names for menu items (Small, Medium, Large …). In an item, “Add size from variants” copies the name and the Urdu name into a new size.',
+    emptyTitle: 'No variants yet',
+    emptyMessage: 'No variants yet — add Small, Medium, Large …',
+    maxName: 40,
+    view: ['menu.view'],
+    manage: 'menu.manage',
+    withUrdu: true,
+    variant: true,
+    addLabel: 'New variant',
+    note: 'Variants are never deleted — switch one off instead. Renaming a variant does not rename the sizes made from it.',
+  },
 };
 
 type ActiveFilter = 'all' | 'active' | 'off';
@@ -111,11 +136,15 @@ export function activeQuery(filter: ActiveFilter): boolean | undefined {
   return filter === 'all' ? undefined : filter === 'active';
 }
 
-type Row = SetupRow | DepartmentRow | ReadyNoteRow;
+type Row = SetupRow | DepartmentRow | ReadyNoteRow | VariantRow;
 
 /** Mahir 1.5: the Urdu text of a ready-note row (other rows have none). */
 function urduOf(row: Row): string | null {
   return 'name_ur' in row ? row.name_ur : null;
+}
+/** Mahir 3.1: the letter of a variant row (other rows have none). */
+function letterOf(row: Row): string | null {
+  return 'letter' in row ? row.letter : null;
 }
 type Dialog = { kind: 'create' } | { kind: 'edit'; row: Row } | { kind: 'off'; row: DepartmentRow } | { kind: 'location'; row: DepartmentRow };
 
@@ -133,6 +162,9 @@ export function PosWaitersPage() {
 }
 export function PosReadyNotesPage() {
   return <PlacesScreen kind="ready-notes" />;
+}
+export function PosVariantsPage() {
+  return <PlacesScreen kind="variants" />;
 }
 
 function PlacesScreen({ kind }: { kind: PlaceKind }) {
@@ -242,7 +274,7 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
   const config = CONFIG[kind];
   const can = useCan();
   const toast = useToast();
-  const canManage = can('pos.setup');
+  const canManage = can(config.manage ?? 'pos.setup');
   const [search, setSearch] = useState('');
   const [active, setActive] = useState<ActiveFilter>('all');
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -256,7 +288,7 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
   // Departments are part of the selling menu: their answers carry X-Menu-Version (6.3).
   const reload = useRef<() => void>(() => undefined);
   const version = useMenuVersion(() => {
-    if (kind === 'departments') reload.current();
+    if (kind === 'departments' || kind === 'variants') reload.current();
   });
   const query = { search: applied, active: activeQuery(active) };
   const list = usePagedList<Row>(
@@ -286,6 +318,7 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
       const { data, menuVersion } = await createPlace<Row>(kind, {
         name: values.name,
         ...(config.withUrdu && values.name_ur !== null ? { name_ur: values.name_ur } : {}),
+        ...(config.variant && values.letter ? { letter: values.letter } : {}),
         sort_order: values.sort_order,
       });
       applySaved(data, menuVersion);
@@ -295,6 +328,7 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
       const patch = {
         ...(values.name !== row.name ? { name: values.name } : {}),
         ...(config.withUrdu && values.name_ur !== urduOf(row) ? { name_ur: values.name_ur } : {}),
+        ...(config.variant && (values.letter ?? null) !== letterOf(row) ? { letter: values.letter ?? null } : {}),
         ...(values.sort_order !== row.sort_order ? { sort_order: values.sort_order } : {}),
       };
       if (Object.keys(patch).length > 0) {
@@ -329,6 +363,13 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
   }
 
   const more = state.status === 'live' && state.nextCursor ? state.more : null;
+  const addLabel = config.addLabel ?? `Add ${config.one}`;
+  const addButton = (
+    <Button onClick={() => setDialog({ kind: 'create' })}>
+      {config.addLabel ? <PlusIcon className="h-4 w-4" /> : null}
+      {addLabel}
+    </Button>
+  );
   let body;
   if (state.status === 'loading') body = <LoadingState label={`Loading ${config.title.toLowerCase()}…`} rows={4} />;
   else if (state.status === 'error') body = <ErrorState title={`Couldn't load ${config.title.toLowerCase()}`} message={state.message} onRetry={list.retry} />;
@@ -337,11 +378,13 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
       <EmptyState
         title={config.emptyTitle}
         message={config.emptyMessage}
-        action={canManage ? <Button onClick={() => setDialog({ kind: 'create' })}>Add {config.one}</Button> : undefined}
+        action={canManage ? addButton : undefined}
       />
     );
   } else if (rows.length === 0) {
     body = <p className="px-4 py-10 text-center text-[13px] text-ink-muted">Nothing matches your search or filter.</p>;
+  } else if (config.variant) {
+    body = <VariantTable rows={rows as VariantRow[]} canManage={canManage} busyId={busyId} onEdit={row => setDialog({ kind: 'edit', row })} onSwitch={(row, next) => (next ? void setActiveFlag(row, true) : switchOff(row))} />;
   } else {
     body = (
       <Table>
@@ -413,7 +456,14 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
       <PageIntro
         title={config.title}
         description={config.description}
-        actions={canManage && state.status === 'live' && (rows.length > 0 || filtered) ? <Button onClick={() => setDialog({ kind: 'create' })}>Add {config.one}</Button> : undefined}
+        actions={
+          canManage && state.status === 'live' && (rows.length > 0 || filtered) ? (
+            <div className="flex flex-wrap gap-2">
+              {config.variant ? <LinkSizesByNameButton onLinked={menuVersion => { version.note(menuVersion); list.retry(); }} /> : null}
+              {addButton}
+            </div>
+          ) : undefined
+        }
       />
       <div className="flex flex-wrap items-end gap-3">
         <SearchField
@@ -428,6 +478,7 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
           <Select label="Show" options={ACTIVE_OPTIONS} value={active} onChange={event => setActive(event.target.value as ActiveFilter)} />
         </div>
       </div>
+      {config.note ? <p className="text-[12.5px] text-ink-muted">{config.note}</p> : null}
       <ErrorBanner>{rowError}</ErrorBanner>
       {body}
       {more && rows.length > 0 ? <LoadMore noun={config.title.toLowerCase()} state={more} onLoadMore={list.loadMore} /> : null}
@@ -437,8 +488,9 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
           title={dialog.kind === 'create' ? `New ${config.one}` : `Edit ${dialog.row.name}`}
           maxName={config.maxName}
           withUrdu={config.withUrdu === true}
-          initial={dialog.kind === 'edit' ? { ...dialog.row, name_ur: urduOf(dialog.row) } : undefined}
-          submitLabel={dialog.kind === 'create' ? `Add ${config.one}` : 'Save'}
+          withLetter={config.variant === true}
+          initial={dialog.kind === 'edit' ? { ...dialog.row, name_ur: urduOf(dialog.row), letter: letterOf(dialog.row) } : undefined}
+          submitLabel={dialog.kind === 'create' ? addLabel.replace(/^New /, 'Add ') : 'Save'}
           onSubmit={save}
           onOpenExisting={(_id, name) => {
             // The existing record may be switched off: show it whatever its state.
@@ -483,5 +535,68 @@ function PlacesList({ kind }: { kind: PlaceKind }) {
         />
       ) : null}
     </div>
+  );
+}
+
+/** Mahir 3.1 (approved design): Order · Name · Urdu · Letter · Items using · Status (· actions). */
+function VariantTable({
+  rows,
+  canManage,
+  busyId,
+  onEdit,
+  onSwitch,
+}: {
+  rows: VariantRow[];
+  canManage: boolean;
+  busyId: string | undefined;
+  onEdit: (row: VariantRow) => void;
+  onSwitch: (row: VariantRow, next: boolean) => void;
+}) {
+  return (
+    <Table>
+      <TableHead>
+        <TableRow>
+          <TableHeaderCell className="w-20 text-right">Order</TableHeaderCell>
+          <TableHeaderCell>Name</TableHeaderCell>
+          <TableHeaderCell>Urdu</TableHeaderCell>
+          <TableHeaderCell className="w-20">Letter</TableHeaderCell>
+          <TableHeaderCell className="w-28 text-right">Items using</TableHeaderCell>
+          <TableHeaderCell className="w-28">Status</TableHeaderCell>
+          {canManage ? <TableHeaderCell className="w-56 text-right">Actions</TableHeaderCell> : null}
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {rows.map(row => (
+          <tr key={row.id} data-testid={`place-row-${row.id}`}>
+            <TableCell className="text-right tabular-nums">{row.sort_order}</TableCell>
+            <TableCell className="font-semibold">{row.name}</TableCell>
+            <TableCell>{row.name_ur ? <UrduText>{row.name_ur}</UrduText> : <span className="text-ink-muted">—</span>}</TableCell>
+            <TableCell className="font-mono">{row.letter ?? <span className="font-sans text-ink-muted">—</span>}</TableCell>
+            <TableCell className="text-right tabular-nums">{plural(row.items_using, 'item', 'items')}</TableCell>
+            <TableCell>
+              <OnOffBadge active={row.active} />
+            </TableCell>
+            {canManage ? (
+              <TableCell className="text-right">
+                <div className="flex justify-end gap-2">
+                  <Button size="xs" variant="secondary" onClick={() => onEdit(row)} aria-label={`Edit ${row.name}`}>
+                    Edit
+                  </Button>
+                  {row.active ? (
+                    <Button size="xs" variant="danger-text" loading={busyId === row.id} onClick={() => onSwitch(row, false)} aria-label={`Switch off ${row.name}`}>
+                      Switch off
+                    </Button>
+                  ) : (
+                    <Button size="xs" variant="secondary" loading={busyId === row.id} onClick={() => onSwitch(row, true)} aria-label={`Switch on ${row.name}`}>
+                      Switch on
+                    </Button>
+                  )}
+                </div>
+              </TableCell>
+            ) : null}
+          </tr>
+        ))}
+      </TableBody>
+    </Table>
   );
 }

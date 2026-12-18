@@ -40,7 +40,7 @@ describe('POS setup navigation (contract 8.1, 10.3)', () => {
 
   it('the tab bar shows only the tabs the user may see, in order; Import menu only with data.import', () => {
     const view = renderWithAuth(<PosSetupTabs />, { role: 'OWNER', route: '/pos-setup/menu' });
-    expect(tabsOf()).toEqual(['Menu', 'Deals', 'Add-ons', 'Prices', 'Departments', 'Counters', 'Tables', 'Waiters', 'Ready notes', 'Preview']);
+    expect(tabsOf()).toEqual(['Menu', 'Deals', 'Add-ons', 'Variants', 'Prices', 'Departments', 'Counters', 'Tables', 'Waiters', 'Ready notes', 'Preview']);
     expect(screen.getByRole('link', { name: 'Import menu' })).toHaveAttribute('href', '/admin/import');
     view.unmount();
 
@@ -50,7 +50,7 @@ describe('POS setup navigation (contract 8.1, 10.3)', () => {
 
   it('menu.view only: no counters / tables tabs; pos.setup only: departments, counters, tables', () => {
     const first = renderWithAuth(<PosSetupTabs />, { permissions: ['menu.view'], route: '/pos-setup/menu' });
-    expect(tabsOf()).toEqual(['Menu', 'Deals', 'Add-ons', 'Prices', 'Departments', 'Preview']);
+    expect(tabsOf()).toEqual(['Menu', 'Deals', 'Add-ons', 'Variants', 'Prices', 'Departments', 'Preview']);
     first.unmount();
     renderWithAuth(<PosSetupTabs />, { permissions: ['pos.setup'], route: '/pos-setup/departments' });
     expect(tabsOf()).toEqual(['Departments', 'Counters', 'Tables', 'Waiters', 'Ready notes']);

@@ -71,6 +71,7 @@ const POS_TAB_TITLES: Record<string, string> = {
   tables: 'Tables',
   waiters: 'Waiters',
   'ready-notes': 'Ready notes',
+  variants: 'Variants',
   preview: 'Preview',
 };
 

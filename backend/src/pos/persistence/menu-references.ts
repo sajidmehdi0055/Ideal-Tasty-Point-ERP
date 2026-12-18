@@ -21,6 +21,23 @@ export async function checkDepartment(db: Db, branchId: string, id: string): Pro
   if (!row.active) throw new AppError(409, 'DEPARTMENT_INACTIVE', 'This department is switched off; switch it on or choose another', { ids: [id] });
 }
 
+/**
+ * Mahir 3.1 (D-3): the variants sizes are newly linked to: each a variant of the branch (404 MENU_VARIANT_NOT_FOUND
+ * with `ids`) and active (409 MENU_VARIANT_INACTIVE with `ids`). The trigger menu_item_size_active_refs is the backstop.
+ */
+export async function checkVariants(db: Db, branchId: string, ids: readonly string[]): Promise<void> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return;
+  const rows = (await db.query<{ id: string; active: boolean }>(
+    'SELECT id, active FROM menu_variant WHERE branch_id = $1 AND id = ANY($2::uuid[])', [branchId, unique],
+  )).rows;
+  const found = new Map(rows.map(row => [row.id, row.active]));
+  const missing = unique.filter(id => !found.has(id));
+  if (missing.length > 0) throw new AppError(404, 'MENU_VARIANT_NOT_FOUND', 'Variant not found', { ids: missing });
+  const inactive = unique.filter(id => !found.get(id));
+  if (inactive.length > 0) throw new AppError(409, 'MENU_VARIANT_INACTIVE', 'This variant is switched off; switch it on or choose another', { ids: inactive });
+}
+
 /** `ids` must exist in the branch; those in `mustBeActive` must be active. */
 export async function checkAddonGroups(db: Db, branchId: string, ids: readonly string[], mustBeActive: ReadonlySet<string>): Promise<void> {
   if (ids.length === 0) return;

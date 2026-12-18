@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 
-export type MenuAuditEntity = 'DEPARTMENT' | 'COUNTER' | 'TABLE' | 'WAITER' | 'READY_NOTE' | 'CATEGORY' | 'ITEM' | 'SIZE' | 'ADDON_GROUP' | 'ADDON' | 'PRICES' | 'IMPORT';
+export type MenuAuditEntity = 'DEPARTMENT' | 'COUNTER' | 'TABLE' | 'WAITER' | 'READY_NOTE' | 'CATEGORY' | 'ITEM' | 'SIZE' | 'ADDON_GROUP' | 'ADDON' | 'PRICES' | 'IMPORT'
+  /** Mahir 3.1: a variant; the one-row bulk writes "link sizes by name" and the category drag order (no entity id). */
+  | 'VARIANT' | 'SIZE_LINK' | 'CATEGORY_ORDER';
 export type MenuAuditAction = 'CREATE' | 'UPDATE' | 'PRICE_CHANGE' | 'IMPORT';
 
 /**
