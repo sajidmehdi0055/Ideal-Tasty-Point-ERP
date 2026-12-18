@@ -21,13 +21,17 @@ const TEXT: Record<string, string> = {
   NOT_YOUR_CHANGE: 'Only the person who proposed this change can withdraw it.',
   ALREADY_DECIDED: 'This change was already decided.',
   IDEMPOTENCY_CONFLICT: 'This save was already sent with other lines. Reload the recipe and save again.',
+  // Mahir 5.3 batch recipes (mahir-5.3-batch-recipe-contract.md 3).
+  BATCH_ITEM_NOT_WIP: 'A batch recipe is only for a WIP / semi-finished item.',
+  ITEM_INACTIVE: 'This WIP item is switched off, so its batch recipe cannot change.',
+  RECIPE_CYCLE: 'A line uses this batch item itself (directly or through another batch recipe) — a recipe cannot contain itself.',
 };
 
-export function describeRecipeError(error: unknown): string {
+export function describeRecipeError(error: unknown, batch = false): string {
   if (!(error instanceof ApiError)) return 'Something went wrong.';
   if (error.code === 'NETWORK_ERROR') return error.message;
   if (error.status === 401) return 'Not signed in — your session has ended. Sign in again.';
-  const known = TEXT[error.code];
+  const known = batch && error.code === 'RECIPE_TARGET_NOT_FOUND' ? 'This WIP item no longer exists in your branch.' : TEXT[error.code];
   if (known) return `${known} ${codeSuffix(error)}`;
   if (error.status === 403) return NO_PERMISSION_MESSAGE;
   if (error.code === 'VALIDATION_ERROR') {
@@ -37,9 +41,14 @@ export function describeRecipeError(error: unknown): string {
   return `${error.message} ${codeSuffix(error)}`;
 }
 
-/** "Tikka Pizza · Large" */
+/** "Tikka Pizza · Large"; a batch recipe: "Biryani rice · Batch recipe" (Mahir 5.3). */
 export function targetTitle(target: RecipeTarget): string {
-  return `${target.item_name} · ${target.name}`;
+  return `${target.item_name} · ${target.kind === 'BATCH' ? 'Batch recipe' : target.name}`;
+}
+
+/** Where the editor of a target lives. */
+export function editorPath(target: Pick<RecipeTarget, 'kind' | 'id'>): string {
+  return `${target.kind === 'BATCH' ? '/stock/batch-recipes' : '/stock/recipes'}/${encodeURIComponent(target.id)}`;
 }
 
 export function roleLabel(role: string): string {

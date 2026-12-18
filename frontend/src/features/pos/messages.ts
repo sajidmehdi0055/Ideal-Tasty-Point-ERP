@@ -1,5 +1,6 @@
 import { ApiError, codeSuffix } from '../../lib/api-client';
 import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
+import { MONTHS } from '../../lib/format';
 import { formatMoney } from './money';
 
 /**
@@ -15,6 +16,8 @@ const NOT_FOUND: Record<string, string> = {
   MENU_CATEGORY_NOT_FOUND: 'This menu category no longer exists for your branch.',
   MENU_ITEM_NOT_FOUND: 'This menu item or deal no longer exists for your branch.',
   MENU_SIZE_NOT_FOUND: 'This size no longer exists on the item.',
+  // Mahir 3.1 (mahir-3.1-variants-categories-contract.md).
+  MENU_VARIANT_NOT_FOUND: 'This variant no longer exists for your branch.',
   ADDON_GROUP_NOT_FOUND: 'This add-on group no longer exists for your branch.',
   ADDON_NOT_FOUND: 'This add-on no longer exists in its group.',
   PRICE_TARGET_NOT_FOUND: 'One of the prices you changed belongs to a size or add-on that no longer exists.',
@@ -64,6 +67,9 @@ const DUPLICATE: Record<string, string> = {
   DUPLICATE_WAITER_NAME: 'Is naam ka waiter pehle se hai',
   // Mahir 1.5 (contract 5.5): its own Roman Urdu text in READY_NOTE_TEXT.
   DUPLICATE_READY_NOTE_NAME: 'Yeh note pehle se list mein hai',
+  // Mahir 3.1 (D-1): a variant name, or a letter, used by another variant of the branch.
+  DUPLICATE_VARIANT_NAME: 'A variant with this name already exists',
+  DUPLICATE_VARIANT_LETTER: 'Another variant already has this letter',
 };
 
 /** Mahir 1.4 (mahir-1.4-waiter-covers-contract.md 5.5): the Counter's Roman Urdu messages of the waiter codes. */
@@ -139,7 +145,6 @@ export const HOLD_TEXT = {
   cancel: 'Cancel',
   close: 'Band karein',
   loadError: 'Hold orders nahi khul sake.',
-  retry: 'Dobara koshish',
   addingRefused: 'Pehle yeh order bhejein ya Clear karein',
   held: 'Order hold par chala gaya · naya order shuru karein',
   holdFailed: 'Order hold nahi hua',
@@ -164,6 +169,7 @@ const INACTIVE: Record<string, string> = {
   DEPARTMENT_INACTIVE: 'The chosen department is switched off. Choose an active department, or switch it on first.',
   MENU_CATEGORY_INACTIVE: 'The chosen category is switched off. Choose an active category, or switch it on first.',
   ADDON_GROUP_INACTIVE: 'An add-on group you chose is switched off. Choose active groups only, or switch it on first.',
+  MENU_VARIANT_INACTIVE: 'The chosen variant is switched off. Choose an active variant, or switch it on under Variants first.',
   MENU_SIZE_INACTIVE: 'A deal option you chose is a switched-off size (or its item is switched off). Choose an active one.',
   COUNTER_INACTIVE: 'This POS counter was switched off. Choose another counter for this device.',
   TABLE_INACTIVE: 'This table was switched off. Choose another table.',
@@ -188,6 +194,9 @@ export function existingIdOf(error: unknown): string | null {
 }
 
 /** One message for any failed POS-1 read or save. */
+/** Mahir 2.3: the order lists take a time range of at most 31 days (the server's ORDER_LIST_MAX_RANGE_DAYS). */
+export const ORDER_RANGE_MESSAGE = 'Pick a From time before the To time, at most 31 days apart.';
+
 export function describePosError(error: unknown): string {
   if (!(error instanceof ApiError)) return 'Something went wrong.';
   const suffix = codeSuffix(error);
@@ -207,6 +216,14 @@ export function describePosError(error: unknown): string {
   if (readyNote) return `${readyNote} ${suffix}`;
   const remarkPath = error.issues?.[0]?.path;
   if (error.code === 'VALIDATION_ERROR' && (remarkPath?.includes('kitchen_remark') || remarkPath?.includes('bill_remark'))) return `${REMARK_TEXT_MESSAGE} ${suffix}`;
+  // Mahir 2.3 (mahir-2-order-lists-contract.md 4): the Done-orders CSV and the order-list time range.
+  if (error.code === 'ORDER_EXPORT_TOO_LARGE') {
+    const max = typeof error.details?.max_rows === 'number' ? error.details.max_rows : null;
+    return `Too many orders for one file${max !== null ? ` (at most ${max.toLocaleString('en-US')})` : ''}. Narrow the dates or filters, then download again. ${suffix}`;
+  }
+  if (error.code === 'VALIDATION_ERROR' && (error.issues?.[0]?.path.includes('from') || error.issues?.[0]?.path.includes('to'))) {
+    return `${ORDER_RANGE_MESSAGE} ${suffix}`;
+  }
   const draft = describeDraftCode(error);
   if (draft) return `${draft} ${suffix}`;
   const notFound = NOT_FOUND[error.code];
@@ -247,6 +264,15 @@ export function describePosError(error: unknown): string {
       return `Some items in the cart can no longer be sold today. Remove the lines marked in red, then send again. ${suffix}`;
     case 'DEAL_CHOICE_INVALID':
       return `A deal in the cart no longer matches the menu (its parts changed). Remove it and add it again. ${suffix}`;
+    // Mahir 3.3 (mahir-3.3-addons-studio-contract.md D-1 … D-3).
+    case 'ADDON_RULE_BROKEN':
+      return `Kuch lines ke add-on group ka qaida (kam se kam / zyada se zyada) poora nahi. Laal line par tap karke add-on theek karein, phir bhejein. ${suffix}`;
+    case 'ADDON_GROUP_MIN_TOO_HIGH': {
+      const count = typeof error.details?.active_addon_count === 'number' ? error.details.active_addon_count : null;
+      return `Kam se kam utne hi ho sakte hain jitne is group mein chalu add-on hain${count !== null ? ` (abhi ${count})` : ''}. Pehle add-on barhayein ya "Kam se kam" kam karein. ${suffix}`;
+    }
+    case 'MENU_ITEM_INACTIVE':
+      return `Band (switched-off) item par add-on group nahi lag sakta. Pehle item chalu karein. ${suffix}`;
     case 'ORDER_DONE':
       return `This order is already Done and cannot change. ${suffix}`;
     case 'ORDER_NOT_READY':
@@ -278,7 +304,7 @@ function describePos3(error: ApiError): string | null {
   const details = error.details ?? {};
   switch (error.code) {
     case 'NO_OPEN_SHIFT':
-      return 'You have no open shift. Open your shift (float in the drawer) to take payments; Send without payment still works.';
+      return 'You have no open shift. Open your shift (float in the drawer) to take payments; Quick Order still works.';
     case 'SHIFT_ALREADY_OPEN':
       return 'You already have an open shift.';
     case 'COUNTER_HAS_OPEN_SHIFT':
@@ -371,6 +397,9 @@ export function describePos4(error: ApiError): string | null {
       return 'This order was already received from the rider, at this or another POS.';
     case 'HANDOVER_OTHER_RIDER':
       return 'This order is out with another rider.';
+    // Mahir 2.8 (owner answer 4): the Delivered step.
+    case 'HANDOVER_ALREADY_DELIVERED':
+      return 'This order was already marked delivered (at this or another POS).';
     case 'CHANGE_NOT_OUT':
       return "This rider's change was already counted back.";
     case 'RIDER_TOTAL_CHANGED':
@@ -384,7 +413,6 @@ export function describePos4(error: ApiError): string | null {
   }
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** "2026-11-08" → "8 Nov" (a business date in a message). */
 function dateText(value: unknown): string | null {
   if (typeof value !== 'string') return null;
@@ -526,4 +554,18 @@ export const PLACE_TEXT = {
   cashAndSendKeys: 'F9',
   cashOff: 'Cash method band hai',
   printFailed: (order: string, reason: string) => `${order} bhej diya gaya, lekin bill print nahi hua: ${reason}. Order detail se 'Print bill (unpaid)' karein.`,
+  /** PKQ-113 (contract 13, Q-1): the unpaid send on every order type (was "Send without payment" / "Send to kitchen"). */
+  quickOrder: 'Quick Order',
+  quickOrderKeys: 'Ctrl+Enter',
 } as const;
+
+/**
+ * Mahir 2.8: the message of a failed "Delivered". HANDOVER_NOT_OUT here means the order is no longer out with the
+ * rider (received, written off or cancelled), not only received.
+ */
+export function describeDeliveredError(error: unknown): string {
+  if (error instanceof ApiError && error.code === 'HANDOVER_NOT_OUT') {
+    return `This order is no longer out with the rider (received, written off or cancelled). ${codeSuffix(error)}`;
+  }
+  return describePosError(error);
+}

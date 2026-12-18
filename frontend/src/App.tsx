@@ -87,9 +87,13 @@ function SignedInApp() {
           {/* RCP-1 / PRD-0 (docs/engineering/rcp-1-prd-0-contract.md 12). */}
           <Route path="/stock/recipes" element={<Screens.RecipesListPage />} />
           <Route path="/stock/recipes/:targetId" element={<Screens.RecipeEditorPage />} />
+          {/* Mahir 5.3 (docs/engineering/mahir-5.3-batch-recipe-contract.md 4). */}
+          <Route path="/stock/batch-recipes" element={<Screens.BatchRecipesListPage />} />
+          <Route path="/stock/batch-recipes/:itemId" element={<Screens.BatchRecipeEditorPage />} />
           <Route path="/stock/recipe-approvals" element={<Screens.RecipeApprovalsPage />} />
           <Route path="/stock/batches" element={<Screens.BatchesPage />} />
           <Route path="/stock/sales-usage" element={<Screens.SalesUsagePage />} />
+          <Route path="/stock/reorder" element={<Screens.ReorderPage />} />
           <Route path="/admin/users" element={<Screens.UsersPage />} />
           <Route path="/admin/permissions" element={<Screens.RolesPermissionsPage />} />
           <Route path="/admin/import" element={<Screens.DataImportPage />} />
@@ -109,6 +113,7 @@ function SignedInApp() {
           <Route path="/pos-setup/tables" element={<Screens.PosTablesPage />} />
           <Route path="/pos-setup/waiters" element={<Screens.PosWaitersPage />} />
           <Route path="/pos-setup/ready-notes" element={<Screens.PosReadyNotesPage />} />
+          <Route path="/pos-setup/variants" element={<Screens.PosVariantsPage />} />
           <Route path="/pos-setup/preview" element={<Screens.PosPreviewPage />} />
 
           {/* POS-2 (docs/engineering/pos-2-contract.md 11.1): the Counter, business days, the Kitchen screens view. */}

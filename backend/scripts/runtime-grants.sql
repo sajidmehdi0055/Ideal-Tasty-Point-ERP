@@ -443,3 +443,60 @@ GRANT INSERT (kitchen_remark, bill_remark) ON pos_order TO :"runtime_role";
 -- ended_at stamped by the trigger). Never deleted. data_change is already granted.
 GRANT SELECT, INSERT (id, branch_id, business_day_id, pos_counter_id, snapshot, created_by, request_key, request_hash),
   UPDATE (status, ended_by) ON pos_order_draft TO :"runtime_role";
+
+-- Mahir parity slice 3.1 (migration 202612280010_menu_variants,
+-- docs/engineering/mahir-3.1-variants-categories-contract.md 3). Variants are a
+-- MENU record (menu.manage; raise the menu version); switched off, never
+-- deleted. A size's variant link and a category's colour are editable columns.
+GRANT SELECT ON menu_variant TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, name_ur, letter, sort_order), UPDATE (name, name_ur, letter, sort_order, active)
+  ON menu_variant TO :"runtime_role";
+GRANT INSERT (variant_id), UPDATE (variant_id) ON menu_item_size TO :"runtime_role";
+GRANT INSERT (color), UPDATE (color) ON menu_category TO :"runtime_role";
+
+-- Mahir parity slice 5.1 (migration 202612290010_inventory_recipe_line_order_types,
+-- docs/engineering/mahir-5.1-packing-order-type-contract.md 2). A recipe line's
+-- order types are written with the line (sorted, all five -> NULL by the trigger).
+GRANT INSERT (order_types) ON menu_recipe_line TO :"runtime_role";
+
+-- Mahir parity slice 2.8 (migration 202612300010_pos_rider_delivered,
+-- docs/engineering/mahir-2-order-lists-contract.md 5, owner answer 4). "Delivered"
+-- sets who marked it and the request's Idempotency-Key once, while the hand-over is
+-- OUT (guarded); delivered_at is stamped by the guard (no grant).
+GRANT UPDATE (delivered_by, delivered_request_key, delivered_request_hash) ON pos_rider_handover TO :"runtime_role";
+
+-- Mahir parity slice 3.2 (migration 202612310010_deal_option_extra,
+-- docs/engineering/mahir-3.2-deal-wizard-contract.md 3). A deal choice
+-- option's extra amount is an editable column (a price: history required);
+-- price history takes the option as its third target. INSERT-only as before.
+GRANT INSERT (extra_price), UPDATE (extra_price) ON menu_deal_part_option TO :"runtime_role";
+GRANT INSERT (menu_deal_part_option_id) ON menu_price_history TO :"runtime_role";
+
+-- Mahir parity slice 5.3 (migration 202612310020_inventory_batch_recipes,
+-- docs/engineering/mahir-5.3-batch-recipe-contract.md 2.2): batch recipes on the
+-- menu recipe tables. Stamped / generated (no grant): output_uom_id, quantity_stock_base.
+GRANT INSERT (wip_item_id) ON menu_recipe TO :"runtime_role";
+GRANT INSERT (output_quantity, extra_cost, instructions) ON menu_recipe_version TO :"runtime_role";
+GRANT INSERT (waste_pct) ON menu_recipe_line TO :"runtime_role";
+
+-- Mahir parity slice 4.1 (migration 202612310040_inventory_prices_levels,
+-- docs/engineering/mahir-4.1-prices-levels-contract.md 4.5). Categories are a
+-- branch list (switched off, never deleted). The average cost is written only
+-- by goods receipt lines (history append-only; the current row points at its
+-- latest history row). item_stock_alert is the stock-low state. branch_id is in
+-- no UPDATE list; no DELETE or TRUNCATE.
+GRANT SELECT ON item_category, item_category_audit, item_cost, item_cost_history, item_stock_alert TO :"runtime_role";
+GRANT INSERT (id, branch_id, name), UPDATE (name, active, updated_at) ON item_category TO :"runtime_role";
+GRANT INSERT ON item_category_audit TO :"runtime_role";
+GRANT INSERT (category_id, default_price, alert_qty, reorder_qty, max_qty),
+  UPDATE (category_id, default_price, alert_qty, reorder_qty, max_qty) ON item_master TO :"runtime_role";
+GRANT INSERT (item_id, branch_id, avg_cost, last_history_id), UPDATE (avg_cost, last_history_id, updated_at) ON item_cost TO :"runtime_role";
+GRANT INSERT (id, branch_id, item_id, source, goods_receipt_line_id, purchase_record_id, stock_before, avg_before, quantity, line_value,
+  avg_after, actor_id) ON item_cost_history TO :"runtime_role";
+GRANT INSERT (item_id, branch_id, below_alert), UPDATE (below_alert, changed_at) ON item_stock_alert TO :"runtime_role";
+-- Branch stock (D-1, D-13) adds the open in-transit quantity through this one function.
+GRANT EXECUTE ON FUNCTION inventory_item_in_transit(uuid) TO :"runtime_role";
+-- Mahir parity slice 3.3 (migration 202612310050_addon_group_rules,
+-- docs/engineering/mahir-3.3-addons-studio-contract.md D-1, 3). An add-on
+-- group's min / max rule is an editable column (menu.manage; audited).
+GRANT INSERT (min_select, max_select), UPDATE (min_select, max_select) ON menu_addon_group TO :"runtime_role";

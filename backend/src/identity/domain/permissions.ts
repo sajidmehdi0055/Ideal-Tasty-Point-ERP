@@ -22,6 +22,9 @@ const p = (group: string, code: string, label: string, ownerOnly = false): Permi
 const REQUIRES: Readonly<Record<string, readonly string[]>> = {
   'item.create': ['item.view'],
   'item.edit': ['item.view'],
+  // Mahir 4.1 (mahir-4.1-prices-levels-contract.md D-8).
+  'item.cost.view': ['item.view'],
+  'stock.level.alert': ['stock.view'],
   'uom.manage': ['uom.view'],
   'brand.manage': ['brand.view'],
   'pack_variant.view': ['item.view', 'brand.view', 'uom.view'],
@@ -102,6 +105,8 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Items', 'item.view', 'List and open items'),
   p('Items', 'item.create', 'Create items'),
   p('Items', 'item.edit', 'Edit items'),
+  // Mahir 4.1 (contract D-8): average cost, stock value and default price.
+  p('Items', 'item.cost.view', 'See average cost, stock value and default price'),
   p('Catalog', 'uom.view', 'List units'),
   p('Catalog', 'uom.manage', 'Create, edit, activate and deactivate units'),
   p('Catalog', 'brand.view', 'List brands'),
@@ -124,6 +129,8 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Stock', 'stock.opening', 'Enter opening stock'),
   p('Stock', 'stock.adjust', 'Stock adjustments'),
   p('Stock', 'stock.negative.view', 'See items below zero'),
+  // Mahir 4.1 (contract D-8, 5.6): as pos.rider.alert.
+  p('Stock', 'stock.level.alert', "Get the 'stock low' notification"),
   p('Transfers', 'transfer.view', 'List and open transfers'),
   p('Transfers', 'transfer.send', 'Send a transfer'),
   p('Transfers', 'transfer.receive', 'Receive a transfer'),

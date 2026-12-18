@@ -1,6 +1,18 @@
 import { ApiError, apiClient, getAccessToken, refreshSession } from '../../lib/api-client';
 import { getPage, queryString, type PageResult } from '../../lib/paging';
 import type {
+  Dispatcher,
+  DueAging,
+  DueGroup,
+  DueGroups,
+  DueSummary,
+  OrderHistory,
+  RiderHandover,
+  OrderCancellationRow,
+  OrderType,
+  OrderListSummary,
+  PaymentState,
+  PosOrderListRow,
   HoldDraftBody,
   PosDraft,
   ApprovalDecisionBody,
@@ -76,10 +88,12 @@ import type {
   AddonGroupInput,
   AddonGroupPatch,
   AddonGroupRow,
+  AddonGroupStudioInput,
   AddonInput,
   AddonPatch,
   BusinessDay,
   CategoryInput,
+  CategoryOrderInput,
   CategoryPatch,
   CategoryRow,
   CreateDeal,
@@ -107,6 +121,7 @@ import type {
   SetupRow,
   SizeInput,
   SizePatch,
+  VariantRow,
 } from './types';
 
 /**
@@ -149,19 +164,30 @@ export interface ListQuery {
   cursor?: string | null | undefined;
 }
 
-// --- Departments, counters, tables (5.4); Mahir 1.4: waiters; Mahir 1.5: ready notes (contract 5.1) ---
-export type PlaceKind = 'departments' | 'counters' | 'tables' | 'waiters' | 'ready-notes';
+// --- Departments, counters, tables (5.4); Mahir 1.4: waiters; Mahir 1.5: ready notes (contract 5.1);
+// Mahir 3.1: variants (mahir-3.1-variants-categories-contract.md D-1, D-2) ---
+export type PlaceKind = 'departments' | 'counters' | 'tables' | 'waiters' | 'ready-notes' | 'variants';
 
 export function listPlaces(kind: 'departments', query: ListQuery): Promise<MenuPage<DepartmentRow>>;
+export function listPlaces(kind: 'variants', query: ListQuery): Promise<MenuPage<VariantRow>>;
 export function listPlaces(kind: PlaceKind, query: ListQuery): Promise<MenuPage<SetupRow | DepartmentRow>>;
 export function listPlaces(kind: PlaceKind, query: ListQuery) {
-  return page<SetupRow | DepartmentRow>(`/api/pos/${kind}`, { ...query });
+  return page<SetupRow | DepartmentRow | VariantRow>(`/api/pos/${kind}`, { ...query });
 }
 export function createPlace<T extends SetupRow>(kind: PlaceKind, body: SetupInput): Promise<Saved<T>> {
   return write<T>('POST', `/api/pos/${kind}`, body);
 }
 export function updatePlace<T extends SetupRow>(kind: PlaceKind, placeId: string, body: SetupPatch | DepartmentPatch): Promise<Saved<T>> {
   return write<T>('PATCH', `/api/pos/${kind}/${id(placeId)}`, body);
+}
+
+/** Mahir 3.1 (D-4): how many unlinked item sizes have the name of an active variant (`menu.manage`). */
+export function previewLinkSizesByName(): Promise<{ count: number }> {
+  return apiClient.get<{ count: number }>('/api/pos/variants/link-by-name');
+}
+/** Mahir 3.1 (D-4): link them (names do not change); answers how many were linked. */
+export function linkSizesByName(): Promise<Saved<{ count: number }>> {
+  return write<{ count: number }>('POST', '/api/pos/variants/link-by-name', {});
 }
 
 // --- Categories (5.4) ------------------------------------------------------
@@ -173,6 +199,10 @@ export function createCategory(body: CategoryInput): Promise<Saved<CategoryRow>>
 }
 export function updateCategory(categoryId: string, body: CategoryPatch): Promise<Saved<CategoryRow>> {
   return write<CategoryRow>('PATCH', `/api/pos/menu/categories/${id(categoryId)}`, body);
+}
+/** Mahir 3.1 (D-7): the new order of the moved categories, in one request. */
+export function reorderCategories(body: CategoryOrderInput): Promise<Saved<{ rows: CategoryRow[] }>> {
+  return write<{ rows: CategoryRow[] }>('PUT', '/api/pos/menu/categories/order', body);
 }
 
 // --- Items and deals (5.5) -------------------------------------------------
@@ -218,6 +248,10 @@ export function createAddonGroup(body: AddonGroupInput): Promise<Saved<AddonGrou
 }
 export function updateAddonGroup(groupId: string, body: AddonGroupPatch): Promise<Saved<AddonGroupRow>> {
   return write<AddonGroupRow>('PATCH', `/api/pos/menu/addon-groups/${id(groupId)}`, body);
+}
+/** Mahir 3.3 (D-2): the add-on studio's one Save (rule + the items that offer the group). */
+export function saveAddonGroupStudio(groupId: string, body: AddonGroupStudioInput): Promise<Saved<AddonGroupRow>> {
+  return write<AddonGroupRow>('PUT', `/api/pos/menu/addon-groups/${id(groupId)}/studio`, body);
 }
 export function createAddon(groupId: string, body: AddonInput): Promise<Saved<AddonGroupRow>> {
   return write<AddonGroupRow>('POST', `/api/pos/menu/addon-groups/${id(groupId)}/addons`, body);
@@ -290,6 +324,64 @@ export interface OrderListQuery {
 /** 6.8: IN_KITCHEN / READY oldest first; DONE newest first. */
 export async function listOrders(query: OrderListQuery): Promise<PageResult<PosOrderRow>> {
   const result = await getPage<PosOrderRow>(`/api/pos/orders${queryString({ ...query })}`);
+  return { rows: result.rows, nextCursor: result.nextCursor };
+}
+
+/**
+ * Mahir 2.3 (docs/engineering/mahir-2-order-lists-contract.md 4): the filters of the order lists, every one
+ * optional and ANDed. `from` / `to` are ISO times with an offset (at most 31 days apart); without them a `state`
+ * is needed. The lists go as comma lists; the numbers as typed (digits).
+ */
+export interface OrderListFilters {
+  state?: KitchenStatus | undefined;
+  day_id?: string | undefined;
+  from?: string | undefined;
+  to?: string | undefined;
+  order_type?: readonly OrderType[] | undefined;
+  payment_state?: readonly PaymentState[] | undefined;
+  method?: string | undefined;
+  shift_id?: string | undefined;
+  customer?: string | undefined;
+  item_id?: string | undefined;
+  table_id?: string | undefined;
+  waiter_id?: string | undefined;
+  rider_id?: string | undefined;
+  received_by?: string | undefined;
+  placed_by?: string | undefined;
+  area_id?: string | undefined;
+  token?: string | undefined;
+  bill_no?: string | undefined;
+  order_no?: string | undefined;
+  reference?: string | undefined;
+}
+/** The query parameters of the filters (empty values left out: the server's schemas are strict). */
+export function orderFilterParams(filters: OrderListFilters): Record<string, string | undefined> {
+  const params: Record<string, string | undefined> = {};
+  for (const [name, value] of Object.entries(filters) as [string, string | readonly string[] | undefined][]) {
+    if (value === undefined) continue;
+    const text = typeof value === 'string' ? value.trim() : value.join(',');
+    if (text !== '') params[name] = text;
+  }
+  return params;
+}
+/** Mahir 2.3: one page of the order list with the Done-orders columns (`view=full`). */
+export async function listOrderRows(filters: OrderListFilters, page: { limit?: number; cursor?: string | null } = {}): Promise<PageResult<PosOrderListRow>> {
+  const result = await getPage<PosOrderListRow>(`/api/pos/orders${queryString({ ...orderFilterParams(filters), view: 'full', limit: page.limit, cursor: page.cursor })}`);
+  return { rows: result.rows, nextCursor: result.nextCursor };
+}
+/** Mahir 2.3: the totals of every order matching the filters. */
+export function getOrderSummary(filters: OrderListFilters): Promise<OrderListSummary> {
+  return apiClient.get<OrderListSummary>(`/api/pos/orders/summary${queryString(orderFilterParams(filters))}`);
+}
+/** Mahir 2.3: the filtered list as a CSV file (pos.report.view; `400 ORDER_EXPORT_TOO_LARGE` with `max_rows`). */
+export function downloadOrdersCsv(filters: OrderListFilters): Promise<{ blob: Blob; filename: string }> {
+  return downloadCsv(`/api/pos/orders/export.csv${queryString(orderFilterParams(filters))}`, 'orders.csv');
+}
+/** Mahir 2.2: the cancellations of a business day (default: the open or newest) or of a time range, newest first. */
+export async function listCancellations(
+  query: { day_id?: string | undefined; from?: string | undefined; to?: string | undefined; limit?: number; cursor?: string | null } = {},
+): Promise<PageResult<OrderCancellationRow>> {
+  const result = await getPage<OrderCancellationRow>(`/api/pos/orders/cancellations${queryString({ ...query })}`);
   return { rows: result.rows, nextCursor: result.nextCursor };
 }
 
@@ -530,6 +622,28 @@ export function receiveFromRider(riderId: string, body: ReceiveBody, idempotency
 export function listHandoverCandidates(): Promise<PosOrderRow[]> {
   return apiClient.get<PosOrderRow[]>('/api/pos/orders/handover-candidates');
 }
+/** Mahir 2.8 (owner answer 4): "Delivered" on one hand-over still OUT (pos.delivery.handover; no money changes). */
+export function markHandoverDelivered(handoverId: string, idempotencyKey: string): Promise<{ handover: RiderHandover }> {
+  return apiClient.post<{ handover: RiderHandover }>(`/api/pos/rider-handovers/${id(handoverId)}/delivered`, {}, withKey(idempotencyKey));
+}
+/** Mahir 2.8: the Dispatcher of a business day (the OPEN day without `day_id`; pos.rider.view). */
+export function getDispatcher(dayId?: string | null): Promise<Dispatcher> {
+  return apiClient.get<Dispatcher>(`/api/pos/dispatcher${queryString(dayId ? { day_id: dayId } : {})}`);
+}
+/** Mahir 2.5: Due orders (customer.view + pos.order.view; read only). */
+export function getDueSummary(): Promise<DueSummary> {
+  return apiClient.get<DueSummary>('/api/pos/due-orders/summary');
+}
+export function listDueGroups(group: DueGroup): Promise<DueGroups> {
+  return apiClient.get<DueGroups>(`/api/pos/due-orders${queryString({ group })}`);
+}
+export function getDueAging(): Promise<DueAging> {
+  return apiClient.get<DueAging>('/api/pos/due-orders/aging');
+}
+/** Mahir 2.4: the order's Item history (pos.order.view). */
+export function getOrderHistory(orderId: string): Promise<OrderHistory> {
+  return apiClient.get<OrderHistory>(`/api/pos/orders/${id(orderId)}/history`);
+}
 export function getRidersOutstanding(): Promise<{ riders: RiderRow[]; server_time: string }> {
   return apiClient.get<{ riders: RiderRow[]; server_time: string }>('/api/pos/riders/outstanding');
 }
@@ -657,8 +771,12 @@ export function dayReportCsvPath(dayId: string, section: DayReportSection): stri
  * 6.11: one section's CSV as a file. The JSON client cannot read a CSV body, so this one request goes through
  * `fetch` with the same bearer token (one refresh on an expired token).
  */
-export async function downloadDayCsv(dayId: string, section: DayReportSection): Promise<{ blob: Blob; filename: string }> {
-  const path = dayReportCsvPath(dayId, section);
+export function downloadDayCsv(dayId: string, section: DayReportSection): Promise<{ blob: Blob; filename: string }> {
+  return downloadCsv(dayReportCsvPath(dayId, section), `day-${section}.csv`);
+}
+
+/** A CSV body as a file through `fetch` (the JSON client cannot read it), with one refresh on an expired token. */
+async function downloadCsv(path: string, fallbackName: string): Promise<{ blob: Blob; filename: string }> {
   const attempt = async () => {
     const token = getAccessToken();
     return fetch(path, { method: 'GET', headers: token ? { Authorization: `Bearer ${token}` } : {} });
@@ -685,7 +803,7 @@ export async function downloadDayCsv(dayId: string, section: DayReportSection): 
   }
   const disposition = response.headers.get('Content-Disposition') ?? '';
   const match = /filename="([^"]+)"/.exec(disposition);
-  return { blob: await response.blob(), filename: match?.[1] ?? `day-${section}.csv` };
+  return { blob: await response.blob(), filename: match?.[1] ?? fallbackName };
 }
 
 // ---------------------------------------------------------------------------

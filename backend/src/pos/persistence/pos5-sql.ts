@@ -45,6 +45,8 @@ interface FiguresDb {
  * OrderFigures (6.2): for a paid order its bill's figures and the refunds; for
  * an order OUT with a rider (not paid before) the slip's figures; otherwise the
  * bill of this moment (5.1: the current tax setting).
+ * order-list-sql.ts (FULL_SELECT / FULL_FROM) deliberately repeats these figures in SQL for the order lists: change
+ * both together (agreement test: tests/integration/mahir-2-order-lists-postgres.test.ts).
  */
 export async function readOrderFigures(db: Db, orderId: string): Promise<OrderFigures> {
   const row = (await db.query<FiguresDb>({
@@ -389,7 +391,8 @@ export async function readOrderApprovalRequest(db: Db, orderId: string): Promise
 /** What a "bill after" needs (one order, after its lock): items, cancelled, delivery, the tax setting, the lines and the active discounts. */
 export interface BillState {
   itemsTotal: string; cancelled: string; delivery: string; tax: { mode: TaxSetting['mode']; rate: string; label: string } | null;
-  lines: { id: string; kind: 'ITEM' | 'DEAL' | 'DEAL_PART'; parent_line_id: string | null; quantity: number; cancelled: number; unit: string;
+  /** unit = unit_price + add-ons; unit_price alone is a deal part's extra amount (Mahir 3.2, D-4 / D-6). */
+  lines: { id: string; kind: 'ITEM' | 'DEAL' | 'DEAL_PART'; parent_line_id: string | null; quantity: number; cancelled: number; unit: string; unit_price: string;
     line_total: string; status: string | null; ready_seq: number; ticket_id: string | null; department_id: string | null; menu_item_id: string;
     menu_item_size_id: string; line_no: number }[];
   discounts: { id: string; line_id: string | null; kind: 'AMOUNT' | 'PERCENT'; value: string; amount: string }[];
@@ -403,6 +406,7 @@ export async function readBillState(db: Db, orderId: string): Promise<BillState>
                   pos_order_delivery_charge(o.id)::numeric(14,2)::text AS delivery, s.tax_mode, s.tax_rate::text AS tax_rate, s.tax_label,
                   COALESCE((SELECT jsonb_agg(jsonb_build_object('id', l.id, 'kind', l.line_kind, 'parent_line_id', l.parent_line_id, 'quantity', l.quantity,
                               'cancelled', pos_line_cancelled_quantity(l.id), 'unit', (l.unit_price + l.addons_unit_total)::numeric(14,2)::text,
+                              'unit_price', l.unit_price::text,
                               'line_total', l.line_total::text, 'status', l.status, 'ready_seq', l.ready_seq, 'ticket_id', l.ticket_id,
                               'department_id', l.department_id, 'menu_item_id', l.menu_item_id, 'menu_item_size_id', l.menu_item_size_id,
                               'line_no', l.line_no) ORDER BY l.line_no)
@@ -417,6 +421,16 @@ export async function readBillState(db: Db, orderId: string): Promise<BillState>
     itemsTotal: row.items_total, cancelled: row.cancelled, delivery: row.delivery,
     tax: row.tax_mode ? { mode: row.tax_mode, rate: row.tax_rate!, label: row.tax_label! } : null, lines: row.lines, discounts: row.discounts,
   };
+}
+
+/**
+ * The value of a DEAL line (the base of a discount on it): its line total (deal price × quantity) and its parts' extra
+ * amounts (unit_price × quantity, Mahir 3.2 D-4 / D-6; 0 before 3.2). The parts' add-ons keep today's rule (not in it).
+ * The database's pos_guard_discount() computes the same.
+ */
+export function dealValue(state: BillState, deal: BillState['lines'][number]): bigint {
+  return state.lines.filter(part => part.parent_line_id === deal.id)
+    .reduce((sum, part) => sum + paisa(part.unit_price) * BigInt(part.quantity), paisa(deal.line_total));
 }
 
 /** The bill total of a state, with extra cancelled quantities per line and an extra discount (a request's "bill after", 5.1 / 5.2). */

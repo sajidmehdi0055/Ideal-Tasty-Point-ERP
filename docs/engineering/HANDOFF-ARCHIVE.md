@@ -1,5 +1,224 @@
 # Handoff Archive
 
+## Mahir slice 4.1 prices, average cost and levels — fast-forwarded to main dad7413
+
+Date: 2026-12-18. Branch `feat/mahir-4.1-prices-levels` (+ `-fe`). Authority: ERP-ROADMAP 4a Phase 4 (slice list 4.1–4.7 in docs/requirements/mahir-parity/4.1-prices-average-cost-levels.md), owner design OK and "start" (Anas, 17:14), weighted average (card), push to main (23:09). Main merged in four times (2.B, 1.7, 3.2, 5.3); migration renumbered 300010 → 310010 → 310020 → 310040.
+
+## What
+
+- Backend: migration 202612310040_inventory_prices_levels.sql (+Down, refuses with 4.1 data): item_category (+audit), item_master category / default price / alert / reorder / max, item_cost + append-only item_cost_history (START rows from the last purchase record), item_stock_alert, function inventory_item_in_transit; costing inside the receipt transaction under a per-item advisory lock; levels SQL in item-cost.ts; store-levels.ts (alert state + stock.below_alert); category and reorder routes; item-cost-read-contract.ts; permissions item.cost.view, stock.level.alert; grants block; reference docs regenerated.
+- Frontend: items list (KPIs, cost columns only with item.cost.view, status pills), item form tab "Qeemat aur levels" (+ cost history), Catalog settings → Categories, receiving rate badge and avg before → after, Reorder list page with make-PO (PurchaseOrderFormDialog `draft` prop), nav `alsoRequires`.
+- Tests updated in other slices' files only for the migration order (migration lists, Down tests now roll back to their own slice first).
+
+## Verification and review
+
+Node 24, throwaway PostgreSQL 16. Combined QA + Security (stock valuation, not on the money list): FAIL on 4817180 (MAJOR: goods in transit missing from average / stock value) → fixed c77a7ac → re-checks after fix and after each main merge: PASS on ffed3d9, 4b2ce22, ad58821; PASS WITH NOTES on dad7413: backend unit 1252, integration 951, frontend 1695, typecheck / lint / build both sides, db:reference check. 9 mutation checks in the first review. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- PKQ number clash: the 4.1 rows in OWNER-QUESTIONS.md are numbered PKQ-113 / PKQ-114, but PKQ-113 is also slice 1.7's Quick Order answer. Next 4.x branch renumbers the 4.1 rows to the next free numbers.
+- Q-2..Q-8 of the 4.1 contract run on the recommended defaults (Owner / Manager see cost; start cost = last purchase rate; levels on both stores' total; one average per item across brands; make-PO prefill; negative stock "—" in value; max ≥ reorder).
+- Phase 5 batch cost preview still uses the last-purchase rate (recipe-sql.ts); switch it to readItemUnitCosts in a 5.x slice.
+- MINOR: stale comment mahir-4.1-db-postgres.test.ts:22 ("Main's head 202612270010").
+- Purchase return (4.3) must define its effect on average cost; no receipt reversal exists today.
+- Owner to check on the test copy (needs migration 202612310040 there, owner approval).
+
+## Mahir slice 5.3 batch recipes — fast-forwarded to main 72f9ae6
+
+Date: 2026-12-18. Branch `feat/mahir-5-recipe-production` (contract 52b969b → build 88b635c → review MINORs 12481fb → 5.4 contract e414ade → main merges 56c05aa / be3c225 / 72f9ae6). Authority: ERP-ROADMAP 4a Phase 5; owner "ok start". Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310020_inventory_batch_recipes.sql (+Down, refuses with batch recipes), grants INSERT-only on the new columns, recipe domain / service / repository / SQL / routes extended (no parallel module), batchLineRate.
+- Frontend: features/recipes mode="BATCH" (list, editor, review, history, approvals), BatchRecipeParts.tsx, nav and routes.
+- Docs: contracts 5.3 and 5.4.
+
+## Verification and review
+
+Node 24, throwaway PostgreSQL 16. 88b635c: backend unit 1217, integration 870/870, frontend 1592; combined QA + Security (not money) PASS WITH NOTES (2 MINOR, 1 NIT, 1 NOTE; mutation checks). Fixes 12481fb. Head 72f9ae6 after two main merges: backend unit 1239, integration 922/922 (serial), frontend 1660; combined re-check PASS (lock test and cost-rule mutations caught). Reviewers are Claude too (same provider).
+
+## Notes / later
+
+- Once a batch recipe exists, its WIP item's base unit can never change (as for menu recipes).
+- Flaky seen once under load: frontend RolesPermissionsPage.test.tsx "group tick box … some".
+- Owner to check on the test copy (needs migrations 202612290010 and 202612310020 there, owner approval).
+
+## Mahir slice 3.2 deal wizard and choice extra amount — fast-forwarded to main d3d52e4
+
+Date: 2026-12-18. Branch `feat/mahir-3-menu` (contract a53b919 → backend a73ae26 → frontend e965a26 → main merge 47d08da → review fix 83921f2 → main merges d3a1095 / d3d52e4; migration renumbered twice to 202612310010). Authority: ERP-ROADMAP 4a Phase 3; PKQ-109. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310010_deal_option_extra.sql (+Down, refuses with an extra, an option history row or a priced deal-part line; restores every function and check exactly), grants; deal create / PUT deal-parts accept `options: [{size_id, extra_price}]` (old option_size_ids kept); cart.ts part price; pos_guard_discount / pos_guard_cancellation_line and discount-write / cancel-write value deal parts' extras; prices DEAL_OPTION target; tests unit mahir-3.2-deal-extra (9), integration mahir-3.2-deal-extra-postgres (18).
+- Frontend: DealWizard.tsx, item-form-shared.tsx (shared header / sections of the item form and the wizard), lib/leave-guard.tsx (also used by RolesPermissionsPage), PartsEditor extra column, cart.ts / DealSheet / drafts / repeat-order, Receipts and OrderDetail "+Rs", PricesPage "Deal options"; tests DealWizard, Mahir32DealExtra.
+- Merge fixes: migration-list tests, mahir-5.1 and mahir-1.7 Down tests roll later slices back first (1.7 shape test uses migrations up to 1.7).
+
+## Verification and review
+
+Node 24, disposable PostgreSQL 16. Separate QA PASS WITH NOTES and Security PASS WITH NOTES on 47d08da (money probes: deal × 2 with split choices + add-on = 6420, discount base 6270, cancellation 6270, day totals; 4 mutation checks killed); QA note 5 (reactivating a priced option without menu.price) fixed in 83921f2; combined re-check PASS on d3a1095 and again after the 1.7 merge on d3d52e4: backend unit 1219, integration full 906/906, frontend 1649/1649, builds, DATABASE.md / ERROR-CODES.md regenerated and identical. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- OWNER CARD OPEN (asked 2026-12-18 in thread "Build Mahir-style menu setup (Phase 3)", record as the next free PKQ when answered): "Deal cancel ho to us ke items ke add-ons bhi wapas hon?" — today a deal part's add-ons are not in the deal's cancellation value or deal discount base (POS-5 "part valued 0"), so a cancelled deal / fully cancelled order keeps them owing (safe direction: never over-refunds). Fix if yes: pos_guard_cancellation_line, pos_guard_discount, cancel-write.ts, dealValue() in pos5-sql.ts.
+- MINOR: day report R4 items shows deal parts by quantity only (extras only in totals). MINOR: an extra changed between menu read and insert may surface as a general error rather than 409 (DB check). NOTE: Prices page DEAL_OPTION needs menu.price only (like sizes). NOTE: mahir-1.7 Down test bound '202612300030' must move if a migration is numbered between.
+- No running-app screenshots of 3.2 yet; owner to check on the test copy (needs migrations up to 202612310010 there, owner approval).
+
+## Mahir slice 1.7 Quick Order, Send & Print, Cash & Send — fast-forwarded to main 71065d2
+
+Date: 2026-12-18. Branch `feat/mahir-1.7-place-order` (+ `-fe`, `-fe2`). Authority: ERP-ROADMAP 4a 1.7, PKQ-113. Main merged in four times (menu 3.1, recipes 5.1, order lists A and B); migration renumbered each time, last 202612300020.
+
+## Verification
+
+Node 24, disposable PostgreSQL 16. Final head 71065d2: backend full 127 files / 2098, frontend full 1635, typecheck / lint / build both sides (implementer after the last main merge).
+
+## Independent review
+
+Money gate, two reviewers: first build d6472d4 QA PASS WITH NOTES + Security PASS; F9 guard fix re-check PASS; PKQ-113 rework e8f79df QA PASS WITH NOTES (4 mutations) + Security PASS; re-checks after each main merge PASS (ed2f982, c2618ad, 71065d2). Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- Market Delivery Down migration refuses while any unpaid Market Delivery order exists (also cancelled ones).
+- assertMarketDeliveryPlan accepts zero parts (pre-existing; DB trigger guards every payment row).
+- No running-app screenshots of 1.7.
+
+## Mahir Phase 2 Part B order lists — fast-forwarded to main af4ddee
+Date: 2026-12-18. Branch `feat/mahir-2-order-lists` (backend 0de5f13 → frontend c52d7a9 → main merges 70d5442 (3.1) and af4ddee (5.1), migration renumbered 202612280010 → 202612290010 → 202612300010). Authority: ERP-ROADMAP 4a Phase 2; owner answers in the contract section 5.
+
+## What
+
+- Backend: migration 202612300010_pos_rider_delivered (delivered_at stamped by the guard, delivered_by, request key/hash; guard otherwise unchanged; money_audit ORDER/DELIVERED), runtime grant without delivered_at; rider-delivered.ts, rider-dispatcher-sql.ts, due-orders-sql.ts, order-history-sql.ts, due-order-service.ts; new error HANDOVER_ALREADY_DELIVERED. Tests mahir-2-part-b (unit 10, integration 13), mahir-2.8-delivered-upgrade (1); migration lists updated; mahir-5.1 Down test now rolls later migrations back first.
+- Frontend: lists/DueOrders, Dispatcher, ItemHistory, delivered.tsx; DoneOrders Action menu; DeliveryList Delivered; PosPage tab bar; CustomersPage exports CustomerDrawer / CollectionDialog (reused). Tests PosOrderListsB (28).
+
+## Verification and review
+
+Money: separate QA (PASS WITH NOTES, 7 mutation checks; backend unit 1193, integration 847, frontend 1585) and Security (PASS WITH NOTES; guard diff line by line) on c52d7a9. Combined re-checks after main merges: 70d5442 PASS WITH NOTES, af4ddee PASS (backend unit 1208, integration 869, frontend 1612, db:reference --check up to date, migration up/down/up). Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- Delivered 200 answer returns the full hand-over (phone, address) as the existing hand-over answer does (Security MINOR): trim to brief later.
+- Due orders refresh only on POS_ORDER events (a collection on another counter is not live) (QA MINOR).
+- Item history: no kitchen take-back events, reprints only as a count (audit tables are insert-only for the app).
+- Flaky regex tests in pos-approvals-postgres.test.ts (:173, :407) match random ids; fix with anchored regex.
+- Any local DB that ran the branch's old migration names (202612280010 / 202612290010 _pos_rider_delivered) needs reset; never touch erp_local without owner approval.
+- No running-app screenshots; owner to check on the test copy (needs the new migration there, owner approval).
+
+
+## Mahir slice 5.1 packing by order type — fast-forwarded to main 2f6bbfc
+
+Date: 2026-12-18. Branch `feat/mahir-5-recipe-production` (docs bdfb3f0 … db429b0 → build 8ff979a → main merge 2bbab00 → DATABASE.md 2f6bbfc). Authority: ERP-ROADMAP 4a Phase 5; owner design OK "ok start" 2026-12-18 17:13 Asia/Karachi. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612290010_inventory_recipe_line_order_types.sql (+Down, refuses with limited lines), runtime grant INSERT (order_types), recipe domain / repository / SQL (order_types, sameLines, diff before/after_order_types), SaleConsumeInput.orderType from pos_order (server side), pg-stock-from-sales filter.
+- Frontend: features/recipes OrderTypePicker.tsx, line-order-types.ts (labels reused from features/pos/order-types), editor column, review diff.
+- Docs: Phase 5 screen list, design copy docs/design/mahir-5/, contract 5.1, PKQ-110..112.
+
+## Verification and review
+
+Node 24, throwaway PostgreSQL 16. 8ff979a: backend unit 1189, integration 843/843, frontend 1564/1564, typecheck / lint / build. Combined QA + Security (not money) PASS WITH NOTES on 8ff979a (3 mutation checks caught). After main merge, 2f6bbfc: backend unit 1198, integration full 855/855, frontend 1582; combined re-check PASS on 2f6bbfc. Reviewers are Claude too (same provider).
+
+## Notes / later
+
+- NIT: stock is taken by the order type at Ready; an order-type change after Ready does not recalculate (PKQ-100 behaviour).
+- Frontend sorts order types in POS order, backend in "C" order; all comparisons sort first.
+- Full backend integration suite now takes about 22 minutes.
+- Owner to check on the test copy (needs migration 202612290010 there, owner approval).
+
+## Mahir slice 3.1 menu variants and category colour — fast-forwarded to main a311a22
+
+Date: 2026-12-18. Branch `feat/mahir-3-menu` (docs e05f870 / 605c207 / b379f7b → backend 1d65887 → frontend ce7a90a → review fix a311a22). Authority: ERP-ROADMAP 4a Phase 3; owner design OK PKQ-109. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612280010_menu_variants.sql (+Down, refuses with 3.1 data), runtime grants, setup kind VARIANT, size variant_id with active / same-branch checks, link-by-name (GET count, POST apply), category color, PUT /api/pos/menu/categories/order; DATABASE.md / ERROR-CODES.md regenerated; tests unit mahir-3.1-variants (9), integration mahir-3.1-variants-postgres (12); migration-list tests and pos-name-key legacy case updated.
+- Frontend: Variants page (/pos-setup/variants, tab after Add-ons) on the shared PlacesPages list, LinkSizesByName, VariantPicker in the item form, category colour picker and mark (category-colors.tsx, `--itp-cat-*` light / dark), drag + Up/Down reorder, Counter category tab mark (order/SellPanel.tsx only); PosVariants tests (18).
+- Docs: Mahir screen list 3-menu.md (requirements), contract 3.1, PKQ-109.
+
+## Verification and review
+
+Node 24, disposable PostgreSQL 16. ce7a90a: backend unit 1192, integration full 843/843 (serial), frontend 1574/1574, typecheck / lint / build both sides. Combined QA + Security (not money: prices untouched) PASS WITH NOTES on ce7a90a (3 MINOR: deal size linkable by PATCH and counted, two test gaps) → fixed in a311a22 → combined re-check PASS on a311a22 (backend unit 1192, menu/item integration 100/100, 4 mutation checks killed, duplicate-code scan: none). Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- NOTE: variant letter rule and colour key list are written in backend schemas.ts and frontend (dialogs.tsx, types.ts); keep in step. Frontend same-name check (VariantPicker / ItemFormPage) is lower-case trim, not pos_name_key.
+- Reorder is off while the category list has more than one page (list loads up to 500). Switching off a used variant asks nothing (no rule).
+- Flaky on main: pos-approvals-postgres PKQ-66 text check can match a random counter name ("50").
+- No running-app screenshots of 3.1 yet; owner to check on the test copy (needs migration 202612280010 there, owner approval).
+
+
+## Mahir Phase 2 Part A order lists — fast-forwarded to main 4301352
+
+Date: 2026-12-18. Branch `feat/mahir-2-order-lists` (docs 4028256 → backend 2bc7e2a → frontend b1a1102 → main merges 23be004 / ef2fe62 → MINOR fix 4301352). Authority: ERP-ROADMAP 4a Phase 2; owner design OK 2026-12-18. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: new pos/persistence/order-list-sql.ts (one filter builder for list, summary, CSV), widened ordersQuerySchema, routes /orders/summary, /orders/export.csv, /orders/cancellations; report-csv ordersCsv; new error ORDER_EXPORT_TOO_LARGE (ERROR-CODES.md regenerated). Tests: unit mahir-2-order-lists (10), integration mahir-2-order-lists-postgres (9).
+- Frontend: features/pos/lists/* (DoneOrders, CancelledList, DineInList, DeliveryList, ColumnChooser, order-actions moved out of the deleted OrderHistory.tsx), OrderBoard Cancelled pill, PosPage tab bar only. Tests PosOrderLists (30) + updated Counter tests.
+- Docs: screen list, contract, design copy docs/design/order-lists-phase2/.
+
+## Verification and review
+
+Combined QA + Security (read-only lists; no money path changed) on 23be004: PASS WITH NOTES — backend unit 1176, integration 813 (serial), frontend 1533, typecheck / lint / build; 5 mutation checks. Re-check after merging main 8328be2 (1.6 drafts; PosPage / api / messages conflicts resolved by hand) and the MINOR fix, on 4301352: PASS WITH NOTES — backend unit 1183, integration 833, frontend 1556, build. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- `paid` = bill total (refunds not subtracted) and `due` = 0 once a bill exists (also on credit): display choice, to settle with Part B Due orders.
+- Delivery card "Late" before hand-over uses the area's return minutes (DEFAULT Master); one GET /orders/:id per delivery card (fine at today's volume).
+- Payment-state chips "Udhaar" / "Refunded" from the design are not built (no such state); Received by / Placed by options come from loaded rows.
+- DoneOrders imports features/stock/components/ActionMenu.tsx (move to design-system later); old comment above ORDER_RANGE_MESSAGE in messages.ts; form check builds `to` with :59 while the request sends :59.999.
+- No running-app screenshots; owner to check on the test copy.
+
+## Mahir slice 1.6 Hold / Draft orders — fast-forwarded to main de03df7
+
+Date: 2026-12-18. Branches `feat/mahir-1.6-hold-drafts` (+ `-fe`). Authority: ERP-ROADMAP 4a Phase 1, PKQ-50, PKQ-63 (CONFIRMED 2026-12-18). Merged main 1310d76 (KDS 2.1) into the branch before the fast-forward.
+
+## What
+
+- Backend: migration 202612270010_pos_order_drafts.sql (+Down, refuses with drafts), draft types / schemas / repository / service / routes (register-pos-drafts.ts), app.ts, server.ts, visibility.ts, data-change-writer.ts (appendDraftCountChange), runtime grants, DRAFT_TOO_LARGE (400) before the DB CHECK; DATABASE.md / ERROR-CODES.md regenerated. Tests: unit + 2 integration files.
+- Frontend: drafts.ts, use-drafts.ts, HoldOrdersDialog.tsx, CartPanel / PosPage / repeat-order / api / types / messages / lib/live.ts; PosHoldDrafts (23 tests); PosCounter test made deterministic.
+- Docs: Mahir screen list 1.6, contract (as built), PKQ-63 answered, KDS choice row.
+
+## Verification
+
+Node 24, disposable PostgreSQL 16. QA on d859612: backend full 1994/1994, frontend 1520/1521 (flaky PosCounter test, fixed). After fixes + main merge (de03df7): backend full 116 files / 1997, frontend 134 files / 1529, typecheck / lint / build both sides (implementer); re-check ran 1.6 / 2.1 / 1.5 / pos-orders / live-data backend tests (158 passed), full frontend 1529 and build.
+
+## Independent review
+
+Money gate (day close interplay), two reviewers on d859612: QA PASS WITH NOTES (mutation checks, races, idempotency), Security PASS WITH NOTES. MINORs fixed in 1f85d05 (oversized snapshot 500 → 400 DRAFT_TOO_LARGE, byte count proven equal to the DB; flaky test). Combined re-check of d859612..de03df7 PASS WITH NOTES. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- Accepted risk: "own counter" relies on the counter id the device sends; a cashier can list / discard another counter's draft by sending its id (no money at risk). Hardening later: require the open shift's counter.
+- Same user resuming the same draft twice (two tabs) gets 200 twice (by contract).
+- No frontend test shows the DRAFT_TOO_LARGE text; no running-app screenshots of 1.6.
+- Governance branch docs/parallel-chats-no-limit (PKQ-106) merged at 75e40ab.
+
+
+## Mahir slice 2.1 KDS new card design — fast-forwarded to main 7c230ca
+Date: 2026-12-18. Branch `feat/mahir-2.1-kds-cards` (ba675a4 build → fd21ad2 review fix → 015d1a9 PKQ-107 names → a11ada6 / 7c230ca tests). Authority: ERP-ROADMAP 4a Phase 2 slice 2.1; owner picked "Kitchen screen (KDS)" in thread "Redesign cashier POS screen"; PKQ-107, PKQ-108. Merge under AGENTS.md by the Master.
+
+## What
+
+- Frontend (features/kitchen-screen): KdsBoardView (toolbar, Kul items, Ready strip, Recent mode, filters), TicketCard (new card, History / Items popups via design-system Modal), kds-view.ts (new: tabs, view mode, token match, item totals), board-store subscribeAny / version, messages, types; tests kds-cards (8) + updated labels ("Prepared: Token 23"), read-only test, snapshot.
+- Backend: KDS CARD_SELECT + toCard + KdsTicket + strict kdsTicketLiveFields with customer_name (≤ 60) and taken_by_name (app_user.display_name of taken_by, 1–100); unit test mahir-2.1-kds-names; integration asserts in mahir-1.5-remarks; pos2-harness no longer forbids customer_name on kitchen payloads (phone / address / money still forbidden). No migration, no grant change.
+- Docs: contract, Mahir screen list 2.1, PKQ-107 / PKQ-108, O-5 change note in pos-2-contract.
+
+## Verification
+
+Node 24, disposable PostgreSQL 16. Frontend full 133 files / 1506 (Master, on 015d1a9), typecheck, lint, build. Backend full run on 015d1a9: 1967 / 1970 — the 3 failures were pos-orders-postgres asserting "no customer_name" on kitchen payloads, fixed in 7c230ca (pos-orders 27/27 re-run); unit 1166, typecheck, lint.
+
+## Independent review
+
+Not money-related: one combined QA + Security agent. ba675a4 PASS WITH NOTES (MINOR late timer pill on red header → fixed; MINOR Recent counts → contract wording). Re-check ba675a4..015d1a9 PASS WITH NOTES (MINOR no real customer name asserted end to end → fixed a11ada6). Re-check 015d1a9..7c230ca PASS WITH NOTES (tests only). Reviewers are Claude agents like the implementer.
+
+## Notes / later
+
+- Helper name `expectNoCustomerOrMoney` and pos-orders test title at line 123 still say "customer data" (only the name is allowed now).
+- Kul items group by item name + size (two items with the same name merge); a renamed table is re-filtered only on the next list change; History popup shows original quantity, Items popup the net.
+- PKQ numbers 107 / 108 taken while slice 1.6 runs in parallel: 1.6 takes the next free number at its merge.
+- No running-app screenshot yet; owner to check on the test copy (frontend + backend only, no migration needed).
+
+
 ## Mahir slices 1.4 waiter and covers + 1.5 remarks — fast-forwarded to main 6037280
 Date: 2026-12-18. Branches `feat/mahir-1.4-waiter-covers` (+ `-fe`) and `feat/mahir-1.5-remarks` (+ `-fe`); 1.5 was built on top of 1.4, main fast-forwarded once to 6037280. Authority: ERP-ROADMAP 4a Phase 1 (owner decision 2026-12-17), PKQ-46, PKQ-50, PKQ-105. Merge under AGENTS.md by the Master.
 

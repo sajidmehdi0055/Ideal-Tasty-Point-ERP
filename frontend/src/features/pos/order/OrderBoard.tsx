@@ -1,23 +1,26 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Badge, Button, EmptyState, ErrorState, LoadingState, LoadMore } from '../../../design-system/components';
 import { formatDate, formatTime, minutesSince } from '../../../lib/format';
+import { CancelledList } from '../lists/CancelledList';
 import { formatMoney, formatRs } from '../money';
 import { riderCanTake } from '../order-types';
 import type { PosOrderRow } from '../types';
 import { DineInNote, ORDER_TYPE_LABELS, orderHandle, PaymentBadge, PendingApprovalBadge, ReferenceNote } from './shared';
 import { isCarried, type Board } from './use-board';
 
-export type BoardTab = 'IN_KITCHEN' | 'READY' | 'DONE' | 'UNPAID';
+/** Mahir 2.2: + CANCELLED (the day's cancellations, read only). */
+export type BoardTab = 'IN_KITCHEN' | 'READY' | 'UNPAID' | 'CANCELLED';
 
 /**
  * The order board on the Counter (docs/engineering/pos-2-contract.md 11.3):
- * tabs In kitchen (n) · Ready (n) · Done (paged, newest first). A row shows
+ * tabs In kitchen (n) · Ready (n). A row shows
  * the token or table large, the type, the customer name, "1 of 3 ready",
  * minutes since sent (server clock) and the total. Ready rows have a quick
  * "Done" for the hand-over. POS-3 (pos-3-contract 13.5): an Unpaid (n) tab
  * (`GET /api/pos/orders/unpaid`, then live: a row arriving PAID leaves, a new
  * unpaid row enters) and a payment badge on every row; Unpaid rows have a
- * quick "Pay".
+ * quick "Pay". The done orders are on the Counter's "Done orders" list
+ * (lists/DoneOrders.tsx).
  */
 export function OrderBoard({
   board,
@@ -33,6 +36,7 @@ export function OrderBoard({
   riderName,
   collectOf,
   onHandOverRider,
+  onOpenOrder,
 }: {
   board: Board;
   tab: BoardTab;
@@ -51,39 +55,42 @@ export function OrderBoard({
   collectOf?: ((orderId: string) => string | undefined) | undefined;
   /** POS-4 (14.3): a Ready delivery order's quick action opens the hand-over dialog (`pos.delivery.handover`). */
   onHandOverRider?: ((row: PosOrderRow) => void) | undefined;
+  /** Mahir 2.2: View of a cancellation opens its order's detail. */
+  onOpenOrder?: ((orderId: string) => void) | undefined;
 }) {
   const now = useMinuteClock();
-  const { loadDone, doneState, loadUnpaid, unpaidState } = board;
+  const { loadUnpaid, unpaidState } = board;
   useEffect(() => {
-    if (tab === 'DONE' && doneState.status === 'idle') loadDone();
     if (tab === 'UNPAID' && unpaidState.status === 'idle') loadUnpaid();
-  }, [tab, doneState.status, loadDone, unpaidState.status, loadUnpaid]);
+  }, [tab, unpaidState.status, loadUnpaid]);
 
   const tabs: { id: BoardTab; label: string; count: number | null }[] = [
     { id: 'IN_KITCHEN', label: 'In kitchen', count: board.inKitchen.length },
     { id: 'READY', label: 'Ready', count: board.ready.length },
-    { id: 'DONE', label: 'Done', count: null },
     { id: 'UNPAID', label: 'Unpaid', count: board.unpaidCount },
+    { id: 'CANCELLED', label: 'Cancelled', count: null },
   ];
-  const rows = tab === 'IN_KITCHEN' ? board.inKitchen : tab === 'READY' ? board.ready : tab === 'DONE' ? board.done : board.unpaid;
-  const paged = tab === 'DONE' ? doneState : tab === 'UNPAID' ? unpaidState : null;
+  const rows = tab === 'IN_KITCHEN' ? board.inKitchen : tab === 'READY' ? board.ready : board.unpaid;
+  const paged = tab === 'UNPAID' ? unpaidState : null;
 
   let body;
-  if (paged && (paged.status === 'loading' || paged.status === 'idle') && rows.length === 0) {
-    body = <LoadingState label={tab === 'DONE' ? 'Loading done orders…' : 'Loading unpaid orders…'} rows={4} />;
+  if (tab === 'CANCELLED') {
+    body = <CancelledList dayId={board.dayId} onView={onOpenOrder} />;
+  } else if (paged && (paged.status === 'loading' || paged.status === 'idle') && rows.length === 0) {
+    body = <LoadingState label="Loading unpaid orders…" rows={4} />;
   } else if (paged && paged.status === 'error') {
     body = (
       <ErrorState
-        title={tab === 'DONE' ? "Couldn't load done orders" : "Couldn't load unpaid orders"}
+        title="Couldn't load unpaid orders"
         message="Check the connection and try again."
-        onRetry={tab === 'DONE' ? loadDone : loadUnpaid}
+        onRetry={loadUnpaid}
       />
     );
   } else if (rows.length === 0) {
     body = (
       <EmptyState
         title={
-          tab === 'IN_KITCHEN' ? 'Nothing in the kitchen' : tab === 'READY' ? 'Nothing ready to hand over' : tab === 'DONE' ? 'No order is done yet' : 'Every order is paid'
+          tab === 'IN_KITCHEN' ? 'Nothing in the kitchen' : tab === 'READY' ? 'Nothing ready to hand over' : 'Every order is paid'
         }
         message={tab === 'IN_KITCHEN' ? 'Sent orders appear here until every department marks them Ready.' : 'Orders appear here by themselves.'}
       />
@@ -152,11 +159,10 @@ export function OrderBoard({
           </button>
         ))}
       </div>
-      {board.truncated && tab !== 'DONE' ? (
+      {board.truncated && tab !== 'CANCELLED' ? (
         <p className="text-[12.5px] text-warning-700">Showing the oldest 500 orders of this tab. Hand over older orders to see the rest.</p>
       ) : null}
       {body}
-      {tab === 'DONE' && doneState.nextCursor ? <LoadMore noun="orders" state={doneState.more} onLoadMore={board.loadMoreDone} /> : null}
       {tab === 'UNPAID' && unpaidState.nextCursor ? <LoadMore noun="orders" state={unpaidState.more} onLoadMore={board.loadMoreUnpaid} /> : null}
     </section>
   );
@@ -189,7 +195,7 @@ function BoardRow({
   payable: boolean;
   onPay: () => void;
   riderName?: string | undefined;
-  /** QA MINOR-4 (22): an order OUT with a rider shows what he collects ("Collect Rs 1,850"; "Rs 0" when paid before). */
+  /** QA MINOR-4 (22): an order OUT with a rider shows what he collects ("Collect Rs 1,850"). */
   collect?: string | undefined;
   onRider?: (() => void) | undefined;
   /** POS-4 (6.4, PKQ-43): an earlier day's order still out with a rider (Unpaid tab only). */
@@ -241,7 +247,6 @@ function BoardRow({
         <span className="flex flex-wrap items-center gap-1">
           <PaymentBadge state={row.payment_state} riderName={riderName} />
           <PendingApprovalBadge kind={row.pending_approval} />
-          {row.payment_state === 'PAID' && row.rider_id && riderName ? <Badge tone="info">Rider {riderName}</Badge> : null}
         </span>
       </td>
       <td className={`${cell} text-right`}>

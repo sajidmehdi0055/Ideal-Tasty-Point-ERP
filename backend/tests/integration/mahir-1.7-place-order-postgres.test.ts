@@ -1,12 +1,20 @@
+import { randomUUID } from 'node:crypto';
+import { copyFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, uniq } from './helpers/pos2-harness.js';
 import { ITEM, key, pos3, type Menu } from './helpers/pos3-fixtures.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 
 /**
- * Mahir parity slice 1.7 on real PostgreSQL (docs/engineering/mahir-1.7-place-order-contract.md 3, 5, 9 "Server"): no
- * backend change; this file proves the route chains the Counter composes. Send & Print = create (POST /api/pos/orders)
- * then the recorded unpaid-bill print (6.15) for every order type it is offered on; Cash & Send = Pay & Send with one
- * CASH part tendered = the bill total. Real login, the shipped runtime-grants.sql.
+ * Mahir parity slice 1.7 on real PostgreSQL (docs/engineering/mahir-1.7-place-order-contract.md 3, 5, 9 "Server", 13):
+ * the route chains the Counter composes. Send & Print = create (POST /api/pos/orders) then the recorded unpaid-bill print
+ * (6.15) for every order type it is offered on; Cash & Send = Pay & Send with one CASH part tendered = the bill total.
+ * Update 13 Q-2 (PKQ-113): a Market Delivery order is sent unpaid (Quick Order) and received later on its customer's
+ * credit only (within the limit / over it with approval), never cash or card; the rider takes it only once charged;
+ * migration 202612300020 up / down. Real login, the shipped runtime-grants.sql, the real CLI migration.
  */
 const h = createHarness('mahir17');
 const f = pos3(h);
@@ -100,16 +108,15 @@ describe('Send & Print = create then the recorded unpaid-bill print (D-2, D-3, D
     expect(await h.count('SELECT count(*) AS n FROM pos_discount WHERE order_id = $1', [order.id])).toBe(0);
   });
 
-  it('Market Delivery is refused at the create (Send & Print is not offered there, 1.3 D-6): 422, no order, nothing printed', async () => {
+  it('Market Delivery: Cash & Send is still refused (credit only, 1.3 D-4); no order, nothing printed', async () => {
+    // Before 1.7 Q-2 (PKQ-113) this test also expected the plain create to be refused (1.3 D-6); that send is now
+    // accepted unpaid and tested in "Market Delivery sent unpaid" below.
     const shop = await f.customer();
     const area = await h.deliveryAreaFixture('0');
     const before = await counts();
     const prints = await h.count('SELECT count(*) AS n FROM pos_unpaid_print');
     const market = { pos_counter_id: m.counter, order_type: 'MARKET_DELIVERY', menu_version: '1', expected_total: '300.00', lines: mango(),
       customer_id: shop.id, delivery_address: 'Shop 4, Main Market', ...area.fields };
-    const response = await createOrder(market);
-    expect([response.statusCode, response.json().error]).toEqual([422, 'MARKET_DELIVERY_CREDIT_ONLY']);
-    // Cash & Send is not offered there either: one CASH part for the whole bill is refused the same way.
     const cash = await f.payAndSend('Cashier', market, f.payment('300.00', [f.cash('300.00')]));
     expect([cash.statusCode, cash.json().error]).toEqual([422, 'MARKET_DELIVERY_CREDIT_ONLY']);
     expect(await counts()).toEqual(before);
@@ -164,4 +171,184 @@ describe('Cash & Send = Pay & Send with one CASH part tendered = the bill total 
     expect([response.statusCode, response.json().error]).toEqual([409, 'NO_OPEN_SHIFT']);
     expect(await counts()).toEqual(before);
   });
+});
+
+describe('Market Delivery sent unpaid (contract 13 Q-2, PKQ-113; replaces 1.3 D-6)', () => {
+  let area: { delivery_area_id: string; expected_delivery_charge: string };
+  let rider: string;
+  /** One burger (850) + the area's 50 = 900. */
+  const marketOrder = (customerId: string | undefined, extra: Json = {}) => ({
+    pos_counter_id: m.counter, order_type: 'MARKET_DELIVERY', menu_version: '1', expected_total: '850.00', lines: f.burger(1),
+    delivery_address: 'Shop 4, Main Market', ...area, ...(customerId ? { customer_id: customerId } : {}), ...extra,
+  });
+  const creditPlan = (customerId: string, extra: Json = {}) => f.payment('900.00', [f.credit('900.00', customerId)], extra);
+  const handover = (orderIds: string[]) => h.call('Cashier', 'POST', `/api/pos/riders/${rider}/handovers`, { order_ids: orderIds, confirm_not_ready: true },
+    { 'idempotency-key': key() });
+  const candidates = async () => ((await h.ok('Cashier', 'GET', '/api/pos/orders/handover-candidates')).json() as Json[]).map(o => o.id);
+  const readyAll = async (order: Json) => {
+    for (const ticket of order.tickets) await h.ok('Owner', 'POST', `/api/kds/tickets/${ticket.id}/ready`, {}, 200);
+  };
+  const getOrder = async (id: string) => (await h.ok('Owner', 'GET', `/api/pos/orders/${id}`)).json();
+  const quickOrder = async (customerId: string) => {
+    const created = await createOrder(marketOrder(customerId));
+    expect(created.statusCode).toBe(201);
+    return created.json() as Json;
+  };
+  const ledger = async (customerId: string) => (await h.admin.query(
+    `SELECT kind, amount::text AS amount FROM pos_customer_ledger WHERE customer_id = $1 ORDER BY created_at, id`, [customerId])).rows;
+
+  beforeAll(async () => {
+    area = (await h.deliveryAreaFixture('50')).fields as typeof area;
+    rider = (await h.ok('Manager', 'POST', '/api/pos/riders', { name: uniq('Imran'), phone: '0300 1112223' })).json().id;
+  });
+
+  it('create without payment: 201 UNPAID with token and kitchen ticket; no bill, payment or ledger row; in the unpaid list and the day-close blockers', async () => {
+    const shop = await f.customer({ credit_limit: '5000' });
+    const order = await quickOrder(shop.id);
+    expect(order).toMatchObject({ order_type: 'MARKET_DELIVERY', payment_state: 'UNPAID', customer_id: shop.id, delivery_charge: '50.00' });
+    expect(order.token_no).toEqual(expect.any(Number));
+    expect(await h.count('SELECT count(*) AS n FROM kds_ticket WHERE order_id = $1', [order.id])).toBeGreaterThan(0);
+    expect(await h.count('SELECT count(*) AS n FROM pos_bill WHERE order_id = $1', [order.id])).toBe(0);
+    expect(await ledger(shop.id)).toEqual([]);
+    // Treated as every other unpaid order (no new rule): listed as unpaid, and it holds the day close as unpaid.
+    expect(((await h.ok('Cashier', 'GET', '/api/pos/orders/unpaid')).json() as Json[]).map(o => o.id)).toContain(order.id);
+    const dayId = (await h.ok('Owner', 'GET', '/api/pos/start')).json().day.id as string;
+    const close = await h.call('Manager', 'POST', `/api/pos/days/${dayId}/close`, {});
+    expect(close.statusCode).toBe(409);
+    expect((close.json().blockers.unpaid_orders.orders as Json[]).map(o => o.id)).toContain(order.id);
+    // Received on credit like any unpaid bill (the later tests cover each refusal of that path).
+    expect((await f.payLater('Cashier', order.id, creditPlan(shop.id))).statusCode).toBe(201);
+  });
+
+  it('no customer 422 CUSTOMER_REQUIRED; customer without credit 409 CREDIT_NOT_ALLOWED; nothing written', async () => {
+    const before = await counts();
+    const noCustomer = await createOrder(marketOrder(undefined, { customer_name: 'Shop', customer_phone: '0300 1234567' }));
+    expect([noCustomer.statusCode, noCustomer.json().error]).toEqual([422, 'CUSTOMER_REQUIRED']);
+    const noCredit = await createOrder(marketOrder(f.deliveryCustomer()));
+    expect([noCredit.statusCode, noCredit.json().error, noCredit.json().customer?.id]).toEqual([409, 'CREDIT_NOT_ALLOWED', f.deliveryCustomer()]);
+    expect(await counts()).toEqual(before);
+  });
+
+  it('received later: cash / card / other customer 422, rider 409 until charged; one CREDIT part (other cashier) pays, no cash in the drawer', async () => {
+    const shop = await f.customer({ credit_limit: '5000' });
+    const other = await f.customer();
+    const order = await quickOrder(shop.id);
+    await readyAll(order);
+    expect(await candidates()).not.toContain(order.id);
+    const refused = await handover([order.id]);
+    expect([refused.statusCode, refused.json().error, refused.json().order_ids]).toEqual([409, 'MARKET_DELIVERY_NOT_CHARGED', [order.id]]);
+    await f.openShift('Cashier2', m.counter2, '0');
+    for (const pay of [f.payment('900.00', [f.cash('900.00')]), f.payment('900.00', [f.card('900.00', 'R1')]),
+      f.payment('900.00', [f.credit('400.00', shop.id), f.cash('500.00')]), creditPlan(other.id)]) {
+      const response = await f.payLater('Cashier2', order.id, pay);
+      expect([response.statusCode, response.json().error]).toEqual([422, 'MARKET_DELIVERY_CREDIT_ONLY']);
+    }
+    const cashBefore = await expectedCash('Cashier2');
+    const paid = await f.payLater('Cashier2', order.id, creditPlan(shop.id));
+    expect(paid.statusCode).toBe(201);
+    expect(paid.json().order).toMatchObject({ payment_state: 'PAID', customer_id: shop.id });
+    expect(paid.json().bill).toMatchObject({ total: '900.00', paid_by: h.users.Cashier2!.id });
+    expect(paid.json().bill.payments).toEqual([expect.objectContaining({ method_kind: 'CREDIT', amount: '900.00' })]);
+    expect(await ledger(shop.id)).toEqual([{ kind: 'CHARGE', amount: '900.00' }]);
+    expect(await expectedCash('Cashier2')).toBe(cashBefore);
+    expect(await candidates()).toContain(order.id);
+    const handed = await handover([order.id]);
+    expect(handed.statusCode).toBe(201);
+    expect(handed.json().slip.handovers[0]).toMatchObject({ order_id: order.id, paid_before: true, amount_due: '0.00' });
+  });
+
+  it('over the limit: 409 CREDIT_LIMIT_EXCEEDED, then REQUEST_APPROVAL -> 202 pending (rider still refused); approve -> paid -> hand-over', async () => {
+    const shop = await f.customer({ credit_limit: '500' });
+    const order = await quickOrder(shop.id);
+    const over = await f.payLater('Cashier', order.id, creditPlan(shop.id));
+    expect([over.statusCode, over.json().error, over.json().can_request_approval]).toEqual([409, 'CREDIT_LIMIT_EXCEEDED', true]);
+    const pending = await f.payLater('Cashier', order.id, creditPlan(shop.id, { credit_over_limit: 'REQUEST_APPROVAL' }));
+    expect(pending.statusCode).toBe(202);
+    expect(pending.json().credit_request).toMatchObject({ status: 'PENDING', credit_amount: '900.00' });
+    expect(pending.json().order.payment_state).toBe('APPROVAL_PENDING');
+    const waiting = await handover([order.id]);
+    expect([waiting.statusCode, waiting.json().error]).toEqual([409, 'CREDIT_APPROVAL_PENDING']);
+    const decided = await h.call('Manager', 'POST', `/api/pos/credit-requests/${pending.json().credit_request.id}/decision`, { decision: 'APPROVE' });
+    expect(decided.statusCode).toBe(200);
+    expect((await getOrder(order.id)).payment_state).toBe('PAID');
+    expect(await ledger(shop.id)).toEqual([{ kind: 'CHARGE', amount: '900.00' }]);
+    expect((await handover([order.id])).statusCode).toBe(201);
+  });
+
+  it('the database: no deferred send check is left; the bill guard still refuses a cash part on a Market Delivery bill', async () => {
+    expect(await h.count(`SELECT count(*) AS n FROM pg_proc WHERE proname = 'pos_check_market_delivery_sent' AND pronamespace = $1::text::regnamespace`,
+      [h.schema])).toBe(0);
+    expect(await h.count(`SELECT count(*) AS n FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+      WHERE t.tgname = 'pos_order_market_delivery_sent' AND c.relnamespace = $1::text::regnamespace`, [h.schema])).toBe(0);
+    expect(await h.count(`SELECT count(*) AS n FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+      WHERE t.tgname IN ('pos_payment_market_delivery_guard', 'pos_credit_request_market_delivery_guard') AND c.relnamespace = $1::text::regnamespace`,
+    [h.schema])).toBe(2);
+  });
+});
+
+describe('migration 202612300020 Down', () => {
+  const LAST = '202612300020_pos_market_delivery_unpaid_send';
+  const refused = /Rollback of the Market Delivery unpaid send refused/;
+
+  it('fresh run: drops the check; Down restores 202612240010\'s function and trigger exactly; Up again', async () => {
+    const connectionString = process.env.TEST_DATABASE_URL!;
+    const schema = `mahir17down_${randomUUID().replaceAll('-', '')}`;
+    const admin = new Pool({ connectionString, options: `-c search_path=${schema}`, max: 2 });
+    const shape = async () => (await admin.query(`
+      SELECT 'C ' || conrelid::regclass::text || ' ' || conname || ' ' || pg_get_constraintdef(oid) AS d FROM pg_constraint
+        WHERE conrelid IN (SELECT oid FROM pg_class WHERE relnamespace = $1::text::regnamespace)
+      UNION ALL SELECT 'F ' || p.proname || ' ' || md5(pg_get_functiondef(p.oid)) FROM pg_proc p WHERE p.pronamespace = $1::text::regnamespace
+      UNION ALL SELECT 'T ' || t.tgname || ' ' || pg_get_triggerdef(t.oid) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+        WHERE c.relnamespace = $1::text::regnamespace AND NOT t.tgisinternal
+      ORDER BY 1`, [schema])).rows.map(r => (r.d as string).replaceAll(schema, 'S'));
+    const mainDir = mkdtempSync(join(tmpdir(), 'mahir17-main-'));
+    for (const file of readdirSync('migrations').filter(name => name < '202612300020')) copyFileSync(join('migrations', file), join(mainDir, file));
+    // Only up to this slice, so later slices (e.g. Mahir 3.2) do not change the shapes compared here.
+    const upToDir = mkdtempSync(join(tmpdir(), 'mahir17-upto-'));
+    for (const file of readdirSync('migrations').filter(name => name < '202612300030')) copyFileSync(join('migrations', file), join(upToDir, file));
+    try {
+      await admin.query(`CREATE SCHEMA ${schema}`);
+      await runAuthoritativeMigrate(connectionString, schema, undefined, mainDir);
+      const before = await shape();
+      expect(before.some(d => d.startsWith('F pos_check_market_delivery_sent '))).toBe(true);
+      expect(before.some(d => d.startsWith('T pos_order_market_delivery_sent ') && d.includes('DEFERRABLE INITIALLY DEFERRED'))).toBe(true);
+      await runAuthoritativeMigrate(connectionString, schema, undefined, upToDir);
+      expect((await admin.query('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 1')).rows[0].name).toBe(LAST);
+      const full = await shape();
+      // The function, the constraint trigger and its pg_constraint row go; nothing else changes.
+      expect(before.filter(d => d.includes('market_delivery_sent'))).toHaveLength(3);
+      expect(full).toEqual(before.filter(d => !d.includes('market_delivery_sent')));
+      await runAuthoritativeMigrate(connectionString, schema, undefined, upToDir);
+      expect(await shape()).toEqual(full);
+      await runAuthoritativeMigrateDown(connectionString, schema);
+      expect(await shape()).toEqual(before);
+      await runAuthoritativeMigrate(connectionString, schema, undefined, upToDir);
+      expect(await shape()).toEqual(full);
+    } finally {
+      rmSync(mainDir, { recursive: true, force: true });
+      rmSync(upToDir, { recursive: true, force: true });
+      await admin.query(`DROP SCHEMA ${schema} CASCADE`);
+      await admin.end();
+    }
+  }, 180_000);
+
+  it('refuses while an unpaid Market Delivery order without a pending credit request exists; after it is received on credit it runs', async () => {
+    const area = (await h.deliveryAreaFixture('0')).fields;
+    const shop = await f.customer({ credit_limit: '5000' });
+    const created = await createOrder({ pos_counter_id: m.counter, order_type: 'MARKET_DELIVERY', menu_version: '1', expected_total: '300.00',
+      lines: mango(), customer_id: shop.id, delivery_address: 'Shop 9', ...area });
+    expect(created.statusCode).toBe(201);
+    const fn = `SELECT count(*) AS n FROM pg_proc WHERE proname = 'pos_check_market_delivery_sent' AND pronamespace = $1::text::regnamespace`;
+    // Later slices (e.g. Mahir 3.2) are rolled back first so the Down targets 1.7 itself.
+    await runAuthoritativeMigrateDownTo(process.env.TEST_DATABASE_URL!, h.schema, LAST);
+    const error = await runAuthoritativeMigrateDown(process.env.TEST_DATABASE_URL!, h.schema).then(() => null, (e: Error) => e.message);
+    expect(error).toMatch(refused);
+    expect(await h.count(fn, [h.schema])).toBe(0);
+    const paid = await f.payLater('Cashier', created.json().id, f.payment('300.00', [f.credit('300.00', shop.id)]));
+    expect(paid.statusCode).toBe(201);
+    await runAuthoritativeMigrateDown(process.env.TEST_DATABASE_URL!, h.schema);
+    expect(await h.count(fn, [h.schema])).toBe(1);
+    await runAuthoritativeMigrate(process.env.TEST_DATABASE_URL!, h.schema);
+    expect(await h.count(fn, [h.schema])).toBe(0);
+  }, 120_000);
 });

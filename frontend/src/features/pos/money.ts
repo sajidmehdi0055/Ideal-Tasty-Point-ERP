@@ -24,10 +24,19 @@ export function toPaisa(text: string): bigint | null {
 /** "1250.00" → "1,250"; "1250.50" → "1,250.50". The raw text is shown when it cannot be read. */
 export function formatMoney(value: Money): string {
   const paisa = toPaisa(value);
-  if (paisa === null) return value;
+  return paisa === null ? value : amountText(paisa, true);
+}
+
+/** An amount as the cashier types it: "1700", or "1700.50" when it has paisa. */
+export function formatPlain(paisa: bigint): string {
+  return amountText(paisa, false);
+}
+
+/** Rupees with paisa only when there are any; the rupees grouped ("1,250") or plain ("1250"). */
+function amountText(paisa: bigint, grouped: boolean): string {
   const whole = paisa / 100n;
   const fraction = paisa % 100n;
-  const body = GROUPING.format(whole);
+  const body = grouped ? GROUPING.format(whole) : whole.toString();
   return fraction === 0n ? body : `${body}.${fraction.toString().padStart(2, '0')}`;
 }
 
@@ -60,6 +69,24 @@ export function moneyInputError(input: string): string | null {
   if (/^\d+\.\d{3,}$/.test(text)) return 'A price has at most 2 decimals (paisa).';
   if (!MONEY_INPUT_PATTERN.test(text)) return 'Enter a price like 1250 or 1250.50 (up to 9,999,999.99).';
   return null;
+}
+
+/** Mahir 3.2 (D-3, 5): a deal choice option's extra amount is 0 … 999,999 (paisa). */
+export const EXTRA_PRICE_MAX_PAISA = 99_999_900n;
+
+/** Plain-English problem with a typed extra amount, or null when it can be sent; empty = 0. */
+export function extraInputError(input: string): string | null {
+  const text = input.trim();
+  if (text === '') return null;
+  const paisa = MONEY_INPUT_PATTERN.test(text) ? toPaisa(text) : null;
+  if (paisa === null || paisa > EXTRA_PRICE_MAX_PAISA) return 'Extra amount: enter 0 or an amount like 100 or 99.50 (up to 999,999).';
+  return null;
+}
+
+/** The wire form of a typed extra amount ("" → "0.00", "100" → "100.00"); null when it is not valid. */
+export function normalizeExtra(input: string): Money | null {
+  if (extraInputError(input) !== null) return null;
+  return normalizeMoney(input.trim() === '' ? '0' : input);
 }
 
 // ---------------------------------------------------------------------------

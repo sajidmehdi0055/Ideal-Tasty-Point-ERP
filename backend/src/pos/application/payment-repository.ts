@@ -1,5 +1,6 @@
 import type { AuthContext } from '../../auth/context.js';
 import type { Page } from '../../inventory/domain/paging.js';
+import type { DueItem } from '../domain/due-orders.js';
 import type { CreateOrderInput } from '../domain/order-schemas.js';
 import type { PosOrder, PosOrderRow } from '../domain/order-types.js';
 import type {
@@ -70,4 +71,7 @@ export interface PosPaymentRepository {
   creditRequest(id: string, auth: AuthContext): Promise<CreditRequest>;
   decide(id: string, decision: 'APPROVE' | 'REJECT', note: string | null, auth: AuthContext): Promise<{ credit_request: CreditRequest; bill?: Bill; receipt?: Receipt }>;
   withdraw(id: string, auth: AuthContext): Promise<CreditRequest>;
+
+  /* Mahir parity 2.5 (Due orders, read only): every due item of the branch (domain/due-orders.ts says what counts). */
+  dueItems(auth: AuthContext): Promise<{ items: DueItem[]; server_time: string }>;
 }

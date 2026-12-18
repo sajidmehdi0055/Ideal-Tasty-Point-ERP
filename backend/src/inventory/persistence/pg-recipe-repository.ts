@@ -9,10 +9,10 @@ import type { RecipeAccess, RecipeRepository, RetryIdentity } from '../applicati
 import { clip } from '../domain/events.js';
 import type { Page } from '../domain/paging.js';
 import {
-  diffCounts, diffLines, saveModeFor, sameLines,
+  diffCounts, diffLines, isBatchSave, saveModeFor, saveRows, sameBatchHeader, sameLines, type RecipeTargetRef,
   type RecipeChangeRow, type RecipeChangesQuery, type RecipeDecisionInput, type RecipeDetail, type RecipeListQuery, type RecipeListRow,
   type RecipeRate, type RecipeReview, type RecipeSaveInput, type RecipeSaveResult, type RecipeSummary, type RecipeVersion,
-  type RecipeVersionSummary, type RecipeVersionsQuery,
+  type RecipeVersionSummary, type RecipeVersionsQuery, type SaveLine,
 } from '../domain/recipe.js';
 import {
   RECIPE_CHANGE_APPROVAL_NEEDED, RECIPE_CHANGE_APPROVAL_RESOLVED, recipeChangeNeededFacts, recipeChangeResolvedFacts,
@@ -21,16 +21,32 @@ import {
 import { readActor, type ActorRow } from './actor-row.js';
 import { appendRecipeAudit } from './recipe-audit.js';
 import {
-  listChanges, listRecipes, listVersions, readDetail, readRates, readRecipeState, readReview, readTarget, readVersions,
-  readVersionSummary, recipeSummary, type Db, type RecipeViewer, type TargetRow,
+  HEAD_TARGET, listChanges, listRecipes, listVersions, readDetail, readRates, readRecipeState, readReview, readTarget, readVersions,
+  readVersionSummary, recipeSummary, refOfTarget, type Db, type RecipeViewer, type TargetRow,
 } from './recipe-sql.js';
 import { readerFor, withTransaction } from './transaction.js';
 
 const RAISED = 'P0001';
 
 
-const targetNotFound = () => new AppError(404, 'RECIPE_TARGET_NOT_FOUND', 'Menu size or add-on not found');
+const targetNotFound = () => new AppError(404, 'RECIPE_TARGET_NOT_FOUND', 'Menu size, add-on or WIP item not found');
 const versionNotFound = () => new AppError(404, 'RECIPE_VERSION_NOT_FOUND', 'Recipe version not found');
+const notWip = () => new AppError(409, 'BATCH_ITEM_NOT_WIP', 'A batch recipe is for a WIP / semi-finished item');
+const outputInactive = () => new AppError(409, 'ITEM_INACTIVE', 'This WIP item is switched off; its batch recipe cannot change');
+
+/**
+ * The target a path names (5.3): null when unknown or of another branch
+ * (404); a stock item that is not WIP -> 409 BATCH_ITEM_NOT_WIP.
+ */
+async function readOwnTarget(db: Db, branchId: string, ref: RecipeTargetRef): Promise<TargetRow | null> {
+  const target = await readTarget(db, branchId, ref);
+  if (target && ref.kind === 'BATCH' && target.stock_item_type !== 'WIP_SEMI_FINISHED') throw notWip();
+  return target;
+}
+
+/** 5.3 graph lock of the branch's batch recipes (the cycle check; the version trigger takes it again). */
+const lockBatchGraph = (client: Db, branchId: string) =>
+  client.query("SELECT pg_advisory_xact_lock(hashtextextended('batch_recipe_graph:' || $1::text, 0))", [branchId]);
 
 /** The advisory lock of one recipe: the same key the version triggers take (2.4). */
 const lockRecipe = (client: Db, recipeId: string) =>
@@ -44,7 +60,9 @@ type Outcome = typeof RECIPE_CHANGE_OUTCOMES[number];
  * recipe -> the acting user's row FOR SHARE -> stock items -> packs) and
  * checks every rule before writing; the triggers repeat each rule (2.2), and
  * a refusal of theirs that slips past the checks (a race) is mapped to the
- * clean answer of 8.3.
+ * clean answer of 8.3. Mahir 5.3: a target is a reference (menu size / add-on
+ * or WIP item); a batch save also takes the branch's graph lock after the
+ * user row and checks the output item and the cycle (contract 2.2).
  */
 export class PgRecipeRepository implements RecipeRepository {
   constructor(private readonly pool: Pool) {}
@@ -66,19 +84,18 @@ export class PgRecipeRepository implements RecipeRepository {
     return recipeSummary(db, auth.branchId);
   }
 
-  async detail(targetId: string, auth: AuthContext, access: RecipeAccess): Promise<RecipeDetail | null> {
+  async detail(ref: RecipeTargetRef, auth: AuthContext, access: RecipeAccess): Promise<RecipeDetail | null> {
     const db = readerFor(this.pool);
     const viewer = await this.viewer(db, auth, access);
-    const target = await readTarget(db, auth.branchId, targetId);
+    const target = await readOwnTarget(db, auth.branchId, ref);
     return target ? readDetail(db, target, viewer) : null;
   }
 
-  async versions(targetId: string, query: RecipeVersionsQuery, auth: AuthContext): Promise<Page<RecipeVersionSummary> | null> {
+  async versions(ref: RecipeTargetRef, query: RecipeVersionsQuery, auth: AuthContext): Promise<Page<RecipeVersionSummary> | null> {
     const db = readerFor(this.pool);
     await readActor(db, auth, { lock: false });
-    const target = await readTarget(db, auth.branchId, targetId);
-    if (!target) return null;
-    const state = await readRecipeState(db, targetId);
+    if (!(await readOwnTarget(db, auth.branchId, ref))) return null;
+    const state = await readRecipeState(db, ref);
     return state.recipeId ? listVersions(db, state.recipeId, query) : { rows: [], next_cursor: null };
   }
 
@@ -101,31 +118,33 @@ export class PgRecipeRepository implements RecipeRepository {
 
   /* ---------- writes ---------- */
 
-  async save(targetId: string, input: RecipeSaveInput, retry: RetryIdentity, auth: AuthContext, access: RecipeAccess) {
+  async save(ref: RecipeTargetRef, input: RecipeSaveInput, retry: RetryIdentity, auth: AuthContext, access: RecipeAccess) {
+    if (isBatchSave(input) !== (ref.kind === 'BATCH')) throw new Error('A batch recipe body goes with a WIP item target, a menu body with a menu target');
     for (let attempt = 0; ; attempt += 1) {
       try {
-        return await withTransaction(this.pool, client => this.saveIn(client, targetId, input, retry, auth, access));
+        return await withTransaction(this.pool, client => this.saveIn(client, ref, input, retry, auth, access));
       } catch (error) {
         // A lost race on the retry identity: once more, which then replays the stored version.
         if (fieldOf(error, 'code') === UNIQUE_VIOLATION && fieldOf(error, 'constraint') === 'menu_recipe_version_request_unique' && attempt === 0) continue;
-        throw await this.mapRace(error, auth, access, targetId);
+        throw await this.mapRace(error, auth, access, ref);
       }
     }
   }
 
-  private async saveIn(client: PoolClient, targetId: string, input: RecipeSaveInput, retry: RetryIdentity, auth: AuthContext, access: RecipeAccess):
+  private async saveIn(client: PoolClient, ref: RecipeTargetRef, input: RecipeSaveInput, retry: RetryIdentity, auth: AuthContext, access: RecipeAccess):
     Promise<{ result: RecipeSaveResult; replay: boolean }> {
+    const { lines, batch } = saveRows(input);
     // (1) Retry identity (branch, user, key).
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))', [`recipe-save:${auth.branchId}:${auth.userId}:${retry.key}`]);
-    const prior = (await client.query<{ id: string; request_hash: string; needs_approval: boolean; target_id: string }>(
-      `SELECT v.id, v.request_hash, v.needs_approval, r.target_id FROM menu_recipe_version v JOIN menu_recipe r ON r.id = v.recipe_id
+    const prior = (await client.query<{ id: string; request_hash: string; needs_approval: boolean; target_kind: TargetRow['target_kind']; target_id: string }>(
+      `SELECT v.id, v.request_hash, v.needs_approval, ${HEAD_TARGET} FROM menu_recipe_version v JOIN menu_recipe r ON r.id = v.recipe_id
        WHERE v.branch_id = $1 AND v.proposed_by = $2 AND v.request_key = $3`,
       [auth.branchId, auth.userId, retry.key],
     )).rows[0];
     if (prior) {
       assertSameRequest(prior.request_hash, retry.hash, 'This Idempotency-Key was already used with a different recipe save');
       const viewer = await this.viewer(client, auth, access);
-      const target = await readTarget(client, auth.branchId, prior.target_id);
+      const target = await readTarget(client, auth.branchId, refOfTarget(prior));
       if (!target) throw targetNotFound();
       const version = (await readVersions(client, [prior.id], access.withCost)).get(prior.id)!;
       return {
@@ -133,21 +152,40 @@ export class PgRecipeRepository implements RecipeRepository {
         result: { outcome: prior.needs_approval ? 'PENDING' : 'ACTIVE', version, recipe: await readDetail(client, target, viewer) },
       };
     }
-    // (2) The target, through POS's read contract (a deal size is not in it).
-    const target = await readTarget(client, auth.branchId, targetId);
+    // (2) The target, through POS's read contract (a deal size is not in it), or the WIP item (5.3).
+    const target = await readOwnTarget(client, auth.branchId, ref);
     if (!target) throw targetNotFound();
-    // (3) The recipe head (one per target).
-    await client.query(
-      `INSERT INTO menu_recipe (id, branch_id, target_kind, menu_item_size_id, menu_addon_id) VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (target_id) DO NOTHING`,
-      [randomUUID(), auth.branchId, target.target_kind, target.target_kind === 'SIZE' ? targetId : null, target.target_kind === 'ADDON' ? targetId : null],
-    );
-    const recipeId = (await client.query<{ id: string }>('SELECT id FROM menu_recipe WHERE target_id = $1', [targetId])).rows[0]!.id;
+    // (3) The recipe head (one per target; a batch head's trigger reads the WIP item FOR SHARE).
+    if (ref.kind === 'BATCH') {
+      await client.query(
+        `INSERT INTO menu_recipe (id, branch_id, target_kind, wip_item_id) VALUES ($1, $2, 'BATCH', $3)
+         ON CONFLICT (wip_item_id) WHERE wip_item_id IS NOT NULL DO NOTHING`,
+        [randomUUID(), auth.branchId, ref.id],
+      );
+    } else {
+      await client.query(
+        `INSERT INTO menu_recipe (id, branch_id, target_kind, menu_item_size_id, menu_addon_id) VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (target_id) DO NOTHING`,
+        [randomUUID(), auth.branchId, target.target_kind, target.target_kind === 'SIZE' ? ref.id : null, target.target_kind === 'ADDON' ? ref.id : null],
+      );
+    }
+    const recipeId = (await client.query<{ id: string }>(
+      `SELECT id FROM menu_recipe r WHERE ${ref.kind === 'BATCH' ? 'r.wip_item_id' : 'r.target_id'} = $1`, [ref.id],
+    )).rows[0]!.id;
     // (4) The recipe lock; (5) the caller's user row FOR SHARE and the versions.
     await lockRecipe(client, recipeId);
     const viewer = await this.viewer(client, auth, access, true);
     const actor = viewer.actor;
-    const state = await readRecipeState(client, targetId);
+    if (batch) {
+      // (5a) 5.3: the branch's graph lock, then the output item FOR SHARE (active, still WIP).
+      await lockBatchGraph(client, auth.branchId);
+      const output = (await client.query<{ active: boolean; primary_item_type: string }>(
+        'SELECT active, primary_item_type FROM item_master WHERE id = $1 FOR SHARE', [ref.id],
+      )).rows[0]!;
+      if (output.primary_item_type !== 'WIP_SEMI_FINISHED') throw notWip();
+      if (!output.active) throw outputInactive();
+    }
+    const state = await readRecipeState(client, ref);
     if (state.pendingId) {
       throw new AppError(409, 'RECIPE_CHANGE_PENDING', 'A change of this recipe is waiting for the Owner; it is decided first',
         { waiting: await readVersionSummary(client, state.pendingId) });
@@ -156,33 +194,47 @@ export class PgRecipeRepository implements RecipeRepository {
       throw new AppError(409, 'RECIPE_CHANGED', 'Someone changed this recipe meanwhile', { current: await readDetail(client, target, viewer) });
     }
     if (state.lastInForceId) {
-      const base = (await client.query<{ item_id: string; pack_variant_id: string | null; quantity: string }>(
-        'SELECT item_id, pack_variant_id, quantity::text AS quantity FROM menu_recipe_line WHERE version_id = $1', [state.lastInForceId],
+      const base = (await client.query<{ item_id: string; pack_variant_id: string | null; quantity: string; order_types: string[] | null; waste_pct: string | null }>(
+        `SELECT item_id, pack_variant_id, quantity::text AS quantity, order_types, waste_pct::text AS waste_pct
+         FROM menu_recipe_line WHERE version_id = $1`, [state.lastInForceId],
       )).rows;
-      if (sameLines(input.lines, base)) throw new AppError(409, 'RECIPE_UNCHANGED', 'Nothing changed: the recipe in force has exactly these lines');
+      const baseHeader = (await client.query<{ output_quantity: string | null; extra_cost: string | null; instructions: string | null }>(
+        'SELECT output_quantity::text AS output_quantity, extra_cost::text AS extra_cost, instructions FROM menu_recipe_version WHERE id = $1',
+        [state.lastInForceId],
+      )).rows[0]!;
+      const sameHeader = batch === null || (baseHeader.output_quantity !== null
+        && sameBatchHeader(batch, { output_quantity: baseHeader.output_quantity, extra_cost: baseHeader.extra_cost ?? '0', instructions: baseHeader.instructions }));
+      if (sameLines(lines, base) && sameHeader) {
+        throw new AppError(409, 'RECIPE_UNCHANGED', 'Nothing changed: the recipe in force has exactly these lines');
+      }
       if (!input.change_note) throw new AppError(400, 'CHANGE_NOTE_REQUIRED', 'Write the reason for the change');
     }
     // (6) Stock items, then packs, FOR SHARE in id order.
-    await this.checkLines(client, input, auth);
+    await this.checkLines(client, lines, auth);
+    // (6a) 5.3: no cycle through the batch recipes in force or waiting (the database checks again at COMMIT).
+    if (batch) await this.checkCycle(client, ref.id, lines);
     // (7) Decide (5.3) with the role of the user row.
     const direct = saveModeFor(actor.role, state.lastInForceId !== null) === 'DIRECT';
     if (direct && state.activeId) await client.query("UPDATE menu_recipe_version SET status = 'REPLACED' WHERE id = $1", [state.activeId]);
     const versionId = randomUUID();
     await client.query(
       `INSERT INTO menu_recipe_version (id, branch_id, recipe_id, status, base_version_id, line_count, change_note, proposed_by, needs_approval,
-                                        request_key, request_hash)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-      [versionId, auth.branchId, recipeId, direct ? 'ACTIVE' : 'PENDING', state.lastInForceId, input.lines.length,
-        input.change_note ?? null, actor.id, !direct, retry.key, retry.hash],
+                                        request_key, request_hash, output_quantity, extra_cost, instructions)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+      [versionId, auth.branchId, recipeId, direct ? 'ACTIVE' : 'PENDING', state.lastInForceId, lines.length,
+        input.change_note ?? null, actor.id, !direct, retry.key, retry.hash,
+        batch?.output_quantity ?? null, batch?.extra_cost ?? null, batch?.instructions ?? null],
     );
-    // (8) The lines in one statement.
-    if (input.lines.length > 0) {
+    // (8) The lines in one statement. Order types (5.1, already sorted, all five as null) travel as one comma-joined
+    // text per line (unnest cannot carry arrays of different lengths); the values are the validated list (no commas).
+    if (lines.length > 0) {
       await client.query(
-        `INSERT INTO menu_recipe_line (id, branch_id, version_id, line_no, item_id, pack_variant_id, quantity)
-         SELECT u.id, $1, $2, u.line_no, u.item_id, u.pack_variant_id, u.quantity
-         FROM unnest($3::uuid[], $4::smallint[], $5::uuid[], $6::uuid[], $7::numeric[]) AS u(id, line_no, item_id, pack_variant_id, quantity)`,
-        [auth.branchId, versionId, input.lines.map(() => randomUUID()), input.lines.map((_, i) => i + 1), input.lines.map(l => l.item_id),
-          input.lines.map(l => l.pack_variant_id), input.lines.map(l => l.quantity)],
+        `INSERT INTO menu_recipe_line (id, branch_id, version_id, line_no, item_id, pack_variant_id, quantity, order_types, waste_pct)
+         SELECT u.id, $1, $2, u.line_no, u.item_id, u.pack_variant_id, u.quantity, string_to_array(u.order_types, ','), u.waste_pct
+         FROM unnest($3::uuid[], $4::smallint[], $5::uuid[], $6::uuid[], $7::numeric[], $8::text[], $9::numeric[])
+           AS u(id, line_no, item_id, pack_variant_id, quantity, order_types, waste_pct)`,
+        [auth.branchId, versionId, lines.map(() => randomUUID()), lines.map((_, i) => i + 1), lines.map(l => l.item_id),
+          lines.map(l => l.pack_variant_id), lines.map(l => l.quantity), lines.map(l => l.order_types?.join(',') ?? null), lines.map(l => l.waste_pct)],
       );
     }
     const versions = await readVersions(client, [versionId, state.lastInForceId], access.withCost);
@@ -196,7 +248,11 @@ export class PgRecipeRepository implements RecipeRepository {
         version_no: version.version_no, base_version_id: version.base_version_id, needs_approval: version.needs_approval,
         proposed_role: version.proposed_by.role, change_note: version.change_note,
         replaced_version_id: direct ? state.activeId : null,
-        lines: version.lines.map(l => ({ item_id: l.item_id, pack_variant_id: l.pack_variant_id, quantity: l.quantity, quantity_base: l.quantity_base })),
+        ...(version.batch ? { batch: await this.auditHeader(client, versionId) } : {}),
+        lines: version.lines.map(l => ({
+          item_id: l.item_id, pack_variant_id: l.pack_variant_id, quantity: l.quantity, quantity_base: l.quantity_base, order_types: l.order_types,
+          ...(l.waste_pct === null ? {} : { waste_pct: l.waste_pct }),
+        })),
       },
     });
     // (10) The Owners' notification (PENDING only), under the recipe lock.
@@ -204,24 +260,54 @@ export class PgRecipeRepository implements RecipeRepository {
     return { replay: false, result: { outcome: direct ? 'ACTIVE' : 'PENDING', version, recipe: await readDetail(client, target, viewer) } };
   }
 
+  /** 5.3 audit: the stored batch header (output, unit id, extra cost, instructions). */
+  private async auditHeader(client: Db, versionId: string) {
+    return (await client.query<{ output_quantity: string; output_uom_id: string; extra_cost: string; instructions: string | null }>(
+      `SELECT trim_scale(output_quantity)::text AS output_quantity, output_uom_id, extra_cost::text AS extra_cost, instructions
+       FROM menu_recipe_version WHERE id = $1`, [versionId],
+    )).rows[0]!;
+  }
+
+  /**
+   * 5.3 cycle pre-check (under the graph lock): the first line whose item is
+   * the output item, or reaches it through batch recipes in force or
+   * waiting -> 409 RECIPE_CYCLE { line } (index in the body).
+   */
+  private async checkCycle(client: Db, outputItemId: string, lines: readonly { item_id: string }[]): Promise<void> {
+    const found = (await client.query<{ line: number | null }>(
+      `WITH RECURSIVE reach(line, item_id) AS (
+         SELECT (u.ord - 1)::int, u.item_id FROM unnest($1::uuid[]) WITH ORDINALITY AS u(item_id, ord)
+         UNION
+         SELECT reach.line, l.item_id FROM reach
+         JOIN menu_recipe h ON h.wip_item_id = reach.item_id
+         JOIN menu_recipe_version v ON v.recipe_id = h.id AND v.status IN ('ACTIVE', 'PENDING')
+         JOIN menu_recipe_line l ON l.version_id = v.id)
+       SELECT min(line) AS line FROM reach WHERE item_id = $2`,
+      [lines.map(l => l.item_id), outputItemId],
+    )).rows[0]?.line ?? null;
+    if (found !== null) {
+      throw new AppError(409, 'RECIPE_CYCLE', 'A batch recipe cannot contain its own output item, directly or through another batch recipe', { line: found });
+    }
+  }
+
   /** 2.4 step (6): every line's stock item (branch, active) and pack (of the item, active), read FOR SHARE in id order. */
-  private async checkLines(client: PoolClient, input: RecipeSaveInput, auth: AuthContext): Promise<void> {
-    if (input.lines.length === 0) return;
+  private async checkLines(client: PoolClient, lines: readonly SaveLine[], auth: AuthContext): Promise<void> {
+    if (lines.length === 0) return;
     const items = new Map((await client.query<{ id: string; branch_id: string; active: boolean }>(
       'SELECT id, branch_id, active FROM item_master WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE',
-      [[...new Set(input.lines.map(l => l.item_id))].sort()],
+      [[...new Set(lines.map(l => l.item_id))].sort()],
     )).rows.map(row => [row.id, row]));
-    for (const [line, entry] of input.lines.entries()) {
+    for (const [line, entry] of lines.entries()) {
       const item = items.get(entry.item_id);
       if (!item || item.branch_id !== auth.branchId) throw new AppError(404, 'ITEM_NOT_FOUND', 'Stock item not found', { line });
       if (!item.active) throw new AppError(409, 'RECIPE_ITEM_INACTIVE', 'An inactive stock item cannot be put in a recipe', { line });
     }
-    const packIds = [...new Set(input.lines.map(l => l.pack_variant_id).filter((id): id is string => id !== null))].sort();
+    const packIds = [...new Set(lines.map(l => l.pack_variant_id).filter((id): id is string => id !== null))].sort();
     if (packIds.length === 0) return;
     const packs = new Map((await client.query<{ id: string; item_id: string; active: boolean }>(
       'SELECT id, item_id, active FROM pack_variant WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE', [packIds],
     )).rows.map(row => [row.id, row]));
-    for (const [line, entry] of input.lines.entries()) {
+    for (const [line, entry] of lines.entries()) {
       if (entry.pack_variant_id === null) continue;
       const pack = packs.get(entry.pack_variant_id);
       if (!pack || pack.item_id !== entry.item_id || !pack.active) {
@@ -232,7 +318,8 @@ export class PgRecipeRepository implements RecipeRepository {
 
   private async emitNeeded(client: Db, auth: AuthContext, target: TargetRow, version: RecipeVersion, base: RecipeVersion | null, actor: ActorRow) {
     const facts = recipeChangeNeededFacts.parse({
-      version_id: version.id, target_kind: target.target_kind, item_name: clip(target.item_name), size_name: clip(target.size_name),
+      version_id: version.id, target_kind: target.target_kind, item_name: clip(target.item_name),
+      size_name: target.target_kind === 'BATCH' ? 'Batch recipe' : clip(target.size_name),
       version_no: version.version_no, proposed_by_name: clip(actor.display_name), proposed_role: version.proposed_by.role,
       ...diffCounts(diffLines(version.lines, base?.lines ?? [])), change_note: version.change_note,
     });
@@ -338,20 +425,20 @@ export class PgRecipeRepository implements RecipeRepository {
    * moved -> 403 FORBIDDEN; the decider not an Owner -> 403; anything else
    * stays as it is (a 500 for an unexpected database error).
    */
-  private async mapRace(error: unknown, auth: AuthContext, access: RecipeAccess, targetId: string | null): Promise<unknown> {
+  private async mapRace(error: unknown, auth: AuthContext, access: RecipeAccess, ref: RecipeTargetRef | null): Promise<unknown> {
     if (error instanceof AppError) return error;
     const code = fieldOf(error, 'code');
     const message = fieldOf(error, 'message') ?? '';
     const constraint = fieldOf(error, 'constraint');
     const current = async () => {
-      if (!targetId) return {};
+      if (!ref) return {};
       const db = readerFor(this.pool);
-      const target = await readTarget(db, auth.branchId, targetId);
+      const target = await readTarget(db, auth.branchId, ref);
       return target ? { current: await readDetail(db, target, await this.viewer(db, auth, access)) } : {};
     };
     const waiting = async () => {
-      if (!targetId) return {};
-      const state = await readRecipeState(readerFor(this.pool), targetId);
+      if (!ref) return {};
+      const state = await readRecipeState(readerFor(this.pool), ref);
       return { waiting: state.pendingId ? await readVersionSummary(readerFor(this.pool), state.pendingId) : null };
     };
     if (code === UNIQUE_VIOLATION && constraint === 'menu_recipe_version_one_pending') {
@@ -376,6 +463,12 @@ export class PgRecipeRepository implements RecipeRepository {
     if (/^RECIPE_PACK_(INACTIVE|NOT_OF_ITEM)/.test(message)) {
       return new AppError(409, 'RECIPE_PACK_INVALID', 'The pack is not an active pack of this stock item');
     }
+    // 5.3: batch recipe refusals of the database (a race past the service checks, e.g. a cycle closed by a concurrent save).
+    if (message.startsWith('RECIPE_CYCLE')) {
+      return new AppError(409, 'RECIPE_CYCLE', 'A batch recipe cannot contain its own output item, directly or through another batch recipe');
+    }
+    if (message.startsWith('BATCH_ITEM_NOT_WIP')) return notWip();
+    if (message.startsWith('BATCH_ITEM_INACTIVE')) return outputInactive();
     return error;
   }
 }

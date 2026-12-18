@@ -1,18 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
-import type { AuthContext } from '../../auth/context.js';
+import { hasPermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { likePattern, toPage, type Page } from '../../inventory/domain/paging.js';
 import { readerFor } from '../../inventory/persistence/transaction.js';
-import type { CreateMenuItem, DealPartInput, ItemListQuery, ItemPatch, SizeInput, SizePatch } from '../domain/schemas.js';
+import { partOptions } from '../domain/deal-rules.js';
+import { paisa, type CreateMenuItem, type DealPartInput, type ItemListQuery, type ItemPatch, type SizeInput, type SizePatch } from '../domain/schemas.js';
 import type { DealPart, Kind, MenuItem, MenuItemRow, MenuSize, NotSellableReason, Versioned } from '../domain/types.js';
 import { appendMenuAudit } from './menu-audit.js';
 import {
-  checkAddonGroups, checkCategory, checkDepartment, checkOptionSizes, duplicateItemCode, duplicateItemName, duplicateSizeName,
+  checkAddonGroups, checkCategory, checkDepartment, checkOptionSizes, checkVariants, duplicateItemCode, duplicateItemName, duplicateSizeName,
   itemWithCode, itemWithName,
 } from './menu-references.js';
 import { menuWrite, Unchanged } from './menu-write.js';
-import { appendPriceHistory } from './price-history.js';
+import { appendPriceHistory, type PriceHistoryEntry } from './price-history.js';
 import { validationError } from './pos-errors.js';
 
 type Db = Pick<PoolClient, 'query'>;
@@ -50,7 +51,7 @@ const ITEM_ROW_FROM = `FROM menu_item i
 /** The detail of one item (MenuItem): every size, the active links, the active parts with their active options. */
 const ITEM_DETAIL_COLUMNS = `,
   (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'name_ur', s.name_ur, 'price', s.price::text,
-       'sort_order', s.sort_order, 'active', s.active,
+       'sort_order', s.sort_order, 'active', s.active, 'variant_id', s.variant_id,
        'used_in_deals', (SELECT count(*)::int FROM menu_deal_part_option o
                          JOIN menu_deal_part p ON p.id = o.deal_part_id AND p.active
                          JOIN menu_item di ON di.id = p.deal_item_id AND di.active
@@ -65,7 +66,7 @@ const ITEM_DETAIL_COLUMNS = `,
     SELECT COALESCE(jsonb_agg(jsonb_build_object('id', p.id, 'label', p.label, 'label_ur', p.label_ur, 'quantity', p.quantity,
          'kind', p.kind, 'sort_order', p.sort_order,
          'options', (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', o.id, 'size_id', os.id, 'item_id', oi.id, 'item_name', oi.name,
-                          'size_name', os.name, 'price', os.price::text, 'sort_order', o.sort_order,
+                          'size_name', os.name, 'price', os.price::text, 'extra_price', o.extra_price::text, 'sort_order', o.sort_order,
                           'offered', os.active AND oi.active AND oi.available AND COALESCE(od.active, false))
                         ORDER BY o.sort_order, o.id), '[]'::jsonb)
                      FROM menu_deal_part_option o
@@ -157,11 +158,13 @@ const headerSnapshot = (item: ItemHeader) => ({
 
 async function insertSizes(client: PoolClient, auth: AuthContext, itemId: string, sizes: (SizeInput & { sort_order: number })[]): Promise<void> {
   const ids = sizes.map(() => randomUUID());
+  await checkVariants(client, auth.branchId, sizes.flatMap(s => (s.variant_id ? [s.variant_id] : [])));
   await client.query(
-    `INSERT INTO menu_item_size (id, branch_id, menu_item_id, name, name_ur, price, sort_order)
-     SELECT s.id, $1::text, $2::uuid, s.name, s.name_ur, s.price, s.sort_order
-     FROM unnest($3::uuid[], $4::text[], $5::text[], $6::numeric[], $7::int[]) AS s(id, name, name_ur, price, sort_order)`,
-    [auth.branchId, itemId, ids, sizes.map(s => s.name), sizes.map(s => s.name_ur ?? null), sizes.map(s => s.price), sizes.map(s => s.sort_order)],
+    `INSERT INTO menu_item_size (id, branch_id, menu_item_id, name, name_ur, price, sort_order, variant_id)
+     SELECT s.id, $1::text, $2::uuid, s.name, s.name_ur, s.price, s.sort_order, s.variant_id
+     FROM unnest($3::uuid[], $4::text[], $5::text[], $6::numeric[], $7::int[], $8::uuid[]) AS s(id, name, name_ur, price, sort_order, variant_id)`,
+    [auth.branchId, itemId, ids, sizes.map(s => s.name), sizes.map(s => s.name_ur ?? null), sizes.map(s => s.price), sizes.map(s => s.sort_order),
+      sizes.map(s => s.variant_id ?? null)],
   );
   await appendPriceHistory(client, auth, sizes.map((size, i) => ({ target: 'SIZE', id: ids[i]!, oldPrice: null, newPrice: size.price })));
 }
@@ -175,22 +178,79 @@ async function insertLinks(client: PoolClient, branchId: string, itemId: string,
   );
 }
 
-async function insertPart(client: PoolClient, branchId: string, dealId: string, part: DealPartInput, sortOrder: number): Promise<void> {
+/**
+ * The one link writer of an item's add-on groups (item form PUT …/addon-groups and, Mahir 3.3 D-2, the add-on
+ * studio's Save): inside a menu write, locks the item (404 / a deal 400), asks `wanted` for the new list from the
+ * current active list (in order), and makes the links exactly that list by difference (switched on / off, reordered,
+ * inserted; nothing deleted; a group newly offered must be active) with one ITEM audit row. False when nothing changed.
+ */
+export async function writeItemAddonGroups(client: PoolClient, auth: AuthContext, menuVersion: string, itemId: string,
+  wanted: (current: string[]) => string[]): Promise<boolean> {
+  const branch = auth.branchId;
+  const item = await lockItem(client, branch, itemId);
+  if (item.kind === 'DEAL') throw validationError(['addon_group_ids'], 'A deal offers no add-on groups (the items in its parts do)');
+  const links = (await client.query<{ id: string; addon_group_id: string; active: boolean; sort_order: number }>(
+    'SELECT id, addon_group_id, active, sort_order FROM menu_item_addon_group WHERE menu_item_id = $1 FOR UPDATE', [itemId],
+  )).rows;
+  const beforeIds = links.filter(link => link.active).sort((a, b) => a.sort_order - b.sort_order).map(link => link.addon_group_id);
+  const groupIds = wanted(beforeIds);
+  const byGroup = new Map(links.map(link => [link.addon_group_id, link]));
+  const keep = new Set(groupIds);
+  const switchedOn = new Set(groupIds.filter(groupId => !byGroup.get(groupId)?.active));
+  await checkAddonGroups(client, branch, groupIds, switchedOn);
+  const updates: { id: string; active: boolean; sortOrder: number }[] = [];
+  const inserts: { groupId: string; sortOrder: number }[] = [];
+  groupIds.forEach((groupId, index) => {
+    const link = byGroup.get(groupId);
+    if (!link) inserts.push({ groupId, sortOrder: index });
+    else if (!link.active || link.sort_order !== index) updates.push({ id: link.id, active: true, sortOrder: index });
+  });
+  for (const link of links) if (link.active && !keep.has(link.addon_group_id)) updates.push({ id: link.id, active: false, sortOrder: link.sort_order });
+  if (updates.length === 0 && inserts.length === 0) return false;
+  if (updates.length > 0) {
+    await client.query(
+      `UPDATE menu_item_addon_group l SET active = u.active, sort_order = u.sort_order
+       FROM unnest($1::uuid[], $2::boolean[], $3::int[]) AS u(id, active, sort_order) WHERE l.id = u.id`,
+      [updates.map(u => u.id), updates.map(u => u.active), updates.map(u => u.sortOrder)],
+    );
+  }
+  await insertLinks(client, branch, itemId, inserts);
+  await appendMenuAudit(client, auth, { entityType: 'ITEM', entityId: itemId, action: 'UPDATE', menuVersion,
+    before: { addon_group_ids: beforeIds }, after: { addon_group_ids: groupIds } });
+  return true;
+}
+
+/** A new part and its options; the price history entries of its options' extras above 0 (Mahir 3.2, D-3). */
+async function insertPart(client: PoolClient, branchId: string, dealId: string, part: DealPartInput, sortOrder: number): Promise<PriceHistoryEntry[]> {
   const partId = randomUUID();
   await client.query(
     `INSERT INTO menu_deal_part (id, branch_id, deal_item_id, label, label_ur, quantity, kind, sort_order) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
     [partId, branchId, dealId, part.label, part.label_ur ?? null, part.quantity, part.kind, sortOrder],
   );
-  await insertOptions(client, branchId, partId, part.option_size_ids.map((sizeId, index) => ({ sizeId, sortOrder: index })));
+  return insertOptions(client, branchId, partId,
+    partOptions(part).map((option, index) => ({ sizeId: option.size_id, sortOrder: index, extraPrice: option.extra_price ?? '0.00' })));
 }
 
-async function insertOptions(client: PoolClient, branchId: string, partId: string, options: { sizeId: string; sortOrder: number }[]): Promise<void> {
-  if (options.length === 0) return;
+/** New options; returns the price history entries (first price) of those with an extra above 0, to append after them. */
+async function insertOptions(client: PoolClient, branchId: string, partId: string,
+  options: { sizeId: string; sortOrder: number; extraPrice: string }[]): Promise<PriceHistoryEntry[]> {
+  if (options.length === 0) return [];
+  const ids = options.map(() => randomUUID());
   await client.query(
-    `INSERT INTO menu_deal_part_option (id, branch_id, deal_part_id, menu_item_size_id, sort_order)
-     SELECT o.id, $1::text, $2::uuid, o.size_id, o.sort_order FROM unnest($3::uuid[], $4::uuid[], $5::int[]) AS o(id, size_id, sort_order)`,
-    [branchId, partId, options.map(() => randomUUID()), options.map(o => o.sizeId), options.map(o => o.sortOrder)],
+    `INSERT INTO menu_deal_part_option (id, branch_id, deal_part_id, menu_item_size_id, sort_order, extra_price)
+     SELECT o.id, $1::text, $2::uuid, o.size_id, o.sort_order, o.extra_price
+     FROM unnest($3::uuid[], $4::uuid[], $5::int[], $6::numeric[]) AS o(id, size_id, sort_order, extra_price)`,
+    [branchId, partId, ids, options.map(o => o.sizeId), options.map(o => o.sortOrder), options.map(o => o.extraPrice)],
   );
+  return options.flatMap((option, index) => (paisa(option.extraPrice) === 0n ? []
+    : [{ target: 'DEAL_OPTION' as const, id: ids[index]!, oldPrice: null, newPrice: option.extraPrice }]));
+}
+
+/** Mahir 3.2 (D-3): changing a deal option's extra amount is a price change: menu.price (403 FORBIDDEN without it). */
+function requirePriceRight(auth: AuthContext, prices: PriceHistoryEntry[]): void {
+  if (prices.length > 0 && !hasPermission(auth, 'menu.price')) {
+    throw new AppError(403, 'FORBIDDEN', 'This action needs the permission "menu.price"');
+  }
 }
 
 /** Items and deals (contract 5.5): list, detail, create, edit, sizes, add-on links, deal parts. */
@@ -234,7 +294,7 @@ export class ItemStore {
       }
       const groupIds = input.kind === 'ITEM' ? input.addon_group_ids ?? [] : [];
       await checkAddonGroups(client, branch, groupIds, new Set(groupIds));
-      const optionIds = input.kind === 'DEAL' ? [...new Set(input.parts.flatMap(part => part.option_size_ids))] : [];
+      const optionIds = input.kind === 'DEAL' ? [...new Set(input.parts.flatMap(part => partOptions(part).map(option => option.size_id)))] : [];
       await checkOptionSizes(client, branch, optionIds, new Set(optionIds));
 
       const id = randomUUID();
@@ -251,7 +311,10 @@ export class ItemStore {
       await insertSizes(client, auth, id, sizes);
       await insertLinks(client, branch, id, groupIds.map((groupId, index) => ({ groupId, sortOrder: index })));
       if (input.kind === 'DEAL') {
-        for (const [index, part] of input.parts.entries()) await insertPart(client, branch, id, part, index);
+        // Creating needs menu.price already (service); the extras' first prices go to the history (Mahir 3.2, D-3).
+        const prices: PriceHistoryEntry[] = [];
+        for (const [index, part] of input.parts.entries()) prices.push(...await insertPart(client, branch, id, part, index));
+        await appendPriceHistory(client, auth, prices);
       }
       const item = (await loadItem(client, branch, id))!;
       await appendMenuAudit(client, auth, { entityType: 'ITEM', entityId: id, action: 'CREATE', menuVersion, before: null, after: item });
@@ -313,13 +376,14 @@ export class ItemStore {
         'SELECT id FROM menu_item_size WHERE menu_item_id = $1 AND pos_name_key(name) = pos_name_key($2)', [itemId, input.name],
       )).rows[0];
       if (same) throw duplicateSizeName(same.id);
+      if (input.variant_id) await checkVariants(client, branch, [input.variant_id]);
       const sizeId = randomUUID();
       // Without sort_order a new size goes last.
       await client.query(
-        `INSERT INTO menu_item_size (id, branch_id, menu_item_id, name, name_ur, price, sort_order)
+        `INSERT INTO menu_item_size (id, branch_id, menu_item_id, name, name_ur, price, sort_order, variant_id)
          VALUES ($1, $2, $3, $4, $5, $6,
-                 COALESCE($7::int, (SELECT LEAST(COALESCE(max(sort_order) + 1, 0), 9999) FROM menu_item_size WHERE menu_item_id = $3)))`,
-        [sizeId, branch, itemId, input.name, input.name_ur ?? null, input.price, input.sort_order ?? null],
+                 COALESCE($7::int, (SELECT LEAST(COALESCE(max(sort_order) + 1, 0), 9999) FROM menu_item_size WHERE menu_item_id = $3)), $8)`,
+        [sizeId, branch, itemId, input.name, input.name_ur ?? null, input.price, input.sort_order ?? null, input.variant_id ?? null],
       );
       await appendPriceHistory(client, auth, [{ target: 'SIZE', id: sizeId, oldPrice: null, newPrice: input.price }]);
       const loaded = (await loadItem(client, branch, itemId))!;
@@ -335,7 +399,7 @@ export class ItemStore {
       const branch = auth.branchId;
       const item = await lockItem(client, branch, itemId);
       const current = (await client.query<SizeRecord>(
-        `SELECT id, name, name_ur, price::text AS price, sort_order, active FROM menu_item_size
+        `SELECT id, name, name_ur, price::text AS price, sort_order, active, variant_id FROM menu_item_size
          WHERE id = $1 AND menu_item_id = $2 AND branch_id = $3 FOR UPDATE`, [sizeId, itemId, branch],
       )).rows[0];
       if (!current) throw sizeNotFound();
@@ -345,6 +409,7 @@ export class ItemStore {
         name_ur: patch.name_ur === undefined ? current.name_ur : patch.name_ur,
         sort_order: patch.sort_order ?? current.sort_order,
         active: patch.active ?? current.active,
+        variant_id: patch.variant_id === undefined ? current.variant_id : patch.variant_id,
       };
       if (JSON.stringify(sizeSnapshot(current)) === JSON.stringify(sizeSnapshot(next))) return new Unchanged((await loadItem(client, branch, itemId))!);
       if (current.active && !next.active) {
@@ -360,8 +425,14 @@ export class ItemStore {
         )).rows[0];
         if (same) throw duplicateSizeName(same.id);
       }
-      await client.query('UPDATE menu_item_size SET name = $2, name_ur = $3, sort_order = $4, active = $5 WHERE id = $1',
-        [sizeId, next.name, next.name_ur, next.sort_order, next.active]);
+      // Mahir 3.1 (D-3): a new or changed link needs an active variant of the branch (unlinking needs nothing);
+      // a deal's one size is never linked (review MINOR 1: link-by-name and items using skip deals too).
+      if (next.variant_id !== null && next.variant_id !== current.variant_id) {
+        if (item.kind === 'DEAL') throw validationError(['variant_id'], 'A deal\'s size is not linked to a variant');
+        await checkVariants(client, branch, [next.variant_id]);
+      }
+      await client.query('UPDATE menu_item_size SET name = $2, name_ur = $3, sort_order = $4, active = $5, variant_id = $6 WHERE id = $1',
+        [sizeId, next.name, next.name_ur, next.sort_order, next.active, next.variant_id]);
       await appendMenuAudit(client, auth, { entityType: 'SIZE', entityId: sizeId, action: 'UPDATE', menuVersion,
         before: sizeSnapshot(current), after: sizeSnapshot(next) });
       return (await loadItem(client, branch, itemId))!;
@@ -371,37 +442,9 @@ export class ItemStore {
   /** PUT …/addon-groups: the item's links become exactly this list, in order (by difference; nothing is deleted). */
   async setAddonGroups(itemId: string, groupIds: string[], auth: AuthContext): Promise<Versioned<MenuItem>> {
     return menuWrite(this.pool, auth, async (client, menuVersion) => {
-      const branch = auth.branchId;
-      const item = await lockItem(client, branch, itemId);
-      if (item.kind === 'DEAL') throw validationError(['addon_group_ids'], 'A deal offers no add-on groups (the items in its parts do)');
-      const links = (await client.query<{ id: string; addon_group_id: string; active: boolean; sort_order: number }>(
-        'SELECT id, addon_group_id, active, sort_order FROM menu_item_addon_group WHERE menu_item_id = $1 FOR UPDATE', [itemId],
-      )).rows;
-      const byGroup = new Map(links.map(link => [link.addon_group_id, link]));
-      const wanted = new Set(groupIds);
-      const switchedOn = new Set(groupIds.filter(groupId => !byGroup.get(groupId)?.active));
-      await checkAddonGroups(client, branch, groupIds, switchedOn);
-      const updates: { id: string; active: boolean; sortOrder: number }[] = [];
-      const inserts: { groupId: string; sortOrder: number }[] = [];
-      groupIds.forEach((groupId, index) => {
-        const link = byGroup.get(groupId);
-        if (!link) inserts.push({ groupId, sortOrder: index });
-        else if (!link.active || link.sort_order !== index) updates.push({ id: link.id, active: true, sortOrder: index });
-      });
-      for (const link of links) if (link.active && !wanted.has(link.addon_group_id)) updates.push({ id: link.id, active: false, sortOrder: link.sort_order });
-      const beforeIds = links.filter(link => link.active).sort((a, b) => a.sort_order - b.sort_order).map(link => link.addon_group_id);
-      if (updates.length === 0 && inserts.length === 0) return new Unchanged((await loadItem(client, branch, itemId))!);
-      if (updates.length > 0) {
-        await client.query(
-          `UPDATE menu_item_addon_group l SET active = u.active, sort_order = u.sort_order
-           FROM unnest($1::uuid[], $2::boolean[], $3::int[]) AS u(id, active, sort_order) WHERE l.id = u.id`,
-          [updates.map(u => u.id), updates.map(u => u.active), updates.map(u => u.sortOrder)],
-        );
-      }
-      await insertLinks(client, branch, itemId, inserts);
-      await appendMenuAudit(client, auth, { entityType: 'ITEM', entityId: itemId, action: 'UPDATE', menuVersion,
-        before: { addon_group_ids: beforeIds }, after: { addon_group_ids: groupIds } });
-      return (await loadItem(client, branch, itemId))!;
+      const changed = await writeItemAddonGroups(client, auth, menuVersion, itemId, () => groupIds);
+      const item = (await loadItem(client, auth.branchId, itemId))!;
+      return changed ? item : new Unchanged(item);
     });
   }
 
@@ -428,24 +471,30 @@ export class ItemStore {
         if (existing.kind !== part.kind) throw validationError(['parts', index, 'kind'], 'The kind of a part cannot change; send it without id to make a new part');
       });
       const keptIds = parts.flatMap(part => (part.id === undefined ? [] : [part.id]));
-      const options = keptIds.length === 0 ? [] : (await client.query<{ id: string; deal_part_id: string; menu_item_size_id: string; active: boolean; sort_order: number }>(
-        'SELECT id, deal_part_id, menu_item_size_id, active, sort_order FROM menu_deal_part_option WHERE deal_part_id = ANY($1::uuid[]) FOR UPDATE', [keptIds],
+      const options = keptIds.length === 0 ? [] : (await client.query<{ id: string; deal_part_id: string; menu_item_size_id: string; active: boolean;
+        sort_order: number; extra_price: string }>(
+        `SELECT id, deal_part_id, menu_item_size_id, active, sort_order, extra_price::text AS extra_price FROM menu_deal_part_option
+         WHERE deal_part_id = ANY($1::uuid[]) FOR UPDATE`, [keptIds],
       )).rows;
       const optionOf = new Map(options.map(option => [`${option.deal_part_id}:${option.menu_item_size_id}`, option]));
       // Options that are new or switched on again need an active size of an active item.
       const switchedOn = new Set<string>();
       for (const part of parts) {
-        for (const sizeId of part.option_size_ids) {
+        for (const { size_id: sizeId } of partOptions(part)) {
           const option = part.id === undefined ? undefined : optionOf.get(`${part.id}:${sizeId}`);
           if (!option?.active) switchedOn.add(sizeId);
         }
       }
-      await checkOptionSizes(client, branch, [...new Set(parts.flatMap(part => part.option_size_ids))], switchedOn);
+      await checkOptionSizes(client, branch, [...new Set(parts.flatMap(part => partOptions(part).map(option => option.size_id)))], switchedOn);
 
       let changed = false;
+      // Mahir 3.2 (D-3): every extra amount set (new option above 0) or changed; needs menu.price, written to the history.
+      const prices: PriceHistoryEntry[] = [];
       for (const [index, part] of parts.entries()) {
         if (part.id === undefined) {
-          await insertPart(client, branch, dealId, part, index);
+          const created = await insertPart(client, branch, dealId, part, index);
+          requirePriceRight(auth, created);
+          prices.push(...created);
           changed = true;
           continue;
         }
@@ -456,27 +505,43 @@ export class ItemStore {
             [part.id, part.label, labelUr, part.quantity, index]);
           changed = true;
         }
-        const wanted = new Set(part.option_size_ids);
-        const updates: { id: string; active: boolean; sortOrder: number }[] = [];
-        const inserts: { sizeId: string; sortOrder: number }[] = [];
-        part.option_size_ids.forEach((sizeId, optionIndex) => {
+        const asked = partOptions(part);
+        const wanted = new Set(asked.map(option => option.size_id));
+        const updates: { id: string; active: boolean; sortOrder: number; extraPrice: string }[] = [];
+        const inserts: { sizeId: string; sortOrder: number; extraPrice: string }[] = [];
+        asked.forEach(({ size_id: sizeId, extra_price: extraPrice }, optionIndex) => {
           const option = optionOf.get(`${part.id}:${sizeId}`);
-          if (!option) inserts.push({ sizeId, sortOrder: optionIndex });
-          else if (!option.active || option.sort_order !== optionIndex) updates.push({ id: option.id, active: true, sortOrder: optionIndex });
+          // Without an extra (option_size_ids) a kept option keeps its extra and a new one gets 0.
+          if (!option) {
+            inserts.push({ sizeId, sortOrder: optionIndex, extraPrice: extraPrice ?? '0.00' });
+            return;
+          }
+          const extra = extraPrice === null || paisa(extraPrice) === paisa(option.extra_price) ? option.extra_price : extraPrice;
+          // Switching a priced option back on changes what is charged: menu.price too (review 3.2 QA note 5).
+          if (!option.active && paisa(extra) > 0n && !hasPermission(auth, 'menu.price')) {
+            throw new AppError(403, 'FORBIDDEN', 'This action needs the permission "menu.price"');
+          }
+          if (extra !== option.extra_price) prices.push({ target: 'DEAL_OPTION', id: option.id, oldPrice: option.extra_price, newPrice: extra });
+          if (!option.active || option.sort_order !== optionIndex || extra !== option.extra_price) {
+            updates.push({ id: option.id, active: true, sortOrder: optionIndex, extraPrice: extra });
+          }
         });
         for (const option of options) {
           if (option.deal_part_id === part.id && option.active && !wanted.has(option.menu_item_size_id)) {
-            updates.push({ id: option.id, active: false, sortOrder: option.sort_order });
+            updates.push({ id: option.id, active: false, sortOrder: option.sort_order, extraPrice: option.extra_price });
           }
         }
+        requirePriceRight(auth, prices);
         if (updates.length > 0) {
           await client.query(
-            `UPDATE menu_deal_part_option o SET active = u.active, sort_order = u.sort_order
-             FROM unnest($1::uuid[], $2::boolean[], $3::int[]) AS u(id, active, sort_order) WHERE o.id = u.id`,
-            [updates.map(u => u.id), updates.map(u => u.active), updates.map(u => u.sortOrder)],
+            `UPDATE menu_deal_part_option o SET active = u.active, sort_order = u.sort_order, extra_price = u.extra_price
+             FROM unnest($1::uuid[], $2::boolean[], $3::int[], $4::numeric[]) AS u(id, active, sort_order, extra_price) WHERE o.id = u.id`,
+            [updates.map(u => u.id), updates.map(u => u.active), updates.map(u => u.sortOrder), updates.map(u => u.extraPrice)],
           );
         }
-        await insertOptions(client, branch, part.id, inserts);
+        const created = await insertOptions(client, branch, part.id, inserts);
+        requirePriceRight(auth, created);
+        prices.push(...created);
         if (updates.length > 0 || inserts.length > 0) changed = true;
       }
       const dropped = existingParts.filter(part => !keptIds.includes(part.id)).map(part => part.id);
@@ -485,6 +550,7 @@ export class ItemStore {
         changed = true;
       }
       if (!changed) return new Unchanged(before);
+      await appendPriceHistory(client, auth, prices);
       const after = (await loadItem(client, branch, dealId))!;
       await appendMenuAudit(client, auth, { entityType: 'ITEM', entityId: dealId, action: 'UPDATE', menuVersion,
         before: { deal_parts: before.deal_parts }, after: { deal_parts: after.deal_parts } });
@@ -493,8 +559,9 @@ export class ItemStore {
   }
 }
 
-interface SizeRecord { id: string; name: string; name_ur: string | null; price: string; sort_order: number; active: boolean }
+interface SizeRecord { id: string; name: string; name_ur: string | null; price: string; sort_order: number; active: boolean; variant_id: string | null }
 
 const sizeSnapshot = (size: SizeRecord | MenuSize) => ({
   id: size.id, name: size.name, name_ur: size.name_ur, price: size.price, sort_order: size.sort_order, active: size.active,
+  variant_id: size.variant_id,
 });

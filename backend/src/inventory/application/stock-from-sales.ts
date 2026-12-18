@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg';
 import { z } from 'zod';
+import { RECIPE_ORDER_TYPES, type RecipeOrderType } from '../domain/recipe.js';
 import { PgStockFromSales } from '../persistence/pg-stock-from-sales.js';
 
 /**
@@ -27,6 +28,8 @@ export interface SaleConsumeInput {
   /** The stock link of the line's department now (pos_department.stock_location_id). */
   locationId: string | null;
   menuItemSizeId: string;
+  /** Mahir 5.1: the order's order_type; only recipe lines for all types or naming this one are deducted (size and add-ons). */
+  orderType: RecipeOrderType;
   /** Per one unit of the line. */
   addons: { addonId: string; quantity: number }[];
   /** The line's quantity left at this Ready (quantity − cancelled), 1 … 999. */
@@ -75,6 +78,7 @@ const consumeSchema = z.object({
   readySeq: z.number().int().min(1),
   locationId: uuid.nullable(),
   menuItemSizeId: uuid,
+  orderType: z.enum(RECIPE_ORDER_TYPES),
   addons: z.array(z.object({ addonId: uuid, quantity: z.number().int().min(1).max(99) }).strict()).max(49),
   quantity: z.number().int().min(1).max(999),
   fromSpare: z.object({ spareId: uuid, sourceOrderLineId: uuid }).strict().optional(),

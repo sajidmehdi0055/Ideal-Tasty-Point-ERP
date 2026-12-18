@@ -3,13 +3,14 @@ import type { Page } from '../../inventory/domain/paging.js';
 import type { PosOrderFull, PosOrderRow } from '../domain/order-types.js';
 import type { Receipt } from '../domain/pay-types.js';
 import type {
-  AreaCreateInput, AreaPatchInput, ChargeChangeInput, HandoverInput, HandoversQuery, ReceiptInput, ReceiptsQuery, RiderCreateInput, RiderPatchInput,
+  AreaCreateInput, AreaPatchInput, ChargeChangeInput, DispatcherQuery, HandoverInput, HandoversQuery, ReceiptInput, ReceiptsQuery, RiderCreateInput, RiderPatchInput,
 } from '../domain/rider-schemas.js';
-import type { DeliveryArea, RiderHandoverBrief, RiderOutstanding, RiderReceipt, RiderRow, RiderSlip } from '../domain/rider-types.js';
+import type { DeliveryArea, Dispatcher, RiderHandover, RiderHandoverBrief, RiderOutstanding, RiderReceipt, RiderRow, RiderSlip } from '../domain/rider-types.js';
 
 export interface RetryKey { key: string; hash: string }
 export interface HandoverResult { slip: RiderSlip; rider: RiderRow; orders: PosOrderRow[]; customer_bills: Receipt[]; replay: boolean }
 export interface ReceiptResult { receipt: RiderReceipt; rider: RiderRow; orders: PosOrderRow[]; replay: boolean }
+export interface DeliveredResult { handover: RiderHandover; replay: boolean }
 
 /**
  * Persistence of POS-4 (docs/engineering/pos-4-contract.md 2.4, 6). Every
@@ -33,4 +34,7 @@ export interface PosRiderRepository {
   slip(id: string, auth: AuthContext): Promise<RiderSlip>;
   receipts(query: ReceiptsQuery, auth: AuthContext): Promise<Page<RiderReceipt>>;
   receipt(id: string, auth: AuthContext): Promise<RiderReceipt>;
+  /* Mahir parity 2.8 (mahir-2-order-lists-contract.md 5, owner answer 4): "Delivered" and the Dispatcher read. */
+  markDelivered(handoverId: string, retry: RetryKey, auth: AuthContext): Promise<DeliveredResult>;
+  dispatcher(query: DispatcherQuery, auth: AuthContext): Promise<Dispatcher>;
 }

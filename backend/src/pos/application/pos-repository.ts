@@ -1,11 +1,11 @@
 import type { AuthContext } from '../../auth/context.js';
 import type { Page } from '../../inventory/domain/paging.js';
 import type {
-  AddonGroupCreate, AddonGroupPatch, AddonInput, AddonPatch, CategoryCreate, CategoryPatch, CreateMenuItem, DealPartInput, ItemListQuery,
+  AddonGroupCreate, AddonGroupPatch, AddonGroupStudio, AddonInput, AddonPatch, CategoryCreate, CategoryOrder, CategoryPatch, CreateMenuItem, DealPartInput, ItemListQuery,
   ItemPatch, PriceChanges, PriceHistoryQuery, PriceListQuery, SetupCreate, SetupKind, SetupListQuery, SetupPatch, SizeInput, SizePatch,
 } from '../domain/schemas.js';
 import type {
-  AddonGroupRow, CategoryRow, DepartmentRow, MenuItem, MenuItemRow, PriceChangeResult, PriceHistoryRow, PriceRow, SetupRow, Versioned,
+  AddonGroupRow, CategoryOrderResult, CategoryRow, DepartmentRow, LinkSizesResult, MenuItem, MenuItemRow, PriceChangeResult, PriceHistoryRow, PriceRow, SetupRow, Versioned,
 } from '../domain/types.js';
 
 /** A setup write's answer; menuVersion is null for counters and tables (no menu version, contract 5.4). */
@@ -31,6 +31,11 @@ export interface PosRepository {
   listCategories(query: SetupListQuery, auth: AuthContext): Promise<Page<CategoryRow>>;
   createCategory(input: CategoryCreate, auth: AuthContext): Promise<Versioned<CategoryRow>>;
   updateCategory(id: string, patch: CategoryPatch, auth: AuthContext): Promise<Versioned<CategoryRow>>;
+  /** Mahir 3.1 (D-7): new sort_order of the given categories, one menu write. */
+  reorderCategories(input: CategoryOrder, auth: AuthContext): Promise<Versioned<CategoryOrderResult>>;
+  /** Mahir 3.1 (D-4): "Link sizes by name": the count first (no write), then the apply (one menu write). */
+  previewLinkSizes(auth: AuthContext): Promise<LinkSizesResult>;
+  linkSizes(auth: AuthContext): Promise<Versioned<LinkSizesResult>>;
 
   listItems(query: ItemListQuery, auth: AuthContext): Promise<Page<MenuItemRow>>;
   getItem(id: string, auth: AuthContext): Promise<MenuItem>;
@@ -44,6 +49,8 @@ export interface PosRepository {
   listAddonGroups(query: SetupListQuery, auth: AuthContext): Promise<Page<AddonGroupRow>>;
   createAddonGroup(input: AddonGroupCreate, auth: AuthContext): Promise<Versioned<AddonGroupRow>>;
   updateAddonGroup(id: string, patch: AddonGroupPatch, auth: AuthContext): Promise<Versioned<AddonGroupRow>>;
+  /** Mahir 3.3 (D-2): the add-on studio's Save (rule + the items that offer the group, one write). */
+  saveAddonGroupStudio(id: string, input: AddonGroupStudio, auth: AuthContext): Promise<Versioned<AddonGroupRow>>;
   addAddon(groupId: string, input: AddonInput, auth: AuthContext): Promise<Versioned<AddonGroupRow>>;
   updateAddon(groupId: string, addonId: string, patch: AddonPatch, auth: AuthContext): Promise<Versioned<AddonGroupRow>>;
 

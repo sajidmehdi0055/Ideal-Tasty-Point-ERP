@@ -122,7 +122,7 @@ describe('ItemFormPage', () => {
     );
     renderAt('/items/1/edit');
 
-    expect(itemsApi.getItem).toHaveBeenCalledWith('1');
+    expect(itemsApi.getItem).toHaveBeenCalledWith('1', { levels: true });
     expect(screen.getByText(/loading/i)).toBeInTheDocument();
 
     resolveGetItem(item);
@@ -221,7 +221,7 @@ describe('ItemFormPage', () => {
     expect(await screen.findByDisplayValue('Sugar')).toBeInTheDocument();
 
     resolveItemOne(item);
-    await waitFor(() => expect(getItemMock).toHaveBeenCalledWith('1'));
+    await waitFor(() => expect(getItemMock).toHaveBeenCalledWith('1', { levels: true }));
 
     expect(screen.queryByDisplayValue('Flour')).not.toBeInTheDocument();
     expect(screen.getByDisplayValue('Sugar')).toBeInTheDocument();

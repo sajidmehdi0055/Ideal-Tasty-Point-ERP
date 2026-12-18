@@ -1,4 +1,4 @@
-import { formatRs, fromPaisa, paisaOf, parseAmount } from '../money';
+import { formatPlain, formatRs, fromPaisa, paisaOf, parseAmount } from '../money';
 import type { CustomerRow, MethodKind, Money, PaymentInput, PaymentMethod, PaymentPartInput } from '../types';
 
 /**
@@ -60,13 +60,6 @@ export function initialPlan(total: Money, methods: readonly PaymentMethod[]): Pa
  */
 export function exactCashPlan(total: Money, methods: readonly PaymentMethod[]): PartDraft[] {
   return initialPlan(total, methods).map(part => (part.kind === 'CASH' ? { ...part, tendered: formatPlain(paisaOf(total)) } : part));
-}
-
-/** An amount as the cashier types it: "1700", or "1700.50" when it has paisa. */
-export function formatPlain(paisa: bigint): string {
-  const whole = paisa / 100n;
-  const fraction = paisa % 100n;
-  return fraction === 0n ? whole.toString() : `${whole.toString()}.${fraction.toString().padStart(2, '0')}`;
 }
 
 /** One method for the whole bill (the big method buttons). */

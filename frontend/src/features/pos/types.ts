@@ -23,8 +23,21 @@ export interface DepartmentRow extends SetupRow {
   /** RCP-1 (rcp-1-prd-0-contract 6.2, 8.2, 8.6): the KITCHEN stock location of the department; null = not linked. */
   stock_location_id: string | null;
 }
+/**
+ * Mahir 3.1 (mahir-3.1-variants-categories-contract.md D-1, D-5): a size variant of POS setup (Small, Medium, Large …);
+ * `items_using` = active items with an active size linked to it. Never deleted.
+ */
+export interface VariantRow extends ReadyNoteRow {
+  letter: string | null;
+  items_using: number;
+}
+/** Mahir 3.1 (D-6): the 10 fixed category colour keys; the frontend maps each to a theme colour (category-colors.tsx). */
+export const CATEGORY_COLORS = ['red', 'orange', 'amber', 'green', 'teal', 'blue', 'indigo', 'purple', 'pink', 'grey'] as const;
+export type CategoryColor = (typeof CATEGORY_COLORS)[number];
 export interface CategoryRow {
   id: string; name: string; name_ur: string | null; sort_order: number; active: boolean;
+  /** Mahir 3.1 (D-6): one of the 10 colour keys, or null (today's look). */
+  color: CategoryColor | null;
   active_item_count: number; // active items and deals in it
   created_at: string; updated_at: string;
 }
@@ -44,11 +57,15 @@ export interface MenuItemRow {
 }
 export interface MenuSize {
   id: string; name: string; name_ur: string | null; price: Money; sort_order: number; active: boolean;
+  /** Mahir 3.1 (D-3): the variant the size was made from (its name was copied once), or null. */
+  variant_id: string | null;
   used_in_deals: number; // active options of active parts of active deals using this size
 }
 export interface ItemAddonGroupLink { addon_group_id: string; name: string; name_ur: string | null; sort_order: number; group_active: boolean }
 export interface DealOption {
   id: string; size_id: string; item_id: string; item_name: string; size_name: string; price: Money; // the size's own price, for information
+  /** Mahir 3.2 (D-3): added per unit when this option is chosen ("0.00": none; a FIXED part: always "0.00"). */
+  extra_price: Money;
   sort_order: number;
   offered: boolean; // size and item active and available, item's department active
 }
@@ -66,24 +83,30 @@ export interface MenuItem extends Omit<MenuItemRow, 'size_count' | 'price_from' 
 export interface AddonRow { id: string; name: string; name_ur: string | null; price: Money; sort_order: number; active: boolean }
 export interface AddonGroupRow {
   id: string; name: string; name_ur: string | null; sort_order: number; active: boolean;
+  /** Mahir 3.3 (D-1): at least this many of the group's add-ons per line (0 … 9; 1 or more = "lazmi", must choose). */
+  min_select: number;
+  /** Mahir 3.3 (D-1): at most this many per line (1 … 20), null = no limit. */
+  max_select: number | null;
   item_count: number; // active links
+  /** Mahir 3.3 (D-2): the items that offer the group (active links). */
+  item_ids: string[];
   addons: AddonRow[]; // all add-ons of the group, active first
   created_at: string; updated_at: string;
 }
 export interface PriceRow {
   // the price grid (5.6)
-  target: 'SIZE' | 'ADDON'; id: string;
-  parent_id: string; parent_name: string; parent_name_ur: string | null; // item / deal, or add-on group
+  target: PriceTarget; id: string;
+  parent_id: string; parent_name: string; parent_name_ur: string | null; // item / deal, or add-on group (DEAL_OPTION: the deal)
   item_kind: Kind | null; // SIZE only
   category_name: string | null; // SIZE only
-  name: string; name_ur: string | null; // size or add-on
+  name: string; name_ur: string | null; // size or add-on (DEAL_OPTION: "<part>: <item> <size>")
   price: Money;
   active: boolean; // the row itself
   parent_active: boolean;
   last_changed_at: string | null; last_changed_by_name: string | null; // newest history row; both null without menu.price (O-4)
 }
 export interface PriceHistoryRow {
-  id: string; target: 'SIZE' | 'ADDON'; target_id: string; parent_name: string; name: string;
+  id: string; target: PriceTarget; target_id: string; parent_name: string; name: string;
   old_price: Money | null; // null = first price (record created)
   new_price: Money; source: 'SCREEN' | 'IMPORT';
   changed_by: string; changed_by_name: string | null; changed_at: string;
@@ -96,6 +119,8 @@ export interface SellingSize { id: string; name: string; name_ur: string | null;
 export interface SellingDealOption {
   size_id: string; item_id: string; item_name: string; item_name_ur: string | null;
   size_name: string; size_name_ur: string | null; department_id: string; addon_group_ids: string[];
+  /** Mahir 3.2 (D-3, D-5): per unit, "0.00" when none (absent from a menu cached before 3.2 = none). */
+  extra_price?: Money;
 }
 export interface SellingDealPart {
   id: string; label: string; label_ur: string | null; quantity: number; kind: 'FIXED' | 'CHOICE';
@@ -108,9 +133,19 @@ export interface SellingItem {
   addon_group_ids: string[];
   deal_parts: SellingDealPart[] | null;
 }
-export interface SellingCategory { id: string; name: string; name_ur: string | null; items: SellingItem[] }
+export interface SellingCategory {
+  id: string; name: string; name_ur: string | null;
+  /** Mahir 3.1 (D-6): the category colour key (absent from a menu cached before 3.1). */
+  color?: CategoryColor | null;
+  items: SellingItem[];
+}
 export interface SellingAddon { id: string; name: string; name_ur: string | null; price: Money }
-export interface SellingAddonGroup { id: string; name: string; name_ur: string | null; addons: SellingAddon[] }
+export interface SellingAddonGroup {
+  id: string; name: string; name_ur: string | null; addons: SellingAddon[];
+  /** Mahir 3.3 (D-3): the group's rule per line (absent from a menu cached before 3.3 = 0 / no limit). */
+  min_select?: number;
+  max_select?: number | null;
+}
 export interface SellingMenu {
   menu_version: string;
   departments: { id: string; name: string }[];
@@ -122,14 +157,18 @@ export interface SellingMenu {
 // Request bodies (5.4–5.6).
 // ---------------------------------------------------------------------------
 /** Mahir 1.5 (5.1): `name_ur` only for ready notes (the server refuses it for the other kinds). */
-export interface SetupInput { name: string; name_ur?: string | null; sort_order?: number }
-export interface SetupPatch { name?: string; name_ur?: string | null; sort_order?: number; active?: boolean }
+/** Mahir 1.5 / 3.1: `name_ur` for ready notes and variants; `letter` for variants only. */
+export interface SetupInput { name: string; name_ur?: string | null; letter?: string | null; sort_order?: number }
+export interface SetupPatch { name?: string; name_ur?: string | null; letter?: string | null; sort_order?: number; active?: boolean }
 /** RCP-1 8.6: `PATCH /api/pos/departments/:id` also takes the stock location (or null to clear it). */
 export interface DepartmentPatch extends SetupPatch { stock_location_id?: string | null }
-export interface CategoryInput { name: string; name_ur?: string | null; sort_order?: number }
-export interface CategoryPatch { name?: string; name_ur?: string | null; sort_order?: number; active?: boolean }
+export interface CategoryInput { name: string; name_ur?: string | null; sort_order?: number; color?: CategoryColor | null }
+export interface CategoryPatch { name?: string; name_ur?: string | null; sort_order?: number; active?: boolean; color?: CategoryColor | null }
+/** Mahir 3.1 (D-7): `PUT /api/pos/menu/categories/order`, 1 … 500 rows, each id once. */
+export interface CategoryOrderInput { categories: { id: string; sort_order: number }[] }
 
-export interface SizeInput { name: string; name_ur?: string | null; price: Money; sort_order?: number }
+/** Mahir 3.1 (D-3): `variant_id` = the active variant the size was made from (names copied), null / absent = a free name. */
+export interface SizeInput { name: string; name_ur?: string | null; price: Money; sort_order?: number; variant_id?: string | null }
 export interface CreateItem {
   kind: 'ITEM'; code?: string | null; name: string; name_ur?: string | null;
   category_id: string; department_id: string; sort_order?: number;
@@ -141,8 +180,10 @@ export interface CreateItem {
 export interface DealPartInput {
   id?: string; // PUT only: an existing active part of this deal (kept, edited); absent = new part
   label: string; label_ur?: string | null; quantity: number; kind: 'FIXED' | 'CHOICE';
-  option_size_ids: string[]; // FIXED exactly 1; CHOICE 2 … 30; each once; sizes of ITEM items, active, item active
+  /** FIXED exactly 1; CHOICE 2 … 30; each size once; sizes of ITEM items, active, item active. Mahir 3.2 (D-3): extra 0 … 999999, above 0 on CHOICE only. */
+  options: DealOptionInput[];
 }
+export interface DealOptionInput { size_id: string; extra_price: Money }
 export interface CreateDeal {
   kind: 'DEAL'; code?: string | null; name: string; name_ur?: string | null;
   category_id: string; sort_order?: number;
@@ -153,14 +194,21 @@ export interface ItemPatch {
   code?: string | null; name?: string; name_ur?: string | null; category_id?: string;
   department_id?: string; sort_order?: number; active?: boolean;
 }
-export interface SizePatch { name?: string; name_ur?: string | null; sort_order?: number; active?: boolean }
+export interface SizePatch { name?: string; name_ur?: string | null; sort_order?: number; active?: boolean; variant_id?: string | null }
 
 export interface AddonInput { name: string; name_ur?: string | null; price: Money; sort_order?: number }
-export interface AddonGroupInput { name: string; name_ur?: string | null; sort_order?: number; addons?: AddonInput[] }
-export interface AddonGroupPatch { name?: string; name_ur?: string | null; sort_order?: number; active?: boolean }
+export interface AddonGroupInput {
+  name: string; name_ur?: string | null; sort_order?: number; addons?: AddonInput[];
+  /** Mahir 3.3 (D-1): 0 … 9 and 1 … 20 or null (no limit). */
+  min_select?: number; max_select?: number | null;
+}
+export interface AddonGroupPatch { name?: string; name_ur?: string | null; sort_order?: number; active?: boolean; min_select?: number; max_select?: number | null }
+/** Mahir 3.3 (D-2): `PUT /api/pos/menu/addon-groups/:id/studio`, the rule and exactly the ITEMs that offer the group. */
+export interface AddonGroupStudioInput { min_select: number; max_select: number | null; item_ids: string[] }
 export interface AddonPatch { name?: string; name_ur?: string | null; sort_order?: number; active?: boolean }
 
-export type PriceTarget = 'SIZE' | 'ADDON';
+/** Mahir 3.2 (D-3): DEAL_OPTION = a deal choice option's extra amount. */
+export type PriceTarget = 'SIZE' | 'ADDON' | 'DEAL_OPTION';
 export interface PriceChange { target: PriceTarget; id: string; price: Money; expected_price: Money }
 export interface PriceChangeResult {
   menu_version: string;
@@ -212,6 +260,28 @@ export interface PosOrderRow {
   waiter_id: string | null;
   waiter_name: string | null;
   covers: number | null;
+}
+
+/**
+ * Mahir 2.3 (mahir-2-order-lists-contract.md 4): a `GET /api/pos/orders?view=full` row: the board row plus the
+ * Done-orders columns (`rider_name` null without pos.rider.view; `due` "0.00" once paid, cancelled or written off).
+ */
+export interface PosOrderListRow extends PosOrderRow {
+  pos_table_id: string | null;
+  placed_by: string; placed_by_name: string;
+  bill_id: string | null; bill_number: number | null; paid_at: string | null; shift_id: string | null;
+  received_by: string | null; received_by_name: string | null;
+  payment_methods: string[];
+  rider_name: string | null;
+  delivery_area_id: string | null; area_name: string | null; area_name_ur: string | null;
+  subtotal: Money; cancelled_total: Money; discount_total: Money; tax_amount: Money; delivery_charge: Money; grand_total: Money;
+  paid: Money; due: Money;
+}
+/** Mahir 2.3: `GET /api/pos/orders/summary`: the totals of every order matching the filters (not one page). */
+export interface OrderListSummary {
+  count: number;
+  subtotal: Money; cancelled_total: Money; discount_total: Money; tax_amount: Money; delivery_charge: Money; grand_total: Money;
+  paid: Money; due: Money;
 }
 
 export interface OrderLineAddon { addon_id: string; name: string; name_ur: string | null; unit_price: Money }
@@ -327,7 +397,7 @@ export interface CartDealLine {
   kind: 'DEAL'; item_id: string;
   quantity: number; // 1 … 99 (deals)
   parts: DealPartChoice[]; // 1 … 40 entries
-  expected_line_total: Money; // deal price × quantity + Σ part add-ons × part quantity
+  expected_line_total: Money; // deal price × quantity + Σ part quantity × (option extra + add-ons) (Mahir 3.2 D-4)
 }
 export interface DealPartChoice {
   part_id: string;
@@ -548,7 +618,7 @@ export interface ReceiptLine {
   kind: 'ITEM' | 'DEAL' | 'DEAL_PART'; quantity: number;
   name: string; name_ur: string | null; size_name: string; size_name_ur: string | null; part_label: string | null;
   addons: { name: string; name_ur: string | null; unit_price: Money }[];
-  unit_price: Money; line_total: Money; // DEAL_PART: 0, printed without price under its deal
+  unit_price: Money; line_total: Money; // DEAL_PART: unit_price = the option's extra (Mahir 3.2, usually 0), printed under its deal
 }
 export interface Receipt {
   kind: 'RECEIPT' | 'UNPAID_BILL';
@@ -668,6 +738,8 @@ export interface RiderHandover {
   status: 'OUT' | 'SETTLED' | 'CANCELLED' | 'WRITTEN_OFF'; settled_at: string | null; // POS-5 (6.9): + CANCELLED, WRITTEN_OFF
   business_date: string; // the hand-over's day; ≠ the OPEN day's date → "carried from 12 Dec" (PKQ-43)
   receipt: { id: string; receipt_number: number; received_by_name: string; counter_name: string } | null;
+  /** Mahir 2.8 (owner answer 4): when the rider delivered the order and who marked it; null until then. Changes no money. */
+  delivered_at: string | null; delivered_by_name: string | null;
 }
 /** Review MINOR-3: the customer's phone and address appear only in RiderSlip, RiderOutstanding and customer_bills. */
 export type RiderHandoverBrief = Omit<RiderHandover, 'customer_phone' | 'delivery_address'>;
@@ -772,6 +844,14 @@ export interface Cancellation {
   refund_number: number | null; created_at: string;
   lines: { line_id: string; line_no: number; kind: 'ITEM' | 'DEAL' | 'DEAL_PART'; label: string; quantity: number; amount: Money;
            stage: CancelStage; needs_seen: boolean; seen_by_name: string | null; seen_at: string | null; spare_id: string | null }[];
+}
+/** Mahir 2.2 (mahir-2-order-lists-contract.md 4): the state of a cancelled line's spare (NONE: not kept as a spare). */
+export type SpareState = 'OPEN' | 'USED' | 'WASTED' | 'NONE';
+/** Mahir 2.2: `GET /api/pos/orders/cancellations` row: one cancellation (whole order or lines) with its order. */
+export interface OrderCancellationRow extends Omit<Cancellation, 'lines'> {
+  order_id: string; order_number: number; order_type: OrderType; token_no: number | null; order_reference: string | null;
+  business_day_id: string;
+  lines: (Cancellation['lines'][number] & { spare_state: SpareState })[];
 }
 export interface Spare {   // PKQ-69; also the KDS_SPARE live row (no price)
   id: string; department_id: string; menu_item_id: string; menu_item_size_id: string; item_name: string; size_name: string;
@@ -979,3 +1059,63 @@ export interface PosDraft {
   created_by_name: string; created_at: string; ended_by_name: string | null; ended_at: string | null;
   snapshot: DraftSnapshot;
 }
+
+/* ---------- Mahir parity 2 Part B (docs/engineering/mahir-2-order-lists-contract.md): backend/src/pos/domain/rider-types.ts, due-orders.ts, order-history.ts ---------- */
+
+/** 2.8: one hand-over on the Dispatcher (customer name / phone / address null without customer.view). */
+export interface DispatcherOrder {
+  handover_id: string; slip_id: string; slip_number: number; order_id: string; order_number: number; token_no: number | null;
+  order_type: OrderType;
+  customer_name: string | null; customer_phone: string | null; delivery_address: string | null;
+  area: { id: string; name: string; name_ur: string | null };
+  placed_at: string; ready_at: string | null; handed_at: string; delivered_at: string | null; delivered_by_name: string | null;
+  due_at: string; back_at: string | null; closed_at: string | null;
+  status: RiderHandover['status']; late: boolean; late_minutes: number | null; round_trip_minutes: number | null; delivery_minutes: number | null;
+  paid_before: boolean; amount: Money; to_collect: Money; credit_amount: Money; carried: boolean;
+}
+/** 2.8: one rider on the Dispatcher (LATE first, then OUT, then BACK). */
+export interface DispatcherRider {
+  rider: { id: string; name: string; phone: string; active: boolean };
+  state: 'OUT' | 'LATE' | 'BACK';
+  trips: number; avg_round_trip_minutes: number | null;
+  orders_due: Money; change_out: Money; outstanding: Money;
+  orders: DispatcherOrder[];
+}
+/** 2.8: `GET /api/pos/dispatcher`. */
+export interface Dispatcher {
+  business_day_id: string | null; business_date: string | null; day_open: boolean;
+  riders: DispatcherRider[];
+  avg_delivery_minutes: number | null; delivered_count: number; riders_out: number; riders_back: number;
+  server_time: string;
+}
+
+/** 2.5: Due orders. */
+export type DueKind = 'UNPAID_ORDER' | 'CREDIT_BILL' | 'OPENING_BALANCE';
+export type DueGroup = 'customer' | 'order_type' | 'customer_type';
+export type DueBucketKey = '0-7' | '8-30' | '31-60' | '60+';
+export type DueAgingAmounts = Record<DueBucketKey, Money>;
+export interface DueSummary {
+  orders_due: number; customers_due: number; amount_due: Money;
+  older_than_30_amount: Money; older_than_30_count: number;
+  oldest: { kind: DueKind; order_number: number | null; days: number; customer_name: string | null } | null;
+  server_time: string;
+}
+export interface DueGroupRow {
+  key: string | null; label: string | null;
+  customer_id: string | null; phone: string | null; customer_type: CustomerType | null; credit_limit: Money | null;
+  orders: number; amount_due: Money; oldest_days: number; aging: DueAgingAmounts;
+}
+export interface DueGroups { group: DueGroup; rows: DueGroupRow[]; total: { orders: number; amount_due: Money }; server_time: string }
+export interface DueBucket { key: DueBucketKey; from_days: number; to_days: number | null; amount: Money; count: number }
+export interface DueAging { buckets: DueBucket[]; total: Money; count: number; server_time: string }
+
+/** 2.4: Item history (`GET /api/pos/orders/:id/history`). */
+export type OrderHistoryKind =
+  | 'ORDER_CREATED' | 'LINES_ADDED' | 'DISCOUNT_APPLIED' | 'DISCOUNT_REMOVED' | 'APPROVAL_REQUESTED' | 'APPROVAL_DECIDED' | 'CANCELLED' | 'CANCEL_SEEN'
+  | 'SPARE_USED' | 'TICKET_READY' | 'ORDER_DONE' | 'DELIVERY_CHARGE_CHANGED' | 'UNPAID_BILL_PRINTED' | 'CREDIT_REQUESTED' | 'CREDIT_DECIDED' | 'PAID'
+  | 'RIDER_HANDOVER' | 'RIDER_DELIVERED' | 'RIDER_RECEIVED' | 'RIDER_WRITTEN_OFF' | 'RIDER_HANDOVER_CANCELLED' | 'REFUNDED';
+export interface OrderHistoryEvent {
+  at: string; kind: OrderHistoryKind; by_name: string | null; counter_name: string | null; department_name: string | null;
+  details: Record<string, unknown>;
+}
+export interface OrderHistory { order_id: string; order_number: number; events: OrderHistoryEvent[]; server_time: string }

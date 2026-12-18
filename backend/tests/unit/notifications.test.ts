@@ -39,6 +39,8 @@ const SAMPLE_FACTS: Record<string, Record<string, unknown>> = {
   'requisition.ready_to_send': { requisition_id: id(1), requisition_number: 'REQ-000042', kitchen_name: 'Upper Kitchen', lines_ready: 3, needed_by: AT },
   'requisition.ready_resolved': { requisition_id: id(1), requisition_number: 'REQ-000042', outcome: 'SENT', by_name: 'Store', at: AT },
   'stock.went_negative': { item_id: id(4), item_code: 'ITM-000003', item_name: 'Chicken', location_id: id(5), location_name: 'Main Store', document_number: 'TRF-000311' },
+  // Mahir 4.1 (contract 5.6): item only, no quantity or level.
+  'stock.below_alert': { item_id: id(4), item_code: 'ITM-000003', item_name: 'Chicken' },
   'transfer.excess_received': {
     transfer_id: id(6), transfer_number: 'TRF-000311', from_name: 'Main Store', to_name: 'Upper Kitchen', received_by_name: 'Cook',
     lines: [{ item_name: 'Onion', sent_quantity: '3', received_quantity: '4', unit: 'kg' }], excess_line_count: 1,

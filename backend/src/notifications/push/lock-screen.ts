@@ -26,6 +26,9 @@ export function lockScreenText(row: PushNotificationRow): { title: string; body:
       return { title: 'Ready to send', body: `${s(p.requisition_number)} ${s(p.kitchen_name)}: ${items(n(p.lines_ready))} can be sent` };
     case 'stock.went_negative':
       return { title: 'Below zero', body: `An item at ${s(p.location_name)} went below zero (${s(p.document_number)})` };
+    case 'stock.below_alert':
+      // Mahir 4.1 (5.6): no item name or quantity on a lock screen (NQ-4).
+      return { title: 'Stock low', body: 'An item is below its alert level' };
     case 'transfer.excess_received':
       return { title: 'More received than sent', body: `${s(p.transfer_number)} ${s(p.from_name)} to ${s(p.to_name)}: ${items(n(p.excess_line_count))}` };
     case 'transfer.arrived':

@@ -590,19 +590,20 @@ const saleActor = (auth: AuthContext) => ({ userId: auth.userId, sessionId: sess
  */
 export async function saleConsumeInputs(client: PoolClient, auth: AuthContext, lineIds: string[], cause: SaleCause): Promise<SaleConsumeInput[]> {
   if (lineIds.length === 0) return [];
-  const rows = (await client.query<{ id: string; menu_item_size_id: string; ready_seq: number; quantity: number; location_id: string | null; addons: string[] }>({
+  const rows = (await client.query<{ id: string; menu_item_size_id: string; ready_seq: number; quantity: number; location_id: string | null; addons: string[];
+    order_type: SaleConsumeInput['orderType'] }>({
     name: 'pos6-sale-lines',
     text: `SELECT l.id, l.menu_item_size_id, l.ready_seq, (l.quantity - pos_line_cancelled_quantity(l.id))::int AS quantity,
-                  d.stock_location_id AS location_id,
+                  d.stock_location_id AS location_id, o.order_type,
                   ARRAY(SELECT a.addon_id::text FROM pos_order_line_addon a WHERE a.line_id = l.id ORDER BY a.sort_order, a.addon_id) AS addons
-           FROM pos_order_line l LEFT JOIN pos_department d ON d.id = l.department_id
+           FROM pos_order_line l JOIN pos_order o ON o.id = l.order_id LEFT JOIN pos_department d ON d.id = l.department_id
            WHERE l.id = ANY($1::uuid[]) AND l.line_kind <> 'DEAL'
            ORDER BY l.id`,
     values: [lineIds],
   })).rows;
   return rows.map(row => ({
     branchId: auth.branchId, orderLineId: row.id, readySeq: row.ready_seq, locationId: row.location_id, menuItemSizeId: row.menu_item_size_id,
-    addons: row.addons.map(addonId => ({ addonId, quantity: 1 })), quantity: row.quantity, actor: saleActor(auth), cause,
+    orderType: row.order_type, addons: row.addons.map(addonId => ({ addonId, quantity: 1 })), quantity: row.quantity, actor: saleActor(auth), cause,
   }));
 }
 

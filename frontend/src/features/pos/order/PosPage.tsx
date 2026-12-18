@@ -11,7 +11,7 @@ import { useCurrentUser } from '../../../lib/auth';
 import { can, NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { useExtraLiveTopics } from '../../notifications/NotificationsProvider';
 import { newIdempotencyKey } from '../../stock/receiving/idempotency';
-import { addOrderLines, createOrder, discardDraft, getCustomer, getPosStart, holdDraft, lookupCustomers, printUnpaidBill, resumeDraft } from '../api';
+import { addOrderLines, createOrder, discardDraft, getCustomer, getOrder, getPosStart, holdDraft, lookupCustomers, printUnpaidBill, resumeDraft } from '../api';
 import { readSellingMenu, useSellingMenu } from '../menu-cache';
 import { COVERS_RANGE_MESSAGE, describePosError, HOLD_TEXT, PLACE_TEXT, WAITER_TEXT } from '../messages';
 import type {
@@ -46,8 +46,8 @@ import { RidersPanel } from '../riders/RidersPanel';
 import { useRiderCollect } from '../riders/use-rider-collect';
 import { useMinuteTick, useRiders } from '../riders/use-riders';
 import { PayDialog, type CreditOnly, type PayResume, type PayTarget } from '../pay/PayDialog';
-import { autoPrintEnabled, PrintPortal } from '../pay/receipt/print';
-import { BillReceipt, TokenSlip } from '../pay/receipt/Receipts';
+import { PrintPortal } from '../pay/receipt/print';
+import { BillReceipt } from '../pay/receipt/Receipts';
 import { OpenShiftDialog } from '../pay/shift-parts';
 import { AvailabilityPanel } from './AvailabilityPanel';
 import {
@@ -66,6 +66,8 @@ import {
   type CustomerErrors,
   type CustomerFields,
   type MenuIndex,
+  ENTRY_PROBLEM_TEXT,
+  type EntryProblem,
 } from './cart';
 import { addressCartFields } from './AddressPopup';
 import { CartPanel, creditUsable, dineInCartLabel, type CartMode, type MarketCredit } from './CartPanel';
@@ -80,7 +82,11 @@ import { ItemSheet, type ItemChoice } from './ItemSheet';
 import { NO_REMARKS, RemarksDialog, type CartRemarks } from './RemarksDialog';
 import { OrderBoard, type BoardTab } from './OrderBoard';
 import { OrderDetail } from './OrderDetail';
-import { OrderHistory } from './OrderHistory';
+import { DoneOrders } from '../lists/DoneOrders';
+import { DineInList } from '../lists/DineInList';
+import { DeliveryList } from '../lists/DeliveryList';
+import { Dispatcher } from '../lists/Dispatcher';
+import { DueOrders } from '../lists/DueOrders';
 import { SellPanel } from './SellPanel';
 import { clearPendingSend, loadCounterId, loadPendingSend, saveCounterId, savePendingSend, type PendingPay, type PendingSend } from './send-store';
 import { orderHandle, orderLabel, shortDate, TouchButton } from './shared';
@@ -88,6 +94,14 @@ import { usePosBoard } from './use-board';
 import { retryable, SEND_TIMEOUT_MS, withTimeout } from './send-utils';
 
 export { SEND_TIMEOUT_MS } from './send-utils';
+
+/** Refusals that name the cart lines they concern (`details.lines[].line_index`): how each line is marked. */
+const LINE_REFUSALS: Record<string, { problem: EntryProblem; title: string } | undefined> = {
+  ITEM_NOT_AVAILABLE: { problem: 'NOT_AVAILABLE', title: 'Some items are not available today' },
+  DEAL_CHOICE_INVALID: { problem: 'DEAL_CHANGED', title: 'A deal changed' },
+  // Mahir 3.3 (D-3).
+  ADDON_RULE_BROKEN: { problem: 'ADDON_RULE', title: 'Add-on ka qaida poora nahi' },
+};
 
 const EMPTY_CUSTOMER: CustomerFields = { tableId: '', name: '', phone: '', address: '', reference: '' };
 
@@ -172,6 +186,8 @@ function PosScreen() {
   const riders = useRiders(startState.status === 'live' ? startState.offsetMs : 0, { badge: canViewRiders });
   const resetRiders = riders.reset;
   const collectOf = useRiderCollect(canViewRiders, riders.rows);
+  /** Mahir 2.7: an order OUT with a rider (from the same hand-over read; false without pos.rider.view). */
+  const isOutWithRider = useCallback((orderId: string) => collectOf(orderId) !== undefined, [collectOf]);
   useEffect(() => {
     let ignore = false;
     getPosStart().then(
@@ -576,6 +592,18 @@ function PosScreen() {
   else if (mode.kind === 'NEW' && !counter) sendBlocked = "Choose this device's counter first.";
   else if (lineProblem) sendBlocked = 'Remove the lines marked in red to send.';
   else if (entries.length > CART_LINES_MAX) sendBlocked = `An order has at most ${CART_LINES_MAX} lines. Send these and add the rest to the order.`;
+  else sendBlocked = marketCustomerBlocked();
+
+  /**
+   * Mahir 1.3 (7.2), PKQ-113 (contract 13, Q-2): a Market Delivery cart is sent (Quick Order or "Send (udhaar)") only
+   * for a credit-allowed customer (null = it can be sent; no customer picked = the customer error shows at Send).
+   */
+  function marketCustomerBlocked(): string | null {
+    if (orderType !== 'MARKET_DELIVERY' || mode.kind !== 'NEW' || !counterCustomer) return null;
+    if (!cartCredit || cartCredit.status === 'loading') return 'Udhaar check ho raha hai…';
+    if (cartCredit.status === 'error') return cartCredit.message;
+    return creditUsable(cartCredit.customer) ? null : 'Yeh customer udhaar wala nahi: Market Delivery sirf udhaar wale customer ke liye hai.';
+  }
 
   // --- Send (6.5 / 6.6, 11.7) ------------------------------------------------------
   async function deliver(pending: SendPending, sentKeys: string[]) {
@@ -590,9 +618,8 @@ function PosScreen() {
       board.applySaved(order);
       toast.success({ title: pending.kind === 'CREATE' ? `${orderLabel(order)} sent` : `Added to ${orderLabel(order)}` });
       // Mahir 1.7 (F-3, D-3): "Send & Print" prints the unpaid bill only (it carries the token or table: no token slip).
+      // PKQ-113 (contract 13, Q-1): "Quick Order" (the plain send) prints nothing at the counter; the token slip stays in Order detail.
       if (pending.kind === 'CREATE' && pending.printAfter === true) void printPlaced(order);
-      // 10.3: the token slip after "Send without payment" of an order with a token (Mahir 1.4 F-6: also a dine-in order without a table).
-      else if (pending.kind === 'CREATE' && order.token_no !== null && autoPrintEnabled()) print(<TokenSlip token={order} />);
       if (sentKeys.length > 0) resetCart();
     } catch (error) {
       if (retryable(error)) {
@@ -633,16 +660,18 @@ function PosScreen() {
       toast.error({ title: 'Prices changed', detail: 'The cart shows the new prices. Check them with the customer, then send again.' });
       return;
     }
-    if ((code === 'ITEM_NOT_AVAILABLE' || code === 'DEAL_CHOICE_INVALID') && error instanceof ApiError) {
+    // Mahir 3.3 (D-3): ADDON_RULE_BROKEN marks its lines the same way (the menu is read again: the rules may have changed).
+    const lineRefusal = LINE_REFUSALS[code];
+    if (lineRefusal && error instanceof ApiError) {
       const lines = Array.isArray(error.details?.lines) ? (error.details.lines as { line_index?: unknown }[]) : [];
       const marked = new Map(serverBlocked);
       for (const line of lines) {
         const key = typeof line.line_index === 'number' ? sentKeys[line.line_index] : undefined;
-        if (key) marked.set(key, code === 'ITEM_NOT_AVAILABLE' ? 'Not available today' : 'This deal changed on the menu — remove it and add it again');
+        if (key) marked.set(key, ENTRY_PROBLEM_TEXT[lineRefusal.problem]);
       }
       setServerBlocked(marked);
       void readSellingMenu().catch(() => undefined);
-      toast.error({ title: code === 'ITEM_NOT_AVAILABLE' ? 'Some items are not available today' : 'A deal changed', detail: describePosError(error) });
+      toast.error({ title: lineRefusal.title, detail: describePosError(error) });
       return;
     }
     // POS-4 (14.2): the area's charge changed or the area was switched off meanwhile: read start again, the cart stays.
@@ -741,15 +770,13 @@ function PosScreen() {
     };
   }
 
-  /** Send; with `print` (Mahir 1.7 F-2) "Send & Print": a new order only, never Market Delivery (D-5, D-6). */
+  /**
+   * Send = "Quick Order" (PKQ-113, contract 13, Q-1: every order type, Market Delivery included, unpaid, nothing printed);
+   * with `print` (Mahir 1.7 F-2) "Send & Print": a new order only, never Market Delivery (D-5, D-6).
+   */
   function send({ print: printAfter = false }: { print?: boolean } = {}) {
     if (!index || sending || sendBlocked || failure) return;
     if (printAfter && (mode.kind !== 'NEW' || orderType === 'MARKET_DELIVERY')) return;
-    // Mahir 1.3 (D-6): a Market Delivery order is never sent unpaid; its one button is "Send (udhaar)".
-    if (mode.kind === 'NEW' && orderType === 'MARKET_DELIVERY') {
-      payAndSend();
-      return;
-    }
     const lines = entries.map(entry => toCartLine(entry, index));
     const sentKeys = entries.map(entry => entry.key);
     let pending: SendPending;
@@ -803,14 +830,10 @@ function PosScreen() {
     [total, start?.bill_settings, deliveryCharge, discountMoney],
   );
 
-  /** Mahir 1.3 (7.2): why "Send (udhaar)" cannot be pressed for this Market Delivery cart (null = it can). */
+  /** Mahir 1.3 (7.2): why "Send (udhaar)" cannot be pressed for this Market Delivery cart (null = it can; the customer is in `sendBlocked`). */
   function marketBlocked(): string | null {
     if (orderType !== 'MARKET_DELIVERY' || mode.kind !== 'NEW') return null;
-    if (!canCredit) return 'Market Delivery is sent with its bill on credit: you cannot take credit payments.';
-    if (!counterCustomer) return null; // the customer error shows at Send
-    if (!cartCredit || cartCredit.status === 'loading') return 'Udhaar check ho raha hai…';
-    if (cartCredit.status === 'error') return cartCredit.message;
-    return creditUsable(cartCredit.customer) ? null : 'Yeh customer udhaar wala nahi: Market Delivery sirf udhaar wale customer ke liye hai.';
+    return canCredit ? null : 'You cannot take credit payments: send it with Quick Order (unpaid).';
   }
 
   /** Pay & Send; with `quick` (Mahir 1.7 F-4, D-7) "Cash & Send": Takeaway / Car Service only, with an active Cash method. */
@@ -882,7 +905,7 @@ function PosScreen() {
     return false;
   }
 
-  // Keyboard (PKQ-49; Mahir 1.7 F-4, D-10): Ctrl+Enter sends, Ctrl+Shift+Enter sends and prints, F9 = Cash & Send.
+  // Keyboard (PKQ-49; Mahir 1.7 F-4, D-10): Ctrl+Enter = Quick Order (every type), Ctrl+Shift+Enter sends and prints, F9 = Cash & Send.
   // Never while a dialog is open or while the cart's buttons are disabled: an empty cart here; a failed send waiting
   // for Retry inside send() and payAndSend() themselves, so every entry point (buttons, keys) is guarded.
   const shortcutRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
@@ -905,7 +928,9 @@ function PosScreen() {
   }, []);
 
   // --- Board, detail, hand-over --------------------------------------------------------
-  const [view, setView] = useState<'SELL' | 'ORDERS' | 'HISTORY' | 'RIDERS'>(canSell ? 'SELL' : 'ORDERS');
+  // Mahir 2 Part A: Done orders replaces Order history; + Dine-in and Delivery lists.
+  // Mahir 2 Part B: + Due orders (customer.view + pos.order.view) and Dispatcher (pos.rider.view).
+  const [view, setView] = useState<'SELL' | 'ORDERS' | 'DONE' | 'DUE' | 'DINE_IN' | 'DELIVERY' | 'DISPATCHER' | 'RIDERS'>(canSell ? 'SELL' : 'ORDERS');
   // POS-4: the hand-over dialog (14.3) and the receive dialog (14.5).
   const [handoverFor, setHandoverFor] = useState<PosOrderRow | PosOrder | null>(null);
   const [receiveFor, setReceiveFor] = useState<{ id: string; name: string } | null>(null);
@@ -1055,15 +1080,28 @@ function PosScreen() {
         >
           Orders · {board.inKitchen.length} in kitchen · {board.ready.length} ready
         </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={view === 'HISTORY'}
-          onClick={() => setView('HISTORY')}
-          className={`min-h-10 whitespace-nowrap rounded-control border px-3 text-[14px] font-bold ${view === 'HISTORY' ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
-        >
-          Order history
-        </button>
+        {(
+          [
+            ['DONE', 'Done orders', true],
+            ['DUE', 'Due orders', canViewCustomers],
+            ['DINE_IN', 'Dine-in', true],
+            ['DELIVERY', 'Delivery', true],
+            ['DISPATCHER', 'Dispatcher', canViewRiders],
+          ] as const
+        )
+          .filter(([, , shown]) => shown)
+          .map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={view === id}
+            onClick={() => setView(id)}
+            className={`min-h-10 whitespace-nowrap rounded-control border px-3 text-[14px] font-bold ${view === id ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink'}`}
+          >
+            {label}
+          </button>
+        ))}
         {canViewRiders ? (
           <button
             type="button"
@@ -1168,17 +1206,81 @@ function PosScreen() {
 
       {view === 'SELL' && canSell ? (
         sellArea
-      ) : view === 'HISTORY' ? (
-        <OrderHistory
-          board={board}
-          onView={row => setDetailId(row.id)}
+      ) : view === 'DONE' ? (
+        <DoneOrders
+          options={{
+            methods: liveStart.payment_methods ?? [],
+            tables: liveStart.tables,
+            waiters: liveStart.waiters ?? [],
+            riders: canViewRiders ? riders.rows : null,
+            areas: areas,
+            items: menu ? menu.categories.flatMap(category => category.items) : [],
+          }}
+          carServiceEnabled={liveStart.car_service_enabled === true}
+          myShift={myShift}
+          canListShifts={can(user, 'pos.shift.manage')}
+          canExport={can(user, 'pos.report.view')}
           canReprint={canReprint}
           print={print}
           canPay={canTakePayment && payBlocked === null}
           onPay={row => payOrderLater(row)}
           onRider={canHandoverRider && canViewRiders ? row => setHandoverFor(row) : undefined}
-          riderName={canViewRiders ? id => riders.byId(id)?.name : undefined}
-          carServiceEnabled={liveStart.car_service_enabled === true}
+          onView={row => setDetailId(row.id)}
+          onEdit={canSell ? row => void editOrder(row) : undefined}
+          canCancel={liveStart.can?.cancel != null}
+          refund={
+            liveStart.can?.refund
+              ? { mode: liveStart.can.refund, hasShift: myShift !== null, openDate: day?.business_date ?? null, onSaved: order => board.applySaved(order) }
+              : undefined
+          }
+        />
+      ) : view === 'DUE' && canViewCustomers ? (
+        <DueOrders print={print} />
+      ) : view === 'DISPATCHER' && canViewRiders ? (
+        <Dispatcher
+          dayId={day?.id ?? null}
+          now={minuteNow}
+          offsetMs={startState.offsetMs}
+          canMarkDelivered={canHandoverRider}
+          canReprint={canReprint}
+          print={print}
+          receiptText={{ header: liveStart.bill_settings?.receipt_header ?? null, footer: liveStart.bill_settings?.receipt_footer ?? null }}
+          onRiderOut={canHandoverRider ? row => setHandoverFor(row) : undefined}
+          onRiderBack={entry => setReceiveFor(entry)}
+        />
+      ) : view === 'DINE_IN' ? (
+        <DineInList
+          board={board}
+          now={minuteNow}
+          offsetMs={startState.offsetMs}
+          lateAfterMinutes={liveStart.late_after_minutes}
+          canAddItems={canSell}
+          onAddItems={order => addItemsTo(order)}
+          canReprint={canReprint}
+          print={print}
+          canPay={canTakePayment && payBlocked === null}
+          onPay={row => payOrderLater(row)}
+          canDone={canHandOver}
+          doneBusyId={handOver.busyId}
+          onDone={row => handOver.start({ id: row.id, label: orderLabel(row) })}
+          onView={row => setDetailId(row.id)}
+        />
+      ) : view === 'DELIVERY' ? (
+        <DeliveryList
+          board={board}
+          now={minuteNow}
+          offsetMs={startState.offsetMs}
+          areas={areas}
+          rider={id => (canViewRiders ? riders.byId(id) : undefined)}
+          isOut={isOutWithRider}
+          canAddItems={canSell}
+          onAddItems={order => addItemsTo(order)}
+          canReprint={canReprint}
+          print={print}
+          onRider={canHandoverRider && canViewRiders ? row => setHandoverFor(row) : undefined}
+          onRiderBack={canViewRiders ? entry => setReceiveFor(entry) : undefined}
+          canMarkDelivered={canHandoverRider && canViewRiders}
+          onView={row => setDetailId(row.id)}
         />
       ) : view === 'RIDERS' && canViewRiders ? (
         <RidersPanel riders={riders.rows} offsetMs={startState.offsetMs} now={minuteNow} onOpen={row => setReceiveFor({ id: row.id, name: row.name })} />
@@ -1197,6 +1299,7 @@ function PosScreen() {
           riderName={canViewRiders ? id => riders.byId(id)?.name : undefined}
           collectOf={collectOf}
           onHandOverRider={canHandoverRider && canViewRiders ? row => setHandoverFor(row) : undefined}
+          onOpenOrder={id => setDetailId(id)}
         />
       )}
 
@@ -1547,6 +1650,15 @@ function PosScreen() {
       ) : null}
     </div>
   );
+
+  /** Mahir 2.4 "Edit order" (owner answer 2: only before payment): the existing Add items flow for the order. */
+  async function editOrder(row: PosOrderRow) {
+    try {
+      addItemsTo(await getOrder(row.id));
+    } catch (error) {
+      toast.error({ title: `Couldn't open ${orderHandle(row)}`, detail: describePosError(error) });
+    }
+  }
 
   function addItemsTo(order: PosOrder) {
     setDetailId(null);

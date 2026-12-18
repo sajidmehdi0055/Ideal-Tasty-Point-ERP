@@ -1,5 +1,5 @@
 import type { BadgeTone } from '../../design-system/components';
-import { formatQuantity, formatSignedQuantity, isValidCalendarDate, unitLabel } from '../../lib/format';
+import { formatQuantity, formatSignedQuantity, isValidCalendarDate, MONTHS, unitLabel } from '../../lib/format';
 import { QUANTITY_INPUT_PATTERN, parseQuantity } from '../stock/quantity';
 import type { PurchaseOrderStatus } from './types';
 
@@ -38,8 +38,7 @@ export function formatRate(value: string): { text: string; full: string } {
 export function formatBusinessDate(value: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!match) return value;
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  return `${match[3]} ${months[Number(match[2]) - 1] ?? match[2]} ${match[1]}`;
+  return `${match[3]} ${MONTHS[Number(match[2]) - 1] ?? match[2]} ${match[1]}`;
 }
 
 export type ChangeDirection = 'up' | 'down' | 'zero';

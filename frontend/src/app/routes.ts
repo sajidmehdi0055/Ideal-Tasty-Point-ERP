@@ -48,6 +48,8 @@ const loaders = {
   batches: () => import('../features/stock/batches/BatchesPage'),
   // POS-6 (docs/engineering/pos-6-contract.md 11): the department-location report.
   salesUsage: () => import('../features/stock/sales-usage/SalesUsagePage'),
+  // Mahir 4.1 (docs/engineering/mahir-4.1-prices-levels-contract.md F-6): the Reorder list.
+  reorder: () => import('../features/stock/reorder/ReorderPage'),
 } satisfies Record<string, Loader>;
 
 type LoaderKey = keyof typeof loaders;
@@ -95,6 +97,7 @@ export const Screens = {
   PosTablesPage: screen('posPlaces', 'PosTablesPage'),
   PosWaitersPage: screen('posPlaces', 'PosWaitersPage'),
   PosReadyNotesPage: screen('posPlaces', 'PosReadyNotesPage'),
+  PosVariantsPage: screen('posPlaces', 'PosVariantsPage'),
   PosPreviewPage: screen('posPreview', 'PosPreviewPage'),
   PosPage: screen('posOrder', 'PosPage'),
   PosDaysPage: screen('posOrder', 'DaysPage'),
@@ -113,8 +116,12 @@ export const Screens = {
   RecipesListPage: screen('recipes', 'RecipesListPage'),
   RecipeEditorPage: screen('recipes', 'RecipeEditorPage'),
   RecipeApprovalsPage: screen('recipes', 'RecipeApprovalsPage'),
+  // Mahir 5.3: the same chunk (the recipe pages with mode BATCH).
+  BatchRecipesListPage: screen('recipes', 'BatchRecipesListPage'),
+  BatchRecipeEditorPage: screen('recipes', 'BatchRecipeEditorPage'),
   BatchesPage: screen('batches', 'BatchesPage'),
   SalesUsagePage: screen('salesUsage', 'SalesUsagePage'),
+  ReorderPage: screen('reorder', 'ReorderPage'),
 };
 
 /** Sidebar path → the chunk to preload (the first path segment decides). */
@@ -130,9 +137,10 @@ const PRELOAD: [RegExp, LoaderKey][] = [
   [/^\/stock\/negative/, 'negative'],
   [/^\/stock\/demands/, 'demands'],
   [/^\/stock\/counts/, 'counts'],
-  [/^\/stock\/(recipes|recipe-approvals)/, 'recipes'],
+  [/^\/stock\/(recipes|recipe-approvals|batch-recipes)/, 'recipes'],
   [/^\/stock\/batches/, 'batches'],
   [/^\/stock\/sales-usage/, 'salesUsage'],
+  [/^\/stock\/reorder/, 'reorder'],
   [/^\/admin\/users/, 'users'],
   [/^\/admin\/permissions/, 'permissions'],
   [/^\/admin\/import/, 'dataImport'],

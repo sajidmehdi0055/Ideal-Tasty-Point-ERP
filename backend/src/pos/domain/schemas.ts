@@ -98,17 +98,20 @@ export type ItemListQuery = z.infer<typeof itemListQuerySchema>;
 const sizeKeyset = z.tuple([z.literal('SIZE'), cursorText, z.uuid(), z.number().int().min(0).max(9999), cursorText, z.uuid()]);
 const addonKeyset = z.tuple([z.literal('ADDON'), z.number().int().min(0).max(9999), cursorText, z.uuid(),
   z.number().int().min(0).max(9999), cursorText, z.uuid()]);
+/** Mahir 3.2 (D-3): a deal choice option's extra amount: lower(deal name), deal id, part sort order, option sort order, option id. */
+const dealOptionKeyset = z.tuple([z.literal('DEAL_OPTION'), cursorText, z.uuid(), z.number().int().min(0).max(9999),
+  z.number().int().min(0).max(9999), z.uuid()]);
 
 export const priceListQuerySchema = z.object({
-  target: z.enum(['SIZE', 'ADDON']).default('SIZE'),
+  target: z.enum(['SIZE', 'ADDON', 'DEAL_OPTION']).default('SIZE'),
   item_kind: z.enum(['ITEM', 'DEAL']).optional(),
   category_id: idSchema.optional(),
   active: activeParam.optional(),
   search: searchParam.optional(),
   limit: limitParam.default(PAGE_DEFAULT_LIMIT),
-  cursor: cursorParam(z.union([sizeKeyset, addonKeyset])).optional(),
+  cursor: cursorParam(z.union([sizeKeyset, addonKeyset, dealOptionKeyset])).optional(),
 }).strict().superRefine((value, ctx) => {
-  if (value.target === 'ADDON' && (value.item_kind !== undefined || value.category_id !== undefined)) {
+  if (value.target !== 'SIZE' && (value.item_kind !== undefined || value.category_id !== undefined)) {
     ctx.addIssue({ code: 'custom', path: ['target'], message: 'item_kind and category_id apply to target=SIZE only' });
   }
   if (value.cursor && value.cursor[0] !== value.target) {
@@ -133,14 +136,18 @@ export type PriceHistoryQuery = z.infer<typeof priceHistoryQuerySchema>;
  * Mahir parity 1.4 (contract 3, 5.1): waiters are a setup list like tables (names only, no login).
  * Mahir parity 1.5 (mahir-1.5-remarks-contract.md 3, 5.1, D-3): ready notes too (note text 1 … 40, + an optional Urdu text).
  */
-export const SETUP_NAME_MAX = { DEPARTMENT: 60, COUNTER: 40, TABLE: 40, WAITER: 40, READY_NOTE: 40 } as const;
+export const SETUP_NAME_MAX = { DEPARTMENT: 60, COUNTER: 40, TABLE: 40, WAITER: 40, READY_NOTE: 40, VARIANT: 40 } as const;
 export type SetupKind = keyof typeof SETUP_NAME_MAX;
 
-/** Mahir 1.5 (5.1): only a ready note has an Urdu text (at most 40; empty -> null). */
+/** Mahir 1.5 (5.1) and 3.1 (D-1): a ready note and a variant have an Urdu text (at most 40; empty -> null). */
 const setupUrdu = urduText(SETUP_NAME_MAX.READY_NOTE).optional();
+/** Mahir 3.1 (D-1): a variant's letter, 1 … 3 letters or digits; empty -> null (no letter). */
+export const variantLetter = z.string().trim().transform(value => (value === '' ? null : value))
+  .pipe(z.string().regex(/^[A-Za-z0-9]{1,3}$/, 'letter: 1 … 3 letters or digits').nullable()).nullable();
 
 export const setupCreateSchema = (kind: SetupKind): z.ZodType<SetupCreate> => {
   const fields = { name: nameText(SETUP_NAME_MAX[kind]), sort_order: sortOrder.optional() };
+  if (kind === 'VARIANT') return z.object({ ...fields, name_ur: setupUrdu, letter: variantLetter.optional() }).strict();
   return kind === 'READY_NOTE' ? z.object({ ...fields, name_ur: setupUrdu }).strict() : z.object(fields).strict();
 };
 const setupPatchFields = (kind: SetupKind) => ({
@@ -154,34 +161,60 @@ export const setupPatchSchema = (kind: SetupKind): z.ZodType<SetupPatch> => {
     return z.object({ ...setupPatchFields(kind), stock_location_id: idSchema.nullable().optional() }).strict().refine(atLeastOne, AT_LEAST_ONE);
   }
   if (kind === 'READY_NOTE') return z.object({ ...setupPatchFields(kind), name_ur: setupUrdu }).strict().refine(atLeastOne, AT_LEAST_ONE);
+  if (kind === 'VARIANT') {
+    return z.object({ ...setupPatchFields(kind), name_ur: setupUrdu, letter: variantLetter.optional() }).strict().refine(atLeastOne, AT_LEAST_ONE);
+  }
   return z.object(setupPatchFields(kind)).strict().refine(atLeastOne, AT_LEAST_ONE);
 };
 export type SetupCreate = {
   name: string; sort_order?: number | undefined;
-  /** Ready notes only (Mahir 1.5 5.1). */
+  /** Ready notes and variants only (Mahir 1.5 5.1, 3.1 D-1). */
   name_ur?: string | null | undefined;
+  /** Variants only (Mahir 3.1 D-1). */
+  letter?: string | null | undefined;
 };
 export type SetupPatch = {
   name?: string | undefined; sort_order?: number | undefined; active?: boolean | undefined;
-  /** Ready notes only (Mahir 1.5 5.1); null clears it. */
+  /** Ready notes and variants only (Mahir 1.5 5.1, 3.1 D-1); null clears it. */
   name_ur?: string | null | undefined;
+  /** Variants only (Mahir 3.1 D-1); null clears it. */
+  letter?: string | null | undefined;
   /** Departments only (RCP-1 8.6). */
   stock_location_id?: string | null | undefined;
 };
+
+/** Mahir 3.1 (D-6): the 10 fixed category colour keys (the frontend maps each to a theme colour); null = no colour. */
+export const CATEGORY_COLORS = ['red', 'orange', 'amber', 'green', 'teal', 'blue', 'indigo', 'purple', 'pink', 'grey'] as const;
+export type CategoryColor = typeof CATEGORY_COLORS[number];
+const categoryColor = z.enum(CATEGORY_COLORS).nullable();
 
 export const categoryCreateSchema = z.object({
   name: nameText(80),
   name_ur: urduText(80).optional(),
   sort_order: sortOrder.optional(),
+  color: categoryColor.optional(),
 }).strict();
-export const categoryPatchSchema = z.object({
+/** Name, Urdu name, order, on / off: categories and add-on groups. */
+const namedPatchFields = {
   name: nameText(80).optional(),
   name_ur: urduText(80).optional(),
   sort_order: sortOrder.optional(),
   active: z.boolean().optional(),
-}).strict().refine(atLeastOne, AT_LEAST_ONE);
+};
+export const categoryPatchSchema = z.object({ ...namedPatchFields, color: categoryColor.optional() }).strict().refine(atLeastOne, AT_LEAST_ONE);
 export type CategoryCreate = z.infer<typeof categoryCreateSchema>;
 export type CategoryPatch = z.infer<typeof categoryPatchSchema>;
+
+/** Mahir 3.1 (D-7): the new order of the moved categories (each id once), applied in one write. */
+export const categoryOrderSchema = z.object({
+  categories: z.array(z.object({ id: idSchema, sort_order: sortOrder }).strict()).min(1).max(500).refine(
+    rows => new Set(rows.map(row => row.id)).size === rows.length, 'categories: each id once',
+  ),
+}).strict();
+export type CategoryOrder = z.infer<typeof categoryOrderSchema>;
+
+/** Mahir 3.1 (D-4): "Link sizes by name" takes no options (an empty object or no body). */
+export const linkSizesSchema = z.object({}).strict();
 
 /* ---------- items and deals ---------- */
 
@@ -190,6 +223,8 @@ const sizeInput = z.object({
   name_ur: urduText(40).optional(),
   price: moneyText,
   sort_order: sortOrder.optional(),
+  /** Mahir 3.1 (D-3): the variant the size was made from (an active variant of the branch), or null / absent for a free name. */
+  variant_id: idSchema.nullable().optional(),
 }).strict();
 export type SizeInput = z.infer<typeof sizeInput>;
 
@@ -198,14 +233,22 @@ const uniqueIds = (max: number, label: string) => z.array(idSchema).max(max).ref
   ids => new Set(ids).size === ids.length, `${label}: each id once`,
 );
 
+/** Mahir 3.2 (D-3, 5): a deal choice option's extra amount, 0 … 999999 (a price: "100" or "99.50"). */
+export const EXTRA_PRICE_MAX = '999999.00';
+export const extraPriceText = moneyText.refine(value => paisa(value) <= paisa(EXTRA_PRICE_MAX), 'an extra amount is at most 999999');
+
 export const dealPartInput = z.object({
   id: idSchema.optional(),
   label: nameText(80),
   label_ur: urduText(80).optional(),
   quantity: z.number().int().min(1).max(99),
   kind: z.enum(['FIXED', 'CHOICE']),
-  // FIXED exactly 1, CHOICE 2 … 30, each once: checked by the service (400 DEAL_PART_OPTIONS_INVALID).
-  option_size_ids: z.array(idSchema).min(1).max(30),
+  // Exactly one of the two (checked by the service, 400 VALIDATION_ERROR). FIXED exactly 1, CHOICE 2 … 30, each once:
+  // checked by the service (400 DEAL_PART_OPTIONS_INVALID).
+  /** The options as sizes (before Mahir 3.2): a new option gets extra 0, a kept option keeps its extra. */
+  option_size_ids: z.array(idSchema).min(1).max(30).optional(),
+  /** Mahir 3.2 (D-3): the options with their extra amount (an extra above 0 only on a CHOICE part). */
+  options: z.array(z.object({ size_id: idSchema, extra_price: extraPriceText }).strict()).min(1).max(30).optional(),
 }).strict();
 export type DealPartInput = z.infer<typeof dealPartInput>;
 
@@ -260,6 +303,8 @@ export const sizePatchSchema = z.object({
   name_ur: urduText(40).optional(),
   sort_order: sortOrder.optional(),
   active: z.boolean().optional(),
+  /** Mahir 3.1 (D-3): link to an active variant, or null to unlink; the size's name is never changed by it. */
+  variant_id: idSchema.nullable().optional(),
 }).strict().refine(atLeastOne, AT_LEAST_ONE);
 export type SizePatch = z.infer<typeof sizePatchSchema>;
 
@@ -281,6 +326,19 @@ const addonInput = z.object({
 }).strict();
 export type AddonInput = z.infer<typeof addonInput>;
 
+/**
+ * Mahir 3.3 (D-1, 5): an add-on group's rule. min_select 0 … 9 (1 or more = "lazmi", must choose); max_select
+ * 1 … 20 or null (no limit); max never below min (400 VALIDATION_ERROR on max_select). min above the group's
+ * active add-on count is the service's 409 ADDON_GROUP_MIN_TOO_HIGH (it depends on the stored add-ons).
+ */
+export const minSelect = z.number().int().min(0).max(9);
+export const maxSelect = z.number().int().min(1).max(20).nullable();
+const selectRange = (value: { min_select?: number | undefined; max_select?: number | null | undefined }, ctx: z.RefinementCtx) => {
+  if (value.min_select !== undefined && value.max_select !== undefined && value.max_select !== null && value.max_select < value.min_select) {
+    ctx.addIssue({ code: 'custom', path: ['max_select'], message: 'max_select cannot be below min_select' });
+  }
+};
+
 export const addonGroupCreateSchema = z.object({
   name: nameText(80),
   name_ur: urduText(80).optional(),
@@ -288,10 +346,20 @@ export const addonGroupCreateSchema = z.object({
   addons: z.array(addonInput).max(50).refine(
     addons => new Set(addons.map(addon => nameKey(addon.name))).size === addons.length, 'add-on names must differ (ignoring letter case)',
   ).optional(),
-}).strict();
+  min_select: minSelect.optional(),
+  max_select: maxSelect.optional(),
+}).strict().superRefine(selectRange);
 export type AddonGroupCreate = z.infer<typeof addonGroupCreateSchema>;
-export const addonGroupPatchSchema = categoryPatchSchema;
+export const addonGroupPatchSchema = z.object({ ...namedPatchFields, min_select: minSelect.optional(), max_select: maxSelect.optional() })
+  .strict().refine(atLeastOne, AT_LEAST_ONE).superRefine(selectRange);
 export type AddonGroupPatch = z.infer<typeof addonGroupPatchSchema>;
+/** Mahir 3.3 (D-2): the studio's one Save: the rule and the ITEMs that offer the group (exactly these, each once). */
+export const addonGroupStudioSchema = z.object({
+  min_select: minSelect,
+  max_select: maxSelect,
+  item_ids: uniqueIds(1000, 'item_ids'),
+}).strict().superRefine(selectRange);
+export type AddonGroupStudio = z.infer<typeof addonGroupStudioSchema>;
 export const addonCreateSchema = addonInput;
 export const addonPatchSchema = z.object({
   name: nameText(80).optional(),
@@ -303,11 +371,16 @@ export type AddonPatch = z.infer<typeof addonPatchSchema>;
 
 export const priceChangesSchema = z.object({
   changes: z.array(z.object({
-    target: z.enum(['SIZE', 'ADDON']),
+    target: z.enum(['SIZE', 'ADDON', 'DEAL_OPTION']),
     id: idSchema,
     price: moneyText,
     expected_price: moneyText,
-  }).strict()).min(1).max(500).refine(
+  }).strict().superRefine((change, ctx) => {
+    // Mahir 3.2 (D-3): a deal option's extra amount is at most 999999.
+    if (change.target === 'DEAL_OPTION' && paisa(change.price) > paisa(EXTRA_PRICE_MAX)) {
+      ctx.addIssue({ code: 'custom', path: ['price'], message: 'an extra amount is at most 999999' });
+    }
+  })).min(1).max(500).refine(
     changes => new Set(changes.map(change => `${change.target}:${change.id}`)).size === changes.length,
     'changes: each target and id once',
   ),

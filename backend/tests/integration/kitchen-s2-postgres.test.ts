@@ -27,6 +27,7 @@ import type { StockTransfer } from '../../src/inventory/domain/stock-transfer.js
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { removeNotificationRowsForDownTest } from './helpers/notification-rows.js';
+import { removeItemCostRowsForDownTest } from './helpers/item-cost-rows.js';
 import { withRoleDefaults } from '../helpers/role-defaults.js';
 import { hashPassword } from '../../src/identity/crypto/password.js';
 
@@ -960,6 +961,8 @@ describe('ADR-0019 S2: approval setting and kitchen demand (real PostgreSQL)', (
     it('migration Down refuses while demands exist and changes nothing', async () => {
       // P1a (newer) holds outbox events written by the producer hooks here; remove them so its Down passes and this one is tested.
       await removeNotificationRowsForDownTest(admin);
+      // Mahir 4.1 (newer) holds average cost rows of the receipts made here; remove them so its Down passes.
+      await removeItemCostRowsForDownTest(admin);
       await expect(migrateDownS2(connectionString, schema)).rejects.toThrow(/demands exist/);
       expect(await count('pgmigrations', 'name = $1', [S2_MIGRATION])).toBe(1);
       expect(await count('role_permission', `permission_code LIKE 'requisition.%'`)).toBeGreaterThan(0);

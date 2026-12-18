@@ -1,5 +1,5 @@
 import type { HistoryOrder, HistoryOrderLine, Money } from '../types';
-import { describeEntry, entryProblem, LINE_QUANTITY_MAX, newEntryKey, offeredAddons, type CartDealPartEntry, type CartEntry, type MenuIndex } from './cart';
+import { describeEntry, entryProblem, extraKey, LINE_QUANTITY_MAX, newEntryKey, offeredAddons, type CartDealPartEntry, type CartEntry, type MenuIndex } from './cart';
 
 /**
  * "Dobara order" (mahir-1.2-customer-address-contract.md 3, 6.5; PKQ-44): a
@@ -7,7 +7,9 @@ import { describeEntry, entryProblem, LINE_QUANTITY_MAX, newEntryKey, offeredAdd
  * copied here: each entry's `seen` holds the old order's prices, so the cart's
  * own "Price changed: old → new" note (cart.ts `describeEntry`) marks every
  * line whose price differs today, and the cart total is today's menu. Items,
- * sizes, add-ons or deals no longer on sale are left out and named.
+ * sizes, add-ons or deals no longer on sale are left out and named. Mahir 3.3
+ * (D-3): a line whose add-ons now break a group rule is kept, marked on the
+ * cart (cart.ts ADDON_RULE, Send waits) and counted, for the cashier to fix.
  */
 export interface RepeatResult {
   entries: CartEntry[];
@@ -15,6 +17,8 @@ export interface RepeatResult {
   changed: number;
   /** What was left out ("Pepsi", "Extra cheese on Chicken Tikka Pizza"). */
   skipped: string[];
+  /** Mahir 3.3: lines kept whose add-ons break a group rule today (fixed by tapping the line). */
+  ruleBroken: number;
 }
 
 function lineName(line: HistoryOrderLine): string {
@@ -84,6 +88,8 @@ export function repeatOrder(order: Pick<HistoryOrder, 'lines'>, index: MenuIndex
       const option = deal.deal_parts?.find(candidate => candidate.id === part.deal_part_id)?.options.find(candidate => candidate.size_id === part.menu_item_size_id);
       const addons = option ? keepAddons(part, option.addon_group_ids, index, skipped) : [];
       for (const addon of addons) seen[`addon:${addon.addon_id}`] = addon.unit_price;
+      // Mahir 3.2 (D-4): the part was sold at its option's extra amount of that moment.
+      seen[extraKey({ partId: part.deal_part_id ?? '', sizeId: part.menu_item_size_id })] = part.unit_price;
       parts.push({
         partId: part.deal_part_id ?? '',
         sizeId: part.menu_item_size_id,
@@ -94,14 +100,17 @@ export function repeatOrder(order: Pick<HistoryOrder, 'lines'>, index: MenuIndex
     }
     const entry: CartEntry = { key: newEntryKey(), kind: 'DEAL', itemId: line.menu_item_id, quantity: quantityOf(line.quantity), parts, seen };
     // A deal whose parts or options changed cannot be rebuilt as it was (cart.ts `entryProblem`): left out, named.
-    if (entryProblem(entry, index) !== null) {
+    // A broken add-on rule only is kept: the cashier fixes the line (Mahir 3.3).
+    const problem = entryProblem(entry, index);
+    if (problem !== null && problem !== 'ADDON_RULE') {
       skipped.push(line.item_name);
       return;
     }
     entries.push(entry);
   });
   const changed = entries.filter(entry => describeEntry(entry, index).priceNote !== null).length;
-  return { entries, changed, skipped };
+  const ruleBroken = entries.filter(entry => entryProblem(entry, index) === 'ADDON_RULE').length;
+  return { entries, changed, skipped, ruleBroken };
 }
 
 /**
@@ -113,6 +122,9 @@ export function repeatNotice(result: RepeatResult, since: 'order' | 'hold'): str
   const parts = [
     result.changed > 0 ? `${result.changed} line${result.changed === 1 ? '' : 's'}: aaj ki qeemat ${from} mukhtalif hai (line par nishan).` : null,
     result.skipped.length > 0 ? `Aaj menu par nahi, chhor diya: ${result.skipped.join(', ')}.` : null,
+    result.ruleBroken > 0
+      ? `${result.ruleBroken} line${result.ruleBroken === 1 ? '' : 's'}: add-on ka qaida poora nahi — line par tap karke theek karein, phir bhejein.`
+      : null,
   ].filter((part): part is string => part !== null);
   return parts.length > 0 ? parts.join(' ') : null;
 }

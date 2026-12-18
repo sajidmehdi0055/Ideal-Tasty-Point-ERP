@@ -74,6 +74,15 @@ export function takeMovedPairs(client: object, branchId: string): StockPair[] {
   return pairs.sort((a, b) => (a.itemId === b.itemId ? (a.locationId < b.locationId ? -1 : 1) : (a.itemId < b.itemId ? -1 : 1)));
 }
 
+/**
+ * The moved pairs not yet written, per branch, without forgetting them (Mahir 4.1 stock-low check, which runs
+ * right before the pairs are taken). Read-only.
+ */
+export function peekMovedPairs(client: object): { branchId: string; pair: StockPair }[] {
+  const state = states.get(client);
+  return state ? [...state.moved.values()].map(entry => ({ branchId: entry.branchId, pair: { ...entry.pair } })) : [];
+}
+
 /** Branches with moved pairs not yet written. */
 export function branchesWithMovedPairs(client: object): string[] {
   const state = states.get(client);

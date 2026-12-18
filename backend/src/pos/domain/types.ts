@@ -2,6 +2,8 @@
  * POS-1 answer shapes (docs/engineering/pos-1-contract.md 5.2, the contract;
  * the frontend copies them into src/features/pos/types.ts).
  */
+import type { CategoryColor } from './schemas.js';
+
 export type Money = string;
 export type Kind = 'ITEM' | 'DEAL';
 
@@ -12,8 +14,15 @@ export interface SetupRow {
 export interface DepartmentRow extends SetupRow { active_item_count: number; stock_location_id: string | null }
 /** Mahir parity 1.5 (mahir-1.5-remarks-contract.md 5.1, D-3): a ready note; `name` is the note text the kitchen reads. */
 export interface ReadyNoteRow extends SetupRow { name_ur: string | null }
+/**
+ * Mahir parity 3.1 (mahir-3.1-variants-categories-contract.md D-1, D-5): a variant; `items_using` = active items with
+ * an active size linked to it.
+ */
+export interface VariantRow extends ReadyNoteRow { letter: string | null; items_using: number }
 export interface CategoryRow {
   id: string; name: string; name_ur: string | null; sort_order: number; active: boolean;
+  /** Mahir 3.1 (D-6): one of the 10 colour keys (CATEGORY_COLORS), or null. */
+  color: CategoryColor | null;
   active_item_count: number;
   created_at: string; updated_at: string;
 }
@@ -32,11 +41,15 @@ export interface MenuItemRow {
 }
 export interface MenuSize {
   id: string; name: string; name_ur: string | null; price: Money; sort_order: number; active: boolean;
+  /** Mahir 3.1 (D-3): the variant the size is linked to, or null. */
+  variant_id: string | null;
   used_in_deals: number;
 }
 export interface ItemAddonGroupLink { addon_group_id: string; name: string; name_ur: string | null; sort_order: number; group_active: boolean }
 export interface DealOption {
   id: string; size_id: string; item_id: string; item_name: string; size_name: string; price: Money;
+  /** Mahir 3.2 (D-3): added to the order when this option is chosen, per unit ("0.00": nothing; a FIXED part: always "0.00"). */
+  extra_price: Money;
   sort_order: number;
   offered: boolean;
 }
@@ -54,11 +67,16 @@ export interface MenuItem extends Omit<MenuItemRow, 'size_count' | 'price_from' 
 export interface AddonRow { id: string; name: string; name_ur: string | null; price: Money; sort_order: number; active: boolean }
 export interface AddonGroupRow {
   id: string; name: string; name_ur: string | null; sort_order: number; active: boolean;
+  /** Mahir 3.3 (D-1): at least / at most this many of its add-ons on a line (max null = no limit). */
+  min_select: number; max_select: number | null;
   item_count: number;
+  /** Mahir 3.3 (D-2): the items that offer the group now (active links), in id order. */
+  item_ids: string[];
   addons: AddonRow[];
   created_at: string; updated_at: string;
 }
-export type PriceTarget = 'SIZE' | 'ADDON';
+/** Mahir 3.2 (D-3): DEAL_OPTION = a deal choice option's extra amount. */
+export type PriceTarget = 'SIZE' | 'ADDON' | 'DEAL_OPTION';
 export interface PriceRow {
   target: PriceTarget; id: string;
   parent_id: string; parent_name: string; parent_name_ur: string | null;
@@ -83,6 +101,11 @@ export interface PriceChangeResult {
   unchanged: { target: PriceTarget; id: string }[];
   rows: PriceRow[];
 }
+
+/** Mahir 3.1 (D-4): "Link sizes by name": how many unlinked item sizes match an active variant (preview) or were linked (apply). */
+export interface LinkSizesResult { count: number }
+/** Mahir 3.1 (D-7): the categories of a reorder request after it, in the order given. */
+export interface CategoryOrderResult { rows: CategoryRow[] }
 
 /** A write's answer and the menu version it raised (or the current one when nothing changed). */
 export interface Versioned<T> { value: T; menuVersion: string }

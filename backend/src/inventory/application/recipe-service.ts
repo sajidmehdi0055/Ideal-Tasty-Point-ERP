@@ -2,12 +2,12 @@ import { hasPermission, requirePermission, type AuthContext } from '../../auth/c
 import { AppError } from '../../errors.js';
 import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
 import {
-  duplicateLines, recipeChangesQuerySchema, recipeDecisionSchema, recipeIdSchema, recipeListQuerySchema, recipeRatesQuerySchema,
-  recipeSaveSchema, recipeVersionsQuerySchema, recipeWithdrawSchema,
+  batchRecipeSaveSchema, duplicateLines, recipeChangesQuerySchema, recipeDecisionSchema, recipeIdSchema, recipeListQuerySchema, recipeRatesQuerySchema,
+  recipeSaveSchema, recipeVersionsQuerySchema, recipeWithdrawSchema, type RecipeSaveInput, type RecipeTargetRef,
 } from '../domain/recipe.js';
 import type { RecipeAccess, RecipeRepository } from './recipe-repository.js';
 
-const targetNotFound = () => new AppError(404, 'RECIPE_TARGET_NOT_FOUND', 'Menu size or add-on not found');
+const targetNotFound = () => new AppError(404, 'RECIPE_TARGET_NOT_FOUND', 'Menu size, add-on or WIP item not found');
 const versionNotFound = () => new AppError(404, 'RECIPE_VERSION_NOT_FOUND', 'Recipe version not found');
 
 /** A path id: not a uuid -> the same 404 as an unknown one (nothing leaked). */
@@ -22,6 +22,10 @@ function pathId(value: unknown, notFound: () => AppError): string {
  * permission (403) -> Idempotency-Key and body (400) -> branch (404) ->
  * rules (409). The role used for every rule is read from the caller's user
  * row by the repository, never the session's label (8.1, M-1).
+ *
+ * Mahir 5.3: the detail, save and versions of a target take its kind
+ * (`MENU` for /recipes/:id, `BATCH` for /batch-recipes/:itemId); one set of
+ * methods serves both, only the save body differs.
  */
 export class RecipeService {
   constructor(private readonly repository: RecipeRepository) {}
@@ -44,29 +48,30 @@ export class RecipeService {
     return this.repository.summary(auth);
   }
 
-  async detail(targetId: unknown, context: unknown) {
+  async detail(kind: RecipeTargetRef['kind'], targetId: unknown, context: unknown) {
     const auth = requirePermission(context, 'recipe.view');
-    const detail = await this.repository.detail(pathId(targetId, targetNotFound), auth, this.access(auth));
+    const detail = await this.repository.detail({ kind, id: pathId(targetId, targetNotFound) }, auth, this.access(auth));
     if (!detail) throw targetNotFound();
     return detail;
   }
 
   /** 8.3 PUT: `replay` answers the stored version as it is now (Idempotent-Replay: true). */
-  async save(targetId: unknown, body: unknown, keyHeader: string | string[] | undefined, context: unknown) {
+  async save(kind: RecipeTargetRef['kind'], targetId: unknown, body: unknown, keyHeader: string | string[] | undefined, context: unknown) {
     const auth = requirePermission(context, 'recipe.manage');
     const key = idempotencyKeyOf(keyHeader);
-    const input = recipeSaveSchema.parse(body);
+    const input: RecipeSaveInput = kind === 'BATCH' ? batchRecipeSaveSchema.parse(body) : recipeSaveSchema.parse(body);
     const duplicate = duplicateLines(input.lines);
     if (duplicate) throw new AppError(400, 'DUPLICATE_RECIPE_ITEM', 'The same stock item is in the recipe twice; keep one line', { lines: duplicate });
     if (input.base_version_id !== null && !input.change_note) throw new AppError(400, 'CHANGE_NOTE_REQUIRED', 'Write the reason for the change');
     const target = pathId(targetId, targetNotFound);
-    return this.repository.save(target, input, { key, hash: requestHash(`RECIPE:${target}`, body) }, auth, this.access(auth));
+    const hash = requestHash(`${kind === 'BATCH' ? 'BATCH_RECIPE' : 'RECIPE'}:${target}`, body);
+    return this.repository.save({ kind, id: target }, input, { key, hash }, auth, this.access(auth));
   }
 
-  async versions(targetId: unknown, query: unknown, context: unknown) {
+  async versions(kind: RecipeTargetRef['kind'], targetId: unknown, query: unknown, context: unknown) {
     const auth = requirePermission(context, 'recipe.view');
     const input = recipeVersionsQuerySchema.parse(query ?? {});
-    const page = await this.repository.versions(pathId(targetId, targetNotFound), input, auth);
+    const page = await this.repository.versions({ kind, id: pathId(targetId, targetNotFound) }, input, auth);
     if (!page) throw targetNotFound();
     return page;
   }

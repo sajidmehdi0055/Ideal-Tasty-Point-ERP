@@ -2,7 +2,7 @@ import { formatTime } from '../../../lib/format';
 import { HOLD_TEXT } from '../messages';
 import { ORDER_TYPE_LABELS, type OrderType } from '../order-types';
 import type { DraftLine, DraftSnapshot, HistoryOrderLine, HoldDraftBody, Money, PosDraft } from '../types';
-import { coversValue, describeEntry, menuPrices, type CartEntry, type CustomerFields, type MenuIndex } from './cart';
+import { coversValue, describeEntry, extraKey, menuPrices, type CartEntry, type CustomerFields, type MenuIndex } from './cart';
 import type { CartRemarks } from './RemarksDialog';
 
 /**
@@ -84,7 +84,8 @@ function linesOf(entry: CartEntry, index: MenuIndex): DraftLine[] {
       item_name: option ? option.item_name : (found?.item.name ?? view.name),
       size_name: option ? option.size_name : (found?.size.name ?? null),
       quantity: part.quantity,
-      unit_price: '0.00',
+      // Mahir 3.2 (D-4): the option's extra amount (informational in a draft, D-13).
+      unit_price: priceOf(extraKey(part), entry, index),
       addons: addonsOf(part.addonIds, entry, index),
       instruction: text(part.instruction),
     });

@@ -549,7 +549,15 @@ describe('S-02 base_uom migration safety refinement (real authoritative CLI comm
         '202612250010_pos_waiter_covers',
         '202612260010_pos_remarks',
         '202612270010_pos_order_drafts',
-        '202612280010_pos_counter_discount_approval',
+        '202612280010_menu_variants',
+        '202612290010_inventory_recipe_line_order_types',
+        '202612300010_pos_rider_delivered',
+        '202612300020_pos_market_delivery_unpaid_send',
+        '202612310010_deal_option_extra',
+        '202612310020_inventory_batch_recipes',
+        '202612310040_inventory_prices_levels',
+        '202612310050_addon_group_rules',
+        '202612310060_pos_counter_discount_approval',
       ]);
 
       // Step i: confirm successful backfill, FK, preserved legacy text, Pack Variant structures, and valid Item behavior.

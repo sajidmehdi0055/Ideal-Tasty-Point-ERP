@@ -1,4 +1,4 @@
-import type { MenuAddonRow, MenuDealRow, MenuPartRow, MenuSizeRow, MenuSnapshot } from '../domain/cart.js';
+import type { MenuAddonRow, MenuDealRow, MenuGroupRule, MenuPartRow, MenuSizeRow, MenuSnapshot } from '../domain/cart.js';
 import type { Db } from './order-sql.js';
 
 /**
@@ -7,14 +7,18 @@ import type { Db } from './order-sql.js';
  * triggers check prices and availability again): the named sizes and every
  * active option size of the named deals' active parts (with item and
  * department), the deals with their one size, their active parts with active
- * options, the named add-ons with the items that offer them now, and the
- * branch's menu version of the same snapshot.
+ * options (and each option's extra amount, Mahir 3.2), the named add-ons with their group and the items that offer
+ * them now, the min / max rules of the groups those sizes' items offer now (Mahir 3.3 D-3: active link, active group
+ * with an active add-on, as the selling menu shows them; a group without a rule is left out), and the branch's menu
+ * version of the same snapshot.
  */
 const CART_MENU_SQL = `
 WITH parts AS (
   SELECT p.id, p.deal_item_id, p.label, p.quantity, p.kind, p.sort_order,
          COALESCE((SELECT array_agg(o.menu_item_size_id ORDER BY o.sort_order, o.id) FROM menu_deal_part_option o
-                   WHERE o.deal_part_id = p.id AND o.active), '{}'::uuid[]) AS option_size_ids
+                   WHERE o.deal_part_id = p.id AND o.active), '{}'::uuid[]) AS option_size_ids,
+         COALESCE((SELECT array_agg(o.extra_price::text ORDER BY o.sort_order, o.id) FROM menu_deal_part_option o
+                   WHERE o.deal_part_id = p.id AND o.active), '{}'::text[]) AS option_extra_prices
   FROM menu_deal_part p WHERE p.branch_id = $1 AND p.active AND p.deal_item_id = ANY($3::uuid[])),
 size_ids AS (SELECT unnest($2::uuid[]) AS id UNION SELECT unnest(option_size_ids) FROM parts)
 SELECT
@@ -30,24 +34,38 @@ SELECT
                FROM menu_item_size s WHERE s.menu_item_id = i.id ORDER BY s.active DESC, s.sort_order, s.id LIMIT 1)))
     FROM menu_item i WHERE i.branch_id = $1 AND i.id = ANY($3::uuid[])), '[]'::jsonb) AS deals,
   COALESCE((SELECT jsonb_agg(jsonb_build_object('id', p.id, 'deal_item_id', p.deal_item_id, 'label', p.label, 'quantity', p.quantity,
-      'kind', p.kind, 'option_size_ids', to_jsonb(p.option_size_ids)) ORDER BY p.sort_order, p.id) FROM parts p), '[]'::jsonb) AS parts,
+      'kind', p.kind, 'option_size_ids', to_jsonb(p.option_size_ids), 'option_extra_prices', to_jsonb(p.option_extra_prices))
+      ORDER BY p.sort_order, p.id) FROM parts p), '[]'::jsonb) AS parts,
   COALESCE((SELECT jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'name_ur', a.name_ur, 'price', a.price::text,
+      'addon_group_id', a.addon_group_id,
       'offered_by', COALESCE((SELECT jsonb_agg(l.menu_item_id) FROM menu_item_addon_group l
                               JOIN menu_addon_group g ON g.id = l.addon_group_id AND g.active
                               WHERE l.addon_group_id = a.addon_group_id AND l.active AND a.active), '[]'::jsonb)))
-    FROM menu_addon a WHERE a.branch_id = $1 AND a.id = ANY($4::uuid[])), '[]'::jsonb) AS addons`;
+    FROM menu_addon a WHERE a.branch_id = $1 AND a.id = ANY($4::uuid[])), '[]'::jsonb) AS addons,
+  COALESCE((SELECT jsonb_agg(jsonb_build_object('item_id', l.menu_item_id, 'addon_group_id', g.id, 'min_select', g.min_select,
+      'max_select', g.max_select) ORDER BY l.menu_item_id, l.sort_order, g.id)
+    FROM menu_item_addon_group l JOIN menu_addon_group g ON g.id = l.addon_group_id AND g.active
+    WHERE l.branch_id = $1 AND l.active AND (g.min_select > 0 OR g.max_select IS NOT NULL)
+      AND EXISTS (SELECT 1 FROM menu_addon a WHERE a.addon_group_id = g.id AND a.active)
+      AND l.menu_item_id IN (SELECT s.menu_item_id FROM menu_item_size s WHERE s.id IN (SELECT id FROM size_ids))), '[]'::jsonb) AS group_rules`;
 
 export async function readCartMenu(db: Db, branchId: string, refs: { sizeIds: string[]; dealIds: string[]; addonIds: string[] }): Promise<MenuSnapshot> {
-  const row = (await db.query<{ menu_version: string | null; sizes: MenuSizeRow[]; deals: MenuDealRow[]; parts: MenuPartRow[]; addons: MenuAddonRow[] }>({
+  const row = (await db.query<{
+    menu_version: string | null; sizes: MenuSizeRow[]; deals: MenuDealRow[]; parts: MenuPartRow[]; addons: MenuAddonRow[];
+    group_rules: (MenuGroupRule & { item_id: string })[];
+  }>({
     name: 'pos2-cart-menu', text: CART_MENU_SQL, values: [branchId, refs.sizeIds, refs.dealIds, refs.addonIds],
   })).rows[0]!;
   const parts = new Map<string, MenuPartRow[]>();
   for (const part of row.parts) parts.set(part.deal_item_id, [...(parts.get(part.deal_item_id) ?? []), part]);
+  const groupRules = new Map<string, MenuGroupRule[]>();
+  for (const { item_id: itemId, ...rule } of row.group_rules) groupRules.set(itemId, [...(groupRules.get(itemId) ?? []), rule]);
   return {
     version: row.menu_version ?? '0',
     sizes: new Map(row.sizes.map(size => [size.size_id, size])),
     deals: new Map(row.deals.map(deal => [deal.item_id, deal])),
     parts,
     addons: new Map(row.addons.map(addon => [addon.id, addon])),
+    groupRules,
   };
 }

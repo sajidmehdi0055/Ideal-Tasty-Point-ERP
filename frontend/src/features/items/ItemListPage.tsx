@@ -24,10 +24,18 @@ import {
 import { useCan } from '../../lib/auth';
 import { NO_PERMISSION_MESSAGE } from '../../lib/auth-types';
 import { ApiError } from '../../lib/api-client';
-import { listItems } from './api';
+import { ToolbarSelect } from '../stock/components/ToolbarSelect';
+import { formatQuantity } from '../../lib/format';
+import { listItemCategories } from '../catalog-settings/categories/api';
+import type { ItemCategory } from '../catalog-settings/categories/types';
+import { byName } from '../catalog-settings/shared';
+import { listItems, useItemLevelsRefresh } from './api';
 import { forgetItemList, heldItemList, holdItemList } from './list-store';
-import { ITEM_COLUMNS, ItemTable } from './components/ItemTable';
-import type { Item, PrimaryItemType } from './types';
+import { itemColumns, ItemTable, type ItemColumnAccess } from './components/ItemTable';
+import { NEEDS_REORDER, type Item, type ItemValueSummary, type PrimaryItemType } from './types';
+
+/** Mahir 4.1 filter pills (client-side on the loaded list). */
+type LevelFilter = 'all' | 'reorder' | 'no_price';
 
 type Status = 'loading' | 'live' | 'error' | 'forbidden';
 
@@ -75,16 +83,43 @@ function buildTiles(items: Item[]): SummaryTile[] {
   ];
 }
 
+/**
+ * Mahir 4.1 KPI cards (owner-approved Phase 4 design): stock value and items
+ * without a price come from `X-Item-Value-Summary` (item.cost.view only);
+ * "Below reorder" counts the complete branch list's OUT / LOW / REORDER items.
+ */
+function buildStockTiles(items: Item[] | null, summary: ItemValueSummary | null): SummaryTile[] {
+  const tiles: SummaryTile[] = [];
+  if (summary) {
+    const value = formatQuantity(summary.total_stock_value);
+    tiles.push({ id: 'stock_value', label: 'Stock value', value: `Rs ${value.text}`, note: 'store and kitchens · items below zero left out' });
+  }
+  if (items) {
+    const below = items.filter(item => item.levels && NEEDS_REORDER.includes(item.levels.status)).length;
+    tiles.push({ id: 'below_reorder', label: 'Below reorder', value: below, note: 'on the Reorder list' });
+  }
+  if (summary) {
+    tiles.push({ id: 'no_price', label: 'No price', value: summary.items_without_price, note: 'no receipt and no default price', tone: 'neutral' });
+  }
+  return tiles;
+}
+
 /** Item Master list. Needs `item.view`; New item needs `item.create`, row Edit needs `item.edit` (ADR-0015). */
 export function ItemListPage() {
   const can = useCan();
   if (!can('item.view')) {
     return <NoAccessState title="You don't have access to Item Master" who="" message={NO_PERMISSION_MESSAGE} />;
   }
-  return <ItemListContent canCreate={can('item.create')} canEdit={can('item.edit')} />;
+  // Mahir 4.1 (D-8 / D-9): stock columns need stock.view, prices purchase.view, cost item.cost.view.
+  const access: ItemColumnAccess = {
+    levels: can('stock.view'),
+    rates: can('stock.view') && can('purchase.view'),
+    cost: can('stock.view') && can('item.cost.view'),
+  };
+  return <ItemListContent canCreate={can('item.create')} canEdit={can('item.edit')} access={access} />;
 }
 
-function ItemListContent({ canCreate, canEdit }: { canCreate: boolean; canEdit: boolean }) {
+function ItemListContent({ canCreate, canEdit, access }: { canCreate: boolean; canEdit: boolean; access: ItemColumnAccess }) {
   // ADR-0021 (E): the session's last list (with a save patched in) is shown at once and read again behind it.
   const [held] = useState(() => heldItemList());
   const [items, setItems] = useState<Item[]>(held?.items ?? []);
@@ -102,8 +137,16 @@ function ItemListContent({ canCreate, canEdit }: { canCreate: boolean; canEdit: 
   // Last complete, unsearched list — the only source the summary tiles use.
   const [branchItems, setBranchItems] = useState<Item[] | null>(held && !held.truncated ? held.items : null);
   const shownHeld = useRef(held !== null);
+  // Mahir 4.1: category filter (server), level pills (on the loaded list), value summary header.
+  const [categoryId, setCategoryId] = useState('');
+  const [categories, setCategories] = useState<ItemCategory[]>([]);
+  const [levelFilter, setLevelFilter] = useState<LevelFilter>('all');
+  const [valueSummary, setValueSummary] = useState<ItemValueSummary | null>(null);
+  const withLevels = access.levels;
 
-  const settings = useTableSettings('items', ITEM_COLUMNS);
+  const { levels: seeLevels, rates: seeRates, cost: seeCost } = access;
+  const columns = useMemo(() => itemColumns({ levels: seeLevels, rates: seeRates, cost: seeCost }), [seeLevels, seeRates, seeCost]);
+  const settings = useTableSettings('items', columns);
   const searchRef = useRef<HTMLInputElement>(null);
   useSlashFocus(searchRef, { onClear: () => setSearch('') });
 
@@ -116,19 +159,39 @@ function ItemListContent({ canCreate, canEdit }: { canCreate: boolean; canEdit: 
 
   useEffect(() => {
     let ignore = false;
+    listItemCategories()
+      .then(list => {
+        if (!ignore) setCategories(list);
+      })
+      .catch(() => {
+        // Without the list the filter is simply not offered; the items still load.
+        if (!ignore) setCategories([]);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let ignore = false;
 
     async function load() {
       // The held list stays on screen while the first read runs behind it.
-      const behindHeld = shownHeld.current && !appliedSearch;
+      const behindHeld = shownHeld.current && !appliedSearch && !categoryId;
       shownHeld.current = false;
       if (!behindHeld) setStatus('loading');
       setError('');
       try {
-        const result = await listItems(appliedSearch ? { search: appliedSearch } : {});
+        const result = await listItems({
+          ...(appliedSearch ? { search: appliedSearch } : {}),
+          ...(categoryId ? { category_id: categoryId } : {}),
+          ...(withLevels ? { levels: true } : {}),
+        });
         if (ignore) return;
         setItems(result.items);
         setTruncated(result.truncated);
-        if (!appliedSearch) {
+        setValueSummary(result.valueSummary ?? null);
+        if (!appliedSearch && !categoryId) {
           setBranchItems(result.truncated ? null : result.items);
           holdItemList(result.items, result.truncated);
         }
@@ -142,7 +205,8 @@ function ItemListContent({ canCreate, canEdit }: { canCreate: boolean; canEdit: 
         // again before a successful read (security review 2026-12-10).
         setItems([]);
         setTruncated(false);
-        if (!appliedSearch) setBranchItems(null);
+        setValueSummary(null);
+        if (!appliedSearch && !categoryId) setBranchItems(null);
         if (err instanceof ApiError && (err.status === 401 || err.status === 403)) forgetItemList();
         if (err instanceof ApiError && err.status === 403) {
           // The list endpoint is OWNER/MANAGER only (INV-11); retrying cannot help.
@@ -158,10 +222,31 @@ function ItemListContent({ canCreate, canEdit }: { canCreate: boolean; canEdit: 
     return () => {
       ignore = true;
     };
-  }, [reloadToken, appliedSearch]);
+  }, [reloadToken, appliedSearch, categoryId, withLevels]);
+
+  // Contract 7.1: a stock change of an item on screen reads that item again (levels, avg cost).
+  useItemLevelsRefresh({
+    enabled: withLevels && status === 'live',
+    isShown: itemId => items.some(item => item.id === itemId),
+    onItem: fresh => {
+      const patch = (list: Item[]) => list.map(item => (item.id === fresh.id ? fresh : item));
+      setItems(patch);
+      setBranchItems(current => (current ? patch(current) : current));
+    },
+    onReset: () => setReloadToken(token => token + 1),
+  });
 
   const tiles = useMemo(() => (branchItems ? buildTiles(branchItems) : null), [branchItems]);
-  const shownItems = useMemo(() => (showInactive ? items : items.filter(item => item.active)), [items, showInactive]);
+  const stockTiles = useMemo(
+    () => (withLevels ? buildStockTiles(categoryId || appliedSearch ? null : branchItems, valueSummary) : []),
+    [withLevels, branchItems, valueSummary, categoryId, appliedSearch],
+  );
+  const shownItems = useMemo(() => {
+    let list = showInactive ? items : items.filter(item => item.active);
+    if (levelFilter === 'reorder') list = list.filter(item => item.levels && NEEDS_REORDER.includes(item.levels.status));
+    if (levelFilter === 'no_price') list = list.filter(item => item.levels && 'avg_cost' in item.levels && !item.levels.avg_cost);
+    return list;
+  }, [items, showInactive, levelFilter]);
 
   const newItemLink = (size: 'sm' | 'md') => (
     <Link to="/items/new" className={getButtonClassName({ variant: 'primary', size })}>
@@ -208,6 +293,7 @@ function ItemListContent({ canCreate, canEdit }: { canCreate: boolean; canEdit: 
       {intro}
 
       {tiles ? <SummaryTiles tiles={tiles} ariaLabel="Item summary" /> : null}
+      {stockTiles.length > 0 && status === 'live' ? <SummaryTiles tiles={stockTiles} ariaLabel="Stock summary" /> : null}
 
       <div className="rounded-card border border-line bg-canvas shadow-card">
         <DataTableToolbar
@@ -224,6 +310,45 @@ function ItemListContent({ canCreate, canEdit }: { canCreate: boolean; canEdit: 
                 maxLength={ITEM_SEARCH_MAX_LENGTH}
                 className="w-full max-w-[280px] [&_input]:h-9"
               />
+              {categories.length > 0 ? (
+                <ToolbarSelect
+                  label="Filter by category"
+                  options={[
+                    { value: '', label: 'All categories' },
+                    ...[...categories]
+                      .sort(byName)
+                      .map(category => ({ value: category.id, label: category.active ? category.name : `${category.name} (inactive)` })),
+                  ]}
+                  value={categoryId}
+                  onChange={setCategoryId}
+                  className="w-[180px]"
+                />
+              ) : null}
+              {withLevels ? (
+                <div role="group" aria-label="Show items" className="flex gap-1.5">
+                  {(
+                    [
+                      ['all', 'All'],
+                      ['reorder', 'Below reorder'],
+                      ...(access.cost ? ([['no_price', 'No price']] as const) : []),
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={levelFilter === key}
+                      onClick={() => setLevelFilter(key)}
+                      className={`h-8 rounded-full border px-3 text-[12.5px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
+                        levelFilter === key
+                          ? 'border-action bg-primary-50 text-action'
+                          : 'border-line-strong text-ink-secondary hover:bg-canvas-hover'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
               <Checkbox label="Show inactive" checked={showInactive} onChange={setShowInactive} />
             </>
           }
@@ -243,14 +368,19 @@ function ItemListContent({ canCreate, canEdit }: { canCreate: boolean; canEdit: 
         {status === 'error' ? <ErrorState message={error} onRetry={() => setReloadToken(token => token + 1)} /> : null}
 
         {status === 'live' ? (
-          shownItems.length === 0 && items.length > 0 ? (
+          shownItems.length === 0 && items.length > 0 && levelFilter !== 'all' ? (
+            <EmptyState
+              title={levelFilter === 'reorder' ? 'No items below their reorder level' : 'Every item has a price'}
+              message="Choose “All” to see every item."
+            />
+          ) : shownItems.length === 0 && items.length > 0 ? (
             <EmptyState
               title={appliedSearch ? 'No active items match your search' : 'No active items'}
               message="Tick “Show inactive” to see the inactive items."
             />
           ) : items.length === 0 ? (
             <EmptyState
-              title={appliedSearch ? 'No items match your search' : 'No items yet'}
+              title={appliedSearch || categoryId ? 'No items match your search' : 'No items yet'}
               message={
                 appliedSearch
                   ? 'Check the spelling, or search by item code instead.'

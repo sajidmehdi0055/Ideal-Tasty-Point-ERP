@@ -1,23 +1,33 @@
 import { z } from 'zod';
-import { requireAuthenticated, requirePermission, type AuthContext } from '../../auth/context.js';
+import { hasPermission, requireAuthenticated, requirePermission, type AuthContext } from '../../auth/context.js';
 import { AppError } from '../../errors.js';
 import { SlidingWindowLimiter } from '../../http/session-rate-limit.js';
 import { idempotencyKeyOf, requestHash } from '../../platform/idempotency/idempotency.js';
 import type { Page } from '../../inventory/domain/paging.js';
 import {
-  addLinesSchema, availabilitySchema, refuseUnpaidMarketDelivery, requireDeliveryCustomer, boardQuerySchema, createOrderSchema, daysQuerySchema, doneSchema, lineIdsSchema,
-  ordersQuerySchema, settingsSchema, withoutApproverPassword,
+  addLinesSchema, availabilitySchema, requireDeliveryCustomer, boardQuerySchema, createOrderSchema, daysQuerySchema, doneSchema, lineIdsSchema,
+  ordersQuerySchema, settingsSchema, orderFiltersSchema, cancellationsQuerySchema, withoutApproverPassword,
 } from '../domain/order-schemas.js';
-import type { BusinessDay, KdsBoard, KdsTicket, OrderSettings, PosOrder, PosOrderRow, PosStart } from '../domain/order-types.js';
+import type {
+  BusinessDay, KdsBoard, KdsTicket, OrderCancellationRow, OrderListSummary, OrderSettings, PosOrder, PosOrderListRow, PosOrderRow, PosStart,
+} from '../domain/order-types.js';
+import { ordersCsv } from '../domain/report-csv.js';
 import { dayCloseSchema } from '../domain/rider-schemas.js';
 import { idSchema } from '../domain/schemas.js';
 import type { MenuItemRow, Versioned } from '../domain/types.js';
-import { viewAnswer, viewOrder, withCreditView } from './credit-view.js';
+import { seesCredit, seesRiders, viewAnswer, viewOrder, withCreditView } from './credit-view.js';
 import { TicketOutOfScope, type DepartmentCounts, type OrderAnswer, type PosOrderRepository } from './order-repository.js';
 import { useSpareSchema } from '../domain/approval-schemas.js';
 import type { Spare } from '../domain/approval-types.js';
 import { emptyBodySchema } from '../domain/pay-schemas.js';
 import { orderDiscountApproval, withoutApprover, type CounterApproval } from './approver-port.js';
+import { viewHistoryEvent, type OrderHistory } from '../domain/order-history.js';
+
+/** Mahir 2.3: the most orders one CSV export holds (contract 4: "row cap"). */
+export const ORDER_EXPORT_MAX_ROWS = 5000;
+
+/** A list row through the caller's rider view (POS-4 MINOR-1): the rider's name only with pos.rider.view. */
+const viewListRow = (auth: AuthContext, row: PosOrderListRow): PosOrderListRow => (seesRiders(auth) ? row : { ...row, rider_name: null });
 
 /** An empty JSON body (or none). */
 const emptyBody = z.object({}).strict();
@@ -73,15 +83,19 @@ export class OrderService {
   async createOrder(context: unknown, body: unknown, keyHeader: string | string[] | undefined, counter?: CounterApproval): Promise<OrderAnswer> {
     const auth = requirePermission(context, 'pos.order.create');
     const key = idempotencyKeyOf(keyHeader);
-    // Mahir 1.3 (6.1, D-6): a Market Delivery order goes only through Pay & Send (its bill on credit).
-    const input = refuseUnpaidMarketDelivery(requireDeliveryCustomer(createOrderSchema.parse(body)));
+    // Mahir 1.7 (contract 13 Q-2, PKQ-113): a Market Delivery order may be sent unpaid (replaces 1.3 D-6); its customer is
+    // still required here and allowed credit in the order write; its bill is taken later on credit only.
+    const input = requireDeliveryCustomer(createOrderSchema.parse(body));
     // PKQ-41 (6.4): a change of the charge in the cart needs pos.delivery.charge.edit.
     if (input.delivery_charge_change) requirePermission(auth, 'pos.delivery.charge.edit');
     const retry = { key, hash: requestHash('CREATE', withoutApproverPassword(body)) };
     // POS-5 (5.2, O-17) and Mahir 1.8 (D-3): who may send an order discount with the order.
-    const approval = await orderDiscountApproval(auth, input.discount, counter, () => this.repository.findCreateReplay(retry, auth));
-    const answer = 'replay' in approval ? approval.replay : await this.repository.createOrder(withoutApprover(input), retry, auth, approval.approvedBy);
-    return viewAnswer(auth, answer);
+    // A Market Delivery customer without credit answers 409 CREDIT_NOT_ALLOWED with the customer's row: narrowed as on Pay & Send.
+    return withCreditView(auth, async () => {
+      const approval = await orderDiscountApproval(auth, input.discount, counter, () => this.repository.findCreateReplay(retry, auth));
+      const answer = 'replay' in approval ? approval.replay : await this.repository.createOrder(withoutApprover(input), retry, auth, approval.approvedBy);
+      return viewAnswer(auth, answer);
+    });
   }
 
   addLines(context: unknown, id: unknown, body: unknown, keyHeader: string | string[] | undefined): Promise<OrderAnswer> {
@@ -100,9 +114,51 @@ export class OrderService {
     return this.repository.done(orderId, input.confirm_not_ready ?? false, auth).then(order => viewOrder(auth, order));
   }
 
-  listOrders(context: unknown, query: unknown): Promise<Page<PosOrderRow>> {
+  listOrders(context: unknown, query: unknown): Promise<Page<PosOrderRow | PosOrderListRow>> {
     const auth = requirePermission(context, 'pos.order.view');
-    return this.repository.listOrders(ordersQuerySchema.parse(query ?? {}), auth);
+    return this.repository.listOrders(ordersQuerySchema.parse(query ?? {}), auth)
+      .then(page => ({ ...page, rows: page.rows.map(row => ('rider_name' in row ? viewListRow(auth, row) : row)) }));
+  }
+
+  /** Mahir 2.3 (mahir-2-order-lists-contract.md 4): the footer totals of the filtered list (pos.order.view). */
+  orderSummary(context: unknown, query: unknown): Promise<OrderListSummary> {
+    const auth = requirePermission(context, 'pos.order.view');
+    return this.repository.orderSummary(orderFiltersSchema.parse(query ?? {}), auth);
+  }
+
+  /**
+   * Mahir 2.3: the filtered list as CSV (report-csv.ts), with the day report CSV's permission (pos.report.view); more
+   * than ORDER_EXPORT_MAX_ROWS orders -> 400 ORDER_EXPORT_TOO_LARGE (narrow the filters).
+   */
+  async exportOrders(context: unknown, query: unknown): Promise<{ filename: string; body: string }> {
+    const auth = requirePermission(context, 'pos.report.view');
+    const filters = orderFiltersSchema.parse(query ?? {});
+    const rows = await this.repository.exportOrders(filters, ORDER_EXPORT_MAX_ROWS, auth);
+    if (rows.length > ORDER_EXPORT_MAX_ROWS) {
+      throw new AppError(400, 'ORDER_EXPORT_TOO_LARGE', `At most ${ORDER_EXPORT_MAX_ROWS} orders in one file; narrow the dates or filters`,
+        { max_rows: ORDER_EXPORT_MAX_ROWS });
+    }
+    return { filename: 'orders.csv', body: ordersCsv(rows.map(row => viewListRow(auth, row)), seesCredit(auth)) };
+  }
+
+  /** Mahir 2.2: whole-order and line cancellations of a day or a time range (pos.order.view). */
+  listCancellations(context: unknown, query: unknown): Promise<Page<OrderCancellationRow>> {
+    const auth = requirePermission(context, 'pos.order.view');
+    return this.repository.listCancellations(cancellationsQuerySchema.parse(query ?? {}), auth);
+  }
+
+  /**
+   * Mahir parity 2.4: Item history (pos.order.view, read only). Rider, credit and approval details as the existing
+   * reads show them (domain/order-history.ts).
+   */
+  async orderHistory(context: unknown, id: unknown, query: unknown): Promise<OrderHistory> {
+    const auth = requirePermission(context, 'pos.order.view');
+    const orderId = this.orderId(id);
+    emptyBody.parse(query ?? {});
+    const history = await this.repository.orderHistory(orderId, auth);
+    if (!history) throw new AppError(404, 'POS_ORDER_NOT_FOUND', 'Order not found');
+    const viewer = { seesRiders: seesRiders(auth), seesCredit: seesCredit(auth), userId: auth.userId, can: (code: string) => hasPermission(auth, code) };
+    return { order_id: orderId, order_number: history.order_number, events: history.events.map(row => viewHistoryEvent(row, viewer)), server_time: history.server_time };
   }
 
   getOrder(context: unknown, id: unknown): Promise<PosOrder> {

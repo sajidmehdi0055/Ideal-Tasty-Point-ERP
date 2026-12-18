@@ -107,7 +107,15 @@ describe('S-01 real PostgreSQL migration and persistence', () => {
       '202612250010_pos_waiter_covers',
       '202612260010_pos_remarks',
       '202612270010_pos_order_drafts',
-      '202612280010_pos_counter_discount_approval',
+      '202612280010_menu_variants',
+      '202612290010_inventory_recipe_line_order_types',
+      '202612300010_pos_rider_delivered',
+      '202612300020_pos_market_delivery_unpaid_send',
+      '202612310010_deal_option_extra',
+      '202612310020_inventory_batch_recipes',
+      '202612310040_inventory_prices_levels',
+      '202612310050_addon_group_rules',
+      '202612310060_pos_counter_discount_approval',
     ]);
     // Re-running the same authoritative command against an up-to-date schema
     // must be a genuine no-op: same migrations recorded, nothing duplicated.
@@ -277,7 +285,9 @@ describe('INV-ITEM-LIST-001 item list/search and get-by-id (real PostgreSQL)', (
     const listedFlour = items.find(item => item.id === flour.id);
     expect(listedFlour).toEqual(flour);
     expect(Object.keys(listedFlour ?? {}).sort()).toEqual(
-      ['active', 'base_uom', 'branch_id', 'brand', 'created_at', 'id', 'item_code', 'item_name', 'name_ur', 'needs_kitchen_approval', 'primary_item_type', 'updated_at']);
+      // Mahir 4.1 (5.2): category, levels and (for item.cost.view) the default price.
+      ['active', 'alert_qty', 'base_uom', 'branch_id', 'brand', 'category_id', 'category_name', 'created_at', 'default_price', 'id', 'item_code',
+        'item_name', 'max_qty', 'name_ur', 'needs_kitchen_approval', 'primary_item_type', 'reorder_qty', 'updated_at']);
     const other = await getList(listManager);
     expect(other.items.map(item => item.id)).toEqual([otherBranch.id]);
   });

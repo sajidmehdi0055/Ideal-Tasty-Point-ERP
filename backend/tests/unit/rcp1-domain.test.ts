@@ -62,13 +62,14 @@ describe('recipe rules', () => {
   });
 
   it('sameLines (3.10): same items, packs and quantities in any order; diff: added / removed / changed by stored base quantity or typed pack', () => {
-    const a = [{ item_id: ID(1), pack_variant_id: null, quantity: '0.15' }, { item_id: ID(2), pack_variant_id: ID(9), quantity: '1' }];
+    const a = [{ item_id: ID(1), pack_variant_id: null, quantity: '0.15', order_types: null }, { item_id: ID(2), pack_variant_id: ID(9), quantity: '1', order_types: null }];
     expect(sameLines([a[1]!, a[0]!], [{ ...a[0]!, quantity: '0.150000' }, a[1]!])).toBe(true);
     expect(sameLines(a, [a[0]!])).toBe(false);
     expect(sameLines(a, [a[0]!, { ...a[1]!, pack_variant_id: null }])).toBe(false);
     const rl = (n: number, base: string, name: string, pack: string | null = null, quantity = base): RecipeLine => ({
       line_no: n, item_id: ID(n), item_code: `ITM-${n}`, item_name: name, item_type: 'RAW_MATERIAL', base_uom: 'kg', pack_variant_id: pack,
-      pack_label: pack ? 'BLOCK of 2 kg' : null, quantity, conversion_factor: pack ? '2' : '1', quantity_base: base,
+      pack_label: pack ? 'BLOCK of 2 kg' : null, quantity, conversion_factor: pack ? '2' : '1', quantity_base: base, order_types: null,
+      waste_pct: null, quantity_stock_base: base,
     });
     const base = [rl(1, '0.15', 'Cheese'), rl(2, '1', 'Dough'), rl(3, '0.2', 'Sauce')];
     const next = [rl(1, '0.18', 'Cheese'), rl(2, '1', 'Dough'), rl(4, '0.01', 'Oil')];
@@ -103,8 +104,8 @@ describe('recipe reads check the user row like the writes (build review Nit-1)',
   const reads: [string, (r: PgRecipeRepository) => Promise<unknown>][] = [
     ['list', r => r.list({ limit: 50 } as never, auth)],
     ['summary', r => r.summary(auth)],
-    ['detail', r => r.detail(target, auth, { withCost: false, canManage: false, canApprove: false })],
-    ['versions', r => r.versions(target, { limit: 50 } as never, auth)],
+    ['detail', r => r.detail({ kind: 'MENU', id: target }, auth, { withCost: false, canManage: false, canApprove: false })],
+    ['versions', r => r.versions({ kind: 'MENU', id: target }, { limit: 50 } as never, auth)],
     ['review', r => r.review(target, auth, { withCost: false, canManage: false, canApprove: false })],
     ['changes', r => r.changes({ limit: 50 } as never, null, auth)],
     ['rates', r => r.rates([target], auth)],

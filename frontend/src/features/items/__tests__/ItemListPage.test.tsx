@@ -98,10 +98,10 @@ describe('ItemListPage', () => {
     renderPage();
 
     expect(await screen.findByText('Flour')).toBeInTheDocument();
-    expect(itemsApi.listItems).toHaveBeenLastCalledWith({});
+    expect(itemsApi.listItems).toHaveBeenLastCalledWith({ levels: true });
     await userEvent.type(screen.getByLabelText(/search items/i), '  sug ');
     expect(await screen.findByText('Sugar')).toBeInTheDocument();
-    expect(itemsApi.listItems).toHaveBeenLastCalledWith({ search: 'sug' });
+    expect(itemsApi.listItems).toHaveBeenLastCalledWith({ search: 'sug', levels: true });
     // Debounced: one request for the whole typed term, not one per keystroke.
     expect(itemsApi.listItems).toHaveBeenCalledTimes(2);
     expect(screen.queryByText('Flour')).not.toBeInTheDocument();
@@ -298,7 +298,7 @@ describe('ItemListPage', () => {
       await screen.findByText('Flour');
       expect(screen.queryByRole('columnheader', { name: 'Brand' })).not.toBeInTheDocument();
       expect(screen.queryByText('Generic / No Brand')).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /^Columns/ })).toHaveTextContent('1 hidden');
+      expect(screen.getByRole('button', { name: /^Columns/ })).toHaveTextContent('2 hidden'); // Brand and (Mahir 4.1) Kitchen approval
 
       await userEvent.click(screen.getByRole('button', { name: /^Columns/ }));
       await userEvent.click(screen.getByRole('checkbox', { name: /^Brand/ }));

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Batch recipe</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#2f6fed}a:hover{color:#1d4fc4}
+button{font-family:inherit;cursor:pointer}
+input,select{font-family:inherit}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;display:flex;font-family:Manrope,system-ui,sans-serif;background:#f4f6f9;color:#212529;font-size:14px">
+<nav style="width:220px;background:#fff;border-right:1px solid #e5e8ec;padding:20px 12px;display:flex;flex-direction:column;gap:4px;box-sizing:border-box">
+<div style="font-weight:800;font-size:16px;padding:0 10px 16px">Ideal Tasty Point</div>
+<div style="font-size:11px;font-weight:700;color:#6c757d;padding:8px 10px 4px;letter-spacing:.06em">RECIPE AUR PRODUCTION</div>
+<a href="Main.dc.html" style="padding:10px;border-radius:8px;color:#495057;text-decoration:none">Food recipes</a>
+<a href="Batch.dc.html" style="padding:10px;border-radius:8px;background:#e8effd;color:#2f6fed;font-weight:700;text-decoration:none">Batch recipes</a>
+<a href="Production.dc.html" style="padding:10px;border-radius:8px;color:#495057;text-decoration:none">Production</a>
+<a href="Wastage.dc.html" style="padding:10px;border-radius:8px;color:#495057;text-decoration:none">Wastage</a>
+<div style="padding:10px;color:#495057">Approvals <span style="background:#fff2dc;color:#a15c00;border-radius:10px;padding:1px 8px;font-size:12px;font-weight:700">2</span></div>
+<div style="padding:10px;color:#495057">Sold without recipe</div>
+</nav>
+<main style="flex:1;padding:24px 28px;display:flex;flex-direction:column;gap:16px;min-width:0">
+<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+<div style="flex:1;min-width:300px">
+<div style="font-size:12px;color:#6c757d">Batch recipes › Upper Kitchen</div>
+<h1 style="margin:4px 0 0;font-size:24px;font-weight:800">Biryani rice (batch)</h1>
+</div>
+<span style="background:#fff2dc;color:#a15c00;border-radius:14px;padding:6px 12px;font-weight:700;font-size:12px">Version 2 · Owner approval baqi</span>
+<button style="height:40px;padding:0 14px;border:1px solid #d4d9df;background:#fff;border-radius:8px;font-weight:600">Copy from…</button>
+<button style="height:40px;padding:0 14px;border:1px solid #d4d9df;background:#fff;border-radius:8px;font-weight:600">Scale %</button>
+<button style="height:40px;padding:0 16px;border:0;background:#2f6fed;color:#fff;border-radius:8px;font-weight:700">Save</button>
+</div>
+<div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px">
+<label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:#495057;font-weight:600">Tayyar cheez (WIP item)<select style="height:38px;border:1px solid #d4d9df;border-radius:8px;padding:0 8px;background:#fff"><option>Biryani rice</option></select></label>
+<label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:#495057;font-weight:600">Ek batch mein kitna banta hai<input value="20 kg" style="height:36px;border:1px solid #d4d9df;border-radius:8px;padding:0 10px"></label>
+<label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:#495057;font-weight:600">Extra cost (gas, mazdoori)<input value="Rs 300" style="height:36px;border:1px solid #d4d9df;border-radius:8px;padding:0 10px"></label>
+<label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:#495057;font-weight:600">Recipe group<select style="height:38px;border:1px solid #d4d9df;border-radius:8px;padding:0 8px;background:#fff"><option>Biryani</option></select></label>
+<label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:#495057;font-weight:600">Expiry (shelf life)<input value="8 ghante" style="height:36px;border:1px solid #d4d9df;border-radius:8px;padding:0 10px"></label>
+</div>
+<div style="display:flex;gap:16px;flex:1;min-height:0">
+<section style="flex:1;background:#fff;border:1px solid #e5e8ec;border-radius:12px;padding:16px;min-width:0">
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+<h2 style="margin:0;font-size:16px;font-weight:800">Ingredients (ek batch ke liye)</h2>
+<button style="height:36px;padding:0 12px;border:1px dashed #2f6fed;color:#2f6fed;background:#fff;border-radius:8px;font-weight:700">+ Add line</button>
+</div>
+<table style="width:100%;border-collapse:collapse;font-size:13px">
+<thead><tr style="text-align:left;color:#6c757d;font-size:12px">
+<th style="padding:8px;border-bottom:1px solid #e5e8ec">Stock item</th><th style="padding:8px;border-bottom:1px solid #e5e8ec">Qty</th><th style="padding:8px;border-bottom:1px solid #e5e8ec">Unit</th><th style="padding:8px;border-bottom:1px solid #e5e8ec">Waste %</th><th style="padding:8px;border-bottom:1px solid #e5e8ec">Stock se kam hoga</th><th style="padding:8px;border-bottom:1px solid #e5e8ec;text-align:right">Rate*</th><th style="padding:8px;border-bottom:1px solid #e5e8ec;text-align:right">Cost</th></tr></thead>
+<tbody>
+<sc-for list="{{lines}}" as="l" hint-placeholder-count="6">
+<tr><td style="padding:9px 8px;border-bottom:1px solid #eef0f3;font-weight:600">{{l.item}} <span style="color:{{l.tagFg}};font-weight:700;font-size:11px">{{l.tag}}</span></td><td style="padding:9px 8px;border-bottom:1px solid #eef0f3">{{l.qty}}</td><td style="padding:9px 8px;border-bottom:1px solid #eef0f3">{{l.unit}}</td><td style="padding:9px 8px;border-bottom:1px solid #eef0f3">{{l.waste}}</td><td style="padding:9px 8px;border-bottom:1px solid #eef0f3;font-weight:600">{{l.gross}}</td><td style="padding:9px 8px;border-bottom:1px solid #eef0f3;text-align:right">{{l.rate}}</td><td style="padding:9px 8px;border-bottom:1px solid #eef0f3;text-align:right">{{l.cost}}</td></tr>
+</sc-for>
+</tbody>
+</table>
+<label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:#495057;font-weight:600;margin-top:14px">Banane ka tareeqa (instructions)<textarea style="height:70px;border:1px solid #d4d9df;border-radius:8px;padding:8px 10px;font-family:inherit;font-size:13px">Chawal 30 minute bhigo kar, yakhni mein dum par 25 minute.</textarea></label>
+<div style="font-size:12px;color:#6c757d;margin-top:8px">* Rate = last purchase rate (abhi). Phase 4 ke baad average cost. "Stock se kam hoga" = Qty + Waste %.</div>
+</section>
+<aside style="width:330px;display:flex;flex-direction:column;gap:12px">
+<section style="background:#fff;border:1px solid #e5e8ec;border-radius:12px;padding:16px;font-size:14px">
+<h2 style="margin:0 0 10px;font-size:15px;font-weight:800">Batch ki qeemat</h2>
+<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #eef0f3"><span>Ingredients</span><span>{{raw}}</span></div>
+<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #eef0f3"><span>Extra cost</span><span>Rs 300</span></div>
+<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #eef0f3;font-weight:700"><span>Kul (20 kg)</span><span>{{tot}}</span></div>
+<div style="display:flex;justify-content:space-between;padding-top:10px;font-weight:800;font-size:18px;color:#2f6fed"><span>Unit cost</span><span>{{unit}} / kg</span></div>
+</section>
+<section style="background:#fff;border:1px solid #e5e8ec;border-radius:12px;padding:14px;font-size:13px;line-height:1.6">
+<div style="font-weight:800;margin-bottom:4px">Recipe ke andar recipe</div>
+"Biryani masala" khud ek batch recipe hai. Production mein us ka kacha maal (masala ki cheezen) nahi, sirf tayyar masala ka stock kam hoga.
+</section>
+<section style="background:#fff2dc;border-radius:12px;padding:14px;font-size:13px;color:#5c3a00;line-height:1.5">
+Food recipe ki tarah: Owner / Manager ki pehli recipe foran chalegi; baad ki har tabdeeli Owner ki manzoori se (PKQ-89).
+</section>
+</aside>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const r=[['Basmati rice','',8,'kg',2,260],['Chicken yakhni','batch',6,'L',0,40],['Cooking oil','',1.2,'L',0,520],['Onion','',3,'kg',10,90],['Biryani masala','batch',0.5,'kg',0,900],['Salt','',0.2,'kg',0,60]];
+    let raw=0;
+    const lines=r.map(x=>{const g=+(x[2]*(1+x[4]/100)).toFixed(3);const c=Math.round(g*x[5]);raw+=c;return {item:x[0],tag:x[1],tagFg:'#7c4dd8',qty:x[2],unit:x[3],waste:x[4]+'%',gross:g+' '+x[3],rate:'Rs '+x[5],cost:'Rs '+c};});
+    const tot=raw+300;
+    return {lines,raw:'Rs '+raw,tot:'Rs '+tot,unit:'Rs '+Math.round(tot/20)};
+  }
+}
+</script>
+</body>
+</html>

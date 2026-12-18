@@ -37,7 +37,7 @@ export function assertMarketDeliveryPlan(
 ): void {
   if (order.order_type !== 'MARKET_DELIVERY') return;
   if (parts.length <= 1 && parts.every(part => part.method.kind === 'CREDIT' && part.customer_id === (order.customer_id ?? null))) return;
-  throw new AppError(422, 'MARKET_DELIVERY_CREDIT_ONLY', "A Market Delivery order is sent with its bill on the customer's credit: one credit part of the whole bill, for the order's customer");
+  throw new AppError(422, 'MARKET_DELIVERY_CREDIT_ONLY', "A Market Delivery bill goes to the customer's credit only: one credit part of the whole bill, for the order's customer");
 }
 export type KitchenStatus = 'IN_KITCHEN' | 'READY' | 'DONE';
 export type LineStatus = 'NEW' | 'READY' | 'CANCELLED';
@@ -90,6 +90,40 @@ export interface OrderTicket {
   id: string; department_id: string; department_name: string; batch_no: number; status: TicketStatus;
   created_at: string; ready_at: string | null; ready_by_name: string | null; live_version: string;
 }
+/**
+ * Mahir parity 2.3 (docs/engineering/mahir-2-order-lists-contract.md 4): a row of the order lists (`view=full`): the
+ * board row plus the Done-orders columns. Money as the order detail's figures: the bill's when paid, the rider
+ * hand-over's while OUT unpaid, else the order's money now. `paid` = the bill total; `due` = grand_total of an order
+ * not paid, not cancelled and not written off, else "0.00".
+ */
+export interface PosOrderListRow extends PosOrderRow {
+  pos_table_id: string | null;
+  placed_by: string; placed_by_name: string;
+  bill_id: string | null; bill_number: number | null; paid_at: string | null; shift_id: string | null;
+  received_by: string | null; received_by_name: string | null;
+  /** The bill's payment method names in part order ([] before payment). */
+  payment_methods: string[];
+  /** Null without pos.rider.view (the rider_id stays, as on the board row). */
+  rider_name: string | null;
+  delivery_area_id: string | null; area_name: string | null; area_name_ur: string | null;
+  subtotal: Money; cancelled_total: Money; discount_total: Money; tax_amount: Money; delivery_charge: Money; grand_total: Money;
+  paid: Money; due: Money;
+}
+
+/** Mahir 2.3: the footer of a filtered list (every matching order, not one page). */
+export interface OrderListSummary {
+  count: number;
+  subtotal: Money; cancelled_total: Money; discount_total: Money; tax_amount: Money; delivery_charge: Money; grand_total: Money;
+  paid: Money; due: Money;
+}
+
+/** Mahir 2.2: one cancellation (whole order or lines) with its order; each line with the state of its spare. */
+export interface OrderCancellationRow extends Omit<Cancellation, 'lines'> {
+  order_id: string; order_number: number; order_type: OrderType; token_no: number | null; order_reference: string | null;
+  business_day_id: string;
+  lines: (Cancellation['lines'][number] & { spare_state: 'OPEN' | 'USED' | 'WASTED' | 'NONE' })[];
+}
+
 export interface PosOrder extends PosOrderRow {
   pos_table_id: string | null; pos_counter_id: string; customer_phone: string | null; delivery_address: string | null;
   /** Mahir 1.5 (5.3, D-6 – D-8): the order's kitchen and bill remarks (set at send, never changed), else null. */

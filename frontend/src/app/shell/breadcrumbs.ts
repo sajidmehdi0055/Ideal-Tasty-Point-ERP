@@ -28,10 +28,15 @@ export function getBreadcrumb(pathname: string): Breadcrumb {
   // RCP-1 / PRD-0 (rcp-1-prd-0-contract 12).
   if (pathname === '/stock/recipes') return { title: 'Recipes', crumbs: ['Stock', 'Recipes'] };
   if (/^\/stock\/recipes\/[^/]+$/.test(pathname)) return { title: 'Recipe', crumbs: ['Stock', 'Recipes', 'Recipe'] };
+  // Mahir 5.3 (mahir-5.3-batch-recipe-contract.md 4).
+  if (pathname === '/stock/batch-recipes') return { title: 'Batch recipes', crumbs: ['Stock', 'Batch recipes'] };
+  if (/^\/stock\/batch-recipes\/[^/]+$/.test(pathname)) return { title: 'Batch recipe', crumbs: ['Stock', 'Batch recipes', 'Batch recipe'] };
   if (pathname === '/stock/recipe-approvals') return { title: 'Recipe approvals', crumbs: ['Stock', 'Recipe approvals'] };
   if (pathname === '/stock/batches') return { title: 'Batches', crumbs: ['Stock', 'Batches'] };
   // POS-6 (pos-6-contract 11).
   if (pathname === '/stock/sales-usage') return { title: 'Sales usage', crumbs: ['Stock', 'Sales usage'] };
+  // Mahir 4.1 F-6.
+  if (pathname === '/stock/reorder') return { title: 'Reorder list', crumbs: ['Stock', 'Reorder list'] };
   if (pathname === '/admin/users') return { title: 'Users', crumbs: ['Administration', 'Users'] };
   if (pathname === '/admin/permissions') {
     return { title: 'Roles & permissions', crumbs: ['Administration', 'Roles & permissions'] };
@@ -71,6 +76,7 @@ const POS_TAB_TITLES: Record<string, string> = {
   tables: 'Tables',
   waiters: 'Waiters',
   'ready-notes': 'Ready notes',
+  variants: 'Variants',
   preview: 'Preview',
 };
 

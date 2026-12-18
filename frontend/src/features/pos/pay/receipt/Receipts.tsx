@@ -66,7 +66,8 @@ function ReceiptLines({ lines }: { lines: ReceiptLine[] }) {
         const part = line.kind === 'DEAL_PART';
         return (
           <div key={index} style={{ margin: '3px 0', paddingLeft: part ? '10px' : 0, fontSize: part ? '11px' : '12px' }} data-kind={line.kind}>
-            <Row left={<strong>{lineName(line)}</strong>} right={part ? '' : formatMoney(line.line_total)} />
+            {/* Mahir 3.2 (D-5): a deal part shows only its option's extra amount per unit ("+Rs 100"), none when 0. */}
+            <Row left={<strong>{lineName(line)}</strong>} right={part ? (paisaOf(line.unit_price) > 0n ? `+Rs ${formatMoney(line.unit_price)}` : '') : formatMoney(line.line_total)} />
             <UrduLine text={line.name_ur} />
             {line.addons.map((addon, addonIndex) => (
               <Row key={addonIndex} left={`+ ${addon.name}`} right={formatMoney(addon.unit_price)} style={{ fontSize: '11px' }} />

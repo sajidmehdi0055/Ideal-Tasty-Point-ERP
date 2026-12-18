@@ -23,10 +23,17 @@ export interface MenuDealRow {
   item_id: string; kind: 'ITEM' | 'DEAL'; name: string; name_ur: string | null; active: boolean; available: boolean;
   size: { id: string; name: string; name_ur: string | null; price: string; active: boolean } | null;
 }
-/** An active part of a deal with its active options (size ids). */
-export interface MenuPartRow { id: string; deal_item_id: string; label: string; quantity: number; kind: 'FIXED' | 'CHOICE'; option_size_ids: string[] }
-/** An add-on, with the items that offer it now (active add-on, active group, active link). */
-export interface MenuAddonRow { id: string; name: string; name_ur: string | null; price: string; offered_by: string[] }
+/**
+ * An active part of a deal with its active options (size ids) and, at the same index, each option's extra amount per
+ * unit (Mahir 3.2, D-3 / D-4; "0.00" for none).
+ */
+export interface MenuPartRow {
+  id: string; deal_item_id: string; label: string; quantity: number; kind: 'FIXED' | 'CHOICE'; option_size_ids: string[]; option_extra_prices: string[];
+}
+/** An add-on, its group, and the items that offer it now (active add-on, active group, active link). */
+export interface MenuAddonRow { id: string; name: string; name_ur: string | null; price: string; addon_group_id: string; offered_by: string[] }
+/** Mahir 3.3 (D-1, D-3): the min / max rule of a group an item offers now (only groups with a rule). */
+export interface MenuGroupRule { addon_group_id: string; min_select: number; max_select: number | null }
 
 export interface MenuSnapshot {
   version: string;
@@ -34,6 +41,8 @@ export interface MenuSnapshot {
   deals: Map<string, MenuDealRow>;
   parts: Map<string, MenuPartRow[]>;
   addons: Map<string, MenuAddonRow>;
+  /** By item id: the rules of the groups the item offers now (Mahir 3.3). */
+  groupRules: Map<string, MenuGroupRule[]>;
 }
 
 /** What the menu read needs: every size, deal and add-on id the cart names. */
@@ -72,6 +81,7 @@ type UnavailableReason = 'INACTIVE' | 'NOT_AVAILABLE' | 'DEPARTMENT_INACTIVE' | 
 interface Unavailable { line_index: number; part_index?: number; menu_item_id: string; size_id?: string; addon_id?: string; reason: UnavailableReason }
 type DealReason = 'UNKNOWN_PART' | 'NOT_AN_OPTION' | 'MISSING_PART' | 'QUANTITY_MISMATCH';
 interface DealProblem { line_index: number; part_id?: string; reason: DealReason }
+interface RuleBroken { line_index: number; part_index?: number; addon_group_id: string; min_select: number; max_select: number | null; chosen: number }
 
 function sizeReason(size: MenuSizeRow): UnavailableReason | null {
   if (!size.item_active) return 'INACTIVE';
@@ -90,8 +100,10 @@ function invalid(path: (string | number)[], message: string): z.ZodError {
  * Checks the cart against the menu and builds its lines, in the order of 6.5:
  * unknown ids (404 MENU_ITEM_NOT_FOUND) and wrong kinds (400), then every size
  * / deal / part / add-on still offered (409 ITEM_NOT_AVAILABLE), then the deal
- * structure (409 DEAL_CHOICE_INVALID), then every line total and the total
- * from the menu compared with what the screen showed (409 MENU_CHANGED).
+ * structure (409 DEAL_CHOICE_INVALID), then every add-on group rule of an
+ * ITEM line and of each deal part choice (409 ADDON_RULE_BROKEN, Mahir 3.3
+ * D-3), then every line total and the total from the menu compared with what
+ * the screen showed (409 MENU_CHANGED).
  */
 export function buildCart(
   lines: readonly CartLine[], menu: MenuSnapshot, shown: { expectedTotal: string; totalField: 'expected_total' | 'expected_batch_total' },
@@ -171,6 +183,28 @@ export function buildCart(
   });
   if (problems.length > 0) throw new AppError(409, 'DEAL_CHOICE_INVALID', 'A deal of the cart does not match its parts', { lines: problems });
 
+  // Mahir 3.3 (D-3, 5): per line (per deal part choice: each piece has the same add-ons), every group the item offers
+  // with a rule: the number of its add-ons chosen is within min … max. Every chosen add-on is offered by the item here.
+  const broken: RuleBroken[] = [];
+  const checkRules = (lineIndex: number, partIndex: number | undefined, itemId: string, addonIds: readonly string[]) => {
+    for (const rule of menu.groupRules.get(itemId) ?? []) {
+      const chosen = addonIds.filter(addonId => menu.addons.get(addonId)!.addon_group_id === rule.addon_group_id).length;
+      if (chosen < rule.min_select || (rule.max_select !== null && chosen > rule.max_select)) {
+        broken.push({ line_index: lineIndex, ...(partIndex === undefined ? {} : { part_index: partIndex }), addon_group_id: rule.addon_group_id,
+          min_select: rule.min_select, max_select: rule.max_select, chosen });
+      }
+    }
+  };
+  lines.forEach((line, index) => {
+    if (line.kind === 'ITEM') checkRules(index, undefined, menu.sizes.get(line.size_id)!.item_id, line.addon_ids ?? []);
+    else line.parts.forEach((choice, partIndex) => checkRules(index, partIndex, menu.sizes.get(choice.size_id)!.item_id, choice.addon_ids ?? []));
+  });
+  if (broken.length > 0) {
+    throw new AppError(409, 'ADDON_RULE_BROKEN', 'Some lines do not follow their add-on group rules (at least / at most)', {
+      menu_version: menu.version, lines: broken,
+    });
+  }
+
   const built: BuiltLine[] = [];
   const addonsOf = (ids: readonly string[]): { addons: BuiltAddon[]; total: bigint } => {
     const addons = ids.map((id, sortOrder) => {
@@ -209,12 +243,16 @@ export function buildCart(
         const part = parts.find(p => p.id === choice.part_id)!;
         const size = menu.sizes.get(choice.size_id)!;
         const { addons, total: addonTotal } = addonsOf(choice.addon_ids ?? []);
-        const partTotal = addonTotal * BigInt(choice.quantity);
+        // Mahir 3.2 (D-4): the part's unit price is the chosen option's extra amount of this moment (0 when none).
+        const extra = part.option_extra_prices[part.option_size_ids.indexOf(size.size_id)];
+        if (extra === undefined) throw new Error(`The menu read gave no extra amount for option ${size.size_id} of part ${part.id}`);
+        const unitPrice = paisa(extra);
+        const partTotal = (unitPrice + addonTotal) * BigInt(choice.quantity);
         lineTotal += partTotal;
         built.push({
           kind: 'DEAL_PART', parent, menu_item_id: size.item_id, menu_item_size_id: size.size_id, deal_part_id: part.id, department_id: size.department_id,
           item_name: size.item_name, item_name_ur: size.item_name_ur, size_name: size.size_name, size_name_ur: size.size_name_ur, part_label: part.label,
-          quantity: choice.quantity, unit_price: '0.00', addons_unit_total: money(addonTotal), line_total: money(partTotal),
+          quantity: choice.quantity, unit_price: money(unitPrice), addons_unit_total: money(addonTotal), line_total: money(partTotal),
           instruction: choice.instruction ?? null, addons,
         });
       }

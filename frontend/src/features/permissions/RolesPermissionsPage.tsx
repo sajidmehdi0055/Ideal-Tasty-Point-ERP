@@ -1,11 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useBlocker } from 'react-router-dom';
 import {
   Badge,
   Button,
   ErrorState,
   LoadingState,
-  Modal,
   NoAccessState,
   PageIntro,
   useToast,
@@ -20,6 +18,7 @@ import {
   type ColumnDef,
 } from '../../design-system/data-table';
 import { useCan } from '../../lib/auth';
+import { LeaveDialog, useLeaveGuard } from '../../lib/leave-guard';
 import { ROLE_LABELS, type PermissionCode } from '../../lib/auth-types';
 import { getPermissionMatrix, putRolePermissions } from './api';
 import { describePermissionError } from './messages';
@@ -173,16 +172,8 @@ function MatrixContent() {
     : 0;
   const dirty = changedRoles.length > 0;
 
-  // Unsaved-changes guard: in-app navigation asks first; a reload or tab close gets the browser's prompt.
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
-  useEffect(() => {
-    if (!dirty) return;
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [dirty]);
+  // Unsaved-changes guard (shared, lib/leave-guard): in-app navigation asks first; a reload or tab close gets the browser's prompt.
+  const leaveGuard = useLeaveGuard(dirty);
 
   /**
    * ADR-0015 "Required permissions": ticking also ticks what the codes require;
@@ -393,27 +384,10 @@ function MatrixContent() {
         Finalise counts → counts to review.
       </p>
 
-      <Modal
-        open={blocker.state === 'blocked'}
-        size="small"
-        title="Leave without saving?"
-        onClose={() => blocker.reset?.()}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => blocker.reset?.()}>
-              Keep editing
-            </Button>
-            <Button variant="danger" onClick={() => blocker.proceed?.()}>
-              Discard changes
-            </Button>
-          </>
-        }
-      >
-        <p className="text-[13.5px] text-ink-secondary">
-          You have {changeCount} unsaved permission {changeCount === 1 ? 'change' : 'changes'}. If you leave now, they are
-          lost.
-        </p>
-      </Modal>
+      <LeaveDialog
+        guard={leaveGuard}
+        message={`You have ${changeCount} unsaved permission ${changeCount === 1 ? 'change' : 'changes'}. If you leave now, they are lost.`}
+      />
     </div>
   );
 }

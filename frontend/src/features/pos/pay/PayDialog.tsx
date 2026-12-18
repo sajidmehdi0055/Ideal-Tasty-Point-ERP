@@ -7,7 +7,7 @@ import { newIdempotencyKey } from '../../stock/receiving/idempotency';
 import { getCreditRequest, getCustomer, getOrderBill, payAndSend, payOrder, withdrawCreditRequest } from '../api';
 import { describePosError } from '../messages';
 import { orderHandle } from '../order-types';
-import { computeBill, formatMoney, formatRs, paisaOf, taxLineText, type BillFigures } from '../money';
+import { computeBill, formatMoney, formatPlain, formatRs, paisaOf, taxLineText, type BillFigures } from '../money';
 import { clearPendingSend, savePendingSend, type PendingPay } from '../order/send-store';
 import { retryable, withTimeout } from '../order/send-utils';
 import type {
@@ -30,7 +30,6 @@ import {
   checkPlan,
   CREDIT_NOTE_MAX,
   exactCashPlan,
-  formatPlain,
   initialPlan,
   paymentInput,
   quickTenders,
@@ -114,9 +113,9 @@ export interface PayDialogProps {
   print: (node: ReactNode) => void;
   onClose: () => void;
   /**
-   * Mahir 1.7 (F-6, D-7, PKQ-109 option 1): "Cash & Send" — a cart's dialog opens with one Cash part of the whole
+   * Mahir 1.7 (F-6, D-7, PKQ-113 option 1): "Cash & Send" — a cart's dialog opens with one Cash part of the whole
    * bill and the amount given = the total, the focus on Pay; Enter (or a tap) confirms. Ignored for an order or
-   * in credit-only mode. (PKQ-109 option 2 would add an 'AUTO' value that pays without the confirmation.)
+   * in credit-only mode. (PKQ-113 option 2 would add an 'AUTO' value that pays without the confirmation.)
    */
   quick?: 'CONFIRM' | undefined;
 }
@@ -128,6 +127,8 @@ const CART_ERRORS = new Set([
   'DELIVERY_CHARGE_CHANGED', 'DELIVERY_CHARGE_ABOVE_AREA', 'DELIVERY_AREA_INACTIVE', 'DELIVERY_AREA_NOT_FOUND',
   // Mahir 1.3 (6.1): Car Service was switched off meanwhile: the cart goes back to Takeaway.
   'ORDER_TYPE_OFF',
+  // Mahir 3.3 (D-3): a line's add-ons break a group rule: the cart marks the line.
+  'ADDON_RULE_BROKEN',
 ]);
 
 export function PayDialog(props: PayDialogProps) {

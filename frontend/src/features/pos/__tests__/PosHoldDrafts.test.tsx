@@ -113,7 +113,7 @@ describe('Mahir 1.6: cart ↔ held order (F-3, F-4)', () => {
   const entries: CartEntry[] = [
     { key: 'k-a', kind: 'ITEM', itemId: 'a1', sizeId: 'b1', addonIds: ['f2'], instruction: 'No onion', quantity: 2, seen: { 'size:b1': '1200.00', 'addon:f2': '150.00' } },
     {
-      key: 'k-b', kind: 'DEAL', itemId: 'de1', quantity: 1, seen: { 'deal:de1': '1500.00' },
+      key: 'k-b', kind: 'DEAL', itemId: 'de1', quantity: 1, seen: { 'deal:de1': '1500.00', 'extra:e1:b1': '0.00', 'extra:e2:b3': '0.00', 'extra:e2:b4': '0.00' },
       parts: [
         { partId: 'e1', sizeId: 'b1', quantity: 1, addonIds: [], instruction: 'Well done' },
         { partId: 'e2', sizeId: 'b3', quantity: 1, addonIds: [], instruction: '' },
@@ -175,10 +175,10 @@ describe('Mahir 1.6: cart ↔ held order (F-3, F-4)', () => {
   });
 
   it('repeatNotice keeps the 1.2 "Dobara order" text; null when nothing changed', () => {
-    expect(repeatNotice({ entries: [], changed: 2, skipped: ['Zinger Burger'] }, 'order')).toBe(
+    expect(repeatNotice({ entries: [], changed: 2, skipped: ['Zinger Burger'], ruleBroken: 0 }, 'order')).toBe(
       '2 lines: aaj ki qeemat pichle order se mukhtalif hai (line par nishan). Aaj menu par nahi, chhor diya: Zinger Burger.',
     );
-    expect(repeatNotice({ entries: [], changed: 0, skipped: [] }, 'order')).toBeNull();
+    expect(repeatNotice({ entries: [], changed: 0, skipped: [], ruleBroken: 0 }, 'order')).toBeNull();
   });
 
   it('draftCartFields: a Car Service draft comes back as Takeaway while Car Service is off; the saved customer id is apart', () => {

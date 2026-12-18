@@ -95,6 +95,16 @@ export interface GoodsReceiptSummary {
   created_at: string;
 }
 
+/**
+ * Mahir 4.1 (contract 5.5): the line's effect on the item's average cost (from its history row), per base unit.
+ * Only for callers with item.cost.view; absent for receipts made before slice 4.1.
+ */
+export interface GoodsReceiptLineCost {
+  unit_rate: string;
+  avg_before: string | null;
+  avg_after: string;
+}
+
 /** ADR-0021 (audit A5): names on every receipt answer (get, create), so the screen needs no item / pack lookups. */
 export interface GoodsReceiptLineView extends GoodsReceiptLine {
   item_code: string;
@@ -102,6 +112,7 @@ export interface GoodsReceiptLineView extends GoodsReceiptLine {
   base_uom: string;
   brand_name: string;
   pack_uom_name: string;
+  cost?: GoodsReceiptLineCost;
 }
 
 export interface GoodsReceiptView extends Omit<GoodsReceipt, 'lines'> {

@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Done orders</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#aab6ff}a:hover{color:#c3cbff}
+button{font-family:inherit;cursor:pointer}
+.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.fld{height:38px;border:1px solid #343c4d;border-radius:9px;background:#0d1017;padding:0 10px;font-size:13px;color:#e7eaf2;font-family:inherit;min-width:0;box-sizing:border-box}
+.lb{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;color:#8d97ab}
+.th{text-align:left;font-size:12px;font-weight:700;color:#8d97ab;padding:10px 10px;border-bottom:1px solid #252c3a;white-space:nowrap}
+.td{padding:10px;border-bottom:1px solid #252c3a;font-size:13px;white-space:nowrap}
+</style>
+</helmet>
+<div style="min-height: 1120px; box-sizing: border-box; background: #0d1017; color: #e7eaf2; font-family: Manrope, system-ui, sans-serif; font-size: 14px; display: flex; flex-direction: column">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 16px; background: #10141d; border-bottom: 1px solid #252c3a">
+<strong style="font-size: 16px; margin-right: 14px">Counter 1</strong>
+<a href="#" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">New order</a>
+<a href="TypeLists.dc.html" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">Orders</a>
+<a href="Main.dc.html" style="padding: 8px 12px; border-radius: 8px; background: #1d2546; color: #c3cbff; font-weight: 700; text-decoration: none">Done orders</a>
+<a href="DueOrders.dc.html" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">Due orders</a>
+<a href="DineIn.dc.html" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">Dine-in</a>
+<a href="Delivery.dc.html" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">Delivery</a>
+<a href="Dispatcher.dc.html" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">Dispatcher</a>
+<a href="#" style="padding: 8px 12px; border-radius: 8px; color: #b4bccb; text-decoration: none">Riders</a>
+<span style="flex: 1"></span>
+<span style="font-size: 12px; color: #8d97ab">"Order history" ab "Done orders" hai (aaj default)</span>
+</header>
+
+<main style="flex: 1; padding: 16px; display: flex; flex-direction: column; gap: 12px; max-width: 1440px; width: 100%; box-sizing: border-box">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+<h1 style="margin: 0; font-size: 22px">Done orders</h1>
+<span style="font-size: 13px; color: #8d97ab">18 Dec 2026, 09:00 se 18 Dec 2026, 23:59 · 64 orders</span>
+<span style="flex: 1"></span>
+<button onClick="{{ toggleFilters }}" style="height: 38px; padding: 0 14px; border-radius: 9px; border: 1px solid #343c4d; background: #151a24; color: #e7eaf2; display: flex; align-items: center; gap: 6px; font-weight: 600"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4-2v-4z"/></svg>Filters (3)</button>
+<button onClick="{{ toggleCols }}" style="height: 38px; padding: 0 14px; border-radius: 9px; border: 1px solid #343c4d; background: #151a24; color: #e7eaf2; font-weight: 600">Columns</button>
+<button style="height: 38px; padding: 0 14px; border-radius: 9px; border: 1px solid #343c4d; background: #151a24; color: #e7eaf2; font-weight: 600">Excel (CSV)</button>
+<button style="height: 38px; padding: 0 14px; border-radius: 9px; border: 1px solid #343c4d; background: #151a24; color: #e7eaf2; font-weight: 600">Print / PDF</button>
+</div>
+
+<sc-if value="{{ showFilters }}" hint-placeholder-val="{{ true }}">
+<section aria-label="Filters" style="background: #151a24; border: 1px solid #252c3a; border-radius: 12px; padding: 14px; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px">
+<label class="lb">From<input class="fld" value="18-12-2026 09:00"></label>
+<label class="lb">To<input class="fld" value="18-12-2026 23:59"></label>
+<label class="lb">Order type<select class="fld"><option>Sab</option><option>Dine-in</option><option>Takeaway</option><option>Delivery</option><option>Market Delivery</option><option>Car Service</option></select></label>
+<label class="lb">Payment<select class="fld"><option>Sab</option><option>Paid</option><option>Unpaid</option><option>Udhaar (credit)</option><option>Refunded</option><option>Cancelled</option><option>Written off</option></select></label>
+<label class="lb">Method<select class="fld"><option>Sab</option><option>Cash</option><option>Card</option><option>JazzCash</option></select></label>
+<label class="lb">Shift<select class="fld"><option>Sab</option><option>Shift 1 (Ali)</option></select></label>
+<label class="lb">Customer (naam / phone)<input class="fld" placeholder="0300…"></label>
+<label class="lb">Item<input class="fld" placeholder="Chicken Biryani"></label>
+<label class="lb">Table<select class="fld"><option>Sab</option></select></label>
+<label class="lb">Waiter<select class="fld"><option>Sab</option></select></label>
+<label class="lb">Rider<select class="fld"><option>Sab</option></select></label>
+<label class="lb">Received by<select class="fld"><option>Sab</option></select></label>
+<label class="lb">Placed by<select class="fld"><option>Sab</option></select></label>
+<label class="lb">Area / address<input class="fld"></label>
+<label class="lb">Token<input class="fld"></label>
+<label class="lb">Bill no.<input class="fld"></label>
+<label class="lb">Order no.<input class="fld"></label>
+<label class="lb">Reference<input class="fld"></label>
+<div style="grid-column: 1 / -1; display: flex; gap: 8px; justify-content: flex-end">
+<button style="height: 38px; padding: 0 14px; border-radius: 9px; border: 1px solid #343c4d; background: transparent; color: #b4bccb">Saaf karo</button>
+<button style="height: 38px; padding: 0 18px; border-radius: 9px; border: 0; background: #5566f0; color: #fff; font-weight: 700">Dikhao</button>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{ showCols }}" hint-placeholder-val="{{ false }}">
+<section aria-label="Columns" style="background: #151a24; border: 1px solid #252c3a; border-radius: 12px; padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px">
+<sc-for list="{{ cols }}" as="c" hint-placeholder-count="12"><label style="display: flex; gap: 6px; align-items: center"><input type="checkbox" checked="{{ c.on }}">{{ c.name }}</label></sc-for>
+<span style="color: #8d97ab">Is computer par yaad rahega</span>
+</section>
+</sc-if>
+
+<div style="overflow-x: auto; background: #151a24; border: 1px solid #252c3a; border-radius: 12px; position: relative">
+<table style="border-collapse: collapse; width: 100%">
+<thead><tr><th class="th">Type</th><th class="th">Order</th><th class="th">Bill</th><th class="th">Token</th><th class="th">Order time</th><th class="th">Paid time</th><th class="th">Waiter</th><th class="th">Customer</th><th class="th">Payment</th><th class="th" style="text-align:right">Bill</th><th class="th" style="text-align:right">Discount</th><th class="th" style="text-align:right">Tax</th><th class="th" style="text-align:right">Delivery</th><th class="th" style="text-align:right">Grand total</th><th class="th">Received by</th><th class="th"><span style="position:absolute;left:-9999px">Actions</span></th></tr></thead>
+<tbody>
+<sc-for list="{{ rows }}" as="r" hint-placeholder-count="8">
+<tr>
+<td class="td"><span style="padding: 3px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; background: {{ r.tbg }}; color: {{ r.tfg }}">{{ r.type }}</span></td>
+<td class="td">#{{ r.no }}</td><td class="td">{{ r.bill }}</td><td class="td">{{ r.token }}</td><td class="td">{{ r.ot }}</td><td class="td">{{ r.pt }}</td><td class="td">{{ r.waiter }}</td><td class="td">{{ r.cust }}</td>
+<td class="td"><span style="padding: 3px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; background: {{ r.pbg }}; color: {{ r.pfg }}">{{ r.pay }}</span></td>
+<td class="td" style="text-align:right">{{ r.sub }}</td><td class="td" style="text-align:right">{{ r.disc }}</td><td class="td" style="text-align:right">{{ r.tax }}</td><td class="td" style="text-align:right">{{ r.dc }}</td><td class="td" style="text-align:right; font-weight: 800">{{ r.total }}</td><td class="td">{{ r.by }}</td>
+<td class="td"><button onClick="{{ r.open }}" aria-label="Actions" style="height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid #343c4d; background: #1b2130; color: #e7eaf2">Action ▾</button></td>
+</tr>
+</sc-for>
+<tr style="background: #1b2130; font-weight: 800"><td class="td" colspan="9">Total · 64 orders · Paid 58,420 · Baqi 3,150</td><td class="td" style="text-align:right">61,200</td><td class="td" style="text-align:right">-1,180</td><td class="td" style="text-align:right">0</td><td class="td" style="text-align:right">1,550</td><td class="td" style="text-align:right">61,570</td><td class="td" colspan="2"></td></tr>
+</tbody>
+</table>
+
+<sc-if value="{{ menuOpen }}" hint-placeholder-val="{{ true }}">
+<div role="menu" aria-label="Order actions" style="position: absolute; right: 14px; top: {{ menuTop }}; width: 240px; background: #1b2130; border: 1px solid #343c4d; border-radius: 10px; padding: 6px; box-shadow: 0 10px 28px rgba(0,0,0,.5); display: flex; flex-direction: column">
+<button role="menuitem" style="text-align: left; padding: 9px 10px; border: 0; border-radius: 7px; background: transparent; color: #e7eaf2">View items</button>
+<button role="menuitem" style="text-align: left; padding: 9px 10px; border: 0; border-radius: 7px; background: transparent; color: #e7eaf2">Bill print</button>
+<button role="menuitem" style="text-align: left; padding: 9px 10px; border: 0; border-radius: 7px; background: transparent; color: #e7eaf2">Kitchen slip (KOT) dobara</button>
+<button role="menuitem" style="text-align: left; padding: 9px 10px; border: 0; border-radius: 7px; background: transparent; color: #e7eaf2">Item history</button>
+<button role="menuitem" style="text-align: left; padding: 9px 10px; border: 0; border-radius: 7px; background: transparent; color: #e7eaf2">Refund</button>
+<div style="height: 1px; background: #343c4d; margin: 4px 0"></div>
+<button role="menuitem" style="text-align: left; padding: 9px 10px; border: 0; border-radius: 7px; background: transparent; color: #f3b35a">Edit order (sawal 2)</button>
+<button role="menuitem" style="text-align: left; padding: 9px 10px; border: 0; border-radius: 7px; background: transparent; color: #f3b35a">Mark as unpaid (sawal 3)</button>
+</div>
+</sc-if>
+</div>
+
+<section aria-label="Item history" style="background: #151a24; border: 1px solid #252c3a; border-radius: 12px; padding: 14px; max-width: 640px">
+<h2 style="margin: 0 0 10px; font-size: 15px">Item history · #1042 (Delivery)</h2>
+<ol style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #b4bccb">
+<li>12:41 · Ali (Counter 1) · 2 x Chicken Biryani, 1 x Raita bheje</li>
+<li>12:52 · Biryani screen · Ready</li>
+<li>12:55 · Ali · 1 x Raita cancel (spare: wasted) · wajah: customer ne mana kiya</li>
+<li>13:02 · Rider Imran ko diya (wapsi 30 min)</li>
+<li>13:31 · Rider wapas · Rs 1,240 cash liya</li>
+</ol>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1120}}'>
+class Component extends DCLogic {
+  constructor(p){ super(p); this.state = { filters: true, cols: false, menu: 1 }; }
+  renderVals() {
+    const T = { 'Delivery':['#352611','#f3b35a'], 'Dine-in':['#10301f','#4fd39a'], 'Takeaway':['#1d2546','#c3cbff'], 'Market Del.':['#2b2148','#b9a4ff'] };
+    const P = { 'Paid':['#10301f','#4fd39a'], 'Unpaid':['#352611','#f3b35a'], 'Udhaar':['#2b2148','#b9a4ff'], 'Refunded':['#3a1517','#ff7b7f'] };
+    const data = [
+      ['Delivery',1042,'B-0981','D-12','12:41','13:31','—','Bilal · Gulshan','Paid','1,220','0','0','120','1,340','Ali'],
+      ['Dine-in',1041,'B-0980','T-5','12:30','13:20','Kashif','—','Paid','2,850','-150','0','0','2,700','Ali'],
+      ['Takeaway',1040,'B-0979','12','12:22','12:22','—','—','Paid','640','0','0','0','640','Sana'],
+      ['Market Del.',1039,'B-0978','D-11','12:10','12:10','—','Faisal Store','Udhaar','4,100','0','0','0','4,100','Ali'],
+      ['Delivery',1038,'—','D-10','11:58','—','—','Hina · Johar','Unpaid','980','0','0','150','1,130','—'],
+      ['Dine-in',1037,'B-0977','T-2','11:40','12:35','Naveed','—','Refunded','1,500','0','0','0','1,500','Sana'],
+      ['Takeaway',1036,'B-0976','11','11:31','11:31','—','—','Paid','420','0','0','0','420','Sana'],
+      ['Delivery',1035,'B-0975','D-9','11:15','12:02','—','Usman · Nipa','Paid','1,760','-80','0','120','1,800','Ali']
+    ];
+    const rows = data.map((d, i) => ({ type:d[0], no:d[1], bill:d[2], token:d[3], ot:d[4], pt:d[5], waiter:d[6], cust:d[7], pay:d[8], sub:d[9], disc:d[10], tax:d[11], dc:d[12], total:d[13], by:d[14],
+      tbg:T[d[0]][0], tfg:T[d[0]][1], pbg:P[d[8]][0], pfg:P[d[8]][1], open: () => this.setState({ menu: this.state.menu === i ? -1 : i }) }));
+    const names = ['Type','Order','Bill','Token','Order time','Paid time','Waiter','Customer','Payment','Bill','Discount','Tax','Delivery','Grand total','Received by','Rider','Area','Table','Covers','Reference','Shift'];
+    const cols = names.map((n, i) => ({ name: n, on: i < 15 }));
+    return { rows, cols, showFilters: this.state.filters, showCols: this.state.cols,
+      toggleFilters: () => this.setState({ filters: !this.state.filters }), toggleCols: () => this.setState({ cols: !this.state.cols }),
+      menuOpen: this.state.menu >= 0, menuTop: (82 + this.state.menu * 42) + 'px' };
+  }
+}
+</script>
+</body>
+</html>

@@ -4,6 +4,7 @@ import { sendPage } from '../../inventory/api/paging-reply.js';
 import { BillSettingsService } from '../application/bill-settings-service.js';
 import { CreditRequestService } from '../application/credit-request-service.js';
 import { CustomerService } from '../application/customer-service.js';
+import { DueOrderService } from '../application/due-order-service.js';
 import type { PosPaymentRepository } from '../application/payment-repository.js';
 import { PaymentService } from '../application/payment-service.js';
 import { ShiftService } from '../application/shift-service.js';
@@ -28,6 +29,7 @@ export function registerPosPaymentRoutes(
   const customers = new CustomerService(repository);
   const credit = new CreditRequestService(repository);
   const settings = new BillSettingsService(repository);
+  const due = new DueOrderService(repository);
   const auth = (request: FastifyRequest) => authProvider(request);
   const replayed = (reply: FastifyReply, replay: boolean) => { if (replay) reply.header(REPLAY_HEADER, 'true'); };
 
@@ -107,4 +109,9 @@ export function registerPosPaymentRoutes(
   app.get<IdParams>('/api/pos/credit-requests/:id', async request => credit.get(await auth(request), request.params.id));
   app.post<IdParams>('/api/pos/credit-requests/:id/decision', async request => credit.decide(await auth(request), request.params.id, request.body));
   app.post<IdParams>('/api/pos/credit-requests/:id/withdraw', async request => ({ credit_request: await credit.withdraw(await auth(request), request.params.id, request.body) }));
+
+  /* Mahir parity 2.5, Due orders (read only; receiving money stays with Receive bill and credit collection). */
+  app.get('/api/pos/due-orders/summary', async request => due.summary(await auth(request), request.query));
+  app.get('/api/pos/due-orders/aging', async request => due.aging(await auth(request), request.query));
+  app.get('/api/pos/due-orders', async request => due.groups(await auth(request), request.query));
 }

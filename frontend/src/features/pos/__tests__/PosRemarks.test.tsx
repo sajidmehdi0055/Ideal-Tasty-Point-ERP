@@ -170,7 +170,7 @@ describe('Mahir 1.5: the Remarks window and the order body (F-5 … F-7, 5.2)', 
     expect(within(cart()).getByTestId('remarks-dot')).toBeInTheDocument();
     expect(within(cart()).getByTestId('cart-remark-kitchen')).toHaveTextContent('Kitchen: Kam mirch, Jaldi');
     expect(within(cart()).getByTestId('cart-remark-bill')).toHaveTextContent('Bill: Office ka bill');
-    await user.click(screen.getByRole('button', { name: 'Send without payment' }));
+    await user.click(screen.getByRole('button', { name: 'Quick Order' }));
     await screen.findByText('Token 23 · #1043 sent');
     expect(api.calls('POST', '/api/pos/orders')[0]!.body).toMatchObject({ kitchen_remark: 'Kam mirch, Jaldi', bill_remark: 'Office ka bill' });
     // A successful send empties them.
@@ -200,7 +200,7 @@ describe('Mahir 1.5: the Remarks window and the order body (F-5 … F-7, 5.2)', 
     await addPepsi(user);
     await setRemarks(user, '   ', '');
     expect(within(cart()).queryByTestId('cart-remarks')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Send without payment' }));
+    await user.click(screen.getByRole('button', { name: 'Quick Order' }));
     await screen.findByText('Token 23 · #1043 sent');
     const body = api.calls('POST', '/api/pos/orders')[0]!.body as Record<string, unknown>;
     expect(body).not.toHaveProperty('kitchen_remark');

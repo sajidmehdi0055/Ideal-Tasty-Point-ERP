@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import type { AuthContext } from '../../auth/context.js';
 import type { PosRepository } from '../application/pos-repository.js';
 import type {
-  AddonGroupCreate, AddonGroupPatch, AddonInput, AddonPatch, CategoryCreate, CategoryPatch, CreateMenuItem, DealPartInput, ItemListQuery,
+  AddonGroupCreate, AddonGroupPatch, AddonGroupStudio, AddonInput, AddonPatch, CategoryCreate, CategoryOrder, CategoryPatch, CreateMenuItem, DealPartInput, ItemListQuery,
   ItemPatch, PriceChanges, PriceHistoryQuery, PriceListQuery, SetupCreate, SetupKind, SetupListQuery, SetupPatch, SizeInput, SizePatch,
 } from '../domain/schemas.js';
 import { AddonStore } from './addon-store.js';
@@ -36,6 +36,9 @@ export class PgPosRepository implements PosRepository {
   listCategories(query: SetupListQuery, auth: AuthContext) { return this.setup.listCategories(query, auth); }
   createCategory(input: CategoryCreate, auth: AuthContext) { return this.setup.createCategory(input, auth); }
   updateCategory(id: string, patch: CategoryPatch, auth: AuthContext) { return this.setup.updateCategory(id, patch, auth); }
+  reorderCategories(input: CategoryOrder, auth: AuthContext) { return this.setup.reorderCategories(input, auth); }
+  previewLinkSizes(auth: AuthContext) { return this.setup.previewLinkSizes(auth); }
+  linkSizes(auth: AuthContext) { return this.setup.linkSizes(auth); }
 
   listItems(query: ItemListQuery, auth: AuthContext) { return this.items.list(query, auth); }
   getItem(id: string, auth: AuthContext) { return this.items.get(id, auth); }
@@ -49,6 +52,7 @@ export class PgPosRepository implements PosRepository {
   listAddonGroups(query: SetupListQuery, auth: AuthContext) { return this.addons.list(query, auth); }
   createAddonGroup(input: AddonGroupCreate, auth: AuthContext) { return this.addons.create(input, auth); }
   updateAddonGroup(id: string, patch: AddonGroupPatch, auth: AuthContext) { return this.addons.update(id, patch, auth); }
+  saveAddonGroupStudio(id: string, input: AddonGroupStudio, auth: AuthContext) { return this.addons.saveStudio(id, input, auth); }
   addAddon(groupId: string, input: AddonInput, auth: AuthContext) { return this.addons.addAddon(groupId, input, auth); }
   updateAddon(groupId: string, addonId: string, patch: AddonPatch, auth: AuthContext) { return this.addons.updateAddon(groupId, addonId, patch, auth); }
 

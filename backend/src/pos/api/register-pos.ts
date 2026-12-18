@@ -39,6 +39,7 @@ export function registerPosRoutes(app: FastifyInstance, repository: PosRepositor
   /* Departments (menu version), counters, tables, waiters (Mahir 1.4) and ready notes (Mahir 1.5) (none). */
   const setupRoutes: [string, SetupKind][] = [
     ['departments', 'DEPARTMENT'], ['counters', 'COUNTER'], ['tables', 'TABLE'], ['waiters', 'WAITER'], ['ready-notes', 'READY_NOTE'],
+    ['variants', 'VARIANT'],
   ];
   for (const [path, kind] of setupRoutes) {
     app.get(`/api/pos/${path}`, async (request, reply) => {
@@ -58,6 +59,11 @@ export function registerPosRoutes(app: FastifyInstance, repository: PosRepositor
     });
   }
 
+  /* Mahir 3.1 (D-4): "Link sizes by name" on the Variants page: the count (GET), then the apply (POST). */
+  app.get('/api/pos/variants/link-by-name', async request => setup.previewLinkSizes(await auth(request)));
+  app.post('/api/pos/variants/link-by-name', async (request, reply) =>
+    versioned(reply, await setup.linkSizes(request.body, await auth(request))));
+
   /* Categories. */
   app.get('/api/pos/menu/categories', async (request, reply) => {
     const { page, menuVersion } = await menu.listCategories(request.query, await auth(request));
@@ -66,6 +72,9 @@ export function registerPosRoutes(app: FastifyInstance, repository: PosRepositor
   });
   app.post('/api/pos/menu/categories', async (request, reply) =>
     reply.code(201).send(versioned(reply, await menu.createCategory(request.body, await auth(request)))));
+  /* Mahir 3.1 (D-7): the drag order of the Categories list. */
+  app.put('/api/pos/menu/categories/order', async (request, reply) =>
+    versioned(reply, await menu.reorderCategories(request.body, await auth(request))));
   app.patch<IdParams>('/api/pos/menu/categories/:id', async (request, reply) =>
     versioned(reply, await menu.updateCategory(request.params.id, request.body, await auth(request))));
 
@@ -100,6 +109,8 @@ export function registerPosRoutes(app: FastifyInstance, repository: PosRepositor
     reply.code(201).send(versioned(reply, await menu.createAddonGroup(request.body, await auth(request)))));
   app.patch<IdParams>('/api/pos/menu/addon-groups/:id', async (request, reply) =>
     versioned(reply, await menu.updateAddonGroup(request.params.id, request.body, await auth(request))));
+  app.put<IdParams>('/api/pos/menu/addon-groups/:id/studio', async (request, reply) =>
+    versioned(reply, await menu.saveAddonGroupStudio(request.params.id, request.body, await auth(request))));
   app.post<IdParams>('/api/pos/menu/addon-groups/:id/addons', async (request, reply) =>
     reply.code(201).send(versioned(reply, await menu.addAddon(request.params.id, request.body, await auth(request)))));
   app.patch<{ Params: { id: string; addonId: string } }>('/api/pos/menu/addon-groups/:id/addons/:addonId', async (request, reply) =>

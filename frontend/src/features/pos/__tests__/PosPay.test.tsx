@@ -72,33 +72,33 @@ afterEach(() => {
 
 describe('Pay & Send and the pay dialog (13.3, 13.4)', () => {
   // Mahir slice 1.1: Send sits left and Pay & Send right in every type; the filled (default) one follows the type.
-  it('cart buttons per order type: Takeaway has Pay & Send filled; Dine-in and Delivery have Send to kitchen filled', async () => {
+  it('cart buttons per order type: Takeaway has Pay & Send filled; Dine-in and Delivery have Quick Order filled (PKQ-113)', async () => {
     stub();
     const user = await openCounter();
     await addPepsi(user);
     const cart = screen.getByRole('complementary', { name: 'Cart' });
     // Mahir 1.7 (F-5): Send & Print and (pay-first types) Cash & Send sit in a row above them; neither is filled.
-    const sendNames = () => within(cart).getAllByRole('button').filter(button => /Send/.test(button.textContent ?? ''));
+    const sendNames = () => within(cart).getAllByRole('button').filter(button => /Send|Quick Order/.test(button.textContent ?? ''));
     const takeaway = sendNames();
     expect(takeaway.map(button => button.getAttribute('aria-keyshortcuts') ?? '')).toEqual(['Control+Shift+Enter', 'F9', 'Control+Enter', '']);
-    expect(takeaway.map(button => button.textContent)).toEqual(['Send & PrintCtrl+Shift+Enter', 'Cash & SendF9', 'Send without payment', 'Pay & Send']);
+    expect(takeaway.map(button => button.textContent)).toEqual(['Send & PrintCtrl+Shift+Enter', 'Cash & SendF9', 'Quick OrderCtrl+Enter', 'Pay & Send']);
     expect(takeaway[3]).toHaveClass('bg-pos-pay!');
     expect(takeaway.slice(0, 3).filter(button => button.classList.contains('bg-pos-pay!'))).toHaveLength(0);
     await user.selectOptions(within(cart).getByRole('combobox', { name: 'Order type' }), 'DINE_IN');
     const dineIn = sendNames();
-    expect(dineIn.map(button => button.textContent)).toEqual(['Send & PrintCtrl+Shift+Enter', 'Send to kitchen', 'Pay & Send']);
+    expect(dineIn.map(button => button.textContent)).toEqual(['Send & PrintCtrl+Shift+Enter', 'Quick OrderCtrl+Enter', 'Pay & Send']);
     expect(dineIn[1]).toHaveClass('bg-pos-pay!');
     expect(dineIn[2]).not.toHaveClass('bg-pos-pay!');
   });
 
-  it('without a shift: Pay & Send is disabled with "Open your shift to take payments"; Send without payment still works; the chip opens the shift dialog', async () => {
+  it('without a shift: Pay & Send is disabled with "Open your shift to take payments"; Quick Order still works; the chip opens the shift dialog', async () => {
     stub({}, payStart({ my_shift: null, counters: [{ id: 'k1', name: 'POS 1', open_shift: null }, { id: 'k2', name: 'POS 2', open_shift: { cashier_name: 'Ali' } }] }));
     const user = await openCounter();
     expect(screen.getByTestId('shift-chip')).toHaveTextContent('No shift — Open shift');
     await addPepsi(user);
     expect(screen.getByRole('button', { name: 'Pay & Send' })).toBeDisabled();
     expect(screen.getByTestId('pay-blocked-hint')).toHaveTextContent('Open your shift to take payments.');
-    expect(screen.getByRole('button', { name: 'Send without payment' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Quick Order' })).toBeEnabled();
 
     await user.click(screen.getByTestId('shift-chip'));
     const dialog = screen.getByRole('dialog', { name: 'Open shift' });
@@ -435,20 +435,17 @@ describe('Pay & Send and the pay dialog (13.3, 13.4)', () => {
   });
 });
 
-describe('the token slip (10.3)', () => {
-  it('"Send without payment" of a takeaway prints the token slip (token, "Not paid", no prices); the order joins the board unpaid', async () => {
-    let printed = '';
-    printSpy.mockImplementation(() => {
-      printed = document.getElementById(PRINT_ROOT_ID)?.textContent ?? '';
-    });
-    stub({ 'POST /api/pos/orders': () => json(createdOrder(), 201) });
+describe('Quick Order prints nothing at the counter (PKQ-113, contract 13, Q-1)', () => {
+  it('"Quick Order" of a takeaway with a token sends once unpaid and prints no token slip, even with automatic printing on', async () => {
+    const api = stub({ 'POST /api/pos/orders': () => json(createdOrder(), 201) });
     const user = await openCounter();
     await addPepsi(user);
-    await user.click(screen.getByRole('button', { name: 'Send without payment' }));
-    await waitFor(() => expect(printSpy).toHaveBeenCalledTimes(1));
-    expect(printed).toContain('TOKEN 23');
-    expect(printed).toContain('Not paid');
-    expect(printed).not.toMatch(/Pepsi|120/);
+    await user.click(screen.getByRole('button', { name: 'Quick Order' }));
+    await waitFor(() => expect(within(screen.getByRole('complementary', { name: 'Cart' })).queryAllByTestId(/^cart-line-/)).toHaveLength(0));
+    expect(api.calls('POST', '/api/pos/orders')).toHaveLength(1);
+    expect(api.calls('POST', '/api/pos/orders')[0]!.body).not.toHaveProperty('payment');
+    expect(printSpy).not.toHaveBeenCalled();
+    expect(document.getElementById(PRINT_ROOT_ID)?.textContent ?? '').toBe('');
   });
 });
 

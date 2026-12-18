@@ -21,7 +21,10 @@ export interface PosTab {
 export const POS_TABS: readonly PosTab[] = [
   { to: '/pos-setup/menu', label: 'Menu', permissions: ['menu.view'] },
   { to: '/pos-setup/deals', label: 'Deals', permissions: ['menu.view'] },
-  { to: '/pos-setup/addons', label: 'Add-ons', permissions: ['menu.view'] },
+  // Mahir 3.3 (D-2): the add-ons page is the Add-ons studio (rules + the items that offer a group).
+  { to: '/pos-setup/addons', label: 'Add-ons studio', permissions: ['menu.view'] },
+  // Mahir 3.1 (D-2): variants are menu (menu.view to see, menu.manage to change).
+  { to: '/pos-setup/variants', label: 'Variants', permissions: ['menu.view'] },
   { to: '/pos-setup/prices', label: 'Prices', permissions: ['menu.view'] },
   { to: '/pos-setup/departments', label: 'Departments', permissions: ['menu.view', 'pos.setup'] },
   { to: '/pos-setup/counters', label: 'Counters', permissions: ['pos.setup'] },
