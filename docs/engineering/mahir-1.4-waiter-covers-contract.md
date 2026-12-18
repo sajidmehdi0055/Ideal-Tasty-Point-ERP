@@ -229,7 +229,7 @@ Not money-related: no amount, bill, payment, credit, discount, cancel, refund, s
 
 ## 11. Open questions (for the Master → owner)
 
-- **Q-1 = PKQ-105 (asked now).** Built to the recommended answer: waiter = name list, no login; covers optional. Note for the Master: on 2026-12-12 (PKQ-46) the owner did **not** pick "Mehmanon ki tadaad (guests) — report mein per head bikri", recorded as "not planned"; the 2026-12-17 parity roadmap lists "1.4 Waiter and covers". PKQ-105 settles that difference; until then covers stays a separable part.
+- **Q-1 = PKQ-105** (update 2026-12-18: not tapped; the member typed "agy shoro kro", so the recommended option 1 is applied as DEFAULT (Master), see OWNER-QUESTIONS.md). Built to the recommended answer: waiter = name list, no login; covers optional. Note for the Master: on 2026-12-12 (PKQ-46) the owner did **not** pick "Mehmanon ki tadaad (guests) — report mein per head bikri", recorded as "not planned"; the 2026-12-17 parity roadmap lists "1.4 Waiter and covers". PKQ-105 settles that difference; until then covers stays a separable part.
   - "Covers nahi": drop covers everywhere (column, constraint, schemas, box, `dineInText` covers part, covers tests); waiter and optional table stay as written.
   - "Waiter ka login": the slice is re-planned (Waiter role, users, logout, permissions are owner approvals); the optional table and token (D-1, D-2) can still go ahead alone.
 - Defaults recorded here, not questions: covers range 1–99 (D-5); change only with Add items (D-6); paid order keeps them (D-7); day report unchanged (D-9); `pos.setup` for the list (D-10); token slip prints for a no-table dine-in (F-6).
