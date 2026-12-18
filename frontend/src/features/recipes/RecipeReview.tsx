@@ -8,6 +8,9 @@ import { decideRecipeChange, getRecipeReview, listItemPacks, withdrawRecipeChang
 import { costText, DECISION_NOTE_MAX, quantityLabel } from './lines';
 import { alreadyDecidedText, describeRecipeError, roleLabel, STATUS_LABELS, STATUS_TONES, targetTitle } from './messages';
 import { cleanFreeText, freeTextError } from './text';
+import type { OrderType } from '../pos/order-types';
+import { normaliseOrderTypes, orderTypesText, sameOrderTypes } from './line-order-types';
+import { OrderTypeChip } from './OrderTypePicker';
 import type { RecipeLine, RecipeLineDiff, RecipeReview, RecipeVersion, RecipeVersionSummary } from './types';
 import { paisaOf } from '../pos/money';
 
@@ -26,11 +29,28 @@ import { paisaOf } from '../pos/money';
 
 type DiffKind = 'added' | 'removed' | 'changed' | 'same';
 
-export function diffKind(row: RecipeLineDiff): DiffKind {
+export function diffKind(row: RecipeLineDiff, lines?: { before?: RecipeLine | undefined; after?: RecipeLine | undefined }): DiffKind {
   if (row.before_base === null) return 'added';
   if (row.after_base === null) return 'removed';
   if (row.before_base !== row.after_base || row.before_label !== row.after_label) return 'changed';
+  if (orderTypesChange(row, lines)) return 'changed';
   return 'same';
+}
+
+/**
+ * Mahir 5.1: the line's order types before and after when they differ (from
+ * the diff row's fields, else from the two versions' lines), or null.
+ */
+export function orderTypesChange(
+  row: RecipeLineDiff,
+  lines?: { before?: RecipeLine | undefined; after?: RecipeLine | undefined },
+): { before: OrderType[] | null; after: OrderType[] | null } | null {
+  if (row.before_base === null || row.after_base === null) return null;
+  const before = row.before_order_types !== undefined ? row.before_order_types : lines?.before?.order_types;
+  const after = row.after_order_types !== undefined ? row.after_order_types : lines?.after?.order_types;
+  if (before === undefined && after === undefined) return null;
+  if (sameOrderTypes(before, after)) return null;
+  return { before: normaliseOrderTypes(before), after: normaliseOrderTypes(after) };
 }
 
 const KIND_CLASS: Record<DiffKind, string> = {
@@ -57,7 +77,14 @@ export function lineText(line: RecipeLine, currentFactor: string | undefined): s
 }
 
 function Side({ line, fallback, factors }: { line: RecipeLine | undefined; fallback: string | null; factors: Map<string, string> }) {
-  if (line) return <span>{lineText(line, line.pack_variant_id ? factors.get(line.pack_variant_id) : undefined)}</span>;
+  if (line) {
+    return (
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        {lineText(line, line.pack_variant_id ? factors.get(line.pack_variant_id) : undefined)}
+        {line.order_types !== undefined ? <OrderTypeChip types={line.order_types} /> : null}
+      </span>
+    );
+  }
   return <span className="text-ink-muted">{fallback ?? '—'}</span>;
 }
 
@@ -80,7 +107,10 @@ export function RecipeDiffTable({ review, factors = new Map() }: { review: Pick<
       </thead>
       <tbody>
         {diff.map(row => {
-          const kind = diffKind(row);
+          const sides = { before: before.get(row.item_id), after: after.get(row.item_id) };
+          const kind = diffKind(row, sides);
+          const typesChange = orderTypesChange(row, sides);
+          const quantityChanged = row.before_base !== row.after_base;
           return (
             <tr key={row.item_id} className={`border-b border-line ${KIND_CLASS[kind]}`} data-testid={`diff-${row.item_id}`} data-kind={kind}>
               <td className={`py-1.5 pr-3 font-semibold ${kind === 'removed' ? 'line-through' : ''}`}>{row.item_name}</td>
@@ -91,9 +121,16 @@ export function RecipeDiffTable({ review, factors = new Map() }: { review: Pick<
                 <Side line={after.get(row.item_id)} fallback={row.after_label} factors={factors} />
               </td>
               <td className="py-1.5 text-[12px] font-semibold">
-                {kind === 'changed' && row.before_base && row.after_base
+                {kind === 'changed' && row.before_base && row.after_base && (quantityChanged || !typesChange)
                   ? `${quantityLabel(row.before_base, row.base_uom).split(' ')[0]} → ${quantityLabel(row.after_base, row.base_uom)}`
-                  : KIND_LABEL[kind]}
+                  : kind === 'changed' && typesChange
+                    ? null
+                    : KIND_LABEL[kind]}
+                {typesChange ? (
+                  <span className="block" data-testid={`diff-order-types-${row.item_id}`}>
+                    Order types: {orderTypesText(typesChange.before)} → {orderTypesText(typesChange.after)}
+                  </span>
+                ) : null}
               </td>
             </tr>
           );

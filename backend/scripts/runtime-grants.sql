@@ -444,6 +444,21 @@ GRANT INSERT (kitchen_remark, bill_remark) ON pos_order TO :"runtime_role";
 GRANT SELECT, INSERT (id, branch_id, business_day_id, pos_counter_id, snapshot, created_by, request_key, request_hash),
   UPDATE (status, ended_by) ON pos_order_draft TO :"runtime_role";
 
+-- Mahir parity slice 3.1 (migration 202612280010_menu_variants,
+-- docs/engineering/mahir-3.1-variants-categories-contract.md 3). Variants are a
+-- MENU record (menu.manage; raise the menu version); switched off, never
+-- deleted. A size's variant link and a category's colour are editable columns.
+GRANT SELECT ON menu_variant TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, name_ur, letter, sort_order), UPDATE (name, name_ur, letter, sort_order, active)
+  ON menu_variant TO :"runtime_role";
+GRANT INSERT (variant_id), UPDATE (variant_id) ON menu_item_size TO :"runtime_role";
+GRANT INSERT (color), UPDATE (color) ON menu_category TO :"runtime_role";
+
+-- Mahir parity slice 5.1 (migration 202612290010_inventory_recipe_line_order_types,
+-- docs/engineering/mahir-5.1-packing-order-type-contract.md 2). A recipe line's
+-- order types are written with the line (sorted, all five -> NULL by the trigger).
+GRANT INSERT (order_types) ON menu_recipe_line TO :"runtime_role";
+
 -- Mahir parity slice 4.1 (migration 202612300010_inventory_prices_levels,
 -- docs/engineering/mahir-4.1-prices-levels-contract.md 4.5). Categories are a
 -- branch list (switched off, never deleted). The average cost is written only

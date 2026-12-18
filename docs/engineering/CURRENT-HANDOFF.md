@@ -1,8 +1,8 @@
-# Current Handoff — Mahir Phase 2 Part A order lists — fast-forwarded to main 4301352
+# Current Handoff — Mahir slice 5.1 packing by order type — fast-forwarded to main 2f6bbfc
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-18 (Mahir Phase 2 Part A order lists, 4301352)._
+_Updated by the Master after every merge. Last update: 2026-12-18 (Mahir slice 5.1 packing by order type, 2f6bbfc)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -31,10 +31,12 @@ _Updated by the Master after every merge. Last update: 2026-12-18 (Mahir Phase 2
 - **Mahir slice 1.6 Hold / Draft orders** (de03df7, 2026-12-18): new pos_order_draft (cart snapshot as checked JSON ≤256 KB, branch, counter, business day, held/ended by; no delete; OPEN / RESUMED / DISCARDED; open drafts of a closed day read EXPIRED, day close untouched and never blocked). Cart "Hold order", header "Hold orders (n)" with live count (POS_DRAFT row, never to stations), dialog with Wapas laen (today's prices via repeat-order, was/now marks; with a non-empty cart it asks hold-current or clear) and Hatayen. PKQ-63 CONFIRMED: own counter; Owner / Manager see all counters via pos.shift.manage (read only); 20 per counter (DEFAULT). Drafts never reach orders, KDS, stock, bills or reports. Migration 202612270010. Contract docs/engineering/mahir-1.6-hold-drafts-contract.md.
 
 - **Mahir Phase 2 Part A order lists (2.2, 2.3, 2.6, 2.7)** (4301352, 2026-12-18, owner OK of design "Order lists design (Phase 2)" https://claude.ai/artifact/E67HekegLm9gH7NBq2uAnC, "ok theik hashoro kro"): Counter tabs New order · Orders · Done orders (replaces Order history) · Dine-in · Delivery · Riders. Done orders: server filters (from/to ≤31 days, type, payment state, method, shift, customer, item, table, waiter, rider, received/placed by, area, token, bill/order no, reference), `view=full` money columns, column chooser (localStorage), totals from /orders/summary, CSV (/orders/export.csv, pos.report.view, ≤5000 rows), Print/PDF, Action menu with the existing actions. Orders board "Cancelled" pill (/orders/cancellations, spare state). Dine-in and Delivery cards (late colour: kitchen late minutes / area return minutes and due_at, DEFAULT Master). Read-only: no migration, permission or money-rule change. Owner answer: Delivered button for riders CONFIRMED (Part B). Contract docs/engineering/mahir-2-order-lists-contract.md; screen list docs/requirements/mahir-parity/2.2-2.8-order-lists.md.
+- **Mahir slice 3.1 menu variants and category colour** (a311a22, 2026-12-18; owner OK of design "Menu setup design (Phase 3)" https://claude.ai/artifact/8rrYQWkmxmL3CUhu3FSx8G, PKQ-109 "Theek hai, aage barho": slices 3.1–3.7 as in docs/requirements/mahir-parity/3-menu.md, deal choice extra amount yes (default 0, slice 3.2, money), QR menu after the trial): new menu_variant (setup kind VARIANT on the generic setup list, name / Urdu / letter ≤3, never deleted, branch; `menu.view` read, `menu.manage` write; raises the menu version); menu_item_size.variant_id (item form "Add size from variants" copies the name; deal sizes never linked); "Link sizes by name" (count first, never renames); menu_category.color (10 keys, light / dark) shown in setup and on the Counter category tab; category drag / Up-Down order in one request. Audit types VARIANT, SIZE_LINK, CATEGORY_ORDER. Migration 202612280010. Contract docs/engineering/mahir-3.1-variants-categories-contract.md.
+- **Mahir Phase 5 planned + slice 5.1 packing by order type** (2f6bbfc, 2026-12-18; owner OK of design "Phase 5: Recipe, production, wastage design" https://claude.ai/artifact/3ADmbiDJZ6ZJo3GAvhK3i6, "ok start"): Phase 5 screen list and slices 5.1–5.6 in docs/requirements/mahir-parity/5-recipe-production-wastage.md; answers PKQ-110 (production Finalize reduces raw stock, from the batch recipe scaled to "how much to make" or manual list), PKQ-111 (wastage: Kitchen / Store write, Manager / Owner approve, then stock goes down), PKQ-112 (expiry label behind a setting, default OFF; one Production screen with location + Recipe / Manual mode). 5.1: menu_recipe_line.order_types (NULL = all; versioned with Owner approval), Ready deducts only lines fitting the order type (size and add-ons; deal parts use the order's type), editor column + picker + "Ready par kya kam hoga" preview, review shows order-type changes. Migration 202612290010. Contract docs/engineering/mahir-5.1-packing-order-type-contract.md.
 
 **Built, in final review / waiting to merge:** nothing.
 
-**Next (parallel chats, no fixed limit — PKQ-106, 2026-12-18; order = ERP-ROADMAP section 4a):** threads running: Counter (Phase 1, 1.7 next), Order lists (Phase 2 Part B next: 2.5 Due orders, 2.4 actions, 2.8 Dispatcher; waits for owner cards Export / Edit order / Mark unpaid), Menu (Phase 3), Stock and purchase (Phase 4), Recipes and wastage (Phase 5); held: Phases 6–12.
+**Next (parallel chats, no fixed limit — PKQ-106, 2026-12-18; order = ERP-ROADMAP section 4a):** threads running: Counter (Phase 1, 1.7 next), Order lists (Phase 2 Part B next: 2.5 Due orders, 2.4 actions, 2.8 Dispatcher; waits for owner cards Export / Edit order / Mark unpaid), Menu (Phase 3, 3.2 deal wizard next), Stock and purchase (Phase 4), Recipes and wastage (Phase 5: 5.1 done; next 5.3 batch recipe, 5.4 production, 5.5 wastage, then 5.2 tools and 5.6 label setting); held: Phases 6–12.
 0. Phase 0 done: AGENTS.md parity bullet merged (2eb03fe, owner approved 2026-12-17 "Haan, dono daal do"; reviewer PASS); owner pastes the new project-instructions text himself (given in thread "Redesign cashier POS screen"); project instructions updated; owner said "kam shoror kro" (coding started). Baseline on b0098f2: backend 1854/1855 (flaky: pos-approvals-postgres.test.ts:173 regex /1200|price/ matches a random UUID; fix with word boundaries), frontend 1403.
 1. Phase 1 POS and Counter: 1.1–1.6 done; next 1.7 Place Order, Place & Print, Quick Order, then 1.8–1.11 ( continues PKQ-87 Parts 2–4: Hold → 1.6, Pay in Bank → 1.9, discount → 1.8). Each slice: Mahir screen list → design artifact → owner OK → contract → build.
 2. Phase 2 order lists and KDS: 2.1 done; next 2.2 Cancelled and type-wise lists → Phase 4 stock/purchase → Phase 5 recipe/production/wastage → installation and store trial (PKQ-88) → Phases 3, 6–12.
@@ -46,49 +48,45 @@ _Updated by the Master after every merge. Last update: 2026-12-18 (Mahir Phase 2
 
 **How a new chat starts:** read AGENTS.md, this section, OWNER-QUESTIONS.md and the slice's plan/contract; work on its own branch; reply to the owner in Roman Urdu; keep agents and test runs to the minimum (token discipline). Tests need Node 24 (`/opt/node24/bin` in the cloud container); under Node 22 some photo tests fail spuriously.
 
+
 ---
 
-Date: 2026-12-18. Branch `feat/mahir-2-order-lists` (docs 4028256 → backend 2bc7e2a → frontend b1a1102 → main merges 23be004 / ef2fe62 → MINOR fix 4301352). Authority: ERP-ROADMAP 4a Phase 2; owner design OK 2026-12-18. Merge under AGENTS.md by the Master.
+Date: 2026-12-18. Branch `feat/mahir-5-recipe-production` (docs bdfb3f0 … db429b0 → build 8ff979a → main merge 2bbab00 → DATABASE.md 2f6bbfc). Authority: ERP-ROADMAP 4a Phase 5; owner design OK "ok start" 2026-12-18 17:13 Asia/Karachi. Merge under AGENTS.md by the Master.
 
 ## What
 
-- Backend: new pos/persistence/order-list-sql.ts (one filter builder for list, summary, CSV), widened ordersQuerySchema, routes /orders/summary, /orders/export.csv, /orders/cancellations; report-csv ordersCsv; new error ORDER_EXPORT_TOO_LARGE (ERROR-CODES.md regenerated). Tests: unit mahir-2-order-lists (10), integration mahir-2-order-lists-postgres (9).
-- Frontend: features/pos/lists/* (DoneOrders, CancelledList, DineInList, DeliveryList, ColumnChooser, order-actions moved out of the deleted OrderHistory.tsx), OrderBoard Cancelled pill, PosPage tab bar only. Tests PosOrderLists (30) + updated Counter tests.
-- Docs: screen list, contract, design copy docs/design/order-lists-phase2/.
+- Backend: migration 202612290010_inventory_recipe_line_order_types.sql (+Down, refuses with limited lines), runtime grant INSERT (order_types), recipe domain / repository / SQL (order_types, sameLines, diff before/after_order_types), SaleConsumeInput.orderType from pos_order (server side), pg-stock-from-sales filter.
+- Frontend: features/recipes OrderTypePicker.tsx, line-order-types.ts (labels reused from features/pos/order-types), editor column, review diff.
+- Docs: Phase 5 screen list, design copy docs/design/mahir-5/, contract 5.1, PKQ-110..112.
 
 ## Verification and review
 
-Combined QA + Security (read-only lists; no money path changed) on 23be004: PASS WITH NOTES — backend unit 1176, integration 813 (serial), frontend 1533, typecheck / lint / build; 5 mutation checks. Re-check after merging main 8328be2 (1.6 drafts; PosPage / api / messages conflicts resolved by hand) and the MINOR fix, on 4301352: PASS WITH NOTES — backend unit 1183, integration 833, frontend 1556, build. Reviewers are Claude agents like the implementers.
+Node 24, throwaway PostgreSQL 16. 8ff979a: backend unit 1189, integration 843/843, frontend 1564/1564, typecheck / lint / build. Combined QA + Security (not money) PASS WITH NOTES on 8ff979a (3 mutation checks caught). After main merge, 2f6bbfc: backend unit 1198, integration full 855/855, frontend 1582; combined re-check PASS on 2f6bbfc. Reviewers are Claude too (same provider).
 
 ## Notes / later
 
-- `paid` = bill total (refunds not subtracted) and `due` = 0 once a bill exists (also on credit): display choice, to settle with Part B Due orders.
-- Delivery card "Late" before hand-over uses the area's return minutes (DEFAULT Master); one GET /orders/:id per delivery card (fine at today's volume).
-- Payment-state chips "Udhaar" / "Refunded" from the design are not built (no such state); Received by / Placed by options come from loaded rows.
-- DoneOrders imports features/stock/components/ActionMenu.tsx (move to design-system later); old comment above ORDER_RANGE_MESSAGE in messages.ts; form check builds `to` with :59 while the request sends :59.999.
-- No running-app screenshots; owner to check on the test copy.
+- NIT: stock is taken by the order type at Ready; an order-type change after Ready does not recalculate (PKQ-100 behaviour).
+- Frontend sorts order types in POS order, backend in "C" order; all comparisons sort first.
+- Full backend integration suite now takes about 22 minutes.
+- Owner to check on the test copy (needs migration 202612290010 there, owner approval).
 
-## Previous handoff — Mahir slice 1.6 Hold / Draft orders — fast-forwarded to main de03df7
+## Previous handoff — Mahir slice 3.1 menu variants and category colour — fast-forwarded to main a311a22
 
-Date: 2026-12-18. Branches `feat/mahir-1.6-hold-drafts` (+ `-fe`). Authority: ERP-ROADMAP 4a Phase 1, PKQ-50, PKQ-63 (CONFIRMED 2026-12-18). Merged main 1310d76 (KDS 2.1) into the branch before the fast-forward.
+Date: 2026-12-18. Branch `feat/mahir-3-menu` (docs e05f870 / 605c207 / b379f7b → backend 1d65887 → frontend ce7a90a → review fix a311a22). Authority: ERP-ROADMAP 4a Phase 3; owner design OK PKQ-109. Merge under AGENTS.md by the Master.
 
 ## What
 
-- Backend: migration 202612270010_pos_order_drafts.sql (+Down, refuses with drafts), draft types / schemas / repository / service / routes (register-pos-drafts.ts), app.ts, server.ts, visibility.ts, data-change-writer.ts (appendDraftCountChange), runtime grants, DRAFT_TOO_LARGE (400) before the DB CHECK; DATABASE.md / ERROR-CODES.md regenerated. Tests: unit + 2 integration files.
-- Frontend: drafts.ts, use-drafts.ts, HoldOrdersDialog.tsx, CartPanel / PosPage / repeat-order / api / types / messages / lib/live.ts; PosHoldDrafts (23 tests); PosCounter test made deterministic.
-- Docs: Mahir screen list 1.6, contract (as built), PKQ-63 answered, KDS choice row.
+- Backend: migration 202612280010_menu_variants.sql (+Down, refuses with 3.1 data), runtime grants, setup kind VARIANT, size variant_id with active / same-branch checks, link-by-name (GET count, POST apply), category color, PUT /api/pos/menu/categories/order; DATABASE.md / ERROR-CODES.md regenerated; tests unit mahir-3.1-variants (9), integration mahir-3.1-variants-postgres (12); migration-list tests and pos-name-key legacy case updated.
+- Frontend: Variants page (/pos-setup/variants, tab after Add-ons) on the shared PlacesPages list, LinkSizesByName, VariantPicker in the item form, category colour picker and mark (category-colors.tsx, `--itp-cat-*` light / dark), drag + Up/Down reorder, Counter category tab mark (order/SellPanel.tsx only); PosVariants tests (18).
+- Docs: Mahir screen list 3-menu.md (requirements), contract 3.1, PKQ-109.
 
-## Verification
+## Verification and review
 
-Node 24, disposable PostgreSQL 16. QA on d859612: backend full 1994/1994, frontend 1520/1521 (flaky PosCounter test, fixed). After fixes + main merge (de03df7): backend full 116 files / 1997, frontend 134 files / 1529, typecheck / lint / build both sides (implementer); re-check ran 1.6 / 2.1 / 1.5 / pos-orders / live-data backend tests (158 passed), full frontend 1529 and build.
-
-## Independent review
-
-Money gate (day close interplay), two reviewers on d859612: QA PASS WITH NOTES (mutation checks, races, idempotency), Security PASS WITH NOTES. MINORs fixed in 1f85d05 (oversized snapshot 500 → 400 DRAFT_TOO_LARGE, byte count proven equal to the DB; flaky test). Combined re-check of d859612..de03df7 PASS WITH NOTES. Reviewers are Claude agents like the implementers.
+Node 24, disposable PostgreSQL 16. ce7a90a: backend unit 1192, integration full 843/843 (serial), frontend 1574/1574, typecheck / lint / build both sides. Combined QA + Security (not money: prices untouched) PASS WITH NOTES on ce7a90a (3 MINOR: deal size linkable by PATCH and counted, two test gaps) → fixed in a311a22 → combined re-check PASS on a311a22 (backend unit 1192, menu/item integration 100/100, 4 mutation checks killed, duplicate-code scan: none). Reviewers are Claude agents like the implementers.
 
 ## Notes / later
 
-- Accepted risk: "own counter" relies on the counter id the device sends; a cashier can list / discard another counter's draft by sending its id (no money at risk). Hardening later: require the open shift's counter.
-- Same user resuming the same draft twice (two tabs) gets 200 twice (by contract).
-- No frontend test shows the DRAFT_TOO_LARGE text; no running-app screenshots of 1.6.
-- Governance branch docs/parallel-chats-no-limit (PKQ-106) merged at 75e40ab.
+- NOTE: variant letter rule and colour key list are written in backend schemas.ts and frontend (dialogs.tsx, types.ts); keep in step. Frontend same-name check (VariantPicker / ItemFormPage) is lower-case trim, not pos_name_key.
+- Reorder is off while the category list has more than one page (list loads up to 500). Switching off a used variant asks nothing (no rule).
+- Flaky on main: pos-approvals-postgres PKQ-66 text check can match a random counter name ("50").
+- No running-app screenshots of 3.1 yet; owner to check on the test copy (needs migration 202612280010 there, owner approval).

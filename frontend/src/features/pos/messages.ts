@@ -15,6 +15,8 @@ const NOT_FOUND: Record<string, string> = {
   MENU_CATEGORY_NOT_FOUND: 'This menu category no longer exists for your branch.',
   MENU_ITEM_NOT_FOUND: 'This menu item or deal no longer exists for your branch.',
   MENU_SIZE_NOT_FOUND: 'This size no longer exists on the item.',
+  // Mahir 3.1 (mahir-3.1-variants-categories-contract.md).
+  MENU_VARIANT_NOT_FOUND: 'This variant no longer exists for your branch.',
   ADDON_GROUP_NOT_FOUND: 'This add-on group no longer exists for your branch.',
   ADDON_NOT_FOUND: 'This add-on no longer exists in its group.',
   PRICE_TARGET_NOT_FOUND: 'One of the prices you changed belongs to a size or add-on that no longer exists.',
@@ -64,6 +66,9 @@ const DUPLICATE: Record<string, string> = {
   DUPLICATE_WAITER_NAME: 'Is naam ka waiter pehle se hai',
   // Mahir 1.5 (contract 5.5): its own Roman Urdu text in READY_NOTE_TEXT.
   DUPLICATE_READY_NOTE_NAME: 'Yeh note pehle se list mein hai',
+  // Mahir 3.1 (D-1): a variant name, or a letter, used by another variant of the branch.
+  DUPLICATE_VARIANT_NAME: 'A variant with this name already exists',
+  DUPLICATE_VARIANT_LETTER: 'Another variant already has this letter',
 };
 
 /** Mahir 1.4 (mahir-1.4-waiter-covers-contract.md 5.5): the Counter's Roman Urdu messages of the waiter codes. */
@@ -164,6 +169,7 @@ const INACTIVE: Record<string, string> = {
   DEPARTMENT_INACTIVE: 'The chosen department is switched off. Choose an active department, or switch it on first.',
   MENU_CATEGORY_INACTIVE: 'The chosen category is switched off. Choose an active category, or switch it on first.',
   ADDON_GROUP_INACTIVE: 'An add-on group you chose is switched off. Choose active groups only, or switch it on first.',
+  MENU_VARIANT_INACTIVE: 'The chosen variant is switched off. Choose an active variant, or switch it on under Variants first.',
   MENU_SIZE_INACTIVE: 'A deal option you chose is a switched-off size (or its item is switched off). Choose an active one.',
   COUNTER_INACTIVE: 'This POS counter was switched off. Choose another counter for this device.',
   TABLE_INACTIVE: 'This table was switched off. Choose another table.',

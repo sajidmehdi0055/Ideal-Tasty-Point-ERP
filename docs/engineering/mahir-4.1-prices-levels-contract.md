@@ -1,6 +1,6 @@
 # Mahir parity slice 4.1 — Ingredient prices, average cost and stock levels
 
-Status: **Approved for build.** Owner OK on the design and "start" (member Anas, 2026-12-18 17:14 Asia/Karachi). Q-1 CONFIRMED weighted average (PKQ-109). Q-2..Q-8 not answered: the Master's recommended answers apply as DEFAULT (PKQ-103 rule); a later owner answer may change them.
+Status: **Approved for build.** Owner OK on the design and "start" (member Anas, 2026-12-18 17:14 Asia/Karachi). Q-1 CONFIRMED weighted average (PKQ-113). Q-2..Q-8 not answered: the Master's recommended answers apply as DEFAULT (PKQ-103 rule); a later owner answer may change them.
 Authority: owner decision 2026-12-17 (Mahir A-to-Z parity, ERP-ROADMAP 4a Phase 4 slice 4.1); INV-07, INV-12, INV-18 CONFIRMED; D-05, D-09 open (answered by Q-1..Q-4); ADR-0009 (receiving: rate per pack, factor snapshot, one entry two effects), ADR-0010 (PO: saved = ISSUED, no draft), ADR-0015 (permissions), ADR-0018 / ADR-0025 (below zero), ADR-0021 (speed, live < 1 s), ADR-0026 (branch on new tables); owner "code duplectae na krna".
 Module: Inventory (items, item categories, receiving, stock levels, reorder list). Integration: Identity (two permission codes), Notifications (one event), Phase 5 (cost read contract).
 Screen list: [docs/requirements/mahir-parity/4.1-prices-average-cost-levels.md](../requirements/mahir-parity/4.1-prices-average-cost-levels.md). Money: section 10.
@@ -35,7 +35,7 @@ Excluded: features/pos, kitchen-screen, recipes (other chats); batch / productio
 
 | # | Rule | Status | Source |
 |---|---|---|---|
-| D-1 | **Weighted average cost** per item, per base unit. Items are branch-scoped (`item_master.branch_id`), so "per item per branch" = per item; stock = all locations of the branch; branch stock includes goods in transit between locations | CONFIRMED (PKQ-109) | Q-1, D-05 |
+| D-1 | **Weighted average cost** per item, per base unit. Items are branch-scoped (`item_master.branch_id`), so "per item per branch" = per item; stock = all locations of the branch; branch stock includes goods in transit between locations | CONFIRMED (PKQ-113) | Q-1, D-05 |
 | D-2 | Recomputed **only by a goods receipt line**: new avg = round((old stock × old avg + pack_quantity × rate) ÷ new stock, 6); old stock ≤ 0 → new avg = line unit rate (pack_quantity × rate ÷ base_quantity). Transfers, sales, counts, adjustments, opening stock, production and standalone purchase records (no stock) do not change it. No receipt reversal exists today (`goods_receipt` is insert-only); 4.3 purchase return must define its cost effect | Q-1 DEFAULT; technical (no reversal) | Q-1, ADR-0009 |
 | D-3 | Old avg unknown (no cost yet) but old stock > 0: the **default price** if set, else the line unit rate | DEFAULT (Architect) — owner confirms with Q-3 | Q-3 |
 | D-4 | **Start** (migration): avg = last purchase record's rate ÷ pack factor (the receipt line's snapshot factor; for a standalone record the pack's current factor); a history row `START`. No purchase → "No price" until a default price is set (then the default price is shown, labelled "default") | Q-3 DEFAULT | Q-3 |

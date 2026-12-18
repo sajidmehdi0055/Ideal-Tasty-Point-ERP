@@ -45,7 +45,7 @@ export const PEOPLE = {
 export function line(overrides: Partial<RecipeLine> = {}): RecipeLine {
   return {
     line_no: 1, item_id: 'item-dough', item_code: 'WIP-001', item_name: 'Dough ball', item_type: 'WIP_SEMI_FINISHED', base_uom: 'PCS',
-    pack_variant_id: null, pack_label: null, quantity: '1.000000', conversion_factor: '1.000000', quantity_base: '1.000000',
+    pack_variant_id: null, pack_label: null, quantity: '1.000000', conversion_factor: '1.000000', quantity_base: '1.000000', order_types: null,
     ...overrides,
   };
 }

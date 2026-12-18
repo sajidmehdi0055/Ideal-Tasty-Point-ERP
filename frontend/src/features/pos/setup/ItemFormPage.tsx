@@ -37,6 +37,8 @@ import { ChangedElsewhereBar } from '../../../lib/changed-elsewhere-bar';
 import { plural } from '../../../lib/format';
 import { ErrorBanner, MenuStatusBadge, nameError, parseSortOrder, PosSetupScreen, UrduInput, UrduText, urduValue } from './shared';
 import { useMenuVersion } from './use-menu-version';
+import { AddSizeFromVariants } from './VariantPicker';
+import type { VariantRow } from '../types';
 
 /**
  * Item and deal form (docs/engineering/pos-1-contract.md 8.2): one page for
@@ -276,12 +278,15 @@ interface SizeDraft {
   name: string;
   nameUr: string;
   price: string;
+  /** Mahir 3.1 (D-3): the variant the name was copied from (sent as `variant_id`), or null for a typed name. */
+  variantId: string | null;
 }
 let sizeKey = 0;
-const newSize = (name = ''): SizeDraft => {
+const newSize = (name = '', nameUr = '', variantId: string | null = null): SizeDraft => {
   sizeKey += 1;
-  return { key: `size-${sizeKey}`, name, nameUr: '', price: '' };
+  return { key: `size-${sizeKey}`, name, nameUr, price: '', variantId };
 };
+const sizeFromVariant = (variant: VariantRow): SizeDraft => newSize(variant.name, variant.name_ur ?? '', variant.id);
 
 function CreateItemForm({ kind }: { kind: Kind }) {
   const can = useCan();
@@ -376,6 +381,7 @@ function CreateItemForm({ kind }: { kind: Kind }) {
                     name_ur: urduValue(size.nameUr),
                     price: normalizeMoney(size.price)!,
                     sort_order: index,
+                    ...(size.variantId ? { variant_id: size.variantId } : {}),
                   })),
                 }),
             addon_group_ids: groupIds,
@@ -432,6 +438,7 @@ function CreateItemForm({ kind }: { kind: Kind }) {
                     value={size.name}
                     onChange={event => setSizes(rows => rows.map(row => (row.key === size.key ? { ...row, name: event.target.value } : row)))}
                     error={sizeErrors[size.key]}
+                    hint={size.variantId ? 'From variants' : undefined}
                   />
                   <UrduInput
                     label={`Size ${index + 1} (Urdu)`}
@@ -453,10 +460,15 @@ function CreateItemForm({ kind }: { kind: Kind }) {
                 </div>
               ))}
               {priceError ? <ErrorBanner>{priceError}</ErrorBanner> : null}
-              <div>
+              <div className="flex flex-wrap items-start gap-2">
                 <Button size="sm" variant="secondary" disabled={sizes.length >= MAX_SIZES} onClick={() => setSizes(rows => [...rows, newSize()])}>
                   Add size
                 </Button>
+                <AddSizeFromVariants
+                  usedNames={sizes.map(size => size.name)}
+                  disabled={sizes.length >= MAX_SIZES}
+                  onPick={variant => setSizes(rows => [...rows, sizeFromVariant(variant)])}
+                />
               </div>
             </div>
           )}
@@ -761,16 +773,20 @@ const withSizePrice = (item: MenuItem, sizeId: string, price: string): MenuItem 
 
 function SizesSection({ item, canManage, canPrice, onSaved }: { item: MenuItem; canManage: boolean; canPrice: boolean; onSaved: OnSaved }) {
   const activeCount = item.sizes.filter(size => size.active).length;
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<VariantRow | 'free' | null>(null);
   return (
     <Section
       title="Sizes and prices"
       description={canPrice ? 'Each size saves on its own.' : 'Prices are read-only: changing them needs the price permission.'}
       actions={
         canManage && canPrice && !adding ? (
-          <Button size="sm" variant="secondary" onClick={() => setAdding(true)}>
-            Add size
-          </Button>
+          <div className="flex flex-wrap items-start justify-end gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setAdding('free')}>
+              Add size
+            </Button>
+            {/* Mahir 3.1 (D-3): a size whose names are copied from a variant. */}
+            <AddSizeFromVariants usedNames={item.sizes.map(size => size.name)} onPick={setAdding} />
+          </div>
         ) : undefined
       }
     >
@@ -787,7 +803,9 @@ function SizesSection({ item, canManage, canPrice, onSaved }: { item: MenuItem; 
           />
         ))}
       </div>
-      {adding ? <AddSizeRow item={item} onSaved={onSaved} onDone={() => setAdding(false)} /> : null}
+      {adding ? (
+        <AddSizeRow key={adding === 'free' ? 'free' : adding.id} item={item} variant={adding === 'free' ? null : adding} onSaved={onSaved} onDone={() => setAdding(null)} />
+      ) : null}
     </Section>
   );
 }
@@ -920,6 +938,7 @@ function SizeRow({
         <div className="flex flex-wrap items-center gap-2 pt-6">
           {size.active ? <Badge tone="success">Active</Badge> : <Badge>Off</Badge>}
           {size.used_in_deals > 0 ? <Badge tone="info">In {plural(size.used_in_deals, 'deal', 'deals')}</Badge> : null}
+          {size.variant_id ? <Badge tone="neutral">From variants</Badge> : null}
         </div>
       </div>
       {canManage || canPrice ? (
@@ -970,9 +989,10 @@ function SizeRow({
   );
 }
 
-function AddSizeRow({ item, onSaved, onDone }: { item: MenuItem; onSaved: OnSaved; onDone: () => void }) {
-  const [name, setName] = useState('');
-  const [nameUr, setNameUr] = useState('');
+function AddSizeRow({ item, variant, onSaved, onDone }: { item: MenuItem; variant: VariantRow | null; onSaved: OnSaved; onDone: () => void }) {
+  // Mahir 3.1 (D-3): from a variant the names are copied (and can still be changed); the size is linked to it.
+  const [name, setName] = useState(variant?.name ?? '');
+  const [nameUr, setNameUr] = useState(variant?.name_ur ?? '');
   const [price, setPrice] = useState('');
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
@@ -990,6 +1010,7 @@ function AddSizeRow({ item, onSaved, onDone }: { item: MenuItem; onSaved: OnSave
         name_ur: urduValue(nameUr),
         price: normalizeMoney(price)!,
         sort_order: item.sizes.length,
+        ...(variant ? { variant_id: variant.id } : {}),
       });
       onSaved(data, menuVersion);
       onDone();
@@ -1000,6 +1021,7 @@ function AddSizeRow({ item, onSaved, onDone }: { item: MenuItem; onSaved: OnSave
   }
   return (
     <div aria-label="New size" role="group" className="flex flex-col gap-2 rounded-control border border-line p-3">
+      {variant ? <p className="text-[12.5px] text-ink-muted">From the variant “{variant.name}” — enter its price.</p> : null}
       <div className="grid items-start gap-3 md:grid-cols-[1fr_1fr_150px]">
         <Input label="New size" required value={name} onChange={event => setName(event.target.value)} />
         <UrduInput label="New size (Urdu)" value={nameUr} onChange={event => setNameUr(event.target.value)} />

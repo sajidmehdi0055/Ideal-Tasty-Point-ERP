@@ -5,6 +5,7 @@ import { formatMoney } from '../money';
 import type { SellingItem, SellingMenu } from '../types';
 import { fromPrice } from './cart';
 import { Urdu } from './shared';
+import { CategoryColorMark } from '../category-colors';
 
 /**
  * Left and centre of the Counter (docs/engineering/pos-2-contract.md 11.2):
@@ -67,7 +68,11 @@ export function SellPanel({ menu, onPick }: { menu: SellingMenu; onPick: (item: 
                 }`}
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[17px] font-semibold leading-tight">{category.name}</span>
+                  {/* Mahir 3.1 (D-6): the category's colour as a small mark (none without a colour). */}
+                  <span className="flex items-center gap-2">
+                    <CategoryColorMark color={category.color} className="h-3 w-3" />
+                    <span className="block text-[17px] font-semibold leading-tight">{category.name}</span>
+                  </span>
                   <Urdu className="block text-[13px] font-normal">{category.name_ur}</Urdu>
                 </span>
                 <span className={`text-[16px] font-semibold tabular-nums ${selected ? '' : 'text-ink-secondary'}`}>{category.items.length}</span>

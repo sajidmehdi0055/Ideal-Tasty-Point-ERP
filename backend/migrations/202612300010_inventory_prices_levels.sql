@@ -1,6 +1,6 @@
 -- Up Migration
 -- Mahir parity slice 4.1, ingredient prices, weighted average cost and stock levels
--- (docs/engineering/mahir-4.1-prices-levels-contract.md 4; PKQ-109 CONFIRMED weighted average; Q-2..Q-8 DEFAULTs).
+-- (docs/engineering/mahir-4.1-prices-levels-contract.md 4; PKQ-113 CONFIRMED weighted average; Q-2..Q-8 DEFAULTs).
 -- Additive only; no existing row is rewritten (the new item_master columns start NULL).
 -- 1. item_category (+ audit): a branch list of item categories (D-12), switched off, never deleted.
 -- 2. item_master: one optional category, a default price and three stock levels (D-6), all optional.
