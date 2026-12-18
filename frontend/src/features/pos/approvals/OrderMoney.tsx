@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Badge, Button, Modal, useToast } from '../../../design-system/components';
 import { formatTime } from '../../../lib/format';
 import { getRefund, removeDiscount } from '../api';
-import { describePosError, unpaidPrintText } from '../messages';
+import { APPROVER_TEXT, describePosError, unpaidPrintText } from '../messages';
 import { formatMoney, formatRs, paisaOf } from '../money';
 import { RefundSlips } from '../pay/receipt/RefundSlip';
 import { type ApprovalRequest, type CancelInput, type Discount, type DiscountInput, type PosOrder, type PosStart } from '../types';
@@ -102,7 +102,7 @@ export function OrderMoney({
             <li key={discount.id} className={`flex flex-wrap items-center gap-2 ${discount.status === 'REMOVED' ? 'text-ink-muted line-through' : 'text-ink'}`}>
               <span className="min-w-0 flex-1">
                 Discount {discount.kind === 'PERCENT' ? `${formatMoney(discount.value)} %` : formatRs(discount.value)} {discount.line_label ? `· ${discount.line_label}` : 'on the order'} −{formatMoney(discount.counted_amount)} ·{' '}
-                {discount.reason} · {discount.approved_by_name ? `${discount.requested_by_name}, approved by ${discount.approved_by_name}` : discount.requested_by_name}
+                {discount.reason} · {discount.approved_by_name ? `${discount.requested_by_name}, approved by ${discount.approved_by_name}${discount.approval_request_number === null ? ` (${APPROVER_TEXT.counterLabel})` : ''}` : discount.requested_by_name}
                 {discount.status === 'REMOVED' ? ` · removed by ${discount.removed_by_name ?? ''}: ${discount.remove_reason ?? ''}` : ''}
               </span>
               {discount.status === 'ACTIVE' && unpaid && !waiting && can.discount ? (

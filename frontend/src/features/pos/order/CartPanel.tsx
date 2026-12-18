@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Button, FormField, Input, Select } from '../../../design-system/components';
+import { Badge, Button, FormField, Input, Select } from '../../../design-system/components';
 import { HistoryIcon, XIcon } from '../../../design-system/icons';
 import { formatMoney, formatRs, paisaOf, taxLineText, type BillFigures } from '../money';
 import { COUNTER_ORDER_TYPES, isDeliveryLike, offeredOrderTypes, ORDER_REFERENCE_MAX, ORDER_TYPE_COLOURS, orderHandle, paysFirst } from '../order-types';
@@ -8,7 +8,7 @@ import { addressCartFields, addressOption, AddressPopup } from './AddressPopup';
 import { CustomerHistoryPopup, CustomerStatsRow } from './CustomerHistory';
 import { CustomerQuickAdd, CustomerSearch, looksLikePhone } from './CustomerQuickAdd';
 import { ADDRESS_MAX, ENTRY_PROBLEM_TEXT, LINE_QUANTITY_MAX, type CustomerErrors, type CustomerFields, type EntryView } from './cart';
-import { HOLD_TEXT, PLACE_TEXT, REMARKS_TEXT } from '../messages';
+import { APPROVER_TEXT, HOLD_TEXT, PLACE_TEXT, REMARKS_TEXT } from '../messages';
 import { ORDER_TYPE_LABELS, orderLabel, Stepper, Urdu } from './shared';
 
 export type CartMode = { kind: 'NEW' } | { kind: 'ADD'; order: PosOrder };
@@ -176,8 +176,11 @@ export function CartPanel({
   payAndSend?: { blocked: string | null; onClick: () => void } | null;
   /** POS-4: the delivery areas and the chosen area's charge (new orders only). */
   delivery?: CartDelivery | null;
-  /** POS-5 (5.2, 14.1): the order discount of a new order, for a holder of `pos.discount.approve` (absent otherwise). */
-  discount?: { amount: string | null; label: string | null; onEdit: () => void } | null;
+  /**
+   * POS-5 (5.2, 14.1): the order discount of a new order, for a holder of `pos.discount.approve` or (Mahir 1.8 D-3,
+   * F-3) of `pos.discount.request` (absent otherwise). `approvalNeeded`: a Cashier's discount, approved at Send / Pay.
+   */
+  discount?: { amount: string | null; label: string | null; onEdit: () => void; approvalNeeded?: boolean } | null;
   /** Mahir 1.2: the saved customer, search, quick add, addresses and history. */
   customerBook: CustomerBook;
   /** A notice on the cart (e.g. what "Dobara order" left out), until dismissed. */
@@ -321,6 +324,11 @@ export function CartPanel({
             <span className="flex items-baseline gap-2" data-testid="cart-discount">
               <span>DISCOUNT{discountLine?.label ? ` ${discountLine.label}` : ''} (RS):</span>
               <span className="text-[16px] text-ink tabular-nums">{discountLine ? `−${formatMoney(discountLine.amount ?? '0.00')}` : '0'}</span>
+              {discountLine?.approvalNeeded ? (
+                <Badge tone="warning" dot className="self-center tracking-normal">
+                  <span data-testid="cart-discount-approval">{APPROVER_TEXT.cartBadge}</span>
+                </Badge>
+              ) : null}
             </span>
             <span className="flex min-w-0 flex-1 items-baseline justify-between gap-2 border-l border-line-strong pl-3.5">
               <span>SUB TOTAL</span>

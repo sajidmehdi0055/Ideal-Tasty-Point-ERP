@@ -378,7 +378,8 @@ export interface CreateOrderBody {
   expected_delivery_charge?: Money; // the area's charge as shown
   delivery_charge_change?: { delivery_charge: Money; reason: string }; // PKQ-41: lowered / removed in the cart
   /** POS-5 (pos-5-contract 5.2): an order discount by a holder of `pos.discount.approve` (Pay & Send / Send). */
-  discount?: { kind: 'AMOUNT' | 'PERCENT'; value: Money; reason: string; expected_amount: Money };
+  discount?: { kind: 'AMOUNT' | 'PERCENT'; value: Money; reason: string; expected_amount: Money;
+              approver?: ApproverInput };   // Mahir 1.8 (D-3): a Cashier's cart discount, approved at the counter at Send / Pay & Send
   /** Mahir 1.3 (contract 6.1): Reference / Token / Car no., 1 … 30 characters, any type; required for CAR_SERVICE. */
   order_reference?: string | null;
   /** Mahir 1.5 (5.2): the order's kitchen remark (every kitchen ticket) and bill remark (the bill only), ≤ 140 each; sent only when set. */
@@ -870,7 +871,8 @@ export interface Refund extends RefundBrief {
 
 /** Request bodies (also the request's `action`). */
 export interface DiscountInput { line_id: string | null; kind: 'AMOUNT' | 'PERCENT'; value: Money; reason: string; expected_amount: Money;
-                         printed_bill_ack?: boolean }   // direct only: "I know an unpaid bill was printed" (M-3)
+                         printed_bill_ack?: boolean;    // direct (and approved at the counter, Mahir 1.8 D-6): "I know an unpaid bill was printed" (M-3)
+                         approver?: ApproverInput }     // Mahir 1.8 (D-2): a Cashier's discount approved at the counter
 export interface CancelInput { scope: 'LINES' | 'ORDER'; lines?: { line_id: string; quantity: number }[];   // LINES: ITEM / DEAL lines, 1 … 50, distinct
                         reason: string; expected_amount: Money;
                         printed_bill_ack?: boolean;   // direct only: "I know an unpaid bill was printed" (re-check N-1)
@@ -1119,3 +1121,7 @@ export interface OrderHistoryEvent {
   details: Record<string, unknown>;
 }
 export interface OrderHistory { order_id: string; order_number: number; events: OrderHistoryEvent[]; server_time: string }
+
+// Mahir 1.8 (docs/engineering/mahir-1.8-discount-popup-contract.md 6): the Manager / Owner who approves a
+// Cashier's discount at the counter. The password is never stored (S-4): it lives only in the popup's field.
+export interface ApproverInput { username: string; password?: string }

@@ -5,10 +5,12 @@ import { ApiError } from '../../../lib/api-client';
 import { isNewer } from '../../../lib/live';
 import { newIdempotencyKey } from '../../stock/receiving/idempotency';
 import { getCreditRequest, getCustomer, getOrderBill, payAndSend, payOrder, withdrawCreditRequest } from '../api';
-import { describePosError } from '../messages';
+import { ApproverDialog } from '../approvals/ApproverDialog';
+import { cartDiscountSummary, type ApproverCredentials, type ApproverSummary } from '../approvals/use-approver-entry';
+import { describeApproverError, describePosError } from '../messages';
 import { orderHandle } from '../order-types';
 import { computeBill, formatMoney, formatPlain, formatRs, paisaOf, taxLineText, type BillFigures } from '../money';
-import { clearPendingSend, savePendingSend, type PendingPay } from '../order/send-store';
+import { clearPendingSend, savePendingSend, withoutApproverPassword, type PendingPay } from '../order/send-store';
 import { retryable, withTimeout } from '../order/send-utils';
 import type {
   Bill,
@@ -118,6 +120,11 @@ export interface PayDialogProps {
    * in credit-only mode. (PKQ-113 option 2 would add an 'AUTO' value that pays without the confirmation.)
    */
   quick?: 'CONFIRM' | undefined;
+  /**
+   * Mahir 1.8 (mahir-1.8-discount-popup-contract.md 2 D-3, 9 F-5): the cart carries a Cashier's discount: Pay (Pay &
+   * Send, Cash & Send) opens the approver popup and the payment is sent from it with `discount.approver`.
+   */
+  counterApproval?: ApproverSummary | undefined;
 }
 
 const CART_ERRORS = new Set([
@@ -217,6 +224,8 @@ export function PayDialog(props: PayDialogProps) {
   const [autoPrint, setAutoPrintState] = useState(autoPrintEnabled);
   const keyRef = useRef<{ key: string; body: string } | null>(null);
   const [adding, setAdding] = useState(false);
+  /** Mahir 1.8 (F-5): the Pay & Send waiting for the approver's password (never held here: only the user name). */
+  const [approverFor, setApproverFor] = useState<Extract<PendingPay, { kind: 'PAY_AND_SEND' }> | null>(null);
 
   const setParts = useCallback((update: (current: PartDraft[]) => PartDraft[]) => {
     setPartsState(update);
@@ -347,7 +356,7 @@ export function PayDialog(props: PayDialogProps) {
     return { ...base, key: keyRef.current.key };
   }
 
-  async function submit(pending: PendingPay) {
+  async function submit(pending: PendingPay, { fromApprover = false }: { fromApprover?: boolean } = {}) {
     setSending(true);
     setError(null);
     setNotice(null);
@@ -378,7 +387,15 @@ export function PayDialog(props: PayDialogProps) {
           failure instanceof ApiError && failure.code === 'TIMEOUT'
             ? failure.message
             : 'The payment did not reach the server (or its answer was lost). Retry sends the same payment again safely — it is never taken twice.';
-        setFailure({ message, pending });
+        // Mahir 1.8 (S-4): the payment kept for Retry has no password; the retry asks for it again (409 below).
+        setFailure({ message, pending: withoutApproverPassword(pending) });
+        return;
+      }
+      // Mahir 1.8 (F-1): an approver refusal stays in the popup (same key; the kept send has no password).
+      if (fromApprover && describeApproverError(failure) !== null) throw failure;
+      // Mahir 1.8 (F-5): a retry (or a reload's) without the password: the popup opens with the same key.
+      if (pending.kind === 'PAY_AND_SEND' && failure instanceof ApiError && failure.code === 'APPROVER_PASSWORD_REQUIRED' && pending.body.discount) {
+        setApproverFor(withoutApproverPassword(pending));
         return;
       }
       clearPendingSend();
@@ -514,7 +531,21 @@ export function PayDialog(props: PayDialogProps) {
     if (sending || !figures) return;
     if (creditMode && (!creditCustomer || offered.length === 0)) return;
     if (!overLimit && !check.valid) return;
-    void submit(buildPending(overLimit));
+    const pending = buildPending(overLimit);
+    // Mahir 1.8 (F-5): a Cashier's cart discount: the approver's password first, then the one call from the popup.
+    if (props.counterApproval && pending.kind === 'PAY_AND_SEND' && pending.body.discount) {
+      setApproverFor(pending);
+      return;
+    }
+    void submit(pending);
+  }
+
+  /** Mahir 1.8 (F-1, F-5): the approver typed his user name and password: Pay & Send with `discount.approver`. */
+  async function payApproved(credentials: ApproverCredentials) {
+    if (!approverFor?.body.discount) return;
+    const pending = { ...approverFor, body: { ...approverFor.body, discount: { ...approverFor.body.discount, approver: credentials } } };
+    await submit(pending, { fromApprover: true });
+    setApproverFor(null);
   }
 
   /** Pay by cash / card instead (the over-limit panel, the waiting and the rejected panels). */
@@ -763,34 +794,48 @@ export function PayDialog(props: PayDialogProps) {
   };
 
   return (
-    <Modal open size="medium" title={title} onClose={onClose} dismissible={!sending} footer={footer}>
-      <div className="flex flex-col gap-3" onKeyDown={onKeyDown} data-testid="pay-dialog" data-phase={state.phase}>
-        {notice ? (
-          <p role="status" className="rounded-control bg-info-50 px-3 py-2 text-[13px] font-medium text-info-700">
-            {notice}
-          </p>
-        ) : null}
-        {body}
-        {failure ? (
-          <div role="alert" className="flex flex-col gap-2 rounded-control border border-danger-50 bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
-            <span>{failure.message}</span>
-            <Button variant="danger" onClick={() => void submit(failure.pending)} loading={sending}>
-              Retry
-            </Button>
-          </div>
-        ) : null}
-        {error ? (
-          <p role="alert" className="rounded-control bg-danger-50 px-3 py-2 text-[13px] font-medium text-danger-700" data-testid="pay-error">
-            {error}
-          </p>
-        ) : null}
-        {state.phase === 'form' && !check.valid && check.blocked ? (
-          <p className="text-[12.5px] font-medium text-warning-700" data-testid="pay-blocked">
-            {check.blocked}
-          </p>
-        ) : null}
-      </div>
-    </Modal>
+    <>
+      <Modal open size="medium" title={title} onClose={onClose} dismissible={!sending && !approverFor} footer={footer}>
+        <div className="flex flex-col gap-3" onKeyDown={onKeyDown} data-testid="pay-dialog" data-phase={state.phase}>
+          {notice ? (
+            <p role="status" className="rounded-control bg-info-50 px-3 py-2 text-[13px] font-medium text-info-700">
+              {notice}
+            </p>
+          ) : null}
+          {body}
+          {failure ? (
+            <div role="alert" className="flex flex-col gap-2 rounded-control border border-danger-50 bg-danger-50 px-3 py-2 text-[13px] text-danger-700">
+              <span>{failure.message}</span>
+              <Button variant="danger" onClick={() => void submit(failure.pending)} loading={sending}>
+                Retry
+              </Button>
+            </div>
+          ) : null}
+          {error ? (
+            <p role="alert" className="rounded-control bg-danger-50 px-3 py-2 text-[13px] font-medium text-danger-700" data-testid="pay-error">
+              {error}
+            </p>
+          ) : null}
+          {state.phase === 'form' && !check.valid && check.blocked ? (
+            <p className="text-[12.5px] font-medium text-warning-700" data-testid="pay-blocked">
+              {check.blocked}
+            </p>
+          ) : null}
+        </div>
+      </Modal>
+      {approverFor?.body.discount ? (
+        <ApproverDialog
+          summary={{ ...(props.counterApproval ?? cartDiscountSummary(approverFor.body.discount, null)), newTotal: total }}
+          initialUsername={approverFor.body.discount.approver?.username ?? ''}
+          onSubmit={payApproved}
+          onClose={() => {
+            // Nothing was written with this key (no answer stored before the password): the kept payment goes.
+            clearPendingSend();
+            setApproverFor(null);
+          }}
+        />
+      ) : null}
+    </>
   );
 }
 
