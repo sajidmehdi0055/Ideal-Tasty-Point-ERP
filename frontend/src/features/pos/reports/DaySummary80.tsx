@@ -1,5 +1,6 @@
 import { formatTime, MONTHS } from '../../../lib/format';
-import { formatMoney, paisaOf } from '../money';
+import { BANK_TEXT } from '../messages';
+import { bankRowsOf, formatMoney, paisaOf, sumMoney } from '../money';
 import { ORDER_TYPE_LABELS } from '../order/shared';
 import { Lines, Row, S } from '../pay/receipt/Receipts';
 import type { DayReport } from '../types';
@@ -26,6 +27,7 @@ export function DaySummary80({ report, printedBy, printedAt, header = null, foot
   const { day, sales, money, actions, outstanding } = report;
   const total = sales.total;
   const totals = actions.totals;
+  const banks = bankRowsOf(money.by_method);
   return (
     <div style={S.page} data-testid="day-summary-80">
       <Lines text={header} title />
@@ -57,6 +59,13 @@ export function DaySummary80({ report, printedBy, printedAt, header = null, foot
       {money.by_method.map(method => (
         <Row key={method.method_id} left={method.method_name} right={`${m(method.received)} / -${m(method.refunded)} / ${m(method.net)}`} />
       ))}
+      {banks.length > 0 ? (
+        // Mahir 1.9 (F-9): the subtotal of the per-bank lines.
+        <Row
+          left={<strong>{BANK_TEXT.bankTotal}</strong>}
+          right={`${m(sumMoney(banks.map(row => row.received)))} / -${m(sumMoney(banks.map(row => row.refunded)))} / ${m(sumMoney(banks.map(row => row.net)))}`}
+        />
+      ) : null}
       {money.refunded_as_cash.map(entry => (
         <Row key={entry.method_name} left={`${entry.method_name} refunded as cash`} right={m(entry.amount)} />
       ))}

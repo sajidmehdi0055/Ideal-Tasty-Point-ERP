@@ -270,8 +270,9 @@ GRANT INSERT (id, branch_id, ticket_id, order_id, action, line_ids, actor_id, ac
 GRANT UPDATE (tax_mode, tax_rate, tax_label, receipt_header, receipt_footer) ON pos_setting TO :"runtime_role";
 GRANT SELECT ON pos_payment_method, pos_customer, pos_shift, pos_doc_counter, pos_bill, pos_payment, pos_cash_entry,
   pos_customer_ledger, pos_payment_request, pos_credit_request, pos_credit_collection TO :"runtime_role";
-GRANT INSERT (id, branch_id, name, kind, reference_required, sort_order, active, created_by),
-  UPDATE (name, reference_required, sort_order, active, updated_by) ON pos_payment_method TO :"runtime_role";
+GRANT INSERT (id, branch_id, name, kind, reference_required, sort_order, active, created_by, account_no),
+  UPDATE (name, reference_required, sort_order, active, updated_by, account_no) ON pos_payment_method TO :"runtime_role";
+-- Mahir 1.9 (202612310150_pos_bank_methods): account_no (BANK only) is written by pos.bill.setup; account_last4 is generated (no grant).
 GRANT INSERT (id, branch_id, name, phone, credit_allowed, credit_limit, note, active, created_by, customer_type, alt_phone, landline, email,
   date_of_birth, city, ntn, blacklisted),
   UPDATE (name, phone, credit_allowed, credit_limit, note, active, updated_by, customer_type, alt_phone, landline, email, date_of_birth, city,

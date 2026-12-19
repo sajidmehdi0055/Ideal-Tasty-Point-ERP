@@ -31,7 +31,7 @@ export function actionField(kind: 'DISCOUNT' | 'CANCEL' | 'REFUND', action: { ca
   if (kind === 'CANCEL') return ['lines'];
   return action.cancel?.lines !== undefined ? ['cancel', 'lines'] : ['parts'];
 }
-const PAY_KINDS = ['CASH', 'CARD', 'ONLINE', 'CREDIT'] as const;
+const PAY_KINDS = ['CASH', 'CARD', 'ONLINE', 'CREDIT', 'BANK'] as const;
 
 /* ---------- discounts (6.4) ---------- */
 

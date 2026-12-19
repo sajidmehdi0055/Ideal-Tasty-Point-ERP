@@ -7,7 +7,7 @@ import { newIdempotencyKey } from '../../stock/receiving/idempotency';
 import { getCreditRequest, getCustomer, getOrderBill, payAndSend, payOrder, withdrawCreditRequest } from '../api';
 import { ApproverDialog } from '../approvals/ApproverDialog';
 import { cartDiscountSummary, type ApproverCredentials, type ApproverSummary } from '../approvals/use-approver-entry';
-import { describeApproverError, describePosError } from '../messages';
+import { BANK_TEXT, describeApproverError, describePosError, maskedAccount } from '../messages';
 import { orderHandle } from '../order-types';
 import { computeBill, formatMoney, formatPlain, formatRs, paisaOf, taxLineText, type BillFigures } from '../money';
 import { clearPendingSend, savePendingSend, withoutApproverPassword, type PendingPay } from '../order/send-store';
@@ -28,6 +28,7 @@ import type {
 import { balanceText, CustomerPicker } from './CustomerPicker';
 import {
   addPart,
+  bankPlan,
   canAdd,
   checkPlan,
   CREDIT_NOTE_MAX,
@@ -118,8 +119,12 @@ export interface PayDialogProps {
    * Mahir 1.7 (F-6, D-7, PKQ-113 option 1): "Cash & Send" — a cart's dialog opens with one Cash part of the whole
    * bill and the amount given = the total, the focus on Pay; Enter (or a tap) confirms. Ignored for an order or
    * in credit-only mode. (PKQ-113 option 2 would add an 'AUTO' value that pays without the confirmation.)
+   *
+   * Mahir 1.9 (F-2, D-3): 'BANK' = "Pay in Bank" — a cart's dialog offers only the active BANK methods as tiles,
+   * one bank part of the whole bill (`bankPlan`, first bank by setup order chosen) and its reference; the button
+   * "Bank mein paid · Send" is the same `pay()`. Ignored for an order or in credit-only mode.
    */
-  quick?: 'CONFIRM' | undefined;
+  quick?: 'CONFIRM' | 'BANK' | undefined;
   /**
    * Mahir 1.8 (mahir-1.8-discount-popup-contract.md 2 D-3, 9 F-5): the cart carries a Cashier's discount: Pay (Pay &
    * Send, Cash & Send) opens the approver popup and the payment is sent from it with `discount.approver`.
@@ -147,12 +152,17 @@ export function PayDialog(props: PayDialogProps) {
   const creditMode = creditOnly !== null;
   // Mahir 1.7 (F-6): only a cart's Pay & Send, never credit-only.
   const quick = props.quick === 'CONFIRM' && props.target.kind === 'CART' && !creditMode;
+  // Mahir 1.9 (F-2): Pay in Bank, only a cart's Pay & Send, never credit-only.
+  const bankMode = props.quick === 'BANK' && props.target.kind === 'CART' && !creditMode;
   const offered = useMemo(
     () =>
       methods
-        .filter(method => method.active && (canCredit || method.kind !== 'CREDIT') && (!creditMode || method.kind === 'CREDIT'))
+        .filter(
+          method =>
+            method.active && (canCredit || method.kind !== 'CREDIT') && (!creditMode || method.kind === 'CREDIT') && (!bankMode || method.kind === 'BANK'),
+        )
         .sort((a, b) => kindOrder(a) - kindOrder(b) || a.sort_order - b.sort_order),
-    [methods, canCredit, creditMode],
+    [methods, canCredit, creditMode, bankMode],
   );
   // Mahir 1.3 (7.3): the credit customer of a credit-only bill (given by the Counter, or read once by id).
   const [creditCustomer, setCreditCustomer] = useState<CustomerRow | null>(creditOnly?.customer ?? null);
@@ -211,7 +221,15 @@ export function PayDialog(props: PayDialogProps) {
     return target.kind === 'CART' ? { phase: 'form' } : { phase: 'loading' };
   });
   const [parts, setPartsState] = useState<PartDraft[]>(() =>
-    !cartFigures ? [] : quick ? exactCashPlan(cartFigures.total, offered) : planFor(cartFigures.total, creditCustomer),
+    !cartFigures
+      ? []
+      : bankMode
+        ? offered[0]
+          ? bankPlan(cartFigures.total, offered[0])
+          : []
+        : quick
+          ? exactCashPlan(cartFigures.total, offered)
+          : planFor(cartFigures.total, creditCustomer),
   );
   const [partErrors, setPartErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
@@ -742,6 +760,36 @@ export function PayDialog(props: PayDialogProps) {
         </Button>
       </div>
     );
+  } else if (bankMode) {
+    // Mahir 1.9 (F-2): the compact Pay in Bank body; everything after `pay()` is the Pay & Send flow above.
+    title = BANK_TEXT.payInBank;
+    body = <BankForm figures={figures} parts={parts} offered={offered} total={total} partErrors={partErrors} onParts={setParts} />;
+    footer = (
+      <div className="flex w-full flex-wrap items-center justify-end gap-2">
+        <span className="mr-auto">
+          <Checkbox
+            label="Print receipt after payment"
+            checked={autoPrint}
+            onChange={checked => {
+              setAutoPrint(checked);
+              setAutoPrintState(checked);
+            }}
+          />
+        </span>
+        <Button variant="secondary" onClick={onClose} disabled={sending}>
+          {BANK_TEXT.cancel}
+        </Button>
+        <Button
+          onClick={() => pay()}
+          loading={sending && !failure}
+          disabled={!check.valid || failure !== null}
+          className="min-h-12 px-6 text-[16px]!"
+          aria-keyshortcuts="Enter"
+        >
+          {BANK_TEXT.confirm}
+        </Button>
+      </div>
+    );
   } else {
     body = (
       <PlanForm
@@ -1020,6 +1068,95 @@ function PlanForm({
   );
 }
 
+/** Mahir 1.9 (F-2): "Bank chunein" tiles (name + "A/c …1234") and the transaction / reference number. */
+function BankForm({
+  figures,
+  parts,
+  offered,
+  total,
+  partErrors,
+  onParts,
+}: {
+  figures: BillFigures | null;
+  parts: PartDraft[];
+  offered: PaymentMethod[];
+  total: Money;
+  partErrors: Record<string, string>;
+  onParts: (update: (current: PartDraft[]) => PartDraft[]) => void;
+}) {
+  const part = parts[0];
+  const problem = part ? (partErrors[part.key] ?? null) : null;
+  return (
+    <>
+      <Figures figures={figures} />
+      {offered.length === 0 ? (
+        <p role="alert" className="text-[13px] text-warning-700" data-testid="bank-none">
+          {BANK_TEXT.bankOff}
+        </p>
+      ) : (
+        <>
+          <span className="text-[14px] font-semibold text-ink" id="bank-choose">
+            {BANK_TEXT.chooseBank}
+          </span>
+          <div role="group" aria-labelledby="bank-choose" className="grid grid-cols-2 gap-2">
+            {offered.map(method => {
+              const chosen = part?.methodId === method.id;
+              const account = maskedAccount(method.account_last4);
+              return (
+                <button
+                  key={method.id}
+                  type="button"
+                  aria-pressed={chosen}
+                  onClick={() => onParts(() => bankPlan(total, method))}
+                  className={`flex min-h-12 flex-col items-start justify-center rounded-control border px-3 py-1.5 text-left text-[14px] font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus ${
+                    chosen ? 'border-action bg-action text-on-action' : 'border-line-strong bg-canvas text-ink hover:bg-canvas-hover'
+                  }`}
+                >
+                  <span>{method.name}</span>
+                  {account ? <span className="text-[11.5px] font-medium opacity-80">{account}</span> : null}
+                </button>
+              );
+            })}
+          </div>
+          {part ? (
+            <label className="flex flex-col gap-1 text-[13px] font-semibold text-ink">
+              <span>
+                {BANK_TEXT.reference}
+                {part.referenceRequired ? (
+                  <span className="ml-0.5 text-danger-600" data-testid="reference-required">
+                    *
+                  </span>
+                ) : (
+                  ' (optional)'
+                )}
+              </span>
+              <input
+                value={part.reference}
+                placeholder={BANK_TEXT.referencePlaceholder}
+                maxLength={REFERENCE_MAX + 5}
+                required={part.referenceRequired}
+                aria-required={part.referenceRequired}
+                aria-invalid={problem ? true : undefined}
+                autoFocus
+                data-autofocus=""
+                autoComplete="off"
+                onChange={event => {
+                  const reference = event.target.value;
+                  onParts(current => current.map(entry => (entry.key === part.key ? { ...entry, reference } : entry)));
+                }}
+                className={`h-12 w-full rounded-control border px-3 text-[15px] font-semibold text-ink outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-100 ${
+                  problem ? 'border-danger-600' : 'border-line-strong'
+                }`}
+              />
+              {problem ? <span className="font-medium text-danger-600">{problem}</span> : null}
+            </label>
+          ) : null}
+        </>
+      )}
+    </>
+  );
+}
+
 function PartRow({
   part,
   check,
@@ -1082,7 +1219,7 @@ function PartRow({
             />
           </label>
         ) : null}
-        {part.kind === 'CARD' || part.kind === 'ONLINE' ? (
+        {part.kind === 'CARD' || part.kind === 'ONLINE' || part.kind === 'BANK' ? (
           <label className="flex flex-col gap-1 text-xs font-semibold text-ink">
             <span>
               Reference{part.referenceRequired ? <span className="ml-0.5 text-danger-600" data-testid="reference-required">*</span> : ' (optional)'}

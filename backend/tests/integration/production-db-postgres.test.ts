@@ -51,7 +51,7 @@ const prd0 = async (c: PoolClient, item: string, quantity: string) => {
 
 describe(`migration ${MIGRATION}`, () => {
   it('upgrade with PRD-0 batches present: Down without 5.4 data restores PRD-0, Up again keeps the rows (mode null, FINALIZED); re-run no-op', async () => {
-    // Later slices (e.g. Mahir 3.5) are rolled back first so the Down below targets 5.4 itself.
+    // Later slices rolled back first, so the Down below is a Down of 5.4 itself.
     await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
     expect(await latest()).toBe(MIGRATION);
     expect(await asRuntime(c => prd0(c, f.dough.id, '7'))).toBeNull();
@@ -80,7 +80,7 @@ describe(`migration ${MIGRATION}`, () => {
     await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
     await expect(runAuthoritativeMigrateDown(url(), h.schema)).rejects.toMatchObject({ stderr: expect.stringContaining('Rollback of slice 5.4 refused') });
     expect(await latest()).toBe(MIGRATION);
-    // Later slices back (with the grants) before the API is used again.
+    // Later slices back up for the tests that follow.
     await runAuthoritativeMigrate(url(), h.schema);
     await applyRuntimeGrants(h.admin, h.role, h.schema);
   }, 60_000);

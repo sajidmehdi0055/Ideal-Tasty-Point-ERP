@@ -62,6 +62,14 @@ export function exactCashPlan(total: Money, methods: readonly PaymentMethod[]): 
   return initialPlan(total, methods).map(part => (part.kind === 'CASH' ? { ...part, tendered: formatPlain(paisaOf(total)) } : part));
 }
 
+/**
+ * Mahir 1.9 (F-1, D-3): the plan of "Pay in Bank" — one part of the chosen bank for the whole total (beside
+ * `exactCashPlan`). The reference is typed in the dialog; `checkPlan` requires it when the bank says so.
+ */
+export function bankPlan(total: Money, method: PaymentMethod): PartDraft[] {
+  return [draftOf(method, paisaOf(total), false)];
+}
+
 /** One method for the whole bill (the big method buttons). */
 export function singleMethodPlan(method: PaymentMethod, total: Money): PartDraft[] {
   if (paisaOf(total) === 0n) return [];
@@ -147,7 +155,7 @@ export function checkPlan(parts: readonly PartDraft[], total: Money): PlanCheck 
         change = partChange;
       }
     }
-    if ((part.kind === 'CARD' || part.kind === 'ONLINE') && part.referenceRequired && part.reference.trim() === '') {
+    if ((part.kind === 'CARD' || part.kind === 'ONLINE' || part.kind === 'BANK') && part.referenceRequired && part.reference.trim() === '') {
       problem ??= `${part.name} needs a reference.`;
     }
     if (part.reference.trim().length > REFERENCE_MAX) problem ??= `A reference has at most ${REFERENCE_MAX} characters.`;

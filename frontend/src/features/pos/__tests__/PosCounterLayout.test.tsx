@@ -162,7 +162,7 @@ describe('Mahir 1.1: the cart (Must 4–7)', () => {
     expect(within(cart()).getByRole('button', { name: 'Clear' })).toBeInTheDocument();
   });
 
-  it('does not show what later slices bring: Pay in Bank, Images (customer "+", history and stats came with 1.2; the reference with 1.3; the waiter on Dine-in with 1.4; Remarks with 1.5; Hold order with 1.6)', async () => {
+  it('does not show what later slices bring: Images (customer "+", history and stats came with 1.2; the reference with 1.3; the waiter on Dine-in with 1.4; Remarks with 1.5; Hold order with 1.6; Pay in Bank with 1.9)', async () => {
     stubCounterApi({ 'GET /api/pos/start': () => json(posStart({ can: { discount: 'DIRECT', cancel: 'DIRECT', refund: 'DIRECT' } })) });
     const { user } = await openCounter('MANAGER');
     await addPepsi(user);
@@ -172,7 +172,8 @@ describe('Mahir 1.1: the cart (Must 4–7)', () => {
       expect(within(cart()).getByRole('button', { name: 'Remarks' })).toBeInTheDocument();
       // Mahir 1.6: Hold order is in the cart's first row.
       expect(within(cart()).getByRole('button', { name: 'Hold order' })).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /pay in bank/i })).not.toBeInTheDocument();
+      // Mahir 1.9 (F-4): Pay in Bank is in the cart's last row on every type but Market Delivery.
+      expect(within(cart()).getByRole('button', { name: /pay in bank/i })).toBeInTheDocument();
       // Mahir 1.4: the waiter came with the Dine-in row (only on Dine-in).
       if (type === 'DINE_IN') expect(within(cart()).getByLabelText('Waiter')).toBeInTheDocument();
       else expect(screen.queryByLabelText(/waiter/i)).not.toBeInTheDocument();

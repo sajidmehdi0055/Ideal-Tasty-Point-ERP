@@ -5,7 +5,7 @@ import type { PosPaymentRepository, RetryKey } from '../application/payment-repo
 import type { CreateOrderInput } from '../domain/order-schemas.js';
 import type {
   AddressCreateInput, AddressPatchInput, BillSettingsInput, CollectionInput, CounterCustomerInput, CustomerLookupQuery, CreditRequestsQuery, CustomerCreateInput, CustomerPatchInput, CustomersQuery, LedgerQuery,
-  MethodPatchInput, PaymentInput, ShiftsQuery, UnpaidQuery,
+  MethodCreateInput, MethodPatchInput, PaymentInput, ShiftsQuery, UnpaidQuery,
 } from '../domain/pay-schemas.js';
 import { createMethod, listMethods, patchMethod, putBillSettings, readBillSettings } from './bill-settings-store.js';
 import { decideCreditRequest, getCreditRequest, listCreditRequests, withdrawCreditRequest } from './credit-request-store.js';
@@ -63,7 +63,7 @@ export class PgPosPaymentRepository implements PosPaymentRepository {
   billSettings(auth: AuthContext) { return readBillSettings(readerFor(this.pool), auth.branchId); }
   putBillSettings(input: BillSettingsInput, auth: AuthContext) { return putBillSettings(this.pool, auth, input); }
   methods(active: boolean | undefined, auth: AuthContext) { return listMethods(this.pool, auth.branchId, active); }
-  createMethod(input: { name: string; kind: string; reference_required: boolean; sort_order?: number | undefined }, auth: AuthContext) {
+  createMethod(input: MethodCreateInput, auth: AuthContext) {
     return createMethod(this.pool, auth, input);
   }
   patchMethod(id: string, patch: MethodPatchInput, auth: AuthContext) { return patchMethod(this.pool, auth, id, patch); }

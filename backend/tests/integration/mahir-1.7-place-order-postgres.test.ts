@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHarness, uniq } from './helpers/pos2-harness.js';
 import { ITEM, key, pos3, type Menu } from './helpers/pos3-fixtures.js';
 import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
+import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 
 /**
  * Mahir parity slice 1.7 on real PostgreSQL (docs/engineering/mahir-1.7-place-order-contract.md 3, 5, 9 "Server", 13):
@@ -344,8 +345,12 @@ describe('migration 202612300020 Down', () => {
     const error = await runAuthoritativeMigrateDown(process.env.TEST_DATABASE_URL!, h.schema).then(() => null, (e: Error) => e.message);
     expect(error).toMatch(refused);
     expect(await h.count(fn, [h.schema])).toBe(0);
+    // The API runs on the full schema (Mahir 1.9: the payment methods' account columns), so the later slices are applied again to pay.
+    await runAuthoritativeMigrate(process.env.TEST_DATABASE_URL!, h.schema);
+    await applyRuntimeGrants(h.admin, h.role, h.schema);
     const paid = await f.payLater('Cashier', created.json().id, f.payment('300.00', [f.credit('300.00', shop.id)]));
     expect(paid.statusCode).toBe(201);
+    await runAuthoritativeMigrateDownTo(process.env.TEST_DATABASE_URL!, h.schema, LAST);
     await runAuthoritativeMigrateDown(process.env.TEST_DATABASE_URL!, h.schema);
     expect(await h.count(fn, [h.schema])).toBe(1);
     await runAuthoritativeMigrate(process.env.TEST_DATABASE_URL!, h.schema);

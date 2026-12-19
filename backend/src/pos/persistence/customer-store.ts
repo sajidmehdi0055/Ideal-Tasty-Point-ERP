@@ -328,12 +328,12 @@ export async function collect(pool: Pool, auth: AuthContext, customerId: string,
     const issues: ReturnType<typeof issue>[] = [];
     if (!method) issues.push(issue(['method_id'], 'unknown payment method'));
     else {
-      if (method.kind === 'CREDIT') issues.push(issue(['method_id'], 'a collection is paid by cash, card or an online method'));
+      if (method.kind === 'CREDIT') issues.push(issue(['method_id'], 'a collection is paid by cash, card, an online method or a bank'));
       if (method.kind === 'CASH') {
         if (input.tendered === undefined) issues.push(issue(['tendered'], 'a cash collection needs the amount given (tendered)'));
         else if (paisa(input.tendered) < paisa(input.amount)) issues.push(issue(['tendered'], 'tendered must be at least the amount'));
         else if (paisa(input.tendered) > paisa(input.amount) + 10_000_000n) issues.push(issue(['tendered'], 'tendered is more than the amount + 100000'));
-        if ((input.reference ?? null) !== null) issues.push(issue(['reference'], 'only a card or online payment has a reference'));
+        if ((input.reference ?? null) !== null) issues.push(issue(['reference'], 'only a card, online or bank payment has a reference'));
       } else if (input.tendered !== undefined) issues.push(issue(['tendered'], 'only a cash collection has tendered'));
     }
     if (issues.length > 0) throw new z.ZodError(issues);

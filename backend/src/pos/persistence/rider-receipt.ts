@@ -156,9 +156,9 @@ export async function receiveFromRider(pool: Pool, auth: AuthContext, riderId: s
         issues.push(issue(path('method_id'), row.method_id === undefined ? 'the branch has no cash method' : 'unknown payment method'));
         return;
       }
-      if (method.kind === 'CREDIT') issues.push(issue(path('method_id'), 'a rider receipt is paid in cash, card or online, not on credit'));
+      if (method.kind === 'CREDIT') issues.push(issue(path('method_id'), 'a rider receipt is paid in cash, card, online or bank, not on credit'));
       const reference = row.reference ?? null;
-      if (method.kind === 'CASH' && reference !== null) issues.push(issue(path('reference'), 'only a card or online part has a reference'));
+      if (method.kind === 'CASH' && reference !== null) issues.push(issue(path('reference'), 'only a card, online or bank part has a reference'));
       planned.set(handover.id, { method, reference });
     });
     if (issues.length > 0) throw new z.ZodError(issues);

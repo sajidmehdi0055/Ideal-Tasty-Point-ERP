@@ -1,5 +1,26 @@
 # Handoff Archive
 
+## Mahir slice 3.4 food timing — fast-forwarded to main 12def28
+
+Date: 2026-12-19. Branch `feat/mahir-3-menu` (contract b478dba → backend 0e22f74 → frontend 317f840 → review fix → main merges 609a53b (5.5) and 12def28 (1.8, 5.2); migration renumbered 0070 → 0090 → 0110). Authority: ERP-ROADMAP 4a Phase 3; PKQ-109; PKQ-116. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310110_menu_food_timing.sql (sell_days / sell_from / sell_to on menu_category and menu_item, all-or-none CHECKs, column grants; Down refuses with data); domain/timing.ts (isWithinTiming), persistence/menu-timing.ts (shared SQL + Karachi clock); cart check in buildCart (create, add items, Pay & Send, draft send); setup routes take `timing`; selling menu carries the applying timing.
+- Frontend: features/pos/timing.ts (same rule), setup/timing-fields.tsx in category dialog / item form / deal wizard / edit page; Counter greyed tiles, override confirm, cart mark, 409 handling, repeat / draft re-check; ClockIcon.
+- `menu.availability` label (PKQ-116). Other slices' tests changed only for migration order (lists, LIMIT 20, 1.8 Down test rolls 3.4 back around each Down).
+
+## Verification and review
+
+Not money (decides whether an item may be sold, not its price): one combined QA + Security reviewer. PASS WITH NOTES on 317f840 (10 mutations killed; MINOR: Enter in search on a greyed item, fixed with a hint + test); re-check PASS WITH NOTES on 12def28: backend unit 1320, integration 1038, frontend 1808, typecheck / lint / build both sides, db:reference check up to date. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- No DB trigger re-checks timing (cart check only, like the 3.3 add-on rules).
+- Tiles change state up to ~59 s late (minute tick); the server decides at send.
+- Integration "whole day today" case could be flaky right at Karachi midnight.
+- Still open from 3.3: sum of group mins > 10 makes an item unsellable (refuse at save in a later 3.x slice).
+
 ## Mahir slice 1.8 discount popup with manager password — fast-forwarded to main f6d21c4
 
 Date: 2026-12-19. Branch `feat/mahir-1.8-discount-popup` (+ `feat/mahir-1.8-fe`): docs 4d18949 → backend d27346b → main merges 64bfe3d / 003bd37 / 187cd94 → frontend f750544, 09f8af1 → review fixes f997ead → main merge f6d21c4 (5.2). Migration renumbered 202612280010 → 310060 → 310090 → 310100. Authority: ERP-ROADMAP 4a Phase 1; PKQ-91; owner resumed Counter work "han kro" (Anas, 2026-12-19 01:26 PKT). Merge under AGENTS.md by the Master.
