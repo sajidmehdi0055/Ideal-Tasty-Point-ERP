@@ -177,7 +177,7 @@ export const PERMISSION_CATALOG: CatalogEntry[] = [
   entry('Riders and delivery', 'pos.delivery.handover', 'Hand delivery orders to a rider (and give him change from my shift)'),
   entry('Riders and delivery', 'pos.rider.receive', "Receive a rider's money for his orders (into my own shift)"),
   entry('Riders and delivery', 'pos.rider.alert', 'Get the "rider late" notification'),
-  entry('Riders and delivery', 'pos.delivery.charge.edit', 'Change or remove the delivery charge of one order (with a reason)'),
+  entry('Riders and delivery', 'pos.delivery.charge.edit', 'Change or remove the delivery charge of one order, or correct its area / address (with a reason)'),
   entry('Riders and delivery', 'pos.rider.writeoff', 'Write off what a rider never brought back (orders and change), with a reason'),
   entry('Riders and delivery', 'pos.writeoff.alert', 'Get the "rider written off" notification', true),
   entry('POS reports', 'pos.report.view', 'See and print the day-close report (sales, payments and cash, discounts / cancels / refunds, items, outstanding)'),

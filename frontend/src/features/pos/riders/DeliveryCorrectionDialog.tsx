@@ -40,6 +40,14 @@ function currentOf(order: PosOrder): Current | null {
   };
 }
 
+/** The values of a 409 DELIVERY_CHANGED (B4 details), with the area's name from the areas list or the one shown. */
+function changedOf(details: Record<string, unknown>, shown: Current, areas: readonly DeliveryArea[]): Current | null {
+  const { delivery_area_id: areaId, delivery_address: address, delivery_charge: charge } = details;
+  if (typeof areaId !== 'string' || typeof address !== 'string' || typeof charge !== 'string') return null;
+  const areaName = areas.find(area => area.id === areaId)?.name ?? (areaId === shown.areaId ? shown.areaName : '—');
+  return { areaId, areaName, address, charge, lowered: shown.lowered };
+}
+
 type Load = { status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; order: PosOrder };
 
 /**
@@ -135,12 +143,16 @@ export function DeliveryCorrectionDialog({
       const code = error instanceof ApiError ? error.code : '';
       const details = error instanceof ApiError ? (error.details ?? {}) : {};
       if (code === 'DELIVERY_CHANGED') {
-        // The current values are shown again (read once more); what the cashier chose stays.
+        // B4 sends the order's values now ({delivery_area_id, delivery_address, delivery_charge}); they are shown at
+        // once, then the order is read once more (area name, an earlier lowering). What the cashier chose stays.
         setProblem(describePosError(error));
+        const shownNow = changedOf(details, current, areas);
+        if (shownNow) setCurrent(shownNow);
         const fresh = await getOrder(orderId).catch(() => null);
         if (fresh) setCurrent(currentOf(fresh));
       } else if (code === 'DELIVERY_CHARGE_CHANGED') {
-        const now = typeof details.area_delivery_charge === 'string' ? details.area_delivery_charge : typeof details.delivery_charge === 'string' ? details.delivery_charge : null;
+        // B4 sends the new area's charge now as `delivery_charge` (with `delivery_area`).
+        const now = typeof details.delivery_charge === 'string' ? details.delivery_charge : null;
         if (now) setAreaCharges(map => new Map(map).set(areaId, now));
         setProblem(now ? T.areaChargeChanged(formatRs(now)) : describePosError(error));
       } else if (

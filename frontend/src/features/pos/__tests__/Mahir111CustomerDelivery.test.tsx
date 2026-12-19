@@ -18,7 +18,7 @@ import { RegisterBar } from '../pay/RegisterBar';
 import { HandoverDialog } from '../riders/HandoverDialog';
 import { correctable, planOptions } from '../riders/RiderAreaDialog';
 import type { CustomerAddress, CustomerRow, DeliveryCorrection, HandoverCandidate, PosOrder } from '../types';
-import { counterCustomer, createdOrder, menuHolder, POS2_MENU } from './pos2-fixtures';
+import { counterCustomer, createdOrder, menuHolder, POS2_MENU, ROW_KITCHEN } from './pos2-fixtures';
 import { customer, customerDetail, json, NO_TAX, payRoutes, payStart, shiftDetail } from './pos3-fixtures';
 import { ASLAM, DHA, deliveryOrder, GULBERG, IMRAN, ROW_DELIVERY, ROW_DELIVERY_2 } from './pos4-fixtures';
 
@@ -329,6 +329,63 @@ describe('F-4 / F-5: Rider aur area and the correction', () => {
     expect(screen.queryByRole('dialog', { name: T.riderAreaTitle })).toBeNull();
   });
 
+  it("In-kitchen delivery orders come from the board's rows (no extra read): plan saved, correction offered, other rows left out", async () => {
+    const kitchen = { ...ROW_DELIVERY_2, id: 'o12', order_number: 1046, token_no: 26, planned_rider_id: 'r2', live_version: '50' };
+    const inKitchen = [
+      kitchen,
+      { ...ROW_KITCHEN }, // takeaway
+      { ...ROW_DELIVERY_2, id: 'o13', order_type: 'MARKET_DELIVERY' as const }, // Market Delivery, not paid yet
+      { ...ROW_DELIVERY_2, id: 'o14', rider_id: 'r1', payment_state: 'WITH_RIDER' as const },
+      { ...ROW_DELIVERY_2, id: 'o15', payment_state: 'APPROVAL_PENDING' as const },
+      { ...ROW_DELIVERY_2, id: 'o16', payment_state: 'CANCELLED' as const },
+    ];
+    const api = riderRoutes({
+      'GET /api/pos/orders/handover-candidates': () => json([CAND_1]),
+      'PUT /api/pos/orders/o12/planned-rider': () => json({ ...kitchen, planned_rider_id: 'r1', live_version: '51' }),
+      'GET /api/pos/orders/o12': () => json(deliveryOrder({ id: 'o12', order_number: 1046, kitchen_status: 'IN_KITCHEN' })),
+    });
+    const user = userEvent.setup();
+    renderWithAuth(<RegisterBar delivery={{ ...delivery(), inKitchen }} />, { role: 'CASHIER' });
+    await user.click(within(bar()).getByRole('button', { name: T.riderAreaButton }));
+    const box = dialog(T.riderAreaTitle);
+    const row = await within(box).findByTestId('rider-area-row-o12');
+    expect(row).toHaveTextContent('In kitchen');
+    expect(row).toHaveTextContent('Sara');
+    expect(row).not.toHaveTextContent('Rs '); // the board row has no charge
+    expect(within(box).getByTestId('rider-area-row-o9')).toBeInTheDocument();
+    for (const id of ['o1', 'o13', 'o14', 'o15', 'o16']) expect(within(box).queryByTestId(`rider-area-row-${id}`)).toBeNull();
+    expect(api.calls('GET', '/api/pos/orders/handover-candidates')).toHaveLength(1);
+    const plan = within(row).getByRole('combobox');
+    expect(plan).toHaveValue('r2');
+    await user.selectOptions(plan, 'r1');
+    await user.click(within(box).getByRole('button', { name: T.save }));
+    expect(api.calls('PUT', '/api/pos/orders/o12/planned-rider')[0]!.body).toEqual({ rider_id: 'r1', expected_rider_id: 'r2' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: T.riderAreaTitle })).toBeNull());
+  });
+
+  it('an In-kitchen row offers the correction; the window reads the order', async () => {
+    const kitchen = { ...ROW_DELIVERY_2, id: 'o12', planned_rider_id: null };
+    const api = riderRoutes({
+      'GET /api/pos/orders/handover-candidates': () => json([]),
+      'GET /api/pos/orders/o12': () => json(deliveryOrder({ id: 'o12', kitchen_status: 'IN_KITCHEN' })),
+      'PUT /api/pos/orders/o12/planned-rider': () => apiError(409, 'PLANNED_RIDER_CHANGED', 'Changed', { planned_rider_id: 'r2' }),
+    });
+    const user = userEvent.setup();
+    renderWithAuth(<RegisterBar delivery={{ ...delivery(), inKitchen: [kitchen] }} />, { role: 'CASHIER' });
+    await user.click(within(bar()).getByRole('button', { name: T.riderAreaButton }));
+    const box = dialog(T.riderAreaTitle);
+    const row = await within(box).findByTestId('rider-area-row-o12');
+    // a stale plan on a board row shows the plan the server sent
+    await user.selectOptions(within(row).getByRole('combobox'), 'r1');
+    await user.click(within(box).getByRole('button', { name: T.save }));
+    expect(await within(row).findByRole('alert')).toHaveTextContent(T.planNow('Aslam'));
+    expect(within(row).getByRole('combobox')).toHaveValue('r2');
+    await user.click(within(row).getByRole('button', { name: T.fixDelivery }));
+    const fix = await screen.findByRole('dialog', { name: T.correctionTitle });
+    expect(await within(fix).findByTestId('correction-now')).toHaveTextContent('Gulberg');
+    expect(api.calls('GET', '/api/pos/orders/o12')).toHaveLength(1);
+  });
+
   it('the correction button: unpaid orders with an area and pos.delivery.charge.edit only', async () => {
     riderRoutes();
     const user = userEvent.setup();
@@ -389,10 +446,13 @@ describe('F-4 / F-5: Rider aur area and the correction', () => {
   });
 
   it('correction conflicts: DELIVERY_CHANGED re-reads the order; DELIVERY_CHARGE_CHANGED shows the area charge now; ORDER_ALREADY_PAID closes', async () => {
-    let answer: () => Response = () => apiError(409, 'DELIVERY_CHANGED', 'Changed');
-    let order = deliveryOrder();
+    let answer: () => Response = () =>
+      apiError(409, 'DELIVERY_CHANGED', 'Changed', { delivery_area_id: 'ar1', delivery_address: 'House 4, Street 9, Gulberg III', delivery_charge: '120.00' });
+    const order = deliveryOrder();
+    let reads = 0;
     const api = riderRoutes({
-      'GET /api/pos/orders/o9': () => json(order),
+      // the re-read after DELIVERY_CHANGED fails: the values shown come from the 409's details
+      'GET /api/pos/orders/o9': () => (reads++ === 0 ? json(order) : apiError(500, 'INTERNAL', 'Server down')),
       'PUT /api/pos/orders/o9/delivery': () => answer(),
     });
     const user = userEvent.setup();
@@ -403,13 +463,12 @@ describe('F-4 / F-5: Rider aur area and the correction', () => {
     await within(box).findByTestId('correction-now');
     await user.selectOptions(within(box).getByLabelText(/^Area/), 'ar2');
     await user.type(within(box).getByLabelText(/^Wajah \(zaroori\)/), 'Ghalat area');
-    order = deliveryOrder({ delivery_charge: '120.00' });
     await user.click(within(box).getByRole('button', { name: T.correctionSave }));
     expect(await within(box).findByRole('alert')).toHaveTextContent(T.correctionChanged);
     await waitFor(() => expect(within(box).getByTestId('correction-now')).toHaveTextContent('Rs 120'));
     expect(api.calls('GET', '/api/pos/orders/o9')).toHaveLength(2);
 
-    answer = () => apiError(409, 'DELIVERY_CHARGE_CHANGED', 'Changed', { area_delivery_charge: '250.00' });
+    answer = () => apiError(409, 'DELIVERY_CHARGE_CHANGED', 'Changed', { delivery_charge: '250.00', delivery_area: { ...DHA, delivery_charge: '250.00' } });
     await user.click(within(box).getByRole('button', { name: T.correctionSave }));
     expect(await within(box).findByText(T.areaChargeChanged('Rs 250'))).toBeInTheDocument();
     expect(within(box).getByTestId('correction-charge')).toHaveTextContent(T.newCharge('Rs 250'));
@@ -654,6 +713,7 @@ describe('1.11 units', () => {
     expect(correctable(CAND_1)).toBe(true);
     expect(correctable(CAND_PAID)).toBe(false);
     expect(correctable({ ...CAND_1, delivery_area_id: null })).toBe(false);
+    expect(correctable({ ...ROW_DELIVERY_2 })).toBe(true); // a board row: area not known, the window reads the order
     expect(correctable({ ...CAND_1, payment_state: 'APPROVAL_PENDING' })).toBe(false);
   });
 

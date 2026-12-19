@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Modal, Spinner, useToast } from '../../../design-system/components';
 import { ApiError } from '../../../lib/api-client';
 import { useCurrentUser } from '../../../lib/auth';
@@ -7,8 +7,9 @@ import { useLiveRows } from '../../../lib/live';
 import { listHandoverCandidates, setPlannedRider } from '../api';
 import { CUSTOMER_DELIVERY_TEXT as T, describePosError } from '../messages';
 import { formatRs } from '../money';
+import { riderCanTake } from '../order-types';
 import { KitchenStatusBadge, orderLabel } from '../order/shared';
-import type { DeliveryArea, HandoverCandidate, RiderRow } from '../types';
+import type { DeliveryArea, HandoverCandidate, PosOrderRow, RiderRow } from '../types';
 import { DeliveryCorrectionDialog } from './DeliveryCorrectionDialog';
 
 /** Live POS_ORDER rows re-read the list after this pause (the Dispatcher's pattern, ADR-0021: no page reload). */
@@ -26,15 +27,35 @@ export function planOptions(riders: readonly RiderRow[], plannedId: string | nul
   return options;
 }
 
-/** A correction is offered on an unpaid order with an area (not paid, no credit request waiting, not cancelled, D-11). */
+/**
+ * A correction is offered on an unpaid order not with a rider and not known to have no area (not paid, no credit
+ * request waiting, not cancelled, D-11). A board row (In kitchen) does not carry its area (`undefined`): the button
+ * shows and the correction window reads the order (an order without an area says so there, as B4 refuses it).
+ */
 export function correctable(row: HandoverCandidate): boolean {
-  return row.payment_state === 'UNPAID' && !row.rider_id && Boolean(row.delivery_area_id);
+  return row.payment_state === 'UNPAID' && !row.rider_id && row.delivery_area_id !== null;
+}
+
+/**
+ * The board's In-kitchen rows that belong in the list (B5 lists only Ready / Done): delivery orders a rider can take
+ * (Market Delivery once paid), not with a rider, no credit request waiting, not cancelled or written off — B5's filter.
+ */
+export function waitingInKitchen(rows: readonly PosOrderRow[]): HandoverCandidate[] {
+  return rows.filter(
+    row => row.kitchen_status === 'IN_KITCHEN' && riderCanTake(row.order_type, row.payment_state) && !row.rider_id && (row.payment_state === 'UNPAID' || row.payment_state === 'PAID'),
+  );
+}
+
+/** A row's change after a save, kept while its source row is still the version that was shown (`base`). */
+interface Override {
+  base: string;
+  change: Partial<HandoverCandidate>;
 }
 
 /**
  * Mahir 1.11 (docs/engineering/mahir-1.11-customer-delivery-contract.md 6 F-4; design `dRider`): "Rider aur area" —
- * the delivery orders not yet with a rider (B5 `GET /api/pos/orders/handover-candidates`, re-read on live POS_ORDER
- * rows), each with Order, "Customer · area", Khana, the **Rider tay** select (active riders + "Rider tay nahi"),
+ * the delivery orders not yet with a rider: Ready / Done from B5 (`GET /api/pos/orders/handover-candidates`, re-read on
+ * live POS_ORDER rows) and In kitchen from the board's live rows (`inKitchen`, no extra read), each with Order, "Customer · area", Khana, the **Rider tay** select (active riders + "Rider tay nahi"),
  * "Area / address theek karein" (F-5; with `pos.delivery.charge.edit`, unpaid orders only) and "Hand over" (the
  * existing hand-over dialog with the plan preselected). "Save karein" sends one B3 per changed row, one after another;
  * an error stays on its row (PLANNED_RIDER_CHANGED shows the new plan).
@@ -42,12 +63,15 @@ export function correctable(row: HandoverCandidate): boolean {
 export function RiderAreaDialog({
   riders,
   areas,
+  inKitchen = [],
   onHandOver,
   onClose,
 }: {
   /** The POS_RIDER rows (live). */
   riders: readonly RiderRow[];
   areas: readonly DeliveryArea[];
+  /** The board's In-kitchen rows (live POS_ORDER rows; carry the plan, not the area / address / charge). */
+  inKitchen?: readonly PosOrderRow[] | undefined;
   /** Opens the hand-over dialog for the row (absent: no Hand over button). */
   onHandOver?: ((row: HandoverCandidate) => void) | undefined;
   onClose: () => void;
@@ -92,11 +116,30 @@ export function RiderAreaDialog({
   );
   useLiveRows('POS_ORDER', { onData: refresh, onReset: refresh });
 
-  const rows = load.status === 'live' ? load.rows : [];
+  /** Changes made here (plan, correction) over the source rows until a newer version of the row arrives. */
+  const [overrides, setOverrides] = useState<ReadonlyMap<string, Override>>(new Map());
+  const rows = useMemo(() => {
+    if (load.status !== 'live') return [];
+    const fromServer = new Set(load.rows.map(row => row.id));
+    const merged = [...load.rows, ...waitingInKitchen(inKitchen).filter(row => !fromServer.has(row.id))].sort(
+      (a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id),
+    );
+    return merged.map(row => {
+      const override = overrides.get(row.id);
+      return override && override.base === row.live_version ? { ...row, ...override.change } : row;
+    });
+  }, [load, inKitchen, overrides]);
   const riderName = (riderId: string | null | undefined) => (riderId ? (riders.find(rider => rider.id === riderId)?.name ?? '—') : null);
 
-  function patchRow(orderId: string, change: Partial<HandoverCandidate>) {
-    setLoad(current => (current.status === 'live' ? { status: 'live', rows: current.rows.map(row => (row.id === orderId ? { ...row, ...change } : row)) } : current));
+  /** `row` is the shown row; an override never carries `live_version`, so the shown version is the source's. */
+  function patchRow(row: HandoverCandidate, change: Partial<HandoverCandidate>) {
+    const { live_version: _version, ...kept } = change;
+    void _version;
+    setOverrides(current => {
+      const before = current.get(row.id);
+      const base = row.live_version;
+      return new Map(current).set(row.id, { base, change: { ...(before?.base === base ? before.change : {}), ...kept } });
+    });
   }
 
   function forget(orderId: string) {
@@ -122,13 +165,13 @@ export function RiderAreaDialog({
       const riderId = edits.get(row.id) || null;
       try {
         const answer = await setPlannedRider(row.id, { rider_id: riderId, expected_rider_id: row.planned_rider_id ?? null });
-        patchRow(row.id, { ...answer });
+        patchRow(row, { ...answer });
         forget(row.id);
         saved += 1;
       } catch (error) {
         if (error instanceof ApiError && error.code === 'PLANNED_RIDER_CHANGED') {
           const now = typeof error.details?.planned_rider_id === 'string' ? error.details.planned_rider_id : null;
-          patchRow(row.id, { planned_rider_id: now });
+          patchRow(row, { planned_rider_id: now });
           forget(row.id);
           errors.set(row.id, `${describePosError(error)} ${T.planNow(riderName(now))}`);
         } else {
@@ -269,7 +312,7 @@ export function RiderAreaDialog({
           orderId={correcting.id}
           areas={areas}
           onSaved={result => {
-            patchRow(correcting.id, {
+            patchRow(correcting, {
               ...result.order,
               delivery_area_id: result.correction.new_area_id,
               delivery_area_name: result.correction.new_area_name,

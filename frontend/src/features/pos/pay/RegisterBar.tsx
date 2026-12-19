@@ -9,7 +9,7 @@ import { formatMoney, formatRs, paisaOf } from '../money';
 import { BlacklistDialog } from '../order/BlacklistDialog';
 import { CustomerAddressesDialog } from '../order/CustomerAddressesDialog';
 import { RiderAreaDialog } from '../riders/RiderAreaDialog';
-import type { DeliveryArea, HandoverCandidate, RiderRow, ShiftDetail } from '../types';
+import type { DeliveryArea, HandoverCandidate, PosOrderRow, RiderRow, ShiftDetail } from '../types';
 import { ExpenseListDialog } from './ExpenseListDialog';
 import { RegisterDetailDialog } from './RegisterDetailDialog';
 import { CashEntryDialog, type CorrectionTarget } from './shift-parts';
@@ -35,6 +35,8 @@ type Dialog =
 export interface RegisterBarDelivery {
   riders: readonly RiderRow[];
   areas: readonly DeliveryArea[];
+  /** The board's In-kitchen rows (live): Rider aur area lists their delivery orders too (B5 has Ready / Done only). */
+  inKitchen?: readonly PosOrderRow[] | undefined;
   onHandOver?: ((row: HandoverCandidate) => void) | undefined;
 }
 
@@ -203,6 +205,7 @@ export function RegisterBar({
         <RiderAreaDialog
           riders={delivery?.riders ?? []}
           areas={delivery?.areas ?? []}
+          inKitchen={delivery?.inKitchen}
           onHandOver={
             delivery?.onHandOver
               ? row => {

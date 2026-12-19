@@ -1256,7 +1256,7 @@ function PosScreen() {
       <RegisterBar
         refreshKey={`${startToken}|${myShift?.id ?? ''}|${board.unpaidCount}|${board.done.length}`}
         shiftOpen={myShift !== null}
-        delivery={{ riders: riders.rows, areas, onHandOver: canHandoverRider && canViewRiders ? row => setHandoverFor(row) : undefined }}
+        delivery={{ riders: riders.rows, areas, inKitchen: board.inKitchen, onHandOver: canHandoverRider && canViewRiders ? row => setHandoverFor(row) : undefined }}
       />
 
       {restored && !failure ? (
