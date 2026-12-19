@@ -551,7 +551,7 @@ GRANT INSERT (shelf_life_value, shelf_life_unit), UPDATE (shelf_life_value, shel
 GRANT SELECT, INSERT (id, branch_id, name, sort_order, active, created_by),
   UPDATE (name, sort_order, active, updated_by) ON pos_expense_head TO :"runtime_role";
 GRANT INSERT (expense_head_id, expense_head_name, handover_to, corrects_entry_id) ON pos_cash_entry TO :"runtime_role";
--- Mahir parity slice 4.2 (migration 202612310280_inventory_purchase_bill,
+-- Mahir parity slice 4.2 (migration 202612310300_inventory_purchase_bill,
 -- docs/engineering/mahir-4.2-purchase-bill-contract.md 4.6). Bills, their lines and files are insert-only
 -- (generated: balance, payment_status; stamped: created_at). The GR number counter grows by one. No UPDATE on the
 -- bill tables; no DELETE or TRUNCATE anywhere.

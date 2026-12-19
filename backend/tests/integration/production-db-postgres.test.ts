@@ -17,7 +17,7 @@ const h = createHarness('prd54db');
 let f: Awaited<ReturnType<typeof rcp1Fixtures>>;
 const url = () => process.env.TEST_DATABASE_URL!;
 const latest = async () => (await h.admin.query('SELECT name FROM pgmigrations ORDER BY run_on DESC, id DESC LIMIT 1')).rows[0].name as string;
-/** Later slices (e.g. 4.2's 202612310280) are rolled back first so that 5.4 is the newest. */
+/** Later slices (e.g. 4.2's 202612310300) are rolled back first so that 5.4 is the newest. */
 const downTo54 = () => runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
 const user = (name: string) => h.users[name]!.id;
 

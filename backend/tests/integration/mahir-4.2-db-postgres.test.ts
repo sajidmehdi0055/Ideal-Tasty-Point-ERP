@@ -15,7 +15,7 @@ import { PgGoodsReceiptRepository } from '../../src/inventory/persistence/pg-goo
  */
 const connectionString = process.env.TEST_DATABASE_URL!;
 if (!connectionString) throw new Error('TEST_DATABASE_URL is required for real PostgreSQL integration tests');
-const MIGRATION = '202612310280_inventory_purchase_bill';
+const MIGRATION = '202612310300_inventory_purchase_bill';
 const KG = 'a0000000-0000-4000-8000-000000000001';
 const TIN = 'a0000000-0000-4000-8000-000000000009';
 const GENERIC = 'b0000000-0000-4000-8000-000000000001';
