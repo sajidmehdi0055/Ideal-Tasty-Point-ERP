@@ -9,10 +9,11 @@ import { can, NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
 import { formatTime } from '../../../lib/format';
 import { downloadDayCsv, getBillSettings, getDayReport, listDays } from '../api';
 import { STAGE_TEXT } from '../approvals/parts';
-import { APPROVER_TEXT, BANK_TEXT, describePosError, unpaidPrintText } from '../messages';
+import { APPROVER_TEXT, BANK_TEXT, describePosError, TOP_BAR_TEXT, unpaidPrintText } from '../messages';
 import { bankRowsOf, formatMoney, paisaOf, sumMoney } from '../money';
 import { ORDER_TYPE_LABELS } from '../order/shared';
 import { PrintPortal, usePrintOnce } from '../pay/receipt/print';
+import { cashOutSplit } from '../pay/receipt/Receipts';
 import type { BillSettings, BusinessDay, DayReport, DayReportSection, DayReportStockLinks, Money, SalesRow } from '../types';
 import { DaySummary80, longDate } from './DaySummary80';
 
@@ -429,7 +430,24 @@ function ReportBody({ report, seesCustomers }: { report: DayReport; seesCustomer
             { key: 'float', label: 'Float', numeric: true, render: row => money(row.opening_float) },
             { key: 'sales', label: 'Cash sales', numeric: true, sort: row => num(row.cash_sales), render: row => money(row.cash_sales) },
             { key: 'coll', label: 'Collections', numeric: true, render: row => money(row.cash_collections) },
-            { key: 'in', label: 'In / out', numeric: true, render: row => `${money(row.cash_in)} / ${money(row.cash_out)}` },
+            // Mahir 1.10 (F-8, section 8): "In / out" split into Cash in, Expense, Handover, Other out (their sum = cash out).
+            { key: 'in', label: 'Cash in', numeric: true, render: row => money(row.cash_in) },
+            {
+              key: 'expense',
+              label: TOP_BAR_TEXT.expenseLine,
+              numeric: true,
+              render: row => {
+                const split = cashOutSplit(row);
+                return (
+                  <span>
+                    {money(split.expense)}
+                    {paisaOf(split.corrections) > 0n ? <span className="block text-[11.5px] text-ink-secondary">{TOP_BAR_TEXT.correctedSuffix(money(split.corrections))}</span> : null}
+                  </span>
+                );
+              },
+            },
+            { key: 'handover', label: 'Handover', numeric: true, render: row => money(cashOutSplit(row).handover) },
+            { key: 'other', label: 'Other out', numeric: true, render: row => money(cashOutSplit(row).other) },
             { key: 'rider', label: 'Rider change out / back', numeric: true, render: row => `${money(row.rider_change_out)} / ${money(row.rider_change_back)}` },
             { key: 'debt', label: 'Rider debt', numeric: true, render: row => money(row.rider_debt_received) },
             { key: 'refunds', label: 'Cash refunds', numeric: true, render: row => money(row.cash_refunds) },
@@ -459,6 +477,31 @@ function ReportBody({ report, seesCustomers }: { report: DayReport; seesCustomer
             },
           ]}
         />
+        {/* Mahir 1.10 (F-8, D-12): expenses per head (net of corrections) and cash handed over per receiver. */}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div data-testid="expenses-by-head">
+            <Sub>{TOP_BAR_TEXT.expensesByHead}</Sub>
+            <ul className="text-[13px] text-ink">
+              {(cash.expenses_by_head ?? []).length === 0 ? <li className="text-ink-muted">None.</li> : null}
+              {(cash.expenses_by_head ?? []).map(entry => (
+                <li key={entry.head_id}>
+                  {entry.head_name} {money(entry.net)} ({entry.count})
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div data-testid="handovers-by-receiver">
+            <Sub>{TOP_BAR_TEXT.handedOver}</Sub>
+            <ul className="text-[13px] text-ink">
+              {(cash.handovers_by_receiver ?? []).length === 0 ? <li className="text-ink-muted">None.</li> : null}
+              {(cash.handovers_by_receiver ?? []).map(entry => (
+                <li key={entry.user_id}>
+                  {entry.name} {money(entry.amount)} ({entry.count})
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
         <p className="text-[13.5px] text-ink" data-testid="cash-total">
           All drawers: expected <strong>{money(cash.cash_total.expected)}</strong> · counted <strong>{money(cash.cash_total.counted)}</strong> · difference{' '}
           <strong className={cash.cash_total.difference !== null && paisaOf(cash.cash_total.difference) !== 0n ? 'text-danger-700' : ''}>{money(cash.cash_total.difference)}</strong>

@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActiveStatusBadge, Badge, Button, Checkbox, ErrorState, Input, LoadingState, Modal, NoAccessState, PageIntro, useToast } from '../../../design-system/components';
 import { useCurrentUser } from '../../../lib/auth';
 import { can, NO_PERMISSION_MESSAGE } from '../../../lib/auth-types';
-import { createPaymentMethod, getBillSettings, listPaymentMethods, saveBillSettings, updatePaymentMethod } from '../api';
-import { accountNoError, BANK_TEXT, describePosError, maskedAccount } from '../messages';
+import { createExpenseHead, createPaymentMethod, getBillSettings, listExpenseHeads, listPaymentMethods, saveBillSettings, updateExpenseHead, updatePaymentMethod } from '../api';
+import { accountNoError, BANK_TEXT, describePosError, describeTopBarError, maskedAccount, TOP_BAR_TEXT } from '../messages';
 import { computeBill, fromPaisa, toPaisa } from '../money';
-import type { BillSettings, PaymentMethod, PaymentMethodPatch, Receipt, TaxSetting } from '../types';
+import type { BillSettings, ExpenseHead, ExpenseHeadPatch, PaymentMethod, PaymentMethodPatch, Receipt, TaxSetting } from '../types';
 import { BillReceipt } from './receipt/Receipts';
 
 /**
@@ -171,6 +171,8 @@ function BillingScreen() {
               </tbody>
             </table>
           </section>
+
+          <ExpenseHeadsSection />
 
           <section aria-label="Tax" className="flex flex-col gap-3 rounded-card border border-line bg-canvas px-4 py-3 shadow-card">
             <h2 className="text-[15px] font-bold text-ink">Tax</h2>
@@ -419,6 +421,162 @@ function MethodDialog({ method, onSaved, onClose }: { method: PaymentMethod | nu
             <Checkbox label="Active (offered on the pay dialog)" checked={active} onChange={setActive} />
           )
         ) : null}
+        {error ? (
+          <p role="alert" className="text-[13px] font-medium text-danger-700">
+            {error}
+          </p>
+        ) : null}
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * Mahir 1.10 (mahir-1.10-top-bar-contract.md 6.1, 9 F-5, D-3): the branch's expense heads, the payment-methods
+ * pattern — add, rename, reorder, switch off / on; never deleted (no delete button, no delete route). No starting list.
+ */
+function ExpenseHeadsSection() {
+  const toast = useToast();
+  const [load, setLoad] = useState<{ status: 'loading' } | { status: 'error'; message: string } | { status: 'live'; heads: ExpenseHead[] }>({ status: 'loading' });
+  const [token, setToken] = useState(0);
+  const [editing, setEditing] = useState<ExpenseHead | 'NEW' | null>(null);
+
+  useEffect(() => {
+    let ignore = false;
+    listExpenseHeads({ all: true }).then(
+      heads => {
+        if (!ignore) setLoad({ status: 'live', heads });
+      },
+      (failure: unknown) => {
+        if (!ignore) setLoad({ status: 'error', message: describeTopBarError(failure) });
+      },
+    );
+    return () => {
+      ignore = true;
+    };
+  }, [token]);
+
+  const heads = load.status === 'live' ? [...load.heads].sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name)) : [];
+  return (
+    <section aria-label={TOP_BAR_TEXT.headsSection} className="rounded-card border border-line bg-canvas shadow-card">
+      <div className="flex items-center justify-between px-4 pt-3">
+        <h2 className="text-[15px] font-bold text-ink">{TOP_BAR_TEXT.headsSection}</h2>
+        <Button size="sm" onClick={() => setEditing('NEW')} disabled={load.status !== 'live'}>
+          {TOP_BAR_TEXT.addHead}
+        </Button>
+      </div>
+      <p className="px-4 pt-1 text-[12.5px] text-ink-secondary">{TOP_BAR_TEXT.headsNote}</p>
+      {load.status === 'loading' ? (
+        <p className="px-4 py-3 text-[13px] text-ink-muted" role="status">
+          Loading expense heads…
+        </p>
+      ) : load.status === 'error' ? (
+        <p role="alert" className="flex flex-wrap items-center gap-2 px-4 py-3 text-[13px] font-medium text-danger-700">
+          {load.message}
+          <Button size="xs" variant="secondary" onClick={() => setToken(value => value + 1)}>
+            Try again
+          </Button>
+        </p>
+      ) : heads.length === 0 ? (
+        <p className="px-4 py-3 text-[13px] text-ink-muted">{TOP_BAR_TEXT.noHeadsYet}</p>
+      ) : (
+        <table className="mt-2 w-full text-[13.5px]" aria-label={TOP_BAR_TEXT.headsSection}>
+          <thead className="bg-canvas-muted text-left text-[12px] font-semibold text-ink-secondary">
+            <tr>
+              <th className="px-4 py-2">Name</th>
+              <th className="px-4 py-2 text-right">Order</th>
+              <th className="px-4 py-2">Status</th>
+              <th className="px-4 py-2" />
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {heads.map(head => (
+              <tr key={head.id} data-testid={`head-${head.id}`}>
+                <td className="px-4 py-2 font-semibold text-ink">{head.name}</td>
+                <td className="px-4 py-2 text-right tabular-nums">{head.sort_order}</td>
+                <td className="px-4 py-2">
+                  <ActiveStatusBadge active={head.active} />
+                </td>
+                <td className="px-4 py-2 text-right">
+                  <Button size="xs" variant="secondary" onClick={() => setEditing(head)} aria-label={TOP_BAR_TEXT.editHead(head.name)}>
+                    Edit
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {editing ? (
+        <HeadDialog
+          head={editing === 'NEW' ? null : editing}
+          onSaved={head => {
+            setLoad(current =>
+              current.status === 'live'
+                ? { status: 'live', heads: current.heads.some(entry => entry.id === head.id) ? current.heads.map(entry => (entry.id === head.id ? head : entry)) : [...current.heads, head] }
+                : current,
+            );
+            setEditing(null);
+            toast.success({ title: `${head.name} saved` });
+          }}
+          onClose={() => setEditing(null)}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+function HeadDialog({ head, onSaved, onClose }: { head: ExpenseHead | null; onSaved: (head: ExpenseHead) => void; onClose: () => void }) {
+  const [name, setName] = useState(head?.name ?? '');
+  const [sortOrder, setSortOrder] = useState(String(head?.sort_order ?? 0));
+  const [active, setActive] = useState(head?.active ?? true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const nameError = name.trim() === '' || name.trim().length > 40 ? TOP_BAR_TEXT.headNameError : undefined;
+  const orderError = !/^\d{1,4}$/.test(sortOrder.trim()) ? 'A number from 0 to 9999.' : undefined;
+
+  async function save() {
+    if (nameError || orderError) return;
+    setSaving(true);
+    setError(null);
+    try {
+      if (!head) onSaved(await createExpenseHead({ name: name.trim(), sort_order: Number(sortOrder) }));
+      else {
+        const patch: ExpenseHeadPatch = {};
+        if (name.trim() !== head.name) patch.name = name.trim();
+        if (Number(sortOrder) !== head.sort_order) patch.sort_order = Number(sortOrder);
+        if (active !== head.active) patch.active = active;
+        onSaved(Object.keys(patch).length === 0 ? head : await updateExpenseHead(head.id, patch));
+      }
+    } catch (failure) {
+      setError(describeTopBarError(failure));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      size="small"
+      title={head ? TOP_BAR_TEXT.editHead(head.name) : TOP_BAR_TEXT.addHead}
+      onClose={onClose}
+      dismissible={!saving}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button onClick={() => void save()} loading={saving} disabled={nameError !== undefined || orderError !== undefined}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <Input label={TOP_BAR_TEXT.headName} value={name} maxLength={45} onChange={event => setName(event.target.value)} error={name !== '' ? nameError : undefined} hint={TOP_BAR_TEXT.headNameHint} required autoFocus data-autofocus />
+        <Input label={TOP_BAR_TEXT.headOrder} value={sortOrder} inputMode="numeric" onChange={event => setSortOrder(event.target.value)} error={orderError} />
+        {head ? <Checkbox label={TOP_BAR_TEXT.headActive} checked={active} onChange={setActive} /> : null}
         {error ? (
           <p role="alert" className="text-[13px] font-medium text-danger-700">
             {error}

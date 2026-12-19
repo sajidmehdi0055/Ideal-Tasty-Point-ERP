@@ -39,7 +39,7 @@ const LEVELS: ItemLevels = {
 const ITEM: Item = {
   id: ID, item_code: 'ITM-000001', branch_id: 'branch-1', item_name: 'Ghee', primary_item_type: 'RAW_MATERIAL', base_uom: 'KG', brand: 'Generic / No Brand',
   needs_kitchen_approval: false, name_ur: null, category_id: CAT, category_name: 'Dairy', alert_qty: '20.000000', reorder_qty: '30.000000',
-  max_qty: '50.000000', default_price: '45.000000', active: true, created_at: '2026-12-18T00:00:00.000Z', updated_at: '2026-12-18T00:00:00.000Z',
+  max_qty: '50.000000', shelf_life_value: null, shelf_life_unit: null, default_price: '45.000000', active: true, created_at: '2026-12-18T00:00:00.000Z', updated_at: '2026-12-18T00:00:00.000Z',
 };
 const ROW: ReorderRow = {
   item_id: ID, item_code: 'ITM-000001', item_name: 'Ghee', base_uom: 'KG', category_name: 'Dairy', store_stock: '10.000000', alert_qty: '20.000000',

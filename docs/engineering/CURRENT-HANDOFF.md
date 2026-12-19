@@ -1,8 +1,8 @@
-# Current Handoff — Mahir slice 3.5 menu changes and undo — fast-forwarded to main 8722b59
+# Current Handoff — Mahir slice 3.6a bulk edit and menu check — fast-forwarded to main cc6f8d7
 
 ## Project status at a glance (read this first — no need to read old chats)
 
-_Updated by the Master after every merge. Last update: 2026-12-19 (Mahir slice 3.5 menu changes and undo, 8722b59)._
+_Updated by the Master after every merge. Last update: 2026-12-19 (Mahir slice 3.6a bulk edit and menu check, cc6f8d7)._
 
 **On main (done, pushed to GitHub):**
 - Platform: users, login, roles, per-user permissions; notifications (in-app + phone push); data import; demo data; local-server install scripts; nightly backup + restore test; laptop test copy (`deploy/laptop-test`, `Run-Laptop-Test.cmd` on the owner's laptop).
@@ -53,10 +53,13 @@ _Updated by the Master after every merge. Last update: 2026-12-19 (Mahir slice 3
 
 - Phase 2 follow-up (1b25b57, 2026-12-19, docs + test only): owner answers of the order lists recorded as PKQ-130 (export CSV + Print/PDF), PKQ-131 (Edit order only before payment), PKQ-132 (Mark as unpaid not built: refund + new order), PKQ-133 (Delivered button); ERP-ROADMAP 4a Phase 2 marked Done; flaky regex checks in pos-approvals-postgres.test.ts anchored. Combined review PASS. PKQ-124..129 left free (PKQ-123 used on the unmerged menu branch).
 - **Mahir slice 3.5 menu changes and undo** (8722b59, 2026-12-19; PKQ-109 design OK; PKQ-123 CONFIRMED "Owner aur Manager"): Menu setup → "Menu changes" tab (menu.manage or menu.price; price rows only with menu.price): who changed what, old → new, filters (≤31 days, who, type, search), Load more. Undo writes the old value back as a NEW change through the existing write paths (now shared functions), with undo_of, menu version raised first; refused if the record changed again since (MENU_CHANGED_SINCE), for creations / imports / bulk / deal parts / availability (MENU_CHANGE_NOT_UNDOABLE) and when the old value fails today's rules; price undo needs menu.price, department undo also pos.setup (+ location.view for its store link) via one shared rule (pos-permissions.ts setupEditPermissions / undoPermissions); orders keep their own price. Migration 202612310160 (undo_of columns; Down refuses once undo rows exist; SELECT on menu_audit). Contract docs/engineering/mahir-3.5-menu-changes-undo-contract.md.
+- **Mahir slice 5.6 expiry labels** (761a315, 2026-12-19; PKQ-112: label behind a setting, default OFF): new Inventory settings (inventory_setting per branch + append-only inventory_setting_audit; Catalog settings → "Labels"; `item.edit` switches it, view with production.batch.view or item.edit); shelf life on items (1–720 hours or 1–365 days, item form); when ON, a finalized, not-reversed production shows "Label print" (0–20 copies per output) printed on the receipt printer through the existing PrintPortal: item, Urdu name, made at, use before (made at + current shelf life, "—" if none), PB- number, quantity, location; no price or cost. Also two 5.4 tests (no cost on output 2+ without purchase.view; DB refuses shares 70 + 29). Migration 202612310200. Contract docs/engineering/mahir-5.6-expiry-label-contract.md.
+- **Mahir slice 1.10 top bar** (2f34f2c, 2026-12-19; PKQ-126..129 CONFIRMED (a), owner "1 a. 2 a. 3a.4a"): a register strip under the Counter header (cashier, shift, drawer cash) with **+ Add Expense**, **Expense List**, **Cash Handover**, **Register Detail**. Expense = CASH_OUT with an expense head (new pos_expense_head list, Owner / Manager via `pos.bill.setup`, switched off never deleted) from the recorder's own open shift (Cashier, Manager, Owner); no approval; no photo. Wrong expense = opposite Cash in naming it (once, full amount, same open shift). Expense List: cashier own shifts, Manager / Owner all; filters day / head / cashier; totals; print. Cash Handover = CASH_OUT to a named Manager / Owner who confirms on the spot with user name + password (reuses the 1.8 verifyApprover: uniform 403 / 423 / 429, throttle, password never stored). Register Detail = shift figures popup. Shift close, day report, CSV and 80 mm summary split cash out into Expense, Cash handover, Other, plus per head / per receiver. Drawer limit unchanged. Migration 202612310230. Contract docs/engineering/mahir-1.10-top-bar-contract.md.
+- **Mahir slice 3.6a bulk edit and menu check** (cc6f8d7, 2026-12-19; PKQ-109 design OK; money: two reviewers): Menu setup tab "Bulk edit" (menu.manage; price cells menu.price): grid of items × sizes (code, name, Urdu, category, department, price, on / off), filters, yellow changed cells, one Save = one transaction + one menu version through the shared writers, expected old values (409 MENU_BULK_CHANGED, nothing saved), one BULK_EDIT audit row (not undoable) + normal price-history rows (undoable one by one in 3.5); bulk % / Rs price change with preview and rounding to 5 / 10 (half up). "Menu check" panel: missing code / Urdu name, same Urdu name twice, extra spaces (Tidy spaces fix), items without recipe (from RCP-1). "Code bharo" not built: owner card PKQ-134 (code format) open. Migration 202612310250. Contract docs/engineering/mahir-3.6a-bulk-edit-menu-check-contract.md.
 
 **Built, in final review / waiting to merge:** nothing.
 
-**Next (parallel chats, no fixed limit — PKQ-106, 2026-12-18; order = ERP-ROADMAP section 4a):** threads running: Counter (Phase 1: 1.1–1.9 done; next 1.10 top bar: Add Expense, Expense List, Cash Handover, Register Detail; then 1.11), Order lists (Phase 2 done: 2.2–2.8; small follow-ups only), Menu (Phase 3: 3.1–3.5 and 3.3a done; next 3.6 bulk edit / price groups, 3.7 export / import; 3.8 QR after the trial), Stock and purchase (Phase 4: 4.1 done; next 4.2 purchase bill), Recipes and wastage (Phase 5: 5.1–5.5 done; next 5.6 expiry label setting, default OFF); held: Phases 6–12.
+**Next (parallel chats, no fixed limit — PKQ-106, 2026-12-18; order = ERP-ROADMAP section 4a):** threads running: Counter (Phase 1: 1.1–1.10 done; next 1.11 blacklist customer, delivery addresses, assign rider & area), Order lists (Phase 2 done: 2.2–2.8; small follow-ups only), Menu (Phase 3: 3.1–3.5, 3.3a, 3.6a done; 3.7 export / import in review; next 3.6b price groups; 3.8 QR after the trial), Stock and purchase (Phase 4: 4.1 done; next 4.2 purchase bill), Recipes and wastage (Phase 5 done: 5.1–5.6); held: Phases 6–12.
 0. Phase 0 done: AGENTS.md parity bullet merged (2eb03fe, owner approved 2026-12-17 "Haan, dono daal do"; reviewer PASS); owner pastes the new project-instructions text himself (given in thread "Redesign cashier POS screen"); project instructions updated; owner said "kam shoror kro" (coding started). Baseline on b0098f2: backend 1854/1855 (flaky: pos-approvals-postgres.test.ts:173 regex /1200|price/ matches a random UUID; fix with word boundaries), frontend 1403.
 1. Phase 1 POS and Counter: 1.1–1.6 done; next 1.7 Place Order, Place & Print, Quick Order, then 1.8–1.11 ( continues PKQ-87 Parts 2–4: Hold → 1.6, Pay in Bank → 1.9, discount → 1.8). Each slice: Mahir screen list → design artifact → owner OK → contract → build.
 2. Phase 2 order lists and KDS: 2.1 done; next 2.2 Cancelled and type-wise lists → Phase 4 stock/purchase → Phase 5 recipe/production/wastage → installation and store trial (PKQ-88) → Phases 3, 6–12.
@@ -75,43 +78,41 @@ _Updated by the Master after every merge. Last update: 2026-12-19 (Mahir slice 3
 
 ---
 
-Date: 2026-12-19. Branch `feat/mahir-3-menu` (backend deca72e → frontend 15addf8 → security fixes 397d2b9 → PKQ-123 + renumbers → main merges 29a5c29 (5.4), b531e66 (1.9), 8722b59 (Phase 2 docs); migration renumbered 0140 → 0150 → 0160). Authority: ERP-ROADMAP 4a Phase 3; PKQ-109; PKQ-123. Merge under AGENTS.md by the Master.
+Date: 2026-12-19. Branch `feat/mahir-3-menu` (build 0c79604 → review fixes → renumber 0180 → 0250 → main merge cc6f8d7 (5.6, 1.10)). Authority: ERP-ROADMAP 4a Phase 3; PKQ-109. Merge under AGENTS.md by the Master.
 
 ## What
 
-- Backend: GET /api/pos/menu/changes, POST /api/pos/menu/changes/:source/:id/undo (menu-change-store.ts, menu-service.ts); existing write bodies moved into shared writers (item-store, setup-store, addon-store, price-store) with optional undoOf; shared setupEditPermissions / undoPermissions (SetupService uses it too, same rights as before); migration 202612310160_menu_change_undo.sql + grants.
-- Frontend: setup/MenuChangesPage.tsx (tab "Menu changes"), Changes link on the item edit page, shared features/pos/time-range.ts (Done orders now uses it).
-- Other slices' tests changed only for migration order (lists, LIMIT 23; 5.4 and 1.9 Down tests roll 3.5 back first).
+- Backend: GET / POST /api/pos/menu/bulk, GET /api/pos/menu/check (bulk-store.ts, domain/bulk-edit.ts); writeItemUpdate / writeSizeUpdate take `audit` (bulk passes false and writes one BULK_EDIT row); 3.5 changed-since also counts later bulk saves; migration 202612310250_menu_bulk_edit.sql (menu_audit checks accept BULK_EDIT; Down refuses with such rows).
+- Frontend: setup/BulkEditPage.tsx, MenuCheckPanel.tsx, bulk-price.ts (paisa maths).
 
 ## Verification and review
 
-Price undo changes a selling price → money rules: separate QA (PASS WITH NOTES, 8 mutations killed) and Security (FAIL: MAJOR department undo without pos.setup; MINOR price undo without price schema; MINOR 404/403 order) on 15addf8 → fixed 397d2b9 → combined re-checks PASS WITH NOTES on 29a5c29 (7 mutations killed) and b531e66 (backend unit 1348, integration 1076, frontend 1862, db:reference check); docs-only merge 8722b59 checked by a reviewer, its one changed test file (pos-approvals word-boundary fix from main) run: 17/17. Reviewers are Claude agents like the implementers.
+Separate QA (PASS WITH NOTES; 4 parallel saves → one 200 + three 409; 14 mutations killed) and Security (PASS WITH NOTES) on 0c79604; fixes (menu.price before body parse; one exact half-up rounding) → combined re-check PASS WITH NOTES on cc6f8d7: backend unit 1371, integration 1118, frontend 1923, db:reference check. Reviewers are Claude agents like the implementers.
 
 ## Notes / later
 
-- Department undo needs menu.manage on top of pos.setup (stricter than its edit route; Owner / Manager hold both by default).
-- "Kis ne" filter lists only people seen in loaded rows (no staff list endpoint).
-- No route-level test for VARIANT edit refusing pos.setup without menu.manage (unit test covers it).
-- Still open from 3.3: sum of group mins > 10 makes an item unsellable.
+- "Code bharo" waits for the owner (PKQ-134 card: code format).
+- Names / on-off changed in the grid cannot be undone one by one (one BULK row); swapping two names or codes in one save needs two saves.
+- Audit `tool` label is client-chosen (audit text only).
 
-## Previous handoff — Mahir slice 1.9 Pay in Bank and banks list — fast-forwarded to main 0c1ce46
+## Previous handoff — Mahir slice 1.10 top bar (expense, expense list, cash handover, register detail) — fast-forwarded to main 2f34f2c
 
-Date: 2026-12-19. Branch `feat/mahir-1.9-pay-in-bank` (+ `feat/mahir-1.9-fe`): contract 31b0540 → backend c738aef, frontend c3bf44d → main merges fe61484 (3.4), 6a78c55 (5.4) → review MINORs 7519fb3 → PKQ-117 docs 0bd0ba9, 0c1ce46. Migration renumbered 202612310110 → 0120 → 0150; owner question renumbered PKQ-116 → PKQ-117. Authority: ERP-ROADMAP 4a Phase 1; owner "haan kr do" (Anas, 2026-12-19 09:36 PKT) to start 1.9; PKQ-117 skipped → DEFAULT. Merge under AGENTS.md by the Master.
+Date: 2026-12-19. Branch `feat/mahir-1.10-top-bar` (+ `feat/mahir-1.10-fe`): screen list 48c9681 → PKQ rows 258db5a → contract 578e7ee → backend da94e35, frontend e75b82e → owner answers d3e097b → main merges f922eb4 (3.5), 5ce4e8c (5.6) → review notes 5b5ee56 → renumber 2f34f2c. Migration renumbered 0180 → 0190 → 0210 → 0230. Authority: ERP-ROADMAP 4a Phase 1; owner "haan kr do" / start remaining work (2026-12-19); PKQ-126..129 CONFIRMED (a); design added to the Counter design artifact (https://claude.ai/artifact/EETs8edFVSShANteTYwFgJ). Merge under AGENTS.md by the Master.
 
 ## What
 
-- Backend: migration 202612310150_pos_bank_methods.sql (widens kind lists on pos_payment_method, pos_payment, pos_credit_collection, pos_refund_part; account_no + generated account_last4; rebuilt reference / refund checks; Down refuses with a bank method), runtime-grants account_no, BillSettingsService forCaller masking, bill / refund / report / rider / customer stores.
-- Frontend: PayDialog quick 'BANK', bankPlan, CartPanel Pay in Bank button, F8, BillingSetupPage bank kind + account number, RefundDialog, day report / 80 mm summary / shift "Bank (total)", money.ts sumMoney / bankRowsOf, messages BANK_TEXT.
-- Tests in other slices' files for the migration order (item, uom-brand-pack, pos5-migration, pos6-db, 1.7, 1.8 upgrade, production-db).
+- Backend: migration 202612310230_pos_expenses_handover.sql (pos_expense_head; pos_cash_entry expense_head_id / name copy, handover_to, corrects_entry_id; CHECK rewrite only lets a handover skip the reason; trigger pos_cash_entry_top_bar_guard; EXPENSE_HEAD audit; Down refuses with 1.10 data), runtime grants, expense-heads routes, widened cash-entries route, GET /api/pos/expenses, CASH_OUT_SPLIT_SQL / expenseByHeadSql, verifyApprover purpose CASH_HANDOVER (pos.shift.manage), pos.bill.setup description.
+- Frontend: RegisterBar, ExpenseListDialog, RegisterDetailDialog, CashEntryDialog purpose prop, ApproverFields heading / note, use-approver-entry describe, Billing setup expense heads, shift / day report / 80 mm split (cashOutSplit), api.ts clients, messages TOP_BAR_TEXT.
+- Tests in other slices' files for the migration order (item, uom-brand-pack, pos5-migration, pos6-db, 1.8 403 text, 1.9 upgrade, 3.5, 5.6 inventory-settings, pos-name-key index count).
 
 ## Verification and review
 
-Node 24, throwaway PostgreSQL 16. Money: separate QA PASS WITH NOTES (fe61484: integration 1050, frontend 1835; own probes; 3 mutations survived → MINORs) and Security PASS WITH NOTES (fe61484). Fixes 7519fb3; combined re-check PASS on 6a78c55 (backend unit 1338, integration 1057 in 84 files, frontend 1843, typecheck / lint / build both sides). Docs-only PKQ-117 commits re-checked by one reviewer (PASS). Reviewers are Claude agents like the implementers.
+Node 24, throwaway PostgreSQL 16. Money: separate QA PASS WITH NOTES (f922eb4: backend unit 1357, integration 1096, frontend 1886; 9 own probes incl. parallel drawer / correction races; mutations) and Security PASS WITH NOTES (f922eb4). Notes fixed 5b5ee56; combined re-check PASS WITH NOTES on 2f34f2c: backend unit 1364, integration 1107 (88 files), frontend 1912, typecheck / lint / build both sides. Reviewers are Claude agents like the implementers.
 
 ## Notes / later
 
-- MINOR (docs): docs/requirements/mahir-parity/1.9-pay-in-bank.md line 7 still says "while it waits"; drop it next time the file is touched.
-- NOTE: GET /api/pos/payment-methods gives the full account number to any pos.bill.setup holder, also when the Counter calls it (UI masks it). The money audit keeps full account numbers (allowed, D-7); mask them if an audit-read route is added.
-- Contract section 6 says a missing reference is 400; the code keeps the existing 409 REFERENCE_REQUIRED.
-- Existing ONLINE methods that are really banks stay ONLINE; the owner can switch them off and add banks.
-- No running-app screenshots taken.
+- A correct receiver password on a closed or other cashier's shift writes APPROVER_VERIFIED and uses a throttle slot, then 404 / 409 with nothing written in POS (accepted).
+- The DB trigger does not check the receiver's pos.shift.manage; the app does (same as 1.8).
+- Expense List day filter is a business-day select (design showed a date input); cashier without pos.day.manage sees "Meri khuli shift".
+- totals.count counts corrected expenses too; by_head[].count does not (documented in the contract).
+- No running-app screenshots taken; owner has not yet said OK to the 1.10 design (he answered the questions and asked to keep working).

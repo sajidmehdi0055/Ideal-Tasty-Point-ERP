@@ -6,6 +6,7 @@ import { listItemCategories } from '../../catalog-settings/categories/api';
 import type { ItemCategory } from '../../catalog-settings/categories/types';
 import { describeMasterError } from '../../catalog-settings/shared';
 import { ITEM_STOCK_STATUS_LABELS, type Item, type ItemLevels, type ItemStockStatus } from '../types';
+import { SHELF_LIFE_MAX, SHELF_LIFE_UNIT_LABELS, SHELF_LIFE_UNITS, shelfLifeText, type ShelfLifeUnit, type ShelfLifeValues } from '../shelf-life';
 import type { PricesLevelsErrors, PricesLevelsField, PricesLevelsValues } from '../validation';
 import { CostHistoryTable } from './CostHistoryTable';
 
@@ -68,6 +69,10 @@ interface PricesLevelsTabProps {
   /** purchase.view: last / min / max price (D-9). */
   canViewRates: boolean;
   disabled: boolean;
+  /** Mahir 5.6: the item's shelf life (edited with item.edit; text otherwise). */
+  shelfLife?: ShelfLifeValues | undefined;
+  onShelfLifeChange?: ((next: ShelfLifeValues) => void) | undefined;
+  shelfLifeError?: string | undefined;
 }
 
 /**
@@ -86,6 +91,9 @@ export function PricesLevelsTab({
   canViewCost,
   canViewRates,
   disabled,
+  shelfLife,
+  onShelfLifeChange,
+  shelfLifeError,
 }: PricesLevelsTabProps) {
   const [categories, setCategories] = useState<CategoriesState>({ status: 'loading' });
   const [retry, setRetry] = useState(0);
@@ -208,6 +216,42 @@ export function PricesLevelsTab({
           {canEdit ? '' : ' Only someone who may edit items can change them.'}
         </p>
       </fieldset>
+
+      {shelfLife ? (
+        canEdit && onShelfLifeChange ? (
+          <fieldset className="flex flex-col gap-3 rounded-card border border-line p-3.5">
+            <legend className="px-1 text-xs font-semibold text-ink">Shelf life</legend>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <Input
+                label="Shelf life"
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder="None"
+                value={shelfLife.value}
+                onChange={event => onShelfLifeChange({ ...shelfLife, value: event.target.value })}
+                hint={shelfLife.unit ? `1 to ${SHELF_LIFE_MAX[shelfLife.unit]}.` : 'Empty = no shelf life.'}
+                error={shelfLifeError}
+                disabled={disabled}
+              />
+              <Select
+                label="Unit"
+                options={[{ value: '', label: 'No unit' }, ...SHELF_LIFE_UNITS.map(unitCode => ({ value: unitCode, label: SHELF_LIFE_UNIT_LABELS[unitCode] }))]}
+                value={shelfLife.unit}
+                onChange={event => onShelfLifeChange({ ...shelfLife, unit: event.target.value as ShelfLifeUnit | '' })}
+                disabled={disabled}
+              />
+            </div>
+            <p className="flex gap-2 text-xs leading-[17px] text-ink-muted">
+              <InfoIcon className="mt-px h-3.5 w-3.5 shrink-0" />
+              &quot;Use before&quot; on the expiry label = made at + shelf life.
+            </p>
+          </fieldset>
+        ) : (
+          <p className="text-[13px] text-ink" data-testid="shelf-life-text">
+            Shelf life: {shelfLifeText(item?.shelf_life_value, item?.shelf_life_unit)}
+          </p>
+        )
+      ) : null}
 
       {item && canViewCost ? <CostHistoryTable itemId={item.id} unit={unit} /> : null}
     </div>

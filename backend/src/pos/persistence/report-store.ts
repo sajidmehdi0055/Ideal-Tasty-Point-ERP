@@ -8,7 +8,7 @@ import type { OrderType } from '../domain/order-types.js';
 import type { DayReport, SalesRow, StockLinks } from '../domain/report-types.js';
 import { paisa } from '../domain/schemas.js';
 import { readDiscounts, readRefunds, readSpares, rupees } from './pos5-sql.js';
-import { REPORT_SQL, STOCK_LINKS_SQL, type ReportStatement } from './report-sql.js';
+import { CASH_OUT_SPLIT_SQL, REPORT_SQL, STOCK_LINKS_SQL, type ReportStatement } from './report-sql.js';
 import { readLocationNames } from '../../inventory/application/location-read-contract.js';
 import { readWriteoffs } from './rider-writeoff.js';
 import { ts } from './sql-time.js';
@@ -71,8 +71,47 @@ export async function dayReport(pool: Pool, auth: AuthContext, dayIdAsked: strin
     for (const name of Object.keys(REPORT_SQL) as ReportStatement[]) results[name] = await run(name);
     const report = await assemble(client, auth, dayId, results);
     report.stock_links = await stockLinks(client, auth, dayId);
+    await cashOutSplit(client, dayId, report);
     return report;
   }, 'Read and rollback failed', true);
+}
+
+/**
+ * Mahir 1.10 (mahir-1.10-top-bar-contract.md 6.4, D-12): each shift's cash out split into expense / handover / other
+ * and its expense corrections; the day's expenses per head (net) and handovers per receiver; as at the report's t.at.
+ */
+async function cashOutSplit(client: PoolClient, dayId: string, report: DayReport): Promise<void> {
+  const rows = (await client.query<{ shift_id: string; cash_out_expense: string; cash_out_handover: string; cash_out_other: string;
+    expense_corrections: string; by_head: { head_id: string; head_name: string; count: number; net: string }[];
+    by_receiver: { user_id: string; count: number; amount: string }[] }>({
+    name: 'mahir110-report-cash-out-split', text: CASH_OUT_SPLIT_SQL, values: [dayId],
+  })).rows;
+  const split = new Map(rows.map(r => [r.shift_id, r]));
+  report.money.shifts = report.money.shifts.map(x => {
+    const r = split.get(x.shift_id);
+    return { ...x, cash_out_expense: m(r?.cash_out_expense), cash_out_handover: m(r?.cash_out_handover), cash_out_other: m(r?.cash_out_other),
+      expense_corrections: m(r?.expense_corrections) };
+  });
+  const heads = new Map<string, DayReport['money']['expenses_by_head'][number]>();
+  const receivers = new Map<string, { count: number; amount: bigint }>();
+  for (const r of rows) {
+    for (const h of r.by_head) {
+      const row = heads.get(h.head_id) ?? { head_id: h.head_id, head_name: h.head_name, count: 0, net: '0.00' };
+      row.count += h.count;
+      row.net = money(paisa(row.net) + signed(h.net));
+      heads.set(h.head_id, row);
+    }
+    for (const x of r.by_receiver) {
+      const row = receivers.get(x.user_id) ?? { count: 0, amount: 0n };
+      row.count += x.count;
+      row.amount += signed(x.amount);
+      receivers.set(x.user_id, row);
+    }
+  }
+  const users = await names(client, 'app_user', [...receivers.keys()]);
+  report.money.expenses_by_head = [...heads.values()].sort((a, b) => a.head_name.localeCompare(b.head_name) || a.head_id.localeCompare(b.head_id));
+  report.money.handovers_by_receiver = [...receivers.entries()].map(([id, x]) => ({ user_id: id, name: users.get(id) ?? '', count: x.count, amount: money(x.amount) }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.user_id.localeCompare(b.user_id));
 }
 
 /** 7.4: first links (no link before), link changes (incl. unlinking) and item department moves, oldest first; location names through Inventory's read contract. */
@@ -178,6 +217,8 @@ async function assemble(client: PoolClient, auth: AuthContext, dayId: string, r:
       counted_cash: x.counted_cash === null ? null : m(x.counted_cash), difference: x.cash_difference === null ? null : m(x.cash_difference),
       close_note: s(x.close_note), closed_by_name: user(x.closed_by), reviewed_by_name: user(x.reviewed_by), reviewed_at: iso(x.reviewed_at),
       review_note: s(x.review_note),
+      // Mahir 1.10: filled by cashOutSplit in the same transaction.
+      cash_out_expense: '0.00', cash_out_handover: '0.00', cash_out_other: '0.00', expense_corrections: '0.00',
     };
   });
   const counted = shifts.every(x => x.counted_cash !== null);
@@ -187,7 +228,7 @@ async function assemble(client: PoolClient, auth: AuthContext, dayId: string, r:
     rider_debt_received: r.R2_debt_received.map(x => ({ rider_id: String(x.rider_id), name: riders.get(String(x.rider_id)) ?? '', amount: m(x.amount), count: n(x.payments) })),
     collections: r.R2_collections.map(x => ({ method_name: String(x.method_name), kind: String(x.method_kind), amount: m(x.amount), count: n(x.collections) })),
     tax_collected: money(paisa(head.bill_tax) - refundTax),
-    shifts,
+    shifts, expenses_by_head: [], handovers_by_receiver: [],
     cash_total: {
       expected: money(shifts.reduce((sum, x) => sum + signed(x.expected_cash), 0n)),
       counted: counted && shifts.length > 0 ? money(shifts.reduce((sum, x) => sum + signed(x.counted_cash!), 0n)) : null,

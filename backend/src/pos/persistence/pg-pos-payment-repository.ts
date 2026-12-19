@@ -5,9 +5,12 @@ import type { PosPaymentRepository, RetryKey } from '../application/payment-repo
 import type { CreateOrderInput } from '../domain/order-schemas.js';
 import type {
   AddressCreateInput, AddressPatchInput, BillSettingsInput, CollectionInput, CounterCustomerInput, CustomerLookupQuery, CreditRequestsQuery, CustomerCreateInput, CustomerPatchInput, CustomersQuery, LedgerQuery,
-  MethodCreateInput, MethodPatchInput, PaymentInput, ShiftsQuery, UnpaidQuery,
+  CashEntryWrite, ExpenseHeadCreateInput, ExpenseHeadPatchInput, ExpensesQuery, MethodCreateInput, MethodPatchInput, PaymentInput, ShiftsQuery, UnpaidQuery,
 } from '../domain/pay-schemas.js';
-import { createMethod, listMethods, patchMethod, putBillSettings, readBillSettings } from './bill-settings-store.js';
+import type { Approver } from '../application/approver-port.js';
+import {
+  createExpenseHead, createMethod, listExpenseHeads, listMethods, patchExpenseHead, patchMethod, putBillSettings, readBillSettings,
+} from './bill-settings-store.js';
 import { decideCreditRequest, getCreditRequest, listCreditRequests, withdrawCreditRequest } from './credit-request-store.js';
 import {
   collect, createCustomer, customerDetail, customerLedger, listCustomers, openingBalance, updateCustomer,
@@ -16,7 +19,9 @@ import { readDueItems } from './due-orders-sql.js';
 import { addAddress, createCounterCustomer, customerHistory, listAddresses, lookupCustomers, updateAddress } from './customer-address-store.js';
 import { findPayAndSendReplay, getBill, orderBill, payAndSend, payLater, reprintBill, unpaidOrders } from './pay-and-send.js';
 import { mapMenuRace } from './pg-pos-order-repository.js';
-import { cashEntry, closeShift, currentShift, getShift, listShifts, openShift, reviewShift } from './shift-sql.js';
+import {
+  cashEntry, closeShift, currentShift, findCashReplay, getShift, listExpenses, listShifts, openShift, reviewShift,
+} from './shift-sql.js';
 
 /** PostgreSQL implementation of POS-3 (the same pool as POS-2 and the notifications module: live data and outbox). */
 export class PgPosPaymentRepository implements PosPaymentRepository {
@@ -35,9 +40,11 @@ export class PgPosPaymentRepository implements PosPaymentRepository {
   openShift(input: { pos_counter_id: string; opening_float: string }, auth: AuthContext) { return openShift(this.pool, auth, input); }
   currentShift(auth: AuthContext) { return currentShift(this.pool, auth); }
   getShift(id: string, auth: AuthContext) { return getShift(this.pool, auth, id); }
-  cashEntry(shiftId: string, input: { kind: 'CASH_IN' | 'CASH_OUT'; amount: string; reason: string }, retry: RetryKey, auth: AuthContext) {
-    return cashEntry(this.pool, auth, shiftId, input, retry);
+  cashEntry(shiftId: string, input: CashEntryWrite, retry: RetryKey, auth: AuthContext, receiver: Approver | null = null) {
+    return cashEntry(this.pool, auth, shiftId, input, retry, receiver);
   }
+  findCashReplay(retry: RetryKey, auth: AuthContext) { return findCashReplay(this.pool, auth, retry); }
+  listExpenses(query: ExpensesQuery & { cashierId: string | null }, auth: AuthContext) { return listExpenses(this.pool, auth, query); }
   closeShift(id: string, input: { counted_cash: string; expected_cash: string; note?: string | null | undefined }, auth: AuthContext) {
     return closeShift(this.pool, auth, id, input);
   }
@@ -67,6 +74,9 @@ export class PgPosPaymentRepository implements PosPaymentRepository {
     return createMethod(this.pool, auth, input);
   }
   patchMethod(id: string, patch: MethodPatchInput, auth: AuthContext) { return patchMethod(this.pool, auth, id, patch); }
+  expenseHeads(all: boolean, auth: AuthContext) { return listExpenseHeads(this.pool, auth.branchId, all); }
+  createExpenseHead(input: ExpenseHeadCreateInput, auth: AuthContext) { return createExpenseHead(this.pool, auth, input); }
+  patchExpenseHead(id: string, patch: ExpenseHeadPatchInput, auth: AuthContext) { return patchExpenseHead(this.pool, auth, id, patch); }
 
   listCreditRequests(query: CreditRequestsQuery, auth: AuthContext) { return listCreditRequests(this.pool, auth, query); }
   creditRequest(id: string, auth: AuthContext) { return getCreditRequest(this.pool, auth, id); }

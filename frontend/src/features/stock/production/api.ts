@@ -1,6 +1,6 @@
 import { apiClient } from '../../../lib/api-client';
 import { getPage, queryString, type PageResult } from '../../../lib/paging';
-import type { CreateBody, EditBody, ProductionDetail, ProductionItem, ProductionMode, ProductionPlan, ProductionQuery, ProductionRow, ReverseBody } from './types';
+import type { CreateBody, InventorySettings, EditBody, ProductionDetail, ProductionItem, ProductionMode, ProductionPlan, ProductionQuery, ProductionRow, ReverseBody } from './types';
 
 /**
  * Mahir 5.4 Production API client (docs/engineering/mahir-5.4-production-contract.md 4).
@@ -47,4 +47,16 @@ export function cancelProduction(id: string, revision: number): Promise<Producti
 
 export function reverseProduction(id: string, body: ReverseBody, idempotencyKey: string): Promise<ProductionDetail> {
   return apiClient.post<ProductionDetail>(`${PRODUCTIONS}/${encodeURIComponent(id)}/reverse`, body, withKey(idempotencyKey));
+}
+
+/** Mahir 5.6 (mahir-5.6-expiry-label-contract.md 4): Inventory settings of the branch (`production.batch.view` or `item.edit`). */
+const SETTINGS = '/api/inventory/settings';
+
+export function getInventorySettings(): Promise<InventorySettings> {
+  return apiClient.get<InventorySettings>(SETTINGS);
+}
+
+/** `item.edit` only; an unchanged value answers 200 without a write. */
+export function updateInventorySettings(body: { expiry_label_enabled: boolean }): Promise<InventorySettings> {
+  return apiClient.patch<InventorySettings>(SETTINGS, body);
 }

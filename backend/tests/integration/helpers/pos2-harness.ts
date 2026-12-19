@@ -17,6 +17,7 @@ import { PgRequisitionRepository } from '../../../src/inventory/persistence/pg-r
 import { PgRecipeRepository } from '../../../src/inventory/persistence/pg-recipe-repository.js';
 import { PgProductionRepository } from '../../../src/inventory/persistence/pg-production-repository.js';
 import { PgWastageRepository } from '../../../src/inventory/persistence/pg-wastage-repository.js';
+import { PgInventorySettingsRepository } from '../../../src/inventory/persistence/pg-inventory-settings-repository.js';
 import { PgStockCountRepository } from '../../../src/inventory/persistence/pg-stock-count-repository.js';
 import { PgStockLocationRepository } from '../../../src/inventory/persistence/pg-stock-location-repository.js';
 import { PgStockRepository } from '../../../src/inventory/persistence/pg-stock-repository.js';
@@ -69,7 +70,8 @@ export function createHarness(prefix: string, options: { clock?: { now: Date | n
     purchaseOrderRepository: new PgPurchaseOrderRepository(runtime), stockTransferRepository: new PgStockTransferRepository(runtime),
     requisitionRepository: new PgRequisitionRepository(runtime), stockCountRepository: new PgStockCountRepository(runtime),
     recipeRepository: new PgRecipeRepository(runtime), productionRepository: new PgProductionRepository(runtime),
-    wastageRepository: new PgWastageRepository(runtime), importRepository: new PgImportRepository(runtime),
+    wastageRepository: new PgWastageRepository(runtime), inventorySettingsRepository: new PgInventorySettingsRepository(runtime),
+    importRepository: new PgImportRepository(runtime),
     posRepository: new PgPosRepository(runtime), posOrderRepository: new PgPosOrderRepository(runtime),
     posPaymentRepository: new PgPosPaymentRepository(runtime), posRiderRepository: new PgPosRiderRepository(runtime),
     posApprovalRepository: new PgPosApprovalRepository(runtime), posDraftRepository: new PgPosDraftRepository(runtime),

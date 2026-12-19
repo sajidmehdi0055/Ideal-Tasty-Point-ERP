@@ -26,6 +26,8 @@ export const POS_TABS: readonly PosTab[] = [
   // Mahir 3.1 (D-2): variants are menu (menu.view to see, menu.manage to change).
   { to: '/pos-setup/variants', label: 'Variants', permissions: ['menu.view'] },
   { to: '/pos-setup/prices', label: 'Prices', permissions: ['menu.view'] },
+  // Mahir 3.6a: the bulk edit grid and the Menu check panel (menu.manage; prices in it with menu.price).
+  { to: '/pos-setup/bulk', label: 'Bulk edit', permissions: ['menu.manage'] },
   { to: '/pos-setup/departments', label: 'Departments', permissions: ['menu.view', 'pos.setup'] },
   { to: '/pos-setup/counters', label: 'Counters', permissions: ['pos.setup'] },
   { to: '/pos-setup/tables', label: 'Tables', permissions: ['pos.setup'] },

@@ -20,6 +20,7 @@ import type { StockCountRepository } from '../../../src/inventory/application/st
 import type { RecipeRepository } from '../../../src/inventory/application/recipe-repository.js';
 import type { ProductionRepository } from '../../../src/inventory/application/production-repository.js';
 import type { WastageRepository } from '../../../src/inventory/application/wastage-repository.js';
+import type { InventorySettingsRepository } from '../../../src/inventory/application/inventory-settings-repository.js';
 import { InMemoryIdentityRepository } from './in-memory-identity-repository.js';
 
 export const TEST_SECRET = 'unit-test-secret-0123456789abcdefghijklmnop';
@@ -68,6 +69,7 @@ export function identityApp(config: IdentityConfig = testConfig, authProvider?: 
       create: vi.fn(), edit: vi.fn(), finalize: vi.fn(), cancel: vi.fn(), reverse: vi.fn(), list: vi.fn(), get: vi.fn(), items: vi.fn(), plan: vi.fn(),
     } satisfies ProductionRepository,
     wastageRepository: { create: vi.fn(), decide: vi.fn(), list: vi.fn(), exportRows: vi.fn(), summary: vi.fn(), preview: vi.fn(), get: vi.fn() } satisfies WastageRepository,
+    inventorySettingsRepository: { get: vi.fn(), update: vi.fn() } satisfies InventorySettingsRepository,
     identity: { repository, config, clock: () => new Date(clock.now.getTime()), ...(options.quickTestLogin ? { quickTestLogin: true } : {}) },
     ...(authProvider ? { authProvider } : {}),
   });

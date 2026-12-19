@@ -25,7 +25,9 @@ export const CSV_COLUMNS: Readonly<Record<ReportSection, readonly string[]>> = {
   payments: ['section', 'name', 'kind', 'received', 'refunded', 'net', 'count', 'from_riders'],
   shifts: ['counter', 'cashier', 'status', 'opening_float', 'cash_sales', 'cash_collections', 'cash_in', 'cash_out', 'rider_change_out',
     'rider_change_back', 'rider_debt_received', 'cash_refunds', 'expected_cash', 'counted_cash', 'difference', 'close_note', 'closed_by',
-    'reviewed_by', 'reviewed_at', 'review_note'],
+    'reviewed_by', 'reviewed_at', 'review_note',
+    /* Mahir 1.10 (mahir-1.10-top-bar-contract.md 6.4): appended after the existing last column. */
+    'cash_out_expense', 'cash_out_handover', 'cash_out_other', 'expense_corrections'],
   actions: ['action', 'number', 'order_number', 'what', 'amount', 'reason', 'requested_by', 'approved_by', 'status', 'at', 'after_unpaid_bill_printed'],
   items: ['item', 'size', 'kind', 'sold', 'cancelled', 'net_quantity', 'net_value'],
   outstanding: ['section', 'name', 'orders_out', 'orders_due', 'change_out', 'total', 'debt', 'charged', 'collected', 'reversed'],
@@ -56,7 +58,8 @@ export function reportCsv(report: DayReport, section: ReportSection, seesCustome
     for (const x of report.money.shifts) {
       rows.push([text(x.counter_name), text(x.cashier_name), text(x.status), num(x.opening_float), num(x.cash_sales), num(x.cash_collections), num(x.cash_in),
         num(x.cash_out), num(x.rider_change_out), num(x.rider_change_back), num(x.rider_debt_received), num(x.cash_refunds), num(x.expected_cash),
-        num(x.counted_cash), num(x.difference), text(x.close_note), text(x.closed_by_name), text(x.reviewed_by_name), text(x.reviewed_at), text(x.review_note)]);
+        num(x.counted_cash), num(x.difference), text(x.close_note), text(x.closed_by_name), text(x.reviewed_by_name), text(x.reviewed_at), text(x.review_note),
+        num(x.cash_out_expense), num(x.cash_out_handover), num(x.cash_out_other), num(x.expense_corrections)]);
     }
   } else if (section === 'actions') {
     const a = report.actions;

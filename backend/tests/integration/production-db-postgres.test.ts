@@ -142,3 +142,46 @@ describe('the database repeats the rules (contract 3.1, 3.2)', () => {
     }
   });
 });
+
+describe('5.4 review: the finalize trigger refuses shares 70 + 29 below the API (PRODUCTION_SHARES_NOT_100)', () => {
+  /** A MANUAL draft written in SQL as the runtime role: output 1 (sauce 2, header share 70), output 2 (dough 1, `share2`), line cheese 1. */
+  async function sqlDraft(share2: string): Promise<string> {
+    const id = randomUUID();
+    expect(await asRuntime(async c => {
+      await c.query(`INSERT INTO production_batch (id, branch_id, kind, location_id, item_id, quantity, request_key, request_hash, recorded_by, mode, share_pct)
+        VALUES ($1, 'branch-main', 'BATCH', $2, $3, 2, $4, $5, $6, 'MANUAL', 70)`, [id, f.upper.id, f.sauce.id, `k-${randomUUID()}`, 'a'.repeat(64), user('Owner')]);
+      await c.query(`INSERT INTO production_batch_output (id, branch_id, batch_id, revision, output_no, item_id, quantity, share_pct)
+        VALUES ($1, 'branch-main', $2, 0, 2, $3, 1, $4)`, [randomUUID(), id, f.dough.id, share2]);
+      await c.query(`INSERT INTO production_batch_line (id, branch_id, batch_id, revision, line_no, item_id, quantity)
+        VALUES ($1, 'branch-main', $2, 0, 1, $3, 1)`, [randomUUID(), id, f.cheese.id]);
+    })).toBeNull();
+    return id;
+  }
+  /** The finalize transaction as the repository writes it: movements, linked, then the status UPDATE of the trigger. */
+  const finalizeInSql = (id: string) => asRuntime(async c => {
+    const [out1, out2, input] = [randomUUID(), randomUUID(), randomUUID()];
+    await movement(c, out1, f.sauce.id, 'PRODUCTION_OUTPUT', '2');
+    await movement(c, out2, f.dough.id, 'PRODUCTION_OUTPUT', '1');
+    await movement(c, input, f.cheese.id, 'PRODUCTION_INPUT', '-1');
+    await c.query('UPDATE production_batch_line SET stock_movement_id = $2 WHERE batch_id = $1', [id, input]);
+    await c.query('UPDATE production_batch_output SET stock_movement_id = $2 WHERE batch_id = $1', [id, out2]);
+    await c.query(`UPDATE production_batch SET status = 'FINALIZED', stock_movement_id = $2, updated_by = $3, finalized_by = $3 WHERE id = $1`,
+      [id, out1, user('Owner')]);
+  });
+  const state = async (id: string) => ({
+    status: (await h.admin.query('SELECT status FROM production_batch WHERE id = $1', [id])).rows[0].status as string,
+    movements: await h.count(`SELECT count(*) AS n FROM stock_movement WHERE item_id = ANY($1::uuid[]) AND location_id = $2`,
+      [[f.sauce.id, f.dough.id, f.cheese.id], f.upper.id]),
+  });
+
+  it('70 + 29 -> refused, nothing changes (status, stock); the same draft with 30 finalizes', async () => {
+    const short = await sqlDraft('29');
+    const before = await state(short);
+    expect(before.status).toBe('DRAFT');
+    expect(await finalizeInSql(short)).toMatch(/^PRODUCTION_SHARES_NOT_100: the cost shares of the outputs total exactly 100 %/);
+    expect(await state(short)).toEqual(before);
+    const full = await sqlDraft('30');
+    expect(await finalizeInSql(full)).toBeNull();
+    expect(await state(full)).toEqual({ status: 'FINALIZED', movements: before.movements + 3 });
+  });
+});

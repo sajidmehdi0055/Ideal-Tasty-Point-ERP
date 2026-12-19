@@ -40,7 +40,7 @@ describe('POS setup navigation (contract 8.1, 10.3)', () => {
 
   it('the tab bar shows only the tabs the user may see, in order; Import menu only with data.import', () => {
     const view = renderWithAuth(<PosSetupTabs />, { role: 'OWNER', route: '/pos-setup/menu' });
-    expect(tabsOf()).toEqual(['Menu', 'Deals', 'Add-ons studio', 'Variants', 'Prices', 'Departments', 'Counters', 'Tables', 'Waiters', 'Ready notes', 'Preview', 'Menu changes']);
+    expect(tabsOf()).toEqual(['Menu', 'Deals', 'Add-ons studio', 'Variants', 'Prices', 'Bulk edit', 'Departments', 'Counters', 'Tables', 'Waiters', 'Ready notes', 'Preview', 'Menu changes']);
     expect(screen.getByRole('link', { name: 'Import menu' })).toHaveAttribute('href', '/admin/import');
     view.unmount();
 

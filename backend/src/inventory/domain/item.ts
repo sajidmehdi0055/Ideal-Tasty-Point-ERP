@@ -2,12 +2,14 @@ import { z } from 'zod';
 import { requiredText } from '../../platform/validation/schemas.js';
 import { urduText } from '../../platform/text/plain-text.js';
 import { defaultPriceSchema, levelQuantitySchema, type ItemLevels } from './item-levels.js';
+import { checkShelfLife, shelfLifeFields, type ShelfLifeUnit } from './shelf-life.js';
 
 export const PRIMARY_ITEM_TYPES = [
   'RAW_MATERIAL', 'WIP_SEMI_FINISHED', 'FINISHED_SELLING_PRODUCT', 'DIRECT_PURCHASE_SALE',
 ] as const;
 
-export const itemInputSchema = z.object({
+/** The item keys; itemInputSchema / itemPatchSchema add the cross-key checks (Zod cannot make a refined object partial). */
+const itemFieldsSchema = z.object({
   item_name: requiredText,
   primary_item_type: z.enum(PRIMARY_ITEM_TYPES),
   base_uom: requiredText,
@@ -26,9 +28,13 @@ export const itemInputSchema = z.object({
   max_qty: levelQuantitySchema('max_qty').optional(),
   // Mahir 4.1 (D-3, D-9): Rs per base unit; setting it needs item.edit and item.cost.view.
   default_price: defaultPriceSchema.optional(),
+  // Mahir 5.6 (contract 1.2, 4): shelf life, value and unit together; setting it needs item.edit.
+  ...shelfLifeFields,
 }).strict();
 
-export const itemPatchSchema = itemInputSchema.partial().refine(
+export const itemInputSchema = itemFieldsSchema.superRefine(checkShelfLife);
+
+export const itemPatchSchema = itemFieldsSchema.partial().superRefine(checkShelfLife).refine(
   value => Object.values(value).some(field => field !== undefined), 'At least one editable field is required',
 );
 export const itemIdSchema = z.uuid();
@@ -53,7 +59,8 @@ export const itemListQuerySchema = z.object({
 export const itemGetQuerySchema = itemListQuerySchema.pick({ levels: true });
 export type ItemListQuery = z.infer<typeof itemListQuerySchema>;
 export type ItemInput = z.infer<typeof itemInputSchema>;
-type ItemSettingKey = 'needs_kitchen_approval' | 'name_ur' | 'category_id' | 'alert_qty' | 'reorder_qty' | 'max_qty' | 'default_price';
+type ItemSettingKey = 'needs_kitchen_approval' | 'name_ur' | 'category_id' | 'alert_qty' | 'reorder_qty' | 'max_qty' | 'default_price'
+  | 'shelf_life_value' | 'shelf_life_unit';
 export interface Item extends Omit<ItemInput, ItemSettingKey> {
   needs_kitchen_approval: boolean;
   /** PUR-1 (9.4): the item's Urdu name, null when it has none. */
@@ -64,6 +71,9 @@ export interface Item extends Omit<ItemInput, ItemSettingKey> {
   alert_qty: string | null;
   reorder_qty: string | null;
   max_qty: string | null;
+  /** Mahir 5.6 (4): the shelf life, both null when the item has none. */
+  shelf_life_value: number | null;
+  shelf_life_unit: ShelfLifeUnit | null;
   /** Only for callers with item.cost.view (key absent otherwise). */
   default_price?: string | null | undefined;
   /** Only with `levels=true` (stock.view). */

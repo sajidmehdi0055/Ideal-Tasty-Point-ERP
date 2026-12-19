@@ -1,5 +1,67 @@
 # Handoff Archive
 
+## Mahir slice 5.6 expiry labels — fast-forwarded to main 761a315
+
+Date: 2026-12-19. Branch `feat/mahir-5-recipe-production` (+ `feat/mahir-5.6-fe`): contract 8a95e73 → backend a097172, frontend c4f7b07 → renumbers 79a982f, review MINOR fix → main merge e2b6bf2 (3.5) → 761a315. Migration renumbered 0160 → 0170 → 0200 (coordinator allocation). Authority: ERP-ROADMAP 4a Phase 5; PKQ-112. No new owner question. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310200_inventory_expiry_label.sql (inventory_setting, inventory_setting_audit, item_master shelf_life_value / shelf_life_unit with CHECKs; Down refuses with data); settings service / routes (GET / PATCH /api/inventory/settings), item schema shelf life, production detail use_before; runtime grants; docs/reference regenerated.
+- Frontend: catalog-settings/labels/LabelsPanel, items/shelf-life.ts + item form fields, stock/production ExpiryLabel, LabelPrintDialog, useInventorySettings (a failed read is logged, button stays off).
+
+## Verification and review
+
+Not money: one combined QA + Security reviewer. PASS WITH NOTES on 79a982f (8 mutations killed; MINOR: failed setting read hidden → fixed); re-check PASS WITH NOTES on 761a315: backend unit 1355, integration 1087 (86 files), frontend 1888, typecheck / lint / build, Up / Down / Up identical, db:reference up to date. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- "Use before" follows the item's current shelf life when read (a later change alters reprints).
+- The console warning on a failed setting read has no test.
+- Labels use dd-mm-yyyy hh:mm; no label printer (owner: later, if needed).
+
+## Mahir slice 3.5 menu changes and undo — fast-forwarded to main 8722b59
+
+Date: 2026-12-19. Branch `feat/mahir-3-menu` (backend deca72e → frontend 15addf8 → security fixes 397d2b9 → PKQ-123 + renumbers → main merges 29a5c29 (5.4), b531e66 (1.9), 8722b59 (Phase 2 docs); migration renumbered 0140 → 0150 → 0160). Authority: ERP-ROADMAP 4a Phase 3; PKQ-109; PKQ-123. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: GET /api/pos/menu/changes, POST /api/pos/menu/changes/:source/:id/undo (menu-change-store.ts, menu-service.ts); existing write bodies moved into shared writers (item-store, setup-store, addon-store, price-store) with optional undoOf; shared setupEditPermissions / undoPermissions (SetupService uses it too, same rights as before); migration 202612310160_menu_change_undo.sql + grants.
+- Frontend: setup/MenuChangesPage.tsx (tab "Menu changes"), Changes link on the item edit page, shared features/pos/time-range.ts (Done orders now uses it).
+- Other slices' tests changed only for migration order (lists, LIMIT 23; 5.4 and 1.9 Down tests roll 3.5 back first).
+
+## Verification and review
+
+Price undo changes a selling price → money rules: separate QA (PASS WITH NOTES, 8 mutations killed) and Security (FAIL: MAJOR department undo without pos.setup; MINOR price undo without price schema; MINOR 404/403 order) on 15addf8 → fixed 397d2b9 → combined re-checks PASS WITH NOTES on 29a5c29 (7 mutations killed) and b531e66 (backend unit 1348, integration 1076, frontend 1862, db:reference check); docs-only merge 8722b59 checked by a reviewer, its one changed test file (pos-approvals word-boundary fix from main) run: 17/17. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- Department undo needs menu.manage on top of pos.setup (stricter than its edit route; Owner / Manager hold both by default).
+- "Kis ne" filter lists only people seen in loaded rows (no staff list endpoint).
+- No route-level test for VARIANT edit refusing pos.setup without menu.manage (unit test covers it).
+- Still open from 3.3: sum of group mins > 10 makes an item unsellable.
+
+## Mahir slice 1.9 Pay in Bank and banks list — fast-forwarded to main 0c1ce46
+
+Date: 2026-12-19. Branch `feat/mahir-1.9-pay-in-bank` (+ `feat/mahir-1.9-fe`): contract 31b0540 → backend c738aef, frontend c3bf44d → main merges fe61484 (3.4), 6a78c55 (5.4) → review MINORs 7519fb3 → PKQ-117 docs 0bd0ba9, 0c1ce46. Migration renumbered 202612310110 → 0120 → 0150; owner question renumbered PKQ-116 → PKQ-117. Authority: ERP-ROADMAP 4a Phase 1; owner "haan kr do" (Anas, 2026-12-19 09:36 PKT) to start 1.9; PKQ-117 skipped → DEFAULT. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310150_pos_bank_methods.sql (widens kind lists on pos_payment_method, pos_payment, pos_credit_collection, pos_refund_part; account_no + generated account_last4; rebuilt reference / refund checks; Down refuses with a bank method), runtime-grants account_no, BillSettingsService forCaller masking, bill / refund / report / rider / customer stores.
+- Frontend: PayDialog quick 'BANK', bankPlan, CartPanel Pay in Bank button, F8, BillingSetupPage bank kind + account number, RefundDialog, day report / 80 mm summary / shift "Bank (total)", money.ts sumMoney / bankRowsOf, messages BANK_TEXT.
+- Tests in other slices' files for the migration order (item, uom-brand-pack, pos5-migration, pos6-db, 1.7, 1.8 upgrade, production-db).
+
+## Verification and review
+
+Node 24, throwaway PostgreSQL 16. Money: separate QA PASS WITH NOTES (fe61484: integration 1050, frontend 1835; own probes; 3 mutations survived → MINORs) and Security PASS WITH NOTES (fe61484). Fixes 7519fb3; combined re-check PASS on 6a78c55 (backend unit 1338, integration 1057 in 84 files, frontend 1843, typecheck / lint / build both sides). Docs-only PKQ-117 commits re-checked by one reviewer (PASS). Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- MINOR (docs): docs/requirements/mahir-parity/1.9-pay-in-bank.md line 7 still says "while it waits"; drop it next time the file is touched.
+- NOTE: GET /api/pos/payment-methods gives the full account number to any pos.bill.setup holder, also when the Counter calls it (UI masks it). The money audit keeps full account numbers (allowed, D-7); mask them if an audit-read route is added.
+- Contract section 6 says a missing reference is 400; the code keeps the existing 409 REFERENCE_REQUIRED.
+- Existing ONLINE methods that are really banks stay ONLINE; the owner can switch them off and add banks.
+- No running-app screenshots taken.
+
 ## Mahir slice 5.4 production — fast-forwarded to main 22c8f85
 
 Date: 2026-12-19. Branch `feat/mahir-5-recipe-production` (+ `feat/mahir-5.4-fe`): owner answers 15c1579 → contract c2d8af6 → backend 1cf5d21 → frontend f152f2b → main merge 22c8f85 (3.4); migration renumbered 0080 → 0110 → 0140; owner numbers 116/117 → PKQ-121/122 (collisions with other chats). Authority: ERP-ROADMAP 4a Phase 5; PKQ-110, 112, 121, 122. Merge under AGENTS.md by the Master.

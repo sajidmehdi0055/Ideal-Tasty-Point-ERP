@@ -17,7 +17,7 @@ export async function applyMenuImport(pool: Pool, input: MenuImportApply, auth: 
     const sizes = [...input.sizes].sort((a, b) => Number(b.patch.active === true) - Number(a.patch.active === true) || a.row - b.row);
     for (const change of sizes) {
       try {
-        await writeSizeUpdate(client, auth, menuVersion, change.item_id, change.size_id, change.patch, null, input.batch_id);
+        await writeSizeUpdate(client, auth, menuVersion, change.item_id, change.size_id, change.patch, null, true, input.batch_id);
       } catch (error) {
         throw new MenuImportRowFailure(change.row, error);
       }

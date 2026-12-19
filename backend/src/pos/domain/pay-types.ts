@@ -134,7 +134,14 @@ export interface ShiftFigures {
   /** POS-5 (5.6): cash paid back by refunds (positive), a rider's debt received, the refunds written in the shift. */
   cash_refunds: Money; rider_debt_received: Money;
   refunds_by_method: { method_name: string; kind: string; payout_kind: MethodKind; amount: Money; count: number }[];
+  /**
+   * Mahir 1.10 (mahir-1.10-top-bar-contract.md 6.4, 8): cash_out split into expenses, cash handovers and other cash out
+   * (their sum = cash_out); expense corrections (part of cash_in); expenses per head, net of corrections.
+   */
+  cash_out_expense: Money; cash_out_handover: Money; cash_out_other: Money; expense_corrections: Money;
+  expenses_by_head: ExpenseHeadTotal[];
 }
+export interface ExpenseHeadTotal { head_id: string; head_name: string; count: number; net: Money }
 export interface CashEntry {
   id: string; kind: 'FLOAT' | 'SALE' | 'COLLECTION' | 'CASH_IN' | 'CASH_OUT' | 'RIDER_CHANGE' | 'RIDER_CHANGE_BACK' | 'REFUND' | 'RIDER_DEBT';
   amount: Money; reason: string | null;
@@ -142,7 +149,20 @@ export interface CashEntry {
   rider_slip_number: number | null; rider_receipt_number: number | null;
   /** POS-5 (5.6). */
   refund_number: number | null; debt_payment_number: number | null; rider_name: string | null;
+  /** Mahir 1.10 (6.4): the expense's head name, a handover's receiver, the expense a correction undoes, whether an expense was corrected. */
+  expense_head_name: string | null; handover_to_name: string | null; corrects_entry_id: string | null; corrected: boolean;
 }
+
+/** Mahir 1.10 (mahir-1.10-top-bar-contract.md 6.1): an expense head of the branch. */
+export interface ExpenseHead { id: string; name: string; sort_order: number; active: boolean; created_at: string; updated_at: string }
+
+/** Mahir 1.10 (6.3): one expense of the Expense List. */
+export interface ExpenseRow {
+  entry_id: string; shift_id: string; business_date: string; counter_name: string; cashier_id: string; cashier_name: string; created_at: string;
+  head_id: string; head_name: string; amount: Money; reason: string;
+  corrected: { entry_id: string; reason: string; created_at: string } | null;
+}
+export interface ExpenseTotals { count: number; gross: Money; corrected: Money; net: Money; by_head: ExpenseHeadTotal[] }
 export interface ShiftSummary {
   id: string; business_day_id: string; business_date: string; counter_id: string; counter_name: string;
   cashier_id: string; cashier_name: string; status: 'OPEN' | 'CLOSED'; opened_at: string;
