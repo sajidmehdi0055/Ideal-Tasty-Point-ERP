@@ -8,7 +8,7 @@ import { posTabsFor } from '../setup/shared';
 import type { PriceGroup, PriceGroupGrid, SellingMenu } from '../types';
 import { ALL_POS } from './fixtures';
 import { fake, posError, posJson, stubPosApi } from './pos-fake-api';
-import { counterRoutes, menuHolder, POS2_MENU } from './pos2-fixtures';
+import { counterRoutes, createdOrder, json, menuHolder, POS2_MENU } from './pos2-fixtures';
 import { stubApi } from '../../catalog-settings/__tests__/fetch-routes';
 import { PosPage } from '../order/PosPage';
 
@@ -94,7 +94,8 @@ function stub(routes = {}) {
     ...routes,
   });
 }
-const render = (permissions: string[] = [...ALL_POS]) => renderWithAuth(<PosPriceGroupsPage />, { route: '/pos-setup/price-groups', permissions });
+const render = (permissions: string[] = [...ALL_POS], role: 'OWNER' | 'MANAGER' = 'OWNER') =>
+  renderWithAuth(<PosPriceGroupsPage />, { route: '/pos-setup/price-groups', permissions, role });
 
 describe('Price groups page (Mahir 3.6b)', () => {
   beforeEach(() => {
@@ -126,6 +127,17 @@ describe('Price groups page (Mahir 3.6b)', () => {
     expect(screen.queryByRole('textbox', { name: 'Pizza S Delivery price' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add price group' })).not.toBeInTheDocument();
     expect(screen.getByTestId('price-group-g1')).toHaveTextContent('Delivery');
+  });
+
+  it('gating (PKQ-109, "sirf Owner"): a Manager holding menu.price sees the grid read only, with no Add and no Edit', async () => {
+    stub();
+    render([...ALL_POS], 'MANAGER');
+    const row = await screen.findByTestId('group-row-s1');
+    expect(within(row).getByLabelText('Pizza S Delivery price')).toHaveTextContent('700');
+    expect(screen.queryByRole('textbox', { name: 'Pizza S Delivery price' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add price group' })).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('price-group-g1')).queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save sab' })).not.toBeInTheDocument();
   });
 
   it('no group yet: says every type sells at the normal price', async () => {
@@ -237,5 +249,31 @@ describe('Counter sells at the group price (S-2 – S-4)', () => {
     expect(cart).toHaveTextContent('150');
     await user.selectOptions(type, 'TAKEAWAY');
     await waitFor(() => expect(within(cart).queryByTestId('group-price-mark')).not.toBeInTheDocument());
+  });
+
+  it('S-3: "Add items" on a Takeaway order is priced by the order\'s own type, even while the cart was set to Delivery', async () => {
+    const api = stubApi(counterRoutes({
+      'GET /api/pos/orders/o1': () => json(createdOrder({ id: 'o1', order_number: 1041, token_no: 21, order_type: 'TAKEAWAY', live_version: '10' })),
+      'POST /api/pos/orders/o1/lines': () => json(createdOrder({ id: 'o1', order_number: 1041, token_no: 21, last_batch_no: 2, live_version: '60' }), 201),
+    }));
+    const user = userEvent.setup();
+    renderWithAuth(<PosPage />, { role: 'CASHIER', route: '/pos' });
+    await screen.findByTestId('tile-a1');
+    // The new-order cart is on Delivery (Pepsi would be 150 there).
+    await user.selectOptions(within(screen.getByRole('complementary', { name: 'Cart' })).getByRole('combobox', { name: 'Order type' }), 'DELIVERY');
+    await user.click(screen.getByRole('tab', { name: /^Orders/ }));
+    await user.click(screen.getByRole('button', { name: 'Open Token 21, order 1041' }));
+    const detail = await screen.findByRole('dialog', { name: 'Token 21 · #1041' });
+    await user.click(await within(detail).findByRole('button', { name: 'Add items' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Adding to Token 21 · #1041');
+    await user.click(within(screen.getByRole('navigation', { name: 'Menu categories' })).getByRole('button', { name: /^Drinks/ }));
+    await user.click(screen.getByTestId('tile-a2'));
+    const cart = screen.getByRole('complementary', { name: 'Cart' });
+    expect(within(cart).queryByTestId('group-price-mark')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Send added items' }));
+    await screen.findByText('Added to Token 21 · #1041');
+    expect(api.calls('POST', '/api/pos/orders/o1/lines')[0]!.body).toMatchObject({
+      expected_batch_total: '120.00', lines: [{ kind: 'ITEM', size_id: 'b3', quantity: 1, expected_line_total: '120.00' }],
+    });
   });
 });

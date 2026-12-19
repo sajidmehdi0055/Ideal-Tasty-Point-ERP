@@ -171,6 +171,19 @@ describe('routes (P-1 – P-5)', () => {
       expect((await noPrice.app.inject({ method, url, payload: { bad: true } })).statusCode).toBe(403);
     }
     expect(noPrice.calls).toEqual([]);
+    // PKQ-109 design: "Price group sirf Owner banayega" — a Manager holding menu.price is still refused (403 before 400).
+    const manager = setup(ctx('MANAGER', ['menu.view', 'menu.manage', 'menu.price']));
+    for (const [method, url, payload] of [
+      ['POST', '/api/pos/menu/price-groups', { name: 'Delivery', order_types: ['DELIVERY'] }],
+      ['POST', '/api/pos/menu/price-groups', { bad: true }],
+      ['PATCH', `/api/pos/menu/price-groups/${id(1)}`, { active: false }],
+      ['PATCH', `/api/pos/menu/price-groups/${id(1)}`, { order_types: ['TAKEAWAY'] }],
+      ['PUT', '/api/pos/menu/price-groups/prices', { changes: [{ group_id: id(1), size_id: id(2), price: '5', expected_price: null }] }],
+    ] as const) {
+      const answer = await manager.app.inject({ method, url, payload });
+      expect([answer.statusCode, answer.json().error]).toEqual([403, 'FORBIDDEN']);
+    }
+    expect(manager.calls).toEqual([]);
     const owner = setup(ctx('OWNER'));
     expect((await owner.app.inject({ method: 'POST', url: '/api/pos/menu/price-groups', payload: { name: 'X' } })).statusCode).toBe(400);
     expect((await owner.app.inject({ method: 'PATCH', url: '/api/pos/menu/price-groups/nope', payload: { active: false } })).statusCode).toBe(400);

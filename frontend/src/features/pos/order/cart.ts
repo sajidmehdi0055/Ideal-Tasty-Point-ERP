@@ -100,8 +100,8 @@ export function priceMenu(menu: SellingMenu, orderType: OrderType): SellingMenu 
       items: category.items.map(item => ({
         ...item,
         sizes: item.sizes.map(size => {
-          const price = size.group_prices?.[orderType];
-          return price === undefined ? size : { ...size, price, priced_by: group.name };
+          const price = sizePrice(size, orderType);
+          return price === size.price ? size : { ...size, price, priced_by: group.name };
         }),
       })),
     })),

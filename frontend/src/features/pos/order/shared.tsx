@@ -126,7 +126,6 @@ export function shortDate(businessDate: string): string {
   return `${Number(match[3])} ${MONTHS[Number(match[2]) - 1] ?? match[2]}`;
 }
 
-/** A big touch button (≥ 56 px) used on the Counter. */
 /** Mahir 3.6b (S-4): a small mark on a line or size priced by a price group ("Delivery price"). */
 export function GroupPriceMark({ name, className = '' }: { name: string; className?: string }) {
   return (
@@ -139,6 +138,7 @@ export function GroupPriceMark({ name, className = '' }: { name: string; classNa
   );
 }
 
+/** A big touch button (≥ 56 px) used on the Counter. */
 export function TouchButton({
   children,
   onClick,

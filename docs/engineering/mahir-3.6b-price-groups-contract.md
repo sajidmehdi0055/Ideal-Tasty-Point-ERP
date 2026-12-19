@@ -13,7 +13,7 @@ Labels: **CONFIRMED** = owner (PKQ-109 / screen list); **DEFAULT (Master)** = a 
 - G-3 (DEFAULT (Master)) An order type belongs to **at most one active group** (else the price would be ambiguous). A group may have no order type (the design's "Food app · Off"). A switched-off group keeps its types and prices; switching it on again checks G-3.
 - G-4 (DEFAULT (Master)) Any of the five order types (`order-types.ts` `ORDER_TYPES`; DB check list `pos_order_order_type_check`) may be in a group, Dine-in included (OPEN Q-2).
 - G-5 (DEFAULT (Master)) Groups and their prices are per branch (ADR-0026), never deleted (switched off; a price is emptied, not deleted). Group names unique per branch (`pos_name_key`).
-- G-6 (DEFAULT (Master), OPEN Q-1) Only **size prices** (items and deals) have a group price. Add-ons and deal choice extras (3.2) keep their normal prices for every order type.
+- G-6 (DEFAULT (Master), OPEN Q-1 = PKQ-135) Only **size prices** (items and deals) have a group price. Add-ons and deal choice extras (3.2) keep their normal prices for every order type.
 - G-7 (DEFAULT (Master), OPEN Q-3) A group price is typed exactly (0 … 9 999 999.99, two decimals, as a size price). No rounding, no "% of normal" rule in this slice.
 
 ## 2. Data model (migration `202612310320_menu_price_groups`)
@@ -33,10 +33,11 @@ Labels: **CONFIRMED** = owner (PKQ-109 / screen list); **DEFAULT (Master)** = a 
 Every route takes the branch from the session (ADR-0026); another branch's id is 404. Answers carry `X-Menu-Version`.
 
 - P-1 `GET /api/pos/menu/price-groups` (`menu.view`): `{ rows: PriceGroup[] }`, by sort order then name. `PriceGroup = { id, name, name_ur, order_types: OrderType[], active, sort_order, price_count, created_at, updated_at }` (`price_count` = non-empty prices).
-- P-2 `POST /api/pos/menu/price-groups` (`menu.price`, DEFAULT (Master), OPEN Q-4) body strict `{ name, name_ur?, order_types: OrderType[] (0 … 5, unique), active? (default true), sort_order? }` → 201 PriceGroup.
-- P-3 `PATCH /api/pos/menu/price-groups/:id` (`menu.price`) any of the same fields (at least one) → 200 PriceGroup; nothing different → no write, version not raised.
+- P-2 `POST /api/pos/menu/price-groups` (**Owner only**, CONFIRMED by the PKQ-109 design, Q-4) body strict `{ name, name_ur?, order_types: OrderType[] (0 … 5, unique), active? (default true), sort_order? }` → 201 PriceGroup.
+- P-3 `PATCH /api/pos/menu/price-groups/:id` (Owner only) any of the same fields (at least one) → 200 PriceGroup; nothing different → no write, version not raised.
 - P-4 `GET /api/pos/menu/price-groups/grid` (`menu.view`) query = the 3.6a bulk grid filters (`category_id`, `department_id`, `kind`): `{ groups: PriceGroup[], rows: PriceGroupGridItem[], truncated }` — the 3.6a grid rows (same read, same 1000 cap), each size with `group_prices: { [group_id]: price }` (non-empty only).
-- P-5 `PUT /api/pos/menu/price-groups/prices` (`menu.price`) body strict `{ changes: [{ group_id, size_id, price: string | null, expected_price: string | null }] }` (1 … 500, each group + size once; null = empty). One menu write: groups and existing rows locked in id order; unknown group / size → `404 PRICE_GROUP_TARGET_NOT_FOUND { targets }`; any `expected_price` not the stored one → `409 PRICE_CHANGED { targets: [{ group_id, size_id, current_price }] }`, nothing saved; unchanged entries left out (none left → no write). One history row per changed price, one PRICES audit row. Answer `{ menu_version, changed: [{ group_id, size_id, old_price, new_price }], unchanged: [{ group_id, size_id }] }`.
+- P-5 `PUT /api/pos/menu/price-groups/prices` (Owner only) body strict `{ changes: [{ group_id, size_id, price: string | null, expected_price: string | null }] }` (1 … 500, each group + size once; null = empty). One menu write: groups and existing rows locked in id order; unknown group / size → `404 PRICE_GROUP_TARGET_NOT_FOUND { targets }`; any `expected_price` not the stored one → `409 PRICE_CHANGED { targets: [{ group_id, size_id, current_price }] }`, nothing saved; unchanged entries left out (none left → no write). One history row per changed price, one PRICES audit row. Answer `{ menu_version, changed: [{ group_id, size_id, old_price, new_price }], unchanged: [{ group_id, size_id }] }`.
+- Owner only (P-2, P-3 including on / off and order types, P-5): the caller needs `menu.price` (403 before the body is read) **and** the role `OWNER`, read from the database on every request (`AuthContext.role`); anyone else gets `403 FORBIDDEN` and nothing is written. The same role check as the Owner-only health details (`platform/health/health-routes.ts`); no new permission code. Reads (P-1, P-4) stay `menu.view`.
 - Errors: `PRICE_GROUP_NOT_FOUND` (404), `DUPLICATE_PRICE_GROUP_NAME` (409), `PRICE_GROUP_TYPE_TAKEN` (409 `{ order_types, group: { id, name } }`, G-3), `PRICE_GROUP_TARGET_NOT_FOUND` (404), `PRICE_CHANGED` (409), `VALIDATION_ERROR` (400), `FORBIDDEN` (403).
 - Live updates: every write above is a `menuWrite` → the menu version rises and the MENU live change makes every Counter read `GET /api/pos/menu` again (unchanged mechanism).
 
@@ -56,7 +57,7 @@ Group price history rows are listed with the price rows (type `PRICE`, `menu.pri
 
 ## 6. Frontend
 
-- "Price groups" setup tab (`/pos-setup/price-groups`, shown with `menu.view`, editable with `menu.price`): groups list (name, order types, on / off, price count) with add / edit dialog (name, Urdu name, order-type ticks, on / off); a grid item × size: Normal Rs (read only) and one column per group (empty = normal), changed cells yellow, one "Save sab" (P-5, `expected_price` = the shown value), 409 → re-read and mark, as the 3.6a grid.
+- "Price groups" setup tab (`/pos-setup/price-groups`, shown with `menu.view`, editable only by an Owner (`menu.price` and role `OWNER`); for anyone else the groups list and grid are read only, with no Add, Edit or Save sab): groups list (name, order types, on / off, price count) with add / edit dialog (name, Urdu name, order-type ticks, on / off); a grid item × size: Normal Rs (read only) and one column per group (empty = normal), changed cells yellow, one "Save sab" (P-5, `expected_price` = the shown value), 409 → re-read and mark, as the 3.6a grid.
 - Counter: S-2 – S-4.
 
 ## 7. Tests
@@ -65,11 +66,13 @@ Unit (Fastify inject + pure): schemas, permissions order (403 before 400), cart 
 
 ## 8. DEFAULTs (Master) in one place
 
-G-2, G-3, G-4, G-5, G-6, G-7; P-2 / P-3 / P-5 permission `menu.price` (group setup decides which price is charged, so it is treated as a price change; the design says "sirf Owner", and today Owner and Manager hold `menu.price`); new group active by default; S-7 exclusions.
+G-2, G-3, G-4, G-5, G-6, G-7; new group active by default; S-7 exclusions.
+
+Not a DEFAULT any more: P-2 / P-3 / P-5 are **Owner only** (CONFIRMED, PKQ-109 design note "Price group sirf Owner banayega"; review finding 2026-12-19). Section 3 describes the check.
 
 ## 9. Owner questions (business rules, not decided here)
 
-- Q-1 **Do add-ons and deal choice extras get group prices?** Options: (a) no, normal price for every order type (built, DEFAULT); (b) yes, a group price per add-on / extra too. Recommended: (a) for the store trial; add (b) later if a food app needs it.
-- Q-2 **May a group cover Dine-in?** Options: (a) yes, any order type (built, DEFAULT); (b) only Takeaway / Delivery / Market Delivery / Car Service. Recommended: (a) — the Owner simply does not tick Dine-in.
-- Q-3 **Rounding / "% of normal"?** Options: (a) each group price typed exactly, no rounding (built, DEFAULT); (b) a group rule like "normal + 10 %, rounded to 10". Recommended: (a) now; (b) can reuse the 3.6a +/- % tool later.
-- Q-4 **Who may make and switch price groups?** Options: (a) `menu.price` holders (Owner and Manager today; built, DEFAULT); (b) Owner only (a new permission). Recommended: (a); the Owner can take `menu.price` away from a Manager if he wants "sirf Owner".
+- Q-1 = **PKQ-135** (asked 2026-12-19 on a card: "Delivery jaisi alag qeemat list mein add-ons ki qeemat bhi alag ho?" — "Nahi, add-ons wohi rahen" (Recommended) / "Haan, add-ons bhi alag"; PENDING, the build follows "no"). **Do add-ons and deal choice extras get group prices?** Options: (a) no, normal price for every order type (built, DEFAULT); (b) yes, a group price per add-on / extra too. Recommended: (a) for the store trial; add (b) later if a food app needs it.
+- Q-2 (DEFAULT (Master), recorded here only) **May a group cover Dine-in?** Options: (a) yes, any order type (built, DEFAULT); (b) only Takeaway / Delivery / Market Delivery / Car Service. Recommended: (a) — the Owner simply does not tick Dine-in.
+- Q-3 (DEFAULT (Master), recorded here only) **Rounding / "% of normal"?** Options: (a) each group price typed exactly, no rounding (built, DEFAULT); (b) a group rule like "normal + 10 %, rounded to 10". Recommended: (a) now; (b) can reuse the 3.6a +/- % tool later.
+- Q-4 **Who may make and switch price groups?** — **Answered by the approved design (PKQ-109)**: "Price group sirf Owner banayega", so only the Owner creates, changes (name, order types, on / off) and prices groups. Built that way (section 3); no new permission code. The earlier DEFAULT (`menu.price`, Owner and Manager) is withdrawn.

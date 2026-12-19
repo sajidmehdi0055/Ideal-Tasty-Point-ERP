@@ -19,7 +19,7 @@ import {
   useToast,
 } from '../../../design-system/components';
 import { ApiError } from '../../../lib/api-client';
-import { useCan } from '../../../lib/auth';
+import { useCan, useCurrentUser } from '../../../lib/auth';
 import { createPriceGroup, getPriceGroupGrid, listCategories, listPlaces, savePriceGroupPrices, updatePriceGroup } from '../api';
 import { describePosError } from '../messages';
 import { formatMoney, moneyInputError, normalizeMoney, sameMoney } from '../money';
@@ -35,7 +35,8 @@ import { useMenuVersion } from './use-menu-version';
  * An empty group cell means "the normal price". Changed cells are yellow; one "Save sab" sends ONE
  * `PUT /api/pos/menu/price-groups/prices` with each cell's shown value as `expected_price`. A 409 PRICE_CHANGED saves
  * nothing: the grid is read again, those cells show the value stored now (marked) and the other edits stay — as the
- * 3.6a bulk grid. Seen with menu.view; groups and prices are changed with menu.price only. Nothing is shown as saved
+ * 3.6a bulk grid. Seen with menu.view; groups and prices are changed by an Owner only (PKQ-109 design: "Price group
+ * sirf Owner banayega"; the server refuses anyone else). Nothing is shown as saved
  * before the server answers (ADR-0021 D-01.5).
  */
 export const PRICE_GROUP_NAME_MAX = 40;
@@ -86,8 +87,10 @@ export function PosPriceGroupsPage() {
 
 function PriceGroupsScreen() {
   const can = useCan();
+  const user = useCurrentUser();
   const toast = useToast();
-  const canPrice = can('menu.price');
+  // PKQ-109: only an Owner makes, switches and prices groups (the server checks the same).
+  const canPrice = can('menu.price') && user.role === 'OWNER';
   const [categoryId, setCategoryId] = useState('');
   const [departmentId, setDepartmentId] = useState('');
   const [kind, setKind] = useState<'' | Kind>('');

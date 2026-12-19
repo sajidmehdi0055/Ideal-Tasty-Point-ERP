@@ -26,9 +26,9 @@ const OTHER_BRANCH = 'branch-other';
 const post = (who: string, url: string, body: unknown, k = key()) => h.call(who, 'POST', url, body, { 'idempotency-key': k });
 const errorOf = (r: { statusCode: number; json: () => Json }) => [r.statusCode, r.json().error];
 const groups = async (who = 'Manager') => (await h.ok(who, 'GET', '/api/pos/menu/price-groups')).json().rows as Json[];
-const createGroup = (body: Json, who = 'Manager') => h.call(who, 'POST', '/api/pos/menu/price-groups', body);
-const patchGroup = (id: string, body: Json, who = 'Manager') => h.call(who, 'PATCH', `/api/pos/menu/price-groups/${id}`, body);
-const savePrices = (changes: Json[], who = 'Manager') => h.call(who, 'PUT', '/api/pos/menu/price-groups/prices', { changes });
+const createGroup = (body: Json, who = 'Owner') => h.call(who, 'POST', '/api/pos/menu/price-groups', body);
+const patchGroup = (id: string, body: Json, who = 'Owner') => h.call(who, 'PATCH', `/api/pos/menu/price-groups/${id}`, body);
+const savePrices = (changes: Json[], who = 'Owner') => h.call(who, 'PUT', '/api/pos/menu/price-groups/prices', { changes });
 const sellingMenu = async () => JSON.parse((await h.ok('Cashier', 'GET', '/api/pos/menu')).body) as Json;
 const sizeOf = (menu: Json, sizeId: string) =>
   menu.categories.flatMap((c: Json) => c.items).flatMap((i: Json) => i.sizes).find((s: Json) => s.id === sizeId) as Json;
@@ -83,7 +83,7 @@ describe('groups (P-1 – P-3, G-3)', () => {
     const taken = await createGroup({ name: uniq('App'), order_types: ['DELIVERY', 'TAKEAWAY'] });
     expect(errorOf(taken)).toEqual([409, 'PRICE_GROUP_TYPE_TAKEN']);
     expect(taken.json()).toMatchObject({ order_types: ['DELIVERY'], group: { id: delivery.id, name: 'Delivery' } });
-    const app = (await h.ok('Manager', 'POST', '/api/pos/menu/price-groups', { name: 'Food app', order_types: [], active: false })).json();
+    const app = (await h.ok('Owner', 'POST', '/api/pos/menu/price-groups', { name: 'Food app', order_types: [], active: false })).json();
     expect(app).toMatchObject({ order_types: [], active: false });
     // Off groups may share types; switching one on is checked.
     expect((await patchGroup(app.id, { order_types: ['DELIVERY'] })).statusCode).toBe(200);
@@ -119,8 +119,18 @@ describe('groups (P-1 – P-3, G-3)', () => {
       [randomUUID(), BRANCH])).rejects.toMatchObject({ code: '23514' });
   });
 
-  it('permissions: reads with menu.view, writes with menu.price (403 before the body); body checked (400)', async () => {
+  it('permissions: reads with menu.view, writes Owner only (403 before the body); body checked (400)', async () => {
     expect((await h.call('Cashier', 'GET', '/api/pos/menu/price-groups')).statusCode).toBe(200);
+    expect((await h.call('Manager', 'GET', '/api/pos/menu/price-groups/grid')).statusCode).toBe(200);
+    // PKQ-109 design: "Price group sirf Owner banayega" — a Manager holding menu.price may not create, switch or price a group.
+    const version = await h.menuVersion();
+    expect(errorOf(await createGroup({ name: uniq('Mgr'), order_types: [] }, 'Manager'))).toEqual([403, 'FORBIDDEN']);
+    expect(errorOf(await patchGroup(delivery.id, { active: false }, 'Manager'))).toEqual([403, 'FORBIDDEN']);
+    expect(errorOf(await patchGroup(delivery.id, { order_types: ['TAKEAWAY'] }, 'Manager'))).toEqual([403, 'FORBIDDEN']);
+    expect(errorOf(await savePrices([{ group_id: delivery.id, size_id: m.pizza.medium, price: '1', expected_price: null }], 'Manager')))
+      .toEqual([403, 'FORBIDDEN']);
+    expect(await h.menuVersion()).toBe(version);
+    expect((await groups()).map(g => [g.name, g.active, g.order_types])).toEqual([['Delivery', true, ['DELIVERY', 'MARKET_DELIVERY']], ['Food app', false, []]]);
     expect(errorOf(await createGroup({ x: 1 }, 'NoPrice'))).toEqual([403, 'FORBIDDEN']);
     expect(errorOf(await patchGroup(delivery.id, { active: false }, 'Cashier'))).toEqual([403, 'FORBIDDEN']);
     expect(errorOf(await savePrices([], 'NoPrice'))).toEqual([403, 'FORBIDDEN']);

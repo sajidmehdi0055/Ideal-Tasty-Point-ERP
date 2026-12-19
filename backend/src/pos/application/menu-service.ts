@@ -314,6 +314,18 @@ export async function codeFillPreview(repository: PosRepository, context: unknow
 
 /* ---------- selling price groups (Mahir 3.6b) ---------- */
 
+/**
+ * P-2 / P-3 / P-5: Owner only (PKQ-109 design: "Price group sirf Owner
+ * banayega"). `menu.price` first (403 before 400), then the role read from
+ * the database on every request, as the Owner-only health details
+ * (platform/health/health-routes.ts).
+ */
+function requirePriceGroupOwner(context: unknown) {
+  const auth = requirePermission(context, 'menu.price');
+  if (auth.role !== 'OWNER') throw new AppError(403, 'FORBIDDEN', 'Only an Owner can make, change or price price groups');
+  return auth;
+}
+
 /** P-1: the groups (menu.view). */
 export async function priceGroups(repository: PosRepository, context: unknown): Promise<Versioned<{ rows: PriceGroup[] }>> {
   const auth = requirePermission(context, 'menu.view');
@@ -321,15 +333,15 @@ export async function priceGroups(repository: PosRepository, context: unknown): 
   return { value: { rows: await repository.listPriceGroups(auth) }, menuVersion };
 }
 
-/** P-2: a new group (menu.price, DEFAULT (Master); 403 before 400). */
+/** P-2: a new group (Owner only; 403 before 400). */
 export async function createPriceGroup(repository: PosRepository, body: unknown, context: unknown): Promise<Versioned<PriceGroup>> {
-  const auth = requirePermission(context, 'menu.price');
+  const auth = requirePriceGroupOwner(context);
   return repository.createPriceGroup(priceGroupCreateSchema.parse(body), auth);
 }
 
-/** P-3: change a group (menu.price). */
+/** P-3: change a group (Owner only). */
 export async function updatePriceGroup(repository: PosRepository, id: unknown, body: unknown, context: unknown): Promise<Versioned<PriceGroup>> {
-  const auth = requirePermission(context, 'menu.price');
+  const auth = requirePriceGroupOwner(context);
   const groupId = idSchema.parse(id);
   return repository.updatePriceGroup(groupId, priceGroupPatchSchema.parse(body), auth);
 }
@@ -342,9 +354,9 @@ export async function priceGroupGrid(repository: PosRepository, query: unknown, 
   return { value: await repository.priceGroupGrid(input, auth), menuVersion };
 }
 
-/** P-5: one save of group prices (menu.price). */
+/** P-5: one save of group prices (Owner only). */
 export async function savePriceGroupPrices(repository: PosRepository, body: unknown, context: unknown): Promise<Versioned<PriceGroupPricesResult>> {
-  const auth = requirePermission(context, 'menu.price');
+  const auth = requirePriceGroupOwner(context);
   const result = await repository.savePriceGroupPrices(priceGroupPricesSchema.parse(body), auth);
   return { value: { ...result.value, menu_version: result.menuVersion }, menuVersion: result.menuVersion };
 }
