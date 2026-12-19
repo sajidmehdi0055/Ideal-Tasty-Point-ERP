@@ -6,7 +6,7 @@ import type { Pool } from 'pg';
  * while such rows exist) would stop the roll-back before the migration under test is reached. In a disposable
  * test schema, as the schema owner, the no-delete triggers are bypassed for this one statement batch
  * (session_replication_role = replica) and the cost rows removed. Never used on a real database.
- * Mahir 4.2 (202612310170_inventory_purchase_bill): its Down refuses while purchase bills or GR numbers exist, so the
+ * Mahir 4.2 (202612310300_inventory_purchase_bill): its Down refuses while purchase bills or GR numbers exist, so the
  * bill rows of those receipts (files, lines, bills, the GR counter) are removed the same way.
  */
 export async function removeItemCostRowsForDownTest(admin: Pool): Promise<void> {

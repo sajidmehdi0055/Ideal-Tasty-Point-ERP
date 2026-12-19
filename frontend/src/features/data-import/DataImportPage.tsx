@@ -39,8 +39,8 @@ import {
   IMPORT_STEPS,
   MAX_IMPORT_FILE_BYTES,
   ROW_STATUS_LABELS,
-  ROW_STATUS_ORDER,
   countOf,
+  statusOrderFor,
   isImportKind,
   stepFor,
   templateUrl,
@@ -57,6 +57,8 @@ const STATUS_TONES: Record<RowStatus, BadgeTone> = {
   DUPLICATE_IN_FILE: 'neutral',
   POSSIBLE_DUPLICATE: 'warning',
   ERROR: 'danger',
+  UPDATE: 'success',
+  UNCHANGED: 'neutral',
 };
 
 /** Rows rendered at once; a 20 000-row file is narrowed with the status filter. */
@@ -223,7 +225,7 @@ function DataImportContent() {
     <div className="flex flex-col gap-5">
       <PageIntro
         title="Data import"
-        description="Load your existing records from CSV files, one kind at a time. Nothing is saved until you press Import, and records that already exist are skipped — never changed."
+        description="Load your existing records from CSV files, one kind at a time. Nothing is saved until you press Import, and records that already exist are skipped — never changed. Only the menu sizes and menu prices files change existing sizes and prices."
       />
 
       <StepList current={kind} onChoose={chooseKind} />
@@ -455,6 +457,11 @@ function PreviewSection({
   const unconfirmed = preview.rows.filter(row => row.status === 'POSSIBLE_DUPLICATE' && !confirmed.has(row.row)).length;
   const toAdd = summary.new + (summary.possible_duplicate - unconfirmed);
   const toSkip = summary.already_exists + summary.duplicate_in_file;
+  // 3.7: a menu file changes existing sizes / prices (UPDATE rows) instead of adding records.
+  const updates = step.updates === true;
+  const changes = summary.update ?? 0;
+  const unchanged = summary.unchanged ?? 0;
+  const toSave = updates ? changes : toAdd;
   // After a stale / row-failed / row problem only a new preview helps; busy and other failures (e.g. network) may be retried.
   const blocked =
     summary.error > 0 ||
@@ -530,7 +537,9 @@ function PreviewSection({
   } else {
     notice = (
       <Alert tone="success">
-        Ready: {plural(toAdd, step.noun)} will be added{toSkip > 0 ? `, ${rowsText(toSkip)} skipped` : ''}.
+        {updates
+          ? `Ready: ${rowsText(changes)} will change the menu${unchanged > 0 ? `, ${rowsText(unchanged)} have no change` : ''}.`
+          : `Ready: ${plural(toAdd, step.noun)} will be added${toSkip > 0 ? `, ${rowsText(toSkip)} skipped` : ''}.`}
       </Alert>
     );
   }
@@ -547,7 +556,7 @@ function PreviewSection({
           </p>
         </div>
         <Button onClick={onImport} disabled={blocked || busy}>
-          {toAdd > 0 ? `Import ${plural(toAdd, step.noun)}` : 'Import'}
+          {toSave > 0 ? (updates ? `Import ${rowsText(toSave)} of changes` : `Import ${plural(toSave, step.noun)}`) : 'Import'}
         </Button>
       </div>
       <div className="px-5">{notice}</div>
@@ -586,7 +595,7 @@ function PreviewSection({
 function StatusFilter({ preview, filter, onFilter }: { preview: ImportPreview; filter: Filter; onFilter: (filter: Filter) => void }) {
   const options: { value: Filter; label: string; count: number; tone?: BadgeTone }[] = [
     { value: 'ALL', label: 'All', count: preview.summary.total },
-    ...ROW_STATUS_ORDER.map(status => ({
+    ...statusOrderFor(preview.kind).map(status => ({
       value: status,
       label: ROW_STATUS_LABELS[status],
       count: countOf(preview.summary, status),
@@ -711,11 +720,21 @@ function ConfirmImportDialog({
   const step = stepFor(preview.kind);
   const toAdd = preview.summary.new + confirmedCount;
   const toSkip = preview.summary.already_exists + preview.summary.duplicate_in_file;
+  const updates = step.updates === true;
+  const changes = preview.summary.update ?? 0;
+  const unchanged = preview.summary.unchanged ?? 0;
+  const title = updates
+    ? changes > 0
+      ? `Change the menu from ${rowsText(changes)}?`
+      : 'Record this file without changing anything?'
+    : toAdd > 0
+      ? `Import ${plural(toAdd, step.noun)}?`
+      : 'Record this file without adding anything?';
   return (
     <Modal
       open={open}
       size="small"
-      title={toAdd > 0 ? `Import ${plural(toAdd, step.noun)}?` : 'Record this file without adding anything?'}
+      title={title}
       onClose={onCancel}
       dismissible={!committing}
       footer={
@@ -729,17 +748,28 @@ function ConfirmImportDialog({
         </>
       }
     >
-      <div className="flex flex-col gap-2.5 text-[13.5px] text-ink-secondary">
-        <p>
-          <span className="font-semibold text-ink">{plural(toAdd, step.noun)}</span> will be added from {preview.file_name}
-          {confirmedCount > 0 ? ` (including ${rowsText(confirmedCount)} you ticked “Import as new”)` : ''}.
-        </p>
-        <p>
-          {toSkip > 0 ? `${rowsText(toSkip)} that already exist or repeat an earlier row will be skipped. ` : ''}
-          Records that are already saved are never changed.
-        </p>
-        <p>All rows are saved together; if one fails, nothing is saved.</p>
-      </div>
+      {updates ? (
+        <div className="flex flex-col gap-2.5 text-[13.5px] text-ink-secondary">
+          <p>
+            <span className="font-semibold text-ink">{rowsText(changes)}</span> of {preview.file_name} will change existing {step.noun[1]}.
+            {unchanged > 0 ? ` ${rowsText(unchanged)} have no change.` : ''}
+          </p>
+          <p>All changes are saved as one menu change, so every Counter updates once. Price changes are kept in the price history as an import.</p>
+          <p>All rows are saved together; if one fails, nothing is saved.</p>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2.5 text-[13.5px] text-ink-secondary">
+          <p>
+            <span className="font-semibold text-ink">{plural(toAdd, step.noun)}</span> will be added from {preview.file_name}
+            {confirmedCount > 0 ? ` (including ${rowsText(confirmedCount)} you ticked “Import as new”)` : ''}.
+          </p>
+          <p>
+            {toSkip > 0 ? `${rowsText(toSkip)} that already exist or repeat an earlier row will be skipped. ` : ''}
+            Records that are already saved are never changed.
+          </p>
+          <p>All rows are saved together; if one fails, nothing is saved.</p>
+        </div>
+      )}
     </Modal>
   );
 }
@@ -756,6 +786,7 @@ function ImportResult({
   onAnother: () => void;
 }) {
   const step = stepFor(batch.kind);
+  const updates = step.updates === true;
   return (
     <section aria-label="Import finished" className="flex flex-col gap-4 rounded-card border border-line bg-canvas p-5 shadow-card">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -765,7 +796,9 @@ function ImportResult({
           </span>
           <div className="min-w-0">
             <h3 role="status" className="text-base font-bold text-ink">
-              {step.label} imported: {plural(batch.rows_new, step.noun)} added, {rowsText(batch.rows_skipped)} skipped
+              {updates
+                ? `${step.label} imported: ${rowsText(batch.rows_new)} changed, ${rowsText(batch.rows_skipped)} without change`
+                : `${step.label} imported: ${plural(batch.rows_new, step.noun)} added, ${rowsText(batch.rows_skipped)} skipped`}
             </h3>
             <p className="truncate text-xs text-ink-muted">
               {batch.file_name} · {formatDateTime(batch.created_at)} · recorded in the import log
@@ -782,12 +815,14 @@ function ImportResult({
       <SummaryTiles
         ariaLabel="Import result"
         tiles={[
-          { id: 'added', label: 'Added', value: batch.rows_new.toLocaleString('en-US'), note: `new ${step.noun[1]}`, tone: 'info' },
+          updates
+            ? { id: 'added', label: 'Changed', value: batch.rows_new.toLocaleString('en-US'), note: 'rows that changed the menu', tone: 'info' }
+            : { id: 'added', label: 'Added', value: batch.rows_new.toLocaleString('en-US'), note: `new ${step.noun[1]}`, tone: 'info' },
           {
             id: 'skipped',
-            label: 'Skipped',
+            label: updates ? 'No change' : 'Skipped',
             value: batch.rows_skipped.toLocaleString('en-US'),
-            note: 'already saved or repeated — not changed',
+            note: updates ? 'rows equal to the menu' : 'already saved or repeated — not changed',
             tone: 'neutral',
           },
           { id: 'total', label: 'Rows in file', value: batch.rows_total.toLocaleString('en-US'), note: batch.file_name },

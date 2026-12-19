@@ -148,7 +148,7 @@ describe('Data import — access', () => {
 });
 
 describe('Data import — steps', () => {
-  it('lists the nine kinds in import order with a template download each and the CSV UTF-8 hint', () => {
+  it('lists the eleven kinds in import order with a template download each and the CSV UTF-8 hint', () => {
     renderPage();
     const steps = screen.getAllByTestId(/^step-/).map(element => element.getAttribute('data-testid'));
     expect(steps).toEqual([
@@ -161,11 +161,13 @@ describe('Data import — steps', () => {
       'step-opening_stock',
       'step-menu_recipes',
       'step-batch_recipes',
+      'step-menu_sizes',
+      'step-menu_prices',
     ]);
     const link = screen.getByRole('link', { name: 'Download template: Pack variants' });
     expect(link).toHaveAttribute('href', '/import-templates/pack_variants.csv');
     expect(link).toHaveAttribute('download', 'pack_variants.csv');
-    expect(screen.getAllByRole('link', { name: /^Download template:/ })).toHaveLength(9);
+    expect(screen.getAllByRole('link', { name: /^Download template:/ })).toHaveLength(11);
     expect(screen.getAllByText(/CSV UTF-8 \(Comma delimited\)/).length).toBeGreaterThan(0);
     expect(screen.getByTestId('step-units')).toHaveAttribute('aria-current', 'step');
   });
@@ -514,5 +516,62 @@ describe('Data import — recipes (Mahir 5.2)', () => {
     expect(await screen.findByText('Menu recipes imported: 2 recipe lines added, 1 row skipped')).toBeInTheDocument();
     expect(bodyOf(COMMIT_URL)).toMatchObject({ kind: 'menu_recipes', checksum: CHECKSUM });
     expect(screen.getByRole('button', { name: 'Next: Batch recipes' })).toBeInTheDocument();
+  });
+
+  // Mahir 3.7 (mahir-3.7-menu-export-import-contract.md I-1): the menu export read back changes existing sizes and prices.
+  it('previews a menu sizes file: Will change / No change counts, change wording, commit with the checksum', async () => {
+    const MENU_PREVIEW: ImportPreview = {
+      kind: 'menu_sizes',
+      file_name: 'menu-items.csv',
+      file_sha256: 'f'.repeat(64),
+      checksum: CHECKSUM,
+      columns: ['code', 'size', 'price'],
+      summary: { total: 3, new: 0, already_exists: 0, duplicate_in_file: 0, possible_duplicate: 0, error: 0, update: 2, unchanged: 1 },
+      rows: [
+        { row: 2, status: 'UPDATE', values: { code: 'PZ1', size: 'Medium', price: '1250' }, issues: [] },
+        { row: 3, status: 'UPDATE', values: { code: 'PZ1', size: 'Large', price: '1700' }, issues: [] },
+        { row: 4, status: 'UNCHANGED', values: { code: 'P2', size: 'Regular', price: '100.00' }, issues: [] },
+      ],
+    };
+    routes[`POST ${PREVIEW_URL}`] = () => jsonResponse(MENU_PREVIEW);
+    routes[`POST ${COMMIT_URL}`] = () => jsonResponse({ ...BATCH, kind: 'menu_sizes', file_name: 'menu-items.csv', rows_total: 3, rows_new: 2, rows_skipped: 1 }, 201);
+    renderWithAuth(<DataImportPage />, { route: '/admin/import?kind=menu_sizes' });
+    expect(screen.getByTestId('step-menu_prices')).toBeInTheDocument();
+    await chooseFile(csvFile('code,size,price\n', 'menu-items.csv'));
+    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    const table = await screen.findByRole('table', { name: 'Preview rows' });
+    expect(within(table).getAllByText('Will change')).toHaveLength(2);
+    expect(within(table).getByText('No change')).toBeInTheDocument();
+    const filters = screen.getByRole('group', { name: 'Filter by status' });
+    expect(within(filters).getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual([
+      'All, 3 rows', 'Will change, 2 rows', 'No change, 1 row', 'Error, 0 rows',
+    ]);
+    expect(screen.getByText('Ready: 2 rows will change the menu, 1 row have no change.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Import 2 rows of changes' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Change the menu from 2 rows?' });
+    expect(within(dialog).getByText(/one menu change/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Import' }));
+    expect(await screen.findByText('Menu sizes imported: 2 rows changed, 1 row without change')).toBeInTheDocument();
+    expect(bodyOf(COMMIT_URL)).toMatchObject({ kind: 'menu_sizes', checksum: CHECKSUM, csv: 'code,size,price\n' });
+    expect(bodyOf(COMMIT_URL)).not.toHaveProperty('confirmed_rows');
+    expect(screen.getByRole('button', { name: 'Next: Menu prices' })).toBeInTheDocument();
+  });
+
+  it('a menu prices file with an error row cannot be imported', async () => {
+    routes[`POST ${PREVIEW_URL}`] = () =>
+      jsonResponse({
+        kind: 'menu_prices',
+        file_name: 'p.csv',
+        file_sha256: 'f'.repeat(64),
+        checksum: CHECKSUM,
+        columns: ['code', 'size', 'price'],
+        summary: { total: 1, new: 0, already_exists: 0, duplicate_in_file: 0, possible_duplicate: 0, error: 1, update: 0, unchanged: 0 },
+        rows: [{ row: 2, status: 'ERROR', values: { code: 'P2', size: 'Regular', price: '1' }, issues: [{ field: 'price', message: 'Changing a price needs the permission "menu.price"' }] }],
+      } satisfies ImportPreview);
+    renderWithAuth(<DataImportPage />, { route: '/admin/import?kind=menu_prices' });
+    await chooseFile(csvFile('code,size,price\n', 'p.csv'));
+    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(await screen.findByText('Changing a price needs the permission "menu.price"')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Import' })).toBeDisabled();
   });
 });

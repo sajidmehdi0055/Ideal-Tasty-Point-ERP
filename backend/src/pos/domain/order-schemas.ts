@@ -30,19 +30,24 @@ export type ApproverInput = z.infer<typeof approverSchema>;
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
- * A deep copy of a request body without `approver.password` and
- * `discount.approver.password` (S-4): the request hash of a discount, a create
- * or a Pay & Send is computed over this, so the stored row never depends on
- * the password and a retry without it replays.
+ * A deep copy of a request body without `approver.password`,
+ * `discount.approver.password` and (Mahir 1.10, H-3) `receiver.password`
+ * (S-4): the request hash of a discount, a create, a Pay & Send or a cash
+ * entry is computed over this, so the stored row never depends on the
+ * password and a retry without it replays.
  */
 export function withoutApproverPassword(raw: unknown): unknown {
   if (!isRecord(raw)) return raw;
   const copy = structuredClone(raw);
-  const strip = (holder: unknown) => {
-    if (isRecord(holder) && isRecord(holder.approver)) delete holder.approver.password;
+  const strip = (holder: unknown, field: 'approver' | 'receiver' = 'approver') => {
+    if (isRecord(holder)) {
+      const person = holder[field];
+      if (isRecord(person)) delete person.password;
+    }
   };
   strip(copy);
   strip(copy.discount);
+  strip(copy, 'receiver');
   return copy;
 }
 

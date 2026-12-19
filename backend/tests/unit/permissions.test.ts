@@ -520,6 +520,9 @@ const INVENTORY_ROUTES: { method: 'GET' | 'POST' | 'PATCH' | 'PUT'; url: string;
   { method: 'GET', url: `/api/inventory/wastage/${ID}`, code: 'wastage.view' },
   { method: 'POST', url: '/api/inventory/wastage', code: 'wastage.record' },
   { method: 'POST', url: `/api/inventory/wastage/${ID}/decision`, code: 'wastage.approve' },
+  // Mahir 5.6 expiry labels (mahir-5.6-expiry-label-contract.md 2, 4; D-1).
+  { method: 'GET', url: '/api/inventory/settings', code: ['production.batch.view', 'item.edit'] },
+  { method: 'PATCH', url: '/api/inventory/settings', code: 'item.edit' },
 ];
 const routeAllows = (route: { code: string | string[]; all?: true }, granted: Set<string>) => {
   const codes = Array.isArray(route.code) ? route.code : [route.code];

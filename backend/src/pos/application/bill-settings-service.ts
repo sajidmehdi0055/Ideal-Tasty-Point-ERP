@@ -1,8 +1,11 @@
 import { hasPermission, requirePermission, type AuthContext } from '../../auth/context.js';
-import { billSettingsSchema, methodCreateSchema, methodPatchSchema, methodsQuerySchema } from '../domain/pay-schemas.js';
-import type { BillSettings, PaymentMethod } from '../domain/pay-types.js';
+import {
+  billSettingsSchema, expenseHeadCreateSchema, expenseHeadPatchSchema, expenseHeadsQuerySchema, methodCreateSchema, methodPatchSchema, methodsQuerySchema,
+} from '../domain/pay-schemas.js';
+import type { BillSettings, ExpenseHead, PaymentMethod } from '../domain/pay-types.js';
 import type { PosPaymentRepository } from './payment-repository.js';
-import { methodId } from './pay-ids.js';
+import { expenseHeadId, methodId } from './pay-ids.js';
+import { requireAnyPermission } from './pos-permissions.js';
 
 /**
  * Mahir 1.9 (mahir-1.9-pay-in-bank-contract.md 6, D-7): a bank's full account number is shown only to a holder of
@@ -42,5 +45,25 @@ export class BillSettingsService {
     const auth = requirePermission(context, 'pos.bill.setup');
     const method = methodId(id);
     return this.repository.patchMethod(method, methodPatchSchema.parse(body), auth);
+  }
+
+  /* Mahir 1.10 (mahir-1.10-top-bar-contract.md 6.1, D-3): expense heads, kept by pos.bill.setup. */
+  expenseHeads(context: unknown, query: unknown): Promise<ExpenseHead[]> {
+    const auth = requireAnyPermission(context, ['pos.cash.inout', 'pos.shift.own', 'pos.shift.manage', 'pos.bill.setup']);
+    const all = expenseHeadsQuerySchema.parse(query ?? {}).all === true;
+    // Switched-off heads only on the setup screen.
+    if (all) requirePermission(auth, 'pos.bill.setup');
+    return this.repository.expenseHeads(all, auth);
+  }
+
+  createExpenseHead(context: unknown, body: unknown): Promise<ExpenseHead> {
+    const auth = requirePermission(context, 'pos.bill.setup');
+    return this.repository.createExpenseHead(expenseHeadCreateSchema.parse(body), auth);
+  }
+
+  patchExpenseHead(context: unknown, id: unknown, body: unknown): Promise<ExpenseHead> {
+    const auth = requirePermission(context, 'pos.bill.setup');
+    const head = expenseHeadId(id);
+    return this.repository.patchExpenseHead(head, expenseHeadPatchSchema.parse(body), auth);
   }
 }

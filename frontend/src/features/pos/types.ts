@@ -127,7 +127,7 @@ export interface MenuChangeRow {
   source: MenuChangeSource;
   id: string;
   changed_at: string; changed_by: string; changed_by_name: string | null; changed_by_role: string;
-  entity_type: 'CATEGORY' | 'ITEM' | 'SIZE' | 'ADDON_GROUP' | 'ADDON' | 'VARIANT' | 'DEPARTMENT' | 'SIZE_LINK' | 'CATEGORY_ORDER' | 'IMPORT' | 'PRICE';
+  entity_type: 'CATEGORY' | 'ITEM' | 'SIZE' | 'ADDON_GROUP' | 'ADDON' | 'VARIANT' | 'DEPARTMENT' | 'SIZE_LINK' | 'CATEGORY_ORDER' | 'BULK_EDIT' | 'IMPORT' | 'PRICE';
   action: 'CREATE' | 'UPDATE' | 'IMPORT';
   entity_id: string | null;
   price_target: PriceTarget | null;
@@ -139,6 +139,36 @@ export interface MenuChangeRow {
   undone_by: string | null;
   undo_state: MenuUndoState;
 }
+// --- Mahir 3.6a: bulk edit and menu check (mahir-3.6a-bulk-edit-menu-check-contract.md B-1 – B-5, C-1) ---
+export interface BulkSize { id: string; name: string; name_ur: string | null; price: Money; active: boolean }
+export interface BulkItem {
+  id: string; kind: Kind; code: string | null; name: string; name_ur: string | null;
+  category_id: string; category_name: string; department_id: string | null; department_name: string | null; active: boolean;
+  sizes: BulkSize[];
+}
+export interface BulkGrid { rows: BulkItem[]; truncated: boolean }
+export type BulkItemField = 'code' | 'name' | 'name_ur' | 'category_id' | 'department_id' | 'active';
+export type BulkSizeField = 'price' | 'active' | 'name' | 'name_ur';
+export type BulkCell =
+  | { target: 'ITEM'; id: string; field: BulkItemField; expected: string | boolean | null; value: string | boolean | null }
+  | { target: 'SIZE'; id: string; field: BulkSizeField; expected: string | boolean | null; value: string | boolean | null };
+export type BulkTool = 'GRID' | 'PRICE_CHANGE' | 'TIDY_SPACES';
+export interface BulkSummary { prices: number; names: number; urdu_names: number; codes: number; categories: number; departments: number; on_off: number }
+export interface BulkSaveResult { menu_version: string; changed: number; summary: BulkSummary }
+export interface BulkChangedRow {
+  target: 'ITEM' | 'SIZE'; id: string; field: string; expected: unknown; current: unknown; item_id: string; item_name: string; size_name: string | null;
+}
+export interface MenuCheckItem { id: string; kind: Kind; name: string }
+export interface MenuCheckSpaces {
+  target: 'ITEM' | 'SIZE'; id: string; item_id: string; item_name: string; field: 'name' | 'name_ur'; value: string; tidy: string;
+}
+export interface MenuCheck {
+  missing_code: MenuCheckItem[]; missing_code_total: number;
+  missing_urdu: MenuCheckItem[]; missing_urdu_total: number;
+  same_urdu_name: { name_ur: string; items: MenuCheckItem[] }[];
+  extra_spaces: MenuCheckSpaces[];
+}
+
 export interface MenuUndoResult { menu_version: string; already_undone: boolean; undo: MenuChangeRow; undone: MenuChangeRow }
 
 // ---------------------------------------------------------------------------
@@ -634,7 +664,15 @@ export interface ShiftFigures {
   /** POS-5 (pos-5-contract 5.6, 6.2). */
   cash_refunds: Money; rider_debt_received: Money;
   refunds_by_method: { method_name: string; kind: string; payout_kind: PayKind; amount: Money; count: number }[];
+  /**
+   * Mahir 1.10 (mahir-1.10-top-bar-contract.md 6.4, 8): the split of `cash_out` (their sum = cash_out), the expense
+   * corrections (part of cash_in) and the expenses per head (net of corrections). Optional: absent before 1.10.
+   */
+  cash_out_expense?: Money; cash_out_handover?: Money; cash_out_other?: Money; expense_corrections?: Money;
+  expenses_by_head?: ExpenseHeadTotal[];
 }
+/** Mahir 1.10 (6.4): one head's expenses, net of their corrections. */
+export interface ExpenseHeadTotal { head_id: string; head_name: string; count: number; net: Money }
 export type CashEntryKind = 'FLOAT' | 'SALE' | 'COLLECTION' | 'CASH_IN' | 'CASH_OUT' | 'RIDER_CHANGE' | 'RIDER_CHANGE_BACK' | 'REFUND' | 'RIDER_DEBT';
 export interface CashEntry {
   id: string; kind: CashEntryKind; amount: Money; reason: string | null;
@@ -643,6 +681,8 @@ export interface CashEntry {
   rider_slip_number: number | null; rider_receipt_number: number | null;
   /** POS-5 (6.2): REFUND names its refund, RIDER_DEBT its debt payment and rider. */
   refund_number: number | null; debt_payment_number: number | null; rider_name: string | null;
+  /** Mahir 1.10 (6.4): an expense's head, a handover's receiver, a correction's expense, an expense corrected. */
+  expense_head_name?: string | null; handover_to_name?: string | null; corrects_entry_id?: string | null; corrected?: boolean;
 }
 export interface ShiftSummary {
   id: string; business_day_id: string; business_date: string; counter_id: string; counter_name: string;
@@ -745,7 +785,17 @@ export interface DayCloseBlockers {
 
 /** Request bodies (6.7 – 6.10). */
 export interface OpenShiftBody { pos_counter_id: string; opening_float: Money }
-export interface CashEntryBody { kind: 'CASH_IN' | 'CASH_OUT'; amount: Money; reason: string }
+export interface CashEntryBody {
+  kind: 'CASH_IN' | 'CASH_OUT'; amount: Money;
+  /** 3–200; required except on a cash handover (Mahir 1.10 6.2). */
+  reason?: string;
+  /** Mahir 1.10 (6.2): CASH_OUT only, an expense of this head. */
+  expense_head_id?: string;
+  /** Mahir 1.10 (6.2, H-1): CASH_OUT only, a cash handover confirmed by the receiver's password (1.8 approver shape). */
+  receiver?: ApproverInput;
+  /** Mahir 1.10 (6.2, D-9): CASH_IN only, undoes that expense in full. */
+  corrects_entry_id?: string;
+}
 export interface CloseShiftBody { counted_cash: Money; expected_cash: Money; note?: string }
 export interface CustomerInput extends Partial<CustomerProfile> { name: string; phone: string; credit_allowed: boolean; credit_limit: Money; note?: string | null }
 export interface CustomerPatch extends Partial<CustomerProfile> { name?: string; phone?: string; credit_allowed?: boolean; credit_limit?: Money; note?: string | null; active?: boolean }
@@ -1026,8 +1076,13 @@ export interface DayReport {
               opening_float: Money; cash_sales: Money; cash_collections: Money; cash_in: Money; cash_out: Money;
               rider_change_out: Money; rider_change_back: Money; rider_debt_received: Money; cash_refunds: Money;
               expected_cash: Money; counted_cash: Money | null; difference: Money | null; close_note: string | null;
-              closed_by_name: string | null; reviewed_by_name: string | null; reviewed_at: string | null; review_note: string | null }[];   // review as at as_at (MINOR A)
+              closed_by_name: string | null; reviewed_by_name: string | null; reviewed_at: string | null; review_note: string | null;
+              /** Mahir 1.10 (6.4): the split of cash_out and the corrections inside cash_in (absent before 1.10). */
+              cash_out_expense?: Money; cash_out_handover?: Money; cash_out_other?: Money; expense_corrections?: Money }[];   // review as at as_at (MINOR A)
     cash_total: { expected: Money; counted: Money | null; difference: Money | null };
+    /** Mahir 1.10 (6.4): expenses per head (net) and cash handed over per receiver (absent before 1.10). */
+    expenses_by_head?: ExpenseHeadTotal[];
+    handovers_by_receiver?: { user_id: string; name: string; count: number; amount: Money }[];
   };
   actions: {
     discounts: (Discount & { order_number: number; token_no: number | null;
@@ -1171,3 +1226,21 @@ export interface OrderHistory { order_id: string; order_number: number; events: 
 // Mahir 1.8 (docs/engineering/mahir-1.8-discount-popup-contract.md 6): the Manager / Owner who approves a
 // Cashier's discount at the counter. The password is never stored (S-4): it lives only in the popup's field.
 export interface ApproverInput { username: string; password?: string }
+
+// ---------------------------------------------------------------------------
+// Mahir 1.10 shapes — docs/engineering/mahir-1.10-top-bar-contract.md 6.1, 6.3
+// (expense heads, expense list).
+// ---------------------------------------------------------------------------
+export interface ExpenseHead { id: string; name: string; sort_order: number; active: boolean; created_at: string; updated_at: string }
+export interface ExpenseHeadInput { name: string; sort_order?: number }
+export interface ExpenseHeadPatch { name?: string; sort_order?: number; active?: boolean }
+export interface ExpenseRow {
+  entry_id: string; shift_id: string; business_date: string; counter_name: string; cashier_id: string; cashier_name: string; created_at: string;
+  head_id: string; head_name: string; amount: Money; reason: string;
+  corrected: { entry_id: string; reason: string; created_at: string } | null;
+}
+export interface ExpenseListAnswer {
+  items: ExpenseRow[]; next_cursor: string | null;
+  /** Over the whole filter, not the page. */
+  totals: { count: number; gross: Money; corrected: Money; net: Money; by_head: ExpenseHeadTotal[] };
+}

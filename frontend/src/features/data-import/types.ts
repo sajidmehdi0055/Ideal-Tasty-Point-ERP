@@ -9,8 +9,11 @@ export type ImportKind =
   | 'pack_variants'
   | 'opening_stock'
   | 'menu_recipes'
-  | 'batch_recipes';
-export type RowStatus = 'NEW' | 'ALREADY_EXISTS' | 'DUPLICATE_IN_FILE' | 'POSSIBLE_DUPLICATE' | 'ERROR';
+  | 'batch_recipes'
+  | 'menu_sizes'
+  | 'menu_prices';
+/** UPDATE / UNCHANGED: Mahir 3.7 menu kinds only (they change existing sizes and prices, never create records). */
+export type RowStatus = 'NEW' | 'ALREADY_EXISTS' | 'DUPLICATE_IN_FILE' | 'POSSIBLE_DUPLICATE' | 'ERROR' | 'UPDATE' | 'UNCHANGED';
 
 export interface ImportIssue {
   field: string | null;
@@ -32,6 +35,9 @@ export interface ImportSummary {
   duplicate_in_file: number;
   possible_duplicate: number;
   error: number;
+  /** 3.7: UPDATE / UNCHANGED rows (menu kinds; the server sends 0 for the others). */
+  update?: number;
+  unchanged?: number;
 }
 
 export interface ImportPreview {
@@ -78,6 +84,8 @@ export interface ImportStep {
   noun: [string, string];
   /** What the file holds, in plain words (facts from backend/import-templates/README.md). */
   hint: string;
+  /** 3.7: the kind changes existing records (UPDATE / UNCHANGED rows) instead of adding new ones. */
+  updates?: boolean;
 }
 
 /**
@@ -122,6 +130,21 @@ export const IMPORT_STEPS: readonly ImportStep[] = [
     noun: ['recipe line', 'recipe lines'],
     hint: 'Batch recipes of WIP items: output per batch, then stock item, quantity and waste % per line.',
   },
+  // Mahir 3.7 (mahir-3.7-menu-export-import-contract.md I-1): the menu export read back; existing records are changed.
+  {
+    kind: 'menu_sizes',
+    label: 'Menu sizes',
+    noun: ['size', 'sizes'],
+    hint: 'The menu Items export, changed: Urdu size name, variant, on / off and price of existing sizes (by item code + size).',
+    updates: true,
+  },
+  {
+    kind: 'menu_prices',
+    label: 'Menu prices',
+    noun: ['price', 'prices'],
+    hint: 'The menu Items or Add-ons export, changed: prices of existing sizes (code + size) and add-ons (group + add-on).',
+    updates: true,
+  },
 ];
 
 export function isImportKind(value: string | null): value is ImportKind {
@@ -137,6 +160,12 @@ export function templateUrl(kind: ImportKind): string {
 }
 
 export const ROW_STATUS_ORDER: readonly RowStatus[] = ['NEW', 'ALREADY_EXISTS', 'DUPLICATE_IN_FILE', 'POSSIBLE_DUPLICATE', 'ERROR'];
+/** 3.7: the statuses a menu file's rows can have. */
+export const UPDATE_STATUS_ORDER: readonly RowStatus[] = ['UPDATE', 'UNCHANGED', 'ERROR'];
+
+export function statusOrderFor(kind: ImportKind): readonly RowStatus[] {
+  return stepFor(kind).updates ? UPDATE_STATUS_ORDER : ROW_STATUS_ORDER;
+}
 
 export const ROW_STATUS_LABELS: Record<RowStatus, string> = {
   NEW: 'New',
@@ -144,6 +173,8 @@ export const ROW_STATUS_LABELS: Record<RowStatus, string> = {
   DUPLICATE_IN_FILE: 'Duplicate in file',
   POSSIBLE_DUPLICATE: 'Possible duplicate',
   ERROR: 'Error',
+  UPDATE: 'Will change',
+  UNCHANGED: 'No change',
 };
 
 /** Summary count for a status (the summary uses snake_case keys). */
@@ -159,5 +190,9 @@ export function countOf(summary: ImportSummary, status: RowStatus): number {
       return summary.possible_duplicate;
     case 'ERROR':
       return summary.error;
+    case 'UPDATE':
+      return summary.update ?? 0;
+    case 'UNCHANGED':
+      return summary.unchanged ?? 0;
   }
 }

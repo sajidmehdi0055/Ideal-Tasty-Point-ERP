@@ -79,7 +79,8 @@ describe('migration (contract 2)', () => {
     await applyRuntimeGrants(h.admin, h.role, h.schema);
     expect(await latest()).toBe(NEWEST);
     expect(await h.count('SELECT count(*) AS n FROM pgmigrations WHERE name = $1', [MIGRATION])).toBe(1);
-    expect(await data()).toEqual(before);
+    // Later slices may add import kinds after 5.2's (3.7: menu_sizes, menu_prices): 5.2's list is kept as the start.
+    expect(await data()).toEqual({ ...before, kinds: expect.stringContaining(before.kinds.replace(/\]\)\)\)$/, '')) });
     const names = async () => (await h.admin.query('SELECT name FROM pgmigrations ORDER BY name')).rows.map((r: Json) => r.name);
     const applied = await names();
     await runAuthoritativeMigrate(connectionString(), h.schema);

@@ -89,6 +89,7 @@ export class ApprovalService {
     return withCreditView(auth, async () => {
       const checked = await checkCounterApprover({
         auth, approver, orderId, counter, replay: () => this.repository.findDiscountReplay(orderId, retry, auth),
+        permission: 'pos.discount.approve', purpose: 'DISCOUNT', shiftId: null,
       });
       const answer = 'replay' in checked ? checked.replay : await this.repository.giveDiscount(orderId, input, retry, { counter: checked.approver.id }, auth);
       return viewAll(auth, answer);

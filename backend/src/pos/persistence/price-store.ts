@@ -88,10 +88,11 @@ interface HistoryDbRow extends Omit<PriceHistoryRow, 'changed_at'> { changed_at:
  * The one price writer (PUT /prices and, Mahir 3.5 D-5, a price undo with `undoOf` on its history row): inside a
  * menu write, the targets FOR UPDATE in id order. An unknown target -> 404 PRICE_TARGET_NOT_FOUND; any
  * expected_price that is not the current price -> 409 PRICE_CHANGED and nothing is saved. One history row per
- * changed target, one PRICES audit row for the request. Unchanged when no price differs.
+ * changed target, one PRICES audit row for the request. Unchanged when no price differs. Mahir 3.7: with `importBatchId`
+ * (a menu import) the history rows are source IMPORT and both they and the audit row carry the batch id.
  */
 export async function writePriceChanges(client: PoolClient, auth: AuthContext, menuVersion: string, input: PriceChanges,
-  undoOf: string | null = null): Promise<PriceChangeResult | Unchanged<PriceChangeResult>> {
+  undoOf: string | null = null, importBatchId: string | null = null): Promise<PriceChangeResult | Unchanged<PriceChangeResult>> {
   const changes = [...input.changes].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const sizeIds = changes.filter(c => c.target === 'SIZE').map(c => c.id);
   const addonIds = changes.filter(c => c.target === 'ADDON').map(c => c.id);
@@ -138,8 +139,9 @@ export async function writePriceChanges(client: PoolClient, auth: AuthContext, m
     await client.query(`UPDATE menu_deal_part_option o SET extra_price = c.price FROM unnest($1::uuid[], $2::numeric[]) AS c(id, price) WHERE o.id = c.id`,
       [set('DEAL_OPTION').map(c => c.id), set('DEAL_OPTION').map(c => c.new_price)]);
   }
-  await appendPriceHistory(client, auth, changed.map(c => ({ target: c.target, id: c.id, oldPrice: c.old_price, newPrice: c.new_price, undoOf })));
-  await appendMenuAudit(client, auth, { entityType: 'PRICES', entityId: null, action: 'PRICE_CHANGE', menuVersion,
+  await appendPriceHistory(client, auth, changed.map(c => ({ target: c.target, id: c.id, oldPrice: c.old_price, newPrice: c.new_price, undoOf })),
+    importBatchId ? 'IMPORT' : 'SCREEN', importBatchId);
+  await appendMenuAudit(client, auth, { entityType: 'PRICES', entityId: null, action: 'PRICE_CHANGE', menuVersion, importBatchId,
     before: changed.map(c => ({ target: c.target, id: c.id, price: c.old_price })),
     after: changed.map(c => ({ target: c.target, id: c.id, price: c.new_price })) });
   const rows = await priceRowsByIds(client, auth.branchId, set('SIZE').map(c => c.id), set('ADDON').map(c => c.id), set('DEAL_OPTION').map(c => c.id));

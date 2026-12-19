@@ -9,7 +9,7 @@ Status: **requirements** — owner OK of the design 2026-12-18 (PKQ-109, "Theek 
 - Tables (migration 202612120010): `menu_category`, `menu_item` (kind ITEM / DEAL, code, Urdu name, department, available), `menu_item_size` (per-item sizes with price), `menu_addon_group`, `menu_addon`, `menu_item_addon_group`, `menu_deal_part` (FIXED / CHOICE, quantity), `menu_deal_part_option`, `menu_price_history` (SCREEN / IMPORT, never changed), `menu_audit`, `pos_menu_version` (every menu write raises it; live update to every Counter).
 - Screens (frontend/src/features/pos/setup): Menu list + categories, item / deal form (sizes and prices, add-on groups, parts editor), Add-ons page, Prices page (price list + price history), Preview page, Departments, Ready notes (= Mahir "Order Notes", done in slice 1.5).
 - Permissions: `menu.view`, `menu.manage`, `menu.price`, `menu.availability`.
-- Data import: kinds `menu_category`, `menu_item`, `menu_addon_group` exist.
+- Data import: today the only menu-related import kind is `menu_recipes` (slice 5.2); there are no menu category, item or add-on group kinds. Slice 3.7 adds `menu_sizes` and `menu_prices` (update existing sizes and prices; corrected 2026-12-19, contract mahir-3.7 I-0).
 
 ## Screens and our slices
 
@@ -28,7 +28,7 @@ Status: **requirements** — owner OK of the design 2026-12-18 (PKQ-109, "Theek 
 | Selling price groups | Another price list (e.g. Delivery or a food app) | 3.6: price groups (name, order types it applies to, on / off); a group price per size; an empty group price = normal price. No group is active until the Owner makes one **(DEFAULT (Master))**. Money: two reviewers | Inventory row 21 |
 | Menu tools / health check | Fill missing codes, renumber codes, merge same-name items, split variants, tidy names | 3.6: "Menu check" panel — missing code, missing Urdu name, item without recipe (from RCP-1), same name twice, extra spaces; fix buttons for codes and spaces only; merge is **not** built (orders keep their item; history rule) | Inventory row 5 |
 | Export | Download the menu | 3.7: CSV download of categories, items, sizes, prices, add-ons, deals (UTF-8 with Urdu); no new library | Inventory row 5 |
-| Import | Load / update the menu from a file | 3.7: extend the existing data-import menu kinds with sizes and prices (update by code); price changes go to `menu_price_history` with source IMPORT (already allowed) | Existing data-import |
+| Import | Load / update the menu from a file | 3.7: new data-import kinds `menu_sizes` and `menu_prices` (today the only menu-related kind is `menu_recipes`): update existing sizes and prices by item code + size name; price changes go to `menu_price_history` with source IMPORT (already allowed) | Existing data-import |
 | QR menu | Customers scan a code and see the menu | 3.8: after the store trial (PKQ-109) — it needs the menu on the internet (Hostinger) while the ERP runs on the restaurant PC | ERP-ROADMAP 4a (QR menu needs owner OK) |
 | AI Menu Reader | Reads a menu photo into items | Not in Phase 3: AI was removed (ADR-0013); Phase 12 decision | ERP-ROADMAP 4a Phase 12 |
 | Food Department tab | Departments | Existing (POS-1 / RCP-1) | — |

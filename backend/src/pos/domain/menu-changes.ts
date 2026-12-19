@@ -15,7 +15,7 @@ export type MenuChangeType = typeof MENU_CHANGE_TYPES[number];
 /** The menu_audit entity types each audit `type` stands for (PRICE reads menu_price_history). */
 export const AUDIT_TYPES_OF: Record<Exclude<MenuChangeType, 'PRICE'>, string[]> = {
   CATEGORY: ['CATEGORY'], ITEM: ['ITEM'], SIZE: ['SIZE'], ADDON_GROUP: ['ADDON_GROUP'], ADDON: ['ADDON'], VARIANT: ['VARIANT'],
-  DEPARTMENT: ['DEPARTMENT'], BULK: ['SIZE_LINK', 'CATEGORY_ORDER', 'IMPORT'],
+  DEPARTMENT: ['DEPARTMENT'], BULK: ['SIZE_LINK', 'CATEGORY_ORDER', 'IMPORT', 'BULK_EDIT'],
 };
 
 /** D-3: every filter optional and ANDed; from / to as the order lists (both or neither, at most 31 days). */
@@ -95,6 +95,8 @@ export function describeAudit(row: AuditFacts): {
   if (row.entity_type === 'SIZE_LINK' || row.entity_type === 'CATEGORY_ORDER') {
     return { changes: [], count: Array.isArray(row.after) ? row.after.length : null, group: null, reason: 'BULK' };
   }
+  // Mahir 3.6a (B-4): a bulk edit save, one row; its prices are listed (and undone) as their own price rows.
+  if (row.entity_type === 'BULK_EDIT') return { changes: [], count: bulkCells(row.after).length, group: null, reason: 'BULK' };
   if (row.action === 'CREATE') return { changes: [], count: null, group: null, reason: 'CREATE' };
   const before = isObject(row.before) ? row.before : {};
   const after = isObject(row.after) ? row.after : {};
@@ -130,4 +132,21 @@ export function differsNow(changes: { field: string; new: unknown }[], current: 
 /** D-6: the patch an undo sends to the record's own write path: every changed field back to its old value. */
 export function undoPatch(changes: { field: string; old: unknown }[]): Json {
   return Object.fromEntries(changes.map(change => [change.field, change.old]));
+}
+
+/** Mahir 3.6a (B-4): the cells of a BULK_EDIT row's after data (target, id, field, value). */
+export interface BulkAuditCell { target: string; id: string; field: string; value: unknown }
+export function bulkCells(after: unknown): BulkAuditCell[] {
+  const cells = isObject(after) ? after.cells : null;
+  return Array.isArray(cells) ? cells.filter((cell): cell is BulkAuditCell => isObject(cell) && typeof cell.id === 'string') : [];
+}
+
+/**
+ * D-7 (a) with Mahir 3.6a: the fields of `fields` of record `entityType` / `entityId` that a later BULK_EDIT row also
+ * changed (a bulk save writes no per-record row).
+ */
+export function overlappingBulk(entityType: string, entityId: string, fields: readonly string[], laterBulkAfters: unknown[]): string[] {
+  const touched = new Set(laterBulkAfters.flatMap(after => bulkCells(after))
+    .filter(cell => cell.target === entityType && cell.id === entityId).map(cell => cell.field));
+  return fields.filter(field => touched.has(field));
 }

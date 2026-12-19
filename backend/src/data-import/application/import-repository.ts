@@ -19,8 +19,11 @@ export interface ImportBatch extends ImportBatchInput {
 
 export interface ImportTransaction {
   loadSnapshot(kind: ImportKind, auth: AuthContext): Promise<ImportSnapshot>;
-  /** Appends the import_batch row (same transaction as the imported rows). */
-  insertBatch(batch: ImportBatchInput, auth: AuthContext): Promise<ImportBatch>;
+  /**
+   * Appends the import_batch row (same transaction as the imported rows). `id`: the batch id chosen before the rows
+   * were written (3.7: menu price history and audit rows point to it; their foreign keys are deferred).
+   */
+  insertBatch(batch: ImportBatchInput, auth: AuthContext, id?: string): Promise<ImportBatch>;
 }
 
 export interface ImportRepository {

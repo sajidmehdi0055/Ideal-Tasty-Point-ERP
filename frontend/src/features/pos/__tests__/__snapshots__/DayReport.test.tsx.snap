@@ -328,6 +328,19 @@ exports[`80 mm day summary (9.4) > matches the snapshot 1`] = `
     </div>
   </div>
   <div
+    data-testid="summary-shift-cash"
+    style="font-size: 11px; padding-left: 8px;"
+  >
+    in 
+    0
+     · expense 
+    0
+     · handover 
+    0
+     · other out 
+    200
+  </div>
+  <div
     style="font-weight: 800; margin-top: 6px; border-bottom: 1px solid rgb(0, 0, 0);"
   >
     Actions

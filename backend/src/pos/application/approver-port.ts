@@ -11,7 +11,9 @@ import type { ApproverInput } from '../domain/order-schemas.js';
  */
 export interface ApproverMeta { ip: string | null; userAgent: string | null }
 export interface ApproverCheck {
-  caller: AuthContext; username: string; password: string; permission: 'pos.discount.approve'; purpose: 'DISCOUNT'; orderId: string | null;
+  caller: AuthContext; username: string; password: string;
+  /** Mahir 1.10 (mahir-1.10-top-bar-contract.md 4 H-1): a cash handover's receiver is checked by the same port. */
+  permission: 'pos.discount.approve' | 'pos.shift.manage'; purpose: 'DISCOUNT' | 'CASH_HANDOVER'; orderId: string | null; shiftId: string | null;
 }
 export interface Approver { id: string; display_name: string }
 export type ApproverVerifier = (check: ApproverCheck, meta: ApproverMeta) => Promise<Approver>;
@@ -42,6 +44,8 @@ export function requireCounterCaller(auth: AuthContext): void {
 export async function checkCounterApprover<R>(input: {
   auth: AuthContext; approver: ApproverInput; orderId: string | null; counter: CounterApproval | undefined;
   replay: () => Promise<R | null>;
+  /** Mahir 1.10: what is checked (the discount callers pass pos.discount.approve, DISCOUNT, null). */
+  permission: ApproverCheck['permission']; purpose: ApproverCheck['purpose']; shiftId: string | null;
 }): Promise<{ replay: R } | { approver: Approver }> {
   const stored = await input.replay();
   if (stored !== null) return { replay: stored };
@@ -50,7 +54,8 @@ export async function checkCounterApprover<R>(input: {
   const verifier = input.counter?.verifier;
   if (!verifier) throw approverCheckUnavailable();
   const approver = await verifier({
-    caller: input.auth, username: input.approver.username, password, permission: 'pos.discount.approve', purpose: 'DISCOUNT', orderId: input.orderId,
+    caller: input.auth, username: input.approver.username, password, permission: input.permission, purpose: input.purpose, orderId: input.orderId,
+    shiftId: input.shiftId,
   }, input.counter!.meta);
   return { approver };
 }
@@ -72,7 +77,9 @@ export async function orderDiscountApproval<R>(
     return { approvedBy: null };
   }
   requireCounterCaller(auth);
-  const checked = await checkCounterApprover({ auth, approver: discount.approver, orderId: null, counter, replay });
+  const checked = await checkCounterApprover({
+    auth, approver: discount.approver, orderId: null, counter, replay, permission: 'pos.discount.approve', purpose: 'DISCOUNT', shiftId: null,
+  });
   return 'replay' in checked ? checked : { approvedBy: checked.approver.id };
 }
 

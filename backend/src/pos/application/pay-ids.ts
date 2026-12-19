@@ -14,3 +14,4 @@ export const customerId = (id: unknown) => parsed(id) ?? (() => { throw new AppE
 export const addressId = (id: unknown) => parsed(id) ?? (() => { throw new AppError(404, 'ADDRESS_NOT_FOUND', 'Address not found'); })();
 export const methodId = (id: unknown) => parsed(id) ?? (() => { throw new AppError(404, 'PAYMENT_METHOD_NOT_FOUND', 'Payment method not found'); })();
 export const creditRequestId = (id: unknown) => parsed(id) ?? (() => { throw new AppError(404, 'CREDIT_REQUEST_NOT_FOUND', 'Credit request not found'); })();
+export const expenseHeadId = (id: unknown) => parsed(id) ?? (() => { throw new AppError(404, 'EXPENSE_HEAD_NOT_FOUND', 'Expense head not found'); })();

@@ -7,8 +7,9 @@ import { UomMasterPanel } from './uom/UomMasterPanel';
 import { BrandsPanel } from './brands/BrandsPanel';
 import { PackVariantsPanel } from './pack-variants/PackVariantsPanel';
 import { CategoriesPanel } from './categories/CategoriesPanel';
+import { LabelsPanel } from './labels/LabelsPanel';
 
-type TabKey = 'uom' | 'brands' | 'pack-variants' | 'categories';
+type TabKey = 'uom' | 'brands' | 'pack-variants' | 'categories' | 'labels';
 
 interface LocationState {
   tab?: TabKey;
@@ -23,6 +24,8 @@ const TABS: { key: TabKey; label: string; pending: boolean; view: string }[] = [
   // Mahir 4.1 F-3 (contract 5.1): the branch's item categories, kept by item.edit holders. (item.view
   // alone reads the names through the item screens; this settings page stays closed to it, as before.)
   { key: 'categories', label: 'Categories', pending: false, view: 'item.edit' },
+  // Mahir 5.6 (mahir-5.6-expiry-label-contract.md 5, D-1): the expiry label switch, kept by item.edit holders.
+  { key: 'labels', label: 'Labels', pending: false, view: 'item.edit' },
 ];
 
 export function CatalogSettingsPage() {
@@ -75,6 +78,7 @@ export function CatalogSettingsPage() {
 
   if (activeTab === 'uom') return <UomMasterPanel tabs={tabs} canManage={can('uom.manage')} />;
   if (activeTab === 'brands') return <BrandsPanel tabs={tabs} canManage={can('brand.manage')} />;
+  if (activeTab === 'labels') return <LabelsPanel tabs={tabs} />;
   if (activeTab === 'categories') return <CategoriesPanel tabs={tabs} canManage={can('item.edit')} />;
   return <PackVariantsPanel tabs={tabs} canManage={can('pack_variant.manage')} />;
 }

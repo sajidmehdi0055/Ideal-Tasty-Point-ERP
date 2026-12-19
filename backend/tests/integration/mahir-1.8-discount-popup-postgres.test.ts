@@ -67,7 +67,7 @@ const audits = async (type: string, target: string) => (await h.admin.query(
   [type, target])).rows;
 const lastFailed = async () => (await h.admin.query(
   `SELECT actor_user_id, target_user_id, details FROM identity_audit WHERE event_type = 'LOGIN_FAILED' ORDER BY occurred_at DESC, id DESC LIMIT 1`)).rows[0];
-const NOT_ACCEPTED = { error: 'APPROVER_NOT_ACCEPTED', message: 'The user name or password is wrong, or this user may not approve a discount' };
+const NOT_ACCEPTED = { error: 'APPROVER_NOT_ACCEPTED', message: 'The user name or password is wrong, or this user may not approve this' };
 
 beforeAll(async () => {
   await h.setUp();

@@ -1,12 +1,29 @@
+import { MENU_EXPORT_COLUMNS } from '../../pos/domain/menu-export.js';
+import type { MenuImportAddon, MenuImportSize, MenuImportVariant } from '../../pos/domain/menu-import.js';
 import type { ColumnDefinition } from './csv.js';
 
 /** ADR-0017 D-01: one file per kind, imported in this order. */
 export const IMPORT_KINDS = ['units', 'brands', 'suppliers', 'locations', 'items', 'pack_variants', 'opening_stock',
-  'menu_recipes', 'batch_recipes'] as const;
+  'menu_recipes', 'batch_recipes', 'menu_sizes', 'menu_prices'] as const;
 export type ImportKind = typeof IMPORT_KINDS[number];
 /** Mahir 5.2 (mahir-5.2-recipe-tools-contract.md 3.3): one CSV row = one recipe line; rows are grouped by their target. */
 export type RecipeImportKind = Extract<ImportKind, 'menu_recipes' | 'batch_recipes'>;
 export const isRecipeImportKind = (kind: ImportKind): kind is RecipeImportKind => kind === 'menu_recipes' || kind === 'batch_recipes';
+/** Mahir 3.7 (mahir-3.7-menu-export-import-contract.md I-1): updates of existing menu sizes / prices, never new records. */
+export type MenuImportKind = Extract<ImportKind, 'menu_sizes' | 'menu_prices'>;
+export const isMenuImportKind = (kind: ImportKind): kind is MenuImportKind => kind === 'menu_sizes' || kind === 'menu_prices';
+
+/**
+ * 3.7: the menu export's own columns, so an exported file reads back as is: menu_sizes = the items part (code + size
+ * required), menu_prices = the items and addons parts (a row is a size by code + size or an add-on by group + addon).
+ */
+const optionalColumns = (names: readonly string[]) => names.map(name => ({ name, required: false }));
+const MENU_SIZE_COLUMNS: readonly ColumnDefinition[] = MENU_EXPORT_COLUMNS.items
+  .map(name => ({ name, required: name === 'code' || name === 'size' }));
+const MENU_PRICE_COLUMNS: readonly ColumnDefinition[] = [
+  ...optionalColumns(MENU_EXPORT_COLUMNS.items).map(column => (column.name === 'price' ? { ...column, required: true } : column)),
+  ...optionalColumns(MENU_EXPORT_COLUMNS.addons.filter(name => name !== 'price')),
+];
 
 /**
  * Template columns per kind (backend/import-templates/<kind>.csv). Taken from
@@ -38,6 +55,8 @@ export const KIND_COLUMNS: Readonly<Record<ImportKind, readonly ColumnDefinition
     { name: 'instructions', required: false }, { name: 'group', required: false }, { name: 'stock_item', required: true },
     { name: 'quantity', required: true }, { name: 'unit', required: false }, { name: 'waste_pct', required: false },
   ],
+  menu_sizes: MENU_SIZE_COLUMNS,
+  menu_prices: MENU_PRICE_COLUMNS,
 };
 
 /** Database state an import of one kind depends on (the caller's branch where records are branch-owned). */
@@ -61,6 +80,10 @@ export interface ImportSnapshot {
   recipeHeads?: { target_id: string; active_no: number | null; pending_no: number | null }[];
   /** 5.2: the branch's recipe groups. */
   recipeGroups?: { id: string; name: string; active: boolean }[];
+  /** 3.7: the branch's menu sizes, add-ons and variants (POS-owned SQL, pos/persistence/menu-export-store.ts). */
+  menuSizes?: MenuImportSize[];
+  menuAddons?: MenuImportAddon[];
+  menuVariants?: MenuImportVariant[];
 }
 
 /** Which parts of the snapshot each kind reads (and its checksum covers). */
@@ -74,4 +97,6 @@ export const SNAPSHOT_PARTS: Readonly<Record<ImportKind, readonly (keyof ImportS
   opening_stock: ['items', 'locations', 'stockPairs'],
   menu_recipes: ['recipeTargets', 'recipeItems', 'recipePacks', 'recipeHeads', 'recipeGroups'],
   batch_recipes: ['recipeItems', 'recipePacks', 'recipeHeads', 'recipeGroups'],
+  menu_sizes: ['menuSizes', 'menuVariants'],
+  menu_prices: ['menuSizes', 'menuAddons'],
 };

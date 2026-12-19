@@ -32,6 +32,7 @@ import { describePosError } from '../messages';
 import { formatMoney, formatPriceRange } from '../money';
 import type { CategoryColor, CategoryRow, DepartmentRow, Kind, MenuItemRow } from '../types';
 import { ConfirmSwitchOffDialog, NameFormDialog, type NameFormValues } from './dialogs';
+import { MenuExportButton } from './MenuExport';
 import { activeQuery, SEARCH_DEBOUNCE_MS } from './PlacesPages';
 import { plural } from '../../../lib/format';
 import { ErrorBanner, MenuStatusBadge, PosSetupScreen, UrduText } from './shared';
@@ -609,7 +610,12 @@ function MenuScreen() {
       <PageIntro
         title="Menu"
         description="Categories and the items sold on the POS, each with its sizes, prices, add-ons and department."
-        actions={<NewButton kind="ITEM" />}
+        actions={
+          <div className="flex items-center gap-2">
+            <MenuExportButton />
+            <NewButton kind="ITEM" />
+          </div>
+        }
       />
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
         <div className="lg:w-[260px] lg:shrink-0">

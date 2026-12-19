@@ -37,3 +37,39 @@ export type ReportStatement = keyof typeof REPORT_SQL;
  * transaction. $1 = the day id, $2 = the branch.
  */
 export const STOCK_LINKS_SQL = 'SELECT * FROM pos_day_stock_links($1::uuid, $2)';
+
+/**
+ * Mahir 1.10 (docs/engineering/mahir-1.10-top-bar-contract.md 6.4, 8): an expense head's totals over the
+ * entries `entries` (a table or CTE of pos_cash_entry rows, alias x) matching `where` — count of expenses not
+ * corrected, and net = expenses − their corrections — as a jsonb list ordered by the head's name. One
+ * formula for the shift figures, the expense list and the day report.
+ */
+export const expenseByHeadSql = (entries: string, where: string) => `COALESCE((SELECT jsonb_agg(jsonb_build_object('head_id', y.head_id,
+    'head_name', y.head_name, 'count', y.n, 'net', y.net::numeric(14,2)::text) ORDER BY lower(y.head_name), y.head_id)
+  FROM (SELECT x.expense_head_id AS head_id, h.name AS head_name, (count(*) FILTER (WHERE c.id IS NULL))::int AS n,
+               -sum(x.amount) - COALESCE(sum(c.amount), 0) AS net
+        FROM ${entries} x JOIN pos_expense_head h ON h.id = x.expense_head_id LEFT JOIN ${entries} c ON c.corrects_entry_id = x.id
+        WHERE x.kind = 'CASH_OUT' AND x.expense_head_id IS NOT NULL AND ${where} GROUP BY x.expense_head_id, h.name) y), '[]'::jsonb)`;
+
+/** The split of a set of entries' cash out (alias e) into expense / handover / other, and the expense corrections (8). */
+export const CASH_OUT_SPLIT_COLUMNS = `COALESCE(-sum(e.amount) FILTER (WHERE e.kind = 'CASH_OUT' AND e.expense_head_id IS NOT NULL), 0) AS cash_out_expense,
+       COALESCE(-sum(e.amount) FILTER (WHERE e.kind = 'CASH_OUT' AND e.handover_to IS NOT NULL), 0) AS cash_out_handover,
+       COALESCE(-sum(e.amount) FILTER (WHERE e.kind = 'CASH_OUT' AND e.expense_head_id IS NULL AND e.handover_to IS NULL), 0) AS cash_out_other,
+       COALESCE(sum(e.amount) FILTER (WHERE e.kind = 'CASH_IN' AND e.corrects_entry_id IS NOT NULL), 0) AS expense_corrections`;
+
+/**
+ * Mahir 1.10 (contract 6.4, D-12): per shift of the day, as at t.at (the same t as POS-5 9.3), the cash out split,
+ * the expense corrections, the expenses per head (net) and the handovers per receiver. Kept apart from REPORT_SQL,
+ * which is POS-5's contract text (R2_shifts.cash_out stays their sum); it runs in the same transaction. $1 = the day id.
+ */
+export const CASH_OUT_SPLIT_SQL = `WITH t AS (SELECT d.id, d.branch_id, d.opened_at, d.closed_at, COALESCE(d.closed_at, clock_timestamp()) AS at FROM pos_business_day d WHERE d.id = $1),
+ce AS (SELECT e.* FROM t JOIN pos_shift s ON s.business_day_id = t.id JOIN pos_cash_entry e ON e.shift_id = s.id AND e.created_at <= t.at
+       WHERE e.kind IN ('CASH_IN', 'CASH_OUT'))
+SELECT s.id AS shift_id,
+       ${CASH_OUT_SPLIT_COLUMNS},
+       ${expenseByHeadSql('ce', 'x.shift_id = s.id')} AS by_head,
+       COALESCE((SELECT jsonb_agg(jsonb_build_object('user_id', y.user_id, 'count', y.n, 'amount', y.amount::numeric(14,2)::text) ORDER BY y.user_id)
+                 FROM (SELECT x.handover_to AS user_id, count(*)::int AS n, -sum(x.amount) AS amount FROM ce x
+                       WHERE x.shift_id = s.id AND x.kind = 'CASH_OUT' AND x.handover_to IS NOT NULL GROUP BY x.handover_to) y), '[]'::jsonb) AS by_receiver
+FROM t JOIN pos_shift s ON s.business_day_id = t.id LEFT JOIN ce e ON e.shift_id = s.id
+GROUP BY s.id ORDER BY s.opened_at, s.id`;

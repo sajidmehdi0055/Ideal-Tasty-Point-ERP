@@ -11,8 +11,13 @@ import type { CashEntry, CreditRequest, ShiftDetail, ShiftFigures, ShiftSummary 
 import { paisa } from '../domain/schemas.js';
 import { CREDIT_REQUEST_SELECT } from './credit-request-sql.js';
 import { appendMoneyAudit } from './money-audit.js';
+import { validationError } from './pos-errors.js';
 import { ts } from './sql-time.js';
 import { publicRequest, readApprovalRequests } from './pos5-sql.js';
+import { CASH_OUT_SPLIT_COLUMNS, expenseByHeadSql } from './report-sql.js';
+import type { Approver } from '../application/approver-port.js';
+import type { CashEntryWrite, ExpensesQuery } from '../domain/pay-schemas.js';
+import type { ExpenseRow, ExpenseTotals } from '../domain/pay-types.js';
 
 /**
  * Cashier shifts and their cash account (docs/engineering/pos-3-contract.md
@@ -25,6 +30,7 @@ const UNIQUE_VIOLATION = '23505';
 export const ENTRIES_SHOWN = 300;
 
 export const shiftNotFound = () => new AppError(404, 'POS_SHIFT_NOT_FOUND', 'Shift not found');
+export const expenseHeadNotFound = () => new AppError(404, 'EXPENSE_HEAD_NOT_FOUND', 'Expense head not found');
 
 export const SHIFT_SUMMARY_SELECT = `SELECT s.id, s.business_day_id, to_char(d.business_date, 'YYYY-MM-DD') AS business_date,
   s.pos_counter_id AS counter_id, c.name AS counter_name, s.cashier_id, cu.display_name AS cashier_name, s.status,
@@ -76,15 +82,18 @@ export async function readFigures(db: Db, branchId: string, shiftId: string): Pr
                               'amount', x.amount::numeric(14,2)::text, 'count', x.n) ORDER BY x.method_name, x.payout_kind)
                             FROM (SELECT p.method_name, p.method_kind, p.payout_kind, sum(p.amount) AS amount, count(*)::int AS n
                                   FROM pos_refund r JOIN pos_refund_part p ON p.refund_id = r.id WHERE r.shift_id = s.id
-                                  GROUP BY p.method_name, p.method_kind, p.payout_kind) x), '[]'::jsonb) AS refunds_by_method
+                                  GROUP BY p.method_name, p.method_kind, p.payout_kind) x), '[]'::jsonb) AS refunds_by_method,
+                  e.cash_out_expense::numeric(14,2)::text AS cash_out_expense, e.cash_out_handover::numeric(14,2)::text AS cash_out_handover,
+                  e.cash_out_other::numeric(14,2)::text AS cash_out_other, e.expense_corrections::numeric(14,2)::text AS expense_corrections,
+                  ${expenseByHeadSql('pos_cash_entry', 'x.shift_id = s.id')} AS expenses_by_head
            FROM pos_shift s
            LEFT JOIN LATERAL (SELECT sum(amount) FILTER (WHERE kind = 'SALE') AS sale, sum(amount) FILTER (WHERE kind = 'COLLECTION') AS collection,
                                      sum(amount) FILTER (WHERE kind = 'CASH_IN') AS cash_in, sum(amount) FILTER (WHERE kind = 'CASH_OUT') AS cash_out,
                                      sum(amount) FILTER (WHERE kind = 'RIDER_CHANGE') AS rider_change,
                                      sum(amount) FILTER (WHERE kind = 'RIDER_CHANGE_BACK') AS rider_change_back,
                                      sum(amount) FILTER (WHERE kind = 'REFUND') AS refund, sum(amount) FILTER (WHERE kind = 'RIDER_DEBT') AS rider_debt,
-                                     sum(amount) AS total
-                              FROM pos_cash_entry WHERE shift_id = s.id) e ON true
+                                     sum(amount) AS total, ${CASH_OUT_SPLIT_COLUMNS}
+                              FROM pos_cash_entry e WHERE e.shift_id = s.id) e ON true
            WHERE s.id = $1 AND s.branch_id = $2`,
     values: [shiftId, branchId],
   })).rows[0]!;
@@ -98,8 +107,11 @@ async function readEntries(db: Db, shiftId: string): Promise<CashEntry[]> {
     name: 'pos5-shift-entries',
     text: `SELECT e.id, e.kind, e.amount::text AS amount, e.reason, b.bill_number::int AS bill_number, k.collection_number::int AS collection_number,
                   ${ts('e.created_at')} AS created_at, rs.slip_number::int AS rider_slip_number, rt.receipt_number::int AS rider_receipt_number,
-                  rf.refund_number::int AS refund_number, dp.payment_number::int AS debt_payment_number, dr.name AS rider_name
+                  rf.refund_number::int AS refund_number, dp.payment_number::int AS debt_payment_number, dr.name AS rider_name,
+                  e.expense_head_name, hu.display_name AS handover_to_name, e.corrects_entry_id,
+                  EXISTS (SELECT 1 FROM pos_cash_entry x WHERE x.corrects_entry_id = e.id) AS corrected
            FROM pos_cash_entry e
+           LEFT JOIN app_user hu ON hu.id = e.handover_to
            LEFT JOIN pos_refund_part rfp ON rfp.id = e.refund_part_id
            LEFT JOIN pos_refund rf ON rf.id = rfp.refund_id
            LEFT JOIN pos_rider_debt_payment dp ON dp.id = e.rider_debt_payment_id
@@ -222,9 +234,42 @@ async function accountOf(client: Db, shiftId: string): Promise<string> {
   })).rows[0]!.n;
 }
 
-/** 2.4 "Cash in / out": retry identity, own OPEN shift, the drawer never below zero. */
-export async function cashEntry(pool: Pool, auth: AuthContext, shiftId: string, input: { kind: 'CASH_IN' | 'CASH_OUT'; amount: string; reason: string },
-  retry: { key: string; hash: string }): Promise<{ shift: ShiftDetail; replay: boolean }> {
+/**
+ * Mahir 1.10 (contract 6.2 step 3): the stored answer of this key, read-only, before the receiver's password is
+ * asked: the same hash -> the answer; another -> 409 IDEMPOTENCY_CONFLICT; none -> null.
+ */
+export async function findCashReplay(pool: Pool, auth: AuthContext, retry: { key: string; hash: string }): Promise<{ shift: ShiftDetail; replay: boolean } | null> {
+  const db = readerFor(pool);
+  const stored = (await db.query<{ shift_id: string; request_hash: string }>({
+    name: 'pos3-cash-stored',
+    text: 'SELECT shift_id, request_hash FROM pos_cash_entry WHERE branch_id = $1 AND created_by = $2 AND request_key = $3',
+    values: [auth.branchId, auth.userId, retry.key],
+  })).rows[0];
+  if (!stored) return null;
+  assertSameRequest(stored.request_hash, retry.hash);
+  return { shift: (await readShiftDetail(db, auth.branchId, stored.shift_id))!, replay: true };
+}
+
+const alreadyCorrected = () => new AppError(409, 'EXPENSE_ALREADY_CORRECTED', 'This expense was already corrected');
+
+/**
+ * 2.4 "Cash in / out": retry identity, own OPEN shift, the drawer never below zero. Mahir 1.10: an expense, a
+ * cash handover to `receiver` (checked by Identity before the call) or the correction of an expense.
+ */
+export async function cashEntry(pool: Pool, auth: AuthContext, shiftId: string, input: CashEntryWrite,
+  retry: { key: string; hash: string }, receiver: Approver | null = null): Promise<{ shift: ShiftDetail; replay: boolean }> {
+  try {
+    return await cashEntryUnit(pool, auth, shiftId, input, retry, receiver);
+  } catch (error) {
+    // A lost race on the one-correction index (the shift lock serialises its own entries; kept as a last line).
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === UNIQUE_VIOLATION && 'constraint' in error
+      && error.constraint === 'pos_cash_entry_one_correction') throw alreadyCorrected();
+    throw error;
+  }
+}
+
+async function cashEntryUnit(pool: Pool, auth: AuthContext, shiftId: string, input: CashEntryWrite,
+  retry: { key: string; hash: string }, receiver: Approver | null): Promise<{ shift: ShiftDetail; replay: boolean }> {
   return withRetriedTransaction(pool, async client => {
     await client.query({
       name: 'pos3-cash-lock', text: 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', values: [`pos-cash:${auth.branchId}:${auth.userId}:${retry.key}`],
@@ -238,7 +283,7 @@ export async function cashEntry(pool: Pool, auth: AuthContext, shiftId: string, 
       assertSameRequest(stored.request_hash, retry.hash);
       return { shift: (await readShiftDetail(client, auth.branchId, stored.shift_id))!, replay: true };
     }
-    await cashOutInShift(client, auth, shiftId, input, retry);
+    await cashOutInShift(client, auth, shiftId, input, retry, receiver);
     return { shift: (await readShiftDetail(client, auth.branchId, shiftId))!, replay: false };
   });
 }
@@ -349,10 +394,36 @@ export async function openShiftsOfDay(db: Db, dayId: string): Promise<ShiftSumma
  * pos_money_audit SHIFT / CASH_IN or CASH_OUT. Runs in the caller's transaction.
  */
 async function cashOutInShift(client: PoolClient, auth: AuthContext, shiftId: string,
-  input: { kind: 'CASH_IN' | 'CASH_OUT'; amount: string; reason: string }, retry: { key: string; hash: string }): Promise<{ entryId: string; drawerAfter: string }> {
+  input: CashEntryWrite, retry: { key: string; hash: string }, receiver: Approver | null): Promise<{ entryId: string; drawerAfter: string }> {
   const shift = await lockShift(client, auth.branchId, shiftId);
   if (!shift || shift.cashier_id !== auth.userId) throw shiftNotFound();
   if (shift.status !== 'OPEN') throw new AppError(409, 'SHIFT_NOT_OPEN', 'This shift is closed', { shift: await readShiftDetail(client, auth.branchId, shiftId) });
+  // Mahir 1.10 (contract 6.2 step 4): the head of the branch (locked against a rename until commit), its name copied.
+  let headName: string | null = null;
+  if (input.expense_head_id !== undefined) {
+    const head = (await client.query<{ name: string; active: boolean }>({
+      name: 'mahir110-cash-head', text: 'SELECT name, active FROM pos_expense_head WHERE id = $1 AND branch_id = $2 FOR SHARE',
+      values: [input.expense_head_id, auth.branchId],
+    })).rows[0];
+    if (!head) throw expenseHeadNotFound();
+    if (!head.active) throw new AppError(409, 'EXPENSE_HEAD_INACTIVE', `The expense head ${head.name} is switched off`);
+    headName = head.name;
+  }
+  // D-9: a correction undoes, in full and once, an expense of this same shift.
+  if (input.corrects_entry_id !== undefined) {
+    const target = (await client.query<{ shift_id: string; kind: string; amount: string; expense_head_id: string | null; corrected: boolean }>({
+      name: 'mahir110-cash-corrects',
+      text: `SELECT e.shift_id, e.kind, (-e.amount)::numeric(14,2)::text AS amount, e.expense_head_id,
+                    EXISTS (SELECT 1 FROM pos_cash_entry x WHERE x.corrects_entry_id = e.id) AS corrected
+             FROM pos_cash_entry e WHERE e.id = $1 AND e.branch_id = $2`,
+      values: [input.corrects_entry_id, auth.branchId],
+    })).rows[0];
+    if (!target || target.shift_id !== shiftId || target.kind !== 'CASH_OUT' || target.expense_head_id === null) {
+      throw new AppError(409, 'NOT_A_CORRECTABLE_EXPENSE', 'Only an expense of this open shift can be corrected here');
+    }
+    if (target.corrected) throw alreadyCorrected();
+    if (paisa(target.amount) !== paisa(input.amount)) throw validationError(['amount'], `A correction is the full amount of the expense (Rs ${target.amount})`);
+  }
   const drawer = paisa(await accountOf(client, shiftId));
   if (input.kind === 'CASH_OUT' && paisa(input.amount) > drawer) {
     throw new AppError(409, 'CASH_OUT_EXCEEDS_DRAWER', `Cash out cannot be more than the cash in the drawer (Rs ${money(drawer)})`, {
@@ -361,16 +432,65 @@ async function cashOutInShift(client: PoolClient, auth: AuthContext, shiftId: st
   }
   const id = randomUUID();
   const amount = input.kind === 'CASH_OUT' ? `-${input.amount}` : input.amount;
+  const reason = input.reason ?? null;
   await client.query({
-    name: 'pos3-insert-cash-entry',
-    text: `INSERT INTO pos_cash_entry (id, branch_id, shift_id, kind, amount, reason, request_key, request_hash, created_by)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-    values: [id, auth.branchId, shiftId, input.kind, amount, input.reason, retry.key, retry.hash, auth.userId],
+    name: 'mahir110-insert-cash-entry',
+    text: `INSERT INTO pos_cash_entry (id, branch_id, shift_id, kind, amount, reason, request_key, request_hash, created_by,
+                                      expense_head_id, expense_head_name, handover_to, corrects_entry_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+    values: [id, auth.branchId, shiftId, input.kind, amount, reason, retry.key, retry.hash, auth.userId,
+      input.expense_head_id ?? null, headName, receiver?.id ?? null, input.corrects_entry_id ?? null],
   });
   const after = money(drawer + signedPaisa(amount));
   await appendMoneyAudit(client, auth, {
     entityType: 'SHIFT', entityId: shiftId, action: input.kind, before: { expected_cash: money(drawer) },
-    after: { entry_id: id, amount: input.amount, reason: input.reason, expected_cash: after },
+    after: {
+      entry_id: id, amount: input.amount, reason, expected_cash: after,
+      ...(headName !== null ? { expense_head_id: input.expense_head_id, expense_head_name: headName } : {}),
+      ...(receiver ? { handover_to: receiver.id, handover_to_name: receiver.display_name, received_confirmed: true } : {}),
+      ...(input.corrects_entry_id !== undefined ? { corrects_entry_id: input.corrects_entry_id } : {}),
+    },
   });
   return { entryId: id, drawerAfter: after };
+}
+
+/**
+ * Mahir 1.10 (contract 6.3, D-10): the expenses of the branch's shifts matching the filter, newest first, and the
+ * totals over the whole filter (not the page). `cashierId` set = only that cashier's shifts (the service sets it
+ * to the caller without pos.shift.manage).
+ */
+export async function listExpenses(pool: Pool, auth: AuthContext, query: ExpensesQuery & { cashierId: string | null }):
+  Promise<{ page: Page<ExpenseRow>; totals: ExpenseTotals }> {
+  const db = readerFor(pool);
+  const cursor = query.cursor ?? null;
+  const filter = `x.branch_id = $1 AND ($3::uuid IS NULL OR x.expense_head_id = $3) AND ($5::uuid IS NULL OR x.shift_id = $5)
+    AND EXISTS (SELECT 1 FROM pos_shift fs WHERE fs.id = x.shift_id AND ($2::uuid IS NULL OR fs.business_day_id = $2)
+                AND ($4::uuid IS NULL OR fs.cashier_id = $4))`;
+  const values = [auth.branchId, query.day_id ?? null, query.head_id ?? null, query.cashierId, query.shift_id ?? null];
+  const rows = (await db.query<ExpenseRow & { sort_text: string }>({
+    name: 'mahir110-expenses',
+    text: `SELECT x.id AS entry_id, x.shift_id, to_char(d.business_date, 'YYYY-MM-DD') AS business_date, c.name AS counter_name,
+                  s.cashier_id, u.display_name AS cashier_name, ${ts('x.created_at')} AS created_at, x.expense_head_id AS head_id,
+                  x.expense_head_name AS head_name, (-x.amount)::numeric(14,2)::text AS amount, x.reason,
+                  (SELECT jsonb_build_object('entry_id', k.id, 'reason', k.reason, 'created_at', ${ts('k.created_at')})
+                     FROM pos_cash_entry k WHERE k.corrects_entry_id = x.id) AS corrected,
+                  x.created_at::text AS sort_text
+           FROM pos_cash_entry x JOIN pos_shift s ON s.id = x.shift_id JOIN pos_business_day d ON d.id = s.business_day_id
+           JOIN pos_counter c ON c.id = s.pos_counter_id JOIN app_user u ON u.id = s.cashier_id
+           WHERE x.kind = 'CASH_OUT' AND x.expense_head_id IS NOT NULL AND ${filter}
+             AND ($6::timestamptz IS NULL OR (x.created_at, x.id) < ($6::timestamptz, $7::uuid))
+           ORDER BY x.created_at DESC, x.id DESC LIMIT $8`,
+    values: [...values, cursor?.[0] ?? null, cursor?.[1] ?? null, query.limit + 1],
+  })).rows;
+  const totals = (await db.query<ExpenseTotals>({
+    name: 'mahir110-expense-totals',
+    text: `SELECT (SELECT count(*)::int FROM pos_cash_entry x WHERE x.kind = 'CASH_OUT' AND x.expense_head_id IS NOT NULL AND ${filter}) AS count,
+                  g.gross::numeric(14,2)::text AS gross, g.corrected::numeric(14,2)::text AS corrected,
+                  (g.gross - g.corrected)::numeric(14,2)::text AS net, ${expenseByHeadSql('pos_cash_entry', filter)} AS by_head
+           FROM (SELECT COALESCE(-sum(x.amount), 0) AS gross, COALESCE(sum(c.amount), 0) AS corrected
+                 FROM pos_cash_entry x LEFT JOIN pos_cash_entry c ON c.corrects_entry_id = x.id
+                 WHERE x.kind = 'CASH_OUT' AND x.expense_head_id IS NOT NULL AND ${filter}) g`,
+    values,
+  })).rows[0]!;
+  return { page: toPage(rows, query.limit, row => [row.sort_text, row.entry_id], ({ sort_text: _s, ...row }) => { void _s; return row; }), totals };
 }

@@ -15,6 +15,7 @@ import { PgStockLocationRepository } from '../../inventory/persistence/pg-stock-
 import { PgStockRepository } from '../../inventory/persistence/pg-stock-repository.js';
 import { PgSupplierRepository } from '../../inventory/persistence/pg-supplier-repository.js';
 import { PgUomRepository } from '../../inventory/persistence/pg-uom-repository.js';
+import { PgPosRepository } from '../../pos/persistence/pg-pos-repository.js';
 import { ImportService } from '../application/import-service.js';
 import { PgImportRepository } from './pg-import-repository.js';
 
@@ -29,5 +30,6 @@ export function createImportService(pool: Pool): ImportService {
     packVariants: new PackVariantService(new PgPackVariantRepository(pool)),
     stock: new StockService(new PgStockRepository(pool)),
     recipes: new RecipeService(new PgRecipeRepository(pool)),
+    menu: new PgPosRepository(pool),
   });
 }

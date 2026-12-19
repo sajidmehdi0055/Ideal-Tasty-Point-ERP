@@ -65,7 +65,8 @@ export function registerPosPaymentRoutes(
   });
   app.get<IdParams>('/api/pos/shifts/:id', async request => shifts.get(await auth(request), request.params.id));
   app.post<IdParams>('/api/pos/shifts/:id/cash-entries', async (request, reply) => {
-    const answer = await shifts.cashEntry(await auth(request), request.params.id, request.body, request.headers['idempotency-key']);
+    const answer = await shifts.cashEntry(await auth(request), request.params.id, request.body, request.headers['idempotency-key'],
+      { verifier, meta: requestMeta(request) });
     replayed(reply, answer.replay);
     return reply.code(201).send(answer.shift);
   });
@@ -103,6 +104,15 @@ export function registerPosPaymentRoutes(
   app.get('/api/pos/payment-methods', async request => settings.methods(await auth(request), request.query));
   app.post('/api/pos/payment-methods', async (request, reply) => reply.code(201).send(await settings.createMethod(await auth(request), request.body)));
   app.patch<IdParams>('/api/pos/payment-methods/:id', async request => settings.patchMethod(await auth(request), request.params.id, request.body));
+
+  /* Mahir parity 1.10 (mahir-1.10-top-bar-contract.md 6.1, 6.3): expense heads (no DELETE route) and the expense list. */
+  app.get('/api/pos/expense-heads', async request => ({ items: await settings.expenseHeads(await auth(request), request.query) }));
+  app.post('/api/pos/expense-heads', async (request, reply) => reply.code(201).send(await settings.createExpenseHead(await auth(request), request.body)));
+  app.patch<IdParams>('/api/pos/expense-heads/:id', async request => settings.patchExpenseHead(await auth(request), request.params.id, request.body));
+  app.get('/api/pos/expenses', async (request, reply) => {
+    const { page, totals } = await shifts.expenses(await auth(request), request.query);
+    return { items: sendPage(reply, page), next_cursor: page.next_cursor, totals };
+  });
 
   /* Credit requests (6.10). The decision is a P1a notification action (action-audit.ts). */
   app.get('/api/pos/credit-requests', async (request, reply) => sendPage(reply, await credit.list(await auth(request), request.query)));
