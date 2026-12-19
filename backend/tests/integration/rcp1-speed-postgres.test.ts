@@ -19,6 +19,7 @@ const summary = (values: number[]) => ({ n: values.length, p50: +quantile(values
 const results: Record<string, { n: number; p50: number; p95: number }> = {};
 let items: string[] = [];
 let wip = '';
+let raw = '';
 let kitchen = '';
 let targets: string[] = [];
 let keyNo = 0;
@@ -60,6 +61,7 @@ beforeAll(async () => {
   console.log(`RCP-1 volume loaded in ${Math.round(performance.now() - loaded)} ms`);
   items = (await h.admin.query(`SELECT id FROM item_master WHERE item_name LIKE 'Perf item %' AND primary_item_type = 'RAW_MATERIAL' ORDER BY item_name LIMIT 10`)).rows.map(r => r.id);
   wip = (await h.admin.query(`SELECT id FROM item_master WHERE item_name LIKE 'Perf item %' AND primary_item_type = 'WIP_SEMI_FINISHED' LIMIT 1`)).rows[0].id;
+  raw = (await h.admin.query(`SELECT id FROM item_master WHERE item_name LIKE 'Perf item %' AND primary_item_type = 'RAW_MATERIAL' LIMIT 1`)).rows[0].id;
   kitchen = (await h.ok('Owner', 'POST', '/api/inventory/locations', { name: 'Speed kitchen', location_type: 'KITCHEN' })).json().id;
   targets = (await h.admin.query(`SELECT r.target_id FROM menu_recipe r JOIN menu_recipe_version v ON v.recipe_id = r.id AND v.status = 'ACTIVE'
     WHERE NOT EXISTS (SELECT 1 FROM menu_recipe_version p WHERE p.recipe_id = r.id AND p.status = 'PENDING') ORDER BY r.target_id LIMIT 3`)).rows.map(r => r.target_id);
@@ -122,10 +124,11 @@ describe('RCP-1 / PRD-0 speed with the contract volume (real PostgreSQL, localho
     expect(results['Owner approval']!.p95).toBeLessThan(300);
   }, 300_000);
 
-  it('batches: entry and today\'s list at one kitchen', async () => {
-    expect((await measure('batch entry', async () => (await request('Manager', 'POST', '/api/inventory/batches',
-      { location_id: kitchen, item_id: wip, quantity: '20' }, key())).ms)).p95).toBeLessThan(200);
-    expect((await measure('batch list (today, one kitchen)', async () => (await request('Manager', 'GET',
-      `/api/inventory/batches?location_id=${kitchen}`)).ms)).p95).toBeLessThan(200);
+  it('production (Mahir 5.4, replacing PRD-0 batch entry): one-call finalize and today\'s list at one kitchen', async () => {
+    expect((await measure('production finalize (one output, one input)', async () => (await request('Manager', 'POST', '/api/inventory/productions',
+      { location_id: kitchen, mode: 'MANUAL', outputs: [{ item_id: wip, quantity: '20' }], lines: [{ item_id: raw, quantity: '1' }], finalize: true },
+      key())).ms)).p95).toBeLessThan(200);
+    expect((await measure('production list (today, one kitchen)', async () => (await request('Manager', 'GET',
+      `/api/inventory/productions?location_id=${kitchen}`)).ms)).p95).toBeLessThan(200);
   }, 300_000);
 });

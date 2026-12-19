@@ -497,12 +497,16 @@ const INVENTORY_ROUTES: { method: 'GET' | 'POST' | 'PATCH' | 'PUT'; url: string;
   // Every change with recipe.approve (Owner), only his own with recipe.manage.
   { method: 'GET', url: '/api/inventory/recipe-changes', code: ['recipe.approve', 'recipe.manage'] },
   { method: 'GET', url: '/api/inventory/recipe-rates', code: ['recipe.view', 'purchase.view'], all: true },
-  // PRD-0 batches (8.8).
-  { method: 'POST', url: '/api/inventory/batches', code: 'production.batch.record' },
-  { method: 'POST', url: `/api/inventory/batches/${ID}/reverse`, code: 'production.batch.record' },
-  { method: 'GET', url: '/api/inventory/batches', code: 'production.batch.view' },
-  { method: 'GET', url: `/api/inventory/batches/${ID}`, code: 'production.batch.view' },
-  { method: 'GET', url: '/api/inventory/batch-items', code: 'production.batch.record' },
+  // Mahir 5.4 production (mahir-5.4-production-contract.md 4; replaces PRD-0's batch routes).
+  { method: 'GET', url: '/api/inventory/productions', code: 'production.batch.view' },
+  { method: 'GET', url: `/api/inventory/productions/${ID}`, code: 'production.batch.view' },
+  { method: 'GET', url: '/api/inventory/production-items', code: 'production.batch.record' },
+  { method: 'GET', url: '/api/inventory/production-plan', code: 'production.batch.record' },
+  { method: 'POST', url: '/api/inventory/productions', code: 'production.batch.record' },
+  { method: 'PUT', url: `/api/inventory/productions/${ID}`, code: 'production.batch.record' },
+  { method: 'POST', url: `/api/inventory/productions/${ID}/finalize`, code: 'production.batch.record' },
+  { method: 'POST', url: `/api/inventory/productions/${ID}/cancel`, code: 'production.batch.record' },
+  { method: 'POST', url: `/api/inventory/productions/${ID}/reverse`, code: 'production.batch.record' },
   // POS-6 (pos-6-contract.md 7.1, 7.2)
   { method: 'GET', url: '/api/inventory/sales-without-recipe', code: 'recipe.view' },
   { method: 'GET', url: '/api/inventory/sales-usage', code: 'stock.view' },

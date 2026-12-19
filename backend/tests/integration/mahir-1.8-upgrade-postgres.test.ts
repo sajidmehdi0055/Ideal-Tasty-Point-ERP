@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { hashPassword } from '../../src/identity/crypto/password.js';
 import { createHarness } from './helpers/pos2-harness.js';
 import { ITEM, key, pos3, type Menu } from './helpers/pos3-fixtures.js';
-import { runAuthoritativeMigrate, runAuthoritativeMigrateDown } from './helpers/migrate-cli.js';
+import { runAuthoritativeMigrate, runAuthoritativeMigrateDown, runAuthoritativeMigrateDownTo } from './helpers/migrate-cli.js';
 import { applyRuntimeGrants } from './helpers/runtime-grants.js';
 
 /**
@@ -57,6 +57,8 @@ afterAll(async () => { await h.tearDown(); });
 
 describe(`migration ${MIGRATION}`, () => {
   it('upgrade over POS-5 discounts; Down / Up without 1.8 data; the widened CHECK; Down refuses while 1.8 data exists', async () => {
+    // Later slices (e.g. Mahir 5.4's 202612310110) are rolled back first (no data of theirs) so that 1.8 is the newest.
+    await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
     expect(await latest()).toBe(MIGRATION);
     const widened = await shapes();
     expect(widened.approval).toBe('CHECK ((((approval_request_id IS NULL) OR (approved_by IS NOT NULL)) AND ((approved_by IS NULL) OR (approved_by <> requested_by))))');
@@ -85,6 +87,7 @@ describe(`migration ${MIGRATION}`, () => {
     await runAuthoritativeMigrate(url(), h.schema);
     await runAuthoritativeMigrate(url(), h.schema);
     await applyRuntimeGrants(h.admin, h.role, h.schema);
+    await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
     expect(await shapes()).toEqual(widened);
     expect(await h.count('SELECT count(*) AS n FROM pos_discount')).toBe(discounts);
     const comment = (await h.admin.query(`SELECT obj_description(c.oid, 'pg_constraint') AS d FROM pg_constraint c WHERE c.conname = 'pos_discount_approval'

@@ -152,8 +152,8 @@ export const PERMISSION_CATALOG: readonly PermissionDefinition[] = Object.freeze
   p('Recipes', 'recipe.view', 'See menu recipes, their history and waiting changes'),
   p('Recipes', 'recipe.manage', "Enter and change menu recipes (after a recipe's first version, a change by anyone but an Owner waits for the Owner)"),
   p('Recipes', 'recipe.approve', 'Approve or reject recipe changes', true),
-  p('Production', 'production.batch.view', 'See batch entries (a Kitchen login: its own kitchen)'),
-  p('Production', 'production.batch.record', 'Record a batch made in a kitchen and reverse a wrong one'),
+  p('Production', 'production.batch.view', 'See production (a Kitchen login: its own kitchen)'),
+  p('Production', 'production.batch.record', 'Record production at a store or kitchen, finalize and reverse it'),
   // Mahir 5.5 (docs/engineering/mahir-5.5-wastage-contract.md 2, PKQ-111): the API and the database accept a decision only from an Owner or Manager.
   p('Wastage', 'wastage.view', 'See wastage (a Kitchen login: its own kitchen)'),
   p('Wastage', 'wastage.record', 'Write wastage for approval'),

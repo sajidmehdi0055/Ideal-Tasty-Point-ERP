@@ -53,9 +53,11 @@ export type StockQuery = z.infer<typeof stockQuerySchema>;
 /**
  * PRODUCTION_OUTPUT / PRODUCTION_REVERSAL: PRD-0 batch entry and its reversal (rcp-1-prd-0-contract.md 8.8, migration 202612160030).
  * WASTAGE: an approved wastage entry (mahir-5.5-wastage-contract.md 1, migration 202612310070).
+ * PRODUCTION_INPUT / PRODUCTION_INPUT_REVERSAL: an input used by a finalized production and its return by the
+ * reversal (mahir-5.4-production-contract.md 1.4, 1.6, migration 202612310110).
  */
 export const STOCK_MOVEMENT_TYPES = ['OPENING', 'ADJUSTMENT', 'RECEIPT', 'TRANSFER_OUT', 'TRANSFER_IN', 'TRANSFER_RETURN', 'TRANSFER_EXCESS_OUT',
-  'PRODUCTION_OUTPUT', 'PRODUCTION_REVERSAL', 'SALE', 'SALE_REVERSAL', 'WASTAGE'] as const;
+  'PRODUCTION_OUTPUT', 'PRODUCTION_REVERSAL', 'SALE', 'SALE_REVERSAL', 'WASTAGE', 'PRODUCTION_INPUT', 'PRODUCTION_INPUT_REVERSAL'] as const;
 
 /**
  * GET /api/inventory/stock/movements (ADR-0021, audit slice A1): newest first
@@ -109,7 +111,7 @@ export interface StockMovementListRow extends StockMovement {
   item_name: string;
   base_uom: string;
   location_name: string;
-  /** RCP-1 8.8 (Master-agreed addition): the batch number (PB-…) of a PRODUCTION_OUTPUT / PRODUCTION_REVERSAL row; null for every other type. */
+  /** RCP-1 8.8 (Master-agreed addition): the batch number (PB-…) of a PRODUCTION_* row (5.4: also inputs and outputs 2 …); null for every other type. */
   batch_number: string | null;
   /** Mahir 5.5: the wastage number (WST-…) of a WASTAGE row; null for every other type. */
   wastage_number: string | null;
