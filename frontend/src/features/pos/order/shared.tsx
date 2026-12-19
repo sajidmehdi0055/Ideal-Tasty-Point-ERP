@@ -226,7 +226,7 @@ export function PaymentBadge({ state, riderName }: { state: PaymentState | undef
 }
 
 /** POS-5 (14.8): "Discount waiting", "Cancel waiting", "Refund waiting" (the board row's `pending_approval`). */
-const WAITING_TEXT: Record<ApprovalKind, string> = { DISCOUNT: 'Discount waiting', CANCEL: 'Cancel waiting', REFUND: 'Refund waiting' };
+const WAITING_TEXT: Record<ApprovalKind, string> = { DISCOUNT: 'Discount waiting', CANCEL: 'Cancel waiting', REFUND: 'Refund waiting', BLACKLIST: 'Blacklist waiting' };
 export function PendingApprovalBadge({ kind }: { kind: ApprovalKind | null | undefined }) {
   if (!kind) return null;
   return (

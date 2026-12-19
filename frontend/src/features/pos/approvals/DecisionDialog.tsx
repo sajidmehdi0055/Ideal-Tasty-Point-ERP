@@ -5,10 +5,10 @@ import { useCurrentUser } from '../../../lib/auth';
 import { can } from '../../../lib/auth-types';
 import { formatDateTime, formatTime } from '../../../lib/format';
 import { decideApprovalRequest, getApprovalRequest } from '../api';
-import { describePosError } from '../messages';
+import { BLACKLIST_APPROVAL_TEXT, describePosError } from '../messages';
 import { formatMoney, formatRs } from '../money';
 import { orderHandle } from '../order/shared';
-import type { ApprovalKind, ApprovalRequest, RefundInput } from '../types';
+import { orderNowOf, type ApprovalKind, type ApprovalRequest, type RefundInput } from '../types';
 import { KIND_LABELS, PrintedBillBanner, STAGE_TEXT } from './parts';
 import { outcomeText } from './WaitingPanel';
 
@@ -17,6 +17,8 @@ export const APPROVE_CODE: Record<ApprovalKind, string> = {
   DISCOUNT: 'pos.discount.approve',
   CANCEL: 'pos.cancel.approve',
   REFUND: 'pos.refund.approve',
+  // Mahir 1.11 amendment 1 (13.4): the code that already removes a blacklist (Manager, Owner); no new permission.
+  BLACKLIST: 'customer.credit.manage',
 };
 
 /** 6.1: a decision note has 1 … 200 characters, or none. */
@@ -44,13 +46,13 @@ export async function decideRequest(request: ApprovalRequest, decision: 'APPROVE
     const text = note.trim();
     const answer = await decideApprovalRequest(request.id, { decision, ...(text && decision !== 'MARK_STALE' ? { note: text } : {}) }, notification);
     const done = decision === 'APPROVE' ? (answer.refund ? `Approved · Refund ${answer.refund.refund_number}` : 'Approved')
-      : decision === 'MARK_STALE' ? 'Closed: the order changed. The cashier asks again with the new figures.' : 'Rejected';
+      : decision === 'MARK_STALE' ? (request.kind === 'BLACKLIST' ? BLACKLIST_APPROVAL_TEXT.staleClosed : 'Closed: the order changed. The cashier asks again with the new figures.') : 'Rejected';
     return { result: { tone: 'success', text: done }, request: answer.approval_request };
   } catch (error) {
     if (error instanceof ApiError) {
       const fresh = (error.details?.approval_request as ApprovalRequest | undefined) ?? null;
       if (error.code === 'ALREADY_DECIDED') return { result: { tone: 'neutral', text: fresh ? alreadyText(fresh, me) : 'Already decided' }, request: fresh };
-      if (error.code === 'APPROVAL_STALE') return { result: { tone: 'danger', text: 'The order changed; it cannot be approved. The request is closed — the cashier asks again.' }, request: fresh };
+      if (error.code === 'APPROVAL_STALE') return { result: { tone: 'danger', text: request.kind === 'BLACKLIST' ? BLACKLIST_APPROVAL_TEXT.staleClosed : 'The order changed; it cannot be approved. The request is closed — the cashier asks again.' }, request: fresh };
       if (error.status === 409) return { result: { tone: 'danger', text: `${describePosError(error)} The request stays open.`, stillOpen: true }, request: null };
     }
     return { result: { tone: 'danger', text: describePosError(error), stillOpen: true }, request: null };
@@ -109,7 +111,9 @@ export function DecisionPanel({
   const own = request.requested_by_name === user.display_name;
   const pending = request.status === 'PENDING';
   const stale = request.now?.stale === true;
-  const print = request.now?.unpaid_bill_printed ?? request.unpaid_bill_printed;
+  const orderNow = orderNowOf(request);
+  const print = orderNow?.unpaid_bill_printed ?? request.unpaid_bill_printed;
+  const order = request.order;
   const noteProblem = note.trim().length > NOTE_MAX ? `Use at most ${NOTE_MAX} characters.` : null;
 
   async function decide(decision: 'APPROVE' | 'REJECT' | 'MARK_STALE') {
@@ -133,27 +137,45 @@ export function DecisionPanel({
         </span>
         <Badge tone={pending ? 'warning' : request.status === 'APPROVED' ? 'success' : 'danger'}>{pending ? 'Waiting' : outcomeText(request)}</Badge>
       </div>
+      {order ? (
+        <p className="text-[13.5px] text-ink">
+          {orderHandle(order)} · #{order.order_number}
+          {request.bill_number !== null ? ` · Bill ${request.bill_number}` : ''} · {order.counter_name} · asked by <strong>{request.requested_by_name}</strong> at{' '}
+          {formatDateTime(request.created_at)}
+        </p>
+      ) : (
+        // Mahir 1.11 amendment 1 (13.4, 13.5): a BLACKLIST request names a customer and has no order, bill or money.
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[14px]" data-testid="decision-blacklist">
+          <dt className="text-ink-secondary">{BLACKLIST_APPROVAL_TEXT.customer}</dt>
+          <dd className="font-bold text-ink">{request.customer?.name ?? '—'}</dd>
+          <dt className="text-ink-secondary">{BLACKLIST_APPROVAL_TEXT.phone}</dt>
+          <dd className="tabular-nums text-ink">{request.customer?.phone ?? '—'}</dd>
+          <dt className="text-ink-secondary">{BLACKLIST_APPROVAL_TEXT.askedBy}</dt>
+          <dd className="text-ink">
+            <strong>{request.requested_by_name}</strong> · {formatDateTime(request.created_at)}
+          </dd>
+        </dl>
+      )}
+      {order ? (
+        <p className="text-[14px] font-semibold text-ink" data-testid="decision-summary">
+          {request.summary}
+        </p>
+      ) : null}
       <p className="text-[13.5px] text-ink">
-        {orderHandle(request.order)} · #{request.order.order_number}
-        {request.bill_number !== null ? ` · Bill ${request.bill_number}` : ''} · {request.order.counter_name} · asked by <strong>{request.requested_by_name}</strong> at{' '}
-        {formatDateTime(request.created_at)}
+        {order ? 'Reason' : BLACKLIST_APPROVAL_TEXT.reason}: <span className={order ? 'font-semibold' : 'font-semibold text-danger-700'}>{request.reason}</span>
       </p>
-      <p className="text-[14px] font-semibold text-ink" data-testid="decision-summary">
-        {request.summary}
-      </p>
-      <p className="text-[13.5px] text-ink">
-        Reason: <span className="font-semibold">{request.reason}</span>
-      </p>
-      <PrintedBillBanner print={print} testId="decision-unpaid-print" />
-      <dl className="grid grid-cols-2 gap-2 rounded-control border border-line bg-canvas-muted px-3 py-2 sm:grid-cols-4" data-testid="decision-figures">
-        <Fact label={request.kind === 'DISCOUNT' ? 'Discount' : request.kind === 'CANCEL' ? 'Cancelled' : 'Refund'} value={formatRs(request.amount)} strong />
-        <Fact label={request.kind === 'REFUND' ? 'Refundable when asked' : 'Bill when asked'} value={formatRs(request.bill_total_before)} />
-        {request.now ? <Fact label={request.kind === 'REFUND' ? 'Refundable now' : 'Bill now'} value={formatRs(request.kind === 'REFUND' ? request.now.figures.refundable : request.now.figures.bill_total)} /> : null}
-        <Fact label={request.kind === 'REFUND' ? 'Left after' : 'Bill after'} value={formatRs(request.bill_total_after)} strong />
-      </dl>
-      {request.now && request.now.lines.length > 0 ? (
+      {order ? <PrintedBillBanner print={print} testId="decision-unpaid-print" /> : <p className="text-[12.5px] text-ink-secondary">{BLACKLIST_APPROVAL_TEXT.effect}</p>}
+      {order ? (
+        <dl className="grid grid-cols-2 gap-2 rounded-control border border-line bg-canvas-muted px-3 py-2 sm:grid-cols-4" data-testid="decision-figures">
+          <Fact label={request.kind === 'DISCOUNT' ? 'Discount' : request.kind === 'CANCEL' ? 'Cancelled' : 'Refund'} value={formatRs(request.amount)} strong />
+          <Fact label={request.kind === 'REFUND' ? 'Refundable when asked' : 'Bill when asked'} value={formatRs(request.bill_total_before)} />
+          {orderNow ? <Fact label={request.kind === 'REFUND' ? 'Refundable now' : 'Bill now'} value={formatRs(request.kind === 'REFUND' ? orderNow.figures.refundable : orderNow.figures.bill_total)} /> : null}
+          <Fact label={request.kind === 'REFUND' ? 'Left after' : 'Bill after'} value={formatRs(request.bill_total_after)} strong />
+        </dl>
+      ) : null}
+      {orderNow && orderNow.lines.length > 0 ? (
         <ul className="text-[13px] text-ink" aria-label="Kitchen state now">
-          {request.now.lines.map(line => (
+          {orderNow.lines.map(line => (
             <li key={line.line_id}>
               {line.label} — <span className={line.stage === 'AFTER_READY' ? 'font-semibold text-warning-700' : 'text-ink-secondary'}>{STAGE_TEXT[line.stage]}</span>
             </li>
@@ -166,7 +188,7 @@ export function DecisionPanel({
             {refund.parts.some(part => part.payout_kind === 'CASH') ? (
               <>
                 Cash from {request.shift_counter_name ?? "the cashier's"} drawer
-                {request.now?.drawer ? <strong> (drawer now {formatRs(request.now.drawer)})</strong> : null}
+                {orderNow?.drawer ? <strong> (drawer now {formatRs(orderNow.drawer)})</strong> : null}
               </>
             ) : (
               'No cash leaves a drawer.'
@@ -177,7 +199,7 @@ export function DecisionPanel({
       ) : null}
       {stale && pending ? (
         <p role="alert" className="rounded-control border-2 border-danger-600 bg-danger-50 px-3 py-2 text-[13.5px] font-bold text-danger-700" data-testid="decision-stale">
-          The order changed since it was asked — it cannot be approved. Mark it stale: the cashier asks again with the new figures.
+          {order ? 'The order changed since it was asked — it cannot be approved. Mark it stale: the cashier asks again with the new figures.' : BLACKLIST_APPROVAL_TEXT.stale}
         </p>
       ) : null}
       {result ? (

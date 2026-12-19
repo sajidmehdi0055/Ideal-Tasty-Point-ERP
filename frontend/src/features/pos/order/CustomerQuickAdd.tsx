@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Button, Checkbox, Input, Modal, Spinner } from '../../../design-system/components';
+import { Button, Checkbox, Input, Modal, Spinner, useToast } from '../../../design-system/components';
 import { XIcon } from '../../../design-system/icons';
 import { ApiError } from '../../../lib/api-client';
+import { useCurrentUser } from '../../../lib/auth';
+import { can } from '../../../lib/auth-types';
 import { karachiToday } from '../../../lib/format';
 import { useDebouncedValue } from '../../../lib/paging';
 import { createCounterCustomer, lookupCustomers } from '../api';
-import { CUSTOMER_DELIVERY_TEXT, describePosError } from '../messages';
+import { BLACKLIST_APPROVAL_TEXT, CUSTOMER_DELIVERY_TEXT, describePosError } from '../messages';
 import { reasonError } from '../riders/DeliveryChargeDialog';
 import { CUSTOMER_SEARCH_DELAY_MS } from '../pay/CustomerPicker';
 import { REASON_MAX, REASON_MIN } from '../pay/shift-parts';
@@ -131,7 +133,18 @@ export function CustomerTypeSwitch({ value, onChange }: { value: CustomerType; o
 }
 
 /** "Mazeed" fields: alternate number, landline, email, date of birth, city, NTN and the blacklist mark. */
-export function ProfileFields({ draft, onChange, errors }: { draft: ProfileDraft; onChange: (change: Partial<ProfileDraft>) => void; errors: ProfileErrors }) {
+export function ProfileFields({
+  draft,
+  onChange,
+  errors,
+  blacklistNeedsApproval = false,
+}: {
+  draft: ProfileDraft;
+  onChange: (change: Partial<ProfileDraft>) => void;
+  errors: ProfileErrors;
+  /** Mahir 1.11 amendment 1 (E-1, E-5): a Cashier's tick raises a request that a Manager / Owner approves. */
+  blacklistNeedsApproval?: boolean;
+}) {
   return (
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
@@ -143,8 +156,17 @@ export function ProfileFields({ draft, onChange, errors }: { draft: ProfileDraft
         <Input label="NTN (business)" value={draft.ntn} maxLength={30} placeholder="Sirf business ke liye" onChange={event => onChange({ ntn: event.target.value })} error={errors.ntn} autoComplete="off" />
       </div>
       <div className="text-danger-700">
-        <Checkbox label={CUSTOMER_DELIVERY_TEXT.tickLabel} checked={draft.blacklisted} onChange={blacklisted => onChange({ blacklisted })} />
+        <Checkbox
+          label={blacklistNeedsApproval ? BLACKLIST_APPROVAL_TEXT.tickLabel : CUSTOMER_DELIVERY_TEXT.tickLabel}
+          checked={draft.blacklisted}
+          onChange={blacklisted => onChange({ blacklisted })}
+        />
       </div>
+      {blacklistNeedsApproval && asksBlacklistReason(draft) ? (
+        <p className="text-[12.5px] font-medium text-warning-700" data-testid="blacklist-needs-approval">
+          {BLACKLIST_APPROVAL_TEXT.pendingTag}: {BLACKLIST_APPROVAL_TEXT.cashierNote}
+        </p>
+      ) : null}
       {asksBlacklistReason(draft) ? (
         <Input
           label={CUSTOMER_DELIVERY_TEXT.reason}
@@ -187,6 +209,10 @@ export function CustomerQuickAdd({
   onExisting: (customer: CounterCustomer) => void;
   onClose: () => void;
 }) {
+  const user = useCurrentUser();
+  const toast = useToast();
+  // Amendment 1 (E-5): without `customer.credit.manage` the tick raises a BLACKLIST request (the customer is not blacklisted yet).
+  const blacklistNeedsApproval = !can(user, 'customer.credit.manage');
   const typedPhone = looksLikePhone(initial);
   const [name, setName] = useState(typedPhone ? '' : initial.trim());
   const [phone, setPhone] = useState(typedPhone ? initial.trim() : '');
@@ -217,7 +243,9 @@ export function CustomerQuickAdd({
         ...(note.trim() ? { note: note.trim() } : {}),
         ...(isEmptyAddress(address) ? {} : { address: addressInputOf(address) }),
       });
-      onCreated(created);
+      const { blacklist_request: request, ...customer } = created;
+      if (request) toast.success({ title: BLACKLIST_APPROVAL_TEXT.quickAddSent(request.request_number), detail: customer.name });
+      onCreated(customer);
     } catch (failure) {
       const existing = failure instanceof ApiError && failure.code === 'DUPLICATE_CUSTOMER_PHONE' ? await existingCustomer(failure, phone.trim()) : null;
       if (existing) {
@@ -286,7 +314,12 @@ export function CustomerQuickAdd({
         <details className="rounded-[10px] border border-line px-3.5 py-2.5" open={Object.keys(shown ? profileErrors : {}).length > 0 || undefined}>
           <summary className="cursor-pointer text-[15px] font-bold">Mazeed (optional)</summary>
           <div className="mt-3 flex flex-col gap-3">
-            <ProfileFields draft={profile} onChange={change => setProfile(current => ({ ...current, ...change }))} errors={shown ? profileErrors : {}} />
+            <ProfileFields
+              draft={profile}
+              onChange={change => setProfile(current => ({ ...current, ...change }))}
+              errors={shown ? profileErrors : {}}
+              blacklistNeedsApproval={blacklistNeedsApproval}
+            />
             <Input
               label="Note (rider / counter ke liye)"
               value={note}

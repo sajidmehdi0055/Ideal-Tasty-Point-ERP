@@ -632,6 +632,8 @@ export interface CounterCustomerInput extends Partial<CustomerProfile> {
   blacklist_reason?: string;
   address?: AddressInput;
 }
+/** A2 answer: Amendment 1 (13.4) adds the BLACKLIST request a Cashier's tick raised (null / absent when none). */
+export type CreatedCounterCustomer = CounterCustomer & { blacklist_request?: ApprovalRequestRef | null };
 /** A4 body. */
 export interface AddressInput { label: AddressLabel; address_text: string; landmark?: string | null; delivery_area_id?: string | null }
 /** A5 body (Customers screen, `customer.credit.manage`). */
@@ -928,7 +930,7 @@ export interface ReceiveResult { receipt: RiderReceipt; rider: RiderRow; orders:
 // the rider write-off and debt, the day-close report). The fields POS-5 adds
 // to earlier shapes are written into those shapes above, marked "POS-5".
 // ---------------------------------------------------------------------------
-export type ApprovalKind = 'DISCOUNT' | 'CANCEL' | 'REFUND';
+export type ApprovalKind = 'DISCOUNT' | 'CANCEL' | 'REFUND' | 'BLACKLIST';   // Mahir 1.11 amendment 1 (13.2): BLACKLIST has no order
 export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN' | 'STALE';
 export type CancelStage = 'BEFORE_READY' | 'AFTER_READY' | 'AFTER_DONE';
 export type PayKind = 'CASH' | 'CARD' | 'ONLINE' | 'BANK' | 'CREDIT';
@@ -998,19 +1000,30 @@ export interface RefundInput { parts: { payment_id: string; amount: Money; payou
 export interface ApprovalRequest {
   id: string; request_number: number; kind: ApprovalKind; status: ApprovalStatus;
   order: { id: string; order_number: number; token_no: number | null; order_type: OrderType; table_name: string | null;
-           counter_name: string };
+           counter_name: string } | null;               // Mahir 1.11 (13.4): null for a BLACKLIST request
+  customer?: { id: string; name: string; phone: string } | null;   // Mahir 1.11 (13.4): BLACKLIST only
   bill_number: number | null;                       // REFUND
   shift_counter_name: string | null;                // REFUND with cash: whose drawer pays
   requested_by_name: string; reason: string; created_at: string;
-  action: DiscountInput | CancelInput | RefundInput;
+  action: DiscountInput | CancelInput | RefundInput | BlacklistAction;
   summary: string;                                  // server-made: "10 % on the order", "1 × Pizza Large (Ready), 1 × Combo (in kitchen)" — each line with its stage (MINOR-4), "Cash 300 · Card 200 → cash"; a DISCOUNT or CANCEL request of an order with a print ends "· Unpaid bill printed 21:05 for Rs 2,550" (N-1)
   unpaid_bill_printed: { printed_at: string; total: Money } | null;   // DISCOUNT / CANCEL: the newest unpaid-bill print before the request (M-3, N-1): "Unpaid bill printed 21:05 for Rs 2,550"; REFUND: null
   amount: Money;                                    // the discount, the value cancelled, the refund
   bill_total_before: Money; bill_total_after: Money;   // REFUND: what is left of the bill before / after
   decided_by_name: string | null; decided_at: string | null; decision_note: string | null;
-  now?: { stale: boolean; figures: OrderFigures; drawer: Money | null;      // on GET by an approver: fresh figures (7.2); drawer: the request's shift (REFUND with cash)
+  now?: OrderRequestNow | BlacklistRequestNow;
+}
+/** `now` of an order kind (DISCOUNT / CANCEL / REFUND) on GET by an approver. */
+export interface OrderRequestNow { stale: boolean; figures: OrderFigures; drawer: Money | null;      // on GET by an approver: fresh figures (7.2); drawer: the request's shift (REFUND with cash)
           lines: { line_id: string; label: string; stage: CancelStage }[];   // each line's stage now (MINOR-4)
-          unpaid_bill_printed: { printed_at: string; total: Money } | null };  // the newest print now (M-3)
+          unpaid_bill_printed: { printed_at: string; total: Money } | null }  // the newest print now (M-3)
+/** Mahir 1.11 (13.4): `now` of a BLACKLIST request (the customer as he is now). */
+export interface BlacklistRequestNow { stale: boolean; customer: { id: string; name: string; phone: string; blacklisted?: boolean } }
+/** Mahir 1.11 (13.3): the `action` of a BLACKLIST request. */
+export interface BlacklistAction { reason: string }
+/** The order-kind `now` (figures, lines), or null for a BLACKLIST request / none. */
+export function orderNowOf(request: Pick<ApprovalRequest, 'now'>): OrderRequestNow | null {
+  return request.now && 'figures' in request.now ? request.now : null;
 }
 /**
  * `PosOrder.approval_request` (and the request of `409 APPROVAL_PENDING`) for a caller who is neither its requester
@@ -1043,7 +1056,10 @@ export interface RiderDebtReceipt { kind: 'RIDER_DEBT'; duplicate: boolean; prin
   payment_number: number; rider_name: string; amount: Money; debt_after: Money; received_by_name: string; counter_name: string }
 
 /** The reduced Cashier shape (nit): no amount, action, reason or figures. */
-export interface PendingApprovalBrief { id: string; request_number: number; kind: ApprovalKind; order_number: number; token_no: number | null;
+export interface PendingApprovalBrief { id: string; request_number: number; kind: ApprovalKind;
+  order_number: number | null;             // Mahir 1.11 (13.4): null for a BLACKLIST request
+  customer_name?: string | null;           // Mahir 1.11: BLACKLIST only
+  token_no: number | null;
   requested_by_name: string; created_at: string; own: boolean }   // own: he may withdraw it
 
 /** Request bodies of 6.9 and 6.14. */
@@ -1059,7 +1075,9 @@ export type RefundResult =
   | { refund: Refund; receipt: RefundReceipt; order: PosOrder; approval_request?: undefined }
   | { approval_request: ApprovalRequest; order: PosOrder; refund?: undefined; receipt?: undefined };
 export interface DecisionResult {
-  approval_request: ApprovalRequest; order: PosOrder;
+  approval_request: ApprovalRequest;
+  order?: PosOrder;                 // the order kinds; Mahir 1.11 (13.4): absent for BLACKLIST
+  customer?: CounterCustomer;       // Mahir 1.11 (13.4): BLACKLIST, the customer after the decision
   discount?: Discount; cancellation?: Cancellation; refund?: Refund; receipt?: RefundReceipt;
 }
 
@@ -1267,7 +1285,12 @@ export interface ExpenseListAnswer {
 // (blacklist, planned rider, area / address correction after send).
 // ---------------------------------------------------------------------------
 /** B2 body: set needs a reason (3 … 200); remove has none. */
-export type BlacklistBody = { blacklisted: true; reason: string } | { blacklisted: false };
+export type BlacklistBody = { blacklisted: true; reason: string; approver?: ApproverInput } | { blacklisted: false };
+/**
+ * Amendment 1 (13.4): B2's answer — `200 CounterCustomer` when set (or removed) at once, or `202 { approval_request,
+ * customer }` when a Cashier's set waits for a Manager / Owner (the customer unchanged).
+ */
+export type BlacklistResult = { kind: 'SET'; customer: CounterCustomer } | { kind: 'ASKED'; request: ApprovalRequest; customer: CounterCustomer };
 /** B5: a hand-over candidate row = the live row plus its area, address, charge now and plan (absent from an older server). */
 export interface HandoverCandidate extends PosOrderRow {
   delivery_area_id?: string | null;

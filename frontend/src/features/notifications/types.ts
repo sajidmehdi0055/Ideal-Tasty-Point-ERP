@@ -80,13 +80,15 @@ export const ACTION_PERMISSION: Record<string, PermissionCode> = {
   'pos.discount_approval_needed': 'pos.discount.approve',
   'pos.cancel_approval_needed': 'pos.cancel.approve',
   'pos.refund_approval_needed': 'pos.refund.approve',
+  // Mahir 1.11 amendment 1 (13.4): a Cashier's blacklist waiting for a Manager / Owner (same decision dialog, no order).
+  'pos.blacklist_approval_needed': 'customer.credit.manage',
 };
 
 /** RCP-1: a recipe change waiting for an Owner (payload without quantities or costs; the note only in-app). */
 export const RECIPE_APPROVAL_EVENT = 'recipe.change_approval_needed';
 
 /** POS-5: the three approval events of discounts, cancellations and refunds (entity POS_APPROVAL_REQUEST). */
-export const POS_APPROVAL_EVENTS: readonly string[] = ['pos.discount_approval_needed', 'pos.cancel_approval_needed', 'pos.refund_approval_needed'];
+export const POS_APPROVAL_EVENTS: readonly string[] = ['pos.discount_approval_needed', 'pos.cancel_approval_needed', 'pos.refund_approval_needed', 'pos.blacklist_approval_needed'];
 
 /** POS-3: the credit approval over a customer's limit (its payload carries the amounts, O-10). */
 export const CREDIT_APPROVAL_EVENT = 'pos.credit_approval_needed';

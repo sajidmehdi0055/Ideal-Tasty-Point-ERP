@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Button, Modal } from '../../../design-system/components';
 import { APPROVER_TEXT, describePosError } from '../messages';
 import { formatRs } from '../money';
@@ -15,17 +16,31 @@ import { useApproverEntry, type ApproverCredentials, type ApproverSummary } from
  */
 export function ApproverDialog({
   summary,
+  details,
+  title = APPROVER_TEXT.dialogTitle,
+  heading,
+  note,
+  describe,
   initialUsername = '',
   onSubmit,
   onClose,
 }: {
-  summary: ApproverSummary;
+  /** The discount shown before the password (1.8); or `details` for another purpose. */
+  summary?: ApproverSummary;
+  /** Mahir 1.11 amendment 1 (E-3 b): what is approved, for a purpose other than a discount (e.g. a blacklist). */
+  details?: ReactNode;
+  title?: string;
+  /** The fields' box heading and note (ApproverFields defaults: the discount's). */
+  heading?: string;
+  note?: string;
+  /** The refusal texts of another purpose (useApproverEntry `describe`); default the discount's. */
+  describe?: (error: unknown) => string | null;
   /** A retry after 409 APPROVER_PASSWORD_REQUIRED: the user name sent before (the password is asked again). */
   initialUsername?: string;
   onSubmit: (approver: ApproverCredentials) => Promise<void>;
   onClose: () => void;
 }) {
-  const entry = useApproverEntry({ initialUsername });
+  const entry = useApproverEntry({ initialUsername, ...(describe ? { describe } : {}) });
   const submit = () => {
     entry.attempt(onSubmit).catch((error: unknown) => entry.setProblem(describePosError(error)));
   };
@@ -33,7 +48,7 @@ export function ApproverDialog({
     <Modal
       open
       size="small"
-      title={APPROVER_TEXT.dialogTitle}
+      title={title}
       onClose={onClose}
       dismissible={!entry.busy}
       footer={
@@ -48,21 +63,24 @@ export function ApproverDialog({
       }
     >
       <div className="flex flex-col gap-3" data-testid="approver-dialog">
-        <PrintedBillBanner print={summary.print ?? null} />
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[14px]" data-testid="approver-summary">
-          <dt className="text-ink-secondary">{APPROVER_TEXT.summaryDiscount}</dt>
-          <dd className="font-bold text-ink tabular-nums">
-            {summary.discount} · {formatRs(summary.amount)}
-          </dd>
-          {summary.newTotal !== null ? (
-            <>
-              <dt className="text-ink-secondary">{APPROVER_TEXT.summaryNewTotal}</dt>
-              <dd className="font-bold text-ink tabular-nums">{formatRs(summary.newTotal)}</dd>
-            </>
+        {summary ? <PrintedBillBanner print={summary.print ?? null} /> : null}
+        {summary ? (
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[14px]" data-testid="approver-summary">
+            <dt className="text-ink-secondary">{APPROVER_TEXT.summaryDiscount}</dt>
+            <dd className="font-bold text-ink tabular-nums">
+              {summary.discount} · {formatRs(summary.amount)}
+            </dd>
+            {summary.newTotal !== null ? (
+              <>
+                <dt className="text-ink-secondary">{APPROVER_TEXT.summaryNewTotal}</dt>
+                <dd className="font-bold text-ink tabular-nums">{formatRs(summary.newTotal)}</dd>
+              </>
           ) : null}
           <dt className="text-ink-secondary">{APPROVER_TEXT.summaryReason}</dt>
           <dd className="text-ink">{summary.reason}</dd>
         </dl>
+        ) : null}
+        {details}
         <ApproverFields
           username={entry.username}
           onUsername={entry.setUsername}
@@ -72,6 +90,8 @@ export function ApproverDialog({
           disabled={entry.busy}
           problem={entry.problem}
           autoFocus
+          {...(heading ? { heading } : {})}
+          {...(note ? { note } : {})}
         />
       </div>
     </Modal>

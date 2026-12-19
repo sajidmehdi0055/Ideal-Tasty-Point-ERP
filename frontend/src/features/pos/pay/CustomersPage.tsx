@@ -38,10 +38,11 @@ import {
 import { ADDRESS_LABELS, addressLine, AddressPopup } from '../order/AddressPopup';
 import { blacklistedByText, blacklistReasonOf } from '../order/BlacklistDialog';
 import { CustomerTypeSwitch, ProfileFields, profileDraftOf, profilePatch, profileValues, validateProfile, type ProfileDraft } from '../order/CustomerQuickAdd';
-import { CUSTOMER_DELIVERY_TEXT, describePosError } from '../messages';
+import { BLACKLIST_APPROVAL_TEXT, CUSTOMER_DELIVERY_TEXT, describeBlacklistError, describePosError } from '../messages';
+import { pendingFor, usePendingBlacklistRequests } from '../order/blacklist-requests';
 import { formatRs, fromPaisa, paisaOf, parseAmount } from '../money';
 import { retryable } from '../order/send-utils';
-import type { CustomerAddress, CustomerDetail, CustomerInput, CustomerPatch, CustomerRow, DeliveryArea, LedgerEntry, PaymentMethod } from '../types';
+import type { ApprovalRequest, CustomerAddress, CustomerDetail, CustomerInput, CustomerPatch, CustomerRow, DeliveryArea, LedgerEntry, PaymentMethod } from '../types';
 import { balanceText } from './CustomerPicker';
 import { quickTenders, REFERENCE_MAX, TENDER_GUARD_PAISA } from './pay-plan';
 import { autoPrintEnabled, PrintPortal } from './receipt/print';
@@ -224,6 +225,8 @@ export function CustomerDrawer({
   // `cursor`: the X-Next-Cursor of the last ledger page read (6.1 paging); null until the first "More" (the detail's newest 20 carry none).
   const [ledger, setLedger] = useState<{ rows: LedgerEntry[]; more: 'idle' | 'loading' | 'error'; done: boolean; cursor: string | null }>({ rows: [], more: 'idle', done: false, cursor: null });
   const [dialog, setDialog] = useState<'EDIT' | 'COLLECT' | 'OPENING' | null>(null);
+  // Mahir 1.11 amendment 1 (13.5): the waiting BLACKLIST requests (read when the customer opens).
+  const pendingBlacklist = usePendingBlacklistRequests();
   const [printing, setPrinting] = useState<ReactNode | null>(null);
   const donePrinting = useCallback(() => setPrinting(null), []);
 
@@ -302,7 +305,7 @@ export function CustomerDrawer({
           </div>
         </dl>
         <p className="text-[13px] text-ink-secondary">{balanceText(detail)}{detail.note ? ` · ${detail.note}` : ''}</p>
-        <ProfileSummary customer={detail} />
+        <ProfileSummary customer={detail} pending={pendingFor(pendingBlacklist.state, detail.id)} />
         <AddressBook customerId={detail.id} customerName={detail.name} canManage={canManage} />
         {paisaOf(detail.advance) > 0n && (!detail.credit_allowed || !detail.active) ? (
           <p className="rounded-control bg-warning-50 px-3 py-2 text-[13px] font-semibold text-warning-700" data-testid="advance-blocked">
@@ -520,7 +523,8 @@ export function CustomerFormDialog({
         const other = failure.details?.customer as CustomerRow | undefined;
         if (other) setExisting({ id: other.id, name: other.name });
       }
-      setError(describePosError(failure));
+      // Amendment 1 (E-6): a set while a Cashier's BLACKLIST request waits → 409 APPROVAL_PENDING with the blacklist's text.
+      setError(describeBlacklistError(failure));
     } finally {
       setSaving(false);
     }
@@ -592,7 +596,7 @@ export function CustomerFormDialog({
 }
 
 // --- Mahir 1.2: profile and address book (contract 6.7) ------------------------------------------
-function ProfileSummary({ customer }: { customer: CustomerRow }) {
+function ProfileSummary({ customer, pending }: { customer: CustomerRow; pending: ApprovalRequest | null }) {
   const rows: [string, string | null | undefined][] = [
     ['Doosra number', customer.alt_phone],
     ['Landline', customer.landline],
@@ -607,7 +611,14 @@ function ProfileSummary({ customer }: { customer: CustomerRow }) {
       <div className="flex flex-wrap gap-2">
         <Badge>{customer.customer_type === 'BUSINESS' ? 'Business' : 'Individual'}</Badge>
         {customer.blacklisted ? <Badge tone="danger">Blacklist</Badge> : null}
+        {!customer.blacklisted && pending ? <Badge tone="warning">{BLACKLIST_APPROVAL_TEXT.pendingTag}</Badge> : null}
       </div>
+      {!customer.blacklisted && pending ? (
+        // Mahir 1.11 amendment 1 (13.5): a Cashier's blacklist waits for a Manager / Owner (decided under Blacklist or Approvals).
+        <p className="text-[13px] font-medium text-warning-700" data-testid="customer-blacklist-pending">
+          {BLACKLIST_APPROVAL_TEXT.asked(pending.request_number)} · {pending.reason} · {BLACKLIST_APPROVAL_TEXT.askedBy}: {pending.requested_by_name}
+        </p>
+      ) : null}
       {customer.blacklisted ? (
         // Mahir 1.11 (F-8): the reason, by and when ("—" for a customer blacklisted before 1.11, D-5).
         <p className="text-[13px] font-semibold text-danger-700" data-testid="customer-blacklist">

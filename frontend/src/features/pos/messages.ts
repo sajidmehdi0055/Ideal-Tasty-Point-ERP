@@ -941,3 +941,60 @@ export function describeCustomerDeliveryCode(error: ApiError): string | null {
       return null;
   }
 }
+
+// ---------------------------------------------------------------------------
+// Mahir 1.11 amendment 1 (docs/engineering/mahir-1.11-customer-delivery-contract.md 13, PKQ-150): a Cashier's blacklist
+// waits for a Manager / Owner (the approvals queue, or his user name and password at the counter). Our own labels.
+// ---------------------------------------------------------------------------
+export const BLACKLIST_APPROVAL_TEXT = {
+  // BlacklistDialog / Customers screen (13.5).
+  sendRequest: 'Manzoori ke liye bhejein',
+  passwordNow: 'Manager password abhi',
+  asked: (requestNumber: number) => `Manzoori ka intezar · #${requestNumber}`,
+  pendingTitle: 'Manzoori ka intezar',
+  pendingTag: 'Manzoori ka intezar',
+  noPending: 'Koi blacklist request manzoori ke intezar mein nahi.',
+  pendingLoadFailed: 'Manzoori ki list nahi parh sake.',
+  approve: 'Approve',
+  reject: 'Reject',
+  withdraw: 'Wapas lein',
+  approved: 'Blacklist manzoor ho gaya',
+  rejected: 'Request rad kar di',
+  withdrawn: 'Request wapas le li',
+  cashierNote: 'Cashier ka blacklist Manager / Owner ki manzoori ke baad lagta hai; tab tak customer par koi pabandi nahi.',
+  askedBy: 'Kis ne manga',
+  // Quick add (13.5, E-5).
+  tickLabel: 'Blacklist (Manager / Owner ki manzoori ke baad)',
+  quickAddSent: (requestNumber: number) => `Blacklist manzoori ke liye bheja (#${requestNumber})`,
+  // The counter password (1.8 ApproverDialog fields, E-3 b).
+  approverTitle: 'Blacklist ki manzoori',
+  approverNote: 'Password sirf is blacklist ke liye check hota hai, save nahi hota. Ghalat password baar baar dene par kuch der ke liye band.',
+  approverNotAccepted: 'User name ya password ghalat hai, ya is user ko blacklist manzoor karne ki ijazat nahi.',
+  // The approver's decision (approvals list, notification, approval phone).
+  customer: 'Customer',
+  phone: 'Phone',
+  reason: 'Wajah',
+  effect: 'Approve karne par customer blacklist ho jayega: laal nishan; udhaar aur Market Delivery band; delivery sirf pehle payment.',
+  stale: 'Customer ki halat badal gayi (pehle se blacklist ya band) — approve nahi ho sakta. "Mark stale" se band karein.',
+  staleClosed: 'Customer badal gaya; yeh request band ho gayi. Zaroorat ho to cashier dobara bheje.',
+  pendingExists: (requestNumber: number | null) =>
+    `Is customer ki blacklist request pehle se manzoori ke intezar mein hai${requestNumber !== null ? ` (#${requestNumber})` : ''}. Manager / Owner faisla kare, ya mangne wala wapas le.`,
+} as const;
+
+/** Amendment 1 (13.4): the blacklist's own texts of the reused approval codes; every other error as describePosError. */
+export function describeBlacklistError(error: unknown): string {
+  if (error instanceof ApiError) {
+    const request = isRecord(error.details?.approval_request) ? error.details.approval_request : null;
+    if (error.code === 'APPROVAL_PENDING') {
+      return `${BLACKLIST_APPROVAL_TEXT.pendingExists(typeof request?.request_number === 'number' ? request.request_number : null)} ${codeSuffix(error)}`;
+    }
+    if (error.code === 'APPROVAL_STALE') return `${BLACKLIST_APPROVAL_TEXT.staleClosed} ${codeSuffix(error)}`;
+  }
+  return describePosError(error);
+}
+
+/** Amendment 1 (E-3 b): the counter password's refusals with the blacklist's own 403 text; null for any other error. */
+export function describeBlacklistApproverError(error: unknown): string | null {
+  if (error instanceof ApiError && error.code === 'APPROVER_NOT_ACCEPTED') return `${BLACKLIST_APPROVAL_TEXT.approverNotAccepted} ${codeSuffix(error)}`;
+  return describeApproverError(error);
+}

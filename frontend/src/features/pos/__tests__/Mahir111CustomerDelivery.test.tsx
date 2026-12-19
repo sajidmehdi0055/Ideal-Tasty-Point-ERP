@@ -5,7 +5,7 @@ import { ApiError } from '../../../lib/api-client';
 import { dispatchLiveData } from '../../../lib/live';
 import { renderWithAuth } from '../../../test/auth';
 import { apiError, stubApi, type RouteHandler } from '../../catalog-settings/__tests__/fetch-routes';
-import { CUSTOMER_DELIVERY_TEXT as T, describePosError } from '../messages';
+import { BLACKLIST_APPROVAL_TEXT as A, CUSTOMER_DELIVERY_TEXT as T, describePosError } from '../messages';
 import { Dispatcher } from '../lists/Dispatcher';
 import { OrderDetail } from '../order/OrderDetail';
 import { PosPage } from '../order/PosPage';
@@ -57,6 +57,7 @@ function barRoutes(routes: Record<string, RouteHandler> = {}) {
   return stubApi({
     'GET /api/pos/shifts/current': () => json({ shift: shiftDetail() }),
     'GET /api/pos/delivery-areas': () => json([GULBERG, DHA]),
+    'GET /api/pos/approval-requests': () => json([]),
     ...routes,
   });
 }
@@ -132,7 +133,7 @@ describe('F-2: Blacklist customers', () => {
     expect(await within(box).findByRole('alert')).toHaveTextContent('Server down');
   });
 
-  it('Naya blacklist: customer and reason are required; Blacklist karein sends B2 and adds the row in place', async () => {
+  it('Naya blacklist (Manager, E-4): customer and reason are required; Blacklist karein sends B2 and adds the row in place', async () => {
     const saved = { ...SARA, blacklisted: true, blacklist_reason: 'Fake order', blacklisted_by_name: 'Sana Riaz', blacklisted_at: '2026-12-19T09:00:00.000Z' };
     const api = barRoutes({
       'GET /api/pos/customers': () => json([BAD]),
@@ -140,7 +141,7 @@ describe('F-2: Blacklist customers', () => {
       'PUT /api/pos/customers/cu7/blacklist': () => json(saved),
     });
     const user = userEvent.setup();
-    renderWithAuth(<RegisterBar />, { role: 'CASHIER' });
+    renderWithAuth(<RegisterBar />, { role: 'MANAGER' });
     await user.click(within(bar()).getByRole('button', { name: T.blacklistButton }));
     const box = dialog(T.blacklistTitle);
     await within(box).findByTestId('blacklist-row-cu5');
@@ -159,6 +160,8 @@ describe('F-2: Blacklist customers', () => {
     expect(await within(box).findByTestId('blacklist-row-cu7')).toHaveTextContent('Fake order');
     expect(api.calls('PUT', '/api/pos/customers/cu7/blacklist')[0]!.body).toEqual({ blacklisted: true, reason: 'Fake order' });
     expect(api.calls('GET', '/api/pos/customers')).toHaveLength(1); // no reload
+    expect(within(box).queryByRole('button', { name: A.sendRequest })).toBeNull();
+    expect(within(box).queryByRole('button', { name: A.passwordNow })).toBeNull();
   });
 
   it('409 ALREADY_BLACKLISTED shows the current reason and who', async () => {
@@ -176,9 +179,9 @@ describe('F-2: Blacklist customers', () => {
     await user.type(within(box).getByLabelText('Customer naam ya phone'), '0321');
     await user.click(await within(box).findByRole('button', { name: /Sara Ahmed/ }));
     await user.type(within(box).getByLabelText(/^Wajah \(zaroori\)/), 'Fake order');
-    await user.click(within(box).getByRole('button', { name: T.setBlacklist }));
+    await user.click(within(box).getByRole('button', { name: A.sendRequest }));
     expect(await within(box).findByRole('alert')).toHaveTextContent('Yeh customer pehle se blacklist mein hai: Pehle se (Bilal Khan).');
-    expect(within(box).getByRole('button', { name: T.setBlacklist })).toBeDisabled();
+    expect(within(box).getByRole('button', { name: A.sendRequest })).toBeDisabled();
   });
 
   it('a Manager removes a blacklist after the confirm (B2 false); the row goes in place', async () => {
