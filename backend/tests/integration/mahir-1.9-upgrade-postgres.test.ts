@@ -67,7 +67,7 @@ afterAll(async () => { await h.tearDown(); });
 
 describe(`migration ${MIGRATION}`, () => {
   it('upgrade over POS-3 / 5 money; Down / Up without a bank; the new CHECKs; Down refuses once a bank exists', async () => {
-    // Later slices (5.6) are stepped back only around each Down below and applied again by the Up after it.
+    // Later slices (5.6, 3.5) are stepped back only around each Down below and applied again by the Up after it.
     expect(await h.count('SELECT count(*) AS n FROM pgmigrations WHERE name = $1', [MIGRATION])).toBe(1);
     const widened = await shapes();
     expect(widened.columns.slice(-2)).toEqual(['account_no', 'account_last4 (generated)']);
@@ -144,6 +144,7 @@ describe(`migration ${MIGRATION}`, () => {
     expect([bank.statusCode, bank.json().account_last4]).toEqual([201, '9001']);
     expect((await h.call('Manager', 'PATCH', `/api/pos/payment-methods/${bank.json().id}`, { account_no: '0123-4567890-02' })).json().account_last4).toBe('9002');
     const withBank = await money();
+    // Later slices (e.g. Mahir 3.5, 5.6) are rolled back first so the refused Down is 1.9's own.
     await runAuthoritativeMigrateDownTo(url(), h.schema, MIGRATION);
     await expect(runAuthoritativeMigrateDown(url(), h.schema)).rejects.toMatchObject({
       // The guard's own raised message line, not the echoed SQL (which also contains the text).

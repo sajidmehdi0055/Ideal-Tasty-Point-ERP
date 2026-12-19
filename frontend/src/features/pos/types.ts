@@ -117,6 +117,30 @@ export interface PriceHistoryRow {
   changed_by: string; changed_by_name: string | null; changed_at: string;
 }
 
+// Mahir 3.5 (docs/engineering/mahir-3.5-menu-changes-undo-contract.md D-3, D-4, D-11): menu changes and undo.
+export const MENU_CHANGE_TYPES = ['CATEGORY', 'ITEM', 'SIZE', 'ADDON_GROUP', 'ADDON', 'VARIANT', 'DEPARTMENT', 'PRICE', 'BULK'] as const;
+export type MenuChangeType = (typeof MENU_CHANGE_TYPES)[number];
+export type MenuChangeSource = 'AUDIT' | 'PRICE';
+export type MenuUndoState = 'AVAILABLE' | 'NOT_UNDOABLE' | 'UNDONE' | 'CHANGED_SINCE' | 'FORBIDDEN';
+export interface MenuFieldChange { field: string; old: unknown; new: unknown; old_label: string | null; new_label: string | null }
+export interface MenuChangeRow {
+  source: MenuChangeSource;
+  id: string;
+  changed_at: string; changed_by: string; changed_by_name: string | null; changed_by_role: string;
+  entity_type: 'CATEGORY' | 'ITEM' | 'SIZE' | 'ADDON_GROUP' | 'ADDON' | 'VARIANT' | 'DEPARTMENT' | 'SIZE_LINK' | 'CATEGORY_ORDER' | 'IMPORT' | 'PRICE';
+  action: 'CREATE' | 'UPDATE' | 'IMPORT';
+  entity_id: string | null;
+  price_target: PriceTarget | null;
+  parent_name: string | null;
+  name: string | null;
+  changes: MenuFieldChange[];
+  count: number | null;
+  undo_of: string | null;
+  undone_by: string | null;
+  undo_state: MenuUndoState;
+}
+export interface MenuUndoResult { menu_version: string; already_undone: boolean; undo: MenuChangeRow; undone: MenuChangeRow }
+
 // ---------------------------------------------------------------------------
 // The selling menu (5.3): GET /api/pos/menu.
 // ---------------------------------------------------------------------------

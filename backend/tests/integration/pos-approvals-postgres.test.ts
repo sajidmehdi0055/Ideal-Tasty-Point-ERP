@@ -171,7 +171,7 @@ describe('cancellations, the department screen and spares (6.5, 6.8, 6.13; plan 
     expect(first.json().cancellation.lines).toEqual([expect.objectContaining({ line_id: pizza.id, quantity: 1, stage: 'BEFORE_READY', needs_seen: true, spare_id: null })]);
     const card = await stream.waitFor(e => e.event === 'data' && e.data.type === 'KDS_TICKET' && e.data.id === pizzaTicket.id && fx(e).cancel_alert === true);
     expect(fx(card).lines.find((l: Json) => l.id === pizza.id)).toMatchObject({ quantity: 2, cancelled_quantity: 1, status: 'NEW' });
-    expect(JSON.stringify(fx(card))).not.toMatch(/1200|price/);
+    expect(JSON.stringify(fx(card))).not.toMatch(/\b1200\b|price/);
     // "Seen": another department's screen 404; its own clears the alert (the ticket stays, one pizza left).
     expect((await post('DrinksScreen', `/api/kds/tickets/${pizzaTicket.id}/ack-cancel`, {})).statusCode).toBe(404);
     const seen = await post('PizzaScreen', `/api/kds/tickets/${pizzaTicket.id}/ack-cancel`, {});
@@ -404,7 +404,7 @@ describe('refunds of paid bills (6.6; plan acceptance 4; PKQ-66, PKQ-67)', () =>
     await f.drainOutbox();
     const rows = await notes('POS_REFUND', direct.json().refund.id);
     expect(rows.map(r => r.recipient_user_id)).toEqual([h.users.Owner!.id]);
-    expect(`${rows[0].title} ${rows[0].body}`).not.toMatch(/50|Returned/);
+    expect(`${rows[0].title} ${rows[0].body}`).not.toMatch(/\b50\b|Returned/);
     const c = await f.customer({ credit_limit: '5000' });
     const credit = await f.paid('Cashier', f.takeaway([ITEM(m.mango.size, 1, '300.00')], '300.00'), f.payment('300.00', [f.credit('300.00', c.id)]));
     const asCash = await refund('Manager', credit.bill.id, { parts: [{ payment_id: await partId(credit.bill.id, 'CREDIT'), amount: '100', payout_kind: 'CASH' }],
