@@ -1,5 +1,26 @@
 # Handoff Archive
 
+## Mahir slice 5.4 production — fast-forwarded to main 22c8f85
+
+Date: 2026-12-19. Branch `feat/mahir-5-recipe-production` (+ `feat/mahir-5.4-fe`): owner answers 15c1579 → contract c2d8af6 → backend 1cf5d21 → frontend f152f2b → main merge 22c8f85 (3.4); migration renumbered 0080 → 0110 → 0140; owner numbers 116/117 → PKQ-121/122 (collisions with other chats). Authority: ERP-ROADMAP 4a Phase 5; PKQ-110, 112, 121, 122. Merge under AGENTS.md by the Master.
+
+## What
+
+- Backend: migration 202612310140_inventory_production.sql (production_batch becomes the header: mode, status DRAFT/FINALIZED/CANCELLED, revision, recipe version, make quantity, scale, share_pct, costs; new insert-only production_batch_line and production_batch_output per revision; triggers repeat location / kitchen / approval / share / cost / reversal rules; new ledger types PRODUCTION_INPUT, PRODUCTION_INPUT_REVERSAL; Down refuses with data); PRD-0 domain / service / repository / routes rewritten in place (old /batches routes gone); runtime grants.
+- Frontend: features/stock/batches → features/stock/production (ProductionPage, ProductionForm, model), legacy redirect, nav "Production", ledger tags.
+- Other slices' tests changed for removed routes and migration order.
+
+## Verification and review
+
+Not on the money list (stock and stored cost only): one combined QA + Security reviewer. PASS WITH NOTES on 22c8f85: backend unit 1332, integration 1045 (82 files), frontend 1816, typecheck / lint / build both sides, Up / Down / Up with identical pg_dump; mutations caught for reversal stock check, approval rule, below-zero, Kitchen scope, rounding. Reviewers are Claude agents like the implementers.
+
+## Notes / later
+
+- MINOR test gaps (no behaviour bug): no test that a caller without purchase.view gets no cost on output 2+; no direct DB test that shares 70 + 29 are refused (API refuses first). Add in 5.6.
+- Codes PRODUCTION_OUTPUT_COST_NEGATIVE and PRODUCTION_STOCK_SHORT (cannot happen while below zero is allowed) are in ERROR-CODES.md but not in the contract.
+- DEFAULTs (Master): at most 10 outputs; an approval item as any output needs Owner / Manager for the whole production; hand-added lines show "Stock abhi" after save; no cost estimate before Finalize.
+- As in PRD-0, the database trusts the updated_by the app sends. Screens not checked in a browser against the design.
+
 ## Mahir slice 3.4 food timing — fast-forwarded to main 12def28
 
 Date: 2026-12-19. Branch `feat/mahir-3-menu` (contract b478dba → backend 0e22f74 → frontend 317f840 → review fix → main merges 609a53b (5.5) and 12def28 (1.8, 5.2); migration renumbered 0070 → 0090 → 0110). Authority: ERP-ROADMAP 4a Phase 3; PKQ-109; PKQ-116. Merge under AGENTS.md by the Master.
